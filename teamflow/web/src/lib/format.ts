@@ -21,7 +21,7 @@ export const NODE_STATUS: Record<NodeStatus, { label: string; color: string; bg:
   exited: { label: "已准出", color: "#0f766e", bg: "#ddf7f2", hint: "等下一步的人确认接收" },
   admit_review: { label: "准入评审中", color: "#7e22ce", bg: "#f5edff", hint: "下一步的人在审上一步交付的文件" },
   passed: { label: "已完成", color: "#15803d", bg: "#e3f7e8" },
-  returned: { label: "被退回", color: "#b91c1c", bg: "#fdeaea", hint: "上一步重做后再走准入" },
+  returned: { label: "被退回", color: "#b91c1c", bg: "#fdeaea", hint: "前面的步骤重做后再走准入" },
 };
 
 /** 成员上传资料的默认文件夹（数字员工开工时会收到上传过的文件清单） */

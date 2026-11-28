@@ -183,6 +183,23 @@ export function stepOf(s: Structure, id: string): number {
   return s.flow.findIndex((st) => (st.type === "node" ? st.id === id : st.tracks.some((t) => t.nodes.includes(id))));
 }
 
+/** 节点的全部上游（直接的和更早的），近的在前：准入退回可以退到其中任何一步（如测试发现缺陷退回开发） */
+export function ancestors(s: Structure, id: string): string[] {
+  const ups = upstreams(s);
+  const out: string[] = [];
+  let level = ups[id] ?? [];
+  while (level.length) {
+    const next: string[] = [];
+    for (const u of level)
+      if (!out.includes(u)) {
+        out.push(u);
+        next.push(...(ups[u] ?? []));
+      }
+    level = next;
+  }
+  return out;
+}
+
 /** 节点 → 第几步（从 1 起；同一个并行组里的同号） */
 export function stepNos(s: Structure): Record<string, number> {
   const out: Record<string, number> = {};

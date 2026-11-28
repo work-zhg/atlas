@@ -91,7 +91,7 @@ export default function StepPage() {
           <div className="banner danger" style={{ marginTop: 10 }}>
             <Icon name="retry" size={15} />
             <div>
-              <b>被下一步退回</b>：{nameOf(lastReturn.actor)} 在「{s.nodes[String(lastReturn.data.by)]?.name}」没让它开始 —{" "}
+              <b>被退回</b>：{nameOf(lastReturn.actor)} 在「{s.nodes[String(lastReturn.data.by)]?.name}」准入时退回 —{" "}
               {String(lastReturn.data.comment ?? "")}
             </div>
           </div>
@@ -257,8 +257,8 @@ function Conversation({
   const hint = (() => {
     if (p.status !== "running") return `流程${p.status === "completed" ? "已完成" : "已终止"}，对话只能看`;
     if (node.status === "exit_review") return "在评审中，数字员工暂停了。要改得由评审人「退回修改」";
-    if (node.status === "exited" || node.status === "passed") return "这一步已准出。要改只能由下一步的人退回";
-    if (node.status === "returned") return "被下一步退回了：等上一步重做后再开始";
+    if (node.status === "exited" || node.status === "passed") return "这一步已准出。要改只能由后面步骤的人退回";
+    if (node.status === "returned") return "被退回了：等前面的步骤重做后再开始";
     if (node.session.state === "taken_over") return `${nameOf(node.session.taken_by)} 暂停了数字员工，让它继续后才能下指令`;
     if (!mine) return `负责人是 ${node.executors.map(nameOf).join("、") || "—"}，你可以看，不能下指令`;
     return undefined;

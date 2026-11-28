@@ -50,14 +50,14 @@ export function describe(
       // 不同意的那一票由 review.rejected 说（带退回到哪）
       return d.decision === "approve" ? m(`${actor} 同意${stage}${quote(d.comment)}`, "pass", true) : null;
     case "review.rejected":
-      if (d.return_to) return m(`${actor} 没让它开始，退回了上一步「${nodeName(String(d.return_to))}」${quote(d.comment)}`, "reject", true);
+      if (d.return_to) return m(`${actor} 没让它开始，退回「${nodeName(String(d.return_to))}」重做${quote(d.comment)}`, "reject", true);
       return m(`${actor} 退回修改${quote(d.comment)}`, "reject", true);
     case "node.exited":
       return m("已准出，等下一步接收", "pass", true);
     case "node.passed":
       return m("这一步完成了", "pass", true);
     case "node.returned":
-      return m(`被下一步「${nodeName(String(d.by ?? ""))}」退回，要重做${quote(d.comment)}`, "reject", true);
+      return m(`被「${nodeName(String(d.by ?? ""))}」退回，要重做${quote(d.comment)}`, "reject", true);
     case "node.taken_over":
       return m(`${actor} 暂停了数字员工，自己改文件`, "talk");
     case "node.handed_back":

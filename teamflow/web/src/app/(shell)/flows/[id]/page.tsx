@@ -209,7 +209,7 @@ function Now({ process: p, mine, flow }: { process: ProcessDetail; mine: { kind:
       if (n.status === "exit_review" || n.status === "admit_review")
         return `等 ${(n.open_review?.reviewers ?? []).map(nameOf).join("、") || "评审人"} 评审`;
       if (n.status === "exited") return "已准出，等下一步的人确认接收";
-      return "被下一步退回，等上一步重做";
+      return "被退回，等前面的步骤重做后再开始";
     })();
     cards.push(
       <div key={n.id} className={`now ${myTurn ? "todo" : ""}`}>

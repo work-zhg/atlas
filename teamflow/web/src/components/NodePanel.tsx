@@ -17,7 +17,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "@/lib/api";
 import { ago, base, dt, MATERIALS_DIR, NODE_STATUS, RULE, STAGE } from "@/lib/format";
 import { useAgentCard, useSpace, useTeamAgents } from "@/lib/queries";
-import { roleNames, upstreams } from "@/lib/structure";
+import { ancestors, roleNames, upstreams } from "@/lib/structure";
 import type { NodeDetail, ProcessDetail, ProcessNode, Review, ReviewSpec } from "@/lib/types";
 
 import { PickFilesModal } from "./PickFilesModal";
@@ -65,6 +65,8 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
   const s = process.structure;
   const review = detail?.reviews.find((r) => r.status === "open" && r.stage === stage);
   const ups = (upstreams(s)[node.id] ?? []).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
+  // 退回目标：直接的上一步在前，也能退到更早的步骤（测试发现缺陷时退回开发）
+  const backs = ancestors(s, node.id).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
   const subs = stage === "exit" ? [node.latest_submission] : ups.map((u) => u.latest_submission);
   const files = review?.files ?? subs.flatMap((x) => x?.paths ?? []);
   const by = subs.find((x) => x)?.submitted_by;
@@ -101,7 +103,7 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
         ] as const)
       : ([
           ["approve", "同意，开始这一步", "数字员工接着做", "var(--success)"],
-          ["reject", "退回上一步", "上一步重做一轮", "var(--danger)"],
+          ["reject", "退回重做", "上一步或更早的步骤重做", "var(--danger)"],
         ] as const);
   const needWhy = decision === "reject" && !comment.trim();
 
@@ -116,7 +118,7 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
           <div className="sm">
             {stage === "exit"
               ? `${by ? nameOf(by) : "负责人"} 提交了 ${files.length} 个文件${at ? ` · ${ago(at)}` : ""}`
-              : `上一步「${ups.map((u) => u.name).join("、")}」交付了 ${files.length} 个文件：能开始就同意，不能就退回上一步`}
+              : `上一步「${ups.map((u) => u.name).join("、")}」交付了 ${files.length} 个文件：能开始就同意，不能就退回（可以退到更早的步骤）`}
           </div>
         </div>
       </div>
@@ -141,12 +143,15 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
             </div>
           ))}
         </div>
-        {stage === "admit" && decision === "reject" && ups.length > 1 && (
+        {stage === "admit" && decision === "reject" && backs.length > 1 && (
           <Select
             style={{ width: "100%", marginTop: 8 }}
             value={returnTo}
             onChange={setReturnTo}
-            options={ups.map((u) => ({ value: u.id, label: `退回「${u.name}」` }))}
+            options={backs.map((u) => ({
+              value: u.id,
+              label: `退回「${u.name}」${ups.some((x) => x.id === u.id) ? "（上一步）" : ""}`,
+            }))}
           />
         )}
         <Input.TextArea
@@ -198,7 +203,7 @@ function Decision({ v }: { v: Review["votes"][number] }) {
   const ok = v.decision === "approve";
   return (
     <span className="rtag" style={ok ? { background: "var(--success-soft)", color: "var(--success)" } : { background: "var(--danger-soft)", color: "var(--danger)" }}>
-      {ok ? "同意" : v.return_to ? "退回上一步" : "退回修改"}
+      {ok ? "同意" : v.return_to ? "退回重做" : "退回修改"}
     </span>
   );
 }
