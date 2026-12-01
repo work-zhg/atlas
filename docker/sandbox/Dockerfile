@@ -7,12 +7,15 @@
 # ★ 不含任何守护进程：OpenSandbox 的 execd 由 init 容器注入（任意 glibc 镜像都能当沙箱）。
 #   这里只是「模型常用的工具都在」的一个合理默认。
 # ★ 以 UID 1000 运行、根可写、免密 sudo（开放档，sbx-strict.yaml）：要装系统包就 sudo apt-get。
+# ★ openssh-client：用户配的 SSH 密钥每轮写进 /home/agent/.ssh/atlas（c4-model/agent/credentials/），
+#   git clone git@… 要用它。
 #   搞坏了重建沙箱就恢复；/home/agent、/repos、/tmp 是 Pod 挂进来的 emptyDir，/data 是这个人的存储。
 FROM debian:trixie-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash ca-certificates curl wget git jq ripgrep less file unzip zip xz-utils procps sudo \
+        openssh-client \
         python3 python3-pip python3-venv \
         nodejs npm \
         build-essential \

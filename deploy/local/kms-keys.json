@@ -25,6 +25,11 @@
     "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
   },
   {
+    "code": "atlas.ssh-key",
+    "purpose": "Agent 服务：权限主体（人或数字员工）的 SSH 私钥",
+    "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
     "code": "uc.webhook",
     "purpose": "用户中心：应用的 Webhook 签名密钥（Webhook 还没做，先建好）",
     "callers": {"usercenter": ["encrypt", "decrypt"]}

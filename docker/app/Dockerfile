@@ -11,6 +11,12 @@ FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# ssh-keyscan：新建 SSH 密钥时 Atlas 去目标主机取主机公钥给用户核对（只握手、不登录，
+# c4-model/agent/credentials/code-credentials-ssh-key.html · HostKeyScanner）。放在最前，不随代码重建
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 # ★ 预置知识库用的 embedding 模型（知识库的 embedding_model 默认值）。
 #
 #   不预置的话，每个容器**首次**入库 / 检索时都要去 HuggingFace 下 90MB。

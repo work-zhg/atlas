@@ -14,7 +14,8 @@ cli_sessions_per_pod 个会话），Pod 里按会话起各自的 bridge + CLI：
     CliModel · PodRequest       这一轮的模型接入、要 Pod 的会话信息
     CliPodKind                  会话 Pod 这一种（SandboxKind）：模板 cli；按凭据集合共享；
                                 凭据非空时开凭据注入、每轮整份重写；就绪看 execd /ping
-    BridgeLauncher              按会话确认 / 拉起 / 停掉 bridge
+    BridgeLauncher              按会话确认 / 拉起 / 停掉 bridge；每轮起 bridge 前把私密文件
+                                （SSH 私钥）整份写进家目录
     SessionPods                 ensure · release · reap_idle · reap_orphans
 
 ★ Pod 的规格里没有任何会话特有的东西（会被这个人的别的 CLI 会话共用）：模型接入、git 作者都
@@ -45,7 +46,7 @@ from atlas_host import HEADER_SESSION
 from ...credentials import CredentialSet, GitAuthor
 from ...domain.workspace_layout import DATA_MOUNT, HOME_CLAUDE, SPACE_MOUNT, WorkspaceLayout
 from ..base.execution.ports import SandboxExec
-from ..base.execution.values import CommandGone, CommandSpec
+from ..base.execution.values import CommandGone, CommandSpec, HomeSecrets
 from ..base.lifecycle.runtime import DestroyReason, SandboxRuntime
 from ..base.lifecycle.spec import CreateSpec, Labels, Resources, Volume
 from ..base.network.egress import EgressControl
@@ -128,11 +129,12 @@ class PodProvider(Protocol):
         credentials: CredentialSet | None = None,
         browser: bool = False,
         agent_env: Mapping[str, str] | None = None,
+        home: HomeSecrets | None = None,
     ) -> PodEndpoint:
         """确保这个会话的 bridge 在跑，返回连它的地址和令牌。每轮调一次，不在外面缓存。
 
         browser：带浏览器的 Pod（沙箱建好后附加件拉起浏览器）；agent_env：再给 CLI 的环境变量
-        （如浏览器的会话名）。
+        （如浏览器的会话名）；home：这一轮的私密文件（凭据组件下发领域排好），None = 不碰。
         """
         ...
 
@@ -156,6 +158,9 @@ class PodRequest:
     space: str | None = None
     #: 以数字员工为权限：会话树的根，同一棵树的会话共用一个 Pod、不和别的会话共用。None = 按人共享
     tree: UUID | None = None
+    #: 这一轮的私密文件（SSH 私钥等），起 bridge 前写进家目录。★ 不进共享键：同一个 Pod 里的会话
+    #: 文件主体相同，写的是同一份。None = 不碰
+    home: HomeSecrets | None = None
 
     @property
     def layout(self) -> WorkspaceLayout:
@@ -324,6 +329,9 @@ class BridgeLauncher:
 
     async def ensure(self, ref: SandboxRef, slot: int, req: PodRequest) -> PodEndpoint:
         session = str(req.thread_uuid)
+        if req.home is not None:
+            # ★ 起 bridge 之前写：CLI 一开始就可能 git clone。每轮整份覆盖，停用、重新生成下一轮生效
+            await self._exec.put_home_secrets(ref.sandbox_uuid, req.home)
         ep = await self._runtime.endpoint(ref.sandbox_uuid, self.port(slot))
         token = await self._runtime.service_token(ref.sandbox_uuid)
         if token is None:
@@ -527,6 +535,7 @@ class SessionPods:
         credentials: CredentialSet | None = None,
         browser: bool = False,
         agent_env: Mapping[str, str] | None = None,
+        home: HomeSecrets | None = None,
     ) -> PodEndpoint:
         """每轮都经通用供给确认一遍 Pod（坏了退役、重建），再确认这个会话的 bridge 在跑。"""
         req = PodRequest(
@@ -540,6 +549,7 @@ class SessionPods:
             agent_env=dict(agent_env or {}),
             space=thread.space_prefix,
             tree=thread.sandbox_thread_id if thread.owned_by_agent else None,
+            home=home,
         )
         biz = _biz(thread.thread_uuid, thread.owner_uuid, agent=thread.owned_by_agent)
         ref = await self._prov.ensure(biz, req)

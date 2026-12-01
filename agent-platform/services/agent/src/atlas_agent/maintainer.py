@@ -11,7 +11,8 @@
     会话后补记       每 memory_backfill_scan_s：空闲 / 归档的会话补上漏记的记忆、拆小超限的主题
                      （doc/memory-design.html §4.5）。★ 另起任务跑：一批要调几次 LLM，不能挡住
                      上面几项；上一批没跑完就不起下一批
-    沙箱令牌换新     每 kms_rewrap_interval_s：KMS 轮换后把旧版本加密的令牌换成主版本的（kms.py）
+    沙箱令牌换新     每 kms_rewrap_interval_s：KMS 轮换后把旧版本加密的令牌、SSH 私钥换成主版本的
+                     （kms.py）
 
 另外每个实例都写心跳（atlas:instance:{id}）—— 「所属实例还在不在」靠它判断。
 
@@ -146,6 +147,12 @@ class Maintainer:
                     logger.info("沙箱令牌换新：%d 条", n)
             except Exception:
                 logger.warning("沙箱令牌换新失败", exc_info=True)
+            try:
+                n = await kms.rewrap_ssh_keys(kms.get_kms(), self._sessionmaker)
+                if n:
+                    logger.info("SSH 私钥换新：%d 条", n)
+            except Exception:
+                logger.warning("SSH 私钥换新失败", exc_info=True)
         if self._backfiller is not None and now >= self._due.get("memory_backfill", now + 1):
             self._due["memory_backfill"] = now + self._settings.memory_backfill_scan_s
             if self._backfill_task is None or self._backfill_task.done():

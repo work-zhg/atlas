@@ -38,6 +38,7 @@ from ..base.execution.values import (
     CommandSpec,
     ExecdRejected,
     ExecdUnreachable,
+    HomeSecrets,
     LogChunk,
     ResourceUsage,
     SandboxGone,
@@ -303,6 +304,8 @@ class ShellSandbox:
         没有交接这回事）就把每次取消都当用户要停。
     existing_only：只用已经在跑的沙箱、不新建（评测原地执行）。
     env：每条命令都带的环境变量（如浏览器的会话名：沙箱是这个人共用的，按会话区分标签页）。
+    home：这一轮要写进家目录的私密文件（凭据组件的下发领域排好，如 SSH 私钥）。None = 不碰
+        （评测档）；空集合 = 删掉上一轮写的。每个沙箱在这一轮第一次执行命令前写一次。
     """
 
     def __init__(
@@ -321,6 +324,7 @@ class ShellSandbox:
         stall_cpu_pct: float = 2.0,
         existing_only: bool = False,
         env: Mapping[str, str] | None = None,
+        home: HomeSecrets | None = None,
     ) -> None:
         self._native = native
         self._exec = exec
@@ -335,8 +339,11 @@ class ShellSandbox:
         self._stall_pct = stall_cpu_pct
         self._existing_only = existing_only
         self._env = dict(env or {})
+        self._home = home
         #: 工作区目录已经确认存在的沙箱（换了沙箱要再建一次）
         self._workdir_ready: UUID | None = None
+        #: 这一轮已经写过私密文件的沙箱（换了沙箱要再写一次）
+        self._home_ready: UUID | None = None
 
     @property
     def id(self) -> str:
@@ -367,6 +374,7 @@ class ShellSandbox:
             if submitted is None:
                 if cwd is None:
                     await self._prepare_workdir(ref)
+                await self._put_home(ref)
                 ex = await self._submit(ref, command, cwd or self.workdir, timeout, exec_id)
             elif submitted.cmd_id is None:
                 # 上一个执行者记了「提交中」就没了：命令可能已经开跑，不能再提交一次
@@ -437,6 +445,19 @@ class ShellSandbox:
         finally:
             files.close()
         self._workdir_ready = ref.sandbox_uuid
+
+    async def _put_home(self, ref: SandboxRef) -> None:
+        """私密文件（如 SSH 私钥）整份覆盖写进家目录：每个沙箱每轮一次，在第一条命令之前。
+
+        ★ 原生沙箱用到才建，所以不在一轮开始时写；写在命令之前，git clone 一开始就用得上。
+        """
+        if self._home is None or self._home_ready == ref.sandbox_uuid:
+            return
+        try:
+            await self._exec.put_home_secrets(ref.sandbox_uuid, self._home)
+        except (SandboxGone, ExecdUnreachable, ExecdRejected, httpx.HTTPError) as exc:
+            raise SandboxUnavailable(f"在沙箱里写入 SSH 密钥失败：{exc}") from exc
+        self._home_ready = ref.sandbox_uuid
 
     async def _notice(self, ref: SandboxRef) -> str:
         previous = await self._ledger.remember(self._ws, ref.sandbox_uuid)

@@ -110,6 +110,8 @@ class Capabilities:
     today: date | None = None
     #: 这个 run 之前几段已经计入 token 上限的量（max_total_tokens 跨段累计）
     prior_tokens: int = 0
+    #: 工具结果的打码函数（如这一轮下发进沙箱的 SSH 私钥）。None = 不打码
+    redact: Callable[[str], str] | None = None
 
 
 def assemble(spec: AgentSpec, caps: Capabilities) -> Any:
@@ -140,6 +142,7 @@ def assemble(spec: AgentSpec, caps: Capabilities) -> Any:
         vision_model=caps.vision_model,
         today=caps.today,
         prior_tokens=caps.prior_tokens,
+        redact=caps.redact,
     )
 
 
@@ -210,6 +213,7 @@ def build_graph(
     vision_model: BaseChatModel | None = None,
     today: date | None = None,
     prior_tokens: int = 0,
+    redact: Callable[[str], str] | None = None,
 ) -> Any:
     """按 spec 组装 agent 图。返回编译好的图，交给 runner.run 驱动。
 
@@ -229,6 +233,8 @@ def build_graph(
     today 是今天的日期（server 按部署时区算）；None = 提示词里不写日期。
 
     prior_tokens 是这个 run 之前几段已经计入 token 上限的量。
+
+    redact 是工具结果的打码函数（ToolGovernor 里执行，在大结果外置之前）；None = 不打码。
     """
     tools = [to_langchain(t) for t in extra_tools]
     deferred = [to_langchain(t) for t in deferred_tools]
@@ -349,7 +355,10 @@ def build_graph(
             prior_tokens=prior_tokens,
         ),
     )
-    stack.add(Slot.LIMITS, ToolGovernorMiddleware(concurrency=spec.limits.tool_concurrency))
+    stack.add(
+        Slot.LIMITS,
+        ToolGovernorMiddleware(concurrency=spec.limits.tool_concurrency, redact=redact),
+    )
 
     if subagents is not None:
         stack.add(Slot.SUBAGENTS, subagents)

@@ -70,6 +70,9 @@ class PodHost:
             # 带 browser 属性（Pod 建好后附加件拉起浏览器），CLI 的命令带上会话名（各用各的窗口）
             cli = replace(cli, image=caps.browser.image)
             extra = {"browser": True, "agent_env": session_env(thread)}
+        if caps.secrets is not None:
+            # SSH 私钥这类私密文件：会话 Pod 起 bridge 前写进家目录（凭据组件已排好）
+            extra["home"] = caps.secrets.home
         endpoint = await self._pods.ensure(
             thread, cli, model=caps.model, credentials=caps.credentials, **extra
         )

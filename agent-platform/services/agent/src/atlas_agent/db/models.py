@@ -1366,3 +1366,107 @@ class StorageUsageRow(TenantOwned, Base):
     )
 
     __table_args__ = (UniqueConstraint("tenant_uuid", "user_uuid", name="uk_storage_usage_user"),)
+
+
+class SshKey(TenantOwned, Base, TimestampMixin):
+    """一个权限主体在一台主机上的 SSH 密钥（凭据 · SSH 密钥领域的聚合根 SshKey，迁移 0052）。
+
+    c4-model/agent/credentials/code-credentials-ssh-key.html。
+
+    ★ 私钥只存 KMS 密文（atlas.ssh-key），明文不落库、不进日志；平台生成，不能导入、不能下载。
+    ★ 一个主体、一台主机（主机 + 端口）只能有一把：GitLab 先认钥匙再看项目，第一把登录成功但没有
+      项目权限时 ssh 不会换第二把重试。
+    ★ version 每换一次私钥加 1（下发记录按它区分新旧）；改动都先锁行（SELECT … FOR UPDATE）。
+    """
+
+    __tablename__ = "ssh_key"
+
+    id: Mapped[int] = _pk()
+    key_uuid: Mapped[UUID] = _logical_key()
+    #: 主体 uid：人，或数字员工
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: person | digital_employee
+    owner_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 数字员工所属的智能体（判谁能管）；人为空
+    agent_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: 主机名，小写
+    host: Mapped[str] = mapped_column(String(253), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("22"))
+    #: OpenSSH 一行：ssh-ed25519 AAAA… atlas-xxxxxxxx
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 公钥指纹 SHA256:…
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: 私钥的 KMS 密文 kms:v1:atlas.ssh-key:…
+    sealed_private: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 核对过的主机公钥，known_hosts 格式，一行一把
+    host_keys: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true"), default=True
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1"), default=1
+    )
+    created_by_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("key_uuid", name="uk_ssh_key_uuid"),
+        UniqueConstraint("owner_uuid", "host", "port", name="uk_ssh_key_owner_host"),
+        CheckConstraint("owner_kind IN ('person','digital_employee')", name="owner_kind_enum"),
+    )
+
+
+class SshKeyEvent(TenantOwned, Base, TimestampMixin):
+    """对一把 SSH 密钥的一次操作（领域事件 SshKeyEvent，只追加，迁移 0052）。
+
+    ★ 删了密钥记录还在：私钥可能已经被读走，平台上停用、删除不等于作废，出事时靠这里的指纹找到
+      GitLab 上该删的那把公钥。名称、主机也记下（删了以后还看得出是哪一把）。
+    """
+
+    __tablename__ = "ssh_key_event"
+
+    id: Mapped[int] = _pk()
+    event_uuid: Mapped[UUID] = _logical_key()
+    #: ssh_key.key_uuid；密钥删了记录还在
+    key_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: created | disabled | enabled | rekeyed | host_trusted | deleted
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 操作后的公钥指纹；删除时是被删的那把
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    key_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: host 或 host:port
+    endpoint: Mapped[str] = mapped_column(String(260), nullable=False)
+    #: 谁做的
+    actor_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("event_uuid", name="uk_ssh_key_event_uuid"),
+        Index("ix_ssh_key_event_owner", "owner_uuid", "created_at"),
+    )
+
+
+class SshKeyDelivery(TenantOwned, Base, TimestampMixin):
+    """哪个会话拿到过哪把密钥的哪个版本（凭据 · 下发领域，迁移 0052）。
+
+    c4-model/agent/credentials/code-credentials-delivery.html。同一会话、同一把密钥的同一个版本只记
+    一行，last_at 一小时内不重复更新。记在取的时候（不是写进沙箱的时候）：宁多勿少。
+    """
+
+    __tablename__ = "ssh_key_delivery"
+
+    id: Mapped[int] = _pk()
+    delivery_uuid: Mapped[UUID] = _logical_key()
+    key_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 这一轮所在的会话（会话树的根：用户看得到的那个会话）
+    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    first_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("delivery_uuid", name="uk_ssh_key_delivery_uuid"),
+        UniqueConstraint("key_uuid", "key_version", "thread_uuid", name="uk_ssh_key_delivery"),
+        Index("ix_ssh_key_delivery_key", "key_uuid", "last_at"),
+    )

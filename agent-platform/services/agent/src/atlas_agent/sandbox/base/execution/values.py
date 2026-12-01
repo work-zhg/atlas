@@ -7,22 +7,32 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from pydantic import SecretStr
+
 from ..lifecycle.runtime import SandboxGone
 
 __all__ = [
+    "ACCOUNT_HOME",
     "CommandGone",
     "CommandSpec",
     "CommandStatus",
     "ExecdRejected",
     "ExecdUnreachable",
     "FileEntry",
+    "HomeSecrets",
     "LogChunk",
     "ResourceUsage",
     "SandboxActivity",
     "SandboxGone",
+    "SecretFile",
     "SubmitUnknown",
     "UsageScope",
 ]
+
+#: 沙箱用户（UID 1000）在 /etc/passwd 里的家目录。平台的沙箱镜像和会话 Pod 镜像都是 /home/agent。
+#: ★ 私密文件写这里，不看环境变量 HOME：ssh 找 ~/.ssh 用的是 passwd 里的家目录（会话 Pod 的
+#:   HOME 是 /tmp/home，ssh 照样读 /home/agent/.ssh）
+ACCOUNT_HOME = "/home/agent"
 
 
 class CommandGone(LookupError):
@@ -117,3 +127,31 @@ class FileEntry:
 
     path: str
     size: int
+
+
+@dataclass(frozen=True)
+class SecretFile:
+    """私密目录里的一个文件。mode 是八进制写法的三位数（600 = rw-------），execd 按八进制解释。"""
+
+    name: str
+    content: SecretStr
+    mode: int = 600
+
+
+@dataclass(frozen=True)
+class HomeSecrets:
+    """要写进沙箱家目录的一组私密文件（c4-model/agent/sandbox/code-sandbox-base-execution.html）。
+
+    dir：家目录下一个平台独占的目录（如 .ssh/atlas），每次整份覆盖；files 为空 = 删掉这个目录。
+    include：(文件, 一行)，确保这个配置文件的第一行是它，把平台目录接进工具的配置（如
+    ~/.ssh/config 第一行 Include atlas/config）。只碰这一行，文件里别的内容不动。
+
+    ★ 基座不认识里面是什么（SSH 还是别的），只管安全地写进去。
+    """
+
+    dir: str
+    files: tuple[SecretFile, ...] = ()
+    include: tuple[str, str] | None = None
+
+    def empty(self) -> bool:
+        return not self.files

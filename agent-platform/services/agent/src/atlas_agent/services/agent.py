@@ -23,6 +23,7 @@ from ..auth.digital import AgentIdentity
 from ..auth.principal import LEVEL_RANK
 from ..auth.uc import UCError
 from ..browser.plan import check_browser
+from ..credentials.ssh.service import SshKeyService
 from ..db.models import Agent, AgentVersion
 from ..errors import (
     CapabilityUnavailable,
@@ -361,11 +362,18 @@ class AgentService:
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
-    async def delete(self, agent_id: UUID) -> dict[str, Any]:
-        """归档语义，不是物理删除 —— 理由见 AgentRepository.soft_delete。"""
+    async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> dict[str, Any]:
+        """归档语义，不是物理删除 —— 理由见 AgentRepository.soft_delete。
+
+        数字员工停用，它名下的 SSH 密钥一并删掉（操作记录保留，c4-model/agent/credentials/）。
+        """
         agent, _ = await self._require(agent_id)
         before = agent.status
         archived = await self._repo.archive_threads_of(agent.agent_uuid)
+        if agent.digital_employee_uid is not None:
+            await SshKeyService(self._session).purge_owner(
+                agent.digital_employee_uid, actor or agent.created_by_uuid
+            )
         await self._repo.soft_delete(agent)
         await self._identity.status_changed(agent, before=before)
         if self._settings is not None:

@@ -11,7 +11,8 @@ doc/sandbox-opensandbox-design.html §8、§9。
     egress      http://{id}.execd:18080/…      Credential Vault（要 OPENSANDBOX-EGRESS-AUTH）
 
 挂载的模拟：subPath 相同的沙箱共用 root/{subPath} 这个目录（= 同一个前缀的写穿挂载），命令的 cwd
-与文件 API 里挂载点（/data，没有卷时 /workspace）下的路径都换算到它。
+与文件 API 里挂载点（/data，没有卷时 /workspace）下的路径都换算到它。家目录 /home/agent 每个沙箱
+一份本地目录（home(id)）：私密文件（SSH 私钥）写在这里。
 
 ★ 只模拟 Atlas 依赖的那部分语义，且尽量照上游实现：未知命令 id 的日志请求回 400、状态回 404；
   SSE 是逐行 JSON（没有 data: 前缀）；execd 重启后命令记录全丢。
@@ -29,6 +30,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import urllib.parse
@@ -48,6 +50,8 @@ LIFECYCLE_URL = "http://osb"
 EXECD_PORT = 44772
 BRIDGE_PORT = 8900
 EGRESS_PORT = 18080
+#: 沙箱用户的家目录（atlas_agent.sandbox.base.execution.values.ACCOUNT_HOME）
+HOME = "/home/agent"
 _CURSOR = "EXECD-COMMANDS-TAIL-CURSOR"
 
 
@@ -296,10 +300,22 @@ class FakeOpenSandbox:
         if path.startswith("/files"):
             return self._files(sb, request)
         if path == "/directories" and method == "POST":
-            for pod_path in json.loads(request.content):
-                self._local(sb, pod_path).mkdir(parents=True, exist_ok=True)
+            for pod_path, perm in json.loads(request.content).items():
+                local = self._local(sb, pod_path)
+                existed = local.exists()
+                local.mkdir(parents=True, exist_ok=True)
+                if not existed and perm.get("mode"):
+                    local.chmod(int(str(perm["mode"]), 8))
+            return httpx.Response(200)
+        if path == "/directories" and method == "DELETE":
+            for pod_path in params.get_list("path"):
+                shutil.rmtree(self._local(sb, pod_path), ignore_errors=True)
             return httpx.Response(200)
         return httpx.Response(404)
+
+    def home(self, sandbox_id: str) -> Path:
+        """沙箱家目录（/home/agent）在本地的目录。"""
+        return self.root / f"home-{sandbox_id}"
 
     @staticmethod
     def _bridge(sb: FakeSandbox, request: httpx.Request) -> httpx.Response:
@@ -433,6 +449,19 @@ class FakeOpenSandbox:
             local = self._local(sb, meta["path"])
             local.parent.mkdir(parents=True, exist_ok=True)
             local.write_bytes(data)
+            if meta.get("mode"):
+                local.chmod(int(str(meta["mode"]), 8))
+            return httpx.Response(200)
+        if path == "/files/mv" and method == "POST":
+            # 上游：目标已存在就拒绝（不覆盖），源不在 404
+            for item in json.loads(request.content):
+                src, dest = self._local(sb, item["src"]), self._local(sb, item["dest"])
+                if not src.exists():
+                    return httpx.Response(404, json={"message": "source path not found"})
+                if dest.exists():
+                    return httpx.Response(500, json={"message": "destination path already exists"})
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                src.rename(dest)
             return httpx.Response(200)
         if path == "/files/search":
             base = self._local(sb, params["path"])
@@ -450,10 +479,11 @@ class FakeOpenSandbox:
             return httpx.Response(200)
         return httpx.Response(404)
 
-    @staticmethod
-    def _local(sb: FakeSandbox, pod_path: str) -> Path:
+    def _local(self, sb: FakeSandbox, pod_path: str) -> Path:
         if pod_path == "/tmp":  # 拉起 / 停 bridge 的命令在 /tmp 跑（本地盘，不在挂载里）
             return sb.workspace
+        if pod_path == HOME or pod_path.startswith(f"{HOME}/"):
+            return self.home(sb.id) / pod_path.removeprefix(HOME).lstrip("/")
         assert pod_path == sb.mount or pod_path.startswith(f"{sb.mount}/"), pod_path
         return sb.workspace / pod_path.removeprefix(sb.mount).lstrip("/")
 

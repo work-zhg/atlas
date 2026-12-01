@@ -49,6 +49,7 @@ import { AVATAR_KEYS, avatarBackground, avatarLetter } from "@/features/agents/a
 import { newSlug } from "@/features/agents/templates";
 import { relativeTime } from "@/lib/format";
 import { ApiError, http } from "@/lib/http";
+import { SshKeysPanel } from "@/features/credentials/SshKeysPanel";
 import { can, useMe } from "@/lib/session";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { Composer } from "@atlas/chat-ui/src/chat/Composer";
@@ -490,7 +491,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     advanced: false,
   });
   const [showParams, setShowParams] = useState(false);
-  const [dialog, setDialog] = useState<"basic" | "share" | "versions" | "publish" | null>(null);
+  const [dialog, setDialog] = useState<"basic" | "share" | "versions" | "publish" | "ssh" | null>(null);
 
   // 载入：草稿优先（上次没发布的修改）。只在换了智能体时载入 —— 自动保存后的刷新不能把正在打的字冲掉
   const loadedFor = useRef<string | null>(null);
@@ -1191,6 +1192,21 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   />
                 </div>
                 {!isOwner && <p className={styles.hint} style={{ marginTop: 6 }}>只有所有者能修改</p>}
+                {/* 数字员工的凭据（c4-model/agent/credentials/design-credentials.html）：以智能体自己的
+                    身份运行时，沙箱是数字员工的，放的是它的 SSH 密钥；编辑权 = 所有者 */}
+                {detail.auth_subject === "agent" && isOwner && !onDevice && (
+                  <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 13 }}>
+                      数字员工的 SSH 密钥
+                      <span className={styles.hint} style={{ display: "block" }}>
+                        每轮对话放进这个智能体的沙箱，用来 git clone git@…
+                      </span>
+                    </span>
+                    <Button size="small" icon={<Icon name="key" size={14} />} onClick={() => setDialog("ssh")}>
+                      管理
+                    </Button>
+                  </div>
+                )}
               </div>
 
               <div className={styles.grid2}>
@@ -1247,6 +1263,19 @@ export function AgentStudio({ agentId }: { agentId: string }) {
       {dialog === "share" && (
         <Modal open title="共享" footer={null} width={640} onCancel={() => setDialog(null)}>
           <SharingPanel detail={detail} />
+        </Modal>
+      )}
+      {dialog === "ssh" && (
+        <Modal open title="数字员工的 SSH 密钥" footer={null} width={880} onCancel={() => setDialog(null)}>
+          <SshKeysPanel
+            scope={{ kind: "agent", agentId: detail.id }}
+            intro={
+              <p style={{ margin: "0 0 10px", color: "var(--fg-2)" }}>
+                这个智能体以自己的身份运行：每个对话一个沙箱，里面放的是它的数字员工的钥匙，和谁来用无关。
+                建议在 GitLab 上给它一个机器人账号，或把公钥加成项目的部署密钥。
+              </p>
+            }
+          />
         </Modal>
       )}
       {dialog === "versions" && (

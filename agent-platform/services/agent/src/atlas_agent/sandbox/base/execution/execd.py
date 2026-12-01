@@ -2,7 +2,9 @@
 
     ExecdChannel       按 sandbox_uuid 经生命周期的 access 取 execd 的地址和令牌（进程内缓存，
                        连不上就作废重取）；后台提交、起常驻服务、游标读、状态、中断、指标；顺带记活动
-    ExecdFileSession   /files/info、/files/download、/files/upload、/files/search、DELETE /files
+    ExecdFileSession   /files/info、/files/download、/files/upload、/files/search、DELETE /files、
+                       /files/mv、/directories
+    write_home_secrets 私密文件（HomeSecrets）整份覆盖写进家目录：只走文件接口，内容不进命令行
 
 execd 的协议细节都在这里翻译：
 ★ 命令只走后台模式：前台命令在连接断开时会被 SIGKILL（上游 runtime/command.go）；后台命令不随连接
@@ -15,8 +17,10 @@ execd 的协议细节都在这里翻译：
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import secrets as _secrets
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -27,12 +31,14 @@ from ..lifecycle.server import LifecycleError
 from .ledger import ActivityLedger
 from .ports import AccessProvider, FileSession
 from .values import (
+    ACCOUNT_HOME,
     CommandGone,
     CommandSpec,
     CommandStatus,
     ExecdRejected,
     ExecdUnreachable,
     FileEntry,
+    HomeSecrets,
     LogChunk,
     ResourceUsage,
     SandboxActivity,
@@ -43,7 +49,7 @@ from .values import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-__all__ = ["TOKEN_HEADER", "ExecdChannel", "ExecdFileSession"]
+__all__ = ["TOKEN_HEADER", "ExecdChannel", "ExecdFileSession", "write_home_secrets"]
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +262,16 @@ class ExecdChannel:
             transport=self._files_transport,
         )
 
+    async def put_home_secrets(
+        self, sandbox_uuid: UUID, secrets: HomeSecrets, *, home: str = ACCOUNT_HOME
+    ) -> None:
+        """私密文件整份覆盖写进家目录（见 write_home_secrets）。文件接口出错抛 httpx.HTTPError。"""
+        files = await self.open_files(sandbox_uuid)
+        try:
+            await asyncio.to_thread(write_home_secrets, files, home, secrets)
+        finally:
+            files.close()
+
 
 class ExecdFileSession:
     """FileSession 的 execd 实现。路径是沙箱里的绝对路径（/workspace/…）。404 翻成不存在。"""
@@ -294,6 +310,10 @@ class ExecdFileSession:
             return None
         return int(info.get("size", 0))
 
+    def exists(self, path: str) -> bool:
+        """文件或目录在不在。"""
+        return self._info(path) is not None
+
     def download(self, path: str) -> bytes | None:
         resp = self._client.get("/files/download", params={"path": path})
         if resp.status_code == 404:
@@ -301,9 +321,9 @@ class ExecdFileSession:
         resp.raise_for_status()
         return resp.content
 
-    def upload(self, path: str, data: bytes) -> None:
-        """返回时文件已经 close：写穿式挂载下已经落盘。"""
-        metadata = json.dumps({"path": path, "mode": 644})
+    def upload(self, path: str, data: bytes, *, mode: int = 644) -> None:
+        """返回时文件已经 close：写穿式挂载下已经落盘。mode 是八进制写法（600、644）。"""
+        metadata = json.dumps({"path": path, "mode": mode})
         files: list[tuple[str, Any]] = [
             ("metadata", ("metadata", metadata, "application/json")),
             ("file", (path.rsplit("/", 1)[-1] or "file", data, "application/octet-stream")),
@@ -326,9 +346,69 @@ class ExecdFileSession:
         if paths:
             self._client.delete("/files", params=[("path", p) for p in paths]).raise_for_status()
 
-    def mkdir(self, path: str) -> None:
-        """建目录（连同不存在的上级），已经有了也算成功。mode 0 = 不改权限。"""
-        self._client.post("/directories", json={path: {"mode": 0}}).raise_for_status()
+    def mkdir(self, path: str, *, mode: int = 0) -> None:
+        """建目录（连同不存在的上级），已有也算成功。mode 只用在新建的这一级上；0 = 不改。"""
+        self._client.post("/directories", json={path: {"mode": mode}}).raise_for_status()
+
+    def rename(self, src: str, dest: str) -> None:
+        """改名。★ execd 在目标已存在时拒绝（不覆盖）：要换掉一个目录，先把旧的挪开。"""
+        self._client.post("/files/mv", json=[{"src": src, "dest": dest}]).raise_for_status()
+
+    def rmtree(self, path: str) -> None:
+        """删目录连同里面的一切；不存在也算成功。"""
+        self._client.delete("/directories", params={"path": path}).raise_for_status()
+
+
+def write_home_secrets(files: FileSession, home: str, secrets: HomeSecrets) -> None:
+    """私密文件整份覆盖写进 home/secrets.dir，再确保 include 那一行在配置文件第一行。
+
+    先在旁边建一个只有自己能进（700）的临时目录、写好文件和权限，再把旧目录挪开、新目录改名换上、
+    删掉旧的：ssh 不会读到写了一半的 config，也不会出现新私钥配旧 config。空集合直接删目录。
+
+    ★ execd 改名时目标存在就拒绝，所以「挪开旧的」和「换上新的」是两步，中间有一瞬间目录不在
+      （这一瞬间启动的 ssh 读不到平台的配置，等于没配）。
+    ★ 同一个沙箱可能同时有两轮在写（以人为权限的沙箱按人共享）：写的是同一个主体的密钥，谁后换上
+      都行；自己换上时发现已经被另一轮换上了，就用它的。
+    """
+    target = f"{home.rstrip('/')}/{secrets.dir.strip('/')}"
+    parent, name = target.rsplit("/", 1)
+    if secrets.empty():
+        files.rmtree(target)
+        return
+    tag = _secrets.token_hex(4)
+    staging, retired = f"{parent}/.{name}.new-{tag}", f"{parent}/.{name}.old-{tag}"
+    files.mkdir(parent, mode=700)
+    files.mkdir(staging, mode=700)
+    try:
+        for f in secrets.files:
+            files.upload(f"{staging}/{f.name}", f.content.get_secret_value().encode(), mode=f.mode)
+        if files.exists(target):
+            try:
+                files.rename(target, retired)
+            except httpx.HTTPStatusError:
+                logger.info("%s 在挪开前已被另一轮换掉", target)
+        try:
+            files.rename(staging, target)
+        except httpx.HTTPStatusError:
+            if not files.exists(target):
+                raise
+            logger.info("%s 已被同一主体的另一轮换上，用它的", target)
+    finally:
+        files.rmtree(staging)
+        files.rmtree(retired)
+    if secrets.include is not None:
+        config, line = secrets.include
+        _ensure_first_line(files, f"{home.rstrip('/')}/{config.strip('/')}", line)
+
+
+def _ensure_first_line(files: FileSession, path: str, line: str) -> None:
+    """配置文件第一行是 line；别处有同样的一行就去掉（挪到第一行）。别的内容原样保留。"""
+    raw = files.download(path)
+    lines = raw.decode("utf-8", errors="replace").splitlines() if raw else []
+    if lines and lines[0].strip() == line:
+        return
+    rest = [x for x in lines if x.strip() != line]
+    files.upload(path, ("\n".join([line, *rest]) + "\n").encode(), mode=600)
 
 
 def _raise_for(resp: httpx.Response) -> None:

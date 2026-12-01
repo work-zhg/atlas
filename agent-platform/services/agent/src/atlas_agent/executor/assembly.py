@@ -89,7 +89,7 @@ class CapabilityAssembly:
         self._build_model = model_builder
         #: 记忆（doc/memory-design.html）。None = 没接入记忆服务
         self._memory = memory
-        self._tools = ToolSurface(settings)
+        self._tools = ToolSurface(settings, sessionmaker)
         self._collaboration = Collaboration(sessionmaker, settings, model_builder, dispatch_run)
         self._context = ContextManager(sessionmaker, settings, model_builder)
 
@@ -188,6 +188,7 @@ class CapabilityAssembly:
             # 每段装配时取一次：跨过零点的会话下一段就换成新的一天
             today=datetime.now(ZoneInfo(self._settings.prompt_timezone)).date(),
             prior_tokens=segment.prior_tokens,
+            redact=tools.redact,
         )
         return caps, self._titler(segment)
 

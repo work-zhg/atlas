@@ -69,8 +69,10 @@ COPY --from=adapter /opt/acp-cli /opt/acp-cli
 # ★ 凭据不在镜像里：由 cluster 按会话的 git 凭据档案把 Secret 只读挂到 /run/secrets/git，
 #   GIT_CONFIG_GLOBAL 指向那里的 gitconfig（见 cluster template.py）。
 # sudo：开放档（cli.yaml），会话里的 CLI 要装系统包就 sudo apt-get，搞坏了重建 Pod 就恢复
+# openssh-client：用户配的 SSH 密钥每轮写进 /home/agent/.ssh/atlas（c4-model/agent/credentials/）。
+#   ★ ssh 找 ~/.ssh 看的是 passwd 里的家目录（/home/agent），不是 HOME=/tmp/home
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates sudo \
+    && apt-get install -y --no-install-recommends git ca-certificates sudo openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=wheels /wheels /tmp/wheels

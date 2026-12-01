@@ -266,7 +266,11 @@ class CliRuntime:
             yield events.make(*abort.intent)
             return
 
-        translator = AcpV1Translator()
+        # 工具输出先打码再翻译（这一轮写进 Pod 的 SSH 私钥）：CLI 自己发给模型的那一份平台改不了，
+        # 只能保证平台里的记录不留私钥
+        translator = AcpV1Translator(
+            redact=resolved.secrets.redactor() if resolved.secrets is not None else None
+        )
         # CLI 读了 /skills/<slug>/SKILL.md → skill.loaded（与 native 同一份规则）
         skills = SkillLoadTracker(segment.spec.skills)
         failed_tools: dict[str, str] = {}

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from atlas_engine.contracts.events import Answer, EventType
@@ -267,10 +267,15 @@ def model_of(response: Any) -> str | None:
 
 
 class AcpV1Translator:
-    """一轮一个实例：逐条映射之外，还持有这一轮的正文累积（Answer）。"""
+    """一轮一个实例：逐条映射之外，还持有这一轮的正文累积（Answer）。
 
-    def __init__(self) -> None:
+    redact：工具输出的打码函数（这一轮写进沙箱的 SSH 私钥，凭据组件给）。只作用于工具结果
+    （result、result_preview、error）：私钥被命令打印出来时，在进对话记录和事件流之前遮掉。
+    """
+
+    def __init__(self, redact: Callable[[str], str] | None = None) -> None:
         self.answer = Answer()
+        self._redact = redact
         #: call_id → 上次发出的 (名字, 参数预览)。参数逐字段补全时，没有变化的不重复发
         self._tool_seen: dict[str, tuple[str, str]] = {}
 
@@ -291,6 +296,8 @@ class AcpV1Translator:
                     str(data.get("name") or ""),
                     str(data.get("args_preview") or ""),
                 )
+            elif kind in (EventType.TOOL_COMPLETED, EventType.TOOL_FAILED) and self._redact:
+                data = _redacted(data, self._redact)
             elif kind is EventType.TOOL_UPDATED:
                 call_id = str(data.get("call_id"))
                 before = self._tool_seen.get(call_id, ("", ""))
@@ -306,6 +313,20 @@ class AcpV1Translator:
 
 
 # ═══════════════════════════════════ 内部 ═══════════════════════════════════
+
+
+def _redacted(data: dict[str, Any], redact: Callable[[str], str]) -> dict[str, Any]:
+    """工具终态里的输出文本逐项打码。预览按打码后的全文重新截，免得私钥一行被截断后漏过比对。"""
+    out = dict(data)
+    if not isinstance(out.get("result"), str):
+        return out
+    out["result"] = redact(out["result"])
+    out["result_preview"] = out["result"][:_RESULT_PREVIEW]
+    if "error" in out:
+        out["error"] = out["result"][:_RESULT_PREVIEW]
+    if isinstance(out.get("denied_reason"), str):
+        out["denied_reason"] = redact(out["denied_reason"])
+    return out
 
 
 def _str(value: Any) -> str:

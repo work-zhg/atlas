@@ -1,7 +1,8 @@
 """本轮交给 CLI 的能力（code-cli-runtime-turn.html · CliCapabilityAssembly）。
 
 MCP 服务的连接配置（经 MCP 网关）、模型接入（平台的模型网关地址和智能体的客户端 Key）、这一轮
-授权过的出站凭据（凭据组件，每轮重新授权：收回权限、换了令牌下一轮就生效）、时限。
+授权过的出站凭据（凭据组件，每轮重新授权：收回权限、换了令牌下一轮就生效）、私密凭据（SSH 私钥：
+会话 Pod 起 bridge 前写进家目录，工具输出按它打码；本机 CLI 不取）、时限。
 任何一项不可用就在开始前报 run.failed，并说明是哪一项 —— CLI 跑起来也会在中途失败，而且错误
 藏在 CLI 的输出里。
 
@@ -31,6 +32,7 @@ from ..credentials import (
     CredentialSet,
     CredentialSubject,
 )
+from ..credentials.delivery import CredentialDelivery, TurnCredentials
 from ..errors import CapabilityUnavailable
 from ..outbound import current_identity
 from ..providers.filesystem import make_workspace
@@ -79,6 +81,9 @@ class CliCapabilities:
     model: CliModel | None = None
     #: 这一轮授权过的出站凭据（会话 Pod 经 Credential Vault 注入）；空 = 会话没选凭据档案
     credentials: CredentialSet = field(default_factory=CredentialSet)
+    #: 这一轮的私密凭据（c4-model/agent/credentials/design-credentials.html）：home 由会话 Pod
+    #: 起 bridge 前写进家目录，mask 给工具输出打码。None = 不下发（本机 CLI 用电脑自己的 ssh）
+    secrets: TurnCredentials | None = None
     #: 一轮的时限：只下发静默检测的两个阈值（唯一的「卡死」判据）。截止、审批等待、
     #: 重连窗口不下发 = 不限：CLI 在干活就不中断，审批只由人决定
     limits: dict[str, float] = field(default_factory=dict)
@@ -97,6 +102,8 @@ class CliCapabilityAssembly:
         self._settings = settings
         self._sessionmaker = sessionmaker
         self._grants = CredentialGrants(CredentialProfileStore.from_settings(settings))
+        #: 没有库（单测）= 不下发私密凭据
+        self._delivery = CredentialDelivery(sessionmaker) if sessionmaker is not None else None
 
     async def resolve(self, segment: Segment, redis: aioredis.Redis) -> CliCapabilities:
         """解析本轮的能力。不可用抛 CapabilityUnavailable（调用方报 run.failed）。"""
@@ -117,6 +124,7 @@ class CliCapabilityAssembly:
             notices=notices,
             model=await self._model(segment),
             credentials=self._credentials(segment),
+            secrets=await self._secrets(segment),
             limits={
                 "idleS": self._settings.cli_prompt_idle_timeout_s,
                 "toolIdleS": self._settings.cli_tool_idle_timeout_s,
@@ -237,6 +245,13 @@ class CliCapabilityAssembly:
             return self._grants.resolve(CredentialSubject.of(segment.thread))
         except CredentialDenied as exc:
             raise CredentialsUnavailable(str(exc)) from exc
+
+    async def _secrets(self, segment: Segment) -> TurnCredentials | None:
+        """私密凭据每轮取一次（停用、重新生成下一轮生效）。本机 CLI 不取：它在用户自己的电脑上。"""
+        cli = segment.spec.cli
+        if self._delivery is None or cli is None or cli.on_device:
+            return None
+        return await self._delivery.for_turn(segment.thread)
 
     async def _model(self, segment: Segment) -> CliModel | None:
         """Pod 里 CLI 的模型接入（模型管理方案设计 8.1）。

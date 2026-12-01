@@ -230,7 +230,7 @@ async def delete_agent(
     不是物理删除 —— run.agent_version_id 需要 agent_version 存活才能解释历史会话（§5.4）。
     """
     await service.access.require(principal, await service.agent(agent_id), "OWNER")
-    return await service.delete(agent_id)
+    return await service.delete(agent_id, actor=principal.uid)
 
 
 # ───────────────────────────── 共享（用户中心数据权限 AtlasAgent，数字员工设计 §8.1）

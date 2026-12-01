@@ -8,6 +8,7 @@
 | `max_total_tokens` | `abefore_model` | 下一次调用之前就停：调用返回后才查的话，已经做完的一轮会被改判失败 |
 | `tool_concurrency` | `awrap_tool_call` | 模型一次可以发多个 tool_call，图会并发执行 |
 | 工具熔断（§13.2） | `awrap_tool_call` | 同一工具连续失败 3 次说明方案不通，继续试只是烧钱 |
+| 结果打码 | `awrap_tool_call` | 包着每一次工具调用：结果进对话记录、发给模型之前遮掉不该出现的原文 |
 
 ★ 这些控件在编辑器里一直是可填的，但直到 P6 才真正生效。
   「配了不生效」比「没有这个选项」更糟：用户以为设了上限，实际没有。
@@ -141,16 +142,27 @@ def _last_ai(response: Any) -> AIMessage | None:
 
 
 class ToolGovernorMiddleware(AgentMiddleware):
-    """工具并发上限 + 连续失败熔断（§13.2）。
+    """工具并发上限 + 连续失败熔断（§13.2）+ 结果打码。
 
-    两件事放在一个中间件里，因为它们都要包住同一个 `awrap_tool_call`，
-    拆成两层只是多一次转发。
+    三件事放在一个中间件里，因为它们都要包住同一个 `awrap_tool_call`，
+    拆成几层只是多几次转发。
+
+    redact：工具结果的打码函数（server 给，如这一轮下发进沙箱的 SSH 私钥原文，
+    c4-model/agent/credentials/code-credentials-delivery.html）。kernel 不认识里面遮的是什么。
+    ★ 这一层在上下文管理（大结果外置）里面：外置写进工作区的也是打过码的。
     """
 
-    def __init__(self, *, concurrency: int, threshold: int = CIRCUIT_THRESHOLD) -> None:
+    def __init__(
+        self,
+        *,
+        concurrency: int,
+        threshold: int = CIRCUIT_THRESHOLD,
+        redact: Callable[[str], str] | None = None,
+    ) -> None:
         super().__init__()
         self._sem = asyncio.Semaphore(max(1, concurrency))
         self._threshold = threshold
+        self._redact = redact
         #: 工具名 → 连续失败次数。成功一次即清零 ——
         #: 熔断针对的是「一直不通」，不是「偶尔抖动」。
         self._failures: dict[str, int] = {}
@@ -199,7 +211,26 @@ class ToolGovernorMiddleware(AgentMiddleware):
         else:
             self._failures.pop(name, None)
 
+        if self._redact is not None and isinstance(result, ToolMessage):
+            result = _redacted(result, self._redact)
         return result
+
+
+def _redacted(message: ToolMessage, redact: Callable[[str], str]) -> ToolMessage:
+    """文本内容逐段打码；图片这类非文本块原样保留。没有变化就返回原消息。"""
+    content = message.content
+    if isinstance(content, str):
+        masked: Any = redact(content)
+    else:
+        masked = [
+            {**block, "text": redact(block["text"])}
+            if isinstance(block, dict) and isinstance(block.get("text"), str)
+            else (redact(block) if isinstance(block, str) else block)
+            for block in content
+        ]
+    if masked == content:
+        return message
+    return message.model_copy(update={"content": masked})
 
 
 def _is_failure(result: ToolMessage | Command[Any]) -> bool:
