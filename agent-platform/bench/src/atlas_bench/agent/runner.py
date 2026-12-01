@@ -375,8 +375,10 @@ async def _attempt(
         v.infra_error = f"故障注入 {injection_failed['do']} 没做成：{injection_failed['detail']}"
     else:
         outcome = _classify(tr, v.passed, metrics, injected=task.injects_faults())
-    if cfg.delete_threads and not deleted:
-        await platform.delete_thread(tr)
+    if cfg.delete_threads:
+        if not deleted:
+            await platform.delete_thread(tr)
+        await platform.remove_workspaces(tr)
     return TrialResult(
         **base,
         outcome=outcome,

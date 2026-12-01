@@ -1,7 +1,7 @@
 """Atlas 智能体的适配器：只用 atlas-server 的公开 API（doc/agent-eval-design.html §15）。
 
     建智能体  POST /v1/agents（每个 variant 一个，slug = bench-<variant>-<配置指纹>，复用）
-    新会话    POST /v1/threads（每个 trial 一个 → 全新工作区 / 沙箱）
+    新会话    POST /v1/threads（每个 trial 一个，带自己的工作目录 workspace_dir → 全新工作区）
     初始文件  PUT  /v1/threads/{id}/files?path=…
     发一轮    POST /v1/threads/{id}/runs（带 Idempotency-Key）
     审批      GET  /v1/threads/{id}/events（SSE）里的 approval.required
@@ -18,7 +18,8 @@
     取轨迹    GET  /v1/runs/{id}/trace（含子 run）+ 各 run 的用量
     取产物    GET  /v1/threads/{id}/files + download
     原地校验  POST /v1/threads/{id}/sandbox/exec（sandbox 模式：在 Agent 用过的评测档沙箱里执行）
-    清理      DELETE /v1/threads/{id}；cleanup 命令删除 bench- 开头的智能体
+    清理      DELETE /v1/threads/{id} + DELETE /v1/workspace/entries（trial 的工作目录）；
+              cleanup 命令删除 bench- 开头的智能体和整个 bench/ 目录
 
 身份：内网免令牌（内网身份传递 §12）—— 请求头 X-Uid = 评测用户 atlas-bench（需 agent:create +
 chat:use），X-Caller-App: bench。不写 X-Auth-Uid：按谁判由 Atlas 按 Agent 定。
@@ -50,6 +51,10 @@ __all__ = ["AGENT_PREFIX", "AtlasAgentPlatform", "TrialRun"]
 logger = logging.getLogger(__name__)
 
 AGENT_PREFIX = "bench-"
+#: trial 的工作目录都在评测账号 files/ 下的这个目录里。★ 平台对没给目录的会话默认共用 workspace
+#: （同一个人的会话共用一个目录，2026-11-18 起）：评测同一账号并发跑，不分开的话题目互相看到、
+#: 互相覆盖，校验读到别的 trial 的产物（2026-12-01 日本服务器实测：7 题的文件混在一起）
+WORKSPACE_ROOT = "bench"
 _TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
 _POLL_S = 2.0
 #: GET 遇到连接断开时的重试间隔；重试多久由 retry_window_s 定（默认 60 秒 ≈ 等端口转发重新拉起，
@@ -108,6 +113,8 @@ class TrialRun:
     sse_reconnects: int = 0
     #: 本 trial 发出的每一轮的 run id（第一个就是 run_id）
     run_ids: list[str] = field(default_factory=list)
+    #: 本 trial 的会话（含前置会话）用的工作目录：收尾时删掉
+    workspace_dirs: list[str] = field(default_factory=list)
     #: 注入的故障动作记录（FaultInjector.records）与没触发的动作数
     actions: list[dict[str, Any]] = field(default_factory=list)
     actions_pending: int = 0
@@ -239,6 +246,7 @@ class AtlasAgentPlatform:
         ops: ClusterOps | None = None,
     ) -> TrialRun:
         """ops：集群操作（任务带故障动作时要有，没有的话动作记为没做成）。"""
+        workspace = _workspace_dir(agent, task, trial)
         thread = await self._req(
             "POST",
             "/v1/threads",
@@ -247,9 +255,10 @@ class AtlasAgentPlatform:
                 # ★ 给了标题就算用户起的（manual），自动生成永不覆盖：查自动标题的题不给
                 "title": "" if task.title_within_s is not None else f"bench:{task.id}#{trial}",
                 "memory": task.thread_memory,
+                "workspace_dir": workspace,
             },
         )
-        tr = TrialRun(thread_id=thread["id"])
+        tr = TrialRun(thread_id=thread["id"], workspace_dirs=[workspace])
         if task.thread_memory == "on":
             if thread.get("memory") != "on":
                 # ★ 服务账号的会话按账号的 memory_default 开关记忆，调用方不能替它打开
@@ -553,7 +562,11 @@ class AtlasAgentPlatform:
     # ------------------------------------------------------------------ 前置会话与记忆（W4）
 
     async def _run_setup(self, agent: dict[str, Any], task: Task, trial: int, tr: TrialRun) -> None:
-        """在另一个会话里按顺序发 setup 消息（各等到终态）；需要时再等记忆抽取出来。"""
+        """在另一个会话里按顺序发 setup 消息（各等到终态）；需要时再等记忆抽取出来。
+
+        ★ 前置会话是「另一段对话」：工作目录也另给一个，看不到被测会话的文件。
+        """
+        workspace = f"{tr.workspace_dirs[0]}-setup" if tr.workspace_dirs else None
         thread = await self._req(
             "POST",
             "/v1/threads",
@@ -561,9 +574,12 @@ class AtlasAgentPlatform:
                 "agent_id": agent["id"],
                 "title": f"bench:{task.id}#{trial}:setup",
                 "memory": task.thread_memory,
+                **({"workspace_dir": workspace} if workspace else {}),
             },
         )
         tr.setup_threads.append(thread["id"])
+        if workspace:
+            tr.workspace_dirs.append(workspace)
         deadline = time.monotonic() + task.budget.wall_s
         # 前置会话里的命令同样要审批：另起一个监听，全部批准（前置会话不是被测对象）
         setup_tr = TrialRun(thread_id=thread["id"])
@@ -741,6 +757,12 @@ class AtlasAgentPlatform:
             with contextlib.suppress(AtlasError):
                 await self._req("DELETE", f"/v1/threads/{tid}")
 
+    async def remove_workspaces(self, tr: TrialRun) -> None:
+        """删掉 trial 的工作目录（会话删了以后：工作目录归评测账号，删会话不带走文件）。"""
+        for path in tr.workspace_dirs:
+            with contextlib.suppress(AtlasError):
+                await self._req("DELETE", "/v1/workspace/entries", params={"path": path})
+
     async def cleanup_all(self) -> list[str]:
         """删除评测建的智能体（slug 前缀 bench-）。"""
         removed = []
@@ -749,6 +771,10 @@ class AtlasAgentPlatform:
             if a["slug"].startswith(AGENT_PREFIX):
                 await self._req("DELETE", f"/v1/agents/{quote(a['id'])}")
                 removed.append(a["slug"])
+        # 中途停下的运行留下的工作目录（不存在时平台回 404，照常）
+        with contextlib.suppress(AtlasError):
+            await self._req("DELETE", "/v1/workspace/entries", params={"path": WORKSPACE_ROOT})
+            removed.append(f"{WORKSPACE_ROOT}/")
         return removed
 
 
@@ -771,3 +797,9 @@ class _TrialSite:
     async def cancel_run(self, run_id: str) -> None:
         self.tr.cancelled_at.setdefault(run_id, time.monotonic())
         await self.platform.cancel_run(run_id)
+
+
+def _workspace_dir(agent: dict[str, Any], task: Task, trial: int) -> str:
+    """bench/<智能体 slug>/<任务>-<第几次>-<随机>：同一题续跑、重跑也不会撞上上一次留下的。"""
+    owner = agent.get("slug") or agent["id"]
+    return f"{WORKSPACE_ROOT}/{owner}/{task.id}-{trial}-{uuid.uuid4().hex[:8]}"

@@ -182,6 +182,9 @@ class _FakeAtlas:
         self.uploads: dict[str, bytes] = {}
         self.approved: list[str] = []
         self.polls = 0
+        #: 建会话的请求体、删掉的工作目录
+        self.threads: list[dict] = []
+        self.removed_dirs: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         m, p = request.method, request.url.path
@@ -203,7 +206,11 @@ class _FakeAtlas:
                 200, json={"id": "ag-1", "slug": "bench-native-x", "status": "enabled"}
             )
         if (m, p) == ("POST", "/v1/threads"):
+            self.threads.append(json.loads(request.content))
             return httpx.Response(201, json={"id": "th-1"})
+        if (m, p) == ("DELETE", "/v1/workspace/entries"):
+            self.removed_dirs.append(request.url.params["path"])
+            return httpx.Response(204)
         if m == "PUT" and p == "/v1/threads/th-1/files":
             self.uploads[request.url.params["path"]] = request.content
             return httpx.Response(201, json={})
@@ -262,6 +269,32 @@ async def test_atlas_adapter_flow(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.approved == ["approved"] and tr.approvals[0]["tool"] == "execute"
     assert trace[0]["data"]["content"] == "done" and runs[0]["total_tokens"] == 10
     assert files == {"out.txt": b"hi"} and skipped == ["huge.bin"]
+
+
+async def test_each_trial_gets_its_own_workspace_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """平台对没给目录的会话默认共用 workspace：每个 trial 要自己的工作目录，否则并发的题互相看到、
+    校验读到别的 trial 的产物（2026-12-01 日本服务器实测）。收尾时删掉。"""
+    import atlas_bench.agent.platforms.atlas as mod
+
+    monkeypatch.setattr(mod, "_POLL_S", 0.05)
+    fake = _FakeAtlas()
+    plat = AtlasAgentPlatform(
+        "http://atlas", BENCH_HEADERS, transport=httpx.MockTransport(fake.handler)
+    )
+    try:
+        agent = await plat.prepare("native", VariantConfig(agent={"model": {"model": "m"}}))
+        task = Task(id="demo/x", suite="demo", instruction="do it")
+        trials = []
+        for n in (1, 1):  # 同一题同一次（续跑重做）也不能撞上
+            fake.polls = 0
+            trials.append(await plat.run_trial(agent, task, trial=n, approval_policy="approve_all"))
+        await plat.remove_workspaces(trials[0])
+    finally:
+        await plat.aclose()
+    dirs = [body["workspace_dir"] for body in fake.threads]
+    assert len(set(dirs)) == 2
+    assert all(d.startswith(f"bench/{agent['slug']}/demo/x-1-") for d in dirs)
+    assert trials[0].workspace_dirs == [dirs[0]] and fake.removed_dirs == [dirs[0]]
 
 
 async def test_budget_exceeded_cancels_run(monkeypatch: pytest.MonkeyPatch) -> None:
