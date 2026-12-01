@@ -5,6 +5,8 @@
     KeyRefresh       每 5 分钟：重算用户 Key 的有效模型 —— 用户中心那边的变化（调部门、被停用、
                      授权变了）没有通知，只能定期重算
     CallRetention    每天：调用记录保留期之外的分区整块删掉
+    KmsRewrap        每天：KMS 轮换出新版本以后，把账号密钥、客户端 Key 原文的密文换成主版本加密的
+                     （明文不出 KMS）；账号的换了就让网关重新加载配置，旧版本才会没人用
 
 ★ 跨租户的固定写法（TenantSweep）：先在系统范围里只取 (待办, 租户)，再逐条进入各自的租户处理。
 """
@@ -17,6 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_jobs import Job, JobContext, NoParams
+from atlas_kmsclient import RewrapJob
 from atlas_tenancy import TenantSweep
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,9 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from . import notify
 from .accounts import AccountService
 from .auth import use_outbound
-from .crypto import SecretCipher
 from .db.models import GwAccount, GwApiKey
 from .keys import KeyService
+from .kms import ModelSecrets
 from .perms import Permissions, SubjectsCache
 from .provider import ProviderCatalog
 from .registry import ModelRegistry
@@ -34,7 +37,7 @@ from .shared.health import RouteHealth
 from .shared.partitions import PartitionKeeper
 from .shared.upstream import AddressGuard, UpstreamClient
 
-__all__ = ["AccountCheck", "CallRetention", "KeyRefresh"]
+__all__ = ["AccountCheck", "CallRetention", "KeyRefresh", "KmsRewrap"]
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +62,7 @@ class AccountCheck(Job):
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
         *,
-        cipher: SecretCipher,
+        secrets: ModelSecrets,
         catalog: ProviderCatalog,
         guard: AddressGuard,
         health: RouteHealth,
@@ -68,7 +71,7 @@ class AccountCheck(Job):
         lock_ttl_s: int = 240,
     ) -> None:
         self._sm = sessionmaker
-        self._cipher = cipher
+        self._secrets = secrets
         self._catalog = catalog
         self._guard = guard
         self._health = health
@@ -79,7 +82,7 @@ class AccountCheck(Job):
     def _service(self, session: AsyncSession) -> AccountService:
         return AccountService(
             session,
-            cipher=self._cipher,
+            secrets=self._secrets,
             catalog=self._catalog,
             guard=self._guard,
             health=self._health,
@@ -142,7 +145,7 @@ class KeyRefresh(Job):
         sessionmaker: async_sessionmaker[AsyncSession],
         perms: Permissions,
         subjects: SubjectsCache,
-        cipher: SecretCipher,
+        secrets: ModelSecrets,
         *,
         redis: Any | None = None,
         lock_ttl_s: int = 240,
@@ -150,7 +153,7 @@ class KeyRefresh(Job):
         self._sm = sessionmaker
         self._perms = perms
         self._subjects = subjects
-        self._cipher = cipher
+        self._secrets = secrets
         self._redis = redis
         self._lock_ttl_s = lock_ttl_s
 
@@ -173,7 +176,7 @@ class KeyRefresh(Job):
             use_outbound({"X-Uid": str(user)} if user else None)
             async with self._sm() as session:
                 keys = KeyService(
-                    session, ModelRegistry(session, self._perms), self._subjects, self._cipher
+                    session, ModelRegistry(session, self._perms), self._subjects, self._secrets
                 )
                 key = await keys.get(key_uuid)
                 await keys.refresh(key, fresh=True)
@@ -208,3 +211,73 @@ class CallRetention(Job):
         dropped = await self._keeper.drop_before(cutoff)
         if dropped:
             logger.info("删掉了保留期之外的调用记录分区：%s", ", ".join(dropped))
+
+
+class KmsRewrap(Job):
+    type = "modelgateway.kms_rewrap"
+    description = "KMS 轮换以后，把账号密钥、客户端 Key 原文换成主版本加密的"
+
+    def __init__(
+        self,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        secrets: ModelSecrets,
+        *,
+        redis: Any | None = None,
+        lock_ttl_s: int = 3600,
+    ) -> None:
+        self._sm = sessionmaker
+        self._rewrap = RewrapJob(secrets.kms)
+        self._redis = redis
+        self._lock_ttl_s = lock_ttl_s
+
+    async def execute(self, ctx: JobContext | None, params: Any) -> None:
+        if not await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
+            return
+
+        async def fetch() -> list[tuple[UUID, UUID]]:
+            async with self._sm() as session:
+                tenants = set(
+                    await session.scalars(
+                        select(GwAccount.tenant_uuid).where(GwAccount.secret_kms.is_not(None))
+                    )
+                )
+                tenants |= set(
+                    await session.scalars(
+                        select(GwApiKey.tenant_uuid).where(GwApiKey.secret_kms.is_not(None))
+                    )
+                )
+                return [(t, t) for t in tenants]
+
+        async def handle(tenant: UUID) -> None:
+            async with self._sm() as session:
+                accounts = {
+                    a.uuid: a
+                    for a in await session.scalars(
+                        select(GwAccount).where(GwAccount.secret_kms.is_not(None))
+                    )
+                }
+                keys = {
+                    k.uuid: k
+                    for k in await session.scalars(
+                        select(GwApiKey).where(GwApiKey.secret_kms.is_not(None))
+                    )
+                }
+
+                async def save_account(uuid: UUID, ciphertext: str) -> None:
+                    accounts[uuid].secret_kms = ciphertext
+
+                async def save_key(uuid: UUID, ciphertext: str) -> None:
+                    keys[uuid].secret_kms = ciphertext
+
+                rows = [(u, a.secret_kms or "") for u, a in accounts.items()]
+                changed = await self._rewrap.run(rows, save_account)
+                if changed:
+                    # 网关的配置快照里是账号密钥的密文：不重新加载就一直用旧版本解
+                    notify.mark(session, tenant=tenant, tenant_changed=True)
+                await self._rewrap.run([(u, k.secret_kms or "") for u, k in keys.items()], save_key)
+                await session.commit()
+                await notify.flush(session)
+
+        ok, failed = await TenantSweep.each(fetch, handle)
+        if failed:
+            logger.warning("KMS 换新：%d 个租户成功，%d 个失败", ok, failed)

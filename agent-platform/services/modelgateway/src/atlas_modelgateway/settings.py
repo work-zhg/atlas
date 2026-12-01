@@ -45,6 +45,13 @@ class GatewaySettings(BaseSettings):
     #: 管理接口的授权快照（操作码）缓存时间
     authz_ttl_s: float = 30.0
 
+    # ── 密钥管理服务 KMS（c4-model/kms/design-kms.html 接入 4） ─────────────
+    #: 账号密钥（model.account）、客户端 Key 原文（model.client-key）交 KMS 加解密。只在集群内
+    kms_url: str = "http://127.0.0.1:8110"
+    #: 模型网关进程出站写的 X-Caller-App：KMS 上它只有 model.account 的解密。
+    #: 管理平台和命令行写 uc_app_code（model-gateway）：加密、解密、换新
+    kms_gateway_caller: str = "llm"
+
     # ── 客户端 Key ──────────────────────────────────────────────────────
     #: 客户端类型 → 能创建、获取、删除这一类型的应用（用户中心应用编码，即 X-Caller-App）。
     #: 管理员在页面上可以给任何已登记的类型建 Key
@@ -58,7 +65,8 @@ class GatewaySettings(BaseSettings):
     # ── 模型网关（gateway 子命令） ──────────────────────────────────────
     #: 几个网关实例共用的状态（线路冷却、账号异常、计数、花费、配置版本号）。空 = 只记在进程里
     redis_url: str | None = None
-    #: 账号密钥的主密钥（逗号分隔，第一把用来加密）。管理平台加密、网关解密
+    #: 旧的本地信封加密主密钥（逗号分隔）。改交 KMS 以后只用来读旧列（迁移期间、kms-migrate），
+    #: 下个版本删旧列时一起去掉
     secret_keys: SecretStr | None = None
     #: 海外供应商的出网代理（账号的出网方式选「经出网代理」时用）
     egress_proxy: str | None = None
@@ -97,6 +105,8 @@ class GatewaySettings(BaseSettings):
     key_refresh_interval_s: float = 300.0
     #: 调用记录保留几个月（按月分区整块删）
     call_retention_months: int = 6
+    #: 多久把旧版本加密的 KMS 密文换新一次（KMS 每年轮换）；0 = 不起
+    kms_rewrap_interval_s: float = 86_400.0
 
     #: 运营接口的签名密钥（运营中心给）。空 = 运营接口一律 403
     ops_api_key: SecretStr | None = None

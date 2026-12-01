@@ -1,0 +1,29 @@
+[project]
+name = "atlas-kms"
+version = "0.1.0"
+description = "密钥管理服务（KMS）—— 替各应用加密、解密要取回原文的机密；密文留在应用自己的库里。"
+requires-python = ">=3.13"
+
+# ★ 独立系统（c4-model/kms/design-kms.html）：不认识任何应用。调用方按请求头 X-Caller-App 认、写在密钥上；
+#   管理员是用户中心系统租户里有「密钥」数据权限的人（只经开放接口）。与 atlas 其它服务包互不 import
+#   （根 pyproject 的 import-linter 守着）。
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  # AES-256-GCM
+  "cryptography>=44",
+  # 到期轮换、到期销毁、审计清理
+  "atlas-jobs",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_kms"]

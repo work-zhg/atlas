@@ -517,9 +517,7 @@ async def try_call(
     with _tracer.start_as_current_span(f"try {name}/{tool}") as span:
         trace_id = format(span.get_span_context().trace_id, "032x")
         try:
-            caller = await invocation.admit(
-                name, key.secret if key.status == "active" else "", user_uid=operator.uid
-            )
+            caller = await invocation.admit(name, None, user_uid=operator.uid, key=key)
             result = await invocation.execute(caller, tool, body.arguments)
         except Rejection as r:
             return TryOut(error=r.error(name), trace_id=trace_id)

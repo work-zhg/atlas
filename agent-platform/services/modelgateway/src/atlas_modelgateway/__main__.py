@@ -18,6 +18,8 @@
   全部租户：
     encrypt-secrets                  客户端 Key 的明文原文改成加密存；
                                      用户 Key 的原文删掉（只留摘要）
+    kms-migrate                      账号密钥、客户端 Key 原文从旧列搬到 KMS 密文的新列
+                                     （只做新列还空着的，可以重复跑；见 design-kms.html 接入 3）
     refresh-keys                     重算全部用户 Key 的有效模型（平时由定时任务做）
 
 ★ 命令行和管理接口调同一套 AccountService / ModelRegistry / KeyService：规则只有一份实现。
@@ -39,13 +41,14 @@ from uuid import UUID
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import select
 
+from . import notify
 from .accounts import AccountInput, AccountService
 from .auth import use_outbound
-from .crypto import SecretCipher
-from .db.models import GwApiKey
+from .db.models import GwAccount, GwApiKey
 from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError, Invalid, NotFound
 from .keys import KeyService
+from .kms import ModelSecrets
 from .perms import SubjectsCache, UCPermissions
 from .provider import ProviderCatalog
 from .registry import ModelInput, ModelRegistry, RouteInput
@@ -117,13 +120,13 @@ async def _upgrade_opsapi() -> None:
 
 
 class _Tools:
-    """命令行用的一套依赖：库会话、用户中心、主密钥。"""
+    """命令行用的一套依赖：库会话、用户中心、KMS（调用方同管理平台）。"""
 
     def __init__(self) -> None:
         s = get_settings()
         self.perms = UCPermissions(s.uc_base_url)
         self.subjects = SubjectsCache(self.perms, 0, 0)
-        self.cipher = SecretCipher(s.master_keys())
+        self.secrets = ModelSecrets.connect(s, caller=s.uc_app_code)
         self.catalog = ProviderCatalog()
         self.guard = AddressGuard(s.upstream_allow_cidrs)
 
@@ -138,18 +141,19 @@ class _Tools:
                     return result
         finally:
             await self.perms.aclose()
+            await self.secrets.aclose()
             await get_engine().dispose()
 
     def registry(self, session: Any) -> ModelRegistry:
         return ModelRegistry(session, self.perms)
 
     def keys(self, session: Any) -> KeyService:
-        return KeyService(session, self.registry(session), self.subjects, self.cipher)
+        return KeyService(session, self.registry(session), self.subjects, self.secrets)
 
     def accounts(self, session: Any) -> AccountService:
         return AccountService(
             session,
-            cipher=self.cipher,
+            secrets=self.secrets,
             catalog=self.catalog,
             guard=self.guard,
             health=RouteHealth(None),
@@ -292,7 +296,8 @@ def client_key_command(args: argparse.Namespace) -> int:
 
 def encrypt_secrets_command(_: argparse.Namespace) -> int:
     tools = _Tools()
-    if not tools.cipher.configured:
+    cipher = tools.secrets.legacy
+    if not cipher.configured:
         raise Invalid("没有配置主密钥（ATLAS_MODELGW_SECRET_KEYS）")
 
     async def run(_: Any) -> None:
@@ -308,7 +313,7 @@ def encrypt_secrets_command(_: argparse.Namespace) -> int:
                 key = await session.scalar(select(GwApiKey).where(GwApiKey.uuid == key_uuid))
                 if key is None or not key.secret or key.secret.startswith("v1:"):
                     return
-                key.secret = tools.cipher.encrypt(key.secret) if key.key_type == "client" else None
+                key.secret = cipher.encrypt(key.secret) if key.key_type == "client" else None
                 await session.commit()
 
         ok, failed = await TenantSweep.each(fetch, handle)
@@ -318,13 +323,98 @@ def encrypt_secrets_command(_: argparse.Namespace) -> int:
     return 0
 
 
+async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
+    """旧列 → 新列：账号密钥、客户端 Key 原文逐行交 KMS 加密，写进 secret_kms。
+
+    只做新列还空着的行，可以重复跑、中途停了接着跑；旧列先留着，下个版本删。账号搬完递增那个租户的
+    配置版本号：网关重新加载，转发时改走 KMS。返回 {种类: (成功条数, 失败条数)}。
+    """
+
+    async def fetch_accounts() -> list[tuple[UUID, UUID]]:
+        async with get_sessionmaker()() as session:
+            rows = await session.execute(
+                select(GwAccount.uuid, GwAccount.tenant_uuid).where(
+                    GwAccount.secret_kms.is_(None), GwAccount.secret_cipher.is_not(None)
+                )
+            )
+            return list(rows)
+
+    async def move_account(account_uuid: UUID) -> None:
+        async with get_sessionmaker()() as session:
+            row = await session.scalar(
+                select(GwAccount).where(GwAccount.uuid == account_uuid).with_for_update()
+            )
+            if row is None or row.secret_kms or not row.secret_cipher:
+                return
+            plain = secrets.legacy.decrypt(row.secret_cipher)
+            row.secret_kms = await secrets.seal_account(plain)
+            notify.mark(session, tenant=row.tenant_uuid, tenant_changed=True)
+            await session.commit()
+            await notify.flush(session)
+
+    async def fetch_keys() -> list[tuple[UUID, UUID]]:
+        async with get_sessionmaker()() as session:
+            rows = await session.execute(
+                select(GwApiKey.uuid, GwApiKey.tenant_uuid).where(
+                    GwApiKey.key_type == "client",
+                    GwApiKey.secret_kms.is_(None),
+                    GwApiKey.secret.is_not(None),
+                )
+            )
+            return list(rows)
+
+    async def move_key(key_uuid: UUID) -> None:
+        async with get_sessionmaker()() as session:
+            key = await session.scalar(
+                select(GwApiKey).where(GwApiKey.uuid == key_uuid).with_for_update()
+            )
+            if key is None or key.secret_kms or not key.secret:
+                return
+            plain = secrets.legacy_client_key(key.secret)
+            key.secret_kms = await secrets.seal_client_key(plain)
+            await session.commit()
+
+    return {
+        "账号密钥": await TenantSweep.each(fetch_accounts, move_account),
+        "客户端 Key 原文": await TenantSweep.each(fetch_keys, move_key),
+    }
+
+
+def kms_migrate_command(_: argparse.Namespace) -> int:
+    tools = _Tools()
+    settings = get_settings()
+
+    async def run(_: Any) -> int:
+        from atlas_redis import RedisConfig, RedisRuntime
+
+        # 网关看 Redis 里的配置版本号：搬完账号要递增它
+        redis_rt = (
+            RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw-cli"))
+            if settings.redis_url
+            else None
+        )
+        if redis_rt is not None:
+            notify.use_redis(redis_rt.commands, pubsub=redis_rt.pubsub)
+        try:
+            report = await kms_migrate(tools.secrets)
+        finally:
+            notify.use_redis(None)
+            if redis_rt is not None:
+                await redis_rt.aclose()
+        for what, (ok, failed) in report.items():
+            print(f"{what}：搬了 {ok} 条，失败 {failed} 条")
+        return 1 if any(failed for _, failed in report.values()) else 0
+
+    return int(asyncio.run(tools.run(None, run)))
+
+
 def refresh_keys_command(_: argparse.Namespace) -> int:
     tools = _Tools()
 
     async def run(_: Any) -> None:
         from .jobs import KeyRefresh
 
-        await KeyRefresh(get_sessionmaker(), tools.perms, tools.subjects, tools.cipher).execute(
+        await KeyRefresh(get_sessionmaker(), tools.perms, tools.subjects, tools.secrets).execute(
             None, None
         )  # type: ignore[arg-type]
 
@@ -344,7 +434,7 @@ def smoke_command(args: argparse.Namespace) -> int:
     async def run(session: Any) -> str:
         keys = tools.keys(session)
         key = await keys.client_key(client_type, code)
-        secret = keys.reveal(key) if key else None
+        secret = await keys.reveal(key) if key else None
         if not secret:
             raise Invalid(f"没有客户端 Key {args.client}（或原文取不出来）")
         return secret
@@ -383,6 +473,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("gateway", help="模型网关：所有模型调用的入口")
     sub.add_parser("migrate")
     sub.add_parser("encrypt-secrets", help="客户端 Key 的原文加密存，用户 Key 的原文删掉")
+    sub.add_parser("kms-migrate", help="账号密钥、客户端 Key 原文从旧列搬到 KMS（可重复跑）")
     sub.add_parser("refresh-keys", help="重算全部用户 Key 的有效模型")
 
     account = sub.add_parser("account").add_subparsers(dest="action", required=True)
@@ -444,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
         "model": model_command,
         "client-key": client_key_command,
         "encrypt-secrets": encrypt_secrets_command,
+        "kms-migrate": kms_migrate_command,
         "refresh-keys": refresh_keys_command,
         "smoke": smoke_command,
     }

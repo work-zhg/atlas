@@ -14,8 +14,10 @@ from uuid import UUID
 
 import httpx
 import pytest
+from atlas_kmsclient import KmsClient
 from atlas_mcpgateway.errors import Conflict, Invalid
 from atlas_mcpgateway.invocation.grant import sign
+from conftest import LOCAL_KMS
 from fake_upstreams import REST_KEY, FakeRest
 from gateway_testkit import (
     ADMIN,
@@ -87,7 +89,7 @@ async def _register_platform(spec: dict[str, Any], settings: Any = None) -> Any:
     from atlas_mcpgateway.upstream.gateway import UpstreamGateway
 
     settings = settings or get_settings()
-    upstream = UpstreamGateway(settings)
+    upstream = UpstreamGateway(settings, KmsClient(LOCAL_KMS))
     try:
         async with get_sessionmaker()() as s:
             catalog = wiring.catalog(s, settings, FakePermissions(), upstream, platform=True)
@@ -220,7 +222,7 @@ async def test_platform_upstreams_skip_the_address_check() -> None:
     from atlas_mcpgateway.upstream.spec import UpstreamSpec
 
     settings = get_settings().model_copy(update={"upstream_allow_cidrs": []})
-    upstream = UpstreamGateway(settings)
+    upstream = UpstreamGateway(settings, KmsClient(LOCAL_KMS))
     connection = {"base_url": "http://127.0.0.1:8050", "spec_url": ""}
     try:
         with pytest.raises(UpstreamBlocked):

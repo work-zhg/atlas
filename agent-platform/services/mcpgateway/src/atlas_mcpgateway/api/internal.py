@@ -55,7 +55,7 @@ async def metadata(
 
 
 async def _view(
-    key: McpApiKey, catalog: ServiceCatalog, authz: Authorization
+    key: McpApiKey, keys: ApiKeys, catalog: ServiceCatalog, authz: Authorization
 ) -> InternalClientKeyOut:
     """Key 原文，加上此刻能用的服务和工具：API Key、授权、服务目录三者拼起来。"""
     base = {
@@ -82,7 +82,9 @@ async def _view(
             tools = [t for t in tools if granted.allows(svc.name, t)]
         # ★ 工具可以是空的（都被停用了）：服务照样列出，Atlas 据此说「工具不可用」而不是「没授权」
         servers.append(UsableServiceOut(name=svc.name, tools=tools))
-    return InternalClientKeyOut(**base, status="active", key=key.secret, servers=servers)
+    return InternalClientKeyOut(
+        **base, status="active", key=await keys.reveal(key), servers=servers
+    )
 
 
 async def _find(keys: ApiKeys, client_type: str, client_code: str) -> McpApiKey:
@@ -116,7 +118,7 @@ async def create_client_key(
         actor=f"app:{caller}",
     )
     await session.commit()
-    return await _view(key, catalog, authz)
+    return await _view(key, keys, catalog, authz)
 
 
 @router.get("/client-keys", response_model=InternalClientKeyOut)
@@ -130,7 +132,7 @@ async def get_client_key(
     caller: CallerApp = "",
 ) -> InternalClientKeyOut:
     policy.require(client_type, caller)
-    return await _view(await _find(keys, client_type, client_code), catalog, authz)
+    return await _view(await _find(keys, client_type, client_code), keys, catalog, authz)
 
 
 @router.patch("/client-keys", response_model=InternalClientKeyOut)
@@ -147,7 +149,7 @@ async def rename_client_key(
     key = await _find(keys, body.client_type, body.client_code)
     await keys.rename(key, body.name.strip())
     await session.commit()
-    return await _view(key, catalog, authz)
+    return await _view(key, keys, catalog, authz)
 
 
 @router.delete("/client-keys")

@@ -1,4 +1,4 @@
-# server、config、knowledge、memory、MCP 网关、设备网关、用户中心与 AI TeamFlow 后端的运行镜像。
+# server、config、knowledge、memory、MCP 网关、设备网关、用户中心、AI TeamFlow、运营中心与 KMS 后端的运行镜像。
 #
 # ★ 一个镜像、多个入口：它们是同一个 workspace 里的包，依赖树高度重叠
 #   （fastapi / uvicorn / pydantic），拆成多个镜像只是多构建几次。
@@ -57,6 +57,8 @@ COPY infra-platform/libs/jobs/ jobs/
 # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
 COPY infra-platform/libs/tenancy/ tenancy/
 COPY infra-platform/libs/opsapi/ opsapi/
+# KMS 客户端库：应用存机密前加密、用之前解密（模型平台在用）
+COPY infra-platform/libs/kmsclient/ kmsclient/
 COPY agent-platform/services/skill/ skill/
 COPY agent-platform/services/knowledge/ knowledge/
 COPY agent-platform/services/memory/ memory/
@@ -70,6 +72,8 @@ COPY usercenter/services/usercenter/ usercenter/
 COPY teamflow/services/teamflow/ teamflow/
 # 运营中心后端：同一个镜像、自己的 Deployment（deploy/local/48-opscenter.yaml）
 COPY opscenter/services/opscenter/ opscenter/
+# 密钥管理服务 KMS：同一个镜像、自己的 Deployment（deploy/local/50-kms.yaml）。根密钥不在镜像里（Secret 挂载）
+COPY kms/services/kms/ kms/
 
 # ★ 本仓的包一次装：它们彼此按名字依赖（server → engine/acp/redislock/appconfig），
 #   分开装的话 pip 会去 PyPI 找 atlas-engine，而那里没有这个包。
@@ -81,17 +85,18 @@ COPY opscenter/services/opscenter/ opscenter/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps \
                 ./jsonrpc ./host ./acp ./engine ./redislock ./redis ./appconfig ./jobs ./tenancy ./opsapi \
+                ./kmsclient \
                 ./skill ./knowledge ./memory ./mcpgateway \
                 ./modelgateway ./devicelink ./devicegw \
                 ./server \
-                ./usercenter ./teamflow ./opscenter \
+                ./usercenter ./teamflow ./opscenter ./kms \
     && pip check
 
 
 # alembic.ini 与 migrations/ 在包外（server/ 目录下），迁移要从这里跑。
 WORKDIR /app/server
 
-EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100
+EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110
 
 # server 的入口。skill 由 Deployment 覆盖成 python -m atlas_skill serve（迁移：python -m atlas_skill migrate，
 # 迁移脚本在包内，不依赖工作目录）。

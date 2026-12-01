@@ -37,3 +37,22 @@ MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转
 MCP 管理员要给不是自己的服务授权，还要在租户的用户中心里同时拿到「全部 MCP 服务 · 所有者」和
 「全部 MCP 工具 · 所有者」两条数据权限（以前由 register-uc 把后一条跟着前一条同步，现在由租户
 管理员一起授）。
+
+## KMS 里的密钥
+
+上游凭据、智能体 Key 原文交 KMS 加解密（`atlas_mcpgateway/kms.py`，c4-model/kms/design-kms.html 接入 4）。
+密钥和调用方由 `deploy/local/apply.sh` 按 `deploy/local/kms-keys.json` 建好（只加不减）；也可以在 kms-ui 里建。
+
+| 密钥 | 存什么 | 调用方与操作 |
+|---|---|---|
+| `mcp.upstream` | 服务的上游凭据：Token、密码、client_secret、私钥（`credential_secret_kms`） | `mcp-gateway`：加密、解密、换新 |
+| `mcp.client-key` | 智能体 Key 的原文，Atlas 来取（`mcp_api_key.secret_kms`） | `mcp-gateway`：加密、解密、换新 |
+
+调用方是本服务的应用编码（`ATLAS_MCPGW_UC_APP_CODE`），KMS 地址是 `ATLAS_MCPGW_KMS_URL`。
+
+- 上游凭据在调上游的那一刻才解（`UpstreamGateway.unseal`），明文缓存 5 分钟；解不开按上游不可用回给调用方。
+- 认 Key 只按原文的摘要（`secret_digest`）。用户 Key 只在申请、重置时返回一次原文，不存。
+- 每天把旧版本加密的密文换成主版本的（定时任务 `mcpgateway.kms_rewrap`）。
+- 迁移期间新列为空才读旧列（明文的 `credential_secret`、`mcp_api_key.secret`）；
+  `python -m atlas_mcpgateway kms-migrate` 把旧列搬到新列（apply.sh 每次部署都跑，搬完一次以后都是 0 条）。
+  下个版本删旧列。

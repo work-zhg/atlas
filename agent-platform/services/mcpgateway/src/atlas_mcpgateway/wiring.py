@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from atlas_kmsclient import KmsClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .access.authorization import Authorization
@@ -42,5 +43,7 @@ def authorization(session: AsyncSession, uc: UserCenter, cache: AccessCache) -> 
     return Authorization(session, uc, cache, ServiceRepository(session))
 
 
-def api_keys(session: AsyncSession, uc: UserCenter, cache: AccessCache) -> ApiKeys:
-    return ApiKeys(session, authorization(session, uc, cache))
+def api_keys(
+    session: AsyncSession, uc: UserCenter, cache: AccessCache, kms: KmsClient | None = None
+) -> ApiKeys:
+    return ApiKeys(session, authorization(session, uc, cache), kms)

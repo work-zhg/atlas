@@ -19,6 +19,7 @@
 !infra-platform/libs/jobs/
 !infra-platform/libs/tenancy/
 !infra-platform/libs/opsapi/
+!infra-platform/libs/kmsclient/
 !agent-platform/services/skill/
 !agent-platform/services/knowledge/
 !agent-platform/services/memory/
@@ -29,6 +30,7 @@
 !usercenter/services/usercenter/
 !teamflow/services/teamflow/
 !opscenter/services/opscenter/
+!kms/services/kms/
 # 由 uv.lock 导出的第三方依赖（构建前由 docker/app/requirements.sh 生成）
 !docker/app/requirements.txt
 **/__pycache__/

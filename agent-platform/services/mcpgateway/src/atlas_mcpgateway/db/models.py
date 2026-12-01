@@ -22,7 +22,8 @@ mcp_api_key；授权 mcp_data_object；管理审计 mcp_audit 是共享内核。
 ★ 不建外键（与其它服务一致）：引用完整性由 service 层保证。
 ★ 服务没有删除：服务名是工具名前缀、用户中心里的数据标识、智能体配置里的引用，
   停用后也不能复用。
-★ 上游凭据、Key 原文存库：网关调上游要用凭据原文，Atlas 要取 Key 原文。加密等安全问题后续统一设计。
+★ 上游凭据、智能体 Key 原文交 KMS 加密存（kms.py）：网关调上游要用凭据原文，Atlas 要取 Key 原文。
+  认 Key 只按原文的摘要。旧列（明文）只在迁移期间读，命令行 kms-migrate 搬到新列，下个版本删。
 """
 
 from __future__ import annotations
@@ -103,7 +104,12 @@ class _ServiceColumns:
     connection: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     #: 上游凭据里不保密的部分：{type, key, where, user, token_url, scope, cert}
     credential: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
-    #: 上游凭据里保密的那个值（Token、密码、client_secret、私钥 …）。不回显
+    #: 上游凭据里保密的那个值（Token、密码、client_secret、私钥 …）的 KMS 密文（mcp.upstream）。
+    #: 不回显
+    credential_secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 保密值的末 4 位（页面显示 ••••末 4 位）
+    credential_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    #: 旧列：保密值的明文。只在迁移到 KMS 期间读（新列为空时），kms-migrate 搬走；下个版本删
     credential_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: gRPC：方法发现得到的 FileDescriptorSet（序列化）。调用时据此构造请求、解析响应
     descriptor: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
@@ -128,7 +134,11 @@ class _ServiceColumns:
         return UpstreamSpec(
             kind=self.kind,
             connection=dict(self.connection or {}),
-            credential=UpstreamCredential.of(self.credential, self.credential_secret),
+            credential=UpstreamCredential.of(
+                self.credential,
+                None if self.credential_secret_kms else self.credential_secret,
+                sealed=self.credential_secret_kms,
+            ),
             descriptor=descriptor if descriptor is not None else self.descriptor,
             platform=self.platform,
         )
@@ -217,7 +227,8 @@ class McpApiKey(TenantOwned, _Row, Base):
 
     ★ Key 本身是权限主体：subject_uid 是它在用户中心的主体（数字员工），授权授给它。
       重置只换原文，subject_uid 和授权不变。
-    ★ 原文存库：Atlas 要取原文去调网关。只有用户 Key 在申请、重置时把原文返回一次。
+    ★ 认 Key 只按原文的摘要。智能体 Key 的原文交 KMS 加密存（mcp.client-key）：Atlas 要取原文去调
+      网关；用户 Key 只在申请、重置时把原文返回一次，不存原文。
     """
 
     __tablename__ = "mcp_api_key"
@@ -231,7 +242,14 @@ class McpApiKey(TenantOwned, _Row, Base):
     #: 展示用：用户 Key 是持有人姓名，智能体 Key 是智能体名称（随改名同步）
     name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     subject_uid: Mapped[UUID] = mapped_column(UUIDType, unique=True, nullable=False)
-    secret: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    #: 原文的摘要（keys.secret.digest）：数据面只按它认 Key
+    secret_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    #: 原文末 4 位（页面显示 mk-…末 4 位）
+    secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    #: 智能体 Key 原文的 KMS 密文（mcp.client-key）；用户 Key 为空
+    secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 旧列：原文明文。只在迁移到 KMS 期间读（新列为空时），kms-migrate 搬走；下个版本删
+    secret: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     #: 最近一次生成原文的时间（申请、重置）
@@ -245,9 +263,15 @@ class McpApiKey(TenantOwned, _Row, Base):
         return f"key:client:{self.client_type}:{self.client_code}"
 
     def rotate(self) -> str:
-        """生成新原文（申请、重置）：旧原文立即失效，主体和授权不变。→ 新原文。"""
-        self.secret, self.rotated_at = key_secret.generate(), utcnow()
-        return self.secret
+        """生成新原文（申请、重置）：存摘要和末 4 位，旧原文立即失效，主体和授权不变。→ 新原文。
+
+        智能体 Key 的原文由 ApiKeys 交 KMS 加密后写进 secret_kms。
+        """
+        secret = key_secret.generate()
+        self.secret_digest, self.secret_tail = key_secret.digest(secret), secret[-4:]
+        self.secret = self.secret_kms = None
+        self.rotated_at = utcnow()
+        return secret
 
     def block(self) -> None:
         self.status = "blocked"

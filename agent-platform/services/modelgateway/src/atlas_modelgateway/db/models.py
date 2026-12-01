@@ -104,7 +104,10 @@ class GwAccount(TenantOwned, _Row, Base):
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 按格式登记的地址 {"anthropic": url, "openai": url}：两种都有时挑和入口格式相同的
     endpoints: Mapped[dict[str, str]] = mapped_column(JSONType, default=dict, nullable=False)
-    #: 信封加密后的密钥（secrets.SecretCipher）；自部署可以没有
+    #: 密钥的 KMS 密文（密钥 model.account，kms.py）；自部署可以没有
+    secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 旧列：本地信封加密的密钥（crypto.SecretCipher）。只在迁移到 KMS 期间读（新列为空时），
+    #: 命令行 kms-migrate 搬到 secret_kms；下个版本删掉
     secret_cipher: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 密钥末 4 位（界面只显示它）
     secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
@@ -156,7 +159,7 @@ class GwApiKey(TenantOwned, _Row, Base):
               从「公有 + 授权给自己或所在部门的私有」里选模型。
               只存摘要，原文只在创建、重置时给一次。
     客户端 Key：client_type + client_code 在租户内唯一，应用调接口创建或管理员在页面上建，管理员分配
-              模型、不看授权。原文加密保存（应用要取原文，crypto.SecretCipher）。
+              模型、不看授权。原文交 KMS 加密保存（应用要取原文，kms.py）。
 
     status   pending  客户端 Key 刚创建、还没分配模型
              active   正常
@@ -182,8 +185,10 @@ class GwApiKey(TenantOwned, _Row, Base):
     #: 此刻能用的模型（网关只认它）
     effective_models: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: 客户端 Key：加密后的原文（v1:…）；旧数据可能是明文，命令行 encrypt-secrets 一次性转掉。
-    #: 用户 Key：空（只存摘要）
+    #: 客户端 Key 原文的 KMS 密文（密钥 model.client-key，kms.py）。用户 Key：空（只存摘要）
+    secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 旧列：本地加密的原文（v1:…，更早的可能是明文）。只在迁移到 KMS 期间读（新列为空时），
+    #: 命令行 kms-migrate 搬到 secret_kms；下个版本删掉
     secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 原文的摘要（sha256 十六进制）：网关只按它认 Key，内存里没有原文
     secret_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)

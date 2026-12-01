@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>密钥管理服务（KMS）设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-key { font-size: 12px; fill: #888; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-mute { font-size: 12px; fill: #aaa; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .t-big { font-size: 15px; fill: #444; font-family: Menlo, Consolas, monospace; text-anchor: middle; }
+  svg .hot { fill: #d9480f; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .b { font-weight: 700; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .bnd { fill: none; stroke: #1168bd; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .gap { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-mute { fill: none; stroke: #bbb; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .tick { stroke: #444; stroke-width: 1.2; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+</style>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#bbb"/></marker>
+    </defs>
+  </svg>
+
+  <h1>密钥管理服务（KMS）设计：平台统一的钥匙柜，密文留在各应用自己的库里</h1>
+  <p class="lead">一句话：<b>新增一个独立服务 KMS，专门替各应用加密、解密那些「存进库、用的时候又要拿回原文」的机密：供应商的 API Key、上游服务的凭据、沙箱令牌。应用存之前请 KMS 加密，库里只放一行密文；用之前请 KMS 解密，明文只在内存里待几分钟。钥匙分三层：数据由密钥版本加密，版本材料由根密钥包着放在 KMS 的库里，根密钥是只有 KMS 的 Pod 才挂载的文件。只偷走任何一处都解不开。KMS 按请求头 X-Caller-App 认调用方，调用方不单独登记，直接写在密钥上、分操作给：模型网关对供应商账号只能解密、不能写，MCP 网关的凭据别的应用碰不到。KMS 不认识应用：没有所属系统、没有调用方清单，也不按密钥规定加密规则，接一个新应用只要建一把密钥、写上它的编码。每一次使用都记审计；轮换、停用、销毁都在 kms-ui 里由系统租户的管理员做。</b></p>
+  <p>这份设计回答八个问题：钥匙为什么分三层、各放在哪；加密一个 API Key 时 KMS 做了哪几步；用的时候怎么解密，KMS 出故障时会怎样；密文被改过为什么解不开、抄到别的行为什么还能解；密钥怎么轮换、旧版本什么时候能销毁；谁能加解密、谁能管密钥；根密钥怎么换；大文件怎么加密。最后讲别的应用怎么接入，以及平台里现有的机密各自怎么迁过来。只需要校验、不需要取回原文的东西（用户密码、平台自己发出去的 Key）不进 KMS，照旧存哈希。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 13%">词</th><th style="width: 47%">意思</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td>明文、密文</td><td>明文是原样的机密；密文是加密后的一行字，没有钥匙看不出原文。KMS 的密文开头写着用哪把密钥、哪个版本，解密时不用另外告诉它。</td><td>明文 <code>demo-ds-7f3a…a1f3</code>；密文 <code>kms:v1:model.account:3:Xq2v…9mTg</code>。</td></tr>
+      <tr><td>密钥、密钥编码</td><td>一个用途一把。编码只是名字，KMS 不解析它、也不记它属于哪个系统；建好不能改：应用的代码里按编码引用，每条密文开头也写着它。</td><td><code>model.account</code>：模型平台存供应商账号的 API Key；<code>mcp.upstream</code>：MCP 网关存上游服务的凭据。</td></tr>
+      <tr><td>版本、主版本</td><td>真正参与加解密的是版本：每个版本一份 32 字节的随机数，叫「材料」。新加密一律用主版本；旧版本只用来解旧密文。</td><td>model.account 有 v1、v2、v3 三个版本，v3 是主版本。</td></tr>
+      <tr><td>根密钥</td><td>包版本材料用的钥匙，放在 K8s Secret 里，以只读文件挂进 KMS 的 Pod。可以同时放几把，第一把是当前的。</td><td>文件里两行：r2（当前）、r1（旧的，只用来解）。</td></tr>
+      <tr><td>调用方</td><td>调 KMS 的那个应用进程，按它出站写的请求头 X-Caller-App 认。不用在 KMS 登记，建密钥时直接写上；不在密钥上的一律拒。人经 API 网关来的请求写的是 gateway，不能加解密。</td><td>模型管理平台是 model-gateway，模型网关是 llm，MCP 网关是 mcp-gateway。</td></tr>
+      <tr><td>授权</td><td>一条授权 = 这把密钥上的这个调用方能做这一种操作，写在密钥上。操作有四种：加密、解密、换新、数据密钥，分开给。</td><td>model.account：model-gateway 能加密、换新；llm 能解密。</td></tr>
+      <tr><td>轮换、换新</td><td>轮换是生成一个新版本当主版本，旧密文照样能解；换新是把旧版本的密文改用主版本重新加密，在 KMS 里完成，明文不出 KMS。</td><td>10-31 轮换出 v3；模型平台的换新任务把 v2 的密文都换成 v3。</td></tr>
+      <tr><td>停用、销毁</td><td>停用的版本不能再用，可以恢复；销毁要先停用、再等 7 到 30 天，到期删掉材料，之后用它加密的数据永远解不开。</td><td>v1 停用后计划 30 天后销毁，期间发现还有人用可以撤销。</td></tr>
+      <tr><td>数据密钥</td><td>给超过 32 KB 的大数据用：KMS 发一把一次性的钥匙（明文和密文各一份），应用用明文在本地加密数据后丢掉明文，只存它的密文。</td><td>一个 1 MB 的登录态文件。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　钥匙分三层，分开放</h2>
+  <p>例子：星河科技在模型平台登记了一个 DeepSeek 账号 a1，API Key 是 <code>demo-ds-7f3a…a1f3</code>。下面是它存好之后，三样东西各在哪里。</p>
+  <svg width="1240" viewBox="0 0 1240 360" role="img" aria-label="三层钥匙分别放在三处">
+    <rect class="node" x="20" y="40" width="370" height="160" rx="4"/>
+    <text class="t-name" x="205" y="66">模型平台库（应用自己的库）</text>
+    <text class="t-sub" x="205" y="86">账号表 · 账号 a1 这一行</text>
+    <rect class="cell" x="40" y="100" width="330" height="80" rx="4"/>
+    <text class="t-mono" x="54" y="124">secret_kms:</text>
+    <text class="t-mono" x="54" y="144">kms:v1:model.account:3:Xq2v…9mTg</text>
+    <text class="t-mono" x="54" y="166">secret_tail: a1f3</text>
+    <rect class="node" x="435" y="40" width="370" height="160" rx="4"/>
+    <text class="t-name" x="620" y="66">KMS 库</text>
+    <text class="t-sub" x="620" y="86">密钥 model.account 的 v3 那一份材料</text>
+    <rect class="cell" x="455" y="100" width="330" height="80" rx="4"/>
+    <text class="t-mono" x="469" y="124">model.account · v3</text>
+    <text class="t-mono" x="469" y="144">root_id: r2</text>
+    <text class="t-mono" x="469" y="166">wrapped: 随机数|密文|校验码</text>
+    <rect class="node-hot" x="850" y="40" width="370" height="160" rx="4"/>
+    <text class="t-name" x="1035" y="66">根密钥（K8s Secret 文件）</text>
+    <text class="t-sub" x="1035" y="86">只有 KMS 的 Pod 挂，只读</text>
+    <rect class="cell" x="870" y="100" width="330" height="80" rx="4"/>
+    <text class="t-mono" x="884" y="124">r2 = 32 字节（当前）</text>
+    <text class="t-mono" x="884" y="144">r1 = 32 字节（旧的）</text>
+    <text class="t-lab" x="884" y="166">不在任何数据库里</text>
+    <path class="e-hot" d="M850 150 H807" marker-end="url(#h)"/>
+    <text class="t-hot mid" x="828" y="140">包</text>
+    <path class="e-hot" d="M435 150 H392" marker-end="url(#h)"/>
+    <text class="t-hot mid" x="413" y="140">加密</text>
+    <rect class="gap" x="40" y="216" width="330" height="40" rx="4"/>
+    <text class="t-hot mid" x="205" y="241">只拿到这里：一堆 kms:v1:…，解不开</text>
+    <rect class="gap" x="455" y="216" width="330" height="40" rx="4"/>
+    <text class="t-hot mid" x="620" y="241">只拿到这里：包过的材料，解不开</text>
+    <rect class="gap" x="870" y="216" width="330" height="40" rx="4"/>
+    <text class="t-hot mid" x="1035" y="241">只拿到这里：没有数据可解</text>
+    <rect class="band-a" x="20" y="276" width="1200" height="64" rx="4"/>
+    <text class="t-lab" x="36" y="300">用的时候：KMS 用 r2 解开 v3 的材料（之后一直放在 KMS 进程内存里）→ 用材料解开 a1 的密文 → 明文交给模型网关，在它的内存里放 5 分钟。</text>
+    <text class="t-lab" x="36" y="322">明文和解开的材料从不写进任何库、日志或 Redis。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="435" cy="40" r="10"/><text x="435" y="44">2</text></g>
+    <g class="badge"><circle cx="850" cy="40" r="10"/><text x="850" y="44">3</text></g>
+    <g class="badge"><circle cx="20" cy="276" r="10"/><text x="20" y="280">4</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>模型平台的账号表里只有一行密文和末四位 a1f3（给页面显示「••••a1f3」用）。原文在保存的那一刻就交给 KMS 加密了，模型平台的库、备份、导出里都没有它。</li>
+    <li><span class="n">2</span>加密用的是 model.account 的 v3 版本的材料：一个 32 字节的随机数。它也不以原样落库，生成后马上用根密钥 r2 包一层，才存进 KMS 自己的库（独立的数据库 atlas_kms）。</li>
+    <li><span class="n">3</span>根密钥 r2 是 K8s Secret 里的一行，以只读文件挂进 KMS 的 Pod，别的服务都不挂。它不放在环境变量里：环境变量会被子进程继承，排错时也容易被打印出来。</li>
+    <li><span class="n">4</span>只拿到一处都没用：偷走模型平台库的备份只有密文；再偷走 KMS 库的备份也只多了包过的材料；还要拿到根密钥那个 Secret，三样凑齐才能还原。另一条路是在运行中的集群里直接请 KMS 解密，这由授权和审计来管（原理 6）。</li>
+  </ol>
+
+  <h2>原理 2　加密一个 API Key 时，KMS 做了哪几步</h2>
+  <p>例子：星河科技的模型管理员在模型管理平台保存账号 a1。管理平台经客户端库请 KMS 加密：只给密钥编码 model.account 和明文，不带加密上下文；请求头 X-Caller-App 是 model-gateway。</p>
+  <svg width="1240" viewBox="0 0 1240 420" role="img" aria-label="加密的六步和密文的组成">
+    <rect class="node" x="20" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="110" y="72">认调用方</text>
+    <text class="t-sub" x="110" y="94">X-Caller-App</text>
+    <text class="t-sub" x="110" y="112">= model-gateway</text>
+    <path class="e-hot" d="M200 85 H222" marker-end="url(#h)"/>
+    <rect class="node" x="224" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="314" y="72">查授权</text>
+    <text class="t-sub" x="314" y="94">model.account 上有</text>
+    <text class="t-sub" x="314" y="112">model-gateway · 加密吗</text>
+    <path class="e-hot" d="M404 85 H426" marker-end="url(#h)"/>
+    <rect class="node" x="428" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="518" y="72">取密钥</text>
+    <text class="t-sub" x="518" y="94">启用了吗</text>
+    <text class="t-sub" x="518" y="112">主版本 v3</text>
+    <path class="e-hot" d="M608 85 H630" marker-end="url(#h)"/>
+    <rect class="node" x="632" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="722" y="72">取材料</text>
+    <text class="t-sub" x="722" y="94">内存里有就用</text>
+    <text class="t-sub" x="722" y="112">没有就用根密钥解开</text>
+    <path class="e-hot" d="M812 85 H834" marker-end="url(#h)"/>
+    <rect class="node-hot" x="836" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="926" y="72">加密</text>
+    <text class="t-sub" x="926" y="94">AES-256-GCM</text>
+    <text class="t-sub" x="926" y="112">拼成一行密文</text>
+    <path class="e-hot" d="M1016 85 H1038" marker-end="url(#h)"/>
+    <rect class="node" x="1040" y="40" width="180" height="90" rx="4"/>
+    <text class="t-name" x="1130" y="72">记审计</text>
+    <text class="t-sub" x="1130" y="94">写不进去</text>
+    <text class="t-sub" x="1130" y="112">这次就失败</text>
+    <rect class="gap" x="40" y="146" width="140" height="34" rx="4"/>
+    <text class="t-hot mid" x="110" y="168">gateway → 403</text>
+    <rect class="gap" x="244" y="146" width="140" height="34" rx="4"/>
+    <text class="t-hot mid" x="314" y="168">不在上面 → 403</text>
+    <rect class="gap" x="438" y="146" width="160" height="34" rx="4"/>
+    <text class="t-hot mid" x="518" y="168">停用了 → 403</text>
+    <path class="e-dash" d="M926 130 V218" marker-end="url(#a)"/>
+    <text class="t-key" x="20" y="236">密文的样子（一行字，五段用冒号隔开）：</text>
+    <rect class="cell" x="20" y="248" width="110" height="44" rx="4"/>
+    <text class="t-big" x="75" y="276">kms:v1</text>
+    <rect class="cell" x="134" y="248" width="190" height="44" rx="4"/>
+    <text class="t-big" x="229" y="276">model.account</text>
+    <rect class="cell" x="328" y="248" width="60" height="44" rx="4"/>
+    <text class="t-big" x="358" y="276">3</text>
+    <rect class="node-hot" x="392" y="248" width="828" height="44" rx="4"/>
+    <text class="t-big" x="806" y="276">base64url( 随机数 12 字节 | 密文 35 字节 | 校验码 16 字节 )</text>
+    <text class="t-lab mid" x="75" y="312">格式版本</text>
+    <text class="t-lab mid" x="229" y="312">密钥编码</text>
+    <text class="t-lab mid" x="358" y="312">版本号</text>
+    <text class="t-lab mid" x="806" y="312">正文：63 字节 → 84 个字符</text>
+    <rect class="band-a" x="20" y="330" width="1200" height="70" rx="4"/>
+    <text class="t-lab" x="36" y="354">附加数据（参与校验、不加密）= 密文头「kms:v1:model.account:3」；不带加密上下文</text>
+    <text class="t-lab" x="36" y="378">解密时 KMS 用同样的密文头重新算校验码：密文头或正文改了一个字，算出来都对不上。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="224" cy="40" r="10"/><text x="224" y="44">2</text></g>
+    <g class="badge"><circle cx="428" cy="40" r="10"/><text x="428" y="44">3</text></g>
+    <g class="badge"><circle cx="632" cy="40" r="10"/><text x="632" y="44">4</text></g>
+    <g class="badge"><circle cx="836" cy="40" r="10"/><text x="836" y="44">5</text></g>
+    <g class="badge"><circle cx="1040" cy="40" r="10"/><text x="1040" y="44">6</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>KMS 读请求头 X-Caller-App，得到 model-gateway。没写是 401；写的是 gateway（人经 API 网关来的）直接 403。KMS 没有调用方表，不查「登没登记」，下一步直接看密钥上有没有它。</li>
+    <li><span class="n">2</span>查 model.account 上有没有「model-gateway · 加密」这一条。没有就 403，回复里写清缺的是哪一项；拼错的编码、没写在任何密钥上的进程，都在这一步被拒，审计里看得到是哪个编码。</li>
+    <li><span class="n">3</span>按编码取密钥：整把密钥停用了就拒；取主版本号 v3。明文超过 32 KB 也拒，要改用数据密钥（原理 8）。</li>
+    <li><span class="n">4</span>取 v3 的材料：KMS 进程内存里有就直接用；刚重启没有，就从库里取出包过的那份，按编号 r2 找到根密钥解开，再放进内存。</li>
+    <li><span class="n">5</span>生成 12 字节随机数，用材料对明文做 AES-256-GCM 加密，同时把密文头作为附加数据算进 16 字节的校验码。算例：明文 35 字节，正文 12 + 35 + 16 = 63 字节，编成 84 个字符；加上密文头，整条一百出头个字符。同一个明文加密两次，因为随机数不同，结果也不同。</li>
+    <li><span class="n">6</span>写一条审计：model-gateway 在什么时间、为哪个租户的请求（请求头 X-Tenant-Id）用 model.account v3 加密了一条数据，结果成功。审计和这次请求同步写，写不进去这次加密就失败。审计里没有明文，也没有密文。密文返回给管理平台，管理平台把它和末四位一起存进账号表。</li>
+  </ol>
+
+  <h2>原理 3　用的时候解密：缓存 5 分钟，KMS 出故障时用旧值</h2>
+  <p>例子：模型网关要用 a1 转发 Agent 的调用。网关每次转发都需要原文，如果每次都请 KMS 解密，KMS 就成了每个模型调用的必经之路。所以客户端库在网关进程的内存里把解出来的明文缓存 5 分钟。</p>
+  <svg width="1240" viewBox="0 0 1240 400" role="img" aria-label="解密缓存的时间线">
+    <rect class="node" x="20" y="30" width="260" height="56" rx="4"/>
+    <text class="t-lab mid" x="150" y="54">缓存里有，且没到 5 分钟</text>
+    <text class="t-sub" x="150" y="74">直接用，不问 KMS</text>
+    <rect class="node" x="320" y="30" width="260" height="56" rx="4"/>
+    <text class="t-lab mid" x="450" y="54">没有，或已到期</text>
+    <text class="t-sub" x="450" y="74">请 KMS 解密，放进缓存</text>
+    <rect class="node-hot" x="620" y="30" width="290" height="56" rx="4"/>
+    <text class="t-lab mid" x="765" y="54">到期了、KMS 又不可用</text>
+    <text class="t-sub" x="765" y="74">继续用旧值，打告警，1 分钟后再试</text>
+    <rect class="gap" x="950" y="30" width="270" height="56" rx="4"/>
+    <text class="t-hot mid" x="1085" y="54">从没解过、KMS 又不可用</text>
+    <text class="t-hot mid" x="1085" y="74">这次调用失败（503）</text>
+    <path class="e" d="M40 190 H1210" marker-end="url(#a)"/>
+    <line class="tick" x1="80" y1="182" x2="80" y2="198"/>
+    <line class="tick" x1="380" y1="182" x2="380" y2="198"/>
+    <line class="tick" x1="580" y1="182" x2="580" y2="198"/>
+    <line class="tick" x1="680" y1="182" x2="680" y2="198"/>
+    <line class="tick" x1="740" y1="182" x2="740" y2="198"/>
+    <line class="tick" x1="860" y1="182" x2="860" y2="198"/>
+    <text class="t-lab mid" x="80" y="216">10:00:00</text>
+    <text class="t-lab mid" x="380" y="216">10:03:12</text>
+    <text class="t-lab mid" x="580" y="216">10:05:00</text>
+    <text class="t-lab mid" x="680" y="216">10:06:40</text>
+    <text class="t-lab mid" x="740" y="236">10:06:50</text>
+    <text class="t-lab mid" x="860" y="216">10:07:40</text>
+    <rect class="band-a" x="80" y="120" width="500" height="36" rx="4"/>
+    <text class="t-lab mid" x="330" y="143">a1 的明文在缓存里（10:00:00 解出来，到 10:05:00）</text>
+    <rect class="band-b" x="680" y="120" width="180" height="36" rx="4"/>
+    <text class="t-lab mid" x="770" y="143">KMS 重启中，用旧值</text>
+    <rect class="band-a" x="860" y="120" width="350" height="36" rx="4"/>
+    <text class="t-lab mid" x="1035" y="143">重新解出来，缓存到 10:12:40</text>
+    <rect class="node" x="20" y="256" width="200" height="56" rx="4"/>
+    <text class="t-lab mid" x="120" y="280">第一次用：问 KMS</text>
+    <text class="t-sub" x="120" y="300">KMS 这边约 8 毫秒</text>
+    <rect class="node" x="290" y="256" width="180" height="56" rx="4"/>
+    <text class="t-lab mid" x="380" y="280">缓存命中</text>
+    <text class="t-sub" x="380" y="300">不问 KMS</text>
+    <rect class="node-hot" x="560" y="256" width="240" height="56" rx="4"/>
+    <text class="t-lab mid" x="680" y="280">到期，重新解 → 连不上</text>
+    <text class="t-sub" x="680" y="300">用 10:00 的旧值，调用照常</text>
+    <rect class="gap" x="640" y="326" width="200" height="56" rx="4"/>
+    <text class="t-hot mid" x="740" y="350">新账号 b2 第一次用</text>
+    <text class="t-hot mid" x="740" y="370">失败（503）</text>
+    <rect class="node" x="860" y="256" width="200" height="56" rx="4"/>
+    <text class="t-lab mid" x="960" y="280">KMS 恢复</text>
+    <text class="t-sub" x="960" y="300">重新解，刷新缓存</text>
+    <path class="e-dash" d="M80 222 V254" marker-end="url(#a)"/>
+    <path class="e-dash" d="M380 222 V254" marker-end="url(#a)"/>
+    <path class="e-dash" d="M680 222 V254" marker-end="url(#a)"/>
+    <path class="e-dash" d="M772 232 H815 V324" marker-end="url(#a)"/>
+    <path class="e-dash" d="M900 212 H960 V254" marker-end="url(#a)"/>
+    <g class="badge"><circle cx="20" cy="256" r="10"/><text x="20" y="260">1</text></g>
+    <g class="badge"><circle cx="290" cy="256" r="10"/><text x="290" y="260">2</text></g>
+    <g class="badge"><circle cx="560" cy="256" r="10"/><text x="560" y="260">3</text></g>
+    <g class="badge"><circle cx="640" cy="326" r="10"/><text x="640" y="330">4</text></g>
+    <g class="badge"><circle cx="860" cy="256" r="10"/><text x="860" y="260">5</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>10:00:00 网关第一次用 a1：缓存按密文的摘要找，没有。请 KMS 解密，只给密文，请求头写 llm（模型网关自己的调用方编码）。KMS 认调用方、查 model.account 上有没有「llm · 解密」，从密文头读出 v3，查 v3 现在还能不能解（每次都查库，不缓存），取材料、校验并解开，记一条审计。KMS 这边约 8 毫秒。明文以 SecretStr 的形式交给网关（打印、日志里都显示成 ***），缓存到 10:05:00。</li>
+    <li><span class="n">2</span>10:03:12 又一次调用，缓存命中，不问 KMS。算例：网关两个副本，每个副本每条密文 5 分钟最多问一次，所以这个账号每 5 分钟最多解 2 次，不管有多少调用。</li>
+    <li><span class="n">3</span>10:06:40 缓存已到期，网关再用时重新解密，正好 KMS 在重启，连不上（重试两次）。客户端库继续用 10:00 解出来的旧值，打一行告警，1 分钟后再试。已经用过的账号不受 KMS 故障影响。</li>
+    <li><span class="n">4</span>10:06:50 另一个从没解过的账号 b2 第一次被用到，手上没有旧值，这次调用失败，模型网关按「系统忙不过来了」报给用户。</li>
+    <li><span class="n">5</span>10:07:40 KMS 恢复，重新解出来，缓存到 10:12:40。代价：管理员从密钥上去掉调用方、停用版本以后，已经在应用缓存里的明文最多还能用 5 分钟。</li>
+  </ol>
+
+  <h2>原理 4　密文被改过就解不开，抄到别的行照样能解</h2>
+  <p>例子：有人拿到了模型平台库的写权限。他可以改星河科技账号 a1 的密文，也可以把它整条抄到自己租户蓝鲸物流的账号 b7 那一行，想用星河科技的 DeepSeek 账号白嫖。</p>
+  <svg width="1240" viewBox="0 0 1240 330" role="img" aria-label="改密文解不开，抄密文能解">
+    <rect class="node" x="20" y="40" width="520" height="120" rx="4"/>
+    <text class="t-head" x="36" y="64">模型平台库 · 账号表</text>
+    <rect class="cell" x="36" y="76" width="488" height="34" rx="4"/>
+    <text class="t-mono" x="48" y="98">a1 · 星河科技 · kms:v1:model.account:3:Xq2v…</text>
+    <rect class="cell" x="36" y="116" width="488" height="34" rx="4"/>
+    <text class="t-mono" x="48" y="138">b7 · 蓝鲸物流 · kms:v1:model.account:3:Xq2v…</text>
+    <path class="e-hot" d="M530 93 C 580 93, 580 133, 530 133" marker-end="url(#h)"/>
+    <text class="t-hot" x="574" y="118">抄过来</text>
+    <rect class="node" x="680" y="40" width="540" height="56" rx="4"/>
+    <text class="t-lab" x="696" y="64">改密文：版本 3 改成 2，或者正文里改一位</text>
+    <text class="t-sub" x="950" y="84" style="text-anchor:middle">附加数据就是密文头，重新算的校验码对不上 → DECRYPT_FAILED</text>
+    <rect class="node-hot" x="680" y="110" width="540" height="56" rx="4"/>
+    <text class="t-lab" x="696" y="134">整条抄到 b7：密文头、正文一个字没变</text>
+    <text class="t-hot mid" x="950" y="154">校验通过，解出星河科技的 Key</text>
+    <path class="e-hot" d="M950 166 V198" marker-end="url(#h)"/>
+    <rect class="gap" x="700" y="200" width="500" height="40" rx="4"/>
+    <text class="t-hot mid" x="950" y="225">KMS 拦不住：不带上下文，不知道这条密文原来属于哪一行</text>
+    <rect class="band-a" x="20" y="262" width="1200" height="48" rx="4"/>
+    <text class="t-lab" x="36" y="291">防改：靠密文头参与校验，KMS 负责。防挪用：靠应用库的写权限，应用负责。不带上下文是有意的取舍，接入只要编码和明文。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="680" cy="40" r="10"/><text x="680" y="44">2</text></g>
+    <g class="badge"><circle cx="680" cy="110" r="10"/><text x="680" y="114">3</text></g>
+    <g class="badge"><circle cx="700" cy="200" r="10"/><text x="700" y="204">4</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>抄过去以后两条密文一模一样，单看字符串分不出来。</li>
+    <li><span class="n">2</span>改密文：附加数据就是密文头，改版本号、改密钥编码，或者改正文里任何一位，KMS 重新算出的校验码都对不上。一律回 DECRYPT_FAILED，不说是哪种原因，免得试探的人一点点猜；内部原因记进审计。</li>
+    <li><span class="n">3</span>整条抄过去：密文本身一个字没变，校验照样通过。KMS 不带加密上下文，不知道这条密文原来属于哪一行、哪个租户，所以解得开，蓝鲸物流从此用上了星河科技的 DeepSeek Key。</li>
+    <li><span class="n">4</span>这是有意的取舍（已接受）：应用接入只要编码和明文，不用约定上下文字段，也不用先生成主键再加密。代价是一把密钥服务所有租户，KMS 不区分行和租户，挪用要靠应用库的写权限挡住：能写库的人才抄得动。审计只能看出哪个调用方、为哪个租户的请求解过，看不出解的是哪一行。</li>
+  </ol>
+
+  <h2>原理 5　轮换、换新、停用到销毁</h2>
+  <p>例子：自动轮换是全平台统一的周期，默认 365 天，不按密钥设。model.account 的 v2 是 2025-10-31 生成的，到 2026-10-31 满 365 天。</p>
+  <svg width="1240" viewBox="0 0 1240 470" role="img" aria-label="版本状态与一次完整的轮换">
+    <text class="t-key" x="20" y="24">一个版本的状态（橙色箭头不可回头）</text>
+    <rect class="node" x="20" y="40" width="170" height="64" rx="4"/>
+    <text class="t-name" x="105" y="66">主版本</text>
+    <text class="t-sub" x="105" y="88">加密、解密</text>
+    <path class="e" d="M190 72 H258" marker-end="url(#a)"/>
+    <text class="t-lab mid" x="224" y="64">轮换</text>
+    <rect class="node" x="260" y="40" width="170" height="64" rx="4"/>
+    <text class="t-name" x="345" y="66">可解密</text>
+    <text class="t-sub" x="345" y="88">只解密、换新</text>
+    <path class="e" d="M430 62 H498" marker-end="url(#a)"/>
+    <text class="t-lab mid" x="464" y="54">停用</text>
+    <path class="e-dash" d="M498 86 H432" marker-end="url(#a)"/>
+    <text class="t-lab mid" x="464" y="102">恢复</text>
+    <rect class="node" x="500" y="40" width="170" height="64" rx="4"/>
+    <text class="t-name" x="585" y="66">已停用</text>
+    <text class="t-sub" x="585" y="88">都拒，可恢复</text>
+    <path class="e" d="M670 62 H738" marker-end="url(#a)"/>
+    <text class="t-lab mid" x="704" y="54">计划销毁</text>
+    <path class="e-dash" d="M738 86 H672" marker-end="url(#a)"/>
+    <text class="t-lab mid" x="704" y="102">撤销</text>
+    <rect class="node-hot" x="740" y="40" width="200" height="64" rx="4"/>
+    <text class="t-name" x="840" y="66">待销毁</text>
+    <text class="t-sub" x="840" y="88">都拒，等 7–30 天</text>
+    <path class="e-hot" d="M940 72 H1008" marker-end="url(#h)"/>
+    <text class="t-hot mid" x="974" y="64">到期</text>
+    <rect class="gap" x="1010" y="40" width="210" height="64" rx="4"/>
+    <text class="t-hot mid" x="1115" y="66">已销毁</text>
+    <text class="t-hot mid" x="1115" y="88">材料已删，永远解不开</text>
+    <text class="t-key" x="20" y="150">model.account 的一次轮换</text>
+    <path class="e" d="M40 240 H1210" marker-end="url(#a)"/>
+    <line class="tick" x1="80" y1="232" x2="80" y2="248"/>
+    <line class="tick" x1="250" y1="232" x2="250" y2="248"/>
+    <line class="tick" x1="520" y1="232" x2="520" y2="248"/>
+    <line class="tick" x1="720" y1="232" x2="720" y2="248"/>
+    <line class="tick" x1="1100" y1="232" x2="1100" y2="248"/>
+    <text class="t-lab mid" x="80" y="266">10-31</text>
+    <text class="t-lab mid" x="250" y="266">11-02</text>
+    <text class="t-lab mid" x="520" y="266">11-30</text>
+    <text class="t-lab mid" x="720" y="266">12-15</text>
+    <text class="t-lab mid" x="1100" y="266">2027-01-14</text>
+    <rect class="band-a" x="80" y="166" width="1130" height="28" rx="4"/>
+    <text class="t-lab" x="92" y="185">v3 主版本：新加密都用它</text>
+    <rect class="band-a" x="80" y="198" width="440" height="28" rx="4"/>
+    <text class="t-lab" x="92" y="217">v2 可解密：旧密文还能解</text>
+    <rect class="band-g" x="520" y="198" width="200" height="28" rx="4"/>
+    <text class="t-lab" x="532" y="217">v2 已停用</text>
+    <rect class="band-b" x="720" y="198" width="380" height="28" rx="4"/>
+    <text class="t-lab" x="732" y="217">v2 待销毁（可撤销）</text>
+    <rect class="node" x="20" y="290" width="200" height="72" rx="4"/>
+    <text class="t-lab mid" x="120" y="314">定时任务轮换</text>
+    <text class="t-sub" x="120" y="334">生成 v3 当主版本</text>
+    <text class="t-sub" x="120" y="352">v2 变可解密</text>
+    <rect class="node" x="190" y="380" width="240" height="72" rx="4"/>
+    <text class="t-lab mid" x="310" y="404">模型平台换新任务</text>
+    <text class="t-sub" x="310" y="424">v2 的密文都换成 v3</text>
+    <text class="t-sub" x="310" y="442">明文不出 KMS</text>
+    <rect class="node" x="420" y="290" width="200" height="72" rx="4"/>
+    <text class="t-lab mid" x="520" y="314">管理员停用 v2</text>
+    <text class="t-sub" x="520" y="334">kms-ui 显示 v2 最近一次</text>
+    <text class="t-sub" x="520" y="352">解密是 11-02</text>
+    <rect class="node" x="620" y="380" width="200" height="72" rx="4"/>
+    <text class="t-lab mid" x="720" y="404">计划销毁，等 30 天</text>
+    <text class="t-sub" x="720" y="424">停用后两周没被拒过</text>
+    <text class="t-sub" x="720" y="442">Owner，输入编码确认</text>
+    <rect class="gap" x="1000" y="290" width="200" height="72" rx="4"/>
+    <text class="t-hot mid" x="1100" y="314">定时任务销毁 v2</text>
+    <text class="t-hot mid" x="1100" y="334">删材料，版本行留着</text>
+    <path class="e-dash" d="M80 272 V288" marker-end="url(#a)"/>
+    <path class="e-dash" d="M250 272 V378" marker-end="url(#a)"/>
+    <path class="e-dash" d="M520 272 V288" marker-end="url(#a)"/>
+    <path class="e-dash" d="M720 272 V378" marker-end="url(#a)"/>
+    <path class="e-dash" d="M1100 272 V288" marker-end="url(#a)"/>
+    <g class="badge"><circle cx="20" cy="290" r="10"/><text x="20" y="294">1</text></g>
+    <g class="badge"><circle cx="190" cy="380" r="10"/><text x="190" y="384">2</text></g>
+    <g class="badge"><circle cx="420" cy="290" r="10"/><text x="420" y="294">3</text></g>
+    <g class="badge"><circle cx="620" cy="380" r="10"/><text x="620" y="384">4</text></g>
+    <g class="badge"><circle cx="1000" cy="290" r="10"/><text x="1000" y="294">5</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>10-31 KMS 的定时任务发现 v2 已满 365 天：在一个事务里生成 v3（新的 32 字节材料，用当前根密钥包好）当主版本，v2 改成可解密。两个副本同时跑也只有一个成功，因为同一把密钥的版本号有唯一约束。从这一刻起新加密都用 v3，v2 的旧密文照样解得开，应用什么都不用做。</li>
+    <li><span class="n">2</span>KMS 不知道密文存在哪些表里，所以换新由持有密文的应用做。模型平台每天跑一次换新任务：分批读出账号表的密文，调 KMS 的换新接口。KMS 用 v2 解开、用 v3 重新加密，明文不经过网络。已经是 v3 的原样返回，只写回变了的行。做换新只需要换新授权，不需要解密授权。11-02 全部换完。</li>
+    <li><span class="n">3</span>11-30 管理员在 kms-ui 的版本页签上看到 v2 最近一次解密是 11-02，已经 28 天没人用，点「停用」。从这一刻起，所有副本上用 v2 的解密都被拒，记审计并告警。停用可以恢复：如果哪个角落还有漏换的密文，用它的应用会报错，页签上也会显示「停用后被拒 N 次」。</li>
+    <li><span class="n">4</span>12-15 停用后两周没有被拒过，Owner 计划销毁：输入密钥编码确认，选等 30 天。v2 进入待销毁，期间仍然都拒，发现问题可以撤销回已停用。</li>
+    <li><span class="n">5</span>2027-01-14 定时任务销毁 v2：删掉它的材料，各副本内存里的也不会再用（每次解密先查版本状态）。版本行留着、状态是已销毁，带着 v2 来的请求得到明确的「已销毁」而不是「不认识」。用 v2 加密、又没换新的数据从此永远找不回来，所以销毁一定要先停用、再等待。</li>
+  </ol>
+
+  <h2>原理 6　谁能加解密，谁能管密钥</h2>
+  <p>KMS 有两类请求，判断方式不同。加解密请求来自集群里的应用进程，看调用方和授权；管理请求来自经 API 网关打开 kms-ui 的人，看用户中心给的授权快照。</p>
+  <svg width="1240" viewBox="0 0 1240 520" role="img" aria-label="调用方授权与管理员级别">
+    <text class="t-key" x="20" y="24">加解密：写在每把密钥上的调用方和操作（下面是接入后的样子；KMS 没有单独的调用方清单）</text>
+    <rect class="cell" x="20" y="36" width="200" height="34"/>
+    <text class="t-lab" x="32" y="58">密钥 ＼ 调用方</text>
+    <rect class="cell" x="220" y="36" width="200" height="34"/><text class="t-lab mid" x="320" y="58">model-gateway</text>
+    <rect class="cell" x="420" y="36" width="200" height="34"/><text class="t-lab mid" x="520" y="58">llm</text>
+    <rect class="cell" x="620" y="36" width="200" height="34"/><text class="t-lab mid" x="720" y="58">mcp-gateway</text>
+    <rect class="cell" x="820" y="36" width="200" height="34"/><text class="t-lab mid" x="920" y="58">atlas</text>
+    <rect class="cell" x="1020" y="36" width="200" height="34"/><text class="t-lab mid" x="1120" y="58">usercenter</text>
+    <rect class="cell" x="20" y="70" width="200" height="34"/><text class="t-mono" x="32" y="92">model.account</text>
+    <rect class="cell" x="220" y="70" width="200" height="34"/><text class="t-lab mid" x="320" y="92">加密 · 换新 · 解密</text>
+    <rect class="node-hot" x="420" y="70" width="200" height="34"/><text class="t-hot mid" x="520" y="92">解密</text>
+    <rect class="cell" x="620" y="70" width="200" height="34"/>
+    <rect class="cell" x="820" y="70" width="200" height="34"/>
+    <rect class="cell" x="1020" y="70" width="200" height="34"/>
+    <rect class="cell" x="20" y="104" width="200" height="34"/><text class="t-mono" x="32" y="126">model.client-key</text>
+    <rect class="cell" x="220" y="104" width="200" height="34"/><text class="t-lab mid" x="320" y="126">加密 · 解密 · 换新</text>
+    <rect class="cell" x="420" y="104" width="200" height="34"/>
+    <rect class="cell" x="620" y="104" width="200" height="34"/>
+    <rect class="cell" x="820" y="104" width="200" height="34"/>
+    <rect class="cell" x="1020" y="104" width="200" height="34"/>
+    <rect class="cell" x="20" y="138" width="200" height="34"/><text class="t-mono" x="32" y="160">mcp.upstream</text>
+    <rect class="cell" x="220" y="138" width="200" height="34"/>
+    <rect class="cell" x="420" y="138" width="200" height="34"/>
+    <rect class="cell" x="620" y="138" width="200" height="34"/><text class="t-lab mid" x="720" y="160">加密 · 解密 · 换新</text>
+    <rect class="cell" x="820" y="138" width="200" height="34"/>
+    <rect class="cell" x="1020" y="138" width="200" height="34"/>
+    <rect class="cell" x="20" y="172" width="200" height="34"/><text class="t-mono" x="32" y="194">mcp.client-key</text>
+    <rect class="cell" x="220" y="172" width="200" height="34"/>
+    <rect class="cell" x="420" y="172" width="200" height="34"/>
+    <rect class="cell" x="620" y="172" width="200" height="34"/><text class="t-lab mid" x="720" y="194">加密 · 解密 · 换新</text>
+    <rect class="cell" x="820" y="172" width="200" height="34"/>
+    <rect class="cell" x="1020" y="172" width="200" height="34"/>
+    <rect class="cell" x="20" y="206" width="200" height="34"/><text class="t-mono" x="32" y="228">atlas.sandbox-token</text>
+    <rect class="cell" x="220" y="206" width="200" height="34"/>
+    <rect class="cell" x="420" y="206" width="200" height="34"/>
+    <rect class="cell" x="620" y="206" width="200" height="34"/>
+    <rect class="cell" x="820" y="206" width="200" height="34"/><text class="t-lab mid" x="920" y="228">加密 · 解密 · 换新</text>
+    <rect class="cell" x="1020" y="206" width="200" height="34"/>
+    <rect class="cell" x="20" y="240" width="200" height="34"/><text class="t-mono" x="32" y="262">uc.webhook</text>
+    <rect class="cell" x="220" y="240" width="200" height="34"/>
+    <rect class="cell" x="420" y="240" width="200" height="34"/>
+    <rect class="cell" x="620" y="240" width="200" height="34"/>
+    <rect class="cell" x="820" y="240" width="200" height="34"/>
+    <rect class="cell" x="1020" y="240" width="200" height="34"/><text class="t-lab mid" x="1120" y="262">加密 · 解密</text>
+    <rect class="gap" x="20" y="288" width="1200" height="34" rx="4"/>
+    <text class="t-hot" x="36" y="310">不在这把密钥上的调用方、gateway（人经 API 网关来的）：一律 403，记审计、告警。空格子 = 密钥上没有它 = 403。</text>
+    <text class="t-key" x="20" y="356">管理：系统租户 ∧ 「密钥」数据权限的级别（按单把密钥或「全部密钥」授，取高的）</text>
+    <rect class="node" x="20" y="368" width="240" height="56" rx="4"/>
+    <text class="t-lab mid" x="140" y="392">经 API 网关：X-Uid、X-Tenant-Id</text>
+    <text class="t-sub" x="140" y="412">向用户中心取授权快照（30 秒）</text>
+    <path class="e-hot" d="M260 396 H298" marker-end="url(#h)"/>
+    <rect class="node-hot" x="300" y="368" width="170" height="56" rx="4"/>
+    <text class="t-lab mid" x="385" y="392">是系统租户吗</text>
+    <text class="t-hot mid" x="385" y="412">不是 → 403</text>
+    <path class="e-hot" d="M470 396 H508" marker-end="url(#h)"/>
+    <rect class="cell" x="510" y="368" width="230" height="44" rx="4"/>
+    <text class="t-lab" x="522" y="394">只读：看密钥、调用方、用量</text>
+    <rect class="cell" x="510" y="416" width="230" height="44" rx="4"/>
+    <text class="t-lab" x="522" y="442">读写：建、轮换、改调用方、停用版本</text>
+    <rect class="cell" x="510" y="464" width="230" height="44" rx="4"/>
+    <text class="t-lab" x="522" y="490">Owner：停用整把、销毁、换根</text>
+    <rect class="node" x="780" y="368" width="440" height="56" rx="4"/>
+    <text class="t-lab mid" x="1000" y="392">看审计：另要操作码 kms:audit</text>
+    <text class="t-sub" x="1000" y="412">内置角色「密钥审计员」；看的人不一定能改</text>
+    <rect class="band-a" x="780" y="440" width="440" height="68" rx="4"/>
+    <text class="t-lab" x="796" y="464">建密钥（连同调用方）：「全部密钥」读写</text>
+    <text class="t-lab" x="796" y="488">换根：「全部密钥」Owner</text>
+    <g class="badge"><circle cx="20" cy="36" r="10"/><text x="20" y="40">1</text></g>
+    <g class="badge"><circle cx="420" cy="70" r="10"/><text x="420" y="74">2</text></g>
+    <g class="badge"><circle cx="20" cy="288" r="10"/><text x="20" y="292">3</text></g>
+    <g class="badge"><circle cx="300" cy="368" r="10"/><text x="300" y="372">4</text></g>
+    <g class="badge"><circle cx="510" cy="368" r="10"/><text x="510" y="372">5</text></g>
+    <g class="badge"><circle cx="780" cy="368" r="10"/><text x="780" y="372">6</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>调用方就是应用出站时 X-Caller-App 写的值，和平台内网传身份的约定一样，应用接入不用管证书、令牌。KMS 相信这个请求头，所以安全边界落在密钥上：调用方不单独登记，建密钥时直接写上，每种操作分开给。KMS 不认识应用，也不知道调用方属于哪个系统。</li>
+    <li><span class="n">2</span>能分开就分开。模型平台的管理平台和网关原来共用应用编码 model-gateway；网关进程调 KMS 时改写 llm，就能只给它解密。管理平台保存账号要加密、轮换后要换新、「测试连接」要解密，所以三项都有。哪个进程出问题，影响范围就是它被授的那几项。</li>
+    <li><span class="n">3</span>拼错编码的、没写在任何密钥上的进程直接被拒，审计里按编码看得到，不用另外维护一份调用方清单。人经 API 网关来的请求带的是 gateway，永远不能加解密；加解密接口本来就不在网关的路由表里，这是第二道。</li>
+    <li><span class="n">4</span>密钥是整个平台的，不属于哪个租户，管理员必须是用户中心系统租户里的人。只看数据编码的话，任何租户的管理员都能在自己租户里给自己授「密钥」。kms 在用户中心是「仅系统租户」的应用。</li>
+    <li><span class="n">5</span>级别按单把密钥或「全部密钥」授，取高的。这样「模型平台的密钥能改、别的只读」也能表达。Owner 才能做不可恢复的操作：停用整把密钥、计划销毁、换根。</li>
+    <li><span class="n">6</span>看审计是跨所有密钥的一类事，用操作码 kms:audit 而不是数据权限。管理员权限晚 30 秒生效可以接受；密钥上的调用方是安全边界，KMS 每次查库，去掉立刻生效（应用缓存里已经解出来的最多还能用 5 分钟，见原理 3）。</li>
+  </ol>
+
+  <h2>原理 7　根密钥怎么换</h2>
+  <p>例子：根密钥 r2 用了一年，要换成 r3。KMS 库里有 11 份版本材料，都是 r2 包的。</p>
+  <svg width="1240" viewBox="0 0 1240 260" role="img" aria-label="换根的四步">
+    <rect class="node" x="20" y="40" width="270" height="120" rx="4"/>
+    <text class="t-name" x="155" y="66">Secret 里加上 r3</text>
+    <rect class="cell" x="40" y="80" width="230" height="64" rx="4"/>
+    <text class="t-mono" x="54" y="104">r3 = …（放最前）</text>
+    <text class="t-mono" x="54" y="126">r2 = …</text>
+    <path class="e-hot" d="M290 100 H328" marker-end="url(#h)"/>
+    <rect class="node" x="330" y="40" width="270" height="120" rx="4"/>
+    <text class="t-name" x="465" y="66">KMS 重新读文件</text>
+    <text class="t-sub" x="465" y="92">滚动重启两个副本</text>
+    <text class="t-sub" x="465" y="112">新材料用 r3 包</text>
+    <text class="t-sub" x="465" y="132">旧材料按编号用 r2 解</text>
+    <path class="e-hot" d="M600 100 H638" marker-end="url(#h)"/>
+    <rect class="node-hot" x="640" y="40" width="270" height="120" rx="4"/>
+    <text class="t-name" x="775" y="66">重新包材料</text>
+    <text class="t-sub" x="775" y="92">kms-ui 点「换根」（Owner）</text>
+    <text class="t-sub" x="775" y="112">r2 包的 11 份 → r3 包</text>
+    <text class="t-sub" x="775" y="132">几秒做完，可中断续跑</text>
+    <path class="e-hot" d="M910 100 H948" marker-end="url(#h)"/>
+    <rect class="node" x="950" y="40" width="270" height="120" rx="4"/>
+    <text class="t-name" x="1085" y="66">去掉 r2</text>
+    <text class="t-sub" x="1085" y="92">根密钥页显示 r2 包着 0 份</text>
+    <text class="t-sub" x="1085" y="112">从 Secret 删掉 r2</text>
+    <text class="t-sub" x="1085" y="132">再滚动重启一次</text>
+    <rect class="band-a" x="20" y="186" width="1200" height="54" rx="4"/>
+    <text class="t-lab" x="36" y="210">只动 KMS 库里那十几行包装，材料本身不变：v3 还是那 32 字节，应用里所有 kms:v1:… 密文一个字都不用改。</text>
+    <text class="t-lab" x="36" y="230">以后要把根密钥放进云 KMS 或硬件，也是这四步：加一种根密钥来源，再换一次根。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="330" cy="40" r="10"/><text x="330" y="44">2</text></g>
+    <g class="badge"><circle cx="640" cy="40" r="10"/><text x="640" y="44">3</text></g>
+    <g class="badge"><circle cx="950" cy="40" r="10"/><text x="950" y="44">4</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>运维生成新的 32 字节随机数，以 r3 的编号加到 Secret 文件的第一行，r2 留在后面。</li>
+    <li><span class="n">2</span>KMS 两个副本滚动重启，重新读文件：从此新版本的材料用 r3 包，旧材料按记录里的编号找 r2 解开。文件里一把根密钥都没有时，KMS 启动失败，不会带病运行。</li>
+    <li><span class="n">3</span>Owner 在 kms-ui 的根密钥页点「换根」（也可以 kubectl exec 进 KMS 的 Pod 跑运维命令）：分批把不是 r3 包的材料用 r2 解开、用 r3 重新包。包材料时附加数据是「密钥 uuid + 版本号」，换完也一样，抄到别的行还是解不开。</li>
+    <li><span class="n">4</span>根密钥页显示 r2 已经包着 0 份，就可以从 Secret 里删掉它，再滚动重启一次。从此旧的 Secret 备份即使泄露，也解不开现在库里的任何材料。</li>
+  </ol>
+
+  <h2>原理 8　大数据：用数据密钥在应用本地加密</h2>
+  <p>KMS 直接加解密的明文不超过 32 KB，对 API Key、令牌、凭据绰绰有余。例子：某个应用要加密一个 1 MB 的文件。如果整个塞给 KMS，KMS 就要搬大量数据，所以改为只请 KMS 加解密一把一次性的数据密钥。</p>
+  <svg width="1240" viewBox="0 0 1240 300" role="img" aria-label="数据密钥的加密与解密">
+    <text class="t-key" x="20" y="24">存：</text>
+    <rect class="node" x="20" y="36" width="250" height="70" rx="4"/>
+    <text class="t-lab mid" x="145" y="62">请 KMS 发一把数据密钥</text>
+    <text class="t-sub" x="145" y="84">data_key(编码)</text>
+    <path class="e-hot" d="M270 71 H308" marker-end="url(#h)"/>
+    <rect class="node" x="310" y="36" width="280" height="70" rx="4"/>
+    <text class="t-lab mid" x="450" y="62">拿到：明文 32 字节 + 它的密文</text>
+    <text class="t-sub" x="450" y="84">密文就是 kms:v1:… 一行</text>
+    <path class="e-hot" d="M590 71 H628" marker-end="url(#h)"/>
+    <rect class="node-hot" x="630" y="36" width="280" height="70" rx="4"/>
+    <text class="t-lab mid" x="770" y="62">本地 AES-256-GCM 加密 1 MB</text>
+    <text class="t-sub" x="770" y="84">用完把明文数据密钥丢掉</text>
+    <path class="e-hot" d="M910 71 H948" marker-end="url(#h)"/>
+    <rect class="node" x="950" y="36" width="270" height="70" rx="4"/>
+    <text class="t-lab mid" x="1085" y="62">存：数据密钥的密文</text>
+    <text class="t-sub" x="1085" y="84">+ 随机数 + 数据密文</text>
+    <text class="t-key" x="20" y="152">取：</text>
+    <rect class="node" x="20" y="164" width="250" height="70" rx="4"/>
+    <text class="t-lab mid" x="145" y="190">取出数据密钥的密文</text>
+    <text class="t-sub" x="145" y="212">（kms:v1:… 一行）</text>
+    <path class="e-hot" d="M270 199 H308" marker-end="url(#h)"/>
+    <rect class="node" x="310" y="164" width="280" height="70" rx="4"/>
+    <text class="t-lab mid" x="450" y="190">请 KMS 解密（普通解密）</text>
+    <text class="t-sub" x="450" y="212">拿回 32 字节明文数据密钥</text>
+    <path class="e-hot" d="M590 199 H628" marker-end="url(#h)"/>
+    <rect class="node-hot" x="630" y="164" width="280" height="70" rx="4"/>
+    <text class="t-lab mid" x="770" y="190">本地解开 1 MB</text>
+    <text class="t-sub" x="770" y="212">用完把明文数据密钥丢掉</text>
+    <rect class="band-a" x="20" y="252" width="1200" height="36" rx="4"/>
+    <text class="t-lab" x="36" y="275">客户端库把这些包成 seal / open 两个方法，应用不用自己写加密代码；KMS 只看到 32 字节，授权、审计、轮换、销毁照常起作用。</text>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>数据密钥是一次性的：每个文件一把，用主版本加密后连同明文一起返回。KMS 不存它，也不记它的明文。</li>
+    <li><span class="n">2</span>应用用明文数据密钥在本地加密，加密完立刻丢掉明文，只存「数据密钥的密文 + 随机数 + 数据密文」。</li>
+    <li><span class="n">3</span>取的时候，数据密钥的密文走普通解密：一样认调用方、查授权、看版本状态、记审计。这个版本被停用或销毁，这些大文件也就跟着解不开了。</li>
+  </ol>
+
+  <h2>别的应用怎么接入</h2>
+  <h3>接入 1　先判断该不该进 KMS</h3>
+  <svg width="1240" viewBox="0 0 1240 210" role="img" aria-label="该不该进 KMS 的判断">
+    <rect class="node" x="20" y="70" width="240" height="64" rx="4"/>
+    <text class="t-lab mid" x="140" y="96">要存的这个值</text>
+    <text class="t-sub" x="140" y="116">以后要拿回原文吗？</text>
+    <path class="e" d="M260 86 H340 V50 H378" marker-end="url(#a)"/>
+    <text class="t-lab" x="282" y="42">不要，只用来校验</text>
+    <rect class="node" x="380" y="20" width="360" height="60" rx="4"/>
+    <text class="t-lab mid" x="560" y="44">存哈希 + 末四位，不进 KMS</text>
+    <text class="t-sub" x="560" y="64">用户密码、平台发出去、只用来比对的 Key</text>
+    <path class="e-hot" d="M260 118 H340 V150 H378" marker-end="url(#h)"/>
+    <text class="t-hot" x="292" y="110">要</text>
+    <rect class="node-hot" x="380" y="120" width="220" height="60" rx="4"/>
+    <text class="t-lab mid" x="490" y="144">超过 32 KB 吗？</text>
+    <text class="t-sub" x="490" y="164">机密通常只有几百字节</text>
+    <path class="e-hot" d="M600 136 H678" marker-end="url(#h)"/>
+    <text class="t-lab" x="616" y="128">不超过</text>
+    <rect class="node" x="680" y="106" width="260" height="44" rx="4"/>
+    <text class="t-lab mid" x="810" y="133">encrypt / decrypt</text>
+    <path class="e" d="M600 164 H678" marker-end="url(#a)"/>
+    <text class="t-lab" x="616" y="184">超过</text>
+    <rect class="node" x="680" y="154" width="260" height="44" rx="4"/>
+    <text class="t-lab mid" x="810" y="181">seal / open（数据密钥）</text>
+    <rect class="band-a" x="970" y="20" width="250" height="178" rx="4"/>
+    <text class="t-lab" x="986" y="46">既要校验又要取回原文的</text>
+    <text class="t-lab" x="986" y="68">（模型平台、MCP 网关发给</text>
+    <text class="t-lab" x="986" y="90">Atlas 的客户端 Key）：</text>
+    <text class="t-lab" x="986" y="116">校验用哈希，</text>
+    <text class="t-lab" x="986" y="138">原文另交 KMS 加密，</text>
+    <text class="t-lab" x="986" y="160">两列各管一件事。</text>
+  </svg>
+
+  <h3>接入 2　三步：建密钥、写上调用方、改代码；KMS 不用改</h3>
+  <svg width="1240" viewBox="0 0 1240 200" role="img" aria-label="接入的三步">
+    <rect class="node" x="20" y="40" width="380" height="110" rx="4"/>
+    <text class="t-name" x="210" y="66">建密钥</text>
+    <text class="t-sub" x="210" y="90">编码：mcp.upstream（只是名字）</text>
+    <text class="t-sub" x="210" y="110">写一句用途说明</text>
+    <text class="t-sub" x="210" y="130">不选所属系统，不定加密规则</text>
+    <path class="e-hot" d="M400 95 H428" marker-end="url(#h)"/>
+    <rect class="node" x="430" y="40" width="380" height="110" rx="4"/>
+    <text class="t-name" x="620" y="66">写上调用方</text>
+    <text class="t-sub" x="620" y="90">编码 = 应用出站写的 X-Caller-App</text>
+    <text class="t-sub" x="620" y="110">mcp-gateway：加密 · 解密 · 换新</text>
+    <text class="t-sub" x="620" y="130">不用先登记，只勾真正要用的</text>
+    <path class="e-hot" d="M810 95 H838" marker-end="url(#h)"/>
+    <rect class="node-hot" x="840" y="40" width="380" height="110" rx="4"/>
+    <text class="t-name" x="1030" y="66">应用改代码</text>
+    <text class="t-sub" x="1030" y="90">引用 atlas_kmsclient</text>
+    <text class="t-sub" x="1030" y="110">存前 encrypt、用前 decrypt</text>
+    <text class="t-sub" x="1030" y="130">测试换成 LocalKms</text>
+    <rect class="band-a" x="20" y="166" width="1200" height="28" rx="4"/>
+    <text class="t-lab" x="36" y="185">前两步在 kms-ui 的「新建密钥」里一次填完；新环境也可以用 KMS 的运维命令按清单一次做完（幂等）。KMS 的代码、配置都不用动。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="430" cy="40" r="10"/><text x="430" y="44">2</text></g>
+    <g class="badge"><circle cx="840" cy="40" r="10"/><text x="840" y="44">3</text></g>
+  </svg>
+  <ol class="steps">
+    <li><span class="n">1</span>一个用途一把密钥，不要把不同用途的机密塞进同一把：轮换、停用、调用方都是按密钥管的。编码只是名字，KMS 不解析它，也不记它属于哪个系统。不定加密规则，也不带加密上下文；轮换周期全平台统一。</li>
+    <li><span class="n">2</span>调用方编码就是应用现在出站写的 X-Caller-App（用户中心里的应用编码），不用新起名字，也不用先在 KMS 登记。只有同一个应用里要分开给操作的进程，才单独配一个，例如模型网关的 llm。只勾真正要用的操作：只写不读的一方不勾解密；做换新任务的进程勾换新就够了，不必有解密。</li>
+    <li><span class="n">3</span>应用代码里：保存前调 encrypt，把返回的一行密文和末四位存进表；用之前调 decrypt，拿到 SecretStr，只在发请求的那一刻取值。KMS 的地址配一次，X-Caller-App 默认取应用已有的应用编码。测试里换成客户端库自带的 LocalKms，不连 KMS，也不会读到 .env 里的真地址。轮换以后要换新的，在应用里加一个每天跑的换新任务（客户端库带现成的辅助）。</li>
+  </ol>
+
+  <h3>接入 3　已有的数据怎么迁过来</h3>
+  <svg width="1240" viewBox="0 0 1240 200" role="img" aria-label="旧数据迁移的四步">
+    <rect class="node" x="20" y="40" width="280" height="96" rx="4"/>
+    <text class="t-name" x="160" y="66">加一列放 KMS 密文</text>
+    <text class="t-sub" x="160" y="90">旧列（明文或旧格式密文）</text>
+    <text class="t-sub" x="160" y="110">先原样留着</text>
+    <path class="e-hot" d="M300 88 H328" marker-end="url(#h)"/>
+    <rect class="node" x="330" y="40" width="280" height="96" rx="4"/>
+    <text class="t-name" x="470" y="66">新代码先读新列</text>
+    <text class="t-sub" x="470" y="90">新列为空才读旧列；写只写新列</text>
+    <text class="t-sub" x="470" y="110">发版和迁移谁先谁后都不断</text>
+    <path class="e-hot" d="M610 88 H638" marker-end="url(#h)"/>
+    <rect class="node" x="640" y="40" width="280" height="96" rx="4"/>
+    <text class="t-name" x="780" y="66">迁移命令逐行加密</text>
+    <text class="t-sub" x="780" y="90">读旧列 → encrypt → 写新列</text>
+    <text class="t-sub" x="780" y="110">只做新列还空着的，可重复跑</text>
+    <path class="e-hot" d="M920 88 H948" marker-end="url(#h)"/>
+    <rect class="node-hot" x="950" y="40" width="270" height="96" rx="4"/>
+    <text class="t-name" x="1085" y="66">清掉旧的</text>
+    <text class="t-sub" x="1085" y="90">迁移命令一直是 0 条以后，</text>
+    <text class="t-sub" x="1085" y="110">下个版本删旧列、删旧主密钥</text>
+    <rect class="band-a" x="20" y="152" width="1200" height="36" rx="4"/>
+    <text class="t-lab" x="36" y="175">新旧数据放在两列，按哪一列有值来读，不靠「看字符串长什么样」来猜是哪种格式。迁移命令放在部署脚本里，每次部署都跑。</text>
+    <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
+    <g class="badge"><circle cx="330" cy="40" r="10"/><text x="330" y="44">2</text></g>
+    <g class="badge"><circle cx="640" cy="40" r="10"/><text x="640" y="44">3</text></g>
+    <g class="badge"><circle cx="950" cy="40" r="10"/><text x="950" y="44">4</text></g>
+  </svg>
+
+  <h3>接入 4　平台里现有的机密</h3>
+  <table>
+    <thead><tr><th style="width: 9%">系统</th><th style="width: 15%">数据</th><th style="width: 19%">现在怎么存</th><th style="width: 16%">改成</th><th style="width: 13%">密钥</th><th>加密 / 解密 / 换新</th></tr></thead>
+    <tbody>
+      <tr><td>模型平台</td><td>供应商账号的 API Key</td><td>本地信封加密，主密钥是环境变量</td><td>KMS</td><td><code>model.account</code></td><td>加密、换新：model-gateway；解密：llm、model-gateway（测试连接）</td></tr>
+      <tr><td>模型平台</td><td>发给 Atlas 的客户端 Key</td><td>校验用摘要；原文本地加密</td><td>摘要不变；原文交 KMS</td><td><code>model.client-key</code></td><td>都是 model-gateway</td></tr>
+      <tr><td>MCP 网关</td><td>上游服务的凭据（Token、密码、私钥）</td><td>明文</td><td>KMS</td><td><code>mcp.upstream</code></td><td>都是 mcp-gateway</td></tr>
+      <tr><td>MCP 网关</td><td>发给 Atlas 的 MCP Key</td><td>明文，按原文查</td><td>校验改用摘要；原文交 KMS</td><td><code>mcp.client-key</code></td><td>都是 mcp-gateway</td></tr>
+      <tr><td>Agent 服务</td><td>沙箱的 execd 令牌、bridge 令牌</td><td>明文</td><td>KMS</td><td><code>atlas.sandbox-token</code></td><td>都是 atlas</td></tr>
+      <tr><td>用户中心</td><td>应用的 Webhook 签名密钥</td><td>列已建，还没用</td><td>直接用 KMS</td><td><code>uc.webhook</code></td><td>加密、解密：usercenter</td></tr>
+      <tr><td>用户中心</td><td>密码、刷新令牌、应用密钥</td><td>哈希</td><td>不变，不进 KMS</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <h2>设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
+    <tbody>
+      <tr><td>KMS 单独成一个服务，密文留在各应用自己的库里</td><td>KMS 只管钥匙不管数据：应用的表结构基本不变，KMS 库里没有业务数据；钥匙和数据分开放，偷走任何一个库都解不开（原理 1）。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
+      <tr><td>小数据由 KMS 直接加解密（不超过 32 KB），大数据用数据密钥</td><td>平台要保护的机密都很小。让 KMS 直接做，应用里没有任何密钥材料，也不用写加密代码；只有大数据才在应用本地加密，免得大请求压着 KMS。</td><td><a href="code-crypto.html" target="_blank" rel="noopener">加解密</a></td></tr>
+      <tr><td>钥匙分三层：根密钥 → 版本材料 → 数据；根密钥是只有 KMS 的 Pod 挂载的 Secret 文件</td><td>换根只重新包十几行材料，不动应用里的密文；根密钥来源做成接口，以后可以换成云 KMS 或硬件。代价：能同时读 KMS 的 Secret 和 KMS 库的人能还原全部材料，要收紧 Secret 的读权限，并开启 K8s 的 Secret 落盘加密。</td><td><a href="code-material.html" target="_blank" rel="noopener">密钥材料</a></td></tr>
+      <tr><td>调用方按请求头 X-Caller-App 认，不另发令牌</td><td>和平台内网「身份放请求头」的约定一致，应用接入不用管证书、令牌。代价（已接受）：能连到 KMS、又拿到了密文的 Pod 可以冒充别的调用方解密。密文在各应用自己的库里，要那个库的账号才拿得到；异常的调用方、调用量在审计里看得出来。</td><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td></tr>
+      <tr><td>调用方不单独登记，写在密钥上；四种操作分开给；要分开给操作的进程用不同的调用方编码</td><td>KMS 不认识应用：接新应用只要建密钥、写上它的编码，不改 KMS、不维护一份要和用户中心同步的调用方清单；密钥上的调用方就是白名单，拼错的编码照样被拒。写的一方不一定能读，能换新的不一定能解密；一个进程出问题，影响范围就是它被给的那几项。</td><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td></tr>
+      <tr><td>一个用途一把密钥，编码只是名字；所有租户共用一把</td><td>KMS 不记密钥属于哪个系统，应用改名、拆分不用动 KMS。密钥数不随租户增长，KMS 不用接租户的创建和删除；KMS 不区分租户，租户之间的隔离靠应用自己的库。代价：删除租户时只删了行，在密钥版本销毁之前，备份里这个租户的密文仍然能解。</td><td><a href="code-keys.html" target="_blank" rel="noopener">密钥与版本</a></td></tr>
+      <tr><td>不按密钥定加密规则，也不带加密上下文；轮换周期全平台统一；附加数据 = 密文头</td><td>规则写进密钥就把 KMS 和应用绑在一起；不带上下文，接入只要编码和明文；统一的轮换周期少一项要配的，怀疑泄露时手动轮换。密文头参与校验，改版本号、改正文都解不开（原理 4）。代价（已接受）：能写应用库的人把一行的密文抄到另一行（包括别的租户），应用照样解得开；这一层靠应用库的写权限。</td><td><a href="code-crypto.html" target="_blank" rel="noopener">加解密</a></td></tr>
+      <tr><td>密文自带格式版本、密钥编码、版本号</td><td>解密不用另传密钥；轮换后新旧密文并存不会搞混；以后换算法只要换格式版本。</td><td><a href="code-crypto.html" target="_blank" rel="noopener">加解密</a></td></tr>
+      <tr><td>轮换不碰已有密文；换新由持有密文的应用做，在 KMS 里完成</td><td>KMS 不知道密文存在哪里；换新时明文不经过网络，只写不读的一方也能把旧密文换过来（原理 5）。</td><td><a href="dynamic/dynamic-rotate.html" target="_blank" rel="noopener">轮换到销毁</a></td></tr>
+      <tr><td>停用可恢复；销毁要先停用、再等 7–30 天，期间的请求被拒并告警</td><td>销毁后数据永远找不回来。先停用能看出还有没有人在用，等待期内发现问题可以撤销；主版本不能停用或销毁。</td><td><a href="code-keys.html" target="_blank" rel="noopener">密钥与版本</a></td></tr>
+      <tr><td>每次加解密都记审计，包括被拒的，同步写，写不进去就失败</td><td>审计最要紧的是「谁解过」；宁可失败也不留没有记录的解密。量不大，因为应用侧有 5 分钟缓存。用量、最近使用都从审计现算。</td><td><a href="code-audit.html" target="_blank" rel="noopener">审计</a></td></tr>
+      <tr><td>应用缓存明文 5 分钟，KMS 不可用时继续用旧值</td><td>KMS 不该成为每个模型调用的必经之路，它出故障也不该让在用的调用跟着停。代价：从密钥上去掉调用方、停用版本，最多晚 5 分钟在应用里生效；从没解过的机密在 KMS 故障期间用不了（原理 3）。</td><td><a href="code-client.html" target="_blank" rel="noopener">客户端库</a></td></tr>
+      <tr><td>KMS 每个请求查库取授权和版本状态，只把解开的材料缓存在内存</td><td>改调用方、停用版本立刻在所有副本生效，不需要 Redis 广播；查的是几张小表的主键。</td><td><a href="component-server.html" target="_blank" rel="noopener">组件图</a></td></tr>
+      <tr><td>管理界面是独立的 kms-ui；管理员 = 系统租户 ∧ 「密钥」数据权限，看审计另要操作码 kms:audit</td><td>密钥是整个平台的，只有系统租户的人能管；级别按单把密钥授，「模型的能改、别的只读」也能表达。看审计的人不一定能改。</td><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td></tr>
+      <tr><td>加解密接口不登记到 API 网关；只有管理接口和 kms-ui 对外</td><td>外部根本连不到加解密；就算以后误登记，人经网关来的请求带的是 gateway，也不能加解密。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
+      <tr><td>只需要校验的值不进 KMS</td><td>密码、平台自己发出去的 Key 存哈希就够了，能取回原文反而多一份风险；既要校验又要原文的，两列各管一件事。</td><td>接入 1</td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <h3>系统、容器与组件</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">KMS · 系统上下文</a></td><td>密钥管理员、安全审计员经 API 网关用 kms-ui；模型平台和其他业务应用加解密；用户中心提供管理员的授权快照，它自己的 Webhook 密钥也交 KMS。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">KMS · 容器</a></td><td>kms-ui、KMS 服务（两个副本）、独立的 KMS 库、根密钥文件；加解密只在集群内。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">KMS 服务 · 组件</a></td><td>三个入口加定时任务；五个领域：访问控制、加解密、密钥与版本、密钥材料、审计。</td></tr>
+    </tbody>
+  </table>
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="dynamic/dynamic-encrypt.html" target="_blank" rel="noopener">保存供应商账号时加密</a></td><td>原理 2 的完整交互：管理平台先生成 uuid，客户端库请 KMS 加密；认调用方、查授权、取主版本和材料、加密、记审计；库里只存密文和末四位。</td></tr>
+      <tr><td><a href="dynamic/dynamic-decrypt.html" target="_blank" rel="noopener">转发模型调用时解密</a></td><td>原理 3：第一次问 KMS、5 分钟内命中缓存、到期时 KMS 不可用继续用旧值。</td></tr>
+      <tr><td><a href="dynamic/dynamic-rotate.html" target="_blank" rel="noopener">轮换、换新、停用到销毁</a></td><td>原理 5：定时任务轮换出 v3；模型平台换新任务把 v2 的密文换过来；管理员看用量后停用、计划销毁；到期删材料。</td></tr>
+      <tr><td><a href="dynamic/dynamic-onboard.html" target="_blank" rel="noopener">新应用接入与旧数据迁移</a></td><td>接入 2、3：建密钥 mcp.upstream 时写上调用方 mcp-gateway，KMS 不用改；新代码先读新列、为空才读旧列，迁移命令逐行加密写新列，最后删旧列。</td></tr>
+    </tbody>
+  </table>
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>五个领域和依赖方向；根密钥来源是唯一的扩展点。</td></tr>
+      <tr><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td><td>原理 6：CallerCode（不单独登记）、Grant、Operation；AdminPrincipal、AdminLevel、授权快照缓存；表 kms_grant。</td></tr>
+      <tr><td><a href="code-crypto.html" target="_blank" rel="noopener">加解密</a></td><td>原理 2、4、8：Ciphertext、AeadCipher（附加数据 = 密文头）、DataKey、失败种类。</td></tr>
+      <tr><td><a href="code-keys.html" target="_blank" rel="noopener">密钥与版本</a></td><td>原理 5：Key、KeyVersion 状态机、KeyCode、RotationPolicy（全平台统一）；表 kms_key、kms_key_version。</td></tr>
+      <tr><td><a href="code-material.html" target="_blank" rel="noopener">密钥材料</a></td><td>原理 1、7：MaterialVault、WrappedMaterial、内存缓存、RootKeyring 与文件实现；表 kms_key_material。</td></tr>
+      <tr><td><a href="code-audit.html" target="_blank" rel="noopener">审计</a></td><td>AuditEvent、用量、保留期；表 kms_audit_event。</td></tr>
+      <tr><td><a href="code-client.html" target="_blank" rel="noopener">客户端库 atlas_kmsclient</a></td><td>接入 2：KmsClient、SecretCache、KmsApi 的 HTTP 与本地实现、SealedBlob、RewrapJob。</td></tr>
+    </tbody>
+  </table>
+  <h3>原型</h3>
+  <table>
+    <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../agent-platform/doc/prototype/kms.html" target="_blank" rel="noopener">kms-ui 原型</a></td><td>密钥列表与详情（版本、调用方、用量、审计、接入说明）、审计、根密钥；新建密钥时直接写调用方；可切换管理员级别看按钮怎么变。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

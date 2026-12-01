@@ -11,6 +11,7 @@
     会话后补记       每 memory_backfill_scan_s：空闲 / 归档的会话补上漏记的记忆、拆小超限的主题
                      （doc/memory-design.html §4.5）。★ 另起任务跑：一批要调几次 LLM，不能挡住
                      上面几项；上一批没跑完就不起下一批
+    沙箱令牌换新     每 kms_rewrap_interval_s：KMS 轮换后把旧版本加密的令牌换成主版本的（kms.py）
 
 另外每个实例都写心跳（atlas:instance:{id}）—— 「所属实例还在不在」靠它判断。
 
@@ -31,6 +32,7 @@ from uuid import UUID
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 
+from . import kms
 from .browser.component import BrowserComponent
 from .db.models import SandboxAccountRow
 from .instance import instance_id
@@ -51,6 +53,8 @@ __all__ = ["Maintainer"]
 LEADER_KEY = "atlas:maintainer"
 INSTANCE_PREFIX = "atlas:instance:"
 _SANDBOX_IDLE_S = 60.0
+#: 成为维护者后多久做第一次令牌换新（之后按 kms_rewrap_interval_s）
+_KMS_REWRAP_FIRST_S = 300.0
 
 #: 只续自己持有的（GET 与 PEXPIRE 之间不能有窗口）
 _RENEW = (
@@ -119,6 +123,7 @@ class Maintainer:
                 "pods": now + self._settings.pod_reap_interval_s,
                 "sandbox_idle": now + _SANDBOX_IDLE_S,
                 "memory_backfill": now + self._settings.memory_backfill_scan_s,
+                "kms_rewrap": now + _KMS_REWRAP_FIRST_S,
             }
         elif not held and self._leader:
             logger.info("本实例不再是维护者")
@@ -132,6 +137,15 @@ class Maintainer:
         if now >= self._due.get("sandbox_idle", now + 1):
             self._due["sandbox_idle"] = now + _SANDBOX_IDLE_S
             await self._reap_idle(redis)
+        rewrap_every = self._settings.kms_rewrap_interval_s
+        if rewrap_every > 0 and now >= self._due.get("kms_rewrap", now + 1):
+            self._due["kms_rewrap"] = now + rewrap_every
+            try:
+                n = await kms.rewrap_sandbox_tokens(kms.get_kms(), self._sessionmaker)
+                if n:
+                    logger.info("沙箱令牌换新：%d 条", n)
+            except Exception:
+                logger.warning("沙箱令牌换新失败", exc_info=True)
         if self._backfiller is not None and now >= self._due.get("memory_backfill", now + 1):
             self._due["memory_backfill"] = now + self._settings.memory_backfill_scan_s
             if self._backfill_task is None or self._backfill_task.done():

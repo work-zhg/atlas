@@ -66,6 +66,13 @@ class GatewaySettings(BaseSettings):
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
 
+    # ── 密钥管理服务 KMS（c4-model/kms/design-kms.html 接入 4） ─────────────
+    #: 上游凭据（mcp.upstream）、智能体 Key 原文（mcp.client-key）交 KMS 加解密。
+    #: 调用方（X-Caller-App）= uc_app_code
+    kms_url: str = "http://127.0.0.1:8110"
+    #: 多久把旧版本加密的 KMS 密文换新一次（KMS 每年轮换）；0 = 不起
+    kms_rewrap_interval_s: float = 86_400.0
+
     # ── 身份凭据 ──────────────────────────────────────────────────────
     #: 验 Atlas 签发的身份凭据（X-Identity-Grant）用的密钥，和 Atlas 的 MCP_IDENTITY_GRANT_SECRET
     #: 一致。空 = 不认身份凭据：带了的一律拒绝（grant_invalid），没带的照旧按 Key 的主体

@@ -20,6 +20,8 @@ c4-model/agent/sandbox/code-sandbox-base-lifecycle.html。
 ★ 每次登记、建好、状态变化、删除都追加一条生命周期事件，和实例的变化在同一个事务里提交。
   调 OpenSandbox 在事务外，崩在中途的由对账收尾并记一条 reconciled。
 ★ 状态以 OpenSandbox 为准：登记里存的只是最近一次观测，用前刷新，变了才记 state_changed。
+★ 两个令牌生成时就交 KMS 加密（atlas.sandbox-token），登记里只有密文；建沙箱、access、service_token
+  时才解开（客户端库缓存 5 分钟）。解不开按 lifecycle 出错处理。
 """
 
 from __future__ import annotations
@@ -36,10 +38,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
+from atlas_kmsclient import KmsClient, KmsError
 from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import TenantNaming, parse_tenant
 from pydantic import SecretStr
 
+from .... import kms as atlas_kms
 from ....db.models import SandboxEvent, SandboxInstance
 from ....repositories.sandbox import SandboxEventLog, SandboxInstanceRepository, TemplateRepository
 from .server import Endpoint, LifecycleError, LifecycleServer, RemoteSandbox
@@ -127,7 +131,10 @@ class OpenSandboxRuntime:
         settle_poll_s: float = 1.0,
         reconcile_grace_s: float = 600.0,
         clock: Callable[[], datetime] = _now,
+        kms: KmsClient | None = None,
     ) -> None:
+        """kms：不给就用进程里那一份（kms.get_kms）。"""
+        self._kms = kms or atlas_kms.get_kms()
         self._servers = dict(servers)
         self._sessions = sessions
         self._redis = redis
@@ -157,9 +164,10 @@ class OpenSandboxRuntime:
             # 崩在「建好」和「回填」之间的：按标签找回，不再多建一个
             remote = await self._adopt(server, sandbox_uuid)
             if remote is None:
-                if spec.service_token_env and row.service_token_secret is None:
+                if spec.service_token_env and not row.has_service_token:
                     row = await self._with_service_token(row)
                 try:
+                    access_token = await self._access_token(row)
                     remote = await server.create(
                         replace(
                             spec,
@@ -167,8 +175,8 @@ class OpenSandboxRuntime:
                                 str(row.tenant_uuid)
                             ),
                         ),
-                        access_token=row.access_token_secret,
-                        service_token=row.service_token_secret,
+                        access_token=access_token,
+                        service_token=await self._service_token(row),
                     )
                 except LifecycleError as exc:
                     await self._abandon(row, server, error=str(exc))
@@ -199,6 +207,8 @@ class OpenSandboxRuntime:
             raise LifecycleError(f"沙箱 {sandbox_uuid} 的创建锁中途丢失，请重试") from exc
 
     async def _register(self, sandbox_uuid: UUID, spec: CreateSpec) -> SandboxInstance:
+        access_kms = await self._seal(_new_token())
+        service_kms = await self._seal(_new_token()) if spec.service_token_env else None
         async with self._sessions() as session:
             template = await TemplateRepository(session).get(spec.template)
             if template is None:
@@ -213,8 +223,8 @@ class OpenSandboxRuntime:
                 sandbox_uuid,
                 template_uuid=template.template_uuid,
                 template_version=template.published_version,
-                access_token=_new_token(),
-                service_token=_new_token() if spec.service_token_env else None,
+                access_token_kms=access_kms,
+                service_token_kms=service_kms,
             )
             SandboxInstanceRepository(session).add(row)
             SandboxEventLog(session).append(
@@ -232,13 +242,40 @@ class OpenSandboxRuntime:
             return row
 
     async def _with_service_token(self, row: SandboxInstance) -> SandboxInstance:
+        sealed = await self._seal(_new_token())
         async with self._sessions() as session:
             fresh = await SandboxInstanceRepository(session).get(row.sandbox_uuid)
             if fresh is None:
                 raise SandboxGone(f"沙箱 {row.sandbox_uuid} 的登记已经不在")
-            fresh.service_token_secret = _new_token()
+            fresh.seal_service_token(sealed)
             await session.commit()
             return fresh
+
+    # ------------------------------------------------------------------ 令牌（KMS）
+
+    async def _seal(self, token: SecretStr) -> str:
+        try:
+            return await self._kms.encrypt(atlas_kms.SANDBOX_TOKEN_KEY, token)
+        except KmsError as exc:
+            raise LifecycleError(f"沙箱令牌没能交密钥管理服务加密：{exc}") from exc
+
+    async def _reveal(self, sealed: str | None, legacy: SecretStr | None) -> SecretStr | None:
+        """KMS 密文解开；新列为空（迁移期间）用旧列的明文。"""
+        if not sealed:
+            return legacy
+        try:
+            return await self._kms.decrypt(sealed)
+        except KmsError as exc:
+            raise LifecycleError(f"沙箱令牌取不到：{exc}") from exc
+
+    async def _access_token(self, row: SandboxInstance) -> SecretStr:
+        token = await self._reveal(row.access_token_kms, row.legacy_access_token)
+        if token is None:
+            raise LifecycleError(f"沙箱 {row.sandbox_uuid} 的登记里没有 execd 令牌")
+        return token
+
+    async def _service_token(self, row: SandboxInstance) -> SecretStr | None:
+        return await self._reveal(row.service_token_kms, row.legacy_service_token)
 
     async def _adopt(self, server: LifecycleServer, sandbox_uuid: UUID) -> RemoteSandbox | None:
         """按 atlas.sandbox 标签找回已经建出来的。多于一个（锁失效）只留一个，其余删掉。"""
@@ -376,7 +413,7 @@ class OpenSandboxRuntime:
 
     async def service_token(self, sandbox_uuid: UUID) -> SecretStr | None:
         row = await self._row(sandbox_uuid)
-        return row.service_token_secret if row is not None else None
+        return await self._service_token(row) if row is not None else None
 
     async def access(self, sandbox_uuid: UUID) -> SandboxAccess:
         """execd 的地址和令牌（基座内部）。沙箱不在或不可用抛 SandboxGone。"""
@@ -384,7 +421,7 @@ class OpenSandboxRuntime:
         if row is None or not row.usable():
             raise SandboxGone(f"沙箱 {sandbox_uuid} 不在或不可用")
         ep = await self.endpoint(sandbox_uuid, EXECD_PORT)
-        return SandboxAccess(ep.url, row.access_token_secret)
+        return SandboxAccess(ep.url, await self._access_token(row))
 
     async def locate(self, sandbox_uuid: UUID) -> Endpoint:
         """egress 的地址和鉴权头（网络领域的 EgressLocator）。"""

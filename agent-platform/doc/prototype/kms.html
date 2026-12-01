@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>密钥管理（kms-ui）— 原型</title>
+<style>
+/* 设计 token 与 Atlas 控制台改版原型（atlas-console.html）、用户中心改版原型（usercenter.html）、packages/chat-ui/src/theme/tokens.css 同一套 */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fbfbfd; --hover: #f2f4f8;
+  --ink: #0f172a; --ink-2: #334155; --ink-3: #64748b; --ink-4: #94a3b8;
+  --line: #e6e8ee; --line-2: #eef0f4;
+  --primary: #4f46e5; --primary-2: #6366f1; --primary-weak: #eef0ff; --primary-ink: #4338ca;
+  --secondary: #0ea5e9; --secondary-weak: #e6f6fe;
+  --success: #16a34a; --success-weak: #e7f6ec;
+  --warning: #d97706; --warning-weak: #fef3e2;
+  --danger: #dc2626; --danger-weak: #fdeaea;
+  --radius: 12px; --radius-sm: 8px; --radius-xs: 6px;
+  --shadow-xs: 0 1px 2px rgba(16,24,40,.05);
+  --shadow-md: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05);
+  --shadow-lg: 0 20px 48px rgba(16,24,40,.16);
+  --font: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --top-h: 52px; --sider-w: 248px; --sider-w-min: 60px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+h1, h2, h3, h4 { margin: 0; color: var(--ink); }
+h1 { font-size: 20px; font-weight: 650; }
+h2 { font-size: 16px; font-weight: 650; }
+h3 { font-size: 14px; font-weight: 650; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 12px; }
+code { background: var(--line-2); padding: 1px 5px; border-radius: 5px; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.fill { fill: currentColor; stroke: none; }
+input[type=checkbox], input[type=radio] { accent-color: var(--primary); width: 15px; height: 15px; margin: 0; flex: none; }
+.muted { color: var(--ink-3); }
+.faint { color: var(--ink-4); }
+.sm { font-size: 12.5px; }
+.xs { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp { flex: 1; }
+
+/* ---------- 顶栏：一级菜单 ---------- */
+.top { height: var(--top-h); background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px 0 14px; gap: 20px; position: relative; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: .01em; cursor: pointer; white-space: nowrap; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #0ea5e9); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; flex: none; }
+.pnav { display: flex; gap: 2px; height: 100%; }
+.pnav a { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-2); font-weight: 550; position: relative; white-space: nowrap; }
+.pnav a:hover { color: var(--ink); background: var(--hover); }
+.pnav a.on { color: var(--primary-ink); }
+.pnav a.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 12.5px; font-weight: 650; flex: none; vertical-align: middle; }
+.sq { display: inline-grid; place-items: center; border-radius: 10px; flex: none; }
+.sq svg { width: 52%; height: 52%; }
+
+/* ---------- 左侧：二级菜单（可收缩） ---------- */
+.body { display: flex; height: calc(100vh - var(--top-h)); }
+.body.full { height: 100vh; }
+.sider { width: var(--sider-w); flex: none; background: var(--surface-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; transition: width .18s ease; overflow: hidden; }
+.sider.min { width: var(--sider-w-min); }
+.sider-top { padding: 12px 10px 6px; display: flex; flex-direction: column; gap: 2px; }
+.snav { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--ink-2); font-weight: 520; white-space: nowrap; cursor: pointer; position: relative; }
+.snav:hover { background: var(--hover); color: var(--ink); }
+.snav.on { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+.snav .badge { margin-left: auto; }
+.sider.min .snav { justify-content: center; padding: 0; }
+.sider.min .snav span, .sider.min .snav .badge { display: none; }
+.hist { flex: 1; overflow-y: auto; padding: 4px 10px 10px; border-top: 1px solid var(--line-2); margin-top: 6px; }
+.hist-group { font-size: 11.5px; color: var(--ink-4); padding: 10px 8px 4px; }
+.hist-item { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--ink-2); cursor: pointer; }
+.hist-item:hover { background: var(--hover); }
+.hist-item.on { background: #e9ebf3; color: var(--ink); font-weight: 550; }
+.hist-item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.sider-foot { border-top: 1px solid var(--line-2); padding: 8px 10px; }
+.main { flex: 1; min-width: 0; overflow-y: auto; position: relative; }
+.page { padding: 24px 32px 60px; max-width: 1280px; margin: 0 auto; }
+.page.narrow { max-width: 880px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; min-height: 36px; }
+.page-head .sub { color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+
+/* ---------- 通用组件（与 Atlas 原型相同） ---------- */
+.btn { height: 34px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 550; white-space: nowrap; color: var(--ink); }
+.btn:hover { border-color: #cfd3dd; background: var(--hover); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-2); }
+.btn.danger { color: var(--danger); }
+.btn.danger.solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { background: var(--hover); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.btn.lg { height: 40px; font-size: 14.5px; }
+.btn.block { width: 100%; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.ibtn { width: 32px; height: 32px; border-radius: var(--radius-sm); border: none; background: transparent; display: inline-grid; place-items: center; cursor: pointer; color: var(--ink-3); flex: none; }
+.ibtn:hover { background: var(--hover); color: var(--ink); }
+.ibtn.sm { width: 26px; height: 26px; }
+.input, .select, textarea.input { height: 34px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 11px; background: var(--surface); outline: none; width: 100%; }
+.input.lg { height: 40px; font-size: 14.5px; }
+textarea.input { height: auto; padding: 9px 11px; resize: vertical; line-height: 1.6; }
+.input:focus, .select:focus { border-color: var(--primary-2); box-shadow: 0 0 0 3px var(--primary-weak); }
+.input[readonly] { background: var(--surface-2); color: var(--ink-2); }
+.search { position: relative; }
+.search svg { position: absolute; left: 10px; top: 9px; color: var(--ink-4); }
+.search .input { padding-left: 32px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 550; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
+.tag.xs { height: 18px; padding: 0 6px; font-size: 11px; }
+.tag.primary { background: var(--primary-weak); color: var(--primary-ink); }
+.tag.success { background: var(--success-weak); color: var(--success); }
+.tag.warning { background: var(--warning-weak); color: #b45309; }
+.tag.danger { background: var(--danger-weak); color: var(--danger); }
+.tag.blue { background: var(--secondary-weak); color: #0369a1; }
+.tag.mono { font-family: var(--mono); font-weight: 500; }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 650; display: inline-grid; place-items: center; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.card.pad { padding: 16px 18px; }
+.card-h { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line-2); min-height: 50px; }
+.card-b { padding: 14px 16px; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.tabs a { padding: 10px 0; color: var(--ink-3); font-weight: 550; position: relative; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+.tabs a.on { color: var(--ink); }
+.tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.tabs.inner { padding: 0 16px; margin-bottom: 0; }
+.seg { display: inline-flex; background: var(--line-2); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg a { padding: 4px 12px; border-radius: 7px; color: var(--ink-3); font-weight: 550; font-size: 13px; white-space: nowrap; }
+.seg a.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.seg a .n { color: var(--ink-4); font-weight: 500; margin-left: 3px; }
+.seg.block { display: flex; } .seg.block a { flex: 1; text-align: center; }
+.switch { display: inline-block; vertical-align: middle; width: 36px; height: 20px; border-radius: 10px; background: #d5d9e2; position: relative; cursor: pointer; flex: none; transition: background .15s; }
+.switch::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch.on { background: var(--primary); }
+.switch.on::after { left: 18px; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.table th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-3); background: var(--surface-2); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.table td { padding: 11px 14px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+.table tr:last-child td { border-bottom: none; }
+.table tr.click:hover td { background: var(--surface-2); cursor: pointer; }
+.table tr.grp td { background: var(--surface-2); font-size: 12.5px; font-weight: 600; color: var(--ink-3); padding: 7px 14px; }
+.table.flat { border: none; border-radius: 0 0 var(--radius) var(--radius); }
+.table .acts { text-align: right; white-space: nowrap; }
+.table .acts > * { vertical-align: middle; }
+.nw { white-space: nowrap; }
+.empty { text-align: center; padding: 48px 20px; color: var(--ink-3); }
+.empty .ill { width: 52px; height: 52px; border-radius: 16px; background: var(--primary-weak); color: var(--primary); display: grid; place-items: center; margin: 0 auto 12px; }
+.empty .ill svg { width: 24px; height: 24px; }
+.empty h3 { margin-bottom: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+a.chip:hover { background: var(--hover); color: var(--ink); }
+.chip .x { color: var(--ink-4); cursor: pointer; display: inline-grid; }
+.chip .x:hover { color: var(--danger); }
+.chip .x svg { width: 13px; height: 13px; }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 12px 14px; font-size: 13.5px; margin: 0; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.divider { height: 1px; background: var(--line-2); margin: 16px 0; }
+.label { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; display: block; }
+.help { font-size: 12.5px; color: var(--ink-3); margin-top: 5px; }
+.radio-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; background: var(--surface); }
+.radio-card:hover { border-color: #cfd3dd; }
+.radio-card.on { border-color: var(--primary-2); background: #f8f8ff; box-shadow: 0 0 0 3px var(--primary-weak); }
+.radio-card .r { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #c5cad6; flex: none; margin-top: 2px; }
+.radio-card.on .r { border: 5px solid var(--primary); }
+.toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.acard { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; transition: box-shadow .15s, border-color .15s; position: relative; }
+.acard:hover { border-color: #d6d9e3; box-shadow: var(--shadow-md); }
+.acard .desc { color: var(--ink-3); font-size: 13px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 40px; }
+.acard .foot { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); margin-top: auto; }
+.alert { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.alert svg { margin-top: 1px; }
+.alert.danger { background: var(--danger-weak); color: #b91c1c; }
+.alert.warning { background: var(--warning-weak); color: #92400e; }
+.alert.info { background: var(--primary-weak); color: var(--primary-ink); }
+.alert.plain { background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+.pager { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line-2); }
+.pager .pg { min-width: 26px; height: 26px; border-radius: 6px; display: inline-grid; place-items: center; font-size: 13px; color: var(--ink-2); }
+.pager .pg.on { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+
+/* 浮层 */
+.pop { position: absolute; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 6px; z-index: 60; min-width: 200px; }
+.pop .mi { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; cursor: pointer; color: var(--ink-2); }
+.pop .mi:hover { background: var(--hover); color: var(--ink); }
+.pop .mi.on { color: var(--primary-ink); }
+.pop .mi.danger { color: var(--danger); }
+.pop .sep { height: 1px; background: var(--line-2); margin: 5px 4px; }
+.pop .ph { font-size: 11.5px; color: var(--ink-4); padding: 6px 10px 2px; }
+.mask { position: fixed; inset: 0; background: rgba(15,23,42,.36); z-index: 80; display: grid; place-items: center; }
+.modal { background: var(--surface); border-radius: 14px; width: 560px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); display: flex; flex-direction: column; box-shadow: var(--shadow-lg); }
+.modal.wide { width: 720px; }
+.modal-h { display: flex; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line-2); }
+.modal-b { padding: 18px 20px; overflow-y: auto; }
+.modal-f { padding: 12px 20px; border-top: 1px solid var(--line-2); display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.drawer-mask { position: fixed; inset: 0; background: rgba(15,23,42,.2); z-index: 70; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 600px; max-width: 92vw; background: var(--surface); z-index: 71; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; }
+.drawer-b { flex: 1; overflow-y: auto; padding: 18px 20px; }
+.toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 13.5px; z-index: 100; box-shadow: var(--shadow-md); }
+.form { display: flex; flex-direction: column; gap: 14px; }
+.form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+/* ---------- 用户中心专用 ---------- */
+.split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+.split.narrow { grid-template-columns: 250px minmax(0, 1fr); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; position: sticky; top: 0; max-height: calc(100vh - var(--top-h) - 48px); overflow: hidden; }
+.panel-h { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line-2); }
+.panel-b { overflow-y: auto; padding: 6px; }
+.tn { display: flex; align-items: center; gap: 6px; height: 32px; padding-right: 8px; border-radius: var(--radius-sm); cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.tn:hover { background: var(--hover); }
+.tn.on { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+.tn .tw { width: 18px; height: 18px; display: grid; place-items: center; color: var(--ink-4); flex: none; border-radius: 4px; }
+.tn .tw:hover { background: var(--line-2); color: var(--ink); }
+.tn .tw svg { width: 14px; height: 14px; }
+.tn > svg { color: var(--ink-4); width: 15px; height: 15px; }
+.tn.on > svg { color: var(--primary); }
+.tn .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn .n { font-size: 12px; color: var(--ink-4); font-weight: 500; }
+.li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.li:hover { background: var(--hover); }
+.li.on { background: var(--primary-weak); }
+.li.on b { color: var(--primary-ink); }
+.lg-label { font-size: 11.5px; color: var(--ink-4); padding: 10px 10px 4px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 14px; }
+.stat { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.stat .k { font-size: 12px; color: var(--ink-3); margin-bottom: 4px; }
+.stat .v { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.opt:hover { background: var(--hover); }
+.opt input { margin-top: 3px; }
+.grp { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.grp + .grp { margin-top: 10px; }
+.grp-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line-2); font-weight: 600; font-size: 13.5px; }
+.opgrid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 8px; padding: 4px; }
+.savebar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line-2); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }
+.secret { font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+.once { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px; }
+.once .r { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line); }
+.once .r:last-child { border-bottom: none; }
+.once .r .v { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+.quota { display: flex; align-items: center; gap: 8px; }
+.quota .bar { width: 72px; height: 6px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.quota .bar i { display: block; height: 100%; background: var(--primary-2); }
+.quota .bar i.warn { background: var(--warning); }
+.stack { display: inline-flex; }
+.stack .sq { border: 2px solid var(--surface); margin-left: -6px; }
+.stack .sq:first-child { margin-left: 0; }
+.apps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.app-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: 10px; cursor: pointer; font-size: 12.5px; color: var(--ink-2); text-align: center; line-height: 1.3; }
+.app-tile:hover { background: var(--hover); }
+.app-tile.cur { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+.mini { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); font-size: 12.5px; }
+.mini-top { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.mini-top .logo { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; margin-right: 6px; }
+.mini-top .p { color: var(--ink-3); padding: 0 8px; height: 100%; display: flex; align-items: center; position: relative; white-space: nowrap; }
+.mini-top .p.on { color: var(--primary-ink); font-weight: 600; }
+.mini-top .p.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.mini-body { display: flex; height: 200px; }
+.mini-side { width: 150px; background: var(--surface-2); border-right: 1px solid var(--line); padding: 8px 6px; display: flex; flex-direction: column; gap: 2px; }
+.mini-side .it { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; color: var(--ink-2); }
+.mini-side .it.on { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+.mini-main { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.mini-main i { display: block; height: 10px; border-radius: 4px; background: var(--line); }
+
+/* ---------- 登录 ---------- */
+.lg-main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 40px 20px; background: radial-gradient(900px 420px at 50% -8%, rgba(99,102,241,.10), transparent 70%), radial-gradient(700px 360px at 100% 100%, rgba(14,165,233,.07), transparent 70%), var(--bg); }
+.lg-brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 700; margin-bottom: 20px; letter-spacing: .01em; }
+.lg-brand .logo { width: 36px; height: 36px; border-radius: 10px; font-size: 17px; }
+.lg-card { width: 400px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-md); padding: 28px 28px 22px; }
+.lg-sub { color: var(--ink-3); font-size: 13.5px; margin: 4px 0 18px; }
+.lg-from { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--primary-weak); color: var(--primary-ink); font-size: 12.5px; margin-bottom: 14px; }
+.lg-from svg { width: 14px; height: 14px; }
+.field { margin-bottom: 14px; }
+.pw { position: relative; }
+.pw .input { padding-right: 40px; }
+.pw .ibtn { position: absolute; right: 4px; top: 4px; }
+.lg-help { display: flex; justify-content: space-between; margin-top: 14px; font-size: 13px; }
+.lg-foot { margin-top: 22px; font-size: 12px; color: var(--ink-4); }
+.tenant-chip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 8px; font-size: 12.5px; }
+.rule { display: flex; align-items: center; gap: 6px; color: var(--ink-3); }
+.rule .dotc { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #c5cad6; display: grid; place-items: center; flex: none; }
+.rule.ok { color: var(--success); }
+.rule.ok .dotc { background: var(--success); border-color: var(--success); color: #fff; }
+.rule .dotc svg { width: 10px; height: 10px; stroke-width: 3; }
+.rule.bad { color: var(--danger); }
+.who { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); background: var(--surface-2); border-radius: 10px; margin-bottom: 18px; }
+
+/* ---------- 设计说明（评审用，非产品界面） ---------- */
+.notes { width: 300px; flex: none; overflow-y: auto; background: #fffdf3; border-left: 1px solid #f3e3a6; padding: 14px 16px; font-size: 13px; }
+.notes h4 { font-size: 13px; margin: 12px 0 4px; color: #92400e; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 3px 0; color: #57534e; }
+.notes .be { display: inline-block; font-size: 11px; background: #fde68a; color: #92400e; border-radius: 4px; padding: 0 5px; margin-right: 4px; }
+.notes .diff { display: inline-block; font-size: 11px; background: #e0e7ff; color: #3730a3; border-radius: 4px; padding: 0 5px; margin-right: 4px; }
+.demo { background: #fff; border: 1px solid #f3e3a6; border-radius: 10px; padding: 6px 10px 8px; margin-top: 10px; }
+.demo .dl { font-size: 11.5px; color: #92400e; margin: 6px 0 3px; }
+.demo .opts { display: flex; flex-wrap: wrap; gap: 4px; }
+.demo .opts a { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #fef3c7; color: #78350f; }
+.demo .opts a.on { background: #92400e; color: #fff; }
+.notes .nav a { display: block; color: #78350f; padding: 2px 0; }
+.notes .nav a:hover { text-decoration: underline; }
+
+/* 信息架构页 */
+.ia { max-width: 1080px; margin: 0 auto; padding: 32px 32px 80px; }
+.ia h2 { margin: 28px 0 10px; }
+.ia .table td { vertical-align: top; }
+.ia ul { margin: 6px 0; padding-left: 20px; }
+.ia li { margin: 4px 0; color: var(--ink-2); }
+.arrow { color: var(--ink-4); }
+
+/* ---------- 运营中心专用 ---------- */
+.env { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; color: var(--ink-3); font-family: var(--mono); }
+.env svg { width: 13px; height: 13px; }
+.me-chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 8px 0 4px; border-radius: 17px; cursor: pointer; color: var(--ink-2); }
+.me-chip:hover { background: var(--hover); }
+.me-chip > svg { width: 14px; height: 14px; color: var(--ink-4); }
+.brand .tag { margin-left: 2px; }
+.sg { font-size: 11.5px; color: var(--ink-4); padding: 12px 10px 4px; white-space: nowrap; }
+.sider.min .sg { visibility: hidden; height: 8px; padding: 0; }
+.page.wide { max-width: 1360px; }
+.tabs a .tn-n { margin-left: 5px; font-size: 12px; color: var(--ink-4); font-weight: 500; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; cursor: pointer; transition: box-shadow .15s, border-color .15s; }
+.kpi:hover { border-color: #d6d9e3; box-shadow: var(--shadow-md); }
+.kpi .k { font-size: 12.5px; color: var(--ink-3); }
+.kpi .v { font-size: 24px; font-weight: 700; line-height: 1.25; margin: 2px 0 2px; }
+.kpi .v .u { font-size: 12.5px; font-weight: 500; color: var(--ink-3); }
+.home-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.todo { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-2); }
+.todo:last-child { border-bottom: none; }
+.todo-i { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+.todo-i.danger { background: var(--danger-weak); color: var(--danger); }
+.todo-i.warning { background: var(--warning-weak); color: #b45309; }
+.todo-i.primary { background: var(--primary-weak); color: var(--primary); }
+.usage-row { display: flex; align-items: center; gap: 10px; }
+.mini-stat { display: flex; flex-direction: column; align-items: flex-end; min-width: 64px; }
+.mini-stat b { font-size: 15px; }
+.mini-stat span { font-size: 11.5px; color: var(--ink-3); }
+.feed { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; border-bottom: 1px dashed var(--line-2); }
+.feed:last-child { border-bottom: none; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ubar .ubar-t { height: 6px; border-radius: 3px; background: var(--line-2); overflow: hidden; margin-top: 6px; }
+.ubar .ubar-t i { display: block; height: 100%; background: var(--primary-2); border-radius: 3px; }
+.ubar .ubar-t i.warn { background: var(--warning); }
+.quota-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.def-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.sub-h { font-size: 12.5px; font-weight: 600; color: var(--ink-3); padding: 10px 16px 8px; border-top: 1px solid var(--line-2); }
+.op { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.op-h { display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; }
+.op-h:hover { background: var(--surface-2); }
+.steps { border-top: 1px solid var(--line-2); padding: 6px 16px 10px; }
+.step { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; position: relative; }
+.step:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 30px; bottom: -8px; width: 2px; background: var(--line-2); }
+.step-i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.step-i svg { width: 13px; height: 13px; stroke-width: 2.6; }
+.step-i.done { background: var(--success-weak); color: var(--success); }
+.step-i.fail { background: var(--danger-weak); color: var(--danger); }
+.step-i.wait { background: var(--line-2); color: var(--ink-4); }
+.step-i.wait svg { width: 8px; height: 8px; }
+.step.pending b { color: var(--ink-3); }
+.sec-t { font-size: 13px; font-weight: 650; color: var(--ink); padding-top: 4px; border-top: 1px solid var(--line-2); margin-top: 2px; padding-top: 12px; }
+.form > .sec-t:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+.form-3 { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 14px; }
+.app-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.app-opt { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.app-opt:hover { background: var(--hover); }
+.q-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.q-in { display: flex; flex-direction: column; gap: 2px; width: 120px; }
+.q-in .input { height: 30px; }
+.drop { border: 1.5px dashed #cfd3dd; border-radius: 12px; padding: 26px; display: flex; gap: 14px; align-items: center; justify-content: center; color: var(--ink-3); background: var(--surface-2); cursor: pointer; }
+.drop svg { width: 26px; height: 26px; color: var(--primary); }
+.json { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px 14px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; margin: 0; }
+.drawer.wide { width: 780px; }
+textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; background: #fbfbfd; }
+.table.inner { border-radius: 8px; }
+.table.inner th { background: var(--surface); }
+.table tr.sub > td { background: var(--surface-2); padding: 10px 14px 14px 56px; }
+.switch.off-dis { opacity: .5; cursor: not-allowed; }
+.stack .sq { box-sizing: content-box; }
+.quota .sm { white-space: nowrap; }
+.stack > span { margin-left: -6px; display: inline-flex; }
+.stack > span:first-child { margin-left: 0; }
+.stack > span .sq { border: 2px solid var(--surface); }
+
+/* ---------- 密钥管理专用 ---------- */
+.logo.kms { background: linear-gradient(135deg, #0f766e, #0ea5e9); }
+.logo.kms svg { width: 16px; height: 16px; stroke: #fff; }
+.env { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; color: var(--ink-3); font-family: var(--mono); }
+.env svg { width: 13px; height: 13px; }
+.me-chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 8px 0 4px; border-radius: 17px; cursor: pointer; color: var(--ink-2); }
+.me-chip:hover { background: var(--hover); }
+.me-chip > svg { width: 14px; height: 14px; color: var(--ink-4); }
+.brand .tag { margin-left: 2px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; cursor: default; }
+.kpi:hover { border-color: var(--line); box-shadow: none; }
+.kpi.click { cursor: pointer; }
+.kpi.click:hover { border-color: #d6d9e3; box-shadow: var(--shadow-md); }
+.kpi .k { font-size: 12.5px; color: var(--ink-3); }
+.kpi .v { font-size: 24px; font-weight: 700; line-height: 1.25; margin: 2px 0 2px; }
+.kpi .v .u { font-size: 12.5px; font-weight: 500; color: var(--ink-3); }
+.code-cell b { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--ink); }
+.code-cell .sm { margin-top: 2px; }
+.stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0 18px; }
+.stat { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.stat .k { font-size: 12px; color: var(--ink-3); margin-bottom: 4px; }
+.stat .v { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; }
+.ver-state { display: inline-flex; align-items: center; gap: 6px; }
+.table tr.dead td { color: var(--ink-4); }
+.table tr.dead td .tag { opacity: .8; }
+.opgrid4 { display: grid; grid-template-columns: repeat(4, 92px); gap: 0; }
+.opbox { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.opbox input { margin: 0; }
+.opbox.dis { cursor: not-allowed; color: var(--ink-4); }
+.optag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; font-weight: 550; background: var(--line-2); color: var(--ink-2); margin-right: 3px; }
+.optag.d { background: #e7f6ec; color: #15803d; }
+.optag.e { background: var(--primary-weak); color: var(--primary-ink); }
+.optag.r { background: #fef3e2; color: #b45309; }
+.optag.k { background: #e6f6fe; color: #0369a1; }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 132px; padding: 8px 4px 0; border-bottom: 1px solid var(--line); }
+.bars .b { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; height: 100%; }
+.bars .b i { display: block; width: 100%; background: var(--primary-2); border-radius: 4px 4px 0 0; min-height: 2px; }
+.bars .b i.r { background: var(--danger); }
+.bars .b span { font-size: 10.5px; color: var(--ink-4); }
+.bars-x { display: flex; gap: 6px; padding: 4px 4px 0; }
+.bars-x span { flex: 1; text-align: center; font-size: 11px; color: var(--ink-4); }
+.cipher { font-family: var(--mono); font-size: 12.5px; word-break: break-all; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.cipher .p1 { color: #0369a1; } .cipher .p2 { color: var(--primary-ink); font-weight: 600; } .cipher .p3 { color: #b45309; font-weight: 600; } .cipher .p4 { color: var(--ink-3); }
+.json { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px 14px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; margin: 0; white-space: pre; }
+.json .c { color: #94a3b8; }
+.steps2 { display: flex; flex-direction: column; gap: 10px; }
+.step2 { display: flex; gap: 12px; align-items: flex-start; }
+.step2 .n { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-weak); color: var(--primary-ink); font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; margin-top: 1px; }
+.step2 .n.done { background: var(--success-weak); color: var(--success); }
+.step2 .n.now { background: var(--primary); color: #fff; }
+.lockpage { max-width: 520px; margin: 80px auto; text-align: center; color: var(--ink-3); }
+.lockpage .ill { width: 56px; height: 56px; border-radius: 16px; background: var(--line-2); color: var(--ink-3); display: grid; place-items: center; margin: 0 auto 14px; }
+.lockpage .ill svg { width: 26px; height: 26px; }
+.ctxchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--surface-2); border: 1px dashed #cfd3dd; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.ctxchip .x { color: var(--ink-4); cursor: pointer; display: inline-grid; }
+.ctxchip .x svg { width: 12px; height: 12px; }
+.codepreview { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--primary-ink); background: var(--primary-weak); border-radius: 8px; padding: 6px 10px; display: inline-block; }
+.matrix th.c, .matrix td.c { text-align: center; }
+.matrix td.c input { width: 16px; height: 16px; }
+.hintline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.hintline svg { width: 14px; height: 14px; }
+.hintline.ok { color: var(--success); }
+.hintline.warn { color: #b45309; }
+.hintline.bad { color: var(--danger); }
+.rootbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line-2); width: 120px; flex: none; }
+.rootbar i { display: block; height: 100%; }
+.progress { height: 6px; background: var(--line-2); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; background: var(--primary); }
+.app-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: 10px; cursor: pointer; font-size: 12.5px; color: var(--ink-2); text-align: center; line-height: 1.3; }
+.app-tile:hover { background: var(--hover); }
+.app-tile.cur { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; }
+.apps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 280px; }
+.levelpick a { display: flex; align-items: center; gap: 8px; }
+.ia { max-width: 1080px; margin: 0 auto; padding: 32px 32px 80px; }
+.ia h2 { margin: 28px 0 10px; }
+.ia .table td { vertical-align: top; }
+.ia ul { margin: 6px 0; padding-left: 20px; }
+.ia li { margin: 4px 0; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* =====================================================================
+ * 密钥管理（kms-ui）原型：KMS 的管理界面。整体设计见 c4-model/kms/design-kms.html。
+ * 单文件、hash 路由、内存态演示数据；#/ia 是原型说明。
+ * 通用样式、图标与运营中心 / Atlas / 用户中心原型同一套。
+ * ===================================================================== */
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-5-6.7"/>',
+  userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
+  sitemap: '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  bot: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 8V4M8.5 14h.01M15.5 14h.01"/>',
+  briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
+  list: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  waffle: '<circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14 9l2 2"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M9.9 4.2A10 10 0 0 1 12 4c6.5 0 10 8 10 8a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
+  zap: '<path d="M13 2 3 14h8l-1 8 10-12h-8z"/>',
+  flow: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="12" r="3"/><path d="M6 9v6M8.6 7.5l6.8 3M8.6 16.5l6.8-3"/>',
+  spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
+  layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+  badge: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0M15 10h3M15 14h3"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+};
+const FILL = new Set(['more', 'waffle']);
+const ic = (n, cls = '') => `<svg class="i ${FILL.has(n) ? 'fill' : ''} ${cls}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const COLORS = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444'];
+const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+/** 人：圆形头像，取姓名最后一个字（与现有用户中心、Atlas 顶栏一致） */
+const pav = (name, size = 30) =>
+  `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${colorOf(name)}">${esc(String(name).slice(-1))}</span>`;
+/** 应用 / 部门 / 数字员工：方形图标 */
+const sq = (icon, color = '#6366f1', size = 36) => `<span class="sq" style="width:${size}px;height:${size}px;background:${color}1a;color:${color};border-radius:${Math.round(size * 0.28)}px">${ic(icon)}</span>`;
+/* =====================================================================
+ * 运营中心专用图标（补在 ICONS 上）
+ * ===================================================================== */
+Object.assign(ICONS, {
+  home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  gauge: '<path d="M12 14l4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/>',
+  activity: '<path d="M22 12h-4l-3 8L9 4l-3 8H2"/>',
+  pkg: '<path d="m16.5 9.4-9-5.2M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/>',
+  store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/>',
+  brain: '<path d="M9.5 3a3 3 0 0 0-3 3v.2A3 3 0 0 0 4 9.2 3 3 0 0 0 5 14a3 3 0 0 0 2 4.8A2.5 2.5 0 0 0 12 19V5a2 2 0 0 0-2.5-2z"/><path d="M14.5 3a3 3 0 0 1 3 3v.2A3 3 0 0 1 20 9.2 3 3 0 0 1 19 14a3 3 0 0 1-2 4.8A2.5 2.5 0 0 1 12 19"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  power: '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+  check2: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  xcircle: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+  dot: '<circle cx="12" cy="12" r="4"/>',
+  terminal: '<path d="m4 17 6-5-6-5M12 19h8"/>',
+  scroll: '<path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 0 0-2-2 2 2 0 0 0-2 2v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/>',
+  idcard: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 13h3"/>',
+});
+FILL.add('dot');
+
+/* =====================================================================
+ * 演示数据（内存态，刷新后重置；字段对着 c4-model/kms 的类图）
+ * ===================================================================== */
+const TODAY = '2026-11-29';
+const daysTo = (d) => Math.round((new Date(d) - new Date(TODAY)) / 86400000);
+const fmtN = (n) => n.toLocaleString('en-US');
+const OPS = { ENCRYPT: ['加密', 'e'], DECRYPT: ['解密', 'd'], REWRAP: ['换新', 'r'], DATA_KEY: ['数据密钥', 'k'] };
+const OP_ORDER = ['ENCRYPT', 'DECRYPT', 'REWRAP', 'DATA_KEY'];
+const VSTATE = {
+  PRIMARY: ['主版本', 'primary', '加密、解密'],
+  ENABLED: ['可解密', 'blue', '只解密、换新'],
+  DISABLED: ['已停用', 'warning', '都拒，可恢复'],
+  PENDING_DESTROY: ['待销毁', 'danger', '都拒，到期销毁，可撤销'],
+  DESTROYED: ['已销毁', '', '材料已删，永远解不开'],
+};
+const KEYS = [
+  {
+    id: 'k1', code: 'model.account', purpose: '供应商账号的 API Key', status: 'enabled', created: '2024-10-31', by: '周岚',
+    versions: [
+      { v: 3, state: 'PRIMARY', created: '2026-10-31', last: '刚刚', lastDays: 0 },
+      { v: 2, state: 'ENABLED', created: '2025-10-31', last: '2026-11-02', lastDays: 27 },
+      { v: 1, state: 'PENDING_DESTROY', created: '2024-10-31', last: '2026-06-08', lastDays: 174, disabledAt: '2026-06-10', destroyAfter: '2026-12-15', deniedSince: 0 },
+    ],
+    grants: { 'model-gateway': ['ENCRYPT', 'DECRYPT', 'REWRAP'], llm: ['DECRYPT'] },
+    seen: { 'model-gateway': '2 分钟前', llm: '刚刚' },
+    d24: { ENCRYPT: 3, DECRYPT: 412, REWRAP: 0, DATA_KEY: 0, denied: 0, failed: 1 },
+    daily: [380, 402, 395, 410, 388, 371, 420, 433, 409, 398, 415, 402, 411, 412],
+  },
+  {
+    id: 'k2', code: 'model.client-key', purpose: '发给 Atlas 的客户端 Key 原文（校验另用摘要）', status: 'enabled', created: '2026-11-20', by: '周岚',
+    versions: [{ v: 1, state: 'PRIMARY', created: '2026-11-20', last: '35 分钟前', lastDays: 0 }],
+    grants: { 'model-gateway': ['ENCRYPT', 'DECRYPT', 'REWRAP'] },
+    seen: { 'model-gateway': '35 分钟前' },
+    d24: { ENCRYPT: 6, DECRYPT: 18, REWRAP: 0, DATA_KEY: 0, denied: 0 },
+    daily: [0, 0, 0, 0, 0, 2, 31, 22, 17, 25, 19, 14, 20, 24],
+  },
+  {
+    id: 'k3', code: 'mcp.upstream', purpose: '上游服务的凭据（Token、密码、私钥）', status: 'enabled', created: '2026-11-24', by: '周岚',
+    versions: [{ v: 1, state: 'PRIMARY', created: '2026-11-24', last: '1 分钟前', lastDays: 0 }],
+    grants: { 'mcp-gateway': ['ENCRYPT', 'DECRYPT', 'REWRAP'] },
+    seen: { 'mcp-gateway': '1 分钟前' },
+    d24: { ENCRYPT: 2, DECRYPT: 96, REWRAP: 0, DATA_KEY: 0, denied: 0 },
+    daily: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 412, 88, 91, 96],
+  },
+  {
+    id: 'k4', code: 'mcp.client-key', purpose: '发给 Atlas 的 MCP Key 原文（校验改用摘要）', status: 'enabled', created: '2026-11-29', by: '周岚',
+    versions: [{ v: 1, state: 'PRIMARY', created: '2026-11-29', last: '', lastDays: null }],
+    grants: { 'mcp-gateway': ['ENCRYPT', 'DECRYPT', 'REWRAP'] },
+    seen: {},
+    d24: { ENCRYPT: 0, DECRYPT: 0, REWRAP: 0, DATA_KEY: 0, denied: 0 },
+    daily: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: 'k5', code: 'atlas.sandbox-token', purpose: '沙箱的 execd 令牌、bridge 令牌', status: 'enabled', created: '2025-12-01', by: '陈默',
+    versions: [
+      { v: 4, state: 'PRIMARY', created: '2026-11-12', last: '刚刚', lastDays: 0 },
+      { v: 3, state: 'ENABLED', created: '2026-08-14', last: '2026-11-13', lastDays: 16 },
+      { v: 2, state: 'DESTROYED', created: '2026-05-16', last: '2026-08-15', lastDays: null, destroyedAt: '2026-09-20' },
+      { v: 1, state: 'DESTROYED', created: '2025-12-01', last: '2026-05-17', lastDays: null, destroyedAt: '2026-06-30' },
+    ],
+    grants: { atlas: ['ENCRYPT', 'DECRYPT', 'REWRAP'] },
+    seen: { atlas: '刚刚' },
+    d24: { ENCRYPT: 41, DECRYPT: 1284, REWRAP: 0, DATA_KEY: 0, denied: 2 },
+    daily: [1102, 1210, 1188, 1301, 1255, 1190, 1240, 1276, 1302, 1219, 1260, 1295, 1271, 1284],
+  },
+  {
+    id: 'k6', code: 'uc.webhook', purpose: '应用的 Webhook 签名密钥', status: 'enabled', created: '2026-11-28', by: '周岚',
+    versions: [{ v: 1, state: 'PRIMARY', created: '2026-11-28', last: '', lastDays: null }],
+    grants: { usercenter: ['ENCRYPT', 'DECRYPT'] },
+    seen: {},
+    d24: { ENCRYPT: 0, DECRYPT: 0, REWRAP: 0, DATA_KEY: 0, denied: 0 },
+    daily: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
+];
+const keyOf = (id) => KEYS.find((k) => k.id === id);
+const keyByCode = (code) => KEYS.find((k) => k.code === code);
+const primaryOf = (k) => k.versions.find((v) => v.state === 'PRIMARY');
+/** 自动轮换是全平台统一的周期（KMS 配置），不按密钥设 */
+const ROTATION_DAYS = 365;
+const nextRotation = (k) => {
+  const d = new Date(primaryOf(k).created); d.setDate(d.getDate() + ROTATION_DAYS);
+  return d.toISOString().slice(0, 10);
+};
+/** 调用方不单独登记：写在哪把密钥上，就能对那把密钥做写着的操作 */
+const callersOf = (k) => Object.keys(k.grants);
+const allCallers = () => [...new Set(KEYS.flatMap(callersOf))];
+const isListed = (code) => KEYS.some((k) => k.grants[code]);
+const CALLER_RE = /^[a-z][a-z0-9-]*$/;
+const KEY_RE = /^[a-z][a-z0-9]*([.-][a-z0-9]+)*$/;
+/** 加调用方时的校验：格式、保留编码、重复 */
+const callerProblem = (code, existing) => {
+  if (!code) return '';
+  if (code === 'gateway') return 'gateway 是人经 API 网关来的请求，不能加解密';
+  if (!CALLER_RE.test(code)) return '只能用小写字母、数字和连字符';
+  if (existing.includes(code)) return '已经在列表里了';
+  return '';
+};
+
+const PEOPLE = { 周岚: '运营管理员', 陈默: '安全工程师' };
+const ME = { name: '周岚', account: 'zhoulan', tenant: 'platform（系统租户）' };
+const AUDIT = [
+  { id: 'a1', at: '11-29 10:42:13', action: 'decrypt', key: 'model.account', v: 3, caller: 'llm', tenant: '星河科技', outcome: 'ok', req: 'r-7f3a91' },
+  { id: 'a2', at: '11-29 10:41:58', action: 'decrypt', key: 'atlas.sandbox-token', v: 4, caller: 'atlas', tenant: '', outcome: 'ok', req: 'r-7f3a77' },
+  { id: 'a3', at: '11-29 10:40:02', action: 'decrypt', key: 'atlas.sandbox-token', v: 4, caller: 'bench', tenant: '', outcome: 'denied', reason: 'not_granted', reasonText: 'bench 不在这把密钥的调用方里', req: 'r-7f3a40' },
+  { id: 'a4', at: '11-29 10:39:47', action: 'decrypt', key: 'mcp.upstream', v: 1, caller: 'mcp-gateway', tenant: '蓝鲸物流', outcome: 'ok', req: 'r-7f3a12' },
+  { id: 'a5', at: '11-29 10:31:20', action: 'encrypt', key: 'model.account', v: 3, caller: 'model-gateway', actor: '刘洋', tenant: '星河科技', outcome: 'ok', req: 'r-7f2c05' },
+  { id: 'a6', at: '11-29 10:12:05', action: 'decrypt', key: 'model.account', v: 3, caller: 'llm', tenant: '蓝鲸物流', outcome: 'failed', reason: 'decrypt_failed', reasonText: '解不开：校验码对不上（密文被改过）', req: 'r-7f1e88' },
+  { id: 'a8', at: '11-29 09:57:10', action: 'key_create', key: 'mcp.client-key', v: 1, actor: '周岚', ctx: { callers: { 'mcp-gateway': ['encrypt', 'decrypt', 'rewrap'] } }, outcome: 'ok', req: 'r-7f19c1' },
+  { id: 'a9', at: '11-29 08:20:31', action: 'decrypt', key: 'atlas.sandbox-token', v: 4, caller: 'bench', tenant: '', outcome: 'denied', reason: 'not_granted', reasonText: 'bench 不在这把密钥的调用方里', req: 'r-7e0b3d' },
+  { id: 'a11', at: '11-28 18:03:11', action: 'key_create', key: 'uc.webhook', v: 1, actor: '周岚', ctx: { callers: { usercenter: ['encrypt', 'decrypt'] } }, outcome: 'ok', req: 'r-7d9d77' },
+  { id: 'a12', at: '11-15 14:20:00', action: 'schedule_destroy', key: 'model.account', v: 1, actor: '周岚', ctx: { days: 30, destroy_after: '2026-12-15' }, outcome: 'ok', req: 'r-6a0c11' },
+  { id: 'a13', at: '11-12 10:20:04', action: 'key_rotate', key: 'atlas.sandbox-token', v: 4, actor: '陈默', ctx: { by: '手动', primary: 'v3 → v4' }, outcome: 'ok', req: 'r-6b2e40' },
+  { id: 'a14', at: '11-02 03:10:12', action: 'rewrap', key: 'model.account', v: 3, caller: 'model-gateway', tenant: '星河科技', ctx: { from: 'v2', to: 'v3' }, outcome: 'ok', req: 'r-5c8e02' },
+  { id: 'a15', at: '10-31 02:00:03', action: 'key_rotate', key: 'model.account', v: 3, actor: '', ctx: { by: '定时任务', primary: 'v2 → v3' }, outcome: 'ok', req: 'job-rotate' },
+  { id: 'a16', at: '06-10 16:45:22', action: 'version_disable', key: 'model.account', v: 1, actor: '周岚', ctx: {}, outcome: 'ok', req: 'r-2b1d90' },
+];
+const ACTION = {
+  encrypt: ['加密', 'crypto'], decrypt: ['解密', 'crypto'], rewrap: ['换新', 'crypto'], data_key: ['数据密钥', 'crypto'],
+  key_create: ['建密钥', 'admin'], key_rotate: ['轮换', 'admin'], key_status: ['停用 / 恢复密钥', 'admin'],
+  version_disable: ['停用版本', 'admin'], version_enable: ['恢复版本', 'admin'], schedule_destroy: ['计划销毁', 'admin'], cancel_destroy: ['撤销销毁', 'admin'], destroy: ['销毁', 'admin'],
+  grant: ['加调用方 / 改操作', 'admin'], revoke: ['去掉调用方', 'admin'], root_rewrap: ['换根', 'admin'],
+};
+const OUTCOME = { ok: ['成功', 'success'], denied: ['被拒', 'danger'], failed: ['失败', 'warning'] };
+
+const ROOT = {
+  source: 'K8s Secret atlas-kms-root',
+  path: '/var/run/kms/root-keys',
+  steady: [
+    { id: 'r2', current: true, since: '2026-06-01' },
+    { id: 'r1', current: false, since: '2025-11-01' },
+  ],
+  added: [
+    { id: 'r3', current: true, since: '2026-11-29' },
+    { id: 'r2', current: false, since: '2026-06-01' },
+  ],
+};
+const materialsTotal = () => KEYS.reduce((n, k) => n + k.versions.filter((v) => v.state !== 'DESTROYED').length, 0);
+
+/* =====================================================================
+ * 状态、权限与路由
+ * ===================================================================== */
+const S = {
+  level: 'OWNER', audit: true, notes: true, pop: null, modal: null, drawer: null, toast: null, refocus: null,
+  keyQ: '', keyTab: 'versions',
+  auditCat: 'all', auditOutcome: 'all', auditKey: '', auditCaller: '', auditQ: '',
+  rootDemo: 'steady', rewrapDone: 0,
+  nk: { code: '', desc: '', grants: {}, callerIn: '' },
+  confirmText: '', destroyDays: '30',
+  grantEdit: null, grantAdd: '',
+};
+const LEVELS = { OWNER: ['Owner', 3, 'primary'], WRITE: ['读写', 2, 'blue'], READ: ['只读', 1, ''] };
+const can = (need) => LEVELS[S.level][1] >= LEVELS[need][1];
+/** 级别不够：按钮照样显示但置灰，悬停说明要什么级别 */
+const guard = (need) => (can(need) ? '' : `disabled title="要「密钥」${LEVELS[need][0]}：你现在是${LEVELS[S.level][0]}"`);
+
+const PLATFORMS = [
+  { id: 'keys', name: '密钥', icon: 'key' },
+  { id: 'audit', name: '审计', icon: 'scroll' },
+  { id: 'root', name: '根密钥', icon: 'shield' },
+];
+function parseRoute() {
+  const h = (location.hash || '#/keys').slice(2).split('/');
+  return { p: h[0] || 'keys', a: h[1] || '', b: h[2] || '' };
+}
+const go = (h) => { S.pop = null; location.hash = h; };
+window.addEventListener('hashchange', () => { S.pop = null; S.modal = null; S.drawer = null; S.grantEdit = null; render(); document.querySelector('.main')?.scrollTo(0, 0); });
+
+/* =====================================================================
+ * 骨架
+ * ===================================================================== */
+function topbar(r) {
+  return `<header class="top">
+    <div class="brand" data-go="#/keys"><span class="logo kms">${ic('key')}</span>密钥管理<span class="tag warning xs" title="管的是整个平台的密钥：所有租户、所有系统">平台</span></div>
+    <nav class="pnav">${PLATFORMS.map((p) => `<a href="#/${p.id}" class="${r.p === p.id ? 'on' : ''}">${ic(p.icon)}${p.name}</a>`).join('')}</nav>
+    <div class="top-right">
+      <span class="env" title="当前连的是哪套环境">${ic('server')}atlas.techstz.com</span>
+      <button class="btn sm ${S.notes ? '' : 'ghost'}" data-act="toggleNotes" title="评审用：每页的设计说明与后端依赖">${ic('bulb')}设计说明</button>
+      <button class="ibtn" data-pop="apps" title="切换应用">${ic('waffle')}</button>
+      <span class="me-chip" data-pop="me">${pav(ME.name, 28)}<span class="sm">${esc(ME.name)}</span><span class="tag xs ${LEVELS[S.level][2]}">${LEVELS[S.level][0]}</span>${ic('down')}</span>
+    </div>
+  </header>`;
+}
+
+function render() {
+  const r = parseRoute();
+  const app = document.getElementById('app');
+  const tail = overlays() + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '');
+  if (r.p === 'ia') { app.innerHTML = `<div class="body full"><main class="main">${iaPage()}</main></div>` + tail; return; }
+  if (!PLATFORMS.find((p) => p.id === r.p)) { location.replace('#/keys'); return; }
+  app.innerHTML = topbar(r) + `<div class="body"><main class="main">${page(r)}</main>${S.notes ? notesPanel(r) : ''}</div>` + tail;
+  afterRender();
+}
+function page(r) {
+  switch (r.p) {
+    case 'keys': return r.a ? keyDetail(r.a) : keysPage();
+    case 'audit': return auditPage();
+    case 'root': return rootPage();
+  }
+  return '<div class="page">404</div>';
+}
+function toast(msg) {
+  S.toast = msg; render();
+  clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = null; render(); }, 2400);
+}
+
+/* ---------- 公共片段 ---------- */
+function head(title, right = '', sub = '') {
+  return `<div class="page-head"><div class="grow"><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right}</div>`;
+}
+function seg(key, opts, cls = '') {
+  return `<div class="seg ${cls}">${opts.map(([k, t, n]) => `<a class="${S[key] === k ? 'on' : ''}" data-act="setS" data-k="${key}" data-v="${k}">${t}${n !== undefined ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`;
+}
+function tabs(key, opts) {
+  return `<div class="tabs">${opts.map(([k, t, n]) => `<a class="${S[key] === k ? 'on' : ''}" data-act="setS" data-k="${key}" data-v="${k}">${t}${n !== undefined ? `<span class="tn-n" style="margin-left:5px;font-size:12px;color:var(--ink-4)">${n}</span>` : ''}</a>`).join('')}</div>`;
+}
+const searchBox = (ph, key, w = 260) => `<div class="search" style="width:${w}px">${ic('search')}<input class="input" placeholder="${ph}" data-input="${key}" value="${esc(S[key])}"></div>`;
+const empty = (icon, title, text) => `<div class="empty"><div class="ill">${ic(icon)}</div><h3>${title}</h3><p class="sm">${text}</p></div>`;
+const alertBox = (kind, text) => `<div class="alert ${kind}">${ic(kind === 'info' || kind === 'plain' ? 'info' : 'alert')}<span>${text}</span></div>`;
+const mono = (s) => `<span class="mono">${esc(s)}</span>`;
+const opTags = (ops) => OP_ORDER.filter((o) => ops.includes(o)).map((o) => `<span class="optag ${OPS[o][1]}">${OPS[o][0]}</span>`).join('');
+const vTag = (st) => `<span class="tag ${VSTATE[st][1]}">${VSTATE[st][0]}</span>`;
+const callerChip = (code) => `<span class="tag mono xs">${esc(code)}</span>`;
+
+/* =====================================================================
+ * 密钥列表
+ * ===================================================================== */
+function keysPage() {
+  const q = S.keyQ.trim().toLowerCase();
+  const list = KEYS.filter((k) => !q || k.code.includes(q) || k.purpose.includes(q) || callersOf(k).some((c) => c.includes(q)));
+  const dec = KEYS.reduce((n, k) => n + k.d24.DECRYPT, 0);
+  const bad = KEYS.reduce((n, k) => n + k.d24.denied + (k.d24.failed || 0), 0);
+  const pending = KEYS.flatMap((k) => k.versions.filter((v) => v.state === 'PENDING_DESTROY').map((v) => ({ k, v })));
+  return `<div class="page">
+    ${head('密钥', `<button class="btn primary" data-act="drawer" data-id="newKey" ${guard('WRITE')}>${ic('plus')}新建密钥</button>`, '一个用途一把。应用按编码引用；每条密文开头也写着编码和版本，解密不用另传。调用方直接写在密钥上')}
+    <div class="kpis">
+      <div class="kpi">${sq('key', '#0f766e', 36)}<div><div class="k">密钥</div><div class="v">${KEYS.length}<span class="u"> 把</span></div><div class="xs muted">${materialsTotal()} 个可用的版本</div></div></div>
+      <div class="kpi">${sq('plug', '#8b5cf6', 36)}<div><div class="k">调用方</div><div class="v">${allCallers().length}<span class="u"> 个</span></div><div class="xs muted">写在各密钥上，按 X-Caller-App 认</div></div></div>
+      <div class="kpi">${sq('unlock', '#0ea5e9', 36)}<div><div class="k">近 24 小时解密</div><div class="v">${fmtN(dec)}<span class="u"> 次</span></div><div class="xs muted">应用侧缓存 5 分钟后的次数</div></div></div>
+      <div class="kpi click" data-act="auditDenied">${sq('ban', '#ef4444', 36)}<div><div class="k">近 24 小时被拒 / 失败</div><div class="v" style="color:var(--danger)">${bad}<span class="u"> 次</span></div><div class="xs muted">点开看审计</div></div></div>
+    </div>
+    ${pending.map(({ k, v }) => alertBox('warning', `<b>${esc(k.code)}</b> 的 v${v.v} 待销毁，${v.destroyAfter} 到期（还有 ${daysTo(v.destroyAfter)} 天）。到期后用 v${v.v} 加密、没换新的数据永远解不开。<a data-go="#/keys/${k.id}" style="margin-left:6px">去看看 →</a>`)).join('')}
+    <div class="toolbar" style="margin-top:14px">${searchBox('搜编码、用途或调用方', 'keyQ', 300)}</div>
+    <table class="table">
+      <thead><tr><th>密钥</th><th>主版本</th><th>下次轮换</th><th>调用方</th><th>近 24 小时</th><th>状态</th><th></th></tr></thead>
+      <tbody>${list.map((k) => {
+        const p = primaryOf(k);
+        const pend = k.versions.some((v) => v.state === 'PENDING_DESTROY');
+        return `<tr class="click" data-go="#/keys/${k.id}">
+          <td><div class="row">${sq('key', '#0f766e', 30)}<div class="code-cell"><b>${esc(k.code)}</b><div class="sm muted">${esc(k.purpose)}</div></div></div></td>
+          <td class="nw"><b>v${p.v}</b> <span class="xs muted">· ${p.created}</span></td>
+          <td class="nw">${nextRotation(k)}</td>
+          <td>${callersOf(k).map(callerChip).join(' ')}</td>
+          <td class="nw sm">${k.d24.DECRYPT || k.d24.ENCRYPT ? `解密 ${fmtN(k.d24.DECRYPT)} · 加密 ${k.d24.ENCRYPT}` : '<span class="muted">还没有调用</span>'}${k.d24.denied ? `<div class="xs" style="color:var(--danger)">被拒 ${k.d24.denied}</div>` : ''}${k.d24.failed ? `<div class="xs" style="color:#b45309">解不开 ${k.d24.failed}</div>` : ''}</td>
+          <td class="nw">${k.status === 'enabled' ? '<span class="tag success">启用</span>' : '<span class="tag danger">已停用</span>'} ${pend ? '<span class="tag danger xs">有版本待销毁</span>' : ''}</td>
+          <td class="acts"><button class="ibtn sm" data-pop="keyMenu" data-id="${k.id}">${ic('more')}</button></td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="7">${empty('search', '没有匹配的密钥', '换个关键词')}</td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+/* =====================================================================
+ * 密钥详情
+ * ===================================================================== */
+function keyDetail(id) {
+  const k = keyOf(id);
+  if (!k) return '<div class="page">没有这把密钥</div>';
+  const p = primaryOf(k);
+  const live = k.versions.filter((v) => v.state !== 'DESTROYED').length;
+  const auditN = AUDIT.filter((a) => a.key === k.code).length;
+  return `<div class="page">
+    <div class="page-head" style="align-items:flex-start;margin-bottom:6px">
+      <button class="ibtn" data-go="#/keys" title="返回">${ic('left')}</button>${sq('key', '#0f766e', 40)}
+      <div class="grow"><div class="row" style="flex-wrap:wrap"><h1 class="mono" style="font-size:19px">${esc(k.code)}</h1>${k.status === 'enabled' ? '<span class="tag success">启用</span>' : '<span class="tag danger">已停用</span>'}${copyBtnFor(k.code)}</div>
+      <div class="sm muted" style="margin-top:2px">${esc(k.purpose)} · ${k.by} 建于 ${k.created}</div></div>
+      <button class="btn" data-act="modal" data-id="rotate" data-k="${k.id}" ${guard('WRITE')}>${ic('refresh')}立即轮换</button>
+      <button class="ibtn" data-pop="keyMenu" data-id="${k.id}">${ic('more')}</button>
+    </div>
+    ${k.status !== 'enabled' ? alertBox('danger', '这把密钥已停用：所有版本的加密、解密、换新都被拒。用它的应用正在报错，恢复后马上可用。') : ''}
+    <div class="stats4">
+      <div class="stat"><div class="k">主版本</div><div class="v">v${p.v} <span class="xs muted" style="font-weight:400">${p.created} 起</span></div></div>
+      <div class="stat"><div class="k">下次自动轮换</div><div class="v">${nextRotation(k)} <span class="xs muted" style="font-weight:400">全平台每 ${ROTATION_DAYS} 天</span></div></div>
+      <div class="stat"><div class="k">调用方</div><div class="v">${callersOf(k).map(callerChip).join(' ') || '<span class="sm muted" style="font-weight:400">还没有</span>'}</div></div>
+      <div class="stat"><div class="k">近 24 小时</div><div class="v">解密 ${fmtN(k.d24.DECRYPT)} · 加密 ${k.d24.ENCRYPT}${k.d24.denied ? ` <span class="tag danger xs">被拒 ${k.d24.denied}</span>` : ''}${k.d24.failed ? ` <span class="tag warning xs">解不开 ${k.d24.failed}</span>` : ''}</div></div>
+    </div>
+    ${tabs('keyTab', [['versions', '版本', live], ['grants', '调用方', callersOf(k).length], ['usage', '用量'], ['audit', '审计', auditN], ['integrate', '接入']])}
+    ${({ versions: versionsTab, grants: grantsTab, usage: usageTab, audit: keyAuditTab, integrate: integrateTab })[S.keyTab](k)}
+  </div>`;
+}
+const copyBtnFor = (s) => `<button class="ibtn sm" data-act="toast" data-msg="已复制 ${esc(s)}" title="复制">${ic('copy')}</button>`;
+
+function lastCell(v) {
+  if (v.state === 'DESTROYED') return '<span class="muted">—</span>';
+  if (!v.last) return '<span class="muted">还没有解密过</span>';
+  if (v.lastDays === 0) return `<span>${v.last}</span>`;
+  return `<span class="nw">${v.last}</span><div class="xs muted">${v.lastDays} 天前</div>`;
+}
+function versionNote(k, v) {
+  switch (v.state) {
+    case 'PRIMARY': return '<span class="sm muted">新加密都用它</span>';
+    case 'ENABLED':
+      if (v.lastDays >= 14) return `<div class="hintline ok">${ic('check2')}${v.lastDays} 天没人解密，换新应该做完了，可以停用</div>`;
+      return `<div class="hintline warn">${ic('alert')}${v.lastDays} 天前还有人解密：还有旧密文没换新</div>`;
+    case 'DISABLED': return `<div class="hintline ${v.deniedSince ? 'bad' : 'ok'}">${ic(v.deniedSince ? 'alert' : 'check2')}停用于 ${v.disabledAt}；之后被拒 ${v.deniedSince || 0} 次</div>`;
+    case 'PENDING_DESTROY': return `<div class="hintline bad">${ic('clock')}${v.destroyAfter} 销毁（还有 ${daysTo(v.destroyAfter)} 天）</div><div class="xs muted" style="margin-top:2px">停用于 ${v.disabledAt}；待销毁期间被拒 ${v.deniedSince} 次</div>`;
+    case 'DESTROYED': return `<span class="sm muted">${v.destroyedAt} 销毁，材料已删</span>`;
+  }
+  return '';
+}
+function versionActs(k, v) {
+  const b = (act, label, need, cls = '') => `<button class="btn sm ${cls}" data-act="modal" data-id="${act}" data-k="${k.id}" data-v="${v.v}" ${guard(need)}>${label}</button>`;
+  switch (v.state) {
+    case 'PRIMARY': return '<span class="xs muted" title="主版本不能停用，要停先轮换出一个新的">—</span>';
+    case 'ENABLED': return b('disableVer', '停用', 'WRITE');
+    case 'DISABLED': return b('enableVer', '恢复', 'WRITE') + ' ' + b('destroyVer', '计划销毁', 'OWNER', 'danger');
+    case 'PENDING_DESTROY': return b('cancelDestroy', '撤销销毁', 'OWNER');
+  }
+  return '';
+}
+function versionsTab(k) {
+  return `<table class="table">
+    <thead><tr><th style="width:70px">版本</th><th>状态</th><th>生成</th><th>最近一次解密</th><th>说明</th><th class="acts">操作</th></tr></thead>
+    <tbody>${k.versions.map((v) => `<tr class="${v.state === 'DESTROYED' ? 'dead' : ''}">
+      <td><b class="mono">v${v.v}</b></td>
+      <td><div class="ver-state">${vTag(v.state)}</div><div class="xs muted" style="margin-top:3px">${VSTATE[v.state][2]}</div></td>
+      <td class="nw">${v.created}</td>
+      <td>${lastCell(v)}</td>
+      <td>${versionNote(k, v)}</td>
+      <td class="acts">${versionActs(k, v)}</td>
+    </tr>`).join('')}</tbody>
+  </table>
+  <div style="margin-top:12px">${alertBox('plain', '轮换只决定新加密用哪个版本，旧密文照样能解；要把旧密文换成主版本，由持有密文的应用调「换新」（明文不出 KMS）。停用：所有副本马上拒绝这个版本的解密，可以恢复。销毁：只能销毁已停用的版本，要再等 7–30 天；到期删材料，之后用它加密的数据永远解不开。')}</div>`;
+}
+
+/** 审计里被拒、原因是「不在调用方里」的，按调用方编码分组 */
+function deniedCallers(k) {
+  const by = {};
+  AUDIT.filter((a) => a.key === k.code && a.outcome === 'denied' && a.reason === 'not_granted').forEach((a) => {
+    const u = (by[a.caller] ||= { code: a.caller, count: 0, last: a.at.slice(6), op: ACTION[a.action][0] });
+    u.count += 1;
+  });
+  return Object.values(by);
+}
+function grantsTab(k) {
+  const edit = S.grantEdit && S.grantEdit.k === k.id ? S.grantEdit.g : null;
+  const g = edit || k.grants;
+  const ids = Object.keys(g);
+  const dirty = edit && JSON.stringify(edit) !== JSON.stringify(k.grants);
+  const dis = can('WRITE') ? '' : 'disabled';
+  const add = S.grantAdd.trim();
+  const prob = callerProblem(add, ids);
+  return `${deniedCallers(k).map((u) => alertBox('danger', `近 24 小时 <b class="mono">${esc(u.code)}</b> 想${u.op}这把密钥，被拒 ${u.count} 次（最近 ${u.last}）：它不在调用方里。是该接入的应用就在下面加上；不是的话查一下是谁。<a data-act="auditCaller" data-code="${esc(u.code)}" style="margin-left:6px">看审计 →</a>`)).join('')}
+  <div class="card" style="margin-top:12px">
+    <div class="card-h"><b>谁能对 ${esc(k.code)} 做什么</b><span class="sp"></span>
+      <input class="input mono" style="width:220px;height:30px" data-input="grantAdd" data-enter="grantAdd" data-k="${k.id}" value="${esc(S.grantAdd)}" placeholder="调用方编码，例如 teamflow" ${dis}>
+      <button class="btn sm" data-act="grantAdd" data-k="${k.id}" ${add && !prob ? guard('WRITE') : 'disabled'}>${ic('plus')}添加</button>
+    </div>
+    ${prob ? `<div class="hintline bad" style="margin:0 16px 10px">${ic('alert')}${prob}</div>` : ''}
+    <table class="table flat matrix">
+      <thead><tr><th>调用方（X-Caller-App）</th>${OP_ORDER.map((o) => `<th class="c">${OPS[o][0]}</th>`).join('')}<th>最近一次调用</th><th></th></tr></thead>
+      <tbody>${ids.map((code) => `<tr>
+          <td><b class="mono" style="font-size:13px">${esc(code)}</b>${k.grants[code] ? '' : ' <span class="tag blue xs">新加的</span>'}</td>
+          ${OP_ORDER.map((o) => `<td class="c"><input type="checkbox" ${g[code].includes(o) ? 'checked' : ''} ${dis} data-act="grantToggle" data-k="${k.id}" data-c="${code}" data-o="${o}"></td>`).join('')}
+          <td class="sm">${(k.seen || {})[code] || '<span class="muted">还没有调用</span>'}</td>
+          <td class="acts"><button class="ibtn sm" title="去掉这个调用方" data-act="grantRemove" data-k="${k.id}" data-c="${code}" ${guard('WRITE')}>${ic('trash')}</button></td>
+        </tr>`).join('') || `<tr><td colspan="7">${empty('plug', '还没有调用方', '不在列表里的调用方来加解密，一律 403')}</td></tr>`}</tbody>
+    </table>
+    ${dirty ? `<div class="savebar">${ic('info')}<span class="sm">去掉、取消勾选立刻生效（KMS 每次查库）；应用缓存里已经解出来的明文，最多还能用 5 分钟</span><span class="sp"></span><button class="btn sm" data-act="grantReset">放弃</button><button class="btn sm primary" data-act="grantSave" data-k="${k.id}">保存</button></div>` : ''}
+  </div>
+  <div style="margin-top:12px">${alertBox('plain', '调用方不用另外登记：编码就是应用出站写的 X-Caller-App（默认是它的应用编码），写在这里就能用，不在这里的一律拒。只勾真正要用的：只写不读的一方不勾解密；做换新的后台任务勾「换新」就够。gateway（人经 API 网关来的请求）是保留编码，不能加。')}</div>`;
+}
+
+function usageTab(k) {
+  const max = Math.max(1, ...k.daily);
+  const days = k.daily.map((_, i) => { const d = new Date(TODAY); d.setDate(d.getDate() - (k.daily.length - 1 - i)); return d.toISOString().slice(5, 10); });
+  const byCaller = callersOf(k).map((code) => {
+    const share = (o) => (k.grants[code].includes(o) ? k.d24[o] : 0);
+    return { code, enc: share('ENCRYPT'), dec: share('DECRYPT'), rew: share('REWRAP') };
+  });
+  return `<div class="detail-grid" style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start">
+    <div class="card"><div class="card-h"><b>近 14 天解密次数</b><span class="sp"></span><span class="xs muted">从审计记录现算</span></div>
+      <div class="card-b"><div class="bars">${k.daily.map((n) => `<div class="b"><span>${n ? fmtN(n) : ''}</span><i style="height:${Math.round((n / max) * 100)}%"></i></div>`).join('')}</div>
+      <div class="bars-x">${days.map((d, i) => `<span>${i % 2 ? '' : d}</span>`).join('')}</div></div></div>
+    <div class="col" style="gap:16px">
+      <div class="card"><div class="card-h"><b>按调用方 · 近 24 小时</b></div>
+        <table class="table flat"><thead><tr><th>调用方</th><th>加密</th><th>解密</th><th>换新</th></tr></thead>
+        <tbody>${byCaller.map(({ code, enc, dec, rew }) => `<tr><td class="mono sm">${esc(code)}</td><td>${enc}</td><td>${fmtN(dec)}</td><td>${rew}</td></tr>`).join('')}
+        ${deniedCallers(k).map((u) => `<tr><td class="mono sm" style="color:var(--danger)">${esc(u.code)}（不在调用方里）</td><td>—</td><td style="color:var(--danger)">被拒 ${u.count}</td><td>—</td></tr>`).join('')}</tbody></table></div>
+      <div class="card"><div class="card-h"><b>各版本最近一次解密</b></div>
+        <table class="table flat"><tbody>${k.versions.map((v) => `<tr class="${v.state === 'DESTROYED' ? 'dead' : ''}"><td class="mono" style="width:60px">v${v.v}</td><td>${vTag(v.state)}</td><td>${lastCell(v)}</td></tr>`).join('')}</tbody></table></div>
+    </div>
+  </div>`;
+}
+
+function auditRows(list, compact = false) {
+  return `<table class="table">
+    <thead><tr><th>时间</th><th>操作</th>${compact ? '' : '<th>密钥</th>'}<th>调用方 / 人</th><th>租户</th><th>结果</th></tr></thead>
+    <tbody>${list.map((a) => `<tr class="click" data-act="drawer" data-id="audit" data-a="${a.id}">
+      <td class="nw mono sm">${a.at}</td>
+      <td class="nw">${ACTION[a.action][0]}<div class="xs muted mono">${a.action}</div></td>
+      ${compact ? '' : `<td class="nw"><span class="mono sm">${esc(a.key || '—')}</span>${a.v ? ` <span class="xs muted">v${a.v}</span>` : ''}</td>`}
+      <td class="nw">${a.caller ? `<span class="tag mono xs ${isListed(a.caller) ? '' : 'danger'}">${esc(a.caller)}</span>` : ''}${a.actor ? ` ${pav(a.actor, 20)} <span class="sm">${esc(a.actor)}</span>` : ''}${!a.caller && !a.actor ? '<span class="sm muted">定时任务</span>' : ''}</td>
+      <td class="sm">${esc(a.tenant || '—')}</td>
+      <td><span class="tag ${OUTCOME[a.outcome][1]}">${OUTCOME[a.outcome][0]}</span>${a.reasonText ? `<div class="xs muted" style="margin-top:2px;max-width:260px">${esc(a.reasonText)}</div>` : ''}</td>
+    </tr>`).join('') || `<tr><td colspan="6">${empty('scroll', '没有记录', '换个条件试试')}</td></tr>`}</tbody>
+  </table>`;
+}
+function auditLocked() {
+  return `<div class="lockpage"><div class="ill">${ic('lock')}</div><h2>看审计要操作码 kms:audit</h2>
+    <p class="sm" style="margin-top:6px">审计是跨所有密钥的一类事，不看「密钥」数据权限的级别。请管理员在用户中心给你授内置角色「密钥审计员」。</p>
+    <p class="xs faint" style="margin-top:10px">右上角账号菜单里可以打开「kms:audit」看效果</p></div>`;
+}
+function keyAuditTab(k) {
+  if (!S.audit) return auditLocked();
+  return auditRows(AUDIT.filter((a) => a.key === k.code), true) + `<div class="xs muted" style="margin-top:8px">只显示这把密钥的；<a data-act="auditForKey" data-code="${k.code}">到审计页按更多条件筛 →</a></div>`;
+}
+
+function integrateTab(k) {
+  const p = primaryOf(k);
+  const enc = callersOf(k).filter((c) => k.grants[c].includes('ENCRYPT'));
+  const dec = callersOf(k).filter((c) => k.grants[c].includes('DECRYPT'));
+  return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start">
+    <div class="card"><div class="card-h"><b>接入这把密钥</b></div><div class="card-b steps2">
+      <div class="step2"><span class="n done">${ic('check')}</span><div><b>调用方已写在密钥上</b><div class="sm muted">加密：${enc.map(callerChip).join(' ') || '—'}　解密：${dec.map(callerChip).join(' ') || '—'}</div><div class="xs muted" style="margin-top:2px">编码就是应用出站写的 X-Caller-App；要加别的，在「调用方」页签里加</div></div></div>
+      <div class="step2"><span class="n">2</span><div><b>引用客户端库 atlas_kmsclient</b><div class="sm muted">配好 KMS 地址；X-Caller-App 默认取应用已有的应用编码</div></div></div>
+      <div class="step2"><span class="n">3</span><div><b>存之前加密、用之前解密</b><div class="sm muted">加密只要密钥编码和明文，解密只要密文；不带加密上下文</div></div></div>
+      <div class="step2"><span class="n">4</span><div><b>测试换成 LocalKms</b><div class="sm muted">不连 KMS，格式和失败种类一样</div></div></div>
+      <div class="step2"><span class="n">5</span><div><b>轮换后换新</b><div class="sm muted">应用加一个每天跑的换新任务（库里有 RewrapJob）；要勾「换新」</div></div></div>
+      <div class="divider"></div>
+      <div class="label">密文的样子</div>
+      <div class="cipher"><span class="p1">kms:v1</span>:<span class="p2">${esc(k.code)}</span>:<span class="p3">${p.v}</span>:<span class="p4">Xq2vK8pW3mLd…9mTg</span></div>
+      <div class="xs muted" style="margin-top:6px">格式版本 · 密钥编码 · 版本号 · 正文（随机数 | 密文 | 校验码）。原样存进表，另存末四位给页面显示。</div>
+    </div></div>
+    <div class="card"><div class="card-h"><b>代码示例</b><span class="sp"></span>${copyBtnFor('示例代码')}</div><div class="card-b">
+<pre class="json"><span class="c"># 保存前：拿到一行密文，原样存</span>
+row.secret_kms = await kms.encrypt("${esc(k.code)}", secret)
+row.secret_tail = secret[-4:]
+
+<span class="c"># 用之前：SecretStr，日志里是 ***；缓存 5 分钟</span>
+secret = await kms.decrypt(row.secret_kms)
+call_upstream(token=secret.get_secret_value())
+
+<span class="c"># 测试里</span>
+kms = KmsClient(api=LocalKms())</pre>
+      <div style="margin-top:10px">${alertBox('plain', '只需要校验、不需要取回原文的（密码、平台自己发出去只用来比对的 Key）不要进 KMS，存哈希就够。超过 32 KB 的数据用 kms.seal / kms.open。')}</div>
+    </div></div>
+  </div>`;
+}
+
+/* =====================================================================
+ * 审计
+ * ===================================================================== */
+function auditPage() {
+  if (!S.audit) return `<div class="page">${auditLocked()}</div>`;
+  const q = S.auditQ.trim();
+  const list = AUDIT.filter((a) =>
+    (S.auditCat === 'all' || ACTION[a.action][1] === S.auditCat) &&
+    (S.auditOutcome === 'all' || (S.auditOutcome === 'bad' ? a.outcome !== 'ok' : a.outcome === S.auditOutcome)) &&
+    (!S.auditKey || a.key === S.auditKey) &&
+    (!S.auditCaller || a.caller === S.auditCaller) &&
+    (!q || (a.tenant || '').includes(q) || a.req.includes(q) || (a.actor || '').includes(q)));
+  const callerCodes = [...new Set(AUDIT.map((a) => a.caller).filter(Boolean))];
+  return `<div class="page wide" style="max-width:1360px">
+    ${head('审计', `<button class="btn" data-act="toast" data-msg="（原型）按当前条件导出 CSV">${ic('upload')}导出</button>`, '每一次加密、解密、换新和管理操作，包括被拒的；不记明文和密文。保留 180 天')}
+    <div class="toolbar">
+      ${seg('auditCat', [['all', '全部'], ['crypto', '加解密'], ['admin', '管理']])}
+      ${seg('auditOutcome', [['all', '全部结果'], ['ok', '成功'], ['bad', '被拒 / 失败']])}
+      <select class="select" style="width:200px" data-input="auditKey"><option value="">全部密钥</option>${KEYS.map((k) => `<option ${S.auditKey === k.code ? 'selected' : ''}>${k.code}</option>`).join('')}</select>
+      <select class="select" style="width:170px" data-input="auditCaller"><option value="">全部调用方</option>${callerCodes.map((c) => `<option ${S.auditCaller === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      ${searchBox('租户、人或请求号', 'auditQ', 200)}
+      <span class="sp"></span><span class="sm muted">最近 7 天 · ${list.length} 条</span>
+    </div>
+    ${auditRows(list)}
+  </div>`;
+}
+
+/* =====================================================================
+ * 根密钥
+ * ===================================================================== */
+function rootPage() {
+  const roots = S.rootDemo === 'steady' ? ROOT.steady : ROOT.added;
+  const total = materialsTotal();
+  const cur = roots.find((r) => r.current);
+  const rewrapping = S.rootDemo === 'added';
+  const moved = rewrapping ? S.rewrapDone : 0;
+  const rows = roots.map((r) => ({ ...r, materials: rewrapping ? (r.current ? moved : total - moved) : (r.current ? total : 0) }));
+  const old = rows.find((r) => !r.current);
+  const step = !rewrapping ? 0 : moved >= total ? 4 : 3;
+  return `<div class="page">
+    ${head('根密钥', '', '包各版本材料用的钥匙。换根只重新包材料，应用里的密文一个字都不用改')}
+    <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start">
+      <div class="col" style="gap:16px">
+        <div class="card"><div class="card-h"><b>从哪来</b></div><div class="card-b"><dl class="kv">
+          <dt>来源</dt><dd>${mono(ROOT.source)}<span class="tag xs">只读文件</span></dd>
+          <dt>挂载路径</dt><dd>${mono(ROOT.path)}<span class="xs muted">只有 KMS 的 Pod 挂</span></dd>
+          <dt>副本</dt><dd><span class="tag success">2 / 2 已加载</span><span class="sm muted">当前根密钥 ${cur.id}</span></dd>
+          <dt>版本材料</dt><dd>${total} 份（已销毁的版本没有材料）</dd>
+        </dl></div></div>
+        <div class="card"><div class="card-h"><b>文件里的根密钥</b><span class="sp"></span><span class="xs muted">第一把是当前的，包新材料用</span></div>
+          <table class="table flat"><thead><tr><th>编号</th><th>用途</th><th>放进来</th><th>包着几份材料</th><th></th></tr></thead>
+          <tbody>${rows.map((r) => `<tr>
+            <td><b class="mono">${r.id}</b></td>
+            <td>${r.current ? '<span class="tag primary">当前 · 包新的</span>' : '<span class="tag">旧的 · 只用来解</span>'}</td>
+            <td class="nw sm">${r.since}</td>
+            <td><div class="row"><span class="rootbar"><i style="width:${(r.materials / total) * 100}%;background:${r.current ? 'var(--primary)' : 'var(--warning)'}"></i></span><span class="sm nw">${r.materials} 份</span></div></td>
+            <td class="sm">${!r.current && r.materials === 0 ? `<span class="hintline ok">${ic('check2')}可以从 Secret 里去掉</span>` : ''}</td>
+          </tr>`).join('')}</tbody></table>
+        </div>
+      </div>
+      <div class="card"><div class="card-h"><b>换根怎么做</b></div><div class="card-b steps2">
+        <div class="step2"><span class="n ${step >= 1 || rewrapping ? 'done' : ''}">${rewrapping ? ic('check') : 1}</span><div><b>在 Secret 里加新根密钥，放最前</b><div class="sm muted">运维生成 32 字节随机数；旧的留在后面</div></div></div>
+        <div class="step2"><span class="n ${rewrapping ? 'done' : ''}">${rewrapping ? ic('check') : 2}</span><div><b>滚动重启 KMS 的两个副本</b><div class="sm muted">从此新材料用新根密钥包；旧材料按编号用旧的解</div></div></div>
+        <div class="step2"><span class="n ${step === 4 ? 'done' : step === 3 ? 'now' : ''}">${step === 4 ? ic('check') : 3}</span><div class="grow"><b>重新包材料</b><div class="sm muted">把旧根密钥包的材料都改用当前的包；几秒做完，可中断续跑</div>
+          ${step === 3 ? `<div class="progress"><i style="width:${(moved / total) * 100}%"></i></div><div class="xs muted" style="margin-top:4px">${old.id} 还包着 ${old.materials} 份</div>` : ''}
+          <div style="margin-top:8px"><button class="btn sm ${step === 3 ? 'primary' : ''}" data-act="modal" data-id="rootRewrap" ${step === 3 ? guard('OWNER') : 'disabled title="没有要重新包的：所有材料都由当前根密钥包着"'}>${ic('refresh')}重新包材料</button></div></div></div>
+        <div class="step2"><span class="n ${step === 4 ? 'now' : ''}">4</span><div><b>从 Secret 去掉旧的，再滚动重启</b><div class="sm muted">旧根密钥包着 0 份时才去掉；之后旧 Secret 的备份泄露也解不开现在的材料</div></div></div>
+        <div class="divider"></div>
+        ${alertBox('plain', '文件里一把根密钥都没有时 KMS 启动失败，不会带病运行。以后要把根密钥放进云 KMS，也是这四步：加一种来源，再换一次根。')}
+      </div></div>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+ * 浮层：菜单、弹窗、抽屉
+ * ===================================================================== */
+function popContent(id) {
+  const tid = S.pop.tid;
+  if (id === 'me') return `<div class="ph">${esc(ME.name)} · ${esc(ME.tenant)}</div>
+    <div class="ph">「密钥」数据权限（演示切换）</div>
+    ${Object.entries(LEVELS).map(([k, [t]]) => `<a class="mi ${S.level === k ? 'on' : ''}" data-act="setLevel" data-v="${k}">${ic(S.level === k ? 'check' : 'dot')}${t}<span class="sp"></span><span class="xs muted">${{ OWNER: '可销毁、换根', WRITE: '建、轮换、改调用方', READ: '只看' }[k]}</span></a>`).join('')}
+    <div class="sep"></div>
+    <a class="mi" data-act="toggleAudit">${ic(S.audit ? 'check' : 'dot')}操作码 kms:audit<span class="sp"></span><span class="xs muted">看审计</span></a>
+    <div class="sep"></div>
+    <a class="mi" href="#/ia">${ic('map')}原型说明</a>
+    <a class="mi" data-act="toast" data-msg="（原型）回到用户中心登录页">${ic('logout')}退出</a>`;
+  if (id === 'apps') return `<div class="ph">切换应用</div><div class="apps-grid">${[['Atlas', 'bot', '#6366f1'], ['用户中心', 'users', '#ef4444'], ['运营中心', 'shield', '#0ea5e9'], ['密钥管理', 'key', '#0f766e']].map(([n, i, c]) => `<div class="app-tile ${n === '密钥管理' ? 'cur' : ''}" data-act="toast" data-msg="（原型）打开 ${n}">${sq(i, c, 34)}${n}</div>`).join('')}</div>`;
+  if (id === 'keyMenu') {
+    const k = keyOf(tid);
+    return `<a class="mi" data-go="#/keys/${k.id}">${ic('eye')}查看</a>
+      <a class="mi" data-act="modal" data-id="rotate" data-k="${k.id}" ${can('WRITE') ? '' : 'style="opacity:.5;pointer-events:none"'}>${ic('refresh')}立即轮换</a>
+      <a class="mi" data-act="modal" data-id="editKey" data-k="${k.id}" ${can('WRITE') ? '' : 'style="opacity:.5;pointer-events:none"'}>${ic('pencil')}改用途说明</a>
+      <div class="sep"></div>
+      ${k.status === 'enabled'
+        ? `<a class="mi danger" data-act="modal" data-id="disableKey" data-k="${k.id}" ${can('OWNER') ? '' : 'style="opacity:.5;pointer-events:none" title="要 Owner"'}>${ic('ban')}停用整把密钥${can('OWNER') ? '' : '（要 Owner）'}</a>`
+        : `<a class="mi" data-act="enableKey" data-k="${k.id}">${ic('power')}恢复这把密钥</a>`}`;
+  }
+  return '';
+}
+
+function modal() {
+  const m = S.modal; if (!m) return '';
+  const k = m.k ? keyOf(m.k) : null;
+  const v = k && m.v ? k.versions.find((x) => String(x.v) === String(m.v)) : null;
+  const wrap = (title, body, foot, wide = false) => `<div class="mask" data-act="closeModal"><div class="modal ${wide ? 'wide' : ''}" data-stop>
+    <div class="modal-h"><h2>${title}</h2><span class="sp"></span><button class="ibtn" data-act="closeModal">${ic('x')}</button></div>
+    <div class="modal-b">${body}</div><div class="modal-f">${foot}</div></div></div>`;
+  const confirmIn = (code) => `<div class="field" style="margin-top:14px"><label class="label">输入 <span class="mono">${esc(code)}</span> 确认</label><input class="input" data-input="confirmText" value="${esc(S.confirmText)}" placeholder="${esc(code)}"></div>`;
+  const okTyped = (code) => S.confirmText.trim() === code;
+  switch (m.id) {
+    case 'rotate': {
+      const p = primaryOf(k);
+      return wrap(`立即轮换 ${esc(k.code)}`, `<p>生成 <b>v${p.v + 1}</b> 当主版本，<b>v${p.v}</b> 变成可解密。</p>
+        <ul class="sm" style="margin:10px 0 0;padding-left:18px;color:var(--ink-2)"><li>新加密从这一刻起都用 v${p.v + 1}；v${p.v} 的旧密文照样能解，应用什么都不用做</li><li>要把旧密文换成 v${p.v + 1}，由持有密文的应用跑换新（${callersOf(k).filter((c) => k.grants[c].includes('REWRAP')).join('、') || '还没有调用方勾了换新'}）</li><li>下次自动轮换从 v${p.v + 1} 的生成时间重新算（全平台每 ${ROTATION_DAYS} 天）</li></ul>
+        <div style="margin-top:12px">${alertBox('info', '怀疑材料泄露时才需要手动轮换；平时按周期自动轮换就够。')}</div>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="doRotate" data-k="${k.id}">轮换</button>`);
+    }
+    case 'disableVer': {
+      const recent = v.lastDays !== null && v.lastDays < 14;
+      return wrap(`停用 ${esc(k.code)} 的 v${v.v}`, `<p>停用后，所有副本马上拒绝用 v${v.v} 的解密和换新，记审计并告警。可以随时恢复。</p>
+        <div style="margin-top:12px">${recent ? alertBox('danger', `v${v.v} 最近一次解密是 ${v.last}（${v.lastDays} 天前），可能还有没换新的密文：停用后用到它们的请求会失败。`) : alertBox('info', `v${v.v} 最近一次解密是 ${v.last}，${v.lastDays} 天没人用了。停用两周后还没被拒过，就可以计划销毁。`)}</div>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn ${recent ? 'danger solid' : 'primary'}" data-act="doVer" data-k="${k.id}" data-v="${v.v}" data-to="DISABLED">停用</button>`);
+    }
+    case 'enableVer':
+      return wrap(`恢复 ${esc(k.code)} 的 v${v.v}`, `<p>恢复成可解密：v${v.v} 的旧密文又能解了，换新也能用。</p>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="doVer" data-k="${k.id}" data-v="${v.v}" data-to="ENABLED">恢复</button>`);
+    case 'destroyVer':
+      return wrap(`计划销毁 ${esc(k.code)} 的 v${v.v}`, `${alertBox('danger', `到期后删掉 v${v.v} 的材料：用 v${v.v} 加密、又没换新的数据<b>永远找不回来</b>。`)}
+        <div class="field" style="margin-top:14px"><label class="label">等多久再销毁</label>${seg('destroyDays', [['7', '7 天'], ['14', '14 天'], ['30', '30 天']])}<div class="help">等待期内 v${v.v} 的请求照样都拒，页面上能看到被拒了几次；发现问题可以撤销</div></div>
+        <div class="sm muted">停用于 ${v.disabledAt || '—'}，之后被拒 ${v.deniedSince || 0} 次。</div>
+        ${confirmIn(k.code)}`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn danger solid" data-act="doDestroy" data-k="${k.id}" data-v="${v.v}" ${okTyped(k.code) ? '' : 'disabled'}>计划销毁</button>`);
+    case 'cancelDestroy':
+      return wrap(`撤销销毁 ${esc(k.code)} 的 v${v.v}`, `<p>v${v.v} 回到「已停用」：仍然都拒，但不会被销毁。要用就再恢复。</p>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="doVer" data-k="${k.id}" data-v="${v.v}" data-to="DISABLED">撤销销毁</button>`);
+    case 'disableKey':
+      return wrap(`停用整把密钥 ${esc(k.code)}`, `${alertBox('danger', `所有版本的加密、解密、换新马上都拒：${callersOf(k).join('、')} 用到这把密钥的功能会立刻报错（应用缓存里已解出来的最多还能用 5 分钟）。`)}
+        <p class="sm" style="margin-top:10px">用于怀疑这个用途的机密被滥用时的应急。不删任何东西，恢复后马上可用。</p>${confirmIn(k.code)}`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn danger solid" data-act="doDisableKey" data-k="${k.id}" ${okTyped(k.code) ? '' : 'disabled'}>停用</button>`);
+    case 'editKey':
+      return wrap(`改 ${esc(k.code)}`, `<div class="form">
+        <div><label class="label">编码</label><input class="input mono" value="${esc(k.code)}" readonly><div class="help">建好不能改：应用代码和每条密文里都写着它。要改名就建新密钥，让应用把旧密文换新过去</div></div>
+        <div><label class="label">用途说明</label><input class="input" value="${esc(k.purpose)}"></div></div>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="toastClose" data-msg="已保存">保存</button>`);
+    case 'rootRewrap':
+      return wrap('用当前根密钥重新包材料', `<p>把 r2 包着的 ${materialsTotal()} 份版本材料，用 r2 解开、再用 r3 包好。材料本身不变，应用里的密文不用动。</p>
+        <ul class="sm" style="margin:10px 0 0;padding-left:18px;color:var(--ink-2)"><li>分批做，几秒完成；中途停了再点接着做</li><li>做完后根密钥页会显示 r2 包着 0 份，再从 Secret 里去掉它</li></ul>`,
+        `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="doRootRewrap">开始</button>`);
+  }
+  return '';
+}
+
+function drawer() {
+  const d = S.drawer; if (!d) return '';
+  const shell = (title, sub, body, foot = '') => `<div class="drawer-mask" data-act="closeDrawer"></div><div class="drawer">
+    <div class="modal-h"><div class="grow"><h2>${title}</h2>${sub ? `<div class="sm muted" style="margin-top:2px">${sub}</div>` : ''}</div><button class="ibtn" data-act="closeDrawer">${ic('x')}</button></div>
+    <div class="drawer-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div>`;
+  if (d.id === 'audit') {
+    const a = AUDIT.find((x) => x.id === d.a);
+    return shell(`${ACTION[a.action][0]} · ${OUTCOME[a.outcome][0]}`, `${a.at} · 请求号 ${a.req}`, `<dl class="kv">
+      <dt>操作</dt><dd>${ACTION[a.action][0]} ${mono(a.action)}</dd>
+      <dt>密钥</dt><dd>${a.key ? `<a data-act="goKey" data-code="${a.key}" class="mono">${esc(a.key)}</a>${a.v ? ` v${a.v}` : ''}` : '—'}</dd>
+      <dt>调用方</dt><dd>${a.caller ? `${mono(a.caller)}${isListed(a.caller) ? '' : '<span class="tag danger xs">不在任何密钥的调用方里</span>'}` : '—'}</dd>
+      <dt>人</dt><dd>${a.actor ? `${pav(a.actor, 22)} ${esc(a.actor)}` : '—'}</dd>
+      <dt>租户</dt><dd>${esc(a.tenant || '—')}<span class="xs muted">请求头 X-Tenant-Id，有就记</span></dd>
+      <dt>结果</dt><dd><span class="tag ${OUTCOME[a.outcome][1]}">${OUTCOME[a.outcome][0]}</span>${a.reason ? mono(a.reason) : ''}</dd>
+      ${a.reasonText ? `<dt>原因</dt><dd>${esc(a.reasonText)}</dd>` : ''}
+      <dt>处理副本</dt><dd>${mono('kms-7c9d-' + (a.id.length % 2 ? 'x2lq' : 'p8hn'))}</dd>
+    </dl>
+    ${a.ctx && Object.keys(a.ctx).length ? `<div class="label" style="margin-top:16px">参数摘要</div><pre class="json">${esc(JSON.stringify(a.ctx, null, 2))}</pre>` : ''}
+    <div class="xs muted" style="margin-top:8px">不记明文，也不记密文。</div>
+    ${a.outcome === 'failed' ? `<div style="margin-top:12px">${alertBox('warning', '解不开对外一律回 DECRYPT_FAILED，不告诉调用方是哪种原因；这里是内部记录。常见原因：有人改了库里的密文，或者存的时候被截断了。')}</div>` : ''}`);
+  }
+  if (d.id === 'newKey') {
+    const nk = S.nk;
+    const code = nk.code.trim();
+    const codeProb = !code ? '' : !KEY_RE.test(code) ? '只能用小写字母、数字、点和连字符' : keyByCode(code) ? '已经有这把密钥了' : '';
+    const ids = Object.keys(nk.grants);
+    const add = nk.callerIn.trim();
+    const prob = callerProblem(add, ids);
+    const ready = code && !codeProb && ids.some((c) => nk.grants[c].length);
+    return shell('新建密钥', '一个用途一把；建好时同时生成 v1 当主版本', `<div class="form">
+      <div><label class="label">编码</label><input class="input mono" data-input="nkCode" value="${esc(nk.code)}" placeholder="例如 teamflow.webhook">
+        ${codeProb ? `<div class="hintline bad" style="margin-top:4px">${ic('alert')}${codeProb}</div>` : ''}
+        <div class="help">小写字母、数字、点和连字符。建好不能改：应用代码里按它引用，每条密文开头也写着它</div></div>
+      <div><label class="label">用途说明</label><input class="input" data-input="nkDesc" value="${esc(nk.desc)}" placeholder="例如：应用的 Webhook 签名密钥"></div>
+      <div class="sec-t">调用方</div>
+      <div class="row"><input class="input mono" style="flex:1" data-input="nkCallerIn" data-enter="nkCallerAdd" value="${esc(nk.callerIn)}" placeholder="调用方编码（它出站写的 X-Caller-App），回车添加">
+        <button class="btn" data-act="nkCallerAdd" ${add && !prob ? '' : 'disabled'}>${ic('plus')}添加</button></div>
+      ${prob ? `<div class="hintline bad">${ic('alert')}${prob}</div>` : ''}
+      ${ids.length ? `<table class="table inner matrix"><thead><tr><th>调用方</th>${OP_ORDER.map((o) => `<th class="c">${OPS[o][0]}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${ids.map((c) => `<tr><td><span class="mono sm">${esc(c)}</span></td>${OP_ORDER.map((o) => `<td class="c"><input type="checkbox" data-act="nkGrant" data-c="${c}" data-o="${o}" ${nk.grants[c].includes(o) ? 'checked' : ''}></td>`).join('')}<td class="acts"><button class="ibtn sm" title="去掉" data-act="nkCallerDel" data-c="${c}">${ic('x')}</button></td></tr>`).join('')}</tbody></table>` : '<div class="sm muted">至少加一个调用方：不在列表里的调用方来加解密，一律 403</div>'}
+      ${alertBox('info', '调用方不用另外登记，写在这里就能用。只勾真正要用的：只写不读的一方不勾解密，做换新的后台任务勾「换新」就够。')}
+      ${alertBox('plain', `建好后全平台统一每 ${ROTATION_DAYS} 天自动轮换。`)}
+    </div>`, `<button class="btn" data-act="closeDrawer">取消</button><button class="btn primary" data-act="doNewKey" ${ready ? '' : 'disabled'}>建密钥</button>`);
+  }
+  return '';
+}
+
+function overlays() {
+  let pop = '';
+  if (S.pop) pop = `<div class="pop" style="position:fixed;left:${S.pop.x}px;top:${S.pop.y}px;max-height:calc(100vh - ${S.pop.y + 12}px);overflow-y:auto" data-stop>${popContent(S.pop.id)}</div>`;
+  return pop + modal() + drawer();
+}
+
+/* =====================================================================
+ * 设计说明（评审用）
+ * ===================================================================== */
+const GLOBAL_NOTES = [
+  '风格同 Atlas、用户中心、运营中心：浅色、顶部一级菜单、线性图标、同一套 token；页面少，不要左侧二级菜单',
+  '经 API 网关的 /kms-ui/ 打开；接口走 /kms/v1 的管理路径。加解密接口不在网关上，页面里也没有任何「解密看原文」的入口',
+  '谁能进：用户中心系统租户里有「密钥」数据权限的人；kms 在用户中心是「仅系统租户」的应用',
+  '级别不够的按钮照样显示但置灰，悬停写要什么级别——不直接藏掉，免得以为没有这个功能',
+  '不可恢复的操作（停用整把密钥、计划销毁）要输入密钥编码确认，并写清后果',
+];
+function notesFor(r) {
+  const N = (title, items, be = []) => ({ title, items, be });
+  if (r.p === 'keys' && r.a) {
+    const t = S.keyTab;
+    if (t === 'versions') return N('密钥详情 · 版本', [
+      '每个版本一行：状态 + 这个状态能做什么、生成时间、最近一次解密、说明、操作',
+      '「最近一次解密」是判断能不能停用的依据：可解密的版本 14 天以上没人解，就提示「可以停用」；近期还有人解，就提示「还有旧密文没换新」',
+      '主版本没有操作（要停先轮换）；可解密 → 停用（读写）；已停用 → 恢复（读写）、计划销毁（Owner）；待销毁 → 撤销（Owner）',
+      '待销毁显示倒计时和「待销毁期间被拒几次」：被拒过就说明还有人用，应该撤销',
+      '已销毁的行保留、置灰：带着这个版本号来的请求得到明确的「已销毁」',
+    ], ['各版本最近一次解密：审计按（密钥，版本，操作）取最大时间', '停用后被拒次数：审计按（密钥，版本，结果 = 被拒，时间 ≥ 停用时间）计数']);
+    if (t === 'grants') return N('密钥详情 · 调用方', [
+      '调用方不单独登记、没有单独的菜单：直接输入编码（= X-Caller-App）加到这把密钥上，校验格式、保留编码 gateway、重复',
+      '矩阵：行是调用方，列是四种操作，勾选即可；改完底部出保存条，提醒「去掉立刻生效、应用缓存最多 5 分钟」',
+      '不在列表里的调用方来调被拒时，页签顶部一条红色横幅（例如评测脚本 bench），给「看审计」入口',
+      '只读级别看得到矩阵，但输入框和勾选框置灰',
+    ], ['保存 = 按差异逐条 grant / revoke，每条记审计', '红色横幅来自审计：这把密钥上 reason = not_granted 的按调用方编码分组']);
+    if (t === 'usage') return N('密钥详情 · 用量', ['近 14 天解密次数柱状图；按调用方、按版本的近 24 小时统计', '都从审计记录现算，不另存计数', '不在调用方里的被拒也列出来（红色）']);
+    if (t === 'audit') return N('密钥详情 · 审计', ['这把密钥的记录；更多条件到审计页', '没有 kms:audit 的人看到的是锁定说明，不是空表']);
+    if (t === 'integrate') return N('密钥详情 · 接入', ['给开发者看的：哪些调用方能加密、解密，接入几步、密文的样子、按这把密钥的编码生成的代码示例', '不带加密上下文：encrypt 只要编码和明文，decrypt 只要密文', '代码示例只是示意，接口以客户端库为准']);
+  }
+  if (r.p === 'keys') return N('密钥列表', [
+    '指标：密钥数、调用方（各密钥上出现过的去重）、近 24 小时解密、被拒 / 失败（可点，跳到审计并筛好）',
+    '有版本待销毁时页面顶部一条横幅，写到期日和后果',
+    '列：密钥（编码 + 用途）、主版本、下次轮换、调用方、近 24 小时次数、状态；搜索也能搜调用方编码',
+    '新建密钥用右侧抽屉：编码（校验格式和重名）、用途说明、调用方（输入编码 + 勾操作，至少一个）',
+    'KMS 不认识应用：没有「所属系统」，也不登记调用方；接一个新应用只要建密钥、写上它的编码',
+    '不按密钥设加密规则，也不带加密上下文：轮换是全平台统一周期',
+  ], ['列表要带近 24 小时的次数：审计按（密钥，操作）分组计数，可以缓存 1 分钟']);
+  if (r.p === 'audit') return N('审计', [
+    '要操作码 kms:audit；没有时整页是锁定说明',
+    '筛选：类别（加解密 / 管理）、结果、密钥、调用方、关键词（租户、人、请求号）',
+    '不在任何密钥调用方里的编码标红；被拒、失败的行下面写原因',
+    '点行看抽屉：调用方、人、租户（请求头 X-Tenant-Id）、处理的副本、内部原因；管理操作带参数摘要；明确写「不记明文和密文」',
+  ], ['默认最近 7 天；导出 CSV 用同样的条件']);
+  if (r.p === 'root') return N('根密钥', [
+    '左边：来源（Secret、挂载路径、副本是否都加载了）、文件里的每把根密钥各包着几份材料',
+    '右边：换根四步，当前做到哪一步；只有第 3 步在页面上点（Owner），其余是运维在 Secret 和部署上做',
+    '旧根密钥包着 0 份时提示「可以从 Secret 里去掉」',
+  ], ['根密钥状态：材料表按 root_id 分组计数；副本是否加载靠各副本上报（或 readyz 带上当前根密钥编号）']);
+  return N('', []);
+}
+function notesPanel(r) {
+  const n = notesFor(r);
+  if (!n.items.length) return '';
+  return `<div class="notes"><div class="row"><b style="color:#92400e">${ic('bulb')} ${n.title}</b><span class="sp"></span><button class="ibtn sm" data-act="toggleNotes">${ic('x')}</button></div>
+    <div class="demo"><b style="font-size:12px;color:#92400e">演示控制</b>
+      <div class="dl">「密钥」级别</div><div class="opts">${Object.entries(LEVELS).map(([k, [t]]) => `<a class="${S.level === k ? 'on' : ''}" data-act="setLevel" data-v="${k}">${t}</a>`).join('')}</div>
+      <div class="dl">操作码 kms:audit</div><div class="opts"><a class="${S.audit ? 'on' : ''}" data-act="setAudit" data-v="1">有</a><a class="${S.audit ? '' : 'on'}" data-act="setAudit" data-v="">没有</a></div>
+      ${r.p === 'root' ? `<div class="dl">根密钥</div><div class="opts"><a class="${S.rootDemo === 'steady' ? 'on' : ''}" data-act="setRoot" data-v="steady">平时（只有 r2 在用）</a><a class="${S.rootDemo === 'added' ? 'on' : ''}" data-act="setRoot" data-v="added">已加 r3、已重启</a></div>` : ''}
+    </div>
+    <h4>设计要点</h4><ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+    ${n.be.length ? `<h4>后端</h4><ul>${n.be.map((i) => `<li><span class="be">后端</span>${esc(i)}</li>`).join('')}</ul>` : ''}
+    <h4>全局</h4><ul>${GLOBAL_NOTES.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+    <h4>导航</h4><div class="nav"><a href="#/ia">原型说明 · 页面导览</a><a href="../../../c4-model/kms/design-kms.html" target="_blank" rel="noopener">设计总入口 design-kms.html ↗</a></div></div>`;
+}
+
+/* =====================================================================
+ * 原型说明
+ * ===================================================================== */
+function iaPage() {
+  const pages = [
+    ['密钥列表', '#/keys', '指标、待销毁横幅；搜编码、用途或调用方'], ['密钥详情 · 版本（model.account）', '#/keys/k1', '主版本、可停用的 v2、待销毁的 v1'],
+    ['密钥详情 · 版本（atlas.sandbox-token）', '#/keys/k5', '有已销毁的版本；「调用方」页签顶部有不在调用方里的 bench 被拒'], ['密钥详情 · 还没调用（uc.webhook）', '#/keys/k6', ''],
+    ['审计', '#/audit', '含一次「解不开」和两次「被拒」'], ['根密钥', '#/root', '演示控制里切到「已加 r3」看换根'],
+  ];
+  return `<div class="ia">
+    <div class="row"><span class="logo kms" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center">${ic('key')}</span><h1>密钥管理（kms-ui）· 原型说明</h1><span class="sp"></span><a class="btn" href="#/keys">进入原型 ${ic('right')}</a></div>
+    <p class="muted" style="margin-top:8px">KMS 的管理界面：平台级，只有用户中心系统租户里有「密钥」数据权限的人能进。整体设计、原理和 C4 图见 <a href="../../../c4-model/kms/design-kms.html" target="_blank" rel="noopener">design-kms.html</a>。</p>
+    <h2>一级菜单</h2>
+    <table class="table"><thead><tr><th>菜单</th><th>做什么</th><th>要什么权限</th></tr></thead><tbody>
+      <tr><td>密钥</td><td>列表、新建（新建时直接写调用方）；详情里有版本（轮换、停用、销毁）、调用方、用量、审计、接入说明</td><td>看：只读；建、轮换、改调用方、停用版本：读写；停用整把、销毁：Owner</td></tr>
+      <tr><td>审计</td><td>每次加解密和管理操作的记录</td><td>操作码 kms:audit</td></tr>
+      <tr><td>根密钥</td><td>根密钥来源、各包着几份材料、换根</td><td>看：只读；重新包材料：「全部密钥」Owner</td></tr>
+    </tbody></table>
+    <h2>页面导览</h2>
+    <table class="table"><tbody>${pages.map(([n, h, d]) => `<tr><td style="width:320px"><a href="${h}">${n}</a></td><td class="sm muted">${d}</td></tr>`).join('')}</tbody></table>
+    <h2>演示</h2>
+    <ul><li>右上角账号菜单、右侧「设计说明」里的演示控制都能切换「密钥」级别（Owner / 读写 / 只读）和有没有 kms:audit，看按钮怎么变</li>
+    <li>数据是内存态的，刷新就回到初始状态；页面上的演示密钥、密文都是假的</li></ul>
+  </div>`;
+}
+
+/* =====================================================================
+ * 交互
+ * ===================================================================== */
+const ACT = {
+  toggleNotes: () => { S.notes = !S.notes; },
+  toast: (el) => { S.pop = null; toast(el.dataset.msg || '（原型）'); return false; },
+  toastClose: (el) => { S.modal = null; S.drawer = null; toast(el.dataset.msg); return false; },
+  setS: (el) => { S[el.dataset.k] = el.dataset.v; },
+  setLevel: (el) => { S.level = el.dataset.v; S.pop = null; },
+  toggleAudit: () => { S.audit = !S.audit; S.pop = null; },
+  setAudit: (el) => { S.audit = !!el.dataset.v; },
+  setRoot: (el) => { S.rootDemo = el.dataset.v; S.rewrapDone = 0; },
+  modal: (el) => { S.pop = null; S.confirmText = ''; S.destroyDays = '30'; S.modal = { ...el.dataset }; },
+  closeModal: () => { S.modal = null; },
+  drawer: (el) => { S.pop = null; S.drawer = { ...el.dataset }; if (el.dataset.id === 'newKey') S.nk = { code: '', desc: '', grants: {}, callerIn: '' }; },
+  closeDrawer: () => { S.drawer = null; },
+  goKey: (el) => { S.drawer = null; S.keyTab = 'versions'; go(`#/keys/${keyByCode(el.dataset.code).id}`); return false; },
+  auditDenied: () => { S.auditOutcome = 'bad'; S.auditCat = 'all'; S.auditKey = ''; S.auditCaller = ''; go('#/audit'); return false; },
+  auditForKey: (el) => { S.auditKey = el.dataset.code; S.auditCaller = ''; S.auditOutcome = 'all'; go('#/audit'); return false; },
+  auditCaller: (el) => { S.auditCaller = el.dataset.code; S.auditKey = ''; S.auditOutcome = 'all'; go('#/audit'); return false; },
+  doRotate: (el) => {
+    const k = keyOf(el.dataset.k); const p = primaryOf(k);
+    p.state = 'ENABLED'; p.last = '刚刚'; p.lastDays = 0;
+    k.versions.unshift({ v: p.v + 1, state: 'PRIMARY', created: TODAY, last: '', lastDays: null });
+    S.modal = null; toast(`已轮换：v${p.v + 1} 是主版本，v${p.v} 变可解密`); return false;
+  },
+  doVer: (el) => {
+    const k = keyOf(el.dataset.k); const v = k.versions.find((x) => String(x.v) === el.dataset.v);
+    const to = el.dataset.to;
+    const msg = { DISABLED: v.state === 'PENDING_DESTROY' ? '已撤销销毁，回到已停用' : `已停用 v${v.v}：所有副本马上拒绝`, ENABLED: `已恢复 v${v.v}` }[to];
+    if (to === 'DISABLED' && v.state !== 'PENDING_DESTROY') { v.disabledAt = TODAY; v.deniedSince = 0; }
+    v.state = to; delete v.destroyAfter;
+    S.modal = null; toast(msg); return false;
+  },
+  doDestroy: (el) => {
+    const k = keyOf(el.dataset.k); const v = k.versions.find((x) => String(x.v) === el.dataset.v);
+    const d = new Date(TODAY); d.setDate(d.getDate() + Number(S.destroyDays));
+    v.state = 'PENDING_DESTROY'; v.destroyAfter = d.toISOString().slice(0, 10); v.deniedSince = v.deniedSince || 0;
+    S.modal = null; toast(`v${v.v} 将在 ${v.destroyAfter} 销毁，期间可以撤销`); return false;
+  },
+  doDisableKey: (el) => { keyOf(el.dataset.k).status = 'disabled'; S.modal = null; toast('已停用整把密钥'); return false; },
+  enableKey: (el) => { keyOf(el.dataset.k).status = 'enabled'; S.pop = null; toast('已恢复'); return false; },
+  grantToggle: (el) => {
+    const k = keyOf(el.dataset.k);
+    if (!S.grantEdit || S.grantEdit.k !== k.id) S.grantEdit = { k: k.id, g: JSON.parse(JSON.stringify(k.grants)) };
+    const l = S.grantEdit.g[el.dataset.c]; const i = l.indexOf(el.dataset.o);
+    if (i >= 0) l.splice(i, 1); else l.push(el.dataset.o);
+  },
+  grantAdd: (el) => {
+    const k = keyOf(el.dataset.k); const code = S.grantAdd.trim();
+    if (!S.grantEdit || S.grantEdit.k !== k.id) S.grantEdit = { k: k.id, g: JSON.parse(JSON.stringify(k.grants)) };
+    if (!code || callerProblem(code, Object.keys(S.grantEdit.g))) return;
+    S.grantEdit.g[code] = ['DECRYPT']; S.grantAdd = '';
+  },
+  grantRemove: (el) => {
+    const k = keyOf(el.dataset.k);
+    if (!S.grantEdit || S.grantEdit.k !== k.id) S.grantEdit = { k: k.id, g: JSON.parse(JSON.stringify(k.grants)) };
+    delete S.grantEdit.g[el.dataset.c];
+  },
+  grantReset: () => { S.grantEdit = null; S.grantAdd = ''; },
+  grantSave: (el) => {
+    const k = keyOf(el.dataset.k);
+    k.grants = Object.fromEntries(Object.entries(S.grantEdit.g).filter(([, ops]) => ops.length));
+    S.grantEdit = null; toast('调用方已保存，每一条改动都记了审计'); return false;
+  },
+  nkCallerAdd: () => {
+    const code = S.nk.callerIn.trim();
+    if (!code || callerProblem(code, Object.keys(S.nk.grants))) return;
+    S.nk.grants[code] = ['ENCRYPT', 'DECRYPT']; S.nk.callerIn = ''; S.refocus = { sel: '[data-input="nkCallerIn"]', pos: 0 };
+  },
+  nkCallerDel: (el) => { delete S.nk.grants[el.dataset.c]; },
+  nkGrant: (el) => { const l = S.nk.grants[el.dataset.c]; const i = l.indexOf(el.dataset.o); if (i >= 0) l.splice(i, 1); else l.push(el.dataset.o); },
+  doNewKey: () => {
+    const nk = S.nk; const id = 'k' + (KEYS.length + 1);
+    KEYS.push({ id, code: nk.code.trim(), purpose: nk.desc || '（未写用途说明）', status: 'enabled', created: TODAY, by: ME.name,
+      versions: [{ v: 1, state: 'PRIMARY', created: TODAY, last: '', lastDays: null }], grants: Object.fromEntries(Object.entries(nk.grants).filter(([, o]) => o.length)), seen: {},
+      d24: { ENCRYPT: 0, DECRYPT: 0, REWRAP: 0, DATA_KEY: 0, denied: 0 }, daily: Array(14).fill(0) });
+    S.drawer = null; S.keyTab = 'integrate'; go(`#/keys/${id}`); toast('已建好，v1 是主版本'); return false;
+  },
+  doRootRewrap: () => {
+    S.modal = null; S.rewrapDone = 0;
+    const n = materialsTotal();
+    const tick = () => { S.rewrapDone = Math.min(n, S.rewrapDone + 3); render(); if (S.rewrapDone < n) setTimeout(tick, 350); else toast(`${n} 份材料都改用 r3 包好了：可以从 Secret 去掉 r2`); };
+    setTimeout(tick, 200); return false;
+  },
+};
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act],[data-go],[data-pop]');
+  const link = e.target.closest('a[href]');
+  if (link && !link.dataset.act && link.getAttribute('href').startsWith('#') && (!el || el.contains(link))) { e.preventDefault(); return go(link.getAttribute('href')); }
+  if (!el) { if (S.pop && !e.target.closest('[data-stop]')) { S.pop = null; render(); } return; }
+  if (el.disabled) return;
+  if (el.dataset.act === 'closeModal' && el.classList.contains('mask') && e.target !== el) return;
+  if (el.tagName !== 'INPUT') e.preventDefault();
+  if (S.pop && !el.dataset.pop && !el.closest('.pop')) S.pop = null;
+  if (el.dataset.pop) {
+    e.stopPropagation();
+    const id = el.dataset.pop;
+    if (S.pop?.id === id && S.pop.tid === el.dataset.id) { S.pop = null; return render(); }
+    const rc = el.getBoundingClientRect();
+    const w = id === 'apps' ? 300 : 260;
+    const x = Math.max(12, Math.min(rc.right - w, window.innerWidth - w - 12));
+    S.pop = { id, tid: el.dataset.id, x, y: rc.bottom + 6 }; return render();
+  }
+  if (el.dataset.go && !el.dataset.act) return go(el.dataset.go);
+  const fn = ACT[el.dataset.act];
+  if (fn) { if (fn(el, e) !== false) render(); if (el.dataset.go) go(el.dataset.go); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (S.modal || S.drawer || S.pop)) { S.modal = null; S.drawer = null; S.pop = null; render(); }
+  const fn = e.key === 'Enter' && ACT[e.target.dataset?.enter];
+  if (fn) { e.preventDefault(); fn(e.target); render(); }
+});
+const NK_FIELDS = { nkCode: 'code', nkDesc: 'desc', nkCallerIn: 'callerIn' };
+function onField(e) {
+  const k = e.target.dataset?.input; if (!k) return;
+  if (NK_FIELDS[k]) S.nk[NK_FIELDS[k]] = e.target.value; else S[k] = e.target.value;
+  if (e.target.tagName !== 'SELECT') S.refocus = { sel: `[data-input="${k}"]`, pos: e.target.selectionStart };
+  render();
+}
+document.addEventListener('input', (e) => { if (e.target.tagName !== 'SELECT') onField(e); });
+document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') onField(e); });
+function afterRender() {
+  if (S.refocus) { const el = document.querySelector(S.refocus.sel); if (el) { el.focus(); el.setSelectionRange?.(S.refocus.pos, S.refocus.pos); } S.refocus = null; }
+}
+render();
+
+</script>
+</body>
+</html>

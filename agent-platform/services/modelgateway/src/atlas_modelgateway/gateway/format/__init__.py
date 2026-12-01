@@ -29,6 +29,7 @@ from ...shared.kernel import (
     ParamPlan,
     RequestSummary,
     Route,
+    SecretUnavailable,
     UpstreamFailure,
     Usage,
 )
@@ -266,7 +267,7 @@ class FormatGateway:
         url = dialect.url(path.upstream, path.base_url, op, plan.upstream_model)
         send_headers = {
             "content-type": "application/json",
-            **dialect.auth(path.upstream, route.account.secret),
+            **dialect.auth(path.upstream, await _account_secret(route)),
         }
         if path.direct and path.upstream is Format.ANTHROPIC:
             lower = {k.lower(): v for k, v in headers.items()}
@@ -308,7 +309,7 @@ class FormatGateway:
         )
         send_headers = {
             "content-type": "application/json",
-            **dialect.auth(Format.ANTHROPIC, route.account.secret),
+            **dialect.auth(Format.ANTHROPIC, await _account_secret(route)),
         }
         send_headers.setdefault("anthropic-version", "2023-06-01")
         response = await self.client.send(
@@ -330,3 +331,15 @@ class FormatGateway:
 
     def error_event(self, entry: Entry, err: GatewayError) -> bytes:
         return self.codec(entry.format).error_event(err).encode()
+
+
+async def _account_secret(route: Route) -> str:
+    """账号密钥：转发的那一刻才取（KMS 密文这时解，客户端库缓存 5 分钟）。
+
+    取不到（KMS 连不上又没解过、停用了版本、去掉了调用方）按这条线路失败：换下一条线路，不标账号异常
+    —— 不是供应商那边的问题。
+    """
+    try:
+        return await route.account.secret.reveal()
+    except SecretUnavailable as exc:
+        raise UpstreamError(UpstreamFailure(FailureKind.OVERLOADED, str(exc))) from exc

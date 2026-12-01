@@ -90,6 +90,21 @@ services:
   - {name: opscenter, kind: api}
   - {name: opscenter-ui, kind: ui}
 
+  # ── 密钥管理 KMS（c4-model/kms/design-kms.html）：只登记管理接口。加解密接口（/v1/encrypt、/v1/decrypt、
+  #    /v1/rewrap、/v1/data-keys）只在集群内，这里故意不登记；就算误登记，网关写的 X-Caller-App 是 gateway，
+  #    KMS 也一律拒
+  - name: kms
+    kind: api
+    routes:
+      - {subpath: /v1/me}
+      - {subpath: /v1/keys}
+      - {subpath: /v1/keys/}
+      - {subpath: /v1/audit}
+      - {subpath: /v1/audit/}
+      - {subpath: /v1/root}
+      - {subpath: /v1/root/}
+  - {name: kms-ui, kind: ui}
+
   # ── 技能应用、知识库：上传大文件
   - {name: skill, kind: api, legacy_names: [skill-api], proxy: UPLOAD}
   - {name: knowledge, kind: api, legacy_names: [atlas-knowledge-api], proxy: UPLOAD}

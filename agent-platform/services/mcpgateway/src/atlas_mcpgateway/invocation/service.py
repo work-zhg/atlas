@@ -136,23 +136,29 @@ class ToolInvocation:
         user_uid: str | None,
         audit: Mapping[str, str] | None = None,
         grant: str | None = None,
+        key: McpApiKey | None = None,
     ) -> Caller:
         """①–③：先认 Key（它说明了是哪个租户），带了身份凭据就验签，再在这个租户里找服务
         （没有再找平台服务）、判权。不过就抛 Rejection。
 
+        key：管理端试调时已经知道是哪把 Key，不按原文认（库里只有原文的摘要）。
+
         ★ 别的租户的服务即使同名也找不到（SERVICE_NOT_FOUND）。
         ★ 身份凭据只说明身份，不授予服务：判权仍只按 Key 的主体。
         """
-        if secret is None:
+        if key is not None:
+            key = key if key.status == "active" else None
+        elif secret is None:
             raise Rejection(
                 Reason.KEY_MISSING,
                 "缺少 API Key：请求头要带 Authorization: Bearer <MCP 网关的 API Key>",
             )
-        async with self._sessions() as session:
-            # 还不知道是哪个租户：按全局唯一的 Key 原文在系统范围里只查这一行
-            with TenantScope.system(SystemReason.CREDENTIAL):
-                keys = ApiKeys(session, self._authorization(session))
-                key = await keys.authenticate(secret)
+        else:
+            async with self._sessions() as session:
+                # 还不知道是哪个租户：按全局唯一的 Key 摘要在系统范围里只查这一行
+                with TenantScope.system(SystemReason.CREDENTIAL):
+                    keys = ApiKeys(session, self._authorization(session))
+                    key = await keys.authenticate(secret)
         if key is None:
             raise Rejection(Reason.KEY_INVALID, "API Key 无效或已停用")
         identity: IdentityGrant | None = None

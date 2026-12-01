@@ -1,0 +1,449 @@
+/* 设计变量（:root）在 ../theme/tokens.css（与 Atlas 同一套值），由 layout.tsx 引入。 */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* ---------- 页面骨架 ---------- */
+.kms-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 22px 32px 56px;
+}
+
+.kms-page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  min-height: 36px;
+}
+
+.kms-page-head h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.kms-page-head .sub {
+  color: var(--fg-3);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.kms-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.kms-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kms-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+
+.kms-muted {
+  color: var(--fg-3);
+}
+
+.kms-sm {
+  font-size: 13px;
+}
+
+.kms-xs {
+  font-size: 12px;
+}
+
+.kms-nw {
+  white-space: nowrap;
+}
+
+.kms-mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.kms-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-2);
+  margin-bottom: 6px;
+}
+
+.kms-sq {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.kms-avatar {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  flex: none;
+}
+
+.kms-row-click {
+  cursor: pointer;
+}
+
+.kms-dead td {
+  color: var(--fg-4) !important;
+}
+
+/* ---------- 指标卡 ---------- */
+.kms-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.kms-kpi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+.kms-kpi[data-click="1"] {
+  cursor: pointer;
+}
+
+.kms-kpi[data-click="1"]:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-xs);
+}
+
+.kms-kpi .k {
+  font-size: 12.5px;
+  color: var(--fg-3);
+}
+
+.kms-kpi .v {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.kms-kpi .v .u {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+
+.kms-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 6px;
+}
+
+.kms-stat {
+  padding: 12px 14px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+.kms-stat .k {
+  font-size: 12.5px;
+  color: var(--fg-3);
+  margin-bottom: 2px;
+}
+
+.kms-stat .v {
+  font-weight: 600;
+}
+
+/* ---------- 操作标签（加密 / 解密 / 换新 / 数据密钥） ---------- */
+.kms-optag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 0 7px;
+  line-height: 20px;
+  border-radius: var(--r-sm);
+  margin-right: 4px;
+  background: var(--bg-2);
+  color: var(--fg-2);
+}
+
+.kms-optag[data-op="encrypt"] {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.kms-optag[data-op="decrypt"] {
+  background: var(--info-soft);
+  color: #0369a1;
+}
+
+.kms-optag[data-op="rewrap"] {
+  background: var(--success-soft);
+  color: #15803d;
+}
+
+.kms-optag[data-op="data_key"] {
+  background: var(--warning-soft);
+  color: #b45309;
+}
+
+/* ---------- 一句提示 ---------- */
+.kms-hint {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.kms-hint svg {
+  margin-top: 2px;
+}
+
+.kms-hint[data-tone="ok"] {
+  color: var(--success);
+}
+
+.kms-hint[data-tone="warn"] {
+  color: #b45309;
+}
+
+.kms-hint[data-tone="bad"] {
+  color: var(--danger);
+}
+
+/* ---------- 密文的样子 ---------- */
+.kms-cipher {
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 10px 12px;
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  word-break: break-all;
+}
+
+.kms-cipher .p1 {
+  color: var(--fg-3);
+}
+
+.kms-cipher .p2 {
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+.kms-cipher .p3 {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.kms-cipher .p4 {
+  color: var(--fg-2);
+}
+
+.kms-code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: 12px 14px;
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  white-space: pre;
+  overflow-x: auto;
+  margin: 0;
+}
+
+.kms-code .c {
+  color: var(--fg-3);
+}
+
+/* ---------- 柱状图（近 14 天） ---------- */
+.kms-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 150px;
+  padding-top: 16px;
+}
+
+.kms-bars .b {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+  gap: 3px;
+}
+
+.kms-bars .b span {
+  font-size: 10.5px;
+  color: var(--fg-3);
+}
+
+.kms-bars .b i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  background: var(--primary);
+  opacity: 0.8;
+  border-radius: 3px 3px 0 0;
+}
+
+.kms-bars-x {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.kms-bars-x span {
+  flex: 1;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--fg-3);
+}
+
+/* ---------- 步骤（接入、换根） ---------- */
+.kms-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kms-step {
+  display: flex;
+  gap: 12px;
+}
+
+.kms-step .n {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-2);
+  color: var(--fg-2);
+}
+
+.kms-step .n[data-state="done"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.kms-step .n[data-state="now"] {
+  background: var(--primary);
+  color: #fff;
+}
+
+.kms-rootbar {
+  display: inline-block;
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-3);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.kms-rootbar i {
+  display: block;
+  height: 100%;
+}
+
+/* ---------- 无权限的整页说明 ---------- */
+.kms-lock {
+  text-align: center;
+  padding: 64px 24px;
+  color: var(--fg-2);
+}
+
+.kms-lock h2 {
+  font-size: 17px;
+  margin: 12px 0 6px;
+  color: var(--fg);
+}
+
+/* ---------- 键值对（抽屉、根密钥来源） ---------- */
+.kms-kv {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.kms-kv dt {
+  color: var(--fg-3);
+  font-size: 13px;
+}
+
+.kms-kv dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kms-savebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}

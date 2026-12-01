@@ -11,6 +11,9 @@
     python -m atlas_mcpgateway service --platform add --file <spec.json|->
     python -m atlas_mcpgateway service --platform list
                                      平台服务（例如知识库）：不属于任何租户，所有租户可见，只能这样登记
+    python -m atlas_mcpgateway kms-migrate
+                                     上游凭据、智能体 Key 原文从旧列（明文）搬到 KMS 密文的新列
+                                     （只做新列还空着的，可以重复跑；见 design-kms.html 接入 3）
 
 ★ 服务归租户（多租户）：service 命令都要写明是哪个租户的，在它里面登记、列出、刷新；
   平台服务写 --platform。
@@ -30,13 +33,17 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from atlas_tenancy import TenantScope
+from atlas_kmsclient import KmsClient
+from atlas_tenancy import TenantScope, TenantSweep
+from sqlalchemy import select
 
 from . import wiring
 from .access.usercenter import UserCenterGateway
 from .catalog.service import ServiceCatalog
+from .db.models import McpApiKey, McpPlatformService, McpService
 from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError
+from .kms import CLIENT_KEY, UPSTREAM_KEY, kms_client, seal
 from .settings import get_settings
 from .upstream.gateway import UpstreamGateway
 
@@ -88,7 +95,8 @@ async def _with_catalog(
 ) -> Any:
     settings = get_settings()
     uc = UserCenterGateway(settings.uc_base_url)
-    upstream = UpstreamGateway(settings)
+    kms = kms_client(settings)
+    upstream = UpstreamGateway(settings, kms)
     try:
         async with get_sessionmaker()() as session:
             catalog = wiring.catalog(session, settings, uc, upstream, platform=platform)
@@ -97,6 +105,7 @@ async def _with_catalog(
             return result
     finally:
         await upstream.aclose()
+        await kms.aclose()
         await uc.aclose()
         await get_engine().dispose()
 
@@ -199,11 +208,103 @@ def _service_command(args: argparse.Namespace) -> int:
     return 0
 
 
+async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
+    """旧列 → 新列：上游凭据、智能体 Key 原文逐行交 KMS 加密，写进新列。→ {种类: (成功, 失败)}
+
+    只做新列还空着的行，可以重复跑、中途停了接着跑；旧列先留着，下个版本删。
+    （Key 的摘要、末 4 位在迁移 g0006 里已经算好，认 Key 不等这一步。）
+    """
+    sessionmaker = get_sessionmaker()
+
+    async def move_service(model: Any, uuid: UUID) -> None:
+        async with sessionmaker() as session:
+            row = await session.scalar(select(model).where(model.uuid == uuid).with_for_update())
+            if row is None or row.credential_secret_kms or not row.credential_secret:
+                return
+            row.credential_secret_kms = await seal(kms, UPSTREAM_KEY, row.credential_secret)
+            await session.commit()
+
+    async def fetch_services() -> list[tuple[UUID, UUID]]:
+        async with sessionmaker() as session:
+            rows = await session.execute(
+                select(McpService.uuid, McpService.tenant_uuid).where(
+                    McpService.credential_secret_kms.is_(None),
+                    McpService.credential_secret.is_not(None),
+                )
+            )
+            return list(rows)
+
+    async def fetch_keys() -> list[tuple[UUID, UUID]]:
+        async with sessionmaker() as session:
+            rows = await session.execute(
+                select(McpApiKey.uuid, McpApiKey.tenant_uuid).where(
+                    McpApiKey.key_type == "client",
+                    McpApiKey.secret_kms.is_(None),
+                    McpApiKey.secret.is_not(None),
+                )
+            )
+            return list(rows)
+
+    async def move_key(uuid: UUID) -> None:
+        async with sessionmaker() as session:
+            key = await session.scalar(
+                select(McpApiKey).where(McpApiKey.uuid == uuid).with_for_update()
+            )
+            if key is None or key.secret_kms or not key.secret:
+                return
+            key.secret_kms = await seal(kms, CLIENT_KEY, key.secret)
+            await session.commit()
+
+    async def move_tenant_service(uuid: UUID) -> None:
+        await move_service(McpService, uuid)
+
+    report = {
+        "服务的上游凭据": await TenantSweep.each(fetch_services, move_tenant_service),
+        "智能体 Key 原文": await TenantSweep.each(fetch_keys, move_key),
+    }
+    # 平台服务不属于任何租户
+    async with sessionmaker() as session:
+        platform = list(
+            await session.scalars(
+                select(McpPlatformService.uuid).where(
+                    McpPlatformService.credential_secret_kms.is_(None),
+                    McpPlatformService.credential_secret.is_not(None),
+                )
+            )
+        )
+    ok = failed = 0
+    for uuid in platform:
+        try:
+            await move_service(McpPlatformService, uuid)
+            ok += 1
+        except Exception:
+            failed += 1
+            logging.getLogger(__name__).exception("平台服务 %s 的上游凭据没搬成", uuid)
+    report["平台服务的上游凭据"] = (ok, failed)
+    return report
+
+
+def kms_migrate_command() -> int:
+    async def run() -> dict[str, tuple[int, int]]:
+        kms = kms_client(get_settings())
+        try:
+            return await kms_migrate(kms)
+        finally:
+            await kms.aclose()
+            await get_engine().dispose()
+
+    report = asyncio.run(run())
+    for what, (ok, failed) in report.items():
+        print(f"{what}：搬了 {ok} 条，失败 {failed} 条")
+    return 1 if any(failed for _, failed in report.values()) else 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m atlas_mcpgateway")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve")
     sub.add_parser("migrate")
+    sub.add_parser("kms-migrate", help="上游凭据、智能体 Key 原文从旧列搬到 KMS（可重复跑）")
 
     service = sub.add_parser("service")
     owner = service.add_mutually_exclusive_group(required=True)
@@ -233,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "service":
             return service_command(args)
+        if args.command == "kms-migrate":
+            return kms_migrate_command()
     except GatewayError as exc:
         print(f"✗ {exc.message}", file=sys.stderr)
         return 1

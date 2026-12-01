@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID
 
 __all__ = [
@@ -25,9 +25,12 @@ __all__ = [
     "ModelCaps",
     "ModelKind",
     "ParamPlan",
+    "PlainSecret",
     "Price",
     "RequestSummary",
     "Route",
+    "Secret",
+    "SecretUnavailable",
     "Thinking",
     "ThinkingMode",
     "ThinkingSupport",
@@ -225,15 +228,35 @@ class ParamPlan:
     notes: tuple[str, ...] = ()
 
 
+class SecretUnavailable(RuntimeError):
+    """取不到账号密钥：KMS 连不上、没给这一项操作、版本停用了、密文解不开。"""
+
+
+class Secret(Protocol):
+    """账号密钥：发请求的那一刻才取明文（KMS 的密文在这时解，见 kms.py）。"""
+
+    async def reveal(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class PlainSecret:
+    """已经是明文的密钥：保存前测试连接时填的、迁移期间从旧列解出来的。"""
+
+    value: str = field(repr=False)
+
+    async def reveal(self) -> str:
+        return self.value
+
+
 @dataclass(frozen=True)
 class AccountRef:
-    """线路上的账号：发请求要用的全部东西。密钥是配置快照里解密后的明文，只在内存里。"""
+    """线路上的账号：发请求要用的全部东西。密钥用到时才取（Secret.reveal），明文不进配置快照。"""
 
     uuid: UUID
     provider: str
     #: 按格式登记的地址；可以两种格式都有（同一把密钥）
     endpoints: Mapping[Format, str]
-    secret: str = field(repr=False)
+    secret: Secret = field(repr=False)
     egress: Egress = Egress.DIRECT
     #: 等第一段内容的超时；None = 用网关默认
     first_content_timeout_s: float | None = None

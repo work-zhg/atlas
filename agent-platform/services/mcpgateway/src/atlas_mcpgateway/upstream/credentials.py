@@ -13,6 +13,8 @@
 ★ OAuth2 客户端凭据：网关用 client_credentials 换 Token，按（地址, client_id, scope）缓存到过期前
   30 秒；各实例各自换。
 ★ 保存后不回显：接口只给「••••末 4 位」。
+★ 保密的值交 KMS 加密存（mcp.upstream，kms.py）：从库里读出来时只有密文（sealed），
+  UpstreamGateway 调上游之前才解开（unseal），明文不进服务目录。
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import base64
 import hashlib
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -51,8 +53,9 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
 _FIELDS = ("key", "where", "user", "token_url", "scope", "cert")
 
 
-def hint(secret: str | None) -> str | None:
-    return f"••••{secret[-4:]}" if secret else None
+def hint(tail: str | None) -> str | None:
+    """页面上显示的「••••末 4 位」。tail：保存时记下的末 4 位。"""
+    return f"••••{tail}" if tail else None
 
 
 def _validate(
@@ -85,15 +88,23 @@ class UpstreamCredential:
 
     type: str
     fields: Mapping[str, Any]
-    secret: str | None
+    secret: str | None = field(default=None, repr=False)
+    #: 保密的值的 KMS 密文：调上游之前由 UpstreamGateway 解开、填进 secret
+    sealed: str | None = field(default=None, repr=False)
 
     #: 接口给的凭据 → 存库的不保密部分（服务目录登记、改凭据时用）
     validate = staticmethod(_validate)
 
     @classmethod
-    def of(cls, credential: Mapping[str, Any] | None, secret: str | None) -> UpstreamCredential:
+    def of(
+        cls,
+        credential: Mapping[str, Any] | None,
+        secret: str | None,
+        *,
+        sealed: str | None = None,
+    ) -> UpstreamCredential:
         data = dict(credential or {})
-        return cls(str(data.get("type") or "none"), data, secret)
+        return cls(str(data.get("type") or "none"), data, secret, sealed)
 
     def get(self, name: str) -> str | None:
         value = self.fields.get(name)

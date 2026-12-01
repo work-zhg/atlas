@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-# 四个前端（Atlas、用户中心、AI TeamFlow、运营中心）一个镜像：各自 Next standalone 产物放在 /app/<名>，
+# 五个前端（Atlas、用户中心、AI TeamFlow、运营中心、密钥管理）一个镜像：各自 Next standalone 产物放在 /app/<名>，
 # Atlas、用户中心、TeamFlow 由同一个 Pod 里的三个容器分别启动（node /app/<名>/server.js，40-frontends.yaml）；
-# 运营中心由自己的 Deployment 启动（49-opscenter-web.yaml）。
+# 运营中心、密钥管理由各自的 Deployment 启动（49-opscenter-web.yaml、51-kms-web.yaml）。
 #
 # 构建（仓库根目录）：
 # ★ Atlas 与 TeamFlow 在前端 workspace（根 pnpm-workspace.yaml）里，共用 @atlas/chat-ui；用户中心独立。
@@ -31,6 +31,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY agent-platform/web/package.json agent-platform/web/
 COPY teamflow/web/package.json teamflow/web/
 COPY opscenter/web/package.json opscenter/web/
+COPY kms/web/package.json kms/web/
 COPY packages/chat-ui/package.json packages/chat-ui/
 COPY packages/appconfig-ui/package.json packages/appconfig-ui/
 COPY packages/jobs-ui/package.json packages/jobs-ui/
@@ -40,6 +41,7 @@ COPY packages/ packages/
 COPY agent-platform/web/ agent-platform/web/
 COPY teamflow/web/ teamflow/web/
 COPY opscenter/web/ opscenter/web/
+COPY kms/web/ kms/web/
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # ── Atlas：页面 /atlas-ui；接口 /atlas、/skill、/knowledge、/mcp、/model
@@ -77,6 +79,13 @@ ENV NEXT_PUBLIC_BASE_PATH=/opscenter-ui \
     NEXT_PUBLIC_API_BASE=/opscenter
 RUN pnpm --filter atlas-opscenter-web build
 
+# ── 密钥管理：页面 /kms-ui；管理接口 /kms/v1（统一登录，网关验 JWT，c4-model/kms/design-kms.html）。
+#    加解密接口不在网关上，页面里也没有任何「解密看原文」的入口
+FROM ws AS kms
+ENV NEXT_PUBLIC_BASE_PATH=/kms-ui \
+    NEXT_PUBLIC_API_BASE=/kms
+RUN pnpm --filter atlas-kms-web build
+
 # ── 运行镜像：只带 standalone 产物与静态资源（没有 pnpm、源码、构建缓存）
 FROM node:22-alpine
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
@@ -91,6 +100,9 @@ COPY --from=tf --chown=node:node /src/teamflow/web/.next/static ./tf/teamflow/we
 # 运营中心前端不在 atlas-frontends 的 Pod 里：它自己的 Deployment 用这个镜像起 /app/ops/opscenter/web/server.js
 COPY --from=ops --chown=node:node /src/opscenter/web/.next/standalone ./ops
 COPY --from=ops --chown=node:node /src/opscenter/web/.next/static ./ops/opscenter/web/.next/static
+# 密钥管理前端同上：51-kms-web.yaml 起 /app/kms/kms/web/server.js
+COPY --from=kms --chown=node:node /src/kms/web/.next/standalone ./kms
+COPY --from=kms --chown=node:node /src/kms/web/.next/static ./kms/kms/web/.next/static
 USER node
 # 默认启动 Atlas；Pod 里每个容器用 command 指定自己的 server.js 与 PORT
 CMD ["node", "/app/atlas/agent-platform/web/server.js"]

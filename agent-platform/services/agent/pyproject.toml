@@ -12,6 +12,8 @@ dependencies = [
   # Run 执行器的兜底和续租是它的实例任务（c4-model/agent/executor/design-run-dispatch.html）
   "atlas-jobs",
   "atlas-jsonrpc",
+  # 沙箱令牌交 KMS 加解密（atlas_agent/kms.py）
+  "atlas-kmsclient",
   "atlas-opsapi",
   # 统一 Redis 客户端中间件（三池舱壁隔离、拦截链、单连接 PubSub、事件流与脚本注册）
   "atlas-redis",

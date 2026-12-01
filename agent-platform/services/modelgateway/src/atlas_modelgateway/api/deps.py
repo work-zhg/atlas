@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..accounts import AccountService
 from ..auth import TenantDep
 from ..calls import CallLog
-from ..crypto import SecretCipher
 from ..db.session import get_session
 from ..keys import KeyService
+from ..kms import ModelSecrets
 from ..perms import Permissions, SubjectsCache
 from ..provider import ProviderCatalog
 from ..registry import ModelRegistry
@@ -73,9 +73,9 @@ def get_keys(
     session: SessionDep,
     registry: RegistryDep,
     subjects: Annotated[SubjectsCache, Depends(_state("subjects"))],
-    cipher: Annotated[SecretCipher, Depends(_state("cipher"))],
+    secrets: Annotated[ModelSecrets, Depends(_state("secrets"))],
 ) -> KeyService:
-    return KeyService(session, registry, subjects, cipher)
+    return KeyService(session, registry, subjects, secrets)
 
 
 KeysDep = Annotated[KeyService, Depends(get_keys)]
@@ -85,10 +85,10 @@ def get_accounts(
     session: SessionDep,
     catalog: CatalogDep,
     health: HealthDep,
-    cipher: Annotated[SecretCipher, Depends(_state("cipher"))],
+    secrets: Annotated[ModelSecrets, Depends(_state("secrets"))],
     guard: Annotated[AddressGuard, Depends(_state("guard"))],
 ) -> AccountService:
-    return AccountService(session, cipher=cipher, catalog=catalog, guard=guard, health=health)
+    return AccountService(session, secrets=secrets, catalog=catalog, guard=guard, health=health)
 
 
 AccountsDep = Annotated[AccountService, Depends(get_accounts)]

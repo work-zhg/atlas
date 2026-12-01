@@ -70,7 +70,7 @@ async def _view(keys: KeyService, client_type: str, client_code: str) -> Interna
     return InternalClientKeyOut(
         **base,
         status="active",
-        key=keys.reveal(key),
+        key=await keys.reveal(key),
         models=[internal_model_out(m) for m in usable],
     )
 

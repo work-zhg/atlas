@@ -150,6 +150,21 @@ services:
         psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_opscenter"
     restart: "no"
 
+  # 密钥管理服务（atlas-kms）的库：同一实例上的独立 database，同款幂等写法。
+  # 库里只有包过的材料、密钥上的调用方和审计，没有明文；根密钥不在任何库里
+  kms-init-db:
+    image: postgres:16-alpine
+    container_name: atlas-kms-initdb
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "postgresql://atlas:atlas@postgres:5432/atlas"
+        -tc "SELECT 1 FROM pg_database WHERE datname='atlas_kms'" | grep -q 1 ||
+        psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_kms"
+    restart: "no"
+
   # 用户中心（atlas-usercenter）的库：同一实例上的独立 database，与 skill-init-db 同款幂等写法。
   usercenter-init-db:
     image: postgres:16-alpine

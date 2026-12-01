@@ -11,8 +11,8 @@
 
 ★ 不直接调用户中心：登记、停用主体是授权的事（主体就是为了被授权才存在的）。
 ★ 申请后马上能调公开服务；私有服务要服务所有者或管理员给 Key 分配权限。所以没有「待分配」状态。
-★ 原文存库：Atlas 要取原文去调网关。用户 Key 只在申请、重置时把原文返回一次；
-  智能体 Key 不在页面上返回原文，应用经内部接口获取。
+★ 认 Key 只按原文的摘要。用户 Key 只在申请、重置时把原文返回一次，不存原文；
+  智能体 Key 的原文交 KMS 加密存（mcp.client-key，Atlas 要取），不在页面上返回，应用经内部接口获取。
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import logging
 from collections.abc import Iterable
 from uuid import UUID
 
+from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +30,9 @@ from .. import audit
 from ..access.authorization import Authorization
 from ..db.models import McpApiKey
 from ..db.types import uuid7
-from ..errors import Conflict, Invalid, NotFound
+from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..kms import CLIENT_KEY, seal
+from . import secret as key_secret
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +42,13 @@ _CODE_MAX = 128
 
 
 class ApiKeys:
-    def __init__(self, session: AsyncSession, subjects: Authorization) -> None:
+    def __init__(
+        self, session: AsyncSession, subjects: Authorization, kms: KmsClient | None = None
+    ) -> None:
+        """kms：申请、重置、取智能体 Key 原文时要；数据面只认 Key，不给。"""
         self.session = session
         self._subjects = subjects
+        self._kms = kms
 
     # ── 查询
 
@@ -66,10 +73,27 @@ class ApiKeys:
         )
 
     async def authenticate(self, secret: str) -> McpApiKey | None:
-        """数据面：原文 → 正常的 Key。停用、重置立即生效（每个请求查库，不缓存）。"""
+        """数据面：原文 → 正常的 Key（按摘要查）。停用、重置立即生效（每个请求查库，不缓存）。"""
         return await self.session.scalar(
-            select(McpApiKey).where(McpApiKey.secret == secret, McpApiKey.status == "active")
+            select(McpApiKey).where(
+                McpApiKey.secret_digest == key_secret.digest(secret),
+                McpApiKey.status == "active",
+            )
         )
+
+    async def reveal(self, key: McpApiKey) -> str | None:
+        """智能体 Key 的原文（应用来取）。KMS 连不上 → 503；被拒、解不开 → None（记错误日志）。"""
+        if key.key_type != "client":
+            return None
+        if key.secret_kms:
+            try:
+                return (await self._need_kms().decrypt(key.secret_kms)).get_secret_value()
+            except KmsError as exc:
+                if exc.kind is KmsErrorKind.UNAVAILABLE:
+                    raise Unavailable("密钥管理服务暂不可用", code="KMS_UNAVAILABLE") from exc
+                logger.error("智能体 Key %s 的原文解不开：%s", key.uuid, exc)
+                return None
+        return key.secret  # 迁移期间的旧列
 
     async def list(
         self, *, key_type: str | None = None, status: str | None = None, q: str | None = None
@@ -109,8 +133,10 @@ class ApiKeys:
             raise Invalid("数字员工不能申请用户 Key")
         name = str(info.get("name") or info.get("account") or uid)
         key = McpApiKey(uuid=uuid7(), key_type="user", user_uuid=uid, name=name[:200])
-        await self._create(key, owner=str(uid), subject_name=f"MCP Key · {name}", actor=actor)
-        return key, key.secret
+        secret = await self._create(
+            key, owner=str(uid), subject_name=f"MCP Key · {name}", actor=actor
+        )
+        return key, secret
 
     async def ensure_client(
         self, *, client_type: str, client_code: str, name: str, owner: str, actor: str
@@ -148,14 +174,15 @@ class ApiKeys:
 
     async def _create(
         self, key: McpApiKey, *, owner: str, subject_name: str, actor: str, nested: bool = False
-    ) -> None:
+    ) -> str:
+        """→ 原文。"""
         # ★ 主体按 Key 的 uuid 幂等登记、先登记主体再写库：写库失败后重试拿到的是同一个主体
         key.subject_uid = UUID(
             await self._subjects.register_subject(
                 ref=f"key:{key.uuid}", name=subject_name, owner=owner
             )
         )
-        key.rotate()
+        secret = await self._issue(key)
         key.status, key.created_by = "active", actor
         self.session.add(key)
         if nested:
@@ -164,11 +191,24 @@ class ApiKeys:
         else:
             await self.session.flush()
         audit.record(self.session, actor=actor, action="key.create", target=key.target)
+        return secret
+
+    async def _issue(self, key: McpApiKey) -> str:
+        """生成原文（存摘要和末 4 位）；智能体 Key 还交 KMS 加密存原文。→ 原文。"""
+        secret = key.rotate()
+        if key.key_type == "client":
+            key.secret_kms = await seal(self._need_kms(), CLIENT_KEY, secret)
+        return secret
+
+    def _need_kms(self) -> KmsClient:
+        if self._kms is None:
+            raise RuntimeError("ApiKeys 没有给 KMS：申请、重置、取原文要用")
+        return self._kms
 
     # ── 重置、停用、删除
 
     async def reset(self, key: McpApiKey, *, actor: str) -> str:
-        secret = key.rotate()
+        secret = await self._issue(key)
         audit.record(self.session, actor=actor, action="key.reset", target=key.target)
         return secret
 

@@ -1006,8 +1006,10 @@ class SandboxInstance(TenantOwned, Base, TimestampMixin):
     """沙箱实例的登记（聚合根 SandboxInstance）：身份、模板版本和两个令牌。
 
     状态以 OpenSandbox 为准，这里只是最近一次观测，用前刷新。删沙箱时整行删除。
-    ★ 令牌是私有字段（_access_token / _service_token），只经 SandboxRuntime 的 access /
-      service_token 取：execd 令牌不出基座，唯一出基座的是 bridge 这类服务的令牌。
+    ★ 令牌存 KMS 密文（atlas.sandbox-token，kms.py），只经 SandboxRuntime 的 access /
+      service_token 解开取：execd 令牌不出基座，唯一出基座的是 bridge 这类服务的令牌。
+    ★ 旧列（明文的 _access_token / _service_token）只在迁移到 KMS 期间读（新列为空时）：
+      命令行 kms-migrate 搬到新列，下个版本删。
     """
 
     __tablename__ = "sandbox_instance"
@@ -1025,9 +1027,12 @@ class SandboxInstance(TenantOwned, Base, TimestampMixin):
         String(16), nullable=False, default="Pending", server_default="Pending"
     )
     observed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    #: execd 令牌，不出基座。现在明文存，加密随平台的统一方案
-    _access_token: Mapped[str] = mapped_column("access_token", Text, nullable=False)
-    #: bridge 这类服务的令牌；建时声明了 service_token_env 才有
+    #: execd 令牌的 KMS 密文，不出基座
+    access_token_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: bridge 这类服务的令牌的 KMS 密文；建时声明了 service_token_env 才有
+    service_token_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 旧列：令牌明文。只在迁移到 KMS 期间读（新列为空时），下个版本删
+    _access_token: Mapped[str | None] = mapped_column("access_token", Text, nullable=True)
     _service_token: Mapped[str | None] = mapped_column("service_token", Text, nullable=True)
 
     __table_args__ = (
@@ -1043,35 +1048,40 @@ class SandboxInstance(TenantOwned, Base, TimestampMixin):
         *,
         template_uuid: UUID,
         template_version: int,
-        access_token: SecretStr,
-        service_token: SecretStr | None,
+        access_token_kms: str,
+        service_token_kms: str | None,
     ) -> SandboxInstance:
-        row = cls(
+        """令牌已经交 KMS 加密：传进来的是密文。"""
+        return cls(
             sandbox_uuid=sandbox_uuid,
             template_uuid=template_uuid,
             template_version=template_version,
             state="Pending",
             created_at=datetime.now(UTC),
+            access_token_kms=access_token_kms,
+            service_token_kms=service_token_kms,
         )
-        row._access_token = access_token.get_secret_value()
-        row._service_token = service_token.get_secret_value() if service_token else None
-        return row
 
     @property
     def sandbox_state(self) -> SandboxState:
         return SandboxState.parse(self.state)
 
     @property
-    def access_token_secret(self) -> SecretStr:
-        return SecretStr(self._access_token)
+    def legacy_access_token(self) -> SecretStr | None:
+        """旧列里的 execd 令牌（迁移期间，新列为空时才用）。"""
+        return SecretStr(self._access_token) if self._access_token else None
 
     @property
-    def service_token_secret(self) -> SecretStr | None:
+    def legacy_service_token(self) -> SecretStr | None:
         return SecretStr(self._service_token) if self._service_token else None
 
-    @service_token_secret.setter
-    def service_token_secret(self, value: SecretStr | None) -> None:
-        self._service_token = value.get_secret_value() if value else None
+    @property
+    def has_service_token(self) -> bool:
+        return bool(self.service_token_kms or self._service_token)
+
+    def seal_service_token(self, ciphertext: str) -> None:
+        """补上 bridge 令牌（KMS 密文）：建时没声明、后来要用的。"""
+        self.service_token_kms, self._service_token = ciphertext, None
 
     def usable(self) -> bool:
         return self.external_id is not None and self.sandbox_state.usable

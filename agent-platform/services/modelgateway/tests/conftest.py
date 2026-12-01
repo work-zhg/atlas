@@ -3,6 +3,7 @@
 ★ 独立测试库 atlas_modelgateway_test，不碰开发库。
 ★ 用户中心是替身：数据权限用内存实现（FakePermissions），授权快照用 httpx.MockTransport。
 ★ 供应商是替身（gw_testkit.FakeUpstream），经 httpx.MockTransport 在进程内应答，不起端口。
+★ KMS 是客户端库的 LocalKms（进程内）：不连 KMS，也不会读到 .env 里的真地址。
 ★ 平台本身经 ASGITransport 跑在测试的 event loop 里（库连接绑定 event loop）。
 """
 
@@ -15,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+from atlas_kmsclient import KmsClient, LocalKms
 from modelgw_testkit import ADMIN, TENANT, FakePermissions
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -30,8 +32,10 @@ _TABLES = (
     "gw_route",
     "gw_model_call",
 )
-#: 账号密钥的主密钥（测试专用）
+#: 旧列的主密钥（测试专用）：迁移到 KMS 之前的数据用它加密
 SECRET_KEY = "x3Gq2b6P0W9cJmUoq6a7mMb7aT1x0sQhYc8yFv0J3nE="
+#: 进程内的 KMS：材料全程共用（造数和服务解得开同一份密文），明文缓存每个 KmsClient 一份
+LOCAL_KMS = LocalKms()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -47,6 +51,9 @@ def _environment() -> Iterator[None]:
         "ATLAS_MODELGW_KEY_REFRESH_INTERVAL_S": "0",
         "ATLAS_MODELGW_SECRET_KEYS": SECRET_KEY,
         "ATLAS_MODELGW_REDIS_URL": "",
+        # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
+        "ATLAS_MODELGW_KMS_URL": "http://kms.invalid",
+        "ATLAS_MODELGW_KMS_REWRAP_INTERVAL_S": "0",
     }
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
@@ -89,6 +96,15 @@ async def _clean_tables() -> AsyncIterator[None]:
     await get_engine().dispose()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _local_kms(monkeypatch: pytest.MonkeyPatch) -> LocalKms:
+    """管理平台、网关、命令行连的 KMS 都换成 LOCAL_KMS（每次连一个新 KmsClient：缓存不串）。"""
+    from atlas_modelgateway import kms
+
+    monkeypatch.setattr(kms, "kms_client", lambda settings, *, caller: KmsClient(LOCAL_KMS))
+    return LOCAL_KMS
 
 
 @pytest.fixture

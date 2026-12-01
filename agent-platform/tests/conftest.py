@@ -20,6 +20,7 @@ import pytest
 from atlas_agent.config import Settings, get_settings
 from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.redisx import get_redis_component
+from atlas_kmsclient import KmsClient, LocalKms
 from atlas_tenancy import TenantScope
 
 from tests.fake_model_platform import FakeModelPlatform
@@ -187,6 +188,20 @@ def fake_user_center(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeUC]:
     yield fake
     snapshot_cache.clear()
     data_level_cache.clear()
+
+
+#: 进程内的 KMS（客户端库的 LocalKms）：材料全程共用，明文缓存每个用例一份
+LOCAL_KMS = LocalKms()
+
+
+@pytest.fixture(autouse=True)
+def local_kms(monkeypatch: pytest.MonkeyPatch) -> LocalKms:
+    """沙箱令牌交 KMS 加解密（atlas_agent/kms.py）：测试里换成 LocalKms，不连 KMS。"""
+    from atlas_agent import kms
+
+    client = KmsClient(LOCAL_KMS)
+    monkeypatch.setattr(kms, "get_kms", lambda: client)
+    return LOCAL_KMS
 
 
 @pytest.fixture(autouse=True)

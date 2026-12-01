@@ -29,7 +29,9 @@ dependencies = [
   "atlas-redis",
   # 网关几个实例共用的状态
   "redis>=5",
-  # 账号密钥的信封加密
+  # 账号密钥、客户端 Key 原文交 KMS 加解密（kms.py）
+  "atlas-kmsclient",
+  # 旧列的本地信封加密（crypto.py）：只在迁移到 KMS 期间读，下个版本删
   "cryptography>=43",
 ]
 

@@ -12,6 +12,9 @@
   python -m atlas_agent service-model set title --client-type Service --client-code session-title \
                         --model deepseek-flash          配置（要先在模型管理平台建好 Key、分配模型）
   python -m atlas_agent service-model clear title
+  python -m atlas_agent kms-migrate                    存量沙箱的令牌从旧列（明文）搬到 KMS 的新列
+                                                       （只做新列还空着的，可以重复跑；
+                                                       c4-model/kms/design-kms.html 接入 3）
   python -m atlas_agent purge-legacy-workspaces [--dry-run]
                                                        删掉旧布局的会话文件 {user}/{会话}/…
                                                        （迁移 0044 之后跑一次；files/、skills/、
@@ -62,7 +65,26 @@ def main(argv: list[str] | None = None) -> int:
         help="删掉旧布局的会话文件 {user}/{会话 id}/…（用户文件已改放 {user}/files/）",
     )
     pl.add_argument("--dry-run", action="store_true", help="只列出来，不删")
+    sub.add_parser("kms-migrate", help="存量沙箱的令牌从旧列搬到 KMS（可以重复跑）")
     args = parser.parse_args(argv)
+
+    if args.command == "kms-migrate":
+        import asyncio
+
+        from .db.session import get_engine, get_sessionmaker
+        from .kms import get_kms, migrate_sandbox_tokens
+
+        async def _kms_migrate() -> tuple[int, int]:
+            kms = get_kms()
+            try:
+                return await migrate_sandbox_tokens(kms, get_sessionmaker())
+            finally:
+                await kms.aclose()
+                await get_engine().dispose()
+
+        ok, failed = asyncio.run(_kms_migrate())
+        print(f"沙箱令牌：搬了 {ok} 条，失败 {failed} 条")
+        return 1 if failed else 0
 
     if args.command == "purge-legacy-workspaces":
         from .config import get_settings

@@ -1,0 +1,32 @@
+[
+  {
+    "code": "model.account",
+    "purpose": "模型平台：供应商账号的 API Key",
+    "callers": {"model-gateway": ["encrypt", "decrypt", "rewrap"], "llm": ["decrypt"]}
+  },
+  {
+    "code": "model.client-key",
+    "purpose": "模型平台：发给应用的客户端 Key 原文",
+    "callers": {"model-gateway": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "mcp.upstream",
+    "purpose": "MCP 网关：服务的上游凭据（Token、密码、私钥）",
+    "callers": {"mcp-gateway": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "mcp.client-key",
+    "purpose": "MCP 网关：智能体 Key 的原文",
+    "callers": {"mcp-gateway": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "atlas.sandbox-token",
+    "purpose": "Agent 服务：沙箱的 execd 令牌、bridge 令牌",
+    "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "uc.webhook",
+    "purpose": "用户中心：应用的 Webhook 签名密钥（Webhook 还没做，先建好）",
+    "callers": {"usercenter": ["encrypt", "decrypt"]}
+  }
+]

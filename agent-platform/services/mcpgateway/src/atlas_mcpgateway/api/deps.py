@@ -81,8 +81,8 @@ CatalogDep = Annotated[ServiceCatalog, Depends(get_catalog)]
 AuthzDep = Annotated[Authorization, Depends(get_authz)]
 
 
-def get_keys(session: SessionDep, authz: AuthzDep) -> ApiKeys:
-    return ApiKeys(session, authz)
+def get_keys(session: SessionDep, authz: AuthzDep, request: Request) -> ApiKeys:
+    return ApiKeys(session, authz, request.app.state.kms)
 
 
 def get_policy(settings: SettingsDep) -> ClientTypePolicy:

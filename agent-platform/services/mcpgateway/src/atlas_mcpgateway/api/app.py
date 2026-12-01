@@ -19,7 +19,8 @@ from ..db.session import get_sessionmaker
 from ..errors import GatewayError
 from ..invocation import trace
 from ..invocation.service import ToolInvocation
-from ..maintainer import ToolRefresh
+from ..kms import kms_client
+from ..maintainer import KmsRewrap, ToolRefresh
 from ..settings import get_settings
 from ..upstream.gateway import UpstreamGateway
 from . import admin, internal
@@ -51,7 +52,9 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         if uc is None:
             owned = UserCenterGateway(settings.uc_base_url, snapshot_ttl_s=settings.authz_ttl_s)
             _wire(app, owned)
-        upstream = UpstreamGateway(settings)
+        # 上游凭据、智能体 Key 原文交 KMS 加解密（kms.py）
+        kms = app.state.kms = kms_client(settings)
+        upstream = UpstreamGateway(settings, kms)
         app.state.upstream = upstream
         grant_secret = (
             settings.identity_grant_secret.get_secret_value()
@@ -70,6 +73,8 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
                 scope="instance",
                 every=settings.maintainer_tick_s,
             )
+        if settings.kms_rewrap_interval_s > 0:
+            jobs.register(KmsRewrap(kms), scope="instance", every=settings.kms_rewrap_interval_s)
         await endpoint.start()
         jobs.start()
         try:
@@ -78,6 +83,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
             await endpoint.stop()
             await jobs.stop()
             await upstream.aclose()
+            await kms.aclose()
             if owned is not None:
                 await owned.aclose()
 

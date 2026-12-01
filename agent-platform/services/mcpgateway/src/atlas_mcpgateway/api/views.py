@@ -35,7 +35,7 @@ def credential_out(svc: McpService) -> CredentialOut:
     return CredentialOut(
         type=str(data.pop("type", "none")),
         **{k: v for k, v in data.items() if k in CredentialOut.model_fields},
-        hint=hint(svc.credential_secret),
+        hint=hint(svc.credential_tail),
     )
 
 
@@ -209,7 +209,7 @@ def key_out(k: McpApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut
         client_code=k.client_code,
         name=k.name,
         subject_uid=k.subject_uid,
-        masked=mask(k.secret),
+        masked=mask(k.secret_tail),
         status=k.status,
         created_by=k.created_by,
         created_at=k.created_at,

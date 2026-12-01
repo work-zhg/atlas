@@ -8,15 +8,20 @@ HTTP 连接、OAuth2 Token、gRPC 连接和描述池在这里复用。
 
 ★ 租户填的上游地址不能指向平台内部：每次连接前按解析出来的 IP 检查（guard.py）。平台服务不查：
   地址是部署时平台自己写的（运维命令行登记），租户改不了。
+★ 上游凭据的保密值是 KMS 密文（mcp.upstream）：seal 加密要存库的，调上游之前 unseal 解开
+  （客户端库缓存 5 分钟）。解不开按上游不可用处理。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 import httpx
+from atlas_kmsclient import KmsClient, KmsError
 
+from ..kms import UPSTREAM_KEY, seal
 from ..settings import GatewaySettings
 from . import DiscoveryFailed, UpstreamUnavailable
 from .base import Upstream
@@ -31,7 +36,8 @@ __all__ = ["UpstreamGateway"]
 
 
 class UpstreamGateway:
-    def __init__(self, settings: GatewaySettings) -> None:
+    def __init__(self, settings: GatewaySettings, kms: KmsClient) -> None:
+        self.kms = kms
         # ★ 不设读超时：工具调用可能要很久（超时属于流量治理，单独设计）
         self.http = httpx.AsyncClient(
             timeout=httpx.Timeout(
@@ -54,6 +60,21 @@ class UpstreamGateway:
         await self.http.aclose()
         await self._grpc.aclose()
 
+    async def seal(self, secret: str) -> str:
+        """上游凭据的保密值 → 要存库的 KMS 密文。KMS 不可用、拒绝 → 503。"""
+        return await seal(self.kms, UPSTREAM_KEY, secret)
+
+    async def unseal(self, spec: UpstreamSpec) -> UpstreamSpec:
+        """凭据是 KMS 密文的，解开填进 secret。解不开抛 UpstreamUnavailable。"""
+        cred = spec.credential
+        if not cred.sealed:
+            return spec
+        try:
+            plain = (await self.kms.decrypt(cred.sealed)).get_secret_value()
+        except KmsError as exc:
+            raise UpstreamUnavailable(f"上游凭据取不到：{exc}") from exc
+        return replace(spec, credential=replace(cred, secret=plain, sealed=None))
+
     async def check_addresses(self, spec: UpstreamSpec) -> None:
         """登记、改连接、改凭据时：地址不能指向平台内部。不行抛 UpstreamBlocked。"""
         await self._check(spec)
@@ -67,6 +88,7 @@ class UpstreamGateway:
         try:
             if spec.kind != "grpc" or spec.descriptor is None:  # 上传了描述文件的 gRPC 不用连
                 await self._check(spec)
+            spec = await self.unseal(spec)
             return await self._upstream(spec).discover(spec, await self._auth(spec))
         except UpstreamUnavailable as exc:  # 地址不许连、换 OAuth2 Token 失败这类
             raise DiscoveryFailed(str(exc)) from exc
@@ -84,6 +106,7 @@ class UpstreamGateway:
         InvalidArguments（参数转不成请求）。
         """
         await self._check(spec)
+        spec = await self.unseal(spec)
         auth = await self._auth(spec)
         return await self._upstream(spec).call(spec, binding, arguments, auth, identity)
 

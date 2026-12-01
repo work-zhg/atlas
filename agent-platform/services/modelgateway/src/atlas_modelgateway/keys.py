@@ -6,7 +6,7 @@
                 管理员分配模型，不看授权。
                 新智能体的 Key 建时默认分配全部公有模型（那一刻的快照，
                 settings 可改成「等管理员分配」）。
-                原文加密保存（应用要取原文）；重置后旧的再保留 10 分钟（正在跑的会话不断）
+                原文交 KMS 加密保存（应用要取原文）；重置后旧的再保留 10 分钟（正在跑的会话不断）
     限额        月预算（元，软上限）、每分钟请求数、有效期，都可以不设
     有效模型    勾选的 ∩ 此刻允许的（用户 Key 还要看用户中心的授权、持有人是否在职）。网关只认它；
                 授权收回、模型删除、改成私有时重算，用户中心那边的变化由定期任务补（jobs.py）
@@ -30,10 +30,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import audit, notify
-from .crypto import CipherError, SecretCipher
+from .crypto import CipherError
 from .db.models import GwApiKey, GwModel
 from .db.types import uuid7
 from .errors import Forbidden, Invalid, NotFound
+from .kms import ModelSecrets
 from .perms import SubjectsCache
 from .registry import ModelRegistry
 from .shared.kernel import key_digest
@@ -72,12 +73,12 @@ class KeyService:
         session: AsyncSession,
         registry: ModelRegistry,
         subjects: SubjectsCache,
-        cipher: SecretCipher,
+        secrets: ModelSecrets,
     ) -> None:
         self.session = session
         self.registry = registry
         self.subjects = subjects
-        self.cipher = cipher
+        self.secrets = secrets
 
     # ── 查 ─────────────────────────────────────────────────────────────
 
@@ -142,16 +143,14 @@ class KeyService:
         jsonb = type_coerce(GwApiKey.models, postgresql.JSONB)
         return list(await self.session.scalars(select(GwApiKey).where(jsonb.contains([model]))))
 
-    def reveal(self, key: GwApiKey) -> str | None:
-        """客户端 Key 的原文（应用取 Key 时）。旧数据可能还是明文。"""
-        if key.key_type != "client" or not key.secret:
+    async def reveal(self, key: GwApiKey) -> str | None:
+        """客户端 Key 的原文（应用取 Key 时）。KMS 连不上 → 503。"""
+        if key.key_type != "client":
             return None
-        if not key.secret.startswith("v1:"):
-            return key.secret
         try:
-            return self.cipher.decrypt(key.secret)
+            return await self.secrets.client_key(key)
         except CipherError:
-            logger.error("客户端 Key %s 的原文解不开", key.uuid)
+            logger.error("客户端 Key %s 的原文（旧列）解不开", key.uuid)
             return None
 
     # ── 能选什么、此刻能用什么 ─────────────────────────────────────────
@@ -224,7 +223,7 @@ class KeyService:
         )
         key.models = await self._validate_models(key, models)
         self._apply_limits(key, limits or KeyLimits())
-        secret = self._issue(key, keep_original=False)
+        secret = await self._issue(key, keep_original=False)
         self.session.add(key)
         await self.session.flush()
         await self.refresh(key)
@@ -286,7 +285,7 @@ class KeyService:
             )
             if key.models:
                 key.status = "active"
-                self._issue(key, keep_original=True)
+                await self._issue(key, keep_original=True)
         self.session.add(key)
         try:
             async with self.session.begin_nested():
@@ -324,7 +323,7 @@ class KeyService:
         key.models = await self._validate_models(key, models)
         secret: str | None = None
         if key.status == "pending" and key.models:
-            secret = self._issue(key, keep_original=True)
+            secret = await self._issue(key, keep_original=True)
             key.status = "active"
         await self.refresh(key)
         audit.record(
@@ -372,7 +371,7 @@ class KeyService:
         evict = _digests_of(key)
         if key.key_type == "client" and key.secret_digest:
             key.prev_digest, key.prev_until = key.secret_digest, datetime.now(UTC) + RESET_GRACE
-        secret = self._issue(key, keep_original=key.key_type == "client")
+        secret = await self._issue(key, keep_original=key.key_type == "client")
         evict.extend(_digests_of(key))
         audit.record(self.session, actor=actor, action="key.reset", target=_target(key))
         notify.mark(
@@ -440,12 +439,13 @@ class KeyService:
 
     # ── 小步骤 ─────────────────────────────────────────────────────────
 
-    def _issue(self, key: GwApiKey, *, keep_original: bool) -> str:
-        """生成原文：存摘要和末 4 位；客户端 Key 还加密存原文（应用要取）。"""
+    async def _issue(self, key: GwApiKey, *, keep_original: bool) -> str:
+        """生成原文：存摘要和末 4 位；客户端 Key 还交 KMS 加密存原文（应用要取）。"""
         secret = _new_secret()
         key.secret_digest = key_digest(secret)
         key.secret_tail = secret[-4:]
-        key.secret = self.cipher.encrypt(secret) if keep_original else None
+        key.secret_kms = await self.secrets.seal_client_key(secret) if keep_original else None
+        key.secret = None
         key.rotated_at = datetime.now(UTC)
         return secret
 

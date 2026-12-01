@@ -7,6 +7,7 @@
   网关经真实的网络调它们。
 ★ 网关本身经 ASGITransport 跑在测试的 event loop 里（库连接绑定 event loop）。
 ★ Trace 用内存导出器：断言 Span 和网关加的属性。
+★ KMS 是客户端库的 LocalKms（进程内）：不连 KMS，也不会读到 .env 里的真地址。
 """
 
 from __future__ import annotations
@@ -18,10 +19,14 @@ from typing import Any
 
 import httpx
 import pytest
+from atlas_kmsclient import KmsClient, LocalKms
 from fake_upstreams import FakeGrpc, FakeMcp, FakeRest, http_upstreams, serve_in_thread
 from gateway_testkit import OPS_KEY, TEST_TENANT, USERS_ELSEWHERE, FakePermissions
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
+
+#: 进程内的 KMS：材料全程共用，明文缓存每个 KmsClient 一份
+LOCAL_KMS = LocalKms()
 
 TEST_DB = "atlas_mcpgateway_test"
 _ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
@@ -79,6 +84,9 @@ def _environment() -> Iterator[str]:
             # 上游替身都在本机：放开回环（默认不许连内部地址，见 upstream/guard.py）
             "ATLAS_MCPGW_UPSTREAM_ALLOW_CIDRS": '["127.0.0.0/8", "::1/128"]',
             "ATLAS_MCPGW_OPS_API_KEY": OPS_KEY,
+            # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
+            "ATLAS_MCPGW_KMS_URL": "http://kms.invalid",
+            "ATLAS_MCPGW_KMS_REWRAP_INTERVAL_S": "0",
         }
         saved = {k: os.environ.get(k) for k in overrides}
         os.environ.update(overrides)
@@ -127,6 +135,21 @@ async def _clean_tables() -> AsyncIterator[None]:
     await get_engine().dispose()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _local_kms(monkeypatch: pytest.MonkeyPatch) -> LocalKms:
+    """服务、命令行连的 KMS 都换成 LOCAL_KMS（每次连一个新 KmsClient：缓存不串）。"""
+    from atlas_mcpgateway import __main__ as cli
+    from atlas_mcpgateway import kms
+    from atlas_mcpgateway.api import app as app_mod
+
+    def connect(settings: Any) -> KmsClient:
+        return KmsClient(LOCAL_KMS)
+
+    for module in (kms, cli, app_mod):
+        monkeypatch.setattr(module, "kms_client", connect)
+    return LOCAL_KMS
 
 
 @pytest.fixture

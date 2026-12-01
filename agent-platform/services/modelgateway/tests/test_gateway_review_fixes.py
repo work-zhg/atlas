@@ -17,6 +17,7 @@ from typing import Any
 import httpcore
 import httpx
 import pytest
+from atlas_kmsclient import KmsClient
 from atlas_modelgateway import notify
 from atlas_modelgateway.accounts import AccountInput, AccountService
 from atlas_modelgateway.crypto import SecretCipher
@@ -27,6 +28,7 @@ from atlas_modelgateway.gateway.app import build_runtime, create_gateway_app
 from atlas_modelgateway.gateway.config import ConfigSnapshot
 from atlas_modelgateway.gateway.format.codecs import AnthropicCodec, OutContext
 from atlas_modelgateway.gateway.metering import CallRecord, CostCalculator, RecordQueue
+from atlas_modelgateway.kms import ModelSecrets
 from atlas_modelgateway.provider import ProviderCatalog
 from atlas_modelgateway.settings import get_settings
 from atlas_modelgateway.shared.health import RouteHealth
@@ -39,7 +41,7 @@ from atlas_modelgateway.shared.kernel import (
 from atlas_modelgateway.shared.sync import VersionWatch
 from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamError, _GuardedBackend
 from atlas_tenancy import TenantScope
-from conftest import SECRET_KEY
+from conftest import LOCAL_KMS, SECRET_KEY
 from gw_testkit import (
     TENANT_A,
     TENANT_B,
@@ -49,6 +51,11 @@ from gw_testkit import (
     seed,
 )
 from sqlalchemy import select, update
+
+
+def _secrets() -> ModelSecrets:
+    return ModelSecrets(KmsClient(LOCAL_KMS), SecretCipher([SECRET_KEY]))
+
 
 # ── 1. SSRF DNS 重绑定 IP 绑定与代理模式检查 ─────────────────────────────
 
@@ -186,7 +193,7 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
         await seed(TENANT_B, routes=[RouteSpec("b.test")])
 
         watch = VersionWatch(redis, check_s=0.0)
-        snap = ConfigSnapshot(get_sessionmaker(), SecretCipher([SECRET_KEY]), watch)
+        snap = ConfigSnapshot(get_sessionmaker(), _secrets(), watch)
 
         cfg_a1 = await snap.tenant(TENANT_A)
         cfg_b1 = await snap.tenant(TENANT_B)
@@ -653,7 +660,7 @@ async def test_account_probe_handles_no_list_models_and_embedding_routes() -> No
             async with get_sessionmaker()() as session:
                 svc = AccountService(
                     session,
-                    cipher=SecretCipher([SECRET_KEY]),
+                    secrets=_secrets(),
                     catalog=ProviderCatalog(),
                     guard=AddressGuard(enabled=False),
                     health=RouteHealth(None),

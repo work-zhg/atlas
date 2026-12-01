@@ -150,8 +150,15 @@ async def gateway(
 ) -> AsyncIterator[tuple[Any, FakePermissions, httpx.AsyncClient]]:
     """进程内的 MCP 网关（空库）。→ (app, 用户中心替身, 管理接口的客户端)。"""
     import httpx2
+    from atlas_kmsclient import KmsClient
+    from atlas_mcpgateway.api import app as gateway_app
     from atlas_mcpgateway.api.app import create_app
     from atlas_mcpgateway.db.session import get_engine, get_sessionmaker
+
+    from tests.conftest import LOCAL_KMS
+
+    # 网关的上游凭据、智能体 Key 原文交 KMS：换成进程内的 LocalKms，不连 KMS
+    monkeypatch.setattr(gateway_app, "kms_client", lambda settings: KmsClient(LOCAL_KMS))
 
     async with get_sessionmaker()() as session:
         await session.execute(

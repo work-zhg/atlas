@@ -170,10 +170,13 @@ class ServiceCatalog:
     ) -> Preview:
         """登记前、重新导入时给管理员看：能转换成哪些工具。不写库。"""
         conn = validate_connection(kind, connection)
+        sealed = None
         if previous is not None and not secret:
-            secret = previous.credential_secret
+            # 沿用原来的保密值：KMS 密文由上游接入在发现前解开；迁移期间可能还在旧列
+            sealed = previous.credential_secret_kms
+            secret = None if sealed else previous.credential_secret
         cred = UpstreamCredential.validate(
-            kind, credential, secret, previous=previous.credential if previous else None
+            kind, credential, secret or sealed, previous=previous.credential if previous else None
         )
         if kind == "grpc" and conn["discovery"] == "descriptor" and descriptor is None:
             if previous is not None and previous.descriptor is not None:
@@ -181,7 +184,11 @@ class ServiceCatalog:
             else:
                 raise Invalid("请上传描述文件（FileDescriptorSet）")
         spec = UpstreamSpec(
-            kind, conn, UpstreamCredential.of(cred, secret), descriptor, platform=self.platform
+            kind,
+            conn,
+            UpstreamCredential.of(cred, secret, sealed=sealed),
+            descriptor,
+            platform=self.platform,
         )
         await self._check_addresses(spec)
         try:
@@ -252,7 +259,8 @@ class ServiceCatalog:
             visibility=visibility,
             connection=conn,
             credential=cred,
-            credential_secret=secret or None,
+            credential_secret_kms=await self.upstream.seal(secret) if secret else None,
+            credential_tail=secret[-4:] if secret else "",
             descriptor=preview.found.descriptor,
             pass_identity=pass_identity,
             status="enabled",
@@ -397,9 +405,11 @@ class ServiceCatalog:
             )
         )
         if secret:
-            row.credential_secret = secret
+            row.credential_secret_kms = await self.upstream.seal(secret)
+            row.credential_tail, row.credential_secret = secret[-4:], None
         elif cred["type"] == "none":
-            row.credential_secret = None
+            row.credential_secret_kms = row.credential_secret = None
+            row.credential_tail = ""
         row.credential, row.updated_by = cred, actor
         self._audit(actor=actor, action="service.credential", target=name, type=cred["type"])
         return row

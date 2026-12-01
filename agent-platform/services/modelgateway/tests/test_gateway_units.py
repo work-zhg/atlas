@@ -34,6 +34,7 @@ from atlas_modelgateway.gateway.routing import (
     StickyPlacement,
 )
 from atlas_modelgateway.provider import ProviderCatalog, join_url
+from atlas_modelgateway.shared.kernel import PlainSecret
 
 CATALOG = ProviderCatalog()
 
@@ -43,7 +44,7 @@ def _route(provider: str = "anthropic", upstream: str = "claude-opus-5", **kw) -
         uuid=kw.pop("account_uuid", uuid.uuid4()),
         provider=provider,
         endpoints=kw.pop("endpoints", {Format.ANTHROPIC: "https://api.example.com"}),
-        secret="sk-test",
+        secret=PlainSecret("sk-test"),
     )
     return Route(uuid=uuid.uuid4(), model="m", account=account, upstream_model=upstream, **kw)
 

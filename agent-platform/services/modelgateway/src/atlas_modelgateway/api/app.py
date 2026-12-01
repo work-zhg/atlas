@@ -20,11 +20,11 @@ from fastapi.responses import JSONResponse
 
 from .. import notify
 from ..auth import IdentityHeadersMiddleware
-from ..crypto import SecretCipher
 from ..db.models import Base, GwAccount, GwApiKey, GwAudit, GwModel, GwModelCall, GwRoute
 from ..db.session import get_sessionmaker
 from ..errors import GatewayError
-from ..jobs import AccountCheck, CallRetention, KeyRefresh
+from ..jobs import AccountCheck, CallRetention, KeyRefresh, KmsRewrap
+from ..kms import ModelSecrets
 from ..perms import Permissions, SubjectsCache, UCPermissions
 from ..provider import ProviderCatalog
 from ..settings import get_settings
@@ -77,7 +77,7 @@ def create_app(
             jobs.register(
                 AccountCheck(
                     sm,
-                    cipher=app.state.cipher,
+                    secrets=app.state.secrets,
                     catalog=app.state.catalog,
                     guard=guard,
                     health=health,
@@ -89,7 +89,7 @@ def create_app(
             )
         if settings.key_refresh_interval_s > 0:
             jobs.register(
-                KeyRefresh(sm, app.state.perms, app.state.subjects, app.state.cipher, redis=state),
+                KeyRefresh(sm, app.state.perms, app.state.subjects, app.state.secrets, redis=state),
                 scope="instance",
                 every=settings.key_refresh_interval_s,
             )
@@ -98,12 +98,19 @@ def create_app(
                 scope="instance",
                 every=86_400,
             )
+        if settings.kms_rewrap_interval_s > 0:
+            jobs.register(
+                KmsRewrap(sm, app.state.secrets, redis=state),
+                scope="instance",
+                every=settings.kms_rewrap_interval_s,
+            )
         jobs.start()
         try:
             yield
         finally:
             await jobs.stop()
             await client.aclose()
+            await app.state.secrets.aclose()
             notify.use_redis(None)
             if owned_perms is not None:
                 await owned_perms.aclose()
@@ -115,7 +122,8 @@ def create_app(
     app = FastAPI(title="Model Platform", version="1.0.0", lifespan=lifespan)
     app.state.jobs = jobs
     app.state.catalog = ProviderCatalog()
-    app.state.cipher = SecretCipher(settings.master_keys())
+    # 账号密钥、客户端 Key 原文交 KMS 加解密；调用方 = 本服务的应用编码（model-gateway）
+    app.state.secrets = ModelSecrets.connect(settings, caller=settings.uc_app_code)
     app.state.guard = AddressGuard(settings.upstream_allow_cidrs)
     if perms is not None:
         _wire_perms(app, perms)

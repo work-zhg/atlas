@@ -1,0 +1,96 @@
+# 密钥管理服务 KMS（c4-model/kms/design-kms.html）：替各应用加密、解密要取回原文的机密，密文留在应用自己的库里。
+# 前端是 51-kms-web.yaml。
+#
+# ★ 库是宿主 Postgres 上的独立 database atlas_kms（服务器部署由 deploy/server/deploy.sh 建）：只有包过的材料、
+#   密钥上的调用方和审计，没有明文。
+# ★ 根密钥是 Secret atlas-kms-root（apply.sh 建：沿用已有的，没有才生成 r1），以只读文件挂在 /var/run/kms，
+#   只有 KMS 的 Pod 挂；不放环境变量。文件里一把都没有时 KMS 起不来。
+#   ★ 丢了它，KMS 库里的材料全部解不开 = 所有应用存的密文都找不回来：部署后把 Secret 离线备份一份。
+#   换根：python -m atlas_kms root new r2 生成一行加到 Secret 的 root_keys 最前面 → 滚动重启 → kms-ui「根密钥」
+#   页重新包材料（或 kubectl exec … python -m atlas_kms root rewrap）→ 旧的包着 0 份后从 Secret 去掉、再滚动重启。
+# ★ 两个副本：无状态，每个请求查库取授权和版本状态，只把解开的材料缓存在内存；定时任务（到期轮换、到期销毁、
+#   审计清理）每个副本都跑，靠行锁和条件更新只做一次。
+# ★ ClusterIP：加解密接口（/v1/encrypt、/v1/decrypt、/v1/rewrap、/v1/data-keys）只在集群内，应用按
+#   http://atlas-kms.atlas-system.svc.cluster.local:8110 调，X-Caller-App 写自己的编码；API 网关只登记管理路径
+#   （/kms/v1/me、/kms/v1/keys…、/kms/v1/audit…、/kms/v1/root…，infra-platform/gateway/routes.yaml）。
+# ★ 管理员：kms 在用户中心是「仅系统租户」的应用，录入方法见 kms/services/kms/README.md「用户中心登记」。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-kms
+  namespace: atlas-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: atlas-kms}
+  template:
+    metadata:
+      labels: {app: atlas-kms}
+    spec:
+      # ★ 不碰 K8s：默认 SA，也不挂它的令牌。Service 名 atlas-kms 会注入 ATLAS_KMS_PORT 等遗留变量，
+      #   撞 ATLAS_KMS_ 前缀（端口改用 ATLAS_KMS_HTTP_PORT 也是因为这个）：关掉
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      initContainers:
+        # 两个副本第一次同时起时可能撞迁移：失败的那个 initContainer 重跑一次就是最新的了
+        - name: migrate
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_kms", "migrate"]
+          env:
+            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
+      containers:
+        - name: kms
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_kms", "serve"]
+          ports: [{containerPort: 8110, name: http}]
+          env:
+            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
+            - {name: ATLAS_KMS_ROOT_KEYS_FILE, value: /var/run/kms/root-keys}
+            - {name: ATLAS_KMS_ROOT_KEYS_SOURCE, value: "K8s Secret atlas-kms-root"}
+            # 管理员的授权快照（开放接口，内网请求头）
+            - {name: ATLAS_KMS_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
+            # 前端与后端同源（都经 API 网关），不需要 CORS
+            - {name: ATLAS_KMS_CORS_ORIGINS, value: "[]"}
+          volumeMounts:
+            - {name: root-keys, mountPath: /var/run/kms, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /health, port: 8110}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+      volumes:
+        - name: root-keys
+          secret:
+            secretName: atlas-kms-root
+            defaultMode: 0400
+            items: [{key: root_keys, path: root-keys}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-kms
+  namespace: atlas-system
+spec:
+  type: ClusterIP
+  selector: {app: atlas-kms}
+  ports: [{port: 8110, targetPort: 8110}]
+---
+# 内部 Ingress：API 网关把 /kms/… 去掉前缀后发到这里，Host = kms.internal.techstz.com。
+# ★ 网关只登记了管理路径；加解密路径经网关进不来（就算进来，X-Caller-App 是 gateway 也会被拒）
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-kms
+  namespace: atlas-system
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kms.internal.techstz.com
+      http:
+        paths:
+          - {path: /v1/me, pathType: Exact, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
+          - {path: /v1/keys, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
+          - {path: /v1/audit, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
+          - {path: /v1/root, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}

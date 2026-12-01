@@ -5,6 +5,7 @@
 实例        OpenSandboxRuntime 对着假 OpenSandbox 和真数据库：先登记再建、同一 uuid 只建一次、
             崩在「建好」和「回填」之间按标签找回、建失败清理、刷新状态只在变化时记事件、
             destroy 必须带原因、对账删掉没有登记的实例（存量沙箱也在其中）
+令牌        交 KMS 加密存、用时才解、迁移命令搬旧列、轮换后换新
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from atlas_agent.config import get_settings
 from atlas_agent.db.models import SandboxEvent, SandboxInstance, SandboxTemplate
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.ids import uuid7
+from atlas_agent.kms import SANDBOX_TOKEN_KEY, migrate_sandbox_tokens, rewrap_sandbox_tokens
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.base.lifecycle.kube import KubeApi
 from atlas_agent.sandbox.base.lifecycle.runtime import (
@@ -42,10 +44,12 @@ from atlas_agent.sandbox.base.lifecycle.templates import (
     TemplateRejected,
 )
 from atlas_agent.sandbox.base.network.policy import NetworkPolicy, policy_json
+from atlas_kmsclient import KmsClient
 from atlas_tenancy import SystemReason, TenantScope
 from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
+from tests.conftest import LOCAL_KMS
 from tests.fake_uc import TEST_TENANT
 from tests.opensandbox_fake import LIFECYCLE_URL, FakeOpenSandbox
 
@@ -516,8 +520,8 @@ async def test_reconcile_adopts_a_registration_whose_sandbox_was_built(
                 lost,
                 template_uuid=template.template_uuid,
                 template_version=3,
-                access_token=SecretStr("a"),
-                service_token=None,
+                access_token_kms="kms:v1:atlas.sandbox-token:1:never-used",
+                service_token_kms=None,
             )
         )
         await session.commit()
@@ -541,3 +545,119 @@ async def test_purge_history_drops_old_events_only(
     assert len(await rt.history(sid)) == 2
     assert await rt.purge_history(datetime.now(UTC) + timedelta(seconds=1)) >= 2
     assert await rt.history(sid) == []
+
+
+# ──────────────────────────────────────────────── 令牌交 KMS（design-kms.html 接入 3、4）
+# KMS 是 conftest 里的 LOCAL_KMS：登记时加密、用时才解、迁移命令搬旧列、轮换后换新
+
+
+async def _token_row(sandbox_uuid: UUID) -> SandboxInstance:
+    async with get_sessionmaker()() as session:
+        row = await session.scalar(
+            select(SandboxInstance).where(SandboxInstance.sandbox_uuid == sandbox_uuid)
+        )
+        assert row is not None
+        return row
+
+
+async def _kms_plain(ciphertext: str | None) -> str:
+    assert ciphertext
+    return (await KmsClient(LOCAL_KMS).decrypt(ciphertext)).get_secret_value()
+
+
+def _kms_version(ciphertext: str | None) -> int:
+    """kms:v1:<编码>:<版本>:<正文>"""
+    assert ciphertext
+    return int(ciphertext.split(":")[3])
+
+
+async def test_tokens_are_sealed_and_revealed_when_used(
+    fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
+) -> None:
+    rt = _runtime(fake, redis, template)
+    sid = uuid7()
+    await rt.launch(sid, _spec(template.code, service_token_env="BRIDGE_TOKEN"))
+    [sb] = fake.created
+
+    row = await _token_row(sid)
+    # 登记里只有 KMS 密文
+    prefix = f"kms:v1:{SANDBOX_TOKEN_KEY}:"
+    assert row.access_token_kms and row.access_token_kms.startswith(prefix)
+    assert row.service_token_kms and row.service_token_kms.startswith(prefix)
+    assert row.legacy_access_token is None and row.legacy_service_token is None
+    # 建沙箱、取令牌时解开：和 OpenSandbox 拿到的一致
+    assert await _kms_plain(row.access_token_kms) == sb.token
+    service = await rt.service_token(sid)
+    assert service is not None and service.get_secret_value() == sb.spec["env"]["BRIDGE_TOKEN"]
+    assert (await rt.access(sid)).token.get_secret_value() == sb.token
+
+
+async def test_kms_denied_fails_the_access(
+    fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
+) -> None:
+    # 这个测试单独用一个版本：停用它不影响别的测试
+    version = LOCAL_KMS.rotate(SANDBOX_TOKEN_KEY)
+    sid = uuid7()
+    await _runtime(fake, redis, template).launch(sid, _spec(template.code))
+    LOCAL_KMS.disable(SANDBOX_TOKEN_KEY, version)
+    try:
+        # 新的运行时：缓存里还没有解过的
+        with pytest.raises(LifecycleError, match="沙箱令牌取不到"):
+            await _runtime(fake, redis, template, kms=KmsClient(LOCAL_KMS)).access(sid)
+    finally:
+        LOCAL_KMS.enable(SANDBOX_TOKEN_KEY, version)
+
+
+async def test_kms_migrate_moves_legacy_columns(
+    fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
+) -> None:
+    rt = _runtime(fake, redis, template)
+    sid = uuid7()
+    await rt.launch(sid, _spec(template.code, service_token_env="BRIDGE_TOKEN"))
+    [sb] = fake.created
+    bridge = sb.spec["env"]["BRIDGE_TOKEN"]
+    # 回到迁移前：两个令牌都是旧列里的明文
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            update(SandboxInstance)
+            .where(SandboxInstance.sandbox_uuid == sid)
+            .values(
+                access_token_kms=None,
+                service_token_kms=None,
+                _access_token=sb.token,
+                _service_token=bridge,
+            )
+        )
+        await session.commit()
+
+    # 新代码在新列为空时读旧列：先发版、后跑命令，沙箱照常用
+    assert (await rt.access(sid)).token.get_secret_value() == sb.token
+
+    kms = KmsClient(LOCAL_KMS)
+    assert await migrate_sandbox_tokens(kms, get_sessionmaker()) == (1, 0)
+    assert await migrate_sandbox_tokens(kms, get_sessionmaker()) == (0, 0)  # 可以重复跑
+    row = await _token_row(sid)
+    assert await _kms_plain(row.access_token_kms) == sb.token
+    assert await _kms_plain(row.service_token_kms) == bridge
+    assert row.legacy_access_token is not None  # 旧列先留着，下个版本删
+    assert (await rt.access(sid)).token.get_secret_value() == sb.token
+    service = await rt.service_token(sid)
+    assert service is not None and service.get_secret_value() == bridge
+
+
+async def test_rewrap_moves_to_primary_version(
+    fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
+) -> None:
+    sid = uuid7()
+    await _runtime(fake, redis, template).launch(
+        sid, _spec(template.code, service_token_env="BRIDGE_TOKEN")
+    )
+    [sb] = fake.created
+    version = LOCAL_KMS.rotate(SANDBOX_TOKEN_KEY)
+
+    assert await rewrap_sandbox_tokens(KmsClient(LOCAL_KMS), get_sessionmaker()) >= 2
+
+    row = await _token_row(sid)
+    assert _kms_version(row.access_token_kms) == version
+    assert _kms_version(row.service_token_kms) == version
+    assert await _kms_plain(row.access_token_kms) == sb.token

@@ -8,7 +8,8 @@ Pub/Sub 广播即时失效。
                  Key 版本变化或收到停用/删除/重置广播时立即驱逐并单飞回源，绝不放行已吊销的 Key
     租户的配置   进入这个租户，加载它的模型、线路、账号；租户 A 改配置只刷新 A，别的租户不重拉解密
 ★ 平台库暂时不可用时，用内存里最后一份继续服务；新改的配置等恢复后才生效。
-★ 账号密钥只在加载时解密，明文只在内存里。
+★ 快照里只有账号密钥的 KMS 密文，转发时才经客户端库解密（缓存 5 分钟，kms.py）：KMS 上停用版本、
+  去掉调用方 llm，最多晚 5 分钟生效，不用等配置变化。
 """
 
 from __future__ import annotations
@@ -29,9 +30,20 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..crypto import CipherError, SecretCipher
+from ..crypto import CipherError
 from ..db.models import GwAccount, GwApiKey, GwModel, GwRoute
-from ..shared.kernel import AccountRef, Egress, Format, ModelCaps, ModelKind, Price, Route
+from ..kms import ModelSecrets
+from ..shared.kernel import (
+    AccountRef,
+    Egress,
+    Format,
+    ModelCaps,
+    ModelKind,
+    PlainSecret,
+    Price,
+    Route,
+    Secret,
+)
 from ..shared.sync import (
     CONFIG_INVALIDATE_CHANNEL,
     VERSION_KEY,
@@ -97,7 +109,7 @@ class ConfigSnapshot:
     def __init__(
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
-        cipher: SecretCipher,
+        secrets: ModelSecrets,
         watch: VersionWatch,
         *,
         pubsub: PubSubHub | None = None,
@@ -105,7 +117,7 @@ class ConfigSnapshot:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sm = sessionmaker
-        self._cipher = cipher
+        self._secrets = secrets
         self._watch = watch
         self._pubsub = pubsub
         self._negative_ttl = negative_ttl_s
@@ -311,13 +323,13 @@ class ConfigSnapshot:
         return TenantConfig(tenant_uuid, version, entries)
 
     def _account(self, row: GwAccount) -> AccountRef:
-        secret, enabled = "", row.enabled
-        if row.secret_cipher:
-            try:
-                secret = self._cipher.decrypt(row.secret_cipher)
-            except CipherError:
-                logger.error("账号 %s（%s）的密钥解不开，先不用它", row.name, row.uuid)
-                enabled = False
+        secret: Secret = PlainSecret("")
+        enabled = row.enabled
+        try:
+            secret = self._secrets.account(row)
+        except CipherError:
+            logger.error("账号 %s（%s）的密钥（旧列）解不开，先不用它", row.name, row.uuid)
+            enabled = False
         known = {f.value for f in Format}
         endpoints = {Format(k): v for k, v in (row.endpoints or {}).items() if v and k in known}
         return AccountRef(

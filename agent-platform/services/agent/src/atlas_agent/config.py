@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     uc_app_code: str = "atlas"
     #: 授权快照（操作码 / 菜单 / 账号状态）的进程内缓存
     authz_snapshot_ttl_s: float = 300.0
+    #: 密钥管理服务 KMS（c4-model/kms/design-kms.html 接入 4）：沙箱的 execd、bridge 令牌交它加解密
+    #: （密钥 atlas.sandbox-token，调用方 = uc_app_code）。只在集群内
+    kms_url: str = "http://127.0.0.1:8110"
+    #: 维护者多久把旧版本加密的令牌换新一次（KMS 每年轮换）；0 = 不做
+    kms_rewrap_interval_s: float = 86_400.0
     #: 运营接口（/ops/v1，c4-model/agent/code-ops.html）的签名密钥，和运营中心里登记 Atlas 时的
     #: 一致。空 = 运营接口没启用（一律 403）：租户份额、沙箱模板、系统参数都改不了
     ops_api_key: SecretStr | None = None

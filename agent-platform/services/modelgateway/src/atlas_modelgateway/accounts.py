@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -27,12 +27,19 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import audit, notify
-from .crypto import SecretCipher
 from .db.models import GwAccount, GwModel, GwRoute
 from .errors import Conflict, Invalid, NotFound
+from .kms import ModelSecrets
 from .provider import Op, ProviderCatalog
 from .shared.health import IssueRecord, RouteHealth
-from .shared.kernel import AccountRef, Egress, Format, ModelKind
+from .shared.kernel import (
+    AccountRef,
+    Egress,
+    Format,
+    ModelKind,
+    PlainSecret,
+    SecretUnavailable,
+)
 from .shared.presets import PresetRules
 from .shared.upstream import AddressGuard, UpstreamClient, UpstreamError
 
@@ -87,13 +94,13 @@ class AccountService:
         self,
         session: AsyncSession,
         *,
-        cipher: SecretCipher,
+        secrets: ModelSecrets,
         catalog: ProviderCatalog,
         guard: AddressGuard,
         health: RouteHealth,
     ) -> None:
         self.session = session
-        self.cipher = cipher
+        self.secrets = secrets
         self.catalog = catalog
         self.guard = guard
         self.health = health
@@ -139,15 +146,13 @@ class AccountService:
         return out
 
     def ref(self, row: GwAccount, *, secret: str | None = None) -> AccountRef:
-        """发请求要用的样子（解密密钥）。secret 不为 None 时用它（保存前测试连接）。"""
-        if secret is None:
-            secret = self.cipher.decrypt(row.secret_cipher) if row.secret_cipher else ""
+        """发请求要用的样子（密钥用到时才解）。secret 不为 None 时用它（保存前测试连接）。"""
         known = {f.value for f in Format}
         return AccountRef(
             uuid=row.uuid,
             provider=row.provider,
             endpoints={Format(k): v for k, v in (row.endpoints or {}).items() if v and k in known},
-            secret=secret,
+            secret=PlainSecret(secret) if secret is not None else self.secrets.account(row),
             egress=Egress(row.egress),
             first_content_timeout_s=float(row.first_content_timeout_s)
             if row.first_content_timeout_s
@@ -196,7 +201,7 @@ class AccountService:
             created_by=actor,
             updated_by=actor,
         )
-        self._set_secret(row, data.secret or "")
+        await self._set_secret(row, data.secret or "")
         self.session.add(row)
         await self.session.flush()
         audit.record(
@@ -224,7 +229,7 @@ class AccountService:
         row.enabled = data.enabled
         row.updated_by = actor
         if data.secret is not None:
-            self._set_secret(row, data.secret)
+            await self._set_secret(row, data.secret)
         audit.record(
             self.session,
             actor=actor,
@@ -264,9 +269,10 @@ class AccountService:
         await self.session.flush()
         notify.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
 
-    def _set_secret(self, row: GwAccount, secret: str) -> None:
+    async def _set_secret(self, row: GwAccount, secret: str) -> None:
         secret = secret.strip()
-        row.secret_cipher = self.cipher.encrypt(secret) if secret else None
+        row.secret_kms = await self.secrets.seal_account(secret) if secret else None
+        row.secret_cipher = None
         row.secret_tail = secret[-4:] if secret else ""
 
     async def _ensure_name_free(self, name: str) -> None:
@@ -300,7 +306,11 @@ class AccountService:
         upstream_model: str | None = None,
         model_kind: ModelKind | None = None,
     ) -> ProbeResult:
-        """连通 → 拉模型列表（验证密钥）→ 按模型类型发最小探测请求 → 余额（能查的话）。"""
+        """取密钥 → 连通 → 拉模型列表（验证密钥）→ 按模型类型发最小探测请求 → 余额（能查的话）。"""
+        try:
+            ref = replace(ref, secret=PlainSecret(await ref.secret.reveal()))
+        except SecretUnavailable as exc:
+            return ProbeResult(ok=False, steps=[ProbeStep("取密钥", False, str(exc))])
         dialect = self.catalog.dialect(ref.provider)
         result = ProbeResult(ok=True)
         http = client.client(ref.egress)
@@ -385,7 +395,8 @@ class AccountService:
                             "generationConfig": {"maxOutputTokens": 1},
                         },
                     )
-        headers = {"content-type": "application/json", **dialect.auth(fmt, ref.secret)}
+        secret = await ref.secret.reveal()
+        headers = {"content-type": "application/json", **dialect.auth(fmt, secret)}
         if fmt is Format.ANTHROPIC:
             headers.setdefault("anthropic-version", "2023-06-01")
         try:

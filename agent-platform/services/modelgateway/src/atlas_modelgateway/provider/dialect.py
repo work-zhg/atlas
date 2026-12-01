@@ -266,9 +266,8 @@ class StandardDialect:
         """余额（各家币种不同，原样给出）。None = 这家不支持查余额。"""
         if not (self.spec.balance_url and self.spec.balance_path):
             return None
-        resp = await client.get(
-            self.spec.balance_url, headers=self.auth(Format.OPENAI, account.secret)
-        )
+        secret = await account.secret.reveal()
+        resp = await client.get(self.spec.balance_url, headers=self.auth(Format.OPENAI, secret))
         resp.raise_for_status()
         value = _dig(resp.json(), self.spec.balance_path)
         try:
@@ -282,8 +281,9 @@ class StandardDialect:
         fmt = next((f for f in self.spec.formats if account.endpoints.get(f)), None)
         if fmt is None:
             return None
+        secret = await account.secret.reveal()
         resp = await client.get(
-            self.url(fmt, account.endpoints[fmt], Op.MODELS), headers=self.auth(fmt, account.secret)
+            self.url(fmt, account.endpoints[fmt], Op.MODELS), headers=self.auth(fmt, secret)
         )
         resp.raise_for_status()
         data = resp.json()

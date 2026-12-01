@@ -9,10 +9,12 @@
 # ★ 库是宿主 Postgres 上的独立 database atlas_modelgateway（服务器部署由 deploy/server/deploy.sh 建）。
 # ★ Redis 5 号库：几个网关实例共用的线路冷却、账号异常、每分钟次数、当月花费、配置版本号。
 #   连不上时网关退回只记在进程里，调用不受影响。
+# ★ 账号密钥、客户端 Key 原文交 KMS 加解密（c4-model/kms/design-kms.html 接入 4）：密钥 model.account、
+#   model.client-key 由 apply.sh 按 kms-keys.json 建好。管理平台的调用方是 model-gateway（加密、解密、换新），
+#   网关是 llm（只解 model.account）。KMS 连不上时网关继续用 5 分钟内解过的，没解过的账号这次调用失败。
 # ★ Secret atlas-modelgw-creds（apply.sh 建）：
-#     secret_keys   账号密钥的主密钥（逗号分隔，第一把加密）。管理平台加密、网关解密。
-#                   ★ 设了就不能删：删了库里已存的账号密钥就解不开了；轮换是在前面加一把新的
-#                   （python -m atlas_modelgateway encrypt-secrets 用新的重新加密），旧的留着
+#     secret_keys   旧的本地信封加密主密钥：只用来读还没搬到 KMS 的旧列（apply.sh 最后跑 kms-migrate）。
+#                   ★ 下个版本删旧列之前不能删它
 #     egress_proxy  海外供应商的出网代理
 # ★ 运营接口（/ops/v1）的签名密钥在 Secret atlas-ops-keys 的 modelgateway（apply.sh 建，运营中心持有同一把）
 # ★ 迁移 m0004 把已有数据归到原平台租户：ConfigMap atlas-tenancy 的 backfill_uuid（apply.sh 按 .env 的
@@ -53,6 +55,7 @@ spec:
             - {name: ATLAS_MODELGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_modelgateway"}
             - {name: ATLAS_MODELGW_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             - {name: ATLAS_MODELGW_REDIS_URL, value: "redis://__HOST_IP__:6380/5"}
+            - {name: ATLAS_MODELGW_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             # 页面上的调用示例：同一个域名的 /llm（API 网关转给模型网关）
             - {name: ATLAS_MODELGW_GATEWAY_PUBLIC_URL, value: "__PUBLIC_ORIGIN__/llm"}
             - name: ATLAS_MODELGW_SECRET_KEYS
@@ -113,6 +116,8 @@ spec:
           env:
             - {name: ATLAS_MODELGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_modelgateway"}
             - {name: ATLAS_MODELGW_REDIS_URL, value: "redis://__HOST_IP__:6380/5"}
+            # 转发时解账号密钥（调用方 llm）；命令行 smoke 在这里跑时用 model-gateway 取客户端 Key
+            - {name: ATLAS_MODELGW_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             - name: ATLAS_MODELGW_SECRET_KEYS
               valueFrom: {secretKeyRef: {name: atlas-modelgw-creds, key: secret_keys}}
             - name: ATLAS_MODELGW_EGRESS_PROXY

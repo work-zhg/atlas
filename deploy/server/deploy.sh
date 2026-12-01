@@ -173,7 +173,7 @@ kubectl -n atlas-infra wait --for=condition=complete job/minio-init --timeout=30
 fi
 # 首次部署之后才加的库：10-infra 的 init SQL 只在数据目录为空时执行，已部署的服务器在这里补建
 # （幂等；app 模式也跑 —— 新服务的库要在它的 Deployment 迁移之前就有）
-for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter; do
+for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter atlas_kms; do
   if ! kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -tAc \
        "SELECT 1 FROM pg_database WHERE datname='${db}'" | grep -q 1; then
     kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -c "CREATE DATABASE ${db}"
@@ -258,6 +258,7 @@ echo "Atlas     → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/atlas-ui/"
 echo "用户中心  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/uc-ui/"
 echo "TeamFlow  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/teamflow-ui/"
 echo "运营中心  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/opscenter-ui/（系统租户的人登录）"
+echo "密钥管理  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/kms-ui/（系统租户里有「密钥」权限的人；根密钥 Secret atlas-kms-root 要离线备份）"
 if [ "$OBSERVABILITY" = full ]; then
   echo "Langfuse  → ${PUBLIC_SCHEME}://${LANGFUSE_HOST}（admin@atlas.local / Secret atlas-infra/langfuse 的 admin_password）"
   echo "Jaeger    → kubectl -n atlas-infra port-forward svc/jaeger 16686"

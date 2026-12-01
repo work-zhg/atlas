@@ -4,7 +4,9 @@
 #
 # ★ 库是宿主 Postgres 上的独立 database atlas_mcpgateway（docker compose 的 mcpgateway-init-db；
 #   服务器部署由 deploy/server/deploy.sh 建）。不用 Redis：数据面无状态，判权结果按 Key 进程内缓存 30 秒。
-# ★ 上游凭据由管理员在管理端登记，存在网关库里、不回显；Atlas、Pod 只拿到智能体自己的 Key。
+# ★ 上游凭据由管理员在管理端登记，交 KMS 加密存在网关库里（mcp.upstream）、不回显；智能体 Key 的原文也交
+#   KMS（mcp.client-key），认 Key 只按摘要。Atlas、Pod 只拿到智能体自己的 Key。密钥由 apply.sh 按
+#   kms-keys.json 建好，调用方 mcp-gateway；旧列由 apply.sh 最后跑的 kms-migrate 搬到 KMS。
 # ★ 管理端接口经 API 网关（/mcp/…，验 JWT）访问；/mcp 数据面对外（外部客户端带用户 Key），/internal 只在集群内。
 #   多副本、无状态：/health 就绪即可接流量。
 # ★ Trace：OTLP/HTTP 发给 otel-collector（服务名 atlas-mcpgateway）；调用方带来的 traceparent 会接上。
@@ -40,6 +42,7 @@ spec:
             - name: TENANT_BACKFILL_UUID
               valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
             - {name: ATLAS_MCPGW_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
+            - {name: ATLAS_MCPGW_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             # 外部客户端连网关的地址（管理端显示配置示例用）：经 API 网关的 /mcp/mcp/{服务名}
             - {name: ATLAS_MCPGW_PUBLIC_URL, value: "__PUBLIC_ORIGIN__/mcp"}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://__HOST_IP__:4318"}

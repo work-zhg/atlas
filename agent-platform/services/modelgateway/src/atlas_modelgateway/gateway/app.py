@@ -43,9 +43,9 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from starlette.types import Receive, Scope, Send
 
-from ..crypto import SecretCipher
 from ..db.models import GwModelCall
 from ..db.session import get_sessionmaker
+from ..kms import ModelSecrets
 from ..provider import ProviderCatalog
 from ..settings import GatewaySettings, get_settings
 from ..shared.health import RouteHealth
@@ -79,6 +79,7 @@ class GatewayRuntime:
     health: RouteHealth
     redis: Any | None
     upstream: UpstreamClient
+    secrets: ModelSecrets
 
 
 def build_runtime(
@@ -95,9 +96,11 @@ def build_runtime(
         check_s=settings.config_check_interval_s,
         fallback_s=settings.config_fallback_reload_s,
     )
+    # 账号密钥的 KMS 密文转发时才解；调用方 llm 在 KMS 上只有 model.account 的解密
+    secrets = ModelSecrets.connect(settings, caller=settings.kms_gateway_caller)
     config = ConfigSnapshot(
         sm,
-        SecretCipher(settings.master_keys()),
+        secrets,
         watch,
         pubsub=pubsub,
         negative_ttl_s=settings.key_negative_ttl_s,
@@ -156,6 +159,7 @@ def build_runtime(
         health,
         redis,
         upstream,
+        secrets,
     )
 
 
@@ -295,6 +299,7 @@ def create_gateway_app(
             await rt.records.stop()
             if runtime is None:
                 await rt.upstream.aclose()
+                await rt.secrets.aclose()
                 if redis_rt is not None:
                     await redis_rt.aclose()
                 elif owned_redis is not None:

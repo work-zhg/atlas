@@ -1,0 +1,56 @@
+# 密钥管理前端 kms-ui（kms/web，basePath /kms-ui）：和 Atlas 等前端同一个镜像（atlas-frontends，产物在 /app/kms），
+# 自己的 Deployment。管理员是用户中心系统租户里的人，统一登录（c4-model/kms/design-kms.html）：
+# 页面经 API 网关 /kms-ui/…，管理接口 /kms/v1/…（网关验 JWT，转给 50-kms.yaml 的后端）。
+#
+# 内部 Ingress：Host = kms-ui.internal.techstz.com（网关写进 Host，见 40-frontends.yaml 的说明）。
+# ★ deploy/local/frontends.sh 应用本文件，镜像标签和 40-frontends.yaml 一样替换。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-kms-web
+  namespace: atlas-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: atlas-kms-web}
+  template:
+    metadata:
+      labels: {app: atlas-kms-web}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: web
+          image: atlas-frontends:dev
+          imagePullPolicy: IfNotPresent
+          command: ["node", "/app/kms/kms/web/server.js"]
+          env:
+            - {name: PORT, value: "3400"}
+          ports: [{containerPort: 3400, name: http}]
+          readinessProbe:
+            httpGet: {path: /kms-ui, port: 3400}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-kms-web
+  namespace: atlas-system
+spec:
+  type: ClusterIP
+  selector: {app: atlas-kms-web}
+  ports: [{port: 3400, targetPort: 3400}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-kms-web
+  namespace: atlas-system
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kms-ui.internal.techstz.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: atlas-kms-web, port: {number: 3400}}}}

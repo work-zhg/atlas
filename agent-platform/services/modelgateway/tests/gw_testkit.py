@@ -12,12 +12,13 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_modelgateway.crypto import SecretCipher
+from atlas_kmsclient import KmsClient
 from atlas_modelgateway.db.models import GwAccount, GwApiKey, GwModel, GwRoute
 from atlas_modelgateway.db.session import get_sessionmaker
 from atlas_modelgateway.gateway.admission import key_digest
+from atlas_modelgateway.kms import ACCOUNT_KEY, CLIENT_KEY
 from atlas_tenancy import TenantScope
-from conftest import SECRET_KEY
+from conftest import LOCAL_KMS
 
 TENANT_A = UUID("00000000-0000-0000-0000-00000000000a")
 TENANT_B = UUID("00000000-0000-0000-0000-00000000000b")
@@ -204,7 +205,7 @@ async def seed(
     enabled: bool = True,
     kind: str = "chat",
 ) -> Seeded:
-    cipher = SecretCipher([SECRET_KEY])
+    kms = KmsClient(LOCAL_KMS)
     secret = f"sk-{uuid.uuid4().hex}"
     accounts: dict[str, UUID] = {}
     with TenantScope.enter(tenant):
@@ -229,7 +230,7 @@ async def seed(
                         name=name,
                         provider=spec.provider,
                         endpoints={spec.fmt: f"https://{spec.host}/{spec.fmt}"},
-                        secret_cipher=cipher.encrypt(f"upstream-secret-{name}"),
+                        secret_kms=await kms.encrypt(ACCOUNT_KEY, f"upstream-secret-{name}"),
                         first_content_timeout_s=spec.first_content_timeout_s,
                     )
                     session.add(account)
@@ -252,7 +253,7 @@ async def seed(
                 models=list(key_models if key_models is not None else [model]),
                 effective_models=list(key_models if key_models is not None else [model]),
                 status="active",
-                secret=secret,
+                secret_kms=await kms.encrypt(CLIENT_KEY, secret),
                 secret_digest=key_digest(secret),
                 secret_tail=secret[-4:],
                 monthly_budget=budget,

@@ -107,6 +107,8 @@ spec:
             # 身份与鉴权（doc/identity-propagation-design.html）：网关校验用户中心登录态、写入 X-Uid；
             # 缺 X-Uid 一律 401。操作码按 X-Auth-Uid 取用户中心授权快照（内网免令牌）
             - {name: UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
+            # 沙箱的 execd、bridge 令牌交 KMS 加密存（密钥 atlas.sandbox-token，apply.sh 按 kms-keys.json 建）
+            - {name: KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             # MCP 只经自研 MCP 网关（37-mcpgateway.yaml）：服务、工具定义都从网关读，调用带这个智能体的
             # MCP Key（网关的内部接口按智能体申请、获取）。★ 这里只有网关地址，没有任何上游凭据
             - {name: MCP_GATEWAY_URL, value: "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070"}

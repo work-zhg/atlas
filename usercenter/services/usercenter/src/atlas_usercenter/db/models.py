@@ -26,10 +26,10 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
-    LargeBinary,
     MetaData,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -301,9 +301,11 @@ class App(Keys, Audited, Base):
     #: 入口地址：「应用切换」「我的应用」点开去这里。同源路径（/teamflow）或完整 http(s) 地址；
     #: 空 = 不在切换列表里提供入口
     home_url: Mapped[str | None] = mapped_column(String(500))
-    #: P1：Webhook
+    #: P1：Webhook（还没做）
     webhook_url: Mapped[str | None] = mapped_column(String(500))
-    webhook_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    #: Webhook 签名密钥的 KMS 密文（密钥 uc.webhook，调用方 usercenter；c4-model/kms/design-kms.html
+    #: 接入 4）：保存前请 KMS 加密，签名前解密，这里不放明文
+    webhook_secret_kms: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (CheckConstraint("status IN ('active','disabled')", name="status_enum"),)
 
