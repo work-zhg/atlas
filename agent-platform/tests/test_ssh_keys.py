@@ -157,7 +157,8 @@ def test_home_layout_one_match_block_per_key_and_include_first_line() -> None:
     m2 = _material(endpoint=SshEndpoint("gitlab.test", 2222))
     home = SshHomeLayout.build([m1, m2])
     assert home.dir == ".ssh/atlas"
-    assert home.include == (".ssh/config", "Include atlas/config")
+    # 全是绝对路径：OpenSSH 10 的相对 Include 按 $HOME 找，会话 Pod 的 HOME 是 /tmp/home
+    assert home.include == (".ssh/config", "Include /home/agent/.ssh/atlas/config")
     files = {f.name: f for f in home.files}
     config = files["config"].content.get_secret_value()
     # 同一台主机两个端口各一把：按端口匹配，只用自己那一把，严格校验
@@ -165,7 +166,9 @@ def test_home_layout_one_match_block_per_key_and_include_first_line() -> None:
     assert f'Match host {HOST} exec "test %p = 2222"' in config
     assert config.count("IdentitiesOnly yes") == 2
     assert config.count("StrictHostKeyChecking yes") == 2
-    assert f"~/.ssh/atlas/key-{m1.key_uuid.hex[:12]}" in config
+    assert f"IdentityFile /home/agent/.ssh/atlas/key-{m1.key_uuid.hex[:12]}" in config
+    assert "UserKnownHostsFile /home/agent/.ssh/atlas/known_hosts" in config
+    assert "~" not in config.split("\n", 1)[1], "注释之外不靠 ~ 展开"
     known = files["known_hosts"].content.get_secret_value()
     assert known.splitlines()[0].startswith(f"{HOST} ssh-ed25519 ")
     assert known.splitlines()[1].startswith(f"[{HOST}]:2222 ssh-ed25519 ")
@@ -558,7 +561,7 @@ async def test_shell_sandbox_writes_home_secrets_before_the_first_command(
     key = next((ssh / "atlas").glob("key-*"))
     assert oct(key.stat().st_mode & 0o777) == "0o600"
     assert oct((ssh / "atlas").stat().st_mode & 0o777) == "0o700"
-    assert (ssh / "config").read_text().splitlines()[0] == "Include atlas/config"
+    assert (ssh / "config").read_text().splitlines()[0] == "Include /home/agent/.ssh/atlas/config"
     # 同一轮再执行不重写；换了一把（下一轮）整份覆盖
     key.unlink()
     await sbx.aexecute("true")

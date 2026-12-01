@@ -7,7 +7,7 @@
     TurnCredentials                      home（交给沙箱写进家目录）+ mask（交给运行时给工具输出
                                          打码）
     SshHomeLayout.build(materials)       ~/.ssh/atlas/ 下的私钥、config、known_hosts，和
-                                         ~/.ssh/config 第一行的 Include
+                                         ~/.ssh/config 第一行的 Include（都写绝对路径）
     SecretMask                           私钥正文逐行比对，出现哪一行就换成「[已隐去的私钥]」
     DeliveryLog                          ssh_key_delivery：同一会话同一把同一版本一行，一小时内
                                          不重复写
@@ -32,7 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db.models import SshKeyDelivery
-from ..sandbox.base.execution.values import HomeSecrets, SecretFile
+from ..sandbox.base.execution.values import ACCOUNT_HOME, HomeSecrets, SecretFile
 from .ssh.service import SshKeyService
 from .ssh.values import CredentialOwner, SshMaterial
 
@@ -52,10 +52,9 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 平台在家目录里独占的目录，和接进 ssh 配置的那一行
+#: 平台在家目录里独占的目录、ssh 的用户配置（都相对家目录）
 PLATFORM_SSH_DIR = ".ssh/atlas"
 SSH_CONFIG = ".ssh/config"
-INCLUDE_LINE = "Include atlas/config"
 #: 工具输出里私钥的每一行换成它
 REDACTED_KEY = "[已隐去的私钥]"
 _CONFIG_HEADER = (
@@ -105,12 +104,17 @@ class SshHomeLayout:
 
     ★ 按端口匹配用 Match exec "test %p = 端口"：ssh 的 Host 只看主机名，同一台主机两个端口各一把时
       会把两把都拿出来试（第一把登录成功但没有项目权限时不会换第二把）。exec 只在主机名对上时才跑。
+    ★ Include、IdentityFile、UserKnownHostsFile 一律写绝对路径（home = 沙箱用户在 passwd 里的
+      家目录，沙箱照它写）：OpenSSH 10 读 ~/.ssh/config 用 passwd 里的家目录，相对路径的 Include
+      却按 $HOME 找。会话 Pod 的 HOME 是 /tmp/home，写成 Include atlas/config 时平台的配置整段
+      不生效（日本服务器实测：主机校验失败）。
     """
 
     @staticmethod
-    def build(materials: Sequence[SshMaterial]) -> HomeSecrets:
+    def build(materials: Sequence[SshMaterial], *, home: str = ACCOUNT_HOME) -> HomeSecrets:
         if not materials:
             return HomeSecrets(PLATFORM_SSH_DIR)
+        base = f"{home.rstrip('/')}/{PLATFORM_SSH_DIR}"
         files: list[SecretFile] = []
         config = [_CONFIG_HEADER]
         known: list[str] = []
@@ -122,15 +126,17 @@ class SshHomeLayout:
             files.append(SecretFile(name, SecretStr(private), 600))
             config.append(
                 f'Match host {m.endpoint.host} exec "test %p = {m.endpoint.port}"\n'
-                f"  IdentityFile ~/{PLATFORM_SSH_DIR}/{name}\n"
+                f"  IdentityFile {base}/{name}\n"
                 "  IdentitiesOnly yes\n"
-                f"  UserKnownHostsFile ~/{PLATFORM_SSH_DIR}/known_hosts\n"
+                f"  UserKnownHostsFile {base}/known_hosts\n"
                 "  StrictHostKeyChecking yes"
             )
             known.extend(m.host_keys.lines)
         files.append(SecretFile("config", SecretStr("\n\n".join(config) + "\n"), 600))
         files.append(SecretFile("known_hosts", SecretStr("\n".join(known) + "\n"), 644))
-        return HomeSecrets(PLATFORM_SSH_DIR, tuple(files), include=(SSH_CONFIG, INCLUDE_LINE))
+        return HomeSecrets(
+            PLATFORM_SSH_DIR, tuple(files), include=(SSH_CONFIG, f"Include {base}/config")
+        )
 
 
 @dataclass(frozen=True)
