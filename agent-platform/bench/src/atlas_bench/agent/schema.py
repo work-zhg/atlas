@@ -24,7 +24,12 @@ __all__ = [
 
 
 class Budget(BaseModel):
-    """任务预算：评测协议，由运行器执行（超出 → 取消 run，记 budget_exceeded）。不是平台限制。"""
+    """任务预算：评测协议，由运行器执行（超出 → 取消 run，记 budget_exceeded）。不是平台限制。
+
+    max_tokens 和平台的 token 上限同一个口径：没命中缓存的输入 + 输出（billable_tokens）。缓存命中
+    便宜，长任务每次调用都把整段上下文重读一遍 —— 算进来的话缓存做得越好越早撞线（日本服务器上
+    MiniMax 跑 cobol-modernization：实际 15 万、含缓存 200 万就被截断）。
+    """
 
     wall_s: float = 900.0
     max_tokens: int = 2_000_000

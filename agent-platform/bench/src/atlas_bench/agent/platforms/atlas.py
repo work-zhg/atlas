@@ -371,8 +371,8 @@ class AtlasAgentPlatform:
             over = None
             if elapsed > task.budget.wall_s:
                 over = f"超过时间预算 {task.budget.wall_s:.0f}s"
-            elif int(run.get("total_tokens") or 0) > task.budget.max_tokens:
-                over = f"超过 token 预算 {task.budget.max_tokens}"
+            elif _billable(run) > task.budget.max_tokens:
+                over = f"超过 token 预算 {task.budget.max_tokens}（不含缓存命中）"
             if over:
                 tr.budget_exceeded = over
                 wall = round(time.monotonic() - sent, 1)
@@ -803,3 +803,9 @@ def _workspace_dir(agent: dict[str, Any], task: Task, trial: int) -> str:
     """bench/<智能体 slug>/<任务>-<第几次>-<随机>：同一题续跑、重跑也不会撞上上一次留下的。"""
     owner = agent.get("slug") or agent["id"]
     return f"{WORKSPACE_ROOT}/{owner}/{task.id}-{trial}-{uuid.uuid4().hex[:8]}"
+
+
+def _billable(run: dict[str, Any]) -> int:
+    """计入 token 预算的量：总量减去缓存命中（和平台的 token 上限同一个口径，见 schema.Budget）。"""
+    total = int(run.get("total_tokens") or 0)
+    return max(0, total - int(run.get("cache_read_tokens") or 0))

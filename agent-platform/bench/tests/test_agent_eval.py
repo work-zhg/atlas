@@ -322,6 +322,40 @@ async def test_budget_exceeded_cancels_run(monkeypatch: pytest.MonkeyPatch) -> N
     assert tr.budget_exceeded and seen == ["cancel"]
 
 
+async def test_token_budget_excludes_cache_hits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """token 预算和平台的上限同一个口径：缓存命中不算（长任务每次调用都重读整段上下文）。"""
+    import atlas_bench.agent.platforms.atlas as mod
+
+    monkeypatch.setattr(mod, "_POLL_S", 0.05)
+    task = Task(id="demo/x", suite="demo", instruction="x", budget={"max_tokens": 1_000})
+
+    async def run_with(cache_read: int) -> Any:
+        fake = _FakeAtlas()
+        orig = fake.handler
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            if (req.method, req.url.path) == ("GET", "/v1/runs/run-1"):
+                fake.polls += 1
+                status = "succeeded" if fake.polls >= 3 else "running"
+                usage = {"total_tokens": 5_000, "cache_read_tokens": cache_read}
+                return httpx.Response(200, json={"status": status, **usage})
+            if req.url.path == "/v1/runs/run-1/cancel":
+                return httpx.Response(200, json={})
+            return orig(req)
+
+        plat = AtlasAgentPlatform(
+            "http://atlas", BENCH_HEADERS, transport=httpx.MockTransport(handler)
+        )
+        try:
+            agent = await plat.prepare("v", VariantConfig(agent={}))
+            return await plat.run_trial(agent, task, trial=1, approval_policy="approve_all")
+        finally:
+            await plat.aclose()
+
+    assert (await run_with(cache_read=4_500)).budget_exceeded is None  # 计入的只有 500
+    assert "token 预算" in str((await run_with(cache_read=0)).budget_exceeded)
+
+
 async def test_poll_survives_port_forward_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     """几小时的评测里端口转发会断（forward.sh 会重新拉起）：轮询 run 等它恢复，不拖垮整批。"""
     import atlas_bench.agent.platforms.atlas as mod
