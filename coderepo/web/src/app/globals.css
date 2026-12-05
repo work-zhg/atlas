@@ -1,0 +1,239 @@
+/* 设计变量（:root）在 ../theme/tokens.css（与 Atlas 同一套值），由 layout.tsx 引入。 */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* ---------- 页面骨架 ---------- */
+.cr-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 22px 32px 56px;
+}
+
+.cr-page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  min-height: 36px;
+}
+
+.cr-page-head h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.cr-page-head .sub {
+  color: var(--fg-3);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.cr-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.cr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cr-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  flex-wrap: wrap;
+}
+
+.cr-muted {
+  color: var(--fg-3);
+}
+
+.cr-sm {
+  font-size: 13px;
+}
+
+.cr-xs {
+  font-size: 12px;
+}
+
+.cr-nw {
+  white-space: nowrap;
+}
+
+.cr-mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.cr-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-2);
+  margin-bottom: 6px;
+}
+
+.cr-avatar {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  flex: none;
+}
+
+.cr-avatar[data-sq="1"] {
+  border-radius: 8px;
+}
+
+.cr-row-click {
+  cursor: pointer;
+}
+
+/* 实例标志：GL / GH / GT */
+.cr-ilogo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* 成员单元格：头像 + 名字 + 一行说明 */
+.cr-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cr-who .n {
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cr-who .s {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+/* 卡片头 */
+.cr-card-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cr-card-h h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* 一句提示 */
+.cr-hint {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.cr-hint svg {
+  margin-top: 2px;
+}
+
+.cr-hint[data-tone="ok"] {
+  color: var(--success);
+}
+
+.cr-hint[data-tone="warn"] {
+  color: #b45309;
+}
+
+.cr-hint[data-tone="bad"] {
+  color: var(--danger);
+}
+
+/* 键值对（实例设置、测试连接结果） */
+.cr-kv {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.cr-kv dt {
+  color: var(--fg-3);
+  font-size: 13px;
+}
+
+.cr-kv dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 没有实例、看不到内容的整页说明 */
+.cr-empty {
+  text-align: center;
+  padding: 64px 24px;
+  color: var(--fg-2);
+}
+
+.cr-empty h2 {
+  font-size: 17px;
+  margin: 12px 0 6px;
+  color: var(--fg);
+}
+
+.cr-gap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

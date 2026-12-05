@@ -2,12 +2,14 @@
 
 一个人的 CLI 会话共用 Pod。
 
-Pod 规格    没有会话特有的东西：入口是 execd、整个 {user}/ 挂到 /data、两个令牌分开、凭据注入
-bridge      拉起它的环境变量 bridge 认得（会话、端口 = 8900 + 槽位、cwd、模型接入、git）；
-            脚本真跑一遍：令牌写成文件、不留在 bridge 的环境里，模型 key 从挂载读出，记下 pid
-确保        同一个人的会话共用 Pod、端口各不相同；满了 / 凭据集合不同另建；等 bridge 就绪、
-            交出 ws 地址和服务令牌；bridge 退出了下一轮重新拉起；端口上是别的会话的旧 bridge
-            先停掉；Pod 坏了重建；bridge 起不来只报这个会话的错，不动 Pod；凭据每轮整份重写
+Pod 规格    没有会话特有的东西：入口是 execd、整个 {user}/ 挂到 /data、两个令牌分开；一律开凭据
+            代理（带浏览器的不开）
+bridge      拉起它的环境变量 bridge 认得（会话、端口 = 8900 + 槽位、cwd、模型接入、git、凭据的
+            变量名进白名单）；脚本真跑一遍：令牌写成文件、不留在 bridge 的环境里，模型 key 从挂载
+            读出，记下 pid
+确保        同一个人的会话共用 Pod、端口各不相同；满了另建；等 bridge 就绪、交出 ws 地址和服务令牌；
+            bridge 退出了下一轮重新拉起；端口上是别的会话的旧 bridge 先停掉；Pod 坏了重建；bridge
+            起不来只报这个会话的错，不动 Pod；凭据每轮整份重写（HOME、命令环境、Credential Vault）
 回收        停掉这个会话的 bridge 再解绑，最后一个会话走了才删 Pod；配额和原生沙箱合计；
             会话删除、孤儿回收、闲置回收（看 run 的状态）只释放自己的业务
 """
@@ -26,17 +28,14 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from atlas_agent.config import CredentialProfileIn, get_settings
-from atlas_agent.credentials import (
-    CredentialGrants,
-    CredentialProfileStore,
-    CredentialSet,
-    CredentialSubject,
-)
+from atlas_agent.config import get_settings
+from atlas_agent.credentials.delivery import TurnCredentials
 from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox import session_pod as pod_mod
+from atlas_agent.sandbox.base.execution.values import HomeSecrets, SandboxEnv, SecretFile
 from atlas_agent.sandbox.base.lifecycle.server import request_body
+from atlas_agent.sandbox.base.network.vault import CredentialBinding
 from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.sandbox.provisioning.model import BizRef, BizType, QuotaExceeded
 from atlas_agent.sandbox.provisioning.service import SandboxUnavailableError
@@ -52,21 +51,9 @@ USER = uuid7()
 CLI = CliSpec(
     cli_type="claude-code", adapter="node /opt/acp/index.js", image="atlas-cli-bridge:0.4.0"
 )
-PROFILES = {
-    "repo-bot": CredentialProfileIn(
-        auth="basic",
-        hosts=["gitee.com"],
-        username="bot",
-        secret=SecretStr("gitee-secret"),
-        apps=["teamflow"],
-        author_name="TeamFlow Agent",
-        author_email="bot@users.noreply.gitee.com",
-    )
-}
 SETTINGS = {
     "cli_model_base_url": "https://llm.example/anthropic",
     "cli_model_name": "m-1",
-    "credential_profiles": PROFILES,
     "cli_ready_timeout_s": 5.0,
 }
 
@@ -91,7 +78,6 @@ def _thread(**over: Any) -> Any:
         "thread_uuid": tid,
         "workspace_dir": f"2026-11-12/{tid}",
         "created_by_uuid": USER,
-        "credential_profiles": [],
         "source_app": "",
         "owned_by_agent": False,
         "space_prefix": None,
@@ -103,9 +89,17 @@ def _thread(**over: Any) -> Any:
     return thread
 
 
-def _granted() -> CredentialSet:
-    grants = CredentialGrants(CredentialProfileStore.from_settings(_settings()))
-    return grants.resolve(CredentialSubject(str(USER), "teamflow", ("repo-bot",)))
+def _granted() -> TurnCredentials:
+    """凭据组件排好的一轮：一份令牌（Vault）、提交作者（命令环境）、~/.npmrc（散放文件）。"""
+    return TurnCredentials(
+        home=HomeSecrets(
+            ".ssh/atlas",
+            placed=(SecretFile(".npmrc", SecretStr("registry=https://npm.x/\n")),),
+            manifest=".atlas/credential-files",
+        ),
+        env=SandboxEnv({"GIT_AUTHOR_NAME": SecretStr("TeamFlow Agent")}),
+        egress=(CredentialBinding.basic("c-1", ["gitee.com"], "bot", SecretStr("gitee-secret")),),
+    )
 
 
 def _settings(**over: Any) -> Any:
@@ -161,15 +155,17 @@ def test_pod_spec_has_nothing_session_specific() -> None:
     # ★ 两个令牌分开：服务令牌给 bridge，execd 令牌只在 Pod 里
     assert env["ATLAS_BRIDGE_TOKEN"] == "tok" and env["EXECD_ACCESS_TOKEN"] == "exec-tok"
     assert body["timeout"] is None
-    # 每个沙箱都带出站策略；没有凭据就不开凭据注入
-    assert body["networkPolicy"] == {"defaultAction": "allow"} and "credentialProxy" not in body
-
-
-def test_credentials_enable_injection_for_the_pod() -> None:
-    body = _body(_req(credentials=_granted()))
+    # 每个沙箱都带出站策略；一律开凭据代理（令牌常常是 Pod 建好之后才加的）
     assert body["networkPolicy"] == {"defaultAction": "allow"}
     assert body["credentialProxy"] == {"enabled": True}
-    assert "gitee-secret" not in str(body)  # 凭据走 Vault
+
+
+def test_the_proxy_is_on_unless_the_pod_has_a_browser() -> None:
+    body = _body(_req(credentials=_granted()))
+    assert body["credentialProxy"] == {"enabled": True}
+    assert "gitee-secret" not in str(body) and "TeamFlow" not in str(body)  # 凭据不进规格
+    browser = _body(_req(browser=True))
+    assert "credentialProxy" not in browser, "浏览器的 TLS 指纹会变：带浏览器的不开"
 
 
 # ──────────────────────────────────────────────── bridge 的环境变量和脚本
@@ -221,16 +217,25 @@ def test_non_claude_cli_gets_no_model_env() -> None:
     assert "model_api_key" not in script
 
 
-def test_credentials_give_git_identity_and_trust_the_mitm_ca() -> None:
+def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:
     _, env = _bridge(_req(credentials=_granted()))
     assert env["GIT_SSL_CAINFO"] == "/opt/opensandbox/merged-ca-certificates.pem"
-    assert env["GIT_AUTHOR_NAME"] == "TeamFlow Agent"
-    assert env["GIT_AUTHOR_EMAIL"] == "bot@users.noreply.gitee.com"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
+    # 凭据的环境变量在命令环境文件里（bridge 拉起时带上），这里只放进白名单
+    assert "GIT_AUTHOR_NAME" not in env
     allow = env["ATLAS_BRIDGE_AGENT_ENV_ALLOW"].split(",")
-    for name in ("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO"):
+    for name in (
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "REQUESTS_CA_BUNDLE",
+        "GIT_SSL_CAINFO",
+        "GIT_AUTHOR_NAME",
+    ):
         assert name in allow
-    assert "gitee-secret" not in str(env)
+    assert "gitee-secret" not in str(env) and "TeamFlow" not in str(env)
+    # 带浏览器的没开凭据代理：不用信任 MITM CA
+    _, plain = _bridge(_req(browser=True))
+    assert "GIT_SSL_CAINFO" not in plain and plain["GIT_TERMINAL_PROMPT"] == "0"
 
 
 def test_the_script_writes_the_token_file_and_hides_the_token(
@@ -300,15 +305,15 @@ async def test_one_persons_sessions_share_a_pod_on_different_ports(
     assert len(fake.created) == 2
 
 
-async def test_a_full_pod_or_other_credentials_get_another_pod(
+async def test_a_full_pod_gets_another_and_credentials_do_not_split_pods(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
     pods = _pods(fake, redis, cli_sessions_per_pod=2)
-    for _ in range(3):
-        await pods.ensure(_thread(), CLI)
-    assert len(fake.created) == 2
-    await pods.ensure(_thread(), CLI, credentials=_granted())  # 凭据注入整个 Pod 一份
-    assert len(fake.created) == 3 and "credentialProxy" in fake.created[2].spec
+    await pods.ensure(_thread(), CLI)
+    await pods.ensure(_thread(), CLI, credentials=_granted())  # 凭据只看主体：照样共用
+    assert len(fake.created) == 1
+    await pods.ensure(_thread(), CLI)
+    assert len(fake.created) == 2 and all("credentialProxy" in sb.spec for sb in fake.created)
 
 
 async def test_the_next_turn_reuses_the_bridge(fake: FakeOpenSandbox, redis: Any) -> None:
@@ -385,13 +390,16 @@ async def test_missing_image_is_reported(fake: FakeOpenSandbox, redis: Any) -> N
     assert fake.created == []
 
 
-async def test_credentials_are_rewritten_into_the_vault_every_turn(
+async def test_credentials_are_rewritten_into_the_pod_every_turn(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
     """每轮整份写一遍：崩在「建好」和「写凭据」之间能补上，换了令牌下一轮就生效。"""
     pods, thread = _pods(fake, redis), _thread()
     await pods.ensure(thread, CLI, credentials=_granted())
     (sb,) = fake.created
+    # 起 bridge 前写：散放的文件在 CLI 的 HOME（/tmp/home），变量在命令环境文件里
+    assert (fake.tmp(sb.id) / "home" / ".npmrc").read_text() == "registry=https://npm.x/\n"
+    assert fake.env_file(sb.id) == {"GIT_AUTHOR_NAME": "TeamFlow Agent"}
     (body,) = sb.vault_posts
     (cred,) = body["credentials"]
     assert base64.b64decode(cred["source"]["value"]).decode() == "bot:gitee-secret"
@@ -404,6 +412,10 @@ async def test_credentials_are_rewritten_into_the_vault_every_turn(
     sb.vault = None  # 暂停恢复、或建好后没写进去
     await pods.ensure(thread, CLI, credentials=_granted())
     assert len(sb.vault_posts) == 2
+    # 全停用了：整份覆盖 = 清掉
+    await pods.ensure(thread, CLI, credentials=TurnCredentials())
+    assert sb.vault is None and fake.env_file(sb.id) == {}
+    assert not (fake.tmp(sb.id) / "home" / ".npmrc").exists()
 
 
 # ──────────────────────────────────────────────── 回收与配额
@@ -463,8 +475,9 @@ async def test_quota_counts_native_sandboxes_and_cli_pods_together(
     await c.native.ensure(WorkspaceRef(uuid7(), USER), SandboxSpec())
     await c.pods.ensure(_thread(), CLI)
     await c.pods.ensure(_thread(), CLI)  # 共用同一个 Pod：不占新配额
+    other = CliSpec(cli_type="claude-code", adapter=CLI.adapter, image="atlas-cli-bridge:0.5.0")
     with pytest.raises(QuotaExceeded):
-        await c.pods.ensure(_thread(), CLI, credentials=_granted())
+        await c.pods.ensure(_thread(), other)  # 换了镜像要另建：配额满了
 
 
 async def test_a_launch_failure_is_reported(fake: FakeOpenSandbox, redis: Any) -> None:

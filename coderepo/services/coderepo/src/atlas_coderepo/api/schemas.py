@@ -1,0 +1,485 @@
+"""接口的请求、返回模型，以及从领域对象到返回模型的翻译。"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, SecretStr
+
+from ..access import Actor, InstanceLevel, Member, MemberDirectory
+from ..accounts import Account
+from ..grants import MemberView, Role, RoleSet
+from ..instances import (
+    CAPABILITY_TEXT,
+    HEALTH_TEXT,
+    Capability,
+    HostInfo,
+    HostKind,
+    HostProject,
+    HostUser,
+    HumanUsernameRule,
+    Instance,
+)
+from ..keys import RemoteKey
+
+# ───────────────────────────── 通用
+
+
+class RoleOut(BaseModel):
+    key: str
+    name: str
+    en: str
+    hint: str
+    grantable: bool
+
+    @classmethod
+    def of(cls, r: Role) -> RoleOut:
+        return cls(key=r.key, name=r.name, en=r.en, hint=r.hint, grantable=r.grantable)
+
+
+class CapabilityOut(BaseModel):
+    key: str
+    name: str
+    supported: bool
+    reason: str | None = None
+
+
+def capabilities(kind: HostKind) -> list[CapabilityOut]:
+    return [
+        CapabilityOut(
+            key=c.value,
+            name=CAPABILITY_TEXT[c],
+            supported=kind.can(c),
+            reason=None if kind.can(c) else kind.cannot_reason(c),
+        )
+        for c in Capability
+    ]
+
+
+class SubjectOut(BaseModel):
+    """平台成员。"""
+
+    uid: str
+    kind: str
+    name: str
+    account: str
+    email: str | None = None
+    dept: str | None = None
+    owner_uid: str | None = None
+    owner_name: str | None = None
+    active: bool = True
+
+
+async def subject_out(m: Member, directory: MemberDirectory) -> SubjectOut:
+    owner_name = None
+    if m.owner_uid:
+        owner = await directory.member(m.owner_uid)
+        owner_name = owner.name if owner else None
+    return SubjectOut(
+        uid=m.uid,
+        kind=m.kind.value,
+        name=m.name,
+        account=m.account,
+        email=m.email,
+        dept=m.dept,
+        owner_uid=m.owner_uid,
+        owner_name=owner_name,
+        active=m.active,
+    )
+
+
+class RemoteUserOut(BaseModel):
+    id: str
+    username: str
+    name: str = ""
+    email: str | None = None
+    blocked: bool = False
+    external: bool = False
+
+    @classmethod
+    def of(cls, u: HostUser) -> RemoteUserOut:
+        return cls(
+            id=u.id,
+            username=u.username,
+            name=u.name,
+            email=u.email,
+            blocked=u.blocked,
+            external=u.external,
+        )
+
+
+class AccountOut(BaseModel):
+    account_uuid: UUID
+    instance_uuid: UUID
+    remote_user_id: str
+    username: str
+    state: str
+    created_by_platform: bool
+    linked_by: str | None = None
+    linked_at: datetime | None = None
+
+    @classmethod
+    def of(cls, a: Account) -> AccountOut:
+        return cls(
+            account_uuid=a.account_uuid,
+            instance_uuid=a.instance_uuid,
+            remote_user_id=a.remote_user_id,
+            username=a.username,
+            state=a.state,
+            created_by_platform=a.created_by_platform,
+            linked_by=a.linked_by,
+            linked_at=a.linked_at,
+        )
+
+
+# ───────────────────────────── 我、实例
+
+
+class MeOut(BaseModel):
+    uid: str
+    name: str
+    all_level: str
+    #: 能接入新实例（「全部实例」读写）
+    can_connect: bool
+
+
+class InstanceOut(BaseModel):
+    instance_uuid: UUID
+    kind: str
+    kind_title: str
+    name: str
+    base_url: str
+    ssh_endpoint: str | None
+    health: str
+    health_text: str
+    health_reason: str | None
+    health_since: datetime | None
+    #: 我对它的级别
+    level: str
+    capabilities: list[CapabilityOut]
+    roles: list[RoleOut]
+    manage_role: str
+    # ── 实例只读以上才有
+    credential_hint: str | None = None
+    credential_expires_at: datetime | None = None
+    github_app_id: int | None = None
+    github_installation_id: int | None = None
+    human_username_rule: str | None = None
+    agent_prefix: str | None = None
+    agent_mail_domain: str | None = None
+    created_by: str | None = None
+    created_at: datetime | None = None
+
+    @classmethod
+    def of(cls, i: Instance, actor: Actor) -> InstanceOut:
+        level = actor.level(i.instance_uuid)
+        roles = RoleSet.of(i.host_kind)
+        out = cls(
+            instance_uuid=i.instance_uuid,
+            kind=i.kind,
+            kind_title=i.host_kind.title,
+            name=i.name,
+            base_url=i.base_url,
+            ssh_endpoint=i.ssh_endpoint,
+            health=i.health,
+            health_text=HEALTH_TEXT[i.health_state],
+            health_reason=i.health_reason,
+            health_since=i.health_since,
+            level=level.name,
+            capabilities=capabilities(i.host_kind),
+            roles=[RoleOut.of(r) for r in roles.roles],
+            manage_role=roles.manage,
+        )
+        if level >= InstanceLevel.READ:
+            out = out.model_copy(
+                update={
+                    "credential_hint": i.credential_hint,
+                    "credential_expires_at": i.credential_expires_at,
+                    "github_app_id": i.github_app_id,
+                    "github_installation_id": i.github_installation_id,
+                    "human_username_rule": i.human_username_rule,
+                    "agent_prefix": i.agent_prefix,
+                    "agent_mail_domain": i.agent_mail_domain,
+                    "created_by": i.created_by,
+                    "created_at": i.created_at,
+                }
+            )
+        return out
+
+
+class TestIn(BaseModel):
+    kind: HostKind
+    base_url: str = Field(min_length=1, max_length=500)
+    #: GitLab、Gitea：管理员令牌；GitHub：App 私钥（PEM）
+    secret: SecretStr
+    github_app_id: int | None = None
+    github_installation_id: int | None = None
+
+
+class ConnectIn(TestIn):
+    name: str = Field("", max_length=100)
+    human_username_rule: HumanUsernameRule = HumanUsernameRule.SAME_AS_ACCOUNT
+    agent_prefix: str = Field("atlas-", max_length=32)
+    agent_mail_domain: str = Field("", max_length=200)
+
+
+class PatchIn(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    human_username_rule: HumanUsernameRule | None = None
+    agent_prefix: str | None = Field(None, max_length=32)
+    agent_mail_domain: str | None = Field(None, max_length=200)
+
+
+class CredentialIn(BaseModel):
+    secret: SecretStr
+    github_installation_id: int | None = None
+
+
+class HostInfoOut(BaseModel):
+    kind: str
+    version: str
+    holder: str
+    is_admin: bool
+    scopes: list[str] | None
+    ssh_endpoint: str | None
+    expires_at: date | None
+    problems: list[str]
+    warnings: list[str]
+    capabilities: list[CapabilityOut]
+
+    @classmethod
+    def of(cls, info: HostInfo) -> HostInfoOut:
+        return cls(
+            kind=info.kind.value,
+            version=info.version,
+            holder=info.holder,
+            is_admin=info.is_admin,
+            scopes=info.scopes,
+            ssh_endpoint=info.ssh_endpoint,
+            expires_at=info.expires_at,
+            problems=info.problems,
+            warnings=info.warnings,
+            capabilities=capabilities(info.kind),
+        )
+
+
+# ───────────────────────────── 项目
+
+
+class ProjectOut(BaseModel):
+    kind: str
+    id: str
+    path: str
+    name: str
+    description: str
+    web_url: str
+
+    @classmethod
+    def of(cls, p: HostProject) -> ProjectOut:
+        return cls(
+            kind=p.ref.kind.value,
+            id=p.ref.id,
+            path=p.path,
+            name=p.name,
+            description=p.description,
+            web_url=p.web_url,
+        )
+
+
+class ProjectsOut(BaseModel):
+    items: list[ProjectOut]
+    page: int
+    filtered: bool
+    notice: str | None = None
+
+
+class GroupRefOut(BaseModel):
+    path: str
+    max_role: str | None = None
+
+
+class ProjectDetailOut(ProjectOut):
+    ancestors: list[GroupRefOut]
+    shares: list[GroupRefOut]
+
+
+class MemberRowOut(BaseModel):
+    remote_user_id: str
+    username: str
+    role: str
+    expires_on: date | None
+    source: str
+    source_path: str | None
+    direct_role: str | None
+    blocked: bool
+    #: 对上的平台成员；对不上为空
+    subject: SubjectOut | None = None
+
+
+def member_row(v: MemberView, subject: SubjectOut | None) -> MemberRowOut:
+    return MemberRowOut(
+        remote_user_id=v.remote_user_id,
+        username=v.username,
+        role=v.role,
+        expires_on=v.expires_on,
+        source=v.source.value,
+        source_path=v.source_path,
+        direct_role=v.direct_role,
+        blocked=v.blocked,
+        subject=subject,
+    )
+
+
+class MembersOut(BaseModel):
+    project: ProjectDetailOut
+    #: 对得上平台成员的
+    members: list[MemberRowOut]
+    #: 对不上平台成员的账号（离职、外包、手工建的）
+    unmatched: list[MemberRowOut]
+    can_manage: bool
+    max_role: str | None
+    my_role: str | None
+    roles: list[RoleOut]
+    manage_role: str
+
+
+class AddMembersIn(BaseModel):
+    subjects: list[str] = Field(min_length=1, max_length=50)
+    role: str
+    expires_on: date | None = None
+
+
+class AddResultOut(BaseModel):
+    subject_uid: str
+    username: str
+    created_account: bool
+
+
+class ChangeMemberIn(BaseModel):
+    role: str
+    expires_on: date | None = None
+
+
+# ───────────────────────────── 成员、账号、公钥
+
+
+class DirectoryRowOut(BaseModel):
+    subject: SubjectOut
+    account: AccountOut | None = None
+
+
+class KeyOut(BaseModel):
+    id: str
+    title: str
+    fingerprint: str | None
+    type: str | None
+    created_at: datetime | None
+    from_atlas: bool
+
+    @classmethod
+    def of(cls, k: RemoteKey) -> KeyOut:
+        return cls(
+            id=k.id,
+            title=k.title,
+            fingerprint=k.fingerprint,
+            type=k.type_label,
+            created_at=k.created_at,
+            from_atlas=k.from_atlas,
+        )
+
+
+class MemberDetailOut(BaseModel):
+    subject: SubjectOut
+    account: AccountOut | None = None
+    #: 现取的实例账号（连不上时为空）
+    remote: RemoteUserOut | None = None
+    keys: list[KeyOut] | None = None
+    #: 现取实例时出的问题（页面上提示，不挡其余内容）
+    error: str | None = None
+
+
+class CreateAccountIn(BaseModel):
+    username: str | None = Field(None, max_length=100)
+
+
+class LinkIn(BaseModel):
+    remote_user_id: str = Field(min_length=1, max_length=64)
+
+
+class LinkSubjectIn(BaseModel):
+    subject_uid: str = Field(min_length=1, max_length=64)
+
+
+class InviteIn(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+
+
+class AddKeyIn(BaseModel):
+    public_key: str = Field(min_length=1, max_length=20_000)
+    title: str | None = Field(None, max_length=255)
+
+
+class CandidateOut(BaseModel):
+    remote: RemoteUserOut
+    subject: SubjectOut
+
+
+class PairIn(BaseModel):
+    remote_user_id: str
+    subject_uid: str
+
+
+class ConfirmIn(BaseModel):
+    pairs: list[PairIn] = Field(min_length=1, max_length=500)
+
+
+class BlockResultOut(BaseModel):
+    instance_uuid: UUID
+    instance_name: str
+    username: str
+    outcome: Literal["done", "skipped", "failed"]
+    reason: str | None = None
+
+
+# ───────────────────────────── 内部接口（Agent 平台）
+
+
+class InternalInstanceOut(BaseModel):
+    instance_id: UUID
+    name: str
+    kind: str
+    base_url: str
+    ssh_endpoint: str | None
+    can_create: bool
+    can_manage_keys: bool
+    healthy: bool
+
+
+class InternalAccountOut(BaseModel):
+    account_uuid: UUID
+    instance_id: UUID
+    instance_name: str
+    username: str
+    state: str
+    created_by_platform: bool
+    #: 现取：是不是外部用户（连不上时为空）
+    external: bool | None = None
+
+
+class InternalCreateAccountIn(BaseModel):
+    instance_id: UUID
+    username: str | None = Field(None, max_length=100)
+
+
+class InternalAddKeyIn(BaseModel):
+    instance_id: UUID
+    public_key: str = Field(min_length=1, max_length=20_000)
+    title: str | None = Field(None, max_length=255)
+
+
+class InternalKeyOut(BaseModel):
+    remote_key_id: str
+    title: str
+    fingerprint: str | None

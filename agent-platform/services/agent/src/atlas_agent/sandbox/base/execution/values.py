@@ -13,6 +13,7 @@ from ..lifecycle.runtime import SandboxGone
 
 __all__ = [
     "ACCOUNT_HOME",
+    "ENV_FILE",
     "CommandGone",
     "CommandSpec",
     "CommandStatus",
@@ -23,6 +24,7 @@ __all__ = [
     "LogChunk",
     "ResourceUsage",
     "SandboxActivity",
+    "SandboxEnv",
     "SandboxGone",
     "SecretFile",
     "SubmitUnknown",
@@ -131,7 +133,8 @@ class FileEntry:
 
 @dataclass(frozen=True)
 class SecretFile:
-    """私密目录里的一个文件。mode 是八进制写法的三位数（600 = rw-------），execd 按八进制解释。"""
+    """一个私密文件。name 是相对路径（平台目录里的文件名，或散在 HOME 里的文件相对 HOME 的路径）；
+    mode 是八进制写法的三位数（600 = rw-------），execd 按八进制解释。"""
 
     name: str
     content: SecretStr
@@ -144,7 +147,10 @@ class HomeSecrets:
 
     dir：家目录下一个平台独占的目录（如 .ssh/atlas），每次整份覆盖；files 为空 = 删掉这个目录。
     include：(文件, 一行)，确保这个配置文件的第一行是它，把平台目录接进工具的配置（如
-    ~/.ssh/config 第一行 Include atlas/config）。只碰这一行，文件里别的内容不动。
+    ~/.ssh/config 第一行 Include …/atlas/config）。只碰这一行，文件里别的内容不动。
+    placed：散在 HOME 各处的文件（如 .npmrc、.kube/config），逐个写到各自的位置。
+    manifest：记 placed 的清单文件（相对 HOME）：下一轮先按它删掉这一轮不再有的，再写这一轮的。
+    None = 不管散放的文件。
 
     ★ 基座不认识里面是什么（SSH 还是别的），只管安全地写进去。
     """
@@ -152,6 +158,29 @@ class HomeSecrets:
     dir: str
     files: tuple[SecretFile, ...] = ()
     include: tuple[str, str] | None = None
+    placed: tuple[SecretFile, ...] = ()
+    manifest: str | None = None
 
     def empty(self) -> bool:
-        return not self.files
+        return not self.files and not self.placed
+
+
+#: execd 每条命令都读的环境文件（建沙箱时给 EXECD_ENVS 指过去）。放 /tmp：模板里是 emptyDir，
+#: 不占容器层
+ENV_FILE = "/tmp/.execd/env"
+
+
+@dataclass(frozen=True)
+class SandboxEnv:
+    """要写进命令环境文件的一组变量（c4-model/agent/sandbox/code-sandbox-base-execution.html）。
+
+    之后经 execd 提交的每条命令都带上。整份覆盖，空的等于清空。值原样写，不做 shell 展开。
+    """
+
+    vars: Mapping[str, SecretStr] = field(default_factory=dict)
+
+    def empty(self) -> bool:
+        return not self.vars
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self.vars)

@@ -105,6 +105,14 @@ services:
       - {subpath: /v1/root/}
   - {name: kms-ui, kind: ui}
 
+  # ── 代码仓库（c4-model/coderepo/design-coderepo.html）：只登记管理接口 /v1/。内部接口 /internal/v1 只给
+  #    集群内的 Agent 平台，这里故意不登记；就算误登记，网关写的 X-Caller-App 是 gateway，也调不到
+  - name: coderepo
+    kind: api
+    routes:
+      - {subpath: /v1/}
+  - {name: coderepo-ui, kind: ui}
+
   # ── 技能应用、知识库：上传大文件
   - {name: skill, kind: api, legacy_names: [skill-api], proxy: UPLOAD}
   - {name: knowledge, kind: api, legacy_names: [atlas-knowledge-api], proxy: UPLOAD}

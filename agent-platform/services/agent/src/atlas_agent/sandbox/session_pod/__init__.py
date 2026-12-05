@@ -1,7 +1,7 @@
 """沙箱 · 会话 Pod（c4-model/agent/sandbox/code-sandbox-session-pod.html）。
 
-外部 CLI 智能体的运行环境。一个人的 CLI 会话共用 Pod（同镜像、同凭据集合，一个 Pod 至多
-cli_sessions_per_pod 个会话），Pod 里按会话起各自的 bridge + CLI：
+外部 CLI 智能体的运行环境。一个人的 CLI 会话共用 Pod（同镜像，一个 Pod 至多 cli_sessions_per_pod
+个会话），Pod 里按会话起各自的 bridge + CLI：
 
     /data                  整个 {user}/ 读写挂进来：工作区、技能、CLI 的会话记录都在下面
     bridge（每会话一个）   端口 = cli_bridge_port + 槽位号，cwd = /data/{根会话}/workspace；
@@ -12,14 +12,18 @@ cli_sessions_per_pod 个会话），Pod 里按会话起各自的 bridge + CLI：
 
     PodProvider · PodEndpoint   CLI 运行时拿会话 bridge 的唯一接口：ws 地址和服务令牌
     CliModel · PodRequest       这一轮的模型接入、要 Pod 的会话信息
-    CliPodKind                  会话 Pod 这一种（SandboxKind）：模板 cli；按凭据集合共享；
-                                凭据非空时开凭据注入、每轮整份重写；就绪看 execd /ping
-    BridgeLauncher              按会话确认 / 拉起 / 停掉 bridge；每轮起 bridge 前把私密文件
-                                （SSH 私钥）整份写进家目录
+    CliPodKind                  会话 Pod 这一种（SandboxKind）：模板 cli；按人共享；一律开凭据
+                                代理（带浏览器的不开），每轮整份覆盖 Credential Vault；就绪看
+                                execd /ping
+    BridgeLauncher              按会话确认 / 拉起 / 停掉 bridge；每轮起 bridge 前把凭据的私密文件
+                                和环境变量整份写进 Pod
     SessionPods                 ensure · release · reap_idle · reap_orphans
 
-★ Pod 的规格里没有任何会话特有的东西（会被这个人的别的 CLI 会话共用）：模型接入、git 作者都
-  跟着每个会话的 bridge 走（execd 的命令环境变量）；镜像、凭据集合不同的会话不共用 Pod。
+★ Pod 的规格里没有任何会话特有的东西（会被这个人的别的 CLI 会话共用）：模型接入跟着每个会话的
+  bridge 走（execd 的命令环境变量）；镜像不同的会话不共用 Pod。凭据只看主体（以谁的身份运行），
+  同一个人的会话拿到的都一样，所以凭据不进共享键（c4-model/agent/credentials/design-credentials.html）。
+★ 凭据的环境变量写进 execd 的命令环境文件，bridge 拉起时带上、按白名单传给 CLI：bridge 已经在跑的
+  会话，改了的环境变量要等 bridge 下次拉起才生效（私密文件、令牌每轮都生效）。
 ★ 交出 bridge 服务令牌，不交 execd 令牌：拿到它也不能在 Pod 里执行任意命令。令牌一个 Pod 一个，
   各会话的 bridge 都用它；握手头 X-Session-Id 必须等于 bridge 自己的会话，所以连不到别的会话。
 ★ 会话之间不隔离：同一个 Pod 里的 CLI 能读写别的会话的文件（共享的前提，用户 2026-11-04 定的）。
@@ -30,7 +34,6 @@ cli_sessions_per_pod 个会话），Pod 里按会话起各自的 bridge + CLI：
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import shlex
 import time
@@ -43,13 +46,12 @@ from uuid import UUID
 import httpx
 from atlas_host import HEADER_SESSION
 
-from ...credentials import CredentialSet, GitAuthor
 from ...domain.workspace_layout import DATA_MOUNT, HOME_CLAUDE, SPACE_MOUNT, WorkspaceLayout
 from ..base.execution.ports import SandboxExec
-from ..base.execution.values import CommandGone, CommandSpec, HomeSecrets
+from ..base.execution.values import ENV_FILE, CommandGone, CommandSpec
 from ..base.lifecycle.runtime import DestroyReason, SandboxRuntime
 from ..base.lifecycle.spec import CreateSpec, Labels, Resources, Volume
-from ..base.network.egress import EgressControl
+from ..base.network.egress import CredentialProxyOff, EgressControl
 from ..base.network.policy import MitmTrust, NetworkPolicy
 from ..provisioning.model import BizRef, BizType, SandboxRef, Sharing, Subject
 from ..provisioning.service import SandboxProvisioning, SandboxUnavailableError
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
     from atlas_engine.contracts.spec import CliSpec
 
     from ...config import Settings
+    from ...credentials.delivery import TurnCredentials
     from ...db.models import Thread
 
 __all__ = [
@@ -126,15 +129,14 @@ class PodProvider(Protocol):
         cli: CliSpec,
         *,
         model: CliModel | None = None,
-        credentials: CredentialSet | None = None,
+        credentials: TurnCredentials | None = None,
         browser: bool = False,
         agent_env: Mapping[str, str] | None = None,
-        home: HomeSecrets | None = None,
     ) -> PodEndpoint:
         """确保这个会话的 bridge 在跑，返回连它的地址和令牌。每轮调一次，不在外面缓存。
 
-        browser：带浏览器的 Pod（沙箱建好后附加件拉起浏览器）；agent_env：再给 CLI 的环境变量
-        （如浏览器的会话名）；home：这一轮的私密文件（凭据组件下发领域排好），None = 不碰。
+        credentials：这一轮的凭据（凭据组件下发领域排好），None = 不碰；browser：带浏览器的 Pod
+        （沙箱建好后附加件拉起浏览器）；agent_env：再给 CLI 的环境变量（如浏览器的会话名）。
         """
         ...
 
@@ -148,7 +150,9 @@ class PodRequest:
     user_uuid: UUID
     cli: CliSpec
     model: CliModel | None = None
-    credentials: CredentialSet = field(default_factory=CredentialSet)
+    #: 这一轮的凭据：私密文件、环境变量起 bridge 前写进 Pod，令牌整份覆盖 Credential Vault。
+    #: ★ 不进共享键：同一个 Pod 里的会话主体相同，写的是同一份。None = 不碰
+    credentials: TurnCredentials | None = None
     #: 带浏览器（c4-model/agent/browser/design-browser.html）：镜像已换成浏览器 CLI 镜像，沙箱建好后
     #: 浏览器的附加件看这个属性决定管不管
     browser: bool = False
@@ -158,9 +162,11 @@ class PodRequest:
     space: str | None = None
     #: 以数字员工为权限：会话树的根，同一棵树的会话共用一个 Pod、不和别的会话共用。None = 按人共享
     tree: UUID | None = None
-    #: 这一轮的私密文件（SSH 私钥等），起 bridge 前写进家目录。★ 不进共享键：同一个 Pod 里的会话
-    #: 文件主体相同，写的是同一份。None = 不碰
-    home: HomeSecrets | None = None
+
+    @property
+    def credential_proxy(self) -> bool:
+        """建 Pod 时开不开凭据代理：一律开；带浏览器的不开（TLS 指纹会变，用户 12-05 定）。"""
+        return not self.browser
 
     @property
     def layout(self) -> WorkspaceLayout:
@@ -169,12 +175,11 @@ class PodRequest:
         )
 
 
-def _git_env(author: GitAuthor | None, trust: MitmTrust) -> dict[str, str]:
-    """git 的身份与行为。凭据不在这里 —— 在 Credential Vault 里。"""
+def _git_env(trust: MitmTrust | None) -> dict[str, str]:
+    """git 的行为。凭据不在这里：令牌在 Credential Vault 里，提交作者是用户配的环境变量。"""
     env = {
         # 没有凭据时立刻失败，而不是卡在交互式输入用户名上（Pod 里没有终端）
         "GIT_TERMINAL_PROMPT": "0",
-        **trust.env(),  # git 不认 SSL_CERT_FILE：不另给 GIT_SSL_CAINFO 就过不了 MITM
         # 原来写在 gitconfig 里的两条（git ≥ 2.31 的环境变量配置）
         "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": "init.defaultBranch",
@@ -182,22 +187,9 @@ def _git_env(author: GitAuthor | None, trust: MitmTrust) -> dict[str, str]:
         "GIT_CONFIG_KEY_1": "pull.rebase",
         "GIT_CONFIG_VALUE_1": "true",
     }
-    if author is not None:
-        env |= {
-            "GIT_AUTHOR_NAME": author.name,
-            "GIT_AUTHOR_EMAIL": author.email,
-            "GIT_COMMITTER_NAME": author.name,
-            "GIT_COMMITTER_EMAIL": author.email,
-        }
+    if trust is not None:
+        env |= trust.env()  # git 不认 SSL_CERT_FILE：不另给 GIT_SSL_CAINFO 就过不了 MITM
     return env
-
-
-def _credential_key(credentials: CredentialSet) -> str:
-    """凭据集合的共享键：凭据注入整个 Pod 一份（Vault 每轮整份重写），集合不同的会话不能共用。"""
-    if credentials.empty():
-        return "creds:"
-    digest = hashlib.sha256(",".join(sorted(credentials.codes)).encode()).hexdigest()[:16]
-    return f"creds:{digest}"
 
 
 class CliPodKind:
@@ -224,12 +216,13 @@ class CliPodKind:
             raise ValueError("CLI 智能体的 cli.image 为空，无法创建会话 Pod")
 
     def share(self, req: PodRequest) -> Sharing:
-        """同镜像（供给拼进键里）、同凭据集合的会话共用；一个 Pod 至多 cli_sessions_per_pod 个。
+        """同镜像（供给拼进键里）的会话共用；一个 Pod 至多 cli_sessions_per_pod 个。
 
         ★ 带浏览器的另成一组：别的智能体配了同样的镜像，也不能和浏览器 Pod 共用（它可能是先建的，
           建好时没拉起浏览器）。
+        ★ 开了凭据代理的叫 cred-proxy：凭据第二版之前建的 Pod（按凭据集合共享、大多没开）不再共用。
         """
-        key = _credential_key(req.credentials) + ("|browser" if req.browser else "")
+        key = "browser" if req.browser else "cred-proxy"
         if req.tree is not None:
             key += f"|tree:{req.tree}"
         return Sharing(key, self._settings.cli_sessions_per_pod)
@@ -237,8 +230,8 @@ class CliPodKind:
     def build(self, req: PodRequest, biz: BizRef) -> CreateSpec:
         s = self._settings
         network = NetworkPolicy.allow_all()
-        if not req.credentials.empty():
-            # ★ 凭据注入只能在建 Pod 时开：会话的档案选择建会话时定、之后不改
+        if req.credential_proxy:
+            # ★ 凭据代理只能在建 Pod 时开：令牌常常是 Pod 建好之后才加的，所以一律开
             network = network.with_credentials()
         return CreateSpec(
             template=CLI_TEMPLATE,
@@ -254,7 +247,7 @@ class CliPodKind:
             ),
             env={
                 "EXECD_INIT": "1",  # execd 作 PID 1：回收僵尸进程（bridge 拉起的 CLI）、转发信号
-                "EXECD_ENVS": "/tmp/.execd/env",
+                "EXECD_ENVS": ENV_FILE,
                 "TMPDIR": "/tmp",
                 "HOME": LOCAL_HOME,
             },
@@ -273,12 +266,20 @@ class CliPodKind:
         return (data, Volume("space", pvc, layout.space, SPACE_MOUNT))
 
     async def attach(self, ref: SandboxRef, req: PodRequest, *, created: bool) -> None:
-        """每轮把凭据整份写一遍：崩在「建好」和「写凭据」之间的能补上，换了令牌下一轮生效。
+        """每轮把令牌整份覆盖进 Credential Vault（空的等于清空）：崩在「建好」和「写凭据」之间的能
+        补上，停用、删除、换了令牌下一轮生效。共用这个 Pod 的会话主体相同，写的是同一份。
 
-        共用这个 Pod 的会话凭据集合相同（共享键），写的是同一份。
+        ★ 私密文件和环境变量不在这里写：attach 时 execd 可能还没就绪，由 BridgeLauncher 起 bridge
+          前写。
         """
-        if not req.credentials.empty():
-            await self._egress.bind(ref.sandbox_uuid, list(req.credentials.bindings))
+        if req.credentials is None or not req.credential_proxy:
+            return
+        try:
+            await self._egress.bind(ref.sandbox_uuid, list(req.credentials.egress))
+        except CredentialProxyOff:
+            logger.warning(
+                "会话 Pod %s 建的时候没开凭据代理，这一轮的令牌注入不了", ref.sandbox_uuid
+            )
 
     async def ready(self, ref: SandboxRef) -> None:
         """execd 的 /ping 回话才算就绪（bridge 按会话另起，就绪由 BridgeLauncher 等）。"""
@@ -329,9 +330,14 @@ class BridgeLauncher:
 
     async def ensure(self, ref: SandboxRef, slot: int, req: PodRequest) -> PodEndpoint:
         session = str(req.thread_uuid)
-        if req.home is not None:
-            # ★ 起 bridge 之前写：CLI 一开始就可能 git clone。每轮整份覆盖，停用、重新生成下一轮生效
-            await self._exec.put_home_secrets(ref.sandbox_uuid, req.home)
+        if req.credentials is not None:
+            # ★ 起 bridge 之前写：CLI 一开始就可能 git clone。每轮整份覆盖，停用、删除下一轮生效。
+            #   SSH 写 passwd 里的家目录（ssh 只认它），散放的文件写 CLI 的 HOME（npm 这类按
+            #   $HOME 找）
+            await self._exec.put_home_secrets(
+                ref.sandbox_uuid, req.credentials.home, files_home=LOCAL_HOME
+            )
+            await self._exec.put_env(ref.sandbox_uuid, req.credentials.env)
         ep = await self._runtime.endpoint(ref.sandbox_uuid, self.port(slot))
         token = await self._runtime.service_token(ref.sandbox_uuid)
         if token is None:
@@ -408,11 +414,13 @@ class BridgeLauncher:
                 # 小模型也指过去：不指的话 CLI 会去找端点上不存在的 haiku
                 agent_env["ANTHROPIC_SMALL_FAST_MODEL"] = s.cli_model_name
             allow.append("ANTHROPIC_AUTH_TOKEN")  # 脚本从挂进来的文件读出来
-        if not req.credentials.empty():
-            trust = NetworkPolicy.allow_all().with_credentials().trust()
-            assert trust is not None
-            agent_env.update(_git_env(req.credentials.git_author, trust))
+        trust = MitmTrust() if req.credential_proxy else None
+        agent_env.update(_git_env(trust))
+        if trust is not None:
             allow.extend(trust.inherited)  # bootstrap 导出的 CA 变量要原样传给 CLI
+        if req.credentials is not None:
+            # 凭据的环境变量在 execd 的命令环境文件里（bridge 拉起时带上），只要放进白名单
+            allow.extend(req.credentials.env.names())
         agent_env.update(req.agent_env)
         allow.extend(agent_env)
         token_file = f"{BRIDGE_DIR}/{session}.token"
@@ -532,10 +540,9 @@ class SessionPods:
         cli: CliSpec,
         *,
         model: CliModel | None = None,
-        credentials: CredentialSet | None = None,
+        credentials: TurnCredentials | None = None,
         browser: bool = False,
         agent_env: Mapping[str, str] | None = None,
-        home: HomeSecrets | None = None,
     ) -> PodEndpoint:
         """每轮都经通用供给确认一遍 Pod（坏了退役、重建），再确认这个会话的 bridge 在跑。"""
         req = PodRequest(
@@ -544,12 +551,11 @@ class SessionPods:
             user_uuid=thread.owner_uuid,
             cli=cli,
             model=model,
-            credentials=credentials or CredentialSet(),
+            credentials=credentials,
             browser=browser,
             agent_env=dict(agent_env or {}),
             space=thread.space_prefix,
             tree=thread.sandbox_thread_id if thread.owned_by_agent else None,
-            home=home,
         )
         biz = _biz(thread.thread_uuid, thread.owner_uuid, agent=thread.owned_by_agent)
         ref = await self._prov.ensure(biz, req)

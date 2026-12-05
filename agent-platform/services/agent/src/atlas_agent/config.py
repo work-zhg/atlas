@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,42 +18,6 @@ def _repo_root() -> Path:
 
 
 _REPO_ROOT = _repo_root()
-
-
-class CredentialProfileIn(BaseModel):
-    """一份出站凭据档案（c4-model/agent/code-credentials.html）：注入方式 + 主机 + 凭据 + 谁能用。
-
-    ★ 来自部署的 Secret（CREDENTIAL_PROFILES 环境变量，JSON：code → 档案），不进 YAML、不进库。
-    ★ git over HTTPS 是 basic 的一种用法；私有 npm / PyPI 源、API token 按 bearer 或 api_key 写。
-    ★ 加载时逐个校验，有一个不合规就启动失败，不跳过。
-    """
-
-    auth: Literal["basic", "bearer", "api_key"]
-    #: 凭据注入到哪些主机（只认 HTTPS）
-    hosts: list[str] = Field(min_length=1)
-    secret: SecretStr
-    #: basic 的用户名
-    username: str | None = None
-    #: api_key 注入到哪个请求头
-    header: str | None = None
-    #: 谁能用：会话创建者（Atlas 用户 id）、建会话的业务应用。至少写一项；两项都写时都要满足
-    users: list[str] = []
-    apps: list[str] = []
-    #: 会话 Pod 里 git 提交的作者（用这份凭据推代码的机器人账号）。不给就用 CLI 默认
-    author_name: str | None = None
-    author_email: str | None = None
-
-    @model_validator(mode="after")
-    def _valid(self) -> CredentialProfileIn:
-        if not self.users and not self.apps:
-            raise ValueError("凭据档案必须限定 users 或 apps 至少一项：都不写等于谁都能用")
-        if not self.secret.get_secret_value():
-            raise ValueError("凭据档案的 secret 不能为空")
-        if self.auth == "basic" and not self.username:
-            raise ValueError("basic 档案要给出 username")
-        if self.auth == "api_key" and not self.header:
-            raise ValueError("api_key 档案要给出注入的请求头 header")
-        return self
 
 
 class Settings(BaseSettings):
@@ -262,8 +226,8 @@ class Settings(BaseSettings):
     #: Secret atlas-cli-model 里，由 会话 Pod 模板以文件挂进 Pod，entrypoint 读出后交给 bridge
     cli_model_base_url: str = ""
     cli_model_name: str = ""
-    #: 出站凭据档案：code → CredentialProfileIn（JSON，来自 Secret CREDENTIAL_PROFILES）
-    credential_profiles: dict[str, CredentialProfileIn] = {}
+    # ★ 出站凭据档案（CREDENTIAL_PROFILES）取消了：并入凭据管理的共享凭据或数字员工的令牌
+    #   （c4-model/agent/credentials/design-credentials.html）。部署里还留着这个变量也不读
 
     # ── 沙箱浏览器（c4-model/agent/browser/design-browser.html）────────────
     #: 登录态的加密密钥：{版本: base64 编码的 32 字节}（JSON，来自 Secret）。最大的版本用来加密，
@@ -467,6 +431,12 @@ class Settings(BaseSettings):
     #: knowledge_list / knowledge_search（deploy/server/mcp-knowledge.yaml）
     knowledge_mcp_service: str = "knowledge"
     knowledge_timeout_s: float = 30.0
+
+    # ── 代码仓库（c4-model/coderepo/design-coderepo.html）──────────────────
+    #: 代码仓库服务的集群内地址（如 http://atlas-coderepo:8120），调它的内部接口：查主体在各实例的账号、
+    #: 为数字员工建账号、把 SSH 公钥登记到账号上。空 = 没接入：凭据页不显示代码仓库账号
+    coderepo_url: str | None = None
+    coderepo_timeout_s: float = 15.0
 
     # ── 本机 CLI（agent-platform/doc/design/device-cli-design.html）──────────
     #: 设备网关的集群内地址（如 http://atlas-devicegw:8095）：查在线、登记会话、读本机文件。

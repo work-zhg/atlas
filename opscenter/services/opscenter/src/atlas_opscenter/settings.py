@@ -96,6 +96,13 @@ _LOCAL_SYSTEMS = [
         capabilities=["lifecycle", "jobs"],
         module_code="OpsTeamFlow",
     ),
+    SystemConfig(
+        code="coderepo",
+        name="代码仓库",
+        base_url="http://127.0.0.1:8120",
+        capabilities=["lifecycle"],
+        module_code="OpsCodeRepo",
+    ),
 ]
 
 

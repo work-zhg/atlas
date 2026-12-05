@@ -4,10 +4,11 @@
 镜像；由 opensandbox_probe.sh cli 起一个一次性 Pod 执行。
 ★ 沙箱先登记再建：要连 DATABASE_URL 指向的库（迁移到最新，模板种子在里面）。
 
-覆盖：建 Pod（带凭据档案 → Credential Vault）并等 bridge 就绪、复用、
+覆盖：建 Pod（一律开凭据代理，凭据整份写进 Pod 和 Credential Vault）并等 bridge 就绪、复用、
 bridge 握手（服务令牌来自 entrypoint 写的文件）与错误令牌被拒；
 adapter 进程拿到的环境（模型 key、CA、git 配置在，两个令牌都不在）；
-用 adapter 的环境 git ls-remote 私有仓库（PROBE_GIT_REPO，空则跳过）；
+用 adapter 的环境 git ls-remote 仓库（PROBE_GIT_REPO，空则跳过；凭据管理取消了部署里的档案，
+这里只能测公开仓库）；
 Pod 没了重建、/state 保留；release。
 """
 
@@ -20,13 +21,14 @@ from uuid import UUID
 import httpx
 from atlas_agent.cli.client import HostClient
 from atlas_agent.config import get_settings
-from atlas_agent.credentials import CredentialGrants, CredentialProfileStore, CredentialSubject
+from atlas_agent.credentials.delivery import TurnCredentials
 from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
-from atlas_agent.sandbox.base.execution.values import CommandSpec
+from atlas_agent.sandbox.base.execution.values import CommandSpec, SandboxEnv
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.provisioning.model import BizRef, BizType
 from atlas_engine.contracts.spec import CliSpec
+from pydantic import SecretStr
 
 REPO = os.environ.get("PROBE_GIT_REPO", "")
 RESULTS = []
@@ -69,16 +71,14 @@ async def main():
         thread_uuid=tid,
         created_by_uuid=user,
         workspace_thread_id=tid,
-        credential_profiles=["teamflow-gitee"],
         source_app="teamflow",
     )
     biz = BizRef(BizType.CLI_AGENT, tid, user)
     cli = CliSpec(
         cli_type="claude-code", image=os.environ["CLI_IMAGE"], adapter=os.environ["ADAPTER"]
     )
-    # CLI 运行时每轮做的事：凭据组件按这一轮重新授权，交给会话 Pod
-    grants = CredentialGrants(CredentialProfileStore.from_settings(settings))
-    credentials = grants.resolve(CredentialSubject.of(thread))
+    # CLI 运行时每轮做的事：凭据组件排好这一轮的凭据，交给会话 Pod（这里直接给一份）
+    credentials = TurnCredentials(env=SandboxEnv({"GIT_AUTHOR_NAME": SecretStr("Atlas Probe")}))
 
     t0 = time.monotonic()
     ep = await c.pods.ensure(thread, cli, credentials=credentials)

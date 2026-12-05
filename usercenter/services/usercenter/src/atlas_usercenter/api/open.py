@@ -215,6 +215,7 @@ async def list_users(
     types：human（缺省）、digital，逗号分隔 —— 缺省只有人，已接入应用的选人器行为不变，
     想选数字员工的应用显式开启。应用的部门范围只约束人；数字员工没有部门，本租户开通了应用
     就都可见。按部门查询（dept_id）永远不返回数字员工。
+    email、owner_id：代码仓库按邮箱给实例账号找候选成员、显示数字员工的所有者，一次取齐不逐个查。
     """
     pg = Page(page, size)
     wanted = {t.strip() for t in types.split(",") if t.strip()}
@@ -258,7 +259,9 @@ async def list_users(
                 "user_type": u.user_type,
                 "account": u.account,
                 "name": u.name,
+                "email": u.email,
                 "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
+                "owner_id": str(u.owner_uuid) if u.owner_uuid else None,
             }
             for u in users
         ],

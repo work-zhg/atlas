@@ -24,13 +24,23 @@ from ..lifecycle.server import Endpoint
 from .policy import NetworkPolicy, policy_json
 from .vault import CredentialBinding, vault_body
 
-__all__ = ["EgressControl", "EgressError", "EgressLocator", "OpenSandboxEgress"]
+__all__ = [
+    "CredentialProxyOff",
+    "EgressControl",
+    "EgressError",
+    "EgressLocator",
+    "OpenSandboxEgress",
+]
 
 logger = logging.getLogger(__name__)
 
 
 class EgressError(RuntimeError):
     """egress 没有就绪，或拒绝了写入。"""
+
+
+class CredentialProxyOff(EgressError):
+    """这个沙箱建的时候没打开凭据代理：Credential Vault 永远写不进去，重试也没用。"""
 
 
 class EgressLocator(Protocol):
@@ -117,11 +127,22 @@ class OpenSandboxEgress:
             if resp is not None:
                 if resp.status_code in ok:
                     return resp
+                if resp.status_code == 412 and _proxy_off(resp):
+                    raise CredentialProxyOff(f"沙箱 {sandbox_uuid} 没有打开凭据代理")
                 if resp.status_code != 412:
                     raise EgressError(f"egress 拒绝了请求：{resp.status_code} {resp.text[:200]}")
             if time.monotonic() > deadline:
                 raise EgressError(f"沙箱 {sandbox_uuid} 的 egress 在时限内没有就绪")
             await asyncio.sleep(self._poll)
+
+
+def _proxy_off(resp: httpx.Response) -> bool:
+    """412 有两种：凭据代理还没起来（等一会儿就好），和这个沙箱根本没开凭据代理（永远不好）。
+
+    ★ egress 只用回应正文区分这两种（credentialvault.Store.Ready）：没开时说的是
+      「credential vault requires …」，还没起来时是「credential proxy is not ready」。
+    """
+    return "credential vault requires" in resp.text
 
 
 def _replacement(current: dict[str, Any], desired: dict[str, Any]) -> dict[str, Any]:

@@ -72,6 +72,11 @@ async def test_create_is_idempotent_and_outside_org_tree() -> None:
     assert de["id"] not in [u["id"] for u in picked["items"]]
     both = (await c.http.get("/open/v1/users", params={"types": "human,digital"}, headers=H)).json()
     assert de["id"] in [u["id"] for u in both["items"]]
+    # 代码仓库按邮箱找候选、显示数字员工的所有者：列表里一次给齐
+    mine = next(u for u in both["items"] if u["id"] == de["id"])
+    assert mine["email"] is None and mine["owner_id"] == zhang
+    owner = next(u for u in both["items"] if u["id"] == zhang)
+    assert owner["owner_id"] is None and "email" in owner
     by_dept = (
         await c.http.get(
             "/open/v1/users", params={"types": "human,digital", "dept_id": root}, headers=H

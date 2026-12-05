@@ -34,6 +34,7 @@ from atlas_engine.contracts.spec import SandboxProfile, SandboxSpec
 
 from ...domain.workspace_layout import DATA_MOUNT, SPACE_MOUNT, WorkspaceLayout
 from ..base.execution.ports import SandboxExec
+from ..base.execution.values import ENV_FILE
 from ..base.lifecycle.spec import CreateSpec, Labels, Resources, Volume
 from ..base.network.policy import NetworkPolicy
 from ..provisioning.model import BizRef, BizType, SandboxRef, Sharing, Subject
@@ -51,6 +52,7 @@ __all__ = [
     "NativeSandboxKind",
     "NativeSandboxService",
     "WorkspaceRef",
+    "credential_proxy",
 ]
 
 logger = logging.getLogger(__name__)
@@ -159,6 +161,17 @@ class ImagePolicy:
             raise ImageDenied(f"沙箱镜像 {image!r} 不在{scope}允许范围内")
 
 
+def credential_proxy(req: NativeRequest | SandboxSpec) -> bool:
+    """这种沙箱建的时候开不开凭据代理（c4-model/agent/credentials/design-credentials.html 原理 5）。
+
+    strict 档一律开：令牌常常是沙箱建好之后才加的，而凭据代理只能在建的时候打开。评测档不下发凭据，
+    不开；带浏览器的不开（用户 2026-12-05 定）：开了浏览器的 HTTPS 全被解开再加密，TLS 指纹变了，
+    反爬网站更容易拦，这类沙箱里令牌、账号密码不生效。
+    """
+    spec = req.spec if isinstance(req, NativeRequest) else req
+    return spec.profile != "bench" and not spec.browser
+
+
 class NativeSandboxKind:
     """原生沙箱这一种。无状态：装配时按 biz_type = NATIVE 登记到通用供给，由它在确保沙箱时回调。
 
@@ -168,6 +181,7 @@ class NativeSandboxKind:
     ★ 出站放行公网，集群网段由平台底线（strict 档 egress 镜像的 deny.always）拒绝；评测档的
       lifecycle server 用不带底线的 egress（它的出网代理在集群内），另给评测代理（集群内地址
       不走代理）。
+    ★ strict 档（不带浏览器）一律开凭据代理（见 credential_proxy），并让 git、curl 信任 MITM CA。
     """
 
     biz_type = BizType.NATIVE
@@ -188,7 +202,8 @@ class NativeSandboxKind:
         """
         if req.spec.profile == "bench" or req.ws.exclusive:
             return None
-        return Sharing("browser") if req.browser else Sharing()
+        # ★ 开了凭据代理的另成一组：凭据第二版之前建的沙箱没开，不能再共用
+        return Sharing("browser") if req.browser else Sharing("cred-proxy")
 
     def build(self, req: NativeRequest, biz: BizRef) -> CreateSpec:
         s = self._settings
@@ -199,13 +214,19 @@ class NativeSandboxKind:
             volumes.append(Volume("space", s.sandbox_pvc, layout.space, SPACE_MOUNT))
         env = {
             "EXECD_INIT": "1",  # execd 作 PID 1：回收僵尸进程、转发信号
-            "EXECD_ENVS": "/tmp/.execd/env",  # 默认在 /opt/opensandbox；放 emptyDir，不占容器层
+            "EXECD_ENVS": ENV_FILE,  # 默认在 /opt/opensandbox；放 emptyDir，不占容器层
             "TMPDIR": "/tmp",
         }
+        network = NetworkPolicy.allow_all()
         if req.spec.profile != "bench":
             # strict 档的 HOME 是模板挂的 emptyDir；评测档按镜像自己的
             # （题目环境可能在 HOME 里预置了东西）
             env["HOME"] = "/home/agent"
+            if credential_proxy(req):
+                network = network.with_credentials()
+                trust = network.trust()
+                assert trust is not None
+                env |= trust.env()  # git、curl 不认 SSL_CERT_FILE：不另给就过不了 MITM
         elif proxy := s.sandbox_bench_proxy.get_secret_value():
             # curl、uv 认小写，有的工具只认大写：两套都给。集群内地址不走代理
             for name in ("http_proxy", "https_proxy"):
@@ -215,7 +236,7 @@ class NativeSandboxKind:
             template=template_of(req.spec.profile),
             image=self._images.resolve(req.spec.image),
             entrypoint=("tail", "-f", "/dev/null"),
-            network=NetworkPolicy.allow_all(),
+            network=network,
             resources=Resources(
                 s.sandbox_cpu_request,
                 s.sandbox_cpu_limit,

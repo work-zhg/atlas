@@ -4,7 +4,7 @@
     vault.py    CredentialBinding、vault_body：一份凭据和它适用的主机
     egress.py   EgressControl、EgressLocator、OpenSandboxEgress：运行期写凭据、改策略
 
-★ 它不决定哪个会话能用哪份凭据（凭据组件的 CredentialGrants 决定），也不决定某种沙箱该放行
+★ 它不决定这一轮注入哪些凭据（凭据组件的下发领域按主体算好），也不决定某种沙箱该放行
   什么（种类决定）；它只保证策略的语义明确、凭据写得进去。
 """
 

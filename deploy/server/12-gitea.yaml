@@ -1,0 +1,99 @@
+# 自建代码托管 Gitea：代码仓库（coderepo）接入的一个实例，智能体用它的账号拉代码、提合并请求。
+#
+#   网页、HTTPS 克隆   https://${ATLAS_GITEA_HOST}（API 网关的透传站点：网关只清身份头，登录归 Gitea），
+#                      网关写的 Host 是 gitea.internal.techstz.com
+#   SSH 克隆           ${GITEA_SSH_DOMAIN}:2222（节点内网 IP 的 hostPort）：智能体的沙箱、会话 Pod 走这里。
+#                      ★ 不对公网开：宿主机 22 是 sshd，GCP 防火墙只开 22/80/443；本机用 HTTPS 克隆
+#
+# ★ 数据（仓库、SQLite、app.ini）在一个 PVC 里（local-path-retain：误删 PVC 数据还在节点上）。
+# ★ 关掉自助注册、看什么都要登录：账号由管理员或代码仓库（coderepo，用管理员令牌）建。
+# ★ 用 rootless 镜像：进程是 UID 1000，SSH 用 Gitea 自带的服务端（不起 sshd）。
+#
+# 部署：deploy/server/gitea.sh（渲染这份清单、等就绪、建管理员）。
+apiVersion: v1
+kind: Namespace
+metadata: {name: gitea}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: gitea-data, namespace: gitea}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path-retain
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gitea, namespace: gitea}
+spec:
+  replicas: 1
+  # 只有一个 PVC、SQLite：不能有两个 Pod 同时开着
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: gitea}}
+  template:
+    metadata: {labels: {app: gitea}}
+    spec:
+      securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: gitea
+          image: docker.io/gitea/gitea:28.4.0-rootless
+          ports:
+            - {name: http, containerPort: 3000}
+            # 节点内网 IP:2222 → 沙箱里 git clone ssh://git@${GITEA_SSH_DOMAIN}:2222/…
+            - {name: ssh, containerPort: 2222, hostPort: 2222}
+          env:
+            - {name: GITEA__server__DOMAIN, value: "${ATLAS_GITEA_HOST}"}
+            - {name: GITEA__server__ROOT_URL, value: "https://${ATLAS_GITEA_HOST}/"}
+            - {name: GITEA__server__SSH_DOMAIN, value: "${GITEA_SSH_DOMAIN}"}
+            - {name: GITEA__server__SSH_PORT, value: "2222"}
+            - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}
+            - {name: GITEA__server__START_SSH_SERVER, value: "true"}
+            - {name: GITEA__server__LFS_START_SERVER, value: "false"}
+            - {name: GITEA__database__DB_TYPE, value: sqlite3}
+            - {name: GITEA__database__PATH, value: /var/lib/gitea/data/gitea.db}
+            - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+            - {name: GITEA__service__DISABLE_REGISTRATION, value: "true"}
+            - {name: GITEA__service__REQUIRE_SIGNIN_VIEW, value: "true"}
+            - {name: GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE, value: "true"}
+            - {name: GITEA__repository__DEFAULT_PRIVATE, value: private}
+            - {name: GITEA__mailer__ENABLED, value: "false"}
+            - {name: GITEA__log__LEVEL, value: Warn}
+            - {name: TZ, value: Asia/Shanghai}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/gitea, subPath: data}
+            - {name: data, mountPath: /etc/gitea, subPath: config}
+          readinessProbe:
+            httpGet: {path: /api/healthz, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/healthz, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 768Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: gitea-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gitea-http, namespace: gitea}
+spec:
+  selector: {app: gitea}
+  ports:
+    - {name: http, port: 3000, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: gitea, namespace: gitea}
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: gitea.internal.techstz.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: gitea-http, port: {number: 3000}}}

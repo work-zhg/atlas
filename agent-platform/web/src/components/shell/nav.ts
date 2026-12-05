@@ -10,7 +10,7 @@ import type { MgMe } from "@/api/model-gateway";
 import type { SkMe } from "@/api/skill-types";
 import { can, type Me } from "@/lib/session";
 
-export type PlatformId = "ai" | "kb" | "skills" | "mcp" | "models" | "sys";
+export type PlatformId = "ai" | "kb" | "skills" | "mcp" | "models" | "cred" | "sys";
 
 export interface Access {
   me?: Me;
@@ -128,6 +128,15 @@ export const PLATFORMS: Platform[] = [
     ],
   },
   {
+    // 凭据管理（c4-model/agent/credentials/design-credentials.html）：智能体在沙箱里用的密钥和配置。
+    // 二级菜单是主体：我的、我是所有者的数字员工、共享（CredentialNav 按接口列出数字员工和共享）
+    id: "cred",
+    label: "凭据管理",
+    icon: "key",
+    visible: (a) => can(a.me, "chat:use"),
+    items: [{ href: "/credentials", icon: "user", label: "我的凭据", match: (p) => p === "/credentials" }],
+  },
+  {
     // 租户管理员管本租户的地方；平台的事（份额、镜像、定时任务）在运营中心
     id: "sys",
     label: "设置",
@@ -145,6 +154,7 @@ const PREFIX: [string, PlatformId][] = [
   ["/skills", "skills"],
   ["/mcp", "mcp"],
   ["/models", "models"],
+  ["/credentials", "cred"],
   ["/settings", "sys"],
 ];
 

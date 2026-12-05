@@ -1,154 +1,560 @@
-"""凭据组件和基座的网络与凭据（改造计划 B4）。
+"""凭据组件的纯计算部分和沙箱基座（c4-model/agent/credentials/design-credentials.html）。
 
-凭据组件（c4-model/agent/code-credentials.html）
-    档案       通用化为注入方式（basic、bearer、api_key）+ 主机；规则必填
-    授权       check 建会话时校验，resolve 每轮重新授权，available 不含凭据值
-    会话       建会话时选定、校验（不存在或无权 403），子会话继承；旧字段 git_profile 仍收
+    类型        认私钥（OpenSSH、PEM、带口令、误贴公钥）、五种规则的校验和占槽
+    生效        同一个槽自己的覆盖共享的；占几个槽的只被覆盖一部分时照样保留
+    下发        ~/.ssh/atlas 的排布（身份变了的主机跳过）、令牌按网站的规矩带、命令环境、打码
+    基座        HOME 整份覆盖、散放文件按清单增删（清单在沙箱里，不信 ..）、命令环境文件的写法；
+                Credential Vault 整份覆盖、多请求头、没开凭据代理的不重试
 
-网络与凭据（c4-model/agent/sandbox/code-sandbox-base-network.html）
-    写凭据     整份覆盖：没有就 POST，有了就一次 PATCH 换成这一份；空列表等于清空；等 egress 监听
-    改策略     PUT /policy，默认动作总是显式的
+接口、库、一轮的下发见 test_credential_store.py。
 """
 
 from __future__ import annotations
 
 import base64
-from collections.abc import AsyncIterator, Iterator
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from atlas_agent.config import CredentialProfileIn, get_settings
-from atlas_agent.credentials import (
-    CredentialDenied,
-    CredentialGrants,
-    CredentialProfileStore,
-    CredentialSubject,
-    GrantRule,
+from atlas_agent.credentials.delivery.layouts import (
+    EgressBindings,
+    EnvLayout,
+    Opened,
+    SshHomeLayout,
 )
+from atlas_agent.credentials.delivery.mask import REDACTED, SecretMask
+from atlas_agent.credentials.effective import OverridePolicy
+from atlas_agent.credentials.kinds import (
+    CredentialKind,
+    CredentialKinds,
+    Current,
+    Draft,
+    InvalidCredential,
+    KeyPairGenerator,
+    OpenSshPrivateKey,
+    PassphraseRequired,
+    PrivateKeyRejected,
+    normalize_path,
+)
+from atlas_agent.credentials.sites.builtin import BUILTIN_SITES, builtin_host_keys
+from atlas_agent.credentials.sites.values import HostKeys, Site, SshEndpoint
+from atlas_agent.credentials.store.values import OpenCredential
 from atlas_agent.ids import uuid7
+from atlas_agent.sandbox.base.execution.execd import (
+    UnwritableEnvValue,
+    env_file_body,
+    write_home_secrets,
+)
+from atlas_agent.sandbox.base.execution.values import HomeSecrets, SandboxEnv, SecretFile
 from atlas_agent.sandbox.base.lifecycle.server import Endpoint
-from atlas_agent.sandbox.base.network.egress import EgressError, OpenSandboxEgress
+from atlas_agent.sandbox.base.network.egress import (
+    CredentialProxyOff,
+    EgressError,
+    OpenSandboxEgress,
+)
 from atlas_agent.sandbox.base.network.policy import NetworkPolicy
 from atlas_agent.sandbox.base.network.vault import CredentialBinding, vault_body
-from pydantic import SecretStr, ValidationError
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from pydantic import SecretStr
 
 from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox
 
-PROFILES = {
-    "repo-bot": {
-        "auth": "basic",
-        "hosts": ["gitee.com"],
-        "username": "bot",
-        "secret": "gitee-token",
-        "apps": ["teamflow"],
-        "author_name": "TeamFlow Agent",
-        "author_email": "bot@example.com",
-    },
-    "npm": {
-        "auth": "bearer",
-        "hosts": ["npm.example.com"],
-        "secret": "npm-token",
-        "users": ["u-1"],
-    },
-    "api": {
-        "auth": "api_key",
-        "hosts": ["api.example.com"],
-        "secret": "k",
-        "header": "X-Api-Key",
-        "users": ["u-1"],
-        "apps": ["teamflow"],
-    },
-}
+KINDS = CredentialKinds()
+GITHUB = BUILTIN_SITES["github"]
+GITLAB = BUILTIN_SITES["gitlab"]
 
 
-def _settings(**over: Any) -> Any:
-    return get_settings().model_copy(
-        update={
-            "credential_profiles": {k: CredentialProfileIn(**v) for k, v in PROFILES.items()},
-        }
-        | over
+def _custom(text: str) -> Site:
+    return Site.custom(f"h:{text}")
+
+
+# ══════════════════════════════════════════ 类型：认私钥
+
+
+def _openssh(key: Any, password: bytes | None = None) -> str:
+    enc = (
+        serialization.BestAvailableEncryption(password)
+        if password
+        else serialization.NoEncryption()
+    )
+    return key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, enc
+    ).decode()
+
+
+def test_openssh_keys_are_recognized_and_normalized() -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    parsed = OpenSshPrivateKey.parse("\n  " + _openssh(key) + "\n\n")
+    pub = key.public_key().public_bytes(
+        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+    )
+    assert parsed.key_type == "ED25519"
+    assert parsed.public_key.startswith(pub.decode())
+    raw = base64.b64decode(pub.split()[1])
+    import hashlib
+
+    fp = base64.b64encode(hashlib.sha256(raw).digest()).decode().rstrip("=")
+    assert parsed.fingerprint == f"SHA256:{fp}"
+    assert parsed.unlocked().get_secret_value().startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
+    assert parsed.unlocked().get_secret_value().endswith("\n")
+    # RSA（传统 PEM）、ECDSA（PKCS8）也认，统一转成 OpenSSH 格式
+    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = rsa_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode()
+    assert OpenSshPrivateKey.parse(pem).key_type == "RSA 2048"
+    ec_key = ec.generate_private_key(ec.SECP256R1())
+    pkcs8 = ec_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    parsed_ec = OpenSshPrivateKey.parse(pkcs8)
+    assert parsed_ec.key_type == "ECDSA P-256"
+    assert "OPENSSH PRIVATE KEY" in parsed_ec.unlocked().get_secret_value()
+
+
+def test_passphrase_protected_keys_need_the_passphrase_once() -> None:
+    text = _openssh(ed25519.Ed25519PrivateKey.generate(), b"s3cret")
+    with pytest.raises(PassphraseRequired):
+        OpenSshPrivateKey.parse(text)
+    with pytest.raises(PrivateKeyRejected, match="密码不对"):
+        OpenSshPrivateKey.parse(text, SecretStr("wrong"))
+    parsed = OpenSshPrivateKey.parse(text, SecretStr("s3cret"))
+    # 只保管解开的原文：智能体用的时候没人能输口令
+    assert "aes256" not in base64.b64decode(
+        "".join(parsed.unlocked().get_secret_value().splitlines()[1:-1])
+    ).decode(errors="replace")
+
+
+@pytest.mark.skipif(not Path("/usr/bin/ssh-keygen").exists(), reason="没有 ssh-keygen")
+def test_comment_is_read_even_from_a_passphrase_protected_key(tmp_path: Path) -> None:
+    """ssh-keygen 生成的（带口令、aes256-ctr）：备注也是加密的，解开后读出来当名称。"""
+    path = tmp_path / "id"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "pw", "-C", "zhou@work-pc", "-f", str(path)],
+        check=True,
+    )
+    parsed = OpenSshPrivateKey.parse(path.read_text(), SecretStr("pw"))
+    assert parsed.comment == "zhou@work-pc"
+    assert parsed.public_key.endswith(" zhou@work-pc")
+    v = KINDS.validate(
+        CredentialKind.SSH,
+        Draft(sites=(GITHUB,), secret=SecretStr(path.read_text()), passphrase=SecretStr("pw")),
+    )
+    assert v.name == "zhou@work-pc" and v.public["source"] == "import"
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0Sd zhou@mac", "这是公钥"),
+        ("hello", "没认出私钥"),
+        ("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----", "不完整"),
+        ("", "请粘贴私钥"),
+    ],
+)
+def test_wrong_pastes_get_a_clear_reason(text: str, match: str) -> None:
+    with pytest.raises(PrivateKeyRejected, match=match):
+        OpenSshPrivateKey.parse(text)
+
+
+def test_short_rsa_keys_are_refused() -> None:
+    weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+    pem = weak.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    with pytest.raises(PrivateKeyRejected, match="太短"):
+        OpenSshPrivateKey.parse(pem)
+
+
+# ══════════════════════════════════════════ 类型：五种规则
+
+
+def test_ssh_rule_slots_one_per_ssh_endpoint() -> None:
+    gen = KINDS.generate_ssh((GITHUB, _custom("git.corp.example:2222")), "Atlas · 周")
+    assert [s.text for s in gen.slots or ()] == [
+        "ssh:github.com:22",
+        "ssh:git.corp.example:2222",
+    ]
+    assert gen.public["source"] == "generate" and gen.public["public_key"].endswith("Atlas · 周")
+    # 修改只能改名称、网站；不能换私钥
+    current = Current("x", gen.public, ("github",), True)
+    renamed = KINDS.validate(CredentialKind.SSH, Draft(name="新名字"), current)
+    assert renamed.slots is None and renamed.sites is None and renamed.name == "新名字"
+    with pytest.raises(InvalidCredential, match="不能改私钥"):
+        KINDS.validate(CredentialKind.SSH, Draft(secret=SecretStr("k")), current)
+
+
+def test_token_rule_code_hosts_need_no_choice_other_sites_do() -> None:
+    v = KINDS.validate(
+        CredentialKind.TOKEN,
+        Draft(name="GH", sites=(GITHUB,), secret=SecretStr("ghp_0123456789abcd")),
+    )
+    assert [s.text for s in v.slots or ()] == ["http:github.com", "http:api.github.com"]
+    assert v.public["code_hosts"] == {"github.com": "github", "api.github.com": "github"}
+    assert v.public["tail"] == "abcd" and v.public["how"] is None
+    custom = _custom("nexus.corp.example")
+    basic = KINDS.validate(
+        CredentialKind.TOKEN,
+        Draft(
+            name="Nexus",
+            sites=(custom,),
+            secret=SecretStr("tok-0123456789"),
+            how="basic",
+            username="ci",
+        ),
+    )
+    assert basic.public["how"] == "basic" and basic.public["username"] == "ci"
+    with pytest.raises(InvalidCredential, match="用户名"):
+        KINDS.validate(
+            CredentialKind.TOKEN,
+            Draft(name="x", sites=(custom,), secret=SecretStr("t"), how="basic"),
+        )
+    with pytest.raises(InvalidCredential, match="请求头名不合法"):
+        KINDS.validate(
+            CredentialKind.TOKEN,
+            Draft(name="x", sites=(custom,), secret=SecretStr("t"), how="header", header="Host"),
+        )
+    with pytest.raises(InvalidCredential, match="一行"):
+        KINDS.validate(
+            CredentialKind.TOKEN, Draft(name="x", sites=(GITHUB,), secret=SecretStr("a\nb"))
+        )
+
+
+def test_password_rule_one_site_and_a_username() -> None:
+    with pytest.raises(InvalidCredential, match="一个网站"):
+        KINDS.validate(
+            CredentialKind.PASSWORD,
+            Draft(name="x", sites=(GITHUB, GITLAB), secret=SecretStr("p"), username="u"),
+        )
+    v = KINDS.validate(
+        CredentialKind.PASSWORD,
+        Draft(
+            name="Nexus", sites=(_custom("nexus.x.example"),), secret=SecretStr("p"), username="u"
+        ),
+    )
+    assert [s.text for s in v.slots or ()] == ["http:nexus.x.example"]
+    assert v.public == {"username": "u"}
+
+
+def test_env_rule_names_values_and_the_secret_switch() -> None:
+    for bad in ("lower", "1ABC", "PATH", "ATLAS_X", "EXECD_ENVS"):
+        with pytest.raises(InvalidCredential):
+            KINDS.validate(CredentialKind.ENV, Draft(name=bad, secret=SecretStr("v")))
+    plain = KINDS.validate(
+        CredentialKind.ENV, Draft(name="GIT_AUTHOR_NAME", secret=SecretStr("周"))
+    )
+    assert plain.public == {"secret": False, "value": "周", "tail": None}
+    assert plain.secret is None and plain.clear_secret
+    # 名字像机密的默认勾上
+    token = KINDS.validate(
+        CredentialKind.ENV, Draft(name="SENTRY_AUTH_TOKEN", secret=SecretStr("abcdefgh12345678"))
+    )
+    assert token.public["secret"] is True and token.public["value"] is None
+    assert token.secret is not None and token.public["tail"] == "5678"
+    # 非机密改成机密：原来的值收进密文；改回非机密要重填
+    current = Current("GIT_AUTHOR_NAME", plain.public, (), False)
+    up = KINDS.validate(CredentialKind.ENV, Draft(secret_flag=True), current)
+    assert up.secret is not None and up.secret.get_secret_value() == "周"
+    with pytest.raises(InvalidCredential, match="重新填值"):
+        KINDS.validate(
+            CredentialKind.ENV, Draft(secret_flag=False), Current("X", {"secret": True}, (), True)
+        )
+    with pytest.raises(InvalidCredential, match="单引号和 \\$"):
+        KINDS.validate(CredentialKind.ENV, Draft(name="X_Y", secret=SecretStr("it's $HOME")))
+
+
+@pytest.mark.parametrize(
+    ("raw", "ok"),
+    [
+        ("~/.npmrc", "~/.npmrc"),
+        ("  ~/.kube/config ", "~/.kube/config"),
+        ("/etc/passwd", None),
+        ("~/../etc/passwd", None),
+        ("~/a//b", None),
+        ("~/.ssh/atlas/config", None),
+        ("~/.atlas/credential-files", None),
+        ("~/", None),
+    ],
+)
+def test_file_paths_stay_under_home_and_out_of_platform_dirs(raw: str, ok: str | None) -> None:
+    if ok is None:
+        with pytest.raises(InvalidCredential):
+            normalize_path(raw)
+    else:
+        assert normalize_path(raw) == ok
+
+
+def test_file_rule_counts_lines_and_slots_by_path() -> None:
+    v = KINDS.validate(
+        CredentialKind.FILE,
+        Draft(
+            name="~/.npmrc", secret=SecretStr("registry=https://npm.x/\n//npm.x/:_authToken=t\n")
+        ),
+    )
+    assert v.public == {"path": "~/.npmrc", "lines": 2, "note": None}
+    assert [s.text for s in v.slots or ()] == ["file:~/.npmrc"]
+    with pytest.raises(InvalidCredential, match="64 KB"):
+        KINDS.validate(
+            CredentialKind.FILE, Draft(name="~/big", secret=SecretStr("x" * (64 * 1024 + 1)))
+        )
+
+
+# ══════════════════════════════════════════ 生效
+
+
+class _Row:
+    def __init__(self, name: str) -> None:
+        self.credential_uuid = uuid4()
+        self.name = name
+
+
+def test_own_credentials_override_shared_ones_slot_by_slot() -> None:
+    mine_env, mine_ssh = _Row("GIT_AUTHOR_EMAIL"), _Row("我的 GitHub 密钥")
+    shared_env, shared_ssh, shared_pip = _Row("GIT_AUTHOR_EMAIL"), _Row("公司"), _Row("PIP")
+    own = [(mine_env, ["env:GIT_AUTHOR_EMAIL"]), (mine_ssh, ["ssh:github.com:22"])]
+    shared = [
+        (shared_env, ["env:GIT_AUTHOR_EMAIL"]),
+        (shared_ssh, ["ssh:github.com:22", "ssh:git.corp:22"]),
+        (shared_pip, ["env:PIP_INDEX_URL"]),
+    ]
+    merged = OverridePolicy.merge(own, shared, use_shared=True)  # type: ignore[arg-type]
+    slots = {i.row.name: (i.source, i.slots) for i in merged.items}
+    assert slots["GIT_AUTHOR_EMAIL"] == ("own", ("env:GIT_AUTHOR_EMAIL",))
+    assert slots["公司"] == ("shared", ("ssh:git.corp:22",)), "只被覆盖一部分：剩下的槽照样用"
+    assert slots["PIP"] == ("shared", ("env:PIP_INDEX_URL",))
+    assert {(o.shared.name, o.by.name, o.full) for o in merged.overridden} == {
+        ("GIT_AUTHOR_EMAIL", "GIT_AUTHOR_EMAIL", True),
+        ("公司", "我的 GitHub 密钥", False),
+    }
+    alone = OverridePolicy.merge(own, shared, use_shared=False)  # type: ignore[arg-type]
+    assert [i.source for i in alone.items] == ["own", "own"] and not alone.overridden
+
+
+# ══════════════════════════════════════════ 下发：排布、打码
+
+
+def _opened(kind: str, name: str, slots: list[str], secret: str | None, **public: Any) -> Opened:
+    return Opened(
+        OpenCredential(uuid7(), kind, name, 1, dict(public), SecretStr(secret) if secret else None),
+        tuple(slots),
     )
 
 
-def _grants(**over: Any) -> CredentialGrants:
-    return CredentialGrants(CredentialProfileStore.from_settings(_settings(**over)))
+def _key() -> str:
+    return KeyPairGenerator().generate("t").unlocked().get_secret_value()
 
 
-# ──────────────────────────────────────────────── 档案与授权
+def _host_keys(e: SshEndpoint) -> HostKeys:
+    pub = (
+        ed25519.Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+        .decode()
+    )
+    return HostKeys.of(e, [pub])
 
 
-@pytest.mark.parametrize(
-    ("profile", "match"),
-    [
-        ({"auth": "bearer", "hosts": ["h"], "secret": "s"}, "users 或 apps"),
-        ({"auth": "basic", "hosts": ["h"], "secret": "s", "apps": ["a"]}, "username"),
-        ({"auth": "api_key", "hosts": ["h"], "secret": "s", "apps": ["a"]}, "header"),
-        ({"auth": "bearer", "hosts": [], "secret": "s", "apps": ["a"]}, "hosts"),
-        ({"auth": "bearer", "hosts": ["h"], "secret": "", "apps": ["a"]}, "secret"),
-    ],
-)
-def test_a_profile_that_does_not_validate_fails_to_load(profile: dict, match: str) -> None:
-    with pytest.raises(ValidationError, match=match):
-        CredentialProfileIn(**profile)
+def test_ssh_layout_one_block_per_endpoint_and_skips_untrusted_hosts() -> None:
+    corp, moved = SshEndpoint("git.corp", 2222), SshEndpoint("old.corp")
+    a = _opened("ssh", "a", ["ssh:github.com:22", "ssh:git.corp:2222"], _key())
+    b = _opened("ssh", "b", ["ssh:old.corp:22"], _key())
+    github = SshEndpoint("github.com")
+    known = {github: builtin_host_keys(github), corp: _host_keys(corp)}  # old.corp 身份变了
+    files, include = SshHomeLayout.build([a, b], known)  # type: ignore[arg-type]
+    names = {f.name for f in files}
+    assert names == {"config", "known_hosts", f"key-{a.credential.credential_uuid.hex}"}
+    config = next(f for f in files if f.name == "config").content.get_secret_value()
+    assert 'Match host github.com exec "test %p = 22"' in config
+    assert 'Match host git.corp exec "test %p = 2222"' in config
+    assert "old.corp" not in config, "身份变了的主机这一轮不写"
+    assert "IdentityFile /home/agent/.ssh/atlas/key-" in config
+    known_hosts = next(f for f in files if f.name == "known_hosts").content.get_secret_value()
+    assert "[git.corp]:2222 ssh-ed25519" in known_hosts and "github.com ssh-rsa" in known_hosts
+    assert include == (".ssh/config", "Include /home/agent/.ssh/atlas/config")
+    assert moved not in known
+    assert SshHomeLayout.build([b], {}) == ((), None), "一把能用的都没有：整个目录删掉"
 
 
-def test_grant_rules_need_at_least_one_restriction_and_require_both_when_both_are_set() -> None:
-    with pytest.raises(ValueError):
-        GrantRule()
-    both = GrantRule(frozenset({"u-1"}), frozenset({"teamflow"}))
-    assert both.allows("u-1", "teamflow")
-    assert not both.allows("u-1", "")
-    assert not both.allows("u-2", "teamflow")
+def test_tokens_follow_each_code_hosts_rules() -> None:
+    gh = _opened(
+        "token",
+        "gh",
+        ["http:github.com", "http:api.github.com"],
+        " ghp_x ",
+        code_hosts={"github.com": "github", "api.github.com": "github"},
+    )
+    gl = _opened("token", "gl", ["http:gitlab.corp"], "glpat", code_hosts={"gitlab.corp": "gitlab"})
+    nexus = _opened("token", "nx", ["http:nexus.corp"], "nx", how="header", header="X-Api-Key")
+    pwd = _opened("password", "pw", ["http:pypi.corp"], "p@ss", username="ci")
+    bindings = EgressBindings.build([gh, gl, nexus, pwd])
+    by_host = {h: b for b in bindings for h in b.hosts}
+    git = by_host["github.com"]
+    assert git.auth == "basic"
+    assert base64.b64decode(git.secret.get_secret_value()) == b"x-access-token:ghp_x"
+    assert by_host["api.github.com"].auth == "bearer"
+    lab = by_host["gitlab.corp"]
+    assert lab.auth == "custom_headers"
+    assert [h for h, _ in lab.headers] == ["Authorization", "PRIVATE-TOKEN"]
+    basic = lab.headers[0][1].get_secret_value()
+    assert basic == "Basic " + base64.b64encode(b"oauth2:glpat").decode()
+    assert by_host["nexus.corp"].auth == "api_key" and by_host["nexus.corp"].header == "X-Api-Key"
+    assert base64.b64decode(by_host["pypi.corp"].secret.get_secret_value()) == b"ci:p@ss"
+    # 名字各不相同（egress 按名字认），一台主机只有一个绑定
+    assert len({b.name for b in bindings}) == len(bindings) == 5
 
 
-def test_resolve_turns_authorized_profiles_into_vault_bindings() -> None:
-    creds = _grants().resolve(CredentialSubject("u-1", "teamflow", ("repo-bot", "npm", "api")))
-    assert creds.codes == {"repo-bot", "npm", "api"} and not creds.empty()
-    body = vault_body(list(creds.bindings))
-    by_name = {b["name"]: b for b in body["bindings"]}
-    assert by_name["repo-bot"]["auth"] == {"type": "basic", "credential": "repo-bot"}
-    assert by_name["npm"]["auth"] == {"type": "bearer", "credential": "npm"}
-    assert by_name["api"]["auth"] == {"type": "apiKey", "credential": "api", "name": "X-Api-Key"}
-    secrets = {c["name"]: c["source"]["value"] for c in body["credentials"]}
-    assert base64.b64decode(secrets["repo-bot"]).decode() == "bot:gitee-token"
-    assert secrets["npm"] == "npm-token"
-    assert creds.git_author is not None and creds.git_author.name == "TeamFlow Agent"
-    assert _grants().resolve(CredentialSubject("u-1", "", ())).empty()
+def test_env_layout_and_the_env_file_keep_values_literal() -> None:
+    env = EnvLayout.build(
+        [
+            _opened("env", "GIT_AUTHOR_NAME", ["env:GIT_AUTHOR_NAME"], None, value="周景行"),
+            _opened("env", "MULTI", ["env:MULTI"], "line1\nline2 $HOME"),
+            _opened("env", "QUOTE", ["env:QUOTE"], 'it\'s "ok"'),
+        ]
+    )
+    body = env_file_body(env)
+    assert "GIT_AUTHOR_NAME='周景行'\n" in body
+    assert "MULTI='line1\nline2 $HOME'\n" in body, "单引号写法：原样、不展开 $"
+    assert 'QUOTE="it\'s \\"ok\\""\n' in body
+    with pytest.raises(UnwritableEnvValue):
+        env_file_body(SandboxEnv({"X": SecretStr("it's $HOME")}))
+    assert env_file_body(SandboxEnv()) == ""
 
 
-@pytest.mark.parametrize(
-    ("subject", "match"),
-    [
-        (CredentialSubject("u-1", "teamflow", ("nope",)), "不存在"),
-        (CredentialSubject("u-1", "", ("repo-bot",)), "只有 teamflow"),
-        (CredentialSubject("u-2", "", ("npm",)), "无权"),
-        (CredentialSubject("u-1", "", ("api",)), "只有 teamflow"),  # 两项都写：都要满足
-    ],
-)
-def test_wrong_or_unauthorized_profiles_are_denied_not_dropped(
-    subject: CredentialSubject, match: str
-) -> None:
-    with pytest.raises(CredentialDenied, match=match):
-        _grants().check(subject)
-    with pytest.raises(CredentialDenied):
-        _grants().resolve(subject)
+def test_mask_covers_keys_files_and_secret_values_only() -> None:
+    key = _key()
+    body = [x for x in key.splitlines() if not x.startswith("-----") and len(x) >= 16]
+    npmrc = "//npm.corp/:_authToken=npm_abcdefghijklmnop\nsave=true\n"
+    mask = SecretMask.build(lines=[key, npmrc], values=["sk-secret-value-123", "short"])
+    out = mask.redact(f"{key}\n{npmrc}\nSENTRY=sk-secret-value-123 ok short")
+    assert all(line not in out for line in body)
+    assert "npm_abcdefghijklmnop" not in out and "save=true" in out, "短行不比，免得误伤"
+    assert "sk-secret-value-123" not in out and REDACTED in out
+    assert out.endswith(" ok short"), "太短的值不遮"
+    assert body[1] not in mask.redact(f"   2\t{body[1]}"), "加了行号也遮"
+    assert SecretMask().redactor() is None
 
 
-def test_available_lists_codes_and_hosts_without_secrets() -> None:
-    shown = _grants().available("u-1", "teamflow")
-    assert [(p.code, p.auth, p.hosts) for p in shown] == [
-        ("api", "api_key", ("api.example.com",)),
-        ("npm", "bearer", ("npm.example.com",)),
-        ("repo-bot", "basic", ("gitee.com",)),
+# ══════════════════════════════════════════ 基座：写进 HOME（execd 的文件接口语义）
+
+
+class MemFiles:
+    """FileSession 的内存实现，照 execd：改名时目标存在就拒绝。"""
+
+    def __init__(self) -> None:
+        self.files: dict[str, tuple[bytes, int]] = {}
+        self.dirs: dict[str, int] = {}
+        #: 第几次 rename 时抢先换上（模拟同一主体的另一轮）
+        self.race_on_rename: int | None = None
+        self._renames = 0
+
+    def exists(self, path: str) -> bool:
+        return path in self.files or path in self.dirs
+
+    def download(self, path: str) -> bytes | None:
+        return self.files[path][0] if path in self.files else None
+
+    def upload(self, path: str, data: bytes, *, mode: int = 644) -> None:
+        self.mkdir(path.rsplit("/", 1)[0])
+        self.files[path] = (data, mode)
+
+    def mkdir(self, path: str, *, mode: int = 0) -> None:
+        self.dirs.setdefault(path, mode)
+
+    def remove(self, paths: list[str]) -> None:
+        for p in paths:
+            self.files.pop(p, None)
+
+    def rename(self, src: str, dest: str) -> None:
+        self._renames += 1
+        if self._renames == self.race_on_rename:
+            self.dirs[dest] = 700
+        if self.exists(dest):
+            raise httpx.HTTPStatusError(
+                "exists", request=httpx.Request("POST", "http://x"), response=httpx.Response(500)
+            )
+        for table in (self.files, self.dirs):
+            for k in [k for k in table if k == src or k.startswith(f"{src}/")]:
+                table[dest + k[len(src) :]] = table.pop(k)  # type: ignore[assignment]
+
+    def rmtree(self, path: str) -> None:
+        for table in (self.files, self.dirs):
+            for k in [k for k in table if k == path or k.startswith(f"{path}/")]:
+                del table[k]
+
+    def listing(self, prefix: str) -> list[str]:
+        return sorted(k for k in self.files if k.startswith(prefix))
+
+
+def _home(*names: str, placed: tuple[str, ...] = ()) -> HomeSecrets:
+    return HomeSecrets(
+        ".ssh/atlas",
+        tuple(SecretFile(n, SecretStr(f"{n}-content")) for n in names),
+        include=(".ssh/config", "Include /home/agent/.ssh/atlas/config"),
+        placed=tuple(SecretFile(p, SecretStr(f"{p}-content")) for p in placed),
+        manifest=".atlas/credential-files",
+    )
+
+
+def test_ssh_dir_is_replaced_whole_and_user_config_is_kept() -> None:
+    fs = MemFiles()
+    fs.upload("/home/agent/.ssh/config", b"Host mybox\n  User me\n")
+    write_home_secrets(fs, "/home/agent", _home("key-a", "config"))
+    assert fs.listing("/home/agent/.ssh/atlas/") == [
+        "/home/agent/.ssh/atlas/config",
+        "/home/agent/.ssh/atlas/key-a",
     ]
-    assert [p.code for p in _grants().available("u-2", "")] == []
-    assert "token" not in repr(shown)
+    assert fs.files["/home/agent/.ssh/atlas/key-a"][1] == 600
+    config = fs.files["/home/agent/.ssh/config"][0].decode().splitlines()
+    assert config == ["Include /home/agent/.ssh/atlas/config", "Host mybox", "  User me"]
+    write_home_secrets(fs, "/home/agent", _home("key-b"))
+    assert fs.listing("/home/agent/.ssh/atlas/") == ["/home/agent/.ssh/atlas/key-b"]
+    assert not [d for d in fs.dirs if ".atlas." in d], "临时目录不留"
+    write_home_secrets(fs, "/home/agent", _home())
+    assert fs.listing("/home/agent/.ssh/") == ["/home/agent/.ssh/config"]
 
 
-# ──────────────────────────────────────────────── 写凭据、改策略
+def test_a_concurrent_round_of_the_same_owner_wins_the_rename() -> None:
+    fs = MemFiles()
+    fs.race_on_rename = 1
+    write_home_secrets(fs, "/home/agent", _home("key-a"))
+    assert "/home/agent/.ssh/atlas" in fs.dirs
+    assert not [d for d in fs.dirs if ".atlas." in d]
+
+
+def test_placed_files_follow_the_manifest_round_after_round() -> None:
+    fs = MemFiles()
+    fs.upload("/tmp/home/.bashrc", b"mine")
+    write_home_secrets(
+        fs, "/home/agent", _home(placed=(".npmrc", ".kube/config")), files_home="/tmp/home"
+    )
+    assert fs.files["/tmp/home/.kube/config"] == (b".kube/config-content", 600)
+    manifest = fs.files["/tmp/home/.atlas/credential-files"][0].decode().split()
+    assert manifest == [".kube/config", ".npmrc"]
+    # 下一轮停用了 kubeconfig：按清单删掉；别人的文件不碰
+    write_home_secrets(fs, "/home/agent", _home(placed=(".npmrc",)), files_home="/tmp/home")
+    assert "/tmp/home/.kube/config" not in fs.files and "/tmp/home/.npmrc" in fs.files
+    assert fs.files["/tmp/home/.bashrc"][0] == b"mine"
+    # 清单在沙箱里、智能体改得了：.. 和绝对路径不认
+    fs.upload("/tmp/home/.atlas/credential-files", b".npmrc\n../../etc/passwd\n/etc/hosts\n")
+    fs.upload("/etc/passwd", b"root")
+    write_home_secrets(fs, "/home/agent", _home(), files_home="/tmp/home")
+    assert fs.files["/etc/passwd"][0] == b"root"
+    assert "/tmp/home/.npmrc" not in fs.files
+    assert fs.files["/tmp/home/.atlas/credential-files"][0] == b""
+
+
+# ══════════════════════════════════════════ 基座：Credential Vault
 
 
 @pytest.fixture
@@ -163,10 +569,12 @@ class Locator:
         self.fake = fake
         self.boxes: dict[UUID, FakeSandbox] = {}
 
-    def add(self, *, egress: bool = True) -> tuple[UUID, FakeSandbox]:
+    def add(self, *, egress: bool = True, proxy: bool = True) -> tuple[UUID, FakeSandbox]:
         sid = uuid7()
         spec: dict[str, Any] = {"metadata": {"atlas.thread": str(sid)}}
         if egress:
+            spec["networkPolicy"] = {"defaultAction": "allow"}
+        if egress and proxy:
             spec["credentialProxy"] = {"enabled": True}
         self.boxes[sid] = self.fake.add(spec)
         return sid, self.boxes[sid]
@@ -198,25 +606,44 @@ async def test_bind_overwrites_the_whole_vault_every_time(
     egress = _egress(fake, locator)
     await egress.bind(sid, [_b("a"), _b("b")])
     assert [b["name"] for b in sb.vault["bindings"]] == ["a", "b"]
-    assert len(sb.vault_posts) == 1
-
-    # 第二轮：换了令牌、去掉 b、加了 c —— 一次 PATCH 原子地换成这一份
     await egress.bind(sid, [_b("a", "rotated"), _b("c")])
     assert len(sb.vault_posts) == 1 and len(sb.vault_patches) == 1
     assert sorted(b["name"] for b in sb.vault["bindings"]) == ["a", "c"]
     values = {c["name"]: c["source"]["value"] for c in sb.vault["credentials"]}
     assert values == {"a": "rotated", "c": "t"}
-
-    await egress.bind(sid, [])  # 空列表 = 清空（权限被收回）
+    await egress.bind(sid, [])  # 空列表 = 清空
     assert sb.vault is None
 
 
-async def test_bind_waits_until_egress_listens(fake: FakeOpenSandbox, locator: Locator) -> None:
+def test_custom_headers_write_one_credential_per_header() -> None:
+    b = CredentialBinding.custom_headers(
+        "c-1",
+        ["gitlab.corp"],
+        [("Authorization", SecretStr("Basic x")), ("PRIVATE-TOKEN", SecretStr("glpat"))],
+    )
+    body = vault_body([b, _b("n")])
+    assert [c["name"] for c in body["credentials"]] == ["c-1-0", "c-1-1", "n"]
+    assert body["bindings"][0]["auth"] == {
+        "type": "customHeaders",
+        "headers": [
+            {"name": "Authorization", "credential": "c-1-0"},
+            {"name": "PRIVATE-TOKEN", "credential": "c-1-1"},
+        ],
+    }
+    assert "glpat" not in repr(b)
+
+
+async def test_bind_waits_for_egress_but_not_for_a_sandbox_without_the_proxy(
+    fake: FakeOpenSandbox, locator: Locator
+) -> None:
     sid, sb = locator.add()
     fake.break_execd(3)  # egress 晚于主容器起来：先连不上几次
     await _egress(fake, locator).bind(sid, [_b("a")])
     assert sb.vault is not None
-
+    # 建的时候没开凭据代理：egress 回 412，重试也没用，马上报出来
+    old, _ = locator.add(proxy=False)
+    with pytest.raises(CredentialProxyOff):
+        await _egress(fake, locator, ready_timeout_s=30).bind(old, [])
     sid2, _ = locator.add(egress=False)  # 没有 sidecar：等满时限报错
     with pytest.raises(EgressError, match="没有就绪"):
         await _egress(fake, locator, ready_timeout_s=0.05).bind(sid2, [_b("a")])
@@ -231,87 +658,3 @@ async def test_update_policy_puts_an_explicit_default(
         "defaultAction": "deny",
         "egress": [{"action": "allow", "target": "pypi.org"}],
     }
-
-
-# ──────────────────────────────────────────────── 会话
-
-
-@pytest.fixture
-async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncClient]:
-    from atlas_agent.config import get_settings as real
-    from atlas_agent.main import create_app
-    from httpx import ASGITransport
-
-    settings = _settings()
-    monkeypatch.setattr("atlas_agent.config.get_settings", lambda: settings)
-    app = create_app()
-    app.dependency_overrides[real] = lambda: settings
-    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        yield c
-
-
-async def _agent(client: httpx.AsyncClient, headers: dict[str, str]) -> str:
-    body = {
-        "slug": f"cred-{uuid7().hex[:8]}",
-        "name": "凭据测试",
-        "spec": {"system_prompt": "p", "model": {"model": "claude-opus-5"}},
-    }
-    r = await client.post("/v1/agents", json=body, headers=headers)
-    assert r.status_code == 201, r.text
-    return str(r.json()["id"])
-
-
-async def test_threads_pick_profiles_at_creation_and_children_inherit(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
-    from atlas_agent.db.models import Thread
-    from atlas_agent.db.session import fetch_one, get_sessionmaker
-    from atlas_agent.repositories.thread import ThreadRepository
-
-    from tests.fake_uc import AS_USER
-
-    as_teamflow = AS_USER | {"X-Caller-App": "teamflow"}
-    aid = await _agent(client, AS_USER)
-
-    # 人直接建：repo-bot 只给 TeamFlow 建的会话用
-    r = await client.post(
-        "/v1/threads", json={"agent_id": aid, "credential_profiles": ["repo-bot"]}, headers=AS_USER
-    )
-    assert r.status_code == 403 and r.json()["error"]["kind"] == "credential_denied", r.text
-    r = await client.post(
-        "/v1/threads", json={"agent_id": aid, "credential_profiles": ["nope"]}, headers=AS_USER
-    )
-    assert r.status_code == 403 and "不存在" in r.json()["error"]["message"]
-
-    # TeamFlow 建：旧字段 git_profile 照收，和新字段合并
-    r = await client.post(
-        "/v1/threads", json={"agent_id": aid, "git_profile": "repo-bot"}, headers=as_teamflow
-    )
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["credential_profiles"] == ["repo-bot"] and body["git_profile"] == "repo-bot"
-
-    async with get_sessionmaker()() as session:
-        repo = ThreadRepository(session)
-        parent = await fetch_one(session, Thread, Thread.thread_uuid == UUID(body["id"]))
-        assert parent is not None
-        child = await repo.create(
-            agent_id=parent.agent_uuid,
-            title="子",
-            created_by=parent.created_by_uuid,
-            parent_thread_id=parent.thread_uuid,
-            subagent_name="helper",
-        )
-        await session.commit()
-        assert child.credential_profiles == ["repo-bot"]  # 子会话继承
-
-
-async def test_the_profile_list_shows_only_what_the_caller_may_pick(
-    client: httpx.AsyncClient,
-) -> None:
-    from tests.fake_uc import AS_USER
-
-    r = await client.get("/v1/credential-profiles", headers=AS_USER | {"X-Caller-App": "teamflow"})
-    assert r.status_code == 200, r.text
-    assert [p["code"] for p in r.json()] == ["repo-bot"]
-    assert "secret" not in r.text and "gitee-token" not in r.text

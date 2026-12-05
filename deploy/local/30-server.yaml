@@ -87,10 +87,6 @@ spec:
             - {name: CLI_MODEL_NAME, value: deepseek-chat}
             - name: CLI_MODEL_BASE_URL
               valueFrom: {secretKeyRef: {name: atlas-server-creds, key: cli_model_base_url}}
-            # 出站凭据档案（JSON：code → 注入方式 + 主机 + 凭据 + 谁能用），credential-profiles.sh 从 .env 建。
-            # 凭据经 Credential Vault 交给 Pod 的 egress sidecar，Pod 里看不到（设计 §12）
-            - name: CREDENTIAL_PROFILES
-              valueFrom: {secretKeyRef: {name: atlas-credential-profiles, key: profiles, optional: true}}
             # 身份凭据（X-Identity-Grant）的签名密钥：打开 CLI 会话时签，CLI 经 MCP 网关调服务时带上，
             # 网关验签后给上游写这一轮的 auth-uid。与网关的 ATLAS_MCPGW_IDENTITY_GRANT_SECRET 是同一个
             - name: MCP_IDENTITY_GRANT_SECRET
@@ -109,6 +105,9 @@ spec:
             - {name: UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             # 沙箱的 execd、bridge 令牌交 KMS 加密存（密钥 atlas.sandbox-token，apply.sh 按 kms-keys.json 建）
             - {name: KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
+            # 代码仓库（52-coderepo.yaml）：凭据页显示代码仓库账号、为数字员工建账号、把 SSH 公钥登记到账号上
+            #   （调它的内部接口，X-Caller-App: atlas）。不配就不显示这一块
+            - {name: CODEREPO_URL, value: "http://atlas-coderepo.atlas-system.svc.cluster.local:8120"}
             # MCP 只经自研 MCP 网关（37-mcpgateway.yaml）：服务、工具定义都从网关读，调用带这个智能体的
             # MCP Key（网关的内部接口按智能体申请、获取）。★ 这里只有网关地址，没有任何上游凭据
             - {name: MCP_GATEWAY_URL, value: "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070"}

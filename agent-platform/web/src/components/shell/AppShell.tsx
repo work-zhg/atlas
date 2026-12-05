@@ -19,6 +19,7 @@ import { useMgMe } from "@/api/model-gateway";
 import { useSkMe } from "@/api/skill-app";
 import { Icon } from "@/components/Icon";
 import { ThreadHistory } from "@/features/chat/ThreadHistory";
+import { CredentialNav } from "@/features/credentials/CredentialNav";
 import { useMe } from "@/lib/session";
 
 import { isEditorPath, PLATFORMS, platformHome, platformOf, visibleItems, type Access } from "./nav";
@@ -145,7 +146,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </div>
-          {current === "ai" && !min ? <ThreadHistory /> : <div className={styles.spacer} />}
+          {current === "ai" && !min && <ThreadHistory />}
+          {current === "cred" && <CredentialNav />}
+          {(current !== "ai" || min) && <div className={styles.spacer} />}
           <div className={styles.siderFoot}>
             <button type="button" className={styles.item} onClick={toggle} title={min ? "展开菜单" : "收起菜单"}>
               <Icon name={min ? "right" : "left"} size={16} />

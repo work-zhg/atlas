@@ -1,14 +1,17 @@
-"""沙箱令牌、SSH 私钥交 KMS 加解密（c4-model/kms/design-kms.html 接入 4）。
+"""沙箱令牌、智能体凭据交 KMS 加解密（c4-model/kms/design-kms.html 接入 4）。
 
     密钥                  存什么                                   调用方
     atlas.sandbox-token   沙箱的 execd 令牌、bridge 这类服务的令牌    atlas：加密、解密、换新
-    atlas.ssh-key         权限主体的 SSH 私钥（credentials/ssh）     atlas：加密、解密、换新
+    atlas.credential      智能体凭据的原文（credentials/store）       atlas：加密、解密、换新
+    atlas.ssh-key         旧：凭据第一版的 SSH 私钥。只解密，维护任务换成 atlas.credential 的，
+                          下个版本删掉
 
     get_kms()   进程里一份 KmsClient：明文按密文缓存 5 分钟，KMS 不可用时用旧值。各处装配的组件
                 （一段 run、一次维护、一个请求各装一份）共用它，缓存才不白建
     migrate_sandbox_tokens   命令行 kms-migrate：存量沙箱的令牌从旧列（明文）搬到新列
     rewrap_sandbox_tokens    维护者每天跑：KMS 轮换后把旧版本的密文换新
-    rewrap_ssh_keys          同上，SSH 私钥
+    rewrap_credentials       同上，智能体凭据；顺带把旧密钥 atlas.ssh-key 的密文换成
+                             atlas.credential 的
 
 ★ 透传出站身份（X-Tenant-Id、X-Uid）：只进 KMS 的审计，不影响授权。
 ★ 测试里换成客户端库的 LocalKms（conftest 替换 get_kms），不连 KMS。
@@ -25,24 +28,26 @@ from atlas_tenancy import TenantSweep
 from sqlalchemy import select
 
 from .config import get_settings
-from .db.models import SandboxInstance, SshKey
+from .db.models import Credential, SandboxInstance
 from .outbound import outbound_headers
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 __all__ = [
+    "CREDENTIAL_KEY",
     "SANDBOX_TOKEN_KEY",
-    "SSH_KEY",
     "get_kms",
     "migrate_sandbox_tokens",
+    "rewrap_credentials",
     "rewrap_sandbox_tokens",
-    "rewrap_ssh_keys",
 ]
 
 #: KMS 里的密钥编码：一个用途一把
 SANDBOX_TOKEN_KEY = "atlas.sandbox-token"
-SSH_KEY = "atlas.ssh-key"
+CREDENTIAL_KEY = "atlas.credential"
+#: 凭据第一版的 SSH 私钥用的密钥：只解密
+_LEGACY_SSH_KEY = "atlas.ssh-key"
 
 
 @lru_cache
@@ -121,26 +126,42 @@ async def rewrap_sandbox_tokens(
     return changed
 
 
-async def rewrap_ssh_keys(kms: KmsClient, sessionmaker: async_sessionmaker[AsyncSession]) -> int:
-    """KMS 轮换以后，把旧版本加密的 SSH 私钥换成主版本的（明文不出 KMS）。→ 换了几条。"""
+async def rewrap_credentials(kms: KmsClient, sessionmaker: async_sessionmaker[AsyncSession]) -> int:
+    """KMS 轮换以后，把旧版本加密的凭据原文换成主版本的（明文不出 KMS）；旧密钥 atlas.ssh-key 的
+    密文解开后用 atlas.credential 重新加密。→ 换了几条。"""
     job = RewrapJob(kms)
     changed = 0
 
     async def fetch() -> list[tuple[UUID, UUID]]:
         async with sessionmaker() as session:
-            stmt = select(SshKey.tenant_uuid).distinct()
+            stmt = select(Credential.tenant_uuid).distinct()
             return [(t, t) for t in await session.scalars(stmt)]
 
     async def handle(_: UUID) -> None:
         nonlocal changed
         async with sessionmaker() as session:
-            rows = {r.key_uuid: r for r in await session.scalars(select(SshKey))}
+            rows = {
+                r.credential_uuid: r
+                for r in await session.scalars(
+                    select(Credential).where(Credential.sealed.is_not(None))
+                )
+            }
+            for row in rows.values():
+                if row.sealed and _code_of(row.sealed) == _LEGACY_SSH_KEY:
+                    row.sealed = await kms.encrypt(CREDENTIAL_KEY, await kms.decrypt(row.sealed))
+                    changed += 1
 
             async def save(uuid: UUID, ciphertext: str) -> None:
-                rows[uuid].sealed_private = ciphertext
+                rows[uuid].sealed = ciphertext
 
-            changed += await job.run([(u, r.sealed_private) for u, r in rows.items()], save)
+            changed += await job.run([(u, r.sealed or "") for u, r in rows.items()], save)
             await session.commit()
 
     await TenantSweep.each(fetch, handle)
     return changed
+
+
+def _code_of(ciphertext: str) -> str:
+    """密文 kms:v1:<编码>:<版本>:<正文> 里的密钥编码。"""
+    parts = ciphertext.split(":")
+    return parts[2] if len(parts) == 5 else ""

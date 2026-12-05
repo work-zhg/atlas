@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把用户中心、server、技能应用、knowledge、memory、MCP 网关、模型网关、设备网关、TeamFlow 后端、运营中心后端与 KMS 部署到本机 K8s（Docker Desktop）。
+# 把用户中心、server、技能应用、knowledge、memory、MCP 网关、模型网关、设备网关、TeamFlow 后端、运营中心后端、KMS 与代码仓库部署到本机 K8s（Docker Desktop）。
 #
 # 前置：make up（宿主的 PG / Redis / MinIO）、镜像已构建：
 #   docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .   # CLI 会话的 CLI 镜像
@@ -71,7 +71,7 @@ kubectl -n atlas-system delete deployment/atlas-litellm service/atlas-litellm se
 # ★ 换某个系统的密钥：删掉 Secret 里那一项再跑本脚本，然后滚动重启那个系统和运营中心
 OPS_ARGS=()
 OPS_JSON=""
-for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow; do
+for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")
@@ -152,10 +152,8 @@ kubectl -n atlas-system create secret generic atlas-oss-creds \
 # TeamFlow 后端不再有自己的凭据（产出物在流程空间里，不接 git）：删掉旧的 Gitee 令牌
 kubectl -n atlas-system delete secret atlas-teamflow-creds --ignore-not-found
 
-# TeamFlow 的 git 凭据档案（会话 Pod 里 git push 产物，经 Credential Vault）：.env 没有 Gitee 令牌就跳过
-if [ -n "${ATLAS_GIT_TEAMFLOW_TOKEN:-${ATLAS_TF_GITEE_TOKEN:-}}" ]; then
-  deploy/local/credential-profiles.sh
-fi
+# 出站凭据档案取消了（并入凭据管理的共享凭据、数字员工的令牌）：删掉旧 Secret
+kubectl -n atlas-system delete secret atlas-credential-profiles --ignore-not-found
 
 # ★ 宿主地址用 LAN IP，不用 host.docker.internal —— 后者会被 Docker Desktop
 #   转发到宿主 loopback，命中绑在 127.0.0.1 的本机服务而不是 compose 那个。
@@ -209,6 +207,7 @@ render deploy/local/32-devicegw.yaml | kubectl apply -f -
 render deploy/local/35-knowledge.yaml | kubectl apply -f -
 render deploy/local/45-teamflow.yaml | kubectl apply -f -
 render deploy/local/48-opscenter.yaml | kubectl apply -f -
+render deploy/local/52-coderepo.yaml | kubectl apply -f -
 
 kubectl -n atlas-system rollout status deploy/atlas-skill --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-memory --timeout=180s
@@ -221,6 +220,7 @@ kubectl -n atlas-system rollout status deploy/atlas-knowledge --timeout=300s
 kubectl -n atlas-system rollout status deploy/atlas-knowledge-worker --timeout=300s
 kubectl -n atlas-system rollout status deploy/atlas-teamflow --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-opscenter --timeout=180s
+kubectl -n atlas-system rollout status deploy/atlas-coderepo --timeout=180s
 # 各应用存的机密从旧列搬到 KMS（design-kms.html 接入 3）：只做新列还空着的，搬完一次以后每次都是 0 条。
 # 下个版本删旧列之前，确认这里一直是 0 条
 kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \

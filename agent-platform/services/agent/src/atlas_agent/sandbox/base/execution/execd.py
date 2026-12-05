@@ -5,6 +5,7 @@
     ExecdFileSession   /files/info、/files/download、/files/upload、/files/search、DELETE /files、
                        /files/mv、/directories
     write_home_secrets 私密文件（HomeSecrets）整份覆盖写进家目录：只走文件接口，内容不进命令行
+    env_file_body      命令环境（SandboxEnv）翻成 execd 环境文件的写法
 
 execd 的协议细节都在这里翻译：
 ★ 命令只走后台模式：前台命令在连接断开时会被 SIGKILL（上游 runtime/command.go）；后台命令不随连接
@@ -32,6 +33,7 @@ from .ledger import ActivityLedger
 from .ports import AccessProvider, FileSession
 from .values import (
     ACCOUNT_HOME,
+    ENV_FILE,
     CommandGone,
     CommandSpec,
     CommandStatus,
@@ -42,6 +44,7 @@ from .values import (
     LogChunk,
     ResourceUsage,
     SandboxActivity,
+    SandboxEnv,
     SubmitUnknown,
     UsageScope,
 )
@@ -49,7 +52,14 @@ from .values import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-__all__ = ["TOKEN_HEADER", "ExecdChannel", "ExecdFileSession", "write_home_secrets"]
+__all__ = [
+    "TOKEN_HEADER",
+    "ExecdChannel",
+    "ExecdFileSession",
+    "UnwritableEnvValue",
+    "env_file_body",
+    "write_home_secrets",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -263,12 +273,34 @@ class ExecdChannel:
         )
 
     async def put_home_secrets(
-        self, sandbox_uuid: UUID, secrets: HomeSecrets, *, home: str = ACCOUNT_HOME
+        self,
+        sandbox_uuid: UUID,
+        secrets: HomeSecrets,
+        *,
+        home: str = ACCOUNT_HOME,
+        files_home: str | None = None,
     ) -> None:
-        """私密文件整份覆盖写进家目录（见 write_home_secrets）。文件接口出错抛 httpx.HTTPError。"""
+        """私密文件整份覆盖写进家目录（见 write_home_secrets）。文件接口出错抛 httpx.HTTPError。
+
+        files_home：散放的文件写到哪个家目录（不给 = home）。会话 Pod 的 HOME 是 /tmp/home，
+        npm、kubectl 这类工具按 $HOME 找配置；平台目录（ssh）仍按 passwd 里的家目录写。
+        """
         files = await self.open_files(sandbox_uuid)
         try:
-            await asyncio.to_thread(write_home_secrets, files, home, secrets)
+            await asyncio.to_thread(write_home_secrets, files, home, secrets, files_home=files_home)
+        finally:
+            files.close()
+
+    async def put_env(self, sandbox_uuid: UUID, env: SandboxEnv, *, path: str = ENV_FILE) -> None:
+        """整份覆盖 execd 的命令环境文件：之后提交的每条命令都带上这些变量；空的等于清空。
+
+        ★ 直接覆盖写，不先写临时文件再改名：execd 改名时目标存在就拒绝，先删再改名中间也有一瞬间
+          没有文件。覆盖写只在写的那一下读到半截，而同一个主体每轮写的内容都一样。
+        """
+        files = await self.open_files(sandbox_uuid)
+        try:
+            body = env_file_body(env).encode()
+            await asyncio.to_thread(_write_env, files, path, body)
         finally:
             files.close()
 
@@ -359,11 +391,14 @@ class ExecdFileSession:
         self._client.delete("/directories", params={"path": path}).raise_for_status()
 
 
-def write_home_secrets(files: FileSession, home: str, secrets: HomeSecrets) -> None:
-    """私密文件整份覆盖写进 home/secrets.dir，再确保 include 那一行在配置文件第一行。
+def write_home_secrets(
+    files: FileSession, home: str, secrets: HomeSecrets, *, files_home: str | None = None
+) -> None:
+    """私密文件整份覆盖写进 home/secrets.dir，再确保 include 那一行在配置文件第一行；散放的文件按
+    清单写到 files_home（不给 = home）下各自的位置。
 
     先在旁边建一个只有自己能进（700）的临时目录、写好文件和权限，再把旧目录挪开、新目录改名换上、
-    删掉旧的：ssh 不会读到写了一半的 config，也不会出现新私钥配旧 config。空集合直接删目录。
+    删掉旧的：ssh 不会读到写了一半的 config，也不会出现新私钥配旧 config。没有文件直接删目录。
 
     ★ execd 改名时目标存在就拒绝，所以「挪开旧的」和「换上新的」是两步，中间有一瞬间目录不在
       （这一瞬间启动的 ssh 读不到平台的配置，等于没配）。
@@ -372,33 +407,108 @@ def write_home_secrets(files: FileSession, home: str, secrets: HomeSecrets) -> N
     """
     target = f"{home.rstrip('/')}/{secrets.dir.strip('/')}"
     parent, name = target.rsplit("/", 1)
-    if secrets.empty():
+    if not secrets.files:
         files.rmtree(target)
-        return
-    tag = _secrets.token_hex(4)
-    staging, retired = f"{parent}/.{name}.new-{tag}", f"{parent}/.{name}.old-{tag}"
-    files.mkdir(parent, mode=700)
-    files.mkdir(staging, mode=700)
-    try:
-        for f in secrets.files:
-            files.upload(f"{staging}/{f.name}", f.content.get_secret_value().encode(), mode=f.mode)
-        if files.exists(target):
-            try:
-                files.rename(target, retired)
-            except httpx.HTTPStatusError:
-                logger.info("%s 在挪开前已被另一轮换掉", target)
+    else:
+        tag = _secrets.token_hex(4)
+        staging, retired = f"{parent}/.{name}.new-{tag}", f"{parent}/.{name}.old-{tag}"
+        files.mkdir(parent, mode=700)
+        files.mkdir(staging, mode=700)
         try:
-            files.rename(staging, target)
+            for f in secrets.files:
+                content = f.content.get_secret_value().encode()
+                files.upload(f"{staging}/{f.name}", content, mode=f.mode)
+            if files.exists(target):
+                try:
+                    files.rename(target, retired)
+                except httpx.HTTPStatusError:
+                    logger.info("%s 在挪开前已被另一轮换掉", target)
+            try:
+                files.rename(staging, target)
+            except httpx.HTTPStatusError:
+                if not files.exists(target):
+                    raise
+                logger.info("%s 已被同一主体的另一轮换上，用它的", target)
+        finally:
+            files.rmtree(staging)
+            files.rmtree(retired)
+        if secrets.include is not None:
+            config, line = secrets.include
+            _ensure_first_line(files, f"{home.rstrip('/')}/{config.strip('/')}", line)
+    if secrets.manifest is not None:
+        _write_placed(files, (files_home or home).rstrip("/"), secrets)
+
+
+def _write_placed(files: FileSession, base: str, secrets: HomeSecrets) -> None:
+    """散放的文件：先把清单记成「上一轮的 ∪ 这一轮的」，删掉这一轮不再有的，写这一轮的，最后清单
+    只留这一轮的。中途停下，下一轮照清单补齐，不会漏删。
+
+    ★ 清单在沙箱里，智能体改得了：读回来的路径只认 HOME 下的相对路径，不认 .. 和绝对路径。
+    """
+    assert secrets.manifest is not None
+    manifest = f"{base}/{secrets.manifest.strip('/')}"
+    raw = files.download(manifest) or b""
+    before = {p for p in raw.decode("utf-8", errors="replace").splitlines() if _home_relative(p)}
+    now = [f.name for f in secrets.placed]
+    if not before and not now:
+        return
+    files.mkdir(manifest.rsplit("/", 1)[0], mode=700)
+    union = sorted(before | set(now))
+    if union != sorted(before):
+        files.upload(manifest, ("\n".join(union) + "\n").encode(), mode=600)
+    stale = sorted(before - set(now))
+    if stale:
+        try:
+            files.remove([f"{base}/{p}" for p in stale])
         except httpx.HTTPStatusError:
-            if not files.exists(target):
-                raise
-            logger.info("%s 已被同一主体的另一轮换上，用它的", target)
-    finally:
-        files.rmtree(staging)
-        files.rmtree(retired)
-    if secrets.include is not None:
-        config, line = secrets.include
-        _ensure_first_line(files, f"{home.rstrip('/')}/{config.strip('/')}", line)
+            logger.info("删上一轮的凭据文件时有的已经不在了：%s", stale)
+    for f in secrets.placed:
+        path = f"{base}/{f.name}"
+        folder = path.rsplit("/", 1)[0]
+        if folder != base:
+            files.mkdir(folder)
+        files.upload(path, f.content.get_secret_value().encode(), mode=f.mode)
+    files.upload(manifest, ("\n".join(sorted(now)) + "\n" if now else "").encode(), mode=600)
+
+
+def _home_relative(path: str) -> bool:
+    parts = path.strip().split("/")
+    return bool(path.strip()) and not path.startswith("/") and ".." not in parts and "" not in parts
+
+
+class UnwritableEnvValue(ValueError):
+    """这个值写不进 execd 的环境文件：同时有单引号和 $（双引号写法里 $ 会被展开），或者有 NUL。"""
+
+
+def env_file_body(env: SandboxEnv) -> str:
+    """SandboxEnv → execd 环境文件（EXECD_ENVS）。
+
+    值不带单引号就写成 KEY='值'：execd 原样读（可以跨行、不展开 $）。带单引号的写成双引号形式、
+    转义 \\ \" 和换行；这种写法里 $NAME 会被展开，所以同时有单引号和 $ 的值写不进来（凭据的
+    类型规则在添加时就拒绝了，这里再挡一次）。
+    """
+    lines = []
+    for key, secret in env.vars.items():
+        value = secret.get_secret_value()
+        if "\x00" in value or ("'" in value and "$" in value):
+            raise UnwritableEnvValue(f"环境变量 {key} 的值写不进命令环境")
+        if "'" not in value:
+            lines.append(f"{key}='{value}'")
+            continue
+        escaped = (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t")
+        )
+        lines.append(f'{key}="{escaped}"')
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _write_env(files: FileSession, path: str, body: bytes) -> None:
+    files.mkdir(path.rsplit("/", 1)[0], mode=700)
+    files.upload(path, body, mode=600)
 
 
 def _ensure_first_line(files: FileSession, path: str, line: str) -> None:

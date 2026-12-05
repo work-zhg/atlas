@@ -25,13 +25,23 @@
     "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
   },
   {
+    "code": "atlas.credential",
+    "purpose": "Agent 服务：智能体凭据的原文（SSH 私钥、令牌、密码、机密变量、文件）",
+    "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
     "code": "atlas.ssh-key",
-    "purpose": "Agent 服务：权限主体（人或数字员工）的 SSH 私钥",
+    "purpose": "Agent 服务：凭据第一版的 SSH 私钥（只解密；维护任务换成 atlas.credential 的，下个版本删）",
     "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
   },
   {
     "code": "uc.webhook",
     "purpose": "用户中心：应用的 Webhook 签名密钥（Webhook 还没做，先建好）",
     "callers": {"usercenter": ["encrypt", "decrypt"]}
+  },
+  {
+    "code": "coderepo.instance-credential",
+    "purpose": "代码仓库：各代码托管实例的管理员令牌（GitHub 是 App 私钥）",
+    "callers": {"coderepo": ["encrypt", "decrypt", "rewrap"]}
   }
 ]

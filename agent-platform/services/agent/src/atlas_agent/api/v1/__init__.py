@@ -16,7 +16,6 @@ from . import (
     previews,
     runs,
     service_models,
-    ssh_keys,
     tenant_settings,
     threads,
     workspace,
@@ -39,7 +38,6 @@ router.include_router(directory.router, dependencies=_authed)
 router.include_router(service_models.router, dependencies=_authed)
 router.include_router(tenant_settings.router, dependencies=_authed)
 router.include_router(credentials.router, dependencies=_authed)
-router.include_router(ssh_keys.router, dependencies=_authed)
 router.include_router(workspace.router, dependencies=_authed)
 router.include_router(app_workspaces.router, dependencies=_authed)
 router.include_router(devices.router, dependencies=_authed)

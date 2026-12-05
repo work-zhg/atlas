@@ -1,4 +1,4 @@
-# server、config、knowledge、memory、MCP 网关、设备网关、用户中心、AI TeamFlow、运营中心与 KMS 后端的运行镜像。
+# server、config、knowledge、memory、MCP 网关、设备网关、用户中心、AI TeamFlow、运营中心、KMS 与代码仓库后端的运行镜像。
 #
 # ★ 一个镜像、多个入口：它们是同一个 workspace 里的包，依赖树高度重叠
 #   （fastapi / uvicorn / pydantic），拆成多个镜像只是多构建几次。
@@ -11,8 +11,8 @@ FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# ssh-keyscan：新建 SSH 密钥时 Atlas 去目标主机取主机公钥给用户核对（只握手、不登录，
-# c4-model/agent/credentials/code-credentials-ssh-key.html · HostKeyScanner）。放在最前，不随代码重建
+# ssh-keyscan：SSH 主机第一次在租户里用到时 Atlas 去取主机公钥记住、每天复查（只握手、不登录，
+# c4-model/agent/credentials/code-credentials-sites.html · HostKeyScanner）。放在最前，不随代码重建
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
@@ -80,6 +80,8 @@ COPY teamflow/services/teamflow/ teamflow/
 COPY opscenter/services/opscenter/ opscenter/
 # 密钥管理服务 KMS：同一个镜像、自己的 Deployment（deploy/local/50-kms.yaml）。根密钥不在镜像里（Secret 挂载）
 COPY kms/services/kms/ kms/
+# 代码仓库：同一个镜像、自己的 Deployment（deploy/local/52-coderepo.yaml）
+COPY coderepo/services/coderepo/ coderepo/
 
 # ★ 本仓的包一次装：它们彼此按名字依赖（server → engine/acp/redislock/appconfig），
 #   分开装的话 pip 会去 PyPI 找 atlas-engine，而那里没有这个包。
@@ -95,14 +97,14 @@ RUN --mount=type=cache,target=/root/.cache/pip \
                 ./skill ./knowledge ./memory ./mcpgateway \
                 ./modelgateway ./devicelink ./devicegw \
                 ./server \
-                ./usercenter ./teamflow ./opscenter ./kms \
+                ./usercenter ./teamflow ./opscenter ./kms ./coderepo \
     && pip check
 
 
 # alembic.ini 与 migrations/ 在包外（server/ 目录下），迁移要从这里跑。
 WORKDIR /app/server
 
-EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110
+EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110 8120
 
 # server 的入口。skill 由 Deployment 覆盖成 python -m atlas_skill serve（迁移：python -m atlas_skill migrate，
 # 迁移脚本在包内，不依赖工作目录）。

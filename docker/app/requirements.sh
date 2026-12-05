@@ -13,4 +13,5 @@ uv export --frozen --no-dev --no-emit-workspace --no-hashes --no-header --no-ann
   --package atlas-agent --package atlas-skill --package atlas-knowledge --package atlas-memory \
   --package atlas-mcpgateway --package atlas-modelgateway --package atlas-devicegw \
   --package atlas-usercenter --package atlas-teamflow --package atlas-opscenter --package atlas-kms \
+  --package atlas-coderepo \
   -o docker/app/requirements.txt

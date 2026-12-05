@@ -165,6 +165,21 @@ services:
         psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_kms"
     restart: "no"
 
+  # 代码仓库（atlas-coderepo）的库：同一实例上的独立 database，同款幂等写法。
+  # 只有实例（令牌是 KMS 密文）和账号对应两张表
+  coderepo-init-db:
+    image: postgres:16-alpine
+    container_name: atlas-coderepo-initdb
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "postgresql://atlas:atlas@postgres:5432/atlas"
+        -tc "SELECT 1 FROM pg_database WHERE datname='atlas_coderepo'" | grep -q 1 ||
+        psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_coderepo"
+    restart: "no"
+
   # 用户中心（atlas-usercenter）的库：同一实例上的独立 database，与 skill-init-db 同款幂等写法。
   usercenter-init-db:
     image: postgres:16-alpine

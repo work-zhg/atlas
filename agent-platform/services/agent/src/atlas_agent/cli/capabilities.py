@@ -1,8 +1,8 @@
 """本轮交给 CLI 的能力（code-cli-runtime-turn.html · CliCapabilityAssembly）。
 
-MCP 服务的连接配置（经 MCP 网关）、模型接入（平台的模型网关地址和智能体的客户端 Key）、这一轮
-授权过的出站凭据（凭据组件，每轮重新授权：收回权限、换了令牌下一轮就生效）、私密凭据（SSH 私钥：
-会话 Pod 起 bridge 前写进家目录，工具输出按它打码；本机 CLI 不取）、时限。
+MCP 服务的连接配置（经 MCP 网关）、模型接入（平台的模型网关地址和智能体的客户端 Key）、这一轮的
+凭据（凭据组件按以谁的身份运行每轮取一次：私密文件、环境变量由会话 Pod 起 bridge 前写进 Pod，令牌
+整份覆盖 Credential Vault，打码规则交内容翻译；本机 CLI 不取）、时限。
 任何一项不可用就在开始前报 run.failed，并说明是哪一项 —— CLI 跑起来也会在中途失败，而且错误
 藏在 CLI 的输出里。
 
@@ -25,13 +25,6 @@ from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
 from atlas_tenancy import TenantScope
 
 from ..browser.plan import BrowserPlan, browser_hint
-from ..credentials import (
-    CredentialDenied,
-    CredentialGrants,
-    CredentialProfileStore,
-    CredentialSet,
-    CredentialSubject,
-)
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
 from ..errors import CapabilityUnavailable
 from ..outbound import current_identity
@@ -58,13 +51,9 @@ if TYPE_CHECKING:
     from ..config import Settings
     from ..executor.segment_data import Segment
 
-__all__ = ["CliCapabilities", "CliCapabilityAssembly", "CredentialsUnavailable"]
+__all__ = ["CliCapabilities", "CliCapabilityAssembly"]
 
 logger = logging.getLogger(__name__)
-
-
-class CredentialsUnavailable(CapabilityUnavailable):
-    """会话选的凭据档案这一轮用不了（不存在，或权限被收回）。"""
 
 
 @dataclass
@@ -79,11 +68,10 @@ class CliCapabilities:
     notices: list[tuple[EventType, dict[str, Any]]] = field(default_factory=list)
     #: 经平台时的模型接入；None = 照旧按部署配置
     model: CliModel | None = None
-    #: 这一轮授权过的出站凭据（会话 Pod 经 Credential Vault 注入）；空 = 会话没选凭据档案
-    credentials: CredentialSet = field(default_factory=CredentialSet)
-    #: 这一轮的私密凭据（c4-model/agent/credentials/design-credentials.html）：home 由会话 Pod
-    #: 起 bridge 前写进家目录，mask 给工具输出打码。None = 不下发（本机 CLI 用电脑自己的 ssh）
-    secrets: TurnCredentials | None = None
+    #: 这一轮的凭据（c4-model/agent/credentials/design-credentials.html）：home、env 由会话 Pod
+    #: 起 bridge 前写进 Pod，egress 整份覆盖 Credential Vault，mask 给工具输出打码。None = 不下发
+    #: （本机 CLI 用电脑自己的凭据）
+    credentials: TurnCredentials | None = None
     #: 一轮的时限：只下发静默检测的两个阈值（唯一的「卡死」判据）。截止、审批等待、
     #: 重连窗口不下发 = 不限：CLI 在干活就不中断，审批只由人决定
     limits: dict[str, float] = field(default_factory=dict)
@@ -101,8 +89,7 @@ class CliCapabilityAssembly:
     def __init__(self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._settings = settings
         self._sessionmaker = sessionmaker
-        self._grants = CredentialGrants(CredentialProfileStore.from_settings(settings))
-        #: 没有库（单测）= 不下发私密凭据
+        #: 没有库（单测）= 不下发凭据
         self._delivery = CredentialDelivery(sessionmaker) if sessionmaker is not None else None
 
     async def resolve(self, segment: Segment, redis: aioredis.Redis) -> CliCapabilities:
@@ -123,8 +110,7 @@ class CliCapabilityAssembly:
             platform_tools=tools,
             notices=notices,
             model=await self._model(segment),
-            credentials=self._credentials(segment),
-            secrets=await self._secrets(segment),
+            credentials=await self._credentials(segment),
             limits={
                 "idleS": self._settings.cli_prompt_idle_timeout_s,
                 "toolIdleS": self._settings.cli_tool_idle_timeout_s,
@@ -236,18 +222,8 @@ class CliCapabilityAssembly:
         except GatewayUnavailable as exc:
             raise CapabilityUnavailable(f"MCP 网关不可用，CLI 用不了知识库：{exc}") from exc
 
-    def _credentials(self, segment: Segment) -> CredentialSet:
-        """每轮按当前的档案和规则重新授权（c4-model/agent/code-credentials.html）。
-
-        档案不存在或权限被收回：这一轮不开始（run.failed 说明是哪份档案）。
-        """
-        try:
-            return self._grants.resolve(CredentialSubject.of(segment.thread))
-        except CredentialDenied as exc:
-            raise CredentialsUnavailable(str(exc)) from exc
-
-    async def _secrets(self, segment: Segment) -> TurnCredentials | None:
-        """私密凭据每轮取一次（停用、重新生成下一轮生效）。本机 CLI 不取：它在用户自己的电脑上。"""
+    async def _credentials(self, segment: Segment) -> TurnCredentials | None:
+        """凭据每轮取一次（停用、删除下一轮生效）。本机 CLI 不取：它在用户自己的电脑上。"""
         cli = segment.spec.cli
         if self._delivery is None or cli is None or cli.on_device:
             return None

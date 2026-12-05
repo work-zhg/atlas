@@ -8,11 +8,13 @@ doc/sandbox-opensandbox-design.html §8、§9。
     bridge      http://{id}.execd:{端口}/readyz  会话 Pod 里按会话拉起的 bridge：拉起命令带
                                            ATLAS_BRIDGE_SESSION_ID / LISTEN_PORT 时登记一个假 bridge
                                            （不真跑），/readyz 回 X-Session-Id；可设成先回几次 503
-    egress      http://{id}.execd:18080/…      Credential Vault（要 OPENSANDBOX-EGRESS-AUTH）
+    egress      http://{id}.execd:18080/…      Credential Vault（要 OPENSANDBOX-EGRESS-AUTH）；
+                                           建的时候没开凭据代理的回 412（和上游一样，永远写不进）
 
 挂载的模拟：subPath 相同的沙箱共用 root/{subPath} 这个目录（= 同一个前缀的写穿挂载），命令的 cwd
 与文件 API 里挂载点（/data，没有卷时 /workspace）下的路径都换算到它。家目录 /home/agent 每个沙箱
-一份本地目录（home(id)）：私密文件（SSH 私钥）写在这里。
+一份本地目录（home(id)）：私密文件（SSH 私钥）写在这里。/tmp 下的路径（命令环境文件、会话 Pod 的
+HOME /tmp/home）每个沙箱另一份本地目录（tmp(id)）；命令照 execd 读 /tmp/.execd/env 里的变量。
 
 ★ 只模拟 Atlas 依赖的那部分语义，且尽量照上游实现：未知命令 id 的日志请求回 400、状态回 404；
   SSE 是逐行 JSON（没有 data: 前缀）；execd 重启后命令记录全丢。
@@ -317,6 +319,30 @@ class FakeOpenSandbox:
         """沙箱家目录（/home/agent）在本地的目录。"""
         return self.root / f"home-{sandbox_id}"
 
+    def tmp(self, sandbox_id: str) -> Path:
+        """沙箱 /tmp 下（命令环境文件、会话 Pod 的 HOME）在本地的目录。"""
+        return self.root / f"tmp-{sandbox_id}"
+
+    def env_file(self, sandbox_id: str) -> dict[str, str]:
+        """照 execd 读命令环境文件（只认 KEY='值' 和 KEY="值" 两种写法）。"""
+        path = self.tmp(sandbox_id) / ".execd" / "env"
+        if not path.is_file():
+            return {}
+        out: dict[str, str] = {}
+        for m in re.finditer(
+            r"^([A-Za-z_][A-Za-z0-9_]*)=('([^']*)'|\"((?:[^\"\\]|\\.)*)\")$",
+            path.read_text(),
+            re.M | re.S,
+        ):
+            single, double = m.group(3), m.group(4)
+            if single is not None:
+                out[m.group(1)] = single
+            else:
+                out[m.group(1)] = (
+                    double.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
+                )
+        return out
+
     @staticmethod
     def _bridge(sb: FakeSandbox, request: httpx.Request) -> httpx.Response:
         session = sb.bridges.get(int(request.url.port or 0))
@@ -333,7 +359,10 @@ class FakeOpenSandbox:
     @staticmethod
     def _egress(sb: FakeSandbox, request: httpx.Request) -> httpx.Response:
         if "credentialProxy" not in sb.spec:
-            raise httpx.ConnectError("没有 egress sidecar", request=request)
+            if "networkPolicy" not in sb.spec:
+                raise httpx.ConnectError("没有 egress sidecar", request=request)
+            if request.url.path == "/credential-vault":
+                return httpx.Response(412, text="credential vault requires transparent mitmproxy")
         if request.headers.get("OPENSANDBOX-EGRESS-AUTH") != f"egress-{sb.id}":
             return httpx.Response(401)
         if request.url.path == "/policy" and request.method == "PUT":
@@ -415,7 +444,7 @@ class FakeOpenSandbox:
             proc = subprocess.Popen(
                 ["bash", "-c", command],
                 cwd=self._local(sb, body.get("cwd") or sb.mount),
-                env={**os.environ, **envs},
+                env={**os.environ, **self.env_file(sb.id), **envs},
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
@@ -482,6 +511,8 @@ class FakeOpenSandbox:
     def _local(self, sb: FakeSandbox, pod_path: str) -> Path:
         if pod_path == "/tmp":  # 拉起 / 停 bridge 的命令在 /tmp 跑（本地盘，不在挂载里）
             return sb.workspace
+        if pod_path.startswith("/tmp/"):
+            return self.tmp(sb.id) / pod_path.removeprefix("/tmp/")
         if pod_path == HOME or pod_path.startswith(f"{HOME}/"):
             return self.home(sb.id) / pod_path.removeprefix(HOME).lstrip("/")
         assert pod_path == sb.mount or pod_path.startswith(f"{sb.mount}/"), pod_path

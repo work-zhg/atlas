@@ -11,8 +11,12 @@
     会话后补记       每 memory_backfill_scan_s：空闲 / 归档的会话补上漏记的记忆、拆小超限的主题
                      （doc/memory-design.html §4.5）。★ 另起任务跑：一批要调几次 LLM，不能挡住
                      上面几项；上一批没跑完就不起下一批
-    沙箱令牌换新     每 kms_rewrap_interval_s：KMS 轮换后把旧版本加密的令牌、SSH 私钥换成主版本的
+    沙箱令牌换新     每 kms_rewrap_interval_s：KMS 轮换后把旧版本加密的令牌、凭据原文换成主版本的
                      （kms.py）
+    代码仓库补删     每小时：密钥删了、换了时没能从代码仓库账号上删掉的公钥（coderepo 当时连不上），
+                     再删一次（credentials/repo）
+    主机复查         每天：凭据记住的 SSH 主机再取一次主机公钥，不一样就标「身份变了」、
+                     暂停它的 SSH，等用户确认（credentials/sites）
 
 另外每个实例都写心跳（atlas:instance:{id}）—— 「所属实例还在不在」靠它判断。
 
@@ -35,6 +39,8 @@ from sqlalchemy import select
 
 from . import kms
 from .browser.component import BrowserComponent
+from .credentials.repo import make_client, sweep_pending
+from .credentials.sites.service import recheck_hosts
 from .db.models import SandboxAccountRow
 from .instance import instance_id
 from .redisx import shared_redis
@@ -56,6 +62,10 @@ INSTANCE_PREFIX = "atlas:instance:"
 _SANDBOX_IDLE_S = 60.0
 #: 成为维护者后多久做第一次令牌换新（之后按 kms_rewrap_interval_s）
 _KMS_REWRAP_FIRST_S = 300.0
+#: 代码仓库上待删除的公钥多久补删一次
+_REPO_SWEEP_S = 3600.0
+#: 凭据记住的 SSH 主机多久复查一次
+_HOST_RECHECK_S = 86400.0
 
 #: 只续自己持有的（GET 与 PEXPIRE 之间不能有窗口）
 _RENEW = (
@@ -125,6 +135,8 @@ class Maintainer:
                 "sandbox_idle": now + _SANDBOX_IDLE_S,
                 "memory_backfill": now + self._settings.memory_backfill_scan_s,
                 "kms_rewrap": now + _KMS_REWRAP_FIRST_S,
+                "repo_sweep": now + _KMS_REWRAP_FIRST_S,
+                "host_recheck": now + _KMS_REWRAP_FIRST_S,
             }
         elif not held and self._leader:
             logger.info("本实例不再是维护者")
@@ -148,11 +160,29 @@ class Maintainer:
             except Exception:
                 logger.warning("沙箱令牌换新失败", exc_info=True)
             try:
-                n = await kms.rewrap_ssh_keys(kms.get_kms(), self._sessionmaker)
+                n = await kms.rewrap_credentials(kms.get_kms(), self._sessionmaker)
                 if n:
-                    logger.info("SSH 私钥换新：%d 条", n)
+                    logger.info("凭据原文换新：%d 条", n)
             except Exception:
-                logger.warning("SSH 私钥换新失败", exc_info=True)
+                logger.warning("凭据原文换新失败", exc_info=True)
+        if self._settings.coderepo_url and now >= self._due.get("repo_sweep", now + 1):
+            self._due["repo_sweep"] = now + _REPO_SWEEP_S
+            try:
+                done, left = await sweep_pending(self._settings, self._sessionmaker)
+                if done or left:
+                    logger.info("代码仓库补删公钥：删掉 %d 把，还剩 %d 把", done, left)
+            except Exception:
+                logger.warning("代码仓库补删公钥失败", exc_info=True)
+        if now >= self._due.get("host_recheck", now + 1):
+            self._due["host_recheck"] = now + _HOST_RECHECK_S
+            try:
+                checked, changed = await recheck_hosts(
+                    self._sessionmaker, make_client(self._settings)
+                )
+                if changed:
+                    logger.warning("复查 SSH 主机：%d 台里 %d 台身份变了", checked, changed)
+            except Exception:
+                logger.warning("复查 SSH 主机失败", exc_info=True)
         if self._backfiller is not None and now >= self._due.get("memory_backfill", now + 1):
             self._due["memory_backfill"] = now + self._settings.memory_backfill_scan_s
             if self._backfill_task is None or self._backfill_task.done():

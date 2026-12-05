@@ -158,8 +158,6 @@ class Env:
             model_platform_url="http://platform.test",
             model_platform_timeout_s=5.0,
             model_gateway_url="http://gw.test/universal",
-            # 会话没选凭据档案
-            credential_profiles={},
             # 没配身份凭据的密钥：CLI 经网关调服务时不带凭据
             mcp_identity_grant_secret=None,
         )
@@ -198,7 +196,6 @@ async def env(tmp_path: Path) -> AsyncIterator[Callable[..., Awaitable[Env]]]:
         agent_uuid=uuid4(),
         created_by_uuid=uuid4(),
         source_app=None,
-        credential_profiles=[],
     )
 
     async def start(script: Script | None = None, **cfg: Any) -> Env:

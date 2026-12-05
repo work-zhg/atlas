@@ -266,9 +266,13 @@ _TEST_DATA_TABLES = (
     "browser_login",
     "browser_host",
     # 凭据：SSH 密钥、操作记录、下发记录（一个主体一台主机一把，留下来会挡住后面的测试）
-    "ssh_key_delivery",
-    "ssh_key_event",
-    "ssh_key",
+    "credential_repo_key",
+    "credential_usage",
+    "credential_event",
+    "credential_slot",
+    "credential_owner_setting",
+    "credential_host_trust",
+    "credential",
     # 容量：租户份额、每人存储用量（份额留下来会挡住后面的测试）
     "tenant_capacity",
     "storage_usage",

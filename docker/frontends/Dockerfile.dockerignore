@@ -1,4 +1,4 @@
-# 只把五个前端的源码送进构建上下文
+# 只把六个前端的源码送进构建上下文
 *
 !package.json
 !pnpm-workspace.yaml
@@ -9,6 +9,7 @@
 !teamflow/web/
 !opscenter/web/
 !kms/web/
+!coderepo/web/
 **/node_modules/
 **/.next/
 **/*.tsbuildinfo

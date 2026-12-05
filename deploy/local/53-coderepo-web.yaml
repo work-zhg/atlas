@@ -1,0 +1,56 @@
+# 代码仓库前端 coderepo-ui（coderepo/web，basePath /coderepo-ui）：和 Atlas 等前端同一个镜像（atlas-frontends，
+# 产物在 /app/coderepo），自己的 Deployment。统一登录（c4-model/coderepo/design-coderepo.html）：
+# 页面经 API 网关 /coderepo-ui/…，管理接口 /coderepo/v1/…（网关验 JWT，转给 52-coderepo.yaml 的后端）。
+#
+# 内部 Ingress：Host = coderepo-ui.internal.techstz.com（网关写进 Host，见 40-frontends.yaml 的说明）。
+# ★ deploy/local/frontends.sh 应用本文件，镜像标签和 40-frontends.yaml 一样替换。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-coderepo-web
+  namespace: atlas-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: atlas-coderepo-web}
+  template:
+    metadata:
+      labels: {app: atlas-coderepo-web}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: web
+          image: atlas-frontends:dev
+          imagePullPolicy: IfNotPresent
+          command: ["node", "/app/coderepo/coderepo/web/server.js"]
+          env:
+            - {name: PORT, value: "3500"}
+          ports: [{containerPort: 3500, name: http}]
+          readinessProbe:
+            httpGet: {path: /coderepo-ui, port: 3500}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-coderepo-web
+  namespace: atlas-system
+spec:
+  type: ClusterIP
+  selector: {app: atlas-coderepo-web}
+  ports: [{port: 3500, targetPort: 3500}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-coderepo-web
+  namespace: atlas-system
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: coderepo-ui.internal.techstz.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: atlas-coderepo-web, port: {number: 3500}}}}

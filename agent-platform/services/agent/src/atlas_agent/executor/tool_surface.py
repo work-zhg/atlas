@@ -3,9 +3,9 @@
 这一段模型能调用哪些工具：MCP（多时改为延迟加载）、知识库检索、记忆工具、Shell 沙箱，加上
 技能清单和会话文件。内置工具的知识在 domain/tool_registry.py；这里只为一段装上它们需要的东西。
 
-★ 私密凭据（SSH 私钥，c4-model/agent/credentials/design-credentials.html）每段取一次：私密文件
-  交给 Shell 沙箱（第一次执行命令前写进家目录），打码函数交给 ToolGovernor（每个工具结果都过一遍）。
-  没勾 Shell、评测档不取：私钥进不了这一轮用的沙箱。
+★ 凭据（c4-model/agent/credentials/design-credentials.html）每段取一次：交给 Shell 沙箱（第一次
+  执行命令前写 HOME、命令环境，整份覆盖 Credential Vault），打码函数交给 ToolGovernor（每个工具结果
+  都过一遍）。没勾 Shell、评测档不取：凭据进不了这一轮用的沙箱。
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from atlas_agent.executor.segment_data import Segment
 from atlas_agent.providers.knowledge import make_knowledge_tools, require_client
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
-from atlas_agent.sandbox.native import WorkspaceRef
+from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
 
 from ..browser.host import session_env
 from ..config import Settings
@@ -82,7 +82,7 @@ class ToolContribution:
     #: 模型能用 read_file 读回来的存储（勾了文件工具时就是工作区）。大结果外置写进这里；
     #: None = 读不回来，外置只能截断
     readable_store: Any = None
-    #: 工具结果的打码函数（这一轮下发进沙箱的 SSH 私钥）；None = 不打码
+    #: 工具结果的打码函数（这一轮下发进沙箱的凭据原文）；None = 不打码
     redact: Callable[[str], str] | None = None
 
 
@@ -90,7 +90,7 @@ class ToolSurface:
     def __init__(
         self, settings: Settings, sessions: async_sessionmaker[AsyncSession] | None = None
     ) -> None:
-        """sessions：取私密凭据用；None = 不下发（单测）。"""
+        """sessions：取凭据用；None = 不下发（单测）。"""
         self._settings = settings
         self._credentials = CredentialDelivery(sessions) if sessions is not None else None
 
@@ -164,7 +164,9 @@ class ToolSurface:
                 output_limit=settings.sandbox_output_limit_bytes,
                 idle_s=settings.cli_tool_idle_timeout_s,
                 stall_cpu_pct=settings.sandbox_stall_cpu_pct,
-                home=secrets.home if secrets is not None else None,
+                credentials=secrets,
+                # 开了凭据代理的沙箱才写 Credential Vault（带浏览器的没开）
+                egress=sandbox.egress if credential_proxy(segment.spec.sandbox) else None,
             )
 
         # 技能清单：描述取自技能应用；已下架的跳过并告诉用户（技能 / MCP 设计 §7.3）

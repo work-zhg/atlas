@@ -235,12 +235,8 @@ class Thread(TenantOwned, Base, TimestampMixin):
     parent_thread_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     #: 与 parent_thread_id 组成恢复的查找键（唯一）。
     subagent_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: 建会话时选定的出站凭据档案 code（迁移 0036，原 git_profile）：CLI 会话的 Pod 经
-    #: Credential Vault 拿到这些凭据。由调用方声明（如 AI TeamFlow 给节点会话声明产物仓库的
-    #: 档案），经凭据组件校验；之后不改，子会话继承父会话（c4-model/agent/code-credentials.html）
-    credential_profiles: Mapped[list[str]] = mapped_column(
-        JSONType, nullable=False, default=list, server_default=text("'[]'")
-    )
+    # ★ 出站凭据档案（credential_profiles，迁移 0036）在 0054 删了：凭据只看以谁的身份运行，
+    #   不按会话选（c4-model/agent/credentials/design-credentials.html 原理 3）
     #: 建会话的业务应用（X-Caller-App，如 teamflow；内网身份传递 §7.3）。人直接建的为空。
     #: 同一应用来访时信任它已做过授权；从别处来只读。子会话继承父会话
     source_app: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -1368,105 +1364,213 @@ class StorageUsageRow(TenantOwned, Base):
     __table_args__ = (UniqueConstraint("tenant_uuid", "user_uuid", name="uk_storage_usage_user"),)
 
 
-class SshKey(TenantOwned, Base, TimestampMixin):
-    """一个权限主体在一台主机上的 SSH 密钥（凭据 · SSH 密钥领域的聚合根 SshKey，迁移 0052）。
+class Credential(TenantOwned, Base, TimestampMixin):
+    """一条凭据（凭据库的聚合根 Credential，迁移 0054）。
 
-    c4-model/agent/credentials/code-credentials-ssh-key.html。
+    c4-model/agent/credentials/code-credentials-store.html。五种类型（ssh / token / password /
+    env / file）、三种主体（tenant 共享 / user 人 / agent 数字员工）共用这一张表。
 
-    ★ 私钥只存 KMS 密文（atlas.ssh-key），明文不落库、不进日志；平台生成，不能导入、不能下载。
-    ★ 一个主体、一台主机（主机 + 端口）只能有一把：GitLab 先认钥匙再看项目，第一把登录成功但没有
-      项目权限时 ssh 不会换第二把重试。
-    ★ version 每换一次私钥加 1（下发记录按它区分新旧）；改动都先锁行（SELECT … FOR UPDATE）。
+    ★ 原文只存 KMS 密文（atlas.credential），明文不落库；页面能看的只在 public 里。
+    ★ 主体：owner_kind + owner_uuid。共享凭据的 owner_uuid 就是租户自己的 uuid（不留空：
+      唯一约束里的空值各算各的，留空就挡不住共享凭据占同一个槽）。
+    ★ version 每换一次原文加 1（使用记录按它区分新旧）；改动都先锁行。
     """
 
-    __tablename__ = "ssh_key"
+    __tablename__ = "credential"
 
     id: Mapped[int] = _pk()
-    key_uuid: Mapped[UUID] = _logical_key()
-    #: 主体 uid：人，或数字员工
-    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: person | digital_employee
+    credential_uuid: Mapped[UUID] = _logical_key()
+    #: tenant | user | agent
     owner_kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: 数字员工所属的智能体（判谁能管）；人为空
+    #: 租户 uuid / 人的 uid / 数字员工的 uid
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 数字员工所属的智能体（判谁能管）；其余为空
     agent_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
-    name: Mapped[str] = mapped_column(String(64), nullable=False)
-    #: 主机名，小写
-    host: Mapped[str] = mapped_column(String(253), nullable=False)
-    port: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("22"))
-    #: OpenSSH 一行：ssh-ed25519 AAAA… atlas-xxxxxxxx
-    public_key: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 公钥指纹 SHA256:…
-    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    #: 私钥的 KMS 密文 kms:v1:atlas.ssh-key:…
-    sealed_private: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 核对过的主机公钥，known_hosts 格式，一行一把
-    host_keys: Mapped[str] = mapped_column(Text, nullable=False)
+    #: ssh | token | password | env | file
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 名称；环境变量是变量名，文件是路径（~/…）
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: 用于哪些网站（网站 id）；环境变量、文件为空
+    sites: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    #: 可以给页面看的：指纹、公钥、末四位、用户名、带法、非机密的变量值、备注……
+    public: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    #: KMS 密文：私钥、令牌、密码、机密变量值、文件内容；非机密的环境变量为空
+    sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true"), default=True
     )
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("1"), default=1
     )
-    created_by_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    created_by_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("key_uuid", name="uk_ssh_key_uuid"),
-        UniqueConstraint("owner_uuid", "host", "port", name="uk_ssh_key_owner_host"),
-        CheckConstraint("owner_kind IN ('person','digital_employee')", name="owner_kind_enum"),
+        UniqueConstraint("credential_uuid", name="uk_credential_uuid"),
+        Index("ix_credential_owner", "owner_kind", "owner_uuid"),
+        CheckConstraint("owner_kind IN ('tenant','user','agent')", name="owner_kind_enum"),
+        CheckConstraint("kind IN ('ssh','token','password','env','file')", name="kind_enum"),
     )
 
 
-class SshKeyEvent(TenantOwned, Base, TimestampMixin):
-    """对一把 SSH 密钥的一次操作（领域事件 SshKeyEvent，只追加，迁移 0052）。
+class CredentialSlot(TenantOwned, Base, TimestampMixin):
+    """凭据占的槽（值对象 Slot，迁移 0054）：同一主体里一个槽只能有一条，也是三级覆盖的依据。
 
-    ★ 删了密钥记录还在：私钥可能已经被读走，平台上停用、删除不等于作废，出事时靠这里的指纹找到
-      GitLab 上该删的那把公钥。名称、主机也记下（删了以后还看得出是哪一把）。
+    env:变量名、file:~/路径、ssh:主机:端口、http:主机。
     """
 
-    __tablename__ = "ssh_key_event"
+    __tablename__ = "credential_slot"
+
+    id: Mapped[int] = _pk()
+    credential_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 冗余自 credential，作唯一约束
+    owner_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    slot: Mapped[str] = mapped_column(String(320), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("owner_kind", "owner_uuid", "slot", name="uk_credential_slot"),
+        Index("ix_credential_slot_credential", "credential_uuid"),
+    )
+
+
+class CredentialOwnerSetting(TenantOwned, Base, TimestampMixin):
+    """主体设置（实体 OwnerSetting，迁移 0054）：数字员工的「使用共享凭据」，没有这一行 = 开。"""
+
+    __tablename__ = "credential_owner_setting"
+
+    id: Mapped[int] = _pk()
+    owner_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    use_shared: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true"), default=True
+    )
+
+    __table_args__ = (
+        UniqueConstraint("owner_kind", "owner_uuid", name="uk_credential_owner_setting"),
+    )
+
+
+class CredentialEvent(TenantOwned, Base, TimestampMixin):
+    """对一条凭据的一次操作（只追加，迁移 0054）。页面不显示，留作审计；凭据删了也还在。
+
+    ★ 原文可能已经被读走，平台上停用、删除不等于作废：出事时靠这里的摘要（指纹、末四位）找到
+      该去网站上吊销的那一份。
+    """
+
+    __tablename__ = "credential_event"
 
     id: Mapped[int] = _pk()
     event_uuid: Mapped[UUID] = _logical_key()
-    #: ssh_key.key_uuid；密钥删了记录还在
-    key_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    credential_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    owner_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: created | disabled | enabled | rekeyed | host_trusted | deleted
+    #: created | updated | enabled | disabled | rotated | deleted
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: 操作后的公钥指纹；删除时是被删的那把
-    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    key_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    #: host 或 host:port
-    endpoint: Mapped[str] = mapped_column(String(260), nullable=False)
-    #: 谁做的
-    actor_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 名称、类型、指纹或末四位；不含原文
+    summary: Mapped[str] = mapped_column(String(256), nullable=False)
+    #: 操作人；系统清理为空
+    actor_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("event_uuid", name="uk_ssh_key_event_uuid"),
-        Index("ix_ssh_key_event_owner", "owner_uuid", "created_at"),
+        UniqueConstraint("event_uuid", name="uk_credential_event_uuid"),
+        Index("ix_credential_event_owner", "owner_kind", "owner_uuid", "created_at"),
     )
 
 
-class SshKeyDelivery(TenantOwned, Base, TimestampMixin):
-    """哪个会话拿到过哪把密钥的哪个版本（凭据 · 下发领域，迁移 0052）。
+class CredentialHostTrust(TenantOwned, Base, TimestampMixin):
+    """一个租户里，一台非内置 SSH 主机记住的主机公钥（网站领域的聚合根 HostTrust，迁移 0054）。
 
-    c4-model/agent/credentials/code-credentials-delivery.html。同一会话、同一把密钥的同一个版本只记
-    一行，last_at 一小时内不重复更新。记在取的时候（不是写进沙箱的时候）：宁多勿少。
+    c4-model/agent/credentials/code-credentials-sites.html。第一次在这个租户里用到时连过去取一次、
+    记住（ssh 的「第一次连接就信任」），每天复查；取到的不一样就标 changed，新取到的放 pending_keys
+    等人确认，下发时暂停这台主机的 SSH。
     """
 
-    __tablename__ = "ssh_key_delivery"
+    __tablename__ = "credential_host_trust"
 
     id: Mapped[int] = _pk()
-    delivery_uuid: Mapped[UUID] = _logical_key()
-    key_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    key_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: 这一轮所在的会话（会话树的根：用户看得到的那个会话）
-    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    host: Mapped[str] = mapped_column(String(253), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("22"))
+    #: 记住的主机公钥，known_hosts 格式，一行一把
+    keys: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 每把的 SHA256 指纹
+    fingerprints: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    #: trusted | changed
+    state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="trusted")
+    #: 身份变了时新取到的，等确认
+    pending_keys: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    accepted_by_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_uuid", "host", "port", name="uk_credential_host_trust"),
+        CheckConstraint("state IN ('trusted','changed')", name="state_enum"),
+    )
+
+
+class CredentialUsage(TenantOwned, Base, TimestampMixin):
+    """使用记录：一条凭据的一个版本被哪个根会话拿到过（下发领域，迁移 0054）。
+
+    c4-model/agent/credentials/code-credentials-delivery.html。同一条凭据、同一个版本、同一个根
+    会话只记一行，last_at 一小时内不重复更新。记在取的时候（不是写进沙箱的时候）：宁多勿少。
+    """
+
+    __tablename__ = "credential_usage"
+
+    id: Mapped[int] = _pk()
+    credential_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    root_thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     first_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     last_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
     __table_args__ = (
-        UniqueConstraint("delivery_uuid", name="uk_ssh_key_delivery_uuid"),
-        UniqueConstraint("key_uuid", "key_version", "thread_uuid", name="uk_ssh_key_delivery"),
-        Index("ix_ssh_key_delivery_key", "key_uuid", "last_at"),
+        UniqueConstraint(
+            "credential_uuid", "version", "root_thread_uuid", name="uk_credential_usage"
+        ),
+        Index("ix_credential_usage_last", "credential_uuid", "last_at"),
+    )
+
+
+class CredentialRepoKey(TenantOwned, Base, TimestampMixin):
+    """一把 SSH 密钥在一个代码仓库实例上的登记（KeyRegistration，迁移 0053）。
+
+    凭据 · 代码仓库账号领域（c4-model/agent/credentials/code-credentials-repo.html）。coderepo 不记
+    登记：公钥加到实例账号上以后，实例返回的公钥 id 由这里记着；密钥删了、换了，按它去删实例上的
+    旧公钥。
+
+    ★ 密钥删了、coderepo 连不上时这一行留着（delete_pending），维护任务每小时再删一次；
+      实例上已经没了也算删掉。
+    """
+
+    __tablename__ = "credential_repo_key"
+
+    id: Mapped[int] = _pk()
+    registration_uuid: Mapped[UUID] = _logical_key()
+    #: 哪把 SSH 密钥（credential.credential_uuid）；凭据删了、登记待删除时仍保留
+    credential_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 密钥的主体（人或数字员工）：调 coderepo 时路径里的 uid
+    owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 登记的是密钥的哪个版本（换一对新的后版本加 1）
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: coderepo 的实例 id，以及登记时的实例名、账号用户名（只用来显示）
+    instance_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    instance_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    username: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    #: 实例上的公钥 id；删除时按它删
+    remote_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: registered | failed | delete_pending
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 最近一次失败的原因
+    error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    #: 最近一次操作的人：补删、重试时用他的身份调 coderepo
+    actor_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("registration_uuid", name="uk_credential_repo_key_uuid"),
+        UniqueConstraint(
+            "credential_uuid", "version", "instance_id", name="uk_credential_repo_key"
+        ),
+        Index("ix_credential_repo_key_owner", "owner_uuid"),
+        Index("ix_credential_repo_key_state", "state"),
+        CheckConstraint("state IN ('registered','failed','delete_pending')", name="state_enum"),
     )

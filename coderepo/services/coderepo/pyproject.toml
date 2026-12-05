@@ -1,0 +1,32 @@
+[project]
+name = "atlas-coderepo"
+version = "0.1.0"
+description = "代码仓库（coderepo）—— 把几台代码托管实例上的账号、SSH 公钥、项目角色放在一处管；库里只存实例和账号对应，其余每次现取。"
+requires-python = ">=3.13"
+
+# ★ 独立应用（c4-model/coderepo/design-coderepo.html）：人和数字员工都以用户中心 uid 为主体；Agent 平台只经
+#   内部接口调它（为数字员工建账号、登记公钥）。与 atlas 其它服务包互不 import（根 pyproject 的 import-linter 守着）。
+# ★ 不依赖 Redis、没有定时任务、不缓存实例数据：项目、成员、公钥每次从实例现取现写。
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  # GitHub App：用 App 的私钥签 JWT（RS256）换安装令牌
+  "cryptography>=44",
+  # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
+  "atlas-tenancy",
+  "atlas-opsapi",
+  # 实例的管理员令牌（GitHub 是 App 私钥）只以 KMS 密文存库
+  "atlas-kmsclient",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_coderepo"]

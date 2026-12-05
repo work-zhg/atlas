@@ -11,6 +11,7 @@ from uuid import UUID
 from ..lifecycle.runtime import SandboxAccess
 from .values import (
     ACCOUNT_HOME,
+    ENV_FILE,
     CommandSpec,
     CommandStatus,
     FileEntry,
@@ -18,6 +19,7 @@ from .values import (
     LogChunk,
     ResourceUsage,
     SandboxActivity,
+    SandboxEnv,
 )
 
 __all__ = ["AccessProvider", "FileSession", "SandboxExec"]
@@ -61,5 +63,13 @@ class SandboxExec(Protocol):
     async def activity(self, sandbox_uuid: UUID) -> SandboxActivity: ...
     async def open_files(self, sandbox_uuid: UUID) -> FileSession: ...
     async def put_home_secrets(
-        self, sandbox_uuid: UUID, secrets: HomeSecrets, *, home: str = ACCOUNT_HOME
+        self,
+        sandbox_uuid: UUID,
+        secrets: HomeSecrets,
+        *,
+        home: str = ACCOUNT_HOME,
+        files_home: str | None = None,
+    ) -> None: ...
+    async def put_env(
+        self, sandbox_uuid: UUID, env: SandboxEnv, *, path: str = ENV_FILE
     ) -> None: ...

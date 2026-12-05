@@ -1,0 +1,81 @@
+# 代码仓库 coderepo（c4-model/coderepo/design-coderepo.html）：统一管几台代码托管实例上的账号、SSH 公钥和项目角色。
+# 前端是 53-coderepo-web.yaml。
+#
+# ★ 库是宿主 Postgres 上的独立 database atlas_coderepo（服务器部署由 deploy/server/deploy.sh 建）：只有实例
+#   （管理员令牌只存 KMS 密文）和账号对应两张表；项目、成员、公钥每次从实例现取。
+# ★ 两个副本、无状态：没有定时任务、不用 Redis、不缓存实例数据。
+# ★ ClusterIP：API 网关只登记管理接口 /coderepo/v1/…（infra-platform/gateway/routes.yaml）；内部接口
+#   /internal/v1/… 给 Agent 平台按 http://atlas-coderepo.atlas-system.svc.cluster.local:8120 调，只收
+#   X-Caller-App = atlas；运营接口 /ops/v1/… 验运营中心的签名（密钥是 Secret atlas-ops-keys 的 coderepo，apply.sh 建）。
+# ★ 实例凭据交 KMS：密钥 coderepo.instance-credential 写在 kms-keys.json（apply.sh 跑 bootstrap）。
+# ★ 访问 github.com 这类外网实例要代理时，给容器加 HTTPS_PROXY / NO_PROXY（内网的 GitLab 写进 NO_PROXY）。
+# ★ 应用目录（应用 coderepo、数据编码 CodeRepoInstance）在运营中心录入，见 coderepo/services/coderepo/README.md。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-coderepo
+  namespace: atlas-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: atlas-coderepo}
+  template:
+    metadata:
+      labels: {app: atlas-coderepo}
+    spec:
+      # ★ 不碰 K8s。Service 名 atlas-coderepo 会注入 ATLAS_CODEREPO_PORT 等遗留变量，撞 ATLAS_CODEREPO_ 前缀：关掉
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      initContainers:
+        # 两个副本第一次同时起时可能撞迁移：失败的那个 initContainer 重跑一次就是最新的了
+        - name: migrate
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_coderepo", "migrate"]
+          env:
+            - {name: ATLAS_CODEREPO_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_coderepo"}
+      containers:
+        - name: coderepo
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_coderepo", "serve"]
+          ports: [{containerPort: 8120, name: http}]
+          env:
+            - {name: ATLAS_CODEREPO_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_coderepo"}
+            # 授权快照、成员目录、数据对象（开放接口，内网请求头）
+            - {name: ATLAS_CODEREPO_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
+            - {name: ATLAS_CODEREPO_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
+            # 前端与后端同源（都经 API 网关），不需要 CORS
+            - {name: ATLAS_CODEREPO_CORS_ORIGINS, value: "[]"}
+            - name: ATLAS_CODEREPO_OPS_API_KEY
+              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: coderepo}}
+          readinessProbe:
+            httpGet: {path: /health, port: 8120}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-coderepo
+  namespace: atlas-system
+spec:
+  type: ClusterIP
+  selector: {app: atlas-coderepo}
+  ports: [{port: 8120, targetPort: 8120}]
+---
+# 内部 Ingress：API 网关把 /coderepo/… 去掉前缀后发到这里，Host = coderepo.internal.techstz.com。
+# ★ 只放管理接口 /v1/；内部接口、运营接口经网关进不来
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-coderepo
+  namespace: atlas-system
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: coderepo.internal.techstz.com
+      http:
+        paths:
+          - {path: /v1, pathType: Prefix, backend: {service: {name: atlas-coderepo, port: {number: 8120}}}}

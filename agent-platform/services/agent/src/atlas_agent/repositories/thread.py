@@ -174,7 +174,6 @@ class ThreadRepository:
         parent_thread_id: UUID | None = None,
         subagent_name: str | None = None,
         status: str = "active",
-        credential_profiles: list[str] | None = None,
         source_app: str | None = None,
         memory: str = "on",
         workspace_dir: str | None = None,
@@ -190,13 +189,11 @@ class ThreadRepository:
         thread_uuid = uuid7()
         root_thread_id = None
         if parent_thread_id is not None:
-            # ★ SubAgent 会话继承父会话的 git 凭据档案、来源应用与记忆开关：
-            #   派出去的 CLI 才是真正在 Pod 里跑 git 的那个（如原生 agent 派给
-            #   cli-hand）；父会话关了记忆，子会话不能偷偷开着。
+            # ★ SubAgent 会话继承父会话的来源应用与记忆开关：父会话关了记忆，子会话不能偷偷开着。
+            #   凭据跟着文件主体走（下面照搬的 owner），子会话和父会话拿到的一样。
             parent = (
                 await self._session.execute(
                     select(
-                        Thread.credential_profiles,
                         Thread.source_app,
                         Thread.memory,
                         Thread.root_thread_uuid,
@@ -210,8 +207,6 @@ class ThreadRepository:
             # 会话树的根：父会话的根，父会话自己是根就是父会话（SubAgent 可以层层派下去）
             root_thread_id = parent_thread_id
             if parent is not None:
-                if credential_profiles is None:
-                    credential_profiles = list(parent.credential_profiles or [])
                 source_app, memory = parent.source_app, parent.memory
                 root_thread_id = parent.root_thread_uuid or parent_thread_id
                 workspace_dir = parent.workspace_dir
@@ -229,7 +224,6 @@ class ThreadRepository:
             parent_thread_uuid=parent_thread_id,
             root_thread_uuid=root_thread_id,
             subagent_name=subagent_name,
-            credential_profiles=credential_profiles or [],
             source_app=source_app,
             memory=memory,
             workspace_dir=workspace_dir or DEFAULT_WORKSPACE_DIR,
