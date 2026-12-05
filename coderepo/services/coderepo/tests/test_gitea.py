@@ -138,7 +138,8 @@ async def test_gitea_agent_account_key_and_block(env: Env, ed25519: str) -> None
     assert r.status_code == 201, r.text
     body = gt.created[-1]
     assert body["username"] == "atlas-d-review"
-    assert body["restricted"] is True and body["must_change_password"] is True
+    # 数字员工的账号不要求改密：要求改密的账号用令牌走 HTTPS、调接口都会被拦
+    assert body["restricted"] is True and body["must_change_password"] is False
     assert len(body["password"]) >= 24
 
     r = await env.http.post(

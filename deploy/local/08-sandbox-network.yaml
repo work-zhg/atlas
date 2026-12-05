@@ -57,6 +57,12 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector: {matchLabels: {app: atlas-mcpgateway}}
       ports: [{protocol: TCP, port: 8070}]
+    # 自建 Gitea 的 SSH（deploy/server/12-gitea.yaml，节点内网 IP:2222 的 hostPort）：hostPort 也是换成 Pod
+    # 地址之后才按策略判，下面「集群外」那条放不进来，单独放行。没装 Gitea 时这条不起作用
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gitea}}
+          podSelector: {matchLabels: {app: gitea}}
+      ports: [{protocol: TCP, port: 2222}]
     # 集群外：公网、节点、局域网
     - to:
         - ipBlock:

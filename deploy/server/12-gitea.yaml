@@ -44,6 +44,8 @@ spec:
           env:
             - {name: GITEA__server__DOMAIN, value: "${ATLAS_GITEA_HOST}"}
             - {name: GITEA__server__ROOT_URL, value: "https://${ATLAS_GITEA_HOST}/"}
+            # ★ 网关转过来时 Host 是 gitea.internal.techstz.com：只认 ROOT_URL，不按请求头猜对外地址
+            - {name: GITEA__server__PUBLIC_URL_DETECTION, value: never}
             - {name: GITEA__server__SSH_DOMAIN, value: "${GITEA_SSH_DOMAIN}"}
             - {name: GITEA__server__SSH_PORT, value: "2222"}
             - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}

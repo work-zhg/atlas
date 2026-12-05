@@ -146,7 +146,8 @@ class GiteaHost(HttpHost):
                 "full_name": spec.name,
                 # Gitea 必须给密码：随机生成、不告诉任何人，人首次登录前用「忘记密码」重设
                 "password": secrets.token_urlsafe(24),
-                "must_change_password": True,
+                # ★ 数字员工的账号不登录网页：要求改密的账号用令牌走 HTTPS、调接口都被拦（303）
+                "must_change_password": not spec.external,
                 "send_notify": False,
                 "restricted": spec.external,
                 "visibility": "private" if spec.external else "public",
