@@ -58,6 +58,12 @@
       "at": [
         1.6,
         0.75
+      ],
+      "attributes": [
+        [
+          "-",
+          "_mask: SecretMask（本轮下发的私钥）"
+        ]
       ]
     },
     {
@@ -69,7 +75,7 @@
       "methods": [
         [
           "+",
-          "for_negotiation(negotiation) -> CliUpdateTranslator"
+          "for_negotiation(negotiation, mask) -> CliUpdateTranslator"
         ]
       ],
       "at": [
@@ -348,6 +354,10 @@
     {
       "decision": "CLI 自管上下文，平台只观测用量",
       "reason": "CLI（如 Claude Code）自带上下文压缩，平台的上下文管理不改写它的内容；用量翻成 context.usage，前端照样能显示占用。"
+    },
+    {
+      "decision": "工具输出先打码再翻译",
+      "reason": "CLI 的工具输出会进对话记录和事件流，私钥被打印出来时要在这里遮掉。CLI 是自己把工具输出发给模型的，平台改不了那一份，所以只能保证平台里的记录不留私钥；底线仍是 GitLab 上的最小授权。"
     }
   ]
 }

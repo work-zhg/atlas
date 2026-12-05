@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自助注册企业（租户）方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  /* 页面草图 */
+  .mocks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mock { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--bg); font-size: 12.5px; line-height: 1.55; }
+  .mock .ttl { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+  .mock h4 { margin: 0 0 2px; font-size: 15px; }
+  .mock .hint { color: var(--muted); font-size: 11.5px; margin: 0 0 6px; }
+  .mock .fld { margin: 7px 0; }
+  .mock .fld > span { display: block; color: var(--muted); font-size: 11.5px; }
+  .mock .in { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; min-height: 26px; }
+  .mock .in.ok { border-color: var(--ok); }
+  .mock .okt { color: var(--ok); font-size: 11.5px; }
+  .mock .btn { background: var(--accent); color: #fff; text-align: center; border-radius: 6px; padding: 4px; margin-top: 10px; }
+  .mock .link { color: var(--accent); }
+  .mock .code { font: 600 22px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px dashed var(--border); border-radius: 6px; text-align: center; padding: 6px; margin: 6px 0; }
+  .mock .next { background: var(--head); border-radius: 6px; padding: 8px; margin-top: 10px; }
+  @media (max-width: 900px) { .mocks { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>自助注册企业（租户）方案设计</h1>
+<p class="sub">日期：2026-11-30 · 范围：统一登录页、运营中心、用户中心、API 网关 · 状态：<span class="tag warn">方案设计，待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">注册由谁来办</a></li>
+  <li><a href="#s3">注册的过程</a></li>
+  <li><a href="#s4">注册人怎么成为管理员</a></li>
+  <li><a href="#s5">新企业拿到什么：注册方案</a></li>
+  <li><a href="#s6">防止被滥用</a></li>
+  <li><a href="#s7">出错的时候</a></li>
+  <li><a href="#s8">运营人员看到什么、能做什么</a></li>
+  <li><a href="#s9">各部分要加什么</a></li>
+</ol>
+
+<!-- ====================================================================== -->
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>登录页多一个「注册新企业」入口。来访者在一张表单里填好企业名、企业代码和自己的账号、密码，提交后平台当场按运营人员事先定好的「注册方案」为他开通一个新企业（租户），不做任何验证。这和运营人员在运营中心开通企业走的是同一条流程，只是发起人换成了注册人。注册人就是这个企业的首个管理员：用户中心的超级管理员，加上每个开通的应用里的管理员角色。企业一建好，他就用自己刚设的密码登录，进入 Atlas。</b></p>
+<p>打个比方：原来写字楼只能由物业（运营中心）给新公司办入驻。现在物业在大堂放了一台自助入驻机：来访者选好门牌号（企业代码）、设好自己的门禁密码，机器就按物业事先定好的标准套餐（注册方案）分配一层楼、开通水电（各系统创建），并把这层所有房间的管理钥匙都交给他。物业给这台机器定了规矩：每天最多办几家、套餐多久到期；物业也随时能看到谁办了入驻，能把机器关掉。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 366" width="100%" role="img" aria-label="自助注册总览">
+  <rect x="10" y="50" width="270" height="300" rx="8" class="c1"/>
+  <text x="26" y="40" class="b">浏览器（统一登录的页面）</text>
+  <rect x="30" y="80" width="230" height="64" rx="6" class="inner"/>
+  <text x="145" y="106" text-anchor="middle" class="b">登录页</text>
+  <text x="145" y="128" text-anchor="middle" class="s">还没有企业？注册新企业 →</text>
+  <path d="M145,144 V176" class="ln" marker-end="url(#ar)"/>
+  <rect x="30" y="178" width="230" height="156" rx="6" class="inner"/>
+  <text x="145" y="202" text-anchor="middle" class="b">注册页</text>
+  <text x="50" y="230" class="s">① 填企业名、企业代码</text>
+  <text x="50" y="256" class="s">② 填姓名、账号、密码</text>
+  <text x="50" y="282" class="s">③ 提交，企业当场建好</text>
+  <text x="50" y="308" class="s">④ 用刚设的密码登录，进入 Atlas</text>
+
+  <rect x="390" y="110" width="300" height="170" rx="8" class="c4"/>
+  <text x="406" y="136" class="b">运营中心 · 自助注册</text>
+  <text x="406" y="166" class="s">注册设置：开关、注册方案、上限</text>
+  <text x="406" y="192" class="s">查企业代码、限频、每天封顶</text>
+  <text x="406" y="218" class="s">按注册方案发起「开通」</text>
+  <text x="406" y="252" class="s">开通 = 已有的流程，只是发起人换成注册人</text>
+
+  <rect x="800" y="50" width="270" height="100" rx="8" class="c3"/>
+  <text x="935" y="80" text-anchor="middle" class="b">用户中心</text>
+  <text x="935" y="106" text-anchor="middle" class="s">建企业、首个管理员、授各应用管理员</text>
+  <text x="935" y="128" text-anchor="middle" class="s">登录</text>
+
+  <rect x="800" y="200" width="270" height="90" rx="8" class="c2"/>
+  <text x="935" y="228" text-anchor="middle" class="b">各业务系统</text>
+  <text x="935" y="252" text-anchor="middle" class="s">Atlas、知识库、技能、MCP 网关……</text>
+  <text x="935" y="274" text-anchor="middle" class="s">各自「创建」：记份额、装默认技能</text>
+
+  <path d="M260,200 H388" class="ln" marker-end="url(#ar)"/>
+  <text x="270" y="192" class="s">提交注册</text>
+  <path d="M690,130 H798" class="ln" marker-end="url(#ar)"/>
+  <text x="698" y="122" class="s">第 1 步，当场做</text>
+  <path d="M690,245 H798" class="ln" marker-end="url(#ar)"/>
+  <text x="698" y="237" class="s">后面几步，后台做</text>
+  <path d="M280,66 H798" class="ln dash" marker-end="url(#ar)"/>
+  <text x="300" y="58" class="s">④ 登录：直接找用户中心</text>
+</svg>
+</div>
+<p class="cap">图 1　注册页在统一登录里；注册由运营中心办，开通走已有流程；企业建好后注册人直接登录</p>
+
+<!-- ====================================================================== -->
+<h2 id="s1">1. 背景与目标</h2>
+<p>现在新企业只能由运营人员在运营中心开通：用户中心建企业、根部门和首个管理员，再由各系统各自「创建」。首个管理员拿到的是一个临时密码，由运营人员线下转交。想试用平台的人必须先联系运营人员，等人工处理。</p>
+
+<h3>目标</h3>
+<ul>
+  <li>来访者在登录页自己注册一个新企业，提交后马上进入 Atlas，不用找运营人员，也不用等。</li>
+  <li>注册人就是这个企业的管理员：进来就能管人、管授权，在每个开通的应用里也是管理员（比如在 Atlas 里登记模型、改企业设置）。</li>
+  <li>注册出来的企业和运营人员开通的企业没有区别：同样隔离、同样计份额、同样能停用和关闭。</li>
+  <li>不让注册入口被滥用：运营人员能控制开不开、每天开多少、开出来的企业有多少资源、多久到期，也能事后清理。</li>
+</ul>
+
+<h3>不做</h3>
+<ul>
+  <li><b>身份验证</b>：不做邮箱、短信、图形验证码，提交即开通。滥用靠限频、每天封顶和试用期控制（第 6 节）。</li>
+  <li><b>忘记密码</b>：先不做。</li>
+  <li><b>先审核、再开通</b>：运营人员事后处理。</li>
+  <li><b>平台提供模型</b>：新企业要自己配置模型，和运营开通的企业一样（第 5 节）。</li>
+  <li><b>手机 App 里注册</b>：App 的登录页给出网页注册的链接。</li>
+  <li><b>付费、换套餐</b>：试用到期后，由运营人员在运营中心延期或去掉到期时间。</li>
+  <li><b>已有账号的人「再建一个企业」</b>：每个企业的账号各自独立，互不相通。</li>
+</ul>
+
+<h3>先认识几个词</h3>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>企业（租户）</td><td>用户中心里的一个组织，数据和别的企业完全隔离。页面上叫「企业」，系统里叫「租户」。</td><td>星河科技</td></tr>
+  <tr><td>企业代码</td><td>登录时用来指明「登录哪个企业」的短名字，全平台唯一，注册时由注册人自己定。</td><td><code>xinghe</code></td></tr>
+  <tr><td>首个管理员</td><td>建企业时一起建的第一个人。自助注册时就是注册人自己。</td><td>张三（账号 <code>zhangsan</code>）</td></tr>
+  <tr><td>租户管理员角色</td><td>每个应用自己的内置角色里，被登记为「企业管理员用」的那一个。开通企业时授给首个管理员。</td><td>Atlas 的「Atlas 管理员」</td></tr>
+  <tr><td>注册方案</td><td>运营人员事先定好的一份「新企业标准配置」：开通哪些应用、各系统份额多少、能加几个人、多少天后到期。注册人不能改。</td><td>开通 Atlas；沙箱 2 个；存储 2 GB；最多 5 人；30 天</td></tr>
+  <tr><td>开通操作</td><td>运营中心已有的流程：把「开通一个企业」拆成按系统的步骤，一步步做，失败了在后台重试。</td><td>用户中心建企业 → Atlas 创建 → 知识库创建 → 技能创建</td></tr>
+  <tr><td>回执</td><td>提交注册后运营中心交给注册页的一串随机凭证，只在结果还没确定时用来查结果。</td><td>—</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s2">2. 注册由谁来办</h2>
+<p>注册页放在统一登录里（和登录页同一套页面），但办注册这件事交给运营中心。注册就是开通一个企业，只不过发起人从运营人员换成了注册人。</p>
+<table>
+  <tr><th>考虑</th><th>放在运营中心</th><th>放在用户中心</th></tr>
+  <tr><td>开通要调各系统的「创建」</td><td>已经在做，直接复用：步骤、重试、补建都是现成的</td><td>要再做一套开通流程，或者反过来调运营中心。运营中心本来就调用户中心，这样会形成环</td></tr>
+  <tr><td>注册方案、上限、注册记录</td><td>本来就是平台和客户之间的事，和容量、份额放在一起管</td><td>用户中心只管企业里的人和权限，平台层面的规则不该放在这里</td></tr>
+  <tr><td>代价</td><td>运营中心多了一组不用登录的接口（见下）</td><td>—</td></tr>
+</table>
+<div class="callout">
+  运营中心其余接口照旧要求系统租户的人登录，只有「注册」这一组不用登录。这一组只能做一件事：按注册方案开通企业。开通哪些应用、份额多少，一律取自注册方案，浏览器传上来的这类参数一概不认。所以就算有人绕开页面直接调接口，最多也只能注册出一个标准试用企业。
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="s3">3. 注册的过程</h2>
+<h3>3.1 页面</h3>
+<p>登录页只在运营人员打开了注册入口时，才显示「注册新企业」。注册只有一张表单，和登录页用同一张卡片；提交成功后是一张结果卡片，醒目地显示企业代码，并告诉注册人进去后第一件事做什么。</p>
+<div class="mocks">
+  <div class="mock">
+    <p class="ttl">登录页（多了一行）</p>
+    <h4>登录</h4>
+    <p class="hint">使用公司账号登录，一个账号通用所有应用</p>
+    <div class="fld"><span>企业代码</span><div class="in"></div></div>
+    <div class="fld"><span>账号</span><div class="in"></div></div>
+    <div class="fld"><span>密码</span><div class="in"></div></div>
+    <div class="btn">登录</div>
+    <p class="hint" style="margin-top:10px">还没有企业？<span class="link">注册新企业</span></p>
+  </div>
+  <div class="mock">
+    <p class="ttl">注册新企业（一张表单）</p>
+    <h4>注册新企业</h4>
+    <p class="hint">你会成为这个企业的管理员</p>
+    <div class="fld"><span>企业名称</span><div class="in">星河科技</div></div>
+    <div class="fld"><span>企业代码（登录时要填）</span><div class="in ok">xinghe</div><span class="okt">✓ 可以使用</span></div>
+    <div class="fld"><span>你的姓名</span><div class="in">张三</div></div>
+    <div class="fld"><span>账号</span><div class="in">zhangsan</div></div>
+    <div class="fld"><span>密码（至少 8 位、含数字）</span><div class="in">••••••••</div></div>
+    <div class="fld"><span>再输一次</span><div class="in">••••••••</div></div>
+    <p class="hint">☑ 我已阅读并同意<span class="link">服务条款</span></p>
+    <div class="btn">创建企业</div>
+  </div>
+  <div class="mock">
+    <p class="ttl">注册成功</p>
+    <h4>「星河科技」已创建</h4>
+    <p class="hint">你的企业代码，登录时要填，请记下来：</p>
+    <div class="code">xinghe</div>
+    <p class="hint">你是这个企业的管理员，账号 zhangsan</p>
+    <div class="next"><b>进去后第一件事</b><br>登记一个模型，需要你自己准备一个模型的 API Key；然后就能一键建好通用助手</div>
+    <div class="btn">进入 Atlas</div>
+    <p class="hint" style="margin-top:8px">也可以先去<span class="link">用户中心</span>添加同事</p>
+  </div>
+</div>
+<p class="cap">图 2　登录页入口、注册表单、注册成功（草图）</p>
+
+<h3>3.2 前后发生了什么</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 480" width="100%" role="img" aria-label="自助注册时序">
+  <rect x="10" y="10" width="160" height="44" rx="6" class="c1"/><text x="90" y="37" text-anchor="middle" class="b">注册页（浏览器）</text>
+  <rect x="250" y="10" width="160" height="44" rx="6" class="c4"/><text x="330" y="37" text-anchor="middle" class="b">运营中心</text>
+  <rect x="580" y="10" width="160" height="44" rx="6" class="c3"/><text x="660" y="37" text-anchor="middle" class="b">用户中心</text>
+  <rect x="880" y="10" width="160" height="44" rx="6" class="c2"/><text x="960" y="37" text-anchor="middle" class="b">各业务系统</text>
+  <path d="M90,54 V470" class="life"/><path d="M330,54 V470" class="life"/>
+  <path d="M660,54 V470" class="life"/><path d="M960,54 V470" class="life"/>
+
+  <path d="M90,90 H326" class="ln" marker-end="url(#ar)"/><text x="100" y="84">① 企业代码能用吗</text>
+  <path d="M330,128 H656" class="ln" marker-end="url(#ar)"/><text x="340" y="122">② 有没有被占用、是不是保留字</text>
+  <path d="M90,166 H326" class="ln" marker-end="url(#ar)"/><text x="100" y="160">③ 提交：企业信息、账号、密码</text>
+  <rect x="340" y="182" width="420" height="30" rx="4" class="c4"/>
+  <text x="352" y="202">④ 查限频和每天上限；按注册方案排好开通步骤（密码不记下来）</text>
+  <path d="M330,244 H656" class="ln" marker-end="url(#ar)"/><text x="340" y="238">⑤ 建企业、首个管理员（用他填的密码），当场做</text>
+  <path d="M660,282 H334" class="ln dash" marker-end="url(#ar)"/><text x="490" y="276">⑥ 建好了</text>
+  <path d="M330,320 H94" class="ln dash" marker-end="url(#ar)"/><text x="100" y="314">⑦ 注册成功</text>
+  <path d="M330,358 H956" class="ln" marker-end="url(#ar)"/><text x="560" y="352">⑧ 各自创建（后台做，失败就重试）</text>
+  <path d="M90,396 H656" class="ln" marker-end="url(#ar)"/><text x="100" y="390">⑨ 用刚填的账号、密码登录（不经过运营中心）</text>
+  <rect x="20" y="420" width="300" height="30" rx="4" class="c1"/>
+  <text x="32" y="440">⑩ 记住企业代码，进入 Atlas，看到新企业引导</text>
+</svg>
+</div>
+<p class="cap">图 3　自助注册的时序：①② 填表时检查企业代码，③–⑧ 就是运营中心已有的开通流程，⑨ 登录和平时一样</p>
+<ul>
+  <li><b>①②</b> 企业代码要全平台唯一，填的时候就告诉注册人能不能用，不要等到提交才报错。这个查询会暴露「某个代码已经被占用」，所以要限频（第 6 节）。光知道企业代码登录不了，还要账号和密码。</li>
+  <li><b>③④</b> 提交时检查限频和每天上限。通过后，运营中心按注册方案生成一次「开通操作」，发起人记为「自助注册」，再记一条注册记录。</li>
+  <li><b>⑤–⑧</b> 和运营人员开通完全一样：第一步建企业当场做，后面各系统的创建在后台做，失败就重试。唯一的不同是首个管理员的密码：运营开通时用户中心生成临时密码，自助注册时用注册人自己填的，用户中心照自己的密码规则检查，不合规就拒绝；他登录时也不用再改密。</li>
+  <li><b>⑨⑩</b> 企业一建好就能登录，不用等后台：各系统的「创建」只记份额、装默认技能，还没做完时按默认份额服务，默认技能晚一点出现。注册页用刚填的账号密码登录，像登录成功时一样记住这个企业，下次打开登录页就不用再填企业代码。</li>
+</ul>
+<div class="callout">
+  <b>为什么密码填在注册表单里。</b>注册人除了这张表单，和平台之间没有别的联系方式（没有邮箱、手机）。如果先建企业、再让他另外设密码，他在中间关掉页面，企业就建成了却没人能登录。密码和企业一起交给用户中心，企业建成的那一刻他就能登录，关掉页面也不会丢。<br>
+  密码只在建企业这一刻经过运营中心：运营中心原样转交给用户中心，不写进开通操作的记录，不写日志，也不写审计。
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="s4">4. 注册人怎么成为管理员</h2>
+<p>「管理员」在这个平台上不是一个角色就能涵盖的：用户中心有自己的超级管理员，每个应用（Atlas、TeamFlow……）又有自己的管理员角色，进不进得了应用还要看这个应用开给了谁。注册人进来就要能用，所以这三样建企业时一起给。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="首个管理员拿到的权限">
+  <rect x="20" y="110" width="210" height="80" rx="8" class="c1"/>
+  <text x="125" y="144" text-anchor="middle" class="b">注册人</text>
+  <text x="125" y="168" text-anchor="middle" class="s">= 这个企业的首个管理员</text>
+  <path d="M230,135 L318,60" class="ln" marker-end="url(#ar)"/>
+  <path d="M230,150 H318" class="ln" marker-end="url(#ar)"/>
+  <path d="M230,165 L318,240" class="ln" marker-end="url(#ar)"/>
+
+  <rect x="320" y="22" width="740" height="76" rx="8" class="c3"/>
+  <text x="338" y="50" class="b">用户中心：超级管理员（和运营开通的首个管理员一样）</text>
+  <text x="338" y="76" class="s">管组织和人、给人授角色和岗位；需要时给自己或别人授「全部智能体」这类按数据编码的权限</text>
+
+  <rect x="320" y="112" width="740" height="76" rx="8" class="c2"/>
+  <text x="338" y="140" class="b">每个开通的应用：默认授它的「租户管理员角色」</text>
+  <text x="338" y="166" class="s">例：Atlas 管理员能登记模型、改企业设置、建智能体；TeamFlow 管理员能建流程空间、管流程</text>
+
+  <rect x="320" y="202" width="740" height="76" rx="8" class="c4"/>
+  <text x="338" y="230" class="b">可访问范围：开通的应用全员可用</text>
+  <text x="338" y="256" class="s">现在企业里只有他一个人；以后加了人，他可以在用户中心把某个应用收窄到部分部门</text>
+</svg>
+</div>
+<p class="cap">图 4　首个管理员在建企业时一次拿到三样：用户中心超级管理员、每个应用的管理员角色、应用的可访问范围</p>
+<ul>
+  <li><b>每个应用登记一个「租户管理员角色」。</b>应用目录本来就由运营人员在运营中心录入（应用、操作码、菜单、内置角色），这里给每个应用多加一项：它的哪个内置角色是给企业管理员的。开通企业时，用户中心把每个开通应用的这个角色都授给首个管理员。运营人员开通的企业也照这个规则授，两条路出来的首个管理员一样。这样不用在代码里写死「Atlas 的管理员是哪个角色」，因为角色和操作码的对应关系本来也会被人改。</li>
+  <li><b>以后新开通的应用也一样。</b>运营人员给已有企业开通一个新应用时，同样把它的租户管理员角色授给这个企业的首个管理员（他还在、没被停用的话）。</li>
+  <li><b>可访问范围由开通方决定。</b>注册方案里默认「全员可用」。运营人员开通时照旧默认「无人」，由企业自己配，也可以在开通时选「全员」。</li>
+  <li><b>不自动授「全部 xx」这类按数据编码的权限。</b>他自己建的智能体、知识库，他本来就是 Owner；要管别人的数据时，他作为超级管理员可以自己授。权限给到够用为止，和运营开通的企业保持一致。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s5">5. 新企业拿到什么：注册方案</h2>
+<p>注册方案由运营人员在运营中心维护，同一时间只有一份生效。注册时运营中心按它生成开通参数。注册人只能填企业名、企业代码，以及自己的姓名、账号和密码，其余都取自方案。</p>
+<table>
+  <tr><th>方案里的项</th><th>用在哪</th><th>举例</th></tr>
+  <tr><td>开通哪些应用，是否全员可用</td><td>用户中心建企业时开通，并授各应用的租户管理员角色</td><td>Atlas、TeamFlow（全员）</td></tr>
+  <tr><td>人员名额</td><td>用户中心限制这个企业最多几个人</td><td>5 人</td></tr>
+  <tr><td>有效期</td><td>换算成企业的到期时间；到期后用户中心按已有规则挡住，登录不了，取权限一律无权限</td><td>30 天</td></tr>
+  <tr><td>各系统的份额</td><td>各系统「创建」时记下</td><td>沙箱 2 个、同时运行 2 个、存储 2 GB</td></tr>
+  <tr><td>是否装默认技能</td><td>技能应用「创建」时从技能市场拷贝</td><td>是</td></tr>
+</table>
+<div class="callout">
+  <b>新企业仍然是空的，模型要自己配置。</b>这和运营开通的企业一样：模型、MCP、技能都由企业自己登记（多租户隔离方案第 8 节）。注册人进入 Atlas 后看到的是新企业引导：先用自己的 Key 登记一个模型，再一键建通用助手，最后选系统功能用的模型。注册成功卡片上提前写明「需要准备一个模型的 API Key」，免得注册人进来了却不知道下一步做什么。
+</div>
+<p>方案改了只影响以后的注册，已经注册的企业不跟着变。要给某个企业加份额、延期或转正（去掉到期时间），在运营中心的租户页上单独改，和运营开通的企业一样。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s6">6. 防止被滥用</h2>
+<p>注册是一个不用登录、也不做身份验证，却会在每个系统里建东西的入口，必须设防。一次注册请求依次要过下面几关：前三关挡在开通之前，后两关管开通之后。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 190" width="100%" role="img" aria-label="注册要过的关">
+  <rect x="10" y="20" width="190" height="120" rx="8" class="c4"/>
+  <text x="105" y="50" text-anchor="middle" class="b">① 入口开关</text>
+  <text x="105" y="80" text-anchor="middle" class="s">运营人员打开才有</text>
+  <text x="105" y="102" text-anchor="middle" class="s">默认关闭</text>
+  <rect x="230" y="20" width="190" height="120" rx="8" class="c4"/>
+  <text x="325" y="50" text-anchor="middle" class="b">② 限频</text>
+  <text x="325" y="80" text-anchor="middle" class="s">按来源 IP 计数</text>
+  <text x="325" y="102" text-anchor="middle" class="s">提交、查企业代码分开算</text>
+  <rect x="450" y="20" width="190" height="120" rx="8" class="c4"/>
+  <text x="545" y="50" text-anchor="middle" class="b">③ 每天封顶</text>
+  <text x="545" y="80" text-anchor="middle" class="s">全平台每天最多注册几个</text>
+  <text x="545" y="102" text-anchor="middle" class="s">满了提示明天再来</text>
+  <rect x="670" y="20" width="190" height="120" rx="8" class="c3"/>
+  <text x="765" y="50" text-anchor="middle" class="b">④ 试用期</text>
+  <text x="765" y="80" text-anchor="middle" class="s">方案自带有效期</text>
+  <text x="765" y="102" text-anchor="middle" class="s">到期用户中心挡住</text>
+  <rect x="890" y="20" width="180" height="120" rx="8" class="c3"/>
+  <text x="980" y="50" text-anchor="middle" class="b">⑤ 事后处理</text>
+  <text x="980" y="80" text-anchor="middle" class="s">看注册记录</text>
+  <text x="980" y="102" text-anchor="middle" class="s">停用、关闭可疑企业</text>
+  <path d="M200,80 H228" class="ln" marker-end="url(#ar)"/>
+  <path d="M420,80 H448" class="ln" marker-end="url(#ar)"/>
+  <path d="M640,80 H668" class="ln" marker-end="url(#ar)"/>
+  <path d="M860,80 H888" class="ln" marker-end="url(#ar)"/>
+  <path d="M10,162 H640" class="ln dash"/><text x="240" y="180" class="s">开通之前：不过关就不建任何东西</text>
+  <path d="M670,162 H1070" class="ln dash"/><text x="800" y="180" class="s">开通之后：控制损失</text>
+</svg>
+</div>
+<p class="cap">图 5　五道关：前三道挡住不该开的，后两道限制开出来的</p>
+<table>
+  <tr><th>关</th><th>规则（数字都可以在注册设置里改，下面是默认值）</th><th>为什么</th></tr>
+  <tr><td>入口开关</td><td>默认关。关着时登录页不显示入口，注册接口一律拒绝</td><td>是否对外开放注册，是运营上的决定</td></tr>
+  <tr><td>限频</td><td>同一 IP 每小时最多提交 3 次注册、每分钟最多查 20 次企业代码</td><td>挡住一台机器批量注册、批量探测企业代码</td></tr>
+  <tr><td>每天封顶</td><td>全平台每天最多 50 个，满了提示明天再来</td><td>没有身份验证，换着 IP 就能绕过限频；每天总数封顶保证开出来的总量有上限，总容量不会被注册吃光</td></tr>
+  <tr><td>试用期</td><td>注册方案自带有效期，默认 30 天</td><td>没人管的企业到期自动失效，资源由各系统的闲置回收收回</td></tr>
+  <tr><td>事后处理</td><td>运营中心能看到全部注册记录，可以停用、关闭某个企业，也可以随时关掉入口</td><td>前面几关挡不住的，由人来处理</td></tr>
+</table>
+<h3>企业代码</h3>
+<ul>
+  <li>规则和运营开通时一样：小写字母开头，可以用小写字母、数字和「-」，2–32 位。</li>
+  <li>有一份保留名单，名单里的代码不能注册：系统租户的代码，以及 <code>platform</code>、<code>system</code>、<code>admin</code>、<code>default</code>、<code>ops</code>、<code>api</code>、<code>www</code> 和各应用的名字。运营人员可以往名单里加。运营开通不受这份名单限制。</li>
+  <li>两个人同时抢同一个代码时，以用户中心为准：先建成的拿到，后提交的人看到「企业代码已被占用」，换一个再提交即可，不会留下半个企业。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s7">7. 出错的时候</h2>
+<p>注册是一次开通操作，所以开通流程原有的处理办法都继续有效：建企业那一步被明确拒绝，整次作废；其余失败都在后台重试。自助注册只在一处不同：后台重试时手里没有密码，所以不能替注册人建企业。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 200" width="100%" role="img" aria-label="注册记录的状态">
+  <rect x="30" y="50" width="180" height="60" rx="8" class="c4"/>
+  <text x="120" y="76" text-anchor="middle" class="b">开通中</text>
+  <text x="120" y="96" text-anchor="middle" class="s">企业还没建好</text>
+  <rect x="370" y="50" width="200" height="60" rx="8" class="c1"/>
+  <text x="470" y="76" text-anchor="middle" class="b">可以进入</text>
+  <text x="470" y="96" text-anchor="middle" class="s">企业已建好，其余系统在准备</text>
+  <rect x="740" y="50" width="180" height="60" rx="8" class="c3"/>
+  <text x="830" y="76" text-anchor="middle" class="b">已完成</text>
+  <text x="830" y="96" text-anchor="middle" class="s">各系统都创建好</text>
+  <rect x="370" y="140" width="200" height="50" rx="8" class="c5"/>
+  <text x="470" y="164" text-anchor="middle" class="b">作废</text>
+  <text x="470" y="181" text-anchor="middle" class="s">什么都没留下，可以重新注册</text>
+  <path d="M210,80 H368" class="ln" marker-end="url(#ar)"/><text x="222" y="72" class="s">用户中心建好企业</text>
+  <path d="M570,80 H738" class="ln" marker-end="url(#ar)"/><text x="582" y="72" class="s">最后一个系统创建好</text>
+  <path d="M120,110 V165 H368" class="ln" marker-end="url(#ar)"/><text x="132" y="157" class="s">用户中心拒绝，或确认没建成</text>
+  <path d="M520,50 C520,16 420,16 420,50" class="ln" marker-end="url(#ar)"/><text x="580" y="26" class="s">某个系统暂时失败：后台重试，不挡用户进入</text>
+</svg>
+</div>
+<p class="cap">图 6　注册记录的状态，跟着开通操作走：用户中心那一步做完就能进入，全部做完才算完成</p>
+<table>
+  <tr><th>情况</th><th>结果</th></tr>
+  <tr><td>用户中心拒绝建企业（企业代码刚被别人占了、账号或密码不合规……）</td><td>这次注册作废，什么都没留下。页面回到表单，提示原因，改了再提交</td></tr>
+  <tr><td>用户中心暂时连不上，或者超时没回答</td><td>请求到底有没有送到不知道。后台只去确认企业建没建成，<b>不会在没有密码的情况下替他建</b>：建成了就接着做后面几步，没建成就作废。页面提示「正在确认」，凭回执查结果：建成了就照常进入，作废了就请他再提交一次</td></tr>
+  <tr><td>某个业务系统创建失败</td><td>不挡进入。后台一直重试到成功，运营中心的租户页上标红。在那之前这个系统按默认份额服务，默认技能晚一点出现</td></tr>
+  <tr><td>注册成功后关了页面</td><td>没关系：密码是他自己设的，随时可以到登录页用企业代码、账号、密码登录</td></tr>
+</table>
+<p>自助注册的企业，运营中心界面上不提供「补发临时密码」。首个管理员的密码是他自己设的，补发会替换掉他的密码，还会让运营人员拿到他的账号。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s8">8. 运营人员看到什么、能做什么</h2>
+<p>自助注册归运营中心的「租户」模块，权限沿用这个模块的数据编码：有只读权限能看，有读写权限能改设置。</p>
+<table>
+  <tr><th>界面</th><th>内容</th></tr>
+  <tr><td>注册设置</td><td>入口开关；注册方案（第 5 节）；限频和每天封顶的数字；保留的企业代码；服务条款链接</td></tr>
+  <tr><td>注册记录</td><td>每次注册一条：时间、企业名和企业代码、来源 IP、状态（第 7 节）。可以按 IP、时间筛选，从这里跳到租户页</td></tr>
+  <tr><td>租户列表</td><td>多一列「来源」：运营开通或自助注册；自助注册的显示到期时间。停用、关闭、延期和运营开通的企业一样操作</td></tr>
+</table>
+<p>注册记录里只有平台办这件事时知道的东西（什么时候、从哪里、注册了哪个企业）。企业里面的人员、授权和业务数据，运营人员仍然看不到。</p>
+<p><b>单租户部署打开注册后，登录要填企业代码。</b>平台上一旦有两个以上的企业，登录页就会要求填企业代码（已有规则），原来那家企业的人第一次登录时要填一次，之后登录页会记住。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s9">9. 各部分要加什么</h2>
+<table>
+  <tr><th>部分</th><th>要加的</th></tr>
+  <tr><td>登录页</td><td>注册开放时显示「注册新企业」；注册后记住这个企业</td></tr>
+  <tr><td>注册页（新）</td><td>属于统一登录。一张注册表单加一张注册成功卡片；成功后用刚填的账号密码登录</td></tr>
+  <tr><td>运营中心</td><td>一组不用登录的注册能力：是否开放、查企业代码、提交、查结果。另有注册设置、注册方案、注册记录，租户列表加「来源」，自助注册的企业不提供补发临时密码。开通操作本身不变，只多了「自助注册」这个发起人；这种开通的第一步，在后台重试时只确认、不新建</td></tr>
+  <tr><td>用户中心</td><td>应用目录里每个应用登记一个「租户管理员角色」，开通应用时授给首个管理员（运营开通也一样）；开通应用时可以指定「全员可用」；建企业时可以带上首个管理员自己的密码（这时登录不要求改密）；没登录也能取密码规则，供注册页显示</td></tr>
+  <tr><td>API 网关</td><td>运营中心的注册这一组接口不要求登录，运营中心的其余部分照旧</td></tr>
+  <tr><td>各业务系统</td><td>不改。注册出来的企业和运营开通的一样，走同样的「创建」</td></tr>
+</table>
+
+</main>
+</body>
+</html>

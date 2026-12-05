@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 会话 Pod",
-  "description": "目标领域模型，只画期望的样子、不对照现状。建立在沙箱基座之上（code-sandbox-base-*.html）。外部 CLI 智能体的会话 Pod：按会话要 Pod，Pod 归会话的文件主体、由通用供给管理；以人为权限的按凭据集合共用 Pod、每个会话一个槽位，以数字员工为权限的一棵会话树（会话和它派出的子孙会话）一个 Pod；凭据由凭据组件授权后传入、经 Credential Vault 注入，交给运行时的是 bridge 服务令牌。整体设计见 design-workspace-subject.html",
+  "description": "目标领域模型，只画期望的样子、不对照现状。建立在沙箱基座之上（code-sandbox-base-*.html）。外部 CLI 智能体的会话 Pod：按会话要 Pod，Pod 归会话的文件主体、由通用供给管理；以人为权限的按人共用 Pod、每个会话一个槽位，以数字员工为权限的一棵会话树（会话和它派出的子孙会话）一个 Pod；凭据由凭据组件授权后传入、经 Credential Vault 注入，SSH 私钥等私密文件每轮写进 HOME，交给运行时的是 bridge 服务令牌。整体设计见 design-workspace-subject.html",
   "component": "沙箱",
   "package": "沙箱 · 会话 Pod（目标模型）",
-  "overview": "会话 Pod 是外部 CLI 智能体（经 bridge 接入）的运行环境。它按会话要 Pod：换算成通用供给的业务时，业务类型是 CLI_AGENT，业务 id 是这个会话的 uuid，主体是会话记下的文件主体；Pod 本身归主体，由通用供给管理。\n\n以人为权限：这个人凭据集合相同的 CLI 会话共用一个 Pod，每个会话占一个槽位、起自己的 bridge（端口 8900 + 槽位）；Pod 挂整个 {人}/ 到 /data，规格里没有会话信息，bridge 起来时才带上会话和工作目录。以数字员工为权限：一棵会话树一个 Pod（共享键带上根会话），挂 {数字员工}/ 到 /data，工作目录是应用工作空间时另挂到 /space。CLI 的 HOME 记录在 {主体}/home/.claude，Pod 重建后 CLI 能接着上次的会话。\n\nCLI 镜像、模型接入和凭据都由调用方准备好、作为参数传进来：镜像和模型来自这一轮的 Agent 版本快照，凭据由凭据组件按这一轮授权后给出；它不判断谁能用哪份凭据。凭据经 Credential Vault 注入，不进 Pod。交给 CLI 运行时的是 bridge 的地址和服务令牌，不是 execd 令牌。调用方是 CLI 运行时（每轮一次）、会话管理 · 会话（删除级联）和维护任务。",
+  "overview": "会话 Pod 是外部 CLI 智能体（经 bridge 接入）的运行环境。它按会话要 Pod：换算成通用供给的业务时，业务类型是 CLI_AGENT，业务 id 是这个会话的 uuid，主体是会话记下的文件主体；Pod 本身归主体，由通用供给管理。\n\n以人为权限：这个人的 CLI 会话共用一个 Pod，每个会话占一个槽位、起自己的 bridge（端口 8900 + 槽位）；Pod 挂整个 {人}/ 到 /data，规格里没有会话信息，bridge 起来时才带上会话和工作目录。以数字员工为权限：一棵会话树一个 Pod（共享键带上根会话），挂 {数字员工}/ 到 /data，工作目录是应用工作空间时另挂到 /space。CLI 的 HOME 记录在 {主体}/home/.claude，Pod 重建后 CLI 能接着上次的会话。\n\nCLI 镜像、模型接入和凭据都由调用方准备好、作为参数传进来：镜像和模型来自这一轮的 Agent 版本快照，凭据由凭据组件的下发领域按「以谁的身份运行」排好（TurnCredentials）；它不判断谁能用哪份凭据。令牌、账号密码经 Credential Vault 注入，不进 Pod；私密文件（HomeSecrets）和环境变量（SandboxEnv）每轮起 bridge 前写进沙箱。交给 CLI 运行时的是 bridge 的地址和服务令牌，不是 execd 令牌。调用方是 CLI 运行时（每轮一次）、会话管理 · 会话（删除级联）和维护任务。",
   "elements": [
     {
       "id": "ep",
@@ -90,7 +90,7 @@
       "kind": "class",
       "name": "CliPodKind",
       "stereotype": "策略",
-      "responsibility": "会话 Pod 这一种：模板 cli；共享键按权限类型给——以人为权限是凭据集合（容量 = 每个 Pod 的槽位数），以数字员工为权限不给（一个会话一个）；创建规格挂 /data ← {主体}/（不共享且工作目录是应用工作空间时另挂 /space），声明 bridge 的服务令牌变量，模型 Key 放进机密环境变量；凭据集合非空时开凭据注入，并让 CLI 信任 MITM CA。附加时在这个会话的槽位上起 bridge；每轮都把凭据整份写一遍（覆盖）；就绪 = 这个槽位的 bridge /readyz 回 200。无状态，装配时按 biz_type = CLI_AGENT 登记到通用供给。",
+      "responsibility": "会话 Pod 这一种：模板 cli；共享键按权限类型给——以人为权限是这个人（容量 = 每个 Pod 的槽位数），以数字员工为权限不给（一个会话一个）；创建规格挂 /data ← {主体}/（不共享且工作目录是应用工作空间时另挂 /space），声明 bridge 的服务令牌变量，模型 Key 放进机密环境变量；一律开凭据代理，并让 CLI 信任 MITM CA。附加时在这个会话的槽位上起 bridge；每轮都把凭据整份写一遍（HOME、命令环境、Credential Vault）；就绪 = 这个槽位的 bridge /readyz 回 200。无状态，装配时按 biz_type = CLI_AGENT 登记到通用供给。",
       "attributes": [
         [
           "+",
@@ -108,7 +108,7 @@
         ],
         [
           "+",
-          "attach(ref, req, *, created)（在槽位上起 bridge）"
+          "attach(ref, req, *, created)（写私密文件和命令环境，再在槽位上起 bridge）"
         ],
         [
           "+",
@@ -125,7 +125,7 @@
       "kind": "class",
       "name": "PodRequest",
       "stereotype": "值对象",
-      "responsibility": "建或接上一个会话 Pod 需要的会话信息：会话和它的工作目录（根会话的）、文件主体和种类、CLI 镜像与 adapter、模型接入、已授权的凭据。",
+      "responsibility": "建或接上一个会话 Pod 需要的会话信息：会话和它的工作目录（根会话的）、文件主体和种类、CLI 镜像与 adapter、模型接入、本轮的凭据。",
       "attributes": [
         [
           "+",
@@ -145,7 +145,7 @@
         ],
         [
           "+",
-          "credentials: CredentialSet"
+          "credentials: TurnCredentials（home · env · egress）"
         ],
         [
           "+",
@@ -274,21 +274,20 @@
     {
       "id": "cset",
       "kind": "class",
-      "name": "CredentialSet",
+      "name": "TurnCredentials",
       "external": true,
       "source": "凭据组件",
       "attributes": [
         [
           "+",
-          "bindings: list[CredentialBinding]"
-        ]
-      ],
-      "methods": [
+          "home: HomeSecrets · env: SandboxEnv"
+        ],
         [
           "+",
-          "empty() -> bool"
+          "egress: list[CredentialBinding]"
         ]
       ],
+      "methods": [],
       "at": [
         5.0,
         3.45
@@ -350,6 +349,23 @@
         ]
       ],
       "external": true
+    },
+    {
+      "id": "sexec",
+      "kind": "interface",
+      "name": "SandboxExec",
+      "source": "基座 · 沙箱内执行领域",
+      "methods": [
+        [
+          "+",
+          "put_home_secrets(sandbox_uuid, secrets)（整份覆盖）"
+        ]
+      ],
+      "at": [
+        1.2,
+        6.0
+      ],
+      "external": true
     }
   ],
   "relationships": [
@@ -397,7 +413,7 @@
       "from": "kind",
       "to": "policy",
       "type": "uses",
-      "description": "凭据非空时开凭据注入"
+      "description": "一律开凭据代理"
     },
     {
       "from": "kind",
@@ -415,7 +431,7 @@
       "from": "req",
       "to": "cset",
       "type": "aggregation",
-      "description": "已授权的凭据"
+      "description": "本轮的凭据"
     },
     {
       "from": "pods",
@@ -434,6 +450,12 @@
       "to": "prov",
       "type": "uses",
       "description": "列出 CLI 业务的 Pod，释放闲置的（idle）"
+    },
+    {
+      "from": "kind",
+      "to": "sexec",
+      "type": "uses",
+      "description": "每轮写私密文件（起 bridge 前）"
     }
   ],
   "capabilities": [
@@ -441,7 +463,7 @@
       "name": "确保会话 Pod",
       "entry": "CliHost.ensure(thread, cli, caps)",
       "callers": "CLI 运行时（每轮一次）",
-      "description": "按会话复用 Pod，新建时按这一轮的 CLI 镜像和模型接入构造，凭据非空时开凭据注入；每轮把凭据整份写一遍；等 bridge 就绪后返回 ws 地址和服务令牌；能力原样交回（会话 Pod 在集群里，CLI 直接用集群内地址）"
+      "description": "按会话复用 Pod，新建时按这一轮的 CLI 镜像和模型接入构造，一律开凭据代理；每轮把凭据整份写一遍（HOME、命令环境、Credential Vault）；等 bridge 就绪后返回 ws 地址和服务令牌；能力原样交回（会话 Pod 在集群里，CLI 直接用集群内地址）"
     },
     {
       "name": "闲置回收",
@@ -468,8 +490,8 @@
       "reason": "子智能体可以一层层再派子智能体，它们和主 agent 共用根会话的工作目录。CLI 把会话记录写在 HOME 下，Pod 会被删掉重建，HOME 记在 {主体}/home/.claude，CLI 才能接着上次的会话。"
     },
     {
-      "decision": "以人为权限按凭据集合共用 Pod、一个会话一个槽位；以数字员工为权限一棵会话树一个 Pod",
-      "reason": "凭据注入只能在建 Pod 时开，凭据集合不同的会话不能共用；同一个人凭据相同的会话共用一个 Pod，省掉每个会话几十秒的冷启动。数字员工同时被很多人用，共用 Pod 会混着不同人的 CLI 进程和 HOME；它的会话还可能用应用工作空间作工作目录，只有一个会话一个 Pod 才能在建时挂上 /space。"
+      "decision": "以人为权限按人共用 Pod、一个会话一个槽位；以数字员工为权限一棵会话树一个 Pod",
+      "reason": "凭据只看主体，同一个人的会话拿到的凭据都一样，所以能共用一个 Pod，省掉每个会话几十秒的冷启动。数字员工同时被很多人用，共用 Pod 会混着不同人的 CLI 进程和 HOME；它的会话还可能用应用工作空间作工作目录，只有一个会话一个 Pod 才能在建时挂上 /space。"
     },
     {
       "decision": "CLI 镜像、模型接入和凭据都走参数，不绑在实例上",
@@ -480,8 +502,8 @@
       "reason": "运行时连 bridge 必须带令牌，这个令牌一定要出基座；单独一个服务令牌，拿到它也不能在 Pod 里执行任意命令。"
     },
     {
-      "decision": "凭据只经 Credential Vault，每轮整份重写",
-      "reason": "凭据放进 Pod，CLI 和它起的任何进程都读得到，等于交给了模型。每轮写一遍（运行时每轮只调一次，代价是一次请求）：建沙箱的进程崩在「建好」和「写凭据」之间能补上，档案换了令牌、权限被收回也在下一轮生效。凭据注入只能在建 Pod 时开，所以会话的档案选择建会话时定、之后不改。"
+      "decision": "令牌只经 Credential Vault，每轮整份重写；凭据代理建 Pod 时一律打开",
+      "reason": "令牌放进 Pod，CLI 和它起的任何进程都读得到，等于交给了模型。每轮写一遍（运行时每轮只调一次，代价是一次请求）：建沙箱的进程崩在「建好」和「写凭据」之间能补上，令牌换了、停用、删除也在下一轮生效。凭据代理只能在建 Pod 时打开，而令牌常是 Pod 建好之后才加的，所以一律打开。"
     },
     {
       "decision": "每轮都经通用供给确认一遍，不在外面缓存端点",
@@ -506,6 +528,10 @@
     {
       "decision": "实现 CLI 运行时的运行位置扩展点（CliHost），不再自己定义接口",
       "reason": "CLI 的运行位置有会话 Pod 和用户设备两种，接口由使用方（CLI 运行时）定义、两边各自实现，CLI 运行时不用知道 Pod 的存在。"
+    },
+    {
+      "decision": "私密文件每轮在起 bridge 之前写，不进共享键",
+      "reason": "CLI 一开始就可能 git clone，必须先写好。私密文件跟着文件主体走，同一个 Pod 里的会话主体相同、内容一样，所以不影响能不能共用 Pod；每轮整份覆盖，停用、重新生成下一轮就生效。"
     }
   ]
 }

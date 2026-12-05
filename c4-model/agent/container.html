@@ -104,7 +104,7 @@
       "kind": "system",
       "tag": "同级服务",
       "at": [
-        3.4,
+        3.75,
         1.0
       ],
       "name": "记忆服务",
@@ -125,10 +125,10 @@
       "kind": "system",
       "at": [
         3.4,
-        5.0
+        0.15
       ],
-      "name": "Gitee",
-      "description": "代码托管平台，存放智能体提交的代码和产物。"
+      "name": "代码托管",
+      "description": "存放代码和产物的 Git 平台，如公司 GitLab、GitHub、Gitee；智能体在沙箱里用 SSH 密钥或经 egress 注入的令牌拉取、提交代码。"
     },
     {
       "id": "web",
@@ -295,6 +295,28 @@
         -1.8,
         0.1
       ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理服务（KMS）",
+      "description": "替各应用加密、解密要取回原文的机密；Agent 平台用它保管智能体的凭据原文。",
+      "at": [
+        -1.8,
+        3.4
+      ],
+      "tag": "同级服务"
+    },
+    {
+      "id": "coderepo",
+      "kind": "system",
+      "name": "代码仓库（coderepo）",
+      "tag": "同级服务",
+      "description": "统一管理各代码托管实例上的账号、SSH 公钥和项目角色；只存实例和账号对应，其余从实例现取。",
+      "at": [
+        3.4,
+        -0.85
+      ]
     }
   ],
   "relationships": [
@@ -416,7 +438,7 @@
       "from": "acp",
       "to": "gitee",
       "description": "拉取和提交代码",
-      "technology": "Git/HTTPS"
+      "technology": "Git/SSH、HTTPS（经 egress 注入令牌）"
     },
     {
       "from": "server",
@@ -517,6 +539,31 @@
       "to": "server",
       "description": "维护沙箱模板、系统参数和租户份额，查看用量；开通时创建（记份额），关闭时删除租户数据",
       "technology": "JSON/HTTP（运营接口，签名）"
+    },
+    {
+      "from": "shell",
+      "to": "gitee",
+      "description": "拉取和提交代码",
+      "technology": "Git/SSH、HTTPS（经 egress 注入令牌）"
+    },
+    {
+      "from": "server",
+      "to": "gitee",
+      "description": "第一次用某台主机时取主机公钥；每天复查",
+      "technology": "SSH"
+    },
+    {
+      "from": "server",
+      "to": "kms",
+      "description": "加密、解密凭据原文",
+      "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "server",
+      "to": "coderepo",
+      "description": "查代码仓库账号、为数字员工建账号、登记和删除 SSH 公钥",
+      "technology": "JSON/HTTP（集群内）",
+      "labelAt": 0.5
     }
   ]
 }

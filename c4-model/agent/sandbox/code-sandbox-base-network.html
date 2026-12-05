@@ -33,7 +33,7 @@
   "description": "目标领域模型。沙箱基座：出站策略、Credential Vault 和 MITM CA 信任；egress 的地址由生命周期领域提供。领域总览见 code-sandbox.html",
   "component": "沙箱",
   "package": "沙箱 · 基座 · 网络与凭据（目标模型）",
-  "overview": "网络与凭据管沙箱的出站：建沙箱时声明出站策略，运行期往沙箱的 Credential Vault 写凭据、改策略，并告诉调用方沙箱里的工具要怎样信任 MITM CA。凭据只存在 egress sidecar 的内存里，沙箱里的进程看不到，由 egress 在出站途中注入。它不决定哪个会话能用哪份凭据（凭据组件的 CredentialGrants 决定），也不决定某种沙箱该放行什么（种类决定）；它只保证策略的语义明确、凭据写得进去。调用方是两种沙箱的种类（构造策略）和会话 Pod（写凭据）；生命周期在建沙箱时翻译策略，并实现 EgressLocator。",
+  "overview": "网络与凭据管沙箱的出站：建沙箱时声明出站策略，运行期往沙箱的 Credential Vault 写凭据、改策略，并告诉调用方沙箱里的工具要怎样信任 MITM CA。凭据只存在 egress sidecar 的内存里，沙箱里的进程看不到，由 egress 在出站途中注入。它不决定这一轮注入哪些凭据（凭据组件的下发领域按主体算好、排成 CredentialBinding），也不决定某种沙箱该放行什么（种类决定）；它只保证策略的语义明确、凭据写得进去。调用方是两种沙箱的种类（构造策略）和会话 Pod（写凭据）；生命周期在建沙箱时翻译策略，并实现 EgressLocator。",
   "elements": [
     {
       "id": "ctl",
@@ -389,7 +389,7 @@
     {
       "name": "写入凭据",
       "entry": "EgressControl.bind(sandbox_uuid, bindings)",
-      "callers": "会话 Pod（CliPodKind.attach：每轮整份重写）",
+      "callers": "会话 Pod（CliPodKind.attach）、命令执行（原生，每轮第一次用沙箱时）：每轮整份重写",
       "description": "整份覆盖 Credential Vault 里的绑定，空列表等于清空；egress 还没监听时重试到它回话",
       "source": "AcpProvisioner._bind_git"
     },
@@ -438,7 +438,7 @@
     },
     {
       "decision": "写凭据前等 egress 监听；每次整份覆盖",
-      "reason": "egress 是普通容器，排在主容器后面，沙箱报 Running 时它可能还没监听，所以写入要重试到它回话。调用方每轮整份写一遍：建沙箱的进程崩在「建好」和「写凭据」之间、档案换了令牌、权限被收回，都在下一轮补上，不用先读再判断。暂停恢复后 Vault 会清空，将来接入暂停时，恢复后的那一轮同样会写回。"
+      "reason": "egress 是普通容器，排在主容器后面，沙箱报 Running 时它可能还没监听，所以写入要重试到它回话。调用方每轮整份写一遍：建沙箱的进程崩在「建好」和「写凭据」之间、凭据换了、停用或删除，都在下一轮补上，不用先读再判断。暂停恢复后 Vault 会清空，将来接入暂停时，恢复后的那一轮同样会写回。"
     },
     {
       "decision": "egress 地址经扩展点拿，不直接依赖生命周期",
@@ -446,7 +446,11 @@
     },
     {
       "decision": "凭据授权不在这里",
-      "reason": "哪个会话能用哪份凭据，由凭据组件的 CredentialGrants 按创建者和来源应用判断；这里只负责把已经授权的凭据写进去，免得两处各判一遍。"
+      "reason": "这一轮注入哪些凭据，由凭据组件按「以谁的身份运行」算好（自己的覆盖共享的）；这里只负责写进去，免得两处各判一遍。"
+    },
+    {
+      "decision": "平台的沙箱一律打开凭据代理",
+      "reason": "凭据代理只能在建沙箱时打开（with_credentials 在 CreateSpec 里），运行期打不开；而人的沙箱长期共享，令牌常常是建好之后才加的，共享凭据里也多半有令牌。所以原生沙箱和会话 Pod 建时都开，每轮整份覆盖 Credential Vault，空的就清空。代价：所有 HTTPS 都被解开再加密，工具要信任 MITM CA；OpenSandbox 上游的 OSEP-0023 做完后只解开有绑定的网站。"
     }
   ]
 }

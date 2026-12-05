@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：运营中心",
-  "description": "运营中心是独立系统，管平台本身：租户的开通、停用和关闭，各系统的运营（运行环境、份额、系统参数、系统任务）；只经各系统的运营接口做事，看不到租户的业务内容。运营人员是用户中心里系统租户的人，和别的系统一样统一登录、按角色和数据权限授权。整体设计见 design-opscenter.html、design-tenant-isolation.html",
+  "description": "运营中心是独立系统，管平台本身：租户的开通、停用和关闭，各系统的运营（运行环境、份额、系统参数、系统任务）；只经各系统的运营接口做事，看不到租户的业务内容。运营人员是用户中心里系统租户的人，和别的系统一样统一登录、按角色和数据权限授权。来访者可以在统一登录页自助注册新企业：运营中心按注册方案为他开通，他成为这个企业的首个管理员。整体设计见 design-opscenter.html、design-tenant-isolation.html、design-tenant-signup.html",
   "elements": [
     {
       "id": "operator",
@@ -34,6 +34,16 @@
       "description": "系统租户里被授了运营模块的人：用用户中心的账号统一登录；能运营哪些模块、到什么级别，由系统租户的管理员在用户中心授。"
     },
     {
+      "id": "visitor",
+      "kind": "person",
+      "at": [
+        -1,
+        0
+      ],
+      "name": "注册人",
+      "description": "想用平台、还没有企业的来访者：在统一登录页自助注册一个新企业，不用登录、不做身份验证；注册成功后就是这个企业的首个管理员。"
+    },
+    {
       "id": "ops",
       "kind": "system",
       "scope": true,
@@ -42,7 +52,7 @@
         1.1
       ],
       "name": "运营中心",
-      "description": "管理平台本身：开通、停用、关闭租户；按模块运营各系统（运行环境、份额、系统参数、系统任务）；记运营审计。"
+      "description": "管理平台本身：开通（运营人员发起，或来访者自助注册）、停用、关闭租户；按模块运营各系统（运行环境、份额、系统参数、系统任务）；记运营审计。"
     },
     {
       "id": "usercenter",
@@ -122,9 +132,21 @@
   ],
   "relationships": [
     {
+      "from": "visitor",
+      "to": "ops",
+      "description": "注册新企业（统一登录里的注册页，不用登录）",
+      "labelAt": 0.3
+    },
+    {
+      "from": "visitor",
+      "to": "usercenter",
+      "description": "用注册时设的密码登录"
+    },
+    {
       "from": "operator",
       "to": "usercenter",
-      "description": "登录（系统租户的账号）"
+      "description": "登录（系统租户的账号）",
+      "labelAt": 0.7
     },
     {
       "from": "operator",
@@ -134,7 +156,7 @@
     {
       "from": "ops",
       "to": "usercenter",
-      "description": "读取运营人员的授权（能进哪些模块、什么级别）；建租户和它的管理员，停用、恢复、删除租户；管理应用目录，给租户开通应用"
+      "description": "读取运营人员的授权（能进哪些模块、什么级别）；建租户和它的首个管理员（自助注册时带上注册人设的密码），停用、恢复、删除租户；管理应用目录，给租户开通应用"
     },
     {
       "from": "ops",

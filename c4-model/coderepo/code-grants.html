@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：代码仓库（coderepo）- 代码仓库服务 - 项目权限</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,410 +29,373 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：Agent 平台 - Agent 服务 - 凭据",
-  "description": "目标模型（从会话 Pod 拆出的 git 档案授权，泛化为出站凭据）。决定一个会话能用哪些出站凭据，交给沙箱的是已授权的通用绑定。",
-  "component": "凭据",
-  "package": "凭据（目标模型）",
-  "overview": "凭据组件决定一个会话能用哪些出站凭据。档案描述一份凭据：发往哪些主机、按什么方式注入（basic、bearer、api_key）、凭据值，以及谁能用（限定用户、限定来源应用）。会话在建的时候选档案，这时校验一次；之后每轮由 CLI 运行时再解析一次，得到已授权的凭据集合，作为参数交给会话 Pod，再由基座写进沙箱 egress 的 Credential Vault。凭据值不进 Pod。\n\n它不管凭据怎么注入（基座的网络与凭据领域管），也不管 Pod 怎么建（会话 Pod 管）；它只回答「这个会话这一轮能用哪些凭据」。档案现在来自部署的 Secret，由运维维护。调用方是会话管理组件的会话领域（建会话时校验、列可选档案）和 CLI 运行时（每轮解析）。",
+  "title": "代码图：代码仓库（coderepo）- 代码仓库服务 - 项目权限",
+  "description": "目标领域模型，只画期望的样子。实例上的项目和群组、谁有什么角色、谁能管成员；全部每次从实例现取现写，本领域没有表，也不做跨项目的汇总；领域总览见 code-domains.html，整体设计见 design-coderepo.html",
+  "component": "项目权限",
+  "package": "atlas_coderepo.grants",
+  "overview": "项目是实例上的一个仓库，群组是一组项目。项目列表、成员、角色、到期日都在实例上，本领域一样不存：看就现取，改就直接写到实例。\n\n一个项目的成员有三种来源：直接授权；从上级群组继承（GitLab 的群组成员会继承到下面的项目）；项目共享给了别的群组，那个群组的成员按共享时给的最高角色得到权限（GitLab 的群组共享、GitHub 的团队）。有效角色由实例自己算好，GitLab 的 /members/all 就是；本领域再取直接成员、上级群组和共享群组的成员，标出每个人的角色是从哪来的。只有直接授权能在这里改，继承和共享来的要到对应的群组上改。\n\n角色用各实例自己的叫法，每类实例的角色有先后顺序，也规定了到哪一级能管成员：GitLab 是维护者，GitHub 和 Gitea 是管理员。谁能管一个项目的成员：对这个实例有读写的人；或者在这个项目上有效角色达到那一级的人，他授出的角色不能高于自己。管理员看到实例上的全部项目；其他人看到的是「我能管成员的项目」，按他的身份请实例筛出来。\n\n不做跨项目的汇总：「某人在所有项目上的权限」「每个项目有几个成员」都要逐个项目调接口，这一期不提供；要看一个人能访问什么，到实例上看。",
   "elements": [
     {
-      "id": "grants",
+      "id": "entry",
       "kind": "class",
-      "name": "CredentialGrants",
+      "name": "入口组件",
+      "external": true,
+      "source": "入口组件",
+      "methods": [
+        [
+          "+",
+          "管理接口（项目、成员）"
+        ]
+      ],
+      "at": [
+        -0.2,
+        -2.5
+      ]
+    },
+    {
+      "id": "svc",
+      "kind": "class",
+      "name": "GrantService",
       "stereotype": "应用服务",
-      "responsibility": "凭据组件的入口：建会话时校验会话选的档案，每轮再按当前的档案和规则重新授权，交出这一轮可用的凭据集合；另外列出某人在某个来源应用下能选哪些档案（不含凭据值）。档案不存在或无权，一律抛 CredentialDenied。",
+      "responsibility": "项目权限的唯一入口：列项目、看一个项目的成员、加人、改角色、移除。写操作先过 ManagePolicy；都直达实例。",
+      "at": [
+        0.0,
+        0.0
+      ],
       "methods": [
         [
           "+",
-          "check(subject)（建会话时）"
+          "projects(instance_uuid, actor, q?, page?) -> [ProjectRef]"
         ],
         [
           "+",
-          "resolve(subject) -> CredentialSet（每轮）"
+          "members(instance_uuid, project_id, actor) -> [MemberView]"
         ],
         [
           "+",
-          "available(user_uuid, source_app) -> list[ProfileInfo]"
+          "add(instance_uuid, project_id, subjects, role, expires?, actor)"
+        ],
+        [
+          "+",
+          "change(instance_uuid, project_id, subject_uid, role, actor)"
+        ],
+        [
+          "+",
+          "remove(instance_uuid, project_id, subject_uid, actor)"
         ]
-      ],
-      "at": [
-        1.35,
-        0.8
       ]
     },
     {
-      "id": "subject",
+      "id": "proj",
       "kind": "class",
-      "name": "CredentialSubject",
+      "name": "ProjectRef",
       "stereotype": "值对象",
-      "responsibility": "谁要用凭据：会话的创建人、建会话的来源应用，以及会话选的档案 code。档案选择是会话的属性，建会话时定、之后不改；子会话建出时继承父会话的选择。",
+      "responsibility": "实例上的一个项目或群组，每次现取：id、完整路径、类型、上级群组、共享给了哪些群组。不落库。",
+      "at": [
+        2.6,
+        -0.8
+      ],
       "attributes": [
         [
           "+",
-          "user_uuid: str"
+          "id · path · kind: PROJECT · GROUP"
         ],
         [
           "+",
-          "source_app: str"
-        ],
-        [
-          "+",
-          "profile_codes: list[str]"
+          "parent_id? · shared_with: [(group_id, max_role)]"
         ]
-      ],
-      "methods": [
-        [
-          "+",
-          "of(thread) -> CredentialSubject"
-        ]
-      ],
-      "at": [
-        -0.45,
-        0.8
       ]
     },
     {
-      "id": "set",
+      "id": "mv",
       "kind": "class",
-      "name": "CredentialSet",
+      "name": "MemberView",
       "stereotype": "值对象",
-      "responsibility": "一个会话这一轮可用的全部凭据，已经授权过、转成了 egress 能写入的绑定。空集合表示这个会话不用凭据。codes 用来比较两个集合：以后共享沙箱，只能在凭据集合相同的业务之间进行。",
-      "attributes": [
-        [
-          "+",
-          "bindings: list[CredentialBinding]"
-        ],
-        [
-          "+",
-          "codes: frozenset[str]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "empty() -> bool"
-        ]
-      ],
+      "responsibility": "项目页上的一行：实例账号、有效角色、到期日、来源，以及它对上的平台成员（经账号领域，对不上为空）。",
       "at": [
-        3.05,
+        2.6,
         0.8
-      ]
-    },
-    {
-      "id": "store",
-      "kind": "class",
-      "name": "CredentialProfileStore",
-      "stereotype": "仓储",
-      "responsibility": "档案的来源。现在读部署 Secret 里的 JSON（现在叫 GIT_PROFILES，目标是 CREDENTIAL_PROFILES），不进数据库；加载时逐个校验，有一个不合规就启动失败，不跳过。接口只有按 code 取和列出，以后换成数据库或外部 Vault 不影响调用方。",
-      "methods": [
-        [
-          "+",
-          "get(code) -> CredentialProfile | None"
-        ],
-        [
-          "+",
-          "all() -> list[CredentialProfile]"
-        ]
       ],
-      "at": [
-        1.35,
-        2.55
-      ]
-    },
-    {
-      "id": "profile",
-      "kind": "class",
-      "name": "CredentialProfile",
-      "stereotype": "聚合根",
-      "responsibility": "一份出站凭据档案：发往哪些主机、按什么方式注入、凭据值，以及谁能用。git over HTTPS 是 basic 的一种用法，私有 npm / PyPI 源、API token 按 bearer 或 api_key 写，不用改代码。凭据值是私有字段，只在 to_binding 时交给基座。",
       "attributes": [
         [
           "+",
-          "code: str"
+          "remote_user_id · role · expires_on?"
         ],
         [
           "+",
-          "auth: AuthKind"
-        ],
-        [
-          "+",
-          "hosts: list[str]"
-        ],
-        [
-          "+",
-          "grant: GrantRule"
-        ],
-        [
-          "+",
-          "username: str | None（basic）"
-        ],
-        [
-          "-",
-          "_secret: SecretStr"
+          "source: MemberSource · subject_uid?"
         ]
-      ],
-      "methods": [
-        [
-          "+",
-          "allows(subject) -> bool"
-        ],
-        [
-          "+",
-          "to_binding() -> CredentialBinding"
-        ]
-      ],
-      "at": [
-        1.35,
-        4.35
       ]
     },
     {
-      "id": "auth",
+      "id": "src",
       "kind": "enum",
-      "name": "AuthKind",
+      "name": "MemberSource",
       "stereotype": "值对象",
-      "responsibility": "注入方式，和 egress Credential Vault 支持的三种一一对应。",
-      "attributes": [
-        [
-          "",
-          "BASIC（用户名 + 令牌，如 git over HTTPS）"
-        ],
-        [
-          "",
-          "BEARER（Authorization: Bearer）"
-        ],
-        [
-          "",
-          "API_KEY（header 或 query 里的字段）"
-        ]
-      ],
+      "responsibility": "角色从哪来：直接授权；继承自上级群组；来自共享群组（带群组路径）。只有直接授权能在这里改。",
       "at": [
-        3.05,
-        4.35
-      ]
-    },
-    {
-      "id": "rule",
-      "kind": "class",
-      "name": "GrantRule",
-      "stereotype": "策略",
-      "responsibility": "谁能用这份档案：限定用户、限定来源应用，至少写一项；两项都写时都要满足。两项都没写的档案在加载时报错，不当成「谁都能用」。",
-      "attributes": [
-        [
-          "+",
-          "users: frozenset[str]"
-        ],
-        [
-          "+",
-          "apps: frozenset[str]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "allows(user_uuid, source_app) -> bool"
-        ]
-      ],
-      "at": [
-        -0.45,
-        4.35
-      ]
-    },
-    {
-      "id": "threads",
-      "kind": "class",
-      "name": "ThreadService",
-      "external": true,
-      "source": "会话管理 · 会话领域",
-      "methods": [
-        [
-          "+",
-          "create(payload)"
-        ]
-      ],
-      "at": [
-        0.45,
-        -0.95
-      ]
-    },
-    {
-      "id": "runtime",
-      "kind": "class",
-      "name": "CliRuntime",
-      "external": true,
-      "source": "CLI 运行时 · 一轮的编排领域",
-      "methods": [
-        [
-          "+",
-          "每轮开始前"
-        ]
-      ],
-      "at": [
-        2.25,
-        -0.95
-      ]
-    },
-    {
-      "id": "pods",
-      "kind": "class",
-      "name": "SessionPods",
-      "external": true,
-      "source": "会话 Pod 领域",
-      "methods": [
-        [
-          "+",
-          "ensure(thread, cli, *, model, credentials)"
-        ]
-      ],
-      "at": [
-        4.75,
+        4.9,
         0.8
+      ],
+      "attributes": [
+        [
+          "",
+          "DIRECT · INHERITED(group) · SHARED(group)"
+        ]
       ]
     },
     {
-      "id": "binding",
+      "id": "resolver",
       "kind": "class",
-      "name": "CredentialBinding",
-      "external": true,
-      "source": "基座 · 网络与凭据领域",
+      "name": "SourceResolver",
+      "stereotype": "领域服务",
+      "responsibility": "给有效成员标来源：取项目的直接成员、上级群组的成员、共享群组的成员（每个群组一次调用，一个项目通常不超过 5 个），和实例算好的有效成员对上。",
+      "at": [
+        0.0,
+        2.6
+      ],
       "methods": [
         [
           "+",
-          "basic · bearer · api_key(…) -> CredentialBinding"
+          "resolve(host, project) -> [MemberView]"
+        ]
+      ]
+    },
+    {
+      "id": "role",
+      "kind": "class",
+      "name": "RoleSet",
+      "stereotype": "值对象",
+      "responsibility": "一类实例的角色表：按先后排好，标出「能管成员」的那一级。",
+      "at": [
+        4.9,
+        -0.8
+      ],
+      "attributes": [
+        [
+          "+",
+          "GitLab：访客 < 报告者 < 开发者 < 维护者★ < 所有者"
+        ],
+        [
+          "+",
+          "GitHub：读取 < 分类 < 写入 < 维护 < 管理★"
+        ],
+        [
+          "+",
+          "Gitea：读取 < 写入 < 管理员★"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "of(kind) -> RoleSet"
+        ],
+        [
+          "+",
+          "rank(role) · manage_role()"
+        ]
+      ]
+    },
+    {
+      "id": "pol",
+      "kind": "class",
+      "name": "ManagePolicy",
+      "stereotype": "策略",
+      "responsibility": "能否管这个项目的成员、最多能授到哪一级：实例读写的人不限；否则向实例取他在这个项目上的有效角色（一次调用），要求 ≥ 能管成员那一级，授出的不高于自己。",
+      "at": [
+        2.6,
+        2.6
+      ],
+      "methods": [
+        [
+          "+",
+          "can_manage(actor, host, project) -> bool"
+        ],
+        [
+          "+",
+          "max_grantable(actor, host, project) -> Role"
+        ]
+      ]
+    },
+    {
+      "id": "act",
+      "kind": "class",
+      "name": "ActorRef",
+      "stereotype": "值对象",
+      "responsibility": "入口传进来的操作人：uid 和他对这个实例的级别（由身份与权限算好）。",
+      "at": [
+        4.9,
+        2.6
+      ],
+      "attributes": [
+        [
+          "+",
+          "uid · instance_level"
+        ]
+      ]
+    },
+    {
+      "id": "accs",
+      "kind": "class",
+      "name": "AccountService",
+      "external": true,
+      "source": "账号",
+      "methods": [
+        [
+          "+",
+          "account_of(instance_uuid, subject_uid)"
+        ],
+        [
+          "+",
+          "ensure(instance_uuid, subject_uid, actor)"
+        ],
+        [
+          "+",
+          "of_instance(instance_uuid)"
         ]
       ],
       "at": [
-        4.6,
+        -2.9,
+        0.6
+      ]
+    },
+    {
+      "id": "reg",
+      "kind": "class",
+      "name": "InstanceRegistry",
+      "external": true,
+      "source": "实例",
+      "methods": [
+        [
+          "+",
+          "host(instance_uuid) -> CodeHost"
+        ],
+        [
+          "+",
+          "get(instance_uuid).kind · can(EXPIRE)"
+        ]
+      ],
+      "at": [
+        -2.9,
         2.6
       ]
     }
   ],
   "relationships": [
     {
-      "from": "threads",
-      "to": "grants",
-      "type": "uses",
-      "description": "建会话时校验所选档案"
+      "from": "entry",
+      "to": "svc",
+      "description": "列项目、看成员、加人、改、移除",
+      "labelAt": 0.62
     },
     {
-      "from": "runtime",
-      "to": "grants",
-      "type": "uses",
-      "description": "每轮解析，交给会话 Pod"
+      "from": "svc",
+      "to": "proj",
+      "description": "现取"
     },
     {
-      "from": "grants",
-      "to": "subject",
-      "type": "uses",
-      "description": "按它授权"
+      "from": "svc",
+      "to": "resolver",
+      "description": "有效成员和来源"
     },
     {
-      "from": "grants",
-      "to": "set",
-      "type": "uses",
-      "description": "creates"
+      "from": "resolver",
+      "to": "mv",
+      "description": "returns"
     },
     {
-      "from": "grants",
-      "to": "store",
-      "type": "association",
-      "description": "按 code 取档案"
+      "from": "mv",
+      "to": "src",
+      "description": "来源"
     },
     {
-      "from": "store",
-      "to": "profile",
-      "type": "association",
-      "description": "加载、校验",
-      "multiplicity": "0..*"
+      "from": "svc",
+      "to": "pol",
+      "description": "能否管、最多授到哪",
+      "labelAt": 0.78
     },
     {
-      "from": "profile",
-      "to": "rule",
-      "type": "composition",
-      "description": "谁能用"
+      "from": "pol",
+      "to": "act",
+      "description": "操作人"
     },
     {
-      "from": "profile",
-      "to": "auth",
-      "type": "association",
-      "description": "注入方式"
+      "from": "pol",
+      "to": "role",
+      "description": "能管成员那一级",
+      "labelAt": 0.35
     },
     {
-      "from": "profile",
-      "to": "binding",
-      "type": "uses",
-      "description": "转成写入 egress 的绑定"
+      "from": "svc",
+      "to": "accs",
+      "description": "账号对应；没有就建",
+      "labelAt": 0.45
     },
     {
-      "from": "set",
-      "to": "binding",
-      "type": "aggregation",
-      "description": "已授权的绑定",
-      "multiplicity": "0..*"
-    },
-    {
-      "from": "pods",
-      "to": "set",
-      "type": "uses",
-      "description": "非空才开凭据注入，每轮写入"
+      "from": "svc",
+      "to": "reg",
+      "description": "projects / members / put_member",
+      "labelAt": 0.4
     }
   ],
   "capabilities": [
     {
-      "name": "校验会话选的档案",
-      "entry": "check(subject)",
-      "callers": "会话管理 · 会话（建会话时）",
-      "description": "档案不存在或无权抛 CredentialDenied，建会话直接失败；不等到第一次跑 CLI、在 Pod 里鉴权失败才发现"
+      "name": "列项目",
+      "entry": "GrantService.projects",
+      "callers": "管理接口",
+      "description": "实例只读以上：实例上的全部项目（用实例的搜索和分页）；其他人：按他的身份请实例筛出「能管成员的项目」（GitLab 用 sudo + min_access_level）"
     },
     {
-      "name": "解析这一轮的凭据",
-      "entry": "resolve(subject) -> CredentialSet",
-      "callers": "CLI 运行时（每轮确保会话 Pod 之前）",
-      "description": "按当前的档案和规则重新授权，转成通用的 CredentialBinding；权限被收回时这一轮就抛 CredentialDenied"
+      "name": "看一个项目的成员",
+      "entry": "GrantService.members",
+      "callers": "管理接口",
+      "description": "有效成员（直接、继承、共享）和来源；按平台成员显示，对不上的账号单列"
     },
     {
-      "name": "列出可选档案",
-      "entry": "available(user_uuid, source_app)",
-      "callers": "会话接口（建会话的表单、TeamFlow）",
-      "description": "只返回 code、注入方式和主机，不含凭据值"
+      "name": "加成员",
+      "entry": "GrantService.add",
+      "callers": "管理接口（实例读写，或项目上能管成员的人）",
+      "description": "逐个 AccountService.ensure（没账号且实例能建就建）→ 写到实例；授出的角色不高于自己；到期只 GitLab"
+    },
+    {
+      "name": "改角色、移除",
+      "entry": "GrantService.change · remove",
+      "callers": "管理接口（同上）",
+      "description": "只能改直接授权；继承、共享来的到对应的群组改"
     }
   ],
   "decisions": [
     {
-      "decision": "凭据授权单独成组件，不放在沙箱里",
-      "reason": "「谁能用哪份凭据」和沙箱的生命周期无关。沙箱只接收已经授权、通用的 CredentialBinding：新增一种凭据（私有 npm、PyPI 源、API token）只改这里；原生沙箱以后也要凭据时，只是多接一个参数。"
+      "decision": "项目、成员、角色都不存，每次现取现写",
+      "reason": "实例本来就有这些数据，还会被人直接在实例上改；存一份就要同步、会过时、要处理两边不一致。管理工具访问量低，现取足够。"
     },
     {
-      "decision": "档案通用化：注入方式 + 主机，不写死 git",
-      "reason": "和 egress Credential Vault 支持的 basic / bearer / apiKey 一一对应。git over HTTPS 只是 basic 的一种用法，不值得单独建模。"
+      "decision": "有效角色用实例算好的，自己只标来源",
+      "reason": "继承和群组共享的规则在实例上，自己重算容易漏（比如共享的最高角色）；标来源只需要多取几个群组的直接成员。"
     },
     {
-      "decision": "档案由会话选，建会话时定、之后不改；子会话继承",
-      "reason": "要推哪个仓库，建会话的一方（如 TeamFlow）在建的时候就知道。不允许中途改，是因为凭据注入要靠 egress sidecar，只能在建 Pod 时加：会话中途从「不要凭据」改成「要」，已有的 Pod 补不上。"
+      "decision": "不做跨项目的汇总",
+      "reason": "「某人在所有项目上的权限」「每个项目有几个成员」要逐个项目调接口；这一期不做，也不为它加缓存。"
     },
     {
-      "decision": "两道授权：建会话时校验，每轮再解析一次",
-      "reason": "建会话时校验，写错名字或无权当场报错，调用方马上知道。每轮再授权一次，是因为档案和规则会变：收回某人的权限或换了令牌，下一轮就生效，不用等 Pod 重建。"
+      "decision": "能管成员 = 实例读写的人，或在项目上有管理角色的人",
+      "reason": "和在实例上本来能做的一致：GitLab 维护者本来就能加人。不额外放权，也不比实例收得更紧。"
     },
     {
-      "decision": "写错或无权一律拒绝，不静默不给",
-      "reason": "静默不给的表现是 git 在 Pod 里鉴权失败，原因很难追到这里。"
+      "decision": "授出的角色不高于自己",
+      "reason": "同 GitLab 的规则，免得维护者把别人加成所有者，绕过实例上的权限层级。"
     },
     {
-      "decision": "授权规则至少限定用户或来源应用之一，都没写的档案加载时报错",
-      "reason": "凭据默认不放开。漏写规则的档案如果被当成「谁都能用」，就等于把仓库的写权限给了所有人（现在的实现正是两项都空时不限制）。"
+      "decision": "管理权在本领域判，实例级别由入口传入",
+      "reason": "判断要用账号和项目角色；身份与权限只给出实例级别，避免它反过来依赖项目权限。"
     },
     {
-      "decision": "档案来自部署的 Secret，不进数据库",
-      "reason": "凭据原文进库，要先有加密和审计方案，平台统一的密钥设计还没做。现在档案少、由运维维护，Secret 够用；仓储接口不变，以后换成数据库或外部 Vault 不影响调用方。"
+      "decision": "加成员时没账号就当场建",
+      "reason": "维护者不用先找管理员建账号；只在实例能建用户时；人建普通账号，数字员工建外部用户。"
     },
     {
-      "decision": "凭据值只经过这个组件和基座",
-      "reason": "CredentialSet 里的绑定只交给基座写进 egress，Pod 里的进程看不到；列档案的接口不返回值，日志只记 code 和主机。"
-    },
-    {
-      "decision": "以后共享沙箱时，按 CredentialSet.codes 比较",
-      "reason": "凭据写在沙箱的 egress 上，同一个沙箱里的进程都能用。共享沙箱的业务必须凭据集合相同，否则 A 会话的凭据 B 会话也能用。"
+      "decision": "角色用实例原生叫法，不统一",
+      "reason": "统一的角色会丢信息（GitHub 的分类在 GitLab 没有对应），用户在实例上看到的也是原生叫法。"
     }
   ]
 }

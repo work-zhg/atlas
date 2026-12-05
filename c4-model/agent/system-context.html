@@ -137,8 +137,8 @@
         2,
         1.1
       ],
-      "name": "Gitee",
-      "description": "代码托管平台，存放智能体提交的代码和产物。"
+      "name": "代码托管",
+      "description": "存放代码和产物的 Git 平台，如公司 GitLab、GitHub、Gitee；智能体在沙箱里用 SSH 密钥或经 egress 注入的令牌拉取、提交代码。"
     },
     {
       "id": "website",
@@ -161,6 +161,28 @@
         -1,
         -0.1
       ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理服务（KMS）",
+      "description": "替各应用加密、解密要取回原文的机密；Agent 平台用它保管智能体的凭据原文（SSH 私钥、令牌、密码、机密变量、文件）。",
+      "at": [
+        4,
+        2.3
+      ],
+      "tag": "同级服务"
+    },
+    {
+      "id": "coderepo",
+      "kind": "system",
+      "name": "代码仓库（coderepo）",
+      "description": "统一管理各代码托管实例上的账号、SSH 公钥和项目角色；只存实例和账号对应，其余从实例现取。",
+      "at": [
+        2.0,
+        -0.9
+      ],
+      "tag": "同级服务"
     }
   ],
   "relationships": [
@@ -192,7 +214,7 @@
     {
       "from": "agent",
       "to": "gitee",
-      "description": "在会话 Pod 里拉取和提交代码"
+      "description": "在沙箱里拉取和提交代码；第一次用某台主机时取它的主机公钥"
     },
     {
       "from": "agent",
@@ -229,6 +251,22 @@
       "from": "ops",
       "to": "agent",
       "description": "维护沙箱模板、系统参数和租户份额，查看用量；开通时创建（记份额），关闭时删除租户数据"
+    },
+    {
+      "from": "agent",
+      "to": "kms",
+      "description": "加密、解密凭据原文"
+    },
+    {
+      "from": "employee",
+      "to": "gitee",
+      "description": "贴上智能体的 SSH 公钥",
+      "labelAt": 0.3
+    },
+    {
+      "from": "agent",
+      "to": "coderepo",
+      "description": "查代码仓库账号、为数字员工建账号、登记和删除 SSH 公钥"
     }
   ]
 }

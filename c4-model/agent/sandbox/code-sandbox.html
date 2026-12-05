@@ -90,7 +90,7 @@
       "kind": "class",
       "name": "SessionPods",
       "stereotype": "应用服务",
-      "responsibility": "【会话 Pod】按会话要 Pod（业务类型 CLI_AGENT）：以人为权限按凭据集合共用、一个会话一个槽位，以数字员工为权限一个会话一个；交出 bridge 的地址和服务令牌；CLI、模型接入和已授权的凭据都由调用方作为参数传入；会话没有没结束的 run、闲置超过时限就释放。详见 code-sandbox-session-pod.html。",
+      "responsibility": "【会话 Pod】按会话要 Pod（业务类型 CLI_AGENT）：以人为权限按人共用、一个会话一个槽位，以数字员工为权限一个会话一个；交出 bridge 的地址和服务令牌；CLI、模型接入和已授权的凭据都由调用方作为参数传入；会话没有没结束的 run、闲置超过时限就释放。详见 code-sandbox-session-pod.html。",
       "attributes": [
         [
           "",
@@ -140,7 +140,7 @@
       "kind": "class",
       "name": "CliPodKind",
       "stereotype": "策略",
-      "responsibility": "【会话 Pod】会话 Pod 这一种：模板 cli、共享键按权限类型（人：凭据集合 + 槽位）、挂 /data 和 /space、CLI 的 HOME 在主体前缀下，凭据非空才开凭据注入、每轮整份重写，就绪看这个槽位的 bridge /readyz。装配时按 biz_type = CLI_AGENT 登记。",
+      "responsibility": "【会话 Pod】会话 Pod 这一种：模板 cli、共享键按权限类型（人：槽位）、挂 /data 和 /space、CLI 的 HOME 在主体前缀下，一律开凭据代理、每轮整份重写凭据，就绪看这个槽位的 bridge /readyz。装配时按 biz_type = CLI_AGENT 登记。",
       "attributes": [
         [
           "",
@@ -262,7 +262,7 @@
         ],
         [
           "+",
-          "open_files · activity"
+          "open_files · activity · put_home_secrets"
         ]
       ],
       "at": [
@@ -370,13 +370,13 @@
     {
       "id": "cset",
       "kind": "class",
-      "name": "CredentialSet",
+      "name": "TurnCredentials",
       "external": true,
       "source": "凭据组件",
       "methods": [
         [
           "+",
-          "bindings · empty()"
+          "home · env · egress"
         ]
       ],
       "at": [
@@ -407,7 +407,7 @@
       "from": "shell",
       "to": "exec",
       "type": "uses",
-      "description": "提交、跟随、中断"
+      "description": "提交、跟随、中断；写私密文件"
     },
     {
       "from": "router",
@@ -449,7 +449,7 @@
       "from": "pods",
       "to": "cset",
       "type": "uses",
-      "description": "已授权的凭据（参数）"
+      "description": "本轮的凭据（参数）"
     },
     {
       "from": "prov",
@@ -502,6 +502,12 @@
       "from": "rt",
       "to": "locator",
       "type": "implements"
+    },
+    {
+      "from": "ckind",
+      "to": "exec",
+      "type": "uses",
+      "description": "每轮写私密文件"
     }
   ],
   "capabilities": [

@@ -80,6 +80,14 @@
         [
           "+",
           "open_files(sandbox_uuid) -> FileSession"
+        ],
+        [
+          "+",
+          "put_home_secrets(sandbox_uuid, secrets)"
+        ],
+        [
+          "+",
+          "put_env(sandbox_uuid, env)"
         ]
       ],
       "at": [
@@ -383,6 +391,41 @@
         5.95,
         2.45
       ]
+    },
+    {
+      "id": "home",
+      "kind": "class",
+      "name": "HomeSecrets · SandboxEnv",
+      "stereotype": "值对象",
+      "responsibility": "要写进沙箱 HOME 的一组私密文件：HOME 下一个平台独占的目录、里面的文件（名字、内容、权限），以及可选的一行 include（确保某个配置文件第一行是它，把平台目录接进工具的配置）。空集合表示删掉这个目录。内容包在 SecretStr 里。 SandboxEnv 是要写进命令环境文件（EXECD_ENVS）的一组变量，之后每条命令都带上；整份覆盖，空的等于清空。",
+      "attributes": [
+        [
+          "+",
+          "dir: str（如 .ssh/atlas）"
+        ],
+        [
+          "+",
+          "files: tuple[SecretFile]（名字、内容 SecretStr、权限）"
+        ],
+        [
+          "+",
+          "include: (file, line) | None"
+        ],
+        [
+          "+",
+          "SandboxEnv.vars: dict[str, SecretStr]"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "empty() -> bool"
+        ]
+      ],
+      "at": [
+        -0.75,
+        0.7
+      ]
     }
   ],
   "relationships": [
@@ -450,6 +493,12 @@
       "to": "ledger",
       "type": "association",
       "description": "记命令和活动"
+    },
+    {
+      "from": "exec",
+      "to": "home",
+      "type": "uses",
+      "description": "put_home_secrets 整份写入"
     }
   ],
   "capabilities": [
@@ -508,6 +557,18 @@
       "callers": "工作区（沙箱在跑时）、命令执行（直接执行前写文件）",
       "description": "open_files 是异步的（要取地址和令牌），返回的会话是同步的；upload 返回时文件已经 close，写穿式挂载下已经落盘",
       "source": "ExecdFiles"
+    },
+    {
+      "name": "写私密文件",
+      "entry": "put_home_secrets(sandbox_uuid, secrets)",
+      "callers": "命令执行（原生，每轮第一次用沙箱时）、会话 Pod（每轮起 bridge 前）",
+      "description": "整份覆盖 HOME 下的平台目录：先写到临时目录、设好权限再改名换上，空集合等于删掉；再确保 include 那一行在配置文件第一行。只走 execd 的文件接口，不经命令"
+    },
+    {
+      "name": "写命令环境",
+      "entry": "put_env(sandbox_uuid, env)",
+      "callers": "命令执行（原生，每轮第一次用沙箱时）、会话 Pod（每轮起 bridge 前）",
+      "description": "整份覆盖 execd 的命令环境文件：先写临时文件再改名；之后提交的每条命令都带上这些变量"
     }
   ],
   "decisions": [
@@ -562,6 +623,14 @@
     {
       "decision": "只包用到的 execd 能力",
       "reason": "bash 会话、PTY、Jupyter 代码执行、隔离会话、端口反代目前都没有调用方。会话和 PTY 的状态在 execd 重启后会丢，真要接入时，要和「断线接上」的语义一起设计。"
+    },
+    {
+      "decision": "私密文件只写进 HOME，走 execd 的文件接口",
+      "reason": "/data 是对象存储挂载，会长期保存、文件页能看到、能下载；HOME 是 Pod 本地目录，随 Pod 消失。走文件接口而不是拼一条 shell 命令，内容不会出现在命令行和命令输出里。"
+    },
+    {
+      "decision": "先写临时目录、再改名换上",
+      "reason": "改名是原子的：ssh 不会读到写了一半的 config，也不会出现新私钥配旧 config 的瞬间；空集合直接删目录，停用就是下一次整份写入。"
     }
   ]
 }

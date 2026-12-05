@@ -304,6 +304,7 @@
       <tr><td>knowledge · api</td><td>/knowledge/…</td><td>knowledge.internal.techstz.com</td><td>auth</td><td>UPLOAD</td></tr>
       <tr><td>llm · api</td><td>/llm/…</td><td>llm.internal.techstz.com</td><td>self_auth</td><td>STREAM</td></tr>
       <tr><td>opscenter · api</td><td>/opscenter/…（系统代理 /opscenter/api/systems/&lt;系统&gt;/…，不含 /ops/ 段）</td><td>opscenter.internal.techstz.com</td><td>auth</td><td>DEFAULT</td></tr>
+      <tr><td>opscenter · api，子路径 /api/v1/signup/</td><td>/opscenter/api/v1/signup/…（自助注册，统一登录里的注册页调）</td><td>opscenter.internal.techstz.com</td><td>public（不验 JWT，照样清身份头）</td><td>DEFAULT</td></tr>
       <tr><td>opscenter-ui · ui</td><td>/opscenter-ui/…</td><td>opscenter-ui.internal.techstz.com</td><td>public</td><td>DEFAULT</td></tr>
       <tr><td>Langfuse 站点</td><td>langfuse.techstz.com 整站</td><td>langfuse.internal.techstz.com</td><td>—（透传站点）</td><td>DEFAULT</td></tr>
     </tbody>

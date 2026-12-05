@@ -70,12 +70,20 @@
         [
           "-",
           "_spec: SandboxSpec"
+        ],
+        [
+          "-",
+          "_creds: TurnCredentials（本轮的凭据）"
         ]
       ],
       "methods": [
         [
           "+",
           "aexecute(command, *, timeout, cwd, exec_id) -> ExecuteResponse"
+        ],
+        [
+          "-",
+          "_prepare(ref)（每个沙箱每轮一次：建工作目录、写私密文件和命令环境、覆盖 Credential Vault）"
         ],
         [
           "-",
@@ -356,7 +364,7 @@
       "from": "shell",
       "to": "sexec",
       "type": "uses",
-      "description": "提交、读输出、中断、取 CPU（基座顺带记活动）"
+      "description": "提交、读输出、中断、取 CPU；每轮第一次用沙箱时写私密文件"
     },
     {
       "from": "direct",
@@ -427,6 +435,10 @@
     {
       "decision": "直接执行不新建沙箱，只认评测档",
       "reason": "评测要看 Agent 留下的现场，新建一个空沙箱去执行，结论就是错的。这条路径不经过审批模式，所以只开放给评测档。"
+    },
+    {
+      "decision": "凭据在这一轮第一次用沙箱时写，和建工作目录放在一起",
+      "reason": "原生沙箱用到才建（第一次执行命令时），写早了沙箱可能还没有；每条命令前都写又多余。凭据由工具面在这一轮开始时交进来（凭据组件的下发领域排好）：私密文件写 HOME、环境变量写命令环境文件、令牌整份覆盖 Credential Vault；Shell 沙箱不认识凭据的类型，只负责写。"
     }
   ]
 }

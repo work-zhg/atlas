@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>代码仓库（coderepo）— 原型</title>
+<style>
+/* 视觉沿用 atlas-console / kms 原型（同一套浅色设计 token） */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fbfbfd; --hover: #f2f4f8;
+  --ink: #0f172a; --ink-2: #334155; --ink-3: #64748b; --ink-4: #94a3b8;
+  --line: #e6e8ee; --line-2: #eef0f4;
+  --primary: #4f46e5; --primary-2: #6366f1; --primary-weak: #eef0ff; --primary-ink: #4338ca;
+  --success: #16a34a; --success-weak: #e7f6ec;
+  --warning: #d97706; --warning-weak: #fef3e2;
+  --danger: #dc2626; --danger-weak: #fdeaea;
+  --radius: 12px; --radius-sm: 8px;
+  --shadow-xs: 0 1px 2px rgba(16,24,40,.05);
+  --shadow-md: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05);
+  --shadow-lg: 0 20px 48px rgba(16,24,40,.16);
+  --font: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --top-h: 52px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; color: var(--ink); }
+h1 { font-size: 20px; font-weight: 650; }
+h2 { font-size: 16px; font-weight: 650; }
+h3 { font-size: 14px; font-weight: 650; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-size: 12px; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.fill { fill: currentColor; stroke: none; }
+.muted { color: var(--ink-3); } .faint { color: var(--ink-4); }
+.sm { font-size: 12.5px; } .xs { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.grow { flex: 1; min-width: 0; } .sp { flex: 1; } .wrap { flex-wrap: wrap; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.top { height: var(--top-h); background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px 0 14px; gap: 22px; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #f97316, #e11d48); color: #fff; display: grid; place-items: center; }
+.pnav { display: flex; gap: 2px; height: 100%; }
+.pnav a { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-2); font-weight: 550; position: relative; }
+.pnav a:hover { color: var(--ink); background: var(--hover); }
+.pnav a.on { color: var(--primary-ink); }
+.pnav a.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.me-chip { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; border-radius: 18px; border: 1px solid var(--line); cursor: pointer; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 12.5px; font-weight: 650; flex: none; }
+.avatar.sq { border-radius: 8px; }
+.body { display: flex; height: calc(100vh - var(--top-h)); }
+.main { flex: 1; min-width: 0; overflow-y: auto; }
+.page { padding: 24px 32px 60px; max-width: 1180px; margin: 0 auto; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; min-height: 36px; }
+.page-head .sub { color: var(--ink-3); font-size: 13px; margin-top: 3px; }
+
+.btn { height: 34px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 550; white-space: nowrap; color: var(--ink); }
+.btn:hover { border-color: #cfd3dd; background: var(--hover); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-2); }
+.btn.danger { color: var(--danger); }
+.btn.danger.solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { background: var(--hover); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; pointer-events: none; }
+.ibtn { width: 32px; height: 32px; border-radius: var(--radius-sm); border: none; background: transparent; display: inline-grid; place-items: center; cursor: pointer; color: var(--ink-3); flex: none; }
+.ibtn:hover { background: var(--hover); color: var(--ink); }
+.ibtn.sm { width: 26px; height: 26px; }
+.input, .select, textarea.input { height: 34px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 11px; background: var(--surface); outline: none; width: 100%; }
+textarea.input { height: auto; padding: 9px 11px; resize: vertical; line-height: 1.5; }
+.input:focus, .select:focus { border-color: var(--primary-2); box-shadow: 0 0 0 3px var(--primary-weak); }
+.search { position: relative; }
+.search svg { position: absolute; left: 10px; top: 9px; color: var(--ink-4); }
+.search .input { padding-left: 32px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 550; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
+.tag svg { width: 12px; height: 12px; }
+.tag.primary { background: var(--primary-weak); color: var(--primary-ink); }
+.tag.success { background: var(--success-weak); color: var(--success); }
+.tag.warning { background: var(--warning-weak); color: var(--warning); }
+.tag.danger { background: var(--danger-weak); color: var(--danger); }
+.tag.blue { background: #e6f6fe; color: #0369a1; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.card-h { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line-2); }
+.card-b { padding: 14px 18px; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.tabs a { padding: 10px 0; color: var(--ink-3); font-weight: 550; position: relative; }
+.tabs a:hover { color: var(--ink); }
+.tabs a.on { color: var(--ink); }
+.tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.seg { display: inline-flex; background: var(--line-2); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg a { padding: 4px 12px; border-radius: 7px; color: var(--ink-3); font-weight: 550; font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.seg a.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.seg a .n { font-size: 11.5px; color: var(--ink-4); }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.table th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-3); background: var(--surface-2); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.table td { padding: 11px 14px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+.table tr:last-child td { border-bottom: none; }
+.table tr.click:hover td { background: var(--surface-2); cursor: pointer; }
+.table.flat { border: none; border-radius: 0; }
+.empty { text-align: center; padding: 44px 20px; color: var(--ink-3); }
+.empty .ill { width: 52px; height: 52px; border-radius: 15px; background: var(--primary-weak); color: var(--primary); display: grid; place-items: center; margin: 0 auto 12px; }
+.empty .ill svg { width: 24px; height: 24px; }
+.label { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; display: block; }
+.help { font-size: 12.5px; color: var(--ink-3); margin-top: 5px; }
+.field { margin-bottom: 18px; }
+.callout { border-radius: 10px; padding: 10px 12px; font-size: 13px; display: flex; gap: 8px; align-items: flex-start; }
+.callout svg { margin-top: 2px; }
+.callout.warn { background: var(--warning-weak); color: #92400e; }
+.callout.info { background: var(--primary-weak); color: var(--primary-ink); }
+.callout.ok { background: var(--success-weak); color: #166534; }
+.callout.err { background: var(--danger-weak); color: #991b1b; }
+.radio-card { border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; background: var(--surface); }
+.radio-card:hover { border-color: #cfd3dd; }
+.radio-card.on { border-color: var(--primary-2); background: #f8f8ff; box-shadow: 0 0 0 3px var(--primary-weak); }
+.radio-card.dis { opacity: .5; cursor: not-allowed; }
+.radio-card .r { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #c5cad6; flex: none; margin-top: 2px; }
+.radio-card.on .r { border: 5px solid var(--primary); }
+.cb { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #c5cad6; display: inline-grid; place-items: center; color: #fff; flex: none; }
+.cb.on { background: var(--primary); border-color: var(--primary); }
+.cb svg { width: 11px; height: 11px; stroke-width: 3; }
+.ilogo { width: 20px; height: 20px; border-radius: 5px; color: #fff; display: inline-grid; place-items: center; font-size: 9.5px; font-weight: 700; flex: none; }
+.ilogo.lg { width: 36px; height: 36px; border-radius: 9px; font-size: 13px; }
+.ichip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 3px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.ichip .ilogo { width: 16px; height: 16px; font-size: 8px; border-radius: 4px; }
+.acc { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.acc .at { font-weight: 550; }
+.cap { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.cap.no { color: var(--ink-4); text-decoration: line-through; }
+.cap svg { width: 13px; height: 13px; }
+.mini-sel { height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; background: var(--surface); font-size: 13px; }
+.picklist { border: 1px solid var(--line); border-radius: 10px; max-height: 280px; overflow-y: auto; }
+.picklist .it { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line-2); cursor: pointer; }
+.picklist .it:last-child { border-bottom: none; }
+.picklist .it:hover { background: var(--surface-2); }
+.picklist .it.dis { opacity: .55; cursor: default; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pubbox { font-family: var(--mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; word-break: break-all; }
+.spin { width: 13px; height: 13px; border: 2px solid #c7cbf6; border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.inst-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: flex; gap: 14px; align-items: flex-start; }
+.inst-card + .inst-card { margin-top: 12px; }
+.stat { display: flex; gap: 22px; margin-top: 10px; }
+.stat div { font-size: 12.5px; color: var(--ink-3); }
+.stat b { display: block; font-size: 16px; color: var(--ink); font-weight: 650; }
+.detail-head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+.sec-gap { display: flex; flex-direction: column; gap: 16px; }
+
+.pop { position: fixed; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 6px; z-index: 90; min-width: 180px; }
+.pop .mi { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
+.pop .mi:hover { background: var(--hover); color: var(--ink); }
+.pop .mi.danger { color: var(--danger); }
+.pop .sep { height: 1px; background: var(--line-2); margin: 5px 4px; }
+.mask { position: fixed; inset: 0; background: rgba(15,23,42,.36); z-index: 80; display: grid; place-items: center; }
+.modal { background: var(--surface); border-radius: 14px; width: 560px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); display: flex; flex-direction: column; box-shadow: var(--shadow-lg); }
+.modal.wide { width: 680px; }
+.modal-h { display: flex; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line-2); }
+.modal-b { padding: 18px 20px; overflow-y: auto; }
+.modal-f { padding: 12px 20px; border-top: 1px solid var(--line-2); display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 13.5px; z-index: 100; box-shadow: var(--shadow-md); max-width: 640px; }
+
+.notes { width: 330px; flex: none; overflow-y: auto; background: #fffdf3; border-left: 1px solid #f3e3a6; padding: 14px 16px 40px; font-size: 13px; }
+.notes h4 { font-size: 13px; margin: 14px 0 4px; color: #92400e; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 3px 0; color: #57534e; }
+.notes .be { display: inline-block; font-size: 11px; background: #fde68a; color: #92400e; border-radius: 4px; padding: 0 5px; margin-right: 4px; }
+.notes .demo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.notes .demo a { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+.notes .demo a.on { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+.notes table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }
+.notes td, .notes th { border: 1px solid #f3e3a6; padding: 3px 5px; color: #57534e; text-align: left; }
+.notes th { background: #fef3c7; color: #92400e; font-weight: 600; }
+.isw { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; min-width: 200px; max-width: 280px; font-weight: 600; font-size: 13.5px; background: var(--surface); }
+.isw:hover { border-color: #cfd3dd; background: var(--hover); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.err { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-weak); }
+.pop.wide { width: 300px; }
+.pop .ph { font-size: 11.5px; color: var(--ink-4); padding: 6px 10px 4px; }
+.pop .mi.on { background: var(--primary-weak); color: var(--primary-ink); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* =====================================================================
+ * 图标
+ * ===================================================================== */
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bot: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 8V4M8.5 14h.01M15.5 14h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-5-6.7"/>',
+  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14 9l2 2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  ext: '<path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  unlink: '<path d="M18.8 13.3l1.7-1.8a5 5 0 0 0-7-7l-1.8 1.7M5.2 10.7l-1.7 1.8a5 5 0 0 0 7 7l1.8-1.7M2 2l20 20"/>',
+  bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+  git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-5 4.5-10.5 6.3"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  repo: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v16H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+const ic = (n, cls = '') => `<svg class="i ${n === 'more' ? 'fill' : ''} ${cls}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const av = (m, size = 30) => m.kind === 'agent'
+  ? `<span class="avatar sq" style="width:${size}px;height:${size}px;background:${m.color || '#0ea5e9'}">${ic('bot')}</span>`
+  : `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${m.color || '#64748b'}">${esc(m.name.slice(0, 1))}</span>`;
+
+/* =====================================================================
+ * 演示数据
+ * ===================================================================== */
+/* 实例类型：按类型声明能做什么（能力不够的地方界面上直接说明，不假装能做） */
+const KINDS = {
+  gitlab: { t: 'GitLab', logo: 'GL', color: '#fc6d26', manage: 'maintainer', def: 'developer',
+    caps: { create: true, keys: true, grant: true, expire: true, disable: true },
+    roles: [['guest', '访客', 'Guest', '只能看议题、Wiki'], ['reporter', '报告者', 'Reporter', '能拉代码、看合并请求'], ['developer', '开发者', 'Developer', '能推分支、提合并请求'], ['maintainer', '维护者', 'Maintainer', '能管理成员、保护分支'], ['owner', '所有者', 'Owner', '能删除、转移（仅群组）']] },
+  github: { t: 'GitHub', logo: 'GH', color: '#24292f', manage: 'admin', def: 'write',
+    caps: { create: false, keys: false, grant: true, expire: false, disable: false },
+    roles: [['read', '读取', 'Read', '能拉代码、提议题'], ['triage', '分类', 'Triage', '能管理议题和 PR'], ['write', '写入', 'Write', '能推代码'], ['maintain', '维护', 'Maintain', '能改仓库设置（不含危险操作）'], ['admin', '管理', 'Admin', '完全控制，能管理成员']] },
+  gitea: { t: 'Gitea', logo: 'GT', color: '#609926', manage: 'admin', def: 'write',
+    caps: { create: true, keys: true, grant: true, expire: false, disable: true },
+    roles: [['read', '读取', 'Read', '能拉代码'], ['write', '写入', 'Write', '能推代码'], ['admin', '管理员', 'Admin', '能管理仓库和成员']] },
+};
+const CAP_TEXT = { create: '创建账号', keys: '代管 SSH 公钥', grant: '项目授权', expire: '权限到期', disable: '停用账号' };
+
+const D = {
+  inst: [
+    { id: 'corp', kind: 'gitlab', name: '公司 GitLab', url: 'https://gitlab.company.com', ver: 'GitLab 17.6 · 自建', conn: '管理员令牌（root），2027-03-01 到期', status: 'ok', projects: 342, unmatched: 12, rule: { prefix: 'atlas-', mail: 'noreply.company.com' } },
+    { id: 'gh', kind: 'github', name: 'GitHub · company-org', url: 'https://github.com/company-org', ver: 'GitHub 组织', conn: 'GitHub App「Atlas 代码仓库」已安装', status: 'ok', projects: 58, unmatched: 3 },
+    { id: 'gitea', kind: 'gitea', name: '测试 Gitea', url: 'https://git.test.local', ver: 'Gitea 1.22', conn: '管理员令牌（admin）', status: 'err', err: '令牌已失效（401）', projects: 31, unmatched: 0, rule: { prefix: 'atlas-', mail: 'noreply.company.com' } },
+  ],
+  members: [
+    { uid: 'u1', kind: 'user', name: '周景行', email: 'zhou.jx@company.com', dept: '平台部', color: '#6366f1', acc: { corp: { u: 'zhou.jx', st: 'ok' }, gh: { u: 'zhoujx-dev', st: 'ok' } } },
+    { uid: 'u2', kind: 'user', name: '李工', email: 'li.gong@company.com', dept: '平台部', color: '#0ea5e9', acc: { corp: { u: 'ligong', st: 'ok' }, gh: { u: 'ligong88', st: 'invited' }, gitea: { u: 'ligong', st: 'ok' } } },
+    { uid: 'u3', kind: 'user', name: '王芳', email: 'wang.fang@company.com', dept: '数据部', color: '#ec4899', acc: { corp: { u: 'wangfang', st: 'ok' } } },
+    { uid: 'u4', kind: 'user', name: '赵强', email: 'zhao.q@company.com', dept: '运维部', color: '#10b981', acc: { corp: { u: 'zhaoq', st: 'match' }, gitea: { u: 'zhaoq', st: 'ok' } } },
+    { uid: 'u5', kind: 'user', name: '陈晨', email: 'chen.c@company.com', dept: '前端组', color: '#f59e0b', acc: {} },
+    { uid: 'u7', kind: 'user', name: '孙磊', email: 'sun.l@company.com', dept: '前端组', color: '#14b8a6', acc: { corp: { u: 'sunlei', st: 'ok' } } },
+    { uid: 'u6', kind: 'user', name: '刘洋', email: 'liu.y@company.com', dept: '前端组（已离职）', color: '#94a3b8', left: true, acc: { corp: { u: 'liuyang', st: 'disabled' } } },
+    { uid: 'a1', kind: 'agent', name: '代码审查助手', owner: '周景行', color: '#0ea5e9', acc: { corp: { u: 'atlas-code-review', st: 'ok' } } },
+    { uid: 'a2', kind: 'agent', name: '发布助手', owner: '李工', color: '#8b5cf6', acc: { corp: { u: 'atlas-release-bot', st: 'ok' }, gh: { u: 'company-release-bot', st: 'ok' } } },
+  ],
+  projects: [
+    { id: 'p1', inst: 'corp', path: 'platform', kind: 'group', desc: '平台部 · 12 个项目' },
+    { id: 'p2', inst: 'corp', path: 'platform/atlas', kind: 'project', desc: 'Atlas 智能体平台' },
+    { id: 'p3', inst: 'corp', path: 'platform/infra-charts', kind: 'project', desc: 'K8s 部署清单' },
+    { id: 'p4', inst: 'corp', path: 'platform/usercenter', kind: 'project', desc: '用户中心' },
+    { id: 'p5', inst: 'corp', path: 'frontend', kind: 'group', desc: '前端组 · 7 个项目' },
+    { id: 'p6', inst: 'corp', path: 'frontend/console-web', kind: 'project', desc: '控制台前端' },
+    { id: 'p7', inst: 'gh', path: 'company-org/atlas-sdk', kind: 'project', desc: '开源 SDK' },
+    { id: 'p8', inst: 'gh', path: 'company-org/docs', kind: 'project', desc: '产品文档站' },
+    { id: 'p9', inst: 'gitea', path: 'test/sandbox-images', kind: 'project', desc: '沙箱镜像' },
+  ],
+  grants: [
+    { pid: 'p1', uid: 'u1', role: 'maintainer' }, { pid: 'p1', uid: 'u2', role: 'owner' }, { pid: 'p1', uid: 'u3', role: 'reporter', exp: '2026-12-31' },
+    { pid: 'p2', uid: 'a1', role: 'developer' }, { pid: 'p2', uid: 'u4', role: 'developer' }, { pid: 'p2', uid: 'a2', role: 'maintainer' },
+    { pid: 'p3', uid: 'a1', role: 'reporter' }, { pid: 'p3', uid: 'u4', role: 'maintainer' },
+    { pid: 'p5', uid: 'a1', role: 'reporter' }, { pid: 'p5', uid: 'u1', role: 'developer' },
+    { pid: 'p5', uid: 'u7', role: 'developer' }, { pid: 'p6', uid: 'u6', role: 'developer' },
+    { pid: 'p7', uid: 'u1', role: 'admin' }, { pid: 'p7', uid: 'a2', role: 'write' }, { pid: 'p8', uid: 'u2', role: 'write' },
+    { pid: 'p9', uid: 'u2', role: 'admin' }, { pid: 'p9', uid: 'u4', role: 'write' },
+  ],
+  /* 实例上有权限、但对不上平台成员的账号（离职、外包、手工建的） */
+  orphans: [{ pid: 'p2', u: 'old-contractor', role: 'developer' }, { pid: 'p1', u: 'ci-legacy', role: 'reporter' }],
+  /* 项目共享给群组（GitLab 群组共享 / GitHub 团队）：群组成员按 max 封顶得到权限 */
+  shares: [{ pid: 'p2', gid: 'p5', max: 'reporter' }],
+  /* 实例上有、本系统没有对应的账号（打开页面时现取实例全部用户，去掉有对应的） */
+  unmatched: { corp: [{ u: 'old-contractor', email: 'li.wei@vendor-x.com', blocked: false }, { u: 'ci-legacy', email: null, blocked: false }, { u: 'test-admin', email: 'test@company.com', blocked: true }], gh: [{ u: 'temp-intern-22', email: null, blocked: false }], gitea: [] },
+  keys: [
+    { id: 'k1', uid: 'u1', name: 'zhou@MacBook-Pro', type: 'ED25519', fp: 'SHA256:Ab3xQ8tL2pVwz7HnK4cR1sYdM6uJ0gFeT5oBi9QeKf', src: 'manual', regs: ['corp'], added: '10-12' },
+    { id: 'k2', uid: 'u1', name: 'Atlas · 周景行', type: 'ED25519', fp: 'SHA256:k9P2mWc4Ns8Lh1Gx3Bv7Rd5Tf0Yq6Ua2Ze9Jo4Zr4Tq', src: 'atlas', regs: ['corp'], added: '11-30' },
+    { id: 'k3', uid: 'a1', name: 'Atlas · 代码审查助手', type: 'ED25519', fp: 'SHA256:9fXk2Lm4Qp7Rs1Tv8Wx3Yz6Ab0Cd5Ef2Gh9Ij4Kl7Mn', src: 'atlas', regs: ['corp'], added: '11-30' },
+    { id: 'k4', uid: 'a2', name: 'Atlas · 发布助手', type: 'ED25519', fp: 'SHA256:Pq8Rs2Tu4Vw6Xy9Za1Bc3De5Fg7Hi0Jk2Lm4No6Pq8', src: 'atlas', regs: ['corp'], added: '11-20' },
+    { id: 'k5', uid: 'u2', name: 'ligong@thinkpad', type: 'RSA 4096', fp: 'SHA256:Lk8Vm2Np5Qr7St1Uw4Xy6Za9Bc3De0Fg2Hi5Jk8Lm1No', src: 'manual', regs: ['corp', 'gitea'], added: '09-03' },
+  ],
+};
+const ME = 'u1';
+const inst = (id) => D.inst.find((i) => i.id === id);
+const kindOf = (id) => KINDS[inst(id).kind];
+const member = (uid) => D.members.find((m) => m.uid === uid);
+const project = (id) => D.projects.find((p) => p.id === id);
+const roleOf = (instId, r) => kindOf(instId).roles.find((x) => x[0] === r) || [r, r, r, ''];
+const roleText = (instId, r) => { const x = roleOf(instId, r); return `${x[1]} ${x[2]}`; };
+const rank = (instId, r) => kindOf(instId).roles.findIndex((x) => x[0] === r);
+const ilogo = (id, lg = false) => { const k = kindOf(id); return `<span class="ilogo ${lg ? 'lg' : ''}" style="background:${k.color}">${k.logo}</span>`; };
+const ichip = (id) => `<span class="ichip">${ilogo(id)}${esc(inst(id).name)}</span>`;
+const ACC_ST = { ok: ['已关联', 'success'], match: ['邮箱一致，待确认', 'warning'], invited: ['已邀请，等对方接受', 'blue'], disabled: ['已停用', ''], none: ['未关联', ''] };
+
+/* 有效成员 = 直接授权 + 上级群组继承 + 共享群组（封顶）；实际由实例算好（GitLab /members/all），这里模拟 */
+function membersOf(pid) {
+  const p = project(pid); const out = D.grants.filter((g) => g.pid === pid).map((g) => ({ ...g, src: 'direct' }));
+  const take = (x, src, role) => { const cur = out.find((o) => o.uid === x.uid);
+    if (!cur) out.push({ ...x, pid, role, src }); else if (rank(p.inst, role) > rank(p.inst, cur.role)) Object.assign(cur, { role, src }); };
+  D.shares.filter((sh) => sh.pid === pid).forEach((sh) => D.grants.filter((x) => x.pid === sh.gid).forEach((x) =>
+    take(x, 'share:' + sh.gid, rank(p.inst, x.role) > rank(p.inst, sh.max) ? sh.max : x.role)));
+  if (inst(p.inst).kind === 'gitlab') {
+    D.projects.filter((g) => g.inst === p.inst && g.kind === 'group' && p.path.startsWith(g.path + '/')).forEach((g) => {
+      D.grants.filter((x) => x.pid === g.id).forEach((x) => {
+        take(x, 'inherit:' + g.id, x.role);
+      });
+    });
+  }
+  return out;
+}
+const myRole = (pid) => membersOf(pid).find((g) => g.uid === ME)?.role;
+const canManage = (pid) => { if (S.role === 'admin') return true; const p = project(pid); const r = myRole(pid); return !!r && rank(p.inst, r) >= rank(p.inst, kindOf(p.inst).manage); };
+
+const keysIn = (uid, instId) => D.keys.filter((k) => k.uid === uid && k.regs.includes(instId));
+D.keys.push({ id: 'k6', uid: 'u3', name: 'wangfang@mbp', type: 'ED25519', fp: 'SHA256:Wf2Ab4Cd6Ef8Gh0Ij2Kl4Mn6Op8Qr0St2Uv4Wx6Yz8A', src: 'remote', regs: ['corp'], added: '08-17' });
+const fromAtlas = (k) => k.name.startsWith('Atlas · ');
+const srcText = (pid, src) => src === 'direct' ? '直接授权' : src.startsWith('inherit:') ? `继承自 ${esc(project(src.slice(8)).path)}` : `共享自群组 ${esc(project(src.slice(6)).path)}`;
+
+/* =====================================================================
+ * 状态与路由：#/{实例}/{页面}/{参数}
+ * ===================================================================== */
+const S = { notes: true, role: 'admin', q: '', memF: 'all', modal: null, pop: null, toast: null };
+const isAdmin = () => S.role === 'admin';
+function route() {
+  const h = (location.hash || '').slice(2).split('/');
+  return { inst: h[0] || (D.inst[0] && D.inst[0].id) || '', p: h[1] || 'projects', a: h[2] || '' };
+}
+const at = (r, p, a) => `#/${r.inst}/${p}${a ? '/' + a : ''}`;
+window.addEventListener('hashchange', () => { S.pop = null; S.modal = null; S.q = ''; render(); document.querySelector('.main')?.scrollTo(0, 0); });
+
+function topbar(r) {
+  const I = inst(r.inst);
+  const NAV = [['projects', '项目', 'repo'], ...(isAdmin() ? [['members', '成员', 'users']] : [])];
+  const m = member(ME);
+  const on = (id) => r.p === id || (id === 'projects' && r.p === 'project') || (id === 'members' && r.p === 'member');
+  return `<header class="top">
+    <div class="brand"><span class="logo">${ic('git')}</span>代码仓库</div>
+    ${I ? `<div class="isw" data-pop="inst" title="切换实例">${ilogo(I.id)}<span class="grow ellipsis">${esc(I.name)}</span>${I.status === 'ok' ? '' : `<span class="dot err" title="连接失败"></span>`}${ic('down', 'faint')}</div>` : ''}
+    ${I ? `<nav class="pnav">${NAV.map(([id, t, i]) => `<a href="${at(r, id)}" class="${on(id) ? 'on' : ''}">${ic(i)}${t}</a>`).join('')}</nav>` : ''}
+    <div class="top-right">
+      <button class="btn sm ${S.notes ? '' : 'ghost'}" data-act="toggleNotes">${ic('bulb')}设计说明</button>
+      <span class="me-chip" data-act="demoRole" title="演示：切换身份">${av(m, 26)}<span class="sm">${esc(m.name)}</span><span class="tag ${isAdmin() ? 'warning' : ''}">${isAdmin() ? '管理员' : '成员'}</span></span>
+    </div></header>`;
+}
+/* 当前实例连接失败时，每页顶部都提示 */
+function instBanner(r) {
+  const I = inst(r.inst); if (I.status === 'ok') return '';
+  return `<div class="callout err" style="margin-bottom:16px">${ic('alert')}<div class="grow">${esc(I.name)} 连接失败：${esc(I.err)}。项目、成员、公钥都是从实例现取的，连不上就看不到。</div>${isAdmin() ? `<a style="font-weight:600;color:#991b1b;white-space:nowrap" data-act="fixInst">更新令牌</a>` : ''}</div>`;
+}
+function errPage(r) {
+  return `<div class="page">${instBanner(r)}<div class="card"><div class="empty" style="padding:60px 20px"><div class="ill" style="background:var(--danger-weak);color:var(--danger)">${ic('alert')}</div><h3>暂时看不到 ${esc(inst(r.inst).name)} 上的内容</h3><p class="sm">${isAdmin() ? '更新令牌后恢复' : '请联系实例管理员更新令牌'}</p></div></div></div>`;
+}
+
+/* =====================================================================
+ * 项目
+ * ===================================================================== */
+function projectsPage(r) {
+  const I = inst(r.inst);
+  let list = D.projects.filter((p) => p.inst === r.inst && (!S.q || p.path.includes(S.q)));
+  if (!isAdmin()) list = list.filter((p) => canManage(p.id));
+  return `<div class="page"><div class="page-head"><div class="grow"><h1>项目</h1><div class="sub">${isAdmin() ? `${esc(I.name)} 上的项目和群组` : `你能管理成员的项目（你在 ${esc(I.name)} 上是${roleOf(I.id, KINDS[I.kind].manage)[1]}以上的）`}</div></div>
+      <div class="search" style="width:260px">${ic('search')}<input id="q" class="input" placeholder="搜索项目路径" value="${esc(S.q)}" data-bind="q"></div></div>
+    <table class="table"><thead><tr><th>项目</th><th></th></tr></thead><tbody>
+    ${list.map((p) => `<tr class="click" data-go="${at(r, 'project', p.id)}"><td><div class="row">${ic(p.kind === 'group' ? 'folder' : 'repo', 'faint')}<div><div style="font-weight:550">${esc(p.path)}${p.kind === 'group' ? ' <span class="tag">群组</span>' : ''}</div><div class="xs muted">${esc(p.desc)}</div></div></div></td>
+        <td style="width:40px">${ic('right', 'faint')}</td></tr>`).join('') || `<tr><td colspan="2"><div class="empty">${isAdmin() ? '没有找到项目' : `你在 ${esc(I.name)} 上没有能管理成员的项目。要看自己有哪些项目，到 ${esc(KINDS[I.kind].t)} 上看`}</div></td></tr>`}
+    </tbody></table></div>`;
+}
+
+function projectPage(r) {
+  const pid = r.a; const p = project(pid); if (!p || p.inst !== r.inst) { location.hash = at(r, 'projects'); return ''; }
+  const I = inst(p.inst); const K = kindOf(p.inst); const can = canManage(pid) && I.status === 'ok'; const ms = membersOf(pid);
+  const orph = D.orphans.filter((o) => o.pid === pid);
+  const roleCell = (g) => g.src === 'direct' && can
+    ? `<select class="mini-sel" data-change="grantRole" data-p="${pid}" data-u="${g.uid}">${K.roles.map(([k, t, en]) => `<option value="${k}" ${k === g.role ? 'selected' : ''}>${t} ${en}</option>`).join('')}</select>`
+    : `<span class="tag">${roleText(p.inst, g.role)}</span>`;
+  const who = (m) => isAdmin() ? `<a data-go="${at(r, 'member', m.uid)}" style="color:var(--ink);font-weight:550">${esc(m.name)}</a>` : `<b style="font-weight:550">${esc(m.name)}</b>`;
+  const rows = ms.sort((a, b) => rank(p.inst, b.role) - rank(p.inst, a.role)).map((g) => { const m = member(g.uid); const a = m.acc[p.inst];
+    return `<tr><td><div class="row">${av(m, 28)}<div><div class="row" style="gap:6px">${who(m)}${m.kind === 'agent' ? '<span class="tag blue">数字员工</span>' : ''}${m.left ? '<span class="tag danger">已离职</span>' : ''}</div><div class="xs muted">${m.kind === 'agent' ? `所有者 ${esc(m.owner)}` : esc(m.dept)}</div></div></div></td>
+      <td class="sm">${a?.u ? `@${esc(a.u)}` : '—'}${a?.st === 'disabled' ? ' <span class="tag">已停用</span>' : ''}</td>
+      <td>${roleCell(g)}</td>
+      <td class="sm muted">${srcText(pid, g.src)}</td>
+      ${K.caps.expire ? `<td class="sm ${g.exp ? '' : 'faint'}">${g.exp || '不过期'}</td>` : ''}
+      <td style="width:44px">${can && g.src === 'direct' ? `<button class="ibtn sm" title="移除" data-act="rmGrant" data-p="${pid}" data-u="${g.uid}">${ic('x')}</button>` : ''}</td></tr>`; }).join('');
+  return `<div class="page">
+    <div class="detail-head"><button class="ibtn" data-go="${at(r, 'projects')}">${ic('left')}</button>${ic(p.kind === 'group' ? 'folder' : 'repo', 'faint')}
+      <div class="grow"><div class="row"><h1>${esc(p.path)}</h1>${p.kind === 'group' ? '<span class="tag">群组</span>' : ''}</div><div class="sm muted">${esc(p.desc)}</div></div>
+      <a class="btn" href="${I.url}/${p.path}" target="_blank" rel="noopener">在 ${K.t} 打开 ${ic('ext')}</a></div>
+    ${!canManage(pid) ? `<div class="callout info" style="margin-bottom:14px">${ic('info')}<div>你是这个项目的${roleOf(p.inst, myRole(pid))[1]}，只能查看。管理成员需要${roleOf(p.inst, K.manage)[1]}以上的角色。</div></div>` : ''}
+    <div class="card"><div class="card-h"><h2>成员</h2><span class="muted sm">${ms.length}</span><span class="sp"></span>
+      ${can ? `<button class="btn primary sm" data-act="addGrant" data-p="${pid}">${ic('plus')}添加成员</button>` : ''}</div>
+      <table class="table flat"><thead><tr><th>成员</th><th>账号</th><th>角色</th><th>来源</th>${K.caps.expire ? '<th>到期</th>' : ''}<th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${orph.length && can ? `<div class="card" style="margin-top:16px"><div class="card-h">${ic('alert', '')}<h2>对不上平台成员的账号</h2><span class="sm muted">离职、外包或在 ${K.t} 上手工加的，建议确认后移除</span></div>
+      <table class="table flat"><tbody>${orph.map((o) => `<tr><td class="sm">@${esc(o.u)}</td><td><span class="tag">${roleText(p.inst, o.role)}</span></td><td class="sm muted">只在 ${K.t} 上存在</td><td style="width:180px;text-align:right"><button class="btn sm ghost" data-act="toast" data-msg="选平台成员，把 @${esc(o.u)} 关联过去">关联到成员</button><button class="btn sm ghost danger" data-act="rmOrphan" data-p="${pid}" data-u="${o.u}">移除</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
+
+/* =====================================================================
+ * 成员（管理员）：平台成员在当前实例上的账号、公钥、项目
+ * ===================================================================== */
+function accCell(m, instId) {
+  const a = m.acc[instId]; const st = a?.st || 'none';
+  if (st === 'ok') return `<span class="acc"><span class="at">@${esc(a.u)}</span></span>`;
+  return `<span class="acc">${a?.u ? `<span class="at">@${esc(a.u)}</span>` : ''}<span class="tag ${ACC_ST[st][1]}">${ACC_ST[st][0]}</span></span>`;
+}
+function membersPage(r) {
+  const I = inst(r.inst); const K = KINDS[I.kind];
+  const matchN = D.members.filter((m) => m.acc[r.inst]?.st === 'match').length;
+  const st = (m) => m.acc[r.inst]?.st || 'none';
+  const list = D.members.filter((m) => (S.memF === 'all' || (S.memF === 'agent' ? m.kind === 'agent' : S.memF === 'user' ? m.kind === 'user' : st(m) !== 'ok')) && (!S.q || m.name.includes(S.q) || (m.email || '').includes(S.q)));
+  const gapN = D.members.filter((m) => st(m) !== 'ok').length;
+  const um = D.unmatched[r.inst] || [];
+  const segs = [['all', '全部'], ['user', '人'], ['agent', '数字员工'], ['gap', `没有账号 <span class="n">${gapN}</span>`], ['um', `对不上的账号 <span class="n">${um.length}</span>`]];
+  const umTable = `<table class="table"><thead><tr><th>${esc(K.t)} 账号</th><th>邮箱</th><th>状态</th><th></th></tr></thead><tbody>
+    ${um.map((x) => `<tr><td><b style="font-weight:550">@${esc(x.u)}</b></td><td class="sm ${x.email ? '' : 'faint'}">${esc(x.email || '实例上没有邮箱')}</td><td>${x.blocked ? '<span class="tag">已停用</span>' : '<span class="tag warning">能用</span>'}</td>
+      <td style="width:220px;text-align:right"><button class="btn sm ghost" data-act="toast" data-msg="选平台成员，把 @${esc(x.u)} 关联过去（写一条对应）">关联到成员</button>${x.blocked || !K.caps.disable ? '' : `<button class="btn sm ghost danger" data-act="toast" data-msg="在 ${esc(K.t)} 上停用 @${esc(x.u)}">停用</button>`}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">没有对不上的账号</div></td></tr>'}
+    </tbody></table><p class="xs muted" style="margin-top:8px">打开时从 ${esc(K.t)} 现取全部账号，去掉有对应的；离职、外包、手工建的老账号通常在这里</p>`;
+  return `<div class="page"><div class="page-head"><div class="grow"><h1>成员</h1><div class="sub">用户中心里的人和数字员工，在 ${esc(I.name)} 上的账号</div></div>
+      ${matchN ? `<button class="btn" data-act="emailMatch">${ic('link')}确认邮箱匹配 <span class="tag warning">${matchN}</span></button>` : ''}</div>
+    <div class="row" style="margin-bottom:14px"><div class="seg">${segs.map(([k, t]) => `<a class="${S.memF === k ? 'on' : ''}" data-act="setS" data-k="memF" data-v="${k}">${t}</a>`).join('')}</div>
+      <span class="sp"></span><div class="search" style="width:260px">${ic('search')}<input id="q" class="input" placeholder="搜索姓名、邮箱" value="${esc(S.q)}" data-bind="q"></div></div>
+    ${S.memF === 'um' ? umTable : `<table class="table"><thead><tr><th>成员</th><th>${esc(K.t)} 账号</th><th></th></tr></thead><tbody>
+    ${list.map((m) => `<tr class="click" data-go="${at(r, 'member', m.uid)}"><td><div class="row">${av(m, 28)}<div><div class="row" style="gap:6px"><b style="font-weight:550">${esc(m.name)}</b>${m.kind === 'agent' ? '<span class="tag blue">数字员工</span>' : ''}${m.left ? '<span class="tag danger">已离职</span>' : ''}</div><div class="xs muted">${m.kind === 'agent' ? `所有者 ${esc(m.owner)}` : esc(m.email)}</div></div></div></td>
+      <td>${accCell(m, r.inst)}</td><td style="width:36px">${ic('right', 'faint')}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">没有找到</div></td></tr>'}
+    </tbody></table>`}</div>`;
+}
+
+function memberPage(r) {
+  const m = member(r.a); if (!m) return '<div class="page">成员不存在</div>';
+  const I = inst(r.inst); const K = KINDS[I.kind]; const ok = I.status === 'ok';
+  return `<div class="page">
+    <div class="detail-head"><button class="ibtn" data-go="${at(r, 'members')}">${ic('left')}</button>${av(m, 44)}
+      <div class="grow"><div class="row"><h1>${esc(m.name)}</h1>${m.kind === 'agent' ? '<span class="tag blue">数字员工</span>' : ''}${m.left ? '<span class="tag danger">已离职</span>' : ''}</div>
+        <div class="sm muted">${m.kind === 'agent' ? `Atlas 智能体 · 所有者 ${esc(m.owner)} · <a data-act="toast" data-msg="打开 Atlas 凭据管理里这个数字员工的页面">在 Atlas 查看 ${ic('ext')}</a>` : `${esc(m.email)} · ${esc(m.dept)}`}</div></div>
+      ${m.left && ok ? `<button class="btn danger" data-act="toast" data-msg="按对应关系逐个实例停用 ${esc(m.name)} 的账号">${ic('ban')}离职处理</button>` : ''}</div>
+    <div class="sec-gap">${accountCard(m, r)}${K.caps.keys ? keysCard(m, r) : ''}</div>
+    <p class="xs muted" style="margin-top:12px">他在哪些项目上有权限是跨项目的汇总，这一期不做；在项目页里能看到每个项目的成员。</p></div>`;
+}
+
+function accountCard(m, r) {
+  const I = inst(r.inst); const K = KINDS[I.kind]; const a = m.acc[r.inst]; const st = a?.st || 'none'; const ok = I.status === 'ok';
+  let act = '';
+  if (!ok) act = '<span class="xs" style="color:var(--danger)">实例连接失败，暂时不能操作</span>';
+  else if (st === 'none') act = `${K.caps.create ? `<button class="btn sm primary" data-act="createAcc" data-u="${m.uid}">${ic('plus')}创建账号</button>` : ''}<button class="btn sm" data-act="bindAcc" data-u="${m.uid}">${ic('link')}${I.kind === 'github' ? '邀请' : '关联已有'}</button>`;
+  else if (st === 'match') act = `<button class="btn sm primary" data-act="confirmMatch" data-u="${m.uid}">确认是同一个人</button><button class="btn sm ghost" data-act="rejectMatch" data-u="${m.uid}">不是</button>`;
+  else act = `<button class="ibtn sm" data-pop="acc:${m.uid}">${ic('more')}</button>`;
+  const hint = st === 'none' && m.kind === 'agent' && !K.caps.create ? `<div class="xs muted" style="margin-top:3px">${K.t} 不能用接口建账号：先手工注册一个机器人账号，再邀请</div>` : '';
+  return `<div class="card"><div class="card-b row" style="padding:14px 18px"><span class="sm muted" style="width:60px">账号</span>
+    <div class="grow">${a?.u ? `<b style="font-weight:600">@${esc(a.u)}</b> ` : ''}${st !== 'ok' ? `<span class="tag ${ACC_ST[st][1]}">${ACC_ST[st][0]}</span>` : `<span class="tag success">${ic('check')}已关联</span>`}${st === 'ok' && m.kind === 'agent' && I.kind !== 'github' ? ' <span class="tag" title="只能看到被明确授权的项目">外部用户</span>' : ''}${hint}</div>
+    <div class="row" style="white-space:nowrap">${act}</div></div></div>`;
+}
+
+function keysCard(m, r) {
+  const ks = keysIn(m.uid, r.inst); const can = inst(r.inst).status === 'ok' && m.acc[r.inst]?.st === 'ok';
+  return `<div class="card"><div class="card-h"><h2>SSH 公钥</h2><span class="sm muted">${ks.length} · 从 ${esc(KINDS[inst(r.inst).kind].t)} 现取</span><span class="sp"></span>${can ? `<button class="btn sm" data-act="addKey" data-u="${m.uid}">${ic('plus')}添加公钥</button>` : ''}</div>
+    ${ks.length ? `<table class="table flat"><tbody>${ks.map((k) => `<tr><td><div class="row">${ic('key', 'faint')}<div><div class="row" style="gap:6px"><b style="font-weight:550">${esc(k.name)}</b>${fromAtlas(k) ? '<span class="tag primary" title="标题以「Atlas · 」开头：是 Agent 平台为智能体登记的，删了对应的智能体会连不上">来自 Atlas</span>' : ''}</div><div class="xs muted mono">${k.fp} · ${k.type}</div></div></div></td>
+      <td class="sm muted" style="white-space:nowrap">添加于 ${k.added}</td>
+      <td style="width:44px">${can ? `<button class="ibtn sm" title="从这个实例删除" data-act="rmKey" data-k="${k.id}">${ic('x')}</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty" style="padding:24px">${m.acc[r.inst]?.st === 'ok' ? '还没有 SSH 公钥' : '先关联或创建账号'}</div>`}</div>`;
+}
+
+function noInstPage() {
+  return `<div class="page"><div class="card"><div class="empty" style="padding:70px 20px"><div class="ill">${ic('server')}</div><h3>还没有接入代码托管实例</h3><p class="sm">接入公司 GitLab、GitHub 组织或 Gitea 后，就能在这里管理账号、公钥和项目权限</p>
+    ${isAdmin() ? `<button class="btn primary" style="margin-top:16px" data-act="addInst">${ic('plus')}接入实例</button>` : '<p class="sm" style="margin-top:10px">请联系管理员接入</p>'}</div></div></div>`;
+}
+
+/* =====================================================================
+ * 弹窗
+ * ===================================================================== */
+function shell(title, body, foot, wide = false) {
+  return `<div class="mask" data-act="maskClose"><div class="modal ${wide ? 'wide' : ''}" data-stop>
+    <div class="modal-h"><h2>${title}</h2><span class="sp"></span><button class="ibtn sm" data-act="close">${ic('x')}</button></div>
+    <div class="modal-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div></div>`;
+}
+function capsLine(kind) {
+  const c = KINDS[kind].caps;
+  return `<div class="row wrap" style="gap:12px">${Object.entries(CAP_TEXT).map(([k, t]) => `<span class="cap ${c[k] ? '' : 'no'}">${ic(c[k] ? 'check' : 'x')}${t}</span>`).join('')}</div>`;
+}
+function roleSeg(instId, sel) {
+  return `<div class="col" style="gap:6px">${kindOf(instId).roles.map(([k, t, en, d]) => `<div class="radio-card ${sel === k ? 'on' : ''}" style="padding:8px 12px" data-act="mSet" data-k="role" data-v="${k}"><span class="r"></span><div class="row grow"><b style="width:130px">${t} <span class="muted" style="font-weight:500">${en}</span></b><span class="sm muted">${d}</span></div></div>`).join('')}</div>`;
+}
+const EXP = [['', '不过期'], ['30', '30 天'], ['90', '90 天'], ['2026-12-31', '到年底']];
+
+function addGrantModal(m) {
+  const p = project(m.pid); const K = kindOf(p.inst);
+  const has = membersOf(m.pid).filter((g) => g.src === 'direct').map((g) => g.uid);
+  const list = D.members.filter((x) => !x.left && (!m.q || x.name.includes(m.q)));
+  const item = (x) => { const a = x.acc[p.inst]; const st = a?.st || 'none'; const on = m.sel.includes(x.uid); const dis = has.includes(x.uid) || (st !== 'ok' && !K.caps.create);
+    const note = has.includes(x.uid) ? '已是成员' : st === 'ok' ? `@${a.u}` : K.caps.create ? '没有账号 · 授权时自动创建' : `没有 ${K.t} 账号 · 先在成员页邀请`;
+    return `<div class="it ${dis ? 'dis' : ''}" ${dis ? '' : `data-act="mToggle" data-k="sel" data-v="${x.uid}"`}><span class="cb ${on ? 'on' : ''}">${on ? ic('check') : ''}</span>${av(x, 26)}
+      <div class="grow"><div class="row" style="gap:6px">${esc(x.name)}${x.kind === 'agent' ? '<span class="tag blue">数字员工</span>' : ''}</div><div class="xs ${!dis && st !== 'ok' ? '' : 'muted'}" ${!dis && st !== 'ok' ? 'style="color:var(--warning)"' : ''}>${esc(note)}</div></div></div>`; };
+  return shell(`添加成员到 ${esc(p.path)}`, `
+    <div class="search" style="margin-bottom:10px">${ic('search')}<input id="mq" class="input" placeholder="搜索人或数字员工" value="${esc(m.q || '')}" data-bind="q"></div>
+    <div class="picklist">${list.map(item).join('')}</div>
+    <div class="field" style="margin-top:16px"><span class="label">角色</span>${roleSeg(p.inst, m.role)}</div>
+    ${K.caps.expire ? `<div class="field" style="margin-bottom:0"><span class="label">到期</span><div class="seg">${EXP.map(([k, t]) => `<a class="${m.exp === k ? 'on' : ''}" data-act="mSet" data-k="exp" data-v="${k}">${t}</a>`).join('')}</div><div class="help">到期后 ${K.t} 自动收回权限</div></div>` : ''}`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveGrant" ${m.sel.length ? '' : 'disabled'}>添加${m.sel.length ? ` ${m.sel.length} 人` : ''}</button>`, true);
+}
+
+function createAccModal(m) {
+  const x = member(m.uid); const I = inst(m.inst); const agent = x.kind === 'agent';
+  return shell(`在 ${esc(I.name)} 创建账号`, `
+    <div class="field"><span class="label">用户名</span><input id="un" class="input" style="width:300px" value="${esc(m.username)}" data-bind="username"></div>
+    <div class="grid2" style="margin-bottom:16px"><div><span class="label">显示名</span><div class="sm">${esc(x.name)}${agent ? '（智能体）' : ''}</div></div>
+      <div><span class="label">邮箱</span><div class="sm">${agent ? `${esc(m.username)}@${esc(I.rule.mail)}` : esc(x.email)}</div></div></div>
+    <div class="callout info">${ic('info')}<div>${agent ? '数字员工的账号建成外部用户：只能看到被明确授权的项目；随机密码，不能网页登录。' : `建好后，${esc(x.name)} 用公司邮箱在 ${esc(I.name)} 上「忘记密码」设一次密码即可登录。`}</div></div>`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveCreate" ${(m.username || '').trim() ? '' : 'disabled'}>创建</button>`);
+}
+
+function bindAccModal(m) {
+  const x = member(m.uid); const I = inst(m.inst); const gh = I.kind === 'github'; const u = (m.u || '').trim();
+  return shell(gh ? `邀请 ${esc(x.name)} 加入 ${esc(I.name)}` : `关联 ${esc(x.name)} 已有的账号`, `
+    <div class="field"><span class="label">${gh ? 'GitHub 用户名' : '用户名'}</span><div class="search">${ic('search')}<input id="bu" class="input" placeholder="${gh ? '对方的 GitHub 用户名' : `在 ${esc(I.name)} 上搜索`}" value="${esc(m.u || '')}" data-bind="u"></div>
+      ${u ? `<div class="picklist" style="margin-top:8px"><div class="it" data-act="mSet" data-k="picked" data-v="${esc(u)}"><span class="cb ${m.picked ? 'on' : ''}" style="border-radius:50%">${m.picked ? ic('check') : ''}</span><span class="avatar" style="width:26px;height:26px;background:#94a3b8;font-size:11px">${esc(u.slice(0, 1).toUpperCase())}</span><div class="grow">@${esc(u)}<div class="xs muted">${esc(u)}@${gh ? 'users.noreply.github.com' : 'company.com'}</div></div></div></div>` : ''}</div>
+    <div class="callout ${gh ? 'info' : 'warn'}">${ic(gh ? 'info' : 'alert')}<div>${gh ? '对方会收到 GitHub 的组织邀请，接受后才算关联上。' : '请确认这个账号确实属于他：关联后他在平台上的操作会落到这个账号上。'}</div></div>`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveBind" ${m.picked ? '' : 'disabled'}>${gh ? '发送邀请' : '关联'}</button>`);
+}
+
+function addKeyModal(m) {
+  const x = member(m.uid); const I = inst(m.inst); const pub = (m.pub || '').trim();
+  const ok = /^(ssh-(ed25519|rsa)|ecdsa-sha2)\s+\S+/.test(pub); const priv = /PRIVATE/.test(pub);
+  return shell(`给 ${esc(x.name)} 添加 SSH 公钥`, `
+    <div class="field"><div class="row" style="margin-bottom:6px"><span class="label" style="margin:0">公钥</span><span class="sp"></span><a class="xs" data-act="mSet" data-k="pub" data-v="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoOnlyNotARealKeyPubXq7Lr2Vt9Pw ${esc(x.email ? x.email.split('@')[0] : 'bot')}@laptop">演示：填入示例</a></div>
+      <textarea id="pk" class="input mono" rows="3" style="font-size:12px" placeholder="ssh-ed25519 AAAA… 开头" data-bind="pub">${esc(m.pub || '')}</textarea>
+      ${priv ? `<div class="sm" style="color:var(--danger);margin-top:6px">${ic('alert')} 这是私钥，不能贴在这里，请贴 .pub 结尾的公钥</div>` : ok ? `<div class="sm" style="color:var(--success);margin-top:6px">${ic('check')} ED25519 · SHA256:Zx4Cv7Bn1Mq3Wr6Ty9Ui2Op5As8Df0Gh3Jk6Lz9Xc2Vb</div>` : ''}</div>
+    <div class="field" style="margin-bottom:0"><span class="label">名称</span><input id="kn" class="input" style="width:300px" value="${esc(m.name ?? (ok ? (pub.split(/\s+/)[2] || '') : ''))}" data-bind="name"></div>
+    <p class="xs muted" style="margin-top:12px">登记到 ${esc(I.name)} 账号 @${esc(x.acc[m.inst].u)}</p>`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveKey" ${ok ? '' : 'disabled'}>添加</button>`, true);
+}
+
+function addInstModal(m) {
+  const kinds = [['gitlab', '自建 GitLab，需要管理员令牌'], ['github', '一个 GitHub 组织'], ['gitea', '自建 Gitea / Forgejo'], ['gitee', '即将支持']];
+  let form = '';
+  if (m.kind === 'gitlab' || m.kind === 'gitea') form = `
+    <div class="grid2"><div class="field"><span class="label">名称</span><input class="input" value="${m.kind === 'gitlab' ? '研发 GitLab' : '测试 Gitea'}"></div><div class="field"><span class="label">地址</span><input class="input" value="https://${m.kind === 'gitlab' ? 'gitlab2' : 'gitea'}.company.com"></div></div>
+    <div class="field"><span class="label">管理员令牌</span><input class="input mono" type="password" value="demo-token-xxxxxxxx"><div class="help">用管理员账号创建，权限勾选 ${m.kind === 'gitlab' ? 'api、sudo' : 'admin、repository'}。令牌只存在密钥管理（KMS）里</div></div>
+    ${newAccRule()}`;
+  else if (m.kind === 'github') form = `
+    <div class="field"><span class="label">组织</span><input class="input" style="width:300px" value="company-org"></div>
+    <div class="field"><span class="label">连接方式</span><div class="row"><a class="btn" data-act="toast" data-msg="跳到 GitHub，选组织、安装「Atlas 代码仓库」App，装好后自动回来">${ic('ext')}去 GitHub 安装 App</a><span class="sm muted">需要组织所有者操作</span></div></div>
+    <div class="callout warn" style="margin-bottom:18px">${ic('alert')}<div>GitHub 不能用接口建账号、代管个人公钥：成员要用自己的 GitHub 账号，靠邀请加入组织；数字员工要手工注册机器人账号。</div></div>`;
+  return shell('接入实例', `
+    <div class="field"><span class="label">类型</span><div class="grid2">${kinds.map(([k, d]) => { const soon = k === 'gitee'; const K = KINDS[k] || { t: 'Gitee 企业版', logo: 'GE', color: '#c71d23' };
+      return `<div class="radio-card ${m.kind === k ? 'on' : ''} ${soon ? 'dis' : ''}" ${soon ? '' : `data-act="mSet" data-k="kind" data-v="${k}"`}><span class="ilogo lg" style="background:${K.color}">${K.logo}</span><div><b>${K.t}</b><div class="xs muted">${d}</div></div></div>`; }).join('')}</div></div>
+    ${form}<div class="field" style="margin-bottom:0"><span class="label">能做什么</span>${capsLine(m.kind)}</div>
+    ${m.tested ? `<div class="callout ok" style="margin-top:14px">${ic('check')}<div>已连接${m.kind === 'github' ? '：组织 company-org，App 权限齐全' : '：版本 17.6，令牌属于管理员 root，带 api、sudo 权限'}。实例上有 214 个账号，其中 198 个邮箱和平台成员一致，接入后在「成员 › 确认邮箱匹配」里确认。</div></div>` : ''}`,
+    `<button class="btn" style="margin-right:auto" data-act="testInst">${m.testing ? '<span class="spin"></span>' : ''}${m.kind === 'github' ? '检查安装' : '测试连接'}</button>
+     <button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveInst" ${m.tested ? '' : 'disabled'}>接入</button>`, true);
+}
+const newAccRule = (I) => `<div class="field"><span class="label">新建账号</span><div class="grid2"><div><div class="xs muted" style="margin-bottom:4px">人的用户名</div><select class="select"><option>和平台账号相同（zhou.jx）</option><option>邮箱前缀</option></select></div>
+      <div><div class="xs muted" style="margin-bottom:4px">数字员工的用户名前缀</div><input class="input" value="${esc(I?.rule?.prefix || 'atlas-')}"></div></div>
+      <div class="help">数字员工的邮箱：{用户名}@${esc(I?.rule?.mail || 'noreply.company.com')}；账号一律建成外部用户</div></div>`;
+
+function instSettingsModal(m) {
+  const I = inst(m.inst); const K = KINDS[I.kind]; const ok = I.status === 'ok';
+  const row = (k, v) => `<div class="row" style="padding:9px 0;border-bottom:1px solid var(--line-2)"><span class="sm muted" style="width:96px;flex:none">${k}</span><div class="grow sm">${v}</div></div>`;
+  return shell(`${esc(I.name)} · 设置`, `
+    <div class="field"><span class="label">连接</span>
+      ${row('地址', `<a href="${I.url}" target="_blank" rel="noopener">${esc(I.url)} ${ic('ext')}</a> · ${esc(I.ver)}`)}
+      ${row('凭据', `${esc(I.conn)} ${I.kind === 'github' ? '' : `<a style="margin-left:6px" data-act="fixInst">更新令牌</a>`}`)}
+      ${row('状态', ok ? `<span class="tag success">${ic('check')}正常</span>` : `<span class="tag danger">${ic('alert')}${esc(I.err)}</span>`)}</div>
+    <div class="field"><span class="label">能做什么</span>${capsLine(I.kind)}</div>
+    ${K.caps.create ? newAccRule(I) : ''}
+    <div class="field" style="margin-bottom:0"><span class="label">断开</span><div class="row"><span class="sm muted grow">断开前列出受影响的成员和数字员工；断开后不删 ${K.t} 上的任何东西</span><button class="btn sm danger" data-act="toast" data-msg="确认断开：列出 ${D.members.filter((x) => x.acc[I.id]?.st === 'ok').length} 个已关联账号，输入实例名确认">断开实例</button></div></div>`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="saveSettings">保存</button>`, true);
+}
+
+function emailMatchModal(m) {
+  const rows = D.members.filter((x) => x.acc[m.inst]?.st === 'match');
+  return shell('确认邮箱匹配', `<p class="sm muted" style="margin-bottom:10px">打开时从实例现取全部账号，和平台成员按邮箱比对；确认后写一条对应，点「不是」也会记下来，不再提示。</p>
+    <table class="table"><tbody>${rows.map((x) => `<tr><td><div class="row">${av(x, 26)}${esc(x.name)}<span class="xs muted">${esc(x.email)}</span></div></td><td><b style="font-weight:550">@${esc(x.acc[m.inst].u)}</b></td></tr>`).join('')}</tbody></table>`,
+    `<button class="btn" data-act="close">取消</button><button class="btn primary" data-act="confirmAllMatch">全部确认（${rows.length}）</button>`);
+}
+function confirmModal(m) { return shell(m.title, m.body, `<button class="btn" data-act="close">取消</button><button class="btn danger solid" data-act="${m.ok}">${m.okText}</button>`); }
+
+function modal() {
+  const m = S.modal; if (!m) return '';
+  return ({ addGrant: addGrantModal, createAcc: createAccModal, bindAcc: bindAccModal, addKey: addKeyModal, addInst: addInstModal, settings: instSettingsModal, emailMatch: emailMatchModal, confirm: confirmModal })[m.type](m);
+}
+function pop() {
+  const p = S.pop; if (!p) return ''; const r = route();
+  const [kind, a] = p.id.split(':'); let html = '';
+  if (kind === 'inst') {
+    html = `<div class="ph">切换实例</div>${D.inst.map((i) => `<div class="mi ${i.id === r.inst ? 'on' : ''}" data-act="switchInst" data-i="${i.id}">${ilogo(i.id)}<div class="grow"><div>${esc(i.name)}</div><div class="xs muted">${esc(i.url.replace('https://', ''))}</div></div>${i.status === 'ok' ? '' : '<span class="tag danger">连接失败</span>'}${i.id === r.inst ? ic('check') : ''}</div>`).join('')}
+      ${isAdmin() ? `<div class="sep"></div><div class="mi" data-act="openSettings">${ic('settings')}当前实例设置</div><div class="mi" data-act="addInst">${ic('plus')}接入实例</div>` : ''}`;
+  } else if (kind === 'acc') {
+    const I = inst(r.inst);
+    const items = [['toast', 'ext', `在 ${KINDS[I.kind].t} 上打开`, '', '打开账号主页'], ['sep'], ['unbind', 'unlink', '解除关联', ''], KINDS[I.kind].caps.disable ? ['disableAcc', 'ban', '停用账号', 'danger'] : ['toast', 'ban', '移出组织', 'danger', '把这个账号移出 GitHub 组织']];
+    html = items.map(([act, i, t, cls, msg]) => act === 'sep' ? '<div class="sep"></div>' : `<div class="mi ${cls || ''}" data-act="${act}" data-u="${a}" ${msg ? `data-msg="${msg}"` : ''}>${ic(i)}${t}</div>`).join('');
+  }
+  return `<div class="pop ${kind === 'inst' ? 'wide' : ''}" style="left:${p.x}px;top:${p.y}px" data-stop>${html}</div>`;
+}
+
+/* =====================================================================
+ * 设计说明
+ * ===================================================================== */
+const CAPS_TABLE = `<h4>各类实例能做什么</h4><table><tr><th></th><th>GitLab</th><th>GitHub</th><th>Gitea</th></tr>
+  ${Object.entries(CAP_TEXT).map(([k, t]) => `<tr><td>${t}</td>${['gitlab', 'github', 'gitea'].map((x) => `<td>${KINDS[x].caps[k] ? '✓' : '✗'}</td>`).join('')}</tr>`).join('')}</table>
+  <ul><li>能力不够的地方直接说明（如 GitHub「先手工注册机器人账号，再邀请」），不假装能做；成员表按实例能力增减列</li><li>GitLab.com（SaaS）不能用接口建用户，这一版只接自建 GitLab</li></ul>`;
+function notesFor(r) {
+  const demo = `<h4>演示</h4><div class="demo"><a class="${isAdmin() ? 'on' : ''}" data-act="demoRole">管理员</a><a class="${isAdmin() ? '' : 'on'}" data-act="demoRole">普通成员（周景行）</a><a data-act="demoNoInst">${D.inst.length ? '没有实例' : '恢复实例'}</a></div>
+    <div class="demo" style="margin-top:8px">${D.inst.map((i) => `<a class="${i.id === r.inst ? 'on' : ''}" href="#/${i.id}/${r.p === 'project' || r.p === 'member' ? (r.p === 'project' ? 'projects' : 'members') : r.p}">${esc(i.name)}</a>`).join('')}</div>`;
+  const pos = `<h4>结构（第三版）</h4><ul>
+      <li><b>先选实例</b>：顶栏实例切换器，项目和成员都只看当前实例；接入实例、实例设置收进切换器（管理员才有）</li>
+      <li><b>库里只存实例和账号对应</b>（实例账号 ↔ 用户中心 uid）；项目、成员角色、公钥、实例上有哪些账号都是打开页面时从实例现取，改动直接写实例。不同步、不缓存；实例连不上就看不到内容</li>
+      <li><b>跨项目汇总不做</b>：去掉项目列表的成员数、成员列表的公钥数和项目数、成员详情的项目权限；非管理员的项目列表只列「能管理成员的项目」（请实例按他的身份筛，一次调用）</li>
+      <li>去掉「我的」：个人的 SSH 公钥在 Atlas 凭据管理里登记（经 coderepo 接口）；账号由管理员关联或创建</li>
+      <li>coderepo <b>只管公钥，公钥也不存</b>；Atlas 登记的公钥标题以「Atlas · 」开头，用来提示</li></ul>`;
+  if (!D.inst.length) return { title: '没有实例', body: demo + pos };
+  if (r.p === 'members' || r.p === 'member') return { title: r.p === 'member' ? '成员详情' : '成员', body: demo + pos + `<h4>这页（管理员）</h4><ul>
+      <li>一行一个平台成员，看他在当前实例上的账号；「没有账号」筛出要处理的；「对不上的账号」是实例上有、本系统没有对应的（现取现算）</li>
+      <li>邮箱一致的候选在打开「确认邮箱匹配」时现算，批量确认后才写对应；点「不是」也记一行（邮箱可能被复用，不自动认）</li>
+      <li>详情：账号、SSH 公钥（从实例现取），只看当前实例；不显示他在哪些项目有权限（跨项目汇总）</li>
+      <li>数字员工的账号建成外部用户；Atlas 凭据管理里「创建账号」走的就是这里的接口</li>
+      <li>离职：按对应关系逐个实例停用账号（以后可接用户中心离职事件）</li></ul>` + CAPS_TABLE };
+  return { title: r.p === 'project' ? '项目详情' : '项目', body: demo + pos + `<h4>这页</h4><ul>
+      <li>管理员看当前实例的全部项目（用实例的搜索和分页）；成员只看自己能管理成员的（GitLab Maintainer / GitHub Admin 以上）</li>
+      <li>成员和有效角色用实例算好的（GitLab /members/all），按平台身份显示；来源分三种：直接授权、继承自上级群组、共享自群组（例：platform/atlas 共享给 frontend，最高报告者）</li>
+      <li>只有直接授权能在这里改；继承、共享来的到对应群组改</li>
+      <li>没账号的人加进 GitLab 项目时自动建账号；GitHub 没账号的置灰</li>
+      <li>「对不上平台成员的账号」是权限审计最常要找的</li></ul>
+      <h4>不做（这一版）</h4><ul><li>权限申请 / 审批流</li><li>操作记录（后续做审计时补）</li><li>部署密钥</li></ul>
+      <h4>后端依赖</h4><ul>
+      <li><span class="be">新</span>coderepo 服务 + 前端，接用户中心（租户、登录、角色 coderepo:admin）、API 网关</li>
+      <li><span class="be">新</span>库里只有两张表：cr_instance、cr_account；实例令牌交 KMS（GitLab 令牌要 api + sudo）；每类实例一个适配器，声明能力；不同步、不缓存</li>
+      <li><span class="be">新</span>给 Atlas 的接口：为数字员工建账号、查账号、登记 / 删除公钥（返回实例上的公钥 id，由 Atlas 保存）</li></ul>` + CAPS_TABLE };
+}
+function notesPanel(r) {
+  const n = notesFor(r);
+  return `<div class="notes"><div class="row"><b style="color:#92400e">${ic('bulb')} ${n.title}</b><span class="sp"></span><button class="ibtn sm" data-act="toggleNotes">${ic('x')}</button></div>${n.body}</div>`;
+}
+
+/* =====================================================================
+ * 渲染 + 事件
+ * ===================================================================== */
+function render() {
+  const r = route();
+  if (D.inst.length && !inst(r.inst)) { location.hash = `#/${D.inst[0].id}/projects`; return; }
+  if (!isAdmin() && (r.p === 'members' || r.p === 'member')) { location.hash = at(r, 'projects'); return; }
+  const act = document.activeElement; const fid = act && act.id; const sel = fid && act.selectionStart != null ? [act.selectionStart, act.selectionEnd] : null;
+  const html = !D.inst.length ? noInstPage() : inst(r.inst).status !== 'ok' ? errPage(r) : r.p === 'project' ? projectPage(r) : r.p === 'members' ? membersPage(r) : r.p === 'member' ? memberPage(r) : projectsPage(r);
+  document.getElementById('app').innerHTML = topbar(r) + `<div class="body"><main class="main">${html}</main>${S.notes ? notesPanel(r) : ''}</div>` + modal() + pop() + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '');
+  if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch (e) {} } }
+}
+function toast(msg) { S.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = null; render(); }, 2400); }
+const done = (msg) => { S.modal = null; toast(msg); return true; };
+const ask = (title, body, ok, okText, extra = {}) => { S.modal = { type: 'confirm', title, body, ok, okText, ...extra }; };
+const newUsername = (x, instId) => (x.kind === 'agent' ? inst(instId).rule.prefix : '') + (x.email ? x.email.split('@')[0] : 'weekly-report');
+const BACKUP = D.inst.slice();
+
+const ACT = {
+  toggleNotes: () => { S.notes = !S.notes; },
+  close: () => { S.modal = null; }, maskClose: () => { S.modal = null; },
+  toast: (d) => { toast(d.msg); return true; },
+  setS: (d) => { S[d.k] = d.v; },
+  mSet: (d) => { S.modal[d.k] = d.v; },
+  mToggle: (d) => { const a = S.modal[d.k]; const i = a.indexOf(d.v); i >= 0 ? a.splice(i, 1) : a.push(d.v); },
+  demoRole: () => { S.role = isAdmin() ? 'user' : 'admin'; S.q = ''; },
+  demoNoInst: () => { D.inst = D.inst.length ? [] : BACKUP.slice(); location.hash = D.inst.length ? `#/${D.inst[0].id}/projects` : '#/'; return false; },
+  switchInst: (d) => { const r = route(); const p = r.p === 'project' ? 'projects' : r.p === 'member' ? 'members' : r.p; location.hash = `#/${d.i}/${p}`; return true; },
+  openSettings: () => { S.modal = { type: 'settings', inst: route().inst }; },
+  saveSettings: () => done('已保存'),
+
+  /* 项目成员 */
+  addGrant: (d) => { const p = project(d.p); S.modal = { type: 'addGrant', pid: d.p, sel: [], role: kindOf(p.inst).def, exp: '', q: '' }; },
+  saveGrant: () => {
+    const m = S.modal; const p = project(m.pid); const created = [];
+    m.sel.forEach((uid) => { const x = member(uid); if (x.acc[p.inst]?.st !== 'ok') { x.acc[p.inst] = { u: newUsername(x, p.inst), st: 'ok' }; created.push(x.name); }
+      D.grants.push({ pid: m.pid, uid, role: m.role, exp: m.exp ? (m.exp.includes('-') ? m.exp : `${m.exp} 天后`) : undefined }); });
+    return done(`已添加 ${m.sel.length} 人为${roleOf(p.inst, m.role)[1]}${created.length ? `，并为 ${created.join('、')} 创建了账号` : ''}`);
+  },
+  rmGrant: (d) => { const p = project(d.p); const x = member(d.u); ask(`移除 ${esc(x.name)}？`, `<p>${esc(x.name)} 将不能再访问 ${esc(p.path)}。账号本身保留。</p>`, 'rmGrantOk', '移除', { arg: d }); },
+  rmGrantOk: () => { const a = S.modal.arg; D.grants = D.grants.filter((g) => !(g.pid === a.p && g.uid === a.u)); return done('已移除'); },
+  rmOrphan: (d) => { D.orphans = D.orphans.filter((o) => !(o.pid === d.p && o.u === d.u)); toast(`已把 @${d.u} 移出项目`); return true; },
+
+  /* 成员 */
+  createAcc: (d) => { const x = member(d.u); const i = route().inst; S.modal = { type: 'createAcc', uid: d.u, inst: i, username: newUsername(x, i) }; },
+  saveCreate: () => { const m = S.modal; member(m.uid).acc[m.inst] = { u: m.username.trim(), st: 'ok' }; return done(`已创建 @${m.username.trim()}`); },
+  bindAcc: (d) => { S.modal = { type: 'bindAcc', uid: d.u, inst: route().inst, u: '', picked: null }; },
+  saveBind: () => { const m = S.modal; const gh = inst(m.inst).kind === 'github'; member(m.uid).acc[m.inst] = { u: m.picked, st: gh ? 'invited' : 'ok' }; return done(gh ? `已发送邀请给 @${m.picked}` : `已关联 @${m.picked}`); },
+  confirmMatch: (d) => { member(d.u).acc[route().inst].st = 'ok'; toast('已关联'); return true; },
+  rejectMatch: (d) => { delete member(d.u).acc[route().inst]; toast('已标记为不是同一个人'); return true; },
+  emailMatch: () => { S.modal = { type: 'emailMatch', inst: route().inst }; },
+  confirmAllMatch: () => { const i = S.modal.inst; D.members.forEach((x) => { if (x.acc[i]?.st === 'match') x.acc[i].st = 'ok'; }); return done('已全部关联'); },
+  unbind: (d) => { const i = route().inst; const x = member(d.u); ask('解除关联？', `<p>平台不再把 @${esc(x.acc[i].u)} 当作 ${esc(x.name)}。${esc(inst(i).name)} 上的账号和权限都不动，之后会出现在「对不上的账号」里。</p>`, 'unbindOk', '解除关联', { arg: d.u }); },
+  unbindOk: () => { delete member(S.modal.arg).acc[route().inst]; return done('已解除关联'); },
+  disableAcc: (d) => { const i = route().inst; const x = member(d.u); ask('停用账号？', `<p>@${esc(x.acc[i].u)} 在 ${esc(inst(i).name)} 上不能再登录、拉代码。提交记录都保留，可以随时恢复。</p>`, 'disableOk', '停用', { arg: d.u }); },
+  disableOk: () => { member(S.modal.arg).acc[route().inst].st = 'disabled'; return done('已停用'); },
+
+  /* 公钥 */
+  addKey: (d) => { S.modal = { type: 'addKey', uid: d.u, inst: route().inst, pub: '', name: null }; },
+  saveKey: () => { const m = S.modal; const parts = m.pub.trim().split(/\s+/);
+    D.keys.push({ id: 'k' + Date.now(), uid: m.uid, name: (m.name ?? parts[2] ?? '').trim() || '未命名', type: 'ED25519', fp: 'SHA256:Zx4Cv7Bn1Mq3Wr6Ty9Ui2Op5As8Df0Gh3Jk6Lz9Xc2Vb', src: 'manual', regs: [m.inst], added: '刚刚' });
+    return done(`已登记到 ${inst(m.inst).name}`); },
+  rmKey: (d) => { const k = D.keys.find((x) => x.id === d.k); const i = route().inst;
+    ask(`从 ${esc(inst(i).name)} 删除「${esc(k.name)}」？`, `<p>${fromAtlas(k) ? '<span class="sm muted">标题以「Atlas · 」开头，是 Agent 平台为智能体登记的：删了对应的智能体会连不上，建议到 Atlas 凭据管理里删那条凭据（会一起删这里）。</span>' : '只从这个实例删除。'}</p>`, 'rmKeyOk', '删除', { arg: d.k }); },
+  rmKeyOk: () => { const i = route().inst; const k = D.keys.find((x) => x.id === S.modal.arg); k.regs = k.regs.filter((x) => x !== i); if (!k.regs.length) D.keys = D.keys.filter((x) => x !== k); return done('已删除'); },
+
+  /* 实例 */
+  addInst: () => { S.modal = { type: 'addInst', kind: 'gitlab', tested: false }; },
+  testInst: () => { S.modal.testing = true; render(); setTimeout(() => { if (S.modal) { S.modal.testing = false; S.modal.tested = true; render(); } }, 800); return true; },
+  saveInst: () => { if (!D.inst.length) { D.inst = BACKUP.slice(); location.hash = `#/${D.inst[0].id}/projects`; } return done('已接入；项目、成员打开页面时从实例现取'); },
+  fixInst: () => { const i = inst(route().inst); i.status = 'ok'; i.conn = '管理员令牌（admin），2027-12-02 到期'; S.modal = null; toast('令牌已更新，连接恢复'); return true; },
+};
+
+document.addEventListener('click', (e) => {
+  const popEl = e.target.closest('[data-pop]');
+  if (popEl) { const rc = popEl.getBoundingClientRect(); const w = popEl.dataset.pop === 'inst' ? 300 : 200;
+    S.pop = S.pop?.id === popEl.dataset.pop ? null : { id: popEl.dataset.pop, x: popEl.dataset.pop === 'inst' ? rc.left : Math.max(8, rc.right - w), y: rc.bottom + 4 }; render(); return; }
+  const goEl = e.target.closest('[data-go]');
+  const el = e.target.closest('[data-act]');
+  // 行上的 data-go 和行内按钮的 data-act：离点击处更近的那个生效
+  if (goEl && (!el || (el !== goEl && el.contains(goEl)))) { location.hash = goEl.dataset.go; return; }
+  if (el && el.dataset.act === 'maskClose' && e.target.closest('[data-stop]')) { if (S.pop) { S.pop = null; render(); } return; }
+  if (!el) { if (S.pop) { S.pop = null; render(); } return; }
+  const fn = ACT[el.dataset.act]; if (!fn) return;
+  if (el.tagName === 'A' && !el.getAttribute('href')) e.preventDefault();
+  S.pop = null;
+  if (!fn(el.dataset, el)) render();
+});
+document.addEventListener('input', (e) => {
+  const b = e.target.dataset.bind; if (!b) return;
+  if (S.modal) { S.modal[b] = e.target.value; if (b === 'u') S.modal.picked = null; render(); return; }
+  S[b] = e.target.value; render();
+});
+document.addEventListener('change', (e) => {
+  if (e.target.dataset.change === 'grantRole') { const d = e.target.dataset; const g = D.grants.find((x) => x.pid === d.p && x.uid === d.u); g.role = e.target.value; const p = project(d.p); toast(`${member(d.u).name} 在 ${p.path} 改为${roleOf(p.inst, g.role)[1]}`); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.modal || S.pop)) { S.modal = null; S.pop = null; render(); } });
+render();
+</script>
+</body>
+</html>

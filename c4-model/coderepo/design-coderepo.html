@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>代码仓库（coderepo）设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-key { font-size: 12px; fill: #888; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-mute { font-size: 12px; fill: #aaa; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .t-big { font-size: 15px; fill: #444; font-family: Menlo, Consolas, monospace; text-anchor: middle; }
+  svg .hot { fill: #d9480f; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .b { font-weight: 700; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .bnd { fill: none; stroke: #1168bd; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .gap { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-mute { fill: none; stroke: #bbb; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .tick { stroke: #444; stroke-width: 1.2; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+</style>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#bbb"/></marker>
+    </defs>
+  </svg>
+
+  
+  <h1>代码仓库（coderepo）设计：先选实例，统一管账号、公钥和项目角色，以实例为准</h1>
+  <p class="lead">一句话：<b>新建一个独立应用 coderepo，把公司里几台代码托管服务（自建 GitLab、Gitea，GitHub 组织）上的「谁有账号、账号是谁的、他有哪些 SSH 公钥、在哪些项目上是什么角色」放在一处管。人和数字员工都以用户中心的 uid 为主体。库里只存两样实例给不了的东西：接入了哪些实例、实例账号是平台上的谁；项目、成员角色、公钥每次从实例现取，改动直接写到实例。只管公钥，不碰私钥。</b></p>
+  <p>这份设计回答七个问题：为什么一切按实例分；库里存什么、其余怎么取；实例上的账号怎么对上平台成员；谁能管一个项目的成员；公钥从哪来、谁记着它；数字员工的账号怎么建；现取的代价是什么、哪些页面这一期不做。Agent 平台这边怎么用（凭据管理里的代码仓库账号、SSH 公钥登记）见原型。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 13%">词</th><th style="width: 52%">意思</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td>实例</td><td>一台代码托管服务：公司自建的 GitLab、Gitea，或者一个 GitHub 组织。本系统里的一切都挂在实例下面，界面上先选实例。</td><td>公司 GitLab（gitlab.company.com）、GitHub · company-org。</td></tr>
+      <tr><td>平台成员（主体）</td><td>用户中心里的人或数字员工，用 uid 标识。数字员工没有邮箱，有所有者。</td><td>周景行（人）；代码审查助手（数字员工，所有者周景行）。</td></tr>
+      <tr><td>实例账号</td><td>实例上的一个用户。账号本身在实例上，本系统不存。</td><td>@zhou.jx、@atlas-code-review、@old-contractor。</td></tr>
+      <tr><td>账号对应</td><td>本系统库里的一行：某个实例账号就是某个平台成员（或已确认不是他）。实例给不了这一点，所以只有它存在本系统里。</td><td>公司 GitLab 101 号用户 ↔ 周景行。</td></tr>
+      <tr><td>对不上的账号</td><td>实例上有、本系统里没有对应的账号：离职的人、外包、手工建的、CI 用的老账号。现算出来，不存。</td><td>@old-contractor 还是 platform/atlas 的开发者。</td></tr>
+      <tr><td>外部用户</td><td>GitLab 的一种账号：只能看到被明确授权的项目，看不到「内部」可见的其他项目。</td><td>数字员工的账号一律建成外部用户。</td></tr>
+      <tr><td>项目、群组</td><td>项目是一个仓库；群组是一组项目。群组上的成员会继承到下面的项目；项目还能共享给别的群组（GitLab）。</td><td>群组 platform 下有 platform/atlas；atlas 共享给了群组 frontend。</td></tr>
+      <tr><td>有效角色</td><td>一个人在项目上最终的角色：直接授的、继承来的、共享来的里面最高的那个，由实例自己算好。</td><td>周景行在 platform/atlas 上是维护者（继承自 platform）。</td></tr>
+      <tr><td>实例权限</td><td>用户中心数据权限「代码仓库实例」上的级别：只读看、读写管、Owner 还能改设置和断开；授「全部实例」就是总管理员。</td><td>李工对公司 GitLab 读写。</td></tr>
+      <tr><td>现取</td><td>每次打开页面都直接调实例的接口，不存副本、不缓存。</td><td>打开 platform/atlas 的成员页，调 GitLab 3～6 次。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　一切按实例分</h2>
+  <p>同一个人在三台实例上是三个不同的账号，用户名可能都不一样；同一件事在三类平台上的做法也不一样。所以账号、项目、公钥都属于某个实例，平台成员和它们之间只有一条「对应」线。界面上先在顶栏选实例，项目页、成员页只看这个实例。</p>
+  <svg viewBox="0 0 1100 520" width="1100">
+<text class="t-head" x="20" y="26">平台成员（用户中心）</text>
+<text class="t-head" x="390" y="26">实例（各自的账号、项目、公钥登记）</text>
+<rect class="node" x="20" y="122" width="230" height="62" rx="8"/>
+<text class="t-name" x="135" y="150">周景行</text>
+<text class="t-sub" x="135" y="170">人 · zhou.jx@company.com</text>
+<rect class="node" x="20" y="227" width="230" height="62" rx="8"/>
+<text class="t-name" x="135" y="255">陈晨</text>
+<text class="t-sub" x="135" y="275">人 · chen.c@company.com</text>
+<rect class="node" x="20" y="332" width="230" height="62" rx="8"/>
+<text class="t-name" x="135" y="360">代码审查助手</text>
+<text class="t-sub" x="135" y="380">数字员工 · 所有者 周景行</text>
+<rect class="band-a" x="390" y="60" width="210" height="410" rx="10"/>
+<text class="t-name" x="495" y="88">公司 GitLab</text>
+<text class="t-sub" x="495" y="108">GitLab 17.6 · 自建</text>
+<rect class="cell" x="405" y="136" width="180" height="34" rx="6"/>
+<text class="t-mono" x="495" y="158" text-anchor="middle">@zhou.jx</text>
+<rect class="cell" x="405" y="241" width="180" height="34" rx="6"/>
+<text class="t-mono" x="495" y="263" text-anchor="middle">@chen.c</text>
+<rect class="cell" x="405" y="346" width="180" height="34" rx="6"/>
+<text class="t-mono" x="495" y="368" text-anchor="middle">@atlas-code-review</text>
+<text class="t-lab" x="495" y="425" text-anchor="middle">项目、成员、公钥都在 GitLab 上</text>
+<text class="t-lab" x="495" y="447" text-anchor="middle">本系统只记这三条对应</text>
+<rect class="band-a" x="630" y="60" width="210" height="410" rx="10"/>
+<text class="t-name" x="735" y="88">GitHub · company-org</text>
+<text class="t-sub" x="735" y="108">GitHub 组织 · App</text>
+<rect class="cell" x="645" y="136" width="180" height="34" rx="6"/>
+<text class="t-mono" x="735" y="158" text-anchor="middle">@zhoujx-dev</text>
+<rect class="gap" x="645" y="241" width="180" height="34" rx="6"/>
+<text class="t-mute" x="735" y="263" text-anchor="middle">没有账号</text>
+<rect class="gap" x="645" y="346" width="180" height="34" rx="6"/>
+<text class="t-mute" x="735" y="368" text-anchor="middle">没有账号</text>
+<text class="t-lab" x="735" y="425" text-anchor="middle">仓库、协作者在 GitHub 上</text>
+<text class="t-lab" x="735" y="447" text-anchor="middle">公钥：不支持代管</text>
+<rect class="band-a" x="870" y="60" width="210" height="410" rx="10"/>
+<text class="t-name" x="975" y="88">测试 Gitea</text>
+<text class="t-sub" x="975" y="108">Gitea 1.22</text>
+<rect class="gap" x="885" y="136" width="180" height="34" rx="6"/>
+<text class="t-mute" x="975" y="158" text-anchor="middle">没有账号</text>
+<rect class="gap" x="885" y="241" width="180" height="34" rx="6"/>
+<text class="t-mute" x="975" y="263" text-anchor="middle">没有账号</text>
+<rect class="gap" x="885" y="346" width="180" height="34" rx="6"/>
+<text class="t-mute" x="975" y="368" text-anchor="middle">没有账号</text>
+<text class="t-lab" x="975" y="425" text-anchor="middle">还没有任何对应</text>
+<text class="t-lab" x="975" y="447" text-anchor="middle"></text>
+<path class="e-hot" d="M250 155 L403 155" marker-end="url(#h)"/>
+<path class="e-hot" d="M250 260 L403 260" marker-end="url(#h)"/>
+<path class="e-hot" d="M250 365 L403 365" marker-end="url(#h)"/>
+<path class="e-hot" d="M250 140 C330 40 560 30 643 140" marker-end="url(#h)"/>
+<text class="t-hot" x="20" y="505">红线 = 关联：一个成员在一个实例上最多关联一个账号。虚线框 = 没有账号：能建的实例可以当场建，GitHub 只能邀请。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 1　三个平台成员、三台实例。周景行在公司 GitLab 和 GitHub 上各有一个账号；陈晨只有 GitLab 账号；数字员工只在 GitLab 上有账号。红线就是本系统库里存的对应关系。</p>
+  <p>各类实例能做的事不一样，本系统按类型先声明清楚，界面上做不到的置灰并说明原因：</p>
+  <table>
+    <thead><tr><th style="width: 18%">能做什么</th><th>GitLab（自建）</th><th>GitHub 组织</th><th>Gitea</th></tr></thead>
+    <tbody>
+      <tr><td>创建账号</td><td>能（管理员令牌）</td><td>不能：只能邀请对方已有的账号进组织</td><td>能</td></tr>
+      <tr><td>代管 SSH 公钥</td><td>能：给任何用户加</td><td>不能：只能本人在 GitHub 设置里加</td><td>能</td></tr>
+      <tr><td>项目授权</td><td>能，群组继承、群组共享</td><td>能（仓库协作者、团队）</td><td>能</td></tr>
+      <tr><td>权限到期</td><td>能，到期 GitLab 自己收回</td><td>不能</td><td>不能</td></tr>
+      <tr><td>停用账号</td><td>能（block）</td><td>不能，只能移出组织</td><td>能</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 2　库里只存两样东西，其余每次现取</h2>
+  <p>项目、群组、成员角色、公钥、实例上有哪些账号，实例自己都有，而且有人会直接在 GitLab 上改。本系统要是存一份，就得定时同步、会过时、还要处理两边不一致。所以只存实例给不了的两样：接入了哪些实例（地址、加密后的令牌、新账号规则），以及每个实例账号是平台上的谁。打开页面时从实例现取，再用库里的对应关系把「101 号用户」翻译成「周景行」；改动直接写到实例。不同步，也不缓存。</p>
+  <svg viewBox="0 0 1100 400" width="1100">
+<rect class="band-b" x="20" y="30" width="330" height="340" rx="10"/>
+<text class="t-name" x="185" y="58">代码仓库库（atlas_coderepo）</text>
+<text class="t-sub" x="185" y="78">只存实例给不了的</text>
+<rect class="cell" x="40" y="100" width="290" height="100" rx="8"/>
+<text class="t-head" x="55" y="124">cr_instance  实例</text>
+<text class="t-mono" x="55" y="148">公司 GitLab · gitlab.company.com</text>
+<text class="t-mono" x="55" y="168">令牌：KMS 密文 · root ••••3f9a</text>
+<text class="t-lab" x="55" y="188">新账号规则 · 连接状态</text>
+<rect class="cell" x="40" y="220" width="290" height="130" rx="8"/>
+<text class="t-head" x="55" y="244">cr_account  账号对应</text>
+<text class="t-mono" x="55" y="268">101 ↔ 周景行     linked</text>
+<text class="t-mono" x="55" y="288">518 ↔ 代码审查助手 linked</text>
+<text class="t-mono" x="55" y="308">233 ↔ 赵强       rejected</text>
+<text class="t-hot" x="55" y="334">GitLab 不知道账号是平台上的谁</text>
+<rect class="band-a" x="560" y="30" width="520" height="340" rx="10"/>
+<text class="t-name" x="820" y="58">公司 GitLab（以它为准）</text>
+<text class="t-sub" x="820" y="78">每次打开页面现取，改动直接写这里</text>
+<rect class="cell" x="580" y="100" width="480" height="50" rx="6"/>
+<text class="t-head" x="595" y="122">账号</text>
+<text class="t-lab" x="595" y="142">/users：用户名、邮箱、是否停用、外部用户</text>
+<rect class="cell" x="580" y="164" width="480" height="50" rx="6"/>
+<text class="t-head" x="595" y="186">项目和群组</text>
+<text class="t-lab" x="595" y="206">/projects、/groups：路径、上级群组、共享</text>
+<rect class="cell" x="580" y="228" width="480" height="50" rx="6"/>
+<text class="t-head" x="595" y="250">成员和角色</text>
+<text class="t-lab" x="595" y="270">/members/all：GitLab 算好的有效角色（含继承、共享）</text>
+<rect class="cell" x="580" y="292" width="480" height="50" rx="6"/>
+<text class="t-head" x="595" y="314">公钥</text>
+<text class="t-lab" x="595" y="334">/users/:id/keys：标题、指纹</text>
+<path class="e-dash" d="M350 150 L578 150" marker-end="url(#a)"/>
+<text class="t-lab" x="365" y="140">令牌（经 KMS 解开）</text>
+<path class="e-hot" d="M578 254 C470 254 450 285 352 285" marker-end="url(#h)"/>
+<text class="t-hot" x="380" y="240">把实例用户翻译成平台成员</text>
+<text class="t-hot" x="560" y="392">不同步、不缓存；需要逐个项目调接口的跨项目汇总这一期不做</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 2　左边是库里的全部内容，右边是每次现取的。看项目成员时，右边取回的账号经左边的对应关系变成平台成员。</p>
+
+  <h2>原理 3　实例账号怎么对上平台成员</h2>
+  <p>库里一条对应只有三种状态：已关联（就是他）、已邀请（GitHub 邀请等对方接受）、已否认（管理员确认过不是他）。「对不上的账号」和「邮箱一致的候选」都不是存下来的状态，而是打开页面时现算：现取实例全部账号，去掉有对应的就是对不上的；再和用户中心的成员目录按邮箱比，没被否认过的就是候选。</p>
+  <svg viewBox="0 0 1100 390" width="1100">
+<rect class="band-g" x="30" y="170" width="190" height="50" rx="25"/>
+<text class="t-lab" x="125.0" y="201" text-anchor="middle">实例上没有账号</text>
+<rect class="band-g" x="310" y="60" width="210" height="50" rx="25"/>
+<text class="t-lab" x="415.0" y="91" text-anchor="middle">对不上（库里没有对应）</text>
+<rect class="node-hot" x="610" y="60" width="210" height="50" rx="25"/>
+<text class="t-name" x="715.0" y="91" text-anchor="middle">候选：邮箱一致（现算）</text>
+<rect class="node" x="880" y="170" width="190" height="50" rx="25"/>
+<text class="t-name" x="975.0" y="201" text-anchor="middle">已关联 linked</text>
+<rect class="node" x="610" y="170" width="190" height="50" rx="25"/>
+<text class="t-name" x="705.0" y="201" text-anchor="middle">已否认 rejected</text>
+<rect class="node" x="610" y="290" width="210" height="50" rx="25"/>
+<text class="t-name" x="715.0" y="321" text-anchor="middle">已邀请 invited（GitHub）</text>
+<path class="e" d="M520 85 L608 85" marker-end="url(#a)"/>
+<text class="t-lab" x="510" y="50">打开「确认邮箱匹配」时比对</text>
+<path class="e-hot" d="M820 85 C900 85 960 120 975 168" marker-end="url(#h)"/>
+<text class="t-hot" x="905" y="110">管理员确认</text>
+<path class="e" d="M715 110 L715 168" marker-end="url(#a)"/>
+<text class="t-lab" x="722" y="145">不是同一个人</text>
+<path class="e" d="M415 110 C415 175 620 230 878 200" marker-end="url(#a)"/>
+<text class="t-lab" x="430" y="158">管理员关联已有账号</text>
+<path class="e-hot" d="M220 205 C400 250 700 250 878 205" marker-end="url(#h)"/>
+<text class="t-hot" x="260" y="262">创建账号（GitLab、Gitea）：人建普通账号，数字员工建外部用户</text>
+<path class="e" d="M125 220 C125 310 400 315 608 315" marker-end="url(#a)"/>
+<text class="t-lab" x="150" y="335">GitHub：邀请对方已有的账号</text>
+<path class="e" d="M820 315 C930 315 975 280 975 222" marker-end="url(#a)"/>
+<text class="t-lab" x="840" y="345">再看时查邀请状态，已接受</text>
+<text class="t-lab" x="30" y="380">灰色的两种不是存下来的状态：对不上的账号 = 实例全部账号去掉有对应的；候选 = 现算邮箱一致且没被否认过的。库里只有 linked、invited、rejected 三种行。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 3　橙色是最常走的两条路：候选 → 管理员确认；或者直接为成员创建账号。</p>
+  <ol class="steps">
+    <li><span class="n">1</span><b>邮箱一致只是候选。</b>邮箱可能被复用（离职员工的邮箱分给了新人），实例上的邮箱用户也能自己改；所以要管理员确认才写对应。点「不是」也记一行，免得每次打开都再冒出来。</li>
+    <li><span class="n">2</span><b>能建就当场建。</b>GitLab、Gitea 上，人的用户名和平台账号一致、用公司邮箱，建好后本人用「忘记密码」设一次密码；数字员工用 atlas- 前缀、noreply 邮箱，一律建成外部用户。建完写一条对应。</li>
+    <li><span class="n">3</span><b>GitHub 只能邀请。</b>发组织邀请，写一条「已邀请」；再看这个账号时向 GitHub 查一次邀请状态，接受了就改成已关联。没有定时任务去轮询。</li>
+    <li><span class="n">4</span><b>解除关联和停用是两回事。</b>解除只删本系统里的对应，账号照常能用；停用写到实例上，账号不能再登录、拉代码。离职处理 = 按对应关系找出他在每台实例上的账号逐个停用。</li>
+  </ol>
+
+  <h2>原理 4　谁能管一个项目的成员</h2>
+  <p>两种人能管：对这个实例有读写的人（实例管理员）；或者在这个项目上有效角色达到「能管成员」那一级的人（项目维护者）。有效角色由实例自己算：直接授的、从上级群组继承的、项目共享给某个群组时经那个群组得到的，取最高的那个。本系统不重算这些规则，只再取几个群组的直接成员，标出每个人的角色是从哪来的。维护者授出的角色不能高于自己，和 GitLab 自己的规则一样；只有直接授权能在这里改，继承和共享来的要到对应的群组上改。</p>
+  <svg viewBox="0 0 1100 350" width="1100">
+<rect class="band-a" x="30" y="20" width="330" height="60" rx="8"/>
+<text class="t-head" x="45" y="44">群组 platform</text>
+<text class="t-lab" x="45" y="66">直接：周景行 维护者 · 李工 所有者</text>
+<rect class="band-a" x="70" y="120" width="330" height="92" rx="8"/>
+<text class="t-head" x="85" y="144">项目 platform/atlas</text>
+<text class="t-hot" x="85" y="166">继承：周景行 维护者（来自 platform）</text>
+<text class="t-lab" x="85" y="188">共享：陈晨 报告者（来自 frontend）</text>
+<text class="t-lab" x="85" y="206">直接：代码审查助手 开发者 · 赵强 开发者</text>
+<rect class="band-g" x="70" y="250" width="330" height="60" rx="8"/>
+<text class="t-head" x="85" y="274">群组 frontend（共享给 atlas，最高报告者）</text>
+<text class="t-lab" x="85" y="296">直接：陈晨 开发者</text>
+<path class="e" d="M50 80 L50 165 L68 165" marker-end="url(#a)"/>
+<text class="t-lab" x="20" y="125">继承</text>
+<path class="e" d="M235 250 L235 214" marker-end="url(#a)"/>
+<text class="t-lab" x="245" y="236">共享</text>
+<rect class="node" x="480" y="30" width="260" height="50" rx="8"/>
+<text class="t-name" x="610" y="60">他对这个实例有读写吗？</text>
+<rect class="node-hot" x="830" y="30" width="220" height="50" rx="8"/>
+<text class="t-name" x="940" y="60">能管，角色不限</text>
+<rect class="node" x="480" y="140" width="260" height="70" rx="8"/>
+<text class="t-name" x="610" y="168">他在这个项目上的有效角色</text>
+<text class="t-sub" x="610" y="190">（GitLab 算好的）≥ 能管成员那一级？</text>
+<rect class="node-hot" x="830" y="145" width="220" height="60" rx="8"/>
+<text class="t-name" x="940" y="170">能管</text>
+<text class="t-sub" x="940" y="190">最多授到自己那一级</text>
+<rect class="band-g" x="480" y="260" width="260" height="50" rx="8"/>
+<text class="t-lab" x="610" y="290" text-anchor="middle">不能管，只能看</text>
+<path class="e" d="M740 55 L828 55" marker-end="url(#a)"/>
+<text class="t-lab" x="765" y="45">是</text>
+<path class="e" d="M610 80 L610 138" marker-end="url(#a)"/>
+<text class="t-lab" x="620" y="115">否</text>
+<path class="e" d="M740 175 L828 175" marker-end="url(#a)"/>
+<text class="t-lab" x="765" y="165">是</text>
+<path class="e" d="M610 210 L610 258" marker-end="url(#a)"/>
+<text class="t-lab" x="620" y="240">否</text>
+<text class="t-hot" x="480" y="338">「能管成员」那一级：GitLab 维护者，GitHub、Gitea 管理员。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 4　左：platform/atlas 的成员有三种来源。周景行在群组 platform 上是维护者，继承下来，所以没有实例权限也能管这个项目的成员。右：判定顺序。</p>
+
+  <h2>原理 5　只管公钥，公钥也不存</h2>
+  <p>登记到 GitLab 只需要公钥，私钥要么在用户自己的电脑上，要么在 Agent 平台的凭据里（KMS 加密），不经过本系统。公钥本身存在实例上，本系统只做转交：加到某个成员在某台实例上的账号，删掉，或者列出来。谁登记的谁记着实例返回的公钥 id：Agent 平台把它存在那条 SSH 凭据上，删凭据时带着它来删。成员页的公钥列表每次从实例现取，本人直接在 GitLab 上加的也在里面。</p>
+  <svg viewBox="0 0 1100 320" width="1100">
+<rect class="band-b" x="20" y="40" width="240" height="76" rx="8"/>
+<text class="t-name" x="140" y="66">Agent 平台的 SSH 凭据</text>
+<text class="t-sub" x="140" y="88">私钥（KMS 加密）</text>
+<text class="t-hot" x="140" y="106" text-anchor="middle">+ GitLab 上的公钥 id 9001</text>
+<rect class="band-g" x="20" y="190" width="240" height="60" rx="8"/>
+<text class="t-name" x="140" y="216">管理员在成员页</text>
+<text class="t-sub" x="140" y="236">替成员贴公钥</text>
+<rect class="node" x="380" y="100" width="240" height="100" rx="8"/>
+<text class="t-name" x="500" y="128">代码仓库（coderepo）</text>
+<text class="t-sub" x="500" y="150">只转交，公钥也不存</text>
+<text class="t-hot" x="500" y="172" text-anchor="middle">拒收私钥；同指纹幂等</text>
+<rect class="node-hot" x="760" y="30" width="310" height="60" rx="8"/>
+<text class="t-name" x="915" y="54">公司 GitLab：@atlas-code-review</text>
+<text class="t-sub" x="915" y="74">公钥都存在这里，列表每次现取</text>
+<rect class="node" x="760" y="120" width="310" height="56" rx="8"/>
+<text class="t-name" x="915" y="144">测试 Gitea：@zhou</text>
+<text class="t-sub" x="915" y="164">同上</text>
+<rect class="gap" x="760" y="210" width="310" height="56" rx="8"/>
+<text class="t-hot" x="915" y="234" text-anchor="middle">GitHub：不支持代管</text>
+<text class="t-sub" x="915" y="254">请在 GitHub 设置里自己加</text>
+<path class="e-hot" d="M260 80 C320 80 330 120 378 130" marker-end="url(#h)"/>
+<text class="t-hot" x="268" y="60">① 登记公钥</text>
+<path class="e-dash" d="M260 220 C320 220 330 180 378 175" marker-end="url(#a)"/>
+<path class="e-hot" d="M620 125 L758 65" marker-end="url(#h)"/>
+<text class="t-hot" x="640" y="82">② 加到账号</text>
+<path class="e" d="M620 150 L758 148" marker-end="url(#a)"/>
+<path class="e-mute" d="M620 175 L758 236" marker-end="url(#m)"/>
+<path class="e-hot" d="M378 190 C330 230 300 150 262 105" marker-end="url(#h)"/>
+<text class="t-hot" x="290" y="170">③ 交回 id 9001</text>
+<text class="t-lab" x="20" y="300">Agent 平台删凭据时带着 9001 来删；本人直接在 GitLab 上加的公钥也在列表里，因为列表就是从 GitLab 现取的</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 5　①② Agent 平台经 coderepo 把公钥加到数字员工的 GitLab 账号；③ GitLab 返回的公钥 id 交回 Agent 平台保存。GitHub 不能代管个人公钥。</p>
+
+  <h2>原理 6　数字员工的账号</h2>
+  <p>数字员工要拉代码、提合并请求，就要有自己的代码仓库账号。账号由它的所有者在 Agent 平台的凭据管理里一键创建：Agent 平台生成一对 SSH 密钥，私钥交 KMS 加密留在自己库里；coderepo 先向用户中心核对「操作人是不是这个数字员工的所有者」，再在 GitLab 上建一个外部用户、写一条对应、把公钥加上去。外部用户只能看到被明确授权的项目，所以建好后还要有人把它加进项目：所有者如果是某个项目的维护者，就在 coderepo 的项目页把它加进去。</p>
+  <svg viewBox="0 0 1100 300" width="1100">
+<rect class="node" x="20" y="20" width="180" height="56" rx="8"/>
+<text class="t-name" x="110" y="44">所有者（周景行）</text>
+<text class="t-sub" x="110" y="64">Agent 平台凭据管理</text>
+<path class="e-mute" d="M110 76 L110 290" />
+<rect class="node" x="250" y="20" width="180" height="56" rx="8"/>
+<text class="t-name" x="340" y="44">Agent 平台</text>
+<text class="t-sub" x="340" y="64">判 Owner，生成密钥对</text>
+<path class="e-mute" d="M340 76 L340 290" />
+<rect class="node" x="480" y="20" width="180" height="56" rx="8"/>
+<text class="t-name" x="570" y="44">coderepo</text>
+<text class="t-sub" x="570" y="64">核对所有者，建账号、登记公钥</text>
+<path class="e-mute" d="M570 76 L570 290" />
+<rect class="node" x="710" y="20" width="180" height="56" rx="8"/>
+<text class="t-name" x="800" y="44">用户中心</text>
+<text class="t-sub" x="800" y="64">d-7f3a.owner = 周景行</text>
+<path class="e-mute" d="M800 76 L800 290" />
+<rect class="node" x="900" y="20" width="180" height="56" rx="8"/>
+<text class="t-name" x="990" y="44">公司 GitLab</text>
+<text class="t-sub" x="990" y="64">外部用户、随机密码</text>
+<path class="e-mute" d="M990 76 L990 290" />
+<path class="e" d="M110 105 L338 105" marker-end="url(#a)"/>
+<text class="t-lab" x="128" y="99">创建账号 atlas-code-review</text>
+<g class="badge"><circle cx="112" cy="105" r="11"/><text x="112" y="109">1</text></g>
+<path class="e" d="M340 140 L568 140" marker-end="url(#a)"/>
+<text class="t-lab" x="358" y="134">建账号（X-Uid = 周景行）</text>
+<g class="badge"><circle cx="342" cy="140" r="11"/><text x="342" y="144">2</text></g>
+<path class="e-hot" d="M570 175 L798 175" marker-end="url(#h)"/>
+<text class="t-lab" x="588" y="169">他是 d-7f3a 的所有者吗？</text>
+<g class="badge"><circle cx="572" cy="175" r="11"/><text x="572" y="179">3</text></g>
+<path class="e-hot" d="M570 210 L988 210" marker-end="url(#h)"/>
+<text class="t-lab" x="588" y="204">POST /users external=true</text>
+<g class="badge"><circle cx="572" cy="210" r="11"/><text x="572" y="214">4</text></g>
+<path class="e" d="M340 245 L568 245" marker-end="url(#a)"/>
+<text class="t-lab" x="358" y="239">登记公钥（私钥留在 Agent 平台）</text>
+<g class="badge"><circle cx="342" cy="245" r="11"/><text x="342" y="249">5</text></g>
+<path class="e" d="M570 275 L988 275" marker-end="url(#a)"/>
+<text class="t-lab" x="588" y="269">POST /users/518/keys → key id 9001</text>
+<g class="badge"><circle cx="572" cy="275" r="11"/><text x="572" y="279">6</text></g>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 6　③ 是关键：coderepo 不靠 Agent 平台担保，自己向用户中心核对所有者；④ 建出来的是外部用户、随机密码；⑥ 公钥 id 交回 Agent 平台。</p>
+
+  <h2>原理 7　现取的代价：一个页面打几次接口，哪些这一期不做</h2>
+  <p>不存、不缓存，每次打开页面都要调实例的接口。只看一个项目、一个成员的页面，调几次就够了；但「某人在所有项目上的权限」「每个项目有几个成员」这类跨项目的汇总，要逐个项目调一次，几百个项目就是几百次。这一期这类页面一律不做；要看一个人能访问什么，到实例上看。</p>
+  <svg viewBox="0 0 1100 350" width="1100">
+<text class="t-head" x="20" y="26">页面</text>
+<text class="t-head" x="300" y="26">打几次 GitLab 接口</text>
+<text class="t-head" x="900" y="26">这一期</text>
+<rect class="cell" x="20" y="44" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="67" text-anchor="middle">项目列表</text>
+
+<text class="t-lab" x="312" y="67">1 次：/projects（用 GitLab 的搜索和分页）</text>
+<text class="t-lab" x="900" y="67">做</text>
+<rect class="cell" x="20" y="90" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="113" text-anchor="middle">一个项目的成员</text>
+
+<text class="t-lab" x="312" y="113">3～6 次：项目、有效成员、直接成员、每个上级或共享群组</text>
+<text class="t-lab" x="900" y="113">做</text>
+<rect class="cell" x="20" y="136" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="159" text-anchor="middle">一个成员的账号和公钥</text>
+
+<text class="t-lab" x="312" y="159">1～2 次：用户、他的公钥</text>
+<text class="t-lab" x="900" y="159">做</text>
+<rect class="cell" x="20" y="182" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="205" text-anchor="middle">确认邮箱匹配、对不上的账号</text>
+
+<text class="t-lab" x="312" y="205">分页读完实例全部用户（几百个，几页）</text>
+<text class="t-lab" x="900" y="205">做</text>
+<rect class="band-g" x="20" y="228" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="251" text-anchor="middle">某人在所有项目上的权限</text>
+<rect class="band-b" x="300" y="232" width="580" height="28" rx="6"/>
+<text class="t-hot" x="312" y="251">每个项目 1 次（342 个项目就是 342 次）</text>
+<text class="t-hot" x="900" y="251">不做</text>
+<rect class="band-g" x="20" y="274" width="260" height="36" rx="6"/>
+<text class="t-lab" x="150" y="297" text-anchor="middle">每个项目有几个成员</text>
+<rect class="band-b" x="300" y="278" width="580" height="28" rx="6"/>
+<text class="t-hot" x="312" y="297">同上</text>
+<text class="t-hot" x="900" y="297">不做</text>
+<text class="t-lab" x="20" y="342">不做缓存：每次打开都现取。需要逐个项目调接口的汇总先不提供，要看一个人能访问什么，到 GitLab 上看。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 7　按公司 GitLab 342 个项目估算。橙色两行要逐个项目调接口，这一期不做。</p>
+
+  <h2>设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
+    <tbody>
+      <tr><td>新建独立应用 coderepo，Agent 平台只经接口调它</td><td>账号、公钥、项目权限是全公司的事，人也要用，不只给智能体；Agent 平台只管智能体要用的私钥。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
+      <tr><td>先选实例，一切按实例分</td><td>账号、角色、能力本来就按实例不同；合在一张表里反而难读（原理 1）。</td><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td></tr>
+      <tr><td>库里只存实例和账号对应，其余每次现取现写</td><td>项目、成员、公钥都在实例上，还会被人直接在实例上改；存副本就要同步、会过时、两边会不一致。只有「这个账号是平台上的谁」实例给不了（原理 2）。</td><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td></tr>
+      <tr><td>不做缓存，不做跨项目汇总</td><td>管理工具访问量低，一个页面只打几次接口；逐个项目调接口的汇总这一期不做，以后要做再评估缓存（原理 7）。</td><td><a href="code-grants.html" target="_blank" rel="noopener">项目权限</a></td></tr>
+      <tr><td>邮箱一致只是候选，要人确认；否认也记下来</td><td>邮箱可能被复用，自动关联会把权限挂到错的人头上；不记否认，同一对每次都会再冒出来（原理 3）。</td><td><a href="code-accounts.html" target="_blank" rel="noopener">账号</a></td></tr>
+      <tr><td>能力按实例类型声明，做不到的如实说明</td><td>GitHub 不能建账号、不能代管个人公钥，Gitea 没有到期；先问能力，界面置灰并说原因。</td><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td></tr>
+      <tr><td>实例权限用数据权限「代码仓库实例」；项目维护者按实例上的有效角色管自己的项目</td><td>「管哪些实例」是数据权限，不加操作码；维护者本来就能在 GitLab 上加人，本系统不多给也不收紧（原理 4）。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="code-grants.html" target="_blank" rel="noopener">项目权限</a></td></tr>
+      <tr><td>有效角色用实例算好的，自己只标来源</td><td>继承和群组共享的规则在实例上，自己重算容易漏；标来源只需多取几个群组的直接成员（原理 4）。</td><td><a href="dynamic/dynamic-members.html" target="_blank" rel="noopener">看项目成员</a></td></tr>
+      <tr><td>只管公钥，公钥也不存；谁登记谁记公钥 id</td><td>私钥在用户电脑或 Agent 平台（KMS 加密）；公钥在实例上，列表现取；Agent 平台删凭据时带着 id 来删（原理 5）。</td><td><a href="code-keys.html" target="_blank" rel="noopener">公钥</a></td></tr>
+      <tr><td>数字员工的账号建成外部用户；归属由 coderepo 向用户中心核对</td><td>外部用户只看得到被授权的项目；不靠 Agent 平台担保，它写错了操作人也替不了别人的数字员工建账号（原理 6）。</td><td><a href="dynamic/dynamic-agent-account.html" target="_blank" rel="noopener">建数字员工账号</a></td></tr>
+      <tr><td>实例凭据只以 KMS 密文存；GitLab 令牌带 api 和 sudo；GitHub 用组织安装的 App</td><td>令牌权限极大，库被拖走也解不开；sudo 用来按某人身份筛出他能管的项目；App 令牌不挂在某个人身上。</td><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <h3>系统、容器与组件</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">coderepo · 系统上下文</a></td><td>实例管理员、项目维护者；代码托管实例、Agent 平台、用户中心、KMS、运营中心。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">coderepo · 容器</a></td><td>coderepo-ui、代码仓库服务（两个副本，无定时任务、无缓存）、独立库 atlas_coderepo（只有实例和账号对应）。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">代码仓库服务 · 组件</a></td><td>三个接口；五个领域：身份与权限、实例、账号、公钥、项目权限。</td></tr>
+    </tbody>
+  </table>
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="dynamic/dynamic-onboard.html" target="_blank" rel="noopener">接入公司 GitLab</a></td><td>判「全部实例」读写；测试连接（管理员令牌、api + sudo）；令牌交 KMS；库里只多一行 cr_instance。</td></tr>
+      <tr><td><a href="dynamic/dynamic-members.html" target="_blank" rel="noopener">打开一个项目的成员页</a></td><td>原理 2、4：项目和有效成员从 GitLab 现取，标来源（直接、继承、共享），用账号对应翻译成平台成员，对不上的单列。</td></tr>
+      <tr><td><a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">维护者把没有账号的人加进项目</a></td><td>原理 4：按 GitLab 算好的有效角色判能不能管；陈晨没账号当场建、写一条对应；成员直接写 GitLab。</td></tr>
+      <tr><td><a href="dynamic/dynamic-agent-account.html" target="_blank" rel="noopener">为数字员工建账号并登记公钥</a></td><td>原理 5、6：coderepo 核对所有者，建外部用户、写对应，公钥加到 GitLab，把公钥 id 交回 Agent 平台。</td></tr>
+    </tbody>
+  </table>
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>五个领域和依赖方向；库里只有两张表；对各托管平台的适配器是唯一的扩展点。</td></tr>
+      <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 4：AccessControl、SubjectGuard、InstanceLevel、MemberDirectory；不建表。</td></tr>
+      <tr><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td><td>原理 1：Instance、HostKind 能力表、AccountRule、HostCredential、CodeHost 与三个适配器；表 cr_instance。</td></tr>
+      <tr><td><a href="code-accounts.html" target="_blank" rel="noopener">账号</a></td><td>原理 3：Account（对应）、LinkState、EmailMatcher（现算）、AccountNaming、AccountProvisioner；表 cr_account。</td></tr>
+      <tr><td><a href="code-keys.html" target="_blank" rel="noopener">公钥</a></td><td>原理 5：KeyService、OpenSshPublicKey、RemoteKey、KeyPolicy；不建表。</td></tr>
+      <tr><td><a href="code-grants.html" target="_blank" rel="noopener">项目权限</a></td><td>原理 4、7：ProjectRef、MemberView、MemberSource、SourceResolver、ManagePolicy、RoleSet；不建表。</td></tr>
+    </tbody>
+  </table>
+  <h3>原型</h3>
+  <table>
+    <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../agent-platform/doc/prototype/coderepo.html" target="_blank" rel="noopener">coderepo-ui 原型</a></td><td>顶栏选实例；项目（成员、来源、对不上的账号）、成员（账号、公钥、对不上的账号）；切成员视角看维护者能做什么。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/prototype/credentials.html" target="_blank" rel="noopener">Agent 平台凭据管理原型</a></td><td>数字员工页顶部的代码仓库账号和「创建账号」；SSH 密钥「登记到代码仓库账号」。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

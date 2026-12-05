@@ -111,6 +111,16 @@
       "description": "开源沙箱平台，在集群里按需创建隔离的沙箱和 Pod。"
     },
     {
+      "id": "gitee",
+      "kind": "system",
+      "name": "代码托管",
+      "description": "存放代码和产物的 Git 平台，如公司 GitLab、GitHub、Gitee；智能体在沙箱里用 SSH 密钥或经 egress 注入的令牌拉取、提交代码。",
+      "at": [
+        5.4,
+        5.9
+      ]
+    },
+    {
       "id": "web",
       "kind": "container",
       "shape": "browser",
@@ -245,7 +255,7 @@
         5.7
       ],
       "name": "沙箱",
-      "description": "按主体管理沙箱：以人为权限按人共享、以数字员工为权限一个会话一个；原生沙箱和会话 Pod 的供给与回收，在沙箱里后台执行命令，按沙箱记活动，打开沙箱端口的画面通道，把已授权的凭据写进会话 Pod 的 egress；地址和令牌不出这个组件。"
+      "description": "按主体管理沙箱：以人为权限按人共享、以数字员工为权限一个会话一个；原生沙箱和会话 Pod 的供给与回收，在沙箱里后台执行命令，按沙箱记活动，打开沙箱端口的画面通道，把凭据组件排好的令牌写进 egress（平台的沙箱一律开凭据代理）、私密文件写进 HOME、环境变量写进命令环境；地址和令牌不出这个组件。"
     },
     {
       "id": "files",
@@ -296,7 +306,7 @@
       "kind": "component",
       "technology": "Python 模块",
       "name": "凭据",
-      "description": "决定一个会话能用哪些出站凭据：档案来自部署 Secret，按用户和来源应用授权；凭据值只交给沙箱写进 egress。",
+      "description": "智能体在沙箱里用的凭据：SSH 密钥、令牌、账号密码、环境变量、文件五种，归租户（共享）、人、数字员工三级，同一个槽自己的覆盖共享的；原文经 KMS 加密存库。每轮按以谁的身份运行算出生效的凭据，排成写进沙箱 HOME 的文件、命令环境、egress 凭据绑定和打码规则；对接 coderepo 显示账号、登记公钥。",
       "at": [
         3.9,
         3.5
@@ -356,6 +366,28 @@
       "at": [
         -0.3,
         3.5
+      ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理服务（KMS）",
+      "tag": "同级服务",
+      "description": "替各应用加密、解密要取回原文的机密；Agent 平台用它保管智能体的凭据原文。",
+      "at": [
+        5.6,
+        2.6
+      ]
+    },
+    {
+      "id": "coderepo",
+      "kind": "system",
+      "name": "代码仓库（coderepo）",
+      "tag": "同级服务",
+      "description": "各代码托管实例上的账号、SSH 公钥和项目角色；只存实例和账号对应。",
+      "at": [
+        5.6,
+        3.6
       ]
     }
   ],
@@ -513,7 +545,7 @@
     {
       "from": "acp",
       "to": "credentials",
-      "description": "解析本轮凭据"
+      "description": "每轮取凭据（HOME 文件、命令环境、egress 绑定、打码规则）"
     },
     {
       "from": "api",
@@ -534,11 +566,6 @@
       "from": "conversation",
       "to": "relay",
       "description": "会话事件流、会话锁"
-    },
-    {
-      "from": "conversation",
-      "to": "credentials",
-      "description": "建会话时校验凭据档案"
     },
     {
       "from": "conversation",
@@ -656,6 +683,34 @@
       "from": "browser",
       "to": "devices",
       "description": "本机浏览器：确保、开关接管窗口、画面流"
+    },
+    {
+      "from": "credentials",
+      "to": "kms",
+      "description": "加密、解密凭据原文",
+      "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "credentials",
+      "to": "gitee",
+      "description": "第一次用某台主机时取主机公钥；每天复查",
+      "technology": "SSH"
+    },
+    {
+      "from": "api",
+      "to": "credentials",
+      "description": "凭据管理（我的、数字员工的、共享的）"
+    },
+    {
+      "from": "native",
+      "to": "credentials",
+      "description": "每轮取凭据（HOME 文件、命令环境、egress 绑定、打码规则）"
+    },
+    {
+      "from": "credentials",
+      "to": "coderepo",
+      "description": "查账号、建数字员工账号、登记公钥",
+      "technology": "JSON/HTTP（集群内）"
     }
   ]
 }

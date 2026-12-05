@@ -124,6 +124,10 @@
         [
           "+",
           "max_steps · concurrency · failure_limit"
+        ],
+        [
+          "+",
+          "mask: SecretMask（本轮下发的私钥，结果打码）"
         ]
       ],
       "methods": [
@@ -332,6 +336,23 @@
         7.2,
         2.55
       ]
+    },
+    {
+      "id": "cred",
+      "kind": "class",
+      "name": "CredentialDelivery",
+      "source": "凭据组件 · 下发领域",
+      "methods": [
+        [
+          "+",
+          "for_turn(thread) -> TurnCredentials（home · mask）"
+        ]
+      ],
+      "at": [
+        3.55,
+        -1.0
+      ],
+      "external": true
     }
   ],
   "relationships": [
@@ -420,6 +441,12 @@
       "to": "mcp",
       "type": "uses",
       "description": "延迟加载定义"
+    },
+    {
+      "from": "surface",
+      "to": "cred",
+      "type": "uses",
+      "description": "每轮取私密凭据"
     }
   ],
   "capabilities": [
@@ -478,6 +505,10 @@
     {
       "decision": "限额在图里拦，配了就必须生效",
       "reason": "跑飞的智能体就是在模型调用上空转，所以步数在模型调用前拦；模型一次能发多个工具调用，并发和连续失败熔断只能在工具调用时拦。编辑器里有的选项不生效，用户会以为设了上限。"
+    },
+    {
+      "decision": "私密凭据由工具面每轮取一次：home 交给 Shell 沙箱，mask 交给 ToolGovernor",
+      "reason": "工具面本来就按这一轮装配工具；Shell 沙箱用到才建，所以只把文件交给它、由它在第一次用沙箱时写。打码放在 ToolGovernor，因为它包着每一次工具调用：Shell、读文件、MCP 的结果都经过它，私钥不管从哪条路被打印出来，都在进对话记录、发给模型之前遮掉。"
     }
   ]
 }

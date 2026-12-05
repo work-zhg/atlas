@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "ThreadService",
       "stereotype": "应用服务",
-      "responsibility": "【会话】会话和消息：建（凭据档案、技能投送、记忆实例）、删（释放沙箱）、消息视图；标题由同领域的 TitleService 生成（实现原生运行时的 Titler）。详见 code-conversation-thread.html。",
+      "responsibility": "【会话】会话和消息：建（技能投送、记忆实例）、删（释放沙箱）、消息视图；标题由同领域的 TitleService 生成（实现原生运行时的 Titler）。详见 code-conversation-thread.html。",
       "attributes": [
         [
           "",
@@ -379,7 +379,7 @@
       "name": "管会话",
       "entry": "ThreadService.create · update · delete · list · messages",
       "callers": "HTTP 接口（界面、TeamFlow 等业务应用）",
-      "description": "建会话时定下凭据档案、投送技能；删会话连同子会话并释放沙箱；消息按一轮一条折叠"
+      "description": "建会话时投送技能；删会话连同子会话并释放沙箱；消息按一轮一条折叠"
     },
     {
       "name": "发消息、停止、观看",
