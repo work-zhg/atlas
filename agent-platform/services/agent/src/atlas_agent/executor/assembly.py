@@ -168,9 +168,13 @@ class CapabilityAssembly:
         )
         caps = Capabilities(
             model=chat,
-            # 看截图（inspect_screenshot）复用主模型（同一把 Key）：主模型能看图才交，
+            # 看截图（inspect_screenshot）复用主模型（同一把 Key）：主模型能看图、作者没关才交，
             # 不看开没开浏览器
-            vision_model=chat if models.sees_images(segment.spec.model.model) else None,
+            vision_model=(
+                chat
+                if segment.spec.inspect_screenshot and models.sees_images(segment.spec.model.model)
+                else None
+            ),
             tools=tools.extra_tools,
             deferred_tools=tools.deferred_tools,
             filesystem=workspace,

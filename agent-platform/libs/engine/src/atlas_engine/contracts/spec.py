@@ -415,6 +415,9 @@ class AgentSpec:
     #: 遇到登录请人接管（request_takeover）。★ 有默认值（快照纪律）。开了就换浏览器镜像、带浏览器
     #: 技能，由 server 换算；能不能开（要 Shell、不能配自定义镜像）也由 server 在保存时判
     browser: bool = False
+    #: 看图工具 inspect_screenshot：主模型能看图时才装，作者可以关掉（关了模型要看图只能 read_file，
+    #: 图进主上下文）。★ 有默认值（快照纪律）
+    inspect_screenshot: bool = True
 
     def subagent(self, name: str) -> SubAgentSpec | None:
         """按名字取子智能体配置。子会话执行时用它派生出独立的 AgentSpec。"""
@@ -522,4 +525,5 @@ def spec_for_subagent(parent: AgentSpec, name: str) -> AgentSpec:
         # 浏览器跟着沙箱走：native SubAgent 用父会话的浏览器（自己的会话名 = 自己的标签页）；
         # acp SubAgent 的 Pod 是自己的，不带
         browser=parent.browser if native else False,
+        inspect_screenshot=parent.inspect_screenshot,
     )

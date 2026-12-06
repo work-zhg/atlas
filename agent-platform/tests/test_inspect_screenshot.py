@@ -20,9 +20,10 @@ from uuid import UUID
 
 from atlas_agent.executor.run_models import RunModels
 from atlas_agent.providers.llm.model_platform import ModelEndpoint, PlatformModel
+from atlas_agent.schemas.agent import AgentSpecIn
 from atlas_engine.contracts import ReadResult
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
+from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec, spec_for_subagent
 from atlas_engine.kernel.middleware.screen import (
     INSPECT_SCREENSHOT,
     MODEL_FAILED,
@@ -314,6 +315,20 @@ def test_main_model_sees_images_by_its_key_entry() -> None:
     assert not models.sees_images("MiniMax-M3.1-Flash")
     assert not models.sees_images("没分配的模型")
     assert not RunModels(endpoint).sees_images("MiniMax-M3")
+
+
+def test_author_can_turn_the_tool_off() -> None:
+    """作者关掉就不装（server 交不交看图模型先看它）。历史快照没有这个字段 = 开；
+    子智能体跟着主智能体。"""
+    model = {"model": "MiniMax-M3", "provider": "anthropic"}
+    assert AgentSpecIn(model=model).to_engine(slug="a", name="a").inspect_screenshot
+    off = AgentSpecIn(
+        model=model,
+        inspect_screenshot=False,
+        subagents=[{"name": "s", "description": "d", "model": model}],
+    ).to_engine(slug="a", name="a")
+    assert not off.inspect_screenshot
+    assert not spec_for_subagent(off, "s").inspect_screenshot
 
 
 def test_old_answers_are_cleared_like_other_regenerable_results() -> None:

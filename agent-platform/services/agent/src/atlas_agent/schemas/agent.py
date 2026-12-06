@@ -292,6 +292,8 @@ class AgentSpecIn(BaseModel):
     #: 浏览器能力（默认关 —— 历史快照没有这个字段）：开了就换浏览器镜像、带浏览器技能，
     #: 能不能开在保存时判（browser/host.py::check_browser）
     browser: bool = False
+    #: 看图工具 inspect_screenshot（默认开 —— 历史快照没有这个字段）：主模型能看图时才装
+    inspect_screenshot: bool = True
 
     @property
     def uses_device(self) -> bool:
@@ -318,6 +320,7 @@ class AgentSpecIn(BaseModel):
             approval=self.approval.to_engine(),
             sandbox=self.sandbox.to_engine(),
             browser=self.browser,
+            inspect_screenshot=self.inspect_screenshot,
         )
 
 
