@@ -62,7 +62,8 @@ class CliCapabilities:
 
     #: MCP 服务的连接配置（网关上的服务 + 知识库 MCP）
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
-    #: 追加在 CLI 系统提示词后面的知识集目录（知识集方案 §3.4）；None = 没有能查的知识集
+    #: 追加在 CLI 系统提示词后面的：知识集目录（知识集方案 §3.4）、浏览器的操作方式、凭据说明。
+    #: None = 都没有。★ 只在开会话时交给 CLI：会话中途改了凭据，下次开会话才换
     system_prompt_append: str | None = None
     #: 解析时要告诉用户的（比如 MCP 网关不可用，这些服务本会话不下发）
     notices: list[tuple[EventType, dict[str, Any]]] = field(default_factory=list)
@@ -96,21 +97,26 @@ class CliCapabilityAssembly:
         """解析本轮的能力。不可用抛 CapabilityUnavailable（调用方报 run.failed）。"""
         servers, notices, catalog = await self._mcp_servers(segment, redis)
         browser = await self._browser(segment)
-        prompt = catalog
+        sections = [catalog]
         tools: list[dict[str, Any]] = []
         if browser is not None:
             # 浏览器：告诉 CLI 这次能用哪几种操作方式；请人接管是平台工具（不设期限）
             vision = await sees_images(self._settings, segment.spec.model.model)
-            hint = browser_hint(browser, vision=vision)
-            prompt = f"{catalog}\n\n{hint}" if catalog else hint
+            sections.append(browser_hint(browser, vision=vision))
             tools = [REQUEST_TAKEOVER_TOOL]
+        credentials = await self._credentials(segment)
+        if credentials is not None:
+            # 凭据说明：不说的话 CLI 会自己去翻找凭据，自动模式把这当成找凭据拦下。会话 Pod 带浏览器
+            # 时不开凭据代理（PodRequest.credential_proxy）；CLI 看到的是原始输出，不说打码
+            sections.append(credentials.hint(egress=browser is None, masked=False))
+        prompt = "\n\n".join(x for x in sections if x) or None
         return CliCapabilities(
             mcp_servers=servers,
             system_prompt_append=prompt,
             platform_tools=tools,
             notices=notices,
             model=await self._model(segment),
-            credentials=await self._credentials(segment),
+            credentials=credentials,
             limits={
                 "idleS": self._settings.cli_prompt_idle_timeout_s,
                 "toolIdleS": self._settings.cli_tool_idle_timeout_s,

@@ -187,6 +187,7 @@ class CapabilityAssembly:
             instructions=context.instructions,
             memory=context.memory_block,
             knowledge=segment.knowledge.catalog() if segment.knowledge else None,
+            credentials=tools.credentials_hint,
             prompt_cache_ttl=await self._prompt_cache_ttl(segment),
             workdir=ws.layout().workdir,
             # 每段装配时取一次：跨过零点的会话下一段就换成新的一天

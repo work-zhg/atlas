@@ -27,6 +27,7 @@ from atlas_agent.credentials.delivery.layouts import (
     SshHomeLayout,
 )
 from atlas_agent.credentials.delivery.mask import REDACTED, SecretMask
+from atlas_agent.credentials.delivery.notice import CredentialNotice
 from atlas_agent.credentials.effective import OverridePolicy
 from atlas_agent.credentials.kinds import (
     CredentialKind,
@@ -443,6 +444,132 @@ def test_mask_covers_keys_files_and_secret_values_only() -> None:
     assert out.endswith(" ok short"), "太短的值不遮"
     assert body[1] not in mask.redact(f"   2\t{body[1]}"), "加了行号也遮"
     assert SecretMask().redactor() is None
+
+
+# ══════════════════════════════════════════ 下发：告诉模型有哪些凭据
+
+
+def test_notice_lists_what_is_delivered_and_never_a_secret() -> None:
+    """只给名字和用在哪：模型不知道平台放了凭据，就会自己去翻找（CLI 的自动模式会拦下）。"""
+    corp, github = SshEndpoint("git.corp", 2222), SshEndpoint("github.com")
+    key = _key()
+    ssh = _opened("ssh", "公司 Gitea", ["ssh:git.corp:2222", "ssh:github.com:22"], key)
+    moved = _opened("ssh", "旧主机", ["ssh:old.corp:22"], _key())
+    token = _opened("token", "Gitea 令牌", ["http:git.corp"], "tok-secret-123", how="basic")
+    pwd = _opened("password", "私服", ["http:pypi.corp"], "p@ss-secret", username="ci")
+    dsn = _opened("env", "SENTRY_DSN", ["env:SENTRY_DSN"], "dsn-secret-value")
+    author = _opened("env", "GIT_AUTHOR_NAME", ["env:GIT_AUTHOR_NAME"], None, value="周景行")
+    npmrc = _opened("file", "~/.npmrc", ["file:~/.npmrc"], "//npm/:_authToken=npm_secret\n")
+    notice = CredentialNotice.build([ssh, moved, token, pwd, dsn, author, npmrc], {corp, github})
+    text = notice.render(egress=True, masked=True)
+    assert text is not None
+    assert "SSH 密钥「公司 Gitea」：连 git.corp:2222、github.com 时自动使用" in text
+    assert "旧主机" not in text and "old.corp" not in text, "没写进 ~/.ssh 的（主机身份变了）不提"
+    assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
+    assert "账号密码「私服」：HTTPS 访问 pypi.corp" in text
+    assert "环境变量 SENTRY_DSN、GIT_AUTHOR_NAME：" in text and "文件 ~/.npmrc：" in text
+    assert "不要去翻找凭据" in text and REDACTED in text
+    for secret in ("tok-secret-123", "p@ss-secret", "dsn-secret-value", "周景行", "npm_secret"):
+        assert secret not in text
+    assert all(line not in text for line in key.splitlines())
+
+
+def test_notice_in_a_browser_sandbox_says_tokens_do_not_work_here() -> None:
+    gh = _opened(
+        "token",
+        "GitHub",
+        ["http:github.com", "http:api.github.com"],
+        "ghp_x",
+        code_hosts={"github.com": "github", "api.github.com": "github"},
+    )
+    text = CredentialNotice.build([gh], set()).render(egress=False, masked=False)
+    assert text is not None
+    assert "「GitHub」在这个沙箱里不生效" in text and "github.com、api.github.com" in text
+    assert "出口自动带上" not in text
+    # CLI 的模型看到的是原始输出：不说打码，只说回答里别写原文
+    assert REDACTED not in text and "回答里不要写出凭据原文" in text
+    assert CredentialNotice.build([], set()).render(egress=True, masked=True) is None
+    untrusted = _opened("ssh", "x", ["ssh:old.corp:22"], _key())
+    assert CredentialNotice.build([untrusted], set()).empty(), "一把能用的都没有：不写这一段"
+
+
+async def test_native_system_prompt_carries_the_notice_only_with_a_sandbox() -> None:
+    from atlas_engine.contracts.spec import AgentSpec, ModelSpec
+    from langchain_core.messages import AIMessageChunk
+
+    from tests.fakes import TurnModel
+    from tests.graphs import run_agent
+
+    class _Box:
+        id = "b"
+
+        def execute(self, command: str, **kw: Any) -> Any:
+            raise NotImplementedError
+
+        async def aexecute(self, command: str, **kw: Any) -> Any:
+            raise NotImplementedError
+
+    hint = "平台按「凭据管理」里的配置，这一轮已把下面的凭据放进沙箱"
+    for sandbox, tools in ((_Box(), ("bash",)), (None, ())):
+        spec = AgentSpec(
+            slug="c",
+            name="c",
+            system_prompt="你是助手。",
+            model=ModelSpec(model="m"),
+            tool_names=tools,
+        )
+        model = TurnModel(scripts=[[AIMessageChunk(content="好")]])
+        async for _ in run_agent(
+            spec, model, run_id=uuid4(), input_content="hi", sandbox=sandbox, credentials=hint
+        ):
+            pass
+        system = str(model.seen[0][0].content)
+        assert (hint in system) is (sandbox is not None), "没有沙箱，凭据进不来，不写"
+
+
+async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from atlas_agent.cli import capabilities as caps_mod
+    from atlas_agent.config import get_settings
+    from atlas_agent.credentials.delivery import TurnCredentials
+
+    token = _opened("token", "Gitea 令牌", ["http:git.corp"], "tok-secret-123", how="basic")
+    turn = TurnCredentials(notice=CredentialNotice.build([token], set()))
+    browser: list[Any] = [None]
+
+    async def servers(*_a: Any) -> tuple[list[Any], list[Any], str]:
+        return [], [], "## 可查的知识"
+
+    async def plan(*_a: Any) -> Any:
+        return browser[0]
+
+    async def credentials(*_a: Any) -> TurnCredentials:
+        return turn
+
+    async def nothing(*_a: Any, **_k: Any) -> Any:
+        return None
+
+    cls = caps_mod.CliCapabilityAssembly
+    monkeypatch.setattr(cls, "_mcp_servers", servers)
+    monkeypatch.setattr(cls, "_browser", plan)
+    monkeypatch.setattr(cls, "_credentials", credentials)
+    monkeypatch.setattr(cls, "_model", nothing)
+    monkeypatch.setattr(caps_mod, "sees_images", nothing)
+    monkeypatch.setattr(caps_mod, "browser_hint", lambda *_a, **_k: "## 浏览器")
+    assembly = cls(get_settings(), None)  # type: ignore[arg-type]
+    segment = SimpleNamespace(spec=SimpleNamespace(model=SimpleNamespace(model="m")))
+
+    text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
+    assert text is not None and text.startswith("## 可查的知识\n\n平台按「凭据管理」")
+    assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
+    assert REDACTED not in text, "CLI 的模型看到的是原始输出：不说打码"
+    # 带浏览器的会话 Pod 不开凭据代理：令牌在那里不生效
+    browser[0] = object()
+    text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
+    assert text is not None and "## 浏览器" in text and "「Gitea 令牌」在这个沙箱里不生效" in text
 
 
 # ══════════════════════════════════════════ 基座：写进 HOME（execd 的文件接口语义）

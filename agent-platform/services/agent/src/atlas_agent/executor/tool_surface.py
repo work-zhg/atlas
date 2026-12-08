@@ -5,7 +5,7 @@
 
 ★ 凭据（c4-model/agent/credentials/design-credentials.html）每段取一次：交给 Shell 沙箱（第一次
   执行命令前写 HOME、命令环境，整份覆盖 Credential Vault），打码函数交给 ToolGovernor（每个工具结果
-  都过一遍）。没勾 Shell、评测档不取：凭据进不了这一轮用的沙箱。
+  都过一遍），凭据说明（名字和用途）进系统提示词。没勾 Shell、评测档不取：凭据进不了这一轮用的沙箱。
 """
 
 from __future__ import annotations
@@ -84,6 +84,8 @@ class ToolContribution:
     readable_store: Any = None
     #: 工具结果的打码函数（这一轮下发进沙箱的凭据原文）；None = 不打码
     redact: Callable[[str], str] | None = None
+    #: 沙箱里有哪些凭据、怎么用（进系统提示词）；None = 没有
+    credentials_hint: str | None = None
 
 
 class ToolSurface:
@@ -140,6 +142,7 @@ class ToolSurface:
         #   按会话树的根绑定：子智能体与父会话共用一个；命令的 cwd 是会话的工作目录。
         shell = None
         secrets: TurnCredentials | None = None
+        hint: str | None = None
         if BASH_TOOL in segment.spec.tool_names:
             if sandbox is None:
                 raise SandboxNotEnabled(
@@ -149,6 +152,9 @@ class ToolSurface:
             # 评测档跑的是评测题，不是用户的活：不放
             if self._credentials is not None and segment.spec.sandbox.profile != "bench":
                 secrets = await self._credentials.for_turn(segment.thread)
+            proxy = credential_proxy(segment.spec.sandbox)
+            if secrets is not None:
+                hint = secrets.hint(egress=proxy, masked=True)
             shell = ShellSandbox(
                 native=sandbox.native,
                 exec=sandbox.exec,
@@ -166,7 +172,7 @@ class ToolSurface:
                 stall_cpu_pct=settings.sandbox_stall_cpu_pct,
                 credentials=secrets,
                 # 开了凭据代理的沙箱才写 Credential Vault（带浏览器的没开）
-                egress=sandbox.egress if credential_proxy(segment.spec.sandbox) else None,
+                egress=sandbox.egress if proxy else None,
             )
 
         # 技能清单：描述取自技能应用；已下架的跳过并告诉用户（技能 / MCP 设计 §7.3）
@@ -196,6 +202,7 @@ class ToolSurface:
             reminders=reminders_for(set(segment.spec.tool_names)),
             readable_store=workspace if FILESYSTEM_TOOL in segment.spec.tool_names else None,
             redact=secrets.redactor() if secrets is not None else None,
+            credentials_hint=hint,
         )
 
     async def _mcp_tool_list(

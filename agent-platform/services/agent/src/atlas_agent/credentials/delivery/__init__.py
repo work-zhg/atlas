@@ -8,6 +8,7 @@
                                          · egress（令牌、账号密码）· mask（打码规则）
     layouts.py                           SshHomeLayout · FileLayout · EnvLayout · EgressBindings
     mask.py                              SecretMask
+    notice.py                            CredentialNotice：告诉模型有哪些凭据、怎么用（不含原文）
     UsageLog                             credential_usage：同一条凭据的同一个版本在同一个根
                                          会话里一行，一小时内不重复更新
 
@@ -47,6 +48,7 @@ from .layouts import (
     SshHomeLayout,
 )
 from .mask import REDACTED, SecretMask
+from .notice import CredentialNotice
 
 if TYPE_CHECKING:
     from atlas_kmsclient import KmsClient
@@ -56,6 +58,7 @@ __all__ = [
     "PLATFORM_SSH_DIR",
     "REDACTED",
     "CredentialDelivery",
+    "CredentialNotice",
     "SecretMask",
     "TurnCredentials",
     "UsageLog",
@@ -76,12 +79,17 @@ class TurnCredentials:
     env: SandboxEnv = field(default_factory=SandboxEnv)
     egress: tuple[CredentialBinding, ...] = ()
     mask: SecretMask = field(default_factory=SecretMask)
+    notice: CredentialNotice = field(default_factory=CredentialNotice)
 
     def empty(self) -> bool:
         return self.home.empty() and self.env.empty() and not self.egress
 
     def redactor(self) -> Callable[[str], str] | None:
         return self.mask.redactor()
+
+    def hint(self, *, egress: bool, masked: bool) -> str | None:
+        """交给模型的说明；没有凭据时 None。参数见 CredentialNotice.render。"""
+        return self.notice.render(egress=egress, masked=masked)
 
 
 class UsageLog:
@@ -224,4 +232,5 @@ def _arrange(
         env=EnvLayout.build(envs),
         egress=tuple(EgressBindings.build(of(DeliveryRoute.EGRESS))),
         mask=mask,
+        notice=CredentialNotice.build(opened, set(known)),
     )

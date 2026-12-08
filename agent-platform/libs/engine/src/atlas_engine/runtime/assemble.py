@@ -102,6 +102,8 @@ class Capabilities:
     memory: str | None = None
     #: 知识集目录「可查的知识」（知识集方案 §3.1 第一层）。None = 这一轮没有能查的知识集
     knowledge: str | None = None
+    #: 沙箱里这一轮有哪些凭据、怎么用（server 渲染好，只有名字和用途、不含原文）。None = 没有
+    credentials: str | None = None
     #: 提示词缓存的 TTL。None = 不打缓存标记（模型不支持，或智能体没开）
     prompt_cache_ttl: Literal["5m", "1h"] | None = None
     #: 工作区在沙箱里的路径：命令的 cwd，也是提示词里告诉模型的工作区
@@ -136,6 +138,7 @@ def assemble(spec: AgentSpec, caps: Capabilities) -> Any:
         instructions=caps.instructions,
         memory=caps.memory,
         knowledge=caps.knowledge,
+        credentials=caps.credentials,
         deferred_tools=caps.deferred_tools,
         prompt_cache_ttl=caps.prompt_cache_ttl,
         workdir=caps.workdir,
@@ -207,6 +210,7 @@ def build_graph(
     instructions: str | None = None,
     memory: str | None = None,
     knowledge: str | None = None,
+    credentials: str | None = None,
     deferred_tools: Sequence[ToolSpec] = (),
     prompt_cache_ttl: Literal["5m", "1h"] | None = None,
     workdir: str = DEFAULT_WORKDIR,
@@ -235,6 +239,8 @@ def build_graph(
     prior_tokens 是这个 run 之前几段已经计入 token 上限的量。
 
     redact 是工具结果的打码函数（ToolGovernor 里执行，在大结果外置之前）；None = 不打码。
+
+    credentials 是沙箱里这一轮的凭据说明（server 渲染好）；没有沙箱时不写（凭据进不来）。
     """
     tools = [to_langchain(t) for t in extra_tools]
     deferred = [to_langchain(t) for t in deferred_tools]
@@ -250,6 +256,10 @@ def build_graph(
     # 知识集目录（知识集方案 §3.1）：server 按这一轮的权限渲染好；同一会话里通常不变
     if knowledge:
         system_prompt = f"{system_prompt}\n\n{knowledge}".strip()
+    # 沙箱里的凭据（c4-model/agent/credentials/design-credentials.html）：不说的话模型会自己去翻找，
+    #   CLI 的自动模式还会把这当成找凭据拦下。只在用户改了凭据时变
+    if credentials and sandbox is not None:
+        system_prompt = f"{system_prompt}\n\n{credentials}".strip()
     # 持久指令（上下文分层 L1）：平台 → 用户 → 工作区，排在系统提示词与工具说明之后
     if instructions:
         system_prompt = f"{system_prompt}\n\n{instructions}".strip()
