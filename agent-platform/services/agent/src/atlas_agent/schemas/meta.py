@@ -21,6 +21,8 @@ class ModelInfo(BaseModel):
     # ★ 前端据此决定编辑器渲染 temperature 滑块还是 effort 选择器
     supports_temperature: bool
     min_cacheable_tokens: int
+    #: 模型平台登记时标了能看图：编辑器据此提示「识图」开关会不会生效（不能看图的模型不装识图工具）
+    supports_vision: bool = False
     is_available: bool = Field(description="网关巡检结果；false 时编辑器标灰不可选")
     #: 能在编辑器里新选
     selectable: bool = True

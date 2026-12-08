@@ -117,6 +117,40 @@ function BrowserCap({
   );
 }
 
+/**
+ * 识图（inspect_screenshot）：模型要看截图、图片时，交给主模型单独看一次、回一段文字，图片不进对话上下文。
+ * 主模型能看图才装；关了模型要看图只能直接读图片（图片进上下文，图一多对话就变慢）。
+ */
+function VisionCap({
+  on,
+  vision,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  /** 当前模型能不能看图；undefined = 还不知道（模型列表没取到） */
+  vision: boolean | undefined;
+  disabled: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className={styles.cap}>
+      <span className={styles.capIcon}>
+        <Icon name="eye" size={16} />
+      </span>
+      <div className={styles.capText}>
+        <b>识图</b>
+        <div>
+          {vision === false
+            ? "当前模型不能看图，换一个能看图的模型才用得上"
+            : "看截图和图片回答问题；图片不进对话，长任务不会越来越慢"}
+        </div>
+      </div>
+      <Switch checked={on && vision !== false} disabled={disabled || vision === false} onChange={onChange} />
+    </div>
+  );
+}
+
 /** 后端存的 spec → 编辑器的 spec。旧快照没有后加的字段：补默认值，免得各处判空 */
 function normalizeSpec(raw: unknown): ResolvedSpec {
   const spec = raw as Partial<ResolvedSpec>;
@@ -133,6 +167,7 @@ function normalizeSpec(raw: unknown): ResolvedSpec {
     limits: spec.limits ?? defaultSpec().limits,
     compaction: spec.compaction ?? defaultSpec().compaction,
     browser: spec.browser ?? false,
+    inspect_screenshot: spec.inspect_screenshot ?? true,
   };
 }
 
@@ -670,7 +705,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const builtin = (toolsQ.data?.data ?? []).filter((t) => t.kind !== "mcp" && t.available && t.name !== SUBAGENT_TOOL);
   const rank = (name: string) => (CAP_ORDER.includes(name) ? CAP_ORDER.indexOf(name) : CAP_ORDER.length);
   const capsList = [...builtin].sort((a, b) => rank(a.name) - rank(b.name));
-  const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (spec.browser ? 1 : 0);
+  const visionOn = spec.inspect_screenshot && modelInfo?.supports_vision !== false;
+  const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0);
 
   const k = spec.knowledge ?? DEFAULT_KNOWLEDGE;
   const knowSummary = knowledgeSummary(k);
@@ -1038,6 +1074,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                     </div>
                   );
                 })}
+                <VisionCap
+                  on={spec.inspect_screenshot}
+                  vision={modelInfo?.supports_vision}
+                  disabled={readOnly}
+                  onChange={(v) => patch({ inspect_screenshot: v })}
+                />
                 <BrowserCap
                   on={Boolean(spec.browser)}
                   disabled={readOnly || Boolean(spec.sandbox?.image)}

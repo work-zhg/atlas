@@ -43,6 +43,7 @@ CATALOG = [
         "provider": "anthropic",
         "max_input_tokens": 200000,
         "max_output_tokens": 64000,
+        "supports_vision": True,
     },
     {"name": "m-title", "display_name": "标题模型", "provider": "deepseek"},
 ]
@@ -176,6 +177,8 @@ async def test_editor_lists_registered_models_until_assigned(
     assert fresh["key"]["status"] == "none"
     assert [m["model"] for m in fresh["data"]] == ["m1", "m2", "m-title"]
     assert fresh["data"][0]["context_window"] == 131072
+    # 能不能看图：编辑器据此提示「识图」开关会不会生效
+    assert [m["supports_vision"] for m in fresh["data"]] == [False, True, False]
 
     agent = await _agent(client)
     pending = (await client.get("/v1/models", params={"agent_id": agent["id"]})).json()

@@ -59,6 +59,8 @@ export function defaultSpec(model = "claude-sonnet-5"): ResolvedSpec {
     mcp_drift_policy: "warn",
     // 浏览器能力默认关：开了要换带浏览器的工作环境（c4-model/agent/browser/design-browser.html）
     browser: false,
+    // 识图（inspect_screenshot）默认开：主模型能看图时才装
+    inspect_screenshot: true,
     limits: {
       max_steps: 40,
       timeout_s: 300,

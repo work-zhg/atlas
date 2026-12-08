@@ -2202,6 +2202,11 @@ export interface components {
              * @default false
              */
             browser: boolean;
+            /**
+             * Inspect Screenshot
+             * @default true
+             */
+            inspect_screenshot: boolean;
         };
         /** AgentStatusUpdate */
         AgentStatusUpdate: {
@@ -3197,6 +3202,11 @@ export interface components {
             supports_temperature: boolean;
             /** Min Cacheable Tokens */
             min_cacheable_tokens: number;
+            /**
+             * Supports Vision
+             * @default false
+             */
+            supports_vision: boolean;
             /**
              * Is Available
              * @description 网关巡检结果；false 时编辑器标灰不可选

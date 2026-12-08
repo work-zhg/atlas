@@ -279,5 +279,6 @@ def _platform_info(m: PlatformModel, row: Any) -> ModelInfo:
         supports_cache=bool(row and row.supports_cache),
         supports_temperature=bool(row and row.supports_temperature),
         min_cacheable_tokens=row.min_cacheable_tokens if row else 0,
+        supports_vision=m.supports_vision,
         is_available=True,
     )
