@@ -79,6 +79,15 @@ def test_env_numbers_become_ints() -> None:
         ("  - {name: foo, kind: api, proxy: WEBSOCKET}\n", "WEBSOCKET 只给显式声明的子路径"),
         ("  - {name: foo, kind: api, mode: public}\n", "public 只能用在预览站点"),
         (
+            "  - name: foo\n    kind: api\n"
+            "    routes: [{subpath: /, mode: public, anonymous: true}]\n",
+            "不能整个服务都不验登录",
+        ),
+        (
+            "  - name: foo\n    kind: api\n    routes: [{subpath: /signup/, anonymous: true}]\n",
+            "anonymous 只给后端的 public 路由",
+        ),
+        (
             "  - name: foo\n    kind: api\n    routes: [{subpath: /login, login: true}]\n",
             "只能是 passthrough",
         ),
@@ -178,6 +187,20 @@ def test_render_writes_everything(tmp_path: Path) -> None:
     )
     errors = (tmp_path / "out" / "errors.conf").read_text()
     assert '"request_id":"$request_id"' in errors
+
+
+def test_signup_is_anonymous_rest_of_opscenter_needs_login(tmp_path: Path) -> None:
+    # 自助注册不验 JWT（还没有账号），运营中心其余部分照旧要登录
+    render(load(ROUTES, ENV), tmp_path / "out", install_dir="/etc/openresty/atlas")
+    routes = (tmp_path / "out" / "atlas-routes.conf").read_text()
+
+    def block(head: str) -> str:
+        return routes.split(head, 1)[1].split("\n}\n", 1)[0]
+
+    assert "atlas_gw.access" not in block("location = /opscenter/api/v1/signup {")
+    assert "atlas_gw.access" not in block("location /opscenter/api/v1/signup/ {")
+    assert "proxy/identity.conf" not in block("location /opscenter/api/v1/signup/ {")
+    assert "atlas_gw.access" in block("location /opscenter/ {")
 
 
 def test_lua_settings_only_auth_routes() -> None:

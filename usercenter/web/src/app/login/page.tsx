@@ -5,9 +5,11 @@
  *
  * - 企业：单租户部署不用填企业代码，只展示企业名；多租户记住上次的企业（显示企业名，可「更换」），只有第一次要输入。
  * - 须改密（首次登录、管理员重置后）：同一张卡片进入第二步设置新密码；刚输过的临时密码在内存里带过去。
+ * - 运营中心打开了自助注册时，底部多一行「还没有企业？注册新企业」（c4-model/opscenter/design-tenant-signup.html）。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Form, Input, Popover } from "antd";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
@@ -16,22 +18,9 @@ import styles from "@/components/auth/auth.module.css";
 import { SquareIcon } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
-import { goNext, nextTarget, useMe, withNext } from "@/lib/session";
+import { goNext, nextTarget, rememberTenant, rememberedTenant, useMe, withNext, type RememberedTenant } from "@/lib/session";
+import { signupApi } from "@/lib/signup";
 import type { Me } from "@/lib/types";
-
-const TENANT_KEY = "uc_tenant";
-const TENANT_NAME_KEY = "uc_tenant_name";
-
-interface Remembered {
-  code: string;
-  name: string | null;
-}
-
-function remembered(): Remembered | null {
-  if (typeof window === "undefined") return null;
-  const code = localStorage.getItem(TENANT_KEY);
-  return code ? { code, name: localStorage.getItem(TENANT_NAME_KEY) } : null;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,13 +28,13 @@ export default function LoginPage() {
   const [err, setErr] = useState<unknown>();
   const [loading, setLoading] = useState(false);
   const [caps, setCaps] = useState(false);
-  const [tenant, setTenant] = useState<Remembered | null>(null);
+  const [tenant, setTenant] = useState<RememberedTenant | null>(null);
   const [step, setStep] = useState<{ me: Me; old: string } | null>(null);
   const [hasNext, setHasNext] = useState(false);
   // 提交过程中自己处理须改密（进第二步），不要被下面的跳转抢先
   const submitting = useRef(false);
   useEffect(() => {
-    setTenant(remembered());
+    setTenant(rememberedTenant());
     setHasNext(!!nextTarget());
   }, []);
   const needTenant = useQuery({
@@ -53,6 +42,8 @@ export default function LoginPage() {
     // tenant：单租户时是那家企业（只给名称），多租户时为空
     queryFn: () => api.get<{ required: boolean; tenant: { name: string } | null }>("/auth/tenant-required"),
   });
+  // 运营中心关着注册（或连不上）时不显示入口
+  const signup = useQuery({ queryKey: ["signup-status"], queryFn: signupApi.status, staleTime: 60_000 });
   // 已登录但须先改密（各应用经网关拿到 401 跳来的）：直接去改密，改完回原页面
   const me = useMe();
   useEffect(() => {
@@ -72,10 +63,7 @@ export default function LoginPage() {
       const r = await api.post<{ must_change_password: boolean }>("/auth/login", { account: values.account, password: values.password, tenant: code });
       qc.removeQueries({ queryKey: ["me"] });
       const who = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/auth/me") });
-      if (code) {
-        localStorage.setItem(TENANT_KEY, code);
-        localStorage.setItem(TENANT_NAME_KEY, who.tenant.name);
-      }
+      if (code) rememberTenant(code, who.tenant.name);
       if (r.must_change_password) setStep({ me: who, old: values.password });
       else done();
     } catch (e) {
@@ -165,6 +153,11 @@ export default function LoginPage() {
         </Popover>
         {showTenantInput && <span className="uc-muted">不知道企业代码？问管理员</span>}
       </div>
+      {signup.data?.enabled && (
+        <div className={styles.signup}>
+          还没有企业？<Link href={withNext("/signup")}>注册新企业</Link>
+        </div>
+      )}
     </AuthCard>
   );
 }

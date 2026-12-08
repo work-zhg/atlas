@@ -118,14 +118,31 @@ class OpsReply:
 
 
 class CallFailed(Exception):
-    """调一个系统失败。retryable：连不上、超时、5xx，可以重做；否则是对方明确拒绝，要人看。"""
+    """调一个系统失败。retryable：连不上、超时、5xx，可以重做；否则是对方明确拒绝，要人看。
 
-    def __init__(self, system: str, message: str, *, retryable: bool, status: int | None = None):
+    code、reason、details 是对方回的错误码、原话（不带「HTTP 4xx：」）和细节（如出错的字段）：
+    要把拒绝的原因转述给人时用（自助注册）。
+    """
+
+    def __init__(
+        self,
+        system: str,
+        message: str,
+        *,
+        retryable: bool,
+        status: int | None = None,
+        code: str | None = None,
+        reason: str | None = None,
+        details: dict[str, Any] | None = None,
+    ):
         super().__init__(f"{system}：{message}")
         self.system = system
         self.message = message
         self.retryable = retryable
         self.status = status
+        self.code = code
+        self.reason = reason or message
+        self.details = details or {}
 
 
 class OpsClient:
@@ -197,27 +214,36 @@ class OpsClient:
         reply = await self.request(system, method, path, body=body, params=params, stamp=stamp)
         if 200 <= reply.status < 300:
             return reply.json() if reply.body else None
+        code, reason, details = _error(reply)
         raise CallFailed(
             system,
-            _message(reply),
+            f"HTTP {reply.status}：{reason}" if reason else f"HTTP {reply.status}",
             retryable=reply.status >= 500 or reply.status == 429,
             status=reply.status,
+            code=code,
+            reason=reason,
+            details=details,
         )
 
 
-def _message(reply: OpsReply) -> str:
+def _error(reply: OpsReply) -> tuple[str | None, str | None, dict[str, Any]]:
+    """→ (错误码, 原话, 细节)。各系统的错误形状不一：{code, message, details}、{detail}、
+    {error: {message}}。"""
     try:
         data = reply.json()
     except ValueError:
-        return f"HTTP {reply.status}"
-    if isinstance(data, dict):
-        for k in ("message", "detail"):
-            if isinstance(data.get(k), str):
-                return f"HTTP {reply.status}：{data[k]}"
-        err = data.get("error")
-        if isinstance(err, dict) and isinstance(err.get("message"), str):
-            return f"HTTP {reply.status}：{err['message']}"
-    return f"HTTP {reply.status}"
+        return None, None, {}
+    if not isinstance(data, dict):
+        return None, None, {}
+    code = data["code"] if isinstance(data.get("code"), str) else None
+    details = data["details"] if isinstance(data.get("details"), dict) else {}
+    for k in ("message", "detail"):
+        if isinstance(data.get(k), str):
+            return code, data[k], details
+    err = data.get("error")
+    if isinstance(err, dict) and isinstance(err.get("message"), str):
+        return code, err["message"], details
+    return code, None, details
 
 
 def stamp_of(

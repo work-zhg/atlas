@@ -40,3 +40,23 @@ export function goNext(): boolean {
   window.location.assign(next);
   return true;
 }
+
+/** 登录页记住的企业（多租户时只有第一次要输企业代码）。登录成功、自助注册成功都写它。 */
+const TENANT_KEY = "uc_tenant";
+const TENANT_NAME_KEY = "uc_tenant_name";
+
+export interface RememberedTenant {
+  code: string;
+  name: string | null;
+}
+
+export function rememberedTenant(): RememberedTenant | null {
+  if (typeof window === "undefined") return null;
+  const code = localStorage.getItem(TENANT_KEY);
+  return code ? { code, name: localStorage.getItem(TENANT_NAME_KEY) } : null;
+}
+
+export function rememberTenant(code: string, name: string): void {
+  localStorage.setItem(TENANT_KEY, code);
+  localStorage.setItem(TENANT_NAME_KEY, name);
+}

@@ -115,7 +115,10 @@ class UserService:
 
     # ───────────────────────────── 校验
 
-    def _check_profile(self, data: dict[str, Any], *, creating: bool) -> dict[str, Any]:
+    def _check_profile(
+        self, data: dict[str, Any], *, creating: bool, email_optional: bool = False
+    ) -> dict[str, Any]:
+        """email_optional：建人时可以不填邮箱（自己设了密码的首个管理员，见 create）。"""
         out: dict[str, Any] = {}
         if creating or "name" in data:
             out["name"] = require_text(data.get("name"), "name", "姓名", 32)
@@ -128,7 +131,9 @@ class UserService:
                     field="account",
                 )
             out["account"] = account
-        if creating or "email" in data:
+        if creating and email_optional and not (data.get("email") or "").strip():
+            out["email"] = None
+        elif creating or "email" in data:
             email = (data.get("email") or "").strip().lower()
             if not EMAIL_RE.match(email) or len(email) > 128:
                 raise Invalid("VALIDATION_FAILED", "邮箱格式不正确", field="email")
@@ -186,8 +191,44 @@ class UserService:
             raise Conflict("TENANT_QUOTA_EXCEEDED", f"已达到租户人员上限（{quota} 人）")
 
     async def create(self, data: dict[str, Any]) -> tuple[User, str]:
+        """建人，给一个临时密码（只在这次返回）：第一次登录要改成自己的。"""
+        user = await self._add(data)
+        temp = temp_password(self.settings)
+        self.session.add(
+            Credential(
+                user_uuid=user.uuid,
+                password_hash=hash_password(temp),
+                must_change_password=True,
+                temp_expires_at=utcnow() + timedelta(days=self.settings.temp_password_days),
+            )
+        )
+        await self.session.flush()
+        return user, temp
+
+    async def create_with_password(self, data: dict[str, Any], password: str) -> User:
+        """建一个自己设了密码的人（自助注册的首个管理员，c4-model/opscenter/design-tenant-signup.html）：
+        密码按规则查，不合规拒绝；登录时不要求改密，建好就算激活；可以不填邮箱（他除了注册表单，和平台
+        没有别的联系方式）。"""
+        errs = check_policy(password, self.settings)
+        if errs:
+            raise Invalid("PASSWORD_POLICY", f"密码不符合要求：{'、'.join(errs)}", unmet=errs)
+        user = await self._add(data, email_optional=True)
+        now = utcnow()
+        user.activated_at = now
+        self.session.add(
+            Credential(
+                user_uuid=user.uuid,
+                password_hash=hash_password(password),
+                must_change_password=False,
+                password_changed_at=now,
+            )
+        )
+        await self.session.flush()
+        return user
+
+    async def _add(self, data: dict[str, Any], *, email_optional: bool = False) -> User:
         await self._check_quota()
-        clean = self._check_profile(data, creating=True)
+        clean = self._check_profile(data, creating=True, email_optional=email_optional)
         await self._check_unique(account=clean["account"], email=clean["email"])
         dept = await self._check_dept(clean["dept_uuid"])
         user = User(
@@ -198,15 +239,6 @@ class UserService:
         )
         self.session.add(user)
         await self.session.flush()
-        temp = temp_password(self.settings)
-        self.session.add(
-            Credential(
-                user_uuid=user.uuid,
-                password_hash=hash_password(temp),
-                must_change_password=True,
-                temp_expires_at=utcnow() + timedelta(days=self.settings.temp_password_days),
-            )
-        )
         record(
             self.session,
             self.actor,
@@ -216,8 +248,7 @@ class UserService:
             f"{user.name}（{user.account}）",
             dept=dept.name,
         )
-        await self.session.flush()
-        return user, temp
+        return user
 
     async def update(
         self, uuid: UUID, data: dict[str, Any], *, version: int | None = None

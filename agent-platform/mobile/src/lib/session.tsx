@@ -82,6 +82,24 @@ export async function fetchTenantRequired(rawServer: string): Promise<TenantRequ
   }
 }
 
+/**
+ * 这个服务器开没开自助注册（运营中心，不用登录）：开着时登录页给出网页注册的链接。App 里不做注册
+ * （c4-model/opscenter/design-tenant-signup.html）。连不上、没开都当作没有。
+ */
+export async function fetchSignupOpen(rawServer: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${normalizeServer(rawServer)}/opscenter/api/v1/signup/status`);
+    return res.ok && ((await res.json()) as { enabled?: boolean }).enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+/** 网页上的注册页（统一登录） */
+export function signupPage(rawServer: string): string {
+  return `${normalizeServer(rawServer)}/uc-ui/signup`;
+}
+
 async function errorMessage(res: Response): Promise<string> {
   try {
     // 用户中心 {code, message}；网关 {code, message, error: {message}}（如 IP_BLOCKED）

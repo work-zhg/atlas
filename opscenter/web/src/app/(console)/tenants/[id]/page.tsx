@@ -68,7 +68,12 @@ export default function TenantPage() {
         back="/tenants"
         icon={<TenantIcon tenant={t} size={40} />}
         title={t.name}
-        tags={<TenantTags tenant={t} />}
+        tags={
+          <>
+            <TenantTags tenant={t} />
+            {t.source === "SIGNUP" && <Tag color="purple">自助注册</Tag>}
+          </>
+        }
         sub={
           <>
             企业代码 <span className="ops-mono">{t.code}</span> · 开通于 {t.created_at.slice(0, 10)}
@@ -179,7 +184,8 @@ function Overview({
           <dt>首个管理员</dt>
           <dd>
             <span className="ops-mono">{adminAccount ?? "—"}</span>
-            {t.status === "active" && admin && <a onClick={onReissue}>补发临时密码</a>}
+            {t.status === "active" && admin && t.source !== "SIGNUP" && <a onClick={onReissue}>补发临时密码</a>}
+            {t.source === "SIGNUP" && <span className="ops-sub">密码是注册人自己设的</span>}
           </dd>
           <dt>开通时间</dt>
           <dd>{dateTime(t.created_at)}</dd>
@@ -390,7 +396,15 @@ function Operations({ ops, systems, admin }: { ops: Operation[]; systems: System
           <div key={op.id} className="ops-op">
             <div className="ops-op-head" onClick={() => setOpen({ ...open, [op.id]: !expanded })}>
               <Tag color={{ OPEN: "processing", SUSPEND: "warning", RESUME: "success", CLOSE: "error", BACKFILL: "default" }[op.kind]}>{KIND_LABEL[op.kind]}</Tag>
-              <b>{op.status === "DONE" ? `完成于 ${dateTime(op.finished_at)}` : op.stuck ? "有步骤失败，自动重试中" : "进行中"}</b>
+              <b>
+                {op.status === "DONE"
+                  ? `完成于 ${dateTime(op.finished_at)}`
+                  : op.status === "VOID"
+                    ? `已作废（用户中心没建成企业）· ${dateTime(op.finished_at)}`
+                    : op.stuck
+                      ? "有步骤失败，自动重试中"
+                      : "进行中"}
+              </b>
               <span className="ops-muted">
                 {op.requested_by ?? "—"} · {dateTime(op.created_at)}
                 {op.reason ? ` · ${op.reason}` : ""}

@@ -16,6 +16,10 @@
   第一步被用户中心明确拒绝（企业代码重复等）时，这次开通整个作废，什么都没留下。
 ★ 每一步用 step_uuid 作幂等键；开通时租户 uuid 由运营中心先生成，用户中心按它幂等建。
 ★ 租户本身（名单、名字、状态、到期）不在运营库里存一份，一律问用户中心。
+★ 自助注册（signup.py）只是开通的另一个发起人（initiator = SIGNUP）：第一步带上注册人自己设的密码，
+  只在这一次调用里，不进操作的参数、审计和日志。同步那一次没等到回答，后台手里没有密码、不能再建，
+  就把这一步改成「只确认」（CONFIRM_TENANT）：建成了接着做，没建成整个操作作废（VOID）。
+  自助注册的企业不补发临时密码（首个管理员的密码是他自己设的）。
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import os
 import socket
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -41,6 +46,7 @@ from .errors import Conflict, Invalid, NotFound, OpsError, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemRegistry, stamp_of
 
 __all__ = [
+    "Initiator",
     "OpenRequest",
     "OperationSweeper",
     "StepRunner",
@@ -55,6 +61,17 @@ _RETRY = (timedelta(seconds=10), timedelta(minutes=10))
 _REJECT = (timedelta(minutes=5), timedelta(hours=1))
 #: 一次推进最多连做多少步（删除一批算一步）：别让一个大租户占住实例
 _MAX_STEPS_PER_ADVANCE = 50
+#: 自助注册建企业没等到回答时，过多久再去确认：用户中心建企业是一个事务，远比调用超时短；
+#: 等它做完再问，免得它还没提交就被判成「没建成」
+_CONFIRM_AFTER = timedelta(minutes=3)
+
+
+class Initiator(StrEnum):
+    """谁发起的操作。"""
+
+    OPERATOR = "OPERATOR"
+    #: 自助注册：没有运营人员（requested_by 为空）
+    SIGNUP = "SIGNUP"
 
 
 def backoff(attempts: int, *, rejected: bool) -> timedelta:
@@ -66,7 +83,8 @@ def backoff(attempts: int, *, rejected: bool) -> timedelta:
 class OpenRequest:
     code: str
     name: str
-    admin: dict[str, str]
+    #: 首个管理员：账号、姓名、邮箱（自助注册时没有邮箱）
+    admin: dict[str, Any]
     max_users: int | None = None
     expires_at: datetime | None = None
     #: 开通的应用编码
@@ -77,6 +95,15 @@ class OpenRequest:
     #: 装不装技能市场里「默认安装」的技能
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
     install_default_skills: bool = True
+    #: 开通的应用全员可用（自助注册）；否则默认无人，由企业自己配
+    apps_for_everyone: bool = False
+    initiator: Initiator = Initiator.OPERATOR
+    #: 自助注册时注册人自己设的密码：只交给用户中心那一次（不进 admin、操作参数、审计、日志）
+    admin_password: str | None = field(default=None, repr=False)
+
+
+class _Voided(Exception):
+    """自助注册的第一步确认用户中心没建成：整个操作作废。"""
 
 
 class Planner:
@@ -108,6 +135,7 @@ def operation_view(op: TenantOperation, steps: list[OperationStep]) -> dict[str,
         "tenant_code": op.tenant_code,
         "kind": op.kind,
         "status": op.status,
+        "initiator": op.initiator,
         "reason": op.reason,
         "requested_by": op.requested_by_name,
         "created_at": op.created_at.isoformat(),
@@ -164,6 +192,9 @@ class StepRunner:
                 return False
             try:
                 done, result = await self._execute(op, step)
+            except _Voided as exc:
+                await self._void(session, op, step, str(exc))
+                return True
             except CallFailed as exc:
                 step.status = "FAILED"
                 step.attempts += 1
@@ -203,6 +234,22 @@ class StepRunner:
         await session.commit()
         logger.info("租户 %s 的 %s 做完了", op.tenant_code, op.kind)
 
+    async def _void(
+        self, session: AsyncSession, op: TenantOperation, step: OperationStep, why: str
+    ) -> None:
+        now = utcnow()
+        step.status = "FAILED"
+        step.attempts += 1
+        step.rejected = True
+        step.last_error = why
+        op.status = "VOID"
+        op.finished_at = now
+        op.lease_owner = op.lease_until = None
+        if op.audit_uuid is not None:
+            await complete(session, op.audit_uuid, "FAILED")
+        await session.commit()
+        logger.info("租户 %s 的 %s 作废：%s", op.tenant_code, op.kind, why)
+
     async def _execute(
         self, op: TenantOperation, step: OperationStep
     ) -> tuple[bool, dict[str, Any] | None]:
@@ -220,6 +267,15 @@ class StepRunner:
                 out = await call(step.system, "POST", "/tenants", params["create"], stamp=stamp)
                 # ★ 临时密码不留：同步那一次已经交给运营人员；重做出来的不管（要的话补发）
                 return True, {"admin_account": (out or {}).get("admin", {}).get("account")}
+            case "CONFIRM_TENANT":
+                # 自助注册：手里没有密码，不能再建，只问这个租户 uuid 建没建成
+                try:
+                    await call(step.system, "GET", f"/tenants/{t}", stamp=stamp)
+                except CallFailed as exc:
+                    if exc.status == 404:
+                        raise _Voided("用户中心没有建成这个企业：这次自助注册作废") from exc
+                    raise
+                return True, {"confirmed": True}
             case "CREATE":
                 body = (params.get("params") or {}).get(step.system) or {}
                 await call(step.system, "PUT", f"/tenants/{t}", body, stamp=stamp)
@@ -294,14 +350,41 @@ class TenantOps:
     async def list(self, who: Who) -> list[dict[str, Any]]:
         tenants = await self._uc_call("GET", "/tenants", who=who) or []
         running = {o.tenant_uuid: o for o in await self._running()}
+        sources = await self._sources()
         out = []
         for t in tenants:
-            op = running.get(UUID(t["id"]))
-            out.append({**t, "operation": await self._brief(op) if op else None})
+            uuid = UUID(t["id"])
+            op = running.get(uuid)
+            out.append(
+                {
+                    **t,
+                    "source": sources.get(uuid),
+                    "operation": await self._brief(op) if op else None,
+                }
+            )
         return out
 
     async def get(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
         return await self._uc_call("GET", f"/tenants/{tenant_uuid}", who=who)  # type: ignore[no-any-return]
+
+    async def detail(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
+        t = await self.get(tenant_uuid, who)
+        return {**t, "source": (await self._sources(tenant_uuid)).get(tenant_uuid)}
+
+    async def code_taken(self, code: str, who: Who) -> bool:
+        """企业代码有没有被占用：问用户中心，只回答是或否。"""
+        out = await self._uc_call("GET", f"/tenant-codes/{code}", who=who)
+        return bool((out or {}).get("taken"))
+
+    async def _sources(self, tenant_uuid: UUID | None = None) -> dict[UUID, str]:
+        """租户的来源 = 开通它的那次操作的发起人（OPERATOR | SIGNUP）。不是运营中心开的（系统租户、
+        运营中心之前建的）没有。"""
+        stmt = select(TenantOperation.tenant_uuid, TenantOperation.initiator).where(
+            TenantOperation.kind == "OPEN", TenantOperation.status != "VOID"
+        )
+        if tenant_uuid is not None:
+            stmt = stmt.where(TenantOperation.tenant_uuid == tenant_uuid)
+        return {t: i for t, i in (await self.session.execute(stmt)).all()}
 
     async def operations(self, tenant_uuid: UUID) -> list[dict[str, Any]]:
         ops = list(
@@ -345,31 +428,51 @@ class TenantOps:
             "max_users": req.max_users,
             "expires_at": req.expires_at.isoformat() if req.expires_at else None,
             "apps": req.apps,
+            "apps_for_everyone": req.apps_for_everyone,
         }
         params = {"create": create, "params": self._create_params(req)}
-        op, steps = await self._start(tenant_uuid, create["code"], "OPEN", by, params, None)
+        op, steps = await self._start(
+            tenant_uuid, create["code"], "OPEN", by, params, None, initiator=req.initiator
+        )
         first = steps[0]
         stamp = stamp_of(
             by.operator_uuid, by.name, operation=op.operation_uuid, idempotency_key=first.step_uuid
         )
+        # ★ 注册人的密码只在这一次调用里：不进操作的参数（params）、审计和日志
+        payload = create
+        if req.admin_password is not None:
+            payload = {**create, "admin": {**req.admin, "password": req.admin_password}}
         try:
-            out = await self.client.call(self._uc, "POST", "/tenants", create, stamp=stamp)
+            out = await self.client.call(self._uc, "POST", "/tenants", payload, stamp=stamp)
         except CallFailed as exc:
             if not exc.retryable:
                 # 用户中心明确拒绝（企业代码重复、格式不对……）：这次开通作废，什么都没留下
-                raise OpsError("TENANT_REJECTED", exc.message) from exc
+                raise OpsError(
+                    "TENANT_REJECTED",
+                    exc.message,
+                    upstream_code=exc.code,
+                    reason=exc.reason,
+                    field=exc.details.get("field"),
+                ) from exc
             first.status = "FAILED"
             first.attempts = 1
             first.last_error = exc.message[:2000]
-            first.next_attempt_at = utcnow() + backoff(1, rejected=False)
+            if req.admin_password is not None:
+                # 没等到回答：后台手里没有密码，不能再建 —— 过一会儿只确认建没建成
+                first.action = "CONFIRM_TENANT"
+                first.next_attempt_at = utcnow() + _CONFIRM_AFTER
+                message = "正在确认企业有没有建好"
+            else:
+                first.next_attempt_at = utcnow() + backoff(1, rejected=False)
+                message = (
+                    "用户中心暂时连不上，后台会接着建；建好后用「补发临时密码」拿首个管理员的密码"
+                )
             return {
                 "operation": operation_view(op, steps),
                 "tenant": None,
                 "admin": None,
                 "temp_password": None,
-                "message": (
-                    "用户中心暂时连不上，后台会接着建；建好后用「补发临时密码」拿首个管理员的密码"
-                ),
+                "message": message,
             }
         first.status = "DONE"
         first.attempts = 1
@@ -474,6 +577,8 @@ class TenantOps:
         by: Who,
         params: dict[str, Any],
         reason: str | None,
+        *,
+        initiator: Initiator = Initiator.OPERATOR,
     ) -> tuple[TenantOperation, list[OperationStep]]:
         if await self.session.scalar(
             select(TenantOperation.id).where(
@@ -496,6 +601,7 @@ class TenantOps:
             tenant_code=code,
             kind=kind,
             status="RUNNING",
+            initiator=initiator,
             reason=reason,
             params=params or None,
             requested_by=by.operator_uuid,
@@ -563,6 +669,11 @@ class TenantOps:
         return out  # type: ignore[no-any-return]
 
     async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> dict[str, Any]:
+        if (await self._sources(tenant_uuid)).get(tenant_uuid) == Initiator.SIGNUP:
+            # 补发会替掉他自己设的密码，还会让运营人员拿到这个企业的管理员（用户中心也会拒绝）
+            raise Conflict(
+                "SIGNUP_TENANT", "自助注册的企业不补发临时密码：首个管理员的密码是他自己设的"
+            )
         out = await self._uc_call("POST", f"/tenants/{tenant_uuid}/admin-password", who=by)
         # ★ 临时密码只在响应里：审计只记做了这件事
         record(
@@ -596,6 +707,7 @@ def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] 
                 "max_users": create.get("max_users"),
                 "expires_at": create.get("expires_at"),
                 "apps": create.get("apps"),
+                "apps_for_everyone": create.get("apps_for_everyone"),
             }
         )
     if params.get("params"):

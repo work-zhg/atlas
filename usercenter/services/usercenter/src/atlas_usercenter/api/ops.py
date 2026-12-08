@@ -1,7 +1,8 @@
 """运营接口 /ops/v1（c4-model/opscenter/code-gateway.html 的 UserCenterOpsApi）：只给运营中心。
 
     租户目录   列、按 uuid 幂等建（含根部门、首个管理员、开通的应用）、改名字 / 名额 / 到期、
-              挡住 / 放开入口、删除（只删已停用的）、补发首个管理员的临时密码、列已过期的
+              挡住 / 放开入口、删除（只删已停用的）、补发首个管理员的临时密码、列已过期的、
+              问企业代码有没有被占用（自助注册填表时用，只回答是或否）
     应用目录   接入应用、凭据、启停；操作码、菜单、数据编码、应用内置角色；给租户开通应用
 
 ★ 只认运营中心：每个请求核对签名和时间窗（deps.current_ops）；网关不转发 /ops/*。
@@ -18,14 +19,14 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..app.service import AppService
 from ..common import iso
 from ..db.models import Tenant
 from ..db.tenancy import platform_scope, set_catalog
-from ..tenant.service import TenantService, tenant_usable
+from ..tenant.service import TenantService, find_by_code, tenant_usable
 from .apps import IdsBody, RoleCreate, RoleUpdate
 from .deps import OpsDep, SessionDep, SettingsDep
 from .views import app_view, data_type_view, menu_view, op_view, role_view
@@ -48,7 +49,10 @@ CatalogDep = Annotated[AsyncSession, Depends(_catalog)]
 class AdminIn(BaseModel):
     account: str
     name: str
-    email: str
+    #: 运营开通必填；自助注册（带了 password）可以不填
+    email: str | None = None
+    #: 自助注册时注册人自己设的密码：用它，不生成临时密码，登录不要求改密。不进审计、不写日志
+    password: SecretStr | None = None
 
 
 class TenantCreate(BaseModel):
@@ -61,6 +65,8 @@ class TenantCreate(BaseModel):
     expires_at: datetime | None = None
     #: 开通的应用编码
     apps: list[str] = []
+    #: 开通的应用全员可用（自助注册）；不给 = 默认无人，由租户自己配范围
+    apps_for_everyone: bool = False
 
 
 class TenantUpdate(BaseModel):
@@ -94,6 +100,8 @@ class AppUpdate(BaseModel):
     icon: str | None = None
     home_url: str | None = None
     system_only: bool | None = None
+    #: 租户管理员角色：本应用的一个内置角色，给租户开通本应用时授给首个管理员；null = 不授
+    tenant_admin_role_id: UUID | None = None
     version: int | None = None
 
 
@@ -178,24 +186,40 @@ async def create_tenant(
     """建租户、根部门与首个租户超级管理员，开通应用。临时密码只在响应里出现。
 
     已经建过（同一个 uuid 重做）→ 200；首个管理员还没登录过就重发临时密码，登录过为 null。
+    带了首个管理员的密码（自助注册）→ 用它，临时密码为 null；密码不合规 422。
     """
-    tenant, admin, temp, created = await TenantService(session, actor).create(
+    admin = body.admin.model_dump(exclude={"password"})
+    if body.admin.password is not None:
+        admin["password"] = body.admin.password.get_secret_value()
+    tenant, admin_user, temp, created = await TenantService(session, actor).create(
         uuid=body.uuid,
         code=body.code,
         name=body.name,
-        admin=body.admin.model_dump(),
+        admin=admin,
         max_users=body.max_users,
         expires_at=body.expires_at,
         apps=body.apps,
+        apps_for_everyone=body.apps_for_everyone,
         settings=settings,
     )
     if not created:
         response.status_code = 200
     return {
         "tenant": tenant_view(tenant),
-        "admin": {"id": str(admin.uuid), "account": admin.account, "name": admin.name},
+        "admin": {
+            "id": str(admin_user.uuid),
+            "account": admin_user.account,
+            "name": admin_user.name,
+        },
         "temp_password": temp,
     }
+
+
+@router.get("/tenant-codes/{code}")
+async def tenant_code_taken(code: str, session: SessionDep, _actor: OpsDep) -> dict[str, bool]:
+    """企业代码有没有被占用（自助注册填表时问）。只回答是或否，不带出这个租户的任何信息。"""
+    with platform_scope(session):
+        return {"taken": await find_by_code(session, code) is not None}
 
 
 @router.get("/tenants/{tenant_id}")

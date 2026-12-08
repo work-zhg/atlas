@@ -166,7 +166,7 @@ class User(Keys, Audited, TenantOwned, Base):
     #: 账号、邮箱在**租户内**唯一（不同租户可以同名）
     account: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: 人必填；数字员工没有
+    #: 人一般必填（服务层校验）；数字员工没有。自助注册的首个管理员自己设了密码、没有邮箱
     email: Mapped[str | None] = mapped_column(String(128))
     phone: Mapped[str | None] = mapped_column(String(20))
     #: 人必填；数字员工必须为空
@@ -193,7 +193,6 @@ class User(Keys, Audited, TenantOwned, Base):
     __table_args__ = (
         CheckConstraint("status IN ('active','disabled')", name="status_enum"),
         CheckConstraint("user_type IN ('human','digital')", name="user_type_enum"),
-        CheckConstraint("user_type = 'digital' OR email IS NOT NULL", name="human_email"),
         CheckConstraint("(user_type = 'digital') = (dept_uuid IS NULL)", name="digital_no_dept"),
         CheckConstraint(
             "(user_type = 'digital') = (owner_uuid IS NOT NULL AND source_app_uuid IS NOT NULL)",
@@ -301,6 +300,17 @@ class App(Keys, Audited, Base):
     #: 入口地址：「应用切换」「我的应用」点开去这里。同源路径（/teamflow）或完整 http(s) 地址；
     #: 空 = 不在切换列表里提供入口
     home_url: Mapped[str | None] = mapped_column(String(500))
+    #: 租户管理员角色：这个应用的哪个内置角色给企业管理员用
+    #: （c4-model/opscenter/design-tenant-signup.html）。给租户开通这个应用时授给租户的首个管理员；
+    #: 空 = 不授。★ 和 uc_role.app_uuid 互相引用：外键用 use_alter
+    tenant_admin_role_uuid: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "uc_role.uuid",
+            name="fk_uc_app_tenant_admin_role_uuid",
+            ondelete="SET NULL",
+            use_alter=True,
+        )
+    )
     #: P1：Webhook（还没做）
     webhook_url: Mapped[str | None] = mapped_column(String(500))
     #: Webhook 签名密钥的 KMS 密文（密钥 uc.webhook，调用方 usercenter；c4-model/kms/design-kms.html

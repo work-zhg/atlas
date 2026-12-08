@@ -205,6 +205,14 @@ class AppService:
         if data.get("system_only") is not None and bool(data["system_only"]) != app.system_only:
             changes["system_only"] = [app.system_only, bool(data["system_only"])]
             app.system_only = bool(data["system_only"])
+        if "tenant_admin_role_id" in data:
+            role_uuid = await self._check_admin_role(app, data["tenant_admin_role_id"])
+            if role_uuid != app.tenant_admin_role_uuid:
+                changes["tenant_admin_role"] = [
+                    str(app.tenant_admin_role_uuid) if app.tenant_admin_role_uuid else None,
+                    str(role_uuid) if role_uuid else None,
+                ]
+                app.tenant_admin_role_uuid = role_uuid
         if changes:
             app.version += 1
             app.updated_by = self.actor.user_uuid
@@ -213,6 +221,26 @@ class AppService:
             )
         await self.session.flush()
         return app
+
+    async def _check_admin_role(self, app: App, role_uuid: UUID | None) -> UUID | None:
+        """租户管理员角色只能是这个应用自己的内置角色（所有租户共用的那一级）。
+
+        ★ 只影响以后：改了不会收回、也不会补授已经开通的租户里的授权。
+        """
+        if role_uuid is None:
+            return None
+        ok = await self.session.scalar(
+            select(Role.uuid).where(
+                Role.uuid == role_uuid, Role.app_uuid == app.uuid, Role.tenant_uuid.is_(None)
+            )
+        )
+        if ok is None:
+            raise Invalid(
+                "ROLE_NOT_FOUND",
+                "租户管理员角色要是这个应用的内置角色",
+                field="tenant_admin_role_id",
+            )
+        return role_uuid
 
     async def set_status(self, uuid: UUID, active: bool) -> App:
         app = await self.get(uuid)

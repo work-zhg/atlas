@@ -5,7 +5,7 @@
  * 开通：第一步（用户中心建租户和首个管理员）同步做完，临时密码只显示这一次；设份额、装默认技能后台接着做。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Segmented, Table, Tooltip } from "antd";
+import { Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Segmented, Table, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -16,20 +16,18 @@ import {
   OBSERVER_TIP,
   OnceBox,
   PageHead,
-  QUOTA_LABEL,
   Seats,
-  SystemIcon,
   TenantIcon,
   TenantTags,
   daysLeft,
-  quotaText,
 } from "@/components/common";
 import { Icon } from "@/components/Icon";
+import { QuotaEditor } from "@/components/quota";
 import { useTenantActions } from "@/components/tenantActions";
 import { UC, api, sys } from "@/lib/api";
-import { GB } from "@/lib/format";
+import { GB, SOURCE_LABEL } from "@/lib/format";
 import { TENANT_MODULE, useAccess, useSystems, withCapability } from "@/lib/session";
-import type { AppInfo, OpenResult, Quota, Quotas, SystemInfo, Tenant } from "@/lib/types";
+import type { AppInfo, OpenResult, Quotas, Tenant } from "@/lib/types";
 
 type Filter = "all" | "active" | "expiring" | "suspended" | "closed";
 
@@ -114,6 +112,11 @@ export default function TenantsPage() {
                 <TenantTags tenant={t} />
               </div>
             ),
+          },
+          {
+            title: "来源",
+            render: (_, t) =>
+              t.source === "SIGNUP" ? <Tag color="purple">自助注册</Tag> : <span className="ops-muted ops-nw">{t.source ? SOURCE_LABEL[t.source] : "—"}</span>,
           },
           { title: "人数 / 名额", render: (_, t) => <Seats tenant={t} /> },
           { title: "到期", render: (_, t) => <Expiry tenant={t} /> },
@@ -346,51 +349,5 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
         </Form.Item>
       </Form>
     </Modal>
-  );
-}
-
-function QuotaEditor({
-  system,
-  defaults,
-  value,
-  onChange,
-}: {
-  system: SystemInfo;
-  defaults: Quota | undefined;
-  value: Record<string, number | null> | undefined;
-  onChange: (q: Record<string, number | null> | undefined) => void;
-}) {
-  const fields = Object.keys(defaults ?? {});
-  return (
-    <div className="ops-quota-row">
-      <SystemIcon code={system.code} size={24} />
-      <b style={{ width: 72 }}>{system.name}</b>
-      <Segmented
-        size="small"
-        value={value ? "own" : "default"}
-        onChange={(v) => onChange(v === "default" ? undefined : Object.fromEntries(fields.map((f) => [f, null])))}
-        options={[
-          { value: "default", label: "用默认" },
-          { value: "own", label: "单独定" },
-        ]}
-      />
-      {value ? (
-        fields.map((f) => (
-          <InputNumber
-            key={f}
-            size="small"
-            min={0}
-            placeholder="不限"
-            value={value[f] ?? null}
-            addonBefore={QUOTA_LABEL[f] ?? f}
-            addonAfter={f === "storage_bytes" ? "GB" : undefined}
-            onChange={(n) => onChange({ ...value, [f]: n as number | null })}
-            style={{ width: f === "storage_bytes" ? 190 : 180 }}
-          />
-        ))
-      ) : (
-        <span className="ops-sub">{fields.map((f) => `${QUOTA_LABEL[f] ?? f} ${quotaText(f, defaults?.[f as keyof Quota])}`).join(" · ")}</span>
-      )}
-    </div>
   );
 }

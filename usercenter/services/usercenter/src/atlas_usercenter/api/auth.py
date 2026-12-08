@@ -285,6 +285,12 @@ async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep
             "code": principal.tenant.code,
             "name": principal.tenant.name,
         },
+        **_password_policy(settings),
+    }
+
+
+def _password_policy(settings: Any) -> dict[str, Any]:
+    return {
         "password_policy": policy_text(settings),
         #: 与 password_policy 同一份规则的结构化形式：前端逐条打勾用
         "password_rules": {
@@ -294,6 +300,12 @@ async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep
             "need_symbol": settings.password_need_symbol,
         },
     }
+
+
+@router.get("/auth/password-policy")
+async def password_policy(settings: SettingsDep) -> dict[str, Any]:
+    """密码规则（不用登录）：自助注册页按它逐条打勾，和登录后改密是同一份。"""
+    return _password_policy(settings)
 
 
 @router.post("/auth/password")

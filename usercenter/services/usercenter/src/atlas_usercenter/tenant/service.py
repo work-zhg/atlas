@@ -3,6 +3,9 @@
 · 所有租户一律平等，没有平台租户；租户的开通、停用、删除只有运营中心能做（经 api/ops.py）
 · 建租户 = 同一事务内建租户、根部门、首个租户超级管理员（临时密码只返回这一次）；
   按运营中心先生成的租户 uuid 幂等：重做时首个管理员还没登录过，就重发临时密码（旧的作废）
+· 自助注册（c4-model/opscenter/design-tenant-signup.html）：建租户时带上首个管理员自己设的密码，
+  就用它、不生成临时密码、登录不要求改密；这样的首个管理员不能再补发临时密码
+· 给租户开通应用时，把应用登记的「租户管理员角色」授给首个管理员（他还在、没停用的话）
 · 运营中心只碰租户本身（名字、状态、名额、到期、开通的应用），看不到租户里的人员与授权；
   进租户只为建根部门和首个管理员、删除时清掉全部数据
 """
@@ -146,13 +149,19 @@ class TenantService:
         max_users: int | None = None,
         expires_at: datetime | None = None,
         apps: list[str] | None = None,
+        apps_for_everyone: bool = False,
         settings: Any,
     ) -> tuple[Tenant, User, str | None, bool]:
         """建租户 + 根部门 + 首个租户超级管理员，开通应用。→ (租户, 管理员, 临时密码, 是否新建)。
 
+        admin 带了 password（自助注册）：首个管理员用这个密码，不合规拒绝，临时密码为空。
+        apps_for_everyone：开通的应用全员可用（不给 = 默认无人，由租户自己配范围）。
+
         ★ 按 uuid 幂等（运营中心超时后会用同一个 uuid 重做）：已经建过就只补开通应用；首个管理员
-          还没登录过就重发临时密码（上一次的可能没送到运营人员手里），登录过就不再给。
+          还没登录过就重发临时密码（上一次的可能没送到运营人员手里），登录过或密码是他自己设的就不再给。
         """
+        password = admin.get("password")
+        scope_all = True if apps_for_everyone else None
         code = (code or "").strip().lower()
         with platform_scope(self.session):
             existing = (
@@ -161,7 +170,10 @@ class TenantService:
         if existing is not None:
             if existing.code != code:
                 raise Conflict("TENANT_UUID_CONFLICT", "这个租户 uuid 已被别的企业代码使用")
-            await self._enable_apps(existing, apps or [])
+            await self._enable_apps(existing, apps or [], scope_all=scope_all)
+            if password:
+                # 自助注册的重做：密码是注册人自己设的，不能拿临时密码替掉
+                return existing, await self._admin(existing, settings), None, False
             admin_user, temp = await self._reissue(existing, settings, strict=False)
             return existing, admin_user, temp, False
 
@@ -196,14 +208,18 @@ class TenantService:
         with tenant_scope(self.session, tenant.uuid):
             org = OrgService(self.session, self.actor)
             root = await org.create_root(tenant.name)
-            user, temp = await UserService(self.session, self.actor, settings).create(
-                {
-                    "name": admin.get("name"),
-                    "account": admin.get("account"),
-                    "email": admin.get("email"),
-                    "dept_uuid": root.uuid,
-                }
-            )
+            users = UserService(self.session, self.actor, settings)
+            profile = {
+                "name": admin.get("name"),
+                "account": admin.get("account"),
+                "email": admin.get("email"),
+                "dept_uuid": root.uuid,
+            }
+            temp: str | None = None
+            if password:
+                user = await users.create_with_password(profile, password)
+            else:
+                user, temp = await users.create(profile)
             role_uuid = (
                 await self.session.execute(
                     select(Role.uuid).where(
@@ -227,7 +243,7 @@ class TenantService:
             )
             await self.session.flush()
         tenant.admin_uuid = user.uuid
-        await self._enable_apps(tenant, apps or [])
+        await self._enable_apps(tenant, apps or [], scope_all=scope_all)
         await self.session.flush()
         return tenant, user, temp, True
 
@@ -289,18 +305,27 @@ class TenantService:
         assert temp is not None
         return user, temp
 
-    async def _reissue(self, t: Tenant, settings: Any, *, strict: bool) -> tuple[User, str | None]:
+    async def _admin(self, t: Tenant, settings: Any) -> User:
         from ..user.service import UserService
 
         if t.admin_uuid is None:
             raise Conflict("ADMIN_UNKNOWN", "这个租户不是运营中心建的，没有记首个管理员")
         with tenant_scope(self.session, t.uuid):
+            return await UserService(self.session, self.actor, settings).get(t.admin_uuid)
+
+    async def _reissue(self, t: Tenant, settings: Any, *, strict: bool) -> tuple[User, str | None]:
+        from ..user.service import UserService
+
+        user = await self._admin(t, settings)
+        # ★ 激活了 = 密码已经是他自己的（改过临时密码，或自助注册时自己设的）：补发会替掉它
+        if user.last_login_at is not None or user.activated_at is not None:
+            if strict:
+                raise Conflict(
+                    "ADMIN_ACTIVATED", "首个管理员已经登录过或自己设了密码，不能再补发临时密码"
+                )
+            return user, None
+        with tenant_scope(self.session, t.uuid):
             svc = UserService(self.session, self.actor, settings)
-            user = await svc.get(t.admin_uuid)
-            if user.last_login_at is not None:
-                if strict:
-                    raise Conflict("ADMIN_ACTIVATED", "首个管理员已经登录过，不能再补发临时密码")
-                return user, None
             _user, temp, _expires = await svc.reset_password(user.uuid)
         return user, temp
 
@@ -386,7 +411,9 @@ class TenantService:
             raise NotFound("APP_NOT_FOUND", "应用不存在")
         await self._switch_app(t, app, enabled, scope_all=scope_all)
 
-    async def _enable_apps(self, t: Tenant, codes: list[str]) -> None:
+    async def _enable_apps(
+        self, t: Tenant, codes: list[str], *, scope_all: bool | None = None
+    ) -> None:
         for code in dict.fromkeys(c.strip() for c in codes if c and c.strip()):
             app = (
                 await self.session.execute(
@@ -395,7 +422,7 @@ class TenantService:
             ).scalar_one_or_none()
             if app is None:
                 raise Invalid("APP_NOT_FOUND", f"应用 {code} 不存在", field="apps")
-            await self._switch_app(t, app, True)
+            await self._switch_app(t, app, True, scope_all=scope_all)
 
     async def _switch_app(
         self, t: Tenant, app: App, enabled: bool, *, scope_all: bool | None = None
@@ -414,6 +441,8 @@ class TenantService:
             if enabled and scope_all is not None and row is not None:
                 row.scope_all = scope_all
             await self.session.flush()
+            if enabled:
+                await self._grant_admin_role(t, app)
         if not enabled:
             await self._revoke_tokens(t.uuid, app.uuid)
         record(
@@ -423,6 +452,42 @@ class TenantService:
             "tenant",
             t.uuid,
             f"{t.name} · {app.name}",
+        )
+        await self.session.flush()
+
+    async def _grant_admin_role(self, t: Tenant, app: App) -> None:
+        """把应用登记的租户管理员角色授给租户的首个管理员（在租户范围里调）。
+
+        运营开通、自助注册、以后给租户新开通应用都走这里，两条路开出来的首个管理员一样。应用没登记、
+        首个管理员已经不在或停用了，就不授；已经授过不重复授。
+        """
+        if app.tenant_admin_role_uuid is None or t.admin_uuid is None:
+            return
+        admin = (
+            await self.session.execute(select(User).where(User.uuid == t.admin_uuid))
+        ).scalar_one_or_none()
+        if admin is None or admin.status != "active":
+            return
+        role_uuid = app.tenant_admin_role_uuid
+        if await self.session.scalar(
+            select(Grant.id).where(
+                Grant.kind == "role", Grant.role_uuid == role_uuid, Grant.user_uuid == admin.uuid
+            )
+        ):
+            return
+        role_name = await self.session.scalar(select(Role.name).where(Role.uuid == role_uuid))
+        self.session.add(
+            Grant(kind="role", role_uuid=role_uuid, subject_type="user", user_uuid=admin.uuid)
+        )
+        record(
+            self.session,
+            self.actor,
+            "grant.add_role",
+            "role",
+            role_uuid,
+            role_name or "",
+            subjects=[admin.name],
+            tenant_admin_role=True,
         )
         await self.session.flush()
 

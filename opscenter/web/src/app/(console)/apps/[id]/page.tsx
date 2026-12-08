@@ -3,6 +3,7 @@
 /**
  * 一个应用的目录：基本信息与凭据、操作码、菜单、数据编码、应用内置角色（所有企业共用）。
  * 产品自带的应用：目录随版本发布，这里只能查看（可以加内置角色）。企业自定义的角色不在这里，也看不到。
+ * 企业管理员角色：内置角色里登记一个，给企业开通这个应用时授给企业的首个管理员（运营开通、自助注册一样）。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from "antd";
@@ -129,7 +130,7 @@ export default function AppPage() {
           { key: "ops", label: `操作码 ${app.operations ?? 0}`, children: <Operations appId={id} editable={editable} builtin={app.is_builtin} /> },
           { key: "menus", label: `菜单 ${app.menus ?? 0}`, children: <Menus appId={id} editable={editable} builtin={app.is_builtin} /> },
           { key: "data", label: `数据编码 ${app.data_types ?? 0}`, children: <DataTypes appId={id} editable={editable} builtin={app.is_builtin} /> },
-          { key: "roles", label: `内置角色 ${app.roles ?? 0}`, children: <Roles appId={id} admin={admin} /> },
+          { key: "roles", label: `内置角色 ${app.roles ?? 0}`, children: <Roles app={app} admin={admin} /> },
         ]}
       />
       {edit && (
@@ -572,7 +573,8 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
 
 // ───────────────────────────── 内置角色：左边列表，右边勾操作码 / 菜单
 
-function Roles({ appId, admin }: { appId: string; admin: boolean }) {
+function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
+  const appId = app.id;
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-roles", appId];
@@ -618,6 +620,11 @@ function Roles({ appId, admin }: { appId: string; admin: boolean }) {
                   <b>{r.name}</b>
                   <div className="ops-sub ops-mono">{r.code}</div>
                 </div>
+                {r.id === app.tenant_admin_role_id && (
+                  <Tag color="gold" title="给企业开通这个应用时授给企业的首个管理员">
+                    企业管理员
+                  </Tag>
+                )}
                 {r.shared && (
                   <Tag color="processing" title="开通应用时自动授给企业里的所有人">
                     全员
@@ -631,7 +638,30 @@ function Roles({ appId, admin }: { appId: string; admin: boolean }) {
             内置角色所有企业共用，企业里改不了（可以复制成自己的再改）
           </div>
         </div>
-        {role ? <RoleDetail key={role.id} appId={appId} role={role} editable={admin && !role.is_builtin} onEdit={() => setEdit(role)} onRemove={() => void remove(role)} /> : <Card><Empty description="选一个角色" /></Card>}
+        {role ? (
+          <RoleDetail
+            key={role.id}
+            appId={appId}
+            role={role}
+            editable={admin && !role.is_builtin}
+            onEdit={() => setEdit(role)}
+            onRemove={() => void remove(role)}
+            adminRole={role.id === app.tenant_admin_role_id}
+            // 产品自带的应用改不了目录（登记企业管理员角色也是改应用）
+            canMark={admin && !app.is_builtin}
+            onMark={(on) =>
+              void act(
+                () => uc.patch(`/apps/${appId}`, { tenant_admin_role_id: on ? role.id : null }),
+                on ? "已设为企业管理员角色：以后给企业开通这个应用时授给首个管理员" : "已取消企业管理员角色",
+                [["app", appId], ["apps"]],
+              )
+            }
+          />
+        ) : (
+          <Card>
+            <Empty description="选一个角色" />
+          </Card>
+        )}
       </div>
       {edit && (
         <FormModal
@@ -654,7 +684,26 @@ function Roles({ appId, admin }: { appId: string; admin: boolean }) {
   );
 }
 
-function RoleDetail({ appId, role, editable, onEdit, onRemove }: { appId: string; role: RoleInfo; editable: boolean; onEdit: () => void; onRemove: () => void }) {
+function RoleDetail({
+  appId,
+  role,
+  editable,
+  onEdit,
+  onRemove,
+  adminRole,
+  canMark,
+  onMark,
+}: {
+  appId: string;
+  role: RoleInfo;
+  editable: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+  /** 这个应用登记的企业管理员角色 */
+  adminRole: boolean;
+  canMark: boolean;
+  onMark: (on: boolean) => void;
+}) {
   const act = useAct();
   const detail = useQuery({ queryKey: ["role", role.id], queryFn: () => uc.get<RoleInfo>(`/roles/${role.id}`) });
   const ops = useQuery({ queryKey: ["app-ops", appId], queryFn: () => uc.get<OpInfo[]>(`/apps/${appId}/operations`) });
@@ -688,6 +737,7 @@ function RoleDetail({ appId, role, editable, onEdit, onRemove }: { appId: string
           <div className="ops-row">
             {role.name}
             {role.is_builtin && <Tag>产品自带</Tag>}
+            {adminRole && <Tag color="gold">开通时授给企业管理员</Tag>}
             {role.shared && <Tag color="processing">开通后授给全员</Tag>}
           </div>
           <div className="ops-sub" style={{ fontWeight: 400 }}>
@@ -696,16 +746,25 @@ function RoleDetail({ appId, role, editable, onEdit, onRemove }: { appId: string
         </div>
       }
       extra={
-        editable && (
-          <Space size={0}>
-            <Button type="link" size="small" onClick={onEdit}>
-              编辑
-            </Button>
-            <Button type="link" size="small" danger onClick={onRemove}>
-              删除
-            </Button>
-          </Space>
-        )
+        <Space size={0}>
+          {canMark && (
+            <Tooltip title="给企业开通这个应用时，把这个角色授给企业的首个管理员。只影响以后开通的，已经开通的企业不补授">
+              <Button type="link" size="small" onClick={() => onMark(!adminRole)}>
+                {adminRole ? "取消企业管理员角色" : "设为企业管理员角色"}
+              </Button>
+            </Tooltip>
+          )}
+          {editable && (
+            <>
+              <Button type="link" size="small" onClick={onEdit}>
+                编辑
+              </Button>
+              <Button type="link" size="small" danger onClick={onRemove}>
+                删除
+              </Button>
+            </>
+          )}
+        </Space>
       }
       styles={{ body: { paddingTop: 0 } }}
     >

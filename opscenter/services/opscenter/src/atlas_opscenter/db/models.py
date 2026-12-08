@@ -1,7 +1,7 @@
 """运营库的表（c4-model/opscenter/code-accounts.html、code-tenants.html 的表结构）。
 
-只存运营中心自己的东西：运营审计、租户操作的进度。运营人员的账号、角色、授权都在用户中心。租户名单、应用目录、份额、
-系统参数都留在用它们的系统里，这里不存一份。
+只存运营中心自己的东西：运营审计、租户操作的进度、自助注册的设置与记录（code-signup.html）。运营人员的账号、
+角色、授权都在用户中心。租户名单、应用目录、份额、系统参数都留在用它们的系统里，这里不存一份。
 
 ★ 主键约定：id 自增，只在库内用；xxx_uuid 是逻辑主键，引用和接口都用它。不建外键，引用由代码维护。
 ★ 时间一律 UTC。
@@ -22,6 +22,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -32,6 +33,9 @@ __all__ = [
     "AuditEntry",
     "Base",
     "OperationStep",
+    "SignupCounter",
+    "SignupRecord",
+    "SignupSettingsRow",
     "TenantOperation",
 ]
 
@@ -104,8 +108,12 @@ class TenantOperation(Base):
     tenant_code: Mapped[str] = mapped_column(String(32), nullable=False)
     #: OPEN | SUSPEND | RESUME | CLOSE | BACKFILL
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: RUNNING | DONE
+    #: RUNNING | DONE | VOID（作废：自助注册的第一步确认用户中心没建成）
     status: Mapped[str] = mapped_column(String(16), default="RUNNING", nullable=False)
+    #: 谁发起的：OPERATOR（运营人员）| SIGNUP（自助注册，requested_by 为空）
+    initiator: Mapped[str] = mapped_column(
+        String(16), default="OPERATOR", server_default="OPERATOR", nullable=False
+    )
     reason: Mapped[str | None] = mapped_column(String(200))
     #: 步骤要用的参数（开通：建租户的请求、各系统的创建参数；补建：哪个系统）。不含任何密码
     params: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
@@ -120,7 +128,8 @@ class TenantOperation(Base):
 
     __table_args__ = (
         CheckConstraint("kind IN ('OPEN','SUSPEND','RESUME','CLOSE','BACKFILL')", name="kind_enum"),
-        CheckConstraint("status IN ('RUNNING','DONE')", name="status_enum"),
+        CheckConstraint("status IN ('RUNNING','DONE','VOID')", name="status_enum"),
+        CheckConstraint("initiator IN ('OPERATOR','SIGNUP')", name="initiator_enum"),
         Index(
             "uq_ops_tenant_operation_running",
             "tenant_uuid",
@@ -144,7 +153,8 @@ class OperationStep(Base):
     operation_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     system: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: CREATE_TENANT | BLOCK | UNBLOCK | DELETE_TENANT（用户中心）；CREATE | DELETE（各系统）。
+    #: CREATE_TENANT | CONFIRM_TENANT（自助注册：只确认建没建成）| BLOCK | UNBLOCK | DELETE_TENANT
+    #: （用户中心）；CREATE | DELETE（各系统）。
     #: 升级前排的还可能是 SET_QUOTA | INSTALL_SKILLS | SUSPEND | RESUME | PURGE（照新契约做完）
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     #: PENDING | DONE | FAILED
@@ -160,4 +170,76 @@ class OperationStep(Base):
     __table_args__ = (
         CheckConstraint("status IN ('PENDING','DONE','FAILED')", name="status_enum"),
         Index("ix_ops_operation_step_due", "status", "next_attempt_at"),
+    )
+
+
+# ───────────────────────────── 自助注册（c4-model/opscenter/code-signup.html）
+
+
+class SignupSettingsRow(Base):
+    """注册设置：全平台只有一行（迁移时建好，默认关）。保存时按 version CAS。"""
+
+    __tablename__ = "ops_signup_settings"
+
+    id: Mapped[int] = _id()
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: 注册方案：应用、是否全员可用、名额、有效期、各系统份额、是否装默认技能
+    plan: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    #: 限频和每天封顶
+    limits: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    #: 运营人员加的保留企业代码（内置的写在代码里）
+    reserved_codes: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
+    terms_url: Mapped[str | None] = mapped_column(String(512))
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    updated_by: Mapped[UUID | None] = mapped_column(UUIDType)
+    updated_by_name: Mapped[str | None] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class SignupRecord(Base):
+    """一次自助注册：注册了哪个企业、从哪个 IP、对应哪次开通操作。
+
+    ★ 状态不存，按开通操作算（作废 / 开通中 / 可以进入 / 已完成）。没有密码列；回执只存 SHA-256。
+    ★ 用户中心拒绝（企业代码被占用、密码不合规……）时不留记录。
+    """
+
+    __tablename__ = "ops_signup_record"
+
+    id: Mapped[int] = _id()
+    signup_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid4)
+    #: 开通时运营中心先生成的租户 uuid
+    tenant_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 企业代码、企业名快照
+    tenant_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    tenant_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: 首个管理员的账号
+    admin_account: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 这次开通的操作（ops_tenant_operation）；状态按它算
+    operation_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    #: 来源 IP（网关写的 X-Forwarded-For 第一段）
+    ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    #: 回执的 SHA-256：原文只交给提交的那个页面一次
+    receipt_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("ix_ops_signup_record_created", "created_at"),
+        Index("ix_ops_signup_record_ip", "ip", "created_at"),
+    )
+
+
+class SignupCounter(Base):
+    """限频计数：同一 IP、同一种、同一个时间窗一行，upsert 加一。超过一天的由清理任务删。"""
+
+    __tablename__ = "ops_signup_counter"
+
+    id: Mapped[int] = _id()
+    ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    #: CHECK_CODE（查企业代码，按分钟）| SUBMIT（提交，按小时）
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    window_start: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("ip", "kind", "window_start", name="uk_ops_signup_counter_window"),
     )

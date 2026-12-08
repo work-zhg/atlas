@@ -3,14 +3,15 @@
  *
  * ★ 企业代码：和网页登录页一样，部署里只有一家企业时不用填（只显示企业名），多家时要填，预填上次的。
  *   换了服务器地址（输完）重新判断一次。
+ * ★ 服务器开了自助注册时，底部给出网页注册的链接（App 里不做注册）。
  */
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button, Icon } from "@/components/ui";
-import { fetchTenantRequired, type TenantRequired, useSession } from "@/lib/session";
+import { fetchSignupOpen, fetchTenantRequired, signupPage, type TenantRequired, useSession } from "@/lib/session";
 import { C, F, R } from "@/theme";
 
 export function Login() {
@@ -22,12 +23,15 @@ export function Login() {
   const [password, setPassword] = useState("");
   /** 要不要填企业代码；null = 还不知道（连不上时带上次的企业代码提交，由用户中心判断） */
   const [need, setNeed] = useState<TenantRequired | null>(null);
+  const [signupOpen, setSignupOpen] = useState(false);
   const [showServer, setShowServer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const checkTenant = (target: string) => {
-    if (target.trim()) void fetchTenantRequired(target).then(setNeed);
+    if (!target.trim()) return;
+    void fetchTenantRequired(target).then(setNeed);
+    void fetchSignupOpen(target).then(setSignupOpen);
   };
   // 打开登录页时按记住的服务器判断一次；之后改了地址在输完时再判断
   useEffect(() => checkTenant(session.server), [session.server]);
@@ -108,6 +112,13 @@ export function Login() {
         <Button kind="primary" style={{ marginTop: 20 }} loading={busy} disabled={!account.trim() || !password || !server.trim() || (needTenant && !tenant.trim())} onPress={() => void submit()}>
           登录
         </Button>
+        {signupOpen ? (
+          <Pressable style={s.signupRow} onPress={() => void Linking.openURL(signupPage(server))} hitSlop={8}>
+            <Text style={s.signupText}>
+              还没有企业？<Text style={s.change}>在网页上注册</Text>
+            </Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -126,4 +137,6 @@ const s = StyleSheet.create({
   serverText: { flex: 1, fontSize: F.sm, color: C.ink3 },
   change: { fontSize: F.sm, color: C.primary, fontWeight: "600" },
   error: { color: C.danger, fontSize: F.sm, marginTop: 14, lineHeight: 20 },
+  signupRow: { alignItems: "center", marginTop: 18 },
+  signupText: { fontSize: F.sm, color: C.ink3 },
 });

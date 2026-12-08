@@ -48,6 +48,8 @@ export const PLATFORMS: Platform[] = [
     icon: "building",
     items: [
       { href: "/tenants", icon: "building", label: "租户", match: under("/tenants"), visible: (c) => c.access.read(TENANT_MODULE) },
+      // 自助注册：注册设置、注册记录（归租户模块）
+      { href: "/signup", icon: "userPlus", label: "自助注册", match: under("/signup"), visible: (c) => c.access.read(TENANT_MODULE) },
       // 份额按企业定，和租户放一起；份额存在各系统里，看的是那些系统的模块
       { href: "/capacity", icon: "gauge", label: "份额与容量", match: under("/capacity"), visible: anySystemWith("capacity") },
     ],

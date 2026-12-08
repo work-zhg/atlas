@@ -74,6 +74,8 @@ class Route:
     login: bool = False
     #: 预览站点：路径里带令牌，可以 public，访问日志不记路径
     preview: bool = False
+    #: 匿名接口：给还没有账号的人用（自助注册），可以 public；服务自己限频、只能做一件事
+    anonymous: bool = False
     #: 过渡期保留的旧外部路径（完整前缀，如 /v1/previews/），转到同一个上游路径
     legacy_paths: tuple[str, ...] = ()
 
@@ -253,6 +255,7 @@ def _route(service: str, kind: Kind, raw: dict[str, Any]) -> Route:
         "pending_password_ok",
         "login",
         "preview",
+        "anonymous",
         "legacy_paths",
     }
     extra = set(raw) - allowed
@@ -269,6 +272,7 @@ def _route(service: str, kind: Kind, raw: dict[str, Any]) -> Route:
             pending_password_ok=bool(raw.get("pending_password_ok", False)),
             login=bool(raw.get("login", False)),
             preview=bool(raw.get("preview", False)),
+            anonymous=bool(raw.get("anonymous", False)),
             legacy_paths=tuple(raw.get("legacy_paths") or ()),
         )
     except ValueError as exc:

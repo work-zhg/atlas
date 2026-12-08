@@ -6,7 +6,8 @@
 # 只登记名字、子路径、认证模式、转发档位，不写地址：服务在集群里怎么被找到，由它自己清单里的 Ingress 负责。
 #
 # 认证模式（mode）：auth（默认，后端）验 JWT 并写身份头；passthrough 原样转给用户中心（登录、刷新）；
-#   self_auth 凭据由后面的子网关自己认；public（默认，前端）不验。
+#   self_auth 凭据由后面的子网关自己认；public（默认，前端）不验。后端的 public 只能是预览站点（preview）
+#   或显式标了 anonymous 的匿名接口（自助注册：给还没有账号的人用，服务自己限频）。
 # 转发档位（proxy）：DEFAULT | SSE | WEBSOCKET | UPLOAD | STREAM（见 src/atlas_gateway/templates/proxy/）。
 # 子路径：/ 是整个服务；以 / 结尾是前缀；否则精确；* 占一整段。同一服务里模式或档位不同的部分单独登记。
 #
@@ -86,8 +87,14 @@ services:
   - {name: teamflow-ui, kind: ui}
 
   # ── 运营中心：运营人员是系统租户里的人，统一登录（c4-model/opscenter/design-opscenter.html）。
-  #    名字不能叫 ops：/ops/ 是禁区段
-  - {name: opscenter, kind: api}
+  #    名字不能叫 ops：/ops/ 是禁区段。只有自助注册（统一登录里的注册页调，c4-model/opscenter/
+  #    design-tenant-signup.html）不验 JWT：只能按注册方案开通企业，运营服务自己按 IP 限频、每天封顶
+  - name: opscenter
+    kind: api
+    routes:
+      - {subpath: /}
+      - {subpath: /api/v1/signup, mode: public, anonymous: true}
+      - {subpath: /api/v1/signup/, mode: public, anonymous: true}
   - {name: opscenter-ui, kind: ui}
 
   # ── 密钥管理 KMS（c4-model/kms/design-kms.html）：只登记管理接口。加解密接口（/v1/encrypt、/v1/decrypt、

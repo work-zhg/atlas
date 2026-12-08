@@ -2,7 +2,7 @@
 给新登记的系统补建在 api/systems.py。
 
 ★ 都属于租户模块（OpsTenant）：看要只读；开通、停用、恢复、改、立即重试要读写；关闭（删数据）、
-  补发临时密码要 Owner。
+  补发临时密码要 Owner。自助注册的企业不补发临时密码（source = SIGNUP）。
 
 ★ 租户名单、名字、状态都问用户中心；运营库只存「对租户做过什么、做到哪了」。
 """
@@ -92,7 +92,7 @@ async def get_tenant(
 ) -> dict[str, Any]:
     ops = TenantOps(session, client)
     return {
-        "tenant": await ops.get(tenant_id, p.who),
+        "tenant": await ops.detail(tenant_id, p.who),
         "operations": await ops.operations(tenant_id),
     }
 

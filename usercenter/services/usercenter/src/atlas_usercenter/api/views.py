@@ -73,6 +73,8 @@ def app_view(a: App, **extra: Any) -> dict[str, Any]:
         "is_builtin": a.is_builtin,
         "system_only": a.system_only,
         "home_url": a.home_url,
+        #: 给租户开通本应用时授给首个管理员的内置角色；空 = 不授
+        "tenant_admin_role_id": str(a.tenant_admin_role_uuid) if a.tenant_admin_role_uuid else None,
         "created_at": iso(a.created_at),
         "version": a.version,
         **extra,

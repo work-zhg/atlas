@@ -147,3 +147,61 @@
 .bad {
   color: var(--danger);
 }
+
+/* 登录页底部的「还没有企业？注册新企业」 */
+.signup {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+
+/* 注册页：企业代码能不能用 */
+.codeOk {
+  color: var(--success);
+  font-size: 12.5px;
+}
+
+/* 注册成功卡片 */
+.done {
+  text-align: center;
+}
+
+.doneIcon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.codeBox {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--bg-side);
+}
+
+.codeBig {
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-top: 4px;
+}
+
+.next {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-size: 13px;
+  margin-bottom: 16px;
+}

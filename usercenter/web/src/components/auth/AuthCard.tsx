@@ -35,7 +35,7 @@ export function AuthError({ error }: { error: unknown }) {
   return <Alert type={warn ? "warning" : "error"} showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
 }
 
-function ruleList(r: PasswordRules, old: string | undefined): { label: string; ok: (p: string) => boolean }[] {
+export function ruleList(r: PasswordRules, old: string | undefined): { label: string; ok: (p: string) => boolean }[] {
   return [
     { label: `至少 ${r.min_len} 位`, ok: (p) => p.length >= r.min_len },
     ...(r.need_upper ? [{ label: "含大写字母", ok: (p: string) => /[A-Z]/.test(p) }] : []),

@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["Conflict", "Forbidden", "Invalid", "NotFound", "OpsError", "Unauthorized", "Upstream"]
+__all__ = [
+    "Conflict",
+    "Forbidden",
+    "Invalid",
+    "NotFound",
+    "OpsError",
+    "TooMany",
+    "Unauthorized",
+    "Upstream",
+]
 
 
 class OpsError(Exception):
@@ -35,6 +44,12 @@ class NotFound(OpsError):
 
 class Conflict(OpsError):
     status_code = 409
+
+
+class TooMany(OpsError):
+    """太频繁（自助注册的限频、每天封顶）。details 里带 retry_after（秒）。"""
+
+    status_code = 429
 
 
 class Upstream(OpsError):

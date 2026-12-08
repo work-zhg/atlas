@@ -128,11 +128,17 @@ class OpsSettings(BaseSettings):
     #: 调各系统的超时（秒）。删除一批数据可能要一会儿
     call_timeout_s: float = 60.0
 
+    # ── 自助注册（signup.py）────────────────────────────────────────────
+    #: 「每天封顶」按这个时区的自然日算
+    signup_timezone: str = "Asia/Shanghai"
+
     # ── 后台任务 ──────────────────────────────────────────────────────
     #: 推进租户操作的间隔（秒）
     sweep_interval_s: float = 5.0
     #: 一个实例推进一个操作的租约（秒）：崩了之后别的实例最多等这么久接手
     lease_s: float = 120.0
+    #: 清理自助注册限频计数的间隔（秒）
+    signup_sweep_s: float = 3600.0
 
 
 @lru_cache

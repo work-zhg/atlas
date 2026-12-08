@@ -114,10 +114,20 @@ def check(table: RouteTable, *, cert_root: Path | None = None) -> list[Problem]:
                 p.append(Problem(rw, "WEBSOCKET 只给显式声明的子路径，不能整个服务都升级"))
             if r.kind is Kind.UI and r.mode is not AuthMode.PUBLIC:
                 p.append(Problem(rw, "前端只能是 public"))
-            if r.kind is Kind.API and r.mode is AuthMode.PUBLIC and not r.preview:
-                p.append(Problem(rw, "后端的 public 只能用在预览站点（preview: true）"))
+            if r.kind is Kind.API and r.mode is AuthMode.PUBLIC and not (r.preview or r.anonymous):
+                p.append(
+                    Problem(
+                        rw,
+                        "后端的 public 只能用在预览站点（preview: true）"
+                        "或匿名接口（anonymous: true）",
+                    )
+                )
             if r.preview and r.mode is not AuthMode.PUBLIC:
                 p.append(Problem(rw, "preview 路由要是 public"))
+            if r.anonymous and (r.kind is not Kind.API or r.mode is not AuthMode.PUBLIC):
+                p.append(Problem(rw, "anonymous 只给后端的 public 路由"))
+            if r.anonymous and r.subpath == "/":
+                p.append(Problem(rw, "匿名接口只给显式声明的子路径，不能整个服务都不验登录"))
             if r.login and r.mode is not AuthMode.PASSTHROUGH:
                 p.append(Problem(rw, "登录接口（login）只能是 passthrough"))
             if r.pending_password_ok and r.mode is not AuthMode.AUTH:

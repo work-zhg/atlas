@@ -25,8 +25,13 @@ export const GB = 1024 * 1024 * 1024;
 
 export const KIND_LABEL: Record<string, string> = { OPEN: "开通", SUSPEND: "停用", RESUME: "恢复", CLOSE: "关闭", BACKFILL: "补建" };
 
+/** 租户的来源（开通它的操作的发起人） */
+export const SOURCE_LABEL: Record<string, string> = { OPERATOR: "运营开通", SIGNUP: "自助注册" };
+
 export const ACTION_LABEL: Record<string, string> = {
   CREATE_TENANT: "建租户和首个管理员",
+  // 自助注册：同步建企业没等到回答，后台只确认建没建成（手里没有密码，不能再建）
+  CONFIRM_TENANT: "确认企业建没建成",
   CREATE: "创建",
   DELETE: "删除数据",
   // 升级前排的步骤（业务系统改成只有创建、删除之前）

@@ -8,6 +8,7 @@
  * ★ 有操作在进行时不能再发起停用、恢复、关闭（一次只做一件）。
  * ★ 都属于租户模块：编辑、停用、恢复要读写；关闭（删数据）、补发临时密码要 Owner。
  *   系统租户（运营人员靠它登录运营中心）不能停用、关闭。
+ * ★ 自助注册的企业不补发临时密码：首个管理员的密码是他自己设的，补发会替掉它。
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal, type MenuProps } from "antd";
@@ -63,7 +64,7 @@ export function useTenantActions(admin: boolean, owner: boolean) {
       ...(t.status !== "closed"
         ? [
             { key: "edit", icon: <Icon name="pencil" size={14} />, label: "编辑名称、名额、到期", disabled: dis },
-            ...(t.status === "active"
+            ...(t.status === "active" && t.source !== "SIGNUP"
               ? [{ key: "reissue", icon: <Icon name="key" size={14} />, label: "补发首个管理员的临时密码", disabled: !owner }]
               : []),
             { type: "divider" as const },

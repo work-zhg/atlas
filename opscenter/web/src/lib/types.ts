@@ -49,7 +49,11 @@ export interface Tenant {
   is_system?: boolean;
   users?: number;
   operation?: OperationBrief | null;
+  /** 来源：开通它的操作的发起人（运营人员 / 自助注册）；不是运营中心开的为空 */
+  source?: Initiator | null;
 }
+
+export type Initiator = "OPERATOR" | "SIGNUP";
 
 export type OperationKind = "OPEN" | "SUSPEND" | "RESUME" | "CLOSE" | "BACKFILL";
 
@@ -72,7 +76,9 @@ export interface Operation {
   tenant_id: string;
   tenant_code: string;
   kind: OperationKind;
-  status: "RUNNING" | "DONE";
+  /** VOID：自助注册的第一步确认用户中心没建成，整次作废 */
+  status: "RUNNING" | "DONE" | "VOID";
+  initiator: Initiator;
   reason: string | null;
   requested_by: string | null;
   created_at: string;
@@ -99,7 +105,11 @@ export interface AppInfo {
   secret_tail: string | null;
   status: "active" | "disabled";
   is_builtin: boolean;
+  /** 仅系统租户（运营中心）：只能开给系统租户 */
+  system_only?: boolean;
   home_url: string | null;
+  /** 企业管理员角色：给企业开通这个应用时授给首个管理员的内置角色 */
+  tenant_admin_role_id?: string | null;
   created_at: string;
   version: number;
   operations?: number;
@@ -244,4 +254,53 @@ export interface MemoryScope {
   data_code: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** 自助注册的注册方案：新企业的标准配置 */
+export interface SignupPlan {
+  apps: string[];
+  apps_for_everyone: boolean;
+  /** 空 = 不限 */
+  max_users: number | null;
+  /** 空 = 不到期 */
+  valid_days: number | null;
+  /** {系统编码: 份额}；没给的系统用默认份额 */
+  quotas: Record<string, Record<string, number | null>>;
+  install_default_skills: boolean;
+}
+
+export interface SignupLimits {
+  checks_per_ip_minute: number;
+  submits_per_ip_hour: number;
+  signups_per_day: number;
+}
+
+/** GET /api/signup/settings */
+export interface SignupSettings {
+  enabled: boolean;
+  plan: SignupPlan;
+  limits: SignupLimits;
+  /** 运营人员加的保留企业代码 */
+  reserved_codes: string[];
+  /** 内置的保留企业代码（代码里写的 + 各系统的编码），只读 */
+  builtin_reserved_codes: string[];
+  terms_url: string | null;
+  version: number;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+/** 注册的状态，按开通操作算 */
+export type SignupStatus = "OPENING" | "READY" | "DONE" | "VOID";
+
+export interface SignupRecord {
+  id: string;
+  created_at: string;
+  tenant_id: string;
+  tenant_code: string;
+  tenant_name: string;
+  admin_account: string;
+  ip: string;
+  operation_id: string;
+  status: SignupStatus;
 }

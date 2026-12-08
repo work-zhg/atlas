@@ -1,12 +1,15 @@
 "use client";
 
-/** 改份额的弹窗（默认份额、某个企业的份额共用）。存储按 GB 填，存的是字节；留空 = 不限。 */
-import { InputNumber, Modal, Space } from "antd";
+/**
+ * 份额：改份额的弹窗（默认份额、某个企业的份额共用），开通时给一个系统单独定份额的一行
+ * （开通租户、自助注册的注册方案共用）。存储按 GB 填，存的是字节；留空 = 不限。
+ */
+import { InputNumber, Modal, Segmented, Space } from "antd";
 import { useState } from "react";
 
-import { QUOTA_LABEL } from "@/components/common";
+import { QUOTA_LABEL, SystemIcon, quotaText } from "@/components/common";
 import { GB } from "@/lib/format";
-import type { Quota } from "@/lib/types";
+import type { Quota, SystemInfo } from "@/lib/types";
 
 export function QuotaModal({
   title,
@@ -59,5 +62,52 @@ export function QuotaModal({
         <span className="ops-sub">{hint}</span>
       </Space>
     </Modal>
+  );
+}
+
+/** 一个系统的份额：用默认，或单独定（value 里存储是 GB；提交前换成字节） */
+export function QuotaEditor({
+  system,
+  defaults,
+  value,
+  onChange,
+}: {
+  system: SystemInfo;
+  defaults: Quota | undefined;
+  value: Record<string, number | null> | undefined;
+  onChange: (q: Record<string, number | null> | undefined) => void;
+}) {
+  const fields = Object.keys(defaults ?? {});
+  return (
+    <div className="ops-quota-row">
+      <SystemIcon code={system.code} size={24} />
+      <b style={{ width: 72 }}>{system.name}</b>
+      <Segmented
+        size="small"
+        value={value ? "own" : "default"}
+        onChange={(v) => onChange(v === "default" ? undefined : Object.fromEntries(fields.map((f) => [f, null])))}
+        options={[
+          { value: "default", label: "用默认" },
+          { value: "own", label: "单独定" },
+        ]}
+      />
+      {value ? (
+        fields.map((f) => (
+          <InputNumber
+            key={f}
+            size="small"
+            min={0}
+            placeholder="不限"
+            value={value[f] ?? null}
+            addonBefore={QUOTA_LABEL[f] ?? f}
+            addonAfter={f === "storage_bytes" ? "GB" : undefined}
+            onChange={(n) => onChange({ ...value, [f]: n as number | null })}
+            style={{ width: f === "storage_bytes" ? 190 : 180 }}
+          />
+        ))
+      ) : (
+        <span className="ops-sub">{fields.map((f) => `${QUOTA_LABEL[f] ?? f} ${quotaText(f, defaults?.[f as keyof Quota])}`).join(" · ")}</span>
+      )}
+    </div>
   );
 }

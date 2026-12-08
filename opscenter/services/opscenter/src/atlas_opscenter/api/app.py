@@ -15,8 +15,9 @@ from ..db.session import get_sessionmaker
 from ..errors import OpsError
 from ..gateway import OpsClient, SystemRegistry
 from ..settings import OpsSettings, get_settings
+from ..signup import SignupCounterSweep
 from ..tenants import OperationSweeper, StepRunner
-from . import audit, me, systems, tenants
+from . import audit, me, signup, systems, tenants
 
 __all__ = ["create_app"]
 
@@ -45,6 +46,9 @@ def create_app(
                 OperationSweeper(sessions, StepRunner(client), settings.lease_s),
                 scope="instance",
                 every=settings.sweep_interval_s,
+            )
+            jobs.register(
+                SignupCounterSweep(sessions), scope="instance", every=settings.signup_sweep_s
             )
             # 自己的应用目录同步进用户中心、给系统租户开通：启动后马上一次，之后定时补
             jobs.register(
@@ -85,12 +89,14 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # ★ 不回原样的输入：注册接口的请求体里有密码
+        errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
         return JSONResponse(
             status_code=422,
             content={
                 "code": "VALIDATION_FAILED",
                 "message": "请求参数不正确",
-                "details": {"errors": exc.errors()},
+                "details": {"errors": errors},
             },
         )
 
@@ -98,6 +104,13 @@ def create_app(
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    for r in (me.router, audit.router, tenants.router, systems.router):
+    for r in (
+        me.router,
+        audit.router,
+        tenants.router,
+        systems.router,
+        signup.router,
+        signup.public,
+    ):
         app.include_router(r)
     return app
