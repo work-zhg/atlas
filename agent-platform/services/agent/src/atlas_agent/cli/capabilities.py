@@ -20,11 +20,12 @@ from typing import TYPE_CHECKING, Any
 
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.mcp_naming import MCP_PREFIX
-from atlas_engine.contracts.tool_names import REQUEST_TAKEOVER
+from atlas_engine.contracts.tool_names import CHART_TOOL, REQUEST_TAKEOVER
 from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
 from atlas_tenancy import TenantScope
 
 from ..browser.plan import BrowserPlan, browser_hint
+from ..charts import ChartTool
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
 from ..errors import CapabilityUnavailable
 from ..outbound import current_identity
@@ -82,7 +83,7 @@ class CliCapabilities:
     #: 浏览器（c4-model/agent/browser/design-browser.html）：开了就换浏览器 CLI 镜像；None = 没开
     browser: BrowserPlan | None = None
     #: 平台工具（atlas_host.PlatformTool 的线上形态）：bridge 起本机 MCP 提供给 CLI，调用经
-    #: tool.call 回到平台。开了浏览器才有 request_takeover
+    #: tool.call 回到平台。开了浏览器才有 request_takeover，勾了图表才有 render_chart
     platform_tools: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -104,6 +105,10 @@ class CliCapabilityAssembly:
             vision = await sees_images(self._settings, segment.spec.model.model)
             sections.append(browser_hint(browser, vision=vision))
             tools = [REQUEST_TAKEOVER_TOOL]
+        if CHART_TOOL in segment.spec.tool_names and segment.spec.cli is not None:
+            # 图表（c4-model/agent/chart/design-chart.html）：本机 CLI 的文件平台读不到，
+            # 说明里不提数据文件
+            tools.append(ChartTool().platform_tool(files=not segment.spec.cli.on_device))
         credentials = await self._credentials(segment)
         if credentials is not None:
             # 凭据说明：不说的话 CLI 会自己去翻找凭据，自动模式把这当成找凭据拦下。会话 Pod 带浏览器

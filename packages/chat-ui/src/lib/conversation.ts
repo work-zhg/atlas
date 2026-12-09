@@ -5,6 +5,8 @@
  * 消息、时间线里连续的工具调用怎么归成一组「步骤」。规则一处写，两端不会各画各的。
  */
 import type { Message } from "../api/types";
+import { chartOf } from "./chart";
+import type { ChartSnapshot } from "./events";
 import { isStreamDone, orphanSubRuns, type RunState, type SubagentRun, type TimelineItem, type ToolCall } from "./run-reducer";
 
 /**
@@ -119,6 +121,8 @@ export function planConversation(
 
 export type TimelineEntry =
   | { kind: "steps"; key: string; calls: ToolCall[] }
+  /** 画成了的一张图（render_chart）：图是回答的一部分，不收进步骤 */
+  | { kind: "chart"; key: string; call: ToolCall; chart: ChartSnapshot }
   | { kind: "item"; key: string; item: TimelineItem; isLast: boolean }
   /** 找不到所属卡片的子 run（见 orphanSubRuns），排在主轮次末尾 */
   | { kind: "orphan"; key: string; run: SubagentRun; sub: RunState };
@@ -153,7 +157,15 @@ export function timelineEntries(state: RunState, root: RunState = state): Timeli
       // 向用户提问、请人接管浏览器的那次调用由卡片完整呈现，不算一个步骤（按 tool_call_id 关联）
       if (state.approvals.some((a) => CARD_KINDS.has(a.kind) && a.toolCallId === item.callId)) return;
       const call = state.toolCalls.find((c) => c.callId === item.callId);
-      if (call) group.push(call);
+      if (!call) return;
+      // 画成了的图单独成一项，出现在调用的位置；前后的步骤照常分组（c4-model/agent/chart/code-chart-card.html）
+      const chart = chartOf(call);
+      if (chart) {
+        flush();
+        out.push({ kind: "chart", key: `chart:${call.callId}`, call, chart });
+        return;
+      }
+      group.push(call);
       return;
     }
     flush();

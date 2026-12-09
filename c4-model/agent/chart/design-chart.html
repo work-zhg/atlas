@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图表设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  p.cap { color: #888; font-size: 13px; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-ok { font-size: 12px; fill: #2b8a3e; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .node-ok { fill: #f1f9f2; stroke: #2b8a3e; stroke-width: 1.6; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-ok { fill: none; stroke: #2b8a3e; stroke-width: 2.2; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+  svg .grid { stroke: #e3e3e3; stroke-width: 1; }
+  svg .l1 { fill: none; stroke: #1783ff; stroke-width: 2.4; }
+  svg .l2 { fill: none; stroke: #00c9c9; stroke-width: 2.4; }
+  svg .l3 { fill: none; stroke: #f0884d; stroke-width: 2.4; }
+</style>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="g" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#2b8a3e"/></marker>
+    </defs>
+  </svg>
+
+  <h1>图表设计：模型交出图单，平台检查定格，控制台用 ant-design-charts 画</h1>
+  <p class="lead">一句话：<b>给智能体加一个内置工具「图表」（模型侧 render_chart）。模型按 ant-design-charts 的配置格式交一张「出图单」——图表类型、数据、哪一列画在哪；图表组件按白名单检查、取数、补默认值，定格成一份完整的 ant-design-charts 配置，随这次调用的 tool.completed 交给控制台，给模型只回一句话；控制台在调用的位置画出一张能交互的图表卡片。原生智能体和 CLI 智能体用同一个工具、同一套检查、同一种卡片。</b></p>
+  <p>打个比方：模型是分析师，图表组件是美工部。分析师填一张出图单交上去，美工部先审单——列名写错了、数据太多了、要求了做不了的事，原样退回并写清楚哪里不对；没问题就按公司统一的版式出图，贴进对话给用户看，再给分析师回一张便条「图已贴出」。这份设计回答六个问题：一张图怎么从数据变成卡片；为什么只认白名单；画错了怎么办；数据怎么给、为什么要定格；原生和 CLI 怎么走到同一个结果；控制台怎么画。方案正文见 <a href="../../../agent-platform/doc/design/chart-design.html" target="_blank" rel="noopener">智能体图表方案设计</a>。</p>
+
+  <h2>原理 1　一张图从数据到卡片</h2>
+  <p>数据先到模型手里：可能是刚用 MCP 查出来的结果、用户贴的表格，也可能是 Shell 在沙箱里汇总出来、写进会话工作区的 CSV。模型决定画什么图、哪一列画在哪，调用 render_chart。图表组件做三件事：<b>检查</b>（这种图允许写什么、必填的字段给了没有、映射的列在不在数据里）、<b>取数</b>（直接给的行，或读工作区里的文件）、<b>定格</b>（把数据和配置合成一份完整的 ant-design-charts 配置）。结果分两份：给模型的一句话，进它的上下文；给界面的整张图，只进事件，不进模型的上下文。</p>
+  <svg viewBox="0 0 1100 300" width="1100">
+    <rect class="band-g" x="20" y="40" width="200" height="220" rx="10"/>
+    <text class="t-name" x="120" y="70">数据</text>
+    <text class="t-sub" x="120" y="100">MCP 查询结果</text>
+    <text class="t-sub" x="120" y="124">用户贴的表格</text>
+    <text class="t-sub" x="120" y="148">工作区里的 CSV / JSON</text>
+    <text class="t-sub" x="120" y="172">（Shell 汇总出来的）</text>
+    <rect class="node" x="260" y="90" width="150" height="120" rx="8"/>
+    <text class="t-name" x="335" y="124">模型</text>
+    <text class="t-sub" x="335" y="150">选图表类型</text>
+    <text class="t-sub" x="335" y="172">定哪一列画在哪</text>
+    <text class="t-sub" x="335" y="194">调 render_chart</text>
+    <rect class="band-a" x="450" y="30" width="330" height="240" rx="10"/>
+    <text class="t-head" x="466" y="56">图表组件</text>
+    <rect class="cell" x="470" y="72" width="90" height="56" rx="6"/>
+    <text class="t-name" x="515" y="98">检查</text>
+    <text class="t-sub" x="515" y="118">白名单</text>
+    <rect class="cell" x="570" y="72" width="90" height="56" rx="6"/>
+    <text class="t-name" x="615" y="98">取数</text>
+    <text class="t-sub" x="615" y="118">行或文件</text>
+    <rect class="cell" x="670" y="72" width="90" height="56" rx="6"/>
+    <text class="t-name" x="715" y="98">定格</text>
+    <text class="t-sub" x="715" y="118">≤ 256 KB</text>
+    <path class="e" d="M560 100 L568 100" marker-end="url(#a)"/>
+    <path class="e" d="M660 100 L668 100" marker-end="url(#a)"/>
+    <rect class="node-ok" x="470" y="170" width="135" height="80" rx="8"/>
+    <text class="t-name" x="537" y="198">给模型</text>
+    <text class="t-sub" x="537" y="222">一句话（回执）</text>
+    <rect class="node-hot" x="625" y="170" width="135" height="80" rx="8"/>
+    <text class="t-name" x="692" y="198">给界面</text>
+    <text class="t-sub" x="692" y="222">artifact.chart</text>
+    <rect class="node" x="860" y="90" width="220" height="120" rx="8"/>
+    <text class="t-name" x="970" y="124">控制台</text>
+    <text class="t-sub" x="970" y="150">图表卡片</text>
+    <text class="t-sub" x="970" y="172">@ant-design/charts 画</text>
+    <path class="e" d="M220 150 L258 150" marker-end="url(#a)"/>
+    <path class="e" d="M410 150 L448 150" marker-end="url(#a)"/>
+    <path class="e-hot" d="M760 210 L810 210 L810 160 L858 160" marker-end="url(#h)"/>
+    <text class="t-hot" x="816" y="196">事件</text>
+    <path class="e-dash" d="M470 236 L335 236 L335 212" marker-end="url(#a)"/>
+    <text class="t-lab" x="250" y="262">「已展示折线图《……》，36 行」</text>
+  </svg>
+  <p class="cap">图 1　模型只交出图单；检查、取数、定格在图表组件；整张图走事件给界面，模型只拿回一句话。</p>
+  <ol class="steps">
+    <li><span class="n">1</span>员工问「今年各地区每月销售额怎么样？」，模型用 Shell 把 20 万行订单汇总成 <code>reports/monthly.csv</code>（36 行：month、region、amount）。</li>
+    <li><span class="n">2</span>模型调 render_chart：类型 Line，数据给文件路径，<code>xField</code> month、<code>yField</code> amount、<code>colorField</code> region，纵轴标题「万元」。</li>
+    <li><span class="n">3</span>图表组件检查通过、读文件、定格；控制台在调用的位置出现一张三条线的折线图。</li>
+    <li><span class="n">4</span>模型收到「已展示折线图……36 行，3 个分组」，接着写结论，不再把 36 行数据抄进回答。</li>
+  </ol>
+
+  <h2>原理 2　只认白名单</h2>
+  <p>ant-design-charts 的配置面很大，而且有两类东西不能交给模型：<b>函数</b>（很多配置项可以写函数，比如格式化坐标轴的文字）和<b>远程取数</b>（数据可以写成一个网址，由浏览器去取）。前者意味着在用户的浏览器里执行模型写的代码；后者意味着一段藏在网页里的指令（提示词注入）就能让用户的浏览器去访问任意地址、把数据带出去。所以目录给每种图列一张白名单：允许哪些字段、哪些显示选项、各是什么类型、取值范围多大，清单外的一律退回。</p>
+  <p>退回时要说清楚原因。最常见的错误是把旧版 G2Plot 的写法当成新版——模型见过大量旧配置。只说「不认识 lineStyle」它会反复试，说「这是旧写法，现在用 style」它一次就改对。</p>
+  <svg viewBox="0 0 1100 300" width="1100">
+    <rect class="band-g" x="20" y="20" width="330" height="260" rx="10"/>
+    <text class="t-head" x="36" y="46">模型交来的配置（Line）</text>
+    <text class="t-mono" x="40" y="80">xField: "month"</text>
+    <text class="t-mono" x="40" y="110">yField: "amount"</text>
+    <text class="t-mono" x="40" y="140">colorField: "region"</text>
+    <text class="t-mono" x="40" y="170">axis.y.title: "万元"</text>
+    <text class="t-mono" x="40" y="200">lineStyle: {lineWidth: 2}</text>
+    <text class="t-mono" x="40" y="230">data: {type: "fetch", value: "https://…"}</text>
+    <text class="t-mono" x="40" y="260">tooltip.render: …</text>
+    <rect class="band-a" x="420" y="100" width="220" height="100" rx="10"/>
+    <text class="t-name" x="530" y="134">目录 · Line 的白名单</text>
+    <text class="t-sub" x="530" y="158">字段槽 · 显示选项 · 禁止项</text>
+    <text class="t-sub" x="530" y="180">@ant-design/charts 2.6</text>
+    <path class="e" d="M350 150 L418 150" marker-end="url(#a)"/>
+    <rect class="node-ok" x="710" y="30" width="370" height="100" rx="8"/>
+    <text class="t-ok" x="726" y="56">放行</text>
+    <text class="t-lab" x="726" y="82">xField、yField、colorField：字段槽，再核对数据里有这几列</text>
+    <text class="t-lab" x="726" y="106">axis.y.title：显示选项，文字 ≤ 50 字</text>
+    <rect class="node-hot" x="710" y="150" width="370" height="130" rx="8"/>
+    <text class="t-hot" x="726" y="176">退回，并说明原因</text>
+    <text class="t-lab" x="726" y="202">lineStyle：这是旧写法，现在用 style</text>
+    <text class="t-lab" x="726" y="226">data 写成对象：不支持远程取数，直接给或给文件路径</text>
+    <text class="t-lab" x="726" y="250">tooltip.render：只能写函数，不支持</text>
+    <path class="e-ok" d="M640 130 L708 90" marker-end="url(#g)"/>
+    <path class="e-hot" d="M640 170 L708 205" marker-end="url(#h)"/>
+  </svg>
+  <p class="cap">图 2　逐项对照白名单：认识的放行，旧写法给出新写法，禁止项说明为什么；不静默丢弃（丢了的话图照样画出来、但和模型想要的不一样，它还以为成了）。</p>
+  <p>例外只有一个：ant-design-charts v2 的双轴图必须用 <code>children</code> 描述两组图形。目录只允许它有两项、每项是柱或线、各带自己的 <code>yField</code>，其余照样不放行。目录跟 @ant-design/charts 的版本绑定，版本号写进每张图的快照：以后升级改了目录，老会话里的图带着当时的版本，控制台不认识就切到数据表，不会画错。</p>
+
+  <h2>原理 3　画错了，模型自己改</h2>
+  <p>检查按固定顺序做：图表类型 → 白名单 → 数据 → 上限 → 必填字段 → 映射的列。遇到第一类错误就停下，把这一类的问题一次说全。为什么不一次报完所有错：类型都选错了时报「缺 angleField」毫无意义；十几条混在一起的错误，模型反而改不对。退回的调用按失败记，在步骤里显示「画图（没成功）」，可以展开看原因，但不出卡片——用户只看到画成的图。</p>
+  <svg viewBox="0 0 1100 200" width="1100">
+    <rect class="node" x="20" y="50" width="210" height="80" rx="8"/>
+    <text class="t-name" x="125" y="80">第 1 次调用</text>
+    <text class="t-mono" x="125" y="106" text-anchor="middle">yField: "sales"</text>
+    <rect class="band-a" x="300" y="50" width="220" height="80" rx="8"/>
+    <text class="t-name" x="410" y="80">检查到「列」这一类</text>
+    <text class="t-sub" x="410" y="106">数据里没有 sales</text>
+    <rect class="node" x="590" y="50" width="210" height="80" rx="8"/>
+    <text class="t-name" x="695" y="80">第 2 次调用</text>
+    <text class="t-mono" x="695" y="106" text-anchor="middle">yField: "amount"</text>
+    <rect class="node-ok" x="870" y="50" width="210" height="80" rx="8"/>
+    <text class="t-name" x="975" y="80">图表卡片</text>
+    <text class="t-sub" x="975" y="106">用户只看到这一张</text>
+    <path class="e" d="M230 90 L298 90" marker-end="url(#a)"/>
+    <path class="e-hot" d="M520 90 L588 90" marker-end="url(#h)"/>
+    <path class="e-ok" d="M800 90 L868 90" marker-end="url(#g)"/>
+    <text class="t-hot" x="300" y="160">退回：「yField 是 sales，但数据里没有这一列（有 month、region、amount）。改好后重新调用。」</text>
+  </svg>
+  <p class="cap">图 3　退回的话写给模型看：哪一项、为什么、数据里有什么、怎么改。</p>
+
+  <h2>原理 4　数据两种给法，画完就定格</h2>
+  <p>数据少时直接写进调用（≤ 1,000 行）；多时给会话工作区里的文件路径（≤ 5,000 行、≤ 2 MB），图表组件去读。第二种存在是因为 token：模型每写一行都要花输出 token、还一直占着上下文。算一笔账：一行「{"month": "2026-01", "region": "华东", "amount": 82}」大约 30 个 token，1,000 行就是三万多——又慢又贵、还容易抄错；给路径只要十几个 token。再多（比如 20 万行明细）就该先汇总：图上也看不清。</p>
+  <p><b>定格</b>：不管哪种给法，用到的数据都放进这张图的快照，随事件保存。之后 <code>monthly.csv</code> 被改了、删了，对话里这张图都不变——它记录的是「画图那一刻模型看到的数据」。代价是事件变大，所以整张图不超过 256 KB：之前事件里存截图的 base64，打开一个会话要等很久，图表不能重蹈覆辙。</p>
+  <svg viewBox="0 0 1100 250" width="1100">
+    <text class="t-head" x="20" y="34">直接给（≤ 1,000 行）</text>
+    <rect class="cell" x="20" y="46" width="220" height="56" rx="6"/>
+    <text class="t-name" x="130" y="70">MCP 查询结果</text>
+    <text class="t-sub" x="130" y="90">36 行，已在上下文里</text>
+    <rect class="node" x="300" y="46" width="250" height="56" rx="6"/>
+    <text class="t-name" x="425" y="70">render_chart</text>
+    <text class="t-sub" x="425" y="90">36 行写进调用（约 1,100 token）</text>
+    <path class="e" d="M240 74 L298 74" marker-end="url(#a)"/>
+    <text class="t-head" x="20" y="150">给文件（≤ 5,000 行）</text>
+    <rect class="cell" x="20" y="162" width="220" height="56" rx="6"/>
+    <text class="t-name" x="130" y="186">orders.csv</text>
+    <text class="t-sub" x="130" y="206">20 万行订单明细</text>
+    <rect class="cell" x="300" y="162" width="250" height="56" rx="6"/>
+    <text class="t-name" x="425" y="186">Shell 汇总</text>
+    <text class="t-sub" x="425" y="206">→ monthly.csv（36 行）</text>
+    <rect class="node" x="610" y="162" width="200" height="56" rx="6"/>
+    <text class="t-name" x="710" y="186">render_chart</text>
+    <text class="t-sub" x="710" y="206">只给路径（十几个 token）</text>
+    <path class="e" d="M240 190 L298 190" marker-end="url(#a)"/>
+    <path class="e" d="M550 190 L608 190" marker-end="url(#a)"/>
+    <rect class="node-hot" x="870" y="80" width="210" height="110" rx="8"/>
+    <text class="t-name" x="975" y="110">快照（定格）</text>
+    <text class="t-sub" x="975" y="134">数据 + 配置，≤ 256 KB</text>
+    <text class="t-sub" x="975" y="156">文件之后变了，图不变</text>
+    <path class="e" d="M550 74 L840 74 L840 115 L868 115" marker-end="url(#a)"/>
+    <path class="e" d="M810 190 L840 190 L840 155 L868 155" marker-end="url(#a)"/>
+  </svg>
+  <p class="cap">图 4　少的直接给；多的先在沙箱里汇总成文件，模型只交路径。两种最后都定格进快照。本机 CLI 写在用户电脑上的文件平台读不到，只能直接给。</p>
+
+  <h2>原理 5　结果分两份，原生和 CLI 走到同一个结果</h2>
+  <p>原生智能体的工具结果本来就分两份：<code>content</code> 给模型，<code>artifact</code> 只给程序——进事件、不进模型上下文，记忆的「已记住 #131［撤销］」就是靠它显示的。图表放进 artifact，翻成 tool.completed 时原样带上。</p>
+  <p>CLI 智能体的工具结果要经 CLI 走一圈：平台工具经 bridge 的本机 MCP 提供给 CLI（和请人接管浏览器 request_takeover 同一条通道），调用经 tool.call 回到 Agent 服务、交给同一个出图服务。如果把图表也塞进回给 CLI 的结果，CLI 可能把它交给模型，最大 256 KB 白占上下文。所以回给 CLI 的只有回执文字，图表由 CLI 运行时记下，等 CLI 报告这次调用完成、翻成 tool.completed 时按调用 id 补进 artifact。调用 id 对得上，是因为 Claude Code 在 MCP 调用的 <code>_meta</code> 里带着 toolUseId，它和 ACP 的 toolCallId 是同一个；对不上时按工具名 + 参数对，还对不上就只发文字——图不出，对话不受影响。</p>
+  <svg viewBox="0 0 1100 300" width="1100">
+    <rect class="node" x="20" y="40" width="190" height="70" rx="8"/>
+    <text class="t-name" x="115" y="70">原生智能体</text>
+    <text class="t-sub" x="115" y="92">render_chart</text>
+    <rect class="node" x="20" y="190" width="190" height="70" rx="8"/>
+    <text class="t-name" x="115" y="220">CLI 智能体</text>
+    <text class="t-sub" x="115" y="242">mcp__atlas__render_chart</text>
+    <rect class="cell" x="250" y="190" width="170" height="70" rx="8"/>
+    <text class="t-name" x="335" y="220">bridge 本机 MCP</text>
+    <text class="t-sub" x="335" y="242">tool.call 回到平台</text>
+    <rect class="band-a" x="470" y="30" width="300" height="240" rx="10"/>
+    <text class="t-head" x="486" y="56">Agent 服务</text>
+    <rect class="cell" x="490" y="70" width="260" height="50" rx="6"/>
+    <text class="t-name" x="620" y="100">图表组件：同一个出图服务</text>
+    <rect class="cell" x="490" y="140" width="125" height="110" rx="6"/>
+    <text class="t-name" x="552" y="166">原生</text>
+    <text class="t-sub" x="552" y="190">ToolResult</text>
+    <text class="t-sub" x="552" y="210">content = 回执</text>
+    <text class="t-sub" x="552" y="230">artifact = 图表</text>
+    <rect class="cell" x="625" y="140" width="125" height="110" rx="6"/>
+    <text class="t-name" x="687" y="166">CLI</text>
+    <text class="t-sub" x="687" y="190">文字回 CLI</text>
+    <text class="t-sub" x="687" y="210">图表按调用 id</text>
+    <text class="t-sub" x="687" y="230">补进 tool.completed</text>
+    <rect class="node-hot" x="850" y="100" width="230" height="100" rx="8"/>
+    <text class="t-name" x="965" y="134">tool.completed</text>
+    <text class="t-sub" x="965" y="158">artifact.chart 逐字段一致</text>
+    <text class="t-sub" x="965" y="180">控制台只有一种卡片</text>
+    <path class="e" d="M210 75 L468 75" marker-end="url(#a)"/>
+    <path class="e" d="M210 225 L248 225" marker-end="url(#a)"/>
+    <path class="e" d="M420 225 L445 225 L445 110 L468 110" marker-end="url(#a)"/>
+    <path class="e-hot" d="M750 195 L800 195 L800 150 L848 150" marker-end="url(#h)"/>
+  </svg>
+  <p class="cap">图 5　两条路，一个出图服务、一种事件形状。CLI 那条路上图表不经 CLI。</p>
+
+  <h2>原理 6　控制台：单独成卡、按需加载、画不出来切数据表</h2>
+  <p>事件到了，控制台照旧把 tool.completed 合进这次工具调用。编排时间线时，带 <code>artifact.chart</code> 的调用不收进「已完成 N 个步骤」，单独成一项出现在调用的位置——图是回答的一部分，不是过程。模型通常先画图再写结论，用户看到的顺序就是「图 → 结论」。</p>
+  <p>@ant-design/charts（底层 G2）体积大，大部分对话用不到，所以第一次出现图表时才下载，对话页打开速度不变。卡片按快照里的图表类型选组件，把配置原样摊开，再加上界面统一定的宽度自适应、高度和主题——所有图一个样，以后改主题也不用动历史数据。组件名不在 10 种里、版本不认识、库加载失败、渲染出错，都切到数据表并说明原因：数据一直在快照里，永远看得到。</p>
+  <svg viewBox="0 0 1100 330" width="1100">
+    <rect class="band-g" x="20" y="20" width="520" height="290" rx="10"/>
+    <text class="t-head" x="36" y="46">时间线</text>
+    <rect class="cell" x="300" y="60" width="220" height="32" rx="14"/>
+    <text class="t-lab" x="410" y="81" text-anchor="middle">今年各地区每月销售额怎么样？</text>
+    <text class="t-lab" x="40" y="118">▸ 已完成 2 个步骤（运行命令、画图（没成功））</text>
+    <rect class="node" x="40" y="132" width="480" height="140" rx="8"/>
+    <text class="t-head" x="56" y="154">2026 年各地区月销售额</text>
+    <text class="t-lab" x="504" y="154" text-anchor="end">查看数据 · 下载图片 · 复制配置 · 放大</text>
+    <line class="grid" x1="70" y1="180" x2="500" y2="180"/><line class="grid" x1="70" y1="210" x2="500" y2="210"/><line class="grid" x1="70" y1="240" x2="500" y2="240"/>
+    <polyline class="l1" points="70,222 110,218 150,212 190,215 230,206 270,200 310,196 350,194 390,197 430,189 470,184 500,179"/>
+    <polyline class="l2" points="70,236 110,234 150,229 190,226 230,228 270,222 310,219 350,220 390,215 430,213 470,209 500,206"/>
+    <polyline class="l3" points="70,246 110,244 150,245 190,241 230,239 270,237 310,238 350,234 390,232 430,233 470,229 500,226"/>
+    <text class="t-lab" x="40" y="298">华东一直领先，12 月到 142 万元；三个地区全年都涨了七成左右……</text>
+    <rect class="band-a" x="600" y="30" width="480" height="280" rx="10"/>
+    <text class="t-head" x="616" y="56">一张卡片怎么画出来</text>
+    <rect class="cell" x="620" y="72" width="440" height="40" rx="6"/>
+    <text class="t-lab" x="636" y="97">① 组件名在 10 种里、版本认识？否 → 数据表</text>
+    <rect class="cell" x="620" y="124" width="440" height="40" rx="6"/>
+    <text class="t-lab" x="636" y="149">② 第一次：import('@ant-design/charts')（单独一个包）</text>
+    <rect class="cell" x="620" y="176" width="440" height="40" rx="6"/>
+    <text class="t-lab" x="636" y="201">③ 组件 + 快照里的配置 + 界面定的宽高、主题</text>
+    <rect class="cell" x="620" y="228" width="440" height="40" rx="6"/>
+    <text class="t-lab" x="636" y="253">④ 加载失败、渲染出错 → 说明原因，切数据表</text>
+    <text class="t-sub" x="840" y="294">刷新、分享页、子智能体卡片都从事件历史重建</text>
+    <path class="e-dash" d="M540 200 L598 200" marker-end="url(#a)"/>
+  </svg>
+  <p class="cap">图 6　左：图表单独成一项，没成功的那次留在步骤里；右：画一张卡片的四步。手机 App 第一期不画图，只在步骤里显示「画了一张图《……》，在网页端查看」。</p>
+
+  <h2>设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
+    <tbody>
+      <tr><td>做成平台的内置工具，不让模型在回答里写图表代码块，也不接外部出图服务</td><td>只有走工具，平台才能在用户看到之前拦下坏配置，并把「错在哪、怎么改」交回模型；外部出图服务（如 AntV 的 mcp-server-chart）出的是图片、默认把数据发到公网（原理 3）。</td><td><a href="code-chart.html" target="_blank" rel="noopener">领域总览</a></td></tr>
+      <tr><td>图表是单独的组件，不放进工具接入</td><td>工具接入的三个领域各对接一个外部服务；图表是平台自己实现的工具，和记忆一样由组件自己构造工具交给两个运行时。</td><td><a href="code-chart.html" target="_blank" rel="noopener">领域总览</a></td></tr>
+      <tr><td>格式就是 ant-design-charts 的配置，字段名照用</td><td>模型熟悉这些名字；定格出来的是标准配置，控制台不用转换，调用平台接口的第三方也能拿去直接画。</td><td><a href="code-chart-catalog.html" target="_blank" rel="noopener">目录</a></td></tr>
+      <tr><td>白名单，不认识的退回并说明；旧写法给出新写法</td><td>函数和远程取数不能交给模型；静默丢弃会让模型以为画成了（原理 2）。</td><td><a href="code-chart-catalog.html" target="_blank" rel="noopener">目录</a></td></tr>
+      <tr><td>说明、参数定义和检查出自同一份目录，跟 @ant-design/charts 版本绑定</td><td>模型看到的「能用什么」和平台放行的一致；升级只改一处；版本号写进快照，老图不会画错。</td><td><a href="code-chart-catalog.html" target="_blank" rel="noopener">目录</a></td></tr>
+      <tr><td>一次只报一类错误，但这一类说全</td><td>模型改一次就过；退回不出卡片，用户只看到画成的图（原理 3）。</td><td><a href="code-chart-render.html" target="_blank" rel="noopener">出图</a></td></tr>
+      <tr><td>数据可以直接给，也可以给工作区文件路径；读一次就定格</td><td>省 token、不抄错；图记录的是画图那一刻的数据（原理 4）。</td><td><a href="code-chart-data.html" target="_blank" rel="noopener">取数</a></td></tr>
+      <tr><td>组件不落库，图表随事件保存；整张图 ≤ 256 KB</td><td>刷新、分享都从事件来，不用管级联删除；上限保证会话打开快。</td><td><a href="code-chart-render.html" target="_blank" rel="noopener">出图</a></td></tr>
+      <tr><td>CLI 的图表不经 CLI 回传，按调用 id 补进 tool.completed</td><td>不让 256 KB 的配置进 CLI 的上下文；前端看到的和原生逐字段一致（原理 5）。</td><td><a href="code-chart-tool.html" target="_blank" rel="noopener">工具交付</a></td></tr>
+      <tr><td>画图归「不改东西」，任何审批模式都放行</td><td>只读数据，不改工作区和外部系统；规划模式里也能先画图给用户看。</td><td><a href="code-chart-tool.html" target="_blank" rel="noopener">工具交付</a></td></tr>
+      <tr><td>控制台单独成卡、按需加载、画不出来切数据表；卡片只读</td><td>图是回答不是过程；库大但用得少；数据永远看得到；想改让模型重画（原理 6）。</td><td><a href="code-chart-card.html" target="_blank" rel="noopener">图表卡片</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <h3>系统、容器与组件</h3>
+  <table>
+    <thead><tr><th style="width: 30%">图</th><th>这次的变化</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../component-server.html" target="_blank" rel="noopener">Agent 服务 · 组件</a></td><td>新增图表组件：被原生运行时（画图工具）、CLI 运行时（平台工具）调用，经工作区读数据文件；控制台的说明加上「图表」。为了放下它，记忆、模型接入、工具接入挪了位置。</td></tr>
+    </tbody>
+  </table>
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 30%">图</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../dynamic/dynamic-chart-native.html" target="_blank" rel="noopener">原生智能体画一张图</a></td><td>原理 1–4、6：Shell 汇总成文件、只给路径；第一次列名写错被退回、改好重画；事件带 artifact.chart；控制台按需加载、单独成卡。</td></tr>
+      <tr><td><a href="../dynamic/dynamic-chart-cli.html" target="_blank" rel="noopener">CLI 智能体画一张图</a></td><td>原理 5：bridge 本机 MCP 的平台工具、tool.call 回到平台、文字回 CLI、图表按调用 id 补进 tool.completed。</td></tr>
+    </tbody>
+  </table>
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 30%">图</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-chart.html" target="_blank" rel="noopener">领域总览</a></td><td>四个领域和依赖方向：工具交付 → 出图 → 目录、取数 → 工作区。</td></tr>
+      <tr><td><a href="code-chart-tool.html" target="_blank" rel="noopener">工具交付</a></td><td>ChartTool、ChartContext、RenderChartArgs、PlatformToolResult、ChartArtifact。</td></tr>
+      <tr><td><a href="code-chart-render.html" target="_blank" rel="noopener">出图</a></td><td>ChartService、ChartChecks、FieldBinding、DefaultsPolicy、ChartSnapshot、SnapshotBudget、ChartReceipt。</td></tr>
+      <tr><td><a href="code-chart-catalog.html" target="_blank" rel="noopener">目录</a></td><td>ChartCatalog、ChartKind、FieldSlot、OptionRule、ForbiddenOptions、LegacyHints、DualAxesShape、ToolDescriber。</td></tr>
+      <tr><td><a href="code-chart-data.html" target="_blank" rel="noopener">取数</a></td><td>ChartDataLoader、DataSource、DataLimits、ChartPathPolicy、CsvReader、JsonReader、ColumnTypes、ChartData。</td></tr>
+      <tr><td><a href="code-chart-card.html" target="_blank" rel="noopener">控制台 · 图表卡片</a></td><td>ChartTimeline、ChartCard、RenderGuard、ChartLibrary、ChartView、ChartTheme、ChartDataTable、ChartActions。</td></tr>
+      <tr><td><a href="../native-runtime/code-native-runtime-tools.html" target="_blank" rel="noopener">原生运行时 · 工具面</a></td><td>改：图表工具和记忆工具一样由别的组件构造好交进来；内置工具多一项 chart。</td></tr>
+      <tr><td><a href="../cli-runtime/code-cli-runtime-turn.html" target="_blank" rel="noopener">CLI 运行时 · 一轮的编排</a></td><td>改：下发平台工具 render_chart；tool.call 按工具名交给提供它的组件。</td></tr>
+      <tr><td><a href="../cli-runtime/code-cli-runtime-translate.html" target="_blank" rel="noopener">CLI 运行时 · 内容翻译</a></td><td>改：新增 PlatformToolResults，按调用 id 把平台工具的界面结果补进 tool.completed。</td></tr>
+    </tbody>
+  </table>
+  <h3>方案与参考</h3>
+  <table>
+    <thead><tr><th style="width: 30%">文档</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../../agent-platform/doc/design/chart-design.html" target="_blank" rel="noopener">智能体图表方案设计</a></td><td>方案正文：为什么做成工具、第一期 10 种图、数据上限、界面草图、各部分要改什么。</td></tr>
+      <tr><td><a href="https://ant-design-charts.antgroup.com/components/overview" target="_blank" rel="noopener">Ant Design Charts 组件总览</a></td><td>统计图（@ant-design/plots，基于 G2 5）和关系图（@ant-design/graphs，基于 G6）。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

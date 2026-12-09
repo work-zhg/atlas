@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "CliRuntime",
       "stereotype": "应用服务",
-      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、取消转成 turn.cancel → 按结果产出终止事件。和原生运行时一样，不落库、不发布、不管锁。",
+      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器、render_chart → 图表），界面结果留给翻译补上、取消转成 turn.cancel → 按结果产出终止事件。和原生运行时一样，不落库、不发布、不管锁。",
       "methods": [
         [
           "+",
@@ -61,7 +61,7 @@
       "kind": "class",
       "name": "CliCapabilityAssembly",
       "stereotype": "工厂",
-      "responsibility": "解析本轮交给 CLI 的能力：MCP 服务的连接配置（经 MCP 网关）、模型接入（平台的模型网关地址和智能体的客户端 Key）、已授权的凭据（经凭据组件）、时限和权限模式。任何一项不可用就在开始前报 run.failed，并说明是哪一项。",
+      "responsibility": "解析本轮交给 CLI 的能力：MCP 服务的连接配置（经 MCP 网关）、模型接入（平台的模型网关地址和智能体的客户端 Key）、已授权的凭据（经凭据组件）、平台工具（开了浏览器有 request_takeover，勾了图表有 render_chart，由 bridge 的本机 MCP 提供给 CLI）、时限和权限模式。任何一项不可用就在开始前报 run.failed，并说明是哪一项。",
       "methods": [
         [
           "+",
@@ -95,6 +95,10 @@
         [
           "+",
           "limits: TurnLimits · mode"
+        ],
+        [
+          "+",
+          "platform_tools: list[PlatformTool]"
         ]
       ],
       "at": [

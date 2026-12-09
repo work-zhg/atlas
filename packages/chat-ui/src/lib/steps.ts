@@ -33,7 +33,11 @@ const KNOWN: Record<string, [IconName, string, string[]]> = {
   knowledge_search: ["book", "查找知识库", ["query"]],
   tool_search: ["search", "查找工具", ["query"]],
   ask_user_question: ["help", "向你提问", []],
+  render_chart: ["chart", "画图", ["title", "type"]],
 };
+
+/** CLI 里平台工具的名字（bridge 本机 MCP 上的服务 atlas）：去掉前缀后和原生同名 */
+const PLATFORM_PREFIX = "mcp__atlas__";
 
 const MCP_SEP = "__";
 
@@ -53,8 +57,12 @@ function oneLine(s: string, max = 80): string {
   return first.length > max ? `${first.slice(0, max)}…` : first;
 }
 
+function knownOf(name: string): [IconName, string, string[]] | undefined {
+  return KNOWN[name.startsWith(PLATFORM_PREFIX) ? name.slice(PLATFORM_PREFIX.length) : name];
+}
+
 export function stepView(call: ToolCall): StepView {
-  const known = KNOWN[call.name];
+  const known = knownOf(call.name);
   if (known) {
     const [icon, label, fields] = known;
     return { icon, label, target: oneLine(pick(call.args, fields) || (fields.length ? call.argsPreview ?? "" : "")) };
@@ -70,7 +78,7 @@ export function stepView(call: ToolCall): StepView {
 
 /** 工具名给人看的叫法（审批卡片里用）：平台自己的工具说动作，其余原样 */
 export function toolLabel(name: string): string {
-  return KNOWN[name]?.[1] ?? name;
+  return knownOf(name)?.[1] ?? name;
 }
 
 /**

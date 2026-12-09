@@ -2,10 +2,10 @@
  * 创建智能体时的起点。模板只是一份预填好的配置：建出来就是普通智能体，之后随便改。
  *
  * ★ 「通用助手」也是租户默认智能体的推荐配置（租户设置里一键创建）：
- *   以使用者的身份、执行命令 + 读写文件 + 计划 + 提问 + 记忆、知识库「使用者能查阅的全部」、自动执行。
+ *   以使用者的身份、执行命令 + 读写文件 + 计划 + 提问 + 记忆 + 图表、知识库「使用者能查阅的全部」、自动执行。
  */
 import type { AgentCreate } from "@/api/types";
-import { ASK_USER_TOOL, defaultSpec, type ResolvedSpec } from "@/features/editor/spec-defaults";
+import { ASK_USER_TOOL, CHART_TOOL, defaultSpec, type ResolvedSpec } from "@/features/editor/spec-defaults";
 
 export type TemplateId = "blank" | "general" | "coder" | "kbqa" | "data";
 
@@ -37,6 +37,7 @@ const DATA_PROMPT = `你是数据分析师。用户给你表格文件或数据�
 要求：
 - 先说明你看到的数据情况（行数、字段、缺失）
 - 分析过程写成脚本并实际运行，结果保存成文件
+- 要给人看的趋势、对比、占比，用 render_chart 在对话里画图（数据多就先汇总成 CSV 再给路径）
 - 结论放在最前面，附上依据`;
 
 export const TEMPLATES: AgentTemplate[] = [
@@ -55,7 +56,7 @@ export const TEMPLATES: AgentTemplate[] = [
     spec: (model) => ({
       ...defaultSpec(model),
       system_prompt: GENERAL_PROMPT,
-      tool_names: ["write_todos", ASK_USER_TOOL, "filesystem", "memory", "bash"],
+      tool_names: ["write_todos", ASK_USER_TOOL, "filesystem", "memory", "bash", CHART_TOOL],
       // 使用者能读的全部知识集：由模型看目录决定查不查（知识集方案 §8）
       knowledge: { scope: "all_readable", set_ids: [] },
     }),
@@ -89,7 +90,7 @@ export const TEMPLATES: AgentTemplate[] = [
     spec: (model) => ({
       ...defaultSpec(model),
       system_prompt: KBQA_PROMPT,
-      tool_names: [ASK_USER_TOOL],
+      tool_names: [ASK_USER_TOOL, CHART_TOOL],
       // 知识集由建设者自己添加（选库、写介绍）；平台不自动检索，提示词要求每个问题先查
       knowledge: { scope: "selected", set_ids: [] },
     }),
@@ -102,7 +103,7 @@ export const TEMPLATES: AgentTemplate[] = [
     spec: (model) => ({
       ...defaultSpec(model),
       system_prompt: DATA_PROMPT,
-      tool_names: ["write_todos", ASK_USER_TOOL, "filesystem", "bash"],
+      tool_names: ["write_todos", ASK_USER_TOOL, "filesystem", "bash", CHART_TOOL],
     }),
   },
 ];

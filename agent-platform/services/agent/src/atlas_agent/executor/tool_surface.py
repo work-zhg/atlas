@@ -1,6 +1,6 @@
 """原生运行时 · 工具面（c4-model/agent/native-runtime/code-native-runtime-tools.html）。
 
-这一段模型能调用哪些工具：MCP（多时改为延迟加载）、知识库检索、记忆工具、Shell 沙箱，加上
+这一段模型能调用哪些工具：MCP（多时改为延迟加载）、知识库检索、记忆工具、图表、Shell 沙箱，加上
 技能清单和会话文件。内置工具的知识在 domain/tool_registry.py；这里只为一段装上它们需要的东西。
 
 ★ 凭据（c4-model/agent/credentials/design-credentials.html）每段取一次：交给 Shell 沙箱（第一次
@@ -18,6 +18,7 @@ from uuid import UUID
 
 import redis.asyncio as aioredis
 from atlas_engine.contracts.events import EventType
+from atlas_engine.contracts.tool_names import CHART_TOOL
 from atlas_engine.contracts.tools import ToolSpec
 from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, reminders_for
 from atlas_engine.runtime.tools import estimate_tokens
@@ -31,6 +32,7 @@ from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
 
 from ..browser.host import session_env
+from ..charts import ChartContext, ChartTool
 from ..config import Settings
 from ..outbound import current_identity
 from ..providers.filesystem.skill_copy import (
@@ -69,7 +71,7 @@ class SandboxNotEnabled(CapabilityUnavailable):
 class ToolContribution:
     """工具面为一段交出的东西。"""
 
-    #: 直接可见的外部工具（MCP、知识库、记忆）
+    #: 直接可见的外部工具（MCP、知识库、记忆、图表）
     extra_tools: list[ToolSpec] = field(default_factory=list)
     #: MCP 工具多时改为延迟工具：模型平时只看到名字，用 tool_search 按需加载
     deferred_tools: list[ToolSpec] = field(default_factory=list)
@@ -95,6 +97,7 @@ class ToolSurface:
         """sessions：取凭据用；None = 不下发（单测）。"""
         self._settings = settings
         self._credentials = CredentialDelivery(sessions) if sessions is not None else None
+        self._charts = ChartTool()
 
     async def contribute(
         self,
@@ -136,6 +139,12 @@ class ToolSurface:
                     source_ref=f"thread:{segment.thread_id}/run:{run_id}",
                 ),
             ]
+
+        # 图表（c4-model/agent/chart/design-chart.html）：数据文件经工作区读，和文件工具
+        #   同一道路径关卡。没配对象存储时 workspace 为 None，只能直接给数据（说明里也不提文件）
+        if CHART_TOOL in segment.spec.tool_names:
+            ctx = ChartContext(thread_id=segment.thread_id, run_id=run_id, files=workspace)
+            extra_tools = [*extra_tools, self._charts.for_segment(ctx)]
 
         # Shell 沙箱（doc/sandbox-opensandbox-design.html）。★ 这里只构造客户端，不建沙箱 ——
         #   沙箱在第一次 execute 时才按需创建（多数原生会话用不到）。

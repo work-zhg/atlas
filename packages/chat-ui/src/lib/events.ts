@@ -203,8 +203,28 @@ export interface MemoryArtifact {
   revision?: string | null;
 }
 
+/**
+ * 图表工具（render_chart）定格的一张图（c4-model/agent/chart/code-chart-render.html · ChartSnapshot）。
+ * 后端快照的前端镜像：TraceEvent.data 生成不了类型，手写在这里。
+ */
+export interface ChartSnapshot {
+  id: string;
+  /** ant-design-charts 的组件名：Line、Column、Pie…… */
+  kind: string;
+  title: string;
+  /** 完整的 ant-design-charts 配置（含 data）。宽高、主题、动画不在里面，由界面定 */
+  config: Record<string, unknown> & { data?: Record<string, unknown>[] };
+  columns: { name: string; type: "number" | "text" }[];
+  rows: number;
+  bytes: number;
+  /** 目录版本（配置写法对应 ant-design-charts 的版本）：界面不认识就不画、切数据表 */
+  catalog_version: string;
+  origin: { kind: "inline" } | { kind: "file"; path: string };
+}
+
 export interface ToolArtifact {
   memory?: MemoryArtifact;
+  chart?: ChartSnapshot;
 }
 
 export interface ToolFailedData {

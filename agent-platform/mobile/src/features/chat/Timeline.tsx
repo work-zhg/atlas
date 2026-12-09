@@ -6,7 +6,9 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { useRunTrace } from "@atlas/chat-ui/src/api/runs";
 import type { Message } from "@atlas/chat-ui/src/api/types";
+import { chartLabel, chartTitle } from "@atlas/chat-ui/src/lib/chart";
 import { timelineEntries } from "@atlas/chat-ui/src/lib/conversation";
+import type { ChartSnapshot } from "@atlas/chat-ui/src/lib/events";
 import type { RunState, TimelineItem } from "@atlas/chat-ui/src/lib/run-reducer";
 import { Markdown } from "@/components/Markdown";
 import { Icon } from "@/components/ui";
@@ -82,12 +84,28 @@ function LiveItem({ item, live, root, isLast }: { item: TimelineItem; live: RunS
   }
 }
 
+/**
+ * 智能体画的一张图（render_chart）。第一期 App 不画图（图表库是网页的），只说画了什么、去网页端看；
+ * 第二期用 WebView 显示网页端的图表卡片（c4-model/agent/chart/design-chart.html）。
+ */
+function ChartRow({ chart }: { chart: ChartSnapshot }) {
+  return (
+    <View style={s.chart}>
+      <Icon name="chart" size={16} color={C.ink3} />
+      <Text style={s.chartText} numberOfLines={2}>
+        画了一张{chartLabel(chart)}《{chartTitle(chart)}》，在网页端查看
+      </Text>
+    </View>
+  );
+}
+
 /** 一个 run 的过程。root 缺省 = state（主轮次）；子 run 的过程页传子 run 的状态和主轮次 */
 export function TurnTimeline({ state, root = state, streaming }: { state: RunState; root?: RunState; streaming: boolean }) {
   return (
     <>
       {timelineEntries(state, root).map((e) => {
         if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
+        if (e.kind === "chart") return <ChartRow key={e.key} chart={e.chart} />;
         if (e.kind === "orphan") return <SubAgentCard key={e.key} run={e.run} subId={e.run.runId} sub={e.sub} root={root} />;
         return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} />;
       })}
@@ -143,4 +161,6 @@ const s = StyleSheet.create({
   err: { flexDirection: "row", gap: 10, alignItems: "flex-start", backgroundColor: C.dangerWeak, borderRadius: 14, padding: 12, marginBottom: 12 },
   errText: { flex: 1, color: C.dangerInk, fontSize: F.md, lineHeight: 21 },
   note: { fontSize: F.sm, color: C.ink3, marginBottom: 12 },
+  chart: { flexDirection: "row", gap: 8, alignItems: "center", borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 12, marginBottom: 12 },
+  chartText: { flex: 1, fontSize: F.sm, color: C.ink2 },
 });

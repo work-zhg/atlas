@@ -36,7 +36,7 @@ from .paths import FilePath, PathEscape, PathGate
 from .router import StoreRouter, WorkspaceRouting
 from .stores import FileStore, ObjectStoreFiles
 
-__all__ = ["READ_MAX_BYTES", "Workspace", "is_hidden"]
+__all__ = ["READ_MAX_BYTES", "FileTooLarge", "Workspace", "is_hidden"]
 
 T = TypeVar("T")
 
@@ -44,6 +44,15 @@ T = TypeVar("T")
 #: 没有上限的话，模型对一个 500MB 的日志调一次 read_file 就会把执行器内存打爆。
 #: 超过时返回带替代方案的错误（用 execute 跑 sed/head），不静默截断。
 READ_MAX_BYTES = 8 * 1024 * 1024
+
+
+class FileTooLarge(ValueError):
+    """文件超过调用方给的上限：没有读进内存。"""
+
+    def __init__(self, path: str, size: int, limit: int) -> None:
+        super().__init__(f"文件 {path} 有 {size} 字节，超过上限 {limit} 字节")
+        self.size = size
+        self.limit = limit
 
 
 class Workspace:
@@ -114,6 +123,24 @@ class Workspace:
         return await self._routed(
             lambda store: self._read(fp, path, offset, limit, store), refuse=None
         )
+
+    async def aread_bytes(self, path: str, *, max_bytes: int) -> bytes:
+        """整个文件的字节（图表取数用：不按行切、不解码）。和 aread 同一道路径关卡、同一个选路。
+
+        越界抛 PathEscape，不存在抛 FileNotFoundError，超过 max_bytes 抛 FileTooLarge（先看大小，
+        不读进内存）。
+        """
+        fp = self.gate.resolve(path)
+
+        def get(store: FileStore) -> bytes:
+            size = store.size(fp)
+            if size is None:
+                raise FileNotFoundError(path)
+            if size > max_bytes:
+                raise FileTooLarge(path, size, max_bytes)
+            return store.get(fp)
+
+        return await self._routed(get, refuse=None)
 
     @staticmethod
     def _read(fp: FilePath, path: str, offset: int, limit: int, store: FileStore) -> ReadResult:

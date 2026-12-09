@@ -88,6 +88,7 @@ export const I = {
   clip: Icons.Paperclip,
   server: Icons.Server,
   more: Icons.Ellipsis,
+  chart: Icons.ChartColumn,
 } as const;
 export type IconName = keyof typeof I;
 

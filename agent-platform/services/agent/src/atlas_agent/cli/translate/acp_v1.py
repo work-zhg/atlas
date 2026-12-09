@@ -20,6 +20,8 @@ from typing import Any
 from atlas_engine.contracts.events import Answer, EventType
 from atlas_engine.runtime.translator import preview_args
 
+from .platform_results import PlatformToolResults
+
 __all__ = [
     "STOP_REASONS",
     "AcpV1Translator",
@@ -271,13 +273,21 @@ class AcpV1Translator:
 
     redact：工具输出的打码函数（这一轮写进沙箱的 SSH 私钥，凭据组件给）。只作用于工具结果
     （result、result_preview、error）：私钥被命令打印出来时，在进对话记录和事件流之前遮掉。
+    platform：平台工具（图表）留给界面的结果，翻 tool.completed 时按调用 id 补进 artifact。
     """
 
-    def __init__(self, redact: Callable[[str], str] | None = None) -> None:
+    def __init__(
+        self,
+        redact: Callable[[str], str] | None = None,
+        platform: PlatformToolResults | None = None,
+    ) -> None:
         self.answer = Answer()
         self._redact = redact
+        self._platform = platform
         #: call_id → 上次发出的 (名字, 参数预览)。参数逐字段补全时，没有变化的不重复发
         self._tool_seen: dict[str, tuple[str, str]] = {}
+        #: call_id → 参数（平台工具的结果对不上调用 id 时按工具名 + 参数对）
+        self._tool_args: dict[str, Any] = {}
 
     def update(self, params: Any) -> list[EventIntent]:
         """agent.update 的 ``update`` 字段（ACP session/update 的 params，原样）。"""
@@ -296,10 +306,16 @@ class AcpV1Translator:
                     str(data.get("name") or ""),
                     str(data.get("args_preview") or ""),
                 )
-            elif kind in (EventType.TOOL_COMPLETED, EventType.TOOL_FAILED) and self._redact:
-                data = _redacted(data, self._redact)
+                self._tool_args[str(data.get("call_id"))] = data.get("args")
+            elif kind in (EventType.TOOL_COMPLETED, EventType.TOOL_FAILED):
+                if self._redact:
+                    data = _redacted(data, self._redact)
+                if kind is EventType.TOOL_COMPLETED and self._platform is not None:
+                    data = self._with_platform_artifact(data)
             elif kind is EventType.TOOL_UPDATED:
                 call_id = str(data.get("call_id"))
+                if "args" in data:
+                    self._tool_args[call_id] = data["args"]
                 before = self._tool_seen.get(call_id, ("", ""))
                 after = (
                     str(data.get("name") or before[0]),
@@ -310,6 +326,16 @@ class AcpV1Translator:
                 self._tool_seen[call_id] = after
             out.append((kind, data))
         return out
+
+    def _with_platform_artifact(self, data: dict[str, Any]) -> dict[str, Any]:
+        """平台工具（图表）的这次调用有界面结果：补进 artifact，和原生的 tool.completed 一样。"""
+        assert self._platform is not None
+        call_id = str(data.get("call_id"))
+        name = str(data.get("name") or self._tool_seen.get(call_id, ("", ""))[0])
+        artifact = self._platform.take(
+            call_id, name, data.get("args", self._tool_args.get(call_id))
+        )
+        return {**data, "artifact": artifact} if artifact is not None else data
 
 
 # ═══════════════════════════════════ 内部 ═══════════════════════════════════

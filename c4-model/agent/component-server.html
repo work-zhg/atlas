@@ -130,7 +130,7 @@
         0
       ],
       "name": "控制台",
-      "description": "编辑智能体、会话工作台；实时渲染每一轮的模型输出、工具调用和子智能体。"
+      "description": "编辑智能体、会话工作台；实时渲染每一轮的模型输出、工具调用、图表和子智能体。"
     },
     {
       "id": "redis",
@@ -274,7 +274,7 @@
       "technology": "Python 模块",
       "at": [
         1.2,
-        6.1
+        6.55
       ],
       "name": "记忆",
       "description": "加载常驻记忆、按需检索、对话中写入、会话后补记；也供记忆管理接口使用。"
@@ -284,8 +284,8 @@
       "kind": "component",
       "technology": "httpx（模型平台内部接口）",
       "at": [
-        2.2,
-        6.2
+        2.65,
+        6.25
       ],
       "name": "模型接入",
       "description": "从模型平台取智能体和平台服务的 Key、可用模型，交出调用端点和模型的规格、能力。"
@@ -295,8 +295,8 @@
       "kind": "component",
       "technology": "MCP 客户端 / httpx",
       "at": [
-        2.9,
-        5.9
+        3.3,
+        6.0
       ],
       "name": "工具接入",
       "description": "MCP 工具、知识库检索和技能目录。"
@@ -389,6 +389,17 @@
         5.6,
         3.6
       ]
+    },
+    {
+      "id": "charts",
+      "kind": "component",
+      "technology": "Python 模块",
+      "name": "图表",
+      "at": [
+        1.95,
+        6.2
+      ],
+      "description": "内置工具「图表」（render_chart）：按图表类型的白名单检查模型交来的 ant-design-charts 配置，读直接给的数据或工作区里的 CSV / JSON，定格成一张图随 tool.completed 交给控制台，给模型只回一句话；原生给 ToolSpec，CLI 给 bridge 本机 MCP 上的平台工具。"
     }
   ],
   "relationships": [
@@ -711,6 +722,22 @@
       "to": "coderepo",
       "description": "查账号、建数字员工账号、登记公钥",
       "technology": "JSON/HTTP（集群内）"
+    },
+    {
+      "from": "native",
+      "to": "charts",
+      "description": "画图工具"
+    },
+    {
+      "from": "acp",
+      "to": "charts",
+      "description": "平台工具：画图",
+      "labelAt": 0.65
+    },
+    {
+      "from": "charts",
+      "to": "files",
+      "description": "读数据文件"
     }
   ]
 }

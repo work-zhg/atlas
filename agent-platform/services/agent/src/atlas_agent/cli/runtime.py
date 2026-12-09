@@ -6,6 +6,8 @@
     检查 CLI 配置 → 解析本轮能力（CliCapabilityAssembly）→ 确保 Pod → 接上会话（SessionLink）
       → 开一轮（turnId = run id，重复提交安全）
       → 收通知：内容交给翻译（AcpV1Translator）、权限请求交给权限转发（PermissionDesk）、
+        平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器接管、
+        render_chart → 图表，界面结果记进 PlatformToolResults 留给翻译补上）、
         用户取消转成 turn.cancel
       → 按结果产出终止事件（TurnOutcome）
 
@@ -30,13 +32,16 @@ from uuid import UUID
 
 from atlas_engine.contracts import SYSTEM_BUSY
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
+from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
 from atlas_engine.runtime.skill_events import SkillLoadTracker
 from atlas_host import methods
 from atlas_jsonrpc import ErrorCode, RpcFault
 
 from ..approval import ApprovalService, DecisionChannel, OnlineApprovals
 from ..browser.component import refresh_in_background
+from ..charts import ChartContext, ChartTool
 from ..errors import CapabilityUnavailable
+from ..providers.filesystem import make_workspace
 from ..redisx import shared_pubsub, shared_redis
 from .capabilities import CliCapabilities, CliCapabilityAssembly
 from .host import CliHost, HostAccess, HostRouter, HostUnavailable, PodHost
@@ -45,6 +50,7 @@ from .modes import ModeMapping
 from .outcome import TurnAbort, failed, note_failed_tool, terminal_events
 from .permission import ApprovalPort, PermissionDesk
 from .translate.acp_v1 import AcpV1Translator
+from .translate.platform_results import PlatformToolResults
 
 if TYPE_CHECKING:
     import redis.asyncio as aioredis
@@ -114,6 +120,7 @@ class CliRuntime:
         )
         self._sessions: CliSessionStore = sessions or DbCliSessions(sessionmaker)
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._charts = ChartTool()
 
     async def run_turn(
         self,
@@ -186,6 +193,10 @@ class CliRuntime:
             ),
         )
 
+        #: 平台工具留给界面的结果（图表）：不回给 CLI，翻 tool.completed 时按调用 id 补上
+        platform = PlatformToolResults()
+        chart = self._chart_context(segment, run_id)
+
         def on_note(method: str, params: Any) -> None:
             if method == methods.PERMISSION_WITHDRAW and isinstance(params, dict):
                 desk.withdraw(params.get("askId"), str(params.get("reason", "")))
@@ -197,9 +208,20 @@ class CliRuntime:
                     return {"reject": True}  # 不属于本轮（上一轮遗留的询问）：没有人会看到它
                 return await desk.ask(params)
             if method == methods.TOOL_CALL and isinstance(params, dict):
-                # 平台工具（bridge 本机 MCP 上的 request_takeover）：在线等人处理
+                # 平台工具（bridge 本机 MCP 上的 request_takeover、render_chart）
                 if params.get("turnId") != turn_id:
                     return {"content": "这次调用不属于进行中的一轮", "isError": True}
+                if params.get("name") == RENDER_CHART and chart is not None:
+                    result = await self._charts.call_online(params, chart)
+                    if result.artifact is not None:
+                        platform.keep(
+                            str(params.get("callId") or "") or None,
+                            RENDER_CHART,
+                            params.get("arguments"),
+                            result.artifact,
+                        )
+                    return result.wire()
+                # 请人接管浏览器：在线等人处理
                 return await desk.call_tool(params)
             raise RpcFault(ErrorCode.METHOD_NOT_FOUND, f"不支持的方法：{method}")
 
@@ -218,11 +240,13 @@ class CliRuntime:
         )
         try:
             async for event in self._drive(
-                link, queue, segment, caps, access, events, relay, run_id
+                link, queue, segment, caps, access, events, relay, run_id, platform
             ):
                 yield event
         finally:
             await link.close()
+            if missed := platform.unclaimed():
+                logger.warning("run %s 有图表没对上 CLI 的调用，界面不出图：%s", run_id, missed)
             if caps.browser is not None:
                 # 轮末异步刷新这个人存过的站点的登录态（不拖慢这一轮）
                 refresh_in_background(self._settings, segment.thread)
@@ -239,6 +263,7 @@ class CliRuntime:
         events: EventFactory,
         relay: EventRelay,
         run_id: UUID,
+        platform: PlatformToolResults,
     ) -> AsyncIterator[TraceEvent]:
         """resolved：平台这边解析出的能力（重连时交给 CliHost）；access.caps：CLI 看到的。"""
         assert segment.spec.cli is not None
@@ -269,7 +294,8 @@ class CliRuntime:
         # 工具输出先打码再翻译（这一轮写进 Pod 的 SSH 私钥）：CLI 自己发给模型的那一份平台改不了，
         # 只能保证平台里的记录不留私钥
         translator = AcpV1Translator(
-            redact=resolved.credentials.redactor() if resolved.credentials is not None else None
+            redact=resolved.credentials.redactor() if resolved.credentials is not None else None,
+            platform=platform,
         )
         # CLI 读了 /skills/<slug>/SKILL.md → skill.loaded（与 native 同一份规则）
         skills = SkillLoadTracker(segment.spec.skills)
@@ -335,6 +361,29 @@ class CliRuntime:
             if not cancel_sent and await relay.is_cancelled(run_id):
                 cancel_sent = True
                 await link.cancel_turn(turn_id)
+
+    def _chart_context(self, segment: Segment, run_id: UUID) -> ChartContext | None:
+        """勾了图表：这一轮的出图环境。
+
+        会话 Pod 的 CLI 写在 /data 下的文件就在会话工作区里，平台直接读（直连对象存储）；
+        本机 CLI 的文件在使用者电脑上，读不到。
+        """
+        spec = segment.spec
+        if CHART_TOOL not in spec.tool_names or spec.cli is None:
+            return None
+        thread = segment.thread
+        files = (
+            None
+            if spec.cli.on_device
+            else make_workspace(
+                self._settings,
+                thread.owner_uuid,
+                thread.thread_uuid,
+                thread.workspace_dir,
+                space=thread.space_prefix,
+            )
+        )
+        return ChartContext(thread_id=segment.thread_id, run_id=run_id, files=files, runtime="cli")
 
     async def _on_note(
         self,

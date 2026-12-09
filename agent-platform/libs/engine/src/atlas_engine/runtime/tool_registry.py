@@ -20,7 +20,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from atlas_engine.contracts import ToolEffect
-from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, SUBAGENT_TOOL
+from atlas_engine.contracts.tool_names import (
+    ASK_USER_QUESTION,
+    CHART_TOOL,
+    RENDER_CHART,
+    SUBAGENT_TOOL,
+)
 
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import AgentSpec
@@ -196,6 +201,19 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
         },
         # middleware=None：经 hooks.extra_tools 注入 —— 关联主键（会话所属用户）
         #   要从会话上下文闭包捕获，那是 server 才有的东西。
+    ),
+    ToolDef(
+        name=CHART_TOOL,
+        model_tool_names=(RENDER_CHART,),
+        display_name="图表",
+        description="在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件",
+        implemented=True,
+        note="原生、CLI 智能体都能勾；本机 CLI 只能直接给数据",
+        # ★ 画图只读数据、不改工作区和外部系统：任何审批模式（包括规划）都直接放行。
+        #   不在 ToolSpec 上声明 readOnlyHint：那个判据还管「结果清掉后再调一次就能拿回来」，
+        #   重调会再画一张图
+        effects={RENDER_CHART: ToolEffect.READ},
+        # middleware=None：图表组件构造好 ToolSpec 经 extra_tools 交进来（会话、工作目录要闭包捕获）
     ),
     ToolDef(
         name=BASH_TOOL,

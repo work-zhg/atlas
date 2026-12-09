@@ -19,6 +19,7 @@ import {
 } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";
 import { ApprovalCard } from "./ApprovalCard";
+import { ChartCard } from "./chart/ChartCard";
 import { CompactionDivider } from "./CompactionDivider";
 import styles from "./chat.module.css";
 import { QuestionCard } from "./QuestionCard";
@@ -326,6 +327,7 @@ function TurnTimeline({
     <>
       {timelineEntries(state, root).map((e): ReactNode => {
         if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
+        if (e.kind === "chart") return <ChartCard key={e.key} chart={e.chart} />;
         if (e.kind === "orphan") return <SubRun key={e.key} run={e.run} sub={e.sub} root={root} streaming={streaming} />;
         return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
       })}

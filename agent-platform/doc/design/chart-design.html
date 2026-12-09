@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能体图表方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  /* 页面草图 */
+  .mocks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mock { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--bg); font-size: 12.5px; line-height: 1.55; }
+  .mock .ttl { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+  .mock h4 { margin: 0 0 2px; font-size: 15px; }
+  .mock .hint { color: var(--muted); font-size: 11.5px; margin: 0 0 6px; }
+  .mock .fld { margin: 7px 0; }
+  .mock .fld > span { display: block; color: var(--muted); font-size: 11.5px; }
+  .mock .in { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; min-height: 26px; }
+  .mock .in.ok { border-color: var(--ok); }
+  .mock .okt { color: var(--ok); font-size: 11.5px; }
+  .mock .btn { background: var(--accent); color: #fff; text-align: center; border-radius: 6px; padding: 4px; margin-top: 10px; }
+  .mock .link { color: var(--accent); }
+  .mock .code { font: 600 22px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px dashed var(--border); border-radius: 6px; text-align: center; padding: 6px; margin: 6px 0; }
+  .mock .next { background: var(--head); border-radius: 6px; padding: 8px; margin-top: 10px; }
+  @media (max-width: 900px) { .mocks { grid-template-columns: 1fr; } }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mock .row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding: 5px 0; }
+  .mock .pill { font-size: 11px; border: 1px solid var(--b2d); background: var(--b2); border-radius: 9px; padding: 0 6px; }
+  .mock .muted { color: var(--muted); }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  /* 对话草图 */
+  .chat { border: 1px solid var(--border); border-radius: 10px; padding: 14px; font-size: 13px; line-height: 1.6; }
+  .chat .ttl { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+  .chat .me { margin-left: auto; max-width: 80%; background: var(--b1); border-radius: 10px; padding: 6px 10px; width: fit-content; }
+  .chat .steps { color: var(--muted); font-size: 12px; margin: 10px 0 6px; }
+  .chat .ans { margin-top: 8px; }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 6px 0; background: var(--bg); }
+  .card .hd { display: flex; justify-content: space-between; align-items: center; }
+  .card .hd b { font-size: 13.5px; }
+  .card .ops { color: var(--muted); font-size: 11.5px; }
+  .card .ops span { margin-left: 10px; }
+  .card .ops .on { color: var(--accent); }
+  .card .meta { color: var(--muted); font-size: 11.5px; }
+  .card table { font-size: 12px; margin: 6px 0 0; }
+  .card th, .card td { padding: 3px 8px; }
+  .card .warnbox { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 6px 8px; font-size: 12px; margin: 6px 0; }
+  .card .skel { height: 100px; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--head), var(--head) 14px, var(--bg) 14px, var(--bg) 28px); opacity: .7; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+  svg.plot text { font-size: 7.5px; fill: var(--muted); }
+  svg.plot .grid { stroke: var(--border); stroke-width: 1; }
+  svg.plot .l1 { stroke: #1783ff; } svg.plot .l2 { stroke: #00c9c9; } svg.plot .l3 { stroke: #f0884d; }
+  svg.plot polyline { fill: none; stroke-width: 2; }
+  .lg { font-size: 11.5px; color: var(--muted); }
+  .lg i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin: 0 4px 3px 10px; vertical-align: middle; }
+  .grid3 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .grid3 { grid-template-columns: 1fr; } }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>智能体图表方案设计</h1>
+<p class="sub">日期：2026-12-08 · 范围：Atlas 智能体（原生、CLI）、对话界面（网页、分享页、手机 App）、智能体编辑页 · 状态：<span class="tag warn">方案设计，待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">为什么做成工具</a></li>
+  <li><a href="#s3">模型怎么画一张图</a></li>
+  <li><a href="#s4">数据从哪来</a></li>
+  <li><a href="#s5">平台检查什么、补什么</a></li>
+  <li><a href="#s6">用户在对话里看到什么</a></li>
+  <li><a href="#s7">原生智能体和 CLI 智能体怎么接</a></li>
+  <li><a href="#s8">安全</a></li>
+  <li><a href="#s9">智能体怎么打开它</a></li>
+  <li><a href="#s10">各部分要改什么</a></li>
+</ol>
+
+<!-- ====================================================================== -->
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>给智能体加一个内置工具「图表」（模型侧叫 <code>render_chart</code>）。模型把数据和「哪一列画在哪」按 ant-design-charts 的配置格式交给它；平台检查、取数、补默认值，定格成一份标准的 ant-design-charts 配置，随这次工具调用的结果交给界面；对话里在调用的位置出现一张能交互的图表卡片。模型只拿回一句「已经展示了什么图」，不用再把数据写进回答。原生智能体和 CLI 智能体用同一个工具、同一套检查、同一种卡片。</b></p>
+<p>打个比方：模型是分析师，平台是美工部。分析师填一张「出图单」交上去：要什么图（折线图）、数据在哪（这 36 行，或者工作区里的 monthly.csv）、哪一列当横轴、哪一列当纵轴、按哪一列分颜色。美工部先审单：列名写错了、数据太多了、要求了做不了的东西，原样退回并写清楚哪里不对；单子没问题就按公司统一的版式出图，贴到对话里给用户看，再给分析师回一张便条：「图已贴出」。美工部只接受这张单子上列出的格子，不接受「你自己去某个网址取数」这类要求。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="图表工具总览">
+  <rect x="10" y="40" width="190" height="170" rx="8" class="c3"/>
+  <text x="105" y="66" text-anchor="middle" class="b">数据</text>
+  <text x="105" y="94" text-anchor="middle" class="s">查询结果（MCP、知识库）</text>
+  <text x="105" y="118" text-anchor="middle" class="s">用户贴的表格</text>
+  <text x="105" y="142" text-anchor="middle" class="s">工作区里的文件</text>
+  <text x="105" y="166" text-anchor="middle" class="s">（Shell 汇总出来的 CSV）</text>
+
+  <rect x="250" y="40" width="180" height="170" rx="8" class="c2"/>
+  <text x="340" y="66" text-anchor="middle" class="b">模型</text>
+  <text x="340" y="94" text-anchor="middle" class="s">选图表类型</text>
+  <text x="340" y="118" text-anchor="middle" class="s">定哪一列画在哪</text>
+  <text x="340" y="142" text-anchor="middle" class="s">调用 render_chart</text>
+
+  <rect x="480" y="20" width="300" height="210" rx="8" class="c1"/>
+  <text x="496" y="44" class="b">平台 · 图表工具</text>
+  <rect x="500" y="60" width="80" height="60" rx="6" class="inner"/>
+  <text x="540" y="86" text-anchor="middle" class="b">检查</text>
+  <text x="540" y="106" text-anchor="middle" class="s">白名单</text>
+  <rect x="590" y="60" width="80" height="60" rx="6" class="inner"/>
+  <text x="630" y="86" text-anchor="middle" class="b">取数</text>
+  <text x="630" y="106" text-anchor="middle" class="s">读文件</text>
+  <rect x="680" y="60" width="80" height="60" rx="6" class="inner"/>
+  <text x="720" y="86" text-anchor="middle" class="b">定格</text>
+  <text x="720" y="106" text-anchor="middle" class="s">补默认值</text>
+  <path d="M580,90 H588" class="ln" marker-end="url(#ar)"/>
+  <path d="M670,90 H678" class="ln" marker-end="url(#ar)"/>
+  <text x="630" y="150" text-anchor="middle" class="s">结果分两份</text>
+  <rect x="500" y="162" width="120" height="52" rx="6" class="inner"/>
+  <text x="560" y="184" text-anchor="middle" class="b">给模型</text>
+  <text x="560" y="203" text-anchor="middle" class="s">一句话</text>
+  <rect x="640" y="162" width="120" height="52" rx="6" class="inner"/>
+  <text x="700" y="184" text-anchor="middle" class="b">给界面</text>
+  <text x="700" y="203" text-anchor="middle" class="s">整份图表配置</text>
+
+  <rect x="840" y="40" width="230" height="130" rx="8" class="c4"/>
+  <text x="955" y="66" text-anchor="middle" class="b">对话界面</text>
+  <text x="955" y="94" text-anchor="middle" class="s">图表卡片（ant-design-charts）</text>
+  <text x="955" y="118" text-anchor="middle" class="s">悬停看数、点图例、下载</text>
+  <text x="955" y="142" text-anchor="middle" class="s">刷新、分享后还在</text>
+
+  <path d="M200,125 H248" class="ln" marker-end="url(#ar)"/>
+  <path d="M430,110 H478" class="ln" marker-end="url(#ar)"/>
+  <path d="M760,188 H800 V105 H838" class="ln" marker-end="url(#ar)"/>
+  <text x="806" y="150" class="s">事件</text>
+  <path d="M500,200 H470 Q455,200 455,215 V280 H340 V212" class="ln dash" marker-end="url(#ar)"/>
+  <text x="350" y="300" class="s">「已展示折线图《……》，36 行」或「哪里不对，改好再调」</text>
+</svg>
+</div>
+<p class="cap">图 1　模型只交「出图单」；平台检查、取数、定格；图表给界面，模型只拿回一句话</p>
+
+<!-- ====================================================================== -->
+<h2 id="s1">1. 背景与目标</h2>
+<p>现在智能体想给用户看数据，只能在回答里写 Markdown 表格，或者在沙箱里用 Python 画一张 PNG 存进工作区，让用户自己去打开。前者看不出趋势；后者慢、要有沙箱、图是死的，也不跟平台的样式一致。ant-design-charts 是蚂蚁 AntV 团队的 React 图表组件库（统计图基于 G2，关系图基于 G6），和 Atlas 前端用的 Ant Design 是一个体系；它的图表完全由一份配置对象描述——这正好是模型擅长生成、平台方便检查的东西。</p>
+
+<h3>目标</h3>
+<ul>
+  <li>智能体能在对话里直接给用户画图：用户问「今年各地区每月销售额怎么样」，回答里先出一张折线图，再说结论。</li>
+  <li>图表格式就是 ant-design-charts 的配置：前端拿到直接交给组件，调用平台接口的第三方也能用同一个库画出来。</li>
+  <li>模型画错了（列名写错、图表类型和字段对不上、数据太多）能马上知道错在哪，自己改好重画；用户不会看到一张坏图。</li>
+  <li>原生智能体、CLI 智能体（会话 Pod 和本机）都能用，效果一样。</li>
+  <li>图表跟着对话保存：刷新、换设备、分享出去都还在，看到的是画图那一刻的数据。</li>
+  <li>不引入新的安全口子：界面不执行模型给的任何代码，也不替模型去访问任何网址。</li>
+</ul>
+
+<h3>第一期不做</h3>
+<ul>
+  <li><b>关系图</b>：思维导图、组织结构图、流程图等（<code>@ant-design/graphs</code>，基于 G6），数据格式和统计图完全不同、库更大，第二期再加。</li>
+  <li><b>手机 App 里直接显示图</b>：App 是 React Native，跑不了这个库；第一期只显示「画了一张图，在网页端查看」，第二期用 WebView 显示。</li>
+  <li><b>模型看自己画的图</b>：要在服务端把图渲染成图片，第一期不做；模型靠平台的检查结果知道画没画成。</li>
+  <li><b>用函数定制</b>：ant-design-charts 很多地方能写函数（比如把 0.12 显示成 12%），工具收不了函数（第 8 节）。需要的格式由模型在数据里先算好、单位写进坐标轴标题。</li>
+  <li><b>多图联动、仪表盘、在界面上改图</b>：图表卡片只读；想改，让模型重画一张。</li>
+  <li><b>把图存进工作区、插进报告</b>：卡片上能下载图片、复制配置，第一期不另外存文件。</li>
+</ul>
+
+<h3>先认识几个词</h3>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>图表工具</td><td>智能体的一个内置工具，名字「图表」，模型侧叫 <code>render_chart</code>。在编辑页勾上才有。</td><td>「通用助手」勾了图表</td></tr>
+  <tr><td>图表配置</td><td>ant-design-charts 描述一张图的那份对象：图表类型 + 数据 + 哪一列画在哪 + 标题、图例等显示选项。</td><td>折线图，横轴 month、纵轴 amount、按 region 分颜色</td></tr>
+  <tr><td>字段映射</td><td>告诉图表「哪一列画在哪」，字段名沿用 ant-design-charts：横轴 <code>xField</code>、纵轴 <code>yField</code>、分颜色 <code>colorField</code>、饼图的扇形大小 <code>angleField</code>。</td><td><code>xField</code> = month</td></tr>
+  <tr><td>白名单</td><td>每种图表允许出现的配置项清单。清单外的一律拒绝，并告诉模型为什么。</td><td>折线图允许 <code>xField</code>，不允许远程取数</td></tr>
+  <tr><td>数据文件</td><td>会话工作区里的 CSV 或 JSON。数据多时模型给路径，平台去读，模型不用把每一行抄进调用。</td><td><code>reports/monthly.csv</code></td></tr>
+  <tr><td>定格</td><td>平台把数据和配置合成一份完整的图表，随事件保存。之后数据文件改了、删了，这张图都不变。</td><td>画图时 monthly.csv 有 36 行，图就是这 36 行</td></tr>
+  <tr><td>图表卡片</td><td>对话里显示这张图的卡片：能悬停看数、点图例隐藏某组，能下载图片、查看数据、复制配置、放大。</td><td>「2026 年各地区月销售额」</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s2">2. 为什么做成工具</h2>
+<p>让智能体出图有四种做法：</p>
+<table>
+  <tr><th>做法</th><th>怎么做</th><th>好处</th><th>问题</th></tr>
+  <tr><td>A 回答里写图表代码块</td><td>模型在正文里写一段特殊代码块（图表配置），界面认出来就画成图。AntV 的 GPT-Vis 就是这种思路。</td><td>不用工具；图能插在正文任意位置</td><td>画错了模型不知道——没有检查、没有回执，坏图直接给用户；正文被打断续写、压缩时容易截坏；CLI 的回答由 CLI 自己组织，格式不好约束</td></tr>
+  <tr><td>B 接 AntV 的图表 MCP 服务</td><td>mcp-server-chart 每种图一个工具，服务端把图渲染成图片，返回图片网址。</td><td>现成，26 种图</td><td>出的是图片，不能交互；默认把数据发到 AntV 的公网出图服务，要私有化部署一套渲染服务；样式和 Atlas 不一致</td></tr>
+  <tr><td>C 沙箱里画图存文件</td><td>模型用 Python（matplotlib）画 PNG 或写一个 HTML 存进工作区。</td><td>什么图都能画</td><td>慢、必须开沙箱；图是死的、样式各异；HTML 要在单独的预览里打开，对话里看不到</td></tr>
+  <tr><td><b>D 平台的图表工具（本方案）</b></td><td>模型调工具交配置，平台检查、定格，界面用 ant-design-charts 画。</td><td>画错马上知道、能自己改；能交互；样式统一；数据不出平台；原生、CLI 一样</td><td>要维护一份白名单；只支持清单里的图表和配置项</td></tr>
+</table>
+<p>选 D 的关键是<b>检查和回执</b>：模型生成配置最常见的错误是列名写错、把旧版（G2Plot）的写法当成新版、图表类型和字段对不上。只有走工具，平台才能在用户看到之前拦下来，并把「错在哪、该怎么改」交回给模型——它下一步就能改好。代价是白名单要跟着 ant-design-charts 的版本维护，这是可控的。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s3">3. 模型怎么画一张图</h2>
+<p>模型调一次 <code>render_chart</code> 画一张图。它交的东西分四块：</p>
+<table>
+  <tr><th>块</th><th>说明</th><th>例子</th></tr>
+  <tr><td>图表类型</td><td>用 ant-design-charts 的组件名，从第一期的 10 种里选（下表）。</td><td>Line（折线图）</td></tr>
+  <tr><td>数据</td><td>二选一：直接给若干行；或给会话工作区里一个数据文件的路径（第 4 节）。每一行是「列名 → 值」。</td><td>36 行：month、region、amount</td></tr>
+  <tr><td>字段映射</td><td>哪一列画在哪，字段名和 ant-design-charts 一样。每种图要的不一样（下表）。</td><td><code>xField</code> month、<code>yField</code> amount、<code>colorField</code> region</td></tr>
+  <tr><td>显示选项</td><td>少量常用的：标题、坐标轴标题（单位写在这里）、堆叠 / 分组 / 百分比、是否显示数值标签、图例位置、饼图挖空成环形。</td><td>标题「2026 年各地区月销售额」，纵轴标题「万元」</td></tr>
+</table>
+<p>宽度、高度、配色、字体、动画由界面统一定，模型不管。</p>
+
+<h3>第一期的 10 种图</h3>
+<table>
+  <tr><th>图</th><th>组件</th><th>什么时候用</th><th>要的字段</th></tr>
+  <tr><td>折线图</td><td>Line</td><td>随时间的趋势</td><td>横轴、纵轴；多条线加分颜色</td></tr>
+  <tr><td>面积图</td><td>Area</td><td>趋势 + 总量，堆叠看构成</td><td>同折线图；可堆叠</td></tr>
+  <tr><td>柱状图</td><td>Column</td><td>几类之间比大小</td><td>横轴、纵轴；可分颜色、堆叠、分组、百分比</td></tr>
+  <tr><td>条形图</td><td>Bar</td><td>同柱状图，类别名长或类别多</td><td>同柱状图</td></tr>
+  <tr><td>饼图</td><td>Pie</td><td>占比，类别不超过 8 个</td><td>扇形大小 <code>angleField</code>、分类 <code>colorField</code>；可挖空成环形</td></tr>
+  <tr><td>散点图</td><td>Scatter</td><td>两个数值之间的关系</td><td>横轴、纵轴；可分颜色、点大小</td></tr>
+  <tr><td>双轴图</td><td>DualAxes</td><td>两个单位不同的量放一起（销售额 + 增长率）</td><td>横轴；两组「柱或线 + 纵轴字段」</td></tr>
+  <tr><td>漏斗图</td><td>Funnel</td><td>各环节的转化</td><td>环节、数量</td></tr>
+  <tr><td>雷达图</td><td>Radar</td><td>多个维度的打分对比</td><td>维度、分数；多组加分颜色</td></tr>
+  <tr><td>热力图</td><td>Heatmap</td><td>两个维度交叉的分布（星期 × 小时）</td><td>横轴、纵轴、颜色深浅</td></tr>
+</table>
+<p>工具说明里写清楚这张表、每种图的一个最小例子，以及几条选图的规矩：比趋势用折线，比大小用柱状，看占比用饼图且不超过 8 类；数据少于 3 个点、或者用户只要一个数，就不要画图。说明控制在一千多 token 以内（每轮都会带上）。</p>
+
+<h3>画完模型拿到什么</h3>
+<ul>
+  <li>成功：一句话，例如「已在对话里展示折线图《2026 年各地区月销售额》：36 行数据，3 个分组。用户已经看到图，回答里不用再逐条列数据，直接说结论。」</li>
+  <li>失败：说清楚哪里不对、怎么改，例如「<code>yField</code> 是 sales，但数据里没有这一列（有 month、region、amount）。改好后重新调用。」这次调用按失败记，模型接着改。</li>
+</ul>
+<p>整份图表配置不回给模型：它已经知道自己交了什么，回给它只会白占上下文。</p>
+
+<h3>算例：从提问到出图</h3>
+<ol>
+  <li>用户问：「今年各地区每月销售额怎么样？」</li>
+  <li>模型用销售库的 MCP 工具查出 36 行：12 个月 × 华东、华南、华北，每行 month、region、amount（万元）。</li>
+  <li>模型调 <code>render_chart</code>：类型 Line；数据直接给这 36 行；<code>xField</code> month、<code>yField</code> amount、<code>colorField</code> region；标题「2026 年各地区月销售额」，纵轴标题「万元」。</li>
+  <li>平台检查通过，补上默认显示选项，定格；对话里出现一张三条线的折线图。</li>
+  <li>模型收到「已展示折线图……36 行，3 个分组」，接着写结论：「华东一直领先，12 月到 142 万元；三个地区全年都涨了七成左右。」</li>
+</ol>
+
+<!-- ====================================================================== -->
+<h2 id="s4">4. 数据从哪来</h2>
+<p>数据有两种给法：</p>
+<ul>
+  <li><b>直接给</b>：把若干行写进调用。适合几十行以内、已经在模型上下文里的数据（刚查出来的结果、用户贴的表格）。上限 1,000 行。</li>
+  <li><b>给数据文件</b>：给会话工作区里一个 CSV 或 JSON 文件的路径，平台去读。适合数据多、或者本来就是 Shell 算出来的。上限 5,000 行。路径和文件工具一样按会话的工作目录解析，不能跳出这个会话能读的范围。</li>
+</ul>
+<p>为什么要有第二种：模型每写一行数据都要花输出 token，还要一直占着上下文。1,000 行数据大约三四万 token——又慢又贵，还容易抄错。数据多时让 Shell 先汇总、写成文件，模型只交一个路径。</p>
+<p>再多的数据（比如 20 万行订单明细）不该直接画：图上也看不清。平台按上限拒绝，并提示模型「先汇总再画」。工具说明里也写明：超过一百行的，先写成文件再给路径。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="两种给数据的方式">
+  <text x="20" y="34" class="b">直接给（≤ 1,000 行）</text>
+  <rect x="20" y="46" width="220" height="60" rx="6" class="c3"/>
+  <text x="130" y="72" text-anchor="middle" class="b">MCP 查询结果</text>
+  <text x="130" y="94" text-anchor="middle" class="s">36 行，已在上下文里</text>
+  <rect x="300" y="46" width="260" height="60" rx="6" class="c2"/>
+  <text x="430" y="72" text-anchor="middle" class="b">模型调 render_chart</text>
+  <text x="430" y="94" text-anchor="middle" class="s">把 36 行写进调用</text>
+  <path d="M240,76 H298" class="ln" marker-end="url(#ar)"/>
+
+  <text x="20" y="150" class="b">给数据文件（≤ 5,000 行）</text>
+  <rect x="20" y="162" width="220" height="70" rx="6" class="c3"/>
+  <text x="130" y="188" text-anchor="middle" class="b">orders.csv</text>
+  <text x="130" y="210" text-anchor="middle" class="s">20 万行订单明细</text>
+  <rect x="300" y="162" width="260" height="70" rx="6" class="c2"/>
+  <text x="430" y="188" text-anchor="middle" class="b">Shell 汇总</text>
+  <text x="430" y="210" text-anchor="middle" class="s">按月 × 地区 → monthly.csv（36 行）</text>
+  <path d="M240,197 H298" class="ln" marker-end="url(#ar)"/>
+  <rect x="620" y="162" width="200" height="70" rx="6" class="c2"/>
+  <text x="720" y="188" text-anchor="middle" class="b">模型调 render_chart</text>
+  <text x="720" y="210" text-anchor="middle" class="s">只给路径 monthly.csv</text>
+  <path d="M560,197 H618" class="ln" marker-end="url(#ar)"/>
+
+  <rect x="870" y="80" width="200" height="110" rx="8" class="c1"/>
+  <text x="970" y="108" text-anchor="middle" class="b">平台</text>
+  <text x="970" y="132" text-anchor="middle" class="s">读文件、检查</text>
+  <text x="970" y="154" text-anchor="middle" class="s">把这 36 行定格进图表</text>
+  <path d="M560,76 H840 V110 H868" class="ln" marker-end="url(#ar)"/>
+  <path d="M820,197 H840 V160 H868" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 2　少的直接给；多的先在沙箱里汇总成文件，模型只交路径。两种最后都定格进图表</p>
+
+<p><b>定格</b>：不管哪种给法，平台都把用到的数据放进这份图表，随事件保存。之后 monthly.csv 被改了、删了，对话里的这张图都不变——它记录的是「画图那一刻模型看到的数据」。代价是图表本身有体积，所以整张图（配置 + 数据）不超过 256 KB；超了也按「先汇总」拒绝。这个上限是为了会话打开得快：之前截图的 base64 存进事件，打开一个会话要等很久，图表不能重蹈覆辙。</p>
+<p>CSV 里像数字的列按数字读，其余按文字；JSON 要求是「对象数组」。其他格式（Excel 等）让模型先在沙箱里转成 CSV。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s5">5. 平台检查什么、补什么</h2>
+<p>检查按顺序做，遇到第一类错误就停下，把这一类的问题一次说全：</p>
+<table>
+  <tr><th>检查</th><th>不通过时告诉模型</th></tr>
+  <tr><td>图表类型在第一期的 10 种里</td><td>「不支持 WordCloud。能用的有：Line、Area……」</td></tr>
+  <tr><td>只用了这种图白名单里的配置项</td><td>「不认识的配置 lineStyle（这是旧版 G2Plot 的写法，现在用 style）」；「不支持远程取数：数据请直接给，或给工作区里的文件路径」</td></tr>
+  <tr><td>数据给了且只给了一种；文件存在、格式对</td><td>「文件 reports/monthly.csv 不存在」；「JSON 要是对象数组」</td></tr>
+  <tr><td>行数、体积在上限内</td><td>「数据 3,200 行，超过直接给的上限 1,000 行：先汇总，或写成文件再给路径」</td></tr>
+  <tr><td>这种图要的字段都给了</td><td>「饼图要 <code>angleField</code>（扇形大小）和 <code>colorField</code>（分类），缺 <code>angleField</code>」</td></tr>
+  <tr><td>映射的列在数据里存在，类型说得通</td><td>「<code>yField</code> 是 sales，但数据里没有这一列（有 month、region、amount）」；「<code>yField</code> amount 有 5 行不是数字（第 3、8……行）」</td></tr>
+</table>
+<p>检查通过后补默认值：标题缺省时不显示标题；数据点多（横轴超过 30 个）的折线、柱状图自动加缩略轴；饼图类别超过 8 个时提示模型合并成「其他」（不拒绝，画出来但在回执里提醒）。补完的结果就是一份完整的 ant-design-charts 配置，交给界面。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 200" width="100%" role="img" aria-label="画错了自己改">
+  <rect x="10" y="40" width="220" height="70" rx="6" class="c2"/>
+  <text x="120" y="66" text-anchor="middle" class="b">模型第 1 次调用</text>
+  <text x="120" y="90" text-anchor="middle" class="s">yField = sales</text>
+  <rect x="290" y="40" width="220" height="70" rx="6" class="c1"/>
+  <text x="400" y="66" text-anchor="middle" class="b">平台检查</text>
+  <text x="400" y="90" text-anchor="middle" class="s">数据里没有 sales</text>
+  <rect x="570" y="40" width="220" height="70" rx="6" class="c2"/>
+  <text x="680" y="66" text-anchor="middle" class="b">模型第 2 次调用</text>
+  <text x="680" y="90" text-anchor="middle" class="s">yField = amount</text>
+  <rect x="850" y="40" width="220" height="70" rx="6" class="c4"/>
+  <text x="960" y="66" text-anchor="middle" class="b">图表卡片</text>
+  <text x="960" y="90" text-anchor="middle" class="s">用户只看到这一张</text>
+  <path d="M230,75 H288" class="ln" marker-end="url(#ar)"/>
+  <path d="M510,75 H568" class="ln dash" marker-end="url(#ar)"/>
+  <text x="514" y="135" class="s">退回：「没有 sales，有 month、region、amount」</text>
+  <path d="M790,75 H848" class="ln" marker-end="url(#ar)"/>
+  <text x="802" y="66" class="s">通过</text>
+  <text x="10" y="180" class="s">第 1 次失败的调用在步骤里显示为「画图（没成功）」，不出卡片。</text>
+</svg>
+</div>
+<p class="cap">图 3　画错了，用户看不到坏图；模型拿着具体的错误马上重画</p>
+
+<!-- ====================================================================== -->
+<h2 id="s6">6. 用户在对话里看到什么</h2>
+<p>图表卡片出现在这次调用的位置，<b>单独成一张卡片，不收进「已完成 N 个步骤」</b>——图是回答的一部分，不是过程。模型通常先画图再写结论，用户看到的顺序就是「图 → 结论」。</p>
+
+<div class="grid3">
+<div class="chat">
+  <p class="ttl">网页对话 · 画好了</p>
+  <div class="me">今年各地区每月销售额怎么样？</div>
+  <div class="steps">▸ 已完成 1 个步骤 · 调用 sales-db · query</div>
+  <div class="card">
+    <div class="hd"><b>2026 年各地区月销售额</b><span class="ops"><span>查看数据</span><span>下载图片</span><span>复制配置</span><span>放大</span></span></div>
+    <div class="lg"><i style="background:#1783ff"></i>华东<i style="background:#00c9c9"></i>华南<i style="background:#f0884d"></i>华北</div>
+    <svg class="plot" viewBox="0 0 345 172" width="100%" role="img" aria-label="折线图草图">
+      <line x1="40" y1="20" x2="335" y2="20" class="grid"/><line x1="40" y1="52.5" x2="335" y2="52.5" class="grid"/>
+      <line x1="40" y1="85" x2="335" y2="85" class="grid"/><line x1="40" y1="117.5" x2="335" y2="117.5" class="grid"/>
+      <line x1="40" y1="150" x2="335" y2="150" class="grid"/>
+      <text x="34" y="153" text-anchor="end">0</text><text x="34" y="120.5" text-anchor="end">40</text>
+      <text x="34" y="88" text-anchor="end">80</text><text x="34" y="55.5" text-anchor="end">120</text>
+      <text x="34" y="23" text-anchor="end">160</text><text x="6" y="12">万元</text>
+      <polyline class="l1" points="40,83.4 66.4,78.5 92.8,72.8 119.2,76.1 145.6,65.5 172,59 198.4,54.1 224.8,51.7 251.2,55.8 277.6,46 304,40.3 330.4,34.6"/>
+      <polyline class="l2" points="40,101.3 66.4,98.8 92.8,93.1 119.2,89.9 145.6,91.5 172,85 198.4,80.9 224.8,82.6 251.2,76.9 277.6,73.6 304,69.6 330.4,65.5"/>
+      <polyline class="l3" points="40,113.4 66.4,111 92.8,112.6 119.2,107.8 145.6,105.3 172,102.9 198.4,103.7 224.8,98.8 251.2,96.4 277.6,98 304,93.1 330.4,89.1"/>
+      <text x="40" y="166" text-anchor="middle">1月</text><text x="119.2" y="166" text-anchor="middle">4月</text>
+      <text x="198.4" y="166" text-anchor="middle">7月</text><text x="277.6" y="166" text-anchor="middle">10月</text>
+      <text x="330.4" y="166" text-anchor="middle">12月</text>
+    </svg>
+    <div class="meta">折线图 · 36 行</div>
+  </div>
+  <div class="ans">华东一直领先，12 月到 142 万元；三个地区全年都涨了七成左右……</div>
+</div>
+<div>
+  <div class="chat">
+    <p class="ttl">点了「查看数据」</p>
+    <div class="card">
+      <div class="hd"><b>2026 年各地区月销售额</b><span class="ops"><span class="on">看图</span><span>复制表格</span></span></div>
+      <table>
+        <tr><th>month</th><th>region</th><th>amount</th></tr>
+        <tr><td>1月</td><td>华东</td><td>82</td></tr>
+        <tr><td>1月</td><td>华南</td><td>60</td></tr>
+        <tr><td>1月</td><td>华北</td><td>45</td></tr>
+        <tr><td colspan="3" class="meta">…… 共 36 行</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="chat" style="margin-top:12px">
+    <p class="ttl">正在画 / 画不出来</p>
+    <div class="card"><div class="skel">正在画图…</div></div>
+    <div class="card">
+      <div class="hd"><b>2026 年各地区月销售额</b><span class="ops"><span class="on">查看数据</span></span></div>
+      <div class="warnbox">这张图显示不出来（图表库加载失败）。数据还在，可以点「查看数据」。</div>
+    </div>
+  </div>
+</div>
+</div>
+<p class="cap">图 4　图表卡片：单独成卡、默认展开；能切到数据表；加载中和画不出来时都有交代</p>
+
+<table>
+  <tr><th>方面</th><th>怎么做</th></tr>
+  <tr><td>交互</td><td>ant-design-charts 自带的：悬停看具体数值、点图例隐藏某一组、数据多时拖缩略轴。</td></tr>
+  <tr><td>操作</td><td>查看数据（表格，可复制）、下载图片（PNG）、复制配置（标准 ant-design-charts 配置，开发者能直接拿去用）、放大（弹窗里大图）。</td></tr>
+  <tr><td>样式</td><td>宽度跟对话栏走，高度统一（饼图略矮）；配色、字体跟 Atlas 的浅色主题一致，所有图一个样。</td></tr>
+  <tr><td>加载</td><td>图表库只在对话里第一次出现图表时才下载，不拖慢对话页打开；下载期间卡片显示「正在画图…」。</td></tr>
+  <tr><td>画不出来</td><td>库加载失败或渲染出错时，卡片说明原因并默认切到数据表——数据永远看得到。</td></tr>
+  <tr><td>历史与分享</td><td>图表跟着事件保存，刷新、换设备、分享页里都一样显示，显示的是定格时的数据。</td></tr>
+  <tr><td>子智能体</td><td>子智能体画的图显示在它的卡片里，和它的其他步骤在一起；主智能体要给用户看，自己再画一张。</td></tr>
+  <tr><td>手机 App</td><td>第一期：步骤里显示「画了一张图《……》，在网页端查看」。第二期：用 WebView 加载网页端的图表卡片，和网页一样。</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s7">7. 原生智能体和 CLI 智能体怎么接</h2>
+<p>两种智能体用的是同一个工具名、同一套检查、同一种卡片；只是工具交到模型手里的路不同，这两条路平台都已经有了：</p>
+<ul>
+  <li><b>原生智能体</b>：和记忆、知识库检索一样，由 Atlas 服务把工具交给原生运行时。工具结果本来就分两份——给模型看的文字、只给界面的结构化结果（不进模型上下文）；记忆的「已记住 #131［撤销］」就是靠后者显示的。图表放进后者。</li>
+  <li><b>CLI 智能体（会话 Pod、本机）</b>：和「请人接管浏览器」一样，做成<b>平台工具</b>。bridge 在本机起一个只听回环地址的 MCP 服务交给 CLI，CLI 里看到的工具名是 <code>mcp__atlas__render_chart</code>；调用经 bridge 回到 Atlas 服务，走同一套检查，回给 CLI 同样的一句话。图表按调用 id 补到这次调用上，界面看到的和原生一样。本机 CLI 的连接器也是拉起 bridge，同一条路。</li>
+</ul>
+<p>CLI 的数据文件：CLI 在会话 Pod 里写的文件就在会话工作区里（工作区挂在 <code>/data</code>），平台直接读，路径按会话的工作目录解析。本机 CLI 写在用户自己电脑上的文件平台读不到，只能直接给数据——工具说明里对本机 CLI 不提数据文件。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="原生和 CLI 两条路">
+  <rect x="10" y="30" width="200" height="70" rx="6" class="c2"/>
+  <text x="110" y="58" text-anchor="middle" class="b">原生智能体</text>
+  <text x="110" y="80" text-anchor="middle" class="s">调 render_chart</text>
+  <rect x="10" y="150" width="200" height="70" rx="6" class="c2"/>
+  <text x="110" y="178" text-anchor="middle" class="b">CLI 智能体</text>
+  <text x="110" y="200" text-anchor="middle" class="s">调 mcp__atlas__render_chart</text>
+  <rect x="270" y="150" width="190" height="70" rx="6" class="inner"/>
+  <text x="365" y="178" text-anchor="middle" class="b">bridge 本机 MCP</text>
+  <text x="365" y="200" text-anchor="middle" class="s">平台工具，已有通道</text>
+
+  <rect x="520" y="20" width="270" height="210" rx="8" class="c1"/>
+  <text x="536" y="44" class="b">Atlas 服务</text>
+  <rect x="540" y="60" width="230" height="52" rx="6" class="inner"/>
+  <text x="655" y="82" text-anchor="middle" class="b">图表：检查 · 取数 · 定格</text>
+  <text x="655" y="102" text-anchor="middle" class="s">两条路共用这一份</text>
+  <rect x="540" y="130" width="230" height="82" rx="6" class="inner"/>
+  <text x="655" y="154" text-anchor="middle" class="b">这次调用的结果</text>
+  <text x="655" y="176" text-anchor="middle" class="s">给模型：一句话</text>
+  <text x="655" y="198" text-anchor="middle" class="s">给界面：图表（按调用 id）</text>
+  <path d="M655,112 V128" class="ln" marker-end="url(#ar)"/>
+
+  <rect x="850" y="90" width="220" height="80" rx="8" class="c4"/>
+  <text x="960" y="120" text-anchor="middle" class="b">对话界面</text>
+  <text x="960" y="144" text-anchor="middle" class="s">同一种图表卡片</text>
+
+  <path d="M210,65 H538" class="ln" marker-end="url(#ar)"/>
+  <path d="M210,185 H268" class="ln" marker-end="url(#ar)"/>
+  <path d="M460,185 H500 V95 H538" class="ln" marker-end="url(#ar)"/>
+  <path d="M770,171 H810 V130 H848" class="ln" marker-end="url(#ar)"/>
+  <text x="816" y="124" class="s">事件</text>
+</svg>
+</div>
+<p class="cap">图 5　原生直接交工具，CLI 经 bridge 的平台工具；检查只有一份，界面只有一种卡片</p>
+
+<!-- ====================================================================== -->
+<h2 id="s8">8. 安全</h2>
+<p>图表配置来自模型，而模型读过的网页、文件、工具结果里可能藏着别人写的指令（提示词注入）。所以把它当成「不可信的输入」处理：</p>
+<ul>
+  <li><b>只收数据和配置，没有代码</b>：ant-design-charts 很多地方允许写函数，工具的输入是 JSON，本来就带不了函数；界面也不会把任何字符串当代码执行。</li>
+  <li><b>不替模型访问网址</b>：ant-design-charts 支持把数据写成一个网址、由浏览器去取；平台一律拒绝。否则一段注入的指令就能让用户的浏览器去访问任意地址、把数据带出去。会加载外部资源的配置（比如图片标记）同样不在白名单里。</li>
+  <li><b>白名单按图表类型定</b>：只认清单里的配置项，嵌套的也一样（例如双轴图的子图只允许「柱、线」两种、只允许那几个字段）。不认识的一律拒绝，不静默丢弃——静默丢弃会让模型以为画成了。</li>
+  <li><b>文字只当文字</b>：标题、数据里的文字都按纯文本显示。画在画布上的文字不是 HTML；悬停提示框由图表库转义。</li>
+  <li><b>数据不出平台</b>：图在用户的浏览器里画，不调用任何外部出图服务。</li>
+  <li><b>谁能看</b>：图表是对话的一部分，能看这个对话的人才能看到；数据文件只能读这个会话能读的范围，和文件工具一样。</li>
+  <li><b>有上限</b>：行数、整张图的体积都有上限，一个会话里画再多图也不会让它打开变慢。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s9">9. 智能体怎么打开它</h2>
+<ul>
+  <li>智能体编辑页的「工具」里加一项「图表」，说明「在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件」。</li>
+  <li><b>新建智能体默认勾上</b>；「通用助手」的模板也勾上。已有的智能体不变，作者编辑时自己勾——不偷偷改别人已经发布的智能体。</li>
+  <li>原生和 CLI 智能体都能勾；子智能体也能勾。</li>
+  <li><b>审批</b>：画图不改动任何东西，任何审批模式下（包括规划模式）都直接放行，不弹审批。</li>
+  <li>和主模型能不能看图无关：模型不需要看到图，只需要知道画没画成。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s10">10. 各部分要改什么</h2>
+<table>
+  <tr><th>部分</th><th>要改什么</th></tr>
+  <tr><td>工具目录（engine）</td><td>加内置工具「图表」：模型侧名 <code>render_chart</code>；副作用归「不改东西」，任何审批模式都放行。</td></tr>
+  <tr><td>Atlas 服务 · 图表（新增）</td><td>按图表类型的白名单检查；读会话工作区的数据文件；补默认值；定格成一份完整的 ant-design-charts 配置；生成给模型的回执。原生和 CLI 共用。白名单跟 ant-design-charts 的版本绑定，升级时一起核对。</td></tr>
+  <tr><td>Atlas 服务 · 原生</td><td>勾了「图表」时把工具交给原生运行时（同记忆工具）；图表放进工具结果里只给界面的那份。</td></tr>
+  <tr><td>Atlas 服务 · CLI</td><td>勾了「图表」时下发平台工具；处理这个平台工具的调用时走同一套检查，图表按调用 id 补到这次调用上。</td></tr>
+  <tr><td>bridge、本机连接器</td><td>不用改：平台工具的通道已有，工具清单由 Atlas 服务下发。</td></tr>
+  <tr><td>对话界面（chat-ui）</td><td>新增图表卡片：按需加载 <code>@ant-design/charts</code>；时间线里单独成项；查看数据、下载图片、复制配置、放大；加载中和画不出来的样子；统一的主题。分享页跟着一起有。</td></tr>
+  <tr><td>智能体编辑页</td><td>工具里加「图表」；新建默认勾上；「通用助手」模板勾上。</td></tr>
+  <tr><td>手机 App</td><td>第一期：步骤里显示「画了一张图《……》，在网页端查看」。第二期：WebView 显示。</td></tr>
+</table>
+</main>
+</body>
+</html>

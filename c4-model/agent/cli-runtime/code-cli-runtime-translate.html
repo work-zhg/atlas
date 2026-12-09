@@ -33,7 +33,7 @@
   "description": "目标领域模型，只画期望的样子、不对照现状。CLI 的内容更新 → 平台事件；验收标准是前端一行不改。",
   "component": "CLI 运行时",
   "package": "CLI 运行时 · 内容翻译（目标模型）",
-  "overview": "内容翻译把 CLI 智能体产出的内容（回答、思考、工具调用和结果、计划、用量）翻成平台事件，标准是前端一行不改：每种事件的 data 形状与原生运行时逐字段一致。bridge 把 CLI 的内容更新原样转过来，这里直接读原始 JSON，产出没有序号的事件意图，由一轮的编排盖序号后交给 Run 执行器。一轮结束时把结束原因和用量翻成终止事件；CLI 崩溃翻成可重试的失败；工具被拦下而 CLI 一个字没说时给出明确的错误。\n\n它是 server 里唯一理解 CLI 内容协议（ACP）的地方；按开会话时协商出的版本选规则。它不管连接（上游连接管），也不管权限请求（权限转发管）。",
+  "overview": "内容翻译把 CLI 智能体产出的内容（回答、思考、工具调用和结果、计划、用量）翻成平台事件，标准是前端一行不改：每种事件的 data 形状与原生运行时逐字段一致。bridge 把 CLI 的内容更新原样转过来，这里直接读原始 JSON，产出没有序号的事件意图，由一轮的编排盖序号后交给 Run 执行器。一轮结束时把结束原因和用量翻成终止事件；CLI 崩溃翻成可重试的失败；工具被拦下而 CLI 一个字没说时给出明确的错误。\n\n平台工具（如图表）给界面的结果不经 CLI 回传：一轮的编排处理 tool.call 时把它记在 PlatformToolResults 里，翻这次调用的 tool.completed 时按调用 id 补进 artifact，和原生的逐字段一致。\n\n它是 server 里唯一理解 CLI 内容协议（ACP）的地方；按开会话时协商出的版本选规则。它不管连接（上游连接管），也不管权限请求（权限转发管）。",
   "elements": [
     {
       "id": "translator",
@@ -244,6 +244,27 @@
         1.6,
         6.15
       ]
+    },
+    {
+      "id": "ptr",
+      "kind": "class",
+      "name": "PlatformToolResults",
+      "stereotype": "实体",
+      "responsibility": "这一轮平台工具留给界面的结果（如 {chart: 快照}），按调用 id 记下；翻到同一个 toolCallId 的 tool.completed 时补进 artifact 并删掉。调用 id 取 bridge 转来的 callId（Claude Code 在 MCP 调用的 _meta 里带 toolUseId，和 ACP 的 toolCallId 相同）；对不上时按工具名 + 参数对，还对不上就只发文字结果并记警告。一轮结束清空。",
+      "methods": [
+        [
+          "+",
+          "keep(call_id, tool, args, artifact)"
+        ],
+        [
+          "+",
+          "take(tool_call_id, title, args) -> dict | None"
+        ]
+      ],
+      "at": [
+        -2.8,
+        2.6
+      ]
     }
   ],
   "relationships": [
@@ -306,6 +327,18 @@
       "to": "native",
       "type": "uses",
       "description": "形状与原生一致"
+    },
+    {
+      "from": "runtime",
+      "to": "ptr",
+      "description": "tool.call 的界面结果",
+      "type": "uses"
+    },
+    {
+      "from": "updates",
+      "to": "ptr",
+      "description": "tool.completed 补 artifact",
+      "type": "uses"
     }
   ],
   "capabilities": [
@@ -358,6 +391,10 @@
     {
       "decision": "工具输出先打码再翻译",
       "reason": "CLI 的工具输出会进对话记录和事件流，私钥被打印出来时要在这里遮掉。CLI 是自己把工具输出发给模型的，平台改不了那一份，所以只能保证平台里的记录不留私钥；底线仍是 GitLab 上的最小授权。"
+    },
+    {
+      "decision": "平台工具的界面结果不经 CLI 回传",
+      "reason": "MCP 结果里的结构化内容可能被 CLI 交给模型；图表最大 256 KB，不能进 CLI 的上下文。由 server 记下、按调用 id 补到 tool.completed 上，前端看到的和原生一样。"
     }
   ]
 }

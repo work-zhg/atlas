@@ -28,7 +28,7 @@ from uuid import UUID, uuid4
 
 from atlas_engine.contracts.approval import approval_id_for
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.tool_names import REQUEST_TAKEOVER
+from atlas_engine.contracts.tool_names import RENDER_CHART, REQUEST_TAKEOVER
 from atlas_engine.runtime import TakeoverAsk, takeover_result
 from atlas_jsonrpc import current_request_id
 from pydantic import ValidationError
@@ -45,6 +45,10 @@ DENIAL_REASON = {
 }
 
 Emit = Callable[[EventType, dict[str, Any]], None]
+
+#: 不改任何东西的平台工具（CLI 里的名字 mcp__atlas__<工具>）：CLI 来问权限时直接允许，不弹审批 ——
+#: 和原生一样任何模式都放行（c4-model/agent/chart/design-chart.html：画图归「不改东西」）
+_READ_ONLY_PLATFORM_TOOLS = frozenset({f"mcp__atlas__{RENDER_CHART}"})
 
 
 #: 等决定时多久回库看一眼（决定信号丢了也能返回）
@@ -116,6 +120,8 @@ class PermissionDesk:
         request = params.get("request") or {}
         tool_call = request.get("toolCall") or {}
         name = str(tool_call.get("title") or tool_call.get("toolCallId") or "acp_tool")
+        if name in _READ_ONLY_PLATFORM_TOOLS and (option := _option(request, "allow_once")):
+            return {"optionId": option}
         call_id = str(tool_call.get("toolCallId") or "") or None
         resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))

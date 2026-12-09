@@ -3,6 +3,9 @@ import type { AgentSpecIn, ModelInfo } from "@/api/types";
 /** 向用户提问的内置工具名（与后端 tool_registry.ASK_USER_TOOL 一致） */
 export const ASK_USER_TOOL = "ask_user_question";
 
+/** 图表的内置工具名（与后端 tool_names.CHART_TOOL 一致；模型侧叫 render_chart） */
+export const CHART_TOOL = "chart";
+
 /**
  * 系统提示词里的「需求澄清」模板（设计 6.2）。通用的「何时问、怎么问」已经在工具说明里，
  * 这里只放这个领域该问哪几项 —— 作者把占位换成自己领域的清单。
@@ -50,8 +53,9 @@ export function defaultSpec(model = "claude-sonnet-5"): ResolvedSpec {
       temperature: null,
     },
     // 向用户提问默认开着：有界面的智能体需求不清楚时该先问（doc/ask-user-question-design.html D9）。
-    // 接口创建的智能体默认不开 —— 没有人在线回答的场景不该有它
-    tool_names: [ASK_USER_TOOL],
+    // 接口创建的智能体默认不开 —— 没有人在线回答的场景不该有它。
+    // 图表也是新建默认开（c4-model/agent/chart/design-chart.html）；已有的智能体不改，作者自己勾
+    tool_names: [ASK_USER_TOOL, CHART_TOOL],
     subagents: [],
     skills: [],
     // 服务端保存时填写（记录当时的 MCP 工具定义指纹），这里给空即可

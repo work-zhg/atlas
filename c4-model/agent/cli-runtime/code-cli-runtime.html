@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "CliRuntime",
       "stereotype": "应用服务",
-      "responsibility": "【一轮的编排】实现 AgentRuntime：解析能力（MCP、模型、凭据）→ 运行位置确保 bridge（CliHost）→ 接上会话 → 开一轮 → 收通知、分给翻译和权限转发 → 终止事件。不落库、不发布、不管锁。详见 code-cli-runtime-turn.html。",
+      "responsibility": "【一轮的编排】实现 AgentRuntime：解析能力（MCP、模型、凭据）→ 运行位置确保 bridge（CliHost）→ 接上会话 → 开一轮 → 收通知、分给翻译和权限转发，平台工具的调用交给提供它的组件 → 终止事件。不落库、不发布、不管锁。详见 code-cli-runtime-turn.html。",
       "attributes": [
         [
           "",
@@ -153,7 +153,7 @@
       "kind": "class",
       "name": "CliUpdateTranslator",
       "stereotype": "应用服务",
-      "responsibility": "【内容翻译】CLI 的内容更新 → 平台事件意图，data 形状与原生运行时逐字段一致；server 里唯一理解 CLI 内容协议的地方。详见 code-cli-runtime-translate.html。",
+      "responsibility": "【内容翻译】CLI 的内容更新 → 平台事件意图，data 形状与原生运行时逐字段一致；server 里唯一理解 CLI 内容协议的地方；平台工具（如图表）给界面的结果按调用 id 补进 tool.completed。详见 code-cli-runtime-translate.html。",
       "attributes": [
         [
           "",

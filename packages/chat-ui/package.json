@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ant-design/plots": "^2.6.8",
     "@novnc/novnc": "^1.7.0",
     "react-markdown": "^9.0.1",
     "rehype-sanitize": "^6.0.0",

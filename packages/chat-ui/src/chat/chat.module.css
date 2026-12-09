@@ -1396,3 +1396,73 @@ button.agentChip:hover {
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
 }
+
+/* ── 图表卡片（chart/ChartCard.tsx）：单独成一项，和步骤卡片同一套边框 ── */
+.chartCard {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+  margin: 4px 0 var(--s-4);
+  overflow: hidden;
+}
+
+.chartHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chartIcon {
+  color: var(--primary);
+  flex: none;
+}
+
+.chartTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.chartMeta {
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.chartActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+  color: var(--fg-2);
+}
+
+.chartBody {
+  padding: var(--s-3) var(--s-4);
+}
+
+.chartLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+
+.chartFailure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--warning);
+  background: var(--warning-soft);
+}

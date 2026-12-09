@@ -61,7 +61,7 @@ import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { SharingPanel } from "./AccessSections";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
 import { DEFAULT_KNOWLEDGE, KnowledgeSection, knowledgeSummary, normalizeKnowledge } from "./KnowledgeSection";
-import { defaultSpec, effortForbidsThinkingOff, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
+import { CHART_TOOL, defaultSpec, effortForbidsThinkingOff, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
 import styles from "./studio.module.css";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -75,8 +75,9 @@ const CAPS: Record<string, [IconName, string, string]> = {
   write_todos: ["todo", "制定计划", "复杂任务先列出步骤，边做边更新进度"],
   ask_user_question: ["help", "向你提问", "信息不够时先问清楚再动手"],
   memory: ["bookmark", "记忆", "记住你的偏好和背景，下次对话自动带上"],
+  [CHART_TOOL]: ["chart", "图表", "在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件"],
 };
-const CAP_ORDER = ["bash", "filesystem", "write_todos", "ask_user_question", "memory"];
+const CAP_ORDER = ["bash", "filesystem", "write_todos", "ask_user_question", "memory", CHART_TOOL];
 
 const CLI_MODES: [string, string, string][] = [
   ["auto", "自动", "常规操作直接做，有风险的会拒绝"],
@@ -147,6 +148,39 @@ function VisionCap({
         </div>
       </div>
       <Switch checked={on && vision !== false} disabled={disabled || vision === false} onChange={onChange} />
+    </div>
+  );
+}
+
+/**
+ * CLI 智能体的图表（c4-model/agent/chart/design-chart.html）：CLI 的内置工具都是它自带的，平台工具里只有
+ * 图表能勾（经 bridge 的本机 MCP 交给 CLI）。本机 CLI 的文件平台读不到，只能直接给数据。
+ */
+function ChartCap({
+  on,
+  onDevice,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  onDevice: boolean;
+  disabled: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className={styles.cap}>
+      <span className={styles.capIcon}>
+        <Icon name="chart" size={16} />
+      </span>
+      <div className={styles.capText}>
+        <b>图表</b>
+        <div>
+          {onDevice
+            ? "在对话里画折线图、柱状图、饼图等；电脑上的文件平台读不到，数据由智能体直接给"
+            : "在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件"}
+        </div>
+      </div>
+      <Switch checked={on} disabled={disabled} onChange={onChange} />
     </div>
   );
 }
@@ -1043,6 +1077,18 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                       : undefined
                   }
                   onChange={(v) => patch({ browser: v })}
+                />
+                <ChartCap
+                  on={spec.tool_names.includes(CHART_TOOL)}
+                  onDevice={onDevice}
+                  disabled={readOnly}
+                  onChange={(v) =>
+                    patch({
+                      tool_names: v
+                        ? [...spec.tool_names, CHART_TOOL]
+                        : spec.tool_names.filter((n) => n !== CHART_TOOL),
+                    })
+                  }
                 />
               </Group>
             ) : (

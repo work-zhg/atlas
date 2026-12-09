@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
-from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, SUBAGENT_TOOL
+from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, CLI_BUILTIN_TOOLS, SUBAGENT_TOOL
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 # auto = 按模型能力自动选择（推荐默认）；adaptive / off 是显式要求，不支持就报错
@@ -438,11 +438,15 @@ class AgentSpec:
         if self.kind == "cli" and self.sandbox != SandboxSpec():
             # 配了却不生效（§13.2）：acp 的 Pod 镜像在 cli.image
             raise InvalidSpec("acp agent 不用 sandbox 配置：Pod 镜像在 cli.image 里配")
-        if self.kind == "cli" and any(not name.startswith("mcp:") for name in self.tool_names):
+        if self.kind == "cli" and any(
+            not name.startswith("mcp:") and name not in CLI_BUILTIN_TOOLS
+            for name in self.tool_names
+        ):
             # ★ acp 的工具来自 CLI 自带，平台内置工具对它没有意义。勾了是
-            #   配置错误 —— 报出来而不是静默忽略（Agent 管理 §05）。
+            #   配置错误 —— 报出来而不是静默忽略（Agent 管理 §05）。例外是平台自己实现、经 bridge 的
+            #   平台工具交给 CLI 的（图表）
             raise InvalidSpec(
-                "acp agent 只能配 mcp:* 工具；文件与命令工具由 CLI 自带",
+                "acp agent 只能配 mcp:* 工具和图表；文件与命令工具由 CLI 自带",
                 tool_names=sorted(self.tool_names),
             )
         for sub in self.subagents:
