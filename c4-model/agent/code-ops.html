@@ -33,7 +33,7 @@
   "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。Atlas 一侧的运营接口：租户的创建、删除，容量，运行环境；系统参数和系统任务由运营接口库直接挂应用配置库、定时任务库。整体设计见 ../opscenter/design-tenant-isolation.html",
   "component": "运营接口",
   "package": "运营接口（ops/）",
-  "overview": "运营中心经运营接口管 Atlas，这个组件是 Atlas 一侧的实现。通用的部分（签名校验、接口地址、创建时进入租户、数据库里租户数据的分批删除、系统参数和系统任务两组接口）都在运营接口库里，这里只写 Atlas 特有的：新租户要先准备什么（开通时填的份额）；删除时数据库之外还有哪些东西要删；以及只有 Atlas 有的两组契约——容量和运行环境。\n\nAtlas 不知道租户状态：没有挂起、恢复。租户停用、到期后，用户中心对这个租户的人回答无权限，新的 run 发不起来；已经在跑、挂起等着的 run 照常（设计接受的代价），关闭租户时随数据一起删。\n\n它不读也不返回任何租户的业务内容：创建、删除只按租户 uuid 动作，容量只有数字，运行环境是沙箱模板。原来按 sandbox:manage、config:manage、job:manage 判的管理接口都移到这里，只给运营中心；Atlas 里不再有平台级的操作码。",
+  "overview": "运营中心经运营接口管 Atlas，这个组件是 Atlas 一侧的实现。通用的部分（签名校验、接口地址、创建时进入租户、数据库里租户数据的分批删除、系统参数和系统任务两组接口）都在运营接口库里，这里只写 Atlas 特有的：新租户要先准备什么（开通时填的份额，以及初始化项：通用助手、系统功能模型）；删除时数据库之外还有哪些东西要删；以及只有 Atlas 有的两组契约——容量和运行环境。\n\nAtlas 不知道租户状态：没有挂起、恢复。租户停用、到期后，用户中心对这个租户的人回答无权限，新的 run 发不起来；已经在跑、挂起等着的 run 照常（设计接受的代价），关闭租户时随数据一起删。\n\n它不读也不返回任何租户的业务内容：创建、删除只按租户 uuid 动作，容量只有数字，运行环境是沙箱模板。原来按 sandbox:manage、config:manage、job:manage 判的管理接口都移到这里，只给运营中心；Atlas 里不再有平台级的操作码。",
   "elements": [
     {
       "id": "life",
@@ -122,7 +122,7 @@
       ],
       "source": "ops/lifecycle.py AtlasTenantLifecycle",
       "stereotype": "应用服务",
-      "responsibility": "Atlas 对租户接入的实现。创建（在这个租户的上下文里）：开通时运营中心给 Atlas 填了份额（并发 run、沙箱、存储，null = 不限）就记下，一项都没填用默认份额；能重做。删除：基类先调 delete_external 删数据库之外的东西（按 TenantPurgePlan），删完再按 purge_order 分批删全部租户表。不查租户状态：只能删已停用的租户由运营中心保证。"
+      "responsibility": "Atlas 对租户接入的实现。创建（在这个租户的上下文里）：开通时运营中心给 Atlas 填了份额（并发 run、沙箱、存储，null = 不限）就记下，一项都没填用默认份额；能重做。初始化项两个：通用助手、系统功能模型（code-tenant-setup.html），由运营接口库在创建之后按开关执行。删除：基类先调 delete_external 删数据库之外的东西（按 TenantPurgePlan），删完再按 purge_order 分批删全部租户表。不查租户状态：只能删已停用的租户由运营中心保证。"
     },
     {
       "id": "plan",
@@ -264,6 +264,23 @@
       ],
       "source": "沙箱 · 基座 · 生命周期",
       "external": true
+    },
+    {
+      "id": "setup",
+      "kind": "class",
+      "name": "GeneralAgentItem · ServiceModelItem",
+      "external": true,
+      "source": "运营接口 · 新租户初始化（code-tenant-setup.html）",
+      "at": [
+        -3.8,
+        1.0
+      ],
+      "methods": [
+        [
+          "+",
+          "通用助手、系统功能模型"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -319,6 +336,12 @@
       "to": "tpl",
       "type": "uses",
       "description": "修订、发布"
+    },
+    {
+      "from": "lifecycle",
+      "to": "setup",
+      "type": "uses",
+      "description": "setup_items"
     }
   ],
   "capabilities": [

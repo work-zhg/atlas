@@ -160,6 +160,8 @@ def tenant_view(t: Tenant, **extra: Any) -> dict[str, Any]:
         "is_system": t.is_system,
         "created_at": iso(t.created_at),
         "version": t.version,
+        # 首个管理员（运营中心建的租户才有）：补做初始化时各系统以他的名义建默认数据
+        "admin_id": str(t.admin_uuid) if t.admin_uuid else None,
         **extra,
     }
 

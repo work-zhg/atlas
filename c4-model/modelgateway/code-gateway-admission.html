@@ -33,7 +33,7 @@
   "description": "目标模型：两阶段准入（静态认 Key 与动态配额分离）、月度软预算 + 5h/24h 滑动窗口费用守卫（5 分钟分桶 Redis Hash + 整型微元 Lua）、Lua 原子 RPM 计数，以及 Redis 丢失后的单飞懒回填；领域总览见 code-gateway-domains.html。",
   "component": "准入",
   "package": "atlas_modelgateway.gateway.admission",
-  "overview": "准入领域把守网关大门，回答「谁在调、能不能用这个模型、预算和速率配额够不够」。\n\n为防止本地参数错误或能力不匹配白白消耗用户的 RPM 配额，准入拆成两步：admit_static 只读内存配置快照，按 SHA-256 摘要定位 Key（支持旋转后 10 分钟内的 prev_digest 宽限期），校验启用状态、有效期、模型是否在 effective_models 中且类型匹配；待调用编排完成能力与格式可达检查后，admit_quota 依次检查自然月预算（monthly_budget）、5h 与 24h 滑动窗口费用（budget_5h / budget_24h），全部放行后最后经 Redis Lua 原子递增每分钟请求数（rpm）。\n\n5h/24h 滑动窗口由 RollingWindowSpend 以每 5 分钟一桶（5h=60 桶、24h=288 桶）存于单个 Redis Hash modelgw:spend_win:{key_uuid}，金额按整型微元（1 元=10^6 微元）HINCRBY 消除浮点漂移；单条 Lua 原子完成过期桶清理、5h/24h 同步求和及按最老桶滑出时间反算精确 Retry-After。若 Redis 重启或首次为 Key 开启窗口限额（_init 哨兵缺失），SpendBackfill 按 Key 单飞查询平台库 gw_model_call 当月或近 24h 分桶汇总，并用 SET NX / Lua HSETNX 写回 Redis。",
+  "overview": "准入领域把守网关大门，回答「谁在调、能不能用这个模型、预算和速率配额够不够」。\n\n为防止本地参数错误或能力不匹配白白消耗用户的 RPM 配额，准入拆成两步：admit_static 只读内存配置快照，按 SHA-256 摘要定位 Key（支持旋转后 10 分钟内的 prev_digest 宽限期），校验启用状态、有效期、模型是否在 effective_models 中且类型匹配；待调用编排完成能力与格式可达检查后，admit_quota 依次检查自然月预算（monthly_budget）、5h 与 24h 滑动窗口费用（budget_5h / budget_24h），全部放行后最后经 Redis Lua 原子递增每分钟请求数（rpm）。\n\n5h/24h 滑动窗口由 RollingWindowSpend 以每 5 分钟一桶（5h=60 桶、24h=288 桶）存于单个 Redis Hash modelgw:spend_win:{key_uuid}，金额按整型微元（1 元=10^6 微元）HINCRBY 消除浮点漂移；单条 Lua 原子完成过期桶清理、5h/24h 同步求和及按最老桶滑出时间反算精确 Retry-After。若 Redis 重启或首次为 Key 开启窗口限额（_init 哨兵缺失），SpendBackfill 按 Key 单飞查询平台库 gw_model_call 当月或近 24h 分桶汇总，并用 SET NX / Lua HSETNX 写回 Redis。\n\n市场模型（code-market.html）还要过一道按企业的上限：每分钟最多几次、同时最多几个请求（默认值在市场模型上，运营人员可以给单个企业单独调）。MarketLimiter 在 admit_quota 里排在费用检查之后、扣 Key 的 RPM 之前：一条 Lua 原子完成「这一分钟计一次 + 占一个并发格」，超了直接 429 MARKET_MODEL_BUSY（「平台模型繁忙，请稍后再试，或登记自己的模型」），不排队、也不扣 Key 的 RPM。调用结束（成功、失败、客户端断开）在 settle 里释放并发格；并发格带过期时间，网关进程崩了也会自己释放。所有企业共用一份推理算力，这一道就是为了不让一个企业占满。",
   "elements": [
     {
       "id": "inv",
@@ -86,15 +86,15 @@
         ],
         [
           "+",
-          "admit_quota(grant) · admit(secret, model, ...) -> Grant"
+          "admit_quota(grant)  # 月 / 窗口费用 → 市场模型上限 → Key 的 RPM"
         ],
         [
           "+",
-          "models_of(secret) -> list[ModelEntry]"
+          "admit(secret, model, ...) -> Grant · models_of(secret) -> list[ModelEntry]"
         ],
         [
           "+",
-          "settle(grant, cost)"
+          "settle(grant, cost)  # 记花费、释放市场并发格"
         ]
       ]
     },
@@ -116,6 +116,10 @@
         [
           "+",
           "tenant_uuid: UUID"
+        ],
+        [
+          "+",
+          "market_lease: Lease | None  # 市场模型占的并发格"
         ]
       ]
     },
@@ -128,7 +132,7 @@
         1.7,
         2.05
       ],
-      "responsibility": "配额总控：先核对自然月预算与 5h/24h 滑动窗口费用（任一超限均不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时同步累加月花费与（若已配置窗口限额的）5 分钟窗口桶；Redis 不可达时 Fail-Open 退回进程内最后观测值。",
+      "responsibility": "配额总控：先核对自然月预算与 5h/24h 滑动窗口费用（任一超限均不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时同步累加月花费与（若已配置窗口限额的）5 分钟窗口桶；Redis 不可达时 Fail-Open 退回进程内最后观测值。市场模型在费用之后、扣 RPM 之前再过一道按企业的上限（MarketLimiter）。",
       "methods": [
         [
           "+",
@@ -137,6 +141,10 @@
         [
           "+",
           "charge(key, cost) · spent(key_uuid) -> Decimal"
+        ],
+        [
+          "+",
+          "market(grant) -> Lease · release(lease)  # 费用之后、RPM 之前"
         ]
       ]
     },
@@ -252,12 +260,34 @@
       "methods": [
         [
           "+",
-          "401 AUTH_INVALID · 403 MODEL_FORBIDDEN · 429 KEY_LIMIT"
+          "401 AUTH_INVALID · 403 MODEL_FORBIDDEN · 429 KEY_LIMIT · 429 MARKET_MODEL_BUSY"
         ]
       ],
       "at": [
         -2.1,
         0.3
+      ]
+    },
+    {
+      "id": "mlim",
+      "kind": "class",
+      "name": "MarketLimiter",
+      "stereotype": "领域服务",
+      "source": "无：新增",
+      "at": [
+        1.7,
+        5.6
+      ],
+      "responsibility": "市场模型按企业限流：键 modelgw:market:{tenant}:{model}，分钟计数和并发计数一条 Lua 判完，超限时都不计；并发格带 TTL 兜底。Redis 不可达时放行（同 QuotaGuard 的 Fail-Open）。",
+      "methods": [
+        [
+          "+",
+          "acquire(tenant, model, limit) -> Lease  # 超了抛 MARKET_MODEL_BUSY"
+        ],
+        [
+          "+",
+          "release(lease)"
+        ]
       ]
     }
   ],
@@ -327,6 +357,13 @@
       "to": "db_ext",
       "type": "uses",
       "description": "汇总当月与近 24h 5 分钟分桶"
+    },
+    {
+      "from": "quota",
+      "to": "mlim",
+      "type": "uses",
+      "description": "市场模型按企业限流、结束时释放",
+      "labelAt": 0.6
     }
   ],
   "capabilities": [

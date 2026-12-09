@@ -9,6 +9,7 @@
  *   我的 Key     一人可以多把：用途名、模型、月预算、每分钟次数、到期              所有人
  *   Key 管理     全部个人 Key 和客户端 Key：分配模型、限额、停用                   管理员
  *   调用记录     每次调用一条：走了哪些线路、用量、花费                            个人看自己的，管理员看全部
+ *   模型市场     平台提供的模型：添加到本企业就能用（上游由平台维护）；添加、移除    看所有人，改管理员
  *
  * ★ 调用经模型网关（/llm），不经这里；浏览器经网关同源调管理端（lib/http.ts 的 MODEL_GATEWAY_API_BASE）。
  * ★ 金额是后端的 Decimal，JSON 里是字符串：显示时用 money() 转。
@@ -161,6 +162,64 @@ export interface MgModel {
   grants: MgGrant[] | null;
   /** 多少把 Key 选了它 */
   keys: number;
+  /** own 本企业登记的 / market 从模型市场添加的（能力、价格、上游改不了，没有线路） */
+  source?: "own" | "market";
+  market?: MgMarketAdoptionInfo | null;
+}
+
+/** 从模型市场添加的模型在本企业的情况 */
+export interface MgMarketAdoptionInfo {
+  adoption_id: string;
+  /** listed 上架中 / delisted 已下架（照常用）/ disabled 已停用 */
+  market_status: MgMarketStatus;
+  delist_reason: string | null;
+  adoption_enabled: boolean;
+  adoption_source: MgAdoptionSource;
+  rpm: number | null;
+  concurrency: number | null;
+}
+
+export type MgMarketStatus = "listed" | "delisted" | "disabled";
+export type MgAdoptionSource = "OPEN_DEFAULT" | "TENANT" | "OPS_OFFER" | "MIGRATED";
+
+export const MG_ADOPTION_SOURCE: Record<MgAdoptionSource, string> = {
+  OPEN_DEFAULT: "开通时自动添加",
+  TENANT: "本企业添加",
+  OPS_OFFER: "平台提供",
+  MIGRATED: "由自己登记的转来",
+};
+
+export interface MgMarketLimit {
+  /** 每分钟最多几次；null = 不限 */
+  rpm: number | null;
+  /** 同时最多几个请求；null = 不限 */
+  concurrency: number | null;
+}
+
+/** 企业看到的市场模型：没有上游 */
+export interface MgMarketModel {
+  id: string;
+  name: string;
+  display_name: string;
+  kind: MgKind;
+  description: string;
+  caps: MgCaps;
+  price: MgPrice;
+  status: MgMarketStatus;
+  status_text: string;
+  delist_reason: string | null;
+  /** 每个企业的默认上限 */
+  limit: MgMarketLimit;
+  /** 本企业添加了没有 */
+  adoption: {
+    id: string;
+    visibility: MgVisibility;
+    enabled: boolean;
+    source: MgAdoptionSource;
+    created_at: string;
+    limit: MgMarketLimit;
+    limit_overridden: boolean;
+  } | null;
 }
 
 export interface MgModelUpdate {
@@ -327,6 +386,7 @@ const k = {
   providers: ["modelgw", "providers"] as const,
   accounts: ["modelgw", "accounts"] as const,
   models: ["modelgw", "models"] as const,
+  market: ["modelgw", "market"] as const,
   myKeys: ["modelgw", "keys", "me"] as const,
   keys: (q: Record<string, string | undefined>) => ["modelgw", "keys", "all", q] as const,
   clientTypes: ["modelgw", "client-types"] as const,
@@ -369,6 +429,44 @@ export function useMgModels() {
     staleTime: 10_000,
     retry: 1,
   });
+}
+
+export function useMgMarket() {
+  return useQuery({
+    queryKey: k.market,
+    queryFn: () => gw.get<MgMarketModel[]>("/api/v1/market/models"),
+    staleTime: 10_000,
+    retry: 1,
+  });
+}
+
+/** 添加到本企业、改谁能选、在本企业停用 / 启用、移除（要模型管理员） */
+export function useMgMarketActions() {
+  const refresh = useRefresh();
+  const adopt = useMutation({
+    mutationFn: (input: { market_model_id: string; visibility: MgVisibility }) =>
+      gw.post<MgMarketModel>("/api/v1/market/adoptions", input),
+    onSuccess: refresh,
+  });
+  const update = useMutation({
+    mutationFn: (input: { id: string; visibility?: MgVisibility; enabled?: boolean }) =>
+      gw.patch<MgMarketModel>(`/api/v1/market/adoptions/${input.id}`, {
+        visibility: input.visibility,
+        enabled: input.enabled,
+      }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => gw.del<{ removed: boolean }>(`/api/v1/market/adoptions/${id}`),
+    onSuccess: refresh,
+  });
+  return { adopt, update, remove };
+}
+
+/** 市场模型给本企业的上限，给人看 */
+export function marketLimitText(l: MgMarketLimit): string {
+  const parts = [l.rpm ? `每分钟 ${l.rpm} 次` : "", l.concurrency ? `同时 ${l.concurrency} 个` : ""].filter(Boolean);
+  return parts.length ? parts.join("、") : "不限";
 }
 
 export function useMgMyKeys() {

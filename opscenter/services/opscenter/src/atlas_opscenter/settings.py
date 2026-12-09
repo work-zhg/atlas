@@ -29,6 +29,8 @@ class SystemConfig(BaseModel):
     module_code：这个系统在运营中心里那个模块的数据编码（如 OpsMcp）。
     运营中心启动后把它同步进用户中心，
     系统租户的管理员给人授它的「全部」级别，这个人才能运营这个系统（access.py）。
+    after：开通时这个系统的「创建」要等哪些系统先做完（新租户初始化的依赖，如 Atlas 的通用助手要用
+    模型平台加进来的默认模型）。没有依赖关系的按登记顺序；关闭时反向（setup.SystemOrder）。
     """
 
     code: str
@@ -36,6 +38,7 @@ class SystemConfig(BaseModel):
     base_url: str
     capabilities: list[str]
     module_code: str
+    after: list[str] = []
 
 
 #: 本机开发的默认登记：各服务在宿主上的默认端口（部署时用 ATLAS_OPS_SYSTEMS 覆盖）
@@ -53,6 +56,7 @@ _LOCAL_SYSTEMS = [
         base_url="http://127.0.0.1:8000",
         capabilities=["lifecycle", "capacity", "settings", "jobs", "runtime_env"],
         module_code="OpsAtlas",
+        after=["modelgateway"],
     ),
     SystemConfig(
         code="knowledge",
@@ -79,7 +83,7 @@ _LOCAL_SYSTEMS = [
         code="modelgateway",
         name="模型平台",
         base_url="http://127.0.0.1:8090",
-        capabilities=["lifecycle", "jobs"],
+        capabilities=["lifecycle", "jobs", "model_market"],
         module_code="OpsModel",
     ),
     SystemConfig(
@@ -121,7 +125,7 @@ class OpsSettings(BaseSettings):
     catalog_sync_s: float = 300.0
 
     # ── 系统接入 ──────────────────────────────────────────────────────
-    #: JSON：[{code, name, base_url, capabilities}]
+    #: JSON：[{code, name, base_url, capabilities, module_code, after}]
     systems: list[SystemConfig] = _LOCAL_SYSTEMS
     #: JSON：{系统编码: 运营密钥}（部署 Secret）。没有密钥的系统一律调不通（对方也会 403）
     system_keys: dict[str, str] = {}

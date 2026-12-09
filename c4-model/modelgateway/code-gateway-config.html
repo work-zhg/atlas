@@ -33,7 +33,7 @@
   "description": "按摘要单飞认 Key、按租户隔离版本号懒加载配置快照，以及基于 Pub/Sub 的 Key 吊销零窗口即时生效；领域总览见 code-gateway-domains.html。",
   "component": "配置快照",
   "package": "atlas_modelgateway.gateway.config",
-  "overview": "配置快照使网关在稳态调用热路径上零数据库查询：Key 按 SHA-256 摘要缓存，租户的模型、线路与解密后的供应商账号按租户分槽缓存。\n\n版本同步采用「按租户隔离版本键 + Key 纪元键 + Pub/Sub 即时失效广播」双机制：租户 A 增删模型只递增 modelgw:config:tenant:<A>，网关后台只重拉租户 A 的表并解密租户 A 的账号，绝不惊群干扰租户 B；当管理员停用、删除或重置某把 Key 时，Pub/Sub 立即推送被淘汰摘要 evict_digests 踢出所有网关副本的内存缓存，且在观察到 Key 版本变化时按摘要单飞同步回源查库，实现零窗口吊销拦截。",
+  "overview": "配置快照使网关在稳态调用热路径上零数据库查询：Key 按 SHA-256 摘要缓存，租户的模型、线路与解密后的供应商账号按租户分槽缓存。\n\n版本同步采用「按租户隔离版本键 + Key 纪元键 + Pub/Sub 即时失效广播」双机制：租户 A 增删模型只递增 modelgw:config:tenant:<A>，网关后台只重拉租户 A 的表并解密租户 A 的账号，绝不惊群干扰租户 B；当管理员停用、删除或重置某把 Key 时，Pub/Sub 立即推送被淘汰摘要 evict_digests 踢出所有网关副本的内存缓存，且在观察到 Key 版本变化时按摘要单飞同步回源查库，实现零窗口吊销拦截。\n\n模型市场（code-market.html）：企业从市场添加的模型不在企业自己的表里，而是引用平台的市场模型。配置快照另缓存一份市场配置——全部市场模型（数量少），上游密钥在加载时解密，按市场版本 modelgw:config:market 整份替换；租户配置里只多记本企业添加了哪些、在本企业有没有停用、上限有没有被单独调过。按名字找模型时先找本企业自己的，再找本企业添加的市场模型（市场里没停用、本企业也没停用才算数）。市场模型改了只递增市场版本，不惊动各租户；企业添加、移除只递增这个企业的版本。",
   "elements": [
     {
       "id": "adm",
@@ -61,7 +61,7 @@
         1.5,
         0.3
       ],
-      "responsibility": "只读内存配置中心：key_by_digest 在 Key 版本变化时单飞同步回源验证（防停用窗口泄漏），对未知错 Key 做短时负缓存防穿透；tenant 按租户独立版本触发后台单飞刷新并整份原子替换；平台库故障时保留最后一份快照持续服务。",
+      "responsibility": "只读内存配置中心：key_by_digest 在 Key 版本变化时单飞同步回源验证（防停用窗口泄漏），对未知错 Key 做短时负缓存防穿透；tenant 按租户独立版本触发后台单飞刷新并整份原子替换；平台库故障时保留最后一份快照持续服务。市场版本变化时，后台单飞整份重载市场配置。",
       "methods": [
         [
           "+",
@@ -69,11 +69,11 @@
         ],
         [
           "+",
-          "tenant(tenant_uuid) -> TenantConfig"
+          "tenant(tenant_uuid) -> TenantConfig · market() -> MarketConfig"
         ],
         [
           "+",
-          "model(tenant_uuid, name) -> ModelEntry | None"
+          "model(tenant_uuid, name) -> ModelEntry | None  # 先本企业的，再本企业添加的市场模型"
         ],
         [
           "+",
@@ -99,6 +99,10 @@
         [
           "+",
           "models: Mapping[str, ModelEntry]"
+        ],
+        [
+          "+",
+          "adoptions: Mapping[str, AdoptionRef]  # 本企业添加的市场模型"
         ]
       ]
     },
@@ -132,11 +136,15 @@
         1.5,
         3.75
       ],
-      "responsibility": "模型与上游账号的内存只读对象：AccountRef 持有在加载阶段一次性解密好的上游密钥、各格式地址与出网模式。",
+      "responsibility": "模型与上游账号的内存只读对象：AccountRef 持有在加载阶段一次性解密好的上游密钥、各格式地址与出网模式。市场模型也投影成 ModelEntry（origin = market），线路指向市场模型的上游，并带上这个企业生效的上限。",
       "attributes": [
         [
           "+",
           "ModelEntry: uuid · name · kind · enabled · caps · price · routes"
+        ],
+        [
+          "+",
+          "origin: own | market · market_limit: TenantLimit | None"
         ],
         [
           "+",
@@ -170,11 +178,11 @@
       "methods": [
         [
           "+",
-          "key_version() · tenant_version(tenant)（单次 mget 批量拉取）"
+          "key_version() · tenant_version(tenant) · market_version()（单次 mget 批量拉取）"
         ],
         [
           "+",
-          "invalidate_poll() · bump(redis, *, tenant, keys_changed, evict_digests)"
+          "invalidate_poll() · bump(redis, *, tenant, market, keys_changed, evict_digests)"
         ]
       ],
       "at": [
@@ -197,6 +205,28 @@
       "at": [
         -0.25,
         -1.2
+      ]
+    },
+    {
+      "id": "mk",
+      "kind": "class",
+      "name": "MarketConfig",
+      "stereotype": "值对象",
+      "source": "无：新增",
+      "at": [
+        3.6,
+        3.75
+      ],
+      "responsibility": "全部市场模型的只读快照：按名字索引的 MarketEntry（能力、价格、默认上限、状态、已解密的上游），按市场版本整份替换；不属于任何租户。",
+      "attributes": [
+        [
+          "+",
+          "version: str"
+        ],
+        [
+          "+",
+          "models: Mapping[str, MarketEntry]"
+        ]
       ]
     }
   ],
@@ -252,6 +282,19 @@
       "to": "cipher",
       "type": "uses",
       "description": "加载时解密账号凭据"
+    },
+    {
+      "from": "snap",
+      "to": "mk",
+      "type": "association",
+      "description": "按市场版本整份缓存",
+      "labelAt": 0.6
+    },
+    {
+      "from": "tc",
+      "to": "mk",
+      "type": "uses",
+      "description": "添加记录按名字引用"
     }
   ],
   "capabilities": [

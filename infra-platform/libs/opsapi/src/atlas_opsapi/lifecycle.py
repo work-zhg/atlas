@@ -1,7 +1,8 @@
 """租户接入：宿主要实现的类 TenantLifecycle（创建、删除）。
 
-    创建   开通租户（或给新登记的系统补建）时调：新租户在本系统要先准备的东西（份额、默认数据）。
-          在这个租户的上下文里执行，参数是运营中心开通时给本系统填的。
+    创建   开通租户（或给新登记的系统补建、补做初始化）时调：新租户在本系统要先准备的东西（份额这类
+          参数）。在这个租户的上下文里执行，参数是运营中心开通时给本系统填的。默认数据（默认模型、
+          通用助手……）写成初始化项 setup_items，由本库在 create 之后按开关执行（setup.py）。
     删除   关闭租户时调，分批：先 delete_external 删数据库之外的东西（对象存储、向量、Pod），
           外部删完再按 purge_order 在 OPS 系统范围里分批删行；返回删了多少、还有没有剩。
 
@@ -21,6 +22,9 @@ from uuid import UUID
 
 from atlas_tenancy import PurgeReport, SystemReason, TenantDataPurge, TenantOwned, TenantScope
 
+from .db import setup_table
+from .setup import SetupItem, SetupLedger
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -38,11 +42,15 @@ class TenantLifecycle(ABC):
         purge_order = (ChildChunk, Segment, …, Dataset)   # 子表在前
 
         async def create(self, tenant_uuid, params): …      # 记存储份额
+        setup_items = (DefaultX(...),)                       # 初始化项（可选）
         async def delete_external(self, tenant_uuid, budget): …   # 删 collection、文件
     """
 
     #: 本系统全部租户表的模型类，子表在前（本仓不建外键，顺序由宿主显式给出）
     purge_order: ClassVar[Sequence[type[TenantOwned]]] = ()
+    #: 本系统的初始化项，按执行顺序（setup.py）；没有就空。
+    #: 宿主在 __init__ 里给（初始化项要用宿主的部件）
+    setup_items: Sequence[SetupItem] = ()
 
     def __init__(
         self,
@@ -66,14 +74,24 @@ class TenantLifecycle(ABC):
         """删数据库之外的东西，每次最多 budget 个。没有外部资源的系统不用覆盖。"""
         return PurgeReport()
 
+    def setup_ledger(self) -> SetupLedger:
+        """本系统的初始化记录（建在宿主的库里）。"""
+        return SetupLedger(self._sessions)
+
     async def delete(self, tenant_uuid: UUID) -> PurgeReport:
         """删一批：先外部（在这个租户的上下文里），外部删完再删数据库（在 OPS 系统范围里）。"""
         with TenantScope.enter(tenant_uuid):
             report = await self.delete_external(tenant_uuid, self.budget)
-        if report.remaining or self._purge is None:
+        if report.remaining:
             return report
         async with self._sessions() as session:
             with TenantScope.system(SystemReason.OPS):
-                report.merge(await self._purge.batch(session, tenant_uuid, self.budget))
+                if self._purge is not None:
+                    report.merge(await self._purge.batch(session, tenant_uuid, self.budget))
+                if not report.remaining:
+                    # 宿主的表删完了，最后删初始化记录（它也是这个租户的数据）
+                    gone = await SetupLedger.purge(session, tenant_uuid)
+                    if gone:
+                        report.deleted[setup_table.name] = gone
             await session.commit()
         return report

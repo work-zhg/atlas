@@ -22,7 +22,17 @@ import asyncio
 from typing import Annotated, Any
 from uuid import UUID
 
-from atlas_opsapi import PREFIX, OperatorStamp, OpsGuard, OpsRoutes, Rejected, TenantLifecycle
+from atlas_opsapi import (
+    PREFIX,
+    OperatorStamp,
+    OpsGuard,
+    OpsRoutes,
+    Rejected,
+    SetupContext,
+    SetupItem,
+    SetupOutcome,
+    TenantLifecycle,
+)
 from atlas_tenancy import PurgeReport
 from fastapi import APIRouter, Depends, FastAPI, Request
 from pydantic import BaseModel, Field
@@ -116,14 +126,29 @@ def _storage(app: FastAPI, settings: SkillSettings) -> Any:
     return storage
 
 
+class DefaultSkillsItem(SetupItem):
+    """初始化项「默认技能」：装技能市场里标了「开通时默认安装」的技能（各自最新的已发布版本）。
+    装进租户以后就是这个租户自己的技能；已经装过的版本不再装一遍。"""
+
+    code = "default_skills"
+    name = "默认技能"
+    description = "安装技能市场里标了「开通时默认安装」的技能"
+
+    def __init__(self, lifecycle: SkillTenantLifecycle) -> None:
+        self._lifecycle = lifecycle
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        installed = await self._lifecycle.install([])
+        if not installed:
+            return SetupOutcome.skipped(self.code, "技能市场里没有开通时默认安装的技能")
+        return SetupOutcome.done(self.code, f"{len(installed)} 个：" + "、".join(installed))
+
+
 class SkillTenantLifecycle(TenantLifecycle):
     """技能应用的租户接入。
 
-    创建：从技能市场给新租户装技能 —— 装进租户以后就是这个租户自己的技能（market/service.py）。
-      参数（开通时运营中心给技能应用填的）：
-        install_defaults  装全部「默认安装」的市场技能，默认是
-        skills            只装这些（slug 或 slug@版本），给了就不看 install_defaults
-      能重做：已经装过的版本不再装一遍。
+    创建：参数 skills（slug 或 slug@版本）只装这些（运营中心补建时用）；默认技能是初始化项
+      「默认技能」（DefaultSkillsItem），按开关装。能重做：已经装过的版本不再装一遍。
     删除：先删对象存储里这个租户的包，再分批删数据库里的行（基类）。
     """
 
@@ -132,26 +157,27 @@ class SkillTenantLifecycle(TenantLifecycle):
     def __init__(self, app: FastAPI) -> None:
         super().__init__(get_sessionmaker(), base=Base)
         self._app = app
+        self.setup_items = (DefaultSkillsItem(self),)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         skills = params.get("skills")
-        install_defaults = params.get("install_defaults", True)
         if skills is not None and (
             not isinstance(skills, list) or not all(isinstance(x, str) for x in skills)
         ):
             raise Rejected("skills 必须是字符串列表（slug 或 slug@版本）")
-        if not isinstance(install_defaults, bool):
-            raise Rejected("install_defaults 必须是 true / false")
-        if not skills and not install_defaults:
-            return
+        if skills:
+            await self.install(skills)
+
+    async def install(self, refs: list[str]) -> list[str]:
+        """从技能市场装进当前租户；refs 为空 = 装全部默认安装的。→ 装上的技能（slug）。"""
         settings = get_settings()
         async with self._sessions() as session:
             service = MarketService(
                 session=session, storage=_storage(self._app, settings), settings=settings
             )
-            # 空列表 = 装全部默认安装的
-            await service.install_many(skills or [], actor="运营中心（开通租户）")
+            installed = await service.install_many(refs, actor="运营中心（开通租户）")
             await session.commit()
+        return [i.slug for i in installed]
 
     async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
         report = PurgeReport()

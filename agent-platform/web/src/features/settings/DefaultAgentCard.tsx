@@ -43,7 +43,7 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
       }}
     >
       <p style={{ color: "var(--fg-2)", marginTop: 0 }}>
-        能执行命令、读写文件、制定计划、记住偏好，能查使用者有权限的全部知识库；共享给本租户所有人，进来就能直接用。之后可以在「智能体」里随时修改。
+        按平台推荐的配置建：能执行命令、读写文件、制定计划、记住偏好，能查使用者有权限的全部知识库；共享给本租户所有人，进来就能直接用。之后可以在「智能体」里随时修改。
       </p>
       <div style={{ fontWeight: 600, margin: "12px 0 6px" }}>模型</div>
       <Select
@@ -123,13 +123,13 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
           style={{ marginTop: 16 }}
           type={result.modelAssigned ? "success" : "warning"}
           showIcon
-          message={`已创建「${result.agent.name}」并设为默认`}
+          message={`已创建「${result.name}」${result.madeDefault ? "并设为默认" : ""}`}
           description={
             <>
               {!result.sharedToAll && <div>没找到公司根部门，还没共享给其他人：请在智能体的「共享」里添加。</div>}
               {result.modelAssigned ? (
                 <div>
-                  已分配模型，现在就能用了。<Link href={`/agents/${result.agent.id}`}>查看配置</Link>
+                  模型已就绪，现在就能用了。<Link href={`/agents/${result.agentId}`}>查看配置</Link>
                 </div>
               ) : (
                 <div>

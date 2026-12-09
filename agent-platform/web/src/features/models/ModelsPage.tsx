@@ -3,11 +3,26 @@
 /**
  * 模型列表：普通用户只看到自己能用的（公有的、授权给自己或所在部门的）；管理员看全部，
  * 多「添加模型」、线路和状态、行操作。调用方只传模型名，网关按线路转给对应的账号。
+ *
+ * ★ 从模型市场添加的模型也在这里（来源「模型市场」）：没有线路，能力、价格改不了；
+ *   管理员能改谁能选、授权、在本企业停用、移除。
  */
 import { Alert, App as AntdApp, Button, Drawer, Empty, Input, Segmented, Skeleton, Space, Table, Tabs, Tag } from "antd";
+import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 
-import { MG_HEALTH, MG_MODEL_STATUS, type MgMe, type MgModel, useMgMe, useMgModelActions, useMgModels } from "@/api/model-gateway";
+import {
+  MG_ADOPTION_SOURCE,
+  MG_HEALTH,
+  MG_MODEL_STATUS,
+  type MgMe,
+  type MgModel,
+  marketLimitText,
+  useMgMarketActions,
+  useMgMe,
+  useMgModelActions,
+  useMgModels,
+} from "@/api/model-gateway";
 import { Icon } from "@/components/Icon";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "@/features/catalog/catalog.module.css";
@@ -46,6 +61,7 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
   const { modal, message } = AntdApp.useApp();
   const modelsQ = useMgModels();
   const { toggle, remove } = useMgModelActions();
+  const market = useMgMarketActions();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [detail, setDetail] = useState<string>();
@@ -86,24 +102,80 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
       { onSuccess: () => message.success(enabled ? "已启用" : "已停用"), onError: (e) => message.error(e.message) },
     );
 
-  const ops = (m: MgModel) => (
-    <Space size={0}>
-      <Button size="small" type="link" onClick={() => setForm({ model: m })}>
-        编辑
-      </Button>
-      {m.visibility === "private" && (
-        <Button size="small" type="link" onClick={() => setGranting(m.id)}>
-          授权
+  const marketOps = (m: MgModel) => {
+    const id = m.market!.adoption_id;
+    const done = (text: string) => ({ onSuccess: () => message.success(text), onError: (e: Error) => message.error(e.message) });
+    const enabled = m.market!.adoption_enabled;
+    return (
+      <Space size={0}>
+        {m.visibility === "private" && (
+          <Button size="small" type="link" onClick={() => setGranting(m.id)}>
+            授权
+          </Button>
+        )}
+        <Button
+          size="small"
+          type="link"
+          onClick={() =>
+            market.update.mutate(
+              { id, visibility: m.visibility === "public" ? "private" : "public" },
+              done(m.visibility === "public" ? "已改为授权后可选" : "已改为全员可选"),
+            )
+          }
+        >
+          {m.visibility === "public" ? "改为授权后可选" : "改为全员可选"}
         </Button>
-      )}
-      <Button size="small" type="link" onClick={() => setEnabled(m, !m.enabled)}>
-        {m.enabled ? "停用" : "启用"}
-      </Button>
-      <Button size="small" type="link" danger onClick={() => confirmDelete(m)}>
-        删除
-      </Button>
-    </Space>
-  );
+        <Button size="small" type="link" onClick={() => market.update.mutate({ id, enabled: !enabled }, done(enabled ? "已在本企业停用" : "已启用"))}>
+          {enabled ? "在本企业停用" : "启用"}
+        </Button>
+        <Button
+          size="small"
+          type="link"
+          danger
+          onClick={() =>
+            modal.confirm({
+              title: `从本企业移除 ${m.display_name}`,
+              okText: "移除",
+              okButtonProps: { danger: true },
+              content: `移除后模型列表里不再有它，${m.keys ? `${m.keys} 把 Key 里它不再生效（正在用的智能体会调用失败，先换模型）` : "没有 Key 在用它"}。想再用，随时可以从模型市场重新添加。`,
+              onOk: () =>
+                market.remove.mutateAsync(id).then(
+                  () => {
+                    message.success(`已移除 ${m.display_name}`);
+                    setDetail(undefined);
+                  },
+                  (e: Error) => message.error(e.message),
+                ),
+            })
+          }
+        >
+          移除
+        </Button>
+      </Space>
+    );
+  };
+
+  const ops = (m: MgModel) => {
+    if (m.source === "market") return marketOps(m);
+    return (
+      <Space size={0}>
+        <Button size="small" type="link" onClick={() => setForm({ model: m })}>
+          编辑
+        </Button>
+        {m.visibility === "private" && (
+          <Button size="small" type="link" onClick={() => setGranting(m.id)}>
+            授权
+          </Button>
+        )}
+        <Button size="small" type="link" onClick={() => setEnabled(m, !m.enabled)}>
+          {m.enabled ? "停用" : "启用"}
+        </Button>
+        <Button size="small" type="link" danger onClick={() => confirmDelete(m)}>
+          删除
+        </Button>
+      </Space>
+    );
+  };
 
   return (
     <div className={pageStyles.page}>
@@ -111,9 +183,14 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
         <div className={pageStyles.titleRow}>
           <h1 className={pageStyles.title}>模型</h1>
           {manage && (
-            <Button type="primary" className={pageStyles.action} icon={<Icon name="plus" size={14} />} onClick={() => setForm({})}>
-              添加模型
-            </Button>
+            <Space className={pageStyles.action}>
+              <Link href="/models/market">
+                <Button icon={<Icon name="grid" size={14} />}>模型市场</Button>
+              </Link>
+              <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setForm({})}>
+                登记模型
+              </Button>
+            </Space>
           )}
         </div>
         <div className={pageStyles.toolbar}>
@@ -158,7 +235,13 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
           locale={{
             emptyText: (
               <Empty
-                description={q ? "没有找到，换个关键词试试" : manage ? "还没有模型：先在「账号」里登记供应商账号，再添加模型" : "还没有你能用的模型"}
+                description={
+                  q
+                    ? "没有找到，换个关键词试试"
+                    : manage
+                      ? "还没有模型：从模型市场添加（不用准备 Key），或先在「账号」里登记供应商账号再登记模型"
+                      : "还没有你能用的模型"
+                }
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
               />
             ),
@@ -199,6 +282,7 @@ function ModelName({ model: m }: { model: MgModel }) {
     <div>
       <b>{m.display_name}</b> {m.kind !== "chat" && <Tag>{KIND[m.kind]}</Tag>}
       {m.caps.vision && <Tag color="blue">看图</Tag>}
+      {m.source === "market" && <Tag color="purple">模型市场</Tag>}
       <div className={styles.desc2} style={{ fontFamily: "var(--mono)" }}>
         {m.name}
       </div>
@@ -207,6 +291,7 @@ function ModelName({ model: m }: { model: MgModel }) {
 }
 
 function RouteChips({ model: m }: { model: MgModel }) {
+  if (m.source === "market") return <span className={styles.muted}>平台维护</span>;
   if (!m.routes.length) return <span className={styles.muted}>—</span>;
   const accounts = [...new Map(m.routes.map((r) => [r.account_id, r])).values()];
   return (
@@ -221,6 +306,17 @@ function RouteChips({ model: m }: { model: MgModel }) {
 }
 
 function StatusTag({ model: m }: { model: MgModel }) {
+  const mk = m.market;
+  if (mk) {
+    if (mk.market_status === "disabled") return <Tag color="error" title="平台停用了它：所有企业都不能用">平台已停用</Tag>;
+    if (!mk.adoption_enabled) return <Tag>本企业已停用</Tag>;
+    if (mk.market_status === "delisted")
+      return (
+        <Tag color="warning" title={mk.delist_reason || "市场已下架，本企业还能继续用"}>
+          市场已下架
+        </Tag>
+      );
+  }
   const s = MG_MODEL_STATUS[m.status];
   return (
     <Tag color={s.color} title={s.hint || undefined}>
@@ -264,7 +360,11 @@ function DrawerTitle({ model: m }: { model: MgModel }) {
 
 function ModelDetail({ model: m, manage, gatewayUrl }: { model: MgModel; manage: boolean; gatewayUrl: string | null }) {
   const items = [
-    ...(manage ? [{ key: "routes", label: `线路 ${m.routes.length}`, children: <RoutesTab model={m} /> }] : []),
+    ...(m.market
+      ? [{ key: "market", label: "来源", children: <MarketTab model={m} /> }]
+      : manage
+        ? [{ key: "routes", label: `线路 ${m.routes.length}`, children: <RoutesTab model={m} /> }]
+        : []),
     { key: "access", label: "谁能用", children: <AccessTab model={m} manage={manage} /> },
     { key: "spec", label: "规格与价格", children: <SpecTab model={m} /> },
     { key: "code", label: "调用示例", children: <CodeTab model={m} gatewayUrl={gatewayUrl} /> },
@@ -281,6 +381,25 @@ function ModelDetail({ model: m, manage, gatewayUrl }: { model: MgModel; manage:
         />
       )}
       <Tabs items={items} />
+    </>
+  );
+}
+
+function MarketTab({ model: m }: { model: MgModel }) {
+  const mk = m.market!;
+  return (
+    <>
+      {mk.market_status === "delisted" && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`市场已下架这个模型${mk.delist_reason ? `：${mk.delist_reason}` : ""}。本企业还能继续用，建议换到市场里的新模型`}
+        />
+      )}
+      <Kv k="来源" v={`模型市场 · ${MG_ADOPTION_SOURCE[mk.adoption_source] ?? mk.adoption_source}`} />
+      <Kv k="本企业的上限" v={`${marketLimitText({ rpm: mk.rpm, concurrency: mk.concurrency })}（平台定；超了请稍后再试）`} />
+      <Kv k="上游" v="由平台维护：地址、密钥、线路在企业里看不到，也不用管" />
     </>
   );
 }

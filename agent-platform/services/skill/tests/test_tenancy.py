@@ -159,23 +159,40 @@ async def test_ops_publishes_to_market_and_installs_defaults(client: httpx.Async
     unsigned = await client.post("/ops/v1/market/skills", files=files)
     assert unsigned.status_code == 401
 
-    # 开通租户（创建）：默认装全部「默认安装」的；能重做，装过的不再装一遍
+    # 初始化项清单：默认技能，默认开
+    items = (await _ops(client, "GET", "/ops/v1/tenant-setup")).json()
+    assert [(i["code"], i["default_on"]) for i in items] == [("default_skills", True)]
+
+    # 开通租户（创建）：初始化项「默认技能」装全部「默认安装」的；重做回「做过」，不再装一遍
     path = f"/ops/v1/tenants/{OTHER_TENANT}"
+    outcomes = []
     for _ in range(2):
         created = await _ops(client, "PUT", path, json={})
         assert created.status_code == 200, created.text
+        outcomes.append(created.json()["setup"])
+    assert outcomes[0] == [{"item": "default_skills", "status": "DONE", "note": "1 个：browser"}]
+    assert outcomes[1][0]["status"] == "ALREADY"
     other = {"X-Tenant-Id": OTHER_TENANT}
     catalog = (await client.get("/internal/skills/catalog", headers=other)).json()
     assert [(c["slug"], c["latest"]) for c in catalog] == [("browser", 1)]
     assert (await client.get("/internal/skills/catalog")).json() == []
-    # 开通时说不装：什么都不装；参数不对 → 409（要人看）
+    # 开通时关掉这一项：什么都不装；参数不对 → 409（要人看）
     third = "00000000-0000-0000-0000-00000000000c"
-    none = await _ops(client, "PUT", f"/ops/v1/tenants/{third}", json={"install_defaults": False})
-    assert none.status_code == 200
+    off = {"setup": {"default_skills": False}}
+    none = await _ops(client, "PUT", f"/ops/v1/tenants/{third}", json=off)
+    assert none.status_code == 200 and none.json()["setup"] == []
     catalog = (await client.get("/internal/skills/catalog", headers={"X-Tenant-Id": third})).json()
     assert catalog == []
-    bad = await _ops(client, "PUT", f"/ops/v1/tenants/{third}", json={"skills": "browser"})
+    bad = await _ops(
+        client, "PUT", f"/ops/v1/tenants/{third}", json={"params": {"skills": "browser"}}
+    )
     assert bad.status_code == 409
+    # 补建时给了具体技能：只装这些
+    fourth = "00000000-0000-0000-0000-00000000000d"
+    given = {"params": {"skills": ["browser"]}, "setup": {"default_skills": False}}
+    assert (await _ops(client, "PUT", f"/ops/v1/tenants/{fourth}", json=given)).status_code == 200
+    catalog = (await client.get("/internal/skills/catalog", headers={"X-Tenant-Id": fourth})).json()
+    assert [c["slug"] for c in catalog] == ["browser"]
 
 
 # ───────────────────────────────────────────── 停用 / 删除租户（停用只在用户中心）

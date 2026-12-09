@@ -22,6 +22,7 @@ from uuid import UUID
 import httpx
 from atlas_opsapi import OperatorStamp, sign
 
+from .order import SystemOrder
 from .settings import OpsSettings, SystemConfig
 
 __all__ = [
@@ -54,6 +55,8 @@ class Capability(StrEnum):
     RUNTIME_ENV = "runtime_env"
     #: 技能市场（只有技能应用）
     SKILL_MARKET = "skill_market"
+    #: 模型市场（只有模型平台）
+    MODEL_MARKET = "model_market"
     #: 记忆作用域（产品自带的定义，只有记忆服务）
     MEMORY_SCOPES = "memory_scopes"
 
@@ -66,6 +69,8 @@ class SystemEntry:
     capabilities: frozenset[Capability]
     #: 这个系统在运营中心里那个模块的数据编码（用户中心里授它的「全部」级别，access.py）
     module_code: str
+    #: 开通时要等哪些系统先做完（新租户初始化的依赖，setup.SystemOrder 按它排）
+    after: tuple[str, ...] = ()
 
     def has(self, cap: Capability) -> bool:
         return cap in self.capabilities
@@ -76,6 +81,7 @@ class SystemEntry:
             "name": self.name,
             "capabilities": sorted(c.value for c in self.capabilities),
             "module": self.module_code,
+            "after": list(self.after),
         }
 
 
@@ -84,13 +90,19 @@ class SystemRegistry:
         entries = []
         for s in systems:
             caps = frozenset(Capability(c) for c in s.capabilities)
-            entries.append(SystemEntry(s.code, s.name, s.base_url.rstrip("/"), caps, s.module_code))
+            entries.append(
+                SystemEntry(
+                    s.code, s.name, s.base_url.rstrip("/"), caps, s.module_code, tuple(s.after)
+                )
+            )
         codes = [e.code for e in entries]
         if len(set(codes)) != len(codes):
             raise ValueError(f"系统登记里有重复的编码：{codes}")
         if sum(e.has(Capability.USER_CENTER) for e in entries) != 1:
             raise ValueError("系统登记里要有且只有一个用户中心（能力 user_center）")
         self._entries = entries
+        #: 有环、依赖了没登记的系统：这里就报错
+        self.order = SystemOrder(entries)
 
     def all(self) -> list[SystemEntry]:
         return list(self._entries)
@@ -286,6 +298,12 @@ _RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
     Capability.JOBS: [(_ANY, re.compile(r"^/jobs(/.*)?$"))],
     Capability.RUNTIME_ENV: [(_ANY, re.compile(r"^/sandbox-templates(/.*)?$"))],
     Capability.SKILL_MARKET: [(_ANY, re.compile(r"^/market(/.*)?$"))],
+    Capability.MODEL_MARKET: [(_ANY, re.compile(r"^/market(/.*)?$"))],
+    # 初始化项的清单（只读），以及各系统自己的初始化内容（如 Atlas 通用助手的配置）
+    Capability.LIFECYCLE: [
+        (_READ, re.compile(r"^/tenant-setup$")),
+        (frozenset({"GET", "PUT"}), re.compile(r"^/tenant-setup/[a-z0-9-]+$")),
+    ],
     Capability.MEMORY_SCOPES: [(_ANY, re.compile(r"^/scopes(/.*)?$"))],
 }
 
@@ -298,6 +316,8 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
         # 删目录里的东西：删数据编码、角色会连带删掉授给人的权限
         (frozenset({"DELETE"}), re.compile(r"^/(operations|menus|data-types|roles)/.+$")),
     ],
+    # 删市场模型：只能在没有企业添加时删，删了就没了
+    Capability.MODEL_MARKET: [(frozenset({"DELETE"}), re.compile(rf"^/market/models/{_UUID}$"))],
 }
 
 

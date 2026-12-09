@@ -55,7 +55,7 @@ export interface Tenant {
 
 export type Initiator = "OPERATOR" | "SIGNUP";
 
-export type OperationKind = "OPEN" | "SUSPEND" | "RESUME" | "CLOSE" | "BACKFILL";
+export type OperationKind = "OPEN" | "SUSPEND" | "RESUME" | "CLOSE" | "BACKFILL" | "SETUP";
 
 export interface OperationStep {
   id: string;
@@ -266,7 +266,8 @@ export interface SignupPlan {
   valid_days: number | null;
   /** {系统编码: 份额}；没给的系统用默认份额 */
   quotas: Record<string, Record<string, number | null>>;
-  install_default_skills: boolean;
+  /** 初始化开关 {系统编码: {初始化项: 开 / 关}}：只存改过默认的项 */
+  setup: Record<string, Record<string, boolean>>;
 }
 
 export interface SignupLimits {
@@ -303,4 +304,82 @@ export interface SignupRecord {
   ip: string;
   operation_id: string;
   status: SignupStatus;
+}
+
+// ═══════════════════════════════════════════════ 模型市场（模型平台的运营接口 /ops/v1/market）
+
+export interface MarketLimit {
+  /** 每分钟最多几次；null = 不限 */
+  rpm: number | null;
+  /** 同时最多几个请求；null = 不限 */
+  concurrency: number | null;
+}
+
+export interface MarketCaps {
+  vision: boolean;
+  tools: boolean;
+  thinking: "none" | "optional" | "always_on";
+  context_window: number | null;
+  max_output: number | null;
+}
+
+export interface MarketPrice {
+  input: string | number | null;
+  cache_hit: string | number | null;
+  output: string | number | null;
+}
+
+/** listed 上架中 / delisted 已下架（已添加的照常用）/ disabled 已停用（所有企业马上不能用） */
+export type MarketStatus = "listed" | "delisted" | "disabled";
+
+export interface MarketAdoption {
+  id: string;
+  visibility: "public" | "private";
+  enabled: boolean;
+  /** OPEN_DEFAULT 开通时 / TENANT 企业自己 / OPS_OFFER 运营提供 / MIGRATED 转来 */
+  source: string;
+  created_at: string;
+  limit: MarketLimit;
+  limit_overridden: boolean;
+}
+
+export interface MarketModel {
+  id: string;
+  name: string;
+  display_name: string;
+  kind: "chat" | "embedding" | "rerank";
+  description: string;
+  caps: MarketCaps;
+  price: MarketPrice;
+  status: MarketStatus;
+  status_text: string;
+  delist_reason: string | null;
+  /** 每个企业的默认上限 */
+  limit: MarketLimit;
+  adoption: MarketAdoption | null;
+}
+
+/** 运营人员看到的：多了上游、开通时默认添加 */
+export interface OpsMarketModel extends MarketModel {
+  default_adopt: boolean;
+  upstream: {
+    provider: string;
+    endpoints: Record<string, string>;
+    upstream_model: string;
+    egress: "direct" | "proxy";
+    first_content_timeout_s: number | null;
+    /** 密钥末 4 位 */
+    secret_masked: string | null;
+    checked_at: string | null;
+    check_error: string;
+  };
+  created_at: string;
+  updated_by: string;
+}
+
+export interface ProbeResult {
+  ok: boolean;
+  steps: { name: string; ok: boolean; message: string }[];
+  upstream_models: string[] | null;
+  balance: string | null;
 }

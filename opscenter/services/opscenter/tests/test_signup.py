@@ -160,7 +160,7 @@ async def test_signup_opens_a_tenant_by_the_plan(world: World) -> None:
     assert t["source"] == "SIGNUP" and t["max_users"] == 5
     expires = datetime.fromisoformat(t["expires_at"])
     assert timedelta(days=29) < expires - datetime.now(UTC) <= timedelta(days=30)
-    assert world.alpha.created[t["id"]] == {"storage_bytes": 1024}
+    assert world.alpha.created[t["id"]]["params"] == {"storage_bytes": 1024}
     assert t["id"] in world.beta.created
     async with _public(world) as c:
         r = await c.post("/api/v1/signup/result", json={"receipt": out["receipt"]})

@@ -6,7 +6,11 @@
     class MyLifecycle(TenantLifecycle):
         purge_order = (Child, Parent)              # 本系统的租户表，子表在前
 
-        async def create(self, tenant_uuid, params): …   # 新租户先准备什么
+        async def create(self, tenant_uuid, params): …   # 新租户先准备什么（份额这类参数）
+
+        def __init__(self, …):
+            super().__init__(sessions, base=Base)
+            self.setup_items = (DefaultModels(…),)           # 初始化项：默认数据（setup.py）
 
     ops = OpsRoutes.mount(app, OpsGuard(settings.ops_api_key), MyLifecycle(sessions, base=Base),
                           config=app_config, jobs=jobs)
@@ -19,6 +23,15 @@ from .guard import OpsGuard
 from .lifecycle import Rejected, TenantLifecycle
 from .migrate import downgrade, upgrade
 from .routes import PREFIX, OpsRoutes
+from .setup import (
+    SetupContext,
+    SetupItem,
+    SetupLedger,
+    SetupOutcome,
+    SetupRunner,
+    SetupStatus,
+    TenantBasics,
+)
 from .signature import SignatureError, sign, verify
 from .stamp import OperatorStamp
 
@@ -28,7 +41,14 @@ __all__ = [
     "OpsGuard",
     "OpsRoutes",
     "Rejected",
+    "SetupContext",
+    "SetupItem",
+    "SetupLedger",
+    "SetupOutcome",
+    "SetupRunner",
+    "SetupStatus",
     "SignatureError",
+    "TenantBasics",
     "TenantLifecycle",
     "downgrade",
     "sign",

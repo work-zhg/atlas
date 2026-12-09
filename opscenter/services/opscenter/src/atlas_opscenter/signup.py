@@ -49,6 +49,7 @@ from .db.models import (
 from .db.types import utcnow
 from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
+from .setup import SKILL_DEFAULTS, Selection, SetupCatalog, parse_selection
 from .tenants import Initiator, OpenRequest, TenantOps
 
 __all__ = [
@@ -161,8 +162,8 @@ class SignupPlan:
     valid_days: int | None = 30
     #: 各系统的份额 {系统编码: 份额}；没给的系统用它的默认份额
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: 技能应用装不装技能市场里「默认安装」的技能
-    install_default_skills: bool = True
+    #: 初始化开关 {系统编码: {初始化项: 开 / 关}}：只存运营人员改过默认的项，以后新加的项按它的默认
+    setup: Selection = field(default_factory=dict)
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> SignupPlan:
@@ -185,9 +186,7 @@ class SignupPlan:
                 raw.get("valid_days", d.valid_days), "valid_days", low=1, high=3650
             ),
             quotas={str(k): dict(v) for k, v in quotas.items()},
-            install_default_skills=bool(
-                raw.get("install_default_skills", d.install_default_skills)
-            ),
+            setup=_plan_setup(raw),
         )
 
     def dump(self) -> dict[str, Any]:
@@ -205,11 +204,20 @@ class SignupPlan:
             expires_at=now + timedelta(days=self.valid_days) if self.valid_days else None,
             apps=list(self.apps),
             quotas={k: dict(v) for k, v in self.quotas.items()},
-            install_default_skills=self.install_default_skills,
+            setup={k: dict(v) for k, v in self.setup.items()},
             apps_for_everyone=self.apps_for_everyone,
             initiator=Initiator.SIGNUP,
             admin_password=form.password,
         )
+
+
+def _plan_setup(raw: dict[str, Any]) -> Selection:
+    """注册方案里的初始化开关。存量方案只有「装不装默认技能」（install_default_skills）：关着的转成
+    技能应用的初始化项 default_skills 关（开着的就是默认值，不用写）。"""
+    setup = parse_selection(raw.get("setup"))
+    if raw.get("install_default_skills") is False and "setup" not in raw:
+        setup.setdefault("skill", {})[SKILL_DEFAULTS] = False
+    return setup
 
 
 @dataclass(frozen=True)
@@ -522,8 +530,9 @@ class SignupService:
         return self._settings_view(row)
 
     async def _check_plan(self, plan: SignupPlan, by: Who) -> None:
-        """方案里的应用、份额要对得上：不然每一次注册都会被用户中心拒绝。"""
+        """方案里的应用、份额、初始化开关要对得上：不然每一次注册都会被拒绝。"""
         registry = self.client.registry
+        await SetupCatalog(self.client).check(plan.setup, complete=False)
         for code in plan.quotas:
             entry = registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):

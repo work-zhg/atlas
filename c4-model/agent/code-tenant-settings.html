@@ -64,7 +64,7 @@
       ],
       "source": "无：新建（现在是 /v1/agents/default、/v1/instructions/platform、/v1/configs，按 config:manage、model:manage 判）",
       "stereotype": "对外接口",
-      "responsibility": "租户管理员的「租户设置」页：默认智能体、租户指令、每人上限，以及只读的本租户份额和用量；系统功能用哪个模型在模型接入组件。改要操作码 settings:manage（租户管理员角色带它），看要登录。每人上限、默认智能体这几个设置项直接挂应用配置库的租户设置接口（scope=TENANT）。"
+      "responsibility": "租户管理员的「租户设置」页：默认智能体（含一键创建通用助手：服务端按运营维护的配置建，和开通初始化同一个建法）、租户指令、每人上限，以及只读的本租户份额和用量；系统功能用哪个模型在模型接入组件。改要操作码 settings:manage（租户管理员角色带它），看要登录。每人上限、默认智能体这几个设置项直接挂应用配置库的租户设置接口（scope=TENANT）。"
     },
     {
       "id": "guard",
@@ -275,6 +275,23 @@
       ],
       "source": "智能体管理 · 智能体配置领域",
       "external": true
+    },
+    {
+      "id": "seeder",
+      "kind": "class",
+      "name": "GeneralAgentSeeder",
+      "external": true,
+      "source": "运营接口 · 新租户初始化",
+      "at": [
+        3.5,
+        -1.3
+      ],
+      "methods": [
+        [
+          "+",
+          "seed(owner, model)"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -342,6 +359,12 @@
       "to": "instruction",
       "type": "association",
       "description": "存取"
+    },
+    {
+      "from": "routes",
+      "to": "seeder",
+      "type": "uses",
+      "description": "一键创建通用助手"
     }
   ],
   "capabilities": [

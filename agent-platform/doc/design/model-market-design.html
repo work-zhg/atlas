@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型市场方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  /* 页面草图 */
+  .mocks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mock { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--bg); font-size: 12.5px; line-height: 1.55; }
+  .mock .ttl { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+  .mock h4 { margin: 0 0 2px; font-size: 15px; }
+  .mock .hint { color: var(--muted); font-size: 11.5px; margin: 0 0 6px; }
+  .mock .fld { margin: 7px 0; }
+  .mock .fld > span { display: block; color: var(--muted); font-size: 11.5px; }
+  .mock .in { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; min-height: 26px; }
+  .mock .in.ok { border-color: var(--ok); }
+  .mock .okt { color: var(--ok); font-size: 11.5px; }
+  .mock .btn { background: var(--accent); color: #fff; text-align: center; border-radius: 6px; padding: 4px; margin-top: 10px; }
+  .mock .link { color: var(--accent); }
+  .mock .code { font: 600 22px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px dashed var(--border); border-radius: 6px; text-align: center; padding: 6px; margin: 6px 0; }
+  .mock .next { background: var(--head); border-radius: 6px; padding: 8px; margin-top: 10px; }
+  @media (max-width: 900px) { .mocks { grid-template-columns: 1fr; } }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .mock .row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding: 5px 0; }
+  .mock .pill { font-size: 11px; border: 1px solid var(--b2d); background: var(--b2); border-radius: 9px; padding: 0 6px; }
+  .mock .muted { color: var(--muted); }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>模型市场方案设计</h1>
+<p class="sub">日期：2026-12-08 · 范围：模型平台（管理端与网关）、运营中心、Atlas 的模型页与新企业引导、注册成功页 · 状态：<span class="tag warn">方案设计，待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">为什么是引用，不是拷贝</a></li>
+  <li><a href="#s3">上架、添加、开通时默认添加</a></li>
+  <li><a href="#s4">企业那边看到什么、能做什么</a></li>
+  <li><a href="#s5">调用时怎么找到它</a></li>
+  <li><a href="#s6">新企业进来之后</a></li>
+  <li><a href="#s7">运营人员怎么管</a></li>
+  <li><a href="#s8">现在 default 企业里那份 Qwen</a></li>
+  <li><a href="#s9">各部分要改什么</a></li>
+</ol>
+
+<!-- ====================================================================== -->
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>参考技能市场做一个「模型市场」。运营人员在运营中心把模型上架到市场，企业的模型管理员在「模型 › 模型市场」里把它添加到本企业；勾了「开通时默认添加」的，以后每开通一个企业（运营开通、自助注册都一样）都自动添加。企业不用准备供应商账号和 Key 就能用。和技能市场只有一处不同：技能是拷贝进企业的，模型是引用——上游的地址和密钥只在平台，企业看不到，换上游、停用改一处所有企业马上生效。第一个上架的是 Qwen4 35B-A3B，开通时默认添加。</b></p>
+<p>打个比方：写字楼原来要每家公司自己去拉网线（登记供应商账号、模型）。现在物业在楼里统一拉了几条公共宽带，挂在大堂的「宽带目录」里（模型市场）：公司想用哪条，在自己的配线架上接一根跳线就行（添加），线路和账号还在物业手里；新入驻的公司默认就给接好一条。物业给每家公司限了速，免得一家把全楼的带宽占满；线路坏了物业修一处，所有接了的公司马上恢复。公司愿意的话，照样可以自己再拉一条专线。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="市场模型总览">
+  <rect x="10" y="40" width="240" height="140" rx="8" class="c4"/>
+  <text x="26" y="66" class="b">运营中心 · 模型市场</text>
+  <text x="26" y="94" class="s">上架 Qwen4 35B-A3B</text>
+  <text x="26" y="118" class="s">（上游地址、密钥只在这里）</text>
+  <text x="26" y="142" class="s">打开「开通时默认添加」</text>
+  <text x="26" y="166" class="s">设每个企业的用量上限</text>
+
+  <rect x="340" y="20" width="400" height="290" rx="8" class="c1"/>
+  <text x="356" y="44" class="b">模型平台 · 模型市场</text>
+  <rect x="360" y="60" width="360" height="66" rx="6" class="c4"/>
+  <text x="540" y="86" text-anchor="middle" class="b">市场模型：Qwen4 35B-A3B</text>
+  <text x="540" y="108" text-anchor="middle" class="s">一份；上游只在这里</text>
+  <rect x="360" y="150" width="110" height="140" rx="6" class="inner"/>
+  <text x="415" y="172" text-anchor="middle" class="b">企业 A</text>
+  <text x="415" y="196" text-anchor="middle" class="s">添加：Qwen</text>
+  <text x="415" y="218" text-anchor="middle" class="s">自己的：无</text>
+  <rect x="485" y="150" width="110" height="140" rx="6" class="inner"/>
+  <text x="540" y="172" text-anchor="middle" class="b">企业 B</text>
+  <text x="540" y="196" text-anchor="middle" class="s">添加：Qwen</text>
+  <text x="540" y="218" text-anchor="middle" class="s">自己的：DeepSeek</text>
+  <rect x="610" y="150" width="110" height="140" rx="6" class="inner"/>
+  <text x="665" y="172" text-anchor="middle" class="b">企业 C</text>
+  <text x="665" y="196" text-anchor="middle" class="s">添加：本企业已停用</text>
+  <text x="665" y="218" text-anchor="middle" class="s">自己的：Claude</text>
+  <path d="M415,150 V128" class="ln dash" marker-end="url(#ar)"/>
+  <path d="M540,150 V128" class="ln dash" marker-end="url(#ar)"/>
+  <text x="560" y="143" class="s">引用，不拷贝</text>
+
+  <rect x="840" y="40" width="230" height="110" rx="8" class="c3"/>
+  <text x="955" y="70" text-anchor="middle" class="b">上游</text>
+  <text x="955" y="96" text-anchor="middle" class="s">Qwen4 35B-A3B 推理服务</text>
+  <text x="955" y="118" text-anchor="middle" class="s">（地址、密钥只有平台知道）</text>
+
+  <rect x="840" y="200" width="230" height="100" rx="8" class="c2"/>
+  <text x="955" y="228" text-anchor="middle" class="b">Atlas、TeamFlow……</text>
+  <text x="955" y="252" text-anchor="middle" class="s">企业 A 的智能体</text>
+  <text x="955" y="274" text-anchor="middle" class="s">用 qwen4-35b-a3b 对话</text>
+
+  <path d="M250,110 H338" class="ln" marker-end="url(#ar)"/>
+  <text x="258" y="102" class="s">上架、维护</text>
+  <path d="M720,93 H838" class="ln" marker-end="url(#ar)"/>
+  <path d="M838,250 H740" class="ln" marker-end="url(#ar)"/>
+  <text x="748" y="242" class="s">调用（带企业 A 的 Key）</text>
+</svg>
+</div>
+<p class="cap">图 1　市场里只有一份，企业添加的是引用；企业能在本企业停用它，也能登记自己的模型</p>
+
+<!-- ====================================================================== -->
+<h2 id="s1">1. 背景与目标</h2>
+<p>现在新企业是空的：模型、智能体都要企业自己准备。注册人进 Atlas 后看到的第一步是「登记一个模型」——要先有某家供应商的账号和 API Key，在「模型」里添加账号、登记对话模型，然后才能建智能体、开始对话。很多来试用的人卡在这一步：手里没有 Key，或者不知道怎么填。</p>
+
+<h3>目标</h3>
+<ul>
+  <li>新企业一建好就有一个能用的对话模型 Qwen4 35B-A3B，注册人不用准备任何 Key。</li>
+  <li>企业还能随时从市场添加别的市场模型；运营开通和自助注册出来的企业一样。</li>
+  <li>上游（推理服务的地址和密钥）只有平台知道、只在一处维护：换地址、换密钥、停用，改一处所有企业生效。</li>
+  <li>企业仍然可以登记自己的模型，也可以在本企业停用、移除从市场添加的模型。</li>
+  <li>一个企业用得再多，也不能把共用的推理算力占满，影响别的企业。</li>
+</ul>
+
+<h3>不做</h3>
+<ul>
+  <li><b>按市场模型给企业计费、结算</b>：调用照常记在企业名下，但不收费。</li>
+  <li><b>在市场里展示统计</b>：添加了多少企业、调用了多少次不在市场和模型页面上展示。</li>
+  <li><b>企业改市场模型的能力、价格、上游</b>：这些由运营人员定。</li>
+  <li><b>开通时替企业建智能体</b>：「通用助手」仍由企业管理员在引导里一键建（第 6 节）。</li>
+</ul>
+
+<h3>先认识几个词</h3>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>模型市场</td><td>平台提供给企业的模型都放在这里。运营人员上架，企业从这里添加。</td><td>Qwen4 35B-A3B、BGE-M3 向量</td></tr>
+  <tr><td>市场模型</td><td>上架到市场的一个模型：对企业承诺的名字、能力、价格、每个企业的上限，加上只有平台知道的上游。不属于任何企业。</td><td>Qwen4 35B-A3B，免费</td></tr>
+  <tr><td>企业自己的模型</td><td>企业的模型管理员在「模型」里登记的：自己的供应商账号、自己的 Key。</td><td>企业 B 登记的 DeepSeek</td></tr>
+  <tr><td>添加</td><td>把一个市场模型加到本企业。企业里只多一条记录：谁能选、在本企业停没停用、怎么添加的。</td><td>星河科技添加了 Qwen4</td></tr>
+  <tr><td>开通时默认添加</td><td>市场模型上的开关：打开后，以后每开通一个企业都自动添加它。</td><td>Qwen4 打开了</td></tr>
+  <tr><td>Key</td><td>调用模型的凭据，决定能用哪些模型。智能体各有一把，人也可以给自己申请。</td><td>「通用助手」的 Key</td></tr>
+  <tr><td>企业的上限</td><td>每个企业用一个市场模型的上限：每分钟最多几次、同时最多几个请求。默认值在市场模型上，运营人员可以给单个企业单独调。</td><td>每分钟 20 次、同时 2 个</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s2">2. 为什么是引用，不是拷贝</h2>
+<p>技能市场是把技能包拷进企业的。模型如果也这样做，添加时就要往企业里拷一份账号和模型（做法 A）；本方案用做法 B：市场里只有一份，企业添加的是引用。</p>
+
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="两种做法对比">
+  <rect x="10" y="10" width="520" height="230" rx="8" class="c5"/>
+  <text x="26" y="36" class="b">做法 A：添加时拷一份进企业</text>
+  <rect x="30" y="56" width="140" height="80" rx="6" class="inner"/>
+  <text x="100" y="80" text-anchor="middle" class="b">企业 A</text>
+  <text x="100" y="102" text-anchor="middle" class="s">账号（地址+密钥）</text>
+  <text x="100" y="122" text-anchor="middle" class="s">模型 Qwen</text>
+  <rect x="200" y="56" width="140" height="80" rx="6" class="inner"/>
+  <text x="270" y="80" text-anchor="middle" class="b">企业 B</text>
+  <text x="270" y="102" text-anchor="middle" class="s">账号（地址+密钥）</text>
+  <text x="270" y="122" text-anchor="middle" class="s">模型 Qwen</text>
+  <rect x="370" y="56" width="140" height="80" rx="6" class="inner"/>
+  <text x="440" y="80" text-anchor="middle" class="b">企业 C …</text>
+  <text x="440" y="102" text-anchor="middle" class="s">账号（地址+密钥）</text>
+  <text x="440" y="122" text-anchor="middle" class="s">模型 Qwen</text>
+  <text x="30" y="170" class="s">地址或密钥一换：每个企业的那份都要改</text>
+  <text x="30" y="194" class="s">企业能看到内网地址、能改能删那份账号</text>
+  <text x="30" y="218" class="s">平台管不住总量：每份都是独立的</text>
+
+  <rect x="550" y="10" width="520" height="230" rx="8" class="c3"/>
+  <text x="566" y="36" class="b">做法 B：市场里一份，企业添加的是引用（本方案）</text>
+  <rect x="740" y="56" width="140" height="50" rx="6" class="c4"/>
+  <text x="810" y="86" text-anchor="middle" class="b">市场模型 Qwen</text>
+  <rect x="580" y="130" width="120" height="40" rx="6" class="inner"/>
+  <text x="640" y="155" text-anchor="middle" class="s">企业 A：添加</text>
+  <rect x="750" y="130" width="120" height="40" rx="6" class="inner"/>
+  <text x="810" y="155" text-anchor="middle" class="s">企业 B：添加</text>
+  <rect x="920" y="130" width="120" height="40" rx="6" class="inner"/>
+  <text x="980" y="155" text-anchor="middle" class="s">企业 C：添加</text>
+  <path d="M640,130 L770,106" class="ln dash" marker-end="url(#ar)"/>
+  <path d="M810,130 V106" class="ln dash" marker-end="url(#ar)"/>
+  <path d="M980,130 L850,106" class="ln dash" marker-end="url(#ar)"/>
+  <text x="570" y="198" class="s">地址、密钥只在市场一处；企业只看到「模型市场」</text>
+  <text x="570" y="222" class="s">每个企业有用量上限；停用、替换改一处</text>
+</svg>
+</div>
+<p class="cap">图 2　拷贝要逐个企业维护；引用只维护一处</p>
+
+<table>
+  <tr><th>考虑</th><th>做法 A：拷贝</th><th>做法 B：引用</th></tr>
+  <tr><td>上游换地址、换密钥</td><td>每个企业的那份都要改，漏改的企业就用不了</td><td>改一处，所有企业马上生效</td></tr>
+  <tr><td>企业看到什么</td><td>看得到上游地址（平台内网）、能改能删那份账号；改坏了要找运营恢复</td><td>只看到模型名和能力，上游和密钥看不到、改不了</td></tr>
+  <tr><td>共用算力的保护</td><td>每份都是独立的，平台没法按企业限量</td><td>平台按企业定用量上限，一个企业占不满</td></tr>
+  <tr><td>停用、换成别的模型</td><td>逐个企业处理</td><td>平台停用或换线路，一处生效</td></tr>
+  <tr><td>和现有做法</td><td>和技能市场、企业自己登记的模型一样</td><td>和 MCP 网关的「平台服务」一样：平台一份、企业来用</td></tr>
+  <tr><td>代价</td><td>改动最小，只在开通时多写几行</td><td>模型平台多一类「市场模型」；网关找模型时多看一处；企业的模型页要分清自己的和市场添加的</td></tr>
+</table>
+<p>推理服务的地址和密钥会变，而且是所有企业共用一份算力，所以长期维护成本低的做法 B 更合适。这是模型市场和技能市场唯一不同的地方，其余（上架、添加、开通时默认、下架）都照技能市场。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s3">3. 上架、添加、开通时默认添加</h2>
+<ul>
+  <li><b>只有运营人员能上架和修改市场模型</b>，在运营中心的「系统 › 运行资源 › 模型市场」里做（和技能市场放在一起）：显示名、模型名、说明、能力、价格、上游（接口格式、地址、密钥、出网方式）、每个企业的默认上限、开通时默认添加。权限沿用模型平台模块：看要只读，改要读写，删要 Owner。</li>
+  <li><b>企业得到市场模型有三条路</b>，结果都一样——企业里多一条添加记录：
+    <ol>
+      <li>企业的模型管理员在「模型 › 模型市场」里自己添加；</li>
+      <li>开通企业时自动添加「开通时默认添加」的（模型平台在开通流程的「创建」这一步做，运营开通、自助注册是同一步；开通弹窗和注册方案里各有一个「添加模型市场里默认的模型」，默认勾上）；</li>
+      <li>运营人员在市场模型上「提供给已有企业」：全部还没有它的企业，或者选几个。</li>
+    </ol>
+  </li>
+  <li><b>名字全平台唯一</b>：市场模型的名字就是调用时传的模型名（<code>qwen4-35b-a3b</code>）。上架时如果已有企业登记了同名的模型，要先处理掉；企业也不能再登记、添加和已有模型同名的。这样一个名字在任何企业里都只指向一个模型。</li>
+  <li><b>关掉「开通时默认添加」</b>只影响以后开通的企业，已经添加的照旧。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s4">4. 企业那边看到什么、能做什么</h2>
+<div class="two">
+  <div class="mock">
+    <div class="ttl">企业的「模型 › 模型市场」</div>
+    <div class="row"><b>Qwen4 35B-A3B</b><span class="pill">免费</span></div>
+    <div class="muted">qwen4-35b-a3b · 看图、工具、思考 · 上下文 64K · 本企业每分钟 20 次、同时 2 个</div>
+    <div class="okt" style="margin-bottom:8px">✓ 已添加</div>
+    <div class="row"><b>BGE-M3 向量</b><span class="pill">免费</span></div>
+    <div class="muted">bge-m3 · 向量 1024 维 · 本企业每分钟 120 次、同时 4 个</div>
+    <div class="btn">添加到本企业</div>
+    <div class="muted" style="margin-top:6px">添加时选谁能选：全员可选（默认）/ 授权后可选</div>
+  </div>
+  <div class="mock">
+    <div class="ttl">从市场添加的模型：企业能做的</div>
+    <div class="fld"><span>能</span>改谁能选；在本企业停用、再启用；从本企业移除（想用再添加）；分配给 Key（智能体的、人的）；在系统功能模型里选它</div>
+    <div class="fld"><span>不能</span>看、改上游地址和密钥；改能力、价格、上限</div>
+    <div class="fld"><span>在模型列表里</span>和自己登记的模型放在同一张表，来源标「模型市场」；智能体编辑页、Key 里一样能选</div>
+  </div>
+</div>
+<p class="cap">图 3　企业的模型市场（草图）：卡片上只有模型名、能力、价格和本企业的上限，没有统计</p>
+<ul>
+  <li>添加要模型管理员；别人看得到市场，按钮换成「找模型管理员添加」。</li>
+  <li>列出来的是上架中的，加上本企业已经添加、后来被下架的（标「已下架」，还能继续用，详情里提示换到新模型）。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s5">5. 调用时怎么找到它</h2>
+<p>应用（比如 Atlas 的智能体）调用时只带模型名和本企业的 Key，不关心模型是谁登记的。网关按下面的顺序找：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 190" width="100%" role="img" aria-label="调用时找模型">
+  <rect x="10" y="40" width="200" height="64" rx="6" class="c2"/>
+  <text x="110" y="66" text-anchor="middle" class="b">请求</text>
+  <text x="110" y="88" text-anchor="middle" class="s">企业 A 的 Key + qwen4-35b-a3b</text>
+  <rect x="250" y="40" width="190" height="64" rx="6" class="inner"/>
+  <text x="345" y="66" text-anchor="middle" class="b">① Key 里有这个模型吗</text>
+  <text x="345" y="88" text-anchor="middle" class="s">没有：拒绝（和现在一样）</text>
+  <rect x="480" y="40" width="200" height="64" rx="6" class="inner"/>
+  <text x="580" y="66" text-anchor="middle" class="b">② 是企业 A 自己的模型？</text>
+  <text x="580" y="88" text-anchor="middle" class="s">是：走企业自己的线路</text>
+  <rect x="720" y="40" width="200" height="64" rx="6" class="c4"/>
+  <text x="820" y="66" text-anchor="middle" class="b">③ A 添加的市场模型</text>
+  <text x="820" y="88" text-anchor="middle" class="s">过 A 的用量上限，超了请稍后</text>
+  <rect x="955" y="40" width="115" height="64" rx="6" class="c3"/>
+  <text x="1012" y="66" text-anchor="middle" class="b">④ 平台线路</text>
+  <text x="1012" y="88" text-anchor="middle" class="s">平台账号→上游</text>
+  <path d="M210,72 H248" class="ln" marker-end="url(#ar)"/>
+  <path d="M440,72 H478" class="ln" marker-end="url(#ar)"/>
+  <path d="M680,72 H718" class="ln" marker-end="url(#ar)"/>
+  <text x="684" y="30" class="s">不是：再找</text>
+  <path d="M920,72 H953" class="ln" marker-end="url(#ar)"/>
+  <text x="250" y="140" class="s">调用记录照常记在企业 A 名下（标「模型市场」）：企业看得到自己用了多少，运营人员看得到每个企业用了多少。</text>
+  <text x="250" y="164" class="s">名字全平台唯一，②和③不会同名，不存在「两个同名模型选哪个」。</text>
+</svg>
+</div>
+<p class="cap">图 4　网关先认 Key，再按名字找企业自己的模型或它添加的市场模型，市场模型还要过企业的上限</p>
+<p><b>上限为什么要有</b>：市场模型背后是一份共用的推理算力（一台机器、同时能处理的请求数有限），而自助注册是对外开放的。没有上限的话，一个企业跑批量任务就能让所有企业的对话都排队。上限按企业算：每分钟最多几次、同时最多几个请求，数字由运营人员在市场模型上定，单个企业可以单独调；超了的请求马上告诉调用方「平台模型繁忙，请稍后再试，或登记自己的模型」，不排长队。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s6">6. 新企业进来之后</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 230" width="100%" role="img" aria-label="新企业进来之后">
+  <rect x="10" y="20" width="200" height="190" rx="8" class="c4"/>
+  <text x="26" y="46" class="b">开通（已有流程）</text>
+  <text x="26" y="74" class="s">用户中心建企业、首个管理员</text>
+  <text x="26" y="98" class="s">各系统「创建」</text>
+  <text x="26" y="122" class="s">模型平台的「创建」：</text>
+  <text x="26" y="146" class="b">添加默认的市场模型</text>
+  <text x="26" y="176" class="s">运营开通、自助注册都一样</text>
+
+  <rect x="260" y="20" width="810" height="190" rx="8" class="c1"/>
+  <text x="276" y="46" class="b">注册人（企业管理员）进入 Atlas：新企业引导</text>
+  <rect x="280" y="64" width="250" height="126" rx="6" class="inner"/>
+  <text x="296" y="88" class="b">① 登记一个模型</text>
+  <text x="296" y="114" class="s">已有可用的模型（市场里的 Qwen）</text>
+  <text x="296" y="138" class="s">自动算完成，不用做</text>
+  <text x="296" y="162" class="s">想用自己的模型随时可以登记</text>
+  <rect x="550" y="64" width="250" height="126" rx="6" class="inner"/>
+  <text x="566" y="88" class="b">② 一键建「通用助手」</text>
+  <text x="566" y="114" class="s">模型默认选 Qwen</text>
+  <text x="566" y="138" class="s">共享给全企业、设为首页默认</text>
+  <text x="566" y="162" class="s">它的 Key 分配好 Qwen</text>
+  <rect x="820" y="64" width="230" height="126" rx="6" class="inner"/>
+  <text x="836" y="88" class="b">③ 系统功能用的模型（可选）</text>
+  <text x="836" y="114" class="s">会话标题、记忆补记、</text>
+  <text x="836" y="138" class="s">自动模式判断器</text>
+  <text x="836" y="162" class="s">默认也选 Qwen，一键配好</text>
+  <path d="M210,115 H258" class="ln" marker-end="url(#ar)"/>
+  <path d="M530,127 H548" class="ln" marker-end="url(#ar)"/>
+  <path d="M800,127 H818" class="ln" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 5　开通时模型平台添加默认的市场模型；进 Atlas 后引导第一步自动完成，剩下两步各点一下</p>
+<ul>
+  <li><b>开通时只添加模型，不建智能体</b>：智能体是企业自己的东西，共享给谁、要不要设成默认，应该由企业管理员定；而且开通流程只让各系统做各自的准备，不跨系统替企业建业务数据。引导里的「一键建通用助手」已经能一次做完建、共享、设默认、分配模型，模型默认选市场里的 Qwen，所以注册人进来点一下就能对话。</li>
+  <li><b>注册成功页的提示跟着改</b>：原来写「需要你自己准备一个模型的 API Key」，改成「已为你准备好模型：从模型市场添加了 Qwen4 35B-A3B（免费，也可以换成自己的）」，下一步是「一键建好通用助手」。</li>
+  <li><b>企业自己登记了模型以后</b>：从市场添加的 Qwen 照样在，企业可以把智能体换到自己的模型上，也可以在本企业停用 Qwen。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s7">7. 运营人员怎么管</h2>
+<div class="mock" style="max-width:720px">
+  <div class="ttl">运营中心 › 系统 › 模型市场 › Qwen4 35B-A3B</div>
+  <div class="row"><b>企业看到的</b><span class="muted">显示名、模型名（全平台唯一）、说明、能力、价格</span></div>
+  <div class="row"><b>上游（只有运营中心看得到）</b><span class="okt">● 正常</span></div>
+  <div class="muted">接口格式、地址、密钥（只显示末 4 位）、出网 · 测试连接</div>
+  <div class="row"><b>给企业的</b><span class="muted">每个企业每分钟 20 次、同时 2 个 · 开通时默认添加 <span class="pill">开</span></span></div>
+  <div class="muted" style="margin-top:6px">操作：编辑 · 提供给已有企业 · 下架 · 停用 · 删除（没有企业添加时）</div>
+</div>
+<p class="cap">图 6　运营中心的市场模型页（草图）：不放添加数、调用量这类统计</p>
+<p>同样是「这个模型用不了」，背后是不同的人、不同的影响面，所以分成五个操作：</p>
+<table>
+  <tr><th>操作</th><th>谁做</th><th>影响谁</th><th>已经在用的会怎样</th></tr>
+  <tr><td>下架</td><td>运营人员</td><td>以后的企业</td><td>市场里不再显示，新企业不再添加；已经添加的照常用（同技能市场）</td></tr>
+  <tr><td>停用</td><td>运营人员</td><td>所有添加了它的企业</td><td>马上不能用（报「模型已停用」）；恢复后马上可用。上游出问题时紧急止损</td></tr>
+  <tr><td>撤回</td><td>运营人员</td><td>一个企业</td><td>这个企业马上不能用；记运营审计、通知企业的模型管理员</td></tr>
+  <tr><td>在本企业停用</td><td>企业的模型管理员</td><td>本企业</td><td>本企业不能用，可以再启用</td></tr>
+  <tr><td>从本企业移除</td><td>企业的模型管理员</td><td>本企业</td><td>本企业不能用；想用再从市场添加</td></tr>
+</table>
+<ul>
+  <li><b>换上游</b>（地址、密钥）：改市场模型，一处生效，企业无感知。</li>
+  <li><b>换代</b>：市场模型没有版本。要换成别的模型时上架新的、提供给企业，再下架旧的；名字不同，企业要把智能体换过去，这是要通知企业的事，不是悄悄替换。</li>
+  <li><b>按企业调上限、撤回</b>：在运营中心的租户详情里有一页「模型市场」，只列这个企业从市场添加了哪些、在不在用、上限是否单独调过，可以调上限、撤回。企业自己登记的模型属于企业内部，运营中心看不到。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s8">8. 现在 default 企业里那份 Qwen</h2>
+<p>现在 Qwen 是以 default 企业自己的账号和模型登记的（名字 <code>qwen4-35b-a3b</code>）。上线时把它上架到模型市场：用同样的名字、同样的上游地址和密钥，default 企业改为「已添加」，再删掉 default 企业自己那份。名字没变，default 企业里已经分配了它的 Key（比如「通用助手」的）不用动，调用照常。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s9">9. 各部分要改什么</h2>
+<table>
+  <tr><th>部分</th><th>要改的</th></tr>
+  <tr><td>模型平台 · 管理端</td><td>新增「模型市场」：市场模型（平台级）和企业的添加记录；企业浏览、添加、改谁能选、停用、移除；运营上架、编辑、测试连接、下架、停用、删除、提供给已有企业、按企业调上限和撤回；企业登记模型时不能和市场模型同名；可调用模型里带上本企业添加的市场模型；企业「创建」时添加「开通时默认添加」的</td></tr>
+  <tr><td>模型平台 · 网关</td><td>按名字找模型时，企业自己的找不到再找本企业添加的市场模型；市场模型按企业的上限放行；市场模型变了只重载市场那一份</td></tr>
+  <tr><td>运营中心</td><td>「系统 › 运行资源」加「模型市场」页；租户详情加「模型市场」页（调上限、撤回）；开通弹窗和注册方案各加「添加模型市场里默认的模型」；系统代理放行模型市场这组运营接口</td></tr>
+  <tr><td>Atlas</td><td>「模型」加「模型市场」；模型列表、智能体编辑页给市场添加的模型标来源；新企业引导第一步按「已有可用模型」自动完成，一键建通用助手、系统功能模型默认选它</td></tr>
+  <tr><td>统一登录 · 注册成功页</td><td>提示改成「已为你准备好模型」</td></tr>
+</table>
+</main>
+</body>
+</html>

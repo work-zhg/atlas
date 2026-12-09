@@ -22,6 +22,9 @@ from atlas_opsapi import (
     OpsGuard,
     OpsRoutes,
     Rejected,
+    SetupContext,
+    SetupItem,
+    SetupOutcome,
     SignatureError,
     TenantLifecycle,
     sign,
@@ -206,19 +209,23 @@ async def test_create_runs_in_tenant_and_can_be_redone(
             await c.put(path, content=b"{}", headers=sign(b"x", "PUT", path, b"{}"))
         ).status_code == 401
 
-        r = await ops.call("PUT", path, {"storage_mb": 50}, key=uuid4())
-        assert r.status_code == 200 and r.json() == {"tenant_uuid": str(tenant)}
+        r = await ops.call("PUT", path, {"params": {"storage_mb": 50}}, key=uuid4())
+        assert r.status_code == 200 and r.json() == {"tenant_uuid": str(tenant), "setup": []}
         assert lifecycle.calls == [("create", tenant)]
         # 超时后重做（换了幂等键也一样）：结果一样，不会多出一行
-        await ops.call("PUT", path, {"storage_mb": 50}, key=uuid4())
+        await ops.call("PUT", path, {"params": {"storage_mb": 50}}, key=uuid4())
         assert (tenant, 50) in await _quotas(sessions)
         assert [q for q in await _quotas(sessions) if q[0] == tenant] == [(tenant, 50)]
         # 没有参数 = 用默认
         assert (await ops.call("PUT", f"/ops/v1/tenants/{uuid4()}")).status_code == 200
         # 参数不对：宿主拒绝 → 409（要人看）；不是 JSON 对象 → 422
-        bad = await ops.call("PUT", path, {"storage_mb": -1})
+        bad = await ops.call("PUT", path, {"params": {"storage_mb": -1}})
         assert bad.status_code == 409 and "storage_mb" in bad.json()["detail"]
         assert (await ops.call("PUT", path, [1, 2])).status_code == 422
+        # 旧格式（参数直接放在最外层）认得出来：拒绝，不会悄悄丢掉参数
+        old = await ops.call("PUT", path, {"storage_mb": 70})
+        assert old.status_code == 422 and "storage_mb" in old.json()["detail"]
+        assert (await ops.call("PUT", path, {"setup": {"x": "yes"}})).status_code == 422
         # 停用、恢复都没有了
         assert (await ops.call("POST", f"{path}/suspend")).status_code in (404, 405)
 
@@ -292,11 +299,133 @@ async def test_system_params_and_jobs_are_only_for_ops_center(
             await s.commit()
 
 
+class Defaults(SetupItem):
+    """做了：按固定标识找已有的（这里是 Doc id = 900），没有才建；第一次调用时可以让它中途抛错。"""
+
+    code = "defaults"
+    name = "默认数据"
+    description = "建一份默认文档"
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self.sessions = sessions
+        self.fail_once = False
+        self.runs: list[UUID | None] = []
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        self.runs.append(ctx.admin_uuid)
+        async with self.sessions() as s:
+            if await s.get(Doc, 900) is None:
+                s.add(Doc(id=900))
+                await s.commit()
+        if self.fail_once:
+            self.fail_once = False
+            raise RuntimeError("依赖的服务暂时连不上")
+        return SetupOutcome.done(self.code, "1 份", ref="900")
+
+
+class Model(SetupItem):
+    """前提不满足就跳过。"""
+
+    code = "model"
+    name = "默认模型"
+    available = False
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        if not self.available:
+            return SetupOutcome.skipped(self.code, "没有可用的模型")
+        return SetupOutcome.done(self.code, "qwen")
+
+
+class Extra(SetupItem):
+    code = "extra"
+    name = "可选项"
+    default_on = False
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        return SetupOutcome.done(self.code)
+
+
+@pytestmark_db
+async def test_setup_items_run_by_switch_and_are_recorded(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    tenant, admin = uuid4(), uuid4()
+    lifecycle = Lifecycle(sessions)
+    defaults, model = Defaults(sessions), Model()
+    lifecycle.setup_items = (defaults, model, Extra())
+    app = FastAPI()
+    OpsRoutes.mount(app, OpsGuard(KEY), lifecycle)
+    path = f"/ops/v1/tenants/{tenant}"
+    basics = {"admin_uuid": str(admin), "admin_account": "zhangsan", "apps": ["atlas"]}
+    async with _client(app) as c:
+        ops = Signed(c)
+        # 初始化项清单（运营中心汇总用）；也要签名
+        assert (await c.get("/ops/v1/tenant-setup")).status_code == 401
+        listed = (await ops.call("GET", "/ops/v1/tenant-setup")).json()
+        assert [(i["code"], i["default_on"]) for i in listed] == [
+            ("defaults", True),
+            ("model", True),
+            ("extra", False),
+        ]
+
+        # 第一次：defaults 建了一半就抛错 → 500，运营中心会重试；什么都没记
+        defaults.fail_once = True
+        async with _client_raising(app) as raw:
+            r = await Signed(raw).call("PUT", path, {"setup": {}, "basics": basics})
+        assert r.status_code == 500
+        assert await lifecycle.setup_ledger().records(tenant) == []
+
+        # 重试：defaults 找到已有的、补完、记下；model 跳过（不记）；extra 默认关；不认识的开关忽略
+        r = await ops.call("PUT", path, {"setup": {"nope": True}, "basics": basics})
+        assert r.status_code == 200, r.text
+        assert r.json()["setup"] == [
+            {"item": "defaults", "status": "DONE", "note": "1 份"},
+            {"item": "model", "status": "SKIPPED", "note": "没有可用的模型"},
+        ]
+        assert defaults.runs == [admin, admin]  # 基本信息带到了初始化项
+        async with sessions() as s:
+            with TenantScope.system(SystemReason.OPS):
+                docs = (await s.execute(sa.select(Doc.id).where(Doc.tenant_uuid == tenant))).all()
+        assert len(docs) == 1  # 重做没有建出第二份
+        records = await lifecycle.setup_ledger().records(tenant)
+        assert [(r.item, r.ref) for r in records] == [("defaults", "900")]
+
+        # 补做：做过的回「做过」不再跑；跳过的这次前提满足了就做；开关关掉的不做也不出现
+        model.available = True
+        r = await ops.call("PUT", path, {"setup": {"extra": False}})
+        assert r.json()["setup"] == [
+            {"item": "defaults", "status": "ALREADY", "note": "1 份"},
+            {"item": "model", "status": "DONE", "note": "qwen"},
+        ]
+        assert len(defaults.runs) == 2
+        r = await ops.call("PUT", path, {"setup": {"defaults": False, "model": False}})
+        assert r.json()["setup"] == []
+
+    # 关闭租户：宿主的表删完后，初始化记录一起删
+    lifecycle.external_left = 1
+    deleted: dict[str, int] = {}
+    for _ in range(5):
+        report = await lifecycle.delete(tenant)
+        for k, v in report.deleted.items():
+            deleted[k] = deleted.get(k, 0) + v
+        if not report.remaining:
+            break
+    assert deleted["app_tenant_setup"] == 2
+    assert await lifecycle.setup_ledger().records(tenant) == []
+
+
+def _client_raising(app: FastAPI) -> httpx.AsyncClient:
+    """宿主抛出未处理的异常时拿到 500（而不是把异常抛进测试）。"""
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t"
+    )
+
+
 @pytestmark_db
 async def test_upgrade_drops_the_old_state_tables(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    """存量库：0002 删掉 0001 建的两张表；本库现在没有自己的表。"""
+    """存量库：0002 删掉 0001 建的两张表；本库现在只有 0003 建的初始化记录。"""
     async with sessions() as s:
         names = set(
             (

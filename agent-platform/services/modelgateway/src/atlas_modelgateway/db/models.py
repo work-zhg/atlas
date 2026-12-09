@@ -235,6 +235,91 @@ class GwApiKey(TenantOwned, _Row, Base):
     )
 
 
+MARKET_STATUSES = ("listed", "delisted", "disabled")
+ADOPTION_SOURCES = ("OPEN_DEFAULT", "TENANT", "OPS_OFFER", "MIGRATED")
+
+
+class GwMarketModel(_Row, Base):
+    """模型市场里的一个模型（c4-model/modelgateway/code-market.html）：平台级，不属于任何租户。
+
+    对企业承诺的名字、能力、价格、每个企业的默认上限，加上只有平台知道的上游（一条）。企业添加的是
+    引用（GwMarketAdoption）：换上游、停用改这一行，所有添加了它的企业马上生效。
+
+    status   listed    上架中：能添加
+             delisted  已下架：不再给新企业，已添加的照常用
+             disabled  已停用：所有企业马上不能用（可恢复）
+    ★ 名字全平台唯一：和任何企业自己登记的模型都不能重名（MarketNames）。
+    """
+
+    __tablename__ = "gw_market_model"
+
+    name: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="chat", nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    caps: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="listed", nullable=False)
+    #: 下架原因：企业在模型详情里看得到
+    delist_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: 开通时默认添加（模型平台的初始化项 default_models）
+    default_adopt: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: 每个企业的默认上限：每分钟最多几次、同时最多几个请求；空 = 不限
+    rpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    concurrency: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # ── 上游（企业看不到）──
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    endpoints: Mapped[dict[str, str]] = mapped_column(JSONType, default=dict, nullable=False)
+    upstream_model: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: 上游密钥的 KMS 密文（密钥 model.account）；自部署可以没有
+    secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    egress: Mapped[str] = mapped_column(String(16), default="direct", nullable=False)
+    first_content_timeout_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 最近一次测试连接的时间和失败原因（成功为空）
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    check_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('listed','delisted','disabled')", name="status"),
+        CheckConstraint("kind IN ('chat','embedding','rerank')", name="kind"),
+        CheckConstraint("egress IN ('direct','proxy')", name="egress"),
+    )
+
+
+class GwMarketAdoption(TenantOwned, _Row, Base):
+    """一个企业添加了一个市场模型：只是引用，不带上游。
+
+    visibility  public 全员可选 / private 授权后可选
+                （授权在用户中心：数据编码 Model，标识 = 模型名）
+    enabled     本企业停用时为 false
+    source      OPEN_DEFAULT 开通时 / TENANT 企业自己 / OPS_OFFER 运营提供 / MIGRATED 转来
+    *_override  运营人员给这个企业单独调的上限；空 = 用市场模型的默认
+    """
+
+    __tablename__ = "gw_market_adoption"
+
+    market_model_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
+    visibility: Mapped[str] = mapped_column(String(16), default="public", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), default="TENANT", nullable=False)
+    rpm_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    concurrency_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("visibility IN ('public','private')", name="visibility"),
+        CheckConstraint(
+            "source IN ('OPEN_DEFAULT','TENANT','OPS_OFFER','MIGRATED')", name="source"
+        ),
+        UniqueConstraint(
+            "tenant_uuid", "market_model_uuid", name="uq_gw_market_adoption_tenant_model"
+        ),
+    )
+
+
 class GwAudit(TenantOwned, _Row, Base):
     __tablename__ = "gw_audit"
 

@@ -23,7 +23,7 @@ export function limit(n: number | null | undefined): string {
 
 export const GB = 1024 * 1024 * 1024;
 
-export const KIND_LABEL: Record<string, string> = { OPEN: "开通", SUSPEND: "停用", RESUME: "恢复", CLOSE: "关闭", BACKFILL: "补建" };
+export const KIND_LABEL: Record<string, string> = { OPEN: "开通", SUSPEND: "停用", RESUME: "恢复", CLOSE: "关闭", BACKFILL: "补建", SETUP: "补做初始化" };
 
 /** 租户的来源（开通它的操作的发起人） */
 export const SOURCE_LABEL: Record<string, string> = { OPERATOR: "运营开通", SIGNUP: "自助注册" };

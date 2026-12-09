@@ -176,8 +176,12 @@ async def test_open_hands_over_the_temp_password_once_then_creates_in_each_syste
 
     await _settle(world)
     # 各系统的创建带上开通时给它填的参数：份额并进 alpha 的参数里
-    assert world.alpha.created[tid] == quota
-    assert world.beta.created[tid] == {"flag": True}
+    assert world.alpha.created[tid]["params"] == quota
+    assert world.beta.created[tid]["params"] == {"flag": True}
+    # 带上了企业基本信息（首个管理员）和初始化开关（这两个假系统没有初始化项）
+    assert world.alpha.created[tid]["basics"]["admin_account"] == "wangwu"
+    assert world.alpha.created[tid]["basics"]["admin_uuid"] == out["admin"]["id"]
+    assert world.alpha.created[tid]["setup"] == {}
     detail = await _uc_tenant(c, tid)
     assert detail["tenant"]["code"] == "xinghe" and detail["tenant"]["status"] == "active"
     assert detail["operations"][0]["status"] == "DONE"
@@ -371,7 +375,7 @@ async def test_steps_planned_before_the_upgrade_still_finish(world: World) -> No
     op = next(o for o in (await _uc_tenant(c, tid))["operations"] if o["id"] == str(op_uuid))
     assert op["status"] == "DONE"
     assert [a for a, _ in world.alpha.calls[before:]] == ["delete"], "挂起不再调业务系统"
-    assert world.beta.created[tid] == {}, "装默认技能并进了创建"
+    assert world.beta.created[tid] == {}, "装默认技能（旧步骤）照新契约调创建"
     await c.close()
 
 
@@ -479,4 +483,94 @@ async def test_expiry_does_not_start_a_suspend(world: World) -> None:
     detail = await _uc_tenant(c, tid)
     assert detail["tenant"]["usable"] is False
     assert [o["kind"] for o in detail["operations"]] == ["OPEN"]
+    await c.close()
+
+
+# ───────────────────────────── 新租户初始化（c4-model/opscenter/design-tenant-setup.html）
+
+
+def test_system_order_follows_after_and_keeps_registry_order() -> None:
+    from atlas_opscenter.gateway import SystemEntry
+    from atlas_opscenter.order import SystemOrder
+
+    def e(code: str, *after: str) -> SystemEntry:
+        return SystemEntry(code, code, "http://x", frozenset(), "M", tuple(after))
+
+    order = SystemOrder([e("uc"), e("atlas", "model"), e("kb"), e("skill"), e("model"), e("tf")])
+    life = ["atlas", "kb", "skill", "model", "tf"]
+    # 只把 Atlas 挪到模型平台之后，其余保持登记顺序
+    assert order.for_create(life) == ["kb", "skill", "model", "atlas", "tf"]
+    # 删除：依赖别人的先删（Atlas 在模型平台之前），其余同样保持登记顺序
+    assert order.for_delete(life) == ["atlas", "kb", "skill", "model", "tf"]
+    with __import__("pytest").raises(ValueError, match="没登记"):
+        SystemOrder([e("a", "nope")])
+    with __import__("pytest").raises(ValueError, match="有环"):
+        SystemOrder([e("a", "b"), e("b", "a")])
+
+
+async def test_open_passes_setup_switches_and_keeps_each_items_result(world: World) -> None:
+    world.beta.setup_items = [
+        {"code": "defaults", "name": "默认数据", "default_on": True},
+        {"code": "extra", "name": "可选项", "default_on": False},
+    ]
+    from atlas_opscenter.setup import SetupCatalog
+
+    SetupCatalog.forget()
+    c = await admin_console(world.ops)
+    # 汇总：只有 beta 有初始化项（alpha 有接口、清单为空）；按开通的先后排
+    items = (await c.get("/api/setup/items")).json()
+    assert [(i["system"], i["code"], i["default_on"]) for i in items["items"]] == [
+        ("beta", "defaults", True),
+        ("beta", "extra", False),
+    ]
+    assert items["unavailable"] == []
+    # 不认识的项拒绝
+    bad = await c.post(
+        "/api/tenants",
+        {
+            "code": "bad",
+            "name": "坏",
+            "admin": {"account": "a", "name": "a", "email": "a@b.example"},
+            "setup": {"beta": {"nope": True}},
+        },
+    )
+    assert bad.status_code == 422 and "nope" in bad.json()["message"]
+
+    out = await _open(c, setup={"beta": {"extra": True}})
+    tid = out["tenant"]["id"]
+    await _settle(world)
+    # 开通时补全成每一项都写明：没勾的取默认值
+    assert world.beta.created[tid]["setup"] == {"defaults": True, "extra": True}
+    assert world.alpha.created[tid]["setup"] == {}
+    op = (await _uc_tenant(c, tid))["operations"][0]
+    beta_step = next(s for s in op["steps"] if s["system"] == "beta")
+    assert beta_step["result"]["setup"] == [
+        {"item": "defaults", "status": "DONE", "note": "好了"},
+        {"item": "extra", "status": "DONE", "note": "好了"},
+    ]
+
+    # 补做初始化：只调选中项所在的系统、只带这几项的开关；企业基本信息现问用户中心
+    world.alpha.calls.clear()
+    r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": True}}})
+    assert r.status_code == 202, r.text
+    assert r.json()["kind"] == "SETUP"
+    assert [(s["system"], s["action"]) for s in r.json()["steps"]] == [("beta", "CREATE")]
+    await _settle(world)
+    body = world.beta.created[tid]
+    assert body["setup"] == {"defaults": True} and body["params"] == {}
+    assert body["basics"]["admin_uuid"] == out["admin"]["id"]
+    assert world.alpha.calls == []
+    op = next(o for o in (await _uc_tenant(c, tid))["operations"] if o["kind"] == "SETUP")
+    assert op["status"] == "DONE"
+    assert op["steps"][0]["result"]["setup"] == [
+        {"item": "defaults", "status": "ALREADY", "note": "好了"}
+    ]
+    # 一项都没选：拒绝；系统租户不做初始化
+    r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": False}}})
+    assert r.status_code == 422
+    sys_tenant = next(t for t in (await c.get("/api/tenants")).json() if t["is_system"])
+    r = await c.post(
+        f"/api/tenants/{sys_tenant['id']}/setup", {"setup": {"beta": {"defaults": True}}}
+    )
+    assert r.status_code == 409 and r.json()["code"] == "SYSTEM_TENANT"
     await c.close()

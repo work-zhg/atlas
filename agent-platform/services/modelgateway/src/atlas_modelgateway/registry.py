@@ -19,6 +19,7 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -84,6 +85,18 @@ class ModelRegistry:
     async def by_names(self) -> dict[str, GwModel]:
         return {m.name: m for m in await self.rows()}
 
+    async def catalog(self) -> dict[str, Any]:
+        """本企业能用的全部模型：自己登记的（GwModel）加上从模型市场添加的（market.MarketView）。
+
+        两种对外的样子一样（名字、类型、可见范围、启用、能力、价格）：Key 能选什么、有效模型、
+        内部目录都按它判断。名字全平台唯一，不会撞。"""
+        from .market import MarketService
+
+        out: dict[str, Any] = dict(await self.by_names())
+        for view in await MarketService(self.session).views():
+            out.setdefault(view.name, view)
+        return out
+
     async def routes(self, model_uuids: Sequence[UUID] | None = None) -> dict[UUID, list[GwRoute]]:
         stmt = select(GwRoute).order_by(GwRoute.priority, GwRoute.created_at)
         if model_uuids is not None:
@@ -113,6 +126,9 @@ class ModelRegistry:
             raise Invalid("模型名只能用字母、数字和 . _ : / -，以字母或数字开头，最长 128 个字符")
         if await self.by_name(name) is not None:
             raise Conflict(f"已经有叫 {name} 的模型了")
+        from .market import MarketNames
+
+        await MarketNames(self.session).check_tenant_name(name)
         self._check_basics(data)
         accounts = await self.accounts()
         caps = data.caps or self._default_caps(data, accounts)

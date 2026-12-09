@@ -22,6 +22,7 @@ const CAPS: Record<string, { label: string; href?: string }> = {
   jobs: { label: "系统任务", href: "/settings/jobs" },
   runtime_env: { label: "沙箱模板", href: "/settings/templates" },
   skill_market: { label: "技能市场", href: "/settings/skills" },
+  model_market: { label: "模型市场", href: "/settings/models" },
   memory_scopes: { label: "记忆作用域", href: "/settings/scopes" },
 };
 

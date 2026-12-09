@@ -620,6 +620,9 @@ class Invocation:
         cost = self.metering.settle(usage, price) if price else Decimal(0)
         if grant is None:
             return  # 没认出是谁（Key 无效）：没有租户可记
+        if grant.market_lease is not None:
+            with TenantScope.isolated():
+                asyncio.get_running_loop().create_task(self.admission.release(grant))
         if cost:
             with TenantScope.isolated():
                 asyncio.get_running_loop().create_task(self.admission.settle(grant, cost))

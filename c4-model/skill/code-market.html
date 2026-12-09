@@ -77,7 +77,7 @@
         0.1,
         2.15
       ],
-      "responsibility": "市场里的一个技能：slug 全局唯一（市场不分租户）；标了默认安装的，开通租户时装最新的已发布版本。",
+      "responsibility": "市场里的一个技能：slug 全局唯一（市场不分租户）；标了默认安装的，开通租户时由初始化项「默认技能」装最新的已发布版本。",
       "attributes": [
         [
           "+",
@@ -292,7 +292,7 @@
     {
       "name": "装进租户",
       "entry": "install · install_many",
-      "callers": "管理接口（skill:review）、运营接口的创建租户（开通、补建时装默认，参数 install_defaults / skills）、运维命令行",
+      "callers": "管理接口（skill:review）、运营接口的创建租户（初始化项「默认技能」：开通、补做初始化时装默认的；补建时参数 skills）、运维命令行",
       "description": "已下架的不能装；交给技能版本拷进本租户、登记成来源 market 的已发布版本；装过就不重复装"
     }
   ],

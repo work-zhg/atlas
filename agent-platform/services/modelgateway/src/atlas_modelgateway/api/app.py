@@ -20,17 +20,27 @@ from fastapi.responses import JSONResponse
 
 from .. import notify
 from ..auth import IdentityHeadersMiddleware
-from ..db.models import Base, GwAccount, GwApiKey, GwAudit, GwModel, GwModelCall, GwRoute
+from ..db.models import (
+    Base,
+    GwAccount,
+    GwApiKey,
+    GwAudit,
+    GwMarketAdoption,
+    GwModel,
+    GwModelCall,
+    GwRoute,
+)
 from ..db.session import get_sessionmaker
 from ..errors import GatewayError
 from ..jobs import AccountCheck, CallRetention, KeyRefresh, KmsRewrap
 from ..kms import ModelSecrets
+from ..market import DefaultModelsItem
 from ..perms import Permissions, SubjectsCache, UCPermissions
 from ..provider import ProviderCatalog
 from ..settings import get_settings
 from ..shared.health import RouteHealth
 from ..shared.upstream import AddressGuard, UpstreamClient
-from . import admin, internal
+from . import admin, internal, market
 
 __all__ = ["create_app"]
 
@@ -147,19 +157,25 @@ def create_app(
 
     app.include_router(admin.router)
     app.include_router(internal.router)
+    app.include_router(market.router)
     _mount_ops(app, jobs)
     return app
 
 
 class ModelGatewayTenantLifecycle(TenantLifecycle):
-    """模型平台的租户接入。新租户不用准备什么（模型、Key 都由租户自己建）；删除只有数据库里的
-    行，用户中心里登记的模型数据对象随租户在用户中心里一起删。调用记录是分区表，按租户删也一样。
+    """模型平台的租户接入。创建没有参数；初始化项「默认模型」添加模型市场里标了开通时默认添加的
+    模型（market.DefaultModelsItem）。删除只有数据库里的行（添加记录只是引用，市场模型不动），
+    用户中心里登记的模型数据对象随租户在用户中心里一起删。调用记录是分区表，按租户删也一样。
 
     ★ 不知道租户状态：租户停用、到期后，管理接口里用户中心对这个人回答无权限；用户 Key 的
       私有模型由「重算用户 Key 的有效模型」任务收回（用户中心同样回答无权限）。
     """
 
-    purge_order = (GwModelCall, GwRoute, GwAccount, GwApiKey, GwModel, GwAudit)
+    purge_order = (GwModelCall, GwRoute, GwAccount, GwApiKey, GwModel, GwMarketAdoption, GwAudit)
+
+    def __init__(self, sessions: Any, **kw: Any) -> None:
+        super().__init__(sessions, **kw)
+        self.setup_items = (DefaultModelsItem(sessions),)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         return None
@@ -173,6 +189,8 @@ def _mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
     OpsRoutes.mount(
         app, guard, ModelGatewayTenantLifecycle(get_sessionmaker(), base=Base), jobs=jobs
     )
+    # 模型市场的运营侧：同样先验运营签名（app.state.ops_guard）
+    app.include_router(market.ops_router())
 
 
 def _wire_perms(app: FastAPI, perms: Permissions) -> None:

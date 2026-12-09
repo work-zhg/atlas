@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * 新租户引导（多租户设计 §10）：新租户是空的，平台不提供任何模型、技能或智能体。租户管理员第一次
- * 进来（首页还没有能对话的智能体）时，按顺序引导：登记模型 → 创建默认智能体 → 配系统功能用的模型。
+ * 新租户引导（多租户设计 §10）：租户管理员第一次进来（首页还没有能对话的智能体）时，按顺序引导：
+ * 准备模型 → 创建默认智能体 → 配系统功能用的模型。开通时的初始化（新租户初始化设计）通常已经把三步
+ * 做完；没做成的（比如当时没有可用的模型）在这里补。
  *
  * ★ 每一步做没做完都从现有接口看出来，不另记「引导进度」：做完了自然不再出现。
  * ★ 登记模型要模型管理员权限：没有的话告诉他找谁，不给按钮。
  */
-import { Button, Card, Steps } from "antd";
+import { Button, Card, Space, Steps } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -44,18 +45,23 @@ export function SetupGuide() {
         current={current}
         items={[
           {
-            title: "登记一个模型",
+            title: "准备一个对话模型",
             description: hasModel ? (
               "已有可用的模型"
             ) : mg?.can_manage ? (
               <>
-                <div>添加供应商账号，再登记对话模型，智能体才能回答。</div>
-                <Button type="primary" size="small" style={{ marginTop: 8 }} onClick={() => router.push("/models/accounts")}>
-                  去登记
-                </Button>
+                <div>从模型市场添加一个（不用准备 Key），或添加供应商账号后登记自己的模型。</div>
+                <Space style={{ marginTop: 8 }}>
+                  <Button type="primary" size="small" onClick={() => router.push("/models/market")}>
+                    去模型市场
+                  </Button>
+                  <Button size="small" onClick={() => router.push("/models/accounts")}>
+                    登记自己的模型
+                  </Button>
+                </Space>
               </>
             ) : (
-              "需要模型管理员在「模型」里登记：请联系有模型管理权限的同事。"
+              "需要模型管理员在「模型」里添加：请联系有模型管理权限的同事。"
             ),
           },
           {

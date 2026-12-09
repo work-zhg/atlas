@@ -168,6 +168,22 @@ class RouteOut(BaseModel):
     status: str
 
 
+class MarketAdoptionInfo(BaseModel):
+    """从模型市场添加的模型在本企业的情况。"""
+
+    adoption_id: UUID
+    #: 市场里的状态：listed 上架中 / delisted 已下架（照常用）/ disabled 已停用
+    market_status: str
+    delist_reason: str | None = None
+    #: 本企业是否停用了它
+    adoption_enabled: bool = True
+    #: OPEN_DEFAULT 开通时 / TENANT 自己添加 / OPS_OFFER 运营提供 / MIGRATED 转来
+    adoption_source: str = "TENANT"
+    #: 本企业的上限：每分钟几次、同时几个（None = 不限）
+    rpm: int | None = None
+    concurrency: int | None = None
+
+
 class ModelOut(BaseModel):
     id: UUID
     name: str
@@ -186,6 +202,9 @@ class ModelOut(BaseModel):
     grants: list[GrantOut] | None = None
     #: 多少把 Key 勾选了它
     keys: int = 0
+    #: own 本企业登记的 / market 从模型市场添加的（能力、价格、上游改不了，没有线路）
+    source: str = "own"
+    market: MarketAdoptionInfo | None = None
 
 
 class CapsSuggestOut(BaseModel):
@@ -320,6 +339,10 @@ class InternalModelOut(BaseModel):
     max_output_tokens: int | None = None
     supports_vision: bool = False
     capabilities: CapsIO = Field(default_factory=CapsIO)
+    #: public 全员可选 / private 授权后可选（应用替企业挑默认模型时只挑全员可选的）
+    visibility: str = "private"
+    #: own 本企业登记的 / market 从模型市场添加的
+    source: str = "own"
 
 
 class InternalClientKeyOut(BaseModel):

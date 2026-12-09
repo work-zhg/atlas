@@ -2,7 +2,8 @@
 
 /**
  * 租户：名单、状态以用户中心为准；运营中心只记「对租户做过什么、做到哪了」。
- * 开通：第一步（用户中心建租户和首个管理员）同步做完，临时密码只显示这一次；设份额、装默认技能后台接着做。
+ * 开通：第一步（用户中心建租户和首个管理员）同步做完，临时密码只显示这一次；各系统的创建（份额、
+ * 新租户初始化：默认模型、默认技能、通用助手……）后台接着做。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Segmented, Table, Tag, Tooltip } from "antd";
@@ -22,6 +23,7 @@ import {
   daysLeft,
 } from "@/components/common";
 import { Icon } from "@/components/Icon";
+import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
 import { useTenantActions } from "@/components/tenantActions";
 import { UC, api, sys } from "@/lib/api";
@@ -151,7 +153,6 @@ interface OpenForm {
   max_users?: number | null;
   expires_on?: string;
   apps: string[];
-  install_default_skills: boolean;
 }
 
 function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id: string) => void }) {
@@ -171,6 +172,9 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<OpenResult | null>(null);
+  const setupItems = useSetupItems();
+  /** 初始化开关：只记改过的，没改的按各项的默认值（服务端补全） */
+  const [setup, setSetup] = useState<SetupSelection>({});
   const optional = (apps.data ?? []).filter((a) => !a.is_builtin && a.code && a.status === "active");
   const builtin = (apps.data ?? []).filter((a) => a.is_builtin);
 
@@ -192,7 +196,7 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
         expires_at: v.expires_on ? new Date(`${v.expires_on}T23:59:59`).toISOString() : null,
         apps: v.apps ?? [],
         quotas,
-        install_default_skills: v.install_default_skills,
+        setup,
       });
       setResult(out);
       await qc.invalidateQueries({ queryKey: ["tenants"] });
@@ -237,7 +241,7 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
           <>
             <div className="ops-row" style={{ alignItems: "flex-start", gap: 8, marginBottom: 12, color: "var(--primary-text)" }}>
               <Icon name="checkCircle" style={{ marginTop: 3 }} />
-              <span>用户中心已建好租户和首个管理员；设份额、装默认技能在后台接着做，进度在租户的「操作记录」里</span>
+              <span>用户中心已建好租户和首个管理员；各系统的创建和初始化在后台接着做，进度和每一项的结果在租户的「操作记录」里</span>
             </div>
             <OnceBox rows={rows} warn="临时密码只显示这一次，关掉就再也看不到。交给企业管理员，他第一次登录要改成自己的密码" />
           </>
@@ -268,7 +272,7 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
       )}
     >
       <ErrorBox error={error} />
-      <Form<OpenForm> form={form} layout="vertical" requiredMark={false} initialValues={{ apps: [], install_default_skills: true }} onFinish={submit}>
+      <Form<OpenForm> form={form} layout="vertical" requiredMark={false} initialValues={{ apps: [] }} onFinish={submit}>
         <div className="ops-section">企业</div>
         <div className="ops-cols-2">
           <Form.Item
@@ -344,9 +348,13 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
             }
           />
         ))}
-        <Form.Item name="install_default_skills" valuePropName="checked" style={{ marginTop: 12, marginBottom: 0 }}>
-          <Checkbox>装技能市场里「开通时默认安装」的技能</Checkbox>
-        </Form.Item>
+        <div className="ops-section" style={{ marginTop: 12 }}>
+          初始化<span className="ops-sub">新企业在各系统里准备好的东西；做不了的（比如没有可用的模型）跳过，不卡住开通</span>
+        </div>
+        <ErrorBox error={setupItems.error} />
+        {setupItems.data && (
+          <SetupSwitches items={setupItems.data.items} unavailable={setupItems.data.unavailable} value={setup} onChange={setSetup} />
+        )}
       </Form>
     </Modal>
   );

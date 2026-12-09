@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型市场设计：平台提供模型，企业添加就能用</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-key { font-size: 12px; fill: #888; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-mute { font-size: 12px; fill: #aaa; }
+  svg .hot { fill: #d9480f; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .b { font-weight: 700; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .bnd { fill: none; stroke: #1168bd; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .gap { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-mute { fill: none; stroke: #bbb; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .tick { stroke: #444; stroke-width: 1.2; }
+  svg .dot { fill: #fff; stroke: #888; stroke-width: 1.4; }
+  svg .dot-hot { fill: #d9480f; stroke: #d9480f; stroke-width: 1.4; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+  p.idx { margin-top: 4px; }
+  td.n { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#bbb"/></marker>
+    </defs>
+  </svg>
+  <h1>模型市场设计：平台提供模型，企业添加就能用</h1>
+  <p class="lead">一句话：参考技能市场，运营人员把模型上架到「模型市场」，企业的模型管理员把它添加到本企业；勾了「开通时默认添加」的模型，新开通的企业（运营开通、自助注册都一样）自动添加。企业不用准备供应商账号和 Key 就能用。和技能市场只有一处不同：技能是拷贝进企业的，模型是<b>引用</b>——上游地址和密钥只在平台，企业看不到，换上游、停用只改一处。第一个上架的是 Qwen4 35B-A3B，开通时默认添加。</p>
+  <p>打个比方：写字楼原来要每家公司自己去拉网线（登记供应商账号、模型）。现在物业在楼里统一拉了几条公共宽带，挂在大堂的「宽带目录」里（模型市场）：公司想用哪条，在自己的配线架上接一根跳线就行（添加），线路本身和账号还在物业手里；新入驻的公司，物业默认就给接好一条（开通时默认添加）。物业给每家公司的公共宽带限了速，免得一家占满全楼；线路坏了物业一处修好，所有接了的公司马上恢复。原型见 <a href="../../agent-platform/doc/prototype/model-market.html" target="_blank">prototype/model-market.html</a>。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 14%">词</th><th style="width: 50%">意思</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td>市场模型</td><td>运营人员上架到模型市场的模型：对企业承诺的名字、能力、价格、每个企业的上限，以及只有平台知道的上游。不属于任何企业。</td><td>Qwen4 35B-A3B，模型名 <code>qwen4-35b-a3b</code>，免费，每个企业每分钟 20 次、同时 2 个。</td></tr>
+      <tr><td>企业自己的模型</td><td>企业的模型管理员在「模型」里登记的：自己的供应商账号、自己的 Key。</td><td>北辰制造登记的 DeepSeek V4。</td></tr>
+      <tr><td>添加记录</td><td>一个企业添加了一个市场模型：谁能选、在本企业有没有停用、怎么添加的、上限有没有被单独调过。只是引用，不带上游。</td><td>星河科技 · Qwen4 35B-A3B · 全员可选 · 开通时自动添加。</td></tr>
+      <tr><td>上游</td><td>市场模型背后真正干活的推理服务：地址、密钥、接口格式。只在运营中心看得到。</td><td><code>http://qwen-infer.internal:18080</code>，Anthropic 格式。</td></tr>
+      <tr><td>开通时默认添加</td><td>市场模型上的开关：打开后，以后每开通一个企业都自动添加它。已经开通的企业用「提供给已有企业」。</td><td>Qwen4 打开了；BGE-M3 没打开。</td></tr>
+      <tr><td>企业的上限</td><td>每个企业用一个市场模型的上限：每分钟最多几次、同时最多几个请求。默认值在市场模型上，运营人员可以给单个企业单独调。</td><td>默认每分钟 20 次、同时 2 个；北辰制造单独调成每分钟 60 次、同时 4 个。</td></tr>
+      <tr><td>市场版本 / 企业版本</td><td>网关用来判断「配置变了要重载」的两个版本号：市场模型变了递增市场版本，某企业的添加记录变了递增这个企业的版本。</td><td>换 Qwen4 的上游 → 市场版本 +1；星河科技移除 Qwen4 → 星河科技的版本 +1。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　企业怎么得到一个市场模型</h2>
+  <p>市场模型只有一个来源：运营人员在运营中心上架。企业得到它有三条路，结果都是这个企业多一条添加记录：</p>
+  <svg width="1240" viewBox="0 0 1240 300" role="img" aria-label="企业得到市场模型的三条路">
+    <rect class="node" x="20" y="110" width="220" height="80" rx="4"/>
+    <text class="t-name" x="130" y="142">运营人员上架</text>
+    <text class="t-sub" x="130" y="166">运营中心 › 系统 › 模型市场</text>
+    <path class="e" d="M240 150 H318" marker-end="url(#a)"/>
+    <rect class="band-a" x="320" y="70" width="250" height="160" rx="6"/>
+    <text class="t-head" x="336" y="98">模型市场</text>
+    <text class="t-lab" x="336" y="126">Qwen4 35B-A3B（开通时默认添加）</text>
+    <text class="t-lab" x="336" y="150">BGE-M3 向量</text>
+    <text class="t-mute" x="336" y="174">Qwen3 8B（已下架：只是不再给新企业）</text>
+    <text class="t-lab" x="336" y="208">上游、密钥只在这里</text>
+    <path class="e" d="M570 100 H760" marker-end="url(#a)"/>
+    <text class="t-lab" x="590" y="92">① 企业的模型管理员自己添加</text>
+    <path class="e-hot" d="M570 150 H760" marker-end="url(#h)"/>
+    <text class="t-hot" x="590" y="142">② 开通企业时自动添加默认的</text>
+    <path class="e" d="M570 200 H760" marker-end="url(#a)"/>
+    <text class="t-lab" x="590" y="192">③ 运营人员提供给已有企业</text>
+    <rect class="node" x="762" y="60" width="458" height="180" rx="4"/>
+    <text class="t-name" x="991" y="92">企业里多一条添加记录</text>
+    <text class="t-sub" x="991" y="122">记：谁能选（全员可选 / 授权后可选）、在本企业停没停用、</text>
+    <text class="t-sub" x="991" y="142">怎么添加的（自己 / 开通时 / 运营提供）、上限有没有单独调过</text>
+    <text class="t-sub" x="991" y="176">不记：上游地址、密钥——它们只在市场模型上</text>
+    <text class="t-sub" x="991" y="210">之后和企业自己的模型一样：分配给 Key、给智能体用</text>
+    <text class="t-key" x="20" y="285">② 走的是开通流程里模型平台的「创建」这一步：运营开通、自助注册是同一步，参数「添加模型市场里默认的模型」默认勾上。</text>
+  </svg>
+
+  <h2>原理 2　引用，不是拷贝</h2>
+  <p>技能市场把技能包拷进企业，之后市场怎么变都不影响已经装了的。模型不这样做：企业添加的只是一条引用，模型的上游始终只有市场上那一份。</p>
+  <svg width="1240" viewBox="0 0 1240 290" role="img" aria-label="添加记录引用市场模型">
+    <rect class="band-b" x="20" y="30" width="420" height="230" rx="6"/>
+    <text class="t-head" x="36" y="58" style="fill:#d9480f">平台（不属于任何企业）</text>
+    <rect class="node-hot" x="40" y="76" width="380" height="164" rx="4"/>
+    <text class="t-name" x="230" y="104" style="fill:#d9480f">市场模型 Qwen4 35B-A3B</text>
+    <text class="t-lab" x="58" y="134">企业看得到：模型名、能力、价格（免费）、上限</text>
+    <text class="t-lab" x="58" y="160">只有平台知道：上游地址、密钥、接口格式</text>
+    <text class="t-lab" x="58" y="186">状态：上架中 ｜ 已下架 ｜ 已停用</text>
+    <text class="t-lab" x="58" y="212">默认上限：每个企业每分钟 20 次、同时 2 个</text>
+    <rect class="band-a" x="560" y="30" width="660" height="230" rx="6"/>
+    <text class="t-head" x="576" y="58">各企业</text>
+    <rect class="node" x="580" y="76" width="200" height="164" rx="4"/>
+    <text class="t-name" x="680" y="102">星河科技</text>
+    <text class="t-sub" x="680" y="128">添加记录 → Qwen4</text>
+    <text class="t-sub" x="680" y="150">全员可选 · 在用</text>
+    <text class="t-sub" x="680" y="172">上限：默认</text>
+    <rect class="node" x="800" y="76" width="200" height="164" rx="4"/>
+    <text class="t-name" x="900" y="102">北辰制造</text>
+    <text class="t-sub" x="900" y="128">添加记录 → Qwen4</text>
+    <text class="t-sub" x="900" y="150">全员可选 · 在用</text>
+    <text class="t-sub" x="900" y="172">上限：单独调成 60 / 4</text>
+    <text class="t-sub" x="900" y="202">自己的模型：DeepSeek V4</text>
+    <rect class="node" x="1020" y="76" width="180" height="164" rx="4"/>
+    <text class="t-name" x="1110" y="102">云帆教育</text>
+    <text class="t-sub" x="1110" y="128">添加记录 → Qwen4</text>
+    <text class="t-sub" x="1110" y="150">本企业已停用</text>
+    <path class="e-dash" d="M580 160 H422" marker-end="url(#a)"/>
+    <text class="t-lab" x="450" y="152">引用</text>
+    <text class="t-key" x="20" y="282">换上游、停用：只改左边一处，所有企业马上生效。拷贝的话，密钥要散到每个企业，换上游要逐个企业改，平台也没法按企业限量。</text>
+  </svg>
+
+  <h2>原理 3　调用时怎么找到它、为什么要按企业限流</h2>
+  <p>智能体调用时只带模型名和本企业的 Key，不关心模型是谁登记的。网关按下面的顺序走，市场模型比企业自己的模型多一道「企业的上限」：</p>
+  <svg width="1240" viewBox="0 0 1240 230" role="img" aria-label="调用时找模型并按企业限流">
+    <rect class="node" x="20" y="40" width="190" height="80" rx="4"/>
+    <text class="t-name" x="115" y="72">请求</text>
+    <text class="t-sub" x="115" y="96">企业 A 的 Key + qwen4-35b-a3b</text>
+    <path class="e" d="M210 80 H248" marker-end="url(#a)"/>
+    <rect class="node" x="250" y="40" width="200" height="80" rx="4"/>
+    <text class="t-name" x="350" y="72">① Key 里有它吗</text>
+    <text class="t-sub" x="350" y="96">没有：拒绝（和平时一样）</text>
+    <path class="e" d="M450 80 H488" marker-end="url(#a)"/>
+    <rect class="node" x="490" y="40" width="210" height="80" rx="4"/>
+    <text class="t-name" x="595" y="72">② 按名字找模型</text>
+    <text class="t-sub" x="595" y="96">先本企业的，再本企业添加的</text>
+    <path class="e-hot" d="M700 80 H738" marker-end="url(#h)"/>
+    <rect class="node-hot" x="740" y="40" width="250" height="80" rx="4"/>
+    <text class="t-name" x="865" y="72" style="fill:#d9480f">③ 企业 A 的上限</text>
+    <text class="t-sub" x="865" y="96">每分钟 20 次、同时 2 个</text>
+    <path class="e" d="M990 80 H1028" marker-end="url(#a)"/>
+    <rect class="node" x="1030" y="40" width="190" height="80" rx="4"/>
+    <text class="t-name" x="1125" y="72">④ 市场模型的上游</text>
+    <text class="t-sub" x="1125" y="96">调用记在企业 A 名下</text>
+    <text class="t-lab" x="740" y="150">算一下：企业 A 这一分钟已经调了 20 次，第 21 次马上返回「平台模型繁忙」；</text>
+    <text class="t-lab" x="740" y="172">两个请求还没回完时来了第 3 个，也马上返回。不排队，也不扣 Key 的次数。</text>
+    <text class="t-key" x="20" y="150">名字全平台唯一：②里企业自己的和市场的不会同名。</text>
+    <text class="t-key" x="20" y="172">市场停用、或企业 A 自己停用了：②返回「模型已停用」。</text>
+    <text class="t-key" x="20" y="214">为什么要③：所有企业共用一份推理算力，自助注册又对外开放；不按企业限，一个企业跑批量任务就能让所有企业排队。</text>
+  </svg>
+
+  <h2>原理 4　改了怎么生效：市场版本和企业版本分开</h2>
+  <p>网关把配置缓存在内存里，靠版本号判断要不要重载。市场模型数量少，网关整份缓存一份「市场配置」；每个企业的配置里只多记它添加了哪些。两类改动各递增各的版本：</p>
+  <svg width="1240" viewBox="0 0 1240 250" role="img" aria-label="市场版本和企业版本">
+    <rect class="band-b" x="20" y="30" width="560" height="180" rx="6"/>
+    <text class="t-head" x="36" y="58" style="fill:#d9480f">市场模型变了（运营人员）</text>
+    <text class="t-lab" x="36" y="88">换上游、改能力或默认上限、下架、停用</text>
+    <text class="t-lab" x="36" y="117">管理平台保存</text>
+    <path class="e-hot" d="M130 112 H200" marker-end="url(#h)"/>
+    <text class="t-hot" x="210" y="117">市场版本 +1</text>
+    <path class="e-hot" d="M300 112 H370" marker-end="url(#h)"/>
+    <text class="t-lab" x="380" y="117">各网关整份重载市场配置</text>
+    <text class="t-lab" x="36" y="160">只重载市场那一份（几个模型），所有企业马上生效，</text>
+    <text class="t-lab" x="36" y="182">不用把几百个企业的配置挨个重拉一遍</text>
+    <rect class="band-a" x="660" y="30" width="560" height="180" rx="6"/>
+    <text class="t-head" x="676" y="58">某个企业的添加记录变了</text>
+    <text class="t-lab" x="676" y="88">添加、移除、改谁能选、本企业停用、撤回、调上限</text>
+    <text class="t-lab" x="676" y="117">管理平台保存</text>
+    <path class="e" d="M770 112 H840" marker-end="url(#a)"/>
+    <text class="t-lab" x="850" y="117">这个企业的版本 +1</text>
+    <path class="e" d="M968 112 H1038" marker-end="url(#a)"/>
+    <text class="t-lab" x="1048" y="117">各网关重拉这个企业</text>
+    <text class="t-lab" x="676" y="160">别的企业不受影响；移除、撤回还会重算这个企业</text>
+    <text class="t-lab" x="676" y="182">各把 Key 的「有效模型」</text>
+  </svg>
+
+  <h2>原理 5　几种「不能用」</h2>
+  <p>同样是「这个模型用不了」，背后是不同的人、不同的影响面，所以分成五个操作：</p>
+  <table>
+    <thead><tr><th style="width: 14%">操作</th><th style="width: 14%">谁做</th><th style="width: 22%">影响谁</th><th>已经在用的会怎样</th></tr></thead>
+    <tbody>
+      <tr><td>下架</td><td>运营人员</td><td>以后的企业</td><td>市场里不再显示，新企业不再添加；已经添加的照常用（同技能市场）。可以重新上架。</td></tr>
+      <tr><td>停用</td><td>运营人员</td><td>所有添加了它的企业</td><td>马上不能用，调用报「模型已停用」，Key 里保留它；恢复后马上可用。上游出问题时紧急止损用。</td></tr>
+      <tr><td>撤回</td><td>运营人员</td><td>一个企业</td><td>这个企业的添加记录删掉，各 Key 里它不再生效；记运营审计、通知这个企业的模型管理员。</td></tr>
+      <tr><td>在本企业停用</td><td>企业的模型管理员</td><td>本企业</td><td>本企业不能用，可以再启用。</td></tr>
+      <tr><td>从本企业移除</td><td>企业的模型管理员</td><td>本企业</td><td>本企业不能用；想用再从市场添加（市场已下架的就加不回来了）。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>关键设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 26%">决策</th><th>理由</th><th style="width: 16%">对应的图</th></tr></thead>
+    <tbody>
+      <tr><td>模型是引用，不是拷贝（和技能市场唯一不同）</td><td>密钥不能散到各企业；上游会换，拷贝了要逐个企业改；共用算力只有引用才能按企业限流、统一停用。</td><td><a href="code-market.html">模型市场</a></td></tr>
+      <tr><td>市场模型单独一张平台级的表，添加记录才是租户表</td><td>租户隔离库要求租户表的租户列非空、查询一律按租户过滤；平台的东西和 MCP 网关的平台服务一样单独建表。</td><td><a href="code-market.html">模型市场</a></td></tr>
+      <tr><td>一个市场模型一条上游，上游放在模型上</td><td>市场模型都是平台自己部署或签约的一个服务；企业看不到线路，不必再建平台账号、平台线路。</td><td><a href="code-market.html">模型市场</a></td></tr>
+      <tr><td>没有版本，换代 = 上架新的 + 下架旧的</td><td>模型没有内容要拷贝，改能力、换上游本来就该全量生效；换成别的模型时名字不同，企业要把智能体换过去，不能悄悄替换。</td><td><a href="dynamic/dynamic-market-ops.html">运营管理</a></td></tr>
+      <tr><td>模型名全平台唯一</td><td>模型名就是调用时传的名字，也是用户中心里的数据标识；唯一后网关按名字查到的永远只有一个。</td><td><a href="dynamic/dynamic-market-adopt.html">企业添加</a></td></tr>
+      <tr><td>上限按企业：默认值在模型上，覆盖值在添加记录上；在费用检查之后、扣 Key 次数之前判</td><td>共用算力不能被一个企业占满；被上限挡下的请求不白扣 Key 的次数。</td><td><a href="code-gateway-admission.html">准入</a>、<a href="dynamic/dynamic-market-call.html">调用</a></td></tr>
+      <tr><td>市场版本与企业版本分开递增</td><td>市场模型变了只重载市场那一份，不惊动所有企业；企业改添加记录只影响自己。</td><td><a href="code-gateway-config.html">配置快照</a></td></tr>
+      <tr><td>开通时默认添加，走模型平台的租户「创建」</td><td>运营开通、自助注册是同一步，不用分开处理；参数和技能市场的「装默认技能」一样由运营中心带过去。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
+      <tr><td>开通时只添加模型，不替企业建智能体</td><td>智能体是企业自己的东西，共享给谁、设不设默认由企业管理员定；新企业引导里一键建通用助手，模型默认选市场里的 Qwen4。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
+      <tr><td>市场里不放统计</td><td>调用照常记在企业名下（对账、排查用），市场和模型页面不展示添加数、调用量。</td><td><a href="code-market.html">模型市场</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <h3>新增</h3>
+  <table>
+    <thead><tr><th style="width: 30%">图</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td class="n"><a href="code-market.html">代码图 · 管理平台 · 模型市场</a></td><td>MarketRouter、MarketOpsRoutes、MarketService、MarketModel、Adoption、DefaultAdoption、MarketNames，表 gw_market_model（平台级）、gw_market_adoption（租户表）。</td></tr>
+      <tr><td class="n"><a href="dynamic/dynamic-market-adopt.html">动态图 · 企业从市场添加并分配给智能体</a></td><td>浏览、添加（查重名、授权后可选时登记数据对象）、递增企业版本、给通用助手的 Key 分配。</td></tr>
+      <tr><td class="n"><a href="dynamic/dynamic-market-call.html">动态图 · 调用市场模型</a></td><td>按名字先找企业自己的、再找添加的；企业的上限（429 MARKET_MODEL_BUSY）；走市场上游；结束释放并发格。</td></tr>
+      <tr><td class="n"><a href="dynamic/dynamic-market-open.html">动态图 · 开通时添加默认的模型</a></td><td>运营中心推进开通步骤 → 模型平台创建时添加默认的 → 注册人进 Atlas，引导第一步已完成 → 一键建通用助手。</td></tr>
+      <tr><td class="n"><a href="dynamic/dynamic-market-ops.html">动态图 · 换上游、停用、撤回</a></td><td>三件事的影响面：市场版本、企业版本、Key 的有效模型。</td></tr>
+    </tbody>
+  </table>
+  <h3>修改</h3>
+  <table>
+    <thead><tr><th style="width: 30%">图</th><th>改了什么</th></tr></thead>
+    <tbody>
+      <tr><td class="n"><a href="component-server.html">组件图 · 管理平台</a></td><td>新组件「模型市场」；运营中心、模型管理员连到它；平台库、网关状态的说明带上市场。</td></tr>
+      <tr><td class="n"><a href="code-domains.html">代码图 · 管理平台 · 领域总览</a></td><td>五个领域变六个，加模型市场。</td></tr>
+      <tr><td class="n"><a href="code-gateway-config.html">代码图 · 模型网关 · 配置快照</a></td><td>新增 MarketConfig（全部市场模型，按市场版本整份替换）；租户配置多记添加记录；按名字先找企业自己的、再找添加的市场模型。</td></tr>
+      <tr><td class="n"><a href="code-gateway-admission.html">代码图 · 模型网关 · 准入</a></td><td>新增 MarketLimiter：按企业、按市场模型的每分钟次数和并发数，费用之后、Key 的 RPM 之前判，结束时释放。</td></tr>
+      <tr><td class="n"><a href="../opscenter/code-gateway.html">代码图 · 运营中心 · 系统接入</a></td><td>能力加 MODEL_MARKET（只经系统代理）；对外能力加「模型市场的运营」。</td></tr>
+      <tr><td class="n"><a href="../opscenter/code-tenants.html">代码图 · 运营中心 · 租户</a></td><td>开通请求加「添加模型市场里默认的模型」，开通时并进模型平台的创建参数。</td></tr>
+      <tr><td class="n"><a href="../opscenter/code-signup.html">代码图 · 运营中心 · 自助注册</a></td><td>注册方案加同一项。</td></tr>
+    </tbody>
+  </table>
+  <p class="idx">相关：<a href="design-model-gateway.html">模型平台与模型网关总入口</a> · <a href="../opscenter/design-tenant-signup.html">自助注册设计</a> · <a href="../../agent-platform/doc/prototype/model-market.html" target="_blank">模型市场原型</a></p>
+</main>
+</body>
+</html>

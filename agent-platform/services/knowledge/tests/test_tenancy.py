@@ -187,13 +187,17 @@ async def test_create_records_the_storage_quota_and_can_be_redone(client: Any) -
     assert (await quota())["is_default"] is True
     # 开通时填了：记下；超时后重做，结果一样
     for _ in range(2):
-        r = await _ops(client, "PUT", OTHER_TENANT, {"storage_bytes": 1024})
+        r = await _ops(client, "PUT", OTHER_TENANT, {"params": {"storage_bytes": 1024}})
         assert r.status_code == 200, r.text
     got = await quota()
     assert got["is_default"] is False and got["quota"]["storage_bytes"] == 1024
     # 参数不对：被拒绝（要人看）
-    assert (await _ops(client, "PUT", OTHER_TENANT, {"storage_bytes": -1})).status_code == 409
-    assert (await _ops(client, "PUT", OTHER_TENANT, {"storage_bytes": "1G"})).status_code == 409
+    assert (
+        await _ops(client, "PUT", OTHER_TENANT, {"params": {"storage_bytes": -1}})
+    ).status_code == 409
+    assert (
+        await _ops(client, "PUT", OTHER_TENANT, {"params": {"storage_bytes": "1G"}})
+    ).status_code == 409
 
 
 # ───────────────────────────────────────────── 删除

@@ -31,8 +31,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..crypto import CipherError
-from ..db.models import GwAccount, GwApiKey, GwModel, GwRoute
-from ..kms import ModelSecrets
+from ..db.models import (
+    GwAccount,
+    GwApiKey,
+    GwMarketAdoption,
+    GwMarketModel,
+    GwModel,
+    GwRoute,
+)
+from ..kms import KmsSecret, ModelSecrets
 from ..shared.kernel import (
     AccountRef,
     Egress,
@@ -78,6 +85,14 @@ class KeyEntry:
 
 
 @dataclass(frozen=True)
+class MarketQuota:
+    """市场模型给这个企业的上限（按企业限流，gateway/market_limit.py）；None = 不限。"""
+
+    rpm: int | None = None
+    concurrency: int | None = None
+
+
+@dataclass(frozen=True)
 class ModelEntry:
     uuid: UUID
     tenant_uuid: UUID
@@ -89,6 +104,10 @@ class ModelEntry:
     price: Price
     routes: tuple[Route, ...] = ()
     description: str = ""
+    #: own 本企业登记的 / market 从模型市场添加的（线路指向市场模型的上游）
+    origin: str = "own"
+    #: 市场模型给这个企业的上限（origin = market 时才有）
+    market_quota: MarketQuota | None = None
 
 
 @dataclass(frozen=True)
@@ -286,6 +305,19 @@ class ConfigSnapshot:
                 models = list(await session.scalars(select(GwModel)))
                 routes = list(await session.scalars(select(GwRoute)))
                 accounts = {a.uuid: a for a in await session.scalars(select(GwAccount))}
+                adoptions = list(await session.scalars(select(GwMarketAdoption)))
+                market = (
+                    {
+                        m.uuid: m
+                        for m in await session.scalars(
+                            select(GwMarketModel).where(
+                                GwMarketModel.uuid.in_([a.market_model_uuid for a in adoptions])
+                            )
+                        )
+                    }
+                    if adoptions
+                    else {}
+                )
         refs = {u: self._account(a) for u, a in accounts.items()}
         by_model: dict[UUID, list[Route]] = {}
         for r in routes:
@@ -320,7 +352,53 @@ class ConfigSnapshot:
                 ),
                 description=m.description,
             )
+        # 从模型市场添加的：线路指向市场模型的上游，带上这个企业的上限（名字全平台唯一，不会撞）
+        for a in adoptions:
+            mm = market.get(a.market_model_uuid)
+            if mm is None or mm.name in entries:
+                continue
+            entries[mm.name] = self._market_entry(tenant_uuid, mm, a)
         return TenantConfig(tenant_uuid, version, entries)
+
+    def _market_entry(
+        self, tenant_uuid: UUID, mm: GwMarketModel, a: GwMarketAdoption
+    ) -> ModelEntry:
+        known = {f.value for f in Format}
+        secret: Secret = (
+            KmsSecret(self._secrets.kms, mm.secret_kms) if mm.secret_kms else PlainSecret("")
+        )
+        account = AccountRef(
+            uuid=mm.uuid,
+            provider=mm.provider,
+            endpoints={Format(k): v for k, v in (mm.endpoints or {}).items() if v and k in known},
+            secret=secret,
+            egress=Egress(mm.egress),
+            first_content_timeout_s=float(mm.first_content_timeout_s)
+            if mm.first_content_timeout_s
+            else None,
+            enabled=True,
+        )
+        kind = ModelKind(mm.kind)
+        return ModelEntry(
+            uuid=mm.uuid,
+            tenant_uuid=tenant_uuid,
+            name=mm.name,
+            display_name=mm.display_name or mm.name,
+            kind=kind,
+            # 本企业没停用，市场也没停用（下架的照常用）
+            enabled=a.enabled and mm.status != "disabled",
+            caps=replace(ModelCaps.from_json(mm.caps), kind=kind),
+            price=Price.from_json(mm.price),
+            routes=(Route(mm.uuid, mm.name, account, mm.upstream_model, 1, 1),),
+            description=mm.description,
+            origin="market",
+            market_quota=MarketQuota(
+                rpm=a.rpm_override if a.rpm_override is not None else mm.rpm,
+                concurrency=(
+                    a.concurrency_override if a.concurrency_override is not None else mm.concurrency
+                ),
+            ),
+        )
 
     def _account(self, row: GwAccount) -> AccountRef:
         secret: Secret = PlainSecret("")

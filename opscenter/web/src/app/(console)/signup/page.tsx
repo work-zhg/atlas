@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, PageHead } from "@/components/common";
 import { Icon } from "@/components/Icon";
+import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
 import { ApiError, UC, api, sys } from "@/lib/api";
 import { GB, dateTime } from "@/lib/format";
@@ -48,7 +49,6 @@ interface SettingsForm {
   apps_for_everyone: boolean;
   max_users: number | null;
   valid_days: number | null;
-  install_default_skills: boolean;
   checks_per_ip_minute: number;
   submits_per_ip_hour: number;
   signups_per_day: number;
@@ -63,7 +63,6 @@ function toForm(s: SignupSettings): SettingsForm {
     apps_for_everyone: s.plan.apps_for_everyone,
     max_users: s.plan.max_users,
     valid_days: s.plan.valid_days,
-    install_default_skills: s.plan.install_default_skills,
     ...s.limits,
     reserved_codes: s.reserved_codes,
     terms_url: s.terms_url ?? "",
@@ -100,6 +99,9 @@ function SettingsTab() {
     queryFn: async () => Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await sys(s.code).get<Quotas>("/quotas")).default] as const))),
   });
   const [custom, setCustom] = useState<Record<string, Record<string, number | null>>>({});
+  const setupItems = useSetupItems();
+  /** 初始化开关：只存改过默认的项（以后新加的项按它的默认） */
+  const [setup, setSetup] = useState<SetupSelection>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const s = q.data;
@@ -108,6 +110,7 @@ function SettingsTab() {
     if (!s) return;
     form.setFieldsValue(toForm(s));
     setCustom(quotasIn(s.plan.quotas));
+    setSetup(s.plan.setup ?? {});
   }, [s, form]);
 
   if (q.error) return <ErrorBox error={q.error} />;
@@ -129,7 +132,7 @@ function SettingsTab() {
           max_users: v.max_users ?? null,
           valid_days: v.valid_days ?? null,
           quotas: quotasOut(custom),
-          install_default_skills: v.install_default_skills,
+          setup,
         },
         limits: { checks_per_ip_minute: v.checks_per_ip_minute, submits_per_ip_hour: v.submits_per_ip_hour, signups_per_day: v.signups_per_day },
         reserved_codes: v.reserved_codes ?? [],
@@ -214,9 +217,15 @@ function SettingsTab() {
             }
           />
         ))}
-        <Form.Item name="install_default_skills" valuePropName="checked" style={{ marginTop: 12 }}>
-          <Checkbox>装技能市场里「开通时默认安装」的技能</Checkbox>
-        </Form.Item>
+        <div className="ops-section" style={{ marginTop: 12 }}>
+          初始化<span className="ops-sub">注册出来的企业在各系统里准备好的东西；注册成功页会列出开着的项</span>
+        </div>
+        <ErrorBox error={setupItems.error} />
+        {setupItems.data && (
+          <div style={{ marginBottom: 16 }}>
+            <SetupSwitches items={setupItems.data.items} unavailable={setupItems.data.unavailable} value={setup} onChange={setSetup} disabled={!admin} />
+          </div>
+        )}
 
         <div className="ops-section">
           限频和封顶<span className="ops-sub">没有身份验证，换着 IP 就能绕过限频；每天封顶才是开出来总量的上限</span>

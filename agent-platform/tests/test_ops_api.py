@@ -97,7 +97,7 @@ async def test_create_records_the_quota_given_at_opening(
     assert (await ops_call(client, "PUT", _tenant_path(tenant), {})).status_code == 200
     assert (await ops_call(client, "GET", usage)).json()["is_default"] is True
     # 填了：记下；超时后重做，结果一样
-    body = {"running_runs": 3, "sandboxes": 2, "storage_bytes": None}
+    body = {"params": {"running_runs": 3, "sandboxes": 2, "storage_bytes": None}}
     for _ in range(2):
         r = await ops_call(client, "PUT", _tenant_path(tenant), body)
         assert r.status_code == 200, r.text
@@ -105,7 +105,7 @@ async def test_create_records_the_quota_given_at_opening(
     assert got["is_default"] is False
     assert got["quota"] == {"running_runs": 3, "sandboxes": 2, "storage_bytes": None}
     # 参数不对：被拒绝（要人看）
-    r = await ops_call(client, "PUT", _tenant_path(tenant), {"sandboxes": -1})
+    r = await ops_call(client, "PUT", _tenant_path(tenant), {"params": {"sandboxes": -1}})
     assert r.status_code == 409
 
 

@@ -40,12 +40,16 @@
       "kind": "interface",
       "name": "TenantLifecycleApi",
       "stereotype": "对外接口",
-      "responsibility": "契约（必选）：每个存租户数据的系统都要实现，地址和要实现的类由运营接口库定好。创建：开通租户（或给新登记的系统补建）时，让系统为这个租户准备它要用的东西，参数是开通时给这个系统填的（如份额、是否装默认技能）。删除：分批，每次删一批，返回还有没有剩，调用方重做到删完。两个都能重做。没有挂起、恢复：业务系统不知道租户状态。",
+      "responsibility": "契约（必选）：每个存租户数据的系统都要实现，地址和要实现的类由运营接口库定好。创建：开通租户（或补建、补做初始化）时，让系统为这个租户准备它要用的东西——参数（如份额）和初始化开关（每一项开不开），带上企业基本信息（首个管理员、开通的应用）；返回每个初始化项的结果（做了 / 跳过 / 做过）。列出初始化项：编码、名字、说明、默认开不开。删除：分批，每次删一批，返回还有没有剩，调用方重做到删完。创建、删除都能重做。没有挂起、恢复：业务系统不知道租户状态。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "create(tenant_uuid, params, stamp)"
+          "create(tenant_uuid, params, setup, basics, stamp) -> list[SetupOutcome]"
+        ],
+        [
+          "+",
+          "setup_items() -> list[SetupItem]"
         ],
         [
           "+",
@@ -56,7 +60,7 @@
         0,
         0
       ],
-      "source": "运营接口库：PUT / DELETE /ops/v1/tenants/{id}（各系统实现 TenantLifecycle）"
+      "source": "运营接口库：PUT / DELETE /ops/v1/tenants/{id}、GET /ops/v1/tenant-setup（各系统实现 TenantLifecycle 和 SetupItem）"
     },
     {
       "id": "uc",
@@ -393,7 +397,7 @@
       "kind": "class",
       "name": "SystemRegistry",
       "stereotype": "仓储",
-      "responsibility": "系统登记：有哪些系统、地址、声明了哪几组能力、运营模块的数据编码。来自部署配置，不进库；启动时校验每个登记的系统都声明了 TenantLifecycleApi（用户中心除外）、都写了模块数据编码且不重复。登记顺序就是开通、关闭时调各系统的顺序。",
+      "responsibility": "系统登记：有哪些系统、地址、声明了哪几组能力、运营模块的数据编码。来自部署配置，不进库；启动时校验每个登记的系统都声明了 TenantLifecycleApi（用户中心除外）、都写了模块数据编码且不重复。各系统还写明初始化依赖哪些系统（after，如 Atlas 依赖模型平台）；开通、关闭时调各系统的先后由新租户初始化领域按它排，没有依赖关系的按登记顺序。",
       "attributes": [],
       "methods": [
         [
@@ -437,6 +441,10 @@
         [
           "+",
           "module_code: str  # 如 OpsMcp"
+        ],
+        [
+          "+",
+          "after: list[str]  # 初始化依赖的系统，如 atlas → [modelgateway]"
         ]
       ],
       "methods": [],
@@ -472,6 +480,10 @@
         [
           "",
           "RUNTIME_ENV"
+        ],
+        [
+          "",
+          "SKILL_MARKET · MODEL_MARKET（只经系统代理）"
         ]
       ],
       "methods": [],
@@ -479,7 +491,7 @@
         1.6,
         6.3
       ],
-      "source": "gateway.py Capability（LIFECYCLE、USER_CENTER、CAPACITY、SETTINGS、JOBS、RUNTIME_ENV、SKILL_MARKET、MEMORY_SCOPES）"
+      "source": "gateway.py Capability（LIFECYCLE、USER_CENTER、CAPACITY、SETTINGS、JOBS、RUNTIME_ENV、SKILL_MARKET、MEMORY_SCOPES）；MODEL_MARKET 无：新增"
     }
   ],
   "relationships": [
@@ -601,6 +613,12 @@
       "entry": "runtime_env() → RuntimeEnvApi",
       "callers": "系统模块",
       "description": "修订只改库，发布才生效"
+    },
+    {
+      "name": "模型市场的运营",
+      "entry": "系统代理 /api/systems/{模型平台}/proxy/market/…",
+      "callers": "运营控制台（模型平台模块：看只读、改读写、删 Owner）",
+      "description": "上架、编辑、测试连接、下架、停用、提供给已有企业；租户详情里按企业列出添加记录、调上限、撤回。白名单按 MODEL_MARKET 放行；见 c4-model/modelgateway/code-market.html"
     }
   ],
   "decisions": [

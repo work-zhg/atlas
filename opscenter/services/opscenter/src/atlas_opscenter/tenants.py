@@ -1,12 +1,13 @@
 """租户（c4-model/opscenter/code-tenants.html）：开通、停用、恢复、关闭、补建，拆成按系统的步骤。
 
     开通   用户中心建租户（含根部门、首个管理员、开通的应用）→ 各系统创建（带上开通时给它填的
-          参数：Atlas、知识库的份额，技能应用装不装默认技能）。「各系统」= 登记里声明了租户
-          生命周期的，按登记顺序
+          参数，如 Atlas、知识库的份额；初始化开关，如模型平台的默认模型、Atlas 的通用助手；企业
+          基本信息）。「各系统」= 登记里声明了租户生命周期的，先后按登记里的依赖（order.py）
     停用   只让用户中心挡住：这个租户的人登录不了，取角色权限、数据权限一律无权限。不通知业务系统
     恢复   只让用户中心放开
     关闭   各系统删数据（分批，删完为止）→ 用户中心删租户
-    补建   新登记的系统：对现有每个租户调一次它的创建
+    补建   新登记的系统：对现有每个租户调一次它的创建（初始化项按它的默认开关做）
+    补做初始化  对一个已有企业：只调选中项所在的系统、只带这几项的开关（setup.py）
 
 ★ 业务系统不知道租户状态：契约里只有创建、删除。到期不另外发起停用 —— 用户中心把到期算作挡住。
 
@@ -34,6 +35,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from atlas_jobs import Job, JobContext, NoParams
+from atlas_opsapi import OperatorStamp
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -44,6 +46,7 @@ from .db.models import OperationStep, TenantOperation
 from .db.types import utcnow
 from .errors import Conflict, Invalid, NotFound, OpsError, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemRegistry, stamp_of
+from .setup import Selection, SetupCatalog, parse_selection
 
 __all__ = [
     "Initiator",
@@ -91,10 +94,10 @@ class OpenRequest:
     apps: list[str] = field(default_factory=list)
     #: 各系统的创建参数：{系统编码: 参数}。没给的系统按它自己的默认（份额用默认份额）
     params: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: 控制台的两个便捷项，开通时并进 params：各系统的份额（{系统编码: 份额}），以及技能应用
-    #: 装不装技能市场里「默认安装」的技能
+    #: 控制台的便捷项，开通时并进 params：各系统的份额（{系统编码: 份额}）
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
-    install_default_skills: bool = True
+    #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值（开通时补全写明）
+    setup: Selection = field(default_factory=dict)
     #: 开通的应用全员可用（自助注册）；否则默认无人，由企业自己配
     apps_for_everyone: bool = False
     initiator: Initiator = Initiator.OPERATOR
@@ -115,16 +118,20 @@ class Planner:
     def plan(self, kind: str, params: dict[str, Any]) -> list[tuple[str, str]]:
         uc = self.registry.user_center.code
         life = [e.code for e in self.registry.with_capability(Capability.LIFECYCLE)]
+        order = self.registry.order
         if kind == "OPEN":
-            return [(uc, "CREATE_TENANT"), *[(s, "CREATE") for s in life]]
+            return [(uc, "CREATE_TENANT"), *[(s, "CREATE") for s in order.for_create(life)]]
         if kind == "SUSPEND":
             return [(uc, "BLOCK")]
         if kind == "RESUME":
             return [(uc, "UNBLOCK")]
         if kind == "CLOSE":
-            return [*[(s, "DELETE") for s in life], (uc, "DELETE_TENANT")]
+            return [*[(s, "DELETE") for s in order.for_delete(life)], (uc, "DELETE_TENANT")]
         if kind == "BACKFILL":
             return [(params["system"], "CREATE")]
+        if kind == "SETUP":
+            chosen = [s for s in life if s in (params.get("setup") or {})]
+            return [(s, "CREATE") for s in order.for_create(chosen)]
         raise ValueError(kind)
 
 
@@ -191,7 +198,7 @@ class StepRunner:
             if step.next_attempt_at > now:
                 return False
             try:
-                done, result = await self._execute(op, step)
+                done, result = await self._execute(op, step, steps)
             except _Voided as exc:
                 await self._void(session, op, step, str(exc))
                 return True
@@ -251,7 +258,7 @@ class StepRunner:
         logger.info("租户 %s 的 %s 作废：%s", op.tenant_code, op.kind, why)
 
     async def _execute(
-        self, op: TenantOperation, step: OperationStep
+        self, op: TenantOperation, step: OperationStep, steps: list[OperationStep]
     ) -> tuple[bool, dict[str, Any] | None]:
         stamp = stamp_of(
             op.requested_by,
@@ -266,20 +273,24 @@ class StepRunner:
             case "CREATE_TENANT":
                 out = await call(step.system, "POST", "/tenants", params["create"], stamp=stamp)
                 # ★ 临时密码不留：同步那一次已经交给运营人员；重做出来的不管（要的话补发）
-                return True, {"admin_account": (out or {}).get("admin", {}).get("account")}
+                return True, _admin_result(out)
             case "CONFIRM_TENANT":
                 # 自助注册：手里没有密码，不能再建，只问这个租户 uuid 建没建成
                 try:
-                    await call(step.system, "GET", f"/tenants/{t}", stamp=stamp)
+                    got = await call(step.system, "GET", f"/tenants/{t}", stamp=stamp)
                 except CallFailed as exc:
                     if exc.status == 404:
                         raise _Voided("用户中心没有建成这个企业：这次自助注册作废") from exc
                     raise
-                return True, {"confirmed": True}
+                return True, {"confirmed": True, "admin_uuid": (got or {}).get("admin_id")}
             case "CREATE":
-                body = (params.get("params") or {}).get(step.system) or {}
-                await call(step.system, "PUT", f"/tenants/{t}", body, stamp=stamp)
-                return True, None
+                body = {
+                    "params": (params.get("params") or {}).get(step.system) or {},
+                    "setup": (params.get("setup") or {}).get(step.system) or {},
+                    "basics": await self._basics(op, steps, stamp),
+                }
+                out = await call(step.system, "PUT", f"/tenants/{t}", body, stamp=stamp)
+                return True, {"setup": (out or {}).get("setup") or []}
             case "BLOCK" | "UNBLOCK":
                 await call(step.system, "POST", f"/tenants/{t}/{step.action.lower()}", stamp=stamp)
                 return True, None
@@ -289,7 +300,7 @@ class StepRunner:
             # ★ 升级前排好的步骤（各系统改成只有创建、删除之前）：照新契约做完
             case "SET_QUOTA":
                 quota = (params.get("quotas") or {}).get(step.system) or {}
-                await call(step.system, "PUT", f"/tenants/{t}", quota, stamp=stamp)
+                await call(step.system, "PUT", f"/tenants/{t}", {"params": quota}, stamp=stamp)
                 return True, None
             case "INSTALL_SKILLS":
                 await call(step.system, "PUT", f"/tenants/{t}", {}, stamp=stamp)
@@ -300,6 +311,36 @@ class StepRunner:
                 out = await call(step.system, "DELETE", f"/tenants/{t}", stamp=stamp) or {}
                 return True, {"deleted": out.get("deleted") or {}}
         raise ValueError(step.action)
+
+    async def _basics(
+        self, op: TenantOperation, steps: list[OperationStep], stamp: OperatorStamp
+    ) -> dict[str, Any]:
+        """企业基本信息：补做初始化时发起就写进了参数；开通时取用户中心那一步的结果；都没有（补建、
+        自助注册只确认过的）就现问用户中心。"""
+        params = op.params or {}
+        if params.get("basics"):
+            return dict(params["basics"])
+        apps = (params.get("create") or {}).get("apps") or []
+        first = next(
+            (s for s in steps if s.action in ("CREATE_TENANT", "CONFIRM_TENANT") and s.result),
+            None,
+        )
+        if first is not None and (first.result or {}).get("admin_uuid"):
+            r = first.result or {}
+            return {
+                "admin_uuid": r["admin_uuid"],
+                "admin_account": r.get("admin_account"),
+                "apps": apps,
+            }
+        uc = self.client.registry.user_center.code
+        got = await self.client.call(uc, "GET", f"/tenants/{op.tenant_uuid}", stamp=stamp) or {}
+        return {"admin_uuid": got.get("admin_id"), "apps": apps}
+
+
+def _admin_result(out: dict[str, Any] | None) -> dict[str, Any]:
+    """用户中心建企业的结果里留下首个管理员（后面各系统做初始化要用）；不留临时密码。"""
+    admin = (out or {}).get("admin") or {}
+    return {"admin_account": admin.get("account"), "admin_uuid": admin.get("id")}
 
 
 def _merge(old: dict[str, Any] | None, new: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -430,7 +471,9 @@ class TenantOps:
             "apps": req.apps,
             "apps_for_everyone": req.apps_for_everyone,
         }
-        params = {"create": create, "params": self._create_params(req)}
+        # ★ 每一项都写明（没勾过的取默认值）存进操作参数：重试用的是发起那一刻的选择
+        setup = await SetupCatalog(self.client).check(req.setup, complete=True)
+        params = {"create": create, "params": self._create_params(req), "setup": setup}
         op, steps = await self._start(
             tenant_uuid, create["code"], "OPEN", by, params, None, initiator=req.initiator
         )
@@ -477,7 +520,7 @@ class TenantOps:
         first.status = "DONE"
         first.attempts = 1
         first.finished_at = utcnow()
-        first.result = {"admin_account": out["admin"]["account"]}
+        first.result = _admin_result(out)
         if len(steps) == 1:
             # 只有建租户这一步（没有登记存租户数据的系统）：这次开通就做完了
             op.status, op.finished_at = "DONE", utcnow()
@@ -495,7 +538,8 @@ class TenantOps:
         }
 
     def _create_params(self, req: OpenRequest) -> dict[str, dict[str, Any]]:
-        """各系统的创建参数：显式给的 params，并上控制台的份额和「装默认技能」两项。"""
+        """各系统的创建参数：显式给的 params，并上控制台的份额。默认数据（默认技能、默认模型……）
+        不在这里：是初始化开关（req.setup）。"""
         out = {code: dict(p) for code, p in req.params.items()}
         for code in out:
             entry = self.registry.get(code)
@@ -506,9 +550,26 @@ class TenantOps:
             if entry is None or not entry.has(Capability.CAPACITY):
                 raise Invalid("VALIDATION_FAILED", f"系统 {code} 没有份额", field="quotas")
             out.setdefault(code, {}).update(quota)
-        for e in self.registry.with_capability(Capability.SKILL_MARKET):
-            out.setdefault(e.code, {}).setdefault("install_defaults", req.install_default_skills)
         return out
+
+    # ── 补做初始化
+
+    async def setup(self, tenant_uuid: UUID, raw: Any, by: Who) -> dict[str, Any]:
+        """对一个已有企业补做初始化：只调选中项所在的系统、只带这几项的开关；各系统按自己的初始化
+        记录只做没做过的。企业基本信息现问用户中心（没有建企业那一步的结果可取）。"""
+        t = await self.get(tenant_uuid, by)
+        if t.get("is_system"):
+            raise Conflict("SYSTEM_TENANT", "系统租户不做初始化：它不经开通")
+        selection = await SetupCatalog(self.client).check(parse_selection(raw), complete=False)
+        selection = {k: v for k, v in selection.items() if any(v.values())}
+        if not selection:
+            raise Invalid("VALIDATION_FAILED", "至少选一项要补做的初始化", field="setup")
+        params = {
+            "setup": selection,
+            "basics": {"admin_uuid": t.get("admin_id"), "apps": []},
+        }
+        op, steps = await self._start(tenant_uuid, t["code"], "SETUP", by, params, None)
+        return operation_view(op, steps)
 
     # ── 停用、恢复、关闭
 
@@ -712,6 +773,8 @@ def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] 
         )
     if params.get("params"):
         detail["params"] = params["params"]
+    if params.get("setup"):
+        detail["setup"] = params["setup"]
     if params.get("system"):
         detail["system"] = params["system"]
     return detail or None
@@ -728,7 +791,7 @@ class OperationSweeper(Job):
     """每个实例都跑：分页取有到期步骤的操作，逐个抢租约推进。重启、某一步失败后都靠它接着做。"""
 
     type = "opscenter.operation_sweep"
-    description = "推进租户操作（开通、停用、恢复、关闭、补建）的下一步"
+    description = "推进租户操作（开通、停用、恢复、关闭、补建、补做初始化）的下一步"
 
     def __init__(
         self, sessions: async_sessionmaker[AsyncSession], runner: StepRunner, lease_s: float

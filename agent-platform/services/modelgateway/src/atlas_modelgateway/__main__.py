@@ -15,6 +15,11 @@
                                      用这把客户端 Key 经网关的通用接口（Atlas 用的那个）调一次模型
                                      （最多 16 个 token），看通不通
 
+  模型市场：
+    market-from-own --tenant … qwen4-35b-a3b [--default-adopt] [--rpm 20] [--concurrency 2]
+                                     把这个企业自己登记的模型转成同名的市场模型（上游取它的第一条
+                                     线路），这个企业改为「转来」添加；名字不变，Key、智能体照常用
+
   全部租户：
     encrypt-secrets                  客户端 Key 的明文原文改成加密存；
                                      用户 Key 的原文删掉（只留摘要）
@@ -54,7 +59,7 @@ from .provider import ProviderCatalog
 from .registry import ModelInput, ModelRegistry, RouteInput
 from .settings import get_settings
 from .shared.health import RouteHealth
-from .shared.kernel import ModelKind, Price
+from .shared.kernel import ModelCaps, ModelKind, Price
 from .shared.upstream import AddressGuard
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
@@ -422,6 +427,86 @@ def refresh_keys_command(_: argparse.Namespace) -> int:
     return 0
 
 
+def market_from_own_command(args: argparse.Namespace) -> int:
+    """企业自己的模型 → 同名的市场模型 + 这个企业的「转来」添加（MIGRATED）。
+
+    上游取第一条线路（优先级最小）的账号地址、密钥、出网方式和上游模型名；能力、价格、说明照搬。
+    删掉企业自己的模型和它的线路（账号留着：可能还有别的模型在用）；用户中心里的数据对象和授权不动
+    （授权后可选时照常生效）。名字不变：Key 勾选的、智能体用的都不用改。
+    """
+    from sqlalchemy import delete as sa_delete
+
+    from .db.models import GwMarketAdoption, GwRoute
+    from .market import MarketInput, MarketLimit, MarketService
+
+    tools = _Tools()
+    settings = get_settings()
+
+    async def run(session: Any) -> None:
+        from atlas_redis import RedisConfig, RedisRuntime
+
+        redis_rt = (
+            RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw-cli"))
+            if settings.redis_url
+            else None
+        )
+        if redis_rt is not None:
+            notify.use_redis(redis_rt.commands, pubsub=redis_rt.pubsub)
+        try:
+            registry = tools.registry(session)
+            own = await registry.by_name(args.model)
+            if own is None:
+                raise NotFound(f"这个企业没有自己登记的模型 {args.model}")
+            routes = (await registry.routes([own.uuid])).get(own.uuid) or []
+            if not routes:
+                raise Invalid(f"{args.model} 没有线路，没有上游可以转")
+            first = routes[0]
+            account = (await registry.accounts())[first.account_uuid]
+            secret = await tools.secrets.account(account).reveal()
+            data = MarketInput(
+                display_name=args.display_name or own.display_name or own.name,
+                kind=ModelKind(own.kind),
+                provider=account.provider,
+                endpoints=dict(account.endpoints or {}),
+                upstream_model=first.upstream_model,
+                secret=secret,
+                description=own.description,
+                caps=ModelCaps.from_json(own.caps),
+                price=Price.from_json(own.price),
+                egress=account.egress,
+                first_content_timeout_s=account.first_content_timeout_s,
+                default_adopt=args.default_adopt,
+                limit=MarketLimit(args.rpm, args.concurrency),
+            )
+            visibility = own.visibility
+            await session.execute(sa_delete(GwRoute).where(GwRoute.model_uuid == own.uuid))
+            await session.delete(own)
+            await session.flush()
+            market = MarketService(session, secrets=tools.secrets, accounts=tools.accounts(session))
+            row = await market.create(args.model, data, actor="命令行（转成市场模型）")
+            session.add(
+                GwMarketAdoption(
+                    market_model_uuid=row.uuid,
+                    visibility=visibility,
+                    enabled=True,
+                    source="MIGRATED",
+                    created_by="命令行（转成市场模型）",
+                )
+            )
+            notify.mark(session, tenant_changed=True)
+            await session.commit()
+            await notify.flush(session)
+            print(f"已把 {args.model} 转成市场模型（{row.uuid}）")
+            print(f"这个企业改为转来添加（{visibility}）")
+        finally:
+            notify.use_redis(None)
+            if redis_rt is not None:
+                await redis_rt.aclose()
+
+    asyncio.run(tools.run(UUID(args.tenant), run))
+    return 0
+
+
 def smoke_command(args: argparse.Namespace) -> int:
     """部署后确认通路：Key 认得、模型有线路、上游回得了话。不打印 Key 原文。"""
     import httpx
@@ -518,6 +603,14 @@ def _parser() -> argparse.ArgumentParser:
     ensure.add_argument("--if-pending", action="store_true", help="已经分配过模型的不覆盖")
     _actor_args(ensure)
 
+    mfo = sub.add_parser("market-from-own", help="把企业自己的模型转成同名的市场模型")
+    mfo.add_argument("--tenant", required=True)
+    mfo.add_argument("model", help="模型名")
+    mfo.add_argument("--display-name", default="")
+    mfo.add_argument("--default-adopt", action="store_true", help="开通时默认添加")
+    mfo.add_argument("--rpm", type=int, default=None, help="每个企业每分钟最多几次")
+    mfo.add_argument("--concurrency", type=int, default=None, help="每个企业同时最多几个")
+
     smoke = sub.add_parser("smoke", help="用一把客户端 Key 经网关调一次模型")
     smoke.add_argument("--tenant", required=True)
     smoke.add_argument("--client", required=True, help="客户端类型:编码，如 Service:session-title")
@@ -537,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
         "encrypt-secrets": encrypt_secrets_command,
         "kms-migrate": kms_migrate_command,
         "refresh-keys": refresh_keys_command,
+        "market-from-own": market_from_own_command,
         "smoke": smoke_command,
     }
     try:

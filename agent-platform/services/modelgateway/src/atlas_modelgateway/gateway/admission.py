@@ -28,6 +28,7 @@ from atlas_tenancy import TenantScope
 
 from ..shared.kernel import ErrorCategory, GatewayError, ModelKind, key_digest
 from .config import ConfigSnapshot, KeyEntry, ModelEntry
+from .market_limit import Lease, MarketLimiter
 
 __all__ = ["Admission", "Grant", "QuotaGuard", "SpendLoader", "key_digest"]
 
@@ -39,10 +40,12 @@ _SPEND_TTL_S = 40 * 86400
 SpendLoader = Callable[[UUID, UUID, datetime], Awaitable[Decimal]]
 
 
-@dataclass(frozen=True)
+@dataclass
 class Grant:
     key: KeyEntry
     model: ModelEntry
+    #: 市场模型占着的并发格（调用结束时释放）
+    market_lease: Lease | None = None
 
     @property
     def tenant_uuid(self) -> UUID:
@@ -242,9 +245,12 @@ class QuotaGuard:
 
 
 class Admission:
-    def __init__(self, config: ConfigSnapshot, quota: QuotaGuard) -> None:
+    def __init__(
+        self, config: ConfigSnapshot, quota: QuotaGuard, market: MarketLimiter | None = None
+    ) -> None:
         self.config = config
         self.quota = quota
+        self.market = market or MarketLimiter(None)
 
     async def authenticate(self, secret: str | None) -> KeyEntry:
         if not secret:
@@ -286,12 +292,24 @@ class Admission:
                 f"{model} 是{_KIND_TEXT[entry.kind]}模型，不能用来做{_KIND_TEXT[kind]}",
             )
         await self.quota.check_budget(key)
+        grant = Grant(key, entry)
         if consume_rpm:
-            await self.quota.consume_rpm(key)
-        return Grant(key, entry)
+            await self.consume_rpm(grant)
+        return grant
 
     async def consume_rpm(self, grant: Grant) -> None:
-        await self.quota.consume_rpm(grant.key)
+        """市场模型先过按企业的上限（超了不扣 Key 的 RPM），再扣 Key 的 RPM。"""
+        grant.market_lease = await self.market.acquire(grant.tenant_uuid, grant.model)
+        try:
+            await self.quota.consume_rpm(grant.key)
+        except GatewayError:
+            await self.release(grant)
+            raise
+
+    async def release(self, grant: Grant) -> None:
+        """调用结束（成功、失败、断开）：释放市场模型的并发格。"""
+        lease, grant.market_lease = grant.market_lease, None
+        await self.market.release(lease)
 
     async def models_of(self, secret: str | None) -> list[ModelEntry]:
         key = await self.authenticate(secret)

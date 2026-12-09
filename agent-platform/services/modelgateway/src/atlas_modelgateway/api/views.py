@@ -22,6 +22,7 @@ from .schemas import (
     IssueOut,
     KeyModelOut,
     KeyOut,
+    MarketAdoptionInfo,
     ModelOut,
     PriceIO,
     ProviderOut,
@@ -35,6 +36,7 @@ __all__ = [
     "grant_out",
     "internal_model_out",
     "key_out",
+    "market_model_out",
     "model_out",
     "provider_out",
 ]
@@ -167,6 +169,44 @@ def model_out(
     )
 
 
+def market_model_out(
+    view: Any,
+    *,
+    access: str | None = None,
+    grants: list[GrantOut] | None = None,
+    keys: int = 0,
+) -> ModelOut:
+    """从模型市场添加的模型（market.MarketView），和本企业登记的模型放在同一张表里。没有线路：
+    上游在平台，企业看不到。"""
+    limit = view.limit()
+    return ModelOut(
+        id=view.uuid,
+        name=view.name,
+        display_name=view.display_name,
+        kind=view.kind,
+        visibility=view.visibility,
+        description=view.description,
+        caps=caps_io(ModelCaps.from_json(view.caps)),
+        price=_price_io(Price.from_json(view.price)),
+        enabled=view.enabled,
+        status="available" if view.enabled else "disabled",
+        routes=[],
+        access=access,
+        grants=grants,
+        keys=keys,
+        source="market",
+        market=MarketAdoptionInfo(
+            adoption_id=view.adoption.uuid,
+            market_status=view.market.status,
+            delist_reason=view.market.delist_reason,
+            adoption_enabled=view.adoption.enabled,
+            adoption_source=view.adoption.source,
+            rpm=limit.rpm,
+            concurrency=limit.concurrency,
+        ),
+    )
+
+
 def grant_out(raw: dict[str, Any]) -> GrantOut:
     """用户中心的一条 ACL → 授权行。"""
     subject = raw.get("subject") or {}
@@ -224,7 +264,8 @@ def key_out(
     )
 
 
-def internal_model_out(row: GwModel, provider: str = "") -> InternalModelOut:
+def internal_model_out(row: Any, provider: str = "") -> InternalModelOut:
+    """row：本企业登记的模型（GwModel），或从模型市场添加的（market.MarketView）。"""
     caps = ModelCaps.from_json(row.caps)
     return InternalModelOut(
         name=row.name,
@@ -235,6 +276,8 @@ def internal_model_out(row: GwModel, provider: str = "") -> InternalModelOut:
         max_output_tokens=caps.max_output,
         supports_vision=caps.vision,
         capabilities=caps_io(caps),
+        visibility=row.visibility,
+        source=getattr(row, "origin", "own"),
     )
 
 

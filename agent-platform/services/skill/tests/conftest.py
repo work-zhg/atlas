@@ -30,6 +30,7 @@ _TABLES = (
     "skill_audit",
     "market_skill",
     "market_skill_version",
+    "app_tenant_setup",
 )
 
 

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新租户初始化设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  p.cap { color: #888; font-size: 13px; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-ok { font-size: 12px; fill: #2b8a3e; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .node-ok { fill: #f1f9f2; stroke: #2b8a3e; stroke-width: 1.6; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-ok { fill: none; stroke: #2b8a3e; stroke-width: 2.2; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+  svg .grid { stroke: #e3e3e3; stroke-width: 1; }
+  svg .l1 { fill: none; stroke: #1783ff; stroke-width: 2.4; }
+  svg .l2 { fill: none; stroke: #00c9c9; stroke-width: 2.4; }
+  svg .l3 { fill: none; stroke: #f0884d; stroke-width: 2.4; }
+</style>
+
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="g" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#2b8a3e"/></marker>
+    </defs>
+  </svg>
+
+  <h1>新租户初始化设计：开关在运营中心，清单在各系统</h1>
+  <p class="lead">一句话：<b>开通一个企业时，每个系统除了建好空租户，还按自己的「初始化项」把默认配置准备好——模型平台加默认模型、技能应用装默认技能、Atlas 建通用助手并配系统功能模型。初始化项由各系统定义、在自己的「创建」里执行、记进自己的初始化记录；运营中心只汇总、带开关、按依赖排先后、显示结果。前提不满足的项跳过、不算失败，Atlas 的新企业引导照旧兜底；已有的企业可以补做。</b></p>
+  <p>打个比方：新员工入职。人事（运营中心）发一张入职单：这个人是谁、要不要配电脑和门禁；IT、行政按自己的清单准备，人事不用懂电脑装什么软件。电脑没货就记下「没配，原因……」，不耽误当天入职，到货再补。这份设计回答六个问题：谁定义、谁执行；一个初始化项怎么做；各系统谁先谁后；做不了、做一半怎么办；Atlas 的通用助手怎么建；已有的企业怎么补。方案正文见 <a href="../../agent-platform/doc/design/tenant-setup-design.html" target="_blank" rel="noopener">新租户初始化方案设计</a>。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 16%">词</th><th>意思</th><th style="width: 30%">例子</th></tr></thead>
+    <tbody>
+      <tr><td>初始化项</td><td>一个系统为新企业准备的一件事：编码、名字、说明、默认开不开、怎么做。由这个系统定义（运营接口库的 SetupItem）。</td><td>Atlas 的 general_agent「通用助手」</td></tr>
+      <tr><td>初始化开关</td><td>开通单、注册方案、补做里每一项开不开。开通时补全成每一项都写明，存进操作参数。</td><td>{"atlas": {"general_agent": true}}</td></tr>
+      <tr><td>企业基本信息</td><td>初始化时要的：首个管理员的 uuid 和账号、开通的应用。来自用户中心建企业那一步。</td><td>首个管理员张三</td></tr>
+      <tr><td>依赖</td><td>系统登记里写明一个系统的初始化要等哪些系统先做完。</td><td>atlas.after = [modelgateway]</td></tr>
+      <tr><td>结果</td><td>每一项：做了（附说明）、跳过（附原因）、做过。</td><td>通用助手：跳过（没有可用的对话模型）</td></tr>
+      <tr><td>初始化记录</td><td>每个系统自己的表 app_tenant_setup：哪个企业的哪一项做过了、做出了什么。只记做了的。</td><td>星河科技 · general_agent · 智能体 uuid</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　开关在运营中心，清单在各系统</h2>
+  <p>「通用助手长什么样、怎么共享」只有 Atlas 知道，「哪些模型开通时默认添加」只有模型平台知道。如果运营中心存一份开通模板，就要和各系统同步，系统一改模板就过时。所以内容和做法都留在各系统；运营中心做的是编排：问各系统有哪些项（汇总给运营人员看）、把运营人员的选择作为开关带给各系统、按依赖排先后、把每一项的结果显示出来。各系统的「创建」本来就有（建空租户、记份额），初始化只是在它后面接着做。</p>
+  <svg viewBox="0 0 1100 260" width="1100">
+    <rect class="band-g" x="20" y="40" width="250" height="190" rx="10"/>
+    <text class="t-name" x="145" y="70">运营人员</text>
+    <text class="t-sub" x="145" y="100">开通单里勾：☑ 通用助手</text>
+    <text class="t-sub" x="145" y="124">改通用助手的配置</text>
+    <text class="t-sub" x="145" y="148">模型市场标「开通时默认添加」</text>
+    <text class="t-sub" x="145" y="172">技能市场标「开通时默认安装」</text>
+    <rect class="band-a" x="340" y="30" width="360" height="210" rx="10"/>
+    <text class="t-head" x="356" y="56">运营中心 · 新租户初始化</text>
+    <rect class="cell" x="360" y="70" width="155" height="70" rx="6"/>
+    <text class="t-name" x="437" y="98">汇总</text>
+    <text class="t-sub" x="437" y="120">问各系统有哪些项</text>
+    <rect class="cell" x="525" y="70" width="155" height="70" rx="6"/>
+    <text class="t-name" x="602" y="98">开关</text>
+    <text class="t-sub" x="602" y="120">补全、存进操作</text>
+    <rect class="cell" x="360" y="152" width="155" height="70" rx="6"/>
+    <text class="t-name" x="437" y="180">先后</text>
+    <text class="t-sub" x="437" y="202">按登记里的依赖</text>
+    <rect class="cell" x="525" y="152" width="155" height="70" rx="6"/>
+    <text class="t-name" x="602" y="180">结果</text>
+    <text class="t-sub" x="602" y="202">每一项逐个显示</text>
+    <rect class="node" x="780" y="40" width="300" height="190" rx="10"/>
+    <text class="t-name" x="930" y="70">各业务系统</text>
+    <text class="t-sub" x="930" y="100">定义初始化项和内容</text>
+    <text class="t-sub" x="930" y="124">在「创建」里按开关执行</text>
+    <text class="t-sub" x="930" y="148">记初始化记录</text>
+    <text class="t-sub" x="930" y="172">回每一项的结果</text>
+    <path class="e" d="M270 135 L338 135" marker-end="url(#a)"/>
+    <path class="e" d="M700 110 L778 110" marker-end="url(#a)"/>
+    <text class="t-lab" x="708" y="100">创建 + 开关</text>
+    <path class="e-dash" d="M778 175 L702 175" marker-end="url(#a)"/>
+    <text class="t-lab" x="708" y="198">项、结果</text>
+  </svg>
+  <p class="cap">图 1　运营人员做决定，运营中心编排，各系统做事。模型、技能的「开通时默认」仍在各自的市场里标；Atlas 通用助手的配置经系统模块代理在 Atlas 里改。</p>
+
+  <h2>原理 2　一个初始化项怎么做</h2>
+  <p>运营接口库把所有系统都一样的部分做掉：系统只写「这一项怎么做」（SetupItem.run），执行顺序、开关、记录、结果格式都在库里。创建时库里的 SetupRunner 逐项判断：开关关着 → 不做；初始化记录里有 → 回「做过」；否则调 run。run 只能有三种出口：做了（记进初始化记录）、跳过（前提不满足，附原因，不记——以后补做还能再试）、抛错（暂时性的问题，这一步失败，运营中心重试）。</p>
+  <svg viewBox="0 0 1100 280" width="1100">
+    <rect class="node" x="20" y="100" width="170" height="80" rx="8"/>
+    <text class="t-name" x="105" y="130">开关开着？</text>
+    <text class="t-sub" x="105" y="154">关着 → 不做</text>
+    <rect class="node" x="240" y="100" width="190" height="80" rx="8"/>
+    <text class="t-name" x="335" y="130">初始化记录里有？</text>
+    <text class="t-sub" x="335" y="154">有 → 做过（ALREADY）</text>
+    <rect class="band-a" x="480" y="100" width="150" height="80" rx="8"/>
+    <text class="t-name" x="555" y="134">run(ctx)</text>
+    <text class="t-sub" x="555" y="156">系统自己写</text>
+    <rect class="node-ok" x="700" y="20" width="380" height="70" rx="8"/>
+    <text class="t-name" x="890" y="48">做了（DONE）</text>
+    <text class="t-sub" x="890" y="72">记进初始化记录：ref、说明、哪次操作</text>
+    <rect class="band-b" x="700" y="105" width="380" height="70" rx="8"/>
+    <text class="t-name" x="890" y="133">跳过（SKIPPED）</text>
+    <text class="t-sub" x="890" y="157">前提不满足，附原因；不记，以后补做还能再试</text>
+    <rect class="node-hot" x="700" y="190" width="380" height="70" rx="8"/>
+    <text class="t-name" x="890" y="218">抛错</text>
+    <text class="t-sub" x="890" y="242">暂时性问题：这一步失败，运营中心退避重试</text>
+    <path class="e" d="M190 140 L238 140" marker-end="url(#a)"/>
+    <path class="e" d="M430 140 L478 140" marker-end="url(#a)"/>
+    <path class="e-ok" d="M630 125 L698 60" marker-end="url(#g)"/>
+    <path class="e" d="M630 140 L698 140" marker-end="url(#a)"/>
+    <path class="e-hot" d="M630 155 L698 222" marker-end="url(#h)"/>
+  </svg>
+  <p class="cap">图 2　只有「做了」进初始化记录。所以企业删掉了通用助手，补做也不会再建；而跳过的项，等前提满足后补做还能再试。</p>
+
+  <h2>原理 3　各系统谁先谁后：按依赖，不按登记顺序</h2>
+  <p>开通时各系统的「创建」一个接一个做，前一个没成功不做下一个。原来按系统登记的顺序——Atlas 排在模型平台前面。有了初始化以后不行了：通用助手要用模型平台加进来的默认模型，Atlas 必须在它之后。所以每个系统在登记里写明依赖（after），运营中心按依赖排序，没有依赖关系的保持登记顺序（改动最小）；关闭企业时按反向删除。依赖写在登记里而不是现问系统：步骤在发起开通时就要排好，系统暂时连不上也不能影响排序。启动时检查有没有环、有没有依赖了没登记的系统。</p>
+  <svg viewBox="0 0 1100 220" width="1100">
+    <text class="t-head" x="20" y="34">登记顺序</text>
+    <rect class="cell" x="20" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="70" y="71" text-anchor="middle">用户中心</text>
+    <rect class="node-hot" x="130" y="46" width="100" height="40" rx="6"/><text class="t-hot" x="180" y="71" text-anchor="middle">Atlas</text>
+    <rect class="cell" x="240" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="290" y="71" text-anchor="middle">知识库</text>
+    <rect class="cell" x="350" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="400" y="71" text-anchor="middle">技能</text>
+    <rect class="cell" x="460" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="510" y="71" text-anchor="middle">MCP 网关</text>
+    <rect class="node" x="570" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="620" y="71" text-anchor="middle">模型平台</text>
+    <rect class="cell" x="680" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="730" y="71" text-anchor="middle">记忆</text>
+    <rect class="cell" x="790" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="840" y="71" text-anchor="middle">TeamFlow</text>
+    <rect class="cell" x="900" y="46" width="100" height="40" rx="6"/><text class="t-lab" x="950" y="71" text-anchor="middle">代码仓库</text>
+    <path class="e-hot" d="M180 86 C 180 110, 620 110, 620 88" marker-end="url(#h)"/>
+    <text class="t-hot" x="330" y="118">atlas.after = [modelgateway]：通用助手要用默认模型</text>
+    <text class="t-head" x="20" y="154">按依赖排（开通）</text>
+    <rect class="cell" x="20" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="70" y="191" text-anchor="middle">用户中心</text>
+    <rect class="cell" x="130" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="180" y="191" text-anchor="middle">知识库</text>
+    <rect class="cell" x="240" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="290" y="191" text-anchor="middle">技能</text>
+    <rect class="cell" x="350" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="400" y="191" text-anchor="middle">MCP 网关</text>
+    <rect class="node" x="460" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="510" y="191" text-anchor="middle">模型平台</text>
+    <rect class="node-hot" x="570" y="166" width="100" height="40" rx="6"/><text class="t-hot" x="620" y="191" text-anchor="middle">Atlas</text>
+    <rect class="cell" x="680" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="730" y="191" text-anchor="middle">记忆</text>
+    <rect class="cell" x="790" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="840" y="191" text-anchor="middle">TeamFlow</text>
+    <rect class="cell" x="900" y="166" width="100" height="40" rx="6"/><text class="t-lab" x="950" y="191" text-anchor="middle">代码仓库</text>
+    <text class="t-lab" x="1010" y="191">关闭按反向</text>
+  </svg>
+  <p class="cap">图 3　只把有依赖的挪到被依赖的后面，其余保持登记顺序。</p>
+
+  <h2>原理 4　做不了就跳过，做一半就接着做</h2>
+  <p>开通不能被一项做不了卡住。市场里没有默认模型时，模型平台的「默认模型」跳过；Atlas 选不到对话模型，「通用助手」「系统功能模型」也跳过——这一步照常完成，开通照常结束，企业的引导页还在。真正需要重试的只有暂时性的问题：比如 Atlas 建好了智能体，去用户中心共享时用户中心连不上。这时这一步失败，运营中心退避重试；重来时通用助手还没记进初始化记录，于是再跑一次 run——它先找标识为 general 的智能体，找到了就不再建，只补共享和设默认。每一步都能重做，是靠「按固定标识找已有的」和「已经设了的不再设」，而不是靠运营中心的幂等键。</p>
+  <svg viewBox="0 0 1100 230" width="1100">
+    <text class="t-head" x="20" y="34">第 1 次</text>
+    <rect class="node-ok" x="20" y="46" width="170" height="50" rx="6"/><text class="t-lab" x="105" y="76" text-anchor="middle">建智能体 general ✓</text>
+    <rect class="node-ok" x="200" y="46" width="130" height="50" rx="6"/><text class="t-lab" x="265" y="76" text-anchor="middle">启用 ✓</text>
+    <rect class="node-hot" x="340" y="46" width="220" height="50" rx="6"/><text class="t-hot" x="450" y="76" text-anchor="middle">共享：用户中心连不上 ✗</text>
+    <rect class="cell" x="570" y="46" width="200" height="50" rx="6"/><text class="t-lab" x="670" y="76" text-anchor="middle">→ 503，这一步失败</text>
+    <text class="t-head" x="20" y="134">重试</text>
+    <rect class="cell" x="20" y="146" width="170" height="50" rx="6"/><text class="t-lab" x="105" y="176" text-anchor="middle">记录里没有 → run</text>
+    <rect class="node" x="200" y="146" width="200" height="50" rx="6"/><text class="t-lab" x="300" y="176" text-anchor="middle">general 已有 → 不再建</text>
+    <rect class="node-ok" x="410" y="146" width="130" height="50" rx="6"/><text class="t-lab" x="475" y="176" text-anchor="middle">共享 ✓</text>
+    <rect class="node-ok" x="550" y="146" width="160" height="50" rx="6"/><text class="t-lab" x="630" y="176" text-anchor="middle">没有默认 → 设 ✓</text>
+    <rect class="node-ok" x="720" y="146" width="180" height="50" rx="6"/><text class="t-lab" x="810" y="176" text-anchor="middle">记进初始化记录</text>
+    <path class="e-dash" d="M670 96 L670 118 L105 118 L105 144" marker-end="url(#a)"/>
+    <text class="t-lab" x="300" y="112">退避后再调同一步</text>
+  </svg>
+  <p class="cap">图 4　重做不会建出第二个通用助手；只补上次没做完的几步。</p>
+
+  <h2>原理 5　Atlas 的通用助手：普通智能体，替管理员把引导做了</h2>
+  <p>通用助手不是内置智能体，只是按推荐配置建出来的普通智能体：企业能改、能删、能换默认，平台不为它写任何特例。初始化做的就是企业引导里「一键创建通用助手」那几步，两边用同一个 GeneralAgentSeeder、同一份配置。几条规则：归首个管理员（智能体要有能管它的所有者）；企业已经有首页默认智能体就跳过（它的用处就是给企业一个能用的默认）；模型按配置里的偏好取第一个可用的，没有就取任意一个全员可选的对话模型——模型平台给新客户端 Key 默认带上全部公有对话模型，所以建好就能用，不额外分配、不越过模型管理员。</p>
+  <svg viewBox="0 0 1100 200" width="1100">
+    <rect class="node" x="20" y="50" width="150" height="100" rx="8"/><text class="t-name" x="95" y="80">① 有默认？</text><text class="t-sub" x="95" y="106">有 → 跳过</text>
+    <rect class="node" x="195" y="50" width="160" height="100" rx="8"/><text class="t-name" x="275" y="80">② 选模型</text><text class="t-sub" x="275" y="106">偏好 → 全员可选</text><text class="t-sub" x="275" y="126">都没有 → 跳过</text>
+    <rect class="node" x="380" y="50" width="160" height="100" rx="8"/><text class="t-name" x="460" y="80">③ 建智能体</text><text class="t-sub" x="460" y="106">按配置，标识 general</text><text class="t-sub" x="460" y="126">归首个管理员</text>
+    <rect class="node" x="565" y="50" width="150" height="100" rx="8"/><text class="t-name" x="640" y="80">④ 启用</text><text class="t-sub" x="640" y="106">Key 自带公有模型</text>
+    <rect class="node" x="740" y="50" width="160" height="100" rx="8"/><text class="t-name" x="820" y="80">⑤ 共享全公司</text><text class="t-sub" x="820" y="106">根部门含下级</text><text class="t-sub" x="820" y="126">可使用</text>
+    <rect class="node-ok" x="925" y="50" width="155" height="100" rx="8"/><text class="t-name" x="1002" y="80">⑥ 设为默认</text><text class="t-sub" x="1002" y="106">记进初始化记录</text>
+    <path class="e" d="M170 100 L193 100" marker-end="url(#a)"/>
+    <path class="e" d="M355 100 L378 100" marker-end="url(#a)"/>
+    <path class="e" d="M540 100 L563 100" marker-end="url(#a)"/>
+    <path class="e" d="M715 100 L738 100" marker-end="url(#a)"/>
+    <path class="e" d="M900 100 L923 100" marker-end="url(#a)"/>
+    <text class="t-lab" x="380" y="180">③–⑥ 是 GeneralAgentSeeder：企业引导的「一键创建」走同一段，模型由管理员在弹窗里选</text>
+  </svg>
+  <p class="cap">图 5　「系统功能模型」是另一项：会话标题、记忆补记、判断器里还没配的，都配成同一个模型；都配过了就跳过。</p>
+
+  <h2>原理 6　已有的企业：补做初始化</h2>
+  <p>这个功能上线前开通的企业（包括 default），运营人员可以在租户详情里「补做初始化」：选几项，运营中心发起一个 SETUP 操作——只调这些项所在的系统、只带这几项的开关、不带份额，企业基本信息现问用户中心。各系统照常走原理 2：记录里有的回「做过」，其余按企业现状判断。例如 default 企业早就有管理员手动建的通用助手当默认，补做时「通用助手」跳过（已有首页默认智能体），「系统功能模型」只把还没配的判断器配上。改了初始化内容（比如通用助手的提示词）只影响以后开通、补做时新建的，已经建好的通用助手是企业自己的，不跟着变。新登记的系统「补建」时，按它各项的默认开关一起做。</p>
+
+  <h2>设计决策</h2>
+  <table>
+    <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
+    <tbody>
+      <tr><td>初始化项归各系统；运营中心只汇总、带开关、不存</td><td>内容只有系统自己懂；运营中心存一份就要两边同步（原理 1）。</td><td><a href="code-setup.html" target="_blank" rel="noopener">新租户初始化</a></td></tr>
+      <tr><td>执行、记录、结果格式统一在运营接口库</td><td>系统只写「这一项怎么做」；运营中心看到的每一项长得都一样，新系统加一项不用改运营中心（原理 2）。</td><td><a href="../infra-platform/code-opsapi.html" target="_blank" rel="noopener">运营接口库</a></td></tr>
+      <tr><td>前提不满足是跳过，不是失败；只记做了的</td><td>开通不被一项卡住；删了的不再建，跳过的以后还能补（原理 2、4）。</td><td><a href="../infra-platform/code-opsapi.html" target="_blank" rel="noopener">运营接口库</a></td></tr>
+      <tr><td>依赖写在系统登记里，按依赖排先后</td><td>Atlas 要用模型平台的默认模型；排序在发起时就定，不受系统一时连不上影响（原理 3）。</td><td><a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a></td></tr>
+      <tr><td>开通时把每一项的开关都写明存进操作参数</td><td>重试时用发起那一刻的选择，不因系统改了默认值而变。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
+      <tr><td>通用助手是普通智能体，归首个管理员；已有默认就跳过</td><td>不写特例；有人能管；不和企业自己的选择对着干（原理 5）。</td><td><a href="../agent/code-tenant-setup.html" target="_blank" rel="noopener">Atlas 初始化</a></td></tr>
+      <tr><td>通用助手的配置在 Atlas 服务端一份，运营可改，一键创建也用它</td><td>原来只在前端模板里，两份迟早不一致。</td><td><a href="../agent/code-tenant-setup.html" target="_blank" rel="noopener">Atlas 初始化</a></td></tr>
+      <tr><td>只用全员可选的模型，不给 Key 额外分配</td><td>新客户端 Key 默认就带公有对话模型；初始化不越过模型管理员。</td><td><a href="../agent/code-tenant-setup.html" target="_blank" rel="noopener">Atlas 初始化</a></td></tr>
+      <tr><td>补做初始化复用租户操作（SETUP）</td><td>按依赖、失败重试、看进度都现成（原理 6）。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
+      <tr><td>模型、技能的「开通时默认」并进这套机制</td><td>原来各加一个开通参数（装默认技能、添加默认模型），现在是两个系统各自的初始化项，开通单里统一显示。</td><td><a href="../modelgateway/code-market.html" target="_blank" rel="noopener">模型市场</a>、<a href="../skill/code-market.html" target="_blank" rel="noopener">技能市场</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <p>原理在上面，各图里是具体的交互、类和数据。链接在新标签页打开。</p>
+  <h3>组件</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>这次的变化</th></tr></thead>
+    <tbody>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">运营服务 · 组件</a></td><td>租户组件多了补做初始化，开通时各系统按开关和依赖准备默认配置；系统模块多了初始化内容（Atlas 通用助手的配置）。</td></tr>
+    </tbody>
+  </table>
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="dynamic/dynamic-tenant-setup.html" target="_blank" rel="noopener">开通时各系统初始化</a></td><td>原理 1–4：按依赖排序、带开关和基本信息、模型平台 → 技能 → Atlas、每一项的结果、没有默认模型时全部跳过。</td></tr>
+      <tr><td><a href="../agent/dynamic/dynamic-tenant-setup-atlas.html" target="_blank" rel="noopener">Atlas 开通时建通用助手、配系统功能模型</a></td><td>原理 4、5：初始化记录、选模型、以首个管理员的名义建、Key 自带公有模型、共享、设默认、中途失败重来。</td></tr>
+      <tr><td><a href="dynamic/dynamic-tenant-setup-backfill.html" target="_blank" rel="noopener">对已有企业补做初始化</a></td><td>原理 6：SETUP 操作只调选中的系统；已有默认智能体时通用助手跳过；系统功能模型只配没配的。</td></tr>
+      <tr><td><a href="dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">开通租户</a>、<a href="../modelgateway/dynamic/dynamic-market-open.html" target="_blank" rel="noopener">开通时添加默认模型</a></td><td>改：步骤按依赖排、请求里带初始化开关；注册人进 Atlas 时通用助手已经建好。</td></tr>
+    </tbody>
+  </table>
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-setup.html" target="_blank" rel="noopener">运营中心 · 新租户初始化</a></td><td>新增：SetupCatalog、SetupSelection、SystemOrder、TenantBasics、SetupReport、SetupRoutes。</td></tr>
+      <tr><td><a href="../infra-platform/code-opsapi.html" target="_blank" rel="noopener">公共库 · 运营接口</a></td><td>改：SetupItem、SetupRunner、SetupContext、SetupOutcome、SetupLedger；表 app_tenant_setup。</td></tr>
+      <tr><td><a href="../agent/code-tenant-setup.html" target="_blank" rel="noopener">Atlas · 新租户初始化</a></td><td>新增：GeneralAgentItem、ServiceModelItem、ModelChooser、GeneralAgentSeeder、GeneralAgentTemplate、TemplateStore、GeneralAgentTemplateOps。</td></tr>
+      <tr><td><a href="code-tenants.html" target="_blank" rel="noopener">运营中心 · 租户</a>、<a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a>、<a href="code-signup.html" target="_blank" rel="noopener">自助注册</a></td><td>改：OpenRequest 带初始化开关、SETUP 操作、按依赖排；创建契约带开关和基本信息、返回结果，登记项有 after；注册方案的初始化开关。</td></tr>
+      <tr><td><a href="../agent/code-ops.html" target="_blank" rel="noopener">Atlas · 运营接口</a>、<a href="../agent/code-tenant-settings.html" target="_blank" rel="noopener">Atlas · 租户设置</a></td><td>改：AtlasTenantLifecycle 挂上两个初始化项；一键创建通用助手改由服务端做。</td></tr>
+      <tr><td><a href="../modelgateway/code-market.html" target="_blank" rel="noopener">模型平台 · 模型市场</a>、<a href="../skill/code-market.html" target="_blank" rel="noopener">技能 · 技能市场</a></td><td>改：开通时默认添加、默认安装成为初始化项「默认模型」「默认技能」。</td></tr>
+    </tbody>
+  </table>
+  <h3>相关设计</h3>
+  <table>
+    <thead><tr><th style="width: 28%">设计</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../agent-platform/doc/design/tenant-setup-design.html" target="_blank" rel="noopener">新租户初始化方案设计</a></td><td>方案正文：第一期的初始化项、运营中心的页面草图、各部分要改什么。</td></tr>
+      <tr><td><a href="design-tenant-signup.html" target="_blank" rel="noopener">自助注册设计</a>、<a href="design-tenant-isolation.html" target="_blank" rel="noopener">多租户隔离设计</a></td><td>开通流程、注册方案、租户操作怎么拆步骤。</td></tr>
+      <tr><td><a href="../modelgateway/design-model-market.html" target="_blank" rel="noopener">模型市场设计</a></td><td>默认模型从哪来：市场模型、开通时默认添加、全员可选。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

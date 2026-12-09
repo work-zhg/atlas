@@ -58,6 +58,7 @@ from .capability import CapabilityGate
 from .config import ConfigSnapshot
 from .format import FormatGateway
 from .invocation import Answer, Invocation, Timeouts
+from .market_limit import MarketLimiter
 from .metering import Metering, RecordQueue
 from .routing import RouteSelector
 
@@ -121,7 +122,9 @@ def build_runtime(
 
     # ★ 不查租户状态（业务系统不知道它）：租户停用后，用户 Key 的私有模型由「重算有效模型」
     #   任务收回（用户中心回答无权限）；已经发出去的客户端 Key 照常，直到租户被删除
-    admission = Admission(config, QuotaGuard(redis, spend_loader=_load_monthly_spend))
+    admission = Admission(
+        config, QuotaGuard(redis, spend_loader=_load_monthly_spend), MarketLimiter(redis)
+    )
     health = RouteHealth(redis)
     upstream = UpstreamClient(
         guard=guard or AddressGuard(settings.upstream_allow_cidrs),

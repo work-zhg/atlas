@@ -1,7 +1,10 @@
 """运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）。
 
-    PUT    /ops/v1/tenants/{tenant_uuid}    创建：body 是开通时给本系统填的参数（JSON 对象）
+    PUT    /ops/v1/tenants/{tenant_uuid}    创建：{params, setup, basics} —— 开通时给本系统
+                                            填的参数、初始化开关、企业基本信息；
+                                            返回每个初始化项的结果
     DELETE /ops/v1/tenants/{tenant_uuid}    删一批：{deleted, remaining}；remaining 为真就再调一次
+    GET    /ops/v1/tenant-setup             本系统的初始化项（编码、名字、说明、默认开不开）
     /ops/v1/configs                         系统参数（应用配置库的管理接口，scope=SYSTEM）
     /ops/v1/jobs                            系统任务（定时任务库的管理接口）
 
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +28,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 
 from .guard import OpsGuard
 from .lifecycle import Rejected, TenantLifecycle
+from .setup import SetupContext, SetupRunner, TenantBasics
 
 __all__ = ["PREFIX", "OpsRoutes"]
 
@@ -49,9 +54,11 @@ class OpsRoutes:
         """instance：系统任务接口里显示的实例标识（默认主机名），和宿主别处用的保持一致。"""
         self._guard = guard
         self._lifecycle = lifecycle
+        self._setup = SetupRunner(lifecycle.setup_ledger())
         self.router = APIRouter(prefix=PREFIX, tags=["ops"])
         self.router.add_api_route("/tenants/{tenant_uuid}", self.create, methods=["PUT"])
         self.router.add_api_route("/tenants/{tenant_uuid}", self.delete, methods=["DELETE"])
+        self.router.add_api_route("/tenant-setup", self.setup_items, methods=["GET"])
         if config is not None:
             self.router.include_router(
                 ConfigRoutes(config, guard, scope=ConfigScope.SYSTEM, prefix="/configs").router
@@ -81,18 +88,24 @@ class OpsRoutes:
         """宿主自己的运营接口挂上它：先验签名，拿到 OperatorStamp。"""
         return self._guard.dependency()
 
+    async def setup_items(self, request: Request) -> list[dict[str, Any]]:
+        await self._guard.verify(request)
+        return [item.view() for item in self._lifecycle.setup_items]
+
     async def create(self, tenant_uuid: UUID, request: Request) -> dict[str, Any]:
         stamp = await self._guard.verify(request)
-        params = _params(await request.body())
+        body = _create_body(await request.body())
         logger.info(
             "运营接口：创建租户 %s（%s，步骤 %s）", tenant_uuid, stamp.who, stamp.idempotency_key
         )
+        ctx = SetupContext(tenant_uuid, body.basics, stamp)
         try:
             with TenantScope.enter(tenant_uuid):
-                await self._lifecycle.create(tenant_uuid, params)
+                await self._lifecycle.create(tenant_uuid, body.params)
+                outcomes = await self._setup.run(self._lifecycle.setup_items, ctx, body.setup)
         except Rejected as exc:
             raise HTTPException(409, str(exc)) from exc
-        return {"tenant_uuid": str(tenant_uuid)}
+        return {"tenant_uuid": str(tenant_uuid), "setup": [o.view() for o in outcomes]}
 
     async def delete(self, tenant_uuid: UUID, request: Request) -> dict[str, Any]:
         stamp = await self._guard.verify(request)
@@ -109,13 +122,39 @@ class OpsRoutes:
         return _report_out(report)
 
 
-def _params(body: bytes) -> dict[str, Any]:
+@dataclass(frozen=True)
+class _CreateBody:
+    params: dict[str, Any]
+    setup: dict[str, bool]
+    basics: TenantBasics
+
+
+_CREATE_FIELDS = frozenset({"params", "setup", "basics"})
+
+
+def _create_body(body: bytes) -> _CreateBody:
+    """{params, setup, basics}，三样都可以不给。不认识的字段一律拒绝：旧格式（参数直接放在最外层）
+    会被认出来，不会悄悄丢掉参数。"""
     if not body.strip():
-        return {}
+        return _CreateBody({}, {}, TenantBasics())
     try:
         value = json.loads(body)
     except ValueError as exc:
-        raise HTTPException(422, "创建参数不是合法的 JSON") from exc
+        raise HTTPException(422, "创建请求不是合法的 JSON") from exc
     if not isinstance(value, dict):
-        raise HTTPException(422, "创建参数必须是 JSON 对象")
-    return value
+        raise HTTPException(422, "创建请求必须是 JSON 对象")
+    unknown = sorted(set(value) - _CREATE_FIELDS)
+    if unknown:
+        fields = ", ".join(unknown)
+        raise HTTPException(422, f"创建请求里有不认识的字段：{fields}（参数放在 params 里）")
+    params = value.get("params") or {}
+    if not isinstance(params, dict):
+        raise HTTPException(422, "params 必须是 JSON 对象")
+    setup = value.get("setup") or {}
+    if not isinstance(setup, dict) or not all(isinstance(v, bool) for v in setup.values()):
+        raise HTTPException(422, "setup 必须是「初始化项编码 → true / false」")
+    try:
+        basics = TenantBasics.parse(value.get("basics"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _CreateBody(params, setup, basics)

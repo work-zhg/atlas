@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import or_, select, type_coerce
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import audit, notify
 from .crypto import CipherError
-from .db.models import GwApiKey, GwModel
+from .db.models import GwApiKey
 from .db.types import uuid7
 from .errors import Forbidden, Invalid, NotFound
 from .kms import ModelSecrets
@@ -157,9 +158,10 @@ class KeyService:
 
     async def allowed(
         self, key_type: str, user: UUID | None, *, fresh: bool = False
-    ) -> dict[str, GwModel]:
-        """能分配给这把 Key 的模型（停用的也算：网关会报「模型已停用」，不是「没分配」）。"""
-        models = await self.registry.by_names()
+    ) -> dict[str, Any]:
+        """能分配给这把 Key 的模型（停用的也算：网关会报「模型已停用」，不是「没分配」）。
+        包括从模型市场添加的（可见范围按添加时选的）。"""
+        models = await self.registry.catalog()
         if key_type == "client":
             return models
         assert user is not None
@@ -277,7 +279,7 @@ class KeyService:
             created_by=actor,
         )
         if default_public:
-            models = await self.registry.by_names()
+            models = await self.registry.catalog()
             key.models = sorted(
                 n
                 for n, m in models.items()

@@ -30,17 +30,17 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 运营接口",
-  "description": "目标模型（infra-platform/libs/opsapi），每个元素下方的「现状」是现在承担它的代码。各业务系统接入运营中心的中间件：定好接口地址和要实现的类 TenantLifecycle（创建、删除），只认运营中心。业务系统不存租户状态。契约见 ../opscenter/code-gateway.html，整体设计见 ../opscenter/design-tenant-isolation.html",
+  "description": "目标模型（infra-platform/libs/opsapi），每个元素下方的「现状」是现在承担它的代码。各业务系统接入运营中心的中间件：定好接口地址和要实现的类 TenantLifecycle（创建、删除），以及新租户初始化项的写法和执行，只认运营中心。业务系统不存租户状态。契约见 ../opscenter/code-gateway.html，整体设计见 ../opscenter/design-tenant-isolation.html；新租户初始化的整体设计见 ../opscenter/design-tenant-setup.html",
   "component": "运营接口",
   "package": "atlas_opsapi（目标模型）",
-  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额、技能装默认技能），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。本库没有自己的表（迁移链留着：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表）。",
+  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额、技能装默认技能），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。新租户初始化也在这里：宿主把「新企业在我这里要准备的东西」写成几个初始化项（SetupItem：叫什么、做什么、默认开不开），挂在 TenantLifecycle 上。创建时本库的 SetupRunner 按运营中心带来的开关逐项执行，每项的结果是做了、跳过（前提不满足，附原因）或做过；做了的记进初始化记录，重做、补做时据此不再做。初始化项清单由本库对运营中心开放，运营中心汇总给运营人员看、勾选。\n\n本库唯一的表是初始化记录 app_tenant_setup（迁移链：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表；0003 建 app_tenant_setup）。它是租户数据，关闭租户时随宿主的表一起删。",
   "elements": [
     {
       "id": "routes",
       "kind": "class",
       "name": "OpsRoutes",
       "stereotype": "对外接口",
-      "responsibility": "运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）：租户的创建、删除，调宿主的 TenantLifecycle，创建在这个租户的上下文里执行；系统参数、系统任务（直接挂应用配置库、定时任务库的管理接口，换上 OpsGuard）。宿主自己的运营接口（Atlas 的份额、沙箱模板，知识库的存储份额）用 dependency() 挂进来，同样先过 OpsGuard。",
+      "responsibility": "运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）：租户的创建、删除，调宿主的 TenantLifecycle，创建在这个租户的上下文里执行，返回每个初始化项的结果；列出本系统的初始化项；系统参数、系统任务（直接挂应用配置库、定时任务库的管理接口，换上 OpsGuard）。宿主自己的运营接口（Atlas 的份额、沙箱模板，知识库的存储份额）用 dependency() 挂进来，同样先过 OpsGuard。",
       "attributes": [],
       "methods": [
         [
@@ -53,7 +53,11 @@
         ],
         [
           "+",
-          "PUT /tenants/{id}  # 创建，body 是开通参数"
+          "GET /tenant-setup -> [SetupItem 的说明]"
+        ],
+        [
+          "+",
+          "PUT /tenants/{id}  # 参数 + 初始化开关 + 企业基本信息 -> {setup: [结果]}"
         ],
         [
           "+",
@@ -178,11 +182,15 @@
       "kind": "abstract",
       "name": "TenantLifecycle",
       "stereotype": "扩展点",
-      "responsibility": "宿主要实现的类，租户接入的全部逻辑都在这里。create：新租户在本系统要先准备的东西（配置、份额、默认数据），参数是运营中心开通时给本系统填的；在这个租户的上下文里执行，必须能重做（再建一次结果一样）。delete：基类实现，先调 delete_external 删数据库之外的东西（对象存储、向量、Pod），每次最多 budget 个；外部删完再按 purge_order 交给租户隔离库在 OPS 系统范围里分批删行；返回删了多少、还有没有剩。没有外部资源的系统不用覆盖 delete_external。不查租户状态：只能删已停用的租户由运营中心保证。",
+      "responsibility": "宿主要实现的类，租户接入的全部逻辑都在这里。create：新租户在本系统要先准备的东西（份额这类参数），参数是运营中心开通时给本系统填的；默认数据写成 setup_items（初始化项），由本库在 create 之后逐项执行；在这个租户的上下文里执行，必须能重做（再建一次结果一样）。delete：基类实现，先调 delete_external 删数据库之外的东西（对象存储、向量、Pod），每次最多 budget 个；外部删完再按 purge_order 交给租户隔离库在 OPS 系统范围里分批删行；返回删了多少、还有没有剩。没有外部资源的系统不用覆盖 delete_external。不查租户状态：只能删已停用的租户由运营中心保证。",
       "attributes": [
         [
           "#",
           "purge_order: tuple[type, ...]  # 抽象：本系统租户表的删除顺序"
+        ],
+        [
+          "#",
+          "setup_items: tuple[SetupItem, ...]  # 本系统的初始化项，按执行顺序；没有就空"
         ]
       ],
       "methods": [
@@ -210,16 +218,16 @@
       "kind": "class",
       "name": "各系统的 TenantLifecycle",
       "external": true,
-      "source": "Atlas、知识库、技能、MCP 网关、模型平台、记忆服务",
+      "source": "Atlas（通用助手、系统功能模型）、模型平台（默认模型）、技能（默认技能）、知识库、MCP 网关、记忆服务、TeamFlow、代码仓库",
       "methods": [
         [
           "+",
-          "create · delete_external · purge_order"
+          "create · setup_items · delete_external · purge_order"
         ]
       ],
       "at": [
-        1.6,
-        5.1
+        -2.6,
+        6.6
       ]
     },
     {
@@ -236,7 +244,7 @@
         ]
       ],
       "at": [
-        4.3,
+        7.6,
         2.4
       ],
       "source": "租户隔离库 atlas_tenancy",
@@ -256,11 +264,115 @@
         ]
       ],
       "at": [
-        4.3,
+        7.6,
         0.8
       ],
       "source": "租户隔离库 atlas_tenancy",
       "external": true
+    },
+    {
+      "id": "item",
+      "kind": "abstract",
+      "name": "SetupItem",
+      "stereotype": "扩展点",
+      "responsibility": "一个初始化项：编码（系统内唯一）、名字、一句话说明、默认开不开，以及怎么做。run 在这个租户的上下文里执行，返回做了（附一句说明，比如「Qwen4 35B-A3B」）或跳过（附原因，比如「没有可用的对话模型」）。前提不满足要返回跳过，不要抛错；暂时性的问题（依赖的服务连不上）才抛，让这一步失败、由运营中心重试。必须能重做：做到一半再来一次，补完没做完的，不建出第二份。",
+      "attributes": [
+        [
+          "+",
+          "code · name · description · default_on"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "run(ctx: SetupContext) -> SetupOutcome  # 抽象"
+        ]
+      ],
+      "at": [
+        1.6,
+        5.2
+      ],
+      "source": "（新增）setup.py SetupItem"
+    },
+    {
+      "id": "runner",
+      "kind": "class",
+      "name": "SetupRunner",
+      "stereotype": "领域服务",
+      "responsibility": "创建时执行初始化项：按宿主声明的顺序，开关关着的不做（没带开关的按 default_on）；初始化记录里做过的返回「做过」；其余调 run，做了的记进初始化记录，跳过的不记（以后补做还能再试）。一项抛错就停下、整个创建失败，前面做了的已经记下，重做时不会再做。",
+      "methods": [
+        [
+          "+",
+          "run(lifecycle, ctx, switches) -> list[SetupOutcome]"
+        ]
+      ],
+      "at": [
+        4.2,
+        4.0
+      ],
+      "source": "（新增）setup.py SetupRunner"
+    },
+    {
+      "id": "ctx",
+      "kind": "class",
+      "name": "SetupContext",
+      "stereotype": "值对象",
+      "responsibility": "初始化项执行时知道的东西：租户、企业基本信息（首个管理员的 uuid 和账号、开通了哪些应用，都来自用户中心建企业那一步）、运营人员和操作（OperatorStamp）。根部门这类组织信息不在里面：要用的系统自己问用户中心。",
+      "attributes": [
+        [
+          "+",
+          "tenant_uuid · admin_uuid · admin_account"
+        ],
+        [
+          "+",
+          "apps: list[str] · stamp: OperatorStamp"
+        ]
+      ],
+      "at": [
+        5.8,
+        4.0
+      ],
+      "source": "（新增）setup.py SetupContext"
+    },
+    {
+      "id": "outcome",
+      "kind": "class",
+      "name": "SetupOutcome",
+      "stereotype": "值对象",
+      "responsibility": "一项的结果：DONE（做了，附说明）、SKIPPED（跳过，附原因）、ALREADY（做过）。随创建的响应交回运营中心，只有项目编码、结果和一句话，不带企业的数据。",
+      "attributes": [
+        [
+          "+",
+          "item · status: DONE | SKIPPED | ALREADY · note"
+        ]
+      ],
+      "at": [
+        5.8,
+        5.8
+      ],
+      "source": "（新增）setup.py SetupOutcome"
+    },
+    {
+      "id": "ledger",
+      "kind": "class",
+      "name": "SetupLedger",
+      "stereotype": "仓储",
+      "responsibility": "初始化记录：每个租户每一项做没做、做出了什么（ref，比如通用助手的智能体 uuid）、哪次操作做的。只记做了的。存在宿主自己的库里（本库的迁移 0003），关闭租户时随宿主的表一起删。",
+      "methods": [
+        [
+          "+",
+          "done(item) -> SetupRecord | None"
+        ],
+        [
+          "+",
+          "record(item, ref, note, operation)"
+        ]
+      ],
+      "at": [
+        4.2,
+        5.8
+      ],
+      "source": "（新增）setup.py SetupLedger · 表 app_tenant_setup"
     }
   ],
   "relationships": [
@@ -308,6 +420,45 @@
       "from": "impl",
       "to": "hooks",
       "type": "extends"
+    },
+    {
+      "from": "routes",
+      "to": "runner",
+      "type": "uses",
+      "description": "创建之后执行初始化项",
+      "labelAt": 0.35
+    },
+    {
+      "from": "hooks",
+      "to": "item",
+      "type": "composition",
+      "description": "setup_items",
+      "labelAt": 0.4
+    },
+    {
+      "from": "runner",
+      "to": "ctx",
+      "type": "uses",
+      "description": "creates"
+    },
+    {
+      "from": "runner",
+      "to": "ledger",
+      "type": "uses",
+      "description": "做过没有、记下"
+    },
+    {
+      "from": "runner",
+      "to": "outcome",
+      "type": "uses",
+      "description": "creates"
+    },
+    {
+      "from": "runner",
+      "to": "item",
+      "type": "uses",
+      "description": "run",
+      "labelAt": 0.6
     }
   ],
   "capabilities": [
@@ -327,7 +478,13 @@
       "name": "创建租户",
       "entry": "PUT /ops/v1/tenants/{id}",
       "callers": "运营中心（开通租户、给新登记的系统补建）",
-      "description": "在这个租户的上下文里调宿主的 create；能重做"
+      "description": "在这个租户的上下文里调宿主的 create，再按开关执行初始化项，返回每项的结果；能重做"
+    },
+    {
+      "name": "列出初始化项",
+      "entry": "GET /ops/v1/tenant-setup",
+      "callers": "运营中心（开通、注册设置、新租户初始化页）",
+      "description": "编码、名字、说明、默认开不开；没有初始化项的系统返回空"
     },
     {
       "name": "删除租户数据",
@@ -370,8 +527,82 @@
     {
       "decision": "每次删除都有预算（条数和时长），返回还有没有剩",
       "reason": "一个租户的数据可能很多，一次请求删不完；运营中心按「还有剩」重做，和失败重试走同一条路。"
+    },
+    {
+      "decision": "初始化项写在各系统里，本库只定写法和执行",
+      "reason": "通用助手长什么样只有 Atlas 知道；把执行顺序、开关、记录、结果格式统一在本库，各系统只写「怎么做」，运营中心看到的每一项长得都一样。"
+    },
+    {
+      "decision": "前提不满足是「跳过」，不是失败",
+      "reason": "开通不能因为一项做不了（比如市场里没有默认模型）一直重试卡住；跳过附原因，企业自己的引导照样能补上。只有暂时性的问题才失败重试。"
+    },
+    {
+      "decision": "只记做了的，跳过的不记",
+      "reason": "做过的不再做，所以企业删掉了通用助手，补做也不会再建；跳过的不记，等前提满足后补做还能再试。"
     }
-  ]
+  ],
+  "tables": [
+    {
+      "name": "app_tenant_setup",
+      "description": "初始化记录：一个租户的一个初始化项做过了（只记做了的）。",
+      "at": [
+        0,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "BigInteger",
+          "description": "库内主键",
+          "key": "PK",
+          "default": "自增"
+        },
+        {
+          "name": "record_uuid",
+          "type": "UUID",
+          "description": "逻辑主键",
+          "key": "UK"
+        },
+        {
+          "name": "item",
+          "type": "String(64)",
+          "description": "初始化项编码，如 general_agent"
+        },
+        {
+          "name": "ref",
+          "type": "String(200)",
+          "description": "做出了什么，如通用助手的智能体 uuid；没有就空",
+          "nullable": true
+        },
+        {
+          "name": "note",
+          "type": "String(500)",
+          "description": "给运营人员看的一句话，如「Qwen4 35B-A3B」"
+        },
+        {
+          "name": "operation_uuid",
+          "type": "UUID",
+          "description": "运营中心哪次操作做的",
+          "nullable": true
+        },
+        {
+          "name": "done_at",
+          "type": "DateTime"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_app_tenant_setup",
+          "columns": [
+            "tenant_uuid",
+            "item"
+          ],
+          "unique": true
+        }
+      ]
+    }
+  ],
+  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键；不建外键约束。类型写 SQLAlchemy 类型；表还有 tenant_uuid（按租户自动过滤）、created_at、updated_at（UTC），下面不重复列出。表由本库的迁移链建在宿主的库里。"
 }
 </script>
 

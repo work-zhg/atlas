@@ -63,7 +63,7 @@ async def _view(keys: KeyService, client_type: str, client_code: str) -> Interna
         return InternalClientKeyOut(**base, status="pending_models")
     if key.status == "blocked":
         return InternalClientKeyOut(**base, status="blocked")
-    models = await keys.registry.by_names()
+    models = await keys.registry.catalog()
     usable = [models[m] for m in key.effective_models or [] if m in models and models[m].enabled]
     if not usable:
         return InternalClientKeyOut(**base, status="no_models")
@@ -132,6 +132,7 @@ async def delete_client_key(
 
 @router.get("/models", response_model=InternalCatalogOut)
 async def callable_models(registry: RegistryDep) -> InternalCatalogOut:
+    """本企业已登记、启用的全部模型，包括从模型市场添加的（市场模型不报上游供应商）。"""
     rows = [m for m in await registry.rows() if m.enabled]
     routes = await registry.routes([m.uuid for m in rows])
     accounts = await registry.accounts()
@@ -144,4 +145,8 @@ async def callable_models(registry: RegistryDep) -> InternalCatalogOut:
             else ""
         )
         out.append(internal_model_out(m, provider))
+    own = {m.name for m in rows}
+    for name, view in (await registry.catalog()).items():
+        if name not in own and getattr(view, "origin", "own") == "market" and view.enabled:
+            out.append(internal_model_out(view))
     return InternalCatalogOut(models=out)

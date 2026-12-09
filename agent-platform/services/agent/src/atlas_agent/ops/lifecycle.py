@@ -1,7 +1,8 @@
 """Atlas 的租户接入（c4-model/agent/code-ops.html · AtlasTenantLifecycle）：创建、删除。
 
     创建   开通时运营中心给 Atlas 填了份额（running_runs、sandboxes、storage_bytes，null = 不限）
-           就记下；一项都没填不建行，用默认份额。能重做：再记一次结果一样
+           就记下；一项都没填不建行，用默认份额。能重做：再记一次结果一样。之后由运营接口库
+           按开关执行初始化项（setup.py：通用助手、系统功能模型）
     删除   数据库之外的东西，固定顺序：① 这个租户的全部沙箱和会话 Pod ② 对象存储里这个租户的人的
            全部文件。数据库里的行由运营接口库在这之后删（设备令牌跟着 device 表一起删，就吊销了）——
            行是找到这些东西的线索
@@ -16,10 +17,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_opsapi import Rejected, TenantLifecycle
+from atlas_opsapi import Rejected, SetupItem, TenantLifecycle
 from atlas_tenancy import PurgeReport
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -93,10 +95,17 @@ class AtlasTenantLifecycle(TenantLifecycle):
 
     purge_order = ATLAS_PURGE_ORDER
 
-    def __init__(self, capacity: CapacityService, settings: Settings) -> None:
+    def __init__(
+        self,
+        capacity: CapacityService,
+        settings: Settings,
+        *,
+        setup_items: Sequence[SetupItem] = (),
+    ) -> None:
         super().__init__(get_sessionmaker(), base=m.Base)
         self._capacity = capacity
         self._settings = settings
+        self.setup_items = tuple(setup_items)
 
     # ------------------------------------------------------------------ 创建
 

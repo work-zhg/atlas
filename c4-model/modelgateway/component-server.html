@@ -153,7 +153,7 @@
       "kind": "component",
       "technology": "atlas_opsapi Router",
       "name": "租户与系统管控",
-      "description": "租户与系统管控 /ops/v1：热更新系统参数、暴露定时任务状态、汇总租户级用量；开通时创建（不用准备什么），关闭租户时清理全部表数据。不知道租户状态：停用、恢复只在用户中心。",
+      "description": "租户与系统管控 /ops/v1：热更新系统参数、暴露定时任务状态、汇总租户级用量；开通时创建（添加模型市场里默认的模型），关闭租户时清理全部表数据。不知道租户状态：停用、恢复只在用户中心。开通时让模型市场添加默认的模型。",
       "at": [
         -0.45,
         4.3
@@ -202,7 +202,7 @@
       "shape": "database",
       "technology": "PostgreSQL 16",
       "name": "平台库",
-      "description": "存租户的供应商账号、模型与线路、API Key、操作审计及按月分区的调用记录表 gw_model_call。",
+      "description": "存平台的市场模型、各租户的市场添加记录，以及租户的供应商账号、模型与线路、API Key、操作审计及按月分区的调用记录表 gw_model_call。",
       "at": [
         1.95,
         5.8
@@ -214,7 +214,7 @@
       "shape": "database",
       "technology": "Redis 7（键值 + Pub/Sub）",
       "name": "网关状态",
-      "description": "共享状态：线路冷却、账号异常、RPM 与月/5h/24h 滑动窗口费用桶、租户级配置版本与 Key 即时失效广播。",
+      "description": "共享状态：线路冷却、账号异常、RPM 与月/5h/24h 滑动窗口费用桶、租户级与市场配置版本与 Key 即时失效广播。",
       "at": [
         4.95,
         5.8
@@ -229,6 +229,17 @@
       "at": [
         6.3,
         7.15
+      ]
+    },
+    {
+      "id": "market",
+      "kind": "component",
+      "technology": "FastAPI Router + MarketService",
+      "name": "模型市场",
+      "description": "/api/v1/market 与 /ops/v1/market：平台上架给企业的模型（上游只在这里）和各企业的添加记录（引用）；开通时添加默认的；下架、停用、按企业调上限与撤回；写后递增市场或租户配置版本。",
+      "at": [
+        -0.45,
+        1.45
       ]
     }
   ],
@@ -313,7 +324,7 @@
     {
       "from": "ops",
       "to": "ops_api",
-      "description": "参数、任务与租户管控",
+      "description": "参数、任务、租户管控与模型市场",
       "technology": "JSON/HTTP（HMAC）"
     },
     {
@@ -442,6 +453,39 @@
       "description": "发起探测与余额请求",
       "technology": "HTTPS",
       "labelAt": 0.65
+    },
+    {
+      "from": "admin",
+      "to": "market",
+      "description": "从市场添加、管理添加的模型",
+      "technology": "JSON/HTTPS",
+      "labelAt": 0.5
+    },
+    {
+      "from": "market",
+      "to": "catalog",
+      "description": "名字全平台唯一",
+      "labelAt": 0.55
+    },
+    {
+      "from": "market",
+      "to": "access",
+      "description": "授权后可选时登记数据对象",
+      "labelAt": 0.45
+    },
+    {
+      "from": "market",
+      "to": "db",
+      "description": "读写 gw_market_model、gw_market_adoption",
+      "technology": "SQL/TCP",
+      "labelAt": 0.5
+    },
+    {
+      "from": "ops",
+      "to": "market",
+      "description": "上架、下架、停用、按企业调上限与撤回；开通时添加默认的",
+      "technology": "JSON/HTTP（HMAC）",
+      "labelAt": 0.45
     }
   ]
 }

@@ -31,6 +31,9 @@ _TABLES = (
     "gw_account",
     "gw_route",
     "gw_model_call",
+    "gw_market_model",
+    "gw_market_adoption",
+    "app_tenant_setup",
 )
 #: 旧列的主密钥（测试专用）：迁移到 KMS 之前的数据用它加密
 SECRET_KEY = "x3Gq2b6P0W9cJmUoq6a7mMb7aT1x0sQhYc8yFv0J3nE="

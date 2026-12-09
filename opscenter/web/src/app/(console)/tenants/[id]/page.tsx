@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * 一个租户：概况（基本信息 + 用量）、应用、份额与用量（只有数字）、操作记录（做过的操作和各系统的进度）。
+ * 一个租户：概况（基本信息 + 用量）、应用、份额与用量（只有数字）、模型市场（从市场添加了哪些）、
+ * 操作记录（做过的操作和各系统的进度，「创建」下面列出每个初始化项的结果）。
  * 停用先挡用户中心的入口再停用各系统；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
+ * 补做初始化：对已有的企业再做选中的初始化项（做过的回「以前做过」，上次跳过的再试一次）。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Dropdown, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Button, Card, Dropdown, Modal, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
@@ -24,7 +26,9 @@ import {
   errorText,
 } from "@/components/common";
 import { Icon } from "@/components/Icon";
+import { TenantMarket } from "@/components/market";
 import { QuotaModal } from "@/components/quota";
+import { type SetupItem, type SetupSelection, SetupReport, SetupSwitches, useSetupItems } from "@/components/setup";
 import { useTenantActions } from "@/components/tenantActions";
 import { UC, api, sys } from "@/lib/api";
 import { ACTION_LABEL, KIND_LABEL, dateTime } from "@/lib/format";
@@ -47,7 +51,10 @@ export default function TenantPage() {
   });
   const { data: systems } = useSystems();
   const [tab, setTab] = useState("overview");
+  const [settingUp, setSettingUp] = useState(false);
   const actions = useTenantActions(admin, acc.owner(TENANT_MODULE));
+  const setupItems = useSetupItems();
+  const market = withCapability(systems, "model_market")[0];
   const ops = q.data?.operations ?? [];
   const running = ops.find((o) => o.status === "RUNNING");
   // 详情接口不带进行中的操作摘要：从操作记录里补上，标签、菜单的「一次只做一件」都按它判断
@@ -94,6 +101,13 @@ export default function TenantPage() {
                   </Button>
                 </Tooltip>
               )}
+              {t.status === "active" && !t.is_system && (
+                <Tooltip title={admin ? (running ? "等进行中的操作做完" : undefined) : OBSERVER_TIP}>
+                  <Button icon={<Icon name="spark" size={14} />} disabled={!admin || !!running} onClick={() => setSettingUp(true)}>
+                    补做初始化
+                  </Button>
+                </Tooltip>
+              )}
               <Dropdown trigger={["click"]} placement="bottomRight" menu={actions.menu(t)}>
                 <Button aria-label="更多" icon={<Icon name="more" />} />
               </Dropdown>
@@ -135,10 +149,22 @@ export default function TenantPage() {
           },
           { key: "apps", label: "应用", children: <TenantApps tenantId={id} admin={admin && t.status !== "closed"} /> },
           { key: "quota", label: "份额与用量", children: <TenantQuotas tenantId={id} admin={t.status !== "closed"} systems={withCapability(systems, "capacity")} /> },
-          { key: "ops", label: `操作记录 ${ops.length}`, children: <Operations ops={ops} systems={systems} admin={admin} /> },
+          ...(market && t.status !== "closed"
+            ? [{ key: "market", label: "模型市场", children: <TenantMarket system={market.code} tenantId={id} admin={acc.write(market.module)} /> }]
+            : []),
+          { key: "ops", label: `操作记录 ${ops.length}`, children: <Operations ops={ops} systems={systems} admin={admin} items={setupItems.data?.items} /> },
         ]}
       />
       {actions.element}
+      {settingUp && (
+        <SetupTenant
+          tenant={t}
+          items={setupItems.data?.items ?? []}
+          unavailable={setupItems.data?.unavailable}
+          onClose={() => setSettingUp(false)}
+          onStarted={() => setTab("ops")}
+        />
+      )}
     </>
   );
 }
@@ -371,7 +397,64 @@ function QuotaCard({ system, tenantId, admin }: { system: SystemInfo; tenantId: 
   );
 }
 
-function Operations({ ops, systems, admin }: { ops: Operation[]; systems: SystemInfo[] | undefined; admin: boolean }) {
+function SetupTenant({
+  tenant,
+  items,
+  unavailable,
+  onClose,
+  onStarted,
+}: {
+  tenant: Tenant;
+  items: SetupItem[];
+  unavailable?: string[];
+  onClose: () => void;
+  onStarted: () => void;
+}) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  // 补做时默认都不勾：只做运营人员挑的
+  const [chosen, setChosen] = useState<SetupSelection>({});
+  const [busy, setBusy] = useState(false);
+  const picked: SetupSelection = Object.fromEntries(
+    Object.entries(chosen)
+      .map(([system, sw]) => [system, Object.fromEntries(Object.entries(sw).filter(([, on]) => on))] as const)
+      .filter(([, sw]) => Object.keys(sw).length > 0),
+  );
+  return (
+    <Modal
+      open
+      title={`补做初始化 · ${tenant.name}`}
+      okText="开始"
+      okButtonProps={{ disabled: !Object.keys(picked).length }}
+      confirmLoading={busy}
+      onCancel={onClose}
+      onOk={async () => {
+        setBusy(true);
+        try {
+          await api.post(`/tenants/${tenant.id}/setup`, { setup: picked });
+          message.success("已发起：进度和每一项的结果在操作记录里");
+          await qc.invalidateQueries({ queryKey: ["tenant", tenant.id] });
+          onStarted();
+          onClose();
+        } catch (e) {
+          message.error(errorText(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 14 }}
+        message="做过的项回「以前做过」，不会再做一遍；上次跳过的（比如当时没有可用的模型）这次再试。企业自己已经有的（比如已有首页默认智能体）不会被覆盖"
+      />
+      <SetupSwitches items={items.map((i) => ({ ...i, default_on: false }))} unavailable={unavailable} value={chosen} onChange={setChosen} />
+    </Modal>
+  );
+}
+
+function Operations({ ops, systems, admin, items }: { ops: Operation[]; systems: SystemInfo[] | undefined; admin: boolean; items?: SetupItem[] }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   // 默认展开最近的一次（进行中的、或刚做完的）
@@ -395,7 +478,9 @@ function Operations({ ops, systems, admin }: { ops: Operation[]; systems: System
         return (
           <div key={op.id} className="ops-op">
             <div className="ops-op-head" onClick={() => setOpen({ ...open, [op.id]: !expanded })}>
-              <Tag color={{ OPEN: "processing", SUSPEND: "warning", RESUME: "success", CLOSE: "error", BACKFILL: "default" }[op.kind]}>{KIND_LABEL[op.kind]}</Tag>
+              <Tag color={{ OPEN: "processing", SUSPEND: "warning", RESUME: "success", CLOSE: "error", BACKFILL: "default", SETUP: "purple" }[op.kind]}>
+                {KIND_LABEL[op.kind]}
+              </Tag>
               <b>
                 {op.status === "DONE"
                   ? `完成于 ${dateTime(op.finished_at)}`
@@ -442,6 +527,7 @@ function Operations({ ops, systems, admin }: { ops: Operation[]; systems: System
                             {s.last_error}
                           </div>
                         )}
+                        {s.action === "CREATE" && <SetupReport result={s.result} items={items?.filter((i) => i.system === s.system)} />}
                         {s.result?.deleted !== undefined && (
                           <div className="ops-sub" style={{ marginTop: 3 }}>
                             删了{" "}

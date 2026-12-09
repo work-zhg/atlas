@@ -9,6 +9,8 @@ c4-model/infra-platform/code-appconfig.html。
     capacity.default_running_runs       没单独定份额的租户：同时运行的 run（0 = 不限）
     capacity.default_sandboxes          同上：同时存在的沙箱和会话 Pod（0 = 不限）
     capacity.default_storage_mb         同上：工作空间存储（MB，0 = 不限）
+    setup.general_agent                 新租户初始化建通用助手用的配置（JSON，空 = 内置那份；
+                                        经 /ops/v1/tenant-setup/general-agent 改，ops/setup.py）
   租户设置（每个租户一份，租户管理员改；没改过的用系统值）
     tenant.default_agent                首页输入框默认用的智能体（空 = 没有默认）
     capacity.runs_per_person            每人同时运行的 run（0 = 不限）
@@ -69,6 +71,7 @@ class RuntimeKeys:
     browser_cli_image: ConfigKey[str]
     browser_skill: ConfigKey[str]
     browser_computer_use_skill: ConfigKey[str]
+    general_agent: ConfigKey[str]
 
     @classmethod
     def of(cls, settings: Settings) -> RuntimeKeys:
@@ -187,6 +190,16 @@ class RuntimeKeys:
                     "本机 CLI 智能体用电脑上装的，不看这一项"
                 ),
             ),
+            # ★ 嵌套结构应用配置库存不了：存成 JSON 文本，读写经 ops/setup.py 的 TemplateStore 校验
+            general_agent=ConfigKey(
+                "setup.general_agent",
+                str,
+                default="",
+                description=(
+                    "新租户初始化（和租户设置里的一键创建）建通用助手用的配置，JSON；"
+                    "空 = 内置那份。请在运营中心「系统 › 新租户初始化」里改"
+                ),
+            ),
         )
 
     def all(self) -> list[ConfigKey[Any]]:
@@ -207,6 +220,7 @@ class RuntimeKeys:
             self.browser_cli_image,
             self.browser_skill,
             self.browser_computer_use_skill,
+            self.general_agent,
         ]
 
 

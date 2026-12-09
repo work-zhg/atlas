@@ -4,6 +4,7 @@
 系统参数（应用配置库 · SYSTEM）和系统任务（定时任务库）两组接口。这里只接上 Atlas 特有的：
 
     lifecycle.py    创建时记份额；删除时数据库之外还要删什么（沙箱、文件）
+    setup.py        新租户初始化：通用助手、系统功能模型；通用助手的配置
     capacity.py     容量契约：总容量、各租户的份额和用量
     runtime_env.py  运行环境契约：沙箱模板
 
@@ -20,6 +21,7 @@ from fastapi import APIRouter, FastAPI
 
 from ..instance import instance_id
 from . import capacity, runtime_env
+from . import setup as tenant_setup
 from .lifecycle import AtlasTenantLifecycle
 
 if TYPE_CHECKING:
@@ -29,13 +31,24 @@ __all__ = ["mount_ops"]
 
 
 def mount_ops(app: FastAPI, settings: Settings) -> None:
-    """建 OpsGuard 放到 app.state，挂上 /ops/v1。要在 capacity、runtime_config、jobs 都放上
+    """建 OpsGuard 放到 app.state，挂上 /ops/v1。要在 uc、capacity、runtime_config、jobs 都放上
     app.state 之后调。"""
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
+    runtime = app.state.runtime_config
+    store = tenant_setup.TemplateStore(runtime.config, runtime.keys.general_agent)
+    chooser = tenant_setup.ModelChooser(settings)
+    # 租户设置里的一键创建也用它（api/v1/tenant_settings.py）
+    app.state.general_agent_seeder = seeder = tenant_setup.GeneralAgentSeeder(
+        settings, app.state.uc, runtime, store
+    )
+    setup_items = (
+        tenant_setup.GeneralAgentItem(seeder, chooser),
+        tenant_setup.ServiceModelItem(settings, chooser, store),
+    )
     ops = OpsRoutes(
         guard,
-        AtlasTenantLifecycle(app.state.capacity, settings),
+        AtlasTenantLifecycle(app.state.capacity, settings, setup_items=setup_items),
         config=app.state.runtime_config.config,
         jobs=app.state.jobs,
         instance=instance_id(),  # 和 run 租约的 owner 一致
@@ -44,4 +57,5 @@ def mount_ops(app: FastAPI, settings: Settings) -> None:
     own = APIRouter(prefix=PREFIX)
     own.include_router(capacity.router)
     own.include_router(runtime_env.router)
+    own.include_router(tenant_setup.router)
     app.include_router(own)

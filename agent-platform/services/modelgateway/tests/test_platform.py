@@ -293,13 +293,13 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
         params={"client_type": "Agent", "client_code": "agent-1"},
     )
     assert r.json()["key"] == secret
-    # Service：等管理员分配
+    # Service 也默认带公有对话模型（新企业初始化配系统功能模型）
     r = await client.post(
         "/internal/client-keys",
         headers=as_app(),
         json={"client_type": "Service", "client_code": "session-title"},
     )
-    assert r.json()["status"] == "pending_models"
+    assert r.json()["status"] == "active" and [m["name"] for m in r.json()["models"]] == ["m1"]
     # 别的应用不能操作；缺租户 401
     assert (
         await client.post(

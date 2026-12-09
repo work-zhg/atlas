@@ -79,6 +79,10 @@ class PlatformModel:
     max_output_tokens: int | None = None
     #: 登记时标注能看图（图片输入）：开了浏览器的智能体据此给不给 computer use
     supports_vision: bool = False
+    #: chat 对话模型 / embedding 等
+    kind: str = "chat"
+    #: public 全员可选 / private 授权后可选：替企业挑默认模型（新租户初始化）时只挑全员可选的
+    visibility: str = "private"
 
     @classmethod
     def parse(cls, raw: Mapping[str, Any]) -> PlatformModel:
@@ -89,6 +93,8 @@ class PlatformModel:
             max_input_tokens=raw.get("max_input_tokens"),
             max_output_tokens=raw.get("max_output_tokens"),
             supports_vision=bool(raw.get("supports_vision", False)),
+            kind=str(raw.get("kind") or "chat"),
+            visibility=str(raw.get("visibility") or "private"),
         )
 
 

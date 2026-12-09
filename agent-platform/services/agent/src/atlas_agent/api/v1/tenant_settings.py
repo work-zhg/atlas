@@ -1,6 +1,8 @@
 """租户设置（c4-model/agent/code-tenant-settings.html · TenantSettingsRoutes）。
 
     GET   /v1/tenant-settings                       本租户的默认智能体、每人上限，只读的份额和用量
+    POST  /v1/tenant-settings/general-agent         一键创建通用助手（和开通初始化同一份配置、
+                                                    同一个建法：ops/setup.py · GeneralAgentSeeder）
     *     /v1/tenant-settings/configs[/{key}…]      应用配置库的租户设置（scope=TENANT）：列出、
                                                     改值、历史、回滚。看要登录，改要 settings:manage
 
@@ -20,8 +22,9 @@ from uuid import UUID
 from atlas_appconfig import AppConfig, ConfigRoutes, ConfigScope
 from atlas_tenancy import TenantScope
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from ...auth.authz import require
 from ...auth.dependency import current_principal
 from ...auth.principal import Principal
 from ...capacity import CapacityService
@@ -96,6 +99,39 @@ async def view(
             storage_bytes=usage.storage_bytes,
         ),
         can_manage=principal.has(SETTINGS_MANAGE),
+    )
+
+
+class GeneralAgentIn(BaseModel):
+    #: 管理员在弹窗里选的模型（标识 general 的智能体已经有了就不用它）
+    model: str = Field(min_length=1, max_length=200)
+
+
+class GeneralAgentOut(BaseModel):
+    agent_id: UUID
+    name: str
+    created: bool
+    shared_to_all: bool
+    made_default: bool
+    #: 智能体的模型 Key 里已有这个模型；否则要模型管理员分配
+    model_ready: bool
+
+
+@router.post("/general-agent", response_model=GeneralAgentOut)
+async def seed_general_agent(
+    body: GeneralAgentIn,
+    request: Request,
+    principal: Annotated[Principal, Depends(require(SETTINGS_MANAGE))],
+) -> GeneralAgentOut:
+    """建好、启用、共享给全公司「可使用」；企业还没有首页默认就设为默认。归点按钮的管理员。"""
+    r = await request.app.state.general_agent_seeder.seed(principal.uid, body.model)
+    return GeneralAgentOut(
+        agent_id=r.agent_id,
+        name=r.name,
+        created=r.created,
+        shared_to_all=r.shared_to_all,
+        made_default=r.made_default,
+        model_ready=r.model_ready,
     )
 
 

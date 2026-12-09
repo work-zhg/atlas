@@ -95,8 +95,8 @@ class GatewaySettings(BaseSettings):
     record_queue_max: int = 20_000
 
     #: 新建客户端 Key 时默认分配全部公有对话模型（那一刻的快照）的客户端类型；
-    #: 不在里面的「等管理员分配」
-    client_key_default_public: list[str] = Field(default_factory=lambda: ["Agent"])
+    #: 不在里面的「等管理员分配」。Service：新企业初始化配系统功能模型时要马上能用
+    client_key_default_public: list[str] = Field(default_factory=lambda: ["Agent", "Service"])
 
     # ── 定时任务（管理平台） ────────────────────────────────────────────
     #: 多久检查一次异常账号、查一次余额；0 = 不起（测试、命令行）

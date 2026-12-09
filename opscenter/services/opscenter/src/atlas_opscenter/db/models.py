@@ -106,7 +106,7 @@ class TenantOperation(Base):
     tenant_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     #: 企业代码快照：租户删了以后记录里还看得懂
     tenant_code: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: OPEN | SUSPEND | RESUME | CLOSE | BACKFILL
+    #: OPEN | SUSPEND | RESUME | CLOSE | BACKFILL | SETUP（补做初始化）
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     #: RUNNING | DONE | VOID（作废：自助注册的第一步确认用户中心没建成）
     status: Mapped[str] = mapped_column(String(16), default="RUNNING", nullable=False)
@@ -115,7 +115,8 @@ class TenantOperation(Base):
         String(16), default="OPERATOR", server_default="OPERATOR", nullable=False
     )
     reason: Mapped[str | None] = mapped_column(String(200))
-    #: 步骤要用的参数（开通：建租户的请求、各系统的创建参数；补建：哪个系统）。不含任何密码
+    #: 步骤要用的参数（开通：建租户的请求、各系统的创建参数、初始化开关；补建：哪个系统；
+    #: 补做初始化：初始化开关、企业基本信息）。不含任何密码
     params: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
     requested_by: Mapped[UUID | None] = mapped_column(UUIDType)
     requested_by_name: Mapped[str | None] = mapped_column(String(32))
@@ -127,7 +128,9 @@ class TenantOperation(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     __table_args__ = (
-        CheckConstraint("kind IN ('OPEN','SUSPEND','RESUME','CLOSE','BACKFILL')", name="kind_enum"),
+        CheckConstraint(
+            "kind IN ('OPEN','SUSPEND','RESUME','CLOSE','BACKFILL','SETUP')", name="kind_enum"
+        ),
         CheckConstraint("status IN ('RUNNING','DONE','VOID')", name="status_enum"),
         CheckConstraint("initiator IN ('OPERATOR','SIGNUP')", name="initiator_enum"),
         Index(

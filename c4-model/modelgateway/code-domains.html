@@ -33,7 +33,7 @@
   "description": "目标模型：按业务功能垂直划分五个领域（每个领域内聚自身的 HTTP 路由与应用服务，不再按调用方拆「管理接口 / 内部接口」），辅以跨领域基础设施与两个只读共享包。",
   "component": "管理平台",
   "package": "atlas_modelgateway（管理平台 · 领域总览）",
-  "overview": "管理平台按业务功能垂直划分为五个领域：供应商账号（api/accounts · AccountService）管理上游凭据与连通性/余额探测；模型与线路（api/models · ModelRegistry）管理对外模型名、能力承诺、价格、多账号线路与统一模型目录查询；授权（api/grants · PrincipalGuard · UCPermissions · SubjectsCache）统一鉴别入站调用主体（员工、管理员、受信任应用）并对接用户中心管理私有模型数据权限；API Key（api/keys · KeyService）统一管理个人 Key 与客户端 Key 的生命周期并预计算有效模型列表 effective_models；调用记录查询（api/calls · CallLog）提供调用明细与账单聚合。\n\n所有配置变更在同一事务内记录操作审计（AuditLog）并打标 ConfigNotifier，事务提交后按租户或 Key 递增版本号、经 Redis Pub/Sub 广播被淘汰的 Key 摘要。控制面与数据面仅通过只读共享包（provider 与 shared）共享规则与协议，严禁反向导入 gateway。",
+  "overview": "管理平台按业务功能垂直划分为六个领域：供应商账号（api/accounts · AccountService）管理上游凭据与连通性/余额探测；模型与线路（api/models · ModelRegistry）管理对外模型名、能力承诺、价格、多账号线路与统一模型目录查询；授权（api/grants · PrincipalGuard · UCPermissions · SubjectsCache）统一鉴别入站调用主体（员工、管理员、受信任应用）并对接用户中心管理私有模型数据权限；API Key（api/keys · KeyService）统一管理个人 Key 与客户端 Key 的生命周期并预计算有效模型列表 effective_models；调用记录查询（api/calls · CallLog）提供调用明细与账单聚合；模型市场（api/market · MarketService，code-market.html）管平台上架给企业的模型和各企业的添加记录：上游只在市场模型上，企业添加的是引用。\n\n所有配置变更在同一事务内记录操作审计（AuditLog）并打标 ConfigNotifier，事务提交后按租户或 Key 递增版本号、经 Redis Pub/Sub 广播被淘汰的 Key 摘要。控制面与数据面仅通过只读共享包（provider 与 shared）共享规则与协议，严禁反向导入 gateway。",
   "elements": [
     {
       "id": "keys",
@@ -270,6 +270,24 @@
           "spec(provider) · dialect(provider) · providers()"
         ]
       ]
+    },
+    {
+      "id": "market",
+      "kind": "class",
+      "name": "MarketRouter · MarketService",
+      "stereotype": "应用服务",
+      "source": "无：新增",
+      "at": [
+        6.3,
+        0.25
+      ],
+      "responsibility": "模型市场：平台上架给企业的模型（平台级，不带租户）和各企业的添加记录；名字全平台唯一，按企业的默认上限在模型上、覆盖值在添加记录上。写操作同样经 ConfigNotifier 标记版本（市场模型变了标记市场版本，添加记录变了标记租户版本）、记 AuditLog。",
+      "methods": [
+        [
+          "+",
+          "list_for_tenant · adopt · remove · revise · delist · disable · offer · revoke"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -363,6 +381,26 @@
       "to": "shared",
       "type": "uses",
       "description": "VersionWatch.bump"
+    },
+    {
+      "from": "reg",
+      "to": "market",
+      "type": "uses",
+      "description": "查重名、本企业添加的市场模型",
+      "labelAt": 0.6
+    },
+    {
+      "from": "market",
+      "to": "keys",
+      "type": "uses",
+      "description": "移除、撤回后重算 Key"
+    },
+    {
+      "from": "market",
+      "to": "access",
+      "type": "uses",
+      "description": "主体鉴权、同步数据对象",
+      "labelAt": 0.3
     }
   ],
   "capabilities": [
@@ -389,6 +427,12 @@
       "entry": "/api/v1/calls · CallLog",
       "callers": "模型管理员、员工",
       "description": "基于分区表 gw_model_call 查询调用耗时、切换轨迹、四项 token 与多维费用汇总"
+    },
+    {
+      "name": "模型市场",
+      "entry": "/api/v1/market* · /ops/v1/market* → MarketService",
+      "callers": "模型管理员、运营中心、租户与系统管控（开通时）",
+      "description": "企业从市场添加平台提供的模型；运营人员上架、下架、停用、提供给已有企业、按企业调上限和撤回；见 code-market.html"
     }
   ],
   "decisions": [
@@ -407,6 +451,10 @@
     {
       "decision": "effective_models 在控制面预计算落库 + 按租户隔离版本与零窗口驱逐",
       "reason": "网关热路径不调用户中心；单租户改配置只递增本租户版本键，Key 停用或授权撤回经 Pub/Sub 立即踢出网关缓存。"
+    },
+    {
+      "decision": "模型市场单独成一个领域，市场模型是平台级数据",
+      "reason": "市场模型不属于任何租户、上游只有平台知道；企业侧只存添加记录（引用）。和「模型与线路」分开，企业自己登记的模型和平台提供的各管各的，只在「名字全平台唯一」和「可调用模型」两处相交。"
     }
   ]
 }

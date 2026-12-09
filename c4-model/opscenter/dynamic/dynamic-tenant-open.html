@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：运营中心 - 开通租户",
-  "description": "目标模型。运营人员开通一个新租户：第一步在用户中心建租户和首个管理员（接口里同步跑，好当场交出临时密码）；之后后台按登记逐个调各系统的创建，知识库超时一次，退避后再建一次。技能、MCP 网关、模型平台、记忆服务和知识库一样，图中省略。整体设计见 ../design-tenant-isolation.html；运营人员怎么登录、按模块授权见 ../design-opscenter.html",
+  "description": "目标模型。运营人员开通一个新租户：第一步在用户中心建租户和首个管理员（接口里同步跑，好当场交出临时密码）；之后后台按依赖顺序逐个调各系统的创建（带上初始化开关，各系统准备默认模型、通用助手等，见 dynamic-tenant-setup.html），知识库超时一次，退避后再建一次。技能、MCP 网关、模型平台、记忆服务和知识库一样，图中省略。整体设计见 ../design-tenant-isolation.html；运营人员怎么登录、按模块授权见 ../design-opscenter.html",
   "boundaries": [
     {
       "id": "ops",
@@ -137,7 +137,7 @@
             "X-Uid: <小周>、X-Tenant-Id: <系统租户>"
           ]
         ],
-        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\"account\": \"admin\", \"name\": \"王五\", \"email\": \"wangwu@xinghe.example\"},\n  \"max_users\": 200,\n  \"expires_at\": \"2027-11-30T00:00:00Z\",\n  \"apps\": [\n    \"atlas\",\n    \"skill\",\n    \"mcp-gateway\",\n    \"model-gateway\"\n  ],\n  \"params\": {\n    \"atlas\": {\n      \"running_runs\": 20,\n      \"sandboxes\": 30,\n      \"storage_bytes\": 214748364800\n    },\n    \"knowledge\": {\n      \"storage_bytes\": 107374182400\n    },\n    \"skill\": {\n      \"install_default_skills\": true\n    }\n  }\n}"
+        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\n    \"account\": \"admin\",\n    \"name\": \"王五\",\n    \"email\": \"wangwu@xinghe.example\"\n  },\n  \"max_users\": 200,\n  \"expires_at\": \"2027-11-30T00:00:00Z\",\n  \"apps\": [\n    \"atlas\",\n    \"skill\",\n    \"mcp-gateway\",\n    \"model-gateway\"\n  ],\n  \"params\": {\n    \"atlas\": {\n      \"running_runs\": 20,\n      \"sandboxes\": 30,\n      \"storage_bytes\": 214748364800\n    },\n    \"knowledge\": {\n      \"storage_bytes\": 107374182400\n    }\n  },\n  \"setup\": {\n    \"modelgateway\": {\n      \"default_models\": true\n    },\n    \"skill\": {\n      \"default_skills\": true\n    },\n    \"atlas\": {\n      \"general_agent\": true,\n      \"service_models\": true\n    }\n  }\n}"
       }
     },
     {
@@ -153,7 +153,7 @@
       "to": "tenants",
       "description": "生成租户 uuid，按「开通」排步骤",
       "details": {
-        "note": "OperationPlanner：① 用户中心建租户（含根部门、首个管理员、开通的应用）② Atlas 创建 ③ 知识库创建 ④ 技能 … ⑦ 记忆服务创建。「各系统」= 系统登记里声明了租户生命周期的，按登记顺序；每一步带上开通时给这个系统填的参数。租户 uuid 由运营中心先生成，用户中心按它幂等建。"
+        "note": "OperationPlanner：① 用户中心建租户（含根部门、首个管理员、开通的应用）② 之后各系统创建，先后按系统登记里的依赖排（Atlas 依赖模型平台，排在它后面），没有依赖关系的按登记顺序。每一步带上开通时给这个系统填的参数和初始化开关（开通单里每一项都写明）。租户 uuid 由运营中心先生成，用户中心按它幂等建。"
       }
     },
     {
@@ -316,7 +316,7 @@
       "description": "④–⑦ 其余系统也创建完，操作结束",
       "technology": "SQL/TCP",
       "details": {
-        "note": "其余系统同样各建各的，如技能按开通参数装默认技能；没有要准备的系统，创建什么都不做。"
+        "note": "其余系统同样各建各的，并按开关做自己的初始化项（模型平台的默认模型、技能的默认技能、Atlas 的通用助手……），每一项的结果存进这一步的结果；没有要准备的系统，创建什么都不做。"
       }
     },
     {

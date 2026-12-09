@@ -121,6 +121,9 @@ class FakeSystem:
     created: dict[str, dict[str, Any]] = field(default_factory=dict)
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
     idempotency: list[str | None] = field(default_factory=list)
+    #: 初始化项：[{code, name, default_on}]；做过的记在 setup_done（{租户: {项}}）
+    setup_items: list[dict[str, Any]] = field(default_factory=list)
+    setup_done: dict[str, set[str]] = field(default_factory=dict)
 
     def app(self) -> FastAPI:
         app = FastAPI()
@@ -142,8 +145,23 @@ class FakeSystem:
         @app.put("/ops/v1/tenants/{tenant}")
         async def create(tenant: UUID, request: Request) -> dict[str, Any]:
             await _called("create", tenant, request)
-            self.created[str(tenant)] = await request.json()
-            return {"tenant_uuid": str(tenant)}
+            body = await request.json()
+            self.created[str(tenant)] = body
+            switches = body.get("setup") or {}
+            done = self.setup_done.setdefault(str(tenant), set())
+            outcomes = []
+            for item in self.setup_items:
+                if not switches.get(item["code"], item.get("default_on", True)):
+                    continue
+                status = "ALREADY" if item["code"] in done else "DONE"
+                done.add(item["code"])
+                outcomes.append({"item": item["code"], "status": status, "note": "好了"})
+            return {"tenant_uuid": str(tenant), "setup": outcomes}
+
+        @app.get("/ops/v1/tenant-setup")
+        async def setup_items(request: Request) -> list[dict[str, Any]]:
+            await guard.verify(request)
+            return [{"description": "", **i} for i in self.setup_items]
 
         @app.delete("/ops/v1/tenants/{tenant}")
         async def delete(tenant: UUID, request: Request) -> dict[str, Any]:

@@ -65,7 +65,8 @@ from ..calls import CallFilter
 from ..db.models import GwAccount, GwApiKey, GwModel, GwRoute
 from ..errors import Forbidden, Invalid, NotFound
 from ..keys import KeyLimits, KeyService
-from ..perms import Grant
+from ..market import MarketService
+from ..perms import Grant, Permissions
 from ..registry import ModelInput, ModelRegistry, RouteInput
 from ..shared.kernel import ModelCaps, ModelKind, Price, ThinkingSupport
 from .deps import (
@@ -104,7 +105,16 @@ from .schemas import (
     ProbeStepOut,
     ProviderOut,
 )
-from .views import account_out, call_out, caps_io, grant_out, key_out, model_out, provider_out
+from .views import (
+    account_out,
+    call_out,
+    caps_io,
+    grant_out,
+    key_out,
+    market_model_out,
+    model_out,
+    provider_out,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["admin"])
 
@@ -359,8 +369,11 @@ async def list_models(
     operator: OperatorDep, registry: RegistryDep, keys: KeysDep, perms: PermsDep, health: HealthDep
 ) -> list[ModelOut]:
     rows = await registry.rows()
+    # 从模型市场添加的：和本企业登记的放在同一张表里（来源标「模型市场」）
+    market = await MarketService(registry.session).views()
     if operator.can_manage:
-        return await _models_out(registry, keys, health, rows, perms=perms)
+        own = await _models_out(registry, keys, health, rows, perms=perms)
+        return own + await _market_out(market, keys, perms)
     # 普通用户：能选进自己 Key 的（公有 + 授权给自己或所在部门的私有），停用的不显示
     usable = await keys.subjects.usable(operator.auth_uid)
     out = []
@@ -377,7 +390,28 @@ async def list_models(
                 access="public" if m.visibility == "public" else "granted",
             )
             out.append(view)
+    for v in market:
+        if v.enabled and (v.visibility == "public" or usable.allows(v.name)):
+            out.append(
+                market_model_out(v, access="public" if v.visibility == "public" else "granted")
+            )
     return out
+
+
+async def _market_out(views: list[Any], keys: KeyService, perms: Permissions) -> list[ModelOut]:
+    holders: dict[str, int] = {}
+    for k in await keys.search():
+        for name in k.models or []:
+            holders[name] = holders.get(name, 0) + 1
+    private = [v for v in views if v.visibility == "private"]
+    acls = await asyncio.gather(*(perms.acl(v.name) for v in private))
+    grants = {
+        v.name: [grant_out(a) for a in acl if str(a.get("permission")) == "READ"]
+        for v, acl in zip(private, acls, strict=True)
+    }
+    return [
+        market_model_out(v, grants=grants.get(v.name), keys=holders.get(v.name, 0)) for v in views
+    ]
 
 
 @router.get("/models/caps-suggest", response_model=CapsSuggestOut)
@@ -486,11 +520,19 @@ async def delete_model(
     return {"deleted": name, "keys_updated": len(affected)}
 
 
+async def _grantable(model_id: UUID, registry: ModelRegistry) -> Any:
+    """授权按模型名：本企业登记的，或从模型市场添加的（列表里的 id 是市场模型的）。"""
+    for view in await MarketService(registry.session).views():
+        if view.uuid == model_id:
+            return view
+    return await registry.get(model_id)
+
+
 @router.get("/models/{model_id}/grants", response_model=list[GrantOut])
 async def list_grants(
     model_id: UUID, _: ManagerDep, registry: RegistryDep, perms: PermsDep
 ) -> list[GrantOut]:
-    row = await registry.get(model_id)
+    row = await _grantable(model_id, registry)
     return [grant_out(a) for a in await perms.acl(row.name)]
 
 
@@ -503,7 +545,7 @@ async def add_grants(
     perms: PermsDep,
     keys: KeysDep,
 ) -> list[GrantOut]:
-    row = await registry.get(model_id)
+    row = await _grantable(model_id, registry)
     if row.visibility != "private":
         raise Invalid("公有模型不需要授权")
     if body:
@@ -522,7 +564,7 @@ async def revoke_grant(
     perms: PermsDep,
     keys: KeysDep,
 ) -> dict[str, Any]:
-    row = await registry.get(model_id)
+    row = await _grantable(model_id, registry)
     await perms.revoke(acl_id, operator.uid)
     keys.subjects.forget()
     changed = await keys.refresh_many(await keys.containing(row.name), fresh=True)
@@ -533,7 +575,7 @@ async def revoke_grant(
 async def holders(
     model_id: UUID, _: ManagerDep, registry: RegistryDep, perms: PermsDep
 ) -> list[dict[str, Any]]:
-    row = await registry.get(model_id)
+    row = await _grantable(model_id, registry)
     return await perms.holders(row.name)
 
 
@@ -563,7 +605,7 @@ def _limits(body: KeyIn | KeyUpdate, current: GwApiKey | None = None) -> KeyLimi
 async def _keys_out(
     keys: KeyService, calls: CallsDep, rows: list[GwApiKey], *, secret: str | None = None
 ) -> list[KeyOut]:
-    models = await keys.registry.by_names()
+    models = await keys.registry.catalog()
     month = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     ids = [k.uuid for k in rows]
     spent = await calls.spent(ids, since=month)
