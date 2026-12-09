@@ -464,3 +464,41 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
         assert len(installs) == 1 and len(provisioned) == 1
     finally:
         override_skill_directory(None)
+
+
+@pytest.mark.usefixtures("models")
+async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general_agent(
+    client: httpx.AsyncClient, tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """企业没开通 MCP 网关：网关明确拒绝（403）→ MCP 服务这一项跳过、通用助手不带 MCP 工具，
+    开通照常做完，不一直重试。"""
+    from atlas_agent.config import get_settings
+    from atlas_agent.ops import setup as setup_module
+    from atlas_agent.providers.mcp import GatewayRejected
+
+    monkeypatch.setattr(get_settings(), "mcp_gateway_url", "http://mcpgw", raising=False)
+
+    async def rejected(*_args: Any, **_kw: Any) -> Any:
+        raise GatewayRejected("这个企业没有开通 MCP 网关")
+
+    monkeypatch.setattr(setup_module, "provision_service", rejected)
+    monkeypatch.setattr(setup_module, "make_mcp_catalog", rejected)
+    r = await ops_call(client, "PUT", MCP, {"services": [_search_service()]})
+    assert r.status_code == 200
+    base = (await ops_call(client, "GET", TEMPLATE)).json()["template"]
+    mine = {**base, "mcp_tools": ["mcp:serpapi:google_search"]}
+    assert (await ops_call(client, "PUT", TEMPLATE, {"template": mine})).status_code == 200
+
+    opening = _open(uuid4(), {"skills": False})
+    r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", opening)
+    assert r.status_code == 200, r.text
+    got = _by_item(r.json())
+    assert got["mcp_services"] == {
+        "item": "mcp_services",
+        "status": "SKIPPED",
+        "note": "都没登记上：serpapi（这个企业没有开通 MCP 网关）",
+    }
+    assert got["general_agent"]["status"] == "DONE"
+    assert got["general_agent"]["note"] == (
+        f"{QWEN}；没带上：MCP 工具 mcp:serpapi:google_search（这个企业没有开通 MCP 网关）"
+    )

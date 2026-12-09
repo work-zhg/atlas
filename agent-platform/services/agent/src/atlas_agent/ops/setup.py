@@ -490,11 +490,16 @@ class GeneralAgentSeeder:
             skills = have
         tools = template.mcp_tools
         if tools:
-            public = (
-                (await make_mcp_catalog(self._settings, shared_redis())).public_access()
-                if self._settings.mcp_gateway_url
-                else {}
-            )
+            try:
+                public = (
+                    (await make_mcp_catalog(self._settings, shared_redis())).public_access()
+                    if self._settings.mcp_gateway_url
+                    else {}
+                )
+            except GatewayRejected as exc:  # 比如企业没开通 MCP 网关：不带，不让开通一直重试
+                public = {}
+                dropped += [f"MCP 工具 {t}（{exc}）" for t in tools]
+                tools = []
             usable = []
             for t in tools:
                 found = parse_tool_id(t)

@@ -76,8 +76,12 @@ class GatewayUnavailable(CapabilityUnavailable):
     system_fault = True
 
 
-class GatewayRejected(Exception):
-    """网关拒绝了请求的内容（4xx，比如登记文件不对、名字不合规）：重试也没用，要改配置。"""
+class GatewayRejected(GatewayUnavailable):
+    """网关明确拒绝了（4xx：登记文件不对、企业没开通 MCP 网关……）：重试也没用。
+
+    ★ 是 GatewayUnavailable 的子类：运行时各处照旧当「MCP 这一轮用不了」处理；开通初始化单独认它，
+      记成跳过，不让开通一直重试。
+    """
 
 
 @dataclass(frozen=True)
@@ -158,7 +162,7 @@ class GatewayClient:
         return r.json()
 
     async def metadata(self) -> list[dict[str, Any]]:
-        return list((await self._request("GET", "/internal/metadata"))["services"])
+        return list((await self._request("GET", "/internal/metadata", rejected=True))["services"])
 
     async def provision(self, spec: Mapping[str, Any], owner: UUID | str) -> bool:
         """替当前租户登记一个服务（登记文件的格式）。→ 这次新登记的（False = 已有，没改它）。"""

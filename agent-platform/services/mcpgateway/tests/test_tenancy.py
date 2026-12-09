@@ -130,3 +130,24 @@ async def test_delete_removes_only_this_tenants_data(
     assert r.json()["deleted"]["mcp_service"] == 1 and r.json()["deleted"]["mcp_api_key"] == 1
     listed = (await client.get("/api/v1/services", headers=theirs)).json()
     assert [s["name"] for s in listed] == ["crm"], "别的租户的不动"
+
+
+async def test_a_tenant_without_the_mcp_app_is_forbidden_not_unavailable() -> None:
+    """企业没开通 MCP 网关，用户中心回 APP_NOT_ENABLED：是明确的回答（403），不是「用户中心不可用」
+    （503 会让开通新租户的 Atlas 一直重试）。"""
+    from uuid import uuid4
+
+    import httpx
+    from atlas_mcpgateway.access.usercenter import UserCenterGateway
+    from atlas_mcpgateway.errors import Forbidden
+
+    def handle(_: httpx.Request) -> httpx.Response:
+        body = {"code": "APP_NOT_ENABLED", "message": "该租户未开通此应用", "details": {}}
+        return httpx.Response(403, json=body)
+
+    uc = UserCenterGateway("http://uc", transport=httpx.MockTransport(handle))
+    try:
+        with pytest.raises(Forbidden, match="没有开通 MCP 网关"):
+            await uc.authz(str(uuid4()), uuid4())
+    finally:
+        await uc.aclose()

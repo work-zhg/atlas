@@ -208,6 +208,9 @@ class UserCenterGateway:
             raise Forbidden(message, code=code)
         if code == "LAST_DATA_OWNER":
             raise Conflict(message, code=code)
+        if code == "APP_NOT_ENABLED":
+            # 这个企业没开通 MCP 网关：是明确的回答，不是用户中心不可用（不重试、不用旧缓存）
+            raise Forbidden("这个企业没有开通 MCP 网关", code=code)
         if r.status_code in not_found:
             raise NotFound(message, code=code or "NOT_FOUND")
         if r.status_code < 500 and r.status_code not in (401, 403):
