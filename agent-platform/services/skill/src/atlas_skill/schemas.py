@@ -17,8 +17,11 @@ from pydantic import AliasChoices, BaseModel, Field
 __all__ = [
     "SKILL_SLUG_PATTERN",
     "AuditOut",
+    "MarketInstallIn",
+    "MarketInstallReport",
     "MarketInstalled",
     "MarketSkillOut",
+    "MarketSkipped",
     "MarketVersionOut",
     "ReviewDecisionIn",
     "RevokedSkill",
@@ -180,7 +183,6 @@ class MarketVersionOut(BaseModel):
 
 class MarketSkillOut(BaseModel):
     slug: str
-    install_by_default: bool
     latest: int | None = None
     description: str | None = None
     versions: list[MarketVersionOut] = Field(default_factory=list)
@@ -193,3 +195,21 @@ class MarketInstalled(BaseModel):
     version: int
     #: 这次拷进来的；False = 本租户早就装过这个版本
     copied: bool
+
+
+class MarketSkipped(BaseModel):
+    #: 清单里写的（slug 或 slug@版本）
+    ref: str
+    reason: str
+
+
+class MarketInstallReport(BaseModel):
+    """按清单装的结果：装上的（含早就装过的）、装不上的和原因。"""
+
+    installed: list[MarketInstalled] = Field(default_factory=list)
+    skipped: list[MarketSkipped] = Field(default_factory=list)
+
+
+class MarketInstallIn(BaseModel):
+    #: slug 或 slug@版本
+    skills: list[str] = Field(min_length=1, max_length=64)

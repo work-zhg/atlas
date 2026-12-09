@@ -2,10 +2,11 @@
 
 /**
  * 技能市场：产品自带的技能（浏览器、computer use……）发布在这里，不属于任何企业。企业从市场拷贝；
- * 标成「默认安装」的，开通租户时自动装进去。下架只影响以后的安装，已经装进企业的是企业自己的。
+ * 新开通的企业装哪些在「系统 › 新租户初始化」里配（Atlas 的配置）。下架只影响以后的安装，已经装进企业的
+ * 是企业自己的。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Checkbox, Empty, Input, Modal, Switch, Table, Tag, Tooltip, Upload } from "antd";
+import { Alert, App, Button, Empty, Input, Modal, Table, Tag, Tooltip, Upload } from "antd";
 import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, PageHead, SquareIcon, colorOf, errorText } from "@/components/common";
@@ -56,7 +57,7 @@ function Market({ code }: { code: string }) {
     <>
       <PageHead
         title="技能市场"
-        sub="平台提供给所有企业的技能。企业管理员在自己的技能里安装；开了「开通时默认安装」的，新开通的企业自动装上"
+        sub="平台提供给所有企业的技能。企业管理员在自己的技能里安装；新开通的企业装哪些，在「新租户初始化」里配"
         extra={
           <Tooltip title={admin ? undefined : OBSERVER_TIP}>
             <Button type="primary" icon={<Icon name="upload" />} disabled={!admin} onClick={() => setUpload(true)}>
@@ -142,21 +143,6 @@ function Market({ code }: { code: string }) {
               );
             },
           },
-          {
-            title: "开通时默认安装",
-            width: 150,
-            render: (_, s) => (
-              <span onClick={(e) => e.stopPropagation()}>
-                <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-                  <Switch
-                    checked={s.install_by_default}
-                    disabled={!admin}
-                    onChange={(on) => void act(() => ops.patch(`/market/skills/${s.slug}`, { install_by_default: on }), on ? "新开通的企业会自动装上" : "已取消默认安装")}
-                  />
-                </Tooltip>
-              </span>
-            ),
-          },
         ]}
       />
       {upload && <Publish system={code} onClose={() => setUpload(false)} onDone={() => qc.invalidateQueries({ queryKey: key })} />}
@@ -199,7 +185,6 @@ function Revoke({ version: v, onClose, onOk }: { version: MarketVersion; onClose
 
 function Publish({ system, onClose, onDone }: { system: string; onClose: () => void; onDone: () => Promise<unknown> }) {
   const [file, setFile] = useState<File | null>(null);
-  const [byDefault, setByDefault] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -210,7 +195,6 @@ function Publish({ system, onClose, onDone }: { system: string; onClose: () => v
     try {
       const form = new FormData();
       form.append("file", file);
-      form.append("install_by_default", String(byDefault));
       await sys(system).post("/market/skills", form);
       await onDone();
       onClose();
@@ -239,10 +223,7 @@ function Publish({ system, onClose, onDone }: { system: string; onClose: () => v
         <p>把技能包（.zip）拖到这里，或点击选择</p>
         <p className="ops-sub">包里要有 SKILL.md；同名技能发成新版本，旧版本留着</p>
       </Upload.Dragger>
-      <Checkbox checked={byDefault} onChange={(e) => setByDefault(e.target.checked)} style={{ marginTop: 14 }}>
-        开通时默认安装
-      </Checkbox>
-      <div className="ops-sub" style={{ marginTop: 8 }}>
+      <div className="ops-sub" style={{ marginTop: 14 }}>
         发布前会做安全扫描；含可执行脚本的会标「含脚本」，企业管理员安装时看得到
       </div>
     </Modal>

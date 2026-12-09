@@ -25,9 +25,11 @@ from .config import McpServerConfig
 from .gateway import (
     AgentAccess,
     GatewayCatalog,
+    GatewayRejected,
     GatewayUnavailable,
     make_mcp_catalog,
     mcp_agent_access,
+    provision_service,
 )
 from .native import CallContext, MissingTool, NativeMcpTools
 from .review import ReviewIndex, review_status
@@ -38,6 +40,7 @@ __all__ = [
     "AgentAccess",
     "CallContext",
     "GatewayCatalog",
+    "GatewayRejected",
     "GatewayUnavailable",
     "KeyAuth",
     "McpCatalog",
@@ -53,6 +56,7 @@ __all__ = [
     "mcp_agent_access",
     "model_name",
     "parse_tool_id",
+    "provision_service",
     "review_status",
     "tool_id",
 ]

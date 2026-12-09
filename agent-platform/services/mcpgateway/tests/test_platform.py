@@ -22,6 +22,7 @@ from fake_upstreams import REST_KEY, FakeRest
 from gateway_testkit import (
     ADMIN,
     ALICE,
+    ATLAS,
     BOB,
     CAROL,
     OTHER_TENANT,
@@ -241,3 +242,31 @@ async def test_registering_a_platform_service_at_an_internal_address(
     strict = get_settings().model_copy(update={"upstream_allow_cidrs": []})
     row = await _register_platform(_platform_spec("http://127.0.0.1:9", name="kb-internal"), strict)
     assert row.platform and row.connection["base_url"] == "http://127.0.0.1:9/rest/api"
+
+
+async def test_atlas_provisions_a_service_into_a_new_tenant(
+    client: httpx.AsyncClient, upstream_base: str, perms: FakePermissions
+) -> None:
+    """开通新租户时 Atlas 按它的配置（setup.mcp_services）替租户登记：归这个租户、首个管理员是
+    所有者；已有就跳过（开通可以重做）；只认 Atlas。"""
+    from atlas_mcpgateway.access.usercenter import DATA_SERVER
+
+    spec = _platform_spec(upstream_base, name="search", visibility="public")
+    body = {"owner_uid": ALICE, "service": spec}
+    r = await client.put("/internal/services/search", json=body, headers=ATLAS)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"name": "search", "created": True}
+    assert perms.owners_of(DATA_SERVER, "search") == {ALICE}
+    mine = (await client.get("/api/v1/services/search", headers=as_user(ALICE))).json()
+    assert (mine["platform"], mine["visibility"], mine["tool_count"]) == (False, "public", 1)
+    # 别的租户没有
+    other = in_tenant(OTHER_TENANT, **as_user(ADMIN))
+    assert (await client.get("/api/v1/services/search", headers=other)).status_code == 404
+    # 再来一次：跳过，不改它
+    again = await client.put("/internal/services/search", json=body, headers=ATLAS)
+    assert again.json() == {"name": "search", "created": False}
+    # 名字对不上、不是 Atlas
+    r = await client.put("/internal/services/other", json=body, headers=ATLAS)
+    assert r.status_code == 400
+    r = await client.put("/internal/services/search", json=body, headers={"X-Caller-App": "x"})
+    assert r.status_code == 403

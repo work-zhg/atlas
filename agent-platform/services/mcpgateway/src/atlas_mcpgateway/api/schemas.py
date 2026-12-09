@@ -54,6 +54,43 @@ class ServiceIn(DiscoverIn):
     selected: list[str] = []
 
 
+class ToolSpecIn(BaseModel):
+    """登记文件里的一个工具（REST / gRPC 转换）。"""
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str = ""
+    effect: Effect = "read"
+    mapping: dict[str, Any]
+
+
+class ServiceSpecIn(BaseModel):
+    """登记文件（deploy/server/mcp-*.yaml 的格式）：服务的字段 + 要挑的工具。"""
+
+    kind: Kind
+    name: str = Field(pattern=SERVICE_NAME_PATTERN)
+    display_name: str = Field(default="", max_length=100)
+    description: str = ""
+    visibility: Visibility = "private"
+    pass_identity: bool = True
+    connection: dict[str, Any]
+    credential: CredentialIn = CredentialIn()
+    selected: list[str] = []
+    tools: list[ToolSpecIn] = []
+
+
+class ProvisionIn(BaseModel):
+    """开通新租户时应用替租户登记服务：owner 成为服务的所有者（一般是企业的首个管理员）。"""
+
+    owner_uid: UUID
+    service: ServiceSpecIn
+
+
+class ProvisionOut(BaseModel):
+    name: str
+    #: False = 这个名字的服务已经有了（租户自己的或平台服务），没有改它
+    created: bool
+
+
 class ServicePatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=100)
     description: str | None = None

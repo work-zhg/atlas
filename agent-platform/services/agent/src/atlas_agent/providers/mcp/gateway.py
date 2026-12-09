@@ -46,6 +46,7 @@ __all__ = [
     "AgentAccess",
     "GatewayCatalog",
     "GatewayClient",
+    "GatewayRejected",
     "GatewayUnavailable",
     "agent_access",
     "delete_agent_key",
@@ -53,6 +54,7 @@ __all__ = [
     "gateway_catalog",
     "make_mcp_catalog",
     "mcp_agent_access",
+    "provision_service",
     "register_agent_key",
     "rename_agent_key",
     "reset_gateway_cache",
@@ -62,6 +64,7 @@ __all__ = [
 #: 智能体的客户端类型（网关的 ATLAS_MCPGW_CLIENT_TYPES 里登记给应用 atlas）
 AGENT_CLIENT = "Agent"
 
+#: 后面接租户 uuid（元数据按租户各一份）
 _REDIS_KEY = "atlas:mcp:gateway:metadata"
 #: Redis 里那份的保留时间：网关长时间不可用时，过了这么久就不再用旧定义
 _REDIS_TTL_S = 7 * 24 * 3600
@@ -71,6 +74,10 @@ class GatewayUnavailable(CapabilityUnavailable):
     """连不上 MCP 网关，或网关回了错误。"""
 
     system_fault = True
+
+
+class GatewayRejected(Exception):
+    """网关拒绝了请求的内容（4xx，比如登记文件不对、名字不合规）：重试也没用，要改配置。"""
 
 
 @dataclass(frozen=True)
@@ -118,8 +125,17 @@ class GatewayClient:
         """Atlas 和 Pod 里的 CLI 连的地址：网关上的服务。"""
         return f"{self.base_url}/mcp/{name}"
 
-    async def _request(self, method: str, path: str, *, missing_ok: bool = False, **kw: Any) -> Any:
-        """→ 响应体。missing_ok：404 返回 None（客户端 Key 还没有）。"""
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        missing_ok: bool = False,
+        rejected: bool = False,
+        **kw: Any,
+    ) -> Any:
+        """→ 响应体。missing_ok：404 返回 None（客户端 Key 还没有）；rejected：4xx 抛
+        GatewayRejected（内容不对，不是暂时性的问题）。"""
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout, trust_env=False, transport=GatewayClient.transport
@@ -136,11 +152,24 @@ class GatewayClient:
                 detail = r.json().get("detail")
             except ValueError:
                 detail = r.text[:200]
+            if rejected and r.status_code < 500:
+                raise GatewayRejected(str(detail))
             raise GatewayUnavailable(f"MCP 网关返回 HTTP {r.status_code}：{detail}")
         return r.json()
 
     async def metadata(self) -> list[dict[str, Any]]:
         return list((await self._request("GET", "/internal/metadata"))["services"])
+
+    async def provision(self, spec: Mapping[str, Any], owner: UUID | str) -> bool:
+        """替当前租户登记一个服务（登记文件的格式）。→ 这次新登记的（False = 已有，没改它）。"""
+        name = str(spec.get("name") or "")
+        body = await self._request(
+            "PUT",
+            f"/internal/services/{name}",
+            json={"owner_uid": str(owner), "service": dict(spec)},
+            rejected=True,
+        )
+        return bool(body["created"])
 
     async def client_key(self, code: str) -> AgentAccess | None:
         body = await self._request(
@@ -286,49 +315,69 @@ class GatewayCatalog:
 class _MetadataCache:
     """元数据：TTL 内直接用；过期了问网关，问不到就继续用上一份（进程内或 Redis 里的）。
 
+    ★ 按租户各一份：网关按请求头里的租户给元数据（这个租户自己的服务 + 平台服务），不能拿一个
+      租户的给另一个租户用。
     ★ 与技能目录同一条规则：一个依赖暂时不可用，不该让所有挂了 MCP 的 Agent
       发不出消息 —— 调用时自会报错（§4.1）。
     """
 
     def __init__(self) -> None:
-        self.value: list[dict[str, Any]] | None = None
-        self.at = 0.0
+        #: 租户 → (元数据, 取到的时刻)
+        self._rows: dict[str, tuple[list[dict[str, Any]], float]] = {}
 
-    def forget(self) -> None:
-        self.at = 0.0
+    def forget(self, tenant: str | None = None) -> None:
+        """tenant=None：全部。刚替这个租户登记了服务（开通新租户）：下次重新取。"""
+        if tenant is None:
+            self._rows.clear()
+        else:
+            self._rows.pop(tenant, None)
 
     async def get(
         self, client: GatewayClient, ttl_s: float, redis: aioredis.Redis | None
     ) -> list[dict[str, Any]]:
-        if self.value is not None and time.monotonic() - self.at < ttl_s:
-            return self.value
+        tenant = _tenant_of_call()
+        row = self._rows.get(tenant)
+        if row is not None and time.monotonic() - row[1] < ttl_s:
+            return row[0]
+        value = row[0] if row is not None else None
         try:
-            self.value = await client.metadata()
-            await _write_copy(redis, self.value)
+            value = await client.metadata()
+            await _write_copy(redis, tenant, value)
         except GatewayUnavailable:
-            if self.value is None:
-                self.value = await _read_copy(redis)
-            if self.value is None:
+            if value is None:
+                value = await _read_copy(redis, tenant)
+            if value is None:
                 raise
             logger.warning("MCP 网关不可用，继续使用缓存的元数据")
-        self.at = time.monotonic()
-        return self.value
+        if len(self._rows) > 10_000:
+            self._rows.clear()
+        self._rows[tenant] = (value, time.monotonic())
+        return value
 
 
-async def _write_copy(redis: aioredis.Redis | None, value: list[dict[str, Any]]) -> None:
+def _tenant_of_call() -> str:
+    """这次问网关带的租户（出站身份里的，没有就是当前租户上下文）：缓存按它分。"""
+    return outbound_headers().get("X-Tenant-Id", "")
+
+
+async def _write_copy(
+    redis: aioredis.Redis | None, tenant: str, value: list[dict[str, Any]]
+) -> None:
     if redis is None:
         return
     try:
-        await redis.set(_REDIS_KEY, json.dumps(value, ensure_ascii=False), ex=_REDIS_TTL_S)
+        await redis.set(
+            f"{_REDIS_KEY}:{tenant}", json.dumps(value, ensure_ascii=False), ex=_REDIS_TTL_S
+        )
     except Exception:
         logger.warning("写入 MCP 元数据缓存失败", exc_info=True)
 
 
-async def _read_copy(redis: aioredis.Redis | None) -> list[dict[str, Any]] | None:
+async def _read_copy(redis: aioredis.Redis | None, tenant: str) -> list[dict[str, Any]] | None:
     if redis is None:
         return None
     try:
-        raw = await redis.get(_REDIS_KEY)
+        raw = await redis.get(f"{_REDIS_KEY}:{tenant}")
     except Exception:
         logger.warning("读取 MCP 元数据缓存失败", exc_info=True)
         return None
@@ -343,7 +392,7 @@ _last: dict[str, AgentAccess] = {}
 
 
 def reset_gateway_cache() -> None:
-    _metadata.value, _metadata.at = None, 0.0
+    _metadata.forget()
     _access.clear()
     _last.clear()
 
@@ -406,6 +455,19 @@ async def mcp_agent_access(
     return await agent_access(
         _gateway_url(settings), agent_id, name=name, owner=owner, ttl_s=settings.mcp_access_ttl_s
     )
+
+
+async def provision_service(
+    settings: Settings, spec: Mapping[str, Any], owner: UUID | str
+) -> bool:
+    """开通新租户时替当前租户登记一个服务（owner 成为所有者）。→ 这次新登记的。
+
+    登记了就清掉这个租户的元数据缓存：紧接着建的智能体要能选上它。网关连不上抛 GatewayUnavailable；
+    内容不对抛 GatewayRejected。
+    """
+    created = await GatewayClient(_gateway_url(settings)).provision(spec, owner)
+    _metadata.forget(_tenant_of_call())
+    return created
 
 
 def forget_access(agent_id: UUID | str) -> None:

@@ -56,7 +56,7 @@ _LOCAL_SYSTEMS = [
         base_url="http://127.0.0.1:8000",
         capabilities=["lifecycle", "capacity", "settings", "jobs", "runtime_env"],
         module_code="OpsAtlas",
-        after=["modelgateway"],
+        after=["modelgateway", "skill", "mcpgateway"],
     ),
     SystemConfig(
         code="knowledge",

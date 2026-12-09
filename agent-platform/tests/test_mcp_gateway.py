@@ -285,3 +285,36 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     await service._check_mcp(previous, previous=None, agent=None)
     with pytest.raises(InvalidReference, match="只能选公开的 MCP 服务"):
         await service._check_mcp(spec, previous=None, agent=None)
+
+
+async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """元数据按租户各一份：网关按请求头里的租户给（租户自己的服务 + 平台服务），不能拿一个租户的
+    给另一个租户用。"""
+    from uuid import uuid4
+
+    import httpx
+    from atlas_agent.providers.mcp.gateway import GatewayClient
+    from atlas_tenancy import TenantScope
+
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tenant = request.headers["x-tenant-id"]
+        asked.append(tenant)
+        return httpx.Response(200, json={"services": [{"name": f"svc-{tenant[:8]}"}]})
+
+    monkeypatch.setattr(GatewayClient, "transport", httpx.MockTransport(handler))
+    reset_gateway_cache()
+    ta, tb = uuid4(), uuid4()
+    a, b = str(ta), str(tb)
+    try:
+        names = []
+        for tenant in (ta, tb, ta):
+            with TenantScope.enter(tenant):
+                catalog = await gateway_catalog("http://gw", ttl_s=60, redis=None)
+            names.append(catalog.metadata[0]["name"])
+    finally:
+        reset_gateway_cache()
+    assert names == [f"svc-{a[:8]}", f"svc-{b[:8]}", f"svc-{a[:8]}"]
+    # a 的第二次读缓存
+    assert asked == [a, b]

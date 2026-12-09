@@ -35,10 +35,10 @@ async def _release(tenant: str, pkg: RawPackage, storage, settings) -> None:  # 
             await svc.commit()
 
 
-async def _publish_market(storage, settings, *, default: bool = False, **kw) -> int:  # type: ignore[no-untyped-def]
+async def _publish_market(storage, settings, **kw) -> int:  # type: ignore[no-untyped-def]
     async with get_sessionmaker()() as s:
         row = await MarketService(s, storage, settings).publish(
-            _pkg(name="browser", **kw), actor="ops", install_by_default=default
+            _pkg(name=kw.pop("name", "browser"), **kw), actor="ops"
         )
         await s.commit()
         return row.version
@@ -146,12 +146,10 @@ async def test_tenant_admin_installs_from_market(
     assert [(c["slug"], c["source"]) for c in catalog] == [("browser", "market")]
 
 
-async def test_ops_publishes_to_market_and_installs_defaults(client: httpx.AsyncClient) -> None:
+async def test_ops_publishes_to_market_and_creates_tenants(client: httpx.AsyncClient) -> None:
     zipped = make_zip(skill_files(name="browser"))
     files = {"file": ("browser.zip", zipped, "application/zip")}
-    resp = await _ops(
-        client, "POST", "/ops/v1/market/skills", files=files, data={"install_by_default": "true"}
-    )
+    resp = await _ops(client, "POST", "/ops/v1/market/skills", files=files)
     assert resp.status_code == 201, resp.text
     assert resp.json()["version"] == 1
 
@@ -159,40 +157,52 @@ async def test_ops_publishes_to_market_and_installs_defaults(client: httpx.Async
     unsigned = await client.post("/ops/v1/market/skills", files=files)
     assert unsigned.status_code == 401
 
-    # 初始化项清单：默认技能，默认开
-    items = (await _ops(client, "GET", "/ops/v1/tenant-setup")).json()
-    assert [(i["code"], i["default_on"]) for i in items] == [("default_skills", True)]
-
-    # 开通租户（创建）：初始化项「默认技能」装全部「默认安装」的；重做回「做过」，不再装一遍
-    path = f"/ops/v1/tenants/{OTHER_TENANT}"
-    outcomes = []
-    for _ in range(2):
-        created = await _ops(client, "PUT", path, json={})
-        assert created.status_code == 200, created.text
-        outcomes.append(created.json()["setup"])
-    assert outcomes[0] == [{"item": "default_skills", "status": "DONE", "note": "1 个：browser"}]
-    assert outcomes[1][0]["status"] == "ALREADY"
+    # 技能应用没有初始化项：新租户装哪些由 Atlas 的配置定（经内部接口装）
+    assert (await _ops(client, "GET", "/ops/v1/tenant-setup")).json() == []
+    created = await _ops(client, "PUT", f"/ops/v1/tenants/{OTHER_TENANT}", json={})
+    assert created.status_code == 200 and created.json()["setup"] == []
     other = {"X-Tenant-Id": OTHER_TENANT}
-    catalog = (await client.get("/internal/skills/catalog", headers=other)).json()
-    assert [(c["slug"], c["latest"]) for c in catalog] == [("browser", 1)]
-    assert (await client.get("/internal/skills/catalog")).json() == []
-    # 开通时关掉这一项：什么都不装；参数不对 → 409（要人看）
+    assert (await client.get("/internal/skills/catalog", headers=other)).json() == []
+    # 参数不对 → 409（要人看）
     third = "00000000-0000-0000-0000-00000000000c"
-    off = {"setup": {"default_skills": False}}
-    none = await _ops(client, "PUT", f"/ops/v1/tenants/{third}", json=off)
-    assert none.status_code == 200 and none.json()["setup"] == []
-    catalog = (await client.get("/internal/skills/catalog", headers={"X-Tenant-Id": third})).json()
-    assert catalog == []
     bad = await _ops(
         client, "PUT", f"/ops/v1/tenants/{third}", json={"params": {"skills": "browser"}}
     )
     assert bad.status_code == 409
     # 补建时给了具体技能：只装这些
     fourth = "00000000-0000-0000-0000-00000000000d"
-    given = {"params": {"skills": ["browser"]}, "setup": {"default_skills": False}}
+    given = {"params": {"skills": ["browser"]}}
     assert (await _ops(client, "PUT", f"/ops/v1/tenants/{fourth}", json=given)).status_code == 200
     catalog = (await client.get("/internal/skills/catalog", headers={"X-Tenant-Id": fourth})).json()
     assert [c["slug"] for c in catalog] == ["browser"]
+
+
+async def test_atlas_installs_a_list_from_the_market(  # type: ignore[no-untyped-def]
+    client: httpx.AsyncClient, storage, settings
+) -> None:
+    """开通新租户时 Atlas 按自己的配置（setup.skills）装：一个装不上不影响别的，逐个说明原因。"""
+    await _publish_market(storage, settings)
+    await _publish_market(storage, settings, name="song-download")
+    # 租户里已有同名的自己的技能（多租户之前登记的那种）：装不上，说明原因
+    await _release(TEST_TENANT, _pkg(name="song-download"), storage, settings)
+    atlas = {"X-Caller-App": "atlas"}
+    body = {"skills": ["browser", "song-download", "nope", "browser@9"]}
+    resp = await client.post("/internal/market/install", json=body, headers=atlas)
+    assert resp.status_code == 200, resp.text
+    got = resp.json()
+    assert got["installed"] == [{"slug": "browser", "version": 1, "copied": True}]
+    assert [s["ref"] for s in got["skipped"]] == ["song-download", "nope", "browser@9"]
+    # 再来一次：装过的不再拷
+    again = (await client.post("/internal/market/install", json=body, headers=atlas)).json()
+    assert again["installed"] == [{"slug": "browser", "version": 1, "copied": False}]
+    catalog = (await client.get("/internal/skills/catalog")).json()
+    assert {(c["slug"], c["source"]) for c in catalog} == {
+        ("browser", "market"),
+        ("song-download", "tenant"),
+    }
+    # 只认 Atlas
+    other = await client.post("/internal/market/install", json=body, headers={"X-Caller-App": "x"})
+    assert other.status_code == 403
 
 
 # ───────────────────────────────────────────── 停用 / 删除租户（停用只在用户中心）

@@ -209,8 +209,6 @@ class MarketSkill(_Row, Base):
     __tablename__ = "market_skill"
 
     slug: Mapped[str] = mapped_column(String(63), unique=True, nullable=False)
-    #: 创建租户时默认拷进去（拷最新的已发布版本）
-    install_by_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[str] = mapped_column(String(255), nullable=False)
 
 

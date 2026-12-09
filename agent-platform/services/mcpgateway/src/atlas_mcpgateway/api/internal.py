@@ -7,8 +7,11 @@
     PATCH  /internal/client-keys                 改名（智能体改名时同步）
     DELETE /internal/client-keys?client_type&client_code
                                                  删除（智能体删除时）：用户中心里的主体一并停用
+    PUT    /internal/services/{name}             开通新租户时替租户登记服务（Atlas 按它的配置
+                                                 setup.mcp_services）；已有就跳过，不改它
 
-★ 只有客户端类型的所属应用能调（keys/policy.py，按请求头 X-Caller-App）。
+★ 只有客户端类型的所属应用能调（keys/policy.py，按请求头 X-Caller-App）；登记服务只认
+  settings.provision_apps 里的应用。
 ★ 「能用的服务和工具」和数据面判权用同一份缓存：编辑器里看到的和运行时一致。
 """
 
@@ -20,15 +23,19 @@ from fastapi import APIRouter, Depends, Header, Query
 
 from ..access.authorization import Authorization
 from ..access.identity import use_outbound
+from ..catalog.provision import add_service
 from ..catalog.service import ServiceCatalog
 from ..db.models import McpApiKey
-from ..errors import Invalid, NotFound
+from ..errors import Forbidden, Invalid, NotFound
 from ..keys.service import ApiKeys
+from ..settings import get_settings
 from .deps import AuthzDep, CatalogDep, KeysDep, PolicyDep, SessionDep, verified_tenant
 from .schemas import (
     InternalClientKeyIn,
     InternalClientKeyOut,
     MetadataOut,
+    ProvisionIn,
+    ProvisionOut,
     UsableServiceOut,
 )
 from .views import metadata_out
@@ -168,3 +175,24 @@ async def delete_client_key(
     await keys.delete(key, actor=f"app:{caller}")
     await session.commit()
     return {"deleted": True}
+
+
+@router.put("/services/{name}", response_model=ProvisionOut)
+async def provision_service(
+    name: str,
+    body: ProvisionIn,
+    catalog: CatalogDep,
+    session: SessionDep,
+    caller: CallerApp = "",
+) -> ProvisionOut:
+    """开通新租户时替租户登记一个服务（登记文件的格式），owner 成为所有者。已有同名的（租户自己的
+    或平台服务）就跳过，不改它：开通可以重做。"""
+    if caller not in get_settings().provision_apps:
+        raise Forbidden(f"应用 {caller or '（未知）'} 不能替租户登记 MCP 服务")
+    if body.service.name != name:
+        raise Invalid("路径里的服务名和登记内容里的不一致")
+    spec = body.service.model_dump()
+    spec["credential"] = body.service.credential.model_dump(exclude_none=True)
+    row = await add_service(catalog, spec, owner=str(body.owner_uid))
+    await session.commit()
+    return ProvisionOut(name=name, created=row is not None)

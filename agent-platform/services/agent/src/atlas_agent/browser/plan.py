@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -30,18 +31,39 @@ from .login import BrowserNotConfigured
 if TYPE_CHECKING:
     from ..config import Settings
 
-__all__ = ["BrowserConfig", "BrowserPlan", "browser_hint", "check_browser", "parse_skill_ref"]
+__all__ = [
+    "BrowserConfig",
+    "BrowserPlan",
+    "SkillPick",
+    "browser_hint",
+    "check_browser",
+    "parse_skill_ref",
+]
+
+_SLUG = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 
-def parse_skill_ref(raw: str) -> SkillRefSpec | None:
-    """「slug@版本」→ SkillRefSpec；空串 = 不带技能。格式不对抛 ValueError。"""
+@dataclass(frozen=True)
+class SkillPick:
+    """运行期配置里写的浏览器技能。version 为 None = 用当前租户装的最新版本。
+
+    ★ 系统参数全平台一份，而各租户从技能市场装进去的版本号各不相同（多租户之前登记的、从市场装的
+      各算各的）：只写 slug 才能一份配置管所有租户；写 slug@版本 仍是钉死这个版本。
+    """
+
+    slug: str
+    version: int | None = None
+
+
+def parse_skill_ref(raw: str) -> SkillPick | None:
+    """「slug」或「slug@版本」→ SkillPick；空串 = 不带技能。格式不对抛 ValueError。"""
     raw = raw.strip()
     if not raw:
         return None
-    slug, sep, version = raw.rpartition("@")
-    if not sep or not slug or not version.isdigit():
-        raise ValueError(f"浏览器技能要写成 slug@版本（如 browser@1）：{raw!r}")
-    return SkillRefSpec(slug=slug, version=int(version))
+    slug, sep, version = raw.partition("@")
+    if not _SLUG.match(slug) or (sep and not version.isdigit()):
+        raise ValueError(f"浏览器技能要写成 slug 或 slug@版本（如 browser、browser@1）：{raw!r}")
+    return SkillPick(slug=slug, version=int(version) if sep else None)
 
 
 @dataclass(frozen=True)

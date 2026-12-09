@@ -31,6 +31,21 @@ class SkillClient:
         #: 测试注入（MockTransport / 技能应用的 ASGI app）；生产为 None
         self._transport = transport
 
+    async def post(self, path: str, body: Any) -> Any:
+        """写（开通新租户时按清单装技能）。4xx 也算不可用：只在开通时用，失败了运营中心重试。"""
+        try:
+            async with httpx.AsyncClient(
+                timeout=_TIMEOUT, trust_env=False, transport=self._transport
+            ) as client:
+                resp = await client.post(
+                    f"{self._base}{path}", json=body, headers=outbound_headers()
+                )
+        except httpx.HTTPError as exc:
+            raise SkillServiceUnavailable(f"技能应用不可用（{type(exc).__name__}）") from exc
+        if resp.status_code >= 400:
+            raise SkillServiceUnavailable(f"技能应用返回 {resp.status_code}：{resp.text[:200]}")
+        return resp.json()
+
     async def get(self, path: str, **params: Any) -> Any:
         try:
             # ★ trust_env=False：技能应用在内网，绝不该经开发机的代理绕一圈

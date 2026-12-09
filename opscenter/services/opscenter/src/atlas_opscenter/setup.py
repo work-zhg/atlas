@@ -29,8 +29,10 @@ logger = logging.getLogger(__name__)
 #: 汇总缓存多久（秒）：系统改了初始化项，最多这么久运营中心看到
 _TTL_S = 60.0
 
-#: 旧字段 → 现在的初始化项（运营控制台、存量注册方案里的「装默认技能」）
-SKILL_DEFAULTS = "default_skills"
+#: 新企业装技能的初始化项（系统, 项）：Atlas 按自己的配置装。存量注册方案里的旧写法转成它：
+#: 「装默认技能」install_default_skills，以及技能应用原来的初始化项 default_skills（12-09 退役）
+SKILLS_ITEM = ("atlas", "skills")
+LEGACY_SKILLS_ITEM = ("skill", "default_skills")
 
 Selection = dict[str, dict[str, bool]]
 

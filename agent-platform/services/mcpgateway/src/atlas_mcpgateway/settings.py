@@ -82,6 +82,8 @@ class GatewaySettings(BaseSettings):
     #: 客户端类型 → 能创建、获取、删除这一类型 Key 的应用（用户中心应用编码，即 X-Caller-App）。
     #: 管理员在页面上可以给已登记的类型补申请
     client_types: dict[str, list[str]] = Field(default_factory=lambda: {"Agent": ["atlas"]})
+    #: 能经内部接口替租户登记服务的应用（X-Caller-App）：Atlas 开通新租户时按它的配置登记
+    provision_apps: list[str] = Field(default_factory=lambda: ["atlas"])
 
 
 @lru_cache

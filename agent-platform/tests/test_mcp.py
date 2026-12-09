@@ -292,7 +292,7 @@ async def test_unreachable_gateway_does_not_break_catalog(monkeypatch: pytest.Mo
 
     gateway_module.reset_gateway_cache()
 
-    async def no_copy(_redis: Any) -> None:
+    async def no_copy(_redis: Any, _tenant: str) -> None:
         return None
 
     # 开发 Redis 里可能留着别的用例写的元数据副本：这里要的是「从没取到过」

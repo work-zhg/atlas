@@ -6,7 +6,8 @@
     安装   租户从市场拷一个版本进来：对象拷到 {租户}/_skills/{slug}/{version}/，在租户里登记成
            来源 market 的已发布版本，版本号与市场一致 —— 系统参数里写的「browser@3」在每个装了
            v3 的租户里都指同一份内容
-    默认   市场里标了「默认安装」的，创建租户时（运营中心开通租户时调运营接口）拷最新的已发布版本
+    开通   新租户装哪些由 Atlas 的配置定（setup.skills）：Atlas 开通时经内部接口按清单装
+           （install_listed）；市场里不再标「默认安装」（用户 12-09 定：只在一处配置）
     下架   市场里下架只是不能再装；已经装进租户的是租户自己的了，要停用由租户自己停
 
 ★ 拷贝而不是引用：装进来以后就是租户的技能（审计、停用都在租户里），市场后来改了不会悄悄改变
@@ -29,7 +30,13 @@ from ..check.scanner import content_scan, parse
 from ..db.models import MarketSkill, MarketSkillVersion
 from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Invalid, NotFound
-from ..schemas import MarketInstalled, MarketSkillOut, MarketVersionOut
+from ..schemas import (
+    MarketInstalled,
+    MarketInstallReport,
+    MarketSkillOut,
+    MarketSkipped,
+    MarketVersionOut,
+)
 from ..settings import SkillSettings
 from ..store.objects import SkillStorage
 from ..store.store import SkillStore
@@ -64,25 +71,16 @@ class MarketService:
 
     # ================================================================ 市场（运营接口）
 
-    async def publish(
-        self, pkg: RawPackage, *, actor: str, install_by_default: bool | None = None
-    ) -> MarketSkillVersion:
+    async def publish(self, pkg: RawPackage, *, actor: str) -> MarketSkillVersion:
         """上传一个新版本，直接发布。内容扫描照做、结果记下来（运营中心上传前自己看过）。"""
         parsed = parse(pkg, description_max=self.settings.skill_description_max_chars)
         skill = await self.session.scalar(
             select(MarketSkill).where(MarketSkill.slug == parsed.slug).with_for_update()
         )
         if skill is None:
-            skill = MarketSkill(
-                uuid=uuid7(),
-                slug=parsed.slug,
-                install_by_default=bool(install_by_default),
-                created_by=actor,
-            )
+            skill = MarketSkill(uuid=uuid7(), slug=parsed.slug, created_by=actor)
             self.session.add(skill)
             await self.session.flush()
-        elif install_by_default is not None:
-            skill.install_by_default = install_by_default
         same = await self.session.scalar(
             select(MarketSkillVersion.version).where(
                 MarketSkillVersion.market_skill_uuid == skill.uuid,
@@ -125,14 +123,6 @@ class MarketService:
         await self.session.flush()
         return row
 
-    async def set_default(self, slug: str, install_by_default: bool) -> MarketSkill:
-        skill = await self.session.scalar(select(MarketSkill).where(MarketSkill.slug == slug))
-        if skill is None:
-            raise NotFound(f"技能市场里没有 {slug}")
-        skill.install_by_default = install_by_default
-        await self.session.flush()
-        return skill
-
     async def revoke(self, slug: str, version: int, *, reason: str) -> MarketSkillVersion:
         if not reason:
             raise Invalid("下架必须写明原因")
@@ -155,7 +145,6 @@ class MarketService:
             out.append(
                 MarketSkillOut(
                     slug=skill.slug,
-                    install_by_default=skill.install_by_default,
                     latest=latest.version if latest else None,
                     description=latest.description if latest else None,
                     versions=[_version_out(v) for v in versions],
@@ -206,21 +195,31 @@ class MarketService:
         return SkillService(session=self.session, storage=self.storage, settings=self.settings)
 
     async def install_many(self, refs: list[str], *, actor: str) -> list[MarketInstalled]:
-        """refs 为空 = 装全部「默认安装」的（各自最新的已发布版本）。"""
-        if refs:
-            wanted = [parse_ref(r) for r in refs]
-        else:
-            defaults = await self.session.scalars(
-                select(MarketSkill.slug).where(MarketSkill.install_by_default.is_(True))
-            )
-            wanted = [(slug, None) for slug in defaults]
+        """按清单装（slug = 最新的已发布版本）。市场里没有已发布版本的跳过（记日志）。"""
         out = []
-        for slug, version in wanted:
+        for slug, version in [parse_ref(r) for r in refs]:
             if version is None and not await self._has_published(slug):
                 logger.warning("技能市场里的 %s 没有已发布的版本，跳过", slug)
                 continue
             out.append(await self.install(slug, version, actor=actor))
         return out
+
+    async def install_listed(self, refs: list[str], *, actor: str) -> MarketInstallReport:
+        """开通新租户时按清单装（Atlas 的配置 setup.skills）：一个装不上不影响别的，逐个说明原因。
+
+        装不上 = 市场里没有、已下架、租户里已有同名的自己的技能（多租户之前登记的那种）。
+        """
+        report = MarketInstallReport()
+        for ref in refs:
+            slug, version = parse_ref(ref)
+            try:
+                if version is None and not await self._has_published(slug):
+                    raise NotFound(f"技能市场里没有已发布的 {slug}")
+                async with self.session.begin_nested():
+                    report.installed.append(await self.install(slug, version, actor=actor))
+            except (NotFound, Conflict) as exc:
+                report.skipped.append(MarketSkipped(ref=ref, reason=str(exc)))
+        return report
 
     # ================================================================ 内部
 

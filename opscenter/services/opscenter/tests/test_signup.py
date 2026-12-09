@@ -316,3 +316,16 @@ async def test_settings_need_tenant_module_levels_and_the_current_version(world:
             )
         )
     assert actions == ["signup.settings"]
+
+
+def test_old_skill_switches_in_a_plan_become_atlas_skills() -> None:
+    """新企业的技能改由 Atlas 按配置装（12-09）：存量方案里的旧写法转成「Atlas · 技能」。"""
+    from atlas_opscenter.signup import _plan_setup
+
+    assert _plan_setup({"install_default_skills": False}) == {"atlas": {"skills": False}}
+    assert _plan_setup({"install_default_skills": True}) == {}
+    old = {"setup": {"skill": {"default_skills": False}, "atlas": {"general_agent": True}}}
+    assert _plan_setup(old) == {"atlas": {"general_agent": True, "skills": False}}
+    # 已经写了新的就以新的为准
+    both = {"setup": {"skill": {"default_skills": False}, "atlas": {"skills": True}}}
+    assert _plan_setup(both) == {"atlas": {"skills": True}}

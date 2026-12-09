@@ -240,7 +240,6 @@ export interface MarketVersion {
 
 export interface MarketSkill {
   slug: string;
-  install_by_default: boolean;
   latest: number | null;
   description: string | null;
   versions: MarketVersion[];

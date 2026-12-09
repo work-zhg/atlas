@@ -49,7 +49,7 @@ from .db.models import (
 from .db.types import utcnow
 from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
-from .setup import SKILL_DEFAULTS, Selection, SetupCatalog, parse_selection
+from .setup import LEGACY_SKILLS_ITEM, SKILLS_ITEM, Selection, SetupCatalog, parse_selection
 from .tenants import Initiator, OpenRequest, TenantOps
 
 __all__ = [
@@ -212,11 +212,21 @@ class SignupPlan:
 
 
 def _plan_setup(raw: dict[str, Any]) -> Selection:
-    """注册方案里的初始化开关。存量方案只有「装不装默认技能」（install_default_skills）：关着的转成
-    技能应用的初始化项 default_skills 关（开着的就是默认值，不用写）。"""
+    """注册方案里的初始化开关。旧写法转成现在的「Atlas · 技能」（SKILLS_ITEM）：
+
+    · 更早的方案只有「装不装默认技能」（install_default_skills）：关着的转成关（开着的就是默认值）
+    · 技能应用原来的初始化项 default_skills（12-09 退役，新企业的技能改由 Atlas 按配置装）
+    """
     setup = parse_selection(raw.get("setup"))
+    system, item = SKILLS_ITEM
     if raw.get("install_default_skills") is False and "setup" not in raw:
-        setup.setdefault("skill", {})[SKILL_DEFAULTS] = False
+        setup.setdefault(system, {})[item] = False
+    old_system, old_item = LEGACY_SKILLS_ITEM
+    legacy = setup.get(old_system, {}).pop(old_item, None)
+    if legacy is not None:
+        setup.setdefault(system, {}).setdefault(item, legacy)
+    if old_system in setup and not setup[old_system]:
+        del setup[old_system]
     return setup
 
 

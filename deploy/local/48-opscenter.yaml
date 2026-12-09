@@ -48,7 +48,7 @@ spec:
             - name: ATLAS_OPS_SYSTEMS
               value: >-
                 [{"code":"usercenter","name":"用户中心","base_url":"http://atlas-usercenter.atlas-system.svc.cluster.local:8030","capabilities":["user_center"],"module_code":"OpsUserCenter"},
-                {"code":"atlas","name":"Atlas","base_url":"http://atlas-server.atlas-system.svc.cluster.local:8000","capabilities":["lifecycle","capacity","settings","jobs","runtime_env"],"module_code":"OpsAtlas","after":["modelgateway"]},
+                {"code":"atlas","name":"Atlas","base_url":"http://atlas-server.atlas-system.svc.cluster.local:8000","capabilities":["lifecycle","capacity","settings","jobs","runtime_env"],"module_code":"OpsAtlas","after":["modelgateway","skill","mcpgateway"]},
                 {"code":"knowledge","name":"知识库","base_url":"http://atlas-knowledge.atlas-system.svc.cluster.local:8050","capabilities":["lifecycle","capacity","settings","jobs"],"module_code":"OpsKnowledge"},
                 {"code":"skill","name":"技能","base_url":"http://atlas-skill.atlas-system.svc.cluster.local:8020","capabilities":["lifecycle","skill_market"],"module_code":"OpsSkill"},
                 {"code":"mcpgateway","name":"MCP 网关","base_url":"http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070","capabilities":["lifecycle","jobs"],"module_code":"OpsMcp"},

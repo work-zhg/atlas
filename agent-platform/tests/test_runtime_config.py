@@ -244,3 +244,31 @@ async def test_browser_skill_not_installed_in_the_tenant_is_left_out() -> None:
         override_skill_directory(None)
     assert config.skill is not None and (config.skill.slug, config.skill.version) == ("browser", 3)
     assert config.computer_use_skill is None
+
+
+async def test_browser_skill_by_slug_follows_the_tenant_latest() -> None:
+    """系统参数只写 slug：各租户用自己装的最新版本（从技能市场装的版本号和老租户的不一样）；
+    没装的不带。"""
+    from uuid import UUID
+
+    from atlas_agent.runtime_config import RuntimeConfig
+    from atlas_agent.skills import FakeSkillDirectory, override_skill_directory
+    from atlas_tenancy import TenantScope
+
+    from tests.fake_uc import TEST_TENANT
+
+    settings = get_settings().model_copy(
+        update={"browser_skill": "browser", "browser_computer_use_skill": "computer-use"}
+    )
+    fake = FakeSkillDirectory()
+    fake.add("browser", 1)
+    fake.add("browser", 4)
+    fake.add("browser", 5, status="revoked")
+    override_skill_directory(fake)
+    try:
+        with TenantScope.enter(UUID(TEST_TENANT)):
+            config = await RuntimeConfig(settings, get_sessionmaker()).browser_config()
+    finally:
+        override_skill_directory(None)
+    assert config.skill is not None and (config.skill.slug, config.skill.version) == ("browser", 4)
+    assert config.computer_use_skill is None

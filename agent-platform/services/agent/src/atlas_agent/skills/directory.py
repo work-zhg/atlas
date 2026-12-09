@@ -53,6 +53,8 @@ class SkillDirectory(Protocol):
     async def catalog(self) -> list[SkillCatalogItem]: ...
     async def get(self, slug: str, version: int) -> SkillVersionOut: ...
     async def latest(self, slug: str) -> SkillVersionOut | None: ...
+    #: 刚给当前租户装了技能（开通新租户）：下次重新拉目录
+    def forget(self) -> None: ...
     async def revoked(self) -> frozenset[tuple[str, int]]: ...
 
 
@@ -112,6 +114,9 @@ class HttpSkillDirectory:
         if item is None or item.latest is None:
             return None
         return await self.get(slug, item.latest)
+
+    def forget(self) -> None:
+        self._catalogs.pop(_tenant(), None)
 
     async def revoked(self) -> frozenset[tuple[str, int]]:
         return frozenset(
@@ -184,6 +189,9 @@ class UnconfiguredSkillDirectory:
     async def latest(self, slug: str) -> SkillVersionOut | None:
         return None
 
+    def forget(self) -> None:
+        return None
+
     async def revoked(self) -> frozenset[tuple[str, int]]:
         return frozenset()
 
@@ -249,6 +257,9 @@ class FakeSkillDirectory:
     async def latest(self, slug: str) -> SkillVersionOut | None:
         item = next((c for c in await self.catalog() if c.slug == slug), None)
         return None if item is None or item.latest is None else self.versions[(slug, item.latest)]
+
+    def forget(self) -> None:
+        return None
 
     async def revoked(self) -> frozenset[tuple[str, int]]:
         return frozenset(k for k, v in self.versions.items() if v.status == "revoked")

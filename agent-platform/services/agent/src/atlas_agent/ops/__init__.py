@@ -42,7 +42,11 @@ def mount_ops(app: FastAPI, settings: Settings) -> None:
     app.state.general_agent_seeder = seeder = tenant_setup.GeneralAgentSeeder(
         settings, app.state.uc, runtime, store
     )
+    app.state.setup_store = setup_store = tenant_setup.SetupStore(runtime.config, runtime.keys)
+    # ★ 顺序：先装技能、登记 MCP 服务，通用助手才带得上
     setup_items = (
+        tenant_setup.SkillsItem(settings, setup_store),
+        tenant_setup.McpServicesItem(settings, setup_store),
         tenant_setup.GeneralAgentItem(seeder, chooser),
         tenant_setup.ServiceModelItem(settings, chooser, store),
     )

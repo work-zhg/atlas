@@ -9,8 +9,11 @@ c4-model/infra-platform/code-appconfig.html。
     capacity.default_running_runs       没单独定份额的租户：同时运行的 run（0 = 不限）
     capacity.default_sandboxes          同上：同时存在的沙箱和会话 Pod（0 = 不限）
     capacity.default_storage_mb         同上：工作空间存储（MB，0 = 不限）
-    setup.general_agent                 新租户初始化建通用助手用的配置（JSON，空 = 内置那份；
-                                        经 /ops/v1/tenant-setup/general-agent 改，ops/setup.py）
+    setup.skills                        新租户开通时从技能市场装的技能（slug 或 slug@版本）
+    setup.mcp_services                  新租户开通时在 MCP 网关替企业登记的服务（JSON，登记文件
+                                        格式，含上游密钥 —— 用户 12-09 定先放这里）
+    setup.general_agent                 新租户初始化建通用助手用的配置（JSON，空 = 内置那份）
+                                        以上三项经 /ops/v1/tenant-setup/* 改（ops/setup.py）
   租户设置（每个租户一份，租户管理员改；没改过的用系统值）
     tenant.default_agent                首页输入框默认用的智能体（空 = 没有默认）
     capacity.runs_per_person            每人同时运行的 run（0 = 不限）
@@ -20,8 +23,9 @@ c4-model/infra-platform/code-appconfig.html。
     device.download_max_mb              网页上下载本机文件的大小上限
     browser.sandbox_image               开了浏览器的原生智能体用的沙箱镜像
     browser.cli_image                   开了浏览器的 CLI 智能体用的会话 Pod 镜像
-    browser.skill                       开了浏览器的智能体自动带上的浏览器技能（slug@版本）
-    browser.computer_use_skill          模型能看图时再带上的 computer use 技能（slug@版本）
+    browser.skill                       开了浏览器的智能体自动带上的浏览器技能（slug = 租户装的
+                                        最新版本；slug@版本 = 钉死）
+    browser.computer_use_skill          模型能看图时再带上的 computer use 技能（同上）
 
 ★ 默认值取部署配置（同名环境变量）：没在运行期改过的，行为和以前一样；管理员经 /v1/configs 改了，
   下一次读就生效（读不缓存），不用重启。
@@ -35,13 +39,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from atlas_appconfig import AppConfig, ConfigKey, ConfigScope
+from atlas_engine.contracts.spec import SkillRefSpec
 from atlas_tenancy import TenantScope
 
-from .browser.plan import BrowserConfig, parse_skill_ref
+from .browser.plan import BrowserConfig, SkillPick, parse_skill_ref
 from .device.files import FileLimits
 
 if TYPE_CHECKING:
-    from atlas_engine.contracts.spec import SkillRefSpec
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from .config import Settings
@@ -71,6 +75,8 @@ class RuntimeKeys:
     browser_cli_image: ConfigKey[str]
     browser_skill: ConfigKey[str]
     browser_computer_use_skill: ConfigKey[str]
+    setup_skills: ConfigKey[list[str]]
+    setup_mcp_services: ConfigKey[str]
     general_agent: ConfigKey[str]
 
     @classmethod
@@ -179,18 +185,41 @@ class RuntimeKeys:
                 "browser.skill",
                 str,
                 default=settings.browser_skill,
-                description="开了浏览器的智能体自动带上的浏览器技能，写成 slug@版本（空 = 不带）",
+                description=(
+                    "开了浏览器的智能体自动带上的浏览器技能：写 slug 用当前租户装的最新版本，"
+                    "写 slug@版本 钉死这个版本（空 = 不带）"
+                ),
             ),
             browser_computer_use_skill=ConfigKey(
                 "browser.computer_use_skill",
                 str,
                 default=settings.browser_computer_use_skill,
                 description=(
-                    "模型能看图时再带上的 computer use 技能，写成 slug@版本（空 = 不带）。"
+                    "模型能看图时再带上的 computer use 技能，写法同 browser.skill（空 = 不带）。"
                     "本机 CLI 智能体用电脑上装的，不看这一项"
                 ),
             ),
-            # ★ 嵌套结构应用配置库存不了：存成 JSON 文本，读写经 ops/setup.py 的 TemplateStore 校验
+            # 新租户初始化（ops/setup.py）：装什么、登记什么只在这里配，代码里不写死
+            setup_skills=ConfigKey(
+                "setup.skills",
+                list[str],
+                default=[],
+                description=(
+                    "新租户开通时从技能市场装的技能，slug 或 slug@版本。"
+                    "请在运营中心「系统 › 新租户初始化」里改"
+                ),
+            ),
+            # ★ 嵌套结构应用配置库存不了：存成 JSON 文本，读写经 ops/setup.py 校验
+            setup_mcp_services=ConfigKey(
+                "setup.mcp_services",
+                str,
+                default="",
+                description=(
+                    "新租户开通时在 MCP 网关替企业登记的服务（JSON 列表，登记文件格式，"
+                    "含上游密钥）。"
+                    "请在运营中心「系统 › 新租户初始化」里改"
+                ),
+            ),
             general_agent=ConfigKey(
                 "setup.general_agent",
                 str,
@@ -220,6 +249,8 @@ class RuntimeKeys:
             self.browser_cli_image,
             self.browser_skill,
             self.browser_computer_use_skill,
+            self.setup_skills,
+            self.setup_mcp_services,
             self.general_agent,
         ]
 
@@ -292,8 +323,8 @@ class RuntimeConfig:
         return FileLimits(preview_max_mb=max(preview, 0), download_max_mb=max(download, 0))
 
     async def browser_config(self) -> BrowserConfig:
-        """浏览器镜像和技能。技能写错了（不是 slug@版本）、当前租户没装这个版本（技能市场
-        没拷过来），都当作不带，记日志，不挡住这一轮。"""
+        """浏览器镜像和技能。技能写错了（不是 slug / slug@版本）、当前租户没装（技能市场没拷过来），
+        都当作不带，记日志，不挡住这一轮。"""
         sandbox_image, cli_image, skill, computer_use = await self.config.get_many(
             self.keys.browser_sandbox_image,
             self.keys.browser_cli_image,
@@ -310,16 +341,29 @@ class RuntimeConfig:
             ),
         )
 
-    async def _installed(self, key: str, ref: SkillRefSpec | None) -> SkillRefSpec | None:
-        """系统参数指的是技能市场里的版本，租户要装过才有。没装 → 不带（记日志）。
+    async def _installed(self, key: str, pick: SkillPick | None) -> SkillRefSpec | None:
+        """系统参数里的技能换成当前租户装的版本：只写 slug 取最新的，写了版本要装过这个版本。
+        没装 → 不带（记日志）。
 
-        ★ 技能应用暂时连不上时照旧带上：后面拷技能时会明确报错，不在这里吞掉。
+        ★ 钉死了版本、技能应用暂时连不上时照旧带上：后面拷技能时会明确报错，不在这里吞掉。
+          只写 slug 的连不上就不知道版本，只能不带。
         """
-        if ref is None:
+        if pick is None:
             return None
         from .skills import skill_directory
 
         directory = skill_directory(self._settings)
+        if pick.version is None:
+            try:
+                found = await directory.latest(pick.slug) if directory.configured else None
+            except Exception:
+                logger.warning("查技能 %s 的最新版本失败，这一轮不带", pick.slug, exc_info=True)
+                return None
+            if found is None:
+                logger.warning("运行期配置 %s 指向的技能 %s 本租户没有装，当作不带", key, pick.slug)
+                return None
+            return SkillRefSpec(slug=found.slug, version=found.version)
+        ref = SkillRefSpec(slug=pick.slug, version=pick.version)
         if not directory.configured:
             return ref
         try:
@@ -341,7 +385,7 @@ class RuntimeConfig:
         return {"strict": strict, "bench": bench}
 
 
-def _skill_ref(key: str, raw: str) -> SkillRefSpec | None:
+def _skill_ref(key: str, raw: str) -> SkillPick | None:
     try:
         return parse_skill_ref(raw)
     except ValueError:

@@ -7,10 +7,9 @@
     python -m atlas_skill skill --tenant <租户 uuid> disable|enable|revoke|rescan <slug> <version>
     python -m atlas_skill skill --tenant <租户 uuid> adopt <slug> <version>  登记桶根已有的技能
     python -m atlas_skill skill --tenant <租户 uuid> list
-    python -m atlas_skill market publish <目录|zip> [--default]   发布到技能市场（产品自带的技能）
+    python -m atlas_skill market publish <目录|zip>   发布到技能市场（产品自带的技能）
     python -m atlas_skill market list
-    python -m atlas_skill market install --tenant <租户 uuid> [slug[@版本] …]
-                                     给租户装（不写 = 装全部默认安装的）
+    python -m atlas_skill market install --tenant <租户 uuid> slug[@版本] …   给租户装
 
 ★ 租户技能的命令都要写明是哪个租户的（多租户）；技能市场不属于任何租户（用户 11-19 定）。
 
@@ -154,20 +153,13 @@ def market_command(args: argparse.Namespace) -> int:
     actor = _actor(args)
     if args.action == "publish":
         pkg = _load(Path(args.path))
-        row = asyncio.run(
-            _with_market(
-                lambda svc: svc.publish(
-                    pkg, actor=actor, install_by_default=True if args.default else None
-                )
-            )
-        )
+        row = asyncio.run(_with_market(lambda svc: svc.publish(pkg, actor=actor)))
         print(f"✓ 技能市场：{row.slug} v{row.version}（{row.file_count} 个文件）")
         return 0
     if args.action == "list":
         for item in asyncio.run(_with_market(lambda svc: svc.listing())):
             states = ", ".join(f"v{v.version}:{v.status}" for v in item.versions)
-            flag = "默认安装" if item.install_by_default else ""
-            print(f"{item.slug:<28} latest={item.latest or '-':<4} {flag:<6} {states}")
+            print(f"{item.slug:<28} latest={item.latest or '-':<4} {states}")
         return 0
     with TenantScope.enter(UUID(args.tenant)):
         installed = asyncio.run(
@@ -294,11 +286,10 @@ def _parser() -> argparse.ArgumentParser:
     market_sub = market.add_subparsers(dest="action", required=True)
     mpub = market_sub.add_parser("publish", help="发布一个版本到技能市场")
     mpub.add_argument("path")
-    mpub.add_argument("--default", action="store_true", help="同时标成创建租户时默认安装")
     market_sub.add_parser("list")
-    minst = market_sub.add_parser("install", help="给租户装（不写 = 装全部默认安装的）")
+    minst = market_sub.add_parser("install", help="给租户装")
     minst.add_argument("--tenant", required=True, help="租户 uuid")
-    minst.add_argument("skills", nargs="*", help="slug 或 slug@版本")
+    minst.add_argument("skills", nargs="+", help="slug 或 slug@版本")
     return parser
 
 

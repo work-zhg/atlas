@@ -23,7 +23,13 @@ import pytest
 from atlas_agent.browser.daemon import Captured, DaemonClient, DaemonError, ViewKey
 from atlas_agent.browser.host import BrowserAddon, HostRegistry
 from atlas_agent.browser.login import KeyRing, LoginVault, Site, StateBundle, StateCipher
-from atlas_agent.browser.plan import BrowserConfig, BrowserPlan, check_browser, parse_skill_ref
+from atlas_agent.browser.plan import (
+    BrowserConfig,
+    BrowserPlan,
+    SkillPick,
+    check_browser,
+    parse_skill_ref,
+)
 from atlas_agent.config import get_settings
 from atlas_agent.db.models import SandboxAccountRow, SandboxBindingRow, UserSandboxRow
 from atlas_agent.db.session import get_sessionmaker
@@ -464,9 +470,12 @@ def test_plan_without_image_is_not_configured() -> None:
 
 def test_parse_skill_ref() -> None:
     assert parse_skill_ref("") is None
-    assert parse_skill_ref("browser@3") == SkillRefSpec("browser", 3)
-    with pytest.raises(ValueError):
-        parse_skill_ref("browser")
+    assert parse_skill_ref("browser@3") == SkillPick("browser", 3)
+    # 只写 slug：用当前租户装的最新版本（各租户从技能市场装的版本号不一样）
+    assert parse_skill_ref(" browser ") == SkillPick("browser", None)
+    for bad in ("Browser", "browser@", "browser@x", "@3", "browser@3@4"):
+        with pytest.raises(ValueError):
+            parse_skill_ref(bad)
 
 
 @pytest.mark.parametrize(

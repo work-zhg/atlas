@@ -39,6 +39,7 @@ from sqlalchemy import select
 
 from . import wiring
 from .access.usercenter import UserCenterGateway
+from .catalog.provision import add_service
 from .catalog.service import ServiceCatalog
 from .db.models import McpApiKey, McpPlatformService, McpService
 from .db.session import get_engine, get_sessionmaker
@@ -130,39 +131,6 @@ def _load_spec(path: str) -> dict[str, Any]:
     return spec
 
 
-async def add_service(catalog: ServiceCatalog, spec: dict[str, Any], *, owner: str) -> Any:
-    """按登记文件登记一个服务（owner 成为所有者）。已存在 → None（不改它）。"""
-    if await catalog.find(spec["name"]) is not None:
-        print(f"· MCP 服务 {spec['name']} 已存在，跳过（要改请在管理端上改）")
-        return None
-    credential = dict(spec.get("credential") or {"type": "none"})
-    secret = (credential.pop("secret", None) or "").strip() or None
-    row = await catalog.register(
-        kind=spec["kind"],
-        name=spec["name"],
-        display_name=spec.get("display_name") or spec["name"],
-        description=spec.get("description") or "",
-        visibility=spec.get("visibility") or "private",
-        connection=spec.get("connection") or {},
-        credential=credential,
-        secret=secret,
-        pass_identity=bool(spec.get("pass_identity", True)),
-        selected=spec.get("selected") or [],
-        descriptor=None,
-        actor=owner,
-    )
-    for tool in spec.get("tools") or []:
-        await catalog.add_tool(
-            row.name,
-            tool_name=tool["name"],
-            description=tool["description"],
-            effect=tool.get("effect") or "read",
-            mapping=tool["mapping"],
-            actor=owner,
-        )
-    return row
-
-
 def service_command(args: argparse.Namespace) -> int:
     if args.platform:
         return _service_command(args)
@@ -187,7 +155,9 @@ def _service_command(args: argparse.Namespace) -> int:
             return await add_service(catalog, spec, owner=str(user["id"]))
 
         row = asyncio.run(_with_catalog(_add, platform=platform))
-        if row is not None:
+        if row is None:
+            print(f"· MCP 服务 {spec['name']} 已存在，跳过（要改请在管理端上改）")
+        else:
             _print_service(row)
         return 0
     if args.action == "list":

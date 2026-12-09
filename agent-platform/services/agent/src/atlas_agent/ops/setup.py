@@ -1,9 +1,15 @@
-"""新租户初始化在 Atlas（c4-model/agent/code-tenant-setup.html）：两个初始化项、通用助手的配置。
+"""新租户初始化在 Atlas（c4-model/agent/code-tenant-setup.html）：开通租户时读 Atlas 的应用配置，
+按配置把新企业配好（用户 12-09 定：新企业有什么只在 Atlas 的配置里定，代码里不写死）。
 
+    skills           技能：按 setup.skills 经技能应用的内部接口从技能市场装进新企业
+    mcp_services     MCP 服务：按 setup.mcp_services 经 MCP 网关的内部接口替新企业登记（首个管理员
+                     是所有者；登记文件格式，上游密钥先放在配置里）
     general_agent    通用助手：按运营维护的配置建一个普通智能体，归首个管理员；启用、共享给全公司
-                     「可使用」、企业还没有首页默认就设为默认
+                     「可使用」、企业还没有首页默认就设为默认；带上前两项里配了要带的
     service_models   系统功能模型：会话标题、记忆补记、自动模式判断器里还没配的，都配成选中的模型
 
+    GET/PUT /ops/v1/tenant-setup/skills          运营中心看、改要装的技能（全平台一份）
+    GET/PUT /ops/v1/tenant-setup/mcp-services    运营中心看、改要登记的 MCP 服务（密钥只回末 4 位）
     GET/PUT /ops/v1/tenant-setup/general-agent   运营中心看、改通用助手的配置（全平台一份）
 
 ★ 通用助手不是内置智能体：建好以后企业想改就改、想删就删。租户设置里的「一键创建」用同一个
@@ -11,29 +17,39 @@
 ★ 只挑全员可选（公有）的对话模型，不越过模型管理员；Key 不另外分配：模型平台建 Key 时默认带上
   全部公有对话模型。
 ★ 每一步都能重做：按标识 general 找已建的，只补没做完的步骤（运营接口库的初始化记录只记做完的）。
+★ 四项按上面的顺序做：先装技能、登记 MCP 服务，通用助手才带得上。开通时 Atlas 排在技能应用、
+  MCP 网关、模型平台之后（它们先建好这个租户）。
+★ 通用助手配置里的技能、MCP 工具、浏览器是「想要的」：建的时候只带上这个企业用得上的（技能装了、
+  MCP 工具公开、部署开了浏览器），带不上的写进结果，不卡住开通。
+★ 一个技能装不上、一个服务登记不上（市场里没有、内容不对）不影响别的，写进结果；连不上技能应用、
+  MCP 网关是暂时性的问题，整个创建失败，运营中心重试。
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
 from atlas_engine.contracts import ApprovalMode, InvalidSpec
+from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN, parse_tool_id, tool_id
 from atlas_engine.runtime.tool_registry import BUILTIN_TOOLS
 from atlas_opsapi import OperatorStamp, SetupContext, SetupItem, SetupOutcome
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
+from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, current_identity, use_identity
 from ..providers.llm.model_platform import agent_key, client_key, platform_catalog
+from ..providers.mcp import GatewayRejected, make_mcp_catalog, provision_service
 from ..redisx import shared_redis
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
@@ -45,25 +61,32 @@ from ..schemas.agent import (
     GrantSubject,
     KnowledgeSpecIn,
     ModelSpecIn,
+    SkillRefIn,
 )
 from ..services.agent import AgentService
 from ..services.service_models import PURPOSES, ServiceModelService
+from ..skills import skill_directory
+from ..skills.client import SkillClient
 
 if TYPE_CHECKING:
     from atlas_appconfig import AppConfig, ConfigKey
 
     from ..auth.uc import UCClient
     from ..config import Settings
-    from ..runtime_config import RuntimeConfig
+    from ..runtime_config import RuntimeConfig, RuntimeKeys
 
 __all__ = [
     "GENERAL_SLUG",
     "GeneralAgentItem",
     "GeneralAgentSeeder",
     "GeneralAgentTemplate",
+    "McpServiceSpec",
+    "McpServicesItem",
     "ModelChooser",
     "SeedResult",
     "ServiceModelItem",
+    "SetupStore",
+    "SkillsItem",
     "TemplateStore",
     "router",
 ]
@@ -92,7 +115,8 @@ _GENERAL_PROMPT = """你是一个通用的工作助手，帮助用户完成写�
 class GeneralAgentTemplate(BaseModel):
     """通用助手的配置。没改过用这里的默认值（原来前端模板里「通用助手」那份）。
 
-    ★ 不含知识集、技能、MCP 这类各企业不一样的东西：知识库只有「使用者能读的全部」开或关。
+    ★ 不含知识集这类各企业不一样的东西：知识库只有「使用者能读的全部」开或关。
+    ★ 技能、MCP 工具默认空：带哪些由运营在「系统 › 新租户初始化」里配，不写在代码里。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -114,6 +138,12 @@ class GeneralAgentTemplate(BaseModel):
             "chart",
         ]
     )
+    #: MCP 工具（mcp:服务名:工具名）：建的时候只带上企业里公开的（平台服务所有企业都有）
+    mcp_tools: list[str] = Field(default_factory=list, max_length=50)
+    #: 技能（slug）：建的时候钉企业里装的最新版本；企业里没有的不带
+    skills: list[str] = Field(default_factory=list, max_length=32)
+    #: 浏览器：开了换浏览器沙箱、自动带浏览器技能（系统参数 browser.skill）；部署没开浏览器就不开
+    browser: bool = False
     #: 知识库「使用者能读的全部」；关了就是不查知识库
     knowledge_all_readable: bool = True
     approval_mode: ApprovalMode = "auto"
@@ -124,7 +154,10 @@ class GeneralAgentTemplate(BaseModel):
         spec = AgentSpecIn(
             system_prompt=self.system_prompt,
             model=ModelSpecIn(model=model),
-            tool_names=list(self.tool_names),
+            tool_names=[*self.tool_names, *self.mcp_tools],
+            # 不写版本：保存时钉成企业里装的最新版本
+            skills=[SkillRefIn(slug=s) for s in self.skills],
+            browser=self.browser,
             knowledge=KnowledgeSpecIn(
                 scope="all_readable" if self.knowledge_all_readable else "selected"
             ),
@@ -141,17 +174,29 @@ class GeneralAgentTemplate(BaseModel):
             auth_subject="user",
         )
 
-    def check(self) -> None:
-        """按保存智能体的规则校验（工具认识、引擎的校验）。不对抛 ValueError（给运营人员看的话）。
+    def check(self, settings: Settings) -> None:
+        """按保存智能体的规则校验（工具认识、写法、引擎的校验、浏览器的前提）。不对抛 ValueError
+        （给运营人员看的话）。
 
-        模型偏好不核对存在：各企业的模型不一样，建的时候再选。
+        模型偏好、技能、MCP 工具不核对存在：各企业的不一样，建的时候再看带不带得上。
         """
         known = {t.name for t in BUILTIN_TOOLS if t.implemented}
         unknown = [t for t in self.tool_names if t not in known]
         if unknown:
             raise ValueError(f"不认识的工具：{', '.join(unknown)}")
+        bad = [t for t in self.mcp_tools if parse_tool_id(t) is None]
+        if bad:
+            raise ValueError(f"MCP 工具要写成 mcp:服务名:工具名：{', '.join(bad)}")
         try:
-            self.to_create("model").spec.to_engine(slug=GENERAL_SLUG, name=self.name).validate()
+            [SkillRefIn(slug=s) for s in self.skills]
+        except ValidationError as exc:
+            raise ValueError(f"技能标识不对（小写字母开头，字母、数字、连字符）：{exc}") from exc
+        # 技能这时还没钉版本（建的时候才钉），引擎的校验不含技能
+        spec = self.model_copy(update={"skills": []}).to_create("model").spec
+        try:
+            engine = spec.to_engine(slug=GENERAL_SLUG, name=self.name)
+            engine.validate()
+            check_browser(engine, settings)
         except InvalidSpec as exc:
             raise ValueError(str(exc)) from exc
 
@@ -187,6 +232,137 @@ class TemplateStore:
         )
 
 
+class McpCredential(BaseModel):
+    """上游凭据（和 MCP 网关登记文件的 credential 一样）。secret 读出来时不给，只给 secret_tail。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = "none"
+    key: str | None = None
+    where: str | None = None
+    user: str | None = None
+    token_url: str | None = None
+    scope: str | None = None
+    cert: str | None = None
+    secret: str | None = None
+
+
+class McpToolSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str = ""
+    effect: Literal["read", "write", "destructive"] = "read"
+    mapping: dict[str, Any]
+
+
+class McpServiceSpec(BaseModel):
+    """新企业要登记的一个 MCP 服务：MCP 网关登记文件的格式（deploy/server/mcp-*.yaml）。
+
+    可见性默认公开（企业里的智能体都能用，通用助手建的时候也能带上）；私有的要企业里的所有者
+    再分配给智能体的 Key。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["mcp", "rest", "grpc"]
+    name: str = Field(pattern=SERVER_NAME_PATTERN)
+    display_name: str = Field(default="", max_length=100)
+    description: str = ""
+    visibility: Literal["public", "private"] = "public"
+    pass_identity: bool = True
+    connection: dict[str, Any]
+    credential: McpCredential = McpCredential()
+    selected: list[str] = Field(default_factory=list)
+    tools: list[McpToolSpec] = Field(default_factory=list)
+
+    def tool_ids(self) -> list[str]:
+        """登记文件里挑的工具（mcp:服务名:工具名）。MCP 代理的工具从上游拉，这里不知道。"""
+        return [tool_id(self.name, t.name) for t in self.tools]
+
+    def masked(self) -> McpServiceView:
+        secret = (self.credential.secret or "").strip()
+        return McpServiceView(
+            **self.model_copy(
+                update={"credential": self.credential.model_copy(update={"secret": None})}
+            ).model_dump(),
+            secret_tail=f"••••{secret[-4:]}" if secret else "",
+        )
+
+
+class McpServiceView(McpServiceSpec):
+    """读出来给运营中心看的：密钥不回，只给末 4 位。"""
+
+    secret_tail: str = ""
+
+
+class SkillsIn(BaseModel):
+    #: 技能市场里的 slug，或 slug@版本
+    skills: list[str] = Field(default_factory=list, max_length=64)
+
+    def check(self) -> None:
+        bad = [s for s in self.skills if not _SKILL_REF.match(s)]
+        if bad:
+            raise ValueError(f"技能要写成 slug 或 slug@版本：{', '.join(bad)}")
+        if len(set(self.skills)) != len(self.skills):
+            raise ValueError("技能写重复了")
+
+
+_SKILL_REF = re.compile(r"^[a-z][a-z0-9-]{0,62}(@[1-9][0-9]*)?$")
+
+
+class SetupStore:
+    """要装的技能（系统参数 setup.skills）、要登记的 MCP 服务（setup.mcp_services，JSON）。"""
+
+    def __init__(self, config: AppConfig, keys: RuntimeKeys) -> None:
+        self._config = config
+        self._keys = keys
+
+    async def skills(self) -> list[str]:
+        return list(await self._config.get(self._keys.setup_skills))
+
+    async def put_skills(self, skills: list[str], *, by: str) -> None:
+        await self._set(self._keys.setup_skills.name, skills, by=by)
+
+    async def mcp_services(self) -> list[McpServiceSpec]:
+        raw = await self._config.get(self._keys.setup_mcp_services)
+        if not raw:
+            return []
+        try:
+            return _SERVICES.validate_json(raw)
+        except ValidationError:
+            logger.warning("系统参数 setup.mcp_services 不是合法的服务清单，当作没配")
+            return []
+
+    async def put_mcp_services(self, services: list[McpServiceSpec], *, by: str) -> None:
+        """没写密钥的沿用原来同名服务的（页面上只看得到末 4 位，没改就不传）。"""
+        before = {s.name: s for s in await self.mcp_services()}
+        kept = []
+        for svc in services:
+            old = before.get(svc.name)
+            keep_secret = (
+                old is not None
+                and not (svc.credential.secret or "").strip()
+                and old.credential.type == svc.credential.type
+            )
+            if keep_secret:
+                cred = svc.credential.model_copy(update={"secret": old.credential.secret})
+                svc = svc.model_copy(update={"credential": cred})
+            kept.append(svc)
+        names = [s.name for s in kept]
+        if len(set(names)) != len(names):
+            raise ValueError("服务名写重复了")
+        value = _SERVICES.dump_json(kept, exclude_none=True).decode() if kept else None
+        await self._set(self._keys.setup_mcp_services.name, value, by=by)
+
+    async def _set(self, name: str, value: Any, *, by: str) -> None:
+        entry = await self._config.entry(name)
+        await self._config.set(name, value, expected_version=entry.item.version, by=by)
+
+
+_SERVICES: TypeAdapter[list[McpServiceSpec]] = TypeAdapter(list[McpServiceSpec])
+
+
 # ───────────────────────────── 选模型、建通用助手
 
 
@@ -219,6 +395,8 @@ class SeedResult:
     made_default: bool
     #: 智能体的模型 Key 里已有这个模型（马上能用）
     model_ready: bool
+    #: 配置里有、这个企业带不上的技能 / MCP 工具 / 浏览器（这次新建时才有）
+    dropped: tuple[str, ...] = ()
 
 
 class GeneralAgentSeeder:
@@ -240,6 +418,10 @@ class GeneralAgentSeeder:
         self._runtime = runtime_config
         self.store = store
 
+    @property
+    def settings(self) -> Settings:
+        return self._settings
+
     async def current_default(self) -> Agent | None:
         """企业现在的首页默认智能体（指向的已不存在、没启用的不算）。"""
         try:
@@ -260,9 +442,11 @@ class GeneralAgentSeeder:
             service = AgentService(session, self._settings, shared_redis(), uc=self._uc)
             agent = await AgentRepository(session).get_by_slug(GENERAL_SLUG)
             created = False
+            dropped: tuple[str, ...] = ()
             if agent is None or agent.status == "archived":
                 # 删过的通用助手（归档）占着标识：另起一个标识，不复活企业删掉的那个
                 slug = GENERAL_SLUG if agent is None else f"{GENERAL_SLUG}-{uuid.uuid4().hex[:6]}"
+                template, dropped = await self.fit(template)
                 out = await service.create(template.to_create(model, slug=slug), user_id=owner)
                 await session.commit()
                 agent_id, name, status, created = out.id, out.name, out.status, True
@@ -277,8 +461,59 @@ class GeneralAgentSeeder:
             await self._runtime.set_default_agent(str(agent_id), by=str(owner))
             made_default = True
         return SeedResult(
-            agent_id, name, created, shared, made_default, await self._model_ready(agent_id, name)
+            agent_id,
+            name,
+            created,
+            shared,
+            made_default,
+            await self._model_ready(agent_id, name),
+            dropped,
         )
+
+    async def fit(
+        self, template: GeneralAgentTemplate
+    ) -> tuple[GeneralAgentTemplate, tuple[str, ...]]:
+        """只留这个企业用得上的技能、MCP 工具、浏览器 →（留下的配置，带不上的说明）。
+
+        技能应用、MCP 网关连不上照常抛错（暂时性的问题：开通重试），不把要的东西悄悄丢掉。
+        """
+        dropped: list[str] = []
+        skills = template.skills
+        if skills:
+            directory = skill_directory(self._settings)
+            have = []
+            for slug in skills:
+                info = await directory.latest(slug) if directory.configured else None
+                if info is not None and info.status == "published":
+                    have.append(slug)
+            dropped += [f"技能 {s}（企业里没有）" for s in skills if s not in have]
+            skills = have
+        tools = template.mcp_tools
+        if tools:
+            public = (
+                (await make_mcp_catalog(self._settings, shared_redis())).public_access()
+                if self._settings.mcp_gateway_url
+                else {}
+            )
+            usable = []
+            for t in tools:
+                found = parse_tool_id(t)
+                if found is not None and found[1] in public.get(found[0], ()):
+                    usable.append(t)
+            dropped += [f"MCP 工具 {t}（企业里没有这个公开工具）" for t in tools if t not in usable]
+            tools = usable
+        browser = template.browser
+        if browser:
+            spec = template.model_copy(update={"skills": []}).to_create("model").spec
+            try:
+                check_browser(spec.to_engine(slug=GENERAL_SLUG, name=template.name), self._settings)
+            except InvalidSpec as exc:
+                dropped.append(f"浏览器（{exc}）")
+                browser = False
+        fitted = template.model_copy(
+            update={"skills": skills, "mcp_tools": tools, "browser": browser}
+        )
+        return fitted, tuple(dropped)
 
     async def _share(self, service: AgentService, agent_id: UUID, owner: UUID) -> bool:
         """共享给根部门含下级「可使用」；已经共享过就不再加。没找到根部门 → 假。"""
@@ -349,7 +584,8 @@ class GeneralAgentItem(SetupItem):
             if model is None:
                 return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
             result = await self._seeder.seed(ctx.admin_uuid, model, template=template)
-        return SetupOutcome.done(self.code, model, ref=str(result.agent_id))
+        note = model + (f"；没带上：{'、'.join(result.dropped)}" if result.dropped else "")
+        return SetupOutcome.done(self.code, note, ref=str(result.agent_id))
 
 
 class ServiceModelItem(SetupItem):
@@ -398,7 +634,78 @@ class ServiceModelItem(SetupItem):
         return SetupOutcome.done(self.code, f"{model}（{'、'.join(PURPOSES[p] for p in missing)}）")
 
 
-# ───────────────────────────── 运营接口：通用助手的配置
+async def install_skills(settings: Settings, refs: list[str]) -> dict[str, Any]:
+    """经技能应用的内部接口按清单从市场装进当前租户 → {installed: [...], skipped: [...]}。"""
+    client = SkillClient(settings.skill_base_url)
+    return dict(await client.post("/internal/market/install", {"skills": refs}))
+
+
+class SkillsItem(SetupItem):
+    code = "skills"
+    name = "技能"
+    description = "按配置（系统参数 setup.skills）从技能市场装技能"
+
+    def __init__(self, settings: Settings, store: SetupStore) -> None:
+        self._settings = settings
+        self._store = store
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        refs = await self._store.skills()
+        if not refs:
+            return SetupOutcome.skipped(self.code, "没有配置要装的技能")
+        if not self._settings.skill_base_url:
+            return SetupOutcome.skipped(self.code, "这个部署没接技能应用")
+        report = await install_skills(self._settings, refs)
+        # 紧接着建的通用助手要看到刚装的
+        skill_directory(self._settings).forget()
+        done = [f"{i['slug']} v{i['version']}" for i in report.get("installed") or ()]
+        missed = [f"{i['ref']}（{i['reason']}）" for i in report.get("skipped") or ()]
+        if not done:
+            return SetupOutcome.skipped(self.code, "都没装上：" + "、".join(missed))
+        note = "、".join(done) + (f"；没装上：{'、'.join(missed)}" if missed else "")
+        return SetupOutcome.done(self.code, note)
+
+
+class McpServicesItem(SetupItem):
+    code = "mcp_services"
+    name = "MCP 服务"
+    description = "按配置（系统参数 setup.mcp_services）在 MCP 网关替企业登记服务，归首个管理员"
+
+    def __init__(self, settings: Settings, store: SetupStore) -> None:
+        self._settings = settings
+        self._store = store
+
+    async def run(self, ctx: SetupContext) -> SetupOutcome:
+        services = await self._store.mcp_services()
+        if not services:
+            return SetupOutcome.skipped(self.code, "没有配置要登记的 MCP 服务")
+        if not self._settings.mcp_gateway_url:
+            return SetupOutcome.skipped(self.code, "这个部署没接 MCP 网关")
+        if ctx.admin_uuid is None:
+            return SetupOutcome.skipped(self.code, "不知道企业的首个管理员（服务要有所有者）")
+        created: list[str] = []
+        existed: list[str] = []
+        rejected: list[str] = []
+        with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
+            for svc in services:
+                spec = svc.model_dump(exclude_none=True)
+                try:
+                    new = await provision_service(self._settings, spec, ctx.admin_uuid)
+                except GatewayRejected as exc:
+                    rejected.append(f"{svc.name}（{exc}）")
+                    continue
+                (created if new else existed).append(svc.name)
+        if not created and not existed:
+            return SetupOutcome.skipped(self.code, "都没登记上：" + "、".join(rejected))
+        parts = [
+            f"登记了 {'、'.join(created)}" if created else "",
+            f"已有 {'、'.join(existed)}" if existed else "",
+            f"没登记上：{'、'.join(rejected)}" if rejected else "",
+        ]
+        return SetupOutcome.done(self.code, "；".join(p for p in parts if p))
+
+
+# ───────────────────────────── 运营接口：新租户初始化的配置
 
 router = APIRouter(tags=["ops"])
 
@@ -415,6 +722,53 @@ def _seeder(request: Request) -> GeneralAgentSeeder:
 
 
 Seeder = Annotated[GeneralAgentSeeder, Depends(_seeder)]
+
+
+def _setup_store(request: Request) -> SetupStore:
+    return request.app.state.setup_store  # type: ignore[no-any-return]
+
+
+Store = Annotated[SetupStore, Depends(_setup_store)]
+
+
+@router.get("/tenant-setup/skills", response_model=SkillsIn)
+async def get_skills(_: Operator, store: Store) -> SkillsIn:
+    return SkillsIn(skills=await store.skills())
+
+
+@router.put("/tenant-setup/skills", response_model=SkillsIn)
+async def put_skills(body: SkillsIn, stamp: Operator, store: Store) -> SkillsIn:
+    """改了只影响以后开通的企业。市场里有没有不核对：开通时装不上的写进结果。"""
+    try:
+        body.check()
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await store.put_skills(body.skills, by=stamp.who)
+    return await get_skills(stamp, store)
+
+
+class McpServicesOut(BaseModel):
+    services: list[McpServiceView]
+
+
+class McpServicesIn(BaseModel):
+    #: 密钥留空 = 沿用原来同名服务的
+    services: list[McpServiceSpec] = Field(default_factory=list, max_length=20)
+
+
+@router.get("/tenant-setup/mcp-services", response_model=McpServicesOut)
+async def get_mcp_services(_: Operator, store: Store) -> McpServicesOut:
+    return McpServicesOut(services=[s.masked() for s in await store.mcp_services()])
+
+
+@router.put("/tenant-setup/mcp-services", response_model=McpServicesOut)
+async def put_mcp_services(body: McpServicesIn, stamp: Operator, store: Store) -> McpServicesOut:
+    """改了只影响以后开通的企业；已经登记进企业的是企业自己的，不跟着变。"""
+    try:
+        await store.put_mcp_services(body.services, by=stamp.who)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await get_mcp_services(stamp, store)
 
 
 class TemplateOut(BaseModel):
@@ -444,7 +798,7 @@ async def put_template(body: TemplateIn, stamp: Operator, seeder: Seeder) -> Tem
     """改了只影响以后建的通用助手；已经建好的是企业自己的，不跟着变。"""
     if body.template is not None:
         try:
-            body.template.check()
+            body.template.check(seeder.settings)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
     await seeder.store.put(body.template, by=stamp.who)

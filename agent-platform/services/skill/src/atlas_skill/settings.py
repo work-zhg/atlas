@@ -83,6 +83,8 @@ class SkillSettings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
+    #: 能经内部接口按清单从市场装技能的应用（X-Caller-App）：Atlas 开通新租户时按它的配置装
+    market_install_apps: list[str] = ["atlas"]
 
     # ── 技能包上限（设计 §6.2）──────────────────────────────────────────
     skill_max_bytes: int = 20 * 1024 * 1024
