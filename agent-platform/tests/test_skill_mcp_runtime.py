@@ -723,3 +723,30 @@ def test_events_are_json_serializable() -> None:
         (EventType.MCP_TOOL_DRIFT, {"tool": "mcp:s:t", "action": "used"}),
     ]:
         assert json.loads(json.dumps({"type": kind.value, "data": data}))["type"] == kind.value
+
+
+async def test_skill_client_reads_for_the_tenant_not_the_user() -> None:
+    """读技能目录、装技能只带租户和本应用：技能应用不按使用者的「技能」应用权限判（运营中心刚开通的
+    企业的首个管理员没有技能应用使用权，也要读得到自己智能体的技能）。"""
+    from atlas_agent.outbound import CallIdentity, current_identity, use_identity
+    from atlas_agent.skills.client import SkillClient
+
+    seen: list[httpx.Headers] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers)
+        return httpx.Response(200, json=[])
+
+    tenant = uuid.uuid4()
+    before = current_identity()
+    use_identity(CallIdentity(uid=uuid.uuid4(), auth_uid=uuid.uuid4(), tenant_id=str(tenant)))
+    try:
+        client = SkillClient("http://skill", transport=httpx.MockTransport(handle))
+        await client.get("/internal/skills/catalog")
+        await client.post("/internal/market/install", {"skills": ["browser"]})
+    finally:
+        use_identity(before)
+    for headers in seen:
+        assert headers["x-tenant-id"] == str(tenant)
+        assert "x-caller-app" in headers
+        assert "x-uid" not in headers and "x-auth-uid" not in headers

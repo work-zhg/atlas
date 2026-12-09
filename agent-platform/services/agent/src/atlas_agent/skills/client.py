@@ -1,4 +1,10 @@
-"""技能应用的 HTTP 客户端。内网免令牌：带本次调用的身份请求头（内网身份传递 §3）。"""
+"""技能应用的 HTTP 客户端。内网免令牌。
+
+★ 只带租户和本应用（X-Tenant-Id、X-Caller-App），不带使用者：技能目录、版本内容不随人变，是 Atlas
+  替这个租户读、替它装。带上 X-Uid 的话技能应用会按这个人的「技能」应用权限判 —— 没有技能应用
+  使用权的人（比如运营中心刚开通的企业的首个管理员）就读不到自己智能体的技能。谁能用哪个智能体由
+  Atlas 判。
+"""
 
 from __future__ import annotations
 
@@ -25,6 +31,10 @@ class SkillServiceNotFound(LookupError):
     """技能应用明确回答了 404 —— 与「连不上」不同，不该用缓存兜底。"""
 
 
+def _headers() -> dict[str, str]:
+    return {k: v for k, v in outbound_headers().items() if k in ("X-Tenant-Id", "X-Caller-App")}
+
+
 class SkillClient:
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._base = base_url.rstrip("/")
@@ -37,9 +47,7 @@ class SkillClient:
             async with httpx.AsyncClient(
                 timeout=_TIMEOUT, trust_env=False, transport=self._transport
             ) as client:
-                resp = await client.post(
-                    f"{self._base}{path}", json=body, headers=outbound_headers()
-                )
+                resp = await client.post(f"{self._base}{path}", json=body, headers=_headers())
         except httpx.HTTPError as exc:
             raise SkillServiceUnavailable(f"技能应用不可用（{type(exc).__name__}）") from exc
         if resp.status_code >= 400:
@@ -52,9 +60,7 @@ class SkillClient:
             async with httpx.AsyncClient(
                 timeout=_TIMEOUT, trust_env=False, transport=self._transport
             ) as client:
-                resp = await client.get(
-                    f"{self._base}{path}", params=params, headers=outbound_headers()
-                )
+                resp = await client.get(f"{self._base}{path}", params=params, headers=_headers())
         except httpx.HTTPError as exc:
             raise SkillServiceUnavailable(f"技能应用不可用（{type(exc).__name__}）") from exc
         if resp.status_code == 404:
