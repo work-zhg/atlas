@@ -422,6 +422,10 @@ class GeneralAgentSeeder:
     def settings(self) -> Settings:
         return self._settings
 
+    async def can_use_atlas(self, uid: UUID) -> bool:
+        """这个人在不在 Atlas 的可访问范围里（用户中心的授权快照）。"""
+        return bool((await self._uc.authz(uid)).get("can_access"))
+
     async def current_default(self) -> Agent | None:
         """企业现在的首页默认智能体（指向的已不存在、没启用的不算）。"""
         try:
@@ -585,6 +589,13 @@ class GeneralAgentItem(SetupItem):
             return SetupOutcome.skipped(self.code, "已有首页默认智能体")
         template = await self._seeder.store.get()
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
+            # 运营中心开通的企业，应用默认无人可用（等企业自己配使用范围）：首个管理员还用不了
+            # Atlas 时建不出归他的智能体（用户中心不让他当数字员工的负责人）。跳过，等企业引导里
+            # 一键创建
+            if not await self._seeder.can_use_atlas(ctx.admin_uuid):
+                return SetupOutcome.skipped(
+                    self.code, "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）"
+                )
             model = await self._chooser.pick(template.model_preference)
             if model is None:
                 return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")

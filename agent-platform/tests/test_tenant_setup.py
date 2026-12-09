@@ -49,6 +49,14 @@ def tenant() -> UUID:
 
 
 @pytest.fixture
+def admin(fake_user_center: FakeUC, tenant: UUID) -> UUID:
+    """企业的首个管理员：在这个租户里（用户中心替身只在请求上写的租户里找人），能用 Atlas。"""
+    uid = uuid4()
+    fake_user_center.tenants[str(uid)] = str(tenant)
+    return uid
+
+
+@pytest.fixture
 async def app(ops_key: str) -> AsyncIterator[FastAPI]:
     application = create_app()
     await application.state.runtime_config.config.register()
@@ -103,9 +111,8 @@ async def _default_agent(app: FastAPI, tenant: UUID) -> str:
 
 @pytest.mark.usefixtures("models")
 async def test_opening_builds_the_general_agent_and_service_models(
-    app: FastAPI, client: httpx.AsyncClient, fake_user_center: FakeUC, tenant: UUID
+    app: FastAPI, client: httpx.AsyncClient, fake_user_center: FakeUC, tenant: UUID, admin: UUID
 ) -> None:
-    admin = uuid4()
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
     assert r.status_code == 200, r.text
     got = _by_item(r.json())
@@ -149,9 +156,8 @@ async def test_opening_builds_the_general_agent_and_service_models(
 
 @pytest.mark.usefixtures("models")
 async def test_switches_off_and_an_existing_default_are_respected(
-    app: FastAPI, client: httpx.AsyncClient, tenant: UUID
+    app: FastAPI, client: httpx.AsyncClient, tenant: UUID, admin: UUID
 ) -> None:
-    admin = uuid4()
     # 关掉的项不做、结果里也没有
     r = await ops_call(
         client,
@@ -182,13 +188,13 @@ async def test_switches_off_and_an_existing_default_are_respected(
 
 
 async def test_without_a_public_chat_model_both_items_are_skipped(
-    client: httpx.AsyncClient, fake_model_platform: FakeModelPlatform, tenant: UUID
+    client: httpx.AsyncClient, fake_model_platform: FakeModelPlatform, tenant: UUID, admin: UUID
 ) -> None:
     fake_model_platform.catalog = [
         {"name": "deepseek-chat", "display_name": "DeepSeek", "visibility": "private"},
         {"name": "embed", "display_name": "向量", "visibility": "public", "kind": "embedding"},
     ]
-    r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(uuid4(), _NO_SKILLS_MCP))
+    r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin, _NO_SKILLS_MCP))
     assert r.status_code == 200, r.text
     assert {(s["item"], s["status"], s["note"]) for s in r.json()["setup"]} == {
         ("general_agent", "SKIPPED", "没有可用的公有对话模型"),
@@ -201,7 +207,9 @@ async def test_without_a_public_chat_model_both_items_are_skipped(
 
 
 @pytest.mark.usefixtures("models")
-async def test_ops_edit_the_general_agent_template(client: httpx.AsyncClient, tenant: UUID) -> None:
+async def test_ops_edit_the_general_agent_template(
+    client: httpx.AsyncClient, tenant: UUID, admin: UUID
+) -> None:
     got = (await ops_call(client, "GET", TEMPLATE)).json()
     assert got["customized"] is False and got["template"] == got["builtin"]
     assert got["template"]["model_preference"] == [QWEN]
@@ -214,7 +222,7 @@ async def test_ops_edit_the_general_agent_template(client: httpx.AsyncClient, te
     r = await ops_call(client, "PUT", TEMPLATE, {"template": mine})
     assert r.status_code == 200, r.text
     assert r.json()["customized"] is True and r.json()["template"]["name"] == "小星"
-    await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(uuid4()))
+    await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
     agent = await _general(tenant)
     assert agent is not None and agent.name == "小星"
     # 恢复内置
@@ -263,7 +271,7 @@ async def test_template_skills_and_mcp_tools_are_checked_on_save(client: httpx.A
 
 @pytest.mark.usefixtures("models")
 async def test_only_what_the_tenant_has_goes_into_the_general_agent(
-    client: httpx.AsyncClient, tenant: UUID
+    client: httpx.AsyncClient, tenant: UUID, admin: UUID
 ) -> None:
     from atlas_agent.repositories.agent import AgentRepository
     from atlas_agent.skills import FakeSkillDirectory, override_skill_directory
@@ -281,7 +289,7 @@ async def test_only_what_the_tenant_has_goes_into_the_general_agent(
     fake.add("ui-ux-pro-max", 2)
     override_skill_directory(fake)
     try:
-        r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(uuid4()))
+        r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
     finally:
         override_skill_directory(None)
     assert _by_item(r.json())["general_agent"]["note"] == (
@@ -386,6 +394,7 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
     app: FastAPI,
     client: httpx.AsyncClient,
     tenant: UUID,
+    admin: UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """新建租户 → Atlas 的创建租户接口 → 读配置 → 装技能、登记 MCP 服务 → 建通用助手带上它们。"""
@@ -426,7 +435,6 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
         mine = {**base, "skills": ["ui-ux-pro-max"]}
         assert (await ops_call(client, "PUT", TEMPLATE, {"template": mine})).status_code == 200
 
-        admin = uuid4()
         r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
         assert r.status_code == 200, r.text
         got = _by_item(r.json())
@@ -468,7 +476,7 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
 
 @pytest.mark.usefixtures("models")
 async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general_agent(
-    client: httpx.AsyncClient, tenant: UUID, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, tenant: UUID, admin: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """企业没开通 MCP 网关：网关明确拒绝（403）→ MCP 服务这一项跳过、通用助手不带 MCP 工具，
     开通照常做完，不一直重试。"""
@@ -489,7 +497,7 @@ async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general
     mine = {**base, "mcp_tools": ["mcp:serpapi:google_search"]}
     assert (await ops_call(client, "PUT", TEMPLATE, {"template": mine})).status_code == 200
 
-    opening = _open(uuid4(), {"skills": False})
+    opening = _open(admin, {"skills": False})
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", opening)
     assert r.status_code == 200, r.text
     got = _by_item(r.json())
@@ -502,3 +510,20 @@ async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general
     assert got["general_agent"]["note"] == (
         f"{QWEN}；没带上：MCP 工具 mcp:serpapi:google_search（这个企业没有开通 MCP 网关）"
     )
+
+
+@pytest.mark.usefixtures("models")
+async def test_general_agent_waits_until_the_admin_can_use_atlas(
+    client: httpx.AsyncClient, fake_user_center: FakeUC, tenant: UUID
+) -> None:
+    """运营中心开通的企业，应用默认无人可用（等企业自己配使用范围）：首个管理员还用不了 Atlas 时
+    通用助手跳过（不记，以后补做、企业引导里一键创建），开通照常做完。"""
+    admin = UUID(fake_user_center.add("first-admin", [], can_access=False, tenant=str(tenant)))
+    r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin, _NO_SKILLS_MCP))
+    assert r.status_code == 200, r.text
+    assert _by_item(r.json())["general_agent"] == {
+        "item": "general_agent",
+        "status": "SKIPPED",
+        "note": "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）",
+    }
+    assert await _general(tenant) is None
