@@ -91,10 +91,10 @@ Secret `atlas-kms-root` 的 `root_keys`，以只读文件挂在 `/var/run/kms/ro
 from atlas_kmsclient import KmsClient, LocalKms, RewrapJob
 
 kms = KmsClient.http(KMS_URL, caller="mcp-gateway", headers=current_identity_headers)
-row.secret_kms = await kms.encrypt("mcp.upstream", secret)     # 一行密文，原样存；另存末四位
-token = (await kms.decrypt(row.secret_kms)).get_secret_value() # 5 分钟缓存；KMS 不可用时用旧值
-await RewrapJob(kms).run(rows, save)                           # 轮换后每天换新（要「换新」授权）
-kms = KmsClient(LocalKms())                                    # 测试：不连 KMS
+row.secret_kms = await kms.encrypt("mcp.upstream", secret)  # 一行密文，原样存；另存末四位
+token = (await kms.decrypt(row.secret_kms)).get_secret_value()  # 5 分钟缓存；KMS 不可用时用旧值
+await RewrapJob(kms).run(rows, save)  # 轮换后每天换新（要「换新」授权）
+kms = KmsClient(LocalKms())  # 测试：不连 KMS
 ```
 
 先在 kms-ui 建密钥、写上调用方（= 应用出站写的 `X-Caller-App`），KMS 不用改。只需要校验、不需要取回原文的

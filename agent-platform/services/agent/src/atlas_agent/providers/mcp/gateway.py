@@ -461,9 +461,7 @@ async def mcp_agent_access(
     )
 
 
-async def provision_service(
-    settings: Settings, spec: Mapping[str, Any], owner: UUID | str
-) -> bool:
+async def provision_service(settings: Settings, spec: Mapping[str, Any], owner: UUID | str) -> bool:
     """开通新租户时替当前租户登记一个服务（owner 成为所有者）。→ 这次新登记的。
 
     登记了就清掉这个租户的元数据缓存：紧接着建的智能体要能选上它。网关连不上抛 GatewayUnavailable；
