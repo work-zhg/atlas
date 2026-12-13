@@ -1,0 +1,200 @@
+"use client";
+
+/**
+ * 一张图的图表区：统计图交给 @ant-design/plots（和 Atlas 对话里的图表卡片同一个库、同一套写法），
+ * 指标卡、表格自己画。数值都按这张图里每个指标的显示名和格式（不设就按数据类型的默认格式）。
+ *
+ * ★ 图表库体积大：第一次需要时才 import()，之后复用。
+ */
+import { Table } from "antd";
+import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+
+import { plotConfig } from "@/lib/charts";
+import { formatValue, metricLook } from "@/lib/format";
+import type { ChartViewSpec, QueryResult } from "@/lib/types";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 每种图的配置不同
+type Plots = Record<string, ComponentType<any>>;
+let loading: Promise<Plots> | null = null;
+
+function loadPlots(): Promise<Plots> {
+  if (!loading) {
+    loading = import("@ant-design/plots").then((m) => m as unknown as Plots);
+    loading.catch(() => {
+      loading = null;
+    });
+  }
+  return loading;
+}
+
+export function ChartBody({
+  view,
+  result,
+  spark,
+  height,
+}: {
+  view: ChartViewSpec;
+  result: QueryResult;
+  spark?: QueryResult | null;
+  height: number;
+}) {
+  if (!result.rows.length) {
+    return (
+      <div className="rp-msg" style={{ height: view.type === "Kpi" ? undefined : height }}>
+        <b>这个范围里没有数据</b>
+      </div>
+    );
+  }
+  if (view.type === "Kpi") return <KpiView view={view} result={result} spark={spark ?? null} />;
+  if (view.type === "Table") return <TableView view={view} result={result} height={height} />;
+  return <PlotView view={view} result={result} height={height} />;
+}
+
+function PlotView({ view, result, height }: { view: ChartViewSpec; result: QueryResult; height: number }) {
+  const [lib, setLib] = useState<Plots | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const config = useMemo(() => plotConfig(view, result), [view, result]);
+  useEffect(() => {
+    let alive = true;
+    loadPlots().then(
+      (l) => alive && setLib(l),
+      () => alive && setFailed("图表库加载失败，刷新页面再试"),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (failed || !config) {
+    return (
+      <div className="rp-msg" style={{ height }}>
+        <b>{failed ?? "这种图要的字段还没放齐"}</b>
+      </div>
+    );
+  }
+  if (!lib) {
+    return (
+      <div className="rp-msg" style={{ height }}>
+        <span className="rp-spin" />
+      </div>
+    );
+  }
+  const Comp = lib[view.type];
+  if (!Comp) return <div className="rp-msg">图表库里没有 {view.type}</div>;
+  return (
+    <Boundary key={JSON.stringify(view)}>
+      <Plot Comp={Comp} props={{ ...config, autoFit: true, height, animate: false }} />
+    </Boundary>
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 配置按图表种类不同
+const Plot = memo(function Plot({ Comp, props }: { Comp: ComponentType<any>; props: Record<string, unknown> }) {
+  return <Comp {...props} />;
+});
+
+class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? <div className="rp-msg">这张图画不出来，换一种形式试试</div> : this.props.children;
+  }
+}
+
+/** 指标卡：一个关键数字；可以和去年同期或上一段时间比，带迷你趋势 */
+function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryResult; spark: QueryResult | null }) {
+  const col = result.columns.find((c) => c.kind === "metric");
+  const idx = col ? result.columns.indexOf(col) : -1;
+  if (!col || idx < 0) return <div className="rp-msg">还没放指标</div>;
+  const look = metricLook(view.metric_props, col.metric, col.label, col.data_type);
+  const value = result.rows[0]?.[idx];
+  const prev = result.compare_rows?.[0]?.[idx];
+  const compare = view.options?.compare;
+  let delta: ReactNode = null;
+  if (compare && result.compare_note) {
+    delta = <span className="rp-muted">{result.compare_note}</span>;
+  } else if (compare && typeof value === "number" && typeof prev === "number" && prev !== 0) {
+    const pct = col.data_type === "percent" || look.fmt.type === "percent";
+    const diff = pct ? (value - prev) * 100 : ((value - prev) / Math.abs(prev)) * 100;
+    const up = diff >= 0;
+    const good = view.options?.upBad ? !up : up;
+    const text = pct
+      ? `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)} 个百分点`
+      : `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)}%`;
+    delta = (
+      <>
+        <span style={{ color: good ? "var(--success)" : "var(--danger)", fontWeight: 600 }}>
+          {up ? "↑" : "↓"} {text}
+        </span>
+        <span className="rp-muted">{compare === "yoy" ? "同比" : "环比"}</span>
+      </>
+    );
+  }
+  return (
+    <div className="rp-kpi">
+      <span className="v">{formatValue(value, look.fmt)}</span>
+      {delta && <span className="d">{delta}</span>}
+      {view.options?.spark && spark && spark.rows.length > 1 && <Spark result={spark} />}
+    </div>
+  );
+}
+
+function Spark({ result }: { result: QueryResult }) {
+  const values = result.rows.map((r) => (typeof r[1] === "number" ? (r[1] as number) : 0));
+  const w = 180;
+  const h = 30;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const pts = values.map((v, i) => [
+    (i / (values.length - 1)) * (w - 6) + 3,
+    h - 3 - ((v - min) / span) * (h - 6),
+  ]);
+  const last = pts[pts.length - 1]!;
+  return (
+    <svg className="rp-spark" width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" height={h} aria-hidden>
+      <polyline
+        points={pts.map((p) => p.join(",")).join(" ")}
+        fill="none"
+        stroke="#94a3b8"
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle cx={last[0]} cy={last[1]} r={3} fill="var(--primary)" />
+    </svg>
+  );
+}
+
+function TableView({ view, result, height }: { view: ChartViewSpec; result: QueryResult; height: number }) {
+  const looks = result.columns.map((c) =>
+    c.kind === "metric" ? metricLook(view.metric_props, c.metric, c.label, c.data_type) : null,
+  );
+  const rows = useMemo(() => result.rows.map((row, i) => ({ row, i })), [result.rows]);
+  return (
+    <Table
+      size="small"
+      rowKey="i"
+      dataSource={rows}
+      pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false, size: "small" } : false}
+      scroll={{ x: "max-content", y: Math.max(120, height - 40) }}
+      columns={result.columns.map((c, idx) => ({
+        key: c.key,
+        title: looks[idx]?.label ?? c.label,
+        align: c.kind === "metric" ? ("right" as const) : ("left" as const),
+        sorter: (a: { row: unknown[] }, b: { row: unknown[] }) => {
+          const x = a.row[idx];
+          const y = b.row[idx];
+          return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+        },
+        render: (_: unknown, r: { row: unknown[] }) => {
+          const v = r.row[idx];
+          const look = looks[idx];
+          return look ? formatValue(v, look.fmt) : v === null || v === undefined ? "" : String(v);
+        },
+      }))}
+    />
+  );
+}

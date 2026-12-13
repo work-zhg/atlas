@@ -120,6 +120,13 @@ services:
       - {subpath: /v1/}
   - {name: coderepo-ui, kind: ui}
 
+  # ── 报表平台（c4-model/report/container.html）：只登记 /v1/（管理接口和取数接口）。运营接口 /ops/v1 不在网关上
+  - name: report
+    kind: api
+    routes:
+      - {subpath: /v1/}
+  - {name: report-ui, kind: ui}
+
   # ── 技能应用、知识库：上传大文件
   - {name: skill, kind: api, legacy_names: [skill-api], proxy: UPLOAD}
   - {name: knowledge, kind: api, legacy_names: [atlas-knowledge-api], proxy: UPLOAD}

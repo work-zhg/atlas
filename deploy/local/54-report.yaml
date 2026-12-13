@@ -1,0 +1,84 @@
+# 报表平台 report（c4-model/report/design-report.html）：企业添加自己的分析库，建数据集（一张表 + 字段含义 + 指标口径 +
+# 谁能看），做看板。前端是 55-report-web.yaml。
+#
+# ★ 库是宿主 Postgres 上的独立 database atlas_report（服务器部署由 deploy/server/deploy.sh 建）：只存分析库连接
+#   （密码只存 KMS 密文）、数据集、看板；分析库里的业务数据不复制进来，每次取数现查。
+# ★ Redis：取数结果缓存、相同查询合并、每个分析库的同时查询槽位。键是 atlas:report:t:{企业}:…，和别的服务同库不撞。
+# ★ 两个副本：表结构核对任务每个实例都跑，按数据集抢（SKIP LOCKED），不会重复核对。
+# ★ ClusterIP：API 网关只登记 /report/v1/…（infra-platform/gateway/routes.yaml），网关验登录、写身份头；
+#   运营接口 /ops/v1/… 验运营中心的签名（密钥是 Secret atlas-ops-keys 的 report，apply.sh 建）。
+# ★ 出站：要连企业自己的分析库（任意地址），所以不加 NetworkPolicy；平台自己的网段（集群、节点、云平台内部地址）
+#   由服务里的地址检查拒绝（系统参数「拒绝的网段」，运营中心可改），解析结果固定后再连，防 DNS 换绑。
+# ★ 分析库密码交 KMS：密钥 report.connection-password 写在 kms-keys.json（apply.sh 跑 bootstrap）。
+# ★ 应用目录（应用 report、操作码 report:manage、角色「报表管理员」、数据编码 ReportDataset）在运营中心录入，
+#   见 report/services/report/README.md。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-report
+  namespace: atlas-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: atlas-report}
+  template:
+    metadata:
+      labels: {app: atlas-report}
+    spec:
+      # ★ 不碰 K8s。Service 名 atlas-report 会注入 ATLAS_REPORT_PORT 等遗留变量，撞 ATLAS_REPORT_ 前缀：关掉
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      initContainers:
+        # 两个副本第一次同时起时可能撞迁移：失败的那个 initContainer 重跑一次就是最新的了
+        - name: migrate
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_report", "migrate"]
+          env:
+            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
+      containers:
+        - name: report
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_report", "serve"]
+          ports: [{containerPort: 8130, name: http}]
+          env:
+            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
+            - {name: ATLAS_REPORT_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
+            # 授权快照、数据对象登记（开放接口，内网请求头）
+            - {name: ATLAS_REPORT_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
+            - {name: ATLAS_REPORT_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
+            # 前端与后端同源（都经 API 网关），不需要 CORS
+            - {name: ATLAS_REPORT_CORS_ORIGINS, value: "[]"}
+            - name: ATLAS_REPORT_OPS_API_KEY
+              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: report}}
+          readinessProbe:
+            httpGet: {path: /health, port: 8130}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 160Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-report
+  namespace: atlas-system
+spec:
+  type: ClusterIP
+  selector: {app: atlas-report}
+  ports: [{port: 8130, targetPort: 8130}]
+---
+# 内部 Ingress：API 网关把 /report/… 去掉前缀后发到这里，Host = report.internal.techstz.com。
+# ★ 只放 /v1/；运营接口经网关进不来
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-report
+  namespace: atlas-system
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: report.internal.techstz.com
+      http:
+        paths:
+          - {path: /v1, pathType: Prefix, backend: {service: {name: atlas-report, port: {number: 8130}}}}

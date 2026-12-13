@@ -32,6 +32,7 @@
 !opscenter/services/opscenter/
 !kms/services/kms/
 !coderepo/services/coderepo/
+!report/services/report/
 # 由 uv.lock 导出的第三方依赖（构建前由 docker/app/requirements.sh 生成）
 !docker/app/requirements.txt
 **/__pycache__/

@@ -1,0 +1,55 @@
+"""数据集领域：一张表 + 字段含义 + 指标表达式 + 谁能看，以及表结构变了怎么办；
+报表平台里唯一管口径的地方。
+
+依赖身份与权限（登记私有数据集）和分析库（读表结构）；不认识看板和图表。
+"""
+
+from .expr import AGG_FNS, Agg, Bin, Col, ExprError, MetricExpr, Neg, Node, Num, suggest_type
+from .job import SchemaCheckJob
+from .model import (
+    Dataset,
+    DatasetDef,
+    DatasetField,
+    DatasetMetric,
+    DataType,
+    FieldDef,
+    FieldKind,
+    MetricDef,
+    TimeGrain,
+    kind_of,
+)
+from .repository import DatasetRepository, DatasetUsage
+from .schema import SchemaDiff
+from .service import DatasetCreate, DatasetPatch, DatasetService, FieldPatch, MetricDraft
+
+__all__ = [
+    "AGG_FNS",
+    "Agg",
+    "Bin",
+    "Col",
+    "DataType",
+    "Dataset",
+    "DatasetCreate",
+    "DatasetDef",
+    "DatasetField",
+    "DatasetMetric",
+    "DatasetPatch",
+    "DatasetRepository",
+    "DatasetService",
+    "DatasetUsage",
+    "ExprError",
+    "FieldDef",
+    "FieldKind",
+    "FieldPatch",
+    "MetricDef",
+    "MetricDraft",
+    "MetricExpr",
+    "Neg",
+    "Node",
+    "Num",
+    "SchemaCheckJob",
+    "SchemaDiff",
+    "TimeGrain",
+    "kind_of",
+    "suggest_type",
+]

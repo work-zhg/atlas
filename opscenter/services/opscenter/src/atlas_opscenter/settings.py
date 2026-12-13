@@ -107,6 +107,13 @@ _LOCAL_SYSTEMS = [
         capabilities=["lifecycle"],
         module_code="OpsCodeRepo",
     ),
+    SystemConfig(
+        code="report",
+        name="报表平台",
+        base_url="http://127.0.0.1:8130",
+        capabilities=["lifecycle", "settings", "jobs"],
+        module_code="OpsReport",
+    ),
 ]
 
 

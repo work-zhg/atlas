@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>报表平台设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 13px; fill: #444; }
+  svg .t-name { font-size: 15px; fill: #1168bd; text-anchor: middle; }
+  svg .t-sub { font-size: 12px; fill: #888; text-anchor: middle; }
+  svg .t-head { font-size: 14px; font-weight: 600; fill: #1168bd; }
+  svg .t-key { font-size: 12px; fill: #888; }
+  svg .t-lab { font-size: 12px; fill: #666; }
+  svg .t-hot { font-size: 12px; fill: #d9480f; }
+  svg .t-mute { font-size: 12px; fill: #aaa; }
+  svg .t-mono { font-size: 12px; fill: #444; font-family: Menlo, Consolas, monospace; }
+  svg .t-big { font-size: 15px; fill: #444; font-family: Menlo, Consolas, monospace; text-anchor: middle; }
+  svg .hot { fill: #d9480f; }
+  svg .mid { text-anchor: middle; }
+  svg .end { text-anchor: end; }
+  svg .b { font-weight: 700; }
+  svg .node { fill: #fff; stroke: #1168bd; stroke-width: 1.6; }
+  svg .node-hot { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.6; }
+  svg .bnd { fill: none; stroke: #1168bd; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .gap { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .band-a { fill: #eef4fb; stroke: #1168bd; stroke-width: 1.2; }
+  svg .band-b { fill: #fff3ea; stroke: #d9480f; stroke-width: 1.2; }
+  svg .band-g { fill: #f3f3f3; stroke: #bbb; stroke-width: 1.2; }
+  svg .cell { fill: #fff; stroke: #bbb; stroke-width: 1.2; }
+  svg .e { fill: none; stroke: #444; stroke-width: 1.6; }
+  svg .e-dash { fill: none; stroke: #444; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .e-hot { fill: none; stroke: #d9480f; stroke-width: 2.2; }
+  svg .e-mute { fill: none; stroke: #bbb; stroke-width: 1.4; stroke-dasharray: 6 4; }
+  svg .tick { stroke: #444; stroke-width: 1.2; }
+  svg .badge circle { fill: #d9480f; stroke: #fff; stroke-width: 2; }
+  svg .badge text { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; }
+</style>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#444"/></marker>
+      <marker id="h" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#d9480f"/></marker>
+      <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#bbb"/></marker>
+    </defs>
+  </svg>
+
+  
+  <h1>报表平台设计：只读地从企业的分析库取数，口径和权限只放在数据集上</h1>
+  <p class="lead">一句话：<b>报表平台是一个只读的展示系统。企业按类型添加分析库（PostgreSQL、Doris），报表平台只登记连接、只读取数，不知道库里的数据是谁写的；管理员把一张表定义成数据集（字段含义、指标表达式、公开或私有），业务人员在数据集上选维度和指标拼图表、排看板。看板和图表不单独授权，每张图出不出数只看数据集：公开的本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，每个企业的分析库、数据集、看板完全隔开。</b></p>
+  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>。这里画的都是<b>目标模型</b>：报表平台还没有代码。</p>
+
+  <h2>先认识几个词</h2>
+  <table>
+    <thead><tr><th style="width: 14%">词</th><th style="width: 52%">意思</th><th>例子</th></tr></thead>
+    <tbody>
+      <tr><td>分析库</td><td>企业自己添加的数据库连接：类型、地址、库、只读账号、取数限制。报表平台只读它，不知道里面的数据是谁写的。</td><td>经营分析库（PostgreSQL）、生产数仓（Doris）。</td></tr>
+      <tr><td>企业作用域</td><td>请求头里的企业和用户中心核对过以后进入的上下文；之后所有表的查询自动带上企业条件，写入自动填企业。</td><td>李娜的请求进入「北辰制造」，查不到别的企业的看板和分析库。</td></tr>
+      <tr><td>数据对象</td><td>用户中心里一条可以授权的数据。私有数据集在用户中心登记成「报表数据集」这一类的一个数据对象，谁能看就授在它上面。</td><td>报表数据集 · 人力成本：授给角色「管理层」。</td></tr>
+      <tr><td>数据集</td><td>分析库里的一张表 + 字段含义 + 指标 + 谁能看。图表只能从数据集取数。</td><td>「销售月汇总」：表 dws_sales_m，公开。</td></tr>
+      <tr><td>结构化查询（StructuredQuery）</td><td>用「数据集、维度、指标、筛选、排序、条数」几个格子说要什么数，不是 SQL。图表存的就是它，平台每次按它生成 SQL。</td><td>销售月汇总 · 按月份和渠道 · 销售额 · 最多 1000 行。</td></tr>
+      <tr><td>语法树（MetricExpr）</td><td>把指标表达式拆成一棵树：根是运算，叶子是字段。平台只从这棵树生成 SQL，写的文字不原样进查询。</td><td>SUM([毛利]) / SUM([销售额]) → 「/」下面挂两个 SUM。</td></tr>
+      <tr><td>方言（Dialect）</td><td>一类数据库的连接方式和 SQL 写法：时间怎么分组、参数怎么写、有没有只读事务。</td><td>PostgreSQL 写 to_char 和 $1，Doris 写 DATE_FORMAT 和 ?。</td></tr>
+      <tr><td>授权快照</td><td>用户中心算好的一个人的权限：有哪些操作码、能看哪些私有数据集。报表服务按人缓存 30 秒。</td><td>李娜：report:manage；能看「人力成本」。</td></tr>
+      <tr><td>查询合并</td><td>同一条查询同时只去库里查一次，其余请求等它的结果。</td><td>9 点 100 人打开同一个看板，每张图只查一次。</td></tr>
+      <tr><td>同时查询槽位</td><td>每个分析库同时在查的数量上限，放在 Redis 里全集群共用；占不到就排队。</td><td>经营分析库最多 8 条同时在查。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>原理 1　报表服务分成五块，依赖只往下走</h2>
+  <p>报表服务前面是三个按功能分的接口：管理接口（分析库、数据集、看板的增删改）、取数接口（每张图取一次数）、运营接口（企业开通和关闭、系统参数）。后面按领域分成五块：<b>看板</b>管排版和筛选，<b>取数</b>把结构化查询变成 SQL 去取数，<b>数据集</b>管口径和谁能看，<b>分析库</b>管连接和在库上只读执行，<b>身份与权限</b>回答「是谁、能做什么、能看哪些数」。</p>
+  <p>依赖只往一个方向：看板 → 取数 → 数据集 → 分析库。每一层只认下一层给的东西：看板存结构化查询，不碰 SQL；取数只认数据集的定义，不认识看板；数据集只认分析库给的表结构。所以改口径只动数据集，加一种库只在分析库里加一个方言。反过来要问的两件事——「哪些图用到了这个字段」「这个库还有没有数据集在用」——一个由入口分别问数据集和看板再合起来，一个用扩展点让数据集实现，都不引入反向依赖。</p>
+  <svg viewBox="0 0 1100 470" width="1100">
+<rect class="node" x="20" y="50" width="190" height="64" rx="8"/>
+<text class="t-name" x="115" y="76">浏览器（report-ui）</text>
+<text class="t-sub" x="115" y="98">看板、编辑器、数据集</text>
+<rect class="node" x="20" y="170" width="190" height="64" rx="8" style="stroke-dasharray:6 4"/>
+<text class="t-name" x="115" y="196">MCP 网关</text>
+<text class="t-sub" x="115" y="218">第二期：智能体问数</text>
+<rect class="node" x="20" y="330" width="190" height="64" rx="8"/>
+<text class="t-name" x="115" y="356">运营中心</text>
+<text class="t-sub" x="115" y="378">开通、关闭企业；系统参数</text>
+<rect class="band-a" x="270" y="20" width="560" height="420" rx="10"/>
+<text class="t-head" x="290" y="44">报表服务（多副本，不存状态）</text>
+<rect class="cell" x="290" y="60" width="160" height="40" rx="6"/><text class="t-head mid" x="370" y="85">管理接口</text>
+<rect class="cell" x="470" y="60" width="160" height="40" rx="6"/><text class="t-head mid" x="550" y="85">取数接口</text>
+<rect class="cell" x="650" y="60" width="160" height="40" rx="6"/><text class="t-head mid" x="730" y="85">运营接口</text>
+<rect class="cell" x="330" y="130" width="260" height="48" rx="6"/><text class="t-head" x="345" y="151">看板</text><text class="t-lab" x="345" y="170">图表、筛选器、发布；筛选绑定；导出</text>
+<rect class="cell" x="330" y="208" width="260" height="48" rx="6"/><text class="t-head" x="345" y="229">取数</text><text class="t-lab" x="345" y="248">权限 → 核对 → SQL → 缓存 → 执行</text>
+<rect class="cell" x="330" y="286" width="260" height="48" rx="6"/><text class="t-head" x="345" y="307">数据集</text><text class="t-lab" x="345" y="326">字段、指标表达式、谁能看、表结构核对</text>
+<rect class="cell" x="330" y="364" width="260" height="48" rx="6"/><text class="t-head" x="345" y="385">分析库</text><text class="t-lab" x="345" y="404">连接、测试、方言、只读执行</text>
+<rect class="cell" x="630" y="240" width="180" height="60" rx="6"/><text class="t-head" x="645" y="263">身份与权限</text><text class="t-lab" x="645" y="284">角色、数据权限、登记</text>
+<path class="e" d="M370 100 L370 128" marker-end="url(#a)"/>
+<path class="e" d="M600 100 L610 112 L610 232 L592 232" marker-end="url(#a)"/>
+<path class="e" d="M460 178 L460 206" marker-end="url(#a)"/>
+<path class="e" d="M460 256 L460 284" marker-end="url(#a)"/>
+<path class="e" d="M460 334 L460 362" marker-end="url(#a)"/>
+<path class="e-dash" d="M590 248 L628 262" marker-end="url(#a)"/>
+<path class="e-dash" d="M590 306 L628 290" marker-end="url(#a)"/>
+<text class="t-key" x="470" y="200">依赖只往下走</text>
+<rect class="node" x="880" y="30" width="200" height="56" rx="8"/><text class="t-name" x="980" y="54">元数据库</text><text class="t-sub" x="980" y="74">PostgreSQL · 连接、数据集、看板</text>
+<rect class="node" x="880" y="106" width="200" height="56" rx="8"/><text class="t-name" x="980" y="130">缓存</text><text class="t-sub" x="980" y="150">Redis · 结果、合并锁、槽位</text>
+<rect class="node" x="880" y="200" width="200" height="56" rx="8"/><text class="t-name" x="980" y="224">用户中心</text><text class="t-sub" x="980" y="244">授权快照、数据对象</text>
+<rect class="node" x="880" y="276" width="200" height="56" rx="8"/><text class="t-name" x="980" y="300">密钥管理（KMS）</text><text class="t-sub" x="980" y="320">加解密分析库密码</text>
+<rect class="node-hot" x="880" y="360" width="200" height="66" rx="8"/><text class="t-name" x="980" y="386" style="fill:#d9480f">分析库（企业的）</text><text class="t-sub" x="980" y="408">PostgreSQL、Doris · 只读账号</text>
+<path class="e-mute" d="M830 58 L878 58" marker-end="url(#m)"/>
+<path class="e-dash" d="M590 222 C700 200 760 150 878 136" marker-end="url(#a)"/>
+<path class="e-dash" d="M810 262 L878 236" marker-end="url(#a)"/>
+<path class="e-dash" d="M590 380 C700 360 800 318 878 308" marker-end="url(#a)"/>
+<path class="e-hot" d="M590 396 L878 396" marker-end="url(#h)"/>
+<text class="t-hot" x="640" y="420">只读查询；先查 IP，再用这个 IP 连</text>
+<path class="e" d="M210 82 L288 82" marker-end="url(#a)"/>
+<text class="t-lab" x="20" y="136">经 API 网关（验登录）</text>
+<path class="e-dash" d="M210 202 L268 202" marker-end="url(#a)"/>
+<path class="e-dash" d="M210 362 L268 362" marker-end="url(#a)"/>
+<text class="t-key" x="20" y="416">经 /ops/v1，签名调用</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 1　报表服务按领域分五块；虚线是跨进程调用。元数据库由分析库、数据集、看板各写自己的表；分析库是企业的库，报表服务只读地连过去。第二期 MCP 网关调的是和浏览器同一套接口。</p>
+
+  <h2>原理 2　按企业分开：每一层都只看得到本企业</h2>
+  <p>报表平台的企业归用户中心管：浏览器带来的 X-Tenant-Id 只是声明，身份与权限拿它和授权快照里这个人所属的企业核对，一致才进入企业作用域。之后不靠每个查询自己记得加条件：八张表的模型都继承租户隔离库 atlas_tenancy 的 TenantOwned，查询自动加上企业条件、写入自动填企业，漏写也查不到别的企业，没进入企业就什么都查不到。</p>
+  <p>分析库这一层最要紧：分析库是企业自己添加的连接，属于这个企业；建数据集、取数时读连接都在本企业的作用域里，企业 A 的请求里根本查不到 B 的连接，也就读不到 B 的库。缓存、私有数据集的授权、后台任务、关闭企业，也都按企业分开（图 2）。报表平台不知道企业的状态：停用、到期后用户中心对这个企业的人返回无权限，这里照常拒绝；运营中心开通企业时报表平台什么都不用准备，关闭时清本企业的缓存、分批删本企业的行。</p>
+  <svg viewBox="0 0 1100 480" width="1100">
+<rect class="node" x="20" y="40" width="170" height="60" rx="8"/><text class="t-name" x="105" y="66">企业 A 的人</text><text class="t-sub" x="105" y="86">X-Tenant-Id = A</text>
+<rect class="node" x="20" y="130" width="170" height="60" rx="8"/><text class="t-name" x="105" y="156">企业 B 的人</text><text class="t-sub" x="105" y="176">X-Tenant-Id = B</text>
+<path class="e" d="M190 66 L238 56" marker-end="url(#a)"/><path class="e" d="M190 158 L238 70" marker-end="url(#a)"/>
+<rect class="cell" x="240" y="30" width="560" height="52" rx="6"/><text class="t-head" x="256" y="52">① 入口</text><text class="t-lab" x="256" y="72">请求头的企业 = 授权快照里这个人所属的企业，才进入企业作用域；不一致 401</text>
+<rect class="cell" x="240" y="92" width="560" height="52" rx="6"/><text class="t-head" x="256" y="114">② 元数据</text><text class="t-lab" x="256" y="134">八张表都带 tenant_uuid：查询自动加企业条件，写入自动填；名字企业内唯一</text>
+<rect class="node" x="240" y="154" width="560" height="52" rx="6"/><text class="t-head" x="256" y="176">③ 分析库</text><text class="t-lab" x="256" y="196">连接属于添加它的企业；数据集只能建在本企业的连接上，取数只用所属的连接</text>
+<rect class="cell" x="240" y="216" width="560" height="52" rx="6"/><text class="t-head" x="256" y="238">④ 缓存</text><text class="t-lab" x="256" y="258">Redis 键带企业（atlas:report:t:{企业}:）；授权快照按企业 + 人缓存</text>
+<rect class="cell" x="240" y="278" width="560" height="52" rx="6"/><text class="t-head" x="256" y="300">⑤ 数据权限</text><text class="t-lab" x="256" y="320">私有数据集是用户中心里本企业的数据对象，只能授给本企业的人、部门、角色</text>
+<rect class="cell" x="240" y="340" width="560" height="52" rx="6"/><text class="t-head" x="256" y="362">⑥ 后台任务</text><text class="t-lab" x="256" y="382">表结构核对跨企业抢活，再逐个进入数据集所属的企业去核对</text>
+<rect class="cell" x="240" y="402" width="560" height="52" rx="6"/><text class="t-head" x="256" y="424">⑦ 关闭企业</text><text class="t-lab" x="256" y="444">运营接口清本企业的缓存、分批删本企业的行；企业自己的分析库不动</text>
+<rect class="node" x="860" y="130" width="220" height="56" rx="8"/><text class="t-name" x="970" y="154">A 添加的分析库</text><text class="t-sub" x="970" y="174">连接属于企业 A</text>
+<rect class="node" x="860" y="240" width="220" height="56" rx="8"/><text class="t-name" x="970" y="264">B 添加的分析库</text><text class="t-sub" x="970" y="284">连接属于企业 B</text>
+<path class="e-hot" d="M800 176 L858 160" marker-end="url(#h)"/>
+<path class="e-mute" d="M800 190 L858 262" marker-end="url(#m)"/><text class="t-hot b" x="822" y="236">✕</text>
+<text class="t-hot" x="860" y="118">A 的人取数只用 A 的连接</text>
+<text class="t-mute" x="860" y="318">A 的请求里按企业过滤后，</text><text class="t-mute" x="860" y="336">根本查不到 B 的连接</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 2　一个请求从进门到读分析库，七处按企业隔开。红线是唯一能走的路：A 的人只用 A 添加的连接。</p>
+  <h2>原理 3　公开和私有：私有的才接用户中心的数据权限</h2>
+  <p>谁能看数据只在数据集上定，分公开和私有，记在数据集上。公开的是本企业里人人能看，本地判，取数时不问用户中心。私有的才接用户中心：数据集在用户中心登记成「报表数据集」这一类数据的一个对象，谁能看在用户中心里授（可以授给人、部门、角色），报表平台只认授权快照给的结果，不按部门、角色自己推断。</p>
+  <p>新建的数据集默认私有，口径确认没问题再公开。变成私有时登记，所有者是操作的人；改成公开时注销，用户中心里对它的授权随之删掉，界面先提示；再改回私有要重新授权。权限只看「能不能看这个数据集的数据」：报表管理员能改所有数据集的定义，但看私有数据集的数照样要数据权限；看板不单独授权，同一个看板不同的人看到的图数不同。</p>
+  <svg viewBox="0 0 1100 340" width="1100">
+<rect class="node" x="20" y="42" width="150" height="50" rx="8"/><text class="t-name" x="95" y="72">新建数据集</text>
+<path class="e" d="M170 67 L238 67" marker-end="url(#a)"/><text class="t-lab" x="178" y="58">默认私有</text>
+<rect class="node" x="240" y="30" width="200" height="76" rx="8"/><text class="t-head" x="256" y="56">私有</text><text class="t-lab" x="256" y="78">visibility = private</text><text class="t-lab" x="256" y="96">用户中心里有它的数据对象</text>
+<rect class="node" x="240" y="210" width="200" height="76" rx="8"/><text class="t-head" x="256" y="236">公开</text><text class="t-lab" x="256" y="258">visibility = public</text><text class="t-lab" x="256" y="276">用户中心里没有它</text>
+<path class="e-hot" d="M300 106 L300 208" marker-end="url(#h)"/><text class="t-hot end" x="290" y="150">改成公开：注销，</text><text class="t-hot end" x="290" y="168">授权随之删掉</text>
+<path class="e" d="M380 208 L380 108" marker-end="url(#a)"/><text class="t-lab" x="390" y="150">改成私有：登记，</text><text class="t-lab" x="390" y="168">所有者是操作的人</text>
+<rect class="band-b" x="500" y="24" width="270" height="100" rx="10"/><text class="t-head" x="516" y="48">用户中心</text><text class="t-lab" x="516" y="70">数据对象：报表数据集 · 人力成本</text><text class="t-lab" x="516" y="90">所有者：陈静</text><text class="t-lab" x="516" y="110">授权：角色 管理层、部门 人力资源部</text>
+<rect class="band-g" x="500" y="200" width="270" height="96" rx="10"/><text class="t-head" x="516" y="226">记在数据集上</text><text class="t-lab" x="516" y="250">本企业里人人能看</text><text class="t-lab" x="516" y="272">本地判，不问用户中心</text>
+<path class="e-dash" d="M440 68 L498 68" marker-end="url(#a)"/><path class="e-dash" d="M440 248 L498 248" marker-end="url(#a)"/>
+<rect class="node" x="830" y="24" width="250" height="100" rx="8"/><text class="t-head" x="846" y="48">取私有数据集的数</text><text class="t-lab" x="846" y="70">快照里有它（或「全部报表数据集」）</text><text class="t-lab" x="846" y="90">→ 出数</text><text class="t-hot" x="846" y="112">没有 →「没有查看权限」，找所有者</text>
+<rect class="node" x="830" y="200" width="250" height="96" rx="8"/><text class="t-head" x="846" y="226">取公开数据集的数</text><text class="t-lab" x="846" y="250">本企业的人都出数</text><text class="t-key" x="846" y="272">别的企业连这个数据集都查不到</text>
+<path class="e" d="M770 74 L828 74" marker-end="url(#a)"/><path class="e" d="M770 248 L828 248" marker-end="url(#a)"/>
+<text class="t-hot" x="20" y="328">报表管理员能改所有数据集的定义，但看私有数据集的数照样要数据权限；公开、私有都只在本企业内。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 3　私有、公开的来回切换，以及取数时各自怎么判。</p>
+  <h2>原理 4　一次取数：先权限、再核对、再缓存，最后才碰库</h2>
+  <p>看板上每张图各取一次数，浏览器并行发出。看板领域先把看板当前的筛选绑定成这张图的条件，再交给取数领域走五步。顺序是故意的：缓存是所有人共用的，只有判过「这个人能看」之后才能用；失效的字段在核对时就挡下，不为一张注定画错的图去压企业的库。</p>
+  <p>结果为什么能所有人共用？第一期没有行级权限，能看这个数据集的人，用同样的条件查出来的数一定一样。缓存键是「企业 + 数据集 + 数据集版本 + 定义 + 条件」，以企业打头：带上版本，是为了管理员改了口径之后，下一次取数马上换成新口径，而不是在 5 分钟里读到旧的数。光有缓存还挡不住同时到达的请求——大家同时没命中，会一起打到库上——所以同一个键同时只让一个人去查，其余的等他的结果。</p>
+  <svg viewBox="0 0 1100 350" width="1100">
+<rect class="node" x="20" y="30" width="190" height="86" rx="8"/><text class="t-head" x="34" y="54">① 能看吗</text><text class="t-lab" x="34" y="76">公开的直接过；</text><text class="t-lab" x="34" y="94">私有的看授权快照（30 秒）</text>
+<rect class="node" x="240" y="30" width="190" height="86" rx="8"/><text class="t-head" x="254" y="54">② 核对字段</text><text class="t-lab" x="254" y="76">用到的字段、指标</text><text class="t-lab" x="254" y="94">在数据集里、没失效</text>
+<rect class="node" x="460" y="30" width="190" height="86" rx="8"/><text class="t-head" x="474" y="54">③ 生成 SQL</text><text class="t-lab" x="474" y="76">表名列名只来自定义；</text><text class="t-lab" x="474" y="94">值走参数；LIMIT n + 1</text>
+<rect class="node" x="680" y="30" width="190" height="86" rx="8"/><text class="t-head" x="694" y="54">④ 缓存与合并</text><text class="t-lab" x="694" y="76">同一条查询所有人共用；</text><text class="t-lab" x="694" y="94">同时只查一次</text>
+<rect class="node" x="900" y="30" width="180" height="86" rx="8"/><text class="t-head" x="914" y="54">⑤ 只读执行</text><text class="t-lab" x="914" y="76">占槽位、只读、超时、</text><text class="t-lab" x="914" y="94">多取一行</text>
+<path class="e" d="M210 73 L238 73" marker-end="url(#a)"/><path class="e" d="M430 73 L458 73" marker-end="url(#a)"/><path class="e" d="M650 73 L678 73" marker-end="url(#a)"/><path class="e" d="M870 73 L898 73" marker-end="url(#a)"/>
+<rect class="gap" x="20" y="150" width="190" height="52" rx="6"/><text class="t-hot" x="32" y="172">「没有查看权限」</text><text class="t-hot" x="32" y="191">带上找谁申请</text>
+<rect class="gap" x="240" y="150" width="190" height="52" rx="6"/><text class="t-hot" x="252" y="172">「字段已变」</text><text class="t-hot" x="252" y="191">「指标已删除」；不碰库</text>
+<rect class="gap" x="680" y="150" width="190" height="52" rx="6"/><text class="t-hot" x="692" y="172">命中：直接回结果</text><text class="t-hot" x="692" y="191">不碰库</text>
+<rect class="gap" x="900" y="150" width="180" height="52" rx="6"/><text class="t-hot" x="912" y="172">「排队中」「数据太多」</text><text class="t-hot" x="912" y="191">「分析库连不上」</text>
+<path class="e-hot" d="M115 116 L115 148" marker-end="url(#h)"/><path class="e-hot" d="M335 116 L335 148" marker-end="url(#h)"/><path class="e-hot" d="M775 116 L775 148" marker-end="url(#h)"/><path class="e-hot" d="M990 116 L990 148" marker-end="url(#h)"/>
+<rect class="band-g" x="20" y="226" width="1060" height="110" rx="8"/>
+<text class="t-head" x="36" y="250">算例：早上 9 点，100 个人打开「销售经营看板」（11 张图）</text>
+<text class="t-lab" x="36" y="274">浏览器发出 100 × 11 = 1100 次取数。① 公开的数据集不问用户中心；私有的每人一份快照，30 秒内复用，最多问 100 次。</text>
+<text class="t-lab" x="36" y="296">④ 同一张图的 100 次请求键相同：第一个人去查，其余的等他的结果，或者直接命中缓存。</text>
+<text class="t-hot b" x="36" y="320">→ 分析库只收到 11 条查询；5 分钟内再打开的人全部命中缓存。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 4　一次取数的五步。红框是每一步的出口：取不到数时回一个原因，不报错；一张图失败不影响别的图。</p>
+
+  <h2>原理 5　指标表达式：文本 → 语法树 → SQL</h2>
+  <p>指标只有名称、数据类型和表达式。表达式是「函数 + 字段」，函数之间可以加减乘除。管理员写的是显示名（[毛利]），库里存的是字段编码（gross_profit），所以改显示名不影响表达式。每次用的时候先解析成语法树：解析时按规矩检查（只认五个函数、只认本数据集字段、字段必须在函数里、函数不嵌套），不过就回出错的位置和一句话说明。取数领域只从语法树生成 SQL：除法自动包 NULLIF，分母为 0 得空值而不报错；时间分组和参数的写法交给这个分析库的方言。比率为什么要「先各自加总再相除」，见概要设计 §4.2 的算例。</p>
+  <svg viewBox="0 0 1100 320" width="1100">
+<rect class="node" x="20" y="70" width="250" height="110" rx="8"/>
+<text class="t-head" x="36" y="96">管理员写的</text>
+<text class="t-mono" x="36" y="122">SUM([毛利]) / SUM([销售额])</text>
+<text class="t-head" x="36" y="150">库里存的（字段写编码）</text>
+<text class="t-mono" x="36" y="170">SUM(gross_profit) / SUM(amount)</text>
+<path class="e" d="M270 125 L318 125" marker-end="url(#a)"/><text class="t-lab" x="276" y="112">解析</text>
+<text class="t-name" x="460" y="36">语法树（MetricExpr）</text>
+<rect class="cell" x="420" y="56" width="80" height="34" rx="6"/><text class="t-big" x="460" y="79">/</text>
+<rect class="cell" x="330" y="130" width="110" height="34" rx="6"/><text class="t-big" x="385" y="153">SUM</text>
+<rect class="cell" x="480" y="130" width="110" height="34" rx="6"/><text class="t-big" x="535" y="153">SUM</text>
+<rect class="cell" x="320" y="204" width="130" height="34" rx="6"/><text class="t-big" x="385" y="227">gross_profit</text>
+<rect class="cell" x="480" y="204" width="110" height="34" rx="6"/><text class="t-big" x="535" y="227">amount</text>
+<path class="e" d="M445 90 L395 128"/><path class="e" d="M475 90 L525 128"/><path class="e" d="M385 164 L385 202"/><path class="e" d="M535 164 L535 202"/>
+<path class="e" d="M600 120 L668 80" marker-end="url(#a)"/><path class="e" d="M600 170 L668 210" marker-end="url(#a)"/>
+<text class="t-lab" x="604" y="146">按库类型生成</text>
+<rect class="node" x="670" y="30" width="410" height="104" rx="8"/>
+<text class="t-head" x="686" y="54">PostgreSQL</text>
+<text class="t-mono" x="686" y="78">SUM(gross_profit) / NULLIF(SUM(amount), 0)</text>
+<text class="t-mono" x="686" y="100">to_char(stat_month, 'YYYY-MM')</text>
+<text class="t-mono" x="686" y="120">WHERE region IN ($1)   -- 只读事务里</text>
+<rect class="node" x="670" y="160" width="410" height="104" rx="8"/>
+<text class="t-head" x="686" y="184">Apache Doris</text>
+<text class="t-mono" x="686" y="208">SUM(gross_profit) / NULLIF(SUM(amount), 0)</text>
+<text class="t-mono" x="686" y="230">DATE_FORMAT(stat_month, '%Y-%m')</text>
+<text class="t-mono" x="686" y="250">WHERE region IN (?)    -- 只读账号</text>
+<text class="t-hot" x="20" y="300">规矩：只认 5 个函数和本数据集的字段；字段必须在函数里、函数不嵌套——管理员写的文字从不原样进 SQL。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 5　同一个指标在两种库里生成的 SQL：表达式部分一样，时间分组函数和参数占位符按方言不同；筛选值一律作为参数传入。</p>
+
+  <h2>原理 6　看板筛选怎么落到每张图</h2>
+  <p>筛选器在看板最上面一排，默认按字段编码自动关联：哪张图的数据集有这个字段，就给它加条件；没有的不受影响，并在图的标题旁提示。时间筛选作用在每张图所用数据集的时间字段上，粒度对不上的图不受影响。两个数据集的字段编码不一样时，可以在筛选器属性里逐张改成别的字段，或者不关联。</p>
+  <p>绑定放在服务端（看板领域的 FilterBinding），因为浏览器取数、导出数据、第二期的定时推送都要按同一个规则把筛选落到每张图，只能有一份实现。</p>
+  <svg viewBox="0 0 1100 350" width="1100">
+<rect class="band-a" x="20" y="20" width="1060" height="52" rx="8"/>
+<text class="t-head" x="36" y="51">看板筛选</text>
+<rect class="cell" x="130" y="31" width="150" height="30" rx="15"/><text class="t-lab mid" x="205" y="51">时间：今年</text>
+<rect class="cell" x="300" y="31" width="150" height="30" rx="15"/><text class="t-lab mid" x="375" y="51">大区 = 华东</text>
+<rect class="cell" x="470" y="31" width="150" height="30" rx="15"/><text class="t-lab mid" x="545" y="51">渠道 = 电商</text>
+<path class="e" d="M550 74 L550 108" marker-end="url(#a)"/>
+<text class="t-lab" x="562" y="96">FilterBinding（服务端）：默认按字段编码自动关联，可在筛选器属性里逐张改字段或不关联</text>
+<rect class="node" x="20" y="116" width="340" height="170" rx="8"/>
+<text class="t-head" x="36" y="140">月度销售额</text><text class="t-key" x="36" y="160">数据集：销售月汇总（按月）</text>
+<text class="t-lab" x="36" y="190">时间　✓ stat_month 在 2026-01 ~ 2026-11</text>
+<text class="t-lab" x="36" y="216">大区　✓ region IN ($1)</text>
+<text class="t-lab" x="36" y="242">渠道　✓ channel IN ($2)</text>
+<rect class="node" x="380" y="116" width="340" height="170" rx="8"/>
+<text class="t-head" x="396" y="140">线索转化漏斗</text><text class="t-key" x="396" y="160">数据集：线索转化（按月）</text>
+<text class="t-lab" x="396" y="190">时间　✓ stat_month 在 2026-01 ~ 2026-11</text>
+<text class="t-lab" x="396" y="216">大区　✓ region IN ($1)</text>
+<text class="t-mute" x="396" y="242">渠道　— 数据集没有渠道，标题旁提示</text>
+<rect class="node" x="740" y="116" width="340" height="170" rx="8"/>
+<text class="t-head" x="756" y="140">每日产量</text><text class="t-key" x="756" y="160">数据集：生产日报（按日）</text>
+<text class="t-mute" x="756" y="190">时间　— 粒度是日，看板给的是按月的范围</text>
+<text class="t-mute" x="756" y="216">大区　— 数据集没有大区</text>
+<text class="t-mute" x="756" y="242">渠道　— 数据集没有渠道</text>
+<text class="t-hot" x="20" y="320">看的人改了筛选，只随这次请求带来，不存；编辑看板时设的值才是默认值。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 6　「今年、华东、电商」落到三张图上：用的数据集不同，受影响的筛选也不同。</p>
+
+  <h2>原理 7　不把企业的分析库压垮</h2>
+  <p>分析库是企业自己的库，可能还连着别的系统。报表服务对它只发查询，而且每条查询都要过四道：地址（先解析成 IP，不在平台自己的网段，再用这个 IP 去连，防止检查完又解析到别处）、只读（PostgreSQL 放在只读事务里；Doris 没有只读事务，靠只读账号和只发平台生成的 SELECT）、超时（每个库自己设）、行数（多取一行判断有没有超上限）。</p>
+  <p>还有一道是「同时在查的数量」。报表服务可以加副本，如果每个副本各数各的，上限会被放大成副本数倍，所以槽位放在 Redis 里全集群共用。占不到槽位的请求等几秒，还没有就回「排队中」，浏览器稍后重发——不在服务端长时间挂着请求，重发时前面的人多半已经把结果放进缓存。</p>
+  <svg viewBox="0 0 1100 340" width="1100">
+<rect class="node" x="20" y="30" width="180" height="48" rx="8"/><text class="t-name" x="110" y="60">报表服务 副本 1</text>
+<rect class="node" x="20" y="100" width="180" height="48" rx="8"/><text class="t-name" x="110" y="130">报表服务 副本 2</text>
+<rect class="node" x="20" y="170" width="180" height="48" rx="8"/><text class="t-name" x="110" y="200">报表服务 副本 3</text>
+<rect class="band-b" x="270" y="30" width="300" height="188" rx="10"/>
+<text class="t-head" x="290" y="56">同时查询槽位（Redis）</text>
+<text class="t-lab" x="290" y="80">全集群一份，按分析库分</text>
+<text class="t-lab" x="290" y="108">经营分析库：上限 8，在用 3</text>
+<rect x="316" y="120" width="22" height="22" rx="3" style="fill:#d9480f;stroke:#d9480f;stroke-width:1.2"/><rect x="346" y="120" width="22" height="22" rx="3" style="fill:#d9480f;stroke:#d9480f;stroke-width:1.2"/><rect x="376" y="120" width="22" height="22" rx="3" style="fill:#d9480f;stroke:#d9480f;stroke-width:1.2"/><rect x="406" y="120" width="22" height="22" rx="3" style="fill:#fff;stroke:#d9480f;stroke-width:1.2"/><rect x="436" y="120" width="22" height="22" rx="3" style="fill:#fff;stroke:#d9480f;stroke-width:1.2"/><rect x="466" y="120" width="22" height="22" rx="3" style="fill:#fff;stroke:#d9480f;stroke-width:1.2"/><rect x="496" y="120" width="22" height="22" rx="3" style="fill:#fff;stroke:#d9480f;stroke-width:1.2"/><rect x="526" y="120" width="22" height="22" rx="3" style="fill:#fff;stroke:#d9480f;stroke-width:1.2"/>
+<text class="t-lab" x="290" y="170">租约 = 超时 + 余量，进程崩了自己放出来</text>
+<text class="t-lab" x="290" y="192">占不到：等 3 秒，还没有回「排队中」</text>
+<path class="e" d="M200 54 L268 90" marker-end="url(#a)"/><path class="e" d="M200 124 L268 124" marker-end="url(#a)"/><path class="e" d="M200 194 L268 160" marker-end="url(#a)"/>
+<rect class="cell" x="630" y="30" width="250" height="40" rx="6"/><text class="t-lab" x="644" y="55">地址：解析成 IP，不在平台网段</text>
+<rect class="cell" x="630" y="80" width="250" height="40" rx="6"/><text class="t-lab" x="644" y="105">只读：PG 只读事务；Doris 只读账号</text>
+<rect class="cell" x="630" y="130" width="250" height="40" rx="6"/><text class="t-lab" x="644" y="155">超时：每个库自己设，默认 30 秒</text>
+<rect class="cell" x="630" y="180" width="250" height="40" rx="6"/><text class="t-lab" x="644" y="205">行数：LIMIT 5001，多一行就是超了</text>
+<path class="e" d="M570 124 L628 124" marker-end="url(#a)"/>
+<rect class="node-hot" x="930" y="90" width="150" height="70" rx="8"/><text class="t-name" x="1005" y="120" style="fill:#d9480f">分析库</text><text class="t-sub" x="1005" y="142">企业的库</text>
+<path class="e-hot" d="M880 124 L928 124" marker-end="url(#h)"/>
+<rect class="band-g" x="20" y="250" width="1060" height="76" rx="8"/>
+<text class="t-head" x="36" y="274">算例：为什么槽位要放 Redis</text>
+<text class="t-lab" x="36" y="298">每个副本各数各的：3 个副本 × 8 = 最多 24 条查询同时压在企业的库上，副本越多越多。</text>
+<text class="t-hot" x="36" y="316">放在 Redis 里全集群共用：不管几个副本，最多 8 条。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 7　左边是同时查询数的上限，右边是每条查询都要过的四道。</p>
+
+  <h2>原理 8　表结构变了：三个时机核对，只标不改</h2>
+  <p>分析库里的表不归报表平台管，可能被删字段、改名、加字段。数据集记着建的时候的表结构，在三个时候和库核对：定时任务（每个副本都跑，按行抢活、不选主）、管理员打开数据集、取数时库里报「字段不存在」。少了的字段只标出来，用到它的图显示「字段已变」，不自动删、不自动改——字段可能只是暂时改名，该换成哪个指标只有人知道。</p>
+  <svg viewBox="0 0 1100 250" width="1100">
+<rect class="node-hot" x="20" y="40" width="190" height="110" rx="8"/><text class="t-head" x="34" y="64" style="fill:#d9480f">① 库里改了表</text><text class="t-lab" x="34" y="88">删了 discount_amt</text><text class="t-lab" x="34" y="108">加了 coupon_amt</text><text class="t-key" x="34" y="132">报表平台事先不知道</text>
+<rect class="node" x="240" y="40" width="190" height="110" rx="8"/><text class="t-head" x="254" y="64">② 发现</text><text class="t-lab" x="254" y="88">定时（每小时核一次）</text><text class="t-lab" x="254" y="108">管理员打开数据集</text><text class="t-lab" x="254" y="128">取数时库里报字段不存在</text>
+<rect class="node" x="460" y="40" width="190" height="110" rx="8"/><text class="t-head" x="474" y="64">③ 标出来</text><text class="t-lab" x="474" y="88">和快照比：缺的、多的</text><text class="t-lab" x="474" y="108">只标，不自动改</text><text class="t-key" x="474" y="132">改回来自动恢复</text>
+<rect class="node" x="680" y="40" width="190" height="110" rx="8"/><text class="t-head" x="694" y="64">④ 图不出图</text><text class="t-lab" x="694" y="88">「字段已变」</text><text class="t-lab" x="694" y="108">不碰库、不进缓存</text><text class="t-key" x="694" y="132">别的图照常</text>
+<rect class="node" x="900" y="40" width="180" height="110" rx="8"/><text class="t-head" x="914" y="64">⑤ 人来处理</text><text class="t-lab" x="914" y="88">管理员看影响面后</text><text class="t-lab" x="914" y="108">删字段（连同指标）</text><text class="t-lab" x="914" y="128">图表主人再改图</text>
+<path class="e" d="M210 95 L238 95" marker-end="url(#a)"/><path class="e" d="M430 95 L458 95" marker-end="url(#a)"/><path class="e" d="M650 95 L678 95" marker-end="url(#a)"/><path class="e" d="M870 95 L898 95" marker-end="url(#a)"/>
+<rect class="band-g" x="20" y="176" width="1060" height="56" rx="8"/>
+<text class="t-lab" x="36" y="200">新加的字段：数据集页提示「加入」或「忽略」，不自动加。影响面里的指标由数据集回答，用到这些指标的图由看板回答——数据集不认识图表。</text>
+<text class="t-lab" x="36" y="220">删掉指标后，用到它的图显示「用到的指标已删除」，一直提示到图表的主人换掉它。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 8　从库里改表到图表主人改图。宁可空着，也不画一张少了一部分数的图。</p>
+
+  <h2>设计决策（概要设计里没写、画图时补的）</h2>
+  <p>下面这些是画 C4 时补上或细化的，概要设计里没有写到这一层；都还没和你确认。</p>
+  <table>
+    <thead><tr><th style="width: 28%">决策</th><th style="width: 52%">理由</th><th>在哪张图</th></tr></thead>
+    <tbody>
+      <tr><td>缓存键多一个「数据集版本」</td><td>设计稿写的键是「企业 + 数据集 + 定义 + 筛选」；不带版本，改了口径后最多 5 分钟里还是旧的数。</td><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td></tr>
+      <tr><td>同一条查询同时只查一次（查询合并）</td><td>设计稿说「每张图只真正查一次分析库」，光靠缓存做不到：同时没命中的请求会一起打到库上。</td><td><a href="code-query.html" target="_blank" rel="noopener">取数</a>、<a href="dynamic/dynamic-query.html" target="_blank" rel="noopener">取一张图的数</a></td></tr>
+      <tr><td>同时查询槽位放 Redis，排队 = 等 3 秒后回「排队中」、浏览器重发</td><td>多副本各数各的会放大上限；请求不在服务端长时间挂着。</td><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td></tr>
+      <tr><td>保存分析库时服务端再测一次</td><td>不信界面上的「测试通过」，那次可能是改之前测的。</td><td><a href="dynamic/dynamic-add-connection.html" target="_blank" rel="noopener">添加分析库</a></td></tr>
+      <tr><td>平台网段列表是系统参数；拒的是平台自己的网段，不是所有内网</td><td>企业的库常在专线或内网后面，全拒就接不上；挡住的是集群、节点、本机、云平台内部地址。</td><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td></tr>
+      <tr><td>删分析库和建数据集用连接行的锁互斥</td><td>先查「没人用」再删，中间有人建了数据集就会留下孤儿。</td><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td></tr>
+      <tr><td>只有私有数据集登记到用户中心；改成公开时注销，授权随之删掉</td><td>公开的本企业人人能看，本地判就够；用户中心里只留真正要授权的对象。代价：公开改回私有要重新授权，界面先提示。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td></tr>
+      <tr><td>企业以用户中心为准：请求头的企业和授权快照核对后才进入作用域</td><td>请求头只是声明；进入作用域后由 atlas_tenancy 自动加企业条件，漏写也查不到别的企业。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="dynamic/dynamic-query.html" target="_blank" rel="noopener">取一张图的数</a></td></tr>
+      <tr><td>Redis 键都带企业（atlas:report:t:{企业}:）</td><td>删企业按一个前缀清干净；两个领域各自起名容易漏删。</td><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td></tr>
+      <tr><td>企业创建什么都不准备；删除先清缓存、再分批删行，返回剩余数</td><td>分析库由企业自己添加，没有可预先准备的；一个企业可能有上千张图，一次删完是长事务。</td><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a>、<a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭企业</a></td></tr>
+      <tr><td>用户中心连不上时，私有数据集判不过</td><td>宁可显示「暂时判断不了权限」，也不把私有的数放出去。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+      <tr><td>命名：应用 report、操作码 report:manage、数据类型 ReportDataset、表前缀 rp_、库 atlas_report</td><td>照其他系统的命名习惯起的；应用目录由运营人员在运营中心录入用户中心，代码里只留检查用的编码。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+      <tr><td>「改任何看板」用操作码，不用数据权限</td><td>看板不单独授权，不是用户中心的数据对象，没有可授的东西。这和「管理全部 xx 用数据编码级授权」的惯例不同，只限于没有数据对象的东西。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+      <tr><td>定时核对：每个副本每 10 分钟一轮，每个数据集一小时核一次；先推后核对时间再去库里核</td><td>设计稿没定周期；不在事务里等外部的库，副本多了也不重复核对。</td><td><a href="code-datasets.html" target="_blank" rel="noopener">数据集</a>、<a href="dynamic/dynamic-schema-drift.html" target="_blank" rel="noopener">表结构变了</a></td></tr>
+      <tr><td>筛选绑定放服务端；导出 PDF / 图片在浏览器、导出数据在服务端</td><td>绑定规则只有一份；浏览器里已经按导出人的权限画好了图，服务端不用再起渲染浏览器。</td><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td></tr>
+      <tr><td>整个看板一起存，按版本号比对</td><td>排版、样式、图表、筛选器是一起编辑的；两人同时编辑时后保存的收到冲突，不会悄悄覆盖。</td><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>图索引</h2>
+  <h3>系统、容器与组件</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">报表平台 · 系统上下文</a></td><td>报表管理员、业务人员；分析库、用户中心、KMS、运营中心、MCP 网关（第二期）。数据平台没有直接依赖，不画。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">报表平台 · 容器</a></td><td>report-ui、报表服务（无状态、多副本）、元数据库 atlas_report、缓存 Redis；服务只读地连企业的分析库。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">报表服务 · 组件</a></td><td>三个接口（管理、取数、运营）；五个领域：身份与权限、分析库、数据集、看板、取数。所有入口先核对企业。</td></tr>
+    </tbody>
+  </table>
+  <h3>时序图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="dynamic/dynamic-query.html" target="_blank" rel="noopener">打开看板取一张图的数</a></td><td>原理 2、4、7：核对企业 → 绑定筛选 → 权限（私有数据集看授权快照）→ 核对 → SQL → 缓存与合并 → 槽位 → 只读执行。</td></tr>
+      <tr><td><a href="dynamic/dynamic-add-connection.html" target="_blank" rel="noopener">添加一个分析库</a></td><td>原理 7：地址检查、版本、表、账号能不能写；保存时再测一次；密码交 KMS。</td></tr>
+      <tr><td><a href="dynamic/dynamic-dataset-metric.html" target="_blank" rel="noopener">建数据集并定一个指标</a></td><td>原理 3、5：按注释预填、默认私有所以登记用户中心；表达式解析成语法树、试算、推荐数据类型、版本 + 1。</td></tr>
+      <tr><td><a href="dynamic/dynamic-schema-drift.html" target="_blank" rel="noopener">分析库的表结构变了</a></td><td>原理 8：定时核对标出缺的字段；图显示「字段已变」不碰库；看影响面后删字段。</td></tr>
+      <tr><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭一个企业</a></td><td>原理 2：运营接口清 atlas:report:t:{企业}: 的缓存、按顺序分批删行；最后用户中心删企业，私有数据集的授权随之删掉。</td></tr>
+    </tbody>
+  </table>
+  <h3>类图</h3>
+  <table>
+    <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>原理 1、2：五个领域的对外入口和依赖方向；两个跨领域的值对象、两个扩展点；按企业分开。</td></tr>
+      <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 2、3：核对企业后进入作用域；Caller、GrantSnapshot、DatasetRef、UserCenterGateway；公开本地判、私有看数据权限；不建表。</td></tr>
+      <tr><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td><td>原理 2、7：Connection、ConnectionTester、AddressGuard、QueryRunner、QuerySlots、Dialect 与两个实现；表 rp_connection。</td></tr>
+      <tr><td><a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td><td>原理 3、5、8：Dataset、DatasetField、Metric、MetricExpr、ExprRules、SchemaSnapshot、定时核对；表 rp_dataset、rp_dataset_field、rp_dataset_metric。</td></tr>
+      <tr><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td><td>原理 6：Dashboard、Chart、ChartView、BoardFilter、FilterBinding、DataExport；表 rp_dashboard、rp_chart、rp_filter、rp_dashboard_star。</td></tr>
+      <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、RedisKeys、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。</td></tr>
+      <tr><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td><td>原理 4：QueryService 五步、StructuredQuery、Condition、SqlCompiler、ResultCache、ComparePeriod；不建表。</td></tr>
+    </tbody>
+  </table>
+  <h3>方案与原型</h3>
+  <table>
+    <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">报表平台概要设计</a></td><td>边界、五个对象、指标表达式、12 种图、看板、权限、多企业、安全、分期。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">报表平台原型</a></td><td>看板、看板编辑、图表编辑器、数据集（指标表达式编辑器）、分析库（添加、测试）；可切李娜 / 王磊两个身份，「模拟取数」演示超时、排队、连不上。</td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

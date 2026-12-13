@@ -1,0 +1,180 @@
+"use client";
+
+/**
+ * 看板上的一张卡片：自己取数（每张图一个请求，浏览器并行），取不到就在图上说一句原因，看板其他部分照常。
+ *
+ * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟。
+ * ★ 指标卡要迷你趋势时再发一个 spark 请求（第一个指标按时间）。
+ */
+import { useQuery } from "@tanstack/react-query";
+import { Tooltip } from "antd";
+import type { CSSProperties, ReactNode } from "react";
+
+import { api } from "@/lib/api";
+import type { BoardStyle, Chart, QueryOut, QueryResult } from "@/lib/types";
+
+import { ChartBody } from "./ChartBody";
+import { FailureView } from "./common";
+import { Icon } from "./Icon";
+
+export function cardStyle(board: BoardStyle, chart: Chart): CSSProperties {
+  const own = chart.card_style ?? {};
+  return {
+    background: own.bg ?? board.cardBg ?? "#ffffff",
+    borderRadius: board.radius ?? 12,
+    border: board.border === false ? "1px solid transparent" : "1px solid var(--line)",
+    boxShadow: board.shadow ? "var(--shadow-md)" : undefined,
+  };
+}
+
+export function titleStyle(board: BoardStyle, chart: Chart): CSSProperties {
+  const own = chart.card_style ?? {};
+  return {
+    fontSize: own.size ?? board.titleSize ?? 14,
+    fontWeight: own.weight ?? board.titleWeight ?? 600,
+    color: own.color ?? board.titleColor ?? "var(--fg)",
+    textAlign: own.align ?? board.titleAlign ?? "left",
+  };
+}
+
+export function useChartData(
+  dashboard: string,
+  chart: Chart,
+  filters: Record<string, unknown>,
+  nonce: number,
+) {
+  const main = useQuery({
+    queryKey: ["chart", dashboard, chart.chart_uuid, JSON.stringify(chart.query), JSON.stringify(chart.view.options ?? {}), filters, nonce],
+    queryFn: () =>
+      api.post<QueryOut>("/query", {
+        dashboard,
+        chart: chart.chart_uuid,
+        filters,
+        refresh: nonce > 0,
+      }),
+    staleTime: 60_000,
+    // 排队中：稍后重发同一个请求（前面的人多半已经把结果放进缓存）
+    refetchInterval: (q) => (q.state.data && !q.state.data.ok && q.state.data.failure.code === "BUSY" ? 2000 : false),
+  });
+  const wantSpark = chart.view.type === "Kpi" && !!chart.view.options?.spark;
+  const spark = useQuery({
+    queryKey: ["spark", dashboard, chart.chart_uuid, JSON.stringify(chart.query), filters, nonce],
+    queryFn: () =>
+      api.post<QueryOut>("/query", { dashboard, chart: chart.chart_uuid, filters, variant: "spark" }),
+    enabled: wantSpark,
+    staleTime: 60_000,
+  });
+  return { main, spark: wantSpark && spark.data?.ok ? spark.data.result : null };
+}
+
+export function ChartCard({
+  dashboard,
+  chart,
+  board,
+  filters,
+  nonce,
+  actions,
+  head,
+  children,
+  style,
+  ...rest
+}: {
+  dashboard: string;
+  chart: Chart;
+  board: BoardStyle;
+  filters: Record<string, unknown>;
+  nonce: number;
+  actions?: ReactNode;
+  head?: ReactNode;
+  children?: ReactNode;
+  style?: CSSProperties;
+} & Record<`data-${string}`, string | undefined>) {
+  const { main, spark } = useChartData(dashboard, chart, filters, nonce);
+  const out = main.data;
+  const showTitle = chart.card_style?.show !== false;
+  return (
+    <div className="rp-card" style={{ ...cardStyle(board, chart), ...style }} {...rest}>
+      {(showTitle || actions || head) && (
+        <div className="rp-card-head">
+          {head}
+          {showTitle && (
+            <span className="rp-card-title" style={titleStyle(board, chart)} title={chart.title}>
+              {chart.title}
+            </span>
+          )}
+          {!showTitle && <span className="rp-grow" />}
+          {out && out.skipped.length > 0 && (
+            <Tooltip
+              title={
+                <>
+                  不受这些筛选影响：
+                  {out.skipped.map((s) => (
+                    <div key={s.filter}>
+                      {s.title}：{s.reason}
+                    </div>
+                  ))}
+                </>
+              }
+            >
+              <span className="rp-skip" aria-label="有筛选不影响这张图">
+                <Icon name="filter" size={13} />
+              </span>
+            </Tooltip>
+          )}
+          {out?.ok && out.result?.truncated && (
+            <Tooltip title={`数据太多，只用了前 ${out.result.limit} 行；加个筛选再看`}>
+              <span className="rp-skip">
+                <Icon name="warn" size={13} />
+              </span>
+            </Tooltip>
+          )}
+          {actions && <span className="rp-card-acts">{actions}</span>}
+        </div>
+      )}
+      <div className="rp-card-body" style={{ minHeight: chart.view.type === "Kpi" ? undefined : chart.height }}>
+        <Body chart={chart} loading={main.isLoading} error={main.error} out={out} spark={spark} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Body({
+  chart,
+  loading,
+  error,
+  out,
+  spark,
+}: {
+  chart: Chart;
+  loading: boolean;
+  error: unknown;
+  out: QueryOut | undefined;
+  spark: QueryResult | null;
+}) {
+  const h = chart.view.type === "Kpi" ? undefined : chart.height;
+  if (loading || !out) {
+    if (error) {
+      return (
+        <div className="rp-msg" style={{ height: h }}>
+          <b>取数失败</b>
+          <span className="s">{(error as Error).message}</span>
+        </div>
+      );
+    }
+    return (
+      <div className="rp-msg" style={{ height: h }}>
+        <span className="rp-spin" />
+      </div>
+    );
+  }
+  if (!out.ok) {
+    return (
+      <div style={{ height: h }}>
+        <FailureView failure={out.failure} small={chart.view.type === "Kpi" && chart.width <= 2} />
+      </div>
+    );
+  }
+  if (!out.result) return null;
+  return <ChartBody view={chart.view} result={out.result} spark={spark} height={chart.height} />;
+}

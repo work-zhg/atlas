@@ -1,0 +1,209 @@
+"""分析库接口（只有报表管理员能用；分析库的密码谁都看不到）。
+
+GET    /v1/connection-kinds                      能添加的类型（PostgreSQL、Doris；其余以后加）
+GET    /v1/connections                           本企业的分析库（带在用的数据集数）
+POST   /v1/connections/test                      测试一个还没保存的连接（要填密码）
+POST   /v1/connections                           添加：服务端先测试，通过才保存（201）
+GET    /v1/connections/{conn}                    一个分析库
+PUT    /v1/connections/{conn}                    改：地址、库、账号、密码变了要重新测试；带 version
+POST   /v1/connections/{conn}/test               测试已保存的连接（可带改过的地址，
+密码不填用原来的）
+DELETE /v1/connections/{conn}                    删：还有数据集在用就 409
+GET    /v1/connections/{conn}/tables             库里的表（带注释）
+GET    /v1/connections/{conn}/tables/{table}     表的字段（带注释），以及已经用它建的数据集
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import func, select
+
+from ..connections import (
+    DEFAULT_PORT,
+    KIND_TEXT,
+    ConnectionDraft,
+    DbKind,
+    SslMode,
+    label_from_comment,
+)
+from ..datasets import Dataset, kind_of
+from .deps import ManagerDep, ReportDep, SessionDep
+from .views import connection_view
+
+router = APIRouter(prefix="/v1", tags=["分析库"])
+
+#: 界面上列出的类型：后面几种灰着，写「以后加」
+_KINDS = [
+    {
+        "kind": DbKind.POSTGRESQL.value,
+        "name": KIND_TEXT[DbKind.POSTGRESQL],
+        "port": 5432,
+        "enabled": True,
+        "note": "用 PostgreSQL 协议连；可以指定 Schema",
+    },
+    {
+        "kind": DbKind.DORIS.value,
+        "name": KIND_TEXT[DbKind.DORIS],
+        "port": 9030,
+        "enabled": True,
+        "note": "用 MySQL 协议连 FE 的查询端口",
+    },
+    {"kind": "starrocks", "name": "StarRocks", "port": 9030, "enabled": False, "note": "以后加"},
+    {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "以后加"},
+    {"kind": "clickhouse", "name": "ClickHouse", "port": 8123, "enabled": False, "note": "以后加"},
+]
+
+
+class ConnectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    kind: DbKind
+    host: str = Field(min_length=1, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    schema_: str | None = Field(default=None, alias="schema", max_length=128)
+    ssl_mode: SslMode = SslMode.DISABLE
+    account: str = Field(min_length=1, max_length=128)
+    #: 改的时候不填 = 不改密码
+    password: SecretStr | None = None
+    description: str | None = Field(default=None, max_length=500)
+    timeout_s: int | None = Field(default=None, ge=1)
+    max_concurrent: int | None = Field(default=None, ge=1)
+    #: 改的时候带上读到的版本号
+    version: int | None = None
+
+    model_config = {"populate_by_name": True}
+
+    def draft(self) -> ConnectionDraft:
+        return ConnectionDraft(
+            name=self.name,
+            kind=self.kind,
+            host=self.host,
+            port=self.port or DEFAULT_PORT[self.kind],
+            database=self.database,
+            schema=self.schema_,
+            ssl_mode=self.ssl_mode,
+            account=self.account,
+            password=self.password,
+            description=self.description,
+            timeout_s=self.timeout_s,
+            max_concurrent=self.max_concurrent,
+        )
+
+
+async def _usage(session: Any) -> dict[UUID, int]:
+    rows = (
+        await session.execute(select(Dataset.conn_uuid, func.count()).group_by(Dataset.conn_uuid))
+    ).all()
+    return {r[0]: int(r[1]) for r in rows}
+
+
+@router.get("/connection-kinds")
+async def kinds(_: ManagerDep) -> list[dict[str, Any]]:
+    return _KINDS
+
+
+@router.get("/connections")
+async def list_connections(
+    _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> list[dict[str, Any]]:
+    usage = await _usage(session)
+    return [
+        connection_view(c, usage.get(c.conn_uuid, 0)) for c in await rp.connections(session).list()
+    ]
+
+
+@router.post("/connections/test")
+async def test_draft(
+    body: ConnectionIn, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> dict[str, Any]:
+    report = await rp.connections(session).test_draft(body.draft())
+    return report.view()
+
+
+@router.post("/connections", status_code=201)
+async def add(
+    body: ConnectionIn, c: ManagerDep, rp: ReportDep, session: SessionDep
+) -> dict[str, Any]:
+    conn, report = await rp.connections(session).add(body.draft(), c.operator_uid)
+    return {"connection": connection_view(conn, 0), "report": report.view()}
+
+
+@router.get("/connections/{conn_uuid}")
+async def get_connection(
+    conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> dict[str, Any]:
+    conn = await rp.connections(session).get(conn_uuid)
+    return connection_view(conn, (await _usage(session)).get(conn_uuid, 0))
+
+
+@router.put("/connections/{conn_uuid}")
+async def update(
+    conn_uuid: UUID, body: ConnectionIn, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> dict[str, Any]:
+    conn, report = await rp.connections(session).update(
+        conn_uuid, body.draft(), expected_version=body.version or 0
+    )
+    return {
+        "connection": connection_view(conn, (await _usage(session)).get(conn_uuid, 0)),
+        "report": report.view() if report else None,
+    }
+
+
+@router.post("/connections/{conn_uuid}/test")
+async def test_saved(
+    conn_uuid: UUID,
+    _: ManagerDep,
+    rp: ReportDep,
+    session: SessionDep,
+    body: ConnectionIn | None = None,
+) -> dict[str, Any]:
+    report = await rp.connections(session).test_saved(conn_uuid, body.draft() if body else None)
+    return report.view()
+
+
+@router.delete("/connections/{conn_uuid}", status_code=204)
+async def remove(conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep) -> Response:
+    await rp.connections(session).remove(conn_uuid)
+    return Response(status_code=204)
+
+
+@router.get("/connections/{conn_uuid}/tables")
+async def tables(
+    conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> list[dict[str, Any]]:
+    used = (
+        await session.execute(
+            select(Dataset.table_name, Dataset.name).where(Dataset.conn_uuid == conn_uuid)
+        )
+    ).all()
+    by_table: dict[str, list[str]] = {}
+    for t, n in used:
+        by_table.setdefault(t, []).append(n)
+    return [
+        {"name": t.name, "comment": t.comment, "rows": t.rows, "datasets": by_table.get(t.name, [])}
+        for t in await rp.connections(session).tables(conn_uuid)
+    ]
+
+
+@router.get("/connections/{conn_uuid}/tables/{table}")
+async def columns(
+    conn_uuid: UUID, table: str, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> dict[str, Any]:
+    cols = await rp.connections(session).describe(conn_uuid, table)
+    return {
+        "table": table,
+        "columns": [
+            {
+                "name": c.name,
+                "db_type": c.db_type,
+                "comment": c.comment,
+                "label": label_from_comment(c.comment, c.name),
+                "kind": kind_of(c.db_type).value,
+            }
+            for c in cols
+        ],
+    }

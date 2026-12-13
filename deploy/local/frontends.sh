@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把前端（Atlas、用户中心、AI TeamFlow 一个 Pod；运营中心、密钥管理、代码仓库各自一个）部署到 K8s。
+# 把前端（Atlas、用户中心、AI TeamFlow 一个 Pod；运营中心、密钥管理、代码仓库、报表平台各自一个）部署到 K8s。
 #
 #   deploy/local/frontends.sh            构建镜像并部署
 #   deploy/local/frontends.sh --no-build 只部署（镜像已构建）
@@ -24,16 +24,17 @@ if [ "$(kubectl -n atlas-system get svc atlas-frontends -o jsonpath='{.spec.type
   kubectl -n atlas-system delete svc atlas-frontends
 fi
 for f in deploy/local/40-frontends.yaml deploy/local/49-opscenter-web.yaml deploy/local/51-kms-web.yaml \
-  deploy/local/53-coderepo-web.yaml; do
+  deploy/local/53-coderepo-web.yaml deploy/local/55-report-web.yaml; do
   sed -e "s#image: atlas-frontends:dev\$#image: ${FRONTENDS_IMAGE}#" "$f" | kubectl apply -f -
 done
 # 镜像标签不变（:dev）时 apply 不会触发重建：重新构建过就主动滚动一次
 [ "${1:-}" = "--no-build" ] || kubectl -n atlas-system rollout restart deploy/atlas-frontends deploy/atlas-opscenter-web \
-  deploy/atlas-kms-web deploy/atlas-coderepo-web
+  deploy/atlas-kms-web deploy/atlas-coderepo-web deploy/atlas-report-web
 kubectl -n atlas-system rollout status deploy/atlas-frontends --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-opscenter-web --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-kms-web --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-coderepo-web --timeout=180s
+kubectl -n atlas-system rollout status deploy/atlas-report-web --timeout=180s
 
-echo "页面经 API 网关：/atlas-ui/、/uc-ui/、/teamflow-ui/、/opscenter-ui/、/kms-ui/、/coderepo-ui/"
+echo "页面经 API 网关：/atlas-ui/、/uc-ui/、/teamflow-ui/、/opscenter-ui/、/kms-ui/、/coderepo-ui/、/report-ui/"
 echo "本机没有网关：kubectl -n atlas-system port-forward svc/atlas-frontends 3000 只能看页面（接口要经网关）"

@@ -43,5 +43,10 @@
     "code": "coderepo.instance-credential",
     "purpose": "代码仓库：各代码托管实例的管理员令牌（GitHub 是 App 私钥）",
     "callers": {"coderepo": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "report.connection-password",
+    "purpose": "报表平台：企业添加的分析库的登录密码",
+    "callers": {"report": ["encrypt", "decrypt", "rewrap"]}
   }
 ]

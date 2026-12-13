@@ -1,0 +1,95 @@
+# 报表平台（report）
+
+企业添加自己的分析库（PostgreSQL、Doris），把一张表建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
+分析库里的业务数据不复制进来，每次取数现查；报表平台只读：只发查询，不建表、不改数据。
+设计、原理、C4 图见 `c4-model/report/design-report.html`；界面原型 `agent-platform/doc/prototype/report.html`。
+
+| 部分 | 位置 |
+|---|---|
+| 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，入口 api/） | `report/services/report/` |
+| 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
+| 部署 | `deploy/local/54-report.yaml`、`55-report-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+
+## 接口
+
+经 API 网关 `/report/v1/…`（网关验登录，写 `X-Uid`、`X-Tenant-Id`）。各文件顶部有完整列表：
+
+| 文件 | 内容 |
+|---|---|
+| `api/connections.py` | 分析库：类型、添加（先测试，通过才保存）、修改、测试、删除、表和字段（只有报表管理员） |
+| `api/datasets.py` | 数据集：从表建、字段设置、指标、公开 / 私有、表结构核对、删字段前看影响面、使用情况 |
+| `api/query.py` | 取数：`POST /v1/query`（每张图一次，取不到数回 200 和原因）、指标试算、维度取值、数据集预览 |
+| `api/dashboards.py` | 看板：草稿、排版整份保存、图表、发布、复制、收藏、导出 xlsx |
+| `api/me.py` | 当前的人、是不是报表管理员 |
+
+失败统一 `{code, message, details}`。取数失败不是 HTTP 错误：`{ok: false, failure: {code, message}}`，code 有
+`NO_PERMISSION`（`details.ask` 是能找谁申请）、`FIELD_CHANGED`、`METRIC_DELETED`、`METRIC_BROKEN`、
+`DATASET_DELETED`、`CONNECTION_DELETED`、`TIMEOUT`、`UNREACHABLE`、`BUSY`、`BAD_QUERY`。
+
+**运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
+再清 `atlas:report:t:{租户}:*` 的 Redis 键；分析库本身一样不动）、系统参数、系统任务。
+
+## 用户中心登记
+
+代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在运营中心「应用目录」里录入，编码必须一致。
+
+**应用**
+
+| 编码 | 名称 | 入口地址 | 说明 |
+|---|---|---|---|
+| `report` | 报表平台 | `/report-ui/` | 应用范围内的人都能进：看已发布的看板、建自己的草稿看板 |
+
+**操作码与角色**
+
+| 操作码 | 角色（建议） | 能做什么 |
+|---|---|---|
+| `report:manage` | 报表管理员 | 添加分析库、建改数据集和指标、改任何人的看板 |
+
+**数据编码**
+
+| 编码 | 名称 | 说明 |
+|---|---|---|
+| `ReportDataset` | 报表数据集 | 只有**私有**数据集登记成它的数据（数据 id = 数据集 uuid），按单个数据集或「全部」授只读。公开数据集不登记，人人能看 |
+
+★ 数据集改成私有时，本服务把它登记成一条数据、操作的人是 Owner；改回公开或删掉时删掉这条数据（授权一起没了）。
+报表管理员看私有数据集的数据也要授权：能改和能看是两回事。
+
+## 运营中心、KMS 登记
+
+- 运营中心：系统 `report`，能力 `lifecycle`、`settings`、`jobs`，模块数据编码 `OpsReport`
+  （`deploy/local/48-opscenter.yaml`）；运营密钥是 Secret `atlas-ops-keys` 的 `report`（`apply.sh` 建）。
+- KMS：密钥 `report.connection-password`，调用方 `report`（加密、解密、换新），写在 `deploy/local/kms-keys.json`。
+
+## 系统参数（运营中心「系统参数」里改，每次用时读）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `query.row_limit` | 5000 | 一张图最多取多少行 |
+| `query.default_timeout_s` | 30 | 分析库没单独设时的查询超时；也是单独设的上限 |
+| `query.default_concurrency` | 8 | 分析库没单独设时同时查询几条；也是上限 |
+| `query.cache_ttl_s` | 300 | 取数结果缓存多久 |
+| `query.slot_wait_s` | 3 | 同时查询满了等多久，等不到回「排队中」 |
+| `conn.denied_networks` | 本机、链路本地、K8s 常见 Pod / Service 网段 | 分析库地址不能落在这些网段 |
+| `schema_check.due_minutes` | 60 | 一个数据集多久核对一次表结构 |
+
+★ 服务器部署后把**节点所在的网段**（云平台 VPC，如日本服务器的内网段）加进 `conn.denied_networks`：默认值只有
+通用网段，不知道各环境的节点网段。
+
+## 系统任务
+
+`report.schema_check`（数据集表结构核对）：每个实例每 10 分钟跑一轮，按数据集抢（`SKIP LOCKED`），到期的才核对；
+发现缺字段、新列记在数据集上，界面提示管理员处理。报表管理员打开数据集时也会核对一次。
+
+## 运维命令（`kubectl -n atlas-system exec deploy/atlas-report -- …`）
+
+```bash
+python -m atlas_report migrate   # Pod 的 initContainer 也会跑
+```
+
+## 测试
+
+```bash
+uv run pytest -q report/services/report/tests
+# 独立测试库 atlas_report_test（元数据）、atlas_report_dw_test（当分析库用，只读账号 report_ro），自动建；
+# Redis 用本机 6380 的 13 号库、键前缀 atlas:report-test:；假用户中心、LocalKms
+```
