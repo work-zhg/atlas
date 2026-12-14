@@ -12,7 +12,7 @@
  * ★ 规则以服务端为准：浏览器里的核对只是让人少等一次保存。
  */
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, Input, Modal, Select } from "antd";
+import { App, Button, Input, Modal, Select, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { api } from "@/lib/api";
@@ -207,10 +207,7 @@ export function MetricEditor({
       width={1120}
       destroyOnHidden
       footer={
-        <div className="rp-row">
-          <span className="rp-xs rp-muted rp-grow" style={{ textAlign: "left" }}>
-            没有条件写法：「只算电商渠道」在图表里加筛选
-          </span>
+        <div className="rp-row" style={{ justifyContent: "flex-end" }}>
           <Button onClick={onClose}>取消</Button>
           <Button type="primary" loading={saving} disabled={!parsed.ok} onClick={save}>
             保存
@@ -234,12 +231,11 @@ export function MetricEditor({
                 setTypeTouched(true);
               }}
             />
-            <span className="rp-xs rp-muted">{typeTouched ? "只决定图里默认怎么显示" : "按表达式推荐，可以改"}</span>
           </span>
         </div>
         <label>
-          <div className="rp-sm" style={{ marginBottom: 4 }}>说明</div>
-          <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder="口径，给出图的人看" />
+          <div className="rp-sm" style={{ marginBottom: 4 }}>描述</div>
+          <Input value={desc} maxLength={500} onChange={(e) => setDesc(e.target.value)} placeholder="可选" />
         </label>
       </div>
       <div className="rp-expr">
@@ -265,11 +261,13 @@ export function MetricEditor({
           })}
         </div>
         <div style={{ minWidth: 0 }}>
-          <div className="rp-sm" style={{ marginBottom: 6 }}>
+          <div className="rp-sm rp-row" style={{ marginBottom: 6, gap: 6 }}>
             <b>表达式</b>
-            <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>
-              字段写成 [显示名]；打字会提示函数和字段，↑↓ 选、回车填入
-            </span>
+            <Tooltip title="字段写成 [显示名]，如 SUM([销售额]) / SUM([订单数])；输入时会提示函数和字段">
+              <span className="rp-muted" style={{ display: "inline-flex", cursor: "help" }}>
+                <Icon name="info" size={14} />
+              </span>
+            </Tooltip>
           </div>
           <div className="rp-expr-box">
             <pre aria-hidden>
@@ -337,7 +335,7 @@ export function MetricEditor({
             </div>
           ) : !ds.readable ? (
             <div className="rp-sm rp-ok">
-              <Icon name="check" size={13} /> 表达式没问题 <span className="rp-muted">· 你看不了这个数据集的数据，没法试算</span>
+              <Icon name="check" size={13} /> 校验通过 <span className="rp-muted">· 无数据权限，无法试算</span>
             </div>
           ) : live && !live.ok ? (
             <div className="rp-sm rp-warn-text">
@@ -345,11 +343,11 @@ export function MetricEditor({
             </div>
           ) : (
             <div className="rp-sm rp-ok">
-              <Icon name="check" size={13} /> 表达式没问题
+              <Icon name="check" size={13} /> 校验通过
               {live?.ok && (
                 <>
                   {" "}
-                  · 全表整体 <b>{formatValue(live.value, fmt)}</b>
+                  · 整体 <b>{formatValue(live.value, fmt)}</b>
                 </>
               )}
               {(trying || settled !== expr) && <span className="rp-spin" style={{ marginLeft: 8, verticalAlign: -2 }} />}
@@ -374,7 +372,7 @@ export function MetricEditor({
                   onChange={setBy}
                   options={[{ value: "", label: "不分组" }, ...groupable.map((f) => ({ value: f.code, label: f.label }))]}
                 />
-                看一下，数对不对：
+                试算
               </div>
               <div style={{ maxHeight: 220, overflow: "auto" }}>
                 {groups.map((g, i) => (
@@ -395,18 +393,19 @@ export function MetricEditor({
         <div className="rp-expr-col">
           <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>函数</div>
           {FN_HELP.map((h) => (
-            <div key={h.fn} style={{ marginBottom: 12 }}>
-              <div className="rp-sm">
-                <b className="rp-mono" style={{ color: "#7c3aed" }}>{h.fn}</b>{" "}
-                <span>{AGG_FNS[h.fn] ?? "去重计数"}</span>
-              </div>
-              <div className="rp-xs">{h.text}</div>
-              <div className="rp-xs rp-muted rp-mono">{h.sample(sampleNum, sampleDim)}</div>
-            </div>
+            <Tooltip key={h.fn} placement="left" title={<span className="rp-mono">{h.sample(sampleNum, sampleDim)}</span>}>
+              <button
+                type="button"
+                className="rp-fn"
+                onClick={() => insertAt(h.fn === "COUNT DISTINCT" ? "COUNT(DISTINCT " : `${h.fn}(`)}
+              >
+                <span className="rp-sm">
+                  <b className="rp-mono" style={{ color: "#7c3aed" }}>{h.fn}</b> {AGG_FNS[h.fn] ?? "去重计数"}
+                </span>
+                <span className="rp-xs rp-muted">{h.text}</span>
+              </button>
+            </Tooltip>
           ))}
-          <div className="rp-xs rp-muted">
-            函数之间可以 + − × ÷：<span className="rp-mono">SUM([毛利]) / SUM([销售额])</span>；除数为 0 时结果是空，不报错。
-          </div>
         </div>
       </div>
     </Modal>

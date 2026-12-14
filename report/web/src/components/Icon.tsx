@@ -46,6 +46,20 @@ const PATHS = {
   arrowUp: "M12 19V5M5 12l7-7 7 7",
   arrowDown: "M12 5v14M19 12l-7 7-7-7",
   user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21a8 8 0 0 1 16 0",
+  panelLeft: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M9 3v18",
+  // ── 图表类型
+  cLine: "M3 3v18h18M7 14l4-5 4 3 5-6",
+  cArea: "M3 3v18h18M3 17l5-6 4 3 4-5 5 3v9H3z",
+  cColumn: "M3 3v18h18M8 17v-6M13 17V7M18 17v-9",
+  cBar: "M3 3v18M3 7h10M3 12h16M3 17h7",
+  cPie: "M21.2 15.9A10 10 0 1 1 8 2.8M22 12A10 10 0 0 0 12 2v10z",
+  cScatter: "M3 3v18h18M8 15h.01M11 10h.01M15 13h.01M17 7h.01M8 8h.01",
+  cDual: "M3 3v18h18M7 17v-4M12 17V9M17 17v-6M6 9l5-3 6 2",
+  cFunnel: "M3 4h18M6 10h12M9 16h6M11 21h2",
+  cRadar: "M12 2 21.5 9 18 20H6L2.5 9zM12 7l4.8 3.5-1.8 5.5H9l-1.8-5.5z",
+  cHeatmap: "M3 3h5v5H3zM10 3h5v5h-5zM17 3h4v5h-4zM3 10h5v5H3zM10 10h5v5h-5zM17 10h4v5h-4zM3 17h5v4H3zM10 17h5v4h-5zM17 17h4v4h-4z",
+  cKpi: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M7 15l3-3 2 2 5-5",
+  cTable: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9h18M3 15h18M9 9v12",
 } as const;
 
 export type IconName = keyof typeof PATHS;

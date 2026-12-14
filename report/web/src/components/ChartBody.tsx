@@ -17,6 +17,11 @@ import type { ChartViewSpec, QueryResult } from "@/lib/types";
 type Plots = Record<string, ComponentType<any>>;
 let loading: Promise<Plots> | null = null;
 
+/** 看板、编辑器一打开就开始下载图表库，和取数并行（不等数回来才下载） */
+export function preloadCharts(): void {
+  void loadPlots().catch(() => undefined);
+}
+
 function loadPlots(): Promise<Plots> {
   if (!loading) {
     loading = import("@ant-design/plots").then((m) => m as unknown as Plots);
@@ -41,7 +46,7 @@ export function ChartBody({
   if (!result.rows.length) {
     return (
       <div className="rp-msg" style={{ height: view.type === "Kpi" ? undefined : height }}>
-        <b>这个范围里没有数据</b>
+        <span className="rp-muted">暂无数据</span>
       </div>
     );
   }
@@ -118,17 +123,20 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
     delta = <span className="rp-muted">{result.compare_note}</span>;
   } else if (compare && typeof value === "number" && typeof prev === "number" && prev !== 0) {
     const pct = col.data_type === "percent" || look.fmt.type === "percent";
-    const diff = pct ? (value - prev) * 100 : ((value - prev) / Math.abs(prev)) * 100;
-    const up = diff >= 0;
+    // 按显示的一位小数判涨跌：舍入后是 0 就是持平，不显示「−0.0」
+    const diff = Math.round((pct ? (value - prev) * 100 : ((value - prev) / Math.abs(prev)) * 100) * 10) / 10;
+    const up = diff > 0;
     const good = view.options?.upBad ? !up : up;
-    const text = pct
-      ? `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)} 个百分点`
-      : `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)}%`;
+    const text = pct ? `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)} 个百分点` : `${up ? "+" : "−"}${Math.abs(diff).toFixed(1)}%`;
     delta = (
       <>
-        <span style={{ color: good ? "var(--success)" : "var(--danger)", fontWeight: 600 }}>
-          {up ? "↑" : "↓"} {text}
-        </span>
+        {diff === 0 ? (
+          <span style={{ fontWeight: 600 }}>持平</span>
+        ) : (
+          <span style={{ color: good ? "var(--success)" : "var(--danger)", fontWeight: 600 }}>
+            {up ? "↑" : "↓"} {text}
+          </span>
+        )}
         <span className="rp-muted">{compare === "yoy" ? "同比" : "环比"}</span>
       </>
     );

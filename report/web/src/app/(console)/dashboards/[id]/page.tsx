@@ -12,26 +12,28 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { ChartBody } from "@/components/ChartBody";
+import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { ChartCard, useChartData } from "@/components/ChartCard";
 import { Avatar, ErrorBox, FailureView, download, errorText } from "@/components/common";
 import { FilterBar, defaultValues, type FilterValues } from "@/components/FilterBar";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
+import { relTime } from "@/lib/format";
 import { useDashboard } from "@/lib/hooks";
 import type { Chart, Dashboard } from "@/lib/types";
 
 export default function DashboardPage() {
   const { id } = useParams<{ id: string }>();
   const { data: board, error, isLoading } = useDashboard(id);
-  const [values, setValues] = useState<FilterValues>({});
+  // 看的人改过的筛选值；没改过就用看板的默认值（第一次渲染就是默认值，不会先按空筛选取一遍数）
+  const [picked, setPicked] = useState<{ key: string; values: FilterValues } | null>(null);
   const [nonce, setNonce] = useState(0);
   const [big, setBig] = useState<Chart | null>(null);
 
-  useEffect(() => {
-    if (board) setValues(defaultValues(board.filters));
-  }, [board?.dashboard_uuid, board?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(preloadCharts, []);
+  const boardKey = board ? `${board.dashboard_uuid}:${board.version}` : "";
+  const values = picked?.key === boardKey ? picked.values : board ? defaultValues(board.filters) : {};
+  const setValues = (v: FilterValues) => setPicked({ key: boardKey, values: v });
 
   if (isLoading) return <Spin style={{ display: "block", marginTop: 120 }} />;
   if (error || !board) {
@@ -42,24 +44,14 @@ export default function DashboardPage() {
     <div style={{ background: board.style.bg ?? "var(--bg)", minHeight: "100%" }}>
       <div className="rp-page" style={{ maxWidth: 1440 }}>
         <Head board={board} values={values} onRefresh={() => setNonce((n) => n + 1)} />
-        <FilterBar
-          board={board}
-          values={values}
-          onChange={setValues}
-          right={
-            <span className="rp-xs rp-muted rp-row" style={{ gap: 4 }}>
-              <Icon name="clock" size={13} />
-              同一条查询 5 分钟内共用结果；「刷新」重新查
-            </span>
-          }
-        />
+        <FilterBar board={board} values={values} onChange={setValues} />
         {board.charts.length === 0 ? (
           <div className="rp-panel rp-empty">
             <Icon name="chart" size={32} />
-            <h2>这个看板还没有图</h2>
+            <h2>暂无图表</h2>
             {board.editable && (
               <Link href={`/dashboards/${board.dashboard_uuid}/edit`}>
-                <Button type="primary">去排版、加图</Button>
+                <Button type="primary">添加图表</Button>
               </Link>
             )}
           </div>
@@ -126,7 +118,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     try {
       const d = await api.post<Dashboard>(`/dashboards/${board.dashboard_uuid}/copy`, {});
       await qc.invalidateQueries({ queryKey: ["dashboards"] });
-      message.success("已复制到你名下（草稿）");
+      message.success("已复制");
       router.push(`/dashboards/${d.dashboard_uuid}/edit`);
     } catch (e) {
       setErr(e);
@@ -149,15 +141,15 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     try {
       await api.post(`/dashboards/${board.dashboard_uuid}/publish`, { published: on, version: board.version });
       await reload();
-      message.success(on ? "已发布：企业里所有人都能打开" : "已撤回成草稿：只有你看得到");
+      message.success(on ? "已发布" : "已撤回为草稿");
     } catch (e) {
       setErr(e);
     }
   };
   const remove = () =>
     modal.confirm({
-      title: `删除看板「${board.name}」？`,
-      content: "它的图表会一起删掉，删了找不回来。",
+      title: `删除「${board.name}」？`,
+      content: "看板和其中的图表将被删除，且无法恢复。",
       okText: "删除",
       okButtonProps: { danger: true },
       onOk: async () => {
@@ -168,77 +160,74 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     });
   return (
     <>
-      <div className="rp-crumbs">
-        <Link href="/dashboards">看板</Link>
-        {board.group && (
-          <>
-            <Icon name="right" size={12} />
-            {board.group}
-          </>
-        )}
-      </div>
-      <div className="rp-page-head">
+      <div className="rp-page-head" style={{ marginBottom: 14 }}>
         <div className="rp-grow">
           <h1>
             {board.name}
+            {board.description && (
+              <Tooltip title={board.description}>
+                <span className="rp-muted" style={{ display: "inline-flex", cursor: "help" }}>
+                  <Icon name="info" size={16} />
+                </span>
+              </Tooltip>
+            )}
             <Tooltip title={board.starred ? "取消收藏" : "收藏"}>
               <button
                 type="button"
+                className="rp-icon-btn"
                 onClick={star}
-                aria-label="收藏"
-                style={{ border: 0, background: "none", cursor: "pointer", color: board.starred ? "#f59e0b" : "var(--fg-4)" }}
+                aria-label={board.starred ? "取消收藏" : "收藏"}
+                style={{ color: board.starred ? "#f59e0b" : "var(--fg-4)" }}
               >
-                <Icon name="star" size={18} fill={board.starred ? "#f59e0b" : undefined} />
+                <Icon name="star" size={17} fill={board.starred ? "#f59e0b" : undefined} />
               </button>
             </Tooltip>
             {board.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
           </h1>
-          <div className="sub">
+          <div className="sub rp-row" style={{ gap: 6 }}>
             <Avatar name={board.owner_name} size={18} />
-            {board.owner_name} · 更新于 {timeAgo(board.updated_at)} ·{" "}
-            {board.status === "published" ? "已发布，企业内所有人可见" : "草稿，只有你看得到"}
-            {board.description && <> · {board.description}</>}
+            {board.owner_name}
+            <span>·</span>
+            <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>
           </div>
         </div>
-        <Button icon={<Icon name="refresh" size={14} />} onClick={onRefresh}>
-          刷新
-        </Button>
+        <Tooltip title="刷新数据">
+          <Button icon={<Icon name="refresh" size={15} />} onClick={onRefresh} aria-label="刷新数据" />
+        </Tooltip>
         <Dropdown
           menu={{
             items: [
-              { key: "data", icon: <Icon name="download" size={14} />, label: "导出数据（Excel，每张图一页）" },
-              { key: "pdf", icon: <Icon name="download" size={14} />, label: "打印 / 存成 PDF" },
+              { key: "data", label: "导出 Excel" },
+              { key: "pdf", label: "打印 / 导出 PDF" },
             ],
             onClick: ({ key }) => (key === "data" ? void exportData() : window.print()),
           }}
         >
-          <Button loading={busy}>
-            导出 <Icon name="down" size={13} />
+          <Button loading={busy} icon={<Icon name="download" size={14} />}>
+            导出
           </Button>
         </Dropdown>
         {board.editable ? (
-          <Link href={`/dashboards/${board.dashboard_uuid}/edit`}>
+          <Link href={`/dashboards/${board.dashboard_uuid}/edit`} prefetch={false}>
             <Button type="primary" icon={<Icon name="pencil" size={14} />}>
               编辑
             </Button>
           </Link>
         ) : (
-          <Tooltip title="你不能改这个看板：复制一份到自己名下再改">
-            <Button type="primary" icon={<Icon name="copy" size={14} />} onClick={copy} loading={busy}>
-              复制一份
-            </Button>
-          </Tooltip>
+          <Button icon={<Icon name="copy" size={14} />} onClick={copy} loading={busy}>
+            复制到我的看板
+          </Button>
         )}
         {board.editable && (
           <Dropdown
             menu={{
               items: [
                 board.status === "published"
-                  ? { key: "draft", label: "撤回成草稿" }
+                  ? { key: "draft", label: "撤回为草稿" }
                   : { key: "publish", label: "发布" },
-                { key: "copy", label: "复制一份" },
+                { key: "copy", label: "复制" },
                 { type: "divider" },
-                { key: "delete", danger: true, label: "删除看板" },
+                { key: "delete", danger: true, label: "删除" },
               ],
               onClick: ({ key }) => {
                 if (key === "publish") void publish(true);

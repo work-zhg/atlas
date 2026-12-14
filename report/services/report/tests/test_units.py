@@ -300,3 +300,28 @@ async def test_address_guard() -> None:
     for host in ("rebind", "v6", "127.0.0.1", "0.0.0.0"):
         with pytest.raises(UnsafeAddress):
             await guard.pinned(host, denied)
+
+
+# ── 系统参数：进程里留几秒、同时只读一次（取数请求不再另占一个数据库连接）
+
+
+async def test_params_single_flight() -> None:
+    import asyncio
+
+    from atlas_report.params import CONFIG_KEYS, ParamSource
+
+    class SlowConfig:
+        calls = 0
+
+        async def get_many(self, *keys: object) -> list[object]:
+            SlowConfig.calls += 1
+            await asyncio.sleep(0.05)
+            return [k.default for k in CONFIG_KEYS]  # type: ignore[attr-defined]
+
+    source = ParamSource(SlowConfig(), ttl_s=0.2)  # type: ignore[arg-type]
+    got = await asyncio.gather(*[source.load() for _ in range(20)])
+    assert SlowConfig.calls == 1
+    assert {p.row_limit for p in got} == {5000}
+    await asyncio.sleep(0.25)
+    await source.load()
+    assert SlowConfig.calls == 2

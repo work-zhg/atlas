@@ -82,3 +82,18 @@ export function clock(iso: string | null | undefined): string {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+
+/** 列表、标题下的时间：刚刚、3 分钟前、2 小时前、昨天、5 天前，再早显示日期 */
+export function relTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 60) return "刚刚";
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  if (s < 2 * 86400) return "昨天";
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} 天前`;
+  const pad = (x: number) => String(x).padStart(2, "0");
+  const ymd = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return d.getFullYear() === new Date().getFullYear() ? ymd : `${d.getFullYear()}-${ymd}`;
+}

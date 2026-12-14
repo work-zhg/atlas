@@ -1,43 +1,35 @@
 "use client";
 
-/**
- * 数据集列表：谁都能看到有哪些数据集、每个字段和指标是什么（方便知道该申请什么），看不到的是数据。
- * 能搜、按分析库和谁能看筛；新建只有报表管理员能做。
- */
-import { Button, Empty, Input, Pagination, Select, Spin } from "antd";
+/** 数据集列表：能搜，按分析库、权限筛；新建只有报表管理员能做。 */
+import { Button, Empty, Input, Select, Table, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
-import { timeAgo } from "@/lib/format";
+import { relTime } from "@/lib/format";
 import { useDatasets, useMe } from "@/lib/hooks";
-
-const PAGE = 20;
+import type { DatasetBrief } from "@/lib/types";
 
 export default function DatasetsPage() {
   const { data: me } = useMe();
   const { data = [], isLoading } = useDatasets();
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [conn, setConn] = useState<string>("all");
-  const [vis, setVis] = useState<string>("all");
-  const [page, setPage] = useState(1);
+  const [conn, setConn] = useState<string>();
+  const [vis, setVis] = useState<string>();
   const [creating, setCreating] = useState(false);
   const conns = useMemo(() => [...new Map(data.map((d) => [d.conn_uuid, d.conn_name ?? d.conn_uuid])).entries()], [data]);
   const shown = data.filter(
     (d) =>
       (!q || `${d.name} ${d.description ?? ""} ${d.table}`.toLowerCase().includes(q.toLowerCase())) &&
-      (conn === "all" || d.conn_uuid === conn) &&
-      (vis === "all" || (vis === "readable" ? d.readable : d.visibility === vis)),
+      (!conn || d.conn_uuid === conn) &&
+      (!vis || (vis === "readable" ? d.readable : d.visibility === vis)),
   );
   return (
     <div className="rp-page">
       <div className="rp-page-head">
-        <div className="rp-grow">
-          <h1>数据集</h1>
-          <div className="sub">分析库里的一张表 + 字段含义 + 指标口径 + 谁能看。图表只能从数据集取数。</div>
-        </div>
+        <h1 className="rp-grow">数据集</h1>
         {me?.manager && (
           <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
             新建数据集
@@ -48,78 +40,87 @@ export default function DatasetsPage() {
         <Input
           allowClear
           prefix={<Icon name="search" size={14} />}
-          placeholder="搜名称、说明、表名"
+          placeholder="搜索名称、描述、表名"
           style={{ width: 280 }}
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setPage(1);
-          }}
+          onChange={(e) => setQ(e.target.value)}
         />
+        <Select allowClear placeholder="分析库" style={{ width: 180 }} value={conn} onChange={setConn} options={conns.map(([v, l]) => ({ value: v, label: l }))} />
         <Select
-          style={{ width: 180 }}
-          value={conn}
-          onChange={(v) => {
-            setConn(v);
-            setPage(1);
-          }}
-          options={[{ value: "all", label: "全部分析库" }, ...conns.map(([v, l]) => ({ value: v, label: l }))]}
-        />
-        <Select
-          style={{ width: 150 }}
+          allowClear
+          placeholder="权限"
+          style={{ width: 140 }}
           value={vis}
-          onChange={(v) => {
-            setVis(v);
-            setPage(1);
-          }}
+          onChange={setVis}
           options={[
-            { value: "all", label: "谁能看：全部" },
             { value: "public", label: "公开" },
             { value: "private", label: "私有" },
-            { value: "readable", label: "我能看数据的" },
+            { value: "readable", label: "我可查看" },
           ]}
         />
-        <span className="rp-grow" />
-        <span className="rp-sm rp-muted">{shown.length} 个</span>
       </div>
-      {isLoading ? (
-        <Spin />
-      ) : shown.length === 0 ? (
-        <div className="rp-panel" style={{ padding: 40 }}>
-          <Empty description={data.length ? "没有符合条件的数据集" : "还没有数据集"} />
-        </div>
-      ) : (
-        <div className="rp-panel">
-          {shown.slice((page - 1) * PAGE, page * PAGE).map((d) => (
-            <div key={d.dataset_uuid} className="rp-ds-row" onClick={() => router.push(`/datasets/${d.dataset_uuid}`)}>
-              <Icon name="table" size={18} style={{ color: "var(--fg-3)" }} />
-              <div className="rp-grow">
-                <div className="rp-row">
-                  <b>{d.name}</b>
-                  <span className="rp-pill" data-tone={d.visibility === "public" ? "ok" : undefined}>
-                    {d.visibility === "public" ? "公开" : "私有"}
-                  </span>
-                  {!d.readable && (
-                    <span className="rp-pill">
-                      <Icon name="lock" size={11} />
-                      看不了数据
-                    </span>
+      <Table<DatasetBrief>
+        rowKey="dataset_uuid"
+        loading={isLoading}
+        dataSource={shown}
+        pagination={shown.length > 20 ? { pageSize: 20, size: "small" } : false}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.length ? "没有匹配的数据集" : "还没有数据集"} /> }}
+        onRow={(d) => ({ onClick: () => router.push(`/datasets/${d.dataset_uuid}`), style: { cursor: "pointer" } })}
+        columns={[
+          {
+            title: "名称",
+            render: (_, d) => (
+              <div>
+                <span className="rp-row" style={{ gap: 8 }}>
+                  <b style={{ fontWeight: 600 }}>{d.name}</b>
+                  {d.drifted && (
+                    <Tooltip title="表结构有变化">
+                      <span className="rp-pill" data-tone="warn">
+                        <Icon name="warn" size={11} />
+                        字段已变
+                      </span>
+                    </Tooltip>
                   )}
-                  {d.drifted && <span className="rp-pill" data-tone="warn">字段已变</span>}
-                </div>
-                <div className="rp-xs rp-muted" style={{ marginTop: 2 }}>
-                  {d.conn_name} · <span className="rp-mono">{d.table}</span> · {d.fields} 个字段 · {d.metrics} 个指标
-                  {d.description && <> · {d.description}</>}
-                </div>
+                </span>
+                {d.description && <div className="rp-xs rp-muted rp-ellipsis">{d.description}</div>}
               </div>
-              <span className="rp-xs rp-muted rp-nw">{timeAgo(d.updated_at)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {shown.length > PAGE && (
-        <Pagination style={{ marginTop: 12, textAlign: "right" }} size="small" current={page} pageSize={PAGE} total={shown.length} onChange={setPage} />
-      )}
+            ),
+          },
+          {
+            title: "来源",
+            width: 260,
+            render: (_, d) => (
+              <span className="rp-sm">
+                {d.conn_name} <span className="rp-muted">/</span> <span className="rp-mono rp-xs">{d.table}</span>
+              </span>
+            ),
+          },
+          { title: "字段", dataIndex: "fields", width: 70, align: "right" },
+          { title: "指标", dataIndex: "metrics", width: 70, align: "right" },
+          {
+            title: "权限",
+            width: 100,
+            render: (_, d) =>
+              d.visibility === "public" ? (
+                <span className="rp-pill" data-tone="ok">公开</span>
+              ) : (
+                <Tooltip title={d.readable ? "你有查看权限" : "你没有查看权限"}>
+                  <span className="rp-pill">
+                    {!d.readable && <Icon name="lock" size={11} />}
+                    私有
+                  </span>
+                </Tooltip>
+              ),
+          },
+          {
+            title: "更新时间",
+            dataIndex: "updated_at",
+            width: 120,
+            sorter: (a, b) => a.updated_at.localeCompare(b.updated_at),
+            render: (t: string) => <span title={t}>{relTime(t)}</span>,
+          },
+        ]}
+      />
       <NewDatasetWizard open={creating} onClose={() => setCreating(false)} />
     </div>
   );

@@ -711,6 +711,12 @@ a {
   color: var(--fg-3);
 }
 
+/* 开关、色块不要被网格拉满一行 */
+.rp-props > .ant-switch,
+.rp-props > .ant-segmented {
+  justify-self: start;
+}
+
 .rp-swatches {
   display: flex;
   gap: 6px;
@@ -994,4 +1000,137 @@ a {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+}
+
+/* 图标按钮（标题旁的收藏、侧栏收起） */
+.rp-icon-btn {
+  border: 0;
+  background: none;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 6px;
+  color: var(--fg-3);
+}
+
+.rp-icon-btn:hover {
+  background: var(--bg-2);
+}
+
+.rp-side-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-2);
+}
+
+.rp-side-title:hover {
+  color: var(--primary);
+}
+
+/* 侧栏收起后留一条窄栏放展开按钮 */
+.rp-side-rail {
+  width: 44px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 14px;
+  background: var(--bg-side);
+  border-right: 1px solid var(--line);
+}
+
+.rp-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 560px;
+}
+
+/* 看板编辑：标题直接在工具栏里改 */
+.rp-title-input {
+  font-size: 18px;
+  font-weight: 650;
+  max-width: 420px;
+  padding-left: 4px;
+}
+
+.rp-title-input:hover,
+.rp-title-input:focus {
+  background: var(--bg-1);
+}
+
+/* 指标编辑器的函数列表：点一下插入 */
+.rp-fn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rp-fn:hover {
+  background: var(--primary-soft);
+}
+
+/* 分析库：左边列表、右边详情 */
+.rp-master {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.rp-master-list {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rp-master-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rp-master-item:hover {
+  background: var(--bg-2);
+}
+
+.rp-master-item[aria-current="true"] {
+  background: var(--primary-soft);
+}
+
+.rp-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 24px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+.rp-meta dt {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.rp-meta dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * 分析库（报表管理员）：企业自己添加的数据库连接；上面是卡片，选中一个看详情和库里的表，
- * 表能展开看字段，「用它建数据集」直接进新建数据集向导的第二步。
+ * 分析库（报表管理员）：左边是企业添加的连接，右边是选中的那个：连接信息、操作、库里的表；
+ * 表能展开看字段，「新建数据集」直接进向导的第二步。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Input, Popconfirm, Result, Spin, Table } from "antd";
+import { App, Button, Empty, Input, Popconfirm, Result, Spin, Table, Tooltip } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -14,14 +14,13 @@ import { ErrorBox, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { api } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
 import { useConnections, useMe, useTables } from "@/lib/hooks";
 import type { ColumnInfo, Connection, TableInfo, TestReport } from "@/lib/types";
 
 const STATUS: Record<Connection["status"], [string, string]> = {
   ok: ["连接正常", "var(--success)"],
-  unreachable: ["连不上", "var(--danger)"],
-  auth_failed: ["账号或密码不对", "var(--danger)"],
+  unreachable: ["无法连接", "var(--danger)"],
+  auth_failed: ["认证失败", "var(--danger)"],
 };
 
 function Status({ c }: { c: Connection }) {
@@ -86,13 +85,13 @@ function ConnectionsPage() {
   const { data: tables, isLoading: loadingTables, error: tablesError } = useTables(cur?.conn_uuid);
 
   if (meLoading) return <Spin style={{ margin: 40 }} />;
-  if (!me?.manager) return <Result status="403" title="分析库只有报表管理员能管理" subTitle="要用数据，去「数据集」里看有哪些、该申请什么" />;
+  if (!me?.manager) return <Result status="403" title="仅报表管理员可访问" />;
 
   const test = async (c: Connection) => {
     setTesting(true);
     try {
       const r = await api.post<TestReport>(`/connections/${c.conn_uuid}/test`);
-      if (r.ok) message.success(`连上了 · ${r.version} · 能读 ${r.tables ?? 0} 张表${r.writable ? "（账号能写数据，建议换只读账号）" : ""}`);
+      if (r.ok) message.success(`连接成功 · ${r.version}`);
       else message.error(r.message);
       await qc.invalidateQueries({ queryKey: ["connections"] });
       await qc.invalidateQueries({ queryKey: ["tables", c.conn_uuid] });
@@ -107,7 +106,7 @@ function ConnectionsPage() {
     try {
       await api.delete(`/connections/${c.conn_uuid}`);
       await qc.invalidateQueries({ queryKey: ["connections"] });
-      message.success(`已删掉 ${c.name}`);
+      message.success("已删除");
     } catch (e) {
       message.error(errorText(e));
     }
@@ -116,10 +115,7 @@ function ConnectionsPage() {
   return (
     <div className="rp-page">
       <div className="rp-page-head">
-        <div className="rp-grow">
-          <h1>分析库</h1>
-          <div className="sub">图表从这里的库取数。按类型添加（PostgreSQL、Doris……）；报表平台只读：只发查询，不建表、不改数据。</div>
-        </div>
+        <h1 className="rp-grow">分析库</h1>
         <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
           添加分析库
         </Button>
@@ -128,81 +124,86 @@ function ConnectionsPage() {
       {isLoading ? (
         <Spin />
       ) : conns.length === 0 ? (
-        <div className="rp-panel" style={{ padding: 40 }}>
-          <Empty description="还没有分析库：添加一个，就能用它的表建数据集" />
+        <div className="rp-panel" style={{ padding: 48 }}>
+          <Empty description="还没有分析库">
+            <Button type="primary" onClick={() => setEditing("new")}>
+              添加分析库
+            </Button>
+          </Empty>
         </div>
       ) : (
-        <>
-          <div className="rp-conn-cards">
+        <div className="rp-master">
+          <nav className="rp-panel rp-master-list" aria-label="分析库">
             {conns.map((c) => (
-              <div key={c.conn_uuid} className="rp-panel rp-conn-card" aria-current={c.conn_uuid === sel} onClick={() => setSel(c.conn_uuid)}>
-                <div className="rp-row">
-                  <KindBadge kind={c.kind} />
-                  <div className="rp-grow">
-                    <b>{c.name}</b>
-                    <div className="rp-xs rp-muted">{c.server_version ?? c.kind_text}</div>
-                  </div>
-                  <Status c={c} />
-                </div>
-                <div className="rp-xs rp-mono rp-muted">
-                  {c.host}:{c.port} / {c.database}
-                  {c.schema && <> · {c.schema}</>}
-                </div>
-                <div className="rp-xs rp-muted">
-                  账号 <span className="rp-mono">{c.account}</span> ·{" "}
-                  {c.writable == null ? "" : c.writable ? <span className="rp-warn-text">能写数据</span> : <span className="rp-ok">只读</span>}
-                  {c.writable != null && " · "}
-                  {c.datasets ?? 0} 个数据集
-                </div>
-              </div>
+              <button
+                key={c.conn_uuid}
+                type="button"
+                className="rp-master-item"
+                aria-current={c.conn_uuid === sel}
+                onClick={() => setSel(c.conn_uuid)}
+              >
+                <KindBadge kind={c.kind} size={28} />
+                <span className="rp-grow" style={{ minWidth: 0 }}>
+                  <b className="rp-ellipsis" style={{ display: "block" }}>{c.name}</b>
+                  <span className="rp-xs rp-muted">{c.datasets ?? 0} 个数据集</span>
+                </span>
+                <span className="rp-dot" style={{ background: STATUS[c.status][1] }} title={STATUS[c.status][0]} />
+              </button>
             ))}
-          </div>
+          </nav>
           {cur && (
-            <>
-              <div className="rp-panel rp-row" style={{ padding: 16, marginBottom: 18, alignItems: "flex-start" }}>
-                <KindBadge kind={cur.kind} />
-                <div className="rp-grow">
-                  <div className="rp-row">
-                    <b>{cur.name}</b>
-                    <Status c={cur} />
+            <section style={{ minWidth: 0 }}>
+              <div className="rp-panel" style={{ padding: 16, marginBottom: 16 }}>
+                <div className="rp-row" style={{ alignItems: "flex-start" }}>
+                  <div className="rp-grow" style={{ minWidth: 0 }}>
+                    <div className="rp-row">
+                      <b style={{ fontSize: 16 }}>{cur.name}</b>
+                      <Status c={cur} />
+                    </div>
+                    {cur.description && <div className="rp-sm rp-muted" style={{ marginTop: 2 }}>{cur.description}</div>}
                   </div>
-                  <div className="rp-xs rp-muted" style={{ marginTop: 4, lineHeight: 1.8 }}>
-                    {cur.kind_text} · <span className="rp-mono">{cur.host}:{cur.port}</span> · 库 <span className="rp-mono">{cur.database}</span>
-                    {cur.schema && (
-                      <>
-                        {" "}
-                        · Schema <span className="rp-mono">{cur.schema}</span>
-                      </>
-                    )}{" "}
-                    · 账号 <span className="rp-mono">{cur.account}</span> · 查询超时 {cur.timeout_s} 秒 · 同时查询最多 {cur.max_concurrent} 条
-                    {cur.checked_at && <> · {timeAgo(cur.checked_at)} 检查</>}
-                  </div>
-                  {cur.status !== "ok" && cur.status_reason && <div className="rp-xs rp-warn-text">{cur.status_reason}</div>}
-                  {cur.description && <div className="rp-xs rp-muted">{cur.description}</div>}
+                  <Button icon={<Icon name="refresh" size={13} />} loading={testing} onClick={() => test(cur)}>
+                    测试连接
+                  </Button>
+                  <Button icon={<Icon name="pencil" size={13} />} onClick={() => setEditing(cur)}>
+                    编辑
+                  </Button>
+                  <Popconfirm
+                    title={`删除「${cur.name}」？`}
+                    description={cur.datasets ? "有数据集在使用，需先删除这些数据集" : undefined}
+                    okText="删除"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => remove(cur)}
+                  >
+                    <Button type="text" danger icon={<Icon name="trash" size={15} />} aria-label="删除" />
+                  </Popconfirm>
                 </div>
-                <Button icon={<Icon name="refresh" size={13} />} loading={testing} onClick={() => test(cur)}>
-                  测试连接
-                </Button>
-                <Button icon={<Icon name="pencil" size={13} />} onClick={() => setEditing(cur)}>
-                  编辑
-                </Button>
-                <Popconfirm
-                  title={`删掉分析库「${cur.name}」？`}
-                  description="有数据集在用的库删不了：先删掉或换掉这些数据集。"
-                  okText="删掉"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => remove(cur)}
-                >
-                  <Button type="text" danger icon={<Icon name="trash" size={15} />} aria-label="删掉" />
-                </Popconfirm>
+                {cur.status !== "ok" && cur.status_reason && (
+                  <div className="rp-xs rp-warn-text" style={{ marginTop: 6 }}>{cur.status_reason}</div>
+                )}
+                <dl className="rp-meta">
+                  <div><dt>类型</dt><dd>{cur.server_version ?? cur.kind_text}</dd></div>
+                  <div><dt>地址</dt><dd className="rp-mono">{cur.host}:{cur.port}</dd></div>
+                  <div><dt>数据库</dt><dd className="rp-mono">{cur.database}{cur.schema && ` / ${cur.schema}`}</dd></div>
+                  <div>
+                    <dt>账号</dt>
+                    <dd>
+                      <span className="rp-mono">{cur.account}</span>
+                      {cur.writable && (
+                        <Tooltip title="该账号有写权限，建议使用只读账号">
+                          <span className="rp-pill" data-tone="warn" style={{ marginLeft: 6 }}>可写</span>
+                        </Tooltip>
+                      )}
+                    </dd>
+                  </div>
+                  <div><dt>查询超时</dt><dd>{cur.timeout_s} 秒</dd></div>
+                  <div><dt>并发上限</dt><dd>{cur.max_concurrent}</dd></div>
+                </dl>
               </div>
               <div className="rp-row" style={{ marginBottom: 10 }}>
                 <b>表</b>
-                <span className="rp-xs rp-muted rp-grow">
-                  {tables ? `${tables.length} 张` : ""}
-                  {cur.schema ? `，只列 Schema「${cur.schema}」里的` : ""}
-                </span>
-                <Input allowClear placeholder="搜表名、注释" style={{ width: 240 }} value={q} onChange={(e) => setQ(e.target.value)} />
+                <span className="rp-xs rp-muted rp-grow">{tables ? tables.length : ""}</span>
+                <Input allowClear prefix={<Icon name="search" size={13} />} placeholder="搜索表" style={{ width: 240 }} value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
               <ErrorBox error={tablesError} />
               <Table<TableInfo>
@@ -212,9 +213,9 @@ function ConnectionsPage() {
                 dataSource={(tables ?? []).filter((t) => !q || t.name.includes(q) || t.comment.includes(q))}
                 expandable={{ expandedRowRender: (t) => <Columns conn={cur.conn_uuid} table={t.name} /> }}
                 columns={[
-                  { title: "表", dataIndex: "name", render: (v: string) => <span className="rp-mono">{v}</span> },
-                  { title: "表注释", dataIndex: "comment" },
-                  { title: "行数（估算）", dataIndex: "rows", width: 120, render: (v: number | null) => (v == null ? "—" : v.toLocaleString()) },
+                  { title: "表名", dataIndex: "name", render: (v: string) => <span className="rp-mono">{v}</span> },
+                  { title: "注释", dataIndex: "comment" },
+                  { title: "行数", dataIndex: "rows", width: 100, align: "right", render: (v: number | null) => (v == null ? "—" : v.toLocaleString()) },
                   {
                     title: "数据集",
                     render: (_, t) => (
@@ -228,19 +229,18 @@ function ConnectionsPage() {
                     ),
                   },
                   {
-                    title: "",
-                    width: 140,
+                    width: 120,
                     render: (_, t) => (
-                      <Button size="small" onClick={() => setNewDs(t.name)}>
-                        用它建数据集
+                      <Button size="small" type="link" onClick={() => setNewDs(t.name)}>
+                        新建数据集
                       </Button>
                     ),
                   },
                 ]}
               />
-            </>
+            </section>
           )}
-        </>
+        </div>
       )}
       <ConnectionModal
         open={editing !== null}

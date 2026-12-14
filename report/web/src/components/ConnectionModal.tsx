@@ -65,14 +65,14 @@ export function KindBadge({ kind, size = 34 }: { kind: string; size?: number }) 
 }
 
 function ReportBox({ report, account }: { report: TestReport; account: string }) {
-  if (!report.ok) return <Alert type="error" showIcon message="连不上" description={report.message} />;
+  if (!report.ok) return <Alert type="error" showIcon message="连接失败" description={report.message} />;
   const head = (
     <>
-      <b>连上了</b> · {report.version} · 能读 {report.tables ?? 0} 张表
+      <b>连接成功</b> · {report.version} · {report.tables ?? 0} 张表
     </>
   );
   return report.writable ? (
-    <Alert type="warning" showIcon message={head} description={`账号「${account}」能写数据。报表平台只发查询，但还是建议换成只读账号。`} />
+    <Alert type="warning" showIcon message={head} description={`账号「${account}」有写权限，建议使用只读账号`} />
   ) : (
     <Alert type="success" showIcon message={head} />
   );
@@ -153,7 +153,7 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
         ? await api.put<{ connection: Connection; report: TestReport | null }>(`/connections/${conn.conn_uuid}`, body())
         : await api.post<{ connection: Connection; report: TestReport }>("/connections", body());
       await qc.invalidateQueries({ queryKey: ["connections"] });
-      message.success(conn ? "已保存" : "已添加：现在可以用它的表建数据集");
+      message.success(conn ? "已保存" : "已添加");
       onSaved(out.connection);
       onClose();
     } catch (e) {
@@ -176,7 +176,7 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
 
   return (
     <Modal
-      title={picking ? "添加分析库 · 选类型" : `${conn ? "编辑" : "添加"}分析库 · ${kind?.name ?? f.kind}`}
+      title={picking ? "选择数据库类型" : `${conn ? "编辑" : "添加"}分析库 · ${kind?.name ?? f.kind}`}
       open={open}
       onCancel={onClose}
       width={720}
@@ -211,30 +211,25 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
               }}
             >
               <KindBadge kind={k.kind} />
-              <span className="rp-grow">
-                <b>{k.name}</b>
-                <div className="rp-xs rp-muted">{k.note}</div>
-              </span>
+              <b className="rp-grow">{k.name}</b>
+              {!k.enabled && <span className="rp-pill">即将支持</span>}
             </button>
           ))}
         </div>
       ) : (
         <>
-          <div className="rp-row rp-sm" style={{ marginBottom: 12 }}>
-            <KindBadge kind={f.kind} size={30} />
-            <span className="rp-muted rp-grow">{kind?.note}</span>
-            {!conn && (
+          {!conn && (
+            <div className="rp-row rp-sm" style={{ marginBottom: 12, justifyContent: "flex-end" }}>
               <Button type="link" size="small" onClick={() => setPicking(true)}>
-                换类型
+                更换类型
               </Button>
-            )}
-          </div>
+            </div>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "100px 1fr", gap: 12, alignItems: "start" }}>
             {row("名称", <Input value={f.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} placeholder="如 经营分析库" />)}
             {row(
               f.kind === "doris" ? "FE 地址" : "地址",
               <Input value={f.host} onChange={(e) => set({ host: e.target.value })} placeholder="域名或 IP" />,
-              "平台自己的网络（集群服务、节点、本机、云平台内部地址）会被拒绝",
             )}
             {row(
               f.kind === "doris" ? "查询端口" : "端口",
@@ -242,7 +237,7 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
             )}
             {row("数据库", <Input value={f.database} onChange={(e) => set({ database: e.target.value })} />)}
             {f.kind === "postgresql" &&
-              row("Schema", <Input value={f.schema} onChange={(e) => set({ schema: e.target.value })} placeholder="不填用 public" />)}
+              row("Schema", <Input value={f.schema} onChange={(e) => set({ schema: e.target.value })} placeholder="public" />)}
             {f.kind === "postgresql" &&
               row(
                 "加密传输",
@@ -263,21 +258,19 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
                 value={f.password}
                 onChange={(e) => set({ password: e.target.value })}
                 autoComplete="new-password"
-                placeholder={conn ? "不改就不填" : ""}
+                placeholder={conn ? "不修改请留空" : ""}
               />,
-              "密码经密钥管理加密保存，保存后不再显示。",
             )}
-            {row("说明", <Input value={f.description} maxLength={500} onChange={(e) => set({ description: e.target.value })} placeholder="放的是什么数据，给其他管理员看" />)}
+            {row("描述", <Input value={f.description} maxLength={500} onChange={(e) => set({ description: e.target.value })} placeholder="可选" />)}
             {row(
-              "取数限制",
+              "查询超时",
               <span className="rp-row rp-sm">
-                查询超时
-                <InputNumber min={1} value={f.timeout_s} onChange={(v) => set({ timeout_s: v })} placeholder="默认" style={{ width: 90 }} />秒
-                <span style={{ width: 12 }} />
-                同时查询最多
-                <InputNumber min={1} value={f.max_concurrent} onChange={(v) => set({ max_concurrent: v })} placeholder="默认" style={{ width: 90 }} />条
+                <InputNumber min={1} value={f.timeout_s} onChange={(v) => set({ timeout_s: v })} placeholder="默认" style={{ width: 100 }} />秒
               </span>,
-              "保护这个库：连的是业务库时设小一点；最好连只读副本。超过平台上限按上限算。",
+            )}
+            {row(
+              "并发上限",
+              <InputNumber min={1} value={f.max_concurrent} onChange={(v) => set({ max_concurrent: v })} placeholder="默认" style={{ width: 100 }} />,
             )}
           </div>
           {report && (

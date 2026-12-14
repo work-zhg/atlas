@@ -20,7 +20,7 @@ export function MetricFormats({
   props: Record<string, MetricProps>;
   onChange: (next: Record<string, MetricProps>) => void;
 }) {
-  if (!metrics.length) return <div className="rp-xs rp-muted">放了指标以后在这里调格式</div>;
+  if (!metrics.length) return null;
   return (
     <Collapse
       size="small"

@@ -5,7 +5,7 @@
  * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
  */
 import { useQuery } from "@tanstack/react-query";
-import { App, Alert, Button, Empty, Input, Modal, Popconfirm, Radio, Select, Spin, Switch, Table } from "antd";
+import { App, Alert, Button, Empty, Input, Modal, Popconfirm, Radio, Select, Spin, Switch, Table, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -23,6 +23,15 @@ type OnChange = (d: Dataset) => void;
 const KIND_TEXT: Record<FieldKind, string> = { time: "时间", dimension: "维度", number: "数值" };
 
 // ── 字段
+
+/** 库里的类型写短一点：character varying(16) → varchar(16) */
+function shortType(t: string): string {
+  return t
+    .replace("character varying", "varchar")
+    .replace("timestamp without time zone", "timestamp")
+    .replace("timestamp with time zone", "timestamptz")
+    .replace("double precision", "double");
+}
 
 interface FieldDraft {
   fields: DatasetField[];
@@ -75,7 +84,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const column = async (col: string, act: "accept" | "ignore") => {
     try {
       onChange(await api.post<Dataset>(`/datasets/${ds.dataset_uuid}/columns/${encodeURIComponent(col)}/${act}`, { version: ds.version }));
-      message.success(act === "accept" ? `已加入 ${col}` : `已忽略 ${col}：以后不再提示`);
+      message.success(act === "accept" ? `已加入 ${col}` : `已忽略 ${col}`);
     } catch (e) {
       message.error(errorText(e));
     }
@@ -85,19 +94,6 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   return (
     <>
-      <div className="rp-row rp-xs rp-muted" style={{ marginBottom: 10, gap: 14 }}>
-        <span className="rp-row" style={{ gap: 4 }}>
-          <FieldType kind="time" /> 时间：看板时间筛选、趋势横轴
-        </span>
-        <span className="rp-row" style={{ gap: 4 }}>
-          <FieldType kind="dimension" /> 维度：分组、筛选
-        </span>
-        <span className="rp-row" style={{ gap: 4 }}>
-          <FieldType kind="number" /> 数值：只能经指标聚合
-        </span>
-        <span className="rp-grow" />
-        <span>显示名默认取表的字段注释</span>
-      </div>
       <Table<DatasetField>
         size="middle"
         rowKey="code"
@@ -136,10 +132,14 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                 </span>
               ),
           },
-          { title: "库里的类型", width: 110, render: (_, f) => <span className="rp-mono rp-xs">{f.missing ? "—" : f.db_type}</span> },
           {
-            title: "字段注释",
-            render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "库里已经没有了" : comments[f.code] || ""}</span>,
+            title: "库中类型",
+            width: 130,
+            render: (_, f) => <span className="rp-mono rp-xs rp-nw">{f.missing ? "—" : shortType(f.db_type)}</span>,
+          },
+          {
+            title: "注释",
+            render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "已不存在" : comments[f.code] || ""}</span>,
           },
           {
             title: "排序依据",
@@ -162,13 +162,13 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
               ) : null,
           },
           {
-            title: "",
-            width: 250,
+            title: "设置",
+            width: 230,
             render: (_, f) => {
               if (f.missing)
                 return editable ? (
                   <Button size="small" danger onClick={() => setDropping(f.code)}>
-                    删掉字段…
+                    删除字段
                   </Button>
                 ) : null;
               if (f.kind === "time")
@@ -179,7 +179,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                       disabled={!editable}
                       onChange={() => setDraft((d) => ({ ...d, time_field: f.code, time_grain: d.time_grain ?? "month" }))}
                     >
-                      <span className="rp-xs">看板时间筛选用它</span>
+                      <span className="rp-xs">时间筛选字段</span>
                     </Radio>
                     {draft.time_field === f.code && (
                       <Select
@@ -196,35 +196,33 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                   </span>
                 );
               return (
-                <span className="rp-row" style={{ gap: 6 }}>
+                <Tooltip title={f.hidden ? "已隐藏：出图时不可选" : "出图时可选"}>
                   <Switch size="small" disabled={!editable} checked={!f.hidden} onChange={(v) => setField(f.code, { hidden: !v })} />
-                  <span className="rp-xs rp-muted">{f.hidden ? "隐藏" : "显示"}</span>
-                </span>
+                </Tooltip>
               );
             },
           },
         ]}
       />
       {draft.time_field == null && draft.fields.some((f) => f.kind === "time") && (
-        <Alert style={{ marginTop: 10 }} type="info" showIcon message="还没选看板时间筛选用哪个时间字段：看板的时间筛选对这个数据集不起作用。" />
+        <Alert style={{ marginTop: 10 }} type="info" showIcon message="未设置时间筛选字段，看板的时间筛选不会作用于此数据集" />
       )}
       {ds.schema.added.length > 0 && (
         <div className="rp-panel" style={{ marginTop: 14, padding: 12 }}>
           <div className="rp-sm" style={{ marginBottom: 8 }}>
-            <b>库里新出现的列</b>
-            <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>加入后按库里的类型和注释预填；忽略后不再提示</span>
+            <b>新增的列</b>
           </div>
           {ds.schema.added.map((col) => {
             const c = ds.schema.snapshot.find((x) => x.name === col);
             return (
               <div key={col} className="rp-row" style={{ padding: "4px 0" }}>
                 <span className="rp-mono rp-sm" style={{ width: 160 }}>{col}</span>
-                <span className="rp-mono rp-xs rp-muted" style={{ width: 110 }}>{c?.db_type}</span>
+                <span className="rp-mono rp-xs rp-muted" style={{ width: 110 }}>{c ? shortType(c.db_type) : ""}</span>
                 <span className="rp-xs rp-muted rp-grow">{c?.comment}</span>
                 {manager && (
                   <>
                     <Button size="small" onClick={() => column(col, "accept")}>
-                      加入数据集
+                      加入
                     </Button>
                     <Button size="small" type="text" onClick={() => column(col, "ignore")}>
                       忽略
@@ -265,7 +263,7 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
     setBusy(true);
     try {
       onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
-      message.success(`已删掉字段 ${field?.label ?? code}`);
+      message.success("已删除");
       onClose();
     } catch (e) {
       message.error(errorText(e));
@@ -275,11 +273,11 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
   };
   return (
     <Modal
-      title={`删掉字段「${field?.label ?? code}」`}
+      title={`删除字段「${field?.label ?? code}」？`}
       open={!!code}
       onCancel={onClose}
       onOk={drop}
-      okText="删掉字段"
+      okText="删除"
       okButtonProps={{ danger: true, loading: busy, disabled: isLoading }}
       destroyOnHidden
     >
@@ -288,15 +286,12 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
       ) : (
         <>
           <p className="rp-sm">
-            分析库里已经没有 <span className="rp-mono">{code}</span>。恢复不了就删掉它：
-          </p>
-          <p className="rp-sm">
-            <b>连带删的指标（{data.metrics.length}）</b>：{data.metrics.length ? data.metrics.map((m) => m.name).join("、") : "没有"}
+            <b>同时删除的指标</b>：{data.metrics.length ? data.metrics.map((m) => m.name).join("、") : "无"}
           </p>
           <div className="rp-sm">
-            <b>受影响的图（{data.charts.length}）</b>
+            <b>受影响的图表</b>
             {data.charts.length === 0 ? (
-              "：没有"
+              "：无"
             ) : (
               <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
                 {data.charts.map((c) => (
@@ -308,7 +303,7 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
             )}
           </div>
           {data.charts.length > 0 && (
-            <Alert type="warning" showIcon message="图不会自动改：会一直显示「字段已变」，由图的主人改掉。" />
+            <Alert type="warning" showIcon message="受影响的图表需要由负责人调整" />
           )}
         </>
       )}
@@ -324,7 +319,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
   const remove = async (m: DatasetMetric) => {
     try {
       onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
-      message.success(`已删掉指标 ${m.name}`);
+      message.success("已删除");
     } catch (e) {
       message.error(errorText(e));
     }
@@ -332,7 +327,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
   return (
     <>
       <div className="rp-row" style={{ marginBottom: 10 }}>
-        <span className="rp-xs rp-muted rp-grow">指标 = 名称 + 数据类型 + 表达式。改了口径，用到它的图下次取数就按新的算。</span>
+        <span className="rp-grow" />
         {manager && (
           <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
             新建指标
@@ -341,7 +336,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
       </div>
       {ds.metrics.length === 0 ? (
         <div className="rp-panel" style={{ padding: 30 }}>
-          <Empty description="还没有指标：图表的数值都来自指标" />
+          <Empty description="还没有指标" />
         </div>
       ) : (
         <Table<DatasetMetric>
@@ -382,7 +377,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
                 </>
               ),
             },
-            { title: "说明", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
+            { title: "描述", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
             {
               title: "",
               width: 120,
@@ -390,17 +385,17 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
                 manager ? (
                   <span className="rp-row" style={{ gap: 0 }}>
                     <Button size="small" type="link" onClick={() => setEditing(m)}>
-                      改
+                      编辑
                     </Button>
                     <Popconfirm
-                      title={`删掉指标「${m.name}」？`}
-                      description="用到它的图会显示「用到的指标已删除」，由图的主人改。"
-                      okText="删掉"
+                      title={`删除「${m.name}」？`}
+                      description="使用该指标的图表将无法显示"
+                      okText="删除"
                       okButtonProps={{ danger: true }}
                       onConfirm={() => remove(m)}
                     >
                       <Button size="small" type="link" danger>
-                        删
+                        删除
                       </Button>
                     </Popconfirm>
                   </span>
@@ -461,7 +456,7 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
   return (
     <>
       <div className="rp-row" style={{ marginBottom: 10 }}>
-        <span className="rp-xs rp-muted rp-grow">前 50 行明细（不聚合）{ds.time_field ? "，按时间倒序" : ""}；隐藏的字段也列出来。</span>
+        <span className="rp-xs rp-muted rp-grow">前 50 行</span>
         <Button size="small" icon={<Icon name="refresh" size={13} />} loading={isFetching} onClick={() => refetch()}>
           刷新
         </Button>
@@ -488,66 +483,58 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
   );
 }
 
-// ── 谁能看
+// ── 权限
+
+/** 用户中心的数据权限页（和报表在同一个网关下） */
+const UC_DATA_PERM = "/uc-ui/perm/data";
 
 export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boolean; onChange: OnChange }) {
   const { message, modal } = App.useApp();
   const switchTo = (v: "public" | "private") =>
     modal.confirm({
-      title: v === "public" ? "改成公开？" : "改成私有？",
-      content:
-        v === "public"
-          ? "企业里所有人都能看这个数据集的数据；用户中心里的登记和授权会一起删掉。"
-          : "只有在用户中心被授权的人能看数据：会在用户中心登记成「报表数据集」，你是所有者。已发布看板上用到它的图，对没授权的人显示「没有查看权限」。",
-      okText: v === "public" ? "改成公开" : "改成私有",
+      title: v === "public" ? "设为公开？" : "设为私有？",
+      content: v === "public" ? "所有人都将可以查看数据，现有授权会被清除。" : "只有被授权的人可以查看数据。",
+      okText: "确定",
       onOk: async () => {
         try {
           onChange(await api.put<Dataset>(`/datasets/${ds.dataset_uuid}/visibility`, { visibility: v, version: ds.version }));
-          message.success(v === "public" ? "已改成公开" : "已改成私有：去用户中心授权给要看的人");
+          message.success(v === "public" ? "已设为公开" : "已设为私有");
         } catch (e) {
           message.error(errorText(e));
         }
       },
     });
   return (
-    <div style={{ maxWidth: 760 }}>
+    <div style={{ maxWidth: 640 }}>
+      {!ds.readable && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`你没有查看权限${ds.owner_name ? `，可联系 ${ds.owner_name} 授权` : ""}`}
+        />
+      )}
       <Radio.Group
         value={ds.visibility}
         disabled={!manager}
         onChange={(e) => switchTo(e.target.value)}
-        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        style={{ display: "flex", flexDirection: "column", gap: 14 }}
       >
         <Radio value="public">
           <b>公开</b>
-          <div className="rp-xs rp-muted">企业里所有人都能看数据</div>
+          <div className="rp-xs rp-muted">所有人可查看数据</div>
         </Radio>
         <Radio value="private">
           <b>私有</b>
-          <div className="rp-xs rp-muted">在用户中心授权给谁，谁能看数据；报表管理员也一样要授权</div>
+          <div className="rp-xs rp-muted">仅被授权的人可查看数据</div>
         </Radio>
       </Radio.Group>
-      <div className="rp-panel" style={{ padding: 14, marginTop: 18 }}>
-        <dl className="rp-kv">
-          <dt>我能不能看</dt>
-          <dd>
-            {ds.readable ? (
-              <span className="rp-ok">能看数据</span>
-            ) : (
-              <span className="rp-warn-text">
-                <Icon name="lock" size={12} /> 看不了数据：找{ds.owner_name ?? "数据集负责人"}或企业管理员在用户中心授权
-              </span>
-            )}
-          </dd>
-          {ds.visibility === "private" && (
-            <>
-              <dt>在哪授权</dt>
-              <dd>用户中心 → 数据权限 → 数据类型「报表数据集」→「{ds.name}」</dd>
-            </>
-          )}
-          <dt>谁能改</dt>
-          <dd>报表管理员（用户中心角色）建、改数据集；看数据按上面的规则，和能不能改无关</dd>
-        </dl>
-      </div>
+      {ds.visibility === "private" && manager && (
+        <a href={UC_DATA_PERM} target="_blank" rel="noreferrer" className="rp-row rp-sm" style={{ marginTop: 18, gap: 4 }}>
+          在用户中心管理授权
+          <Icon name="right" size={13} />
+        </a>
+      )}
     </div>
   );
 }
@@ -560,7 +547,7 @@ export function UsageTab({ ds }: { ds: Dataset }) {
   if (!data.length)
     return (
       <div className="rp-panel" style={{ padding: 30 }}>
-        <Empty description="还没有图用到这个数据集" />
+        <Empty description="暂无图表使用" />
       </div>
     );
   return (
@@ -576,7 +563,7 @@ export function UsageTab({ ds }: { ds: Dataset }) {
           render: (_, u) =>
             u.dashboard_uuid ? <Link href={`/dashboards/${u.dashboard_uuid}`}>{u.dashboard_name}</Link> : <span className="rp-muted">{u.dashboard_name}</span>,
         },
-        { title: "主人", dataIndex: "owner_name", width: 120 },
+        { title: "负责人", dataIndex: "owner_name", width: 120 },
         {
           title: "状态",
           width: 90,

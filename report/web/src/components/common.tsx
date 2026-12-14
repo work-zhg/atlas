@@ -63,16 +63,16 @@ const FAILURE_ICON: Record<string, IconName> = {
 };
 
 const FAILURE_TITLE: Record<string, string> = {
-  NO_PERMISSION: "没有查看权限",
-  FIELD_CHANGED: "字段已变",
-  METRIC_DELETED: "用到的指标已删除",
-  METRIC_BROKEN: "指标算不出来",
-  DATASET_DELETED: "用到的数据集已删除",
+  NO_PERMISSION: "无查看权限",
+  FIELD_CHANGED: "字段已变更",
+  METRIC_DELETED: "指标已删除",
+  METRIC_BROKEN: "指标无法计算",
+  DATASET_DELETED: "数据集已删除",
   CONNECTION_DELETED: "分析库已删除",
-  TIMEOUT: "数据太多",
-  UNREACHABLE: "数据暂时取不到",
+  TIMEOUT: "查询超时",
+  UNREACHABLE: "数据源连接失败",
   BUSY: "排队中",
-  BAD_QUERY: "这张图还没配好",
+  BAD_QUERY: "图表未配置完整",
 };
 
 /** 每张图各自说明为什么取不到数；看板其他部分照常 */

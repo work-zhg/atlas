@@ -121,8 +121,9 @@ export function ChartCard({
               </span>
             </Tooltip>
           )}
-          {out?.ok && out.result?.truncated && (
-            <Tooltip title={`数据太多，只用了前 ${out.result.limit} 行；加个筛选再看`}>
+          {/* 排了序、取的就是作者自己定的条数 = 前 N 名，不算截断 */}
+          {out?.ok && out.result?.truncated && !(chart.query.sort && out.result.limit === chart.query.limit) && (
+            <Tooltip title={`仅显示前 ${out.result.limit} 行`}>
               <span className="rp-skip">
                 <Icon name="warn" size={13} />
               </span>

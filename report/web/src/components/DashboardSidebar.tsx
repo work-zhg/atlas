@@ -1,8 +1,8 @@
 "use client";
 
-/** 看板的左侧栏：新建看板、搜索、收藏、按分组列（分组只是归类，不管权限）；草稿只列自己的。 */
+/** 看板里的左侧栏：快速切换看板（收藏在前，其余按分组），可以收起；新建看板的弹窗也在这里。 */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Form, Input, Modal } from "antd";
+import { App, AutoComplete, Form, Input, Modal, Tooltip } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -14,11 +14,10 @@ import type { Dashboard, DashboardBrief } from "@/lib/types";
 import { errorText } from "./common";
 import { Icon } from "./Icon";
 
-export function DashboardSidebar() {
+export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
   const { data = [] } = useDashboards();
   const params = useParams<{ id?: string }>();
   const [q, setQ] = useState("");
-  const [creating, setCreating] = useState(false);
   const shown = data.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()));
   const groups = useMemo(() => {
     const m = new Map<string, DashboardBrief[]>();
@@ -33,6 +32,7 @@ export function DashboardSidebar() {
     <Link
       key={key}
       href={`/dashboards/${d.dashboard_uuid}`}
+      prefetch={false}
       className="rp-side-item"
       aria-current={params?.id === d.dashboard_uuid ? "page" : undefined}
     >
@@ -44,24 +44,22 @@ export function DashboardSidebar() {
   return (
     <aside className="rp-side" aria-label="看板">
       <div className="rp-side-head">
-        <Button block icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-          新建看板
-        </Button>
-        <Input
-          allowClear
-          prefix={<Icon name="search" size={14} />}
-          placeholder="搜索看板"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <div className="rp-row" style={{ justifyContent: "space-between" }}>
+          <Link href="/dashboards" prefetch={false} className="rp-side-title">
+            全部看板
+          </Link>
+          <Tooltip title="收起">
+            <button type="button" className="rp-icon-btn" onClick={onCollapse} aria-label="收起侧栏">
+              <Icon name="panelLeft" size={16} />
+            </button>
+          </Tooltip>
+        </div>
+        <Input allowClear size="small" prefix={<Icon name="search" size={13} />} placeholder="搜索" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <nav className="rp-side-list">
         {starred.length > 0 && (
           <>
-            <div className="rp-side-group">
-              <Icon name="star" size={12} />
-              收藏
-            </div>
+            <div className="rp-side-group">收藏</div>
             {starred.map((d) => item(d, `s-${d.dashboard_uuid}`))}
           </>
         )}
@@ -71,19 +69,19 @@ export function DashboardSidebar() {
             {list.map((d) => item(d, d.dashboard_uuid))}
           </div>
         ))}
-        {data.length === 0 && <div className="rp-sm rp-muted" style={{ padding: 12 }}>还没有看板</div>}
       </nav>
-      <NewDashboardModal open={creating} onClose={() => setCreating(false)} />
     </aside>
   );
 }
 
 export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [form] = Form.useForm<{ name: string; group?: string; description?: string }>();
+  const { data = [] } = useDashboards();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  const groups = [...new Set(data.map((d) => d.group).filter((g): g is string => !!g))];
   const submit = async () => {
     const v = await form.validateFields();
     setSaving(true);
@@ -100,19 +98,21 @@ export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: (
     }
   };
   return (
-    <Modal title="新建看板" open={open} onCancel={onClose} onOk={submit} okText="建好去排版" confirmLoading={saving} destroyOnHidden>
-      <p className="rp-sm rp-muted" style={{ marginTop: 0 }}>
-        新建的看板是草稿，只有你看得到；排好以后发布，企业里所有人都能打开。
-      </p>
-      <Form form={form} layout="vertical" requiredMark={false}>
-        <Form.Item name="name" label="名称" rules={[{ required: true, message: "要有名称" }]}>
-          <Input maxLength={100} placeholder="如：销售经营看板" />
+    <Modal title="新建看板" open={open} onCancel={onClose} onOk={submit} okText="创建" confirmLoading={saving} destroyOnHidden>
+      <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 12 }}>
+        <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
+          <Input maxLength={100} autoFocus />
         </Form.Item>
-        <Form.Item name="group" label="分组" extra="只是归类（销售、生产……），不管权限">
-          <Input maxLength={50} placeholder="可不填" />
+        <Form.Item name="group" label="分组">
+          <AutoComplete
+            options={groups.map((g) => ({ value: g }))}
+            placeholder="可选"
+            maxLength={50}
+            filterOption={(input, o) => String(o?.value ?? "").includes(input)}
+          />
         </Form.Item>
-        <Form.Item name="description" label="说明">
-          <Input.TextArea maxLength={500} rows={2} placeholder="给看的人一句话：这个看板看什么" />
+        <Form.Item name="description" label="描述">
+          <Input.TextArea maxLength={500} rows={2} placeholder="可选" />
         </Form.Item>
       </Form>
     </Modal>

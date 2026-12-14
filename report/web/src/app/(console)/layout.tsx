@@ -24,19 +24,13 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
     return (
       <Result
         status="403"
-        title="你还没有开通报表平台"
-        subTitle={
-          <>
-            {errorText(error)}
-            <br />
-            请企业管理员在用户中心为你开通「报表平台」应用。
-          </>
-        }
-        extra={<a onClick={() => void logout()}>换个账号登录</a>}
+        title="未开通报表平台"
+        subTitle="请联系企业管理员开通"
+        extra={<a onClick={() => void logout()}>切换账号</a>}
       />
     );
   }
-  if (error && !unauth) return <Result status="error" title="打不开报表平台" subTitle={errorText(error)} />;
+  if (error && !unauth) return <Result status="error" title="加载失败" subTitle={errorText(error)} />;
   if (!me) return <Spin style={{ display: "block", marginTop: 120 }} />;
   return <Shell me={me}>{children}</Shell>;
 }

@@ -86,7 +86,7 @@ export function NewDatasetWizard({
         metric_columns: chosen,
       });
       await qc.invalidateQueries({ queryKey: ["datasets"] });
-      message.success(vis === "private" ? "已创建（私有）：去用户中心授权后别人才能看数" : "已创建（公开）");
+      message.success("已创建");
       onClose();
       router.push(`/datasets/${ds.dataset_uuid}`);
     } catch (e) {
@@ -115,22 +115,19 @@ export function NewDatasetWizard({
       <>
         <Button onClick={() => setStep(1)}>上一步</Button>
         <Button type="primary" loading={saving} onClick={create}>
-          创建数据集
+          创建
         </Button>
       </>
     );
 
   return (
     <Modal title="新建数据集" open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
-      <Steps size="small" current={step} items={[{ title: "选一张表" }, { title: "字段和指标" }, { title: "名称和谁能看" }]} style={{ marginBottom: 16 }} />
+      <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "名称和权限" }]} style={{ marginBottom: 16 }} />
       {step === 0 &&
         (conns.length === 0 ? (
-          <Empty description="还没有分析库：数据集是分析库里的一张表，先添加一个分析库" />
+          <Empty description="还没有分析库" />
         ) : (
           <>
-            <div className="rp-sm rp-muted" style={{ marginBottom: 10 }}>
-              一个数据集只对应一张表；需要几张表关联的，先在库里做成宽表。
-            </div>
             <div className="rp-row" style={{ marginBottom: 10 }}>
               <Select
                 style={{ width: 260 }}
@@ -165,7 +162,7 @@ export function NewDatasetWizard({
                         </span>
                         <div className="rp-xs rp-muted">
                           {t.rows != null && <>约 {t.rows.toLocaleString()} 行</>}
-                          {t.datasets.length > 0 && <> · 已有数据集：{t.datasets.join("、")}</>}
+                          {t.datasets.length > 0 && <> · 已建：{t.datasets.join("、")}</>}
                         </div>
                       </div>
                     </div>
@@ -176,9 +173,6 @@ export function NewDatasetWizard({
         ))}
       {step === 1 && (
         <>
-          <div className="rp-sm rp-muted" style={{ marginBottom: 10 }}>
-            按库里的类型和字段注释先填好，建好后还能改。数值字段只能经指标使用，勾上的会建成 <code>SUM(字段)</code> 指标。
-          </div>
           {!cols ? (
             <Spin />
           ) : (
@@ -202,7 +196,7 @@ export function NewDatasetWizard({
                   ),
                 },
                 {
-                  title: "建成指标",
+                  title: "生成求和指标",
                   render: (_: unknown, c: ColumnInfo) =>
                     c.kind === "number" ? (
                       <Checkbox
@@ -219,16 +213,15 @@ export function NewDatasetWizard({
             />
           )}
           {cols && !hasTime && (
-            <Alert style={{ marginTop: 10 }} type="warning" showIcon message="这张表没有日期字段：看板的时间筛选对它不起作用。" />
+            <Alert style={{ marginTop: 10 }} type="warning" showIcon message="没有日期字段，时间筛选不会生效" />
           )}
           {cols && hasTime && (
             <div className="rp-row" style={{ marginTop: 12 }}>
-              <span className="rp-sm">数据按什么更新</span>
+              <span className="rp-sm">时间粒度</span>
               <Radio.Group value={grain} onChange={(e) => setGrain(e.target.value)}>
                 <Radio value="month">按月</Radio>
                 <Radio value="day">按日</Radio>
               </Radio.Group>
-              <span className="rp-xs rp-muted">决定看板的时间筛选给按月还是按日的范围</span>
             </div>
           )}
         </>
@@ -237,21 +230,19 @@ export function NewDatasetWizard({
         <div style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: 12, alignItems: "start" }}>
           <span className="rp-sm" style={{ paddingTop: 5 }}>名称</span>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
-          <span className="rp-sm" style={{ paddingTop: 5 }}>说明</span>
-          <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="口径、来源，给出图的人看" maxLength={1000} />
-          <span className="rp-sm" style={{ paddingTop: 5 }}>谁能看</span>
+          <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
+          <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="可选" maxLength={1000} />
+          <span className="rp-sm" style={{ paddingTop: 5 }}>权限</span>
           <Radio.Group value={vis} onChange={(e) => setVis(e.target.value)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <Radio value="private">
               <b>私有</b>
-              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>在用户中心授权给谁，谁能看数</span>
+              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>仅被授权的人可查看数据</span>
             </Radio>
             <Radio value="public">
               <b>公开</b>
-              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>企业里所有人都能看数</span>
+              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>所有人可查看数据</span>
             </Radio>
           </Radio.Group>
-          <span />
-          <span className="rp-xs rp-muted">默认私有：口径确认没问题再公开。私有数据集会在用户中心登记成「报表数据集」，你是它的所有者。</span>
         </div>
       )}
     </Modal>

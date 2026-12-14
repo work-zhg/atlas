@@ -1,5 +1,9 @@
 """系统参数（c4-model/report/code-ops.html 的 ReportSettings）：用 atlas_appconfig 声明成系统一档，
-运营人员在运营中心改（/ops/v1/configs），每次用时读库、不缓存。
+运营人员在运营中心改（/ops/v1/configs）。
+
+★ 进程里留几秒（ParamSource.ttl_s），同一时刻只读一次库：取数请求已经占着一个数据库连接，
+  每个请求再另开一个连接读参数，并发一高连接池就被占满、互相等（12-14 实测 22 个并发卡 30 秒）。
+  改了参数几秒内生效。
 
 ★ 每个分析库可以在自己的设置里把超时、
   同时查询数设得更严（connections/model.py 的 QueryLimits.clamp），
@@ -8,6 +12,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import dataclass
 
 from atlas_appconfig import AppConfig, ConfigKey
@@ -88,16 +94,36 @@ class Params:
 
 
 class ParamSource:
-    """取一次全部系统参数。fixed 给了就不读库（测试）。"""
+    """取全部系统参数。fixed 给了就不读库（测试）。
 
-    def __init__(self, config: AppConfig | None, *, fixed: Params | None = None) -> None:
+    读到的值留 ttl_s 秒；过期后第一个来的人去读，同时来的人等他的结果（一个进程同一时刻最多
+    一个连接在读参数）。
+    """
+
+    def __init__(
+        self, config: AppConfig | None, *, fixed: Params | None = None, ttl_s: float = 5.0
+    ) -> None:
         self.config = config
         self.fixed = fixed
+        self.ttl_s = ttl_s
+        self._value: Params | None = None
+        self._expires = 0.0
+        self._lock = asyncio.Lock()
 
     async def load(self) -> Params:
         if self.fixed is not None or self.config is None:
             return self.fixed or Params()
-        values = await self.config.get_many(*CONFIG_KEYS)
+        if self._value is not None and time.monotonic() < self._expires:
+            return self._value
+        async with self._lock:
+            if self._value is None or time.monotonic() >= self._expires:
+                self._value = await self._read(self.config)
+                self._expires = time.monotonic() + self.ttl_s
+            return self._value
+
+    @staticmethod
+    async def _read(config: AppConfig) -> Params:
+        values = await config.get_many(*CONFIG_KEYS)
         row, timeout, conc, ttl, wait, denied, due = values
         return Params(
             row_limit=max(1, int(row)),

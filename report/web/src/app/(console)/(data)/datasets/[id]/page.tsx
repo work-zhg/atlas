@@ -14,7 +14,7 @@ import { ErrorBox, errorText } from "@/components/common";
 import { AccessTab, FieldsTab, MetricsTab, PreviewTab, UsageTab } from "@/components/DatasetTabs";
 import { Icon } from "@/components/Icon";
 import { api, ApiError } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
+import { relTime } from "@/lib/format";
 import { useDashboards, useDataset, useMe, useUsage } from "@/lib/hooks";
 import type { Dataset } from "@/lib/types";
 
@@ -48,7 +48,7 @@ export default function DatasetPage() {
 
   if (isLoading) return <Spin style={{ margin: 40 }} />;
   if (error instanceof ApiError && error.status === 404)
-    return <Result status="404" title="数据集不存在" subTitle="可能已经被删掉了" extra={<Link href="/datasets">回到数据集</Link>} />;
+    return <Result status="404" title="数据集不存在" extra={<Link href="/datasets">返回数据集</Link>} />;
   if (!ds) return <ErrorBox error={error} />;
 
   const missing = ds.schema.missing;
@@ -57,9 +57,9 @@ export default function DatasetPage() {
 
   const remove = () =>
     modal.confirm({
-      title: `删掉数据集「${ds.name}」？`,
-      content: "删掉后不能恢复；私有数据集在用户中心的登记和授权一起删掉。还有图在用就删不了。",
-      okText: "删掉",
+      title: `删除「${ds.name}」？`,
+      content: "删除后无法恢复，相关授权一并删除。",
+      okText: "删除",
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -100,20 +100,23 @@ export default function DatasetPage() {
             {!ds.readable && (
               <span className="rp-pill">
                 <Icon name="lock" size={11} />
-                看不了数据
+                无查看权限
               </span>
             )}
           </div>
           {ds.description && <div className="sub">{ds.description}</div>}
-          <div className="rp-xs rp-muted" style={{ marginTop: 4 }}>
-            来源：分析库 {manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name} · 表{" "}
+          <div className="rp-xs rp-muted rp-row" style={{ marginTop: 4, gap: 6 }}>
+            <Icon name="db" size={12} />
+            {manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name}
+            <span>/</span>
             <span className="rp-mono">{ds.table}</span>
-            {ds.owner_name && <> · 负责人 {ds.owner_name}</>} · 更新于 {timeAgo(ds.updated_at)}
+            {ds.owner_name && <>· {ds.owner_name}</>}
+            <span>· 更新于 {relTime(ds.updated_at)}</span>
           </div>
         </div>
         {ds.readable && (
           <Button icon={<Icon name="plus" size={14} />} onClick={() => setUsing(true)}>
-            用它出图
+            新建图表
           </Button>
         )}
         {manager && (
@@ -121,8 +124,8 @@ export default function DatasetPage() {
             trigger={["click"]}
             menu={{
               items: [
-                { key: "edit", label: "改名称和说明", onClick: () => setEditing(true) },
-                { key: "del", label: "删掉数据集", danger: true, onClick: remove },
+                { key: "edit", label: "编辑名称和描述", onClick: () => setEditing(true) },
+                { key: "del", label: "删除", danger: true, onClick: remove },
               ],
             }}
           >
@@ -133,22 +136,21 @@ export default function DatasetPage() {
       {(missing.length > 0 || (manager && added.length > 0)) && (
         <div className="rp-banner" role="alert">
           <Icon name="warn" size={16} style={{ marginTop: 2 }} />
-          <div>
-            <b>分析库里的表变了</b>
-            {ds.schema.checked_at && <>（{timeAgo(ds.schema.checked_at)} 发现）</>}：
+          <div className="rp-grow">
+            <b>表结构有变化</b>
             {missing.length > 0 && (
               <>
-                {missing.map((c) => ds.fields.find((f) => f.code === c)?.label ?? c).join("、")} 找不到了
-                {affected.length > 0 && <>，影响 {affected.length} 个指标</>}。
+                ：{missing.map((c) => ds.fields.find((f) => f.code === c)?.label ?? c).join("、")} 已不存在
+                {affected.length > 0 && <>，影响 {affected.length} 个指标</>}
               </>
             )}
-            {added.length > 0 && <>另外新增了 {added.map((c) => c).join("、")}。</>}
-            <div style={{ marginTop: 4 }}>
-              {manager
-                ? "在下面「字段」里处理：恢复不了就删掉这个字段（连同用到它的指标），受影响的图表会一直显示「字段已变」，由图表的主人改掉。"
-                : "报表管理员处理前，用到这些字段的图会显示「字段已变」。"}
-            </div>
+            {added.length > 0 && <>{missing.length > 0 ? "；" : "："}新增 {added.join("、")}</>}
           </div>
+          {manager && tab !== "fields" && (
+            <Button size="small" onClick={() => setTab("fields")}>
+              去处理
+            </Button>
+          )}
         </div>
       )}
       <Tabs
@@ -158,7 +160,7 @@ export default function DatasetPage() {
           { key: "fields", label: "字段", children: <FieldsTab ds={ds} manager={manager} onChange={apply} /> },
           { key: "metrics", label: `指标 · ${ds.metrics.length}`, children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
           { key: "preview", label: "数据预览", children: tab === "preview" ? <PreviewTab ds={ds} /> : null },
-          { key: "access", label: "谁能看", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "access", label: "权限", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
           { key: "usage", label: `使用情况 · ${usage.length}`, children: <UsageTab ds={ds} /> },
         ]}
       />
@@ -179,19 +181,21 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal
-      title={`用「${dataset.name}」出图`}
+      title="新建图表"
       open={open}
       onCancel={onClose}
-      okText="去出图"
+      okText="下一步"
       okButtonProps={{ disabled: !board }}
       onOk={() => router.push(`/editor/${board}/new?dataset=${dataset.dataset_uuid}`)}
       destroyOnHidden
     >
       {editable.length === 0 ? (
-        <Empty description={<>还没有你能改的看板：先在「<Link href="/dashboards">看板</Link>」里新建一个</>} />
+        <Empty description="没有可编辑的看板">
+          <Link href="/dashboards">去新建看板</Link>
+        </Empty>
       ) : (
         <>
-          <div className="rp-sm" style={{ marginBottom: 8 }}>图放到哪个看板：</div>
+          <div className="rp-sm" style={{ marginBottom: 8 }}>添加到看板</div>
           <Select
             style={{ width: "100%" }}
             value={board}
@@ -238,12 +242,11 @@ function EditInfoModal({ open, ds, onClose, onChange }: { open: boolean; ds: Dat
     }
   };
   return (
-    <Modal title="改名称和说明" open={open} onCancel={onClose} onOk={save} okButtonProps={{ loading: busy, disabled: !name.trim() }} destroyOnHidden>
+    <Modal title="编辑名称和描述" open={open} onCancel={onClose} onOk={save} okButtonProps={{ loading: busy, disabled: !name.trim() }} destroyOnHidden>
       <div className="rp-sm" style={{ marginBottom: 4 }}>名称</div>
       <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
-      <div className="rp-sm" style={{ marginBottom: 4 }}>说明</div>
-      <Input.TextArea rows={3} value={desc} maxLength={1000} onChange={(e) => setDesc(e.target.value)} placeholder="口径、来源，给出图的人看" />
-      {ds.visibility === "private" && <div className="rp-xs rp-muted" style={{ marginTop: 8 }}>改名会同步到用户中心的数据权限登记。</div>}
+      <div className="rp-sm" style={{ marginBottom: 4 }}>描述</div>
+      <Input.TextArea rows={3} value={desc} maxLength={1000} onChange={(e) => setDesc(e.target.value)} />
     </Modal>
   );
 }

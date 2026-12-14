@@ -168,7 +168,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
   const m0 = metrics[0]?.key;
   const m1 = metrics[1]?.key;
   if (!m0 && type !== "Table") return null;
-  const tooltip = (key: string) => ({ items: [{ channel: "y", valueFormatter: fmt(key) }] });
+  const tooltip = (key: string) => ({ items: [{ channel: "y", valueFormatter: fmt(key), name: looks[key]?.label }] });
 
   switch (type) {
     case "Line":
@@ -176,7 +176,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
     case "Column": {
       let colorField = d1;
       let yField = m0!;
-      let tip: unknown = tooltip(m0!);
+      let tip: unknown = d1 ? { items: [{ channel: "y", valueFormatter: fmt(m0!) }] } : tooltip(m0!);
       let axisFmt = fmt(m0!, true);
       if (!d1 && metrics.length > 1) {
         // 几个指标画在一起：拆成「系列」（显示名），共用一个刻度
@@ -201,6 +201,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         axis: { y: { labelFormatter: axisFmt, title: false }, x: { title: false, labelAutoRotate: false, labelAutoHide: true } },
         tooltip: tip,
         legend: colorField ? legend : false,
+        marginRight: 16,
         ...(type === "Line" ? { point: { sizeField: 2 } } : {}),
       };
     }
@@ -210,7 +211,10 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         xField: d0,
         yField: m0,
         style: { fill: CATEGORY[0] },
-        axis: { y: { labelFormatter: fmt(m0!, true), title: false }, x: { title: false } },
+        axis: {
+          y: { labelFormatter: fmt(m0!, true), title: false, labelAutoRotate: false, labelAutoHide: true },
+          x: { title: false },
+        },
         label: { text: m0, formatter: fmt(m0!, true), position: "right" },
         tooltip: tooltip(m0!),
         legend: false,
@@ -227,6 +231,9 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         angleField: m0,
         colorField: d0,
         innerRadius: 0.6,
+        // 外侧标签留出位置，不被卡片边裁掉
+        paddingLeft: 56,
+        paddingRight: 56,
         scale: { color: colorScale(data.map((r) => r[d0!])) },
         label: { text: (r: Row) => fmt(m0!, true)(r[m0!]), position: "outside" },
         tooltip: { items: [{ channel: "y", valueFormatter: fmt(m0!) }] },
@@ -247,29 +254,41 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         legend: false,
         shapeField: "circle",
       };
-    case "DualAxes":
+    case "DualAxes": {
       if (!m1) return null;
+      // 两组图形的颜色直接写在样式里。图例项和柱子的提示名取的是颜色值：让它就是显示名，再用顶层的
+      // 颜色比例尺把这两个名字对上同样的颜色；线的提示名认 name，两处都写
+      const n0 = looks[m0!]!.label;
+      const n1 = looks[m1]!.label;
+      const c0 = CATEGORY[0]!;
+      const c1 = CATEGORY[2]!;
       return {
         data,
         xField: d0,
         legend,
+        axis: { x: { title: false, labelAutoRotate: false, labelAutoHide: true } },
+        marginRight: 16,
+        scale: { color: { domain: [n0, n1], range: [c0, c1] } },
         children: [
           {
             type: "interval",
             yField: m0,
-            style: { fill: CATEGORY[0] },
-            axis: { y: { labelFormatter: fmt(m0!, true), title: looks[m0!]?.label } },
-            tooltip: { items: [{ channel: "y", valueFormatter: fmt(m0!), name: looks[m0!]?.label }] },
+            colorField: () => n0,
+            style: { fill: c0 },
+            axis: { y: { labelFormatter: fmt(m0!, true), title: n0 } },
+            tooltip: { items: [{ channel: "y", valueFormatter: fmt(m0!), name: n0, color: c0 }] },
           },
           {
             type: "line",
             yField: m1,
-            style: { stroke: CATEGORY[2], lineWidth: 2 },
-            axis: { y: { position: "right", labelFormatter: fmt(m1, true), title: looks[m1]?.label } },
-            tooltip: { items: [{ channel: "y", valueFormatter: fmt(m1), name: looks[m1]?.label }] },
+            colorField: () => n1,
+            style: { stroke: c1, lineWidth: 2 },
+            axis: { y: { position: "right", labelFormatter: fmt(m1, true), title: n1 } },
+            tooltip: { items: [{ channel: "y", valueFormatter: fmt(m1), name: n1, color: c1 }] },
           },
         ],
       };
+    }
     case "Funnel":
       return {
         data,
@@ -287,7 +306,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         yField: m0,
         ...(d1 ? { colorField: d1, scale: { color: colorScale(data.map((r) => r[d1])) } } : {}),
         area: { style: { fillOpacity: 0.15 } },
-        axis: { y: { labelFormatter: fmt(m0!, true) } },
+        axis: { y: { labelFormatter: fmt(m0!, true), tickCount: 4, labelFilter: (_: unknown, i: number) => i > 0 } },
         tooltip: tooltip(m0!),
         legend: d1 ? legend : false,
       };

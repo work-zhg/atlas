@@ -214,7 +214,7 @@ function DimPanel({
   const picked = Array.isArray(value) ? (value as string[]) : [];
   const single = filter.props.mode === "single";
   const allowAll = filter.props.allow_all !== false;
-  if (!source) return <div className="rp-sm rp-muted" style={{ width: 220 }}>看板上没有图能看这个字段的取值</div>;
+  if (!source) return <div className="rp-sm rp-muted" style={{ width: 220 }}>无可选值</div>;
   return (
     <div style={{ width: 240 }}>
       <Input size="small" placeholder="搜取值" allowClear value={q} onChange={(e) => setQ(e.target.value)} />

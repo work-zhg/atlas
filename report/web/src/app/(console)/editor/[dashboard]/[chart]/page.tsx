@@ -12,16 +12,16 @@
  * ★ 换形式时放不下的字段先收着，换回来时自动放回去。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, InputNumber, Result, Select, Spin, Switch, Tag, Tooltip } from "antd";
+import { App, Button, Input, InputNumber, Result, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 
-import { ChartBody } from "@/components/ChartBody";
+import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { cardStyle, titleStyle } from "@/components/ChartCard";
 import { FailureView, FieldType, errorText } from "@/components/common";
 import { useFieldValues } from "@/components/FilterBar";
-import { Icon } from "@/components/Icon";
+import { Icon, type IconName } from "@/components/Icon";
 import { MetricFormats } from "@/components/MetricFormat";
 import { BG_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api, ApiError } from "@/lib/api";
@@ -57,6 +57,21 @@ interface Draft {
   width: number;
   height: number;
 }
+
+const TYPE_ICON: Record<ChartType, IconName> = {
+  Line: "cLine",
+  Area: "cArea",
+  Column: "cColumn",
+  Bar: "cBar",
+  Pie: "cPie",
+  Scatter: "cScatter",
+  DualAxes: "cDual",
+  Funnel: "cFunnel",
+  Radar: "cRadar",
+  Heatmap: "cHeatmap",
+  Kpi: "cKpi",
+  Table: "cTable",
+};
 
 const GRAIN_TEXT: Record<Grain, string> = { day: "按日", week: "按周", month: "按月", quarter: "按季", year: "按年" };
 
@@ -132,6 +147,7 @@ export default function ChartEditorPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const { data: ds } = useDataset(draft?.dataset ?? undefined);
+  useEffect(preloadCharts, []);
 
   useEffect(() => {
     if (!board || draft) return;
@@ -253,13 +269,12 @@ export default function ChartEditorPage() {
           {board.name}
         </Link>
         <b>{draft.title || autoTitle}</b>
-        {isNew && <Tag>新图表</Tag>}
         <span className="rp-grow" />
         <Link href={`/dashboards/${board.dashboard_uuid}/edit`}>
           <Button>取消</Button>
         </Link>
         <Button type="primary" icon={<Icon name="check" size={14} />} loading={saving} onClick={save}>
-          保存到看板
+          保存
         </Button>
       </div>
       <div className="rp-editor" style={{ flex: 1 }}>
@@ -284,8 +299,7 @@ export default function ChartEditorPage() {
             <div className="rp-card-body" style={{ minHeight: draft.type === "Kpi" ? undefined : draft.height }}>
               {missing ? (
                 <div className="rp-msg" style={{ height: draft.height }}>
-                  <b>{missing}</b>
-                  <span className="s">把左边的字段拖到中间的位置里，或者在下拉框里选</span>
+                  <span className="rp-muted">{missing}</span>
                 </div>
               ) : !out ? (
                 <div className="rp-msg" style={{ height: draft.height }}>
@@ -303,18 +317,12 @@ export default function ChartEditorPage() {
               ) : null}
             </div>
           </div>
-          <div className="rp-xs rp-muted rp-row rp-wrap" style={{ marginTop: 10 }}>
-            <Icon name="filter" size={13} />
-            按看板「{board.name}」的默认筛选取数
-            {out?.ok && out.result && (
-              <>
-                {" · "}
-                {out.result.cached ? "命中缓存" : "刚查的"} · {out.result.rows.length} 行
-                {out.result.truncated && <span className="rp-warn-text">（超过 {out.result.limit} 行，只用了前面的）</span>}
-              </>
-            )}
-            {out && out.skipped.length > 0 && <> · 不受影响：{out.skipped.map((s) => s.title).join("、")}</>}
-          </div>
+          {out?.ok && out.result && (
+            <div className="rp-xs rp-muted rp-row rp-wrap" style={{ marginTop: 8, justifyContent: "flex-end" }}>
+              {out.skipped.length > 0 && <span>未应用筛选：{out.skipped.map((s) => s.title).join("、")} ·</span>}
+              {out.result.truncated ? <span className="rp-warn-text">仅前 {out.result.limit} 行</span> : <span>{out.result.rows.length} 行</span>}
+            </div>
+          )}
         </section>
         <PropsColumn draft={draft} ds={ds} set={set} changeType={changeType} metrics={metricsOf(parts.metrics)} />
       </div>
@@ -400,15 +408,6 @@ function FieldsColumn({
           </Tooltip>
         );
       })}
-      {ds && (
-        <div className="rp-xs rp-muted" style={{ marginTop: 12 }}>
-          把鼠标停在指标上看它的表达式。要新的指标，找报表管理员在
-          <Link href={`/datasets/${ds.dataset_uuid}`} target="_blank">
-            数据集
-          </Link>
-          里加。
-        </div>
-      )}
     </section>
   );
 }
@@ -448,9 +447,7 @@ function SlotsColumn({
   ];
   return (
     <section>
-      <div className="rp-sec-title">
-        维度与数值 <span className="hint">{info.label}要放的</span>
-      </div>
+      <div className="rp-sec-title">字段</div>
       {info.slots.map((s) => {
         const values = draft.slots[s.key] ?? [];
         const rows = values.length < s.max ? [...values, ""] : values;
@@ -480,7 +477,6 @@ function SlotsColumn({
             <div className="rp-slot-h">
               {s.label}
               {s.min > 0 && <span style={{ color: "var(--danger)" }}>*</span>}
-              <span className="hint">{s.hint}</span>
             </div>
             {rows.map((v, i) => {
               const isTime = !!v && ds?.fields.find((f) => f.code === v)?.kind === "time";
@@ -490,7 +486,7 @@ function SlotsColumn({
                   <Select
                     size="small"
                     style={{ flex: 1, minWidth: 0 }}
-                    placeholder={i ? "＋ 再加一个…" : s.kind === "dim" ? "选维度" : "选指标"}
+                    placeholder={i ? "添加" : s.kind === "dim" ? "选择维度" : "选择指标"}
                     value={v || undefined}
                     onChange={(nv: string) => put(s.key, i, nv)}
                     options={s.kind === "dim" ? dimOptions : metricOptions}
@@ -515,9 +511,7 @@ function SlotsColumn({
           </div>
         );
       })}
-      <div className="rp-sec-title">
-        筛选 <span className="hint">只作用于这张图</span>
-      </div>
+      <div className="rp-sec-title">筛选</div>
       {draft.filters.map((c, i) => (
         <ChartFilter
           key={i}
@@ -560,9 +554,6 @@ function SlotsColumn({
         <span className="rp-sm">最多取</span>
         <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
         <span className="rp-sm">行</span>
-        <span className="rp-xs rp-muted" style={{ marginLeft: "auto" }}>
-          上限 5,000
-        </span>
       </div>
     </section>
   );
@@ -643,21 +634,16 @@ function PropsColumn({
         {CHART_TYPES.map((t) => (
           <Tooltip key={t.type} title={t.use}>
             <button type="button" className="rp-type" aria-pressed={draft.type === t.type} onClick={() => changeType(t.type)}>
-              <Icon name={t.type === "Kpi" ? "hash" : t.type === "Table" ? "table" : "chart"} size={16} />
+              <Icon name={TYPE_ICON[t.type]} size={18} />
               {t.label}
             </button>
           </Tooltip>
         ))}
       </div>
-      {draft.type === "DualAxes" && (
-        <div className="rp-xs rp-warn-text" style={{ marginTop: 8 }}>
-          两个刻度对不齐容易看出不存在的关系，能拆成两张图的优先拆。
-        </div>
-      )}
       <div className="rp-sec-title" style={{ marginTop: 18 }}>标题</div>
       <div className="rp-props">
         <span className="k">文字</span>
-        <Input size="small" value={draft.title} placeholder="不写就按指标起名" onChange={(e) => set({ title: e.target.value })} />
+        <Input size="small" value={draft.title} placeholder="自动" onChange={(e) => set({ title: e.target.value })} />
         <span className="k">显示</span>
         <Switch size="small" checked={cs.show !== false} onChange={(v) => setCs({ show: v ? undefined : false })} />
         <span className="k">字号</span>
@@ -679,7 +665,7 @@ function PropsColumn({
           <div className="rp-sec-title" style={{ marginTop: 18 }}>显示选项</div>
           <div className="rp-props">
             <span className="k">图例</span>
-            <Seg value={opt.legend ?? "top"} options={[["top", "上面"], ["bottom", "下面"], ["none", "不显示"]]} onChange={(v) => setOpt({ legend: v })} />
+            <Seg value={opt.legend ?? "top"} options={[["top", "顶部"], ["bottom", "底部"], ["none", "隐藏"]]} onChange={(v) => setOpt({ legend: v })} />
             {(draft.type === "Area" || draft.type === "Column") && (
               <>
                 <span className="k">堆叠</span>
@@ -693,23 +679,21 @@ function PropsColumn({
         <>
           <div className="rp-sec-title" style={{ marginTop: 18 }}>指标卡</div>
           <div className="rp-props">
-            <span className="k">和谁比</span>
-            <Seg value={opt.compare ?? "none"} options={[["none", "不比"], ["yoy", "去年同期"], ["pop", "上一段时间"]]} onChange={(v) => setOpt({ compare: v === "none" ? null : (v as "yoy" | "pop") })} />
+            <span className="k">对比</span>
+            <Seg value={opt.compare ?? "none"} options={[["none", "无"], ["yoy", "同比"], ["pop", "环比"]]} onChange={(v) => setOpt({ compare: v === "none" ? null : (v as "yoy" | "pop") })} />
             <span className="k">迷你趋势</span>
             <Switch size="small" checked={!!opt.spark} onChange={(v) => setOpt({ spark: v })} />
-            <span className="k">变大算坏事</span>
-            <span className="rp-row">
-              <Switch size="small" checked={!!opt.upBad} onChange={(v) => setOpt({ upBad: v })} />
-              <span className="rp-xs rp-muted">成本、不良率这类，上升标红</span>
-            </span>
+            <span className="k">上升标红</span>
+            <Switch size="small" checked={!!opt.upBad} onChange={(v) => setOpt({ upBad: v })} />
           </div>
         </>
       )}
-      <div className="rp-sec-title" style={{ marginTop: 18 }}>
-        数值格式 <span className="hint">只影响这张图</span>
-      </div>
-      <MetricFormats metrics={metrics} props={draft.metricProps} onChange={(p) => set({ metricProps: p })} />
-      {!ds && <div className="rp-xs rp-muted">先选数据集</div>}
+      {metrics.length > 0 && (
+        <>
+          <div className="rp-sec-title" style={{ marginTop: 18 }}>数值格式</div>
+          <MetricFormats metrics={metrics} props={draft.metricProps} onChange={(p) => set({ metricProps: p })} />
+        </>
+      )}
     </section>
   );
 }
