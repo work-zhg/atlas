@@ -20,7 +20,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import redis.asyncio as aioredis
@@ -46,8 +46,11 @@ from ..stream.relay import EventRelay
 
 logger = logging.getLogger(__name__)
 
-#: 不算「正文还在流」的事件 —— 接管时算要丢弃的正文用
-_DELTAS = frozenset({EventType.MESSAGE_DELTA, EventType.THINKING_DELTA})
+#: 不算「正文还在流」的事件 —— 接管时算要丢弃的正文用。思考结束（thinking.completed）也算在流：
+#: 它和随后的正文属于同一次模型调用，接管后整次重做
+_DELTAS = frozenset(
+    {EventType.MESSAGE_DELTA, EventType.THINKING_DELTA, EventType.THINKING_COMPLETED}
+)
 
 
 def _utcnow() -> datetime:
@@ -63,6 +66,17 @@ def _discarded_chars(events: list[TraceEvent], depth: int) -> int:
         elif event.type is EventType.MESSAGE_DELTA and event.depth == depth:
             chars += len(str(event.data.get("text") or ""))
     return chars
+
+
+def _discarded_thinking(events: list[TraceEvent], depth: int) -> int:
+    """接管时要丢弃的思考块数：同上，那次模型调用重做时思考也会再来一遍，不丢就出现两块。"""
+    blocks: set[Any] = set()
+    for event in events:
+        if event.type not in _DELTAS:
+            blocks = set()
+        elif event.type is not EventType.MESSAGE_DELTA and event.depth == depth:
+            blocks.add(event.data.get("block"))
+    return len(blocks)
 
 
 class DanglingCallPolicy:
@@ -323,6 +337,7 @@ class Continuation:
             {
                 "reason": takeover,
                 "discard_chars": _discarded_chars(lost, base_depth),
+                "discard_thinking": _discarded_thinking(lost, base_depth),
                 "takeovers": run.takeovers,
             },
         )

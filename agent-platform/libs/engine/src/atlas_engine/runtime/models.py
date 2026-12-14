@@ -105,7 +105,13 @@ def _build_anthropic(
     #   （0.3 时没有，只能塞 model_kwargs，那样还会告警）。
     kwargs["output_config"] = {"effort": spec.resolve_effort()}
     thinking_mode = spec.resolve_thinking()
-    kwargs["thinking"] = {"type": "adaptive" if thinking_mode == "adaptive" else "disabled"}
+    # ★ display=summarized：要思考正文（界面「正在思考…」里展开看）。不认这个字段的上游由模型
+    #   网关去掉（按上游规则的白名单），不会 400
+    kwargs["thinking"] = (
+        {"type": "adaptive", "display": "summarized"}
+        if thinking_mode == "adaptive"
+        else {"type": "disabled"}
+    )
 
     # langchain 的 temperature 默认为 None 且 None 不入 payload：没设就不发
     if spec.temperature is not None:

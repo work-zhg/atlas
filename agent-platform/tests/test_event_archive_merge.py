@@ -83,15 +83,40 @@ async def test_only_adjacent_deltas_of_the_same_run_and_block_merge() -> None:
     assert texts == [(1, "a"), (2, "子"), (3, "b"), (5, "c"), (6, "d")]
 
 
-async def test_thinking_and_unstamped_events_are_still_dropped_and_inputs_untouched() -> None:
+async def test_thinking_is_archived_per_block_and_unstamped_events_are_dropped() -> None:
+    """思考也归档（刷新后「已思考 X 秒」和思考内容还在）：同一块连着的并成一行，completed 原样；
+    没盖会话序号的照旧丢掉；合并不改原事件。"""
     run = uuid4()
+    think = EventType.THINKING_DELTA
     events = [
-        _ev(run, 1, EventType.MESSAGE_DELTA, {"text": "a", "block": 0}),
-        _ev(run, 2, EventType.THINKING_DELTA, {"text": "嗯"}),
-        _ev(run, 3, EventType.MESSAGE_DELTA, {"text": "b", "block": 0}),
-        _ev(run, 4, EventType.MESSAGE_DELTA, {"text": "没盖序号", "block": 0}, tseq=0),
+        _ev(run, 1, think, {"text": "先", "block": 0}),
+        _ev(run, 2, think, {"text": "想想", "block": 0}),
+        _ev(run, 3, EventType.THINKING_COMPLETED, {"block": 0, "duration_ms": 1200}),
+        _ev(run, 4, EventType.MESSAGE_DELTA, {"text": "a", "block": 0}),
+        _ev(run, 5, think, {"text": "再想", "block": 1}),
+        _ev(run, 6, EventType.MESSAGE_DELTA, {"text": "没盖序号", "block": 0}, tseq=0),
     ]
     before = [dict(e.data) for e in events]
-    assert await _archive(events) == [(1, "message.delta", "ab")]
+    assert await _archive(events) == [
+        (1, "thinking.delta", "先想想"),
+        (3, "thinking.completed", None),
+        (4, "message.delta", "a"),
+        (5, "thinking.delta", "再想"),
+    ]
     # 合并产生新的 data，不改原事件（它们还要发往 Redis / 交给别的消费者）
     assert [dict(e.data) for e in events] == before
+
+
+async def test_a_very_long_thinking_block_is_capped_in_the_archive() -> None:
+    """一块思考归档最多 32K 字，超出的截掉并注明（轨迹接口不至于几 MB）。"""
+    from atlas_agent.repositories.event_archive import _MAX_ARCHIVED_THINKING
+
+    run = uuid4()
+    piece = "思" * 10_000
+    events = [
+        _ev(run, n, EventType.THINKING_DELTA, {"text": piece, "block": 0}) for n in range(1, 6)
+    ]
+    [(seq, kind, text)] = await _archive(events)
+    assert (seq, kind) == (1, "thinking.delta")
+    assert text.startswith(piece) and text.endswith("后面的没有保存）")
+    assert len(text) < _MAX_ARCHIVED_THINKING + 40

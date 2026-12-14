@@ -418,7 +418,8 @@
       <tbody>
         <tr><td><code>run.started</code></td><td>段开始：智能体、模型、工具清单、审批模式</td><td>一轮开始：同样的键；model 填 CLI 类型，审批模式换成要求 CLI 的权限模式</td></tr>
         <tr><td><code>message.delta</code></td><td>messages 流里 AIMessageChunk 的可见文本（思考块不算）</td><td><code>agent_message_chunk</code></td></tr>
-        <tr><td><code>thinking.delta</code></td><td>不产出：经模型网关时思考文本是空的，只随用量报思考 token</td><td><code>agent_thought_chunk</code></td></tr>
+        <tr><td><code>thinking.delta</code></td><td>messages 流里思考块的正文（带块号：每次模型调用一块；攒一攒再发）</td><td><code>agent_thought_chunk</code>（同样带块号）</td></tr>
+        <tr><td><code>thinking.completed</code></td><td>签名到达、第一条正文、第一个工具参数、这一段收尾时封口，带用时；没有思考正文的标 redacted</td><td>开口说话、调工具、一轮结束时封口，带用时</td></tr>
         <tr><td><code>message.completed</code></td><td>一段跑完，Answer 拼出分段的正文</td><td>一轮结束，Answer 拼出分段的正文</td></tr>
         <tr><td><code>tool.started</code></td><td>updates 里 model 节点的 <code>AIMessage.tool_calls</code></td><td><code>tool_call</code>：rawInput 当参数，标题当名字</td></tr>
         <tr><td><code>tool.updated</code></td><td>不产出：参数一次给全</td><td><code>tool_call_update</code> 里参数、名字的补全；没变化不发</td></tr>

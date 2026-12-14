@@ -296,6 +296,7 @@ class CliRuntime:
         translator = AcpV1Translator(
             redact=resolved.credentials.redactor() if resolved.credentials is not None else None,
             platform=platform,
+            clock=self._clock,
         )
         # CLI 读了 /skills/<slug>/SKILL.md → skill.loaded（与 native 同一份规则）
         skills = SkillLoadTracker(segment.spec.skills)

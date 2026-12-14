@@ -24,6 +24,7 @@ import {
   TodoCard,
 } from "./cards";
 import { Steps } from "./Steps";
+import { ThinkingBlock } from "./ThinkingBlock";
 
 /** 助手正文：末段是结论，之前的是过程性发言，弱化显示 */
 export function AssistantText({ blocks }: { blocks: string[] }) {
@@ -40,11 +41,28 @@ export function AssistantText({ blocks }: { blocks: string[] }) {
   );
 }
 
-function LiveItem({ item, live, root, isLast }: { item: TimelineItem; live: RunState; root: RunState; isLast: boolean }) {
+function LiveItem({
+  item,
+  live,
+  root,
+  isLast,
+  streaming,
+}: {
+  item: TimelineItem;
+  live: RunState;
+  root: RunState;
+  isLast: boolean;
+  /** 这一轮还在进行（实时区）；历史轮次为 false */
+  streaming: boolean;
+}) {
   switch (item.kind) {
     case "text": {
       const text = live.blocks[item.block] ?? "";
       return text ? <Markdown aside={!isLast}>{text}</Markdown> : null;
+    }
+    case "thinking": {
+      const block = live.thinking[item.block];
+      return block ? <ThinkingBlock block={block} live={streaming} /> : null;
     }
     case "tool":
       return null;
@@ -107,7 +125,7 @@ export function TurnTimeline({ state, root = state, streaming }: { state: RunSta
         if (e.kind === "steps") return <Steps key={e.key} calls={e.calls} live={streaming} />;
         if (e.kind === "chart") return <ChartRow key={e.key} chart={e.chart} />;
         if (e.kind === "orphan") return <SubAgentCard key={e.key} run={e.run} subId={e.run.runId} sub={e.sub} root={root} />;
-        return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} />;
+        return <LiveItem key={e.key} item={e.item} live={state} root={root} isLast={e.isLast} streaming={streaming} />;
       })}
     </>
   );

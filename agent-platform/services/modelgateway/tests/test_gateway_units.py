@@ -182,6 +182,49 @@ def test_off_lowers_effort_and_minimax_never_gets_thinking_param() -> None:
     assert plan.max_output == 32_768
 
 
+def test_thinking_display_only_goes_to_upstreams_that_take_it() -> None:
+    """思考正文的显示方式（Anthropic 的 thinking.display）：Claude 5 透传，别的上游去掉、记一笔
+    （不认这个字段的上游传了会 400）。"""
+    from atlas_modelgateway.gateway.format.codecs import AnthropicCodec
+
+    want = Intent(thinking="auto", thinking_display="summarized", max_output=8_000)
+    plan = _plan(want, "anthropic", "claude-opus-5")
+    assert (plan.thinking, plan.thinking_display) == ("adaptive", "summarized")
+    body = AnthropicCodec().apply({"model": "x", "thinking": {"type": "adaptive"}}, plan)
+    assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
+    for provider, upstream in (
+        ("anthropic", "claude-haiku-4-5"),
+        ("deepseek", "deepseek-chat"),
+        ("minimax", "MiniMax-M3"),
+        ("vllm", "my-model"),
+    ):
+        plan = _plan(want, provider, upstream)
+        assert plan.thinking_display is None, upstream
+        body = AnthropicCodec().apply({"model": "x"}, plan)
+        assert "display" not in (body.get("thinking") or {}), upstream
+    # 关了思考就不传
+    assert (
+        _plan(
+            Intent(thinking="off", thinking_display="summarized"), "anthropic", "claude-opus-5"
+        ).thinking_display
+        is None
+    )
+
+
+def test_anthropic_request_display_is_read_into_the_intent() -> None:
+    from atlas_modelgateway.gateway.format.codecs import AnthropicCodec
+    from atlas_modelgateway.shared.kernel import ModelKind
+
+    def intent(thinking: dict) -> Intent:
+        body = {"model": "m", "messages": [], "thinking": thinking}
+        return AnthropicCodec().summarize(body, {}, ModelKind.CHAT).intent
+
+    assert intent({"type": "adaptive", "display": "summarized"}).thinking_display == "summarized"
+    assert intent({"type": "adaptive", "display": "omitted"}).thinking_display == "omitted"
+    assert intent({"type": "adaptive", "display": "weird"}).thinking_display is None
+    assert intent({"type": "adaptive"}).thinking_display is None
+
+
 def test_unknown_upstream_is_conservative() -> None:
     plan = _plan(Intent(thinking="on", effort="high", temperature=0.5), "vllm", "my-model")
     assert (plan.thinking, plan.effort, plan.temperature) == (None, None, None)

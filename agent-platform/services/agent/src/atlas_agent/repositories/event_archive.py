@@ -114,7 +114,8 @@ class EventArchive:
           拼起来的全文。正文出现在**哪个位置**只有 delta 知道 —— message.completed 在
           一段的末尾才来，只靠它回放的话，模型调工具前说的话全被排到工具后面去
           （刷新后过程性发言「掉到下面」）。并成一行后回放等价于逐条重放，行数只是
-          每段一行。thinking.delta 仍不归档（_ARCHIVED_EXCLUDED）。
+          每段一行。thinking.delta 同样按块合并，一块最多留 _MAX_ARCHIVED_THINKING 个字（推理
+          很长时整轮的轨迹接口不至于几 MB），超出的截掉、末尾注明。
 
         ★ 只落已盖过会话序号的事件。thread_seq 是主键的一半，为 0 说明它
           没经过 publish —— 那是个 bug，宁可少归档一条也不能让整批 INSERT
@@ -124,9 +125,11 @@ class EventArchive:
         for e in events:
             if e.type in _ARCHIVED_EXCLUDED or e.thread_seq <= 0:
                 continue
-            if e.type is EventType.MESSAGE_DELTA and rows and _same_block(rows[-1], e):
+            if e.type in _MERGED and rows and _same_block(rows[-1], e):
                 prev = rows[-1]["data"]
                 text = f"{prev.get('text') or ''}{e.data.get('text') or ''}"
+                if e.type is EventType.THINKING_DELTA:
+                    text = _capped(prev.get("text") or "", e.data.get("text") or "")
                 rows[-1]["data"] = {**prev, "text": text}
                 continue
             rows.append(
@@ -159,15 +162,32 @@ class EventArchive:
         return int((await self._session.execute(stmt)).scalar() or 0)
 
 
+#: 合并归档的增量：同一段正文、同一块思考连着的并成一行
+_MERGED = frozenset({EventType.MESSAGE_DELTA, EventType.THINKING_DELTA})
+#: 一块思考最多归档多少字
+_MAX_ARCHIVED_THINKING = 32_768
+_THINKING_CUT = "\n\n…（思考内容较长，后面的没有保存）"
+
+
+def _capped(prev: str, more: str) -> str:
+    """思考拼接、截到上限（截过的不再往后拼）。"""
+    if prev.endswith(_THINKING_CUT):
+        return prev
+    text = prev + more
+    if len(text) <= _MAX_ARCHIVED_THINKING:
+        return text
+    return text[:_MAX_ARCHIVED_THINKING] + _THINKING_CUT
+
+
 def _same_block(row: dict[str, Any], event: TraceEvent) -> bool:
-    """这条 delta 能否并进上一行：上一行也是同一个 run、同一段的 delta。
+    """这条 delta 能否并进上一行：上一行也是同一个 run、同一段（同一块）的同类 delta。
 
     ★ 只并**紧挨着的**：中间夹了别的事件就另起一行。回放时前端按段号把文本接上，
       多一行不影响结果；而跨过别的事件去并，一个 run 挂起续跑后段号从 0 重数，就可能
       并错段。
     """
     return (
-        row["type"] == EventType.MESSAGE_DELTA.value
+        row["type"] == event.type.value
         and row["run_uuid"] == event.run_id
         and row["data"].get("block") == event.data.get("block")
     )

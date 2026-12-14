@@ -8,7 +8,7 @@ import type { Message } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { planConversation, timelineEntries, type ConversationEntry } from "../lib/conversation";
+import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
 import { APPROVAL_MODE_LABEL, type AgentModeData, type ApprovalMode } from "../lib/events";
 import {
   isStreamDone,
@@ -27,6 +27,7 @@ import { TakeoverCard } from "./TakeoverCard";
 import { SubAgentCard } from "./SubAgentCard";
 import { MessageActions } from "./MessageActions";
 import { Steps } from "./Steps";
+import { ThinkingBlock, ThinkingWait } from "./ThinkingBlock";
 import { TodoCard } from "./TodoCard";
 
 interface Props {
@@ -120,6 +121,10 @@ function LiveItem({
           {text}
         </Markdown>
       );
+    }
+    case "thinking": {
+      const block = live.thinking[item.block];
+      return block ? <ThinkingBlock block={block} live={streaming} /> : null;
     }
     case "tool":
       // 工具调用由 TurnTimeline 把连续的几个归成一组「步骤」，不走这里
@@ -512,7 +517,14 @@ export function MessageStream({
               压缩（§7.5）、待办也在其中 —— 它们同样有「在哪一步发生」的含义。 */}
           <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
 
-          {live.status === "running" && <span className={styles.cursor} aria-hidden="true" />}
+          {/* 等模型开口时一行「正在思考… N 秒」；正在思考、等人决定、工具在跑时不显示（各有各的样子）。
+              方块光标只在正文流着的时候出现 */}
+          {live.status === "running" &&
+            (waitingSince(live) !== undefined ? (
+              <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
+            ) : (
+              !live.thinking.some((b) => b.active) && <span className={styles.cursor} aria-hidden="true" />
+            ))}
 
           {/*
             等子智能体。★ 必须说出来：一次委派可以跑一小时，这段时间里事件流

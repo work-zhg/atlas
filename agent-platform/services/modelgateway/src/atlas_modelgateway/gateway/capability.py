@@ -137,10 +137,18 @@ class ParamPolicy:
                 else:
                     notes.append("这个上游模型不支持思考参数，不传")
 
+        display = None
+        if intent.thinking_display is not None and thinking in ("adaptive", "budget"):
+            if rules.thinking_display:
+                display = intent.thinking_display
+            else:
+                notes.append("这个上游模型不认思考正文的显示方式（display），不传")
+
         return ParamPlan(
             upstream_model=route.upstream_model,
             thinking=thinking,
             thinking_budget=budget,
+            thinking_display=display,
             effort=effort,
             temperature=temperature,
             max_output=max_output,

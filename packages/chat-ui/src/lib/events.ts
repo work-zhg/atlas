@@ -30,6 +30,7 @@ export const EventType = {
    */
   RunResumed: "run.resumed",
   ThinkingDelta: "thinking.delta",
+  ThinkingCompleted: "thinking.completed",
   MessageDelta: "message.delta",
   MessageCompleted: "message.completed",
   TodosUpdated: "todos.updated",
@@ -127,6 +128,8 @@ export interface SuspensionWait {
 export interface RunResumedData {
   reason: "handoff" | "expired";
   discard_chars: number;
+  /** 上一个实例最后一次模型调用的思考块数：那次调用要重做，这几块思考要丢掉（旧后端没有） */
+  discard_thinking?: number;
   takeovers: number;
 }
 
@@ -148,9 +151,18 @@ export interface MessageDeltaData {
    * 调用切段（server 的 domain/events.py::Answer）。没有它的话流式过程中
    * 只能把两轮糊成一条 —— 用户分不出哪句是结论。
    *
-   * thinking.delta 复用同一个 data 形状，但不分段，所以是可选的。
+   * thinking.delta 复用同一个 data 形状：block 是这一段里第几次思考（每次模型调用一块）。
+   * 旧后端不带，按 0。
    */
   block?: number;
+}
+
+/** 一块思考结束：用时由后端停表（思考完紧跟着写很长的工具参数时，前端倒推会算多） */
+export interface ThinkingCompletedData {
+  block: number;
+  duration_ms?: number;
+  /** 思考过、但没有可见的思考正文（加密 / 省略）：只显示用时，不能展开 */
+  redacted?: boolean;
 }
 
 export interface ContentBlock {
@@ -527,6 +539,7 @@ export type TraceEvent =
   | Envelope<typeof EventType.RunSuspended, RunSuspendedData>
   | Envelope<typeof EventType.RunResumed, RunResumedData>
   | Envelope<typeof EventType.ThinkingDelta, MessageDeltaData>
+  | Envelope<typeof EventType.ThinkingCompleted, ThinkingCompletedData>
   | Envelope<typeof EventType.MessageDelta, MessageDeltaData>
   | Envelope<typeof EventType.MessageCompleted, MessageCompletedData>
   | Envelope<typeof EventType.TodosUpdated, TodosUpdatedData>

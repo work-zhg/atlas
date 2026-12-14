@@ -702,6 +702,55 @@ button.agentChip:hover {
   color: var(--fg-2);
 }
 
+/* ---------- 思考（每次模型调用一块；进行中跳秒，结束后可展开） ---------- */
+.thinking {
+  margin: 2px 0 var(--s-3);
+}
+
+.thinkingHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--fg-3);
+  text-align: left;
+}
+
+button.thinkingHead {
+  cursor: pointer;
+}
+
+button.thinkingHead:hover {
+  color: var(--fg-2);
+}
+
+/* 思考内容：弱化排版、左侧细线（和过程性发言同一种「这不是答案」的样子），太长就在里面滚 */
+.thinkingBody {
+  margin: 4px 0 0 6px;
+  padding: 2px 0 2px var(--s-3);
+  border-left: 2px solid var(--line-2);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--fg-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.thinkingWait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 var(--s-3);
+  font-size: 13.5px;
+  color: var(--fg-3);
+}
+
 .spin {
   width: 14px;
   height: 14px;

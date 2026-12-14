@@ -23,6 +23,7 @@ from ...shared.kernel import (
     ModelKind,
     ParamPlan,
     RequestSummary,
+    ThinkingDisplay,
 )
 from .sse import SSEEvent
 
@@ -148,6 +149,12 @@ _ANTHROPIC_ERROR_TYPE = {
 _CONTENT_BLOCKS = ("text", "thinking", "redacted_thinking", "tool_use", "server_tool_use")
 
 
+def _display(thinking: Any) -> ThinkingDisplay | None:
+    """请求里的 thinking.display（summarized / omitted）；别的值当没说。"""
+    value = thinking.get("display") if isinstance(thinking, Mapping) else None
+    return value if value in ("summarized", "omitted") else None
+
+
 class AnthropicCodec:
     def summarize(
         self, body: Mapping[str, Any], headers: Mapping[str, str], kind: ModelKind
@@ -159,6 +166,7 @@ class AnthropicCodec:
             thinking_budget=thinking.get("budget_tokens")
             if isinstance(thinking, Mapping)
             else None,
+            thinking_display=_display(thinking),
             effort=(body.get("output_config") or {}).get("effort"),
             temperature=body.get("temperature"),
             max_output=body.get("max_tokens"),
@@ -213,11 +221,16 @@ class AnthropicCodec:
     def apply(self, body: Mapping[str, Any], plan: ParamPlan) -> dict[str, Any]:
         out = dict(body)
         out["model"] = plan.upstream_model
+        display = {"display": plan.thinking_display} if plan.thinking_display else {}
         match plan.thinking:
             case "adaptive":
-                out["thinking"] = {"type": "adaptive"}
+                out["thinking"] = {"type": "adaptive", **display}
             case "budget":
-                out["thinking"] = {"type": "enabled", "budget_tokens": plan.thinking_budget}
+                out["thinking"] = {
+                    "type": "enabled",
+                    "budget_tokens": plan.thinking_budget,
+                    **display,
+                }
             case "off":
                 out["thinking"] = {"type": "disabled"}
             case _:

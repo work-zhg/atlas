@@ -32,6 +32,7 @@ __all__ = [
     "Secret",
     "SecretUnavailable",
     "Thinking",
+    "ThinkingDisplay",
     "ThinkingMode",
     "ThinkingSupport",
     "UpstreamFailure",
@@ -86,6 +87,7 @@ class Egress(StrEnum):
 
 Thinking = Literal["on", "off", "auto"]
 ThinkingMode = Literal["adaptive", "budget", "off"]
+ThinkingDisplay = Literal["summarized", "omitted"]
 
 
 class ThinkingSupport(StrEnum):
@@ -185,6 +187,8 @@ class Intent:
     effort: str | None = None
     temperature: float | None = None
     max_output: int | None = None
+    #: 思考正文怎么给：summarized（给摘要）、omitted（只给签名）。Anthropic 的 thinking.display
+    thinking_display: ThinkingDisplay | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +219,8 @@ class ParamPlan:
     upstream_model: str
     thinking: ThinkingMode | None = None
     thinking_budget: int | None = None
+    #: 思考正文怎么给（只在上游认这个参数时传）
+    thinking_display: ThinkingDisplay | None = None
     effort: str | None = None
     temperature: float | None = None
     max_output: int | None = None

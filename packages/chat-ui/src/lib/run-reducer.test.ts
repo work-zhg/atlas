@@ -62,3 +62,108 @@ describe("resumeCursor", () => {
     expect(resumeCursor({ lastSeq: 1000, missingSeqs: [3] })).toBe(1000);
   });
 });
+
+describe("思考（thinking.delta / thinking.completed）", () => {
+  let n = 0;
+  /** 第 sec 秒发生的事件（服务端时间） */
+  function at(sec: number, type: string, data: Record<string, unknown> = {}, runId = "r1"): AnyTraceEvent {
+    n += 1;
+    return {
+      seq: n,
+      thread_seq: n,
+      run_id: runId,
+      ts: new Date(Date.UTC(2026, 11, 14, 0, 0, sec)).toISOString(),
+      depth: 0,
+      type,
+      data,
+    } as AnyTraceEvent;
+  }
+  const run = (...events: AnyTraceEvent[]) => events.reduce(applyEvent, initialRunState);
+  const T0 = Date.UTC(2026, 11, 14, 0, 0, 0);
+
+  it("等模型 → 思考流出来 → 封口带用时 → 开口；按出现顺序排进时间线", () => {
+    let s = run(at(0, "run.started", { thinking: "adaptive" }));
+    expect(s.waitingSinceMs).toBe(T0);
+    s = applyEvent(s, at(1, "thinking.delta", { text: "先想", block: 0 }));
+    s = applyEvent(s, at(2, "thinking.delta", { text: "一想", block: 0 }));
+    expect(s.waitingSinceMs).toBeUndefined();
+    expect(s.thinking).toEqual([{ text: "先想一想", startedAtMs: T0 + 1000, active: true }]);
+    s = applyEvent(s, at(4, "thinking.completed", { block: 0, duration_ms: 3000, redacted: false }));
+    expect(s.thinking[0]).toMatchObject({ active: false, durationMs: 3000, redacted: false });
+    s = applyEvent(s, at(5, "message.delta", { text: "答案", block: 0 }));
+    expect(s.timeline).toEqual([
+      { kind: "thinking", block: 0 },
+      { kind: "text", block: 0 },
+    ]);
+  });
+
+  it("没有思考正文（加密 / 省略）的只有 completed：补一块空的、标 redacted", () => {
+    const s = run(at(0, "run.started"), at(5, "thinking.completed", { block: 0, duration_ms: 5000, redacted: true }));
+    expect(s.thinking).toEqual([{ text: "", startedAtMs: T0, active: false, durationMs: 5000, redacted: true }]);
+    expect(s.timeline).toEqual([{ kind: "thinking", block: 0 }]);
+  });
+
+  it("旧后端不发 completed：开口、调工具、结束时按事件时间停表", () => {
+    let s = run(at(0, "run.started"), at(1, "thinking.delta", { text: "嗯" }));
+    s = applyEvent(s, at(4, "tool.started", { call_id: "c1", name: "bash", args: {} }));
+    expect(s.thinking[0]).toMatchObject({ active: false, durationMs: 3000 });
+    s = run(at(0, "run.started"), at(1, "thinking.delta", { text: "嗯" }), at(9, "run.failed", { message: "x" }));
+    expect(s.thinking[0]).toMatchObject({ active: false, durationMs: 8000 });
+  });
+
+  it("工具都做完了又在等模型：多步之间也显示等待；审批在等时不算", () => {
+    let s = run(at(0, "run.started"), at(1, "tool.started", { call_id: "c1", name: "bash", args: {} }));
+    expect(s.waitingSinceMs).toBeUndefined();
+    s = applyEvent(s, at(3, "tool.completed", { call_id: "c1", name: "bash" }));
+    expect(s.waitingSinceMs).toBe(T0 + 3000);
+    s = applyEvent(s, at(4, "thinking.delta", { text: "再想", block: 1 }));
+    expect(s.waitingSinceMs).toBeUndefined();
+    expect(s.timeline.at(-1)).toEqual({ kind: "thinking", block: 1 });
+
+    s = run(
+      at(0, "run.started"),
+      at(1, "tool.started", { call_id: "c1", name: "bash", args: {} }),
+      at(2, "approval.required", { approval_id: "a1", tool_name: "bash", args: {} }),
+      at(3, "tool.failed", { call_id: "c1", name: "bash" }),
+    );
+    expect(s.waitingSinceMs).toBeUndefined();
+  });
+
+  it("挂起后续跑：新一段的块号从 0 重数，接在前一段后面，不覆盖", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "thinking.delta", { text: "第一段", block: 0 }),
+      at(2, "thinking.completed", { block: 0, duration_ms: 1000 }),
+      at(3, "run.suspended", { waiting_on: [] }),
+      at(9, "run.started"),
+      at(10, "thinking.delta", { text: "第二段", block: 0 }),
+    );
+    expect(s.thinking.map((b) => b.text)).toEqual(["第一段", "第二段"]);
+    expect(s.timeline.filter((t) => t.kind === "thinking")).toEqual([
+      { kind: "thinking", block: 0 },
+      { kind: "thinking", block: 1 },
+    ]);
+  });
+
+  it("接管：要重做的那次模型调用的思考块丢掉，同一块不出现两遍", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "thinking.delta", { text: "旧的", block: 0 }),
+      at(2, "thinking.completed", { block: 0, duration_ms: 1000 }),
+      at(3, "tool.started", { call_id: "c1", name: "bash", args: {} }),
+      at(4, "tool.completed", { call_id: "c1", name: "bash" }),
+      at(5, "thinking.delta", { text: "重做的", block: 1 }),
+      at(6, "run.resumed", { reason: "expired", discard_chars: 0, discard_thinking: 1, takeovers: 1 }),
+    );
+    expect(s.thinking.map((b) => b.text)).toEqual(["旧的"]);
+    expect(s.timeline.some((t) => t.kind === "thinking" && t.block === 1)).toBe(false);
+  });
+
+  it("子智能体的思考进它自己的状态，不进主轮次", () => {
+    const started = at(0, "run.started");
+    const sub: AnyTraceEvent = { ...at(2, "thinking.delta", { text: "子的", block: 0 }, "sub1"), depth: 1 };
+    const s = run(started, sub);
+    expect(s.thinking).toEqual([]);
+    expect(s.subRuns.sub1!.thinking.map((b) => b.text)).toEqual(["子的"]);
+  });
+});

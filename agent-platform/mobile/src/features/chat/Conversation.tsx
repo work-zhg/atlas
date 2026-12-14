@@ -20,7 +20,7 @@ import { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/
 import type { Thread } from "@atlas/chat-ui/src/api/types";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { planConversation } from "@atlas/chat-ui/src/lib/conversation";
+import { planConversation, waitingSince } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
@@ -34,6 +34,7 @@ import { Composer, type Attachment } from "./Composer";
 import { ChatCtx, findSubagent, type ChatCtxValue } from "./context";
 import { ModelPill, ModePill, MessageActions } from "./pickers";
 import { StepSheet } from "./Steps";
+import { ThinkingWait } from "./ThinkingBlock";
 import { AssistantTurnBody, TurnEnd, TurnTimeline } from "./Timeline";
 
 export function Conversation({ threadId }: { threadId: string }) {
@@ -313,7 +314,12 @@ export function Conversation({ threadId }: { threadId: string }) {
                   <Text style={s.warnText}>{`以下工具本期未接入，本轮不会被调用：${live.meta.unsupported_tools.join("、")}`}</Text>
                 )}
                 <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
-                {live.status === "running" && <Typing />}
+                {/* 等模型开口：「正在思考… N 秒」；正在思考、工具在跑、等人决定时各有各的样子 */}
+                {waitingSince(live) !== undefined ? (
+                  <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
+                ) : (
+                  live.status === "running" && !live.thinking.some((b) => b.active) && <Typing />
+                )}
                 {live.status === "suspended" && live.pendingApprovals.length === 0 && (
                   <Text style={s.note}>正在等待子智能体完成，这一轮还没结束</Text>
                 )}

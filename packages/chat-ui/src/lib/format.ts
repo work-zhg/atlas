@@ -40,3 +40,14 @@ export function durationMs(ms: number | null | undefined): string {
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
   return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`;
 }
+
+/**
+ * 思考用时：不到 1 秒说「不到 1 秒」（「0 秒」显得奇怪），一分钟以内按秒，再长「M 分 S 秒」。
+ */
+export function thinkingDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || ms < 1000) return "不到 1 秒";
+  const secs = Math.round(ms / 1000);
+  if (secs < 60) return `${secs} 秒`;
+  const rest = secs % 60;
+  return rest ? `${Math.floor(secs / 60)} 分 ${rest} 秒` : `${Math.floor(secs / 60)} 分钟`;
+}

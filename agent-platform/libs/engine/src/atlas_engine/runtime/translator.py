@@ -11,7 +11,7 @@ LangChain 的 chunk.content 有两种形态，必须都处理：
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from atlas_engine.runtime.messages import tool_result_text
 
@@ -31,6 +31,38 @@ def extract_text(content: Any) -> str:
                     parts.append(text)
         return "".join(parts)
     return ""
+
+
+def extract_thinking(content: Any) -> str:
+    """从 chunk.content 里取出思考正文的增量（thinking block 的 thinking 字段）。"""
+    if not isinstance(content, list):
+        return ""
+    return "".join(
+        b["thinking"]
+        for b in content
+        if isinstance(b, dict)
+        and b.get("type") == "thinking"
+        and isinstance(b.get("thinking"), str)
+    )
+
+
+def thinking_signal(content: Any) -> Literal["none", "signature", "redacted"]:
+    """这个 chunk 里思考的边界信号。
+
+    signature  思考块的签名到了 = 这一块思考结束（langchain-anthropic 把 content_block_stop
+               吞了，签名是它唯一的结束信号）；之前没有思考正文的 = 省略了正文（display=omitted）
+    redacted   加密的思考块：思考过，但没有可见正文
+    """
+    if not isinstance(content, list):
+        return "none"
+    for b in content:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "redacted_thinking":
+            return "redacted"
+        if b.get("type") == "thinking" and b.get("signature"):
+            return "signature"
+    return "none"
 
 
 def has_thinking(content: Any) -> bool:

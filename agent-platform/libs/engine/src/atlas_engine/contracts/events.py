@@ -43,11 +43,14 @@ class EventType(StrEnum):
     #: ★ 不是终止事件，紧随其后是新一段的 run.started（与挂起后续跑同形）。
     RUN_RESUMED = "run.resumed"
 
-    # ⚠️ 原生运行时目前不产出 THINKING_DELTA（CLI 智能体的思考片段会翻成它）：当初经 LiteLLM
-    #    网关实测 thinking.display="summarized" 不透传，thinking block 文本恒为空（仅带
-    #    signature）。网关已换成自研的模型网关，还没重新实测。可用的只有"是否思考过"与
-    #    thinking_tokens 计数，两者都随 USAGE_UPDATED 上报。
+    #: 模型的思考增量（原生与 CLI 同形）。data: {text, block}
+    #: ★ block 是这一段里第几次思考（每次模型调用一块），前端按它把思考穿插在步骤之间。
+    #: ★ 有的模型、线路不给思考正文（加密 / 省略，只有签名）：那就没有 delta，只有下面的 completed。
     THINKING_DELTA = "thinking.delta"
+    #: 一块思考结束。data: {block, duration_ms, redacted}
+    #: ★ 由后端停表：思考完常紧跟着流式输出很长的工具参数，按 tool.started 倒推会把写参数的
+    #:   时间也算成「思考」。redacted = 思考过、但没有可见的思考正文（前端只显示用时）
+    THINKING_COMPLETED = "thinking.completed"
     MESSAGE_DELTA = "message.delta"
     MESSAGE_COMPLETED = "message.completed"
 
@@ -240,6 +243,79 @@ class Answer:
         """
         blocks = [{"type": "text", "text": b} for b in self._blocks if b]
         return blocks or [{"type": "text", "text": ""}]
+
+
+class Thinking:
+    """模型的思考，**按次分块**（与 Answer 对称：native 与 acp 共用，两边产出同形的事件）。
+
+    一块从第一条思考增量开始（或没有思考正文时从这次模型调用开始），到签名到达、第一条正文、
+    第一个工具调用、这一段收尾 —— 哪个先到算哪个（seal），结束时给 thinking.completed。
+
+    ★ 增量攒一攒再发：模型的思考常是一个字一个 chunk，逐条发会让一轮几千条事件挤进 Redis 流和
+      SSE。第一条立刻发（前端马上从「等待」切到「正在思考」），之后攒够 FLUSH_CHARS 个字或过了
+      FLUSH_S 秒再发，结束前把剩下的发掉。
+    """
+
+    FLUSH_CHARS = 64
+    FLUSH_S = 0.05
+
+    def __init__(self) -> None:
+        self._block = 0
+        self._started: datetime | None = None
+        self._had_text = False
+        self._pending = ""
+        self._flushed_at: datetime | None = None
+
+    @property
+    def active(self) -> bool:
+        return self._started is not None
+
+    def add(self, delta: str, now: datetime) -> list[tuple[EventType, dict[str, Any]]]:
+        """一条思考增量 → 现在要发的事件（攒着的时候是空的）。"""
+        if not delta:
+            return []
+        if self._started is None:
+            self._started = now
+        self._pending += delta
+        first = not self._had_text
+        self._had_text = True
+        waited = (
+            self._flushed_at is None or (now - self._flushed_at).total_seconds() >= self.FLUSH_S
+        )
+        if first or waited or len(self._pending) >= self.FLUSH_CHARS:
+            return self._flush(now)
+        return []
+
+    def begin(self, started_at: datetime) -> None:
+        """思考过、却没有思考正文（加密 / 省略）：从这次模型调用开始的时刻算起。"""
+        if self._started is None:
+            self._started = started_at
+
+    def seal(self, now: datetime) -> list[tuple[EventType, dict[str, Any]]]:
+        """这一块思考结束：剩下的增量发掉，再给 thinking.completed。没在思考就什么都不发。"""
+        if self._started is None:
+            return []
+        out = self._flush(now)
+        ms = max(0, int((now - self._started).total_seconds() * 1000))
+        out.append(
+            (
+                EventType.THINKING_COMPLETED,
+                {"block": self._block, "duration_ms": ms, "redacted": not self._had_text},
+            )
+        )
+        self._block += 1
+        self._started = None
+        self._had_text = False
+        self._flushed_at = None
+        return out
+
+    def _flush(self, now: datetime) -> list[tuple[EventType, dict[str, Any]]]:
+        if not self._pending:
+            return []
+        data = {"text": self._pending, "block": self._block}
+        self._pending = ""
+        self._flushed_at = now
+        return [(EventType.THINKING_DELTA, data)]
 
 
 class EventFactory:

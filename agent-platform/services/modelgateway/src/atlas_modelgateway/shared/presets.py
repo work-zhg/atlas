@@ -31,6 +31,8 @@ class UpstreamRules:
     max_output: int | None = None
     #: 历史里同一个上游模型产生的思考块：带回（keep）还是去掉（strip）
     history_thinking: Literal["keep", "strip"] = "strip"
+    #: 认不认 thinking.display（思考正文给摘要 / 只给签名）。不认的上游传了会 400，默认不传
+    thinking_display: bool = False
 
 
 #: 查不到规则时：意图里的思考、力度、温度都不传
@@ -56,6 +58,9 @@ _CLAUDE_5 = UpstreamRules(
     off_max_effort="high",
     max_output=128_000,
     history_thinking="keep",
+    # Anthropic 官方接口的 thinking.display（SDK 0.122 的 ThinkingConfigAdaptiveParam）：
+    # 不说 summarized 的话有的线路不给思考正文，界面上只剩「已思考 X 秒」
+    thinking_display=True,
 )
 _CLAUDE_5_CAPS = ModelCaps(
     vision=True,
@@ -77,6 +82,7 @@ PRESETS: tuple[Preset, ...] = (
             thinking_modes=frozenset({"adaptive"}),
             max_output=128_000,
             history_thinking="keep",
+            thinking_display=True,
         ),
         ModelCaps(
             vision=True,

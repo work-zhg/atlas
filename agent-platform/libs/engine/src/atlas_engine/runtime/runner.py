@@ -49,7 +49,7 @@ from atlas_engine.contracts import (
     WaitingOn,
     classify,
 )
-from atlas_engine.contracts.events import Answer, EventFactory, EventType, TraceEvent
+from atlas_engine.contracts.events import Answer, EventFactory, EventType, Thinking, TraceEvent
 from atlas_engine.contracts.messages import StoredLike
 from atlas_engine.contracts.spec import AgentSpec
 from atlas_engine.kernel.middleware.subagents import SUBAGENT_TOOL, task_brief
@@ -59,8 +59,10 @@ from atlas_engine.runtime.skill_events import SkillLoadTracker
 from atlas_engine.runtime.tool_registry import unsupported_tools
 from atlas_engine.runtime.translator import (
     extract_text,
+    extract_thinking,
     has_thinking,
     normalize_usage,
+    thinking_signal,
     tool_calls_from,
     tool_result_from,
 )
@@ -338,13 +340,23 @@ async def run(
 
     cancel = cancel or _NeverCancelled()
     transcript = transcript if transcript is not None else Transcript()
-    events = EventFactory(run_id, clock or _utcnow, start_seq=start_seq, base_depth=base_depth)
+    tick = clock or _utcnow
+    events = EventFactory(run_id, tick, start_seq=start_seq, base_depth=base_depth)
 
     yield events.make(EventType.RUN_STARTED, _started_data(spec, approval_mode))
     for kind, data in notices:
         yield events.make(kind, data)
 
     answer = Answer()
+    # 思考按次分块（每次模型调用一块）；call 记这次模型调用从什么时候开始、是哪一次 ——
+    # 没有思考正文（加密 / 省略）时用时从调用开始算
+    thinking = Thinking()
+    call: _ModelCall = _ModelCall(started=tick())
+
+    def sealed() -> list[TraceEvent]:
+        """还没封口的思考封口（正文、工具、收尾之前都要先封：前端据此停表）。"""
+        return [events.make(kind, data) for kind, data in thinking.seal(tick())]
+
     usage: dict[str, int] = {}
     thinking_seen = False
     refused = False
@@ -414,6 +426,8 @@ async def run(
                 cancelled = False
             if cancelled:
                 watch.claim()  # 盯取消位的那边发过取消、被图吞掉了：收回，别留给后面的 await
+                for event in sealed():
+                    yield event
                 if usage:  # 取消前已经花掉的也要入账（见下面失败分支的说明）
                     yield events.make(EventType.USAGE_UPDATED, dict(usage))
                 yield events.make(
@@ -432,9 +446,13 @@ async def run(
             local_depth = len(ns)
 
             if mode == "messages":
-                for event in _from_messages(chunk, events, answer, local_depth):
-                    yield event
                 msg = chunk[0] if isinstance(chunk, tuple) else chunk
+                if local_depth == 0 and isinstance(msg, AIMessageChunk):
+                    call.observe(msg.id, tick)
+                for event in _from_messages(
+                    chunk, events, answer, local_depth, thinking=thinking, now=tick(), call=call
+                ):
+                    yield event
                 if isinstance(msg, AIMessageChunk):
                     # §13.1 model_refused：不是故障，重试无用，
                     # 把模型自己的说明原样展示给用户
@@ -449,6 +467,11 @@ async def run(
             elif mode == "updates":
                 fresh: list[BaseMessage] = []
                 if local_depth == 0:
+                    # 节点有了结果 = 这次模型调用结束了（工具调用、工具结果之前先给思考封口）；
+                    # 下一次模型调用从这之后开始
+                    for event in sealed():
+                        yield event
+                    call.restart(tick())
                     fresh = [
                         m
                         for m in _transcript_messages(chunk)
@@ -489,6 +512,8 @@ async def run(
     except asyncio.CancelledError:
         if not watch.claim():  # 不是取消位触发的（交接、租约丢失、停机）：照常往上抛
             raise
+        for event in sealed():
+            yield event
         if usage:
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
         yield events.make(EventType.RUN_CANCELLED, {"partial_text_len": len(answer.text)})
@@ -497,6 +522,8 @@ async def run(
         # ★ 失败前已经花掉的 token 也要入账：inprocess 只从 usage.updated 取用量，
         #   不发的话失败 run 记成 0 —— 成本、max_total_tokens 的跨段累计都会偏低
         #   （2026-10-13 评测 atlas-eng/long-read：上下文溢出失败的 run total_tokens=0）
+        for event in sealed():
+            yield event
         if usage:
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
         yield events.make(
@@ -522,6 +549,8 @@ async def run(
             classified.kind,
             str(exc)[:2000],
         )
+        for event in sealed():
+            yield event
         if usage:
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
         yield events.make(
@@ -537,6 +566,8 @@ async def run(
     finally:
         watch.stop()
 
+    for event in sealed():
+        yield event
     if usage:
         usage["thinking_occurred"] = thinking_seen  # type: ignore[assignment]
         yield events.make(EventType.USAGE_UPDATED, dict(usage))
@@ -661,10 +692,39 @@ def _accumulate(total: dict[str, int], delta: dict[str, int]) -> None:
             total[key] = total.get(key, 0) + value
 
 
+class _ModelCall:
+    """这一段里当前这次模型调用：从什么时候开始、是哪一次（chunk 的 id）。
+
+    只用来给没有思考正文的思考（加密 / 省略，只有签名）算用时 —— 从调用开始到签名到达。
+    """
+
+    def __init__(self, *, started: datetime) -> None:
+        self.started = started
+        self._id: str | None = None
+
+    def observe(self, msg_id: str | None, now: Callable[[], datetime]) -> None:
+        """看到一个 chunk：换了一次调用（id 变了）就从现在重新计时。"""
+        if msg_id and msg_id != self._id:
+            self._id = msg_id
+            self.started = now()
+
+    def restart(self, at: datetime) -> None:
+        """节点有了结果：下一次模型调用从这之后开始。"""
+        self.started = at
+        self._id = None
+
+
 def _from_messages(
-    chunk: Any, events: EventFactory, answer: Answer, depth: int
+    chunk: Any,
+    events: EventFactory,
+    answer: Answer,
+    depth: int,
+    *,
+    thinking: Thinking,
+    now: datetime,
+    call: _ModelCall,
 ) -> list[TraceEvent]:
-    """token 级增量 → message.delta。
+    """token 级增量 → thinking.delta / thinking.completed / message.delta。
 
     ★ 只取 AIMessageChunk 的文本：ToolMessage 也走这条流，
       其 content 是工具返回值，混进正文会让用户看到一堆 JSON。
@@ -672,19 +732,31 @@ def _from_messages(
     ★ depth > 0 的一律丢弃：那是子智能体的内部输出。混进主正文会让用户
       看到一段突然冒出来、与上下文无关的话。子智能体的产出通过 task 工具
       的返回值回到主 agent，最终体现在 subagent.finished 里。
+
+    ★ 思考在签名到达、第一条正文、第一个工具调用参数时封口（哪个先到算哪个）：思考完紧跟着
+      流式输出很长的工具参数时，用时不能把写参数的时间算进去。
     """
     if depth > 0:
         return []
     msg = chunk[0] if isinstance(chunk, tuple) else chunk
     if not isinstance(msg, AIMessageChunk):
         return []
+    out: list[TraceEvent] = []
+    if reasoning := extract_thinking(msg.content):
+        out.extend(events.make(kind, data) for kind, data in thinking.add(reasoning, now))
+    signal = thinking_signal(msg.content)
+    if signal != "none":
+        thinking.begin(call.started)  # 已经在思考的不变；没有思考正文的从调用开始算
     delta = extract_text(msg.content)
+    if signal == "signature" or delta or msg.tool_call_chunks:
+        out.extend(events.make(kind, data) for kind, data in thinking.seal(now))
     if not delta:
-        return []
+        return out
     answer.append(delta)
     # ★ 带上段号：前端要边流边分段，不能等 message.completed 才知道
     #   哪句是过程、哪句是结论。
-    return [events.make(EventType.MESSAGE_DELTA, {"text": delta, "block": answer.index})]
+    out.append(events.make(EventType.MESSAGE_DELTA, {"text": delta, "block": answer.index}))
+    return out
 
 
 def _subagent_started(call: dict[str, Any]) -> dict[str, Any]:

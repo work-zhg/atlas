@@ -20,7 +20,11 @@ from atlas_agent.config import get_settings
 from atlas_agent.db.models import Message, Run, RunEvent
 from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
-from atlas_agent.executor.continuation import DanglingCallPolicy, _discarded_chars
+from atlas_agent.executor.continuation import (
+    DanglingCallPolicy,
+    _discarded_chars,
+    _discarded_thinking,
+)
 from atlas_agent.executor.scheduling import RunWorker
 from atlas_agent.main import create_app
 from atlas_agent.repositories.run import LeaseLost, RunRepository
@@ -151,6 +155,22 @@ def test_discarded_chars_counts_only_text_after_the_last_checkpointed_event() ->
     ]
     assert _discarded_chars(events, 0) == 3
     assert _discarded_chars(events[:2], 0) == 0
+
+
+def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() -> None:
+    """接管时那次模型调用整个重做：它的思考块（含已封口的）也要丢，否则同一块思考出现两遍。"""
+    f = EventFactory(uuid4(), lambda: datetime.now(UTC))
+    events = [
+        f.make(EventType.THINKING_DELTA, {"text": "旧的", "block": 0}),
+        f.make(EventType.THINKING_COMPLETED, {"block": 0, "duration_ms": 10}),
+        f.make(EventType.TOOL_COMPLETED, {"call_id": "a"}),
+        f.make(EventType.THINKING_DELTA, {"text": "想", "block": 1}),
+        f.make(EventType.THINKING_COMPLETED, {"block": 1, "duration_ms": 10}),
+        f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
+    ]
+    assert _discarded_thinking(events, 0) == 1
+    assert _discarded_chars(events, 0) == 2  # 思考结束不算落了库：后面的正文照样丢
+    assert _discarded_thinking(events[:3], 0) == 0
 
 
 def _call(call_id: str) -> dict[str, Any]:

@@ -73,7 +73,17 @@ def terminal_events(
     failed_tools: dict[str, str],
     timeout: float,
 ) -> list[EventIntent]:
-    """turn.state(ended) 的 outcome → 终止事件意图。"""
+    """turn.state(ended) 的 outcome → 终止事件意图。还没封口的思考先封口（前端据此停表）。"""
+    sealed = translator.finish_thinking()
+    return [*sealed, *_terminal_events(outcome, translator, failed_tools, timeout)]
+
+
+def _terminal_events(
+    outcome: dict[str, Any],
+    translator: AcpV1Translator,
+    failed_tools: dict[str, str],
+    timeout: float,
+) -> list[EventIntent]:
     answer = translator.answer
     response = outcome.get("response")
     usage: dict[str, Any] | None = usage_of(response)

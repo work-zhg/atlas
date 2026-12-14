@@ -192,6 +192,8 @@ export function itemKey(item: TimelineItem): string {
   switch (item.kind) {
     case "text":
       return `text:${item.block}`;
+    case "thinking":
+      return `thinking:${item.block}`;
     case "tool":
       return `tool:${item.callId}`;
     case "subagent":
@@ -207,4 +209,15 @@ export function itemKey(item: TimelineItem): string {
     case "todos":
       return "todos";
   }
+}
+
+/**
+ * 实时区要不要显示「正在思考… N 秒」：在等模型开口时，从什么时候开始等（服务端时间）。
+ * 正在思考（有思考块在跳秒）、工具在跑（步骤里有转圈）、在等人决定（有卡片）时不显示。
+ */
+export function waitingSince(live: RunState): number | undefined {
+  if (live.status !== "running" || live.waitingSinceMs === undefined) return undefined;
+  if (live.thinking.some((b) => b.active)) return undefined;
+  if (live.toolCalls.some((t) => t.status === "running") || live.pendingApprovals.length > 0) return undefined;
+  return live.waitingSinceMs;
 }

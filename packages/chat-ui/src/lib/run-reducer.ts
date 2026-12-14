@@ -34,6 +34,7 @@ import {
   type RunStartedData,
   type RunSuspendedData,
   type SubagentStartedData,
+  type ThinkingCompletedData,
   type Todo,
   type ToolArtifact,
   type TodosUpdatedData,
@@ -127,6 +128,20 @@ export interface PendingApproval {
 }
 
 /**
+ * 一块思考（每次模型调用一块）。时间都是事件上的服务端时间（毫秒）。
+ *
+ * ★ 进行中（active）由前端按 startedAtMs 跳秒；结束后以后端给的 durationMs 为准。
+ */
+export interface ThinkingBlock {
+  text: string;
+  startedAtMs: number;
+  durationMs?: number;
+  active: boolean;
+  /** 思考过、但没有可见的思考正文（加密 / 省略）：只显示用时 */
+  redacted?: boolean;
+}
+
+/**
  * 一轮里各样东西的**出现顺序**。只存引用，内容仍在各自的字段里。
  *
  * ★ 渲染必须按它走，而不是按类型分组：模型先说了一段话、再发起委派，界面上
@@ -135,6 +150,7 @@ export interface PendingApproval {
  */
 export type TimelineItem =
   | { kind: "text"; block: number }
+  | { kind: "thinking"; block: number }
   | { kind: "tool"; callId: string }
   | { kind: "subagent"; runId: string }
   | { kind: "approval"; approvalId: string }
@@ -239,6 +255,15 @@ export interface RunState {
    * 加上这个偏移，续跑的话接在前一段后面，而不是覆盖它。
    */
   blockOffset: number;
+  /** 思考块（按出现顺序；时间线里的 thinking 项指向这里的下标） */
+  thinking: ThinkingBlock[];
+  /** 本段思考的起始块号：同 blockOffset，续跑时后端的块号从 0 重新数 */
+  thinkingOffset: number;
+  /**
+   * 在等模型开口：从什么时候开始等（服务端时间，毫秒）。run 开始、一批工具都做完时置上；
+   * 有了思考、正文、工具调用、审批，或这一段结束时清掉。界面据此显示「正在思考… N 秒」。
+   */
+  waitingSinceMs?: number;
   /** 后端生成的会话标题（§8），到达后左侧列表要更新 */
   generatedTitle?: string;
   /** 最终 content blocks，markdown 渲染以它为准 */
@@ -267,12 +292,15 @@ export const initialRunState: RunState = {
   timeline: [],
   modes: {},
   blockOffset: 0,
+  thinking: [],
+  thinkingOffset: 0,
 };
 
 function sameItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "text":
+    case "thinking":
       return a.block === (b as typeof a).block;
     case "tool":
       return a.callId === (b as typeof a).callId;
@@ -303,6 +331,48 @@ function withMode(base: RunState, runId: string, mode: AgentModeData): RunState 
 /** 第一次出现时排进时间线；之后的更新只改内容，不改位置。 */
 function appendOnce(timeline: TimelineItem[], item: TimelineItem): TimelineItem[] {
   return timeline.some((t) => sameItem(t, item)) ? timeline : [...timeline, item];
+}
+
+/** 事件的服务端时间（毫秒）。解析不了的退回本地时间 */
+function tsOf(event: AnyTraceEvent): number {
+  const t = Date.parse(event.ts);
+  return Number.isNaN(t) ? Date.now() : t;
+}
+
+/**
+ * 还在进行的思考停表（兜底）：开口说话、调工具、要审批、这一段结束时。
+ * 正常有 thinking.completed 先到；旧后端、异常中断的没有，用时按事件时间算。
+ */
+function sealThinking(blocks: ThinkingBlock[], atMs: number): ThinkingBlock[] {
+  if (!blocks.some((b) => b.active)) return blocks;
+  return blocks.map((b) =>
+    b.active ? { ...b, active: false, durationMs: b.durationMs ?? Math.max(0, atMs - b.startedAtMs) } : b,
+  );
+}
+
+/** 模型有了动静（思考、正文、工具、审批）或这一段结束：不再「等模型开口」，进行中的思考停表 */
+function settled(base: RunState, event: AnyTraceEvent): RunState {
+  return { ...base, thinking: sealThinking(base.thinking, tsOf(event)), waitingSinceMs: undefined };
+}
+
+/**
+ * 接管时那次模型调用要重做：它的思考块（本段末尾的 n 块）连同时间线上的位置一起丢掉，
+ * 否则同一块思考出现两遍。
+ */
+function withoutLastThinking(base: RunState, n: number): RunState {
+  const keep = Math.max(base.thinkingOffset, base.thinking.length - n);
+  if (n <= 0 || keep >= base.thinking.length) return base;
+  return {
+    ...base,
+    thinking: base.thinking.slice(0, keep),
+    timeline: base.timeline.filter((t) => t.kind !== "thinking" || t.block < keep),
+  };
+}
+
+/** 一批工具都做完、没有在等人决定：又在等模型开口了（多步之间也显示「正在思考… N 秒」） */
+function awaitModel(base: RunState, event: AnyTraceEvent): RunState {
+  const busy = base.toolCalls.some((t) => t.status === "running") || base.pendingApprovals.length > 0;
+  return busy || base.status !== "running" ? base : { ...base, waitingSinceMs: tsOf(event) };
 }
 
 /**
@@ -562,6 +632,8 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           status: "running",
           meta: d as unknown as RunStartedData,
           blockOffset: base.blocks.length,
+          thinkingOffset: base.thinking.length,
+          waitingSinceMs: tsOf(event),
         };
       }
       // ★ 开新一轮：会话流是跨轮次的，上一轮的正文/工具/待办必须清掉。
@@ -573,7 +645,55 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
         activeRunId: event.run_id,
         status: "running",
         meta: d as unknown as RunStartedData,
+        waitingSinceMs: tsOf(event),
       };
+
+    case EventType.ThinkingDelta: {
+      const td = d as unknown as MessageDeltaData;
+      const text = td.text ?? "";
+      if (!text) return base;
+      const at = base.thinkingOffset + (td.block ?? 0);
+      const now = tsOf(event);
+      // 更早的块还开着（旧后端不发 thinking.completed）：新的一块开始，它们就结束了
+      const thinking = base.thinking.map((b, i) =>
+        b.active && i !== at ? { ...b, active: false, durationMs: Math.max(0, now - b.startedAtMs) } : b,
+      );
+      // 中间缺的块（漏收）占个空位，不进时间线
+      while (thinking.length < at) thinking.push({ text: "", startedAtMs: now, active: false });
+      if (thinking.length === at) thinking.push({ text: "", startedAtMs: now, active: true });
+      const cur = thinking[at]!;
+      thinking[at] = { ...cur, text: cur.text + text };
+      return {
+        ...base,
+        thinking,
+        waitingSinceMs: undefined,
+        timeline: appendOnce(base.timeline, { kind: "thinking", block: at }),
+      };
+    }
+
+    case EventType.ThinkingCompleted: {
+      const tc = d as unknown as ThinkingCompletedData;
+      const at = base.thinkingOffset + (tc.block ?? 0);
+      const now = tsOf(event);
+      const thinking = [...base.thinking];
+      // 没有思考正文的（加密 / 省略）到这里才第一次出现：按用时倒推开始时间
+      while (thinking.length <= at) {
+        thinking.push({ text: "", startedAtMs: now - (tc.duration_ms ?? 0), active: false });
+      }
+      const cur = thinking[at]!;
+      thinking[at] = {
+        ...cur,
+        active: false,
+        durationMs: tc.duration_ms ?? Math.max(0, now - cur.startedAtMs),
+        redacted: Boolean(tc.redacted) && !cur.text,
+      };
+      return {
+        ...base,
+        thinking,
+        waitingSinceMs: undefined,
+        timeline: appendOnce(base.timeline, { kind: "thinking", block: at }),
+      };
+    }
 
     case EventType.MessageDelta: {
       const md = d as unknown as MessageDeltaData;
@@ -584,7 +704,8 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       while (blocks.length <= at) blocks.push("");
       blocks[at] += delta;
       return {
-        ...base,
+        // 开口了：不再「等模型」，思考（还开着的话）停表
+        ...(delta ? settled(base, event) : base),
         text: base.text + delta,
         blocks,
         // 空 delta 不占位：一段话真正开口时才排进时间线
@@ -620,7 +741,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.ToolStarted: {
       const t = d as unknown as ToolStartedData;
       return {
-        ...base,
+        ...settled(base, event),
         toolCalls: upsertTool(base.toolCalls, t.call_id, {
           callId: t.call_id,
           name: t.name,
@@ -648,31 +769,37 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.ToolCompleted: {
       const t = d as unknown as ToolCompletedData;
-      return {
-        ...base,
-        toolCalls: upsertTool(base.toolCalls, t.call_id, {
-          status: "ok",
-          durationMs: t.duration_ms,
-          resultPreview: t.result_preview,
-          result: t.result,
-          artifact: t.artifact,
-        }),
-      };
+      return awaitModel(
+        {
+          ...base,
+          toolCalls: upsertTool(base.toolCalls, t.call_id, {
+            status: "ok",
+            durationMs: t.duration_ms,
+            resultPreview: t.result_preview,
+            result: t.result,
+            artifact: t.artifact,
+          }),
+        },
+        event,
+      );
     }
 
     case EventType.ToolFailed: {
       const t = d as unknown as ToolFailedData;
-      return {
-        ...base,
-        toolCalls: upsertTool(base.toolCalls, t.call_id, {
-          status: "error",
-          durationMs: t.duration_ms,
-          error: t.error,
-          errorKind: t.error_kind,
-          deniedReason: t.denied_reason,
-          fallbackApplied: t.fallback_applied,
-        }),
-      };
+      return awaitModel(
+        {
+          ...base,
+          toolCalls: upsertTool(base.toolCalls, t.call_id, {
+            status: "error",
+            durationMs: t.duration_ms,
+            error: t.error,
+            errorKind: t.error_kind,
+            deniedReason: t.denied_reason,
+            fallbackApplied: t.fallback_applied,
+          }),
+        },
+        event,
+      );
     }
 
     case EventType.AgentMode:
@@ -681,7 +808,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.SubagentStarted: {
       const s = d as unknown as SubagentStartedData;
       return {
-        ...base,
+        ...settled(base, event),
         subagents: upsertSubagent(base.subagents, s.subagent_run_id, {
           runId: s.subagent_run_id,
           name: s.name || "子智能体",
@@ -700,7 +827,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       //   标成 ok 的话卡片会显示「已完成」，而结论其实还没回来 ——
       //   用户看到的是一个自相矛盾的界面。
       const stillWaiting = Boolean(d.suspended);
-      return {
+      const next = {
         ...base,
         subagents: upsertSubagent(base.subagents, runId, {
           status: stillWaiting ? "running" : failed ? "error" : "ok",
@@ -708,6 +835,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           durationMs: typeof d.duration_ms === "number" ? d.duration_ms : undefined,
         }),
       };
+      return stillWaiting ? next : awaitModel(next, event);
     }
 
     case EventType.FileWritten: {
@@ -813,7 +941,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.ApprovalRequired: {
       const a = d as unknown as ApprovalRequiredData;
-      return withApproval(base, {
+      return withApproval(settled(base, event), {
         ...approvalOf(a),
         // ★ native 的事件 data 里没有 run_id —— 回落到事件自身的 run_id，
         //   否则终态出列（withoutApprovalsOf）按 runId 匹配不上它。
@@ -832,7 +960,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.RunFinished:
       return {
-        ...base,
+        ...settled(base, event),
         status: "succeeded",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "ok"),
@@ -841,7 +969,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
     case EventType.RunFailed: {
       const f = d as unknown as RunFailedData;
       return {
-        ...base,
+        ...settled(base, event),
         status: "failed",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "error"),
@@ -855,7 +983,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
 
     case EventType.RunCancelled:
       return {
-        ...base,
+        ...settled(base, event),
         status: "cancelled",
         pendingApprovals: withoutApprovalsOf(base.pendingApprovals, event.run_id),
         subagents: settleSubagents(base.subagents, "error"),
@@ -870,22 +998,24 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
       for (const w of waits) {
         if (w.reason === "subagent" && w.tool_call_id) subRunOf[w.tool_call_id] = w.token;
       }
-      return { ...base, status: "suspended", subRunOf };
+      return { ...settled(base, event), status: "suspended", subRunOf };
     }
 
     case EventType.RunResumed: {
       // 换了一个服务实例继续跑。上一个实例最后一次模型调用已经流出、没落库的那段正文
       // 会被重做 —— 从末尾丢掉它，否则同一段话出现两遍。后面紧跟新一段的 run.started。
       if (event.run_id !== base.activeRunId) return base;
-      let discard = (d as unknown as RunResumedData).discard_chars ?? 0;
-      if (discard <= 0) return base;
-      const blocks = [...base.blocks];
-      for (let i = blocks.length - 1; i >= base.blockOffset && discard > 0; i--) {
+      const resumed = d as unknown as RunResumedData;
+      const next = withoutLastThinking(base, resumed.discard_thinking ?? 0);
+      let discard = resumed.discard_chars ?? 0;
+      if (discard <= 0) return next;
+      const blocks = [...next.blocks];
+      for (let i = blocks.length - 1; i >= next.blockOffset && discard > 0; i--) {
         const keep = Math.max(blocks[i]!.length - discard, 0);
         discard -= blocks[i]!.length - keep;
         blocks[i] = blocks[i]!.slice(0, keep);
       }
-      return { ...base, blocks, text: blocks.join("") };
+      return { ...next, blocks, text: blocks.join("") };
     }
 
     default:

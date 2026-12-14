@@ -252,6 +252,143 @@ async def test_thinking_blocks_are_not_treated_as_visible_text() -> None:
     assert deltas == ["答案是 42"]
 
 
+def _ticking() -> Any:
+    """每取一次时间往后走一秒：用时算得出来，又是确定的。"""
+    from datetime import timedelta
+
+    n = 0
+
+    def clock() -> datetime:
+        nonlocal n
+        n += 1
+        return FIXED_TIME + timedelta(seconds=n)
+
+    return clock
+
+
+def _thinking_events(events: list[Any]) -> list[tuple[str, Any]]:
+    return [
+        (e.type.value, e.data)
+        for e in events
+        if e.type in (EventType.THINKING_DELTA, EventType.THINKING_COMPLETED)
+    ]
+
+
+async def test_thinking_streams_then_seals_before_the_answer() -> None:
+    """思考正文流出来（thinking.delta），签名到了就封口（thinking.completed 带用时），再出正文。"""
+    chunks = [
+        [{"type": "thinking", "thinking": "先想", "index": 0}],
+        [{"type": "thinking", "thinking": "一想", "index": 0}],
+        [{"type": "thinking", "thinking": "", "signature": "sig", "index": 0}],
+        [{"type": "text", "text": "答案是 42", "index": 1}],
+    ]
+    events = await collect(
+        spec=make_spec(),
+        run_id=RUN_ID,
+        model=blocks_model(chunks),
+        input_content="hi",
+        clock=_ticking(),
+    )
+    types = [e.type for e in events]
+    thinking = _thinking_events(events)
+    assert "".join(d["text"] for t, d in thinking if t == "thinking.delta") == "先想一想"
+    assert all(d["block"] == 0 for _, d in thinking)
+    (done,) = [d for t, d in thinking if t == "thinking.completed"]
+    assert done["redacted"] is False and done["duration_ms"] > 0
+    assert types.index(EventType.THINKING_COMPLETED) < types.index(EventType.MESSAGE_DELTA)
+    deltas = [e.data["text"] for e in events if e.type == EventType.MESSAGE_DELTA]
+    assert deltas == ["答案是 42"]  # 思考不进正文
+
+
+async def test_thinking_deltas_are_batched_but_the_first_goes_out_at_once() -> None:
+    """一个字一个 chunk 的思考：第一条立刻发，之后攒着，封口前发完（事件少、内容不丢）。"""
+    pieces = [[{"type": "thinking", "thinking": c, "index": 0}] for c in "这是一段很长的思考"]
+    events = await collect(
+        spec=make_spec(),
+        run_id=RUN_ID,
+        model=blocks_model([*pieces, [{"type": "text", "text": "好", "index": 1}]]),
+        input_content="hi",
+        clock=_clock,  # 时间不动：只按字数攒
+    )
+    deltas = [d["text"] for t, d in _thinking_events(events) if t == "thinking.delta"]
+    assert deltas[0] == "这" and "".join(deltas) == "这是一段很长的思考"
+    assert len(deltas) == 2
+
+
+async def test_omitted_or_redacted_thinking_still_reports_how_long() -> None:
+    """只有签名、没有思考正文（display=omitted）或加密的思考：没有 delta，completed 标 redacted。"""
+    for block in (
+        {"type": "thinking", "thinking": "", "signature": "sig", "index": 0},
+        {"type": "redacted_thinking", "data": "xxx", "index": 0},
+    ):
+        events = await collect(
+            spec=make_spec(),
+            run_id=RUN_ID,
+            model=blocks_model([[block], [{"type": "text", "text": "好", "index": 1}]]),
+            input_content="hi",
+            clock=_ticking(),
+        )
+        thinking = _thinking_events(events)
+        assert [t for t, _ in thinking] == ["thinking.completed"], thinking
+        assert thinking[0][1]["redacted"] is True and thinking[0][1]["duration_ms"] > 0
+
+
+async def test_each_model_call_thinks_in_its_own_block_sealed_before_the_tool() -> None:
+    """工具循环里每次模型调用一块思考（block 0、1）；思考在工具调用之前封口，不算写参数的时间。"""
+    from langchain_core.messages import AIMessageChunk
+
+    from tests.fakes import TurnModel, tool_call_chunk
+
+    first = tool_call_chunk("write_todos", '{"todos": []}', "c1")
+    model = TurnModel(
+        scripts=[
+            [
+                AIMessageChunk(content=[{"type": "thinking", "thinking": "要记待办", "index": 0}]),
+                AIMessageChunk(content=first.content, tool_call_chunks=first.tool_call_chunks),
+            ],
+            [
+                AIMessageChunk(content=[{"type": "thinking", "thinking": "记好了", "index": 0}]),
+                AIMessageChunk(content=[{"type": "text", "text": "完成", "index": 1}]),
+            ],
+        ]
+    )
+    events = await collect(
+        spec=make_spec(), run_id=RUN_ID, model=model, input_content="hi", clock=_ticking()
+    )
+    types = [e.type for e in events]
+    done = [e for e in events if e.type == EventType.THINKING_COMPLETED]
+    assert [e.data["block"] for e in done] == [0, 1]
+    assert types.index(EventType.THINKING_COMPLETED) < types.index(EventType.TOOL_STARTED)
+    deltas = [d for t, d in _thinking_events(events) if t == "thinking.delta"]
+    assert [(d["text"], d["block"]) for d in deltas] == [("要记待办", 0), ("记好了", 1)]
+
+
+async def test_thinking_is_sealed_when_the_run_fails_mid_thought() -> None:
+    """思考到一半模型调用失败：先封口（前端停表），再 run.failed。"""
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk
+
+    from tests.fakes import TurnModel
+
+    class DiesWhileThinking(TurnModel):
+        async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=[{"type": "thinking", "thinking": "嗯", "index": 0}])
+            )
+            raise RuntimeError("网关炸了")
+
+    events = await collect(
+        spec=make_spec(),
+        run_id=RUN_ID,
+        model=DiesWhileThinking(),
+        input_content="hi",
+        clock=_ticking(),
+    )
+    types = [e.type for e in events]
+    assert types[-1] == EventType.RUN_FAILED
+    assert types.index(EventType.THINKING_COMPLETED) < types.index(EventType.RUN_FAILED)
+
+
 async def test_usage_is_reported_even_when_the_run_fails() -> None:
     """★ 失败前已经花掉的 token 也要入账：执行器只从 usage.updated 取用量，
     失败分支提前 return 的话失败 run 记成 0（评测 atlas-eng/long-read 撞到）。"""

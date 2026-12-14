@@ -59,12 +59,12 @@ def _held_by(owner: str | None) -> tuple[Any, ...]:
     return (Run.owner == owner, Run.status.in_(_LEASED))
 
 
-#: 不进归档表的事件类型。
+#: 不进归档表的事件类型（现在没有）。
 #:
-#: ★ delta 是 token 级的，一次回答几百到几千条，逐条归档一个长会话能到几十万行。
-#:   thinking.delta 前端不展示，直接不归档；message.delta 带着正文的**位置**，
-#:   合并成每段一行后归档（EventArchive.archive_events）。
-_ARCHIVED_EXCLUDED = frozenset({EventType.THINKING_DELTA})
+#: ★ delta 是 token 级的，一次回答几百到几千条，逐条归档一个长会话能到几十万行：
+#:   message.delta、thinking.delta 都按段 / 块合并成一行后归档（EventArchive.archive_events）。
+#:   思考原先不归档，刷新、回看历史轮次时「已思考 X 秒」和思考内容就没了。
+_ARCHIVED_EXCLUDED: frozenset[EventType] = frozenset()
 
 
 def _wait_reasons(status: str, waiting_on: Any) -> set[str]:

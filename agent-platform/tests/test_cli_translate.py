@@ -439,6 +439,37 @@ def test_translator_accumulates_the_answer_in_blocks() -> None:
     assert t.answer.text == "我去看看结论"
 
 
+def test_translator_blocks_and_times_the_thinking_like_native() -> None:
+    """CLI 的思考与 native 同形：thinking.delta 带块号，开口说话 / 调工具时给 thinking.completed，
+    一轮结束时没封口的也封上（前端据此停表）。"""
+    from datetime import UTC, datetime, timedelta
+
+    from atlas_agent.cli.outcome import terminal_events as _finish
+
+    ticks = iter(datetime(2026, 12, 14, tzinfo=UTC) + timedelta(seconds=n) for n in range(100))
+    t = AcpV1Translator(clock=lambda: next(ticks))
+
+    def note(kind: str, text: str) -> dict:
+        return {"update": {"sessionUpdate": kind, "content": {"text": text}}}
+
+    assert t.update(note("agent_thought_chunk", "先看看")) == [
+        (EventType.THINKING_DELTA, {"text": "先看看", "block": 0})
+    ]
+    out = t.update({"update": {"sessionUpdate": "tool_call", "toolCallId": "tc", "title": "Read"}})
+    assert [k for k, _ in out] == [EventType.THINKING_COMPLETED, EventType.TOOL_STARTED]
+    assert out[0][1]["block"] == 0 and out[0][1]["duration_ms"] > 0
+    assert out[0][1]["redacted"] is False
+    t.update(note("agent_thought_chunk", "看完了"))
+    out = t.update(note("agent_message_chunk", "结论"))
+    assert [k for k, _ in out] == [EventType.THINKING_COMPLETED, EventType.MESSAGE_DELTA]
+    assert out[0][1]["block"] == 1
+    t.update(note("agent_thought_chunk", "再想想"))
+    ended = _finish({"kind": "completed", "response": {"stopReason": "end_turn"}}, t, {}, 60.0)
+    assert ended[0] == (EventType.THINKING_COMPLETED, ended[0][1])
+    assert ended[0][1]["block"] == 2
+    assert t.answer.text == "结论"  # 思考不进正文
+
+
 def test_cancelled_turn_with_usage_does_not_crash_and_carries_the_model() -> None:
     """★ 静默 / 断线 / 关闭导致的取消带着用量时，原先 `usage.model_dump()` 会抛 AttributeError。
 

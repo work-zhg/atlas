@@ -15,9 +15,10 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
-from atlas_engine.contracts.events import Answer, EventType
+from atlas_engine.contracts.events import Answer, EventType, Thinking
 from atlas_engine.runtime.translator import preview_args
 
 from .platform_results import PlatformToolResults
@@ -268,6 +269,10 @@ def model_of(response: Any) -> str | None:
 # ═══════════════════════════════════ 一轮的状态 ═══════════════════════════════════
 
 
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
 class AcpV1Translator:
     """一轮一个实例：逐条映射之外，还持有这一轮的正文累积（Answer）。
 
@@ -280,8 +285,12 @@ class AcpV1Translator:
         self,
         redact: Callable[[str], str] | None = None,
         platform: PlatformToolResults | None = None,
+        clock: Callable[[], datetime] = _utcnow,
     ) -> None:
         self.answer = Answer()
+        #: 思考按次分块、带用时（与 native 同形：delta 带 block，结束给 thinking.completed）
+        self.thinking = Thinking()
+        self._clock = clock
         self._redact = redact
         self._platform = platform
         #: call_id → 上次发出的 (名字, 参数预览)。参数逐字段补全时，没有变化的不重复发
@@ -295,6 +304,12 @@ class AcpV1Translator:
             return []
         out: list[EventIntent] = []
         for kind, data in translate_update(params.get("update")):
+            if kind is EventType.THINKING_DELTA:
+                out.extend(self.thinking.add(str(data.get("text", "")), self._clock()))
+                continue
+            if kind in (EventType.MESSAGE_DELTA, EventType.TOOL_STARTED):
+                # 开口说话、调工具 = 这一次思考结束（与 native 同一条判据）
+                out.extend(self.thinking.seal(self._clock()))
             if kind is EventType.MESSAGE_DELTA:
                 # 正文累计 —— CLI 不发「完成」信号，message.completed 以一轮结束为界拼出
                 self.answer.append(str(data.get("text", "")))
@@ -326,6 +341,10 @@ class AcpV1Translator:
                 self._tool_seen[call_id] = after
             out.append((kind, data))
         return out
+
+    def finish_thinking(self) -> list[EventIntent]:
+        """一轮结束（完成、取消、失败）前：还没封口的思考封口，前端据此停表。"""
+        return self.thinking.seal(self._clock())
 
     def _with_platform_artifact(self, data: dict[str, Any]) -> dict[str, Any]:
         """平台工具（图表）的这次调用有界面结果：补进 artifact，和原生的 tool.completed 一样。"""
