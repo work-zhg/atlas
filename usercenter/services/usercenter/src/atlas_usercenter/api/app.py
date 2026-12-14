@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import exc as sa_exc
 
 from ..errors import UCError
+from ..settings import get_settings
 from . import apps, auth, open, ops, org, perm, users
 
-__all__ = ["create_app"]
+__all__ = ["create_app", "create_app_from_settings"]
+
+logger = logging.getLogger("atlas_usercenter")
 
 
 def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
@@ -28,6 +34,16 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             content={"code": exc.code, "message": exc.message, "details": exc.details},
+        )
+
+    @app.exception_handler(sa_exc.TimeoutError)
+    async def _db_busy(_: Request, exc: sa_exc.TimeoutError) -> JSONResponse:
+        """数据库连接池占满、等不到连接：503 + Retry-After（可重试），不是 500。"""
+        logger.warning("数据库连接池占满：%s", exc)
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            content={"code": "DB_BUSY", "message": "系统忙不过来了，请稍后重试", "details": {}},
         )
 
     @app.exception_handler(RequestValidationError)
@@ -56,3 +72,8 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
     ):
         app.include_router(r)
     return app
+
+
+def create_app_from_settings() -> FastAPI:
+    """uvicorn 按导入串加载的工厂（多进程时每个进程各建一个）。"""
+    return create_app(cors_origins=get_settings().cors_origins)

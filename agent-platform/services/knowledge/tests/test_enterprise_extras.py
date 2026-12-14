@@ -152,6 +152,30 @@ async def test_embedding_tokens_recorded_on_span(rt: Any) -> None:
     assert span.attributes["knowledge.embedding.cached"] == 1  # type: ignore[attr-defined]
 
 
+async def test_query_embedding_cache_hits_with_decoding_redis() -> None:
+    """服务里的 Redis 客户端按 UTF-8 解码回复（atlas_redis 默认）：查询向量缓存照样命中
+    （原先存二进制，读回来解码失败、每次重算；多人验证 2026-12-14 #13）。"""
+    import redis.asyncio as aioredis
+    from conftest import TEST_REDIS
+
+    class Counting(FakeEmbedding):
+        calls = 0
+
+        def embed_query(self, text: str) -> list[float]:
+            Counting.calls += 1
+            return super().embed_query(text)
+
+    redis = aioredis.from_url(TEST_REDIS, decode_responses=True)
+    try:
+        emb = CacheEmbedding(Counting(), redis=redis)
+        text = f"请假几天-{id(emb)}"
+        first = await emb.embed_query(text)
+        assert await emb.embed_query(text) == pytest.approx(first, abs=1e-6)
+        assert Counting.calls == 1
+    finally:
+        await redis.aclose()
+
+
 # ───────────────────────────────────────────── 自适应多查询
 
 

@@ -169,6 +169,11 @@ class Agent(TenantOwned, Base, TimestampMixin):
     #: 编辑器里自动保存的草稿（迁移 0042）：不产生版本，「发布」时才写版本。None = 没有未发布的修改
     draft_spec: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
     draft_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    #: 编辑版本（迁移 0055）：草稿或当前版本每变一次加一。编辑器保存草稿、发布、放弃修改时带上
+    #: 自己载入时看到的，对不上回 409 —— 两个人同时编辑，后存的不会悄悄盖掉先存的
+    draft_rev: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    #: 最后一次改编辑状态（存草稿、放弃修改、发布）的人：冲突时告诉对方是谁改的
+    draft_updated_by_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("agent_uuid", name="uk_agent_uuid"),

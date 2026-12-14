@@ -7,7 +7,7 @@ import signal
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
-from atlas_engine.contracts import EngineError
+from atlas_engine.contracts import SYSTEM_BUSY, EngineError
 from atlas_jobs import JobScheduler
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI
@@ -29,7 +29,7 @@ from .config import get_settings
 from .db.session import get_sessionmaker
 from .device.gateway import DeviceGateway, GatewayUnavailable
 from .device.sessions import DeviceSessions
-from .errors import AppError
+from .errors import AppError, CapabilityUnavailable
 from .executor.compose import build_executor, register_jobs
 from .instance import instance_id
 from .maintainer import Maintainer
@@ -281,6 +281,27 @@ def create_app() -> FastAPI:
                     "details": {k: str(v) for k, v in exc.details.items()},
                 }
             },
+        )
+
+    @app.exception_handler(CapabilityUnavailable)
+    async def capability_handler(request: Request, exc: CapabilityUnavailable) -> JSONResponse:
+        """请求里用到的依赖服务连不上（模型平台、MCP 网关、知识库……）：503 可重试，一行日志。
+
+        ★ 原先落到 500，每次都打一屏堆栈：运营中心重试开通初始化时，日志里大半是它刷的
+          （多人验证 2026-12-14「顺带看到的」）。
+        ★ 不是依赖故障的（system_fault 为假，配置、授权一类）照旧 500 并记堆栈：这里只收依赖故障。
+        """
+        if not exc.system_fault:
+            logger.error("%s %s 失败", request.method, request.url.path, exc_info=exc)
+            return JSONResponse(
+                status_code=500,
+                content={"error": {"kind": exc.kind, "message": SYSTEM_BUSY, "details": {}}},
+            )
+        logger.warning("%s %s：依赖的服务不可用：%s", request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "5"},
+            content={"error": {"kind": exc.kind, "message": exc.user_message, "details": {}}},
         )
 
     @app.exception_handler(GatewayUnavailable)

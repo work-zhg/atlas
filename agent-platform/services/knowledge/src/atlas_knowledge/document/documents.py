@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import mimetypes
+import re
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
@@ -27,9 +28,9 @@ from ..parse import SUPPORTED_EXTENSIONS, parse
 from ..parse.extractor import extension_of
 from ..runtime import Runtime
 from ..segment import index_processor
-from .runner import pause_key
+from .runner import pause_key, supersede
 
-__all__ = ["DocumentService", "UploadFile", "on_dataset_deleted"]
+__all__ = ["DocumentService", "UploadFile", "on_dataset_deleted", "version_key"]
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,25 @@ async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDele
         await asyncio.to_thread(rt.storage.delete_prefix, prefix)
     except Exception:
         logger.warning("删除知识库原文件失败：%s", prefix, exc_info=True)
+
+
+#: 名字里的年份（2025、2026 年版……）
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_YEAR_WORD = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)\s*(?:年度版|年版|年度|年|版)?")
+_NAME_NOISE = re.compile(r"[\s_\-·.()（）\[\]【】]+")
+
+
+def version_key(name: str) -> tuple[str, int] | None:
+    """「差旅制度2025版.docx」→（"差旅制度", 2025）：去掉扩展名和年份后的名字，和年份。
+
+    名字里正好有一个年份才算（没有、或有好几个的分不清哪个是版本）。
+    """
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    years = _YEAR.findall(stem)
+    if len(years) != 1:
+        return None
+    base = _NAME_NOISE.sub("", _YEAR_WORD.sub("", stem)).lower()
+    return (base, int(years[0])) if base else None
 
 
 @dataclass
@@ -246,10 +266,8 @@ class DocumentService:
             )
             or 0
         )
-        if doc_form != ds.doc_form:
-            if count:
-                raise Invalid("同一知识库内的文档须使用相同的分段结构")
-            ds.doc_form = doc_form
+        if doc_form != ds.doc_form and count:
+            raise Invalid("同一知识库内的文档须使用相同的分段结构")
         if count + len(files) > self._rt.settings.max_documents_per_dataset:
             raise Invalid(f"单个知识库最多 {self._rt.settings.max_documents_per_dataset} 份文档")
         exts = [self._check_file(f) for f in files]
@@ -257,6 +275,20 @@ class DocumentService:
         await self._rt.storage_capacity.check(self._s, sum(len(f.data) for f in files))
         mode, rules = self._rule(doc_form, process_rule)
 
+        # ★ 先把文件放进对象存储、再开短事务落库：原先在事务里逐个写文件，一直占着数据库连接，
+        #   多人同时上传时连接池被占满，连只在浏览的人也 500（多人验证 2026-12-14 #3）。
+        #   到这里只读过库：提交一下，把连接交还连接池
+        await self._s.commit()
+        staged: list[tuple[UUID, UploadFile, str, str, str | None]] = []
+        for f, ext in zip(files, exts, strict=True):
+            doc_uuid = uuid4()
+            key = f"{ds.storage_prefix}/{doc_uuid}/{f.filename.rsplit('/', 1)[-1]}"
+            mime = f.content_type or mimetypes.guess_type(f.filename)[0]
+            await asyncio.to_thread(self._rt.storage.put, key, f.data, mime)
+            staged.append((doc_uuid, f, ext, key, mime))
+
+        if doc_form != ds.doc_form:  # 空库第一次上传，定下分段结构
+            ds.doc_form = doc_form
         rule = ProcessRule(dataset_uuid=ds.uuid, mode=mode, rules=rules, created_by=access.p.uid)
         self._s.add(rule)
         await self._s.flush()
@@ -272,12 +304,7 @@ class DocumentService:
         )
         batch = uuid4().hex
         docs: list[Document] = []
-        for i, (f, ext) in enumerate(zip(files, exts, strict=True), start=1):
-            doc_uuid = uuid4()
-            base = f.filename.rsplit("/", 1)[-1]
-            key = f"{ds.storage_prefix}/{doc_uuid}/{base}"
-            mime = f.content_type or mimetypes.guess_type(f.filename)[0]
-            await asyncio.to_thread(self._rt.storage.put, key, f.data, mime)
+        for i, (doc_uuid, f, ext, key, mime) in enumerate(staged, start=1):
             doc = Document(
                 uuid=doc_uuid,
                 dataset_uuid=ds.uuid,
@@ -306,9 +333,83 @@ class DocumentService:
             self._s.add(doc)
             docs.append(doc)
         await self._s.commit()
+        bulk = len(docs) > self._rt.settings.ingest_bulk_threshold
         for d in docs:
-            self._rt.dispatcher.indexing(str(d.uuid))
+            self._rt.dispatcher.indexing(str(d.uuid), bulk=bulk)
         return batch, docs
+
+    async def version_hints(self, ds_uuid: UUID, docs: list[Document]) -> list[dict[str, Any]]:
+        """刚传的文档里，名字和库里的只差年份、年份更新的（「差旅制度2026版」对「差旅制度2025版」）：
+        → [{document_id, document_name, older: [{id, name}]}]，让上传的人确认是不是新版本。
+
+        用户按「2025版.docx」这样一份份上传时不会去设「新版本」，旧版一直是当前版本，检索时常排在
+        新版前面（多人验证 2026-12-14 #10）。同一批里有同名的几年，只给最新那份提示。
+        """
+        mine: dict[str, tuple[Document, int]] = {}
+        for d in docs:
+            key = version_key(d.name)
+            if key is None or d.version_group is not None:  # 上传时已指定了取代谁
+                continue
+            if key[0] not in mine or key[1] > mine[key[0]][1]:
+                mine[key[0]] = (d, key[1])
+        if not mine:
+            return []
+        rows = await self._s.execute(
+            select(Document.uuid, Document.name).where(
+                Document.dataset_uuid == ds_uuid, Document.is_current.is_(True)
+            )
+        )
+        older: dict[str, list[dict[str, str]]] = {}
+        for uuid, name in rows.all():
+            key = version_key(name)
+            if key is not None and key[0] in mine and key[1] < mine[key[0]][1]:
+                older.setdefault(key[0], []).append({"id": str(uuid), "name": name})
+        return [
+            {"document_id": str(d.uuid), "document_name": d.name, "older": older[base]}
+            for base, (d, _year) in mine.items()
+            if base in older
+        ]
+
+    async def supersede(
+        self, access: DatasetAccess, doc: Document, old_ids: list[UUID]
+    ) -> list[Document]:
+        """把已经传上来的文档设为这几份的新版本（同上传时指定 supersedes，只是事后补设）。
+
+        几份旧版本各自有版本组的并成一组。文档已入库完成的现在就取代；还在入库的，入库完成时取代。
+        → 被取代的旧版本。
+        """
+        access.require_write()
+        if not old_ids or doc.uuid in old_ids:
+            raise Invalid("请选择要被取代的旧版本（不能是它自己）")
+        olds = list(
+            (
+                await self._s.scalars(
+                    select(Document).where(
+                        Document.uuid.in_(old_ids), Document.dataset_uuid == doc.dataset_uuid
+                    )
+                )
+            ).all()
+        )
+        if len(olds) != len(set(old_ids)):
+            raise NotFound("要取代的旧版本不存在")
+        group = (
+            doc.version_group or next((o.version_group for o in olds if o.version_group), None)
+        ) or olds[0].uuid
+        for o in [doc, *olds]:
+            if o.version_group is not None and o.version_group != group:
+                await self._s.execute(
+                    update(Document)
+                    .where(Document.version_group == o.version_group)
+                    .values(version_group=group)
+                )
+            o.version_group = group
+            if o is not doc and doc.doc_metadata is None:
+                doc.doc_metadata = o.doc_metadata
+        await self._s.flush()
+        retired = await supersede(self._s, doc) if doc.indexing_status == "completed" else []
+        for d in [*retired, doc]:
+            await sync_doc_payload(self._s, self._rt, access.ds, d)
+        return retired
 
     async def resegment(
         self, access: DatasetAccess, doc: Document, process_rule: dict[str, Any] | None

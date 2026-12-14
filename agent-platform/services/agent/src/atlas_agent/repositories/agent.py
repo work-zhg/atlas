@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -48,10 +48,12 @@ class AgentRepository:
         visible: Any = None,
         created_by: UUID | None = None,
         not_created_by: UUID | None = None,
+        cursor: tuple[datetime, UUID] | None = None,
     ) -> builtins.list[tuple[Agent, AgentVersion]]:
         """visible：可见范围的 SQL 条件（auth/agent_access.Visibility）。None = 不过滤。
 
         created_by / not_created_by：「我创建的」/「共享给我的」。
+        cursor：上一页最后一行的 (updated_at, agent_uuid)，按同样的顺序往后取（keyset）。
         """
         cv = aliased(AgentVersion)
         stmt = select(Agent, cv).join(cv, cv.agent_version_uuid == Agent.current_version_uuid)
@@ -77,6 +79,14 @@ class AgentRepository:
             # spec 是 JSONB，模型 id 在 spec->'model'->>'model'
             stmt = stmt.where(cv.spec["model"]["model"].as_string() == model)
 
+        if cursor is not None:
+            ts, last_id = cursor
+            stmt = stmt.where(
+                or_(
+                    Agent.updated_at < ts,
+                    and_(Agent.updated_at == ts, Agent.agent_uuid < last_id),
+                )
+            )
         stmt = stmt.order_by(Agent.updated_at.desc(), Agent.agent_uuid.desc()).limit(limit)
         return [(r[0], r[1]) for r in (await self._session.execute(stmt)).all()]
 
@@ -172,16 +182,26 @@ class AgentRepository:
 
         agent.current_version_uuid = version.agent_version_uuid
         agent.updated_at = func.now()
+        agent.draft_rev += 1
+        agent.draft_updated_by_uuid = created_by
         await self._session.flush()
         await self._session.refresh(agent)
         await self._session.refresh(version)
         return version
 
-    async def save_draft(self, agent: Agent, spec: dict[str, Any] | None) -> None:
-        """草稿：自动保存，不产生版本。None = 清掉（发布之后、或放弃修改）。"""
+    async def save_draft(
+        self, agent: Agent, spec: dict[str, Any] | None, *, by: UUID | None = None
+    ) -> None:
+        """草稿：自动保存，不产生版本。None = 清掉（发布之后、或放弃修改）。编辑版本加一。"""
         agent.draft_spec = spec
         agent.draft_updated_at = datetime.now(UTC) if spec is not None else None
+        agent.draft_updated_by_uuid = by
+        agent.draft_rev += 1
         await self._session.flush()
+
+    async def lock(self, agent: Agent) -> None:
+        """锁住这一行并重新读：同一个智能体同时到的几次保存 / 发布排队，后到的看到的是最新的。"""
+        await self._session.refresh(agent, with_for_update=True)
 
     async def preview_version(
         self, *, agent: Agent, spec: dict[str, Any], created_by: UUID

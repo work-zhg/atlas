@@ -247,13 +247,30 @@ async def test_list_scope_and_my_fields(client: httpx.AsyncClient, clean_db: Non
     assert all(a["id"] != agent_id for a in shared)
 
 
+async def test_list_pages_with_cursor(client: httpx.AsyncClient, clean_db: None) -> None:
+    """看得到的超过一页时跟着游标取完（原先只有 limit，超出的看不到；多人验证 2026-12-14 #9）。"""
+    made = {await _agent(client, f"page-{i}") for i in range(5)}
+    seen: list[str] = []
+    cursor = None
+    for _ in range(5):
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        body = (await client.get("/v1/agents", params=params)).json()
+        seen += [a["id"] for a in body["data"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert len(seen) == len(set(seen)) == 5 and set(seen) == made
+    r = await client.get("/v1/agents", params={"cursor": "坏的"})
+    assert r.status_code == 400 and r.json()["error"]["kind"] == "invalid_cursor"
+
+
 async def test_draft_then_publish(client: httpx.AsyncClient, clean_db: None) -> None:
     agent_id = await _agent(client, "draft-publish")
     detail = (await client.get(f"/v1/agents/{agent_id}")).json()
     spec = {**detail["spec"], "system_prompt": "改过的提示词"}
 
     r = await client.put(f"/v1/agents/{agent_id}/draft", json={"spec": spec})
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
     detail = (await client.get(f"/v1/agents/{agent_id}")).json()
     assert detail["version"] == 1  # 草稿不产生版本
     assert detail["has_draft"] and detail["draft_spec"]["system_prompt"] == "改过的提示词"
@@ -284,6 +301,47 @@ async def test_discard_draft(client: httpx.AsyncClient, clean_db: None) -> None:
     await client.put(f"/v1/agents/{agent_id}/draft", json={"spec": {**spec, "system_prompt": "x"}})
     assert (await client.delete(f"/v1/agents/{agent_id}/draft")).status_code == 204
     assert (await client.get(f"/v1/agents/{agent_id}")).json()["has_draft"] is False
+
+
+async def test_two_editors_do_not_overwrite_each_other(
+    client: httpx.AsyncClient, clean_db: None
+) -> None:
+    """两个人同时打开编辑器：后存的带着旧的编辑版本 → 409，说是谁改的；发布出去的是自己看到的那份
+    （原先后存的悄悄盖掉先存的，发布了别人的草稿；多人验证 2026-12-14 #8）。"""
+    agent_id = await _agent(client, "co-edit")
+    other = httpx.AsyncClient(
+        transport=client._transport,  # type: ignore[attr-defined]
+        base_url="http://test",
+        headers={"X-Uid": "00000000-0000-0000-0000-0000000000b2"},
+    )
+    url = f"/v1/agents/{agent_id}"
+    detail = (await client.get(url)).json()
+    seen = detail["draft_rev"]
+    assert (await other.get(url)).json()["draft_rev"] == seen
+    mine = {**detail["spec"], "system_prompt": "我改的"}
+    theirs = {**detail["spec"], "system_prompt": "他改的"}
+
+    r = await client.put(f"{url}/draft", json={"spec": mine, "rev": seen})
+    assert r.status_code == 200, r.text
+    rev = r.json()["rev"]
+    assert rev > seen
+    r = await other.put(f"{url}/draft", json={"spec": theirs, "rev": seen})
+    assert r.status_code == 409, r.text
+    err = r.json()["error"]
+    assert err["kind"] == "draft_conflict" and err["details"]["rev"] == str(rev)
+    assert err["details"]["by"] in err["message"]
+    assert (await other.post(f"{url}/publish", json={"rev": seen})).status_code == 409
+    assert (await other.delete(f"{url}/draft", params={"rev": seen})).status_code == 409
+
+    r = await client.post(f"{url}/publish", json={"note": "我的", "rev": rev})
+    assert r.status_code == 200, r.text
+    assert r.json()["spec"]["system_prompt"] == "我改的"
+    # 载入最新的再改就行；不带编辑版本的旧客户端照旧不核对
+    latest = (await other.get(url)).json()["draft_rev"]
+    r = await other.put(f"{url}/draft", json={"spec": theirs, "rev": latest})
+    assert r.status_code == 200, r.text
+    assert (await client.put(f"{url}/draft", json={"spec": mine})).status_code == 200
+    await other.aclose()
 
 
 async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
@@ -342,3 +400,21 @@ async def test_cli_agent_gets_default_adapter(client: httpx.AsyncClient, clean_d
     )
     assert r.status_code == 201, r.text
     assert r.json()["spec"]["cli"]["adapter"] == "node /opt/acp-cli/bin/claude-acp"
+
+
+async def test_a_dependency_that_is_down_answers_503_not_500() -> None:
+    """依赖的服务连不上（模型平台等）：503 + Retry-After、一行日志，不是 500 + 一屏堆栈
+    （运营中心重试开通初始化时刷满日志；多人验证 2026-12-14「顺带看到的」）。"""
+    from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable
+    from atlas_engine.contracts import SYSTEM_BUSY
+
+    app = create_app()
+
+    @app.get("/v1/_down")
+    async def down() -> None:
+        raise ModelPlatformUnavailable("模型管理平台暂时不可用：ConnectError")
+
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get("/v1/_down")
+    assert r.status_code == 503 and r.headers["Retry-After"] == "5"
+    assert r.json()["error"]["message"] == SYSTEM_BUSY

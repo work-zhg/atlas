@@ -375,26 +375,38 @@ def test_readyz(gw: Gateway) -> None:
 # ─────────────────────────────────────────────── 登录失败封禁（最后跑：会封掉测试机自己的 IP）
 
 
-def test_login_failures_ban_the_ip(gw: Gateway) -> None:
+def test_login_failures_block_login_only(gw: Gateway) -> None:
+    """同一 IP 上同一账号失败太多 → 只封这个账号的登录；同一 IP 失败太多 → 封这个 IP 的登录。
+    已登录的请求、别的站点一律不拦（公司共用出口 IP，多人验证 2026-12-14 #5）。"""
+
+    def login(account: str, password: str, path: str = "/uc/api/v1/auth/login"):
+        return gw.post(path, body=f'{{"account":"{account}","password":"{password}"}}'.encode())
+
     try:
         # 别的 401（没登录、令牌过期）不数
         for _ in range(5):
             assert gw.get("/atlas/v1/threads").status == 401
-        assert gw.post("/uc/api/v1/auth/login", body=b'{"password":"bad"}').status == 401
-        assert gw.post("/uc/api/v1/auth/token", body=b'{"password":"bad"}').status == 401
-        # 登录成功不清零
-        assert gw.post("/uc/api/v1/auth/login", body=b'{"password":"good"}').status == 200
-        assert gw.get("/atlas-ui/").status == 200
-        # 第 3 次失败（测试里阈值是 3）→ 封
-        assert gw.post("/uc/api/v1/auth/login", body=b'{"password":"bad"}').status == 401
-        body = assert_error(gw.get("/atlas-ui/"), 403, "IP_BLOCKED")
+        assert login("zhang", "bad").status == 401
+        assert login("zhang", "bad", "/uc/api/v1/auth/token").status == 401
+        # 第 2 次（测试里账号阈值是 2）→ 这个 IP 上张三不能登录，密码对也不行；别人照常
+        body = assert_error(login("zhang", "good"), 403, "LOGIN_BLOCKED")
         assert "2 分钟" in body["message"]
-        assert gw.get("/", host=LANGFUSE).status == 403  # 所有站点都封
+        assert login("Zhang ", "good").status == 403  # 账号不分大小写、去空白
+        assert login("li", "good").status == 200
+        # 登录成功不清零：IP 上第 3 次失败（IP 阈值是 3）→ 这个 IP 不能登录
+        assert login("li", "bad").status == 401
+        assert_error(login("wang", "good"), 403, "IP_BLOCKED")
+        # 已登录的请求、页面、别的站点都不拦
+        assert gw.get("/atlas-ui/").status == 200
+        assert gw.get("/atlas/v1/threads").status == 401  # 照常走认证，不是 403
+        assert gw.get("/", host=LANGFUSE).status == 200
         bans = gw.admin("GET", "/bans").json()["bans"]
-        assert len(bans) == 1 and bans[0]["minutes_left"] == 2
+        assert sorted(b.get("account", "") for b in bans) == ["", "/zhang"]
+        assert all(b["minutes_left"] == 2 for b in bans)
         ip = bans[0]["ip"]
         assert gw.admin("DELETE", f"/bans/{ip}").json() == {"ip": ip, "was_banned": True}
-        assert gw.get("/atlas-ui/").status == 200
+        assert gw.admin("GET", "/bans").json()["bans"] == []
+        assert login("zhang", "good").status == 200
     finally:
         for b in gw.admin("GET", "/bans").json()["bans"]:
             gw.admin("DELETE", f"/bans/{b['ip']}")

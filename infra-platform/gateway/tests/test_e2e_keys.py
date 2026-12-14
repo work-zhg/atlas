@@ -89,16 +89,18 @@ def test_reload_keeps_keys_and_bans(fresh: Gateway) -> None:
     g.start()
     g.wait_ready()
     try:
+        login = "/uc/api/v1/auth/login"
         for _ in range(3):
-            assert g.post("/uc/api/v1/auth/login", body=b'{"password":"bad"}').status == 401
-        assert g.get("/atlas-ui/").status == 403
+            assert g.post(login, body=b'{"password":"bad"}').status == 401
+        assert g.post(login, body=b'{"password":"good"}').status == 403
         out = g.exec(
             "openresty -t -q -c /etc/openresty/atlas/nginx.conf"
             " && openresty -s reload -c /etc/openresty/atlas/nginx.conf"
         )
         assert "emerg" not in out, out
         time.sleep(1)
-        assert g.get("/atlas-ui/").status == 403  # 封禁表在共享内存里，reload 不丢
+        # 封禁表在共享内存里，reload 不丢
+        assert g.post(login, body=b'{"password":"good"}').status == 403
         assert g.admin("GET", "/readyz").status == 200
     finally:
         for b in g.admin("GET", "/bans").json()["bans"]:

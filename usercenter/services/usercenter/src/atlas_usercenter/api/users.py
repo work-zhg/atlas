@@ -15,7 +15,7 @@ from ..org.service import OrgService
 from ..perm.data import DataService, level_name
 from ..perm.effective import authz_snapshot, can_access, effective_roles
 from ..perm.service import GrantService
-from ..perm.views import positions_of
+from ..perm.views import positions_of, roles_and_positions
 from ..user.service import UserService
 from .deps import Principal, SessionDep, SettingsDep, require
 from .views import app_view, login_log_view, user_brief, user_view
@@ -65,6 +65,35 @@ async def _digital_extra(session: SessionDep, user: User) -> dict[str, Any]:
     }
 
 
+async def _digital_extras(session: SessionDep, users: list[User]) -> dict[UUID, dict[str, Any]]:
+    """同 _digital_extra，一页数字员工一起查。"""
+    digital = [u for u in users if u.is_digital]
+    if not digital:
+        return {}
+    owner_ids = {u.owner_uuid for u in digital if u.owner_uuid is not None}
+    app_ids = {u.source_app_uuid for u in digital if u.source_app_uuid is not None}
+    owners = (
+        {o.uuid: o for o in await session.scalars(select(User).where(User.uuid.in_(owner_ids)))}
+        if owner_ids
+        else {}
+    )
+    apps = (
+        {a.uuid: a for a in await session.scalars(select(App).where(App.uuid.in_(app_ids)))}
+        if app_ids
+        else {}
+    )
+    out: dict[UUID, dict[str, Any]] = {}
+    for u in digital:
+        app = apps.get(u.source_app_uuid) if u.source_app_uuid else None
+        out[u.uuid] = {
+            "owner": user_brief(owners.get(u.owner_uuid) if u.owner_uuid else None),
+            "source_app": {"id": str(app.uuid), "name": app.name, "code": app.code}
+            if app
+            else None,
+        }
+    return out
+
+
 @router.get("")
 async def list_users(
     session: SessionDep,
@@ -82,18 +111,21 @@ async def list_users(
         status=status, dept_uuid=dept_id, q=q, page=Page(page, size), user_type=type
     )
     paths = await _dept_paths(session)
+    users = [user for user, _cred, _st in res["rows"]]
+    # ★ 整页一起查角色、岗位、数字员工的负责人与来源应用：原先逐人查（N+1）
+    extras = await roles_and_positions(session, users)
+    digital = await _digital_extras(session, users)
     items = []
     for user, cred, _st in res["rows"]:
-        eff = await effective_roles(session, user)
-        uc_roles = [e.role.name for e in eff.values() if e.role.is_builtin]
+        uc_roles, positions = extras[user.uuid]
         items.append(
             user_view(
                 user,
                 cred,
                 dept_path=paths.get(user.dept_uuid, []) if user.dept_uuid else [],
-                positions=await positions_of(session, user),
+                positions=positions,
                 uc_roles=uc_roles,
-                **await _digital_extra(session, user),
+                **digital.get(user.uuid, {}),
             )
         )
     return {"total": res["total"], "counts": res["counts"], "items": items}

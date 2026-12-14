@@ -9,6 +9,7 @@
   就不悄悄换写入方 —— 写报错；读降级到对象存储（读不会多出一个写入方，比让一次读失败好）。
 ★ 文件操作不会触发建沙箱：没有运行中的沙箱就走对象存储（多数会话一直是这样）。
 ★ 活动不在这里记：打开文件会话时基座的沙箱内执行顺带记一次（原先要工作区回头通知原生沙箱）。
+  只有写算活动：读不需要沙箱活着，算进去的话人开着会话页沙箱就一直回收不了。
 """
 
 from __future__ import annotations
@@ -47,8 +48,9 @@ class WorkspaceRouting:
             return await self._native.current(self._ws)
         return await self._native.current_of_user(self._ws)
 
-    async def store(self, ref: SandboxRef) -> SandboxFiles:
-        return SandboxFiles(await self._exec.open_files(ref.sandbox_uuid), self._ws.layout())
+    async def store(self, ref: SandboxRef, *, activity: bool = True) -> SandboxFiles:
+        files = await self._exec.open_files(ref.sandbox_uuid, activity=activity)
+        return SandboxFiles(files, self._ws.layout())
 
     async def gone(self, ref: SandboxRef) -> bool:
         """请求失败后问一句：沙箱确实不在了就去掉记录（返回 True），之后走对象存储。"""
@@ -75,7 +77,8 @@ class StoreRouter:
         if routing is None or ref is None:
             return await asyncio.to_thread(fn, self.direct)
         try:
-            store = await routing.store(ref)
+            # 只有写算沙箱的活动：读（打开会话页列文件）不推迟闲置回收
+            store = await routing.store(ref, activity=refuse is not None)
         except SandboxGone:
             await routing.gone(ref)
             return await asyncio.to_thread(fn, self.direct)

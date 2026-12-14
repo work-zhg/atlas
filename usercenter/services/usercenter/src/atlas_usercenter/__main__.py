@@ -38,12 +38,19 @@ def _port() -> int:
 def serve() -> None:
     import uvicorn
 
-    from .api.app import create_app
-
+    settings = get_settings()
+    workers = max(1, settings.workers)
+    if workers > 1 and not settings.jwt_signing_key:
+        logger.warning(
+            "没配签名私钥（ATLAS_UC_JWT_SIGNING_KEY）：各进程的私钥互相不认，只起 1 个进程"
+        )
+        workers = 1
     uvicorn.run(
-        create_app(cors_origins=get_settings().cors_origins),
+        "atlas_usercenter.api.app:create_app_from_settings",
+        factory=True,
         host=os.environ.get("ATLAS_UC_HOST", "0.0.0.0"),
         port=_port(),
+        workers=workers,
     )
 
 

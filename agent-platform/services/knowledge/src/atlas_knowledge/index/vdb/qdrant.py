@@ -70,11 +70,22 @@ class QdrantVector(BaseVector):
     async def create(self, dim: int) -> bool:
         if await self._c.collection_exists(self.collection):
             return False
-        await self._c.create_collection(
-            self.collection,
-            vectors_config={DENSE: models.VectorParams(size=dim, distance=models.Distance.COSINE)},
-            sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
-        )
+        try:
+            await self._c.create_collection(
+                self.collection,
+                vectors_config={
+                    DENSE: models.VectorParams(size=dim, distance=models.Distance.COSINE)
+                },
+                sparse_vectors_config={
+                    SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)
+                },
+            )
+        except Exception:
+            # ★ 新库的头几篇同时入库（worker 多进程），别的进程刚建好：当作已存在。原先回 409，
+            #   那篇文档入库失败要手动重试（多人验证 2026-12-14 #4）
+            if await self._c.collection_exists(self.collection):
+                return False
+            raise
         for key, kind in _BASE_INDEXES:
             await self.ensure_index(key, kind)
         return True

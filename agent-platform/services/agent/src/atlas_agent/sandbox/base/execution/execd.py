@@ -261,10 +261,15 @@ class ExecdChannel:
 
     # ------------------------------------------------------------------ 文件
 
-    async def open_files(self, sandbox_uuid: UUID) -> FileSession:
-        """异步（要先取地址和令牌），返回的会话是同步的。打开文件算一次活动。"""
+    async def open_files(self, sandbox_uuid: UUID, *, activity: bool = True) -> FileSession:
+        """异步（要先取地址和令牌），返回的会话是同步的。打开文件算一次活动。
+
+        activity=False：只是读（如打开会话页列工作区文件），不推迟闲置回收 —— 原先人只要开着页面，
+        沙箱就一直回收不了（多人验证 2026-12-14 #11）。读不需要沙箱活着，回收后直接读对象存储。
+        """
         target = await self._target(sandbox_uuid)
-        await self._ledger.touch(sandbox_uuid)
+        if activity:
+            await self._ledger.touch(sandbox_uuid)
         return ExecdFileSession(
             target.url,
             target.token.get_secret_value(),

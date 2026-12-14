@@ -1,7 +1,7 @@
 """知识库服务的入口。
 
 python -m atlas_knowledge serve      起 HTTP 服务（默认 :8050）
-python -m atlas_knowledge worker     起 Celery worker（队列 dataset）
+python -m atlas_knowledge worker     起 Celery worker（队列 dataset、dataset_bulk）
 python -m atlas_knowledge migrate    升级知识库库到最新
 python -m atlas_knowledge sync-doc-ok
                                      修数据：按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）
@@ -109,7 +109,7 @@ def main() -> None:
     sub.add_parser("migrate")
     w = sub.add_parser("worker")
     w.add_argument("--concurrency", type=int, default=None)
-    w.add_argument("--queues", default="dataset")
+    w.add_argument("--queues", default="dataset,dataset_bulk")
     sub.add_parser("sync-doc-ok", help="按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）")
     args = parser.parse_args()
     if args.command == "serve":

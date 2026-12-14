@@ -1,6 +1,7 @@
 """中文分词、关键词与 BM25 稀疏向量。
 
-    tokenize()        jieba 搜索引擎模式分词，去停用词与标点（BM25 的词表）
+    tokenize()        jieba 搜索引擎模式分词，去停用词与标点，再加上整个的编号（BM25 的词表）
+    identifiers()     文本里的编号（RD_API-7120、HT-2025-0381、INC-20260312）
     extract_keywords() jieba TF-IDF 关键词（加权重排用，同 Dify JiebaKeywordTableHandler）
     bm25_document() / bm25_query()  稀疏向量，写进 Qdrant 的 bm25 向量
 
@@ -19,7 +20,14 @@ import re
 import threading
 from collections import Counter
 
-__all__ = ["bm25_document", "bm25_query", "extract_keywords", "tokenize"]
+__all__ = [
+    "bm25_document",
+    "bm25_query",
+    "extract_keywords",
+    "identifier_query",
+    "identifiers",
+    "tokenize",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +45,10 @@ these those i you he she we they what which who whom how why when where do does 
 """
 STOPWORDS = frozenset(_STOPWORDS_TEXT.split())
 
-_WORD = re.compile(r"\w", re.UNICODE)
+_WORD = re.compile(r"[^\W_]", re.UNICODE)
+#: 编号：字母数字段用 - 或 _ 连起来，既有字母又有数字（日期、纯数字串不算）
+#: 边界只看 ASCII：中文里紧挨着写的（XX公司RD_API-7120文档）也要认出来
+_IDENT = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+(?![A-Za-z0-9_])")
 _init_lock = threading.Lock()
 _ready = False
 
@@ -56,7 +67,23 @@ def _jieba():  # type: ignore[no-untyped-def]
     return jieba
 
 
+def identifiers(text: str) -> list[str]:
+    """文本里的编号（小写、去重、保持出现顺序）。"""
+    found = (
+        m.group(0).lower()
+        for m in _IDENT.finditer(text)
+        if any(c.isalpha() for c in m.group(0)) and any(c.isdigit() for c in m.group(0))
+    )
+    return list(dict.fromkeys(found))
+
+
 def tokenize(text: str) -> list[str]:
+    """jieba 分出来的词，再加上整个的编号。
+
+    ★ 编号 jieba 会拆成 rd / api / 7120：号码相近的文档（RD_API-7196）拆出来的词几乎一样，按编号
+      查文档命中率很低（多人验证 2026-12-14 #10）。整个编号多算一个词，只有编号完全一样才命中，
+      在全集合里又很少见（IDF 高），排得上去。已经入库的文档要重新入库才有这个词。
+    """
     jieba = _jieba()
     out: list[str] = []
     for tok in jieba.lcut_for_search(text.lower()):
@@ -64,6 +91,7 @@ def tokenize(text: str) -> list[str]:
         if not tok or tok in STOPWORDS or not _WORD.search(tok):
             continue
         out.append(tok)
+    out.extend(identifiers(text))
     return out
 
 
@@ -93,4 +121,10 @@ def bm25_document(text: str) -> tuple[list[int], list[float]]:
 
 def bm25_query(text: str) -> tuple[list[int], list[float]]:
     ids = list(dict.fromkeys(_token_id(t) for t in tokenize(text)))
+    return ids, [1.0] * len(ids)
+
+
+def identifier_query(codes: list[str]) -> tuple[list[int], list[float]]:
+    """只按整个编号查的稀疏向量（编号召回：语义检索分不清号码相近的编号）。"""
+    ids = list(dict.fromkeys(_token_id(c) for c in codes))
     return ids, [1.0] * len(ids)

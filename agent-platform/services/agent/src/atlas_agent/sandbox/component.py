@@ -127,6 +127,7 @@ class SandboxComponent:
             quota=quota,
             cache_s=settings.sandbox_binding_cache_s,
             tenant_quota=tenant_quota,
+            create_concurrency=settings.sandbox_create_concurrency,
         )
         images = ImagePolicy(
             settings.sandbox_default_image,

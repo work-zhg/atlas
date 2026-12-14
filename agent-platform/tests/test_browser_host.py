@@ -352,9 +352,14 @@ class _FakeDaemon:
         self.exported: list[set[Site]] = []
         self.state = StateBundle()
         self.fail_export = False
+        #: 前几次拉起失败（冷启动时守护的命令结果丢了）
+        self.fail_starts = 0
 
     async def start(self, ref: SandboxRef, key: str, bundle: StateBundle) -> None:
         self.started.append((ref.sandbox_uuid, key, bundle))
+        if self.fail_starts:
+            self.fail_starts -= 1
+            raise DaemonError("浏览器守护的命令 status 没有结果（沙箱重启过）")
 
     async def export(self, ref: SandboxRef, sites: Any, *, origins: Any = ()) -> StateBundle:
         if self.fail_export:
@@ -387,6 +392,22 @@ async def test_on_created_imports_logins_and_registers_the_host(
     assert bundle.sites() == {Site("taobao.com")}
     host = await registry.get(ref.sandbox_uuid)
     assert host is not None and host.user_uuid == user and host.kind == "native"
+
+
+async def test_on_created_retries_a_daemon_that_did_not_come_up_once(
+    addon: tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry],
+) -> None:
+    """冷启动时守护偶尔起不来：再拉一次（start 可重入），两次都不行才算建沙箱失败（#11）。"""
+    a, daemon, _vault, registry = addon
+    user, ref = uuid7(), SandboxRef(uuid7())
+    daemon.fail_starts = 1
+    await a.on_created(ref, SandboxSpec(browser=True), biz_type=BizType.NATIVE, user=user)
+    assert len(daemon.started) == 2 and await registry.get(ref.sandbox_uuid) is not None
+    daemon.fail_starts = 2
+    other = SandboxRef(uuid7())
+    with pytest.raises(DaemonError):
+        await a.on_created(other, SandboxSpec(browser=True), biz_type=BizType.NATIVE, user=user)
+    assert await registry.get(other.sandbox_uuid) is None
 
 
 async def test_checkpoint_exports_only_stored_sites(

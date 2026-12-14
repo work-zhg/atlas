@@ -9,6 +9,7 @@ from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import exc as sa_exc
 
 from ..access.auth import IdentityHeadersMiddleware
 from ..document.storage import StorageNotConfigured
@@ -86,6 +87,16 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.message, **({"context": exc.detail} if exc.detail else {})},
+        )
+
+    @app.exception_handler(sa_exc.TimeoutError)
+    async def _db_busy(_: Request, exc: sa_exc.TimeoutError) -> JSONResponse:
+        """数据库连接池占满、等不到连接：503 + Retry-After（可重试），不是 500。"""
+        logger.warning("数据库连接池占满：%s", exc)
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            content={"detail": "系统忙不过来了，请稍后重试"},
         )
 
     @app.exception_handler(StorageNotConfigured)

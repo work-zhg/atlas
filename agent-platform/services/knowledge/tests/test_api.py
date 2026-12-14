@@ -202,6 +202,22 @@ async def test_estimate(client: Any) -> None:
     assert body["total_segments"] == 4 and body["preview"][0]["content"].startswith("退款政策")
 
 
+async def test_bulk_upload_goes_to_its_own_queue(client: Any, rt: Any) -> None:
+    """一次传很多篇走批量队列，和别人零星的上传轮流入库（多人验证 2026-12-14 #12）。"""
+    ds = await _dataset(client)
+    many = rt.settings.ingest_bulk_threshold + 1
+    for n in (1, many):
+        r = await client.post(
+            f"/v1/datasets/{ds['id']}/documents",
+            files=[("files", (f"f{i}.txt", FAQ.encode(), "text/plain")) for i in range(n)],
+            headers=ALICE,
+        )
+        assert r.status_code == 201, r.text
+    assert len(rt.dispatcher.queued) == 1 + many
+    assert rt.dispatcher.bulk == rt.dispatcher.queued[1:]
+    await run_indexing(rt)
+
+
 async def test_pause_resume_and_retry(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     r = await client.post(
@@ -608,3 +624,63 @@ async def test_structure_chunking_end_to_end(client: Any, rt: Any) -> None:
     assert all(k["context"] == "张三 > 项目经验 > 二、资信平台｜技术经理" for k in kids)
     records = await _hit(client, ds["id"], "反欺诈特征服务", search_method="full_text_search")
     assert records[0]["title_path"][-1] == "二、资信平台｜技术经理"
+
+
+async def test_document_code_query_finds_the_exact_document(client: Any, rt: Any) -> None:
+    """按编号查：向量分不清号码相近的编号；整个编号进分词、补一次编号召回、文档名正好是这个编号的
+    排最前（多人验证 2026-12-14 #10：RD_API-7120 常召回成 RD_API-7196）。"""
+    ds = await _dataset(client)
+    await _upload(
+        client, rt, ds["id"], "RD_API-7120 订单查询接口。负责人：张三。", name="RD_API-7120.txt"
+    )
+    near = "RD_API-7196 这份接口文档的作者是李四，和 RD_API-7120 这份接口文档的作者不是一个人"
+    await _upload(client, rt, ds["id"], near, name="RD_API-7196.txt")
+    query = "RD_API-7120 这份接口文档的作者"
+    top = await _hit(client, ds["id"], query, top_k=1)
+    assert top[0]["document_name"] == "RD_API-7120.txt", top
+    # 不带编号的问法照旧按语义
+    assert (await _hit(client, ds["id"], "订单查询接口", top_k=1))[0]["document_name"]
+
+
+async def test_upload_hints_newer_year_and_supersede_after_upload(client: Any, rt: Any) -> None:
+    """名字只差年份的新文档：上传回 version_hints，确认后设为新版本，旧版不再参与检索
+    （多人验证 2026-12-14 #10：一份份上传时不会去设新版本，检索时旧版常排第一）。"""
+    from atlas_knowledge.document.documents import version_key
+
+    assert version_key("差旅制度2025版.docx") == ("差旅制度", 2025)
+    assert version_key("差旅制度（2026年版）.pdf") == ("差旅制度", 2026)
+    assert version_key("2024-差旅制度.md") == ("差旅制度", 2024)
+    assert version_key("差旅制度.docx") is None
+    assert version_key("2024-2025 对比.md") is None
+
+    ds = await _dataset(client)
+    old = await _upload(client, rt, ds["id"], "出差住宿标准每晚 400 元", name="差旅制度2025版.txt")
+    r = await client.post(
+        f"/v1/datasets/{ds['id']}/documents",
+        files=[
+            ("files", ("差旅制度2026版.txt", "出差住宿标准每晚 500 元".encode(), "text/plain")),
+            ("files", ("报销流程.txt", "报销要上传发票".encode(), "text/plain")),
+        ],
+        headers=ALICE,
+    )
+    assert r.status_code == 201, r.text
+    await run_indexing(rt)
+    new = next(d for d in r.json()["documents"] if d["name"] == "差旅制度2026版.txt")
+    assert r.json()["version_hints"] == [
+        {
+            "document_id": new["id"],
+            "document_name": "差旅制度2026版.txt",
+            "older": [{"id": old["id"], "name": "差旅制度2025版.txt"}],
+        }
+    ]
+    r = await client.post(
+        f"/v1/datasets/{ds['id']}/documents/{new['id']}/supersede",
+        json={"document_ids": [old["id"]]},
+        headers=ALICE,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["superseded"] == [old["id"]]
+    got = (await client.get(f"/v1/datasets/{ds['id']}/documents/{old['id']}", headers=ALICE)).json()
+    assert got["is_current"] is False
+    names = [x["document_name"] for x in await _hit(client, ds["id"], "出差住宿标准", top_k=5)]
+    assert "差旅制度2026版.txt" in names and "差旅制度2025版.txt" not in names

@@ -23,22 +23,35 @@ export interface AgentListParams {
   model?: string;
   /** mine = 我创建的；shared = 共享给我的 */
   scope?: "mine" | "shared";
+  /** 每页几个（≤200） */
   limit?: number;
 }
 
-/** 注意：/v1/agents 只有 limit（≤200），**没有游标** —— 智能体数量级不需要分页。 */
+/**
+ * 看得到的智能体：跟着 next_cursor 一页页取全。原先只取一页（100 个），看得到的超过 100 个时，
+ * 最早建的常用智能体（部门助手、制度问答）从列表和选择器里消失（多人验证 2026-12-14 #9）。
+ */
 export function useAgents(params: AgentListParams = {}) {
-  const { q, status, model, scope, limit = 100 } = params;
+  const { q, status, model, scope, limit = 200 } = params;
   return useQuery({
     queryKey: [...qk.agents.list(status), { q, model, scope, limit }],
-    queryFn: () =>
-      http.get<Page<Agent>>("/v1/agents", {
-        q,
-        status: status === "all" ? undefined : status,
-        model,
-        scope,
-        limit,
-      }),
+    queryFn: async (): Promise<Page<Agent>> => {
+      const data: Agent[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await http.get<Page<Agent>>("/v1/agents", {
+          q,
+          status: status === "all" ? undefined : status,
+          model,
+          scope,
+          limit,
+          cursor,
+        });
+        data.push(...page.data);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return { data };
+    },
   });
 }
 
@@ -177,11 +190,16 @@ export function useSetDefaultAgent() {
 
 // ---------- 草稿 / 发布 / 调试预览（编辑页：修改自动存草稿，发布后新对话才用）
 
+/**
+ * rev：编辑器载入时（或上次保存后）的编辑版本 draft_rev。这期间别人存过草稿或发布了 →
+ * 409 draft_conflict（多人同时编辑不互相覆盖）。保存成功回新的编辑版本。
+ */
 export const agentDraftApi = {
-  save: (agentId: string, spec: unknown) => http.put<void>(`/v1/agents/${agentId}/draft`, { spec }),
-  discard: (agentId: string) => http.del<void>(`/v1/agents/${agentId}/draft`),
-  publish: (agentId: string, note: string) =>
-    http.post<AgentDetail>(`/v1/agents/${agentId}/publish`, { note }),
+  save: (agentId: string, spec: unknown, rev: number) =>
+    http.put<{ rev: number }>(`/v1/agents/${agentId}/draft`, { spec, rev }),
+  discard: (agentId: string, rev: number) => http.del<void>(`/v1/agents/${agentId}/draft?rev=${rev}`),
+  publish: (agentId: string, note: string, rev: number) =>
+    http.post<AgentDetail>(`/v1/agents/${agentId}/publish`, { note, rev }),
   /** 调试预览用的会话：不进会话列表，每一轮按草稿运行 */
   previewThread: (agentId: string) => http.post<Thread>(`/v1/agents/${agentId}/preview-thread`),
 };

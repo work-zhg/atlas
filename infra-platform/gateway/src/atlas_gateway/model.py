@@ -143,7 +143,10 @@ class JwksSettings:
 @dataclass(frozen=True)
 class BanSettings:
     window: int = 600
-    threshold: int = 20
+    #: 同一 IP 的登录失败（兜底，防换着账号试）
+    threshold: int = 100
+    #: 同一 IP 上同一账号的登录失败
+    account_threshold: int = 10
     duration: int = 1800
     allow: tuple[str, ...] = ()
 

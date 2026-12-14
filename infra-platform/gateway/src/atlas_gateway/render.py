@@ -118,6 +118,7 @@ def lua_settings(table: RouteTable) -> dict:
         "ban": {
             "window": s.ban.window,
             "threshold": s.ban.threshold,
+            "account_threshold": s.ban.account_threshold,
             "duration": s.ban.duration,
             "allow": list(s.ban.allow),
         },

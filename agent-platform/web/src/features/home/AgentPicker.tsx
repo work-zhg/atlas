@@ -43,7 +43,12 @@ export function AgentPicker({
   onChange: (id: string) => void;
 }) {
   const router = useRouter();
-  const sorted = [...agents].sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId));
+  // 默认的在最前，其次是我最近用过的（看得到的一多，只按更新时间排，常用的就挤出前 8 个了）
+  const sorted = [...agents].sort(
+    (a, b) =>
+      Number(b.id === defaultId) - Number(a.id === defaultId) ||
+      (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""),
+  );
   return (
     <Dropdown
       trigger={["click"]}

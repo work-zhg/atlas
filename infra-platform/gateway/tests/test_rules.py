@@ -63,6 +63,7 @@ def test_env_numbers_become_ints() -> None:
         {**ENV, "GATEWAY_BAN_THRESHOLD": "3", "GATEWAY_BAN_ALLOW": "10.0.0.0/8, 192.168.1.7"},
     )
     assert table.settings.ban.threshold == 3
+    assert table.settings.ban.account_threshold == 10
     assert table.settings.ban.allow == ("10.0.0.0/8", "192.168.1.7")
 
 
@@ -178,9 +179,11 @@ def test_render_writes_everything(tmp_path: Path) -> None:
     )
     assert "X-Ops-*" not in nginx
     routes = (tmp_path / "out" / "atlas-routes.conf").read_text()
-    # 登录接口挂 log 阶段的计数；预览不记路径
-    login = routes.split("location = /uc/api/v1/auth/login {", 1)[1].split("}\n", 3)
-    assert 'atlas_gw.ban").record()' in "".join(login)
+    # 登录接口挂封禁检查（access 阶段）和失败计数（log 阶段）；别的请求不查封禁表；预览不记路径
+    login = routes.split("location = /uc/api/v1/auth/login {", 1)[1].split("\n}\n", 1)[0]
+    assert 'atlas_gw.ban").check()' in login and 'atlas_gw.ban").record()' in login
+    assert 'atlas_gw.ban").check()' not in nginx
+    assert routes.count('atlas_gw.ban").check()') == 2  # login、token
     assert (
         "gw_json_nopath"
         in routes.split("location /atlas/v1/previews/ {", 1)[1].split("\n}\n", 1)[0]

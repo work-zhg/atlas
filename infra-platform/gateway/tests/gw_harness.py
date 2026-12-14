@@ -198,6 +198,7 @@ class Gateway:
                 "GATEWAY_JWKS_RETRY": "1",
                 "GATEWAY_JWKS_REFRESH": "2",
                 "GATEWAY_BAN_THRESHOLD": "3",
+                "GATEWAY_BAN_ACCOUNT_THRESHOLD": "2",
                 "GATEWAY_BAN_WINDOW": "60",
                 "GATEWAY_BAN_DURATION": "120",
                 **env,

@@ -15,17 +15,20 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from atlas_tenancy import TenantScope, parse_tenant
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..db.models import AppUser
-from ..db.session import fetch_one
+from ..db.session import fetch_one, get_sessionmaker
 from ..errors import Forbidden, Unauthorized
+from ..outbound import current_identity
 from .principal import Principal
 from .uc import UCClient, UCError
 
@@ -120,9 +123,11 @@ class AuthService:
     # ───────────────────────────── 用户投影
 
     async def upsert_user(self, info: dict[str, Any]) -> AppUser:
-        """按用户中心资料登记 / 同步投影（id = 用户中心用户 id）。"""
+        """按用户中心资料登记 / 同步投影（id = 用户中心用户 id）。
+
+        ★ 另一个实例可能同时在插同一个人：插入放在保存点里，撞了唯一约束就改成更新。
+        """
         uid = UUID(str(info["id"]))
-        user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
         dept = info.get("dept") or {}
         fields = {
             "name": info.get("name") or info.get("account") or str(uid),
@@ -133,13 +138,22 @@ class AuthService:
             "dept_name": dept.get("path"),
             "status": "active" if info.get("status", "active") == "active" else "disabled",
             "updated_at": _now(),
+            # 快照没命中才来这里，说明他正在用：顺带记上，免得紧接着的请求各自再写一遍
+            "last_seen_at": _now(),
         }
+        user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
         if user is None:
-            user = AppUser(user_uuid=uid, **fields)
-            self.session.add(user)
-        else:
-            for k, v in fields.items():
-                setattr(user, k, v)
+            try:
+                async with self.session.begin_nested():
+                    user = AppUser(user_uuid=uid, **fields)
+                    self.session.add(user)
+                return user
+            except IntegrityError:
+                user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
+                if user is None:
+                    raise
+        for k, v in fields.items():
+            setattr(user, k, v)
         await self.session.flush()
         return user
 
@@ -183,6 +197,9 @@ class AuthService:
         snap = snapshot_cache.get(user_id)
         if snap is not None:
             return snap
+        return await _single_flight(("authz", user_id), lambda: self._load_snapshot(user_id))
+
+    async def _load_snapshot(self, user_id: UUID) -> dict[str, Any]:
         uc = self._uc()
         try:
             snap = dict(await uc.authz(user_id))
@@ -196,12 +213,18 @@ class AuthService:
         snap["tenant"] = tenant
         TenantScope.bind(tenant)  # 下面写的本地投影 app_user 是租户表
         try:
-            user = await self.upsert_user(await uc.user(user_id))
-            snap["disabled"] = user.status != "active"
+            info = await uc.user(user_id)
         except UCError as exc:
             if exc.status_code != 404:
                 raise
             snap["disabled"] = True
+        else:
+            # ★ 投影用自己的短事务、立刻提交：不在请求事务里占着这一行的锁，
+            #   同一个人同时到的其它请求（等在 _single_flight 上）接着就能读到
+            async with get_sessionmaker()() as session:
+                user = await AuthService(session, self.settings, uc).upsert_user(info)
+                snap["disabled"] = user.status != "active"
+                await session.commit()
         snapshot_cache.put(user_id, snap, self.settings.authz_snapshot_ttl_s)
         return snap
 
@@ -211,11 +234,14 @@ class AuthService:
         ★ 取不到时按无（NONE）处理且不缓存：它只放大权限（看 / 管全部），缺了只是退回
           按单条数据判定，不该让请求失败。
         """
-        from .catalog import DATA_TYPE_CODES
-
         cached = data_level_cache.get(user_id)
         if cached is not None:
             return cached
+        return await _single_flight(("levels", user_id), lambda: self._load_data_levels(user_id))
+
+    async def _load_data_levels(self, user_id: UUID) -> dict[str, str]:
+        from .catalog import DATA_TYPE_CODES
+
         uc = self._uc()
         levels: dict[str, str] = {}
         try:
@@ -226,3 +252,32 @@ class AuthService:
             return {}
         data_level_cache.put(user_id, levels, self.settings.authz_snapshot_ttl_s)
         return levels
+
+
+#: 进行中的用户中心查询：(种类, 用户 id, 请求上写的租户) → 任务
+_inflight: dict[tuple[str, UUID, str | None], asyncio.Task[Any]] = {}
+
+
+async def _single_flight[T](key: tuple[str, UUID], load: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """同一用户同时未命中缓存时只查一次（单飞）。
+
+    新员工第一次打开首页会同时发 6 个请求：各自调用户中心、各自插投影，互相撞唯一约束回 500，
+    登录高峰时还把用户中心的压力放大 6 倍。
+
+    ★ 请求上写的租户也进键：它跟着出站请求头去用户中心，写错的请求不能拿到别人的结果。
+    ★ shield：先到的请求断开（被取消）时，查询照样做完，同时在等的其它请求不受连累。
+    """
+    ident = current_identity()
+    full = (*key, ident.tenant_id if ident else None)
+    task = _inflight.get(full)
+    if task is None:
+        task = asyncio.create_task(load())
+        _inflight[full] = task
+
+        def _done(t: asyncio.Task[Any]) -> None:
+            _inflight.pop(full, None)
+            if not t.cancelled():
+                t.exception()  # 取走：等它的请求都已断开时，不报「异常没人取」
+
+        task.add_done_callback(_done)
+    return await asyncio.shield(task)

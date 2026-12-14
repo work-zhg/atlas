@@ -42,6 +42,7 @@ import {
   type ProcessRules,
   type RetrievalConfig,
   type StructureRule,
+  type VersionHint,
   type Visibility,
   DOC_FORM_LABEL,
   LEVEL_LABEL,
@@ -303,7 +304,7 @@ function UploadDrawer({
   redo?: KbDocument;
   onClose: () => void;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const meta = useKbMeta();
   const [files, setFiles] = useState<File[]>([]);
   // 自动 = 按文档结构切（有标题、条款按它们切，没有就按段落）；自定义 = 自己定长度、分隔符
@@ -312,6 +313,9 @@ function UploadDrawer({
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof kbApi.estimate>>>();
   const [busy, setBusy] = useState(false);
   const upload = useKbMutation(({ form }: { form: FormData }) => kbApi.upload(ds.id, form));
+  const supersede = useKbMutation((h: VersionHint) =>
+    kbApi.supersede(ds.id, h.document_id, h.older.map((o) => o.id)),
+  );
   const resegment = useKbMutation((rule: unknown) => kbApi.resegment(ds.id, redo!.id, rule));
   const hierarchical = ds.doc_form === "hierarchical_model";
   // 自定义的起点：父子分段用默认规则；通用分段用分隔符切
@@ -345,6 +349,36 @@ function UploadDrawer({
     }
   }
 
+  // 名字只差年份、年份更新的：问是不是新版本。不设的话旧版一直是当前版本，检索时常排在新版前面
+  function askSupersede(hints: VersionHint[]) {
+    modal.confirm({
+      title: "这些文档像是已有文档的新版本",
+      width: 520,
+      content: (
+        <div>
+          {hints.map((h) => (
+            <p key={h.document_id} style={{ margin: "6px 0" }}>
+              「{h.document_name}」取代 {h.older.map((o) => `「${o.name}」`).join("、")}
+            </p>
+          ))}
+          <p style={{ color: "var(--text-3)", marginBottom: 0 }}>
+            设为新版本后，旧版本不再参与检索（按时间点检索时还能查到）。
+          </p>
+        </div>
+      ),
+      okText: "设为新版本",
+      cancelText: "不是",
+      onOk: async () => {
+        try {
+          for (const h of hints) await supersede.mutateAsync(h);
+          message.success("已设为新版本");
+        } catch (e) {
+          message.error((e as Error).message);
+        }
+      },
+    });
+  }
+
   async function submit() {
     try {
       if (redo) {
@@ -356,8 +390,9 @@ function UploadDrawer({
         files.forEach((f) => form.append("files", f));
         form.append("doc_form", ds.doc_form);
         form.append("process_rule", JSON.stringify(processRule()));
-        await upload.mutateAsync({ form });
+        const out = await upload.mutateAsync({ form });
         message.success(`已提交 ${files.length} 份文档，处理完就能被查到`);
+        if (out.version_hints?.length) askSupersede(out.version_hints);
       }
       setFiles([]);
       setPreview(undefined);

@@ -239,3 +239,44 @@ async def test_open_api_users_scope_and_disabled() -> None:
     snap = (await c.http.get(f"/open/v1/users/{a}/authz", headers=h)).json()
     assert snap["user"]["status"] == "disabled" and snap["can_access"] is False
     await c.close()
+
+
+async def test_user_list_roles_positions_match_detail() -> None:
+    """人员列表整页一起算角色、岗位（原先逐人查，N+1；多人验证 2026-12-14 #14）：
+    结果和单人详情（逐人算）一样 —— 本人授权、部门授权、上级部门含下级、岗位默认角色、已停用。"""
+    c = await admin_client()
+    root = await root_id(c)
+    rd = await make_dept(c, root, "研发中心-列表")
+    sub = await make_dept(c, rd, "交易中台-列表")
+    a, _ = await make_user(c, "list.a", sub)
+    b, _ = await make_user(c, "list.b", rd)
+    off, _ = await make_user(c, "list.off", sub)
+    admin_role = await role_id(c, "UC_USER_ADMIN")
+    org_role = await role_id(c, "UC_AUDITOR")
+    pos = (
+        await c.post(
+            "/api/v1/positions", {"code": "LIST_LEAD", "name": "组长", "role_ids": [admin_role]}
+        )
+    ).json()["id"]
+    grants = [
+        {"kind": "position", "target_ids": [pos], "subjects": [{"type": "user", "id": a}]},
+        {
+            "kind": "role",
+            "target_ids": [org_role],
+            "subjects": [{"type": "dept", "id": rd}],
+            "include_sub": True,
+        },
+    ]
+    for g in grants:
+        assert (await c.post("/api/v1/grants", g)).status_code == 201
+    await c.post(f"/api/v1/users/{off}/disable", {"reason": "离职"})
+
+    listed = (await c.get("/api/v1/users", params={"size": 200})).json()["items"]
+    by_id = {u["id"]: u for u in listed}
+    for uid in (a, b, off):
+        one = (await c.get(f"/api/v1/users/{uid}")).json()
+        assert by_id[uid]["uc_roles"] == one["uc_roles"], uid
+        assert by_id[uid]["positions"] == one["positions"], uid
+    assert by_id[a]["positions"] == ["组长"] and set(by_id[a]["uc_roles"]) >= {"用户管理员"}
+    assert by_id[off]["uc_roles"] == []
+    await c.close()

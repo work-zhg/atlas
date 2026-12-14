@@ -28,6 +28,8 @@ c4-model/agent/sandbox/code-sandbox-provisioning.html。
 ★ 配额可以是固定的，也可以每次分配时现取（每人上限是租户设置 capacity.sandboxes_per_person，
   runtime_config.py）：管理员改了上限，下一次分配就按新的判。要登记新沙箱时再判租户份额
   （tenant_quota，容量组件给的：开事务之前取一个读好配置的检查，事务里只锁行、数数；复用已有的沙箱不判）。
+★ 冷启动限并发（create_concurrency，本实例）：多人同时冷启动时 CPU 被打满，个个都慢、浏览器守护还会
+  起不来（多人验证 2026-12-14 #11：12 人同时 48 秒、1 人失败）。超出的排队等，不报错。
 ★ 附加件（SandboxAddon）：沙箱建好、就绪之后，按登记顺序回调 on_created（只对它认的请求）；退役前
   回调 before_retire。供给不认识它们（如浏览器）：依赖只有附加件 → 供给一个方向。
   on_created 失败按建沙箱失败处理（退役，下次 ensure 换一个重建）；before_retire 失败只记日志，
@@ -36,6 +38,8 @@ c4-model/agent/sandbox/code-sandbox-provisioning.html。
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
@@ -138,8 +142,13 @@ class SandboxProvisioning:
         allocation: AllocationPolicy | None = None,
         cache_s: float = 2.0,
         tenant_quota: TenantSandboxQuota | None = None,
+        create_concurrency: int = 0,
     ) -> None:
         self._runtime = runtime
+        #: 同时冷启动几个（0 = 不限）
+        self._create_gate = (
+            asyncio.Semaphore(create_concurrency) if create_concurrency > 0 else None
+        )
         self._sessions = sessions
         self._quota = quota
         self._tenant_quota = tenant_quota
@@ -219,16 +228,19 @@ class SandboxProvisioning:
         """建、附加、等就绪，标为 READY。可重入：同一个 sandbox_uuid 再来一次只建一个。"""
         ref = sandbox.ref
         try:
-            instance = await self._runtime.launch(sandbox.sandbox_uuid, spec)
-            if instance.sandbox_state.settling:
-                instance = await self._runtime.await_settled(sandbox.sandbox_uuid)  # type: ignore[assignment]
-            if instance is None or not instance.usable():
-                raise SandboxUnavailableError(f"沙箱 {sandbox.sandbox_uuid} 没有起来")
-            await kind.attach(ref, req, created=True)
-            await kind.ready(ref)
-            for addon in self._addons:
-                if addon.applies(req):
-                    await addon.on_created(ref, req, biz_type=kind.biz_type, user=sandbox.user_uuid)
+            async with self._create_gate or contextlib.nullcontext():
+                instance = await self._runtime.launch(sandbox.sandbox_uuid, spec)
+                if instance.sandbox_state.settling:
+                    instance = await self._runtime.await_settled(sandbox.sandbox_uuid)  # type: ignore[assignment]
+                if instance is None or not instance.usable():
+                    raise SandboxUnavailableError(f"沙箱 {sandbox.sandbox_uuid} 没有起来")
+                await kind.attach(ref, req, created=True)
+                await kind.ready(ref)
+                for addon in self._addons:
+                    if addon.applies(req):
+                        await addon.on_created(
+                            ref, req, biz_type=kind.biz_type, user=sandbox.user_uuid
+                        )
         except Exception as exc:
             # 建失败、没就绪：这个沙箱不要了（下一次 ensure 换一个 uuid 重建），配额也还回去
             logger.warning("沙箱 %s 没能就绪：%s", sandbox.sandbox_uuid, exc)

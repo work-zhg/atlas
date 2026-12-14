@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 from typing import Any
 
@@ -44,6 +45,17 @@ def _pack(vec: list[float]) -> bytes:
 
 def _unpack(raw: bytes) -> list[float]:
     return [float(x) for x in np.frombuffer(raw, dtype="<f4")]
+
+
+# ★ Redis 里存 Base64 文本：共享的 Redis 客户端按 UTF-8 解码回复（atlas_redis 的
+#   decode_responses）。原先存二进制，读回来解码失败，查询向量缓存从来没命中过、每次都刷告警
+#   （多人验证 2026-12-14 #13）。键带 v2：旧的二进制值不再去读，10 分钟后自然过期
+def _pack_text(vec: list[float]) -> str:
+    return base64.b64encode(_pack(vec)).decode("ascii")
+
+
+def _unpack_text(raw: str | bytes) -> list[float]:
+    return _unpack(base64.b64decode(raw))
 
 
 class CacheEmbedding:
@@ -110,14 +122,14 @@ class CacheEmbedding:
         return self._model.embed_documents(texts), 0
 
     async def embed_query(self, text: str) -> list[float]:
-        key = f"kb:qemb:{self._model.provider}:{self._model.model}:{text_hash(text)}"
+        key = f"kb:qemb:v2:{self._model.provider}:{self._model.model}:{text_hash(text)}"
         if self._redis is not None:
             try:
                 raw = await self._redis.get(key)
                 if raw:
                     await self._redis.expire(key, self._ttl)
                     trace.get_current_span().set_attribute("knowledge.embedding.cache_hit", True)
-                    return _unpack(raw)
+                    return _unpack_text(raw)
             except Exception:  # 缓存不可用不影响检索
                 logger.warning("查询向量缓存读取失败", exc_info=True)
         if getattr(self._model, "embed_with_usage", None) is not None:
@@ -128,7 +140,7 @@ class CacheEmbedding:
             vec = await asyncio.to_thread(self._model.embed_query, text)
         if self._redis is not None:
             try:
-                await self._redis.set(key, _pack(vec), ex=self._ttl)
+                await self._redis.set(key, _pack_text(vec), ex=self._ttl)
             except Exception:
                 logger.warning("查询向量缓存写入失败", exc_info=True)
         return vec

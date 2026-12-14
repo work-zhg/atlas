@@ -20,6 +20,7 @@ from ...schemas.agent import (
     AgentCreate,
     AgentDetailOut,
     AgentDraftIn,
+    AgentDraftOut,
     AgentGrantCreate,
     AgentGrantPatch,
     AgentIdentityOut,
@@ -49,9 +50,16 @@ async def list_agents(
         Query(description="mine = 我创建的；shared = 共享给我的；不传 = 全部能看到的"),
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(description="上一页的 next_cursor")] = None,
 ) -> AgentListOut:
     return await service.list(
-        q=q, status=agent_status, model=model, limit=limit, principal=principal, scope=scope
+        q=q,
+        status=agent_status,
+        model=model,
+        limit=limit,
+        principal=principal,
+        scope=scope,
+        cursor=cursor,
     )
 
 
@@ -130,25 +138,33 @@ async def update_agent(
     return await service.update(agent_id, payload, user_id=user_id, principal=principal)
 
 
-@router.put("/{agent_id}/draft", status_code=status.HTTP_204_NO_CONTENT)
+@router.put("/{agent_id}/draft", response_model=AgentDraftOut)
 async def save_draft(
-    agent_id: UUID, payload: AgentDraftIn, service: AgentServiceDep, principal: PrincipalDep
-) -> Response:
-    """编辑器自动保存草稿：不产生版本，「发布」时才写版本。"""
+    agent_id: UUID,
+    payload: AgentDraftIn,
+    service: AgentServiceDep,
+    user_id: CurrentUserDep,
+    principal: PrincipalDep,
+) -> AgentDraftOut:
+    """编辑器自动保存草稿：不产生版本，「发布」时才写版本。带上编辑版本（rev），别人改过 → 409。"""
     agent = await service.agent(agent_id)
     await service.access.require(principal, agent, edit_level(agent))
-    await service.save_draft(agent_id, payload.spec)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    rev = await service.save_draft(agent_id, payload.spec, rev=payload.rev, user_id=user_id)
+    return AgentDraftOut(rev=rev)
 
 
 @router.delete("/{agent_id}/draft", status_code=status.HTTP_204_NO_CONTENT)
 async def discard_draft(
-    agent_id: UUID, service: AgentServiceDep, principal: PrincipalDep
+    agent_id: UUID,
+    service: AgentServiceDep,
+    user_id: CurrentUserDep,
+    principal: PrincipalDep,
+    rev: Annotated[int | None, Query()] = None,
 ) -> Response:
-    """放弃未发布的修改，回到当前版本。"""
+    """放弃未发布的修改，回到当前版本。rev 同保存草稿：别人改过 → 409。"""
     agent = await service.agent(agent_id)
     await service.access.require(principal, agent, edit_level(agent))
-    await service.discard_draft(agent_id)
+    await service.discard_draft(agent_id, rev=rev, user_id=user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -165,7 +181,9 @@ async def publish_agent(
     await service.access.require(
         principal, agent, "OWNER" if agent.status == "draft" else edit_level(agent)
     )
-    return await service.publish(agent_id, note=payload.note, user_id=user_id, principal=principal)
+    return await service.publish(
+        agent_id, note=payload.note, user_id=user_id, principal=principal, rev=payload.rev
+    )
 
 
 @router.post("/{agent_id}/preview-thread", response_model=ThreadOut, status_code=201)

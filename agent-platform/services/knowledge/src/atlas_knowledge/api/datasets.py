@@ -448,7 +448,8 @@ async def upload_documents(
     """可选：metadata（JSON 对象）、生效区间、
     supersedes（作为哪份文档的新版本）。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
-    batch, docs = await DocumentService(session, rt).upload(
+    svc = DocumentService(session, rt)
+    batch, docs = await svc.upload(
         access,
         await _files(files),
         process_rule=_json_form(process_rule, "process_rule"),
@@ -460,7 +461,12 @@ async def upload_documents(
             "supersedes": supersedes,
         },
     )
-    return {"batch": batch, "documents": [document_out(d) for d in docs]}
+    return {
+        "batch": batch,
+        "documents": [document_out(d) for d in docs],
+        # 名字和库里的只差年份、年份更新的：前端问上传的人要不要设为新版本
+        "version_hints": await svc.version_hints(access.ds.uuid, docs),
+    }
 
 
 @router.get("/datasets/{dataset_id}/documents")
@@ -612,6 +618,29 @@ async def resegment_document(
     svc = DocumentService(session, rt)
     batch, docs = await svc.resegment(access, await svc.get(access, document_id), body.process_rule)
     return {"batch": batch, "documents": [document_out(d) for d in docs]}
+
+
+class SupersedeBody(BaseModel):
+    #: 被取代的旧版本（同一个库里的文档）
+    document_ids: list[UUID] = Field(min_length=1, max_length=20)
+
+
+@router.post("/datasets/{dataset_id}/documents/{document_id}/supersede")
+async def supersede_documents(
+    dataset_id: UUID,
+    document_id: UUID,
+    body: SupersedeBody,
+    session: SessionDep,
+    rt: RuntimeDep,
+    p: PrincipalDep,
+) -> dict[str, Any]:
+    """事后把一份文档设为另几份的新版本（上传时没指定 supersedes 的）：旧版本不再是当前版本，
+    默认不参与检索；按时间点检索还能查到。"""
+    access = await DatasetService(session, rt).access(dataset_id, p)
+    svc = DocumentService(session, rt)
+    doc = await svc.get(access, document_id)
+    retired = await svc.supersede(access, doc, body.document_ids)
+    return {"document": document_out(doc), "superseded": [str(d.uuid) for d in retired]}
 
 
 async def _document_action(

@@ -197,7 +197,7 @@ class UserService:
         self.session.add(
             Credential(
                 user_uuid=user.uuid,
-                password_hash=hash_password(temp),
+                password_hash=await hash_password(temp),
                 must_change_password=True,
                 temp_expires_at=utcnow() + timedelta(days=self.settings.temp_password_days),
             )
@@ -218,7 +218,7 @@ class UserService:
         self.session.add(
             Credential(
                 user_uuid=user.uuid,
-                password_hash=hash_password(password),
+                password_hash=await hash_password(password),
                 must_change_password=False,
                 password_changed_at=now,
             )
@@ -385,7 +385,7 @@ class UserService:
         if cred is None:
             cred = Credential(user_uuid=user.uuid, password_hash="")
             self.session.add(cred)
-        cred.password_hash = hash_password(temp)
+        cred.password_hash = await hash_password(temp)
         cred.must_change_password = True
         cred.temp_expires_at = expires
         cred.failed_count = 0
@@ -434,14 +434,14 @@ class UserService:
         self, user: User, old: str, new: str, *, keep_session: UUID | None
     ) -> None:
         cred = await self.credential(user.uuid)
-        if cred is None or not verify_password(cred.password_hash, old):
+        if cred is None or not await verify_password(cred.password_hash, old):
             raise Invalid("OLD_PASSWORD_WRONG", "当前密码错误")
         errs = check_policy(new, self.settings)
         if errs:
             raise Invalid("PASSWORD_POLICY", f"密码不符合要求：{'、'.join(errs)}", unmet=errs)
-        if verify_password(cred.password_hash, new):
+        if await verify_password(cred.password_hash, new):
             raise Invalid("PASSWORD_POLICY", "新密码不能与当前密码相同", unmet=["与当前密码不同"])
-        cred.password_hash = hash_password(new)
+        cred.password_hash = await hash_password(new)
         cred.must_change_password = False
         cred.temp_expires_at = None
         cred.password_changed_at = utcnow()

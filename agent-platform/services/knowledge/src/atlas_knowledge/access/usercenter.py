@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable, Coroutine, Hashable
 from typing import Any
 from uuid import UUID
 
@@ -38,22 +39,50 @@ logger = logging.getLogger(__name__)
 
 
 class _Cache:
-    """(auth-uid, 租户) → (过期时刻, 快照)。只缓存成功结果。"""
+    """键 → (过期时刻, 结果)。只缓存成功结果；同一个键同时未命中时只问一次用户中心（单飞）。
+
+    ★ 单飞：一个请求断开（被取消）时查询照样做完，同时在等的其它请求不受连累（shield）。
+    ★ 本进程改了权限（drop / clear）时代数加一：改之前发出、改之后才回来的查询不写回缓存。
+    """
 
     def __init__(self) -> None:
-        self._rows: dict[tuple[str, UUID], tuple[float, dict[str, Any]]] = {}
+        self._rows: dict[Hashable, tuple[float, Any]] = {}
+        self._inflight: dict[Hashable, asyncio.Task[Any]] = {}
+        self._generation = 0
 
-    def get(self, key: tuple[str, UUID]) -> dict[str, Any] | None:
+    async def get(
+        self, key: Hashable, ttl: float, load: Callable[[], Coroutine[Any, Any, Any]]
+    ) -> Any:
         row = self._rows.get(key)
-        if row is None or row[0] < time.monotonic():
-            self._rows.pop(key, None)
-            return None
-        return row[1]
+        if row is not None and row[0] >= time.monotonic():
+            return row[1]
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.create_task(self._load(key, ttl, load))
+            self._inflight[key] = task
 
-    def put(self, key: tuple[str, UUID], snap: dict[str, Any], ttl: float) -> None:
-        if len(self._rows) > 10_000:
-            self._rows.clear()
-        self._rows[key] = (time.monotonic() + ttl, snap)
+            def _done(t: asyncio.Task[Any]) -> None:
+                self._inflight.pop(key, None)
+                if not t.cancelled():
+                    t.exception()  # 取走：等它的请求都已断开时，不报「异常没人取」
+
+            task.add_done_callback(_done)
+        return await asyncio.shield(task)
+
+    async def _load(
+        self, key: Hashable, ttl: float, load: Callable[[], Coroutine[Any, Any, Any]]
+    ) -> Any:
+        generation = self._generation
+        value = await load()
+        if ttl > 0 and generation == self._generation:
+            if len(self._rows) > 10_000:
+                self._rows.clear()
+            self._rows[key] = (time.monotonic() + ttl, value)
+        return value
+
+    def clear(self) -> None:
+        self._generation += 1
+        self._rows.clear()
 
 
 class UserCenterGateway:
@@ -64,6 +93,7 @@ class UserCenterGateway:
         base_url: str,
         *,
         snapshot_ttl_s: float = 30.0,
+        data_level_ttl_s: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._http = httpx.AsyncClient(
@@ -71,6 +101,10 @@ class UserCenterGateway:
         )
         self._snapshots = _Cache()
         self._ttl = snapshot_ttl_s
+        #: 数据权限（某人对某库的级别、某人可读哪些库）：检索每次都要问，同一轮里还按库逐个问，
+        #: 人一多用户中心扛不住（多人验证 2026-12-14 #1）。本进程改权限时清空
+        self._levels = _Cache()
+        self._levels_ttl = data_level_ttl_s
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -111,17 +145,18 @@ class UserCenterGateway:
 
     async def snapshot(self, auth_uid: str, tenant: UUID) -> dict[str, Any]:
         """这个人在这个租户里的授权快照。不在这个租户、停用、不存在 → NotFound。"""
-        hit = self._snapshots.get((auth_uid, tenant))
-        if hit is not None:
-            return hit
-        snap: dict[str, Any] = await self._call(
-            "GET",
-            f"/open/v1/users/{auth_uid}/authz",
-            headers={TENANT_HEADER: str(tenant)},
-            not_found=(401, 404),
-        )
-        self._snapshots.put((auth_uid, tenant), snap, self._ttl)
-        return snap
+
+        async def load() -> dict[str, Any]:
+            return dict(
+                await self._call(
+                    "GET",
+                    f"/open/v1/users/{auth_uid}/authz",
+                    headers={TENANT_HEADER: str(tenant)},
+                    not_found=(401, 404),
+                )
+            )
+
+        return dict(await self._snapshots.get((auth_uid, tenant), self._ttl, load))
 
     # ------------------------------------------------------------------ 用户
 
@@ -143,15 +178,30 @@ class UserCenterGateway:
 
     # ------------------------------------------------------------------ 数据权限（DataPermissions）
 
+    def _tenant(self) -> str | None:
+        """缓存键里的租户：跟着出站请求头去用户中心的那个。"""
+        return outbound_headers().get(TENANT_HEADER)
+
     async def level(self, user_id: str, dataset_id: str) -> str:
-        r = await self._call(
-            "GET",
-            "/open/v1/data-permissions/check",
-            params={"data_code": DATA_CODE, "data_id": dataset_id, "user_id": user_id},
-        )
-        return str(r["permission"])
+        async def load() -> str:
+            r = await self._call(
+                "GET",
+                "/open/v1/data-permissions/check",
+                params={"data_code": DATA_CODE, "data_id": dataset_id, "user_id": user_id},
+            )
+            return str(r["permission"])
+
+        key = ("level", self._tenant(), user_id, dataset_id)
+        return str(await self._levels.get(key, self._levels_ttl, load))
 
     async def accessible(self, user_id: str, min_level: str = "READ") -> tuple[dict[str, str], str]:
+        key = ("accessible", self._tenant(), user_id, min_level)
+        levels, type_level = await self._levels.get(
+            key, self._levels_ttl, lambda: self._accessible(user_id, min_level)
+        )
+        return dict(levels), type_level
+
+    async def _accessible(self, user_id: str, min_level: str) -> tuple[dict[str, str], str]:
         out: dict[str, str] = {}
         page, type_level = 1, "NONE"
         while True:
@@ -185,6 +235,7 @@ class UserCenterGateway:
         ]
 
     async def create(self, dataset_id: str, name: str, grants: list[Grant]) -> None:
+        self._levels.clear()
         await self._call(
             "POST",
             "/open/v1/data-permissions/batch",
@@ -209,6 +260,7 @@ class UserCenterGateway:
             return []
 
     async def grant(self, dataset_id: str, operator: str, grants: list[Grant]) -> None:
+        self._levels.clear()
         await self._call(
             "POST",
             "/open/v1/data-permissions/batch",
@@ -223,6 +275,7 @@ class UserCenterGateway:
     async def update(
         self, acl_id: str, operator: str, *, level: str | None, include_sub: bool | None
     ) -> None:
+        self._levels.clear()
         body: dict[str, Any] = {"operator_id": operator}
         if level is not None:
             body["permission"] = level
@@ -231,6 +284,7 @@ class UserCenterGateway:
         await self._call("PATCH", f"/open/v1/data-permissions/acl/{acl_id}", json=body)
 
     async def revoke(self, acl_id: str, operator: str) -> None:
+        self._levels.clear()
         await self._call(
             "DELETE", f"/open/v1/data-permissions/acl/{acl_id}", params={"operator_id": operator}
         )
@@ -246,6 +300,7 @@ class UserCenterGateway:
             return
 
     async def cleanup(self, dataset_id: str) -> None:
+        self._levels.clear()
         await self._call(
             "DELETE",
             "/open/v1/data-permissions",

@@ -219,7 +219,7 @@ class AuthService:
                 )
             cred.locked_until = None
             cred.failed_count = 0
-        if not verify_password(cred.password_hash, password or ""):
+        if not await verify_password(cred.password_hash, password or ""):
             cred.failed_count += 1
             left = self.settings.lock_after_failures - cred.failed_count
             self._log(account, user, ip, False, "密码错误")

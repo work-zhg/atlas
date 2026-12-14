@@ -169,6 +169,32 @@ async def test_the_same_business_concurrently_gets_one_sandbox(
     assert len(fake.created) == 1
 
 
+async def test_cold_starts_queue_beyond_the_concurrency_limit(
+    env: dict[str, Any], fake: FakeOpenSandbox
+) -> None:
+    """同时冷启动的超过 create_concurrency 就排队，不报错（多人验证 2026-12-14 #11）。"""
+    prov = SandboxProvisioning(
+        env["runtime"], get_sessionmaker(), quota=QuotaPolicy(2), cache_s=0.0, create_concurrency=2
+    )
+    kind = env["kind"]
+    prov.register(kind)
+    running = peak = 0
+    ready = kind.ready
+
+    async def slow_ready(ref: SandboxRef) -> None:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.1)
+        running -= 1
+        await ready(ref)
+
+    kind.ready = slow_ready
+    refs = await asyncio.gather(*(prov.ensure(_biz(env), "req") for _ in range(5)))
+    assert len(set(refs)) == 5 and len(fake.created) == 5
+    assert peak == 2
+
+
 async def test_one_person_never_exceeds_the_quota_even_concurrently(
     env: dict[str, Any], fake: FakeOpenSandbox
 ) -> None:

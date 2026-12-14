@@ -217,6 +217,13 @@ export interface RetrievalFunnel {
   truncated: boolean;
 }
 
+/** 刚传的文档名字和库里的只差年份、年份更新（「差旅制度2026版」对「差旅制度2025版」）：问要不要设为新版本 */
+export interface VersionHint {
+  document_id: string;
+  document_name: string;
+  older: { id: string; name: string }[];
+}
+
 interface Page<T> {
   data: T[];
   total: number;
@@ -252,11 +259,19 @@ export function useKnowledgeSet(id: string) {
   return useQuery({ queryKey: k.set(id), queryFn: () => knowledgeHttp.get<KnowledgeSet>(`/v1/knowledge-sets/${id}`) });
 }
 
-/** 知识集里我能读的库 */
+/** 知识集里我能读的库：一页页取全（原先固定取 100 个，多出来的看不到；多人验证 2026-12-14 #16） */
 export function useDatasets(setId: string) {
   return useQuery({
     queryKey: [...k.datasets, setId],
-    queryFn: () => knowledgeHttp.get<Page<Dataset>>("/v1/datasets", { limit: 100, set_id: setId }),
+    queryFn: async (): Promise<Page<Dataset>> => {
+      const limit = 100;
+      const data: Dataset[] = [];
+      for (let page = 1; ; page++) {
+        const r = await knowledgeHttp.get<Page<Dataset>>("/v1/datasets", { limit, page, set_id: setId });
+        data.push(...r.data);
+        if (r.data.length < limit || data.length >= r.total) return { ...r, data, page: 1 };
+      }
+    },
   });
 }
 
@@ -412,7 +427,13 @@ export const kbApi = {
       }[];
     }>("/v1/datasets/indexing-estimate", form),
   upload: (id: string, form: FormData) =>
-    knowledgeHttp.post<{ batch: string; documents: KbDocument[] }>(`/v1/datasets/${id}/documents`, form),
+    knowledgeHttp.post<{ batch: string; documents: KbDocument[]; version_hints?: VersionHint[] }>(
+      `/v1/datasets/${id}/documents`,
+      form,
+    ),
+  /** 事后把一份文档设为另几份的新版本：旧版本不再参与检索（按时间点检索还能查到） */
+  supersede: (ds: string, doc: string, documentIds: string[]) =>
+    knowledgeHttp.post(`/v1/datasets/${ds}/documents/${doc}/supersede`, { document_ids: documentIds }),
   /** 用新的分段规则重新处理：入库一个新版本，完成后取代旧的（期间旧分段照常能查） */
   resegment: (ds: string, doc: string, process_rule: unknown) =>
     knowledgeHttp.post<{ batch: string; documents: KbDocument[] }>(

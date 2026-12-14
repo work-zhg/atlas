@@ -27,14 +27,18 @@ from ..config import get_settings
 from ..credentials.repo import RepoAccounts, make_client
 from ..credentials.store.service import CredentialService
 from ..credentials.store.values import CredentialOwner
-from ..db.models import Agent, AgentVersion
+from ..db.models import Agent, AgentVersion, AppUser
+from ..db.session import fetch_one
 from ..errors import (
+    BadCursor,
     CapabilityUnavailable,
     DependencyUnavailable,
+    DraftConflict,
     InvalidReference,
     NotFound,
     SlugTaken,
 )
+from ..pagination import InvalidCursor, decode_cursor, encode_cursor
 from ..providers.knowledge import KnowledgeUnavailable, readable_sets_as
 from ..providers.llm.model_platform import (
     ModelPlatformUnavailable,
@@ -153,23 +157,32 @@ class AgentService:
         limit: int,
         principal: Principal | None = None,
         scope: str | None = None,
+        cursor: str | None = None,
     ) -> AgentListOut:
         """只列看得到的（数字员工设计 §8.1）：已启用要 READ、草稿要 WRITE、已归档要 OWNER。
 
         scope：mine = 我创建的；shared = 别人创建、共享给我的。每条带上我的级别、创建者、
         我最近一次用它的时间 —— 列表按「和我的关系」组织，不按类型。
+        按最近更新倒序，一页 limit 个，还有就给 next_cursor（原先没有游标，超过一页的看不到；
+        多人验证 2026-12-14 #9）。
         """
         vis = await self.access.visibility(principal) if principal else None
         uid = principal.uid if principal else None
+        try:
+            after = decode_cursor(cursor) if cursor else None
+        except InvalidCursor as exc:
+            raise BadCursor(str(exc)) from exc
         rows = await self._repo.list(
             q=q,
             status=status,
             model=model,
-            limit=limit,
+            limit=limit + 1,
             visible=vis.condition() if vis else None,
             created_by=uid if scope == "mine" else None,
             not_created_by=uid if scope == "shared" else None,
+            cursor=after,
         )
+        more, rows = len(rows) > limit, rows[:limit]
         owners = await self._repo.owner_names([a.created_by_uuid for a, _ in rows])
         used = (
             await self._repo.last_used([a.agent_uuid for a, _ in rows], user_id=uid) if uid else {}
@@ -182,7 +195,10 @@ class AgentService:
             item.owner_name = owners.get(a.created_by_uuid)
             item.last_used_at = used.get(a.agent_uuid)
             out.append(item)
-        return AgentListOut(data=out)
+        last = rows[-1][0] if more and rows else None
+        return AgentListOut(
+            data=out, next_cursor=encode_cursor(last.updated_at, last.agent_uuid) if last else None
+        )
 
     async def get(self, agent_id: UUID, *, principal: Principal | None = None) -> AgentDetailOut:
         agent, version = await self._require(agent_id)
@@ -192,6 +208,7 @@ class AgentService:
             spec=version.spec,
             draft_spec=agent.draft_spec,
             draft_updated_at=agent.draft_updated_at,
+            draft_rev=agent.draft_rev,
         )
         out.my_level = level
         out.mine = principal is not None and agent.created_by_uuid == principal.uid
@@ -310,23 +327,56 @@ class AgentService:
 
     # ------------------------------------------------------------------ 草稿 / 发布 / 调试预览
 
-    async def save_draft(self, agent_id: UUID, spec: AgentSpecIn) -> None:
-        """编辑器自动保存：只存，不产生版本。引用、权限与引擎规则留到发布时校验。"""
-        agent, _ = await self._require(agent_id)
-        await self._repo.save_draft(agent, spec.model_dump(mode="json"))
+    async def save_draft(
+        self,
+        agent_id: UUID,
+        spec: AgentSpecIn,
+        *,
+        rev: int | None = None,
+        user_id: UUID | None = None,
+    ) -> int:
+        """编辑器自动保存：只存，不产生版本。引用、权限与引擎规则留到发布时校验。→ 新的编辑版本。"""
+        agent = await self._at_rev(agent_id, rev)
+        await self._repo.save_draft(agent, spec.model_dump(mode="json"), by=user_id)
+        return agent.draft_rev
 
-    async def discard_draft(self, agent_id: UUID) -> None:
-        agent, _ = await self._require(agent_id)
-        await self._repo.save_draft(agent, None)
+    async def discard_draft(
+        self, agent_id: UUID, *, rev: int | None = None, user_id: UUID | None = None
+    ) -> None:
+        agent = await self._at_rev(agent_id, rev)
+        await self._repo.save_draft(agent, None, by=user_id)
+
+    async def _at_rev(self, agent_id: UUID, rev: int | None) -> Agent:
+        """锁住智能体，核对编辑版本：rev 是编辑器载入时看到的，对不上说明这期间别人存过草稿或
+        发布了，回 409 并说是谁 —— 原先后存的悄悄盖掉先存的，还会把别人的草稿当成自己的发布出去
+        （多人验证 2026-12-14 #8）。rev 不给 = 不核对（旧客户端）。"""
+        agent, version = await self._require(agent_id)
+        await self._repo.lock(agent)
+        if rev is None or rev == agent.draft_rev:
+            return agent
+        who = agent.draft_updated_by_uuid or version.created_by_uuid
+        user = await fetch_one(self._session, AppUser, AppUser.user_uuid == who)
+        name = user.name if user is not None else "别人"
+        raise DraftConflict(
+            f"{name}刚改过这个智能体，你看到的不是最新的。载入最新的再改",
+            rev=agent.draft_rev,
+            by=name,
+        )
 
     async def publish(
-        self, agent_id: UUID, *, note: str, user_id: UUID, principal: Principal | None = None
+        self,
+        agent_id: UUID,
+        *,
+        note: str,
+        user_id: UUID,
+        principal: Principal | None = None,
+        rev: int | None = None,
     ) -> AgentDetailOut:
         """草稿 → 新版本（与保存同一套校验），清掉草稿；草稿状态的智能体同时启用。
 
-        没有草稿时不写重复的版本：草稿状态的就只是启用。
+        没有草稿时不写重复的版本：草稿状态的就只是启用。rev：同 save_draft，发布的是自己看到的那份。
         """
-        agent, _ = await self._require(agent_id)
+        agent = await self._at_rev(agent_id, rev)
         if agent.draft_spec is not None:
             await self.update(
                 agent_id,
@@ -335,7 +385,7 @@ class AgentService:
                 principal=principal,
                 note=note,
             )
-            await self._repo.save_draft(agent, None)
+            await self._repo.save_draft(agent, None, by=user_id)
         if agent.status == "draft":
             await self.set_status(agent_id, "enabled")
         return await self.get(agent_id, principal=principal)

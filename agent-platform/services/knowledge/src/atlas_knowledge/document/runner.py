@@ -56,6 +56,7 @@ __all__ = [
     "pause_key",
     "recover_stalled",
     "run_queued",
+    "supersede",
 ]
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,38 @@ async def run_queued(rt: Runtime, sm: async_sessionmaker[AsyncSession], document
         await IndexingRunner(rt, sm).run(doc_uuid)
 
     await TenantSweep.each(fetch, handle)
+
+
+async def supersede(s: AsyncSession, doc: Document) -> list[Document]:
+    """新版本入库完成：同组的其他当前版本被取代（§7.5）。→ 被取代的旧版本。
+
+    旧版本的失效时间截止到新版本生效（没有生效时间就是现在）—— 按时间点（as_of）检索时，
+    时间点落在哪个版本的生效区间就返回哪个版本。
+    """
+    if doc.version_group is None or not doc.is_current:
+        return []
+    olds = list(
+        (
+            await s.scalars(
+                select(Document).where(
+                    Document.version_group == doc.version_group,
+                    Document.uuid != doc.uuid,
+                    Document.is_current.is_(True),
+                )
+            )
+        ).all()
+    )
+    if not olds:
+        return []
+    cutoff = doc.valid_from or utcnow()
+    for old in olds:
+        old.is_current = False
+        if old.valid_to is None or old.valid_to > cutoff:
+            old.valid_to = cutoff
+    # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
+    doc.valid_from = cutoff
+    await s.flush()
+    return olds
 
 
 class IndexingRunner:
@@ -280,43 +313,12 @@ class IndexingRunner:
             doc2.word_count = int(word_count or 0)
             doc2.indexing_latency = round(time.monotonic() - started, 3)
             await s.commit()
-            olds = await self._supersede(s, doc2)
+            olds = await supersede(s, doc2)
             # ★ 完成时按文档再同步一次文档级字段：入库中途改 ACL、元数据、启用状态，和正在写的
             #   那一批会竞态，个别 point 留着旧值；按文档整体覆盖一次就收敛了
             for d in [*olds, doc2]:
                 await sync_doc_payload(s, self._rt, ds, d)
             await s.commit()
-
-    async def _supersede(self, s: AsyncSession, doc: Document) -> list[Document]:
-        """新版本入库完成：同组的其他当前版本被取代（§7.5）。→ 被取代的旧版本。
-
-        旧版本的失效时间截止到新版本生效（没有生效时间就是现在）—— 按时间点（as_of）检索时，
-        时间点落在哪个版本的生效区间就返回哪个版本。
-        """
-        if doc.version_group is None or not doc.is_current:
-            return []
-        olds = list(
-            (
-                await s.scalars(
-                    select(Document).where(
-                        Document.version_group == doc.version_group,
-                        Document.uuid != doc.uuid,
-                        Document.is_current.is_(True),
-                    )
-                )
-            ).all()
-        )
-        if not olds:
-            return []
-        cutoff = doc.valid_from or utcnow()
-        for old in olds:
-            old.is_current = False
-            if old.valid_to is None or old.valid_to > cutoff:
-                old.valid_to = cutoff
-        # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
-        doc.valid_from = cutoff
-        await s.flush()
-        return olds
 
     async def _extract(self, doc: Document, parser: str = "auto") -> DocIR:
         info = doc.data_source_info

@@ -45,10 +45,7 @@ http {
 
   # ── 所有站点：进 location 之前清掉外部带来的内网身份头和运营接口的签名头（逐个列出，不用通配符）
   more_clear_input_headers {{ scrub_headers | join(" ") }};
-  # ── 所有站点：进 location 后先查登录失败封禁表（被封 → 403 IP_BLOCKED）
-  rewrite_by_lua_block {
-    require("atlas_gw.ban").check()
-  }
+  # ── 登录失败封禁只拦登录接口（atlas-routes.conf 里登录路由的 access_by_lua），不拦已登录的请求
 
   # ── server 级边界（Atlas 站点）：只看路径部分，不看查询串
   map $request_uri $gw_malformed {

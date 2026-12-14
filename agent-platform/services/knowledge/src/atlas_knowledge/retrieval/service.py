@@ -183,6 +183,7 @@ class KnowledgeRetrieval:
             for fs in fields.values():
                 union.update(fs)
             user_filter = validate_filter(opts.filter, union)
+            await self._svc.release()  # 接下来查询理解（模型）、查询向量、向量库
 
             all_datasets = datasets
 

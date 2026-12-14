@@ -14,12 +14,14 @@ import { type FunnelRow, type FunnelStatus, METHOD_LABEL, pathLabel, useRetrieva
 const STAGE_LABEL: Record<string, string> = {
   semantic: "语义召回",
   full_text: "全文召回",
+  identifier_recall: "编号召回",
   merged: "合并",
   rerank: "重排",
   threshold: "分数阈值",
   query_understanding: "查询理解",
   diversity: "多样性",
   assemble: "归并到分段",
+  identifier_first: "编号一致的置顶",
   final: "取前 K 个",
 };
 

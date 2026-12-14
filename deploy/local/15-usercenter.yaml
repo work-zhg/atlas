@@ -39,6 +39,9 @@ spec:
               valueFrom: {secretKeyRef: {name: atlas-uc-jwt, key: published_keys}}
             # 登录 Cookie 加 Secure：对外是 HTTPS（API 网关终结 TLS）时 true（apply.sh 按 __PUBLIC_ORIGIN__ 替换）
             - {name: ATLAS_UC_COOKIE_SECURE, value: "__PUBLIC_HTTPS__"}
+            # 进程数：下游每个请求都要问用户中心，单进程在登录高峰时会成瓶颈（多人验证 2026-12-14 #1）。
+            #   多进程要求上面配了签名私钥；每个进程一个连接池（settings.py 的 db_pool_size + db_max_overflow）
+            - {name: ATLAS_UC_WORKERS, value: "2"}
       containers:
         - name: usercenter
           image: atlas-app:dev

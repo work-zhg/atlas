@@ -20,6 +20,8 @@
 #   GATEWAY_INTERNAL_INGRESS  集群里内部 Ingress 的固定 ClusterIP:80（默认取 deploy/server/traefik-values.yaml 的 clusterIP）
 #   ATLAS_LANGFUSE_HOST、ATLAS_GITEA_HOST   透传站点的域名（可空：不渲染）
 #   GATEWAY_BAN_ALLOW         登录失败不计不封的网段，逗号分隔（公司出口 IP、监控探针）
+#   GATEWAY_BAN_ACCOUNT_THRESHOLD、GATEWAY_BAN_THRESHOLD
+#                             同一 IP 上同一账号（默认 10）/ 同一 IP（默认 100）10 分钟内登录失败几次就暂停登录
 #   GATEWAY_IMAGE             OpenResty 镜像（默认 openresty/openresty:1.27.1.2-bookworm-fat）
 #   CERTBOT_EMAIL             申请证书用的邮箱（可空：不登记邮箱，收不到到期提醒；续期由 certbot.timer 自动做）
 #   CERTBOT_STAGING=1         先用 Let's Encrypt 的 staging 演练（正式环境同一域名每周最多签 5 张）

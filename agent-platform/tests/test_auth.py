@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -308,6 +309,39 @@ async def test_uc_operations_follow_auth_uid(uc_app: tuple[Any, FakeUC], clean_d
     snapshot_cache.drop(uuid.UUID(member))
     async with _client(app, member) as m:
         assert (await m.get("/v1/me")).status_code == 403
+
+
+async def test_new_user_first_requests_at_once(clean_db: None) -> None:
+    """新员工第一次打开首页同时发好几个请求：都成功，用户中心的资料只取一次，投影只有一行
+    （原先各自先查后插，撞唯一约束 uk_app_user_uuid 回 500）。"""
+    from atlas_agent.db.models import AppUser
+    from atlas_agent.db.session import get_sessionmaker
+
+    fake = FakeUC()
+    newbie = fake.add("newbie", ["chat:use"])
+    paths: list[str] = []
+
+    def spy(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        return fake.handler(req)
+
+    app = _app()
+    app.state.uc = UCClient(get_settings(), transport=httpx.MockTransport(spy))
+    try:
+        async with _client(app, newbie) as c:
+            rs = await asyncio.gather(*(c.get("/v1/me") for _ in range(6)))
+    finally:
+        await app.state.uc.aclose()
+    assert [r.status_code for r in rs] == [200] * 6, [r.text for r in rs]
+    assert paths.count(f"/open/v1/users/{newbie}/authz") == 1
+    assert paths.count(f"/open/v1/users/{newbie}") == 1
+    async with get_sessionmaker()() as s:
+        rows = (
+            (await s.execute(select(AppUser).where(AppUser.user_uuid == uuid.UUID(newbie))))
+            .scalars()
+            .all()
+        )
+    assert len(rows) == 1 and rows[0].last_seen_at is not None
 
 
 # ───────────────────────────── 数字员工与权限类型（doc/digital-employee-design.html）

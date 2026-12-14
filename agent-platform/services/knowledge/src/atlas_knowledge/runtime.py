@@ -36,23 +36,26 @@ class Dispatcher(Protocol):
 
     ★ 入库一个文档一条消息：分散到各个 worker，Pod 被杀时只有正在跑的那一个停在中间状态
       （由巡检续上），不会有整批还没轮到的文档永远停在 waiting。
+    ★ bulk：大批量导入、重建索引走另一个队列（tasks/celery_app.py），别人传一两篇不用排在后面。
     """
 
-    def indexing(self, document_uuid: str) -> None: ...
+    def indexing(self, document_uuid: str, *, bulk: bool = False) -> None: ...
 
     def rebuild_index(self, version_uuid: str) -> None: ...
 
 
 class CeleryDispatcher:
-    def indexing(self, document_uuid: str) -> None:
+    def indexing(self, document_uuid: str, *, bulk: bool = False) -> None:
+        from .tasks.celery_app import BULK_QUEUE, DEFAULT_QUEUE
         from .tasks.indexing import indexing_task
 
-        indexing_task.delay(document_uuid)
+        indexing_task.apply_async((document_uuid,), queue=BULK_QUEUE if bulk else DEFAULT_QUEUE)
 
     def rebuild_index(self, version_uuid: str) -> None:
+        from .tasks.celery_app import BULK_QUEUE
         from .tasks.indexing import rebuild_index_task
 
-        rebuild_index_task.delay(version_uuid)
+        rebuild_index_task.apply_async((version_uuid,), queue=BULK_QUEUE)
 
 
 @dataclass
@@ -114,7 +117,9 @@ class Runtime:
     def user_center(self) -> UserCenterGateway:
         if self.user_center_gateway is None:
             self.user_center_gateway = UserCenterGateway(
-                self.settings.uc_base_url, snapshot_ttl_s=self.settings.authz_ttl_s
+                self.settings.uc_base_url,
+                snapshot_ttl_s=self.settings.authz_ttl_s,
+                data_level_ttl_s=self.settings.data_level_ttl_s,
             )
         return self.user_center_gateway
 

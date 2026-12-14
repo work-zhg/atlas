@@ -30,6 +30,13 @@ class UCSettings(BaseSettings):
     #: 用户中心库：与运行时、配置服务同一个 PG 实例上的**另一个 database**。
     #: ★ 用 localhost 而不是 127.0.0.1（同 atlas_skill 的说明：避开本机 brew 起的 PG）。
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_usercenter"
+    #: 每个进程的数据库连接池：常驻 db_pool_size 个，忙时再多开 db_max_overflow 个；都占满时新请求
+    #: 最多等 db_pool_timeout_s，等不到回 503。各服务的池加起来要小于 PostgreSQL 的 max_connections
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_timeout_s: float = 30.0
+    #: HTTP 进程数。★ 大于 1 时必须配 jwt_signing_key：没配时每个进程各生成一把签名私钥，互相不认
+    workers: int = 1
     #: 管理台前端（dev 时 Next 经 rewrites 代理同源访问，CORS 只给直连调试用）
     cors_origins: list[str] = ["http://localhost:3100", "http://127.0.0.1:3100"]
     #: 生产必须 True（HTTPS）；本机 http 开发为 False

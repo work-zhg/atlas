@@ -32,7 +32,7 @@ from sqlalchemy import delete, select, update
 from ..db.models import BrowserHostRow
 from ..sandbox.native import WorkspaceRef
 from ..sandbox.provisioning.model import BizRef, BizType, SandboxRef
-from .daemon import DaemonClient, ViewKey
+from .daemon import DaemonClient, DaemonError, ViewKey
 from .login import LoginVault, Site
 from .plan import BrowserConfig, BrowserPlan
 
@@ -208,7 +208,14 @@ class BrowserAddon:
         失败按建沙箱失败处理（下次 ensure 重来）。
         """
         bundle = await self._vault.load(user)
-        await self._daemon.start(ref, self._keys.secret_for(ref.sandbox_uuid), bundle)
+        key = self._keys.secret_for(ref.sandbox_uuid)
+        try:
+            await self._daemon.start(ref, key, bundle)
+        except DaemonError as exc:
+            # ★ 冷启动时 CPU 紧张，守护偶尔起不来、命令结果丢了（多人验证 2026-12-14 #11）：
+            #   start 可重入（守护在跑时 serve 直接退出），再来一次，还不行才算建沙箱失败
+            logger.warning("沙箱 %s 的浏览器守护没起来，重试一次：%s", ref.sandbox_uuid, exc)
+            await self._daemon.start(ref, key, bundle)
         kind: HostKind = "cli" if biz_type is BizType.CLI_AGENT else "native"
         await self._registry.register(ref, user, kind)
         logger.info(

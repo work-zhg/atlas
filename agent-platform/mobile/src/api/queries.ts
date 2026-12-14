@@ -67,11 +67,21 @@ export function useMe() {
 
 // ── 智能体（只选不改）
 
+/** 跟着 next_cursor 一页页取全：只取一页时，看得到的超过一页，常用的会从选择器里消失 */
 export function useAgents() {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: [...qk.agents.list("enabled"), "mobile"],
-    queryFn: () => http.get<Page<Agent>>("/v1/agents", { status: "enabled", limit: 100 }),
+    queryFn: async (): Promise<Page<Agent>> => {
+      const data: Agent[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await http.get<Page<Agent>>("/v1/agents", { status: "enabled", limit: 200, cursor });
+        data.push(...page.data);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return { data };
+    },
     staleTime: 60_000,
   });
 }

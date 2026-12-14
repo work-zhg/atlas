@@ -38,7 +38,7 @@ from ..db.models import ChildChunk, Dataset, Segment
 from ..db.models import Document as DocRow
 from ..errors import Invalid
 from ..index.embed_cache import CacheEmbedding
-from ..index.keyword import bm25_query
+from ..index.keyword import bm25_query, identifier_query, identifiers
 from ..index.loader import CHILD_KINDS, embed_text
 from ..index.vdb import Hit, VectorFactory
 from ..models.embedding import ModelRegistry
@@ -201,6 +201,14 @@ class RetrievalService:
         self._redis = redis
         self._ttl = query_ttl_s
 
+    async def release(self) -> None:
+        """读完就把数据库连接交还连接池：接下来要调模型、向量库，别占着连接干等（多人验证
+        2026-12-14 #3：并发检索时连接大多停在 idle in transaction，池被占满）。
+
+        检索这一路只读（检索记录最后才写），提交即可；之后再读会重新借一个连接。
+        """
+        await self._s.commit()
+
     def _embedder(self, ds: Dataset) -> CacheEmbedding:
         model = self._registry.embedding(ds.embedding_provider, ds.embedding_model)
         return CacheEmbedding(model, redis=self._redis, query_ttl_s=self._ttl)
@@ -271,6 +279,9 @@ class RetrievalService:
 
         if method == "semantic_search":
             hits = await _semantic()
+            hits = await self._identifier_recall(
+                store, query, qvec, hits, rec, top_k=top_k, conditions=conditions, dsu=dsu, **labels
+            )
         elif method == "full_text_search":
             hits = await _full_text()
         else:
@@ -312,6 +323,65 @@ class RetrievalService:
             docs = await self._rerank(cfg, query, docs, qvec, rec, dataset_uuid=dsu, **labels)
             docs = self._threshold(cfg, docs, rec, dataset_uuid=dsu, **labels)
         return docs, qvec
+
+    @staticmethod
+    async def _identifier_recall(
+        store: Any,
+        query: str,
+        qvec: list[float] | None,
+        hits: list[Hit],
+        rec: RetrievalRecorder,
+        *,
+        top_k: int,
+        conditions: Any,
+        dsu: str,
+        **labels: Any,
+    ) -> list[Hit]:
+        """只开了语义检索、问题里又有编号（RD_API-7120）时，再按整个编号做一次全文召回补进来。
+
+        向量分不清号码相近的编号，按编号查文档常召回 RD_API-7196 这样的（多人验证 2026-12-14
+        #10）。补进来的按查询向量的余弦给分，和语义召回同一个尺度；不受分数阈值限制 —— 编号完全
+        一样就是要找的。全文召回已经开着的（混合、全文）分词里本来就有整个编号，不用另查。
+        """
+        codes = identifiers(query)
+        if not codes:
+            return hits
+        with rec.stage(
+            "identifier_recall", dataset_uuid=dsu, span_kind="RETRIEVER", top_k=top_k, **labels
+        ) as st:
+            indices, values = identifier_query(codes)
+            found = await store.search_by_full_text(
+                indices, values, top_k=top_k, conditions=conditions
+            )
+            seen = {h.id for h in hits}
+            extra = [h for h in found if h.id not in seen]
+            for h in extra:
+                h.score = cosine(qvec, h.vector) if qvec and h.vector is not None else 0.0
+            st.set(extra, codes=",".join(codes))
+        return [*hits, *extra]
+
+    @staticmethod
+    def _identifier_first(
+        query: str, result: list[RetrievedSegment], rec: RetrievalRecorder, **labels: Any
+    ) -> list[RetrievedSegment]:
+        """问题里有编号时，文档名或标题路径里正好是这个编号的排最前（只调顺序，不改分数）。
+
+        号码相近的文档向量分数差不多，正主常排在后面被截掉（多人验证 2026-12-14 #10）。
+        """
+        codes = set(identifiers(query))
+        if not codes or not result:
+            return result
+
+        def exact(r: RetrievedSegment) -> bool:
+            return bool(codes & set(identifiers(" ".join([r.document_name, *r.title_path]))))
+
+        first = [r for r in result if exact(r)]
+        if not first:
+            return result
+        with rec.stage("identifier_first", codes=",".join(sorted(codes)), **labels) as st:
+            result = [*first, *(r for r in result if not exact(r))]
+            st.set(result)
+        return result
 
     async def _rerank(
         self,
@@ -402,6 +472,7 @@ class RetrievalService:
                     for u, c, p, ctx in rows.all()
                 }
             )
+        await self.release()  # 接下来重排
         return out
 
     async def _assemble(
@@ -466,6 +537,7 @@ class RetrievalService:
                         "kind": d.metadata.get("kind"),
                     }
                 )
+        await self.release()  # 之后可能还有一轮（自适应多查询要调模型）
         return sorted(out.values(), key=lambda r: r.score, reverse=True)
 
     async def _recall(
@@ -595,6 +667,7 @@ class RetrievalService:
         cfg: dict[str, Any],
         rec: RetrievalRecorder,
         *,
+        query: str,
         record_final: bool = True,
         **labels: Any,
     ) -> list[RetrievedSegment]:
@@ -603,6 +676,7 @@ class RetrievalService:
         with rec.stage("assemble", **labels) as st:
             result = await self._assemble(datasets, docs)
             st.set(result)
+        result = self._identifier_first(query, result, rec, **labels)
         result = self._per_document(cfg, result, rec, **labels)
         result = self._merge_adjacent(cfg, result, rec, **labels)
         if not record_final:
@@ -628,7 +702,7 @@ class RetrievalService:
         if plan.sub_questions:
             return await self._decomposed([ds], plan, cfg, rec, {str(ds.uuid): conditions})
         docs = await self._recall(ds, plan.variants, plan.query, cfg, rec, conditions=conditions)
-        return await self._finish({str(ds.uuid): ds}, docs, cfg, rec)
+        return await self._finish({str(ds.uuid): ds}, docs, cfg, rec, query=plan.query)
 
     # ------------------------------------------------------------------ 多库
 
@@ -660,9 +734,11 @@ class RetrievalService:
             docs = await self._recall(
                 ds, plan.variants, plan.query, own, rec, conditions=conditions.get(str(ds.uuid))
             )
-            return await self._finish({str(ds.uuid): ds}, docs, own, rec)
+            return await self._finish({str(ds.uuid): ds}, docs, own, rec, query=plan.query)
         merged = await self._multi_recall(datasets, plan, cfg, rec, conditions)
-        return await self._finish({str(d.uuid): d for d in datasets}, merged, cfg, rec)
+        return await self._finish(
+            {str(d.uuid): d for d in datasets}, merged, cfg, rec, query=plan.query
+        )
 
     async def _multi_recall(
         self,
@@ -748,7 +824,9 @@ class RetrievalService:
             else:
                 own = cfg
                 docs = await self._multi_recall(datasets, sub_plan, cfg, rec, conditions, branch=n)
-            result = await self._finish(by_uuid, docs, own, rec, record_final=False, branch=n)
+            result = await self._finish(
+                by_uuid, docs, own, rec, query=sub, record_final=False, branch=n
+            )
             groups.append(result)
         # 一个分段可能被几个子问题都命中：归到它排名最靠前的那个子问题
         best: dict[str, tuple[int, int]] = {}

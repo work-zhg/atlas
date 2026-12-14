@@ -425,11 +425,20 @@ class AgentDraftIn(BaseModel):
     """编辑器自动保存的草稿：只校验结构，引用与引擎规则留到发布时校验。"""
 
     spec: AgentSpecIn
+    #: 编辑器载入时（或上次保存后）的编辑版本 draft_rev：对不上 409 draft_conflict。不给 = 不核对
+    rev: int | None = None
+
+
+class AgentDraftOut(BaseModel):
+    #: 保存后的编辑版本：下次保存、发布时带上
+    rev: int
 
 
 class AgentPublishIn(BaseModel):
     #: 这次改了什么（可选）
     note: str = Field(default="", max_length=500)
+    #: 同 AgentDraftIn.rev：发布的是自己看到的那份
+    rev: int | None = None
 
 
 class AgentOut(BaseModel):
@@ -477,6 +486,8 @@ class AgentDetailOut(AgentOut):
     #: 未发布的修改（编辑器打开时用它；None = 和当前版本一样）
     draft_spec: dict[str, Any] | None = None
     draft_updated_at: datetime | None = None
+    #: 编辑版本：保存草稿、发布、放弃修改时带上（多人同时编辑不互相覆盖）
+    draft_rev: int = 0
 
 
 class AgentListOut(BaseModel):

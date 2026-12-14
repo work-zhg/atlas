@@ -41,9 +41,11 @@ gateway:
     refresh: "${GATEWAY_JWKS_REFRESH:-300}"
     retry: "${GATEWAY_JWKS_RETRY:-5}"
   ban:
-    # 登录接口 10 分钟内回 20 次 401 → 封这个 IP 30 分钟
+    # 登录接口 10 分钟内：同一 IP 上同一账号回 10 次 401 → 这个 IP 上这个账号 30 分钟不能登录；
+    # 同一 IP 回 100 次（换着账号试）→ 这个 IP 30 分钟不能登录。只拦登录，不拦已登录的请求
     window: "${GATEWAY_BAN_WINDOW:-600}"
-    threshold: "${GATEWAY_BAN_THRESHOLD:-20}"
+    threshold: "${GATEWAY_BAN_THRESHOLD:-100}"
+    account_threshold: "${GATEWAY_BAN_ACCOUNT_THRESHOLD:-10}"
     duration: "${GATEWAY_BAN_DURATION:-1800}"
     # 不计不封的网段（公司出口 IP、监控探针），逗号分隔
     allow: "${GATEWAY_BAN_ALLOW:-}"

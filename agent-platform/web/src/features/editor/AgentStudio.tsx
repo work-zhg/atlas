@@ -562,20 +562,51 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const [showParams, setShowParams] = useState(false);
   const [dialog, setDialog] = useState<"basic" | "share" | "versions" | "publish" | null>(null);
 
+  // 编辑版本：载入时看到的，每次保存后换成新的；保存、发布、放弃修改都带上（别人改过 → 409）
+  const revRef = useRef(0);
+  const load = useCallback((d: AgentDetail) => {
+    const s = normalizeSpec(d.draft_spec ?? d.spec);
+    specRef.current = s;
+    setSpecState(s);
+    setHasDraft(d.has_draft ?? false);
+    revRef.current = d.draft_rev ?? 0;
+  }, []);
+
   // 载入：草稿优先（上次没发布的修改）。只在换了智能体时载入 —— 自动保存后的刷新不能把正在打的字冲掉
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!detail || loadedFor.current === detail.id) return;
     loadedFor.current = detail.id;
-    const s = normalizeSpec(detail.draft_spec ?? detail.spec);
-    specRef.current = s;
-    setSpecState(s);
-    setHasDraft(detail.has_draft ?? false);
-  }, [detail]);
+    load(detail);
+  }, [detail, load]);
 
   // ── 自动保存草稿 ──
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<ResolvedSpec | null>(null);
+  // 别人在这期间存过草稿或发布了（409 draft_conflict）：只能载入最新的再改，自己没存上的修改丢掉。
+  // 原先后存的悄悄盖掉先存的，还会把别人的草稿当成自己的发布出去
+  const refetchDetail = detailQ.refetch;
+  const onConflict = useCallback(
+    (e: unknown): boolean => {
+      if (!(e instanceof ApiError) || e.kind !== "draft_conflict") return false;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      pending.current = null;
+      modal.warning({
+        title: "别人刚改过这个智能体",
+        content: `${e.message}（你还没保存的修改会丢掉）`,
+        okText: "载入最新",
+        onOk: async () => {
+          const { data } = await refetchDetail();
+          if (data) load(data);
+          setSaveState("idle");
+          setSaveError(undefined);
+        },
+      });
+      return true;
+    },
+    [modal, refetchDetail, load],
+  );
   const saveNow = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -584,7 +615,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     pending.current = null;
     setSaveState("saving");
     try {
-      await agentDraftApi.save(agentId, s);
+      revRef.current = (await agentDraftApi.save(agentId, s, revRef.current)).rev;
       setSaveState("saved");
       setSaveError(undefined);
       setHasDraft(true);
@@ -608,7 +639,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     // 停手一小会儿再存：打字时不每个字都发请求
     pending.current = value;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void saveNow().catch(() => undefined), SAVE_DELAY_MS);
+    timer.current = setTimeout(() => void saveNow().catch(onConflict), SAVE_DELAY_MS);
     setSaveState("saving");
   };
   const patch = (p: Partial<ResolvedSpec>) => setSpec((s) => ({ ...s, ...p }));
@@ -649,14 +680,15 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     setPublishError(null);
     try {
       await flush();
-      const out = await agentDraftApi.publish(agentId, note);
+      const out = await agentDraftApi.publish(agentId, note, revRef.current);
       qc.setQueryData(qk.agents.detail(agentId), out);
       void qc.invalidateQueries({ queryKey: qk.agents.all });
+      revRef.current = out.draft_rev ?? 0;
       setHasDraft(false);
       setDialog(null);
       message.success(`已发布 v${out.version}`);
     } catch (e) {
-      setPublishError(e as ApiError);
+      if (!onConflict(e)) setPublishError(e as ApiError);
       setDialog(null);
     } finally {
       setPublishing(false);
@@ -673,11 +705,14 @@ export function AgentStudio({ agentId }: { agentId: string }) {
       onOk: async () => {
         if (timer.current) clearTimeout(timer.current);
         pending.current = null;
-        await agentDraftApi.discard(agentId);
-        const s = normalizeSpec(detail.spec);
-        specRef.current = s;
-        setSpecState(s);
-        setHasDraft(false);
+        try {
+          await agentDraftApi.discard(agentId, revRef.current);
+        } catch (e) {
+          if (onConflict(e)) return;
+          throw e;
+        }
+        const { data } = await refetchDetail();
+        if (data) load(data);
         setSaveState("idle");
       },
     });

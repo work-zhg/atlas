@@ -40,6 +40,11 @@ class KnowledgeSettings(BaseSettings):
 
     #: 知识库库。与运行时、配置服务同一实例上的另一个 database。
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_knowledge"
+    #: 每个进程的数据库连接池：常驻 db_pool_size 个，忙时再多开 db_max_overflow 个；都占满时新请求
+    #: 最多等 db_pool_timeout_s，等不到回 503。各服务的池加起来要小于 PostgreSQL 的 max_connections
+    db_pool_size: int = 20
+    db_max_overflow: int = 20
+    db_pool_timeout_s: float = 30.0
     #: Redis：Celery broker、查询向量缓存、暂停标记、锁。★ 与运行时同实例，不同 db 号。
     redis_url: str = "redis://localhost:6380/3"
     #: 向量库。与记忆共用一个 Qdrant 实例，collection 分开（kb_ 前缀）。
@@ -77,6 +82,9 @@ class KnowledgeSettings(BaseSettings):
     #: 缺 X-Uid 一律 401，操作码按 X-Auth-Uid 取用户中心授权快照（没有免鉴权的模式）
     #: 授权快照（操作码）的进程内缓存
     authz_ttl_s: float = 30.0
+    #: 库级权限（某人对某库的级别、可读哪些库）的进程内缓存：撤权最多滞后这么久生效
+    #: （本进程改权限时立即清）。0 = 不缓存，只合并同时到的相同查询
+    data_level_ttl_s: float = 10.0
     #: 用户中心（库级权限 = 数据编码 AtlasKnowledgeBase，见 access/perms.py）。内网免令牌：
     #: 请求头 X-Caller-App: atlas 即应用身份
     uc_base_url: str = "http://127.0.0.1:8030"
@@ -133,6 +141,8 @@ class KnowledgeSettings(BaseSettings):
     #: 高质量索引的并行组数（同 Dify 的 10 组）
     embedding_parallel: int = 4
     embedding_batch: int = 32
+    #: 一次上传超过这么多篇走批量队列（tasks/celery_app.py）：和别人零星的上传轮流入库
+    ingest_bulk_threshold: int = 5
     #: 入库巡检间隔（秒）：API 进程定期把「停在入库中间状态、却没有任务持锁」的文档重新投递
     #: （worker 被杀后的恢复，document/runner.py recover_stalled）。0 = 关
     ingest_sweep_interval_s: float = 60.0

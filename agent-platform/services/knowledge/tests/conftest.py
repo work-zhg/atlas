@@ -145,9 +145,12 @@ class RecordingDispatcher:
     def __init__(self) -> None:
         self.queued: list[str] = []
         self.rebuilds: list[str] = []
+        self.bulk: list[str] = []
 
-    def indexing(self, document_uuid: str) -> None:
+    def indexing(self, document_uuid: str, *, bulk: bool = False) -> None:
         self.queued.append(document_uuid)
+        if bulk:
+            self.bulk.append(document_uuid)
 
     def rebuild_index(self, version_uuid: str) -> None:
         self.rebuilds.append(version_uuid)

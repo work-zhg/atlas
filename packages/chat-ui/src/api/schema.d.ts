@@ -1995,6 +1995,11 @@ export interface components {
             } | null;
             /** Draft Updated At */
             draft_updated_at?: string | null;
+            /**
+             * Draft Rev
+             * @default 0
+             */
+            draft_rev: number;
         };
         /**
          * AgentDraftIn
@@ -2002,6 +2007,13 @@ export interface components {
          */
         AgentDraftIn: {
             spec: components["schemas"]["AgentSpecIn"];
+            /** Rev */
+            rev?: number | null;
+        };
+        /** AgentDraftOut */
+        AgentDraftOut: {
+            /** Rev */
+            rev: number;
         };
         /** AgentGrantCreate */
         AgentGrantCreate: {
@@ -2153,6 +2165,8 @@ export interface components {
              * @default
              */
             note: string;
+            /** Rev */
+            rev?: number | null;
         };
         /**
          * AgentSpecIn

@@ -147,3 +147,36 @@ def test_bm25_tokens() -> None:
 
 def test_reorder() -> None:
     assert reorder([1, 2, 3, 4, 5]) == [1, 3, 5, 4, 2]
+
+
+async def test_collection_created_by_another_worker_meanwhile() -> None:
+    """新库的头两篇同时入库：查的时候还没有 collection，建的时候别的进程刚建好 → 当作已存在
+    （原先 409，那篇文档入库失败；多人验证 2026-12-14 #4）。"""
+    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from qdrant_client import AsyncQdrantClient
+
+    client = AsyncQdrantClient(location=":memory:")
+    assert await QdrantVector(client, "kb_race").create(8) is True
+    late = QdrantVector(client, "kb_race")
+    seen_absent = False
+
+    async def stale_exists(name: str) -> bool:
+        nonlocal seen_absent
+        if not seen_absent:  # 第一次查：别的进程还没建完
+            seen_absent = True
+            return False
+        return await AsyncQdrantClient.collection_exists(client, name)
+
+    client.collection_exists = stale_exists  # type: ignore[method-assign]
+    assert await late.create(8) is False
+    with pytest.raises(RuntimeError):  # 建失败且确实没有 collection：照常抛
+        await QdrantVector(_Broken(), "kb_none").create(8)
+    await client.close()
+
+
+class _Broken:
+    async def collection_exists(self, name: str) -> bool:
+        return False
+
+    async def create_collection(self, *a: object, **kw: object) -> None:
+        raise RuntimeError("qdrant down")

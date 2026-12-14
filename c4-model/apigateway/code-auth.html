@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：API 网关 - 网关服务 - 访问阶段、JWT 认证与登录失败封禁",
-  "description": "目标领域模型。Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，热路径不连 Redis、不调用户中心。登录接口回 401 时按 IP 计数，满了封这个 IP：所有站点的请求进 location 后先查封禁表",
+  "description": "目标领域模型。Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，热路径不连 Redis、不调用户中心。登录接口回 401 时按「IP + 账号」和 IP 两级计数，满了只封登录：登录路由进 location 后先查封禁表，已登录的请求不拦",
   "component": "访问阶段编排 · JWT 认证器 · 公钥环 · 登录失败封禁",
   "package": "atlas_gw（access · auth · csrf · jwt · keyring · ban）",
-  "overview": "这一块回答三件事：这个 IP 有没有被封（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 ErrorResponder 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给这个 IP 记一次；10 分钟内满 20 次就封 30 分钟。查：所有站点的每个请求进 location 后先查封禁表，被封 → 403 IP_BLOCKED。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程，公司共用出口 IP 时数进去会把整个办公室封掉。计数和封禁表都在共享内存，网关每台机器一个实例，计数就是准的，不用 Redis。",
+  "overview": "这一块回答三件事：这个 IP 有没有被封（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 ErrorResponder 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给「这个 IP 上的这个账号」和「这个 IP」各记一次；10 分钟内同一 IP 上同一账号满 10 次，只封这个 IP 上这个账号的登录（403 LOGIN_BLOCKED）；同一 IP 满 100 次（换着账号试）才封这个 IP 的登录（403 IP_BLOCKED），都是 30 分钟。查：只在登录路由的 access 阶段查封禁表——已登录的人手里有令牌，封他们挡不住撞库，公司共用出口 IP 时还会让整个办公室掉线（多人验证 2026-12-14 #5）。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程。计数和封禁表都在共享内存，网关每台机器一个实例，计数就是准的，不用 Redis。",
   "elements": [
     {
       "id": "access",
@@ -230,18 +230,18 @@
         5.4,
         0.15
       ],
-      "source": "lua/atlas_gw/ban.lua + ip.lua（http 级 rewrite_by_lua 调 check；login 路由的 log_by_lua 调 record；本机端口 admin.lua）",
-      "responsibility": "check()：每个请求（所有站点、所有路由）进 location 后查 ban:<ip>，有 → 403 IP_BLOCKED，消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 $remote_addr 的 fail:<ip> 加 1（从第一次失败起 10 分钟过期）；满 20 次写 ban:<ip>（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。",
+      "source": "lua/atlas_gw/ban.lua + ip.lua（login 路由的 access_by_lua 调 check、log_by_lua 调 record；本机端口 admin.lua）",
+      "responsibility": "check()：只在 login 路由的 access 阶段调，读请求体里的企业代码 + 账号，查 ban:<ip>（有 → 403 IP_BLOCKED）和 ban:<ip>|<企业代码/账号>（有 → 403 LOGIN_BLOCKED），消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 fail:<ip>|<账号> 和 fail:<ip> 各加 1（从第一次失败起 10 分钟过期）；账号那级满 10 次、IP 那级满 100 次写对应的 ban:（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。",
       "attributes": [
         [
           "-",
-          "lua_shared_dict gw_ban：fail:<ip> · ban:<ip>（reload 不丢，restart 清空）"
+          "lua_shared_dict gw_ban：fail:<ip> · fail:<ip>|<账号> · ban:<ip> · ban:<ip>|<账号>（reload 不丢，restart 清空）"
         ]
       ],
       "methods": [
         [
           "+",
-          "check()  # rewrite 阶段，每个请求"
+          "check()  # access 阶段，login 路由"
         ],
         [
           "+",
@@ -360,8 +360,8 @@
     {
       "name": "登录失败封 IP",
       "entry": "LoginGuard.record() · LoginGuard.check()",
-      "callers": "login 路由的 log_by_lua；http 级 rewrite_by_lua（每个请求）",
-      "description": "登录接口 10 分钟内回 20 次 401 的 IP 封 30 分钟，期间所有站点 403 IP_BLOCKED；别的 401 不数"
+      "callers": "login 路由的 log_by_lua、access_by_lua",
+      "description": "登录接口 10 分钟内：同一 IP 上同一账号回 10 次 401 → 这个账号在这个 IP 上 30 分钟不能登录（403 LOGIN_BLOCKED）；同一 IP 回 100 次 → 这个 IP 30 分钟不能登录（403 IP_BLOCKED）。已登录的请求不拦，别的 401 不数"
     },
     {
       "name": "查看与解封",
@@ -401,7 +401,7 @@
     },
     {
       "decision": "登录失败按 IP 封禁，只数登录接口的 401；这一期不做限流",
-      "reason": "撞库、密码喷洒每个账号只试一两次，绕得过用户中心的账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。访问令牌过期的 401 不数：前端靠它触发刷新，是正常流程，几百人共用一个出口 IP 时一小时就上千次。代价：换 IP 的攻击（代理池）挡不住；同一出口 IP 里有人反复输错会连累别人，靠宽阈值、白名单和手动解封兜底。"
+      "reason": "撞库、密码喷洒每个账号只试一两次，绕得过用户中心的账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。访问令牌过期的 401 不数：前端靠它触发刷新，是正常流程，几百人共用一个出口 IP 时一小时就上千次。代价：换 IP 的攻击（代理池）挡不住。同一出口 IP 里有人反复输错只封他自己的账号；IP 级阈值放宽到 100 作兜底，而且只拦登录、不拦已登录的请求——原先封整个 IP 的所有请求，一个配错密码的脚本就能让全公司掉线半小时（多人验证 2026-12-14 #5）。"
     },
     {
       "decision": "计数放网关共享内存，在 log 阶段记",

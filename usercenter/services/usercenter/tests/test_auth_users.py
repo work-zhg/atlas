@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
+from typing import Any
 
 from uc_testkit import STRONG, Client, admin_client, make_user, root_id
 
@@ -93,6 +96,37 @@ async def test_lockout_and_unlock() -> None:
     assert users["counts"]["locked"] == 1
     assert (await admin.post(f"/api/v1/users/{uid}/unlock")).status_code == 200
     assert (await c.login("zhang.ming", temp)).status_code == 200
+    await admin.close()
+    await c.close()
+
+
+async def test_password_check_does_not_block_other_requests(monkeypatch: Any) -> None:
+    """校验密码（argon2）在线程池里算：算得慢时，同一进程的其它请求照样回（多人验证 #1）。"""
+    from atlas_usercenter import security
+
+    admin = await admin_client()
+    await make_user(admin, "slow.login", await root_id(admin))
+    real = security._verify
+
+    def slow(hashed: str, raw: str) -> bool:
+        time.sleep(0.5)
+        return real(hashed, raw)
+
+    monkeypatch.setattr(security, "_verify", slow)
+    c = Client()
+    done: list[str] = []
+
+    async def login() -> None:
+        assert (await c.login("slow.login", "wrong")).status_code == 401
+        done.append("login")
+
+    async def me() -> None:
+        await asyncio.sleep(0.1)
+        assert (await admin.get("/api/v1/auth/me")).status_code == 200
+        done.append("me")
+
+    await asyncio.gather(login(), me())
+    assert done == ["me", "login"]
     await admin.close()
     await c.close()
 

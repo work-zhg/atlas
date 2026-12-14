@@ -1,8 +1,13 @@
 """Celery 应用（与 Dify 的 worker 同构：Redis 作 broker，按队列分工）。
 
-    队列 dataset   入库、重试（P1）
-    队列 enrich    问答对 / 摘要（P2）
-    队列 sync      网页 / Git 同步（P2）
+    队列 dataset        入库、重试（一次传几篇的）
+    队列 dataset_bulk   大批量导入（一次超过 settings.ingest_bulk_threshold 篇）、重建索引
+    队列 enrich         问答对 / 摘要（P2）
+    队列 sync           网页 / Git 同步（P2）
+
+★ dataset 和 dataset_bulk 由同一组 worker 消费，轮流取（kombu Redis 的默认顺序策略
+  round_robin）：有人批量导入几百篇时，别人传一篇最多等一两个任务，不用排在几百篇后面
+  （多人验证 2026-12-14 #12）。不按企业分队列：企业多了队列也跟着多，先按批量大小分。
 
 ★ worker 只用 prefork 池。每个子进程一个事件循环（worker_process_init 里建），任务体用
   run_async(coro) 跑在这个循环上 —— 复用 api 侧的 async 仓储与客户端，不维护两套 DB 访问代码。
@@ -24,14 +29,17 @@ from celery.signals import worker_process_init, worker_process_shutdown
 
 from ..settings import get_settings
 
-__all__ = ["celery_app", "get_runtime", "run_async"]
+__all__ = ["BULK_QUEUE", "DEFAULT_QUEUE", "celery_app", "get_runtime", "run_async"]
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_QUEUE = "dataset"
+BULK_QUEUE = "dataset_bulk"
 
 _settings = get_settings()
 celery_app = Celery("atlas_knowledge", broker=_settings.redis_url)
 celery_app.conf.update(
-    task_default_queue="dataset",
+    task_default_queue=DEFAULT_QUEUE,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,

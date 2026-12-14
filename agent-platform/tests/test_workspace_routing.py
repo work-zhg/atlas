@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -184,6 +185,21 @@ async def test_ui_upload_goes_through_the_running_sandbox(
     assert await WorkspaceListing(fs).put("data/input.csv", b"a,b\n1,2\n") == 8
     assert (workspace_dir(fake, ws) / "data" / "input.csv").read_bytes() == b"a,b\n1,2\n"
     assert _objects(s3, _prefix(ws)) == []  # 没有绕过沙箱直写对象存储
+
+
+async def test_only_writes_keep_the_sandbox_from_idling(
+    s3: Any, c: SandboxComponent, ws: WorkspaceRef
+) -> None:
+    """读文件（打开会话页列工作区）不推迟闲置回收，写才算活动（多人验证 2026-12-14 #11）。"""
+    ref = await c.native.ensure(ws, SandboxSpec())
+    fs = _fs(s3, ws, c)
+    await fs.awrite("a.txt", "x")
+    after_write = (await c.exec.activity(ref.sandbox_uuid)).last_active_at
+    await asyncio.sleep(0.05)
+    assert (await fs.aread("a.txt")).file_data["content"] == "x"
+    assert (await c.exec.activity(ref.sandbox_uuid)).last_active_at == after_write
+    await fs.awrite("b.txt", "y")
+    assert (await c.exec.activity(ref.sandbox_uuid)).last_active_at > after_write
 
 
 async def test_without_a_running_sandbox_files_go_to_object_storage(

@@ -59,6 +59,12 @@ class ThreadLocked(Conflict):
     kind = "thread_locked"
 
 
+class DraftConflict(Conflict):
+    """智能体编辑器载入后，别人存过草稿或发布了（details：rev 最新的编辑版本、by 谁改的）。"""
+
+    kind = "draft_conflict"
+
+
 class InvalidReference(AppError):
     """spec 引用了不存在 / 不可用的技能或 MCP 工具（保存时校验）。"""
 
