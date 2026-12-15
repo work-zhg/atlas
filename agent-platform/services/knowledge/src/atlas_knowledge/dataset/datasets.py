@@ -22,7 +22,7 @@ from ..db.models import VISIBILITIES, Dataset, Document, MetadataField
 from ..errors import Forbidden, Invalid, NotFound
 from ..index import versions
 from ..index.index_versions import IndexVersionService
-from ..retrieval.pipeline import normalize_retrieval_config
+from ..retrieval.pipeline import new_dataset_retrieval_config, normalize_retrieval_config
 from ..runtime import Runtime
 from ..segment.enhance import normalize_enhancements
 from .events import DatasetCreated, DatasetDeleted
@@ -180,7 +180,9 @@ class DatasetService:
             owner_id=p.auth_uid,
             set_uuid=set_uuid,
             visibility=vis,
-            retrieval_config=normalize_retrieval_config(body.get("retrieval_config")),
+            retrieval_config=new_dataset_retrieval_config(
+                body.get("retrieval_config"), provider=provider, model=model_name
+            ),
             enhancements=normalize_enhancements(body.get("enhancements")),
             doc_form=doc_form,
             # 第一层目录是租户：删租户时整个目录一起删

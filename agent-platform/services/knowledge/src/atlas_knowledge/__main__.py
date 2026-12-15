@@ -1,6 +1,7 @@
 """知识库服务的入口。
 
-python -m atlas_knowledge serve      起 HTTP 服务（默认 :8050）
+python -m atlas_knowledge serve [--workers N]
+                                     起 HTTP 服务（默认 :8050，N 个进程）
 python -m atlas_knowledge worker     起 Celery worker（队列 dataset、dataset_bulk）
 python -m atlas_knowledge migrate    升级知识库库到最新
 python -m atlas_knowledge sync-doc-ok
@@ -15,6 +16,7 @@ import logging
 import os
 from pathlib import Path
 
+from .logs import configure_logging
 from .settings import get_settings
 
 logger = logging.getLogger("atlas_knowledge")
@@ -28,16 +30,21 @@ def _port() -> int:
     return int(raw) if raw.isdigit() else 8050
 
 
-def serve() -> None:
+def serve(workers: int = 1) -> None:
+    """workers > 1：多进程（uvicorn 要按导入路径加载应用）。
+
+    ★ 单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15：查整个知识集约 9.5 rps 到顶，
+      整机还有一半 CPU）。各进程各跑一份定时任务，任务本身按多副本设计（jobs.py）。
+    """
     import uvicorn
 
-    from .api.app import create_app
-
-    settings = get_settings()
     uvicorn.run(
-        create_app(cors_origins=settings.cors_origins),
+        "atlas_knowledge.api.app:app_factory",
+        factory=True,
         host=os.environ.get("ATLAS_KB_HOST", "0.0.0.0"),
         port=_port(),
+        workers=workers,
+        timeout_keep_alive=get_settings().http_keep_alive_s,
     )
 
 
@@ -102,10 +109,11 @@ def sync_doc_ok() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging()
     parser = argparse.ArgumentParser(prog="python -m atlas_knowledge")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
+    s = sub.add_parser("serve")
+    s.add_argument("--workers", type=int, default=1, help="HTTP 进程数")
     sub.add_parser("migrate")
     w = sub.add_parser("worker")
     w.add_argument("--concurrency", type=int, default=None)
@@ -113,7 +121,7 @@ def main() -> None:
     sub.add_parser("sync-doc-ok", help="按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）")
     args = parser.parse_args()
     if args.command == "serve":
-        serve()
+        serve(args.workers)
     elif args.command == "migrate":
         migrate()
     elif args.command == "worker":

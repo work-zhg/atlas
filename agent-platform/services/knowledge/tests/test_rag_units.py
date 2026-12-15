@@ -180,3 +180,127 @@ class _Broken:
 
     async def create_collection(self, *a: object, **kw: object) -> None:
         raise RuntimeError("qdrant down")
+
+
+# ───────────────────────────────────────────── 多知识集压测 / 分段与检索评估（2026-12-15）的修复
+
+
+def test_breaker_opens_after_consecutive_failures_and_cools_down() -> None:
+    from atlas_knowledge.models.llm import Breaker
+
+    now = [0.0]
+    b = Breaker(threshold=2, cooldown_s=60, clock=lambda: now[0])
+    b.failed()
+    b.succeeded()  # 成功清零：不连续的失败不熔断
+    b.failed()
+    assert not b.is_open
+    b.failed()
+    assert b.is_open
+    now[0] = 59
+    assert b.is_open
+    now[0] = 61
+    assert not b.is_open, "冷却过后放行"
+
+
+def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> None:
+    from atlas_knowledge.retrieval.pipeline import new_dataset_retrieval_config
+
+    bge = {"provider": "fastembed", "model": "BAAI/bge-small-zh-v1.5"}
+    cfg = new_dataset_retrieval_config(None, **bge)
+    assert cfg["search_method"] == "hybrid_search" and cfg["reranking_enable"]
+    assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.42)
+    cfg = new_dataset_retrieval_config({"search_method": "semantic_search"}, **bge)
+    assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.55)
+    # 调用方给了门槛开关：按调用方的
+    cfg = new_dataset_retrieval_config({"score_threshold_enabled": False}, **bge)
+    assert cfg["score_threshold_enabled"] is False
+    # 没校准过的模型、关键词检索：不开门槛
+    other = new_dataset_retrieval_config(None, provider="fastembed", model="fake-embedding")
+    assert other["search_method"] == "hybrid_search" and not other["score_threshold_enabled"]
+    ft = new_dataset_retrieval_config({"search_method": "full_text_search"}, **bge)
+    assert not ft["score_threshold_enabled"]
+
+
+def test_markdown_frontmatter_and_html_comments() -> None:
+    from atlas_knowledge.parse import parse
+
+    md = (
+        "---\n"
+        'title: "Java 线程池详解"\n'
+        "description: 讲线程池的参数和原理。\n"
+        "tag:\n  - Java并发\nhead:\n  - - meta\n    - name: keywords\n      content: a,b\n"
+        "---\n\n"
+        "<!-- markdownlint-disable MD024 -->\n\n"
+        "## 线程池介绍\n\n池化技术<!-- 行内 -->很常见。\n\n"
+        "```html\n<!-- 代码里的注释留着 -->\n```\n"
+        "<!-- @include: @article-footer.snippet.md -->\n"
+    )
+    ir = parse("java-thread-pool-summary.md", md.encode())
+    text = ir.blocks[0].text
+    assert ir.meta["title"] == "Java 线程池详解"
+    assert text.startswith("讲线程池的参数和原理。"), "description 作正文第一段"
+    assert "head:" not in text and "keywords" not in text and "markdownlint" not in text
+    assert "@include" not in text and "池化技术很常见。" in text
+    assert "<!-- 代码里的注释留着 -->" in text
+    # 没有 frontmatter、或者只是正文里的分隔线：原样
+    plain = parse("a.md", "正文\n\n---\n\n不是 frontmatter\n---\n".encode())
+    assert "title" not in plain.meta and plain.blocks[0].text.startswith("正文")
+
+
+class _FakeQdrant:
+    """只实现检索用到的两个方法；按脚本先抛错再返回。"""
+
+    def __init__(self, errors: list[Exception], exists: bool = True) -> None:
+        self.errors = errors
+        self.exists = exists
+        self.exists_calls = 0
+        self.queries: list[dict[str, object]] = []
+
+    async def collection_exists(self, name: str) -> bool:
+        self.exists_calls += 1
+        return self.exists
+
+    async def query_points(self, name: str, **kwargs: object) -> object:
+        self.queries.append(kwargs)
+        if self.errors:
+            raise self.errors.pop(0)
+        from types import SimpleNamespace
+
+        point = SimpleNamespace(id="p1", score=0.9, payload={}, vector=None)
+        return SimpleNamespace(points=[point])
+
+
+async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() -> None:
+    import httpx
+    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+
+    known: set[str] = set()
+    client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("连接断开"))])
+    store = QdrantVector(client, "kb_a", known)  # type: ignore[arg-type]
+    hits = await store.search_by_vector([0.1], top_k=4, with_vectors=False)
+    assert [h.id for h in hits] == ["p1"] and len(client.queries) == 2, "读断后重试一次"
+    assert client.queries[0]["with_vectors"] is False
+    await QdrantVector(client, "kb_a", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+    assert client.exists_calls == 1, "确认存在过就不再问"
+
+    # 连续两次读断：抛出（应用层回 503）
+    client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("x"))] * 2)
+    with pytest.raises(ResponseHandlingException):
+        await QdrantVector(client, "kb_b", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+
+    # 别的进程删了 collection：404 当空结果，并从缓存里去掉
+    gone = UnexpectedResponse(404, "Not Found", b"{}", httpx.Headers())
+    client = _FakeQdrant([gone])
+    assert await QdrantVector(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
+    assert "kb_a" not in known
+
+
+def test_http_client_logs_are_quiet_by_default() -> None:
+    import logging
+
+    from atlas_knowledge.logs import configure_logging
+
+    configure_logging()
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING

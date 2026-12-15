@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import mimetypes
 import re
@@ -320,6 +321,7 @@ class DocumentService:
                     "extension": ext,
                 },
                 file_size=len(f.data),
+                content_hash=hashlib.sha256(f.data).hexdigest(),
                 name=f.filename[:255],
                 doc_form=doc_form,
                 indexing_status="waiting",
@@ -337,6 +339,38 @@ class DocumentService:
         for d in docs:
             self._rt.dispatcher.indexing(str(d.uuid), bulk=bulk)
         return batch, docs
+
+    async def duplicate_hints(self, ds_uuid: UUID, docs: list[Document]) -> list[dict[str, Any]]:
+        """刚传的文档里，内容和库里已有的（含同一批里排在前面的）完全相同的：
+        → [{document_id, document_name, same_as: [{id, name}]}]。不拦，让上传的人决定删不删。
+
+        同一份内容两篇都在库里，检索时会白占一个名额（分段与检索评估 2026-12-15：JavaGuide 的
+        Async.md 和 async.md）。只比完全相同的文件（原文件的 sha256）。
+        """
+        hashes = {d.content_hash for d in docs if d.content_hash}
+        if not hashes:
+            return []
+        rows = (
+            await self._s.execute(
+                select(Document.uuid, Document.name, Document.content_hash, Document.position)
+                .where(
+                    Document.dataset_uuid == ds_uuid,
+                    Document.content_hash.in_(hashes),
+                    Document.is_current.is_(True),
+                )
+                .order_by(Document.position)
+            )
+        ).all()
+        out = []
+        for d in docs:
+            same = [
+                {"id": str(u), "name": name}
+                for u, name, h, pos in rows
+                if h == d.content_hash and u != d.uuid and pos < d.position
+            ]
+            if same:
+                out.append({"document_id": str(d.uuid), "document_name": d.name, "same_as": same})
+        return out
 
     async def version_hints(self, ds_uuid: UUID, docs: list[Document]) -> list[dict[str, Any]]:
         """刚传的文档里，名字和库里的只差年份、年份更新的（「差旅制度2026版」对「差旅制度2025版」）：

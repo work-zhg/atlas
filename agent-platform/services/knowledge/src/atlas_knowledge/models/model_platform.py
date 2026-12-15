@@ -178,13 +178,19 @@ class PlatformChat:
         model: str,
         *,
         timeout_s: float = 60.0,
+        max_retries: int = 3,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.model = model
         self._keys = keys
         self._client = client
         self._chat = OpenAICompatibleChat(
-            f"{gateway_url.rstrip('/')}/v1", "", model, timeout_s=timeout_s, transport=transport
+            f"{gateway_url.rstrip('/')}/v1",
+            "",
+            model,
+            timeout_s=timeout_s,
+            max_retries=max_retries,
+            transport=transport,
         )
 
     async def aclose(self) -> None:

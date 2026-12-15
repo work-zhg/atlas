@@ -25,3 +25,5 @@ class Document:
     children: list[Document] | None = None
     #: 检索时带回的向量（加权重排用）
     vector: list[float] | None = None
+    #: 加权重排抽出的关键词（同一候选在库内、跨库重排时复用：抽关键词要分词，候选一多就是秒级）
+    keywords: list[str] | None = None

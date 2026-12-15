@@ -50,11 +50,12 @@ def _to_list(vec: Any) -> list[float]:
 class FastEmbedModel:
     provider = "fastembed"
 
-    def __init__(self, model: str, cache_dir: str | None) -> None:
+    def __init__(self, model: str, cache_dir: str | None, threads: int | None = None) -> None:
+        """threads：每次推理用几个线程（None = 核数）。"""
         from fastembed import TextEmbedding
 
         self.model = model
-        self._impl = TextEmbedding(model_name=model, cache_dir=cache_dir)
+        self._impl = TextEmbedding(model_name=model, cache_dir=cache_dir, threads=threads)
         self.dim = len(next(iter(self._impl.embed(["dim"]))))
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -85,9 +86,12 @@ class ModelRegistry:
         *,
         cache_dir: str | None = None,
         remote: dict[str, dict[str, Any]] | None = None,
+        threads: int | None = None,
     ) -> None:
-        """remote：{"embedding": {base_url, api_key, timeout_s}, "rerank": {...}}，没配就不支持。"""
+        """remote：{"embedding": {base_url, api_key, timeout_s}, "rerank": {...}}，没配就不支持。
+        threads：本地向量模型每次推理的线程数（None = 核数）。"""
         self._cache_dir = cache_dir
+        self._threads = threads
         self._remote = remote or {}
         self._embeddings: dict[tuple[str, str], EmbeddingModel] = {}
         self._rerankers: dict[tuple[str, str], Reranker] = {}
@@ -102,7 +106,7 @@ class ModelRegistry:
             logger.info("加载向量模型 %s/%s", provider, model)
             impl: EmbeddingModel
             if provider == "fastembed":
-                impl = FastEmbedModel(model, self._cache_dir)
+                impl = FastEmbedModel(model, self._cache_dir, self._threads)
             elif provider == "openai_compatible":
                 from .remote_models import OpenAICompatibleEmbedding
 

@@ -60,6 +60,8 @@ logger = logging.getLogger(__name__)
 SEARCH_METHODS = ("semantic_search", "full_text_search", "hybrid_search")
 #: 父子分段时子块候选数 = top_k × 它
 _CHILD_FANOUT = 4
+#: 多库检索时同时查几个库（每次请求）
+_RECALL_CONCURRENCY = 8
 
 #: 同 Dify 的默认检索设置
 DEFAULT_RETRIEVAL_CONFIG: dict[str, Any] = {
@@ -82,8 +84,9 @@ DEFAULT_RETRIEVAL_CONFIG: dict[str, Any] = {
     "decompose": False,
     #: 库里定义了允许抽取的元数据字段时，从问题里抽过滤条件
     "filter_extraction": True,
-    #: 绑定的库超过这个数才做多库路由
-    "routing_threshold": 5,
+    #: 一次查的库超过这个数才先让模型按介绍挑库。★ 挑一次库要 1–3 秒（模型不可用时更久），
+    #: 而 20 个库并发召回也就一两百毫秒：库不多时全查更快、召回也更全（多知识集压测 2026-12-15）
+    "routing_threshold": 20,
     # ── 结果多样性（§7.3）
     #: 同一文档最多返回几个分段；0 = 不限
     "max_per_document": 0,
@@ -96,6 +99,33 @@ DEFAULT_RETRIEVAL_CONFIG: dict[str, Any] = {
 
 _RRF_K = 60
 _BOOLS = ("multi_query", "hyde", "decompose", "filter_extraction", "mmr_enable", "merge_adjacent")
+
+
+#: 新建库的默认检索方式。★ 只用于新建库：请求里没给的项仍按 DEFAULT_RETRIEVAL_CONFIG（语义）补，
+#: 否则只传 top_k 的多库请求（Atlas）会变成合并后再整体重排。混合检索在专有名词明确的问题上
+#: 明显更好（分段与检索评估 2026-12-15：本集前 4 命中 90.6% → 95.7%，前 10 命中 → 99.3%）
+NEW_DATASET_SEARCH_METHOD = "hybrid_search"
+#: 向量模型 → 各检索方式的建议门槛：新建库时默认开启。只登记校准过的模型，没登记的不开。
+#: bge-small-zh-v1.5 用 JavaGuide 的 139 个真人问题 + 30 个无关问题校准（同上）：语义 0.55、
+#: 混合 0.42 都不损失召回，能让六成以上的无关问题查空、不再给智能体塞无关资料。
+#: 关键词检索的分数是 BM25 原始分，没有通用尺度，不给
+SUGGESTED_THRESHOLDS: dict[tuple[str, str], dict[str, float]] = {
+    ("fastembed", "BAAI/bge-small-zh-v1.5"): {"semantic_search": 0.55, "hybrid_search": 0.42},
+}
+
+
+def new_dataset_retrieval_config(
+    raw: dict[str, Any] | None, *, provider: str, model: str
+) -> dict[str, Any]:
+    """新建库的检索设置：没给检索方式默认混合；没给门槛时按向量模型的建议值开启。"""
+    raw = dict(raw or {})
+    if not raw.get("search_method"):
+        raw["search_method"] = NEW_DATASET_SEARCH_METHOD
+    suggested = SUGGESTED_THRESHOLDS.get((provider, model), {}).get(raw["search_method"])
+    if suggested is not None and raw.get("score_threshold_enabled") is None:
+        raw["score_threshold_enabled"] = True
+        raw.setdefault("score_threshold", suggested)
+    return normalize_retrieval_config(raw)
 
 
 def normalize_retrieval_config(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -215,7 +245,7 @@ class RetrievalService:
 
     # ------------------------------------------------------------------ 单库
 
-    async def _candidates(
+    async def _hits(
         self,
         ds: Dataset,
         query: str,
@@ -224,12 +254,18 @@ class RetrievalService:
         *,
         conditions: Any = None,
         fuse: bool = False,
+        qvec: list[float] | None = None,
+        with_vectors: bool = True,
         **labels: Any,
-    ) -> tuple[list[Document], list[float] | None]:
-        """召回候选（point 级），返回 (候选, 查询向量)。
+    ) -> tuple[list[Hit], list[float] | None]:
+        """向量库召回（point 级），返回 (命中, 查询向量)。
+
+        只访问向量库、不用数据库会话：多库时可以并发。
 
         conditions：检索范围（权限、版本时效、元数据）的附加过滤。
         fuse：多表述召回的一路（不重排）：混合检索两路用 RRF 合并，排名才有意义。
+        qvec：调用方已经算好的查询向量（多库并发时同一个模型只算一次）。
+        with_vectors：语义命中带不带稠密向量（重排、MMR 才用得上）。
         labels：写进各环节记录（表述序号 variant、子问题 branch）。
         """
         dsu = str(ds.uuid)
@@ -238,8 +274,6 @@ class RetrievalService:
         # ★ 父子分段的命中单位是子块，而 top_k 是按父块算的：同一父块的几个子块会在组装时去重，
         #   只取 top_k 个子块常常凑不满 top_k 个父块。多取一些候选，组装后再截断
         top_k = cfg["top_k"] * (_CHILD_FANOUT if ds.doc_form == "hierarchical_model" else 1)
-        embedder = self._embedder(ds)
-        qvec: list[float] | None = None
         # 语义检索单独使用、不重排时，阈值直接交给向量库
         threshold = (
             cfg["score_threshold"]
@@ -258,10 +292,15 @@ class RetrievalService:
                 vdb_threshold=threshold,
                 **labels,
             ) as st:
-                with rec.stage("embed_query", dataset_uuid=dsu, span_kind="EMBEDDING"):
-                    qvec = await embedder.embed_query(query)
+                if qvec is None:
+                    with rec.stage("embed_query", dataset_uuid=dsu, span_kind="EMBEDDING"):
+                        qvec = await self._embedder(ds).embed_query(query)
                 hits = await store.search_by_vector(
-                    qvec, top_k=top_k, score_threshold=threshold, conditions=conditions
+                    qvec,
+                    top_k=top_k,
+                    score_threshold=threshold,
+                    conditions=conditions,
+                    with_vectors=with_vectors,
                 )
                 st.set(hits)
             return hits
@@ -299,12 +338,15 @@ class RetrievalService:
                             seen.add(h.id)
                             hits.append(h)
                 st.set(hits)
+        return hits, qvec
 
-        contents = await self._point_contents(hits)
+    @staticmethod
+    def _docs(hits: list[Hit], contents: dict[str, tuple[str, str]]) -> list[Document]:
+        """命中 → 候选（带正文）。库里已删、向量库还没清的残留跳过。"""
         docs: list[Document] = []
         for h in hits:
             found = contents.get(h.id)
-            if found is None:  # 库里已删、向量库还没清的残留
+            if found is None:
                 continue
             raw, embed = found
             # ★ 重排用「前缀 + 原文」打分（带标题路径更准）；返回给前端与模型的用原文
@@ -315,14 +357,58 @@ class RetrievalService:
                     vector=h.vector,
                 )
             )
+        return docs
 
-        if cfg["reranking_enable"] and docs:
-            if cfg["reranking_mode"] == "weighted_score" and qvec is None:
-                with rec.stage("embed_query", dataset_uuid=dsu, span_kind="EMBEDDING"):
-                    qvec = await embedder.embed_query(query)
-            docs = await self._rerank(cfg, query, docs, qvec, rec, dataset_uuid=dsu, **labels)
-            docs = self._threshold(cfg, docs, rec, dataset_uuid=dsu, **labels)
-        return docs, qvec
+    async def _scored(
+        self,
+        ds: Dataset,
+        query: str,
+        docs: list[Document],
+        qvec: list[float] | None,
+        cfg: dict[str, Any],
+        rec: RetrievalRecorder,
+        **labels: Any,
+    ) -> list[Document]:
+        """库内重排 + 分数阈值（按这个库自己的检索设置）。"""
+        if not (cfg["reranking_enable"] and docs):
+            return docs
+        dsu = str(ds.uuid)
+        if cfg["reranking_mode"] == "weighted_score" and qvec is None:
+            with rec.stage("embed_query", dataset_uuid=dsu, span_kind="EMBEDDING"):
+                qvec = await self._embedder(ds).embed_query(query)
+        docs = await self._rerank(cfg, query, docs, qvec, rec, dataset_uuid=dsu, **labels)
+        return self._threshold(cfg, docs, rec, dataset_uuid=dsu, **labels)
+
+    async def _candidates(
+        self,
+        ds: Dataset,
+        query: str,
+        cfg: dict[str, Any],
+        rec: RetrievalRecorder,
+        *,
+        conditions: Any = None,
+        fuse: bool = False,
+        with_vectors: bool | None = None,
+        **labels: Any,
+    ) -> list[Document]:
+        """单库召回候选（point 级）：召回 → 取正文 → 重排 → 阈值。
+
+        with_vectors：None = 按这个库的设置判断要不要（_needs_vectors）。
+        """
+        if with_vectors is None:
+            with_vectors = _needs_vectors(cfg)
+        hits, qvec = await self._hits(
+            ds,
+            query,
+            cfg,
+            rec,
+            conditions=conditions,
+            fuse=fuse,
+            with_vectors=with_vectors,
+            **labels,
+        )
+        docs = self._docs(hits, await self._point_contents(hits))
+        return await self._scored(ds, query, docs, qvec, cfg, rec, **labels)
 
     @staticmethod
     async def _identifier_recall(
@@ -549,20 +635,34 @@ class RetrievalService:
         rec: RetrievalRecorder,
         *,
         conditions: Any = None,
+        with_vectors: bool | None = None,
         **labels: Any,
     ) -> list[Document]:
-        """一个库：一个表述走原流程（召回 → 重排 → 阈值）；多个表述各自召回、RRF 合并后再重排。"""
+        """一个库：一个表述走原流程（召回 → 重排 → 阈值）；多个表述各自召回、RRF 合并后再重排。
+
+        with_vectors：None = 按这个库的设置判断（多库合并后要统一重算分数时由调用方指定）。
+        """
+        need = _needs_vectors(cfg) if with_vectors is None else with_vectors
         if len(variants) <= 1:
             text = variants[0][0] if variants else query
-            docs, _ = await self._candidates(ds, text, cfg, rec, conditions=conditions, **labels)
-            return docs
+            return await self._candidates(
+                ds, text, cfg, rec, conditions=conditions, with_vectors=need, **labels
+            )
         dsu = str(ds.uuid)
         inner = {**cfg, "reranking_enable": False, "score_threshold_enabled": False}
         lists: list[list[Document]] = []
         for n, (text, method) in enumerate(variants):
             c = {**inner, "search_method": method or cfg["search_method"]}
-            docs, _ = await self._candidates(
-                ds, text, c, rec, conditions=conditions, fuse=True, variant=n, **labels
+            docs = await self._candidates(
+                ds,
+                text,
+                c,
+                rec,
+                conditions=conditions,
+                fuse=True,
+                with_vectors=need,
+                variant=n,
+                **labels,
             )
             lists.append(docs)
         with rec.stage(
@@ -749,9 +849,8 @@ class RetrievalService:
         conditions: dict[str, Any],
         **labels: Any,
     ) -> list[Document]:
-        per_ds: list[list[Document]] = []
+        owns: dict[str, dict[str, Any]] = {}
         for ds in datasets:
-            # ★ 不并发：同一个 AsyncSession 不能并发执行查询。库数一般个位数，串行可接受
             own = normalize_retrieval_config(ds.retrieval_config)
             own["top_k"] = cfg["top_k"]
             if cfg["score_threshold_enabled"] and not cfg["reranking_enable"]:
@@ -759,21 +858,42 @@ class RetrievalService:
                 #   可能不同，分数尺度不一样，合并之后再用同一条线去卡是不对的
                 own["score_threshold_enabled"] = True
                 own["score_threshold"] = cfg["score_threshold"]
-            docs = await self._recall(
-                ds,
-                plan.variants,
-                plan.query,
-                own,
-                rec,
-                conditions=conditions.get(str(ds.uuid)),
-                **labels,
-            )
-            per_ds.append(docs)
+            owns[str(ds.uuid)] = own
         multi_variant = len(plan.variants) > 1
         # ★ 各库向量模型不同，分数尺度就不同（甲模型的相关结果常在 0.7 以上，乙模型可能只有 0.5）：
         #   直接比分数会让打分偏低的库总排在后面，改按名次合并（知识集方案 §5.2）
         mixed_models = len({(d.embedding_provider, d.embedding_model) for d in datasets}) > 1
-        by_rank = (multi_variant or mixed_models) and not cfg["reranking_enable"]
+        # ★ 用了关键词 / 混合检索的库，分数各库之间不可比：BM25 跟各库自己的词频统计有关，加权分里
+        #   的关键词部分也是在库内归一化的。同一个向量模型时，合并后在全部候选上统一重算一次加权分
+        #   （余弦 + 候选集合内的关键词相似度），各库才在同一把尺子上排（多知识集压测 2026-12-15：
+        #   查 60 个库时关键词检索前 4 命中只有 46%）。不按名次合并：各库候选互不重叠，名次合并会
+        #   退化成按库的顺序轮流取
+        rescore = (
+            not cfg["reranking_enable"]
+            and not mixed_models
+            and any(o["search_method"] != "semantic_search" for o in owns.values())
+        )
+        need_vectors = rescore or cfg["mmr_enable"]
+        if multi_variant:
+            # 多个表述（查询理解生成的）：逐库走原流程，各库内先按表述 RRF
+            per_ds = [
+                await self._recall(
+                    ds,
+                    plan.variants,
+                    plan.query,
+                    owns[str(ds.uuid)],
+                    rec,
+                    conditions=conditions.get(str(ds.uuid)),
+                    with_vectors=need_vectors or _needs_vectors(owns[str(ds.uuid)]),
+                    **labels,
+                )
+                for ds in datasets
+            ]
+        else:
+            per_ds = await self._parallel_recall(
+                datasets, plan.query, owns, rec, conditions, need_vectors=need_vectors, **labels
+            )
+        by_rank = (multi_variant or mixed_models) and not cfg["reranking_enable"] and not rescore
         with rec.stage("merged", method="rrf" if by_rank else None, **labels) as st:
             if by_rank:
                 # 名次分相同时按库的顺序排（rrf 是稳定排序，先出现的库在前）
@@ -784,17 +904,67 @@ class RetrievalService:
                     merged.sort(key=lambda d: d.metadata["score"], reverse=True)
             st.set(merged)
 
-        if cfg["reranking_enable"] and merged:
+        if (cfg["reranking_enable"] or rescore) and merged:
+            rcfg = cfg if cfg["reranking_enable"] else {**cfg, "reranking_mode": "weighted_score"}
             qvec: list[float] | None = None
-            if cfg["reranking_mode"] == "weighted_score":
+            if rcfg["reranking_mode"] == "weighted_score":
                 models = {(d.embedding_provider, d.embedding_model) for d in datasets}
                 if len(models) > 1:
                     raise Invalid("加权重排要求各知识库使用同一个向量模型；请改用重排模型")
                 with rec.stage("embed_query", span_kind="EMBEDDING"):
                     qvec = await self._embedder(datasets[0]).embed_query(plan.query)
-            merged = await self._rerank(cfg, plan.query, merged, qvec, rec, **labels)
+            merged = await self._rerank(rcfg, plan.query, merged, qvec, rec, **labels)
             merged = self._threshold(cfg, merged, rec, **labels)
         return merged
+
+    async def _parallel_recall(
+        self,
+        datasets: list[Dataset],
+        query: str,
+        owns: dict[str, dict[str, Any]],
+        rec: RetrievalRecorder,
+        conditions: dict[str, Any],
+        *,
+        need_vectors: bool,
+        **labels: Any,
+    ) -> list[list[Document]]:
+        """多库、一个表述：各库的向量库召回并发，正文一次查回，再各库按自己的设置重排、过门槛。
+
+        ★ 原先逐库串行（同一个 AsyncSession 不能并发查询），延迟随库数线性涨：查 60 个库 1.4 秒
+          （多知识集压测 2026-12-15）。向量库召回不用会话，可以并发；用会话的取正文合成一次。
+        ★ 查询向量按向量模型先算好：并发时缓存来不及生效，每个库会各算一遍。
+        """
+        qvecs: dict[tuple[str, str], list[float]] = {}
+        for ds in datasets:
+            key = (ds.embedding_provider, ds.embedding_model)
+            if key in qvecs or owns[str(ds.uuid)]["search_method"] == "full_text_search":
+                continue
+            with rec.stage("embed_query", span_kind="EMBEDDING"):
+                qvecs[key] = await self._embedder(ds).embed_query(query)
+        gate = asyncio.Semaphore(_RECALL_CONCURRENCY)
+
+        async def recall(ds: Dataset) -> tuple[list[Hit], list[float] | None]:
+            own = owns[str(ds.uuid)]
+            async with gate:
+                return await self._hits(
+                    ds,
+                    query,
+                    own,
+                    rec,
+                    conditions=conditions.get(str(ds.uuid)),
+                    qvec=qvecs.get((ds.embedding_provider, ds.embedding_model)),
+                    with_vectors=need_vectors or _needs_vectors(own),
+                    **labels,
+                )
+
+        found = await asyncio.gather(*(recall(ds) for ds in datasets))
+        contents = await self._point_contents([h for hits, _ in found for h in hits])
+        return [
+            await self._scored(
+                ds, query, self._docs(hits, contents), qvec, owns[str(ds.uuid)], rec, **labels
+            )
+            for ds, (hits, qvec) in zip(datasets, found, strict=True)
+        ]
 
     async def _decomposed(
         self,
@@ -845,6 +1015,13 @@ class RetrievalService:
             result = merged[: cfg["top_k"]]
             st.set(result)
         return result
+
+
+def _needs_vectors(cfg: dict[str, Any]) -> bool:
+    """这样的检索设置要不要候选的稠密向量：加权重排要算余弦，MMR 要算候选之间的相似度。"""
+    return cfg["mmr_enable"] or (
+        cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score"
+    )
 
 
 def _overrides(cfg: dict[str, Any]) -> dict[str, Any]:

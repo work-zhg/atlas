@@ -93,6 +93,12 @@ class KnowledgeSettings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
+    #: 空闲的入站连接保持多久（秒）。★ 要比前面代理（集群内 Traefik，后端空闲连接默认 90 秒）长：
+    #: 本服务先关、代理恰好复用这条连接就是 502（多知识集压测 2026-12-15）。uvicorn 默认只有 5 秒
+    http_keep_alive_s: int = 100
+    #: httpx / httpcore 的日志级别。INFO 时每个出站请求一行（检索一个库就两行），
+    #: 压测几分钟就把容器日志轮转掉，报错的堆栈跟着丢了
+    http_log_level: str = "WARNING"
 
     # ── 模型 ─────────────────────────────────────────────────────────────
     #: 默认向量模型（fastembed，本地 ONNX）。★ 与镜像里预下载的一致。
@@ -105,6 +111,9 @@ class KnowledgeSettings(BaseSettings):
     remote_model_timeout_s: float = 60.0
     #: 查询向量缓存秒数（同 Dify）
     query_embedding_ttl_s: int = 600
+    #: 本地向量模型（ONNX）每次推理用几个线程。None = 机器的核数。worker 的入库是并行的
+    #: （几篇文档 × 几组），每次推理都用满全部核会把整机吃满、拖慢在线检索，部署时给 worker 设小
+    embed_threads: int | None = None
 
     # ── 模型平台（agent-platform/doc/design/model-gateway-design.html）───────
     #: 配了就经平台：各用途用平台上事先建好的服务级客户端 Key（客户端类型:编码），
@@ -127,6 +136,9 @@ class KnowledgeSettings(BaseSettings):
     # ── LLM（上下文补全、表格摘要、查询理解；doc/knowledge-enterprise-design.html）──
     #: 经模型平台调对话模型的超时（秒）
     llm_timeout_s: float = 60.0
+    #: 查询理解（挑库、改写、多表述）的超时（秒）。它在用户等着的检索路径上、又是可选的：
+    #: 不重试，超时或失败就按原问题检索（多知识集压测 2026-12-15：重试 3 次让每次检索多等 7 秒）
+    query_timeout_s: float = 5.0
     #: 入库时 LLM 增强的并发调用数
     llm_concurrency: int = 4
     #: 上下文补全时作为固定前缀送给模型的文档正文上限（字符）；超出的长文档改用分段所在的邻近内容

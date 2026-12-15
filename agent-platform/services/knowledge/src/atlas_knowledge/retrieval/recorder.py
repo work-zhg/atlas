@@ -10,6 +10,9 @@
 
 ★ 环节在进入时登记（而非结束时）：混合检索两路并发，顺序要稳定。
 ★ 候选只存 id / 分数 / 名次，不存正文：正文在分段表里，看漏斗时再查（已删的分段显示为已删除）。
+★ 每个分段只存一条（最好的名次、分数、命中了几个 point）+ 这一环的候选总数：漏斗只看这些。
+  父子分段时一个分段常有好几个子块命中，逐个 point 存要大好几倍（多知识集压测 2026-12-15：
+  一条检索记录平均 12.7 KB）。
 """
 
 from __future__ import annotations
@@ -52,21 +55,40 @@ def _item(x: Hit | Document | Any) -> dict[str, Any]:
     return {"point": None, "segment": x.segment_uuid, "kind": "segment", "score": round(x.score, 6)}
 
 
+def _by_segment(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """每个分段一条：最好的名次（在这一环候选里的位置，从 1 起）、那时的分数、命中了几个 point。"""
+    out: dict[str, dict[str, Any]] = {}
+    for rank, it in enumerate(items, 1):
+        sid = it["segment"]
+        if not sid:
+            continue
+        cur = out.get(sid)
+        if cur is None:
+            out[sid] = {"segment": sid, "rank": rank, "score": it["score"], "points": 1}
+        else:
+            cur["points"] += 1
+    return list(out.values())
+
+
 @dataclass
 class Stage:
     name: str
     dataset_uuid: str | None = None
     items: list[dict[str, Any]] | None = None
+    #: 这一环的候选数（point 级）
+    count: int = 0
     elapsed_ms: float = 0.0
     attrs: dict[str, Any] = field(default_factory=dict)
     span: Span | None = None
 
     def set(self, xs: Sequence[Any], **attrs: Any) -> None:
-        self.items = [_item(x) for x in xs]
+        points = [_item(x) for x in xs]
+        self.count = len(points)
+        self.items = _by_segment(points)
         self.attrs.update(attrs)
         if self.span is not None:
-            self.span.set_attribute("knowledge.candidates", len(self.items))
-            top = self.items[:_SPAN_TOP]
+            self.span.set_attribute("knowledge.candidates", self.count)
+            top = points[:_SPAN_TOP]
             self.span.set_attribute("knowledge.top_scores", [i["score"] for i in top])
             self.span.set_attribute("knowledge.top_segments", [str(i["segment"]) for i in top])
             for k, v in attrs.items():
@@ -83,6 +105,7 @@ class Stage:
             "dataset_uuid": self.dataset_uuid,
             "elapsed_ms": round(self.elapsed_ms, 1),
             "attrs": self.attrs,
+            "count": self.count,
             "items": self.items or [],
         }
 

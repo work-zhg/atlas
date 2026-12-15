@@ -13,15 +13,47 @@ import asyncio
 import json
 import logging
 import re
+import time
+from collections.abc import Callable
 from typing import Any, Protocol
 
 import httpx
 
-__all__ = ["ChatModel", "OpenAICompatibleChat", "parse_json"]
+__all__ = ["Breaker", "ChatModel", "OpenAICompatibleChat", "parse_json"]
 
 logger = logging.getLogger(__name__)
 
 _RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
+
+
+class Breaker:
+    """熔断：连续失败 threshold 次后，cooldown_s 秒内 is_open（调用方直接跳过，不再等一次失败）。
+    冷却过后放行，下一次成功就恢复、失败就再冷却一轮。进程内状态，多进程各管各的。"""
+
+    def __init__(
+        self,
+        threshold: int = 3,
+        cooldown_s: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._threshold = threshold
+        self._cooldown = cooldown_s
+        self._clock = clock
+        self._failures = 0
+        self._until = 0.0
+
+    @property
+    def is_open(self) -> bool:
+        return self._clock() < self._until
+
+    def succeeded(self) -> None:
+        self._failures = 0
+
+    def failed(self) -> None:
+        self._failures += 1
+        if self._failures >= self._threshold:
+            self._until = self._clock() + self._cooldown
+            self._failures = 0
 
 
 class ChatModel(Protocol):

@@ -101,9 +101,9 @@ class StructureOptions:
     max_length: int = 3000
     #: 小于它的相邻同级小节合并成一个父块；0 = 不合并（父子分段的默认）
     min_length: int = 0
-    #: 子块最大长度；0 = 不切子块（通用分段）
+    #: 子块最大长度；0 = 不切子块（通用分段）。同一小节的相邻单元装到这个长度
     child_max_length: int = 300
-    #: 短于它的单元并入下一个单元（如单独一行的「**核心能力**」）
+    #: 表格行短于它时并入下一行；小节末尾短于它的残片并进上一个子块
     child_min_length: int = 20
     #: 语义分段（§5.1）：超长小节在话题转换处切开。None = 按长度装箱
     embed: Embed | None = None
@@ -384,12 +384,19 @@ def _join_units(units: list[Unit], heading: str | None = None) -> str:
 
 
 def _split_oversized(u: Unit, limit: int) -> list[Unit]:
-    """单个单元超过上限（超长段落 / 代码 / 表格行）：按句切开。"""
+    """单个单元超过上限（超长段落 / 代码 / 表格行）：按行切开，再把相邻的行装到上限。
+
+    ★ 切分器按固定分隔符切开后不合并短片段（同 Dify），超过上限的代码块原先每行一段 ——
+      「}」「/**」各成一个子块（分段与检索评估 2026-12-15：子块里 35% 是这类噪声）。
+    """
     if len(u.text) <= limit:
         return [u]
-    pieces = FixedRecursiveCharacterTextSplitter(
-        chunk_size=limit, chunk_overlap=0, fixed_separator="\n"
-    ).split_text(u.text)
+    pieces = _pack(
+        FixedRecursiveCharacterTextSplitter(
+            chunk_size=limit, chunk_overlap=0, fixed_separator="\n"
+        ).split_text(u.text),
+        limit,
+    )
     out = [
         Unit(
             u.kind,
@@ -405,6 +412,19 @@ def _split_oversized(u: Unit, limit: int) -> list[Unit]:
         if p.strip()
     ]
     return out or [u]
+
+
+def _pack(pieces: list[str], limit: int) -> list[str]:
+    """相邻片段按行拼起来，不超过上限（单个片段本身已不超过上限）。"""
+    out: list[str] = []
+    for p in pieces:
+        if not p.strip():
+            continue
+        if out and len(out[-1]) + 1 + len(p) <= limit:
+            out[-1] = f"{out[-1]}\n{p}"
+        else:
+            out.append(p)
+    return out
 
 
 def _semantic_breaks(units: list[Unit], embed: Embed) -> set[int]:
@@ -514,10 +534,20 @@ def build_parents(sections: list[Section], opts: StructureOptions) -> list[Paren
 
 
 def child_texts(parent: Parent, opts: StructureOptions) -> list[tuple[str, str]]:
-    """父块 → [(子块原文, 建向量用的前缀)]。前缀 = 子块所在小节的标题路径（表格行再加表头）。"""
+    """父块 → [(子块原文, 建向量用的前缀)]。前缀 = 子块所在小节的标题路径（表格行再加表头）。
+
+    同一小节里相邻的单元（段落、列表项、代码）装进一个子块，直到再加就超过 child_max_length；
+    表格行另算：一行（太短时几行）一个子块，前缀带表头。
+
+    ★ 原先每个不短于 child_min_length 的单元单独成块：子块中位只有 48 字，一行链接、一张图、
+      一个标题都是一个向量，查的库一多就把正确答案挤下去（分段与检索评估 2026-12-15）。
+    """
     out: list[tuple[str, str]] = []
     pending: list[Unit] = []
     pending_path: list[str] = []
+
+    def size(units: list[Unit]) -> int:
+        return len("\n".join(x.text for x in units))
 
     def emit(units: list[Unit], path: list[str]) -> None:
         text = "\n".join(u.text for u in units).strip()
@@ -531,18 +561,22 @@ def child_texts(parent: Parent, opts: StructureOptions) -> list[tuple[str, str]]
     for u, path in zip(parent.units, parent.unit_paths, strict=True):
         if u.kind == "table_head":
             continue
-        if pending and (path != pending_path or u.table_header != pending[-1].table_header):
+        if pending and (
+            path != pending_path
+            or u.table_header != pending[-1].table_header
+            or (not u.table_header and size([*pending, u]) > opts.child_max_length)
+        ):
             emit(pending, pending_path)
             pending = []
         pending.append(u)
         pending_path = path
-        if len("\n".join(x.text for x in pending)) >= opts.child_min_length:
+        if u.table_header and size(pending) >= opts.child_min_length:
             emit(pending, pending_path)
             pending = []
     if pending:
         if (
             out
-            and len("\n".join(x.text for x in pending)) < opts.child_min_length
+            and size(pending) < opts.child_min_length
             and pending_path == (parent.unit_paths[-1] if parent.unit_paths else [])
         ):
             # 末尾太短的残片并进上一个子块（同一小节内）

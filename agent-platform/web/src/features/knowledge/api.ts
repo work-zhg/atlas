@@ -224,6 +224,13 @@ export interface VersionHint {
   older: { id: string; name: string }[];
 }
 
+/** 刚传的文档和库里已有的内容完全相同（不拦，由上传的人决定删不删） */
+export interface DuplicateHint {
+  document_id: string;
+  document_name: string;
+  same_as: { id: string; name: string }[];
+}
+
 interface Page<T> {
   data: T[];
   total: number;
@@ -427,10 +434,12 @@ export const kbApi = {
       }[];
     }>("/v1/datasets/indexing-estimate", form),
   upload: (id: string, form: FormData) =>
-    knowledgeHttp.post<{ batch: string; documents: KbDocument[]; version_hints?: VersionHint[] }>(
-      `/v1/datasets/${id}/documents`,
-      form,
-    ),
+    knowledgeHttp.post<{
+      batch: string;
+      documents: KbDocument[];
+      version_hints?: VersionHint[];
+      duplicate_hints?: DuplicateHint[];
+    }>(`/v1/datasets/${id}/documents`, form),
   /** 事后把一份文档设为另几份的新版本：旧版本不再参与检索（按时间点检索还能查到） */
   supersede: (ds: string, doc: string, documentIds: string[]) =>
     knowledgeHttp.post(`/v1/datasets/${ds}/documents/${doc}/supersede`, { document_ids: documentIds }),

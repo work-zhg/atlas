@@ -446,7 +446,8 @@ async def upload_documents(
     supersedes: Annotated[UUID | None, Form()] = None,
 ) -> dict[str, Any]:
     """可选：metadata（JSON 对象）、生效区间、
-    supersedes（作为哪份文档的新版本）。"""
+    supersedes（作为哪份文档的新版本）。返回里带两种提示：version_hints（像是库里某份的新版本）、
+    duplicate_hints（和库里某份内容完全相同）。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     batch, docs = await svc.upload(
@@ -466,6 +467,8 @@ async def upload_documents(
         "documents": [document_out(d) for d in docs],
         # 名字和库里的只差年份、年份更新的：前端问上传的人要不要设为新版本
         "version_hints": await svc.version_hints(access.ds.uuid, docs),
+        # 内容和库里已有的完全相同的：前端提示，删不删由上传的人定
+        "duplicate_hints": await svc.duplicate_hints(access.ds.uuid, docs),
     }
 
 

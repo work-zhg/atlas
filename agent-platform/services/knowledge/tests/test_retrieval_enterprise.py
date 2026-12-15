@@ -367,3 +367,107 @@ async def test_per_document_cap_and_adjacent_merge(client: Any, rt: Any) -> None
 
     mmr = await _hit(client, ds["id"], "报销规则", cfg={**SEMANTIC, "mmr_enable": True})
     assert len(mmr["records"]) == len({r["segment_uuid"] for r in mmr["records"]})
+
+
+# ───────────────────────────────────────────── 多知识集压测（2026-12-15）的修复
+
+
+async def test_query_understanding_breaker_skips_after_failures(client: Any, rt: Any) -> None:
+    """模型不可用：失败不重试、连续失败后熔断，冷却期里不再调（缓存命中照常用）。"""
+    from atlas_knowledge.models.llm import Breaker
+
+    ds = await _dataset(client, retrieval_config={**SEMANTIC, "multi_query": True})
+    await _upload(client, rt, ds["id"], "报销每周三处理。", "a.txt")
+    rt.llm = ScriptedChat(RuntimeError("503 no route"))
+    rt.query_breaker = Breaker(threshold=2, cooldown_s=60)
+    plans = [
+        (await _hit(client, ds["id"], q, cfg=None))["query_plan"]
+        for q in ("报销什么时候处理", "报销周几处理", "报销哪天处理")
+    ]
+    assert len(rt.llm.prompts) == 2, "第三次在冷却期里，不再调模型"
+    assert "error" in plans[0] and "error" in plans[1]
+    assert plans[2] == {"skipped": "模型暂时不可用"}
+
+
+async def test_query_understanding_times_out_quickly(
+    client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    import time
+
+    class SlowChat(ScriptedChat):
+        async def complete(self, messages: list[dict[str, str]], **kw: Any) -> str:
+            await asyncio.sleep(5)
+            return await super().complete(messages, **kw)
+
+    ds = await _dataset(client, retrieval_config={**SEMANTIC, "multi_query": True})
+    await _upload(client, rt, ds["id"], "报销每周三处理。", "a.txt")
+    rt.llm = SlowChat({"queries": ["报销时间"]})
+    monkeypatch.setattr(rt.settings, "query_timeout_s", 0.2)
+    started = time.monotonic()
+    res = await _hit(client, ds["id"], "报销什么时候处理", cfg=None)
+    assert time.monotonic() - started < 2
+    assert res["records"] and "error" in res["query_plan"]
+
+
+async def test_routing_only_for_many_libraries(client: Any, rt: Any) -> None:
+    """查的库不超过挑库门槛（默认 20）时不调模型挑库：全查更快、召回也更全。"""
+    ids = []
+    for n in range(6):
+        ds = await _dataset(client, name=f"库{n}", retrieval_config=SEMANTIC)
+        await _upload(client, rt, ds["id"], f"第{n}号库：报销每周三处理。", f"{n}.txt")
+        ids.append(ds["id"])
+    rt.llm = ScriptedChat({"datasets": [1]})
+    r = await client.post(
+        "/v1/retrieve", json={"dataset_ids": ids, "query": "报销什么时候处理"}, headers=ALICE
+    )
+    assert r.status_code == 200 and rt.llm.prompts == []
+    assert len({x["dataset_uuid"] for x in r.json()["records"]}) > 1
+    r = await client.post(
+        "/v1/retrieve",
+        json={
+            "dataset_ids": ids,
+            "query": "报销什么时候处理",
+            "retrieval_config": {"routing_threshold": 3},
+        },
+        headers=ALICE,
+    )
+    assert len(rt.llm.prompts) == 1 and r.json()["query_plan"]["routed"] == [ids[0]]
+
+
+async def test_parallel_recall_embeds_the_query_once(client: Any, rt: Any) -> None:
+    """多库并发召回：同一个向量模型的查询向量只算一次（并发时缓存来不及生效）。"""
+    ids = []
+    for n in range(3):
+        ds = await _dataset(client, name=f"库{n}", retrieval_config=SEMANTIC)
+        await _upload(client, rt, ds["id"], f"第{n}号库：食堂中午十二点开饭。", f"{n}.txt")
+        ids.append(ds["id"])
+    model = rt.registry.embedding("fastembed", "fake-embedding")
+    calls: list[str] = []
+    real = model.embed_query
+
+    def counted(text: str) -> list[float]:
+        calls.append(text)
+        return real(text)
+
+    model.embed_query = counted
+    try:
+        r = await client.post(
+            "/v1/retrieve",
+            json={"dataset_ids": ids, "query": "食堂几点开饭（只算一次）"},
+            headers=ALICE,
+        )
+    finally:
+        del model.embed_query
+    assert r.status_code == 200 and len(r.json()["records"]) == 3
+    assert calls == ["食堂几点开饭（只算一次）"]
+
+
+async def test_new_dataset_defaults_to_hybrid(client: Any) -> None:
+    r = await client.post(
+        "/v1/datasets", json={"name": "新库", "embedding_model": "fake-embedding"}, headers=ALICE
+    )
+    cfg = r.json()["retrieval_config"]
+    assert cfg["search_method"] == "hybrid_search" and cfg["reranking_enable"]
+    # 假向量模型没有校准过的门槛：不开
+    assert cfg["score_threshold_enabled"] is False

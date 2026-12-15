@@ -29,14 +29,20 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return float(np.dot(va, vb) / denom) if denom else 0.0
 
 
+def _keywords(doc: Document) -> list[str]:
+    if doc.keywords is None:
+        doc.keywords = extract_keywords(doc.page_content, None)
+    return doc.keywords
+
+
 def _keyword_scores(query: str, documents: list[Document]) -> list[float]:
     query_kw = extract_keywords(query, None)
-    docs_kw = [extract_keywords(d.page_content, None) for d in documents]
+    docs_kw = [_keywords(d) for d in documents]
     total = len(documents)
-    vocab = {k for kws in docs_kw for k in kws}
-    idf = {
-        k: math.log((1 + total) / (1 + sum(1 for kws in docs_kw if k in kws))) + 1 for k in vocab
-    }
+    # ★ 文档频次一次数完：原先对每个词扫一遍全部候选，O(词表 × 候选)，多库合并后统一重算时
+    #   候选上千、词表上万，一次检索几十秒（分段与检索评估 2026-12-15 复测时发现）
+    df = Counter(k for kws in docs_kw for k in set(kws))
+    idf = {k: math.log((1 + total) / (1 + n)) + 1 for k, n in df.items()}
     q_vec = {k: c * idf.get(k, 0.0) for k, c in Counter(query_kw).items()}
 
     def _cos(v1: dict[str, float], v2: dict[str, float]) -> float:

@@ -3,7 +3,8 @@
     pdf                       pdf_layout   版面感知（阅读顺序、页眉页脚、标题、表格、图片）
     docx / pptx               office       结构化（标题、段落、列表、表格、图片）
     xlsx / csv                tabular      每个工作表一张表
-    md / txt / html / …       text         整段原文，交给现有的文本结构识别
+    md / markdown / mdx       text         去掉 frontmatter（title 作文档标题）和 HTML 注释后同下
+    txt / html / …            text         整段原文，交给现有的文本结构识别
 
 新增格式：在 _PARSERS 里注册一个 `(data, filename) -> DocIR` 即可。
 
@@ -37,6 +38,9 @@ _PARSERS: dict[str, Parser] = {
     "csv": tabular.parse_csv,
     "html": text.parse_html,
     "htm": text.parse_html,
+    "md": text.parse_markdown,
+    "markdown": text.parse_markdown,
+    "mdx": text.parse_markdown,
 }
 for _ext in _LEGACY:
     _PARSERS.setdefault(_ext, text.parse_text)

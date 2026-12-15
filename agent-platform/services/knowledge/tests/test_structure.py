@@ -138,7 +138,8 @@ LAW = (
 
 
 def test_articles_are_headings_with_inline_body() -> None:
-    """条号和正文在同一行：条号（连同条旨）是标题，正文原样留在父块里，款是子块。
+    """条号和正文在同一行：条号（连同条旨）是标题，正文原样留在父块里，款装进子块
+    （同一条的几款装到子块上限；上限小时一款一块）。
 
     只有一个 # 书名时 Markdown 标题级数不够，中文编号接在它之下。
     """
@@ -157,10 +158,15 @@ def test_articles_are_headings_with_inline_body() -> None:
     )
     kids = child_texts(art, StructureOptions(child_min_length=0))
     assert [k for k, _ in kids] == [
-        "劳动合同期限三个月以上不满一年的，试用期不得超过一个月。",
+        "劳动合同期限三个月以上不满一年的，试用期不得超过一个月。\n"
         "同一用人单位与同一劳动者只能约定一次试用期。",
     ]
     assert kids[0][1].endswith("第二章　劳动合同的订立 > 第十九条【试用期】")
+    kids = child_texts(art, StructureOptions(child_min_length=0, child_max_length=30))
+    assert [k for k, _ in kids] == [
+        "劳动合同期限三个月以上不满一年的，试用期不得超过一个月。",
+        "同一用人单位与同一劳动者只能约定一次试用期。",
+    ]
 
 
 def test_article_reference_in_body_is_not_a_heading() -> None:
@@ -203,3 +209,19 @@ def test_transform_structure_modes() -> None:
     # 通用分段默认合并 200 字以下的同级短小节：标题行留在正文里，路径取共同上级
     skills = next(s for s in segs if "## 专业技能" in s.page_content)
     assert skills.metadata["title_path"] == ["张三"]
+
+
+def test_children_pack_units_and_long_code_by_lines() -> None:
+    """同一小节的相邻单元装到子块上限；超过上限的代码块按行切开后再装箱，不再一行一块
+    （原先子块中位只有 48 字，「}」「```java」各占一个向量：分段与检索评估 2026-12-15）。"""
+    para = "线程池可以复用线程，减少频繁创建和销毁线程的开销。"
+    code = "```java\n" + "\n".join(f"int v{i} = compute({i});" for i in range(40)) + "\n```"
+    text = "## 线程池\n\n" + "\n\n".join([para] * 6) + "\n\n" + code + "\n"
+    parents, opts = _parents(text, min_length=0)
+    kids = [k for p in parents for k, _ in child_texts(p, opts)]
+    assert kids[0] == "\n".join([para] * 6), "6 个短段落装进一个子块"
+    code_kids = kids[1:]
+    assert 3 <= len(code_kids) <= 5, [len(k) for k in code_kids]
+    assert all(len(k) <= opts.child_max_length for k in code_kids)
+    assert "```java" not in code_kids and "```" not in code_kids
+    assert code_kids[0].startswith("```java\nint v0 = compute(0);")

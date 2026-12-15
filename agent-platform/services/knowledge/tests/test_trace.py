@@ -98,9 +98,12 @@ async def test_funnel_truncated_and_threshold(client: Any, rt: Any) -> None:
             await KnowledgeRetrieval(s, rt).get(bob, UUID(res["retrieval_id"]))
 
 
+SEMANTIC = {"search_method": "semantic_search"}
+
+
 async def test_multi_dataset_stages(client: Any, rt: Any) -> None:
-    a = await _dataset(client, name="A")
-    b = await _dataset(client, name="B")
+    a = await _dataset(client, name="A", retrieval_config=SEMANTIC)
+    b = await _dataset(client, name="B", retrieval_config=SEMANTIC)
     await _upload(
         client,
         rt,
@@ -133,6 +136,116 @@ async def test_multi_dataset_stages(client: Any, rt: Any) -> None:
     assert f["rows"][0]["dataset_name"] == "B" and f["rows"][0]["status"] == "selected"
     # 每库各召回 1 个、合并后只留 1 个：A 的那个是「排名靠后被截断」
     assert [(x["dataset_name"], x["status"]) for x in f["rows"][1:]] == [("A", "truncated")]
+
+
+async def test_lexical_libraries_are_rescored_together(client: Any, rt: Any) -> None:
+    """用了混合 / 关键词检索的库，分数各库之间不可比：合并后在全部候选上统一重算一次加权分
+    （跨库的 rerank 环节），而不是直接按各库的原始分数排。"""
+    a = await _dataset(client, name="A")  # 新建库默认混合检索
+    b = await _dataset(client, name="B", retrieval_config={"search_method": "full_text_search"})
+    await _upload(
+        client,
+        rt,
+        a["id"],
+        text="退款政策：七天内可以退款。\n\n发票自动开具。",
+        process_rule=CUSTOM,
+    )
+    await _upload(
+        client, rt, b["id"], text="请假需要提前一天申请。\n\n报销每周三处理。", process_rule=CUSTOM
+    )
+    r = await client.post(
+        "/v1/retrieve",
+        json={"dataset_ids": [a["id"], b["id"]], "query": "请假要提前多久申请"},
+        headers=ALICE,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["records"][0]["content"].startswith("请假需要提前一天申请")
+    f = (await client.get(f"/v1/retrievals/{r.json()['retrieval_id']}", headers=ALICE)).json()
+    cross = [s["name"] for s in f["stages"] if not s["dataset_uuid"]]
+    assert cross == ["merged", "rerank", "assemble", "final"], cross
+
+
+async def test_funnel_stores_one_item_per_segment(client: Any, rt: Any) -> None:
+    """检索记录里每个分段一条（名次、分数、命中的 point 数）+ 候选总数；
+    旧记录（逐个 point 存）照样能看。"""
+    from atlas_knowledge.db.models import Retrieval
+    from atlas_knowledge.db.session import get_sessionmaker
+    from sqlalchemy import select
+
+    ds = await _dataset(client, doc_form="hierarchical_model")
+    # 一个父块里好几个子块都提到退款：同一分段多个 point 命中
+    line = "退款政策：七天内可以退款，" + "退款时要提供订单号和付款凭证，" * 6
+    await _upload(client, rt, ds["id"], text="\n".join([line] * 4) + "\n\n发票自动开具。")
+    res = await _hit_raw(client, ds["id"], "怎么退款", search_method="semantic_search")
+    rid = res["retrieval_id"]
+    async with get_sessionmaker()() as s:
+        row = await s.scalar(select(Retrieval).where(Retrieval.uuid == rid))
+        stages = row.stages
+    semantic = next(st for st in stages if st["name"] == "semantic")
+    assert semantic["count"] >= len(semantic["items"]) > 0
+    assert all(set(it) == {"segment", "rank", "score", "points"} for it in semantic["items"])
+    assert any(it["points"] > 1 for it in semantic["items"])
+    new = (await client.get(f"/v1/retrievals/{rid}", headers=ALICE)).json()
+
+    # 改成旧格式（每个 point 一条、没有 rank / points / count）：漏斗结果一样
+    old = []
+    for st in stages:
+        items = []
+        for it in st["items"]:
+            items += [
+                {"point": None, "segment": it["segment"], "kind": "child", "score": it["score"]}
+            ]
+            items += [
+                {"point": None, "segment": it["segment"], "kind": "child", "score": it["score"]}
+                for _ in range(it["points"] - 1)
+            ]
+        old.append({k: v for k, v in {**st, "items": items}.items() if k != "count"})
+    async with get_sessionmaker()() as s:
+        row = await s.scalar(select(Retrieval).where(Retrieval.uuid == rid))
+        row.stages = old
+        await s.commit()
+    legacy = (await client.get(f"/v1/retrievals/{rid}", headers=ALICE)).json()
+    assert [(x["segment_uuid"], x["status"]) for x in legacy["rows"]] == [
+        (x["segment_uuid"], x["status"]) for x in new["rows"]
+    ]
+    assert [c and c["points"] for c in legacy["rows"][0]["cells"]] == [
+        c and c["points"] for c in new["rows"][0]["cells"]
+    ]
+
+
+async def test_retrieval_log_retention(client: Any, rt: Any) -> None:
+    from datetime import timedelta
+
+    from atlas_knowledge.db.models import QueryLog, Retrieval
+    from atlas_knowledge.db.session import get_sessionmaker
+    from atlas_knowledge.db.types import utcnow
+    from atlas_knowledge.retrieval.retention import cleanup
+    from atlas_tenancy import SystemReason, TenantScope
+    from sqlalchemy import func, select, update
+
+    ds = await _dataset(client)
+    await _upload(client, rt, ds["id"], process_rule=CUSTOM)
+    for q in ("怎么申请退款", "发票怎么开"):
+        await _hit_raw(client, ds["id"], q)
+    sessions = get_sessionmaker()
+    async with sessions() as s:
+        with TenantScope.system(SystemReason.SWEEP):
+            first = await s.scalar(select(func.min(Retrieval.id)))
+            old = utcnow() - timedelta(days=40)
+            await s.execute(update(Retrieval).where(Retrieval.id == first).values(created_at=old))
+            await s.execute(
+                update(QueryLog)
+                .where(QueryLog.id == select(func.min(QueryLog.id)).scalar_subquery())
+                .values(created_at=old)
+            )
+        await s.commit()
+    with TenantScope.isolated():
+        assert await cleanup(sessions, 0) == 0, "0 = 一直保留"
+        assert await cleanup(sessions, 30) == 2
+    async with sessions() as s:
+        with TenantScope.system(SystemReason.SWEEP):
+            assert await s.scalar(select(func.count()).select_from(Retrieval)) == 1
+            assert await s.scalar(select(func.count()).select_from(QueryLog)) == 1
 
 
 async def test_trace_propagation_and_content(

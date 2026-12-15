@@ -8,13 +8,17 @@ payload 索引 document_uuid、segment_uuid、enabled、doc_ok、kind、is_curre
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from qdrant_client import AsyncQdrantClient, models
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from .base import BaseVector, Hit, VectorPoint
 
 __all__ = ["QdrantVector"]
+
+logger = logging.getLogger(__name__)
 
 DENSE = "dense"
 SPARSE = "bm25"
@@ -63,9 +67,13 @@ def _doc_filter(document_uuid: str) -> models.Filter:
 
 
 class QdrantVector(BaseVector):
-    def __init__(self, client: AsyncQdrantClient, collection: str) -> None:
+    def __init__(
+        self, client: AsyncQdrantClient, collection: str, known: set[str] | None = None
+    ) -> None:
+        """known：进程内确认存在过的 collection（VectorFactory 共享一份）。"""
         super().__init__(collection)
         self._c = client
+        self._known = known if known is not None else set()
 
     async def create(self, dim: int) -> bool:
         if await self._c.collection_exists(self.collection):
@@ -136,6 +144,7 @@ class QdrantVector(BaseVector):
             )
 
     async def delete(self) -> None:
+        self._known.discard(self.collection)
         if await self._c.collection_exists(self.collection):
             await self._c.delete_collection(self.collection)
 
@@ -186,27 +195,35 @@ class QdrantVector(BaseVector):
             if offset is None:
                 return out
 
-    async def search_by_vector(
-        self,
-        vector: list[float],
-        *,
-        top_k: int,
-        score_threshold: float | None = None,
-        document_uuids: list[str] | None = None,
-        conditions: Any = None,
-    ) -> list[Hit]:
-        if not await self._c.collection_exists(self.collection):
-            return []
-        res = await self._c.query_points(
-            self.collection,
-            query=vector,
-            using=DENSE,
-            limit=top_k,
-            score_threshold=score_threshold,
-            query_filter=_flags_filter(document_uuids, conditions),
-            with_payload=True,
-            with_vectors=[DENSE],
-        )
+    async def _known_exists(self) -> bool:
+        """检索前的存在判断：确认存在过就记在进程内（每次检索少一次往返，60 个库就少 60 次）。
+        本进程删 collection 时移除；别的进程删的，查询时回 404 再移除（_query）。"""
+        if self.collection in self._known:
+            return True
+        if await self._c.collection_exists(self.collection):
+            self._known.add(self.collection)
+            return True
+        return False
+
+    async def _query(self, **kwargs: Any) -> list[Hit]:
+        """只读查询：连接被断开（对端关了空闲连接、网络抖动）时立即重试一次；collection 已被别的
+        进程删掉时当空结果。
+
+        ★ 原先一次读断就整个检索 500 并打堆栈（多知识集压测 2026-12-15）。
+        """
+        for attempt in (1, 2):
+            try:
+                res = await self._c.query_points(self.collection, **kwargs)
+                break
+            except ResponseHandlingException as exc:  # qdrant-client 把连接错误包在这里面
+                if attempt == 2:
+                    raise
+                logger.warning("向量库读失败，重试一次：%s %s", self.collection, exc)
+            except UnexpectedResponse as exc:
+                if exc.status_code == 404:
+                    self._known.discard(self.collection)
+                    return []
+                raise
         return [
             Hit(
                 id=str(p.id),
@@ -217,6 +234,28 @@ class QdrantVector(BaseVector):
             for p in res.points
         ]
 
+    async def search_by_vector(
+        self,
+        vector: list[float],
+        *,
+        top_k: int,
+        score_threshold: float | None = None,
+        document_uuids: list[str] | None = None,
+        conditions: Any = None,
+        with_vectors: bool = True,
+    ) -> list[Hit]:
+        if not await self._known_exists():
+            return []
+        return await self._query(
+            query=vector,
+            using=DENSE,
+            limit=top_k,
+            score_threshold=score_threshold,
+            query_filter=_flags_filter(document_uuids, conditions),
+            with_payload=True,
+            with_vectors=[DENSE] if with_vectors else False,
+        )
+
     async def search_by_full_text(
         self,
         indices: list[int],
@@ -226,10 +265,9 @@ class QdrantVector(BaseVector):
         document_uuids: list[str] | None = None,
         conditions: Any = None,
     ) -> list[Hit]:
-        if not indices or not await self._c.collection_exists(self.collection):
+        if not indices or not await self._known_exists():
             return []
-        res = await self._c.query_points(
-            self.collection,
+        return await self._query(
             query=models.SparseVector(indices=indices, values=values),
             using=SPARSE,
             limit=top_k,
@@ -237,15 +275,6 @@ class QdrantVector(BaseVector):
             with_payload=True,
             with_vectors=[DENSE],
         )
-        return [
-            Hit(
-                id=str(p.id),
-                score=float(p.score),
-                payload=p.payload or {},
-                vector=(p.vector or {}).get(DENSE) if isinstance(p.vector, dict) else None,  # type: ignore[arg-type]
-            )
-            for p in res.points
-        ]
 
     async def vectors(self, ids: list[str]) -> dict[str, list[float]]:
         if not ids:

@@ -9,21 +9,30 @@ from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from qdrant_client.http.exceptions import ResponseHandlingException
 from sqlalchemy import exc as sa_exc
 
 from ..access.auth import IdentityHeadersMiddleware
 from ..document.storage import StorageNotConfigured
 from ..errors import KnowledgeError
-from ..jobs import EnhanceCacheCleanup, IngestSweep
+from ..jobs import EnhanceCacheCleanup, IngestSweep, RetrievalLogCleanup
+from ..logs import configure_logging
 from ..runtime import Runtime, build_runtime
 from ..settings import get_settings
 from ..telemetry import setup_telemetry, shutdown_telemetry, trace_requests
 from . import datasets, search, sets
 from .ops import mount_ops
 
-__all__ = ["create_app"]
+__all__ = ["app_factory", "create_app"]
 
 logger = logging.getLogger(__name__)
+
+
+def app_factory() -> FastAPI:
+    """`serve` 用的工厂（uvicorn factory=True）：多进程（--workers N）时每个子进程调一次。
+    子进程不经过 __main__.main()，日志在这里配。"""
+    configure_logging()
+    return create_app(cors_origins=get_settings().cors_origins)
 
 
 def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None = None) -> FastAPI:
@@ -55,8 +64,11 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
         interval = app.state.runtime.settings.ingest_sweep_interval_s
         if interval > 0:
             jobs.register(IngestSweep(app.state.runtime), scope="instance", every=interval)
-            # 入库增强缓存每天清一次过期的（保留 30 天）
+            # 入库增强缓存每天清一次过期的（保留 30 天）；检索记录每天清一次（保留天数是系统参数）
             jobs.register(EnhanceCacheCleanup(), scope="instance", every=24 * 3600)
+            jobs.register(
+                RetrievalLogCleanup(app.state.capacity.config), scope="instance", every=24 * 3600
+            )
         jobs.start()
         try:
             yield
@@ -93,6 +105,16 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
     async def _db_busy(_: Request, exc: sa_exc.TimeoutError) -> JSONResponse:
         """数据库连接池占满、等不到连接：503 + Retry-After（可重试），不是 500。"""
         logger.warning("数据库连接池占满：%s", exc)
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "2"},
+            content={"detail": "系统忙不过来了，请稍后重试"},
+        )
+
+    @app.exception_handler(ResponseHandlingException)
+    async def _vdb_unavailable(_: Request, exc: ResponseHandlingException) -> JSONResponse:
+        """向量库连不上（只读请求已经重试过一次）：503 + Retry-After，一行日志，不打堆栈。"""
+        logger.warning("向量库不可用：%s", exc)
         return JSONResponse(
             status_code=503,
             headers={"Retry-After": "2"},

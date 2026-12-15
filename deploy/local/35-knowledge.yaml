@@ -69,15 +69,17 @@ spec:
         - name: api
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
-          command: ["python", "-m", "atlas_knowledge", "serve"]
+          # 2 个进程：单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
+          command: ["python", "-m", "atlas_knowledge", "serve", "--workers", "2"]
           ports: [{containerPort: 8050, name: http}]
           env: *kb-env
           readinessProbe:
             httpGet: {path: /health, port: 8050}
             periodSeconds: 3
           resources:
-            # 查询向量在 api 进程里算：bge-small-zh 常驻约 300MB
-            requests: {cpu: 100m, memory: 512Mi}
+            # 查询向量在 api 进程里算：bge-small-zh 每个进程常驻约 300MB。
+            # ★ CPU requests 比 worker 高：整机忙的时候按 requests 分 CPU，在线检索优先于入库
+            requests: {cpu: 400m, memory: 1Gi}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -134,8 +136,12 @@ spec:
               valueFrom: {configMapKeyRef: {name: atlas-model-platform, key: kb_enrich_model, optional: true}}
             - {name: ATLAS_KB_EMBEDDING_CLIENT, value: "Service:knowledge-embedding"}
             - {name: ATLAS_KB_RERANK_CLIENT, value: "Service:knowledge-rerank"}
+            # 入库并行（2 篇文档 × 几组）时每次向量化只用 1 个线程，总量由下面的 CPU limit 封顶
+            - {name: ATLAS_KB_EMBED_THREADS, value: "1"}
           resources:
             requests: {cpu: 200m, memory: 1Gi}
+            # ★ 大批量入库原先吃满整机（4 核里 3.4 核），在线检索和对话都被拖慢（多知识集压测 2026-12-15）
+            limits: {cpu: "2"}
 ---
 apiVersion: v1
 kind: Service

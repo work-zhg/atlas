@@ -335,6 +335,8 @@ class KnowledgeRetrieval:
                     {"id": str(d.uuid), "name": d.name, "description": d.description}
                     for d in datasets
                 ],
+                timeout_s=self._settings.query_timeout_s,
+                breaker=self._rt.query_breaker,
             )
             if plan.notes:
                 st.set([], **plan.notes)
@@ -514,19 +516,24 @@ class KnowledgeRetrieval:
             ).all()
         )
 
-        # 每个环节里，分段的最好名次 / 分数 / 命中的 point 数（父子分段时一个分段可能有多个子块）
+        # 每个环节里，分段的最好名次 / 分数 / 命中的 point 数（父子分段时一个分段可能有多个子块）。
+        # 新记录每个分段一条、带 rank / points；旧记录逐个 point 存，按位置算
         cells: list[dict[str, dict[str, Any]]] = []
         for st in stages:
             best: dict[str, dict[str, Any]] = {}
-            for rank, it in enumerate(st["items"], 1):
+            for pos, it in enumerate(st["items"], 1):
                 sid = it.get("segment")
                 if not sid:
                     continue
                 cur = best.get(sid)
                 if cur is None:
-                    best[sid] = {"rank": rank, "score": it["score"], "points": 1}
+                    best[sid] = {
+                        "rank": it.get("rank", pos),
+                        "score": it["score"],
+                        "points": it.get("points", 1),
+                    }
                 else:
-                    cur["points"] += 1
+                    cur["points"] += it.get("points", 1)
             cells.append(best)
 
         rows: list[dict[str, Any]] = []
@@ -621,7 +628,7 @@ class KnowledgeRetrieval:
                     ),
                     "elapsed_ms": st.get("elapsed_ms"),
                     "attrs": st.get("attrs") or {},
-                    "count": len(st["items"]),
+                    "count": st.get("count", len(st["items"])),
                 }
                 for st in stages
             ],

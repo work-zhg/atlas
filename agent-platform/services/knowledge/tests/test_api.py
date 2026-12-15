@@ -684,3 +684,61 @@ async def test_upload_hints_newer_year_and_supersede_after_upload(client: Any, r
     assert got["is_current"] is False
     names = [x["document_name"] for x in await _hit(client, ds["id"], "出差住宿标准", top_k=5)]
     assert "差旅制度2026版.txt" in names and "差旅制度2025版.txt" not in names
+
+
+# ───────────────────────────────────────────── 分段与检索评估（2026-12-15）的修复
+
+
+async def test_upload_hints_identical_content(client: Any, rt: Any) -> None:
+    """内容和库里已有的完全相同（含同一批里排在前面的）：上传结果里提示，不拦。"""
+    ds = await _dataset(client)
+    first = await _upload(client, rt, ds["id"], name="Async.md")
+    r = await client.post(
+        f"/v1/datasets/{ds['id']}/documents",
+        files=[
+            ("files", ("async.md", FAQ.encode(), "text/plain")),
+            ("files", ("other.txt", "别的内容".encode(), "text/plain")),
+            ("files", ("async-copy.md", FAQ.encode(), "text/plain")),
+        ],
+        headers=ALICE,
+    )
+    assert r.status_code == 201, r.text
+    hints = {
+        h["document_name"]: [x["name"] for x in h["same_as"]] for h in r.json()["duplicate_hints"]
+    }
+    assert hints == {"async.md": ["Async.md"], "async-copy.md": ["Async.md", "async.md"]}
+    assert first["name"] == "Async.md"
+
+
+async def test_vector_store_unavailable_is_503(
+    client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """向量库读失败（已重试一次）：503 + Retry-After，不是 500。"""
+    import httpx
+    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    ds = await _dataset(client)
+    await _upload(client, rt, ds["id"], process_rule=CUSTOM)
+
+    async def broken(self: Any, **kw: Any) -> Any:
+        raise ResponseHandlingException(httpx.ReadError("连接断开"))
+
+    monkeypatch.setattr(QdrantVector, "_query", broken)
+    r = await client.post(
+        f"/v1/datasets/{ds['id']}/hit-testing", json={"query": "退款"}, headers=ALICE
+    )
+    assert r.status_code == 503 and r.headers["Retry-After"] == "2"
+    assert r.json()["detail"] == "系统忙不过来了，请稍后重试"
+
+
+async def test_markdown_title_goes_into_the_vector_prefix(client: Any, rt: Any) -> None:
+    ds = await _dataset(client, doc_form="hierarchical_model")
+    md = (
+        "---\ntitle: Java 线程池详解\nhead:\n  - - meta\n---\n\n## 线程池介绍\n\n线程池复用线程。\n"
+    )
+    doc = await _upload(client, rt, ds["id"], text=md, name="java-thread-pool-summary.md")
+    r = await client.get(f"/v1/datasets/{ds['id']}/documents/{doc['id']}/segments", headers=ALICE)
+    segs = r.json()["data"]
+    assert all("head:" not in s["content"] for s in segs)
+    assert all(s["context"].split("\n")[0] == "Java 线程池详解" for s in segs), segs

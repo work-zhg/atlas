@@ -38,6 +38,7 @@ import { useMe } from "@/lib/session";
 
 import {
   type Dataset,
+  type DuplicateHint,
   type KbDocument,
   type ProcessRules,
   type RetrievalConfig,
@@ -349,6 +350,26 @@ function UploadDrawer({
     }
   }
 
+  // 内容和库里已有的完全相同：只提示，删不删由上传的人定（两份都在时检索会白占一个名额）
+  function warnDuplicates(hints: DuplicateHint[]) {
+    modal.warning({
+      title: "这些文档和库里已有的内容完全相同",
+      width: 520,
+      content: (
+        <div>
+          {hints.map((h) => (
+            <p key={h.document_id} style={{ margin: "6px 0" }}>
+              「{h.document_name}」和 {h.same_as.map((o) => `「${o.name}」`).join("、")}
+            </p>
+          ))}
+          <p style={{ color: "var(--text-3)", marginBottom: 0 }}>
+            两份都留着时，检索结果里会出现两段一样的内容。不需要的话在文档列表里删掉一份。
+          </p>
+        </div>
+      ),
+    });
+  }
+
   // 名字只差年份、年份更新的：问是不是新版本。不设的话旧版一直是当前版本，检索时常排在新版前面
   function askSupersede(hints: VersionHint[]) {
     modal.confirm({
@@ -392,6 +413,7 @@ function UploadDrawer({
         form.append("process_rule", JSON.stringify(processRule()));
         const out = await upload.mutateAsync({ form });
         message.success(`已提交 ${files.length} 份文档，处理完就能被查到`);
+        if (out.duplicate_hints?.length) warnDuplicates(out.duplicate_hints);
         if (out.version_hints?.length) askSupersede(out.version_hints);
       }
       setFiles([]);

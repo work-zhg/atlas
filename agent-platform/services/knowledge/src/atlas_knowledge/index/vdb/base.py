@@ -93,7 +93,9 @@ class BaseVector(ABC):
         score_threshold: float | None = None,
         document_uuids: list[str] | None = None,
         conditions: Any = None,
-    ) -> list[Hit]: ...
+        with_vectors: bool = True,
+    ) -> list[Hit]:
+        """with_vectors：命中里带不带稠密向量（重排、MMR 要用；不用时别取：一个点几百个浮点数）。"""
 
     @abstractmethod
     async def search_by_full_text(

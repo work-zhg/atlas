@@ -17,7 +17,7 @@ from .access.usercenter import UserCenterGateway
 from .document.storage import FileStorage, make_storage
 from .index.vdb import VectorFactory
 from .models.embedding import ModelRegistry
-from .models.llm import ChatModel
+from .models.llm import Breaker, ChatModel
 from .models.model_platform import PlatformChat, PlatformKeyAuth, ServiceKeys, parse_client
 from .settings import KnowledgeSettings
 
@@ -69,8 +69,10 @@ class Runtime:
     _storage: FileStorage | None = field(default=None, repr=False)
     #: 上下文补全、表格摘要、查询理解用的 LLM。None = 没配，相关增强降级为不做
     llm: ChatModel | None = None
-    #: 查询理解单独用的 LLM（经模型管理平台时可配单独的模型）。None = 和 llm 共用
+    #: 查询理解单独用的 LLM（不重试、超时短；经模型管理平台时可配单独的模型）。None = 和 llm 共用
     query_llm: ChatModel | None = None
+    #: 查询理解的熔断：模型连续失败后一段时间内不再调用（进程内）
+    query_breaker: Breaker = field(default_factory=Breaker)
     #: 经模型管理平台时取服务级客户端 Key（建库时可选的远程嵌入、重排模型 = Key 的可用模型）。
     #: None = 没接平台
     service_keys: ServiceKeys | None = None
@@ -168,7 +170,7 @@ def build_runtime(settings: KnowledgeSettings, *, dispatcher: Dispatcher | None 
     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
     return Runtime(
         settings=settings,
-        registry=ModelRegistry(cache_dir=settings.model_cache_dir),
+        registry=ModelRegistry(cache_dir=settings.model_cache_dir, threads=settings.embed_threads),
         vectors=VectorFactory(qdrant),
         redis=redis_rt.commands,
         dispatcher=dispatcher or CeleryDispatcher(),
@@ -204,18 +206,27 @@ def _platform_runtime(
             "auth": PlatformKeyAuth(keys, client),
         }
 
-    def chat(model: str | None) -> PlatformChat | None:
+    def chat(model: str | None, *, timeout_s: float, retries: int) -> PlatformChat | None:
         client = parse_client(settings.chat_client)
         if client is None or not model:
             return None
-        return PlatformChat(gateway, keys, client, model, timeout_s=settings.llm_timeout_s)
+        return PlatformChat(gateway, keys, client, model, timeout_s=timeout_s, max_retries=retries)
 
-    llm = chat(settings.enrich_model)
+    # 入库增强是离线的：慢点、失败重试都可以
+    llm = chat(settings.enrich_model, timeout_s=settings.llm_timeout_s, retries=3)
+    # ★ 查询理解在用户等着的检索路径上、又是可选的：单独一个客户端，不重试、超时短，
+    #   失败就按原问题检索（多知识集压测 2026-12-15：对 503 重试 3 次让每次检索多等 7 秒）
+    query_llm = chat(
+        settings.query_model or settings.enrich_model,
+        timeout_s=settings.query_timeout_s,
+        retries=0,
+    )
     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
     return Runtime(
         settings=settings,
         registry=ModelRegistry(
             cache_dir=settings.model_cache_dir,
+            threads=settings.embed_threads,
             remote={
                 "embedding": remote(settings.embedding_client),
                 "rerank": remote(settings.rerank_client),
@@ -225,7 +236,7 @@ def _platform_runtime(
         redis=redis_rt.commands,
         dispatcher=dispatcher or CeleryDispatcher(),
         llm=llm,
-        query_llm=chat(settings.query_model) if settings.query_model else None,
+        query_llm=query_llm,
         service_keys=keys,
         redis_runtime=redis_rt,
     )
