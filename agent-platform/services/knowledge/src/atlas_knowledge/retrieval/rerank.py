@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ..index.keyword import extract_keywords
+from ..index.keyword import extract_keywords, rerank_keywords
 from ..models.embedding import Reranker
 from ..ragdoc import Document
 
@@ -30,8 +30,9 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _keywords(doc: Document) -> list[str]:
+    """候选的关键词：入库时存在向量库 payload 里的（召回时带回）；老数据没有才现算。"""
     if doc.keywords is None:
-        doc.keywords = extract_keywords(doc.page_content, None)
+        doc.keywords = rerank_keywords(doc.page_content)
     return doc.keywords
 
 

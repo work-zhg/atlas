@@ -120,7 +120,8 @@ class KnowledgeSettings(BaseSettings):
     #: 带着它调模型网关。不持有供应商 Key。空 = 只有镜像里的本地向量、重排模型，没有对话模型
     #: （入库增强、查询理解降级为不做）
     model_platform_url: str | None = None
-    #: 模型网关地址（经平台时模型调用连它的 OpenAI 格式入口：{地址}/v1/chat/completions 等）
+    #: 模型网关地址（经平台时：对话连通用入口 {地址}/universal/v1/messages，网关按线路转换格式；
+    #: 向量、重排连 {地址}/v1/embeddings、/v1/rerank）
     model_gateway_url: str | None = None
     #: 入库增强、查询理解用的客户端 Key（如 Service:knowledge-chat）与模型；
     #: 查询理解的模型空 = 同入库增强
@@ -136,6 +137,9 @@ class KnowledgeSettings(BaseSettings):
     # ── LLM（上下文补全、表格摘要、查询理解；doc/knowledge-enterprise-design.html）──
     #: 经模型平台调对话模型的超时（秒）
     llm_timeout_s: float = 60.0
+    #: 思考关不掉的对话模型（平台登记的能力 always_on，如 qwen4），max_tokens 上再给思考留的预算：
+    #: 思考也算在 max_tokens 里，不留的话正文会被挤没
+    chat_thinking_tokens: int = 4096
     #: 查询理解（挑库、改写、多表述）的超时（秒）。它在用户等着的检索路径上、又是可选的：
     #: 不重试，超时或失败就按原问题检索（多知识集压测 2026-12-15：重试 3 次让每次检索多等 7 秒）
     query_timeout_s: float = 5.0

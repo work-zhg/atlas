@@ -85,6 +85,14 @@ class BaseVector(ABC):
         """collection 里所有 point 的 id（重建索引后清理孤儿 point 用）。"""
 
     @abstractmethod
+    async def points_missing(self, key: str, fields: list[str]) -> list[Hit]:
+        """payload 里没有 key 的 point（只带 fields 这几个 payload 字段；修数据、回填用）。"""
+
+    @abstractmethod
+    async def set_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
+        """逐个 point 写各自的 payload（批量；只增改这些键，不动别的）。"""
+
+    @abstractmethod
     async def search_by_vector(
         self,
         vector: list[float],

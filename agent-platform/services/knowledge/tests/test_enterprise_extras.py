@@ -133,7 +133,9 @@ class UsageEmbedding(FakeEmbedding):
     provider = "openai_compatible"
     model = "usage-embedding"
 
-    def embed_with_usage(self, texts: list[str]) -> tuple[list[list[float]], int]:
+    def embed_with_usage(
+        self, texts: list[str], *, query: bool = False
+    ) -> tuple[list[list[float]], int]:
         return self.embed_documents(texts), sum(len(t) for t in texts)
 
 

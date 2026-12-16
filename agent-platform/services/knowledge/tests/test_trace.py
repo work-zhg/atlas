@@ -165,6 +165,74 @@ async def test_lexical_libraries_are_rescored_together(client: Any, rt: Any) -> 
     assert cross == ["merged", "rerank", "assemble", "final"], cross
 
 
+async def _two_libraries(
+    client: Any, rt: Any, cfg_a: dict[str, Any], cfg_b: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """两个库各一篇、按各自的检索设置查，请求只带 top_k（同 Atlas 查知识集）→ (结果, 检索记录)。"""
+    a = await _dataset(client, name="A", retrieval_config=cfg_a)
+    b = await _dataset(client, name="B", retrieval_config=cfg_b)
+    await _upload(
+        client,
+        rt,
+        a["id"],
+        text="退款政策：七天内可以退款。\n\n发票自动开具。",
+        process_rule=CUSTOM,
+    )
+    await _upload(
+        client, rt, b["id"], text="请假需要提前一天申请。\n\n报销每周三处理。", process_rule=CUSTOM
+    )
+    r = await client.post(
+        "/v1/retrieve",
+        json={
+            "dataset_ids": [a["id"], b["id"]],
+            "query": "请假要提前多久申请",
+            "retrieval_config": {"top_k": 4},
+        },
+        headers=ALICE,
+    )
+    assert r.status_code == 200, r.text
+    f = await client.get(f"/v1/retrievals/{r.json()['retrieval_id']}", headers=ALICE)
+    return r.json()["records"], f.json()
+
+
+_MODEL_RERANK = {
+    "reranking_enable": True,
+    "reranking_mode": "reranking_model",
+    "reranking_model": {"provider": "fastembed", "model": "fake-reranker"},
+}
+
+
+async def test_same_rerank_model_scores_are_merged_as_is(client: Any, rt: Any) -> None:
+    """各库都用同一个重排模型时，分数是同一把尺子：合并后直接按分数排，不再用加权分重算一遍
+    （混合检索的库以前会被跨库重算覆盖掉重排模型的分数，重排白做）。"""
+    hybrid = {"search_method": "hybrid_search", **_MODEL_RERANK}
+    records, f = await _two_libraries(client, rt, hybrid, hybrid)
+    assert records[0]["content"].startswith("请假需要提前一天申请")
+    # 最终分数就是重排模型（测试替身：与问题的公共字数占比）打的分
+    q = set("请假要提前多久申请")
+    assert records[0]["score"] == pytest.approx(len(q & set(records[0]["content"])) / len(q))
+    per_lib = [s for s in f["stages"] if s["dataset_uuid"] and s["name"] == "rerank"]
+    assert len(per_lib) == 2
+    merged = next(s for s in f["stages"] if s["name"] == "merged" and not s["dataset_uuid"])
+    assert merged["attrs"].get("method") is None
+    cross = [s["name"] for s in f["stages"] if not s["dataset_uuid"]]
+    assert cross == ["merged", "assemble", "final"], cross
+
+
+async def test_mixed_rerankers_are_merged_by_rank(client: Any, rt: Any) -> None:
+    """一个库用重排模型、另一个没用：两种分数不可比，按名次合并（RRF），也不做跨库加权重算。"""
+    _, f = await _two_libraries(
+        client,
+        rt,
+        {"search_method": "semantic_search", **_MODEL_RERANK},
+        {"search_method": "hybrid_search"},
+    )
+    merged = next(s for s in f["stages"] if s["name"] == "merged" and not s["dataset_uuid"])
+    assert merged["attrs"].get("method") == "rrf"
+    cross = [s["name"] for s in f["stages"] if not s["dataset_uuid"]]
+    assert cross == ["merged", "assemble", "final"], cross
+
+
 async def test_funnel_stores_one_item_per_segment(client: Any, rt: Any) -> None:
     """检索记录里每个分段一条（名次、分数、命中的 point 数）+ 候选总数；
     旧记录（逐个 point 存）照样能看。"""

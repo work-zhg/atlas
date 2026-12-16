@@ -55,7 +55,8 @@ spec:
             - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
             # 模型平台（agent-platform/doc/design/model-gateway-design.html）：按平台上的服务级客户端 Key
-            #   调模型网关（atlas-llmgateway）的 OpenAI 格式入口（/v1/chat/completions、embeddings、rerank）。
+            #   调模型网关（atlas-llmgateway）：对话走通用入口 /universal/v1/messages（网关按线路转换格式），
+            #   向量、重排走 /v1/embeddings、/v1/rerank。
             #   入库增强（上下文补全、表格摘要）与查询理解用 ATLAS_KB_ENRICH_MODEL（ConfigMap
             #   atlas-model-platform 的 kb_enrich_model；没有就不做增强）
             - {name: ATLAS_KB_MODEL_PLATFORM_URL, value: "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090"}
@@ -126,7 +127,8 @@ spec:
             - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
             # 模型平台（agent-platform/doc/design/model-gateway-design.html）：按平台上的服务级客户端 Key
-            #   调模型网关（atlas-llmgateway）的 OpenAI 格式入口（/v1/chat/completions、embeddings、rerank）。
+            #   调模型网关（atlas-llmgateway）：对话走通用入口 /universal/v1/messages（网关按线路转换格式），
+            #   向量、重排走 /v1/embeddings、/v1/rerank。
             #   入库增强（上下文补全、表格摘要）与查询理解用 ATLAS_KB_ENRICH_MODEL（ConfigMap
             #   atlas-model-platform 的 kb_enrich_model；没有就不做增强）
             - {name: ATLAS_KB_MODEL_PLATFORM_URL, value: "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090"}

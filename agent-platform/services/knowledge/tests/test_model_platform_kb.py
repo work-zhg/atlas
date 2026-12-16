@@ -1,5 +1,6 @@
 """知识库经模型管理平台（agent-platform/doc/design/model-design.html 第 9 章）：
-各用途按「类型:编码」取服务级客户端 Key，带着它直连 LiteLLM；Key 被重置时 401 → 重取再试。"""
+各用途按「类型:编码」取服务级客户端 Key，带着它调模型网关；Key 被重置时 401 → 重取再试。
+对话走网关的通用入口 /universal/v1/messages（Anthropic 格式），向量走 /v1/embeddings。"""
 
 from __future__ import annotations
 
@@ -30,11 +31,20 @@ class FakePlatform:
         self.fetches = 0
         self.down = False
 
-    def assign(self, client: tuple[str, str], models: list[str], secret: str) -> None:
+    def assign(
+        self,
+        client: tuple[str, str],
+        models: list[str],
+        secret: str,
+        thinking: dict[str, str] | None = None,
+    ) -> None:
         self.keys[client] = {
             "status": "active",
             "key": secret,
-            "models": [{"name": m} for m in models],
+            "models": [
+                {"name": m, "capabilities": {"thinking": (thinking or {}).get(m, "none")}}
+                for m in models
+            ],
         }
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -51,7 +61,8 @@ class FakePlatform:
 
 
 class FakeLiteLLM:
-    """只认 valid 里的 Key，别的回 401（同 LiteLLM 的 token_not_found_in_db）。"""
+    """模型网关：只认 valid 里的 Key，别的回 401。对话只有通用入口（Anthropic 格式），
+    回一个思考块 + 一个正文块（会思考的模型就是这样）。"""
 
     def __init__(self, *valid: str) -> None:
         self.valid = set(valid)
@@ -66,7 +77,11 @@ class FakeLiteLLM:
         if request.url.path == "/v1/embeddings":
             data = [{"index": i, "embedding": [0.1, 0.2]} for i in range(len(body["input"]))]
             return httpx.Response(200, json={"data": data, "usage": {"total_tokens": 3}})
-        return httpx.Response(200, json={"choices": [{"message": {"content": "好"}}]})
+        if request.url.path != "/universal/v1/messages":
+            # 同格式入口：模型没有 OpenAI 线路时网关就是这样回的
+            return httpx.Response(400, json={"error": {"code": "format_unsupported"}})
+        content = [{"type": "thinking", "thinking": "先想想"}, {"type": "text", "text": "好"}]
+        return httpx.Response(200, json={"content": content, "stop_reason": "end_turn"})
 
 
 @pytest.fixture
@@ -113,10 +128,41 @@ async def test_chat_calls_litellm_with_the_service_key(
     keys.get(CHAT, fresh=True)
     assert await chat.complete([{"role": "user", "content": "x"}]) == "好"
     call = litellm.seen[-1]
-    assert str(call.url) == "http://litellm:4000/v1/chat/completions"
+    assert str(call.url) == "http://litellm:4000/universal/v1/messages"
     assert call.headers["authorization"] == "Bearer sk-chat"
     assert json.loads(call.content)["model"] == "chat-a"
     await chat.aclose()
+
+
+@pytest.mark.asyncio
+async def test_chat_uses_the_universal_entry_and_respects_thinking(
+    platform: FakePlatform, keys: ServiceKeys
+) -> None:
+    """只有 Anthropic 线路的模型也能用：按 Anthropic 格式发，系统提示词放 system，正文只取 text 块。
+    思考能关的关掉；关不掉的（always_on）max_tokens 加上思考预算，否则正文被挤没。"""
+    gateway = FakeLiteLLM("sk-chat")
+    thinking = {"opt": "optional", "always": "always_on", "plain": "none"}
+    platform.assign(CHAT, list(thinking), "sk-chat", thinking)
+    msgs = [{"role": "system", "content": "只回 JSON"}, {"role": "user", "content": "挑库"}]
+    sent = {}
+    for model in thinking:
+        chat = PlatformChat(
+            "http://gw",
+            keys,
+            CHAT,
+            model,
+            thinking_tokens=4096,
+            transport=httpx.MockTransport(gateway.handle),
+        )
+        assert await chat.complete(msgs, max_tokens=300, json_mode=True) == "好"
+        sent[model] = json.loads(gateway.seen[-1].content)
+        await chat.aclose()
+
+    assert sent["opt"]["system"] == "只回 JSON"
+    assert sent["opt"]["messages"] == [{"role": "user", "content": "挑库"}]
+    assert sent["opt"]["thinking"] == {"type": "disabled"} and sent["opt"]["max_tokens"] == 300
+    assert "thinking" not in sent["always"] and sent["always"]["max_tokens"] == 300 + 4096
+    assert "thinking" not in sent["plain"] and sent["plain"]["max_tokens"] == 300
 
 
 @pytest.mark.asyncio

@@ -210,7 +210,15 @@ def _platform_runtime(
         client = parse_client(settings.chat_client)
         if client is None or not model:
             return None
-        return PlatformChat(gateway, keys, client, model, timeout_s=timeout_s, max_retries=retries)
+        return PlatformChat(
+            gateway,
+            keys,
+            client,
+            model,
+            timeout_s=timeout_s,
+            max_retries=retries,
+            thinking_tokens=settings.chat_thinking_tokens,
+        )
 
     # 入库增强是离线的：慢点、失败重试都可以
     llm = chat(settings.enrich_model, timeout_s=settings.llm_timeout_s, retries=3)

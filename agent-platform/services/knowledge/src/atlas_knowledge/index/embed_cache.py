@@ -133,7 +133,12 @@ class CacheEmbedding:
             except Exception:  # 缓存不可用不影响检索
                 logger.warning("查询向量缓存读取失败", exc_info=True)
         if getattr(self._model, "embed_with_usage", None) is not None:
-            vecs, used = await asyncio.to_thread(self._model.embed_with_usage, [text])  # type: ignore[attr-defined]
+            # query=True：用户等着，远程模型少重试、间隔短
+            vecs, used = await asyncio.to_thread(
+                self._model.embed_with_usage,  # type: ignore[attr-defined]
+                [text],
+                query=True,
+            )
             vec = vecs[0]
             _record_usage(used)
         else:  # 本地模型的查询向量有专门的前缀处理（bge 的 query instruction）

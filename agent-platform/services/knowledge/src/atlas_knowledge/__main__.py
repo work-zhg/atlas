@@ -6,6 +6,8 @@ python -m atlas_knowledge worker     起 Celery worker（队列 dataset、datase
 python -m atlas_knowledge migrate    升级知识库库到最新
 python -m atlas_knowledge sync-doc-ok
                                      修数据：按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）
+python -m atlas_knowledge backfill-keywords
+                                     修数据：给老的 point 补上加权重排的关键词（只补缺的，可重跑）
 """
 
 from __future__ import annotations
@@ -108,6 +110,22 @@ def sync_doc_ok() -> None:
     logger.info("已按库里的文档状态重写 %d 个知识库的 doc_ok", asyncio.run(run()))
 
 
+def backfill_keywords() -> None:
+    """修数据（index/keyword_backfill.py）：给老的 point 补上加权重排的关键词。"""
+    from .db.session import get_sessionmaker
+    from .index.keyword_backfill import backfill_keywords as backfill
+    from .runtime import build_runtime
+
+    async def run() -> int:
+        rt = build_runtime(get_settings())
+        try:
+            return await backfill(rt, get_sessionmaker())
+        finally:
+            await rt.aclose()
+
+    logger.info("已给 %d 个知识库的 point 补上加权重排关键词", asyncio.run(run()))
+
+
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser(prog="python -m atlas_knowledge")
@@ -119,6 +137,7 @@ def main() -> None:
     w.add_argument("--concurrency", type=int, default=None)
     w.add_argument("--queues", default="dataset,dataset_bulk")
     sub.add_parser("sync-doc-ok", help="按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）")
+    sub.add_parser("backfill-keywords", help="给老的 point 补上加权重排的关键词（可重跑）")
     args = parser.parse_args()
     if args.command == "serve":
         serve(args.workers)
@@ -128,6 +147,8 @@ def main() -> None:
         worker(args.concurrency, args.queues)
     elif args.command == "sync-doc-ok":
         sync_doc_ok()
+    elif args.command == "backfill-keywords":
+        backfill_keywords()
 
 
 if __name__ == "__main__":

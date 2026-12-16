@@ -195,6 +195,37 @@ class QdrantVector(BaseVector):
             if offset is None:
                 return out
 
+    async def points_missing(self, key: str, fields: list[str]) -> list[Hit]:
+        if not await self._c.collection_exists(self.collection):
+            return []
+        missing = models.Filter(
+            must=[models.IsEmptyCondition(is_empty=models.PayloadField(key=key))]
+        )
+        out: list[Hit] = []
+        offset = None
+        while True:
+            rows, offset = await self._c.scroll(
+                self.collection,
+                scroll_filter=missing,
+                limit=1000,
+                offset=offset,
+                with_payload=fields,
+                with_vectors=False,
+            )
+            out.extend(Hit(id=str(r.id), score=0.0, payload=dict(r.payload or {})) for r in rows)
+            if offset is None:
+                return out
+
+    async def set_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
+        if not payloads or not await self._c.collection_exists(self.collection):
+            return
+        ops = [
+            models.SetPayloadOperation(set_payload=models.SetPayload(payload=body, points=[pid]))
+            for pid, body in payloads.items()
+        ]
+        for i in range(0, len(ops), 256):
+            await self._c.batch_update_points(self.collection, update_operations=ops[i : i + 256])
+
     async def _known_exists(self) -> bool:
         """检索前的存在判断：确认存在过就记在进程内（每次检索少一次往返，60 个库就少 60 次）。
         本进程删 collection 时移除；别的进程删的，查询时回 404 再移除（_query）。"""

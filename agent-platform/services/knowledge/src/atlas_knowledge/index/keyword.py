@@ -21,11 +21,13 @@ import threading
 from collections import Counter
 
 __all__ = [
+    "KEYWORDS_PAYLOAD",
     "bm25_document",
     "bm25_query",
     "extract_keywords",
     "identifier_query",
     "identifiers",
+    "rerank_keywords",
     "tokenize",
 ]
 
@@ -101,6 +103,20 @@ def extract_keywords(text: str, top_k: int | None = 10) -> list[str]:
 
     words = jieba.analyse.extract_tags(text, topK=top_k or 20)
     return [w for w in words if w.lower() not in STOPWORDS]
+
+
+#: 向量库 payload 里存「加权重排用的关键词」的键：入库时算好，检索时直接用
+KEYWORDS_PAYLOAD = "kw"
+
+
+def rerank_keywords(text: str) -> list[str]:
+    """加权重排的关键词（retrieval/rerank.py）。入库时算好存进 payload，检索时没有（老数据）再现算：
+    两边必须是同一个算法，排序才和现算时一样。
+
+    ★ 现算要分词，一个候选约 2 ms：查 60 个库的混合检索每次约 3 千个候选，光这一步就 6 秒多
+      （T4 向量模型评测 2026-12-15）。
+    """
+    return extract_keywords(text, None)
 
 
 def _token_id(token: str) -> int:

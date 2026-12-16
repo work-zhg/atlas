@@ -23,6 +23,7 @@ const STAGE_LABEL: Record<string, string> = {
   assemble: "归并到分段",
   identifier_first: "编号一致的置顶",
   final: "取前 K 个",
+  unavailable: "模型不可用，跳过",
 };
 
 const STATUS: Record<FunnelStatus, { label: string; color: string; hint: string }> = {
@@ -40,6 +41,13 @@ export function RetrievalFunnel({ id }: { id: string }) {
   if (!data) return null;
 
   const stages = data.stages;
+  // 远程模型不可用：跳过的库（unavailable）、降级为不重排的（rerank.degraded）
+  const outages = [
+    ...stages
+      .filter((st) => st.name === "unavailable")
+      .map((st) => `「${st.dataset_name ?? "知识库"}」没有参与检索：${String(st.attrs.reason ?? "")}`),
+    ...stages.filter((st) => st.attrs.degraded).map((st) => `没有重排：${String(st.attrs.degraded)}`),
+  ];
   const columns = [
     {
       title: "结果",
@@ -133,6 +141,16 @@ export function RetrievalFunnel({ id }: { id: string }) {
           )
         )}
       </div>
+      {outages.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message={outages.map((m) => (
+            <div key={m}>{m}</div>
+          ))}
+        />
+      )}
       {data.rows.length === 0 ? (
         <Empty description="各路召回都没有候选" />
       ) : (

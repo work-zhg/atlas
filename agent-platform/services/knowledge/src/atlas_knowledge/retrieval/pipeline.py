@@ -34,16 +34,15 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import ChildChunk, Dataset, Segment
+from ..db.models import Dataset, Segment
 from ..db.models import Document as DocRow
-from ..errors import Invalid
+from ..errors import Invalid, ModelUnavailable
 from ..index.embed_cache import CacheEmbedding
-from ..index.keyword import bm25_query, identifier_query, identifiers
-from ..index.loader import CHILD_KINDS, embed_text
+from ..index.keyword import KEYWORDS_PAYLOAD, bm25_query, identifier_query, identifiers
+from ..index.loader import CHILD_KINDS, point_texts
 from ..index.vdb import Hit, VectorFactory
 from ..models.embedding import ModelRegistry
 from ..ragdoc import Document
-from ..segment.structure import path_text
 from .query import QueryPlan
 from .recorder import RetrievalRecorder
 from .rerank import cosine, model_rerank, weight_rerank
@@ -108,9 +107,12 @@ NEW_DATASET_SEARCH_METHOD = "hybrid_search"
 #: 向量模型 → 各检索方式的建议门槛：新建库时默认开启。只登记校准过的模型，没登记的不开。
 #: bge-small-zh-v1.5 用 JavaGuide 的 139 个真人问题 + 30 个无关问题校准（同上）：语义 0.55、
 #: 混合 0.42 都不损失召回，能让六成以上的无关问题查空、不再给智能体塞无关资料。
+#: qwen3-embedding-0.6b（模型网关上的名字）同样校准（2026-12-15 新分段）：语义 0.55 挡住 95% 的
+#: 无关问题、混合 0.42 挡住 90%，都不损失召回。
 #: 关键词检索的分数是 BM25 原始分，没有通用尺度，不给
 SUGGESTED_THRESHOLDS: dict[tuple[str, str], dict[str, float]] = {
     ("fastembed", "BAAI/bge-small-zh-v1.5"): {"semantic_search": 0.55, "hybrid_search": 0.42},
+    ("openai_compatible", "qwen3-embedding-0.6b"): {"semantic_search": 0.55, "hybrid_search": 0.42},
 }
 
 
@@ -349,12 +351,16 @@ class RetrievalService:
             if found is None:
                 continue
             raw, embed = found
+            payload = dict(h.payload)
+            # 入库时算好的加权重排关键词（老数据没有，重排时现算）
+            keywords = payload.pop(KEYWORDS_PAYLOAD, None)
             # ★ 重排用「前缀 + 原文」打分（带标题路径更准）；返回给前端与模型的用原文
             docs.append(
                 Document(
                     page_content=embed,
-                    metadata={**h.payload, "point_id": h.id, "score": h.score, "raw": raw},
+                    metadata={**payload, "point_id": h.id, "score": h.score, "raw": raw},
                     vector=h.vector,
+                    keywords=list(keywords) if keywords is not None else None,
                 )
             )
         return docs
@@ -491,7 +497,12 @@ class RetrievalService:
             **labels,
         ) as st:
             if mode == "reranking_model":
-                docs = await self._model_rerank(cfg, query, docs)
+                try:
+                    docs = await self._model_rerank(cfg, query, docs)
+                except ModelUnavailable as exc:
+                    # 重排是锦上添花：模型不可用时按召回的顺序给，不让整次检索失败
+                    logger.warning("重排降级为不重排：%s", exc.message)
+                    st.attrs["degraded"] = exc.message
             else:
                 assert qvec is not None
                 w = cfg["weights"]
@@ -536,28 +547,7 @@ class RetrievalService:
 
     async def _point_contents(self, hits: list[Hit]) -> dict[str, tuple[str, str]]:
         """point id → (原文, 建向量用的文本)。"""
-        child_ids = [UUID(h.id) for h in hits if h.payload.get("kind") in CHILD_KINDS]
-        seg_ids = [UUID(h.id) for h in hits if h.payload.get("kind") not in CHILD_KINDS]
-        out: dict[str, tuple[str, str]] = {}
-        if child_ids:
-            rows = await self._s.execute(
-                select(ChildChunk.uuid, ChildChunk.content, ChildChunk.context).where(
-                    ChildChunk.uuid.in_(child_ids)
-                )
-            )
-            out.update({str(u): (c, embed_text(c, ctx)) for u, c, ctx in rows.all()})
-        if seg_ids:
-            rows = await self._s.execute(
-                select(Segment.uuid, Segment.content, Segment.title_path, Segment.context).where(
-                    Segment.uuid.in_(seg_ids)
-                )
-            )
-            out.update(
-                {
-                    str(u): (c, embed_text(c, ctx if ctx is not None else path_text(p)))
-                    for u, c, p, ctx in rows.all()
-                }
-            )
+        out = await point_texts(self._s, hits)
         await self.release()  # 接下来重排
         return out
 
@@ -863,6 +853,11 @@ class RetrievalService:
         # ★ 各库向量模型不同，分数尺度就不同（甲模型的相关结果常在 0.7 以上，乙模型可能只有 0.5）：
         #   直接比分数会让打分偏低的库总排在后面，改按名次合并（知识集方案 §5.2）
         mixed_models = len({(d.embedding_provider, d.embedding_model) for d in datasets}) > 1
+        # ★ 库自己用了重排模型：出来的分数是那个模型的相关度。各库都是同一个模型时直接按分数合并
+        #   （再按加权分重算就把重排的结果覆盖掉了）；有的用、有的不用或模型不同，分数不可比，按名次
+        rerankers = {_model_reranker(o) for o in owns.values()}
+        same_reranker = len(rerankers) == 1 and None not in rerankers
+        any_reranker = rerankers != {None}
         # ★ 用了关键词 / 混合检索的库，分数各库之间不可比：BM25 跟各库自己的词频统计有关，加权分里
         #   的关键词部分也是在库内归一化的。同一个向量模型时，合并后在全部候选上统一重算一次加权分
         #   （余弦 + 候选集合内的关键词相似度），各库才在同一把尺子上排（多知识集压测 2026-12-15：
@@ -870,6 +865,7 @@ class RetrievalService:
         #   退化成按库的顺序轮流取
         rescore = (
             not cfg["reranking_enable"]
+            and not any_reranker
             and not mixed_models
             and any(o["search_method"] != "semantic_search" for o in owns.values())
         )
@@ -893,7 +889,12 @@ class RetrievalService:
             per_ds = await self._parallel_recall(
                 datasets, plan.query, owns, rec, conditions, need_vectors=need_vectors, **labels
             )
-        by_rank = (multi_variant or mixed_models) and not cfg["reranking_enable"] and not rescore
+        by_rank = (
+            (multi_variant or mixed_models or any_reranker)
+            and not cfg["reranking_enable"]
+            and not rescore
+            and not same_reranker
+        )
         with rec.stage("merged", method="rrf" if by_rank else None, **labels) as st:
             if by_rank:
                 # 名次分相同时按库的顺序排（rrf 是稳定排序，先出现的库在前）
@@ -935,12 +936,40 @@ class RetrievalService:
         ★ 查询向量按向量模型先算好：并发时缓存来不及生效，每个库会各算一遍。
         """
         qvecs: dict[tuple[str, str], list[float]] = {}
+        down: dict[tuple[str, str], ModelUnavailable] = {}
         for ds in datasets:
             key = (ds.embedding_provider, ds.embedding_model)
-            if key in qvecs or owns[str(ds.uuid)]["search_method"] == "full_text_search":
+            if key in qvecs or key in down:
                 continue
-            with rec.stage("embed_query", span_kind="EMBEDDING"):
-                qvecs[key] = await self._embedder(ds).embed_query(query)
+            if owns[str(ds.uuid)]["search_method"] == "full_text_search":
+                continue
+            try:
+                with rec.stage("embed_query", span_kind="EMBEDDING"):
+                    qvecs[key] = await self._embedder(ds).embed_query(query)
+            except ModelUnavailable as exc:
+                down[key] = exc
+        if down:
+            # ★ 一个向量模型不可用（如部署在 Colab 上、隧道断了），只跳过用它的库，别的库照常返回；
+            #   全都用不了才报错（503）
+            skipped = [
+                ds
+                for ds in datasets
+                if (ds.embedding_provider, ds.embedding_model) in down
+                and owns[str(ds.uuid)]["search_method"] != "full_text_search"
+            ]
+            if len(skipped) == len(datasets):
+                raise next(iter(down.values()))
+            for ds in skipped:
+                exc = down[(ds.embedding_provider, ds.embedding_model)]
+                # 空候选也进漏斗：召回测试里看得到这个库为什么没有结果
+                with rec.stage("unavailable", dataset_uuid=str(ds.uuid), reason=exc.message) as st:
+                    st.set([])
+            logger.warning(
+                "%d 个库的向量模型不可用，本次跳过：%s",
+                len(skipped),
+                "；".join(e.message for e in down.values()),
+            )
+            datasets = [ds for ds in datasets if ds not in skipped]
         gate = asyncio.Semaphore(_RECALL_CONCURRENCY)
 
         async def recall(ds: Dataset) -> tuple[list[Hit], list[float] | None]:
@@ -1022,6 +1051,14 @@ def _needs_vectors(cfg: dict[str, Any]) -> bool:
     return cfg["mmr_enable"] or (
         cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score"
     )
+
+
+def _model_reranker(cfg: dict[str, Any]) -> tuple[str, str] | None:
+    """这样的检索设置用哪个重排模型（提供方，模型）打最终分；没用重排模型 = None。"""
+    if not (cfg["reranking_enable"] and cfg["reranking_mode"] == "reranking_model"):
+        return None
+    spec = cfg.get("reranking_model") or {}
+    return (spec.get("provider") or "fastembed", spec.get("model") or "")
 
 
 def _overrides(cfg: dict[str, Any]) -> dict[str, Any]:

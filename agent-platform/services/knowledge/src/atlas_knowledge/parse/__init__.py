@@ -8,6 +8,8 @@
 
 新增格式：在 _PARSERS 里注册一个 `(data, filename) -> DocIR` 即可。
 
+解析完统一做的质量检查写进 report.warnings（只提示，不卡入库）：导航页 / 目录页（navigation.py）。
+
 处理规则的 parser 选项（按文档选解析器）：
     auto   按格式路由（上表）
     text   只抽纯文本（原解析器，按页）：版面分析在个别文档上出错时的退路
@@ -23,6 +25,7 @@ from . import office, pdf_layout, tabular, text
 from .docir import Block, DocIR
 from .extractor import SUPPORTED_EXTENSIONS as _LEGACY
 from .extractor import extension_of, extract
+from .navigation import navigation_warning
 
 __all__ = ["PARSER_OPTIONS", "SUPPORTED_EXTENSIONS", "parse"]
 
@@ -68,4 +71,7 @@ def parse(filename: str, data: bytes, parser: str = "auto") -> DocIR:
     ir = impl(data, filename)
     ir.meta.setdefault("source", filename)
     ir.meta.setdefault("format", ext)
+    nav = navigation_warning("\n".join(b.text for b in ir.blocks if b.text))
+    if nav:
+        ir.report = {**ir.report, "warnings": [*ir.report.get("warnings", []), nav]}
     return ir

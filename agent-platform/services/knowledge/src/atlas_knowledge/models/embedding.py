@@ -17,6 +17,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from ..errors import Invalid
+from .llm import Breaker
 
 __all__ = [
     "EmbeddingModel",
@@ -95,6 +96,9 @@ class ModelRegistry:
         self._remote = remote or {}
         self._embeddings: dict[tuple[str, str], EmbeddingModel] = {}
         self._rerankers: dict[tuple[str, str], Reranker] = {}
+        #: 远程模型的熔断状态，按模型。★ 放在这里而不是模型对象上：模型不可用时加载（探测维度）
+        #: 就会失败、对象不会缓存，熔断状态要跨过这些失败留下来
+        self._breakers: dict[tuple[str, str, str], Breaker] = {}
         self._lock = threading.Lock()
 
     def embedding(self, provider: str, model: str) -> EmbeddingModel:
@@ -110,7 +114,11 @@ class ModelRegistry:
             elif provider == "openai_compatible":
                 from .remote_models import OpenAICompatibleEmbedding
 
-                impl = OpenAICompatibleEmbedding(model, **self._remote_cfg("embedding"))
+                impl = OpenAICompatibleEmbedding(
+                    model,
+                    breaker=self._breaker("embedding", provider, model),
+                    **self._remote_cfg("embedding"),
+                )
             else:
                 raise Invalid(f"不支持的向量模型提供方：{provider}")
             self._embeddings[key] = impl
@@ -129,11 +137,19 @@ class ModelRegistry:
             elif provider in ("cohere_compatible", "tei"):
                 from .remote_models import RemoteReranker
 
-                impl = RemoteReranker(model, provider=provider, **self._remote_cfg("rerank"))
+                impl = RemoteReranker(
+                    model,
+                    provider=provider,
+                    breaker=self._breaker("rerank", provider, model),
+                    **self._remote_cfg("rerank"),
+                )
             else:
                 raise Invalid(f"不支持的重排提供方：{provider}")
             self._rerankers[key] = impl
             return impl
+
+    def _breaker(self, kind: str, provider: str, model: str) -> Breaker:
+        return self._breakers.setdefault((kind, provider, model), Breaker())
 
     def _remote_cfg(self, kind: str) -> dict[str, Any]:
         cfg = self._remote.get(kind) or {}

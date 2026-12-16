@@ -13,6 +13,7 @@ import asyncio
 from collections.abc import Sequence
 from datetime import UTC
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,8 +23,8 @@ from ..ragdoc import text_hash
 from ..runtime import Runtime
 from ..segment.structure import path_text
 from .embed_cache import CacheEmbedding
-from .keyword import bm25_document
-from .vdb import VectorPoint
+from .keyword import KEYWORDS_PAYLOAD, bm25_document, rerank_keywords
+from .vdb import Hit, VectorPoint
 from .versions import Target, ensure_collection, stores, write_targets
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "index_segments",
     "point_ids_of",
     "point_kind",
+    "point_texts",
     "remove_segments",
     "segment_prefix",
 ]
@@ -183,7 +185,14 @@ async def index_segments(
 
     texts = [u[1] for u in units]
     shared = doc_payload(doc)
-    sparse = await asyncio.to_thread(lambda: [bm25_document(t) for t in texts]) if texts else []
+    # 稀疏向量（BM25）和加权重排的关键词都只看文本、和向量模型无关：每个版本共用一份
+    sparse, keywords = (
+        await asyncio.to_thread(
+            lambda: ([bm25_document(t) for t in texts], [rerank_keywords(t) for t in texts])
+        )
+        if texts
+        else ([], [])
+    )
     written = 0
     for target in targets if targets is not None else await write_targets(session, ds):
         store = await ensure_collection(session, rt, target, ds.uuid)
@@ -207,9 +216,12 @@ async def index_segments(
                         "document_uuid": str(doc.uuid),
                         "dataset_uuid": str(ds.uuid),
                         "enabled": seg.enabled,
+                        KEYWORDS_PAYLOAD: kw,
                     },
                 )
-                for (pid, _, seg, child), vec, sp in zip(units, dense, sparse, strict=True)
+                for (pid, _, seg, child), vec, sp, kw in zip(
+                    units, dense, sparse, keywords, strict=True
+                )
             ]
         )
     for pid, text, _seg, child in units:
@@ -223,6 +235,33 @@ async def index_segments(
         seg.status = "completed"
         seg.error = None
     return written
+
+
+async def point_texts(session: AsyncSession, hits: Sequence[Hit]) -> dict[str, tuple[str, str]]:
+    """point id → (原文, 建向量用的文本)。按 payload 的 kind 分别从子块表、分段表取。"""
+    child_ids = [UUID(h.id) for h in hits if h.payload.get("kind") in CHILD_KINDS]
+    seg_ids = [UUID(h.id) for h in hits if h.payload.get("kind") not in CHILD_KINDS]
+    out: dict[str, tuple[str, str]] = {}
+    if child_ids:
+        rows = await session.execute(
+            select(ChildChunk.uuid, ChildChunk.content, ChildChunk.context).where(
+                ChildChunk.uuid.in_(child_ids)
+            )
+        )
+        out.update({str(u): (c, embed_text(c, ctx)) for u, c, ctx in rows.all()})
+    if seg_ids:
+        rows = await session.execute(
+            select(Segment.uuid, Segment.content, Segment.title_path, Segment.context).where(
+                Segment.uuid.in_(seg_ids)
+            )
+        )
+        out.update(
+            {
+                str(u): (c, embed_text(c, ctx if ctx is not None else path_text(p)))
+                for u, c, p, ctx in rows.all()
+            }
+        )
+    return out
 
 
 async def point_ids_of(session: AsyncSession, segments: Sequence[Segment]) -> list[str]:

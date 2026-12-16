@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-__all__ = ["Conflict", "Forbidden", "Invalid", "KnowledgeError", "NotFound", "Unavailable"]
+__all__ = [
+    "Conflict",
+    "Forbidden",
+    "Invalid",
+    "KnowledgeError",
+    "ModelUnavailable",
+    "NotFound",
+    "Unavailable",
+]
 
 
 class KnowledgeError(Exception):
@@ -34,3 +42,7 @@ class Unavailable(KnowledgeError):
     """依赖的服务（用户中心）暂不可用。"""
 
     status_code = 503
+
+
+class ModelUnavailable(Unavailable):
+    """远程向量 / 重排模型暂时不可用（重试后仍失败，或熔断中）。"""
