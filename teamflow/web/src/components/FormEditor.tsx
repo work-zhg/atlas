@@ -22,7 +22,6 @@ import {
   removeRule,
   requiredSummary,
   RULE_TYPES,
-  ruleOf,
   setRuleFields,
   START,
   atNode,
@@ -76,7 +75,7 @@ export function FormEditor({
       <div className="fe-left">
         <div className="fe-lh">
           <b>字段</b>
-          <span className="xs faint">{form.fields.length} 个 · 从上到下即表单顺序</span>
+          <span className="xs faint">{form.fields.length}</span>
         </div>
         {form.fields.map((f, i) => (
           <div key={f.key} className={`fi ${sel === f.key ? "on" : ""} ${bad.has(f.key) ? "bad" : ""}`} onClick={() => onSel(f.key)}>
@@ -103,10 +102,9 @@ export function FormEditor({
             </span>
           </div>
         ))}
-        {!form.fields.length && <div className="sm muted" style={{ padding: "6px 18px" }}>还没有字段，从下面选一种类型加进来</div>}
+        {!form.fields.length && <div className="sm muted" style={{ padding: "6px 18px" }}>还没有字段</div>}
         <div className="fe-lh" style={{ marginTop: 10, borderTop: "1px solid var(--tf-line-soft)", paddingTop: 14 }}>
           <b className="sm">添加字段</b>
-          <span className="xs faint">加在选中字段下面</span>
         </div>
         <div className="palette">
           {(Object.keys(FIELD_TYPES) as FieldType[]).map((t) => (
@@ -133,7 +131,6 @@ export function FormEditor({
           <span className="sp" />
           {mode === "preview" && (
             <>
-              <span className="sm muted">按这一步看：</span>
               <Select
                 size="small"
                 style={{ width: 180 }}
@@ -146,10 +143,9 @@ export function FormEditor({
               />
             </>
           )}
-          {mode === "rules" && <span className="sm muted">按阶段配；存在表单 JSON 的 rules 里</span>}
         </div>
         {mode === "preview" && (
-          <Preview form={form} st={stages.find((x) => stageKey(x) === pv) ?? START} stageName={stageName} sel={sel} onSel={onSel} />
+          <Preview form={form} st={stages.find((x) => stageKey(x) === pv) ?? START} sel={sel} onSel={onSel} />
         )}
         {mode === "rules" && <Rules form={form} stages={stages} stageName={stageName} no={no} onChange={set} />}
         {mode === "json" && <JsonView form={form} onApply={set} />}
@@ -186,43 +182,22 @@ export function FormEditor({
             onRules={() => setMode("rules")}
           />
         ) : (
-          <div className="sm muted">点左边的字段来编辑；用左下角的按钮加字段。表单是空的，流程页就不显示表单，发起时只填标题。</div>
+          <div className="sm muted">选一个字段来编辑</div>
         )}
       </div>
     </div>
   );
 }
 
-function Preview({
-  form,
-  st,
-  stageName,
-  sel,
-  onSel,
-}: {
-  form: FormDef;
-  st: FormStage;
-  stageName: (st: FormStage) => string;
-  sel?: string;
-  onSel: (k: string) => void;
-}) {
-  const req = form.fields.filter((f) => isRequired(form, f.key, st)).length;
-  const ed = ruleOf(form, "editable", st);
+function Preview({ form, st, sel, onSel }: { form: FormDef; st: FormStage; sel?: string; onSel: (k: string) => void }) {
   return (
     <div className="pv">
-      <div className="pv-h">
-        <b>流程表单</b>
-        <span className="xs faint">
-          · {st.stage === "start" ? "发起流程时" : `「${stageName(st)}」进行中`}：要填 {req} 项（标 <span className="danger-text">*</span>）
-          {ed ? `，只能改 ${ed.fields.length} 项（其余变灰）` : "，字段都能改"}
-        </span>
-      </div>
       {form.fields.map((f) => (
         <div key={f.key} className={`pf ${sel === f.key ? "on" : ""} ${canEdit(form, f.key, st) ? "" : "ro"}`} onClick={() => onSel(f.key)}>
           <div className="flabel">
             {isRequired(form, f.key, st) && <span className="star">*</span>}
             {f.label || <span className="faint">（没有名称）</span>}
-            {!canEdit(form, f.key, st) && <span className="rtag">这一步不能改</span>}
+            {!canEdit(form, f.key, st) && <span className="rtag">不能改</span>}
           </div>
           <div style={{ pointerEvents: "none" }}>
             <FieldInput field={f} value={f.type === "boolean" && f.default !== undefined ? (f.default ? "是" : "否") : (f.default ?? null)} disabled />
@@ -232,7 +207,7 @@ function Preview({
       ))}
       {!form.fields.length && (
         <div className="sm muted" style={{ padding: "30px 0", textAlign: "center" }}>
-          表单是空的：流程页不显示表单，发起时只填标题
+          还没有字段
         </div>
       )}
     </div>
@@ -254,13 +229,6 @@ function Rules({
 }) {
   return (
     <div className="rulesv">
-      <div className="banner info" style={{ marginBottom: 12 }}>
-        <Icon name="shield" size={14} />
-        <div className="sm">
-          规则按阶段配，人和数字员工改表单都按它查。现在有两种：<span className="rk req">必填</span>提交时校验；<span className="rk edit">可改</span>
-          限定这一步能改哪些字段。以后加新的规则类型，在「+ 添加规则」里多一种可选。
-        </div>
-      </div>
       {stages.map((st) => {
         const rules = form.rules.filter((r) => stageKey(r) === stageKey(st));
         const free = Object.keys(RULE_TYPES).filter((t) => !rules.some((r) => r.type === t));
@@ -285,7 +253,7 @@ function Rules({
               rules.map((r) => <RuleRow key={r.type} form={form} rule={r} onChange={onChange} />)
             ) : (
               <div className="sm faint" style={{ padding: "2px 0 4px" }}>
-                没有规则：这个阶段不查表单，字段都能改
+                没有规则
               </div>
             )}
           </div>
@@ -302,8 +270,10 @@ function RuleRow({ form, rule, onChange }: { form: FormDef; rule: FormRule; onCh
   return (
     <div className="rule">
       <div className="row">
-        <span className={`rk ${t?.tone ?? ""}`}>{t?.name ?? rule.type}</span>
-        <span className="xs muted grow">{t ? t.desc(rule) : "不认识的规则类型：发布时会报错"}</span>
+        <span className={`rk ${t?.tone ?? ""}`} title={t?.desc(rule)}>
+          {t?.name ?? rule.type}
+        </span>
+        <span className="grow">{!t && <span className="xs warn-text">不认识的规则类型</span>}</span>
         <Popconfirm title="删除这条规则？" onConfirm={() => onChange(removeRule(form, rule))}>
           <Button size="small" type="text" icon={<Icon name="trash" size={13} />} />
         </Popconfirm>
@@ -359,7 +329,6 @@ function JsonView({ form, onApply }: { form: FormDef; onApply: (f: FormDef) => v
   return (
     <div className="jsonbox">
       <div className="row" style={{ marginBottom: 10 }}>
-        <span className="sm muted">表单定义 = 模板结构里的 form。整段复制粘贴到别的模板，就能复用一份表单；字段、规则的问题在「检查」里看。</span>
         <span className="sp" />
         <Button size="small" icon={<Icon name="copy" size={13} />} onClick={() => void navigator.clipboard?.writeText(draft)}>
           复制
@@ -439,7 +408,6 @@ function FieldInspector({
       <div className="fld">
         <label className="label">名称</label>
         <Input value={f.label} maxLength={32} placeholder="例如：优先级" onChange={(e) => patch({ label: e.target.value })} />
-        <div className="help">表单内唯一。接口、数字员工的工具、确认卡片都按名称认字段</div>
       </div>
       <div className="fld">
         <label className="label">标识</label>
@@ -456,7 +424,6 @@ function FieldInspector({
             onRename(k);
           }}
         />
-        <div className="help">值按标识存，规则里也写它。小写字母开头，可用数字、下划线；发布后别改</div>
       </div>
       <div className="fld">
         <label className="label">类型</label>
@@ -466,11 +433,10 @@ function FieldInspector({
           onChange={(t: FieldType) => onChange(changeType(form, f.key, t))}
           options={(Object.keys(FIELD_TYPES) as FieldType[]).map((t) => ({ value: t, label: FIELD_TYPES[t].name }))}
         />
-        <div className="help">换类型会清掉选项、单位这类专有设置</div>
       </div>
       <div className="fld">
         <label className="label">填写说明</label>
-        <Input value={f.help ?? ""} placeholder="显示在输入框下面（可选）" onChange={(e) => patch({ help: e.target.value || undefined })} />
+        <Input value={f.help ?? ""} placeholder="可选" onChange={(e) => patch({ help: e.target.value || undefined })} />
       </div>
 
       {(f.type === "text" || f.type === "textarea") && (
@@ -538,7 +504,7 @@ function FieldInspector({
             value={f.default === undefined ? "" : f.default ? "yes" : "no"}
             onChange={(v) => patch({ default: v === "" ? undefined : v === "yes" })}
             options={[
-              { value: "", label: "不预选（必填时必须明确选）" },
+              { value: "", label: "不预选" },
               { value: "yes", label: "是" },
               { value: "no", label: "否" },
             ]}
@@ -551,14 +517,17 @@ function FieldInspector({
           <Checkbox checked={!!f.multiple} onChange={(e) => patch({ multiple: e.target.checked })}>
             {f.type === "member" ? "可以选多个人" : "可以选多个文件"}
           </Checkbox>
-          <div className="help">{f.type === "member" ? "候选人是这个团队的成员" : "从这条流程的文件里选，值是文件路径"}</div>
         </div>
       )}
 
       <div className="divider" />
-      <label className="label">
+      <label className="label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <Icon name="shield" size={14} />
         规则里用到
+        <span className="sp" />
+        <a className="xs" style={{ fontWeight: 400 }} onClick={onRules}>
+          去设置
+        </a>
       </label>
       {used.length ? (
         <div>
@@ -570,11 +539,8 @@ function FieldInspector({
           ))}
         </div>
       ) : (
-        <div className="sm muted">没有规则用到它：哪一步都不必填，什么时候都能改</div>
+        <div className="sm muted">没有</div>
       )}
-      <div className="help">
-        必填、可改都在<a onClick={onRules}>「规则」</a>里按阶段配。{f.type === "file" && "文件字段不能发起时必填：那时流程里还没有文件。"}
-      </div>
     </>
   );
 }
@@ -620,7 +586,6 @@ function Options({ f, onChange }: { f: FormField; onChange: (options: string[], 
       >
         + 添加选项
       </a>
-      <div className="help">选项只存文字；改了文字，已经在跑的流程不受影响（它们用发起时的版本）</div>
     </div>
   );
 }

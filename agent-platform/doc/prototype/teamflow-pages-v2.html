@@ -350,25 +350,23 @@ function drawer() {
   if (!S.drawer || S.page === 'ov' || S.page === 'doc') return '';
   const title = { materials: '工作空间', history: '评审记录', submit: '提交评审' }[S.drawer];
   let body = '', foot = '';
-  if (S.drawer === 'materials') body = `<div class="row sm" style="gap:4px"><a>工作空间</a><span class="sp"></span><a class="xs">在「文件」页看</a></div>
-      ${J(['资料', '需求澄清', '技术方案'], (d) => `<label class="pickrow">${ic('folder', 13)}${d}<span class="sp"></span>${ic('right', 13)}</label>`)}
-      <div class="xs faint">点文件夹进去；文件标出已交付 / 评审中 / 草稿，点了在新标签页打开。进行中能上传（根上传进「资料」）</div>`;
+  if (S.drawer === 'materials') body = `<div style="font-family:var(--mono);font-size:12px">
+      ${J([['资料', 0, 'dir'], ['需求澄清', 0, 'dir'], ['澄清记录.md', 1, '已交付'], ['技术方案', 0, 'open'], ['技术方案.md', 1, ''], ['回调时序图.png', 1, '']], ([n, d, k]) => `<div class="row" style="padding:6px 7px 6px ${7 + d * 19 + (k.startsWith('dir') || k === 'open' ? 0 : 19)}px">${k === 'dir' || k === 'open' ? ic(k === 'open' ? 'down' : 'right', 12) + ic('folder', 14) : ic('file', 14)}<span class="grow">${n}</span>${k === '已交付' ? '<span class="rtag" style="background:var(--success-soft);color:var(--success)">已交付</span>' : ''}${k.startsWith('dir') || k === 'open' ? '' : '<span class="faint" style="font-size:10.5px">2 KB · 刚刚</span>'}</div>`)}</div>`;
+      foot = `<div class="row"><span class="sp"></span><button class="btn">${ic('up', 14)}上传</button></div>`;
   if (S.drawer === 'history') body = `<div class="ev"><span class="t">12-16 17:28</span><span>准入评审 · 管理员 同意：「可以开工」</span></div>`;
   if (S.drawer === 'submit') {
     const req = STEP_REQ.map((k) => FIELDS.find((f) => f.key === k));
     const more = STEP_MORE.map((k) => FIELDS.find((f) => f.key === k));
     const miss = req.filter((f) => empty(S.v[f.key]));
-    body = `<div class="sec"><h4>${ic('list', 14)}这一步要填的信息<span class="sp"></span><span class="xs ${miss.length ? 'faint' : 'ok-text'}">${req.length - miss.length}/${req.length}</span></h4>
-        ${J(req, (f) => `<div class="ffield"><div class="flabel"><span class="star">*</span>${f.label}${empty(S.v[f.key]) ? '' : `<span class="ok-text">${ic('check', 13)}</span>`}</div>${input(f, S.v[f.key], 'sub')}${f.help ? `<div class="fhelp">${f.help}</div>` : ''}</div>`)}
-        ${J(more, (f) => `<div class="ffield"><div class="flabel">${f.label}</div>${input(f, S.v[f.key], 'sub')}</div>`)}
-        <div class="xs faint">填了就存；数字员工也能填（对话里会请你确认）</div></div>
-      <div class="sec"><h4>${ic('folder', 14)}交付文件</h4>
+    body = `<div class="sec"><h4>交付文件<span class="sp"></span><span class="xs faint">已选 ${S.picked.length}</span></h4>
         ${J(SPACE.filter((p) => p.startsWith('技术方案/')), (p) => `<label class="pickrow"><input type="checkbox" data-pick="${p}" ${S.picked.includes(p) ? 'checked' : ''}>${ic('file', 13)}${p.split('/').pop()}<span class="sp"></span><span class="xs faint">刚刚</span></label>`)}
-        <a class="xs">从其他文件夹选</a></div>`;
-    const ok = !miss.length && S.picked.length;
-    foot = `<div class="xs faint" style="margin-bottom:8px">评审人：管理员（产品，任一人同意）。评审期间数字员工暂停</div>
-      <button class="btn primary" style="width:100%" data-act="submit" ${ok ? '' : 'disabled'}>${ic('send', 14)}提交评审（${S.picked.length} 个文件）</button>
-      ${ok ? '' : `<div class="xs warn-text" style="margin-top:6px">${miss.length ? `还要填：${miss.map((f) => f.label).join('、')}` : '至少选一个文件'}</div>`}`;
+        <a class="sm">+ 添加其他文件</a></div>
+      <div class="sec"><h4>信息<span class="sp"></span><span class="xs ${miss.length ? 'faint' : 'ok-text'}">${req.length - miss.length}/${req.length}</span></h4>
+        ${J(req, (f) => `<div class="ffield"><div class="flabel"><span class="star">*</span>${f.label}</div>${input(f, S.v[f.key], 'sub')}${f.help ? `<div class="fhelp">${f.help}</div>` : ''}</div>`)}
+        ${J(more, (f) => `<div class="ffield"><div class="flabel">${f.label}</div>${input(f, S.v[f.key], 'sub')}</div>`)}</div>`;
+    const why = !S.picked.length ? '还没选文件' : miss.length ? `还差：${miss.map((f) => f.label).join('、')}` : '';
+    foot = `<div class="row"><span class="sm muted">评审人</span><span class="sm grow">管理员</span><button class="btn primary" data-act="submit" ${why ? 'disabled' : ''}>${ic('send', 14)}提交评审</button></div>
+      ${why ? `<div class="xs warn-text" style="margin-top:6px;text-align:right">${why}</div>` : ''}`;
   }
   return `<div class="mask" data-act="close"></div><div class="drawer" style="${S.drawer === 'submit' ? 'width:480px' : ''}"><div class="dh"><h3>${title}</h3><span class="sp"></span><button class="btn text sm" data-act="close">${ic('x', 15)}</button></div>
     <div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}</div>`;
@@ -400,7 +398,8 @@ function doc() {
     <ul><li>名字：流程概览叫「详情」；发起弹窗、步骤页里叫「信息」；编排器里配置时仍叫「表单」。</li>
       <li>步骤页的抽屉盖在对话上（对话宽度不变）。</li>
       <li>概览：现在怎样写在流程图的卡片上、用颜色区分状态；详情在流程图下面整行，参与的人在详情下面（12-16 评审意见）。</li>
-      <li>步骤页（12-16 晚评审意见）：「资料」换成「工作空间」；去掉「说明」、「提交评审前」提示条、「暂停数字员工」按钮。</li></ul></div>
+      <li>步骤页（12-16 晚评审意见）：「资料」换成「工作空间」；去掉「说明」、「提交评审前」提示条、「暂停数字员工」按钮。</li>
+      <li>工作空间照 Agent 平台的文件抽屉（目录树、下载、底部上传）；提交评审抽屉交付文件在前、信息在后，底部只有评审人和提交按钮；页面上不放说明文字（12-16 晚评审意见）。</li></ul></div>
 </div>`;
 }
 

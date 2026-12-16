@@ -2,7 +2,7 @@
 
 /**
  * 步骤页（后端叫节点）：大部分时间是和数字员工的对话，所以对话占满；顶部是步骤条、谁负责和几个按钮——
- * 工作空间 · 交付 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉。
+ * 工作空间 · 交付 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉（工作空间照 Agent 平台的文件抽屉）。
  *
  * ★ 轮到我评审：评审卡片固定在对话上方（能收起），审完就没了。
  * ★ 对话组件直连 Agent 平台：看对话、回答提问、审批、停止都不经 TeamFlow；
@@ -35,6 +35,7 @@ export default function StepPage() {
   const { id, node: nid } = useParams<{ id: string; node: string }>();
   const { proc, events, nameOf, agentOf } = useFlow(id);
   const detail = useNode(id, nid);
+  const qc = useQueryClient();
   // 关抽屉时内容留着（关的动画里不闪空），下次打开换内容
   const [drawer, setDrawer] = useState<DrawerKey>("space");
   const [opened, setOpened] = useState(false);
@@ -142,7 +143,26 @@ export default function StepPage() {
       <div className="nodechat">
         <Conversation process={p} node={node} detail={detail.data} agent={agent} nameOf={nameOf} />
       </div>
-      <Drawer open={opened} onClose={() => setOpened(false)} title={DRAWER[drawer]} width={drawer === "history" ? 460 : 520} destroyOnHidden>
+      <Drawer
+        open={opened}
+        onClose={() => setOpened(false)}
+        title={DRAWER[drawer]}
+        width={drawer === "history" ? 460 : 520}
+        destroyOnHidden
+        extra={
+          drawer === "space" ? (
+            <span className="row" style={{ gap: 8 }}>
+              <Link href={`/flows/${p.id}/space`} className="row sm" style={{ gap: 4 }}>
+                <Icon name="folder" size={14} />
+                在「文件」页打开
+              </Link>
+              <Button size="small" type="text" aria-label="刷新" icon={<Icon name="refresh" size={14} />} onClick={() => void qc.invalidateQueries({ queryKey: ["process", p.id, "space"] })} />
+            </span>
+          ) : drawer === "submit" && node.round > 0 ? (
+            <span className="rtag">第 {node.round} 轮</span>
+          ) : null
+        }
+      >
         {drawer === "submit" && <Submit {...panel} onDone={() => setOpened(false)} />}
         {drawer === "out" && <Delivered {...panel} />}
         {drawer === "space" && <Workspace {...panel} />}

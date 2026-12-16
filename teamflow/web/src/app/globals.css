@@ -137,8 +137,16 @@ h3 { font-size: 14px; font-weight: 650; }
 .reviewcard.admit { border-color: #e4cffb; background: #fbf7ff; }
 .reviewcard .rbody { margin-top: 10px; }
 .reviewcard .pcard { margin-top: 12px; }
+/* 抽屉：内容撑满高度，底部一行（提交、上传）固定在最下面 */
+.dpanel { display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
 .dsec h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
-.dfoot { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 12px 24px 16px; background: var(--bg-1); border-top: 1px solid var(--line); }
+.dfoot { margin-top: auto; position: sticky; bottom: -24px; margin-left: -24px; margin-right: -24px; margin-bottom: -24px; padding: 12px 24px 16px; background: var(--bg-1); border-top: 1px solid var(--line); }
+/* 工作空间：目录树（行样式用 chat-ui 的 fileRow，和 Agent 平台的文件抽屉一样） */
+.wsdir { min-height: 34px; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; }
+.wsdir:hover, .wsfile:hover { background: var(--bg-2); }
+.wsdir svg, .wsfile > svg { color: var(--fg-3); flex: none; }
+.wsfile .rtag { height: 18px; font-size: 11px; }
+.rtag.done { background: var(--success-soft); color: var(--success); }
 .ok-text { color: var(--success); }
 .syscard { width: 100%; border: 1px dashed #c7cbd6; border-radius: 10px; padding: 8px 12px; background: var(--bg-side); color: var(--fg-2); font-size: 13px; line-height: 1.65; cursor: pointer; min-width: 0; }
 .syscard b { color: var(--fg); white-space: nowrap; }

@@ -14,18 +14,21 @@
  * ★ 文件点了都在新标签页打开。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Checkbox, Input, Select, Upload } from "antd";
+import { App, Empty as AntEmpty, Button, Checkbox, Input, Select, Skeleton, Upload } from "antd";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+
+import styles from "@atlas/chat-ui/src/chat/chat.module.css";
 
 import { api, errorText } from "@/lib/api";
 import { emptyValue } from "@/lib/form";
-import { ago, base, dt, MATERIALS_DIR, NODE_STATUS, RULE, STAGE } from "@/lib/format";
+import { ago, base, dt, NODE_STATUS, RULE, size, STAGE } from "@/lib/format";
 import { useUpload } from "@/lib/flow";
 import { useSpace } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
-import type { NodeDetail, ProcessDetail, ProcessNode, Review, ReviewSpec } from "@/lib/types";
+import type { NodeDetail, ProcessDetail, ProcessNode, Review } from "@/lib/types";
 
+import { downloadUrl } from "./FilePreview";
 import { StepForm, useProcessForm, useStepNeeds } from "./FormCard";
 import { FieldText } from "./FormFields";
 import { PickFilesModal } from "./PickFilesModal";
@@ -39,12 +42,6 @@ export interface PanelProps {
   agent: string | null;
 }
 type Props = PanelProps;
-
-/** 评审人：角色名 + 现在是谁 */
-function reviewers(p: ProcessDetail, spec: ReviewSpec, nameOf: Props["nameOf"]) {
-  const people = [...new Set(spec.roles.flatMap((r) => p.roles[r] ?? []))].map(nameOf);
-  return `${people.join("、") || roleNames(p.structure, spec.roles)}（${roleNames(p.structure, spec.roles)}，${RULE[spec.rule]}）`;
-}
 
 /** 一行文件：点名字在新标签页打开。label 不给就显示完整路径 */
 function FileRow({ processId, path, label, extra, check }: { processId: string; path: string; label?: string; extra?: ReactNode; check?: ReactNode }) {
@@ -270,18 +267,16 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
   };
 
   const rows = [...files.map((f) => ({ path: f.path, at: f.modified_at })), ...extra.map((x) => ({ path: x, at: null }))];
-  const why = missing.length ? `还要填：${missing.map((f) => f.label).join("、")}` : !chosen.length ? "至少勾一个文件" : null;
+  const why = !chosen.length ? "还没选文件" : missing.length ? `还差：${missing.map((f) => f.label).join("、")}` : null;
+  const people = [...new Set(spec.exit.roles.flatMap((r) => process.roles[r] ?? []))].map(nameOf);
   return (
-    <div className="col" style={{ gap: 18 }}>
-      <StepForm process={process} node={node.id} />
+    <div className="dpanel">
       <div className="dsec">
         <h4>
-          <Icon name="folder" size={14} />
           交付文件
+          <span className="sp" />
+          <span className="xs faint">已选 {chosen.length}</span>
         </h4>
-        <div className="sm muted" style={{ marginBottom: 6 }}>
-          {rows.length ? "勾上这一轮要交的文件：" : `「${node.name}」文件夹里还没有文件：数字员工写好后会出现在这里`}
-        </div>
         {rows.map((r) => (
           <FileRow
             key={r.path}
@@ -292,18 +287,28 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
             extra={r.at && <span className="xs faint">{ago(r.at)}</span>}
           />
         ))}
-        <a className="xs" onClick={() => setPicking(true)}>
-          从其他文件夹选
+        {!rows.length && <div className="sm faint" style={{ marginBottom: 6 }}>还没有文件</div>}
+        <a className="sm" onClick={() => setPicking(true)}>
+          + 添加其他文件
         </a>
       </div>
+      <StepForm process={process} node={node.id} />
       <div className="dfoot">
-        <div className="xs faint" style={{ marginBottom: 8 }}>
-          评审人：{reviewers(process, spec.exit, nameOf)}。评审期间数字员工暂停
+        <div className="row">
+          <span className="sm muted">评审人</span>
+          <span className="sm ellipsis grow">
+            {people.join("、") || roleNames(process.structure, spec.exit.roles)}
+            {people.length > 1 && <span className="faint">（{RULE[spec.exit.rule]}）</span>}
+          </span>
+          <Button type="primary" icon={<Icon name="send" size={14} />} loading={busy} disabled={!!why} onClick={() => void submit()}>
+            提交评审
+          </Button>
         </div>
-        <Button type="primary" block icon={<Icon name="send" size={14} />} loading={busy} disabled={!!why} onClick={() => void submit()}>
-          提交评审{chosen.length ? `（${chosen.length} 个文件）` : ""}
-        </Button>
-        {why && <div className="xs warn-text" style={{ marginTop: 6 }}>{why}</div>}
+        {why && (
+          <div className="xs warn-text" style={{ marginTop: 6, textAlign: "right" }}>
+            {why}
+          </div>
+        )}
       </div>
       {picking && (
         <PickFilesModal
@@ -360,87 +365,93 @@ export function Delivered({ process, node }: Props) {
   );
 }
 
-/** 工作空间：这条流程的文件夹，从根开始逐层点进去；进行中能上传（放进当前文件夹，在根上就放进「资料」） */
-export function Workspace({ process }: Props) {
-  const [dir, setDir] = useState("");
-  const space = useSpace(process.id, dir);
+/** 每深一层缩进 = 展开箭头 + 间距（和 Agent 平台的文件抽屉一样） */
+const STEP = 19;
+const indent = (depth: number) => 7 + depth * STEP;
+
+/** 工作空间：这条流程的文件夹，目录树（照 Agent 平台的文件抽屉）；这一步的文件夹默认展开，上传进这一步的文件夹 */
+export function Workspace({ process, node }: Props) {
+  const { message } = App.useApp();
   const upload = useUpload(process.id);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([node.name]));
+  const [uploading, setUploading] = useState(false);
   const canWrite = process.can_run && process.status === "running";
-  const target = dir || MATERIALS_DIR;
-  const parts = dir ? dir.split("/") : [];
-  // 文件 → 哪一步最近一轮交付了它、那一步是不是在评审
-  const delivered: Record<string, { round: number; reviewing: boolean }> = {};
+  const delivered: Delivery = {};
   for (const n of process.nodes)
-    for (const x of n.latest_submission?.paths ?? [])
-      delivered[x] = { round: n.latest_submission!.round, reviewing: n.status === "exit_review" || n.status === "admit_review" };
-  const entries = [...(space.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir));
-  const state = (path: string) => {
-    const d = delivered[path];
-    if (!d) return <span className="rtag">草稿</span>;
-    return d.reviewing ? (
-      <span className="rtag exit">评审中 · 第 {d.round} 轮</span>
-    ) : (
-      <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>
-        已交付 · 第 {d.round} 轮
-      </span>
-    );
+    for (const x of n.latest_submission?.paths ?? []) delivered[x] = n.status === "exit_review" || n.status === "admit_review" ? "评审中" : "已交付";
+  const toggle = (path: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  const put = async (files: File[]) => {
+    setUploading(true);
+    try {
+      for (const f of files) await upload(f, node.name);
+      message.success(`已上传 ${files.length} 个文件`);
+    } catch (e) {
+      message.error(errorText(e));
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
-    <div className="col" style={{ gap: 8 }}>
-      <div className="row sm" style={{ flexWrap: "wrap", gap: 4 }}>
-        <a onClick={() => setDir("")}>工作空间</a>
-        {parts.map((seg, i) => (
-          <span key={i} className="row" style={{ gap: 4 }}>
-            <span className="faint">/</span>
-            <a onClick={() => setDir(parts.slice(0, i + 1).join("/"))}>{seg}</a>
-          </span>
-        ))}
-        <span className="sp" />
-        <Link className="xs" href={`/flows/${process.id}/space${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`}>
-          在「文件」页看
-        </Link>
+    <div className="dpanel">
+      <div style={{ margin: "-6px -8px 0" }}>
+        <Level processId={process.id} dir="" depth={0} open={open} toggle={toggle} delivered={delivered} />
       </div>
-      {space.data?.truncated && <div className="xs warn-text">文件太多，只列了一部分</div>}
-      {space.isPending ? (
-        <div className="sm muted">加载中…</div>
-      ) : !entries.length ? (
-        <div className="sm muted">{dir ? "这个文件夹还是空的" : "还没有文件"}</div>
-      ) : (
-        entries.map((e) =>
-          e.is_dir ? (
-            <div key={e.path} className="pickrow" onClick={() => setDir(e.path)}>
-              <Icon name="folder" size={14} />
-              <span className="grow ellipsis">{e.name}</span>
-              <Icon name="right" size={13} />
-            </div>
-          ) : (
-            <FileRow
-              key={e.path}
-              processId={process.id}
-              path={e.path}
-              label={e.name}
-              extra={
-                <>
-                  {state(e.path)}
-                  <span className="xs faint" style={{ whiteSpace: "nowrap" }}>
-                    {ago(e.modified_at)}
-                  </span>
-                </>
-              }
-            />
-          ),
-        )
-      )}
       {canWrite && (
-        <Upload multiple showUploadList={false} customRequest={({ file, onSuccess }) => void upload(file as File, target).then(() => onSuccess?.({}))}>
-          <Button size="small" icon={<Icon name="upload" size={13} />}>
-            上传到「{target}」
-          </Button>
-        </Upload>
+        <div className="dfoot row">
+          <span className="sp" />
+          <Upload multiple showUploadList={false} beforeUpload={(_, list) => (list.length && void put(list), false)}>
+            <Button icon={<Icon name="upload" size={14} />} loading={uploading} title={`上传到「${node.name}」`}>
+              上传
+            </Button>
+          </Upload>
+        </div>
       )}
-      <div className="xs faint">数字员工在它的会话里也能读写这些文件；每一步的文件写在「步骤名」文件夹里</div>
     </div>
+  );
+}
+
+type Delivery = Record<string, "已交付" | "评审中">;
+
+/** 目录树的一层：目录在前、文件在后；展开的目录接着列它下面的（按需加载） */
+function Level({ processId, dir, depth, open, toggle, delivered }: { processId: string; dir: string; depth: number; open: ReadonlySet<string>; toggle: (p: string) => void; delivered: Delivery }) {
+  const q = useSpace(processId, dir);
+  if (q.isPending) return depth ? null : <Skeleton active paragraph={{ rows: 4 }} />;
+  const entries = [...(q.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
+  if (!entries.length) return depth ? null : <AntEmpty description="还没有文件" image={AntEmpty.PRESENTED_IMAGE_SIMPLE} />;
+  return (
+    <>
+      {entries.map((e) =>
+        e.is_dir ? (
+          <Fragment key={e.path}>
+            <button type="button" className={`${styles.fileRow} wsdir`} style={{ paddingLeft: indent(depth) }} aria-expanded={open.has(e.path)} onClick={() => toggle(e.path)}>
+              <Icon name={open.has(e.path) ? "down" : "right"} size={12} />
+              <Icon name="folder" size={14} />
+              <span className={styles.fileName}>{e.name}</span>
+            </button>
+            {open.has(e.path) && <Level processId={processId} dir={e.path} depth={depth + 1} open={open} toggle={toggle} delivered={delivered} />}
+          </Fragment>
+        ) : (
+          <div key={e.path} className={`${styles.fileRow} wsfile`} style={{ paddingLeft: indent(depth) + STEP }} title={e.path}>
+            <Icon name="file" size={14} />
+            <Link className={`${styles.fileName} ${styles.fileLink}`} href={viewHref(processId, e.path)} target="_blank" rel="noopener">
+              {e.name}
+            </Link>
+            {delivered[e.path] && <span className={`rtag ${delivered[e.path] === "评审中" ? "exit" : "done"}`}>{delivered[e.path]}</span>}
+            <span className={styles.fileSize}>
+              {size(e.size)} · {ago(e.modified_at)}
+            </span>
+            <Button size="small" type="text" aria-label={`下载 ${e.name}`} href={downloadUrl(processId, e.path)} icon={<Icon name="download" size={13} />} />
+          </div>
+        ),
+      )}
+      {q.data?.truncated && <div className="xs faint" style={{ paddingLeft: indent(depth) + STEP }}>文件太多，只列了一部分</div>}
+    </>
   );
 }
 

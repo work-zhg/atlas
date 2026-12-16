@@ -122,8 +122,8 @@ function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent
       )}
       {a.description && <div className="xs muted" style={{ marginTop: 8 }}>{a.description}</div>}
       {card.data?.card && card.data.card.has_form_tools === false && (
-        <div className="xs warn-text" style={{ marginTop: 8 }} title="在 Atlas 里给它挂上 MCP 服务 teamflow，它才能读、改流程表单">
-          没挂 TeamFlow 的表单工具：能干活，不能自己填流程表单
+        <div className="xs warn-text" style={{ marginTop: 8 }} title="在 Atlas 里给它挂上 MCP 服务 teamflow，它才能读、改流程信息">
+          不能填流程信息
         </div>
       )}
       <div className="row xs muted" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--tf-line-soft)", whiteSpace: "nowrap" }}>
@@ -324,7 +324,7 @@ function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
               <AgentChip name={c.name} size={22} />
               <span className="xs faint grow ellipsis">
                 {c.description}
-                {c.has_form_tools === false && <span className="warn-text">　没挂 TeamFlow 的表单工具：不能自己填流程表单</span>}
+                {c.has_form_tools === false && <span className="warn-text" title="在 Atlas 里给它挂上 MCP 服务 teamflow，它才能读、改流程信息">　不能填流程信息</span>}
               </span>
               {c.added ? (
                 <Tag>已接入</Tag>

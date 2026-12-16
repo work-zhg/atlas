@@ -2,7 +2,7 @@
 
 /**
  * 流程表单在流程里的两处：流程概览的「详情」卡片（全部字段，点一项就地改），步骤页「提交评审」里的
- * 「这一步要填的信息」（按这一步的规则：要填的、能改的，改完就存）。页面上不叫「表单」：那是配置时的说法。
+ * 「信息」（按这一步的规则：要填的、能改的，改完就存）。页面上不叫「表单」：那是配置时的说法。
  *
  * ★ 发起时锁定的版本的表单；模板后来改的不影响这条流程。
  * ★ 改表单按字段名称传、只交改了的字段（后端按字段合并）；按表单规则查，不过就整次不改，
@@ -91,8 +91,6 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
           <Icon name="list" size={16} />
           详情
         </h2>
-        <span className="sp" />
-        {canEdit && <span className="xs faint">点一项就能改</span>}
       </div>
       <div className="fform">
         {fields.map((f) => {
@@ -139,7 +137,7 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
   );
 }
 
-/** 步骤页「提交评审」里：这一步要填的信息（按这一步的规则），改完就存 */
+/** 步骤页「提交评审」里的信息：这一步要填的在前、还能改的在后（按这一步的规则），改完就存 */
 export function StepForm({ process: p, node }: { process: ProcessDetail; node: string }) {
   const qc = useQueryClient();
   const view = useProcessForm(p.id, node);
@@ -189,21 +187,12 @@ export function StepForm({ process: p, node }: { process: ProcessDetail; node: s
   return (
     <div className="dsec">
       <h4>
-        <Icon name="list" size={14} />
-        这一步要填的信息
+        信息
         <span className="sp" />
         {!!required.length && <span className={`xs ${filled === required.length ? "ok-text" : "faint"}`}>{filled}/{required.length}</span>}
       </h4>
       {required.map((f) => block(f, true))}
-      {!!more.length && (
-        <>
-          <div className="xs muted" style={{ margin: "4px 0 8px" }}>
-            这一步还能改：
-          </div>
-          {more.map((f) => block(f, false))}
-        </>
-      )}
-      <div className="xs faint">填了就存，流程里的人马上能看到；数字员工也能填，对话里会请你确认</div>
+      {more.map((f) => block(f, false))}
     </div>
   );
 }

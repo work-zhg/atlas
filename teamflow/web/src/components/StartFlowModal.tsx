@@ -158,19 +158,15 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
         <div style={{ marginTop: 16, borderTop: "1px solid var(--tf-line-soft)", paddingTop: 10 }}>
           <div className="sm row" style={{ marginBottom: 8, fontWeight: 600, gap: 8 }}>
             信息
-            <span className="xs faint" style={{ fontWeight: 400 }}>
-              标 <span className="star">*</span> 的发起时必须填
-            </span>
           </div>
-          {required.length ? required.map((f) => block(f, true)) : <div className="sm muted">发起时没有必填字段</div>}
+          {required.map((f) => block(f, true))}
           {!!rest.length && (
             <a className="sm row" style={{ gap: 4, margin: "4px 0 8px" }} onClick={() => setMore((x) => !x)}>
               <Icon name={more ? "up" : "down"} size={14} />
-              {more ? "收起" : "展开"}其他 {rest.length} 个字段（选填，发起后也能填）
+              {more ? "收起" : "展开"}其他 {rest.length} 项
             </a>
           )}
           {more && rest.map((f) => block(f, false))}
-          {form.fields.some((f) => f.type === "file") && <div className="xs faint">文件字段发起后在流程里选</div>}
         </div>
       )}
       {firstOwners && (
