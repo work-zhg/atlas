@@ -693,13 +693,18 @@ def _accumulate(total: dict[str, int], delta: dict[str, int]) -> None:
 
 
 class _ModelCall:
-    """这一段里当前这次模型调用：从什么时候开始、是哪一次（chunk 的 id）。
+    """这一段里当前这次模型调用：从什么时候开始、是哪一次（chunk 的 id）、开没开口。
 
     只用来给没有思考正文的思考（加密 / 省略，只有签名）算用时 —— 从调用开始到签名到达。
+
+    ★ spoke：这次调用已经出了正文或工具调用。一次调用里思考块都排在正文、工具调用前面，
+      开口之后再来的思考信号只能是前面那块迟到的签名（llama.cpp 等兼容上游把思考块的
+      signature_delta 拖到整条消息末尾才发），不能当成新的一块「没有正文的思考」。
     """
 
     def __init__(self, *, started: datetime) -> None:
         self.started = started
+        self.spoke = False
         self._id: str | None = None
 
     def observe(self, msg_id: str | None, now: Callable[[], datetime]) -> None:
@@ -707,10 +712,12 @@ class _ModelCall:
         if msg_id and msg_id != self._id:
             self._id = msg_id
             self.started = now()
+            self.spoke = False
 
     def restart(self, at: datetime) -> None:
         """节点有了结果：下一次模型调用从这之后开始。"""
         self.started = at
+        self.spoke = False
         self._id = None
 
 
@@ -735,6 +742,7 @@ def _from_messages(
 
     ★ 思考在签名到达、第一条正文、第一个工具调用参数时封口（哪个先到算哪个）：思考完紧跟着
       流式输出很长的工具参数时，用时不能把写参数的时间算进去。
+    ★ 开口（正文 / 工具调用）之后到的签名是前面那块思考迟到的，不开新块（见 _ModelCall.spoke）。
     """
     if depth > 0:
         return []
@@ -745,11 +753,13 @@ def _from_messages(
     if reasoning := extract_thinking(msg.content):
         out.extend(events.make(kind, data) for kind, data in thinking.add(reasoning, now))
     signal = thinking_signal(msg.content)
-    if signal != "none":
+    if signal != "none" and not call.spoke:
         thinking.begin(call.started)  # 已经在思考的不变；没有思考正文的从调用开始算
     delta = extract_text(msg.content)
     if signal == "signature" or delta or msg.tool_call_chunks:
         out.extend(events.make(kind, data) for kind, data in thinking.seal(now))
+    if delta or msg.tool_call_chunks:
+        call.spoke = True
     if not delta:
         return out
     answer.append(delta)

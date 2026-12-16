@@ -333,6 +333,29 @@ async def test_omitted_or_redacted_thinking_still_reports_how_long() -> None:
         assert thinking[0][1]["redacted"] is True and thinking[0][1]["duration_ms"] > 0
 
 
+async def test_a_late_signature_after_the_answer_is_not_another_thinking_block() -> None:
+    """llama.cpp 的顺序：思考 → 正文 → 末尾才补思考块的签名。迟到的签名属于已经封口的那块，
+    不能再报一块「没有正文的思考」（前端会把回答夹在两块思考中间、当成过程弱化显示）。"""
+    chunks = [
+        [{"type": "thinking", "thinking": "打个招呼", "index": 0}],
+        [{"type": "text", "text": "你好", "index": 1}],
+        [{"type": "text", "text": "！", "index": 1}],
+        [{"type": "thinking", "thinking": "", "signature": "atlas1:abc:", "index": 0}],
+    ]
+    events = await collect(
+        spec=make_spec(),
+        run_id=RUN_ID,
+        model=blocks_model(chunks),
+        input_content="hi",
+        clock=_ticking(),
+    )
+    done = [d for t, d in _thinking_events(events) if t == "thinking.completed"]
+    assert done == [{"block": 0, "duration_ms": done[0]["duration_ms"], "redacted": False}]
+    types = [e.type for e in events]
+    assert types.index(EventType.THINKING_COMPLETED) < types.index(EventType.MESSAGE_DELTA)
+    assert "".join(e.data["text"] for e in events if e.type == EventType.MESSAGE_DELTA) == "你好！"
+
+
 async def test_each_model_call_thinks_in_its_own_block_sealed_before_the_tool() -> None:
     """工具循环里每次模型调用一块思考（block 0、1）；思考在工具调用之前封口，不算写参数的时间。"""
     from langchain_core.messages import AIMessageChunk
