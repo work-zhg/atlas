@@ -2,43 +2,41 @@
 
 /**
  * 步骤页（后端叫节点）：大部分时间是和数字员工的对话，所以对话占满；顶部是步骤条、谁负责和几个按钮——
- * 资料 · 交付 · 说明 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉。
+ * 工作空间 · 交付 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉。
  *
- * ★ 负责人：顶栏下一条提示「提交评审前还差什么」（要填的信息、交付文件），点了打开「提交评审」。
  * ★ 轮到我评审：评审卡片固定在对话上方（能收起），审完就没了。
  * ★ 对话组件直连 Agent 平台：看对话、回答提问、审批、停止都不经 TeamFlow；
  *   只有开新一轮（负责人下指令）经 TeamFlow（submitRun），TeamFlow 记下 run 和步骤的对应。
  * ★ 系统发的开工说明、退回意见、继续说明画成卡片（按 run 认，见 instructions），不当成谁说的话。
  * ★ 只有负责人、步骤在进行中才能下指令；其余时候对话只读（卡片也只读）。
- * ★ 暂停数字员工（后端叫接管）：它停下，人直接改文件；改完「让它继续」并留一句话。
+ * ★ 页面上不再有「暂停数字员工」（后端叫接管）的入口；已经被接管的步骤仍显示谁暂停了，负责人可以让它继续。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Input, Tooltip } from "antd";
+import { App, Button, Drawer, Input } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type Message, type SubmitRun } from "@atlas/chat-ui";
 
-import { useStepNeeds } from "@/components/FormCard";
-import { About, Decide, Delivered, History, Inputs, Submit, type PanelProps } from "@/components/NodePanel";
+import { Decide, Delivered, History, Submit, Workspace, type PanelProps } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
-import { useNode, useSpace } from "@/lib/queries";
+import { useNode } from "@/lib/queries";
 import { isRoot, nodeIds, stepNos } from "@/lib/structure";
 import type { Instruction, NodeDetail, ProcessDetail, ProcessNode } from "@/lib/types";
 
-type DrawerKey = "submit" | "out" | "in" | "about" | "history";
-const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", in: "资料", about: "说明", history: "评审记录" };
+type DrawerKey = "submit" | "out" | "space" | "history";
+const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", space: "工作空间", history: "评审记录" };
 
 export default function StepPage() {
   const { id, node: nid } = useParams<{ id: string; node: string }>();
   const { proc, events, nameOf, agentOf } = useFlow(id);
   const detail = useNode(id, nid);
   // 关抽屉时内容留着（关的动画里不闪空），下次打开换内容
-  const [drawer, setDrawer] = useState<DrawerKey>("in");
+  const [drawer, setDrawer] = useState<DrawerKey>("space");
   const [opened, setOpened] = useState(false);
   const show = (k: DrawerKey) => {
     setDrawer(k);
@@ -109,11 +107,9 @@ export default function StepPage() {
             )}
           </span>
           <span className="sp" />
-          {tool("in", "folder")}
+          {tool("space", "folder")}
           {!canSubmit && tool("out", "file")}
-          {tool("about", "book")}
           {tool("history", "clock", !!nReviews && <span className="badge">{nReviews}</span>)}
-          <PauseButton process={p} node={node} />
           {canSubmit && (
             <Button size="small" type="primary" icon={<Icon name="send" size={13} />} onClick={() => show("submit")}>
               提交评审
@@ -131,7 +127,6 @@ export default function StepPage() {
         )}
         {node.session.state === "taken_over" && node.status === "working" && <Paused process={p} node={node} nameOf={nameOf} agent={agent} />}
       </div>
-      {canSubmit && <Ready process={p} node={node} onOpen={() => show("submit")} />}
       {review && !review.i_can_vote && (
         <div className="ready wait">
           <Icon name="clock" size={15} />
@@ -147,41 +142,12 @@ export default function StepPage() {
       <div className="nodechat">
         <Conversation process={p} node={node} detail={detail.data} agent={agent} nameOf={nameOf} />
       </div>
-      <Drawer open={opened} onClose={() => setOpened(false)} title={DRAWER[drawer]} width={drawer === "submit" ? 500 : 460} destroyOnHidden>
+      <Drawer open={opened} onClose={() => setOpened(false)} title={DRAWER[drawer]} width={drawer === "history" ? 460 : 520} destroyOnHidden>
         {drawer === "submit" && <Submit {...panel} onDone={() => setOpened(false)} />}
         {drawer === "out" && <Delivered {...panel} />}
-        {drawer === "in" && <Inputs {...panel} />}
-        {drawer === "about" && <About {...panel} />}
+        {drawer === "space" && <Workspace {...panel} />}
         {drawer === "history" && <History {...panel} />}
       </Drawer>
-    </div>
-  );
-}
-
-/** 负责人：提交评审前还差什么（这一步要填的信息、交付文件），点了打开「提交评审」 */
-function Ready({ process: p, node, onOpen }: { process: ProcessDetail; node: ProcessNode; onOpen: () => void }) {
-  const { required, missing } = useStepNeeds(p.id, node.id);
-  const own = useSpace(p.id, node.name);
-  const files = (own.data?.entries ?? []).filter((e) => !e.is_dir).length;
-  const ok = !missing.length && files > 0;
-  return (
-    <div className={`ready ${ok ? "done" : ""}`}>
-      <Icon name={ok ? "check" : "alert"} size={15} />
-      <b>提交评审前</b>
-      {!!required.length && (
-        <span className="it">
-          {!missing.length && <Icon name="check" size={13} />}要填的信息 {required.length - missing.length}/{required.length}
-        </span>
-      )}
-      <span className="it">
-        {files > 0 && <Icon name="check" size={13} />}
-        {files ? `「${node.name}」文件夹里 ${files} 个文件` : `「${node.name}」文件夹里还没有文件`}
-      </span>
-      {!!missing.length && <span className="faint ellipsis">还要填：{missing.map((f) => f.label).join("、")}</span>}
-      <span className="sp" />
-      <a onClick={onOpen} style={{ whiteSpace: "nowrap" }}>
-        {missing.length ? "去填写" : "去提交"} →
-      </a>
     </div>
   );
 }
@@ -203,19 +169,6 @@ function useNodeAction(process: ProcessDetail, node: ProcessNode) {
     }
   };
   return { busy, act };
-}
-
-/** 暂停数字员工：只有负责人、进行中、数字员工在做时 */
-function PauseButton({ process: p, node }: { process: ProcessDetail; node: ProcessNode }) {
-  const { busy, act } = useNodeAction(p, node);
-  if (!node.i_am_executor || p.status !== "running" || node.status !== "working" || node.session.state !== "active") return null;
-  return (
-    <Tooltip title="数字员工停下，你直接改文件（在「文件」里上传新版本），改完让它继续">
-      <Button size="small" icon={<Icon name="stop" size={13} />} loading={busy} onClick={() => void act(() => api.post(`/processes/${p.id}/nodes/${node.id}/takeover`))}>
-        暂停数字员工
-      </Button>
-    </Tooltip>
-  );
 }
 
 /** 暂停中：负责人改完留一句话、让它继续；别人只看到谁暂停了 */

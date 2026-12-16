@@ -2,8 +2,10 @@
 
 /**
  * 步骤页上对话以外的几块：评审卡片（轮到我评审时固定在对话上方），其余在顶栏按钮打开的抽屉里——
- * 提交评审（负责人）· 交付（别人看）· 资料 · 说明 · 评审记录。
+ * 工作空间 · 提交评审（负责人）· 交付（别人看）· 评审记录。
  *
+ * ★ 工作空间：这条流程的文件（后端叫流程空间，数字员工的会话里挂在 /space）。上一步交的文件在它的文件夹里，
+ *   成员上传的在「资料」里；文件标出已交付 / 评审中 / 草稿。
  * ★ 提交评审：负责人在这里填这一步要填的信息（按表单规则：要填的、能改的）、勾文件、提交（默认勾上这一步
  *   文件夹里的文件；别的文件夹的另外选）。要填的没填齐、没勾文件不能提交，按钮下面说还差什么。
  *   只记这一轮交了哪些文件，文件本身不做版本管理。
@@ -12,21 +14,22 @@
  * ★ 文件点了都在新标签页打开。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Checkbox, Input, Select } from "antd";
+import { App, Button, Checkbox, Input, Select, Upload } from "antd";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { api, errorText } from "@/lib/api";
 import { emptyValue } from "@/lib/form";
 import { ago, base, dt, MATERIALS_DIR, NODE_STATUS, RULE, STAGE } from "@/lib/format";
-import { useAgentCard, useSpace, useTeamAgents } from "@/lib/queries";
+import { useUpload } from "@/lib/flow";
+import { useSpace } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
 import type { NodeDetail, ProcessDetail, ProcessNode, Review, ReviewSpec } from "@/lib/types";
 
 import { StepForm, useProcessForm, useStepNeeds } from "./FormCard";
 import { FieldText } from "./FormFields";
 import { PickFilesModal } from "./PickFilesModal";
-import { AgentChip, FileChip, Icon, viewHref, Who } from "./ui";
+import { FileChip, Icon, viewHref, Who } from "./ui";
 
 export interface PanelProps {
   process: ProcessDetail;
@@ -357,87 +360,86 @@ export function Delivered({ process, node }: Props) {
   );
 }
 
-/** 资料：上一步交付的文件 + 成员上传的资料 */
-export function Inputs({ process, node }: Props) {
-  const ups = (upstreams(process.structure)[node.id] ?? []).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
-  const materials = useSpace(process.id, MATERIALS_DIR);
-  const docs = (materials.data?.entries ?? []).filter((e) => !e.is_dir);
-  return (
-    <div className="col" style={{ gap: 10 }}>
-      {!ups.length && (
-        <div className="pcard">
-          <div className="xs muted">这条流程要做的事</div>
-          <div className="sm" style={{ marginTop: 2 }}>
-            {process.title}
-          </div>
-        </div>
-      )}
-      {ups.map((u) => (
-        <div key={u.id} className="pcard">
-          <div className="row">
-            <b className="sm">上一步「{u.name}」交付的</b>
-            <span className="sp" />
-            <span className="xs faint">{u.latest_submission ? `第 ${u.latest_submission.round} 轮` : "还没交付"}</span>
-          </div>
-          <div style={{ marginTop: 4 }}>
-            {u.latest_submission?.paths.map((f) => <FileChip key={f} processId={process.id} path={f} />) ?? <span className="sm muted">—</span>}
-          </div>
-        </div>
-      ))}
-      <div className="pcard">
-        <div className="row">
-          <b className="sm">资料</b>
-          <span className="xs faint">成员上传的</span>
-          <span className="sp" />
-          <Link className="xs" href={`/flows/${process.id}/space?dir=${encodeURIComponent(MATERIALS_DIR)}`}>
-            去上传
-          </Link>
-        </div>
-        <div style={{ marginTop: 4 }}>
-          {docs.length ? docs.map((f) => <FileChip key={f.path} processId={process.id} path={f.path} />) : <span className="sm muted">还没有</span>}
-        </div>
-      </div>
-      <div className="xs faint">数字员工开始时会收到这些文件的清单，直接读</div>
-    </div>
-  );
-}
+/** 工作空间：这条流程的文件夹，从根开始逐层点进去；进行中能上传（放进当前文件夹，在根上就放进「资料」） */
+export function Workspace({ process }: Props) {
+  const [dir, setDir] = useState("");
+  const space = useSpace(process.id, dir);
+  const upload = useUpload(process.id);
+  const canWrite = process.can_run && process.status === "running";
+  const target = dir || MATERIALS_DIR;
+  const parts = dir ? dir.split("/") : [];
+  // 文件 → 哪一步最近一轮交付了它、那一步是不是在评审
+  const delivered: Record<string, { round: number; reviewing: boolean }> = {};
+  for (const n of process.nodes)
+    for (const x of n.latest_submission?.paths ?? [])
+      delivered[x] = { round: n.latest_submission!.round, reviewing: n.status === "exit_review" || n.status === "admit_review" };
+  const entries = [...(space.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir));
+  const state = (path: string) => {
+    const d = delivered[path];
+    if (!d) return <span className="rtag">草稿</span>;
+    return d.reviewing ? (
+      <span className="rtag exit">评审中 · 第 {d.round} 轮</span>
+    ) : (
+      <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>
+        已交付 · 第 {d.round} 轮
+      </span>
+    );
+  };
 
-/** 说明：工作说明、谁负责、准入 / 准出由谁审 */
-export function About({ process, node, nameOf, agent }: Props) {
-  const s = process.structure;
-  const spec = s.nodes[node.id]!;
   return (
-    <div className="pcard">
-      <dl className="kv" style={{ gridTemplateColumns: "72px 1fr" }}>
-        <dt>工作说明</dt>
-        <dd className="sm" style={{ whiteSpace: "pre-wrap" }}>
-          {spec.instructions || "—"}
-        </dd>
-        <dt>负责</dt>
-        <dd className="sm">
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <span className="muted">{s.roles[spec.exec_role]}</span>
-            {node.executors.map((u) => (
-              <Who key={u} id={u} name={nameOf(u)} size={18} />
-            ))}
-            {!node.executors.length && <span className="faint">没配人</span>}
-          </div>
-          {agent && (
-            <div style={{ marginTop: 6 }}>
-              <AgentChip name={agent} size={18} />
-              <Skills team={process.team_id} atlasId={node.atlas_agent_id} />
+    <div className="col" style={{ gap: 8 }}>
+      <div className="row sm" style={{ flexWrap: "wrap", gap: 4 }}>
+        <a onClick={() => setDir("")}>工作空间</a>
+        {parts.map((seg, i) => (
+          <span key={i} className="row" style={{ gap: 4 }}>
+            <span className="faint">/</span>
+            <a onClick={() => setDir(parts.slice(0, i + 1).join("/"))}>{seg}</a>
+          </span>
+        ))}
+        <span className="sp" />
+        <Link className="xs" href={`/flows/${process.id}/space${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`}>
+          在「文件」页看
+        </Link>
+      </div>
+      {space.data?.truncated && <div className="xs warn-text">文件太多，只列了一部分</div>}
+      {space.isPending ? (
+        <div className="sm muted">加载中…</div>
+      ) : !entries.length ? (
+        <div className="sm muted">{dir ? "这个文件夹还是空的" : "还没有文件"}</div>
+      ) : (
+        entries.map((e) =>
+          e.is_dir ? (
+            <div key={e.path} className="pickrow" onClick={() => setDir(e.path)}>
+              <Icon name="folder" size={14} />
+              <span className="grow ellipsis">{e.name}</span>
+              <Icon name="right" size={13} />
             </div>
-          )}
-        </dd>
-        {spec.admit && (
-          <>
-            <dt>准入评审</dt>
-            <dd className="sm">{reviewers(process, spec.admit, nameOf)}</dd>
-          </>
-        )}
-        <dt>准出评审</dt>
-        <dd className="sm">{reviewers(process, spec.exit, nameOf)}</dd>
-      </dl>
+          ) : (
+            <FileRow
+              key={e.path}
+              processId={process.id}
+              path={e.path}
+              label={e.name}
+              extra={
+                <>
+                  {state(e.path)}
+                  <span className="xs faint" style={{ whiteSpace: "nowrap" }}>
+                    {ago(e.modified_at)}
+                  </span>
+                </>
+              }
+            />
+          ),
+        )
+      )}
+      {canWrite && (
+        <Upload multiple showUploadList={false} customRequest={({ file, onSuccess }) => void upload(file as File, target).then(() => onSuccess?.({}))}>
+          <Button size="small" icon={<Icon name="upload" size={13} />}>
+            上传到「{target}」
+          </Button>
+        </Upload>
+      )}
+      <div className="xs faint">数字员工在它的会话里也能读写这些文件；每一步的文件写在「步骤名」文件夹里</div>
     </div>
   );
 }
@@ -486,24 +488,6 @@ export function History({ process, detail, nameOf }: Props) {
             </div>
           )}
         </div>
-      ))}
-    </div>
-  );
-}
-
-function Skills({ team, atlasId }: { team: string; atlasId: string | null | undefined }) {
-  // 卡片接口按团队内的 id 查；步骤上记的是 Agent 平台的 id，先在团队的数字员工里找到它
-  const agents = useTeamAgents(team);
-  const teamAgentId = agents.data?.find((a) => a.atlas_agent_id === atlasId)?.id;
-  const card = useAgentCard(team, teamAgentId).data?.card;
-  if (!card?.skills.length) return null;
-  return (
-    <div className="row" style={{ flexWrap: "wrap", gap: 4, marginTop: 4 }}>
-      <span className="xs muted">技能</span>
-      {card.skills.map((k) => (
-        <span key={k} className="rtag">
-          {k}
-        </span>
       ))}
     </div>
   );

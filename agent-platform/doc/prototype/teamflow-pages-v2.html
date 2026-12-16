@@ -125,7 +125,7 @@ textarea.inp { height: auto; padding: 6px 10px; resize: vertical; }
 .ferr { font-size: 12px; color: var(--danger); margin-top: 4px; }
 .people .r { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; }
 
-/* ── 步骤页：对话占满；资料、说明、记录、提交评审在顶栏，点开是抽屉 ── */
+/* ── 步骤页：对话占满；工作空间、评审记录、提交评审在顶栏，点开是抽屉 ── */
 .step { display: flex; flex-direction: column; height: 100%; }
 .stephead { flex: none; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 20px 10px; }
 .stepper { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
@@ -319,17 +319,11 @@ function stepPage(reviewer) {
       <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
         <h2>技术方案</h2>${st}<span class="rtag">第 1 轮</span><span class="sm muted">负责：</span>${av('管理员', 18)}<span class="faint">+</span>${bot('需求分析师', 18)}
         <span class="sp"></span>
-        ${btn('materials', 'folder', '资料', ' <span class="badge">2</span>')}${btn('about', 'book', '说明')}${btn('history', 'clock', '评审记录', ' <span class="badge">1</span>')}
-        ${canSubmit ? `<button class="btn sm">${ic('pause', 13)}暂停数字员工</button><button class="btn sm primary" data-act="drawer" data-d="submit">${ic('send', 13)}提交评审</button>` : ''}
+        ${btn('materials', 'folder', '工作空间')}${btn('history', 'clock', '评审记录', ' <span class="badge">1</span>')}
+        ${canSubmit ? `<button class="btn sm primary" data-act="drawer" data-d="submit">${ic('send', 13)}提交评审</button>` : ''}
       </div></div>`;
   let strip = '';
-  if (canSubmit) {
-    const ok = filled === req.length && S.picked.length;
-    strip = `<div class="ready ${ok ? 'done' : ''}">${ic(ok ? 'check' : 'info', 15)}<b>提交评审前</b>
-      <span class="it">${filled === req.length ? ic('check', 13) : ''}信息 ${filled}/${req.length}</span>
-      <span class="it">${S.picked.length ? ic('check', 13) : ''}交付文件 已选 ${S.picked.length} 个</span>
-      <span class="sp"></span><a data-act="drawer" data-d="submit">${ok ? '可以提交了 →' : '去填写 →'}</a></div>`;
-  } else if (!reviewer && status === 'exit_review') {
+  if (!reviewer && status === 'exit_review') {
     strip = `<div class="ready wait">${ic('clock', 15)}已提交第 1 轮，等 管理员 评审；评审期间数字员工暂停</div>`;
   }
   const review = reviewer ? `<div class="reviewcard"><h3>${ic('shield')}等你准出评审 ·「技术方案」第 1 轮<span class="sp"></span><span class="xs faint">管理员 提交 · 3 分钟前</span></h3>
@@ -354,14 +348,11 @@ function stepPage(reviewer) {
 /* ── 抽屉 ── */
 function drawer() {
   if (!S.drawer || S.page === 'ov' || S.page === 'doc') return '';
-  const title = { materials: '资料', about: '说明', history: '评审记录', submit: '提交评审' }[S.drawer];
+  const title = { materials: '工作空间', history: '评审记录', submit: '提交评审' }[S.drawer];
   let body = '', foot = '';
-  if (S.drawer === 'materials') body = `<div class="sec"><h4>${ic('folder', 14)}上一步交的</h4><a class="fchip">${ic('file', 12)}澄清记录.md</a><div class="xs faint">需求澄清 · 第 1 轮 · 已通过</div></div>
-      <div class="sec"><h4>${ic('folder', 14)}成员上传的</h4><a class="fchip">${ic('file', 12)}现状.md</a></div>
-      <div class="sec"><h4>${ic('list', 14)}这件事的详情</h4><div class="xs muted">需求编号 REQ-2412-031 · 优先级 P1 高 · 期望上线 2027-01-15 · 影响范围 支付、对账</div><a class="xs" data-act="go" data-p="ov">在概览里看全部、修改</a></div>`;
-  if (S.drawer === 'about') body = `<div class="sec"><h4>工作说明</h4><div class="sm" style="white-space:pre-wrap">按澄清记录写技术方案到 技术方案/技术方案.md。</div></div>
-      <div class="sec"><h4>谁来做</h4><div class="row">${av('管理员', 18)} ${bot('需求分析师', 18)}</div></div>
-      <div class="sec"><h4>评审</h4><div class="sm">准入：产品（任一人同意） · 准出：产品（任一人同意）</div></div>`;
+  if (S.drawer === 'materials') body = `<div class="row sm" style="gap:4px"><a>工作空间</a><span class="sp"></span><a class="xs">在「文件」页看</a></div>
+      ${J(['资料', '需求澄清', '技术方案'], (d) => `<label class="pickrow">${ic('folder', 13)}${d}<span class="sp"></span>${ic('right', 13)}</label>`)}
+      <div class="xs faint">点文件夹进去；文件标出已交付 / 评审中 / 草稿，点了在新标签页打开。进行中能上传（根上传进「资料」）</div>`;
   if (S.drawer === 'history') body = `<div class="ev"><span class="t">12-16 17:28</span><span>准入评审 · 管理员 同意：「可以开工」</span></div>`;
   if (S.drawer === 'submit') {
     const req = STEP_REQ.map((k) => FIELDS.find((f) => f.key === k));
@@ -400,16 +391,16 @@ function doc() {
     <table><thead><tr><th style="width:150px">什么时候用</th><th>放什么</th><th style="width:130px">位置</th></tr></thead><tbody>
       <tr><td>大部分时间</td><td>和数字员工的对话</td><td>占满，居中 880px</td></tr>
       <tr><td>快交付时</td><td>「提交评审」：这一步要填的信息 + 交付文件 + 评审人，填齐才能提交</td><td>顶栏主按钮 → 右侧抽屉</td></tr>
-      <tr><td>还差什么</td><td>一条提示条：信息 0/3、交付文件已选 1 个，点了打开提交抽屉</td><td>顶栏下，只给负责人、只在进行中</td></tr>
-      <tr><td>偶尔</td><td>资料（上一步交的、成员上传的）、说明（工作说明、评审规则）、评审记录</td><td>顶栏按钮 → 抽屉</td></tr>
+      <tr><td>偶尔</td><td>工作空间（这条流程的文件：上一步交的、成员上传的、这一步写的）、评审记录</td><td>顶栏按钮 → 抽屉</td></tr>
       <tr><td>评审人进来</td><td>评审卡片：交的文件、这一步填的信息、意见、同意 / 退回</td><td>对话上方，固定在最前</td></tr></tbody></table>
-    <ul><li><b>去掉右侧 420px 常驻栏</b>：交付、资料、说明、评审记录都不是一直要看的，常驻只会把对话挤窄。</li>
+    <ul><li><b>去掉右侧 420px 常驻栏</b>：交付、工作空间、评审记录都不是一直要看的，常驻只会把对话挤窄。</li>
       <li><b>交付合进「提交评审」</b>：填信息、勾文件就是提交这一刻的事，放一起才知道「为什么还不能提交」。</li>
       <li>评审期间对话只读，提示条换成「已提交，等谁评审」。</li></ul></div>
   <div class="dsec"><h2><span class="no">3</span>定下来的</h2>
     <ul><li>名字：流程概览叫「详情」；发起弹窗、步骤页里叫「信息」；编排器里配置时仍叫「表单」。</li>
       <li>步骤页的抽屉盖在对话上（对话宽度不变）。</li>
-      <li>概览：现在怎样写在流程图的卡片上、用颜色区分状态；详情在流程图下面整行，参与的人在详情下面（12-16 评审意见）。</li></ul></div>
+      <li>概览：现在怎样写在流程图的卡片上、用颜色区分状态；详情在流程图下面整行，参与的人在详情下面（12-16 评审意见）。</li>
+      <li>步骤页（12-16 晚评审意见）：「资料」换成「工作空间」；去掉「说明」、「提交评审前」提示条、「暂停数字员工」按钮。</li></ul></div>
 </div>`;
 }
 
