@@ -22,7 +22,7 @@ from atlas_modelgateway.shared.kernel import GatewayError, ModelCaps, ModelKind,
 from atlas_opsapi import sign
 from atlas_tenancy import SystemReason, TenantScope
 from conftest import _OpenGuard
-from gw_testkit import FakeUpstream, anthropic_json, seed
+from gw_testkit import FakeUpstream, anthropic_json, error, seed
 from modelgw_testkit import ADMIN, ALICE, OTHER_TENANT, TENANT, as_app, as_user
 from sqlalchemy import select
 
@@ -303,6 +303,55 @@ async def test_calls_go_to_the_market_upstream_and_follow_its_status(
         assert r.status_code == 403
     await runtime.upstream.aclose()
     assert (await ops(c, "DELETE", f"/ops/v1/market/models/{m['id']}")).status_code == 200
+
+
+async def test_market_model_issue_is_cleared_by_update_probe_and_patrol(
+    platform: httpx.AsyncClient, upstream: FakeUpstream
+) -> None:
+    """市场模型的上游被网关标了异常（如换了 Key、旧的 401）后：运营改上游、测试连接成功、巡检测通，
+    都会解除。原先只有企业账号会解除，市场模型的标记一直留着 → 企业侧 no_route、平台侧探测正常。"""
+    from atlas_jobs import NoParams
+    from atlas_modelgateway.jobs import AccountCheck
+    from atlas_modelgateway.shared.health import AccountIssue
+
+    c = platform
+    state = c._transport.app.state  # type: ignore[attr-defined]
+    health = state.health
+    m = (await ops(c, "POST", "/ops/v1/market/models", _model())).json()
+    mid = UUID(m["id"])
+    upstream.on("qwen.test", anthropic_json("好"))
+
+    async def abnormal() -> bool:
+        return mid in await health.abnormal_accounts()
+
+    # 运营换了密钥
+    await health.mark(mid, AccountIssue.AUTH_FAILED, "HTTP 401")
+    r = await ops(c, "PUT", f"/ops/v1/market/models/{m['id']}", _model(secret="sk-new-5678"))
+    assert r.status_code == 200, r.text
+    assert not await abnormal()
+
+    # 测试连接成功
+    await health.mark(mid, AccountIssue.AUTH_FAILED, "HTTP 401")
+    r = await ops(c, "POST", f"/ops/v1/market/models/{m['id']}/probe")
+    assert r.json()["ok"] is True, r.text
+    assert not await abnormal()
+
+    # 巡检：上游还是坏的就留着，好了就解除
+    await health.mark(mid, AccountIssue.AUTH_FAILED, "HTTP 401")
+    job = AccountCheck(
+        get_sessionmaker(),
+        secrets=state.secrets,
+        catalog=state.catalog,
+        guard=state.guard,
+        health=health,
+        client=state.probe_client,
+    )
+    upstream.script["qwen.test"] = [error(401, {"error": {"message": "bad key"}})]
+    await job.execute(None, NoParams())  # type: ignore[arg-type]
+    assert await abnormal()
+    upstream.script["qwen.test"] = [anthropic_json("好")]
+    await job.execute(None, NoParams())  # type: ignore[arg-type]
+    assert not await abnormal()
 
 
 # ───────────────────────────── 按企业限流（真 Redis）

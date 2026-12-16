@@ -418,6 +418,10 @@ class MarketService:
         row.updated_by = actor
         _platform_log(actor, "market.update", row.name)
         await self._changed_for_adopters(row)
+        # ★ 改了上游（常见的是换密钥）：解除网关标的异常（密钥失效、余额不足）。不解除的话，
+        #   企业侧一直 no_route「暂时用不了」，平台侧探测却是正常的（12-15 qwen4 换 Key 时遇到）。
+        #   配置还是不对的话，下一次调用会再标上
+        await self._clear_issue(row)
         return row
 
     async def set_status(
@@ -499,7 +503,14 @@ class MarketService:
             if result.ok
             else "；".join(f"{s.name}：{s.message}" for s in result.steps if not s.ok)[:1000]
         )
+        if result.ok:  # 同企业账号的 record_check：测通了就解除异常
+            await self._clear_issue(row)
         return result
+
+    async def _clear_issue(self, row: GwMarketModel) -> None:
+        """市场模型的上游在网关里按「账号」记异常，键是市场模型的 id（market_account）。"""
+        if self.accounts is not None:
+            await self.accounts.health.clear(row.uuid)
 
     async def probe_draft(self, data: MarketInput, client: Any) -> Any:
         """保存前测试连接：用表单里的上游。"""

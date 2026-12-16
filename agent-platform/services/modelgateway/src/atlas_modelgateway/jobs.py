@@ -1,7 +1,8 @@
 """管理平台的定时任务（atlas_jobs 实例任务；接 Redis 时加轻量互斥，多副本不重复探测与刷库）。
 
     AccountCheck     每 5 分钟：网关标了异常的账号按已配线路测一次，好了就解除；
-                     能查余额的账号顺带查余额，低于提醒线的在账号列表顶部标出来
+                     能查余额的账号顺带查余额，低于提醒线的在账号列表顶部标出来。
+                     模型市场的模型（上游也按账号记异常，平台级、不在 gw_account 里）同样巡检
     KeyRefresh       每 5 分钟：重算用户 Key 的有效模型 —— 用户中心那边的变化（调部门、被停用、
                      授权变了）没有通知，只能定期重算
     CallRetention    每天：调用记录保留期之外的分区整块删掉
@@ -27,9 +28,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from . import notify
 from .accounts import AccountService
 from .auth import use_outbound
-from .db.models import GwAccount, GwApiKey
+from .db.models import GwAccount, GwApiKey, GwMarketModel
 from .keys import KeyService
 from .kms import ModelSecrets
+from .market import MarketService
 from .perms import Permissions, SubjectsCache
 from .provider import ProviderCatalog
 from .registry import ModelRegistry
@@ -134,6 +136,30 @@ class AccountCheck(Job):
         ok, failed = await TenantSweep.each(fetch, handle)
         if failed:
             logger.warning("检查账号：%d 个成功，%d 个失败", ok, failed)
+        await self._check_market(abnormal)
+
+    async def _check_market(self, abnormal: set[UUID]) -> None:
+        """标了异常的市场模型测一次，好了就解除（MarketService.probe）。停用的不测。"""
+        if not abnormal:
+            return
+        async with self._sm() as session:
+            rows = list(
+                await session.scalars(
+                    select(GwMarketModel).where(
+                        GwMarketModel.uuid.in_(abnormal), GwMarketModel.status != "disabled"
+                    )
+                )
+            )
+            market = MarketService(session, secrets=self._secrets, accounts=self._service(session))
+            for row in rows:
+                try:
+                    result = await market.probe(row, self._client)
+                except Exception:
+                    logger.warning("检查市场模型 %s 失败", row.name, exc_info=True)
+                    continue
+                if result.ok:
+                    logger.info("市场模型 %s 恢复了，解除异常", row.name)
+            await session.commit()
 
 
 class KeyRefresh(Job):
