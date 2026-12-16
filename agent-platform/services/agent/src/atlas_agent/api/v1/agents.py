@@ -21,6 +21,7 @@ from ...schemas.agent import (
     AgentDetailOut,
     AgentDraftIn,
     AgentDraftOut,
+    AgentEditorsOut,
     AgentGrantCreate,
     AgentGrantPatch,
     AgentIdentityOut,
@@ -165,6 +166,28 @@ async def discard_draft(
     agent = await service.agent(agent_id)
     await service.access.require(principal, agent, edit_level(agent))
     await service.discard_draft(agent_id, rev=rev, user_id=user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{agent_id}/editing", response_model=AgentEditorsOut)
+async def heartbeat_editing(
+    agent_id: UUID,
+    service: AgentServiceDep,
+    user_id: CurrentUserDep,
+    principal: PrincipalDep,
+) -> AgentEditorsOut:
+    """编辑器开着时每 20 秒调一次：记下「我在编辑」，回其他正在编辑的人（编辑器上提示）。"""
+    agent = await service.agent(agent_id)
+    await service.access.require(principal, agent, edit_level(agent))
+    return AgentEditorsOut(editors=await service.editing(agent_id, user_id))
+
+
+@router.delete("/{agent_id}/editing", status_code=status.HTTP_204_NO_CONTENT)
+async def stop_editing(
+    agent_id: UUID, service: AgentServiceDep, user_id: CurrentUserDep
+) -> Response:
+    """关掉编辑器。只去掉自己，不用核对权限。"""
+    await service.stop_editing(agent_id, user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

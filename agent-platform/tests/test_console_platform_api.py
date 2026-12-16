@@ -344,6 +344,30 @@ async def test_two_editors_do_not_overwrite_each_other(
     await other.aclose()
 
 
+async def test_editor_shows_who_else_is_editing(client: httpx.AsyncClient, clean_db: None) -> None:
+    """两个人开着同一个智能体的编辑器：心跳时各自看到对方；关掉的马上消失（多人验证 #8）。"""
+    agent_id = await _agent(client, "presence")
+    bob = "00000000-0000-0000-0000-0000000000b2"
+    other = httpx.AsyncClient(
+        transport=client._transport,  # type: ignore[attr-defined]
+        base_url="http://test",
+        headers={"X-Uid": bob},
+    )
+    url = f"/v1/agents/{agent_id}/editing"
+    r = await client.post(url)
+    assert r.status_code == 200, r.text
+    assert r.json()["editors"] == []
+    r = await other.post(url)
+    editors = r.json()["editors"]
+    assert [e["user_id"] for e in editors] == [AS_USER["X-Uid"]] and editors[0]["seen_s"] <= 1
+    assert [e["user_id"] for e in (await client.post(url)).json()["editors"]] == [bob]
+
+    assert (await other.delete(url)).status_code == 204
+    assert (await client.post(url)).json()["editors"] == []
+    await client.delete(url)
+    await other.aclose()
+
+
 async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
     run_client: httpx.AsyncClient, clean_db: None
 ) -> None:

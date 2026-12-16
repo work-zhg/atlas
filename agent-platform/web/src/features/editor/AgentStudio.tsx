@@ -24,6 +24,7 @@ import {
   Slider,
   Switch,
   Tag,
+  Tooltip,
 } from "antd";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -63,6 +64,7 @@ import { McpToolsSection, SkillsSection } from "./CatalogSections";
 import { DEFAULT_KNOWLEDGE, KnowledgeSection, knowledgeSummary, normalizeKnowledge } from "./KnowledgeSection";
 import { CHART_TOOL, defaultSpec, effortForbidsThinkingOff, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
 import styles from "./studio.module.css";
+import { coEditorsText, useCoEditors } from "./useCoEditors";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const SUBAGENT_TOOL = "task";
@@ -539,6 +541,11 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const setStatus = useSetAgentStatus(agentId);
   const setSubject = useSetAuthSubject(agentId);
   const createAgent = useCreateAgent();
+  // 能编辑的人开着编辑器时才登记「我在编辑」（同下面的 canEdit；hook 要在提前 return 之前）
+  const coEditors = useCoEditors(
+    agentId,
+    !!detail && (detail.my_level === "OWNER" || (detail.my_level === "WRITE" && detail.auth_subject === "user")),
+  );
 
   const [spec, setSpecState] = useState<ResolvedSpec | null>(null);
   // 最新的配置：同一个事件里连着改两处时，第二处要基于第一处改完的结果
@@ -832,6 +839,11 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             )}
             {status}
             {isDefault && <Tag color="processing">默认</Tag>}
+            {coEditors.length > 0 && (
+              <Tooltip title="同时改会互相冲突（后保存的要载入最新再改）：先商量好谁来改，或等对方改完">
+                <Tag color="warning">{coEditorsText(coEditors)}</Tag>
+              </Tooltip>
+            )}
           </div>
           <div className={styles.saveState} style={saveState === "error" ? { color: "var(--danger)" } : undefined}>
             {readOnly ? "你可以使用它，但不能修改" : saveText}

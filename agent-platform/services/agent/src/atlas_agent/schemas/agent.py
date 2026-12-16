@@ -434,6 +434,19 @@ class AgentDraftOut(BaseModel):
     rev: int
 
 
+class AgentEditorOut(BaseModel):
+    user_id: UUID
+    name: str
+    #: 多少秒前还在（最近一次心跳）
+    seen_s: int
+
+
+class AgentEditorsOut(BaseModel):
+    """除了自己，还有谁开着这个智能体的编辑器。"""
+
+    editors: list[AgentEditorOut]
+
+
 class AgentPublishIn(BaseModel):
     #: 这次改了什么（可选）
     note: str = Field(default="", max_length=500)

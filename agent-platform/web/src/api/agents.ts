@@ -203,3 +203,16 @@ export const agentDraftApi = {
   /** 调试预览用的会话：不进会话列表，每一轮按草稿运行 */
   previewThread: (agentId: string) => http.post<Thread>(`/v1/agents/${agentId}/preview-thread`),
 };
+
+/** 也开着这个智能体编辑器的人（不含自己）；seen_s：多少秒前还在 */
+export interface AgentEditor {
+  user_id: string;
+  name: string;
+  seen_s: number;
+}
+
+/** 编辑器开着时的心跳（60 秒没心跳算离开）、关掉时离开 */
+export const agentEditingApi = {
+  heartbeat: (agentId: string) => http.post<{ editors: AgentEditor[] }>(`/v1/agents/${agentId}/editing`),
+  leave: (agentId: string) => http.del<void>(`/v1/agents/${agentId}/editing`),
+};

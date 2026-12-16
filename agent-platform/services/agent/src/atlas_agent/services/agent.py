@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import builtins
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.contracts.spec import resolve_summarizer_model
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, Visibility
@@ -53,6 +55,7 @@ from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
     AgentCreate,
     AgentDetailOut,
+    AgentEditorOut,
     AgentGrantCreate,
     AgentGrantPatch,
     AgentIdentityOut,
@@ -75,6 +78,19 @@ if TYPE_CHECKING:
     from ..config import Settings
 
 logger = logging.getLogger(__name__)
+
+#: 谁开着哪个智能体的编辑器（有序集合：成员 = 用户，分数 = 最近一次心跳）
+_EDITING_KEY = "atlas:agent-editing:{}"
+#: 多久没心跳算离开（编辑器每 20 秒一次）
+_EDITING_TTL_S = 60
+#: 心跳：记下自己、清掉过期的、续期，回全部（成员、分数交替）。一个脚本原子地做完
+_EDITING_HEARTBEAT = """
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1] - ARGV[3])
+redis.call('EXPIRE', KEYS[1], ARGV[3] * 2)
+return redis.call('ZRANGE', KEYS[1], 0, -1, 'WITHSCORES')
+"""
+_EDITING_LEAVE = "return redis.call('ZREM', KEYS[1], ARGV[1])"
 
 
 def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
@@ -345,6 +361,49 @@ class AgentService:
     ) -> None:
         agent = await self._at_rev(agent_id, rev)
         await self._repo.save_draft(agent, None, by=user_id)
+
+    # ------------------------------------------------------------------ 谁在编辑
+
+    async def editing(self, agent_id: UUID, user_id: UUID) -> list[AgentEditorOut]:
+        """编辑器开着时的心跳：记下「我在编辑」，回其他正在编辑的人。
+
+        ★ 编辑版本（draft_rev）只能在保存时发现冲突；两个人同时开着编辑器时先互相知道，少白改
+          （多人验证 2026-12-14 #8）。Redis 有序集合：成员是用户，分数是最近一次心跳的时间，
+          _EDITING_TTL_S 没心跳就当他走了（关页面没调到离开接口时靠这个）。
+        """
+        if self._redis is None:
+            return []
+        now = time.time()
+        flat = await self._redis.eval(
+            _EDITING_HEARTBEAT,
+            1,
+            _EDITING_KEY.format(agent_id),
+            now,
+            str(user_id),
+            _EDITING_TTL_S,
+            key_pattern=_EDITING_KEY,
+        )
+        members = zip(flat[::2], flat[1::2], strict=True)
+        others = {UUID(str(m)): float(at) for m, at in members if str(m) != str(user_id)}
+        if not others:
+            return []
+        rows = await self._session.scalars(select(AppUser).where(AppUser.user_uuid.in_(others)))
+        names = {u.user_uuid: u.name for u in rows}
+        return [
+            AgentEditorOut(user_id=uid, name=names.get(uid, "别人"), seen_s=int(now - at))
+            for uid, at in sorted(others.items(), key=lambda x: -x[1])
+        ]
+
+    async def stop_editing(self, agent_id: UUID, user_id: UUID) -> None:
+        """关掉编辑器：不等过期，马上从「正在编辑」里去掉。"""
+        if self._redis is not None:
+            await self._redis.eval(
+                _EDITING_LEAVE,
+                1,
+                _EDITING_KEY.format(agent_id),
+                str(user_id),
+                key_pattern=_EDITING_KEY,
+            )
 
     async def _at_rev(self, agent_id: UUID, rev: int | None) -> Agent:
         """锁住智能体，核对编辑版本：rev 是编辑器载入时看到的，对不上说明这期间别人存过草稿或
