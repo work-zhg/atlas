@@ -113,6 +113,16 @@
         1.65,
         2.45
       ]
+    },
+    {
+      "id": "mcpgw",
+      "kind": "system",
+      "name": "MCP 网关",
+      "at": [
+        -0.65,
+        2.45
+      ],
+      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上按谁判（X-Auth-Uid）和会话号。"
     }
   ],
   "relationships": [
@@ -156,6 +166,12 @@
       "from": "tf",
       "to": "notify",
       "description": "推送评审和打回"
+    },
+    {
+      "from": "mcpgw",
+      "to": "tf",
+      "description": "数字员工调 TeamFlow 的表单工具：读表单、改表单（改什么按表单规则）",
+      "labelAt": 0.35
     }
   ]
 }

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：AI TeamFlow - 发起流程与开始首节点",
-  "description": "目标模型。成员在项目里选模板、写标题发起：TeamFlow 给流程里的人授数字员工的使用权、向 Atlas 申请流程空间，再建流程，节点都停在待开始；首节点的执行人传好资料后点「开始」，首节点开工：建会话挂流程空间、开 run 发开工指令。参与者见 component-server.html；整体设计见 design-teamflow.html",
+  "description": "目标模型。成员在项目里选模板、写标题、填发起必填的表单字段发起：先查表单，TeamFlow 给流程里的人授数字员工的使用权、向 Atlas 申请流程空间，再建流程，节点都停在待开始；首节点的执行人传好资料后点「开始」，首节点开工：建会话挂流程空间、开 run 发开工指令。参与者见 component-server.html；整体设计见 design-teamflow.html",
   "boundaries": [
     {
       "id": "tfb",
@@ -132,7 +132,7 @@
     {
       "from": "member",
       "to": "web",
-      "description": "在项目里点「发起流程」，选模板、写标题"
+      "description": "在项目里点「发起流程」，选模板、写标题、填表单（发起必填的）"
     },
     {
       "from": "web",
@@ -140,7 +140,8 @@
       "description": "POST /api/v1/projects/{项目}/processes",
       "technology": "JSON/HTTPS（经 API 网关）",
       "details": {
-        "example": "{\n  \"template_uuid\": \"<软件研发（标准）>\",\n  \"title\": \"登录验证码限流\"\n}"
+        "example": "{\n  \"template_uuid\": \"<软件研发（标准）>\",\n  \"title\": \"登录验证码限流\",\n  \"form\": {\n    \"需求编号\": \"REQ-2412-031\",\n    \"优先级\": \"P1 高\",\n    \"产品负责人\": \"zhangming\"\n  }\n}",
+        "note": "form 按字段名称传、只带填了的字段，值用给人看的写法（选项写文字、成员写账号）；TeamFlow 换成按标识存的值。"
       }
     },
     {
@@ -151,7 +152,27 @@
     {
       "from": "flowapi",
       "to": "process",
-      "description": "start(project, template, title, actor)"
+      "description": "start(project, template, title, form, actor)：先按最新发布版的表单规则查（发起事件），不过 → 422 列出字段，什么都不做",
+      "details": {
+        "items": [
+          [
+            "发起必填",
+            "required 规则，stage = start",
+            "需求编号、优先级、产品负责人"
+          ],
+          [
+            "发起可改",
+            "editable 规则，stage = start（没有就不限）",
+            "这个模板没配：都能填"
+          ],
+          [
+            "取值",
+            "FieldType.check：按字段类型",
+            "优先级要在选项里；产品负责人要是团队成员"
+          ]
+        ],
+        "note": "表单先查，放在配齐检查、授权、申请流程空间这些调用之前：不过就什么都不发生。表单定义取自最新发布版（第 12 步锁定的就是这一版）。"
+      }
     },
     {
       "from": "process",
@@ -251,7 +272,7 @@
     {
       "from": "process",
       "to": "process",
-      "description": "一个事务：锁定最新发布版，建流程（编号租户内递增）和节点（都待开始，首节点也不开工），bind 空间，写流程事件"
+      "description": "一个事务：锁定最新发布版，建流程（编号租户内递增，存表单值）和节点（都待开始，首节点也不开工），bind 空间，写流程事件"
     },
     {
       "from": "flowapi",
@@ -290,6 +311,11 @@
             "上游提交",
             "首节点没有",
             "—"
+          ],
+          [
+            "流程表单",
+            "流程的表单值（填了的）+ 这个节点提交前还要填的必填字段",
+            "需求编号 REQ-2412-031；优先级 P1 高；产品负责人 张明 · 提交前要填：期望上线、影响范围"
           ],
           [
             "约定",

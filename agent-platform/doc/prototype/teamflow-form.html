@@ -1,0 +1,1565 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI TeamFlow — 流程表单（功能原型）</title>
+<style>
+/* 视觉照 TeamFlow 现有页面（和 Atlas 同一套浅色 token） */
+:root {
+  --bg: #f6f7f9; --bg-1: #fff; --bg-2: #f2f4f8; --bg-side: #fbfbfd; --bg-app: #fff;
+  --line: #e6e8ee; --tf-line-soft: #eef0f4;
+  --fg: #0f172a; --fg-2: #475569; --fg-3: #64748b; --fg-4: #94a3b8;
+  --primary: #4f46e5; --primary-hover: #6366f1; --primary-soft: #eef0ff; --primary-text: #4338ca;
+  --success: #16a34a; --success-soft: #e7f6ec; --warning: #d97706; --warning-soft: #fef3e2;
+  --danger: #dc2626; --danger-soft: #fdeaea;
+  --shadow-xs: 0 1px 2px rgba(16,24,40,.05);
+  --shadow-md: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05);
+  --shadow-lg: 0 20px 48px rgba(16,24,40,.16);
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --top-h: 52px; --proto-h: 40px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; color: var(--fg); }
+h1 { font-size: 20px; font-weight: 650; } h2 { font-size: 16px; font-weight: 650; } h3 { font-size: 14px; font-weight: 650; }
+svg.i { flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.muted { color: var(--fg-3); } .faint { color: var(--fg-4); }
+.sm { font-size: 12.5px; } .xs { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.grow { flex: 1; min-width: 0; } .sp { flex: 1; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warn-text { color: var(--warning); } .ok-text { color: var(--success); } .danger-text { color: var(--danger); }
+
+/* ---------- 原型条（不是产品界面） ---------- */
+.proto { height: var(--proto-h); display: flex; align-items: center; gap: 4px; padding: 0 12px; background: #1e1b4b; color: #c7d2fe; font-size: 12.5px; position: relative; z-index: 50; }
+.proto b { color: #fff; margin-right: 10px; font-weight: 650; }
+.proto button { border: none; background: none; color: #c7d2fe; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
+.proto button:hover { background: rgba(255,255,255,.08); color: #fff; }
+.proto button.on { background: #4f46e5; color: #fff; }
+.proto .pn { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.14); font-size: 10.5px; margin-right: 5px; }
+.proto .sep { width: 1px; height: 18px; background: rgba(255,255,255,.18); margin: 0 6px; }
+
+/* ---------- 骨架 ---------- */
+.app { height: calc(100vh - var(--proto-h)); display: flex; flex-direction: column; overflow: hidden; }
+.top { height: var(--top-h); flex: none; display: flex; align-items: center; gap: 20px; padding: 0 16px 0 14px; background: var(--bg-app); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #0ea5e9); color: #fff; display: grid; place-items: center; font-size: 13px; }
+.platforms { display: flex; gap: 2px; height: 100%; }
+.platform { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--fg-2); font-weight: 550; position: relative; }
+.platform.on { color: var(--primary-text); }
+.platform.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.body { flex: 1; display: flex; min-height: 0; }
+.sider { width: 232px; flex: none; background: var(--bg-side); border-right: 1px solid var(--line); padding: 12px 10px; overflow-y: auto; }
+.menu { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; color: var(--fg-2); font-size: 13.5px; cursor: pointer; }
+.menu:hover { background: var(--bg-2); }
+.menu.on { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
+.sider .cap { font-size: 11.5px; color: var(--fg-4); font-weight: 600; padding: 14px 10px 6px; }
+.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.av { display: inline-grid; place-items: center; color: #fff; font-weight: 650; border-radius: 50%; flex: none; }
+.av.bot { border-radius: 6px; }
+.who { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+
+/* ---------- 控件 ---------- */
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font-weight: 500; white-space: nowrap; }
+.btn:hover { border-color: var(--primary-hover); color: var(--primary); }
+.btn.sm { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 6px; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-hover); color: #fff; }
+.btn.text { border-color: transparent; background: none; color: var(--fg-3); }
+.btn.text:hover { background: var(--bg-2); color: var(--fg); }
+.btn.text.danger:hover { color: var(--danger); background: var(--danger-soft); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.block { width: 100%; height: 36px; }
+.ib { width: 22px; height: 22px; border: none; background: none; border-radius: 5px; display: grid; place-items: center; cursor: pointer; color: var(--fg-3); padding: 0; }
+.ib:hover { background: #e4e7ee; color: var(--fg); }
+.ib:disabled { opacity: .3; cursor: default; background: none; }
+.inp { height: 32px; border: 1px solid #d9dce5; border-radius: 8px; padding: 0 10px; width: 100%; background: #fff; outline: none; }
+.inp:focus { border-color: var(--primary-hover); box-shadow: 0 0 0 3px var(--primary-soft); }
+.inp.sm { height: 28px; font-size: 12.5px; }
+.inp:disabled { background: var(--bg-side); color: var(--fg-3); }
+textarea.inp { height: auto; padding: 6px 10px; resize: vertical; line-height: 1.6; }
+select.inp { padding-right: 6px; }
+.inp.err, .err .inp, .err .opts { border-color: #f1a3a3 !important; }
+.seg { display: inline-flex; background: var(--bg-2); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg button { border: none; background: none; height: 26px; padding: 0 12px; border-radius: 6px; cursor: pointer; color: var(--fg-3); font-weight: 550; display: inline-flex; align-items: center; gap: 5px; }
+.seg button.on { background: #fff; color: var(--fg); box-shadow: var(--shadow-xs); }
+.tag { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; background: var(--tf-line-soft); color: var(--fg-3); white-space: nowrap; }
+.tag.warn { background: var(--warning-soft); color: #b45309; }
+.tag.ok { background: var(--success-soft); color: #15803d; }
+.tag.new { background: #fde68a; color: #92400e; }
+.tag.blue { background: var(--primary-soft); color: var(--primary-text); }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.opt { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid #d9dce5; border-radius: 8px; cursor: pointer; background: #fff; font-size: 13px; user-select: none; }
+.opt input { margin: 0; accent-color: var(--primary); }
+.opt:has(input:checked) { border-color: var(--primary-hover); background: #f8f8ff; color: var(--primary-text); }
+.opt:has(input:disabled) { cursor: default; }
+input[type=checkbox], input[type=radio] { accent-color: var(--primary); }
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 9px 13px; border-radius: 10px; font-size: 13px; }
+.banner.info { background: #eef6ff; color: #1e3a8a; border: 1px solid #cfe0fb; }
+.banner.warn { background: var(--warning-soft); color: #78350f; border: 1px solid #f6d9a8; }
+.banner.danger { background: var(--danger-soft); color: #7f1d1d; border: 1px solid #f7caca; }
+.banner .i { margin-top: 2px; }
+.card { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; }
+.card.pad { padding: 16px 18px; }
+.st { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.st.run { color: var(--primary); background: var(--primary-soft); }
+.st.ok { color: var(--success); background: var(--success-soft); }
+.st.wait { color: var(--warning); background: var(--warning-soft); }
+.st.idle { color: var(--fg-3); background: var(--tf-line-soft); }
+.rtag { white-space: nowrap; font-size: 11px; height: 18px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; gap: 3px; background: var(--tf-line-soft); color: var(--fg-3); font-weight: 600; }
+.rtag.exit { background: #fef3e2; color: #b45309; }
+.rtag.exec { background: #e6f6fe; color: #0369a1; }
+.rtag.form { background: #f5edff; color: #7e22ce; }
+.rtag.miss { background: var(--warning-soft); color: #b45309; }
+.stepno { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11px; font-weight: 650; flex: none; background: var(--tf-line-soft); color: var(--fg-3); }
+.stepno.ok { background: var(--success-soft); color: var(--success); }
+.stepno.run { background: var(--primary-soft); color: var(--primary); }
+.stepno.start { background: #f5edff; color: #7e22ce; }
+.inchip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--bg-1); border: 1px solid var(--line); font-size: 12.5px; margin: 4px 6px 0 0; color: var(--fg); max-width: 100%; }
+.inchip a { color: var(--fg-4); display: grid; place-items: center; }
+.inchip a:hover { color: var(--danger); }
+.fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--bg-1); border: 1px solid var(--line); font-size: 12px; margin: 2px 6px 2px 0; color: var(--fg); }
+.fchip:hover { border-color: var(--primary-hover); color: var(--primary); }
+.divider { height: 1px; background: var(--line); margin: 18px 0; }
+
+/* ---------- 页面 ---------- */
+.tf-page { max-width: 1240px; width: 100%; margin: 0 auto; padding: 22px 28px 60px; }
+.tf-crumb { font-size: 12px; color: var(--fg-3); margin-bottom: 6px; }
+.tf-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.tf-head .sub { margin-top: 4px; color: var(--fg-3); font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: -4px 0 16px; }
+.tabs a { padding: 8px 0; color: var(--fg-3); font-weight: 550; position: relative; }
+.tabs a.on { color: var(--fg); }
+.tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); }
+.now { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; border: 1px solid #c7d2fe; background: #f7f8ff; }
+.now.todo { border-color: #f6d9a8; background: #fffaf0; }
+.now + .now { margin-top: 8px; }
+.ev { display: flex; gap: 10px; padding: 5px 0; align-items: flex-start; }
+.ev .t { width: 76px; flex: none; color: var(--fg-4); font-size: 12px; margin-top: 1px; }
+.ev.hl .sm { background: #f5edff; border-radius: 4px; padding: 0 4px; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.tbl th { text-align: left; color: var(--fg-3); font-weight: 600; font-size: 12.5px; background: var(--bg-side); }
+table.tbl th, table.tbl td { border-bottom: 1px solid var(--tf-line-soft); padding: 10px 14px; }
+table.tbl tr.new td { background: #fbfaff; }
+
+/* ---------- 流程图 ---------- */
+.flow { display: flex; align-items: center; overflow-x: auto; padding: 22px 18px 18px; }
+.flow .arrow { width: 26px; flex: none; height: 2px; background: #cfd5df; position: relative; }
+.flow .arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #cfd5df; border-right: 0; }
+.flow .par { display: flex; flex-direction: column; gap: 12px; padding: 12px 10px 10px; border: 1px dashed #c9cfdc; border-radius: 12px; position: relative; flex: none; }
+.flow .par .plabel { position: absolute; top: -10px; left: 10px; background: var(--bg-1); padding: 0 6px; font-size: 11.5px; color: var(--fg-4); font-weight: 600; }
+.canvas .flow .par .plabel { background: #f7f8fb; }
+.fnode { width: 168px; flex: none; border: 1.5px solid var(--line); border-radius: 11px; background: var(--bg-1); padding: 10px 11px; cursor: pointer; transition: box-shadow .12s; }
+.fnode:hover { box-shadow: var(--shadow-md); }
+.fnode.on { box-shadow: 0 0 0 3px var(--primary-soft); border-color: var(--primary-hover) !important; }
+.fnode.s-passed { border-color: #bbe5c8; } .fnode.s-working { border-color: #c7d2fe; } .fnode.s-exit_review { border-color: #f6d9a8; }
+.fnode.startn { width: 128px; border-style: dashed; border-color: #d8c4f5; background: #fcfaff; }
+.fnode .nm { font-weight: 650; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+.fnode .whoexec { display: flex; align-items: center; gap: 5px; margin-top: 7px; font-size: 12px; color: var(--fg-3); }
+.fnode .rv { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 7px; }
+
+/* ---------- 编排器 ---------- */
+.edwrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.edtop { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--bg-1); flex: none; }
+.edtop .mid { position: absolute; left: 50%; transform: translateX(-50%); }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; flex: 1; min-height: 0; }
+.canvas { overflow: auto; background-color: #f7f8fb; background-image: radial-gradient(#dfe3ea 1px, transparent 1px); background-size: 18px 18px; position: relative; }
+.canvas .flow { padding: 56px 32px; min-height: 100%; overflow: visible; }
+.inspector { overflow-y: auto; background: var(--bg-1); border-left: 1px solid var(--line); padding: 16px 18px 30px; }
+.fld { margin-bottom: 14px; }
+.label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--fg-2); margin-bottom: 6px; }
+.help { font-size: 12px; color: var(--fg-3); margin-top: 6px; line-height: 1.6; }
+.newsec { border: 1px solid #e4cffb; background: #fcfaff; border-radius: 10px; padding: 12px 14px; }
+.kvs { display: grid; grid-template-columns: 76px 1fr; gap: 8px 10px; font-size: 13px; }
+.kvs dt { color: var(--fg-3); } .kvs dd { margin: 0; min-width: 0; }
+
+/* 表单页签：左字段列表 + 中间预览 / 规则 / JSON + 右字段设置 */
+.fe { display: grid; grid-template-columns: 264px minmax(0, 1fr) 360px; flex: 1; min-height: 0; }
+.fe-left { background: var(--bg-1); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 20px; }
+.fe-lh { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 6px; }
+.fi { display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 10px; margin: 1px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.fi:hover { background: var(--bg-2); }
+.fi.on { background: var(--primary-soft); }
+.fi.bad { border-color: #f1a3a3; }
+.fi .mv { display: none; gap: 0; }
+.fi:hover .mv, .fi.on .mv { display: flex; }
+.ty { width: 26px; height: 26px; border-radius: 7px; background: var(--tf-line-soft); color: var(--fg-3); display: grid; place-items: center; flex: none; }
+.fi.on .ty { background: #fff; color: var(--primary); }
+.palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 14px; }
+.palette button { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border: 1px dashed #d4d8e1; border-radius: 8px; background: #fff; cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
+.palette button:hover { border-color: var(--primary-hover); border-style: solid; color: var(--primary); background: #fafaff; }
+.fe-center { overflow-y: auto; background-color: #f7f8fb; background-image: radial-gradient(#dfe3ea 1px, transparent 1px); background-size: 18px 18px; }
+.fe-ctop { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 22px; background: rgba(247,248,251,.92); backdrop-filter: blur(4px); border-bottom: 1px solid var(--line); }
+.pv { max-width: 660px; margin: 22px auto 60px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 26px 22px; box-shadow: var(--shadow-xs); }
+.pv-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid var(--tf-line-soft); }
+.pf { padding: 10px 12px; margin: 2px -12px; border-radius: 10px; border: 1.5px solid transparent; cursor: pointer; }
+.pf:hover { background: var(--bg-side); }
+.pf.on { border-color: var(--primary-hover); background: #fafaff; }
+.pf .inp, .pf .opts, .pf .opt { pointer-events: none; }
+.flabel { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--fg); }
+.flabel .star { color: var(--danger); font-weight: 700; margin-right: -3px; }
+.fhelp { font-size: 12px; color: var(--fg-3); margin-top: 5px; }
+.ferr { font-size: 12px; color: var(--danger); margin-top: 5px; }
+.jsonbox { max-width: 860px; margin: 18px auto 40px; padding: 0 22px; }
+textarea.json { font-family: var(--mono); font-size: 12.5px; line-height: 1.65; min-height: 560px; background: #fcfcfe; white-space: pre; tab-size: 2; }
+.rulesv { max-width: 880px; margin: 18px auto 40px; padding: 0 22px; }
+.stagecard { padding: 12px 16px; margin-bottom: 10px; }
+.stagecard .sh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rule { border-top: 1px solid var(--tf-line-soft); padding: 8px 0 4px; }
+.rk { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 650; white-space: nowrap; margin-right: 4px; }
+.rk.req { background: #fdeaea; color: #b91c1c; }
+.rk.edit { background: #e6f6fe; color: #0369a1; }
+.pf.ro { opacity: .5; }
+.reqrow { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; background: #fff; }
+.reqrow:hover { border-color: #cfd3dd; }
+.reqrow:has(input:checked) { border-color: #c7d2fe; background: #f8f8ff; }
+.reqrow.off { opacity: .55; cursor: not-allowed; }
+.optrow { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.issue { cursor: pointer; }
+
+/* ---------- 流程页的表单卡片 ---------- */
+.fform { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.frow { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tf-line-soft); align-items: start; }
+.frow.wide { grid-column: 1 / -1; }
+.frow .fk { color: var(--fg-3); font-size: 13px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 1px; }
+.frow.edit .fk { padding-top: 6px; }
+.frow .fvv { min-width: 0; font-size: 13.5px; word-break: break-word; }
+.frow.miss .fvv .faint { color: var(--warning); }
+.pre { white-space: pre-wrap; }
+
+/* ---------- 步骤页 ---------- */
+.steppage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.stephead { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--bg-1); flex: none; }
+.stepper { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.stepper .s { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 14px; color: var(--fg-3); white-space: nowrap; }
+.stepper .s.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.stepper .ln { width: 14px; height: 1px; background: #cfd5df; flex: none; }
+.nodepage { display: grid; grid-template-columns: minmax(0, 1fr) 420px; flex: 1; min-width: 0; min-height: 0; }
+.nodepage .left { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--bg-1); }
+.nodepage .right { overflow-y: auto; background: var(--bg); }
+.chat { flex: 1; overflow-y: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; }
+.syscard { border: 1px dashed #c7cbd6; border-radius: 10px; padding: 10px 14px; background: var(--bg-side); color: var(--fg-2); font-size: 13px; line-height: 1.75; }
+.syscard b { color: var(--fg); }
+.syscard .formpart { display: block; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #f5edff; border: 1px solid #e4cffb; }
+.msg { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.7; }
+.msg.user { justify-content: flex-end; }
+.msg.user .bub { background: var(--primary-soft); border-radius: 12px 12px 2px 12px; padding: 8px 12px; max-width: 70%; }
+.toolline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-3); padding: 5px 10px; border-radius: 8px; background: var(--bg-side); border: 1px solid var(--tf-line-soft); }
+.toolcard { border: 1px solid #f6d9a8; background: #fffaf0; border-radius: 10px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+.toolcard.done { border-color: var(--line); background: var(--bg-side); }
+.toolcard .targs { background: #fff; border: 1px solid var(--tf-line-soft); border-radius: 8px; padding: 8px 10px; line-height: 1.7; }
+.composer { border-top: 1px solid var(--line); padding: 12px 20px; }
+.composer .box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--fg-4); display: flex; align-items: center; }
+.rtabs { display: flex; gap: 18px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--bg-1); position: sticky; top: 0; z-index: 1; }
+.rtabs a { padding: 10px 0; color: var(--fg-3); font-weight: 550; position: relative; font-size: 13.5px; }
+.rtabs a.on { color: var(--fg); }
+.rtabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); }
+.rp { padding: 14px 16px 30px; display: flex; flex-direction: column; gap: 12px; }
+.pcard { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.pcard h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.pcard.form { border-color: #e4cffb; }
+.ffield { margin-bottom: 12px; }
+.pickrow { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg-1); font-size: 13px; margin-bottom: 6px; }
+.pickrow:has(input:checked) { border-color: var(--primary-hover); background: #f8f8ff; }
+
+/* ---------- 弹窗、提示、说明抽屉 ---------- */
+.mask { position: fixed; inset: var(--proto-h) 0 0 0; background: rgba(15,23,42,.42); display: grid; place-items: center; z-index: 100; }
+.modal { width: 640px; max-height: 88vh; background: #fff; border-radius: 14px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; }
+.modal .mh { padding: 16px 22px 6px; font-weight: 650; font-size: 16px; display: flex; align-items: center; }
+.modal .mb { padding: 8px 22px 8px; overflow-y: auto; }
+.modal .mf { padding: 12px 22px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--tf-line-soft); }
+.mlabel { font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; display: flex; align-items: baseline; gap: 8px; }
+.radio-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 13px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; background: #fff; }
+.radio-card.on { border-color: var(--primary-hover); background: #f8f8ff; box-shadow: 0 0 0 3px var(--primary-soft); }
+.radio-card + .radio-card { margin-top: 8px; }
+.formsec { margin-top: 16px; border-top: 1px solid var(--tf-line-soft); padding-top: 4px; }
+#toast { position: fixed; top: 100px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: none; }
+#toast .t { background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-md); padding: 9px 16px; border-radius: 10px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.notes { position: fixed; right: 0; top: var(--proto-h); bottom: 0; width: 380px; background: #fffdf6; border-left: 1px solid #f3dfb0; box-shadow: var(--shadow-lg); z-index: 90; padding: 18px 20px 40px; overflow-y: auto; font-size: 13px; line-height: 1.7; }
+.notes h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.notes ul { padding-left: 18px; margin: 6px 0; } .notes li { margin: 5px 0; }
+
+/* ---------- 方案页 ---------- */
+.doc { max-width: 1080px; margin: 0 auto; padding: 32px 32px 80px; }
+.doc > h1 { font-size: 26px; margin-bottom: 6px; }
+.lead { color: var(--fg-2); font-size: 15px; margin-bottom: 24px; }
+.dsec { background: #fff; border-radius: 14px; padding: 22px 26px; margin-bottom: 20px; box-shadow: var(--shadow-xs); border: 1px solid var(--line); }
+.dsec > h2 { font-size: 18px; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+.dsec > h2 .no { width: 26px; height: 26px; border-radius: 8px; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 13px; }
+.dsec p { margin: 6px 0; } .dsec ul { margin: 6px 0; padding-left: 20px; } .dsec li { margin: 4px 0; }
+.dsec table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 10px 0; }
+.dsec table.t th { text-align: left; color: var(--fg-3); font-weight: 600; background: var(--bg-side); }
+.dsec table.t th, .dsec table.t td { border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; }
+.dsec code { font-family: var(--mono); font-size: 12px; background: var(--tf-line-soft); padding: 1px 5px; border-radius: 4px; }
+.dsec pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 18px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; overflow: auto; margin: 10px 0; }
+pre .k { color: #93c5fd; } pre .s { color: #fcd34d; } pre .c { color: #64748b; }
+.boxes { display: flex; align-items: stretch; gap: 0; margin: 14px 0 14px; }
+.boxes .bx { flex: 1; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg-side); }
+.boxes .bx b { display: block; margin-bottom: 4px; }
+.boxes .bx .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.boxes .ar { width: 92px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11.5px; color: var(--fg-3); gap: 2px; }
+.boxes .ar::after { content: "⟶"; font-size: 20px; color: #a5adbd; line-height: 1; }
+.tl { display: flex; align-items: flex-start; gap: 0; margin: 16px 0 8px; overflow-x: auto; }
+.tl .stg { flex: none; width: 150px; text-align: center; }
+.tl .stg .bub { border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 6px; background: #fff; font-weight: 600; font-size: 13px; }
+.tl .stg .bub.start { border-style: dashed; border-color: #d8c4f5; background: #fcfaff; }
+.tl .stg .gate { margin-top: 8px; font-size: 11.5px; color: #7e22ce; background: #f5edff; border-radius: 6px; padding: 4px 6px; line-height: 1.5; }
+.tl .stg .fs { margin-top: 6px; font-size: 11.5px; color: var(--fg-3); line-height: 1.6; }
+.tl .ln2 { width: 22px; flex: none; height: 2px; background: #cfd5df; margin-top: 19px; }
+.tl .pair { display: flex; flex-direction: column; gap: 8px; border: 1px dashed #c9cfdc; border-radius: 12px; padding: 8px; }
+.tl .pair .stg { width: 150px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast"></div>
+<script>
+/* =====================================================================
+ * 数据
+ * ===================================================================== */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const J = (arr, fn) => arr.map(fn).join('');
+
+const ME = 'zhangwei';
+const PEOPLE = {
+  zhangwei: { name: '张伟', c: '#6366f1' }, lina: { name: '李娜', c: '#ec4899' }, chenchen: { name: '陈晨', c: '#f59e0b' },
+  wangfang: { name: '王芳', c: '#0ea5e9' }, zhaolei: { name: '赵磊', c: '#10b981' },
+};
+const TEAM = ['lina', 'zhangwei', 'chenchen', 'wangfang', 'zhaolei'];
+const ROLES = { pm: '产品', dev: '开发', qa: '测试' };
+const ASSIGN = { pm: ['lina'], dev: ['zhangwei', 'chenchen'], qa: ['wangfang'] };
+// 模板「需求交付」：需求澄清 → (技术方案 ∥ 测试用例) → 开发实现 → 上线验收
+const FLOW = [
+  { type: 'node', id: 'n1' },
+  { type: 'parallel', tracks: [{ nodes: ['n2'] }, { nodes: ['n3'] }] },
+  { type: 'node', id: 'n4' },
+  { type: 'node', id: 'n5' },
+];
+const NODES = {
+  n1: { name: '需求澄清', exec: 'pm', agent: '需求分析师', exit: ['pm'] },
+  n2: { name: '技术方案', exec: 'dev', agent: '方案设计师', exit: ['dev', 'pm'] },
+  n3: { name: '测试用例', exec: 'qa', agent: '测试设计师', exit: ['qa'] },
+  n4: { name: '开发实现', exec: 'dev', agent: '开发助手', exit: ['dev'] },
+  n5: { name: '上线验收', exec: 'pm', agent: null, exit: ['pm'] },
+};
+const ORDER = ['n1', 'n2', 'n3', 'n4', 'n5'];
+const NO = { n1: 1, n2: 2, n3: 2, n4: 3, n5: 4 };
+const PAR = new Set(['n2', 'n3']);
+const SPACE = ['资料/商户反馈截图.png', '资料/重复入账明细.xlsx', '需求澄清/需求说明.md', '需求澄清/澄清记录.md', '技术方案/技术方案.md', '技术方案/回调时序图.png', '测试用例/测试用例.md'];
+
+const TYPES = {
+  text: { name: '单行文本', icon: 'type', fit: '编号、短标题', set: '最多字数、默认值', val: '文字' },
+  textarea: { name: '多行文本', icon: 'align', fit: '说明、备注', set: '最多字数', val: '文字' },
+  number: { name: '数字', icon: 'hash', fit: '工时、金额、数量', set: '单位、最小 / 最大值、小数位、默认值', val: '数字' },
+  date: { name: '日期', icon: 'calendar', fit: '截止、上线日期', set: '—', val: '2027-01-15' },
+  select: { name: '单选', icon: 'dot', fit: '优先级、来源', set: '选项、默认值', val: '其中一个选项' },
+  multiselect: { name: '多选', icon: 'checks', fit: '影响范围、标签', set: '选项', val: '若干个选项' },
+  boolean: { name: '是/否', icon: 'toggle', fit: '是否涉及某事', set: '默认值', val: '是 / 否（必填时必须明确选一个）' },
+  member: { name: '成员', icon: 'user', fit: '负责人、对接人', set: '单人 / 多人', val: '团队成员' },
+  url: { name: '链接', icon: 'link', fit: '合并请求、工单', set: '—', val: 'http(s) 链接' },
+  file: { name: '文件', icon: 'file', fit: '方案文档、报告', set: '单个 / 多个', val: '流程「文件」里的路径' },
+};
+const TYPING = new Set(['text', 'textarea', 'number', 'url']);
+const TYPE_PROPS = ['max_length', 'unit', 'min', 'max', 'precision', 'options', 'multiple', 'default'];
+function typeDefaults(t) {
+  return ({
+    text: { max_length: 100 }, textarea: { max_length: 2000 },
+    number: { unit: '', min: null, max: null, precision: 0 },
+    select: { options: ['选项 1', '选项 2'] }, multiselect: { options: ['选项 1', '选项 2'] },
+    member: { multiple: false }, file: { multiple: false },
+  })[t] || {};
+}
+let UID = 0;
+const uid = () => 'f' + (++UID).toString(36) + Math.random().toString(36).slice(2, 5);
+function F(o) {
+  return { _id: uid(), help: '', ...typeDefaults(o.type), ...o };
+}
+// 规则：{type, stage, fields}。stage 在原型里用 'start' / 节点 id 表示，JSON 里是 {"stage": "start"} 或 {"stage": "node", "node": …}；fields 存字段的 _id
+const R = (type, stage, fields) => ({ _id: uid(), type, stage, fields });
+function form0() {
+  const fields = [
+    F({ key: 'req_no', label: '需求编号', type: 'text', max_length: 50, help: '需求管理系统里的编号，例如 REQ-2412-031' }),
+    F({ key: 'priority', label: '优先级', type: 'select', options: ['P0 紧急', 'P1 高', 'P2 中', 'P3 低'], default: 'P2 中' }),
+    F({ key: 'owner', label: '产品负责人', type: 'member' }),
+    F({ key: 'source', label: '需求来源', type: 'select', options: ['客户反馈', '内部规划', '线上问题', '合规要求'] }),
+    F({ key: 'due', label: '期望上线', type: 'date' }),
+    F({ key: 'scope', label: '影响范围', type: 'multiselect', options: ['支付', '账务', '风控', '对账', '商户后台'] }),
+    F({ key: 'estimate', label: '预估工时', type: 'number', unit: '人天', min: 0, precision: 1, help: '开发 + 自测，不含联调' }),
+    F({ key: 'db_change', label: '涉及数据库变更', type: 'boolean', help: '涉及的话，上线前要 DBA 审核' }),
+    F({ key: 'design_doc', label: '技术方案文档', type: 'file' }),
+    F({ key: 'tester', label: '测试负责人', type: 'member' }),
+    F({ key: 'mr_url', label: '合并请求', type: 'url', help: '代码仓库里的合并请求链接' }),
+    F({ key: 'note', label: '备注', type: 'textarea' }),
+  ];
+  const ids = (...keys) => keys.map((k) => fields.find((f) => f.key === k)._id);
+  return { fields, rules: [
+    R('required', 'start', ids('req_no', 'priority', 'owner')),
+    R('required', 'n1', ids('due', 'scope')),
+    R('required', 'n2', ids('estimate', 'db_change', 'design_doc')),
+    R('editable', 'n2', ids('estimate', 'db_change', 'design_doc', 'note')),
+    R('required', 'n3', ids('tester')),
+    R('required', 'n4', ids('mr_url')),
+  ] };
+}
+const VALUES0 = {
+  req_no: 'REQ-2412-031', priority: 'P1 高', owner: 'lina', source: '线上问题', due: '2027-01-15', scope: ['支付', '对账'],
+  estimate: null, db_change: null, design_doc: null, tester: null, mr_url: null,
+  note: '商户反馈重复入账 3 笔。先止血（回调加锁），再根治（幂等表）。',
+};
+const EVENTS0 = [
+  { t: '5 小时前', node: 'n3', text: '王芳 开始了「测试用例」' },
+  { t: '5 小时前', node: 'n2', text: '张伟 开始了「技术方案」' },
+  { t: '6 小时前', node: 'n1', text: '李娜 准出通过' },
+  { t: '1 天前', node: 'n1', text: '李娜 提交了第 1 轮（2 个文件）' },
+  { t: '2 天前', node: null, text: '李娜 改了表单：期望上线（空）→ 2027-01-15；影响范围（空）→ 支付、对账', form: true },
+  { t: '3 天前', node: 'n1', text: '李娜 开始了「需求澄清」' },
+  { t: '3 天前', node: null, text: '李娜 发起了流程，填了 4 个表单字段', form: true },
+];
+
+let S;
+function initState() {
+  const draft = form0();
+  S = {
+    page: 'doc', notes: false,
+    // 模板：草稿 + 已发布版本；流程发起时锁定其中一版
+    draft, versions: { 2: clone(draft) }, latest: 2,
+    sel: draft.fields[1]._id, mode: 'preview', pvStage: 'start', selNode: 'n2',
+    issues: null, showIssues: false, saveState: 'saved', publishing: false, pubNote: '',
+    jsonText: '', jsonDirty: false, jsonErrors: [],
+    // 流程 F-1003：用 v2
+    flow: { version: 2, values: clone(VALUES0), brief: clone(VALUES0), round: 1, nodes: { n1: 'passed', n2: 'working', n3: 'working', n4: 'pending', n5: 'pending' }, events: clone(EVENTS0) },
+    editing: false, editBuf: null, editErrs: {},
+    start: { open: true, tpl: 'req', title: '', values: {}, errs: {}, titleErr: '', more: false, made: [] },
+    node: { picked: ['技术方案/技术方案.md', '技术方案/回调时序图.png'], errs: {}, submitErr: '', tried: false, card: 'pending', cardErr: '' },
+  };
+  S.start.values = startDefaults();
+}
+
+/* =====================================================================
+ * 小工具
+ * ===================================================================== */
+const ICONS = {
+  left: '<path d="m15 18-6-6 6-6"/>', plus: '<path d="M5 12h14M12 5v14"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  type: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>', align: '<path d="M4 6h16M4 12h16M4 18h10"/>', hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', dot: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>',
+  checks: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/>', toggle: '<rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  form: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
+  flow: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>', layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+  store: '<path d="M3 9l1-5h16l1 5M4 9v11h16V9M3 9h18"/>', play: '<path d="m6 4 14 8-14 8z"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+const ic = (n, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+const av = (id, s = 20) => { const p = PEOPLE[id]; return p ? `<span class="who"><span class="av" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .48)}px;background:${p.c}">${p.name[0]}</span>${p.name}</span>` : ''; };
+const botAv = (s = 26) => `<span class="av bot" style="width:${s}px;height:${s}px;background:linear-gradient(135deg,#6366f1,#0ea5e9)">${ic('bot', s - 8)}</span>`;
+const bot = (name, s = 18) => `<span class="who"><span class="av bot" style="width:${s}px;height:${s}px;background:linear-gradient(135deg,#6366f1,#0ea5e9)">${ic('bot', s - 6)}</span>${esc(name)}</span>`;
+const nameOf = (id) => PEOPLE[id]?.name ?? id;
+const base = (p) => p.split('/').pop();
+const empty = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+const same = (a, b) => JSON.stringify(empty(a) ? null : a) === JSON.stringify(empty(b) ? null : b);
+
+// 阶段 = 发起 + 每个步骤
+const STAGES = ['start', ...ORDER];
+const stageName = (st) => st === 'start' ? '发起' : NODES[st].name;
+// 规则类型：以后加新的就在这里登记（校验、发起、提交、改表单时各管各的）
+const RULE_TYPES = {
+  required: { name: '必填', cls: 'req',
+    desc: (st) => st === 'start' ? '发起时这些字段要有值；发起后不能清空' : '提交评审前这些字段要有值；提交过之后不能清空（被驳回、打回重做时解除）' },
+  editable: { name: '可改', cls: 'edit',
+    desc: (st) => st === 'start' ? '发起时只能填这些字段' : '这个阶段里只能改这些字段：数字员工在它的节点里、人在步骤页里改时生效' },
+};
+const ruleOf = (form, st, type) => form.rules.find((r) => r.stage === st && r.type === type);
+const isReq = (form, f, st) => !!ruleOf(form, st, 'required')?.fields.includes(f._id);
+const reqAt = (form, st) => form.fields.filter((f) => isReq(form, f, st));
+// 可改：这个阶段没有「可改」规则 = 不限
+const canEdit = (form, f, st) => { const r = ruleOf(form, st, 'editable'); return !r || r.fields.includes(f._id); };
+const editAt = (form, st) => { const r = ruleOf(form, st, 'editable'); return r ? form.fields.filter((f) => r.fields.includes(f._id)) : null; };
+function reqSummary(form, f) {
+  const names = STAGES.filter((st) => isReq(form, f, st)).map(stageName);
+  if (!names.length) return '选填';
+  return names.length <= 2 ? `${names.join('、')}必填` : `${names[0]}等 ${names.length} 处必填`;
+}
+const stepNo = (st, cls = '') => st === 'start' ? `<span class="stepno start">起</span>` : `<span class="stepno ${cls}">${NO[st]}</span>`;
+
+/* 表单值：显示、校验 */
+function display(f, v) {
+  if (empty(v)) return '<span class="faint">未填</span>';
+  switch (f.type) {
+    case 'member': return (Array.isArray(v) ? v : [v]).map((x) => av(x, 20)).join('　');
+    case 'multiselect': return v.map((x) => `<span class="tag" style="margin-right:4px">${esc(x)}</span>`).join('');
+    case 'boolean': return v ? '是' : '否';
+    case 'file': return (Array.isArray(v) ? v : [v]).map((x) => `<a class="fchip">${ic('file', 12)}${esc(x)}</a>`).join('');
+    case 'url': return `<a>${esc(v)}</a>`;
+    case 'number': return `${v}${f.unit ? ' ' + esc(f.unit) : ''}`;
+    case 'textarea': return `<span class="pre">${esc(v)}</span>`;
+    default: return esc(v);
+  }
+}
+function plain(f, v) {
+  if (empty(v)) return '（空）';
+  switch (f.type) {
+    case 'member': return (Array.isArray(v) ? v : [v]).map(nameOf).join('、');
+    case 'multiselect': return v.join('、');
+    case 'boolean': return v ? '是' : '否';
+    case 'file': return (Array.isArray(v) ? v : [v]).map(base).join('、');
+    case 'number': return `${v}${f.unit ? ' ' + f.unit : ''}`;
+    case 'textarea': return v.length > 16 ? v.slice(0, 16) + '…' : v;
+    default: return String(v);
+  }
+}
+function checkValue(f, v) {
+  if (empty(v)) return '';
+  switch (f.type) {
+    case 'number': {
+      if (Number.isNaN(v)) return '请填数字';
+      if (f.min != null && v < f.min) return `不能小于 ${f.min}`;
+      if (f.max != null && v > f.max) return `不能大于 ${f.max}`;
+      const p = f.precision || 0;
+      if (Math.abs(Math.round(v * 10 ** p) - v * 10 ** p) > 1e-9) return p ? `最多 ${p} 位小数` : '只能填整数';
+      return '';
+    }
+    case 'text': case 'textarea': return v.length > f.max_length ? `最多 ${f.max_length} 个字` : '';
+    case 'url': try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) ? '' : '请填 http(s) 链接'; } catch { return '请填完整链接，例如 https://…'; }
+    default: return '';
+  }
+}
+// 必填规则的第二半：提交过（发起后 / 那一步准出评审中、已通过）的必填字段能改不能清空
+const SEALED = new Set(['exit_review', 'passed']);
+function lockStage(form, f) {
+  if (isReq(form, f, 'start')) return '发起';
+  const n = ORDER.find((x) => isReq(form, f, x) && SEALED.has(S.flow.nodes[x]));
+  return n ? NODES[n].name : '';
+}
+function clearErr(form, f, old, v) {
+  if (!empty(v) || empty(old)) return '';
+  const st = lockStage(form, f);
+  return st ? `「${st}」已经提交过，这个字段能改不能清空` : '';
+}
+const flowForm = () => S.versions[S.flow.version];
+const missing = (form, values, nid) => reqAt(form, nid).filter((f) => empty(values[f.key]));
+
+/* 模板表单校验（编排器「检查」/ 发布前） */
+function validateForm(form) {
+  const errors = [], warnings = [];
+  const E = (msg, id) => errors.push({ msg, id });
+  const labels = new Map(), keys = new Map();
+  if (!form.fields.length) warnings.push({ msg: '表单还没有字段：流程页不显示表单，发起时只填标题' });
+  form.fields.forEach((f, i) => {
+    const nm = f.label.trim() ? `「${f.label.trim()}」` : `第 ${i + 1} 个字段`;
+    if (!f.label.trim()) E(`第 ${i + 1} 个字段没有名称`, f._id);
+    else if (f.label.length > 32) E(`${nm}名称超过 32 个字`, f._id);
+    else if (labels.has(f.label.trim())) E(`字段名称${nm}重复`, f._id);
+    else labels.set(f.label.trim(), 1);
+    if (!f.key) E(`${nm}没有标识`, f._id);
+    else if (!/^[a-z][a-z0-9_]{0,31}$/.test(f.key)) E(`${nm}的标识只能用小写字母、数字、下划线，字母开头`, f._id);
+    else if (keys.has(f.key)) E(`标识「${f.key}」重复`, f._id);
+    else keys.set(f.key, 1);
+    if (f.type === 'select' || f.type === 'multiselect') {
+      if (!f.options.length) E(`${nm}还没有选项`, f._id);
+      else if (f.options.some((o) => !o.trim())) E(`${nm}有空选项`, f._id);
+      else if (new Set(f.options).size !== f.options.length) E(`${nm}的选项重复`, f._id);
+      if (f.type === 'select' && !empty(f.default) && !f.options.includes(f.default)) E(`${nm}的默认值不在选项里`, f._id);
+    }
+    if (f.type === 'number') {
+      if (f.min != null && f.max != null && f.min > f.max) E(`${nm}的最小值大于最大值`, f._id);
+      if (!empty(f.default) && checkValue(f, f.default)) E(`${nm}的默认值${checkValue(f, f.default)}`, f._id);
+    }
+  });
+  for (const r of form.rules) {
+    const where = `「${stageName(r.stage)}」的${RULE_TYPES[r.type].name}规则`;
+    if (!r.fields.length) warnings.push({ msg: `${where}还没有字段` });
+    if (r.type === 'required' && r.stage === 'start')
+      for (const f of form.fields) if (r.fields.includes(f._id) && f.type === 'file') E(`「${f.label}」是文件字段，不能发起时必填（那时流程里还没有文件）`, f._id);
+    if (r.type === 'required')
+      for (const f of form.fields) if (r.fields.includes(f._id) && !canEdit(form, f, r.stage)) warnings.push({ msg: `「${stageName(r.stage)}」必填「${f.label}」，但这个阶段不能改它：只能在前面的阶段填好` });
+  }
+  return { errors, warnings };
+}
+
+/* 表单定义 ↔ JSON */
+function serialize(f) {
+  const o = { key: f.key, label: f.label, type: f.type };
+  if (f.help) o.help = f.help;
+  if (f.type === 'text' || f.type === 'textarea') o.max_length = f.max_length;
+  if (f.type === 'number') { if (f.unit) o.unit = f.unit; if (f.min != null) o.min = f.min; if (f.max != null) o.max = f.max; o.precision = f.precision || 0; }
+  if (f.type === 'select' || f.type === 'multiselect') o.options = [...f.options];
+  if (f.type === 'member' || f.type === 'file') o.multiple = !!f.multiple;
+  if (!empty(f.default)) o.default = f.default;
+  return o;
+}
+function serializeRule(form, r) {
+  const o = { type: r.type, stage: r.stage === 'start' ? 'start' : 'node' };
+  if (r.stage !== 'start') o.node = r.stage;
+  o.fields = r.fields.map((id) => form.fields.find((f) => f._id === id)?.key).filter(Boolean);
+  return o;
+}
+function toJSON(form) {
+  return JSON.stringify({ fields: form.fields.map(serialize), rules: form.rules.map((r) => serializeRule(form, r)) }, null, 2)
+    .replace(/\[\s+([^\[\]{}]*?)\s+\]/g, (m, inner) => `[${inner.split(/,\s*\n\s*/).join(', ')}]`)
+    .replace(/\{\s+("type"[^{}]*?)\s+\}/g, (m, inner) => `{ ${inner.split(/,\s*\n\s*/).join(', ')} }`);
+}
+function fromJSON(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch (e) { return { errors: [`不是合法的 JSON：${e.message}`] }; }
+  if (!raw || !Array.isArray(raw.fields)) return { errors: ['最外层要是 { "fields": [ … ], "rules": [ … ] }'] };
+  const errors = [];
+  const fields = raw.fields.map((r, i) => {
+    if (!r || typeof r !== 'object') { errors.push(`第 ${i + 1} 个字段不是对象`); return null; }
+    if (!TYPES[r.type]) { errors.push(`第 ${i + 1} 个字段的类型「${r.type ?? ''}」不认识，可用：${Object.keys(TYPES).join('、')}`); return null; }
+    const f = F({ type: r.type, key: String(r.key ?? ''), label: String(r.label ?? ''), help: String(r.help ?? '') });
+    for (const k of TYPE_PROPS) if (k in r && (k in typeDefaults(r.type) || k === 'default')) f[k] = r[k];
+    const old = S.draft.fields.find((x) => x.key === f.key);
+    if (old) f._id = old._id;
+    return f;
+  });
+  const rules = [];
+  (raw.rules || []).forEach((r, i) => {
+    const n = `第 ${i + 1} 条规则`;
+    if (!r || !RULE_TYPES[r.type]) { errors.push(`${n}的类型「${r?.type ?? ''}」不认识，现在支持：${Object.keys(RULE_TYPES).join('、')}`); return; }
+    let st = null;
+    if (r.stage === 'start') st = 'start';
+    else if (r.stage === 'node' && NODES[r.node]) st = r.node;
+    if (!st) { errors.push(`${n}的阶段不对：stage 写 "start"，或者写 "node" 再加上存在的 node`); return; }
+    if (rules.some((x) => x.type === r.type && x.stage === st)) { errors.push(`${n}重复：同一阶段同一类型的规则只能有一条`); return; }
+    const ids = [];
+    for (const k of r.fields || []) { const f = fields.find((x) => x && x.key === k); if (f) ids.push(f._id); else errors.push(`${n}里的字段「${k}」不在 fields 里`); }
+    rules.push(R(r.type, st, ids));
+  });
+  return errors.length ? { errors } : { form: { fields, rules } };
+}
+
+/* =====================================================================
+ * 渲染
+ * ===================================================================== */
+const PAGES = [
+  ['doc', '方案'], ['tpl-form', '模板 · 表单'],
+  ['start', '发起流程'], ['flow', '流程概览'], ['node', '步骤 · 交付'],
+];
+function render() {
+  const keep = {};
+  document.querySelectorAll('[data-keep]').forEach((el) => { keep[el.dataset.keep] = el.scrollTop; });
+  const fk = focusKey(document.activeElement);
+  const sel = document.activeElement && 'selectionStart' in document.activeElement ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+
+  $('#root').innerHTML = protoBar() + (S.page === 'doc' ? `<div style="height:calc(100vh - var(--proto-h));overflow:auto" data-keep="doc">${docPage()}</div>` : appShell()) + (S.notes && S.page !== 'doc' ? notesDrawer() : '');
+
+  document.querySelectorAll('[data-keep]').forEach((el) => { if (keep[el.dataset.keep] != null) el.scrollTop = keep[el.dataset.keep]; });
+  if (fk) {
+    const el = document.querySelector(fk);
+    if (el) { el.focus(); if (sel && el.setSelectionRange && TYPING_INPUT(el)) try { el.setSelectionRange(sel[0], sel[1]); } catch {} }
+  }
+}
+const TYPING_INPUT = (el) => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'url', ''].includes(el.type));
+function focusKey(el) {
+  if (!el || el === document.body || !el.dataset) return null;
+  const d = el.dataset;
+  for (const k of ['fv', 'fe', 'bind', 'chg']) {
+    if (d[k] == null) continue;
+    let s = `[data-${k}="${CSS.escape(d[k])}"]`;
+    for (const a of ['key', 'opt', 'i', 'id', 'st']) if (d[a] != null) s += `[data-${a}="${CSS.escape(d[a])}"]`;
+    return s;
+  }
+  return null;
+}
+function toast(text, kind = 'ok') {
+  const icon = kind === 'ok' ? `<span class="ok-text">${ic('check', 15)}</span>` : `<span class="danger-text">${ic('alert', 15)}</span>`;
+  $('#toast').innerHTML = `<div class="t">${icon}${esc(text)}</div>`;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { $('#toast').innerHTML = ''; }, 2600);
+}
+
+function protoBar() {
+  return `<div class="proto"><b>流程表单 · 功能原型</b>
+    ${J(PAGES, ([p, n], i) => `<button class="${S.page === p ? 'on' : ''}" data-act="go" data-page="${p}"><span class="pn">${i}</span>${n}</button>`)}
+    <span class="sp"></span>
+    ${S.page !== 'doc' ? `<button class="${S.notes ? 'on' : ''}" data-act="notes">${'本页说明'}</button><span class="sep"></span>` : ''}
+    <button data-act="reset" title="把原型数据恢复到初始">重置数据</button>
+  </div>`;
+}
+
+function appShell() {
+  const team = S.page.startsWith('tpl');
+  const plat = (n, icon, on) => `<span class="platform ${on ? 'on' : ''}">${ic(icon, 15)}${n}</span>`;
+  const top = `<header class="top">
+    <span class="brand"><span class="logo">${ic('flow', 15)}</span>AI TeamFlow</span>
+    <nav class="platforms">${plat('项目', 'layers', !team)}${plat('团队', 'users', team)}${plat('流程市场', 'store', false)}</nav>
+    <span class="sp"></span>${av(ME, 26)}</header>`;
+  let body;
+  if (team) body = `<div class="body"><main class="main" style="overflow:hidden">${S.page === 'tpl-form' ? formEditor() : stepsEditor()}</main></div>`;
+  else body = `<div class="body">${projectSider()}<main class="main" data-keep="main">${S.page === 'start' ? startPage() : S.page === 'flow' ? flowPage() : nodePage()}</main></div>`;
+  return `<div class="app">${top}${body}</div>${S.publishing ? publishModal() : ''}${S.page === 'start' && S.start.open ? startModal() : ''}`;
+}
+function projectSider() {
+  const onFlows = true;
+  return `<aside class="sider">
+    <div class="menu ${onFlows ? 'on' : ''}">${ic('flow', 15)}流程</div>
+    <div class="menu">${ic('settings', 15)}配置</div>
+    <div class="cap">我的项目</div>
+    <div class="menu on" style="background:var(--bg-2);color:var(--fg)">${ic('layers', 14)}支付中台</div>
+    <div class="menu">${ic('layers', 14)}商户后台</div>
+    <div class="menu">${ic('layers', 14)}风控规则</div>
+  </aside>`;
+}
+
+/* ---------------- 编排器公共顶栏 ---------------- */
+function saveStatus() {
+  return `<span id="savest" class="xs faint">${{ saved: '已自动保存', dirty: '有修改，马上保存…', saving: '保存中…' }[S.saveState]}</span>`;
+}
+function edTop(tab) {
+  const iss = S.issues ? S.issues.errors.length + S.issues.warnings.length : 0;
+  return `<div class="edtop" style="position:relative">
+    <a class="row muted" title="返回">${ic('left', 16)}</a>
+    <b>需求交付</b><span class="tag">草稿 · 基于 v${S.latest}</span>${saveStatus()}
+    <div class="mid"><div class="seg">
+      <button class="${tab === 'steps' ? 'on' : ''}" data-act="go" data-page="tpl-steps">${ic('flow', 13)}步骤（5）</button>
+      <button class="${tab === 'form' ? 'on' : ''}" data-act="go" data-page="tpl-form">${ic('form', 13)}表单（${S.draft.fields.length}）</button>
+    </div></div>
+    <span class="sp"></span>
+    <button class="btn sm">${ic('users', 13)}角色（3）</button>
+    <button class="btn sm" data-act="check">检查${S.showIssues && iss ? `（${iss}）` : ''}</button>
+    <button class="btn sm primary" data-act="publish">发布 v${S.latest + 1}</button>
+  </div>`;
+}
+function issuesHTML(filter) {
+  if (!S.showIssues || !S.issues) return '';
+  const errs = S.issues.errors.filter(filter || (() => true)), warns = S.issues.warnings;
+  if (!errs.length && !warns.length) return `<div class="banner info" style="margin-bottom:14px">${ic('check', 14)}<div class="sm">没有问题，可以发布</div></div>`;
+  return `<div class="col" style="gap:6px;margin-bottom:14px">
+    ${J(errs, (e) => `<div class="banner danger issue" data-act="sel" data-id="${e.id || ''}">${ic('alert', 14)}<div class="sm">${esc(e.msg)}</div></div>`)}
+    ${J(warns, (w) => `<div class="banner warn">${ic('warn', 14)}<div class="sm">${esc(w.msg)}</div></div>`)}
+  </div>`;
+}
+function markDirty() {
+  S.saveState = 'dirty';
+  if (!S.jsonDirty) S.jsonText = toJSON(S.draft);
+  const el = $('#savest'); if (el) el.outerHTML = saveStatus();
+  clearTimeout(markDirty.t);
+  markDirty.t = setTimeout(() => {
+    S.saveState = 'saving'; const a = $('#savest'); if (a) a.outerHTML = saveStatus();
+    setTimeout(() => {
+      S.saveState = 'saved';
+      if (S.showIssues) { S.issues = validateForm(S.draft); render(); return; }
+      const b = $('#savest'); if (b) b.outerHTML = saveStatus();
+    }, 350);
+  }, 900);
+}
+
+/* ---------------- ① 模板 · 表单 ---------------- */
+function formEditor() {
+  return `<div class="edwrap">${edTop('form')}
+    <div class="fe">
+      <div class="fe-left" id="ed-left" data-keep="left">${leftHTML()}</div>
+      <div class="fe-center" id="ed-center" data-keep="center">${centerHTML()}</div>
+      <div class="inspector" id="ed-insp" data-keep="insp">${inspectorHTML()}</div>
+    </div></div>`;
+}
+function leftHTML() {
+  const bad = new Set(S.showIssues && S.issues ? S.issues.errors.map((e) => e.id) : []);
+  const fs = S.draft.fields;
+  return `<div class="fe-lh"><b>字段</b><span class="xs faint">${fs.length} 个 · 从上到下即表单顺序</span></div>
+    ${J(fs, (f, i) => `<div class="fi ${S.sel === f._id ? 'on' : ''} ${bad.has(f._id) ? 'bad' : ''}" data-act="sel" data-id="${f._id}">
+      <span class="ty">${ic(TYPES[f.type].icon, 14)}</span>
+      <div class="grow"><div class="ellipsis sm" style="font-weight:600">${esc(f.label) || '<span class="faint">（没有名称）</span>'}</div>
+        <div class="xs faint ellipsis">${TYPES[f.type].name} · ${reqSummary(S.draft, f)}</div></div>
+      <span class="mv"><button class="ib" title="上移" data-act="mv" data-id="${f._id}" data-d="-1" ${i === 0 ? 'disabled' : ''}>${ic('up', 14)}</button><button class="ib" title="下移" data-act="mv" data-id="${f._id}" data-d="1" ${i === fs.length - 1 ? 'disabled' : ''}>${ic('down', 14)}</button></span>
+    </div>`)}
+    ${fs.length ? '' : '<div class="sm muted" style="padding:6px 18px">还没有字段，从下面选一种类型加进来</div>'}
+    <div class="fe-lh" style="margin-top:10px;border-top:1px solid var(--tf-line-soft);padding-top:14px"><b class="sm">添加字段</b><span class="xs faint">加在选中字段下面</span></div>
+    <div class="palette">${J(Object.entries(TYPES), ([t, v]) => `<button data-act="add" data-type="${t}" title="${v.fit}">${ic(v.icon, 14)}${v.name}</button>`)}</div>`;
+}
+function centerHTML() {
+  const mb = (m, n, icon) => `<button class="${S.mode === m ? 'on' : ''}" data-act="mode" data-m="${m}">${ic(icon, 13)}${n}</button>`;
+  const top = `<div class="fe-ctop"><div class="seg">${mb('preview', '预览', 'eye')}${mb('rules', `规则（${S.draft.rules.length}）`, 'shield')}${mb('json', 'JSON', 'code')}</div>
+    ${S.mode === 'preview' ? `<span class="sp"></span><span class="sm muted">按这一步看必填：</span><select class="inp sm" style="width:170px" data-bind="pvStage">${J(STAGES, (st) => `<option value="${st}" ${S.pvStage === st ? 'selected' : ''}>${st === 'start' ? '发起流程时' : `${NO[st]}. ${NODES[st].name}`}</option>`)}</select>` : ''}
+    ${S.mode === 'rules' ? `<span class="sm muted">按阶段配；存在表单 JSON 的 rules 里</span>` : ''}
+  </div>`;
+  if (S.mode === 'rules') return top + rulesHTML();
+  if (S.mode === 'json') return top + jsonHTML();
+  return top + previewHTML();
+}
+function previewHTML() {
+  const form = S.draft, fs = form.fields, st = S.pvStage;
+  const nReq = reqAt(form, st).length, ed = editAt(form, st);
+  return `<div class="pv">
+    <div class="pv-h"><b>流程表单</b><span class="xs faint">· ${st === 'start' ? '发起流程时' : `「${NODES[st].name}」进行中`}：要填 ${nReq} 项（标 <span class="danger-text">*</span>）${ed ? `，只能改 ${ed.length} 项（其余变灰）` : '，字段都能改'}</span></div>
+    ${fs.length ? J(fs, (f) => `<div class="pf ${S.sel === f._id ? 'on' : ''} ${canEdit(form, f, st) ? '' : 'ro'}" data-act="sel" data-id="${f._id}">
+      <div class="flabel">${isReq(form, f, st) ? '<span class="star">*</span>' : ''}${esc(f.label) || '<span class="faint">（没有名称）</span>'}${canEdit(form, f, st) ? '' : '<span class="tag">这一步不能改</span>'}</div>
+      ${control(f, f.default ?? null, 'pv', true)}
+      ${f.help ? `<div class="fhelp">${esc(f.help)}</div>` : ''}
+    </div>`) : '<div class="sm muted" style="padding:30px 0;text-align:center">表单是空的：流程页不显示表单，发起时只填标题</div>'}
+  </div>`;
+}
+function rulesHTML() {
+  return `<div class="rulesv">
+    <div class="banner info" style="margin-bottom:12px">${ic('shield', 14)}<div class="sm">规则按阶段配，人和数字员工改表单都按它查。现在有两种：<span class="rk req">必填</span>提交时校验；<span class="rk edit">可改</span>限定这个阶段能改哪些字段。以后加新的规则类型（例如条件必填、格式校验），在这里多一种可选。</div></div>
+    ${J(STAGES, (st) => stageRules(st))}
+  </div>`;
+}
+function stageRules(st) {
+  const form = S.draft, rules = form.rules.filter((r) => r.stage === st);
+  const free = Object.keys(RULE_TYPES).filter((t) => !rules.some((r) => r.type === t));
+  return `<div class="card stagecard">
+    <div class="sh">${stepNo(st)}<b>${esc(stageName(st))}</b>${PAR.has(st) ? '<span class="xs faint">同时进行</span>' : ''}<span class="rtag exec">${st === 'start' ? '发起人' : ROLES[NODES[st].exec]}</span><span class="sp"></span>
+      ${free.length ? `<select class="inp sm" style="width:130px" data-chg="addRule" data-st="${st}"><option value="">+ 添加规则</option>${J(free, (t) => `<option value="${t}">${RULE_TYPES[t].name}</option>`)}</select>` : ''}</div>
+    ${rules.length ? J(rules, ruleRow) : '<div class="sm faint" style="padding:2px 0 4px">没有规则：这个阶段不查表单，字段都能改</div>'}
+  </div>`;
+}
+function ruleRow(r) {
+  const form = S.draft, t = RULE_TYPES[r.type];
+  const fs = form.fields.filter((f) => r.fields.includes(f._id));
+  const others = form.fields.filter((f) => !r.fields.includes(f._id) && !(r.type === 'required' && r.stage === 'start' && f.type === 'file'));
+  return `<div class="rule">
+    <div class="row"><span class="rk ${t.cls}">${t.name}</span><span class="xs muted grow">${t.desc(r.stage)}</span>
+      <button class="ib" title="删除这条规则" data-act="delRule" data-id="${r._id}">${ic('trash', 13)}</button></div>
+    <div class="row" style="flex-wrap:wrap;gap:0;margin-top:2px">${fs.length ? J(fs, (f) => `<span class="inchip">${ic(TYPES[f.type].icon, 12)}${esc(f.label)}<a data-act="ruleDelField" data-id="${r._id}" data-f="${f._id}" title="去掉">${ic('x', 11)}</a></span>`) : '<span class="xs warn-text" style="margin:4px 8px 0 0">还没有字段</span>'}
+      ${others.length ? `<select class="inp sm" style="width:140px;margin-top:4px" data-chg="ruleAddField" data-id="${r._id}"><option value="">+ 加字段</option>${J(others, (f) => `<option value="${f._id}">${esc(f.label)}</option>`)}</select>` : ''}</div>
+  </div>`;
+}
+function jsonHTML() {
+  return `<div class="jsonbox">
+    <div class="row" style="margin-bottom:10px"><span class="sm muted">表单定义 = 模板结构里的 <code class="mono">form</code>。整段复制粘贴到别的模板，就能复用一份表单。</span><span class="sp"></span>
+      <button class="btn sm" data-act="jsonCopy">${ic('copy', 13)}复制</button>
+      <button class="btn sm" data-act="jsonReset" ${S.jsonDirty ? '' : 'disabled'}>撤销修改</button>
+      <button class="btn sm primary" data-act="jsonApply" ${S.jsonDirty ? '' : 'disabled'}>应用</button></div>
+    ${S.jsonErrors.length ? `<div class="banner danger" style="margin-bottom:10px">${ic('alert', 14)}<div class="sm">${S.jsonErrors.map(esc).join('<br>')}</div></div>` : ''}
+    <textarea class="inp json" data-bind="json" spellcheck="false">${esc(S.jsonText)}</textarea>
+    <div class="xs muted" style="margin-top:8px">步骤 id：${ORDER.map((n) => `<code class="mono">${n}</code> ${NODES[n].name}`).join(' · ')}。字段类型：${Object.keys(TYPES).map((t) => `<code class="mono">${t}</code>`).join(' ')}</div>
+  </div>`;
+}
+function inspectorHTML() {
+  let h = issuesHTML();
+  const f = S.draft.fields.find((x) => x._id === S.sel);
+  if (!f) return h + '<div class="sm muted">点左边的字段来编辑；用左下角的按钮加字段</div>';
+  const fld = (label, body, help) => `<div class="fld"><label class="label">${label}</label>${body}${help ? `<div class="help">${help}</div>` : ''}</div>`;
+  h += `<div class="row" style="margin-bottom:14px"><span class="ty">${ic(TYPES[f.type].icon, 15)}</span><b>${TYPES[f.type].name}</b><span class="sp"></span>
+      <button class="btn sm text danger" data-act="del" data-id="${f._id}">${ic('trash', 13)}删除字段</button></div>`;
+  h += fld('名称', `<input class="inp" data-fe="label" value="${esc(f.label)}" maxlength="32" placeholder="例如：优先级">`);
+  h += fld('标识', `<input class="inp mono" data-fe="key" value="${esc(f.key)}" maxlength="32">`, '表单值按标识存，接口、数字员工按它取字段。小写字母开头，可用数字、下划线');
+  h += fld('类型', `<select class="inp" data-fe="type">${J(Object.entries(TYPES), ([t, v]) => `<option value="${t}" ${t === f.type ? 'selected' : ''}>${v.name}</option>`)}</select>`, '换类型会清掉选项、单位这类专有设置');
+  h += fld('填写说明', `<input class="inp" data-fe="help" value="${esc(f.help)}" placeholder="显示在输入框下面（可选）">`);
+  h += typeProps(f, fld);
+  h += `<div class="divider"></div>${ruleSummary(f)}`;
+  return h;
+}
+function typeProps(f, fld) {
+  const num = (k, v, ph) => `<input class="inp" type="number" data-fe="${k}" value="${v ?? ''}" placeholder="${ph || '不限'}">`;
+  switch (f.type) {
+    case 'text': return fld('最多字数', num('max_length', f.max_length)) + fld('默认值', `<input class="inp" data-fe="default" value="${esc(f.default ?? '')}" placeholder="不预填">`);
+    case 'textarea': return fld('最多字数', num('max_length', f.max_length));
+    case 'number': return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
+        ${fld('单位', `<input class="inp" data-fe="unit" value="${esc(f.unit)}" placeholder="如 人天、元">`)}
+        ${fld('小数位', `<select class="inp" data-fe="precision">${J([0, 1, 2], (p) => `<option value="${p}" ${p === (f.precision || 0) ? 'selected' : ''}>${p ? p + ' 位' : '整数'}</option>`)}</select>`)}
+        ${fld('最小值', num('min', f.min))}${fld('最大值', num('max', f.max))}
+      </div>${fld('默认值', num('default', f.default, '不预填'))}`;
+    case 'select': case 'multiselect': return fld('选项', `${J(f.options, (o, i) => `<div class="optrow"><input class="inp sm" data-fe="opt" data-i="${i}" value="${esc(o)}">
+        <button class="ib" data-act="optMv" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''}>${ic('up', 13)}</button>
+        <button class="ib" data-act="optDel" data-i="${i}" title="删除">${ic('x', 13)}</button></div>`)}
+        <a class="sm" data-act="optAdd">${'+ 添加选项'}</a>`, '选项只存文字；改了文字，已经在跑的流程不受影响（它们用发起时的版本）')
+      + (f.type === 'select' ? fld('默认值', `<select class="inp" data-fe="default"><option value="">不预选</option>${J(f.options, (o) => `<option ${o === f.default ? 'selected' : ''}>${esc(o)}</option>`)}</select>`) : '');
+    case 'boolean': return fld('默认值', `<select class="inp" data-fe="default"><option value="" ${f.default == null ? 'selected' : ''}>不预选（必填时必须明确选）</option><option value="true" ${f.default === true ? 'selected' : ''}>是</option><option value="false" ${f.default === false ? 'selected' : ''}>否</option></select>`);
+    case 'member': return fld('可选', `<label class="row sm"><input type="checkbox" data-fe="multiple" ${f.multiple ? 'checked' : ''}>可以选多个人</label>`, '候选人是这个团队的成员');
+    case 'file': return fld('可选', `<label class="row sm"><input type="checkbox" data-fe="multiple" ${f.multiple ? 'checked' : ''}>可以选多个文件</label>`, '从这条流程的「文件」里选，值是文件路径');
+    default: return '';
+  }
+}
+function ruleSummary(f) {
+  const form = S.draft, used = form.rules.filter((r) => r.fields.includes(f._id));
+  return `<label class="label">${ic('shield', 14)}规则里用到</label>
+    ${used.length ? `<div>${J(used, (r) => `<span class="inchip"><span class="rk ${RULE_TYPES[r.type].cls}">${RULE_TYPES[r.type].name}</span>${esc(stageName(r.stage))}</span>`)}</div>` : '<div class="sm muted">没有规则用到它：哪一步都不必填，什么时候都能改</div>'}
+    <div class="help">必填、可改都在<a data-act="mode" data-m="rules">「规则」</a>里按阶段配。${f.type === 'file' ? '<br>文件字段不能发起时必填：那时流程里还没有文件。' : ''}</div>`;
+}
+
+/* ---------------- ② 模板 · 步骤 ---------------- */
+function stepsEditor() {
+  const node = (id) => {
+    const n = NODES[id];
+    return `<div class="fnode ${S.selNode === id ? 'on' : ''}" data-act="selNode" data-id="${id}">
+      <div class="nm">${stepNo(id)}${esc(n.name)}</div>
+      <div class="whoexec">${ic('bot', 13)}${ROLES[n.exec]}${n.agent ? ' · ' + n.agent : ''}</div>
+      <div class="rv"><span class="rtag exit">准出 ${n.exit.map((r) => ROLES[r]).join('、')}</span></div></div>`;
+  };
+  const flow = FLOW.map((st) => st.type === 'node' ? node(st.id) : `<div class="par"><span class="plabel">同时进行</span>${J(st.tracks, (t) => `<div class="row">${J(t.nodes, node)}</div>`)}</div>`).join('<div class="arrow"></div>');
+  return `<div class="edwrap">${edTop('steps')}
+    <div class="editor">
+      <div class="canvas" data-keep="canvas"><div class="flow">${flow}</div>
+        <div class="row" style="position:absolute;left:18px;bottom:14px"><button class="btn">${ic('plus', 13)}添加步骤</button><button class="btn">${ic('layers', 13)}添加同时进行的步骤</button></div></div>
+      <div class="inspector" data-keep="insp2">${nodeInspector()}</div>
+    </div></div>`;
+}
+function nodeInspector() {
+  const st = S.selNode, n = NODES[st];
+  return `<div class="row" style="margin-bottom:12px">${stepNo(st)}<b>${esc(n.name)}</b>${PAR.has(st) ? '<span class="tag">同时进行</span>' : ''}</div>
+    <dl class="kvs" style="margin:0 0 16px"><dt>执行角色</dt><dd><span class="rtag exec">${ROLES[n.exec]}</span>${n.agent ? ' · ' + bot(n.agent, 16) : ''}</dd>
+    <dt>工作说明</dt><dd class="sm muted">读上游交付，写出${esc(n.name)}文档……</dd>
+    <dt>准入评审</dt><dd>${st === 'n1' ? '<span class="faint">第一步不设</span>' : '<span class="faint">没配：上游准出后直接开始</span>'}</dd>
+    <dt>准出评审</dt><dd><span class="rtag exit">${n.exit.map((r) => ROLES[r]).join('、')}</span> 任一人同意</dd></dl>
+    <div class="banner info">${ic('shield', 14)}<div class="sm">这一步要填、能改哪些表单字段，在<a data-act="go" data-page="tpl-form">「表单」页签的「规则」</a>里配，步骤这里不配。</div></div>`;
+}
+function publishModal() {
+  const errs = S.issues?.errors || [], warns = S.issues?.warnings || [];
+  return `<div class="mask"><div class="modal" style="width:520px">
+    <div class="mh">发布 v${S.latest + 1}</div>
+    <div class="mb">${errs.length ? `<div class="banner danger">${ic('alert', 15)}<div>还有 ${errs.length} 个问题没解决，解决后才能发布（看右侧列表）</div></div>` : `
+      ${warns.length ? `<div class="banner warn" style="margin-bottom:10px">${ic('warn', 15)}<div>有 ${warns.length} 条提醒，不挡发布</div></div>` : ''}
+      <div class="sm muted" style="margin-bottom:10px">发布后，项目里之后发起的流程用 v${S.latest + 1}（步骤和表单一起）；已经在跑的流程不受影响，继续用发起时的版本。</div>
+      <input class="inp" data-bind="pubNote" value="${esc(S.pubNote)}" placeholder="这一版改了什么（可选）">`}</div>
+    <div class="mf"><button class="btn" data-act="closePub">取消</button><button class="btn primary" data-act="doPublish" ${errs.length ? 'disabled' : ''}>发布</button></div>
+  </div></div>`;
+}
+
+/* ---------------- 字段控件（预览 / 发起 / 流程编辑 / 步骤页共用） ---------------- */
+function control(f, v, ctx, dis) {
+  const a = `data-fv="${ctx}" data-key="${esc(f.key)}" ${dis ? 'disabled' : ''}`;
+  const choice = (type, name, items, isOn) => `<div class="opts">${J(items, ([val, label]) => `<label class="opt"><input type="${type}" ${name ? `name="${name}"` : ''} ${a} data-opt="${esc(val)}" ${isOn(val) ? 'checked' : ''}>${label}</label>`)}</div>`;
+  switch (f.type) {
+    case 'text': return `<input class="inp" ${a} value="${esc(v ?? '')}" maxlength="${f.max_length || 100}" placeholder="${dis ? '' : '请填写'}">`;
+    case 'textarea': return `<textarea class="inp" rows="3" ${a} maxlength="${f.max_length || 2000}" placeholder="${dis ? '' : '请填写'}">${esc(v ?? '')}</textarea>`;
+    case 'number': return `<div class="row" style="gap:8px"><input class="inp" type="number" style="width:170px" ${a} value="${v ?? ''}" ${f.min != null ? `min="${f.min}"` : ''} ${f.max != null ? `max="${f.max}"` : ''} step="${f.precision ? 10 ** -f.precision : 1}">${f.unit ? `<span class="sm muted">${esc(f.unit)}</span>` : ''}</div>`;
+    case 'date': return `<input class="inp" type="date" style="width:180px" ${a} value="${esc(v ?? '')}">`;
+    case 'select': return `<select class="inp" ${a}><option value="">请选择</option>${J(f.options, (o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`)}</select>`;
+    case 'multiselect': return choice('checkbox', '', f.options.map((o) => [o, esc(o)]), (o) => (v || []).includes(o));
+    case 'boolean': return choice('radio', `${ctx}-${f.key}`, [['true', '是'], ['false', '否']], (k) => v != null && String(v) === k);
+    case 'member': return f.multiple
+      ? choice('checkbox', '', TEAM.map((id) => [id, av(id, 18)]), (id) => (v || []).includes(id))
+      : `<select class="inp" style="width:220px" ${a}><option value="">选一个人</option>${J(TEAM, (id) => `<option value="${id}" ${id === v ? 'selected' : ''}>${nameOf(id)}</option>`)}</select>`;
+    case 'url': return `<input class="inp" type="url" ${a} value="${esc(v ?? '')}" placeholder="https://">`;
+    case 'file':
+      if (ctx === 'pv') return `<div class="inp row" style="color:var(--fg-4)">${ic('folder', 14)}从流程「文件」里选${f.multiple ? '（可多个）' : ''}</div>`;
+      return f.multiple
+        ? `<div class="col" style="gap:4px">${J(SPACE, (p) => `<label class="pickrow" style="margin:0"><input type="checkbox" ${a} data-opt="${esc(p)}" ${(v || []).includes(p) ? 'checked' : ''}>${ic('file', 13)}${esc(p)}</label>`)}</div>`
+        : `<select class="inp" ${a}><option value="">从流程「文件」里选</option>${J(SPACE, (p) => `<option ${p === v ? 'selected' : ''}>${esc(p)}</option>`)}</select>`;
+  }
+  return '';
+}
+function readValue(f, el) {
+  const multi = f.type === 'multiselect' || ((f.type === 'member' || f.type === 'file') && f.multiple);
+  if (multi) return [...document.querySelectorAll(`[data-fv="${el.dataset.fv}"][data-key="${CSS.escape(f.key)}"]:checked`)].map((x) => x.dataset.opt);
+  if (f.type === 'boolean') return el.dataset.opt === 'true';
+  if (f.type === 'number') return el.value === '' ? null : Number(el.value);
+  return el.value === '' ? null : el.value;
+}
+function fieldBlock(f, v, ctx, err, star) {
+  return `<div class="ffield ${err ? 'err' : ''}"><div class="flabel">${star ? '<span class="star">*</span>' : ''}${esc(f.label)}</div>
+    ${control(f, v, ctx)}${err ? `<div class="ferr">${esc(err)}</div>` : f.help ? `<div class="fhelp">${esc(f.help)}</div>` : ''}</div>`;
+}
+
+/* ---------------- ③ 发起流程 ---------------- */
+const TPLS = { req: { name: '需求交付', mini: '需求澄清 → 技术方案 ∥ 测试用例 → 开发实现 → 上线验收' }, bug: { name: '缺陷修复', mini: '定位 → 修复 → 回归', version: 1 } };
+function startForm() { return S.start.tpl === 'req' ? S.versions[S.latest] : { fields: [], rules: [] }; }
+function startDefaults() {
+  const out = {};
+  for (const f of startForm().fields) if (!empty(f.default)) out[f.key] = clone(f.default);
+  return out;
+}
+function startPage() {
+  const rows = [
+    ...S.start.made.map((m) => ({ ...m, isNew: true })),
+    { no: 'F-1003', title: '支付回调幂等改造', tpl: '需求交付 v2', step: '技术方案、测试用例', st: ['run', '进行中'], at: '5 小时前' },
+    { no: 'F-1002', title: '对账差异自动修复', tpl: '需求交付 v2', step: '开发实现', st: ['run', '进行中'], at: '1 天前' },
+    { no: 'F-1001', title: '退款接口限流', tpl: '需求交付 v1', step: '—', st: ['ok', '已完成'], at: '9 天前' },
+  ];
+  return `<div class="tf-page">
+    <div class="tf-crumb">项目 / 支付中台</div>
+    <div class="tf-head"><div class="grow"><h1>流程</h1><div class="sub">绑定了 2 个流程模板 · 4 个成员 · 3 个数字员工</div></div>
+      <button class="btn primary" data-act="openStart">${ic('plus', 14)}发起流程</button></div>
+    <div class="card"><table class="tbl"><thead><tr><th>编号</th><th>标题</th><th>模板</th><th>现在在</th><th>状态</th><th>更新</th></tr></thead>
+      <tbody>${J(rows, (r) => `<tr class="${r.isNew ? 'new' : ''}"><td class="mono">${r.no}</td><td><b>${esc(r.title)}</b></td><td class="sm muted">${r.tpl}</td><td class="sm">${r.step}</td><td><span class="st ${r.st[0]}">${r.st[1]}</span></td><td class="xs faint">${r.at}</td></tr>`)}</tbody></table></div>
+  </div>`;
+}
+function startModal() {
+  const form = startForm();
+  const req = reqAt(form, 'start');
+  const rest = form.fields.filter((f) => !isReq(form, f, 'start') && f.type !== 'file' && canEdit(form, f, 'start'));
+  const files = form.fields.filter((f) => f.type === 'file');
+  const card = (id) => {
+    const t = TPLS[id], on = S.start.tpl === id;
+    return `<div class="radio-card ${on ? 'on' : ''}" data-act="pickTpl" data-id="${id}"><input type="radio" ${on ? 'checked' : ''} style="margin-top:3px">
+      <div class="grow"><div class="row"><b class="sm">${t.name}</b><span class="xs faint">v${id === 'req' ? S.latest : t.version}</span>${id === 'req' ? `<span class="rtag form">${ic('form', 11)}表单 ${S.versions[S.latest].fields.length} 项</span>` : '<span class="rtag">没有表单</span>'}</div>
+      <div class="xs muted" style="margin-top:4px">${t.mini}</div></div></div>`;
+  };
+  return `<div class="mask"><div class="modal">
+    <div class="mh">发起流程 · 支付中台<span class="sp"></span><button class="ib" data-act="closeStart">${ic('x', 16)}</button></div>
+    <div class="mb">
+      <div class="mlabel">流程模板</div>${card('req')}${card('bug')}
+      <div class="mlabel">标题</div>
+      <div class="${S.start.titleErr ? 'err' : ''}"><input class="inp" data-bind="title" value="${esc(S.start.title)}" maxlength="120" placeholder="一句话说清要做什么（数字员工也会看到）">${S.start.titleErr ? `<div class="ferr">${S.start.titleErr}</div>` : ''}</div>
+      ${form.fields.length ? `<div class="formsec">
+        <div class="mlabel">表单<span class="xs faint" style="font-weight:400">需求交付 v${S.latest} · 标 <span class="danger-text">*</span> 的发起时必须填</span></div>
+        ${req.length ? J(req, (f) => fieldBlock(f, S.start.values[f.key], 'start', S.start.errs[f._id], true)) : '<div class="sm muted">发起时没有必填字段</div>'}
+        ${rest.length ? `<a class="sm row" style="gap:4px;margin:4px 0 8px" data-act="toggleMore">${ic(S.start.more ? 'up' : 'down', 14)}${S.start.more ? '收起' : '展开'}其他 ${rest.length} 个字段（选填，发起后也能填）</a>` : ''}
+        ${S.start.more ? J(rest, (f) => fieldBlock(f, S.start.values[f.key], 'start', S.start.errs[f._id], false)) : ''}
+        ${files.length ? `<div class="xs faint">「${files.map((f) => f.label).join('」「')}」是文件字段，发起后在流程里选</div>` : ''}
+      </div>` : `<div class="xs muted" style="margin-top:10px">这个模板没有表单，和现在一样只填标题</div>`}
+      <div class="xs muted" style="margin-top:12px">发起后先上传资料，再由 李娜 开始第一步</div>
+    </div>
+    <div class="mf"><button class="btn" data-act="closeStart">取消</button><button class="btn primary" data-act="doStart">发起</button></div>
+  </div></div>`;
+}
+
+/* ---------------- ④ 流程概览 ---------------- */
+const NST = { passed: ['ok', '已通过'], working: ['run', '进行中'], exit_review: ['wait', '准出评审中'], pending: ['idle', '未开始'] };
+function flowHead(tab) {
+  return `<div class="tf-crumb">支付中台 / 流程</div>
+    <div class="tf-head"><div class="grow"><h1>支付回调幂等改造 <span class="mono faint" style="font-size:14px;font-weight:500">F-1003</span></h1>
+      <div class="sub"><span class="st run">进行中</span>需求交付 v${S.flow.version} · ${av('lina', 18)} 发起于 3 天前</div></div></div>
+    <div class="tabs"><a class="${tab === 'overview' ? 'on' : ''}">概览</a><a>文件</a><a>记录</a></div>`;
+}
+function flowGraphRun() {
+  const form = flowForm();
+  const node = (id) => {
+    const n = NODES[id], s = S.flow.nodes[id], miss = s === 'working' ? missing(form, S.flow.values, id).length : 0;
+    const execs = ASSIGN[n.exec];
+    return `<div class="fnode s-${s}" ${id === 'n2' ? 'data-act="go" data-page="node"' : ''}>
+      <div class="nm">${stepNo(id, s === 'passed' ? 'ok' : s === 'working' ? 'run' : '')}${esc(n.name)}</div>
+      <div class="whoexec">${execs.map((x) => nameOf(x)).join('、')}${n.agent ? ' + ' + n.agent : ''}</div>
+      <div class="rv"><span class="st ${NST[s][0]}" style="height:19px;font-size:11px">${NST[s][1]}</span>${miss ? `<span class="rtag miss">${ic('form', 11)}还差 ${miss} 项</span>` : ''}</div></div>`;
+  };
+  return `<div class="flow">${FLOW.map((st) => st.type === 'node' ? node(st.id) : `<div class="par"><span class="plabel">同时进行</span>${J(st.tracks, (t) => `<div class="row">${J(t.nodes, node)}</div>`)}</div>`).join('<div class="arrow"></div>')}</div>`;
+}
+function nowCards() {
+  const form = flowForm(), out = [];
+  const n2 = S.flow.nodes.n2;
+  if (n2 === 'working') {
+    const miss = missing(form, S.flow.values, 'n2');
+    out.push(`<div class="now todo">${stepNo('n2', 'run')}<div class="grow"><b>轮到你：「技术方案」</b>
+      <div class="sm muted">和方案设计师一起做，做完提交评审${miss.length ? ` · <span class="warn-text">提交前还要填 ${miss.length} 个表单字段</span>` : ''}</div></div>
+      <button class="btn primary" data-act="go" data-page="node">去处理</button></div>`);
+  } else if (n2 === 'exit_review') {
+    out.push(`<div class="now">${stepNo('n2')}<div class="grow"><b>「技术方案」准出评审中</b><div class="sm muted">等 陈晨、李娜 评审</div></div><button class="btn" data-act="go" data-page="node">查看</button></div>`);
+  }
+  const miss3 = missing(form, S.flow.values, 'n3');
+  out.push(`<div class="now">${stepNo('n3', 'run')}<div class="grow"><b>「测试用例」进行中</b>
+    <div class="sm muted">王芳 + 测试设计师 正在做${miss3.length ? ` · 提交前还要填：${miss3.map((f) => f.label).join('、')}` : ''}</div></div><button class="btn">查看</button></div>`);
+  return out.join('');
+}
+function formCard() {
+  const form = flowForm();
+  if (!form.fields.length) return '';
+  const active = ORDER.filter((n) => S.flow.nodes[n] === 'working');
+  const lacks = active.map((n) => ({ n, miss: missing(form, S.flow.values, n) })).filter((x) => x.miss.length);
+  const missFor = (f) => active.find((n) => isReq(form, f, n) && empty(S.flow.values[f.key]));
+  const lockTag = (f) => { const st = lockStage(form, f); return st ? `<span class="xs faint row" style="gap:3px" title="「${st}」已经提交过：能改，不能清空">${ic('lock', 11)}${st}必填</span>` : ''; };
+  const row = (f) => {
+    const wide = f.type === 'textarea' ? 'wide' : '';
+    if (S.editing) {
+      const err = S.editErrs[f._id];
+      return `<div class="frow edit ${wide} ${err ? 'err' : ''}"><div class="fk">${esc(f.label)}${lockTag(f)}</div>
+        <div class="fvv">${control(f, S.editBuf[f.key], 'edit')}${err ? `<div class="ferr">${esc(err)}</div>` : ''}</div></div>`;
+    }
+    const m = missFor(f);
+    return `<div class="frow ${wide} ${m ? 'miss' : ''}"><div class="fk">${esc(f.label)}${m ? `<span class="tag warn">${NODES[m].name}要填</span>` : lockTag(f)}</div>
+      <div class="fvv">${display(f, S.flow.values[f.key])}</div></div>`;
+  };
+  return `<div class="card pad" style="margin-top:14px" id="formcard">
+    <div class="row" style="margin-bottom:8px"><h2 class="row" style="gap:6px">${ic('form', 16)}表单</h2>
+      <span class="xs faint">需求交付 v${S.flow.version} 的表单（发起时锁定，模板后来改的不影响这条流程）</span><span class="sp"></span>
+      ${S.editing ? `<button class="btn sm" data-act="cancelEdit">取消</button><button class="btn sm primary" data-act="saveEdit">保存</button>`
+        : `<button class="btn sm" data-act="editForm">${ic('edit', 13)}编辑</button>`}</div>
+    ${!S.editing && lacks.length ? `<div class="col" style="gap:6px;margin-bottom:6px">${J(lacks, (x) => `<div class="banner warn">${ic('warn', 14)}<div class="sm">「${NODES[x.n].name}」提交评审前还要填：<b>${x.miss.map((f) => esc(f.label)).join('、')}</b>${ASSIGN[NODES[x.n].exec].includes(ME) ? ' · 你是负责人' : ''}</div></div>`)}</div>` : ''}
+    ${S.editing && Object.keys(S.editErrs).length ? `<div class="banner danger" style="margin-bottom:6px">${ic('alert', 14)}<div class="sm">有 ${Object.keys(S.editErrs).length} 个字段要改一下，看下面标红的</div></div>` : ''}
+    <div class="fform">${J(form.fields, row)}</div>
+  </div>`;
+}
+function flowPage() {
+  const delivered = [{ n: 'n1', files: ['需求澄清/需求说明.md', '需求澄清/澄清记录.md'], label: '第 1 轮 · 已通过' }];
+  if (S.flow.nodes.n2 === 'exit_review') delivered.push({ n: 'n2', files: S.node.picked, label: `第 ${S.flow.round} 轮 · 准出评审中` });
+  return `<div class="tf-page">${flowHead('overview')}
+    ${nowCards()}
+    <div class="card" style="margin-top:14px">${flowGraphRun()}</div>
+    ${formCard()}
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px">
+      <div class="card pad"><div class="row" style="margin-bottom:6px"><h2>交付文件</h2><span class="sp"></span><a class="sm">全部文件</a></div>
+        ${J(delivered, (d) => `<div class="ev" style="padding:7px 0;border-bottom:1px solid var(--tf-line-soft)">${stepNo(d.n, 'ok')}<div class="grow"><b class="sm">${NODES[d.n].name}</b><div>${J(d.files, (f) => `<a class="fchip">${ic('file', 12)}${esc(base(f))}</a>`)}</div></div><span class="xs faint" style="white-space:nowrap">${d.label}</span></div>`)}</div>
+      <div class="card pad"><div class="row" style="margin-bottom:6px"><h2>最近</h2><span class="sp"></span><a class="sm">全部记录</a></div>
+        ${J(S.flow.events.slice(0, 7), (e) => `<div class="ev ${e.form ? 'hl' : ''}"><span class="t">${e.t}</span><span class="sm">${e.node ? `<b>${NODES[e.node].name} · </b>` : ''}${esc(e.text)}</span></div>`)}</div>
+    </div>
+  </div>`;
+}
+
+/* ---------------- ⑤ 步骤 · 交付 ---------------- */
+function nodePage() {
+  const s = S.flow.nodes.n2;
+  const stepper = ORDER.map((id) => {
+    const st = S.flow.nodes[id];
+    return `<span class="s ${id === 'n2' ? 'on' : ''}">${stepNo(id, st === 'passed' ? 'ok' : st === 'working' ? 'run' : '')}${NODES[id].name}</span>`;
+  }).join('<span class="ln"></span>');
+  return `<div class="steppage">
+    <div class="stephead">
+      <div class="row"><a class="sm muted row" style="gap:4px" data-act="go" data-page="flow">${ic('left', 14)}F-1003 支付回调幂等改造</a></div>
+      <div class="stepper" style="margin-top:8px">${stepper}</div>
+      <div class="row sm" style="margin-top:10px;flex-wrap:wrap"><b style="font-size:15px">技术方案</b><span class="st ${NST[s][0]}">${NST[s][1]}</span><span class="muted">第 ${S.flow.round} 轮 · 负责人</span>${av('zhangwei', 18)}${av('chenchen', 18)}<span class="muted">· 数字员工</span>${bot('方案设计师')}<span class="muted">· 准出评审：开发、产品</span></div>
+    </div>
+    <div class="nodepage">
+      <div class="left">${chatHTML()}</div>
+      <div class="right" data-keep="right"><div class="rtabs"><a class="on">交付</a><a>参考资料</a><a>说明</a><a>评审记录</a></div>
+        <div class="rp">${s === 'working' ? deliverHTML() : deliveredHTML()}</div></div>
+    </div></div>`;
+}
+// 开工说明是开工那一刻的快照：之后表单再改，不回头改说明
+function briefFormText() {
+  const form = flowForm(), v = S.flow.brief;
+  return form.fields.filter((f) => !empty(v[f.key])).map((f) => `${esc(f.label)}：${esc(plain(f, v[f.key]))}`).join('；');
+}
+function chatHTML() {
+  return `<div class="chat">
+    <div class="syscard"><b>开工说明 · 第 ${S.flow.round} 轮</b>　流程：支付回调幂等改造（F-1003）· 这一步：技术方案 · 产出写在「技术方案/」下<br>
+      上游交付：需求澄清/需求说明.md、需求澄清/澄清记录.md
+      <span class="formpart"><b>流程表单</b> <span class="tag new" style="height:17px">新</span>　${briefFormText()}<br><span class="xs muted">这一步提交前要填：${missing(flowForm(), S.flow.brief, 'n2').map((f) => esc(f.label)).join('、') || '都已填好'} · 可以用 TeamFlow 的「读表单」「改表单」工具填（流程 F-1003）</span></span></div>
+    <div class="msg">${botAv()}<div class="grow">读完了需求说明和澄清记录。表单里优先级是 <b>P1 高</b>、期望 2027-01-15 上线、影响支付和对账，所以方案分两步：先在回调入口按「渠道流水号 + 商户号」加分布式锁止血，再建幂等表根治。已写好 <a>技术方案/技术方案.md</a> 和 <a>技术方案/回调时序图.png</a>。</div></div>
+    <div class="msg user"><div class="bub">幂等表要不要加商户号做分区？量不大的话先别分</div></div>
+    <div class="msg">${botAv()}<div class="grow">按日均 20 万笔回调估算，一年 7000 万行，先不分区，只建（渠道流水号, 商户号）唯一索引。已更新技术方案.md 第 3 节。我把这一步要填的表单也填上：预估 4.5 人天；要建一张幂等表，算数据库变更；方案文档就是技术方案.md。</div></div>
+    <div class="msg">${botAv()}<div class="grow col" style="gap:8px">
+      <div class="toolline">${ic('check', 13)}<b>TeamFlow · 读表单</b><span class="sp"></span>还差：预估工时、涉及数据库变更、技术方案文档</div>
+      ${agentCard()}
+    </div></div>
+    ${S.node.card === 'approved' ? `<div class="msg">${botAv()}<div class="grow">表单填好了（3/3），可以提交评审。</div></div>` : ''}
+    ${S.node.card === 'rejected' ? `<div class="msg">${botAv()}<div class="grow">好的，这几项请你在右边的表单里填。</div></div>` : ''}
+  </div>
+  <div class="composer"><div class="box">和方案设计师说…<span class="sp"></span>${ic('send', 16)}</div></div>`;
+}
+// 数字员工经 MCP 网关调「改表单」：非只读工具，Agent 平台按审批模式请示，卡片在节点页对话里
+const AGENT_CHANGES = { '预估工时': 4.5, '涉及数据库变更': '是', '技术方案文档': '技术方案/技术方案.md' };
+function agentCard() {
+  const st = S.node.card;
+  const badge = { pending: '<span class="tag warn">等你确认</span>', approved: '<span class="tag ok">已同意 · 张伟</span>', rejected: '<span class="tag">已拒绝 · 张伟</span>', voided: '<span class="tag">已作废：提交评审时停下了</span>', failed: '<span class="tag warn">没改成</span>' }[st];
+  const res = { approved: '结果：已改 预估工时 4.5 人天、涉及数据库变更 是、技术方案文档 技术方案.md；这一步要填的都填好了', failed: S.node.cardErr,
+    rejected: '执行人拒绝了：没有改表单', voided: '节点已提交评审，这次调用作废' }[st];
+  return `<div class="toolcard ${st === 'pending' ? '' : 'done'}">
+    <div class="row">${ic('form', 14)}<b>TeamFlow · 改表单</b><span class="tag">MCP</span><span class="sp"></span>${badge}</div>
+    <div class="targs"><div class="xs faint" style="margin-bottom:4px">改这几个字段（字段名称 = 新的值）：</div>${J(Object.entries(AGENT_CHANGES), ([k, v]) => `<div class="row" style="gap:10px"><b style="min-width:110px">${esc(k)}</b><span>${esc(v)}</span></div>`)}<div class="xs faint mono" style="margin-top:6px">process: "0193e7a2-…"（TeamFlow 核对就是这个会话所在的流程）</div></div>
+    ${st === 'pending' ? `<div class="row"><span class="xs muted">自动模式：外部调用需要确认</span><span class="sp"></span><button class="btn sm" data-act="agentReject">拒绝</button><button class="btn sm primary" data-act="agentApprove">同意</button></div>` : `<div class="xs muted">${res}</div>`}
+  </div>`;
+}
+function deliverHTML() {
+  const form = flowForm();
+  const req = reqAt(form, 'n2'), more = (editAt(form, 'n2') || []).filter((f) => !isReq(form, f, 'n2'));
+  const filled = req.filter((f) => !empty(S.flow.values[f.key])).length;
+  const own = SPACE.filter((p) => p.startsWith('技术方案/'));
+  const block = (f, star) => {
+    const v = S.flow.values[f.key], err = S.node.errs[f._id] || (star && S.node.tried && empty(v) ? '提交前要填' : '');
+    return `<div class="ffield ${err ? 'err' : ''}"><div class="flabel">${star ? '<span class="star">*</span>' : ''}${esc(f.label)}${star && !empty(v) ? `<span class="ok-text">${ic('check', 13)}</span>` : ''}</div>
+      ${control(f, v, 'node')}${err ? `<div class="ferr">${esc(err)}</div>` : f.help ? `<div class="fhelp">${esc(f.help)}</div>` : ''}</div>`;
+  };
+  return `${req.length || more.length ? `<div class="pcard form" id="nodeform"><h3>${ic('form', 15)}这一步的表单<span class="sp"></span><span class="xs ${filled === req.length ? 'ok-text' : 'faint'}">必填 ${filled}/${req.length}</span></h3>
+      ${J(req, (f) => block(f, true))}
+      ${more.length ? `<div class="xs muted" style="margin:4px 0 8px">这一步还能改：</div>${J(more, (f) => block(f, false))}` : ''}
+      <div class="xs muted">按表单规则：这一步必填 ${req.length} 项、只能改上面这些。填了自动保存；数字员工也能填，对话里会出现确认卡片 · <a data-act="go" data-page="flow">看全部表单字段</a></div></div>` : ''}
+    <div class="pcard"><h3>${ic('folder', 15)}这一轮要交的文件</h3>
+      ${J(own, (p) => `<label class="pickrow"><input type="checkbox" data-chg="pick" data-id="${esc(p)}" ${S.node.picked.includes(p) ? 'checked' : ''}>${ic('file', 13)}${esc(base(p))}<span class="sp"></span><span class="xs faint">20 分钟前</span></label>`)}
+      <a class="xs">从其他文件夹选</a></div>
+    ${S.node.submitErr ? `<div class="banner danger">${ic('alert', 14)}<div class="sm">${esc(S.node.submitErr)}</div></div>` : ''}
+    <button class="btn primary block" data-act="submit" ${S.node.picked.length ? '' : 'disabled'}>${ic('send', 14)}提交评审${S.node.picked.length ? `（${S.node.picked.length} 个文件）` : ''}</button>
+    <div class="xs faint">评审人：陈晨、李娜（任一人同意）。评审期间数字员工暂停</div>`;
+}
+function deliveredHTML() {
+  const form = flowForm();
+  const req = reqAt(form, 'n2');
+  return `<div class="banner info">${ic('clock', 14)}<div class="sm">已提交第 ${S.flow.round} 轮，等 陈晨、李娜 评审</div></div>
+    <div class="pcard"><h3>${ic('folder', 15)}交的文件</h3>${J(S.node.picked, (p) => `<a class="fchip">${ic('file', 12)}${esc(base(p))}</a>`)}</div>
+    <div class="pcard form"><h3>${ic('form', 15)}这一步填的表单</h3><dl class="kvs" style="grid-template-columns:110px 1fr;margin:0">${J(req, (f) => `<dt>${esc(f.label)}</dt><dd>${display(f, S.flow.values[f.key])}</dd>`)}</dl>
+      <div class="xs muted" style="margin-top:8px">评审期间还能在流程概览里改表单，改动会记进记录</div></div>
+    <button class="btn" data-act="undoSubmit">${ic('refresh', 13)}原型：退回重做（再演示一次）</button>`;
+}
+
+/* ---------------- 本页说明 ---------------- */
+const NOTES = {
+  'tpl-form': ['模板 · 表单', [
+    '表单是模板的一部分：和步骤、角色一起自动保存进草稿、一起发布成新版本。已经在跑的流程用发起时锁定的版本，不受影响。',
+    '表单定义 = <b>fields</b>（字段）+ <b>rules</b>（规则）。字段只管自己是什么类型、怎么校验取值；哪一步必填、哪一步能改，都是规则。',
+    '规则只在这里配（中间的「规则」），步骤页签不再配表单。规则按阶段（发起 + 每个步骤）列，现在有两种：<b>必填</b>（提交时校验；提交过之后不能清空）、<b>可改</b>（这个阶段只能改这些字段；没有这条 = 不限）。以后加新的规则类型，在「+ 添加规则」里多一项。',
+    '人和数字员工改表单都按规则查：TeamFlow 代码里不写「数字员工只能改什么」，数字员工能改什么就看它所在阶段的「可改」规则。',
+    '预览里切「按这一步看」：标 * 的是这一步必填，变灰的是这一步不能改。',
+    '右边的字段设置里只读地列出「规则里用到」，点链接去规则里改。',
+    'JSON 里规则按字段标识引用字段，阶段写 {"stage": "start"} 或 {"stage": "node", "node": "n2"}；不认识的规则类型、不存在的字段或步骤，应用时会报出来。',
+    '「检查」新增的规则问题：文件字段发起必填（错误）、规则没有字段、必填的字段在这个阶段不能改（提醒）。',
+  ]],
+  'tpl-steps': ['模板 · 步骤', [
+    '步骤页签只管步骤本身（执行角色、工作说明、准入准出）；表单的必填、可改规则都挪到「表单」页签的「规则」里。',
+  ]],
+  'start': ['发起流程', [
+    '按「发起」阶段的规则：必填的摆在上面；发起阶段有「可改」规则时，只能填规则里的字段，其余收在「展开其他字段」里。文件字段不出现（还没有文件）。',
+    '默认值预先填好（例如优先级默认 P2 中）。',
+    '没有表单的模板（例如旧模板「缺陷修复」）和现在一样只填标题。',
+    '试一下：不填就点「发起」，看必填提示；填好后流程列表多一行。',
+  ]],
+  'flow': ['流程概览', [
+    '「表单」卡片放在流程图下面：先看现在轮到谁、流程走到哪，再看业务信息。',
+    '进行中的步骤按「必填」规则还没填的字段，在卡片顶部提醒，字段上也标「某步要填」。',
+    '谁能改：能操作这条流程的人（和上传文件同一权限）；只读成员、流程结束或终止后只能看。在这里改不属于某个阶段，不受「可改」规则限制，只受必填（不能清空）和类型校验。',
+    '带锁的字段 = 必填它的阶段已经提交过：能改，不能清空。试一下：编辑时清空「期望上线」再保存。',
+    '每次保存记一条「改了表单」进记录，写清改前改后（「最近」里紫色那几条）；数字员工改的写「方案设计师（数字员工）」。',
+    '用的是发起时锁定的 v2 的表单。去「模板 · 表单」改了再发布 v3，这里不变；之后发起的新流程用 v3。',
+  ]],
+  'node': ['步骤 · 交付', [
+    '「交付」页签最上面是这一步的表单：按规则列出这一步必填的（带 *）和这一步还能改的；填了自动保存；必填的填齐才能提交评审。',
+    '开工说明里带上表单当前的值、这一步要填的字段，并告诉数字员工可以用 TeamFlow 的「读表单」「改表单」工具。',
+    '数字员工能不能调「改表单」、怎么调，由 MCP 定义：MCP 网关给它的 Key 授没授这个工具，工具的说明和参数写在 MCP 网关的登记里。TeamFlow 只认出它在哪个阶段，按这个阶段的规则查。',
+    '确认卡片给人看：按<b>字段名称</b>列出要改的字段和新的值（是否写「是 / 否」、选项写文字）。点「同意」看右边变成必填 3/3，或者点「拒绝」。',
+    '还在等确认时提交评审，这次调用作废。',
+  ]],
+};
+function notesDrawer() {
+  const [title, items] = NOTES[S.page];
+  return `<div class="notes"><h3>${ic('bulb', 16)}本页说明 · ${title}<span class="sp"></span><button class="ib" data-act="notes">${ic('x', 14)}</button></h3>
+    <ul>${J(items, (x) => `<li>${x}</li>`)}</ul></div>`;
+}
+
+/* ---------------- ⓪ 方案 ---------------- */
+function docPage() {
+  const k = (x) => `<span class="k">"${x}"</span>`, v = (x) => `<span class="s">"${x}"</span>`;
+  const json = `{
+  <span class="c">// 模板结构里原有的 roles / flow / nodes 不变，新加 form = fields + rules</span>
+  ${k('form')}: {
+    ${k('fields')}: [
+      { ${k('key')}: ${v('priority')}, ${k('label')}: ${v('优先级')}, ${k('type')}: ${v('select')},
+        ${k('options')}: [${v('P0 紧急')}, ${v('P1 高')}, ${v('P2 中')}, ${v('P3 低')}], ${k('default')}: ${v('P2 中')} },
+      { ${k('key')}: ${v('estimate')}, ${k('label')}: ${v('预估工时')}, ${k('type')}: ${v('number')}, ${k('unit')}: ${v('人天')}, ${k('min')}: 0, ${k('precision')}: 1 },
+      { ${k('key')}: ${v('design_doc')}, ${k('label')}: ${v('技术方案文档')}, ${k('type')}: ${v('file')}, ${k('multiple')}: false },
+      { ${k('key')}: ${v('note')}, ${k('label')}: ${v('备注')}, ${k('type')}: ${v('textarea')}, ${k('max_length')}: 2000 }
+    ],
+    ${k('rules')}: [
+      { ${k('type')}: ${v('required')}, ${k('stage')}: ${v('start')}, ${k('fields')}: [${v('priority')}] },
+      { ${k('type')}: ${v('required')}, ${k('stage')}: ${v('node')}, ${k('node')}: ${v('n2')}, ${k('fields')}: [${v('estimate')}, ${v('design_doc')}] },
+      { ${k('type')}: ${v('editable')}, ${k('stage')}: ${v('node')}, ${k('node')}: ${v('n2')}, ${k('fields')}: [${v('estimate')}, ${v('design_doc')}, ${v('note')}] }
+    ]
+  }
+}`;
+  const values = `{ ${k('priority')}: ${v('P1 高')}, ${k('estimate')}: 4.5, ${k('design_doc')}: ${v('技术方案/技术方案.md')}, ${k('owner')}: ${v('&lt;成员 id&gt;')}, ${k('scope')}: [${v('支付')}, ${v('对账')}] }`;
+  const tool = `${k('process')}: ${v('&lt;流程 id&gt;')},
+${k('changes')}: { ${k('预估工时')}: 4.5, ${k('涉及数据库变更')}: ${v('是')}, ${k('技术方案文档')}: ${v('技术方案/技术方案.md')} }`;
+  const stg = (name, gate, fields, start) => `<div class="stg"><div class="bub ${start ? 'start' : ''}">${name}</div><div class="gate">${gate}</div><div class="fs">${fields}</div></div>`;
+  return `<div class="doc">
+  <h1>AI TeamFlow · 流程表单</h1>
+  <div class="lead">流程模板带一份表单：字段类型可选；哪一步必填、哪一步能改用<b>规则</b>表示，写在表单 JSON 的 rules 里，可以扩展；流程页能看、能改表单，数字员工也能经 MCP 工具改。先讲方案，再点顶部 1–4 看可操作的原型页面（每页右上「本页说明」）。</div>
+
+  <div class="dsec"><h2><span class="no">1</span>表单放在哪</h2>
+    <div class="boxes">
+      <div class="bx"><b>流程模板（草稿）</b><span class="sm muted">在同一个编排器里改，自动保存</span><div class="tags"><span class="rtag">角色</span><span class="rtag">步骤</span><span class="rtag form">表单 = 字段 + 规则</span></div></div>
+      <div class="ar">发布</div>
+      <div class="bx"><b>模板版本 v3</b><span class="sm muted">发布后不再改</span><div class="tags"><span class="rtag">角色</span><span class="rtag">步骤</span><span class="rtag form">表单</span></div></div>
+      <div class="ar">发起时锁定</div>
+      <div class="bx"><b>流程 F-1004</b><span class="sm muted">用 v3 的步骤和表单</span><div class="tags"><span class="rtag form">表单值</span><span class="rtag">文件</span><span class="rtag">记录</span></div></div>
+    </div>
+    <ul>
+      <li><b>表单定义是模板结构的一部分</b>，和步骤、角色一起改、一起发布。不另设「表单模板库」：规则按模板的步骤写，离开具体模板就没有意义；要复用，在 JSON 视图里整段复制粘贴。</li>
+      <li>表单 = <b>字段</b>（是什么类型、取值怎么校验）+ <b>规则</b>（哪一步必填、哪一步能改……）。规则只在编排器的「表单」页签里配，「步骤」页签不配表单。</li>
+      <li>流程发起时锁定模板版本，<b>表单定义随之锁定</b>；之后模板再改再发布，只影响新发起的流程。每条流程一份<b>表单值</b>，按字段标识存。</li>
+      <li>流程市场的模板用同一个编排器，表单随「拷贝到团队」一起带过去。已发布的旧版本没有表单，按空表单处理，和现在一样。</li>
+    </ul></div>
+
+  <div class="dsec"><h2><span class="no">2</span>字段类型</h2>
+    <table class="t"><thead><tr><th style="width:110px">类型</th><th>适合</th><th>可设置</th><th>填出来的值</th></tr></thead>
+      <tbody>${J(Object.values(TYPES), (t) => `<tr><td><span class="row">${ic(t.icon, 14)}<b>${t.name}</b></span></td><td>${t.fit}</td><td>${t.set}</td><td>${t.val}</td></tr>`)}</tbody></table>
+    <p class="sm muted">每个字段都有：名称（表单内唯一）、标识（表单内唯一，值按它存）、填写说明。字段自己的设置只管「这个值合不合格」；「什么时候必须有、什么时候能改」是规则的事。</p></div>
+
+  <div class="dsec"><h2><span class="no">3</span>规则（rules）</h2>
+    <p>规则按<b>阶段</b>写：阶段是「发起」加上模板里的每个步骤。每条规则有类型、阶段和它管的字段。现在有两种类型：</p>
+    <table class="t"><thead><tr><th style="width:90px">类型</th><th>意思</th><th style="width:300px">什么时候查</th></tr></thead><tbody>
+      <tr><td><span class="rk req">必填</span><code>required</code></td><td>这个阶段交出去时，这些字段要有值；交过之后不能清空（能改）。那一步被驳回、打回重做时，「不能清空」解除</td><td>发起时；负责人每一轮提交评审时；改表单时（不能清空）</td></tr>
+      <tr><td><span class="rk edit">可改</span><code>editable</code></td><td>这个阶段里只能改这些字段；阶段没有这条规则 = 不限</td><td>在这个阶段里改的时候：发起时填的字段、数字员工在它的节点里改、人在步骤页里改。流程概览上人改表单不在任何阶段里，不受这条限制</td></tr></tbody></table>
+    <div class="tl">
+      ${stg('发起', '必填', '需求编号、优先级、产品负责人', true)}<div class="ln2"></div>
+      ${stg('① 需求澄清', '必填', '期望上线、影响范围')}<div class="ln2"></div>
+      <div class="pair">${stg('② 技术方案', '必填 + 可改', '必填：预估工时、涉及数据库变更、技术方案文档<br>可改：这三项 + 备注')}${stg('② 测试用例', '必填', '测试负责人')}</div><div class="ln2"></div>
+      ${stg('③ 开发实现', '必填', '合并请求')}<div class="ln2"></div>
+      ${stg('④ 上线验收', '（没有规则）', '不查表单，字段都能改')}
+    </div>
+    <ul>
+      <li><b>人和数字员工一视同仁</b>：都按规则查。TeamFlow 代码里不写「数字员工只能改什么」，它能改什么就看它所在阶段的「可改」规则。</li>
+      <li><b>可以扩展</b>：规则按 <code>type</code> 区分，每种类型说清自己在发布、发起、提交、改表单时查什么。以后要「条件必填」「格式校验」「只读」，加一种类型，JSON 里多一种写法，编排器的「+ 添加规则」里多一项；已发布的版本不受影响。不认识的类型发布时报错，不会被悄悄忽略。</li>
+      <li>同一阶段、同一类型的规则只有一条。删掉步骤或字段时，规则里对它的引用一起去掉。文件字段不能设发起必填（那时流程里还没有文件）。</li>
+    </ul></div>
+
+  <div class="dsec"><h2><span class="no">4</span>表单定义（JSON）</h2>
+    <p>表单定义就是模板结构里多出来的 <code>form</code>：</p>
+    <pre>${json}</pre>
+    <table class="t"><thead><tr><th style="width:200px">属性</th><th>说明</th></tr></thead><tbody>
+      <tr><td><code>fields[].key</code> · <code>label</code></td><td>标识（值按它存）、名称；都在表单内唯一</td></tr>
+      <tr><td><code>fields[].type</code></td><td>${Object.keys(TYPES).map((t) => `<code>${t}</code>`).join(' ')}</td></tr>
+      <tr><td><code>fields[].help</code> · <code>default</code></td><td>填写说明、默认值（可选）</td></tr>
+      <tr><td><code>max_length</code> <code>unit</code> <code>min</code> <code>max</code> <code>precision</code> <code>options</code> <code>multiple</code></td><td>类型专有设置，见第 2 节；选项只存文字</td></tr>
+      <tr><td><code>rules[].type</code></td><td>规则类型：<code>required</code>、<code>editable</code>（可扩展）</td></tr>
+      <tr><td><code>rules[].stage</code> · <code>node</code></td><td>阶段：<code>"start"</code> 是发起；<code>"node"</code> 再加上步骤 id</td></tr>
+      <tr><td><code>rules[].fields</code></td><td>规则管的字段，写字段标识</td></tr></tbody></table>
+    <p>一条流程的表单值长这样：</p><pre>${values}</pre></div>
+
+  <div class="dsec"><h2><span class="no">5</span>在哪看、在哪改</h2>
+    <table class="t"><thead><tr><th style="width:170px">页面</th><th>做什么</th><th style="width:80px">原型</th></tr></thead><tbody>
+      <tr><td>模板编排器 · 表单</td><td>加字段、调顺序、改设置；<b>规则</b>视图里按阶段配必填、可改；预览按阶段看；JSON 视图</td><td><a data-act="go" data-page="tpl-form">1</a></td></tr>
+      <tr><td>模板编排器 · 步骤</td><td>不变：步骤页签不再配表单</td><td>—</td></tr>
+      <tr><td>发起流程</td><td>按发起阶段的规则：必填的要填，其余选填</td><td><a data-act="go" data-page="start">2</a></td></tr>
+      <tr><td>流程概览</td><td>看全部字段；提示进行中的步骤还差哪些；编辑</td><td><a data-act="go" data-page="flow">3</a></td></tr>
+      <tr><td>步骤 · 交付</td><td>按这一步的规则：填必填的、改能改的，必填的填齐才能提交评审；数字员工的确认卡片</td><td><a data-act="go" data-page="node">4</a></td></tr></tbody></table></div>
+
+  <div class="dsec"><h2><span class="no">6</span>谁能改、改了留什么</h2>
+    <ul>
+      <li><b>改表单定义（字段和规则）</b>：能编排模板的人，和改步骤同一权限。</li>
+      <li><b>填、改表单值</b>：能操作这条流程的人，和上传文件同一权限；只读成员只能看；流程结束或终止后只读。改什么按规则查。</li>
+      <li><b>数字员工</b>：经 MCP 工具改，能不能调由 MCP 定义，改什么按规则（第 7 节）。</li>
+      <li>每次修改记一条进「记录」：谁（人或数字员工）、改了哪些字段、改前改后。</li>
+    </ul></div>
+
+  <div class="dsec"><h2><span class="no">7</span>数字员工</h2>
+    <ul>
+      <li>开工说明带上表单<b>当前的值</b>（只带填了的字段）和这一步要填的字段，并告诉它可以用「读表单」「改表单」工具；退回重做的开工说明带最新值。</li>
+      <li><b>能不能改、怎么改，由 MCP 定义</b>：TeamFlow 把读表单、改表单两个接口登记到 MCP 网关，工具的名称、说明、参数写在登记里；哪个数字员工能调改表单，看 MCP 网关给它的 Key 授没授这个工具。数字员工要在 Agent 平台里挂上这个 MCP 服务（团队接入数字员工时检查，没挂只提示）。</li>
+      <li>TeamFlow 只做两件事：按会话号认出它在哪个节点（核对就是这个节点锁定的数字员工），然后<b>按这个阶段的规则查</b>，和人改一样。</li>
+      <li>「改表单」不是只读工具，Agent 平台按审批模式请示：节点页对话里出现确认卡片，执行人同意才写入。<b>卡片给人看</b>：工具按字段<b>名称</b>传，值用人看得懂的写法（选项写文字、是否写「是 / 否」、成员写账号），TeamFlow 换算成存的值：<pre>${tool}</pre></li>
+      <li>记录里写「方案设计师（数字员工）改了表单：…」。</li>
+    </ul></div>
+</div>`;
+}
+
+/* =====================================================================
+ * 交互
+ * ===================================================================== */
+const selField = () => S.draft.fields.find((x) => x._id === S.sel);
+function partial() {
+  const l = $('#ed-left'), c = $('#ed-center');
+  if (l) { const t = l.scrollTop; l.innerHTML = leftHTML(); l.scrollTop = t; }
+  if (c && (S.mode !== 'json' || !S.jsonDirty)) { const t = c.scrollTop; c.innerHTML = centerHTML(); c.scrollTop = t; }
+}
+function nextKey() { let i = S.draft.fields.length + 1; while (S.draft.fields.some((f) => f.key === `field_${i}`)) i++; return `field_${i}`; }
+function addEvent(text, node = null) { S.flow.events.unshift({ t: '刚刚', node, text, form: true }); }
+
+const ACT = {
+  go: (d) => { S.page = d.page; render(); $('.main')?.scrollTo?.(0, 0); },
+  notes: () => { S.notes = !S.notes; render(); },
+  reset: () => { const p = S.page; initState(); S.page = p; render(); toast('已恢复初始数据'); },
+  sel: (d) => { if (!d.id) return; S.sel = d.id; render(); },
+  mode: (d) => { S.mode = d.m; if (d.m === 'json' && !S.jsonDirty) S.jsonText = toJSON(S.draft); render(); },
+  add: (d) => {
+    const i = S.draft.fields.findIndex((f) => f._id === S.sel);
+    const f = F({ type: d.type, key: nextKey(), label: `新${TYPES[d.type].name}字段` });
+    S.draft.fields.splice(i < 0 ? S.draft.fields.length : i + 1, 0, f);
+    S.sel = f._id; markDirty(); render();
+    setTimeout(() => { const el = $('[data-fe="label"]'); el?.focus(); el?.select(); }, 0);
+  },
+  mv: (d) => {
+    const fs = S.draft.fields, i = fs.findIndex((f) => f._id === d.id), j = i + Number(d.d);
+    if (j < 0 || j >= fs.length) return;
+    [fs[i], fs[j]] = [fs[j], fs[i]]; S.sel = d.id; markDirty(); render();
+  },
+  del: (d) => {
+    const fs = S.draft.fields, i = fs.findIndex((f) => f._id === d.id), f = fs[i];
+    fs.splice(i, 1); S.sel = fs[Math.min(i, fs.length - 1)]?._id;
+    for (const r of S.draft.rules) r.fields = r.fields.filter((x) => x !== f._id);
+    markDirty(); render(); toast(`已删除「${f.label}」`);
+  },
+  optAdd: () => { const f = selField(); let n = f.options.length + 1; while (f.options.includes(`选项 ${n}`)) n++; f.options.push(`选项 ${n}`); markDirty(); render(); setTimeout(() => { const els = document.querySelectorAll('[data-fe="opt"]'); const el = els[els.length - 1]; el?.focus(); el?.select(); }, 0); },
+  optDel: (d) => { const f = selField(); const [o] = f.options.splice(Number(d.i), 1); if (f.default === o) f.default = null; markDirty(); render(); },
+  optMv: (d) => { const f = selField(), i = Number(d.i), j = i + Number(d.d); [f.options[i], f.options[j]] = [f.options[j], f.options[i]]; markDirty(); render(); },
+  check: () => { S.issues = validateForm(S.draft); S.showIssues = true; render(); },
+  publish: () => { S.issues = validateForm(S.draft); S.showIssues = true; S.publishing = true; render(); },
+  closePub: () => { S.publishing = false; render(); },
+  doPublish: () => {
+    S.latest += 1; S.versions[S.latest] = clone(S.draft); S.publishing = false; S.pubNote = '';
+    S.start.values = startDefaults(); S.start.errs = {};
+    render(); toast(`已发布 v${S.latest}：之后发起的流程用这一版的表单`);
+  },
+  jsonCopy: () => { navigator.clipboard?.writeText(S.jsonText); toast('已复制表单 JSON'); },
+  jsonReset: () => { S.jsonDirty = false; S.jsonErrors = []; S.jsonText = toJSON(S.draft); render(); },
+  jsonApply: () => {
+    const r = fromJSON(S.jsonText);
+    if (r.errors) { S.jsonErrors = r.errors; render(); return; }
+    S.draft = r.form; S.jsonDirty = false; S.jsonErrors = [];
+    if (!S.draft.fields.some((f) => f._id === S.sel)) S.sel = S.draft.fields[0]?._id;
+    S.jsonText = toJSON(S.draft); markDirty(); render(); toast(`已应用：${S.draft.fields.length} 个字段`);
+  },
+  selNode: (d) => { S.selNode = d.id; render(); },
+  delRule: (d) => { S.draft.rules = S.draft.rules.filter((r) => r._id !== d.id); markDirty(); render(); },
+  ruleDelField: (d) => { const r = S.draft.rules.find((x) => x._id === d.id); r.fields = r.fields.filter((x) => x !== d.f); markDirty(); render(); },
+  // 发起
+  openStart: () => { S.start.open = true; render(); },
+  closeStart: () => { S.start.open = false; render(); },
+  pickTpl: (d) => { S.start.tpl = d.id; S.start.values = startDefaults(); S.start.errs = {}; render(); },
+  toggleMore: () => { S.start.more = !S.start.more; render(); },
+  doStart: () => {
+    const form = startForm(), errs = {};
+    S.start.titleErr = S.start.title.trim() ? '' : '请填写标题';
+    for (const f of form.fields) {
+      const v = S.start.values[f.key];
+      const e = (isReq(form, f, 'start') && empty(v) ? '发起时要填' : '') || checkValue(f, v);
+      if (e) errs[f._id] = e;
+    }
+    S.start.errs = errs;
+    if (S.start.titleErr || Object.keys(errs).length) {
+      if (Object.keys(errs).some((id) => !isReq(form, form.fields.find((f) => f._id === id), 'start'))) S.start.more = true;
+      render(); return;
+    }
+    const no = `F-${1004 + S.start.made.length}`;
+    const n = form.fields.filter((f) => !empty(S.start.values[f.key])).length;
+    S.start.made.unshift({ no, title: S.start.title.trim(), tpl: `${TPLS[S.start.tpl].name} v${S.start.tpl === 'req' ? S.latest : 1}`, step: '还没开始', st: ['idle', '未开始'], at: '刚刚' });
+    S.start.open = false; S.start.title = ''; S.start.values = startDefaults(); S.start.more = false;
+    render(); toast(`已发起 ${no}，填了 ${n} 个表单字段`);
+  },
+  // 流程概览
+  editForm: () => { S.editing = true; S.editBuf = clone(S.flow.values); S.editErrs = {}; render(); },
+  cancelEdit: () => { S.editing = false; S.editErrs = {}; render(); },
+  saveEdit: () => {
+    const form = flowForm(), errs = {}, diffs = [];
+    for (const f of form.fields) {
+      const old = S.flow.values[f.key], v = S.editBuf[f.key];
+      const e = checkValue(f, v) || clearErr(form, f, old, v);
+      if (e) errs[f._id] = e;
+      else if (!same(old, v)) diffs.push(`${f.label} ${plain(f, old)} → ${plain(f, v)}`);
+    }
+    S.editErrs = errs;
+    if (Object.keys(errs).length) { render(); return; }
+    S.flow.values = clone(S.editBuf); S.editing = false;
+    if (diffs.length) addEvent(`张伟 改了表单：${diffs.join('；')}`);
+    render(); toast(diffs.length ? `已保存，改了 ${diffs.length} 个字段` : '没有改动');
+  },
+  // 步骤页
+  submit: () => {
+    const miss = missing(flowForm(), S.flow.values, 'n2');
+    S.node.tried = true;
+    if (miss.length) { S.node.submitErr = `还有 ${miss.length} 个表单字段没填：${miss.map((f) => f.label).join('、')}。填齐才能提交评审`; render(); return; }
+    S.node.submitErr = ''; S.node.tried = false; S.flow.nodes.n2 = 'exit_review'; if (S.node.card === 'pending') S.node.card = 'voided';
+    S.flow.events.unshift({ t: '刚刚', node: 'n2', text: `张伟 提交了第 ${S.flow.round} 轮（${S.node.picked.length} 个文件）` });
+    render(); toast('已提交评审，等 陈晨、李娜 评审');
+  },
+  agentApprove: () => {
+    const form = flowForm(), diffs = [];
+    if (S.flow.nodes.n2 !== 'working') { S.node.card = 'voided'; render(); return; }
+    // 按字段名称找字段、把给人看的值换成存的值，再按表单规则查（这个阶段 = 它的节点）；有一个不过整次不改
+    const plan = [], bad = [];
+    for (const [name, raw] of Object.entries(AGENT_CHANGES)) {
+      const f = form.fields.find((x) => x.label === name);
+      if (!f) { bad.push(`没有字段「${name}」`); continue; }
+      const v = f.type === 'boolean' ? raw === '是' : raw;
+      const e = (canEdit(form, f, 'n2') ? '' : '这个阶段不能改') || checkValue(f, v) || clearErr(form, f, S.flow.values[f.key], v);
+      if (e) bad.push(`${name}：${e}`); else plan.push([f, v]);
+    }
+    if (bad.length) { S.node.card = 'failed'; S.node.cardErr = `没改：${bad.join('；')}`; render(); return; }
+    for (const [f, v] of plan) {
+      if (!same(S.flow.values[f.key], v)) { diffs.push(`${f.label} ${plain(f, S.flow.values[f.key])} → ${plain(f, v)}`); S.flow.values[f.key] = v; }
+      delete S.node.errs[f._id];
+    }
+    S.node.card = 'approved';
+    if (diffs.length) addEvent(`方案设计师（数字员工）改了表单：${diffs.join('；')}`, 'n2');
+    if (S.node.submitErr && !missing(form, S.flow.values, 'n2').length) S.node.submitErr = '';
+    render(); toast(diffs.length ? `数字员工改了 ${diffs.length} 个字段` : '没有改动');
+  },
+  agentReject: () => { S.node.card = 'rejected'; render(); },
+  undoSubmit: () => { S.flow.nodes.n2 = 'working'; S.flow.brief = clone(S.flow.values); S.flow.round += 1; S.flow.events.unshift({ t: '刚刚', node: 'n2', text: '李娜 退回了，要求重做' }); render(); },
+};
+const CHG = {
+  addRule: (d, el) => {
+    if (!el.value) return;
+    // 新加「可改」时先放上这个阶段的必填字段（必填的总得能改）
+    const fields = el.value === 'editable' ? reqAt(S.draft, d.st).map((f) => f._id) : [];
+    S.draft.rules.push(R(el.value, d.st, fields)); markDirty(); render();
+  },
+  ruleAddField: (d, el) => { if (!el.value) return; const r = S.draft.rules.find((x) => x._id === d.id); r.fields.push(el.value); markDirty(); render(); },
+  pick: (d, el) => { const s = new Set(S.node.picked); el.checked ? s.add(d.id) : s.delete(d.id); S.node.picked = SPACE.filter((p) => s.has(p)); render(); },
+};
+function onBind(el, kind) {
+  const k = el.dataset.bind;
+  if (k === 'pvStage') { S.pvStage = el.value; render(); }
+  else if (k === 'json') { S.jsonText = el.value; if (!S.jsonDirty) { S.jsonDirty = true; const bar = el.parentElement.querySelectorAll('.btn'); bar[1].disabled = false; bar[2].disabled = false; } }
+  else if (k === 'title') { S.start.title = el.value; }
+  else if (k === 'pubNote') { S.pubNote = el.value; }
+}
+function onFieldEdit(el, kind) {
+  const f = selField(); if (!f) return;
+  const k = el.dataset.fe;
+  const numOrNull = (v) => v === '' ? null : Number(v);
+  if (k === 'label' || k === 'help' || k === 'unit') { if (kind === 'input') { f[k] = el.value; markDirty(); partial(); } return; }
+  if (kind !== 'change') return;
+  switch (k) {
+    case 'key': f.key = el.value.trim(); break;
+    case 'type': {
+      const t = el.value;
+      for (const p of TYPE_PROPS) delete f[p];
+      Object.assign(f, typeDefaults(t)); f.type = t;
+      if (t === 'file') { const r = ruleOf(S.draft, 'start', 'required'); if (r) r.fields = r.fields.filter((x) => x !== f._id); }
+      break;
+    }
+    case 'max_length': f.max_length = numOrNull(el.value) ?? (f.type === 'text' ? 100 : 2000); break;
+    case 'min': case 'max': f[k] = numOrNull(el.value); break;
+    case 'precision': f.precision = Number(el.value); break;
+    case 'multiple': f.multiple = el.checked; break;
+    case 'default':
+      if (f.type === 'boolean') f.default = el.value === '' ? null : el.value === 'true';
+      else if (f.type === 'number') f.default = numOrNull(el.value);
+      else f.default = el.value === '' ? null : el.value;
+      break;
+    case 'opt': { const i = Number(el.dataset.i), old = f.options[i]; f.options[i] = el.value; if (f.default === old) f.default = el.value; break; }
+  }
+  markDirty(); render();
+}
+function onFieldValue(el, kind) {
+  const ctx = el.dataset.fv;
+  if (ctx === 'pv') return;
+  const form = ctx === 'start' ? startForm() : flowForm();
+  const f = form.fields.find((x) => x.key === el.dataset.key);
+  if (!f) return;
+  if (kind === 'input' && !TYPING.has(f.type)) return;
+  const v = readValue(f, el);
+  if (ctx === 'start') { S.start.values[f.key] = v; return; }
+  if (ctx === 'edit') { S.editBuf[f.key] = v; return; }
+  // 步骤页：失焦 / 选完就保存
+  if (ctx === 'node' && kind === 'change') {
+    const old = S.flow.values[f.key];
+    const err = (canEdit(form, f, 'n2') ? '' : '这一步不能改这个字段') || checkValue(f, v) || clearErr(form, f, old, v);
+    if (err) { S.node.errs[f._id] = err; setTimeout(render, 0); return; }
+    delete S.node.errs[f._id];
+    if (same(old, v)) return;
+    S.flow.values[f.key] = v;
+    addEvent(`张伟 改了表单：${f.label} ${plain(f, old)} → ${plain(f, v)}`);
+    if (S.node.submitErr && !missing(flowForm(), S.flow.values, 'n2').length) S.node.submitErr = '';
+    setTimeout(render, 0);
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (!t || t.disabled || !t.dataset.act) return;
+  const fn = ACT[t.dataset.act];
+  if (fn) { if (t.tagName === 'A' || t.tagName === 'BUTTON') e.preventDefault(); fn(t.dataset, t, e); }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target, d = t.dataset || {};
+  if (d.chg) CHG[d.chg](d, t);
+  else if (d.fv) onFieldValue(t, 'change');
+  else if (d.fe) onFieldEdit(t, 'change');
+  else if (d.bind) onBind(t, 'change');
+});
+document.addEventListener('input', (e) => {
+  const t = e.target, d = t.dataset || {};
+  if (d.fv) onFieldValue(t, 'input');
+  else if (d.fe) onFieldEdit(t, 'input');
+  else if (d.bind) onBind(t, 'input');
+});
+
+initState();
+const hashPage = location.hash.slice(1);
+if (PAGES.some(([p]) => p === hashPage)) S.page = hashPage;
+render();
+</script>
+</body>
+</html>

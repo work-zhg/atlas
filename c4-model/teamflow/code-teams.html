@@ -178,11 +178,11 @@
         3.9
       ],
       "stereotype": "实体",
-      "responsibility": "团队接入的一个数字员工：Atlas 智能体的引用，加上名字、类型、模型的快照（列表显示用，加入和同步时刷新）；不能用了（Atlas 里删了、没权限了）标 available = false。",
+      "responsibility": "团队接入的一个数字员工：Atlas 智能体的引用和它在用户中心的用户 id（MCP 网关转来的调用只带用户 id，靠它认出是哪个数字员工），加上名字、类型、模型的快照（列表显示用，加入和同步时刷新）；不能用了（Atlas 里删了、没权限了）标 available = false。",
       "attributes": [
         [
           "+",
-          "atlas_agent_id"
+          "atlas_agent_id · uid（数字员工在用户中心的用户 id）"
         ],
         [
           "+",
@@ -307,11 +307,11 @@
         5.4
       ],
       "stereotype": "值对象",
-      "responsibility": "数字员工在 Atlas 里的样子，每次现读：技能决定它交出来的东西长什么样（例如「PRD 撰写」技能约定 PRD 的章节和自查规则）。",
+      "responsibility": "数字员工在 Atlas 里的样子，每次现读：技能决定它交出来的东西长什么样（例如「PRD 撰写」技能约定 PRD 的章节和自查规则）；挂没挂 TeamFlow 的 MCP 服务决定它能不能自己填表单。",
       "attributes": [
         [
           "+",
-          "atlas_agent_id · name · kind · model"
+          "atlas_agent_id · uid · name · kind · model"
         ],
         [
           "+",
@@ -319,7 +319,7 @@
         ],
         [
           "+",
-          "skills: [技能名]"
+          "skills: [技能名] · mcp_services: [服务名]"
         ],
         [
           "+",
@@ -421,7 +421,7 @@
       "name": "数字员工",
       "entry": "agents · add_agent · remove_agent · agent_card",
       "callers": "管理接口、项目领域",
-      "description": "只能加本租户 Atlas 里自己是 Owner 的、以数字员工为权限的智能体（记为接入人）；技能每次现读；智能体后来改成以人为权限的，标不能用"
+      "description": "只能加本租户 Atlas 里自己是 Owner 的、以数字员工为权限的智能体（记为接入人）；技能每次现读；智能体后来改成以人为权限的，标不能用；接入时看它有没有挂 TeamFlow 的 MCP 服务（表单工具），没挂只提示：能干活，不能自己填表单"
     },
     {
       "name": "使用权",
@@ -468,6 +468,10 @@
     {
       "decision": "归档只挡发起",
       "reason": "已经在跑的流程有人在评审、数字员工在干活，中途停下会留下做了一半的产出。"
+    },
+    {
+      "decision": "记下数字员工的用户 id",
+      "reason": "数字员工调表单工具时，MCP 网关转来的请求只带用户 id（X-Auth-Uid），不带智能体编号；记下它，流程运行才核对得了「调用的就是这个节点锁定的数字员工」。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
@@ -552,6 +556,11 @@
           "name": "atlas_agent_id",
           "type": "varchar(64)",
           "description": "Atlas 的智能体编号"
+        },
+        {
+          "name": "agent_uid",
+          "type": "uuid",
+          "description": "数字员工在用户中心的用户 id，接入时从 Atlas 读"
         },
         {
           "name": "name",

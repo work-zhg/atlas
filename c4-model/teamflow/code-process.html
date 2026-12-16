@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：AI TeamFlow - TeamFlow 服务 - 流程运行",
-  "description": "目标领域模型，只画期望的样子。发起、节点状态机与依赖推进、准出 / 准入评审、驳回与打回、终止、流程事件；领域总览见 code-domains.html",
+  "description": "目标领域模型，只画期望的样子。发起、节点状态机与依赖推进、准出 / 准入评审、驳回与打回、终止、流程表单的值、流程事件；领域总览见 code-domains.html",
   "component": "流程运行",
   "package": "atlas_teamflow.process",
-  "overview": "流程运行是 TeamFlow 的核心：一条流程按发起时锁定的模板版本跑，每个节点由数字员工干活，人在准出和准入时评审。节点有七种状态：待开始、人机协同中、准出评审中、待下游准入（已准出，等下游）、准入评审中、已通过、已打回。准入是「下阶段准入」：上游准出后还不算通过，由下游的准入评审人审它交的东西，下游准入通过才开工；上游的全部下游都开工了，上游才算通过；最后一个节点准出，流程完成。\n\n推进不靠定时器：每次状态迁移后，推进器看哪些节点的上游都已准出，有准入就开准入评审，没有就直接开工。只有第一个节点例外：发起后停在待开始，等执行人往流程空间传好资料、点「开始」才开工。节点要开工、冻结、停下时，流程运行只说「要做什么」（NodeWork 扩展点），由节点协作去和 Atlas 打交道。产出物在流程空间里，提交评审只记文件路径，不存内容、不做版本。所有状态迁移都记流程事件，既是追溯，也是待办和通知的来源。",
+  "overview": "流程运行是 TeamFlow 的核心：一条流程按发起时锁定的模板版本跑，每个节点由数字员工干活，人在准出和准入时评审。节点有七种状态：待开始、人机协同中、准出评审中、待下游准入（已准出，等下游）、准入评审中、已通过、已打回。准入是「下阶段准入」：上游准出后还不算通过，由下游的准入评审人审它交的东西，下游准入通过才开工；上游的全部下游都开工了，上游才算通过；最后一个节点准出，流程完成。\n\n推进不靠定时器：每次状态迁移后，推进器看哪些节点的上游都已准出，有准入就开准入评审，没有就直接开工。只有第一个节点例外：发起后停在待开始，等执行人往流程空间传好资料、点「开始」才开工。节点要开工、冻结、停下时，流程运行只说「要做什么」（NodeWork 扩展点），由节点协作去和 Atlas 打交道。产出物在流程空间里，提交评审只记文件路径，不存内容、不做版本。所有状态迁移都记流程事件，既是追溯，也是待办和通知的来源。\n\n流程表单的值也归流程运行：存在流程行上，按发起时锁定的版本的表单定义解释。哪一步必填、哪一步能改都是表单规则（code-form.html）：流程运行在发起、提交评审、改表单时把「在做什么、在哪个阶段、各阶段走到哪」组装成表单事件交给规则查，人和数字员工一样。改表单和改状态用同一把流程锁，「交过的必填字段不能清空」才判得准；每次修改记一条流程事件（改前改后）。改表单接口按字段名称传、值用给人看的写法，数字员工的 MCP 工具就是它，确认卡片才看得懂。",
   "elements": [
     {
       "id": "api",
@@ -46,7 +46,11 @@
       "methods": [
         [
           "+",
-          "发起、提交、评审、终止、追溯（process:run / view）"
+          "发起、改表单、提交、评审、终止、追溯（process:run / view）"
+        ],
+        [
+          "+",
+          "数字员工的读表单、改表单（经 MCP 网关）"
         ]
       ],
       "external": true,
@@ -61,15 +65,23 @@
         0.25
       ],
       "stereotype": "应用服务",
-      "responsibility": "流程运行的唯一入口：发起；开始首节点（判执行人）；提交评审（判执行人）；投票（判评审人）；终止；详情、列表、追溯；给待办列评审、给通知读事件；按数字员工汇总完成数和轮次。改状态的方法都先锁流程行。",
+      "responsibility": "流程运行的唯一入口：发起；开始首节点（判执行人）；读、改表单（node 有值 = 在这个阶段里改：数字员工经它的节点会话、人在步骤页；数字员工要核对节点锁定的就是它）；提交评审（判执行人）；投票（判评审人）；终止；详情、列表、追溯；给待办列评审、给通知读事件；按数字员工汇总完成数和轮次。发起、提交、改表单都按表单规则查；改状态、改表单的方法都先锁流程行。",
       "methods": [
         [
           "+",
-          "start(project, template, title, *, actor) -> Process"
+          "start(project, template, title, form, *, actor) -> Process"
         ],
         [
           "+",
           "begin(process, node, *, actor)"
+        ],
+        [
+          "+",
+          "form(process, *, node=None) -> FormView"
+        ],
+        [
+          "+",
+          "update_form(process, changes, *, actor, node=None)"
         ],
         [
           "+",
@@ -131,7 +143,7 @@
         2.0
       ],
       "stereotype": "聚合根",
-      "responsibility": "一条流程：编号在租户内递增（F-1024）；发起时锁模板版本、绑定流程空间；运行中、已完成、已终止。",
+      "responsibility": "一条流程：编号在租户内递增（F-1024）；发起时锁模板版本、绑定流程空间；带一份表单值；运行中、已完成、已终止。",
       "attributes": [
         [
           "+",
@@ -151,6 +163,10 @@
         ],
         [
           "+",
+          "form: FormValues"
+        ],
+        [
+          "+",
           "started_by · event_seq"
         ]
       ]
@@ -164,7 +180,7 @@
         2.0
       ],
       "stereotype": "领域事件",
-      "responsibility": "状态迁移、提交、投票、打回、终止各记一条；节点协作也记指令、接管、交还。和状态在同一个事务里写；data 里写明该告诉谁，待办与通知按 id 往后读。",
+      "responsibility": "状态迁移、提交、投票、打回、终止各记一条；节点协作也记指令、接管、交还；改表单记 form.updated，数字员工改的 actor 是数字员工、node_id 是它的节点。和状态在同一个事务里写；data 里写明该告诉谁，待办与通知按 id 往后读。",
       "attributes": [
         [
           "+",
@@ -185,7 +201,7 @@
         3.8
       ],
       "stereotype": "实体",
-      "responsibility": "流程里的一个节点：状态和轮次；数字员工在第一次开工时锁定，之后每轮都是它。",
+      "responsibility": "流程里的一个节点：七种状态和轮次；数字员工在第一次开工时锁定，之后每轮都是它。",
       "attributes": [
         [
           "+",
@@ -193,48 +209,23 @@
         ],
         [
           "+",
-          "status: NodeStatus · round"
+          "status: PENDING 待开始 | WORKING 人机协同中"
         ],
         [
           "+",
-          "agent（第一次开工时锁定）"
+          "　| EXIT_REVIEW 准出评审中 | EXITED 待下游准入"
+        ],
+        [
+          "+",
+          "　| ADMIT_REVIEW 准入评审中 | PASSED 已通过 | RETURNED 已打回"
+        ],
+        [
+          "+",
+          "round · agent（第一次开工时锁定：智能体编号 + 用户 id）"
         ],
         [
           "+",
           "started_at · passed_at"
-        ]
-      ]
-    },
-    {
-      "id": "ns",
-      "kind": "enum",
-      "name": "NodeStatus",
-      "at": [
-        -2.1,
-        3.8
-      ],
-      "stereotype": "值对象",
-      "responsibility": "节点的七种状态。",
-      "attributes": [
-        [
-          "",
-          "PENDING 待开始 · WORKING 人机协同中"
-        ],
-        [
-          "",
-          "EXIT_REVIEW 准出评审中"
-        ],
-        [
-          "",
-          "EXITED 待下游准入"
-        ],
-        [
-          "",
-          "ADMIT_REVIEW 准入评审中"
-        ],
-        [
-          "",
-          "PASSED 已通过 · RETURNED 已打回"
         ]
       ]
     },
@@ -355,7 +346,7 @@
         3.8
       ],
       "stereotype": "值对象",
-      "responsibility": "给数字员工的一轮工作单（结构化的，怎么措辞由节点协作决定）：工作说明、轮次、上游最近一次提交的文件、驳回或打回的意见。",
+      "responsibility": "给数字员工的一轮工作单（结构化的，怎么措辞由节点协作决定）：工作说明、轮次、上游最近一次提交的文件、表单当前填了的字段和这个节点提交前还要填的字段、驳回或打回的意见。开工那一刻的快照，之后改表单不改它。",
       "attributes": [
         [
           "+",
@@ -364,6 +355,10 @@
         [
           "+",
           "upstream: [(节点名, paths)]"
+        ],
+        [
+          "+",
+          "form: [(名称, 值)] · missing: [名称]"
         ],
         [
           "+",
@@ -429,6 +424,33 @@
       ],
       "external": true,
       "source": "流程空间领域"
+    },
+    {
+      "id": "fv",
+      "kind": "class",
+      "name": "FormValues",
+      "at": [
+        -2.25,
+        3.8
+      ],
+      "stereotype": "值对象",
+      "responsibility": "一条流程的表单值，按标识存在流程行上。apply 先用 FormSpec.resolve 把按名称传来的修改换成按标识的值，再交给规则查（FormSpec.check，表单事件里带阶段和各阶段走到哪）；有一条违规整次都不改；按字段合并，返回改了什么（改前改后）。filled 给工作单。",
+      "attributes": [
+        [
+          "+",
+          "{字段标识: 值}"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "apply(changes_by_name, spec, event) -> (FormValues, [改前改后])"
+        ],
+        [
+          "+",
+          "filled(spec) -> [(名称, 值)]"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -460,12 +482,6 @@
       "type": "composition",
       "description": "节点",
       "multiplicity": "1..*"
-    },
-    {
-      "from": "node",
-      "to": "ns",
-      "type": "association",
-      "description": "状态"
     },
     {
       "from": "node",
@@ -527,14 +543,21 @@
       "from": "svc",
       "to": "space",
       "description": "申请、查文件、转只读"
+    },
+    {
+      "from": "proc",
+      "to": "fv",
+      "type": "composition",
+      "description": "表单值",
+      "multiplicity": "1"
     }
   ],
   "capabilities": [
     {
       "name": "发起",
-      "entry": "start(project, template, title)",
+      "entry": "start(project, template, title, form)",
       "callers": "流程接口（读写成员）",
-      "description": "只收模板和标题：项目问配齐 → 项目给流程里的人授数字员工的使用权 → 锁外申请流程空间 → 一个事务里建流程（锁最新发布版、编号租户内递增）和节点、绑定空间；节点都停在待开始，首节点也不开工；申请失败就不发起"
+      "description": "收模板、标题和表单：先按最新发布版的表单规则查（发起事件：发起必填、发起可改、取值）（不过就 422、列出字段，什么都不做）→ 项目问配齐 → 项目给流程里的人授数字员工的使用权 → 锁外申请流程空间 → 一个事务里建流程（锁最新发布版、编号租户内递增、存表单值）和节点、绑定空间；节点都停在待开始，首节点也不开工；申请失败就不发起"
     },
     {
       "name": "开始首节点",
@@ -543,10 +566,22 @@
       "description": "只对待开始的首节点：锁流程行，首节点 → 人机协同中（锁数字员工），经 NodeWork 排开工指令；之后的节点照常按准入推进"
     },
     {
+      "name": "读表单",
+      "entry": "form(process, node=None)",
+      "callers": "流程接口（流程页；数字员工经 MCP 网关，带 node）",
+      "description": "表单定义（锁定的版本）、当前值、各阶段要填和能改的字段、进行中的节点还差哪些；数字员工只能读自己所在流程的"
+    },
+    {
+      "name": "改表单",
+      "entry": "update_form(process, changes)",
+      "callers": "流程接口（流程概览、步骤页的交付页签：能操作这条流程的人；数字员工经 MCP 网关，带 node）",
+      "description": "按字段名称传、只交改了的字段，按字段合并；锁流程行，组装改表单事件（node 有值就是这个阶段，流程概览上改没有阶段）交给表单规则查，有一条不过整次不改；同一事务写一条 form.updated（改前改后）；流程结束、终止后只读。数字员工：核对节点锁定的数字员工就是调用者"
+    },
+    {
       "name": "提交评审",
       "entry": "submit(process, node, paths)",
       "callers": "流程接口（这个节点的执行人）",
-      "description": "至少一个文件、都在空间里（锁外先查）；记提交、按项目当前分配锁评审人、开准出评审、冻结节点会话"
+      "description": "至少一个文件、都在空间里（锁外先查）；锁流程行后按表单规则查（提交事件：这个节点的必填；违规 422、列出字段）；记提交、按项目当前分配锁评审人、开准出评审、冻结节点会话"
     },
     {
       "name": "评审",
@@ -627,6 +662,26 @@
     {
       "decision": "没有超时",
       "reason": "协同和评审可能持续几天，到点结束会丢掉做了一半的工作；评审靠待办和通知提醒，数字员工的提问靠节点页对话里的卡片。"
+    },
+    {
+      "decision": "表单值存在流程行上，改表单也锁流程行",
+      "reason": "「能不能清空」要看节点状态，「能不能提交」要看表单值，两边必须在同一把锁里判断，否则查完必填、记提交之前，别人可能刚好把字段清空。表单只有几十个字段，放一列 JSON 就够，不另建表、不另立领域（另立就和流程运行互相依赖）。"
+    },
+    {
+      "decision": "改表单按字段合并，不整份覆盖",
+      "reason": "流程概览、步骤页可能几个人同时在改：只交改了的字段，不同人改不同字段互不覆盖；同一个字段后写的为准，记录里两次都有。"
+    },
+    {
+      "decision": "工作单只带表单的快照",
+      "reason": "开工时把当前值写进工作单，数字员工据此干活；之后改表单不打断正在跑的 run，下一轮的工作单带最新值。数字员工要最新值就调「读表单」。"
+    },
+    {
+      "decision": "必填、可改都按表单规则查，流程运行只组装事件",
+      "reason": "哪一步必填、哪一步能改由模板作者在表单规则里定，以后还会有新的规则类型；流程运行只负责在发起、提交评审、改表单时把运行状态交给规则（code-form.html），自己不写这些判断。"
+    },
+    {
+      "decision": "数字员工改表单：只认出它在哪个节点",
+      "reason": "能不能调改表单、怎么调由 MCP 定义（网关的工具授权、工具登记）；改哪些字段按它所在阶段的规则，和人一样。会话号是调用方带来的，CLI 沙箱里的程序能伪造，所以核对节点锁定的数字员工用户 id = X-Auth-Uid，伪造了也只能动同一个数字员工的节点。确认交给 Agent 平台的审批卡片，TeamFlow 不另做「待采纳」。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
@@ -681,6 +736,12 @@
           "type": "varchar(16)",
           "default": "'running'",
           "description": "running / completed / terminated"
+        },
+        {
+          "name": "form_values",
+          "type": "jsonb",
+          "default": "'{}'",
+          "description": "表单值 {字段标识: 值}，按锁定版本的表单定义解释"
         },
         {
           "name": "started_by",
@@ -764,6 +825,12 @@
           "type": "varchar(64)",
           "nullable": true,
           "description": "第一次开工时锁定"
+        },
+        {
+          "name": "agent_uid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "数字员工在用户中心的用户 id，和 atlas_agent_id 一起锁定；数字员工调表单工具时核对"
         },
         {
           "name": "started_at",
@@ -1002,7 +1069,7 @@
         {
           "name": "type",
           "type": "varchar(32)",
-          "description": "node.started、review.opened、vote.cast、node.returned、instruction.sent、node.taken_over、node.handed_back …"
+          "description": "node.started、review.opened、vote.cast、node.returned、form.updated、instruction.sent、node.taken_over …"
         },
         {
           "name": "node_id",
@@ -1013,12 +1080,12 @@
           "name": "actor",
           "type": "uuid",
           "nullable": true,
-          "description": "人；数字员工、系统为空"
+          "description": "人或数字员工的用户 id；系统为空"
         },
         {
           "name": "data",
           "type": "jsonb",
-          "description": "摘要和 to（该告诉谁）"
+          "description": "摘要和 to（该告诉谁）；form.updated 记每个字段的名称、改前、改后"
         }
       ],
       "indexes": [

@@ -151,6 +151,16 @@
         2.9,
         3.85
       ]
+    },
+    {
+      "id": "mcpgw",
+      "kind": "system",
+      "name": "MCP 网关",
+      "at": [
+        -0.45,
+        3.75
+      ],
+      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上按谁判（X-Auth-Uid）和会话号。"
     }
   ],
   "relationships": [
@@ -216,6 +226,13 @@
       "to": "notify",
       "description": "推送评审和打回",
       "technology": "HTTPS（Webhook）、SMTP"
+    },
+    {
+      "from": "mcpgw",
+      "to": "server",
+      "description": "数字员工调表单工具：读、改流程表单",
+      "technology": "JSON/HTTP（X-Auth-Uid = 数字员工，带会话号）",
+      "labelAt": 0.3
     }
   ]
 }

@@ -103,7 +103,7 @@
         0.25
       ],
       "stereotype": "应用服务",
-      "responsibility": "节点协作的唯一入口：实现 NodeWork（在调用方的事务里排指令、标冻结和停下）；人发的消息当场开 run；接管和交还；给节点页返回会话号和能不能发消息。",
+      "responsibility": "节点协作的唯一入口：实现 NodeWork（在调用方的事务里排指令、标冻结和停下）；人发的消息当场开 run；接管和交还；给节点页返回会话号和能不能发消息。按会话号找节点（数字员工调表单工具时，入口用它认出是哪个节点、会话还在协同中）。",
       "methods": [
         [
           "+",
@@ -120,6 +120,10 @@
         [
           "+",
           "take_over(node, *, actor) · hand_back(node, note, *, actor)"
+        ],
+        [
+          "+",
+          "node_of_thread(thread) -> (node, state) | None"
         ]
       ]
     },
@@ -190,7 +194,7 @@
         3.9
       ],
       "stereotype": "领域服务",
-      "responsibility": "把工作单写成给数字员工的话：工作说明，上游最近一次提交的文件路径（不拷贝、不带上游对话），约定产出写在「{节点名}/」下、不改上游提交的文件（有问题就提），驳回或打回的意见。",
+      "responsibility": "把工作单写成给数字员工的话：工作说明，上游最近一次提交的文件路径（不拷贝、不带上游对话），约定产出写在「{节点名}/」下、不改上游提交的文件（有问题就提），流程表单里填了的字段（名称：值）、按表单规则这个节点提交前还要填和能改的字段、流程编号，告诉数字员工可以用 TeamFlow 的「读表单」「改表单」工具填（改的时候执行人会看到确认卡片），驳回或打回的意见。",
       "methods": [
         [
           "+",
@@ -261,7 +265,7 @@
       "methods": [
         [
           "+",
-          "session(node) · add · save"
+          "session(node) · by_thread(thread) · add · save"
         ],
         [
           "+",
@@ -387,6 +391,12 @@
       "entry": "session_of",
       "callers": "流程接口（节点页）",
       "description": "会话号和「能不能发消息」；节点页的对话组件拿会话号直连 Atlas，能不能发决定显不显示输入框"
+    },
+    {
+      "name": "按会话号找节点",
+      "entry": "node_of_thread(thread)",
+      "callers": "流程接口（数字员工调表单工具）",
+      "description": "MCP 网关转来的 X-Thread-Id → 节点和会话状态；只有协同中（没冻结、没接管、没停下）才算数，其余由入口拒绝"
     }
   ],
   "decisions": [
@@ -500,6 +510,16 @@
           "name": "taken_by",
           "type": "uuid",
           "nullable": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_tf_node_session_thread",
+          "columns": [
+            "atlas_thread_id"
+          ],
+          "unique": true,
+          "description": "按会话号找节点"
         }
       ]
     },

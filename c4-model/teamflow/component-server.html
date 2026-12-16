@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：AI TeamFlow - TeamFlow 服务",
-  "description": "目标模型。组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知，前面是四个入口，协调层是多副本共用的基础设施（领域之间的类级依赖见 code-domains.html）。三个业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/，api/ 是入口。整体设计见 design-teamflow.html",
+  "description": "目标模型。组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知，前面是四个入口，协调层是多副本共用的基础设施（领域之间的类级依赖见 code-domains.html）。三个业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、表单定义、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/，api/ 是入口。整体设计见 design-teamflow.html",
   "system": "AI TeamFlow",
   "container": "TeamFlow 服务",
   "elements": [
@@ -31,7 +31,7 @@
       "shape": "browser",
       "technology": "Next.js / React（antd + 共享对话组件 chat-ui）",
       "name": "TeamFlow 前端",
-      "description": "两级菜单：项目、团队、流程市场；流程图、节点对话、流程空间、追溯。",
+      "description": "两级菜单：项目、团队、流程市场；流程图、流程表单、节点对话、流程空间、追溯。",
       "at": [
         1.4,
         -0.1
@@ -42,7 +42,7 @@
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
-      "description": "/api/v1：团队、成员与数字员工、流程模板（编排、校验、发布、从市场拷贝）、流程市场（浏览；运营管理员编辑、发布、上下架）、项目与项目配置。",
+      "description": "/api/v1：团队、成员与数字员工、流程模板（编排步骤和表单、校验、发布、从市场拷贝）、流程市场（浏览；运营管理员编辑、发布、上下架）、项目与项目配置。",
       "at": [
         -0.6,
         1.3
@@ -53,7 +53,7 @@
       "kind": "component",
       "name": "流程接口",
       "technology": "FastAPI Router + SSE",
-      "description": "/api/v1：发起、开始首节点、流程列表与详情、提交评审、评审结论、终止、追溯、节点的会话号和能不能发消息、流程空间的文件、等你处理与通知（含团队的通知渠道）；按流程推送实时事件。",
+      "description": "/api/v1：发起、开始首节点、流程列表与详情、流程表单（看、改；数字员工经 MCP 网关调的读表单、改表单也是这两个接口）、提交评审、评审结论、终止、追溯、节点的会话号和能不能发消息、流程空间的文件、等你处理与通知（含团队的通知渠道）；按流程推送实时事件。",
       "at": [
         1.4,
         1.3
@@ -119,7 +119,7 @@
       "kind": "component",
       "name": "流程模板",
       "technology": "SQLAlchemy 异步",
-      "description": "团队的流程模板：草稿、校验、发布版本（发布后不改）；空白新建，或从流程市场拷贝（记来源）。",
+      "description": "团队的流程模板（角色、步骤、表单）：草稿、校验、发布版本（发布后不改）；空白新建，或从流程市场拷贝（记来源）。",
       "at": [
         0.5,
         2.6
@@ -141,7 +141,7 @@
       "kind": "component",
       "name": "流程运行",
       "technology": "SQLAlchemy 异步",
-      "description": "发起（锁模板版本）、节点状态机与依赖推进、准出 / 准入评审、驳回与打回、终止；提交评审只记文件路径；流程事件（追溯）。",
+      "description": "发起（锁模板版本、查发起必填）、节点状态机与依赖推进、准出 / 准入评审（提交时查这个节点的必填）、驳回与打回、终止；提交评审只记文件路径；流程表单的值；流程事件（追溯）。",
       "at": [
         1.6,
         3.9
@@ -246,6 +246,16 @@
         -3.3,
         5.2
       ]
+    },
+    {
+      "id": "mcpgw",
+      "kind": "system",
+      "name": "MCP 网关",
+      "at": [
+        6.6,
+        0.05
+      ],
+      "description": "Agent 平台的 MCP 网关：认智能体的 Key、判权，把登记的接口当成 MCP 工具给智能体调；转发时带上按谁判（X-Auth-Uid）和会话号。"
     }
   ],
   "relationships": [
@@ -302,7 +312,7 @@
     {
       "from": "flowapi",
       "to": "process",
-      "description": "发起、评审、终止、追溯"
+      "description": "发起、改表单、评审、终止、追溯"
     },
     {
       "from": "flowapi",
@@ -427,6 +437,18 @@
       "to": "redis",
       "description": "发布订阅",
       "technology": "Redis 协议"
+    },
+    {
+      "from": "mcpgw",
+      "to": "flowapi",
+      "description": "数字员工读表单、改表单",
+      "technology": "JSON/HTTP（X-Auth-Uid = 数字员工，X-Thread-Id）",
+      "labelAt": 0.3
+    },
+    {
+      "from": "flowapi",
+      "to": "collab",
+      "description": "数字员工的调用：按会话号找节点"
     }
   ]
 }
