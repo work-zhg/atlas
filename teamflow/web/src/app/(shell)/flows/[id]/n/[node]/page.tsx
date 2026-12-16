@@ -1,8 +1,11 @@
 "use client";
 
 /**
- * 步骤页（后端叫节点）：顶部是步骤条和「谁负责」，左边是和数字员工的对话，右边是交付 / 参考资料 / 说明 / 评审。
+ * 步骤页（后端叫节点）：大部分时间是和数字员工的对话，所以对话占满；顶部是步骤条、谁负责和几个按钮——
+ * 资料 · 交付 · 说明 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉。
  *
+ * ★ 负责人：顶栏下一条提示「提交评审前还差什么」（要填的信息、交付文件），点了打开「提交评审」。
+ * ★ 轮到我评审：评审卡片固定在对话上方（能收起），审完就没了。
  * ★ 对话组件直连 Agent 平台：看对话、回答提问、审批、停止都不经 TeamFlow；
  *   只有开新一轮（负责人下指令）经 TeamFlow（submitRun），TeamFlow 记下 run 和步骤的对应。
  * ★ 系统发的开工说明、退回意见、继续说明画成卡片（按 run 认，见 instructions），不当成谁说的话。
@@ -10,26 +13,37 @@
  * ★ 暂停数字员工（后端叫接管）：它停下，人直接改文件；改完「让它继续」并留一句话。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Tooltip } from "antd";
+import { App, Button, Drawer, Input, Tooltip } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type Message, type SubmitRun } from "@atlas/chat-ui";
 
-import { NodePanel } from "@/components/NodePanel";
-import { AgentChip, Empty, Icon, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
+import { useStepNeeds } from "@/components/FormCard";
+import { About, Decide, Delivered, History, Inputs, Submit, type PanelProps } from "@/components/NodePanel";
+import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
-import { MATERIALS_DIR } from "@/lib/format";
+import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
-import { useNode } from "@/lib/queries";
+import { useNode, useSpace } from "@/lib/queries";
 import { isRoot, nodeIds, stepNos } from "@/lib/structure";
 import type { Instruction, NodeDetail, ProcessDetail, ProcessNode } from "@/lib/types";
+
+type DrawerKey = "submit" | "out" | "in" | "about" | "history";
+const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", in: "资料", about: "说明", history: "评审记录" };
 
 export default function StepPage() {
   const { id, node: nid } = useParams<{ id: string; node: string }>();
   const { proc, events, nameOf, agentOf } = useFlow(id);
   const detail = useNode(id, nid);
+  // 关抽屉时内容留着（关的动画里不闪空），下次打开换内容
+  const [drawer, setDrawer] = useState<DrawerKey>("in");
+  const [opened, setOpened] = useState(false);
+  const show = (k: DrawerKey) => {
+    setDrawer(k);
+    setOpened(true);
+  };
 
   if (proc.error) return <LoadError error={proc.error} />;
   if (!proc.data) return <Loading />;
@@ -41,6 +55,16 @@ export default function StepPage() {
   const agent = agentOf(node);
   const execRole = s.roles[node.exec_role] ?? node.exec_role;
   const lastReturn = [...(events.data ?? [])].reverse().find((e) => e.node_id === nid && (e.type === "node.returned" || e.type === "node.started"));
+  const canSubmit = node.i_am_executor && p.status === "running" && node.status === "working";
+  const review = node.open_review;
+  const panel: PanelProps = { process: p, node, detail: detail.data, nameOf, agent };
+  const nReviews = detail.data?.reviews.length ?? 0;
+  const tool = (k: DrawerKey, icon: IconName, extra?: ReactNode) => (
+    <Button size="small" type="text" icon={<Icon name={icon} size={14} />} onClick={() => show(k)}>
+      {DRAWER[k]}
+      {extra}
+    </Button>
+  );
 
   return (
     <div className="steppage">
@@ -85,7 +109,16 @@ export default function StepPage() {
             )}
           </span>
           <span className="sp" />
+          {tool("in", "folder")}
+          {!canSubmit && tool("out", "file")}
+          {tool("about", "book")}
+          {tool("history", "clock", !!nReviews && <span className="badge">{nReviews}</span>)}
           <PauseButton process={p} node={node} />
+          {canSubmit && (
+            <Button size="small" type="primary" icon={<Icon name="send" size={13} />} onClick={() => show("submit")}>
+              提交评审
+            </Button>
+          )}
         </div>
         {lastReturn?.type === "node.returned" && node.status === "working" && (
           <div className="banner danger" style={{ marginTop: 10 }}>
@@ -98,14 +131,57 @@ export default function StepPage() {
         )}
         {node.session.state === "taken_over" && node.status === "working" && <Paused process={p} node={node} nameOf={nameOf} agent={agent} />}
       </div>
-      <div className="nodepage">
-        <div className="left">
-          <Conversation process={p} node={node} detail={detail.data} agent={agent} nameOf={nameOf} />
+      {canSubmit && <Ready process={p} node={node} onOpen={() => show("submit")} />}
+      {review && !review.i_can_vote && (
+        <div className="ready wait">
+          <Icon name="clock" size={15} />
+          {STAGE[review.stage]}评审中：等 {review.reviewers.map(nameOf).join("、") || "评审人"}
+          {review.stage === "exit" && "；评审期间数字员工暂停"}
         </div>
-        <div className="right">
-          <NodePanel process={p} node={node} detail={detail.data} nameOf={nameOf} agent={agent} />
+      )}
+      {review?.i_can_vote && (
+        <div className="reviewdock">
+          <Decide {...panel} stage={review.stage} />
         </div>
+      )}
+      <div className="nodechat">
+        <Conversation process={p} node={node} detail={detail.data} agent={agent} nameOf={nameOf} />
       </div>
+      <Drawer open={opened} onClose={() => setOpened(false)} title={DRAWER[drawer]} width={drawer === "submit" ? 500 : 460} destroyOnHidden>
+        {drawer === "submit" && <Submit {...panel} onDone={() => setOpened(false)} />}
+        {drawer === "out" && <Delivered {...panel} />}
+        {drawer === "in" && <Inputs {...panel} />}
+        {drawer === "about" && <About {...panel} />}
+        {drawer === "history" && <History {...panel} />}
+      </Drawer>
+    </div>
+  );
+}
+
+/** 负责人：提交评审前还差什么（这一步要填的信息、交付文件），点了打开「提交评审」 */
+function Ready({ process: p, node, onOpen }: { process: ProcessDetail; node: ProcessNode; onOpen: () => void }) {
+  const { required, missing } = useStepNeeds(p.id, node.id);
+  const own = useSpace(p.id, node.name);
+  const files = (own.data?.entries ?? []).filter((e) => !e.is_dir).length;
+  const ok = !missing.length && files > 0;
+  return (
+    <div className={`ready ${ok ? "done" : ""}`}>
+      <Icon name={ok ? "check" : "alert"} size={15} />
+      <b>提交评审前</b>
+      {!!required.length && (
+        <span className="it">
+          {!missing.length && <Icon name="check" size={13} />}要填的信息 {required.length - missing.length}/{required.length}
+        </span>
+      )}
+      <span className="it">
+        {files > 0 && <Icon name="check" size={13} />}
+        {files ? `「${node.name}」文件夹里 ${files} 个文件` : `「${node.name}」文件夹里还没有文件`}
+      </span>
+      {!!missing.length && <span className="faint ellipsis">还要填：{missing.map((f) => f.label).join("、")}</span>}
+      <span className="sp" />
+      <a onClick={onOpen} style={{ whiteSpace: "nowrap" }}>
+        {missing.length ? "去填写" : "去提交"} →
+      </a>
     </div>
   );
 }

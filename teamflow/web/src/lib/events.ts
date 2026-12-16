@@ -69,7 +69,7 @@ export function describe(
     case "form.updated": {
       const changes = (d.changes as { label: string; before: string; after: string }[] | undefined) ?? [];
       const text = changes.map((c) => `${c.label} ${c.before} → ${c.after}`).join("；");
-      return m(`${actor}${d.by_agent ? "（数字员工）" : ""} 改了表单：${text}`, "talk");
+      return m(`${actor}${d.by_agent ? "（数字员工）" : ""} 改了详情：${text}`, "talk");
     }
     default:
       // instruction.sent、review.opened、review.approved：系统内部的步骤

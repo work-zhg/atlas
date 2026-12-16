@@ -5,6 +5,8 @@
  * 模板（编排器、市场）还标出准入 / 准出由哪些角色审。
  *
  * ★ 只按结构画（依赖由结构推出来，不画连线）。流程页传各步骤的状态，编排器传选中的步骤。
+ * ★ 流程页的卡片按状态着色（边框 + 浅底色），卡片下半截写这一步现在怎样（谁在做、等谁、还要填什么）；
+ *   要我处理的（轮到我做、等我评审）再加一圈高亮。
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -21,6 +23,10 @@ export interface NodeState {
   agent?: string | null;
   /** 负责的人 */
   people?: { id: string; name: string }[];
+  /** 这一步现在怎样（流程概览）：画在卡片下半截 */
+  now?: ReactNode;
+  /** 要我处理（轮到我做、等我评审）：卡片高亮 */
+  mine?: boolean;
 }
 
 interface Props {
@@ -76,6 +82,7 @@ export function FlowGraph(p: Props) {
               ))}
               {!st.agent && !st.people?.length && <span className="faint">还没配人</span>}
             </div>
+            {st.now && <div className="fnow">{st.now}</div>}
           </>
         ) : (
           <>
@@ -97,8 +104,8 @@ export function FlowGraph(p: Props) {
         )}
       </>
     );
-    const cls = `fnode ${p.selected === id ? "on" : ""} ${p.bad?.has(id) ? "bad" : ""}`;
-    const style = color ? { borderColor: color.color + "66" } : undefined;
+    const cls = `fnode ${st ? "live" : ""} ${st?.mine ? "mine" : ""} ${p.selected === id ? "on" : ""} ${p.bad?.has(id) ? "bad" : ""}`;
+    const style = color ? { borderColor: color.color + "66", background: `color-mix(in srgb, ${color.bg} 45%, var(--bg-1))` } : undefined;
     if (p.href)
       return (
         <Link key={id} href={p.href(id)} className={cls} style={style}>

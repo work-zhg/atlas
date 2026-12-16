@@ -1,42 +1,41 @@
 "use client";
 
 /**
- * 步骤页右侧：轮到我评审时是评审区；否则是 交付 · 参考资料 · 说明 · 评审记录。
+ * 步骤页上对话以外的几块：评审卡片（轮到我评审时固定在对话上方），其余在顶栏按钮打开的抽屉里——
+ * 提交评审（负责人）· 交付（别人看）· 资料 · 说明 · 评审记录。
  *
- * ★ 交付：负责人在这里填这一步的表单（按表单规则：要填的、能改的）、勾文件、提交评审（默认勾上这一步
- *   文件夹里的文件；别的文件夹的另外选）。只记这一轮交了哪些文件，文件本身不做版本管理。
- * ★ 准出评审：审这一步交的文件 → 同意 / 退回修改（这一步再做一轮）。
+ * ★ 提交评审：负责人在这里填这一步要填的信息（按表单规则：要填的、能改的）、勾文件、提交（默认勾上这一步
+ *   文件夹里的文件；别的文件夹的另外选）。要填的没填齐、没勾文件不能提交，按钮下面说还差什么。
+ *   只记这一轮交了哪些文件，文件本身不做版本管理。
+ * ★ 准出评审：审这一步交的文件和填的信息 → 同意 / 退回修改（这一步再做一轮）。
  *   准入评审：审上一步交的文件 → 同意，开始这一步 / 退回上一步（上一步重做）。退回必须写意见，意见就是下一轮的要求。
- * ★ 文件点了都在新标签页打开（这里太窄，看不全）。
+ * ★ 文件点了都在新标签页打开。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Checkbox, Input, Select, Tabs } from "antd";
+import { App, Button, Checkbox, Input, Select } from "antd";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { api, errorText } from "@/lib/api";
+import { emptyValue } from "@/lib/form";
 import { ago, base, dt, MATERIALS_DIR, NODE_STATUS, RULE, STAGE } from "@/lib/format";
 import { useAgentCard, useSpace, useTeamAgents } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
 import type { NodeDetail, ProcessDetail, ProcessNode, Review, ReviewSpec } from "@/lib/types";
 
-import { StepForm } from "./FormCard";
+import { StepForm, useProcessForm, useStepNeeds } from "./FormCard";
+import { FieldText } from "./FormFields";
 import { PickFilesModal } from "./PickFilesModal";
 import { AgentChip, FileChip, Icon, viewHref, Who } from "./ui";
 
-interface Props {
+export interface PanelProps {
   process: ProcessDetail;
   node: ProcessNode;
   detail: NodeDetail | undefined;
   nameOf: (id: string | null | undefined) => string;
   agent: string | null;
 }
-
-export function NodePanel(p: Props) {
-  const open = p.node.open_review;
-  if (open?.i_can_vote) return <Decide {...p} stage={open.stage} />;
-  return <Tabbed {...p} />;
-}
+type Props = PanelProps;
 
 /** 评审人：角色名 + 现在是谁 */
 function reviewers(p: ProcessDetail, spec: ReviewSpec, nameOf: Props["nameOf"]) {
@@ -58,9 +57,9 @@ function FileRow({ processId, path, label, extra, check }: { processId: string; 
   );
 }
 
-// ───────────────────────────── 评审区
+// ───────────────────────────── 评审卡片（固定在对话上方）
 
-function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage: "admit" | "exit" }) {
+export function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage: "admit" | "exit" }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const s = process.structure;
@@ -72,6 +71,10 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
   const files = review?.files ?? subs.flatMap((x) => x?.paths ?? []);
   const by = subs.find((x) => x)?.submitted_by;
   const at = subs.find((x) => x)?.submitted_at;
+  // 准出评审连同这一步填的信息一起看
+  const form = useProcessForm(process.id, node.id).data;
+  const info = stage === "exit" && form?.stage ? form.fields.filter((f) => form.stage!.required.includes(f.key) || form.stage!.editable?.includes(f.key)) : [];
+  const [folded, setFolded] = useState(false);
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [comment, setComment] = useState("");
   const [returnTo, setReturnTo] = useState<string | undefined>(ups[0]?.id);
@@ -109,72 +112,87 @@ function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage
   const needWhy = decision === "reject" && !comment.trim();
 
   return (
-    <div className="rp">
-      <div className={`banner ${stage === "exit" ? "warn" : "purple"}`}>
-        <Icon name="shield" size={15} />
-        <div>
-          <b>
-            等你{STAGE[stage]}评审{review ? ` · 第 ${review.round} 轮` : ""}
-          </b>
-          <div className="sm">
-            {stage === "exit"
-              ? `${by ? nameOf(by) : "负责人"} 提交了 ${files.length} 个文件${at ? ` · ${ago(at)}` : ""}`
-              : `上一步「${ups.map((u) => u.name).join("、")}」交付了 ${files.length} 个文件：能开始就同意，不能就退回（可以退到更早的步骤）`}
+    <div className={`reviewcard ${stage}`}>
+      <div className="row" style={{ cursor: "pointer" }} onClick={() => setFolded((x) => !x)}>
+        <Icon name="shield" size={16} />
+        <b>
+          等你{STAGE[stage]}评审{review ? ` · 第 ${review.round} 轮` : ""}
+        </b>
+        <span className="sm muted ellipsis grow">
+          {stage === "exit"
+            ? `${by ? nameOf(by) : "负责人"} 提交了 ${files.length} 个文件${at ? ` · ${ago(at)}` : ""}`
+            : `上一步「${ups.map((u) => u.name).join("、")}」交付了 ${files.length} 个文件：能开始就同意，不能就退回`}
+        </span>
+        <a className="xs">{folded ? "展开" : "收起"}</a>
+      </div>
+      {!folded && (
+        <div className="rbody">
+          <div className="xs muted">交的文件（点开在新标签页看）</div>
+          <div>
+            {files.map((f) => (
+              <FileChip key={f} processId={process.id} path={f} />
+            ))}
           </div>
-        </div>
-      </div>
-      <div className="col" style={{ gap: 6 }}>
-        {files.map((f) => (
-          <FileRow key={f} processId={process.id} path={f} extra={<Icon name="right" size={13} />} />
-        ))}
-        <div className="xs faint">点文件在新标签页打开</div>
-      </div>
-      <div className="pcard">
-        <h3>你的结论</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          {opts.map(([v, t, sub, color]) => (
-            <div key={v} className={`radio-card ${decision === v ? "on" : ""}`} onClick={() => setDecision(v)} style={{ padding: "9px 10px" }}>
-              <input type="radio" readOnly checked={decision === v} style={{ marginTop: 3 }} />
-              <div>
-                <b className="sm" style={{ color }}>
-                  {t}
-                </b>
-                <div className="xs muted">{sub}</div>
+          {!!info.length && (
+            <>
+              <div className="xs muted" style={{ marginTop: 10 }}>
+                这一步填的信息
               </div>
-            </div>
-          ))}
-        </div>
-        {stage === "admit" && decision === "reject" && backs.length > 1 && (
-          <Select
-            style={{ width: "100%", marginTop: 8 }}
-            value={returnTo}
-            onChange={setReturnTo}
-            options={backs.map((u) => ({
-              value: u.id,
-              label: `退回「${u.name}」${ups.some((x) => x.id === u.id) ? "（上一步）" : ""}`,
-            }))}
+              <div className="fform">
+                {info.map((f) => (
+                  <div key={f.key} className="frow">
+                    <div className="fk">{f.label}</div>
+                    <div className="fvv">{emptyValue(f.value) ? <span className="faint">—</span> : <FieldText field={f} processId={process.id} />}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+            {opts.map(([v, t, sub, color]) => (
+              <div key={v} className={`radio-card ${decision === v ? "on" : ""}`} onClick={() => setDecision(v)} style={{ padding: "9px 10px" }}>
+                <input type="radio" readOnly checked={decision === v} style={{ marginTop: 3 }} />
+                <div>
+                  <b className="sm" style={{ color }}>
+                    {t}
+                  </b>
+                  <div className="xs muted">{sub}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {stage === "admit" && decision === "reject" && backs.length > 1 && (
+            <Select
+              style={{ width: "100%", marginTop: 8 }}
+              value={returnTo}
+              onChange={setReturnTo}
+              options={backs.map((u) => ({
+                value: u.id,
+                label: `退回「${u.name}」${ups.some((x) => x.id === u.id) ? "（上一步）" : ""}`,
+              }))}
+            />
+          )}
+          <Input.TextArea
+            style={{ marginTop: 8 }}
+            autoSize={{ minRows: 2, maxRows: 6 }}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            maxLength={2000}
+            placeholder={
+              stage === "exit"
+                ? `意见（退回时必填：会发给${agent ?? "数字员工"}，作为下一轮的要求）`
+                : "意见（退回时必填：会发给上一步，作为重做的要求）"
+            }
           />
-        )}
-        <Input.TextArea
-          style={{ marginTop: 8 }}
-          rows={3}
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          maxLength={2000}
-          placeholder={
-            stage === "exit"
-              ? `意见（退回时必填：会发给${agent ?? "数字员工"}，作为下一轮的要求）`
-              : "意见（退回时必填：会发给上一步，作为重做的要求）"
-          }
-        />
-        <div className="row" style={{ marginTop: 10 }}>
-          <span className="sp" />
-          <Button type="primary" loading={busy} disabled={!decision || needWhy} onClick={() => void go()}>
-            提交结论
-          </Button>
+          <div className="row" style={{ marginTop: 10 }}>
+            <span className="sp" />
+            <Button type="primary" loading={busy} disabled={!decision || needWhy} onClick={() => void go()}>
+              提交结论
+            </Button>
+          </div>
+          {review && review.reviewers.length > 1 && <Votes review={review} nameOf={nameOf} title={`评审人（${RULE[review.rule]}）`} />}
         </div>
-      </div>
-      {review && review.reviewers.length > 1 && <Votes review={review} nameOf={nameOf} title={`评审人（${RULE[review.rule]}）`} />}
+      )}
     </div>
   );
 }
@@ -209,42 +227,10 @@ function Decision({ v }: { v: Review["votes"][number] }) {
   );
 }
 
-// ───────────────────────────── 四个页签
+// ───────────────────────────── 抽屉里的几块
 
-function Tabbed(p: Props) {
-  const { process, node, nameOf } = p;
-  const s = process.structure;
-  const spec = s.nodes[node.id]!;
-  const mineToSubmit = node.i_am_executor && process.status === "running" && node.status === "working";
-  const [tab, setTab] = useState(node.status === "pending" ? "in" : "out");
-
-  return (
-    <div className="rp">
-      {node.open_review && (
-        <div className="banner warn">
-          <Icon name="shield" size={15} />
-          <div>
-            {STAGE[node.open_review.stage]}评审中：等 {node.open_review.reviewers.map((u) => nameOf(u)).join("、")}
-          </div>
-        </div>
-      )}
-      <Tabs
-        size="small"
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          { key: "out", label: "交付", children: mineToSubmit ? <Deliver {...p} /> : <Delivered {...p} /> },
-          { key: "in", label: "参考资料", children: <Inputs {...p} /> },
-          { key: "cfg", label: "说明", children: <About {...p} spec={spec} /> },
-          { key: "rev", label: `评审记录${p.detail?.reviews.length ? `（${p.detail.reviews.length}）` : ""}`, children: <History {...p} /> },
-        ]}
-      />
-    </div>
-  );
-}
-
-/** 负责人提交：勾这一步文件夹里的文件（可以再从别的文件夹加），提交评审 */
-function Deliver({ process, node, nameOf }: Props) {
+/** 提交评审（负责人）：填这一步要填的信息、勾这一步文件夹里的文件（可以再从别的文件夹加），提交 */
+export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const spec = process.structure.nodes[node.id]!;
@@ -254,6 +240,7 @@ function Deliver({ process, node, nameOf }: Props) {
   const [extra, setExtra] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { missing } = useStepNeeds(process.id, node.id);
   // 默认：上一轮交过的接着交；没交过就勾上文件夹里的全部
   useEffect(() => {
     if (sel !== null || !own.data) return;
@@ -271,6 +258,7 @@ function Deliver({ process, node, nameOf }: Props) {
       await qc.invalidateQueries({ queryKey: ["process", process.id] });
       await qc.invalidateQueries({ queryKey: ["node", process.id, node.id] });
       message.success("已提交评审");
+      onDone();
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -279,33 +267,40 @@ function Deliver({ process, node, nameOf }: Props) {
   };
 
   const rows = [...files.map((f) => ({ path: f.path, at: f.modified_at })), ...extra.map((x) => ({ path: x, at: null }))];
+  const why = missing.length ? `还要填：${missing.map((f) => f.label).join("、")}` : !chosen.length ? "至少勾一个文件" : null;
   return (
-    <div className="col" style={{ gap: 8 }}>
+    <div className="col" style={{ gap: 18 }}>
       <StepForm process={process} node={node.id} />
-      <div className="sm">
-        {rows.length ? "勾上这一轮要交的文件：" : `「${node.name}」文件夹里还没有文件：数字员工写好后会出现在这里`}
-      </div>
-      {rows.map((r) => (
-        <FileRow
-          key={r.path}
-          processId={process.id}
-          path={r.path}
-          label={r.path.startsWith(`${node.name}/`) ? base(r.path) : r.path}
-          check={<Checkbox checked={chosen.includes(r.path)} onChange={() => toggle(r.path)} />}
-          extra={r.at && <span className="xs faint">{ago(r.at)}</span>}
-        />
-      ))}
-      <div className="row">
+      <div className="dsec">
+        <h4>
+          <Icon name="folder" size={14} />
+          交付文件
+        </h4>
+        <div className="sm muted" style={{ marginBottom: 6 }}>
+          {rows.length ? "勾上这一轮要交的文件：" : `「${node.name}」文件夹里还没有文件：数字员工写好后会出现在这里`}
+        </div>
+        {rows.map((r) => (
+          <FileRow
+            key={r.path}
+            processId={process.id}
+            path={r.path}
+            label={r.path.startsWith(`${node.name}/`) ? base(r.path) : r.path}
+            check={<Checkbox checked={chosen.includes(r.path)} onChange={() => toggle(r.path)} />}
+            extra={r.at && <span className="xs faint">{ago(r.at)}</span>}
+          />
+        ))}
         <a className="xs" onClick={() => setPicking(true)}>
           从其他文件夹选
         </a>
-        <span className="sp" />
-        <Button type="primary" icon={<Icon name="send" size={14} />} loading={busy} disabled={!chosen.length} onClick={() => void submit()}>
+      </div>
+      <div className="dfoot">
+        <div className="xs faint" style={{ marginBottom: 8 }}>
+          评审人：{reviewers(process, spec.exit, nameOf)}。评审期间数字员工暂停
+        </div>
+        <Button type="primary" block icon={<Icon name="send" size={14} />} loading={busy} disabled={!!why} onClick={() => void submit()}>
           提交评审{chosen.length ? `（${chosen.length} 个文件）` : ""}
         </Button>
-      </div>
-      <div className="xs faint">
-        评审人：{reviewers(process, spec.exit, nameOf)}。评审期间数字员工暂停
+        {why && <div className="xs warn-text" style={{ marginTop: 6 }}>{why}</div>}
       </div>
       {picking && (
         <PickFilesModal
@@ -324,8 +319,8 @@ function Deliver({ process, node, nameOf }: Props) {
   );
 }
 
-/** 别人看、或者不在进行中：最近一轮交了什么，加上这一步文件夹里的文件 */
-function Delivered({ process, node }: Props) {
+/** 交付（别人看、或者不在进行中）：最近一轮交了什么，加上这一步文件夹里的文件 */
+export function Delivered({ process, node }: Props) {
   const own = useSpace(process.id, node.name);
   const files = (own.data?.entries ?? []).filter((e) => !e.is_dir);
   const sub = node.latest_submission;
@@ -362,8 +357,8 @@ function Delivered({ process, node }: Props) {
   );
 }
 
-/** 参考资料：上一步交付的文件 + 成员上传的资料 */
-function Inputs({ process, node }: Props) {
+/** 资料：上一步交付的文件 + 成员上传的资料 */
+export function Inputs({ process, node }: Props) {
   const ups = (upstreams(process.structure)[node.id] ?? []).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
   const materials = useSpace(process.id, MATERIALS_DIR);
   const docs = (materials.data?.entries ?? []).filter((e) => !e.is_dir);
@@ -407,8 +402,10 @@ function Inputs({ process, node }: Props) {
   );
 }
 
-function About({ process, node, nameOf, agent, spec }: Props & { spec: ProcessDetail["structure"]["nodes"][string] }) {
+/** 说明：工作说明、谁负责、准入 / 准出由谁审 */
+export function About({ process, node, nameOf, agent }: Props) {
   const s = process.structure;
+  const spec = s.nodes[node.id]!;
   return (
     <div className="pcard">
       <dl className="kv" style={{ gridTemplateColumns: "72px 1fr" }}>
@@ -445,7 +442,8 @@ function About({ process, node, nameOf, agent, spec }: Props & { spec: ProcessDe
   );
 }
 
-function History({ process, detail, nameOf }: Props) {
+/** 评审记录：每一轮评审交了什么、谁怎么评的 */
+export function History({ process, detail, nameOf }: Props) {
   if (!detail?.reviews.length) return <div className="sm muted">还没有评审</div>;
   return (
     <div className="col" style={{ gap: 10 }}>

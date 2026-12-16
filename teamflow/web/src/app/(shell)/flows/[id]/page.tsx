@@ -1,123 +1,63 @@
 "use client";
 
 /**
- * 流程 · 概览：先回答「现在怎样、要我做什么」（现在卡片 / 开始引导），再是流程图、各步骤交付的文件、
- * 最近的里程碑、参与的人。
+ * 流程 · 概览：给打开这条流程的人看「这件事现在怎样」—— 流程图（每一步现在怎样、轮到谁、还要填什么，
+ * 写在那一步的卡片上，按状态着色），下面是这件事的详情（流程表单）和参与的人。
  *
- * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手。
- * ★ 流程表单的卡片在流程图下面：先看现在轮到谁、流程走到哪，再看业务信息（FormCard）。
+ * ★ 交付的文件、历史记录不在这里重复：在「文件」「记录」页签。
+ * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手（开始引导在流程图上面）。
+ * ★ 详情放在流程图下面、占满整行：流程可能很长，流程图要整行的宽度。
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Upload } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { FlowGraph, type NodeState } from "@/components/FlowGraph";
 import { FlowHeader } from "@/components/FlowHeader";
-import { FormCard } from "@/components/FormCard";
+import { FormCard, useProcessForm } from "@/components/FormCard";
 import { AgentChip, FileChip, Icon, LoadError, Loading, Page, StepNo, Who } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
-import { describe } from "@/lib/events";
-import { ago, MATERIALS_DIR, NODE_STATUS, STAGE } from "@/lib/format";
+import { MATERIALS_DIR, NODE_STATUS, STAGE } from "@/lib/format";
 import { useFlow, useUpload } from "@/lib/flow";
 import { useSpace, useTodos } from "@/lib/queries";
-import { isRoot, nodeIds, stepNos, upstreams } from "@/lib/structure";
+import { isRoot, nodeIds } from "@/lib/structure";
 import { useCan } from "@/lib/team";
-import type { ProcessDetail, ProcessNode } from "@/lib/types";
-
-/** 进行中的步骤（不算未开始、已完成） */
-const ACTIVE = new Set(["working", "exit_review", "admit_review", "exited", "returned"]);
+import type { ProcessDetail, ProcessNode, Todo } from "@/lib/types";
 
 export default function FlowOverview() {
   const { id } = useParams<{ id: string }>();
   const flow = useFlow(id);
-  const { proc, events, nameOf, agentOf, nodeName, version } = flow;
+  const { proc, nameOf, agentOf, version } = flow;
   const todos = useTodos();
+  const form = useProcessForm(id);
   const can = useCan();
 
   if (proc.error) return <LoadError error={proc.error} onRetry={() => void proc.refetch()} />;
   if (!proc.data) return <Loading />;
   const p = proc.data;
   const s = p.structure;
-  const no = stepNos(s);
-  const byId = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
-  const people = (n: ProcessNode) => n.executors.map((u) => ({ id: u, name: nameOf(u) }));
+  const mine = (todos.data ?? []).filter((t) => t.process_id === p.id);
+  const labelOf = (key: string) => form.data?.fields.find((f) => f.key === key)?.label ?? key;
   const states: Record<string, NodeState> = Object.fromEntries(
-    p.nodes.map((n) => [n.id, { status: n.status, round: n.round, agent: agentOf(n), people: people(n) }]),
+    p.nodes.map((n) => {
+      const now = p.status === "running" ? nodeNow(n, mine, (form.data?.missing[n.id] ?? []).map(labelOf), flow) : {};
+      return [n.id, { status: n.status, round: n.round, agent: agentOf(n), people: n.executors.map((u) => ({ id: u, name: nameOf(u) })), ...now }];
+    }),
   );
-  const delivered = nodeIds(s).filter((n) => byId[n]?.latest_submission);
-  const recent = (events.data ?? [])
-    .map((e) => ({ e, m: describe(e, nameOf, nodeName) }))
-    .filter((x) => x.m)
-    .slice(-6)
-    .reverse();
 
   return (
     <Page>
       <FlowHeader process={p} tab="overview" version={version} nameOf={nameOf} />
 
-      <Now process={p} mine={(todos.data ?? []).filter((t) => t.process_id === p.id)} flow={flow} />
+      <Status process={p} flow={flow} />
 
       <div className="card" style={{ marginTop: 14 }}>
         <FlowGraph structure={s} states={states} href={(nid) => `/flows/${p.id}/n/${nid}`} />
       </div>
 
-      <FormCard process={p} version={version} />
-
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 14, marginTop: 14 }}>
-        <div className="card pad">
-          <div className="row" style={{ marginBottom: 6 }}>
-            <h2>交付文件</h2>
-            <span className="sp" />
-            <Link className="sm" href={`/flows/${p.id}/space`}>
-              全部文件
-            </Link>
-          </div>
-          {delivered.length ? (
-            delivered.map((n) => {
-              const node = byId[n]!;
-              const sub = node.latest_submission!;
-              return (
-                <div key={n} className="ev" style={{ alignItems: "flex-start", padding: "7px 0", borderBottom: "1px solid var(--tf-line-soft)" }}>
-                  <StepNo n={no[n]} status={node.status} />
-                  <div className="grow">
-                    <b className="sm">{node.name}</b>
-                    <div>
-                      {sub.paths.map((x) => (
-                        <FileChip key={x} processId={p.id} path={x} />
-                      ))}
-                    </div>
-                  </div>
-                  <span className="xs faint" style={{ whiteSpace: "nowrap", marginTop: 2 }}>
-                    第 {sub.round} 轮 · {NODE_STATUS[node.status].label}
-                  </span>
-                </div>
-              );
-            })
-          ) : (
-            <div className="sm muted">还没有步骤交付过文件</div>
-          )}
-        </div>
-        <div className="card pad">
-          <div className="row" style={{ marginBottom: 6 }}>
-            <h2>最近</h2>
-            <span className="sp" />
-            <Link className="sm" href={`/flows/${p.id}/trace`}>
-              全部记录
-            </Link>
-          </div>
-          {recent.map(({ e, m }) => (
-            <div key={e.seq} className="ev">
-              <span className="t">{ago(e.at)}</span>
-              <span className="sm">
-                {e.node_id && <b>{nodeName(e.node_id)} · </b>}
-                {m!.text}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <FormCard process={p} />
 
       <div className="card pad" style={{ marginTop: 14 }}>
         <div className="row" style={{ flexWrap: "wrap", gap: "6px 18px" }}>
@@ -149,14 +89,53 @@ export default function FlowOverview() {
 
 type Flow = ReturnType<typeof useFlow>;
 
-/** 现在卡片：轮到我的事排最前；还没开始的给开始引导；其余说清哪一步在进行、谁在处理 */
-function Now({ process: p, mine, flow }: { process: ProcessDetail; mine: { kind: "admit" | "exit"; node_id: string; since: string }[]; flow: Flow }) {
-  const { nameOf, agentOf } = flow;
-  const s = p.structure;
-  const no = stepNos(s);
-  const byId = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
-  const go = (nid: string) => `/flows/${p.id}/n/${nid}`;
+/**
+ * 流程图卡片下半截：这一步现在怎样。轮到我做（还要填哪几项）、等我评审的高亮；
+ * 别人的只说等谁、谁暂停了；未开始、已完成的卡片上不写。
+ */
+function nodeNow(n: ProcessNode, mine: Todo[], need: string[], flow: Flow): { now?: ReactNode; mine?: boolean } {
+  const { nameOf } = flow;
+  const todo = mine.find((t) => t.node_id === n.id);
+  if (todo)
+    return {
+      mine: true,
+      now: (
+        <>
+          <b className="mine-t">等你{STAGE[todo.kind]}评审</b>
+          <span className="go">去评审 →</span>
+        </>
+      ),
+    };
+  if (n.status === "working") {
+    if (n.session.state === "taken_over") return { now: `${nameOf(n.session.taken_by)} 暂停了数字员工，正在自己改` };
+    if (!n.i_am_executor) return {};
+    return {
+      mine: true,
+      now: (
+        <>
+          <b className="mine-t">轮到你</b>
+          <div className="faint">{need.length ? `提交评审前还要填 ${need.length} 项：` : "做完提交评审"}</div>
+          {!!need.length && (
+            <div className="need">
+              {need.map((x) => (
+                <span key={x}>{x}</span>
+              ))}
+            </div>
+          )}
+          <span className="go">去处理 →</span>
+        </>
+      ),
+    };
+  }
+  if (n.status === "exit_review" || n.status === "admit_review") return { now: `等 ${(n.open_review?.reviewers ?? []).map(nameOf).join("、") || "评审人"} 评审` };
+  if (n.status === "exited" || n.status === "returned") return { now: NODE_STATUS[n.status].hint };
+  return {};
+}
 
+/** 流程级的状态：已结束；刚发起、第一步还没开始时的开始引导 */
+function Status({ process: p, flow }: { process: ProcessDetail; flow: Flow }) {
+  const s = p.structure;
+  const byId = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
   if (p.status !== "running") {
     const done = p.status === "completed";
     return (
@@ -169,69 +148,8 @@ function Now({ process: p, mine, flow }: { process: ProcessDetail; mine: { kind:
       </div>
     );
   }
-
-  const cards = [];
-  for (const t of mine) {
-    const n = byId[t.node_id];
-    if (!n) continue;
-    const ups = (upstreams(s)[n.id] ?? []).map((u) => byId[u]).filter(Boolean);
-    const subs = t.kind === "exit" ? [n.latest_submission] : ups.map((u) => u!.latest_submission);
-    const files = subs.flatMap((x) => x?.paths ?? []);
-    const by = subs.find((x) => x)?.submitted_by;
-    cards.push(
-      <div key={`todo-${t.node_id}-${t.kind}`} className="now todo">
-        <Icon name="shield" size={18} />
-        <div className="grow">
-          <b>
-            等你{STAGE[t.kind]}评审 ·「{n.name}」{t.kind === "exit" ? `第 ${n.round} 轮` : ""}
-          </b>
-          <div className="sm muted row" style={{ flexWrap: "wrap", gap: 4 }}>
-            {by && <span>{nameOf(by)} 提交了</span>}
-            {files.map((f) => (
-              <FileChip key={f} processId={p.id} path={f} />
-            ))}
-            <span>· {ago(t.since)}</span>
-          </div>
-        </div>
-        <Link href={go(n.id)}>
-          <Button type="primary">去评审</Button>
-        </Link>
-      </div>,
-    );
-  }
-
   const roots = nodeIds(s).filter((n) => isRoot(s, n) && byId[n]?.status === "pending");
-  if (roots.length) return <>{cards}<StartGuide process={p} roots={roots.map((n) => byId[n]!)} flow={flow} /></>;
-
-  for (const n of p.nodes.filter((x) => ACTIVE.has(x.status))) {
-    if (mine.some((t) => t.node_id === n.id)) continue;
-    const agent = agentOf(n);
-    const who = [n.executors.map(nameOf).join("、"), agent].filter(Boolean).join(" + ");
-    const myTurn = n.i_am_executor && n.status === "working";
-    const line = (() => {
-      if (n.status === "working") return n.session.state === "taken_over" ? `${nameOf(n.session.taken_by)} 暂停了数字员工，正在自己改` : `${who} 正在做`;
-      if (n.status === "exit_review" || n.status === "admit_review")
-        return `等 ${(n.open_review?.reviewers ?? []).map(nameOf).join("、") || "评审人"} 评审`;
-      if (n.status === "exited") return "已准出，等下一步的人确认接收";
-      return "被退回，等前面的步骤重做后再开始";
-    })();
-    cards.push(
-      <div key={n.id} className={`now ${myTurn ? "todo" : ""}`}>
-        <StepNo n={no[n.id]} status={n.status} />
-        <div className="grow">
-          <b>
-            {myTurn ? `轮到你：「${n.name}」` : `「${n.name}」${NODE_STATUS[n.status].label}`}
-            {n.round > 1 ? ` · 第 ${n.round} 轮` : ""}
-          </b>
-          <div className="sm muted">{myTurn ? `和${agent ?? "数字员工"}一起做，做完提交评审` : line}</div>
-        </div>
-        <Link href={go(n.id)}>
-          <Button type={myTurn ? "primary" : "default"}>{myTurn ? "去处理" : "查看"}</Button>
-        </Link>
-      </div>,
-    );
-  }
-  return <>{cards}</>;
+  return roots.length ? <StartGuide process={p} roots={roots.map((n) => byId[n]!)} flow={flow} /> : null;
 }
 
 /** 刚发起的流程：① 传资料（放进「资料」文件夹）② 开始第一步。不是第一步负责人的看到「等谁开始」 */

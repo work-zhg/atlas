@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 发起流程：选模板、写标题、填表单。角色和数字员工按项目配置；没配齐的模板不能选。
+ * 发起流程：选模板、写标题、填信息（流程表单，页面上叫「信息」）。角色和数字员工按项目配置；没配齐的模板不能选。
  * 发起时后端先查表单（发起阶段的规则），再向 Agent 平台申请流程空间、建流程；步骤都未开始，
  * 第一步由负责人传资料后点「开始」。
  *
@@ -157,7 +157,7 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
       {!!form.fields.length && (
         <div style={{ marginTop: 16, borderTop: "1px solid var(--tf-line-soft)", paddingTop: 10 }}>
           <div className="sm row" style={{ marginBottom: 8, fontWeight: 600, gap: 8 }}>
-            表单
+            信息
             <span className="xs faint" style={{ fontWeight: 400 }}>
               标 <span className="star">*</span> 的发起时必须填
             </span>
