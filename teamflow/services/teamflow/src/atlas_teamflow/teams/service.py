@@ -21,6 +21,7 @@ from ..audit import record
 from ..coord import coordinator
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
+from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
 from .members import TeamMember, TeamMembers
 from .models import Team, TeamAgent
@@ -239,6 +240,7 @@ class TeamService:
         ta = TeamAgent(
             team_uuid=t.uuid,
             atlas_agent_id=card.atlas_agent_id,
+            agent_uid=card.uid,
             name=card.name[:100],
             kind=card.kind,
             model=card.model,
@@ -273,9 +275,28 @@ class TeamService:
             if card:
                 ta.name, ta.kind, ta.model = card.name[:100], card.kind, card.model
                 ta.description = card.description
+                ta.agent_uid = card.uid or ta.agent_uid
             ta.synced_at = utcnow()
         await self.session.flush()
         return rows
+
+    async def agent_uid(self, team_uuid: UUID, atlas_agent_id: str) -> UUID | None:
+        """团队里这个数字员工在用户中心的用户 id。
+
+        存量的没记过：以接入人的身份向 Agent 平台读一次，记下来。
+        """
+        ta = await self.session.scalar(
+            select(TeamAgent).where(
+                TeamAgent.team_uuid == team_uuid, TeamAgent.atlas_agent_id == atlas_agent_id
+            )
+        )
+        if ta is None:
+            return None
+        if ta.agent_uid is None:
+            with acting_as(ta.added_by):
+                card = await self.directory.detail(atlas_agent_id)
+            ta.agent_uid = card.uid if card else None
+        return ta.agent_uid
 
     async def grant_use(self, team_uuid: UUID, agent_uuids: list[UUID], uids: list[UUID]) -> None:
         """以各数字员工的接入人的身份，给这些人授「使用」。接入人已经不是 Owner 时 Agent 平台拒绝，

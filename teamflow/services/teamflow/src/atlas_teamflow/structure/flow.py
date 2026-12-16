@@ -12,7 +12,8 @@
         "n1": {"name": "需求澄清", "instructions": "…", "exec_role": "pm",
                "admit": null,                            # 准入：没有上游的节点不配
                "exit": {"roles": ["pm"], "rule": "any"}} # 准出：any 一人同意即过，all 全部同意
-      }
+      },
+      "form": {"fields": [...], "rules": [...]}          # 流程表单：见 form.py
     }
 
 ★ 节点名在流程里唯一，也是流程空间里放它产出的目录名，所以不能带 / 、不能以 . 开头。
@@ -23,6 +24,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from typing import Any
+
+from . import form as _form
 
 __all__ = [
     "Issue",
@@ -58,6 +61,7 @@ def new_structure() -> dict[str, Any]:
                 "exit": {"roles": [], "rule": "any"},
             }
         },
+        "form": _form.new_form(),
     }
 
 
@@ -124,7 +128,8 @@ def normalize(structure: dict[str, Any]) -> dict[str, Any]:
         for k, v in (structure.get("roles") or {}).items()
         if isinstance(k, str) and k
     }
-    return {"roles": roles, "flow": flow, "nodes": nodes}
+    form = _form.normalize(structure.get("form"), node_ids=_flow_ids(flow))
+    return {"roles": roles, "flow": flow, "nodes": nodes, "form": form}
 
 
 def _exits(step: dict[str, Any]) -> list[str]:
@@ -255,7 +260,7 @@ def validate(structure: dict[str, Any]) -> tuple[list[Issue], list[Issue]]:
     if len(ids) != len(set(ids)):
         err("节点 id 重复")
     if errors:
-        return errors, warnings
+        return _with_form(structure, ids, errors, warnings)
 
     upstream = deps(structure)
     node_names: dict[str, str] = {}
@@ -302,4 +307,12 @@ def validate(structure: dict[str, Any]) -> tuple[list[Issue], list[Issue]]:
                 err(f"「{label}」的准入评审角色不在角色表里", nid, "admit")
         elif upstream.get(nid):
             warn(f"「{label}」没有配准入评审：上游准出后直接开工", nid)
-    return errors, warnings
+    return _with_form(structure, ids, errors, warnings)
+
+
+def _with_form(
+    structure: dict[str, Any], ids: list[str], errors: list[Issue], warnings: list[Issue]
+) -> tuple[list[Issue], list[Issue]]:
+    """流程表单的问题由表单自己说（form.py），接在结构的问题后面。"""
+    fe, fw = _form.FormSpec(structure.get("form")).validate(ids)
+    return [*errors, *fe], [*warnings, *fw]

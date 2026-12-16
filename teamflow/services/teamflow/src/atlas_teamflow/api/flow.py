@@ -1,7 +1,10 @@
-"""流程接口（/api/v1）：发起、流程列表与详情、首节点开始、提交评审、评审、终止、追溯、实时事件、
-流程空间的文件、等你处理与通知；还有「我」和选人。
+"""流程接口（/api/v1）：发起、流程列表与详情、首节点开始、流程表单、提交评审、评审、终止、追溯、
+实时事件、流程空间的文件、等你处理与通知；还有「我」和选人。
 
 ★ 流程的执行人、评审人是流程运行判的（模板角色，项目里分配）；这里只判操作码 ∧ 团队级别。
+★ 流程表单的两个接口也是数字员工的 MCP 工具（deploy/server/mcp-teamflow.yaml，经 MCP 网关转来，
+  X-Auth-Uid = 数字员工）：数字员工不是团队成员，按会话号（X-Thread-Id）找到它所在的节点，再由流程
+  运行核对就是这个节点锁定的数字员工。它能不能调、怎么调由 MCP 网关定，改什么按表单规则。
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from pydantic import BaseModel, Field
 from ..access import LEVEL_RANK, Action
 from ..coord import coordinator
 from ..db.session import get_sessionmaker
-from ..errors import Invalid
+from ..errors import Conflict, Forbidden, Invalid
 from .deps import AccessDep, PeopleDep, PrincipalDep, ServicesDep, build_services
 from .views import (
     event_out,
@@ -79,6 +82,15 @@ async def people_names(p: PrincipalDep, people: PeopleDep, ids: str = "") -> dic
 class StartIn(BaseModel):
     template_id: UUID
     title: str
+    #: 流程表单：按字段名称传，值用给人看的写法（选项写文字、是否写「是 / 否」、成员写账号）
+    form: dict[str, Any] = Field(default_factory=dict)
+
+
+class FormIn(BaseModel):
+    #: 改了的字段：{字段名称: 新的值}，清空写 null
+    changes: dict[str, Any] = Field(min_length=1)
+    #: 在哪个步骤里改（步骤页）；流程概览上改不带。数字员工调用时按会话号定，不看这个
+    node: str | None = None
 
 
 class SubmitIn(BaseModel):
@@ -145,7 +157,9 @@ async def start_process(
 ) -> dict[str, Any]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_RUN, pr.team_uuid)
-    proc = await svc.process.start(pr.uuid, body.template_id, body.title, actor=p.uid)
+    proc = await svc.process.start(
+        pr.uuid, body.template_id, body.title, actor=p.uid, form=body.form
+    )
     return process_out(proc)
 
 
@@ -242,6 +256,61 @@ async def _reviews_out(svc: Any, n: Any) -> list[dict[str, Any]]:
         files = [path for x in r.submissions if (sub := subs.get(UUID(x))) for path in sub.paths]
         out.append({**review_out(r, votes), "files": files})
     return out
+
+
+# ───────────────────────────── 流程表单
+
+
+async def _agent_node(svc: Any, request: Request, process_id: UUID) -> str:
+    """数字员工的调用：按 MCP 网关转来的会话号找它所在的节点，要是这条流程的、会话在协同中。"""
+    ns = await svc.collab.node_of_thread((request.headers.get("x-thread-id") or "").strip())
+    if ns is None or ns.process_uuid != process_id:
+        raise Forbidden("NOT_NODE_SESSION", "只能在这条流程的节点会话里读、改它的表单")
+    if ns.state != "active":
+        raise Conflict("NODE_SESSION_PAUSED", "这个节点现在不能改表单：在评审中、被接管或已停下")
+    _, n = await svc.process.node_by_uuid(ns.node_uuid)
+    return str(n.node_id)
+
+
+@router.get("/processes/{process_id}/form")
+async def get_form(
+    process_id: UUID,
+    request: Request,
+    p: PrincipalDep,
+    access: AccessDep,
+    svc: ServicesDep,
+    node: str | None = None,
+) -> dict[str, Any]:
+    """读表单：字段（定义 + value 存的值、input 接口写法、text 给人看的）、规则、进行中的节点还缺
+    哪些（missing）、交过不能清空的（locked）；带了阶段再给这个阶段要填和能改的（stage）。"""
+    if p.delegated:
+        node = await _agent_node(svc, request, process_id)
+    else:
+        await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
+    return (await svc.process.form(process_id, node_id=node)).json()
+
+
+@router.patch("/processes/{process_id}/form")
+async def update_form(
+    process_id: UUID,
+    body: FormIn,
+    request: Request,
+    p: PrincipalDep,
+    access: AccessDep,
+    svc: ServicesDep,
+) -> dict[str, Any]:
+    """改表单：只交改了的字段，按字段合并；按表单规则查，有一条不过整次不改（422，details.violations）。"""
+    if p.delegated:
+        node = await _agent_node(svc, request, process_id)
+        view = await svc.process.update_form(
+            process_id, body.changes, actor=p.auth_uid, node_id=node, agent=True
+        )
+    else:
+        await _process(svc, access, p, process_id, Action.PROCESS_RUN)
+        view = await svc.process.update_form(
+            process_id, body.changes, actor=p.uid, node_id=body.node
+        )
+    return view.json()
 
 
 @router.post("/processes/{process_id}/nodes/{node_id}/begin")

@@ -59,7 +59,12 @@ class MarketLevel(Enum):
 
 @dataclass(frozen=True)
 class Principal:
-    """一次请求里的调用人。领域方法只收其中的 uid。"""
+    """一次请求里的调用人。领域方法只收其中的 uid。
+
+    auth_uid 是按谁判（X-Auth-Uid，没有就等于 uid）。不等于 uid = 按别人判：MCP 网关转来的数字员工
+    调用（auth_uid 是数字员工、uid 是使用者）。数字员工不是团队成员，这种调用没有操作码，人的接口
+    判不过；表单接口另认「节点里的数字员工」（api/flow.py）。
+    """
 
     uid: UUID
     tenant: UUID
@@ -71,6 +76,11 @@ class Principal:
     team_all: str
     #: 「流程市场」编码级授权的级别（只在系统租户里取）
     market: str
+    auth_uid: UUID | None = None
+
+    @property
+    def delegated(self) -> bool:
+        return self.auth_uid is not None and self.auth_uid != self.uid
 
     def has(self, op: str) -> bool:
         return op in self.operations
@@ -118,6 +128,24 @@ class AccessControl:
             tenant = UUID((headers.get("x-tenant-id") or "").strip())
         except ValueError as exc:
             raise Unauthorized("NO_TENANT", "缺少租户（X-Tenant-Id）") from exc
+        auth = (headers.get("x-auth-uid") or "").strip()
+        if auth and auth != str(uid):
+            try:
+                auth_uid = UUID(auth)
+            except ValueError as exc:
+                raise Unauthorized("NOT_LOGGED_IN", "X-Auth-Uid 不对") from exc
+            # 按别人判（数字员工）：权限按它判，它不是团队成员，不取授权快照、没有操作码
+            return Principal(
+                uid=uid,
+                tenant=tenant,
+                name="",
+                operations=frozenset(),
+                menus=(),
+                system_tenant=False,
+                team_all="NONE",
+                market="NONE",
+                auth_uid=auth_uid,
+            )
         p = self._snapshots.get((uid, tenant))
         if p is None:
             p = await self._snapshot(uid, tenant)

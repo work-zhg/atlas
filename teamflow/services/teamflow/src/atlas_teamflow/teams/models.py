@@ -39,6 +39,8 @@ class TeamAgent(TenantOwned, Keys, Stamped, Base):
 
     team_uuid: Mapped[UUID] = mapped_column(ForeignKey("tf_team.uuid"), nullable=False)
     atlas_agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: 数字员工在用户中心的用户 id（接入、同步时从 Agent 平台读）：MCP 网关转来的调用只带它
+    agent_uid: Mapped[UUID | None] = mapped_column(UUIDType)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     #: native / cli（快照）
     kind: Mapped[str | None] = mapped_column(String(16))

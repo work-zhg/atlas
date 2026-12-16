@@ -59,6 +59,19 @@ AI TeamFlow：面向团队协作的 AI 工作流平台。团队把「先做什�
 | 流程空间 | `POST /v1/app-workspaces`（按编号幂等）、`DELETE /v1/app-workspaces/{编号}`、`…/files`（列、下载、上传、查） |
 | 节点会话 | `POST /v1/threads`（`app_workspace` = 流程空间）、`POST /v1/threads/{id}/runs`（幂等键 = 指令号）、`POST /v1/runs/{id}/cancel` |
 
+## 流程表单与数字员工的表单工具
+
+流程表单（字段 + 规则）是模板结构里的 `form`，见 `c4-model/teamflow/code-form.html`。数字员工经 MCP 网关调两个工具读、改表单：
+
+| 工具 | 接口 | 说明 |
+|---|---|---|
+| `teamflow_get_form` | `GET /api/v1/processes/{id}/form` | 只读 |
+| `teamflow_update_form` | `PATCH /api/v1/processes/{id}/form` | 按字段名称传；执行人在节点对话里确认后才调到这里 |
+
+- 登记：`deploy/server/mcp-teamflow.yaml`（平台服务，REST 转换；`deploy/server/mcp-cutover.sh` 里一起登记）。
+- 数字员工的智能体要在 Agent 平台里挂上 MCP 服务 `teamflow`；团队页对没挂的数字员工会提示。
+- 网关转来的请求 `X-Auth-Uid` 是数字员工、`X-Uid` 是使用者、带 `X-Thread-Id`：TeamFlow 按会话号找节点，核对是这个节点锁定的数字员工，再按这个阶段的表单规则查。数字员工的用户 id 取自 `GET /v1/agents/{id}` 的 `digital_employee_uid`（接入、同步数字员工时记下）。
+
 节点页的对话组件直连 Agent 平台（看对话、回答、浏览器接管、停止），不经 TeamFlow；只有开新 run 经 TeamFlow（`POST /api/v1/processes/{流程}/nodes/{节点}/messages`）。
 
 ## 测试

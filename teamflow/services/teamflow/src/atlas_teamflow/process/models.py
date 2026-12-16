@@ -60,6 +60,8 @@ class Process(TenantOwned, Keys, Stamped, Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     #: 流程内事件序号，在流程行锁内递增
     event_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 流程表单的值 {字段标识: 存的值}，按锁定版本的表单定义解释；改表单也锁流程行
+    form_values: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("tenant_uuid", "no", name="uq_tf_process_no"),
@@ -83,6 +85,8 @@ class ProcessNode(TenantOwned, Keys, Base):
     round: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     #: 执行的数字员工（Atlas 智能体编号），第一次开工时锁定
     atlas_agent_id: Mapped[str | None] = mapped_column(String(64))
+    #: 这个数字员工在用户中心的用户 id，和 atlas_agent_id 一起锁定；数字员工调表单工具时核对
+    agent_uid: Mapped[UUID | None] = mapped_column(UUIDType)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     passed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 

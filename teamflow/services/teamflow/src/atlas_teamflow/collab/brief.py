@@ -1,6 +1,7 @@
 """BriefRenderer：把工作单写成给数字员工的话。
 
 流程标题和工作说明；上游最近一次提交的文件路径（不拷贝、不带上游的对话）；成员上传的参考资料；
+流程表单填了的字段、这一步还要填和能改的字段（可以用 TeamFlow 的读表单、改表单工具填）；
 约定产出写在「{节点名}/」下、不改上游提交的文件（有问题就提）；驳回或打回的意见；用中文说话（放最前）。
 怎么措辞随智能体和技能调整，和状态机无关。
 """
@@ -39,10 +40,31 @@ def render(order: WorkOrder) -> str:
     if order.round <= 1 and order.materials:
         lines = [f"- {path}" for path in order.materials]
         parts.append("成员上传的参考资料（在工作目录里，直接读）：\n" + "\n".join(lines))
+    form = _form_part(order)
+    if form:
+        parts.append(form)
     parts.append(
         f"产出写在工作目录的「{order.node_name}/」下。上游提交的文件不要改，觉得有问题就提出来。"
     )
     return "\n\n".join(parts)
+
+
+def _form_part(order: WorkOrder) -> str:
+    """流程表单：填了的字段、这一步还要填和能改的字段。表单是空的就不写。"""
+    if not (order.form_filled or order.form_missing or order.form_editable):
+        return ""
+    lines = ["流程表单（这一刻的值；最新的值用 TeamFlow 的 teamflow_get_form 工具读）："]
+    lines += [f"- {label}：{text}" for label, text in order.form_filled] or ["- （还没有填的字段）"]
+    if order.form_missing:
+        lines.append(f"这一步提交评审前还要填：{'、'.join(order.form_missing)}。")
+    if order.form_editable is not None:
+        lines.append(f"这一步能改的字段：{'、'.join(order.form_editable) or '（没有）'}。")
+    if order.form_missing or order.form_editable:
+        lines.append(
+            "知道该填什么时，可以用 teamflow_update_form 工具填（按字段名称传，执行人会先确认）；"
+            f"工具的 process 参数填 {order.process_id}。拿不准就在对话里给建议值，由执行人填。"
+        )
+    return "\n".join(lines)
 
 
 def render_handback(node_name: str, note: str) -> str:

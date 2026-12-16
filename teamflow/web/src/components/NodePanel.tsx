@@ -3,8 +3,8 @@
 /**
  * 步骤页右侧：轮到我评审时是评审区；否则是 交付 · 参考资料 · 说明 · 评审记录。
  *
- * ★ 交付：负责人在这里勾文件、提交评审（默认勾上这一步文件夹里的文件；别的文件夹的另外选）。
- *   只记这一轮交了哪些文件，文件本身不做版本管理。
+ * ★ 交付：负责人在这里填这一步的表单（按表单规则：要填的、能改的）、勾文件、提交评审（默认勾上这一步
+ *   文件夹里的文件；别的文件夹的另外选）。只记这一轮交了哪些文件，文件本身不做版本管理。
  * ★ 准出评审：审这一步交的文件 → 同意 / 退回修改（这一步再做一轮）。
  *   准入评审：审上一步交的文件 → 同意，开始这一步 / 退回上一步（上一步重做）。退回必须写意见，意见就是下一轮的要求。
  * ★ 文件点了都在新标签页打开（这里太窄，看不全）。
@@ -20,6 +20,7 @@ import { useAgentCard, useSpace, useTeamAgents } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
 import type { NodeDetail, ProcessDetail, ProcessNode, Review, ReviewSpec } from "@/lib/types";
 
+import { StepForm } from "./FormCard";
 import { PickFilesModal } from "./PickFilesModal";
 import { AgentChip, FileChip, Icon, viewHref, Who } from "./ui";
 
@@ -280,6 +281,7 @@ function Deliver({ process, node, nameOf }: Props) {
   const rows = [...files.map((f) => ({ path: f.path, at: f.modified_at })), ...extra.map((x) => ({ path: x, at: null }))];
   return (
     <div className="col" style={{ gap: 8 }}>
+      <StepForm process={process} node={node.id} />
       <div className="sm">
         {rows.length ? "勾上这一轮要交的文件：" : `「${node.name}」文件夹里还没有文件：数字员工写好后会出现在这里`}
       </div>

@@ -27,7 +27,9 @@ def test_sample_is_valid_and_roles_can_both_execute_and_review() -> None:
     errors, warnings = structure.validate(sample())
     assert errors == []
     # PRD 没配准入：上游准出后直接开工（只提示）
-    assert [w["node"] for w in warnings] == ["prd"]
+    assert [w["node"] for w in warnings if w["field"] != "form"] == ["prd"]
+    # 没有表单字段：只提示（流程页不显示表单）
+    assert [w["field"] for w in warnings if w["node"] is None] == ["form"]
 
 
 def test_validation_errors() -> None:

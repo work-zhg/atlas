@@ -47,6 +47,14 @@ class NodeCollab:
             select(NodeSession).where(NodeSession.node_uuid == node_uuid)
         )
 
+    async def node_of_thread(self, thread_id: str) -> NodeSession | None:
+        """按 Agent 平台的会话号找节点（数字员工调表单工具时，MCP 网关转来 X-Thread-Id）。"""
+        if not thread_id:
+            return None
+        return await self.session.scalar(
+            select(NodeSession).where(NodeSession.atlas_thread_id == thread_id)
+        )
+
     async def _ensure(self, node: ProcessNode) -> NodeSession:
         ns = await self.session_of(node.uuid)
         if ns is None:

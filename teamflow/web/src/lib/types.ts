@@ -74,6 +74,8 @@ export interface AgentCard {
   description: string | null;
   skills: string[];
   available: boolean;
+  /** 挂了 TeamFlow 的 MCP 服务（读表单、改表单）；没挂只提示：能干活，不能自己填表单 */
+  has_form_tools?: boolean;
 }
 
 export interface AgentCandidate extends AgentCard {
@@ -109,13 +111,73 @@ export interface Structure {
   roles: Record<string, string>;
   flow: Step[];
   nodes: Record<string, NodeSpec>;
+  /** 流程表单（字段 + 规则）；已发布的旧版本没有 = 空表单 */
+  form?: FormDef;
 }
 
 export interface Issue {
   level: "error" | "warn";
   message: string;
   node: string | null;
+  /** 结构里哪一项；表单的问题是 "form"，form_field 是字段标识 */
   field: string | null;
+  form_field?: string | null;
+}
+
+// ───────────────────────────── 流程表单（atlas_teamflow/structure/form.py）
+
+export type FieldType = "text" | "textarea" | "number" | "date" | "select" | "multiselect" | "boolean" | "member" | "url" | "file";
+
+export interface FormField {
+  /** 标识：值按它存；名称：接口、MCP 工具、页面上都按它认字段。都在表单内唯一 */
+  key: string;
+  label: string;
+  type: FieldType;
+  help?: string;
+  default?: unknown;
+  max_length?: number;
+  unit?: string;
+  min?: number | null;
+  max?: number | null;
+  precision?: number;
+  options?: string[];
+  multiple?: boolean;
+}
+
+/** 阶段：发起，或者某个节点（发起不混进节点 id） */
+export type FormStage = { stage: "start" } | { stage: "node"; node: string };
+
+/** 规则按 type 扩展：现在有 required（必填）、editable（可改） */
+export type FormRule = FormStage & { type: string; fields: string[] };
+
+export interface FormDef {
+  fields: FormField[];
+  rules: FormRule[];
+}
+
+/** 读表单返回的一个字段：value 存的值，input 改的时候的写法（成员写账号、是否写「是 / 否」），text 给人看的 */
+export interface FormFieldView extends FormField {
+  value: unknown;
+  input: unknown;
+  text: string | null;
+}
+
+export interface FormView {
+  fields: FormFieldView[];
+  rules: FormRule[];
+  /** 进行中的节点还没填的必填字段（标识） */
+  missing: Record<string, string[]>;
+  /** 交过的必填字段：能改不能清空（标识 → 哪个阶段交过） */
+  locked: Record<string, string>;
+  /** 带了阶段（步骤页）：这个阶段要填和能改的字段；editable 为 null = 不限 */
+  stage: (FormStage & { required: string[]; editable: string[] | null }) | null;
+}
+
+/** 表单违规（422 FORM_INVALID 的 details.violations） */
+export interface FormViolation {
+  field: string;
+  rule: string;
+  message: string;
 }
 
 // ───────────────────────────── 流程模板与市场

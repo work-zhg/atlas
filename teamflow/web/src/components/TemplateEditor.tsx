@@ -6,7 +6,8 @@
  * ★ 模板只存结构：顺序步骤 + 并行组（界面叫「同时进行的步骤」）；依赖由结构推导，不用连线。
  * ★ 角色只是占位（模板角色）：在项目配置里给每个角色分配成员和数字员工，和用户中心的系统角色无关。
  * ★ 第一步没有上一步，不设准入；其余步骤没配准入只给警告（直接开始）。
- * ★ 草稿自动保存（停手 1 秒后存）；「检查」列出问题，点问题跳到对应步骤。
+ * ★ 草稿自动保存（停手 1 秒后存）；「检查」列出问题，点问题跳到对应步骤（表单的问题跳到对应字段）。
+ * ★ 「表单」页签配流程表单（字段 + 规则，见 FormEditor）；步骤这里不配表单。
  */
 import { App, Button, Input, Modal, Popconfirm, Segmented, Tag, Tooltip } from "antd";
 import Link from "next/link";
@@ -26,9 +27,11 @@ import {
   stepOf,
   updateNode,
 } from "@/lib/structure";
+import { dropNodeRules, formOf } from "@/lib/form";
 import type { Issue, Rule, Structure } from "@/lib/types";
 
 import { FlowGraph } from "./FlowGraph";
+import { FormEditor } from "./FormEditor";
 import { Icon } from "./ui";
 
 export interface EditorProps {
@@ -55,6 +58,8 @@ export function TemplateEditor(p: EditorProps) {
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [saveError, setSaveError] = useState("");
   const [roles, setRoles] = useState(false);
+  const [tab, setTab] = useState<"steps" | "form">("steps");
+  const [formSel, setFormSel] = useState<string | undefined>(p.structure.form?.fields?.[0]?.key);
   const [publishing, setPublishing] = useState(false);
   const [note, setNote] = useState("");
   const latest = useRef(s);
@@ -121,6 +126,17 @@ export function TemplateEditor(p: EditorProps) {
   };
 
   const bad = new Set(showIssues ? (issues?.errors ?? []).map((i) => i.node).filter((x): x is string => !!x) : []);
+  // 点问题：表单的跳到表单页签的那个字段，其余跳到步骤
+  const goIssue = (i: Issue) => {
+    if (i.field === "form") {
+      setTab("form");
+      if (i.form_field) setFormSel(i.form_field);
+    } else if (i.node) {
+      setTab("steps");
+      setSel(i.node);
+    }
+  };
+  const formIssues = showIssues && issues ? [...issues.errors, ...issues.warnings].filter((i) => i.field === "form") : null;
   const add = (r: [Structure, string]) => {
     change(r[0]);
     if (r[1]) setSel(r[1]);
@@ -156,6 +172,16 @@ export function TemplateEditor(p: EditorProps) {
         {p.tags}
         {status}
         <span className="sp" />
+        <Segmented
+          size="small"
+          value={tab}
+          onChange={(v) => setTab(v as "steps" | "form")}
+          options={[
+            { value: "steps", label: `步骤（${Object.keys(s.nodes).length}）` },
+            { value: "form", label: `表单（${formOf(s).fields.length}）` },
+          ]}
+        />
+        <span className="sp" />
         <Button size="small" icon={<Icon name="users" size={13} />} onClick={() => setRoles(true)}>
           角色（{Object.keys(s.roles).length}）
         </Button>
@@ -166,6 +192,9 @@ export function TemplateEditor(p: EditorProps) {
           发布 v{p.nextVersion}
         </Button>
       </div>
+      {tab === "form" ? (
+        <FormEditor s={s} onChange={change} issues={formIssues} sel={formSel} onSel={setFormSel} />
+      ) : (
       <div className="editor">
         <div className="canvas">
           <FlowGraph structure={s} selected={sel} onSelect={setSel} bad={bad} />
@@ -183,13 +212,13 @@ export function TemplateEditor(p: EditorProps) {
           {showIssues && issues && (
             <div className="col" style={{ gap: 6, marginBottom: 14 }}>
               {issues.errors.map((e, i) => (
-                <div key={`e${i}`} className="banner danger" style={{ cursor: e.node ? "pointer" : undefined }} onClick={() => e.node && setSel(e.node)}>
+                <div key={`e${i}`} className="banner danger" style={{ cursor: e.node || e.field === "form" ? "pointer" : undefined }} onClick={() => goIssue(e)}>
                   <Icon name="alert" size={14} />
                   <div className="sm">{e.message}</div>
                 </div>
               ))}
               {issues.warnings.map((w, i) => (
-                <div key={`w${i}`} className="banner warn" style={{ cursor: w.node ? "pointer" : undefined }} onClick={() => w.node && setSel(w.node)}>
+                <div key={`w${i}`} className="banner warn" style={{ cursor: w.node || w.field === "form" ? "pointer" : undefined }} onClick={() => goIssue(w)}>
                   <Icon name="warn" size={14} />
                   <div className="sm">{w.message}</div>
                 </div>
@@ -210,7 +239,7 @@ export function TemplateEditor(p: EditorProps) {
               onChange={change}
               onAppend={(r) => add(r)}
               onRemove={() => {
-                change(removeNode(s, sel));
+                change(dropNodeRules(removeNode(s, sel), sel));
                 setSel(undefined);
               }}
             />
@@ -219,6 +248,7 @@ export function TemplateEditor(p: EditorProps) {
           )}
         </div>
       </div>
+      )}
       {roles && <RolesModal s={s} hint={p.roleHint} onChange={change} onClose={() => setRoles(false)} />}
       <Modal open={publishing} title={`发布 v${p.nextVersion}`} onCancel={() => setPublishing(false)} onOk={() => void doPublish()} okText="发布" okButtonProps={{ disabled: !!issues?.errors.length }}>
         {issues?.errors.length ? (

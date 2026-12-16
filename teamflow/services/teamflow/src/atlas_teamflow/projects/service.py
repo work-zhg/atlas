@@ -47,12 +47,12 @@ class Readiness:
 
 @dataclass(frozen=True)
 class RoleTable:
-    """现在谁是这个角色：成员（已按团队当前级别过滤）、数字员工（团队数字员工的 uuid 和
-    Atlas 编号）。"""
+    """现在谁是这个角色：成员（已按团队当前级别过滤）、数字员工（团队数字员工的 uuid、
+    Atlas 编号、在用户中心的用户 id）。"""
 
     version_no: int
     members: dict[str, list[UUID]]
-    agents: dict[str, tuple[UUID, str] | None]
+    agents: dict[str, tuple[UUID, str, UUID | None] | None]
 
     def people(self) -> list[UUID]:
         out: list[UUID] = []
@@ -301,12 +301,14 @@ class ProjectService:
         writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
         team_agents = {ta.uuid: ta for ta in await self.teams.agents(p.team_uuid)}
         members: dict[str, list[UUID]] = {}
-        agent_of: dict[str, tuple[UUID, str] | None] = {}
+        agent_of: dict[str, tuple[UUID, str, UUID | None] | None] = {}
         for key in roles_of.get("roles") or {}:
             members[key] = [u for u in users.get(key, []) if u in writers]
             ta = team_agents.get(agents[key]) if key in agents else None
             agent_of[key] = (
-                (ta.uuid, ta.atlas_agent_id) if ta is not None and ta.available else None
+                (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
+                if ta is not None and ta.available
+                else None
             )
         return RoleTable(version_no=version_no, members=members, agents=agent_of)
 

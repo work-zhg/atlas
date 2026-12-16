@@ -184,3 +184,52 @@ h3 { font-size: 14px; font-weight: 650; }
 .pickrow.on { border-color: var(--primary-hover); background: #f8f8ff; }
 .table-click tbody tr { cursor: pointer; }
 .table-click tbody tr.row-todo > td { background: #fffaf2; }
+
+/* ---------- 流程表单：编排器的表单页签（左字段列表 + 中间预览 / 规则 / JSON + 右字段设置） ---------- */
+.fe { display: grid; grid-template-columns: 264px minmax(0, 1fr) 360px; flex: 1; min-height: 0; }
+.fe-left { background: var(--bg-1); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 20px; }
+.fe-lh { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 6px; }
+.fi { display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 10px; margin: 1px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.fi:hover { background: var(--bg-2); }
+.fi.on { background: var(--primary-soft); }
+.fi.bad { border-color: #f1a3a3; }
+.fi .mv { display: none; }
+.fi:hover .mv, .fi.on .mv { display: flex; }
+.ty { width: 26px; height: 26px; border-radius: 7px; background: var(--tf-line-soft); color: var(--fg-3); display: grid; place-items: center; flex: none; }
+.fi.on .ty { background: var(--bg-1); color: var(--primary); }
+.palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 14px; }
+.palette button { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border: 1px dashed #d4d8e1; border-radius: 8px; background: var(--bg-1); cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
+.palette button:hover { border-color: var(--primary-hover); border-style: solid; color: var(--primary); background: #fafaff; }
+.fe-center { overflow-y: auto; background-color: #f7f8fb; background-image: radial-gradient(#dfe3ea 1px, transparent 1px); background-size: 18px 18px; }
+.fe-ctop { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 22px; background: rgba(247, 248, 251, 0.92); backdrop-filter: blur(4px); border-bottom: 1px solid var(--line); }
+.pv { max-width: 660px; margin: 22px auto 60px; background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; padding: 18px 26px 22px; box-shadow: var(--shadow-xs); }
+.pv-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid var(--tf-line-soft); }
+.pf { padding: 10px 12px; margin: 2px -12px; border-radius: 10px; border: 1.5px solid transparent; cursor: pointer; }
+.pf:hover { background: var(--bg-side); }
+.pf.on { border-color: var(--primary-hover); background: #fafaff; }
+.pf.ro { opacity: 0.5; }
+.flabel { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--fg); }
+.flabel .star, .star { color: var(--danger, #dc2626); font-weight: 700; }
+.fhelp { font-size: 12px; color: var(--fg-3); margin-top: 5px; }
+.ferr { font-size: 12px; color: var(--danger, #dc2626); margin-top: 5px; }
+.rulesv { max-width: 880px; margin: 18px auto 40px; padding: 0 22px; }
+.stagecard { padding: 12px 16px; margin-bottom: 10px; }
+.stagecard .sh { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rule { border-top: 1px solid var(--tf-line-soft); padding: 8px 0 4px; }
+.rk { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 650; white-space: nowrap; margin-right: 4px; background: var(--tf-line-soft); color: var(--fg-3); }
+.rk.req { background: #fdeaea; color: #b91c1c; }
+.rk.edit { background: #e6f6fe; color: #0369a1; }
+.jsonbox { max-width: 860px; margin: 18px auto 40px; padding: 0 22px; }
+.jsonbox textarea.json { font-family: var(--mono); font-size: 12.5px; line-height: 1.65; background: #fcfcfe; white-space: pre; }
+.optrow { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.divider { height: 1px; background: var(--line); margin: 18px 0; }
+
+/* ---------- 流程表单：流程概览的表单卡片、步骤页的交付表单、发起弹窗 ---------- */
+.fform { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.frow { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tf-line-soft); align-items: start; }
+.frow.wide { grid-column: 1 / -1; }
+.frow .fk { color: var(--fg-3); font-size: 13px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 1px; }
+.frow.edit .fk { padding-top: 6px; }
+.frow .fvv { min-width: 0; font-size: 13.5px; word-break: break-word; }
+.frow.miss .fvv .faint { color: var(--warning); }
+.ffield { margin-bottom: 12px; }

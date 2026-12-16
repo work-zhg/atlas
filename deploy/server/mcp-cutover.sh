@@ -9,9 +9,10 @@
 #     同步为「全部 MCP 工具 · 所有者」）
 #   · 仓库根 .env 有 SERPAPI_KEY
 #
-# 做两件事（已存在就跳过）：
+# 做这几件事（已存在就跳过）：
 #   · 把知识库登记成平台服务（deploy/server/mcp-knowledge.yaml）：CLI 智能体经它调知识库的检索接口，
 #     所有租户可见，不用分配
+#   · 把 TeamFlow 的流程表单登记成平台服务（deploy/server/mcp-teamflow.yaml）：数字员工读、改流程表单
 #   · 把 serpapi 登记成 REST 转换（deploy/server/mcp-serpapi.yaml，直连 serpapi.com，私有），
 #     登记人 / 所有者 = 用户中心的 admin
 #
@@ -29,6 +30,10 @@ export NO_PROXY="${NO_PROXY:+${NO_PROXY},}${SERVER_IP}" no_proxy="${no_proxy:+${
 echo "── 登记知识库（平台服务，REST 转换，集群内的检索接口）"
 kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
   python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-knowledge.yaml
+
+echo "── 登记 TeamFlow 的流程表单工具（平台服务，REST 转换，集群内的 TeamFlow）"
+kubectl -n atlas-system exec -i deploy/atlas-mcpgateway -- \
+  python -m atlas_mcpgateway service --platform add --file - < deploy/server/mcp-teamflow.yaml
 
 [ -n "${SERPAPI_KEY:-}" ] || { echo "✗ .env 没有 SERPAPI_KEY"; exit 1; }
 # 服务归租户（多租户）：登记到哪个租户。用户中心里 SELECT uuid FROM uc_tenant WHERE code = 'default'

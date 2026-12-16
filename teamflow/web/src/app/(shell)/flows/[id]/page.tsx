@@ -5,6 +5,7 @@
  * 最近的里程碑、参与的人。
  *
  * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手。
+ * ★ 流程表单的卡片在流程图下面：先看现在轮到谁、流程走到哪，再看业务信息（FormCard）。
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Upload } from "antd";
@@ -14,6 +15,7 @@ import { useState } from "react";
 
 import { FlowGraph, type NodeState } from "@/components/FlowGraph";
 import { FlowHeader } from "@/components/FlowHeader";
+import { FormCard } from "@/components/FormCard";
 import { AgentChip, FileChip, Icon, LoadError, Loading, Page, StepNo, Who } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { describe } from "@/lib/events";
@@ -60,6 +62,8 @@ export default function FlowOverview() {
       <div className="card" style={{ marginTop: 14 }}>
         <FlowGraph structure={s} states={states} href={(nid) => `/flows/${p.id}/n/${nid}`} />
       </div>
+
+      <FormCard process={p} version={version} />
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 14, marginTop: 14 }}>
         <div className="card pad">

@@ -28,6 +28,13 @@ class WorkOrder:
     feedback: str | None = None
     #: 成员上传的参考资料（路径）
     materials: list[str] = field(default_factory=list)
+    #: 流程 id：数字员工调 TeamFlow 的表单工具时作参数 process
+    process_id: str = ""
+    #: 流程表单：填了的字段 [(名称, 给人看的值)]、这个节点还没填的必填字段、这个节点能改的字段
+    #: （None = 不限）。开工那一刻的快照，之后改表单不改它
+    form_filled: list[tuple[str, str]] = field(default_factory=list)
+    form_missing: list[str] = field(default_factory=list)
+    form_editable: list[str] | None = None
 
 
 class NodeWork(Protocol):

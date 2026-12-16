@@ -252,6 +252,9 @@ class FakeAtlas:
             "auth_subject": auth_subject,
             "description": f"{name}的说明",
             "spec": {"skills": [{"slug": s, "name": s} for s in skills or []]},
+            # 数字员工在用户中心的用户 id；挂了 TeamFlow 的 MCP 服务（读表单、改表单）
+            "digital_employee_uid": str(uuid.uuid4()) if auth_subject == "agent" else None,
+            "mcp_servers": ["teamflow"],
             "owner": str(owner),
             "grants": [
                 {

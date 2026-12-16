@@ -35,6 +35,8 @@ class NodeSession(TenantOwned, Keys, Stamped, Base):
 
     __table_args__ = (
         CheckConstraint("state IN ('active','taken_over','frozen','stopped')", name="state_enum"),
+        # 数字员工调表单工具时按会话号找节点
+        Index("uq_tf_node_session_thread", "atlas_thread_id", unique=True),
     )
 
 

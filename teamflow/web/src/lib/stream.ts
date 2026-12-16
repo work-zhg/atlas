@@ -36,6 +36,8 @@ export function useProcessStream(processId: string | undefined, after: number | 
         old && !old.some((e) => e.seq === ev.seq) ? [...old, ev] : old,
       );
       void qc.invalidateQueries({ queryKey: ["process", processId], exact: true });
+      // 表单的缺项、能不能清空跟着节点状态走，改表单也会推事件：都刷新
+      void qc.invalidateQueries({ queryKey: ["process", processId, "form"] });
       if (ev.node_id) void qc.invalidateQueries({ queryKey: ["node", processId, ev.node_id] });
       if (ev.type.startsWith("submission") || ev.type === "space.uploaded")
         void qc.invalidateQueries({ queryKey: ["process", processId, "space"] });

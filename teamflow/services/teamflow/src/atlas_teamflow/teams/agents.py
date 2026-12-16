@@ -17,7 +17,10 @@ from uuid import UUID
 from ..agentplatform import AgentPlatform
 from ..outbound import acting_as
 
-__all__ = ["AgentCard", "AgentDirectory"]
+__all__ = ["MCP_SERVICE", "AgentCard", "AgentDirectory"]
+
+#: TeamFlow 在 MCP 网关登记的服务名（deploy/server/mcp-teamflow.yaml）：读表单、改表单两个工具
+MCP_SERVICE = "teamflow"
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,10 @@ class AgentCard:
     description: str | None
     status: str
     skills: list[str] = field(default_factory=list)
+    #: 数字员工在用户中心的用户 id（以人为权限的智能体没有）
+    uid: UUID | None = None
+    #: 挂了哪些 MCP 服务：有 TeamFlow 的（MCP_SERVICE）才能自己读、改流程表单
+    mcp_servers: list[str] = field(default_factory=list)
 
     @property
     def is_digital_employee(self) -> bool:
@@ -38,6 +45,10 @@ class AgentCard:
     @property
     def available(self) -> bool:
         return self.status == "enabled" and self.is_digital_employee
+
+    @property
+    def has_form_tools(self) -> bool:
+        return MCP_SERVICE in self.mcp_servers
 
 
 def _card(a: dict[str, Any]) -> AgentCard:
@@ -56,7 +67,16 @@ def _card(a: dict[str, Any]) -> AgentCard:
         description=a.get("description"),
         status=str(a.get("status") or ""),
         skills=skills,
+        uid=_uuid(a.get("digital_employee_uid")),
+        mcp_servers=[str(x) for x in a.get("mcp_servers") or []],
     )
+
+
+def _uuid(raw: Any) -> UUID | None:
+    try:
+        return UUID(str(raw)) if raw else None
+    except ValueError:
+        return None
 
 
 class AgentDirectory:

@@ -11,11 +11,16 @@
   当前分配。
 ★ 节点开工、冻结、停下只经 NodeWork 说「要做什么」，节点协作在提交后才调 Agent 平台。
 ★ 没有超时：协同和评审可能持续几天。
+★ 流程表单的值存在流程行上（form_values），按锁定版本的表单定义解释；必填、可改都是表单规则
+  （structure/form.py），这里只在发起、提交评审、改表单时组装表单事件交给规则查。改表单也锁流程行：
+  「交过的必填字段不能清空」要看节点状态，两边在同一把锁里判断。
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -32,15 +37,74 @@ from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..projects.service import ProjectService, RoleTable
 from ..space.service import FlowSpaces, SpacePath
+from ..structure.form import START, FormEvent, FormSpec, Stage, Violation, empty
 from ..templates.service import TemplateService
 from .models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from .port import NodeWork, WorkOrder
 
-__all__ = ["NO_BASE", "NodeContext", "ProcessService"]
+__all__ = ["NO_BASE", "FormView", "NodeContext", "People", "ProcessService"]
 
 #: 流程编号从这里往上数，显示成 F-1001、F-1002…
 NO_BASE = 1000
 STARTED = ("working", "exit_review", "exited", "passed")
+#: 节点状态 → 表单规则里的阶段进度：交过 = 准出评审中、待下游准入、已通过
+_PROGRESS = {
+    "working": "active",
+    "exit_review": "submitted",
+    "exited": "submitted",
+    "passed": "submitted",
+}
+
+
+@dataclass
+class People:
+    """团队里能选的人：成员字段按账号换用户 id，记录和开工指令里按用户 id 写名字。"""
+
+    by_account: dict[str, str] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)
+    accounts: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class FormView:
+    """读表单、改表单的返回：定义、值（存的、接口写法、给人看的）、进行中的节点还缺什么、
+    哪些字段交过不能清空；带了阶段就再给这个阶段要填和能改的字段。"""
+
+    spec: FormSpec
+    values: dict[str, Any]
+    people: People
+    missing: dict[str, list[str]]
+    locked: dict[str, str]
+    stage: Stage | None = None
+
+    def json(self) -> dict[str, Any]:
+        def one(f: dict[str, Any]) -> dict[str, Any]:
+            v = self.values.get(f["key"])
+            return {
+                **f,
+                "value": v,
+                "input": self.spec.input_value(f, v, self.people.accounts),
+                "text": None if empty(v) else self.spec.text(f, v, self.people.names),
+            }
+
+        out: dict[str, Any] = {
+            "fields": [one(f) for f in self.spec.fields],
+            "rules": [
+                {"type": r.type, **r.stage.json(), "fields": list(r.fields)}
+                for r in self.spec.rules
+            ],
+            "missing": self.missing,
+            "locked": self.locked,
+            "stage": None,
+        }
+        if self.stage is not None:
+            editable = self.spec.editable_at(self.stage)
+            out["stage"] = {
+                **self.stage.json(),
+                "required": [f["key"] for f in self.spec.required_at(self.stage)],
+                "editable": None if editable is None else [f["key"] for f in editable],
+            }
+        return out
 
 
 def _text(value: str | None, label: str, max_len: int) -> str:
@@ -68,6 +132,7 @@ class NodeContext:
         self.node_status = node.status
         self.exec_role = node.exec_role
         self.atlas_agent_id = node.atlas_agent_id
+        self.agent_uid = node.agent_uid
 
 
 class ProcessService:
@@ -85,13 +150,17 @@ class ProcessService:
         self.spaces = spaces
         #: 节点协作在组装时放进来（它也依赖流程运行，见 api/deps.py）
         self.work: NodeWork = work  # type: ignore[assignment]
+        #: 团队里能选的人（按团队），锁外取好、锁里只用（一个请求一个服务实例）
+        self._people: dict[UUID, People] = {}
 
     # ───────────────────────────── 读取
 
     async def get(self, process_uuid: UUID, *, lock: bool = False) -> Process:
         stmt = select(Process).where(Process.uuid == process_uuid)
         if lock:
-            stmt = stmt.with_for_update()
+            # ★ 锁外先读过的话，会话里缓存着旧值（事件序号、表单值）：锁到行之后要按库里的刷新，
+            #   否则锁外读和上锁之间别的事务写了事件，这里会拿旧的序号接着写
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         proc = await self.session.scalar(stmt)
         if proc is None:
             raise NotFound("PROCESS_NOT_FOUND", "流程不存在")
@@ -180,11 +249,18 @@ class ProcessService:
     # ───────────────────────────── 发起
 
     async def start(
-        self, project_uuid: UUID, template_uuid: UUID, title: str, *, actor: UUID
+        self,
+        project_uuid: UUID,
+        template_uuid: UUID,
+        title: str,
+        *,
+        actor: UUID,
+        form: Mapping[str, Any] | None = None,
     ) -> Process:
-        """配齐 → 授使用权 → 申请流程空间（锁外，空间登记会先提交）→ 一个事务里建流程和节点。
+        """配齐 → 查表单（发起事件）→ 授使用权 → 申请流程空间（锁外，空间登记会先提交）→
+        一个事务里建流程和节点。表单不过就什么都不做。
 
-        节点都停在待开始：首节点等执行人点「开始」。
+        form 按字段名称传、值用给人看的写法。节点都停在待开始：首节点等执行人点「开始」。
         """
         title = _text(title, "流程标题", 100)
         project = await self.projects.get(project_uuid)
@@ -194,6 +270,7 @@ class ProcessService:
             )
         version = await self.templates.latest_published(template_uuid)
         assert version is not None
+        values = await self._start_form(project.team_uuid, version.structure, form or {})
         await self.projects.grant_use(project.uuid, template_uuid, roles_of=version.structure)
         space = await self.spaces.open(title=title, actor=actor)
         proc = Process(
@@ -205,6 +282,7 @@ class ProcessService:
             template_version_uuid=version.uuid,
             space_uuid=space.uuid,
             started_by=actor,
+            form_values=values,
         )
         await self._insert_numbered(proc)
         for nid in structure.node_ids(version.structure):
@@ -218,7 +296,14 @@ class ProcessService:
                 )
             )
         await self.spaces.bind(space.uuid, proc.uuid)
-        self.emit(proc, "process.started", actor=actor, title=title, version=version.version_no)
+        self.emit(
+            proc,
+            "process.started",
+            actor=actor,
+            title=title,
+            version=version.version_no,
+            form=len(values),
+        )
         record(self.session, actor, "process.start", "process", proc.uuid, title)
         await self.session.flush()
         return proc
@@ -241,6 +326,7 @@ class ProcessService:
         """首节点由执行人点「开始」：这时才锁数字员工、排开工指令。"""
         pre = await self.get(process_uuid)
         table = await self.roles(pre)
+        await self._prefetch_people(pre)
         proc = await self.get(process_uuid, lock=True)
         self._require_running(proc)
         s = await self.structure_of(proc)
@@ -274,7 +360,13 @@ class ProcessService:
         if n.atlas_agent_id is None:
             agent = table.agents.get(n.exec_role)
             n.atlas_agent_id = agent[1] if agent else None
+            n.agent_uid = agent[2] if agent else None
         spec = s["nodes"][n.node_id]
+        form = FormSpec(s.get("form"))
+        stage = Stage.at(n.node_id)
+        names = self._people.get(proc.team_uuid, People()).names
+        values = proc.form_values or {}
+        editable = form.editable_at(stage)
         order = WorkOrder(
             node_name=n.name,
             instructions=spec.get("instructions") or "",
@@ -283,6 +375,16 @@ class ProcessService:
             upstream=await self._upstream(s, nodes, n),
             feedback=feedback,
             materials=await self._materials(proc),
+            process_id=str(proc.uuid),
+            form_filled=[
+                (f["label"], form.text(f, values[f["key"]], names))
+                for f in form.fields
+                if not empty(values.get(f["key"]))
+            ],
+            form_missing=[
+                f["label"] for f in form.required_at(stage) if empty(values.get(f["key"]))
+            ],
+            form_editable=None if editable is None else [f["label"] for f in editable],
         )
         await self.work.kickoff(n, order)
         self.emit(
@@ -438,6 +540,12 @@ class ProcessService:
             rr.status, rr.closed_at = "cancelled", utcnow()
         elif n.status != "working":
             raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
+        values = proc.form_values or {}
+        self._raise_violations(
+            FormSpec(s.get("form")).check(
+                self._form_event("submit", Stage.at(n.node_id), values, values, s, nodes)
+            )
+        )
         sub = await self.session.scalar(
             select(Submission).where(Submission.node_uuid == n.uuid, Submission.round == n.round)
         )
@@ -467,6 +575,7 @@ class ProcessService:
             raise Invalid("VALIDATION_FAILED", "decision 只能是 approve 或 reject")
         pre = await self.get(process_uuid)
         table = await self.roles(pre)
+        await self._prefetch_people(pre)
         proc = await self.get(process_uuid, lock=True)
         self._require_running(proc)
         s = await self.structure_of(proc)
@@ -594,6 +703,204 @@ class ProcessService:
             comment=comment[:500],
             to=_uids(table.members.get(target.exec_role, [])),
         )
+
+    # ───────────────────────────── 流程表单
+
+    async def people_of(self, team_uuid: UUID) -> People:
+        """团队里能选的人（成员字段的候选人）。会问用户中心：锁外调，一个请求取一次。"""
+        got = self._people.get(team_uuid)
+        if got is None:
+            got = People()
+            for m in await self.projects.teams.members(team_uuid):
+                uid = str(m.uid)
+                got.names[uid] = m.name
+                if m.account:
+                    got.by_account[m.account.lower()] = uid
+                    got.accounts[uid] = m.account
+            self._people[team_uuid] = got
+        return got
+
+    async def _prefetch_people(self, proc: Process) -> None:
+        """要开工的节点的工作单里写成员字段的名字：表单有成员字段才去取。"""
+        form = FormSpec((await self.structure_of(proc)).get("form"))
+        if any(f["type"] == "member" for f in form.fields):
+            await self.people_of(proc.team_uuid)
+
+    @staticmethod
+    def _progress(nodes: Mapping[str, ProcessNode]) -> dict[Stage, Any]:
+        out: dict[Stage, Any] = {START: "submitted"}
+        for nid, n in nodes.items():
+            out[Stage.at(nid)] = _PROGRESS.get(n.status, "pending")
+        return out
+
+    def _form_event(
+        self,
+        kind: Any,
+        stage: Stage | None,
+        before: Mapping[str, Any],
+        after: Mapping[str, Any],
+        s: dict[str, Any],
+        nodes: Mapping[str, ProcessNode],
+    ) -> FormEvent:
+        names = {nid: spec.get("name") or nid for nid, spec in (s.get("nodes") or {}).items()}
+        return FormEvent(kind, stage, before, after, self._progress(nodes), names)
+
+    @staticmethod
+    def _raise_violations(bad: list[Violation]) -> None:
+        if bad:
+            raise Invalid(
+                "FORM_INVALID",
+                "；".join(v.message for v in bad[:5]) + ("…" if len(bad) > 5 else ""),
+                violations=[v.json() for v in bad],
+            )
+
+    async def _start_form(
+        self, team_uuid: UUID, s: dict[str, Any], raw: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """发起时的表单：按名称换算 → 默认值（发起阶段能填的）→ 按发起事件查规则。"""
+        form = FormSpec(s.get("form"))
+        if not form.fields:
+            return {}
+        people = await self.people_of(team_uuid)
+        values, bad = form.resolve(raw, people=people.by_account)
+        bad += [
+            Violation(f["label"], "value", f"「{f['label']}」发起后才能选：那时流程空间还是空的")
+            for f in form.fields
+            if f["type"] == "file" and not empty(values.get(f["key"]))
+        ]
+        editable = form.editable_at(START)
+        allowed = None if editable is None else {f["key"] for f in editable}
+        after = {
+            **{k: v for k, v in form.defaults().items() if allowed is None or k in allowed},
+            **values,
+        }
+        event = FormEvent("start", START, {}, after, {START: "active"}, {})
+        self._raise_violations(bad + form.check(event))
+        return {k: v for k, v in after.items() if not empty(v)}
+
+    async def form(self, process_uuid: UUID, *, node_id: str | None = None) -> FormView:
+        """读表单：定义（锁定的版本）、值、进行中的节点还缺什么、哪些交过不能清空；node 给了就再带
+        这个阶段要填和能改的字段。"""
+        proc = await self.get(process_uuid)
+        s = await self.structure_of(proc)
+        nodes = await self.nodes(proc)
+        if node_id is not None and node_id not in nodes:
+            raise NotFound("NODE_NOT_FOUND", "节点不存在")
+        return self._view(
+            proc,
+            s,
+            nodes,
+            await self.people_of(proc.team_uuid),
+            Stage.at(node_id) if node_id else None,
+        )
+
+    def _view(
+        self,
+        proc: Process,
+        s: dict[str, Any],
+        nodes: Mapping[str, ProcessNode],
+        people: People,
+        stage: Stage | None,
+    ) -> FormView:
+        form = FormSpec(s.get("form"))
+        values = dict(proc.form_values or {})
+        progress = self._progress(nodes)
+        missing = {
+            nid: [f["key"] for f in form.required_at(Stage.at(nid)) if empty(values.get(f["key"]))]
+            for nid, n in nodes.items()
+            if n.status == "working"
+        }
+        names = {nid: spec.get("name") or nid for nid, spec in (s.get("nodes") or {}).items()}
+        locked: dict[str, str] = {}
+        for rule in form.rules:
+            if rule.type == "required" and progress.get(rule.stage) == "submitted":
+                for key in rule.fields:
+                    locked.setdefault(key, rule.stage.name(names))
+        return FormView(
+            form, values, people, {k: v for k, v in missing.items() if v}, locked, stage
+        )
+
+    async def update_form(
+        self,
+        process_uuid: UUID,
+        changes: Mapping[str, Any],
+        *,
+        actor: UUID,
+        node_id: str | None = None,
+        agent: bool = False,
+    ) -> FormView:
+        """改表单：按名称传、只交改了的字段，按字段合并。
+
+        node_id 给了 = 在这个阶段里改（人在步骤页、数字员工在它的节点里），按这个阶段的规则查；
+        流程概览上改不带阶段。agent = 数字员工经 MCP 网关调：核对这个节点锁定的数字员工就是
+        actor（会话号是调用方带来的，可能伪造），节点要在人机协同中（不在就不是这个阶段）。
+        有一条违规整次不改；同一事务写一条 form.updated（改前改后）。
+        """
+        if not changes:
+            raise Invalid("VALIDATION_FAILED", "没有要改的字段")
+        pre = await self.get(process_uuid)
+        s = await self.structure_of(pre)
+        form = FormSpec(s.get("form"))
+        people = await self.people_of(pre.team_uuid)
+        values, bad = form.resolve(changes, people=people.by_account)
+        files = [
+            p
+            for k, v in values.items()
+            if (f := form.field(k)) and f["type"] == "file" and not empty(v)
+            for p in (v if isinstance(v, list) else [v])
+        ]
+        if files:
+            gone = await self.spaces.exists(pre.space_uuid, files)
+            bad += [Violation(p, "value", f"流程空间里没有「{p}」") for p in gone]
+        self._raise_violations(bad)
+        if agent:
+            if node_id is None:
+                raise Forbidden("NOT_NODE_AGENT", "只能在节点的会话里改表单")
+            await self._require_node_agent(pre, node_id, actor)
+        proc = await self.get(process_uuid, lock=True)
+        self._require_running(proc)
+        nodes = await self.nodes(proc)
+        stage: Stage | None = None
+        if node_id is not None:
+            if node_id not in nodes:
+                raise NotFound("NODE_NOT_FOUND", "节点不存在")
+            if agent and nodes[node_id].status != "working":
+                raise Conflict("NODE_NOT_WORKING", "这个节点不在人机协同中，现在不能改表单")
+            stage = Stage.at(node_id)
+        before = dict(proc.form_values or {})
+        after = {**before, **values}
+        self._raise_violations(form.check(self._form_event("edit", stage, before, after, s, nodes)))
+        diff = []
+        for key in values:
+            f = form.field(key)
+            if f is None or _same(before.get(key), after.get(key)):
+                continue
+            diff.append(
+                {
+                    "key": key,
+                    "label": f["label"],
+                    "before": form.text(f, before.get(key), people.names),
+                    "after": form.text(f, after.get(key), people.names),
+                }
+            )
+        if diff:
+            proc.form_values = {k: v for k, v in after.items() if not empty(v)}
+            self.emit(
+                proc, "form.updated", node_id, actor=actor, changes=diff, by_agent=agent or None
+            )
+            await self.session.flush()
+        return self._view(proc, s, nodes, people, stage)
+
+    async def _require_node_agent(self, proc: Process, node_id: str, uid: UUID) -> None:
+        n = await self.node(proc, node_id)
+        locked = n.agent_uid
+        if locked is None and n.atlas_agent_id:
+            # 存量节点：锁定时还没记用户 id，按团队里的数字员工补上
+            locked = await self.projects.teams.agent_uid(proc.team_uuid, n.atlas_agent_id)
+            if locked is not None:
+                n.agent_uid = locked
+        if locked != uid:
+            raise Forbidden("NOT_NODE_AGENT", "只有这个节点的数字员工能在它的会话里改表单")
 
     # ───────────────────────────── 终止
 
@@ -736,7 +1043,7 @@ class ProcessService:
             table = await self.roles(proc)
             agent = table.agents.get(n.exec_role)
             if agent is not None:
-                n.atlas_agent_id = agent[1]
+                n.atlas_agent_id, n.agent_uid = agent[1], agent[2]
                 await self.session.flush()
         return NodeContext(proc, n)
 
@@ -760,6 +1067,10 @@ class ProcessService:
         for st in out.values():
             st["avg_rounds"] = round(st.pop("rounds") / st["passed"], 1) if st["passed"] else None
         return out
+
+
+def _same(a: Any, b: Any) -> bool:
+    return (None if empty(a) else a) == (None if empty(b) else b)
 
 
 def _uids(uids: list[UUID]) -> list[str]:

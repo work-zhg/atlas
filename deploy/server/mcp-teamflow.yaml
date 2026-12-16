@@ -1,0 +1,48 @@
+# TeamFlow 的流程表单：在 MCP 网关登记成平台服务（REST 转换），数字员工在节点会话里经它读、改流程表单。
+#
+#   python -m atlas_mcpgateway service --platform add --file - < 本文件
+#
+# ★ 设计见 c4-model/teamflow/dynamic/dynamic-agent-form.html：能不能调、怎么调由 MCP 定义（这里的工具
+#   定义；平台服务公开，挂了这个服务的智能体就能用），改什么按表单规则（TeamFlow 查，和人改一样）。
+# ★ 传递调用者身份：网关给 TeamFlow 写 X-Auth-Uid（数字员工）、X-Uid（使用者）、X-Tenant-Id，并照转
+#   X-Thread-Id —— TeamFlow 按会话号找到数字员工所在的节点，核对就是这个节点锁定的数字员工。
+# ★ 和流程页用的是同一个接口：按字段名称传、值用给人看的写法，确认卡片上人看得懂。
+# ★ 智能体要在 Agent 平台里挂上这个服务（服务名 teamflow）：团队接入数字员工时 TeamFlow 会提示没挂的。
+kind: rest
+name: teamflow
+display_name: AI TeamFlow
+description: AI TeamFlow 的流程表单：数字员工读、改自己所在节点的表单字段
+pass_identity: true
+connection:
+  base_url: http://atlas-teamflow.atlas-system.svc.cluster.local:8040
+  spec_url: ""
+credential:
+  type: none
+tools:
+  - name: teamflow_get_form
+    description: >-
+      读这条流程的表单：每个字段的名称、类型、选项、现在的值（input 是改的时候的写法），
+      这一步（你所在的节点）要填和能改的字段（stage.required / stage.editable，写的是字段标识），
+      还有进行中的节点还缺哪些（missing）。参数 process 填开工说明里给的流程 id。只读。
+    effect: read
+    mapping:
+      method: GET
+      path: /api/v1/processes/{process}/form
+      params:
+        - {name: process, in: path, type: string, required: true, description: 流程 id（开工说明里给的）}
+      limit_kb: 32
+  - name: teamflow_update_form
+    description: >-
+      改这条流程的表单（只能改你这一步能改的字段，执行人会先确认）。changes 按字段名称写：
+      {"预估工时": 4.5, "涉及数据库变更": "是", "技术方案文档": "技术方案/技术方案.md"}；
+      值的写法：单选写选项文字、多选写文字的数组、是否写「是」或「否」、日期写 2027-01-15、
+      成员写账号、文件写流程空间里的路径，清空写 null。只写要改的字段。
+      不合规则会整次不改，返回每个字段的原因。
+    effect: write
+    mapping:
+      method: PATCH
+      path: /api/v1/processes/{process}/form
+      params:
+        - {name: process, in: path, type: string, required: true, description: 流程 id（开工说明里给的）}
+        - {name: changes, in: body, type: object, required: true, description: "要改的字段：按字段名称写新的值"}
+      limit_kb: 32
