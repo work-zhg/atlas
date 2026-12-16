@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：AI TeamFlow - 改流程表单",
-  "description": "目标模型。成员在流程概览的「表单」卡片里改字段（步骤页的交付页签里填一个字段也是这条路）：只交改了的字段，锁流程行按字段合并，提交过的必填字段不能清空；写一条 form.updated，提交后推给正在看这条流程的人。例子：F-1025 支付回调幂等，张伟把优先级改成 P0、期望上线推后一周。参与者见 component-server.html；整体设计见 design-teamflow.html",
+  "description": "目标模型。成员在流程概览的「详情」里改一项（步骤页「提交评审」里填一个字段也是这条路）：只交改了的字段，锁流程行按字段合并，提交过的必填字段不能清空；写一条 form.updated，提交后推给正在看这条流程的人。例子：F-1025 支付回调幂等，张伟把优先级改成 P0、期望上线推后一周。参与者见 component-server.html；整体设计见 design-teamflow.html",
   "boundaries": [
     {
       "id": "tfb",
@@ -107,7 +107,7 @@
       "technology": "JSON/HTTPS（经 API 网关）",
       "details": {
         "example": "{\n  \"changes\": {\n    \"优先级\": \"P0 紧急\",\n    \"期望上线\": \"2027-01-22\"\n  }\n}",
-        "note": "按字段名称传（同一版本里唯一），值用给人看的写法；前端只交改了的字段（和打开编辑时的值比），清空就交 null。步骤页的交付页签里每填完一个字段就交这一个，并带上这一步（node）。"
+        "note": "按字段名称传（同一版本里唯一），值用给人看的写法；前端只交改了的字段（和打开编辑时的值比），清空就交 null。步骤页「提交评审」里每填完一个字段就交这一个，并带上这一步（node）。"
       }
     },
     {
@@ -196,7 +196,7 @@
     {
       "from": "flowapi",
       "to": "web",
-      "description": "推 form.updated：正在看这条流程的人，表单卡片和「最近」刷新",
+      "description": "推 form.updated：正在看这条流程的人，详情和「记录」刷新",
       "technology": "SSE",
       "details": {
         "note": "数字员工这一轮的工作单不变（开工时的快照），不打断正在跑的 run；下一轮的工作单带最新值。"

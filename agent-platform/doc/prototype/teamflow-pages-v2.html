@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI TeamFlow — 流程概览、步骤页重新布局（原型）</title>
+<style>
+:root {
+  --bg: #f6f7f9; --bg-1: #fff; --bg-2: #f2f4f8; --bg-side: #fbfbfd; --line: #e6e8ee; --soft: #eef0f4;
+  --fg: #0f172a; --fg-2: #475569; --fg-3: #64748b; --fg-4: #94a3b8;
+  --primary: #4f46e5; --primary-hover: #6366f1; --primary-soft: #eef0ff; --primary-text: #4338ca;
+  --success: #16a34a; --success-soft: #e7f6ec; --warning: #d97706; --warning-soft: #fef3e2; --danger: #dc2626; --danger-soft: #fdeaea;
+  --shadow-xs: 0 1px 2px rgba(16,24,40,.05); --shadow-md: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05); --shadow-lg: 0 20px 48px rgba(16,24,40,.16);
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; --proto-h: 40px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.55 Inter, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; } h1 { font-size: 20px; font-weight: 650; } h2 { font-size: 16px; font-weight: 650; } h3 { font-size: 14px; font-weight: 650; }
+svg.i { flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.muted { color: var(--fg-3); } .faint { color: var(--fg-4); } .sm { font-size: 12.5px; } .xs { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; } .col { display: flex; flex-direction: column; gap: 8px; } .grow { flex: 1; min-width: 0; } .sp { flex: 1; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warn-text { color: var(--warning); } .ok-text { color: var(--success); }
+
+/* 原型条 */
+.proto { height: var(--proto-h); display: flex; align-items: center; gap: 4px; padding: 0 12px; background: #1e1b4b; color: #c7d2fe; font-size: 12.5px; position: relative; z-index: 60; }
+.proto b { color: #fff; margin-right: 10px; }
+.proto button { border: none; background: none; color: #c7d2fe; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
+.proto button:hover { background: rgba(255,255,255,.08); color: #fff; }
+.proto button.on { background: #4f46e5; color: #fff; }
+
+/* 骨架（照线上 TeamFlow） */
+.app { height: calc(100vh - var(--proto-h)); display: flex; flex-direction: column; overflow: hidden; }
+.top { height: 52px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 16px 0 14px; background: #fff; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #4f6ef7, #2f80ed); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
+.teamsw { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; font-size: 13px; }
+.navs { display: flex; gap: 2px; height: 100%; }
+.nav { display: flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--fg-2); font-weight: 550; position: relative; }
+.nav.on { color: var(--primary-text); } .nav.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--primary); }
+.av { display: inline-grid; place-items: center; color: #fff; font-weight: 650; border-radius: 50%; flex: none; }
+.av.bot { border-radius: 6px; }
+.who { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.body { flex: 1; display: flex; min-height: 0; }
+.sider { width: 236px; flex: none; background: var(--bg-side); border-right: 1px solid var(--line); padding: 12px 10px; }
+.sider.mini { width: 60px; padding: 12px 8px; }
+.menu { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; color: var(--fg-2); font-size: 13.5px; }
+.menu.on { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
+.sider .cap { font-size: 11.5px; color: var(--fg-4); font-weight: 600; padding: 14px 10px 6px; }
+.main { flex: 1; min-width: 0; overflow-y: auto; }
+
+/* 控件 */
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--primary-hover); color: var(--primary); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; } .btn.primary:hover { background: var(--primary-hover); color: #fff; }
+.btn.text { border-color: transparent; background: none; color: var(--fg-2); } .btn.text:hover { background: var(--bg-2); color: var(--fg); }
+.btn.text.on { background: var(--primary-soft); color: var(--primary-text); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.badge { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--soft); color: var(--fg-3); font-size: 11px; font-weight: 650; }
+.inp { height: 32px; border: 1px solid #d9dce5; border-radius: 8px; padding: 0 10px; width: 100%; background: #fff; outline: none; }
+.inp:focus { border-color: var(--primary-hover); box-shadow: 0 0 0 3px var(--primary-soft); }
+textarea.inp { height: auto; padding: 6px 10px; resize: vertical; }
+.inp.err { border-color: #f1a3a3; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.opt { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid #d9dce5; border-radius: 8px; cursor: pointer; background: #fff; font-size: 13px; }
+.opt input { margin: 0; accent-color: var(--primary); }
+.opt:has(input:checked) { border-color: var(--primary-hover); background: #f8f8ff; color: var(--primary-text); }
+.st { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.st.run { color: #0369a1; background: #e6f6fe; } .st.ok { color: var(--success); background: var(--success-soft); } .st.wait { color: var(--warning); background: var(--warning-soft); } .st.idle { color: var(--fg-3); background: var(--soft); }
+.rtag { font-size: 11px; height: 18px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; background: var(--soft); color: var(--fg-3); font-weight: 600; white-space: nowrap; }
+.stepno { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11px; font-weight: 650; flex: none; background: var(--soft); color: var(--fg-3); }
+.stepno.ok { background: var(--success-soft); color: var(--success); } .stepno.run { background: #e6f6fe; color: #0369a1; }
+.fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 6px; background: #fff; border: 1px solid var(--line); font-size: 12px; margin: 2px 6px 2px 0; color: var(--fg); }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.card.pad { padding: 16px 18px; }
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.banner.info { background: #eef6ff; color: #1e3a8a; border: 1px solid #cfe0fb; }
+.banner.warn { background: var(--warning-soft); color: #78350f; border: 1px solid #f6d9a8; }
+.banner .i { margin-top: 2px; }
+#toast { position: fixed; top: 100px; left: 50%; transform: translateX(-50%); z-index: 200; pointer-events: none; }
+#toast .t { background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-md); padding: 9px 16px; border-radius: 10px; display: flex; align-items: center; gap: 8px; }
+
+/* ── 流程概览：左主栏（现在 + 流程）+ 右窄栏（详情 + 参与的人） ── */
+.page { max-width: 1280px; margin: 0 auto; padding: 20px 28px 60px; }
+.crumb { font-size: 12px; color: var(--fg-3); margin-bottom: 6px; }
+.head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.head .sub { margin-top: 4px; color: var(--fg-3); font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: 0 0 16px; }
+.tabs a { padding: 8px 0; color: var(--fg-3); font-weight: 550; position: relative; }
+.tabs a.on { color: var(--fg); } .tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); }
+.now { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid #c7d2fe; background: #f7f8ff; }
+.now.todo { border-color: #f6d9a8; background: #fffaf0; }
+.now + .now { margin-top: 8px; }
+.need { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.need span { font-size: 12px; height: 22px; padding: 0 8px; border-radius: 6px; background: #fff; border: 1px dashed #f0c27a; color: #92400e; display: inline-flex; align-items: center; }
+.flow { display: flex; align-items: center; overflow-x: auto; padding: 22px 18px 18px; }
+.flow .arrow { width: 28px; flex: none; height: 2px; background: #cfd5df; position: relative; }
+.flow .arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #cfd5df; border-right: 0; }
+.fnode { width: 168px; flex: none; border: 1.5px solid var(--line); border-radius: 11px; background: #fff; padding: 10px 11px; cursor: pointer; }
+.fnode:hover { box-shadow: var(--shadow-md); }
+.fnode.s-ok { border-color: #bbe5c8; background: #f3fbf5; } .fnode.s-run { border-color: #bcd0fb; background: #f2f7ff; } .fnode.s-wait { border-color: #f3cf9a; background: #fffaf2; }
+.fnode.mine { width: 200px; border-color: var(--primary-hover); box-shadow: 0 0 0 3px var(--primary-soft); }
+.fnow { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(15,23,42,.1); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.fnow .mine-t { color: var(--primary-text); font-size: 12.5px; } .fnow .go { color: var(--primary); font-weight: 600; }
+.fnow .need { display: flex; flex-wrap: wrap; gap: 4px; } .fnow .need span { height: 20px; padding: 0 6px; border-radius: 5px; background: #fff; border: 1px dashed #f0c27a; color: #92400e; font-size: 11.5px; display: inline-flex; align-items: center; }
+.kv2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } .kv2 .wide { grid-column: 1 / -1; } .kv2 .kv { grid-template-columns: 124px minmax(0, 1fr); }
+.fnode .nm { font-weight: 650; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+.fnode .meta { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--fg-3); }
+.aside { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 0; }
+.aside h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); }
+.kv .k { color: var(--fg-3); font-size: 13px; padding: 9px 0; border-bottom: 1px solid var(--soft); }
+.kv .v { font-size: 13.5px; padding: 6px 8px; margin: 3px 0; border-radius: 7px; border: 1px solid transparent; min-height: 30px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; word-break: break-word; position: relative; }
+.kv .v.can { cursor: pointer; }
+.kv .v.can:hover { background: var(--bg-2); }
+.kv .v.can:hover::after { content: "✎"; position: absolute; right: 6px; top: 6px; color: var(--fg-4); font-size: 12px; }
+.kv .v.editing { border-color: var(--primary-hover); background: #fff; padding: 6px; display: block; cursor: default; }
+.kv .v .todo { color: var(--warning); font-size: 12.5px; }
+.kv .v.editing .acts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.ferr { font-size: 12px; color: var(--danger); margin-top: 4px; }
+.people .r { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; }
+
+/* ── 步骤页：对话占满；资料、说明、记录、提交评审在顶栏，点开是抽屉 ── */
+.step { display: flex; flex-direction: column; height: 100%; }
+.stephead { flex: none; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 20px 10px; }
+.stepper { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.stepper .s { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 14px; color: var(--fg-3); }
+.stepper .s.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.stepper .ln { width: 14px; height: 1px; background: #cfd5df; }
+.ready { flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 20px; background: #fffaf0; border-bottom: 1px solid #f6e3bd; font-size: 13px; color: #78350f; }
+.ready.done { background: #f4fbf6; border-color: #cdebd6; color: #14532d; }
+.ready.wait { background: #f7f8ff; border-color: #dbe0fb; color: #1e3a8a; }
+.ready .it { display: inline-flex; align-items: center; gap: 5px; }
+.convo { flex: 1; overflow-y: auto; }
+.convo .inner { max-width: 880px; margin: 0 auto; padding: 18px 24px 30px; display: flex; flex-direction: column; gap: 16px; }
+.brief { border: 1px dashed #c7cbd6; border-radius: 10px; padding: 9px 14px; background: var(--bg-side); color: var(--fg-2); font-size: 13px; cursor: pointer; }
+.brief .more { margin-top: 8px; line-height: 1.75; white-space: pre-wrap; }
+.msg { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.75; }
+.msg.user { justify-content: flex-end; } .msg.user .bub { background: var(--primary-soft); border-radius: 12px 12px 2px 12px; padding: 8px 12px; max-width: 70%; }
+.composer { flex: none; padding: 10px 24px 16px; }
+.composer .box { max-width: 880px; margin: 0 auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; padding: 12px 14px; color: var(--fg-4); display: flex; align-items: flex-end; min-height: 70px; box-shadow: var(--shadow-xs); }
+.composer .box.off { background: var(--bg-side); }
+.reviewcard { border: 1px solid #f6d9a8; background: #fffaf0; border-radius: 12px; padding: 14px 16px; }
+.reviewcard h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mask { position: fixed; inset: var(--proto-h) 0 0 0; background: rgba(15,23,42,.18); z-index: 80; }
+.drawer { position: fixed; top: var(--proto-h); right: 0; bottom: 0; width: 460px; background: #fff; border-left: 1px solid var(--line); box-shadow: var(--shadow-lg); z-index: 90; display: flex; flex-direction: column; }
+.drawer .dh { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.drawer .db { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+.drawer .df { padding: 12px 18px 16px; border-top: 1px solid var(--line); }
+.sec h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.ffield { margin-bottom: 12px; }
+.flabel { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.star { color: var(--danger); font-weight: 700; }
+.fhelp { font-size: 12px; color: var(--fg-3); margin-top: 4px; }
+.pickrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; margin-bottom: 6px; }
+.pickrow:has(input:checked) { border-color: var(--primary-hover); background: #f8f8ff; }
+.ev { display: flex; gap: 10px; padding: 6px 0; font-size: 13px; } .ev .t { width: 70px; flex: none; color: var(--fg-4); font-size: 12px; }
+
+/* ── 方案页 ── */
+.doc { max-width: 1060px; margin: 0 auto; padding: 30px 32px 80px; }
+.doc h1 { font-size: 24px; margin-bottom: 6px; }
+.lead { color: var(--fg-2); font-size: 15px; margin-bottom: 22px; }
+.dsec { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; margin-bottom: 18px; }
+.dsec h2 { font-size: 17px; margin-bottom: 10px; display: flex; gap: 10px; align-items: center; }
+.dsec h2 .no { width: 24px; height: 24px; border-radius: 7px; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 13px; }
+.dsec table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0; }
+.dsec th { text-align: left; color: var(--fg-3); font-weight: 600; background: var(--bg-side); }
+.dsec th, .dsec td { border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; }
+.dsec ul { margin: 6px 0; padding-left: 20px; } .dsec li { margin: 4px 0; }
+.ask { border-left: 4px solid var(--warning); background: var(--warning-soft); border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const J = (a, f) => a.map(f).join('');
+const ICONS = {
+  left: '<path d="m15 18-6-6 6-6"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  pause: '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>', users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
+  flow: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/>',
+  layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>', cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+};
+const ic = (n, s = 15) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+const av = (name, s = 20, c = '#4f46e5') => `<span class="who"><span class="av" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .5)}px;background:${c}">${name[0]}</span>${name}</span>`;
+const bot = (name, s = 20) => `<span class="who"><span class="av bot" style="width:${s}px;height:${s}px;background:#ec4899">${ic('bot', s - 7)}</span>${name}</span>`;
+function toast(t) { $('#toast').innerHTML = `<div class="t"><span class="ok-text">${ic('check')}</span>${esc(t)}</div>`; clearTimeout(toast.h); toast.h = setTimeout(() => { $('#toast').innerHTML = ''; }, 2400); }
+
+/* 数据：线上 F-1006 */
+const SPACE = ['资料/现状.md', '需求澄清/澄清记录.md', '技术方案/技术方案.md', '技术方案/回调时序图.png'];
+const FIELDS = [
+  { key: 'req_no', label: '需求编号', type: 'text' },
+  { key: 'priority', label: '优先级', type: 'select', options: ['P0 紧急', 'P1 高', 'P2 中', 'P3 低'] },
+  { key: 'owner', label: '产品负责人', type: 'member' },
+  { key: 'source', label: '需求来源', type: 'select', options: ['客户反馈', '内部规划', '线上问题', '合规要求'] },
+  { key: 'due', label: '期望上线', type: 'date' },
+  { key: 'scope', label: '影响范围', type: 'multiselect', options: ['支付', '账务', '风控', '对账', '商户后台'] },
+  { key: 'estimate', label: '预估工时', type: 'number', unit: '人天', help: '开发 + 自测，不含联调' },
+  { key: 'db_change', label: '涉及数据库变更', type: 'boolean', help: '涉及的话，上线前要 DBA 审核' },
+  { key: 'design_doc', label: '技术方案文档', type: 'file' },
+  { key: 'note', label: '备注', type: 'textarea' },
+];
+//: 这一步（技术方案）要填、还能改的（来自表单规则；页面上不说「规则」，只说「要填」）
+const STEP_REQ = ['estimate', 'db_change', 'design_doc'];
+const STEP_MORE = ['note'];
+//: 交过的必填（能改不能清空）：只在编辑时用得到，页面上不展示
+const LOCKED = { req_no: '发起', priority: '发起', owner: '发起', due: '需求澄清', scope: '需求澄清' };
+const V0 = { req_no: 'REQ-2412-031', priority: 'P1 高', owner: '管理员', source: '线上问题', due: '2027-01-15', scope: ['支付', '对账'],
+  estimate: null, db_change: null, design_doc: null, note: '商户反馈重复入账 3 笔。先止血（回调加锁），再根治（幂等表）。' };
+const empty = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
+const text = (f, v) => empty(v) ? '' : f.type === 'boolean' ? (v ? '是' : '否') : f.type === 'number' ? `${v} ${f.unit}` : Array.isArray(v) ? v.join('、') : String(v);
+
+let S;
+function init() {
+  S = { page: 'doc', v: structuredClone(V0), editing: null, draft: null, err: '', drawer: null, picked: ['技术方案/技术方案.md'],
+        status: 'working', briefOpen: false, sel: {}, events: [] };
+}
+
+/* ───────── 渲染 ───────── */
+function render() {
+  const pages = [['doc', '方案'], ['ov', '流程概览'], ['step', '步骤页 · 负责人'], ['review', '步骤页 · 评审人']];
+  $('#root').innerHTML = `<div class="proto"><b>流程概览、步骤页重新布局</b>${J(pages, ([p, n]) => `<button class="${S.page === p ? 'on' : ''}" data-act="go" data-p="${p}">${n}</button>`)}<span class="sp"></span><button data-act="reset">重置数据</button></div>`
+    + (S.page === 'doc' ? `<div style="height:calc(100vh - var(--proto-h));overflow:auto">${doc()}</div>` : shell());
+  const ed = document.querySelector('[data-focus]'); if (ed) ed.focus();
+}
+function shell() {
+  const stepish = S.page !== 'ov';
+  const top = `<header class="top"><span class="brand"><span class="logo">T</span>AI TeamFlow</span><span class="teamsw">${ic('users', 14)}研发一部 ${ic('down', 13)}</span>
+    <nav class="navs"><span class="nav on">${ic('layers', 15)}项目</span><span class="nav">${ic('users', 15)}团队</span><span class="nav">${ic('flow', 15)}流程市场</span></nav><span class="sp"></span>${av('管', 28)}</header>`;
+  const sider = stepish ? `<aside class="sider mini"><div class="menu on">${ic('flow', 16)}</div><div class="menu">${ic('cog', 16)}</div></aside>`
+    : `<aside class="sider"><div class="menu on">${ic('flow', 15)}流程</div><div class="menu">${ic('cog', 15)}配置</div><div class="cap">项目 · 研发一部</div><div class="menu" style="background:var(--bg-2);color:var(--fg)">${ic('layers', 14)}支付中台</div><div class="menu">${ic('layers', 14)}CI/CD 平台</div></aside>`;
+  return `<div class="app">${top}<div class="body">${sider}<main class="main" style="${stepish ? 'overflow:hidden' : ''}">${S.page === 'ov' ? overview() : stepPage(S.page === 'review')}</main></div></div>${drawer()}`;
+}
+
+/* ── 流程概览：流程图（每一步现在怎样写在卡片上，按状态着色）→ 详情（整行）→ 参与的人 ── */
+function overview() {
+  const missing = STEP_REQ.filter((k) => empty(S.v[k])).map((k) => FIELDS.find((f) => f.key === k).label);
+  const working = S.status === 'working';
+  const now2 = working
+    ? `<div class="fnow"><b class="mine-t">轮到你</b><div class="faint">${missing.length ? `提交评审前还要填 ${missing.length} 项：` : '做完提交评审'}</div>
+        ${missing.length ? `<div class="need">${J(missing, (m) => `<span>${m}</span>`)}</div>` : ''}<span class="go">去处理 →</span></div>`
+    : `<div class="fnow"><b class="mine-t">等你准出评审</b><span class="go">去评审 →</span></div>`;
+  return `<div class="page">
+    <div class="crumb">支付中台 / F-1006</div>
+    <div class="head"><div class="grow"><h1 class="row">支付回调幂等改造（流程表单验证）<span class="st run">进行中</span></h1>
+      <div class="sub">需求交付（表单验证）v1 · ${av('管理员', 18)} 12-16 17:27 发起</div></div><button class="btn sm">${ic('more')}</button></div>
+    <div class="tabs"><a class="on">概览</a><a>文件</a><a>记录</a></div>
+    <div class="card"><div class="flow">
+      <div class="fnode s-ok" data-act="go" data-p="step"><div class="nm"><span class="stepno ok">1</span>需求澄清</div><div class="meta"><span class="st ok" style="height:19px;font-size:11px">已完成</span></div><div class="meta">${bot('需求分析师', 16)} ${av('管', 16)}</div></div>
+      <div class="arrow"></div>
+      <div class="fnode mine ${working ? 's-run' : 's-wait'}" data-act="go" data-p="${working ? 'step' : 'review'}"><div class="nm"><span class="stepno run">2</span>技术方案</div><div class="meta"><span class="st ${working ? 'run' : 'wait'}" style="height:19px;font-size:11px">${working ? '进行中' : '准出评审中'}</span></div><div class="meta">${bot('需求分析师', 16)} ${av('管', 16)}</div>${now2}</div>
+    </div></div>
+    <div class="card pad" style="margin-top:14px"><h3 class="row" style="margin-bottom:4px">${ic('list')}详情<span class="sp"></span><span class="xs faint" style="font-weight:400">点一项就能改</span></h3>
+      <div class="kv2">${J(FIELDS, (f) => `<div class="kv ${f.type === 'textarea' ? 'wide' : ''}">${row(f)}</div>`)}</div></div>
+    <div class="card pad people" style="margin-top:14px"><div class="row" style="gap:14px"><b class="sm">参与的人</b><span class="muted sm">产品</span>${av('管理员', 18)} ${bot('需求分析师', 18)}<span class="sp"></span><a class="sm">去项目配置</a></div></div>
+  </div>`;
+}
+function row(f) {
+  const v = S.v[f.key];
+  const head = `<div class="k">${f.label}</div>`;
+  if (S.editing === f.key) return head + `<div class="v editing">${input(f, S.draft, 'ov')}${S.err ? `<div class="ferr">${esc(S.err)}</div>` : ''}
+    <div class="acts"><button class="btn sm" data-act="cancel">取消</button><button class="btn sm primary" data-act="save">保存</button></div></div>`;
+  const pending = S.status === 'working' && STEP_REQ.includes(f.key) && empty(v);
+  const shown = empty(v) ? (pending ? '<span class="todo">待填</span>' : '<span class="faint">—</span>')
+    : f.type === 'file' ? `<a class="fchip">${ic('file', 12)}${esc(v.split('/').pop())}</a>`
+    : f.type === 'multiselect' ? J(v, (x) => `<span class="rtag">${esc(x)}</span>`)
+    : f.type === 'member' ? av(v, 18) : `<span style="${f.type === 'textarea' ? 'white-space:pre-wrap' : ''}">${esc(text(f, v))}</span>`;
+  return head + `<div class="v can" data-act="edit" data-k="${f.key}" title="${pending ? '「技术方案」提交评审前要填' : '点击修改'}">${shown}</div>`;
+}
+function input(f, v, ctx) {
+  const a = `data-in="${f.key}" data-ctx="${ctx}"`;
+  switch (f.type) {
+    case 'text': return `<input class="inp ${S.err && ctx === 'ov' ? 'err' : ''}" ${a} value="${esc(v ?? '')}" ${ctx === 'ov' ? 'data-focus' : ''}>`;
+    case 'textarea': return `<textarea class="inp" rows="3" ${a} ${ctx === 'ov' ? 'data-focus' : ''}>${esc(v ?? '')}</textarea>`;
+    case 'number': return `<div class="row"><input class="inp" type="number" step="0.5" style="width:150px" ${a} value="${v ?? ''}" ${ctx === 'ov' ? 'data-focus' : ''}><span class="sm muted">${f.unit}</span></div>`;
+    case 'date': return `<input class="inp" type="date" style="width:180px" ${a} value="${esc(v ?? '')}">`;
+    case 'select': return `<select class="inp" ${a}><option value="">请选择</option>${J(f.options, (o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`)}</select>`;
+    case 'multiselect': return `<div class="opts">${J(f.options, (o) => `<label class="opt"><input type="checkbox" ${a} data-o="${o}" ${(v || []).includes(o) ? 'checked' : ''}>${o}</label>`)}</div>`;
+    case 'boolean': return `<div class="opts">${J([['是', true], ['否', false]], ([l, b]) => `<label class="opt"><input type="radio" name="${ctx}-${f.key}" ${a} data-o="${l}" ${v === b ? 'checked' : ''}>${l}</label>`)}</div>`;
+    case 'member': return `<select class="inp" style="width:200px" ${a}>${J(['管理员', '周工', '陈运'], (o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`)}</select>`;
+    case 'file': return `<select class="inp" ${a}><option value="">从流程文件里选</option>${J(SPACE, (p) => `<option ${p === v ? 'selected' : ''}>${p}</option>`)}</select>`;
+  }
+}
+function readInput(f, ctx) {
+  const els = [...document.querySelectorAll(`[data-in="${f.key}"][data-ctx="${ctx}"]`)];
+  if (f.type === 'multiselect') { const x = els.filter((e) => e.checked).map((e) => e.dataset.o); return x.length ? x : null; }
+  if (f.type === 'boolean') { const c = els.find((e) => e.checked); return c ? c.dataset.o === '是' : null; }
+  const val = els[0]?.value ?? '';
+  if (f.type === 'number') return val === '' ? null : Number(val);
+  return val === '' ? null : val;
+}
+
+/* ── 步骤页 ── */
+function stepPage(reviewer) {
+  const status = reviewer ? 'exit_review' : S.status;
+  const req = STEP_REQ.map((k) => FIELDS.find((f) => f.key === k));
+  const filled = req.filter((f) => !empty(S.v[f.key])).length;
+  const st = status === 'working' ? '<span class="st run">进行中</span>' : '<span class="st wait">准出评审中</span>';
+  const btn = (k, icon, label, extra = '') => `<button class="btn text sm ${S.drawer === k ? 'on' : ''}" data-act="drawer" data-d="${k}">${ic(icon, 14)}${label}${extra}</button>`;
+  const canSubmit = !reviewer && status === 'working';
+  const head = `<div class="stephead">
+      <div class="row" style="gap:12px"><a class="row sm" style="gap:4px" data-act="go" data-p="ov">${ic('left', 14)}支付回调幂等改造（流程表单验证）</a><span class="faint">|</span>
+        <nav class="stepper"><span class="s">${'<span class="stepno ok">1</span>'}需求澄清</span><span class="ln"></span><span class="s on"><span class="stepno run">2</span>技术方案</span></nav></div>
+      <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
+        <h2>技术方案</h2>${st}<span class="rtag">第 1 轮</span><span class="sm muted">负责：</span>${av('管理员', 18)}<span class="faint">+</span>${bot('需求分析师', 18)}
+        <span class="sp"></span>
+        ${btn('materials', 'folder', '资料', ' <span class="badge">2</span>')}${btn('about', 'book', '说明')}${btn('history', 'clock', '评审记录', ' <span class="badge">1</span>')}
+        ${canSubmit ? `<button class="btn sm">${ic('pause', 13)}暂停数字员工</button><button class="btn sm primary" data-act="drawer" data-d="submit">${ic('send', 13)}提交评审</button>` : ''}
+      </div></div>`;
+  let strip = '';
+  if (canSubmit) {
+    const ok = filled === req.length && S.picked.length;
+    strip = `<div class="ready ${ok ? 'done' : ''}">${ic(ok ? 'check' : 'info', 15)}<b>提交评审前</b>
+      <span class="it">${filled === req.length ? ic('check', 13) : ''}信息 ${filled}/${req.length}</span>
+      <span class="it">${S.picked.length ? ic('check', 13) : ''}交付文件 已选 ${S.picked.length} 个</span>
+      <span class="sp"></span><a data-act="drawer" data-d="submit">${ok ? '可以提交了 →' : '去填写 →'}</a></div>`;
+  } else if (!reviewer && status === 'exit_review') {
+    strip = `<div class="ready wait">${ic('clock', 15)}已提交第 1 轮，等 管理员 评审；评审期间数字员工暂停</div>`;
+  }
+  const review = reviewer ? `<div class="reviewcard"><h3>${ic('shield')}等你准出评审 ·「技术方案」第 1 轮<span class="sp"></span><span class="xs faint">管理员 提交 · 3 分钟前</span></h3>
+      <div class="sm muted" style="margin-bottom:4px">交的文件（点开在新标签页看）</div>
+      <div>${J(S.picked.length ? S.picked : ['技术方案/技术方案.md'], (p) => `<a class="fchip">${ic('file', 12)}${esc(p.split('/').pop())}</a>`)}</div>
+      <div class="sm muted" style="margin:10px 0 4px">这一步填的信息</div>
+      <div class="kv" style="grid-template-columns:120px 1fr">${J(req, (f) => `<div class="k">${f.label}</div><div class="v">${empty(S.v[f.key]) ? '<span class="faint">—</span>' : f.type === 'file' ? `<a class="fchip">${ic('file', 12)}${esc(S.v[f.key].split('/').pop())}</a>` : esc(text(f, S.v[f.key]))}</div>`)}</div>
+      <textarea class="inp" rows="2" placeholder="意见（退回时必填，会作为下一轮的要求）" style="margin-top:10px"></textarea>
+      <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" data-act="toast" data-t="已退回：技术方案开始第 2 轮">退回修改</button><button class="btn primary" data-act="toast" data-t="已同意：技术方案准出">同意</button></div></div>` : '';
+  const brief = `<div class="brief" data-act="brief"><b>开工说明</b> <span class="faint">· 系统发给需求分析师 ${S.briefOpen ? '（点收起）' : '（点展开）'}</span>
+      ${S.briefOpen ? `<div class="more">这条流程要做的事：支付回调幂等改造（流程表单验证）\n按澄清记录写技术方案到 技术方案/技术方案.md。\n上游提交的文件：需求澄清/澄清记录.md\n流程表单：需求编号 REQ-2412-031；优先级 P1 高；产品负责人 管理员；期望上线 2027-01-15；影响范围 支付、对账…\n这一步提交评审前还要填：预估工时、涉及数据库变更、技术方案文档。</div>` : ''}</div>`;
+  const chat = `${brief}
+      <div class="msg">${bot('需求分析师', 26).replace(/<\/span>需求分析师<\/span>$/, '</span></span>')}<div class="grow">读完了澄清记录。方案分两步：先在回调入口按「渠道流水号 + 商户号」加分布式锁止血，再建幂等表根治。已写好 <a>技术方案/技术方案.md</a> 和 <a>技术方案/回调时序图.png</a>。</div></div>
+      <div class="msg user"><div class="bub">幂等表要不要按商户号分区？量不大的话先别分</div></div>
+      <div class="msg">${bot('需求分析师', 26).replace(/<\/span>需求分析师<\/span>$/, '</span></span>')}<div class="grow">按日均 20 万笔估算，一年 7000 万行，先不分区，只建（渠道流水号, 商户号）唯一索引。预估 4.5 人天；要建一张表，算数据库变更。这几项可以在「提交评审」里填。</div></div>`;
+  const off = reviewer || status !== 'working';
+  return `<div class="step">${head}${strip}
+    <div class="convo"><div class="inner">${review}${chat}</div></div>
+    <div class="composer"><div class="box ${off ? 'off' : ''}">${off ? (reviewer ? '你不是这一步的负责人，只能看' : '评审期间数字员工暂停，不能发消息') : '给「需求分析师」下指令、回答它的问题…'}<span class="sp"></span>${ic('send', 16)}</div></div></div>`;
+}
+
+/* ── 抽屉 ── */
+function drawer() {
+  if (!S.drawer || S.page === 'ov' || S.page === 'doc') return '';
+  const title = { materials: '资料', about: '说明', history: '评审记录', submit: '提交评审' }[S.drawer];
+  let body = '', foot = '';
+  if (S.drawer === 'materials') body = `<div class="sec"><h4>${ic('folder', 14)}上一步交的</h4><a class="fchip">${ic('file', 12)}澄清记录.md</a><div class="xs faint">需求澄清 · 第 1 轮 · 已通过</div></div>
+      <div class="sec"><h4>${ic('folder', 14)}成员上传的</h4><a class="fchip">${ic('file', 12)}现状.md</a></div>
+      <div class="sec"><h4>${ic('list', 14)}这件事的详情</h4><div class="xs muted">需求编号 REQ-2412-031 · 优先级 P1 高 · 期望上线 2027-01-15 · 影响范围 支付、对账</div><a class="xs" data-act="go" data-p="ov">在概览里看全部、修改</a></div>`;
+  if (S.drawer === 'about') body = `<div class="sec"><h4>工作说明</h4><div class="sm" style="white-space:pre-wrap">按澄清记录写技术方案到 技术方案/技术方案.md。</div></div>
+      <div class="sec"><h4>谁来做</h4><div class="row">${av('管理员', 18)} ${bot('需求分析师', 18)}</div></div>
+      <div class="sec"><h4>评审</h4><div class="sm">准入：产品（任一人同意） · 准出：产品（任一人同意）</div></div>`;
+  if (S.drawer === 'history') body = `<div class="ev"><span class="t">12-16 17:28</span><span>准入评审 · 管理员 同意：「可以开工」</span></div>`;
+  if (S.drawer === 'submit') {
+    const req = STEP_REQ.map((k) => FIELDS.find((f) => f.key === k));
+    const more = STEP_MORE.map((k) => FIELDS.find((f) => f.key === k));
+    const miss = req.filter((f) => empty(S.v[f.key]));
+    body = `<div class="sec"><h4>${ic('list', 14)}这一步要填的信息<span class="sp"></span><span class="xs ${miss.length ? 'faint' : 'ok-text'}">${req.length - miss.length}/${req.length}</span></h4>
+        ${J(req, (f) => `<div class="ffield"><div class="flabel"><span class="star">*</span>${f.label}${empty(S.v[f.key]) ? '' : `<span class="ok-text">${ic('check', 13)}</span>`}</div>${input(f, S.v[f.key], 'sub')}${f.help ? `<div class="fhelp">${f.help}</div>` : ''}</div>`)}
+        ${J(more, (f) => `<div class="ffield"><div class="flabel">${f.label}</div>${input(f, S.v[f.key], 'sub')}</div>`)}
+        <div class="xs faint">填了就存；数字员工也能填（对话里会请你确认）</div></div>
+      <div class="sec"><h4>${ic('folder', 14)}交付文件</h4>
+        ${J(SPACE.filter((p) => p.startsWith('技术方案/')), (p) => `<label class="pickrow"><input type="checkbox" data-pick="${p}" ${S.picked.includes(p) ? 'checked' : ''}>${ic('file', 13)}${p.split('/').pop()}<span class="sp"></span><span class="xs faint">刚刚</span></label>`)}
+        <a class="xs">从其他文件夹选</a></div>`;
+    const ok = !miss.length && S.picked.length;
+    foot = `<div class="xs faint" style="margin-bottom:8px">评审人：管理员（产品，任一人同意）。评审期间数字员工暂停</div>
+      <button class="btn primary" style="width:100%" data-act="submit" ${ok ? '' : 'disabled'}>${ic('send', 14)}提交评审（${S.picked.length} 个文件）</button>
+      ${ok ? '' : `<div class="xs warn-text" style="margin-top:6px">${miss.length ? `还要填：${miss.map((f) => f.label).join('、')}` : '至少选一个文件'}</div>`}`;
+  }
+  return `<div class="mask" data-act="close"></div><div class="drawer" style="${S.drawer === 'submit' ? 'width:480px' : ''}"><div class="dh"><h3>${title}</h3><span class="sp"></span><button class="btn text sm" data-act="close">${ic('x', 15)}</button></div>
+    <div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}</div>`;
+}
+
+/* ── 方案页 ── */
+function doc() {
+  return `<div class="doc"><h1>流程概览、步骤页重新布局</h1>
+  <div class="lead">先说清每个页面给谁用、回答什么问题，再决定放什么、放哪里。点顶部切换页面，都是可操作的。</div>
+  <div class="dsec"><h2><span class="no">1</span>流程概览：这件事现在怎样</h2>
+    <table><thead><tr><th style="width:150px">要回答的问题</th><th>放什么</th><th style="width:150px">位置</th></tr></thead><tbody>
+      <tr><td>进展到哪了、轮到我做什么</td><td>流程图：卡片按状态着色（进行中蓝、评审中琥珀、已完成绿、未开始灰）；卡片下半截写这一步现在怎样——轮到你（提交前还要填哪几项）、等你评审、等谁评审、谁暂停了。要我处理的卡片再加一圈高亮，点卡片进步骤页</td><td>最上面，整行（流程可能很长）</td></tr>
+      <tr><td>这件事的关键信息</td><td>「详情」：流程表单的字段，按模板的顺序两列排；点一项就地改（有权限的人），空着的显示「—」，有步骤要填的显示「待填」</td><td>流程图下面，整行</td></tr>
+      <tr><td>谁参与</td><td>参与的人：每个角色现在是谁、配的数字员工</td><td>详情下面</td></tr></tbody></table>
+    <ul><li><b>去掉</b>「现在」卡片（内容写到流程图卡片上）、「交付文件」「最近」两张卡（和「文件」「记录」页签重复）。刚发起时的开始引导、流程结束的提示是流程级的，留在流程图上面。</li>
+      <li><b>「表单」改叫「详情」</b>：表单是配置时的说法；看流程的人关心的是这件事的信息。发起弹窗、步骤页里叫「信息」，编排器里仍叫「表单」。</li>
+      <li><b>不展示「发起必填」「需求澄清必填」这类标签</b>：看的人只需要知道「还要填什么」，写在那一步的卡片上；「交过的不能清空」只在有人真去清空时提示。</li>
+      <li><b>整卡「编辑」改成逐项就地修改</b>：一次通常只改一两项，不用进出编辑模式。</li></ul></div>
+  <div class="dsec"><h2><span class="no">2</span>步骤页：和数字员工一起干活</h2>
+    <table><thead><tr><th style="width:150px">什么时候用</th><th>放什么</th><th style="width:130px">位置</th></tr></thead><tbody>
+      <tr><td>大部分时间</td><td>和数字员工的对话</td><td>占满，居中 880px</td></tr>
+      <tr><td>快交付时</td><td>「提交评审」：这一步要填的信息 + 交付文件 + 评审人，填齐才能提交</td><td>顶栏主按钮 → 右侧抽屉</td></tr>
+      <tr><td>还差什么</td><td>一条提示条：信息 0/3、交付文件已选 1 个，点了打开提交抽屉</td><td>顶栏下，只给负责人、只在进行中</td></tr>
+      <tr><td>偶尔</td><td>资料（上一步交的、成员上传的）、说明（工作说明、评审规则）、评审记录</td><td>顶栏按钮 → 抽屉</td></tr>
+      <tr><td>评审人进来</td><td>评审卡片：交的文件、这一步填的信息、意见、同意 / 退回</td><td>对话上方，固定在最前</td></tr></tbody></table>
+    <ul><li><b>去掉右侧 420px 常驻栏</b>：交付、资料、说明、评审记录都不是一直要看的，常驻只会把对话挤窄。</li>
+      <li><b>交付合进「提交评审」</b>：填信息、勾文件就是提交这一刻的事，放一起才知道「为什么还不能提交」。</li>
+      <li>评审期间对话只读，提示条换成「已提交，等谁评审」。</li></ul></div>
+  <div class="dsec"><h2><span class="no">3</span>定下来的</h2>
+    <ul><li>名字：流程概览叫「详情」；发起弹窗、步骤页里叫「信息」；编排器里配置时仍叫「表单」。</li>
+      <li>步骤页的抽屉盖在对话上（对话宽度不变）。</li>
+      <li>概览：现在怎样写在流程图的卡片上、用颜色区分状态；详情在流程图下面整行，参与的人在详情下面（12-16 评审意见）。</li></ul></div>
+</div>`;
+}
+
+/* ───────── 交互 ───────── */
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const d = t.dataset;
+  switch (d.act) {
+    case 'go': S.page = d.p; S.drawer = null; S.editing = null; break;
+    case 'reset': init(); break;
+    case 'edit': if (S.editing === d.k) return; S.editing = d.k; S.draft = structuredClone(S.v[d.k]); S.err = ''; break;
+    case 'cancel': S.editing = null; S.err = ''; break;
+    case 'save': {
+      const f = FIELDS.find((x) => x.key === S.editing), v = readInput(f, 'ov');
+      if (empty(v) && LOCKED[f.key] && !empty(S.v[f.key])) { S.err = `「${LOCKED[f.key]}」已经提交过，「${f.label}」能改不能清空`; S.draft = v; break; }
+      S.v[f.key] = v; S.editing = null; toast(`已保存：${f.label}`); break;
+    }
+    case 'drawer': S.drawer = S.drawer === d.d ? null : d.d; break;
+    case 'close': S.drawer = null; break;
+    case 'brief': S.briefOpen = !S.briefOpen; break;
+    case 'submit': S.status = 'exit_review'; S.drawer = null; toast('已提交评审，等 管理员 评审'); break;
+    case 'toast': toast(d.t); return;
+    default: return;
+  }
+  render();
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.pick) { const s = new Set(S.picked); t.checked ? s.add(t.dataset.pick) : s.delete(t.dataset.pick); S.picked = [...s]; render(); return; }
+  if (t.dataset.ctx === 'sub') {
+    const f = FIELDS.find((x) => x.key === t.dataset.in); S.v[f.key] = readInput(f, 'sub'); render();
+  }
+});
+init(); render();
+</script>
+</body>
+</html>
