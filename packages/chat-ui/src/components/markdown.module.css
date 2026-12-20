@@ -1,0 +1,100 @@
+/* 代码块：头部一行放语言和复制，下面是代码。外框沿用各处 prose 给 pre 的样式 */
+.codeBlock {
+  position: relative;
+  margin: 0 0 var(--s-4);
+}
+
+.codeBlock pre {
+  margin: 0 !important;
+  padding-top: 30px !important;
+}
+
+.codeBlock pre code {
+  color: var(--fg);
+}
+
+.codeHead {
+  position: absolute;
+  top: 4px;
+  left: 12px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--fg-4);
+  font-family: var(--mono);
+  pointer-events: none;
+}
+
+.codeCopy {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-3);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.codeCopy:hover {
+  background: var(--bg-2);
+  color: var(--fg);
+}
+
+/* 语法高亮（highlight.js 的类名，配色同 GitHub 浅色） */
+.codeBlock :global(.hljs-comment),
+.codeBlock :global(.hljs-quote) {
+  color: #6a737d;
+  font-style: italic;
+}
+.codeBlock :global(.hljs-keyword),
+.codeBlock :global(.hljs-selector-tag),
+.codeBlock :global(.hljs-meta .hljs-keyword),
+.codeBlock :global(.hljs-doctag) {
+  color: #d73a49;
+}
+.codeBlock :global(.hljs-string),
+.codeBlock :global(.hljs-regexp),
+.codeBlock :global(.hljs-meta .hljs-string) {
+  color: #032f62;
+}
+.codeBlock :global(.hljs-number),
+.codeBlock :global(.hljs-literal),
+.codeBlock :global(.hljs-variable),
+.codeBlock :global(.hljs-template-variable),
+.codeBlock :global(.hljs-attr),
+.codeBlock :global(.hljs-attribute),
+.codeBlock :global(.hljs-selector-attr) {
+  color: #005cc5;
+}
+.codeBlock :global(.hljs-title),
+.codeBlock :global(.hljs-section),
+.codeBlock :global(.hljs-title.class_),
+.codeBlock :global(.hljs-title.function_) {
+  color: #6f42c1;
+}
+.codeBlock :global(.hljs-built_in),
+.codeBlock :global(.hljs-type),
+.codeBlock :global(.hljs-name),
+.codeBlock :global(.hljs-selector-id),
+.codeBlock :global(.hljs-selector-class) {
+  color: #22863a;
+}
+.codeBlock :global(.hljs-meta) {
+  color: #735c0f;
+}
+.codeBlock :global(.hljs-deletion) {
+  color: #b31d28;
+  background: #ffeef0;
+}
+.codeBlock :global(.hljs-addition) {
+  color: #22863a;
+  background: #f0fff4;
+}

@@ -20,6 +20,7 @@
 !infra-platform/libs/tenancy/
 !infra-platform/libs/opsapi/
 !infra-platform/libs/kmsclient/
+!infra-platform/libs/netguard/
 !agent-platform/services/skill/
 !agent-platform/services/knowledge/
 !agent-platform/services/memory/

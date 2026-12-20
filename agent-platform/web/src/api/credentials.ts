@@ -15,10 +15,23 @@ import { http } from "@/lib/http";
 export type CredentialKind = "ssh" | "token" | "password" | "env" | "file";
 export type OwnerRef = "me" | "shared" | `agent:${string}`;
 
-export interface CredentialSite {
-  id: string;
-  name: string;
+/** 凭据用于哪个网站：来源 + 来源里的编号（常见站点的名字 / 代码仓库实例 id / 主机[:端口]） */
+export interface SiteRef {
   source: "builtin" | "coderepo" | "custom";
+  ref: string;
+}
+
+/** 页面里当 React key、选中集合的标识用。★ 只拿来比相等，不要拆开解析 */
+export function siteKey(s: SiteRef): string {
+  return JSON.stringify([s.source, s.ref]);
+}
+
+export function toSiteRef(s: SiteRef): SiteRef {
+  return { source: s.source, ref: s.ref };
+}
+
+export interface CredentialSite extends SiteRef {
+  name: string;
   ssh?: string | null;
   hosts: string[];
   /** 代码托管网站：令牌按它的规矩带，不用选带法 */
@@ -102,7 +115,7 @@ export interface CredentialList {
 export interface CredentialDraft {
   kind: CredentialKind;
   name?: string | null;
-  sites?: string[];
+  sites?: SiteRef[];
   secret?: string;
   private_key?: string;
   passphrase?: string;

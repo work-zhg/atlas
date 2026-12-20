@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetDeleted
-from ..db.models import ChildChunk, Document, ProcessRule, Segment
+from ..db.models import UNFINISHED, ChildChunk, Document, IndexingStatus, ProcessRule, Segment
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..index.loader import sync_doc_payload
@@ -29,13 +29,12 @@ from ..parse import SUPPORTED_EXTENSIONS, parse
 from ..parse.extractor import extension_of
 from ..runtime import Runtime
 from ..segment import index_processor
+from .limits import MB, UploadLimits
 from .runner import pause_key, supersede
 
 __all__ = ["DocumentService", "UploadFile", "on_dataset_deleted", "version_key"]
 
 logger = logging.getLogger(__name__)
-
-_RUNNING = ("waiting", "parsing", "splitting", "indexing")
 
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
@@ -160,20 +159,20 @@ class DocumentService:
 
     # ------------------------------------------------------------------ 预览
 
-    def _check_file(self, f: UploadFile) -> str:
+    @staticmethod
+    def _check_file(f: UploadFile, limits: UploadLimits) -> str:
         ext = extension_of(f.filename)
         if ext not in SUPPORTED_EXTENSIONS:
             raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
-        if len(f.data) > self._rt.settings.upload_max_bytes:
-            raise Invalid(
-                f"文件「{f.filename}」超过 {self._rt.settings.upload_max_bytes // 1024 // 1024}MB"
-            )
+        if len(f.data) > limits.upload_max_bytes:
+            raise Invalid(f"文件「{f.filename}」超过 {limits.upload_max_bytes // MB}MB")
         if not f.data:
             raise Invalid(f"文件「{f.filename}」是空的")
         return ext
 
+    @staticmethod
     def _rule(
-        self, doc_form: str, process_rule: dict[str, Any] | None
+        doc_form: str, process_rule: dict[str, Any] | None, limits: UploadLimits
     ) -> tuple[str, dict[str, Any]]:
         process_rule = process_rule or {}
         default_mode = "hierarchical" if doc_form == "hierarchical_model" else "automatic"
@@ -181,15 +180,16 @@ class DocumentService:
             str(process_rule.get("mode") or default_mode),
             process_rule.get("rules"),
             doc_form=doc_form,
-            max_length=self._rt.settings.max_segmentation_length,
+            max_length=limits.max_segment_length,
         )
 
     async def estimate(
         self, f: UploadFile, *, doc_form: str, process_rule: dict[str, Any] | None
     ) -> dict[str, Any]:
         """分段预览（同 Dify indexing-estimate）：返回前 10 段与总数。"""
-        self._check_file(f)
-        _, rules = self._rule(doc_form, process_rule)
+        limits = await UploadLimits.load(self._rt.config)
+        self._check_file(f, limits)
+        _, rules = self._rule(doc_form, process_rule, limits)
         ir = await asyncio.to_thread(parse, f.filename, f.data, rules.get("parser") or "auto")
         embed = None
         if (rules.get("structure") or {}).get("semantic_split"):
@@ -269,12 +269,13 @@ class DocumentService:
         )
         if doc_form != ds.doc_form and count:
             raise Invalid("同一知识库内的文档须使用相同的分段结构")
-        if count + len(files) > self._rt.settings.max_documents_per_dataset:
-            raise Invalid(f"单个知识库最多 {self._rt.settings.max_documents_per_dataset} 份文档")
-        exts = [self._check_file(f) for f in files]
+        limits = await UploadLimits.load(self._rt.config)
+        if count + len(files) > limits.max_documents:
+            raise Invalid(f"单个知识库最多 {limits.max_documents} 份文档")
+        exts = [self._check_file(f, limits) for f in files]
         # 租户的知识库存储份额（运营中心定）：放不下就整批拒绝，什么都不存
         await self._rt.storage_capacity.check(self._s, sum(len(f.data) for f in files))
-        mode, rules = self._rule(doc_form, process_rule)
+        mode, rules = self._rule(doc_form, process_rule, limits)
 
         # ★ 先把文件放进对象存储、再开短事务落库：原先在事务里逐个写文件，一直占着数据库连接，
         #   多人同时上传时连接池被占满，连只在浏览的人也 500（多人验证 2026-12-14 #3）。
@@ -324,7 +325,7 @@ class DocumentService:
                 content_hash=hashlib.sha256(f.data).hexdigest(),
                 name=f.filename[:255],
                 doc_form=doc_form,
-                indexing_status="waiting",
+                indexing_status=IndexingStatus.WAITING,
                 doc_metadata=doc_metadata,
                 valid_from=valid_from,
                 valid_to=valid_to,
@@ -440,7 +441,9 @@ class DocumentService:
             if o is not doc and doc.doc_metadata is None:
                 doc.doc_metadata = o.doc_metadata
         await self._s.flush()
-        retired = await supersede(self._s, doc) if doc.indexing_status == "completed" else []
+        retired = (
+            await supersede(self._s, doc) if doc.indexing_status == IndexingStatus.COMPLETED else []
+        )
         for d in [*retired, doc]:
             await sync_doc_payload(self._s, self._rt, access.ds, d)
         return retired
@@ -455,7 +458,7 @@ class DocumentService:
         access.require_write()
         if doc.data_source_type != "upload_file":
             raise Invalid("只有上传的文件可以重新分段")
-        if doc.indexing_status not in ("completed", "error"):
+        if doc.indexing_status not in (IndexingStatus.COMPLETED, IndexingStatus.ERROR):
             raise Conflict("文档还在处理，处理完再重新分段")
         info = doc.data_source_info
         data = await asyncio.to_thread(self._rt.storage.get, info["object_key"])
@@ -477,21 +480,21 @@ class DocumentService:
 
     async def pause(self, access: DatasetAccess, doc: Document) -> Document:
         access.require_write()
-        if doc.indexing_status not in _RUNNING:
+        if doc.indexing_status not in UNFINISHED:
             raise Conflict("只有入库中的文档可以暂停")
         await self._rt.redis.set(pause_key(doc.uuid), "1")
         doc.paused_by = access.p.uid
         doc.paused_at = utcnow()
-        if doc.indexing_status == "waiting":
-            doc.indexing_status = "paused"
+        if doc.indexing_status == IndexingStatus.WAITING:
+            doc.indexing_status = IndexingStatus.PAUSED
         return doc
 
     async def resume(self, access: DatasetAccess, doc: Document) -> Document:
         access.require_write()
-        if doc.indexing_status not in ("paused", *_RUNNING):
+        if doc.indexing_status not in (IndexingStatus.PAUSED, *UNFINISHED):
             raise Conflict("只有已暂停的文档可以恢复")
         await self._rt.redis.delete(pause_key(doc.uuid))
-        doc.indexing_status = "waiting"
+        doc.indexing_status = IndexingStatus.WAITING
         doc.paused_at = None
         doc.paused_by = None
         await self._s.commit()
@@ -501,10 +504,10 @@ class DocumentService:
     async def retry(self, access: DatasetAccess, docs: list[Document]) -> list[Document]:
         access.require_write()
         for doc in docs:
-            if doc.indexing_status != "error":
+            if doc.indexing_status != IndexingStatus.ERROR:
                 raise Conflict(f"文档「{doc.name}」不是失败状态，不需要重试")
             await self._rt.redis.delete(pause_key(doc.uuid))
-            doc.indexing_status = "waiting"
+            doc.indexing_status = IndexingStatus.WAITING
             doc.error = None
         await self._s.commit()
         for d in docs:

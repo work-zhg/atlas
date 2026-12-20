@@ -6,6 +6,8 @@
 #   内网免令牌（内网身份传递 §3）：没有服务间令牌。
 # ★ 库是宿主 Postgres 上的独立 database atlas_skill（docker compose 的
 #   skill-initdb 建好）；与运行时库互不访问。
+# ★ 用户中心的地址、审查规则、技能包上限是系统参数：初始值在 deploy/local/params/skill.json（apply.sh 建
+#   ConfigMap atlas-params-skill，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -39,13 +41,19 @@ spec:
             - {name: ATLAS_SKILL_OSS_ADDRESSING_STYLE, value: path}
             - {name: ATLAS_SKILL_OSS_REGION, value: us-east-1}
             - {name: ATLAS_SKILL_CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000"]'}
-            # 浏览器经 API 网关 /skill 访问：网关验 JWT、写入 X-Uid；操作码按 X-Auth-Uid
-            # 以本应用的身份（X-Caller-App: skill）取用户中心授权快照（内网身份传递 §3）。内网免令牌
-            - {name: ATLAS_SKILL_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             - name: ATLAS_SKILL_OSS_ACCESS_KEY_ID
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_id}}
             - name: ATLAS_SKILL_OSS_ACCESS_KEY_SECRET
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_skill", "params", "seed", "/etc/atlas/params.json"]
+          env: *skill-env
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-skill}
       containers:
         - name: skill
           image: atlas-app:dev

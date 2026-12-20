@@ -1,7 +1,9 @@
 """用户中心的入口与运维命令。
 
 python -m atlas_usercenter serve        起 HTTP 服务（默认 :8030）
-python -m atlas_usercenter migrate      升级用户中心库并同步内置应用
+python -m atlas_usercenter migrate      升级用户中心库（含应用配置的表）并同步内置应用
+python -m atlas_usercenter params list | params seed 文件.json
+                                        系统参数：列出声明；部署时写初始值（只写还没覆盖的）
 python -m atlas_usercenter bootstrap --company 星海科技 --account admin --name 管理员 --email …
                                         首次部署：建根部门与首个超级管理员（临时密码只输出这一次）
 python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 \
@@ -63,10 +65,15 @@ def migrate(revision: str = "head") -> None:
     cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
     command.upgrade(cfg, revision)
 
+    from atlas_appconfig import upgrade as upgrade_appconfig
+
     from .builtin import sync_builtin
 
     async def _sync() -> None:
         try:
+            # 嵌入的应用配置（系统参数）的表，有自己的版本表
+            async with get_engine().begin() as conn:
+                await conn.run_sync(upgrade_appconfig)
             async with get_sessionmaker()() as session:
                 await sync_builtin(session)
                 await session.commit()
@@ -143,6 +150,9 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve")
     sub.add_parser("migrate")
+    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
+    pr.add_argument("action", choices=["list", "seed"])
+    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
     sub.add_parser("jwt-keygen")
     system = sub.add_parser("bootstrap-system")
     system.add_argument("--code", required=True, help="企业代码（登录运营中心时填）")
@@ -161,6 +171,24 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(argv)
+    if args.command == "params":
+        from atlas_appconfig import params_command
+
+        from .params import CONFIG_KEYS
+        from .settings import UCSettings
+
+        return params_command(
+            args.action,
+            settings_cls=UCSettings,
+            database_url=get_settings().database_url,
+            keys=CONFIG_KEYS,
+            file=args.file,
+        )
+    if args.command in ("bootstrap", "bootstrap-system"):
+        # 临时密码的有效期这些是系统参数：先读一次库里的值（serve 的每个进程在 lifespan 里读）
+        from atlas_appconfig import preload
+
+        preload(get_settings(), get_settings().database_url)
     try:
         if args.command == "serve":
             serve()

@@ -16,16 +16,14 @@ from atlas_modelgateway.gateway.kernel import (
     FailureKind,
     Format,
     GatewayError,
-    Intent,
+    Interface,
     ModelCaps,
-    ModelKind,
     ParamPlan,
     RequestSummary,
     Route,
     ThinkingSupport,
     UpstreamFailure,
 )
-from atlas_modelgateway.gateway.presets import PresetRules
 from atlas_modelgateway.gateway.routing import (
     AccountIssue,
     FailurePolicy,
@@ -35,6 +33,15 @@ from atlas_modelgateway.gateway.routing import (
 )
 from atlas_modelgateway.provider import ProviderCatalog, join_url
 from atlas_modelgateway.shared.kernel import PlainSecret
+from atlas_modelgateway.shared.params import (
+    ParamSpec,
+    ParamStyle,
+    ValueType,
+    render,
+    resolve_style,
+    spec_problems,
+    style_problems,
+)
 
 CATALOG = ProviderCatalog()
 
@@ -125,18 +132,6 @@ def test_deepseek_usage_reads_its_own_cache_fields() -> None:
     assert (standard.input, standard.cache_hit) == (50_000, 0)
 
 
-def test_qwen_thinking_field_name() -> None:
-    plan = ParamPlan(upstream_model="qwen3-max", thinking="off")
-    assert CATALOG.dialect("dashscope").adjust(Format.OPENAI, {}, plan) == {
-        "enable_thinking": False
-    }
-    plan = ParamPlan(upstream_model="qwen3-max", thinking="budget", thinking_budget=4000)
-    assert CATALOG.dialect("dashscope").adjust(Format.OPENAI, {}, plan) == {
-        "enable_thinking": True,
-        "thinking_budget": 4000,
-    }
-
-
 def test_auth_styles() -> None:
     assert CATALOG.dialect("anthropic").auth(Format.ANTHROPIC, "k")["x-api-key"] == "k"
     assert CATALOG.dialect("deepseek").auth(Format.ANTHROPIC, "k") == {"Authorization": "Bearer k"}
@@ -146,99 +141,187 @@ def test_auth_styles() -> None:
 
 # ── 能力与参数 ─────────────────────────────────────────────────────────
 
-PRESETS = PresetRules()
-CAPS = ModelCaps(tools=True, vision=True, thinking=ThinkingSupport.OPTIONAL, max_output=128_000)
+#: 测试用的写法（和迁移里内置的 standard、qwen 同样的写法，只留用得到的）
+STYLES = {
+    "standard": ParamStyle(
+        "standard",
+        "标准",
+        templates={
+            "anthropic": {
+                "thinking": {
+                    "adaptive": {"thinking": {"type": "adaptive"}},
+                    "budget": {
+                        "thinking": {"type": "enabled", "budget_tokens": "{thinking_budget}"}
+                    },
+                    "off": {"thinking": {"type": "disabled"}},
+                },
+                "thinking_display": {"*": {"thinking": {"display": "{value}"}}},
+                "effort": {"*": {"output_config": {"effort": "{value}"}}},
+                "temperature": {"*": {"temperature": "{value}"}},
+            },
+            "openai": {"effort": {"*": {"reasoning_effort": "{value}"}}},
+        },
+    ),
+    "qwen": ParamStyle(
+        "qwen",
+        "通义千问",
+        base="standard",
+        templates={
+            "openai": {
+                "thinking": {
+                    "adaptive": {"enable_thinking": True},
+                    "budget": {"enable_thinking": True, "thinking_budget": "{thinking_budget}"},
+                    "off": {"enable_thinking": False},
+                }
+            }
+        },
+    ),
+}
+STANDARD = resolve_style("standard", STYLES)
+CLAUDE = ModelCaps(
+    tools=True,
+    vision=True,
+    thinking=ThinkingSupport.OPTIONAL,
+    max_output=128_000,
+    params=(
+        ParamSpec("thinking", choices=("adaptive", "off"), default="adaptive"),
+        ParamSpec("effort", default="high"),
+        ParamSpec("thinking_display"),
+    ),
+    history_thinking="keep",
+    off_max_effort="high",
+)
 
 
-def _plan(intent: Intent, provider: str, upstream: str, caps: ModelCaps = CAPS) -> ParamPlan:
-    route = _route(provider, upstream)
-    return ParamPolicy.decide(intent, PRESETS.rules_for(provider, upstream), caps, route)
+def _plan(params: dict, caps: ModelCaps = CLAUDE, *, max_output: int | None = None, **kw):
+    route = _route(style=kw.pop("style", STANDARD), **kw)
+    summary = RequestSummary(model="m", params=params, max_output=max_output)
+    return ParamPolicy.decide(summary, caps, route)
 
 
-def test_opus_drops_temperature_and_keeps_adaptive() -> None:
-    plan = _plan(
-        Intent(thinking="auto", temperature=0.2, max_output=64_000), "anthropic", "claude-opus-5"
-    )
-    assert plan.temperature is None and "top_p" in plan.drop_fields
-    assert plan.thinking == "adaptive"
+def test_unregistered_keys_are_dropped_and_defaults_filled() -> None:
+    """Claude 5 不收温度：没登记就去掉、记一笔；没给的思考、力度按登记的默认值补。"""
+    plan = _plan({"temperature": 0.2}, max_output=64_000)
+    assert plan.params == {"thinking": "adaptive", "effort": "high"}
+    assert any("temperature" in n for n in plan.notes)
     assert plan.max_output == 64_000
+    assert plan.fragment(Format.ANTHROPIC).fragment == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "high"},
+    }
 
 
-def test_haiku_has_only_budget_thinking() -> None:
-    plan = _plan(Intent(thinking="auto", max_output=8_000), "anthropic", "claude-haiku-4-5")
-    assert plan.thinking == "budget" and plan.thinking_budget == 7_999
-
-
-def test_off_lowers_effort_and_minimax_never_gets_thinking_param() -> None:
-    plan = _plan(Intent(thinking="off", effort="max"), "anthropic", "claude-opus-5")
-    assert (plan.thinking, plan.effort) == ("off", "high")
-    plan = _plan(
-        Intent(thinking="off", max_output=64_000),
-        "minimax",
-        "MiniMax-M3",
-        ModelCaps(max_output=32_768),
+def test_value_outside_choices_falls_back_to_default() -> None:
+    """只有固定额度思考的模型（haiku 那样）：调用方要 adaptive 不在可选值里，用登记的默认值。"""
+    haiku = ModelCaps(
+        params=(
+            ParamSpec("thinking", choices=("budget", "off"), default="budget"),
+            ParamSpec("thinking_budget", default=16_000),
+        )
     )
-    assert plan.thinking is None
+    plan = _plan({"thinking": "adaptive"}, haiku, max_output=8_000)
+    assert plan.params == {"thinking": "budget", "thinking_budget": 7_999}
+    assert plan.fragment(Format.ANTHROPIC).fragment == {
+        "thinking": {"type": "enabled", "budget_tokens": 7_999}
+    }
+
+
+def test_off_lowers_effort_and_unregistered_thinking_is_never_sent() -> None:
+    plan = _plan({"thinking": "off", "effort": "max"})
+    assert plan.params["thinking"] == "off" and plan.params["effort"] == "high"
+    # 思考关不掉的模型（MiniMax 那样）：不登记思考，传了也不发
+    minimax = ModelCaps(max_output=32_768, thinking=ThinkingSupport.ALWAYS_ON)
+    plan = _plan({"thinking": "off"}, minimax, max_output=64_000)
+    assert plan.params == {}
     assert plan.max_output == 32_768
-
-
-def test_thinking_display_only_goes_to_upstreams_that_take_it() -> None:
-    """思考正文的显示方式（Anthropic 的 thinking.display）：Claude 5 透传，别的上游去掉、记一笔
-    （不认这个字段的上游传了会 400）。"""
-    from atlas_modelgateway.gateway.format.codecs import AnthropicCodec
-
-    want = Intent(thinking="auto", thinking_display="summarized", max_output=8_000)
-    plan = _plan(want, "anthropic", "claude-opus-5")
-    assert (plan.thinking, plan.thinking_display) == ("adaptive", "summarized")
-    body = AnthropicCodec().apply({"model": "x", "thinking": {"type": "adaptive"}}, plan)
-    assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
-    for provider, upstream in (
-        ("anthropic", "claude-haiku-4-5"),
-        ("deepseek", "deepseek-chat"),
-        ("minimax", "MiniMax-M3"),
-        ("vllm", "my-model"),
-    ):
-        plan = _plan(want, provider, upstream)
-        assert plan.thinking_display is None, upstream
-        body = AnthropicCodec().apply({"model": "x"}, plan)
-        assert "display" not in (body.get("thinking") or {}), upstream
-    # 关了思考就不传
-    assert (
-        _plan(
-            Intent(thinking="off", thinking_display="summarized"), "anthropic", "claude-opus-5"
-        ).thinking_display
-        is None
-    )
-
-
-def test_anthropic_request_display_is_read_into_the_intent() -> None:
-    from atlas_modelgateway.gateway.format.codecs import AnthropicCodec
-    from atlas_modelgateway.shared.kernel import ModelKind
-
-    def intent(thinking: dict) -> Intent:
-        body = {"model": "m", "messages": [], "thinking": thinking}
-        return AnthropicCodec().summarize(body, {}, ModelKind.CHAT).intent
-
-    assert intent({"type": "adaptive", "display": "summarized"}).thinking_display == "summarized"
-    assert intent({"type": "adaptive", "display": "omitted"}).thinking_display == "omitted"
-    assert intent({"type": "adaptive", "display": "weird"}).thinking_display is None
-    assert intent({"type": "adaptive"}).thinking_display is None
-
-
-def test_unknown_upstream_is_conservative() -> None:
-    plan = _plan(Intent(thinking="on", effort="high", temperature=0.5), "vllm", "my-model")
-    assert (plan.thinking, plan.effort, plan.temperature) == (None, None, None)
     assert plan.strip_history_thinking
 
 
-def test_capability_rejects_images_for_text_only_model() -> None:
-    gate = CapabilityGate(PRESETS)
+def test_thinking_display_only_when_registered_and_thinking_on() -> None:
+    plan = _plan({"thinking_display": "summarized"})
+    assert plan.fragment(Format.ANTHROPIC).fragment["thinking"] == {
+        "type": "adaptive",
+        "display": "summarized",
+    }
+    plan = _plan({"thinking": "off", "thinking_display": "summarized"})
+    assert "thinking_display" not in plan.params
+    no_display = ModelCaps(params=(ParamSpec("thinking", choices=("adaptive", "off")),))
+    plan = _plan({"thinking": "adaptive", "thinking_display": "summarized"}, no_display)
+    assert plan.params == {"thinking": "adaptive"}
+
+
+def test_qwen_style_writes_its_own_thinking_field_on_openai_routes() -> None:
+    qwen = resolve_style("qwen", STYLES)
+    caps = ModelCaps(params=(ParamSpec("thinking"), ParamSpec("thinking_budget")))
+    plan = _plan({"thinking": "off"}, caps, style=qwen)
+    assert plan.fragment(Format.OPENAI).fragment == {"enable_thinking": False}
+    # Anthropic 格式的线路沿用基础写法
+    assert plan.fragment(Format.ANTHROPIC).fragment == {"thinking": {"type": "disabled"}}
+    plan = _plan({"thinking": "budget", "thinking_budget": 4_000}, caps, style=qwen)
+    assert plan.fragment(Format.OPENAI).fragment == {
+        "enable_thinking": True,
+        "thinking_budget": 4_000,
+    }
+
+
+def test_style_without_a_template_reports_instead_of_guessing() -> None:
+    caps = ModelCaps(params=(ParamSpec("thinking"),))
+    plan = _plan({"thinking": "off"}, caps)
+    rendered = plan.fragment(Format.OPENAI)
+    assert rendered.fragment == {}
+    assert any("没有思考的写法" in n for n in rendered.notes)
+
+
+def test_custom_param_goes_to_its_field_only_on_its_accounts() -> None:
+    account = uuid.uuid4()
+    caps = ModelCaps(
+        params=(
+            ParamSpec(
+                "enable_search",
+                custom=True,
+                type=ValueType.BOOL,
+                field="enable_search",
+                accounts=(str(account),),
+            ),
+        )
+    )
+    plan = _plan({"enable_search": True}, caps, account_uuid=account)
+    assert plan.fragment(Format.OPENAI).fragment == {"enable_search": True}
+    other = _plan({"enable_search": True}, caps)
+    assert other.params == {}
+    assert any("这条线路不用" in n for n in other.notes)
+
+
+def test_render_merges_nested_fragments() -> None:
+    out = render({"thinking": "adaptive", "thinking_display": "omitted"}, STANDARD, "anthropic", {})
+    assert out.fragment == {"thinking": {"type": "adaptive", "display": "omitted"}}
+
+
+def test_registration_and_style_are_validated() -> None:
+    assert spec_problems([ParamSpec("thinking", choices=("adaptive", "never"))])
+    assert spec_problems([ParamSpec("temperature", maximum=5)])
+    assert spec_problems([ParamSpec("search", custom=True, type=ValueType.BOOL)])  # 没写字段
+    assert spec_problems([ParamSpec("thinking", custom=True, field="x")])  # 和通用参数重名
+    assert spec_problems([ParamSpec("effort", default="huge")])
+    assert not spec_problems(list(CLAUDE.params))
+    assert style_problems(ParamStyle("x", "x", templates={"openai": {"oops": {"*": {}}}}), [])
+    assert style_problems(ParamStyle("x", "x", base="missing"), ["standard"])
+    assert style_problems(
+        ParamStyle("x", "x", templates={"anthropic": {"thinking": {"maybe": {}}}}), []
+    )
+    assert not style_problems(STYLES["qwen"], ["standard"])
+
+
+def test_capability_rejects_images_and_unregistered_interfaces() -> None:
+    gate = CapabilityGate()
     summary = RequestSummary(model="m", has_images=True)
     with pytest.raises(GatewayError) as err:
         gate.check("m", ModelCaps(tools=True), summary)
     assert "不能看图" in err.value.message
-    with pytest.raises(GatewayError):
-        gate.check("m", ModelCaps(kind=ModelKind.EMBEDDING), RequestSummary(model="m"))
+    embedding = ModelCaps(interfaces=frozenset({Interface.EMBEDDING}))
+    with pytest.raises(GatewayError) as err:
+        gate.check("m", embedding, RequestSummary(model="m"))
+    assert "没有登记对话接口" in err.value.message
 
 
 # ── 线路 ───────────────────────────────────────────────────────────────
@@ -303,7 +386,7 @@ def test_anthropic_summarize() -> None:
             },
         ],
     }
-    s = CODEC.summarize(body, {"X-Session-Id": "t1"}, ModelKind.CHAT)
+    s = CODEC.summarize(body, {"X-Session-Id": "t1"}, Interface.CHAT)
     assert (s.model, s.stream, s.session_key, s.has_images, s.has_tools) == (
         "deepseek-v4-pro",
         True,
@@ -311,7 +394,17 @@ def test_anthropic_summarize() -> None:
         True,
         True,
     )
-    assert s.intent == Intent(thinking="auto", temperature=0.2, max_output=64000)
+    assert s.params == {"thinking": "adaptive", "temperature": 0.2}
+    assert s.max_output == 64000
+    # 请求体里的 params 覆盖标准字段
+    s = CODEC.summarize({**body, "params": {"thinking": "off", "x": 1}}, {}, Interface.CHAT)
+    assert s.params == {"thinking": "off", "temperature": 0.2, "x": 1}
+    thinking = CODEC.summarize(
+        {"model": "m", "thinking": {"type": "enabled", "budget_tokens": 9, "display": "omitted"}},
+        {},
+        Interface.CHAT,
+    ).params
+    assert thinking == {"thinking": "budget", "thinking_budget": 9, "thinking_display": "omitted"}
     assert s.thinking_stamps == {"abc"}
     assert s.approx_input_tokens < 50  # base64 不算
 
@@ -341,11 +434,10 @@ def test_anthropic_apply_history_by_stamp() -> None:
             },
         ],
     }
-    plan = ParamPlan(
-        upstream_model="up", thinking="off", drop_fields=frozenset({"top_p"}), stamp="same"
-    )
-    out = CODEC.apply(body, plan)
-    assert out["model"] == "up" and out["thinking"] == {"type": "disabled"}
+    plan = ParamPlan(upstream_model="up", stamp="same")
+    out = CODEC.apply(CODEC.strip({**body, "output_config": {"effort": "high"}}), plan)
+    # 参数字段先去掉，由写法按上游格式另写
+    assert out["model"] == "up" and "thinking" not in out and "output_config" not in out
     assert "temperature" not in out and "top_p" not in out
     blocks = out["messages"][0]["content"]
     assert [b.get("signature") for b in blocks if b["type"] == "thinking"] == ["orig"]
@@ -416,6 +508,7 @@ def test_anthropic_to_openai_request() -> None:
     assert out["messages"][4] == {"role": "user", "content": "继续"}
     assert out["tool_choice"] == "required" and out["stream_options"] == {"include_usage": True}
     assert {"cache_control", "thinking"} <= set(dropped)
+    assert "temperature" not in out and "reasoning_effort" not in out
 
 
 def test_openai_stream_to_anthropic_events() -> None:
@@ -504,3 +597,109 @@ def test_openai_stream_to_anthropic_events() -> None:
     )
     # 每个块都关上了
     assert names.count("content_block_start") == names.count("content_block_stop") == 4
+
+
+async def test_stale_keepalive_disconnect_is_resent_once() -> None:
+    """复用了上游已经关掉的空闲连接：换新连接重发一次，不当成上游故障（不进冷却）。"""
+    import httpx
+    from atlas_modelgateway.shared.kernel import Egress, FailureKind
+    from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamClient, UpstreamError
+
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, json={"ok": True})
+
+    client = UpstreamClient(
+        guard=AddressGuard(enabled=False), transport=httpx.MockTransport(handler)
+    )
+    try:
+        for stream in (False, True):
+            attempts.clear()
+            r = await client.send(
+                "https://up.test/v1/messages",
+                headers={},
+                body={"x": 1},
+                egress=Egress.DIRECT,
+                stream=stream,
+                read_timeout_s=5,
+            )
+            assert r.status_code == 200 and len(attempts) == 2
+        # 重发也断：照旧算上游故障
+
+        def always_down(request: httpx.Request) -> httpx.Response:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        down = UpstreamClient(
+            guard=AddressGuard(enabled=False), transport=httpx.MockTransport(always_down)
+        )
+        with pytest.raises(UpstreamError) as info:
+            await down.send(
+                "https://up.test/v1/messages",
+                headers={},
+                body={},
+                egress=Egress.DIRECT,
+                stream=False,
+                read_timeout_s=5,
+            )
+        assert info.value.failure.kind is FailureKind.OVERLOADED
+        await down.aclose()
+    finally:
+        await client.aclose()
+
+
+# ── 迁移：预置规则搬成登记数据 ─────────────────────────────────────────
+
+
+def _migration() -> object:
+    import importlib.util
+    from pathlib import Path
+
+    import atlas_modelgateway
+
+    path = (
+        Path(atlas_modelgateway.__file__).parent
+        / "migrations"
+        / "versions"
+        / "m0007_param_registry.py"
+    )
+    spec = importlib.util.spec_from_file_location("m0007", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_migration_turns_presets_into_registered_params() -> None:
+    """存量行为不变：原来随版本发布的预置规则，迁移成同样的登记参数。"""
+    m = _migration()
+    base = {"kind": "chat", "vision": True, "max_output": 200_000}
+    opus = m._registered(base, "chat", m._rule("anthropic", "claude-opus-5"))
+    assert opus["interfaces"] == ["chat"] and "kind" not in opus
+    keys = {p["key"]: p for p in opus["params"]}
+    assert keys["thinking"] == {
+        "key": "thinking",
+        "choices": ["adaptive", "off"],
+        "default": "adaptive",
+    }
+    assert keys["effort"]["default"] == "high" and "thinking_display" in keys
+    assert "temperature" not in keys
+    assert (opus["max_output"], opus["off_max_effort"], opus["history_thinking"]) == (
+        128_000,
+        "high",
+        "keep",
+    )
+    caps = ModelCaps.from_json(opus)
+    assert not spec_problems(list(caps.params))
+    deepseek = m._registered({}, "chat", m._rule("deepseek", "deepseek-v4-pro"))
+    assert {p["key"] for p in deepseek["params"]} == {"thinking", "temperature", "top_p", "top_k"}
+    qwen = m._registered({}, "chat", m._rule("dashscope", "qwen3-max"))
+    assert {p["key"]: p.get("default") for p in qwen["params"]}["thinking"] == "budget"
+    minimax = m._registered({}, "chat", m._rule("minimax", "MiniMax-M3"))
+    assert minimax["params"] == [] and minimax["history_thinking"] == "keep"
+    unknown = m._registered({}, "embedding", m._rule("vllm", "bge-m3"))
+    assert unknown == {"interfaces": ["embedding"], "history_thinking": "strip", "params": []}
+    assert m._style_for("dashscope") == "qwen" and m._style_for("deepseek") == "standard"

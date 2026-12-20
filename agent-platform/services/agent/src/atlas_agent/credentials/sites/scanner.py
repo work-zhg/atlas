@@ -3,19 +3,30 @@
 ★ 取主机公钥用系统的 ssh-keyscan（镜像里装 openssh-client）：它按每种类型各握手一次，握手里主机要
   用私钥签名，没有私钥的冒充者给不出真主机的公钥。
 ★ 连不上、超时、不是 SSH 都当作「取不到」报给用户，不当成主机没有公钥。
-★ 防 SSRF：用户填的地址只连公网（解析出来的地址里有内网、集群、本机的就拒绝），coderepo 接入的
-  实例是管理员接的，可以在内网。先解析、核对，再按核对过的那个 IP 去连（不让 ssh-keyscan 自己再
-  解析一次，免得两次解析结果不同）。
+★ 防 SSRF（atlas_netguard）：用户填的地址只连公网（解析出来的地址里有内网、集群、本机的就拒绝），
+  coderepo 接入的实例是管理员接的，可以在内网（只拒本机、链路本地）。先解析、核对，再按核对过的那个
+  IP 去连（不让 ssh-keyscan 自己再解析一次，免得两次解析结果不同）。
 """
 
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
-import socket
+
+from atlas_netguard import (
+    LOCAL_NETWORKS,
+    AddressBlocked,
+    AddressGuard,
+    AddressPolicy,
+    AddressUnresolvable,
+)
 
 from .values import HostKeys, HostUnreachable, SshEndpoint
+
+#: 用户填的地址：只连公网
+_PUBLIC = AddressGuard(AddressPolicy.of(public_only=True))
+#: coderepo 接入的实例：内网也行，本机、链路本地不行
+_INSTANCE = AddressGuard(AddressPolicy.of(public_only=False, denied=LOCAL_NETWORKS))
 
 __all__ = ["HostKeyScanner"]
 
@@ -66,22 +77,13 @@ class HostKeyScanner:
         return keys
 
     async def _address(self, endpoint: SshEndpoint, *, allow_private: bool) -> str:
-        loop = asyncio.get_running_loop()
+        guard = _INSTANCE if allow_private else _PUBLIC
         try:
-            infos = await loop.getaddrinfo(endpoint.host, endpoint.port, type=socket.SOCK_STREAM)
-        except OSError as exc:
+            return str(await guard.pinned(endpoint.host, endpoint.port))
+        except AddressUnresolvable as exc:
             raise HostUnreachable(f"找不到主机 {endpoint.host}") from exc
-        addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
-        for raw in addresses:
-            ip = ipaddress.ip_address(raw)
-            if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-                break
-            if not allow_private and not ip.is_global:
-                break
-        else:
-            if addresses:
-                return addresses[0]
-        raise HostUnreachable(
-            f"{endpoint.host} 是内网地址：只能连公网上的主机。"
-            "公司内网的代码仓库请找管理员接入代码仓库"
-        )
+        except AddressBlocked as exc:
+            raise HostUnreachable(
+                f"{endpoint.host} 是内网地址：只能连公网上的主机。"
+                "公司内网的代码仓库请找管理员接入代码仓库"
+            ) from exc

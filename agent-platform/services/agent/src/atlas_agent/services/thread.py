@@ -252,10 +252,22 @@ class ThreadService:
     # ------------------------------------------------------------------ 读
 
     async def list(
-        self, *, owner: UUID | None, status: str | None, cursor: str | None, limit: int
+        self,
+        *,
+        owner: UUID | None,
+        status: str | None,
+        cursor: str | None,
+        limit: int,
+        q: str | None = None,
+        origin: str | None = None,
     ) -> ThreadListOut:
         rows = await self._repo.list(
-            owner=owner, status=status, cursor=_parse_cursor(cursor), limit=limit + 1
+            owner=owner,
+            status=status,
+            cursor=_parse_cursor(cursor),
+            limit=limit + 1,
+            q=q,
+            origin=origin,
         )
         has_more = len(rows) > limit
         rows = rows[:limit]

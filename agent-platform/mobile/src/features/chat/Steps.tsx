@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
+import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
 import { Button, Icon, Sheet, Spin, type IconName } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
@@ -27,6 +28,7 @@ function filePathOf(call: ToolCall): string | undefined {
 }
 
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
+  const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
   const failed = calls.some((c) => c.status === "error" && !isAutoDenied(c));
   const [open, setOpen] = useState(running);
@@ -46,7 +48,7 @@ export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
       >
         {running ? <Spin /> : <Icon name={failed ? "alert" : "check"} size={16} color={failed ? C.warning : C.success} />}
         <Text style={s.headText} numberOfLines={1}>
-          {stepsTitle(calls, live)}
+          {stepsTitle(calls, vocab, live)}
         </Text>
         <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
           <Icon name="right" size={16} color={C.ink4} />
@@ -59,7 +61,7 @@ export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
 
 function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const { openStep, openFile, resolveFile } = useChat();
-  const v = stepView(call);
+  const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
   const running = live && call.status === "running";
   const toolPath = filePathOf(call);
@@ -99,8 +101,9 @@ function json(v: unknown): string {
 /** 某一步的参数和结果（底部面板） */
 export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: () => void }) {
   const { openFile, resolveFile } = useChat();
+  const vocab = useToolSteps();
   if (!call) return null;
-  const v = stepView(call);
+  const v = stepView(call, vocab);
   const hasArgs = call.args !== undefined && !(call.args && typeof call.args === "object" && Object.keys(call.args).length === 0);
   const args = hasArgs ? json(call.args) : call.argsPreview;
   const result =

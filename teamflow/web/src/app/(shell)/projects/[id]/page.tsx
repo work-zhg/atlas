@@ -10,7 +10,7 @@ import { useState } from "react";
 
 import { StartFlowModal } from "@/components/StartFlowModal";
 import { AgentChip, Empty, Icon, LoadError, Loading, NodeStatusTag, Page, PageHead, ProcessStatusTag, ProgressBar, useNameOf, Who } from "@/components/ui";
-import { ago, STAGE } from "@/lib/format";
+import { dt, since, STAGE } from "@/lib/format";
 import { useMe, useProcesses, useProject, useTeamAgents, useTodos } from "@/lib/queries";
 import { useCan, useFollowTeam } from "@/lib/team";
 import type { ProcessRow } from "@/lib/types";
@@ -122,7 +122,15 @@ export default function ProjectFlows() {
         );
       },
     },
-    { title: "更新", width: 100, render: (_: unknown, r: ProcessRow) => <span className="xs muted">{ago(r.updated_at ?? r.started_at)}</span> },
+    {
+      title: "更新",
+      width: 100,
+      render: (_: unknown, r: ProcessRow) => (
+        <span className="xs muted" title={dt(r.updated_at ?? r.started_at)}>
+          {since(r.updated_at ?? r.started_at)}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -163,7 +171,9 @@ export default function ProjectFlows() {
         <span className="sp" />
         <span className="sm muted">{list.length} 条</span>
       </div>
-      {rows.data && !list.length ? (
+      {rows.error ? (
+        <LoadError error={rows.error} onRetry={() => void rows.refetch()} />
+      ) : rows.data && !list.length ? (
         <div className="card">
           <Empty icon="share" title={mineOnly ? "没有与你有关的流程" : "没有这类流程"}>
             {p.bindings.length ? (

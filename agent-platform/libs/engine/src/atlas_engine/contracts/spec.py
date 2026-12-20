@@ -13,58 +13,42 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Any, Literal
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
 from atlas_engine.contracts.tool_names import ASK_USER_QUESTION, CLI_BUILTIN_TOOLS, SUBAGENT_TOOL
 
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
-# auto = 按模型能力自动选择（推荐默认）；adaptive / off 是显式要求，不支持就报错
-Thinking = Literal["auto", "adaptive", "off"]
 Provider = Literal["anthropic", "openai"]
 
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """一次调用的模型与意图（思考、力度、温度）。
+    """一次调用的模型和模型参数。
 
-    ★ 意图原样发给模型网关，按上游模型的能力整理参数（不支持的去掉、写法不同的改写）是网关的事
-      （agent-platform/doc/design/model-gateway-design.html §4）—— 这里不按模型名猜。
+    params 是 key-value：通用参数（thinking、effort、temperature……，含义见模型网关的
+    shared/params.py）和模型平台上登记的定制参数。原样放进请求体的 params 交给模型网关：
+    这个模型登记了哪些 key、能取哪些值、调用方没给时补什么、写成厂商的哪个字段，都是网关按
+    登记处理的（没登记的去掉）—— 这里不按模型名猜，也不认识具体的 key。
     """
 
     model: str
     provider: Provider = "anthropic"
-    #: None = 自动：按 high 发（不支持的模型由网关去掉）
-    effort: Effort | None = None
-    thinking: Thinking = "auto"
+    params: Mapping[str, Any] = field(default_factory=dict)
     max_output_tokens: int = 16_384
     #: 打不打 cache_control（executor/assembly.py 的 _prompt_cache_ttl）
     prompt_cache: bool = True
-    #: None = 不发送该参数
-    temperature: float | None = None
-
-    def resolve_effort(self) -> Effort:
-        return self.effort or "high"
-
-    def resolve_thinking(self) -> Literal["adaptive", "off"]:
-        """auto 按 adaptive 发（不支持思考的模型由网关去掉）。"""
-        return "adaptive" if self.thinking == "auto" else self.thinking
 
     def validate(self) -> None:
         if self.max_output_tokens <= 0:
             raise InvalidSpec("max_output_tokens 必须为正数")
 
 
-#: 旧版 CompactionSpec 的默认摘要模型。它被写进了此前创建的所有智能体版本里，
-#: 但并不是用户的选择 —— 网关上未必有这个模型，按「未设置」处理。
-_LEGACY_SUMMARIZER_DEFAULT = "claude-haiku-4-5"
-
-
 def resolve_summarizer_model(configured: str | None, agent_model: str) -> str:
-    """压缩用的摘要模型：智能体显式配置的优先，未设置（含旧默认值）则用智能体自己的模型。"""
-    if configured and configured != _LEGACY_SUMMARIZER_DEFAULT:
-        return configured
-    return agent_model
+    """压缩用的摘要模型：智能体显式配置的优先，没设置就用智能体自己的模型。
+
+    ★ 旧版编辑器写进去的默认值 claude-haiku-4-5 已由迁移 0056 清成空，这里不再认魔法值。
+    """
+    return configured or agent_model
 
 
 @dataclass(frozen=True)

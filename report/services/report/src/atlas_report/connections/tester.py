@@ -69,9 +69,10 @@ class ConnectionTester:
         password: str,
         *,
         denied: tuple[str, ...],
+        allowed: tuple[str, ...] = (),
     ) -> TestReport:
         try:
-            ip = await self._guard.pinned(spec.host, denied)
+            ip = await self._guard.pinned(spec.host, denied, allowed)
         except UnsafeAddress as exc:
             return TestReport(False, failure=TestFailure.UNSAFE_ADDRESS, message=str(exc))
         except UnresolvableAddress as exc:

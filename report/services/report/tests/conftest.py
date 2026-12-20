@@ -153,10 +153,7 @@ def _database() -> Iterator[None]:
         "ATLAS_REPORT_REDIS_URL": REDIS_URL,
         "ATLAS_REPORT_REDIS_SERVICE": REDIS_SERVICE,
         "ATLAS_REPORT_OPS_API_KEY": OPS_KEY,
-        "ATLAS_REPORT_UC_BASE_URL": "http://uc",
-        "ATLAS_REPORT_KMS_URL": "http://kms.invalid",
         "ATLAS_REPORT_CORS_ORIGINS": "[]",
-        "ATLAS_REPORT_SCHEMA_CHECK_EVERY_S": "0",
     }
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
@@ -179,6 +176,11 @@ def _database() -> Iterator[None]:
     from atlas_report.settings import get_settings
 
     get_settings.cache_clear()
+    # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
+    settings = get_settings()
+    settings.uc_base_url = "http://uc"
+    settings.kms_url = "http://kms.invalid"
+    settings.schema_check_every_s = 0
     migrate()
     try:
         yield

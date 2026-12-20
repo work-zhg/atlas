@@ -66,7 +66,7 @@ export function DevicesPage() {
           <div>
             <h1 className={pageStyles.title}>我的设备</h1>
             <p className={pageStyles.desc}>
-              本机 CLI 智能体跑在你自己的电脑上：在电脑上装好连接器、配对后，就能在网页上让它改你电脑上的项目。
+              让智能体用你电脑上的文件和工具：在电脑上装好连接器、配对后，就能在网页上让它改你电脑上的项目。
             </p>
           </div>
           <Button
@@ -199,7 +199,7 @@ function DeviceCard({
         <dd style={{ margin: 0 }}>{d.os || "—"}</dd>
         <dt style={{ color: "var(--fg-3)" }}>连接器</dt>
         <dd style={{ margin: 0 }}>{d.connector_version || "—"}</dd>
-        <dt style={{ color: "var(--fg-3)" }}>CLI</dt>
+        <dt style={{ color: "var(--fg-3)" }}>可用的助手</dt>
         <dd style={{ margin: 0 }}>
           {!online ? (
             <span style={{ color: "var(--fg-3)" }}>电脑在线时显示</span>
@@ -300,14 +300,14 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
           message={`「${paired.name}」已配对${paired.is_default ? "，并设为默认设备" : ""}`}
           description={
             paired.status === "online"
-              ? "电脑已经连上，可以新建本机 CLI 对话了。"
+              ? "电脑已经连上，可以新建用这台电脑的对话了。"
               : "在电脑上运行 atlas-connect run 让它连上平台（之后开机运行它即可）。"
           }
         />
       ) : (
         <ol style={{ paddingLeft: 18, margin: 0, display: "grid", gap: 14, fontSize: 13 }}>
           <li>
-            在电脑上安装连接器 <b>atlas-connect</b>（macOS、Linux；Windows 请在 WSL 里装），以及要用的 CLI
+            在电脑上安装连接器 <b>atlas-connect</b>（macOS、Linux；Windows 请在 WSL 里装），以及要用的助手（如 Claude Code）
             和它的适配器。装好后运行 <code>atlas-connect doctor</code> 检查缺什么。
           </li>
           <li>

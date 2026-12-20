@@ -404,7 +404,7 @@ async def test_subagent_skills_are_pinned_too(fake_skills: FakeSkillDirectory) -
 
 async def test_without_skill_app_versions_must_be_explicit() -> None:
     override_skill_directory(None)
-    settings = _settings(skill_base_url=None)
+    settings = _settings(skill_base_url="")
     with pytest.raises(InvalidReference, match="版本号"):
         await resolve_spec_refs(_spec(skills=[{"slug": "demo"}]), settings=settings, redis=None)
     out = await resolve_spec_refs(

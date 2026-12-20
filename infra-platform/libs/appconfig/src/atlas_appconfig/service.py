@@ -13,7 +13,7 @@ register() 一次。
 from __future__ import annotations
 
 import builtins
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -130,6 +130,17 @@ class AppConfig:
             return own.effective(key.default, system)
         return key.default if system is None else system.effective(key.default)
 
+    async def stored(self, names: Iterable[str]) -> dict[str, Any]:
+        """这些 key 库里存的系统值（没覆盖的是 None）：一条查询。给 LiveParams 用。"""
+        async with self._sessions() as session:
+            items = await self._repo.get_many(session, list(names), None)
+        return {name: item.value for (name, tenant), item in items.items() if tenant is None}
+
+    async def marker(self) -> tuple[int, Any]:
+        """系统值有没有改过的记号（行数 + 最后修改时间）：变了才需要重读。一条很小的查询。"""
+        async with self._sessions() as session:
+            return await self._repo.marker(session)
+
     async def list(
         self, scope: ConfigScope | None = None, *, tenant_uuid: UUID | None = None
     ) -> builtins.list[ConfigEntry]:
@@ -196,10 +207,34 @@ class AppConfig:
                 item = await self._repo.get(session, name, tenant_uuid) or system.for_tenant(
                     tenant_uuid
                 )
+            if value is not None:
+                value = key.check_value(value)
             revision = item.change(value, expected_version=expected_version, by=by, note=note)
             await self._repo.save(session, item, revision, expected_version)
             await session.commit()
         return ConfigEntry(key, item, system if tenant_uuid is not None else None)
+
+    async def seed(self, values: Mapping[str, Any], *, by: str = "部署") -> builtins.list[str]:
+        """部署时写初始值：只写库里还没覆盖的系统值（运营后来改过的不动）。→ 写了哪些。
+
+        ★ 部署配置只管「第一次的值」：比如各服务在这个集群里的地址。以后要改在运营中心改。
+        ★ 没声明的 key 直接报错（UnknownKey）：初始值文件和代码对不上要当场发现。
+        """
+        written: builtins.list[str] = []
+        for name, value in values.items():
+            self._key(name)
+            entry = await self.entry(name)
+            if entry.overridden or value is None:
+                continue
+            await self.set(
+                name,
+                value,
+                expected_version=entry.item.version,
+                by=by,
+                note="部署时写入的初始值",
+            )
+            written.append(name)
+        return written
 
     async def history(
         self, name: str, *, tenant_uuid: UUID | None = None

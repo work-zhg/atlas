@@ -2,6 +2,7 @@
 
     GET    /api/v1/me                          能不能管理、网关地址（页面据此显示）
     GET    /api/v1/providers                   供应商预置：格式、默认地址、能不能查余额和拉模型列表
+    GET    /api/v1/param-catalog               登记模型、加线路时要的：通用参数、可选的参数写法
 
     账号（model:manage）
     GET    /api/v1/accounts                    列表（含状态：正常 / 冷却中 / 异常 / 已停用、余额）
@@ -15,7 +16,6 @@
 
     模型
     GET    /api/v1/models                      管理员：全部（含线路和状态）；普通用户：自己能选的
-    GET    /api/v1/models/caps-suggest         按账号和上游模型带出默认能力       model:manage
     POST   /api/v1/models                      登记（至少一条线路）              model:manage
     GET    /api/v1/models/{id}
     PUT    /api/v1/models/{id}                 修改（含线路）                    model:manage
@@ -62,13 +62,14 @@ from fastapi import APIRouter, Query
 from ..accounts import AccountInput, AccountService
 from ..auth import ManagerDep, OperatorDep
 from ..calls import CallFilter
-from ..db.models import GwAccount, GwApiKey, GwModel, GwRoute
-from ..errors import Forbidden, Invalid, NotFound
+from ..db.models import GwAccount, GwApiKey, GwModel
+from ..errors import Forbidden, Invalid
 from ..keys import KeyLimits, KeyService
 from ..market import MarketService
 from ..perms import Grant, Permissions
 from ..registry import ModelInput, ModelRegistry, RouteInput
-from ..shared.kernel import ModelCaps, ModelKind, Price, ThinkingSupport
+from ..shared.kernel import Price
+from ..styles import StyleService
 from .deps import (
     AccountsDep,
     CallsDep,
@@ -88,8 +89,6 @@ from .schemas import (
     BlockIn,
     CallsPage,
     CallSummaryOut,
-    CapsIO,
-    CapsSuggestOut,
     ClientKeyIn,
     ClientTypeOut,
     GrantIn,
@@ -101,6 +100,7 @@ from .schemas import (
     ModelIn,
     ModelOut,
     ModelUpdate,
+    ParamCatalogOut,
     ProbeOut,
     ProbeStepOut,
     ProviderOut,
@@ -108,12 +108,15 @@ from .schemas import (
 from .views import (
     account_out,
     call_out,
-    caps_io,
+    caps_from_io,
+    generic_keys_out,
     grant_out,
     key_out,
     market_model_out,
     model_out,
     provider_out,
+    route_states,
+    style_out,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["admin"])
@@ -124,7 +127,7 @@ async def me(operator: OperatorDep, settings: SettingsDep) -> dict[str, Any]:
     return {
         "uid": operator.uid,
         "can_manage": operator.can_manage,
-        "gateway_url": settings.gateway_public_url,
+        "gateway_url": settings.gateway_public_url or None,
     }
 
 
@@ -267,26 +270,12 @@ async def delete_account(
 # ════════════════════════════════════════════════════════════════════════
 
 
-def _caps(body: CapsIO | None, kind: str) -> ModelCaps | None:
-    if body is None:
-        return None
-    return ModelCaps(
-        kind=ModelKind(kind),
-        vision=body.vision,
-        tools=body.tools,
-        thinking=ThinkingSupport(body.thinking),
-        context_window=body.context_window,
-        max_output=body.max_output,
-    )
-
-
-def _model_input(body: ModelUpdate, kind: str) -> ModelInput:
+def _model_input(body: ModelUpdate) -> ModelInput:
     return ModelInput(
         display_name=body.display_name.strip(),
-        kind=ModelKind(kind),
         visibility=body.visibility,
         description=body.description,
-        caps=_caps(body.caps, kind),
+        caps=caps_from_io(body.caps) if body.caps is not None else None,
         price=Price(
             body.price.input,
             body.price.cache_hit,
@@ -295,7 +284,9 @@ def _model_input(body: ModelUpdate, kind: str) -> ModelInput:
         ),
         enabled=body.enabled,
         routes=[
-            RouteInput(r.account_id, r.upstream_model.strip(), r.priority, r.weight)
+            RouteInput(
+                r.account_id, r.upstream_model.strip(), r.priority, r.weight, r.param_style.strip()
+            )
             for r in body.routes
         ],
     )
@@ -303,27 +294,6 @@ def _model_input(body: ModelUpdate, kind: str) -> ModelInput:
 
 def _grants(items: list[GrantIn]) -> list[Grant]:
     return [Grant("READ", g.subject_type, g.subject_id, g.include_sub) for g in items]
-
-
-async def _route_status(
-    routes: list[GwRoute], accounts: dict[UUID, GwAccount], health: HealthDep
-) -> dict[UUID, str]:
-    cooling, issues = await health.lookup(
-        [r.uuid for r in routes], list({r.account_uuid for r in routes})
-    )
-    now = datetime.now(UTC).timestamp()
-    out: dict[UUID, str] = {}
-    for r in routes:
-        account = accounts.get(r.account_uuid)
-        if account is None or not account.enabled:
-            out[r.uuid] = "disabled"
-        elif r.account_uuid in issues:
-            out[r.uuid] = "abnormal"
-        elif cooling.get(r.uuid, 0) > now:
-            out[r.uuid] = "cooling"
-        else:
-            out[r.uuid] = "ok"
-    return out
 
 
 async def _models_out(
@@ -337,7 +307,7 @@ async def _models_out(
     routes = await registry.routes([m.uuid for m in rows])
     accounts = await registry.accounts()
     flat = [r for rs in routes.values() for r in rs]
-    status = await _route_status(flat, accounts, health)
+    status = await route_states(flat, accounts, health)
     grants: dict[str, list[GrantOut]] = {}
     if perms is not None:
         private = [m for m in rows if m.visibility == "private"]
@@ -414,20 +384,10 @@ async def _market_out(views: list[Any], keys: KeyService, perms: Permissions) ->
     ]
 
 
-@router.get("/models/caps-suggest", response_model=CapsSuggestOut)
-async def caps_suggest(
-    _: ManagerDep,
-    registry: RegistryDep,
-    account_id: UUID,
-    upstream_model: str = Query(min_length=1),
-    kind: Literal["chat", "embedding", "rerank"] = "chat",
-) -> CapsSuggestOut:
-    account = (await registry.accounts()).get(account_id)
-    if account is None:
-        raise NotFound("账号不存在")
-    preset = registry.presets.caps_for(account.provider, upstream_model)
-    caps = registry.suggest_caps(account.provider, upstream_model, ModelKind(kind))
-    return CapsSuggestOut(caps=caps_io(caps), preset=preset is not None)
+@router.get("/param-catalog", response_model=ParamCatalogOut)
+async def param_catalog(_: OperatorDep, registry: RegistryDep) -> ParamCatalogOut:
+    rows = await StyleService(registry.session).rows()
+    return ParamCatalogOut(generic=generic_keys_out(), styles=[style_out(r) for r in rows])
 
 
 @router.post("/models", response_model=ModelOut, status_code=201)
@@ -440,7 +400,7 @@ async def create_model(
     health: HealthDep,
 ) -> ModelOut:
     row = await registry.create(
-        body.name, _model_input(body, body.kind), grants=_grants(body.grants), actor=operator.uid
+        body.name, _model_input(body), grants=_grants(body.grants), actor=operator.uid
     )
     return (await _models_out(registry, keys, health, [row], perms=perms))[0]
 
@@ -470,7 +430,7 @@ async def update_model(
     health: HealthDep,
 ) -> ModelOut:
     row = await registry.get(model_id)
-    if await registry.update(row, _model_input(body, row.kind), actor=operator.uid):
+    if await registry.update(row, _model_input(body), actor=operator.uid):
         # 公有 ↔ 私有：勾选了它的用户 Key 的有效模型会变
         await keys.refresh_many(await keys.containing(row.name))
     return (await _models_out(registry, keys, health, [row], perms=perms))[0]
@@ -700,7 +660,7 @@ async def client_types(_: ManagerDep, settings: SettingsDep) -> list[ClientTypeO
         ClientTypeOut(
             code=c, apps=list(apps), default_public=c in settings.client_key_default_public
         )
-        for c, apps in settings.client_types.items()
+        for c, apps in settings.client_type_apps().items()
     ]
 
 

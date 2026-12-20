@@ -3,6 +3,8 @@
     密钥                  存什么                                   调用方
     atlas.sandbox-token   沙箱的 execd 令牌、bridge 这类服务的令牌    atlas：加密、解密、换新
     atlas.credential      智能体凭据的原文（credentials/store）       atlas：加密、解密、换新
+    atlas.setup-secret    新租户初始化里替企业登记的 MCP 服务的        atlas：加密、解密、换新
+                          上游密钥（ops/setup.py，存在系统参数里的是密文）
     atlas.ssh-key         旧：凭据第一版的 SSH 私钥。只解密，维护任务换成 atlas.credential 的，
                           下个版本删掉
 
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CREDENTIAL_KEY",
     "SANDBOX_TOKEN_KEY",
+    "SETUP_SECRET_KEY",
     "get_kms",
     "migrate_sandbox_tokens",
     "rewrap_credentials",
@@ -46,6 +49,7 @@ __all__ = [
 #: KMS 里的密钥编码：一个用途一把
 SANDBOX_TOKEN_KEY = "atlas.sandbox-token"
 CREDENTIAL_KEY = "atlas.credential"
+SETUP_SECRET_KEY = "atlas.setup-secret"
 #: 凭据第一版的 SSH 私钥用的密钥：只解密
 _LEGACY_SSH_KEY = "atlas.ssh-key"
 

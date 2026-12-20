@@ -30,6 +30,11 @@
     "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
   },
   {
+    "code": "atlas.setup-secret",
+    "purpose": "Agent 服务：新租户初始化里替企业登记的 MCP 服务的上游密钥（存在系统参数里的是密文）",
+    "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
     "code": "atlas.ssh-key",
     "purpose": "Agent 服务：凭据第一版的 SSH 私钥（只解密；维护任务换成 atlas.credential 的，下个版本删）",
     "callers": {"atlas": ["encrypt", "decrypt", "rewrap"]}

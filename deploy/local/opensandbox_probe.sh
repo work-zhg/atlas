@@ -15,7 +15,6 @@ IMAGE="${1:-atlas-app:dev}"; shift || true
 HOST_IP="${ATLAS_HOST_IP:-$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1)}"
 # shellcheck disable=SC1091
 [ -f .env ] && { set -a; . ./.env; set +a; }
-MODEL_URL="${ATLAS_CLI_MODEL_BASE_URL:-${ATLAS_ACP_MODEL_BASE_URL:-${ATLAS_CLUSTER_MODEL_BASE_URL:-}}}"
 # 服务器上（deploy/server）Redis 在集群内：PROBE_REDIS_URL=redis://redis.atlas-infra.svc.cluster.local:6379/14
 PROBE_REDIS_URL="${PROBE_REDIS_URL:-redis://${HOST_IP}:6380/14}"
 SCRIPT=opensandbox_probe.py
@@ -41,15 +40,13 @@ spec:
       env:
         - {name: DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@${HOST_IP}:5433/atlas_server_test"}
         - {name: REDIS_URL, value: "${PROBE_REDIS_URL}"}
-        - {name: SANDBOX_ENABLED, value: "true"}
-        - {name: OPENSANDBOX_SBX_URL, value: "http://opensandbox-sbx.opensandbox-system"}
+        # 沙箱服务的地址是 Atlas 的系统参数（不读环境变量）：探测脚本按 PROBE_* 自己设
+        - {name: PROBE_SBX_URL, value: "http://opensandbox-sbx.opensandbox-system"}
         - name: OPENSANDBOX_SBX_API_KEY
           valueFrom: {secretKeyRef: {name: atlas-opensandbox, key: sbx_api_key}}
-        - {name: OPENSANDBOX_CLI_URL, value: "http://opensandbox-cli.opensandbox-system"}
+        - {name: PROBE_CLI_URL, value: "http://opensandbox-cli.opensandbox-system"}
         - name: OPENSANDBOX_CLI_API_KEY
           valueFrom: {secretKeyRef: {name: atlas-opensandbox, key: cli_api_key}}
-        - {name: CLI_MODEL_BASE_URL, value: "${MODEL_URL}"}
-        - {name: CLI_MODEL_NAME, value: deepseek-chat}
         - {name: CLI_IMAGE, value: "${PROBE_CLI_IMAGE:-atlas-cli-bridge:0.4.0}"}
         - {name: ADAPTER, value: "node /opt/acp-cli/bin/claude-acp"}
         - {name: PROBE_GIT_REPO, value: "${PROBE_GIT_REPO:-}"}

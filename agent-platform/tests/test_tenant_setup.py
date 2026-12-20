@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import sqlalchemy as sa
+from atlas_agent import kms as atlas_kms
 from atlas_agent.auth.catalog import AGENT_DATA
 from atlas_agent.db.models import Agent, ServiceModel
 from atlas_agent.db.session import get_sessionmaker
@@ -81,7 +83,7 @@ def models(fake_model_platform: FakeModelPlatform) -> FakeModelPlatform:
     """本企业的模型：Qwen 全员可选，deepseek 要授权。"""
     fake_model_platform.catalog = [
         {"name": "deepseek-chat", "display_name": "DeepSeek", "visibility": "private"},
-        {"name": QWEN, "display_name": "Qwen4 35B-A3B", "visibility": "public", "kind": "chat"},
+        {"name": QWEN, "display_name": "Qwen4 35B-A3B", "visibility": "public"},
     ]
     return fake_model_platform
 
@@ -192,7 +194,12 @@ async def test_without_a_public_chat_model_both_items_are_skipped(
 ) -> None:
     fake_model_platform.catalog = [
         {"name": "deepseek-chat", "display_name": "DeepSeek", "visibility": "private"},
-        {"name": "embed", "display_name": "向量", "visibility": "public", "kind": "embedding"},
+        {
+            "name": "embed",
+            "display_name": "向量",
+            "visibility": "public",
+            "interfaces": ["embedding"],
+        },
     ]
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin, _NO_SKILLS_MCP))
     assert r.status_code == 200, r.text
@@ -376,6 +383,12 @@ async def test_ops_configure_skills_and_mcp_services(client: httpx.AsyncClient) 
     assert r.status_code == 200, r.text
     got = r.json()["services"][0]
     assert got["credential"].get("secret") is None and got["secret_tail"] == "••••1234"
+    assert got["credential"].get("sealed") is None
+    # 系统参数里存的是 KMS 密文，没有明文（管理界面看得到系统参数的值）
+    stored = (await ops_call(client, "GET", "/ops/v1/configs/setup.mcp_services")).json()
+    cred = json.loads(stored["value"])[0]["credential"]
+    assert "secret" not in cred and cred["tail"] == "1234"
+    assert (await atlas_kms.get_kms().decrypt(cred["sealed"])).get_secret_value() == "sk-1234"
     assert got["visibility"] == "public"
     edited = {**got, "description": "改过"}
     edited.pop("secret_tail")

@@ -6,8 +6,8 @@
 返回 BaseChatModel 而不是裸 SDK client，是因为 kernel 基于
 LangGraph，要的就是这个类型 —— 现在建对，P4 不用重写。
 
-意图（思考、力度、温度）原样发给模型网关，哪个模型能收什么由网关按登记的能力整理：
-  · thinking：用 adaptive，绝不传 budget_tokens
+模型参数（spec.params，key-value）原样放进请求体的 params 交给模型网关：这个模型登记了哪些
+参数、没给的补什么、写成厂商的哪个字段，都由网关按登记处理（没登记的去掉）。
   · base_url：字段名是 anthropic_api_url，不是 base_url
 """
 
@@ -19,6 +19,7 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
+from langgraph.constants import TAG_NOSTREAM
 
 from atlas_engine.contracts import UnsupportedProvider
 from atlas_engine.contracts.spec import ModelSpec
@@ -72,6 +73,16 @@ def build_chat_model(
     raise UnsupportedProvider(f"未知 provider: {spec.provider!r}", provider=spec.provider)
 
 
+#: 界面要展示思考正文（「正在思考…」里展开看）：没说就要摘要。模型没登记这个参数、或者这次
+#: 没开思考，网关会去掉
+_DISPLAY = {"thinking_display": "summarized"}
+
+
+def request_params(spec: ModelSpec) -> dict[str, Any]:
+    """这次调用请求体里的 params：智能体配置的参数，加上界面要的思考正文。"""
+    return {**_DISPLAY, **dict(spec.params)}
+
+
 def _build_anthropic(
     spec: ModelSpec,
     *,
@@ -101,21 +112,9 @@ def _build_anthropic(
         "default_request_timeout": timeout_s,
     }
 
-    # ★ langchain-anthropic 1.5 起 output_config 是**原生字段**
-    #   （0.3 时没有，只能塞 model_kwargs，那样还会告警）。
-    kwargs["output_config"] = {"effort": spec.resolve_effort()}
-    thinking_mode = spec.resolve_thinking()
-    # ★ display=summarized：要思考正文（界面「正在思考…」里展开看）。不认这个字段的上游由模型
-    #   网关去掉（按上游规则的白名单），不会 400
-    kwargs["thinking"] = (
-        {"type": "adaptive", "display": "summarized"}
-        if thinking_mode == "adaptive"
-        else {"type": "disabled"}
-    )
-
-    # langchain 的 temperature 默认为 None 且 None 不入 payload：没设就不发
-    if spec.temperature is not None:
-        kwargs["temperature"] = spec.temperature
+    # ★ 参数一律走请求体的 params，不写 thinking / output_config / temperature 这些厂商字段：
+    #   SDK 不认 params，经 extra_body 带上
+    kwargs["model_kwargs"] = {"extra_body": {"params": request_params(spec)}}
 
     if callbacks:
         kwargs["callbacks"] = callbacks
@@ -133,7 +132,7 @@ def _build_openai(
     callbacks: list | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> BaseChatModel:
-    """OpenAI 协议分支：thinking / effort / prompt_cache 在此降级为 no-op。"""
+    """OpenAI 协议分支：参数同样走请求体的 params；prompt_cache 在此降级为 no-op。"""
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:  # 本期未接 OpenAI 协议模型
@@ -148,9 +147,8 @@ def _build_openai(
         "api_key": api_key,
         "max_tokens": spec.max_output_tokens,
         "timeout": timeout_s,  # 同 _build_anthropic
+        "extra_body": {"params": request_params(spec)},
     }
-    if spec.temperature is not None:
-        kwargs["temperature"] = spec.temperature
     if callbacks:
         kwargs["callbacks"] = callbacks
     if headers:
@@ -171,8 +169,10 @@ async def complete(model: Any, prompt: str) -> Completion:
 
     ★ 正文必须走 extract_text 而不是 str(content)：模型返回 content blocks 时（DeepSeek 的
       Anthropic 兼容层就是如此，块里还带 signature），str() 出来的是 Python repr。
+    ★ 打 nostream：run 中途压缩时摘要是在图里调的，不打这个标签它的思考和正文会混进 messages
+      流，被当成智能体这一轮的回答推给用户（会话 01a281f3 的第二轮）。图外调用不受影响。
     """
-    result = await model.ainvoke([HumanMessage(content=prompt)])
+    result = await model.ainvoke([HumanMessage(content=prompt)], config={"tags": [TAG_NOSTREAM]})
     meta = getattr(result, "response_metadata", None) or {}
     return Completion(
         text=extract_text(result.content),

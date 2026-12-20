@@ -22,7 +22,12 @@ from ..db.models import VISIBILITIES, Dataset, Document, MetadataField
 from ..errors import Forbidden, Invalid, NotFound
 from ..index import versions
 from ..index.index_versions import IndexVersionService
-from ..retrieval.pipeline import new_dataset_retrieval_config, normalize_retrieval_config
+from ..models.embedding import DEFAULT_EMBEDDING_MODEL
+from ..retrieval.pipeline import (
+    new_dataset_retrieval_config,
+    normalize_retrieval_config,
+    suggested_thresholds,
+)
 from ..runtime import Runtime
 from ..segment.enhance import normalize_enhancements
 from .events import DatasetCreated, DatasetDeleted
@@ -163,7 +168,14 @@ class DatasetService:
         if doc_form not in ("text_model", "hierarchical_model"):
             raise Invalid("分段结构只能是通用（text_model）或父子（hierarchical_model）")
         provider = body.get("embedding_provider") or "fastembed"
-        model_name = body.get("embedding_model") or self._rt.settings.embedding_model
+        model_name = body.get("embedding_model")
+        if not model_name:
+            # 没指定：用系统参数定的默认模型（模型平台上的），没定就用镜像里的本地模型
+            remote = await self._rt.storage_capacity.config.get(DEFAULT_EMBEDDING_MODEL)
+            if remote:
+                provider, model_name = "openai_compatible", remote
+            else:
+                model_name = self._rt.settings.embedding_model
         model = await asyncio.to_thread(self._rt.registry.embedding, provider, model_name)
         dataset_uuid = uuid4()
         sets = KnowledgeSetService(self._s, self._rt)
@@ -181,7 +193,8 @@ class DatasetService:
             set_uuid=set_uuid,
             visibility=vis,
             retrieval_config=new_dataset_retrieval_config(
-                body.get("retrieval_config"), provider=provider, model=model_name
+                body.get("retrieval_config"),
+                suggested=await suggested_thresholds(self._rt.storage_capacity.config, model_name),
             ),
             enhancements=normalize_enhancements(body.get("enhancements")),
             doc_form=doc_form,

@@ -32,6 +32,20 @@ spec:
       #   安全点、CLI run 断开，交给别的副本（或重建后的本副本）接着跑。宽限期要盖过
       #   DRAIN_TIMEOUT_S（默认 60s）+ 关连接与 flush 遥测的时间。
       terminationGracePeriodSeconds: 90
+      # 系统参数的初始值（deploy/local/params/atlas.json → ConfigMap atlas-params-atlas，apply.sh 建）：
+      #   只写库里还没覆盖的，运营在运营中心改过的不动
+      initContainers:
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_agent", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas"}
+            - {name: REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-atlas}
       containers:
         - name: server
           image: atlas-app:dev
@@ -41,10 +55,9 @@ spec:
             # PG / Redis / MinIO 都留在宿主的 docker compose 里。
             - {name: DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas"}
             - {name: REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            # 并发（config.py）：本实例同时执行的 run、SSE 连接、数据库连接池（常驻 + 忙时多开）。
-            #   跑着的 run 只在读写时短暂借连接；池加起来要小于 PostgreSQL 的 max_connections（300）
-            - {name: MAX_CONCURRENT_RUNS, value: "256"}
-            - {name: SSE_MAX_CONNECTIONS, value: "600"}
+            # 数据库连接池（常驻 + 忙时多开）。跑着的 run 只在读写时短暂借连接；各服务的池加起来要小于
+            #   PostgreSQL 的 max_connections（300）。★ 并发、SSE 上限这类是系统参数，初始值在
+            #   deploy/local/params/atlas.json（运营中心「系统参数」改），不走环境变量
             - {name: DB_POOL_SIZE, value: "30"}
             - {name: DB_MAX_OVERFLOW, value: "50"}
             # 运营接口（/ops/v1）的签名密钥：运营中心（48-opscenter.yaml）调用时核对（apply.sh 建 atlas-ops-keys）
@@ -54,39 +67,20 @@ spec:
             - {name: OSS_BUCKET, value: atlas-dev}
             - {name: OSS_ADDRESSING_STYLE, value: path}
             - {name: OSS_REGION, value: us-east-1}
-            # 技能应用：技能目录（只读 /internal）
-            - {name: SKILL_BASE_URL, value: "http://atlas-skill.atlas-system.svc.cluster.local:8020"}
-            # 知识库服务（doc/atlas-rag-design.html §10）；内网免令牌，带身份请求头
-            - {name: KNOWLEDGE_BASE_URL, value: "http://atlas-knowledge.atlas-system.svc.cluster.local:8050"}
-            # 原生智能体的 Shell 沙箱（doc/sandbox-opensandbox-design.html）：由 OpenSandbox 的 opensandbox-sbx 创建。
+            # 原生沙箱、会话 Pod 由 OpenSandbox 创建（doc/sandbox-opensandbox-design.html）。
             # ★ 前提：deploy/local/opensandbox.sh 已执行（CSI 驱动、整桶 PVC atlas-oss、控制器、
-            #   opensandbox-sbx）；API key 由它写进 Secret atlas-opensandbox
-            - {name: SANDBOX_ENABLED, value: "true"}
-            # 沙箱与 会话 Pod 的 CPU request（limit 仍是 2 核）。★ 小机器（4 核）上 250m 只够同时开三四个会话
-            - {name: SANDBOX_CPU_REQUEST, value: 100m}
-            - {name: CLI_CPU_REQUEST, value: 100m}
-            - {name: OPENSANDBOX_SBX_URL, value: "http://opensandbox-sbx.opensandbox-system.svc.cluster.local"}
+            #   opensandbox-sbx / -cli）；API key 由它写进 Secret atlas-opensandbox。地址、规格是系统参数
             - name: OPENSANDBOX_SBX_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-opensandbox, key: sbx_api_key}}
-            # CLI 智能体的 CLI Pod：OpenSandbox 的 opensandbox-cli（设计 §11）。模型 key 不在这里：
-            # 在 atlas-cli 的 Secret atlas-cli-model 里，由 会话 Pod 模板以文件挂进 Pod
-            - {name: OPENSANDBOX_CLI_URL, value: "http://opensandbox-cli.opensandbox-system.svc.cluster.local"}
             - name: OPENSANDBOX_CLI_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-opensandbox, key: cli_api_key}}
-            # 评测档沙箱（opensandbox-bench：root、根可写，只给评测用）。★ 全部 optional：
-            #   没装（OPENSANDBOX_BENCH=1 deploy/local/opensandbox.sh 才装）就没有这几个键 → 没有评测档
-            - name: OPENSANDBOX_BENCH_URL
-              valueFrom: {configMapKeyRef: {name: atlas-sandbox-bench, key: url, optional: true}}
-            - name: SANDBOX_BENCH_IMAGE_ALLOW_PREFIXES
-              valueFrom: {configMapKeyRef: {name: atlas-sandbox-bench, key: image_prefixes, optional: true}}
+            # 评测档沙箱（opensandbox-bench：root、根可写，只给评测用）的访问密钥。★ optional：没装
+            #   （OPENSANDBOX_BENCH=1 deploy/local/opensandbox.sh 才装）就没有 → 地址也没写进系统参数 → 没有评测档
             - name: OPENSANDBOX_BENCH_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-opensandbox, key: bench_api_key, optional: true}}
             # 评测档沙箱的出网代理（deploy/server/bench-egress.sh 建；没有就直连）
             - name: SANDBOX_BENCH_PROXY
               valueFrom: {secretKeyRef: {name: atlas-sandbox-bench-proxy, key: url, optional: true}}
-            - {name: CLI_MODEL_NAME, value: deepseek-chat}
-            - name: CLI_MODEL_BASE_URL
-              valueFrom: {secretKeyRef: {name: atlas-server-creds, key: cli_model_base_url}}
             # 身份凭据（X-Identity-Grant）的签名密钥：打开 CLI 会话时签，CLI 经 MCP 网关调服务时带上，
             # 网关验签后给上游写这一轮的 auth-uid。与网关的 ATLAS_MCPGW_IDENTITY_GRANT_SECRET 是同一个
             - name: MCP_IDENTITY_GRANT_SECRET
@@ -98,21 +92,6 @@ spec:
             # Docker Desktop 转发到宿主 loopback，命中不了 compose 的监听。
             - {name: OTEL_ENABLED, value: "true"}
             - {name: OTEL_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            # 跨会话记忆（doc/memory-design.html）：存储在记忆服务（36-memory.yaml）
-            - {name: MEMORY_BASE_URL, value: "http://atlas-memory.atlas-system.svc.cluster.local:8060"}
-            # 身份与鉴权（doc/identity-propagation-design.html）：网关校验用户中心登录态、写入 X-Uid；
-            # 缺 X-Uid 一律 401。操作码按 X-Auth-Uid 取用户中心授权快照（内网免令牌）
-            - {name: UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
-            # 沙箱的 execd、bridge 令牌交 KMS 加密存（密钥 atlas.sandbox-token，apply.sh 按 kms-keys.json 建）
-            - {name: KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
-            # 代码仓库（52-coderepo.yaml）：凭据页显示代码仓库账号、为数字员工建账号、把 SSH 公钥登记到账号上
-            #   （调它的内部接口，X-Caller-App: atlas）。不配就不显示这一块
-            - {name: CODEREPO_URL, value: "http://atlas-coderepo.atlas-system.svc.cluster.local:8120"}
-            # MCP 只经自研 MCP 网关（37-mcpgateway.yaml）：服务、工具定义都从网关读，调用带这个智能体的
-            # MCP Key（网关的内部接口按智能体申请、获取）。★ 这里只有网关地址，没有任何上游凭据
-            - {name: MCP_GATEWAY_URL, value: "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070"}
-            # 设备网关（本机 CLI，32-devicegw.yaml）：查在线、登记会话、读本机文件；接会话流时直连设备所在的实例
-            - {name: DEVICE_GATEWAY_URL, value: "http://atlas-devicegw.atlas-system.svc.cluster.local:8095"}
             - name: DEVICE_GATEWAY_TOKEN
               valueFrom: {secretKeyRef: {name: atlas-devicegw, key: internal_token}}
             # 沙箱浏览器（c4-model/agent/browser/design-browser.html）：登录态加密密钥、画面口令的派生密钥
@@ -122,11 +101,6 @@ spec:
               valueFrom: {secretKeyRef: {name: atlas-browser, key: state_keys, optional: true}}
             - name: BROWSER_VIEW_SECRET
               valueFrom: {secretKeyRef: {name: atlas-browser, key: view_secret, optional: true}}
-            # 模型（agent-platform/doc/design/model-gateway-design.html，38-modelgateway.yaml）：
-            #   每个智能体一把客户端 Key（管理平台 atlas-modelgateway 上取），调模型网关（atlas-llmgateway）的
-            #   通用接口：按 Anthropic 格式发，线路是哪种格式由网关转换；会话 Pod 里的 CLI 拿到的也是这个地址和这把 Key
-            - {name: MODEL_PLATFORM_URL, value: "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090"}
-            - {name: MODEL_GATEWAY_URL, value: "http://atlas-llmgateway.atlas-system.svc.cluster.local:8091/universal"}
             # ★ 会话文件预览的 frame-ancestors（previews.py）：经 API 网关打开的预览页要能 iframe 嵌入预览站点
             #   __PUBLIC_ORIGIN__ = API 网关的对外地址（apply.sh 替换；服务器上 https://<域名>）
             - {name: CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000","__PUBLIC_ORIGIN__","http://127.0.0.1:8080"]'}

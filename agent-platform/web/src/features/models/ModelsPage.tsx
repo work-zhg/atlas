@@ -12,6 +12,7 @@ import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 
 import {
+  interfacesText,
   MG_ADOPTION_SOURCE,
   MG_HEALTH,
   MG_MODEL_STATUS,
@@ -53,7 +54,6 @@ export function ModelsPage() {
   return <MgGate>{(me) => <ModelsList manage={me.can_manage} gatewayUrl={me.gateway_url} />}</MgGate>;
 }
 
-const KIND: Record<MgModel["kind"], string> = { chat: "对话", embedding: "向量", rerank: "重排" };
 
 // ═══════════════════════════════════════════════ 模型列表
 
@@ -280,7 +280,7 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
 function ModelName({ model: m }: { model: MgModel }) {
   return (
     <div>
-      <b>{m.display_name}</b> {m.kind !== "chat" && <Tag>{KIND[m.kind]}</Tag>}
+      <b>{m.display_name}</b> {!m.caps.interfaces.includes("chat") && <Tag>{interfacesText(m.caps)}</Tag>}
       {m.caps.vision && <Tag color="blue">看图</Tag>}
       {m.source === "market" && <Tag color="purple">模型市场</Tag>}
       <div className={styles.desc2} style={{ fontFamily: "var(--mono)" }}>
@@ -470,28 +470,42 @@ const THINKING: Record<MgModel["caps"]["thinking"], string> = { none: "不支持
 
 function SpecTab({ model: m }: { model: MgModel }) {
   const c = m.caps;
+  const chat = c.interfaces.includes("chat");
   return (
     <>
-      <Kv k="类型" v={KIND[m.kind]} />
+      <Kv k="支持的接口" v={interfacesText(c)} />
       <Kv k="上下文窗口" v={fmtTokens(c.context_window)} />
       <Kv k="最大输出" v={fmtTokens(c.max_output)} />
-      {m.kind === "chat" && (
+      {chat && (
         <>
           <Kv k="看图" v={c.vision ? "支持（开了浏览器的智能体还能用 computer use）" : "不支持"} />
           <Kv k="工具调用" v={c.tools ? "支持" : "不支持"} />
           <Kv k="思考" v={THINKING[c.thinking]} />
+          <Kv
+            k="登记的参数"
+            v={
+              c.params.length
+                ? c.params.map((p) => (
+                    <Tag key={p.key}>
+                      {p.label || p.key}
+                      {p.default !== undefined && p.default !== null ? ` · 默认 ${String(p.default)}` : ""}
+                    </Tag>
+                  ))
+                : "没登记（思考、温度这类参数一律不传）"
+            }
+          />
         </>
       )}
       <Kv k="价格" v={`${priceText(m.price)}（元 / 百万 token，输入 / 输出）`} />
       <p className={styles.muted} style={{ marginTop: 8 }}>
-        超出能力的请求（比如给不能看图的模型发图片）网关直接拒绝；思考、温度这类参数按上游的规则整理后再发。
+        超出能力的请求（比如给不能看图的模型发图片）网关直接拒绝；参数只发登记了的，按线路的参数写法写成厂商的字段。
       </p>
     </>
   );
 }
 
 function CodeTab({ model: m, gatewayUrl }: { model: MgModel; gatewayUrl: string | null }) {
-  const [kind, setKind] = useState<SnippetKind>(m.kind === "chat" ? "claude-code" : "openai");
+  const [kind, setKind] = useState<SnippetKind>(m.caps.interfaces.includes("chat") ? "claude-code" : "openai");
   return (
     <>
       <Segmented

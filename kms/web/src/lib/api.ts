@@ -33,7 +33,7 @@ function csrf(): string | undefined {
   return hit ? decodeURIComponent(hit.slice("uc_csrf=".length)) : undefined;
 }
 
-function writeHeaders(): Record<string, string> {
+export function writeHeaders(): Record<string, string> {
   const token = csrf();
   return token ? { "X-UC-CSRF": token } : {};
 }
@@ -41,7 +41,7 @@ function writeHeaders(): Record<string, string> {
 let refreshing: Promise<boolean> | null = null;
 
 /** 用刷新令牌换一个新的访问令牌。单飞：同一时刻多个请求撞上 401 只刷新一次。 */
-function refreshSession(): Promise<boolean> {
+export function refreshSession(): Promise<boolean> {
   if (!refreshing) {
     refreshing = fetch(`${UC_API_BASE}/api/v1/auth/refresh`, {
       method: "POST",

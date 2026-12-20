@@ -4,7 +4,8 @@
  * 模型平台（atlas-modelgateway，agent-platform/doc/design/model-gateway-design.html）的管理端接口。
  *
  *   账号         公司在各供应商的账号：地址、密钥、出网方式；状态、余额            管理员
- *   模型         对外的模型名 + 线路（哪个账号、上游叫什么、优先级、权重）、能力、价格  管理员
+ *   模型         对外的模型名 + 线路（哪个账号、上游叫什么、优先级、权重、参数写法）、
+ *                支持的接口、登记的参数、能力、价格                                管理员
  *   授权         私有模型授权给用户、部门（可含下级）                              管理员
  *   我的 Key     一人可以多把：用途名、模型、月预算、每分钟次数、到期              所有人
  *   Key 管理     全部个人 Key 和客户端 Key：分配模型、限额、停用                   管理员
@@ -14,6 +15,7 @@
  * ★ 调用经模型网关（/llm），不经这里；浏览器经网关同源调管理端（lib/http.ts 的 MODEL_GATEWAY_API_BASE）。
  * ★ 金额是后端的 Decimal，JSON 里是字符串：显示时用 money() 转。
  */
+import { type GenericKey, INTERFACE_LABEL, type ParamSpec } from "@atlas/model-params-ui";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { modelGatewayHttp as gw } from "@/lib/http";
@@ -21,6 +23,7 @@ import { modelGatewayHttp as gw } from "@/lib/http";
 // ═══════════════════════════════════════════════ 类型（平台 api/schemas.py）
 
 export type MgVisibility = "public" | "private";
+/** 模型支持的接口：对话、向量、重排（登记了才能调） */
 export type MgKind = "chat" | "embedding" | "rerank";
 /** 线路 / 账号状态：正常、冷却中（限流、过载后歇一会）、异常（密钥失效、欠费）、已停用 */
 export type MgHealth = "ok" | "cooling" | "abnormal" | "disabled";
@@ -94,11 +97,34 @@ export interface MgProbe {
 }
 
 export interface MgCaps {
+  /** 支持哪些接口（至少一个） */
+  interfaces: MgKind[];
   vision: boolean;
   tools: boolean;
   thinking: "none" | "optional" | "always_on";
   context_window: number | null;
   max_output: number | null;
+  /** 登记的参数：登记了什么，调用方就能传什么（模型网关 shared/params.py） */
+  params: ParamSpec[];
+  /** 历史里同一个上游模型产生的思考块：带回 / 去掉 */
+  history_thinking: "keep" | "strip";
+  /** 关闭思考时力度最高到多少；null = 不限 */
+  off_max_effort: string | null;
+}
+
+/** 登记模型、加线路时要的：通用参数、可选的参数写法 */
+export interface MgParamCatalog {
+  generic: GenericKey[];
+  styles: MgParamStyle[];
+}
+
+export interface MgParamStyle {
+  code: string;
+  name: string;
+  description: string;
+  base: string | null;
+  templates: Record<string, unknown>;
+  builtin: boolean;
 }
 
 /** 元 / 百万 token */
@@ -116,6 +142,8 @@ export interface MgRoute {
   upstream_model: string;
   priority: number;
   weight: number;
+  /** 参数写法（编码） */
+  param_style: string;
   status: MgHealth;
 }
 
@@ -125,6 +153,8 @@ export interface MgRouteIn {
   upstream_model: string;
   priority: number;
   weight: number;
+  /** 参数写法；空 = 账号供应商的默认写法 */
+  param_style: string;
 }
 
 export interface MgGrant {
@@ -146,7 +176,6 @@ export interface MgModel {
   id: string;
   name: string;
   display_name: string;
-  kind: MgKind;
   visibility: MgVisibility;
   description: string;
   caps: MgCaps;
@@ -201,7 +230,6 @@ export interface MgMarketModel {
   id: string;
   name: string;
   display_name: string;
-  kind: MgKind;
   description: string;
   caps: MgCaps;
   price: MgPrice;
@@ -226,7 +254,7 @@ export interface MgModelUpdate {
   display_name: string;
   visibility: MgVisibility;
   description: string;
-  /** 不传 = 新建时按第一条线路的预置带出 / 修改时不改 */
+  /** 不传 = 新建时只登记对话接口、不登记参数 / 修改时不改 */
   caps?: MgCaps | null;
   price: { input: number; cache_hit: number; output: number };
   enabled: boolean;
@@ -235,7 +263,6 @@ export interface MgModelUpdate {
 
 export interface MgModelIn extends MgModelUpdate {
   name: string;
-  kind: MgKind;
   grants: MgGrantIn[];
 }
 
@@ -568,13 +595,18 @@ export function useMgModelActions() {
   return { save, toggle, remove };
 }
 
-/** 选好账号和上游模型后，按预置带出能力（没有预置的给保守值） */
-export function suggestCaps(accountId: string, upstreamModel: string, kind: MgKind) {
-  return gw.get<{ caps: MgCaps; preset: boolean }>("/api/v1/models/caps-suggest", {
-    account_id: accountId,
-    upstream_model: upstreamModel,
-    kind,
+/** 通用参数和参数写法（登记模型、加线路时选） */
+export function useMgParamCatalog() {
+  return useQuery({
+    queryKey: ["model-gateway", "param-catalog"],
+    queryFn: () => gw.get<MgParamCatalog>("/api/v1/param-catalog"),
+    staleTime: 60_000,
   });
+}
+
+/** 模型支持的接口（中文） */
+export function interfacesText(caps: Pick<MgCaps, "interfaces">): string {
+  return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join("、");
 }
 
 export function useMgGrantActions(id: string) {

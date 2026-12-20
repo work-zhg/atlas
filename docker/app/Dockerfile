@@ -65,6 +65,8 @@ COPY infra-platform/libs/tenancy/ tenancy/
 COPY infra-platform/libs/opsapi/ opsapi/
 # KMS 客户端库：应用存机密前加密、用之前解密（模型平台在用）
 COPY infra-platform/libs/kmsclient/ kmsclient/
+# 出站地址守卫（SSRF 防护）：MCP 网关、模型平台、报表、Atlas 连租户填的地址前检查、钉 IP
+COPY infra-platform/libs/netguard/ netguard/
 COPY agent-platform/services/skill/ skill/
 COPY agent-platform/services/knowledge/ knowledge/
 COPY agent-platform/services/memory/ memory/
@@ -95,7 +97,7 @@ COPY report/services/report/ report/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps \
                 ./jsonrpc ./host ./acp ./engine ./redislock ./redis ./appconfig ./jobs ./tenancy ./opsapi \
-                ./kmsclient \
+                ./kmsclient ./netguard \
                 ./skill ./knowledge ./memory ./mcpgateway \
                 ./modelgateway ./devicelink ./devicegw \
                 ./server \

@@ -93,7 +93,10 @@ export interface RunStartedData {
   agent_slug: string;
   agent_name: string;
   model: string;
+  /** 智能体配置的模型参数（key-value）；没设的由模型平台按登记补 */
+  params?: Record<string, string | number | boolean>;
   effort: string | null;
+  /** 配置里的思考：没设是 auto；off 时等待提示不说「正在思考」 */
   thinking: string;
   tools: string[];
   /** 请求了但本期未接的工具。§13.2 不允许静默降级，必须显示出来。 */
@@ -184,6 +187,10 @@ export interface ToolStartedData {
   name: string;
   args_preview?: string;
   args?: unknown;
+  /** mcp = 智能体配的 MCP 工具（server、tool 是服务名和工具名）；平台工具、CLI 的工具没有 */
+  source?: "mcp";
+  server?: string;
+  tool?: string;
 }
 
 export interface ToolUpdatedData {

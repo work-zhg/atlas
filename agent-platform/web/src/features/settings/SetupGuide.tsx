@@ -37,7 +37,7 @@ export function SetupGuide() {
     <Card style={{ width: "100%", maxWidth: 640 }}>
       <div style={{ fontWeight: 600, fontSize: 16 }}>开始使用</div>
       <div style={{ fontSize: 13, color: "var(--fg-3)", margin: "4px 0 16px" }}>
-        这是一个新租户，还没有模型和智能体。按下面的顺序准备好，大家进来就能直接对话。
+        这是一个新企业，还没有模型和智能体。按下面的顺序准备好，大家进来就能直接对话。
       </div>
       <Steps
         direction="vertical"
@@ -70,7 +70,7 @@ export function SetupGuide() {
               `首页默认使用「${defaultQ.data?.name}」`
             ) : (
               <>
-                <div>一键创建通用助手：共享给本租户所有人，并设为首页默认。</div>
+                <div>一键创建通用助手：共享给本企业所有人，并设为首页默认。</div>
                 <Button
                   type={hasModel ? "primary" : "default"}
                   size="small"

@@ -70,6 +70,8 @@ export const PLATFORMS: Platform[] = [
       { href: "/settings/templates", icon: "pkg", label: "沙箱模板", match: under("/settings/templates"), visible: anySystemWith("runtime_env") },
       { href: "/settings/skills", icon: "store", label: "技能市场", match: under("/settings/skills"), visible: anySystemWith("skill_market") },
       { href: "/settings/models", icon: "layers", label: "模型市场", match: under("/settings/models"), visible: anySystemWith("model_market") },
+      // 通用参数写成各家厂商的哪个字段：企业登记模型、市场模型的线路都选它
+      { href: "/settings/param-styles", icon: "plug", label: "参数写法", match: under("/settings/param-styles"), visible: anySystemWith("model_market") },
       { href: "/settings/scopes", icon: "brain", label: "记忆作用域", match: under("/settings/scopes"), visible: anySystemWith("memory_scopes") },
       { group: "配置" },
       // 各系统给新企业准备什么（汇总在租户模块下）；通用助手的配置改的是 Atlas 的系统参数

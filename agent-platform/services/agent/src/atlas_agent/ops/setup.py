@@ -44,6 +44,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
+from .. import kms as atlas_kms
 from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
@@ -233,7 +234,12 @@ class TemplateStore:
 
 
 class McpCredential(BaseModel):
-    """上游凭据（和 MCP 网关登记文件的 credential 一样）。secret 读出来时不给，只给 secret_tail。"""
+    """上游凭据（和 MCP 网关登记文件的 credential 一样）。secret 读出来时不给，只给 secret_tail。
+
+    ★ 上游密钥是机密：存进系统参数的是交 KMS 加密后的密文（sealed，密钥 atlas.setup-secret），
+      不存明文；登记到 MCP 网关时才解开（SetupStore.registration）。sealed、tail 只由 SetupStore
+      写，页面传来的不认。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -244,7 +250,12 @@ class McpCredential(BaseModel):
     token_url: str | None = None
     scope: str | None = None
     cert: str | None = None
+    #: 明文：只在页面提交时有。★ 旧版本存进系统参数的也是它（kms-migrate 换成 sealed）
     secret: str | None = None
+    #: secret 的 KMS 密文（存的是它）
+    sealed: str | None = None
+    #: secret 的末 4 位（给页面看）
+    tail: str | None = None
 
 
 class McpToolSpec(BaseModel):
@@ -281,12 +292,12 @@ class McpServiceSpec(BaseModel):
         return [tool_id(self.name, t.name) for t in self.tools]
 
     def masked(self) -> McpServiceView:
-        secret = (self.credential.secret or "").strip()
+        cred = self.credential
+        tail = cred.tail or (cred.secret or "").strip()[-4:]
+        hidden = cred.model_copy(update={"secret": None, "sealed": None, "tail": None})
         return McpServiceView(
-            **self.model_copy(
-                update={"credential": self.credential.model_copy(update={"secret": None})}
-            ).model_dump(),
-            secret_tail=f"••••{secret[-4:]}" if secret else "",
+            **self.model_copy(update={"credential": hidden}).model_dump(),
+            secret_tail=f"••••{tail}" if tail else "",
         )
 
 
@@ -312,7 +323,11 @@ _SKILL_REF = re.compile(r"^[a-z][a-z0-9-]{0,62}(@[1-9][0-9]*)?$")
 
 
 class SetupStore:
-    """要装的技能（系统参数 setup.skills）、要登记的 MCP 服务（setup.mcp_services，JSON）。"""
+    """要装的技能（系统参数 setup.skills）、要登记的 MCP 服务（setup.mcp_services，JSON）。
+
+    ★ MCP 服务的上游密钥交 KMS 加密后再存（McpCredential.sealed）：系统参数的值是明文、管理界面里
+      看得到，不能放机密。
+    """
 
     def __init__(self, config: AppConfig, keys: RuntimeKeys) -> None:
         self._config = config
@@ -336,23 +351,78 @@ class SetupStore:
 
     async def put_mcp_services(self, services: list[McpServiceSpec], *, by: str) -> None:
         """没写密钥的沿用原来同名服务的（页面上只看得到末 4 位，没改就不传）。"""
+        names = [s.name for s in services]
+        if len(set(names)) != len(names):
+            raise ValueError("服务名写重复了")
         before = {s.name: s for s in await self.mcp_services()}
         kept = []
         for svc in services:
+            plain = (svc.credential.secret or "").strip()
             old = before.get(svc.name)
-            keep_secret = (
-                old is not None
-                and not (svc.credential.secret or "").strip()
-                and old.credential.type == svc.credential.type
+            if not plain and old is not None and old.credential.type == svc.credential.type:
+                sealed, tail = await self._sealed(old.credential)
+            elif plain:
+                sealed, tail = await atlas_kms.get_kms().encrypt(SETUP_SECRET, plain), plain[-4:]
+            else:
+                sealed, tail = None, None
+            cred = svc.credential.model_copy(
+                update={"secret": None, "sealed": sealed, "tail": tail}
             )
-            if keep_secret:
-                cred = svc.credential.model_copy(update={"secret": old.credential.secret})
-                svc = svc.model_copy(update={"credential": cred})
-            kept.append(svc)
-        names = [s.name for s in kept]
-        if len(set(names)) != len(names):
-            raise ValueError("服务名写重复了")
-        value = _SERVICES.dump_json(kept, exclude_none=True).decode() if kept else None
+            kept.append(svc.model_copy(update={"credential": cred}))
+        await self._save(kept, by=by)
+
+    async def registration(self, svc: McpServiceSpec) -> dict[str, Any]:
+        """交给 MCP 网关的登记文件：密钥解开成明文，去掉只在这里用的字段。"""
+        cred = svc.credential
+        secret = cred.secret
+        if cred.sealed:
+            secret = (await atlas_kms.get_kms().decrypt(cred.sealed)).get_secret_value()
+        plain = cred.model_copy(update={"secret": secret, "sealed": None, "tail": None})
+        return svc.model_copy(update={"credential": plain}).model_dump(exclude_none=True)
+
+    async def seal_legacy(self, *, by: str) -> int:
+        """旧版本存的明文密钥交 KMS 加密（命令行 kms-migrate）。→ 换了几个。可以重复跑。"""
+        services = await self.mcp_services()
+        legacy = [s for s in services if s.credential.secret and not s.credential.sealed]
+        if not legacy:
+            return 0
+        sealed = []
+        for svc in services:
+            ct, tail = await self._sealed(svc.credential)
+            cred = svc.credential.model_copy(update={"secret": None, "sealed": ct, "tail": tail})
+            sealed.append(svc.model_copy(update={"credential": cred}))
+        await self._save(sealed, by=by)
+        return len(legacy)
+
+    async def rewrap_secrets(self) -> int:
+        """KMS 轮换以后，把旧版本加密的密钥换成主版本的（明文不出 KMS）。→ 换了几个。"""
+        services = await self.mcp_services()
+        kms = atlas_kms.get_kms()
+        changed = 0
+        out = []
+        for svc in services:
+            cred = svc.credential
+            if cred.sealed:
+                new = await kms.rewrap(cred.sealed)
+                if new != cred.sealed:
+                    changed += 1
+                    cred = cred.model_copy(update={"sealed": new})
+            out.append(svc.model_copy(update={"credential": cred}))
+        if changed:
+            await self._save(out, by="KMS 换新")
+        return changed
+
+    async def _sealed(self, cred: McpCredential) -> tuple[str | None, str | None]:
+        """沿用原来的密钥：已经是密文的原样；旧版本存的明文这时加密。"""
+        if cred.sealed:
+            return cred.sealed, cred.tail
+        plain = (cred.secret or "").strip()
+        if not plain:
+            return None, None
+        return await atlas_kms.get_kms().encrypt(SETUP_SECRET, plain), plain[-4:]
+
+    async def _save(self, services: list[McpServiceSpec], *, by: str) -> None:
+        value = _SERVICES.dump_json(services, exclude_none=True).decode() if services else None
         await self._set(self._keys.setup_mcp_services.name, value, by=by)
 
     async def _set(self, name: str, value: Any, *, by: str) -> None:
@@ -361,6 +431,8 @@ class SetupStore:
 
 
 _SERVICES: TypeAdapter[list[McpServiceSpec]] = TypeAdapter(list[McpServiceSpec])
+#: 上游密钥用的 KMS 密钥
+SETUP_SECRET = atlas_kms.SETUP_SECRET_KEY
 
 
 # ───────────────────────────── 选模型、建通用助手
@@ -379,7 +451,7 @@ class ModelChooser:
         usable = [
             m.name
             for m in await platform_catalog(self._settings)
-            if m.kind == "chat" and m.visibility == "public"
+            if m.chat and m.visibility == "public"
         ]
         return next((p for p in preference if p in usable), usable[0] if usable else None)
 
@@ -704,7 +776,7 @@ class McpServicesItem(SetupItem):
         rejected: list[str] = []
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
             for svc in services:
-                spec = svc.model_dump(exclude_none=True)
+                spec = await self._store.registration(svc)
                 try:
                     new = await provision_service(self._settings, spec, ctx.admin_uuid)
                 except GatewayRejected as exc:
@@ -787,12 +859,20 @@ async def put_mcp_services(body: McpServicesIn, stamp: Operator, store: Store) -
     return await get_mcp_services(stamp, store)
 
 
+class BuiltinToolOut(BaseModel):
+    name: str
+    display_name: str
+    description: str
+
+
 class TemplateOut(BaseModel):
     template: GeneralAgentTemplate
     #: 改过（不是内置那份）
     customized: bool
     #: 内置那份：页面上「恢复内置」用
     builtin: GeneralAgentTemplate
+    #: 能勾的内置工具（Atlas 的工具注册表，和编辑器里的叫法一样）：运营中心不再自己写一份
+    tools: list[BuiltinToolOut] = []
 
 
 class TemplateIn(BaseModel):
@@ -806,6 +886,11 @@ async def get_template(_: Operator, seeder: Seeder) -> TemplateOut:
         template=await seeder.store.get(),
         customized=await seeder.store.customized(),
         builtin=GeneralAgentTemplate(),
+        tools=[
+            BuiltinToolOut(name=t.name, display_name=t.display_name, description=t.description)
+            for t in BUILTIN_TOOLS
+            if t.implemented
+        ],
     )
 
 

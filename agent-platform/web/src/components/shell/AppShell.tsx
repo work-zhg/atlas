@@ -18,9 +18,11 @@ import { useGwMe } from "@/api/mcp-gateway";
 import { useMgMe } from "@/api/model-gateway";
 import { useSkMe } from "@/api/skill-app";
 import { Icon } from "@/components/Icon";
-import { ThreadHistory } from "@/features/chat/ThreadHistory";
+import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
 import { useMe } from "@/lib/session";
+
+import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
 
 import { isEditorPath, PLATFORMS, platformHome, platformOf, visibleItems, type Access } from "./nav";
 import styles from "./shell.module.css";
@@ -41,6 +43,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   const access: Access = { me, sk, gw, mg };
 
   const [collapsed, setCollapsed] = useState(false);
+  // 全局快捷键（产品走查 2026-12-17 #17）：⌘/Ctrl + K 搜对话，⌘/Ctrl + Shift + O 新对话
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        // 搜索框在智能平台的侧栏里：不在那儿就先回首页，收起了就展开
+        if (platformOf(pathname) !== "ai" || isEditorPath(pathname)) router.push("/");
+        setCollapsed(false);
+        openThreadSearch();
+      } else if (key === "o" && e.shiftKey) {
+        e.preventDefault();
+        router.push("/");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router, pathname]);
+
   const [editorExpand, setEditorExpand] = useState(false);
   useEffect(() => setCollapsed(localStorage.getItem(MIN_KEY) === "1"), []);
   const inEditor = isEditorPath(pathname);
@@ -53,6 +75,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const current = platformOf(pathname);
   const platforms = PLATFORMS.filter((p) => p.visible(access));
+  const primary = platforms.filter((p) => !p.primary || p.primary(access) || p.id === current);
+  const more = platforms.filter((p) => !primary.includes(p));
   const platform = PLATFORMS.find((p) => p.id === current)!;
   const items = visibleItems(platform, access);
 
@@ -77,7 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className={styles.logo}>A</span>Atlas
         </Link>
         <nav className={styles.platforms} aria-label="平台">
-          {platforms.map((p) => (
+          {primary.map((p) => (
             <Link
               key={p.id}
               href={platformHome(p, access)}
@@ -88,8 +112,26 @@ export function AppShell({ children }: { children: ReactNode }) {
               {p.label}
             </Link>
           ))}
+          {more.length > 0 && (
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: more.map((p) => ({ key: p.id, icon: <Icon name={p.icon} size={14} />, label: p.label })),
+                onClick: ({ key }) => {
+                  const p = more.find((x) => x.id === key);
+                  if (p) router.push(platformHome(p, access));
+                },
+              }}
+            >
+              <button type="button" className={styles.platform} style={{ border: 0, background: "none", cursor: "pointer" }}>
+                更多
+                <Icon name="down" size={13} />
+              </button>
+            </Dropdown>
+          )}
         </nav>
         <div className={styles.topRight}>
+          <AppSwitcher current="atlas" className={styles.iconBtn} />
           <Dropdown
             trigger={["click"]}
             placement="bottomRight"
@@ -108,10 +150,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ),
                 },
                 { type: "divider" },
-                { key: "me", icon: <Icon name="user" size={14} />, label: "个性化" },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
+                { key: "me", icon: <Icon name="spark" size={14} />, label: "个性化" },
                 { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
               ],
               onClick: ({ key }) => {
+                if (key === "profile") window.location.assign(ucProfileUrl());
                 if (key === "me") router.push("/me");
                 if (key === "logout") void logout();
               },
@@ -125,10 +169,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <div className={styles.body}>
+        {/* 只有一个菜单项的平台（知识库）不要侧栏：一项菜单不用选 */}
+        {(items.length > 1 || current === "ai" || current === "cred") && (
         <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${platform.label}菜单`}>
           <div className={styles.siderTop}>
             {current === "ai" && (
-              <Link href="/" className={styles.newChat} title="新对话">
+              <Link href="/" className={styles.newChat} title="新对话（⌘/Ctrl + Shift + O）">
                 <Icon name="plus" size={16} />
                 <span className={styles.label}>新对话</span>
               </Link>
@@ -156,6 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </aside>
+        )}
         <main className={styles.main}>{children}</main>
       </div>
     </div>

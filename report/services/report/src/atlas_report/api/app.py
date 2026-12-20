@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
 from atlas_opsapi import OpsGuard, OpsRoutes
 from atlas_redis import RedisClient
@@ -52,6 +53,9 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await rp.config.register()
+        # settings.py 的 param 字段：读库里的值，之后跟着运营中心的修改刷新
+        live = LiveParams(settings, rp.config)
+        await live.start()
         if settings.schema_check_every_s > 0:
             rp.jobs.register(
                 rp.schema_job(), scope="instance", every=settings.schema_check_every_s, jitter=60
@@ -60,6 +64,7 @@ def create_app(
         try:
             yield
         finally:
+            await live.stop()
             await rp.aclose()
 
     app = FastAPI(title="Atlas Report", version="0.1.0", lifespan=lifespan)

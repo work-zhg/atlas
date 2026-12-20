@@ -14,6 +14,7 @@ dependencies = [
   "atlas-jsonrpc",
   # 沙箱令牌交 KMS 加解密（atlas_agent/kms.py）
   "atlas-kmsclient",
+  "atlas-netguard",
   "atlas-opsapi",
   # 统一 Redis 客户端中间件（三池舱壁隔离、拦截链、单连接 PubSub、事件流与脚本注册）
   "atlas-redis",

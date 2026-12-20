@@ -54,6 +54,8 @@ class Instruction(TenantOwned, Keys, Stamped, Base):
     #: 人发的、交还的；系统指令为空
     author: Mapped[UUID | None] = mapped_column(UUIDType)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 人写的那句话：revise 的退回意见（页面上只给人看它，不看拼好的整段 text）
+    note: Mapped[str | None] = mapped_column(Text)
     #: queued / sent / cancelled
     status: Mapped[str] = mapped_column(String(10), default="queued", nullable=False)
     atlas_run_id: Mapped[str | None] = mapped_column(String(64))

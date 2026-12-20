@@ -26,7 +26,7 @@ from uuid import UUID
 from atlas_redis import AtomicQuota, RedisClient, ScriptRegistry
 from atlas_tenancy import TenantScope
 
-from ..shared.kernel import ErrorCategory, GatewayError, ModelKind, key_digest
+from ..shared.kernel import ErrorCategory, GatewayError, Interface, key_digest
 from .config import ConfigSnapshot, KeyEntry, ModelEntry
 from .market_limit import Lease, MarketLimiter
 
@@ -34,7 +34,6 @@ __all__ = ["Admission", "Grant", "QuotaGuard", "SpendLoader", "key_digest"]
 
 logger = logging.getLogger(__name__)
 
-_KIND_TEXT = {ModelKind.CHAT: "对话", ModelKind.EMBEDDING: "向量", ModelKind.RERANK: "重排"}
 _SPEND_TTL_S = 40 * 86400
 
 SpendLoader = Callable[[UUID, UUID, datetime], Awaitable[Decimal]]
@@ -268,7 +267,7 @@ class Admission:
         self,
         secret: str | None,
         model: str,
-        kind: ModelKind,
+        interface: Interface,
         *,
         consume_rpm: bool = True,
     ) -> Grant:
@@ -286,10 +285,10 @@ class Admission:
             raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, f"模型 {model} 不存在")
         if not entry.enabled:
             raise GatewayError(ErrorCategory.MODEL_FORBIDDEN, f"模型 {model} 已停用")
-        if entry.kind is not kind:
+        if not entry.caps.serves(interface):
             raise GatewayError(
                 ErrorCategory.BEYOND_CAPABILITY,
-                f"{model} 是{_KIND_TEXT[entry.kind]}模型，不能用来做{_KIND_TEXT[kind]}",
+                f"{model} 没有登记{interface.label}接口，不能用来做{interface.label}",
             )
         await self.quota.check_budget(key)
         grant = Grant(key, entry)

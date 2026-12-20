@@ -1,0 +1,19 @@
+{
+  "run.max_concurrent": 256,
+  "sse.max_connections": 600,
+  "sandbox.enabled": true,
+  "sandbox.cpu_request": "100m",
+  "cli.cpu_request": "100m",
+  "sandbox.server_url": "http://opensandbox-sbx.opensandbox-system.svc.cluster.local",
+  "cli.server_url": "http://opensandbox-cli.opensandbox-system.svc.cluster.local",
+  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8030",
+  "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+  "model.platform_url": "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090",
+  "model.gateway_url": "http://atlas-llmgateway.atlas-system.svc.cluster.local:8091/universal",
+  "skill.base_url": "http://atlas-skill.atlas-system.svc.cluster.local:8020",
+  "knowledge.base_url": "http://atlas-knowledge.atlas-system.svc.cluster.local:8050",
+  "memory.base_url": "http://atlas-memory.atlas-system.svc.cluster.local:8060",
+  "mcp.gateway_url": "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070",
+  "coderepo.url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8120",
+  "device.gateway_url": "http://atlas-devicegw.atlas-system.svc.cluster.local:8095"
+}

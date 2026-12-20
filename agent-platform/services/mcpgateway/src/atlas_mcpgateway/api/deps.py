@@ -86,7 +86,7 @@ def get_keys(session: SessionDep, authz: AuthzDep, request: Request) -> ApiKeys:
 
 
 def get_policy(settings: SettingsDep) -> ClientTypePolicy:
-    return ClientTypePolicy(settings.client_types)
+    return ClientTypePolicy(settings.client_type_apps())
 
 
 KeysDep = Annotated[ApiKeys, Depends(get_keys)]

@@ -24,6 +24,7 @@ from ..access import LEVEL_RANK, Action
 from ..coord import coordinator
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
+from ..params import MB, UPLOAD_MAX_MB, teamflow_config
 from .deps import AccessDep, PeopleDep, PrincipalDep, ServicesDep, build_services
 from .views import (
     event_out,
@@ -39,8 +40,6 @@ from .views import (
 __all__ = ["router"]
 
 router = APIRouter(prefix="/api/v1", tags=["flow"])
-
-UPLOAD_MAX = 50 * 1024 * 1024
 
 
 # ───────────────────────────── 我、选人
@@ -444,6 +443,8 @@ async def space_list(
     return {
         "dir": got["dir"],
         "truncated": got["truncated"],
+        #: 上传的单个文件上限（系统参数 space.upload_max_mb）：页面上提示用
+        "upload_max_bytes": await teamflow_config().get(UPLOAD_MAX_MB) * MB,
         "entries": [
             {
                 "path": x.path,
@@ -485,8 +486,9 @@ async def space_upload(
 ) -> dict[str, Any]:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_RUN)
     data = await request.body()
-    if len(data) > UPLOAD_MAX:
-        raise Invalid("FILE_TOO_LARGE", f"单个文件不能超过 {UPLOAD_MAX // 1024 // 1024} MB")
+    limit_mb = await teamflow_config().get(UPLOAD_MAX_MB)
+    if len(data) > limit_mb * MB:
+        raise Invalid("FILE_TOO_LARGE", f"单个文件不能超过 {limit_mb} MB")
     got = await svc.spaces.upload(proc.space_uuid, path, data)
     await svc.process.record(
         proc.uuid, "space.uploaded", actor=p.uid, path=got.get("path") or path, size=len(data)

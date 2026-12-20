@@ -39,6 +39,17 @@ _TABLES = (
 SECRET_KEY = "x3Gq2b6P0W9cJmUoq6a7mMb7aT1x0sQhYc8yFv0J3nE="
 #: 进程内的 KMS：材料全程共用（造数和服务解得开同一份密文），明文缓存每个 KmsClient 一份
 LOCAL_KMS = LocalKms()
+#: 测试用的系统参数（settings.py 的 param 字段不读环境变量）：建好设置后直接写上
+TEST_PARAMS: dict[str, Any] = {
+    "uc_base_url": "http://uc.invalid",
+    # 测试里每次都看最新的：授权改了立刻算
+    "perm_cache_ttl_s": 0.0,
+    "account_check_interval_s": 0.0,
+    "key_refresh_interval_s": 0.0,
+    # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
+    "kms_url": "http://kms.invalid",
+    "kms_rewrap_interval_s": 0.0,
+}
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -47,20 +58,14 @@ def _environment() -> Iterator[None]:
 
     overrides = {
         "ATLAS_MODELGW_DATABASE_URL": TEST_URL,
-        "ATLAS_MODELGW_UC_BASE_URL": "http://uc.invalid",
-        # 测试里每次都看最新的：授权改了立刻算
-        "ATLAS_MODELGW_PERM_CACHE_TTL_S": "0",
-        "ATLAS_MODELGW_ACCOUNT_CHECK_INTERVAL_S": "0",
-        "ATLAS_MODELGW_KEY_REFRESH_INTERVAL_S": "0",
         "ATLAS_MODELGW_SECRET_KEYS": SECRET_KEY,
         "ATLAS_MODELGW_REDIS_URL": "",
-        # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
-        "ATLAS_MODELGW_KMS_URL": "http://kms.invalid",
-        "ATLAS_MODELGW_KMS_REWRAP_INTERVAL_S": "0",
     }
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
     get_settings.cache_clear()
+    for name, value in TEST_PARAMS.items():
+        setattr(get_settings(), name, value)
 
     async def _ensure() -> None:
         engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
@@ -93,6 +98,8 @@ async def _clean_tables() -> AsyncIterator[None]:
 
     async with get_sessionmaker()() as session:
         await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
+        # 参数写法：内置的是迁移写进去的，留着；测试新建的删掉
+        await session.execute(text("DELETE FROM gw_param_style WHERE NOT builtin"))
         await session.commit()
     yield
     # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建

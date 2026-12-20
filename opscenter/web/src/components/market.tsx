@@ -11,10 +11,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, InputNumber, Modal, Space, Table, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
+import { INTERFACE_LABEL } from "@atlas/model-params-ui";
+
 import { ErrorBox, OBSERVER_TIP, errorText } from "@/components/common";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import type { MarketLimit, MarketModel, MarketStatus } from "@/lib/types";
+import type { MarketCaps, MarketLimit, MarketModel, MarketStatus } from "@/lib/types";
 
 export const ADOPTION_SOURCE: Record<string, string> = {
   OPEN_DEFAULT: "开通时自动添加",
@@ -23,7 +25,10 @@ export const ADOPTION_SOURCE: Record<string, string> = {
   MIGRATED: "由企业自己登记的转来",
 };
 
-export const KIND_TEXT: Record<string, string> = { chat: "对话", embedding: "向量", rerank: "重排" };
+/** 模型支持的接口（中文） */
+export function interfacesText(caps: Pick<MarketCaps, "interfaces">): string {
+  return caps.interfaces.map((i) => INTERFACE_LABEL[i] ?? i).join("、");
+}
 
 export function limitText(l: MarketLimit): string {
   const parts = [l.rpm ? `每分钟 ${l.rpm} 次` : "", l.concurrency ? `同时 ${l.concurrency} 个` : ""].filter(Boolean);

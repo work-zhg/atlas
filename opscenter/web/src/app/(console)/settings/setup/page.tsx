@@ -122,17 +122,9 @@ interface TemplateOut {
   template: Template;
   customized: boolean;
   builtin: Template;
+  /** 能勾的内置工具：Atlas 的工具注册表给，叫法和 Atlas 编辑器一样 */
+  tools: { name: string; display_name: string; description: string }[];
 }
-
-const TOOLS = [
-  { value: "write_todos", label: "计划（待办清单）" },
-  { value: "ask_user_question", label: "向用户提问" },
-  { value: "filesystem", label: "文件" },
-  { value: "bash", label: "Shell" },
-  { value: "memory", label: "记忆" },
-  { value: "chart", label: "图表" },
-  { value: "task", label: "子智能体" },
-];
 
 const APPROVAL = [
   { value: "auto", label: "自动（危险操作才问）" },
@@ -204,7 +196,7 @@ function GeneralAgentCard({ system }: { system: string }) {
           <Input.TextArea autoSize={{ minRows: 5, maxRows: 16 }} />
         </Form.Item>
         <Form.Item name="tool_names" label="工具">
-          <Checkbox.Group options={TOOLS} />
+          <Checkbox.Group options={(q.data?.tools ?? []).map((t) => ({ value: t.name, label: t.display_name, title: t.description }))} />
         </Form.Item>
         <Form.Item
           name="skills"
@@ -441,8 +433,9 @@ function McpServicesCard({ system }: { system: string }) {
     let svc: McpService;
     try {
       svc = JSON.parse(editing.text) as McpService;
-    } catch {
-      message.error("不是合法的 JSON");
+    } catch (e) {
+      // 带上解析器给的位置（第几个字符），不只说「不合法」
+      message.error(`不是合法的 JSON：${(e as Error).message}`);
       return;
     }
     const next = editing.index < 0 ? [...services, svc] : services.map((s, i) => (i === editing.index ? svc : s));

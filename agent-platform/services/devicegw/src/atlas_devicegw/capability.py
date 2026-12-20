@@ -22,6 +22,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .settings import GatewaySettings
 from .store import BindingStore
 
 __all__ = ["CapabilityProxy", "HeaderPolicy", "SessionRegistry", "token_hash"]
@@ -36,12 +37,14 @@ def token_hash(token: str) -> str:
 
 
 class SessionRegistry:
-    def __init__(self, store: BindingStore, public_url: str) -> None:
+    """★ 对外地址用的时候才从 settings 读（系统参数）：改了以后，下一轮登记换成新地址。"""
+
+    def __init__(self, store: BindingStore, settings: GatewaySettings) -> None:
         self._store = store
-        self._public = public_url.rstrip("/")
+        self._settings = settings
 
     def endpoint(self, upstream_id: str) -> str:
-        return f"{self._public}/u/{upstream_id}"
+        return f"{self._settings.public_url.rstrip('/')}/u/{upstream_id}"
 
     async def register(
         self,

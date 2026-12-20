@@ -16,6 +16,7 @@ from uuid import UUID
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.contracts.spec import resolve_summarizer_model
+from atlas_engine.runtime.tool_registry import uses_workspace
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,6 +131,7 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
         created_at=agent.created_at,
         updated_at=agent.updated_at,
         has_draft=agent.draft_spec is not None,
+        uses_workspace=(spec.get("kind") == "cli") or uses_workspace(str(t) for t in tools),
     )
 
 

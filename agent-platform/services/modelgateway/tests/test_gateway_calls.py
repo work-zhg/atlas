@@ -391,6 +391,108 @@ async def test_universal_to_openai_upstream_stream(gw, upstream: FakeUpstream) -
     assert rec.attempts[0]["path"] == "convert:openai"
 
 
+# ── 登记的参数、线路的写法 ──────────────────────────────────────────────
+
+
+def _openai_answer(text: str = "好") -> Any:
+    return lambda _: httpx.Response(
+        200,
+        json={
+            "id": "c",
+            "model": "up",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": text}}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+        },
+    )
+
+
+async def test_params_follow_registration_and_route_style(gw, upstream: FakeUpstream) -> None:
+    """Atlas 那样在请求体里按 key-value 传 params：登记了的按线路的写法写成厂商字段，
+    没登记的去掉；调用记录里有收到的、发出的和原因。"""
+    client, runtime = gw
+    caps = {
+        "interfaces": ["chat"],
+        "tools": True,
+        "params": [
+            {"key": "thinking", "choices": ["adaptive", "budget", "off"], "default": "budget"},
+            {"key": "thinking_budget", "default": 8000},
+            {"key": "temperature"},
+            {"key": "enable_search", "custom": True, "type": "bool", "field": "enable_search"},
+        ],
+    }
+    s = await seed(
+        TENANT_A,
+        routes=[
+            RouteSpec(
+                "q.test",
+                provider="dashscope",
+                fmt="openai",
+                upstream_model="qwen3-max",
+                param_style="qwen",
+            )
+        ],
+        caps=caps,
+    )
+    upstream.on("q.test", _openai_answer())
+    body = _msg(
+        params={"thinking": "off", "temperature": 0.3, "enable_search": True, "effort": "max"}
+    )
+    r = await client.post("/universal/v1/messages", headers={"x-api-key": s.secret}, json=body)
+    assert r.status_code == 200, r.text
+    sent = upstream.hits("q.test")[0].body
+    assert sent["enable_thinking"] is False and sent["temperature"] == 0.3
+    assert sent["enable_search"] is True
+    assert "params" not in sent and "reasoning_effort" not in sent and "thinking" not in sent
+    [rec] = await _records(runtime)
+    assert rec.notes["params_in"]["effort"] == "max"
+    assert rec.notes["params_out"] == {
+        "enable_thinking": False,
+        "temperature": 0.3,
+        "enable_search": True,
+    }
+    assert any("effort" in n for n in rec.notes["params"])
+
+    # 调用方什么都没说：网关补登记的默认值（思考按 8000 的额度）
+    upstream.on("q.test", _openai_answer())
+    r = await client.post(
+        "/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg(max_tokens=20_000)
+    )
+    assert r.status_code == 200, r.text
+    sent = upstream.hits("q.test")[1].body
+    assert (sent["enable_thinking"], sent["thinking_budget"]) == (True, 8000)
+    # 最大输出放不下思考额度：思考不传，记一笔
+    upstream.on("q.test", _openai_answer())
+    r = await client.post("/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
+    assert "enable_thinking" not in upstream.hits("q.test")[2].body
+
+
+async def test_standard_fields_from_external_clients_are_read_as_params(
+    gw, upstream: FakeUpstream
+) -> None:
+    """Claude Code 这类外部客户端只发标准字段：读成同样的通用参数，按登记过滤。"""
+    client, _ = gw
+    s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+    upstream.on("a.test", anthropic_json())
+    r = await client.post(
+        "/v1/messages",
+        headers={"x-api-key": s.secret},
+        json=_msg(thinking={"type": "disabled"}, output_config={"effort": "max"}, temperature=0.5),
+    )
+    assert r.status_code == 200, r.text
+    sent = upstream.hits("a.test")[0].body
+    assert sent["thinking"] == {"type": "disabled"}
+    assert sent["output_config"] == {"effort": "high"}  # 关思考时力度最高 high
+    assert "temperature" not in sent
+
+
+async def test_unregistered_interface_is_rejected(gw, upstream: FakeUpstream) -> None:
+    client, _ = gw
+    s = await seed(TENANT_A, routes=[RouteSpec("a.test")], kind="embedding")
+    r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
+    assert r.status_code == 400 and "对话接口" in r.text
+    assert not upstream.hits("a.test")
+
+
 # ── 保活、模型清单、数 token ────────────────────────────────────────────
 
 

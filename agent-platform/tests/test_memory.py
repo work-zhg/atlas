@@ -491,7 +491,7 @@ class FakeModel:
     def __call__(self, spec: Any, *, base_url: str, api_key: str, headers: Any = None) -> FakeModel:
         return self
 
-    async def ainvoke(self, messages: list[Any]) -> Any:
+    async def ainvoke(self, messages: list[Any], config: Any = None) -> Any:
         # engine 的 complete() 交来的是一条用户消息（框架的消息对象）
         self.prompts.append(messages[-1].content)
         reply = self.replies.pop(0)

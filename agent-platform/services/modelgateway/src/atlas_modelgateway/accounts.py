@@ -36,18 +36,16 @@ from .shared.kernel import (
     AccountRef,
     Egress,
     Format,
-    ModelKind,
+    Interface,
+    ModelCaps,
     PlainSecret,
     SecretUnavailable,
 )
-from .shared.presets import PresetRules
 from .shared.upstream import AddressGuard, UpstreamClient, UpstreamError
 
 __all__ = ["AccountInput", "AccountService", "AccountStatus", "ProbeResult", "account_fields"]
 
 logger = logging.getLogger(__name__)
-
-_PRESETS = PresetRules()
 
 
 @dataclass(frozen=True)
@@ -281,13 +279,15 @@ class AccountService:
 
     # ── 测试连接、余额、恢复 ────────────────────────────────────────────
 
-    async def _configured_target(self, account_uuid: UUID) -> tuple[str | None, ModelKind | None]:
-        """优先用本账号已挂线路与模型类型来探测（兼容不支持 list_models 或纯向量/重排账号）。"""
+    async def _configured_target(self, account_uuid: UUID) -> tuple[str | None, Interface | None]:
+        """优先用本账号已挂的线路和模型登记的接口来探测。
+
+        兼容不支持 list_models 的供应商、只有向量 / 重排模型的账号。"""
         if account_uuid == UUID(int=0):
             return None, None
         row = (
             await self.session.execute(
-                select(GwRoute.upstream_model, GwModel.kind)
+                select(GwRoute.upstream_model, GwModel.caps)
                 .join(GwModel, GwModel.uuid == GwRoute.model_uuid)
                 .where(GwRoute.account_uuid == account_uuid)
                 .order_by(GwRoute.priority, GwRoute.created_at)
@@ -296,7 +296,7 @@ class AccountService:
         ).first()
         if row is None:
             return None, None
-        return str(row[0]), ModelKind(str(row[1]))
+        return str(row[0]), probe_interface(ModelCaps.from_json(row[1]))
 
     async def probe(
         self,
@@ -304,9 +304,9 @@ class AccountService:
         client: UpstreamClient,
         *,
         upstream_model: str | None = None,
-        model_kind: ModelKind | None = None,
+        interface: Interface | None = None,
     ) -> ProbeResult:
-        """取密钥 → 连通 → 拉模型列表（验证密钥）→ 按模型类型发最小探测请求 → 余额（能查的话）。"""
+        """取密钥 → 连通 → 拉模型列表（验证密钥）→ 按登记的接口发最小探测请求 → 余额。"""
         try:
             ref = replace(ref, secret=PlainSecret(await ref.secret.reveal()))
         except SecretUnavailable as exc:
@@ -323,16 +323,14 @@ class AccountService:
             result.ok = False
             result.steps.append(ProbeStep("拉模型列表", False, _brief(exc)))
 
-        cfg_model, cfg_kind = (
+        cfg_model, cfg_interface = (
             await self._configured_target(ref.uuid) if not upstream_model else (None, None)
         )
         model = upstream_model or cfg_model or (result.upstream_models or [None])[0]
-        kind = model_kind or cfg_kind
         if model:
-            if kind is None:
-                preset = _PRESETS.caps_for(ref.provider, model)
-                kind = preset.kind if preset is not None else ModelKind.CHAT
-            step = await self._probe_call(ref, client, model, kind)
+            step = await self._probe_call(
+                ref, client, model, interface or cfg_interface or Interface.CHAT
+            )
             result.steps.append(step)
             result.ok = result.ok and step.ok
         try:
@@ -356,14 +354,14 @@ class AccountService:
         return result
 
     async def _probe_call(
-        self, ref: AccountRef, client: UpstreamClient, model: str, kind: ModelKind
+        self, ref: AccountRef, client: UpstreamClient, model: str, interface: Interface
     ) -> ProbeStep:
         dialect = self.catalog.dialect(ref.provider)
-        if kind in (ModelKind.EMBEDDING, ModelKind.RERANK):
+        if interface in (Interface.EMBEDDING, Interface.RERANK):
             if not ref.endpoints.get(Format.OPENAI):
                 return ProbeStep(f"探测 {model}", False, "向量与重排需要登记 OpenAI 格式地址")
             fmt = Format.OPENAI
-            if kind is ModelKind.EMBEDDING:
+            if interface is Interface.EMBEDDING:
                 step_name = f"用 {model} 探测向量接口"
                 op, body = Op.EMBEDDINGS, {"model": model, "input": "hi"}
             else:
@@ -426,6 +424,14 @@ class AccountService:
             row.balance, row.balance_at = result.balance, row.checked_at
         if result.ok:
             await self.health.clear(row.uuid)
+
+
+def probe_interface(caps: ModelCaps) -> Interface:
+    """测试连接按哪个接口探：登记了对话就探对话，否则向量、重排。"""
+    for interface in (Interface.CHAT, Interface.EMBEDDING, Interface.RERANK):
+        if caps.serves(interface):
+            return interface
+    return Interface.CHAT
 
 
 def _brief(exc: Exception) -> str:

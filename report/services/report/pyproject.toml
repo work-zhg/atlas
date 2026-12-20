@@ -26,6 +26,7 @@ dependencies = [
   "atlas-jobs",
   # 分析库的密码只以 KMS 密文存库
   "atlas-kmsclient",
+  "atlas-netguard",
   # 取数结果缓存、查询合并、每个分析库的同时查询槽位
   "atlas-redis",
 ]

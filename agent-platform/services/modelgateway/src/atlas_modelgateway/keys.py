@@ -38,7 +38,7 @@ from .errors import Forbidden, Invalid, NotFound
 from .kms import ModelSecrets
 from .perms import SubjectsCache
 from .registry import ModelRegistry
-from .shared.kernel import key_digest
+from .shared.kernel import Interface, ModelCaps, key_digest
 
 __all__ = ["KeyLimits", "KeyService", "mask"]
 
@@ -283,7 +283,9 @@ class KeyService:
             key.models = sorted(
                 n
                 for n, m in models.items()
-                if m.visibility == "public" and m.enabled and m.kind == "chat"
+                if m.visibility == "public"
+                and m.enabled
+                and ModelCaps.from_json(m.caps).serves(Interface.CHAT)
             )
             if key.models:
                 key.status = "active"

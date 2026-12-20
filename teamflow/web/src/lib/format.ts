@@ -1,11 +1,19 @@
 import type { Level, MarketTemplate, NodeStatus, ProcessStatus, Rule } from "./types";
 
-export const LEVEL: Record<Level, { label: string; color: string }> = {
-  OWNER: { label: "团队管理员", color: "purple" },
-  WRITE: { label: "读写", color: "blue" },
-  READ: { label: "只读", color: "default" },
-  NONE: { label: "无", color: "default" },
+export const LEVEL: Record<Level, { label: string; color: string; hint: string }> = {
+  OWNER: { label: "团队管理员", color: "purple", hint: "另外能配置团队、流程模板、项目" },
+  WRITE: { label: "读写", color: "blue", hint: "发起流程、在项目里担任角色" },
+  READ: { label: "只读", color: "default", hint: "只能看" },
+  NONE: { label: "无", color: "default", hint: "" },
 };
+
+/** 权限下拉的选项：名字下面一行说能做什么（不在表格下面另写一行说明） */
+export const levelOptions = (levels: Level[]) =>
+  levels.map((l) => ({
+    value: l,
+    label: LEVEL[l].label,
+    desc: LEVEL[l].hint,
+  }));
 
 const RANK: Record<Level, number> = { NONE: 0, READ: 1, WRITE: 2, OWNER: 3 };
 export const atLeast = (lv: Level | null | undefined, min: Level) => RANK[lv ?? "NONE"] >= RANK[min];
@@ -58,6 +66,16 @@ export function ago(iso: string | null | undefined): string {
   if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
   if (s < 86400 * 2) return "昨天";
   return dt(iso);
+}
+
+/** 一列里统一用相对时间（「2 小时前」「3 天前」「2 个月前」），完整时间放悬停提示（dt） */
+export function since(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 86400 * 2) return ago(iso);
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`;
+  if (s < 86400 * 365) return `${Math.floor(s / (86400 * 30))} 个月前`;
+  return `${Math.floor(s / (86400 * 365))} 年前`;
 }
 
 export function size(bytes: number | null | undefined): string {

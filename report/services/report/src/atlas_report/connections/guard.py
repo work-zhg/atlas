@@ -1,8 +1,11 @@
 """AddressGuard：分析库的地址不能是平台自己的网络（c4-model/report/code-connections.html）。
 
-把主机名解析成 IP，任何一个落在拒绝的网段里（系统参数 conn.denied_networks：集群 Pod / Service、
-节点、本机、169.254 和云平台内部地址）就拒绝；通过的 IP 交给连接直接用，防止检查完又解析到别处
-（DNS 重绑定）。测试连接和每次建新连接都查。
+规则和解析在 atlas_netguard（只拒名单）。拒绝的网段 = 部署注入的平台网段
+（settings.platform_networks：集群 Pod / Service 网段、节点地址，一律拒绝）+ 系统参数
+conn.denied_networks（默认本机、链路本地）；系统参数 conn.allowed_networks 里的是例外。
+
+把主机名解析成 IP，任何一个落在拒绝的网段里就拒绝；通过的 IP 交给连接直接用，防止检查完又解析到
+别处（DNS 重绑定）。测试连接和每次建新连接都查。
 
 ★ 拒绝的是平台自己的网段，不是所有内网：企业的库常在专线或内网后面。服务的网络策略只放行集群外地址，
   是第二道。
@@ -11,9 +14,11 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import socket
 from collections.abc import Awaitable, Callable, Sequence
+
+from atlas_netguard import AddressBlocked, AddressPolicy, AddressUnresolvable
+from atlas_netguard import AddressGuard as _NetGuard
 
 __all__ = ["AddressGuard", "UnresolvableAddress", "UnsafeAddress"]
 
@@ -40,36 +45,25 @@ async def _system_resolver(host: str) -> list[str]:
 
 
 class AddressGuard:
-    def __init__(self, resolver: Resolver | None = None) -> None:
-        self._resolve = resolver or _system_resolver
+    def __init__(
+        self, resolver: Resolver | None = None, *, platform_networks: Sequence[str] = ()
+    ) -> None:
+        resolve = resolver or _system_resolver
 
-    async def pinned(self, host: str, denied: Sequence[str]) -> str:
+        async def by_host(host: str, port: int | None) -> list[str]:
+            return await resolve(host)
+
+        self._resolve = by_host
+        self._platform = tuple(platform_networks)
+
+    async def pinned(self, host: str, denied: Sequence[str], allowed: Sequence[str] = ()) -> str:
         """检查过的 IP（IPv4 优先）。任何一个解析结果落在拒绝的网段里都不行。"""
-        networks = [ipaddress.ip_network(n, strict=False) for n in denied]
-        host = host.strip().strip("[]")
+        policy = AddressPolicy.of(
+            public_only=False, denied=[*self._platform, *denied], allowed=allowed
+        )
         try:
-            ips = [ipaddress.ip_address(host)]
-        except ValueError:
-            try:
-                raw = await self._resolve(host)
-            except OSError as exc:
-                raise UnresolvableAddress(host) from exc
-            ips = []
-            for r in raw:
-                try:
-                    ips.append(ipaddress.ip_address(r.split("%")[0]))
-                except ValueError:
-                    continue
-        if not ips:
-            raise UnresolvableAddress(host)
-        for ip in ips:
-            mapped = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) else None
-            for candidate in (ip, mapped):
-                if candidate is None:
-                    continue
-                if candidate.is_unspecified or candidate.is_multicast:
-                    raise UnsafeAddress(host, str(ip))
-                if any(candidate.version == n.version and candidate in n for n in networks):
-                    raise UnsafeAddress(host, str(ip))
-        ipv4 = [ip for ip in ips if ip.version == 4]
-        return str((ipv4 or ips)[0])
+            return str(await _NetGuard(policy, resolver=self._resolve).pinned(host))
+        except AddressBlocked as exc:
+            raise UnsafeAddress(exc.host, ", ".join(exc.ips) or exc.host) from exc
+        except AddressUnresolvable as exc:
+            raise UnresolvableAddress(exc.host) from exc

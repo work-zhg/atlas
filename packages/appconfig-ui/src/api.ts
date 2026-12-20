@@ -25,6 +25,8 @@ export interface ConfigOut {
   value: ConfigValue | null;
   effective: ConfigValue;
   overridden: boolean;
+  /** 进程启动时就用掉的参数：改了要重启才生效（老版本的服务没有这个字段） */
+  restart?: boolean;
   version: number;
   updated_by: string;
   updated_at: string;

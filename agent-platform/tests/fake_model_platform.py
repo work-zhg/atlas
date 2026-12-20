@@ -29,11 +29,25 @@ MODELS = (
 KEY = "sk-test"
 
 
+#: 替身给每个模型登记的参数：全部通用参数（智能体配置的参数都带得过去，网关那一侧的过滤不在这里测）
+PARAMS = [
+    {"key": "thinking", "type": "enum", "label": "思考", "choices": ["adaptive", "budget", "off"]},
+    {"key": "thinking_budget", "type": "int", "label": "思考额度"},
+    {"key": "effort", "type": "enum", "label": "思考力度"},
+    {"key": "temperature", "type": "float", "label": "温度"},
+    {"key": "top_p", "type": "float", "label": "top_p"},
+    {"key": "top_k", "type": "int", "label": "top_k"},
+    {"key": "thinking_display", "type": "enum", "label": "思考正文"},
+]
+
+
 class FakeModelPlatform:
     """平台的内部接口（/internal/*）：客户端 Key 一律可用、分配了全部模型。"""
 
     def __init__(self) -> None:
-        self.catalog = [{"name": m, "display_name": m, "provider": "test"} for m in MODELS]
+        self.catalog = [
+            {"name": m, "display_name": m, "provider": "test", "params": PARAMS} for m in MODELS
+        ]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/internal/models":

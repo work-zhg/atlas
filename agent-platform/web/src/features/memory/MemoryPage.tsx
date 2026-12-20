@@ -14,6 +14,7 @@ import {
   Alert,
   App as AntdApp,
   Button,
+  Dropdown,
   Empty,
   Input,
   Popconfirm,
@@ -456,48 +457,60 @@ function EntriesPanel({
               ? []
               : [{ title: "主题", width: 130, render: (_: unknown, e: MemoryEntry) => e.topic ?? "—" }]),
             {
+              // 来源和出处合成一列：内容列宽一点，一条记忆不用折成五六行（产品走查 2026-12-17 #14）
               title: "来源",
-              width: 110,
-              render: (_, e) => <Tag color={SOURCE_COLOR[e.source]}>{SOURCE_LABEL[e.source] ?? e.source}</Tag>,
-            },
-            {
-              title: "出处",
-              width: 180,
+              width: 190,
               render: (_, e) => {
                 const id = originThread(e);
-                if (!id) return <span style={{ color: "var(--fg-3)" }}>{e.source === "user" ? "手动" : "—"}</span>;
-                const t = threads.get(id);
-                if (t === null) return <span style={{ color: "var(--fg-3)" }}>会话已删除</span>;
+                const t = id ? threads.get(id) : undefined;
                 return (
-                  <Link href={`/chat/${t?.parent_thread_id ?? id}`} style={{ fontSize: 13 }}>
-                    {t?.title || "（未命名会话）"}
-                  </Link>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+                    <Tag color={SOURCE_COLOR[e.source]}>{SOURCE_LABEL[e.source] ?? e.source}</Tag>
+                    {id &&
+                      (t === null ? (
+                        <span style={{ color: "var(--fg-3)", fontSize: 12 }}>会话已删除</span>
+                      ) : (
+                        <Link href={`/chat/${t?.parent_thread_id ?? id}`} style={{ fontSize: 12 }}>
+                          {t?.title || "（未命名会话）"}
+                        </Link>
+                      ))}
+                  </div>
                 );
               },
             },
             {
-              title: "成立于",
+              title: "记录时间",
               width: 100,
               render: (_, e) => <span style={{ color: "var(--fg-2)", fontSize: 12 }}>{localDate(e.occurred_at)}</span>,
             },
             {
               title: "",
-              width: 168,
+              width: 96,
               render: (_, e) => (
                 <Space size={0}>
-                  <Button size="small" type="text" onClick={() => onOpenEntry(e.number)}>
-                    历史
-                  </Button>
-                  {e.status === "active" ? (
-                    <>
-                      <Button size="small" type="text" onClick={() => setCorrecting(e)}>
-                        更正
-                      </Button>
-                      <Button size="small" type="text" onClick={() => setMoving([e.number])}>
-                        移动
-                      </Button>
-                    </>
-                  ) : (
+                  {/* 不常用的收进「…」，只把删除留在外面 */}
+                  <Dropdown
+                    trigger={["click"]}
+                    menu={{
+                      items: [
+                        { key: "history", label: "修订历史" },
+                        ...(e.status === "active"
+                          ? [
+                              { key: "correct", label: "更正" },
+                              { key: "move", label: "移到别的主题" },
+                            ]
+                          : []),
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === "history") onOpenEntry(e.number);
+                        if (key === "correct") setCorrecting(e);
+                        if (key === "move") setMoving([e.number]);
+                      },
+                    }}
+                  >
+                    <Button size="small" type="text" aria-label={`更多操作 #${e.number}`} icon={<Icon name="more" size={14} />} />
+                  </Dropdown>
+                  {e.status === "active" ? null : (
                     <Button
                       size="small"
                       type="text"

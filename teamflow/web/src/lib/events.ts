@@ -17,6 +17,25 @@ export interface Milestone {
   kind: EventKind;
   /** 只看评审时留下的 */
   review: boolean;
+  /** 系统跟着推进的结果（准出、完成）：接在触发它的那条人的操作后面，不单独成行 */
+  follows?: boolean;
+}
+
+/**
+ * 把系统跟着推进的结果接到前一条上：「管理员 同意准出 → 已准出 → 这一步完成」，不各占一行
+ * （TeamFlow 走查 2026-12-16 #7）。前面没有可接的（同一步骤里）就照常单独一行。
+ */
+export function foldMilestones<T extends { m: Milestone; group: string }>(rows: T[]): T[] {
+  const out: T[] = [];
+  for (const row of rows) {
+    const prev = out[out.length - 1];
+    if (row.m.follows && prev && prev.group === row.group) {
+      out[out.length - 1] = { ...prev, m: { ...prev.m, text: `${prev.m.text} → ${row.m.text}` } };
+    } else {
+      out.push(row);
+    }
+  }
+  return out;
 }
 
 const quote = (v: unknown) => (v ? `：「${String(v)}」` : "");
@@ -29,14 +48,14 @@ export function describe(
   const d = ev.data as Record<string, unknown>;
   const actor = who(ev.actor);
   const stage = STAGE[(d.stage as "admit" | "exit") ?? "exit"] ?? "";
-  const m = (text: string, kind: EventKind, review = false): Milestone => ({ text, kind, review });
+  const m = (text: string, kind: EventKind, review = false, follows = false): Milestone => ({ text, kind, review, follows });
   switch (ev.type) {
     case "process.started":
       return m(`${actor} 发起了流程`, "start");
     case "node.started": {
       const round = Number(d.round ?? 1);
       if (ev.actor && round <= 1) return m(`${actor} 开始了这一步`, "start");
-      return m(round > 1 ? `开始第 ${round} 轮` : "开始了", "start");
+      return m(round > 1 ? `开始第 ${round} 轮` : "上一步完成后自动开始", "start", false, round > 1);
     }
     case "message.sent":
       return m(`${actor} 给数字员工下了指令${quote(d.text)}`, "talk");
@@ -53,9 +72,9 @@ export function describe(
       if (d.return_to) return m(`${actor} 没让它开始，退回「${nodeName(String(d.return_to))}」重做${quote(d.comment)}`, "reject", true);
       return m(`${actor} 退回修改${quote(d.comment)}`, "reject", true);
     case "node.exited":
-      return m("已准出，等下一步接收", "pass", true);
+      return m("已准出", "pass", true, true);
     case "node.passed":
-      return m("这一步完成了", "pass", true);
+      return m("这一步完成", "pass", true, true);
     case "node.returned":
       return m(`被「${nodeName(String(d.by ?? ""))}」退回，要重做${quote(d.comment)}`, "reject", true);
     case "node.taken_over":

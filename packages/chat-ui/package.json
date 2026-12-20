@@ -16,6 +16,7 @@
     "@ant-design/plots": "^2.6.8",
     "@novnc/novnc": "^1.7.0",
     "react-markdown": "^9.0.1",
+    "rehype-highlight": "^7.0.2",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.0"
   },

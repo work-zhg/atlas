@@ -44,10 +44,10 @@ from ..market import (
     keys_to_refresh,
 )
 from ..registry import ModelRegistry
-from ..shared.kernel import ModelCaps, ModelKind, Price, ThinkingSupport
+from ..shared.kernel import ModelCaps, Price
 from .deps import KeysDep, PermsDep, SessionDep
 from .schemas import CapsIO, PriceIO, ProbeOut, ProbeStepOut, ProviderOut
-from .views import caps_io, provider_out
+from .views import caps_from_io, caps_io, provider_out
 
 __all__ = ["ops_router", "router"]
 
@@ -79,7 +79,6 @@ class MarketModelOut(BaseModel):
     id: UUID
     name: str
     display_name: str
-    kind: str
     description: str
     caps: CapsIO
     price: PriceIO
@@ -99,6 +98,8 @@ class UpstreamOut(BaseModel):
     upstream_model: str
     egress: str
     first_content_timeout_s: int | None = None
+    #: 参数写法（gw_param_style.code）
+    param_style: str = "standard"
     #: 密钥末 4 位
     secret_masked: str | None = None
     checked_at: datetime | None = None
@@ -138,7 +139,6 @@ def _model_out(m: GwMarketModel, adoption: GwMarketAdoption | None = None) -> Ma
         id=m.uuid,
         name=m.name,
         display_name=m.display_name or m.name,
-        kind=m.kind,
         description=m.description,
         caps=caps_io(ModelCaps.from_json(m.caps)),
         price=_price_io(m.price),
@@ -161,6 +161,7 @@ def _ops_out(m: GwMarketModel) -> OpsMarketModelOut:
             upstream_model=m.upstream_model,
             egress=m.egress,
             first_content_timeout_s=m.first_content_timeout_s,
+            param_style=m.param_style,
             secret_masked=f"…{m.secret_tail}" if m.secret_tail else None,
             checked_at=m.checked_at,
             check_error=m.check_error,
@@ -244,7 +245,6 @@ class MarketModelIn(BaseModel):
 
     name: str = Field(default="", max_length=128)
     display_name: str = Field(min_length=1, max_length=100)
-    kind: Literal["chat", "embedding", "rerank"] = "chat"
     description: str = Field(default="", max_length=2000)
     caps: CapsIO | None = None
     price: PriceIO = Field(default_factory=PriceIO)
@@ -255,6 +255,8 @@ class MarketModelIn(BaseModel):
     secret: str | None = None
     egress: Literal["direct", "proxy"] = "direct"
     first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
+    #: 参数写法（编码）；不填 = 供应商的默认写法
+    param_style: str = Field(default="", max_length=64)
     default_adopt: bool = False
     limit: LimitIO = Field(default_factory=LimitIO)
 
@@ -267,29 +269,16 @@ class OfferIn(BaseModel):
     tenants: list[UUID] = Field(min_length=1, max_length=1000)
 
 
-def _caps(body: CapsIO | None, kind: str) -> ModelCaps | None:
-    if body is None:
-        return None
-    return ModelCaps(
-        kind=ModelKind(kind),
-        vision=body.vision,
-        tools=body.tools,
-        thinking=ThinkingSupport(body.thinking),
-        context_window=body.context_window,
-        max_output=body.max_output,
-    )
-
-
 def _input(body: MarketModelIn) -> MarketInput:
     return MarketInput(
         display_name=body.display_name.strip(),
-        kind=ModelKind(body.kind),
         provider=body.provider,
         endpoints=body.endpoints,
         upstream_model=body.upstream_model.strip(),
         secret=body.secret,
         description=body.description,
-        caps=_caps(body.caps, body.kind),
+        caps=caps_from_io(body.caps) if body.caps is not None else None,
+        param_style=body.param_style.strip(),
         price=Price(
             body.price.input or Decimal(0),
             body.price.cache_hit or Decimal(0),

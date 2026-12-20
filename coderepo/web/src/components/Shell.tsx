@@ -10,6 +10,7 @@
  * ★ 接入实例要「全部实例」读写；实例设置的修改要这个实例的 Owner（弹窗里再置灰）。
  */
 import { useQueryClient } from "@tanstack/react-query";
+import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
 import { Dropdown, Tag } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -111,6 +112,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           ))}
         </nav>
         <div className={styles.topRight}>
+          <AppSwitcher current="coderepo" />
           <Dropdown
             trigger={["click"]}
             placement="bottomRight"
@@ -131,9 +133,11 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                   ),
                 },
                 { type: "divider" },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
                 { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录", danger: true },
               ],
               onClick: ({ key }) => {
+                if (key === "profile") window.location.assign(ucProfileUrl());
                 if (key === "logout") {
                   qc.clear();
                   void ucLogout();

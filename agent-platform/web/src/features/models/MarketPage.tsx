@@ -12,14 +12,21 @@ import { Alert, App as AntdApp, Button, Empty, Input, Modal, Radio, Segmented, S
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { type MgMarketModel, type MgVisibility, marketLimitText, useMgMarket, useMgMarketActions } from "@/api/model-gateway";
+import {
+  interfacesText,
+  type MgKind,
+  type MgMarketModel,
+  type MgVisibility,
+  marketLimitText,
+  useMgMarket,
+  useMgMarketActions,
+} from "@/api/model-gateway";
 import { Icon } from "@/components/Icon";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "@/features/catalog/catalog.module.css";
 import { MgGate } from "./ModelsPage";
 import { fmtTokens, priceText } from "./shared";
 
-const KIND: Record<MgMarketModel["kind"], string> = { chat: "对话", embedding: "向量", rerank: "重排" };
 
 export function MarketPage() {
   return <MgGate>{(me) => <Market manage={me.can_manage} />}</MgGate>;
@@ -35,7 +42,7 @@ function Market({ manage }: { manage: boolean }) {
     const needle = q.trim().toLowerCase();
     return (marketQ.data ?? []).filter(
       (m) =>
-        (kind === "all" || m.kind === kind) &&
+        (kind === "all" || m.caps.interfaces.includes(kind as MgKind)) &&
         (!needle || m.name.toLowerCase().includes(needle) || m.display_name.toLowerCase().includes(needle)),
     );
   }, [marketQ.data, q, kind]);
@@ -139,10 +146,10 @@ function CapTags({ model: m }: { model: MgMarketModel }) {
   const c = m.caps;
   return (
     <>
-      <Tag>{KIND[m.kind]}</Tag>
+      <Tag>{interfacesText(c)}</Tag>
       {c.vision && <Tag color="blue">看图</Tag>}
-      {m.kind === "chat" && c.tools && <Tag>工具</Tag>}
-      {m.kind === "chat" && c.thinking !== "none" && <Tag>思考</Tag>}
+      {c.interfaces.includes("chat") && c.tools && <Tag>工具</Tag>}
+      {c.interfaces.includes("chat") && c.thinking !== "none" && <Tag>思考</Tag>}
       {c.context_window ? <Tag>上下文 {fmtTokens(c.context_window)}</Tag> : null}
     </>
   );

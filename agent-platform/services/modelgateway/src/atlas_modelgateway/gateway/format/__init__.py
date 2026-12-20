@@ -1,7 +1,8 @@
 """格式（c4-model/modelgateway/code-gateway-format.html）：直通还是转换、读写器、连上游。
 
 每个请求涉及两种格式：调用方用的（入口格式）和选中的账号用的（上游格式）。相同就直通，只换模型名、
-按 ParamPlan 改几个参数，别的原样带过去。同一种格式下各家写法不一样的地方交给供应商方言。
+最大输出，别的原样带过去。参数（思考、力度、温度……）先从请求里去掉，转换完再按这条线路的写法、
+用上游格式写回去（ParamPlan.fragment，shared/params.py）。
 ★ 只有通用入口转换（Anthropic 格式转成账号有的 OpenAI / Google 格式）；Anthropic、OpenAI 两个入口
   只走同格式的线路，模型没有这种线路就报错。
 ★ 二进制文档（PDF 等）在通用入口只挑能承载文档的线路（Anthropic 原生或 Google inlineData）；
@@ -25,7 +26,7 @@ from ...shared.kernel import (
     FailureKind,
     Format,
     GatewayError,
-    ModelKind,
+    Interface,
     ParamPlan,
     RequestSummary,
     Route,
@@ -33,6 +34,7 @@ from ...shared.kernel import (
     UpstreamFailure,
     Usage,
 )
+from ...shared.params import deep_merge
 from ...shared.upstream import AddressGuard, UpstreamClient, UpstreamError
 from .codecs import AnthropicCodec, FormatCodec, OpenAICodec, OutContext
 from .convert import AnthropicToOpenAI, Converter, StreamTranscoder
@@ -58,10 +60,10 @@ _PASS_HEADERS = ("anthropic-beta", "anthropic-version")
 _LABEL = {Format.ANTHROPIC: "Anthropic", Format.OPENAI: "OpenAI", Format.GOOGLE: "Google"}
 
 _OPS = {
-    (Format.ANTHROPIC, ModelKind.CHAT): Op.MESSAGES,
-    (Format.OPENAI, ModelKind.CHAT): Op.CHAT,
-    (Format.OPENAI, ModelKind.EMBEDDING): Op.EMBEDDINGS,
-    (Format.OPENAI, ModelKind.RERANK): Op.RERANK,
+    (Format.ANTHROPIC, Interface.CHAT): Op.MESSAGES,
+    (Format.OPENAI, Interface.CHAT): Op.CHAT,
+    (Format.OPENAI, Interface.EMBEDDING): Op.EMBEDDINGS,
+    (Format.OPENAI, Interface.RERANK): Op.RERANK,
 }
 
 
@@ -152,6 +154,10 @@ class UpstreamCall:
     path: Path
     ctx: OutContext
     dropped: list[str] = field(default_factory=list)
+    #: 按写法渲染参数时的说明（写法里没有某个 key 的写法之类）
+    param_notes: tuple[str, ...] = ()
+    #: 实际写进上游请求的参数字段（调用记录里排查用）
+    sent_params: dict[str, Any] = field(default_factory=dict)
 
     async def pieces(self) -> AsyncIterator[Piece]:
         transcoder: StreamTranscoder | None = (
@@ -198,9 +204,13 @@ class FormatGateway:
         return self._codecs[fmt]
 
     def read(
-        self, entry: Entry, body: Mapping[str, Any], headers: Mapping[str, str], kind: ModelKind
+        self,
+        entry: Entry,
+        body: Mapping[str, Any],
+        headers: Mapping[str, str],
+        interface: Interface,
     ) -> RequestSummary:
-        return self.codec(entry.format).summarize(body, headers, kind)
+        return self.codec(entry.format).summarize(body, headers, interface)
 
     @staticmethod
     def routes_for(
@@ -233,7 +243,7 @@ class FormatGateway:
     async def open(
         self,
         entry: Entry,
-        kind: ModelKind,
+        interface: Interface,
         body: Mapping[str, Any],
         headers: Mapping[str, str],
         route: Route,
@@ -248,21 +258,22 @@ class FormatGateway:
         dialect = self.catalog.dialect(route.account.provider)
         path = PathChooser.choose(entry, route, dialect, has_documents=has_documents)
         codec = self.codec(entry.format)
-        payload = codec.apply(body, plan)
+        payload = codec.apply(codec.strip(body), plan)
         dropped: list[str] = []
         if path.converter:
             payload, dropped = path.converter.request(payload, plan)
-            # 转换后按 ParamPlan 再写一遍上游格式的参数
-            # （入口格式表达不了的，比如 OpenAI 格式里的思考）
             if path.upstream in self._codecs:
                 payload = self.codec(path.upstream).apply(payload, plan)
-        payload = dialect.adjust(path.upstream, payload, plan)
-        op = _OPS.get((path.upstream, kind))
-        if path.upstream is Format.GOOGLE and kind is ModelKind.CHAT:
+        rendered = plan.fragment(path.upstream)
+        deep_merge(payload, rendered.fragment)
+        op = _OPS.get((path.upstream, interface))
+        if path.upstream is Format.GOOGLE and interface is Interface.CHAT:
             op = Op.STREAM_GENERATE if stream else Op.GENERATE
         if op is None:
             raise UpstreamError(
-                UpstreamFailure(FailureKind.OVERLOADED, f"{path.upstream} 格式的账号做不了{kind}")
+                UpstreamFailure(
+                    FailureKind.OVERLOADED, f"{path.upstream} 格式的账号做不了{interface.label}"
+                )
             )
         url = dialect.url(path.upstream, path.base_url, op, plan.upstream_model)
         send_headers = {
@@ -295,14 +306,35 @@ class FormatGateway:
             caller_wants_usage=bool((body.get("stream_options") or {}).get("include_usage"))
             or entry.format is not Format.OPENAI,
         )
-        return UpstreamCall(response, codec, dialect, entry.format, path, ctx, dropped)
+        return UpstreamCall(
+            response,
+            codec,
+            dialect,
+            entry.format,
+            path,
+            ctx,
+            dropped,
+            param_notes=rendered.notes,
+            sent_params=rendered.fragment,
+        )
 
     async def count_tokens(
         self, body: Mapping[str, Any], headers: Mapping[str, str], route: Route, plan: ParamPlan
     ) -> dict[str, Any]:
         dialect = self.catalog.dialect(route.account.provider)
-        payload = self.codec(Format.ANTHROPIC).apply(body, plan)
-        for key in ("stream", "max_tokens", "temperature", "metadata", "stop_sequences"):
+        codec = self.codec(Format.ANTHROPIC)
+        payload = codec.apply(codec.strip(body), plan)
+        # 思考会影响计数：按写法写回去；温度这类不收的字段写了也去掉
+        deep_merge(payload, plan.fragment(Format.ANTHROPIC).fragment)
+        for key in (
+            "stream",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "top_k",
+            "metadata",
+            "stop_sequences",
+        ):
             payload.pop(key, None)
         url = dialect.url(
             Format.ANTHROPIC, route.account.endpoints[Format.ANTHROPIC], Op.COUNT_TOKENS

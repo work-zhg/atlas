@@ -20,7 +20,8 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
   const models = (modelsQ.data?.data ?? []).filter((m) => m.selectable !== false);
   const [model, setModel] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const picked = model ?? models[0]?.model;
+  // 默认选此刻能用的（排第一的可能线路全挂了）
+  const picked = model ?? (models.find((m) => m.is_available) ?? models[0])?.model;
   return (
     <Modal
       open={open}
@@ -43,7 +44,7 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
       }}
     >
       <p style={{ color: "var(--fg-2)", marginTop: 0 }}>
-        按平台推荐的配置建：能执行命令、读写文件、制定计划、记住偏好，能查使用者有权限的全部知识库；共享给本租户所有人，进来就能直接用。之后可以在「智能体」里随时修改。
+        按平台推荐的配置建：能执行命令、读写文件、制定计划、记住偏好，能查使用者有权限的全部知识库；共享给本企业所有人，进来就能直接用。之后可以在「智能体」里随时修改。
       </p>
       <div style={{ fontWeight: 600, margin: "12px 0 6px" }}>模型</div>
       <Select
@@ -66,6 +67,10 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
   const [seeding, setSeeding] = useState(false);
   const [result, setResult] = useState<SeedResult>();
   const current = defaultQ.data;
+  // 默认智能体的模型此刻用不了：首页第一句话就会失败（产品走查 2026-12-17 #1），在这里提醒管理员
+  const currentModels = useModels({ agentId: current?.id });
+  const currentModel = current ? currentModels.data?.data.find((m) => m.model === current.model) : undefined;
+  const modelDown = canManage && currentModel !== undefined && !currentModel.is_available;
 
   return (
     <Card>
@@ -93,7 +98,7 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
               label: (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                   <span
-                    style={{ width: 18, height: 18, borderRadius: 5, background: avatarBackground(a.avatar_key), color: "#fff", fontSize: 10, fontWeight: 700, display: "inline-grid", placeItems: "center" }}
+                    style={{ width: 18, height: 18, borderRadius: 5, background: avatarBackground(a.avatar_key, a.id), color: "#fff", fontSize: 10, fontWeight: 700, display: "inline-grid", placeItems: "center" }}
                   >
                     {avatarLetter(a.name)}
                   </span>
@@ -104,13 +109,23 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
           />
         </Space>
       </div>
+      {modelDown && (
+        <Alert
+          style={{ marginTop: 16 }}
+          type="warning"
+          showIcon
+          message={`默认智能体用的模型「${currentModel?.display_name || current?.model}」现在不可用`}
+          description="模型平台上它的线路都用不了（余额、密钥或上游故障）。用户的新对话会自动换成别的可用模型；要长期解决，请模型管理员处理线路，或给默认智能体换个模型。"
+          action={current && <Link href={`/agents/${current.id}`}>去换模型</Link>}
+        />
+      )}
       {canManage && !defaultQ.isPending && !current && (
         <Alert
           style={{ marginTop: 16 }}
           type="info"
           showIcon
           message="还没有默认智能体"
-          description="可以一键创建一个通用助手：用推荐配置建好、共享给本租户所有人并设为默认。"
+          description="可以一键创建一个通用助手：用推荐配置建好、共享给本企业所有人并设为默认。"
           action={
             <Button type="primary" onClick={() => setSeeding(true)}>
               创建通用助手

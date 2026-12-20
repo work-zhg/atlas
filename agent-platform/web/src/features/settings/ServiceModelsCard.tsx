@@ -43,7 +43,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
   const { set } = useServiceModelActions();
   const [model, setModel] = useState<string | undefined>(row.model ?? undefined);
   const [busy, setBusy] = useState(false);
-  const models = (modelsQ.data ?? []).filter((m) => m.kind === "chat" && m.enabled);
+  const models = (modelsQ.data ?? []).filter((m) => m.caps.interfaces.includes("chat") && m.enabled);
 
   const save = async () => {
     if (!model) return;
@@ -116,7 +116,7 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
         会话标题、记忆补记、自动模式判断器不属于某个智能体，用这里配的模型；没配的功能会降级，不影响对话
       </div>
       {!canManage ? (
-        <div style={{ color: "var(--fg-3)" }}>需要租户管理员权限</div>
+        <div style={{ color: "var(--fg-3)" }}>需要企业管理员权限</div>
       ) : q.isPending ? (
         <Skeleton active paragraph={{ rows: 3 }} />
       ) : (

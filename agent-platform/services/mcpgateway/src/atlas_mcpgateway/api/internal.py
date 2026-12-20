@@ -11,7 +11,7 @@
                                                  setup.mcp_services）；已有就跳过，不改它
 
 ★ 只有客户端类型的所属应用能调（keys/policy.py，按请求头 X-Caller-App）；登记服务只认
-  settings.provision_apps 里的应用。
+  系统参数 provision.apps 里的应用。
 ★ 「能用的服务和工具」和数据面判权用同一份缓存：编辑器里看到的和运行时一致。
 """
 

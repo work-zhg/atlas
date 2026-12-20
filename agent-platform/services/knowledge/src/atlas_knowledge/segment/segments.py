@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetDeleted
-from ..db.models import ChildChunk, Document, ProcessRule, Segment
+from ..db.models import ChildChunk, Document, IndexingStatus, ProcessRule, Segment
 from ..errors import Conflict, Invalid, NotFound
 from ..index.loader import (
     index_segments,
@@ -48,7 +48,7 @@ class SegmentService:
         self._rt = rt
 
     def _require_indexed(self, doc: Document) -> None:
-        if doc.indexing_status != "completed":
+        if doc.indexing_status != IndexingStatus.COMPLETED:
             raise Conflict("文档入库完成后才能编辑分段")
 
     async def get(self, doc: Document, segment_uuid: UUID) -> Segment:

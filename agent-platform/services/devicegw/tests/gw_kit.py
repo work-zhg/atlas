@@ -12,6 +12,8 @@ from typing import Any
 import httpx
 from atlas_devicegw.settings import GatewaySettings
 from atlas_devicelink import Channel, Mux
+from atlas_opsapi import sign
+from fastapi import FastAPI
 from websockets.asyncio.client import ClientConnection, connect
 
 REDIS_URL = "redis://localhost:6380/15"
@@ -22,6 +24,8 @@ GOOD_TOKEN = "dev_good"
 
 #: Agent 服务调内部接口时带的服务令牌（夹具里网关配的 internal_token）
 INTERNAL_AUTH = {"Authorization": "Bearer internal-secret"}
+#: 运营中心和网关共用的运营密钥（夹具里网关配的 ops_api_key）
+OPS_KEY = "ops-test-key"
 
 
 def agent_api(request: httpx.Request) -> httpx.Response:
@@ -63,6 +67,19 @@ class Gateway:
     ws: str
     upstream: Upstream
     settings: GatewaySettings
+    app: FastAPI
+
+
+async def ops_call(
+    gw: Gateway, method: str, path: str, body: dict[str, Any] | None = None
+) -> httpx.Response:
+    """以运营中心的身份调运营接口（/ops/v1，HMAC 签名）。"""
+    raw = json.dumps(body).encode() if body is not None else b""
+    headers = sign(OPS_KEY.encode(), method, path, raw)
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    async with httpx.AsyncClient(base_url=gw.url, trust_env=False) as client:
+        return await client.request(method, path, content=raw, headers=headers)
 
 
 class WsTransport:

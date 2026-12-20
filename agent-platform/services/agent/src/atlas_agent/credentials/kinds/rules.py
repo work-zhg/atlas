@@ -62,7 +62,7 @@ def _sites(draft: Draft, current: Current | None) -> tuple[Site, ...] | None:
         return None
     if not draft.sites:
         raise InvalidCredential("至少选一个网站")
-    return tuple({s.site_id: s for s in draft.sites}.values())
+    return tuple({s.ref: s for s in draft.sites}.values())
 
 
 def _secret(draft: Draft, current: Current | None, what: str) -> SecretStr | None:
@@ -113,7 +113,7 @@ class SshKeyRule:
                 name=_name(draft.name, current),
                 public={},
                 slots=self.slots(sites) if sites is not None else None,
-                sites=tuple(s.site_id for s in sites) if sites is not None else None,
+                sites=tuple(s.ref for s in sites) if sites is not None else None,
             )
         if draft.secret is None:
             raise InvalidCredential("请粘贴私钥")
@@ -134,7 +134,7 @@ class SshKeyRule:
                 "source": source,
             },
             slots=self.slots(sites),
-            sites=tuple(s.site_id for s in sites),
+            sites=tuple(s.ref for s in sites),
             secret=key.unlocked(),
         )
 
@@ -200,7 +200,7 @@ class TokenRule:
             name=_name(draft.name, current),
             public=public,
             slots=_http_slots(sites) if sites is not None else None,
-            sites=tuple(s.site_id for s in sites) if sites is not None else None,
+            sites=tuple(s.ref for s in sites) if sites is not None else None,
             secret=secret,
         )
 
@@ -246,7 +246,7 @@ class PasswordRule:
             name=_name(draft.name, current),
             public={"username": username},
             slots=_http_slots(sites) if sites is not None else None,
-            sites=tuple(s.site_id for s in sites) if sites is not None else None,
+            sites=tuple(s.ref for s in sites) if sites is not None else None,
             secret=secret,
         )
 

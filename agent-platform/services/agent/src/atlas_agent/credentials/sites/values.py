@@ -1,12 +1,13 @@
 """网站领域的值对象和错误（c4-model/agent/credentials/code-credentials-sites.html）。
 
-    Site          凭据「用于哪些网站」里的一项：常见站点、coderepo 实例、用户填的其他地址
+    SiteRef       凭据上记的「用于哪个网站」：来源 + 来源里的编号（存库、接口都是这两个字段）
+    Site          一个网站：常见站点、coderepo 实例、用户填的其他地址（SiteRef 解析出来的）
     SshEndpoint   主机 + 端口（主机名小写、只收主机名或 IPv4，不收 ssh 的模式字符）
     HostKeys      一台主机的公钥：known_hosts 的几行和各自的指纹
     RepoInstance  coderepo 接入的一个实例（RepoInstanceSource 交出来的）
 
-网站 id 的写法：常见站点是 github / gitlab / gitee；coderepo 实例是 coderepo:<实例 id>；其他地址是
-h:<主机> 或 h:<主机>:<端口>（端口只对 SSH 有意义）。
+SiteRef.ref 的含义按来源：常见站点是 github / gitlab / gitee；coderepo 实例是实例 id；其他地址是
+「主机」或「主机:端口」（端口只对 SSH 有意义）。★ 按 source 分发，不按 ref 的样子猜来源。
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import base64
 import binascii
 import hashlib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import urlsplit
@@ -23,8 +24,6 @@ from urllib.parse import urlsplit
 from ...errors import AppError, NotFound
 
 __all__ = [
-    "CODEREPO_PREFIX",
-    "CUSTOM_PREFIX",
     "CodeHost",
     "HostKeys",
     "HostUnreachable",
@@ -32,14 +31,11 @@ __all__ = [
     "RepoInstance",
     "Site",
     "SiteNotFound",
+    "SiteRef",
     "SiteSource",
     "SshEndpoint",
-    "custom_id",
     "fingerprint_of",
 ]
-
-CODEREPO_PREFIX = "coderepo:"
-CUSTOM_PREFIX = "h:"
 
 
 class InvalidSite(AppError):
@@ -62,6 +58,30 @@ class SiteSource(StrEnum):
     BUILTIN = "builtin"
     CODEREPO = "coderepo"
     CUSTOM = "custom"
+
+
+@dataclass(frozen=True)
+class SiteRef:
+    source: SiteSource
+    ref: str
+
+    @classmethod
+    def of(cls, source: str, ref: str) -> SiteRef:
+        try:
+            kind = SiteSource(source)
+        except ValueError as exc:
+            raise InvalidSite(f"不认识的网站来源：{source!r}") from exc
+        ref = ref.strip()
+        if not ref:
+            raise InvalidSite("网站没有填")
+        return cls(kind, ref)
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, object]) -> SiteRef:
+        return cls.of(str(raw.get("source") or ""), str(raw.get("ref") or ""))
+
+    def to_json(self) -> dict[str, str]:
+        return {"source": self.source.value, "ref": self.ref}
 
 
 class CodeHost(StrEnum):
@@ -227,9 +247,8 @@ class Site:
     用户选的方式带；add_key_url：页面上「去添加公钥」的地址。
     """
 
-    site_id: str
+    ref: SiteRef
     name: str
-    source: SiteSource
     ssh: SshEndpoint | None
     http_hosts: tuple[str, ...]
     code_host: CodeHost | None = None
@@ -239,32 +258,25 @@ class Site:
     can_manage_keys: bool = False
     healthy: bool = True
 
+    @property
+    def source(self) -> SiteSource:
+        return self.ref.source
+
     @classmethod
-    def custom(cls, site_id: str) -> Site:
-        """h:<主机>[:<端口>] → 用户填的其他地址。"""
-        endpoint = SshEndpoint.of_text(site_id.removeprefix(CUSTOM_PREFIX))
+    def custom(cls, endpoint: SshEndpoint) -> Site:
+        """用户填的其他地址。"""
         return cls(
-            site_id=custom_id(endpoint),
+            ref=SiteRef(SiteSource.CUSTOM, str(endpoint)),
             name=str(endpoint),
-            source=SiteSource.CUSTOM,
             ssh=endpoint,
             http_hosts=(endpoint.host,),
         )
 
     @classmethod
-    def unknown(cls, site_id: str) -> Site:
-        """认不出来的（coderepo 连不上、实例断开了）：只显示 id，页面上标连不上。"""
-        name = site_id.removeprefix(CODEREPO_PREFIX)
-        return cls(
-            site_id=site_id,
-            name=f"代码仓库实例 {name}" if site_id.startswith(CODEREPO_PREFIX) else name,
-            source=SiteSource.CODEREPO
-            if site_id.startswith(CODEREPO_PREFIX)
-            else SiteSource.CUSTOM,
-            ssh=None,
-            http_hosts=(),
-            healthy=False,
-        )
+    def unknown(cls, ref: SiteRef) -> Site:
+        """认不出来的（coderepo 连不上、实例断开了）：只显示编号，页面上标连不上。"""
+        name = f"代码仓库实例 {ref.ref}" if ref.source is SiteSource.CODEREPO else ref.ref
+        return cls(ref=ref, name=name, ssh=None, http_hosts=(), healthy=False)
 
     @classmethod
     def of_instance(cls, inst: RepoInstance) -> Site:
@@ -277,9 +289,8 @@ class Site:
         if inst.base_url and inst.kind == "gitlab":
             add_url = f"{inst.base_url.rstrip('/')}/-/user_settings/ssh_keys"
         return cls(
-            site_id=f"{CODEREPO_PREFIX}{inst.instance_id}",
+            ref=SiteRef(SiteSource.CODEREPO, inst.instance_id),
             name=inst.name,
-            source=SiteSource.CODEREPO,
             ssh=inst.endpoint,
             http_hosts=hosts,
             code_host=code_host,
@@ -288,7 +299,3 @@ class Site:
             can_manage_keys=inst.can_manage_keys,
             healthy=inst.healthy,
         )
-
-
-def custom_id(endpoint: SshEndpoint) -> str:
-    return f"{CUSTOM_PREFIX}{endpoint}"

@@ -9,11 +9,25 @@
 两种作用域：系统参数（默认，只有运营中心能改）；租户设置（scope=ConfigScope.TENANT，每个租户一份，
 按本租户的值 → 系统值 → 默认值取，读的时候要给 tenant_uuid）。
 
-不管的事：数据库地址、密钥这类启动参数仍放环境变量；值是明文，不能存机密；没有按用户的配置；
-不提供变更回调。
+服务设置里的业务参数用 param() 声明、交给 LiveParams（live.py）：不读环境变量，改了几秒内生效。
+
+不管的事：连自己的库、密钥这类部署配置仍放环境变量 / K8s Secret；值是明文，不能存机密；
+没有按用户的配置。
 """
 
 from .key import ConfigKey, ConfigScope
+from .live import (
+    AppSettings,
+    LiveParams,
+    ParamSpec,
+    bootstrap_only,
+    code_default,
+    param,
+    param_keys,
+    params_command,
+    params_of,
+    preload,
+)
 from .migrate import downgrade, upgrade
 from .model import ConfigItem, ConfigRevision, VersionConflict
 from .routes import ConfigGuard, ConfigRoutes, TenantConfigGuard
@@ -22,6 +36,7 @@ from .types import TypeMismatch, ValueKind, ValueType
 
 __all__ = [
     "AppConfig",
+    "AppSettings",
     "ConfigEntry",
     "ConfigGuard",
     "ConfigItem",
@@ -29,6 +44,8 @@ __all__ = [
     "ConfigRevision",
     "ConfigRoutes",
     "ConfigScope",
+    "LiveParams",
+    "ParamSpec",
     "ScopeMismatch",
     "TenantConfigGuard",
     "TypeChanged",
@@ -37,6 +54,13 @@ __all__ = [
     "ValueKind",
     "ValueType",
     "VersionConflict",
+    "bootstrap_only",
+    "code_default",
     "downgrade",
+    "param",
+    "param_keys",
+    "params_command",
+    "params_of",
+    "preload",
     "upgrade",
 ]

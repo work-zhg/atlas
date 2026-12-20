@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+from atlas_appconfig import LiveParams
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,7 @@ from ..access.control import AccessControl
 from ..access.usercenter import UserCenterGateway
 from ..check.package import ScanBlocked
 from ..errors import SkillError
+from ..params import skill_config
 from ..settings import get_settings
 from . import admin, internal
 from .ops import mount_ops
@@ -35,9 +37,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
+        # 之后跟着运营中心的修改刷新
+        config = skill_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         try:
             yield
         finally:
+            await live.stop()
             if owned:
                 await gateway.aclose()
 

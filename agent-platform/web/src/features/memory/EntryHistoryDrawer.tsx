@@ -36,7 +36,7 @@ export function EntryHistoryDrawer({ number, onClose }: { number: number | null;
                 </div>
                 <div style={{ lineHeight: 1.6, fontWeight: e.number === number ? 600 : 400 }}>{e.content}</div>
                 <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 2 }}>
-                  主题 {e.topic ?? "—"} · 成立于 {localDateTime(e.occurred_at)}
+                  主题 {e.topic ?? "—"} · 记录时间 {localDateTime(e.occurred_at)}
                   {e.retired_at ? ` · ${localDateTime(e.retired_at)} 删除` : ""}
                 </div>
               </div>

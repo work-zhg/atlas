@@ -18,8 +18,18 @@ const GRADIENTS: Record<string, string> = {
 
 export const AVATAR_KEYS = Object.keys(GRADIENTS);
 
-export function avatarBackground(key: string): string {
-  return GRADIENTS[key] ?? GRADIENTS.general!;
+const PALETTE = Object.values(GRADIENTS);
+
+/**
+ * seed（智能体 id 或名字）：没挑过头像的（general 或不认识的 key）按它在调色板里取一个固定的颜色 ——
+ * 不然一排智能体都是同一个紫色方块，分不清（产品走查 2026-12-17 #7）。
+ */
+export function avatarBackground(key: string, seed?: string): string {
+  if (key !== "general" && GRADIENTS[key]) return GRADIENTS[key]!;
+  if (!seed) return GRADIENTS.general!;
+  let h = 0;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length]!;
 }
 
 /** 取名称首字作为头像文字。中文取首字，英文取首字母大写。 */

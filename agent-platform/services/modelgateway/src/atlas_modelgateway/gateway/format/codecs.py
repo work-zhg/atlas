@@ -1,7 +1,8 @@
 """读写器：每种入口格式一个，只读写少数字段，不做整体转换。
 
-    summarize   读出共同信息（模型名、会话标识、意图、有没有图片/文档/工具、大致长度）
-    apply       按 ParamPlan 在原格式上改参数
+    summarize   读出共同信息（模型名、会话标识、参数、有没有图片/文档/工具、大致长度）
+    strip       去掉请求里的参数字段（思考、力度、温度……和 params）：参数由写法按上游格式另写
+    apply       按 ParamPlan 在原格式上改模型名、最大输出、历史里的思考块
     outgoing    回答写回调用方前的小改动：模型名换回调用时的名字、思考块（含加密思考块）打来源标记
     inspect     看一段回答：是不是内容、带没带用量、是不是错误
     error_*     把网关的错误写成这种格式
@@ -19,11 +20,9 @@ from typing import Any, Protocol
 from ...shared.kernel import (
     ErrorCategory,
     GatewayError,
-    Intent,
-    ModelKind,
+    Interface,
     ParamPlan,
     RequestSummary,
-    ThinkingDisplay,
 )
 from .sse import SSEEvent
 
@@ -82,8 +81,10 @@ class Peek:
 
 class FormatCodec(Protocol):
     def summarize(
-        self, body: Mapping[str, Any], headers: Mapping[str, str], kind: ModelKind
+        self, body: Mapping[str, Any], headers: Mapping[str, str], interface: Interface
     ) -> RequestSummary: ...
+
+    def strip(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
 
     def apply(self, body: Mapping[str, Any], plan: ParamPlan) -> dict[str, Any]: ...
 
@@ -128,6 +129,19 @@ def _session(headers: Mapping[str, str], fallback: Any) -> str | None:
     return str(value) if value else None
 
 
+#: 请求体里按 key-value 传的模型参数（通用 key 和模型登记的定制 key）：比标准协议字段优先
+PARAMS_FIELD = "params"
+
+
+def _with_params(standard: Mapping[str, Any], body: Mapping[str, Any]) -> dict[str, Any]:
+    """标准协议字段读成的通用 key，再用请求体里的 params 覆盖；值为 None 的当没说。"""
+    out = {k: v for k, v in standard.items() if v is not None}
+    extra = body.get(PARAMS_FIELD)
+    if isinstance(extra, Mapping):
+        out.update({str(k): v for k, v in extra.items() if v is not None})
+    return out
+
+
 # ════════════════════════════════════════════════════════════════════════
 # Anthropic 格式
 # ════════════════════════════════════════════════════════════════════════
@@ -149,27 +163,31 @@ _ANTHROPIC_ERROR_TYPE = {
 _CONTENT_BLOCKS = ("text", "thinking", "redacted_thinking", "tool_use", "server_tool_use")
 
 
-def _display(thinking: Any) -> ThinkingDisplay | None:
-    """请求里的 thinking.display（summarized / omitted）；别的值当没说。"""
-    value = thinking.get("display") if isinstance(thinking, Mapping) else None
-    return value if value in ("summarized", "omitted") else None
+#: Anthropic 的 thinking.type → 通用 key thinking 的取值
+_ANTHROPIC_THINKING = {"adaptive": "adaptive", "enabled": "budget", "disabled": "off"}
+#: Anthropic 格式里属于参数的字段（output_config 里只有 effort 是参数）
+_ANTHROPIC_PARAM_FIELDS = ("thinking", "temperature", "top_p", "top_k", PARAMS_FIELD)
 
 
 class AnthropicCodec:
     def summarize(
-        self, body: Mapping[str, Any], headers: Mapping[str, str], kind: ModelKind
+        self, body: Mapping[str, Any], headers: Mapping[str, str], interface: Interface
     ) -> RequestSummary:
-        thinking = body.get("thinking") or {}
-        mode = thinking.get("type") if isinstance(thinking, Mapping) else None
-        intent = Intent(
-            thinking={"adaptive": "auto", "enabled": "on", "disabled": "off"}.get(str(mode)),
-            thinking_budget=thinking.get("budget_tokens")
-            if isinstance(thinking, Mapping)
-            else None,
-            thinking_display=_display(thinking),
-            effort=(body.get("output_config") or {}).get("effort"),
-            temperature=body.get("temperature"),
-            max_output=body.get("max_tokens"),
+        thinking = body.get("thinking")
+        thinking = thinking if isinstance(thinking, Mapping) else {}
+        output_config = body.get("output_config")
+        output_config = output_config if isinstance(output_config, Mapping) else {}
+        params = _with_params(
+            {
+                "thinking": _ANTHROPIC_THINKING.get(str(thinking.get("type"))),
+                "thinking_budget": thinking.get("budget_tokens"),
+                "thinking_display": thinking.get("display"),
+                "effort": output_config.get("effort"),
+                "temperature": body.get("temperature"),
+                "top_p": body.get("top_p"),
+                "top_k": body.get("top_k"),
+            },
+            body,
         )
         has_images, has_documents, stamps = False, False, set()
         for message in body.get("messages") or []:
@@ -207,10 +225,11 @@ class AnthropicCodec:
         )
         return RequestSummary(
             model=str(body.get("model") or ""),
-            kind=kind,
+            interface=interface,
             stream=bool(body.get("stream")),
             session_key=_session(headers, (body.get("metadata") or {}).get("user_id")),
-            intent=intent,
+            params=params,
+            max_output=body.get("max_tokens"),
             has_images=has_images,
             has_documents=has_documents,
             has_tools=bool(body.get("tools")),
@@ -218,40 +237,22 @@ class AnthropicCodec:
             thinking_stamps=frozenset(stamps),
         )
 
+    def strip(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        out = {k: v for k, v in body.items() if k not in _ANTHROPIC_PARAM_FIELDS}
+        config = out.get("output_config")
+        if isinstance(config, Mapping):
+            rest = {k: v for k, v in config.items() if k != "effort"}
+            if rest:
+                out["output_config"] = rest
+            else:
+                out.pop("output_config")
+        return out
+
     def apply(self, body: Mapping[str, Any], plan: ParamPlan) -> dict[str, Any]:
         out = dict(body)
         out["model"] = plan.upstream_model
-        display = {"display": plan.thinking_display} if plan.thinking_display else {}
-        match plan.thinking:
-            case "adaptive":
-                out["thinking"] = {"type": "adaptive", **display}
-            case "budget":
-                out["thinking"] = {
-                    "type": "enabled",
-                    "budget_tokens": plan.thinking_budget,
-                    **display,
-                }
-            case "off":
-                out["thinking"] = {"type": "disabled"}
-            case _:
-                out.pop("thinking", None)
-        config = dict(out.get("output_config") or {})
-        if plan.effort:
-            config["effort"] = plan.effort
-        else:
-            config.pop("effort", None)
-        if config:
-            out["output_config"] = config
-        else:
-            out.pop("output_config", None)
-        if plan.temperature is None:
-            out.pop("temperature", None)
-        else:
-            out["temperature"] = plan.temperature
         if plan.max_output is not None:
             out["max_tokens"] = plan.max_output
-        for name in plan.drop_fields:
-            out.pop(name, None)
         if "messages" in out:
             out["messages"] = self._history(out["messages"], plan)
         return out
@@ -401,9 +402,13 @@ _OPENAI_ERROR_TYPE = {
 }
 
 
+#: OpenAI 格式里属于参数的字段
+_OPENAI_PARAM_FIELDS = ("reasoning_effort", "temperature", "top_p", "top_k", PARAMS_FIELD)
+
+
 class OpenAICodec:
     def summarize(
-        self, body: Mapping[str, Any], headers: Mapping[str, str], kind: ModelKind
+        self, body: Mapping[str, Any], headers: Mapping[str, str], interface: Interface
     ) -> RequestSummary:
         effort = body.get("reasoning_effort")
         has_images = False
@@ -423,39 +428,40 @@ class OpenAICodec:
             + _text_len(body.get("tools"))
             + _text_len(body.get("input"))
         )
+        # reasoning_effort 的 none / minimal 是「不思考」，别的是力度
+        no_thinking = effort in ("none", "minimal")
+        params = _with_params(
+            {
+                "thinking": "off" if no_thinking else None,
+                "effort": None if no_thinking else effort,
+                "temperature": body.get("temperature"),
+                "top_p": body.get("top_p"),
+                "top_k": body.get("top_k"),
+            },
+            body,
+        )
         return RequestSummary(
             model=str(body.get("model") or ""),
-            kind=kind,
+            interface=interface,
             stream=bool(body.get("stream")),
             session_key=_session(headers, body.get("user")),
-            intent=Intent(
-                thinking="off" if effort in ("none", "minimal") else None,
-                effort=effort if effort not in (None, "none", "minimal") else None,
-                temperature=body.get("temperature"),
-                max_output=body.get("max_completion_tokens") or body.get("max_tokens"),
-            ),
+            params=params,
+            max_output=body.get("max_completion_tokens") or body.get("max_tokens"),
             has_images=has_images,
             has_documents=has_documents,
             has_tools=bool(body.get("tools") or body.get("functions")),
             approx_input_tokens=text // _CHARS_PER_TOKEN,
         )
 
+    def strip(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in body.items() if k not in _OPENAI_PARAM_FIELDS}
+
     def apply(self, body: Mapping[str, Any], plan: ParamPlan) -> dict[str, Any]:
         out = dict(body)
         out["model"] = plan.upstream_model
-        if plan.effort:
-            out["reasoning_effort"] = plan.effort
-        elif plan.thinking != "off":
-            out.pop("reasoning_effort", None)
-        if plan.temperature is None:
-            out.pop("temperature", None)
-        else:
-            out["temperature"] = plan.temperature
         if plan.max_output is not None:
             key = "max_completion_tokens" if "max_completion_tokens" in out else "max_tokens"
             out[key] = plan.max_output
-        for name in plan.drop_fields:
-            out.pop(name, None)
         if out.get("stream"):
             # 用量只在最后一段给，有的供应商默认不给：要求它带上
             out["stream_options"] = {**(out.get("stream_options") or {}), "include_usage": True}

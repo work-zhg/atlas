@@ -4,7 +4,8 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { http, knowledgeHttp } from "@/lib/http";
+import { apiUrl, authHeaders, http, KNOWLEDGE_API_BASE, knowledgeHttp } from "@/lib/http";
+import { refreshSession } from "@atlas/chat-ui/src/lib/session";
 
 /** 库级权限 = 用户中心数据权限（AtlasKnowledgeBase） */
 export type KbLevel = "NONE" | "READ" | "WRITE" | "OWNER";
@@ -83,6 +84,8 @@ export interface KbDocument {
   segment_count: number;
   completed_segments: number;
   indexing_latency: number | null;
+  /** upload_file = 上传的文件（有原文件可下载） */
+  data_source_type?: string;
   data_source_info: { filename?: string; size?: number; extension?: string };
   created_at: string;
   process_rule?: { mode: string; rules: ProcessRules } | null;
@@ -282,6 +285,23 @@ export function useDatasets(setId: string) {
   });
 }
 
+/** 我能往里传文档的库（跨知识集）：知识库首页的「上传文档」从这里选 */
+export function useWritableDatasets(enabled = true) {
+  return useQuery({
+    queryKey: [...k.datasets, "writable"],
+    queryFn: async (): Promise<Dataset[]> => {
+      const limit = 100;
+      const data: Dataset[] = [];
+      for (let page = 1; ; page++) {
+        const r = await knowledgeHttp.get<Page<Dataset>>("/v1/datasets", { limit, page });
+        data.push(...r.data);
+        if (r.data.length < limit || data.length >= r.total) return data.filter((d) => d.can_write);
+      }
+    },
+    enabled,
+  });
+}
+
 export function useDataset(id: string) {
   return useQuery({ queryKey: k.dataset(id), queryFn: () => knowledgeHttp.get<Dataset>(`/v1/datasets/${id}`) });
 }
@@ -407,6 +427,20 @@ export const directory = {
 export type SetBody = Partial<Pick<KnowledgeSet, "name" | "description" | "icon" | "top_k">> & {
   maintainers?: string[];
 };
+
+/** 上传的原文件下载到本地（文档详情「下载原文件」） */
+export async function downloadOriginal(ds: string, doc: string, filename: string): Promise<void> {
+  const send = () => fetch(apiUrl(`/v1/datasets/${ds}/documents/${doc}/file`, undefined, KNOWLEDGE_API_BASE), { headers: authHeaders() });
+  let res = await send();
+  if (res.status === 401 && (await refreshSession())) res = await send();
+  if (!res.ok) throw new Error(res.status === 404 ? "这份文档没有原文件" : `下载失败（${res.status}）`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export const kbApi = {
   createSet: (body: SetBody & { name: string }) => knowledgeHttp.post<KnowledgeSet>("/v1/knowledge-sets", body),

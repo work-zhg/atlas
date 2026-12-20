@@ -23,6 +23,8 @@ import {
   type OwnerRef,
   type RepoOverview,
   type SshInspect,
+  siteKey,
+  toSiteRef,
   useCredentialActions,
   useCredentialSites,
   useInspectSsh,
@@ -53,14 +55,14 @@ type KeyState =
   | { st: "locked" }
   | { st: "bad"; message: string };
 
-function customSite(id: string): CredentialSite {
-  const host = id.replace(/^h:/, "");
+/** 用户刚填的其他地址（还没保存过，接口里没有）。hostPort：「主机」或「主机:端口」 */
+function customSite(hostPort: string, host: string): CredentialSite {
   return {
-    id,
-    name: host,
     source: "custom",
-    ssh: host,
-    hosts: [host.split(":")[0]!],
+    ref: hostPort,
+    name: hostPort,
+    ssh: hostPort,
+    hosts: [host],
     code_host: false,
     can_manage_keys: false,
     healthy: true,
@@ -71,11 +73,13 @@ function customSite(id: string): CredentialSite {
 }
 
 /** 「其他地址」：去掉 ssh:// https:// git@ 和路径，只留主机（SSH 可以带端口） */
-function normalizeAddress(raw: string, ssh: boolean): string | null {
-  let v = raw.trim().replace(/^(ssh|https?):\/\//, "").replace(/^[^@/]+@/, "").replace(/\/.*$/, "");
-  if (!ssh) v = v.split(":")[0]!;
-  if (!/^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(v)) return null;
-  return v.toLowerCase();
+/** 用户填的地址 → address（「主机」或「主机:端口」，端口只对 SSH 有意义）和主机名 */
+function normalizeAddress(raw: string, ssh: boolean): { address: string; host: string } | null {
+  const v = raw.trim().replace(/^(ssh|https?):\/\//, "").replace(/^[^@/]+@/, "").replace(/\/.*$/, "").toLowerCase();
+  const m = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/.exec(v);
+  if (!m) return null;
+  const host = m[1]!;
+  return { address: ssh && m[2] ? `${host}:${m[2]}` : host, host };
 }
 
 export function CredentialModal(props: CredentialModalProps) {
@@ -88,7 +92,8 @@ export function CredentialModal(props: CredentialModalProps) {
   const [mode, setMode] = useState<"paste" | "generate">("paste");
   const [name, setName] = useState<string>(editing?.name ?? "");
   const [nameTouched, setNameTouched] = useState(edit);
-  const [sites, setSites] = useState<string[]>(editing?.sites.map((s) => s.id) ?? []);
+  /** 选中的网站（siteKey） */
+  const [sites, setSites] = useState<string[]>(editing?.sites.map(siteKey) ?? []);
   const [extraSites, setExtraSites] = useState<CredentialSite[]>(
     editing?.sites.filter((s) => s.source === "custom") ?? [],
   );
@@ -113,7 +118,7 @@ export function CredentialModal(props: CredentialModalProps) {
   const allSites = useMemo(() => {
     const list = [...(sitesQ.data?.data ?? [])];
     for (const s of [...(editing?.sites ?? []), ...extraSites]) {
-      if (!list.some((x) => x.id === s.id)) list.push(s);
+      if (!list.some((x) => siteKey(x) === siteKey(s))) list.push(s);
     }
     return list.filter((s) => (kind === "ssh" ? !!s.ssh : s.hosts.length > 0));
   }, [sitesQ.data, editing, extraSites, kind]);
@@ -129,7 +134,7 @@ export function CredentialModal(props: CredentialModalProps) {
       for (const s of c.sites) {
         for (const site of allSites) {
           const hit = kind === "ssh" ? site.ssh && site.ssh === s.ssh : site.hosts.some((h) => s.hosts.includes(h));
-          if (hit) out[site.id] = c.name;
+          if (hit) out[siteKey(site)] = c.name;
         }
       }
     }
@@ -137,18 +142,20 @@ export function CredentialModal(props: CredentialModalProps) {
   }, [existing, editing, allSites, kind]);
 
   const single = kind === "password";
-  const toggleSite = (id: string) => {
-    if (single) return setSites((cur) => (cur.includes(id) ? [] : [id]));
-    setSites((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-    setRegister((cur) => cur.filter((x) => x !== id.replace(/^coderepo:/, "")));
+  const toggleSite = (site: CredentialSite) => {
+    const key = siteKey(site);
+    if (single) return setSites((cur) => (cur.includes(key) ? [] : [key]));
+    setSites((cur) => (cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]));
+    if (site.instance_id) setRegister((cur) => cur.filter((x) => x !== site.instance_id));
   };
 
   const addCustom = () => {
     const v = normalizeAddress(custom.value, kind === "ssh");
     if (!v) return setCustom({ ...custom, error: kind === "ssh" ? "填主机名，例如 git.example.com 或 git.example.com:2222" : "填主机名，例如 api.example.com" });
-    const id = `h:${v}`;
-    setExtraSites((cur) => (cur.some((s) => s.id === id) ? cur : [...cur, customSite(id)]));
-    setSites((cur) => (single ? [id] : cur.includes(id) ? cur : [...cur, id]));
+    const site = customSite(v.address, v.host);
+    const key = siteKey(site);
+    setExtraSites((cur) => (cur.some((s) => siteKey(s) === key) ? cur : [...cur, site]));
+    setSites((cur) => (single ? [key] : cur.includes(key) ? cur : [...cur, key]));
     setCustom({ open: false, value: "" });
   };
 
@@ -184,7 +191,7 @@ export function CredentialModal(props: CredentialModalProps) {
   const registrable = useMemo(() => {
     if (kind !== "ssh" || owner === "shared" || !repo?.enabled) return [];
     return sites
-      .map((id) => allSites.find((s) => s.id === id))
+      .map((key) => allSites.find((s) => siteKey(s) === key))
       .filter((s): s is CredentialSite => !!s && s.source === "coderepo" && !!s.instance_id && s.can_manage_keys)
       .map((s) => ({ site: s, account: repo.accounts.find((a) => a.instance_id === s.instance_id) }));
   }, [kind, owner, repo, sites, allSites]);
@@ -205,7 +212,12 @@ export function CredentialModal(props: CredentialModalProps) {
     if (!edit && SECRET_NAME.test(upper)) setSecretFlag(true);
   };
 
-  const needsHow = kind === "token" && sites.some((id) => !allSites.find((s) => s.id === id)?.code_host);
+  const needsHow = kind === "token" && sites.some((key) => !allSites.find((s) => siteKey(s) === key)?.code_host);
+  /** 交给接口的网站 */
+  const siteRefs = sites.flatMap((key) => {
+    const site = allSites.find((s) => siteKey(s) === key);
+    return site ? [toSiteRef(site)] : [];
+  });
   const envNameOk = /^[A-Z_][A-Z0-9_]*$/.test(name);
   const filePathOk = /^~\/./.test(name.trim());
 
@@ -237,9 +249,9 @@ export function CredentialModal(props: CredentialModalProps) {
       let saved: Credential;
       if (edit && editing) {
         const patch: Record<string, unknown> = { id: editing.id };
-        if (kind === "ssh") Object.assign(patch, { name, sites });
-        if (kind === "token") Object.assign(patch, { name, sites, ...(secret ? { secret } : {}), ...(needsHow ? { how, username, header } : {}) });
-        if (kind === "password") Object.assign(patch, { name, sites, username, ...(secret ? { secret } : {}) });
+        if (kind === "ssh") Object.assign(patch, { name, sites: siteRefs });
+        if (kind === "token") Object.assign(patch, { name, sites: siteRefs, ...(secret ? { secret } : {}), ...(needsHow ? { how, username, header } : {}) });
+        if (kind === "password") Object.assign(patch, { name, sites: siteRefs, username, ...(secret ? { secret } : {}) });
         if (kind === "env") {
           const v = secretFlag ? secret : value;
           Object.assign(patch, { name, secret_flag: secretFlag, ...(v ? { secret: v } : {}) });
@@ -255,14 +267,14 @@ export function CredentialModal(props: CredentialModalProps) {
           kind === "ssh"
             ? {
                 ...base,
-                sites,
+                sites: siteRefs,
                 register,
                 ...(mode === "generate" ? { generate: true } : { private_key: privateKey, passphrase: passphrase || undefined }),
               }
             : kind === "token"
-              ? { ...base, sites, secret, ...(needsHow ? { how, username, header } : {}) }
+              ? { ...base, sites: siteRefs, secret, ...(needsHow ? { how, username, header } : {}) }
               : kind === "password"
-                ? { ...base, sites, username, secret }
+                ? { ...base, sites: siteRefs, username, secret }
                 : kind === "env"
                   ? { ...base, secret: secretFlag ? secret : value, secret_flag: secretFlag }
                   : { ...base, secret, note: note || undefined };
@@ -290,16 +302,17 @@ export function CredentialModal(props: CredentialModalProps) {
       <span className={styles.label}>{single ? "网站" : "用于哪些网站"}</span>
       <div className={styles.pick}>
         {allSites.map((s) => {
-          const on = sites.includes(s.id);
-          const taken = takenBy[s.id];
+          const key = siteKey(s);
+          const on = sites.includes(key);
+          const taken = takenBy[key];
           const off = !s.healthy && s.source === "coderepo";
           const dis = (!!taken && !on) || (off && !on);
           return (
             <span
-              key={s.id}
+              key={key}
               className={`${styles.opt} ${on ? styles.optOn : ""} ${dis ? styles.optDis : ""}`}
               title={dis ? (off ? "实例暂时连不上" : `已在用「${taken}」`) : s.ssh ?? s.hosts.join("、")}
-              onClick={() => !dis && toggleSite(s.id)}
+              onClick={() => !dis && toggleSite(s)}
             >
               <Icon name={on ? "check" : s.source === "coderepo" ? "book" : "globe"} size={13} />
               {s.name}

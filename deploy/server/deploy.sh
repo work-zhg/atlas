@@ -173,7 +173,8 @@ kubectl -n atlas-infra wait --for=condition=complete job/minio-init --timeout=30
 fi
 # 首次部署之后才加的库：10-infra 的 init SQL 只在数据目录为空时执行，已部署的服务器在这里补建
 # （幂等；app 模式也跑 —— 新服务的库要在它的 Deployment 迁移之前就有）
-for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter atlas_kms atlas_coderepo atlas_report; do
+for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter atlas_kms atlas_coderepo atlas_report \
+          atlas_devicegw; do
   if ! kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -tAc \
        "SELECT 1 FROM pg_database WHERE datname='${db}'" | grep -q 1; then
     kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -c "CREATE DATABASE ${db}"

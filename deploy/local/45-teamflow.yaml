@@ -5,6 +5,8 @@
 #   请求头 X-Uid + X-Tenant-Id + X-Caller-App: teamflow（内网身份传递 §10）。
 # ★ 多实例经 Redis 互相唤醒（ATLAS_TF_REDIS_URL）；运营接口（租户开通 / 删除、定时任务）的签名密钥在
 #   Secret atlas-ops-keys 的 teamflow 项（apply.sh 建，运营中心持有同一把）。
+# ★ 用户中心、Agent 平台的地址是系统参数：初始值在 deploy/local/params/teamflow.json（apply.sh 建 ConfigMap
+#   atlas-params-teamflow，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 # ★ Service 名不叫 atlas-tf：理由同 15-usercenter.yaml（ATLAS_TF_ 是配置前缀）。
 apiVersion: apps/v1
 kind: Deployment
@@ -28,10 +30,17 @@ spec:
           env: &tf-env
             - {name: ATLAS_TF_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_teamflow"}
             - {name: ATLAS_TF_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            - {name: ATLAS_TF_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
-            - {name: ATLAS_TF_ATLAS_BASE_URL, value: "http://atlas-server.atlas-system.svc.cluster.local:8000"}
             - name: ATLAS_TF_OPS_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: teamflow}}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_teamflow", "params", "seed", "/etc/atlas/params.json"]
+          env: *tf-env
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-teamflow}
       containers:
         - name: teamflow
           image: atlas-app:dev

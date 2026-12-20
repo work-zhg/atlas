@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import pytest
 from atlas_knowledge.errors import Invalid
@@ -202,23 +203,53 @@ def test_breaker_opens_after_consecutive_failures_and_cools_down() -> None:
     assert not b.is_open, "冷却过后放行"
 
 
-def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> None:
-    from atlas_knowledge.retrieval.pipeline import new_dataset_retrieval_config
+async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> None:
+    """建议门槛是系统参数（模型名 → 门槛）：换模型、重新校准不用发版（Demo 式代码排查 #3）。"""
+    from atlas_knowledge.retrieval.pipeline import (
+        HYBRID_THRESHOLDS,
+        SEMANTIC_THRESHOLDS,
+        new_dataset_retrieval_config,
+        suggested_thresholds,
+    )
 
-    bge = {"provider": "fastembed", "model": "BAAI/bge-small-zh-v1.5"}
-    cfg = new_dataset_retrieval_config(None, **bge)
+    class Config:
+        def __init__(self, **values: dict[str, float]) -> None:
+            self.values = values
+
+        async def get(self, key: Any) -> Any:
+            return self.values.get(key.name, key.default)
+
+    builtin = Config()
+    bge = await suggested_thresholds(builtin, "BAAI/bge-small-zh-v1.5")
+    cfg = new_dataset_retrieval_config(None, suggested=bge)
     assert cfg["search_method"] == "hybrid_search" and cfg["reranking_enable"]
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.42)
-    cfg = new_dataset_retrieval_config({"search_method": "semantic_search"}, **bge)
+    cfg = new_dataset_retrieval_config({"search_method": "semantic_search"}, suggested=bge)
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.55)
     # 调用方给了门槛开关：按调用方的
-    cfg = new_dataset_retrieval_config({"score_threshold_enabled": False}, **bge)
+    cfg = new_dataset_retrieval_config({"score_threshold_enabled": False}, suggested=bge)
     assert cfg["score_threshold_enabled"] is False
-    # 没校准过的模型、关键词检索：不开门槛
-    other = new_dataset_retrieval_config(None, provider="fastembed", model="fake-embedding")
+    # 没校准过的模型、只校准了语义的模型（混合不开）、关键词检索：不开门槛
+    other = new_dataset_retrieval_config(
+        None, suggested=await suggested_thresholds(builtin, "fake-embedding")
+    )
     assert other["search_method"] == "hybrid_search" and not other["score_threshold_enabled"]
-    ft = new_dataset_retrieval_config({"search_method": "full_text_search"}, **bge)
+    q4b = await suggested_thresholds(builtin, "qwen3-embedding-4b")
+    assert q4b == {"semantic_search": 0.5}
+    assert not new_dataset_retrieval_config(None, suggested=q4b)["score_threshold_enabled"]
+    ft = new_dataset_retrieval_config({"search_method": "full_text_search"}, suggested=bge)
     assert not ft["score_threshold_enabled"]
+    # 运营登记了新模型的校准结果：马上生效
+    ops = Config(
+        **{
+            SEMANTIC_THRESHOLDS.name: {"new-embed": 0.6},
+            HYBRID_THRESHOLDS.name: {"new-embed": 0.4},
+        }
+    )
+    assert await suggested_thresholds(ops, "new-embed") == {
+        "semantic_search": 0.6,
+        "hybrid_search": 0.4,
+    }
 
 
 def test_markdown_frontmatter_and_html_comments() -> None:

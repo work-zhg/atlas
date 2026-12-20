@@ -21,6 +21,7 @@ from ..collab.models import Instruction, NodeSession
 from ..db.base import Base
 from ..db.session import get_sessionmaker
 from ..inbox.models import ChannelBinding, Notification, TeamChannel
+from ..params import teamflow_config
 from ..process.models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from ..projects.models import Project, ProjectRole, ProjectTemplate
 from ..space.models import FlowSpace
@@ -76,6 +77,6 @@ class TeamFlowTenantLifecycle(TenantLifecycle):
 
 
 def mount_ops(app: FastAPI, ops_api_key: str | None, jobs: JobScheduler | None = None) -> None:
-    """运营接口：租户开通 / 删除，以及定时任务（运营中心的「系统任务」）。"""
+    """运营接口：租户开通 / 删除、系统参数（params.py），以及定时任务（运营中心的「系统任务」）。"""
     app.state.ops_guard = guard = OpsGuard(ops_api_key)
-    OpsRoutes.mount(app, guard, TeamFlowTenantLifecycle(app), jobs=jobs)
+    OpsRoutes.mount(app, guard, TeamFlowTenantLifecycle(app), config=teamflow_config(), jobs=jobs)

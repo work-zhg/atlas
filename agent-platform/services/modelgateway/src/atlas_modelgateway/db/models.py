@@ -1,13 +1,15 @@
 """模型平台的表（agent-platform/doc/design/model-gateway-design.html）。
 
-    gw_model       模型：对外的名字、类型、能力、价格、是否启用
+    gw_model       模型：对外的名字、能力（支持的接口、登记的参数）、价格、是否启用
     gw_account     账号：对接一个供应商接口的凭据（地址、加密的密钥、出网方式）
-    gw_route       线路：模型 → 某个账号里的某个上游模型（优先级、权重）
+    gw_route       线路：模型 → 某个账号里的某个上游模型（优先级、权重、参数写法）
+    gw_param_style 参数写法：通用参数的每个取值写成上游请求里的哪段 JSON（平台级，运营维护）
     gw_api_key     API Key：用户 Key（本人申请）与客户端 Key（应用创建，管理员分配模型）
     gw_model_call  调用记录：网关每次调用一条，只追加，按月分区
     gw_audit       平台自己的操作日志（不记 Key 原文）
 
-★ 全部是租户表（TenantOwned）：查询按当前租户自动过滤（atlas_tenancy）。
+★ 除了平台级的市场模型、参数写法，都是租户表（TenantOwned）：查询按当前租户自动过滤
+  （atlas_tenancy）。
 
 ★ 自增 id + uuid 逻辑主键；关联与 API 一律用 uuid（字段名 xxx_uuid）。不建外键。
 ★ 表名带 gw_ 前缀：model_* 和 pydantic 的保留前缀撞名，ORM 类名也就不能叫 Model。
@@ -48,7 +50,6 @@ NAMING_CONVENTION = {
 }
 
 VISIBILITIES = ("public", "private")
-MODEL_KINDS = ("chat", "embedding", "rerank")
 EGRESS = ("direct", "proxy")
 KEY_TYPES = ("user", "client")
 KEY_STATUSES = ("pending", "active", "blocked")
@@ -73,11 +74,9 @@ class GwModel(TenantOwned, _Row, Base):
     #: 模型名：调用时传的 model；租户内唯一，不能改
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     display_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
-    #: chat / embedding / rerank
-    kind: Mapped[str] = mapped_column(String(16), default="chat", nullable=False)
     #: 停用：调用立即报「模型已停用」，Key 里保留
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    #: 对调用方承诺的能力（kernel.ModelCaps）：看图、工具、思考、上下文、最大输出
+    #: 对调用方承诺的能力（kernel.ModelCaps）：支持的接口、登记的参数、看图、工具、上下文、最大输出
     caps: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     #: 对内统一价（kernel.Price）：元 / 百万 token；空 = 不计费
     price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
@@ -89,7 +88,6 @@ class GwModel(TenantOwned, _Row, Base):
 
     __table_args__ = (
         CheckConstraint("visibility IN ('public','private')", name="visibility"),
-        CheckConstraint("kind IN ('chat','embedding','rerank')", name="kind"),
         UniqueConstraint("tenant_uuid", "name", name="uq_gw_model_tenant_uuid_name"),
     )
 
@@ -145,6 +143,8 @@ class GwRoute(TenantOwned, _Row, Base):
     upstream_model: Mapped[str] = mapped_column(String(200), nullable=False)
     priority: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     weight: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    #: 参数写法（gw_param_style.code）：通用参数按它写成这条线路上游的字段
+    param_style: Mapped[str] = mapped_column(String(64), default="standard", nullable=False)
 
     __table_args__ = (
         CheckConstraint("weight > 0", name="weight"),
@@ -255,7 +255,6 @@ class GwMarketModel(_Row, Base):
 
     name: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), default="chat", nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     caps: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
@@ -271,6 +270,8 @@ class GwMarketModel(_Row, Base):
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
     endpoints: Mapped[dict[str, str]] = mapped_column(JSONType, default=dict, nullable=False)
     upstream_model: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: 参数写法（gw_param_style.code）
+    param_style: Mapped[str] = mapped_column(String(64), default="standard", nullable=False)
     #: 上游密钥的 KMS 密文（密钥 model.account）；自部署可以没有
     secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
@@ -284,7 +285,6 @@ class GwMarketModel(_Row, Base):
 
     __table_args__ = (
         CheckConstraint("status IN ('listed','delisted','disabled')", name="status"),
-        CheckConstraint("kind IN ('chat','embedding','rerank')", name="kind"),
         CheckConstraint("egress IN ('direct','proxy')", name="egress"),
     )
 
@@ -318,6 +318,27 @@ class GwMarketAdoption(TenantOwned, _Row, Base):
             "tenant_uuid", "market_model_uuid", name="uq_gw_market_adoption_tenant_model"
         ),
     )
+
+
+class GwParamStyle(_Row, Base):
+    """参数写法（shared/params.py 的 ParamStyle）：平台级，不属于任何租户，平台运营在运营中心维护。
+
+    templates  {格式: {通用参数: {取值或 "*": 要并进上游请求的 JSON 片段}}}
+    base       在哪个写法的基础上改：某个格式的某个参数没写，就用 base 的
+    builtin    产品自带的（迁移时建好）：能改不能删
+    ★ 线路、市场模型按 code 引用；被引用的写法不能删。改完全平台的网关重新加载（全局配置版本号）。
+    """
+
+    __tablename__ = "gw_param_style"
+
+    code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    base: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    templates: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
 
 class GwAudit(TenantOwned, _Row, Base):

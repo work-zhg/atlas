@@ -20,18 +20,24 @@ export function ModelPicker({
   onChange,
   disabled = false,
   locked,
+  replaced,
 }: {
   value: string;
   /** 智能体配置的主模型 */
   defaultModel: string;
-  /** 能选的模型（selectableModels） */
+  /** 列出的模型（selectableModels）；此刻用不了的置灰 */
   models: ModelInfo[];
   onChange: (model: string) => void;
   disabled?: boolean;
   /** 不能在对话里换时的原因（CLI 智能体） */
   locked?: string;
+  /** 原本要用的模型此刻用不了、已自动换成 value（resolveModel） */
+  replaced?: ModelInfo;
 }) {
   const label = models.find((m) => m.model === value)?.display_name || value;
+  const notice = replaced
+    ? `${replaced.model === defaultModel ? "默认模型" : "上次用的模型"}「${replaced.display_name || replaced.model}」暂不可用，已换成「${label}」`
+    : undefined;
   if (locked || models.length === 0) {
     return (
       <span className={styles.pill} style={{ cursor: "default" }} title={locked ?? "模型"}>
@@ -48,21 +54,23 @@ export function ModelPicker({
         selectable: true,
         selectedKeys: [value],
         onClick: ({ key }) => onChange(key),
-        items: models.map((m) => ({
-          key: m.model,
-          label: (
-            <div style={{ padding: "2px 0", maxWidth: 280 }}>
-              <div style={{ fontWeight: 600 }}>{m.display_name || m.model}</div>
-              {m.model === defaultModel && (
-                <div style={{ fontSize: 12, color: "var(--fg-3)" }}>智能体默认</div>
-              )}
-            </div>
-          ),
-        })),
+        items: models.map((m) => {
+          const notes = [m.model === defaultModel && "智能体默认", !m.is_available && "暂不可用"].filter(Boolean);
+          return {
+            key: m.model,
+            disabled: !m.is_available,
+            label: (
+              <div style={{ padding: "2px 0", maxWidth: 280 }}>
+                <div style={{ fontWeight: 600 }}>{m.display_name || m.model}</div>
+                {notes.length > 0 && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{notes.join(" · ")}</div>}
+              </div>
+            ),
+          };
+        }),
       }}
     >
-      <button type="button" className={styles.pill} disabled={disabled} title="选择模型" aria-label="模型">
-        <Icon name="brain" size={14} />
+      <button type="button" className={styles.pill} disabled={disabled} title={notice ?? "选择模型"} aria-label="模型">
+        <Icon name={notice ? "alert" : "brain"} size={14} style={notice ? { color: "var(--warning)" } : undefined} />
         {label}
         <Icon name="down" size={13} />
       </button>

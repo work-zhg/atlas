@@ -108,6 +108,14 @@ def test_no_route_suggests_another_model_without_provider_details() -> None:
     assert "换一个模型" in found.message
 
 
+def test_model_busy_is_not_reported_as_quota_used_up() -> None:
+    """线路都在限流冷却里：说模型正忙、稍后再试，不说「额度用完」（qwen4 一次断连后的误报）。"""
+    exc = _gateway_refusal(anthropic.RateLimitError, 429, "model_busy", "全部可用线路都在冷却中")
+    found = model_call_failure(exc)
+    assert found is not None and found.kind == "model_rate_limited" and found.retryable
+    assert "正忙" in found.message and "额度" not in found.message
+
+
 def test_platform_outage_at_run_start_only_says_busy() -> None:
     """开跑前平台连不上：用户处理不了，只说系统忙。
 
@@ -124,10 +132,10 @@ def test_platform_outage_at_run_start_only_says_busy() -> None:
 
 
 def test_other_failures_are_left_to_engine_classify() -> None:
-    """模型繁忙、上游出错：交给 engine 的 classify 按状态码分。"""
+    """上游出错：交给 engine 的 classify 按状态码分。"""
     assert model_call_failure(RuntimeError("boom")) is None
-    busy = _gateway_refusal(anthropic.RateLimitError, 429, "model_busy", "模型繁忙")
-    assert model_call_failure(busy) is None
+    upstream = _gateway_refusal(anthropic.APIStatusError, 503, "upstream_error", "上游出错")
+    assert model_call_failure(upstream) is None
 
 
 # ───────────────────────────── 客户端 Key

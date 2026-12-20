@@ -85,8 +85,6 @@ BRIDGE_DIR = "/tmp/atlas-bridge"
 #: bridge 的服务令牌放在 Pod 的这个环境变量里（基座另生成，和 execd 令牌不是同一个）。
 #: 拉起 bridge 的脚本把它写成 bridge 认的文件，再从 bridge 的环境里去掉
 SERVICE_TOKEN_ENV = "ATLAS_BRIDGE_TOKEN"
-#: 会话 Pod 模板把 Secret atlas-cli-model 挂在这里（sandbox/base/lifecycle/seed/cli.yaml）
-MODEL_KEY_FILE = "/run/secrets/atlas/model_api_key"
 #: 经模型网关时，主体 Key 随这个会话 bridge 的环境变量进来（拉起脚本转成 CLI 认的变量）。
 #: ★ 不放进 Pod 的规格：主体 Key 按智能体分，同一个 Pod 里的会话可能用不同的智能体
 MODEL_KEY_ENV = "ATLAS_MODEL_KEY"
@@ -383,10 +381,8 @@ class BridgeLauncher:
         ★ 令牌和模型 key 不留在 bridge 的环境里（bridge 只把白名单里的变量传给 CLI，
           这里再去掉一层）。
         """
-        s = self._settings
         cli, model, layout = req.cli, req.model, req.layout
         session = str(req.thread_uuid)
-        claude = cli.cli_type == "claude-code" and bool(s.cli_model_base_url) and model is None
         agent_env: dict[str, str] = {}
         allow = list(_AGENT_ENV_BASE)
         if model is not None:
@@ -406,14 +402,6 @@ class BridgeLauncher:
                     f"{k}: {v}" for k, v in model.headers.items()
                 )
             allow.append("ANTHROPIC_AUTH_TOKEN")  # 脚本从 ATLAS_MODEL_KEY 转过来
-        if claude:
-            # base_url 指向任何 Anthropic 兼容端点即可
-            agent_env["ANTHROPIC_BASE_URL"] = s.cli_model_base_url
-            if s.cli_model_name:
-                agent_env["ANTHROPIC_MODEL"] = s.cli_model_name
-                # 小模型也指过去：不指的话 CLI 会去找端点上不存在的 haiku
-                agent_env["ANTHROPIC_SMALL_FAST_MODEL"] = s.cli_model_name
-            allow.append("ANTHROPIC_AUTH_TOKEN")  # 脚本从挂进来的文件读出来
         trust = MitmTrust() if req.credential_proxy else None
         agent_env.update(_git_env(trust))
         if trust is not None:
@@ -451,11 +439,6 @@ class BridgeLauncher:
             env[MODEL_KEY_ENV] = model.key
             script += f'ANTHROPIC_AUTH_TOKEN="${MODEL_KEY_ENV}"; export ANTHROPIC_AUTH_TOKEN; '
             unset += f" -u {MODEL_KEY_ENV}"
-        elif claude:
-            script += (
-                f'if [ -r {MODEL_KEY_FILE} ]; then ANTHROPIC_AUTH_TOKEN="$(cat {MODEL_KEY_FILE})"; '
-                "export ANTHROPIC_AUTH_TOKEN; fi; "
-            )
         log = q(f"{BRIDGE_DIR}/{session}.log")
         script += (
             f"echo $$ > {q(f'{BRIDGE_DIR}/{session}.pid')}; "

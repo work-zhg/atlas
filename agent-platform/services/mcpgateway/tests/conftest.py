@@ -76,21 +76,21 @@ def _environment() -> Iterator[str]:
     with serve_in_thread(http_upstreams(_MCP, _REST)) as base:
         overrides = {
             "ATLAS_MCPGW_DATABASE_URL": TEST_URL,
-            "ATLAS_MCPGW_MAINTAINER_TICK_S": "0",
-            "ATLAS_MCPGW_MANUAL_REFRESH_MIN_INTERVAL_S": "0",
-            "ATLAS_MCPGW_UC_BASE_URL": "http://uc.invalid",
-            "ATLAS_MCPGW_DISCOVERY_TIMEOUT_S": "5",
-            "ATLAS_MCPGW_PERM_CACHE_TTL_S": "0",
             # 上游替身都在本机：放开回环（默认不许连内部地址，见 upstream/guard.py）
             "ATLAS_MCPGW_UPSTREAM_ALLOW_CIDRS": '["127.0.0.0/8", "::1/128"]',
             "ATLAS_MCPGW_OPS_API_KEY": OPS_KEY,
-            # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
-            "ATLAS_MCPGW_KMS_URL": "http://kms.invalid",
-            "ATLAS_MCPGW_KMS_REWRAP_INTERVAL_S": "0",
         }
         saved = {k: os.environ.get(k) for k in overrides}
         os.environ.update(overrides)
         get_settings.cache_clear()
+        # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
+        settings = get_settings()
+        settings.maintainer_tick_s = 0
+        settings.uc_base_url = "http://uc.invalid"
+        settings.perm_cache_ttl_s = 0
+        # 真要连 KMS 就会失败：服务里的 KMS 一律由 _local_kms 换成 LocalKms
+        settings.kms_url = "http://kms.invalid"
+        settings.kms_rewrap_interval_s = 0
 
         async def _ensure() -> None:
             engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
@@ -106,6 +106,7 @@ def _environment() -> Iterator[str]:
         from atlas_mcpgateway.__main__ import migrate
 
         migrate()
+        asyncio.run(_test_params())
         try:
             yield base
         finally:
@@ -116,6 +117,22 @@ def _environment() -> Iterator[str]:
                 else:
                     os.environ[k] = v
             get_settings.cache_clear()
+
+
+async def _test_params() -> None:
+    """系统参数（params.py）：立即刷新不限间隔、发现超时短一点。"""
+    from atlas_mcpgateway.db.session import get_engine, get_sessionmaker
+    from atlas_mcpgateway.params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, gateway_config
+
+    config = gateway_config()
+    await config.register()
+    for key, value in ((MANUAL_REFRESH_MIN_S, 0), (DISCOVERY_TIMEOUT_S, 5)):
+        entry = await config.entry(key.name)
+        if entry.effective != value:
+            await config.set(key.name, value, expected_version=entry.item.version, by="test")
+    await get_engine().dispose()
+    get_engine.cache_clear()
+    get_sessionmaker.cache_clear()
 
 
 @pytest.fixture

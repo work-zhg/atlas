@@ -273,9 +273,26 @@ async def list_templates(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, archived: bool = False
 ) -> list[dict[str, Any]]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
-    return [
-        template_out(t) for t in await svc.templates.of_team(team_id, include_archived=archived)
-    ]
+    rows = await svc.templates.of_team(team_id, include_archived=archived)
+    used = await svc.projects.projects_using([t.uuid for t in rows])
+    out = []
+    for t in rows:
+        # 卡片上的概要：按最新发布版（没发布过按草稿）
+        v = await svc.templates.latest_published(t.uuid)
+        d = None if v else await svc.templates.draft(t.uuid)
+        s = v.structure if v else (d.structure if d else {})
+        nodes = s.get("nodes") or {}
+        out.append(
+            {
+                **template_out(t),
+                "summary": {
+                    "steps": [nodes[n]["name"] for n in structure.node_ids(s) if n in nodes],
+                    "has_form": bool((s.get("form") or {}).get("fields")),
+                    "projects": used.get(t.uuid, []),
+                },
+            }
+        )
+    return out
 
 
 @router.post("/teams/{team_id}/templates", status_code=201)
@@ -297,7 +314,13 @@ async def get_template(
 ) -> dict[str, Any]:
     t = await svc.templates.get(template_id)
     await access.require(p, Action.PROCESS_VIEW, t.team_uuid)
-    return template_out(t, await svc.templates.draft(t.uuid), await svc.templates.versions(t.uuid))
+    latest = await svc.templates.latest_published(t.uuid)
+    return template_out(
+        t,
+        await svc.templates.draft(t.uuid),
+        await svc.templates.versions(t.uuid),
+        published=latest.structure if latest else None,
+    )
 
 
 @router.patch("/templates/{template_id}")

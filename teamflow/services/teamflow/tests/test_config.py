@@ -102,8 +102,20 @@ async def test_template_draft_conflict_and_publish() -> None:
     # 拿旧的 rev 再存 → 冲突
     r = await li.put(f"/api/v1/templates/{t['id']}/draft", {"structure": structure(), "rev": rev})
     assert r.status_code == 409
+    assert ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]["changed"] is True
     v = ok(await li.post(f"/api/v1/templates/{t['id']}/publish", {"note": "首版"}), 201)
     assert v["version_no"] == 1
+    # 刚发布、没改过：不算有未发布的修改
+    draft = ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]
+    assert draft["changed"] is False
+    edited = structure()
+    edited["roles"]["pm"] = "产品经理"
+    ok(
+        await li.put(
+            f"/api/v1/templates/{t['id']}/draft", {"structure": edited, "rev": draft["rev"]}
+        )
+    )
+    assert ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]["changed"] is True
 
 
 async def test_project_readiness_and_launchable() -> None:
@@ -111,6 +123,13 @@ async def test_project_readiness_and_launchable() -> None:
     env = await setup_project(w)
     li = w.as_("li")
     pid, tid = env["project"]["id"], env["template"]["id"]
+    # 模板列表的卡片概要：步骤、有没有表单、用在哪几个项目
+    [card] = ok(await li.get(f"/api/v1/teams/{env['team']['id']}/templates"))
+    assert card["summary"] == {
+        "steps": ["需求澄清", "PRD", "编码", "测试用例"],
+        "has_form": False,
+        "projects": ["支付中台"],
+    }
     detail = ok(await li.get(f"/api/v1/projects/{pid}"))
     assert detail["bindings"][0]["ready"] is True
     assert [t["id"] for t in ok(await li.get(f"/api/v1/projects/{pid}/launchable"))] == [tid]

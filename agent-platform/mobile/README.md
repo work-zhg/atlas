@@ -23,7 +23,7 @@
 
 和网页同一套：调用户中心 `POST /uc/api/v1/auth/login`，会话在 Cookie 里（系统的 CookieManager 管，之后的请求自动带上）；
 写请求带 `X-UC-CSRF`，值是登录时 `Set-Cookie` 里的 `uc_csrf`，存在 SecureStore。后端不用为 App 改东西。
-服务器地址在登录页可以改，默认 `https://atlas.techstz.com`。只支持 HTTPS（`app.json` 里关了明文 HTTP），没写协议时补 `https://`。
+服务器地址在登录页可以改，默认 `https://atlas.techstz.com`；给别的环境打包时设 `EXPO_PUBLIC_DEFAULT_SERVER=https://…`（打包时内联，不用改代码）。只支持 HTTPS（`app.json` 里关了明文 HTTP），没写协议时补 `https://`。
 
 ## 目录
 

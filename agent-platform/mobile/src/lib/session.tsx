@@ -23,7 +23,11 @@ const KEY_REFRESH = "atlas.refresh";
 const KEY_ACCOUNT = "atlas.account";
 const KEY_TENANT = "atlas.tenant";
 
-export const DEFAULT_SERVER = "https://atlas.techstz.com";
+/**
+ * 默认服务器：打包时用 EXPO_PUBLIC_DEFAULT_SERVER 注入（给别的环境、私有化部署打包不用改代码），
+ * 没给就是公司的线上地址。登录页里用户还能自己改。
+ */
+export const DEFAULT_SERVER = (process.env.EXPO_PUBLIC_DEFAULT_SERVER || "https://atlas.techstz.com").replace(/\/+$/, "");
 /** 0.1.0 的默认地址是 HTTP；App 已不允许明文，装过 0.1.0 的手机里记着它，读出来换成 DEFAULT_SERVER */
 const LEGACY_DEFAULT_SERVER = "http://atlas.techstz.com";
 

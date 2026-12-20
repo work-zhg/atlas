@@ -28,6 +28,7 @@ from uuid import UUID
 
 import httpx
 
+from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
 from ...outbound import outbound_headers
 from .catalog import McpToolDef, McpUnavailable, ServerSnapshot
@@ -389,10 +390,10 @@ async def _read_copy(redis: aioredis.Redis | None, tenant: str) -> list[dict[str
 
 
 _metadata = _MetadataCache()
-#: 智能体 id → (过期时刻, 能用什么)
-_access: dict[str, tuple[float, AgentAccess]] = {}
-#: 智能体 id → 上次取到的（网关暂时不可用时沿用）
-_last: dict[str, AgentAccess] = {}
+#: 智能体 id → 能用什么（ttl_s 内不重查）
+_access: ExpiringCache[str, AgentAccess] = ExpiringCache(10_000)
+#: 智能体 id → 上次取到的（网关暂时不可用时沿用，最多 STALE_FOR_S）
+_last: ExpiringCache[str, AgentAccess] = ExpiringCache(10_000)
 
 
 def reset_gateway_cache() -> None:
@@ -416,26 +417,20 @@ async def agent_access(
     网关不可用时沿用上次取到的；从没取到过抛 GatewayUnavailable（调用方决定跳过还是失败）。
     """
     code = str(agent_id)
-    row = _access.get(code)
-    if row is not None and row[0] >= time.monotonic():
-        return row[1]
+    if (hit := _access.get(code)) is not MISS:
+        return hit
     client = GatewayClient(base_url)
     try:
         found = await client.client_key(code)
         if found is None:
             found = await client.ensure_client_key(code, name, owner)
     except GatewayUnavailable:
-        cached = _last.get(code)
-        if cached is None:
+        if (cached := _last.get(code)) is MISS:
             raise
         logger.warning("MCP 网关不可用，沿用上次取到的智能体 Key（%s）", code)
         return cached
-    if len(_access) > 10_000:
-        _access.clear()
-        _last.clear()
-    _last[code] = found
-    if ttl_s > 0:
-        _access[code] = (time.monotonic() + ttl_s, found)
+    _last.put(code, found, STALE_FOR_S)
+    _access.put(code, found, ttl_s)
     return found
 
 
@@ -474,7 +469,7 @@ async def provision_service(settings: Settings, spec: Mapping[str, Any], owner: 
 
 def forget_access(agent_id: UUID | str) -> None:
     """Key 刚被网关拒绝（可能刚重置）、授权刚改过：下次重新取。"""
-    _access.pop(str(agent_id), None)
+    _access.pop(str(agent_id))
 
 
 async def register_agent_key(
@@ -504,7 +499,7 @@ async def delete_agent_key(settings: Settings, agent_id: UUID | str) -> None:
     if not settings.mcp_gateway_url:
         return
     forget_access(agent_id)
-    _last.pop(str(agent_id), None)
+    _last.pop(str(agent_id))
     try:
         await GatewayClient(settings.mcp_gateway_url).delete_client_key(str(agent_id))
     except GatewayUnavailable as exc:

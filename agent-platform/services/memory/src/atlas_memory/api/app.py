@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
+from atlas_appconfig import LiveParams
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -13,6 +14,7 @@ from ..auth import IdentityHeadersMiddleware
 from ..db.models import Base, Entry, Instance, Revision, Topic
 from ..db.session import get_sessionmaker
 from ..errors import MemoryServiceError
+from ..params import memory_config
 from ..perms import CachedPermissions, DataPermissions, UCDataPermissions
 from ..settings import get_settings
 from . import instances, scopes
@@ -25,14 +27,21 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
+        # 之后跟着运营中心的修改刷新
+        settings = get_settings()
+        config = memory_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         owned: UCDataPermissions | None = None
         if perms is None:
-            settings = get_settings()
             owned = UCDataPermissions(settings.uc_base_url)
             app.state.perms = CachedPermissions(owned, settings.perm_cache_ttl_s)
         try:
             yield
         finally:
+            await live.stop()
             if owned is not None:
                 await owned.aclose()
 
@@ -79,4 +88,6 @@ def _mount_ops(app: FastAPI) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
-    OpsRoutes.mount(app, guard, MemoryTenantLifecycle(get_sessionmaker(), base=Base))
+    OpsRoutes.mount(
+        app, guard, MemoryTenantLifecycle(get_sessionmaker(), base=Base), config=memory_config()
+    )

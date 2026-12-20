@@ -36,7 +36,7 @@ def _creds() -> tuple[str, str]:
 
 
 def _spec(model: str) -> AgentSpec:
-    # 刻意不指定 effort / thinking —— 按默认意图发，模型收不收由网关整理
+    # 刻意不指定参数 —— 由模型网关按登记补默认值
     return AgentSpec(
         slug="live",
         name="live",
@@ -81,7 +81,7 @@ async def test_live_tools_produce_inspector_data() -> None:
         slug="live-tools",
         name="工具测试",
         system_prompt="你是助手。先用 write_todos 列计划，再用 write_file 写文件。",
-        model=ModelSpec(model="claude-sonnet-5", effort="low", max_output_tokens=2048),
+        model=ModelSpec(model="claude-sonnet-5", params={"effort": "low"}, max_output_tokens=2048),
         tool_names=("write_todos", "filesystem"),
         limits=LimitSpec(timeout_s=180),
     )
@@ -144,7 +144,7 @@ async def test_live_mcp_web_search_via_gateway() -> None:
         slug="live-search",
         name="搜索宿主",
         system_prompt="需要查证最新事实时用搜索工具，回答带来源链接。",
-        model=ModelSpec(model="claude-sonnet-5", effort="low", max_output_tokens=2048),
+        model=ModelSpec(model="claude-sonnet-5", params={"effort": "low"}, max_output_tokens=2048),
         tool_names=("mcp:serpapi:google_search",),
         limits=LimitSpec(timeout_s=180),
     )

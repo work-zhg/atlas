@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
-from ..shared.kernel import AccountRef, FailureKind, Format, ParamPlan, UpstreamFailure, Usage
+from ..shared.kernel import AccountRef, FailureKind, Format, UpstreamFailure, Usage
 from .spec import AuthStyle, ProviderSpec
 
 __all__ = ["Op", "ProviderDialect", "StandardDialect", "error_fields", "join_url"]
@@ -133,8 +133,6 @@ class ProviderDialect(Protocol):
 
     def url(self, fmt: Format, base: str, op: Op, model: str = "") -> str: ...
 
-    def adjust(self, fmt: Format, body: dict[str, Any], plan: ParamPlan) -> dict[str, Any]: ...
-
     def usage(self, fmt: Format, raw: Mapping[str, Any]) -> Usage: ...
 
     def reasoning(self, delta: Mapping[str, Any]) -> str | None: ...
@@ -180,10 +178,7 @@ class StandardDialect:
             raise ValueError(f"{fmt} 格式没有 {op} 接口")
         return join_url(base, path, model)
 
-    # ── 参数、用量、思考 ────────────────────────────────────────────────
-
-    def adjust(self, fmt: Format, body: dict[str, Any], plan: ParamPlan) -> dict[str, Any]:
-        return body
+    # ── 用量、思考 ──────────────────────────────────────────────────────
 
     def usage(self, fmt: Format, raw: Mapping[str, Any]) -> Usage:
         if fmt is Format.ANTHROPIC:

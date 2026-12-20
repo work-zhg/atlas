@@ -86,7 +86,10 @@ def template_out(
     t: FlowTemplate,
     draft: TemplateDraft | None = None,
     versions: list[TemplateVersion] | None = None,
+    *,
+    published: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """published：最新发布版的结构，给了就算草稿有没有改过（changed）。"""
     out: dict[str, Any] = {
         "id": str(t.uuid),
         "team_id": str(t.team_uuid),
@@ -109,6 +112,8 @@ def template_out(
             "base_version_no": draft.base_version_no,
             "editor": _u(draft.editor),
             "updated_at": _t(draft.updated_at),
+            # 和最新发布版不一样（没发布过的一律算改过）：页面据此显示「有未发布的修改」
+            "changed": published is None or draft.structure != published,
         }
     if versions is not None:
         out["versions"] = [
@@ -251,6 +256,7 @@ def instruction_out(i: Instruction) -> dict[str, Any]:
         "kind": i.kind,
         "round": i.round,
         "author": _u(i.author),
+        "note": i.note,
         "status": i.status,
         "run_id": i.atlas_run_id,
         "sent_at": _t(i.sent_at),

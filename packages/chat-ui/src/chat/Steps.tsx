@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import type { ToolCall } from "../lib/run-reducer";
+import { useToolSteps } from "../api/tools";
 import { stepDuration, stepsTitle, stepView } from "../lib/steps";
 import styles from "./chat.module.css";
 import { MemoryNotice } from "./MemoryNotice";
@@ -46,7 +47,7 @@ function detail(call: ToolCall): string {
 
 function Step({ call, live }: { call: ToolCall; live: boolean }) {
   const [open, setOpen] = useState(false);
-  const v = stepView(call);
+  const v = stepView(call, useToolSteps());
   const denied = isAutoDenied(call);
   const running = live && call.status === "running";
   const iconClass =
@@ -77,6 +78,7 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
 }
 
 export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
+  const vocab = useToolSteps();
   const running = live && calls.some((c) => c.status === "running");
   const failed = calls.some((c) => c.status === "error" && !isAutoDenied(c));
   const [open, setOpen] = useState(running);
@@ -102,7 +104,7 @@ export function Steps({ calls, live }: { calls: ToolCall[]; live: boolean }) {
           <Icon name={failed ? "alert" : "check"} size={15} style={{ color: failed ? "var(--warning)" : "var(--fg-3)" }} />
         )}
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {stepsTitle(calls, live)}
+          {stepsTitle(calls, vocab, live)}
         </span>
         <Icon name={open ? "down" : "right"} size={14} style={{ marginLeft: "auto", color: "var(--fg-4)", flex: "none" }} />
       </button>

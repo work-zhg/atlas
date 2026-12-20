@@ -4,20 +4,50 @@
  * 智能平台左侧的「最近对话」（同 ChatGPT / Claude）：取代原来单独的一栏会话列表，对话区更宽。
  *
  * ★ 进行中 / 等你确认的会话标一个圆点：用户离开后要能一眼找回需要处理的那条。
- * ★ 搜索只在已加载的会话里按标题和智能体名找：会话量级下够用，不必为它再开一条后端查询。
+ * ★ 搜索走后端：标题、智能体名、对话内容都能搜，不受已加载的条数限制（产品走查 2026-12-17 #2）。
+ * ★ 默认只列自己发起的；业务应用（TeamFlow 等）建的对话在那边继续，这里收进筛选。
  */
 import { App as AntdApp, Dropdown, Input, Modal } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useDeleteThread, useRenameThread, useThreads } from "@/api/threads";
 import type { Thread } from "@/api/types";
 import { Icon } from "@/components/Icon";
 import styles from "@/components/shell/shell.module.css";
+import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
+import { relativeTime } from "@/lib/format";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;
+
+/**
+ * 快捷键 ⌘/Ctrl + K 打开搜索。侧栏可能还没挂上（刚从别的平台跳回首页）：先记下，挂上时照样打开。
+ */
+let searchPending = false;
+const SEARCH_EVENT = "atlas:search-threads";
+export function openThreadSearch(): void {
+  searchPending = true;
+  window.dispatchEvent(new Event(SEARCH_EVENT));
+}
+
+type Origin = "direct" | "app" | "all";
+const ORIGINS: Record<Origin, { title: string; label: string }> = {
+  direct: { title: "最近对话", label: "我发起的对话" },
+  app: { title: "来自业务应用", label: "来自业务应用（TeamFlow 等）" },
+  all: { title: "全部对话", label: "全部对话" },
+};
+
+/** 打字停下来再查：每敲一个字就查一次后端没必要 */
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
 
 function groupThreads(threads: Thread[]): [string, Thread[]][] {
   const now = new Date();
@@ -59,19 +89,24 @@ export function ThreadHistory() {
   const router = useRouter();
   const pathname = usePathname();
   const { message, modal } = AntdApp.useApp();
-  const threadsQ = useThreads();
   const del = useDeleteThread();
   const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      searchPending = false;
+      setSearching(true);
+    };
+    if (searchPending) open();
+    window.addEventListener(SEARCH_EVENT, open);
+    return () => window.removeEventListener(SEARCH_EVENT, open);
+  }, []);
   const [keyword, setKeyword] = useState("");
+  const [origin, setOrigin] = useState<Origin>("direct");
   const [renaming, setRenaming] = useState<Thread>();
+  const query = useDebounced(keyword.trim(), 300);
+  const threadsQ = useThreads(undefined, { q: query, origin: origin === "all" ? undefined : origin });
 
-  const threads = useMemo(() => threadsQ.data?.pages.flatMap((p) => p.data) ?? [], [threadsQ.data]);
-  const visible = useMemo(() => {
-    const kw = keyword.trim().toLowerCase();
-    return kw
-      ? threads.filter((t) => t.title.toLowerCase().includes(kw) || t.agent_name.toLowerCase().includes(kw))
-      : threads;
-  }, [threads, keyword]);
+  const visible = useMemo(() => threadsQ.data?.pages.flatMap((p) => p.data) ?? [], [threadsQ.data]);
   const groups = useMemo(() => groupThreads(visible), [visible]);
 
   const remove = (t: Thread) =>
@@ -95,26 +130,41 @@ export function ThreadHistory() {
   return (
     <div className={styles.hist}>
       <div className={styles.histHead}>
-        <span>最近对话</span>
-        <button
-          type="button"
-          className={styles.iconBtn}
-          title="搜索对话"
-          aria-label="搜索对话"
-          onClick={() => {
-            setSearching((v) => !v);
-            setKeyword("");
-          }}
-        >
-          <Icon name={searching ? "x" : "search"} size={14} />
-        </button>
+        <span>{ORIGINS[origin].title}</span>
+        <span style={{ display: "inline-flex", gap: 2 }}>
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              selectable: true,
+              selectedKeys: [origin],
+              items: (Object.keys(ORIGINS) as Origin[]).map((k) => ({ key: k, label: ORIGINS[k].label })),
+              onClick: ({ key }) => setOrigin(key as Origin),
+            }}
+          >
+            <button type="button" className={styles.iconBtn} title="筛选对话" aria-label="筛选对话">
+              <Icon name="filter" size={14} />
+            </button>
+          </Dropdown>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            title="搜索对话"
+            aria-label="搜索对话"
+            onClick={() => {
+              setSearching((v) => !v);
+              setKeyword("");
+            }}
+          >
+            <Icon name={searching ? "x" : "search"} size={14} />
+          </button>
+        </span>
       </div>
       {searching && (
         <Input
           size="small"
           allowClear
           autoFocus
-          placeholder="按标题或智能体找"
+          placeholder="搜标题、智能体或聊过的内容（⌘K）"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           style={{ margin: "2px 0 6px" }}
@@ -123,7 +173,7 @@ export function ThreadHistory() {
 
       {threadsQ.isPending && <div className={styles.histGroup}>加载中…</div>}
       {!threadsQ.isPending && visible.length === 0 && (
-        <div className={styles.histGroup}>{keyword ? "没有找到" : "还没有对话"}</div>
+        <div className={styles.histGroup}>{query ? "没有找到" : "还没有对话"}</div>
       )}
 
       {groups.map(([label, list]) => (
@@ -145,8 +195,16 @@ export function ThreadHistory() {
                 ) : badge?.live ? (
                   <span className={`${styles.dot} ${styles.dotRun}`} title="进行中" />
                 ) : null}
+                <span
+                  className={styles.histAvatar}
+                  style={{ background: avatarBackground(t.agent_avatar_key, t.agent_id) }}
+                  title={t.agent_name}
+                >
+                  {avatarLetter(t.agent_name)}
+                </span>
                 <span className={styles.histTitle}>{t.title || "新对话"}</span>
                 {t.source_app && <span className={styles.histTag}>{appName(t.source_app)}</span>}
+                <span className={styles.histTime}>{relativeTime(t.updated_at)}</span>
                 <Dropdown
                   trigger={["click"]}
                   menu={{
@@ -181,7 +239,7 @@ export function ThreadHistory() {
         </div>
       ))}
 
-      {threadsQ.hasNextPage && !keyword && (
+      {threadsQ.hasNextPage && (
         <button
           type="button"
           className={styles.item}

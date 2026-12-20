@@ -7,6 +7,7 @@ import signal
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
+from atlas_appconfig import LiveParams, preload
 from atlas_engine.contracts import SYSTEM_BUSY, EngineError
 from atlas_jobs import JobScheduler
 from atlas_tenancy import TenantScope
@@ -35,6 +36,7 @@ from .instance import instance_id
 from .maintainer import Maintainer
 from .memory import Backfiller, make_memory_runtime
 from .ops import mount_ops
+from .ops.setup import SetupStore
 from .outbound import IdentityScopeMiddleware
 from .redisx import get_redis_component, make_redis, shared_redis
 from .runtime_config import RuntimeConfig
@@ -97,6 +99,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 运行期配置（支线 C）：把 Atlas 声明的 key 登记到库里。★ 类型和库里的对不上直接启动失败 ——
     #   要改类型就换 key 名（滚动发布时新旧两版同时读同一行）
     await app.state.runtime_config.config.register()
+    # 系统参数（config.py 的 param 字段）：读一次库里的值，之后每隔几秒看一眼有没有改过
+    live_params = LiveParams(settings, app.state.runtime_config.config)
+    await live_params.start()
     # CLI 智能体的执行环境：沙箱组件的会话 Pod（c4-model/agent/sandbox/
     # code-sandbox-session-pod.html），由 OpenSandbox 的 opensandbox-cli 建。
     # 建沙箱的效率锁在 Redis：用进程级的共享连接（redisx.RedisComponent）
@@ -167,12 +172,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 if memory is not None
                 else None
             ),
+            setup_secrets=SetupStore(
+                app.state.runtime_config.config, app.state.runtime_config.keys
+            ).rewrap_secrets,
         )
         background.append(asyncio.create_task(maintainer.run_forever(), name="maintainer"))
 
     try:
         yield
     finally:
+        await live_params.stop()
         start_drain()  # 没收到 SIGTERM 的停机（本机 Ctrl-C、测试）也走交接
         await executor.shutdown()
         await jobs.stop()
@@ -195,6 +204,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    # ★ 先读一次系统参数：下面建的用户中心客户端、SSE 闸门要用上库里的值（重启生效的那些）
+    preload(get_settings(), get_settings().database_url)
     app = FastAPI(title="Atlas", version="0.1.0", lifespan=lifespan)
     # 用户中心客户端（权限设计 §4）：每个请求按 X-Auth-Uid 取授权快照；内网免令牌，不需要应用凭据。
     # ★ 建在这里而不是 lifespan：app 一建出来鉴权就可用（lifespan 结束时关闭）

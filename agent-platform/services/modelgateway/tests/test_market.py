@@ -18,12 +18,13 @@ from atlas_modelgateway.gateway.config import MarketQuota, ModelEntry
 from atlas_modelgateway.gateway.format import AddressGuard
 from atlas_modelgateway.gateway.market_limit import MarketLimiter
 from atlas_modelgateway.settings import get_settings
-from atlas_modelgateway.shared.kernel import GatewayError, ModelCaps, ModelKind, Price
+from atlas_modelgateway.shared.kernel import GatewayError, ModelCaps, Price
 from atlas_opsapi import sign
 from atlas_tenancy import SystemReason, TenantScope
 from conftest import _OpenGuard
 from gw_testkit import FakeUpstream, anthropic_json, error, seed
 from modelgw_testkit import ADMIN, ALICE, OTHER_TENANT, TENANT, as_app, as_user
+from pydantic import SecretStr
 from sqlalchemy import select
 
 OPS_KEY = "ops-key-for-market-tests"
@@ -35,8 +36,7 @@ async def platform(
 ) -> AsyncIterator[httpx.AsyncClient]:
     from atlas_modelgateway.api.app import create_app
 
-    monkeypatch.setenv("ATLAS_MODELGW_OPS_API_KEY", OPS_KEY)
-    get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "ops_api_key", SecretStr(OPS_KEY))
     application = create_app(perms=perms, probe_transport=upstream.transport())
     application.state.guard = _OpenGuard()
     async with (
@@ -46,7 +46,6 @@ async def platform(
         ) as c,
     ):
         yield c
-    get_settings.cache_clear()
 
 
 async def ops(c: httpx.AsyncClient, method: str, path: str, body: Any = None) -> httpx.Response:
@@ -61,8 +60,13 @@ def _model(name: str = "qwen4-35b-a3b", **extra: Any) -> dict[str, Any]:
     return {
         "name": name,
         "display_name": "Qwen4 35B-A3B",
-        "kind": "chat",
-        "caps": {"vision": True, "tools": True, "thinking": "optional", "context_window": 65536},
+        "caps": {
+            "interfaces": ["chat"],
+            "vision": True,
+            "tools": True,
+            "thinking": "optional",
+            "context_window": 65536,
+        },
         "provider": "anthropic",
         "endpoints": {"anthropic": "https://qwen.test/anthropic"},
         "upstream_model": "qwen-up",
@@ -377,7 +381,6 @@ def _entry(rpm: int | None, conc: int | None) -> ModelEntry:
         tenant_uuid=UUID(TENANT),
         name=f"m-{uuid4().hex[:6]}",
         display_name="m",
-        kind=ModelKind.CHAT,
         enabled=True,
         caps=ModelCaps(),
         price=Price(),
@@ -455,3 +458,35 @@ async def test_market_from_own_keeps_the_name_and_the_keys(platform: httpx.Async
     keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()
     [k] = [k for k in keys if k["id"] == str(s.key_uuid)]
     assert [(x["name"], x["state"]) for x in k["models"]] == [("qwen-own", "ok")]
+
+
+# ── 参数写法（平台级，运营维护） ────────────────────────────────────────
+
+
+async def test_param_styles_are_maintained_by_ops(platform: httpx.AsyncClient) -> None:
+    c = platform
+    catalog = (await ops(c, "GET", "/ops/v1/param-catalog")).json()
+    builtin = {s["code"]: s for s in catalog["styles"]}
+    assert builtin["standard"]["builtin"] and builtin["qwen"]["base"] == "standard"
+    # 新建：在标准写法的基础上只改 OpenAI 格式的思考
+    style = {
+        "code": "kimi",
+        "name": "Kimi",
+        "base": "standard",
+        "templates": {"openai": {"thinking": {"off": {"thinking": {"type": "disabled"}}}}},
+    }
+    r = await ops(c, "POST", "/ops/v1/param-styles", style)
+    assert r.status_code == 201, r.text
+    # 模板不对：不认识的参数、不认识的取值
+    bad = {**style, "code": "bad", "templates": {"openai": {"thinking": {"never": {}}}}}
+    r = await ops(c, "POST", "/ops/v1/param-styles", bad)
+    assert r.status_code == 400 and "never" in r.json()["detail"]
+    r = await ops(c, "PUT", "/ops/v1/param-styles/kimi", {**style, "base": "missing"})
+    assert r.status_code == 400 and "missing" in r.json()["detail"]
+    # 市场模型用着它就不能删；内置的不能删
+    r = await ops(c, "POST", "/ops/v1/market/models", _model("m-kimi", param_style="kimi"))
+    assert r.status_code == 201 and r.json()["upstream"]["param_style"] == "kimi"
+    assert (await ops(c, "DELETE", "/ops/v1/param-styles/kimi")).status_code == 409
+    assert (await ops(c, "DELETE", "/ops/v1/param-styles/standard")).status_code == 409
+    r = await ops(c, "POST", "/ops/v1/market/models", _model("m-x", param_style="nope"))
+    assert r.status_code == 400 and "nope" in r.json()["detail"]

@@ -91,7 +91,7 @@ class Report:
                 RedisConfig(url=settings.redis_url, service=settings.redis_service)
             )
             redis = redis_rt.commands
-        guard = AddressGuard(resolver)
+        guard = AddressGuard(resolver, platform_networks=settings.platform_networks)
         config = AppConfig(sessions, CONFIG_KEYS)
         return cls(
             settings=settings,

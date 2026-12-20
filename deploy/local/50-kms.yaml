@@ -13,6 +13,8 @@
 # ★ ClusterIP：加解密接口（/v1/encrypt、/v1/decrypt、/v1/rewrap、/v1/data-keys）只在集群内，应用按
 #   http://atlas-kms.atlas-system.svc.cluster.local:8110 调，X-Caller-App 写自己的编码；API 网关只登记管理路径
 #   （/kms/v1/me、/kms/v1/keys…、/kms/v1/audit…、/kms/v1/root…，infra-platform/gateway/routes.yaml）。
+# ★ 用户中心的地址、轮换周期、审计保留期是系统参数：初始值在 deploy/local/params/kms.json（apply.sh 建 ConfigMap
+#   atlas-params-kms，initContainer params 只写库里还没设过的），以后在 kms-ui「系统参数」改（「全部密钥」Owner）。
 # ★ 管理员：kms 在用户中心是「仅系统租户」的应用，录入方法见 kms/services/kms/README.md「用户中心登记」。
 apiVersion: apps/v1
 kind: Deployment
@@ -39,6 +41,13 @@ spec:
           command: ["python", "-m", "atlas_kms", "migrate"]
           env:
             - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_kms", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
       containers:
         - name: kms
           image: atlas-app:dev
@@ -49,8 +58,6 @@ spec:
             - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
             - {name: ATLAS_KMS_ROOT_KEYS_FILE, value: /var/run/kms/root-keys}
             - {name: ATLAS_KMS_ROOT_KEYS_SOURCE, value: "K8s Secret atlas-kms-root"}
-            # 管理员的授权快照（开放接口，内网请求头）
-            - {name: ATLAS_KMS_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             # 前端与后端同源（都经 API 网关），不需要 CORS
             - {name: ATLAS_KMS_CORS_ORIGINS, value: "[]"}
           volumeMounts:
@@ -66,6 +73,8 @@ spec:
             secretName: atlas-kms-root
             defaultMode: 0400
             items: [{key: root_keys, path: root-keys}]
+        - name: params
+          configMap: {name: atlas-params-kms}
 ---
 apiVersion: v1
 kind: Service

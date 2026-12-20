@@ -1,16 +1,16 @@
 "use client";
 
-/** 团队 · 团队设置：基本信息、通知渠道、归档。只有团队管理员能看 */
+/** 团队 · 团队设置：基本信息、归档。只有团队管理员能看。
+ *  ★ 通知渠道（企业微信 / 钉钉 / 邮件）后端还没实现，不放出来：能开却一条都不发，评审会被耽误 */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Popconfirm, Switch } from "antd";
+import { App, Button, Input, Popconfirm } from "antd";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { Empty, Icon, Loading, Page, PageHead, Who } from "@/components/ui";
+import { Empty, Icon, Loading, Page, PageHead } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
-import { useTeamChannels, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Team, TeamChannels } from "@/lib/types";
+import type { Team } from "@/lib/types";
 
 export default function TeamSettings() {
   const { team, loading } = useCurrentTeam();
@@ -34,27 +34,12 @@ function Settings({ team }: { team: Team }) {
   const router = useRouter();
   const [name, setName] = useState(team.name);
   const [desc, setDesc] = useState(team.description ?? "");
-  const members = useTeamMembers(team.id);
-  const channels = useTeamChannels(team.id);
-  const [ch, setCh] = useState<TeamChannels | null>(null);
-  useEffect(() => setCh(channels.data ?? null), [channels.data]);
-  const owners = (members.data?.members ?? []).filter((m) => m.level === "OWNER");
 
   const save = async () => {
     try {
       await api.patch(`/teams/${team.id}`, { name: name.trim(), description: desc.trim(), version: team.version });
       await qc.invalidateQueries({ queryKey: ["teams"] });
       message.success("已保存");
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
-  const setChannel = async (patch: Partial<TeamChannels>) => {
-    const next = { ...(ch ?? { wecom: false, dingtalk: false, email_digest: false }), ...patch };
-    setCh(next);
-    try {
-      await api.put(`/teams/${team.id}/channels`, next);
-      await qc.invalidateQueries({ queryKey: ["team", team.id, "channels"] });
     } catch (e) {
       message.error(errorText(e));
     }
@@ -69,16 +54,6 @@ function Settings({ team }: { team: Team }) {
     }
   };
 
-  const sw = (key: keyof TeamChannels, title: string, d: string) => (
-    <div className="row" style={{ padding: "8px 0", borderBottom: "1px solid var(--tf-line-soft)" }}>
-      <div className="grow">
-        <b className="sm">{title}</b>
-        <div className="xs muted">{d}</div>
-      </div>
-      <Switch checked={!!ch?.[key]} onChange={(v) => void setChannel({ [key]: v })} />
-    </div>
-  );
-
   return (
     <Page narrow>
       <PageHead title={`团队设置 · ${team.name}`} />
@@ -88,7 +63,6 @@ function Settings({ team }: { team: Team }) {
           <div>
             <div className="sm" style={{ marginBottom: 6 }}>团队名称</div>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
-            <div className="xs faint" style={{ marginTop: 4 }}>同一企业里不能重名</div>
           </div>
           <div>
             <div className="sm" style={{ marginBottom: 6 }}>说明</div>
@@ -101,26 +75,6 @@ function Settings({ team }: { team: Team }) {
             </Button>
           </div>
         </div>
-      </div>
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <h2 style={{ marginBottom: 10 }}>团队管理员</h2>
-        <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
-          {owners.map((m) => (
-            <Who key={m.id} id={m.id} name={m.name} size={20} />
-          ))}
-        </div>
-        <div className="xs faint" style={{ marginTop: 8 }}>
-          团队管理员能配置团队、流程模板和项目，至少保留一个；在「成员与数字员工」里改
-        </div>
-      </div>
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <h2 style={{ marginBottom: 4 }}>通知</h2>
-        <div className="xs muted" style={{ marginBottom: 4 }}>
-          要评审的事推给对应的人；每个人在个人设置里绑定自己的账号
-        </div>
-        {sw("wecom", "企业微信", "团队用企业微信时打开")}
-        {sw("dingtalk", "钉钉", "团队用钉钉时打开")}
-        {sw("email_digest", "邮件汇总", "每天汇总一次没处理的事")}
       </div>
       <div className="card pad">
         <div className="row">

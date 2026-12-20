@@ -26,7 +26,7 @@ import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
 import { useNode } from "@/lib/queries";
 import { isRoot, nodeIds, stepNos } from "@/lib/structure";
-import type { Instruction, NodeDetail, ProcessDetail, ProcessNode } from "@/lib/types";
+import type { NodeDetail, ProcessDetail, ProcessNode } from "@/lib/types";
 
 type DrawerKey = "submit" | "out" | "space" | "history";
 const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", space: "工作空间", history: "评审记录" };
@@ -52,7 +52,6 @@ export default function StepPage() {
   const s = p.structure;
   const no = stepNos(s);
   const agent = agentOf(node);
-  const execRole = s.roles[node.exec_role] ?? node.exec_role;
   const lastReturn = [...(events.data ?? [])].reverse().find((e) => e.node_id === nid && (e.type === "node.returned" || e.type === "node.started"));
   const canSubmit = node.i_am_executor && p.status === "running" && node.status === "working";
   const review = node.open_review;
@@ -92,14 +91,13 @@ export default function StepPage() {
         <div className="row" style={{ marginTop: 10, flexWrap: "wrap" }}>
           <h2 style={{ whiteSpace: "nowrap" }}>{node.name}</h2>
           <NodeStatusTag status={node.status} />
-          {node.round > 0 && <span className="rtag">第 {node.round} 轮</span>}
+          {node.round > 1 && <span className="rtag">第 {node.round} 轮</span>}
           <span className="sm muted row" style={{ gap: 6, marginLeft: 6 }}>
             负责：
             {node.executors.map((u) => (
               <Who key={u} id={u} name={nameOf(u)} size={18} />
             ))}
             {!node.executors.length && <span className="faint">没配人</span>}
-            <span className="faint">（{execRole}）</span>
             {agent && (
               <>
                 +
@@ -158,7 +156,7 @@ export default function StepPage() {
               </Link>
               <Button size="small" type="text" aria-label="刷新" icon={<Icon name="refresh" size={14} />} onClick={() => void qc.invalidateQueries({ queryKey: ["process", p.id, "space"] })} />
             </span>
-          ) : drawer === "submit" && node.round > 0 ? (
+          ) : drawer === "submit" && node.round > 1 ? (
             <span className="rtag">第 {node.round} 轮</span>
           ) : null
         }
@@ -230,21 +228,20 @@ function Paused({ process: p, node, nameOf, agent }: { process: ProcessDetail; n
   );
 }
 
-const SYSTEM: Partial<Record<Instruction["kind"], string>> = { kickoff: "开工说明", revise: "这一轮的要求", handback: "继续说明" };
-
-/** 系统发给数字员工的话（开工说明、退回意见、继续说明）：一张默认收起的卡片 */
-function SystemCard({ kind, text, agent, by }: { kind: Instruction["kind"]; text: string; agent: string | null; by: string | null }) {
-  const [open, setOpen] = useState(false);
-  const first = text.split("\n").find((l) => l.trim()) ?? "";
+/**
+ * 系统发给数字员工的话怎么给人看（TeamFlow 走查 2026-12-16 #4）：
+ *   开工说明（kickoff）  不显示 —— 是给数字员工的，人要的信息步骤页别处都有
+ *   这一轮的要求（revise） 一行：第 N 轮 · 退回意见（只显示人写的那句，不摊开拼好的整段指令）
+ *   继续说明（handback）  本来就是人写的话，照普通消息显示
+ */
+function RoundLine({ round, note }: { round: number; note: string | null }) {
   return (
-    <div className="syscard" onClick={() => setOpen((v) => !v)}>
+    <div className="syscard">
       <div className="row" style={{ gap: 6 }}>
-        <Icon name={open ? "down" : "right"} size={13} />
-        <b>{SYSTEM[kind]}</b>
-        <span className="faint">· {by ? `${by} 让它继续时说的` : `系统发给${agent ?? "数字员工"}`}</span>
-        {!open && <span className="faint ellipsis grow">{first}</span>}
+        <Icon name="retry" size={13} />
+        <b>第 {round} 轮</b>
+        {note ? <span className="grow">· 退回意见：{note}</span> : <span className="faint">· 按退回意见重做</span>}
       </div>
-      {open && <div style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>{text}</div>}
     </div>
   );
 }
@@ -295,18 +292,20 @@ function Conversation({
   // 系统发的话：按 run 认（指令记了它开的 run，对话组件告诉我们每条消息开的 run）
   const instructions = detail?.instructions;
   const renderUserMessage = useMemo(() => {
-    const byRun = new Map((instructions ?? []).filter((i) => i.run_id && SYSTEM[i.kind]).map((i) => [i.run_id!, i]));
-    return (_m: Message, text: string, runId: string | null): ReactNode | undefined => {
+    const byRun = new Map((instructions ?? []).filter((i) => i.run_id).map((i) => [i.run_id!, i]));
+    return (_m: Message, _text: string, runId: string | null): ReactNode | undefined => {
       const ins = runId ? byRun.get(runId) : undefined;
-      if (!ins) return undefined;
-      return <SystemCard kind={ins.kind} text={text} agent={agent} by={ins.kind === "handback" ? nameOf(ins.author) : null} />;
+      if (ins?.kind === "kickoff") return null;
+      if (ins?.kind === "revise") return <RoundLine round={ins.round} note={ins.note} />;
+      return undefined;
     };
-  }, [instructions, agent, nameOf]);
+  }, [instructions]);
 
+  const reviewers = (node.open_review?.reviewers ?? []).map(nameOf).join("、");
   const hint = (() => {
     if (p.status !== "running") return `流程${p.status === "completed" ? "已完成" : "已终止"}，对话只能看`;
-    if (node.status === "exit_review") return "在评审中，数字员工暂停了。要改得由评审人「退回修改」";
-    if (node.status === "exited" || node.status === "passed") return "这一步已准出。要改只能由后面步骤的人退回";
+    if (node.status === "exit_review") return `等 ${reviewers || "评审人"} 评审`;
+    if (node.status === "exited" || node.status === "passed") return "这一步已完成";
     if (node.status === "returned") return "被退回了：等前面的步骤重做后再开始";
     if (node.session.state === "taken_over") return `${nameOf(node.session.taken_by)} 暂停了数字员工，让它继续后才能下指令`;
     if (!mine) return `负责人是 ${node.executors.map(nameOf).join("、") || "—"}，你可以看，不能下指令`;
@@ -327,6 +326,7 @@ function Conversation({
           renderUserMessage={renderUserMessage}
           onStreamState={onStreamState}
           placeholder={`给「${agent ?? "数字员工"}」下指令、回答它的问题…`}
+          failureHint="数字员工用哪个模型由团队管理员在 Agent 平台里配；一直失败的话请联系团队管理员"
         />
       </AtlasChatTheme>
     );

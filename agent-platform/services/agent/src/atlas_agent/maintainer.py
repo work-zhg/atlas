@@ -48,6 +48,8 @@ from .repositories.thread import ThreadRepository
 from .sandbox.component import SandboxComponent
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from .config import Settings
@@ -85,11 +87,14 @@ class Maintainer:
         sessionmaker: async_sessionmaker[AsyncSession],
         *,
         backfiller: Backfiller | None = None,
+        setup_secrets: Callable[[], Awaitable[int]] | None = None,
     ) -> None:
         self._settings = settings
         self._sessionmaker = sessionmaker
         #: 会话后补记。None = 没接入记忆服务
         self._backfiller = backfiller
+        #: 新租户初始化里 MCP 服务的上游密钥换新（ops/setup.py SetupStore.rewrap_secrets）
+        self._setup_secrets = setup_secrets
         self._backfill_task: asyncio.Task[int] | None = None
         self._me = instance_id()
         self._lease_ms = int(settings.maintainer_lease_s * 1000)
@@ -165,6 +170,13 @@ class Maintainer:
                     logger.info("凭据原文换新：%d 条", n)
             except Exception:
                 logger.warning("凭据原文换新失败", exc_info=True)
+            if self._setup_secrets is not None:
+                try:
+                    n = await self._setup_secrets()
+                    if n:
+                        logger.info("新租户初始化的上游密钥换新：%d 个", n)
+                except Exception:
+                    logger.warning("新租户初始化的上游密钥换新失败", exc_info=True)
         if self._settings.coderepo_url and now >= self._due.get("repo_sweep", now + 1):
             self._due["repo_sweep"] = now + _REPO_SWEEP_S
             try:

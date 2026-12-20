@@ -47,6 +47,8 @@ export interface EditorProps {
   /** 发布前提示：发布后对谁有影响 */
   publishHint: ReactNode;
   roleHint: string;
+  /** 第一次改动时调一次：页面据此显示「有未发布的修改」 */
+  onEdit?: () => void;
 }
 
 export function TemplateEditor(p: EditorProps) {
@@ -56,6 +58,8 @@ export function TemplateEditor(p: EditorProps) {
   const [issues, setIssues] = useState<{ errors: Issue[]; warnings: Issue[] } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
+  // 「已自动保存」只在刚存完时显示几秒：一直挂着会让人以为有没发布的修改
+  const [justSaved, setJustSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [roles, setRoles] = useState(false);
   const [tab, setTab] = useState<"steps" | "form">("steps");
@@ -71,6 +75,7 @@ export function TemplateEditor(p: EditorProps) {
     setS(next);
     latest.current = next;
     setSaveState("dirty");
+    p.onEdit?.();
   };
   const save = useCallback(async (): Promise<{ errors: Issue[]; warnings: Issue[] } | null> => {
     if (inflight.current) return null;
@@ -82,6 +87,7 @@ export function TemplateEditor(p: EditorProps) {
       setIssues(r);
       // 存的时候又改了：再存一次（状态回到 dirty，下面的定时器接着存）
       setSaveState(latest.current === cur ? "saved" : "dirty");
+      setJustSaved(true);
       return r;
     } catch (e) {
       setSaveError(errorText(e));
@@ -97,6 +103,11 @@ export function TemplateEditor(p: EditorProps) {
     const t = setTimeout(() => void save(), 1000);
     return () => clearTimeout(t);
   }, [s, saveState, save]);
+  useEffect(() => {
+    if (!justSaved) return;
+    const t = setTimeout(() => setJustSaved(false), 3000);
+    return () => clearTimeout(t);
+  }, [justSaved]);
   // 离开前提醒还没存下
   useEffect(() => {
     if (saveState === "saved") return;
@@ -149,7 +160,7 @@ export function TemplateEditor(p: EditorProps) {
     add(s.flow[i]?.type === "parallel" ? addTrack(s, i) : makeParallel(s, i));
   };
   const status = {
-    saved: <span className="xs faint">已自动保存</span>,
+    saved: justSaved ? <span className="xs faint">已自动保存</span> : null,
     dirty: <span className="xs faint">有修改，马上保存…</span>,
     saving: <span className="xs faint">保存中…</span>,
     error: (
@@ -205,7 +216,6 @@ export function TemplateEditor(p: EditorProps) {
             <Button icon={<Icon name="layers" size={13} />} onClick={addParallel}>
               添加同时进行的步骤
             </Button>
-            {sel && <span className="xs faint">都加在「{s.nodes[sel]?.name}」旁边</span>}
           </div>
         </div>
         <div className="inspector">
@@ -337,13 +347,14 @@ function Inspector({
       </div>
       <div className="fld">
         <label className="label">名称</label>
-        <Input value={n.name} onChange={(e) => set({ name: e.target.value })} maxLength={32} />
-        <div className="help">不能包含 /</div>
+        <Input value={n.name} onChange={(e) => set({ name: e.target.value })} maxLength={32} status={n.name.includes("/") ? "error" : undefined} />
+        {n.name.includes("/") && <div className="help warn-text">名称里不能有 /（它也是这一步的文件夹名）</div>}
       </div>
       <div className="fld">
-        <label className="label">工作说明</label>
+        <label className="label">
+          <Tooltip title="数字员工开始时收到的第一条说明，会自动带上上一步交付的文件和成员上传的资料">工作说明</Tooltip>
+        </label>
         <Input.TextArea value={n.instructions} onChange={(e) => set({ instructions: e.target.value })} autoSize={{ minRows: 4, maxRows: 12 }} maxLength={4000} />
-        <div className="help">数字员工开始时收到的第一条说明，会自动带上上一步交付的文件和成员上传的资料</div>
       </div>
       <div className="fld">
         <label className="label">谁来做</label>
@@ -351,18 +362,22 @@ function Inspector({
       </div>
       {!root && (
         <div className="fld">
-          <label className="label">准入评审（开始前审上一步交付的文件）</label>
+          <label className="label">
+            <Tooltip title="开始前审上一步交付的文件；不选就直接开始">准入评审</Tooltip>
+          </label>
           <RoleChips
             s={s}
             value={n.admit?.roles ?? []}
             onChange={(v) => set({ admit: v.length ? { roles: v, rule: n.admit?.rule ?? "any" } : null })}
             multi
           />
-          {n.admit ? <RuleSeg value={n.admit.rule} onChange={(r) => set({ admit: { ...n.admit!, rule: r } })} /> : <div className="help">不选就直接开始</div>}
+          {n.admit && <RuleSeg value={n.admit.rule} onChange={(r) => set({ admit: { ...n.admit!, rule: r } })} />}
         </div>
       )}
       <div className="fld">
-        <label className="label">准出评审（交付前审这一步的文件）</label>
+        <label className="label">
+          <Tooltip title="交付前审这一步的文件">准出评审</Tooltip>
+        </label>
         <RoleChips s={s} value={n.exit.roles} onChange={(v) => set({ exit: { ...n.exit, roles: v } })} multi />
         <RuleSeg value={n.exit.rule} onChange={(r) => set({ exit: { ...n.exit, rule: r } })} />
       </div>

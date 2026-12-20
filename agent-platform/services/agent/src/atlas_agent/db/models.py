@@ -1395,7 +1395,8 @@ class Credential(TenantOwned, Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     #: 名称；环境变量是变量名，文件是路径（~/…）
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    #: 用于哪些网站（网站 id）；环境变量、文件为空
+    #: 用于哪些网站：[{source: builtin | coderepo | custom, ref}]（credentials/sites/values.py 的
+    #: SiteRef）；环境变量、文件为空
     sites: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     #: 可以给页面看的：指纹、公钥、末四位、用户名、带法、非机密的变量值、备注……
     public: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)

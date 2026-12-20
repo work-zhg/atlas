@@ -9,15 +9,21 @@ from typing import Any
 
 import httpx
 import pytest
+from atlas_appconfig.db import config_table, revision_table
+from atlas_knowledge.db.session import get_sessionmaker
+from atlas_knowledge.models.embedding import DEFAULT_EMBEDDING_MODEL
 from atlas_knowledge.models.model_platform import (
     PlatformChat,
+    PlatformChats,
     PlatformKeyAuth,
     PlatformUnavailable,
     ServiceKeys,
     parse_client,
 )
 from atlas_knowledge.models.remote_models import OpenAICompatibleEmbedding
-from conftest import TEST_TENANT
+from atlas_knowledge.settings import KnowledgeSettings
+from conftest import TEST_TENANT, ops_request
+from sqlalchemy import delete, select
 
 CHAT = ("Service", "knowledge-chat")
 EMBEDDING = ("Service", "knowledge-embedding")
@@ -166,6 +172,27 @@ async def test_chat_uses_the_universal_entry_and_respects_thinking(
 
 
 @pytest.mark.asyncio
+async def test_chat_models_follow_the_system_params(keys: ServiceKeys) -> None:
+    """入库增强、查询理解的模型是系统参数：运营中心改了（LiveParams 改设置），下一次取就是新的。"""
+    settings = KnowledgeSettings(chat_client="Service:knowledge-chat")
+    chats = PlatformChats("http://gateway", keys, settings)
+    # 没配模型：不做增强、不做查询理解
+    assert chats.enrich() is None and chats.query() is None
+
+    settings.enrich_model = "chat-a"
+    enrich, query = chats.enrich(), chats.query()
+    assert enrich is not None and enrich.model == "chat-a"
+    # 查询理解没单独配模型：同入库增强，但不重试、超时短，是另一个客户端
+    assert query is not None and query.model == "chat-a" and query is not enrich
+
+    settings.query_model = "chat-b"
+    query_b = chats.query()
+    assert query_b is not None and query_b.model == "chat-b"
+    assert chats.enrich() is enrich
+    await chats.aclose()
+
+
+@pytest.mark.asyncio
 async def test_chat_refetches_the_key_after_a_reset(
     platform: FakePlatform, keys: ServiceKeys
 ) -> None:
@@ -240,3 +267,50 @@ async def test_meta_lists_the_models_of_the_service_keys(
     assert remote == ["emb-a", "emb-b"]
     # 重排的 Key 平台上还没有：只列本地模型
     assert [m["provider"] for m in meta["rerank_models"]] == ["fastembed"]
+
+
+class RemoteEmbedding:
+    """模型平台上的向量模型（只看建库选了谁）。"""
+
+    provider = "openai_compatible"
+    model = "emb-remote"
+    dim = 8
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0] * self.dim for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [1.0] * self.dim
+
+
+async def _embedding_of(client: Any, name: str, body: dict[str, Any]) -> tuple[str, str]:
+    alice = {"X-Uid": "alice"}
+    r = await client.post("/v1/datasets", json={"name": name, **body}, headers=alice)
+    assert r.status_code == 201, r.text
+    path = f"/v1/datasets/{r.json()['id']}/index-versions"
+    v = (await client.get(path, headers=alice)).json()["data"][0]
+    return v["embedding_provider"], v["embedding_model"]
+
+
+@pytest.mark.asyncio
+async def test_new_datasets_default_to_the_system_param_model(rt: Any, client: Any) -> None:
+    rt.registry.register_embedding(RemoteEmbedding())
+    await client._transport.app.state.capacity.config.register()
+    path = f"/ops/v1/configs/{DEFAULT_EMBEDDING_MODEL.name}"
+    try:
+        version = (await client.request("GET", path, **ops_request("GET", path))).json()["version"]
+        body = {"value": "emb-remote", "expected_version": version}
+        r = await client.put(path, **ops_request("PUT", path, body))
+        assert r.status_code == 200, r.text
+        # 没指定模型：用系统参数定的模型平台上的模型
+        assert await _embedding_of(client, "默认", {}) == ("openai_compatible", "emb-remote")
+        # 指定了的照旧
+        picked = await _embedding_of(client, "指定", {"embedding_model": "fake-embedding"})
+        assert picked == ("fastembed", "fake-embedding")
+    finally:
+        async with get_sessionmaker()() as s:
+            key = config_table.c.key == DEFAULT_EMBEDDING_MODEL.name
+            ids = select(config_table.c.config_uuid).where(key)
+            await s.execute(delete(revision_table).where(revision_table.c.config_uuid.in_(ids)))
+            await s.execute(delete(config_table).where(key))
+            await s.commit()

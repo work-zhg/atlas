@@ -9,7 +9,6 @@ c4-model/agent/sandbox/code-sandbox-provisioning.html。按人整体加载、整
 from __future__ import annotations
 
 import builtins
-import time
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -17,6 +16,7 @@ from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..caching import MISS, ExpiringCache
 from ..db.models import SandboxAccountRow, SandboxBindingRow, UserSandboxRow
 from ..db.session import fetch_one
 from ..sandbox.provisioning.model import (
@@ -30,10 +30,10 @@ from ..sandbox.provisioning.model import (
 
 __all__ = ["AccountConflict", "SandboxAccountRepository", "forget_cached"]
 
-#: (biz_type, biz_id) → (过期的 monotonic 时刻, 沙箱或 None)
-_CACHE: dict[tuple[str, UUID], tuple[float, UserSandbox | None]] = {}
-#: (人, biz_type) → (过期的 monotonic 时刻, 这个人服务这类业务的、已就绪的沙箱)
-_USER_CACHE: dict[tuple[UUID, str], tuple[float, UserSandbox | None]] = {}
+#: (biz_type, biz_id) → 沙箱或 None。会话越多键越多：有容量上限，过期的读到时删掉
+_CACHE: ExpiringCache[tuple[str, UUID], UserSandbox | None] = ExpiringCache(10_000)
+#: (人, biz_type) → 这个人服务这类业务的、已就绪的沙箱
+_USER_CACHE: ExpiringCache[tuple[UUID, str], UserSandbox | None] = ExpiringCache(10_000)
 
 
 class AccountConflict(RuntimeError):
@@ -42,8 +42,8 @@ class AccountConflict(RuntimeError):
 
 def forget_cached(*bizs: BizRef) -> None:
     for biz in bizs:
-        _CACHE.pop((biz.biz_type.value, biz.biz_id), None)
-        _USER_CACHE.pop((biz.user_uuid, biz.biz_type.value), None)
+        _CACHE.pop((biz.biz_type.value, biz.biz_id))
+        _USER_CACHE.pop((biz.user_uuid, biz.biz_type.value))
 
 
 class SandboxAccountRepository:
@@ -160,9 +160,8 @@ class SandboxAccountRepository:
     async def by_biz(self, biz: BizRef, *, fresh: bool = False) -> UserSandbox | None:
         """这个业务绑着的沙箱。热路径：进程内缓存 cache_s 秒（fresh=True 直接读库）。"""
         key = (biz.biz_type.value, biz.biz_id)
-        now = time.monotonic()
-        if not fresh and (hit := _CACHE.get(key)) is not None and hit[0] > now:
-            return hit[1]
+        if not fresh and (hit := _CACHE.get(key)) is not MISS:
+            return hit
         binding = await fetch_one(
             self._session,
             SandboxBindingRow,
@@ -173,15 +172,14 @@ class SandboxAccountRepository:
         if binding is not None:
             sandboxes = await self._sandboxes(UserSandboxRow.sandbox_uuid == binding.sandbox_uuid)
             found = sandboxes[0] if sandboxes else None
-        _CACHE[key] = (now + self._cache_s, found)
+        _CACHE.put(key, found, self._cache_s)
         return found
 
     async def ready_of_user(self, user_uuid: UUID, biz_type: BizType) -> UserSandbox | None:
         """这个人名下、服务着这类业务的一个已就绪的沙箱（最早建的）。热路径：同 by_biz 缓存。"""
         key = (user_uuid, biz_type.value)
-        now = time.monotonic()
-        if (hit := _USER_CACHE.get(key)) is not None and hit[0] > now:
-            return hit[1]
+        if (hit := _USER_CACHE.get(key)) is not MISS:
+            return hit
         found = next(
             (
                 sb
@@ -193,7 +191,7 @@ class SandboxAccountRepository:
             ),
             None,
         )
-        _USER_CACHE[key] = (now + self._cache_s, found)
+        _USER_CACHE.put(key, found, self._cache_s)
         return found
 
     async def describe(self, sandbox_uuid: UUID) -> UserSandbox | None:

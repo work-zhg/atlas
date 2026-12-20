@@ -18,10 +18,12 @@ from .document.storage import FileStorage, make_storage
 from .index.vdb import VectorFactory
 from .models.embedding import ModelRegistry
 from .models.llm import Breaker, ChatModel
-from .models.model_platform import PlatformChat, PlatformKeyAuth, ServiceKeys, parse_client
+from .models.model_platform import PlatformChats, PlatformKeyAuth, ServiceKeys, parse_client
 from .settings import KnowledgeSettings
 
 if TYPE_CHECKING:
+    from atlas_appconfig import AppConfig
+
     from .dataset.events import DatasetEvents
     from .ops.capacity import KnowledgeCapacity
     from .segment.enhance_cache import EnhanceCache
@@ -67,10 +69,11 @@ class Runtime:
     dispatcher: Dispatcher
     storage_factory: Callable[[], FileStorage] | None = None
     _storage: FileStorage | None = field(default=None, repr=False)
-    #: 上下文补全、表格摘要、查询理解用的 LLM。None = 没配，相关增强降级为不做
-    llm: ChatModel | None = None
-    #: 查询理解单独用的 LLM（不重试、超时短；经模型管理平台时可配单独的模型）。None = 和 llm 共用
-    query_llm: ChatModel | None = None
+    #: 经模型平台时的对话模型：按当前的系统参数取（改了模型几秒内生效）。None = 没接平台
+    chats: PlatformChats | None = None
+    #: 测试直接给的 LLM（rt.llm = …），优先于 chats
+    _llm: ChatModel | None = field(default=None, repr=False)
+    _query_llm: ChatModel | None = field(default=None, repr=False)
     #: 查询理解的熔断：模型连续失败后一段时间内不再调用（进程内）
     query_breaker: Breaker = field(default_factory=Breaker)
     #: 经模型管理平台时取服务级客户端 Key（建库时可选的远程嵌入、重排模型 = Key 的可用模型）。
@@ -88,6 +91,28 @@ class Runtime:
     dataset_events: DatasetEvents | None = None
     #: 进程级 Redis 中间件运行时（负责关闭底层连接池；测试传入假 redis 时为 None）
     redis_runtime: RedisRuntime | None = field(default=None, repr=False)
+
+    @property
+    def llm(self) -> ChatModel | None:
+        """上下文补全、表格摘要、查询理解用的 LLM。None = 没配，相关增强降级为不做。"""
+        if self._llm is not None or self.chats is None:
+            return self._llm
+        return self.chats.enrich()
+
+    @llm.setter
+    def llm(self, value: ChatModel | None) -> None:
+        self._llm = value
+
+    @property
+    def query_llm(self) -> ChatModel | None:
+        """查询理解单独用的 LLM（不重试、超时短，可配单独的模型）。None = 和 llm 共用。"""
+        if self._query_llm is not None or self.chats is None:
+            return self._query_llm
+        return self.chats.query()
+
+    @query_llm.setter
+    def query_llm(self, value: ChatModel | None) -> None:
+        self._query_llm = value
 
     @property
     def events(self) -> DatasetEvents:
@@ -114,6 +139,11 @@ class Runtime:
 
             self.capacity = KnowledgeCapacity(get_sessionmaker())
         return self.capacity
+
+    @property
+    def config(self) -> AppConfig:
+        """系统参数（应用配置库；本服务的 key 都登记在 ops/capacity.py 的 CONFIG_KEYS）。"""
+        return self.storage_capacity.config
 
     @property
     def user_center(self) -> UserCenterGateway:
@@ -146,9 +176,11 @@ class Runtime:
         client = getattr(self.vectors, "_client", None)
         if client is not None:
             await client.close()
-        for llm in (self.llm, self.query_llm):
+        for llm in (self._llm, self._query_llm):
             if llm is not None and hasattr(llm, "aclose"):
                 await llm.aclose()
+        if self.chats is not None:
+            await self.chats.aclose()
         if self.service_keys is not None:
             self.service_keys.close()
         if self.user_center_gateway is not None:
@@ -187,7 +219,7 @@ def _platform_runtime(
     哪项没配客户端 Key，哪项就不可用（LLM 增强降级为不做；远程嵌入、重排不出现在建库选项里）。
     """
     if not settings.model_gateway_url:
-        raise ValueError("经模型平台时要配模型网关地址（ATLAS_KB_MODEL_GATEWAY_URL）")
+        raise ValueError("经模型平台时要配模型网关地址（系统参数 model.gateway_url）")
     gateway = settings.model_gateway_url.rstrip("/")
     keys = ServiceKeys(
         str(settings.model_platform_url),
@@ -206,29 +238,6 @@ def _platform_runtime(
             "auth": PlatformKeyAuth(keys, client),
         }
 
-    def chat(model: str | None, *, timeout_s: float, retries: int) -> PlatformChat | None:
-        client = parse_client(settings.chat_client)
-        if client is None or not model:
-            return None
-        return PlatformChat(
-            gateway,
-            keys,
-            client,
-            model,
-            timeout_s=timeout_s,
-            max_retries=retries,
-            thinking_tokens=settings.chat_thinking_tokens,
-        )
-
-    # 入库增强是离线的：慢点、失败重试都可以
-    llm = chat(settings.enrich_model, timeout_s=settings.llm_timeout_s, retries=3)
-    # ★ 查询理解在用户等着的检索路径上、又是可选的：单独一个客户端，不重试、超时短，
-    #   失败就按原问题检索（多知识集压测 2026-12-15：对 503 重试 3 次让每次检索多等 7 秒）
-    query_llm = chat(
-        settings.query_model or settings.enrich_model,
-        timeout_s=settings.query_timeout_s,
-        retries=0,
-    )
     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
     return Runtime(
         settings=settings,
@@ -243,8 +252,7 @@ def _platform_runtime(
         vectors=VectorFactory(qdrant),
         redis=redis_rt.commands,
         dispatcher=dispatcher or CeleryDispatcher(),
-        llm=llm,
-        query_llm=query_llm,
+        chats=PlatformChats(gateway, keys, settings),
         service_keys=keys,
         redis_runtime=redis_rt,
     )

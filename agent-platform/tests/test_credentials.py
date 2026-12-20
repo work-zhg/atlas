@@ -71,7 +71,7 @@ GITLAB = BUILTIN_SITES["gitlab"]
 
 
 def _custom(text: str) -> Site:
-    return Site.custom(f"h:{text}")
+    return Site.custom(SshEndpoint.of_text(text))
 
 
 # ══════════════════════════════════════════ 类型：认私钥

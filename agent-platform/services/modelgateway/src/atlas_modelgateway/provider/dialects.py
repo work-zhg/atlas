@@ -1,6 +1,7 @@
-"""和标准写法不一样的供应商：只覆盖不一样的那几个方法。
+"""和标准写法不一样的供应商：只覆盖回答这一侧不一样的那几个方法（用量字段、报错归类）。
 
 ★ 各家的写法以各家文档和实测为准；发现新的差异就在这里加，别的领域不用动。
+★ 请求参数的写法（思考、力度……）不在这里：是数据，见 shared/params.py 的写法（ParamStyle）。
 """
 
 from __future__ import annotations
@@ -8,10 +9,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..shared.kernel import FailureKind, Format, ParamPlan, Usage
+from ..shared.kernel import FailureKind, Format, Usage
 from .dialect import StandardDialect, _int
 
-__all__ = ["DIALECTS", "DeepSeekDialect", "OpenAIDialect", "QwenDialect"]
+__all__ = ["DIALECTS", "DeepSeekDialect", "OpenAIDialect"]
 
 
 class DeepSeekDialect(StandardDialect):
@@ -46,24 +47,9 @@ class OpenAIDialect(StandardDialect):
         return super()._kind(status, kind, code)
 
 
-class QwenDialect(StandardDialect):
-    """通义千问（OpenAI 兼容接口）开关思考的字段是 enable_thinking，额度是 thinking_budget。"""
-
-    def adjust(self, fmt: Format, body: dict[str, Any], plan: ParamPlan) -> dict[str, Any]:
-        if fmt is not Format.OPENAI or plan.thinking is None:
-            return body
-        body["enable_thinking"] = plan.thinking != "off"
-        if plan.thinking == "budget" and plan.thinking_budget:
-            body["thinking_budget"] = plan.thinking_budget
-        else:
-            body.pop("thinking_budget", None)
-        return body
-
-
 #: 供应商 → 方言；没写的用 StandardDialect
 DIALECTS: dict[str, type[StandardDialect]] = {
     "deepseek": DeepSeekDialect,
     "openai": OpenAIDialect,
     "azure": OpenAIDialect,
-    "dashscope": QwenDialect,
 }

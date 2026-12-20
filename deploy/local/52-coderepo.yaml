@@ -10,6 +10,8 @@
 # ★ 实例凭据交 KMS：密钥 coderepo.instance-credential 写在 kms-keys.json（apply.sh 跑 bootstrap）。
 # ★ 访问 github.com 这类外网实例要代理时，给容器加 HTTPS_PROXY / NO_PROXY（内网的 GitLab 写进 NO_PROXY）。
 # ★ 应用目录（应用 coderepo、数据编码 CodeRepoInstance）在运营中心录入，见 coderepo/services/coderepo/README.md。
+# ★ 用户中心、KMS 的地址、超时是系统参数：初始值在 deploy/local/params/coderepo.json（apply.sh 建 ConfigMap
+#   atlas-params-coderepo，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,6 +36,16 @@ spec:
           command: ["python", "-m", "atlas_coderepo", "migrate"]
           env:
             - {name: ATLAS_CODEREPO_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_coderepo"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_coderepo", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: ATLAS_CODEREPO_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_coderepo"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-coderepo}
       containers:
         - name: coderepo
           image: atlas-app:dev
@@ -42,9 +54,6 @@ spec:
           ports: [{containerPort: 8120, name: http}]
           env:
             - {name: ATLAS_CODEREPO_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_coderepo"}
-            # 授权快照、成员目录、数据对象（开放接口，内网请求头）
-            - {name: ATLAS_CODEREPO_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
-            - {name: ATLAS_CODEREPO_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             # 前端与后端同源（都经 API 网关），不需要 CORS
             - {name: ATLAS_CODEREPO_CORS_ORIGINS, value: "[]"}
             - name: ATLAS_CODEREPO_OPS_API_KEY

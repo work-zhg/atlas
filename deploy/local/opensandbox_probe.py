@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import sys
 import time
 from typing import Any
@@ -76,6 +77,10 @@ async def lifecycle(settings: Any, method: str, path: str) -> Any:
 
 async def main() -> None:
     settings = get_settings()
+    # 系统参数不读环境变量（atlas_appconfig.live）：探测脚本自己按 opensandbox_probe.sh 给的值设
+    settings.sandbox_enabled = True
+    settings.opensandbox_sbx_url = os.environ["PROBE_SBX_URL"]
+    settings.opensandbox_cli_url = os.environ["PROBE_CLI_URL"]
     redis = make_redis(settings)
     c = SandboxComponent.build(settings, redis)
     ws = WorkspaceRef(uuid7(), uuid7())

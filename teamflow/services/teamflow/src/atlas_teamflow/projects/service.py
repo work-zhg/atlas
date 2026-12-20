@@ -135,16 +135,34 @@ class ProjectService:
             )
         )
 
-    async def binding(self, project_uuid: UUID, template_uuid: UUID) -> ProjectTemplate:
-        b = await self.session.scalar(
+    async def find_binding(self, project_uuid: UUID, template_uuid: UUID) -> ProjectTemplate | None:
+        return await self.session.scalar(
             select(ProjectTemplate).where(
                 ProjectTemplate.project_uuid == project_uuid,
                 ProjectTemplate.template_uuid == template_uuid,
             )
         )
+
+    async def binding(self, project_uuid: UUID, template_uuid: UUID) -> ProjectTemplate:
+        b = await self.find_binding(project_uuid, template_uuid)
         if b is None:
             raise NotFound("BINDING_NOT_FOUND", "项目没有绑定这个模板")
         return b
+
+    async def projects_using(self, template_uuids: list[UUID]) -> dict[UUID, list[str]]:
+        """模板 → 绑了它、还没归档的项目名（模板列表的卡片上显示用在哪几个项目）。"""
+        if not template_uuids:
+            return {}
+        rows = await self.session.execute(
+            select(ProjectTemplate.template_uuid, Project.name)
+            .join(Project, Project.uuid == ProjectTemplate.project_uuid)
+            .where(ProjectTemplate.template_uuid.in_(template_uuids), Project.status == "active")
+            .order_by(Project.name)
+        )
+        out: dict[UUID, list[str]] = {}
+        for tid, name in rows:
+            out.setdefault(tid, []).append(name)
+        return out
 
     async def bind(
         self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID
@@ -170,7 +188,7 @@ class ProjectService:
         return b
 
     async def unbind(self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID) -> None:
-        """解绑不影响进行中的流程（它们锁在发起时的版本上）。"""
+        """有进行中的流程时不能解绑（接口层查）；已结束的流程解析角色时当作没人担任。"""
         p = await self.get(project_uuid)
         b = await self.binding(p.uuid, template_uuid)
         await self.session.delete(b)
@@ -286,18 +304,29 @@ class ProjectService:
         return users, agents
 
     async def resolve(
-        self, project_uuid: UUID, template_uuid: UUID, *, roles_of: dict[str, Any] | None = None
+        self,
+        project_uuid: UUID,
+        template_uuid: UUID,
+        *,
+        roles_of: dict[str, Any] | None = None,
+        unbound_ok: bool = False,
     ) -> RoleTable:
-        """现在谁是这些角色。roles_of 给了就按它（流程锁定的版本）的角色表，否则按最新发布版。"""
+        """现在谁是这些角色。roles_of 给了就按它（流程锁定的版本）的角色表，否则按最新发布版。
+
+        unbound_ok：模板已经解绑时不报错，各角色都没人担任（给已结束的流程用）。
+        """
         p = await self.get(project_uuid)
-        b = await self.binding(p.uuid, template_uuid)
+        if unbound_ok:
+            b = await self.find_binding(p.uuid, template_uuid)
+        else:
+            b = await self.binding(p.uuid, template_uuid)
         if roles_of is None:
             v = await self.templates.latest_published(template_uuid)
             roles_of = v.structure if v else {"roles": {}}
             version_no = v.version_no if v else 0
         else:
             version_no = 0
-        users, agents = await self._role_rows(b)
+        users, agents = await self._role_rows(b) if b is not None else ({}, {})
         writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
         team_agents = {ta.uuid: ta for ta in await self.teams.agents(p.team_uuid)}
         members: dict[str, list[UUID]] = {}

@@ -3,7 +3,7 @@ name = "atlas"
 version = "0.1.0"
 description = "Atlas — agent platform (workspace root)"
 requires-python = ">=3.13"
-dependencies = ["atlas-acp", "atlas-agent", "atlas-appconfig", "atlas-bench", "atlas-bridge", "atlas-coderepo", "atlas-connect", "atlas-devicegw", "atlas-devicelink", "atlas-engine", "atlas-gateway", "atlas-host", "atlas-jobs", "atlas-jsonrpc", "atlas-kms", "atlas-kmsclient", "atlas-knowledge", "atlas-mcpgateway", "atlas-memory", "atlas-modelgateway", "atlas-opscenter", "atlas-opsapi", "atlas-redis", "atlas-redislock", "atlas-report", "atlas-skill", "atlas-teamflow", "atlas-tenancy", "atlas-usercenter"]
+dependencies = ["atlas-acp", "atlas-agent", "atlas-appconfig", "atlas-bench", "atlas-bridge", "atlas-coderepo", "atlas-connect", "atlas-devicegw", "atlas-devicelink", "atlas-engine", "atlas-gateway", "atlas-host", "atlas-jobs", "atlas-jsonrpc", "atlas-kms", "atlas-kmsclient", "atlas-knowledge", "atlas-mcpgateway", "atlas-memory", "atlas-modelgateway", "atlas-netguard", "atlas-opscenter", "atlas-opsapi", "atlas-redis", "atlas-redislock", "atlas-report", "atlas-skill", "atlas-teamflow", "atlas-tenancy", "atlas-usercenter"]
 
 # Workspace root is a container, not an installable package.
 [tool.uv]
@@ -25,6 +25,7 @@ members = [
   "infra-platform/libs/appconfig",
   "infra-platform/libs/jobs",
   "infra-platform/libs/kmsclient",
+  "infra-platform/libs/netguard",
   "infra-platform/libs/opsapi",
   "infra-platform/libs/redis",
   "infra-platform/libs/redislock",
@@ -63,6 +64,7 @@ atlas-knowledge = { workspace = true }
 atlas-mcpgateway = { workspace = true }
 atlas-memory = { workspace = true }
 atlas-modelgateway = { workspace = true }
+atlas-netguard = { workspace = true }
 atlas-opscenter = { workspace = true }
 atlas-opsapi = { workspace = true }
 atlas-redis = { workspace = true }
@@ -92,7 +94,7 @@ dev = [
 # ★ 依赖单向的硬约束（文档 §2.1）。engine 一旦 import server/db/web 就 CI 红。
 # ---------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter"]
+root_packages = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter"]
 # forbidden_modules 里有第三方包（fastapi/sqlalchemy/...），必须打开这个开关
 include_external_packages = true
 
@@ -585,7 +587,7 @@ exclude = ["agent-platform/libs/engine/src/atlas_engine/kernel/**"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["agent-platform/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests"]
+testpaths = ["agent-platform/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/netguard/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests"]
 addopts = "-ra"
 
 [tool.mypy]
@@ -630,6 +632,14 @@ name = "atlas_tenancy 不依赖本仓任何其它包"
 type = "forbidden"
 source_modules = ["atlas_tenancy"]
 forbidden_modules = ["atlas_acp", "atlas_bench", "atlas_bridge", "atlas_skill", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_agent", "atlas_teamflow", "atlas_usercenter", "atlas_redislock", "atlas_appconfig", "atlas_jobs", "atlas_opsapi", "atlas_mcpgateway", "atlas_modelgateway", "atlas_memory", "atlas_devicegw"]
+
+[[tool.importlinter.contracts]]
+# 出站地址守卫（SSRF 防护）：MCP 网关、模型平台、报表、Atlas 都用，因此它不能认识其中任何一个；
+# 钉 IP 按鸭子类型装进 httpx / httpx2，不 import 它们
+name = "atlas_netguard 不依赖本仓任何其它包，也不依赖 HTTP 库"
+type = "forbidden"
+source_modules = ["atlas_netguard"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter", "httpx", "httpcore"]
 
 [[tool.importlinter.contracts]]
 # 运营接口嵌入每个业务服务（c4-model/infra-platform/code-opsapi.html）：只依赖三个公共库，不认识任何业务服务
@@ -690,11 +700,12 @@ source_modules = ["atlas_connect"]
 forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_devicegw", "atlas_engine", "atlas_jobs", "atlas_jsonrpc", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_opsapi", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter", "sqlalchemy", "fastapi", "redis", "langchain", "langgraph"]
 
 [[tool.importlinter.contracts]]
-# 设备网关是独立部署物：Agent 服务只经 HTTP / WS 调它，它只认连接协议和 Redis 中间件
-name = "atlas_devicegw 只认 atlas_devicelink、atlas_redis"
+# 设备网关是独立部署物：Agent 服务只经 HTTP / WS 调它，它只认连接协议、Redis 中间件，以及系统参数
+# 要用的应用配置库和运营接口库（只用签名校验）
+name = "atlas_devicegw 只认 atlas_devicelink、atlas_redis、atlas_appconfig、atlas_opsapi"
 type = "forbidden"
 source_modules = ["atlas_devicegw"]
-forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_opsapi", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter", "langchain", "langgraph"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter", "langchain", "langgraph"]
 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_devicegw、atlas_connect"

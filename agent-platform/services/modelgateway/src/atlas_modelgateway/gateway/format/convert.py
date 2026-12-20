@@ -56,7 +56,8 @@ class StreamTranscoder(Protocol):
 
 
 class Converter(Protocol):
-    """入口格式 → 上游格式。request 收 ParamPlan：没有读写器的上游格式（Google）在这里写参数。"""
+    """入口格式 → 上游格式。只转消息、工具这些内容；参数（思考、力度、温度……）进来之前已经去掉，
+    由线路的写法按上游格式另写（ParamPlan.fragment）。request 收 ParamPlan 只为最大输出。"""
 
     entry: Format
     upstream: Format
@@ -135,13 +136,8 @@ class AnthropicToOpenAI:
         out: dict[str, Any] = {"model": body.get("model"), "messages": messages}
         if body.get("max_tokens") is not None:
             out["max_tokens"] = body["max_tokens"]
-        for key in ("temperature", "top_p"):
-            if body.get(key) is not None:
-                out[key] = body[key]
         if body.get("stop_sequences"):
             out["stop"] = body["stop_sequences"]
-        if effort := (body.get("output_config") or {}).get("effort"):
-            out["reasoning_effort"] = effort
         if body.get("tools"):
             out["tools"] = [
                 {
@@ -171,7 +167,7 @@ class AnthropicToOpenAI:
         if body.get("stream"):
             out["stream"] = True
             out["stream_options"] = {"include_usage": True}
-        for key in ("thinking", "metadata", "top_k", "service_tier", "container", "mcp_servers"):
+        for key in ("metadata", "service_tier", "container", "mcp_servers", "output_config"):
             if key in body:
                 dropped.add(key)
         return out, sorted(dropped)

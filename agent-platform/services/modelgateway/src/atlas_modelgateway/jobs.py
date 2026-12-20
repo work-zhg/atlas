@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -220,11 +221,12 @@ class CallRetention(Job):
     def __init__(
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
-        months: int,
+        months: int | Callable[[], int],
         *,
         redis: Any | None = None,
         lock_ttl_s: int = 3600,
     ) -> None:
+        """months 给函数时每次跑都取一次（保留期是系统参数，运营中心改了下一次就按新的）。"""
         self._keeper = PartitionKeeper(sessionmaker)
         self._months = months
         self._redis = redis
@@ -233,7 +235,8 @@ class CallRetention(Job):
     async def execute(self, ctx: JobContext, params: Any) -> None:
         if not await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
             return
-        cutoff = datetime.now(UTC).replace(day=1) - timedelta(days=31 * self._months)
+        months = self._months() if callable(self._months) else self._months
+        cutoff = datetime.now(UTC).replace(day=1) - timedelta(days=31 * months)
         dropped = await self._keeper.drop_before(cutoff)
         if dropped:
             logger.info("删掉了保留期之外的调用记录分区：%s", ", ".join(dropped))

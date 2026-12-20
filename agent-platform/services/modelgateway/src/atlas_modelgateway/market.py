@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -28,22 +28,22 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import audit, notify
-from .accounts import AccountInput, AccountService
+from .accounts import AccountInput, AccountService, probe_interface
 from .db.models import GwApiKey, GwMarketAdoption, GwMarketModel, GwModel
 from .errors import Conflict, Invalid, NotFound
 from .kms import KmsSecret, ModelSecrets
 from .perms import Permissions
-from .registry import MODEL_NAME_PATTERN
+from .registry import MODEL_NAME_PATTERN, check_caps, default_style
 from .shared.kernel import (
     AccountRef,
     Egress,
     Format,
     ModelCaps,
-    ModelKind,
     PlainSecret,
     Price,
     Secret,
 )
+from .styles import StyleService
 
 __all__ = [
     "DefaultModelsItem",
@@ -71,7 +71,7 @@ class MarketLimit:
 @dataclass(frozen=True)
 class MarketView:
     """企业添加的一个市场模型，投影成和企业自己的模型一样的样子（只读）：Key、授权、模型列表、
-    内部目录都按它的名字、类型、可见范围、启用来判断。"""
+    内部目录都按它的名字、能力、可见范围、启用来判断。"""
 
     market: GwMarketModel
     adoption: GwMarketAdoption
@@ -92,10 +92,6 @@ class MarketView:
     @property
     def display_name(self) -> str:
         return self.market.display_name or self.market.name
-
-    @property
-    def kind(self) -> str:
-        return self.market.kind
 
     @property
     def description(self) -> str:
@@ -182,13 +178,14 @@ class MarketInput:
     """上架、编辑市场模型。secret：None = 不改（编辑时）；空串 = 清掉（自部署可以没有密钥）。"""
 
     display_name: str
-    kind: ModelKind
     provider: str
     endpoints: dict[str, str]
     upstream_model: str
     secret: str | None
     description: str = ""
     caps: ModelCaps | None = None
+    #: 参数写法；空 = 供应商的默认写法
+    param_style: str = ""
     price: Price = field(default_factory=Price)
     egress: str = "direct"
     first_content_timeout_s: int | None = None
@@ -386,6 +383,9 @@ class MarketService:
             raise Invalid("模型名只能用字母、数字和 . _ : / -，以字母或数字开头，最长 128 个字符")
         await self.names.check_market_name(name)
         endpoints = self._validate(data, creating=True)
+        await StyleService(self.session).check_exists(
+            data.param_style or default_style(data.provider)
+        )
         row = GwMarketModel(
             name=name,
             created_by=actor,
@@ -404,9 +404,10 @@ class MarketService:
 
     async def update(self, uuid: UUID, data: MarketInput, *, actor: str) -> GwMarketModel:
         row = await self.model(uuid)
-        if data.kind.value != row.kind:
-            raise Invalid("模型类型上架后不能改")
         endpoints = self._validate(data, creating=False)
+        await StyleService(self.session).check_exists(
+            data.param_style or default_style(data.provider)
+        )
         self._apply(row, data, endpoints)
         row.provider = data.provider
         row.upstream_model = data.upstream_model.strip()[:200] or row.name
@@ -493,7 +494,10 @@ class MarketService:
         assert self.accounts is not None and self.secrets is not None
         ref = market_account(row, self.secrets)
         result = await self.accounts.probe(
-            ref, client, upstream_model=row.upstream_model, model_kind=ModelKind(row.kind)
+            ref,
+            client,
+            upstream_model=row.upstream_model,
+            interface=probe_interface(ModelCaps.from_json(row.caps)),
         )
         from datetime import UTC, datetime
 
@@ -527,7 +531,10 @@ class MarketService:
             enabled=True,
         )
         return await self.accounts.probe(
-            ref, client, upstream_model=data.upstream_model or None, model_kind=data.kind
+            ref,
+            client,
+            upstream_model=data.upstream_model or None,
+            interface=probe_interface(data.caps or ModelCaps()),
         )
 
     # ── 小步骤 ─────────────────────────────────────────────────────────
@@ -553,11 +560,13 @@ class MarketService:
 
     @staticmethod
     def _apply(row: GwMarketModel, data: MarketInput, endpoints: dict[str, str]) -> None:
-        caps = data.caps or ModelCaps(kind=data.kind)
+        caps = data.caps or ModelCaps()
+        # 市场模型只有一条上游：定制参数不按账号区分
+        check_caps(caps, accounts=set())
         row.display_name = (data.display_name or row.name)[:100]
-        row.kind = data.kind.value
         row.description = data.description
-        row.caps = replace(caps, kind=data.kind).to_json()
+        row.caps = caps.to_json()
+        row.param_style = data.param_style or default_style(data.provider)
         row.price = data.price.to_json()
         row.endpoints = endpoints
         row.egress = data.egress

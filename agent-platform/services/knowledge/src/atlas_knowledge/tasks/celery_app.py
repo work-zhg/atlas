@@ -11,6 +11,8 @@
 
 ★ worker 只用 prefork 池。每个子进程一个事件循环（worker_process_init 里建），任务体用
   run_async(coro) 跑在这个循环上 —— 复用 api 侧的 async 仓储与客户端，不维护两套 DB 访问代码。
+★ 系统参数（settings.py 的 param 字段）：子进程起来时读一次库里的值；之后每个任务开跑前看一眼
+  有没有改过（一条很小的查询）—— worker 没有常驻的事件循环跑 LiveParams 的后台轮询。
 ★ acks_late + reject_on_worker_lost：worker 子进程被杀时任务回到队列，由下一个 worker 续跑
   （runner 会从已完成的阶段之后继续）。visibility_timeout 设得很长：它到期会导致重复投递，
   不能当超时用。整个 Pod 被杀时消息要等它到期才回来 —— 入库的恢复靠 API 的入库巡检
@@ -51,6 +53,7 @@ celery_app.conf.update(
 
 _loop: asyncio.AbstractEventLoop | None = None
 _runtime: Any = None
+_live: Any = None
 
 
 def _ensure_loop() -> asyncio.AbstractEventLoop:
@@ -62,7 +65,27 @@ def _ensure_loop() -> asyncio.AbstractEventLoop:
 
 
 def run_async[T](coro: Coroutine[Any, Any, T]) -> T:
-    return _ensure_loop().run_until_complete(coro)
+    loop = _ensure_loop()
+    loop.run_until_complete(_refresh_params())
+    return loop.run_until_complete(coro)
+
+
+async def _refresh_params() -> None:
+    global _live
+    try:
+        if _live is None:
+            from atlas_appconfig import AppConfig, LiveParams
+
+            from ..db.session import get_sessionmaker
+            from ..ops.capacity import CONFIG_KEYS
+
+            live = LiveParams(get_settings(), AppConfig(get_sessionmaker(), CONFIG_KEYS), poll_s=0)
+            await live.start()
+            _live = live
+        else:
+            await _live.refresh()
+    except Exception:
+        logger.warning("读系统参数失败，先沿用现在的值", exc_info=True)
 
 
 def get_runtime() -> Any:
@@ -77,9 +100,13 @@ def get_runtime() -> Any:
 
 @worker_process_init.connect
 def _init_process(**_: Any) -> None:
+    from atlas_appconfig import preload
+
     from ..telemetry import setup_telemetry
 
     _ensure_loop()
+    # 子进程不是 fork 出来的时候设置是新建的：先读一次库里的系统参数
+    preload(get_settings(), get_settings().database_url)
     # ★ 每个子进程各装一份：BatchSpanProcessor 的导出线程不能跨 fork 继承
     setup_telemetry(get_settings(), service_name=f"{get_settings().otel_service_name}-worker")
 

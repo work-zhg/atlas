@@ -23,7 +23,7 @@ export default function Page() {
     <div className={pageStyles.page}>
       <header className={pageStyles.head}>
         <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>租户设置</h1>
+          <h1 className={pageStyles.title}>企业设置</h1>
         </div>
       </header>
       <div className={pageStyles.body} style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -32,7 +32,7 @@ export default function Page() {
         <Card>
           <div style={{ fontWeight: 600 }}>组织指令</div>
           <div style={{ fontSize: 13, color: "var(--fg-3)", margin: "2px 0 12px" }}>
-            对本租户所有人的所有对话生效，适合写合规要求和公司约定
+            对本企业所有人的所有对话生效，适合写合规要求和公司约定
           </div>
           <InstructionEditor
             scope="tenant"

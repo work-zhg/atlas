@@ -21,7 +21,6 @@ import {
   Segmented,
   Select,
   Skeleton,
-  Slider,
   Switch,
   Tag,
   Tooltip,
@@ -62,24 +61,14 @@ import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { SharingPanel } from "./AccessSections";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
 import { DEFAULT_KNOWLEDGE, KnowledgeSection, knowledgeSummary, normalizeKnowledge } from "./KnowledgeSection";
-import { CHART_TOOL, defaultSpec, effortForbidsThinkingOff, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
+import { ModelParamsForm } from "./ModelParamsForm";
+import { CHART_TOOL, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
 import styles from "./studio.module.css";
 import { coEditorsText, useCoEditors } from "./useCoEditors";
 
-const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const SUBAGENT_TOOL = "task";
 const SAVE_DELAY_MS = 800;
 
-/** 平台自带的能力：用能做什么来描述，不露工具名 */
-const CAPS: Record<string, [IconName, string, string]> = {
-  bash: ["terminal", "执行命令", "在隔离的工作环境里运行命令和脚本"],
-  filesystem: ["file", "读写文件", "读取你上传的文件，把结果保存成文件"],
-  write_todos: ["todo", "制定计划", "复杂任务先列出步骤，边做边更新进度"],
-  ask_user_question: ["help", "向你提问", "信息不够时先问清楚再动手"],
-  memory: ["bookmark", "记忆", "记住你的偏好和背景，下次对话自动带上"],
-  [CHART_TOOL]: ["chart", "图表", "在对话里画折线图、柱状图、饼图等，数据可以直接给或来自工作区文件"],
-};
-const CAP_ORDER = ["bash", "filesystem", "write_todos", "ask_user_question", "memory", CHART_TOOL];
 
 const CLI_MODES: [string, string, string][] = [
   ["auto", "自动", "常规操作直接做，有风险的会拒绝"],
@@ -187,23 +176,14 @@ function ChartCap({
   );
 }
 
-/** 后端存的 spec → 编辑器的 spec。旧快照没有后加的字段：补默认值，免得各处判空 */
+/** 后端给的 spec → 编辑器的 spec。旧快照缺的字段后端已经按它的默认值补齐（schemas/agent.py 的
+ *  filled_spec），这里不再各写一份默认值 */
 function normalizeSpec(raw: unknown): ResolvedSpec {
-  const spec = raw as Partial<ResolvedSpec>;
+  const spec = raw as ResolvedSpec;
   return {
-    ...(spec as ResolvedSpec),
-    tool_names: spec.tool_names ?? [],
-    subagents: spec.subagents ?? [],
-    skills: spec.skills ?? [],
-    mcp_tool_digests: spec.mcp_tool_digests ?? {},
-    mcp_drift_policy: spec.mcp_drift_policy ?? "warn",
+    ...spec,
     // 历史版本可能还是知识集之前的格式：推导成知识集（知识集方案 §9）
     knowledge: normalizeKnowledge(spec.knowledge),
-    approval: spec.approval ?? defaultSpec().approval,
-    limits: spec.limits ?? defaultSpec().limits,
-    compaction: spec.compaction ?? defaultSpec().compaction,
-    browser: spec.browser ?? false,
-    inspect_screenshot: spec.inspect_screenshot ?? true,
   };
 }
 
@@ -777,10 +757,9 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     });
   };
 
-  // 能力：平台自带、能用的内置工具（不含委派 task：由协作智能体自动管）
-  const builtin = (toolsQ.data?.data ?? []).filter((t) => t.kind !== "mcp" && t.available && t.name !== SUBAGENT_TOOL);
-  const rank = (name: string) => (CAP_ORDER.includes(name) ? CAP_ORDER.indexOf(name) : CAP_ORDER.length);
-  const capsList = [...builtin].sort((a, b) => rank(a.name) - rank(b.name));
+  // 能力：平台自带、能用的内置工具（不含委派 task：由协作智能体自动管）。图标、名字、说明、顺序都按
+  // 后端的工具注册表（/v1/tools），这里不再写一份
+  const capsList = (toolsQ.data?.data ?? []).filter((t) => t.kind !== "mcp" && t.available && t.name !== SUBAGENT_TOOL);
   const visionOn = spec.inspect_screenshot && modelInfo?.supports_vision !== false;
   const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0);
 
@@ -825,7 +804,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
         <button
           type="button"
           className={styles.avatar}
-          style={{ background: avatarBackground(detail.avatar_key) }}
+          style={{ background: avatarBackground(detail.avatar_key, detail.id) }}
           onClick={() => !readOnly && setDialog("basic")}
           title={readOnly ? detail.name : "修改名称、描述、头像"}
         >
@@ -1039,50 +1018,15 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                         onChange={(v) => v && patchModel({ max_output_tokens: v })}
                       />
                     </div>
-                    <div>
-                      <span className={styles.label}>深度思考</span>
-                      <Select
-                        style={{ width: "100%" }}
-                        disabled={readOnly}
-                        value={spec.model.thinking}
-                        onChange={(v) => patchModel({ thinking: v })}
-                        options={[
-                          { value: "auto", label: "自动" },
-                          { value: "adaptive", label: "按需思考", disabled: !modelInfo?.supports_adaptive_thinking },
-                          { value: "off", label: "关闭" },
-                        ]}
-                      />
-                    </div>
                   </div>
-                  {modelInfo?.supports_effort && (
-                    <div style={{ marginTop: 12 }}>
-                      <span className={styles.label}>推理强度</span>
-                      <Segmented
-                        disabled={readOnly}
-                        value={spec.model.effort ?? "high"}
-                        onChange={(v) => patchModel({ effort: v as (typeof EFFORTS)[number] })}
-                        options={EFFORTS.map((e) => ({ value: e, label: e }))}
-                      />
-                      {effortForbidsThinkingOff(spec.model.effort) && spec.model.thinking === "off" && (
-                        <p className={styles.hint} style={{ color: "var(--warning)" }}>
-                          这个推理强度下不能关闭深度思考
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {modelInfo?.supports_temperature && (
-                    <div style={{ marginTop: 12 }}>
-                      <span className={styles.label}>随机性（越高越有创意，越低越稳定）</span>
-                      <Slider
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        disabled={readOnly}
-                        value={spec.model.temperature ?? 0}
-                        onChange={(v) => patchModel({ temperature: v })}
-                      />
-                    </div>
-                  )}
+                  <div style={{ marginTop: 12 }}>
+                    <ModelParamsForm
+                      info={modelInfo}
+                      disabled={readOnly}
+                      value={spec.model.params ?? {}}
+                      onChange={(params) => patchModel({ params })}
+                    />
+                  </div>
                 </div>
               )}
               </>
@@ -1142,16 +1086,15 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               <Group title="能力" summary={`已开启 ${capOn} 项`} open={open.caps!} onToggle={() => toggle("caps")}>
                 {toolsQ.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
                 {capsList.map((t) => {
-                  const [icon, label, desc] = CAPS[t.name] ?? ["wrench", t.display_name || t.name, t.description];
                   const on = spec.tool_names.includes(t.name);
                   return (
                     <div key={t.name} className={styles.cap}>
                       <span className={styles.capIcon}>
-                        <Icon name={icon} size={16} />
+                        <Icon name={t.icon as IconName} size={16} />
                       </span>
                       <div className={styles.capText}>
-                        <b>{label}</b>
-                        <div>{desc}</div>
+                        <b>{t.display_name || t.name}</b>
+                        <div>{t.description}</div>
                       </div>
                       <Switch
                         checked={on}

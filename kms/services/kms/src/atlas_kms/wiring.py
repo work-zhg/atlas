@@ -27,7 +27,6 @@ class Kms:
     sessions: async_sessionmaker[AsyncSession]
     uc: UserCenterGateway
     authz: AuthzCache
-    policy: RotationPolicy
 
     @classmethod
     def build(
@@ -56,8 +55,12 @@ class Kms:
             sessions=sessions or get_sessionmaker(),
             uc=uc,
             authz=AuthzCache(uc, ttl=settings.authz_cache_s, audit_op=settings.audit_operation),
-            policy=RotationPolicy(settings.rotation_days),
         )
+
+    @property
+    def policy(self) -> RotationPolicy:
+        """轮换周期是系统参数：每次按当前的值（运营改了，下一轮检查就按新的）。"""
+        return RotationPolicy(self.settings.rotation_days)
 
     async def aclose(self) -> None:
         await self.uc.aclose()

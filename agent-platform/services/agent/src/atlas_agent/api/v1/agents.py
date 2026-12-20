@@ -35,6 +35,7 @@ from ...schemas.agent import (
     DefaultAgentOut,
 )
 from ...schemas.thread import ThreadCreate, ThreadOut
+from ...services.agent_templates import AgentTemplateOut, agent_templates
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -76,7 +77,15 @@ async def create_agent(
     return await service.create(payload, user_id=user_id, principal=principal)
 
 
-# ★ /default 必须声明在 /{agent_id} 之前：否则 "default" 先被当成 UUID 解析，直接 422
+# ★ /default、/templates 必须声明在 /{agent_id} 之前：否则先被当成 UUID 解析，直接 422
+
+
+@router.get("/templates", response_model=list[AgentTemplateOut])
+async def list_templates(
+    request: Request, _: Annotated[object, Depends(require("agent:create"))]
+) -> list[AgentTemplateOut]:
+    """创建智能体的起点。默认值都在后端；模型留空，前端按这个企业能用的模型填。"""
+    return agent_templates(await request.app.state.general_agent_store.get())
 
 
 @router.get("/default", response_model=AgentDetailOut)

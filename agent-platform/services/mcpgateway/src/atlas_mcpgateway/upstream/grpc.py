@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import grpc
+from atlas_netguard import AddressGuard, IPAddress, host_port
 from google.protobuf import (  # noqa: F401  加载常用类型，描述文件没带它们时从默认池取
     any_pb2,
     descriptor_pb2,
@@ -156,26 +157,50 @@ class Method:
 
 
 class Channels:
-    """进程内复用 gRPC 连接。"""
+    """进程内复用 gRPC 连接。
+
+    pinned：检查过的 IP。给了就连这个 IP，authority（:authority 头）和 TLS 校验的主机名仍是原地址的
+    —— gRPC 自己不再解析域名，检查完 DNS 改了也连不到别处。按 IP 分开复用：域名换了 IP 就建新的。
+    """
 
     def __init__(self) -> None:
-        self._rows: dict[tuple[str, str, str], grpc.aio.Channel] = {}
+        self._rows: dict[tuple[str, str, str, str], grpc.aio.Channel] = {}
 
-    def get(self, address: str, tls: str, *, cert: str | None, key: str | None) -> grpc.aio.Channel:
+    def get(
+        self,
+        address: str,
+        tls: str,
+        *,
+        cert: str | None,
+        key: str | None,
+        pinned: IPAddress | None = None,
+    ) -> grpc.aio.Channel:
         ident = hashlib.sha256(f"{cert or ''}\n{key or ''}".encode()).hexdigest()
-        row = self._rows.get((address, tls, ident))
+        slot = (address, str(pinned or ""), tls, ident)
+        row = self._rows.get(slot)
         if row is not None:
             return row
+        target, options = address, []
+        if pinned is not None:
+            host, port = host_port(address)
+            port = port or 443
+            target = f"ipv4:{pinned}:{port}" if pinned.version == 4 else f"ipv6:[{pinned}]:{port}"
+            authority = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            options = [("grpc.default_authority", authority)]
+            if tls != "plaintext":
+                options.append(("grpc.ssl_target_name_override", host))
         if tls == "plaintext":
-            channel = grpc.aio.insecure_channel(address)
+            channel = grpc.aio.insecure_channel(target, options=options)
         elif tls == "mtls":
             creds = grpc.ssl_channel_credentials(
                 private_key=(key or "").encode(), certificate_chain=(cert or "").encode()
             )
-            channel = grpc.aio.secure_channel(address, creds)
+            channel = grpc.aio.secure_channel(target, creds, options=options)
         else:
-            channel = grpc.aio.secure_channel(address, grpc.ssl_channel_credentials())
-        self._rows[(address, tls, ident)] = channel
+            channel = grpc.aio.secure_channel(
+                target, grpc.ssl_channel_credentials(), options=options
+            )
+        self._rows[slot] = channel
         return channel
 
     async def aclose(self) -> None:
@@ -434,30 +459,42 @@ _tracer = trace.get_tracer("atlas_mcpgateway")
 class GrpcConverter:
     """扩展点 Upstream 的 gRPC 转换实现。连接、描述池在进程内复用。"""
 
-    def __init__(self, *, discovery_timeout_s: float) -> None:
-        self._timeout = discovery_timeout_s
+    def __init__(self, *, guard: AddressGuard) -> None:
+        self._guard = guard
         self.channels = Channels()
         self.pools = Pools()
 
     async def aclose(self) -> None:
         await self.channels.aclose()
 
-    def _channel(self, spec: UpstreamSpec) -> grpc.aio.Channel:
+    async def _channel(self, spec: UpstreamSpec) -> grpc.aio.Channel:
+        """租户的上游：先解析、检查，按检查过的 IP 建连接（地址不行抛 AddressError）。
+
+        平台服务不查。
+        """
         cred = spec.credential
         mtls = cred.type == "mtls"
+        address = str(spec.connection["address"])
+        pinned = None
+        if not spec.platform:
+            host, port = host_port(address)
+            pinned = await self._guard.pinned(host, port or 443)
         return self.channels.get(
-            str(spec.connection["address"]),
+            address,
             str(spec.connection.get("tls") or "plaintext"),
             cert=cred.get("cert") if mtls else None,
             key=cred.secret if mtls else None,
+            pinned=pinned,
         )
 
-    async def discover(self, spec: UpstreamSpec, auth: UpstreamAuth) -> Discovered:
+    async def discover(
+        self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
+    ) -> Discovered:
         """给了描述文件就解析它，否则服务端反射。"""
         data = spec.descriptor
         if data is None:
             data = await reflect(
-                self._channel(spec), metadata=auth.metadata, timeout_s=self._timeout
+                await self._channel(spec), metadata=auth.metadata, timeout_s=timeout_s
             )
         return Discovered(
             "grpc", methods=methods(data), descriptor=data, services=services_in(data)
@@ -481,7 +518,7 @@ class GrpcConverter:
             attributes={"rpc.system": "grpc", "rpc.method": str(mapping.get("method"))},
         ):
             return await call(
-                self._channel(spec),
+                await self._channel(spec),
                 self.pools.get(spec.descriptor),
                 mapping,
                 arguments,

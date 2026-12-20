@@ -40,6 +40,8 @@ class ProviderOut(BaseModel):
     needs_endpoint: bool
     overseas: bool
     hint: str = ""
+    #: 加线路时默认选的参数写法
+    param_style: str = "standard"
 
 
 # ── 账号 ────────────────────────────────────────────────────────────────
@@ -114,12 +116,57 @@ class ProbeOut(BaseModel):
 # ── 模型 ────────────────────────────────────────────────────────────────
 
 
+class ParamSpecIO(BaseModel):
+    """模型登记的一个参数（shared/params.py 的 ParamSpec）。
+
+    通用参数只填 key 和要收窄的范围、默认值；定制参数（custom=true）还要填类型、写到上游请求的
+    字段（field），可以限定只用于哪些账号的线路。"""
+
+    key: str = Field(min_length=1, max_length=64)
+    custom: bool = False
+    type: Literal["enum", "int", "float", "bool", "string"] = "string"
+    choices: list[Any] = Field(default_factory=list, max_length=50)
+    minimum: float | None = None
+    maximum: float | None = None
+    default: Any = None
+    label: str = Field(default="", max_length=50)
+    description: str = Field(default="", max_length=500)
+    field: str = Field(default="", max_length=200)
+    accounts: list[str] = Field(default_factory=list, max_length=50)
+
+
+class ParamOut(BaseModel):
+    """给调用方（Atlas 编辑器）看的参数：不带上游字段和账号。"""
+
+    key: str
+    custom: bool = False
+    type: str
+    label: str
+    description: str = ""
+    choices: list[Any] | None = None
+    #: 枚举每个取值给人看的说法（通用参数才有）
+    choice_labels: dict[str, str] | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    default: Any = None
+
+
 class CapsIO(BaseModel):
+    #: 支持哪些接口：对话、向量、重排（至少一个）
+    interfaces: list[Literal["chat", "embedding", "rerank"]] = Field(
+        default_factory=lambda: ["chat"], min_length=1
+    )
     vision: bool = False
     tools: bool = False
     thinking: Literal["none", "optional", "always_on"] = "none"
     context_window: int | None = Field(default=None, ge=1)
     max_output: int | None = Field(default=None, ge=1)
+    #: 登记的参数：登记了什么，调用方就能传什么（没登记的网关去掉）
+    params: list[ParamSpecIO] = Field(default_factory=list, max_length=50)
+    #: 历史里同一个上游模型产生的思考块：keep 带回 / strip 去掉
+    history_thinking: Literal["keep", "strip"] = "strip"
+    #: 关闭思考时力度最高到多少（再高上游会 400）；空 = 不限
+    off_max_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
 
 
 class PriceIO(BaseModel):
@@ -137,13 +184,15 @@ class RouteIn(BaseModel):
     upstream_model: str = Field(default="", max_length=200)
     priority: int = Field(default=1, ge=0, le=100)
     weight: int = Field(default=1, ge=1, le=1000)
+    #: 参数写法（编码）；不填 = 账号供应商的默认写法
+    param_style: str = Field(default="", max_length=64)
 
 
 class ModelUpdate(BaseModel):
     display_name: str = Field(default="", max_length=100)
     visibility: Literal["public", "private"] = "private"
     description: str = Field(default="", max_length=2000)
-    #: 不传 = 按第一条线路的预置带出（新建时）/ 不改（修改时）
+    #: 不传 = 只登记对话接口、不登记参数（新建时）/ 不改（修改时）
     caps: CapsIO | None = None
     price: PriceIO = Field(default_factory=PriceIO)
     enabled: bool = True
@@ -152,7 +201,6 @@ class ModelUpdate(BaseModel):
 
 class ModelIn(ModelUpdate):
     name: str = Field(min_length=1, max_length=128)
-    kind: Literal["chat", "embedding", "rerank"] = "chat"
     grants: list[GrantIn] = Field(default_factory=list)
 
 
@@ -164,6 +212,7 @@ class RouteOut(BaseModel):
     upstream_model: str
     priority: int
     weight: int
+    param_style: str = "standard"
     #: ok / cooling / abnormal / disabled
     status: str
 
@@ -188,7 +237,6 @@ class ModelOut(BaseModel):
     id: UUID
     name: str
     display_name: str
-    kind: str
     visibility: str
     description: str
     caps: CapsIO
@@ -207,9 +255,52 @@ class ModelOut(BaseModel):
     market: MarketAdoptionInfo | None = None
 
 
-class CapsSuggestOut(BaseModel):
-    caps: CapsIO
-    preset: bool
+# ── 参数写法 ────────────────────────────────────────────────────────────
+
+
+class GenericKeyOut(BaseModel):
+    """一个通用参数：含义固定的那一套（模型登记时只能在它的范围里收窄）。"""
+
+    key: str
+    type: str
+    label: str
+    description: str
+    choices: list[str] | None = None
+    choice_labels: dict[str, str] | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    #: 没有自己的写法，只在别的参数的片段里当占位符（思考额度）
+    placeholder_only: bool = False
+
+
+class StyleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    #: 在哪个写法的基础上改；空 = 从头写
+    base: str | None = Field(default=None, max_length=64)
+    #: {格式: {通用参数: {取值或 "*": JSON 片段}}}
+    templates: dict[str, Any] = Field(default_factory=dict)
+
+
+class StyleCreate(StyleIn):
+    code: str = Field(min_length=1, max_length=64)
+
+
+class StyleOut(BaseModel):
+    code: str
+    name: str
+    description: str
+    base: str | None = None
+    templates: dict[str, Any]
+    builtin: bool = False
+    updated_at: datetime | None = None
+
+
+class ParamCatalogOut(BaseModel):
+    """登记模型、加线路时要的：通用参数有哪些、有哪些写法可选。"""
+
+    generic: list[GenericKeyOut]
+    styles: list[StyleOut]
 
 
 # ── Key ─────────────────────────────────────────────────────────────────
@@ -332,7 +423,10 @@ class CallSummaryOut(BaseModel):
 class InternalModelOut(BaseModel):
     name: str
     display_name: str
-    kind: str = "chat"
+    #: 支持哪些接口：chat / embedding / rerank
+    interfaces: list[str] = Field(default_factory=lambda: ["chat"])
+    #: 登记的参数：编辑器按它显示要填的项，调用时只传这些 key
+    params: list[ParamOut] = Field(default_factory=list)
     #: 第一条线路的供应商（只作展示）
     provider: str = ""
     max_input_tokens: int | None = None
@@ -343,6 +437,8 @@ class InternalModelOut(BaseModel):
     visibility: str = "private"
     #: own 本企业登记的 / market 从模型市场添加的
     source: str = "own"
+    #: available / degraded（首选不可用，走备用）/ unavailable（没有一条线路能用，调用会报错）
+    status: Literal["available", "degraded", "unavailable", "disabled"] = "available"
 
 
 class InternalClientKeyOut(BaseModel):

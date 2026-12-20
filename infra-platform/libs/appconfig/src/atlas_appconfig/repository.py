@@ -96,6 +96,17 @@ class ConfigRepository:
         items = (_item(row) for row in rows)
         return {(i.name, i.tenant_uuid): i for i in items}
 
+    async def marker(self, session: AsyncSession) -> tuple[int, Any]:
+        """系统值的行数和最后修改时间（改值、恢复默认、新登记都会变）。"""
+        row = (
+            await session.execute(
+                sa.select(sa.func.count(), sa.func.max(C.c.updated_at)).where(
+                    C.c.tenant_uuid == SYSTEM_ROW
+                )
+            )
+        ).one()
+        return int(row[0]), row[1]
+
     async def list(
         self, session: AsyncSession, tenant_uuid: UUID | None = None
     ) -> builtins.list[ConfigItem]:

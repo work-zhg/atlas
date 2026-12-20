@@ -1,16 +1,24 @@
-"""报表平台的启动参数（环境变量前缀 ATLAS_REPORT_）。
+"""报表平台的设置（环境变量前缀 ATLAS_REPORT_），分三类（atlas_appconfig/live.py）：
 
-★ 取数上限、默认超时、拒绝的网段这类业务参数不在这里：它们是系统参数（ops/settings.py），
-  运营人员在运营中心改，每次用时读。
+部署配置   运维管的、和安全有关的：连自己的库和 Redis、运营接口的密钥、平台自己的网段（分析库
+           不能落在里面）。来自环境变量 / K8s Secret
+代码里定的 在用户中心、KMS 里登记的编码（数据编码、操作码、密钥编码），跟着代码改
+系统参数   其余（param 字段）：用户中心、KMS 的地址，超时、时区……值在应用配置里，运营中心
+           「系统参数」改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/report.json
+
+★ 取数上限、默认超时、拒绝的网段这类按请求读的系统参数在 params.py（ParamSource）。
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from atlas_appconfig import AppSettings, code_default, param
+from pydantic import AfterValidator, Field, SecretStr
+from pydantic_settings import SettingsConfigDict
 
 __all__ = ["ReportSettings", "get_settings"]
 
@@ -23,10 +31,21 @@ def _repo_root() -> Path:
 _REPO_ENV = _repo_root() / ".env"
 
 
-class ReportSettings(BaseSettings):
+def _known_timezone(value: str) -> str:
+    # 保存时就报错：写错的时区名不该等到看板取数时才失败
+    try:
+        ZoneInfo(value)
+    except ZoneInfoNotFoundError as exc:  # 它是 KeyError，pydantic 只收 ValueError
+        raise ValueError(f"未知的时区：{value}") from exc
+    return value
+
+
+class ReportSettings(AppSettings):
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_REPORT_", env_file=_REPO_ENV, extra="ignore"
     )
+
+    # ══════════════════════════════════════════ 部署配置
 
     #: 元数据库：分析库连接、数据集、看板。分析库里的业务数据不复制进来
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_report"
@@ -34,32 +53,72 @@ class ReportSettings(BaseSettings):
     redis_url: str = "redis://localhost:6380/0"
     #: Redis 键的服务段：atlas:{redis_service}:t:{企业}:…（测试用别的值，不碰开发数据）
     redis_service: str = "report"
-    cors_origins: list[str] = []
-
-    # ── 用户中心（身份与权限）────────────────────────────────────────
-    uc_base_url: str = "http://127.0.0.1:8030"
-    #: 本应用在用户中心的编码：调开放接口时 X-Caller-App 写它
-    uc_app_code: str = "report"
-    #: 「报表数据集」数据编码：只有私有数据集登记成它的数据对象
-    uc_data_code: str = "ReportDataset"
-    #: 报表管理员的操作码
-    manage_operation: str = "report:manage"
-    #: 授权快照缓存多久：授权、收回最多这么久生效
-    authz_ttl_s: float = 30.0
-    uc_timeout_s: float = 10.0
-
-    # ── KMS：分析库的密码只以密文存 ─────────────────────────────────
-    kms_url: str = "http://atlas-kms.atlas-system.svc.cluster.local:8110"
-    #: KMS 里的密钥编码（调用方 report：加密、解密、换新）
-    kms_key: str = "report.connection-password"
-
-    #: 看板时间筛选「今年」「近 12 个月」按哪个时区算
-    timezone: str = "Asia/Shanghai"
-    #: 表结构核对任务多久跑一轮（秒）；0 = 不跑（测试）
-    schema_check_every_s: float = 600.0
-
+    cors_origins: list[str] = Field(default_factory=list)
+    #: 平台自己的网段（集群 Pod / Service 网段、节点地址）：分析库地址落在里面一律拒绝。
+    #: 部署时注入（deploy/local/apply.sh 从集群探测），不在代码里猜常见网段；
+    #: 系统参数 conn.allowed_networks 可开例外。★ 防 SSRF 的安全边界，所以是部署配置
+    platform_networks: list[str] = Field(default_factory=list)
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
+
+    # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
+
+    #: 「报表数据集」数据编码：只有私有数据集登记成它的数据对象
+    uc_data_code: str = code_default("ReportDataset")
+    #: 报表管理员的操作码
+    manage_operation: str = code_default("report:manage")
+    #: KMS 里的密钥编码（调用方 report：加密、解密、换新；deploy/local/kms-keys.json 建）
+    kms_key: str = code_default("report.connection-password")
+
+    # ══════════════════════════════════════════ 系统参数（应用配置）
+
+    # ── 用户中心（身份与权限）
+    uc_base_url: str = param(
+        "http://127.0.0.1:8030",
+        name="uc.base_url",
+        restart=True,
+        description="用户中心的地址（授权快照、私有数据集的数据权限）",
+    )
+    uc_app_code: str = param(
+        "report",
+        name="uc.app_code",
+        restart=True,
+        description="本应用在用户中心的编码：调开放接口、KMS 时 X-Caller-App 写它",
+    )
+    authz_ttl_s: float = param(
+        30.0,
+        name="uc.authz_ttl_s",
+        restart=True,
+        ge=0,
+        description="授权快照缓存多久（秒）：授权、收回最多这么久生效",
+    )
+    uc_timeout_s: float = param(
+        10.0, name="uc.timeout_s", restart=True, gt=0, description="调用户中心的超时（秒）"
+    )
+
+    # ── KMS：分析库的密码只以密文存
+    kms_url: str = param(
+        "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+        name="kms.url",
+        restart=True,
+        description="KMS 的地址（只在集群内）",
+    )
+
+    timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
+        "Asia/Shanghai",
+        name="dashboard.timezone",
+        description="看板时间筛选「今年」「近 12 个月」按哪个时区算（IANA 时区名）",
+    )
+    schema_check_every_s: float = param(
+        600.0,
+        name="schema_check.interval_s",
+        restart=True,
+        ge=0,
+        description=(
+            "表结构核对任务多久跑一轮（秒；每个数据集多久核对一次是 schema_check.due_minutes）。"
+            "0 = 不跑"
+        ),
+    )
 
 
 @lru_cache

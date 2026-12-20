@@ -8,7 +8,8 @@ agent-platform/doc/design/model-gateway-design.html 第 9 节；不按报错文�
     model_forbidden   模型被移出了 Key、停用 → 本轮停下，找管理员
     key_limit         Key 的预算或每分钟次数到了上限 → 本轮停下，找管理员（换模型没用）
     no_route          这个模型的线路都用不了（供应商余额不足、凭据失效、没配线路）→ 提示换模型
-其余（模型繁忙、上游出错、超时）交给 engine 的 classify 按状态码分类。
+    model_busy        线路都在限流冷却里 → 说模型正忙、稍后再试（不是额度用完）
+其余（上游出错、超时）交给 engine 的 classify 按状态码分类。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from atlas_engine.contracts import (
+    MODEL_BUSY,
     MODEL_QUOTA,
     EngineError,
     ModelRateLimited,
@@ -77,4 +79,6 @@ def model_call_failure(exc: BaseException) -> EngineError | None:
         # 供应商余额不足、凭据失效：对用户就是这个模型暂时用不了，换一个模型能接着用；
         # 不暴露供应商的细节
         return ModelRateLimited(MODEL_QUOTA, status_code=status, reason=category)
+    if category == "model_busy":
+        return ModelRateLimited(MODEL_BUSY, status_code=status, reason=category)
     return None

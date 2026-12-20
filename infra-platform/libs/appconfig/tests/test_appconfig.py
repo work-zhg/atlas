@@ -245,6 +245,7 @@ async def test_routes_list_edit_conflict_and_roll_back(
             "inherited": None,
             "effective": 10,
             "overridden": False,
+            "restart": False,
             "version": 1,
             "updated_by": "system",
             "updated_at": None,
@@ -370,3 +371,85 @@ async def test_tenant_routes_show_only_tenant_settings_of_that_tenant(
             per_person.name: ("tenant", 5),
             images.name: ("system", []),
         }
+
+
+# ──────────────────────────────────────────────── 服务设置里的参数（live.py）
+
+
+def _settings_cls(prefix: str) -> type:
+    from typing import Literal
+
+    from atlas_appconfig import AppSettings, param
+    from pydantic import SecretStr
+    from pydantic_settings import SettingsConfigDict
+
+    class Settings(AppSettings):
+        model_config = SettingsConfigDict(env_prefix="LIVE_TEST_", extra="ignore")
+
+        database_url: str = "x"
+        secret: SecretStr = SecretStr("")
+        limit: int = param(32, name=f"{prefix}.limit", description="上限", ge=1)
+        mode: Literal["a", "b"] = param("a", name=f"{prefix}.mode", description="模式")
+        pool: int = param(5, name=f"{prefix}.pool", description="连接池", restart=True)
+
+    return Settings
+
+
+def test_params_are_not_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """param 字段不从环境变量读（运维只管部署配置），部署配置照常读。"""
+    monkeypatch.setenv("LIVE_TEST_LIMIT", "7")
+    monkeypatch.setenv("LIVE_TEST_DATABASE_URL", "postgres://db")
+    settings = _settings_cls("p")()
+    assert settings.limit == 32  # type: ignore[attr-defined]
+    assert settings.database_url == "postgres://db"  # type: ignore[attr-defined]
+
+
+async def test_live_params_follow_changes_and_validate(
+    sessions: async_sessionmaker[AsyncSession], prefix: str
+) -> None:
+    from atlas_appconfig import LiveParams, param_keys
+
+    cls = _settings_cls(prefix)
+    settings = cls()
+    config = AppConfig(sessions, param_keys(cls))
+    await config.register()
+    [limit] = [e for e in await config.list() if e.key.name == f"{prefix}.limit"]
+    assert limit.key.description == "上限" and limit.effective == 32
+    await config.set(f"{prefix}.limit", 64, expected_version=1, by="ops")
+    await config.set(f"{prefix}.pool", 9, expected_version=1, by="ops")
+    live = LiveParams(settings, config, poll_s=0)
+    await live.start()
+    assert (settings.limit, settings.pool) == (64, 9)
+    # 字段上的约束、Literal 在保存时就查
+    with pytest.raises(TypeMismatch, match="不合规"):
+        await config.set(f"{prefix}.limit", 0, expected_version=2, by="ops")
+    with pytest.raises(TypeMismatch, match="不合规"):
+        await config.set(f"{prefix}.mode", "c", expected_version=1, by="ops")
+    # 改了：下一次看一眼就是新值；启动时就用掉的参数要重启
+    await config.set(f"{prefix}.limit", 128, expected_version=2, by="ops")
+    await config.set(f"{prefix}.pool", 20, expected_version=2, by="ops")
+    assert await live.refresh() is True
+    assert (settings.limit, settings.pool) == (128, 9)
+    assert await live.refresh() is False
+    # 恢复默认：回到代码里的默认值
+    await config.set(f"{prefix}.limit", None, expected_version=3, by="ops")
+    await live.refresh()
+    assert settings.limit == 32
+
+
+async def test_seed_writes_only_what_nobody_changed_yet(
+    sessions: async_sessionmaker[AsyncSession], prefix: str
+) -> None:
+    """部署时的初始值只写一次：运营在运营中心改过的，再部署也不覆盖。"""
+    url = ConfigKey(f"{prefix}.url", str, default="")
+    limit = ConfigKey(f"{prefix}.limit", int, default=1)
+    config = AppConfig(sessions, [url, limit])
+    await config.register()
+    assert await config.seed({url.name: "http://a", limit.name: 5}) == [url.name, limit.name]
+    await config.set(limit.name, 9, expected_version=2, by="ops")
+    assert await config.seed({url.name: "http://b", limit.name: 5}) == []
+    assert await config.get_many(url, limit) == ("http://a", 9)
+    with pytest.raises(UnknownKey):
+        await config.seed({f"{prefix}.missing": 1})

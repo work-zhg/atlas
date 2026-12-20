@@ -150,7 +150,6 @@ function DatasetsTab({ rows, loading }: { rows: Dataset[]; loading: boolean }) {
               </Space>
             ),
           },
-          { title: "引用方式", width: 100, render: (_, d) => DOC_FORM_LABEL[d.doc_form] },
           { title: "文档", width: 80, render: (_, d) => d.document_count },
           { title: "可见性", width: 90, render: (_, d) => <VisibilityTag v={d.visibility} /> },
           { title: "更新", width: 110, render: (_, d) => relativeTime(d.updated_at ?? d.created_at) },

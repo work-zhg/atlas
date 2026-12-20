@@ -26,10 +26,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import (
+    IN_PROGRESS,
     LIVE_INDEX_STATUSES,
     ChildChunk,
     Dataset,
     Document,
+    IndexingStatus,
     IndexVersion,
     Segment,
 )
@@ -177,8 +179,6 @@ async def rebuild_queued(
 
 #: 重建锁的 TTL。不是工作时长上限：持有期间看门狗每 TTL/3 续一次，它只决定进程死后锁空悬多久
 REBUILD_LOCK_TTL_S = 60.0
-#: 入库编排写向量的状态（和 runner.IN_PROGRESS 一致，这里不 import runner 免得循环）
-_WRITING = ("parsing", "splitting", "indexing")
 
 
 def rebuild_lock_key(version_uuid: str | UUID) -> str:
@@ -197,8 +197,8 @@ async def early_documents(session: AsyncSession, dataset_uuid: UUID) -> list[str
     rows = await session.scalars(
         select(Document.uuid).where(
             Document.dataset_uuid == dataset_uuid,
-            Document.indexing_status != "completed",
-            (Document.indexing_status == "indexing") | written.exists(),
+            Document.indexing_status != IndexingStatus.COMPLETED,
+            (Document.indexing_status == IndexingStatus.INDEXING) | written.exists(),
         )
     )
     return [str(u) for u in rows.all()]
@@ -267,7 +267,7 @@ async def _rebuild(rt: Runtime, sm: async_sessionmaker[AsyncSession], vid: UUID)
                         select(Document.id, Document.uuid)
                         .where(
                             Document.dataset_uuid == ds_uuid,
-                            Document.indexing_status == "completed",
+                            Document.indexing_status == IndexingStatus.COMPLETED,
                             Document.id > cursor,
                         )
                         .order_by(Document.id)
@@ -298,9 +298,9 @@ async def _rebuild(rt: Runtime, sm: async_sessionmaker[AsyncSession], vid: UUID)
                 )
             if status is None:  # 已删
                 continue
-            if status in _WRITING:
+            if status in IN_PROGRESS:
                 waiting.append(doc_uuid)
-            elif status == "completed":  # 在 ② 之后才完成：整篇重写
+            elif status == IndexingStatus.COMPLETED:  # 在 ② 之后才完成：整篇重写
                 points += await _rewrite(rt, sm, ds_uuid, UUID(doc_uuid), target)
             else:  # 暂停、失败、排队中：把已写过向量的分段补进来，剩下的续跑时会双写
                 points += await _rewrite(rt, sm, ds_uuid, UUID(doc_uuid), target, done_only=True)

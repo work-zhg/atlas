@@ -164,6 +164,26 @@ export const agentGrantsApi = {
 // ---------- 默认智能体（租户设置 tenant.default_agent；首页输入框默认用它）
 
 /** 没设、没启用、或我看不到它 → null（首页退回让用户自己选） */
+/** 创建智能体的起点（GET /v1/agents/templates，后端 services/agent_templates.py）。
+ *  默认值都在后端；spec.model.model 为空，建的时候填上这个企业能用的模型。 */
+export interface AgentTemplate {
+  id: string;
+  name: string;
+  description: string;
+  avatar_key: string;
+  spec: AgentCreate["spec"];
+}
+
+export function useAgentTemplates(enabled = true) {
+  return useQuery({
+    queryKey: ["agents", "templates"],
+    queryFn: () => http.get<AgentTemplate[]>("/v1/agents/templates"),
+    enabled,
+    // 运营改了通用助手要能看到，不用太实时
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function useDefaultAgent() {
   return useQuery({
     queryKey: ["agents", "default"],

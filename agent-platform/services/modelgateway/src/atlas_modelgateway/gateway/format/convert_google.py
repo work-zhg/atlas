@@ -4,12 +4,12 @@
             文字、图片与 base64 文档（inlineData，含 PDF）、
             工具调用（functionCall）、工具结果（functionResponse，函数名从前面的工具调用块查）；
             tools → functionDeclarations（参数 schema 去掉 Gemini 不收的字段）；
-            最大输出、温度、停止词、思考（thinkingConfig）写进 generationConfig
+            最大输出、停止词写进 generationConfig（温度、思考由线路的写法写，见 shared/params.py）
     回答    文字（thought=true 的是思考）、functionCall → 工具调用块；
             finishReason、usageMetadata 换过来
     去掉    缓存标记、思考块的签名；不支持的外部 URL 文档明确报错
 
-★ 没有 Google 的读写器：参数在这里按 ParamPlan 写。模型名在地址里（方言拼地址）。
+★ 没有 Google 的读写器：最大输出在这里按 ParamPlan 写。模型名在地址里（方言拼地址）。
 ★ 各家写法以文档和实测为准：Gemini 的 schema 只认 OpenAPI 子集，思考额度 -1 = 由模型自己定。
 """
 
@@ -189,20 +189,8 @@ class AnthropicToGoogle:
         generation: dict[str, Any] = {}
         if plan.max_output or body.get("max_tokens"):
             generation["maxOutputTokens"] = plan.max_output or body.get("max_tokens")
-        if plan.temperature is not None:
-            generation["temperature"] = plan.temperature
         if body.get("stop_sequences"):
             generation["stopSequences"] = body["stop_sequences"]
-        match plan.thinking:
-            case "adaptive":
-                generation["thinkingConfig"] = {"thinkingBudget": -1, "includeThoughts": True}
-            case "budget":
-                generation["thinkingConfig"] = {
-                    "thinkingBudget": plan.thinking_budget,
-                    "includeThoughts": True,
-                }
-            case "off":
-                generation["thinkingConfig"] = {"thinkingBudget": 0}
         if generation:
             out["generationConfig"] = generation
         return out, sorted(dropped)

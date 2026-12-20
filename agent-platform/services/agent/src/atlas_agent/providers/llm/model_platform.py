@@ -26,6 +26,7 @@ from uuid import UUID
 import httpx
 from atlas_tenancy import TenantScope
 
+from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
 from ...outbound import outbound_headers
 
@@ -42,6 +43,7 @@ __all__ = [
     "ModelPlatformClient",
     "ModelPlatformUnavailable",
     "PlatformModel",
+    "PlatformParam",
     "admit_models",
     "agent_key",
     "client_key",
@@ -69,6 +71,39 @@ class ModelPlatformUnavailable(CapabilityUnavailable):
 
 
 @dataclass(frozen=True)
+class PlatformParam:
+    """模型平台上这个模型登记的一个参数（编辑器按它显示表单；调用时只传登记了的 key）。"""
+
+    key: str
+    type: str
+    label: str
+    description: str = ""
+    #: 厂商私有的能力（只有这个模型认）：换了模型就不带
+    custom: bool = False
+    choices: tuple[Any, ...] = ()
+    #: 枚举每个取值给人看的说法（通用参数才有）
+    choice_labels: Mapping[str, str] = field(default_factory=dict)
+    minimum: float | None = None
+    maximum: float | None = None
+    default: Any = None
+
+    @classmethod
+    def parse(cls, raw: Mapping[str, Any]) -> PlatformParam:
+        return cls(
+            key=str(raw["key"]),
+            type=str(raw.get("type") or "string"),
+            label=str(raw.get("label") or raw["key"]),
+            description=str(raw.get("description") or ""),
+            custom=bool(raw.get("custom", False)),
+            choices=tuple(raw.get("choices") or ()),
+            choice_labels=dict(raw.get("choice_labels") or {}),
+            minimum=raw.get("minimum"),
+            maximum=raw.get("maximum"),
+            default=raw.get("default"),
+        )
+
+
+@dataclass(frozen=True)
 class PlatformModel:
     """平台上登记、可调用的一个模型（规格是登记时填的）。"""
 
@@ -79,10 +114,27 @@ class PlatformModel:
     max_output_tokens: int | None = None
     #: 登记时标注能看图（图片输入）：开了浏览器的智能体据此给不给 computer use
     supports_vision: bool = False
-    #: chat 对话模型 / embedding 等
-    kind: str = "chat"
+    #: 支持哪些接口：chat 对话 / embedding 向量 / rerank 重排（智能体只用对话）
+    interfaces: tuple[str, ...] = ("chat",)
+    #: 登记的参数
+    params: tuple[PlatformParam, ...] = ()
     #: public 全员可选 / private 授权后可选：替企业挑默认模型（新租户初始化）时只挑全员可选的
     visibility: str = "private"
+    #: 平台按线路算的此刻状态：available / degraded（走备用线路）/ unavailable（调用会报错）
+    status: str = "available"
+
+    @property
+    def reachable(self) -> bool:
+        """此刻有能用的线路（走备用的也算）。"""
+        return self.status != "unavailable"
+
+    @property
+    def chat(self) -> bool:
+        return "chat" in self.interfaces
+
+    @property
+    def param_keys(self) -> frozenset[str]:
+        return frozenset(p.key for p in self.params)
 
     @classmethod
     def parse(cls, raw: Mapping[str, Any]) -> PlatformModel:
@@ -93,8 +145,12 @@ class PlatformModel:
             max_input_tokens=raw.get("max_input_tokens"),
             max_output_tokens=raw.get("max_output_tokens"),
             supports_vision=bool(raw.get("supports_vision", False)),
-            kind=str(raw.get("kind") or "chat"),
+            interfaces=tuple(str(i) for i in (raw.get("interfaces") or ("chat",))),
+            params=tuple(
+                PlatformParam.parse(p) for p in raw.get("params") or () if isinstance(p, Mapping)
+            ),
             visibility=str(raw.get("visibility") or "private"),
+            status=str(raw.get("status") or "available"),
         )
 
 
@@ -212,11 +268,11 @@ class ModelPlatformClient:
         return [PlatformModel.parse(m) for m in (found or {}).get("models") or ()]
 
 
-#: (租户, 客户端类型, 编码) → 上次取到的。平台暂时不可用时沿用。
+#: (租户, 客户端类型, 编码) → 上次取到的。平台暂时不可用时沿用（最多 STALE_FOR_S）。
 #: ★ 键里必须有租户：模型和客户端都属于租户，不同租户可以起同样的客户端编码
-_last: dict[tuple[UUID, str, str], ClientKey] = {}
+_last: ExpiringCache[tuple[UUID, str, str], ClientKey] = ExpiringCache(10_000)
 #: 租户 → 上次取到的平台模型目录（模型属于租户，各看各的）
-_last_catalog: dict[UUID, list[PlatformModel]] = {}
+_last_catalog: ExpiringCache[UUID, list[PlatformModel]] = ExpiringCache(10_000)
 
 
 def reset_model_platform_cache() -> None:
@@ -239,17 +295,14 @@ async def client_key(
         if found is None and ensure_name is not None:
             found = await client.ensure(client_type, client_code, ensure_name)
     except ModelPlatformUnavailable:
-        cached = _last.get(slot)
-        if cached is None:
+        if (cached := _last.get(slot)) is MISS:
             raise
         logger.warning("模型管理平台不可用，沿用上次取到的客户端 Key（%s:%s）", *slot[1:])
         return cached
     if found is not None:
-        if len(_last) > 10_000:
-            _last.clear()
-        _last[slot] = found
+        _last.put(slot, found, STALE_FOR_S)
     else:
-        _last.pop(slot, None)
+        _last.pop(slot)
     return found
 
 
@@ -287,13 +340,11 @@ async def platform_catalog(settings: Settings) -> list[PlatformModel]:
     try:
         found = await ModelPlatformClient(settings).catalog()
     except ModelPlatformUnavailable:
-        if tenant not in _last_catalog:
+        if (cached := _last_catalog.get(tenant)) is MISS:
             raise
         logger.warning("模型管理平台不可用，沿用上次取到的模型列表")
-        return _last_catalog[tenant]
-    if len(_last_catalog) > 10_000:
-        _last_catalog.clear()
-    _last_catalog[tenant] = found
+        return cached
+    _last_catalog.put(tenant, found, STALE_FOR_S)
     return found
 
 

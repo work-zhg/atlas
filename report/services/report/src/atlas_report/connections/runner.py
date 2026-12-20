@@ -151,7 +151,7 @@ class QueryRunner:
 
     async def pinned(self, host: str, system: Params) -> str:
         try:
-            return await self._guard.pinned(host, system.denied_networks)
+            return await self._guard.pinned(host, system.denied_networks, system.allowed_networks)
         except UnsafeAddress as exc:
             raise DbError(DbErrorKind.UNREACHABLE, str(exc)) from exc
         except UnresolvableAddress as exc:

@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
-from atlas_mcpgateway.upstream.guard import AddressGuard, UpstreamBlocked
+from atlas_mcpgateway.upstream.guard import UpstreamBlocked, address_guard, upstream_errors
 from fake_upstreams import REST_KEY
 from gateway_testkit import (
     ADMIN,
@@ -98,11 +98,11 @@ async def test_upstream_addresses_cannot_point_inside(client: httpx.AsyncClient)
 
 
 async def test_address_guard_rules() -> None:
-    guard = AddressGuard(["10.1.0.0/16"])
+    guard = address_guard(["10.1.0.0/16"])
     await guard.check("https://8.8.8.8/mcp")
     await guard.check("10.1.2.3:443")  # 部署时放开的网段
     for bad in ("http://127.0.0.1:9", "localhost:50051", "dns:///127.0.0.1:1", "http://100.64.0.1"):
-        with pytest.raises(UpstreamBlocked):
+        with pytest.raises(UpstreamBlocked), upstream_errors():
             await guard.check(bad)
 
 
@@ -151,3 +151,15 @@ async def test_a_tenant_without_the_mcp_app_is_forbidden_not_unavailable() -> No
             await uc.authz(str(uuid4()), uuid4())
     finally:
         await uc.aclose()
+
+
+async def test_system_params_are_in_the_ops_api(client: httpx.AsyncClient) -> None:
+    """发现超时、刷新间隔、对外地址是系统参数：运营中心经 /ops/v1/configs 看、改。"""
+    from atlas_mcpgateway.params import CONFIG_KEYS
+
+    r = await client.request("GET", "/ops/v1/configs", **ops_request("GET", "/ops/v1/configs"))
+    assert r.status_code == 200, r.text
+    assert {k.name for k in CONFIG_KEYS} <= {c["key"] for c in r.json()}
+    # 立即刷新的间隔是 conftest 改过的值（0）
+    mcp = next(c for c in r.json() if c["key"] == "refresh.manual_min_interval_s")
+    assert mcp["effective"] == 0

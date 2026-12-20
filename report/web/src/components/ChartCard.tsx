@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { BoardStyle, Chart, QueryOut, QueryResult } from "@/lib/types";
 
 import { ChartBody } from "./ChartBody";
@@ -133,7 +133,7 @@ export function ChartCard({
         </div>
       )}
       <div className="rp-card-body" style={{ minHeight: chart.view.type === "Kpi" ? undefined : chart.height }}>
-        <Body chart={chart} loading={main.isLoading} error={main.error} out={out} spark={spark} />
+        <Body chart={chart} loading={main.isLoading} error={main.error} out={out} spark={spark} onRetry={() => void main.refetch()} />
       </div>
       {children}
     </div>
@@ -146,12 +146,14 @@ function Body({
   error,
   out,
   spark,
+  onRetry,
 }: {
   chart: Chart;
   loading: boolean;
   error: unknown;
   out: QueryOut | undefined;
   spark: QueryResult | null;
+  onRetry: () => void;
 }) {
   const h = chart.view.type === "Kpi" ? undefined : chart.height;
   if (loading || !out) {
@@ -159,7 +161,8 @@ function Body({
       return (
         <div className="rp-msg" style={{ height: h }}>
           <b>取数失败</b>
-          <span className="s">{(error as Error).message}</span>
+          <span className="s">{fetchErrorText(error)}</span>
+          <a onClick={onRetry}>重试</a>
         </div>
       );
     }
@@ -178,4 +181,14 @@ function Body({
   }
   if (!out.result) return null;
   return <ChartBody view={chart.view} result={out.result} spark={spark} height={chart.height} />;
+}
+
+/**
+ * 取数失败给用户看的话：按错误类型说中文，不露浏览器的原始报错（「Failed to fetch」）——
+ * 产品走查 2026-12-17 #18。接口回了错误的（ApiError）用接口给的中文说明。
+ */
+function fetchErrorText(error: unknown): string {
+  if (error instanceof ApiError) return error.status >= 500 ? "报表服务忙不过来了，请稍后重试" : error.message;
+  // 没拿到响应：断网、网关超时、服务没起来
+  return "连不上报表服务，请检查网络后重试";
 }

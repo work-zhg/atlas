@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from atlas_appconfig import LiveParams, preload
 from atlas_jobs import JobScheduler
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
@@ -30,7 +31,8 @@ logger = logging.getLogger(__name__)
 
 def app_factory() -> FastAPI:
     """`serve` 用的工厂（uvicorn factory=True）：多进程（--workers N）时每个子进程调一次。
-    子进程不经过 __main__.main()，日志在这里配。"""
+    子进程不经过 __main__.main()，系统参数（param 字段）的启动值和日志在这里配。"""
+    preload(get_settings(), get_settings().database_url)
     configure_logging()
     return create_app(cors_origins=get_settings().cors_origins)
 
@@ -59,6 +61,9 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
         # 存储份额：上传前判，和运营接口改份额用同一个；系统参数在这里登记（没有的补默认值）
         app.state.runtime.capacity = app.state.capacity
         await app.state.capacity.config.register()
+        # 设置里的系统参数（settings.py 的 param 字段）：读库里的值，之后跟着运营中心的修改刷新
+        live = LiveParams(app.state.runtime.settings, app.state.capacity.config)
+        await live.start()
         if owned:
             setup_telemetry(app.state.runtime.settings)
         interval = app.state.runtime.settings.ingest_sweep_interval_s
@@ -74,6 +79,7 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
             yield
         finally:
             await jobs.stop()
+            await live.stop()
             if owned:
                 await app.state.runtime.aclose()
                 shutdown_telemetry()

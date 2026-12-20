@@ -27,10 +27,12 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from atlas_appconfig import AppConfig, ConfigKey
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -104,29 +106,47 @@ _BOOLS = ("multi_query", "hyde", "decompose", "filter_extraction", "mmr_enable",
 #: 否则只传 top_k 的多库请求（Atlas）会变成合并后再整体重排。混合检索在专有名词明确的问题上
 #: 明显更好（分段与检索评估 2026-12-15：本集前 4 命中 90.6% → 95.7%，前 10 命中 → 99.3%）
 NEW_DATASET_SEARCH_METHOD = "hybrid_search"
-#: 向量模型 → 各检索方式的建议门槛：新建库时默认开启。只登记校准过的模型，没登记的不开。
-#: bge-small-zh-v1.5 用 JavaGuide 的 139 个真人问题 + 30 个无关问题校准（同上）：语义 0.55、
-#: 混合 0.42 都不损失召回，能让六成以上的无关问题查空、不再给智能体塞无关资料。
-#: qwen3-embedding-0.6b（模型网关上的名字）同样校准（2026-12-15 新分段）：语义 0.55 挡住 95% 的
-#: 无关问题、混合 0.42 挡住 90%，都不损失召回。
+#: 向量模型（库里记的模型名）→ 建议门槛：新建库时默认开启，按检索方式各一个系统参数。
+#: 只登记校准过的模型，没登记的不开；换模型、重新校准时运营在系统参数里改，不用发版。
+#: 默认值是到 2026-12-16 为止校准过的（JavaGuide 的 139 个真人问题 + 30 个无关问题）：
+#:   bge-small-zh-v1.5   语义 0.55、混合 0.42 都不损失召回，六成以上的无关问题查空
+#:   qwen3-embedding-4b  语义 0.50 正例全保留、无关问题全挡住；混合没校准，不给
 #: 关键词检索的分数是 BM25 原始分，没有通用尺度，不给
-SUGGESTED_THRESHOLDS: dict[tuple[str, str], dict[str, float]] = {
-    ("fastembed", "BAAI/bge-small-zh-v1.5"): {"semantic_search": 0.55, "hybrid_search": 0.42},
-    ("openai_compatible", "qwen3-embedding-0.6b"): {"semantic_search": 0.55, "hybrid_search": 0.42},
-}
+SEMANTIC_THRESHOLDS = ConfigKey(
+    "retrieval.threshold.semantic_search",
+    dict[str, float],
+    default={"BAAI/bge-small-zh-v1.5": 0.55, "qwen3-embedding-4b": 0.50},
+    description="新建知识库按向量模型默认开的语义检索门槛（模型名 → 门槛，只填校准过的）",
+)
+HYBRID_THRESHOLDS = ConfigKey(
+    "retrieval.threshold.hybrid_search",
+    dict[str, float],
+    default={"BAAI/bge-small-zh-v1.5": 0.42},
+    description="新建知识库按向量模型默认开的混合检索门槛（模型名 → 门槛，只填校准过的）",
+)
+_THRESHOLD_KEYS = {"semantic_search": SEMANTIC_THRESHOLDS, "hybrid_search": HYBRID_THRESHOLDS}
+
+
+async def suggested_thresholds(config: AppConfig, model: str) -> dict[str, float]:
+    """这个向量模型各检索方式登记过的建议门槛（没登记的检索方式不在里面）。"""
+    out: dict[str, float] = {}
+    for method, key in _THRESHOLD_KEYS.items():
+        if (value := (await config.get(key)).get(model)) is not None:
+            out[method] = value
+    return out
 
 
 def new_dataset_retrieval_config(
-    raw: dict[str, Any] | None, *, provider: str, model: str
+    raw: dict[str, Any] | None, *, suggested: Mapping[str, float]
 ) -> dict[str, Any]:
-    """新建库的检索设置：没给检索方式默认混合；没给门槛时按向量模型的建议值开启。"""
+    """新建库的检索设置：没给检索方式默认混合；没给门槛时按建议值开启（suggested_thresholds）。"""
     raw = dict(raw or {})
     if not raw.get("search_method"):
         raw["search_method"] = NEW_DATASET_SEARCH_METHOD
-    suggested = SUGGESTED_THRESHOLDS.get((provider, model), {}).get(raw["search_method"])
-    if suggested is not None and raw.get("score_threshold_enabled") is None:
+    threshold = suggested.get(raw["search_method"])
+    if threshold is not None and raw.get("score_threshold_enabled") is None:
         raw["score_threshold_enabled"] = True
-        raw.setdefault("score_threshold", suggested)
+        raw.setdefault("score_threshold", threshold)
     return normalize_retrieval_config(raw)
 
 

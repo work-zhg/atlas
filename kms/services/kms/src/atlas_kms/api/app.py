@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
+from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,9 +21,11 @@ from fastapi.responses import JSONResponse
 from ..errors import KmsError
 from ..jobs import AuditPurgeJob, KeyRotationJob, VersionDestroyJob
 from ..material import RootKeyring
+from ..params import kms_config
 from ..settings import KmsSettings, get_settings
 from ..wiring import Kms
 from . import audit, crypto, keys, me, root
+from .configs import config_router
 
 __all__ = ["create_app"]
 
@@ -38,9 +41,15 @@ def create_app(
     settings = settings or get_settings()
     kms = Kms.build(settings, keyring=keyring, uc_transport=uc_transport)
     jobs = JobScheduler()
+    config = kms_config()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，管理台才看得到；读库里的值，
+        # 之后跟着管理台的修改刷新
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         if background:
             jobs.register(
                 KeyRotationJob(kms), scope="instance", every=settings.rotate_interval_s, jitter=60
@@ -58,6 +67,7 @@ def create_app(
         try:
             yield
         finally:
+            await live.stop()
             if background:
                 await jobs.stop()
             await kms.aclose()
@@ -103,4 +113,5 @@ def create_app(
 
     for r in (crypto.router, me.router, keys.router, audit.router, root.router):
         app.include_router(r)
+    app.include_router(config_router(config, kms.authz))
     return app

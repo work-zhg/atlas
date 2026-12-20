@@ -25,13 +25,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
       <Result
         status="403"
         title="你还没有开通密钥管理"
-        subTitle={
-          <>
-            {errorText(error)}
-            <br />
-            密钥管理只给用户中心系统租户里的人用：请系统租户的管理员给你授「密钥」数据权限，或内置角色「密钥审计员」。
-          </>
-        }
+        subTitle="这里只对平台运营人员开放，需要的话请联系平台管理员"
         extra={<a onClick={() => void logout()}>换个账号登录</a>}
       />
     );

@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+from atlas_appconfig import LiveParams
 from atlas_jobs import JobRoutes, JobScheduler
 from atlas_tenancy import TenantScope, TenantViolation
 from fastapi import Depends, FastAPI, Request
@@ -31,6 +32,7 @@ from ..inbox.channels import NotifyChannel
 from ..inbox.notifier import Notifier
 from ..jobs import DispatchSweep, Notify
 from ..outbound import IdentityScopeMiddleware
+from ..params import teamflow_config
 from ..settings import TFSettings, get_settings
 from ..usercenter import UserCenter
 from . import flow, mgmt, node_chat
@@ -75,10 +77,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；之后跟着运营中心的修改刷新
+        config = teamflow_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         with TenantScope.isolated():
             await coord.start()
             jobs.start()
         yield
+        await live.stop()
         await jobs.stop()
         await dispatcher.drain()
         await coord.close()

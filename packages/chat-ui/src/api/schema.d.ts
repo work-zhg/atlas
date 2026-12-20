@@ -1985,6 +1985,12 @@ export interface components {
              * @default false
              */
             has_draft: boolean;
+            /**
+             * Uses Workspace
+             * @description 会读写工作目录（勾了读写文件、执行命令，或 CLI 智能体）：新对话才让选「在哪个文件夹里工作」
+             * @default false
+             */
+            uses_workspace: boolean;
             /** Spec */
             spec: {
                 [key: string]: unknown;
@@ -2157,6 +2163,12 @@ export interface components {
              * @default false
              */
             has_draft: boolean;
+            /**
+             * Uses Workspace
+             * @description 会读写工作目录（勾了读写文件、执行命令，或 CLI 智能体）：新对话才让选「在哪个文件夹里工作」
+             * @default false
+             */
+            uses_workspace: boolean;
         };
         /** AgentPublishIn */
         AgentPublishIn: {
@@ -3204,16 +3216,13 @@ export interface components {
             context_window: number;
             /** Max Output Tokens */
             max_output_tokens: number;
-            /** Supports Thinking */
-            supports_thinking: boolean;
-            /** Supports Adaptive Thinking */
-            supports_adaptive_thinking: boolean;
-            /** Supports Effort */
-            supports_effort: boolean;
+            /**
+             * Params
+             * @default []
+             */
+            params: components["schemas"]["ModelParamInfo"][];
             /** Supports Cache */
             supports_cache: boolean;
-            /** Supports Temperature */
-            supports_temperature: boolean;
             /** Min Cacheable Tokens */
             min_cacheable_tokens: number;
             /**
@@ -3274,14 +3283,10 @@ export interface components {
              * @enum {string}
              */
             provider: "anthropic" | "openai";
-            /** Effort */
-            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
-            /**
-             * Thinking
-             * @default auto
-             * @enum {string}
-             */
-            thinking: "auto" | "adaptive" | "off";
+            /** Params */
+            params?: {
+                [key: string]: string | number | boolean;
+            };
             /**
              * Max Output Tokens
              * @default 16384
@@ -3292,8 +3297,40 @@ export interface components {
              * @default true
              */
             prompt_cache: boolean;
-            /** Temperature */
-            temperature?: number | null;
+        };
+        /**
+         * ModelParamInfo
+         * @description 模型平台上这个模型登记的一个参数：编辑器按它显示要填的项（登记了什么才能填什么）。
+         */
+        ModelParamInfo: {
+            /** Key */
+            key: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /** Choices */
+            choices?: unknown[] | null;
+            /** Choice Labels */
+            choice_labels?: {
+                [key: string]: string;
+            } | null;
+            /** Minimum */
+            minimum?: number | null;
+            /** Maximum */
+            maximum?: number | null;
+            /** Default */
+            default?: unknown;
         };
         /** MoveIn */
         MoveIn: {
@@ -4079,6 +4116,12 @@ export interface components {
             description: string;
             /** Available */
             available: boolean;
+            /**
+             * Icon
+             * @description 前端图标名（内置工具由注册表给；MCP 工具前端按插头显示）
+             * @default wrench
+             */
+            icon: string;
             /** Note */
             note?: string | null;
             /**

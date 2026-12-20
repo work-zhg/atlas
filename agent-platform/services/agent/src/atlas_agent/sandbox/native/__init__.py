@@ -270,11 +270,16 @@ class NativeSandboxService:
     """原生沙箱的入口。闲置回收、删除级联、孤儿回收都只释放自己的业务，沙箱退不退役由通用供给决定。"""
 
     def __init__(
-        self, provisioning: SandboxProvisioning, exec: SandboxExec, *, idle_ttl_s: float
+        self,
+        provisioning: SandboxProvisioning,
+        exec: SandboxExec,
+        *,
+        idle_ttl_s: float | Callable[[], float],
     ) -> None:
         self._prov = provisioning
         self._exec = exec
-        self._idle_ttl_s = idle_ttl_s
+        # 给函数就每次现读：闲置回收时长是系统参数（sandbox.idle_ttl_s），改了不用重启
+        self._idle_ttl = idle_ttl_s if callable(idle_ttl_s) else (lambda: idle_ttl_s)
 
     async def ensure(self, ws: WorkspaceRef, spec: SandboxSpec) -> SandboxRef:
         """已有的原样复用：改了镜像或档位，要等闲置回收后才按新配置建。"""
@@ -312,7 +317,7 @@ class NativeSandboxService:
             except Exception:
                 logger.warning("查沙箱 %s 的活动失败，这次不回收", ref.sandbox_uuid, exc_info=True)
                 continue
-            if activity.busy() or activity.idle_for(now) < self._idle_ttl_s:
+            if activity.busy() or activity.idle_for(now) < self._idle_ttl():
                 continue
             logger.info("工作区 %s 的沙箱 %s 闲置，释放", biz.biz_id, ref.sandbox_uuid)
             await self._prov.release(biz, reason="idle")

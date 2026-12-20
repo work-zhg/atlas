@@ -97,3 +97,36 @@ async def test_default_quota_is_a_system_param(client: Any) -> None:
         assert mine["quota_bytes"] == 3 * 1024 * 1024 and mine["is_default"] is True
     finally:
         await _reset_default()
+
+
+async def test_ingest_limits_are_system_params(client: Any) -> None:
+    """单个文件大小、单库文档数是系统参数：运营中心改了，下一次上传就按新值，不用重新部署。"""
+    from atlas_knowledge.document.limits import MAX_DOCUMENTS, UPLOAD_MAX_MB
+
+    async def put(key: Any, value: int) -> None:
+        path = f"/ops/v1/configs/{key.name}"
+        entry = (await _ops(client, "GET", path)).json()
+        r = await _ops(client, "PUT", path, {"value": value, "expected_version": entry["version"]})
+        assert r.status_code == 200, r.text
+
+    async def reset(*keys: Any) -> None:
+        async with get_sessionmaker()() as s:
+            names = [k.name for k in keys]
+            ids = select(config_table.c.config_uuid).where(config_table.c.key.in_(names))
+            await s.execute(delete(revision_table).where(revision_table.c.config_uuid.in_(ids)))
+            await s.execute(delete(config_table).where(config_table.c.key.in_(names)))
+            await s.commit()
+
+    ds = await _dataset(client)
+    assert (await client.get("/v1/meta", headers=ALICE)).json()["upload_max_bytes"] == 50 * 1024**2
+    try:
+        await put(UPLOAD_MAX_MB, 1)
+        await put(MAX_DOCUMENTS, 1)
+        assert (await client.get("/v1/meta", headers=ALICE)).json()["upload_max_bytes"] == 1024**2
+        r = await _upload(client, ds, 1024**2 + 1)
+        assert r.status_code == 400 and "1MB" in r.text, r.text
+        assert (await _upload(client, ds, 10)).status_code == 201
+        r = await _upload(client, ds, 10)
+        assert r.status_code == 400 and "最多 1 份" in r.text, r.text
+    finally:
+        await reset(UPLOAD_MAX_MB, MAX_DOCUMENTS)

@@ -92,7 +92,7 @@ export function AgentCard({
       onKeyDown={(e) => e.key === "Enter" && !archivedView && (editable ? router.push(`/agents/${agent.id}`) : onProfile(agent))}
     >
       <div className={styles.cardHead}>
-        <span className={styles.avatar} style={{ background: avatarBackground(agent.avatar_key) }} aria-hidden="true">
+        <span className={styles.avatar} style={{ background: avatarBackground(agent.avatar_key, agent.id) }} aria-hidden="true">
           {avatarLetter(agent.name)}
         </span>
         <div style={{ minWidth: 0, flex: 1 }}>

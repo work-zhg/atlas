@@ -1,0 +1,9 @@
+{
+  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8030",
+  "model.platform_url": "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090",
+  "model.gateway_url": "http://atlas-llmgateway.atlas-system.svc.cluster.local:8091",
+  "model.chat_client": "Service:knowledge-chat",
+  "model.embedding_client": "Service:knowledge-embedding",
+  "model.rerank_client": "Service:knowledge-rerank",
+  "retrieval.trace_url_template": "http://localhost:16686/trace/{trace_id}"
+}

@@ -104,7 +104,14 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
           </Typography.Text>
         ) : (
           <div>
-            <div style={{ ...mono, fontSize: 13, wordBreak: "break-all" }}>{r.entry.key}</div>
+            <div style={{ ...mono, fontSize: 13, wordBreak: "break-all" }}>
+              {r.entry.key}
+              {r.entry.restart && (
+                <Tag color="orange" style={{ marginInlineStart: 6, fontFamily: "inherit" }}>
+                  重启生效
+                </Tag>
+              )}
+            </div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {r.entry.description}
             </Typography.Text>

@@ -15,9 +15,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
+import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
 import { api, ApiError, errorText, logoutToUC, ucLoginUrl } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
-import { useMe, useNotifications, useProcess, useProjects, useTodos } from "@/lib/queries";
+import { useMarket, useMe, useNotifications, useProcess, useProjects, useTodos } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
 import type { Project, Team } from "@/lib/types";
 
@@ -105,6 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className={styles.topRight}>
+          <AppSwitcher current="teamflow" className={styles.iconBtn} />
           {!opsOnly && <Bell />}
           <MeMenu systemTenant={opsOnly} />
         </div>
@@ -124,6 +126,7 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
   const flow = useProcess(flowId);
   const projectId = pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? flow.data?.project_id;
   const cat = useSearchParams().get("cat");
+  const market = useMarket("all", platform === "market");
 
   let items: Item[] = [];
   if (platform === "projects" && projectId) {
@@ -142,14 +145,19 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
     ];
   } else if (platform === "market") {
     const onList = pathname === "/market";
-    items = MARKET_CATEGORIES.map((c) => ({
+    // 只列有模板的分类、带上数量（运营管理员要往空分类里建，全列）
+    const all = market.data?.items ?? [];
+    const count = (key: string) => (key === "all" ? all.length : all.filter((t) => t.category === key).length);
+    items = MARKET_CATEGORIES.filter((c) => c.key === "all" || market.data?.maintainer || count(c.key) > 0).map((c) => ({
       href: c.key === "all" ? "/market" : `/market?cat=${c.key}`,
-      label: c.label,
+      label: market.data ? `${c.label} ${count(c.key)}` : c.label,
       icon: c.icon,
       on: onList && (cat ?? "all") === c.key,
     }));
   }
 
+  // 这一页没有菜单（个人中心、定时任务这类）：不留一整栏空白侧边栏
+  if (!items.length && platform !== "projects") return null;
   return (
     <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`}>
       <div className={styles.siderTop}>
@@ -333,9 +341,6 @@ function Bell() {
           没有新动态
         </div>
       )}
-      <div className="xs faint" style={{ padding: "8px 4px 0", borderTop: "1px solid var(--tf-line-soft)" }}>
-        也能推到企业微信 / 钉钉：在 <Link href="/me">个人设置</Link> 里绑定
-      </div>
     </div>
   );
   return (
@@ -370,12 +375,12 @@ function MeMenu({ systemTenant }: { systemTenant: boolean }) {
             ),
           },
           { type: "divider" },
-          { key: "me", icon: <Icon name="user" size={14} />, label: "个人设置" },
+          { key: "me", icon: <Icon name="user" size={14} />, label: "个人中心" },
           ...(systemTenant ? [{ key: "jobs", icon: <Icon name="clock" size={14} />, label: "定时任务" }] : []),
           { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
         ],
         onClick: ({ key }) => {
-          if (key === "me") router.push("/me");
+          if (key === "me") window.location.assign(ucProfileUrl());
           if (key === "jobs") router.push("/jobs");
           if (key === "logout") {
             qc.clear();

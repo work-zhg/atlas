@@ -147,6 +147,38 @@ async def test_get_and_list_threads(client: httpx.AsyncClient, clean_db: None) -
     assert listed["next_cursor"] is None
 
 
+async def test_search_threads_by_title_and_content(
+    client: httpx.AsyncClient, clean_db: None
+) -> None:
+    """搜索走后端：标题、对话内容都能搜到，不受已加载的条数限制（产品走查 2026-12-17 #2）。"""
+    aid = await make_agent(client)
+    by_title = (
+        await client.post("/v1/threads", json={"agent_id": aid, "title": "CT 报告分析"})
+    ).json()
+    by_text = (await client.post("/v1/threads", json={"agent_id": aid})).json()
+    other = (await client.post("/v1/threads", json={"agent_id": aid, "title": "周报"})).json()
+    await seed_messages(by_text["id"], 2)  # 消息 0、消息 1
+    async with get_sessionmaker()() as session:
+        await ThreadRepository(session).add_message(
+            thread_id=UUID(by_text["id"]),
+            role="user",
+            content=[{"type": "text", "text": "帮我看下这份 CT 影像"}],
+        )
+        await session.commit()
+
+    async def found(**params: str) -> set[str]:
+        return {t["id"] for t in (await client.get("/v1/threads", params=params)).json()["data"]}
+
+    assert await found(q="ct") == {by_title["id"], by_text["id"]}
+    assert await found(q="周报") == {other["id"]}
+    # 智能体名也能搜；% 按字面找
+    assert len(await found(q="数据分析师")) == 3
+    assert await found(q="%") == set()
+    # 来源：人直接建的 / 业务应用建的
+    assert len(await found(origin="direct")) == 3
+    assert await found(origin="app") == set()
+
+
 # ---------------------------------------------------------------------------
 # ★ 标题：用户改过就永不被自动生成覆盖（决策 5）
 # ---------------------------------------------------------------------------

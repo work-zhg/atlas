@@ -20,7 +20,7 @@ import { SETTINGS_MANAGE } from "@/api/tenant-settings";
 import { uploadThreadFile, useCreateThread, withAttachments } from "@/api/threads";
 import type { ApprovalMode } from "@/lib/events";
 import { can, useMe } from "@/lib/session";
-import { selectableModels, useAgentModels } from "@atlas/chat-ui/src/api/models";
+import { resolveModel, selectableModels, useAgentModels } from "@atlas/chat-ui/src/api/models";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { Composer } from "@atlas/chat-ui/src/chat/Composer";
 import { ModelPicker } from "@atlas/chat-ui/src/chat/ModelPicker";
@@ -89,6 +89,10 @@ export function HomePage() {
   const deviceCli = isCli && spec?.cli?.placement === "device" ? spec.cli : undefined;
   const approval = isCli ? undefined : spec?.approval;
   const modelsQ = useAgentModels(agentId, Boolean(spec) && !isCli);
+  const listedModels = selectableModels(modelsQ.data);
+  // 智能体配置的模型此刻用不了：换成第一个能用的，发出去时显式带上
+  const resolved = spec?.model && !isCli ? resolveModel(model, spec.model.model, listedModels) : undefined;
+  const sendModel = model ?? (resolved?.replaced ? resolved.model : null);
 
   const send = async (text: string, files: File[]) => {
     if (!agentId) return;
@@ -110,7 +114,7 @@ export function HomePage() {
         content: [{ type: "text", text: withAttachments(text, paths) }],
         idempotencyKey: newIdempotencyKey(),
         approvalMode: mode ?? undefined,
-        model: model ?? undefined,
+        model: sendModel ?? undefined,
       });
       router.push(`/chat/${thread.id}`);
     } catch (e) {
@@ -184,14 +188,16 @@ export function HomePage() {
                   onChange={setDevicePick}
                 />
               ) : (
-                spec && <DirPicker value={dir} onChange={pickDir} />
+                // 会读写工作目录的智能体才有「在哪个文件夹里工作」（后端按工具注册表算 uses_workspace）
+                spec && agent?.uses_workspace && <DirPicker value={dir} onChange={pickDir} />
               )}
               {/* 本机登录的 CLI 用电脑上自己的账号：没有平台的模型可显示 */}
               {spec?.model && deviceCli?.model_source !== "local_login" && (
                 <ModelPicker
-                  value={model ?? spec.model.model}
+                  value={resolved?.model ?? spec.model.model}
                   defaultModel={spec.model.model}
-                  models={selectableModels(modelsQ.data)}
+                  models={listedModels}
+                  replaced={resolved?.replaced}
                   onChange={setModel}
                   locked={isCli ? "CLI 智能体不能在对话里换模型，请到智能体配置里修改" : undefined}
                 />

@@ -17,6 +17,7 @@ import pytest
 from atlas_kmsclient import KmsClient
 from atlas_mcpgateway.errors import Conflict, Invalid
 from atlas_mcpgateway.invocation.grant import sign
+from atlas_netguard import AddressBlocked
 from conftest import LOCAL_KMS
 from fake_upstreams import REST_KEY, FakeRest
 from gateway_testkit import (
@@ -33,6 +34,7 @@ from gateway_testkit import (
     in_tenant,
     mcp_client,
 )
+from pydantic import SecretStr
 
 GRANT_SECRET = "grant-secret-for-tests"
 
@@ -41,10 +43,8 @@ GRANT_SECRET = "grant-secret-for-tests"
 def grant_secret(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     from atlas_mcpgateway.settings import get_settings
 
-    monkeypatch.setenv("ATLAS_MCPGW_IDENTITY_GRANT_SECRET", GRANT_SECRET)
-    get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "identity_grant_secret", SecretStr(GRANT_SECRET))
     yield GRANT_SECRET
-    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -229,6 +229,39 @@ async def test_platform_upstreams_skip_the_address_check() -> None:
         with pytest.raises(UpstreamBlocked):
             await upstream.check_addresses(UpstreamSpec("rest", connection))
         await upstream.check_addresses(UpstreamSpec("rest", connection, platform=True))
+    finally:
+        await upstream.aclose()
+
+
+async def test_tenant_calls_are_checked_when_connecting(upstream_base: str) -> None:
+    """调用不另外先查：租户的上游在建 TCP 连接时解析、检查、钉 IP，所以登记后地址改指内网也连不上；
+    平台服务用不钉 IP 的那份连接，照常连。"""
+    from atlas_mcpgateway.settings import get_settings
+    from atlas_mcpgateway.upstream.gateway import UpstreamGateway
+    from atlas_mcpgateway.upstream.guard import UpstreamBlocked
+    from atlas_mcpgateway.upstream.spec import ToolBinding, UpstreamSpec
+
+    settings = get_settings().model_copy(update={"upstream_allow_cidrs": []})
+    upstream = UpstreamGateway(settings, KmsClient(LOCAL_KMS))
+    connection = {"base_url": f"{upstream_base}/rest/api", "spec_url": ""}
+    binding = ToolBinding("get", {"method": "GET", "path": "/customers/C1", "params": []})
+    try:
+        with pytest.raises(UpstreamBlocked, match="内部网络"):
+            await upstream.call(UpstreamSpec("rest", connection), binding, {}, {})
+        result = await upstream.call(
+            UpstreamSpec("rest", connection, platform=True), binding, {}, {}
+        )
+        assert "unauthorized" in result["content"][0]["text"]  # 连上了（没带 Key，上游回 401）
+        with pytest.raises(UpstreamBlocked):
+            await upstream.probe(f"{upstream_base}/rest/openapi.json")
+        # MCP 代理（SDK 自己的 httpx2 客户端）、gRPC 也一样
+        mcp = UpstreamSpec("mcp", {"url": f"{upstream_base}/mcp/jira", "transport": "streamable"})
+        with pytest.raises(UpstreamBlocked, match="内部网络"):
+            await upstream.call(mcp, ToolBinding("search_issues"), {}, {})
+        grpc = UpstreamSpec("grpc", {"address": "localhost:50051", "tls": "plaintext"})
+        with pytest.raises(AddressBlocked):
+            await upstream._grpc._channel(grpc)
+        await upstream._grpc._channel(UpstreamSpec("grpc", grpc.connection, platform=True))
     finally:
         await upstream.aclose()
 

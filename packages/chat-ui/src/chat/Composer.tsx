@@ -6,9 +6,19 @@
  * ★ 添加的文件只收集，不在这里上传：首页发第一句话时会话还没建，上传要等建好之后；对话页则
  *   在发送前上传。都交给 onSend 去做 —— 它返回 Promise 时这里显示「发送中」，失败就保留
  *   输入的文字和文件，用户不用重打。
- * ★ Enter 发送，Shift+Enter 换行；输入法选词时的 Enter 不算发送（中文用户选词会误发）。
+ * ★ Enter 发送，Shift+Enter 换行；输入法选词时的 Enter 不算发送（中文用户选词会误发）。生成中 Esc 停止。
+ * ★ 文件三种加法：回形针、粘贴（截图）、拖进输入框（产品走查 2026-12-17 #4）。粘贴的内容里有文字
+ *   时按文字粘（从表格复制会同时带文字和图片，用户要的是文字）。
  */
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { Icon } from "../components/Icon";
 import styles from "./chat.module.css";
@@ -63,6 +73,47 @@ export function Composer({
     queueMicrotask(() => ref.current?.focus());
   }
 
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const canAttach = acceptFiles && !disabled && !busy;
+  const addFiles = (picked: File[]) => {
+    if (picked.length) setFiles((prev) => [...prev, ...picked]);
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!canAttach || e.clipboardData.types.includes("text/plain")) return;
+    const pasted = Array.from(e.clipboardData.files);
+    if (!pasted.length) return;
+    e.preventDefault();
+    addFiles(pasted.map(screenshotName));
+  };
+
+  // 拖进来的是文件才接（拖一段文字进来照常插到输入框里）
+  const hasFiles = (e: DragEvent) => canAttach && e.dataTransfer.types.includes("Files");
+  const dropHandlers = {
+    onDragEnter: (e: DragEvent<HTMLDivElement>) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragging(true);
+    },
+    onDragOver: (e: DragEvent<HTMLDivElement>) => {
+      if (hasFiles(e)) e.preventDefault();
+    },
+    onDragLeave: (e: DragEvent<HTMLDivElement>) => {
+      if (!hasFiles(e)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    },
+    onDrop: (e: DragEvent<HTMLDivElement>) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      addFiles(Array.from(e.dataTransfer.files));
+    },
+  };
+
   const grow = (el: HTMLTextAreaElement) => {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
@@ -89,6 +140,12 @@ export function Composer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 生成中按 Esc 停下（输入法选词时的 Esc 是取消选词，不算）
+    if (e.key === "Escape" && running && onCancel && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      onCancel();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submit();
@@ -96,12 +153,18 @@ export function Composer({
   };
 
   const box = (
-    <div className={styles.composerInner}>
+    <div className={styles.composerInner} style={{ position: "relative" }} {...dropHandlers}>
+      {dragging && (
+        <div className={styles.dropMask}>
+          <Icon name="upload" size={18} />
+          松开上传
+        </div>
+      )}
       {files.length > 0 && (
         <div className={styles.attachList}>
           {files.map((f, i) => (
             <span key={`${f.name}-${i}`} className={styles.attachChip} title={f.name}>
-              <Icon name="file" size={13} />
+              {f.type.startsWith("image/") ? <Thumb file={f} /> : <Icon name="file" size={13} />}
               <span>{f.name}</span>
               <button
                 type="button"
@@ -130,6 +193,7 @@ export function Composer({
           grow(e.target);
         }}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         aria-label="消息输入框"
       />
       <div className={styles.composerBar}>
@@ -138,7 +202,7 @@ export function Composer({
             <button
               type="button"
               className={styles.iconBtn}
-              title="添加文件"
+              title="添加文件（也可以粘贴截图、把文件拖进来）"
               aria-label="添加文件"
               disabled={disabled || busy}
               onClick={() => fileRef.current?.click()}
@@ -151,8 +215,7 @@ export function Composer({
               multiple
               hidden
               onChange={(e) => {
-                const picked = Array.from(e.target.files ?? []);
-                if (picked.length) setFiles((prev) => [...prev, ...picked]);
+                addFiles(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
             />
@@ -186,4 +249,27 @@ export function Composer({
       {foot && <div className={styles.composerFoot}>{foot}</div>}
     </div>
   );
+}
+
+/**
+ * 粘贴的截图浏览器一律叫 image.png：连贴几张会重名（上传到同一个目录互相覆盖），按时间改个名。
+ */
+function screenshotName(file: File): File {
+  if (file.name && file.name !== "image.png") return file;
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1] || "png";
+  return new File([file], `截图-${stamp}-${Math.random().toString(36).slice(2, 5)}.${ext}`, { type: file.type });
+}
+
+/** 图片附件的小图：发出去之前看一眼贴的是不是那张 */
+function Thumb({ file }: { file: File }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return url ? <img src={url} alt="" className={styles.attachThumb} /> : null;
 }

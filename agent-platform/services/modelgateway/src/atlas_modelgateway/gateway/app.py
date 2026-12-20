@@ -36,6 +36,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_appconfig import LiveParams
 from atlas_redis import PubSubHub, RedisConfig, RedisRuntime
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
@@ -46,10 +47,11 @@ from starlette.types import Receive, Scope, Send
 from ..db.models import GwModelCall
 from ..db.session import get_sessionmaker
 from ..kms import ModelSecrets
+from ..params import platform_config
 from ..provider import ProviderCatalog
 from ..settings import GatewaySettings, get_settings
 from ..shared.health import RouteHealth
-from ..shared.kernel import Entry, ErrorCategory, GatewayError, ModelKind
+from ..shared.kernel import Entry, ErrorCategory, GatewayError, Interface
 from ..shared.partitions import PartitionKeeper
 from ..shared.sync import VersionWatch
 from ..shared.upstream import AddressGuard, UpstreamClient
@@ -144,9 +146,10 @@ def build_runtime(
         RouteSelector(health),
         fmt,
         Metering(records),
-        Timeouts(
+        # 超时、重试次数是系统参数：每次调用按当前的值
+        lambda: Timeouts(
             first_content_s=settings.first_content_timeout_s,
-            total_first_content_s=settings.total_first_content_timeout_s,
+            total_first_content_s=settings.total_first_content_timeout_s or None,
             idle_s=settings.idle_timeout_s,
             keepalive_s=settings.keepalive_interval_s,
             max_attempts=settings.max_attempts,
@@ -273,8 +276,13 @@ def create_gateway_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned_redis = None
         redis_rt: RedisRuntime | None = None
+        live: LiveParams | None = None
         rt = runtime
         if rt is None:
+            # 系统参数（settings.py 的 param 字段）：读库里的值，之后跟着运营中心的修改刷新
+            #   （key 由管理平台登记）
+            live = LiveParams(settings, platform_config())
+            await live.start()
             if settings.redis_url:
                 if redis_factory is not None:
                     owned_redis = redis_factory(settings.redis_url)
@@ -298,6 +306,8 @@ def create_gateway_app(
             yield
         finally:
             keeper.cancel()
+            if live is not None:
+                await live.stop()
             await rt.config.stop_invalidation_listener()
             await rt.records.stop()
             if runtime is None:
@@ -320,12 +330,12 @@ def create_gateway_app(
             raise GatewayError(ErrorCategory.BAD_REQUEST, "请求体必须是 JSON 对象")
         return data
 
-    async def _run(request: Request, entry: Entry, kind: ModelKind) -> Response:
+    async def _run(request: Request, entry: Entry, interface: Interface) -> Response:
         rt: GatewayRuntime = request.app.state.gw
         try:
             body = await _body(request)
             answer: Answer = await rt.invocation.call(
-                entry, kind, _secret(request), body, dict(request.headers)
+                entry, interface, _secret(request), body, dict(request.headers)
             )
         except GatewayError as err:
             return _error_response(rt.fmt, entry, err)
@@ -353,7 +363,7 @@ def create_gateway_app(
 
     @app.post("/universal/v1/messages")
     async def universal_messages(request: Request) -> Response:
-        return await _run(request, Entry.UNIVERSAL, ModelKind.CHAT)
+        return await _run(request, Entry.UNIVERSAL, Interface.CHAT)
 
     @app.post("/universal/v1/messages/count_tokens")
     async def universal_count_tokens(request: Request) -> Response:
@@ -361,7 +371,7 @@ def create_gateway_app(
 
     @app.post("/v1/messages")
     async def messages(request: Request) -> Response:
-        return await _run(request, Entry.ANTHROPIC, ModelKind.CHAT)
+        return await _run(request, Entry.ANTHROPIC, Interface.CHAT)
 
     @app.post("/v1/messages/count_tokens")
     async def count_tokens(request: Request) -> Response:
@@ -369,15 +379,15 @@ def create_gateway_app(
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Response:
-        return await _run(request, Entry.OPENAI, ModelKind.CHAT)
+        return await _run(request, Entry.OPENAI, Interface.CHAT)
 
     @app.post("/v1/embeddings")
     async def embeddings(request: Request) -> Response:
-        return await _run(request, Entry.OPENAI, ModelKind.EMBEDDING)
+        return await _run(request, Entry.OPENAI, Interface.EMBEDDING)
 
     @app.post("/v1/rerank")
     async def rerank(request: Request) -> Response:
-        return await _run(request, Entry.OPENAI, ModelKind.RERANK)
+        return await _run(request, Entry.OPENAI, Interface.RERANK)
 
     @app.get("/v1/models")
     @app.get("/universal/v1/models")
@@ -394,9 +404,9 @@ def create_gateway_app(
                 "object": "model",
                 "display_name": m.display_name,
                 "owned_by": "atlas",
-                "kind": m.kind.value,
+                "interfaces": sorted(i.value for i in m.caps.interfaces),
                 "description": m.description,
-                "capabilities": m.caps.to_json(),
+                "capabilities": m.caps.public_json(),
             }
             for m in entries
         ]

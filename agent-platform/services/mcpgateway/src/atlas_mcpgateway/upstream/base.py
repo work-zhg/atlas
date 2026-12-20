@@ -15,8 +15,10 @@ __all__ = ["Upstream"]
 
 
 class Upstream(Protocol):
-    async def discover(self, spec: UpstreamSpec, auth: UpstreamAuth) -> Discovered:
-        """拉不到、解析不了抛 DiscoveryFailed（原因给管理员看）。"""
+    async def discover(
+        self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
+    ) -> Discovered:
+        """拉不到、解析不了抛 DiscoveryFailed（原因给管理员看）。timeout_s：拉取的超时。"""
         ...
 
     async def call(

@@ -574,3 +574,22 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
     )
     assert r.status_code == 409 and r.json()["code"] == "SYSTEM_TENANT"
     await c.close()
+
+
+def test_model_market_proxy_lets_param_styles_through() -> None:
+    """参数写法（模型平台的 /ops/v1/param-styles）跟模型市场同一个能力：能看、能改，删要 Owner。"""
+    from atlas_opscenter.gateway import Capability, SystemEntry, owner_only, proxy_allowed
+
+    entry = SystemEntry(
+        code="modelgateway",
+        name="模型平台",
+        base_url="http://mg.invalid",
+        capabilities=frozenset({Capability.MODEL_MARKET}),
+        module_code="OpsModel",
+    )
+    assert proxy_allowed(entry, "GET", "/param-catalog")
+    assert not proxy_allowed(entry, "POST", "/param-catalog")
+    assert proxy_allowed(entry, "POST", "/param-styles")
+    assert proxy_allowed(entry, "PUT", "/param-styles/kimi")
+    assert not proxy_allowed(entry, "PUT", "/param-styles/../market")
+    assert owner_only(entry, "DELETE", "/param-styles/kimi")

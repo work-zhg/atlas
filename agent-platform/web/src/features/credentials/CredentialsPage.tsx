@@ -23,6 +23,7 @@ import {
   type OwnerRef,
   type RepoOverview,
   type SharedCredential,
+  siteKey,
   useCredentialActions,
   useCredentials,
   useRepoAccounts,
@@ -427,7 +428,7 @@ function CredentialRow({
         <div className={styles.use}>
           {c.sites.map((s) =>
             s.changed && c.enabled ? (
-              <span key={s.id} className={`${styles.site} ${styles.siteBad}`}>
+              <span key={siteKey(s)} className={`${styles.site} ${styles.siteBad}`}>
                 <Icon name="alert" size={12} />
                 {s.name} 的身份变了
                 {onTrust && (
@@ -437,7 +438,7 @@ function CredentialRow({
                 )}
               </span>
             ) : (
-              <span key={s.id} className={styles.site} title={s.ssh ?? s.hosts.join("、")}>
+              <span key={siteKey(s)} className={styles.site} title={s.ssh ?? s.hosts.join("、")}>
                 <Icon name={s.source === "coderepo" ? "book" : "globe"} size={12} />
                 {s.name}
               </span>
@@ -719,7 +720,7 @@ function PublicKeyModal({ c, onClose }: { c: Credential; onClose: () => void }) 
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {c.sites.map((s) => (
-          <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10, border: "1px solid var(--line)", borderRadius: 10, padding: "9px 12px" }}>
+          <div key={siteKey(s)} style={{ display: "flex", alignItems: "center", gap: 10, border: "1px solid var(--line)", borderRadius: 10, padding: "9px 12px" }}>
             <b className={styles.grow}>{s.name}</b>
             {done(s) ? (
               <span className={styles.reg}>

@@ -100,10 +100,15 @@ class Operation:
 
 
 async def fetch_spec(
-    http: httpx.AsyncClient, url: str, *, headers: Mapping[str, str], query: Mapping[str, str]
+    http: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    query: Mapping[str, str],
+    timeout_s: float = 15.0,
 ) -> dict[str, Any]:
     try:
-        r = await http.get(url, headers=dict(headers), params=dict(query), timeout=15.0)
+        r = await http.get(url, headers=dict(headers), params=dict(query), timeout=timeout_s)
     except httpx.HTTPError as exc:
         raise DiscoveryFailed(f"取不到接口定义：{describe_error(exc)}") from exc
     if r.status_code >= 400:
@@ -446,16 +451,31 @@ _tracer = trace.get_tracer("atlas_mcpgateway")
 
 
 class RestConverter:
-    """扩展点 Upstream 的 REST 转换实现。"""
+    """扩展点 Upstream 的 REST 转换实现。
 
-    def __init__(self, http: httpx.AsyncClient) -> None:
+    http：租户的上游用（连接时钉 IP）；platform：平台服务用。
+    """
+
+    def __init__(self, http: httpx.AsyncClient, *, platform: httpx.AsyncClient) -> None:
         self._http = http
+        self._platform = platform
 
-    async def discover(self, spec: UpstreamSpec, auth: UpstreamAuth) -> Discovered:
+    def _client(self, spec: UpstreamSpec) -> httpx.AsyncClient:
+        return self._platform if spec.platform else self._http
+
+    async def discover(
+        self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
+    ) -> Discovered:
         url = spec.connection.get("spec_url")
         if not url:  # 没给 OpenAPI 地址：工具都手工添加
             return Discovered("rest")
-        doc = await fetch_spec(self._http, str(url), headers=auth.headers, query=auth.query)
+        doc = await fetch_spec(
+            self._client(spec),
+            str(url),
+            headers=auth.headers,
+            query=auth.query,
+            timeout_s=timeout_s,
+        )
         return Discovered("rest", operations=parse(doc))
 
     async def call(
@@ -476,7 +496,7 @@ class RestConverter:
             },
         ):
             return await call(
-                self._http,
+                self._client(spec),
                 spec.connection["base_url"],
                 mapping,
                 arguments,

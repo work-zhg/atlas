@@ -1,7 +1,9 @@
 """技能应用的入口与运维命令。
 
     python -m atlas_skill serve                       起 HTTP 服务（默认 :8020）
-    python -m atlas_skill migrate                     升级技能库到最新
+    python -m atlas_skill migrate                     升级技能库到最新（含运营接口、应用配置的表）
+    python -m atlas_skill params list | params seed 文件.json
+                                                      系统参数：列出声明；部署时写初始值
     python -m atlas_skill skill --tenant <租户 uuid> publish <目录|zip>   上传到这个租户（待审查）
     python -m atlas_skill skill --tenant <租户 uuid> approve|reject <upload_id> --note …
     python -m atlas_skill skill --tenant <租户 uuid> disable|enable|revoke|rescan <slug> <version>
@@ -81,6 +83,8 @@ def migrate(revision: str = "head") -> None:
 
 
 async def _upgrade_opsapi() -> None:
+    """嵌入的公共库的表：运营接口库、应用配置（系统参数）；各自的版本表。"""
+    from atlas_appconfig import upgrade as upgrade_appconfig
     from atlas_opsapi import upgrade
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -89,6 +93,7 @@ async def _upgrade_opsapi() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(upgrade)
+            await conn.run_sync(upgrade_appconfig)
     finally:
         await engine.dispose()
 
@@ -259,6 +264,9 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve")
     sub.add_parser("migrate")
+    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
+    pr.add_argument("action", choices=["list", "seed"])
+    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
 
     skill_cmd = sub.add_parser("skill")
     skill_cmd.add_argument("--tenant", required=True, help="技能所属租户的 uuid")
@@ -296,6 +304,24 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(argv)
+    if args.command == "params":
+        from atlas_appconfig import params_command
+
+        from .params import CONFIG_KEYS
+        from .settings import SkillSettings
+
+        return params_command(
+            args.action,
+            settings_cls=SkillSettings,
+            database_url=get_settings().database_url,
+            keys=CONFIG_KEYS,
+            file=args.file,
+        )
+    if args.command != "migrate":
+        # 系统参数（用户中心的地址、技能包上限……）先读一次库里的值：命令行发布技能也按它们判
+        from atlas_appconfig import preload
+
+        preload(get_settings(), get_settings().database_url)
     try:
         if args.command == "serve":
             serve()

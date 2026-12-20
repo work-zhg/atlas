@@ -11,6 +11,8 @@
  *
  * ★ 模型是引用不是拷贝：换上游改一处，所有企业马上走新的上游；没有版本，换代用「上架新模型 + 下架旧的」。
  * ★ 模型名全平台唯一：已有企业登记了同名模型时不能上架。
+ * ★ 参数要登记：登记了什么，企业的调用方就能传什么；上游是哪家厂商、用哪种写法写成它的字段，
+ *   在「上游」里选参数写法（写法本身在「参数写法」页维护）。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Drawer, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Table, Tag, Tooltip } from "antd";
@@ -18,11 +20,13 @@ import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, PageHead, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
-import { KIND_TEXT, LimitModal, MarketStatusTag, limitText } from "@/components/market";
+import { INTERFACE_LABEL, ParamSpecsEditor } from "@atlas/model-params-ui";
+
+import { LimitModal, MarketStatusTag, interfacesText, limitText } from "@/components/market";
 import { api, sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
-import type { MarketLimit, OpsMarketModel, ProbeResult, Tenant } from "@/lib/types";
+import type { MarketLimit, OpsMarketModel, ParamCatalog, ProbeResult, Tenant } from "@/lib/types";
 
 export default function ModelMarketPage() {
   const { data: systems } = useSystems();
@@ -45,13 +49,14 @@ interface Provider {
   key_optional: boolean;
   overseas: boolean;
   hint: string;
+  /** 默认的参数写法 */
+  param_style: string;
 }
 
 /** 上架、编辑的请求体（模型平台 MarketModelIn） */
 interface MarketBody {
   name?: string;
   display_name: string;
-  kind: OpsMarketModel["kind"];
   description: string;
   caps: OpsMarketModel["caps"];
   price: { input: number; cache_hit: number; output: number };
@@ -62,6 +67,8 @@ interface MarketBody {
   secret?: string;
   egress: "direct" | "proxy";
   first_content_timeout_s: number | null;
+  /** 参数写法；空 = 供应商的默认写法 */
+  param_style: string;
   default_adopt: boolean;
   limit: MarketLimit;
 }
@@ -69,7 +76,6 @@ interface MarketBody {
 function bodyOf(m: OpsMarketModel): MarketBody {
   return {
     display_name: m.display_name,
-    kind: m.kind,
     description: m.description,
     caps: m.caps,
     price: { input: Number(m.price.input ?? 0), cache_hit: Number(m.price.cache_hit ?? 0), output: Number(m.price.output ?? 0) },
@@ -78,6 +84,7 @@ function bodyOf(m: OpsMarketModel): MarketBody {
     upstream_model: m.upstream.upstream_model,
     egress: m.upstream.egress,
     first_content_timeout_s: m.upstream.first_content_timeout_s,
+    param_style: m.upstream.param_style,
     default_adopt: m.default_adopt,
     limit: m.limit,
   };
@@ -91,10 +98,12 @@ const THINKING = [
 
 function capText(m: OpsMarketModel): string {
   const c = m.caps;
-  const parts = [KIND_TEXT[m.kind] ?? m.kind];
+  const chat = c.interfaces.includes("chat");
+  const parts = [interfacesText(c)];
   if (c.vision) parts.push("看图");
-  if (m.kind === "chat" && c.tools) parts.push("工具");
-  if (m.kind === "chat" && c.thinking !== "none") parts.push(c.thinking === "always_on" ? "总是思考" : "思考可开关");
+  if (chat && c.tools) parts.push("工具");
+  if (chat && c.thinking !== "none") parts.push(c.thinking === "always_on" ? "总是思考" : "思考可开关");
+  if (chat) parts.push(c.params.length ? `${c.params.length} 个参数` : "没登记参数");
   if (c.context_window) parts.push(`上下文 ${Math.round(c.context_window / 1000)}k`);
   return parts.join(" · ");
 }
@@ -494,13 +503,17 @@ function OfferModal({ system, model: m, onClose }: { system: string; model: OpsM
 interface FormValues {
   name: string;
   display_name: string;
-  kind: OpsMarketModel["kind"];
+  interfaces: OpsMarketModel["caps"]["interfaces"];
   description: string;
   context_window: number | null;
   max_output: number | null;
   vision: boolean;
   tools: boolean;
   thinking: OpsMarketModel["caps"]["thinking"];
+  params: OpsMarketModel["caps"]["params"];
+  history_thinking: OpsMarketModel["caps"]["history_thinking"];
+  off_max_effort: string | null;
+  param_style: string | undefined;
   price_input: number;
   price_output: number;
   price_cache_hit: number;
@@ -519,11 +532,14 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
   const ops = sys(system);
   const [form] = Form.useForm<FormValues>();
   const providers = useQuery({ queryKey: ["market-providers", system], queryFn: () => ops.get<Provider[]>("/market/providers"), staleTime: 600_000 });
+  const catalog = useQuery({ queryKey: ["param-catalog", system], queryFn: () => ops.get<ParamCatalog>("/param-catalog"), staleTime: 60_000 });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const provider = Form.useWatch("provider", form);
+  const interfaces = (Form.useWatch("interfaces", form) as FormValues["interfaces"] | undefined) ?? m?.caps.interfaces ?? ["chat"];
+  const chat = interfaces.includes("chat");
   const spec = providers.data?.find((p) => p.code === provider);
   const [firstFormat, firstUrl] = Object.entries(m?.upstream.endpoints ?? {})[0] ?? [];
 
@@ -531,13 +547,17 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
     ? {
         name: m.name,
         display_name: m.display_name,
-        kind: m.kind,
+        interfaces: m.caps.interfaces,
         description: m.description,
         context_window: m.caps.context_window,
         max_output: m.caps.max_output,
         vision: m.caps.vision,
         tools: m.caps.tools,
         thinking: m.caps.thinking,
+        params: m.caps.params,
+        history_thinking: m.caps.history_thinking,
+        off_max_effort: m.caps.off_max_effort,
+        param_style: m.upstream.param_style,
         price_input: Number(m.price.input ?? 0),
         price_output: Number(m.price.output ?? 0),
         price_cache_hit: Number(m.price.cache_hit ?? 0),
@@ -550,15 +570,39 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
         concurrency: m.limit.concurrency,
         default_adopt: m.default_adopt,
       }
-    : { kind: "chat", thinking: "none", tools: true, vision: false, egress: "direct", price_input: 0, price_output: 0, price_cache_hit: 0, rpm: 20, concurrency: 2, default_adopt: false };
+    : {
+        interfaces: ["chat"],
+        thinking: "none",
+        tools: true,
+        vision: false,
+        params: [],
+        history_thinking: "strip",
+        off_max_effort: null,
+        egress: "direct",
+        price_input: 0,
+        price_output: 0,
+        price_cache_hit: 0,
+        rpm: 20,
+        concurrency: 2,
+        default_adopt: false,
+      };
 
   function body(v: FormValues): MarketBody {
     return {
       ...(m ? {} : { name: v.name.trim() }),
       display_name: v.display_name.trim(),
-      kind: v.kind,
       description: v.description ?? "",
-      caps: { vision: !!v.vision, tools: !!v.tools, thinking: v.thinking, context_window: v.context_window || null, max_output: v.max_output || null },
+      caps: {
+        interfaces: v.interfaces,
+        vision: !!v.vision,
+        tools: !!v.tools,
+        thinking: v.thinking,
+        context_window: v.context_window || null,
+        max_output: v.max_output || null,
+        params: v.params ?? [],
+        history_thinking: v.history_thinking ?? "strip",
+        off_max_effort: v.off_max_effort ?? null,
+      },
       price: { input: v.price_input ?? 0, cache_hit: v.price_cache_hit ?? 0, output: v.price_output ?? 0 },
       provider: v.provider,
       endpoints: v.format ? { [v.format]: (v.endpoint ?? "").trim() } : {},
@@ -567,6 +611,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
       ...(v.secret ? { secret: v.secret } : m ? {} : { secret: "" }),
       egress: v.egress,
       first_content_timeout_s: m?.upstream.first_content_timeout_s ?? null,
+      param_style: v.param_style ?? "",
       default_adopt: !!v.default_adopt,
       limit: { rpm: v.rpm || null, concurrency: v.concurrency || null },
     };
@@ -630,14 +675,8 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
           <Input.TextArea rows={2} maxLength={2000} />
         </Form.Item>
         <div className="ops-cols-3">
-          <Form.Item name="kind" label="类型">
-            <Select
-              options={[
-                { value: "chat", label: "对话" },
-                { value: "embedding", label: "向量" },
-                { value: "rerank", label: "重排" },
-              ]}
-            />
+          <Form.Item name="interfaces" label="支持的接口" rules={[{ type: "array", min: 1, message: "至少勾一个" }]}>
+            <Checkbox.Group options={(["chat", "embedding", "rerank"] as const).map((i) => ({ value: i, label: INTERFACE_LABEL[i] }))} />
           </Form.Item>
           <Form.Item name="context_window" label="上下文（token）">
             <InputNumber min={1} style={{ width: "100%" }} placeholder="如 131072" />
@@ -661,6 +700,30 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
         <div className="ops-sub" style={{ marginBottom: 12 }}>
           能力要和上游真实一致：网关按这里承诺的能力把关（比如给不能看图的模型发图片直接拒绝）
         </div>
+        {chat && (
+          <>
+            <div className="ops-sub" style={{ marginBottom: 6 }}>
+              参数：登记了什么，企业的调用方就能传什么；没登记的网关去掉。照上游的文档登记（比如有的模型不收温度、思考关不掉）
+            </div>
+            <Form.Item name="params" style={{ marginBottom: 12 }}>
+              <ParamSpecsEditor generic={catalog.data?.generic ?? []} />
+            </Form.Item>
+            <div className="ops-cols-2">
+              <Form.Item name="history_thinking" label="历史里的思考块" extra="同一个上游模型产生的思考块：有的上游要原样带回，有的不收">
+                <Radio.Group
+                  optionType="button"
+                  options={[
+                    { value: "keep", label: "带回" },
+                    { value: "strip", label: "去掉" },
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item name="off_max_effort" label="关闭思考时力度最高">
+                <Select allowClear placeholder="不限" options={["low", "medium", "high", "xhigh", "max"].map((e) => ({ value: e, label: e }))} />
+              </Form.Item>
+            </div>
+          </>
+        )}
         <div className="ops-cols-3">
           <Form.Item name="price_input" label="输入价（元 / 百万 token）">
             <InputNumber min={0} style={{ width: "100%" }} />
@@ -690,6 +753,14 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
           </Form.Item>
           <Form.Item name="format" label="接口格式">
             <Select options={(spec?.formats ?? (firstFormat ? [firstFormat] : [])).map((f) => ({ value: f, label: f }))} />
+          </Form.Item>
+          <Form.Item name="param_style" label="参数写法" extra="通用参数写成这家厂商的哪个字段；不选 = 供应商的默认写法">
+            <Select
+              allowClear
+              loading={catalog.isLoading}
+              placeholder={spec ? `默认（${catalog.data?.styles.find((st) => st.code === spec.param_style)?.name ?? spec.param_style}）` : "默认"}
+              options={(catalog.data?.styles ?? []).map((st) => ({ value: st.code, label: st.name }))}
+            />
           </Form.Item>
           <Form.Item name="egress" label="出网">
             <Select

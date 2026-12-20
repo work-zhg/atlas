@@ -25,6 +25,7 @@ import {
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/chat-ui/src/lib/http";
 import type { CompactionMark, Notice, PendingApproval, RunState, SubagentRun } from "@atlas/chat-ui/src/lib/run-reducer";
+import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { toolLabel } from "@atlas/chat-ui/src/lib/steps";
 import { Markdown } from "@/components/Markdown";
 import { Avatar, Button, Icon, Sheet, Spin, Tag, type IconName, type Tone } from "@/components/ui";
@@ -157,6 +158,7 @@ function takeoverResultText(r: TakeoverResult): string {
 // ── 审批（工具调用 / 计划）
 
 export function ApprovalCard({ approval, waiting }: { approval: PendingApproval; waiting: boolean }) {
+  const vocab = useToolSteps();
   const decide = useDecideApproval();
   const [decided, setDecided] = useState<{ decision: "approved" | "rejected"; mode?: ExecutionMode } | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -209,7 +211,7 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
         <Text style={s.cardTitle}>{isPlan ? "计划待批准" : "需要你确认"}</Text>
         {!isPlan && (
           <Text style={s.muted} numberOfLines={1}>
-            {toolLabel(approval.toolName)}
+            {toolLabel(approval.toolName, vocab)}
           </Text>
         )}
         <View style={{ marginLeft: "auto" }}>

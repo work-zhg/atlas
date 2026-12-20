@@ -30,7 +30,12 @@ CURSOR = "notifier"
 
 
 def describe(ev: ProcessEvent, proc: Process, node: str) -> tuple[str, str] | None:
-    """事件 → (通知文字, 前端链接)。不需要通知的事件返回 None。"""
+    """事件 → (通知文字, 前端链接)。不需要通知的事件返回 None。
+
+    ★ 只通知要这个人处理的事：等你评审、被退回、退回后要重做。「某一步开始了」「流程完成了」
+      这类动态不进通知，在流程的「记录」里看（TeamFlow 走查 2026-12-16 #6）：动态一多，
+      真正要处理的就被淹没了，铃铛上的数字也没了意义。
+    """
     head = f"F-{proc.no} {proc.title}"
     link = f"/flows/{proc.uuid}" + (f"/n/{ev.node_id}" if ev.node_id else "")
     if ev.type == "review.opened":
@@ -39,11 +44,8 @@ def describe(ev: ProcessEvent, proc: Process, node: str) -> tuple[str, str] | No
     if ev.type == "node.returned":
         comment = str(ev.data.get("comment") or "")[:80]
         return f"{head} · 「{node}」被退回，请按意见修改：{comment}", link
-    if ev.type == "node.started":
-        rnd = ev.data.get("round") or 1
-        return f"{head} · 「{node}」" + ("开始了" if rnd <= 1 else f"开始第 {rnd} 轮"), link
-    if ev.type == "process.completed":
-        return f"{head} 已完成", link
+    if ev.type == "node.started" and (rnd := ev.data.get("round") or 1) > 1:
+        return f"{head} · 「{node}」评审没通过，开始第 {rnd} 轮", link
     return None
 
 

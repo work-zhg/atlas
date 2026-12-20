@@ -1,3 +1,5 @@
+import type { GenericKey, ModelInterface, ParamSpec } from "@atlas/model-params-ui";
+
 /** 运营服务和各系统运营接口的返回形状（只有元数据和数字，没有任何租户的业务内容）。 */
 
 /** 模块级别（用户中心数据编码的「全部」级别）：只读看，读写改，Owner 还能做不可恢复的操作 */
@@ -315,11 +317,34 @@ export interface MarketLimit {
 }
 
 export interface MarketCaps {
+  /** 支持哪些接口（至少一个） */
+  interfaces: ModelInterface[];
   vision: boolean;
   tools: boolean;
   thinking: "none" | "optional" | "always_on";
   context_window: number | null;
   max_output: number | null;
+  /** 登记的参数：登记了什么，企业的调用方就能传什么 */
+  params: ParamSpec[];
+  history_thinking: "keep" | "strip";
+  off_max_effort: string | null;
+}
+
+/** 参数写法（模型平台 gw_param_style）：通用参数的每个取值写成上游请求里的哪段 JSON */
+export interface ParamStyle {
+  code: string;
+  name: string;
+  description: string;
+  base: string | null;
+  /** {格式: {通用参数: {取值或 "*": JSON 片段}}} */
+  templates: Record<string, Record<string, Record<string, unknown>>>;
+  builtin: boolean;
+  updated_at: string | null;
+}
+
+export interface ParamCatalog {
+  generic: GenericKey[];
+  styles: ParamStyle[];
 }
 
 export interface MarketPrice {
@@ -346,7 +371,6 @@ export interface MarketModel {
   id: string;
   name: string;
   display_name: string;
-  kind: "chat" | "embedding" | "rerank";
   description: string;
   caps: MarketCaps;
   price: MarketPrice;
@@ -367,6 +391,8 @@ export interface OpsMarketModel extends MarketModel {
     upstream_model: string;
     egress: "direct" | "proxy";
     first_content_timeout_s: number | null;
+    /** 参数写法（编码） */
+    param_style: string;
     /** 密钥末 4 位 */
     secret_masked: string | null;
     checked_at: string | null;

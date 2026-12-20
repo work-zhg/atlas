@@ -145,7 +145,9 @@ async def running(**browser: Any) -> AsyncIterator[Env]:
         instance_url=gw,
         internal_token=INTERNAL,
     )
-    app = create_app(gw_settings, redis=r, agent_transport=httpx.MockTransport(agent_api))
+    app = create_app(
+        gw_settings, redis=r, agent_transport=httpx.MockTransport(agent_api), live_params=False
+    )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     serve = asyncio.create_task(server.serve())
     while not server.started:

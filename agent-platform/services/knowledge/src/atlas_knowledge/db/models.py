@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -39,16 +40,26 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-#: 文档入库状态（同 Dify documents.indexing_status）
-INDEXING_STATUSES = (
-    "waiting",
-    "parsing",
-    "splitting",
-    "indexing",
-    "completed",
-    "error",
-    "paused",
-)
+
+class IndexingStatus(StrEnum):
+    """文档入库状态（同 Dify documents.indexing_status）。只在这里定义一次（Demo 式代码排查 #8）：
+    排队 → 解析 → 分段 → 写索引 → 完成；进行中的能暂停，出错的能重试，暂停的能继续（回到排队）。"""
+
+    WAITING = "waiting"
+    PARSING = "parsing"
+    SPLITTING = "splitting"
+    INDEXING = "indexing"
+    COMPLETED = "completed"
+    ERROR = "error"
+    PAUSED = "paused"
+
+
+INDEXING_STATUSES = tuple(IndexingStatus)
+#: 正在写的（解析、分段、写索引）。只有持锁的入库任务才会把文档写成这些状态 —— 处在其中而锁不在，
+#: 说明那个任务的进程已经死了
+IN_PROGRESS = (IndexingStatus.PARSING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING)
+#: 还没结束的（含排队中）
+UNFINISHED = (IndexingStatus.WAITING, *IN_PROGRESS)
 #: 文档的分段结构（同 Dify doc_form）
 DOC_FORMS = ("text_model", "hierarchical_model", "qa_model")
 #: 知识库的可见性（知识集方案）：public = 大家都能用（任何人至少可读）；private = 按用户中心的
@@ -149,7 +160,9 @@ class Document(TenantOwned, _Row, Base):
     #: DocIR 在对象存储里的 key：解析预览、换分段规则时不必重新解析
     docir_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
-    indexing_status: Mapped[str] = mapped_column(String(16), default="waiting", nullable=False)
+    indexing_status: Mapped[str] = mapped_column(
+        String(16), default=IndexingStatus.WAITING, nullable=False
+    )
     processing_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     parsing_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     splitting_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

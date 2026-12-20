@@ -6,13 +6,18 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from atlas_engine.contracts.messages import KIND_CHAT, StoredMessage
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Agent, Message, Run, Thread
 from ..db.session import fetch_one
 from ..domain.workspace_layout import DEFAULT_WORKSPACE_DIR
 from ..ids import uuid7
+
+
+def _escape_like(text: str) -> str:
+    """用户输入里的 % _ \\ 按字面找。"""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class ThreadRepository:
@@ -47,7 +52,11 @@ class ThreadRepository:
         status: str | None = None,
         cursor: tuple[datetime, UUID] | None = None,
         limit: int = 30,
+        q: str | None = None,
+        origin: str | None = None,
     ) -> builtins.list[tuple[Thread, Agent]]:
+        """q：按标题、智能体名、对话内容找（不受已加载条数限制）。
+        origin：direct = 人直接建的；app = 业务应用（如 TeamFlow）建的；None = 都要。"""
         # ★ 只列用户会话。子会话是父会话的一部分（它的 message 是委派的
         #   中间过程），出现在会话列表里等于把内部过程当成用户的对话。
         stmt = (
@@ -57,6 +66,29 @@ class ThreadRepository:
         )
         if owner is not None:  # 只列本主体的会话（权限设计 §7.4）
             stmt = stmt.where(Thread.created_by_uuid == owner)
+        if origin == "direct":
+            stmt = stmt.where(Thread.source_app.is_(None))
+        elif origin == "app":
+            stmt = stmt.where(Thread.source_app.is_not(None))
+        if q and (kw := q.strip()):
+            like = f"%{_escape_like(kw)}%"
+            # 对话内容：只看对话轮（kind=chat），工具结果不算。消息体是 JSON 块，按文本找
+            said = (
+                select(Message.id)
+                .where(
+                    Message.thread_uuid == Thread.thread_uuid,
+                    Message.kind == KIND_CHAT,
+                    cast(Message.content, Text).ilike(like, escape="\\"),
+                )
+                .exists()
+            )
+            stmt = stmt.where(
+                or_(
+                    Thread.title.ilike(like, escape="\\"),
+                    Agent.name.ilike(like, escape="\\"),
+                    said,
+                )
+            )
         if status:
             stmt = stmt.where(Thread.status == status)
         else:
@@ -336,6 +368,21 @@ class ThreadRepository:
             update(Thread)
             .where(Thread.thread_uuid == thread_id, Thread.title_source != "manual")
             .values(title=title, title_source="fallback" if degraded else "generated")
+        )
+        result = await self._session.execute(stmt)
+        return bool(result.rowcount)
+
+    async def set_placeholder_title(self, thread_id: UUID, *, title: str) -> bool:
+        """还没有标题的会话先放一个临时标题（问题的开头），不改 title_source：
+        仍是 pending，下一轮成功时照常生成正式标题。"""
+        stmt = (
+            update(Thread)
+            .where(
+                Thread.thread_uuid == thread_id,
+                Thread.title_source == "pending",
+                Thread.title == "",
+            )
+            .values(title=title)
         )
         result = await self._session.execute(stmt)
         return bool(result.rowcount)

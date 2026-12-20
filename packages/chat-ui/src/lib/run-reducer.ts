@@ -73,6 +73,8 @@ export interface ToolCall {
   /** errorKind = "auto_mode_denied" 时：auto 模式的拦截类别 */
   deniedReason?: string;
   fallbackApplied?: boolean;
+  /** MCP 工具：来自哪个服务、服务上的工具名（tool.started 的 source=mcp） */
+  mcp?: { server: string; tool: string };
   /**
    * = run 在委派树里的深度：0 主 agent，1 子智能体。
    *
@@ -749,6 +751,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
           args: t.args,
           status: "running",
           depth: event.depth,
+          mcp: t.source === "mcp" && t.server && t.tool ? { server: t.server, tool: t.tool } : undefined,
         }),
         timeline: appendOnce(base.timeline, { kind: "tool", callId: t.call_id }),
       };

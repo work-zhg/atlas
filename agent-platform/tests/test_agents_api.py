@@ -65,6 +65,31 @@ async def test_create_agent_starts_at_version_1_draft(
     assert body["subagent_count"] == 0
 
 
+async def test_spec_defaults_come_from_the_backend(
+    client: httpx.AsyncClient, clean_db: None
+) -> None:
+    """默认值只在后端一份（Demo 式代码排查 #1）：读出的 spec 补齐默认值，新建用的模板也由后端给。"""
+    r = await client.post("/v1/agents", json=payload(spec={"model": {"model": "claude-opus-5"}}))
+    body = r.json()
+    assert body["spec"]["limits"]["max_steps"] == 40
+    assert body["spec"]["compaction"]["summarizer_model"] == ""
+    assert body["spec"]["approval"]["default_mode"] == "auto"
+
+    templates = {t["id"]: t for t in (await client.get("/v1/agents/templates")).json()}
+    assert list(templates) == ["blank", "general", "coder", "kbqa", "data"]
+    # 模型留空：前端填这个企业能用的；不编模型名
+    assert {t["spec"]["model"]["model"] for t in templates.values()} == {""}
+    assert templates["blank"]["spec"]["tool_names"] == ["ask_user_question", "chart"]
+    assert templates["coder"]["spec"]["kind"] == "cli"
+    # 通用助手和新租户初始化是同一份（运营可改）
+    from atlas_agent.ops.setup import GeneralAgentTemplate
+
+    general = GeneralAgentTemplate()
+    assert templates["general"]["name"] == general.name
+    assert templates["general"]["spec"]["system_prompt"] == general.system_prompt
+    assert templates["general"]["spec"]["knowledge"]["scope"] == "all_readable"
+
+
 async def test_duplicate_slug_conflicts(client: httpx.AsyncClient, clean_db: None) -> None:
     await client.post("/v1/agents", json=payload())
     r = await client.post("/v1/agents", json=payload(name="另一个"))
@@ -82,13 +107,24 @@ async def test_invalid_slug_rejected(client: httpx.AsyncClient, clean_db: None) 
 # ---------------------------------------------------------------------------
 
 
-async def test_model_intent_is_saved_whatever_the_model(
+async def test_model_params_are_saved_whatever_the_model(
     client: httpx.AsyncClient, clean_db: None
 ) -> None:
-    """温度、档位按意图保存，不按模型名拦：模型收不收由模型网关按登记的能力整理。"""
-    ok = spec(model={"model": "claude-haiku-4-5", "effort": "low", "temperature": 0.2})
+    """参数按 key-value 保存，不按模型名拦：模型收不收由模型网关按登记的参数整理。"""
+    ok = spec(model={"model": "claude-haiku-4-5", "params": {"effort": "low", "temperature": 0.2}})
     r = await client.post("/v1/agents", json=payload(slug="summarizer", spec=ok))
     assert r.status_code == 201, r.text
+    saved = r.json()["spec"]["model"]
+    assert saved["params"] == {"effort": "low", "temperature": 0.2}
+    # 老格式的三个字段读成 params
+    old = spec(model={"model": "claude-haiku-4-5", "thinking": "off", "effort": None})
+    r = await client.post("/v1/agents", json=payload(slug="old-format", spec=old))
+    assert r.status_code == 201, r.text
+    assert r.json()["spec"]["model"]["params"] == {"thinking": "off"}
+    # 值只能是标量
+    bad = spec(model={"model": "m", "params": {"x": {"nested": 1}}})
+    r = await client.post("/v1/agents", json=payload(slug="bad-params", spec=bad))
+    assert r.status_code == 422
 
 
 async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient, clean_db: None) -> None:

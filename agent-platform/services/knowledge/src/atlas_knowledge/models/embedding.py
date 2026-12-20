@@ -15,11 +15,13 @@ import threading
 from typing import Any, Protocol
 
 import numpy as np
+from atlas_appconfig import ConfigKey
 
 from ..errors import Invalid
 from .llm import Breaker
 
 __all__ = [
+    "DEFAULT_EMBEDDING_MODEL",
     "EmbeddingModel",
     "FastEmbedModel",
     "ModelRegistry",
@@ -27,6 +29,17 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+#: 新建知识库（没指定向量模型时）用的模型。★ 远程模型不可用时建库会失败（加载要探测维度），
+#: 清空就回到本地模型
+DEFAULT_EMBEDDING_MODEL = ConfigKey(
+    "embedding.default_model",
+    str,
+    default="",
+    description=(
+        "新建知识库默认的向量模型（模型平台上的名字，如 qwen3-embedding-4b）；空 = 镜像里的本地模型"
+    ),
+)
 
 
 class EmbeddingModel(Protocol):

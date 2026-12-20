@@ -6,6 +6,7 @@
  *   看板     左侧：新建看板、搜索、收藏、按分组列（分组只是归类，不管权限）
  *   数据集   左侧：数据集、分析库（分析库只有报表管理员看得到）
  */
+import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
 import { Dropdown } from "antd";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -42,6 +43,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           ))}
         </nav>
         <div className="rp-top-right">
+          <AppSwitcher current="report" />
           <Dropdown
             trigger={["click"]}
             placement="bottomRight"
@@ -58,9 +60,11 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                   ),
                 },
                 { type: "divider" },
+                { key: "profile", icon: <Icon name="user" size={14} />, label: "个人中心" },
                 { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
               ],
               onClick: ({ key }) => {
+                if (key === "profile") window.location.assign(ucProfileUrl());
                 if (key === "logout") void logout();
               },
             }}

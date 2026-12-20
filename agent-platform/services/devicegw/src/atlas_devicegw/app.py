@@ -14,6 +14,9 @@
     POST   /internal/files/{设备}              读本机文件（列改动、列目录、列允许目录、取文件）
     POST   /internal/browser/{设备}            本机浏览器：开、关接管窗口，剪贴板，状态
     WS     /internal/view/{设备}?thread=&screen=  看本机浏览器的画面（画面流）
+
+运营（只认运营中心的签名，API 网关不转）：
+    *      /ops/v1/configs/…                   系统参数（应用配置库的管理接口）
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_opsapi.guard import OpsGuard
 from atlas_redis import RedisConfig, RedisRuntime
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
@@ -31,6 +36,7 @@ from pydantic import BaseModel, Field
 
 from .capability import CapabilityProxy, SessionRegistry
 from .link import AuthUnavailable, DeviceAuth, LinkServer
+from .params import gateway_config, params_engine
 from .relay import BrowserRelay, FileRelay, HostRelay, ViewRelay
 from .settings import GatewaySettings, get_settings
 from .store import BindingStore, PresenceTable
@@ -90,11 +96,25 @@ def create_app(
     redis: Any | None = None,
     agent_transport: httpx.AsyncBaseTransport | None = None,
     proxy_transport: httpx.AsyncBaseTransport | None = None,
+    live_params: bool = True,
 ) -> FastAPI:
+    """live_params=False：不连自己的库，系统参数就用 settings 里现在的值（别的服务的测试把网关
+    当替身起时用，构造 settings 时直接传值）。"""
     settings = settings or get_settings()
+    # 建引擎不连库：第一次用到（登记、读系统参数）才连
+    engine = params_engine(settings)
+    config = gateway_config(engine)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
+        # 之后跟着运营中心的修改刷新
+        live: LiveParams | None = None
+        if live_params:
+            await config.register()
+            live = LiveParams(settings, config)
+            await live.start()
+        app.state.live = live
         redis_rt: RedisRuntime | None = None
         if redis is None:
             redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="devicegw"))
@@ -110,14 +130,11 @@ def create_app(
             trust_env=False,
         )
         bindings = BindingStore(r, settings.binding_ttl_s)
-        registry = SessionRegistry(bindings, settings.public_url)
+        registry = SessionRegistry(bindings, settings)
         links = LinkServer(
             PresenceTable(r, settings.presence_ttl_s, scripts=scripts),
-            DeviceAuth(settings.agent_url, agent_client),
-            instance_url=settings.own_url(),
-            min_version=settings.min_connector_version,
-            presence_ttl_s=settings.presence_ttl_s,
-            stall_s=settings.stall_s,
+            DeviceAuth(settings, agent_client),
+            settings,
         )
         app.state.links = links
         app.state.registry = registry
@@ -133,6 +150,9 @@ def create_app(
             await proxy_client.aclose()
             if redis_rt is not None:
                 await redis_rt.aclose()
+            if live is not None:
+                await live.stop()
+            await engine.dispose()
 
     app = FastAPI(title="Atlas device gateway", lifespan=lifespan)
 
@@ -223,6 +243,16 @@ def create_app(
     @app.websocket("/internal/view/{device}")
     async def view(ws: WebSocket, device: str, thread: str = "", screen: str = "") -> None:
         await ws.app.state.view.serve(ws, device, thread, screen)
+
+    # ------------------------------------------------------------------ 运营
+
+    # 系统参数的运营接口：只认运营中心的签名（和用户中心一样只挂这一组，没有租户接入）
+    ops_key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
+    app.include_router(
+        ConfigRoutes(
+            config, OpsGuard(ops_key), scope=ConfigScope.SYSTEM, prefix="/ops/v1/configs"
+        ).router
+    )
 
     return app
 

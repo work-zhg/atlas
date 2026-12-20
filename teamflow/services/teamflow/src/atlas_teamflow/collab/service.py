@@ -26,6 +26,7 @@ from ..outbound import acting_as
 from ..process.models import ProcessNode
 from ..process.port import WorkOrder
 from ..process.service import ProcessService
+from ..process.status import NodeStatus, ProcessStatus
 from .brief import render, render_handback
 from .models import Instruction, NodeSession
 
@@ -87,6 +88,7 @@ class NodeCollab:
                 kind="kickoff" if order.round <= 1 else "revise",
                 round=order.round,
                 text=render(order),
+                note=order.feedback,
             )
         )
         wake_after_commit(self.session.sync_session, node.uuid)
@@ -112,7 +114,7 @@ class NodeCollab:
 
     async def can_send(self, node: ProcessNode, ns: NodeSession | None) -> bool:
         return (
-            node.status == "working"
+            node.status == NodeStatus.WORKING
             and ns is not None
             and ns.state == "active"
             and ns.atlas_thread_id is not None
@@ -136,7 +138,7 @@ class NodeCollab:
         proc = await self.process.get(process_uuid)
         node = await self.process.node(proc, node_id)
         ns = await self.session_of(node.uuid)
-        if proc.status != "running" or node.status != "working":
+        if proc.status != ProcessStatus.RUNNING or node.status != NodeStatus.WORKING:
             raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中，不能发消息")
         if ns is None or ns.atlas_thread_id is None:
             raise Conflict("SESSION_NOT_READY", "数字员工还没开始，请稍等")
@@ -175,7 +177,7 @@ class NodeCollab:
     async def take_over(self, process_uuid: UUID, node_id: str, *, actor: UUID) -> None:
         proc = await self.process.get(process_uuid, lock=True)
         node = await self.process.node(proc, node_id)
-        if proc.status != "running" or node.status != "working":
+        if proc.status != ProcessStatus.RUNNING or node.status != NodeStatus.WORKING:
             raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
         ns = await self._ensure(node)
         if ns.state == "taken_over":

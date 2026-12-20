@@ -12,9 +12,14 @@
   python -m atlas_agent service-model set title --client-type Service --client-code session-title \
                         --model deepseek-flash          配置（要先在模型管理平台建好 Key、分配模型）
   python -m atlas_agent service-model clear title
-  python -m atlas_agent kms-migrate                    存量沙箱的令牌从旧列（明文）搬到 KMS 的新列
-                                                       （只做新列还空着的，可以重复跑；
+  python -m atlas_agent kms-migrate                    存量沙箱的令牌从旧列（明文）搬到 KMS 的新列；
+                                                       新租户初始化里明文存的上游密钥交 KMS 加密
+                                                       （只做还没做的，可以重复跑；
                                                        c4-model/kms/design-kms.html 接入 3）
+  python -m atlas_agent params list                    系统参数（config.py 的 param 字段）：
+                                                       key、默认值、说明
+  python -m atlas_agent params seed 文件.json           部署时写初始值（只写还没覆盖的；
+                                                       运营改过的不动）
   python -m atlas_agent purge-legacy-workspaces [--dry-run]
                                                        删掉旧布局的会话文件 {user}/{会话}/…
                                                        （迁移 0044 之后跑一次；files/、skills/、
@@ -65,25 +70,37 @@ def main(argv: list[str] | None = None) -> int:
         help="删掉旧布局的会话文件 {user}/{会话 id}/…（用户文件已改放 {user}/files/）",
     )
     pl.add_argument("--dry-run", action="store_true", help="只列出来，不删")
-    sub.add_parser("kms-migrate", help="存量沙箱的令牌从旧列搬到 KMS（可以重复跑）")
+    sub.add_parser("kms-migrate", help="存量沙箱的令牌、明文存的上游密钥交 KMS 加密（可以重复跑）")
+    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
+    pr.add_argument("action", choices=["list", "seed"])
+    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
     args = parser.parse_args(argv)
 
     if args.command == "kms-migrate":
         import asyncio
 
+        from .config import get_settings
         from .db.session import get_engine, get_sessionmaker
         from .kms import get_kms, migrate_sandbox_tokens
+        from .ops.setup import SetupStore
+        from .runtime_config import RuntimeConfig
 
-        async def _kms_migrate() -> tuple[int, int]:
+        async def _kms_migrate() -> tuple[int, int, int]:
             kms = get_kms()
             try:
-                return await migrate_sandbox_tokens(kms, get_sessionmaker())
+                ok, failed = await migrate_sandbox_tokens(kms, get_sessionmaker())
+                runtime = RuntimeConfig(get_settings(), get_sessionmaker())
+                sealed = await SetupStore(runtime.config, runtime.keys).seal_legacy(
+                    by="kms-migrate"
+                )
+                return ok, failed, sealed
             finally:
                 await kms.aclose()
                 await get_engine().dispose()
 
-        ok, failed = asyncio.run(_kms_migrate())
+        ok, failed, sealed = asyncio.run(_kms_migrate())
         print(f"沙箱令牌：搬了 {ok} 条，失败 {failed} 条")
+        print(f"新租户初始化的上游密钥：加密了 {sealed} 个")
         return 1 if failed else 0
 
     if args.command == "purge-legacy-workspaces":
@@ -177,6 +194,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         return asyncio.run(_register())
+    elif args.command == "params":
+        from atlas_appconfig import params_command
+
+        from .config import Settings, get_settings
+        from .runtime_config import RuntimeConfig
+
+        settings = get_settings()
+        keys = RuntimeConfig(settings, None).config.keys.values()  # type: ignore[arg-type]
+        return params_command(
+            args.action,
+            settings_cls=Settings,
+            database_url=settings.database_url,
+            keys=list(keys),
+            file=args.file,
+        )
     elif args.command == "service-model":
         import asyncio
 

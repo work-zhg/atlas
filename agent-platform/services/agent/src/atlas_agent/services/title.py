@@ -133,8 +133,8 @@ class TitleService:
                 max_output_tokens=64,
                 # ★ 显式关思考：DeepSeek 默认会思考，64 个 token 全花在思考块上、没有正文，
                 #   标题一律退回问题原文（2026-10-29 在 112 上实测）。
-                #   思考关不掉的模型由网关按登记的能力处理
-                thinking="off",
+                #   模型没登记思考（关不掉）的，网关去掉这个参数
+                params={"thinking": "off"},
             ),
             base_url=found.endpoint.base_url,
             api_key=found.endpoint.api_key,

@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -34,7 +34,7 @@ from ..shared.kernel import (
     FailureKind,
     Format,
     GatewayError,
-    ModelKind,
+    Interface,
     ParamPlan,
     RequestSummary,
     Route,
@@ -83,6 +83,9 @@ class Attempt:
     message: str = ""
     first_content_ms: int | None = None
     dropped: list[str] = field(default_factory=list)
+    #: 按写法渲染参数时的说明、实际写进上游请求的参数字段
+    param_notes: tuple[str, ...] = ()
+    sent_params: dict[str, Any] = field(default_factory=dict)
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -103,7 +106,7 @@ class Call:
     """一次调用从进门到结束的全部事实；计量按它算费用、写调用记录。"""
 
     entry: Entry
-    kind: ModelKind
+    interface: Interface
     call_uuid: UUID = field(default_factory=uuid7)
     started: float = field(default_factory=time.monotonic)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -133,7 +136,7 @@ class Call:
     def session_key(self) -> str | None:
         """对话带了会话标识按会话粘连；个人 Key 未带标识时按 Key 粘连；
         客户端无会话调用与向量、重排返回 None，走加权随机负载均衡。"""
-        if self.kind is not ModelKind.CHAT:
+        if self.interface is not Interface.CHAT:
             return None
         if self.summary and self.summary.session_key:
             return self.summary.session_key
@@ -248,31 +251,37 @@ class Invocation:
         routing: RouteSelector,
         fmt: FormatGateway,
         metering: Metering,
-        timeouts: Timeouts | None = None,
+        timeouts: Timeouts | Callable[[], Timeouts] | None = None,
     ) -> None:
+        """timeouts 给函数时每次调用都取一次：超时是系统参数，运营中心改了下一次调用就用新的。"""
         self.admission = admission
         self.capability = capability
         self.routing = routing
         self.fmt = fmt
         self.metering = metering
-        self.t = timeouts or Timeouts()
+        self._timeouts = timeouts or Timeouts()
+
+    @property
+    def t(self) -> Timeouts:
+        t = self._timeouts
+        return t() if callable(t) else t
 
     # ── 入口 ───────────────────────────────────────────────────────────
 
     async def call(
         self,
         entry: Entry,
-        kind: ModelKind,
+        interface: Interface,
         secret: str | None,
         body: Mapping[str, Any],
         headers: Mapping[str, str],
     ) -> Answer:
         """跑一次调用。流式时返回逐段的字节（第一段之前的错误直接抛 GatewayError）。"""
-        call = Call(entry, kind)
-        call.summary = self.fmt.read(entry, body, headers, kind)
+        call = Call(entry, interface)
+        call.summary = self.fmt.read(entry, body, headers, interface)
         try:
             call.grant = await self.admission.admit(
-                secret, call.summary.model, kind, consume_rpm=False
+                secret, call.summary.model, interface, consume_rpm=False
             )
         except GatewayError as err:
             self._finish(call, err)
@@ -533,8 +542,8 @@ class Invocation:
         self, entry: Entry, secret: str | None, body: Mapping[str, Any], headers: Mapping[str, str]
     ) -> dict[str, Any]:
         """有 Anthropic 地址的线路转给上游数；没有就按字符估算。不计费、不扣 RPM、不写记录。"""
-        summary = self.fmt.read(entry, body, headers, ModelKind.CHAT)
-        grant = await self.admission.admit(secret, summary.model, ModelKind.CHAT, consume_rpm=False)
+        summary = self.fmt.read(entry, body, headers, Interface.CHAT)
+        grant = await self.admission.admit(secret, summary.model, Interface.CHAT, consume_rpm=False)
         TenantScope.bind(grant.tenant_uuid)
         routes = self.fmt.routes_for(entry, summary.model, grant.model.routes, summary=summary)
         session_key = summary.session_key or (
@@ -567,7 +576,7 @@ class Invocation:
         assert call.summary
         upstream = await self.fmt.open(
             call.entry,
-            call.kind,
+            call.interface,
             body,
             headers,
             attempt.route,
@@ -579,6 +588,8 @@ class Invocation:
         )
         attempt.path = "direct" if upstream.path.direct else f"convert:{upstream.path.upstream}"
         attempt.dropped = upstream.dropped
+        attempt.param_notes = upstream.param_notes
+        attempt.sent_params = upstream.sent_params
         return upstream
 
     async def _failed(self, attempt: Attempt, failure: UpstreamFailure) -> bool:
@@ -650,11 +661,16 @@ class Invocation:
 
 
 def _notes(call: Call) -> dict[str, Any]:
+    """调用记录里的说明：收到的参数、实际发出的参数字段、去掉了哪些以及原因（排查「为什么没关思考」）。"""
     notes: dict[str, Any] = {}
+    if call.summary is not None and call.summary.params:
+        notes["params_in"] = dict(call.summary.params)
     if call.attempts:
         last = call.attempts[-1]
-        if last.plan.notes:
-            notes["params"] = list(last.plan.notes)
+        if last.plan.notes or last.param_notes:
+            notes["params"] = [*last.plan.notes, *last.param_notes]
+        if last.sent_params:
+            notes["params_out"] = last.sent_params
         if last.dropped:
             notes["dropped"] = last.dropped
     if call.error is not None and call.error.detail:

@@ -26,7 +26,8 @@ ENV npm_config_registry=$NPM_REGISTRY \
 RUN npm install -g pnpm@11.7.0
 WORKDIR /src
 
-# ── 前端 workspace（Atlas + AI TeamFlow + 共享组件 @atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui）：依赖只装一次
+# ── 前端 workspace（Atlas + AI TeamFlow + 共享组件 @atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、
+#    @atlas/shell-ui、@atlas/model-params-ui）：依赖只装一次
 FROM base AS ws
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY agent-platform/web/package.json agent-platform/web/
@@ -38,6 +39,8 @@ COPY report/web/package.json report/web/
 COPY packages/chat-ui/package.json packages/chat-ui/
 COPY packages/appconfig-ui/package.json packages/appconfig-ui/
 COPY packages/jobs-ui/package.json packages/jobs-ui/
+COPY packages/shell-ui/package.json packages/shell-ui/
+COPY packages/model-params-ui/package.json packages/model-params-ui/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY packages/ packages/

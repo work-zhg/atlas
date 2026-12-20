@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -121,7 +122,7 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
     b = await _account(
         client, "B", "b.test", provider="anthropic", endpoints={"anthropic": "https://b.test"}
     )
-    # 不传能力：按第一条线路的预置带出
+    # 不传能力：只登记对话接口，不登记参数（没有按名字猜的预置）
     m = await _model(
         client,
         "claude",
@@ -129,32 +130,72 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
         visibility="public",
         price={"input": "4", "cache_hit": "0.4", "output": "16"},
     )
-    assert m["caps"]["vision"] is True and m["caps"]["context_window"] == 1_000_000
+    assert m["caps"]["interfaces"] == ["chat"] and m["caps"]["params"] == []
+    assert m["caps"]["vision"] is False
     assert m["status"] == "available" and m["routes"][0]["account_name"] == "B"
-    # 承诺能看图，挂一条不能看图的备用线路（DeepSeek 预置不能看图）→ 拒绝
+    assert m["routes"][0]["param_style"] == "standard"
+    # 登记能力和参数；线路选写法
+    caps = {
+        **m["caps"],
+        "vision": True,
+        "context_window": 1_000_000,
+        "params": [
+            {"key": "thinking", "choices": ["adaptive", "off"], "default": "adaptive"},
+            {"key": "effort", "default": "high"},
+            {
+                "key": "enable_search",
+                "custom": True,
+                "type": "bool",
+                "field": "enable_search",
+                "accounts": [a["id"]],
+            },
+        ],
+        "off_max_effort": "high",
+    }
     upd = {
         "display_name": "Claude",
         "visibility": "public",
-        "caps": m["caps"],
+        "caps": caps,
         "price": m["price"],
         "routes": [
             {"account_id": b["id"], "upstream_model": "claude-opus-5"},
-            {"account_id": a["id"], "upstream_model": "deepseek-v4-pro", "priority": 2},
+            {
+                "account_id": a["id"],
+                "upstream_model": "deepseek-v4-pro",
+                "priority": 2,
+                "param_style": "qwen",
+            },
         ],
     }
     r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json=upd)
-    assert r.status_code == 400 and "看图" in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["caps"]["vision"] is True and got["caps"]["off_max_effort"] == "high"
+    assert [p["key"] for p in got["caps"]["params"]] == ["thinking", "effort", "enable_search"]
+    assert [x["param_style"] for x in got["routes"]] == ["standard", "qwen"]
+    # 登记的参数不对、写法不存在、定制参数选了线路上没有的账号 → 400
+    bad = {**caps, "params": [{"key": "thinking", "choices": ["always"]}]}
+    r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": bad})
+    assert r.status_code == 400 and "思考" in r.json()["detail"]
+    r = await client.put(
+        f"/api/v1/models/{m['id']}",
+        headers=A,
+        json={**upd, "routes": [{**upd["routes"][0], "param_style": "nope"}, upd["routes"][1]]},
+    )
+    assert r.status_code == 400 and "nope" in r.json()["detail"]
+    r = await client.put(
+        f"/api/v1/models/{m['id']}", headers=A, json={**upd, "routes": upd["routes"][:1]}
+    )
+    assert r.status_code == 400 and "enable_search" in r.json()["detail"]
     # 同一账号同一上游模型出现两次
     upd["routes"] = [{"account_id": b["id"], "upstream_model": "claude-opus-5"}] * 2
-    r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json=upd)
+    r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": m["caps"]})
     assert r.status_code == 400 and "两次" in r.json()["detail"]
-    # 带出默认能力
-    r = await client.get(
-        "/api/v1/models/caps-suggest",
-        headers=A,
-        params={"account_id": a["id"], "upstream_model": "deepseek-v4-pro"},
-    )
-    assert r.json()["preset"] is True and r.json()["caps"]["tools"] is True
+    # 加线路时可选的：通用参数、内置写法
+    r = await client.get("/api/v1/param-catalog", headers=A)
+    catalog = r.json()
+    assert {g["key"] for g in catalog["generic"]} >= {"thinking", "effort", "temperature"}
+    assert {x["code"] for x in catalog["styles"]} >= {"standard", "qwen"}
     # 名字租户内唯一、不合法的名字
     r = await client.post(
         "/api/v1/models", headers=A, json={"name": "claude", "routes": [{"account_id": a["id"]}]}
@@ -284,7 +325,7 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     )
     body = r.json()
     assert body["status"] == "active" and [m["name"] for m in body["models"]] == ["m1"]
-    assert body["models"][0]["capabilities"]["tools"] is True
+    assert body["models"][0]["interfaces"] == ["chat"] and body["models"][0]["params"] == []
     secret = body["key"]
     # 再取一次是同一把（原文加密存，取得回来）
     r = await client.get(
@@ -313,6 +354,21 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     ).status_code == 401
     models = (await client.get("/internal/models", headers=as_app())).json()["models"]
     assert {m["name"] for m in models} == {"m1", "m2"} and models[0]["provider"] == "deepseek"
+    assert {m["status"] for m in models} == {"available"}
+    # 账号异常（如余额用完）：线路都不能用 → 目录和 Key 里都标不可用，应用据此置灰
+    from atlas_modelgateway.shared.health import AccountIssue
+
+    health = client._transport.app.state.health  # type: ignore[attr-defined]
+    await health.mark(UUID(a["id"]), AccountIssue.NO_BALANCE)
+    models = (await client.get("/internal/models", headers=as_app())).json()["models"]
+    assert {m["status"] for m in models} == {"unavailable"}
+    r = await client.get(
+        "/internal/client-keys",
+        headers=as_app(),
+        params={"client_type": "Agent", "client_code": "agent-1"},
+    )
+    assert [m["status"] for m in r.json()["models"]] == ["unavailable"]
+    await health.clear(UUID(a["id"]))
     # 管理员重置客户端 Key：旧的再保留一会儿
     [key] = [
         k

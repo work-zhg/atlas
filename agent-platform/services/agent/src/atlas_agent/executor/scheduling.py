@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -80,10 +81,15 @@ class SlotAdmission:
       挂起的 run 不占槽。停机中一律不给槽。
     """
 
-    def __init__(self, max_concurrent: int) -> None:
-        self.max_concurrent = max_concurrent
+    def __init__(self, max_concurrent: int | Callable[[], int]) -> None:
+        # ★ 给函数就每次现读：上限是系统参数（run.max_concurrent），改了不用重启
+        self._limit = max_concurrent if callable(max_concurrent) else (lambda: max_concurrent)
         self._used = 0
         self._closed = False
+
+    @property
+    def max_concurrent(self) -> int:
+        return self._limit()
 
     @property
     def free(self) -> int:
@@ -134,7 +140,9 @@ class RunWorker:
         self._instance = instance
         #: api 角色只接请求、不执行（横向扩展设计 §3）
         self.executes = settings.server_role != "api"
-        self.admission = SlotAdmission(settings.max_concurrent_runs if self.executes else 0)
+        self.admission = SlotAdmission(
+            (lambda: settings.max_concurrent_runs) if self.executes else 0
+        )
         self._slots: dict[UUID, ExecutionSlot] = {}
         self._draining = False
         self._drain_task: asyncio.Task[None] | None = None

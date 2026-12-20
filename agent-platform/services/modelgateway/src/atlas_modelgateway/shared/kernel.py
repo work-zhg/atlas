@@ -10,8 +10,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
+
+from .params import ParamSpec, ParamStyle, Rendered, render
 
 __all__ = [
     "AccountRef",
@@ -21,9 +23,8 @@ __all__ = [
     "FailureKind",
     "Format",
     "GatewayError",
-    "Intent",
+    "Interface",
     "ModelCaps",
-    "ModelKind",
     "ParamPlan",
     "PlainSecret",
     "Price",
@@ -31,9 +32,6 @@ __all__ = [
     "Route",
     "Secret",
     "SecretUnavailable",
-    "Thinking",
-    "ThinkingDisplay",
-    "ThinkingMode",
     "ThinkingSupport",
     "UpstreamFailure",
     "Usage",
@@ -74,20 +72,21 @@ class Entry(StrEnum):
         return self is Entry.UNIVERSAL
 
 
-class ModelKind(StrEnum):
+class Interface(StrEnum):
+    """调用方调的是哪个接口；模型登记时勾它支持哪些（登记了才能调，和参数同一条规则）。"""
+
     CHAT = "chat"
     EMBEDDING = "embedding"
     RERANK = "rerank"
+
+    @property
+    def label(self) -> str:
+        return {Interface.CHAT: "对话", Interface.EMBEDDING: "向量", Interface.RERANK: "重排"}[self]
 
 
 class Egress(StrEnum):
     DIRECT = "direct"
     PROXY = "proxy"
-
-
-Thinking = Literal["on", "off", "auto"]
-ThinkingMode = Literal["adaptive", "budget", "off"]
-ThinkingDisplay = Literal["summarized", "omitted"]
 
 
 class ThinkingSupport(StrEnum):
@@ -100,27 +99,46 @@ class ThinkingSupport(StrEnum):
 
 @dataclass(frozen=True)
 class ModelCaps:
-    """模型对调用方承诺的能力：登记时由预置规则带出，管理员可以改；模型清单原样返回。
+    """模型对调用方承诺的能力和行为：管理员登记时填，模型清单原样返回。
 
-    ★ 没有预置、也没人填写的能力一律按「不支持」。
+    interfaces       支持哪些接口（对话 / 向量 / 重排）：没勾的接口调了直接拒绝
+    params           支持哪些参数、可选值或范围、默认值（shared/params.py 的 ParamSpec）
+    history_thinking 历史里同一个上游模型产生的思考块带回（keep）还是去掉（strip）
+    off_max_effort   关闭思考时力度最高到多少（再高上游会 400）；None = 不限
+    thinking         思考能不能关（给调用方看：关不掉的模型要给思考留出最大输出）
+
+    ★ 没登记的能力一律按「不支持」，没登记的参数一律不传。
     """
 
-    kind: ModelKind = ModelKind.CHAT
+    interfaces: frozenset[Interface] = frozenset({Interface.CHAT})
     vision: bool = False
     tools: bool = False
     thinking: ThinkingSupport = ThinkingSupport.NONE
     context_window: int | None = None
     max_output: int | None = None
+    params: tuple[ParamSpec, ...] = ()
+    history_thinking: Literal["keep", "strip"] = "strip"
+    off_max_effort: str | None = None
+
+    def serves(self, interface: Interface) -> bool:
+        return interface in self.interfaces
 
     def to_json(self) -> dict[str, object]:
         return {
-            "kind": self.kind.value,
+            "interfaces": sorted(i.value for i in self.interfaces),
             "vision": self.vision,
             "tools": self.tools,
             "thinking": self.thinking.value,
             "context_window": self.context_window,
             "max_output": self.max_output,
+            "params": [p.to_json() for p in self.params],
+            "history_thinking": self.history_thinking,
+            "off_max_effort": self.off_max_effort,
         }
+
+    def public_json(self) -> dict[str, object]:
+        """给调用方看的：参数只给 key、类型、范围、默认值（不给写到上游的字段、适用的线路）。"""
+        return {**self.to_json(), "params": [p.describe() for p in self.params]}
 
     @classmethod
     def from_json(cls, raw: Mapping[str, object] | None) -> ModelCaps:
@@ -129,13 +147,28 @@ class ModelCaps:
         def _opt_int(value: object) -> int | None:
             return int(value) if isinstance(value, int | str) and str(value).isdigit() else None
 
+        known = {i.value for i in Interface}
+        listed = raw.get("interfaces")
+        interfaces = frozenset(
+            Interface(str(v)) for v in (listed if isinstance(listed, list) else []) if v in known
+        )
+        params = raw.get("params")
+        history = raw.get("history_thinking")
+        off_max = raw.get("off_max_effort")
         return cls(
-            kind=ModelKind(str(raw.get("kind") or ModelKind.CHAT.value)),
+            interfaces=interfaces or frozenset({Interface.CHAT}),
             vision=bool(raw.get("vision", False)),
             tools=bool(raw.get("tools", False)),
             thinking=ThinkingSupport(str(raw.get("thinking") or ThinkingSupport.NONE.value)),
             context_window=_opt_int(raw.get("context_window")),
             max_output=_opt_int(raw.get("max_output")),
+            params=tuple(
+                ParamSpec.from_json(p)
+                for p in (params if isinstance(params, list) else [])
+                if isinstance(p, Mapping)
+            ),
+            history_thinking="keep" if history == "keep" else "strip",
+            off_max_effort=str(off_max) if off_max else None,
         )
 
 
@@ -179,27 +212,17 @@ class Price:
 
 
 @dataclass(frozen=True)
-class Intent:
-    """调用方按统一含义说的意图。None = 没说。"""
-
-    thinking: Thinking | None = None
-    thinking_budget: int | None = None
-    effort: str | None = None
-    temperature: float | None = None
-    max_output: int | None = None
-    #: 思考正文怎么给：summarized（给摘要）、omitted（只给签名）。Anthropic 的 thinking.display
-    thinking_display: ThinkingDisplay | None = None
-
-
-@dataclass(frozen=True)
 class RequestSummary:
     """读写器从请求里读出的共同信息：后面的共用步骤只看它，不看请求是哪种格式。"""
 
     model: str
-    kind: ModelKind = ModelKind.CHAT
+    interface: Interface = Interface.CHAT
     stream: bool = False
     session_key: str | None = None
-    intent: Intent = field(default_factory=Intent)
+    #: 调用方要的参数：标准协议字段读成的通用 key，再用请求体里的 params 覆盖（shared/params.py）
+    params: Mapping[str, Any] = field(default_factory=dict)
+    #: 调用方要的最大输出（max_tokens）
+    max_output: int | None = None
     has_images: bool = False
     #: 含二进制文档块（PDF 等）：不能在不支持文档块的上游格式（如 OpenAI）上静默丢弃
     has_documents: bool = False
@@ -211,27 +234,29 @@ class RequestSummary:
 
 @dataclass(frozen=True)
 class ParamPlan:
-    """参数怎么改：能力与参数算出来，读写器照着在请求原来的格式上改。
+    """这条线路上参数怎么发：能力与参数算出来，读写器、转换器照着改请求。
 
-    每一项都是「最终要发的值」，None = 不传（请求里有也去掉）。
+    params 是按登记过滤、补默认值之后要发的参数；选好上游格式后用这条线路的写法渲染（fragment），
+    并进上游请求。
     """
 
     upstream_model: str
-    thinking: ThinkingMode | None = None
-    thinking_budget: int | None = None
-    #: 思考正文怎么给（只在上游认这个参数时传）
-    thinking_display: ThinkingDisplay | None = None
-    effort: str | None = None
-    temperature: float | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)
+    #: 这条线路的写法（已经合上了基础写法）
+    style: ParamStyle | None = None
+    #: 定制参数写到上游请求的哪个字段
+    custom_fields: Mapping[str, str] = field(default_factory=dict)
     max_output: int | None = None
-    #: 另外要去掉的字段（比如不收温度的模型也不收 top_p、top_k）
-    drop_fields: frozenset[str] = frozenset()
     #: 历史里的思考块要不要去掉（换了上游，或这个上游不收）
     strip_history_thinking: bool = False
     #: 这次回答里思考块的来源标记
     stamp: str = ""
     #: 每一条决定的说明，进调用记录
     notes: tuple[str, ...] = ()
+
+    def fragment(self, fmt: Format) -> Rendered:
+        """按上游格式渲染要并进请求的参数。"""
+        return render(self.params, self.style, fmt.value, self.custom_fields)
 
 
 class SecretUnavailable(RuntimeError):
@@ -271,7 +296,7 @@ class AccountRef:
 
 @dataclass(frozen=True)
 class Route:
-    """模型 → 某个账号里的某个上游模型。"""
+    """模型 → 某个账号里的某个上游模型。style 是这条线路的参数写法（已经合上了基础写法）。"""
 
     uuid: UUID
     model: str
@@ -279,6 +304,7 @@ class Route:
     upstream_model: str
     priority: int = 1
     weight: int = 1
+    style: ParamStyle | None = None
 
 
 @dataclass(frozen=True)

@@ -45,10 +45,10 @@ from ...credentials.effective import EffectiveCredentials
 from ...credentials.kinds import CredentialKind, CredentialKinds
 from ...credentials.repo import RepoAccount, RepoAccounts, RepoInstance, make_client
 from ...credentials.sites.service import SiteCatalog
-from ...credentials.sites.values import Site, SshEndpoint
+from ...credentials.sites.values import Site, SiteRef, SshEndpoint
 from ...credentials.store.access import OwnerAccess
 from ...credentials.store.repository import CredentialRepository
-from ...credentials.store.service import CredentialService
+from ...credentials.store.service import CredentialService, stored_sites
 from ...credentials.store.values import CredentialInput, CredentialOwner, OwnerKind
 from ...db.models import Agent, Credential, CredentialRepoKey
 from ...db.session import SessionDep, fetch_one
@@ -141,9 +141,9 @@ def registration_out(r: CredentialRepoKey) -> CredentialRegistrationOut:
 
 def _site_out(site: Site) -> CredentialSiteOut:
     return CredentialSiteOut(
-        id=site.site_id,
-        name=site.name,
         source=site.source.value,
+        ref=site.ref.ref,
+        name=site.name,
         ssh=str(site.ssh) if site.ssh else None,
         hosts=list(site.http_hosts),
         code_host=site.code_host is not None,
@@ -154,14 +154,14 @@ def _site_out(site: Site) -> CredentialSiteOut:
     )
 
 
-async def _site_map(w: _Wiring, ids: set[str]) -> dict[str, Site]:
-    """凭据上的网站 id → Site。coderepo 连不上、实例断开了，就只显示 id。"""
-    out: dict[str, Site] = {}
-    for site_id in sorted(ids):
+async def _site_map(w: _Wiring, refs: set[SiteRef]) -> dict[SiteRef, Site]:
+    """凭据上的网站 → Site。coderepo 连不上、实例断开了，就只显示编号。"""
+    out: dict[SiteRef, Site] = {}
+    for ref in sorted(refs, key=lambda r: (r.source.value, r.ref)):
         try:
-            out[site_id] = (await w.sites.resolve([site_id]))[0]
+            out[ref] = (await w.sites.resolve([ref]))[0]
         except AppError:
-            out[site_id] = Site.unknown(site_id)
+            out[ref] = Site.unknown(ref)
     return out
 
 
@@ -173,15 +173,16 @@ async def _outs(
     ids = [r.credential_uuid for r in rows]
     last = await UsageLog(w.session).last_used(ids)
     regs = await w.repo.registrations(ids)
-    sites = await _site_map(w, {s for r in rows for s in (r.sites or [])})
+    refs = {r.credential_uuid: stored_sites(r) for r in rows}
+    sites = await _site_map(w, {ref for one in refs.values() for ref in one})
     endpoints = {s.ssh for s in sites.values() if s.ssh is not None}
     states = await w.sites.states(endpoints)
     out = []
     for r in rows:
         p: dict[str, Any] = dict(r.public or {})
         site_outs = []
-        for site_id in r.sites or []:
-            site = sites[site_id]
+        for ref in refs[r.credential_uuid]:
+            site = sites[ref]
             o = _site_out(site)
             st = states.get(site.ssh) if site.ssh is not None and r.kind == "ssh" else None
             if st is not None:
@@ -236,7 +237,9 @@ def _input(body: CredentialIn | CredentialPatchIn) -> CredentialInput:
     passphrase = getattr(body, "passphrase", None)
     return CredentialInput(
         name=body.name,
-        sites=tuple(body.sites) if body.sites is not None else None,
+        sites=tuple(SiteRef.of(s.source, s.ref) for s in body.sites)
+        if body.sites is not None
+        else None,
         secret=SecretStr(secret) if secret else None,
         passphrase=SecretStr(passphrase) if passphrase else None,
         username=body.username,
@@ -471,7 +474,7 @@ async def accept_host(
     endpoint = SshEndpoint.parse(host, port)
     await _require_user_of(w, principal, endpoint)
     state = await w.sites.accept_new(endpoint, principal.uid)
-    site = Site.custom(f"h:{endpoint}")
+    site = Site.custom(endpoint)
     out = _site_out(site)
     out.fingerprints = list(state.fingerprints)
     return out

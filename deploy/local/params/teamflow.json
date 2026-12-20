@@ -1,0 +1,4 @@
+{
+  "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8030",
+  "atlas.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8000"
+}

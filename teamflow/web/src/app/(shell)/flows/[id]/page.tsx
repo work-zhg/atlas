@@ -206,7 +206,9 @@ function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots
           >
             <div className="sm muted" style={{ padding: "4px 0" }}>
               把文件拖到这里，或 <a>选择文件</a>
-              <div className="xs faint">单个文件不超过 50 MB</div>
+              {!!materials.data?.upload_max_bytes && (
+                <div className="xs faint">单个文件不超过 {Math.floor(materials.data.upload_max_bytes / 1024 / 1024)} MB</div>
+              )}
             </div>
           </Upload.Dragger>
           {!!files.length && (

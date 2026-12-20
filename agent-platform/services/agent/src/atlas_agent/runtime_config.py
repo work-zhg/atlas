@@ -38,7 +38,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from atlas_appconfig import AppConfig, ConfigKey, ConfigScope
+from atlas_appconfig import AppConfig, ConfigKey, ConfigScope, param_keys
 from atlas_engine.contracts.spec import SkillRefSpec
 from atlas_tenancy import TenantScope
 
@@ -268,7 +268,8 @@ class RuntimeConfig:
 
     def __init__(self, settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.keys = RuntimeKeys.of(settings)
-        self.config = AppConfig(sessions, self.keys.all())
+        # 运行期配置 key 加上 config.py 里 param 声明的系统参数（LiveParams 刷新它们）
+        self.config = AppConfig(sessions, [*self.keys.all(), *param_keys(type(settings))])
         self._settings = settings
 
     async def sandbox_quota(self) -> int:

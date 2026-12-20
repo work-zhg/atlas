@@ -302,13 +302,27 @@ async def test_address_guard() -> None:
             await guard.pinned(host, denied)
 
 
+async def test_platform_networks_come_from_deployment() -> None:
+    """平台网段由部署注入：系统参数里没写也拒绝；例外名单能放行集群里专门放的演示库。"""
+
+    async def resolve(host: str) -> list[str]:
+        return {"demo": ["10.99.99.99"], "svc": ["10.96.0.10"], "corp": ["10.8.0.5"]}[host]
+
+    guard = AddressGuard(resolve, platform_networks=["10.96.0.0/12", "10.244.0.0/16"])
+    assert await guard.pinned("corp", ()) == "10.8.0.5"  # 企业内网的库照常能连
+    for host in ("svc", "demo"):
+        with pytest.raises(UnsafeAddress):
+            await guard.pinned(host, ())
+    assert await guard.pinned("demo", (), ["10.99.99.99/32"]) == "10.99.99.99"
+
+
 # ── 系统参数：进程里留几秒、同时只读一次（取数请求不再另占一个数据库连接）
 
 
 async def test_params_single_flight() -> None:
     import asyncio
 
-    from atlas_report.params import CONFIG_KEYS, ParamSource
+    from atlas_report.params import ParamSource
 
     class SlowConfig:
         calls = 0
@@ -316,7 +330,7 @@ async def test_params_single_flight() -> None:
         async def get_many(self, *keys: object) -> list[object]:
             SlowConfig.calls += 1
             await asyncio.sleep(0.05)
-            return [k.default for k in CONFIG_KEYS]  # type: ignore[attr-defined]
+            return [k.default for k in keys]  # type: ignore[attr-defined]
 
     source = ParamSource(SlowConfig(), ttl_s=0.2)  # type: ignore[arg-type]
     got = await asyncio.gather(*[source.load() for _ in range(20)])

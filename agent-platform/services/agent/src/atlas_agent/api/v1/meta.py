@@ -3,11 +3,18 @@ from __future__ import annotations
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_engine.runtime.tool_registry import step_views
 from fastapi import APIRouter
 
 from ...auth.authz import PrincipalDep
 from ...deps import AgentServiceDep, MetaServiceDep
-from ...schemas.meta import KnowledgeListResponse, ModelListResponse, ToolListResponse
+from ...schemas.meta import (
+    KnowledgeListResponse,
+    ModelListResponse,
+    ToolListResponse,
+    ToolStepOut,
+    ToolStepsResponse,
+)
 from ...services.meta import McpAgent, McpSubject
 
 router = APIRouter(tags=["meta"])
@@ -63,6 +70,18 @@ async def list_tools(
     agent = await agents.get(agent_id, principal=principal)
     # owner：网关上还没有这把 Key（接入前建的智能体）时补申请的负责人 = 当前编辑者
     return await service.list_tools(mcp_agent=McpAgent(agent.id, agent.name, principal.auth_uid))
+
+
+@router.get("/tools/steps", response_model=ToolStepsResponse)
+async def tool_steps(_: PrincipalDep) -> ToolStepsResponse:
+    """对话里把平台工具的调用说成人话（阅读 report.md、运行命令 pnpm test）。只有一份，在 engine 的
+    工具注册表里；Atlas、TeamFlow、手机端的对话组件都按它显示。"""
+    return ToolStepsResponse(
+        steps={
+            name: ToolStepOut(icon=v.icon, label=v.label, target=list(v.target))
+            for name, v in step_views().items()
+        }
+    )
 
 
 @router.get("/knowledge-sets", response_model=KnowledgeListResponse)

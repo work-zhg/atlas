@@ -1,11 +1,11 @@
 """模型和线路：模型是对外的名字，线路决定背后走哪个账号的哪个上游模型。
 
     模型名      调用时传的 model，租户内唯一、不能改；Key、授权、用量都按它记
-    能力        对调用方的承诺（看图、工具、思考、上下文、最大输出），登记时按第一条线路的预置带出，
-                管理员可以改
+    能力        对调用方的承诺：支持的接口（对话 / 向量 / 重排）、登记的参数（shared/params.py）、
+                看图、工具、上下文、最大输出。管理员登记，没登记的一律按不支持
     价格        对内统一价（元 / 百万 token），不管走哪条线路都按它算；空 = 不计费
-    线路        至少一条；同一账号的同一上游模型不能出现两次；每条线路都要做到模型承诺的能力
-                （按预置规则查，查不到的由管理员负责）
+    线路        至少一条；同一账号的同一上游模型不能出现两次；每条线路选一种参数写法
+                （不选按账号供应商的默认）。线路做不做得到登记的能力由管理员负责
     公有 / 私有  公有的谁都能选；私有的授权给人或部门后才能选（授权在用户中心：数据编码 Model，
                 数据标识 = 模型名）
 
@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -29,10 +29,12 @@ from . import audit, notify
 from .db.models import GwAccount, GwModel, GwRoute
 from .errors import Conflict, Invalid, NotFound
 from .perms import Grant, Permissions
-from .shared.kernel import ModelCaps, ModelKind, Price, ThinkingSupport
-from .shared.presets import PresetRules
+from .provider import PROVIDERS
+from .shared.kernel import ModelCaps, Price
+from .shared.params import EFFORT_LEVELS, spec_problems
+from .styles import StyleService
 
-__all__ = ["MODEL_NAME_PATTERN", "ModelInput", "ModelRegistry", "RouteInput"]
+__all__ = ["MODEL_NAME_PATTERN", "ModelInput", "ModelRegistry", "RouteInput", "check_caps"]
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +47,16 @@ class RouteInput:
     upstream_model: str = ""
     priority: int = 1
     weight: int = 1
+    #: 参数写法（gw_param_style.code）；空 = 账号供应商的默认写法
+    param_style: str = ""
 
 
 @dataclass(frozen=True)
 class ModelInput:
     display_name: str
-    kind: ModelKind = ModelKind.CHAT
     visibility: str = "private"
     description: str = ""
-    #: None = 按第一条线路的预置带出
+    #: None = 新建时只登记对话接口、不登记参数；修改时不改
     caps: ModelCaps | None = None
     price: Price = field(default_factory=Price)
     enabled: bool = True
@@ -61,12 +64,9 @@ class ModelInput:
 
 
 class ModelRegistry:
-    def __init__(
-        self, session: AsyncSession, perms: Permissions, presets: PresetRules | None = None
-    ) -> None:
+    def __init__(self, session: AsyncSession, perms: Permissions) -> None:
         self.session = session
         self.perms = perms
-        self.presets = presets or PresetRules()
 
     # ── 查 ─────────────────────────────────────────────────────────────
 
@@ -109,13 +109,6 @@ class ModelRegistry:
     async def accounts(self) -> dict[UUID, GwAccount]:
         return {a.uuid: a for a in await self.session.scalars(select(GwAccount))}
 
-    def suggest_caps(
-        self, provider: str, upstream_model: str, kind: ModelKind = ModelKind.CHAT
-    ) -> ModelCaps:
-        """登记时带出的默认能力：有预置用预置；没有的只标类型（其余按「不支持」，由管理员填）。"""
-        found = self.presets.caps_for(provider, upstream_model)
-        return found if found is not None else ModelCaps(kind=kind)
-
     # ── 改 ─────────────────────────────────────────────────────────────
 
     async def create(
@@ -131,14 +124,14 @@ class ModelRegistry:
         await MarketNames(self.session).check_tenant_name(name)
         self._check_basics(data)
         accounts = await self.accounts()
-        caps = data.caps or self._default_caps(data, accounts)
+        caps = data.caps or ModelCaps()
+        check_caps(caps, accounts={str(r.account_uuid) for r in data.routes})
         row = GwModel(
             name=name,
             display_name=(data.display_name or name)[:100],
-            kind=data.kind.value,
             visibility=data.visibility,
             description=data.description,
-            caps=replace(caps, kind=data.kind).to_json(),
+            caps=caps.to_json(),
             price=data.price.to_json(),
             enabled=data.enabled,
             created_by=actor,
@@ -158,15 +151,15 @@ class ModelRegistry:
     async def update(self, row: GwModel, data: ModelInput, *, actor: str) -> bool:
         """→ 公有 / 私有、启用状态有没有变（变了要重算 Key 的有效模型）。"""
         self._check_basics(data)
-        if data.kind.value != row.kind:
-            raise Invalid("模型类型建好后不能改")
         accounts = await self.accounts()
+        caps = data.caps or ModelCaps.from_json(row.caps)
+        check_caps(caps, accounts={str(r.account_uuid) for r in data.routes})
         affects_keys = row.visibility != data.visibility or row.enabled != data.enabled
         renamed = row.display_name != (data.display_name or row.name)
         row.display_name = (data.display_name or row.name)[:100]
         row.visibility = data.visibility
         row.description = data.description
-        row.caps = replace(data.caps or ModelCaps.from_json(row.caps), kind=data.kind).to_json()
+        row.caps = caps.to_json()
         row.price = data.price.to_json()
         row.enabled = data.enabled
         row.updated_by = actor
@@ -205,7 +198,8 @@ class ModelRegistry:
         if not routes:
             raise Invalid("至少要有一条线路")
         seen: set[tuple[UUID, str]] = set()
-        caps = ModelCaps.from_json(row.caps)
+        styles = await StyleService(self.session).codes()
+        planned: list[tuple[RouteInput, str, str]] = []
         for r in routes:
             account = accounts.get(r.account_uuid)
             if account is None:
@@ -216,52 +210,23 @@ class ModelRegistry:
             seen.add((r.account_uuid, upstream))
             if r.weight < 1 or r.priority < 0:
                 raise Invalid("权重至少是 1，优先级不能是负数")
-            if missing := self._missing_caps(caps, account.provider, upstream):
-                raise Invalid(
-                    f"线路「{account.name} · {upstream}」做不到模型承诺的能力：{'、'.join(missing)}"
-                )
+            style = r.param_style.strip() or default_style(account.provider)
+            if style not in styles:
+                raise Invalid(f"线路「{account.name} · {upstream}」的参数写法 {style} 不存在")
+            planned.append((r, upstream, style))
         await self.session.execute(delete(GwRoute).where(GwRoute.model_uuid == row.uuid))
-        for r in routes:
+        for r, upstream, style in planned:
             self.session.add(
                 GwRoute(
                     model_uuid=row.uuid,
                     account_uuid=r.account_uuid,
-                    upstream_model=(r.upstream_model or row.name).strip()[:200],
+                    upstream_model=upstream[:200],
                     priority=r.priority,
                     weight=r.weight,
+                    param_style=style,
                 )
             )
         await self.session.flush()
-
-    def _missing_caps(self, promised: ModelCaps, provider: str, upstream: str) -> list[str]:
-        """按预置查这条线路做不做得到；查不到预置的不拦（由管理员负责）。"""
-        preset = self.presets.caps_for(provider, upstream)
-        if preset is None:
-            return []
-        missing = []
-        if promised.vision and not preset.vision:
-            missing.append("看图")
-        if promised.tools and not preset.tools:
-            missing.append("调用工具")
-        if (
-            promised.thinking is not ThinkingSupport.NONE
-            and preset.thinking is ThinkingSupport.NONE
-        ):
-            missing.append("思考")
-        if (
-            promised.context_window
-            and preset.context_window
-            and promised.context_window > preset.context_window
-        ):
-            missing.append(f"上下文 {promised.context_window}")
-        return missing
-
-    def _default_caps(self, data: ModelInput, accounts: dict[UUID, GwAccount]) -> ModelCaps:
-        first = data.routes[0] if data.routes else None
-        account = accounts.get(first.account_uuid) if first else None
-        if account is None or first is None:
-            return ModelCaps(kind=data.kind)
-        return self.suggest_caps(account.provider, first.upstream_model or "", data.kind)
 
     @staticmethod
     def _check_basics(data: ModelInput) -> None:
@@ -272,3 +237,27 @@ class ModelRegistry:
             prices.append(data.price.cache_write)
         if any(p < 0 for p in prices):
             raise Invalid("价格不能是负数")
+
+
+def default_style(provider: str) -> str:
+    """加线路时没选写法：用账号供应商的默认写法（provider/spec.py 的 param_style）。"""
+    spec = PROVIDERS.get(provider)
+    return spec.param_style if spec is not None else "standard"
+
+
+def check_caps(caps: ModelCaps, *, accounts: set[str] | None = None) -> None:
+    """登记的能力对不对：至少一个接口；参数按 spec_problems；定制参数只能用于这个模型
+    线路上的账号。"""
+    problems: list[str] = []
+    if not caps.interfaces:
+        problems.append("至少勾一个支持的接口")
+    problems.extend(spec_problems(caps.params))
+    if caps.off_max_effort is not None and caps.off_max_effort not in EFFORT_LEVELS:
+        problems.append(f"关闭思考时的力度上限只能是 {'、'.join(EFFORT_LEVELS)}")
+    if accounts is not None:
+        for p in caps.params:
+            stray = [a for a in p.accounts if a not in accounts]
+            if stray:
+                problems.append(f"定制参数 {p.key} 选了这个模型线路上没有的账号")
+    if problems:
+        raise Invalid("；".join(problems))

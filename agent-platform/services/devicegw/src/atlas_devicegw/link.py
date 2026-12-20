@@ -33,6 +33,7 @@ from atlas_devicelink import GOING_AWAY, Channel, Mux
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
+from .settings import GatewaySettings
 from .store import PresenceTable
 
 __all__ = [
@@ -66,8 +67,10 @@ class AuthUnavailable(RuntimeError):
 
 
 class DeviceAuth:
-    def __init__(self, agent_url: str, client: httpx.AsyncClient) -> None:
-        self._base = agent_url.rstrip("/")
+    """★ Agent 服务的地址每次调用时从 settings 读（系统参数，运营中心改了下一次就用新的）。"""
+
+    def __init__(self, settings: GatewaySettings, client: httpx.AsyncClient) -> None:
+        self._settings = settings
         self._client = client
 
     async def authenticate(self, token: str, report: dict[str, Any]) -> dict[str, Any] | None:
@@ -80,7 +83,7 @@ class DeviceAuth:
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
         try:
-            resp = await self._client.post(self._base + path, json=body)
+            resp = await self._client.post(self._settings.agent_url.rstrip("/") + path, json=body)
         except httpx.HTTPError as exc:
             raise AuthUnavailable(str(exc)) from exc
         if resp.status_code in (400, 401, 403, 404, 410):
@@ -158,22 +161,15 @@ class DeviceLink:
 
 
 class LinkServer:
+    """★ 最低版本、窗口超时用的时候才从 settings 读：运营中心改了，之后的新连接就按新的来。"""
+
     def __init__(
-        self,
-        presence: PresenceTable,
-        auth: DeviceAuth,
-        *,
-        instance_url: str,
-        min_version: str,
-        presence_ttl_s: int,
-        stall_s: float,
+        self, presence: PresenceTable, auth: DeviceAuth, settings: GatewaySettings
     ) -> None:
         self._presence = presence
         self._auth = auth
-        self._instance = instance_url
-        self._min_version = min_version
-        self._ttl = presence_ttl_s
-        self._stall_s = stall_s
+        self._settings = settings
+        self._instance = settings.own_url()
         self._links: dict[str, DeviceLink] = {}
 
     def local(self, device: str) -> DeviceLink | None:
@@ -197,11 +193,11 @@ class LinkServer:
         await ws.accept()
         transport = StarletteTransport(ws)
         version = ws.headers.get("x-connector-version", "0")
-        if not version_ok(version, self._min_version):
+        minimum = self._settings.min_connector_version
+        if not version_ok(version, minimum):
             await transport.close(
                 UPGRADE_REQUIRED,
-                f"连接器 {version} 版本太旧（最低 {self._min_version}），"
-                "请运行 atlas-connect upgrade",
+                f"连接器 {version} 版本太旧（最低 {minimum}），请运行 atlas-connect upgrade",
             )
             return
         token = _bearer(ws)
@@ -235,7 +231,7 @@ class LinkServer:
             name=str(identity.get("name") or ""),
             link=link_id,
             report=report,
-            mux=Mux(transport, opener=True, stall_s=self._stall_s),
+            mux=Mux(transport, opener=True, stall_s=self._settings.stall_s),
         )
         previous = self._links.get(device)
         self._links[device] = link
@@ -267,7 +263,7 @@ class LinkServer:
 
     async def _keep_present(self, device: str, link: str) -> None:
         while True:
-            await asyncio.sleep(max(1.0, self._ttl / 3))
+            await asyncio.sleep(max(1.0, self._settings.presence_ttl_s / 3))
             with contextlib.suppress(Exception):
                 await self._presence.touch(device, link)
 

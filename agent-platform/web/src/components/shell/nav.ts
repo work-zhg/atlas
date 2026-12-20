@@ -33,6 +33,11 @@ export interface Platform {
   label: string;
   icon: IconName;
   visible: (a: Access) => boolean;
+  /**
+   * 放不放在顶部一级菜单：不给 = 放。给了且为 false 的收进「更多」——普通员工每天只用对话和知识库，
+   * MCP、模型、凭据这些是开发和管理的概念，摆在一级是噪音（产品走查 2026-12-17 #9）。
+   */
+  primary?: (a: Access) => boolean;
   items: NavItem[];
 }
 
@@ -67,6 +72,7 @@ export const PLATFORMS: Platform[] = [
     label: "技能",
     icon: "spark",
     visible: (a) => !!a.sk,
+    primary: (a) => !!a.sk?.can_review || can(a.me, "settings:manage"),
     items: [
       { href: "/skills", icon: "grid", label: "技能广场", match: (p) => p === "/skills" },
       { href: "/skills/mine", icon: "upload", label: "我上传的", match: under("/skills/mine") },
@@ -84,6 +90,7 @@ export const PLATFORMS: Platform[] = [
     label: "MCP",
     icon: "plug",
     visible: (a) => !!a.gw,
+    primary: (a) => !!a.gw?.can_manage,
     items: [
       {
         href: "/mcp",
@@ -106,6 +113,7 @@ export const PLATFORMS: Platform[] = [
     label: "模型",
     icon: "layers",
     visible: (a) => !!a.mg,
+    primary: (a) => !!a.mg?.can_manage,
     items: [
       { href: "/models", icon: "layers", label: "模型", match: (p) => p === "/models" },
       { href: "/models/market", icon: "grid", label: "模型市场", match: under("/models/market") },
@@ -135,6 +143,7 @@ export const PLATFORMS: Platform[] = [
     label: "凭据管理",
     icon: "key",
     visible: (a) => can(a.me, "chat:use"),
+    primary: (a) => can(a.me, "settings:manage"),
     items: [{ href: "/credentials", icon: "user", label: "我的凭据", match: (p) => p === "/credentials" }],
   },
   {
@@ -144,7 +153,7 @@ export const PLATFORMS: Platform[] = [
     icon: "sliders",
     visible: (a) => can(a.me, "settings:manage"),
     items: [
-      { href: "/settings", icon: "star", label: "租户设置", match: (p) => p === "/settings" },
+      { href: "/settings", icon: "star", label: "企业设置", match: (p) => p === "/settings" },
       { href: "/settings/configs", icon: "sliders", label: "配置项", match: under("/settings/configs") },
     ],
   },

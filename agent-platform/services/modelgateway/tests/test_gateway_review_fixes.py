@@ -39,7 +39,8 @@ from atlas_modelgateway.shared.kernel import (
     key_digest,
 )
 from atlas_modelgateway.shared.sync import VersionWatch
-from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamError, _GuardedBackend
+from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamError
+from atlas_netguard import PinnedBackend
 from atlas_tenancy import TenantScope
 from conftest import LOCAL_KMS, SECRET_KEY
 from gw_testkit import (
@@ -100,7 +101,7 @@ async def test_guarded_backend_pins_validated_ip_against_dns_rebinding(
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
     inner = _DummyBackend()
-    backend = _GuardedBackend(inner, AddressGuard())
+    backend = PinnedBackend(inner, AddressGuard())
     stream = await backend.connect_tcp("rebind.example.com", 443)
     assert stream == "fake-stream"
     assert calls == 1
@@ -120,7 +121,7 @@ async def test_guarded_backend_blocks_mixed_public_and_private_ips(
         ]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
-    backend = _GuardedBackend(_DummyBackend(), AddressGuard())
+    backend = PinnedBackend(_DummyBackend(), AddressGuard())
     with pytest.raises(UpstreamError, match="内部网络"):
         await backend.connect_tcp("dual.example.com", 443)
 

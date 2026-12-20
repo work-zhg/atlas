@@ -16,7 +16,7 @@ from atlas_agent.services.title import _clean, fallback_title
 from httpx import ASGITransport
 
 from tests.fake_uc import AS_USER
-from tests.fakes import bind_service_model, text_model
+from tests.fakes import bind_service_model, raising_model, text_model
 from tests.test_runs_api import wait_for_status
 
 
@@ -105,6 +105,34 @@ async def test_title_generated_only_once(client: httpx.AsyncClient) -> None:
     second = (await client.get(f"/v1/threads/{thread_id}")).json()["title"]
 
     assert first == second
+
+
+@pytest.mark.usefixtures("clean_db")
+async def test_failed_turn_leaves_a_placeholder_title() -> None:
+    """这一轮失败了、没生成标题：先放问题的开头，列表里不是一排「新对话」；仍是 pending，
+    下一轮成功时照常生成正式标题（产品走查 2026-12-17 #2）。"""
+    boom = type("Boom", (Exception,), {})("上游挂了")
+    boom.status_code = 500  # type: ignore[attr-defined]
+    models = [raising_model(boom)]
+
+    def build(*_a: object, **_k: object) -> object:
+        return models.pop(0) if models else text_model("生成的标题")
+
+    app = create_app()
+    app.state.executor = build_executor(get_sessionmaker(), get_settings(), model_builder=build)
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=AS_USER
+    ) as client:
+        await bind_service_model("title", "claude-haiku-4-5")
+        thread_id = await _thread(client)
+        await _run_once(client, thread_id)
+        failed = (await client.get(f"/v1/threads/{thread_id}")).json()
+        assert failed["title"] == fallback_title("介绍一下 Atlas 的分层设计")
+        assert failed["title_source"] == "pending"
+
+        await _run_once(client, thread_id)
+        after = (await client.get(f"/v1/threads/{thread_id}")).json()
+        assert (after["title"], after["title_source"]) == ("生成的标题", "generated")
 
 
 # ---------------------------------------------------------------- 纯函数

@@ -1,6 +1,6 @@
 """ClientTypePolicy：客户端类型 → 能建、取、删这一类 Key 的应用（按请求头 X-Caller-App 认）。
 
-现在只有 Agent → atlas（settings.client_types）。管理员可以在页面上为已登记类型的客户端补申请。
+现在只有 Agent → atlas（系统参数 client_key.types）。管理员可以在页面上为已登记类型的客户端补申请。
 """
 
 from __future__ import annotations

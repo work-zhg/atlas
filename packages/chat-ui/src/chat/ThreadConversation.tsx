@@ -12,7 +12,7 @@ import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { qk } from "../api/keys";
-import { selectableModels, useAgentModels } from "../api/models";
+import { resolveModel, selectableModels, useAgentModels } from "../api/models";
 import { useCancelRun, useSendMessage, type SubmitRun } from "../api/runs";
 import { flattenMessages, useMessages, useThread } from "../api/threads";
 import type { Message } from "../api/types";
@@ -65,6 +65,8 @@ export interface ThreadConversationProps {
   regenerate?: boolean;
   /** 输入框旁的模型选择器（可选的按智能体的 Key 列出；嵌入方没有 /v1/models 时不开） */
   modelPicker?: boolean;
+  /** 这一轮失败时提示下面的一句话（如 TeamFlow：模型由团队管理员配） */
+  failureHint?: ReactNode;
   /** 不要头部（嵌在别的面板里，如智能体编辑页的调试预览） */
   hideHeader?: boolean;
   /** 发消息之前先做的事（调试预览：先把还没存下的草稿存掉，这一轮才用得上最新的修改） */
@@ -73,7 +75,7 @@ export interface ThreadConversationProps {
   placeholder?: string;
   /** 不显示审批模式选择器（嵌入方的会话按智能体默认的模式跑，如 AI TeamFlow） */
   hideModePicker?: boolean;
-  /** 嵌入方自己画某些用户消息（如系统发的开工说明）。runId = 这条消息开的 run；返回 undefined = 照常画气泡 */
+  /** 嵌入方自己画某些用户消息。runId = 这条消息开的 run；返回 undefined = 照常画气泡，null = 不显示这条 */
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
 }
 
@@ -82,6 +84,9 @@ function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
   return `${text}\n\n附件：\n${paths.map((p) => `- ${p}`).join("\n")}`;
 }
+
+/** 失败后「重试」发的话：从断掉的地方接着做 */
+const RETRY_TEXT = "继续";
 
 export function ThreadConversation({
   threadId,
@@ -96,6 +101,7 @@ export function ThreadConversation({
   feedback = false,
   regenerate = false,
   modelPicker = false,
+  failureHint,
   hideHeader = false,
   beforeSend,
   placeholder = "继续对话…",
@@ -139,6 +145,10 @@ export function ThreadConversation({
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   useEffect(() => setPickedModel(null), [threadId, threadQ.data?.model]);
   const modelsQ = useAgentModels(threadQ.data?.agent_id, Boolean(modelChoice?.switchable));
+  const listedModels = selectableModels(modelsQ.data);
+  // 会话记住的（或智能体配置的）模型此刻用不了：换成第一个能用的，发出去时显式带上
+  const resolved = modelChoice?.switchable ? resolveModel(pickedModel, modelChoice.model, listedModels) : undefined;
+  const sendModel = pickedModel ?? (resolved?.replaced ? resolved.model : null);
 
   // 头部状态：审批优先（用户要动手），其次是挂起（在等子智能体），最后是运行中
   const liveTag = !running
@@ -172,10 +182,10 @@ export function ThreadConversation({
         idempotencyKey: newIdempotencyKey(),
         // 没动过选择器就不传：会话沿用记住的模式（没有就跟着智能体的默认走）
         approvalMode: pickedMode ?? undefined,
-        model: pickedModel ?? undefined,
+        model: sendModel ?? undefined,
       });
     },
-    [threadId, sendMessage, pickedMode, pickedModel, uploadFile, beforeSend],
+    [threadId, sendMessage, pickedMode, sendModel, uploadFile, beforeSend],
   );
 
   // 重新生成：把最后一个问题原样再发一次（新的一轮）
@@ -195,6 +205,11 @@ export function ThreadConversation({
     regenerate && lastQuestion && !running && !readOnly
       ? () => void handleSend(lastQuestion).catch(() => undefined)
       : undefined;
+  // 「改了再发」：把以前发的一条填回输入框，改完作为新的一轮发出
+  const [fill, setFill] = useState<{ text: string; seq: number }>();
+  const onReuse = !readOnly ? (text: string) => setFill({ text, seq: Date.now() }) : undefined;
+  // 失败后重试：让它从断掉的地方接着做（做过的工具调用、说过的话都已落库）
+  const onRetry = !running && !readOnly ? () => void handleSend(RETRY_TEXT).catch(() => undefined) : undefined;
 
   // 运行中不可切换：这一轮的模式在开始时就定了，改了也只作用于下一轮，置灰免得误会
   const modeSelector = approval && !hideModePicker && (
@@ -209,9 +224,10 @@ export function ThreadConversation({
   // 运行中同样不可切换：这一轮开始时就定了
   const modelSelector = modelChoice && (
     <ModelPicker
-      value={pickedModel ?? modelChoice.model}
+      value={resolved?.model ?? modelChoice.model}
       defaultModel={modelChoice.default_model}
-      models={selectableModels(modelsQ.data)}
+      models={listedModels}
+      replaced={resolved?.replaced}
       onChange={setPickedModel}
       disabled={running}
       locked={modelChoice.switchable ? undefined : "CLI 智能体不能在对话里换模型，请到智能体配置里修改"}
@@ -243,7 +259,7 @@ export function ThreadConversation({
                   <>
                     <span
                       className={styles.agentAvatar}
-                      style={{ background: avatarBackground(agent.agent_avatar_key), width: 16, height: 16, fontSize: 9, borderRadius: 5 }}
+                      style={{ background: avatarBackground(agent.agent_avatar_key, agent.agent_id), width: 16, height: 16, fontSize: 9, borderRadius: 5 }}
                       aria-hidden="true"
                     >
                       {avatarLetter(agent.agent_name)}
@@ -283,11 +299,15 @@ export function ThreadConversation({
         liveRunId={activeRunId}
         agentName={agent?.agent_name ?? "助手"}
         agentAvatarKey={agent?.agent_avatar_key ?? "general"}
+        agentId={agent?.agent_id}
         reconnecting={reconnecting}
         streamError={streamError}
         threadId={threadId}
         feedback={feedback}
         onRegenerate={onRegenerate}
+        onRetry={onRetry}
+        onReuse={onReuse}
+        failureHint={failureHint}
         renderUserMessage={renderUserMessage}
       />
 
@@ -322,6 +342,7 @@ export function ThreadConversation({
           placeholder={placeholder}
           acceptFiles={Boolean(uploadFile)}
           foot={hideHeader ? undefined : "内容由 AI 生成，请核实重要信息"}
+          fill={fill}
         />
       )}
     </section>

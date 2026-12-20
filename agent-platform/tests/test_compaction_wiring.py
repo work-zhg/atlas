@@ -20,6 +20,7 @@ from atlas_engine.contracts.spec import AgentSpec, CompactionSpec, LimitSpec, Mo
 from atlas_engine.kernel.context import SUMMARY_PREFIX, ContextMiddleware, estimate_tokens
 from atlas_engine.kernel.context._split import would_split_tool_pair
 from atlas_engine.kernel.context.compactor import facts_from
+from atlas_engine.runtime.summarize import Summarizer
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -31,7 +32,7 @@ from langchain_core.messages import (
 from tests.graphs import context_pipeline
 from tests.graphs import run_agent as run
 
-from .fakes import TurnModel
+from .fakes import TurnModel, text_model
 
 RUN_ID = UUID("88888888-8888-8888-8888-888888888888")
 
@@ -212,6 +213,38 @@ async def test_emits_context_compacted_event() -> None:
     assert data["tokens_after"] < data["tokens_before"], "压缩后 token 没有下降"
     assert data["degraded"] is False
     assert "摘要" in data["summary"]
+
+
+async def test_summary_model_output_is_not_streamed_as_the_answer() -> None:
+    """run 中途压缩时，摘要模型是在图里调的：它的草稿和摘要不能混进 messages 流、
+    被当成这一轮的回答（qwen4 验证 PPT 时会话 01a281f3 的第二轮）。"""
+    summary_model = text_model("<analysis>草稿：逐条整理</analysis><summary>早期对话摘要</summary>")
+    summarizer = Summarizer(lambda _spec: summary_model, model="m-summary")
+    events = [
+        e
+        async for e in run(
+            _spec(),
+            run_id=RUN_ID,
+            model=TurnModel(scripts=[[AIMessageChunk(content="好的。")]]),
+            input_content="继续",
+            history=build_history(30),
+            context=context_pipeline(
+                context_window=_TIGHT_WINDOW,
+                trigger_ratio=0.75,
+                keep_recent_turns=3,
+                summarizer=summarizer,
+            ),
+        )
+    ]
+    compacted = next(e for e in events if e.type is EventType.CONTEXT_COMPACTED)
+    assert compacted.data["summary"] == "早期对话摘要"
+    deltas = "".join(
+        str(e.data.get("text", "")) for e in events if e.type is EventType.MESSAGE_DELTA
+    )
+    assert deltas == "好的。"
+    assert events[-1].type is EventType.RUN_FINISHED and events[-1].data["text_len"] == len(
+        "好的。"
+    )
 
 
 async def test_compaction_does_not_replay_kept_tool_calls() -> None:

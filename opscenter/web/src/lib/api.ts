@@ -93,6 +93,23 @@ export function apiUrl(path: string, query?: Query): string {
   return `${API_BASE}/api${path}${s ? `?${s}` : ""}`;
 }
 
+/**
+ * 请求体校验没过（FastAPI 的 422：detail 是 [{loc, msg}]）：说清是哪个字段，
+ * 如「services[0].credential.type：Input should be 'none', 'apikey'…」。不然只剩「请求失败（422）」，
+ * 手写 JSON 的人不知道错在哪（Demo 式代码排查 2026-12-17 #15）。
+ */
+function validationText(detail: unknown): string {
+  if (!Array.isArray(detail)) return "";
+  return detail
+    .slice(0, 5)
+    .map((d: { loc?: (string | number)[]; msg?: string }) => {
+      const loc = (d.loc ?? []).filter((x) => x !== "body");
+      const where = loc.reduce<string>((acc, x) => (typeof x === "number" ? `${acc}[${x}]` : acc ? `${acc}.${x}` : String(x)), "");
+      return where ? `${where}：${d.msg ?? ""}` : (d.msg ?? "");
+    })
+    .join("；");
+}
+
 async function toError(res: Response): Promise<ApiError> {
   let p: Record<string, unknown> = {};
   try {
@@ -104,6 +121,7 @@ async function toError(res: Response): Promise<ApiError> {
   const message =
     (typeof p.message === "string" && p.message) ||
     (typeof p.detail === "string" && p.detail) ||
+    validationText(p.detail) ||
     err?.message ||
     `请求失败（${res.status}）`;
   const code = (typeof p.code === "string" && p.code) || err?.kind || `HTTP_${res.status}`;

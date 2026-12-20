@@ -16,7 +16,10 @@ import asyncio
 import time
 from dataclasses import dataclass
 
-from atlas_appconfig import AppConfig, ConfigKey
+from atlas_appconfig import AppConfig, ConfigKey, param_keys
+from atlas_netguard import LOCAL_NETWORKS
+
+from .settings import ReportSettings
 
 __all__ = ["CONFIG_KEYS", "ParamSource", "Params"]
 
@@ -47,20 +50,18 @@ SLOT_WAIT_S = ConfigKey(
 DENIED_NETWORKS = ConfigKey(
     "conn.denied_networks",
     list[str],
-    default=[
-        "127.0.0.0/8",
-        "::1/128",
-        "0.0.0.0/8",
-        "169.254.0.0/16",
-        "fe80::/10",
-        "10.42.0.0/16",
-        "10.43.0.0/16",
-        "10.96.0.0/12",
-        "10.244.0.0/16",
-    ],
+    default=list(LOCAL_NETWORKS),
     description=(
-        "分析库地址不能落在这些网段"
-        "（平台自己的网络：集群 Pod / Service、节点、本机、云平台内部地址）"
+        "分析库地址还不能落在这些网段（默认是本机、链路本地）。集群 Pod / Service 网段和节点地址"
+        "由部署注入、一律拒绝，不用写在这里；同一 VPC 里的其他平台主机、宿主机的网桥这类加在这里"
+    ),
+)
+ALLOWED_NETWORKS = ConfigKey(
+    "conn.allowed_networks",
+    list[str],
+    default=[],
+    description=(
+        "例外：落在拒绝的网段里、但可以作为分析库的地址（如集群里专门放的演示库，写到 /32）"
     ),
 )
 SCHEMA_DUE_MINUTES = ConfigKey(
@@ -70,16 +71,20 @@ SCHEMA_DUE_MINUTES = ConfigKey(
     description="每个数据集多久和分析库核对一次表结构（分钟）",
 )
 
-#: 本服务在应用配置库里登记的全部 key（系统参数，只有运营中心能改）
-CONFIG_KEYS = [
+#: ParamSource 按请求读的
+_SOURCE_KEYS = [
     ROW_LIMIT,
     DEFAULT_TIMEOUT_S,
     DEFAULT_CONCURRENCY,
     CACHE_TTL_S,
     SLOT_WAIT_S,
     DENIED_NETWORKS,
+    ALLOWED_NETWORKS,
     SCHEMA_DUE_MINUTES,
 ]
+#: 本服务在应用配置库里登记的全部 key（系统参数，只有运营中心能改）：
+#: 加上 settings.py 的 param 字段（LiveParams 刷新）
+CONFIG_KEYS = [*_SOURCE_KEYS, *param_keys(ReportSettings)]
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,7 @@ class Params:
     cache_ttl_s: int = 300
     slot_wait_s: int = 3
     denied_networks: tuple[str, ...] = tuple(DENIED_NETWORKS.default)
+    allowed_networks: tuple[str, ...] = ()
     schema_due_minutes: int = 60
 
 
@@ -123,8 +129,8 @@ class ParamSource:
 
     @staticmethod
     async def _read(config: AppConfig) -> Params:
-        values = await config.get_many(*CONFIG_KEYS)
-        row, timeout, conc, ttl, wait, denied, due = values
+        values = await config.get_many(*_SOURCE_KEYS)
+        row, timeout, conc, ttl, wait, denied, allowed, due = values
         return Params(
             row_limit=max(1, int(row)),
             default_timeout_s=max(1, int(timeout)),
@@ -132,5 +138,6 @@ class ParamSource:
             cache_ttl_s=max(0, int(ttl)),
             slot_wait_s=max(0, int(wait)),
             denied_networks=tuple(str(n) for n in denied),
+            allowed_networks=tuple(str(n) for n in allowed),
             schema_due_minutes=max(1, int(due)),
         )

@@ -7,16 +7,16 @@
  *   之后由接入人的身份给流程里的人授使用权。技能、知识库、模型在 Agent 平台里配。
  * ★ 团队权限存在用户中心的团队数据权限里：读写 = 发起、执行、评审；只读 = 只能看；团队管理员 = Owner。
  */
-import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Modal, Popconfirm, Select, Spin, Table, Tag } from "antd";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { App, Button, Dropdown, Input, Modal, Popconfirm, Select, Spin, Table, Tag } from "antd";
 import { useState } from "react";
 
 import { AgentChip, Avatar, Empty, Icon, LoadError, Loading, Page, PageHead } from "@/components/ui";
 import { api, ATLAS_UI_BASE, errorText } from "@/lib/api";
-import { LEVEL } from "@/lib/format";
+import { LEVEL, levelOptions } from "@/lib/format";
 import { useAgentCandidates, useAgentCard, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Level, Team, TeamAgent, TeamGrant } from "@/lib/types";
+import type { AgentCard, Level, Team, TeamAgent, TeamGrant } from "@/lib/types";
 
 export default function TeamPage() {
   const { team, loading } = useCurrentTeam();
@@ -53,6 +53,7 @@ export default function TeamPage() {
         </div>
       )}
       <h2 style={{ marginBottom: 10 }}>数字员工</h2>
+      {adm && agents.data && <FormToolsHint team={team} agents={agents.data} />}
       {agents.error ? (
         <LoadError error={agents.error} />
       ) : agents.data && !agents.data.length ? (
@@ -79,9 +80,6 @@ export default function TeamPage() {
         ) : (
           <Members team={team} grants={members.data.grants} people={members.data.members} admin={adm} />
         )}
-        <div className="xs faint" style={{ marginTop: 8 }}>
-          读写：发起流程、在项目里担任角色 · 只读：只能看 · 团队管理员：另外能配置团队、流程模板、项目
-        </div>
       </div>
       {adding === "member" && <AddMembers team={team} onClose={() => setAdding(null)} />}
       {adding === "agent" && <AddAgent team={team} onClose={() => setAdding(null)} />}
@@ -89,18 +87,50 @@ export default function TeamPage() {
   );
 }
 
+/**
+ * 还不能填流程信息的数字员工：只给团队管理员看，汇总成一条，说清怎么配
+ * （每张卡片上挂橙字像出了故障，而且只和带表单的流程模板有关 —— TeamFlow 走查 2026-12-16 #8）。
+ */
+function FormToolsHint({ team, agents }: { team: Team; agents: TeamAgent[] }) {
+  const cards = useQueries({
+    queries: agents.map((a) => ({
+      queryKey: ["team", team.id, "agents", a.id],
+      queryFn: () => api.get<TeamAgent & { card: AgentCard | null }>(`/teams/${team.id}/agents/${a.id}`),
+      staleTime: 60_000,
+    })),
+  });
+  const missing = cards.flatMap((c) => (c.data?.card && c.data.card.has_form_tools === false ? [c.data.name] : []));
+  if (!missing.length) return null;
+  return (
+    <div className="banner warn" style={{ marginBottom: 14 }}>
+      <Icon name="alert" size={15} />
+      <div>
+        {missing.join("、")} 还不能读、改流程信息：用到带表单的流程模板时，在 Atlas 里给它挂上 MCP 服务 teamflow
+      </div>
+    </div>
+  );
+}
+
 function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent; admin: boolean }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const card = useAgentCard(team.id, a.id);
-  const remove = async () => {
-    try {
-      await api.del(`/teams/${team.id}/agents/${a.id}`);
-      await qc.invalidateQueries({ queryKey: ["team", team.id, "agents"] });
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  const remove = () =>
+    modal.confirm({
+      title: `从团队移除「${a.name}」？`,
+      content: "项目配置里用它的角色要换一个",
+      okText: "移除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await api.del(`/teams/${team.id}/agents/${a.id}`);
+          await qc.invalidateQueries({ queryKey: ["team", team.id, "agents"] });
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
   return (
     <div className="tcard" style={{ cursor: "default" }}>
       <div className="row">
@@ -109,6 +139,24 @@ function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent
           <b>{a.name}</b>
         </div>
         {!a.available ? <Tag color="red">不可用</Tag> : a.stats.working ? <Tag color="blue">干活中 {a.stats.working}</Tag> : <Tag>空闲</Tag>}
+        {admin && (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                { key: "edit", icon: <Icon name="pencil" size={14} />, label: "去 Atlas 编辑" },
+                { type: "divider" },
+                { key: "remove", icon: <Icon name="trash" size={14} />, label: "从团队移除", danger: true },
+              ],
+              onClick: ({ key }) => {
+                if (key === "edit") window.open(`${ATLAS_UI_BASE}/agents/${a.atlas_agent_id}`, "_blank", "noreferrer");
+                if (key === "remove") remove();
+              },
+            }}
+          >
+            <Button size="small" type="text" aria-label="更多" icon={<Icon name="more" size={15} />} />
+          </Dropdown>
+        )}
       </div>
       {!!card.data?.card?.skills.length && (
         <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: "wrap" }}>
@@ -121,32 +169,6 @@ function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent
         </div>
       )}
       {a.description && <div className="xs muted" style={{ marginTop: 8 }}>{a.description}</div>}
-      {card.data?.card && card.data.card.has_form_tools === false && (
-        <div className="xs warn-text" style={{ marginTop: 8 }} title="在 Atlas 里给它挂上 MCP 服务 teamflow，它才能读、改流程信息">
-          不能填流程信息
-        </div>
-      )}
-      <div className="row xs muted" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--tf-line-soft)", whiteSpace: "nowrap" }}>
-        <span>
-          完成 <b style={{ color: "var(--fg)" }}>{a.stats.passed}</b> 步
-        </span>
-        {a.stats.avg_rounds != null && (
-          <span>
-            平均 <b style={{ color: "var(--fg)" }}>{a.stats.avg_rounds.toFixed(1)}</b> 轮
-          </span>
-        )}
-        <span className="sp" />
-        {admin && (
-          <>
-            <a href={`${ATLAS_UI_BASE}/agents/${a.atlas_agent_id}`} target="_blank" rel="noreferrer">
-              去 Atlas 编辑
-            </a>
-            <Popconfirm title={`从团队移除「${a.name}」？`} description="项目配置里用它的角色要换一个" onConfirm={() => void remove()}>
-              <a style={{ color: "var(--danger)" }}>移除</a>
-            </Popconfirm>
-          </>
-        )}
-      </div>
     </div>
   );
 }
@@ -213,7 +235,14 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
               style={{ width: 150 }}
               value={g.permission}
               onChange={(v: Level) => void setLevel(g, v)}
-              options={(["OWNER", "WRITE", "READ"] as Level[]).map((l) => ({ value: l, label: LEVEL[l].label }))}
+              options={levelOptions(["OWNER", "WRITE", "READ"])}
+              optionRender={(o) => (
+                <div>
+                  <div>{o.data.label}</div>
+                  <div className="xs faint">{o.data.desc}</div>
+                </div>
+              )}
+              popupMatchSelectWidth={false}
             />
           ),
         },

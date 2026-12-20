@@ -292,12 +292,38 @@
 }
 
 .histMore {
-  opacity: 0;
+  display: none !important;
 }
 
 .histItem:hover .histMore,
 .histItem[aria-current="page"] .histMore {
-  opacity: 1;
+  display: inline-grid !important;
+}
+
+/* 智能体头像：一眼分清是和谁聊的 */
+.histAvatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* 最后聊的时间；悬停时让位给「更多」按钮 */
+.histTime {
+  flex: none;
+  font-size: 11px;
+  color: var(--fg-4);
+  padding-right: 4px;
+}
+
+.histItem:hover .histTime,
+.histItem[aria-current="page"] .histTime {
+  display: none;
 }
 
 .histTag {

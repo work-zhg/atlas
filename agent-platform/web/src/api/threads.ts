@@ -19,12 +19,20 @@ import type {
 } from "./types";
 
 /** 会话列表 —— keyset 游标分页（文档 §11，不用 OFFSET）。 */
-export function useThreads(status?: string) {
+export interface ThreadFilter {
+  /** 按标题、智能体名、对话内容找（后端查，不受已加载条数限制） */
+  q?: string;
+  /** direct = 自己发起的；app = 业务应用（如 TeamFlow）建的；不传 = 全部 */
+  origin?: "direct" | "app";
+}
+
+export function useThreads(status?: string, filter: ThreadFilter = {}) {
+  const { q, origin } = filter;
   return useInfiniteQuery({
-    queryKey: qk.threads.list(status),
+    queryKey: [...qk.threads.list(status), { q, origin }],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      http.get<Page<Thread>>("/v1/threads", { status, cursor: pageParam, limit: 30 }),
+      http.get<Page<Thread>>("/v1/threads", { status, q: q || undefined, origin, cursor: pageParam, limit: 30 }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // 列表上有「运行中 / 待审批」的会话时定时刷新徽标；全部安静时不轮询
     refetchInterval: (query) =>

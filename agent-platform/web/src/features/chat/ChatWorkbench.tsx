@@ -63,7 +63,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
     enabled: Boolean(device),
     refetchInterval: 15_000,
   });
-  const workspaceCount = useFileCount(threadId, live.running && !device);
+  const workspaceCount = useFileCount(threadId, live.running && !device, thread?.created_at);
   // 本机会话的文件数 = 还没提交的改动数
   const changesQ = useDeviceChanges(threadId, device?.status === "online", live.running);
   const fileCount = device ? (changesQ.data?.entries.length ?? 0) : workspaceCount;
@@ -177,6 +177,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         <FilesDrawer
           threadId={threadId}
           workspaceDir={thread?.workspace_dir}
+          since={thread?.created_at}
           running={live.running}
           writtenCount={live.filesWritten}
           open={filesOpen}

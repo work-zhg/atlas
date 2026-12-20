@@ -10,6 +10,10 @@
 #   连那个实例；实例之间不转发。所以 POD_IP 要注入，Pod 之间要能直连。
 # ★ 和 atlas-server 分开部署：server 发版频繁，设备的长连接不跟着断。
 # ★ 内部令牌在 Secret atlas-devicegw（apply.sh 建）：atlas-server 连会话流时带上，内网也校验一道。
+# ★ 库是宿主 Postgres 上的独立 database atlas_devicegw（docker compose 的 devicegw-init-db；服务器部署由
+#   deploy/server/deploy.sh 建），只放系统参数。Agent 服务的地址、对外地址、连接器最低版本这些是系统参数：
+#   初始值在 deploy/local/params/devicegw.json（apply.sh 建 ConfigMap atlas-params-devicegw，initContainer
+#   params 只写库里还没设过的），以后在运营中心「系统参数」改（运营密钥在 Secret atlas-ops-keys 的 devicegw 项）。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,6 +29,23 @@ spec:
     spec:
       # 连接器断开后会自己重连：停机不用等长连接结束
       terminationGracePeriodSeconds: 10
+      initContainers:
+        # 先建 / 升级应用配置的表，再写系统参数的初始值
+        - name: migrate
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_devicegw", "migrate"]
+          env: &devicegw-db
+            - {name: ATLAS_DEVICEGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_devicegw"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_devicegw", "params", "seed", "/etc/atlas/params.json"]
+          env: *devicegw-db
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-devicegw}
       containers:
         - name: devicegw
           image: atlas-app:dev
@@ -32,12 +53,13 @@ spec:
           command: ["python", "-m", "atlas_devicegw", "serve"]
           ports: [{containerPort: 8095, name: http}]
           env:
+            - {name: ATLAS_DEVICEGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_devicegw"}
             - {name: ATLAS_DEVICEGW_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            - {name: ATLAS_DEVICEGW_AGENT_URL, value: "http://atlas-server.atlas-system.svc.cluster.local:8000"}
-            # 设备看到的地址：能力代理 = 它 + /u/{上游编号}
-            - {name: ATLAS_DEVICEGW_PUBLIC_URL, value: "__PUBLIC_ORIGIN__/device"}
             - name: ATLAS_DEVICEGW_INTERNAL_TOKEN
               valueFrom: {secretKeyRef: {name: atlas-devicegw, key: internal_token}}
+            # 运营接口（/ops/v1）的签名密钥：运营中心（48-opscenter.yaml）改系统参数时核对（apply.sh 建 atlas-ops-keys）
+            - name: ATLAS_DEVICEGW_OPS_API_KEY
+              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: devicegw}}
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
           readinessProbe:

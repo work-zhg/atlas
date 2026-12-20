@@ -56,8 +56,6 @@ def _test_env() -> Iterator[None]:
     overrides = {
         "ATLAS_KB_DATABASE_URL": TEST_URL,
         "ATLAS_KB_REDIS_URL": TEST_REDIS,
-        # 入库巡检不在后台跑：用例显式调 recover_stalled
-        "ATLAS_KB_INGEST_SWEEP_INTERVAL_S": "0",
         "ATLAS_KB_OPS_API_KEY": OPS_KEY,
         # 测试库里有多租户之前留下的行时，迁移 k0009 把它们归到测试租户
         "TENANT_BACKFILL_UUID": TEST_TENANT,
@@ -65,6 +63,8 @@ def _test_env() -> Iterator[None]:
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
     get_settings.cache_clear()
+    # 入库巡检不在后台跑：用例显式调 recover_stalled（系统参数不读环境变量，直接改设置）
+    get_settings().ingest_sweep_interval_s = 0
 
     async def _ensure() -> None:
         engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")

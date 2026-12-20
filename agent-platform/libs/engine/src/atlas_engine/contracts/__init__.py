@@ -36,6 +36,7 @@ slice_read_response）也在列：它们是读窗口分页语义的参考实现�
 
 from .approval import ApprovalGate, ApprovalState, Decision
 from .errors import (
+    MODEL_BUSY,
     MODEL_QUOTA,
     REFUSAL_STOP_REASONS,
     SYSTEM_BUSY,
@@ -44,6 +45,7 @@ from .errors import (
     InvalidSpec,
     LimitExceeded,
     ModelEmptyResponse,
+    ModelOutputTruncated,
     ModelRateLimited,
     ModelRefused,
     ModelUnavailable,
@@ -91,6 +93,7 @@ __all__ = [
     "APPROVAL_MODES",
     "DEFAULT_WORKDIR",
     "EDIT_MAX_BYTES",
+    "MODEL_BUSY",
     "MODEL_QUOTA",
     "REFUSAL_STOP_REASONS",
     "SEARCH_MAX_KEYS",
@@ -113,6 +116,7 @@ __all__ = [
     "InvalidSpec",
     "LimitExceeded",
     "ModelEmptyResponse",
+    "ModelOutputTruncated",
     "ModelRateLimited",
     "ModelRefused",
     "ModelUnavailable",

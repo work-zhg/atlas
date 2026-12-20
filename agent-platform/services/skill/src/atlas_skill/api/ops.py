@@ -41,6 +41,7 @@ from ..db.models import Base, Skill, SkillAudit, SkillVersion
 from ..db.session import get_sessionmaker
 from ..errors import Invalid
 from ..market.service import MarketService
+from ..params import skill_config
 from ..schemas import MarketSkillOut, MarketVersionOut
 from ..settings import SkillSettings, get_settings
 from ..store.layout import DRAFTS_PREFIX, PUBLISHED_PREFIX
@@ -171,5 +172,5 @@ def mount_ops(app: FastAPI) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
-    OpsRoutes.mount(app, guard, SkillTenantLifecycle(app))
+    OpsRoutes.mount(app, guard, SkillTenantLifecycle(app), config=skill_config())
     app.include_router(router)

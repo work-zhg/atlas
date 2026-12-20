@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Dataset
+from ..db.models import Dataset, IndexingStatus
 from ..db.models import Document as DocRow
 
 __all__ = ["dataset_cards"]
@@ -25,7 +25,7 @@ async def dataset_cards(session: AsyncSession, datasets: Sequence[Dataset]) -> l
             select(DocRow.dataset_uuid, func.count(), func.max(DocRow.completed_at))
             .where(
                 DocRow.dataset_uuid.in_([d.uuid for d in datasets]),
-                DocRow.indexing_status == "completed",
+                DocRow.indexing_status == IndexingStatus.COMPLETED,
                 DocRow.enabled.is_(True),
                 DocRow.archived.is_(False),
                 DocRow.is_current.is_(True),

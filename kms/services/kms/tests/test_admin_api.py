@@ -319,16 +319,62 @@ async def test_client_library_against_real_api(env: Env) -> None:
 
 
 async def test_migration_matches_models() -> None:
-    """迁移建出来的表和表定义一致（autogenerate 比不出差异）。"""
+    """迁移建出来的表和表定义一致（autogenerate 比不出差异）。
+
+    只比本服务的表：同一个库里还有嵌入的应用配置（系统参数）的表，归 atlas_appconfig 自己的迁移。
+    """
     from alembic.autogenerate import compare_metadata
     from alembic.migration import MigrationContext
     from atlas_kms.db.models import Base
     from atlas_kms.db.session import get_engine
 
+    own = set(Base.metadata.tables)
+
+    def _include(name, type_, _parent):  # type: ignore[no-untyped-def]
+        return type_ != "table" or name in own
+
     def _diff(conn):  # type: ignore[no-untyped-def]
-        ctx = MigrationContext.configure(conn, opts={"compare_type": True})
+        ctx = MigrationContext.configure(
+            conn, opts={"compare_type": True, "include_name": _include}
+        )
         return compare_metadata(ctx, Base.metadata)
 
     async with get_engine().connect() as conn:
         diff = await conn.run_sync(_diff)
     assert diff == []
+
+
+async def test_system_params_owner_only(env: Env) -> None:
+    """系统参数（轮换周期……）：「全部密钥」只读能看，Owner 能改；改了下一轮检查就按新的。"""
+    from atlas_appconfig import LiveParams
+    from atlas_kms.params import kms_config
+    from atlas_kms.settings import get_settings
+
+    config = kms_config()
+    await config.register()
+    r = await env.http.get("/v1/configs", headers=env.as_(env.reader))
+    assert r.status_code == 200, r.text
+    entry = {c["key"]: c for c in r.json()}["key.rotation_days"]
+    assert entry["default"] == 365
+    body = {"value": 90, "expected_version": entry["version"]}
+    url = "/v1/configs/key.rotation_days"
+    r = await env.http.put(url, json=body, headers=env.as_(env.writer))
+    assert r.status_code == 403 and r.json()["code"] == "KEY_LEVEL_FORBIDDEN"
+    r = await env.http.put(url, json=body, headers=env.as_(env.owner))
+    assert r.status_code == 200, r.text
+
+    live = LiveParams(get_settings(), config, poll_s=0)
+    await live.start()
+    try:
+        assert env.app.state.kms.policy.period.days == 90
+        me = (await env.http.get("/v1/me", headers=env.as_(env.reader))).json()
+        assert me["rotation_days"] == 90
+    finally:
+        version = (await env.http.get(url, headers=env.as_(env.owner))).json()["version"]
+        r = await env.http.put(
+            url, json={"value": None, "expected_version": version}, headers=env.as_(env.owner)
+        )
+        assert r.status_code == 200, r.text
+        await live.refresh()
+        await live.stop()
+    assert get_settings().rotation_days == 365

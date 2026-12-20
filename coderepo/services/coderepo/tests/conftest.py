@@ -36,8 +36,6 @@ def _database() -> Iterator[None]:
     overrides = {
         "ATLAS_CODEREPO_DATABASE_URL": TEST_URL,
         "ATLAS_CODEREPO_OPS_API_KEY": OPS_KEY,
-        "ATLAS_CODEREPO_UC_BASE_URL": "http://uc",
-        "ATLAS_CODEREPO_KMS_URL": "http://kms.invalid",
         "ATLAS_CODEREPO_CORS_ORIGINS": "[]",
     }
     saved = {k: os.environ.get(k) for k in overrides}
@@ -57,6 +55,9 @@ def _database() -> Iterator[None]:
     from atlas_coderepo.settings import get_settings
 
     get_settings.cache_clear()
+    # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
+    get_settings().uc_base_url = "http://uc"
+    get_settings().kms_url = "http://kms.invalid"
     migrate()
     try:
         yield

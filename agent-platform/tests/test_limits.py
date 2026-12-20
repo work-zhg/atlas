@@ -17,6 +17,7 @@ from atlas_engine.contracts import (
     EngineError,
     LimitExceeded,
     ModelEmptyResponse,
+    ModelOutputTruncated,
     ModelRateLimited,
     ModelRefused,
     ModelUnavailable,
@@ -447,6 +448,28 @@ async def test_a_turn_with_no_output_is_a_failure_not_a_success() -> None:
     assert events[-1].data["error_kind"] == ModelEmptyResponse.kind
     assert events[-1].data["retryable"] is True
     assert "换一个模型" in events[-1].data["message"]
+
+
+async def test_final_reply_cut_at_output_limit_is_a_failure() -> None:
+    """调过工具，最后一次回复写到输出上限被截断（qwen4 思考到 8K 上限，正文为空）：没写完，
+    不能记成功。没登记输出上限，上下文中间件不会调高重试，直接走到收尾。"""
+    model = TurnModel(
+        scripts=[
+            [tool_call_chunk("write_todos", '{"todos": [{"content": "a"}]}', "c1")],
+            [AIMessageChunk(content="", response_metadata={"stop_reason": "max_tokens"})],
+        ]
+    )
+    spec = AgentSpec(
+        slug="t",
+        name="t",
+        system_prompt="",
+        model=ModelSpec(model="m"),
+        tool_names=("write_todos",),
+    )
+    events = [e async for e in run(spec, run_id=RUN_ID, model=model, input_content="x")]
+    assert events[-1].type is EventType.RUN_FAILED
+    assert events[-1].data["error_kind"] == ModelOutputTruncated.kind
+    assert events[-1].data["retryable"] is False
 
 
 async def test_tools_without_a_closing_sentence_still_succeed() -> None:

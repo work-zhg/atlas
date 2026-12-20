@@ -51,11 +51,9 @@ USER = uuid7()
 CLI = CliSpec(
     cli_type="claude-code", adapter="node /opt/acp/index.js", image="atlas-cli-bridge:0.4.0"
 )
-SETTINGS = {
-    "cli_model_base_url": "https://llm.example/anthropic",
-    "cli_model_name": "m-1",
-    "cli_ready_timeout_s": 5.0,
-}
+SETTINGS = {"cli_ready_timeout_s": 5.0}
+#: 会话 Pod 里的 CLI 一律用平台模型（经模型网关，智能体的 Key）
+MODEL = CliModel("https://llm.example/anthropic", "sk-model", "m-1", "m-1", {})
 
 
 @pytest.fixture
@@ -173,7 +171,7 @@ def test_the_proxy_is_on_unless_the_pod_has_a_browser() -> None:
 
 def test_bridge_env_is_what_the_bridge_expects() -> None:
     """拉起命令的 env 必须能被 BridgeConfig 解析 —— 两边各写各的，漂移就是 bridge 起不来。"""
-    req = _req()
+    req = _req(model=MODEL)
     _, env = _bridge(req, slot=2)
     cfg = BridgeConfig.from_env(env)
     assert cfg.session_id == str(req.thread_uuid)
@@ -244,8 +242,6 @@ def test_the_script_writes_the_token_file_and_hides_the_token(
     """真跑拉起脚本：PATH 里放一个假 python，它把自己看到的东西打印出来。"""
     monkeypatch.setattr(pod_mod, "BRIDGE_DIR", str(tmp_path / "bridge"))
     monkeypatch.setattr(pod_mod, "LOCAL_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(pod_mod, "MODEL_KEY_FILE", str(tmp_path / "model_api_key"))
-    (tmp_path / "model_api_key").write_text("sk-model\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_python = bin_dir / "python"
@@ -254,7 +250,7 @@ def test_the_script_writes_the_token_file_and_hides_the_token(
         'echo "model=$ANTHROPIC_AUTH_TOKEN"\ncat "$ATLAS_BRIDGE_TOKEN_FILE"\n'
     )
     fake_python.chmod(0o755)
-    req = _req()
+    req = _req(model=MODEL)
     script, env = _bridge(req)
     env |= {
         "PATH": f"{bin_dir}:/usr/bin:/bin",

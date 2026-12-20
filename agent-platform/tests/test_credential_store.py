@@ -46,6 +46,22 @@ from tests.opensandbox_fake import FakeOpenSandbox
 from tests.sandbox_env import component, new_workspace
 
 HOST = "git.corp.example"
+
+
+def B(name: str) -> dict[str, str]:
+    """常见站点。"""
+    return {"source": "builtin", "ref": name}
+
+
+def H(text: str) -> dict[str, str]:
+    """用户填的其他地址。"""
+    return {"source": "custom", "ref": text}
+
+
+def _refs(sites: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [{"source": s["source"], "ref": s["ref"]} for s in sites]
+
+
 SPEC = {"system_prompt": "p", "model": {"model": "claude-opus-5"}, "tool_names": []}
 
 
@@ -118,19 +134,19 @@ async def test_my_credentials_lifecycle(
     async with _client(app, li) as c, _client(app, zhou) as other:
         # SSH：粘贴的私钥，用于 GitHub（内置，不连）和公司 GitLab（第一次用，连过去记住）
         pem = _pem()
-        r = await _add(c, kind="ssh", private_key=pem, sites=["github", f"h:{HOST}"])
+        r = await _add(c, kind="ssh", private_key=pem, sites=[B("github"), H(HOST)])
         assert r.status_code == 201, r.text
         ssh = r.json()
         # 私钥里没有备注（cryptography 生成的不写）：名称按类型给
         assert ssh["name"] == "ED25519 密钥" and ssh["source"] == "import"
-        assert [s["id"] for s in ssh["sites"]] == ["github", f"h:{HOST}"]
+        assert _refs(ssh["sites"]) == [B("github"), H(HOST)]
         assert scanner.calls == [(HOST, False)], "内置站点不连；用户填的地址只连公网"
         assert "PRIVATE KEY" not in r.text and "kms:" not in r.text, "接口里没有原文、密文"
         # 同一个网站再加一把：占槽冲突，说出被谁占了
-        dup = await _add(c, kind="ssh", generate=True, sites=["github"])
+        dup = await _add(c, kind="ssh", generate=True, sites=[B("github")])
         assert dup.status_code == 409 and "ED25519 密钥" in dup.json()["error"]["message"]
         # 平台生成：公钥备注「Atlas · 名字」，可以更换
-        gen = (await _add(c, kind="ssh", generate=True, sites=["gitlab"], name="专用")).json()
+        gen = (await _add(c, kind="ssh", generate=True, sites=[B("gitlab")], name="专用")).json()
         assert gen["public_key"].endswith("Atlas · LI") and gen["source"] == "generate"
         rotated = (await c.post(f"/v1/credentials/{gen['id']}/rotate")).json()
         assert rotated["version"] == 2 and rotated["fingerprint"] != gen["fingerprint"]
@@ -138,14 +154,14 @@ async def test_my_credentials_lifecycle(
 
         # 令牌、账号密码、环境变量、文件
         tok = await _add(
-            c, kind="token", name="GitHub 令牌", sites=["github"], secret="ghp_0123456789abcd"
+            c, kind="token", name="GitHub 令牌", sites=[B("github")], secret="ghp_0123456789abcd"
         )
         assert tok.status_code == 201 and tok.json()["tail"] == "abcd"
         pw = await _add(
             c,
             kind="password",
             name="Nexus",
-            sites=["h:nexus.corp.example"],
+            sites=[H("nexus.corp.example")],
             username="li",
             secret="p@ss",
         )
@@ -166,8 +182,8 @@ async def test_my_credentials_lifecycle(
         assert listed["shared"] == []
 
         # 修改：改名、改网站（重算槽）；原文不填 = 不改
-        r = await c.patch(f"/v1/credentials/{tok.json()['id']}", json={"sites": ["gitlab"]})
-        assert r.status_code == 200 and [s["id"] for s in r.json()["sites"]] == ["gitlab"]
+        r = await c.patch(f"/v1/credentials/{tok.json()['id']}", json={"sites": [B("gitlab")]})
+        assert r.status_code == 200 and _refs(r.json()["sites"]) == [B("gitlab")]
         assert r.json()["tail"] == "abcd" and r.json()["version"] == 1
         r = await c.patch(f"/v1/credentials/{env['id']}", json={"secret": "新名字"})
         assert r.json()["value"] == "新名字"
@@ -263,7 +279,7 @@ async def test_digital_employee_credentials_belong_to_the_agent_owner(
         owner = f"agent:{agent}"
 
         r = await _add(
-            c, owner, kind="token", name="Sentry", sites=["h:sentry.x.example"], secret="s1"
+            c, owner, kind="token", name="Sentry", sites=[H("sentry.x.example")], secret="s1"
         )
         assert r.status_code == 201, r.text
         # 能用、能改（WRITE）都不够：数字员工的凭据只有所有者能管
@@ -314,18 +330,18 @@ async def test_ssh_hosts_are_remembered_rechecked_and_confirmed(
     li = fake_user_center.add("li", ["chat:use"])
     async with _client(app, li) as c:
         # 连不上：拒绝添加，告诉用户检查地址
-        r = await _add(c, kind="ssh", generate=True, sites=["h:nowhere.example"])
+        r = await _add(c, kind="ssh", generate=True, sites=[H("nowhere.example")])
         assert r.status_code == 400 and r.json()["error"]["kind"] == "ssh_host_unreachable"
         # 同一台主机的另一个端口是另一台：各记各的
         scanner.hosts[f"[{HOST}]:2222"] = [_host_line(f"[{HOST}]:2222")]
-        r = await _add(c, kind="ssh", generate=True, sites=[f"h:{HOST}:2222"], name="a")
+        r = await _add(c, kind="ssh", generate=True, sites=[H(f"{HOST}:2222")], name="a")
         assert r.status_code == 201, r.text
-        key = (await _add(c, kind="ssh", generate=True, sites=[f"h:{HOST}"], name="b")).json()
+        key = (await _add(c, kind="ssh", generate=True, sites=[H(HOST)], name="b")).json()
         site = key["sites"][0]
         assert site["changed"] is False and len(site["fingerprints"]) == 1
         # 用过的其他地址出现在可选网站里
-        sites = [s["id"] for s in (await c.get("/v1/credential-sites")).json()["data"]]
-        assert sites[:3] == ["github", "gitlab", "gitee"] and f"h:{HOST}" in sites
+        sites = _refs((await c.get("/v1/credential-sites")).json()["data"])
+        assert sites[:3] == [B("github"), B("gitlab"), B("gitee")] and H(HOST) in sites
 
         # 服务器重装了（或者被冒充）：每天复查发现不一样，暂停、等人确认，不自动换
         scanner.hosts[HOST] = [_host_line()]
@@ -375,14 +391,16 @@ async def test_for_turn_merges_own_and_shared_and_records_usage(
     li = fake_user_center.add("li", ["chat:use", "agent:create"])
     async with _client(app, admin) as a, _client(app, li) as c:
         await _add(a, "shared", kind="env", name="GIT_AUTHOR_EMAIL", secret="ci@corp")
-        await _add(a, "shared", kind="token", name="Nexus", sites=["h:nexus.corp"], secret="nx-tok")
+        await _add(
+            a, "shared", kind="token", name="Nexus", sites=[H("nexus.corp")], secret="nx-tok"
+        )
         await _add(c, kind="env", name="GIT_AUTHOR_EMAIL", secret="li@corp")
         await _add(c, kind="env", name="SENTRY_AUTH_TOKEN", secret="sntrys_0123456789")
         await _add(
             c, kind="file", name="~/.npmrc", secret="//npm.corp/:_authToken=npm_secret_0123\n"
         )
-        key = (await _add(c, kind="ssh", generate=True, sites=["github", f"h:{HOST}"])).json()
-        await _add(c, kind="token", name="GH", sites=["github"], secret="ghp_tok")
+        key = (await _add(c, kind="ssh", generate=True, sites=[B("github"), H(HOST)])).json()
+        await _add(c, kind="token", name="GH", sites=[B("github")], secret="ghp_tok")
         thread = await _thread(c)
 
         delivery = CredentialDelivery(get_sessionmaker())
@@ -460,8 +478,8 @@ async def test_shell_sandbox_writes_credentials_before_the_first_command(
     async with _client(app, li) as c:
         await _add(c, kind="env", name="GIT_AUTHOR_NAME", secret="李四")
         await _add(c, kind="file", name="~/.npmrc", secret="registry=https://npm.corp/\n")
-        await _add(c, kind="ssh", generate=True, sites=["github"])
-        await _add(c, kind="token", name="GH", sites=["github"], secret="ghp_tok")
+        await _add(c, kind="ssh", generate=True, sites=[B("github")])
+        await _add(c, kind="token", name="GH", sites=[B("github")], secret="ghp_tok")
         thread = await _thread(c)
     turn = await CredentialDelivery(get_sessionmaker()).for_turn(thread)
 

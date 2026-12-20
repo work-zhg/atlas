@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import MappingProxyType
 
-from .values import CodeHost, HostKeys, Site, SiteSource, SshEndpoint
+from .values import CodeHost, HostKeys, Site, SiteRef, SiteSource, SshEndpoint
 
 __all__ = ["BUILTIN_SITES", "builtin_host_keys"]
 
@@ -19,30 +19,28 @@ _GITHUB = SshEndpoint("github.com")
 _GITLAB = SshEndpoint("gitlab.com")
 _GITEE = SshEndpoint("gitee.com")
 
+#: 名字（SiteRef.ref）→ 站点
 BUILTIN_SITES: MappingProxyType[str, Site] = MappingProxyType(
     {
         "github": Site(
-            site_id="github",
+            ref=SiteRef(SiteSource.BUILTIN, "github"),
             name="GitHub",
-            source=SiteSource.BUILTIN,
             ssh=_GITHUB,
             http_hosts=("github.com", "api.github.com"),
             code_host=CodeHost.GITHUB,
             add_key_url="https://github.com/settings/ssh/new",
         ),
         "gitlab": Site(
-            site_id="gitlab",
+            ref=SiteRef(SiteSource.BUILTIN, "gitlab"),
             name="GitLab.com",
-            source=SiteSource.BUILTIN,
             ssh=_GITLAB,
             http_hosts=("gitlab.com",),
             code_host=CodeHost.GITLAB,
             add_key_url="https://gitlab.com/-/user_settings/ssh_keys",
         ),
         "gitee": Site(
-            site_id="gitee",
+            ref=SiteRef(SiteSource.BUILTIN, "gitee"),
             name="Gitee",
-            source=SiteSource.BUILTIN,
             ssh=_GITEE,
             http_hosts=("gitee.com",),
             add_key_url="https://gitee.com/profile/sshkeys",

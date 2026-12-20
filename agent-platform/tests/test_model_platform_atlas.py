@@ -95,9 +95,10 @@ class FakePlatform:
 @pytest.fixture
 def platform(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlatform]:
     fake = FakePlatform()
-    monkeypatch.setenv("MODEL_PLATFORM_URL", "http://platform.test")
-    monkeypatch.setenv("MODEL_GATEWAY_URL", GATEWAY)
+    # 地址是系统参数（不读环境变量）：直接改设置的字段
     get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "model_platform_url", "http://platform.test")
+    monkeypatch.setattr(get_settings(), "model_gateway_url", GATEWAY)
     reset_model_platform_cache()
     reset_service_model_cache()
     ModelPlatformClient.transport = httpx.MockTransport(fake.handle)
@@ -189,6 +190,12 @@ async def test_editor_lists_registered_models_until_assigned(
     active = (await client.get("/v1/models", params={"agent_id": agent["id"]})).json()
     assert active["key"]["status"] == "active"
     assert [m["model"] for m in active["data"]] == ["m1"]
+    assert active["data"][0]["is_available"] is True
+    # 平台上这个模型的线路都不能用了（如账号余额用完）：照样列出，标不可用，选择器置灰
+    key = platform.keys[("Agent", agent["id"])]
+    key["models"] = [{**m, "status": "unavailable"} for m in key["models"]]
+    down = (await client.get("/v1/models", params={"agent_id": agent["id"]})).json()
+    assert [(m["model"], m["is_available"]) for m in down["data"]] == [("m1", False)]
 
 
 @pytest.mark.usefixtures("clean_db")
@@ -257,7 +264,7 @@ async def test_title_uses_the_configured_service_model(
     assert title_calls and title_calls[0]["api_key"] == "sk-title"
     assert title_calls[0]["spec"].model == "m-title"
     # 显式关思考：DeepSeek 默认思考，64 个 token 会全花在思考块上
-    assert title_calls[0]["spec"].thinking == "off"
+    assert title_calls[0]["spec"].params == {"thinking": "off"}
     thread = (await client.get(f"/v1/threads/{run['thread_id']}")).json()
     assert thread["title"] == "生成的标题"
 

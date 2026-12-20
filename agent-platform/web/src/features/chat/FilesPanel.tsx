@@ -10,8 +10,10 @@
  * ★ 按目录层级展示，目录默认收起。接口只列文件，目录是从路径推出来的 —— 空目录不显示。
  * ★ 不放计划 / 工具 / token：计划与工具调用已经按发生顺序出现在对话里，
  *   这里只回答「这个会话产出了什么、怎么拿走」。
+ * ★ 工作目录常是几个对话共用的：默认只列「这次对话」开始之后新建或改过的，整个目录放第二个页签；
+ *   缓存目录、隐藏文件默认不列（产品走查 2026-12-17 #3）。
  */
-import { App as AntdApp, Button, Drawer, Empty, Skeleton } from "antd";
+import { App as AntdApp, Button, Checkbox, Drawer, Empty, Segmented, Skeleton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
@@ -56,6 +58,23 @@ function buildTree(files: FileItem[]): DirNode {
   return root;
 }
 
+/** 开发工具的缓存、隐藏文件：一般用户用不上 */
+const CLUTTER_DIRS = new Set(["__pycache__", "node_modules"]);
+const isClutter = (path: string) => path.split("/").some((part) => part.startsWith(".") || CLUTTER_DIRS.has(part));
+
+/**
+ * 这次对话新建或改过的文件：修改时间不早于对话开始。工作目录是共享的，同时在跑的别的对话写的
+ * 也会算进来 —— 比列整个目录准得多，又不用逐个工具调用去收集（CLI 在沙箱里写的平台看不到）。
+ */
+export function threadFiles(files: FileItem[], since: string | undefined): FileItem[] {
+  const from = since ? Date.parse(since) : Number.NaN;
+  return files.filter((f) => {
+    if (isClutter(f.path)) return false;
+    if (Number.isNaN(from)) return true;
+    return f.modified_at ? Date.parse(f.modified_at) >= from : false;
+  });
+}
+
 const byName = (a: string, b: string) => a.localeCompare(b, "zh-CN", { numeric: true });
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -70,6 +89,7 @@ const indent = (depth: number) => 7 + depth * STEP;
 export function FilesDrawer({
   threadId,
   workspaceDir,
+  since,
   running,
   writtenCount,
   open,
@@ -78,6 +98,8 @@ export function FilesDrawer({
   threadId: string;
   /** 对话的工作目录（工作空间里的一个目录） */
   workspaceDir?: string;
+  /** 对话开始的时间：「这次对话」只列这之后新建或改过的 */
+  since?: string;
   running: boolean;
   /** 本轮 file.written 的条数：变了就立刻刷新，不等定时器 */
   writtenCount: number;
@@ -94,7 +116,11 @@ export function FilesDrawer({
     // 一轮结束时也刷新一次：最后一批产物往往在收尾时才写完
   }, [threadId, writtenCount, running, refetch]);
 
-  const files = filesQ.data?.data;
+  const [tab, setTab] = useState<"thread" | "all">("thread");
+  const [showHidden, setShowHidden] = useState(false);
+  const all = filesQ.data?.data;
+  const mine = useMemo(() => threadFiles(all ?? [], since), [all, since]);
+  const files = tab === "thread" ? mine : showHidden ? all : all?.filter((f) => !isClutter(f.path));
   const tree = useMemo(() => buildTree(files ?? []), [files]);
   // ★ 展开状态按目录路径记：列表定时刷新时不会被收起
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -256,6 +282,24 @@ export function FilesDrawer({
       }
     >
       <div>
+        {filesQ.data?.configured && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+            <Segmented
+              size="small"
+              value={tab}
+              onChange={(v) => setTab(v as "thread" | "all")}
+              options={[
+                { value: "thread", label: `这次对话 ${mine.length}` },
+                { value: "all", label: "全部文件" },
+              ]}
+            />
+            {tab === "all" && (
+              <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} style={{ fontSize: 12.5 }}>
+                显示隐藏文件和缓存
+              </Checkbox>
+            )}
+          </div>
+        )}
         {filesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
         {filesQ.error && (
           <p style={{ color: "var(--danger)", fontSize: 12.5 }}>加载失败：{filesQ.error.message}</p>
@@ -267,7 +311,10 @@ export function FilesDrawer({
           />
         )}
         {filesQ.data?.configured && tree.count === 0 && (
-          <Empty description="工作区还没有文件" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Empty
+            description={tab === "thread" ? "这次对话还没有产出文件" : "工作区还没有文件"}
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+          />
         )}
         {tree.count > 0 && (
           <>
@@ -282,7 +329,8 @@ export function FilesDrawer({
   );
 }
 
-/** 头部按钮上的文件数：和抽屉里的列表同一个查询，抽屉关着也能看到有几个 */
-export function useFileCount(threadId: string, running: boolean): number {
-  return useThreadFiles(threadId, running).data?.data.length ?? 0;
+/** 头部按钮上的文件数（只数这次对话的）：和抽屉里的列表同一个查询，抽屉关着也能看到有几个 */
+export function useFileCount(threadId: string, running: boolean, since: string | undefined): number {
+  const data = useThreadFiles(threadId, running).data?.data;
+  return useMemo(() => threadFiles(data ?? [], since).length, [data, since]);
 }

@@ -26,7 +26,7 @@ import { ago, base, dt, NODE_STATUS, RULE, size, STAGE } from "@/lib/format";
 import { useUpload } from "@/lib/flow";
 import { useSpace } from "@/lib/queries";
 import { ancestors, roleNames, upstreams } from "@/lib/structure";
-import type { NodeDetail, ProcessDetail, ProcessNode, Review } from "@/lib/types";
+import type { NodeDetail, ProcessDetail, ProcessNode, Review, SpaceEntry } from "@/lib/types";
 
 import { downloadUrl } from "./FilePreview";
 import { StepForm, useProcessForm, useStepNeeds } from "./FormCard";
@@ -376,9 +376,7 @@ export function Workspace({ process, node }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([node.name]));
   const [uploading, setUploading] = useState(false);
   const canWrite = process.can_run && process.status === "running";
-  const delivered: Delivery = {};
-  for (const n of process.nodes)
-    for (const x of n.latest_submission?.paths ?? []) delivered[x] = n.status === "exit_review" || n.status === "admit_review" ? "评审中" : "已交付";
+  const delivered = deliveryOf(process);
   const toggle = (path: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -400,7 +398,7 @@ export function Workspace({ process, node }: Props) {
   return (
     <div className="dpanel">
       <div style={{ margin: "-6px -8px 0" }}>
-        <Level processId={process.id} dir="" depth={0} open={open} toggle={toggle} delivered={delivered} />
+        <SpaceTree processId={process.id} dir="" depth={0} open={open} toggle={toggle} delivered={delivered} />
       </div>
       {canWrite && (
         <div className="dfoot row">
@@ -416,10 +414,35 @@ export function Workspace({ process, node }: Props) {
   );
 }
 
-type Delivery = Record<string, "已交付" | "评审中">;
+export type Delivery = Record<string, "已交付" | "评审中">;
 
-/** 目录树的一层：目录在前、文件在后；展开的目录接着列它下面的（按需加载） */
-function Level({ processId, dir, depth, open, toggle, delivered }: { processId: string; dir: string; depth: number; open: ReadonlySet<string>; toggle: (p: string) => void; delivered: Delivery }) {
+/** 每个文件最近一轮的交付状态（流程「文件」页和步骤页的工作空间共用） */
+export function deliveryOf(process: ProcessDetail): Delivery {
+  const out: Delivery = {};
+  for (const n of process.nodes)
+    for (const x of n.latest_submission?.paths ?? []) out[x] = n.status === "exit_review" || n.status === "admit_review" ? "评审中" : "已交付";
+  return out;
+}
+
+interface TreeProps {
+  processId: string;
+  dir: string;
+  depth: number;
+  open: ReadonlySet<string>;
+  toggle: (p: string) => void;
+  delivered: Delivery;
+  /** 点文件名：给了就在页面里预览（流程「文件」页），不给就在新标签打开 */
+  onPick?: (path: string) => void;
+  picked?: string;
+  /** 文件行上的附加信息（谁写的） */
+  meta?: (e: SpaceEntry) => ReactNode;
+}
+
+/**
+ * 流程空间的目录树（照 Agent 平台的文件抽屉）：目录在前、文件在后；展开的目录接着列它下面的（按需加载）。
+ * 流程「文件」页和步骤页的工作空间是同一份数据，用同一个树（TeamFlow 走查 2026-12-16 #9）。
+ */
+export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPick, picked, meta }: TreeProps) {
   const q = useSpace(processId, dir);
   if (q.isPending) return depth ? null : <Skeleton active paragraph={{ rows: 4 }} />;
   const entries = [...(q.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
@@ -434,15 +457,29 @@ function Level({ processId, dir, depth, open, toggle, delivered }: { processId: 
               <Icon name="folder" size={14} />
               <span className={styles.fileName}>{e.name}</span>
             </button>
-            {open.has(e.path) && <Level processId={processId} dir={e.path} depth={depth + 1} open={open} toggle={toggle} delivered={delivered} />}
+            {open.has(e.path) && (
+              <SpaceTree processId={processId} dir={e.path} depth={depth + 1} open={open} toggle={toggle} delivered={delivered} onPick={onPick} picked={picked} meta={meta} />
+            )}
           </Fragment>
         ) : (
-          <div key={e.path} className={`${styles.fileRow} wsfile`} style={{ paddingLeft: indent(depth) + STEP }} title={e.path}>
+          <div
+            key={e.path}
+            className={`${styles.fileRow} wsfile`}
+            style={{ paddingLeft: indent(depth) + STEP, background: picked === e.path ? "var(--bg-3)" : undefined }}
+            title={e.path}
+          >
             <Icon name="file" size={14} />
-            <Link className={`${styles.fileName} ${styles.fileLink}`} href={viewHref(processId, e.path)} target="_blank" rel="noopener">
-              {e.name}
-            </Link>
+            {onPick ? (
+              <a className={`${styles.fileName} ${styles.fileLink}`} onClick={() => onPick(e.path)}>
+                {e.name}
+              </a>
+            ) : (
+              <Link className={`${styles.fileName} ${styles.fileLink}`} href={viewHref(processId, e.path)} target="_blank" rel="noopener">
+                {e.name}
+              </Link>
+            )}
             {delivered[e.path] && <span className={`rtag ${delivered[e.path] === "评审中" ? "exit" : "done"}`}>{delivered[e.path]}</span>}
+            {meta?.(e)}
             <span className={styles.fileSize}>
               {size(e.size)} · {ago(e.modified_at)}
             </span>

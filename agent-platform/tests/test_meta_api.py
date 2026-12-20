@@ -46,22 +46,17 @@ async def test_model_metadata_matches_measured_values(client: httpx.AsyncClient)
     for model in ("claude-opus-5", "claude-sonnet-5", "claude-fable-5"):
         assert by_id[model]["context_window"] == 1_000_000, model
         assert by_id[model]["max_output_tokens"] == 128_000, model
-        # temperature 在这些模型上是硬 400
-        assert by_id[model]["supports_temperature"] is False, model
-
-        # adaptive thinking 与 effort 都是 4.6+ 才有的
-        assert by_id[model]["supports_adaptive_thinking"] is True, model
-        assert by_id[model]["supports_effort"] is True, model
 
     haiku = by_id["claude-haiku-4-5"]
     assert haiku["context_window"] == 200_000
     assert haiku["max_output_tokens"] == 64_000
-    assert haiku["supports_temperature"] is True
-    # ★ 支持思考 ≠ 支持 adaptive 模式：haiku 传 adaptive 会 400
-    assert haiku["supports_thinking"] is True
-    assert haiku["supports_adaptive_thinking"] is False
-    # ★ haiku 也不收 effort —— 它是"旧模型"档：temperature 可用，effort/adaptive 不可用
-    assert haiku["supports_effort"] is False
+    # 思考、力度、温度这些参数按模型平台登记的给（替身给每个模型登记了全部通用参数）
+    assert {p["key"] for p in haiku["params"]} >= {"thinking", "effort", "temperature"}
+    assert next(p for p in haiku["params"] if p["key"] == "thinking")["choices"] == [
+        "adaptive",
+        "budget",
+        "off",
+    ]
 
     # 最小可缓存前缀非单调：opus-5 < sonnet-5 < haiku-4-5
     assert by_id["claude-opus-5"]["min_cacheable_tokens"] == 512
@@ -103,3 +98,19 @@ async def test_tools_catalog_availability(client: httpx.AsyncClient) -> None:
     # 无外部前提的工具恒可用
     assert by_name["write_todos"]["available"] is True
     assert by_name["filesystem"]["available"] is True
+
+
+async def test_tool_display_comes_from_the_registry(client: httpx.AsyncClient) -> None:
+    """工具给人看的叫法只有一份（engine 的工具注册表）：编辑器、对话里的步骤都从接口取。"""
+    from atlas_engine.runtime.tool_registry import BUILTIN_TOOLS
+
+    tools = {t["name"]: t for t in (await client.get("/v1/tools")).json()["data"]}
+    assert (tools["bash"]["icon"], tools["bash"]["display_name"]) == ("terminal", "执行命令")
+    steps = (await client.get("/v1/tools/steps")).json()["steps"]
+    # 文件工具是 search / delete（没有 ls / glob / grep 了）
+    assert steps["search"]["label"] == "查找文件" and steps["delete"]["icon"] == "trash"
+    assert not {"ls", "glob", "grep"} & set(steps)
+    # 加了内置工具却忘了写它在对话里怎么显示：这里拦下
+    for tool in BUILTIN_TOOLS:
+        if tool.name != "task":  # 委派有自己的卡片，不按步骤显示
+            assert set(tool.model_names()) <= set(steps), tool.name

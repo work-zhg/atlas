@@ -37,6 +37,7 @@ from ..db.models import (
     GwMarketAdoption,
     GwMarketModel,
     GwModel,
+    GwParamStyle,
     GwRoute,
 )
 from ..kms import KmsSecret, ModelSecrets
@@ -45,12 +46,12 @@ from ..shared.kernel import (
     Egress,
     Format,
     ModelCaps,
-    ModelKind,
     PlainSecret,
     Price,
     Route,
     Secret,
 )
+from ..shared.params import ParamStyle, resolve_style
 from ..shared.sync import (
     CONFIG_INVALIDATE_CHANNEL,
     VERSION_KEY,
@@ -98,7 +99,6 @@ class ModelEntry:
     tenant_uuid: UUID
     name: str
     display_name: str
-    kind: ModelKind
     enabled: bool
     caps: ModelCaps
     price: Price
@@ -306,6 +306,11 @@ class ConfigSnapshot:
                 routes = list(await session.scalars(select(GwRoute)))
                 accounts = {a.uuid: a for a in await session.scalars(select(GwAccount))}
                 adoptions = list(await session.scalars(select(GwMarketAdoption)))
+                # 写法是平台级的（不按租户过滤）：几行，随租户配置一起加载
+                styles = {
+                    s.code: ParamStyle(s.code, s.name, s.description, s.base, s.templates or {})
+                    for s in await session.scalars(select(GwParamStyle))
+                }
                 market = (
                     {
                         m.uuid: m
@@ -319,6 +324,15 @@ class ConfigSnapshot:
                     else {}
                 )
         refs = {u: self._account(a) for u, a in accounts.items()}
+        resolved: dict[str, ParamStyle | None] = {}
+
+        def style(code: str) -> ParamStyle | None:
+            if code not in resolved:
+                resolved[code] = resolve_style(code, styles)
+                if resolved[code] is None:
+                    logger.error("参数写法 %s 不存在：用它的线路这次不传参数", code)
+            return resolved[code]
+
         by_model: dict[UUID, list[Route]] = {}
         for r in routes:
             account = refs.get(r.account_uuid)
@@ -332,24 +346,20 @@ class ConfigSnapshot:
                     upstream_model=r.upstream_model,
                     priority=r.priority,
                     weight=r.weight,
+                    style=style(r.param_style),
                 )
             )
         entries: dict[str, ModelEntry] = {}
         for m in models:
-            caps = ModelCaps.from_json(m.caps)
             entries[m.name] = ModelEntry(
                 uuid=m.uuid,
                 tenant_uuid=m.tenant_uuid,
                 name=m.name,
                 display_name=m.display_name or m.name,
-                kind=ModelKind(m.kind),
                 enabled=m.enabled,
-                caps=replace(caps, kind=ModelKind(m.kind)),
+                caps=ModelCaps.from_json(m.caps),
                 price=Price.from_json(m.price),
-                routes=tuple(
-                    Route(r.uuid, m.name, r.account, r.upstream_model, r.priority, r.weight)
-                    for r in by_model.get(m.uuid, [])
-                ),
+                routes=tuple(replace(r, model=m.name) for r in by_model.get(m.uuid, [])),
                 description=m.description,
             )
         # 从模型市场添加的：线路指向市场模型的上游，带上这个企业的上限（名字全平台唯一，不会撞）
@@ -357,11 +367,15 @@ class ConfigSnapshot:
             mm = market.get(a.market_model_uuid)
             if mm is None or mm.name in entries:
                 continue
-            entries[mm.name] = self._market_entry(tenant_uuid, mm, a)
+            entries[mm.name] = self._market_entry(tenant_uuid, mm, a, style(mm.param_style))
         return TenantConfig(tenant_uuid, version, entries)
 
     def _market_entry(
-        self, tenant_uuid: UUID, mm: GwMarketModel, a: GwMarketAdoption
+        self,
+        tenant_uuid: UUID,
+        mm: GwMarketModel,
+        a: GwMarketAdoption,
+        style: ParamStyle | None,
     ) -> ModelEntry:
         known = {f.value for f in Format}
         secret: Secret = (
@@ -378,18 +392,16 @@ class ConfigSnapshot:
             else None,
             enabled=True,
         )
-        kind = ModelKind(mm.kind)
         return ModelEntry(
             uuid=mm.uuid,
             tenant_uuid=tenant_uuid,
             name=mm.name,
             display_name=mm.display_name or mm.name,
-            kind=kind,
             # 本企业没停用，市场也没停用（下架的照常用）
             enabled=a.enabled and mm.status != "disabled",
-            caps=replace(ModelCaps.from_json(mm.caps), kind=kind),
+            caps=ModelCaps.from_json(mm.caps),
             price=Price.from_json(mm.price),
-            routes=(Route(mm.uuid, mm.name, account, mm.upstream_model, 1, 1),),
+            routes=(Route(mm.uuid, mm.name, account, mm.upstream_model, 1, 1, style),),
             description=mm.description,
             origin="market",
             market_quota=MarketQuota(

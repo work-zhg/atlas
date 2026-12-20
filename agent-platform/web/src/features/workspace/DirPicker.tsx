@@ -6,6 +6,8 @@
  *
  * ★ 默认是 workspace：没选目录的对话都在它里面（后端建对话时填）。也可以选工作空间里已有的目录 —— 菜单里列第一层，
  *   更深的在「浏览更多目录」里一层层点进去选。
+ * ★ 没选的时候只是一个文件夹图标，页面上叫「默认文件夹」：大多数对话用不到选目录，不摆一个英文目录名让人猜
+ *   （产品走查 2026-12-17 #6）。选了才显示目录名。
  * ★ 建对话时定下，之后不能换（它是沙箱里的 cwd）。不能选根目录、隐藏目录（后端也校验）。
  */
 import { Alert, Dropdown, Modal, Spin } from "antd";
@@ -54,11 +56,7 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
             {
               key: DEFAULT_DIR,
               icon: <Icon name="folder" size={14} />,
-              label: (
-                <span>
-                  {DEFAULT_DIR} <small style={{ color: "var(--fg-3)" }}>默认</small>
-                </span>
-              ),
+              label: "默认文件夹",
             },
             { type: "divider" },
             top.isPending
@@ -85,11 +83,17 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
           },
         }}
       >
-        <button type="button" className={chat.pill} aria-label="选择工作目录" title={current}>
-          <Icon name="folder" size={14} />
-          <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{current}</span>
-          <Icon name="down" size={13} />
-        </button>
+        {value ? (
+          <button type="button" className={chat.pill} aria-label="选择工作目录" title={`在 ${value} 里工作`}>
+            <Icon name="folder" size={14} />
+            <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span>
+            <Icon name="down" size={13} />
+          </button>
+        ) : (
+          <button type="button" className={chat.iconBtn} aria-label="选择工作目录" title="在某个文件夹里工作…">
+            <Icon name="folder" size={16} />
+          </button>
+        )}
       </Dropdown>
 
       {browsing !== null && (

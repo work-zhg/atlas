@@ -48,7 +48,7 @@ function Meter({ row }: { row: Row }) {
       {row.perPerson !== undefined && (
         <div style={{ fontSize: 12.5, color: over ? "var(--warning)" : "var(--fg-3)", marginTop: 2 }}>
           每人上限：{row.perPerson === 0 ? "不限" : row.fmt(row.perPerson)}
-          {over && "（高于本租户份额，多出来的用不上）"}
+          {over && "（高于本企业份额，多出来的用不上）"}
         </div>
       )}
     </div>
@@ -66,7 +66,7 @@ export function CapacityCard() {
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600 }}>份额与用量</div>
           <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>
-            份额由平台运营方分配；每人上限在<Link href="/settings/configs">「配置项」</Link>里设置（capacity.*）
+            份额由平台运营方分配；每人上限在<Link href="/settings/configs">「配置项」</Link>里设置
           </div>
         </div>
       </div>

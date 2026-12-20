@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from ..db.models import Account, Base, Instance
 from ..db.session import get_sessionmaker
+from ..params import coderepo_config
 from ..settings import get_settings
 
 __all__ = ["CodeRepoTenantLifecycle", "mount_ops"]
@@ -36,4 +37,4 @@ class CodeRepoTenantLifecycle(TenantLifecycle):
 def mount_ops(app: FastAPI) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
-    OpsRoutes.mount(app, OpsGuard(key), CodeRepoTenantLifecycle())
+    OpsRoutes.mount(app, OpsGuard(key), CodeRepoTenantLifecycle(), config=coderepo_config())

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 MCP_PREFIX = "mcp:"
 SEP = "__"
@@ -39,3 +40,13 @@ def model_name(server: str, tool: str) -> str | None:
     """模型侧名。线上名不合规（字符集 / 超长）时返回 None —— 该工具不可用。"""
     name = f"{server}{SEP}{tool}"
     return name if _MODEL_NAME.match(name) else None
+
+
+def mcp_calls(tool_ids: Iterable[str]) -> dict[str, tuple[str, str]]:
+    """spec.tool_names → {模型侧名: (server, 线上名)}：tool.* 事件据此标出 MCP 工具的来源，
+    前端不用从名字的形状去猜。"""
+    out: dict[str, tuple[str, str]] = {}
+    for value in tool_ids:
+        if (parsed := parse_tool_id(value)) and (name := model_name(*parsed)):
+            out[name] = parsed
+    return out

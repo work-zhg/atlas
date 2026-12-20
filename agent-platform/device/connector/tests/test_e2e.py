@@ -99,7 +99,9 @@ async def running(tmp_path: Path, script: Script | None = None, **policy_kw) -> 
         instance_url="http://gw-1",
         internal_token=INTERNAL,
     )
-    app = create_app(settings, redis=r, agent_transport=httpx.MockTransport(agent_api))
+    app = create_app(
+        settings, redis=r, agent_transport=httpx.MockTransport(agent_api), live_params=False
+    )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     serve = asyncio.create_task(server.serve())
     while not server.started:

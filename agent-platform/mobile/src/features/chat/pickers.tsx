@@ -90,6 +90,8 @@ export function ModelPill({
               key={m.model}
               icon="brain"
               title={m.display_name || m.model}
+              sub={m.is_available ? undefined : "暂不可用"}
+              disabled={!m.is_available}
               right={m.model === defaultModel ? <Tag>智能体默认</Tag> : undefined}
               checked={m.model === value}
               onPress={() => {

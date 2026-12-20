@@ -103,6 +103,9 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
           <div style={{ marginTop: 4, fontWeight: "normal", fontSize: 12 }}>
             <Tag style={mono}>{base.type}</Tag>
             <Typography.Text type="secondary">{base.description}</Typography.Text>
+            {base.restart && (
+              <Alert type="warning" showIcon style={{ marginTop: 8 }} message="这个参数在服务启动时读一次：改了要等服务重启（发版、重启 Pod）才生效" />
+            )}
           </div>
         </div>
       }

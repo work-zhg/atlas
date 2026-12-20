@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
 from ..db.types import JSONType, UTCDateTime, UUIDType
+from .status import NodeStatus, ProcessStatus, ReviewStatus, check_in
 
 __all__ = [
     "NODE_STATUSES",
@@ -31,16 +32,8 @@ __all__ = [
     "Vote",
 ]
 
-#: 节点的七种状态
-NODE_STATUSES = (
-    "pending",  # 待开始
-    "working",  # 人机协同中
-    "exit_review",  # 准出评审中
-    "exited",  # 待下游准入
-    "admit_review",  # 准入评审中
-    "passed",  # 已通过
-    "returned",  # 已打回
-)
+#: 节点的七种状态（定义在 status.py；保留这个名字给旧引用）
+NODE_STATUSES = tuple(NodeStatus)
 
 
 class Process(TenantOwned, Keys, Stamped, Base):
@@ -55,7 +48,7 @@ class Process(TenantOwned, Keys, Stamped, Base):
     template_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     template_version_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     space_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=ProcessStatus.RUNNING, nullable=False)
     started_by: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     #: 流程内事件序号，在流程行锁内递增
@@ -65,7 +58,7 @@ class Process(TenantOwned, Keys, Stamped, Base):
 
     __table_args__ = (
         UniqueConstraint("tenant_uuid", "no", name="uq_tf_process_no"),
-        CheckConstraint("status IN ('running','completed','terminated')", name="status_enum"),
+        CheckConstraint(check_in("status", ProcessStatus), name="status_enum"),
     )
 
 
@@ -80,7 +73,7 @@ class ProcessNode(TenantOwned, Keys, Base):
     node_id: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     exec_role: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=NodeStatus.PENDING, nullable=False)
     #: 第几轮（每次回到人机协同 +1）
     round: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     #: 执行的数字员工（Atlas 智能体编号），第一次开工时锁定
@@ -92,11 +85,7 @@ class ProcessNode(TenantOwned, Keys, Base):
 
     __table_args__ = (
         UniqueConstraint("process_uuid", "node_id", name="uq_tf_process_node"),
-        CheckConstraint(
-            "status IN ('pending','working','exit_review','exited','admit_review','passed',"
-            "'returned')",
-            name="status_enum",
-        ),
+        CheckConstraint(check_in("status", NodeStatus), name="status_enum"),
     )
 
 
@@ -134,12 +123,12 @@ class ReviewRound(TenantOwned, Keys, Stamped, Base):
     #: 审的提交（submission uuid 字符串）
     submissions: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
     #: open / approved / rejected / cancelled
-    status: Mapped[str] = mapped_column(String(10), default="open", nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default=ReviewStatus.OPEN, nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     __table_args__ = (
         CheckConstraint("stage IN ('exit','admit')", name="stage_enum"),
-        CheckConstraint("status IN ('open','approved','rejected','cancelled')", name="status_enum"),
+        CheckConstraint(check_in("status", ReviewStatus), name="status_enum"),
     )
 
 

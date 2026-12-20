@@ -112,6 +112,8 @@ services:
       - {subpath: /v1/audit/}
       - {subpath: /v1/root}
       - {subpath: /v1/root/}
+      - {subpath: /v1/configs}
+      - {subpath: /v1/configs/}
   - {name: kms-ui, kind: ui}
 
   # ── 代码仓库（c4-model/coderepo/design-coderepo.html）：只登记管理接口 /v1/。内部接口 /internal/v1 只给

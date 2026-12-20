@@ -172,7 +172,9 @@ class ConnectionService:
     async def _test(self, spec: ConnectionSpec, password: str) -> TestReport:
         system = await self._params()
         dialect = self.runner.dialect(spec.kind)
-        return await self._tester.test(dialect, spec, password, denied=system.denied_networks)
+        return await self._tester.test(
+            dialect, spec, password, denied=system.denied_networks, allowed=system.allowed_networks
+        )
 
     # ── 改
 

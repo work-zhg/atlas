@@ -36,7 +36,10 @@ def mount_ops(app: FastAPI, settings: Settings) -> None:
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
     runtime = app.state.runtime_config
-    store = tenant_setup.TemplateStore(runtime.config, runtime.keys.general_agent)
+    # 通用助手的配置：创建智能体的模板也取它（api/v1/agents.py）
+    app.state.general_agent_store = store = tenant_setup.TemplateStore(
+        runtime.config, runtime.keys.general_agent
+    )
     chooser = tenant_setup.ModelChooser(settings)
     # 租户设置里的一键创建也用它（api/v1/tenant_settings.py）
     app.state.general_agent_seeder = seeder = tenant_setup.GeneralAgentSeeder(

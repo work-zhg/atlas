@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from atlas_redis import RedisConfig, RedisRuntime
@@ -35,12 +36,13 @@ from ..errors import GatewayError
 from ..jobs import AccountCheck, CallRetention, KeyRefresh, KmsRewrap
 from ..kms import ModelSecrets
 from ..market import DefaultModelsItem
+from ..params import platform_config
 from ..perms import Permissions, SubjectsCache, UCPermissions
 from ..provider import ProviderCatalog
 from ..settings import get_settings
 from ..shared.health import RouteHealth
 from ..shared.upstream import AddressGuard, UpstreamClient
-from . import admin, internal, market
+from . import admin, internal, market, styles
 
 __all__ = ["create_app"]
 
@@ -59,6 +61,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（settings.py 的 param 字段）：没有的 key 登记一行，运营中心才看得到；
+        # 读库里的值，之后跟着运营中心的修改刷新
+        config = platform_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         owned_perms: UCPermissions | None = None
         if perms is None:
             owned_perms = UCPermissions(settings.uc_base_url)
@@ -104,7 +112,7 @@ def create_app(
                 every=settings.key_refresh_interval_s,
             )
             jobs.register(
-                CallRetention(sm, settings.call_retention_months, redis=state),
+                CallRetention(sm, lambda: settings.call_retention_months, redis=state),
                 scope="instance",
                 every=86_400,
             )
@@ -119,6 +127,7 @@ def create_app(
             yield
         finally:
             await jobs.stop()
+            await live.stop()
             await client.aclose()
             await app.state.secrets.aclose()
             notify.use_redis(None)
@@ -182,15 +191,20 @@ class ModelGatewayTenantLifecycle(TenantLifecycle):
 
 
 def _mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
-    """运营接口（/ops/v1）：租户的创建、删除，系统任务。"""
+    """运营接口（/ops/v1）：租户的创建、删除，系统参数，系统任务。"""
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
     OpsRoutes.mount(
-        app, guard, ModelGatewayTenantLifecycle(get_sessionmaker(), base=Base), jobs=jobs
+        app,
+        guard,
+        ModelGatewayTenantLifecycle(get_sessionmaker(), base=Base),
+        config=platform_config(),
+        jobs=jobs,
     )
-    # 模型市场的运营侧：同样先验运营签名（app.state.ops_guard）
+    # 模型市场、参数写法的运营侧：同样先验运营签名（app.state.ops_guard）
     app.include_router(market.ops_router())
+    app.include_router(styles.ops_router())
 
 
 def _wire_perms(app: FastAPI, perms: Permissions) -> None:

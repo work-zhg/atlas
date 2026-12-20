@@ -6,8 +6,7 @@
 #   放行的镜像前缀用 OPENSANDBOX_BENCH_IMAGE_PREFIXES（JSON 数组，默认 ["alexgshaw/"] = Terminal-Bench 2）。
 #
 # 前置：
-#   · make up（宿主的 MinIO）；仓库根 .env 里有 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET，
-#     以及 会话 Pod 的模型 key ATLAS_ACP_MODEL_API_KEY（没有就退回旧名 ATLAS_CLUSTER_MODEL_API_KEY）
+#   · make up（宿主的 MinIO）；仓库根 .env 里有 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET
 #   · 镜像 atlas-csi-s3:0.43.7（docker/csi-s3/Dockerfile）、atlas-sandbox:dev（docker/sandbox/Dockerfile）、
 #     atlas-egress:release-1.1.1（原生沙箱的 egress sidecar：deploy/local/egress-rules.sh 生成拒绝集群网段的
 #     deny.always，再 docker build -t atlas-egress:release-1.1.1 docker/egress）
@@ -102,33 +101,28 @@ fi
 kubectl -n atlas-system create secret generic atlas-opensandbox \
   --from-literal=sbx_api_key="${SBX_KEY}" --from-literal=cli_api_key="${CLI_KEY}" \
   ${BENCH_ARGS[@]+"${BENCH_ARGS[@]}"} --dry-run=client -o yaml | kubectl apply -f -
-# 会话 Pod 的模型 key：会话 Pod 模板把它以文件挂进 Pod（/run/secrets/atlas/model_api_key）
-MODEL_KEY="${ATLAS_CLI_MODEL_API_KEY:-${ATLAS_ACP_MODEL_API_KEY:-${ATLAS_CLUSTER_MODEL_API_KEY:-}}}"
-# ★ 已切到模型平台（ConfigMap atlas-model-platform 在）：Pod 拿模型网关地址和智能体的客户端 Key，
-#   不再放供应商 Key（agent-platform/doc/design/model-gateway-design.html）
-if kubectl -n atlas-system get configmap atlas-model-platform >/dev/null 2>&1; then
-  MODEL_KEY=""
-  echo "· 已经经模型管理平台：会话 Pod 里不放供应商 Key"
-elif [ -z "$MODEL_KEY" ]; then
-  echo "⚠ 没有会话 Pod 的模型 key：CLI 智能体将无法调用模型"
-fi
-kubectl -n atlas-cli create secret generic atlas-cli-model \
-  --from-literal=model_api_key="${MODEL_KEY}" --dry-run=client -o yaml | kubectl apply -f -
+# ★ 会话 Pod 里不放厂商的 Key：CLI 一律经模型网关、用智能体的客户端 Key（模型平台上管，KMS 加密）。
+#   以前兜底用的 Secret atlas-cli-model 删掉（会话 Pod 模板里的挂载是 optional）
+kubectl -n atlas-cli delete secret atlas-cli-model --ignore-not-found
 
 install_server sbx "$SBX_KEY" sbx-strict
 install_server cli "$CLI_KEY" cli
 echo "就绪：集群内 http://opensandbox-sbx.opensandbox-system、http://opensandbox-cli.opensandbox-system"
 
 # ── 4. 评测档（可选）────────────────────────────────────────────────
-# ★ server 从 ConfigMap atlas-sandbox-bench 读地址与镜像前缀（30-server.yaml 里是 optional）。
-#   改了要重启 atlas-server（env 只在启动时读）。不带 OPENSANDBOX_BENCH=1 重跑本脚本不会关掉它；
-#   要关：kubectl -n atlas-system delete configmap atlas-sandbox-bench
-#         helm uninstall opensandbox-bench -n opensandbox-system，再重启 atlas-server
+# ★ 评测档的地址与镜像前缀是 Atlas 的系统参数（sandbox.bench_server_url、
+#   sandbox.bench_image_allow_prefixes）：这里写进初始值（只写还没设过的），之后在运营中心改。
+#   地址是「重启生效」的参数：第一次装好要重启 atlas-server。
+#   要关：运营中心把 sandbox.bench_server_url 清空、helm uninstall opensandbox-bench -n opensandbox-system，
+#         再重启 atlas-server
 if [ "${OPENSANDBOX_BENCH:-0}" = 1 ]; then
   install_server bench "$BENCH_KEY" bench
-  kubectl -n atlas-system create configmap atlas-sandbox-bench \
-    --from-literal=url="http://opensandbox-bench.opensandbox-system.svc.cluster.local" \
-    --from-literal=image_prefixes="${OPENSANDBOX_BENCH_IMAGE_PREFIXES:-[\"alexgshaw/\"]}" \
-    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n atlas-system delete configmap atlas-sandbox-bench --ignore-not-found
+  printf '{"sandbox.bench_server_url": "%s", "sandbox.bench_image_allow_prefixes": %s}' \
+    "http://opensandbox-bench.opensandbox-system.svc.cluster.local" \
+    "${OPENSANDBOX_BENCH_IMAGE_PREFIXES:-[\"alexgshaw/\"]}" \
+    | kubectl -n atlas-system exec -i deploy/atlas-server -c server -- \
+      python -m atlas_agent params seed - \
+    || echo "atlas-server 还没起来，评测档的地址没写进去：apply.sh 部署完再跑一次本脚本" >&2
   echo "评测档就绪：http://opensandbox-bench.opensandbox-system（沙箱建在 atlas-sbx，标签 atlas.profile=bench）"
 fi

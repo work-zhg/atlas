@@ -2,7 +2,8 @@
 
 这里是 server 与 engine 的接缝：请求体 → engine 的 AgentSpec dataclass。
 **保存时就调用 spec.validate()**，配置错误在编辑器点保存的瞬间就被拒，而不是等到某次 run
-才失败（§3 D3）。模型收不收某个参数不在这里判断：意图原样发，由模型网关按上游整理。
+才失败（§3 D3）。模型收不收某个参数不在这里判断：参数按 key-value 原样发，由模型网关按
+模型登记的参数整理（编辑器按登记的参数显示表单）。
 """
 
 from __future__ import annotations
@@ -30,11 +31,9 @@ from atlas_engine.contracts.spec import (
     SkillRefSpec,
     SubAgentSpec,
 )
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
-Thinking = Literal["auto", "adaptive", "off"]
 AgentStatus = Literal["draft", "enabled", "archived"]
 #: 权限类型（数字员工设计 §7.1）：user = 以人为权限，agent = 以 Agent 为权限
 AuthSubject = Literal["user", "agent"]
@@ -43,17 +42,56 @@ SessionMode = Literal["persistent", "ephemeral"]
 SLUG_PATTERN = r"^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
 
 
+#: 迁移 0058 之前智能体配置里的三个固定参数字段
+_LEGACY_MODEL_FIELDS = ("effort", "thinking", "temperature")
+
+
 class ModelSpecIn(BaseModel):
     model: str
     provider: Literal["anthropic", "openai"] = "anthropic"
-    effort: Effort | None = None
-    thinking: Thinking = "auto"
+    #: 模型参数（key-value）：通用参数（thinking、effort、temperature……）和模型平台上登记的
+    #: 定制参数。只存用户设过的；能传哪些 key、没设的补什么，由模型平台的登记决定
+    params: dict[str, Any] = Field(default_factory=dict, max_length=50)
     max_output_tokens: int = Field(default=16_384, gt=0)
     prompt_cache: bool = True
-    temperature: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_fields(cls, data: Any) -> Any:
+        """老格式（迁移 0058 之前）的 effort / thinking / temperature 读成 params，含义不变。
+
+        ★ 快照纪律（tests/test_spec_snapshots.py）：老格式必须永远能读。thinking=auto、
+          effort / temperature 为空 = 没设，交给模型平台按登记补。"""
+        if not isinstance(data, dict) or not any(k in data for k in _LEGACY_MODEL_FIELDS):
+            return data
+        out = {k: v for k, v in data.items() if k not in _LEGACY_MODEL_FIELDS}
+        params = dict(out.get("params") or {})
+        if data.get("thinking") in ("adaptive", "off"):
+            params.setdefault("thinking", data["thinking"])
+        for key in ("effort", "temperature"):
+            if data.get(key) is not None:
+                params.setdefault(key, data[key])
+        out["params"] = params
+        return out
+
+    @field_validator("params")
+    @classmethod
+    def _plain_values(cls, value: dict[str, Any]) -> dict[str, Any]:
+        # 值只能是标量（数字、文字、真假）：参数写成厂商字段时原样放进请求
+        kept = {k: v for k, v in value.items() if v is not None}
+        for key, item in kept.items():
+            if not isinstance(item, str | int | float | bool) or len(key) > 64:
+                raise ValueError(f"参数 {key} 的值只能是数字、文字或真假")
+        return kept
 
     def to_engine(self) -> ModelSpec:
-        return ModelSpec(**self.model_dump())
+        return ModelSpec(
+            model=self.model,
+            provider=self.provider,
+            params=dict(self.params),
+            max_output_tokens=self.max_output_tokens,
+            prompt_cache=self.prompt_cache,
+        )
 
 
 class SkillRefIn(BaseModel):
@@ -412,6 +450,17 @@ class DefaultAgentOut(BaseModel):
     agent_id: UUID | None = None
 
 
+def filled_spec(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """存的 spec → 补齐默认值再给出去：旧快照没有后加的字段，默认值只在这里（AgentSpecIn）有一份，
+    前端不用再各写一份去补。历史上存进去、现在读不进来的原样给。"""
+    if raw is None:
+        return None
+    try:
+        return AgentSpecIn.model_validate(raw).model_dump(mode="json")
+    except ValidationError:
+        return raw
+
+
 class AgentVersionOut(BaseModel):
     id: UUID
     version: int
@@ -419,6 +468,8 @@ class AgentVersionOut(BaseModel):
     created_at: datetime
     #: 发布时写的「这次改了什么」
     note: str = ""
+
+    _fill = field_validator("spec")(filled_spec)
 
 
 class AgentDraftIn(BaseModel):
@@ -492,6 +543,8 @@ class AgentOut(BaseModel):
     last_used_at: datetime | None = None
     #: 有没有未发布的修改
     has_draft: bool = False
+    #: 会读写工作目录（勾了读写文件、执行命令，或 CLI 智能体）：新对话才让选「在哪个文件夹里工作」
+    uses_workspace: bool = False
 
 
 class AgentDetailOut(AgentOut):
@@ -501,6 +554,8 @@ class AgentDetailOut(AgentOut):
     draft_updated_at: datetime | None = None
     #: 编辑版本：保存草稿、发布、放弃修改时带上（多人同时编辑不互相覆盖）
     draft_rev: int = 0
+
+    _fill = field_validator("spec", "draft_spec")(filled_spec)
 
 
 class AgentListOut(BaseModel):

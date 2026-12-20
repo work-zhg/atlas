@@ -34,6 +34,7 @@ from .. import audit
 from ..db.models import McpService, McpTool
 from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid
+from ..params import DISCOVERY_TIMEOUT_S, gateway_config
 from ..settings import GatewaySettings
 from ..upstream import DiscoveryFailed, UpstreamUnavailable
 from ..upstream import grpc as grpc_up
@@ -131,7 +132,7 @@ class ServiceCatalog:
         #: 平台服务的目录（运维命令行）；否则是当前租户的
         self.platform = platform
         self.repo = ServiceRepository(session, platform=platform)
-        self.sync = DefinitionSync(self.repo, upstream, settings)
+        self.sync = DefinitionSync(self.repo, upstream)
 
     # ------------------------------------------------------------------ 读目录
 
@@ -191,8 +192,9 @@ class ServiceCatalog:
             platform=self.platform,
         )
         await self._check_addresses(spec)
+        timeout = await gateway_config().get(DISCOVERY_TIMEOUT_S)
         try:
-            found = await self.upstream.discover(spec)
+            found = await self.upstream.discover(spec, timeout_s=timeout)
         except DiscoveryFailed as exc:
             raise Invalid(str(exc), code="DISCOVERY_FAILED") from exc
         return Preview(found, [normalize(service, t) for t in found.tools])

@@ -19,6 +19,7 @@ from ...errors import Conflict, NotFound
 
 if TYPE_CHECKING:
     from ...db.models import Credential
+    from ..sites.values import SiteRef
 
 __all__ = [
     "CredentialEvents",
@@ -88,7 +89,7 @@ class CredentialInput:
     """接口交进来的一份。修改时为 None 的字段表示不改。generate = SSH 密钥由平台生成。"""
 
     name: str | None = None
-    sites: tuple[str, ...] | None = None
+    sites: tuple[SiteRef, ...] | None = None
     secret: SecretStr | None = field(default=None, repr=False)
     passphrase: SecretStr | None = field(default=None, repr=False)
     username: str | None = None

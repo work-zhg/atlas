@@ -32,6 +32,7 @@ from atlas_engine.contracts.events import EventType, TraceEvent
 from atlas_engine.contracts.messages import KIND_CHAT, StoredLike, StoredMessage, answered_calls
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
 from atlas_engine.runtime.messages import Transcript
+from atlas_engine.runtime.translator import extract_text
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -49,6 +50,7 @@ from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..schemas.agent import AgentSpecIn
 from ..services.subagent import subagent_result
+from ..services.title import fallback_title
 from ..stream.relay import EventRelay
 from ..telemetry.run_trace import RunTrace
 from .continuation import Continuation, Recovery
@@ -310,6 +312,15 @@ class SegmentLoader:
         return waits, decisions
 
 
+def _fallback_title(segment: Segment) -> dict[str, Any] | None:
+    """这一轮没生成标题就结束了（失败、取消）、会话还没有标题：先放问题的开头当临时标题，
+    不留成空的「新对话」（产品走查 2026-12-17 #2）。临时标题不占位：下一轮成功时照常生成正式的。"""
+    if segment.thread.title_source != "pending" or segment.thread.title:
+        return None
+    question = extract_text(segment.input_content)
+    return {"title": fallback_title(question), "placeholder": True} if question.strip() else None
+
+
 class SegmentExecution:
     """跑一段并留下记录，只编排。出站身份按 run 行重建，不继承任何请求。"""
 
@@ -547,6 +558,8 @@ class SegmentExecution:
                 return SegmentOutcome("handed_off")
 
             suspended = segment_end is not None and segment_end.type is EventType.RUN_SUSPENDED
+            if title is None and not suspended:
+                title = _fallback_title(segment)
 
             # 从这里起是收尾：终态 / 挂起都会清掉租约，续租不再管它
             slot.settled = True
@@ -705,7 +718,9 @@ class SegmentExecution:
             if approval_mode:
                 await _save_approval_mode(session, run_id, thread_id, approval_mode)
             await records.save_state(run_id, run_state or {})
-            if title is not None:
+            if title is not None and title.get("placeholder"):
+                await threads.set_placeholder_title(thread_id, title=str(title.get("title", "")))
+            elif title is not None:
                 # WHERE title_source != 'manual' 在仓库里，用户改过的名字不会被覆盖
                 await threads.set_generated_title(
                     thread_id,

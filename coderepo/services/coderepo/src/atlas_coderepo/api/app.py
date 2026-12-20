@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
@@ -22,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from ..errors import CodeRepoError
+from ..params import coderepo_config
 from ..settings import CodeRepoSettings, get_settings
 from ..wiring import CodeRepo
 from . import admin, internal
@@ -43,9 +45,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
+        # 之后跟着运营中心的修改刷新（多数要重启才生效：客户端在 create_app 里就建好了）
+        config = coderepo_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         try:
             yield
         finally:
+            await live.stop()
             await cr.aclose()
 
     app = FastAPI(title="Atlas CodeRepo", version="0.1.0", lifespan=lifespan)

@@ -50,7 +50,6 @@ export default function TemplatesPage() {
     <Page>
       <PageHead
         title="流程模板"
-        sub={`${team.name} 的流程模板：发布后在项目里配好人，就能发起`}
         extra={
           <>
             <Button icon={<Icon name="grid" size={14} />} onClick={() => router.push("/market")}>
@@ -78,12 +77,20 @@ export default function TemplatesPage() {
                 </span>
                 <div className="grow">
                   <b>{t.name}</b>
-                  <div className="xs faint">{t.latest_version_no ? `v${t.latest_version_no} · 更新于 ${ago(t.updated_at)}` : "草稿，还没发布"}</div>
+                  <div className="xs faint">{t.latest_version_no ? `v${t.latest_version_no} · 更新于 ${ago(t.updated_at)}` : "还没发布"}</div>
                 </div>
               </div>
               {t.description && <div className="sm muted" style={{ marginTop: 8 }}>{t.description}</div>}
-              <div className="row" style={{ marginTop: 10, flexWrap: "wrap" }}>
-                {t.origin ? <Tag icon={<Icon name="grid" size={11} />}>拷贝自流程市场 v{t.origin.version}</Tag> : <Tag>自建</Tag>}
+              {!!t.summary?.steps.length && (
+                <div className="sm" style={{ marginTop: 8 }}>
+                  {t.summary.steps.join(" → ")}
+                </div>
+              )}
+              <div className="row xs muted" style={{ marginTop: 10, flexWrap: "wrap", gap: 6 }}>
+                {t.summary?.has_form && <span className="rtag">带表单</span>}
+                {t.summary && (t.summary.projects.length ? <span>用在 {t.summary.projects.join("、")}</span> : <span className="faint">还没有项目用</span>)}
+                {/* 自建是默认情况，只标从流程市场拷来的 */}
+                {t.origin && <Tag icon={<Icon name="grid" size={11} />}>拷贝自流程市场 v{t.origin.version}</Tag>}
               </div>
             </Link>
           ))}

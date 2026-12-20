@@ -208,7 +208,7 @@ def _client(app: Any, uid: str) -> httpx.AsyncClient:
     )
 
 
-SITE = f"coderepo:{INSTANCE}"
+SITE = {"source": "coderepo", "ref": INSTANCE}
 
 
 async def _key(c: httpx.AsyncClient, owner: str = "me", **body: Any) -> httpx.Response:
@@ -243,8 +243,8 @@ async def test_person_registers_key_and_it_follows_the_key(
         assert overview["instances"][0]["ssh_endpoint"] == f"{HOST}:22"
         # 可选网站里有 coderepo 的实例
         sites = (await c.get("/v1/credential-sites")).json()["data"]
-        assert {"id": SITE, "ssh": HOST, "can_manage_keys": True}.items() <= next(
-            s for s in sites if s["id"] == SITE
+        assert {**SITE, "ssh": HOST, "can_manage_keys": True}.items() <= next(
+            s for s in sites if s["ref"] == INSTANCE
         ).items()
 
         key = (await _key(c)).json()
@@ -289,7 +289,7 @@ async def test_register_rules(
 ) -> None:
     li = fake_user_center.add("li", ["chat:use"])
     async with _client(app, li) as c:
-        other = (await _key(c, sites=["h:git.other.test"])).json()
+        other = (await _key(c, sites=[{"source": "custom", "ref": "git.other.test"}])).json()
         r = await c.post(
             f"/v1/credentials/{other['id']}/registrations", json={"instance_id": INSTANCE}
         )
@@ -386,7 +386,8 @@ async def test_owner_creates_account_for_digital_employee(
         )
         # 数字员工这台主机的 SSH 密钥是这次生成的（标「代码仓库」），公钥登记到了它的账号上
         cred = out["credential"]
-        assert cred["sites"][0]["id"] == SITE and cred["repo"] is True
+        assert cred["sites"][0]["source"] == "coderepo" and cred["sites"][0]["ref"] == INSTANCE
+        assert cred["repo"] is True
         assert cred["name"] == "公司 GitLab · @atlas-code-review"
         assert cred["public_key"].endswith("Atlas · 代码审查助手")
         assert out["registration"]["state"] == "registered"

@@ -7,6 +7,7 @@ import { useApprovalStillPending, useDecideApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
 import { APPROVAL_MODE_LABEL, type ApprovalMode } from "../lib/events";
 import { ApiError } from "../lib/http";
+import { useToolSteps } from "../api/tools";
 import { toolLabel } from "../lib/steps";
 import type { PendingApproval } from "../lib/run-reducer";
 import styles from "./chat.module.css";
@@ -39,6 +40,7 @@ interface Decided {
  *   执行命令要看到命令本身。长内容（写文件的整段内容）折叠起来，不把对话撑长。
  */
 export function ApprovalCard({ approval, waiting }: Props) {
+  const vocab = useToolSteps();
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
   const [decided, setDecided] = useState<Decided | null>(null);
@@ -95,7 +97,7 @@ export function ApprovalCard({ approval, waiting }: Props) {
     <div className={`${styles.approval} ${canDecide ? styles.approvalActive : ""}`}>
       <div className={styles.approvalHead}>
         <span className={styles.saName}>{isPlan ? "计划待批准" : "需要你确认"}</span>
-        {!isPlan && <span style={{ color: "var(--fg-2)" }}>{toolLabel(approval.toolName)}</span>}
+        {!isPlan && <span style={{ color: "var(--fg-2)" }}>{toolLabel(approval.toolName, vocab)}</span>}
         <Tag color={status.color} style={{ marginInlineEnd: 0, marginLeft: "auto" }}>
           {status.label}
         </Tag>

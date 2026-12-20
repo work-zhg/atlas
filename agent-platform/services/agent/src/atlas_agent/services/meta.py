@@ -36,6 +36,7 @@ from ..schemas.meta import (
     ModelInfo,
     ModelKeyOut,
     ModelListResponse,
+    ModelParamInfo,
     ToolInfo,
     ToolListResponse,
 )
@@ -75,6 +76,7 @@ _BUILTIN_TOOLS: tuple[ToolInfo, ...] = tuple(
         kind="builtin",
         display_name=t.display_name,
         description=t.description,
+        icon=t.icon,
         available=t.implemented,
         note=t.note,
         model_tool_names=list(t.model_names()),
@@ -103,7 +105,7 @@ class MetaService:
         停用）就先列平台上登记的全部模型，并说明分配之前不能运行。
 
         ★ 与权限类型无关：同一个智能体对所有使用者能用的模型相同。
-        ★ 思考、档位、温度等能力仍按 model_catalog 表（平台不登记能力）；表里没有的按不支持处理。
+        ★ 思考、力度、温度这些参数按模型平台登记的给（ModelInfo.params）；只列对话模型。
         """
         out = ModelKeyOut(status="none")
         try:
@@ -124,7 +126,7 @@ class MetaService:
             return ModelListResponse(data=[], gateway_reachable=False, key=out)
         rows = {r.model: r for r in await self._repo.list_all()}
         return ModelListResponse(
-            data=[_platform_info(m, rows.get(m.name)) for m in models],
+            data=[_platform_info(m, rows.get(m.name)) for m in models if m.chat],
             gateway_reachable=True,
             key=out,
         )
@@ -265,7 +267,7 @@ class MetaService:
 
 
 def _platform_info(m: PlatformModel, row: Any) -> ModelInfo:
-    """平台上的模型 → 编辑器认的形状。规格先看平台（登记时填的），能力看 model_catalog 表。"""
+    """平台上的模型 → 编辑器认的形状。规格、参数看平台（登记时填的），缓存看 model_catalog 表。"""
     return ModelInfo(
         model=m.name,
         # 一律走 Anthropic Messages（线路是别的格式由网关转换）
@@ -273,12 +275,23 @@ def _platform_info(m: PlatformModel, row: Any) -> ModelInfo:
         display_name=m.display_name,
         context_window=m.max_input_tokens or (row.context_window if row else 0),
         max_output_tokens=m.max_output_tokens or (row.max_output_tokens if row else 0),
-        supports_thinking=bool(row and row.supports_thinking),
-        supports_adaptive_thinking=bool(row and row.supports_adaptive_thinking),
-        supports_effort=bool(row and row.supports_effort),
+        params=[
+            ModelParamInfo(
+                key=p.key,
+                type=p.type,
+                label=p.label,
+                description=p.description,
+                custom=p.custom,
+                choices=list(p.choices) or None,
+                choice_labels=dict(p.choice_labels) or None,
+                minimum=p.minimum,
+                maximum=p.maximum,
+                default=p.default,
+            )
+            for p in m.params
+        ],
         supports_cache=bool(row and row.supports_cache),
-        supports_temperature=bool(row and row.supports_temperature),
         min_cacheable_tokens=row.min_cacheable_tokens if row else 0,
         supports_vision=m.supports_vision,
-        is_available=True,
+        is_available=m.reachable,
     )

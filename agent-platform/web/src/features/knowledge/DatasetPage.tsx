@@ -408,7 +408,8 @@ function UploadDrawer({
       } else {
         if (!files.length) return message.warning("先选择文件");
         const form = new FormData();
-        files.forEach((f) => form.append("files", f));
+        // 从文件夹选的带上相对路径（docs/README.md）：同名文件在列表里分得清
+        files.forEach((f) => form.append("files", f, pathOf(f)));
         form.append("doc_form", ds.doc_form);
         form.append("process_rule", JSON.stringify(processRule()));
         const out = await upload.mutateAsync({ form });
@@ -556,15 +557,16 @@ function UploadDrawer({
           <Typography.Text type="secondary"> · 用新的分段规则重新处理，处理完之前旧的分段照常能查</Typography.Text>
         </Typography.Text>
       ) : (
+        <>
         <Upload.Dragger
           multiple
           height={140}
           beforeUpload={(f) => {
-            setFiles((prev) => [...prev, f]);
+            setFiles((prev) => (prev.some((x) => pathOf(x) === pathOf(f)) ? prev : [...prev, f]));
             return false;
           }}
-          onRemove={(f) => setFiles((prev) => prev.filter((x) => x.name !== f.name))}
-          fileList={files.map((f) => ({ uid: f.name, name: f.name, status: "done" as const }))}
+          onRemove={(f) => setFiles((prev) => prev.filter((x) => pathOf(x) !== f.uid))}
+          fileList={files.map((f) => ({ uid: pathOf(f), name: pathOf(f), status: "done" as const }))}
           accept={meta.data?.supported_extensions.map((e) => `.${e}`).join(",")}
         >
           <p style={{ margin: 0 }}>点击或拖拽文件到这里</p>
@@ -573,6 +575,22 @@ function UploadDrawer({
             {Math.round((meta.data?.upload_max_bytes ?? 0) / 1024 / 1024)}MB
           </p>
         </Upload.Dragger>
+        {/* 整个文件夹：保留相对路径，文件夹里不支持的格式跳过 */}
+        <Upload
+          directory
+          showUploadList={false}
+          beforeUpload={(f) => {
+            const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
+            if (meta.data?.supported_extensions.includes(ext))
+              setFiles((prev) => (prev.some((x) => pathOf(x) === pathOf(f)) ? prev : [...prev, f]));
+            return false;
+          }}
+        >
+          <Button size="small" type="link" icon={<Icon name="folder" size={14} />} style={{ paddingLeft: 0, marginTop: 6 }}>
+            选择整个文件夹
+          </Button>
+        </Upload>
+        </>
       )}
 
       <Typography.Title level={5} style={{ marginTop: 20 }}>
@@ -995,4 +1013,9 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       </Space>
     </div>
   );
+}
+
+/** 上传时的文件名：从文件夹选的带相对路径 */
+function pathOf(f: File): string {
+  return f.webkitRelativePath || f.name;
 }

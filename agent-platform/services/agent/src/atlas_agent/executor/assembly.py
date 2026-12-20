@@ -244,6 +244,13 @@ class CapabilityAssembly:
             main = dataclasses.replace(
                 main, max_output_tokens=min(main.max_output_tokens, entry.max_output_tokens)
             )
+        # ★ 参数只带这个模型登记了的：对话里换了模型时，智能体配置的参数是按原来的模型设的，
+        #   原来那个模型的定制参数（厂商私有的能力）不能带到别的模型上
+        if entry is not None:
+            kept = {k: v for k, v in main.params.items() if k in entry.param_keys}
+            if dropped := sorted(set(main.params) - set(kept)):
+                logger.info("模型 %s 没登记参数 %s，这次不传", main.model, "、".join(dropped))
+            main = dataclasses.replace(main, params=kept)
         spec = dataclasses.replace(
             spec,
             model=main,

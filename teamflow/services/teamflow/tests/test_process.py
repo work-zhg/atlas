@@ -198,6 +198,8 @@ async def test_exit_reject_is_next_round_in_same_session() -> None:
     assert node["session"]["state"] == "active"
     assert [i["kind"] for i in node["instructions"]] == ["kickoff", "revise"]
     assert all(i["status"] == "sent" for i in node["instructions"])
+    # 页面上只给人看退回意见，不摊开拼好的整段指令
+    assert [i["note"] for i in node["instructions"]] == [None, "补上验收标准"]
     assert "补上验收标准" in w.atlas.texts(node["session"]["thread_id"])[1]
 
 
@@ -287,6 +289,24 @@ async def test_terminate_stops_everything() -> None:
     # 流程空间转只读
     r = await w.as_("zhou").put(f"/api/v1/processes/{pid}/space?path=x.md", content=b"x")
     assert r.status_code == 409
+
+
+async def test_ended_process_still_listed_after_template_unbound() -> None:
+    w = World()
+    env = await setup_project(w)
+    proc = await _start(w, env)
+    li = w.as_("li")
+    binding = f"/api/v1/projects/{env['project']['id']}/templates/{env['template']['id']}"
+    # 还有进行中的流程：不能解绑
+    assert (await li.delete(binding)).status_code == 409
+    ok(await li.post(f"/api/v1/processes/{proc['id']}/terminate", {}))
+    ok(await li.delete(binding))
+    # 已结束的流程照样列得出来、打得开，各步骤当作没人负责
+    rows = ok(await li.get(f"/api/v1/projects/{env['project']['id']}/processes?status=terminated"))
+    assert [r["id"] for r in rows] == [proc["id"]]
+    assert all(n["executors"] == [] for n in rows[0]["nodes"])
+    detail = ok(await li.get(f"/api/v1/processes/{proc['id']}"))
+    assert detail["status"] == "terminated"
 
 
 async def test_read_only_member_can_view_but_not_run() -> None:

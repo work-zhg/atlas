@@ -1,6 +1,6 @@
 """供应商能写成数据的部分（c4-model/modelgateway/code-gateway-provider.html）。
 
-认证方式、各格式的默认地址、查余额和拉模型列表的接口都是数据；只有字段改名、用量换算、
+认证方式、各格式的默认地址、查余额和拉模型列表的接口、默认的参数写法都是数据；只有用量换算、
 报错归类这类逻辑才写方言（dialect.py）。Azure、Gemini 只靠数据就能接。
 
 ★ 这里的地址是「添加账号时的默认值」，账号上登记的地址才是真正用的。
@@ -50,6 +50,8 @@ class ProviderSpec:
     key_optional: bool = False
     #: 海外供应商：默认经出网代理
     overseas: bool = False
+    #: 加线路时默认选的参数写法（gw_param_style 的编码）；线路上可以改
+    param_style: str = "standard"
 
     def auth_style(self, fmt: Format) -> AuthStyle:
         return self.auth.get(fmt, AuthStyle.BEARER)
@@ -105,6 +107,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
             "通义千问（百炼）",
             (_O,),
             {_O: "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+            param_style="qwen",
         ),
         ProviderSpec(
             "volcengine",

@@ -45,13 +45,16 @@ from atlas_engine.contracts import (
     REFUSAL_STOP_REASONS,
     EngineError,
     ModelEmptyResponse,
+    ModelOutputTruncated,
     ModelRefused,
     WaitingOn,
     classify,
 )
 from atlas_engine.contracts.events import Answer, EventFactory, EventType, Thinking, TraceEvent
+from atlas_engine.contracts.mcp_naming import mcp_calls
 from atlas_engine.contracts.messages import StoredLike
 from atlas_engine.contracts.spec import AgentSpec
+from atlas_engine.kernel.context.recovery import is_output_truncated
 from atlas_engine.kernel.middleware.subagents import SUBAGENT_TOOL, task_brief
 from atlas_engine.runtime.failures import model_call_failure
 from atlas_engine.runtime.messages import Transcript, history_messages
@@ -245,8 +248,10 @@ def _started_data(spec: AgentSpec, approval_mode: str | None = None) -> dict[str
         "agent_slug": spec.slug,
         "agent_name": spec.name,
         "model": spec.model.model,
-        "effort": spec.model.resolve_effort(),
-        "thinking": spec.model.resolve_thinking(),
+        # 界面看 thinking == "off" 决定等待时说什么；没配置的由网关按登记补，这里记 auto
+        "params": dict(spec.model.params),
+        "effort": spec.model.params.get("effort"),
+        "thinking": spec.model.params.get("thinking") or "auto",
         "tools": sorted(spec.tool_names),
         # 审计与前端展示：这一段开始时的审批模式
         "approval_mode": approval_mode or spec.approval.default_mode,
@@ -381,6 +386,8 @@ async def run(
     # 被放弃的调用：历史里发起了、没有结果、本段也不在等（不在 waiting_on 里）。
     # SuspensionMiddleware 在图入口给它们补的「已取消」是给模型看的占位，不是本段的工具结果
     abandoned = announced - settled - set(waiting_on or {})
+    # MCP 工具的模型侧名 → (server, 线上名)：tool.started 据此标来源
+    mcp = mcp_calls(spec.tool_names)
     # 「模型读了某个技能的 SKILL.md」→ skill.loaded（技能 / MCP 设计 §7.4）
     skills = SkillLoadTracker(spec.skills)
     # 图最终的 waiting_on —— 非空说明图是因为挂起才跳出的（取自 values 流的最后一帧）
@@ -486,6 +493,7 @@ async def run(
                     settled,
                     announced=announced,
                     abandoned=abandoned,
+                    mcp=mcp,
                 ):
                     yield event
                     for kind, data in skills.observe(event.type, event.data):
@@ -603,6 +611,21 @@ async def run(
         )
         return
 
+    # 最后一次回复被输出上限截断、没调工具：没写完（上下文中间件已经调高上限重试过一次）
+    last = next((m for m in reversed(transcript.messages) if isinstance(m, AIMessage)), None)
+    if last is not None and is_output_truncated(last) and not last.tool_calls:
+        logger.warning("run %s 模型（%s）的回复写到输出上限被截断", run_id, spec.model.model)
+        yield events.make(
+            EventType.RUN_FAILED,
+            {
+                "error_kind": ModelOutputTruncated.kind,
+                "message": "回复超过了模型一次能写的长度，没写完。可以让它分几步做"
+                "（大段内容分几个文件写），或者换一个输出上限更大的模型",
+                "retryable": ModelOutputTruncated.retryable,
+            },
+        )
+        return
+
     # 这一段什么也没产出（没有正文、没调工具、没拿到工具结果）：模型异常结束，不能记成成功
     if not text and not _acted(transcript):
         logger.warning("run %s 模型（%s）这一轮没有任何输出", run_id, spec.model.model)
@@ -610,7 +633,7 @@ async def run(
             EventType.RUN_FAILED,
             {
                 "error_kind": ModelEmptyResponse.kind,
-                "message": "模型这次没有给出回复，请重试，或在输入框旁换一个模型",
+                "message": "模型这次没有给出回复，请重试，或者换一个模型",
                 "retryable": ModelEmptyResponse.retryable,
             },
         )
@@ -800,6 +823,7 @@ def _from_updates(
     *,
     announced: set[str] | None = None,
     abandoned: Collection[str] = frozenset(),
+    mcp: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[TraceEvent]:
     """节点状态更新 → 工具 / 待办 / 子智能体事件。
 
@@ -812,9 +836,13 @@ def _from_updates(
 
     file.written 不在这里：文件写入不经过 graph state（工作区在对象存储），
     由 FilesystemMiddleware 经 custom stream 补发。
+
+    mcp：本智能体的 MCP 工具（模型侧名 → (server, 线上名)）。它们的 tool.started 带上
+    source=mcp、server、tool，前端按字段显示「调用 server · tool」。
     """
     if announced is None:
         announced = set()
+    mcp = mcp or {}
     out: list[TraceEvent] = []
     for _node, payload in _node_updates(chunk):
         for message in payload.get("messages") or []:
@@ -833,6 +861,8 @@ def _from_updates(
                         events.make(EventType.SUBAGENT_STARTED, _subagent_started(call), depth)
                     )
                 else:
+                    if (origin := mcp.get(str(call.get("name")))) is not None:
+                        call = {**call, "source": "mcp", "server": origin[0], "tool": origin[1]}
                     out.append(events.make(EventType.TOOL_STARTED, call, depth))
 
             if (result := tool_result_from(message)) and result.get("call_id") in settled:

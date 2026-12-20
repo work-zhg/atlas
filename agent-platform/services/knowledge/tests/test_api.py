@@ -63,6 +63,15 @@ CUSTOM = {
 }
 
 
+async def test_folder_upload_keeps_relative_path(client: Any, rt: Any) -> None:
+    """从文件夹选的文件带相对路径：名字里保留路径，同名文件分得清（产品走查 2026-12-17 #11）。"""
+    ds = await _dataset(client)
+    nested = await _upload(client, rt, ds["id"], name="客服/faq.txt", process_rule=CUSTOM)
+    assert nested["name"] == "客服/faq.txt"
+    r = await client.get(f"/v1/datasets/{ds['id']}/documents/{nested['id']}/file", headers=ALICE)
+    assert r.status_code == 200 and r.content == FAQ.encode()
+
+
 async def test_full_flow(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], process_rule=CUSTOM)
@@ -72,6 +81,10 @@ async def test_full_flow(client: Any, rt: Any) -> None:
     assert got["indexing_status"] == "completed", got
     assert got["segment_count"] == 4 and got["completed_segments"] == 4
     assert got["process_rule"]["mode"] == "custom"
+    # 原文件原样下得回来（文档详情的「下载原文件」）
+    r = await client.get(f"/v1/datasets/{ds['id']}/documents/{doc['id']}/file", headers=ALICE)
+    assert r.status_code == 200 and r.content == FAQ.encode()
+    assert "faq.txt" in r.headers["content-disposition"]
 
     # 语义 / 全文 / 混合（加权重排）都能找到退款那段
     for cfg in (

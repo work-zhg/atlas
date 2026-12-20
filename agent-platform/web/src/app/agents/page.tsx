@@ -6,21 +6,22 @@
  * ★ 已归档的不混在列表里，从「已归档」进；类型不做筛选维度（Claude Code 驱动的只在卡片上打个标签）。
  * ★ 创建是弹窗：名称 + 从哪个模板开始，建好直接进编辑页。
  */
-import { App as AntdApp, Button, Empty, Input, Modal, Segmented, Select, Skeleton } from "antd";
+import { Alert, App as AntdApp, Button, Empty, Input, Modal, Segmented, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
-import { useAgents, useCreateAgent, useDefaultAgent } from "@/api/agents";
+import { useAgents, useAgentTemplates, useCreateAgent, useDefaultAgent } from "@/api/agents";
 import { useModels } from "@/api/meta";
 import type { Agent } from "@/api/types";
 import { Icon } from "@/components/Icon";
 import { AgentCard } from "@/features/agents/AgentCard";
 import styles from "@/features/agents/agents.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
-import { type CliWhere, createBody, TEMPLATES, type TemplateId } from "@/features/agents/templates";
+import { type CliWhere, createBody, isCliTemplate } from "@/features/agents/templates";
 import { can, useMe } from "@/lib/session";
 
-type Scope = "all" | "mine" | "shared";
+/** digital = 以 Agent 为权限的（数字员工，多半是 TeamFlow 等业务应用在用）：单独一类，不混在「全部」里 */
+type Scope = "all" | "mine" | "shared" | "digital";
 type Sort = "recent" | "updated" | "name";
 
 const time = (s?: string | null) => (s ? new Date(s).getTime() : 0);
@@ -30,11 +31,15 @@ function CreateModal({ onClose }: { onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const createAgent = useCreateAgent();
   const modelsQ = useModels();
+  const templatesQ = useAgentTemplates();
+  const templates = templatesQ.data ?? [];
   const [name, setName] = useState("");
-  const [tpl, setTpl] = useState<TemplateId>("general");
+  const [tpl, setTpl] = useState("general");
   const [where, setWhere] = useState<CliWhere>("pod");
-  const model = (modelsQ.data?.data ?? []).find((m) => m.is_available && m.selectable)?.model ?? "claude-sonnet-5";
-  const picked = TEMPLATES.find((t) => t.id === tpl)!;
+  // 第一个此刻能用的模型；一个都没有就不让建（不编一个模型名）
+  const model = (modelsQ.data?.data ?? []).find((m) => m.is_available && m.selectable)?.model;
+  const picked = templates.find((t) => t.id === tpl) ?? templates[0];
+  const noModel = modelsQ.isSuccess && !model;
 
   return (
     <Modal
@@ -44,19 +49,32 @@ function CreateModal({ onClose }: { onClose: () => void }) {
       cancelText="取消"
       width={620}
       confirmLoading={createAgent.isPending}
+      okButtonProps={{ disabled: !picked || !model }}
       onCancel={onClose}
       onOk={() =>
-        createAgent.mutate(createBody(picked, name.trim() || picked.name, model, undefined, where), {
+        picked &&
+        model &&
+        createAgent.mutate(createBody(picked, name.trim() || picked.name, model, where), {
           onSuccess: (a) => router.push(`/agents/${a.id}`),
           onError: (e) => message.error(e.message),
         })
       }
     >
+      {noModel && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message="这个企业还没有能用的模型"
+          description="请联系模型管理员在模型平台登记或开通模型，之后再来创建。"
+        />
+      )}
       <div style={{ fontWeight: 600, marginBottom: 6 }}>名称</div>
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：合同审阅助手" maxLength={64} autoFocus />
       <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>从哪里开始</div>
+      {templatesQ.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        {TEMPLATES.map((t) => (
+        {templates.map((t) => (
           <div
             key={t.id}
             role="radio"
@@ -68,7 +86,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
           >
             <span
               className={styles.avatar}
-              style={{ width: 32, height: 32, fontSize: 13, background: t.id === "blank" ? "var(--line-2)" : avatarBackground(t.avatarKey) }}
+              style={{ width: 32, height: 32, fontSize: 13, background: t.id === "blank" ? "var(--line-2)" : avatarBackground(t.avatar_key) }}
             >
               {t.id === "blank" ? <Icon name="plus" size={15} /> : avatarLetter(t.name)}
             </span>
@@ -79,7 +97,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
-      {tpl === "coder" && (
+      {picked && isCliTemplate(picked) && (
         <>
           <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>在哪里运行</div>
           <div style={{ display: "grid", gap: 8 }}>
@@ -126,7 +144,7 @@ function ProfileModal({ agent, onClose }: { agent: Agent; onClose: () => void })
       <div style={{ textAlign: "center", padding: "8px 8px 4px" }}>
         <span
           className={styles.avatar}
-          style={{ width: 64, height: 64, fontSize: 26, borderRadius: 16, margin: "0 auto", background: avatarBackground(agent.avatar_key) }}
+          style={{ width: 64, height: 64, fontSize: 26, borderRadius: 16, margin: "0 auto", background: avatarBackground(agent.avatar_key, agent.id) }}
         >
           {avatarLetter(agent.name)}
         </span>
@@ -157,7 +175,7 @@ function AgentsPage() {
   const [creating, setCreating] = useState(params.get("create") === "1");
   const [profile, setProfile] = useState<Agent>();
 
-  const listQ = useAgents({ scope: scope === "all" ? undefined : scope });
+  const listQ = useAgents({ scope: scope === "mine" || scope === "shared" ? scope : undefined });
   const archivedQ = useAgents({ status: "archived" });
   const defaultQ = useDefaultAgent();
   const defaultId = defaultQ.data?.id;
@@ -167,7 +185,10 @@ function AgentsPage() {
     const rows = (archivedView ? archivedQ.data?.data : listQ.data?.data)?.filter(
       (a) => (archivedView ? a.status === "archived" : a.status !== "archived"),
     );
-    const found = (rows ?? []).filter((a) => !kw || `${a.name} ${a.description}`.toLowerCase().includes(kw));
+    const digital = (a: Agent) => a.auth_subject === "agent";
+    const found = (rows ?? [])
+      .filter((a) => archivedView || (scope === "digital" ? digital(a) : !digital(a) || a.id === defaultId))
+      .filter((a) => !kw || `${a.name} ${a.description}`.toLowerCase().includes(kw));
     const by: Record<Sort, (a: Agent, b: Agent) => number> = {
       recent: (a, b) => time(b.last_used_at) - time(a.last_used_at) || time(b.updated_at) - time(a.updated_at),
       updated: (a, b) => time(b.updated_at) - time(a.updated_at),
@@ -176,7 +197,7 @@ function AgentsPage() {
     const sorted = [...found].sort(by[sort]);
     // 默认智能体置顶
     return [...sorted.filter((a) => a.id === defaultId), ...sorted.filter((a) => a.id !== defaultId)];
-  }, [listQ.data, archivedQ.data, archivedView, keyword, sort, defaultId]);
+  }, [listQ.data, archivedQ.data, archivedView, keyword, sort, defaultId, scope]);
 
   const archivedCount = (archivedQ.data?.data ?? []).filter((a) => a.status === "archived").length;
   const loading = archivedView ? archivedQ.isPending : listQ.isPending;
@@ -204,6 +225,7 @@ function AgentsPage() {
                 { value: "all", label: "全部" },
                 { value: "mine", label: "我创建的" },
                 { value: "shared", label: "共享给我的" },
+                { value: "digital", label: "数字员工" },
               ]}
             />
             <Input

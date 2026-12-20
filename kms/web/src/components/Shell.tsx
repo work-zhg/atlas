@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * kms-ui 的骨架：顶部一级菜单（密钥、审计、根密钥）+ 内容区。页面少，不要左侧二级菜单（原型 kms.html）。
+ * kms-ui 的骨架：顶部一级菜单（密钥、审计、根密钥、系统参数）+ 内容区。页面少，不要左侧二级菜单（原型 kms.html）。
  *
  * ★ 品牌旁的「平台」标签 + 环境名：管的是整个平台的密钥（所有租户、所有系统），提醒一下。
  * ★ 管理员是用户中心系统租户里的人（统一登录）：右上角账号菜单写清楚级别和有没有 kms:audit，
@@ -25,6 +25,7 @@ const MENUS: { href: string; label: string; icon: IconName }[] = [
   { href: "/keys", label: "密钥", icon: "key" },
   { href: "/audit", label: "审计", icon: "scroll" },
   { href: "/root", label: "根密钥", icon: "shield" },
+  { href: "/settings", label: "系统参数", icon: "server" },
 ];
 
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {

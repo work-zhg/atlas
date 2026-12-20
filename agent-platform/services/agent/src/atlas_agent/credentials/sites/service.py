@@ -2,7 +2,7 @@
 
     pickable()                 可选网站：常见站点 + coderepo 实例（连不上的标出来）
                                + 本租户用过的其他地址
-    resolve(site_ids)          网站 id → Site（coderepo 实例问一次 RepoInstanceSource）
+    resolve(refs)              SiteRef → Site：按来源分发（coderepo 实例问一次 RepoInstanceSource）
     ensure_trusted(sites)      SSH 网站第一次在这个租户里用到时连过去取主机公钥、记住；
                                内置站点用内置的
     known_hosts(endpoints)     下发用：每台主机认哪几行；身份变了的不给（这一轮跳过它的 SSH）
@@ -33,14 +33,12 @@ from ...errors import AppError, Conflict
 from .builtin import BUILTIN_SITES, builtin_host_keys
 from .scanner import HostKeyScanner
 from .values import (
-    CODEREPO_PREFIX,
-    CUSTOM_PREFIX,
     HostKeys,
     HostUnreachable,
-    InvalidSite,
     RepoInstance,
     Site,
     SiteNotFound,
+    SiteRef,
     SiteSource,
     SshEndpoint,
 )
@@ -162,27 +160,34 @@ class SiteCatalog:
         for row in await self._repo.all():
             endpoint = SshEndpoint(row.host, row.port)
             if endpoint not in taken:
-                sites.append(Site.custom(f"{CUSTOM_PREFIX}{endpoint}"))
+                sites.append(Site.custom(endpoint))
         return sites, error
 
-    async def resolve(self, site_ids: Iterable[str]) -> tuple[Site, ...]:
-        out: list[Site] = []
-        for site_id in dict.fromkeys(site_ids):
-            if site_id in BUILTIN_SITES:
-                out.append(BUILTIN_SITES[site_id])
-            elif site_id.startswith(CODEREPO_PREFIX):
-                instance_id = site_id.removeprefix(CODEREPO_PREFIX)
-                inst = next(
-                    (i for i in await self.instances() if i.instance_id == instance_id), None
-                )
-                if inst is None:
-                    raise SiteNotFound("代码仓库里没有这个实例", site_id=site_id)
-                out.append(Site.of_instance(inst))
-            elif site_id.startswith(CUSTOM_PREFIX):
-                out.append(Site.custom(site_id))
-            else:
-                raise InvalidSite(f"不认识的网站：{site_id!r}")
-        return tuple(out)
+    async def resolve(self, refs: Iterable[SiteRef]) -> tuple[Site, ...]:
+        """每种来源一个解析器；加一种来源 = SiteSource 加一个值 + 这里登记一个解析器。"""
+        resolvers = {
+            SiteSource.BUILTIN: self._builtin,
+            SiteSource.CODEREPO: self._instance,
+            SiteSource.CUSTOM: self._custom,
+        }
+        return tuple([await resolvers[ref.source](ref) for ref in dict.fromkeys(refs)])
+
+    @staticmethod
+    async def _builtin(ref: SiteRef) -> Site:
+        site = BUILTIN_SITES.get(ref.ref)
+        if site is None:
+            raise SiteNotFound("没有这个常见站点", site=ref.ref)
+        return site
+
+    async def _instance(self, ref: SiteRef) -> Site:
+        inst = next((i for i in await self.instances() if i.instance_id == ref.ref), None)
+        if inst is None:
+            raise SiteNotFound("代码仓库里没有这个实例", instance_id=ref.ref)
+        return Site.of_instance(inst)
+
+    @staticmethod
+    async def _custom(ref: SiteRef) -> Site:
+        return Site.custom(SshEndpoint.of_text(ref.ref))
 
     # ------------------------------------------------------------------ 主机信任
 

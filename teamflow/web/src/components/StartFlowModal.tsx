@@ -8,7 +8,7 @@
  * ★ 表单只摆发起必填的字段，其余收在「展开其他字段」里（发起阶段有可改规则时只列能填的）；
  *   文件字段不出现：发起时流程里还没有文件。按字段名称传，值用接口写法。
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,6 +40,18 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
   const members = useTeamMembers(project.team_id);
   const picked = project.bindings.find((b) => b.template.id === tpl);
   const nameOf = useNameOf(Object.values(picked?.assignments ?? {}).flatMap((a) => a.members));
+  // 每张模板卡片都显示步骤概要（只有选中的那张显示的话，切换时弹窗高度会跳）
+  const versions = useQueries({
+    queries: project.bindings
+      .filter((b) => b.version_no > 0)
+      .map((b) => ({
+        queryKey: ["template", b.template.id, "version", b.version_no],
+        queryFn: () => api.get<{ structure: Structure }>(`/templates/${b.template.id}/versions/${b.version_no}`),
+        staleTime: 5 * 60_000,
+      })),
+  });
+  const structureOf = (b: Binding) =>
+    versions[project.bindings.filter((x) => x.version_no > 0).indexOf(b)]?.data?.structure;
   const version = useQuery({
     queryKey: ["template", tpl, "version", picked?.version_no],
     queryFn: () => api.get<{ structure: Structure }>(`/templates/${tpl}/versions/${picked!.version_no}`),
@@ -119,7 +131,7 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
             <b className="sm">{b.template.name}</b>
             <span className="xs faint">{b.version_no ? `v${b.version_no}` : "还没发布"}</span>
           </div>
-          {b.template.id === tpl && version.data && <div className="mini">{summary(version.data.structure)}</div>}
+          {structureOf(b) && <div className="mini">{summary(structureOf(b)!)}</div>}
           {!b.ready && (
             <div className="xs warn-text" style={{ marginTop: 6 }}>
               还差：{b.missing.map((m) => `${b.roles_of_template[m.role] ?? m.role}${MISSING[m.what] ?? ""}`).join("、")}，配齐才能发起 ·{" "}
@@ -153,7 +165,7 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
       <div className="sm" style={{ marginBottom: 6, fontWeight: 600 }}>
         标题
       </div>
-      <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="一句话说清要做什么（数字员工也会看到）" />
+      <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="一句话说清要做什么" />
       {!!form.fields.length && (
         <div style={{ marginTop: 16, borderTop: "1px solid var(--tf-line-soft)", paddingTop: 10 }}>
           <div className="sm row" style={{ marginBottom: 8, fontWeight: 600, gap: 8 }}>

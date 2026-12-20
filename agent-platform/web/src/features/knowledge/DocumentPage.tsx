@@ -1,15 +1,19 @@
 "use client";
 
 /** 文档详情：分段列表（搜索、启停、编辑、新增、删除；父子模式展示子块）与处理信息。 */
-import { Alert, App, Button, Descriptions, Empty, Input, Modal, Pagination, Popconfirm, Space, Switch, Tag, Typography } from "antd";
+import { Alert, App, Button, Collapse, Descriptions, Empty, Input, Modal, Pagination, Popconfirm, Space, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 
+import { Icon } from "@/components/Icon";
 import { relativeTime } from "@/lib/format";
 
 import {
+  type KbDocument,
   type Segment,
   STATUS_LABEL,
+  downloadOriginal,
   kbApi,
   parseWarnings,
   pathLabel,
@@ -30,6 +34,29 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
   const [text, setText] = useState("");
   const act = useKbMutation(async (fn: () => Promise<unknown>) => fn());
   const canWrite = !!ds.data?.can_write && doc.data?.indexing_status === "completed";
+  const router = useRouter();
+  const pickRef = useRef<HTMLInputElement>(null);
+  const [replacing, setReplacing] = useState(false);
+  /** 上传新版本：分段规则沿用这份文档的，入库完成后旧版本不再参与检索 */
+  const replace = async (file: File) => {
+    setReplacing(true);
+    try {
+      const form = new FormData();
+      form.append("files", file);
+      form.append("supersedes", documentId);
+      const pr = doc.data?.process_rule;
+      if (pr) form.append("process_rule", JSON.stringify({ mode: pr.mode, rules: pr.rules }));
+      if (doc.data) form.append("doc_form", doc.data.doc_form);
+      const out = await kbApi.upload(datasetId, form);
+      message.success("已上传新版本，入库完成后替换旧的");
+      const next = out.documents[0];
+      if (next) router.push(`/knowledge/${datasetId}/documents/${next.id}`);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setReplacing(false);
+    }
+  };
 
   async function run(fn: () => Promise<unknown>, ok?: string) {
     try {
@@ -44,7 +71,6 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
 
   if (doc.error) return <Alert type="error" showIcon message={(doc.error as Error).message} style={{ margin: 24 }} />;
   const d = doc.data;
-  const rules = d?.process_rule?.rules;
 
   return (
     <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
@@ -58,10 +84,34 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
           </Typography.Title>
           <Space>
             <Input.Search placeholder="搜索分段" allowClear onSearch={(v) => (setKeyword(v || undefined), setPage(1))} />
-            {canWrite && (
-              <Button onClick={() => (setEditing("new"), setText(""))} type="primary">
-                添加分段
+            {d?.data_source_type === "upload_file" && (
+              <Button
+                icon={<Icon name="download" size={14} />}
+                onClick={() => void downloadOriginal(datasetId, documentId, d.data_source_info.filename ?? d.name).catch((e: Error) => message.error(e.message))}
+              >
+                下载原文件
               </Button>
+            )}
+            {canWrite && (
+              <>
+                {/* 换成新文件：作为这份的新版本入库，旧版本留在版本历史里（产品走查 2026-12-17 #11） */}
+                <Button icon={<Icon name="upload" size={14} />} loading={replacing} onClick={() => pickRef.current?.click()}>
+                  上传新版本
+                </Button>
+                <input
+                  ref={pickRef}
+                  type="file"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void replace(f);
+                  }}
+                />
+                <Button onClick={() => (setEditing("new"), setText(""))} type="primary">
+                  添加分段
+                </Button>
+              </>
             )}
           </Space>
         </div>
@@ -168,12 +218,52 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
                 />
               </Descriptions.Item>
             )}
-            <Descriptions.Item label="分段">{d.segment_count}</Descriptions.Item>
             <Descriptions.Item label="字数">{d.word_count.toLocaleString()}</Descriptions.Item>
+            <Descriptions.Item label="分段">{d.segment_count}</Descriptions.Item>
             <Descriptions.Item label="大小">{((d.data_source_info.size ?? 0) / 1024).toFixed(1)} KB</Descriptions.Item>
-            <Descriptions.Item label="入库耗时">{d.indexing_latency != null ? `${d.indexing_latency}s` : "—"}</Descriptions.Item>
             <Descriptions.Item label="上传">{relativeTime(d.created_at)}</Descriptions.Item>
-            <Descriptions.Item label="分段规则">
+          </Descriptions>
+        )}
+        {/* 分段参数是排查问题时看的：默认收起（产品走查 2026-12-17 #13） */}
+        {d && (
+          <Collapse
+            ghost
+            size="small"
+            style={{ marginTop: 8, marginInline: -16 }}
+            items={[{ key: "rule", label: "分段设置", children: <SegmentRule d={d} /> }]}
+          />
+        )}
+      </div>
+
+      <Modal
+        open={!!editing}
+        title={editing === "new" ? "添加分段" : `编辑分段 #${(editing as Segment | undefined)?.position ?? ""}`}
+        onCancel={() => setEditing(undefined)}
+        confirmLoading={act.isPending}
+        width={680}
+        onOk={async () => {
+          const ok =
+            editing === "new"
+              ? await run(() => kbApi.createSegment(datasetId, documentId, text), "已添加")
+              : await run(() => kbApi.updateSegment(datasetId, documentId, (editing as Segment).id, { content: text }), "已保存");
+          if (ok) setEditing(undefined);
+        }}
+      >
+        {d?.doc_form === "hierarchical_model" && (
+          <Alert type="info" showIcon style={{ marginBottom: 8 }} message="保存后会按文档的子块规则重新切分子块。" />
+        )}
+        <Input.TextArea rows={12} value={text} onChange={(e) => setText(e.target.value)} />
+      </Modal>
+    </div>
+  );
+}
+
+/** 分段参数（排查问题时看）：规则、标题层级、父块 / 子块大小、入库耗时 */
+function SegmentRule({ d }: { d: KbDocument }) {
+  const rules = d.process_rule?.rules;
+  return (
+    <Descriptions column={1} size="small">
+      <Descriptions.Item label="分段规则">
               {d.process_rule?.mode === "automatic"
                 ? "自动"
                 : d.process_rule?.mode === "structure" || rules?.parent_mode === "structure"
@@ -198,29 +288,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
             {rules?.subchunk_segmentation && (
               <Descriptions.Item label="子块">{rules.subchunk_segmentation.max_tokens} 字符</Descriptions.Item>
             )}
-          </Descriptions>
-        )}
-      </div>
-
-      <Modal
-        open={!!editing}
-        title={editing === "new" ? "添加分段" : `编辑分段 #${(editing as Segment | undefined)?.position ?? ""}`}
-        onCancel={() => setEditing(undefined)}
-        confirmLoading={act.isPending}
-        width={680}
-        onOk={async () => {
-          const ok =
-            editing === "new"
-              ? await run(() => kbApi.createSegment(datasetId, documentId, text), "已添加")
-              : await run(() => kbApi.updateSegment(datasetId, documentId, (editing as Segment).id, { content: text }), "已保存");
-          if (ok) setEditing(undefined);
-        }}
-      >
-        {d?.doc_form === "hierarchical_model" && (
-          <Alert type="info" showIcon style={{ marginBottom: 8 }} message="保存后会按文档的子块规则重新切分子块。" />
-        )}
-        <Input.TextArea rows={12} value={text} onChange={(e) => setText(e.target.value)} />
-      </Modal>
-    </div>
+      <Descriptions.Item label="入库耗时">{d.indexing_latency != null ? `${d.indexing_latency}s` : "—"}</Descriptions.Item>
+    </Descriptions>
   );
 }

@@ -13,8 +13,11 @@ from collections.abc import Mapping
 #: 用户处理不了的模型故障（5xx、网络、请求被上游拒绝）统一这样说 —— 原因只进日志：
 #: 原文对用户没有用，还会露出供应商、网关的细节
 SYSTEM_BUSY = "系统忙不过来了，请稍后再试"
-#: 额度用完、请求太频繁：换一个模型通常就能接着用
-MODEL_QUOTA = "当前模型的额度用完了（或请求太频繁），可以在输入框旁换一个模型，或稍后再试"
+#: 额度用完、请求太频繁：换一个模型通常就能接着用。
+#: ★ 不说「在输入框旁」：TeamFlow 等嵌入方没有模型选择器
+MODEL_QUOTA = "当前模型的额度用完了（或请求太频繁），可以换一个模型，或稍后再试"
+#: 模型网关的线路都在限流冷却里（model_busy）：一般过一会儿就好，不是额度用完
+MODEL_BUSY = "当前模型正忙（请求太多），请稍等一会儿再试，或者换一个模型"
 
 
 class EngineError(Exception):
@@ -56,6 +59,15 @@ class ModelEmptyResponse(EngineError):
 
     kind = "model_empty_response"
     retryable = True
+
+
+class ModelOutputTruncated(EngineError):
+    """最后一次回复写到模型的输出上限被截断、没有调工具（调高上限重试过一次仍然如此）。
+
+    ★ 不能当成功：用户看到的是没说完的话；截在思考里时什么都看不到（qwen4 只有 8K 输出）。
+    """
+
+    kind = "model_output_truncated"
 
 
 class ContextOverflow(EngineError):

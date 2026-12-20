@@ -96,10 +96,37 @@ def test_extract_summary_falls_back_to_unclosed_analysis() -> None:
     assert _extract_summary("<analysis>草稿</analysis>\n<summary>") == "草稿"
 
 
-def test_summarizer_model_treats_legacy_default_as_unset() -> None:
+def test_summarizer_model_defaults_to_the_agent_model() -> None:
     from atlas_engine.contracts.spec import resolve_summarizer_model
 
     assert resolve_summarizer_model("", "deepseek-chat") == "deepseek-chat"
     assert resolve_summarizer_model(None, "deepseek-chat") == "deepseek-chat"
-    assert resolve_summarizer_model("claude-haiku-4-5", "deepseek-chat") == "deepseek-chat"
     assert resolve_summarizer_model("qwen-max", "deepseek-chat") == "qwen-max"
+
+
+def test_migration_clears_the_legacy_summarizer_default() -> None:
+    """旧版编辑器写进去的 claude-haiku-4-5 不是用户的选择：迁移 0056 清成空（含子智能体）。"""
+    import importlib.util
+    from pathlib import Path
+
+    path = (
+        Path(__file__).parents[1]
+        / "services/agent/migrations/versions/0056_clear_legacy_summarizer.py"
+    )
+    loader = importlib.util.spec_from_file_location("m0056", path)
+    assert loader is not None and loader.loader is not None
+    module = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(module)
+    spec = {
+        "compaction": {"summarizer_model": "claude-haiku-4-5"},
+        "subagents": [
+            {"compaction": {"summarizer_model": "claude-haiku-4-5"}},
+            {"compaction": None},
+        ],
+    }
+    fixed = module._cleared(spec)
+    assert fixed["compaction"]["summarizer_model"] == ""
+    assert fixed["subagents"][0]["compaction"]["summarizer_model"] == ""
+    # 用户自己选的、没设置的不动
+    assert module._cleared({"compaction": {"summarizer_model": "qwen-max"}}) is None
+    assert module._cleared({"model": {"model": "claude-haiku-4-5"}}) is None

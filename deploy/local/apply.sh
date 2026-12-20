@@ -40,7 +40,6 @@ sed "s#__POD_CIDRS__#${pod_cidrs}#" deploy/local/08-sandbox-network.yaml | kubec
 kubectl -n atlas-system create secret generic atlas-server-creds \
   --from-literal=oss_access_key_id="${OSS_ACCESS_KEY_ID}" \
   --from-literal=oss_access_key_secret="${OSS_ACCESS_KEY_SECRET}" \
-  --from-literal=cli_model_base_url="${ATLAS_CLI_MODEL_BASE_URL:-${ATLAS_ACP_MODEL_BASE_URL:-${ATLAS_CLUSTER_MODEL_BASE_URL:-}}}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # 身份凭据（X-Identity-Grant）的签名密钥：Atlas 打开 CLI 会话时签、MCP 网关验，网关据此给上游写
@@ -71,7 +70,8 @@ kubectl -n atlas-system delete deployment/atlas-litellm service/atlas-litellm se
 # ★ 换某个系统的密钥：删掉 Secret 里那一项再跑本脚本，然后滚动重启那个系统和运营中心
 OPS_ARGS=()
 OPS_JSON=""
-for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report; do
+for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report \
+    devicegw; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")
@@ -168,6 +168,23 @@ REDIS_ADDR="${ATLAS_REDIS_ADDR:-${HOST_IP}:6380}"
 OSS_ADDR="${ATLAS_OSS_ADDR:-${HOST_IP}:9000}"
 QDRANT_ADDR="${ATLAS_QDRANT_ADDR:-${HOST_IP}:6333}"
 OTEL_ADDR="${ATLAS_OTEL_ADDR:-${HOST_IP}:4318}"
+# 平台自己的网段（atlas_netguard，报表的分析库不能落在里面）：Pod 网段（上面探测的）、Service 网段、
+# 各节点的地址、宿主地址。Service 网段的探测同 egress-rules.sh；PLATFORM_CIDRS="a,b" 手动指定
+platform_cidrs="${PLATFORM_CIDRS:-}"
+if [ -z "$platform_cidrs" ]; then
+  svc_cidrs="$(kubectl get servicecidrs -o jsonpath='{range .items[*]}{.spec.cidrs[*]}{"\n"}{end}' 2>/dev/null \
+    | tr ' ' '\n' || true)"
+  [ -n "$svc_cidrs" ] || svc_cidrs="$(kubectl create service clusterip atlas-cidr-probe --tcp=80:80 \
+    --clusterip=1.1.1.1 --dry-run=server -o name 2>&1 \
+    | sed -n 's/.*valid IPs is \([0-9a-f.:/,]*\).*/\1/p' | tr ',' '\n' || true)"
+  [ -n "$svc_cidrs" ] || { echo "取不到 Service 网段，用 PLATFORM_CIDRS 指定" >&2; exit 1; }
+  node_ips="$(kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}{range .items[*].status.addresses[?(@.type=="ExternalIP")]}{.address}{"\n"}{end}')"
+  platform_cidrs="$( { printf '%s\n' ${pod_cidrs//,/ } $svc_cidrs
+    printf '%s\n' $node_ips "$HOST_IP" | awk 'NF && /\//{print; next} NF && /:/{print $0"/128"; next} NF{print $0"/32"}'
+  } | sed '/^$/d' | sort -u | paste -sd, -)"
+fi
+PLATFORM_NETWORKS="[\"${platform_cidrs//,/\",\"}\"]"
+echo "平台网段 = $PLATFORM_NETWORKS"
 PUBLIC_ORIGIN="${ATLAS_PUBLIC_ORIGIN:-http://localhost:8080}"
 # 对外是 HTTPS 时登录 Cookie 加 Secure（用户中心）
 case "$PUBLIC_ORIGIN" in https://*) PUBLIC_HTTPS=true ;; *) PUBLIC_HTTPS=false ;; esac
@@ -177,6 +194,7 @@ render() {
       -e "s#__HOST_IP__:9000#${OSS_ADDR}#g" -e "s#__HOST_IP__:6333#${QDRANT_ADDR}#g" \
       -e "s#__HOST_IP__:4318#${OTEL_ADDR}#g" \
       -e "s#__PUBLIC_ORIGIN__#${PUBLIC_ORIGIN}#g" -e "s#__PUBLIC_HTTPS__#${PUBLIC_HTTPS}#g" \
+      -e "s#__PLATFORM_NETWORKS__#${PLATFORM_NETWORKS}#g" \
       -e "s#__HOST_IP__#${HOST_IP}#g" "$1"
 }
 
@@ -187,6 +205,24 @@ for svc in atlas-usercenter atlas-skill atlas-server atlas-teamflow; do
     kubectl -n atlas-system delete svc "$svc"
   fi
 done
+
+# 系统参数的初始值（deploy/local/params/README.md）：每个服务一个 ConfigMap，服务的 initContainer 跑
+#   `params seed`，只写库里还没覆盖的。★ 系统参数不走环境变量
+for f in deploy/local/params/*.json; do
+  name="$(basename "$f" .json)"
+  kubectl -n atlas-system create configmap "atlas-params-${name}" \
+    --from-file=params.json=<(render "$f") --dry-run=client -o yaml | kubectl apply -f -
+done
+# 一次性：入库增强的模型原来在 ConfigMap atlas-model-platform 的 kb_enrich_model（环境变量）里，
+#   搬进知识库的初始值 model.enrich_model（同样只写还没设过的）。以后在运营中心改，这个 ConfigMap 不再读
+kb_enrich="$(kubectl -n atlas-system get configmap atlas-model-platform \
+  -o jsonpath='{.data.kb_enrich_model}' 2>/dev/null || true)"
+if [ -n "$kb_enrich" ]; then
+  kubectl -n atlas-system create configmap atlas-params-knowledge \
+    --from-file=params.json=<(render deploy/local/params/knowledge.json \
+      | sed "1s#{#{\"model.enrich_model\": \"${kb_enrich}\",#") \
+    --dry-run=client -o yaml | kubectl apply -f -
+fi
 
 # 用户中心先起：server / knowledge / TeamFlow 都依赖它
 render deploy/local/15-usercenter.yaml | kubectl apply -f -

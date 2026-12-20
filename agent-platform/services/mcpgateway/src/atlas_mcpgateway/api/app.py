@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
+from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from fastapi import FastAPI, Request
@@ -21,6 +22,7 @@ from ..invocation import trace
 from ..invocation.service import ToolInvocation
 from ..kms import kms_client
 from ..maintainer import KmsRewrap, ToolRefresh
+from ..params import gateway_config
 from ..settings import get_settings
 from ..upstream.gateway import UpstreamGateway
 from . import admin, internal
@@ -48,6 +50,12 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 系统参数（params.py，含 settings.py 的 param 字段）：没有的 key 登记一行，运营中心才
+        # 看得到；读库里的值，之后跟着运营中心的修改刷新
+        config = gateway_config()
+        await config.register()
+        live = LiveParams(settings, config)
+        await live.start()
         owned: UserCenterGateway | None = None
         if uc is None:
             owned = UserCenterGateway(settings.uc_base_url, snapshot_ttl_s=settings.authz_ttl_s)
@@ -82,6 +90,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         finally:
             await endpoint.stop()
             await jobs.stop()
+            await live.stop()
             await upstream.aclose()
             await kms.aclose()
             if owned is not None:
@@ -134,7 +143,13 @@ def _mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
-    OpsRoutes.mount(app, guard, McpGatewayTenantLifecycle(get_sessionmaker(), base=Base), jobs=jobs)
+    OpsRoutes.mount(
+        app,
+        guard,
+        McpGatewayTenantLifecycle(get_sessionmaker(), base=Base),
+        config=gateway_config(),
+        jobs=jobs,
+    )
 
 
 def _wire(app: FastAPI, uc: UserCenter) -> None:

@@ -2,13 +2,17 @@
 
     python -m atlas_modelgateway serve                     管理平台（默认 :8090）
     python -m atlas_modelgateway gateway                   模型网关（默认 :8091）
-    python -m atlas_modelgateway migrate                   升级平台库到最新（含运营接口的两张表）
+    python -m atlas_modelgateway migrate                   升级平台库（含运营接口、应用配置的表）
+    python -m atlas_modelgateway params list | params seed 文件.json
+                                     系统参数（settings.py 的 param 字段）：列出声明；部署时写初始值
+                                     （只写还没覆盖的，运营改过的不动）
 
   下面的命令都在一个租户里做（--tenant 租户 uuid），操作人用 --actor（uid）或 --actor-account：
     account list | account add --name 公司账号 --provider deepseek --secret-env DEEPSEEK_API_KEY \
                 [--endpoint anthropic=https://… ...] [--egress proxy]
     model list | model add deepseek-v4-pro --route 公司账号[:上游模型[:优先级[:权重]]] ... \
-                [--display-name …] [--visibility public] [--kind chat] [--price 4,0.4,16]
+                [--display-name …] [--visibility public] [--interface chat ...] [--price 4,0.4,16]
+                [--params '[{"key":"thinking","choices":["adaptive","off"],"default":"adaptive"}]']
     client-key ensure --type Service --code session-title [--name 会话标题] \
                 [--models a,b] [--if-pending]
     smoke --client Service:session-title --model deepseek-flash [--url http://127.0.0.1:8091]
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -59,7 +64,8 @@ from .provider import ProviderCatalog
 from .registry import ModelInput, ModelRegistry, RouteInput
 from .settings import get_settings
 from .shared.health import RouteHealth
-from .shared.kernel import ModelCaps, ModelKind, Price
+from .shared.kernel import Interface, ModelCaps, Price
+from .shared.params import ParamSpec
 from .shared.upstream import AddressGuard
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
@@ -70,6 +76,13 @@ def _port() -> int:
     ATLAS_MODELGATEWAY_PORT=tcp://… 这种遗留变量（atlas-config 踩过同一个坑）。"""
     raw = os.environ.get("ATLAS_MODELGW_HTTP_PORT", "").strip()
     return int(raw) if raw.isdigit() else 8090
+
+
+def _preload() -> None:
+    """进程起来就用掉的系统参数（服务地址、连接池、定时任务的间隔……）先读一次库里的值。"""
+    from atlas_appconfig import preload
+
+    preload(get_settings(), get_settings().database_url)
 
 
 def serve() -> None:
@@ -111,7 +124,8 @@ def migrate(revision: str = "head") -> None:
 
 
 async def _upgrade_opsapi() -> None:
-    """运营接口库的两张表（租户状态、运营请求；各自的版本表）。"""
+    """嵌入的公共库的表：运营接口库、应用配置（系统参数）；各自的版本表。"""
+    from atlas_appconfig import upgrade as upgrade_appconfig
     from atlas_opsapi import upgrade
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -120,6 +134,7 @@ async def _upgrade_opsapi() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(upgrade)
+            await conn.run_sync(upgrade_appconfig)
     finally:
         await engine.dispose()
 
@@ -250,8 +265,11 @@ def model_command(args: argparse.Namespace) -> int:
                     for r in routes.get(m.uuid, [])
                     if r.account_uuid in accounts
                 )
+                interfaces = ",".join(
+                    sorted(i.value for i in ModelCaps.from_json(m.caps).interfaces)
+                )
                 print(
-                    f"{m.name}\t{m.kind}\t{m.visibility}\t"
+                    f"{m.name}\t{interfaces}\t{m.visibility}\t"
                     f"{'启用' if m.enabled else '停用'}\t{lines or '（没有线路）'}"
                 )
             return
@@ -265,7 +283,10 @@ def model_command(args: argparse.Namespace) -> int:
             args.name,
             ModelInput(
                 display_name=args.display_name or args.name,
-                kind=ModelKind(args.kind),
+                caps=ModelCaps(
+                    interfaces=frozenset(Interface(i) for i in (args.interface or ["chat"])),
+                    params=tuple(ParamSpec.from_json(p) for p in json.loads(args.params or "[]")),
+                ),
                 visibility=args.visibility,
                 price=price,
                 routes=_routes(by_name, args.route),
@@ -465,13 +486,13 @@ def market_from_own_command(args: argparse.Namespace) -> int:
             secret = await tools.secrets.account(account).reveal()
             data = MarketInput(
                 display_name=args.display_name or own.display_name or own.name,
-                kind=ModelKind(own.kind),
                 provider=account.provider,
                 endpoints=dict(account.endpoints or {}),
                 upstream_model=first.upstream_model,
                 secret=secret,
                 description=own.description,
                 caps=ModelCaps.from_json(own.caps),
+                param_style=first.param_style,
                 price=Price.from_json(own.price),
                 egress=account.egress,
                 first_content_timeout_s=account.first_content_timeout_s,
@@ -557,6 +578,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("serve")
     sub.add_parser("gateway", help="模型网关：所有模型调用的入口")
     sub.add_parser("migrate")
+    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
+    pr.add_argument("action", choices=["list", "seed"])
+    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
     sub.add_parser("encrypt-secrets", help="客户端 Key 的原文加密存，用户 Key 的原文删掉")
     sub.add_parser("kms-migrate", help="账号密钥、客户端 Key 原文从旧列搬到 KMS（可重复跑）")
     sub.add_parser("refresh-keys", help="重算全部用户 Key 的有效模型")
@@ -589,7 +613,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     madd.add_argument("--display-name", default="")
     madd.add_argument("--visibility", choices=["public", "private"], default="private")
-    madd.add_argument("--kind", choices=["chat", "embedding", "rerank"], default="chat")
+    madd.add_argument(
+        "--interface",
+        action="append",
+        choices=["chat", "embedding", "rerank"],
+        help="支持的接口（可以给多次）；不给 = 对话",
+    )
+    madd.add_argument("--params", default="", help="登记的参数（JSON 数组，ParamSpec 的格式）")
     madd.add_argument("--price", default="", help="输入,缓存命中,输出（元 / 百万 token）")
     _actor_args(madd)
 
@@ -633,6 +663,21 @@ def main(argv: list[str] | None = None) -> int:
         "market-from-own": market_from_own_command,
         "smoke": smoke_command,
     }
+    if args.command == "params":
+        from atlas_appconfig import params_command
+
+        from .params import CONFIG_KEYS
+        from .settings import GatewaySettings
+
+        return params_command(
+            args.action,
+            settings_cls=GatewaySettings,
+            database_url=get_settings().database_url,
+            keys=CONFIG_KEYS,
+            file=args.file,
+        )
+    if args.command != "migrate":
+        _preload()
     try:
         if args.command == "serve":
             serve()

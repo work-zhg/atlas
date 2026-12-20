@@ -48,11 +48,6 @@ export default function MarketPage() {
     <Page>
       <PageHead
         title={`流程市场${cat === "all" ? "" : ` · ${label}`}`}
-        sub={
-          maintainer
-            ? "产品自带的流程模板，不属于任何租户。你在这里新建、编辑、发布、上下架；租户拷走的是拷贝，之后和市场无关"
-            : "产品自带的流程模板。团队管理员拷贝到本团队后再改；市场里的模板不能改"
-        }
         extra={
           maintainer && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>

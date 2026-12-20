@@ -47,7 +47,6 @@ export default function ProjectConfig() {
       <BasicInfo project={p} editable={adm} />
       <div className="row" style={{ margin: "18px 0 10px" }}>
         <h2>流程模板</h2>
-        <span className="sm muted">给每个角色配好人和数字员工，就能在这个项目里发起</span>
         <span className="sp" />
         {adm && (
           <Button icon={<Icon name="plus" size={14} />} onClick={() => setBinding(true)}>
@@ -173,8 +172,7 @@ function BindCard({
           <Icon name="share" size={15} />
         </span>
         <div className="grow">
-          <b>{t.name}</b>
-          <div className="xs faint">{b.version_no ? `用最新发布的 v${b.version_no}；已发起的流程不受之后的修改影响` : "还没发布"}</div>
+          <b>{t.name}</b> {!!b.version_no && <span className="xs faint">v{b.version_no}</span>}
         </div>
         {b.ready ? (
           <span className="rtag" style={{ background: "var(--success-soft)", color: "var(--success)" }}>
@@ -196,7 +194,6 @@ function BindCard({
           </>
         )}
       </div>
-      <div className="xs muted" style={{ padding: "8px 16px 0" }}>成员给数字员工下指令、提交和评审；数字员工干活</div>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr className="xs muted" style={{ textAlign: "left" }}>
@@ -248,6 +245,7 @@ function BindCard({
                       options={writers.map((m) => ({ value: m.id, label: m.name }))}
                       onChange={(v: string[]) => void assign(rk, { members: v, agent: a.agent })}
                       optionFilterProp="label"
+                      notFoundContent={<span className="xs faint">没有可选的人：只能选本团队「{LEVEL.WRITE.label}」以上的成员</span>}
                     />
                   ) : a.members.length ? (
                     <span className="sm">{a.members.map(nameOf).join("、")}</span>
@@ -279,11 +277,6 @@ function BindCard({
           })}
         </tbody>
       </table>
-      {editable && (
-        <div className="xs faint" style={{ padding: "8px 16px 12px" }}>
-          成员只能选本团队「{LEVEL.WRITE.label}」以上的人。改了只影响还没开始的步骤
-        </div>
-      )}
     </div>
   );
 }

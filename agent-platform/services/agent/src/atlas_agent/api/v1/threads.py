@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -68,9 +68,23 @@ async def list_threads(
     thread_status: Annotated[str | None, Query(alias="status")] = None,
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    q: Annotated[
+        str | None, Query(max_length=200, description="按标题、智能体名、对话内容找")
+    ] = None,
+    origin: Annotated[
+        Literal["direct", "app"] | None,
+        Query(description="direct = 自己发起的；app = 业务应用（如 TeamFlow）建的；不传 = 全部"),
+    ] = None,
 ) -> ThreadListOut:
     """只列本主体的根会话（权限设计 §7.4）。"""
-    return await service.list(owner=principal.uid, status=thread_status, cursor=cursor, limit=limit)
+    return await service.list(
+        owner=principal.uid,
+        status=thread_status,
+        cursor=cursor,
+        limit=limit,
+        q=q,
+        origin=origin,
+    )
 
 
 @router.post("", response_model=ThreadOut, status_code=status.HTTP_201_CREATED)

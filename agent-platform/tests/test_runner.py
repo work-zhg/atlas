@@ -42,7 +42,7 @@ def make_spec(**limit_kwargs: Any) -> AgentSpec:
         slug="data-analyst",
         name="数据分析师",
         system_prompt="你是一名资深数据分析师。",
-        model=ModelSpec(model="claude-opus-5", effort="low"),
+        model=ModelSpec(model="claude-opus-5", params={"effort": "low"}),
         limits=LimitSpec(**limit_kwargs) if limit_kwargs else LimitSpec(),
     )
 
@@ -103,8 +103,9 @@ async def test_run_started_carries_model_config() -> None:
     data = events[0].data
     assert data["agent_slug"] == "data-analyst"
     assert data["model"] == "claude-opus-5"
-    assert data["effort"] == "low"
-    assert data["thinking"] == "adaptive"
+    assert data["effort"] == "low" and data["params"] == {"effort": "low"}
+    # 没设思考：由模型平台按登记补，这里记 auto
+    assert data["thinking"] == "auto"
 
 
 # ---------------------------------------------------------------------------

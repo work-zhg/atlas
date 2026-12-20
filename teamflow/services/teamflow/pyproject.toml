@@ -24,6 +24,8 @@ dependencies = [
   # 多租户：业务表按当前租户自动过滤；运营接口（租户的创建、删除）
   "atlas-tenancy",
   "atlas-opsapi",
+  # 系统参数（params.py）
+  "atlas-appconfig",
 ]
 
 [build-system]

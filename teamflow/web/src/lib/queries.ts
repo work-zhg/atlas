@@ -156,13 +156,14 @@ export function useSpace(process: string | undefined, dir = "") {
   });
 }
 
-export function useMarket(category: string) {
+export function useMarket(category: string, enabled = true) {
   return useQuery({
     queryKey: ["market", "list", category],
     queryFn: () =>
       api.get<{ maintainer: boolean; items: MarketTemplate[] }>("/market", {
         category: category === "all" ? undefined : category,
       }),
+    enabled,
   });
 }
 

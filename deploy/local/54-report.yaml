@@ -10,6 +10,8 @@
 # ★ 出站：要连企业自己的分析库（任意地址），所以不加 NetworkPolicy；平台自己的网段（集群、节点、云平台内部地址）
 #   由服务里的地址检查拒绝（系统参数「拒绝的网段」，运营中心可改），解析结果固定后再连，防 DNS 换绑。
 # ★ 分析库密码交 KMS：密钥 report.connection-password 写在 kms-keys.json（apply.sh 跑 bootstrap）。
+# ★ 用户中心、KMS 的地址是系统参数：初始值在 deploy/local/params/report.json（apply.sh 建 ConfigMap
+#   atlas-params-report，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 # ★ 应用目录（应用 report、操作码 report:manage、角色「报表管理员」、数据编码 ReportDataset）在运营中心录入，
 #   见 report/services/report/README.md。
 apiVersion: apps/v1
@@ -36,6 +38,16 @@ spec:
           command: ["python", "-m", "atlas_report", "migrate"]
           env:
             - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_report", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-report}
       containers:
         - name: report
           image: atlas-app:dev
@@ -45,11 +57,10 @@ spec:
           env:
             - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
             - {name: ATLAS_REPORT_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            # 授权快照、数据对象登记（开放接口，内网请求头）
-            - {name: ATLAS_REPORT_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
-            - {name: ATLAS_REPORT_KMS_URL, value: "http://atlas-kms.atlas-system.svc.cluster.local:8110"}
             # 前端与后端同源（都经 API 网关），不需要 CORS
             - {name: ATLAS_REPORT_CORS_ORIGINS, value: "[]"}
+            # 平台自己的网段（Pod、Service 网段、节点和宿主地址）：分析库不能落在里面。apply.sh 从集群探测
+            - {name: ATLAS_REPORT_PLATFORM_NETWORKS, value: '__PLATFORM_NETWORKS__'}
             - name: ATLAS_REPORT_OPS_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: report}}
           readinessProbe:

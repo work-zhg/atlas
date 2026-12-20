@@ -3,10 +3,12 @@
 /**
  * 添加、编辑模型，以及私有模型的授权。
  *
- *   基本信息   模型名（调用时传的 model，添加后不能改）、显示名称、类型、谁能用、描述
- *   线路       哪个账号、上游叫什么（空 = 和模型名一样）、优先级（小的先用）、权重（同优先级分流）
- *   能力与价格 能看图、工具调用、思考、上下文、最大输出：按第一条线路的预置带出，可以改；
- *              价格是对内统一价（元 / 百万 token），不填 = 不计费
+ *   基本信息   模型名（调用时传的 model，添加后不能改）、显示名称、支持的接口、谁能用、描述
+ *   线路       哪个账号、上游叫什么（空 = 和模型名一样）、优先级（小的先用）、权重（同优先级分流）、
+ *              参数写法（通用参数写成这家厂商的哪个字段；不选 = 供应商的默认写法）
+ *   参数       登记了什么，调用方就能传什么（没登记的模型网关去掉）；默认值 = 调用方没给时补的
+ *   能力与价格 能看图、工具调用、思考、上下文、最大输出；价格是对内统一价（元 / 百万 token），
+ *              不填 = 不计费。★ 没有按模型名带出的预置：照供应商文档登记
  *
  * ★ 授权只给人和部门（可含下级）：智能体用客户端 Key，由管理员直接分配模型，不看授权。
  */
@@ -27,18 +29,18 @@ import {
   Tag,
   TreeSelect,
 } from "antd";
+import { INTERFACE_LABEL, ParamSpecsEditor } from "@atlas/model-params-ui";
 import { useMemo, useState } from "react";
 
 import {
   type MgCaps,
   type MgGrantIn,
-  type MgKind,
   type MgModel,
   type MgVisibility,
-  suggestCaps,
   useMgAccounts,
   useMgGrantActions,
   useMgModelActions,
+  useMgParamCatalog,
 } from "@/api/model-gateway";
 import { Icon } from "@/components/Icon";
 import styles from "@/features/catalog/catalog.module.css";
@@ -52,12 +54,12 @@ interface RouteValues {
   upstream_model?: string;
   priority?: number;
   weight?: number;
+  param_style?: string;
 }
 
 interface FormValues {
   name: string;
   display_name: string;
-  kind: MgKind;
   visibility: MgVisibility;
   description: string;
   routes: RouteValues[];
@@ -67,54 +69,55 @@ interface FormValues {
 
 type DraftGrant = MgGrantIn & { label: string };
 
-const EMPTY_CAPS: MgCaps = { vision: false, tools: true, thinking: "none", context_window: null, max_output: null };
+const EMPTY_CAPS: MgCaps = {
+  interfaces: ["chat"],
+  vision: false,
+  tools: true,
+  thinking: "none",
+  context_window: null,
+  max_output: null,
+  params: [],
+  history_thinking: "strip",
+  off_max_effort: null,
+};
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel; models: MgModel[]; onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm<FormValues>();
   const { save } = useMgModelActions();
   const accountsQ = useMgAccounts();
+  const catalogQ = useMgParamCatalog();
   const [grants, setGrants] = useState<DraftGrant[]>([]);
-  // 添加时能力没动过：按第一条线路的预置自动带出；动过就不再覆盖
-  const [capsTouched, setCapsTouched] = useState(!!m);
-  const [suggestNote, setSuggestNote] = useState<string>();
   const isNew = !m;
   const visibility = Form.useWatch("visibility", form);
-  const kind = Form.useWatch("kind", form) ?? m?.kind ?? "chat";
+  const interfaces = (Form.useWatch(["caps", "interfaces"], form) as MgCaps["interfaces"] | undefined) ?? m?.caps.interfaces ?? ["chat"];
+  const routeValues = (Form.useWatch("routes", form) as RouteValues[] | undefined) ?? [];
   const accounts = accountsQ.data ?? [];
+  const chat = interfaces.includes("chat");
+  // 定制参数只能限定到这个模型线路上的账号
+  const routeAccounts = accounts
+    .filter((a) => routeValues.some((r) => r?.account_id === a.id))
+    .map((a) => ({ value: a.id, label: a.name }));
 
   const initial: Partial<FormValues> = {
     name: m?.name ?? "",
     display_name: m?.display_name ?? "",
-    kind: m?.kind ?? "chat",
     visibility: m?.visibility ?? "private",
     description: m?.description ?? "",
     routes: m?.routes.length
-      ? m.routes.map((r) => ({ account_id: r.account_id, upstream_model: r.upstream_model, priority: r.priority, weight: r.weight }))
+      ? m.routes.map((r) => ({
+          account_id: r.account_id,
+          upstream_model: r.upstream_model,
+          priority: r.priority,
+          weight: r.weight,
+          param_style: r.param_style,
+        }))
       : [{ priority: 1, weight: 1 }],
     caps: m?.caps ?? EMPTY_CAPS,
     price: m
       ? { input: Number(m.price.input), cache_hit: Number(m.price.cache_hit), output: Number(m.price.output) }
       : { input: null, cache_hit: null, output: null },
-  };
-
-  /** 按第一条线路（账号 + 上游模型）带出能力 */
-  const fillCaps = async (force: boolean) => {
-    if (!force && capsTouched) return;
-    const v = form.getFieldsValue(true) as FormValues;
-    const first = v.routes?.[0];
-    const upstream = first?.upstream_model?.trim() || v.name?.trim();
-    if (!first?.account_id || !upstream) {
-      if (force) setSuggestNote("先选第一条线路的账号，填模型名或上游模型");
-      return;
-    }
-    try {
-      const r = await suggestCaps(first.account_id, upstream, v.kind ?? "chat");
-      form.setFieldValue("caps", r.caps);
-      setSuggestNote(r.preset ? `已按 ${upstream} 的预置带出` : `${upstream} 没有预置，给的是保守值，请按供应商文档核对`);
-    } catch (e) {
-      setSuggestNote((e as Error).message);
-    }
   };
 
   const submit = async () => {
@@ -131,6 +134,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
         upstream_model: r.upstream_model?.trim() ?? "",
         priority: r.priority ?? 1,
         weight: r.weight ?? 1,
+        param_style: r.param_style ?? "",
       })),
     };
     const input = isNew
@@ -139,7 +143,6 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
           body: {
             ...body,
             name: v.name.trim(),
-            kind: v.kind,
             grants: v.visibility === "private" ? grants.map(({ label: _, ...g }) => g) : [],
           },
         }
@@ -172,9 +175,6 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
         layout="vertical"
         initialValues={initial}
         requiredMark
-        onValuesChange={(changed: Partial<FormValues>) => {
-          if (changed.caps) setCapsTouched(true);
-        }}
       >
         <div className={styles.secTitle}>基本信息</div>
         <Space.Compact block style={{ gap: 12 }}>
@@ -194,19 +194,20 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
               },
             ]}
           >
-            <Input disabled={!isNew} placeholder="如 deepseek-v4-pro" onBlur={() => void fillCaps(false)} />
+            <Input disabled={!isNew} placeholder="如 deepseek-v4-pro" />
           </Form.Item>
           <Form.Item name="display_name" label="显示名称" style={{ flex: 1 }}>
             <Input placeholder="不填用模型名" maxLength={100} />
           </Form.Item>
         </Space.Compact>
         <Space.Compact block style={{ gap: 12 }}>
-          <Form.Item name="kind" label="类型" style={{ flex: 1 }}>
-            <Radio.Group disabled={!isNew} onChange={() => void fillCaps(false)}>
-              <Radio value="chat">对话</Radio>
-              <Radio value="embedding">向量</Radio>
-              <Radio value="rerank">重排</Radio>
-            </Radio.Group>
+          <Form.Item
+            name={["caps", "interfaces"]}
+            label="支持的接口"
+            style={{ flex: 1 }}
+            rules={[{ type: "array", min: 1, message: "至少勾一个" }]}
+          >
+            <Checkbox.Group options={(["chat", "embedding", "rerank"] as const).map((i) => ({ value: i, label: INTERFACE_LABEL[i] }))} />
           </Form.Item>
           <Form.Item
             name="visibility"
@@ -245,7 +246,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
         >
           {(fields, { add, remove }, { errors }) => (
             <>
-              {fields.map((field, i) => (
+              {fields.map((field) => (
                 <Space key={field.key} align="start" style={{ display: "flex", marginBottom: 4 }}>
                   <Form.Item
                     name={[field.name, "account_id"]}
@@ -255,21 +256,29 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                     <Select
                       placeholder="账号"
                       loading={accountsQ.isPending}
-                      onChange={() => i === 0 && void fillCaps(false)}
                       options={accounts.map((a) => ({
                         value: a.id,
                         label: `${a.name}（${a.provider_name}）${a.enabled ? "" : " · 已停用"}`,
                       }))}
                     />
                   </Form.Item>
-                  <Form.Item name={[field.name, "upstream_model"]} style={{ width: 220, marginBottom: 8 }}>
-                    <Input placeholder="上游模型（空 = 同模型名）" onBlur={() => i === 0 && void fillCaps(false)} />
+                  <Form.Item name={[field.name, "upstream_model"]} style={{ width: 200, marginBottom: 8 }}>
+                    <Input placeholder="上游模型（空 = 同模型名）" />
                   </Form.Item>
                   <Form.Item name={[field.name, "priority"]} style={{ width: 90, marginBottom: 8 }}>
                     <InputNumber min={0} max={100} prefix={<span className={styles.muted}>优先</span>} style={{ width: "100%" }} />
                   </Form.Item>
                   <Form.Item name={[field.name, "weight"]} style={{ width: 100, marginBottom: 8 }}>
                     <InputNumber min={1} max={1000} prefix={<span className={styles.muted}>权重</span>} style={{ width: "100%" }} />
+                  </Form.Item>
+                  <Form.Item name={[field.name, "param_style"]} style={{ width: 130, marginBottom: 8 }}>
+                    <Select
+                      allowClear
+                      placeholder="参数写法"
+                      title="通用参数写成这家厂商的哪个字段；不选 = 供应商的默认写法"
+                      loading={catalogQ.isPending}
+                      options={(catalogQ.data?.styles ?? []).map((st) => ({ value: st.code, label: st.name }))}
+                    />
                   </Form.Item>
                   <Button type="text" danger disabled={fields.length <= 1} icon={<Icon name="x" size={14} />} onClick={() => remove(field.name)} />
                 </Space>
@@ -282,13 +291,35 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
           )}
         </Form.List>
 
-        <div className={styles.secTitle} style={{ display: "flex", alignItems: "center" }}>
-          能力与价格
-          <Button size="small" type="link" onClick={() => void fillCaps(true)}>
-            按第一条线路的预置带出
-          </Button>
-        </div>
-        {suggestNote && <p className={styles.muted} style={{ marginTop: -4, marginBottom: 8 }}>{suggestNote}</p>}
+        {chat && (
+          <>
+            <div className={styles.secTitle}>参数</div>
+            <p className={styles.muted} style={{ marginTop: -4, marginBottom: 8 }}>
+              登记了什么，调用方就能传什么；没登记的网关去掉。照供应商文档登记（比如有的模型不收温度、思考关不掉）。
+            </p>
+            <Form.Item name={["caps", "params"]} style={{ marginBottom: 12 }}>
+              <ParamSpecsEditor generic={catalogQ.data?.generic ?? []} accountOptions={routeAccounts} />
+            </Form.Item>
+            <Space.Compact block style={{ gap: 12 }}>
+              <Form.Item
+                name={["caps", "history_thinking"]}
+                label="历史里的思考块"
+                style={{ flex: 1 }}
+                extra="同一个上游模型产生的思考块：有的上游要原样带回，有的不收"
+              >
+                <Radio.Group size="small">
+                  <Radio.Button value="keep">带回</Radio.Button>
+                  <Radio.Button value="strip">去掉</Radio.Button>
+                </Radio.Group>
+              </Form.Item>
+              <Form.Item name={["caps", "off_max_effort"]} label="关闭思考时力度最高" style={{ flex: 1 }}>
+                <Select allowClear placeholder="不限" options={EFFORTS.map((e) => ({ value: e, label: e }))} />
+              </Form.Item>
+            </Space.Compact>
+          </>
+        )}
+
+        <div className={styles.secTitle}>能力与价格</div>
         <Space.Compact block style={{ gap: 12 }}>
           <Form.Item name={["caps", "context_window"]} label="上下文窗口（token）" style={{ flex: 1 }}>
             <InputNumber min={1} style={{ width: "100%" }} placeholder="如 131072" />
@@ -297,7 +328,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
             <InputNumber min={1} style={{ width: "100%" }} placeholder="如 8192" />
           </Form.Item>
         </Space.Compact>
-        {kind === "chat" && (
+        {chat && (
           <Space size={24} wrap style={{ marginBottom: 12 }}>
             <Form.Item name={["caps", "vision"]} valuePropName="checked" noStyle>
               <Checkbox>能看图</Checkbox>

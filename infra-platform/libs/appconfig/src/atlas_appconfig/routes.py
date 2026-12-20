@@ -55,6 +55,8 @@ class ConfigOut(BaseModel):
     )
     effective: Any
     overridden: bool
+    #: 启动时就用掉的参数：改了要重启才生效
+    restart: bool = False
     version: int
     updated_by: str
     updated_at: datetime
@@ -91,6 +93,7 @@ def _out(entry: ConfigEntry) -> ConfigOut:
         inherited=entry.inherited.value if entry.inherited is not None else None,
         effective=entry.effective,
         overridden=entry.overridden,
+        restart=entry.key.restart,
         version=item.version,
         updated_by=item.updated_by,
         updated_at=item.updated_at,

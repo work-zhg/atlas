@@ -198,8 +198,12 @@ export interface Template {
     base_version_no: number;
     editor: string | null;
     updated_at: string | null;
+    /** 和最新发布版不一样（没发布过的算改过） */
+    changed?: boolean;
   };
   versions?: { id: string; version_no: number; note: string | null; published_by: string; published_at: string }[];
+  /** 模板列表里才有：步骤、有没有表单、用在哪几个项目 */
+  summary?: { steps: string[]; has_form: boolean; projects: string[] };
 }
 
 export type MarketCategory = "rd" | "content" | "legal" | "data";
@@ -354,6 +358,8 @@ export interface Instruction {
   kind: "kickoff" | "revise" | "human" | "handback";
   round: number;
   author: string | null;
+  /** 人写的那句话：退回后重做（revise）时的退回意见 */
+  note: string | null;
   status: "queued" | "sent" | "cancelled";
   run_id: string | null;
   sent_at: string | null;
@@ -393,6 +399,8 @@ export interface SpaceEntry {
 export interface SpaceListing {
   dir: string;
   truncated: boolean;
+  /** 上传的单个文件上限（运营中心的系统参数 space.upload_max_mb） */
+  upload_max_bytes: number;
   entries: SpaceEntry[];
 }
 

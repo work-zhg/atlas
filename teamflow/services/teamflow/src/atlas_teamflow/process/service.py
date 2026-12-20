@@ -41,18 +41,18 @@ from ..structure.form import START, FormEvent, FormSpec, Stage, Violation, empty
 from ..templates.service import TemplateService
 from .models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from .port import NodeWork, WorkOrder
+from .status import STARTED, NodeStatus, ProcessStatus, ReviewStatus, move_node
 
 __all__ = ["NO_BASE", "FormView", "NodeContext", "People", "ProcessService"]
 
 #: 流程编号从这里往上数，显示成 F-1001、F-1002…
 NO_BASE = 1000
-STARTED = ("working", "exit_review", "exited", "passed")
 #: 节点状态 → 表单规则里的阶段进度：交过 = 准出评审中、待下游准入、已通过
 _PROGRESS = {
-    "working": "active",
-    "exit_review": "submitted",
-    "exited": "submitted",
-    "passed": "submitted",
+    NodeStatus.WORKING: "active",
+    NodeStatus.EXIT_REVIEW: "submitted",
+    NodeStatus.EXITED: "submitted",
+    NodeStatus.PASSED: "submitted",
 }
 
 
@@ -192,16 +192,22 @@ class ProcessService:
         return await self.get(n.process_uuid), n
 
     async def roles(self, proc: Process) -> RoleTable:
-        """现在谁是这条流程的各个角色（按锁定版本的角色表、项目当前的分配）。会问用户中心：锁外调。"""
+        """现在谁是这条流程的各个角色（按锁定版本的角色表、项目当前的分配）。会问用户中心：锁外调。
+
+        已结束的流程，模板可能已经从项目解绑了：各角色当作没人担任，列表、详情照常能看。
+        """
         return await self.projects.resolve(
-            proc.project_uuid, proc.template_uuid, roles_of=await self.structure_of(proc)
+            proc.project_uuid,
+            proc.template_uuid,
+            roles_of=await self.structure_of(proc),
+            unbound_ok=proc.status != ProcessStatus.RUNNING,
         )
 
     async def executors(self, proc: Process, node: ProcessNode) -> list[UUID]:
         return (await self.roles(proc)).members.get(node.exec_role, [])
 
     def _require_running(self, proc: Process) -> None:
-        if proc.status != "running":
+        if proc.status != ProcessStatus.RUNNING:
             raise Conflict("PROCESS_NOT_RUNNING", "流程已结束")
 
     @staticmethod
@@ -333,7 +339,7 @@ class ProcessService:
         n = await self.node(proc, node_id)
         if node_id not in structure.roots(s):
             raise Conflict("NOT_ROOT_NODE", "只有第一个节点要手动开始，后面的节点按准入自动开工")
-        if n.status != "pending":
+        if n.status != NodeStatus.PENDING:
             raise Conflict("NODE_ALREADY_STARTED", "这个节点已经开始了")
         self._require_executor(table, n, actor)
         await self._start_node(proc, n, s, table, await self.nodes(proc), actor=actor)
@@ -353,7 +359,7 @@ class ProcessService:
         feedback: str | None = None,
         actor: UUID | None = None,
     ) -> None:
-        n.status = "working"
+        move_node(n, NodeStatus.WORKING)
         n.round += 1
         if n.started_at is None:
             n.started_at = utcnow()
@@ -430,18 +436,18 @@ class ProcessService:
         nodes = await self.nodes(proc)
         for nid, ups in structure.deps(s).items():
             n = nodes[nid]
-            if not ups or n.status not in ("pending", "returned"):
+            if not ups or n.status not in (NodeStatus.PENDING, NodeStatus.RETURNED):
                 continue
-            if not all(nodes[u].status in ("exited", "passed") for u in ups):
+            if not all(nodes[u].status in (NodeStatus.EXITED, NodeStatus.PASSED) for u in ups):
                 continue
             admit = s["nodes"][nid].get("admit")
-            if admit and any(nodes[u].status == "exited" for u in ups):
+            if admit and any(nodes[u].status == NodeStatus.EXITED for u in ups):
                 await self._open_review(proc, n, "admit", admit, table, nodes)
             else:
                 await self._start_node(proc, n, s, table, nodes)
                 self._settle_upstreams(proc, s, nodes, nid)
-        if nodes and all(n.status == "passed" for n in nodes.values()):
-            proc.status, proc.finished_at = "completed", utcnow()
+        if nodes and all(n.status == NodeStatus.PASSED for n in nodes.values()):
+            proc.status, proc.finished_at = ProcessStatus.COMPLETED, utcnow()
             await self.spaces.seal(proc.space_uuid)
             self.emit(proc, "process.completed", to=[str(proc.started_by)])
 
@@ -451,17 +457,20 @@ class ProcessService:
         """nid 开工后：它的上游里「全部下游都已开工」的待下游准入节点 → 已通过。"""
         for u in structure.deps(s).get(nid, []):
             up = nodes[u]
-            if up.status != "exited":
+            if up.status != NodeStatus.EXITED:
                 continue
             if all(nodes[d].status in STARTED for d in structure.downstreams(s, u)):
-                up.status, up.passed_at = "passed", utcnow()
+                move_node(up, NodeStatus.PASSED)
+                up.passed_at = utcnow()
                 self.emit(proc, "node.passed", u)
 
     # ───────────────────────────── 评审
 
     async def open_review(self, n: ProcessNode) -> ReviewRound | None:
         return await self.session.scalar(
-            select(ReviewRound).where(ReviewRound.node_uuid == n.uuid, ReviewRound.status == "open")
+            select(ReviewRound).where(
+                ReviewRound.node_uuid == n.uuid, ReviewRound.status == ReviewStatus.OPEN
+            )
         )
 
     async def _open_review(
@@ -498,7 +507,7 @@ class ProcessService:
             submissions=subs,
         )
         self.session.add(rr)
-        n.status = "exit_review" if stage == "exit" else "admit_review"
+        move_node(n, NodeStatus.EXIT_REVIEW if stage == "exit" else NodeStatus.ADMIT_REVIEW)
         await self.session.flush()
         self.emit(
             proc,
@@ -533,12 +542,12 @@ class ProcessService:
         self._require_executor(table, n, actor)
         spec = s["nodes"][n.node_id]["exit"]
         nodes = await self.nodes(proc)
-        if n.status == "exit_review":
+        if n.status == NodeStatus.EXIT_REVIEW:
             rr = await self.open_review(n)
             if rr is None or rr.reviewers:
                 raise Conflict("ALREADY_IN_REVIEW", "节点已经在评审中")
-            rr.status, rr.closed_at = "cancelled", utcnow()
-        elif n.status != "working":
+            rr.status, rr.closed_at = ReviewStatus.CANCELLED, utcnow()
+        elif n.status != NodeStatus.WORKING:
             raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
         values = proc.form_values or {}
         self._raise_violations(
@@ -620,7 +629,7 @@ class ProcessService:
         await self.session.flush()
         nodes = await self.nodes(proc)
         if decision == "reject":
-            rr.status, rr.closed_at = "rejected", utcnow()
+            rr.status, rr.closed_at = ReviewStatus.REJECTED, utcnow()
             self.emit(
                 proc,
                 "review.rejected",
@@ -648,16 +657,17 @@ class ProcessService:
             or 0
         )
         if rr.rule == "any" or approvals >= len(rr.reviewers):
-            rr.status, rr.closed_at = "approved", utcnow()
+            rr.status, rr.closed_at = ReviewStatus.APPROVED, utcnow()
             self.emit(proc, "review.approved", n.node_id, stage=rr.stage)
             if rr.stage == "admit":
                 await self._start_node(proc, n, s, table, nodes)
                 self._settle_upstreams(proc, s, nodes, n.node_id)
             elif structure.downstreams(s, n.node_id):
-                n.status = "exited"
+                move_node(n, NodeStatus.EXITED)
                 self.emit(proc, "node.exited", n.node_id)
             else:
-                n.status, n.passed_at = "passed", utcnow()
+                move_node(n, NodeStatus.PASSED)
+                n.passed_at = utcnow()
                 self.emit(proc, "node.passed", n.node_id)
             await self.session.flush()
             await self._advance(proc, s, table)
@@ -682,14 +692,15 @@ class ProcessService:
         stopped: list[ProcessNode] = []
         for did in structure.descendants(s, target_id):
             d = nodes[did]
-            if d.status == "pending":
+            if d.status == NodeStatus.PENDING:
                 continue
             open_rr = await self.open_review(d)
             if open_rr:
-                open_rr.status, open_rr.closed_at = "cancelled", utcnow()
+                open_rr.status, open_rr.closed_at = ReviewStatus.CANCELLED, utcnow()
             if d.started_at is not None:
                 stopped.append(d)
-            d.status, d.passed_at = "returned", None
+            move_node(d, NodeStatus.RETURNED)
+            d.passed_at = None
         if stopped:
             await self.work.stop(stopped)
         target.passed_at = None
@@ -808,7 +819,7 @@ class ProcessService:
         missing = {
             nid: [f["key"] for f in form.required_at(Stage.at(nid)) if empty(values.get(f["key"]))]
             for nid, n in nodes.items()
-            if n.status == "working"
+            if n.status == NodeStatus.WORKING
         }
         names = {nid: spec.get("name") or nid for nid, spec in (s.get("nodes") or {}).items()}
         locked: dict[str, str] = {}
@@ -864,7 +875,7 @@ class ProcessService:
         if node_id is not None:
             if node_id not in nodes:
                 raise NotFound("NODE_NOT_FOUND", "节点不存在")
-            if agent and nodes[node_id].status != "working":
+            if agent and nodes[node_id].status != NodeStatus.WORKING:
                 raise Conflict("NODE_NOT_WORKING", "这个节点不在人机协同中，现在不能改表单")
             stage = Stage.at(node_id)
         before = dict(proc.form_values or {})
@@ -912,12 +923,12 @@ class ProcessService:
         self._require_running(proc)
         if proc.started_by != actor and not is_owner:
             raise Forbidden("TERMINATE_DENIED", "只有发起人或团队管理员能终止流程")
-        proc.status, proc.finished_at = "terminated", utcnow()
+        proc.status, proc.finished_at = ProcessStatus.TERMINATED, utcnow()
         started = []
         for n in (await self.nodes(proc)).values():
             rr = await self.open_review(n)
             if rr:
-                rr.status, rr.closed_at = "cancelled", utcnow()
+                rr.status, rr.closed_at = ReviewStatus.CANCELLED, utcnow()
             if n.started_at is not None:
                 started.append(n)
         if started:
@@ -953,7 +964,7 @@ class ProcessService:
         stmt = (
             select(func.count())
             .select_from(Process)
-            .where(Process.project_uuid == project_uuid, Process.status == "running")
+            .where(Process.project_uuid == project_uuid, Process.status == ProcessStatus.RUNNING)
         )
         if template_uuid:
             stmt = stmt.where(Process.template_uuid == template_uuid)
@@ -1025,8 +1036,8 @@ class ProcessService:
             .join(ProcessNode, ProcessNode.process_uuid == Process.uuid)
             .join(ReviewRound, ReviewRound.node_uuid == ProcessNode.uuid)
             .where(
-                Process.status == "running",
-                ReviewRound.status == "open",
+                Process.status == ProcessStatus.RUNNING,
+                ReviewRound.status == ReviewStatus.OPEN,
                 type_coerce(ReviewRound.reviewers, JSONB).contains([str(uid)]),
                 ReviewRound.uuid.not_in(voted),
             )
@@ -1039,7 +1050,7 @@ class ProcessService:
     async def node_context(self, node_uuid: UUID) -> NodeContext:
         """节点协作投递时要的上下文。数字员工还没锁（第一次开工时团队没有可用的数字员工）就现在补锁。"""
         proc, n = await self.node_by_uuid(node_uuid)
-        if n.atlas_agent_id is None and n.status == "working":
+        if n.atlas_agent_id is None and n.status == NodeStatus.WORKING:
             table = await self.roles(proc)
             agent = table.agents.get(n.exec_role)
             if agent is not None:
@@ -1059,9 +1070,9 @@ class ProcessService:
         out: dict[str, dict[str, Any]] = {}
         for agent, status, rnd in rows:
             st = out.setdefault(agent, {"working": 0, "passed": 0, "rounds": 0})
-            if status in ("working", "exit_review"):
+            if status in (NodeStatus.WORKING, NodeStatus.EXIT_REVIEW):
                 st["working"] += 1
-            elif status in ("passed", "exited"):
+            elif status in (NodeStatus.PASSED, NodeStatus.EXITED):
                 st["passed"] += 1
                 st["rounds"] += rnd
         for st in out.values():

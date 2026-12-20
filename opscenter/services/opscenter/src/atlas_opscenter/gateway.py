@@ -298,7 +298,12 @@ _RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
     Capability.JOBS: [(_ANY, re.compile(r"^/jobs(/.*)?$"))],
     Capability.RUNTIME_ENV: [(_ANY, re.compile(r"^/sandbox-templates(/.*)?$"))],
     Capability.SKILL_MARKET: [(_ANY, re.compile(r"^/market(/.*)?$"))],
-    Capability.MODEL_MARKET: [(_ANY, re.compile(r"^/market(/.*)?$"))],
+    # 模型市场，加上平台级的参数写法（通用参数写成各家厂商的哪个字段，模型平台 shared/params.py）
+    Capability.MODEL_MARKET: [
+        (_ANY, re.compile(r"^/market(/.*)?$")),
+        (_READ, re.compile(r"^/param-catalog$")),
+        (_ANY, re.compile(r"^/param-styles(/[a-z0-9_-]+)?$")),
+    ],
     # 初始化项的清单（只读），以及各系统自己的初始化内容（如 Atlas 通用助手的配置）
     Capability.LIFECYCLE: [
         (_READ, re.compile(r"^/tenant-setup$")),
@@ -316,8 +321,11 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
         # 删目录里的东西：删数据编码、角色会连带删掉授给人的权限
         (frozenset({"DELETE"}), re.compile(r"^/(operations|menus|data-types|roles)/.+$")),
     ],
-    # 删市场模型：只能在没有企业添加时删，删了就没了
-    Capability.MODEL_MARKET: [(frozenset({"DELETE"}), re.compile(rf"^/market/models/{_UUID}$"))],
+    # 删市场模型：只能在没有企业添加时删，删了就没了；删参数写法同理（还有线路用着就删不掉）
+    Capability.MODEL_MARKET: [
+        (frozenset({"DELETE"}), re.compile(rf"^/market/models/{_UUID}$")),
+        (frozenset({"DELETE"}), re.compile(r"^/param-styles/[a-z0-9_-]+$")),
+    ],
 }
 
 

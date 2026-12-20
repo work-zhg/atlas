@@ -33,7 +33,7 @@ from ...errors import Conflict, DependencyUnavailable
 from ...ids import uuid7
 from ..kinds import CredentialKind, CredentialKinds, Current, Draft, InvalidCredential, Validated
 from ..sites.service import SiteCatalog
-from ..sites.values import Site
+from ..sites.values import Site, SiteRef
 from .access import OwnerAccess
 from .repository import CredentialRepository
 from .values import (
@@ -48,9 +48,15 @@ from .values import (
     SlotTaken,
 )
 
-__all__ = ["KIND_LABEL", "CredentialService"]
+__all__ = ["KIND_LABEL", "CredentialService", "stored_sites"]
 
 logger = logging.getLogger(__name__)
+
+
+def stored_sites(row: Credential) -> tuple[SiteRef, ...]:
+    """凭据上记的网站：库里每项是 {source, ref}（迁移 0057 之前是拼了前缀的字符串）。"""
+    return tuple(SiteRef.from_json(x) for x in row.sites or ())
+
 
 KIND_LABEL = {
     "ssh": "SSH 密钥",
@@ -187,7 +193,7 @@ class CredentialService:
             agent_uuid=owner.agent_uuid,
             kind=kind.value,
             name=v.name,
-            sites=list(v.sites or ()),
+            sites=[ref.to_json() for ref in v.sites or ()],
             public=dict(v.public),
             sealed=await self._seal(v.secret) if v.secret is not None else None,
             enabled=True,
@@ -212,7 +218,7 @@ class CredentialService:
         current = Current(
             name=row.name,
             public=dict(row.public or {}),
-            sites=tuple(row.sites or ()),
+            sites=stored_sites(row),
             has_secret=row.sealed is not None,
         )
         v = self._kinds.validate(kind, self._draft(data, sites), current)
@@ -224,7 +230,7 @@ class CredentialService:
                 await self.sites.ensure_trusted(sites)
             await self._repo.replace_slots(row, slots)
         if v.sites is not None:
-            row.sites = list(v.sites)
+            row.sites = [ref.to_json() for ref in v.sites]
         row.name = v.name
         row.public = {**(row.public or {}), **v.public}
         if v.secret is not None:
@@ -346,15 +352,15 @@ class CredentialService:
     # ------------------------------------------------------------------ 内部
 
     async def _resolve(
-        self, kind: CredentialKind, site_ids: tuple[str, ...] | None, *, required: bool
+        self, kind: CredentialKind, refs: tuple[SiteRef, ...] | None, *, required: bool
     ) -> tuple[Site, ...] | None:
         if kind in (CredentialKind.ENV, CredentialKind.FILE):
             return ()
-        if site_ids is None:
+        if refs is None:
             if required:
                 raise InvalidCredential("至少选一个网站")
             return None
-        return await self.sites.resolve(site_ids)
+        return await self.sites.resolve(refs)
 
     @staticmethod
     def _draft(data: CredentialInput, sites: tuple[Site, ...] | None) -> Draft:

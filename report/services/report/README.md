@@ -69,11 +69,14 @@
 | `query.default_concurrency` | 8 | 分析库没单独设时同时查询几条；也是上限 |
 | `query.cache_ttl_s` | 300 | 取数结果缓存多久 |
 | `query.slot_wait_s` | 3 | 同时查询满了等多久，等不到回「排队中」 |
-| `conn.denied_networks` | 本机、链路本地、K8s 常见 Pod / Service 网段 | 分析库地址不能落在这些网段 |
+| `conn.denied_networks` | 本机、链路本地 | 分析库地址还不能落在这些网段 |
+| `conn.allowed_networks` | 空 | 例外：落在拒绝网段里、但可以作为分析库的地址（如集群里专门放的演示库） |
 | `schema_check.due_minutes` | 60 | 一个数据集多久核对一次表结构 |
 
-★ 服务器部署后把**节点所在的网段**（云平台 VPC，如日本服务器的内网段）加进 `conn.denied_networks`：默认值只有
-通用网段，不知道各环境的节点网段。
+★ 平台自己的网段（集群 Pod / Service 网段、各节点和宿主地址）由部署注入（环境变量
+`ATLAS_REPORT_PLATFORM_NETWORKS`，`deploy/local/apply.sh` 从集群探测，`PLATFORM_CIDRS="a,b"` 可手动指定），
+一律拒绝，不用写进 `conn.denied_networks`。探测不到的（同一 VPC 里别的平台主机、宿主机的 docker0 网桥）
+仍要加进 `conn.denied_networks`。地址检查在共享库 `atlas_netguard`（MCP 网关、模型平台、Atlas 也用它）。
 
 ## 系统任务
 

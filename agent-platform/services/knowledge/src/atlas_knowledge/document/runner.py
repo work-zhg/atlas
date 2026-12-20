@@ -32,7 +32,15 @@ from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..db.models import ChildChunk, Dataset, Document, ProcessRule, Segment
+from ..db.models import (
+    IN_PROGRESS,
+    ChildChunk,
+    Dataset,
+    Document,
+    IndexingStatus,
+    ProcessRule,
+    Segment,
+)
 from ..db.types import utcnow
 from ..index.loader import index_segments, sync_doc_payload
 from ..index.versions import active_version, stores
@@ -48,6 +56,7 @@ from ..segment.enhance import (
     tables_of,
 )
 from ..telemetry import tracer
+from .limits import CONTEXTUAL_DOC_CHARS, LLM_CONCURRENCY
 
 __all__ = [
     "DocumentPaused",
@@ -64,8 +73,6 @@ logger = logging.getLogger(__name__)
 _LOAD_BATCH = 64
 #: 入库锁的 TTL。不是工作时长上限：持有期间看门狗每 TTL/3 续一次，它只决定进程死后锁空悬多久
 LOCK_TTL_S = 60.0
-#: 只有持锁的入库任务才会把文档写成这些状态 —— 处在其中而锁不在，说明那个任务的进程已经死了
-IN_PROGRESS = ("parsing", "splitting", "indexing")
 
 
 def pause_key(document_uuid: str | UUID) -> str:
@@ -206,10 +213,10 @@ class IndexingRunner:
                 await self._run(doc_uuid)
         except DocumentPaused:
             logger.info("文档 %s 已暂停", doc_uuid)
-            await self._set(doc_uuid, indexing_status="paused", paused_at=utcnow())
+            await self._set(doc_uuid, indexing_status=IndexingStatus.PAUSED, paused_at=utcnow())
         except Exception as exc:
             logger.exception("文档 %s 入库失败", doc_uuid)
-            await self._set(doc_uuid, indexing_status="error", error=str(exc)[:2000])
+            await self._set(doc_uuid, indexing_status=IndexingStatus.ERROR, error=str(exc)[:2000])
 
     async def _run(self, doc_uuid: UUID) -> None:
         async with self._sm() as s:
@@ -217,7 +224,7 @@ class IndexingRunner:
             if doc is None:
                 logger.info("文档 %s 已删除，跳过入库", doc_uuid)
                 return
-            if doc.indexing_status == "completed":
+            if doc.indexing_status == IndexingStatus.COMPLETED:
                 return
             ds = await s.scalar(select(Dataset).where(Dataset.uuid == doc.dataset_uuid))
             rule = await s.scalar(
@@ -235,7 +242,7 @@ class IndexingRunner:
 
         if not resume:
             await self._check_pause(doc_uuid)
-            await self._set(doc_uuid, indexing_status="parsing")
+            await self._set(doc_uuid, indexing_status=IndexingStatus.PARSING)
             with tracer().start_as_current_span("knowledge.ingest.parse") as span:
                 ir = await self._extract(doc, rule.rules.get("parser") or "auto")
                 span.set_attribute("knowledge.parser", str(ir.meta.get("parser", "")))
@@ -246,7 +253,7 @@ class IndexingRunner:
             #   不做 OCR 时人看了也只能放行或删掉，卡住反倒让文档在检索里悄悄消失
             await self._set(
                 doc_uuid,
-                indexing_status="splitting",
+                indexing_status=IndexingStatus.SPLITTING,
                 parsing_completed_at=utcnow(),
                 parse_report=ir.report or None,
                 docir_key=docir_key,
@@ -275,6 +282,9 @@ class IndexingRunner:
                 )
             if not nodes:
                 raise RuntimeError("没有解析出任何文本内容")
+            doc_chars, concurrency = await self._rt.config.get_many(
+                CONTEXTUAL_DOC_CHARS, LLM_CONCURRENCY
+            )
             with tracer().start_as_current_span("knowledge.ingest.enhance") as span:
                 stats = await enhance(
                     nodes,
@@ -283,8 +293,8 @@ class IndexingRunner:
                     cfg=normalize_enhancements(ds.enhancements),
                     llm=self._rt.llm,
                     cache=self._rt.enhance_cache,
-                    doc_chars=self._rt.settings.contextual_doc_chars,
-                    concurrency=self._rt.settings.llm_concurrency,
+                    doc_chars=max(1, doc_chars),
+                    concurrency=max(1, concurrency),
                 )
                 apply_llm_context(nodes)
                 for k, v in stats.items():
@@ -294,7 +304,7 @@ class IndexingRunner:
             with tracer().start_as_current_span("knowledge.ingest.save"):
                 await self._save(doc, nodes)
 
-        await self._set(doc_uuid, indexing_status="indexing")
+        await self._set(doc_uuid, indexing_status=IndexingStatus.INDEXING)
         with tracer().start_as_current_span("knowledge.ingest.load") as span:
             span.set_attribute("knowledge.resume", resume)
             await self._load(ds, doc_uuid)
@@ -308,7 +318,7 @@ class IndexingRunner:
             doc2 = await s.scalar(select(Document).where(Document.uuid == doc_uuid))
             if doc2 is None:
                 return
-            doc2.indexing_status = "completed"
+            doc2.indexing_status = IndexingStatus.COMPLETED
             doc2.completed_at = utcnow()
             doc2.word_count = int(word_count or 0)
             doc2.indexing_latency = round(time.monotonic() - started, 3)

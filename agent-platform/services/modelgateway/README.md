@@ -13,7 +13,7 @@
 |---|---|---|
 | `model-gateway` | 模型管理 | 登记模型、私有模型授权、API Key |
 
-应用编码由配置 `ATLAS_MODELGW_UC_APP_CODE` 决定（默认 `model-gateway`）。
+应用编码由系统参数 `uc.app_code` 决定（默认 `model-gateway`，运营中心「系统参数」里改）。
 
 **操作码**
 
@@ -45,8 +45,8 @@
 | `model.account` | 供应商账号的 API Key（`gw_account.secret_kms`） | `model-gateway`：加密、解密、换新；`llm`：解密 |
 | `model.client-key` | 发给应用的客户端 Key 原文（`gw_api_key.secret_kms`） | `model-gateway`：加密、解密、换新 |
 
-`model-gateway` 是管理平台和命令行（`ATLAS_MODELGW_UC_APP_CODE`），`llm` 是模型网关进程
-（`ATLAS_MODELGW_KMS_GATEWAY_CALLER`）。KMS 地址是 `ATLAS_MODELGW_KMS_URL`。
+`model-gateway` 是管理平台和命令行（系统参数 `uc.app_code`），`llm` 是模型网关进程
+（系统参数 `kms.gateway_caller`）。KMS 地址是系统参数 `kms.url`。
 
 - 网关的配置快照里只有密文，转发时才解，明文缓存 5 分钟：KMS 上停用版本、去掉 `llm`，最多晚 5 分钟生效；
   KMS 连不上时继续用 5 分钟内解过的，从没解过的账号这次调用失败、换下一条线路。

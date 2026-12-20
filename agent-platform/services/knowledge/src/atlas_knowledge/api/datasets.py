@@ -9,6 +9,7 @@ import json
 import logging
 import re
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response
@@ -20,6 +21,7 @@ from ..access.perms import Grant
 from ..dataset.datasets import DatasetService
 from ..dataset.metadata import MetadataService
 from ..document.documents import DocumentService, UploadFile
+from ..document.limits import UploadLimits
 from ..errors import Invalid, NotFound
 from ..index import versions
 from ..index.index_versions import IndexVersionService
@@ -83,12 +85,13 @@ async def _remote_options(rt: Any) -> tuple[list[str], list[str]]:
 @router.get("/meta")
 async def meta(rt: RuntimeDep, p: PrincipalDep) -> dict[str, Any]:
     embeddings, rerankers = await _remote_options(rt)
+    limits = await UploadLimits.load(rt.config)
     # 模型网关的 /v1/rerank 是 Cohere 形状
     rerank_provider = "cohere_compatible"
     return {
         "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
-        "upload_max_bytes": rt.settings.upload_max_bytes,
-        "max_segmentation_length": rt.settings.max_segmentation_length,
+        "upload_max_bytes": limits.upload_max_bytes,
+        "max_segmentation_length": limits.max_segment_length,
         "automatic_rules": AUTOMATIC_RULES,
         "hierarchical_default_rules": HIERARCHICAL_DEFAULT_RULES,
         "structure_text_defaults": STRUCTURE_TEXT_DEFAULTS,
@@ -102,7 +105,7 @@ async def meta(rt: RuntimeDep, p: PrincipalDep) -> dict[str, Any]:
             *({"provider": rerank_provider, "model": m} for m in rerankers),
         ],
         "operations": sorted(p.operations & {"kb:create"}),
-        "trace_url_template": rt.settings.trace_url_template,
+        "trace_url_template": rt.settings.trace_url_template or None,
     }
 
 
@@ -517,6 +520,28 @@ async def get_document(
     out = document_out(doc, segments=counts.get(doc.uuid))
     out["process_rule"] = rule_out(await svc.process_rule(doc.process_rule_uuid))
     return out
+
+
+@router.get("/datasets/{dataset_id}/documents/{document_id}/file")
+async def download_document_file(
+    dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
+) -> Response:
+    """上传的原文件（能读这个库就能下）：文档详情里「下载原文件」（产品走查 2026-12-17 #11）。"""
+    access = await DatasetService(session, rt).access(dataset_id, p)
+    doc = await DocumentService(session, rt).get(access, document_id)
+    key = (doc.data_source_info or {}).get("object_key")
+    if doc.data_source_type != "upload_file" or not key:
+        raise NotFound("这份文档没有原文件")
+    try:
+        data = await asyncio.to_thread(rt.storage.get, key)
+    except Exception as exc:
+        raise NotFound("原文件不在了") from exc
+    filename = str(doc.data_source_info.get("filename") or doc.name)
+    return Response(
+        content=data,
+        media_type=str(doc.data_source_info.get("mime") or "application/octet-stream"),
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 _ASSET_NAME = re.compile(r"^img\d+\.(png|jpg|gif|webp)$")

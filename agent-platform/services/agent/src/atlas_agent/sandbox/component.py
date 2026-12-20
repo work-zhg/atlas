@@ -53,7 +53,7 @@ def lifecycle_servers(
         "sbx": (settings.opensandbox_sbx_url, settings.opensandbox_sbx_api_key),
         "cli": (settings.opensandbox_cli_url, settings.opensandbox_cli_api_key),
     }
-    if settings.opensandbox_bench_url is not None:
+    if settings.opensandbox_bench_url:
         pairs["bench"] = (settings.opensandbox_bench_url, settings.opensandbox_bench_api_key)
     return {
         name: LifecycleServer(
@@ -132,7 +132,7 @@ class SandboxComponent:
         images = ImagePolicy(
             settings.sandbox_default_image,
             config.image_allow_prefixes,
-            bench_available=settings.opensandbox_bench_url is not None,
+            bench_available=bool(settings.opensandbox_bench_url),
         )
         provisioning.register(NativeSandboxKind(settings, exec, images))
         provisioning.register(CliPodKind(settings, egress, exec))
@@ -150,7 +150,9 @@ class SandboxComponent:
             channels=SandboxChannels(runtime, activity),
             egress=egress,
             provisioning=provisioning,
-            native=NativeSandboxService(provisioning, exec, idle_ttl_s=settings.sandbox_idle_ttl_s),
+            native=NativeSandboxService(
+                provisioning, exec, idle_ttl_s=lambda: settings.sandbox_idle_ttl_s
+            ),
             pods=SessionPods(
                 provisioning,
                 BridgeLauncher(settings, runtime, exec, transport=transport),

@@ -8,13 +8,15 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { FlowGraph } from "@/components/FlowGraph";
+import { FieldIcon } from "@/components/FormFields";
 import { Crumb, Icon, LoadError, Loading, Page, PageHead } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
+import { FIELD_TYPES, formOf, requiredSummary } from "@/lib/form";
 import { MARKET_STATUS, RULE } from "@/lib/format";
 import { useMarketTemplate, useTemplates } from "@/lib/queries";
 import { nodeIds, roleDuties, roleNames } from "@/lib/structure";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Template } from "@/lib/types";
+import type { FormStage, Structure, Template } from "@/lib/types";
 
 export default function MarketDetail() {
   const { id } = useParams<{ id: string }>();
@@ -178,10 +180,37 @@ export default function MarketDetail() {
               })}
             </div>
           </div>
+          <FormPreview structure={s} />
         </>
       ) : (
         <div className="card pad sm muted">还没有内容</div>
       )}
     </Page>
+  );
+}
+
+/**
+ * 发起和各步骤要填哪些信息（只读）：选模板的人拷贝前就能看到（TeamFlow 走查 2026-12-16 #11）。
+ * 没有表单的模板不显示这一节。
+ */
+function FormPreview({ structure: s }: { structure: Structure }) {
+  const form = formOf(s);
+  if (!form.fields.length) return null;
+  const stageName = (st: FormStage) => (st.stage === "start" ? "发起时" : `「${s.nodes[st.node]?.name ?? st.node}」`);
+  return (
+    <div className="card pad" style={{ marginTop: 16 }}>
+      <h2 style={{ marginBottom: 10 }}>信息</h2>
+      {form.fields.map((f) => (
+        <div key={f.key} className="row" style={{ padding: "6px 0", borderBottom: "1px solid var(--tf-line-soft)" }}>
+          <FieldIcon type={f.type} />
+          <b className="sm" style={{ minWidth: 120 }}>
+            {f.label}
+          </b>
+          <span className="xs muted">{FIELD_TYPES[f.type].name}</span>
+          <span className="sp" />
+          <span className="xs muted">{requiredSummary(form, f.key, stageName)}</span>
+        </div>
+      ))}
+    </div>
   );
 }

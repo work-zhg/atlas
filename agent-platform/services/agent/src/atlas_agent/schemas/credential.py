@@ -37,13 +37,23 @@ __all__ = [
 CredentialKindName = Literal["ssh", "token", "password", "env", "file"]
 
 
-class CredentialSiteOut(BaseModel):
-    """一个网站。用在凭据上时，SSH 的那几个带主机身份：changed = 身份变了，这一轮暂停它的 SSH。"""
+class SiteRefIn(BaseModel):
+    """凭据用于哪个网站：来源 + 来源里的编号（常见站点的名字 / coderepo 实例 id / 主机[:端口]）。"""
 
-    id: str
-    name: str
+    source: Literal["builtin", "coderepo", "custom"]
+    ref: str = Field(min_length=1, max_length=300)
+
+
+class CredentialSiteOut(BaseModel):
+    """一个网站。用在凭据上时，SSH 的那几个带主机身份：changed = 身份变了，这一轮暂停它的 SSH。
+
+    (source, ref) 是它的标识，原样交回 sites 就是选它。
+    """
+
     #: builtin | coderepo | custom
     source: str
+    ref: str
+    name: str
     ssh: str | None = None
     hosts: list[str] = []
     #: 令牌按网站的规矩带（不用选带法）
@@ -164,7 +174,7 @@ class CredentialIn(BaseModel):
 
     kind: CredentialKindName
     name: str | None = Field(None, max_length=256)
-    sites: list[str] | None = Field(None, max_length=16)
+    sites: list[SiteRefIn] | None = Field(None, max_length=16)
     secret: str | None = Field(None, max_length=70_000)
     private_key: str | None = Field(None, max_length=20_000)
     passphrase: str | None = Field(None, max_length=1024)
@@ -185,7 +195,7 @@ class CredentialPatchIn(BaseModel):
 
     enabled: bool | None = None
     name: str | None = Field(None, max_length=256)
-    sites: list[str] | None = Field(None, max_length=16)
+    sites: list[SiteRefIn] | None = Field(None, max_length=16)
     secret: str | None = Field(None, max_length=70_000)
     username: str | None = Field(None, max_length=128)
     how: Literal["bearer", "basic", "header"] | None = None

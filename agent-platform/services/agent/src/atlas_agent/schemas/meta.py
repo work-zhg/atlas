@@ -1,9 +1,28 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+
+class ModelParamInfo(BaseModel):
+    """模型平台上这个模型登记的一个参数：编辑器按它显示要填的项（登记了什么才能填什么）。"""
+
+    key: str
+    #: enum / int / float / bool / string
+    type: str
+    label: str
+    description: str = ""
+    #: 厂商私有的能力：只有这个模型认，换了模型就不带
+    custom: bool = False
+    choices: list[Any] | None = None
+    #: 枚举每个取值给人看的说法（通用参数才有）
+    choice_labels: dict[str, str] | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    #: 不填时模型平台补的值（没有 = 用厂商自己的默认）
+    default: Any = None
 
 
 class ModelInfo(BaseModel):
@@ -12,18 +31,15 @@ class ModelInfo(BaseModel):
     display_name: str
     context_window: int
     max_output_tokens: int
-    supports_thinking: bool
-    # 与 supports_thinking 不同：haiku-4-5 支持思考但不支持 adaptive 模式
-    supports_adaptive_thinking: bool
-    # false 时编辑器不能显示 effort 选择器（传了就 400）
-    supports_effort: bool
+    #: 模型平台登记的参数（思考、力度、温度……都在这里，没登记的编辑器不显示）
+    params: list[ModelParamInfo] = []
     supports_cache: bool
-    # ★ 前端据此决定编辑器渲染 temperature 滑块还是 effort 选择器
-    supports_temperature: bool
     min_cacheable_tokens: int
     #: 模型平台登记时标了能看图：编辑器据此提示「识图」开关会不会生效（不能看图的模型不装识图工具）
     supports_vision: bool = False
-    is_available: bool = Field(description="网关巡检结果；false 时编辑器标灰不可选")
+    is_available: bool = Field(
+        description="模型平台此刻有能用的线路；false 时调用会报错，选择器置灰不可选"
+    )
     #: 能在编辑器里新选
     selectable: bool = True
 
@@ -54,6 +70,8 @@ class ToolInfo(BaseModel):
     display_name: str
     description: str
     available: bool
+    #: 前端图标名（内置工具由注册表给；MCP 工具前端按插头显示）
+    icon: str = "wrench"
     note: str | None = None
     #: 模型侧实际出现的工具名，不是 name —— bash 的模型侧名是 execute，filesystem 展开成 5 个。
     model_tool_names: list[str] = []
@@ -63,6 +81,22 @@ class ToolInfo(BaseModel):
     digest: str | None = None
     #: MCP：ok | invalid | pending_review | rejected。内置工具为 None
     review_status: str | None = None
+
+
+class ToolStepOut(BaseModel):
+    """对话里怎么给人看一次工具调用（engine 的 tool_registry.StepView）。"""
+
+    icon: str
+    #: 动作：阅读、运行命令……
+    label: str
+    #: 从参数里取对象的字段（按顺序取第一个有值的）
+    target: list[str] = []
+
+
+class ToolStepsResponse(BaseModel):
+    """平台自己的工具（模型侧名）→ 怎么显示。不在里面的（MCP、CLI 自己的工具）原样显示。"""
+
+    steps: dict[str, ToolStepOut]
 
 
 class McpSubjectOut(BaseModel):

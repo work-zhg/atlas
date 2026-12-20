@@ -19,7 +19,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from ..sites.values import Site, SshEndpoint
+from ..sites.values import Site, SiteRef, SshEndpoint
 
 __all__ = [
     "CredentialKind",
@@ -110,7 +110,7 @@ class Current:
 
     name: str
     public: dict[str, Any]
-    sites: tuple[str, ...]
+    sites: tuple[SiteRef, ...]
     has_secret: bool
 
 
@@ -124,6 +124,6 @@ class Validated:
     name: str
     public: dict[str, Any]
     slots: tuple[Slot, ...] | None
-    sites: tuple[str, ...] | None = ()
+    sites: tuple[SiteRef, ...] | None = ()
     secret: SecretStr | None = field(default=None, repr=False)
     clear_secret: bool = False

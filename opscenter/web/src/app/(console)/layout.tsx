@@ -25,7 +25,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
       <Result
         status="403"
         title="你还没有开通运营中心"
-        subTitle="运营中心只给系统租户的人用：请系统租户的管理员在用户中心给你开账号、授运营模块。"
+        subTitle="这里只对平台运营人员开放，需要的话请联系平台管理员"
         extra={<a onClick={() => void logout()}>换个账号登录</a>}
       />
     );

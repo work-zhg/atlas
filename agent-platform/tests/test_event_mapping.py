@@ -213,3 +213,27 @@ def test_rewrite_in_the_middle_of_a_run_does_not_repeat_started() -> None:
 
     assert [e.type for e in first] == [EventType.TOOL_STARTED]
     assert second == []
+
+
+def test_mcp_tool_started_carries_its_source() -> None:
+    """MCP 工具的 tool.started 带上来源、服务名、工具名：前端不用从名字里的 __ 去猜。"""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from atlas_engine.contracts.mcp_naming import mcp_calls
+    from atlas_engine.runtime.runner import Answer, EventFactory, _from_updates
+
+    mcp = mcp_calls(["mcp:github:search_issues", "filesystem", "mcp:bad"])
+    assert mcp == {"github__search_issues": ("github", "search_issues")}
+    events = EventFactory(uuid4(), lambda: datetime.now(UTC), start_seq=0)
+    call = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "github__search_issues", "args": {"q": "bug"}, "id": "c1"},
+            {"name": "read_file", "args": {}, "id": "c2"},
+        ],
+    )
+    out = _from_updates({"model": {"messages": [call]}}, events, 0, Answer(), mcp=mcp)
+    first, second = (e.data for e in out)
+    assert (first["source"], first["server"], first["tool"]) == ("mcp", "github", "search_issues")
+    assert "source" not in second

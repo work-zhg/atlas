@@ -6,6 +6,9 @@
 #   接口按功能分（管理接口、检索接口，都在 /v1）；不开 MCP 端点：CLI 智能体经 MCP 网关上的
 #   平台服务调检索接口（deploy/server/mcp-knowledge.yaml）。
 # ★ 浏览器经 API 网关 /knowledge 访问，Service 只需 ClusterIP。
+# ★ 环境变量只放运维管的、和安全有关的（连库、Redis、向量库、对象存储、密钥）。用户中心、模型平台的地址、
+#   入库增强用哪个模型这些是系统参数：初始值在 deploy/local/params/knowledge.json（apply.sh 建 ConfigMap
+#   atlas-params-knowledge，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,14 +41,10 @@ spec:
             - {name: ATLAS_KB_OSS_BUCKET, value: atlas-dev}
             - {name: ATLAS_KB_OSS_ADDRESSING_STYLE, value: path}
             - {name: ATLAS_KB_OSS_REGION, value: us-east-1}
-            # 库级权限 = 用户中心数据权限（AtlasKnowledgeBase）：以 Atlas 应用的身份调用户中心，
-            # 与 atlas-server 同一对 App Key / Secret。用户中心后端在集群里（15-usercenter.yaml）
-            - {name: ATLAS_KB_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             - {name: ATLAS_KB_CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000"]'}
             # 遥测：与 atlas-server 同一个 Collector（Jaeger 那路会删正文，Langfuse 那路保留）
             - {name: ATLAS_KB_OTEL_ENABLED, value: "true"}
             - {name: ATLAS_KB_OTEL_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            - {name: ATLAS_KB_TRACE_URL_TEMPLATE, value: "http://localhost:16686/trace/{trace_id}"}
             # ★ 不设 ATLAS_KB_MODEL_CACHE_DIR：它对向量模型同样生效，设了就不用镜像里预装的
             #   bge-small-zh、改去 HuggingFace 重新下载（Pod 里没有代理，会卡住）。
             #   重排模型（约 1GB）首次使用时下载到默认目录，Pod 重建后要重新下载。
@@ -54,18 +53,16 @@ spec:
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_id}}
             - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
-            # 模型平台（agent-platform/doc/design/model-gateway-design.html）：按平台上的服务级客户端 Key
-            #   调模型网关（atlas-llmgateway）：对话走通用入口 /universal/v1/messages（网关按线路转换格式），
-            #   向量、重排走 /v1/embeddings、/v1/rerank。
-            #   入库增强（上下文补全、表格摘要）与查询理解用 ATLAS_KB_ENRICH_MODEL（ConfigMap
-            #   atlas-model-platform 的 kb_enrich_model；没有就不做增强）
-            - {name: ATLAS_KB_MODEL_PLATFORM_URL, value: "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090"}
-            - {name: ATLAS_KB_MODEL_GATEWAY_URL, value: "http://atlas-llmgateway.atlas-system.svc.cluster.local:8091"}
-            - {name: ATLAS_KB_CHAT_CLIENT, value: "Service:knowledge-chat"}
-            - name: ATLAS_KB_ENRICH_MODEL
-              valueFrom: {configMapKeyRef: {name: atlas-model-platform, key: kb_enrich_model, optional: true}}
-            - {name: ATLAS_KB_EMBEDDING_CLIENT, value: "Service:knowledge-embedding"}
-            - {name: ATLAS_KB_RERANK_CLIENT, value: "Service:knowledge-rerank"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-knowledge}
       containers:
         - name: api
           image: atlas-app:dev
@@ -95,6 +92,18 @@ spec:
     metadata:
       labels: {app: atlas-knowledge-worker}
     spec:
+      # 和 api 一样先写系统参数的初始值：worker 起来时就要读到模型平台的地址（只写还没设过的，可以重复跑）
+      initContainers:
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
+          env:
+            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-knowledge}
       containers:
         - name: worker
           image: atlas-app:dev
@@ -110,14 +119,10 @@ spec:
             - {name: ATLAS_KB_OSS_BUCKET, value: atlas-dev}
             - {name: ATLAS_KB_OSS_ADDRESSING_STYLE, value: path}
             - {name: ATLAS_KB_OSS_REGION, value: us-east-1}
-            # 库级权限 = 用户中心数据权限（AtlasKnowledgeBase）：以 Atlas 应用的身份调用户中心，
-            # 与 atlas-server 同一对 App Key / Secret。用户中心后端在集群里（15-usercenter.yaml）
-            - {name: ATLAS_KB_UC_BASE_URL, value: "http://atlas-usercenter.atlas-system.svc.cluster.local:8030"}
             - {name: ATLAS_KB_CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000"]'}
             # 遥测：与 atlas-server 同一个 Collector（Jaeger 那路会删正文，Langfuse 那路保留）
             - {name: ATLAS_KB_OTEL_ENABLED, value: "true"}
             - {name: ATLAS_KB_OTEL_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            - {name: ATLAS_KB_TRACE_URL_TEMPLATE, value: "http://localhost:16686/trace/{trace_id}"}
             # ★ 不设 ATLAS_KB_MODEL_CACHE_DIR：它对向量模型同样生效，设了就不用镜像里预装的
             #   bge-small-zh、改去 HuggingFace 重新下载（Pod 里没有代理，会卡住）。
             #   重排模型（约 1GB）首次使用时下载到默认目录，Pod 重建后要重新下载。
@@ -126,18 +131,6 @@ spec:
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_id}}
             - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
               valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
-            # 模型平台（agent-platform/doc/design/model-gateway-design.html）：按平台上的服务级客户端 Key
-            #   调模型网关（atlas-llmgateway）：对话走通用入口 /universal/v1/messages（网关按线路转换格式），
-            #   向量、重排走 /v1/embeddings、/v1/rerank。
-            #   入库增强（上下文补全、表格摘要）与查询理解用 ATLAS_KB_ENRICH_MODEL（ConfigMap
-            #   atlas-model-platform 的 kb_enrich_model；没有就不做增强）
-            - {name: ATLAS_KB_MODEL_PLATFORM_URL, value: "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090"}
-            - {name: ATLAS_KB_MODEL_GATEWAY_URL, value: "http://atlas-llmgateway.atlas-system.svc.cluster.local:8091"}
-            - {name: ATLAS_KB_CHAT_CLIENT, value: "Service:knowledge-chat"}
-            - name: ATLAS_KB_ENRICH_MODEL
-              valueFrom: {configMapKeyRef: {name: atlas-model-platform, key: kb_enrich_model, optional: true}}
-            - {name: ATLAS_KB_EMBEDDING_CLIENT, value: "Service:knowledge-embedding"}
-            - {name: ATLAS_KB_RERANK_CLIENT, value: "Service:knowledge-rerank"}
             # 入库并行（2 篇文档 × 几组）时每次向量化只用 1 个线程，总量由下面的 CPU limit 封顶
             - {name: ATLAS_KB_EMBED_THREADS, value: "1"}
           resources:

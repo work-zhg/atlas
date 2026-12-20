@@ -25,6 +25,13 @@ TENANT_B = UUID("00000000-0000-0000-0000-00000000000b")
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
+#: 测试模型默认登记的参数：和迁移给 Claude 5 写的一样（思考按需 / 关、力度、思考正文；不收温度）
+CLAUDE_5_PARAMS: list[dict[str, Any]] = [
+    {"key": "thinking", "choices": ["adaptive", "off"]},
+    {"key": "effort", "choices": ["low", "medium", "high", "xhigh", "max"]},
+    {"key": "thinking_display"},
+]
+
 
 # ── 假供应商的回答 ──────────────────────────────────────────────────────
 
@@ -182,6 +189,7 @@ class RouteSpec:
     weight: int = 1
     account: str = ""
     first_content_timeout_s: int | None = None
+    param_style: str = ""
 
 
 @dataclass
@@ -204,6 +212,7 @@ async def seed(
     rpm: int | None = None,
     enabled: bool = True,
     kind: str = "chat",
+    param_style: str = "standard",
 ) -> Seeded:
     kms = KmsClient(LOCAL_KMS)
     secret = f"sk-{uuid.uuid4().hex}"
@@ -213,12 +222,19 @@ async def seed(
             m = GwModel(
                 name=model,
                 display_name=model,
-                kind=kind,
                 enabled=enabled,
                 visibility="public",
                 caps=caps
                 if caps is not None
-                else {"kind": kind, "tools": True, "vision": False, "thinking": "optional"},
+                else {
+                    "interfaces": [kind],
+                    "tools": True,
+                    "vision": False,
+                    "thinking": "optional",
+                    "params": CLAUDE_5_PARAMS if kind == "chat" else [],
+                    "history_thinking": "keep",
+                    "off_max_effort": "high",
+                },
                 price=price or {},
             )
             session.add(m)
@@ -243,6 +259,7 @@ async def seed(
                         upstream_model=spec.upstream_model,
                         priority=spec.priority,
                         weight=spec.weight,
+                        param_style=spec.param_style or param_style,
                     )
                 )
             key = GwApiKey(

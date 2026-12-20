@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Tag } from "antd";
 import { useParams } from "next/navigation";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { Icon, LoadError, Loading } from "@/components/ui";
@@ -19,6 +19,8 @@ export default function TeamTemplateEditor() {
   const t = useTemplate(id);
   useFollowTeam(t.data?.team_id);
   const rev = useRef<number | null>(null);
+  // 草稿和最新发布版一样（没改过）就只显示「vN 已发布」，改了才显示「有未发布的修改」
+  const [edited, setEdited] = useState(false);
 
   if (t.error) return <LoadError error={t.error} onRetry={() => void t.refetch()} />;
   if (!t.data?.draft) return <Loading />;
@@ -48,10 +50,11 @@ export default function TeamTemplateEditor() {
       publish={publish}
       roleHint="角色只是占位：在项目配置里给每个角色配人和数字员工"
       publishHint="发布后，新发起的流程用这一版；已发起的流程不受影响。新版本多了角色的话，要在项目配置里配上人"
+      onEdit={() => setEdited(true)}
       tags={
         <>
           {tpl.latest_version_no > 0 && <Tag>v{tpl.latest_version_no} 已发布</Tag>}
-          <Tag color="warning">草稿 v{tpl.latest_version_no + 1} 编辑中</Tag>
+          {(draft.changed || edited) && <Tag color="warning">{tpl.latest_version_no > 0 ? "有未发布的修改" : "还没发布"}</Tag>}
           {tpl.origin && <Tag icon={<Icon name="grid" size={11} />}>拷贝自流程市场 v{tpl.origin.version}</Tag>}
         </>
       }

@@ -4,7 +4,7 @@
  * 知识集列表（doc/design/knowledge-set-design.html）。智能体按知识集用知识：建智能体时选知识集，
  * 看到的介绍由知识集的维护人写。知识库都建在知识集里。
  */
-import { Alert, App, Button, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag, Typography } from "antd";
+import { App, Button, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -13,7 +13,7 @@ import { Icon } from "@/components/Icon";
 import styles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
 
-import { type KnowledgeSet, kbApi, useKbMutation, useKnowledgeSets } from "./api";
+import { type KnowledgeSet, kbApi, useKbMutation, useKnowledgeSets, useWritableDatasets } from "./api";
 
 type Scope = "all" | "mine" | "shared";
 type Sort = "updated" | "name" | "docs";
@@ -23,6 +23,7 @@ export function KnowledgeListPage() {
   const [scope, setScope] = useState<Scope>("all");
   const [sort, setSort] = useState<Sort>("updated");
   const [creating, setCreating] = useState(false);
+  const [uploadPick, setUploadPick] = useState(false);
   const { data, isPending, error } = useKnowledgeSets();
 
   // 知识集是几十的量级：本地筛选、搜索、排序
@@ -45,16 +46,22 @@ export function KnowledgeListPage() {
     <div className={styles.page}>
       <header className={styles.head}>
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>知识集</h1>
-          <Button type="primary" className={styles.action} icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-            新建知识集
-          </Button>
+          <h1 className={styles.title}>
+            知识集{" "}
+            <Tooltip title="智能体按知识集使用知识：建智能体时选知识集，它看到的介绍由知识集的维护人来写。知识库都建在知识集里。">
+              <Icon name="help" size={15} style={{ color: "var(--fg-4)", verticalAlign: -2 }} />
+            </Tooltip>
+          </h1>
+          <span className={styles.action} style={{ display: "inline-flex", gap: 8 }}>
+            <Button icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+              新建知识集
+            </Button>
+            {/* 最常做的事：把一份文件放进知识库。选好放哪个库，直接到那个库的上传 */}
+            <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploadPick(true)}>
+              上传文档
+            </Button>
+          </span>
         </div>
-        <Alert
-          type="info"
-          style={{ marginBottom: 12 }}
-          message="智能体按知识集使用知识：建智能体时选知识集，它看到的介绍由知识集的维护人来写。知识库都建在知识集里。"
-        />
         <div className={styles.toolbar}>
           <Segmented
             value={scope}
@@ -87,6 +94,7 @@ export function KnowledgeListPage() {
         </div>
       </header>
 
+      {uploadPick && <UploadTargetModal sets={data?.data ?? []} onClose={() => setUploadPick(false)} />}
       <div className={styles.body}>
         {error && <Typography.Text type="danger">{(error as Error).message}</Typography.Text>}
         {isPending ? (
@@ -197,5 +205,48 @@ export function DescriptionLabel() {
         智能体会看到
       </Tag>
     </span>
+  );
+}
+
+/** 上次传到哪个库：下次默认选它 */
+const LAST_UPLOAD = "atlas.kb.lastUpload";
+
+/** 「上传文档」：选放到哪个库（默认上次那个），然后到那个库里上传（分段设置、重复提醒都在那边） */
+function UploadTargetModal({ sets, onClose }: { sets: KnowledgeSet[]; onClose: () => void }) {
+  const router = useRouter();
+  const datasets = useWritableDatasets();
+  const setName = Object.fromEntries(sets.map((s) => [s.id, s.name]));
+  const [picked, setPicked] = useState<string | undefined>(() =>
+    typeof window === "undefined" ? undefined : (localStorage.getItem(LAST_UPLOAD) ?? undefined),
+  );
+  const options = (datasets.data ?? []).map((d) => ({ value: d.id, label: `${setName[d.set_id] ?? "知识集"} / ${d.name}` }));
+  const value = options.some((o) => o.value === picked) ? picked : undefined;
+  return (
+    <Modal
+      open
+      title="上传文档"
+      okText="下一步：选文件"
+      cancelText="取消"
+      okButtonProps={{ disabled: !value }}
+      onCancel={onClose}
+      onOk={() => {
+        if (!value) return;
+        localStorage.setItem(LAST_UPLOAD, value);
+        router.push(`/knowledge/${value}?upload=1`);
+      }}
+    >
+      <div style={{ marginBottom: 6, fontWeight: 600 }}>放到哪个知识库</div>
+      <Select
+        showSearch
+        style={{ width: "100%" }}
+        placeholder={datasets.isPending ? "正在列你能上传的知识库…" : "选一个知识库"}
+        loading={datasets.isPending}
+        value={value}
+        onChange={setPicked}
+        options={options}
+        optionFilterProp="label"
+        notFoundContent={datasets.isPending ? undefined : "没有你能上传的知识库：先新建知识集和知识库"}
+      />
+    </Modal>
   );
 }

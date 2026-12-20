@@ -1,12 +1,13 @@
 "use client";
 
-import { Alert, Button, Skeleton, Tag } from "antd";
+import { Alert, App, Button, Skeleton, Tag } from "antd";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
+import { copyText } from "../lib/clipboard";
 import { relativeTime } from "../lib/format";
 import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
 import { APPROVAL_MODE_LABEL, type AgentModeData, type ApprovalMode } from "../lib/events";
@@ -42,6 +43,8 @@ interface Props {
   liveRunId?: string;
   agentName: string;
   agentAvatarKey: string;
+  /** 智能体 id：没挑过头像的按它取一个固定颜色 */
+  agentId?: string;
   reconnecting: boolean;
   streamError: Error | null;
   /** 会话 id：回答下的反馈要用 */
@@ -50,8 +53,15 @@ interface Props {
   feedback?: boolean;
   /** 重新生成：用最后一个问题再问一次。不给 = 不显示这个按钮 */
   onRegenerate?: () => void;
+  /** 这一轮失败时的「重试」（让它接着做）。不给 = 不显示 */
+  onRetry?: () => void;
+  /** 用户消息的「改了再发」：把这条填回输入框。不给 = 不显示 */
+  onReuse?: (text: string) => void;
+  /** 失败提示下面的一句话：嵌入方告诉用户还能找谁（如 TeamFlow 里模型由团队管理员配） */
+  failureHint?: ReactNode;
   /**
-   * 嵌入方自己画某些用户消息（如 AI TeamFlow 把系统发的开工说明画成卡片）。返回 undefined = 照常画气泡。
+   * 嵌入方自己画某些用户消息（如 AI TeamFlow 把退回后的重做画成一行）。返回 undefined = 照常画气泡；
+   * null = 不显示这条（如 TeamFlow 的开工说明，是给数字员工的）。
    * runId = 这条消息开的 run（用户消息落库时不带 run，见 startedRuns）；认不出是 null。
    */
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
@@ -389,6 +399,47 @@ function AssistantTurnBody({
   );
 }
 
+/**
+ * 用户的一条消息。custom：嵌入方自己画的（undefined = 照常画气泡；null = 不显示这条）。
+ * 悬停时能复制、「改了再发」（填回输入框，改完作为新的一轮发出 —— 产品走查 2026-12-17 #8）。
+ */
+function UserMessage({
+  text,
+  custom,
+  onReuse,
+}: {
+  text: string;
+  custom: ReactNode | undefined;
+  onReuse?: (text: string) => void;
+}) {
+  const { message } = App.useApp();
+  if (custom === null) return null;
+  if (custom !== undefined) return <div className={`${styles.msg} ${styles.msgUser}`}>{custom}</div>;
+  return (
+    <div className={`${styles.msg} ${styles.msgUser}`}>
+      <div className={styles.userMsg}>
+        <div className={styles.bubble}>{text}</div>
+        <div className={styles.userActions}>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            title="复制"
+            aria-label="复制这条消息"
+            onClick={() => void copyText(text).then((ok) => ok && message.success("已复制"))}
+          >
+            <Icon name="copy" size={14} />
+          </button>
+          {onReuse && (
+            <button type="button" className={styles.iconBtn} title="改了再发" aria-label="改了再发" onClick={() => onReuse(text)}>
+              <Icon name="pencil" size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MessageStream({
   messages,
   loading,
@@ -399,11 +450,15 @@ export function MessageStream({
   liveRunId,
   agentName,
   agentAvatarKey,
+  agentId,
   reconnecting,
   streamError,
   threadId,
   feedback = false,
   onRegenerate,
+  onRetry,
+  onReuse,
+  failureHint,
   renderUserMessage,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -452,15 +507,18 @@ export function MessageStream({
 
       {entries.map((e) =>
         e.kind === "user" ? (
-          <div key={e.message.id} className={`${styles.msg} ${styles.msgUser}`}>
-            {renderUserMessage?.(e.message, e.text, runOfUser?.get(e.message.id) ?? null) ?? <div className={styles.bubble}>{e.text}</div>}
-          </div>
+          <UserMessage
+            key={e.message.id}
+            text={e.text}
+            custom={renderUserMessage?.(e.message, e.text, runOfUser?.get(e.message.id) ?? null)}
+            onReuse={onReuse}
+          />
         ) : (
           <div key={e.message.id} className={styles.msg}>
             <div className={styles.msgHead}>
               <span
                 className={styles.agentAvatar}
-                style={{ background: avatarBackground(agentAvatarKey) }}
+                style={{ background: avatarBackground(agentAvatarKey, agentId) }}
                 aria-hidden="true"
               >
                 {avatarLetter(agentName)}
@@ -490,7 +548,7 @@ export function MessageStream({
           <div className={styles.msgHead}>
             <span
               className={styles.agentAvatar}
-              style={{ background: avatarBackground(agentAvatarKey) }}
+              style={{ background: avatarBackground(agentAvatarKey, agentId) }}
               aria-hidden="true"
             >
               {avatarLetter(agentName)}
@@ -545,7 +603,19 @@ export function MessageStream({
               showIcon
               style={{ marginTop: "var(--s-3)" }}
               message="这一轮没有完成"
-              description={live.error.message}
+              description={
+                <>
+                  {live.error.message}
+                  {failureHint && <div style={{ marginTop: 4, color: "var(--fg-3)" }}>{failureHint}</div>}
+                </>
+              }
+              action={
+                onRetry && (
+                  <Button size="small" onClick={onRetry}>
+                    重试
+                  </Button>
+                )
+              }
             />
           )}
 

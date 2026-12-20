@@ -13,7 +13,7 @@ MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转
 |---|---|---|
 | `mcp-gateway` | MCP 网关 | MCP 服务的唯一入口：连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用 |
 
-应用编码由配置 `ATLAS_MCPGW_UC_APP_CODE` 决定（默认 `mcp-gateway`）。
+应用编码由系统参数 `uc.app_code` 决定（默认 `mcp-gateway`，运营中心「系统参数」里改）。
 
 **操作码**
 
@@ -48,7 +48,7 @@ MCP 管理员要给不是自己的服务授权，还要在租户的用户中心�
 | `mcp.upstream` | 服务的上游凭据：Token、密码、client_secret、私钥（`credential_secret_kms`） | `mcp-gateway`：加密、解密、换新 |
 | `mcp.client-key` | 智能体 Key 的原文，Atlas 来取（`mcp_api_key.secret_kms`） | `mcp-gateway`：加密、解密、换新 |
 
-调用方是本服务的应用编码（`ATLAS_MCPGW_UC_APP_CODE`），KMS 地址是 `ATLAS_MCPGW_KMS_URL`。
+调用方是本服务的应用编码（系统参数 `uc.app_code`），KMS 地址是系统参数 `kms.url`。
 
 - 上游凭据在调上游的那一刻才解（`UpstreamGateway.unseal`），明文缓存 5 分钟；解不开按上游不可用回给调用方。
 - 认 Key 只按原文的摘要（`secret_digest`）。用户 Key 只在申请、重置时返回一次原文，不存。

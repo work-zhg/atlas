@@ -36,23 +36,27 @@ def test_engine_import_pulls_no_server_dependency() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_model_intent_is_not_judged_by_model_name() -> None:
-    """engine 不按模型名判断能收什么参数：温度、关思考、档位都原样放过。"""
-    ModelSpec(model="claude-opus-5", temperature=0.2).validate()
-    ModelSpec(model="claude-fable-5", thinking="off", effort="max").validate()
-    ModelSpec(model="claude-haiku-4-5", thinking="adaptive", effort="low").validate()
+def test_model_params_are_not_judged_by_model_name() -> None:
+    """engine 不按模型名判断能收什么参数：key-value 原样放过，由模型网关按登记整理。"""
+    ModelSpec(model="claude-opus-5", params={"temperature": 0.2}).validate()
+    ModelSpec(model="claude-fable-5", params={"thinking": "off", "effort": "max"}).validate()
+    ModelSpec(model="qwen3-max", params={"enable_search": True}).validate()
 
 
-def test_auto_intent_is_adaptive_thinking_at_high_effort() -> None:
-    spec = ModelSpec(model="any-model")
-    assert spec.resolve_thinking() == "adaptive"
-    assert spec.resolve_effort() == "high"
+def test_params_go_into_the_request_body() -> None:
+    """参数放进请求体的 params（SDK 经 extra_body 带上），不写厂商字段；界面要思考正文。"""
+    from atlas_engine.runtime.models import build_chat_model
 
-
-def test_explicit_intent_is_kept() -> None:
-    spec = ModelSpec(model="any-model", thinking="off", effort="low")
-    assert spec.resolve_thinking() == "off"
-    assert spec.resolve_effort() == "low"
+    chat = build_chat_model(
+        ModelSpec(model="m", params={"thinking": "off", "x": 1}),
+        base_url="http://gw.invalid",
+        api_key="k",
+        request_timeout_s=10,
+    )
+    assert chat.model_kwargs == {
+        "extra_body": {"params": {"thinking_display": "summarized", "thinking": "off", "x": 1}}
+    }
+    assert chat.thinking is None and chat.temperature is None
 
 
 def test_max_output_tokens_must_be_positive() -> None:

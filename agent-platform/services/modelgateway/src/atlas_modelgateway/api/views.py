@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import datetime
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from ..accounts import AccountStatus
-from ..db.models import GwAccount, GwApiKey, GwModel, GwModelCall, GwRoute
+from ..db.models import GwAccount, GwApiKey, GwModel, GwModelCall, GwParamStyle, GwRoute
 from ..keys import mask
 from ..provider import ProviderCatalog, ProviderSpec
-from ..shared.kernel import ModelCaps, Price
+from ..shared.health import RouteHealth
+from ..shared.kernel import Interface, ModelCaps, Price, ThinkingSupport
+from ..shared.params import GENERIC_KEYS, ParamSpec, ValueType
 from .schemas import (
     AccountOut,
     CallOut,
     CapsIO,
+    GenericKeyOut,
     GrantOut,
     InternalModelOut,
     IssueOut,
@@ -24,21 +27,28 @@ from .schemas import (
     KeyOut,
     MarketAdoptionInfo,
     ModelOut,
+    ParamOut,
+    ParamSpecIO,
     PriceIO,
     ProviderOut,
     RouteOut,
+    StyleOut,
 )
 
 __all__ = [
     "account_out",
     "call_out",
+    "caps_from_io",
     "caps_io",
+    "generic_keys_out",
     "grant_out",
     "internal_model_out",
     "key_out",
     "market_model_out",
     "model_out",
+    "params_out",
     "provider_out",
+    "style_out",
 ]
 
 
@@ -54,6 +64,7 @@ def provider_out(spec: ProviderSpec) -> ProviderOut:
         needs_endpoint=spec.needs_endpoint,
         overseas=spec.overseas,
         hint=spec.model_hint,
+        param_style=spec.param_style,
     )
 
 
@@ -97,11 +108,63 @@ def account_out(
 
 def caps_io(caps: ModelCaps) -> CapsIO:
     return CapsIO(
+        interfaces=sorted(i.value for i in caps.interfaces),  # type: ignore[misc]
         vision=caps.vision,
         tools=caps.tools,
         thinking=caps.thinking.value,  # type: ignore[arg-type]
         context_window=caps.context_window,
         max_output=caps.max_output,
+        params=[ParamSpecIO(**p.to_json()) for p in caps.params],
+        history_thinking=caps.history_thinking,
+        off_max_effort=caps.off_max_effort,  # type: ignore[arg-type]
+    )
+
+
+def caps_from_io(body: CapsIO) -> ModelCaps:
+    """接口的能力 → ModelCaps（参数按 ParamSpec.from_json 读：通用参数的类型跟着通用参数走）。"""
+    return ModelCaps(
+        interfaces=frozenset(Interface(i) for i in body.interfaces),
+        vision=body.vision,
+        tools=body.tools,
+        thinking=ThinkingSupport(body.thinking),
+        context_window=body.context_window,
+        max_output=body.max_output,
+        params=tuple(ParamSpec.from_json(p.model_dump()) for p in body.params),
+        history_thinking=body.history_thinking,
+        off_max_effort=body.off_max_effort,
+    )
+
+
+def params_out(caps: ModelCaps) -> list[ParamOut]:
+    return [ParamOut(**p.describe()) for p in caps.params]
+
+
+def generic_keys_out() -> list[GenericKeyOut]:
+    return [
+        GenericKeyOut(
+            key=g.key,
+            type=g.type.value,
+            label=g.label,
+            description=g.description,
+            choices=list(g.choices) if g.type is ValueType.ENUM else None,
+            choice_labels=dict(g.choice_labels) or None,
+            minimum=g.minimum,
+            maximum=g.maximum,
+            placeholder_only=g.placeholder_only,
+        )
+        for g in GENERIC_KEYS.values()
+    ]
+
+
+def style_out(row: GwParamStyle) -> StyleOut:
+    return StyleOut(
+        code=row.code,
+        name=row.name,
+        description=row.description,
+        base=row.base,
+        templates=dict(row.templates or {}),
+        builtin=row.builtin,
+        updated_at=row.updated_at,
     )
 
 
@@ -112,6 +175,50 @@ def _price_io(price: Price) -> PriceIO:
         output=price.output,
         cache_write=price.cache_write,
     )
+
+
+async def route_states(
+    routes: Sequence[GwRoute], accounts: Mapping[UUID, GwAccount], health: RouteHealth
+) -> dict[UUID, str]:
+    """各线路此刻的状态：disabled（账号停用或已删）/ abnormal（账号异常）/ cooling / ok。"""
+    cooling, issues = await health.lookup(
+        [r.uuid for r in routes], list({r.account_uuid for r in routes})
+    )
+    now = datetime.now(UTC).timestamp()
+    out: dict[UUID, str] = {}
+    for r in routes:
+        account = accounts.get(r.account_uuid)
+        if account is None or not account.enabled:
+            out[r.uuid] = "disabled"
+        elif r.account_uuid in issues:
+            out[r.uuid] = "abnormal"
+        elif cooling.get(r.uuid, 0) > now:
+            out[r.uuid] = "cooling"
+        else:
+            out[r.uuid] = "ok"
+    return out
+
+
+async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> dict[UUID, str]:
+    """市场模型只有一条线路，网关按市场模型的 uuid 记冷却和异常（gateway/config.py）。"""
+    ids = list(market_uuids)
+    cooling, issues = await health.lookup(ids, ids)
+    now = datetime.now(UTC).timestamp()
+    return {
+        i: "abnormal" if i in issues else "cooling" if cooling.get(i, 0) > now else "ok"
+        for i in ids
+    }
+
+
+def model_status(enabled: bool, states: Sequence[str]) -> str:
+    """states 按线路优先级排好。没有一条线路是 ok 就是不可用，首选不是 ok 是走备用。"""
+    if not enabled:
+        return "disabled"
+    if not states or all(s != "ok" for s in states):
+        return "unavailable"
+    if states[0] != "ok":
+        return "degraded"
+    return "available"
 
 
 def model_out(
@@ -127,19 +234,11 @@ def model_out(
 ) -> ModelOut:
     ordered = sorted(routes, key=lambda r: (r.priority, r.created_at))
     states = [route_status.get(r.uuid, "ok") for r in ordered]
-    if not row.enabled:
-        status = "disabled"
-    elif not states or all(s != "ok" for s in states):
-        status = "unavailable"
-    elif states[0] != "ok":
-        status = "degraded"
-    else:
-        status = "available"
+    status = model_status(row.enabled, states)
     return ModelOut(
         id=row.uuid,
         name=row.name,
         display_name=row.display_name or row.name,
-        kind=row.kind,
         visibility=row.visibility,
         description=row.description,
         caps=caps_io(ModelCaps.from_json(row.caps)),
@@ -157,6 +256,7 @@ def model_out(
                 upstream_model=r.upstream_model,
                 priority=r.priority,
                 weight=r.weight,
+                param_style=r.param_style,
                 status=s,
             )
             for r, s in zip(ordered, states, strict=True)
@@ -183,7 +283,6 @@ def market_model_out(
         id=view.uuid,
         name=view.name,
         display_name=view.display_name,
-        kind=view.kind,
         visibility=view.visibility,
         description=view.description,
         caps=caps_io(ModelCaps.from_json(view.caps)),
@@ -264,13 +363,14 @@ def key_out(
     )
 
 
-def internal_model_out(row: Any, provider: str = "") -> InternalModelOut:
+def internal_model_out(row: Any, provider: str = "", status: str = "available") -> InternalModelOut:
     """row：本企业登记的模型（GwModel），或从模型市场添加的（market.MarketView）。"""
     caps = ModelCaps.from_json(row.caps)
     return InternalModelOut(
         name=row.name,
         display_name=row.display_name or row.name,
-        kind=row.kind,
+        interfaces=sorted(i.value for i in caps.interfaces),
+        params=params_out(caps),
         provider=provider,
         max_input_tokens=caps.context_window,
         max_output_tokens=caps.max_output,
@@ -278,6 +378,7 @@ def internal_model_out(row: Any, provider: str = "") -> InternalModelOut:
         capabilities=caps_io(caps),
         visibility=row.visibility,
         source=getattr(row, "origin", "own"),
+        status=status,
     )
 
 
