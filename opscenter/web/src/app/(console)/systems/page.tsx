@@ -57,7 +57,7 @@ export default function SystemsPage() {
   }
   return (
     <>
-      <PageHead title="接入的系统" sub="部署配置里登记的系统。运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面" />
+      <PageHead title="接入的系统" sub="运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面" />
       <ErrorBox error={q.error} />
       <div className="ops-grid">
         {(q.data ?? []).map((s) => (
