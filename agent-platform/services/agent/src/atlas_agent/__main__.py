@@ -75,6 +75,13 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("action", choices=["list", "seed"])
     pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
     args = parser.parse_args(argv)
+    if args.command not in ("migrate-appconfig", "params"):
+        # 系统参数（KMS、模型平台的地址……）不读环境变量：命令也要先读一次库里的值，同 serve
+        from atlas_appconfig import preload
+
+        from .config import get_settings
+
+        preload(get_settings(), get_settings().database_url)
 
     if args.command == "kms-migrate":
         import asyncio
