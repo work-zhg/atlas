@@ -91,7 +91,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
             }}
           >
             <button type="button" className={styles.me} title={me.user.name} aria-label="我的账号">
-              {me.user.name.slice(-1)}
+              {avatarText(me.user.name)}
             </button>
           </Dropdown>
         </div>
@@ -180,4 +180,12 @@ function AppSwitcher() {
       </button>
     </Popover>
   );
+}
+
+/** 头像上的字，和其他应用顶栏一样（@atlas/shell-ui 的 avatarText；用户中心是单独的 workspace，没引那个包）：
+ *  中文名取最后一个字，英文名取首字母大写。 */
+function avatarText(name: string): string {
+  const s = name.trim();
+  if (!s) return "我";
+  return /^[\x00-\x7f]+$/.test(s) ? s.slice(0, 1).toUpperCase() : [...s].at(-1)!;
 }

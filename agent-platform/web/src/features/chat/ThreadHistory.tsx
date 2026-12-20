@@ -18,6 +18,7 @@ import { Icon } from "@/components/Icon";
 import styles from "@/components/shell/shell.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { relativeTime } from "@/lib/format";
+import { useDebounced } from "@/lib/hooks";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;
@@ -38,16 +39,6 @@ const ORIGINS: Record<Origin, { title: string; label: string }> = {
   app: { title: "来自业务应用", label: "来自业务应用（TeamFlow 等）" },
   all: { title: "全部对话", label: "全部对话" },
 };
-
-/** 打字停下来再查：每敲一个字就查一次后端没必要 */
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
 
 function groupThreads(threads: Thread[]): [string, Thread[]][] {
   const now = new Date();

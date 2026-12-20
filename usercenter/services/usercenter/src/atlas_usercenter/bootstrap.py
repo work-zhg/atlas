@@ -17,6 +17,7 @@ from .db.tenancy import platform_scope, tenant_scope
 from .errors import Conflict, Invalid
 from .org.service import OrgService
 from .settings import get_settings
+from .states import GrantKind, SubjectType, TenantStatus
 from .tenant.service import TENANT_CODE_RE
 from .user.service import UserService
 
@@ -33,7 +34,7 @@ async def _first_tenant(session: AsyncSession, company: str) -> Tenant:
         await session.execute(select(Tenant).where(Tenant.code == FIRST_TENANT_CODE))
     ).scalar_one_or_none()
     if tenant is None:
-        tenant = Tenant(code=FIRST_TENANT_CODE, name=company, status="active")
+        tenant = Tenant(code=FIRST_TENANT_CODE, name=company, status=TenantStatus.ACTIVE)
         session.add(tenant)
         await session.flush()
     return tenant
@@ -71,7 +72,7 @@ async def bootstrap_system(
             )
         if await session.scalar(select(Tenant.uuid).where(Tenant.code == code)):
             raise Conflict("TENANT_CODE_EXISTS", f"企业代码 {code} 已被占用")
-        tenant = Tenant(code=code, name=company, status="active", is_system=True)
+        tenant = Tenant(code=code, name=company, status=TenantStatus.ACTIVE, is_system=True)
         session.add(tenant)
         await session.flush()
     with tenant_scope(session, tenant.uuid):
@@ -92,7 +93,14 @@ async def _bootstrap_in_tenant(
             select(Role.uuid).where(Role.code == SUPER_ROLE_CODE, Role.tenant_uuid.is_(None))
         )
     ).scalar_one()
-    session.add(Grant(kind="role", role_uuid=role_uuid, subject_type="user", user_uuid=user.uuid))
+    session.add(
+        Grant(
+            kind=GrantKind.ROLE,
+            role_uuid=role_uuid,
+            subject_type=SubjectType.USER,
+            user_uuid=user.uuid,
+        )
+    )
     root.leader_uuid = user.uuid
     tenant.admin_uuid = user.uuid
     record(

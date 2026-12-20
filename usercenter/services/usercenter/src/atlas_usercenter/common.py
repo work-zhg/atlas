@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .db.models import Credential, User
 from .db.types import utcnow
 from .errors import Invalid
+from .states import Status
 
 __all__ = [
     "ACCOUNT_RE",
@@ -69,7 +70,7 @@ def require_text(value: str | None, field: str, label: str, max_len: int) -> str
 
 def display_status(user: User, cred: Credential | None) -> str:
     """展示状态按优先级推导（用户设计 §07）：停用 > 锁定 > 未激活 > 正常。"""
-    if user.status == "disabled":
+    if user.status == Status.DISABLED:
         return "disabled"
     if cred is not None and cred.locked_until is not None and cred.locked_until > utcnow():
         return "locked"

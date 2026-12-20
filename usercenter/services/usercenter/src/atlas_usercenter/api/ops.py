@@ -26,6 +26,7 @@ from ..app.service import AppService
 from ..common import iso
 from ..db.models import Tenant
 from ..db.tenancy import platform_scope, set_catalog
+from ..states import Status
 from ..tenant.service import TenantService, find_by_code, tenant_usable
 from .apps import IdsBody, RoleCreate, RoleUpdate
 from .deps import OpsDep, SessionDep, SettingsDep
@@ -280,7 +281,7 @@ async def tenant_apps(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> li
                 "icon": a.icon,
                 "status": a.status,
             },
-            "enabled": bool(ta and ta.status == "active"),
+            "enabled": bool(ta and ta.status == Status.ACTIVE),
             "enabled_at": iso(ta.enabled_at) if ta else None,
         }
         for a, ta in await TenantService(session, actor).apps(tenant_id)

@@ -28,7 +28,7 @@ UC_DB = "atlas_usercenter_test"
 _ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
 OPS_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{OPS_DB}"
 UC_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{UC_DB}"
-KEYS = {"usercenter": "key-uc", "alpha": "key-alpha", "beta": "key-beta"}
+KEYS = {"usercenter": "key-uc", "alpha": "key-alpha", "beta": "key-beta", "opscenter": "key-ops"}
 #: 测试里登记的系统各自的运营模块
 MODULES = {"usercenter": "OpsUserCenter", "alpha": "OpsAlpha", "beta": "OpsBeta"}
 ALL_MODULES = ("OpsTenant", *MODULES.values())
@@ -211,7 +211,8 @@ class World:
 async def world() -> AsyncIterator[World]:
     from atlas_opscenter.api.app import create_app
     from atlas_opscenter.db.session import get_sessionmaker
-    from atlas_opscenter.settings import OpsSettings, SystemConfig
+    from atlas_opscenter.gateway import Capability, SystemEntry, SystemRegistry
+    from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.tenants import OperationSweeper, StepRunner
     from atlas_usercenter.api.app import create_app as uc_app
     from atlas_usercenter.settings import get_settings as uc_settings
@@ -220,36 +221,22 @@ async def world() -> AsyncIterator[World]:
     os.environ["ATLAS_UC_OPS_API_KEY"] = KEYS["usercenter"]
     uc_settings.cache_clear()
     alpha, beta = FakeSystem("alpha"), FakeSystem("beta")
-    settings = OpsSettings(
-        database_url=OPS_URL,
-        systems=[
-            SystemConfig(
-                code="usercenter",
-                name="用户中心",
-                base_url="http://uc",
-                capabilities=["user_center"],
-                module_code=MODULES["usercenter"],
-            ),
-            SystemConfig(
-                code="alpha",
-                name="甲",
-                base_url="http://alpha",
-                capabilities=["lifecycle", "capacity"],
-                module_code=MODULES["alpha"],
-            ),
-            SystemConfig(
-                code="beta",
-                name="乙",
-                base_url="http://beta",
-                capabilities=["lifecycle"],
-                module_code=MODULES["beta"],
-            ),
-        ],
-        system_keys=KEYS,
-        cors_origins=[],
+    settings = OpsSettings(database_url=OPS_URL, system_keys=KEYS, cors_origins=[])
+
+    def entry(code: str, name: str, host: str, *caps: Capability) -> SystemEntry:
+        return SystemEntry(
+            code, name, frozenset(caps), MODULES[code], address=lambda: f"http://{host}"
+        )
+
+    registry = SystemRegistry(
+        [
+            entry("usercenter", "用户中心", "uc", Capability.USER_CENTER),
+            entry("alpha", "甲", "alpha", Capability.LIFECYCLE, Capability.CAPACITY),
+            entry("beta", "乙", "beta", Capability.LIFECYCLE),
+        ]
     )
     transport = Router({"uc": uc_app(), "alpha": alpha.app(), "beta": beta.app()})
-    app = create_app(settings=settings, transport=transport, background=False)
+    app = create_app(settings=settings, registry=registry, transport=transport, background=False)
     client = app.state.ops_client
     sweeper = OperationSweeper(get_sessionmaker(), StepRunner(client), settings.lease_s)
     yield World(app, alpha, beta, sweeper)

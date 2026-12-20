@@ -14,7 +14,7 @@ from sqlalchemy import BigInteger, Boolean, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
-from ..db.types import UTCDateTime, UUIDType
+from ..db.types import UTCDateTime, UUIDType, utcnow
 
 __all__ = ["CHANNELS", "ChannelBinding", "Notification", "NotifyCursor", "TeamChannel"]
 
@@ -23,19 +23,26 @@ CHANNELS = ("wecom", "dingtalk", "email")
 
 
 class Notification(TenantOwned, Keys, Stamped, Base):
-    """一条站内通知；按（事件，人）唯一，重复处理不会多一条。"""
+    """一个人在一条流程上的站内通知：同一条流程只留一条，显示最新的状态（TeamFlow 走查 #6）。
+
+    新事件到了就改这一条（文字、链接、事件 id），重新标成未读、排到最前面。
+    ★ 只有更新的事件才改得动它（event_id 更大）：通知器重放同一批事件不会多一条，也不会倒回旧状态。
+    """
 
     __tablename__ = "tf_notification"
 
     uid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
+    process_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     text: Mapped[str] = mapped_column(String(300), nullable=False)
     #: 前端路由，如 /flows/{流程}/n/{节点}
     link: Mapped[str] = mapped_column(String(300), nullable=False)
-    #: 流程事件的全局 id
+    #: 最近一次改它的流程事件（全局 id）
     event_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    #: 最近一次改它的时间：列表按它排
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
-    __table_args__ = (UniqueConstraint("event_id", "uid", name="uq_tf_notification"),)
+    __table_args__ = (UniqueConstraint("process_uuid", "uid", name="uq_tf_notification_process"),)
 
 
 class TeamChannel(TenantOwned, Keys, Base):

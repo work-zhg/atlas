@@ -44,6 +44,7 @@ from ..db.models import (
 from ..db.tenancy import platform_scope, tenant_scope
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
+from ..states import GrantKind, Status, SubjectType, TenantStatus, UserType
 
 __all__ = [
     "TENANT_CODE_RE",
@@ -59,7 +60,7 @@ TENANT_CODE_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 
 def tenant_usable(t: Tenant) -> bool:
     """可用：active 且未到期（到期视同 suspended）。"""
-    return t.status == "active" and (t.expires_at is None or t.expires_at > utcnow())
+    return t.status == TenantStatus.ACTIVE and (t.expires_at is None or t.expires_at > utcnow())
 
 
 async def get_tenant(session: AsyncSession, uuid: UUID) -> Tenant:
@@ -113,7 +114,7 @@ class TenantService:
         """→ {租户: 未停用的人数}（不含数字员工）。只有数字，不含任何人。"""
         stmt = (
             select(User.tenant_uuid, func.count())
-            .where(User.status == "active", User.user_type == "human")
+            .where(User.status == Status.ACTIVE, User.user_type == UserType.HUMAN)
             .group_by(User.tenant_uuid)
         )
         if uuid is not None:
@@ -134,7 +135,7 @@ class TenantService:
             return list(
                 await self.session.scalars(
                     select(Tenant)
-                    .where(Tenant.status == "active", Tenant.expires_at <= utcnow())
+                    .where(Tenant.status == TenantStatus.ACTIVE, Tenant.expires_at <= utcnow())
                     .order_by(Tenant.expires_at)
                 )
             )
@@ -194,7 +195,7 @@ class TenantService:
             uuid=uuid,
             code=code,
             name=require_text(name, "name", "租户名称", 64),
-            status="active",
+            status=TenantStatus.ACTIVE,
             max_users=_quota(max_users),
             expires_at=expires_at,
         )
@@ -228,7 +229,12 @@ class TenantService:
                 )
             ).scalar_one()
             self.session.add(
-                Grant(kind="role", role_uuid=role_uuid, subject_type="user", user_uuid=user.uuid)
+                Grant(
+                    kind=GrantKind.ROLE,
+                    role_uuid=role_uuid,
+                    subject_type=SubjectType.USER,
+                    user_uuid=user.uuid,
+                )
             )
             root.leader_uuid = user.uuid
             record(
@@ -280,7 +286,7 @@ class TenantService:
         t = await self.get(uuid)
         if blocked:
             _guard_system(t, "停用")
-        status = "suspended" if blocked else "active"
+        status = TenantStatus.SUSPENDED if blocked else TenantStatus.ACTIVE
         if t.status != status:
             record(
                 self.session,
@@ -343,7 +349,7 @@ class TenantService:
             if t is None:
                 return {}
             _guard_system(t, "删除")
-            if t.status == "active":
+            if t.status == TenantStatus.ACTIVE:
                 raise Conflict("TENANT_ACTIVE", "只能删除已停用的租户：先停用")
             deleted: dict[str, int] = {}
 
@@ -437,7 +443,7 @@ class TenantService:
                 row = TenantApp(app_uuid=app.uuid, enabled_at=utcnow())
                 self.session.add(row)
             elif row is not None:
-                row.status = "active" if enabled else "disabled"
+                row.status = Status.ACTIVE if enabled else Status.DISABLED
             if enabled and scope_all is not None and row is not None:
                 row.scope_all = scope_all
             await self.session.flush()
@@ -466,18 +472,25 @@ class TenantService:
         admin = (
             await self.session.execute(select(User).where(User.uuid == t.admin_uuid))
         ).scalar_one_or_none()
-        if admin is None or admin.status != "active":
+        if admin is None or admin.status != Status.ACTIVE:
             return
         role_uuid = app.tenant_admin_role_uuid
         if await self.session.scalar(
             select(Grant.id).where(
-                Grant.kind == "role", Grant.role_uuid == role_uuid, Grant.user_uuid == admin.uuid
+                Grant.kind == GrantKind.ROLE,
+                Grant.role_uuid == role_uuid,
+                Grant.user_uuid == admin.uuid,
             )
         ):
             return
         role_name = await self.session.scalar(select(Role.name).where(Role.uuid == role_uuid))
         self.session.add(
-            Grant(kind="role", role_uuid=role_uuid, subject_type="user", user_uuid=admin.uuid)
+            Grant(
+                kind=GrantKind.ROLE,
+                role_uuid=role_uuid,
+                subject_type=SubjectType.USER,
+                user_uuid=admin.uuid,
+            )
         )
         record(
             self.session,

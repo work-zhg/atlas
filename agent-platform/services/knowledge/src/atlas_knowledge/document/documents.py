@@ -18,9 +18,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..access.permission import DatasetAccess
+from ..access.auth import Principal
+from ..access.permission import DatasetAccess, visibility
 from ..dataset.events import DatasetDeleted
-from ..db.models import UNFINISHED, ChildChunk, Document, IndexingStatus, ProcessRule, Segment
+from ..db.models import (
+    UNFINISHED,
+    ChildChunk,
+    Dataset,
+    Document,
+    IndexingStatus,
+    ProcessRule,
+    Segment,
+)
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..index.loader import sync_doc_payload
@@ -130,6 +139,40 @@ class DocumentService:
             .limit(limit)
         )
         return list(rows.all()), total
+
+    async def search(
+        self, p: Principal, keyword: str, *, page: int = 1, limit: int = 20
+    ) -> tuple[list[tuple[Document, Dataset]], int]:
+        """在我能读的全部库里按文件名找文档（产品走查 2026-12-17 #10）：最新上传的在前。
+
+        ★ 只找现行版本：被新版本取代的旧文档不列（要找旧版本进那份文档看）。
+        """
+        kw = keyword.strip()
+        if not kw:
+            return [], 0
+        like = "%" + re.sub(r"([\\%_])", r"\\\1", kw) + "%"
+        conds = [
+            (await visibility(self._rt.perms, p)).clause,
+            Document.is_current.is_(True),
+            Document.name.ilike(like, escape="\\"),
+        ]
+        base = select(Document, Dataset).join(Dataset, Dataset.uuid == Document.dataset_uuid)
+        total = int(
+            await self._s.scalar(
+                select(func.count())
+                .select_from(Document)
+                .join(Dataset, Dataset.uuid == Document.dataset_uuid)
+                .where(*conds)
+            )
+            or 0
+        )
+        rows = await self._s.execute(
+            base.where(*conds)
+            .order_by(Document.created_at.desc(), Document.id.desc())
+            .offset((page - 1) * limit)
+            .limit(limit)
+        )
+        return [(d, ds) for d, ds in rows.all()], total
 
     async def segment_counts(self, document_uuids: list[UUID]) -> dict[UUID, tuple[int, int]]:
         """文档 → (分段总数, 已完成数)。"""

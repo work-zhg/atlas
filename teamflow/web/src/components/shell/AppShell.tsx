@@ -15,7 +15,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
-import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 import { api, ApiError, errorText, logoutToUC, ucLoginUrl } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTodos } from "@/lib/queries";
@@ -390,7 +390,7 @@ function MeMenu({ systemTenant }: { systemTenant: boolean }) {
       }}
     >
       <button type="button" className={styles.me} title={me?.name ?? "我"} aria-label="我的账号">
-        {(me?.name ?? "我").slice(0, 1)}
+        <UserAvatar name={me?.name ?? ""} />
       </button>
     </Dropdown>
   );

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import structure
 from ..audit import record
 from ..errors import Conflict, Invalid, NotFound, TFError
+from ..structure.form import FormSpec
 from ..teams.service import TeamService
 from ..templates.service import TemplateService
 from .models import Project, ProjectRole, ProjectTemplate
@@ -162,6 +163,33 @@ class ProjectService:
         out: dict[UUID, list[str]] = {}
         for tid, name in rows:
             out.setdefault(tid, []).append(name)
+        return out
+
+    async def agents_on_form_templates(self, team_uuid: UUID) -> set[UUID]:
+        """本团队还没归档的项目里，担任了带表单模板（最新发布版有表单字段）某个角色的数字员工
+        （tf_team_agent.uuid）。
+
+        团队页据此提示「还不能读、改流程信息」：这件事只和带表单的模板有关，别的数字员工不提示
+        （TeamFlow 走查 2026-12-16 #8）。
+        """
+        rows = await self.session.execute(
+            select(ProjectTemplate.template_uuid, ProjectRole.assignee_uuid)
+            .join(ProjectRole, ProjectRole.binding_uuid == ProjectTemplate.uuid)
+            .join(Project, Project.uuid == ProjectTemplate.project_uuid)
+            .where(
+                Project.team_uuid == team_uuid,
+                Project.status == "active",
+                ProjectRole.assignee_type == "agent",
+            )
+        )
+        by_template: dict[UUID, set[UUID]] = {}
+        for tid, agent in rows:
+            by_template.setdefault(tid, set()).add(agent)
+        out: set[UUID] = set()
+        for tid, agents in by_template.items():
+            v = await self.templates.latest_published(tid)
+            if v is not None and FormSpec(v.structure.get("form")).fields:
+                out |= agents
         return out
 
     async def bind(

@@ -64,6 +64,8 @@ export interface TeamAgent {
   added_by: string;
   synced_at: string | null;
   stats: { working: number; passed: number; avg_rounds: number | null };
+  /** 团队列表才带：本团队项目里给带表单的模板担任了角色（要能读、改流程信息） */
+  on_form_templates?: boolean;
 }
 
 export interface AgentCard {

@@ -12,8 +12,9 @@
  *   开通时 Atlas 按配置装技能、在 MCP 网关替企业登记服务，再建通用助手带上它们；装不上、登记不上的
  *   写进初始化结果，不卡住开通。
  */
+import { KindTag } from "@atlas/mcp-forms-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -22,6 +23,8 @@ import { type SetupItem, useSetupItems } from "@/components/setup";
 import { sys } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import type { MarketSkill } from "@/lib/types";
+
+import { type McpService, McpServiceModal } from "./McpServiceModal";
 
 /** 有这个初始化项的系统（Atlas）维护新企业的技能、MCP 服务、通用助手 */
 const GENERAL_AGENT = "general_agent";
@@ -266,28 +269,6 @@ function GeneralAgentCard({ system }: { system: string }) {
 
 // ───────────────────────────── 新企业的技能、MCP 服务（Atlas 的配置）
 
-interface McpTool {
-  name: string;
-  description: string;
-  effect: "read" | "write" | "destructive";
-  mapping: Record<string, unknown>;
-}
-
-interface McpService {
-  kind: "mcp" | "rest" | "grpc";
-  name: string;
-  display_name: string;
-  description: string;
-  visibility: "public" | "private";
-  pass_identity: boolean;
-  connection: Record<string, unknown>;
-  credential: Record<string, unknown>;
-  selected: string[];
-  tools: McpTool[];
-  /** 读出来时只给密钥末 4 位 */
-  secret_tail?: string;
-}
-
 function useSetupSkills(system: string) {
   return useQuery({
     queryKey: ["setup-skills", system],
@@ -377,26 +358,6 @@ function SkillsCard({ system }: { system: string }) {
   );
 }
 
-const MCP_EXAMPLE: McpService = {
-  kind: "rest",
-  name: "serpapi",
-  display_name: "SerpApi 搜索",
-  description: "用 Google 搜索网页（SerpApi）",
-  visibility: "public",
-  pass_identity: false,
-  connection: { base_url: "https://serpapi.com", spec_url: "" },
-  credential: { type: "apikey", where: "query", key: "api_key", secret: "" },
-  selected: [],
-  tools: [
-    {
-      name: "google_search",
-      description: "用 Google 搜索网页，返回前几条结果的标题、链接与摘要",
-      effect: "read",
-      mapping: { method: "GET", path: "/search.json", params: [] },
-    },
-  ],
-};
-
 function McpServicesCard({ system }: { system: string }) {
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(system));
@@ -404,8 +365,8 @@ function McpServicesCard({ system }: { system: string }) {
   const { message } = App.useApp();
   const q = useSetupMcp(system);
   const services = q.data?.services ?? [];
-  // 编辑中的：下标（-1 = 新加）和 JSON 文本
-  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
+  // 编辑中的：下标（-1 = 新加）
+  const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -428,24 +389,10 @@ function McpServicesCard({ system }: { system: string }) {
     }
   }
 
-  async function submit() {
-    if (!editing) return;
-    let svc: McpService;
-    try {
-      svc = JSON.parse(editing.text) as McpService;
-    } catch (e) {
-      // 带上解析器给的位置（第几个字符），不只说「不合法」
-      message.error(`不是合法的 JSON：${(e as Error).message}`);
-      return;
-    }
-    const next = editing.index < 0 ? [...services, svc] : services.map((s, i) => (i === editing.index ? svc : s));
+  async function submit(svc: McpService) {
+    if (editing === null) return;
+    const next = editing < 0 ? [...services, svc] : services.map((s, i) => (i === editing ? svc : s));
     if (await save(next)) setEditing(null);
-  }
-
-  function edit(index: number) {
-    const base = (index < 0 ? undefined : services[index]) ?? MCP_EXAMPLE;
-    const { secret_tail: _, ...svc } = base;
-    setEditing({ index, text: JSON.stringify(svc, null, 2) });
   }
 
   return (
@@ -460,7 +407,7 @@ function McpServicesCard({ system }: { system: string }) {
         <Space>
           <span className="ops-sub">开通时在 MCP 网关替新企业登记，首个管理员是所有者；企业之后可以自己改、停用</span>
           <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-            <Button size="small" disabled={!admin || !q.data} onClick={() => edit(-1)}>
+            <Button size="small" disabled={!admin || !q.data} onClick={() => setEditing(-1)}>
               添加服务
             </Button>
           </Tooltip>
@@ -473,7 +420,7 @@ function McpServicesCard({ system }: { system: string }) {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="上游密钥保存在 Atlas 的应用配置里（明文，系统参数页、配置历史里看得到），这里只显示末 4 位"
+        message="上游密钥交 KMS 加密后存在 Atlas 的配置里，这里只显示末 4 位"
       />
       <Table<McpService>
         rowKey="name"
@@ -492,16 +439,24 @@ function McpServicesCard({ system }: { system: string }) {
               </div>
             ),
           },
-          { title: "接入", width: 80, render: (_, s) => <Tag>{s.kind.toUpperCase()}</Tag> },
+          { title: "接入", width: 120, render: (_, s) => <KindTag kind={s.kind} /> },
           { title: "可见性", width: 90, render: (_, s) => (s.visibility === "public" ? <Tag color="success">公开</Tag> : <Tag>私有</Tag>) },
-          { title: "工具", render: (_, s) => <span className="ops-mono">{s.tools.map((t) => t.name).join("、") || "—"}</span> },
+          {
+            title: "工具",
+            render: (_, s) =>
+              s.kind === "mcp" ? (
+                <span className="ops-sub">开通时读全部工具</span>
+              ) : (
+                <span className="ops-mono">{(s.tools.length ? s.tools.map((t) => t.name) : s.selected).join("、") || "—"}</span>
+              ),
+          },
           { title: "密钥", width: 110, render: (_, s) => <span className="ops-mono">{s.secret_tail || "—"}</span> },
           {
             title: "",
             width: 120,
             render: (_, s, i) => (
               <Space>
-                <Button type="link" size="small" disabled={!admin} onClick={() => edit(i)}>
+                <Button type="link" size="small" disabled={!admin} onClick={() => setEditing(i)}>
                   编辑
                 </Button>
                 <Popconfirm title={`不再给新企业登记 ${s.name}？`} disabled={!admin} onConfirm={() => void save(services.filter((_, j) => j !== i))}>
@@ -514,26 +469,14 @@ function McpServicesCard({ system }: { system: string }) {
           },
         ]}
       />
-      {editing && (
-        <Modal
-          open
-          width={720}
-          title={editing.index < 0 ? "添加 MCP 服务" : "编辑 MCP 服务"}
-          okText="保存"
-          confirmLoading={busy}
+      {editing !== null && (
+        <McpServiceModal
+          initial={editing < 0 ? null : (services[editing] ?? null)}
+          taken={services.filter((_s, i) => i !== editing).map((s) => s.name)}
+          busy={busy}
           onCancel={() => setEditing(null)}
-          onOk={() => void submit()}
-        >
-          <div className="ops-sub" style={{ marginBottom: 8 }}>
-            MCP 网关的登记文件格式（同 deploy/server/mcp-serpapi.yaml，写成 JSON）。credential.secret 留空 = 沿用原来的密钥；可见性设公开，通用助手才带得上
-          </div>
-          <Input.TextArea
-            className="ops-mono"
-            autoSize={{ minRows: 16, maxRows: 30 }}
-            value={editing.text}
-            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-          />
-        </Modal>
+          onSave={(svc) => void submit(svc)}
+        />
       )}
     </Card>
   );

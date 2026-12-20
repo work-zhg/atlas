@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import AuditEvent
+from .states import ActorType
 
 __all__ = ["Actor", "mask_email", "mask_phone", "record"]
 
@@ -37,24 +38,24 @@ class Actor:
 
     @classmethod
     def user(cls, uuid: UUID) -> Actor:
-        return cls("user", uuid)
+        return cls(ActorType.USER, uuid)
 
     @classmethod
     def app(cls, uuid: UUID, on_behalf: str | None = None) -> Actor:
-        return cls("app", uuid, on_behalf)
+        return cls(ActorType.APP, uuid, on_behalf)
 
     @classmethod
     def system(cls) -> Actor:
-        return cls("system")
+        return cls(ActorType.SYSTEM)
 
     @classmethod
     def ops(cls, operator: UUID | None, name: str = "", operation: UUID | None = None) -> Actor:
         extra = {"operator": name or None, "operation": operation}
-        return cls("ops", operator, extra={k: v for k, v in extra.items() if v is not None})
+        return cls(ActorType.OPS, operator, extra={k: v for k, v in extra.items() if v is not None})
 
     @property
     def user_uuid(self) -> UUID | None:
-        return self.uuid if self.kind == "user" else None
+        return self.uuid if self.kind == ActorType.USER else None
 
 
 def record(

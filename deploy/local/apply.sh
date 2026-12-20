@@ -71,7 +71,7 @@ kubectl -n atlas-system delete deployment/atlas-litellm service/atlas-litellm se
 OPS_ARGS=()
 OPS_JSON=""
 for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report \
-    devicegw; do
+    devicegw opscenter; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")

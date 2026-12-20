@@ -22,7 +22,7 @@ import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
 import { useMe } from "@/lib/session";
 
-import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 
 import { isEditorPath, PLATFORMS, platformHome, platformOf, visibleItems, type Access } from "./nav";
 import styles from "./shell.module.css";
@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             }}
           >
             <button type="button" className={styles.me} title={me?.name ?? "我"} aria-label="我的账号">
-              {(me?.name ?? "我").slice(-1)}
+              <UserAvatar name={me?.name ?? ""} />
             </button>
           </Dropdown>
         </div>

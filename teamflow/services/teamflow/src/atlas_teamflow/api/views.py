@@ -283,5 +283,6 @@ def notification_out(n: Notification) -> dict[str, Any]:
         "text": n.text,
         "link": n.link,
         "read": n.read_at is not None,
-        "at": _t(n.created_at),
+        #: 最近一次更新的时间（同一条流程的通知合成一条，显示最新的状态）
+        "at": _t(n.updated_at),
     }

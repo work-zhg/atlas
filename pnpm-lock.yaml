@@ -25,6 +25,9 @@ importers:
       '@atlas/chat-ui':
         specifier: workspace:*
         version: link:../../packages/chat-ui
+      '@atlas/mcp-forms-ui':
+        specifier: workspace:*
+        version: link:../../packages/mcp-forms-ui
       '@atlas/model-params-ui':
         specifier: workspace:*
         version: link:../../packages/model-params-ui
@@ -175,6 +178,9 @@ importers:
       '@atlas/jobs-ui':
         specifier: workspace:*
         version: link:../../packages/jobs-ui
+      '@atlas/mcp-forms-ui':
+        specifier: workspace:*
+        version: link:../../packages/mcp-forms-ui
       '@atlas/model-params-ui':
         specifier: workspace:*
         version: link:../../packages/model-params-ui
@@ -270,6 +276,21 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.0
+      antd:
+        specifier: ^5.22.0
+        version: 5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.0
+      typescript:
+        specifier: ^5.7.0
+        version: 5.7.2
+
+  packages/mcp-forms-ui:
+    devDependencies:
       '@types/react':
         specifier: ^19.0.0
         version: 19.3.0

@@ -105,7 +105,7 @@
         2.25,
         2.1
       ],
-      "responsibility": "【模型与线路】/api/v1/models*：模型与多账号线路增删改查、预置能力校验与单价配置；按调用主体（管理员、员工、应用）返回对应模型目录视图，变更后联动授权与 Key。详见 code-catalog.html。",
+      "responsibility": "【模型与线路】/api/v1/models*：模型与多账号线路增删改查、能力与参数登记、单价配置；按调用主体（管理员、员工、应用）返回对应模型目录视图，变更后联动授权与 Key。详见 code-catalog.html。",
       "attributes": [
         [
           "",
@@ -234,7 +234,7 @@
         2.85,
         4.0
       ],
-      "responsibility": "【共享基础层】管理面与网关共用的纯底层包：值对象（ModelCaps、Price、key_digest）、PresetRules、RouteHealth、VersionWatch、防重绑定 UpstreamClient 与 PartitionKeeper。",
+      "responsibility": "【共享基础层】管理面与网关共用的纯底层包：值对象（ModelCaps、Price、key_digest）、模型参数（通用 key、ParamSpec、ParamStyle）、RouteHealth、VersionWatch、防重绑定 UpstreamClient 与 PartitionKeeper。",
       "attributes": [
         [
           "",
@@ -244,7 +244,7 @@
       "methods": [
         [
           "+",
-          "PresetRules · RouteHealth · VersionWatch · UpstreamClient"
+          "params · RouteHealth · VersionWatch · UpstreamClient"
         ]
       ]
     },
@@ -340,7 +340,7 @@
       "from": "reg",
       "to": "shared",
       "type": "uses",
-      "description": "PresetRules 校验能力"
+      "description": "校验登记的参数"
     },
     {
       "from": "reg",
@@ -414,7 +414,7 @@
       "name": "模型与多账号线路接口",
       "entry": "/api/v1/models · ModelRegistry",
       "callers": "模型管理员、员工、Agent 平台、运维命令行",
-      "description": "登记模型与线路、核验预置能力，并按调用主体（管理员/员工/应用）投影返回模型目录与能力规格"
+      "description": "登记模型与线路、校验登记的能力，并按调用主体（管理员/员工/应用）投影返回模型目录与能力规格"
     },
     {
       "name": "API Key 统一生命周期接口",

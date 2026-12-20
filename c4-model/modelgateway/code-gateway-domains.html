@@ -140,7 +140,7 @@
         3.45,
         2.1
       ],
-      "responsibility": "【能力与参数】选路前拦截超能力请求，选路后按上游预置规则生成 ParamPlan 并打思考块/加密思考块来源戳，不碰具体协议字段。详见 code-gateway-capability.html。",
+      "responsibility": "【能力与参数】选路前拦截超能力请求，选路后按模型登记的参数和线路写法生成 ParamPlan 并给思考块打来源标记，不碰具体协议字段。详见 code-gateway-capability.html。",
       "attributes": [
         [
           "",
@@ -232,7 +232,7 @@
         2.85,
         4.0
       ],
-      "responsibility": "【共享基础层】与管理平台共用的纯底层包：值对象（RequestSummary、ParamPlan、Route、Usage、GatewayError）、PresetRules、RouteHealth、VersionWatch、防重绑定 UpstreamClient 与 PartitionKeeper。",
+      "responsibility": "【共享基础层】与管理平台共用的纯底层包：值对象（RequestSummary、ParamPlan、Route、Usage、GatewayError）、模型参数（通用 key、ParamSpec、ParamStyle）、RouteHealth、VersionWatch、防重绑定 UpstreamClient 与 PartitionKeeper。",
       "attributes": [
         [
           "",
@@ -323,7 +323,7 @@
       "from": "cap",
       "to": "shared",
       "type": "uses",
-      "description": "PresetRules 与值对象"
+      "description": "模型参数与值对象"
     },
     {
       "from": "fmt",

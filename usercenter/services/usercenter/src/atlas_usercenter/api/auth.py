@@ -24,6 +24,7 @@ from ..errors import Forbidden, UCError, Unauthorized
 from ..org.service import OrgService
 from ..perm.effective import can_access
 from ..security import policy_text
+from ..states import Status, UserType
 from ..user.service import UserService
 from .deps import (
     ACCESS_COOKIE,
@@ -371,10 +372,10 @@ async def directory_users(
     stmt = (
         select(User, Dept.name)
         .outerjoin(Dept, Dept.uuid == User.dept_uuid)
-        .where(User.status == "active")
+        .where(User.status == Status.ACTIVE)
     )
     if not digital:
-        stmt = stmt.where(User.user_type == "human")
+        stmt = stmt.where(User.user_type == UserType.HUMAN)
     if q:
         like = f"%{q.strip().lower()}%"
         stmt = stmt.where(or_(func.lower(User.name).like(like), User.account.like(like)))
@@ -423,7 +424,9 @@ async def tenant_required(session: SessionDep) -> dict[str, Any]:
 async def my_apps(principal: PrincipalDep, session: SessionDep) -> list[dict[str, Any]]:
     apps = list(
         await session.scalars(
-            select(App).where(App.is_builtin.is_(False), App.status == "active").order_by(App.id)
+            select(App)
+            .where(App.is_builtin.is_(False), App.status == Status.ACTIVE)
+            .order_by(App.id)
         )
     )
     return [app_view(a) for a in apps if await can_access(session, principal.user, a)]

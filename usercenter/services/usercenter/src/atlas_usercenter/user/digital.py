@@ -21,6 +21,7 @@ from ..audit import Actor, record
 from ..common import require_text
 from ..db.models import App, User
 from ..errors import Forbidden, Invalid, NotFound
+from ..states import Status, UserType
 
 __all__ = ["DigitalEmployeeService", "digital_view"]
 
@@ -55,7 +56,7 @@ class DigitalEmployeeService:
     async def get(self, uuid: UUID) -> User:
         u = (
             await self.session.execute(
-                select(User).where(User.uuid == uuid, User.user_type == "digital")
+                select(User).where(User.uuid == uuid, User.user_type == UserType.DIGITAL)
             )
         ).scalar_one_or_none()
         if u is None:
@@ -66,7 +67,7 @@ class DigitalEmployeeService:
         return (
             await self.session.execute(
                 select(User).where(
-                    User.user_type == "digital",
+                    User.user_type == UserType.DIGITAL,
                     User.source_app_uuid == app.uuid,
                     User.external_ref == external_ref,
                 )
@@ -93,12 +94,12 @@ class DigitalEmployeeService:
         user = User(
             account=await self._new_account(),
             name=_name(name),
-            user_type="digital",
+            user_type=UserType.DIGITAL,
             owner_uuid=owner.uuid,
             source_app_uuid=app.uuid,
             external_ref=ref,
             description=_description(description),
-            status="active",
+            status=Status.ACTIVE,
         )
         self.session.add(user)
         await self.session.flush()
@@ -160,7 +161,7 @@ class DigitalEmployeeService:
         record(
             self.session,
             self.actor,
-            "digital.disable" if status == "disabled" else "digital.enable",
+            "digital.disable" if status == Status.DISABLED else "digital.enable",
             "user",
             user.uuid,
             f"{user.name}（{user.account}）",
@@ -187,7 +188,7 @@ class DigitalEmployeeService:
             raise Invalid("OWNER_NOT_FOUND", "负责人不存在", field="owner_id")
         if owner.is_digital:
             raise Invalid("OWNER_NOT_HUMAN", "负责人必须是人", field="owner_id")
-        if owner.status == "disabled":
+        if owner.status == Status.DISABLED:
             raise Invalid("OWNER_DISABLED", "负责人已停用", field="owner_id")
         if not await can_access(self.session, owner, app):
             raise Invalid("OWNER_OUT_OF_SCOPE", "负责人不在本应用的可访问范围内", field="owner_id")

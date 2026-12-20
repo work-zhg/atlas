@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any
@@ -157,11 +158,15 @@ class UserCenterOpen:
     """用户中心开放接口的客户端（和 Atlas、知识库同一套：内网请求头，调用方是运营中心这个应用）。"""
 
     def __init__(
-        self, base_url: str, *, timeout: float, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        address: Callable[[], str],
+        *,
+        timeout: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=timeout, transport=transport, trust_env=False
-        )
+        #: 地址每次现取（系统参数改了不用重启）
+        self._address = address
+        self._http = httpx.AsyncClient(timeout=timeout, transport=transport, trust_env=False)
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -169,7 +174,9 @@ class UserCenterOpen:
     async def _get(self, path: str, uid: UUID, tid: UUID, **params: Any) -> dict[str, Any]:
         headers = {"X-Caller-App": APP_CODE, "X-Tenant-Id": str(tid), "X-Uid": str(uid)}
         try:
-            r = await self._http.get(f"/open/v1{path}", params=params, headers=headers)
+            r = await self._http.get(
+                f"{self._address().rstrip('/')}/open/v1{path}", params=params, headers=headers
+            )
         except httpx.HTTPError as exc:
             raise Upstream("UC_UNAVAILABLE", "用户中心暂时连不上") from exc
         if r.status_code >= 500:

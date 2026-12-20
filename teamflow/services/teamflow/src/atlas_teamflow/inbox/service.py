@@ -68,7 +68,11 @@ class InboxService:
         stmt = select(Notification).where(Notification.uid == uid)
         if unread_only:
             stmt = stmt.where(Notification.read_at.is_(None))
-        return list(await self.session.scalars(stmt.order_by(Notification.id.desc()).limit(limit)))
+        return list(
+            await self.session.scalars(
+                stmt.order_by(Notification.updated_at.desc(), Notification.id.desc()).limit(limit)
+            )
+        )
 
     async def unread(self, uid: UUID) -> int:
         return int(

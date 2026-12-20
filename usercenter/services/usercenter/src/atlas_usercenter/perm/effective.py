@@ -37,6 +37,7 @@ from ..db.models import (
     User,
 )
 from ..errors import Conflict
+from ..states import GrantKind, MenuType, Status, SubjectType
 
 __all__ = [
     "RoleSource",
@@ -102,14 +103,14 @@ class EffectiveRole:
 
 
 async def _source_label(session: AsyncSession, g: Grant) -> RoleSource:
-    if g.subject_type == "user":
+    if g.subject_type == SubjectType.USER:
         return RoleSource("user", "直接授权", g.uuid)
     name = await session.scalar(select(Dept.name).where(Dept.uuid == g.dept_uuid))
     return RoleSource("dept", f"部门：{name}{'（含下级）' if g.include_sub else ''}", g.uuid)
 
 
 async def effective_roles(session: AsyncSession, user: User) -> dict[UUID, EffectiveRole]:
-    if user.status == "disabled":
+    if user.status == Status.DISABLED:
         return {}
     grants = await matched_grants(session, user)
     out: dict[UUID, EffectiveRole] = {}
@@ -123,12 +124,12 @@ async def effective_roles(session: AsyncSession, user: User) -> dict[UUID, Effec
         return role_cache[uuid]
 
     for g in grants:
-        if g.kind == "role" and g.role_uuid is not None:
+        if g.kind == GrantKind.ROLE and g.role_uuid is not None:
             src = await _source_label(session, g)
             out.setdefault(g.role_uuid, EffectiveRole(await role_of(g.role_uuid))).sources.append(
                 src
             )
-        elif g.kind == "position" and g.position_uuid is not None:
+        elif g.kind == GrantKind.POSITION and g.position_uuid is not None:
             pos = (
                 await session.execute(select(Position).where(Position.uuid == g.position_uuid))
             ).scalar_one()
@@ -157,7 +158,7 @@ async def can_access(session: AsyncSession, user: User, app: App) -> bool:
     """
     from ..tenant.service import tenant_usable
 
-    if user.status == "disabled" or app.status != "active":
+    if user.status == Status.DISABLED or app.status != Status.ACTIVE:
         return False
     tenant = await _tenant(session, user)
     if not tenant_usable(tenant):
@@ -174,7 +175,7 @@ async def can_access(session: AsyncSession, user: User, app: App) -> bool:
             )
         )
     ).scalar_one_or_none()
-    if opened is None or opened.status != "active":
+    if opened is None or opened.status != Status.ACTIVE:
         return False
     if opened.scope_all or user.is_digital:
         return True
@@ -207,7 +208,7 @@ async def visible_menu_tree(
     )
     visible: set[UUID] = set()
     for m in menus:
-        if m.type == "menu" and (m.is_public or m.uuid in bound):
+        if m.type == MenuType.MENU and (m.is_public or m.uuid in bound):
             visible.add(m.uuid)
             parent = by_uuid.get(m.parent_uuid) if m.parent_uuid else None
             while parent is not None:
@@ -218,7 +219,7 @@ async def visible_menu_tree(
         out: list[dict[str, Any]] = []
         for m in menus:
             if m.parent_uuid == parent and m.uuid in visible:
-                if m.type == "dir":
+                if m.type == MenuType.DIR:
                     out.append({"name": m.name, "icon": m.icon, "children": build(m.uuid)})
                 else:
                     out.append({"code": m.code, "name": m.name, "icon": m.icon, "path": m.path})
@@ -259,7 +260,7 @@ async def expand_subjects(session: AsyncSession, rows: Iterable[Any]) -> dict[UU
     """把授权（角色授权或数据授权）展开为用户：返回 用户 → 命中的授权行。"""
     out: dict[UUID, list[Any]] = {}
     for r in rows:
-        if r.subject_type == "user":
+        if r.subject_type == SubjectType.USER:
             out.setdefault(r.user_uuid, []).append(r)
             continue
         dept = (await session.execute(select(Dept).where(Dept.uuid == r.dept_uuid))).scalar_one()
@@ -294,7 +295,9 @@ async def _assert_super_exists(session: AsyncSession) -> None:
     holders = await role_holders(session, role_uuid)
     if holders:
         active = await session.scalar(
-            select(User.uuid).where(User.uuid.in_(list(holders)), User.status == "active").limit(1)
+            select(User.uuid)
+            .where(User.uuid.in_(list(holders)), User.status == Status.ACTIVE)
+            .limit(1)
         )
         if active is not None:
             return

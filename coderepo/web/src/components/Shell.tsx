@@ -10,7 +10,7 @@
  * ★ 接入实例要「全部实例」读写；实例设置的修改要这个实例的 Owner（弹窗里再置灰）。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { AppSwitcher, ucProfileUrl } from "@atlas/shell-ui";
+import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 import { Dropdown, Tag } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -20,7 +20,7 @@ import { logout as ucLogout } from "@/lib/api";
 import { LEVEL_TEXT, atLeast, useCurrentInstance, useInstances } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
-import { Avatar, KindLogo } from "./common";
+import { KindLogo } from "./common";
 import { ConnectModal } from "./ConnectModal";
 import { Icon } from "./Icon";
 import { SettingsModal } from "./SettingsModal";
@@ -146,7 +146,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             }}
           >
             <button type="button" className={styles.meChip} aria-label="我的账号">
-              <Avatar name={me.name} size={26} />
+              <UserAvatar name={me.name} size={26} />
               {me.name}
               {instance && atLeast(instance.level, "READ") && (
                 <Tag color={instance.level === "OWNER" ? "purple" : instance.level === "WRITE" ? "blue" : undefined} style={{ margin: 0 }}>

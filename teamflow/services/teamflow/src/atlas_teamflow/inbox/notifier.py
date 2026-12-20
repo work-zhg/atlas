@@ -1,7 +1,7 @@
 """Notifier：按流程事件生成站内通知、推到渠道（定时任务，每个副本都跑）。
 
 一轮：锁住游标行（锁不到就跳过，别的副本在推）→ 在系统范围里按全局 id 读游标之后的一批事件 →
-每条进入它的租户，按 data.to 给每个人写一条站内通知（按（事件，人）唯一，重复处理不会多一条），
+每条进入它的租户，按 data.to 给每个人写站内通知（一个人一条流程只留一条，改成最新的状态），
 再按团队开的渠道和个人绑定的账号推送 → 推进游标。
 
 ★ 事件和状态在同一个事务里写，通知器按 id 往后读就不会漏；推送失败只记日志，不挡站内通知。
@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..db.types import utcnow
 from ..ids import uuid7
 from ..process.models import Process, ProcessEvent, ProcessNode
 from .channels import NotifyChannel
@@ -118,18 +119,32 @@ class Notifier:
         if got is None:
             return
         text, link = got
+        now = utcnow()
         for uid in dict.fromkeys(to):
+            # 同一条流程只留一条：有了就改成这次的状态、重新标未读（只认更新的事件）
+            stmt = insert(Notification).values(
+                uuid=uuid7(),
+                tenant_uuid=ev.tenant_uuid,
+                uid=uid,
+                process_uuid=proc.uuid,
+                text=text[:300],
+                link=link[:300],
+                event_id=ev.id,
+                created_at=now,
+                updated_at=now,
+            )
             await s.execute(
-                insert(Notification)
-                .values(
-                    uuid=uuid7(),
-                    tenant_uuid=ev.tenant_uuid,
-                    uid=uid,
-                    text=text[:300],
-                    link=link[:300],
-                    event_id=ev.id,
+                stmt.on_conflict_do_update(
+                    constraint="uq_tf_notification_process",
+                    set_={
+                        "text": stmt.excluded.text,
+                        "link": stmt.excluded.link,
+                        "event_id": stmt.excluded.event_id,
+                        "updated_at": stmt.excluded.updated_at,
+                        "read_at": None,
+                    },
+                    where=Notification.__table__.c.event_id < stmt.excluded.event_id,
                 )
-                .on_conflict_do_nothing(constraint="uq_tf_notification")
             )
         await self._push(s, proc.team_uuid, to, text, link)
 

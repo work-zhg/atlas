@@ -10,11 +10,11 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, true
+from sqlalchemy import Text, cast, delete, distinct, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -23,6 +23,7 @@ from ..dataset.events import DatasetDeleted
 from ..dataset.metadata import fields_of
 from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, Segment
 from ..db.models import Document as DocRow
+from ..db.types import utcnow
 from ..errors import Invalid, NotFound
 from ..index import versions
 from ..runtime import Runtime
@@ -464,6 +465,31 @@ class KnowledgeRetrieval:
             .group_by(seg)
         )
         return {str(k): int(n) for k, n in rows.all()}
+
+    async def citations(self, doc: DocRow, *, days: int) -> int:
+        """文档被引用几次：它的分段进了最终结果的检索有几次（一次检索命中它几段也算一次）。
+
+        ★ 召回测试不算：那是管理员在调试，不是有人在用。days > 0 时只数最近这几天的
+          （检索记录也只留这么久，retention.retrieval_log_days）。
+        """
+        hit = func.jsonb_array_elements(Retrieval.results).table_valued("value").alias("hit")
+        seg = hit.c.value.op("->>")("segment")
+        own = select(cast(Segment.uuid, Text)).where(Segment.document_uuid == doc.uuid)
+        stmt = (
+            select(func.count(distinct(Retrieval.id)))
+            .select_from(QueryLog)
+            .join(Retrieval, Retrieval.uuid == QueryLog.retrieval_uuid)
+            .join(hit, true())
+            .where(
+                QueryLog.dataset_uuid == doc.dataset_uuid,
+                QueryLog.hits > 0,
+                QueryLog.source != "hit_testing",
+                seg.in_(own),
+            )
+        )
+        if days > 0:
+            stmt = stmt.where(QueryLog.created_at >= utcnow() - timedelta(days=days))
+        return int(await self._s.scalar(stmt) or 0)
 
     async def get(self, p: Principal, retrieval_id: UUID) -> Retrieval:
         """检索记录：须能读其中每个库（跨库检索的记录，少一个库的权限也不给看）。"""

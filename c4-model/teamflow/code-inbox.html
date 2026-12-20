@@ -157,15 +157,15 @@
         3.9
       ],
       "stereotype": "实体",
-      "responsibility": "一条站内通知：给谁、说什么、点了去哪；按（事件，人）唯一，重复处理不会多一条。",
+      "responsibility": "一个人在一条流程上的站内通知：给谁、说什么、点了去哪。同一条流程只留一条，新事件到了改成最新的状态、重新标未读；只认更新的事件（event_id 更大），重复处理不会多一条，也不会倒回旧状态。",
       "attributes": [
         [
           "+",
-          "uid · text · link"
+          "uid · process_uuid · text · link"
         ],
         [
           "+",
-          "event_id · read_at"
+          "event_id · read_at · updated_at"
         ]
       ]
     },
@@ -401,7 +401,7 @@
     },
     {
       "decision": "通知按事件生成",
-      "reason": "状态迁移已经和事件在同一个事务里写了，通知器按事件 id 往后读就不会漏；通知按（事件，人）唯一，重复处理不会多发。"
+      "reason": "状态迁移已经和事件在同一个事务里写了，通知器按事件 id 往后读就不会漏；通知按（流程，人）只留一条、只认更新的事件，重复处理不会多发。"
     },
     {
       "decision": "事件里带上该告诉谁",
@@ -422,6 +422,10 @@
     {
       "decision": "后台按事件的租户逐条进入",
       "reason": "通知器在系统作用域里按 id 读事件，处理每条时进入它所属的租户，写通知、读渠道设置都按这个租户过滤。"
+    },
+    {
+      "decision": "同一条流程的通知合成一条，显示最新的状态",
+      "reason": "同一条流程接连来几条（被退回、开始第 2 轮……），一条条列着会把要处理的事淹没；合成一条，点了直接到对应的步骤页，过程在流程的「记录」里看。合在写入时做，列表、未读数、标已读都不用改。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。tf_notify_cursor 不带租户：全系统一个游标，记读到的 tf_process_event.id。",
@@ -453,6 +457,11 @@
           "description": "收件人"
         },
         {
+          "name": "process_uuid",
+          "type": "uuid",
+          "description": "流程运行领域 tf_process_event.process_uuid：一个人一条流程只留一条"
+        },
+        {
           "name": "text",
           "type": "varchar(300)"
         },
@@ -464,23 +473,28 @@
         {
           "name": "event_id",
           "type": "bigint",
-          "description": "流程运行领域 tf_process_event.id"
+          "description": "最近一次改它的流程事件（tf_process_event.id）：只有更大的才改得动"
         },
         {
           "name": "read_at",
           "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "description": "最近一次改它的时间：列表按它排"
         }
       ],
       "indexes": [
         {
-          "name": "uk_tf_notification",
+          "name": "uq_tf_notification_process",
           "columns": [
-            "event_id",
+            "process_uuid",
             "uid"
           ],
           "unique": true,
-          "description": "重复处理不会多一条"
+          "description": "同一条流程只留一条"
         }
       ]
     },

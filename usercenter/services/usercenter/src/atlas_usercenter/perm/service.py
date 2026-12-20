@@ -13,6 +13,7 @@ from ..audit import Actor, record
 from ..common import Page, require_text
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..errors import Conflict, Invalid, NotFound
+from ..states import GrantKind, Status, SubjectType
 from .effective import dept_chain, expand_subjects, super_guard
 
 __all__ = ["GrantService", "PositionService"]
@@ -76,7 +77,7 @@ class GrantService:
         }
         out = []
         for g in grants:
-            if g.kind == "role":
+            if g.kind == GrantKind.ROLE:
                 r = roles[g.role_uuid]  # type: ignore[index]
                 target = {
                     "id": str(r.uuid),
@@ -87,7 +88,7 @@ class GrantService:
             else:
                 p = positions[g.position_uuid]  # type: ignore[index]
                 target = {"id": str(p.uuid), "name": p.name, "code": p.code}
-            if g.subject_type == "user":
+            if g.subject_type == SubjectType.USER:
                 u = users[g.user_uuid]  # type: ignore[index]
                 subject = {
                     "type": "user",
@@ -129,9 +130,9 @@ class GrantService:
         self, *, kind: str | None, subject_type: str | None, q: str | None, page: Page
     ) -> dict[str, Any]:
         stmt = select(Grant)
-        if kind in ("role", "position"):
+        if kind in GrantKind:
             stmt = stmt.where(Grant.kind == kind)
-        if subject_type in ("user", "dept"):
+        if subject_type in SubjectType:
             stmt = stmt.where(Grant.subject_type == subject_type)
         if q:
             like = f"%{q.strip()}%"
@@ -157,7 +158,7 @@ class GrantService:
 
     async def subject_grants(self, subject_type: str, uuid: UUID) -> dict[str, Any]:
         """某用户 / 部门的自有授权 + 继承授权（继承的只能在来源处修改）。"""
-        if subject_type == "user":
+        if subject_type == SubjectType.USER:
             user = (
                 await self.session.execute(select(User).where(User.uuid == uuid))
             ).scalar_one_or_none()
@@ -172,7 +173,7 @@ class GrantService:
                 if anc:
                     cond.append(and_(Grant.include_sub.is_(True), Grant.dept_uuid.in_(anc)))
                 inherited = list(await self.session.scalars(select(Grant).where(or_(*cond))))
-        elif subject_type == "dept":
+        elif subject_type == SubjectType.DEPT:
             dept = (
                 await self.session.execute(select(Dept).where(Dept.uuid == uuid))
             ).scalar_one_or_none()
@@ -201,7 +202,7 @@ class GrantService:
         from ..builtin import uc_app_uuid
 
         uc_app = await uc_app_uuid(self.session)
-        if kind == "role":
+        if kind == GrantKind.ROLE:
             hit = any(t.app_uuid == uc_app for t in targets)
         else:
             hit = (
@@ -230,7 +231,7 @@ class GrantService:
             raise Invalid("VALIDATION_FAILED", "授权内容只能是 role 或 position")
         if not target_uuids or not subjects:
             raise Invalid("VALIDATION_FAILED", "请选择授权内容与授权对象")
-        model = Role if kind == "role" else Position
+        model = Role if kind == GrantKind.ROLE else Position
         targets = {
             t.uuid: t
             for t in await self.session.scalars(select(model).where(model.uuid.in_(target_uuids)))
@@ -245,7 +246,7 @@ class GrantService:
                 ).scalar_one_or_none()
                 if u is None:
                     raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
-                if u.status == "disabled":
+                if u.status == Status.DISABLED:
                     raise Invalid("USER_DISABLED", f"不能授权给已停用的用户：{u.name}")
                 if u.is_digital:
                     await self._check_digital_targets(kind, list(targets.values()), u)
@@ -260,7 +261,7 @@ class GrantService:
             else:
                 raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
         added = updated = 0
-        col = Grant.role_uuid if kind == "role" else Grant.position_uuid
+        col = Grant.role_uuid if kind == GrantKind.ROLE else Grant.position_uuid
         async with super_guard(self.session):  # 改「含下级」可能缩小范围
             for tid in targets:
                 for st, sid in subjects:
@@ -278,8 +279,8 @@ class GrantService:
                     self.session.add(
                         Grant(
                             kind=kind,
-                            role_uuid=tid if kind == "role" else None,
-                            position_uuid=tid if kind == "position" else None,
+                            role_uuid=tid if kind == GrantKind.ROLE else None,
+                            position_uuid=tid if kind == GrantKind.POSITION else None,
                             subject_type=st,
                             user_uuid=sid if st == "user" else None,
                             dept_uuid=sid if st == "dept" else None,
@@ -305,7 +306,7 @@ class GrantService:
 
     async def set_include_sub(self, uuid: UUID, include_sub: bool) -> Grant:
         g = await self.get(uuid)
-        if g.subject_type != "dept":
+        if g.subject_type != SubjectType.DEPT:
             raise Invalid("VALIDATION_FAILED", "只有部门授权可以设置「含下级」")
         async with super_guard(self.session):
             g.include_sub = include_sub
@@ -368,9 +369,9 @@ class GrantService:
             u = users[uid]
             sources = []
             for g in grants:
-                if g.kind == "position":
+                if g.kind == GrantKind.POSITION:
                     sources.append(f"岗位：{positions.get(g.position_uuid)}")
-                elif g.subject_type == "user":
+                elif g.subject_type == SubjectType.USER:
                     sources.append("直接授权")
                 else:
                     sources.append(

@@ -1,6 +1,6 @@
 """系统接入（c4-model/opscenter/code-gateway.html）：运营中心碰各业务系统的唯一通道。
 
-    SystemRegistry   有哪些系统、地址、声明了哪几组能力（部署配置，不进库）
+    SystemRegistry   有哪些系统、声明了哪几组能力（代码里定，systems.py）、地址（系统参数）
     OpsClient        一个系统的运营接口客户端：每次调用带上运营人员和幂等键，用这个系统的
                      运营密钥签名，统一超时；失败归成可以重做（连不上、超时、5xx）和被拒绝
     proxy_allowed    运营控制台经「系统代理」直接调的接口白名单（应用目录、容量、系统参数、
@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
@@ -23,7 +24,7 @@ import httpx
 from atlas_opsapi import OperatorStamp, sign
 
 from .order import SystemOrder
-from .settings import OpsSettings, SystemConfig
+from .settings import OpsSettings
 
 __all__ = [
     "CallFailed",
@@ -65,12 +66,17 @@ class Capability(StrEnum):
 class SystemEntry:
     code: str
     name: str
-    base_url: str
     capabilities: frozenset[Capability]
     #: 这个系统在运营中心里那个模块的数据编码（用户中心里授它的「全部」级别，access.py）
     module_code: str
     #: 开通时要等哪些系统先做完（新租户初始化的依赖，setup.SystemOrder 按它排）
     after: tuple[str, ...] = ()
+    #: 地址：每次用时现取（系统参数改了不用重启，systems.py）
+    address: Callable[[], str] = field(default=lambda: "", compare=False, repr=False)
+
+    @property
+    def base_url(self) -> str:
+        return self.address().rstrip("/")
 
     def has(self, cap: Capability) -> bool:
         return cap in self.capabilities
@@ -86,15 +92,7 @@ class SystemEntry:
 
 
 class SystemRegistry:
-    def __init__(self, systems: list[SystemConfig]) -> None:
-        entries = []
-        for s in systems:
-            caps = frozenset(Capability(c) for c in s.capabilities)
-            entries.append(
-                SystemEntry(
-                    s.code, s.name, s.base_url.rstrip("/"), caps, s.module_code, tuple(s.after)
-                )
-            )
+    def __init__(self, entries: list[SystemEntry]) -> None:
         codes = [e.code for e in entries]
         if len(set(codes)) != len(codes):
             raise ValueError(f"系统登记里有重复的编码：{codes}")

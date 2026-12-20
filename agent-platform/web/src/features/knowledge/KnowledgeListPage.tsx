@@ -4,7 +4,7 @@
  * 知识集列表（doc/design/knowledge-set-design.html）。智能体按知识集用知识：建智能体时选知识集，
  * 看到的介绍由知识集的维护人写。知识库都建在知识集里。
  */
-import { App, Button, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Table, Tag, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -12,8 +12,17 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/Icon";
 import styles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
+import { useDebounced } from "@/lib/hooks";
 
-import { type KnowledgeSet, kbApi, useKbMutation, useKnowledgeSets, useWritableDatasets } from "./api";
+import {
+  type FoundDocument,
+  type KnowledgeSet,
+  kbApi,
+  useDocumentSearch,
+  useKbMutation,
+  useKnowledgeSets,
+  useWritableDatasets,
+} from "./api";
 
 type Scope = "all" | "mine" | "shared";
 type Sort = "updated" | "name" | "docs";
@@ -25,6 +34,10 @@ export function KnowledgeListPage() {
   const [creating, setCreating] = useState(false);
   const [uploadPick, setUploadPick] = useState(false);
   const { data, isPending, error } = useKnowledgeSets();
+  // 同一个搜索框也按文件名找文档（跨库，后端查）：知识集只是目录，要找的往往是那份文件
+  const query = useDebounced(keyword.trim(), 300);
+  const found = useDocumentSearch(query);
+  const docs = query ? (found.data?.data ?? []) : [];
 
   // 知识集是几十的量级：本地筛选、搜索、排序
   const list = useMemo(() => {
@@ -76,7 +89,7 @@ export function KnowledgeListPage() {
             allowClear
             style={{ width: 260 }}
             prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-            placeholder="搜索知识集"
+            placeholder="搜索知识集、文档"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
@@ -99,8 +112,11 @@ export function KnowledgeListPage() {
         {error && <Typography.Text type="danger">{(error as Error).message}</Typography.Text>}
         {isPending ? (
           <Skeleton active />
-        ) : list.length === 0 ? (
-          <Empty description={keyword ? "没有找到，换个关键词试试" : "还没有知识集"} style={{ marginTop: 60 }}>
+        ) : list.length === 0 && docs.length === 0 ? (
+          <Empty
+            description={keyword ? (found.isFetching ? "正在找…" : "没有找到，换个关键词试试") : "还没有知识集"}
+            style={{ marginTop: 60 }}
+          >
             {!keyword && (
               <Button type="primary" onClick={() => setCreating(true)}>
                 新建知识集
@@ -142,9 +158,47 @@ export function KnowledgeListPage() {
             ))}
           </div>
         )}
+        {!isPending && docs.length > 0 && <FoundDocuments docs={docs} total={found.data?.total ?? docs.length} />}
       </div>
       <CreateSetModal open={creating} onClose={() => setCreating(false)} />
     </div>
+  );
+}
+
+function FoundDocuments({ docs, total }: { docs: FoundDocument[]; total: number }) {
+  return (
+    <section style={{ marginTop: 24 }}>
+      <Typography.Title level={5} style={{ marginBottom: 8 }}>
+        文件名匹配的文档 {total}
+      </Typography.Title>
+      <Table<FoundDocument>
+        rowKey="id"
+        size="middle"
+        pagination={false}
+        dataSource={docs}
+        columns={[
+          {
+            title: "名称",
+            render: (_, d) => (
+              <Link href={`/knowledge/${d.dataset_id}/documents/${d.id}`}>
+                <Icon name="file" size={14} /> {d.name}
+              </Link>
+            ),
+          },
+          {
+            title: "所在知识库",
+            width: 220,
+            render: (_, d) => <Link href={`/knowledge/${d.dataset_id}`}>{d.dataset_name}</Link>,
+          },
+          { title: "上传", width: 120, render: (_, d) => relativeTime(d.created_at) },
+        ]}
+      />
+      {total > docs.length && (
+        <Typography.Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+          只列出最近上传的 {docs.length} 份，关键词再具体一点
+        </Typography.Text>
+      )}
+    </section>
   );
 }
 

@@ -107,10 +107,10 @@ class AppUser(TenantOwned, Base):
 
 
 class ModelCatalog(Base):
-    """网关 GET /v1/models 只给 id，能力元信息必须在这里维护（文档 §3 D2）。
+    """模型平台没登记规格时的兜底上限，以及 prompt 缓存的实测数据（文档 §3 D2）。
 
-    supports_temperature / min_cacheable_tokens 来自 2026-08-19 实测，
-    不是推测：temperature 在 opus-5 上是硬 400。
+    思考、力度、温度能不能传看模型平台登记的参数，不在这里（迁移 0059 删了那几列）。
+    min_cacheable_tokens 来自 2026-08-19 实测。
     """
 
     __tablename__ = "model_catalog"
@@ -121,15 +121,7 @@ class ModelCatalog(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     context_window: Mapped[int] = mapped_column(Integer, nullable=False)
     max_output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
-    supports_thinking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # ★ 实测：haiku-4-5 传 adaptive 会 400，它只有旧式 budget_tokens 思考。
-    #   与 supports_thinking 是两回事，编辑器要据此决定是否显示"思考"开关。
-    supports_adaptive_thinking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # ★ 实测：haiku-4-5 传 output_config.effort 会 400
-    supports_effort: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     supports_cache: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # ★ 实测：opus-5 / sonnet-5 / fable-5 返回 400，仅 haiku-4-5 接受
-    supports_temperature: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # ★ prompt 缓存最小可缓存前缀，非单调：opus-5=512 / sonnet-5=1024 / haiku-4-5=4096
     min_cacheable_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

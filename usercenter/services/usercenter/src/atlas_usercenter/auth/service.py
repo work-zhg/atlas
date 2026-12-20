@@ -26,6 +26,7 @@ from ..db.types import utcnow
 from ..errors import Forbidden, Unauthorized
 from ..security import hash_token, new_token, verify_password
 from ..settings import UCSettings
+from ..states import Status
 from .tokens import TokenError, keyring
 
 __all__ = ["AuthService", "Issued", "Verified"]
@@ -174,7 +175,7 @@ class AuthService:
             cred = await self.session.scalar(
                 select(Credential).where(Credential.user_uuid == sess.user_uuid)
             )
-            if user is None or cred is None or user.status == "disabled":
+            if user is None or cred is None or user.status == Status.DISABLED:
                 raise Unauthorized("REFRESH_INVALID", "账号已停用")
             tenant = await get_tenant(self.session, user.tenant_uuid)
             if not tenant_usable(tenant):
@@ -207,7 +208,7 @@ class AuthService:
         if user is None or cred is None:
             self._log(account, None, ip, False, "账号不存在")
             raise Unauthorized("LOGIN_FAILED", "企业代码、账号或密码错误")
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             self._log(account, user, ip, False, "账号已停用")
             raise Forbidden("USER_DISABLED", "账号已停用，请联系管理员")
         if cred.locked_until is not None:
@@ -275,7 +276,7 @@ class AuthService:
         user = (
             await self.session.execute(select(User).where(User.uuid == sess.user_uuid))
         ).scalar_one()
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
         cred = (
             await self.session.execute(select(Credential).where(Credential.user_uuid == user.uuid))

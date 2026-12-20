@@ -29,6 +29,7 @@ from ..models.model_platform import parse_client
 from ..parse import SUPPORTED_EXTENSIONS
 from ..retrieval.filters import BUILTIN_FIELDS
 from ..retrieval.pipeline import DEFAULT_RETRIEVAL_CONFIG
+from ..retrieval.retention import RETRIEVAL_LOG_DAYS
 from ..retrieval.service import KnowledgeRetrieval
 from ..segment.index_processor import (
     AUTOMATIC_RULES,
@@ -498,6 +499,30 @@ async def list_documents(
     }
 
 
+@router.get("/documents")
+async def search_documents(
+    session: SessionDep,
+    rt: RuntimeDep,
+    p: PrincipalDep,
+    keyword: Annotated[str, Query(min_length=1, max_length=255)],
+    page: Page = 1,
+    limit: Limit = 20,
+) -> dict[str, Any]:
+    """在我能读的全部库里按文件名找文档：知识库首页的「找文档」（产品走查 2026-12-17 #10）。"""
+    svc = DocumentService(session, rt)
+    rows, total = await svc.search(p, keyword, page=page, limit=limit)
+    counts = await svc.segment_counts([d.uuid for d, _ in rows])
+    return {
+        "data": [
+            {**document_out(d, segments=counts.get(d.uuid)), "dataset_name": ds.name}
+            for d, ds in rows
+        ],
+        "total": total,
+        "page": page,
+        "limit": limit,
+    }
+
+
 @router.get("/datasets/{dataset_id}/batches/{batch}/indexing-status")
 async def batch_status(
     dataset_id: UUID, batch: str, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
@@ -519,6 +544,12 @@ async def get_document(
     counts = await svc.segment_counts([doc.uuid])
     out = document_out(doc, segments=counts.get(doc.uuid))
     out["process_rule"] = rule_out(await svc.process_rule(doc.process_rule_uuid))
+    # 被引用次数只在详情里算（要展开检索记录），列表不带
+    days = await rt.config.get(RETRIEVAL_LOG_DAYS)
+    out["citations"] = {
+        "count": await KnowledgeRetrieval(session, rt).citations(doc, days=days),
+        "days": days if days > 0 else None,
+    }
     return out
 
 

@@ -494,7 +494,7 @@ def test_system_order_follows_after_and_keeps_registry_order() -> None:
     from atlas_opscenter.order import SystemOrder
 
     def e(code: str, *after: str) -> SystemEntry:
-        return SystemEntry(code, code, "http://x", frozenset(), "M", tuple(after))
+        return SystemEntry(code, code, frozenset(), "M", tuple(after))
 
     order = SystemOrder([e("uc"), e("atlas", "model"), e("kb"), e("skill"), e("model"), e("tf")])
     life = ["atlas", "kb", "skill", "model", "tf"]
@@ -583,9 +583,9 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
     entry = SystemEntry(
         code="modelgateway",
         name="模型平台",
-        base_url="http://mg.invalid",
         capabilities=frozenset({Capability.MODEL_MARKET}),
         module_code="OpsModel",
+        address=lambda: "http://mg.invalid",
     )
     assert proxy_allowed(entry, "GET", "/param-catalog")
     assert not proxy_allowed(entry, "POST", "/param-catalog")
@@ -593,3 +593,39 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
     assert proxy_allowed(entry, "PUT", "/param-styles/kimi")
     assert not proxy_allowed(entry, "PUT", "/param-styles/../market")
     assert owner_only(entry, "DELETE", "/param-styles/kimi")
+
+
+def test_registry_comes_from_code_and_addresses_from_params() -> None:
+    """有哪些系统、能力、开通顺序在代码里，地址是系统参数：改了下一次调用就用新地址；
+    运营中心自己走本机回环（Demo 式代码排查 2026-12-17 #10）。"""
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import SYSTEMS, system_registry
+    from conftest import OPS_URL
+
+    settings = OpsSettings(database_url=OPS_URL, http_port=8199)
+    registry = system_registry(settings)
+    assert [e.code for e in registry.all()] == [s.code for s in SYSTEMS]
+    me, atlas = registry.get("opscenter"), registry.get("atlas")
+    assert me is not None and atlas is not None
+    assert registry.user_center.base_url == "http://127.0.0.1:8030"
+    assert me.base_url == "http://127.0.0.1:8199"
+    assert atlas.after == ("modelgateway", "skill", "mcpgateway")
+    # LiveParams 把运营中心里改的值写回这个字段
+    settings.atlas_url = "http://atlas-server.atlas-system.svc.cluster.local:8000/"
+    assert atlas.base_url == "http://atlas-server.atlas-system.svc.cluster.local:8000"
+
+
+async def test_own_params_api_takes_only_own_key(world: World) -> None:
+    """运营中心自己的系统参数接口：和别的系统一样经系统代理来，只认自己那把运营密钥。"""
+    import httpx
+    from atlas_opsapi import sign
+    from conftest import KEYS
+
+    path = "/ops/v1/configs"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=world.ops), base_url="http://ops"
+    ) as c:
+        mine = await c.get(path, headers=sign(KEYS["opscenter"].encode(), "GET", path))
+        assert mine.status_code == 200, mine.text
+        other = await c.get(path, headers=sign(KEYS["alpha"].encode(), "GET", path))
+        assert other.status_code == 401

@@ -20,6 +20,7 @@ from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..security import check_policy, hash_password, temp_password, verify_password
 from ..settings import UCSettings
+from ..states import Status, UserType
 
 __all__ = ["UserService"]
 
@@ -55,9 +56,9 @@ class UserService:
     def _status_expr(self):  # type: ignore[no-untyped-def]
         now = utcnow()
         return case(
-            (User.status == "disabled", "disabled"),
+            (User.status == Status.DISABLED, "disabled"),
             (Credential.locked_until > now, "locked"),
-            (and_(User.activated_at.is_(None), User.user_type == "human"), "pending"),
+            (and_(User.activated_at.is_(None), User.user_type == UserType.HUMAN), "pending"),
             else_="active",
         )
 
@@ -185,7 +186,7 @@ class UserService:
         active = await self.session.scalar(
             select(func.count())
             .select_from(User)
-            .where(User.status == "active", User.user_type == "human")
+            .where(User.status == Status.ACTIVE, User.user_type == UserType.HUMAN)
         )
         if int(active or 0) >= quota:
             raise Conflict("TENANT_QUOTA_EXCEEDED", f"已达到租户人员上限（{quota} 人）")
@@ -233,7 +234,7 @@ class UserService:
         dept = await self._check_dept(clean["dept_uuid"])
         user = User(
             **clean,
-            status="active",
+            status=Status.ACTIVE,
             created_by=self.actor.user_uuid,
             updated_by=self.actor.user_uuid,
         )
@@ -311,10 +312,10 @@ class UserService:
         if self.actor.user_uuid == uuid:
             raise Conflict("CANNOT_DISABLE_SELF", "不能停用自己")
         user = await self.get(uuid)
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             return user
         async with super_guard(self.session):
-            user.status = "disabled"
+            user.status = Status.DISABLED
             user.disabled_at = utcnow()
             user.disabled_by = self.actor.user_uuid
             user.disabled_reason = (reason or "").strip()[:200] or None
@@ -333,11 +334,11 @@ class UserService:
 
     async def enable(self, uuid: UUID) -> User:
         user = await self.get(uuid)
-        if user.status != "disabled":
+        if user.status != Status.DISABLED:
             return user
         if not user.is_digital:
             await self._check_quota()
-        user.status = "active"
+        user.status = Status.ACTIVE
         user.disabled_at = user.disabled_by = user.disabled_reason = None
         user.version += 1
         cred = await self.credential(user.uuid)
@@ -357,7 +358,7 @@ class UserService:
 
     async def unlock(self, uuid: UUID) -> User:
         user = _human(await self.get(uuid), "数字员工不能登录，没有锁定")
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             raise Conflict("USER_DISABLED", "已停用的用户请先启用")
         cred = await self.credential(user.uuid)
         if cred is not None:
@@ -377,7 +378,7 @@ class UserService:
     async def reset_password(self, uuid: UUID) -> tuple[User, str, Any]:
         # ★ 数字员工没有凭据就不能登录 —— 重置密码会给它建一份，必须挡住
         user = _human(await self.get(uuid), "数字员工不能登录，没有密码")
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             raise Conflict("USER_DISABLED", "已停用的用户不能重置密码，请先启用")
         temp = temp_password(self.settings)
         cred = await self.credential(user.uuid)

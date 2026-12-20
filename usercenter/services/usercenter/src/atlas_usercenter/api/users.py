@@ -16,6 +16,7 @@ from ..perm.data import DataService, level_name
 from ..perm.effective import authz_snapshot, can_access, effective_roles
 from ..perm.service import GrantService
 from ..perm.views import positions_of, roles_and_positions
+from ..states import Status
 from ..user.service import UserService
 from .deps import Principal, SessionDep, SettingsDep, require
 from .views import app_view, login_log_view, user_brief, user_view
@@ -254,7 +255,7 @@ async def user_apps(
     )
     out = []
     for a in apps:
-        a_active = a.status == "active"
+        a_active = a.status == Status.ACTIVE
         if (a_active and await can_access(session, user, a)) or (
             not a_active and await _in_scope(session, user, a)
         ):

@@ -152,7 +152,7 @@
       "kind": "component",
       "technology": "gateway/capability.py",
       "name": "能力与参数",
-      "description": "在选路前拦截超出模型承诺能力的请求；选路后按上游模型预置规则生成 ParamPlan，管理思考块与加密思考块的来源标记。",
+      "description": "在选路前拦截超出模型承诺能力的请求；选路后按模型登记的参数和线路写法生成 ParamPlan，管理思考块与加密思考块的来源标记。",
       "at": [
         4.35,
         3.75
@@ -176,7 +176,7 @@
       "name": "共享基础层",
       "tag": "共享包",
       "color": "#b8336a",
-      "description": "共享内核值对象、预置规则、线路健康状态、租户配置版本观察器、月分区维护器，以及绑定已校验 IP 防 DNS 重绑定的上游客户端。",
+      "description": "共享内核值对象、模型参数（通用 key、参数登记、写法）、线路健康状态、租户配置版本观察器、月分区维护器，以及绑定已校验 IP 防 DNS 重绑定的上游客户端。",
       "at": [
         3.65,
         5.1
@@ -330,7 +330,7 @@
     {
       "from": "capability",
       "to": "shared_pkg",
-      "description": "查上游预置规则 PresetRules",
+      "description": "按登记过滤参数、取线路写法",
       "labelAt": 0.42
     },
     {

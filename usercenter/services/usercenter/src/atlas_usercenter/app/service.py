@@ -43,6 +43,7 @@ from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized
 from ..security import hash_token, new_app_key, new_secret, new_token, token_equals
 from ..settings import UCSettings
+from ..states import MenuType, Status
 
 __all__ = ["AppService"]
 
@@ -86,7 +87,7 @@ class AppService:
 
         return {
             "operations": await n(Operation, Operation.app_uuid == app_uuid),
-            "menus": await n(Menu, Menu.app_uuid == app_uuid, Menu.type == "menu"),
+            "menus": await n(Menu, Menu.app_uuid == app_uuid, Menu.type == MenuType.MENU),
             "roles": await n(Role, Role.app_uuid == app_uuid),
             "data_types": await n(DataType, DataType.app_uuid == app_uuid),
         }
@@ -98,7 +99,7 @@ class AppService:
         """
         stmt = (
             select(TenantApp.app_uuid, func.count())
-            .where(TenantApp.status == "active")
+            .where(TenantApp.status == Status.ACTIVE)
             .group_by(TenantApp.app_uuid)
         )
         with platform_scope(self.session):
@@ -246,7 +247,7 @@ class AppService:
         app = await self.get(uuid)
         if app.is_builtin:
             raise Conflict("BUILTIN_READONLY", "内置应用不能停用")
-        status = "active" if active else "disabled"
+        status = Status.ACTIVE if active else Status.DISABLED
         if app.status != status:
             app.status = status
             app.version += 1
@@ -365,10 +366,10 @@ class AppService:
 
     async def accessible_users(self, app: App) -> int:
         """本租户内能访问该应用的未停用人数。"""
-        stmt = select(func.count()).select_from(User).where(User.status == "active")
+        stmt = select(func.count()).select_from(User).where(User.status == Status.ACTIVE)
         if not app.is_builtin:
             opened = await self.tenant_app(app.uuid)
-            if opened is None or opened.status != "active":
+            if opened is None or opened.status != Status.ACTIVE:
                 return 0
             if not opened.scope_all:
                 depts = list(
@@ -441,7 +442,7 @@ class AppService:
         ).scalar_one_or_none()
         if app is None or not app.secret_hash or not token_equals(secret or "", app.secret_hash):
             raise Unauthorized("INVALID_APP", "App Key 或 App Secret 错误")
-        if app.status != "active":
+        if app.status != Status.ACTIVE:
             raise Unauthorized("APP_DISABLED", "应用已停用")
         if tenant_code:
             tenant = await find_by_code(self.session, tenant_code)
@@ -480,7 +481,7 @@ class AppService:
                 )
             )
         ).scalar_one_or_none()
-        if opened is None or opened.status != "active":
+        if opened is None or opened.status != Status.ACTIVE:
             raise Forbidden("APP_NOT_ENABLED", "该租户未开通此应用")
 
     async def resolve_token(self, token: str | None) -> tuple[App, Tenant]:
@@ -497,7 +498,7 @@ class AppService:
         if row is None or row.expires_at < utcnow():
             raise Unauthorized("INVALID_TOKEN", "接口令牌无效或已过期")
         app = await self.get(row.app_uuid)
-        if app.status != "active":
+        if app.status != Status.ACTIVE:
             raise Unauthorized("APP_DISABLED", "应用已停用")
         tenant = await get_tenant(self.session, row.tenant_uuid)
         if not tenant_usable(tenant):
@@ -636,7 +637,7 @@ class AppService:
         if parent_uuid is None:
             return
         parent = await self._menu(parent_uuid)
-        if parent.app_uuid != app_uuid or parent.type != "dir":
+        if parent.app_uuid != app_uuid or parent.type != MenuType.DIR:
             raise Invalid("MENU_PARENT_INVALID", "上级只能是本应用的目录")
         # 防环：上级不能是自己或自己的下级
         cur: UUID | None = parent_uuid
@@ -956,7 +957,7 @@ class AppService:
         if len(menus) != len(set(menu_uuids)) or any(m.app_uuid != role.app_uuid for m in menus):
             raise Invalid("CROSS_APP_REFERENCE", "只能勾选本应用的菜单")
         # 只存菜单；目录可见性由子菜单推导；公共菜单无需绑定
-        keep = {m.uuid for m in menus if m.type == "menu" and not m.is_public}
+        keep = {m.uuid for m in menus if m.type == MenuType.MENU and not m.is_public}
         await self.session.execute(
             RoleMenu.__table__.delete().where(RoleMenu.role_uuid == role.uuid)
         )

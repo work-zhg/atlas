@@ -72,6 +72,59 @@ async def test_folder_upload_keeps_relative_path(client: Any, rt: Any) -> None:
     assert r.status_code == 200 and r.content == FAQ.encode()
 
 
+async def test_search_documents_across_datasets(client: Any, rt: Any) -> None:
+    """知识库首页「找文档」：在我能读的全部库里按文件名找（产品走查 #10）。"""
+    a = await _dataset(client, name="客服")
+    b = await _dataset(client, name="财务")
+    await _upload(client, rt, a["id"], name="faq.txt", process_rule=CUSTOM)
+    await _upload(client, rt, b["id"], name="报销/faq-2025.txt", process_rule=CUSTOM)
+    await _upload(client, rt, b["id"], name="差旅制度.txt", process_rule=CUSTOM)
+
+    r = await client.get("/v1/documents", params={"keyword": "FAQ"}, headers=ALICE)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["total"] == 2
+    assert [(d["name"], d["dataset_name"]) for d in got["data"]] == [
+        ("报销/faq-2025.txt", "财务"),
+        ("faq.txt", "客服"),
+    ]
+    # 读不到的库里的文档不出现；% 当普通字符，不是通配
+    r = await client.get("/v1/documents", params={"keyword": "faq"}, headers=BOB)
+    assert r.json()["total"] == 0
+    r = await client.get("/v1/documents", params={"keyword": "%"}, headers=ALICE)
+    assert r.json()["total"] == 0
+    assert (
+        await client.get("/v1/documents", params={"keyword": ""}, headers=ALICE)
+    ).status_code == 422
+
+
+async def test_document_citations(client: Any, rt: Any) -> None:
+    """文档详情的「被引用次数」：按检索算，召回测试不算（产品走查 2026-12-17 #13）。"""
+    ds = await _dataset(client)
+    doc = await _upload(client, rt, ds["id"], process_rule=CUSTOM)
+    url = f"/v1/datasets/{ds['id']}/documents/{doc['id']}"
+
+    await _hit(client, ds["id"], "怎么申请退款")
+    got = (await client.get(url, headers=ALICE)).json()
+    assert got["citations"] == {"count": 0, "days": 30}
+
+    for query in ("怎么申请退款", "发票和报销"):
+        r = await client.post(
+            "/v1/retrieve",
+            json={
+                "dataset_ids": [ds["id"]],
+                "query": query,
+                "source": "agent",
+                # 一次检索命中这份文档的好几段，也只算一次
+                "retrieval_config": {"search_method": "semantic_search", "top_k": 3},
+            },
+            headers=ALICE,
+        )
+        assert r.status_code == 200 and len(r.json()["records"]) > 1, r.text
+    got = (await client.get(url, headers=ALICE)).json()
+    assert got["citations"]["count"] == 2
+
+
 async def test_full_flow(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], process_rule=CUSTOM)

@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 模型网关 - 能力与参数",
-  "description": "模型对外承诺能力检查、上游模型写法规划（ParamPlan），以及思考块与加密思考块的跨线路溯源保护；领域总览见 code-gateway-domains.html。",
+  "description": "模型对调用方承诺的能力检查、按模型登记的参数和线路写法规划参数（ParamPlan），以及思考块的跨线路溯源；领域总览见 code-gateway-domains.html。",
   "component": "能力与参数",
   "package": "atlas_modelgateway.gateway.capability",
-  "overview": "能力与参数领域将「模型能做什么」（ModelCaps，对调用方的承诺）与「上游接口怎么写参数」（UpstreamRules，供应商模型的脾气）解耦。\n\n选路前 check 拦截一旦静默丢弃会导致语义错误的请求（如图文发给纯文本模型、工具发给不支持工具的模型、估算长度超上下文窗口）。选好线路后 plan 根据共享基础层的 PresetRules 计算 ParamPlan：不支持温度就删温度、最大输出超上限就截断、思考自动档按上游能力译成自适应或固定预算，并生成上游来源戳 stamp，使读写器能够识别并剥离跨线路切换后的历史 thinking 与 redacted_thinking 块，避免多轮对话签名校验 400。",
+  "overview": "能力与参数领域回答两件事：这个模型做不做得到（ModelCaps，管理员登记的承诺）；做得到时参数怎么发（模型登记的参数 ParamSpec + 线路的写法 ParamStyle）。\n\n选路前 check 拦截会悄悄出错的请求：模型没登记这个接口、图片或文档发给不能看图的模型、工具发给不能调工具的模型、估算输入超过上下文。选好线路后 plan 算出 ParamPlan：最大输出超过上限就截到上限；调用方要的参数按模型登记过滤（没登记的 key、不在范围里的值去掉）、补默认值；带上这条线路的写法和定制参数的字段，由格式读写器渲染进上游请求。同时给这次回答的思考块打来源标记，下一轮换了上游就把历史思考块去掉，避免签名校验 400。\n\n这里没有按模型名、按厂商的规则：换模型、接新模型、厂商换写法都是改登记和写法（数据），只有新增一个通用 key 才改代码。",
   "elements": [
     {
       "id": "inv",
@@ -57,20 +57,20 @@
       "kind": "class",
       "name": "CapabilityGate",
       "stereotype": "应用服务",
-      "at": [
-        1.5,
-        0.3
-      ],
-      "responsibility": "能力门禁与参数规划入口：纯函数无 IO，check 不通过抛 400 BEYOND_CAPABILITY；plan 输出与协议无关的 ParamPlan 交由格式读写器落地。",
+      "responsibility": "能力检查与参数规划入口：纯函数、不做 IO；check 不通过抛 400 BEYOND_CAPABILITY；plan 只出 ParamPlan，不碰请求，改请求是格式读写器的事。",
       "methods": [
         [
           "+",
-          "check(model_name, caps, summary)"
+          "check(model, caps, summary)"
         ],
         [
           "+",
           "plan(caps, route, summary) -> ParamPlan"
         ]
+      ],
+      "at": [
+        1.5,
+        0.3
       ]
     },
     {
@@ -78,16 +78,16 @@
       "kind": "class",
       "name": "CapabilityCheck",
       "stereotype": "策略",
-      "at": [
-        -0.3,
-        2.0
-      ],
-      "responsibility": "核验请求摘要是否超出模型承诺：含图片但 caps.vision=False、含工具但 caps.tools=False、估算输入 token 超过 caps.context_window 均立即拒绝。",
+      "responsibility": "核验请求是否超出模型承诺：没登记这个接口、含图片或文档但 caps.vision=False、含工具但 caps.tools=False、估算输入超过上下文的 1.2 倍，一律拒绝。",
       "methods": [
         [
           "+",
-          "violations(caps, summary) -> list[str]"
+          "violations(model, caps, summary) -> list[str]"
         ]
+      ],
+      "at": [
+        -0.3,
+        2.0
       ]
     },
     {
@@ -95,16 +95,16 @@
       "kind": "class",
       "name": "ParamPolicy",
       "stereotype": "策略",
-      "at": [
-        1.5,
-        2.0
-      ],
-      "responsibility": "按 UpstreamRules 把调用方统一意图（思考开关/预算、力度档位、温度、最大输出）归纳为删除项、改写项与审计说明 notes。",
+      "responsibility": "最大输出截到模型上限；用 normalize 按模型登记过滤调用方的参数、补默认值；带上线路写法、定制参数的上游字段、历史思考块去留，组成 ParamPlan。",
       "methods": [
         [
           "+",
-          "decide(intent, rules, caps) -> ParamPlan"
+          "decide(summary, caps, route) -> ParamPlan"
         ]
+      ],
+      "at": [
+        1.5,
+        2.0
       ]
     },
     {
@@ -112,53 +112,74 @@
       "kind": "class",
       "name": "ThinkingProvenance",
       "stereotype": "策略",
+      "responsibility": "思考块来源标记：取「供应商 / 上游模型」的哈希前 12 位；下一轮换了上游，读写器按标记把历史里的思考块（含加密思考块）去掉，保留正文和工具调用。",
+      "methods": [
+        [
+          "+",
+          "stamp(route) -> str"
+        ]
+      ],
       "at": [
         3.35,
         2.0
-      ],
-      "responsibility": "思考块溯源策略：以 `mgw:<provider>:<upstream_model>:` 为前缀给 thinking.signature 与 redacted_thinking.data 打来源戳；下一轮若切到不同上游线路，读写器识别异源标记后安全剥离思考块，保留正文与工具调用。",
-      "methods": [
-        [
-          "+",
-          "stamp_for(route) -> str"
-        ]
       ]
     },
     {
-      "id": "preset",
+      "id": "params",
       "kind": "class",
-      "name": "PresetRules",
+      "name": "normalize · render",
       "external": true,
-      "source": "共享基础层（shared.presets，管理面与网关共用）",
+      "source": "共享基础层（shared.params，管理面与网关共用）",
       "methods": [
         [
           "+",
-          "rules_for(provider, upstream_model) · caps_for(...)"
-        ]
-      ],
-      "at": [
-        5.1,
-        2.0
-      ]
-    },
-    {
-      "id": "rules",
-      "kind": "class",
-      "name": "UpstreamRules · ModelCaps",
-      "external": true,
-      "source": "共享基础层（shared.presets · kernel）",
-      "attributes": [
-        [
-          "+",
-          "ModelCaps: kind · vision · tools · thinking · context_window · max_output"
+          "normalize(requested, specs, account, …) -> Resolved"
         ],
         [
           "+",
-          "UpstreamRules: accepts_temperature · thinking_modes · effort_levels · history_thinking"
+          "render(values, style, fmt, custom_fields) -> Rendered"
+        ]
+      ],
+      "at": [
+        4.6,
+        0.3
+      ]
+    },
+    {
+      "id": "caps",
+      "kind": "class",
+      "name": "ModelCaps · ParamSpec",
+      "external": true,
+      "source": "共享基础层（shared.kernel · params）",
+      "attributes": [
+        [
+          "+",
+          "ModelCaps: interfaces · vision · tools · context_window · max_output · params · history_thinking · off_max_effort"
+        ],
+        [
+          "+",
+          "ParamSpec: key · 类型 · 可选值或范围 · 默认值 · 定制（上游字段、适用账号）"
         ]
       ],
       "at": [
         1.5,
+        3.85
+      ]
+    },
+    {
+      "id": "style",
+      "kind": "class",
+      "name": "ParamStyle",
+      "external": true,
+      "source": "共享基础层（shared.params）；数据在 gw_param_style，挂在线路上",
+      "attributes": [
+        [
+          "+",
+          "templates[格式][通用 key][取值] → JSON 片段 · base"
+        ]
+      ],
+      "at": [
+        3.35,
         3.85
       ]
     },
@@ -171,7 +192,13 @@
       "attributes": [
         [
           "+",
-          "ParamPlan: drop · set · thinking · effort · history_thinking · stamp · notes"
+          "ParamPlan: upstream_model · params · style · custom_fields · max_output · strip_history_thinking · stamp · notes"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "fragment(fmt) -> Rendered（调 render）"
         ]
       ],
       "at": [
@@ -197,61 +224,75 @@
       "from": "gate",
       "to": "pol",
       "type": "uses",
-      "description": "计算参数改写"
-    },
-    {
-      "from": "gate",
-      "to": "prov_stamp",
-      "type": "uses",
-      "description": "生成来源戳"
-    },
-    {
-      "from": "gate",
-      "to": "preset",
-      "type": "uses",
-      "description": "查上游预置规则"
+      "description": "规划参数"
     },
     {
       "from": "gate",
       "to": "plan_vo",
       "type": "uses",
-      "description": "收摘要、产出 ParamPlan"
+      "description": "收摘要、交出 ParamPlan"
+    },
+    {
+      "from": "pol",
+      "to": "prov_stamp",
+      "type": "uses",
+      "description": "生成来源标记"
+    },
+    {
+      "from": "pol",
+      "to": "params",
+      "type": "uses",
+      "description": "按登记过滤、补默认值"
     },
     {
       "from": "chk",
-      "to": "rules",
+      "to": "caps",
       "type": "uses",
       "description": "读取 ModelCaps"
     },
     {
       "from": "pol",
-      "to": "rules",
+      "to": "caps",
       "type": "uses",
-      "description": "读取 UpstreamRules"
+      "description": "读取登记的参数"
+    },
+    {
+      "from": "pol",
+      "to": "style",
+      "type": "uses",
+      "description": "带上线路写法"
     }
   ],
   "capabilities": [
     {
-      "name": "前置能力门禁",
+      "name": "前置能力检查",
       "entry": "CapabilityGate.check",
       "callers": "调用编排（扣 RPM 与选路之前）",
-      "description": "拦截看图、工具、超长上下文等模型无法兑现的请求，返回 400 BEYOND_CAPABILITY"
+      "description": "拦截没登记的接口、看图、文档、工具、超长上下文等模型做不到的请求，返回 400 BEYOND_CAPABILITY"
     },
     {
-      "name": "按线路规划参数与思考溯源",
+      "name": "按登记的参数和线路写法规划参数",
       "entry": "CapabilityGate.plan",
       "callers": "调用编排（每次尝试选定线路后）",
-      "description": "生成 ParamPlan 指导读写器改写参数，管理 thinking 与 redacted_thinking 的跨线路去留"
+      "description": "生成 ParamPlan：过滤、补默认值后的参数，线路写法，定制参数的字段；读写器渲染进上游请求，并管理历史思考块的去留"
     }
   ],
   "decisions": [
     {
-      "decision": "PresetRules 下沉至 shared.presets 供控制面与数据面共用",
-      "reason": "管理平台添加线路时用它校验能力不缩水，网关转发时用它整理参数，单一事实源且消除控制面对数据面的反向依赖。"
+      "decision": "参数规则是数据：模型登记参数，线路选写法；代码只认通用 key",
+      "reason": "换模型、接新模型、厂商换写法都改登记和写法，不用发版。通用 key 是平台接口协议，调用方（Atlas 编辑器）要懂它的含义，所以留在代码里。"
     },
     {
-      "decision": "thinking 与 redacted_thinking 同步打来源戳并在切换上游时一并剥离",
-      "reason": "Claude 推理常返回加密的 redacted_thinking 块；若对话中途故障切换到另一家供应商或备用模型，原样回传加密块会直接触发上游 400 签名错误。"
+      "decision": "写法按「厂商 + 接口格式」做，挂在线路上，不挂在模型上",
+      "reason": "同一个 qwen 走 OpenAI 格式是 enable_thinking，走 Anthropic 格式是 thinking.type；同一个模型的几条线路可以是不同厂商。"
+    },
+    {
+      "decision": "没登记的 key、不在范围里的值去掉并写进调用记录，不报错",
+      "reason": "调用方（Atlas）给所有模型都带思考和力度，报错的话没登记这些参数的模型就全用不了。"
+    },
+    {
+      "decision": "思考块打来源标记，换了上游就去掉历史思考块",
+      "reason": "思考块（含加密思考块）的签名只有产生它的上游认；对话中途故障切到另一家供应商或别的上游模型，原样带回会让上游 400。"
     }
   ]
 }

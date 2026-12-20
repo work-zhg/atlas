@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 接入的系统：部署配置里登记的系统（ATLAS_OPS_SYSTEMS）。运营中心用各自的运营密钥签名调它们的运营接口；
- * 能力决定这个系统出现在哪些页面。这里只看不改：改了要重新部署。
+ * 接入的系统：有哪些系统、能力随版本定（atlas_opscenter/systems.py），地址在「系统参数 › 运营中心」里改。
+ * 运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面。
  */
 import { Alert, App, Button, Tag } from "antd";
 import Link from "next/link";
@@ -111,7 +111,12 @@ export default function SystemsPage() {
         style={{ marginTop: 16 }}
         type="info"
         showIcon
-        message="系统和密钥写在部署配置里（ATLAS_OPS_SYSTEMS、Secret atlas-ops-keys），这里只看不改：改了要重新部署"
+        message={
+          <>
+            有哪些系统、能力随版本定；各系统的地址在 <Link href="/settings/params">系统参数 › 运营中心</Link> 里改；运营密钥在部署时生成（Secret
+            atlas-ops-keys）
+          </>
+        }
       />
     </>
   );

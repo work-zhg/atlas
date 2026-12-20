@@ -131,7 +131,7 @@
       "kind": "component",
       "technology": "FastAPI Router + ModelRegistry",
       "name": "模型与线路",
-      "description": "/api/v1/models：模型与多账号线路增删改查、预置能力核验与单价配置；按调用主体（管理员、员工、应用）返回对应模型目录与规格。",
+      "description": "/api/v1/models：模型与多账号线路增删改查、能力与参数登记、单价配置；按调用主体（管理员、员工、应用）返回对应模型目录与规格。",
       "at": [
         2.35,
         2.85
@@ -166,7 +166,7 @@
       "name": "共享基础层",
       "tag": "共享包",
       "color": "#b8336a",
-      "description": "共享内核值对象、预置规则 PresetRules、线路健康 RouteHealth、租户级配置版本与 Pub/Sub 失效协议、IP 绑定防重绑定的上游客户端与月分区维护器。",
+      "description": "共享内核值对象、模型参数（通用 key、参数登记、写法）、线路健康 RouteHealth、租户级配置版本与 Pub/Sub 失效协议、IP 绑定防重绑定的上游客户端与月分区维护器。",
       "at": [
         4.95,
         4.3
@@ -378,7 +378,7 @@
     {
       "from": "catalog",
       "to": "shared_pkg",
-      "description": "预置能力核验与递增租户版本",
+      "description": "校验登记的能力与递增租户版本",
       "labelAt": 0.48
     },
     {

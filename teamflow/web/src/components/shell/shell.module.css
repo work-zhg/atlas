@@ -93,15 +93,13 @@
   gap: 8px;
 }
 
+/* 头像本身是 @atlas/shell-ui 的 UserAvatar，这里只是按钮外壳 */
 .me {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  display: inline-grid;
+  padding: 0;
   border: none;
-  background: var(--primary);
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 650;
+  border-radius: 50%;
+  background: none;
   cursor: pointer;
 }
 

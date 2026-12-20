@@ -222,6 +222,12 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
             <Descriptions.Item label="分段">{d.segment_count}</Descriptions.Item>
             <Descriptions.Item label="大小">{((d.data_source_info.size ?? 0) / 1024).toFixed(1)} KB</Descriptions.Item>
             <Descriptions.Item label="上传">{relativeTime(d.created_at)}</Descriptions.Item>
+            {d.citations && (
+              <Descriptions.Item label="被引用">
+                {d.citations.days ? `近 ${d.citations.days} 天 ` : ""}
+                {d.citations.count} 次
+              </Descriptions.Item>
+            )}
           </Descriptions>
         )}
         {/* 分段参数是排查问题时看的：默认收起（产品走查 2026-12-17 #13） */}

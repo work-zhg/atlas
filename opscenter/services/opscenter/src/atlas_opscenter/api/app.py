@@ -4,7 +4,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
+from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
 from atlas_jobs import JobScheduler
+from atlas_opsapi.guard import OpsGuard
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,8 +16,10 @@ from ..access import CatalogSync, ModuleCatalog, PrincipalResolver, UserCenterOp
 from ..db.session import get_sessionmaker
 from ..errors import OpsError
 from ..gateway import OpsClient, SystemRegistry
+from ..params import ops_config, params_engine
 from ..settings import OpsSettings, get_settings
 from ..signup import SignupCounterSweep
+from ..systems import SELF, system_registry
 from ..tenants import OperationSweeper, StepRunner
 from . import audit, me, signup, systems, tenants
 
@@ -25,22 +29,33 @@ __all__ = ["create_app"]
 def create_app(
     *,
     settings: OpsSettings | None = None,
+    registry: SystemRegistry | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     background: bool = True,
 ) -> FastAPI:
-    """transport 可注入（测试里把各系统换成进程内的 ASGI 应用）；background=False 不起后台任务。"""
+    """registry、transport 可注入（测试里登记假系统、换成进程内的 ASGI 应用）；
+    background=False 不起后台任务，系统参数也不跟着库刷新（就用 settings 里现在的值）。"""
     settings = settings or get_settings()
-    registry = SystemRegistry(settings.systems)
+    registry = registry or system_registry(settings)
     client = OpsClient(registry, settings, transport=transport)
     modules = ModuleCatalog(registry)
+    uc = registry.user_center
     uc_open = UserCenterOpen(
-        registry.user_center.base_url, timeout=settings.call_timeout_s, transport=transport
+        lambda: uc.base_url, timeout=settings.call_timeout_s, transport=transport
     )
     jobs = JobScheduler()
+    # 建引擎不连库：第一次读写系统参数才连
+    params = params_engine(settings)
+    config = ops_config(params)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        live: LiveParams | None = None
         if background:
+            # 系统参数：没有的 key 登记一行，「系统参数」页才看得到；之后跟着修改刷新
+            await config.register()
+            live = LiveParams(settings, config)
+            await live.start()
             sessions = get_sessionmaker()
             jobs.register(
                 OperationSweeper(sessions, StepRunner(client), settings.lease_s),
@@ -62,8 +77,11 @@ def create_app(
         finally:
             if background:
                 await jobs.stop()
+            if live is not None:
+                await live.stop()
             await client.aclose()
             await uc_open.aclose()
+            await params.dispose()
 
     app = FastAPI(title="Atlas Ops Center", version="0.1.0", lifespan=lifespan)
     app.state.ops_client = client
@@ -113,4 +131,14 @@ def create_app(
         signup.public,
     ):
         app.include_router(r)
+    # 自己的系统参数：和别的系统一样经「系统代理」来（自己登记成系统 opscenter），验自己那把运营密钥
+    # ★ API 网关对含 /ops/ 段的路径一律 404，外面进不来
+    app.include_router(
+        ConfigRoutes(
+            config,
+            OpsGuard(settings.system_keys.get(SELF)),
+            scope=ConfigScope.SYSTEM,
+            prefix="/ops/v1/configs",
+        ).router
+    )
     return app

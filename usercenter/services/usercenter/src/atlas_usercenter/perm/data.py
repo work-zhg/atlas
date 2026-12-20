@@ -23,6 +23,7 @@ from ..audit import Actor, record
 from ..common import Page
 from ..db.models import App, DataAcl, DataObject, DataType, DataTypeAcl, Dept, User
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..states import AclSource, Status, SubjectType, UserType
 from .effective import dept_chain, expand_subjects, subject_filter
 
 __all__ = ["LEVELS", "DataService", "level_name"]
@@ -64,7 +65,7 @@ class DataService:
         ★ 数字员工一律没有（数字员工设计 §3.1）：「全部智能体 · Owner」交给 Agent 等于让 Agent
           管 Agent。授权时已拒绝，这里再兜一次（例如存量数据）。
         """
-        if user.status == "disabled" or user.is_digital:
+        if user.status == Status.DISABLED or user.is_digital:
             return 0, []
         hits = list(
             await self.session.scalars(
@@ -78,7 +79,7 @@ class DataService:
 
     async def level_of(self, user: User, obj_uuid: UUID) -> tuple[int, list[DataAcl | DataTypeAcl]]:
         """有效级别 = max(这条数据的授权, 它所属编码的授权)。"""
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             return 0, []
         hits: list[DataAcl | DataTypeAcl] = list(
             await self.session.scalars(
@@ -106,7 +107,7 @@ class DataService:
         return (
             await self.session.scalar(
                 select(User.uuid)
-                .where(User.uuid.in_(list(users)), User.status == "active")
+                .where(User.uuid.in_(list(users)), User.status == Status.ACTIVE)
                 .limit(1)
             )
         ) is not None
@@ -141,7 +142,7 @@ class DataService:
         out = []
         for a in hits:
             scope = "data_type" if isinstance(a, DataTypeAcl) else "data"
-            if a.subject_type == "user":
+            if a.subject_type == SubjectType.USER:
                 out.append({"type": "USER", "level": level_name(a.level), "scope": scope})
             else:
                 name = await self.session.scalar(select(Dept.name).where(Dept.uuid == a.dept_uuid))
@@ -291,8 +292,8 @@ class DataService:
                     "data_name": obj.data_name,
                     "my_level": level_name(level),
                     "owners": owners,
-                    "user_grants": sum(1 for a in acl if a.subject_type == "user"),
-                    "dept_grants": sum(1 for a in acl if a.subject_type == "dept"),
+                    "user_grants": sum(1 for a in acl if a.subject_type == SubjectType.USER),
+                    "dept_grants": sum(1 for a in acl if a.subject_type == SubjectType.DEPT),
                     "created_at": obj.created_at.isoformat(),
                 }
             )
@@ -322,7 +323,7 @@ class DataService:
             return []
         return list(
             await self.session.scalars(
-                select(User.name).where(User.uuid.in_(list(owners)), User.status == "active")
+                select(User.name).where(User.uuid.in_(list(owners)), User.status == Status.ACTIVE)
             )
         )
 
@@ -360,7 +361,7 @@ class DataService:
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
         acl_out = []
         for a in acl:
-            if a.subject_type == "user":
+            if a.subject_type == SubjectType.USER:
                 u = users[a.user_uuid]  # type: ignore[index]
                 subject = {
                     "type": "user",
@@ -382,7 +383,7 @@ class DataService:
                     "granted_by": users[a.granted_by].name
                     if a.granted_by and a.granted_by in users
                     else None,
-                    "granted_app": app.name if a.source == "api" else None,
+                    "granted_app": app.name if a.source == AclSource.API else None,
                     "granted_at": a.granted_at.isoformat(),
                 }
             )
@@ -400,7 +401,7 @@ class DataService:
         holders = []
         for uid, rows in holders_map.items():
             u = holder_users[uid]
-            if u.status == "disabled":
+            if u.status == Status.DISABLED:
                 continue
             holders.append(
                 {
@@ -441,7 +442,7 @@ class DataService:
         await self._require_owner(me, obj.uuid)
         lv = _parse_level(level)
         names = await self._subjects(subjects)
-        added, updated = await self._upsert(obj, lv, subjects, include_sub, source="manual")
+        added, updated = await self._upsert(obj, lv, subjects, include_sub, source=AclSource.MANUAL)
         await self._guard_owner(obj.uuid)
         record(
             self.session,
@@ -475,10 +476,14 @@ class DataService:
             if lv != a.level:
                 changes["level"] = [_LABELS[a.level], _LABELS[lv]]
                 a.level = lv
-        if include_sub is not None and a.subject_type == "dept" and include_sub != a.include_sub:
+        if (
+            include_sub is not None
+            and a.subject_type == SubjectType.DEPT
+            and include_sub != a.include_sub
+        ):
             changes["include_sub"] = include_sub
             a.include_sub = include_sub
-        a.source = "manual"
+        a.source = AclSource.MANUAL
         a.granted_by = me.uuid
         await self._guard_owner(obj.uuid)
         if changes:
@@ -601,7 +606,7 @@ class DataService:
             obj.data_name = data_name.strip()[:100]
         added = updated = 0
         for lv, subj, sub in parsed:
-            a, u = await self._upsert(obj, lv, [subj], sub, source="api", app_uuid=app.uuid)
+            a, u = await self._upsert(obj, lv, [subj], sub, source=AclSource.API, app_uuid=app.uuid)
             added, updated = added + a, updated + u
         await self._guard_owner(obj.uuid)
         record(
@@ -643,7 +648,7 @@ class DataService:
         }
         out = []
         for a in rows:
-            if a.subject_type == "user":
+            if a.subject_type == SubjectType.USER:
                 u = users[a.user_uuid]  # type: ignore[index]
                 subject = {
                     "type": "USER",
@@ -696,7 +701,7 @@ class DataService:
         users = {
             u.uuid: u
             for u in await self.session.scalars(
-                select(User).where(User.uuid.in_(list(mapping)), User.status == "active")
+                select(User).where(User.uuid.in_(list(mapping)), User.status == Status.ACTIVE)
             )
         }
         out = []
@@ -788,7 +793,7 @@ class DataService:
         """
         dt = await self._type_of_app(app, data_code)
         lv = _parse_level(min_level or "READ")
-        if user.status == "disabled":
+        if user.status == Status.DISABLED:
             return {"items": [], "total": 0, "type_permission": "NONE"}
         type_level, _ = await self.type_level_of(user, dt.uuid)
         effective_type = type_level if include_type else 0
@@ -877,7 +882,9 @@ class DataService:
         names = await self._subjects(subjects)
         user_ids = [sid for st, sid in subjects if st == "user"]
         if user_ids and await self.session.scalar(
-            select(User.uuid).where(User.uuid.in_(user_ids), User.user_type == "digital").limit(1)
+            select(User.uuid)
+            .where(User.uuid.in_(user_ids), User.user_type == UserType.DIGITAL)
+            .limit(1)
         ):
             raise Invalid("DIGITAL_NOT_ALLOWED", "全部数据授权不能授给数字员工，请按单条数据共享")
         added = updated = 0
@@ -946,7 +953,11 @@ class DataService:
             if lv != a.level:
                 changes["level"] = [_LABELS[a.level], _LABELS[lv]]
                 a.level = lv
-        if include_sub is not None and a.subject_type == "dept" and include_sub != a.include_sub:
+        if (
+            include_sub is not None
+            and a.subject_type == SubjectType.DEPT
+            and include_sub != a.include_sub
+        ):
             changes["include_sub"] = include_sub
             a.include_sub = include_sub
         a.granted_by = me.uuid

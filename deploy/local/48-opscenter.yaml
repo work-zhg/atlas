@@ -2,8 +2,10 @@
 # 经 API 网关写身份头），按模块授权；只经各系统的运营接口（/ops/v1，HMAC 签名）做事。前端是 49-opscenter-web.yaml。
 #
 # ★ 库是宿主 Postgres 上的独立 database atlas_opscenter（服务器部署由 deploy/server/deploy.sh 建）。
-# ★ 系统登记（地址、能力）写在这里的 ATLAS_OPS_SYSTEMS；每个系统一把运营密钥在 Secret atlas-ops-keys
-#   （apply.sh 建）：各系统自己的 ops_api_key 取对应的那一项，运营中心取全部（system_keys）。
+# ★ 有哪些系统、能力在代码里（atlas_opscenter/systems.py）；各系统的地址是运营中心自己的系统参数
+#   （初始值 deploy/local/params/opscenter.json，initContainer 写进库，之后在「系统参数 › 运营中心」改）。
+#   每个系统一把运营密钥在 Secret atlas-ops-keys（apply.sh 建）：各系统自己的 ops_api_key 取对应的那一项，
+#   运营中心取全部（system_keys；opscenter 那项是它自己的系统参数接口用的）。
 # ★ 运营人员：先在用户中心建系统租户（只做一次）——kubectl -n atlas-system exec deploy/atlas-usercenter --
 #   python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 --account … --name … --email …；
 #   运营中心启动后把自己的应用目录同步进用户中心、给系统租户开通（定时补；想马上做：python -m atlas_opscenter
@@ -27,12 +29,22 @@ spec:
       #   关掉也无妨
       enableServiceLinks: false
       initContainers:
+        # 先建 / 升级运营库（含应用配置的表），再写系统参数的初始值
         - name: migrate
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_opscenter", "migrate"]
-          env:
+          env: &opscenter-db
             - {name: ATLAS_OPS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_opscenter"}
+        - name: params
+          image: atlas-app:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "atlas_opscenter", "params", "seed", "/etc/atlas/params.json"]
+          env: *opscenter-db
+          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+      volumes:
+        - name: params
+          configMap: {name: atlas-params-opscenter}
       containers:
         - name: opscenter
           image: atlas-app:dev
@@ -43,21 +55,6 @@ spec:
             - {name: ATLAS_OPS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_opscenter"}
             # 前端与后端同源（都经 API 网关），不需要 CORS
             - {name: ATLAS_OPS_CORS_ORIGINS, value: "[]"}
-            # 系统登记（按顺序：开通、删除时依次调）；module_code 是这个系统在运营中心里那个模块的数据编码。
-            # TeamFlow 排在 Atlas 后面：删租户时它要先向 Atlas 释放流程空间
-            - name: ATLAS_OPS_SYSTEMS
-              value: >-
-                [{"code":"usercenter","name":"用户中心","base_url":"http://atlas-usercenter.atlas-system.svc.cluster.local:8030","capabilities":["user_center","settings"],"module_code":"OpsUserCenter"},
-                {"code":"atlas","name":"Atlas","base_url":"http://atlas-server.atlas-system.svc.cluster.local:8000","capabilities":["lifecycle","capacity","settings","jobs","runtime_env"],"module_code":"OpsAtlas","after":["modelgateway","skill","mcpgateway"]},
-                {"code":"knowledge","name":"知识库","base_url":"http://atlas-knowledge.atlas-system.svc.cluster.local:8050","capabilities":["lifecycle","capacity","settings","jobs"],"module_code":"OpsKnowledge"},
-                {"code":"skill","name":"技能","base_url":"http://atlas-skill.atlas-system.svc.cluster.local:8020","capabilities":["lifecycle","settings","skill_market"],"module_code":"OpsSkill"},
-                {"code":"mcpgateway","name":"MCP 网关","base_url":"http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070","capabilities":["lifecycle","settings","jobs"],"module_code":"OpsMcp"},
-                {"code":"modelgateway","name":"模型平台","base_url":"http://atlas-modelgateway.atlas-system.svc.cluster.local:8090","capabilities":["lifecycle","settings","jobs","model_market"],"module_code":"OpsModel"},
-                {"code":"memory","name":"记忆服务","base_url":"http://atlas-memory.atlas-system.svc.cluster.local:8060","capabilities":["lifecycle","settings","memory_scopes"],"module_code":"OpsMemory"},
-                {"code":"teamflow","name":"AI TeamFlow","base_url":"http://atlas-teamflow.atlas-system.svc.cluster.local:8040","capabilities":["lifecycle","settings","jobs"],"module_code":"OpsTeamFlow"},
-                {"code":"coderepo","name":"代码仓库","base_url":"http://atlas-coderepo.atlas-system.svc.cluster.local:8120","capabilities":["lifecycle","settings"],"module_code":"OpsCodeRepo"},
-                {"code":"report","name":"报表平台","base_url":"http://atlas-report.atlas-system.svc.cluster.local:8130","capabilities":["lifecycle","settings","jobs"],"module_code":"OpsReport"},
-                {"code":"devicegw","name":"设备网关","base_url":"http://atlas-devicegw.atlas-system.svc.cluster.local:8095","capabilities":["settings"],"module_code":"OpsDevice"}]
             - name: ATLAS_OPS_SYSTEM_KEYS
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: system_keys}}
           readinessProbe:

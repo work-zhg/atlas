@@ -18,6 +18,7 @@ from ..app.service import AppService
 from ..db.models import User
 from ..errors import Forbidden, NotFound
 from ..perm.effective import can_access, effective_roles, role_holders, visible_menu_tree
+from ..states import Status
 from .deps import Principal, PrincipalDep, SessionDep, SettingsDep, require
 from .views import app_view, data_type_view, menu_view, op_view, role_view
 
@@ -57,7 +58,7 @@ class IdsBody(BaseModel):
 async def _tenant_view(svc: AppService, a: Any, p: Principal) -> dict[str, Any] | None:
     """本租户视角：是否开通、范围。看不到本租户没开通的应用（返回 None）。"""
     opened = await svc.tenant_app(a.uuid)
-    enabled = a.is_builtin or (opened is not None and opened.status == "active")
+    enabled = a.is_builtin or (opened is not None and opened.status == Status.ACTIVE)
     if not enabled:
         return None
     extra: dict[str, Any] = {
@@ -167,7 +168,7 @@ async def list_roles(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list
                 list(
                     await session.scalars(
                         select(User.uuid).where(
-                            User.uuid.in_(list(holders)), User.status == "active"
+                            User.uuid.in_(list(holders)), User.status == Status.ACTIVE
                         )
                     )
                 )

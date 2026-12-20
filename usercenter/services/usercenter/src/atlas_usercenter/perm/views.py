@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dept, Grant, Position, PositionRole, Role, User
+from ..states import GrantKind, Status
 from .effective import matched_grants
 
 __all__ = ["positions_of", "roles_and_positions"]
@@ -15,7 +16,9 @@ __all__ = ["positions_of", "roles_and_positions"]
 
 async def positions_of(session: AsyncSession, user: User) -> list[str]:
     """用户的岗位 = 其命中的全部岗位授权（可多个，可经部门获得）。"""
-    ids = {g.position_uuid for g in await matched_grants(session, user) if g.kind == "position"}
+    ids = {
+        g.position_uuid for g in await matched_grants(session, user) if g.kind == GrantKind.POSITION
+    }
     if not ids:
         return []
     return list(
@@ -47,8 +50,8 @@ async def roles_and_positions(
             select(Grant).where(or_(cond, Grant.dept_uuid.in_(related)) if related else cond)
         )
     )
-    pos_ids = {g.position_uuid for g in grants if g.kind == "position" and g.position_uuid}
-    role_ids = {g.role_uuid for g in grants if g.kind == "role" and g.role_uuid}
+    pos_ids = {g.position_uuid for g in grants if g.kind == GrantKind.POSITION and g.position_uuid}
+    role_ids = {g.role_uuid for g in grants if g.kind == GrantKind.ROLE and g.role_uuid}
     pos_roles: dict[UUID, list[UUID]] = {}
     positions: dict[UUID, Position] = {}
     if pos_ids:
@@ -81,11 +84,11 @@ async def roles_and_positions(
             or (g.include_sub and g.dept_uuid in anc)
         ]
         names: dict[UUID, str] = {}
-        if u.status != "disabled":  # 同 effective_roles：已停用的没有有效角色
+        if u.status != Status.DISABLED:  # 同 effective_roles：已停用的没有有效角色
             for g in hit:
-                if g.kind == "role" and g.role_uuid is not None:
+                if g.kind == GrantKind.ROLE and g.role_uuid is not None:
                     rids = [g.role_uuid]
-                elif g.kind == "position" and g.position_uuid is not None:
+                elif g.kind == GrantKind.POSITION and g.position_uuid is not None:
                     rids = pos_roles.get(g.position_uuid, [])
                 else:
                     continue
@@ -94,7 +97,9 @@ async def roles_and_positions(
                     if role is not None and role.is_builtin:
                         names.setdefault(rid, role.name)
         held = {
-            g.position_uuid for g in hit if g.kind == "position" and g.position_uuid in positions
+            g.position_uuid
+            for g in hit
+            if g.kind == GrantKind.POSITION and g.position_uuid in positions
         }
         ordered = sorted((positions[pid] for pid in held), key=lambda p: p.sort)
         out[u.uuid] = (list(names.values()), [p.name for p in ordered])

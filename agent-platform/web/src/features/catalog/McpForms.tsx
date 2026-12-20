@@ -1,219 +1,36 @@
 "use client";
 
 /**
- * MCP 服务的表单零件：连接、上游凭据、gRPC 描述文件、发现结果的挑选。登记和修改共用。
- * 都是受控组件：值的形状就是网关接口要的（connection、CredentialIn），校验以网关为准。
+ * MCP 服务的表单零件。连接、上游凭据、传身份、REST 接口映射在共享包 @atlas/mcp-forms-ui 里
+ * （运营中心「新企业的 MCP 服务」也用），这里转出去；只有 Atlas 用的（发现结果的挑选、详情里的连接信息）
+ * 写在这里。
  */
-import { Alert, Checkbox, Input, Radio, Select, Table, Tag, Upload } from "antd";
+import { EffectTag, STREAM_LABEL, TLS_LABEL, type GwKind, str } from "@atlas/mcp-forms-ui";
+import { Alert, Table, Tag } from "antd";
 
-import {
-  GW_CREDENTIAL_LABEL,
-  GW_CREDENTIAL_TYPES,
-  GW_EFFECT,
-  GW_KIND,
-  type GwCredential,
-  type GwCredentialIn,
-  type GwDiscovered,
-  type GwDiscoveredTool,
-  type GwEffect,
-  type GwKind,
-  type GwVisibility,
-} from "@/api/mcp-gateway";
+import type { GwDiscovered, GwDiscoveredTool } from "@/api/mcp-gateway";
 import styles from "./catalog.module.css";
 
-export const STREAM_LABEL: Record<string, string> = {
-  unary: "一元",
-  server: "服务端流",
-  client: "客户端流",
-  bidi: "双向流",
-};
-
-const TLS_LABEL: Record<string, string> = { plaintext: "明文（集群内）", tls: "TLS", mtls: "mTLS" };
+export {
+  type Connection,
+  ConnectionFields,
+  CredentialFields,
+  DescriptorUpload,
+  EffectTag,
+  FormField,
+  IdentityCheckbox,
+  KindTag,
+  STREAM_LABEL,
+  VisibilityTag,
+  connectionBody,
+  connectionOf,
+  credentialBody,
+  credentialLabel,
+  credentialOf,
+  emptyConnection,
+} from "@atlas/mcp-forms-ui";
 
 export const fmtTime = (at: string | null | undefined) => (at ? at.slice(0, 16).replace("T", " ") : "—");
-
-export function KindTag({ kind }: { kind: GwKind }) {
-  return <Tag color={kind === "mcp" ? "purple" : kind === "rest" ? "geekblue" : "cyan"}>{GW_KIND[kind].label}</Tag>;
-}
-
-export function VisibilityTag({ visibility }: { visibility: GwVisibility }) {
-  return visibility === "public" ? <Tag color="blue">公开</Tag> : <Tag>私有</Tag>;
-}
-
-export function EffectTag({ effect }: { effect: GwEffect }) {
-  const e = GW_EFFECT[effect];
-  return <Tag color={e.color}>{e.label}</Tag>;
-}
-
-function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div style={{ marginBottom: 12 }}>
-      <div style={{ fontSize: 13, marginBottom: 4 }}>{label}</div>
-      {children}
-      {hint && (
-        <div className={styles.muted} style={{ fontSize: 12, marginTop: 4 }}>
-          {hint}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export { Field as FormField };
-
-// ═══════════════════════════════════════════════ 连接
-
-/** REST 的接口定义来源只在表单里用：manual = 不填 spec_url */
-export type Connection = Record<string, unknown> & { source?: "openapi" | "manual" };
-
-export function emptyConnection(kind: GwKind): Connection {
-  if (kind === "mcp") return { url: "", transport: "streamable" };
-  if (kind === "rest") return { base_url: "", spec_url: "", source: "openapi" };
-  return { address: "", tls: "plaintext", discovery: "reflection" };
-}
-
-/** 存库的连接 → 表单值 */
-export function connectionOf(kind: GwKind, saved: Record<string, unknown>): Connection {
-  if (kind === "rest") return { ...saved, source: saved.spec_url ? "openapi" : "manual" };
-  return { ...saved };
-}
-
-/** 表单值 → 接口要的连接 */
-export function connectionBody(kind: GwKind, c: Connection): Record<string, unknown> {
-  const { source, ...rest } = c;
-  if (kind === "rest" && source === "manual") return { ...rest, spec_url: "" };
-  return rest;
-}
-
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-
-export function ConnectionFields({
-  kind,
-  value,
-  onChange,
-  descriptor,
-}: {
-  kind: GwKind;
-  value: Connection;
-  onChange: (next: Connection) => void;
-  /** gRPC 上传描述文件（登记、重新发现时才有） */
-  descriptor?: { value: string | null; onChange: (b64: string | null) => void };
-}) {
-  const set = (patch: Connection) => onChange({ ...value, ...patch });
-  if (kind === "mcp") {
-    return (
-      <>
-        <Field label="地址" hint="只接远程 MCP Server；stdio 的 MCP Server 先单独部署成 HTTP 服务（放在 K8s Pod 里）再登记">
-          <div style={{ display: "flex", gap: 8 }}>
-            <Input
-              value={str(value.url)}
-              onChange={(e) => set({ url: e.target.value.trim() })}
-              placeholder="http://xxx-mcp.ns:8000/mcp"
-            />
-            <Select
-              style={{ width: 200 }}
-              value={str(value.transport) || "streamable"}
-              onChange={(v) => set({ transport: v })}
-              options={[
-                { value: "streamable", label: "Streamable HTTP" },
-                { value: "sse", label: "SSE（旧版协议）" },
-              ]}
-            />
-          </div>
-        </Field>
-      </>
-    );
-  }
-  if (kind === "rest") {
-    const source = value.source ?? "openapi";
-    return (
-      <>
-        <Field label="Base URL">
-          <Input
-            value={str(value.base_url)}
-            onChange={(e) => set({ base_url: e.target.value.trim() })}
-            placeholder="http://xxx-api.ns:8080/api"
-          />
-        </Field>
-        <Field
-          label="接口定义"
-          hint={source === "openapi" ? "支持 OpenAPI 3.x、Swagger 2.0（JSON 或 YAML）；一个操作转成一个工具" : "登记后在「工具」里逐个添加接口"}
-        >
-          <Radio.Group value={source} onChange={(e) => set({ source: e.target.value })}>
-            <Radio value="openapi">导入 OpenAPI</Radio>
-            <Radio value="manual">手工添加</Radio>
-          </Radio.Group>
-          {source === "openapi" && (
-            <Input
-              style={{ marginTop: 6 }}
-              value={str(value.spec_url)}
-              onChange={(e) => set({ spec_url: e.target.value.trim() })}
-              placeholder="http://xxx-api.ns:8080/openapi.json"
-            />
-          )}
-        </Field>
-      </>
-    );
-  }
-  const discovery = str(value.discovery) || "reflection";
-  return (
-    <>
-      <Field label="地址">
-        <div style={{ display: "flex", gap: 8 }}>
-          <Input
-            value={str(value.address)}
-            onChange={(e) => set({ address: e.target.value.trim() })}
-            placeholder="xxx-svc.ns:9090"
-          />
-          <Select
-            style={{ width: 200 }}
-            value={str(value.tls) || "plaintext"}
-            onChange={(v) => set({ tls: v })}
-            options={Object.entries(TLS_LABEL).map(([v, label]) => ({ value: v, label }))}
-          />
-        </div>
-      </Field>
-      <Field label="方法发现">
-        <Radio.Group value={discovery} onChange={(e) => set({ discovery: e.target.value })}>
-          <Radio value="reflection">服务端反射</Radio>
-          <Radio value="descriptor">上传描述文件</Radio>
-        </Radio.Group>
-      </Field>
-      {discovery === "descriptor" && descriptor && <DescriptorUpload {...descriptor} />}
-    </>
-  );
-}
-
-/** gRPC 描述文件：FileDescriptorSet（protoc --include_imports --descriptor_set_out=x.pb） */
-export function DescriptorUpload({ value, onChange }: { value: string | null; onChange: (b64: string | null) => void }) {
-  return (
-    <Field
-      label="描述文件"
-      hint={
-        <>
-          只接受 FileDescriptorSet：<code>protoc --include_imports --descriptor_set_out=api.pb *.proto</code>
-          （不支持直接上传 .proto 文本）
-        </>
-      }
-    >
-      <Upload
-        accept=".pb,.desc,.protoset,.bin"
-        maxCount={1}
-        beforeUpload={(file) => {
-          void file.arrayBuffer().then((buf) => {
-            let bin = "";
-            for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b);
-            onChange(btoa(bin));
-          });
-          return false;
-        }}
-        onRemove={() => onChange(null)}
-      >
-        <a>{value ? "换一个文件" : "选择文件"}</a>
-      </Upload>
-    </Field>
-  );
-}
 
 export function connectionRows(kind: GwKind, c: Record<string, unknown>): [string, React.ReactNode][] {
   if (kind === "mcp")
@@ -236,118 +53,6 @@ export function connectionRows(kind: GwKind, c: Record<string, unknown>): [strin
     ["服务", services.length ? <code key="sv">{services.join("、")}</code> : "—"],
     ["流式", "支持一元和服务端流（消息合并成数组返回）；不支持客户端流、双向流"],
   ];
-}
-
-// ═══════════════════════════════════════════════ 上游凭据
-
-export function credentialOf(saved: GwCredential | undefined): GwCredentialIn {
-  const { hint: _hint, ...rest } = saved ?? { type: "none" };
-  return { ...rest, secret: "" };
-}
-
-export function credentialLabel(c: GwCredential): string {
-  const label = GW_CREDENTIAL_LABEL[c.type] ?? c.type;
-  if (c.type === "none") return label;
-  const where = c.type === "apikey" ? `（${c.where === "query" ? "查询参数" : "请求头"} ${c.key ?? ""}）` : "";
-  const named = c.type === "header" || c.type === "metadata" ? `（${c.key ?? ""}）` : "";
-  return `${label}${where}${named}${c.hint ? ` · ${c.hint}` : ""}`;
-}
-
-export function CredentialFields({
-  kind,
-  value,
-  onChange,
-  saved,
-}: {
-  kind: GwKind;
-  value: GwCredentialIn;
-  onChange: (next: GwCredentialIn) => void;
-  /** 修改时：原来的凭据（类型没变、值留空 = 沿用） */
-  saved?: GwCredential;
-}) {
-  const set = (patch: Partial<GwCredentialIn>) => onChange({ ...value, ...patch });
-  const keeps = saved && saved.type === value.type && saved.hint;
-  const secretPh = keeps ? `已保存（${saved.hint}），留空不修改` : "";
-  const text = (k: keyof GwCredentialIn, label: string, placeholder = "") => (
-    <Field label={label}>
-      <Input value={(value[k] as string | null | undefined) ?? ""} onChange={(e) => set({ [k]: e.target.value })} placeholder={placeholder} />
-    </Field>
-  );
-  const secret = (label: string, multiline = false) => (
-    <Field label={label}>
-      {multiline ? (
-        <Input.TextArea rows={3} value={value.secret ?? ""} onChange={(e) => set({ secret: e.target.value })} placeholder={secretPh} />
-      ) : (
-        <Input.Password value={value.secret ?? ""} onChange={(e) => set({ secret: e.target.value })} placeholder={secretPh} autoComplete="new-password" />
-      )}
-    </Field>
-  );
-  const grid = (children: React.ReactNode) => <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>{children}</div>;
-
-  return (
-    <>
-      <Field label="服务的认证信息" hint="保存后不再显示；调用的人和智能体拿不到它">
-        <Select
-          style={{ width: 280 }}
-          value={value.type}
-          onChange={(type) => onChange(saved && saved.type === type ? credentialOf(saved) : { type, secret: "" })}
-          options={GW_CREDENTIAL_TYPES[kind].map((t) => ({ value: t, label: GW_CREDENTIAL_LABEL[t] ?? t }))}
-        />
-      </Field>
-      {value.type === "apikey" &&
-        grid(
-          <>
-            <Field label="位置">
-              <Select
-                value={value.where || "header"}
-                onChange={(where) => set({ where })}
-                options={[
-                  { value: "header", label: "请求头" },
-                  { value: "query", label: "查询参数" },
-                ]}
-              />
-            </Field>
-            {text("key", "名称", "X-Api-Key")}
-          </>,
-        )}
-      {value.type === "apikey" && secret("值")}
-      {value.type === "bearer" && secret("Token")}
-      {value.type === "header" && grid(<>{text("key", "请求头名称", "X-Token")}{secret("值")}</>)}
-      {value.type === "basic" && grid(<>{text("user", "用户名")}{secret("密码")}</>)}
-      {value.type === "oauth2" && (
-        <>
-          {text("token_url", "Token 地址", "https://idp.example.com/oauth2/token")}
-          {grid(<>{text("user", "client_id")}{secret("client_secret")}</>)}
-          {text("scope", "scope（可选）")}
-          <div className={styles.muted} style={{ fontSize: 12, marginTop: -6, marginBottom: 12 }}>
-            自动换取 Token，过期前复用
-          </div>
-        </>
-      )}
-      {value.type === "metadata" && grid(<>{text("key", "键", "authorization")}{secret("值")}</>)}
-      {value.type === "mtls" && (
-        <>
-          <Field label="客户端证书（PEM）">
-            <Input.TextArea rows={3} value={value.cert ?? ""} onChange={(e) => set({ cert: e.target.value })} />
-          </Field>
-          {secret("私钥（PEM）", true)}
-        </>
-      )}
-    </>
-  );
-}
-
-/** 凭据表单 → 接口：apikey 的位置缺省是请求头 */
-export function credentialBody(c: GwCredentialIn): GwCredentialIn {
-  return c.type === "apikey" && !c.where ? { ...c, where: "header" } : c;
-}
-
-export function IdentityCheckbox({ kind, value, onChange }: { kind: GwKind; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <Checkbox checked={value} onChange={(e) => onChange(e.target.checked)}>
-      把调用者身份传给服务（{kind === "grpc" ? "metadata x-auth-uid、x-uid" : "请求头 X-Auth-Uid、X-Uid"} 等）
-    </Checkbox>
-  );
 }
 
 // ═══════════════════════════════════════════════ 发现结果

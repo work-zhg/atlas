@@ -36,6 +36,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from ..ids import uuid7
+from ..states import CatalogSource, MenuType, Status, TenantStatus, UserType, check_in
 from .types import JSONType, UTCDateTime, UUIDType, utcnow
 
 NAMING_CONVENTION = {
@@ -86,7 +87,7 @@ class Tenant(Keys, Audited, Base):
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     #: active | suspended（运营中心停用）| closed（旧数据；关闭租户现在直接删除）
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=TenantStatus.ACTIVE, nullable=False)
     #: 建租户时的首个管理员：他登录之前，运营中心可以补发临时密码；之后再也拿不到租户账号
     admin_uuid: Mapped[UUID | None] = mapped_column(UUIDType)
     #: 人员配额（未停用的人；数字员工不计）。空 = 不限
@@ -98,9 +99,7 @@ class Tenant(Keys, Audited, Base):
         Boolean, default=False, server_default="false", nullable=False
     )
 
-    __table_args__ = (
-        CheckConstraint("status IN ('active','suspended','closed')", name="status_enum"),
-    )
+    __table_args__ = (CheckConstraint(check_in("status", TenantStatus), name="status_enum"),)
 
 
 class TenantOwned:
@@ -171,10 +170,10 @@ class User(Keys, Audited, TenantOwned, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     #: 人必填；数字员工必须为空
     dept_uuid: Mapped[UUID | None] = mapped_column(UUIDType, index=True)
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=Status.ACTIVE, nullable=False)
     #: human | digital
     user_type: Mapped[str] = mapped_column(
-        String(8), default="human", server_default="human", nullable=False
+        String(8), default=UserType.HUMAN, server_default=UserType.HUMAN.value, nullable=False
     )
     #: 数字员工的负责人（必须是人）。出了问题找谁；不把数字员工挂到负责人的部门
     owner_uuid: Mapped[UUID | None] = mapped_column(UUIDType)
@@ -191,8 +190,8 @@ class User(Keys, Audited, TenantOwned, Base):
     last_login_ip: Mapped[str | None] = mapped_column(String(45))
 
     __table_args__ = (
-        CheckConstraint("status IN ('active','disabled')", name="status_enum"),
-        CheckConstraint("user_type IN ('human','digital')", name="user_type_enum"),
+        CheckConstraint(check_in("status", Status), name="status_enum"),
+        CheckConstraint(check_in("user_type", UserType), name="user_type_enum"),
         CheckConstraint("(user_type = 'digital') = (dept_uuid IS NULL)", name="digital_no_dept"),
         CheckConstraint(
             "(user_type = 'digital') = (owner_uuid IS NOT NULL AND source_app_uuid IS NOT NULL)",
@@ -224,7 +223,7 @@ class User(Keys, Audited, TenantOwned, Base):
 
     @property
     def is_digital(self) -> bool:
-        return self.user_type == "digital"
+        return self.user_type == UserType.DIGITAL
 
 
 class Credential(Keys, Base):
@@ -291,7 +290,7 @@ class App(Keys, Audited, Base):
     secret_hash: Mapped[str | None] = mapped_column(String(64))
     secret_tail: Mapped[str | None] = mapped_column(String(4))
     secret_rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=Status.ACTIVE, nullable=False)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     #: 仅系统租户：只能开给系统租户；别的租户的人取授权快照一律不可访问（运营中心）
     system_only: Mapped[bool] = mapped_column(
@@ -317,7 +316,7 @@ class App(Keys, Audited, Base):
     #: 接入 4）：保存前请 KMS 加密，签名前解密，这里不放明文
     webhook_secret_kms: Mapped[str | None] = mapped_column(Text)
 
-    __table_args__ = (CheckConstraint("status IN ('active','disabled')", name="status_enum"),)
+    __table_args__ = (CheckConstraint(check_in("status", Status), name="status_enum"),)
 
 
 class TenantApp(Keys, TenantOwned, Base):
@@ -331,14 +330,14 @@ class TenantApp(Keys, TenantOwned, Base):
     app_uuid: Mapped[UUID] = mapped_column(
         ForeignKey("uc_app.uuid", ondelete="CASCADE"), nullable=False
     )
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=Status.ACTIVE, nullable=False)
     #: 全员可访问；否则看 uc_app_scope_dept。★ 默认 False：开通后先配范围，避免对全员开放
     scope_all: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     enabled_by: Mapped[UUID | None] = mapped_column(UUIDType)
     enabled_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
     __table_args__ = (
-        CheckConstraint("status IN ('active','disabled')", name="status_enum"),
+        CheckConstraint(check_in("status", Status), name="status_enum"),
         UniqueConstraint("tenant_uuid", "app_uuid", name="uq_uc_tenant_app"),
     )
 
@@ -390,7 +389,7 @@ class Operation(Keys, Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    source: Mapped[str] = mapped_column(String(16), default="manual", nullable=False)
+    source: Mapped[str] = mapped_column(String(16), default=CatalogSource.MANUAL, nullable=False)
 
     __table_args__ = (UniqueConstraint("app_uuid", "code", name="uq_uc_operation_code"),)
 
@@ -407,11 +406,11 @@ class Menu(Keys, Base):
     path: Mapped[str | None] = mapped_column(String(200))
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    source: Mapped[str] = mapped_column(String(16), default="manual", nullable=False)
+    source: Mapped[str] = mapped_column(String(16), default=CatalogSource.MANUAL, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("app_uuid", "code", name="uq_uc_menu_code"),
-        CheckConstraint("type IN ('dir','menu')", name="type_enum"),
+        CheckConstraint(check_in("type", MenuType), name="type_enum"),
         CheckConstraint("(type = 'menu') = (path IS NOT NULL)", name="path_iff_menu"),
         CheckConstraint("type = 'menu' OR NOT is_public", name="public_only_menu"),
         Index(

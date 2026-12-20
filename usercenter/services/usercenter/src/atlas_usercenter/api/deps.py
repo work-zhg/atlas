@@ -24,6 +24,7 @@ from ..db.tenancy import platform_scope, set_tenant
 from ..errors import Forbidden, NotFound, UCError, Unauthorized
 from ..perm.effective import authz_snapshot
 from ..settings import UCSettings, get_settings
+from ..states import Status
 
 __all__ = [
     "ACCESS_COOKIE",
@@ -141,7 +142,7 @@ async def current_principal(
     # 解析身份时还不知道租户：在平台范围内查到用户，随即切到他的租户
     with platform_scope(session):
         user = await session.scalar(select(User).where(User.uuid == ident.user_uuid))
-        if user is None or user.status == "disabled":
+        if user is None or user.status == Status.DISABLED:
             raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
         if ident.tenant_uuid is not None and ident.tenant_uuid != user.tenant_uuid:
             raise Unauthorized("NOT_LOGGED_IN", "请先登录")
@@ -232,7 +233,7 @@ async def _resolve_open_app(request: Request, session: AsyncSession, *, blocked_
         raise Unauthorized("MISSING_CALLER_APP", "缺少调用方应用（X-Caller-App）")
     with platform_scope(session):
         app = (await session.execute(select(App).where(App.code == code))).scalar_one_or_none()
-        if app is None or app.status != "active":
+        if app is None or app.status != Status.ACTIVE:
             raise Forbidden("APP_NOT_ALLOWED", f"应用 {code} 不存在或已停用")
         tenant = await _open_tenant(request, session)
         if not tenant_usable(tenant):

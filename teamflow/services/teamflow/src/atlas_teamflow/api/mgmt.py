@@ -173,7 +173,11 @@ async def team_agents(
 ) -> list[dict[str, Any]]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     stats = await svc.process.agent_stats(team_id)
-    return [agent_out(a, stats.get(a.atlas_agent_id)) for a in await svc.teams.agents(team_id)]
+    on_form = await svc.projects.agents_on_form_templates(team_id)
+    return [
+        {**agent_out(a, stats.get(a.atlas_agent_id)), "on_form_templates": a.uuid in on_form}
+        for a in await svc.teams.agents(team_id)
+    ]
 
 
 @router.get("/teams/{team_id}/agents/candidates")

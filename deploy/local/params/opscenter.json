@@ -1,0 +1,13 @@
+{
+  "systems.usercenter.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8030",
+  "systems.atlas.base_url": "http://atlas-server.atlas-system.svc.cluster.local:8000",
+  "systems.knowledge.base_url": "http://atlas-knowledge.atlas-system.svc.cluster.local:8050",
+  "systems.skill.base_url": "http://atlas-skill.atlas-system.svc.cluster.local:8020",
+  "systems.mcpgateway.base_url": "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070",
+  "systems.modelgateway.base_url": "http://atlas-modelgateway.atlas-system.svc.cluster.local:8090",
+  "systems.memory.base_url": "http://atlas-memory.atlas-system.svc.cluster.local:8060",
+  "systems.teamflow.base_url": "http://atlas-teamflow.atlas-system.svc.cluster.local:8040",
+  "systems.coderepo.base_url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8120",
+  "systems.report.base_url": "http://atlas-report.atlas-system.svc.cluster.local:8130",
+  "systems.devicegw.base_url": "http://atlas-devicegw.atlas-system.svc.cluster.local:8095"
+}

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import App, Menu, Operation, Role, RoleMenu, RoleOperation
 from .db.tenancy import platform_scope
+from .states import CatalogSource, MenuType
 
 __all__ = [
     "SUPER_ROLE_CODE",
@@ -124,7 +125,7 @@ async def _sync(session: AsyncSession) -> None:
                     code=code,
                     name=name,
                     sort=sort,
-                    source="builtin",
+                    source=CatalogSource.BUILTIN,
                 )
             )
         else:
@@ -141,14 +142,14 @@ async def _sync(session: AsyncSession) -> None:
             session.add(
                 Menu(
                     app_uuid=app.uuid,
-                    type="menu",
+                    type=MenuType.MENU,
                     code=code,
                     name=name,
                     icon=icon,
                     path=path,
                     is_public=public,
                     sort=sort,
-                    source="builtin",
+                    source=CatalogSource.BUILTIN,
                 )
             )
         else:
@@ -159,7 +160,7 @@ async def _sync(session: AsyncSession) -> None:
                 public,
                 sort,
             )
-            menu.source = "builtin"
+            menu.source = CatalogSource.BUILTIN
     for stale in menus.values():
         await session.delete(stale)
     await session.flush()

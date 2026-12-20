@@ -29,6 +29,7 @@ from ..org.service import OrgService
 from ..perm.data import DataService
 from ..perm.effective import authz_snapshot, can_access
 from ..perm.service import GrantService  # noqa: F401  (保持模块加载顺序，避免循环导入)
+from ..states import Status, UserType
 from ..user.digital import DigitalEmployeeService, digital_view
 from .deps import (
     OpenActorDep,
@@ -166,7 +167,7 @@ async def tenants(app: OpenAppDep, session: SessionDep) -> list[dict[str, Any]]:
             await session.execute(
                 select(Tenant)
                 .join(TenantApp, TenantApp.tenant_uuid == Tenant.uuid)
-                .where(TenantApp.app_uuid == app.uuid, TenantApp.status == "active")
+                .where(TenantApp.app_uuid == app.uuid, TenantApp.status == Status.ACTIVE)
                 .order_by(Tenant.id)
             )
         ).scalars()
@@ -224,7 +225,7 @@ async def list_users(
     stmt = (
         select(User)
         .outerjoin(Dept, Dept.uuid == User.dept_uuid)
-        .where(User.status == "active", User.user_type.in_(wanted))
+        .where(User.status == Status.ACTIVE, User.user_type.in_(wanted))
     )
     opened = await AppService(session, Actor.system()).tenant_app(app.uuid)
     if opened is None or not opened.scope_all:
@@ -236,7 +237,7 @@ async def list_users(
             )
         )
         in_scope = [Dept.path.like(d.path + "%") for d in scope]
-        stmt = stmt.where(or_(User.user_type == "digital", *in_scope))
+        stmt = stmt.where(or_(User.user_type == UserType.DIGITAL, *in_scope))
     if dept_id:
         d = await OrgService(session, Actor.system()).get(dept_id)
         stmt = (

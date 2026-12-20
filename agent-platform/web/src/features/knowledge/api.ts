@@ -91,6 +91,8 @@ export interface KbDocument {
   process_rule?: { mode: string; rules: ProcessRules } | null;
   /** 解析报告：解析质量有问题（扫描页、乱码、没识别出标题）时 warnings 非空。只提示，不卡检索 */
   parse_report?: ParseReport | null;
+  /** 被引用次数（只有详情接口带）：它的分段进了检索结果的次数，召回测试不算；days = 最近几天（null = 一直） */
+  citations?: { count: number; days: number | null };
 }
 
 export interface ParseReport {
@@ -316,6 +318,21 @@ export function useDocuments(id: string, params: { page: number; keyword?: strin
       q.state.data?.data.some((d) => ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status))
         ? 2000
         : false,
+  });
+}
+
+/** 跨库按文件名找到的文档：带上它在哪个库 */
+export interface FoundDocument extends KbDocument {
+  dataset_id: string;
+  dataset_name: string;
+}
+
+/** 在我能读的全部库里按文件名找文档（最新上传的在前，最多 20 份） */
+export function useDocumentSearch(keyword: string) {
+  return useQuery({
+    queryKey: ["kb", "document-search", keyword] as const,
+    queryFn: () => knowledgeHttp.get<Page<FoundDocument>>("/v1/documents", { keyword, limit: 20 }),
+    enabled: keyword.length > 0,
   });
 }
 

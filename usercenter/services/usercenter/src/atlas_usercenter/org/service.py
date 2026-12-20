@@ -18,6 +18,7 @@ from ..common import UNSET, Page, advisory_lock, require_text
 from ..db.models import App, AppScopeDept, DataAcl, Dept, Grant, User
 from ..errors import Conflict, Invalid, NotFound
 from ..ids import uuid7
+from ..states import Status
 
 __all__ = ["MAX_DEPTH", "OrgService"]
 
@@ -178,7 +179,7 @@ class OrgService:
             if leader_uuid is None or leader_uuid == user.uuid:
                 continue
             leader = await self._user(leader_uuid)
-            if leader is None or leader.status == "disabled":
+            if leader is None or leader.status == Status.DISABLED:
                 continue
             return leader, "own_dept" if i == 0 else "ancestor"
         return None, None
@@ -189,7 +190,7 @@ class OrgService:
         leader = await self._user(leader_uuid)
         if leader is None:
             raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
-        if leader.status == "disabled":
+        if leader.status == Status.DISABLED:
             raise Invalid("LEADER_DISABLED", "不能把已停用的用户设为负责人")
         if leader.is_digital:
             raise Invalid("DIGITAL_NOT_ALLOWED", "数字员工不能做部门负责人")

@@ -33,7 +33,7 @@
   "description": "目标模型：模型与线路功能组件（内聚统一的 /api/v1/models 路由与 ModelRegistry），消除管理端与内部应用的重复模型目录接口；领域总览见 code-domains.html。",
   "component": "模型与线路",
   "package": "atlas_modelgateway.registry",
-  "overview": "模型与线路组件管理租户对外暴露的模型、能力承诺、统一单价与多账号优先级/权重线路，并通过单一的 /api/v1/models* 功能接口对外服务。\n\n模型目录查询 GET /api/v1/models 不再按调用方拆成两套接口，而是根据入站调用主体返回对应投影：模型管理员看到全部模型、线路与冷却状态；普通员工看到自己可选的公有及已获授权私有模型；受信任内部应用（携带 X-Caller-App）看到本租户全部已启用可调用的模型与能力规格。保存线路时调用 PresetRules 强制校验每条线路都能兑现模型承诺的能力，确保故障切换时能力不缩水。",
+  "overview": "模型与线路组件管理租户对外暴露的模型、能力承诺、统一单价与多账号优先级/权重线路，并通过单一的 /api/v1/models* 功能接口对外服务。\n\n模型目录查询 GET /api/v1/models 不再按调用方拆成两套接口，而是根据入站调用主体返回对应投影：模型管理员看到全部模型、线路与冷却状态；普通员工看到自己可选的公有及已获授权私有模型；受信任内部应用（携带 X-Caller-App）看到本租户全部已启用可调用的模型与能力规格。保存时校验登记的能力：至少一个接口、参数登记合法、定制参数只用于这个模型线路上的账号。每条线路选一种参数写法（不选按账号供应商的默认写法）；线路做不做得到登记的能力由管理员负责。",
   "elements": [
     {
       "id": "callers",
@@ -83,7 +83,7 @@
         1.75,
         1.9
       ],
-      "responsibility": "模型与线路应用服务：创建、修改、启停、替换线路与删除模型；按首条线路预置规则带出默认能力并核验所有线路兼容性；变更可见性、启停或删除时通知授权与 KeyService 重算有效模型。",
+      "responsibility": "模型与线路应用服务：创建、修改、启停、替换线路与删除模型；校验登记的能力和参数，线路没选写法的按账号供应商的默认写法；变更可见性、启停或删除时通知授权与 KeyService 重算有效模型。",
       "methods": [
         [
           "+",
@@ -178,13 +178,13 @@
     {
       "id": "preset",
       "kind": "class",
-      "name": "PresetRules · ModelCaps · Price",
+      "name": "ModelCaps · ParamSpec · Price",
       "external": true,
-      "source": "共享基础层（shared.presets · kernel）",
+      "source": "共享基础层（shared.kernel · params）",
       "methods": [
         [
           "+",
-          "caps_for(provider, upstream_model)"
+          "spec_problems(specs) -> list[str]"
         ]
       ],
       "at": [
@@ -327,7 +327,7 @@
       "name": "模型与多账号线路编排",
       "entry": "POST|PUT|DELETE /api/v1/models -> ModelRegistry",
       "callers": "模型管理员、运维命令行",
-      "description": "校验预置能力承诺与单价，同步用户中心数据对象，变更后重算关联 Key 并递增本租户配置版本"
+      "description": "校验登记的能力、参数与单价，同步用户中心数据对象，变更后重算关联 Key 并递增本租户配置版本"
     }
   ],
   "decisions": [
@@ -336,8 +336,8 @@
       "reason": "管理员、员工、Agent 平台要查的都是「本租户有哪些模型」，只是可见范围和附带管理字段不同；本来管理员和普通员工就已经共用该路由，把应用身份一并纳入即可消除重复接口。"
     },
     {
-      "decision": "添加线路时强制校验模型承诺的能力",
-      "reason": "加线路时用同一份 PresetRules 拦住能力不足的上游，保证故障切到备用线路时不会突然看不见图片或不会调工具。"
+      "decision": "能力和参数由管理员登记，不按模型名推断",
+      "reason": "换模型、接新模型不用发版；按名字推断会认错（名字里带 embed 的对话模型被认成向量模型）。没登记的能力一律按不支持，网关在选路前就拒绝做不到的请求。"
     },
     {
       "decision": "单价挂在模型上，支持可选独立缓存写入价",
