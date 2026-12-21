@@ -49,7 +49,6 @@ def _signup(code: str, password: str, **extra: object) -> dict[str, object]:
         "name": "星河科技",
         "max_users": 5,
         "apps": ["atlas"],
-        "apps_for_everyone": True,
         "admin": {"account": "zhangsan", "name": "张三", "password": password},
         **extra,
     }

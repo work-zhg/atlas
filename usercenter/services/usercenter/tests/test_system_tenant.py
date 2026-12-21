@@ -99,9 +99,7 @@ async def test_system_only_app_only_for_system_tenant() -> None:
     r = await ops.put(f"/ops/v1/tenants/{acme_id}/apps/{app['id']}", {"enabled": True})
     assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_ONLY_APP")
     sys_id = await ops.tenant_id("platform")
-    r = await ops.put(
-        f"/ops/v1/tenants/{sys_id}/apps/{app['id']}", {"enabled": True, "scope_all": True}
-    )
+    r = await ops.put(f"/ops/v1/tenants/{sys_id}/apps/{app['id']}", {"enabled": True})
     assert r.status_code == 200, r.text
 
     async def snapshot(boss: Client) -> dict:
@@ -118,7 +116,7 @@ async def test_system_only_app_only_for_system_tenant() -> None:
         from uuid import UUID
 
         with tenant_scope(s, UUID(acme_id)):
-            s.add(TenantApp(app_uuid=UUID(app["id"]), scope_all=True))
+            s.add(TenantApp(app_uuid=UUID(app["id"])))
             await s.commit()
     snap = await snapshot(acme_boss)
     assert snap["status"] == 403 or snap.get("can_access") is False, snap

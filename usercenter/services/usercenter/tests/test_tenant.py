@@ -141,9 +141,6 @@ async def test_open_api_is_scoped_to_the_header_tenant() -> None:
     assert catalog[app_id]["tenants"] == 1
     assert (await ops.get(f"/ops/v1/apps/{app_id}")).json()["tenants"] == 1
     assert "tenants" not in (await acme.get(f"/api/v1/apps/{app_id}")).json()
-    # 租户自己配范围（不需要运营中心）
-    r = await acme.put(f"/api/v1/apps/{app_id}/scope", {"all": True, "dept_ids": []})
-    assert r.status_code == 200, r.text
     # 没给 default 开通：default 的管理台里看不到这个应用
     assert app_id not in {a["id"] for a in (await dflt.get("/api/v1/apps")).json()}
 
@@ -354,7 +351,6 @@ async def test_delete_tenant_removes_all_its_data() -> None:
     await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": "Team", "name": "团队"})
     root = await root_id(acme)
     li, _ = await make_user(acme, "li.gong", root)
-    await acme.put(f"/api/v1/apps/{app_id}/scope", {"all": True, "dept_ids": []})
     role = (
         await acme.post(f"/api/v1/apps/{app_id}/roles", {"name": "合同管理", "code": "ACME_C"})
     ).json()["id"]
@@ -486,3 +482,21 @@ async def test_database_refuses_cross_tenant_references() -> None:
             with pytest.raises(IntegrityError):
                 await session.flush()
         await session.rollback()
+
+
+async def test_data_types_only_from_opened_apps() -> None:
+    """数据权限页的数据编码：只列本租户开通了的应用的，带应用名。"""
+    ops = OpsClient()
+    dflt = await admin_client()
+    _, acme = await make_tenant(ops, "acme")
+    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=("acme",)))["app"]["id"]
+    await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": "Team", "name": "团队"})
+    team = {"code": "Team", "name": "团队", "app": "AI TeamFlow"}
+    got = [
+        {k: d[k] for k in ("code", "name", "app")}
+        for d in (await acme.get("/api/v1/data-types")).json()
+    ]
+    assert team in got
+    assert all(d["code"] != "Team" for d in (await dflt.get("/api/v1/data-types")).json())
+    for c in (ops, dflt, acme):
+        await c.close()

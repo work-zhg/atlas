@@ -67,8 +67,6 @@ def app_view(a: App, **extra: Any) -> dict[str, Any]:
         "description": a.description,
         "app_key": a.app_key,
         "secret_tail": a.secret_tail,
-        # 范围属于「租户 × 应用」，由调用方按当前租户传入；内置应用对全员
-        "scope_all": a.is_builtin,
         "status": a.status,
         "is_builtin": a.is_builtin,
         "system_only": a.system_only,

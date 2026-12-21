@@ -154,8 +154,6 @@ class SignupPlan:
 
     #: 开通哪些应用（应用编码）
     apps: tuple[str, ...] = ("atlas",)
-    #: 开通的应用全员可用
-    apps_for_everyone: bool = True
     #: 人员名额；None = 不限
     max_users: int | None = 5
     #: 有效期（天）；None = 不到期
@@ -180,7 +178,6 @@ class SignupPlan:
                     raise Invalid("VALIDATION_FAILED", f"份额 {k} 要是非负整数或不填", field=k)
         return cls(
             apps=tuple(dict.fromkeys(a.strip() for a in apps if a.strip())),
-            apps_for_everyone=bool(raw.get("apps_for_everyone", d.apps_for_everyone)),
             max_users=_opt_int(raw.get("max_users", d.max_users), "max_users", low=1, high=100_000),
             valid_days=_opt_int(
                 raw.get("valid_days", d.valid_days), "valid_days", low=1, high=3650
@@ -205,7 +202,6 @@ class SignupPlan:
             apps=list(self.apps),
             quotas={k: dict(v) for k, v in self.quotas.items()},
             setup={k: dict(v) for k, v in self.setup.items()},
-            apps_for_everyone=self.apps_for_everyone,
             initiator=Initiator.SIGNUP,
             admin_password=form.password,
         )

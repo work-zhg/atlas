@@ -292,7 +292,7 @@ class CatalogSync(Job):
                 uc,
                 "PUT",
                 f"/tenants/{t['id']}/apps/{app['id']}",
-                {"enabled": True, "scope_all": True},
+                {"enabled": True},
                 stamp=stamp,
             )
             logger.info("已给系统租户 %s 开通运营中心", t["code"])

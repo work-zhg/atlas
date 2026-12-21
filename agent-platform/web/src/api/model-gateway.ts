@@ -9,14 +9,13 @@
  *   授权         私有模型授权给用户、部门（可含下级）                              管理员
  *   我的 Key     一人可以多把：用途名、模型、月预算、每分钟次数、到期              所有人
  *   Key 管理     全部个人 Key 和客户端 Key：分配模型、限额、停用                   管理员
- *   调用记录     每次调用一条：走了哪些线路、用量、花费                            个人看自己的，管理员看全部
  *   模型市场     平台提供的模型：添加到本企业就能用（上游由平台维护）；添加、移除    看所有人，改管理员
  *
  * ★ 调用经模型网关（/llm），不经这里；浏览器经网关同源调管理端（lib/http.ts 的 MODEL_GATEWAY_API_BASE）。
  * ★ 金额是后端的 Decimal，JSON 里是字符串：显示时用 money() 转。
  */
 import { type GenericKey, INTERFACE_LABEL, type ParamSpec } from "@atlas/model-params-ui";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { modelGatewayHttp as gw } from "@/lib/http";
 
@@ -316,66 +315,6 @@ export interface MgClientType {
   default_public: boolean;
 }
 
-export interface MgAttempt {
-  route: string;
-  account: string;
-  provider: string;
-  upstream_model: string;
-  path: string;
-  outcome: string;
-  message: string;
-  ms: number;
-  first_content_ms: number | null;
-}
-
-export interface MgCall {
-  id: string;
-  started_at: string;
-  model: string;
-  key_id: string | null;
-  key_kind: string;
-  session: string | null;
-  entry_format: string;
-  status: "ok" | "error" | "interrupted";
-  error_category: string | null;
-  attempts: MgAttempt[];
-  first_content_ms: number | null;
-  duration_ms: number;
-  input_tokens: number;
-  cache_write_tokens: number;
-  cache_hit_tokens: number;
-  output_tokens: number;
-  estimated: boolean;
-  cost: string;
-  notes: Record<string, unknown>;
-}
-
-export interface MgCallsPage {
-  data: MgCall[];
-  next_before: string | null;
-}
-
-export interface MgCallSummary {
-  group: string;
-  label: string;
-  calls: number;
-  errors: number;
-  input: number;
-  cache_write: number;
-  cache_hit: number;
-  output: number;
-  cost: string;
-}
-
-export interface MgCallFilter {
-  scope: "mine" | "all";
-  model?: string;
-  status?: string;
-  key_id?: string;
-  since?: string;
-  until?: string;
-}
-
 export const MG_HEALTH: Record<MgHealth, { label: string; color: string }> = {
   ok: { label: "正常", color: "success" },
   cooling: { label: "冷却中", color: "warning" },
@@ -417,8 +356,6 @@ const k = {
   myKeys: ["modelgw", "keys", "me"] as const,
   keys: (q: Record<string, string | undefined>) => ["modelgw", "keys", "all", q] as const,
   clientTypes: ["modelgw", "client-types"] as const,
-  calls: (f: MgCallFilter) => ["modelgw", "calls", f] as const,
-  summary: (by: string, f: MgCallFilter) => ["modelgw", "calls", "summary", by, f] as const,
 };
 
 export function useMgMe() {
@@ -514,24 +451,6 @@ export function useMgClientTypes(enabled = true) {
     queryFn: () => gw.get<MgClientType[]>("/api/v1/client-types"),
     staleTime: 10 * 60_000,
     enabled,
-  });
-}
-
-export function useMgCalls(f: MgCallFilter) {
-  return useInfiniteQuery({
-    queryKey: k.calls(f),
-    queryFn: ({ pageParam }) =>
-      gw.get<MgCallsPage>("/api/v1/calls", { ...f, before: pageParam, limit: 50 }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_before,
-  });
-}
-
-export function useMgCallSummary(by: "model" | "key" | "day", f: MgCallFilter) {
-  return useQuery({
-    queryKey: k.summary(by, f),
-    queryFn: () =>
-      gw.get<MgCallSummary[]>("/api/v1/calls/summary", { by, scope: f.scope, since: f.since, until: f.until }),
   });
 }
 

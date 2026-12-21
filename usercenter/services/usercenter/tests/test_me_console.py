@@ -19,9 +19,7 @@ async def test_app_home_url_validated_and_listed_in_my_apps() -> None:
     tenant = (await c.get("/api/v1/auth/me")).json()["tenant"]["id"]
     r = await ops.put(f"/ops/v1/tenants/{tenant}/apps/{app['id']}", {"enabled": True})
     assert r.status_code == 200, r.text
-    # 开通后默认无人可访问；开放给全员后出现在「我的应用」，带入口地址
-    assert all(a["id"] != app["id"] for a in (await c.get("/api/v1/me/apps")).json())
-    await c.put(f"/api/v1/apps/{app['id']}/scope", {"all": True})
+    # 开通了就全员可用：出现在「应用切换」，带入口地址
     mine = {a["id"]: a for a in (await c.get("/api/v1/me/apps")).json()}
     assert mine[app["id"]]["home_url"] == "/crm"
     # 改成完整地址；清空 = 不提供入口

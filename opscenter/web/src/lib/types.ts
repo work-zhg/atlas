@@ -260,7 +260,6 @@ export interface MemoryScope {
 /** 自助注册的注册方案：新企业的标准配置 */
 export interface SignupPlan {
   apps: string[];
-  apps_for_everyone: boolean;
   /** 空 = 不限 */
   max_users: number | null;
   /** 空 = 不到期 */

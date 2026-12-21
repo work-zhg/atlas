@@ -1,10 +1,10 @@
-"""应用接入（应用接入设计）：应用、凭据、可访问范围、操作、菜单、角色、数据编码、接口令牌。
+"""应用接入（应用接入设计）：应用、凭据、操作、菜单、角色、数据编码、接口令牌。
 
 ★ 编码一律不可改（操作码 / 菜单编码 / 角色编码 / 数据编码都写在应用代码里）。
 ★ 内置应用（用户中心）：不能停用；操作与菜单只读；内置角色锁定。
 ★ 租户（租户设计 §04，租户隔离设计 §3.3）：应用目录（应用、凭据、操作、菜单、数据编码、
-  应用内置角色）归运营中心，经运营接口在 catalog_scope 里维护（api/ops.py）；可访问范围属于
-  「租户 × 应用」（uc_tenant_app + uc_app_scope_dept）；接口令牌绑定 (应用, 租户)；
+  应用内置角色）归运营中心，经运营接口在 catalog_scope 里维护（api/ops.py）；租户开通了应用
+  就全员可用（uc_tenant_app，没有按部门的范围）；接口令牌绑定 (应用, 租户)；
   角色两级 —— 没有租户上下文（运营接口）建的是应用内置角色（所有租户共用），租户里建的只属于自己。
 """
 
@@ -15,18 +15,16 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, record
 from ..common import require_text
 from ..db.models import (
     App,
-    AppScopeDept,
     AppToken,
     DataObject,
     DataType,
-    Dept,
     Grant,
     Menu,
     Operation,
@@ -36,7 +34,6 @@ from ..db.models import (
     RoleOperation,
     Tenant,
     TenantApp,
-    User,
 )
 from ..db.tenancy import current_tenant, platform_scope
 from ..db.types import utcnow
@@ -352,78 +349,10 @@ class AppService:
         return app, secret
 
     async def tenant_app(self, app_uuid: UUID) -> TenantApp | None:
-        """当前租户对该应用的开通记录（内置应用没有，视为全员）。"""
+        """当前租户对该应用的开通记录（内置应用没有，视为已开通）。"""
         return (
             await self.session.execute(select(TenantApp).where(TenantApp.app_uuid == app_uuid))
         ).scalar_one_or_none()
-
-    async def scope_depts(self, app_uuid: UUID) -> list[UUID]:
-        return list(
-            await self.session.scalars(
-                select(AppScopeDept.dept_uuid).where(AppScopeDept.app_uuid == app_uuid)
-            )
-        )
-
-    async def accessible_users(self, app: App) -> int:
-        """本租户内能访问该应用的未停用人数。"""
-        stmt = select(func.count()).select_from(User).where(User.status == Status.ACTIVE)
-        if not app.is_builtin:
-            opened = await self.tenant_app(app.uuid)
-            if opened is None or opened.status != Status.ACTIVE:
-                return 0
-            if not opened.scope_all:
-                depts = list(
-                    await self.session.scalars(
-                        select(Dept)
-                        .join(AppScopeDept, AppScopeDept.dept_uuid == Dept.uuid)
-                        .where(AppScopeDept.app_uuid == app.uuid)
-                    )
-                )
-                if not depts:
-                    return 0
-                from sqlalchemy import or_
-
-                stmt = stmt.join(Dept, Dept.uuid == User.dept_uuid).where(
-                    or_(*[Dept.path.like(d.path + "%") for d in depts])
-                )
-        return int(await self.session.scalar(stmt) or 0)
-
-    async def set_scope(self, uuid: UUID, scope_all: bool, dept_uuids: list[UUID]) -> int:
-        """设本租户内该应用的可访问范围（租户设计 §04：范围属于「租户 × 应用」）。"""
-        app = await self.get(uuid)
-        self._mutable(app)
-        opened = await self.tenant_app(app.uuid)
-        if opened is None:
-            raise NotFound("APP_NOT_ENABLED", "本租户未开通该应用")
-        if not scope_all and dept_uuids:
-            found = set(
-                await self.session.scalars(select(Dept.uuid).where(Dept.uuid.in_(dept_uuids)))
-            )
-            if len(found) != len(set(dept_uuids)):
-                raise Invalid("DEPT_NOT_FOUND", "有部门不存在")
-        before = await self.accessible_users(app)
-        opened.scope_all = scope_all
-        # ORM delete：受租户过滤，只删本租户的范围
-        await self.session.execute(delete(AppScopeDept).where(AppScopeDept.app_uuid == app.uuid))
-        if not scope_all:
-            for d in set(dept_uuids):
-                self.session.add(AppScopeDept(app_uuid=app.uuid, dept_uuid=d))
-        app.version += 1
-        await self.session.flush()
-        after = await self.accessible_users(app)
-        record(
-            self.session,
-            self.actor,
-            "app.scope",
-            "app",
-            app.uuid,
-            app.name,
-            scope_all=scope_all,
-            depts=list(set(dept_uuids)),
-            users_before=before,
-            users_after=after,
-        )
-        return after
 
     # ───────────────────────────── 接口令牌（开放接口）
 
@@ -1027,6 +956,17 @@ class AppService:
         if app_uuid:
             stmt = stmt.where(DataType.app_uuid == app_uuid)
         return list(await self.session.scalars(stmt))
+
+    async def tenant_data_types(self) -> list[tuple[DataType, str]]:
+        """本租户用得到的数据编码（内置应用 + 已开通的应用），带应用名：数据权限页用。"""
+        opened = select(TenantApp.app_uuid).where(TenantApp.status == Status.ACTIVE)
+        rows = await self.session.execute(
+            select(DataType, App.name)
+            .join(App, App.uuid == DataType.app_uuid)
+            .where(or_(App.is_builtin.is_(True), DataType.app_uuid.in_(opened)))
+            .order_by(DataType.id)
+        )
+        return [(d, name) for d, name in rows.tuples()]
 
     async def data_type_count(self, dt_uuid: UUID) -> int:
         return int(

@@ -66,8 +66,6 @@ class TenantCreate(BaseModel):
     expires_at: datetime | None = None
     #: 开通的应用编码
     apps: list[str] = []
-    #: 开通的应用全员可用（自助注册）；不给 = 默认无人，由租户自己配范围
-    apps_for_everyone: bool = False
 
 
 class TenantUpdate(BaseModel):
@@ -78,8 +76,6 @@ class TenantUpdate(BaseModel):
 
 class AppSwitch(BaseModel):
     enabled: bool
-    #: 开通时顺带设成全员可访问（不给 = 默认无人，由租户自己配范围）
-    scope_all: bool | None = None
 
 
 class AppCreate(BaseModel):
@@ -202,7 +198,6 @@ async def create_tenant(
         max_users=body.max_users,
         expires_at=body.expires_at,
         apps=body.apps,
-        apps_for_everyone=body.apps_for_everyone,
         settings=settings,
     )
     if not created:
@@ -292,9 +287,7 @@ async def tenant_apps(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> li
 async def switch_app(
     tenant_id: UUID, app_id: UUID, body: AppSwitch, session: SessionDep, actor: OpsDep
 ) -> dict[str, bool]:
-    await TenantService(session, actor).set_app(
-        tenant_id, app_id, body.enabled, scope_all=body.scope_all
-    )
+    await TenantService(session, actor).set_app(tenant_id, app_id, body.enabled)
     return {"ok": True}
 
 

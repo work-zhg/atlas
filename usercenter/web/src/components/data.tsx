@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * 数据权限：个人中心「我的数据」（我管理的 / 我可访问的）与「权限 › 数据」（全部，只读）共用。
- * 点一行在右侧抽屉里看授权、改授权，不离开列表（原来是跳独立页面）。
+ * 数据权限（「权限 › 数据」，需要 data:view）：谁能访问哪些数据，两种授权放在一页 ——
+ *   整类授权  某类数据的全部（如「全部智能体 · Owner」），给管理员管理全部数据用；
+ *   单条数据  每条数据的授权（Owner 在各应用里共享时写入）。
+ * 两种授权取高。点一行在右侧抽屉里看授权、改授权，不离开列表。
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Drawer, Empty, Input, Modal, Radio, Segmented, Select, Space, Table, Tag } from "antd";
+import { Alert, App, Button, Card, Drawer, Empty, Input, Modal, Radio, Select, Space, Table, Tag } from "antd";
 import { useState } from "react";
 
 import { LevelTag, PersonCell, SquareIcon, SubjectPicker, toSubjects, type SubjectValue } from "@/components/common";
@@ -50,56 +52,43 @@ interface DataDetail {
 }
 
 const srcText = (s: Source) =>
-  `${s.scope === "data_type" ? "全部数据授权·" : ""}${s.type === "USER" ? "直接授权" : `部门：${s.dept}${s.include_sub ? "（含下级）" : ""}`}·${LEVEL[s.level].label}`;
+  `${s.scope === "data_type" ? "整类授权·" : ""}${s.type === "USER" ? "直接授权" : `部门：${s.dept}${s.include_sub ? "（含下级）" : ""}`}·${LEVEL[s.level].label}`;
 const LEVEL_OPTS = (["READ", "WRITE", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL[l].label }));
 
-/** where=me：我管理的 / 我可访问的；where=all：全部数据（需要 data:view，只读） */
-export function DataList({ where }: { where: "me" | "all" }) {
-  const [scope, setScope] = useState(where === "all" ? "all" : "mine");
+export function DataList() {
   const [code, setCode] = useState<string>();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string>();
   const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
   const list = useQuery({
-    queryKey: ["data", scope, code, q, page],
-    queryFn: () => api.get<Page<DataRow> & { counts: Record<string, number> }>("/data", { scope, data_code: code, q, page, size: 50 }),
+    queryKey: ["data", "all", code, q, page],
+    queryFn: () => api.get<Page<DataRow>>("/data", { scope: "all", data_code: code, q, page, size: 50 }),
   });
-  const counts = list.data?.counts ?? {};
-  const empty = {
-    mine: "你还不是任何数据的 Owner。在应用里创建智能体、知识库时，你会自动成为它的 Owner。",
-    access: "还没有人把数据授权给你或你所在的部门。",
-    all: "暂无数据",
-  }[scope];
   return (
     <>
-      <div className="uc-toolbar">
-        {where === "me" && (
-          <Segmented
-            value={scope}
-            onChange={(v) => (setScope(String(v)), setPage(1))}
-            options={[
-              { value: "mine", label: <>我管理的 <span className="uc-sub">{counts.mine ?? 0}</span></> },
-              { value: "access", label: <>我可访问的 <span className="uc-sub">{counts.access ?? 0}</span></> },
-            ]}
-          />
-        )}
-        <Select
-          allowClear
-          placeholder="全部数据类型"
-          style={{ width: 220 }}
-          value={code}
-          onChange={(v) => (setCode(v), setPage(1))}
-          options={(types.data ?? []).map((t) => ({ value: t.code, label: `${t.code} · ${t.name}` }))}
-        />
-        <Input.Search allowClear placeholder="搜索数据名称或 Id" style={{ width: 240 }} onSearch={(v) => (setQ(v), setPage(1))} />
-      </div>
-      <Card styles={{ body: { padding: 0 } }}>
+      <Card
+        title="单条数据"
+        extra={
+          <Space>
+            <Select
+              allowClear
+              placeholder="全部数据类型"
+              style={{ width: 200 }}
+              value={code}
+              onChange={(v) => (setCode(v), setPage(1))}
+              options={(types.data ?? []).map((t) => ({ value: t.code, label: t.name }))}
+            />
+            <Input.Search allowClear placeholder="搜索数据名称或 Id" style={{ width: 220 }} onSearch={(v) => (setQ(v), setPage(1))} />
+          </Space>
+        }
+        styles={{ body: { padding: 0 } }}
+      >
         <Table<DataRow>
           rowKey="id"
           loading={list.isLoading}
           dataSource={list.data?.items ?? []}
-          locale={{ emptyText: <Empty description={empty} /> }}
+          locale={{ emptyText: <Empty description="暂无数据" /> }}
           onRow={(r) => ({ onClick: () => setOpen(r.id), className: "uc-row-click" })}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
           columns={[
@@ -116,14 +105,11 @@ export function DataList({ where }: { where: "me" | "all" }) {
               title: "类型",
               render: (_, r) => (
                 <span className="uc-row">
-                  <Tag className="uc-mono" style={{ marginInlineEnd: 0 }}>
-                    {r.data_code}
-                  </Tag>
+                  {r.data_type_name}
                   <span className="uc-muted uc-nw">{r.app}</span>
                 </span>
               ),
             },
-            ...(where === "me" ? [{ title: "我的权限", render: (_: unknown, r: DataRow) => <LevelTag level={r.my_level} /> }] : []),
             { title: "Owner", render: (_, r) => (r.owners.length ? r.owners.join("、") : <span style={{ color: "var(--danger)" }}>无可用 Owner</span>) },
             { title: "授权", render: (_, r) => <span className="uc-muted uc-nw">{r.user_grants} 个人 · {r.dept_grants} 个组织</span> },
             { title: "创建", render: (_, r) => <span className="uc-muted uc-nw">{fmtTime(r.created_at)}</span> },
@@ -176,7 +162,7 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
           {d.my_sources.length > 0 && <span className="uc-sub">来自：{d.my_sources.map(srcText).join("、")}</span>}
         </div>
         {!d.can_manage && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="只有 Owner 可以修改这条数据的授权。" />}
-        {d.can_manage && !d.is_owner && <Alert style={{ marginBottom: 12 }} type="info" showIcon message={`你以「全部${d.data_type_name} · Owner」（数据编码级授权）身份管理这条数据的授权。`} />}
+        {d.can_manage && !d.is_owner && <Alert style={{ marginBottom: 12 }} type="info" showIcon message={`你以「全部${d.data_type_name} · Owner」（整类授权）身份管理这条数据的授权。`} />}
         {!d.has_active_owner && <Alert style={{ marginBottom: 12 }} type="warning" showIcon message="这条数据目前没有可用的 Owner（Owner 已停用或调离）。" />}
 
         <div className="uc-row" style={{ margin: "4px 0 8px" }}>
@@ -263,12 +249,36 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
           />
         </Card>
       </div>
-      {adding && <AddAcl id={d.id} name={d.data_name ?? d.data_id} onClose={() => setAdding(false)} onDone={refresh} />}
+      {adding && (
+        <AddAcl
+          url={`/data/${d.id}/acl`}
+          name={d.data_name ?? d.data_id}
+          ownerHint="授予 Owner 后，对方也能管理这条数据的授权"
+          digital
+          onClose={() => setAdding(false)}
+          onDone={refresh}
+        />
+      )}
     </>
   );
 }
 
-function AddAcl({ id, name, onClose, onDone }: { id: string; name: string; onClose: () => void; onDone: () => void }) {
+function AddAcl({
+  url,
+  name,
+  ownerHint,
+  digital = false,
+  onClose,
+  onDone,
+}: {
+  url: string;
+  name: string;
+  ownerHint: string;
+  /** 能不能选数字员工：整类授权不能授给数字员工 */
+  digital?: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const { message } = App.useApp();
   const [level, setLevel] = useState<"READ" | "WRITE" | "OWNER">("READ");
   const [value, setValue] = useState<SubjectValue>({ depts: [], users: [], includeSub: true });
@@ -276,7 +286,7 @@ function AddAcl({ id, name, onClose, onDone }: { id: string; name: string; onClo
     const subjects = toSubjects(value);
     if (!subjects.length) return message.warning("请选择组织或用户");
     try {
-      const r = await api.post<{ added: number; updated: number }>(`/data/${id}/acl`, { level, subjects, include_sub: value.includeSub });
+      const r = await api.post<{ added: number; updated: number }>(url, { level, subjects, include_sub: value.includeSub });
       onDone();
       message.success(`新增 ${r.added} 条${r.updated ? `，更新 ${r.updated} 条` : ""}`);
       onClose();
@@ -291,12 +301,194 @@ function AddAcl({ id, name, onClose, onDone }: { id: string; name: string; onClo
           <div style={{ marginBottom: 6, fontWeight: 600 }}>权限</div>
           <Radio.Group value={level} onChange={(e) => setLevel(e.target.value)} options={LEVEL_OPTS} />
           <div className="uc-sub" style={{ marginTop: 4 }}>
-            授予 Owner 后，对方也能管理这条数据的授权
+            {ownerHint}
           </div>
         </div>
-        <SubjectPicker digital value={value} onChange={setValue} />
+        <SubjectPicker digital={digital} value={value} onChange={setValue} />
         <div className="uc-sub">对象已有授权时，按本次选择更新级别（和部门范围）。</div>
       </Space>
     </Modal>
+  );
+}
+
+// ───────────────────────────────────────────── 整类授权（某类数据的全部）
+
+interface TypeAcl {
+  id: string;
+  permission: Level;
+  subject: { type: "USER" | "DEPT"; id: string; name: string; account?: string; status?: string };
+  include_sub: boolean;
+  granted_at: string;
+}
+
+interface TypeAclData {
+  data_type: { id: string; code: string; name: string; app: string };
+  can_manage: boolean;
+  acl: TypeAcl[];
+}
+
+const typeAclKey = (id: string) => ["data-type-acl", id];
+const typeSubjectText = (a: TypeAcl) => (a.subject.type === "USER" ? a.subject.name : `${a.subject.name}${a.include_sub ? "（含下级）" : ""}`);
+
+export function DataTypeGrants() {
+  const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
+  const [open, setOpen] = useState<DataTypeInfo>();
+  return (
+    <Card
+      title="整类授权"
+      extra={<span className="uc-sub">授权某类数据的全部，比如让知识库管理员管理全部知识库</span>}
+      style={{ marginBottom: 16 }}
+      styles={{ body: { padding: 0 } }}
+    >
+      <Table<DataTypeInfo>
+        rowKey="id"
+        loading={types.isLoading}
+        pagination={false}
+        dataSource={types.data ?? []}
+        locale={{ emptyText: <Empty description="本企业开通的应用还没有登记数据类型" /> }}
+        onRow={(d) => ({ onClick: () => setOpen(d), className: "uc-row-click" })}
+        columns={[
+          { title: "数据", render: (_, d) => <b>全部{d.name}</b> },
+          { title: "应用", render: (_, d) => <span className="uc-muted uc-nw">{d.app}</span> },
+          { title: "授权给", render: (_, d) => <TypeAclSummary id={d.id} /> },
+        ]}
+      />
+      <Drawer open={!!open} width={640} onClose={() => setOpen(undefined)} destroyOnHidden title={null} closable={false} styles={{ body: { padding: 0 } }}>
+        {open && <TypeAclView dt={open} onClose={() => setOpen(undefined)} />}
+      </Drawer>
+    </Card>
+  );
+}
+
+function TypeAclSummary({ id }: { id: string }) {
+  const q = useQuery({ queryKey: typeAclKey(id), queryFn: () => api.get<TypeAclData>(`/data-types/${id}/acl`) });
+  const acl = q.data?.acl ?? [];
+  if (q.isLoading) return null;
+  if (!acl.length) return <span className="uc-muted">未授权</span>;
+  return (
+    <span className="uc-row" style={{ flexWrap: "wrap", gap: 6 }}>
+      {acl.slice(0, 3).map((a) => (
+        <Tag key={a.id} style={{ marginInlineEnd: 0 }}>
+          {typeSubjectText(a)} · {LEVEL[a.permission].label}
+        </Tag>
+      ))}
+      {acl.length > 3 && <span className="uc-sub">等 {acl.length} 条</span>}
+    </span>
+  );
+}
+
+function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const [adding, setAdding] = useState(false);
+  const q = useQuery({ queryKey: typeAclKey(dt.id), queryFn: () => api.get<TypeAclData>(`/data-types/${dt.id}/acl`) });
+  const v = q.data;
+  const refresh = () => qc.invalidateQueries({ queryKey: typeAclKey(dt.id) });
+
+  async function act(fn: () => Promise<unknown>, ok: string) {
+    try {
+      await fn();
+      message.success(ok);
+    } catch (e) {
+      message.error(errorText(e));
+    }
+    refresh();
+  }
+
+  if (!v) return <Card loading={q.isLoading}>{q.error ? errorText(q.error) : null}</Card>;
+  return (
+    <>
+      <div className="uc-row" style={{ gap: 10, padding: "16px 20px", borderBottom: "1px solid var(--line)" }}>
+        <SquareIcon icon="database" size={36} />
+        <div className="uc-grow">
+          <h2 style={{ margin: 0, fontSize: 17 }}>全部{dt.name}</h2>
+          <div className="uc-sub">{v.data_type.app}</div>
+        </div>
+        <Button type="text" aria-label="关闭" icon={<Icon name="x" />} onClick={onClose} />
+      </div>
+      <div style={{ padding: "16px 20px" }}>
+        <Alert
+          style={{ marginBottom: 12 }}
+          type="info"
+          showIcon
+          message={`授权对全部${dt.name}生效，包括以后新建的；和单条数据的授权取高。`}
+        />
+        {!v.can_manage && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="只有超级管理员和这类数据的整类 Owner 能修改。" />}
+        <div className="uc-row" style={{ margin: "4px 0 8px" }}>
+          <b>授权</b>
+          <span className="uc-sub">{v.acl.length} 条</span>
+          <div className="uc-grow" />
+          {v.can_manage && (
+            <Button size="small" type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setAdding(true)}>
+              添加授权
+            </Button>
+          )}
+        </div>
+        <Card styles={{ body: { padding: 0 } }}>
+          <Table<TypeAcl>
+            size="small"
+            rowKey="id"
+            pagination={false}
+            dataSource={v.acl}
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有授权" /> }}
+            columns={[
+              {
+                title: "对象",
+                render: (_, a) => (
+                  <span className="uc-row">
+                    <Icon name={a.subject.type === "USER" ? "user" : "building"} size={14} />
+                    <b>{a.subject.name}</b>
+                    {a.subject.type === "DEPT" && <span className="uc-sub">{a.include_sub ? "含下级" : "仅本部门"}</span>}
+                    {a.subject.status === "disabled" && <Tag color="warning">已停用</Tag>}
+                  </span>
+                ),
+              },
+              {
+                title: "权限",
+                render: (_, a) =>
+                  v.can_manage ? (
+                    <Select
+                      size="small"
+                      value={a.permission}
+                      style={{ width: 96 }}
+                      options={LEVEL_OPTS}
+                      onChange={(lv) => act(() => api.patch(`/data-type-acl/${a.id}`, { level: lv }), `已改为「${LEVEL[lv as Level].label}」`)}
+                    />
+                  ) : (
+                    <LevelTag level={a.permission} />
+                  ),
+              },
+              { title: "时间", render: (_, a) => <span className="uc-sub uc-nw">{fmtTime(a.granted_at)}</span> },
+              {
+                title: "",
+                align: "right",
+                render: (_, a) =>
+                  v.can_manage && (
+                    <span className="uc-nw">
+                      {a.subject.type === "DEPT" && (
+                        <Button type="text" size="small" onClick={() => act(() => api.patch(`/data-type-acl/${a.id}`, { include_sub: !a.include_sub }), "范围已调整")}>
+                          {a.include_sub ? "改为仅本部门" : "改为含下级"}
+                        </Button>
+                      )}
+                      <Button type="text" size="small" danger onClick={() => act(() => api.del(`/data-type-acl/${a.id}`), "已移除")}>
+                        移除
+                      </Button>
+                    </span>
+                  ),
+              },
+            ]}
+          />
+        </Card>
+      </div>
+      {adding && (
+        <AddAcl
+          url={`/data-types/${dt.id}/acl`}
+          name={`全部${dt.name}`}
+          ownerHint={`授予 Owner 后，对方能管理全部${dt.name}的授权`}
+          onClose={() => setAdding(false)}
+          onDone={refresh}
+        />
+      )}
+    </>
   );
 }

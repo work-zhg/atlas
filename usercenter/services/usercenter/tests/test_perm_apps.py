@@ -105,7 +105,7 @@ async def test_builtin_app_readonly_and_cross_app_rejected() -> None:
     await c.close()
 
 
-async def test_grant_inheritance_scope_and_snapshot() -> None:
+async def test_grant_inheritance_and_snapshot() -> None:
     c = await admin_client()
     root = await root_id(c)
     rd = await make_dept(c, root, "研发中心")
@@ -115,11 +115,7 @@ async def test_grant_inheritance_scope_and_snapshot() -> None:
     app_id, role, secret = await _setup_app(ops)
     h = await _token(ops, app_id, secret)
 
-    # 新应用默认无人可访问：快照为空
-    snap = (await c.http.get(f"/open/v1/users/{he}/authz", headers=h)).json()
-    assert snap["can_access"] is False and snap["permissions"] == [] and snap["menus"] == []
-
-    await c.put(f"/api/v1/apps/{app_id}/scope", {"all": False, "dept_ids": [rd]})
+    # 租户开通了应用就全员可用：还没授角色，只有公共菜单
     snap = (await c.http.get(f"/open/v1/users/{he}/authz", headers=h)).json()
     assert snap["can_access"] is True
     assert snap["permissions"] == []
@@ -219,7 +215,7 @@ async def test_positions_default_roles_and_super_guard() -> None:
     await u.close()
 
 
-async def test_open_api_users_scope_and_disabled() -> None:
+async def test_open_api_users_everyone_and_disabled() -> None:
     c = await admin_client()
     root = await root_id(c)
     rd = await make_dept(c, root, "研发中心")
@@ -230,9 +226,9 @@ async def test_open_api_users_scope_and_disabled() -> None:
     app_id, _, secret = await _setup_app(ops)
     h = await _token(ops, app_id, secret)
     await ops.close()
-    await c.put(f"/api/v1/apps/{app_id}/scope", {"all": False, "dept_ids": [rd]})
+    # 开通了应用就全员可用：选人能选到本租户所有未停用的人
     users = (await c.http.get("/open/v1/users", headers=h)).json()
-    assert [u["account"] for u in users["items"]] == ["a.dev"]
+    assert {"a.dev", "b.pm"} <= {u["account"] for u in users["items"]}
     info = (await c.http.get("/open/v1/users/by-account/a.dev", headers=h)).json()
     assert info["dept"]["path"] == "研发中心"
     await c.post(f"/api/v1/users/{a}/disable", {})

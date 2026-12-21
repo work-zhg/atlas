@@ -83,7 +83,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
                 },
                 { type: "divider" },
                 { key: "/me", icon: <Icon name="user" size={14} />, label: "个人中心" },
-                { key: "/me/security", icon: <Icon name="lock" size={14} />, label: "账号安全" },
                 { type: "divider" },
                 { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录", danger: true },
               ],
@@ -107,7 +106,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
               </Link>
             ))}
           </div>
-          {current.id === "apps" && !min ? <AppList pathname={pathname} /> : <div className={styles.spacer} />}
+          <div className={styles.spacer} />
           <div className={styles.siderFoot}>
             <button type="button" className={styles.item} onClick={toggle} title={min ? "展开菜单" : "收起菜单"}>
               <Icon name={min ? "right" : "left"} />
@@ -117,24 +116,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         </aside>
         <main className={styles.main}>{children}</main>
       </div>
-    </div>
-  );
-}
-
-/** 应用平台的左侧：直接列出全部应用，配几个应用时不用来回返回目录 */
-function AppList({ pathname }: { pathname: string }) {
-  const { data = [] } = useQuery({ queryKey: ["apps"], queryFn: () => api.get<AppInfo[]>("/apps") });
-  if (!data.length) return <div className={styles.spacer} />;
-  return (
-    <div className={styles.list}>
-      <div className={styles.listHead}>已接入的应用</div>
-      {data.map((a) => (
-        <Link key={a.id} href={`/apps/${a.id}`} className={styles.listItem} aria-current={pathname === `/apps/${a.id}` ? "page" : undefined}>
-          <AppIcon app={a} size={22} />
-          <span className={styles.listName}>{a.name}</span>
-          {a.is_builtin ? <span className={styles.tag}>内置</span> : a.status === "disabled" && <span className={styles.tag}>停用</span>}
-        </Link>
-      ))}
     </div>
   );
 }
@@ -166,11 +147,6 @@ function AppSwitcher() {
                 {a.name}
               </a>
             ))}
-          </div>
-          <div className={styles.switcherFoot}>
-            <Link href="/me/apps" onClick={() => setOpen(false)}>
-              查看我的全部应用
-            </Link>
           </div>
         </div>
       }

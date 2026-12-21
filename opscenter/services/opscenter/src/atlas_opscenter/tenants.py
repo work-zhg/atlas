@@ -98,8 +98,6 @@ class OpenRequest:
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值（开通时补全写明）
     setup: Selection = field(default_factory=dict)
-    #: 开通的应用全员可用（自助注册）；否则默认无人，由企业自己配
-    apps_for_everyone: bool = False
     initiator: Initiator = Initiator.OPERATOR
     #: 自助注册时注册人自己设的密码：只交给用户中心那一次（不进 admin、操作参数、审计、日志）
     admin_password: str | None = field(default=None, repr=False)
@@ -469,7 +467,6 @@ class TenantOps:
             "max_users": req.max_users,
             "expires_at": req.expires_at.isoformat() if req.expires_at else None,
             "apps": req.apps,
-            "apps_for_everyone": req.apps_for_everyone,
         }
         # ★ 每一项都写明（没勾过的取默认值）存进操作参数：重试用的是发起那一刻的选择
         setup = await SetupCatalog(self.client).check(req.setup, complete=True)
@@ -768,7 +765,6 @@ def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] 
                 "max_users": create.get("max_users"),
                 "expires_at": create.get("expires_at"),
                 "apps": create.get("apps"),
-                "apps_for_everyone": create.get("apps_for_everyone"),
             }
         )
     if params.get("params"):

@@ -7,7 +7,6 @@ from uc_testkit import Client, OpsClient, admin_client, make_app, make_dept, mak
 
 async def _app(c: Client) -> tuple[str, dict[str, str]]:
     app_id = (await make_app("AI TeamFlow", "teamflow"))["app"]["id"]
-    await c.put(f"/api/v1/apps/{app_id}/scope", {"all": True, "dept_ids": []})
     return app_id, {"X-Caller-App": "teamflow"}
 
 

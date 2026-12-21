@@ -22,14 +22,14 @@ from sqlalchemy import func, or_, select
 from ..app.service import AppService
 from ..audit import Actor
 from ..common import Page, iso
-from ..db.models import App, AppScopeDept, Dept, Tenant, TenantApp, User
+from ..db.models import App, Dept, Tenant, TenantApp, User
 from ..db.tenancy import platform_scope
 from ..errors import Invalid, NotFound
 from ..org.service import OrgService
 from ..perm.data import DataService
 from ..perm.effective import authz_snapshot, can_access
 from ..perm.service import GrantService  # noqa: F401  (保持模块加载顺序，避免循环导入)
-from ..states import Status, UserType
+from ..states import Status
 from ..user.digital import DigitalEmployeeService, digital_view
 from .deps import (
     OpenActorDep,
@@ -211,11 +211,10 @@ async def list_users(
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
 ) -> dict[str, Any]:
-    """选人：只返回本应用可访问范围内的未停用用户。
+    """选人：返回本租户的未停用用户（开通了应用就全员可用）。
 
     types：human（缺省）、digital，逗号分隔 —— 缺省只有人，已接入应用的选人器行为不变，
-    想选数字员工的应用显式开启。应用的部门范围只约束人；数字员工没有部门，本租户开通了应用
-    就都可见。按部门查询（dept_id）永远不返回数字员工。
+    想选数字员工的应用显式开启。按部门查询（dept_id）永远不返回数字员工。
     email、owner_id：代码仓库按邮箱给实例账号找候选成员、显示数字员工的所有者，一次取齐不逐个查。
     """
     pg = Page(page, size)
@@ -227,17 +226,6 @@ async def list_users(
         .outerjoin(Dept, Dept.uuid == User.dept_uuid)
         .where(User.status == Status.ACTIVE, User.user_type.in_(wanted))
     )
-    opened = await AppService(session, Actor.system()).tenant_app(app.uuid)
-    if opened is None or not opened.scope_all:
-        scope = list(
-            await session.scalars(
-                select(Dept)
-                .join(AppScopeDept, AppScopeDept.dept_uuid == Dept.uuid)
-                .where(AppScopeDept.app_uuid == app.uuid)
-            )
-        )
-        in_scope = [Dept.path.like(d.path + "%") for d in scope]
-        stmt = stmt.where(or_(User.user_type == UserType.DIGITAL, *in_scope))
     if dept_id:
         d = await OrgService(session, Actor.system()).get(dept_id)
         stmt = (

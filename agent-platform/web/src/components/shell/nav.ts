@@ -118,7 +118,6 @@ export const PLATFORMS: Platform[] = [
       { href: "/models", icon: "layers", label: "模型", match: (p) => p === "/models" },
       { href: "/models/market", icon: "grid", label: "模型市场", match: under("/models/market") },
       { href: "/models/keys", icon: "key", label: "我的 Key", match: under("/models/keys") },
-      { href: "/models/calls", icon: "list", label: "调用记录", match: under("/models/calls") },
       {
         href: "/models/accounts",
         icon: "plug",

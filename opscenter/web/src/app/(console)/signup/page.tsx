@@ -46,7 +46,6 @@ export default function SignupPage() {
 interface SettingsForm {
   enabled: boolean;
   apps: string[];
-  apps_for_everyone: boolean;
   max_users: number | null;
   valid_days: number | null;
   checks_per_ip_minute: number;
@@ -60,7 +59,6 @@ function toForm(s: SignupSettings): SettingsForm {
   return {
     enabled: s.enabled,
     apps: s.plan.apps,
-    apps_for_everyone: s.plan.apps_for_everyone,
     max_users: s.plan.max_users,
     valid_days: s.plan.valid_days,
     ...s.limits,
@@ -128,7 +126,6 @@ function SettingsTab() {
         enabled: v.enabled,
         plan: {
           apps: v.apps ?? [],
-          apps_for_everyone: v.apps_for_everyone,
           max_users: v.max_users ?? null,
           valid_days: v.valid_days ?? null,
           quotas: quotasOut(custom),
@@ -188,9 +185,6 @@ function SettingsTab() {
           ) : (
             <Select mode="tags" placeholder="应用编码，如 atlas" />
           )}
-        </Form.Item>
-        <Form.Item name="apps_for_everyone" valuePropName="checked">
-          <Checkbox>开通的应用全员可用（不勾 = 默认无人，由企业管理员自己配范围）</Checkbox>
         </Form.Item>
         <div className="ops-cols-2">
           <Form.Item name="max_users" label="人员名额" extra="不填 = 不限">

@@ -24,7 +24,6 @@ from ..audit import Actor, record
 from ..common import require_text
 from ..db.models import (
     App,
-    AppScopeDept,
     AppToken,
     AuditEvent,
     Credential,
@@ -91,7 +90,6 @@ _PURGE_BEFORE_USERS: list[Any] = [
     Grant,
     PositionRole,
     Position,
-    AppScopeDept,
     TenantApp,
     AppToken,
     Role,  # 本租户自定义的；角色上的操作、菜单随外键级联
@@ -150,19 +148,16 @@ class TenantService:
         max_users: int | None = None,
         expires_at: datetime | None = None,
         apps: list[str] | None = None,
-        apps_for_everyone: bool = False,
         settings: Any,
     ) -> tuple[Tenant, User, str | None, bool]:
         """建租户 + 根部门 + 首个租户超级管理员，开通应用。→ (租户, 管理员, 临时密码, 是否新建)。
 
         admin 带了 password（自助注册）：首个管理员用这个密码，不合规拒绝，临时密码为空。
-        apps_for_everyone：开通的应用全员可用（不给 = 默认无人，由租户自己配范围）。
 
         ★ 按 uuid 幂等（运营中心超时后会用同一个 uuid 重做）：已经建过就只补开通应用；首个管理员
           还没登录过就重发临时密码（上一次的可能没送到运营人员手里），登录过或密码是他自己设的就不再给。
         """
         password = admin.get("password")
-        scope_all = True if apps_for_everyone else None
         code = (code or "").strip().lower()
         with platform_scope(self.session):
             existing = (
@@ -171,7 +166,7 @@ class TenantService:
         if existing is not None:
             if existing.code != code:
                 raise Conflict("TENANT_UUID_CONFLICT", "这个租户 uuid 已被别的企业代码使用")
-            await self._enable_apps(existing, apps or [], scope_all=scope_all)
+            await self._enable_apps(existing, apps or [])
             if password:
                 # 自助注册的重做：密码是注册人自己设的，不能拿临时密码替掉
                 return existing, await self._admin(existing, settings), None, False
@@ -249,7 +244,7 @@ class TenantService:
             )
             await self.session.flush()
         tenant.admin_uuid = user.uuid
-        await self._enable_apps(tenant, apps or [], scope_all=scope_all)
+        await self._enable_apps(tenant, apps or [])
         await self.session.flush()
         return tenant, user, temp, True
 
@@ -404,22 +399,17 @@ class TenantService:
             opened = {ta.app_uuid: ta for ta in await self.session.scalars(select(TenantApp))}
         return [(a, opened.get(a.uuid)) for a in apps]
 
-    async def set_app(
-        self, uuid: UUID, app_uuid: UUID, enabled: bool, *, scope_all: bool | None = None
-    ) -> None:
-        """给租户开通 / 关闭应用。开通后范围默认无人（scope_all=False），由租户自己配；
-        scope_all=True 开成全员可访问（运营中心给系统租户开通自己时用）。"""
+    async def set_app(self, uuid: UUID, app_uuid: UUID, enabled: bool) -> None:
+        """给租户开通 / 关闭应用。开通了本租户全员可用。"""
         t = await self.get(uuid)
         app = (
             await self.session.execute(select(App).where(App.uuid == app_uuid))
         ).scalar_one_or_none()
         if app is None or app.is_builtin:
             raise NotFound("APP_NOT_FOUND", "应用不存在")
-        await self._switch_app(t, app, enabled, scope_all=scope_all)
+        await self._switch_app(t, app, enabled)
 
-    async def _enable_apps(
-        self, t: Tenant, codes: list[str], *, scope_all: bool | None = None
-    ) -> None:
+    async def _enable_apps(self, t: Tenant, codes: list[str]) -> None:
         for code in dict.fromkeys(c.strip() for c in codes if c and c.strip()):
             app = (
                 await self.session.execute(
@@ -428,11 +418,9 @@ class TenantService:
             ).scalar_one_or_none()
             if app is None:
                 raise Invalid("APP_NOT_FOUND", f"应用 {code} 不存在", field="apps")
-            await self._switch_app(t, app, True, scope_all=scope_all)
+            await self._switch_app(t, app, True)
 
-    async def _switch_app(
-        self, t: Tenant, app: App, enabled: bool, *, scope_all: bool | None = None
-    ) -> None:
+    async def _switch_app(self, t: Tenant, app: App, enabled: bool) -> None:
         if enabled and app.system_only and not t.is_system:
             raise Conflict("SYSTEM_ONLY_APP", f"{app.name} 只能开给系统租户")
         with tenant_scope(self.session, t.uuid):
@@ -444,8 +432,6 @@ class TenantService:
                 self.session.add(row)
             elif row is not None:
                 row.status = Status.ACTIVE if enabled else Status.DISABLED
-            if enabled and scope_all is not None and row is not None:
-                row.scope_all = scope_all
             await self.session.flush()
             if enabled:
                 await self._grant_admin_role(t, app)

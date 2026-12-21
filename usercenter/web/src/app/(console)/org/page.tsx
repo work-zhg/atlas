@@ -80,13 +80,12 @@ export default function OrgPage() {
   async function remove() {
     if (!detail.data) return;
     try {
-      const impact = await api.del<{ app_scopes: string[]; grants: number; data_acls: number }>(`/depts/${detail.data.id}`, { dry_run: true });
+      const impact = await api.del<{ grants: number; data_acls: number }>(`/depts/${detail.data.id}`, { dry_run: true });
       modal.confirm({
         title: `删除部门 · ${detail.data.name}`,
         content: (
           <div>
             确定删除「{detail.data.path.join(" / ")}」？
-            {impact.app_scopes.length > 0 && <Alert style={{ marginTop: 8 }} type="warning" message={`将从 ${impact.app_scopes.join("、")} 的可访问范围中移除`} />}
             {(impact.grants > 0 || impact.data_acls > 0) && (
               <Alert style={{ marginTop: 8 }} type="warning" message={`将撤销授予该部门的 ${impact.grants} 条角色授权、${impact.data_acls} 条数据授权`} />
             )}

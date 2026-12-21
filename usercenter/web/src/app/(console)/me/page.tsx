@@ -3,11 +3,14 @@
 /**
  * 个人中心 › 个人资料：姓名、部门由管理员维护（只读）；邮箱、手机本人可改。
  * 直属上级按组织架构计算，直接显示。
+ * 修改密码：弹窗，规则逐条打勾；改完其他设备上的登录会退出。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, Descriptions, Divider, Form, Input } from "antd";
+import { App, Button, Card, Descriptions, Divider, Form, Input, Modal } from "antd";
+import { useState } from "react";
 
-import { PageHead, PersonAvatar } from "@/components/common";
+import { SetPasswordForm } from "@/components/auth/AuthCard";
+import { PageHead, PersonAvatar, SquareIcon } from "@/components/common";
 import { api, errorText } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
@@ -15,6 +18,7 @@ export default function ProfilePage() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const { message } = App.useApp();
+  const [pwdOpen, setPwdOpen] = useState(false);
   if (!me) return <Card loading />;
 
   async function save(v: { email: string; phone: string }) {
@@ -73,6 +77,29 @@ export default function ProfilePage() {
           </div>
         </Form>
       </Card>
+      <Card style={{ marginTop: 14 }}>
+        <div className="uc-row" style={{ gap: 14 }}>
+          <SquareIcon icon="key" size={40} />
+          <div className="uc-grow">
+            <b>登录密码</b>
+            <div className="uc-sub">要求：{me.password_policy}。修改后，其他设备上的登录会退出。</div>
+          </div>
+          <Button onClick={() => setPwdOpen(true)}>修改密码</Button>
+        </div>
+      </Card>
+      <Modal open={pwdOpen} footer={null} onCancel={() => setPwdOpen(false)} destroyOnHidden width={440}>
+        <div style={{ paddingTop: 8 }}>
+          <SetPasswordForm
+            me={me}
+            submitText="修改密码"
+            title="修改密码"
+            onDone={() => {
+              setPwdOpen(false);
+              message.success("密码已修改；其他设备上的登录已退出");
+            }}
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -91,11 +91,6 @@ export function AppSwitcher({ current, className }: { current: string; className
               <Tile key={a.id} name={a.name} icon={a.icon} href={a.home_url!} current={a.code === current} />
             ))}
           </div>
-          <div style={{ borderTop: "1px solid rgba(0,0,0,.06)", marginTop: 6, paddingTop: 6, textAlign: "center" }}>
-            <a href={`${UC_UI_BASE}/me/apps`} style={{ display: "block", padding: 6, fontSize: 13, color: "inherit" }}>
-              查看我的全部应用
-            </a>
-          </div>
         </div>
       }
     >

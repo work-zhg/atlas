@@ -22,7 +22,6 @@ async def test_uc_data_permissions_adapter() -> None:
     he, _ = await make_user(c, "he.chao", root)
     # 内网免令牌：知识库以 Atlas 应用的身份调用（X-Caller-App: atlas，内网身份传递 §3）
     app_id = (await make_app("Atlas", "atlas"))["app"]["id"]
-    await c.put(f"/api/v1/apps/{app_id}/scope", {"all": True, "dept_ids": []})
     ops = OpsClient()
     dt = (
         await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": DATA_CODE, "name": "知识库"})

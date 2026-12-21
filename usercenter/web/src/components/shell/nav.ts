@@ -4,7 +4,7 @@
  * ★ 显不显示只是体验，权限在服务端。可见条件沿用后端给的两样东西：
  *   - 菜单编码（/auth/me 的 menus，由内置应用的菜单 + 登录人的角色算出）：org、users、apps；
  *   - 操作码（/auth/me 的 permissions）：「权限」下的角色、岗位、数据、授权各看各的查看权限。
- * ★ 个人中心人人可见（个人资料、账号安全、我的应用、我的数据）。
+ * ★ 个人中心人人可见（个人资料，含修改密码）。
  */
 import type { IconName } from "@/components/Icon";
 import type { Me, MenuNode } from "@/lib/types";
@@ -61,20 +61,11 @@ export const PLATFORMS: Platform[] = [
     ],
   },
   {
-    id: "apps",
-    label: "应用",
-    icon: "box",
-    items: [{ href: "/apps", icon: "grid", label: "已开通的应用", match: under("/apps"), visible: menu("apps") }],
-  },
-  {
     id: "me",
     label: "个人中心",
     icon: "user",
     items: [
       { href: "/me", icon: "user", label: "个人资料", match: (p) => p === "/me", visible: always },
-      { href: "/me/security", icon: "lock", label: "账号安全", match: under("/me/security"), visible: always },
-      { href: "/me/apps", icon: "grid", label: "我的应用", match: under("/me/apps"), visible: always },
-      { href: "/me/data", icon: "database", label: "我的数据", match: under("/me/data"), visible: always },
     ],
   },
 ];

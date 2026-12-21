@@ -109,20 +109,6 @@ body {
   font-size: 12px;
 }
 
-.uc-code {
-  background: var(--bg-code);
-  border: 1px solid var(--line);
-  color: var(--fg-2);
-  border-radius: var(--r-md);
-  padding: 10px 12px;
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.6;
-  overflow: auto;
-  white-space: pre;
-  margin: 0;
-}
-
 /* 左栏（树 / 列表）+ 右侧详情 */
 .uc-split {
   display: grid;
@@ -298,46 +284,7 @@ body {
   border-bottom: none;
 }
 
-/* 单选卡片（可访问范围） */
-.uc-radio-card {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 14px;
-  cursor: pointer;
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  background: var(--bg-1);
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-}
-
-.uc-radio-card:hover {
-  border-color: var(--line-2);
-}
-
-.uc-radio-card[aria-checked="true"] {
-  border-color: var(--primary-hover);
-  background: #f8f8ff;
-  box-shadow: 0 0 0 3px var(--primary-soft);
-}
-
-.uc-radio-card .dot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 1.5px solid #c5cad6;
-  flex: none;
-  margin-top: 3px;
-}
-
-.uc-radio-card[aria-checked="true"] .dot {
-  border: 5px solid var(--primary);
-}
-
-/* 卡片网格（应用目录、我的应用） */
+/* 卡片网格（用户详情的应用） */
 .uc-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -391,24 +338,3 @@ a.uc-acard:hover {
   margin-top: auto;
 }
 
-/* 菜单预览（应用详情 › 菜单） */
-.uc-pv {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg-side);
-  padding: 8px 6px;
-  font-size: 13px;
-  min-height: 120px;
-}
-
-.uc-pv-dir {
-  color: var(--fg-3);
-  font-size: 11.5px;
-  padding: 8px 10px 4px;
-}
-
-.uc-pv-item {
-  padding: 6px 10px;
-  border-radius: 6px;
-  color: var(--fg-2);
-}

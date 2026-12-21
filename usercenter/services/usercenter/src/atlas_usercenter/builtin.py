@@ -45,7 +45,6 @@ OPERATIONS: list[tuple[str, str, str]] = [
     # ★ 数据编码级授权（「全部智能体 · Owner」这类）：权限体系本身的信任根，只给超级管理员。
     #   业务应用的角色里不再有「管理全部 xx」的操作码 —— 那属于数据权限领域
     ("数据权限", "data:type_grant", "数据编码级授权（某编码下全部数据）"),
-    ("应用", "tenant_app:manage", "本租户已开通应用的可访问范围"),
 ]
 # ★ 没有平台级操作码（租户隔离设计 §7）：租户目录、应用目录（应用、操作、菜单、数据编码、
 #   应用内置角色）都归运营中心，经运营接口（api/ops.py）维护，不在任何租户的角色里。
@@ -57,7 +56,6 @@ MENUS: list[tuple[str, str, str, str, bool]] = [
     ("users", "用户管理", "👤", "/users", False),
     # ★ 公共菜单：人人都可能是某条数据的 Owner，至少要能进「数据授权」
     ("grants", "权限管理", "🛂", "/grants", True),
-    ("apps", "应用接入", "🔗", "/apps", False),
 ]
 
 _ALL_OPS = [code for _, code, _ in OPERATIONS]
@@ -68,7 +66,7 @@ ROLES: list[tuple[str, str, str, list[str], list[str]]] = [
         "超级管理员",
         "本租户的全部操作",
         _ALL_OPS,
-        ["org", "users", "apps"],
+        ["org", "users"],
     ),
     (
         "UC_USER_ADMIN",
@@ -76,7 +74,7 @@ ROLES: list[tuple[str, str, str, list[str], list[str]]] = [
         "维护组织、用户与岗位，可为用户和组织授权",
         [c for c in _ALL_OPS if c.split(":")[0] in ("org", "user", "grant", "position")]
         + ["role:view"],
-        ["org", "users", "apps"],
+        ["org", "users"],
     ),
     (
         "UC_AUDITOR",

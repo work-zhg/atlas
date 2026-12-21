@@ -108,10 +108,9 @@ export interface AppInfo {
   description: string | null;
   app_key: string | null;
   secret_tail: string | null;
-  scope_all: boolean;
   status: "active" | "disabled";
   is_builtin: boolean;
-  /** 入口地址：「应用切换」「我的应用」点开去这里（同源路径或完整地址）；空 = 不提供入口 */
+  /** 入口地址：「应用切换」点开去这里（同源路径或完整地址）；空 = 不提供入口 */
   home_url: string | null;
   created_at: string | null;
   version: number;
@@ -119,8 +118,6 @@ export interface AppInfo {
   menus?: number;
   roles?: number;
   data_types?: number;
-  accessible_users?: number;
-  scope_dept_ids?: string[];
 }
 
 export interface Operation {
@@ -165,10 +162,11 @@ export interface Role {
 export interface DataTypeInfo {
   id: string;
   app_id: string;
+  /** 所属应用的名字 */
+  app: string;
   code: string;
   name: string;
   description: string | null;
-  data_count?: number;
 }
 
 export interface GrantRow {

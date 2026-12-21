@@ -24,7 +24,6 @@ H = {"X-Caller-App": "atlas"}
 
 async def _app(c: Client, name: str = "Atlas", code: str = "atlas") -> str:
     app_id = (await make_app(name, code))["app"]["id"]
-    await c.put(f"/api/v1/apps/{app_id}/scope", {"all": True, "dept_ids": []})
     return app_id
 
 

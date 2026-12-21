@@ -22,7 +22,6 @@ from ..builtin import SUPER_ROLE_CODE
 from ..common import advisory_lock
 from ..db.models import (
     App,
-    AppScopeDept,
     Dept,
     Grant,
     Menu,
@@ -175,17 +174,8 @@ async def can_access(session: AsyncSession, user: User, app: App) -> bool:
             )
         )
     ).scalar_one_or_none()
-    if opened is None or opened.status != Status.ACTIVE:
-        return False
-    if opened.scope_all or user.is_digital:
-        return True
-    chain = await dept_chain(session, user.dept_uuid)
-    hit = await session.scalar(
-        select(AppScopeDept.uuid)
-        .where(AppScopeDept.app_uuid == app.uuid, AppScopeDept.dept_uuid.in_(chain))
-        .limit(1)
-    )
-    return hit is not None
+    # 租户开通了就全员可用
+    return opened is not None and opened.status == Status.ACTIVE
 
 
 async def visible_menu_tree(

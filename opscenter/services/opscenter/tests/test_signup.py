@@ -72,7 +72,6 @@ async def _open_signup(boss: Console, **changes: Any) -> dict[str, Any]:
         "enabled": True,
         "plan": {
             "apps": ["atlas"],
-            "apps_for_everyone": True,
             "max_users": 5,
             "valid_days": 30,
             "quotas": {"alpha": {"storage_bytes": 1024}},

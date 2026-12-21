@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, record
 from ..common import UNSET, Page, advisory_lock, require_text
-from ..db.models import App, AppScopeDept, DataAcl, Dept, Grant, User
+from ..db.models import DataAcl, Dept, Grant, User
 from ..errors import Conflict, Invalid, NotFound
 from ..ids import uuid7
 from ..states import Status
@@ -397,24 +397,17 @@ class OrgService:
                 children=children,
                 members=members,
             )
-        apps = list(
-            await self.session.scalars(
-                select(App.name)
-                .join(AppScopeDept, AppScopeDept.app_uuid == App.uuid)
-                .where(AppScopeDept.dept_uuid == dept.uuid)
-            )
-        )
         grants = await self.session.scalar(
             select(func.count()).select_from(Grant).where(Grant.dept_uuid == dept.uuid)
         )
         acls = await self.session.scalar(
             select(func.count()).select_from(DataAcl).where(DataAcl.dept_uuid == dept.uuid)
         )
-        impact = {"app_scopes": apps, "grants": grants, "data_acls": acls}
+        impact = {"grants": grants, "data_acls": acls}
         if dry_run:
             return impact
         names = await self.path_names(dept)
-        # 应用范围、授予该部门的授权与数据授权由外键 ON DELETE CASCADE 一并清理
+        # 授予该部门的授权与数据授权由外键 ON DELETE CASCADE 一并清理
         await self.session.delete(dept)
         await self.session.flush()
         record(

@@ -320,7 +320,7 @@ class App(Keys, Audited, Base):
 
 
 class TenantApp(Keys, TenantOwned, Base):
-    """租户开通应用（租户设计 §05）：开通状态与本租户的可访问范围（全员或指定部门）。
+    """租户开通应用（租户设计 §05）：开通了，本租户全员都能用（没有按部门的可访问范围）。
 
     内置应用（用户中心）不需要这一行：每个租户都可以用。
     """
@@ -331,35 +331,12 @@ class TenantApp(Keys, TenantOwned, Base):
         ForeignKey("uc_app.uuid", ondelete="CASCADE"), nullable=False
     )
     status: Mapped[str] = mapped_column(String(16), default=Status.ACTIVE, nullable=False)
-    #: 全员可访问；否则看 uc_app_scope_dept。★ 默认 False：开通后先配范围，避免对全员开放
-    scope_all: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     enabled_by: Mapped[UUID | None] = mapped_column(UUIDType)
     enabled_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
     __table_args__ = (
         CheckConstraint(check_in("status", Status), name="status_enum"),
         UniqueConstraint("tenant_uuid", "app_uuid", name="uq_uc_tenant_app"),
-    )
-
-
-class AppScopeDept(Keys, TenantOwned, Base):
-    """某租户开通某应用后的可访问部门（含下级）。"""
-
-    __tablename__ = "uc_app_scope_dept"
-
-    app_uuid: Mapped[UUID] = mapped_column(
-        ForeignKey("uc_app.uuid", ondelete="CASCADE"), nullable=False
-    )
-    dept_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-
-    __table_args__ = (
-        UniqueConstraint("app_uuid", "dept_uuid", name="uq_uc_app_scope"),
-        ForeignKeyConstraint(
-            ["tenant_uuid", "dept_uuid"],
-            ["uc_dept.tenant_uuid", "uc_dept.uuid"],
-            name="fk_uc_app_scope_dept_dept",
-            ondelete="CASCADE",
-        ),
     )
 
 

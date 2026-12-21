@@ -26,14 +26,9 @@ router = APIRouter(prefix="/api/v1", tags=["apps"])
 
 
 def _can_view_meta(p: Principal) -> None:
-    """操作目录、菜单、角色：role:view 或 tenant_app:manage 可看（维护角色需要看到它们）。"""
-    if not (p.has("role:view") or p.has("tenant_app:manage")):
-        raise Forbidden("PERMISSION_DENIED", "缺少操作权限：role:view 或 tenant_app:manage")
-
-
-class ScopeBody(BaseModel):
-    all: bool
-    dept_ids: list[UUID] = []
+    """操作目录、菜单、角色：role:view 可看（维护角色需要看到它们）。"""
+    if not p.has("role:view"):
+        raise Forbidden("PERMISSION_DENIED", "缺少操作权限：role:view")
 
 
 class RoleCreate(BaseModel):
@@ -61,14 +56,7 @@ async def _tenant_view(svc: AppService, a: Any, p: Principal) -> dict[str, Any] 
     enabled = a.is_builtin or (opened is not None and opened.status == Status.ACTIVE)
     if not enabled:
         return None
-    extra: dict[str, Any] = {
-        "enabled": enabled,
-        "scope_all": a.is_builtin or bool(opened and opened.scope_all),
-    }
-    if p.has("tenant_app:manage"):
-        extra["accessible_users"] = await svc.accessible_users(a)
-        extra["scope_dept_ids"] = [str(d) for d in await svc.scope_depts(a.uuid)]
-    return extra
+    return {"enabled": enabled}
 
 
 @router.get("/apps")
@@ -96,18 +84,6 @@ async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[st
         raise NotFound("APP_NOT_FOUND", "应用不存在")
     view = app_view(app, **await svc.counts(app.uuid), **tv)
     return {**view, "app_key": None, "secret_tail": None}
-
-
-@router.put("/apps/{app_id}/scope")
-async def set_scope(
-    app_id: UUID,
-    body: ScopeBody,
-    session: SessionDep,
-    p: Principal = require("tenant_app:manage"),
-) -> dict[str, Any]:
-    """本租户内的可访问范围（租户设计 §04）—— 租户自己的事，不需要平台权限。"""
-    n = await AppService(session, p.actor).set_scope(app_id, body.all, body.dept_ids)
-    return {"accessible_users": n}
 
 
 # ───────────────────────────── 操作
@@ -251,8 +227,9 @@ async def list_data_types(
 
 @router.get("/data-types")
 async def all_data_types(session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
-    """数据授权页的筛选项：所有登录用户可见（只返回编码与名称）。"""
-    return [data_type_view(d) for d in await AppService(session, p.actor).data_types()]
+    """数据权限页：本租户开通了的应用的数据编码（编码、名称、所属应用）。所有登录用户可见。"""
+    svc = AppService(session, p.actor)
+    return [data_type_view(d, app=name) for d, name in await svc.tenant_data_types()]
 
 
 _ = SettingsDep
