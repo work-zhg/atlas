@@ -9,4 +9,4 @@
  * 宿主要有 antd 5 与 @tanstack/react-query 5（QueryClientProvider）。
  */
 export { JobsPanel, type JobsPanelProps } from "./JobsPanel";
-export { JobsError, listJobs, type InstanceJobOut, type JobsClient, type JobsOut } from "./api";
+export { JobsError, listJobs, type InstanceJobOut, type InstanceOut, type JobsClient, type JobsOut } from "./api";

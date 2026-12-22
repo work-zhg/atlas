@@ -73,7 +73,7 @@ spec:
           ports: [{containerPort: 8060, name: http}]
           env: *memory-env
           readinessProbe:
-            httpGet: {path: /health, port: 8060}
+            httpGet: {path: /readyz, port: 8060}
             periodSeconds: 3
           resources:
             requests: {cpu: 50m, memory: 128Mi}

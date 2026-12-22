@@ -150,6 +150,116 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
     assert r.status_code == 200 and _plain(await env.decrypt("llm", v1)) == "old"
 
 
+async def test_batch_decrypt_and_rewrap(env: Env) -> None:
+    """逐条给结果，一条没成不影响别的；审计一条一行；查库次数不随条数增长。"""
+    from atlas_kms.db.session import get_engine
+    from sqlalchemy import event
+
+    ops = {"atlas": ["encrypt", "decrypt", "rewrap"]}
+    key = await env.create_key("atlas.credential", ops)
+    await env.create_key("atlas.sandbox-token", ops)
+    await env.create_key("uc.webhook", {"usercenter": ["encrypt", "decrypt"]})
+
+    async def seal(code: str, text: str, caller: str = "atlas") -> str:
+        return (await env.encrypt(caller, code, text)).json()["ciphertext"]
+
+    v1 = [await seal("atlas.credential", f"机密 {i}") for i in range(6)]
+    other = await seal("atlas.sandbox-token", "令牌")
+    foreign = await seal("uc.webhook", "别人的", "usercenter")
+    await env.http.post(f"/v1/keys/{key['id']}/rotate", headers=env.as_(env.owner))
+    v2 = await seal("atlas.credential", "新的")
+    broken = v1[0][:-6] + ("AAAAAA" if v1[0][-6:] != "AAAAAA" else "BBBBBB")
+
+    async def post(path: str, texts: list[str]) -> tuple[int, dict]:  # type: ignore[type-arg]
+        seen: list[str] = []
+
+        def count(_c: object, _cur: object, statement: str, *_: object) -> None:
+            seen.append(statement)
+
+        env.app.state.kms.materials._entries.clear()  # 模拟刚重启：材料也要从库里取
+        engine = get_engine().sync_engine
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            r = await env.http.post(path, json={"ciphertexts": texts}, headers=env.caller("atlas"))
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert r.status_code == 200, r.text
+        return len(seen), r.json()
+
+    before = len(await _events())
+    one, _ = await post("/v1/decrypt/batch", v1[:1])
+    many, body = await post("/v1/decrypt/batch", [*v1, other, v2, foreign, broken, "不是密文"])
+    assert many == one
+    items = body["items"]
+    plain = [base64.b64decode(i["plaintext"]).decode() for i in items[:8]]
+    assert plain == [*(f"机密 {i}" for i in range(6)), "令牌", "新的"]
+    assert [i["error"]["status"] for i in items[8:]] == [403, 400, 400]
+    assert [i["error"]["code"] for i in items[8:]] == [
+        "NOT_GRANTED", "DECRYPT_FAILED", "DECRYPT_FAILED",
+    ]  # fmt: skip
+    events = (await _events())[before + 1 :]
+    assert [(e.key_code, e.version, e.outcome, e.reason) for e in events] == [
+        *(("atlas.credential", 1, "ok", None) for _ in range(6)),
+        ("atlas.sandbox-token", 1, "ok", None),
+        ("atlas.credential", 2, "ok", None),
+        ("uc.webhook", 1, "denied", "not_granted"),
+        ("atlas.credential", 1, "failed", "tag_mismatch"),
+        (None, None, "failed", "malformed"),
+    ]
+
+    one, _ = await post("/v1/rewrap/batch", v1[:1])
+    many, body = await post("/v1/rewrap/batch", [*v1, v2, foreign])
+    assert many == one
+    assert [i["rewrapped"] for i in body["items"][:7]] == [True] * 6 + [False]
+    assert body["items"][6]["ciphertext"] == v2
+    assert body["items"][7]["error"]["code"] == "NOT_GRANTED"
+    renewed = [i["ciphertext"] for i in body["items"][:6]]
+    assert all(":atlas.credential:2:" in ct for ct in renewed)
+    _, body = await post("/v1/decrypt/batch", renewed)
+    assert [base64.b64decode(i["plaintext"]).decode() for i in body["items"]] == plain[:6]
+
+    # 认不出调用方：整个请求被拒，每条照样记审计；条数有上限；空的什么都不做
+    before = len(await _events())
+    r = await env.http.post("/v1/decrypt/batch", json={"ciphertexts": v1[:3]})
+    assert r.status_code == 401 and r.json()["code"] == "NO_CALLER"
+    denied = (await _events())[before:]
+    assert [(e.outcome, e.reason) for e in denied] == [("denied", "no_caller")] * 3
+    r = await env.http.post(
+        "/v1/decrypt/batch", json={"ciphertexts": ["x"] * 101}, headers=env.caller("atlas")
+    )
+    assert r.status_code == 422
+    assert (await post("/v1/decrypt/batch", []))[1] == {"items": []}
+
+
+async def test_batch_encrypt(env: Env) -> None:
+    """一把密钥一次加密几条：各用各的随机数、能各自解开；没授权的每条照样记审计。"""
+    ops = {"atlas": ["encrypt", "decrypt"], "llm": ["decrypt"]}
+    await env.create_key("atlas.credential", ops)
+    texts = ["甲", "乙", "甲"]
+    body = {
+        "key": "atlas.credential",
+        "plaintexts": [base64.b64encode(t.encode()).decode() for t in texts],
+    }
+    r = await env.http.post("/v1/encrypt/batch", json=body, headers=env.caller("atlas"))
+    assert r.status_code == 200, r.text
+    sealed = [i["ciphertext"] for i in r.json()["items"]]
+    assert len(set(sealed)) == 3
+    assert [_plain(await env.decrypt("atlas", ct)) for ct in sealed] == texts
+
+    before = len(await _events())
+    r = await env.http.post("/v1/encrypt/batch", json=body, headers=env.caller("llm"))
+    assert r.status_code == 200
+    assert [i["error"]["code"] for i in r.json()["items"]] == ["NOT_GRANTED"] * 3
+    denied = (await _events())[before:]
+    assert [(e.action, e.outcome) for e in denied] == [("encrypt", "denied")] * 3
+
+    for bad in (["不是 base64"], ["eA=="] * 101):
+        r = await env.http.post(
+            "/v1/encrypt/batch", json=body | {"plaintexts": bad}, headers=env.caller("atlas")
+        )
+        assert r.status_code == 422
+
+
 async def test_destroy_flow(env: Env) -> None:
     from atlas_kms.jobs import VersionDestroyJob
     from atlas_kms.keys import KeyVersion

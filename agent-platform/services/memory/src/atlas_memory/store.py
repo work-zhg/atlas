@@ -155,13 +155,13 @@ def revision_view(r: Revision) -> dict[str, Any]:
     }
 
 
-def _json_contains(column: Any, value: Mapping[str, Any]) -> Any:
+def _json_contains(column: Any, value: Mapping[str, Any] | list[Any]) -> Any:
     """JSONB 包含（@>）。列类型是 JSON/JSONB 变体，通用 JSON 比较器没有 contains。
 
     ★ 用 type_coerce 而不是 cast(json.dumps(…), JSONB)：后者会让 JSONB 的绑定处理器把那段
       字符串再序列化一次，变成一个 JSON 字符串，包含判断永远为假。
     """
-    return column.op("@>")(sa.type_coerce(dict(value), postgresql.JSONB))
+    return column.op("@>")(sa.type_coerce(value, postgresql.JSONB))
 
 
 def check_topic_code(code: str) -> str:
@@ -307,6 +307,19 @@ class MemoryStore:
             )
         )
 
+    async def _active_topics(self, inst: Instance, codes: Iterable[str]) -> list[Topic]:
+        wanted = set(codes)
+        if not wanted:
+            return []
+        rows = await self.session.scalars(
+            select(Topic)
+            .where(
+                Topic.instance_uuid == inst.uuid, Topic.code.in_(wanted), Topic.status == "active"
+            )
+            .order_by(Topic.id)
+        )
+        return list(rows)
+
     async def _latest_topic(self, inst: Instance, code: str) -> Topic | None:
         return await self.session.scalar(
             select(Topic)
@@ -381,14 +394,32 @@ class MemoryStore:
 
     async def load_topic(self, inst: Instance | None, code: str) -> tuple[Topic, list[Entry]]:
         topic = await self.topic(inst, code)
-        entries = (
-            await self.session.scalars(
-                select(Entry)
-                .where(Entry.topic_uuid == topic.uuid, Entry.status == "active")
-                .order_by(Entry.number)
-            )
-        ).all()
-        return topic, list(entries)
+        return topic, (await self._active_entries([topic])).get(topic.uuid, [])
+
+    async def load_topics(
+        self, inst: Instance | None, codes: Iterable[str]
+    ) -> list[tuple[Topic, list[Entry]]]:
+        """若干主题和它们的全部有效条目，一次取完（Atlas 重建常驻块）。
+        不存在、已拆分的不在结果里。"""
+        if inst is None:
+            return []
+        topics = await self._active_topics(inst, codes)
+        entries = await self._active_entries(topics)
+        return [(t, entries.get(t.uuid, [])) for t in topics]
+
+    async def _active_entries(self, topics: Iterable[Topic]) -> dict[UUID, list[Entry]]:
+        """主题 uuid → 有效条目（按编号排）；没有条目的主题不在里面。"""
+        ids = [t.uuid for t in topics]
+        if not ids:
+            return {}
+        out: dict[UUID, list[Entry]] = {}
+        for entry in await self.session.scalars(
+            select(Entry)
+            .where(Entry.topic_uuid.in_(ids), Entry.status == "active")
+            .order_by(Entry.number)
+        ):
+            out.setdefault(entry.topic_uuid, []).append(entry)
+        return out
 
     # ── 写入（§3.5）
 
@@ -428,9 +459,7 @@ class MemoryStore:
         heads: dict[int, Entry] = {}
         skipped: list[int] = []
         conflicts: list[dict[str, Any]] = []
-        for number in dict.fromkeys(req.remove):
-            entry = await self._entry(inst, number)
-            head, forgotten_at = await self._current(inst, entry)
+        for number, (head, forgotten_at) in (await self._current(inst, req.remove)).items():
             if head is not None:
                 if head.occurred_at > req.occurred_at:
                     conflicts.append(
@@ -536,30 +565,65 @@ class MemoryStore:
         return {**rev.result, "replayed": True}
 
     async def _entry(self, inst: Instance, number: int) -> Entry:
-        row = await self.session.scalar(
-            select(Entry).where(Entry.instance_uuid == inst.uuid, Entry.number == number)
-        )
-        if row is None:
-            raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND", number=number)
-        return row
+        [entry] = await self._entries(inst, [number])
+        return entry
 
-    async def _current(self, inst: Instance, entry: Entry) -> tuple[Entry | None, datetime | None]:
-        """条目现在的样子：(有效条目, None) 或 (None, 遗忘的时间)。见模块说明。"""
-        cur = entry
-        seen: set[int] = set()
-        while cur.status != "active":
-            if cur.superseded_by is None or cur.number in seen:
-                return None, cur.retired_at
-            seen.add(cur.number)
-            nxt = await self.session.scalar(
-                select(Entry).where(
-                    Entry.instance_uuid == inst.uuid, Entry.number == cur.superseded_by
-                )
-            )
-            if nxt is None:
-                return None, cur.retired_at
-            cur = nxt
-        return cur, None
+    async def _entries(self, inst: Instance, numbers: Iterable[int]) -> list[Entry]:
+        """这些编号的条目（去重，按给的顺序），一次查完；有一个不存在就报错。"""
+        wanted = list(dict.fromkeys(numbers))
+        if not wanted:
+            return []
+        rows = await self.session.scalars(
+            select(Entry).where(Entry.instance_uuid == inst.uuid, Entry.number.in_(wanted))
+        )
+        return _pick({e.number: e for e in rows}, wanted)
+
+    async def _current(
+        self, inst: Instance, numbers: Iterable[int]
+    ) -> dict[int, tuple[Entry | None, datetime | None]]:
+        """编号 → 条目现在的样子：(有效条目, None) 或 (None, 遗忘的时间)。见模块说明。
+
+        取代链一次查出来，在内存里往后走。
+        """
+        wanted = list(dict.fromkeys(numbers))
+        if not wanted:
+            return {}
+        known = await self._linked(inst, wanted)
+
+        def follow(entry: Entry) -> tuple[Entry | None, datetime | None]:
+            seen: set[int] = set()
+            while entry.status != "active":
+                seen.add(entry.number)
+                after = known.get(entry.superseded_by) if entry.superseded_by is not None else None
+                if after is None or after.number in seen:
+                    return None, entry.retired_at
+                entry = after
+            return entry, None
+
+        return {e.number: follow(e) for e in _pick(known, wanted)}
+
+    async def _linked(
+        self, inst: Instance, numbers: Iterable[int], *, both_ways: bool = False
+    ) -> dict[int, Entry]:
+        """编号 → 条目：给出的条目，加上沿取代关系能走到的全部条目。递归查询，一次查完。
+
+        both_ways：前驱也要（整条取代链）；默认只往后继走。
+        """
+        mine = Entry.instance_uuid == inst.uuid
+        link = (
+            select(Entry.number, Entry.superseded_by)
+            .where(mine, Entry.number.in_(list(numbers)))
+            .cte("link", recursive=True)
+        )
+        step: Any = Entry.number == link.c.superseded_by
+        if both_ways:
+            step = sa.or_(step, Entry.superseded_by == link.c.number)
+        # ★ union（去重）而不是 union_all：取代关系万一成环，也不会一直递归下去
+        link = link.union(select(Entry.number, Entry.superseded_by).join(link, step).where(mine))
+        rows = await self.session.scalars(
+            select(Entry).where(mine, Entry.number.in_(select(link.c.number)))
+        )
+        return {e.number: e for e in rows}
 
     # ── 移动（§3.3）
 
@@ -568,7 +632,7 @@ class MemoryStore:
         if not numbers:
             raise Invalid("至少给出一条条目")
         target = await self.topic(inst, to_code)
-        entries = [await self._entry(inst, n) for n in dict.fromkeys(numbers)]
+        entries = await self._entries(inst, numbers)
         for e in entries:
             if e.status != "active":
                 raise Conflict(f"条目 #{e.number} 已删除，不能移动", code="ENTRY_NOT_ACTIVE")
@@ -614,19 +678,10 @@ class MemoryStore:
         codes = [check_topic_code(g.code) for g in groups]
         if len(codes) != len(set(codes)):
             raise Invalid("分组的主题编码不能重复")
-        for c in codes:
-            if c != code and await self._active_topic(inst, c) is not None:
-                raise Conflict(f"主题 {c} 已存在", code="TOPIC_EXISTS")
-        active = {
-            n
-            for (n,) in (
-                await self.session.execute(
-                    select(Entry.number).where(
-                        Entry.topic_uuid == topic.uuid, Entry.status == "active"
-                    )
-                )
-            ).all()
-        }
+        if taken := await self._active_topics(inst, set(codes) - {code}):
+            raise Conflict(f"主题 {taken[0].code} 已存在", code="TOPIC_EXISTS")
+        by_number = {e.number: e for e in (await self._active_entries([topic])).get(topic.uuid, [])}
+        active = by_number.keys()
         listed = [n for g in groups for n in g.entries]
         if any(not g.entries for g in groups):
             raise Invalid("每一组至少要有一条条目")
@@ -660,14 +715,6 @@ class MemoryStore:
             self.session.add(child)
             created.append(child)
         await self.session.flush()
-        by_number = {
-            e.number: e
-            for e in (
-                await self.session.scalars(
-                    select(Entry).where(Entry.topic_uuid == topic.uuid, Entry.status == "active")
-                )
-            ).all()
-        }
         for g, child in zip(groups, created, strict=True):
             for n in g.entries:
                 by_number[n].topic_uuid = child.uuid
@@ -734,8 +781,7 @@ class MemoryStore:
         """一条条目和它的演变过程（取代链上的全部条目，按编号排）。"""
         if inst is None:
             raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND")
-        entry = await self._entry(inst, number)
-        chain = await self._component(inst, entry)
+        entry, chain = await self._chain(inst, number)
         codes = await self._codes([e.topic_uuid for e in chain])
         return {
             "entry": entry_view(entry, codes.get(entry.topic_uuid)),
@@ -752,9 +798,10 @@ class MemoryStore:
         since: datetime | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> list[Revision]:
+    ) -> tuple[list[Revision], int]:
+        """修订历史，新的在前；第二项是符合条件的总数。"""
         if inst is None:
-            return []
+            return [], 0
         stmt = select(Revision).where(Revision.instance_uuid == inst.uuid)
         if kind:
             stmt = stmt.where(Revision.kind == kind)
@@ -764,10 +811,13 @@ class MemoryStore:
             stmt = stmt.where(_json_contains(Revision.origin, origin))
         if since is not None:
             stmt = stmt.where(Revision.created_at >= _aware(since, "since"))
+        total = int(
+            await self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        )
         rows = await self.session.scalars(
             stmt.order_by(Revision.id.desc()).offset(offset).limit(limit)
         )
-        return list(rows.all())
+        return list(rows.all()), total
 
     # ── 撤销、恢复（§4.7、§7）
 
@@ -796,8 +846,9 @@ class MemoryStore:
             raise Invalid("只能撤销写入")
         if rev.undone_by_uuid is not None:
             raise Conflict("这次写入已经撤销过了", code="ALREADY_UNDONE")
-        added = [await self._entry(inst, n) for n in rev.added]
-        removed = [await self._entry(inst, n) for n in rev.removed]
+        involved = {e.number: e for e in await self._entries(inst, [*rev.added, *rev.removed])}
+        added = [involved[n] for n in rev.added]
+        removed = [involved[n] for n in rev.removed]
         stale = [e.number for e in added if e.status != "active" or e.created_rev_uuid != rev.uuid]
         stale += [
             e.number for e in removed if e.status != "deleted" or e.retired_rev_uuid != rev.uuid
@@ -827,8 +878,8 @@ class MemoryStore:
             e.retired_rev_uuid = undo.uuid
             e.retired_at = now
             e.superseded_by = None
-        for e in removed:
-            home = await self._home_topic(inst, e, hint)
+        homes = await self._home_topics(inst, removed, hint)
+        for e, home in zip(removed, homes, strict=True):
             e.topic_uuid = home.uuid
             e.status = "active"
             e.retired_rev_uuid = None
@@ -854,7 +905,10 @@ class MemoryStore:
         entry = await self._entry(inst, number)
         if entry.status == "active":
             raise Conflict(f"条目 #{number} 已是有效状态", code="ENTRY_ACTIVE")
-        home = await self.topic(inst, topic) if topic else await self._home_topic(inst, entry, None)
+        if topic:
+            home = await self.topic(inst, topic)
+        else:
+            [home] = await self._home_topics(inst, [entry], None)
         entry.topic_uuid = home.uuid
         entry.status = "active"
         entry.retired_rev_uuid = None
@@ -875,30 +929,30 @@ class MemoryStore:
         await self.session.flush()
         return entry, home, changes
 
-    async def _home_topic(self, inst: Instance, entry: Entry, hint: UUID | None) -> Topic:
-        """恢复的条目放回哪个主题：原主题 → 提示的主题（撤销时取新条目所在的）→ 原主题拆出来的。"""
-        topics = await self._topics_of(inst, [entry.topic_uuid, *([hint] if hint else [])])
-        by_uuid = {t.uuid: t for t in topics}
-        for candidate in (entry.topic_uuid, hint):
-            t = by_uuid.get(candidate) if candidate else None
-            if t is not None and t.status == "active":
-                return t
-        cur = by_uuid.get(entry.topic_uuid)
-        seen: set[UUID] = set()
-        while cur is not None and cur.split_into and cur.uuid not in seen:
-            seen.add(cur.uuid)
-            nxt: Topic | None = None
-            for code in cur.split_into:
-                found = await self._latest_topic(inst, code)
-                if found is not None and found.status == "active":
-                    return found
-                nxt = nxt or found
-            cur = nxt
-        raise Conflict(
-            "条目原来所在的主题已不存在，请指定恢复到哪个主题",
-            code="TOPIC_REQUIRED",
-            catalog=[topic_view(t) for t in await self.catalog(inst)],
+    async def _home_topics(
+        self, inst: Instance, entries: list[Entry], hint: UUID | None
+    ) -> list[Topic]:
+        """恢复的条目各放回哪个主题：原主题 → 提示的主题（撤销时取新条目所在的）→ 原主题拆出来的。
+
+        一次取出这个实例的全部主题（含已拆分、已删除的，一个人几十个），在内存里找。
+        """
+        if not entries:
+            return []
+        topics = list(
+            await self.session.scalars(
+                select(Topic).where(Topic.instance_uuid == inst.uuid).order_by(Topic.id)
+            )
         )
+        by_uuid = {t.uuid: t for t in topics}
+        latest = {t.code: t for t in topics}  # 同一个编码先后有过几个主题时，取最新的那个
+        homes = [_home_of(e.topic_uuid, hint, by_uuid, latest) for e in entries]
+        if any(home is None for home in homes):
+            raise Conflict(
+                "条目原来所在的主题已不存在，请指定恢复到哪个主题",
+                code="TOPIC_REQUIRED",
+                catalog=[topic_view(t) for t in topics if t.status == "active"],
+            )
+        return [home for home in homes if home is not None]
 
     # ── 彻底删除（§6.5、§7）
 
@@ -907,8 +961,7 @@ class MemoryStore:
 
         ★ 整条链一起删：否则用户删掉「改用 bun」之后，旧的「用 pnpm」还留在库里。
         """
-        entry = await self._entry(inst, number)
-        chain = await self._component(inst, entry)
+        _, chain = await self._chain(inst, number)
         gone = {e.number for e in chain}
         topics = await self._topics_of(inst, [e.topic_uuid for e in chain])
         await self.session.execute(
@@ -924,45 +977,41 @@ class MemoryStore:
 
         ★ 结果副本（result）里有条目原文，碰到就清空 —— 彻底删除要连原文的副本一起删。
         """
-        revisions = (
-            await self.session.scalars(select(Revision).where(Revision.instance_uuid == inst.uuid))
-        ).all()
+        # 只取提到这些编号的：修订历史随每次写入增长，不整个读出来
+        mentions = [
+            condition
+            for n in gone
+            for condition in (
+                _json_contains(Revision.removed, [n]),
+                _json_contains(Revision.added, [n]),
+                _json_contains(Revision.detail, {"entries": [n]}),
+                _json_contains(Revision.detail, {"groups": [{"entries": [n]}]}),
+            )
+        ]
+        revisions = await self.session.scalars(
+            select(Revision).where(Revision.instance_uuid == inst.uuid, sa.or_(*mentions))
+        )
+        empty: list[UUID] = []
         for rev in revisions:
             removed = [n for n in rev.removed or [] if n not in gone]
             added = [n for n in rev.added or [] if n not in gone]
-            detail = _strip_detail(rev.detail, gone)
-            if (
-                removed == list(rev.removed or [])
-                and added == list(rev.added or [])
-                and (detail == rev.detail)
-            ):
-                continue
             if rev.kind in ("write", "undo", "restore") and not removed and not added:
-                await self.session.delete(rev)
+                empty.append(rev.uuid)
                 continue
-            rev.removed, rev.added, rev.detail, rev.result = removed, added, detail, None
-
-    async def _component(self, inst: Instance, start: Entry) -> list[Entry]:
-        """沿取代关系（前驱和后继两个方向）连起来的全部条目。"""
-        found = {start.number: start}
-        frontier = [start]
-        while frontier:
-            numbers = [e.number for e in frontier]
-            successors = {e.superseded_by for e in frontier if e.superseded_by is not None}
-            rows = (
-                await self.session.scalars(
-                    select(Entry).where(
-                        Entry.instance_uuid == inst.uuid,
-                        sa.or_(
-                            Entry.number.in_(successors - found.keys()),
-                            Entry.superseded_by.in_(numbers),
-                        ),
-                    )
+            rev.removed, rev.added, rev.result = removed, added, None
+            rev.detail = _strip_detail(rev.detail, gone)
+        if empty:
+            await self.session.execute(
+                sa.delete(Revision).where(
+                    Revision.instance_uuid == inst.uuid, Revision.uuid.in_(empty)
                 )
-            ).all()
-            frontier = [r for r in rows if r.number not in found]
-            found.update((r.number, r) for r in frontier)
-        return list(found.values())
+            )
+
+    async def _chain(self, inst: Instance, number: int) -> tuple[Entry, list[Entry]]:
+        """(条目, 它所在的整条取代链：前驱、后继两个方向连起来的全部条目)。"""
+        chain = await self._linked(inst, [number], both_ways=True)
+        [entry] = _pick(chain, [number])
+        return entry, list(chain.values())
 
     # ── 内部
 
@@ -1022,6 +1071,36 @@ class MemoryStore:
 
 def _number(e: Entry) -> int:
     return e.number
+
+
+def _pick(known: Mapping[int, Entry], numbers: Iterable[int]) -> list[Entry]:
+    """按编号取条目；有一个不存在就报错。"""
+    out: list[Entry] = []
+    for number in numbers:
+        if (entry := known.get(number)) is None:
+            raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND", number=number)
+        out.append(entry)
+    return out
+
+
+def _home_of(
+    origin: UUID, hint: UUID | None, by_uuid: Mapping[UUID, Topic], latest: Mapping[str, Topic]
+) -> Topic | None:
+    """恢复的条目放回哪个主题（MemoryStore._home_topics）；都不在了返回 None。"""
+    for candidate in (origin, hint):
+        t = by_uuid.get(candidate) if candidate is not None else None
+        if t is not None and t.status == "active":
+            return t
+    cur = by_uuid.get(origin)
+    seen: set[UUID] = set()
+    while cur is not None and cur.split_into and cur.uuid not in seen:
+        seen.add(cur.uuid)
+        children = [latest[code] for code in cur.split_into if code in latest]
+        active = next((t for t in children if t.status == "active"), None)
+        if active is not None:
+            return active
+        cur = children[0] if children else None
+    return None
 
 
 def _strip_detail(detail: dict[str, Any] | None, gone: set[int]) -> dict[str, Any] | None:

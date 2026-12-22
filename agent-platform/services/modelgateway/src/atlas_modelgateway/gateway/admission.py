@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -215,22 +216,34 @@ class QuotaGuard:
     async def charge(self, key: UUID, cost: Decimal, *, tenant_uuid: UUID | None = None) -> None:
         if cost <= 0:
             return
-        month, _ = self._month_window()
+        month, month_start = self._month_window()
         slot = (key, month)
         if self._redis is not None:
             name = f"{self._prefix}:spend:{key}:{month}"
+            if self._quota is not None:
+                add = partial(
+                    self._quota.add_spend,
+                    name,
+                    cost,
+                    ttl_s=_SPEND_TTL_S,
+                    key_pattern="modelgw:spend:*",
+                )
+                if self._spend_loader is not None and tenant_uuid is not None:
+                    res = await add(only_existing=True)
+                    if res.missing:
+                        # 新月份的第一笔，或 Redis 里的数丢了（主从切换、清空）：先补上已经花的
+                        await self._backfill_spend(slot, tenant_uuid, month_start, redis_key=name)
+                        res = await add()
+                else:
+                    res = await add()
+                known = self._spent.get(slot, Decimal(0)) + cost
+                self._spent[slot] = known if res.total is None else res.total
+                return
             # 若本进程还未确认过 Redis 里的基数且配了回源器，先确保不会在 0 上盲加覆盖掉月初已花金额
             if slot not in self._backfilled and self._spend_loader is not None and tenant_uuid:
                 await self.spent(key, tenant_uuid=tenant_uuid)
             self._spent[slot] = self._spent.get(slot, Decimal(0)) + cost
             self._backfilled.add(slot)
-            if self._quota is not None:
-                updated = await self._quota.add_spend(
-                    name, cost, ttl_s=_SPEND_TTL_S, key_pattern="modelgw:spend:*"
-                )
-                if updated is not None:
-                    self._spent[slot] = updated
-                return
             try:
                 await self._redis.incrbyfloat(name, float(cost))
                 await self._redis.expire(name, _SPEND_TTL_S)

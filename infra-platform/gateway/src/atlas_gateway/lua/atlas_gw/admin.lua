@@ -22,9 +22,9 @@ function _M.bans()
   if ngx.req.get_method() ~= "GET" then
     return json(405, { message = "只支持 GET" })
   end
-  local list = ban.list()
+  local list, shared = ban.list()
   setmetatable(list, cjson.array_mt)
-  return json(200, { bans = list })
+  return json(200, { bans = list, shared = shared })
 end
 
 function _M.unban(addr)

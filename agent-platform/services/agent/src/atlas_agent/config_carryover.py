@@ -4,7 +4,7 @@
     workspace.quota_mb      → capacity.storage_mb_per_person 的系统值
     platform.default_agent  → tenant.default_agent 在原平台租户里的值（TENANT_BACKFILL_UUID）
 
-由 `python -m atlas_agent migrate-appconfig` 在应用配置库升级之后调（必须在它之后：旧的表还没有
+由 `python -m atlas_agent migrate` 在应用配置库升级之后调（必须在它之后：旧的表还没有
 作用域和租户列）。幂等：新键已经有值就不动；新键的行已由启动登记建好、还是空值的，填上旧值并
 留一条修订。旧键的行留在库里不删（代码不再声明，管理接口不再列出）。
 """

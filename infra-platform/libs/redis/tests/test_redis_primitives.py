@@ -1,4 +1,4 @@
-"""高阶原语单测：ScriptRegistry、AtomicQuota、StreamChannel、CoalescedCache、PubSubHub。"""
+"""高阶原语单测：ScriptRegistry、AtomicQuota、StreamChannel。"""
 
 from __future__ import annotations
 
@@ -6,17 +6,18 @@ import asyncio
 from collections import defaultdict
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from atlas_redis import (
     AtomicQuota,
     CircuitBreaker,
-    CoalescedCache,
-    PubSubHub,
     RedisClient,
+    RedisConfig,
+    RedisRuntime,
     ResilienceMiddleware,
-    Resubscribed,
     ScriptRegistry,
+    SpendResult,
     StreamChannel,
 )
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -116,13 +117,30 @@ async def test_atomic_quota_limits_and_degrades_fail_open() -> None:
     assert raw.ttls["k:rpm:1"] == 60
 
     total = await quota.add_spend("k:spend:1", Decimal("1.25"))
-    assert total == Decimal("1.25")
+    assert total == SpendResult(Decimal("1.25"))
 
     # Redis 故障时 Fail-Open 降级放行，不抛异常阻塞模型调用
     raw.fail_next = True
     degraded = await quota.allow("k:rpm:1", limit=2, window_s=60)
     assert degraded.allowed is True and degraded.degraded is True
-    assert await quota.add_spend("k:spend:1", Decimal("0.5")) is None
+    assert await quota.add_spend("k:spend:1", Decimal("0.5")) == SpendResult(None)
+
+
+async def test_spend_is_not_started_over_when_the_total_is_gone() -> None:
+    """★ 累计值丢了（Redis 主从切换、清空）：只加已有的，不能从这一笔重新累起。连真 Redis。"""
+    runtime = RedisRuntime(RedisConfig(url="redis://localhost:6380/15", service="quotatest"))
+    key = f"quotatest:{uuid4().hex}"
+    try:
+        quota = AtomicQuota(commands=runtime.commands, scripts=ScriptRegistry(runtime.commands))
+        lost = await quota.add_spend(key, Decimal("1.5"), only_existing=True)
+        assert lost == SpendResult(None, missing=True)
+        assert await runtime.commands.get(key) is None
+        assert (await quota.add_spend(key, Decimal("10"))).total == Decimal("10")
+        kept = await quota.add_spend(key, Decimal("1.5"), only_existing=True)
+        assert kept == SpendResult(Decimal("11.5"))
+    finally:
+        await runtime.commands.delete(key)
+        await runtime.aclose()
 
 
 # ───────────────────────────── StreamChannel
@@ -244,167 +262,3 @@ async def test_stream_channel_fast_skip_at_tip_and_bad_frame_tolerance() -> None
             break
     assert replayed == ["ok-2", "ok-3", "ok-5", None]
     assert cmd_raw.xrange_calls == 3  # 5 条按 page_size=2 分 3 页（2, 2, 1）
-
-
-# ───────────────────────────── PubSubHub
-
-
-class _FakePubSubConn:
-    def __init__(self, script: list[dict[str, Any] | Exception]) -> None:
-        self.script = list(script)
-        self.subscribed: list[str] = []
-        self.unsubscribed: list[str] = []
-        self.closed = False
-
-    async def subscribe(self, *channels: str) -> None:
-        self.subscribed.extend(channels)
-
-    async def unsubscribe(self, *channels: str) -> None:
-        self.unsubscribed.extend(channels)
-
-    async def get_message(
-        self, *, ignore_subscribe_messages: bool = True, timeout: float = 1.0
-    ) -> Any:
-        if not self.script:
-            await asyncio.sleep(0.02)
-            return None
-        nxt = self.script.pop(0)
-        if isinstance(nxt, Exception):
-            raise nxt
-        return nxt
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
-async def test_pubsub_hub_multiplexes_and_emits_resubscribed_after_reconnect() -> None:
-    conns: list[_FakePubSubConn] = [
-        _FakePubSubConn(
-            [
-                {"type": "message", "channel": "ch:1", "data": "hello"},
-                RedisConnectionError("drop"),
-            ]
-        ),
-        _FakePubSubConn(
-            [
-                {"type": "message", "channel": "ch:1", "data": "after-reconnect"},
-            ]
-        ),
-    ]
-    idx = 0
-
-    def factory() -> _FakePubSubConn:
-        nonlocal idx
-        conn = conns[min(idx, len(conns) - 1)]
-        idx += 1
-        return conn
-
-    pub_raw = _ScriptFakeRaw()  # 只需要一个占位 raw
-    hub = PubSubHub(
-        commands=RedisClient(pub_raw, service="agent"),
-        pubsub_factory=factory,
-        backoff_min_s=0.01,
-        backoff_max_s=0.02,
-    )
-
-    async with hub.subscribe("ch:1") as q1, hub.subscribe("ch:1") as q2:
-        # 两个订阅者共享 1 条连接、仅发 1 次 SUBSCRIBE
-        assert await asyncio.wait_for(q1.get(), timeout=1.0) == "hello"
-        assert await asyncio.wait_for(q2.get(), timeout=1.0) == "hello"
-        assert conns[0].subscribed == ["ch:1"]
-
-        # 断线重连后两个订阅者都收到 Resubscribed 哨兵，然后收到新消息
-        s1 = await asyncio.wait_for(q1.get(), timeout=1.0)
-        s2 = await asyncio.wait_for(q2.get(), timeout=1.0)
-        assert s1 == Resubscribed(channel="ch:1")
-        assert s2 == Resubscribed(channel="ch:1")
-        assert await asyncio.wait_for(q1.get(), timeout=1.0) == "after-reconnect"
-        assert hub.reconnect_count == 1
-        assert conns[1].subscribed == ["ch:1"]
-
-    await hub.stop()
-    assert hub.active_channels == 0
-
-
-# ───────────────────────────── CoalescedCache
-
-
-async def test_coalesced_cache_singleflight_and_stale_fallback() -> None:
-    now = 100.0
-    cache: CoalescedCache[str] = CoalescedCache(ttl_s=5.0, stale_ttl_s=30.0, clock=lambda: now)
-    load_calls = 0
-    gate = asyncio.Event()
-
-    async def slow_loader() -> str:
-        nonlocal load_calls
-        load_calls += 1
-        await gate.wait()
-        return f"v{load_calls}"
-
-    # 10 个并发 miss 合并为 1 次回源
-    tasks = [asyncio.create_task(cache.get_or_load("tenant:1", slow_loader)) for _ in range(10)]
-    await asyncio.sleep(0.01)
-    gate.set()
-    results = await asyncio.gather(*tasks)
-    assert results == ["v1"] * 10
-    assert load_calls == 1
-
-    # TTL 过期后回源 DB 抛异常：在 stale_ttl_s 宽限期内降级返回旧值 v1，不抛 500
-    now += 6.0
-
-    async def broken_loader() -> str:
-        raise RuntimeError("pg down")
-
-    assert await cache.get_or_load("tenant:1", broken_loader) == "v1"
-
-    # 超过 stale_ttl_s 宽限期后才真实抛错
-    now += 30.0
-    with pytest.raises(RuntimeError, match="pg down"):
-        await cache.get_or_load("tenant:1", broken_loader)
-
-
-async def test_coalesced_cache_invalidates_on_pubsub_and_resubscribed() -> None:
-    conns: list[_FakePubSubConn] = [
-        _FakePubSubConn(
-            [
-                {"type": "message", "channel": "inv:tenant", "data": "t1"},
-                RedisConnectionError("drop"),
-            ]
-        ),
-        _FakePubSubConn([]),
-    ]
-    idx = 0
-
-    def factory() -> _FakePubSubConn:
-        nonlocal idx
-        c = conns[min(idx, len(conns) - 1)]
-        idx += 1
-        return c
-
-    hub = PubSubHub(
-        commands=RedisClient(_ScriptFakeRaw(), service="modelgw"),
-        pubsub_factory=factory,
-        backoff_min_s=0.01,
-        backoff_max_s=0.02,
-    )
-    cache: CoalescedCache[bool] = CoalescedCache(
-        ttl_s=60.0, stale_ttl_s=120.0, pubsub=hub, invalidate_channel="inv:tenant"
-    )
-    assert await cache.get_or_load("t1", lambda: _ret(True)) is True
-    assert await cache.get_or_load("t2", lambda: _ret(True)) is True
-    assert len(cache) == 2
-
-    cache.start_invalidation_listener()
-    # 等待收到 t1 驱逐消息及随后重连触发的 Resubscribed 全量清空
-    for _ in range(50):
-        if len(cache) == 0 and hub.reconnect_count >= 1:
-            break
-        await asyncio.sleep(0.02)
-    assert len(cache) == 0
-
-    await cache.stop_invalidation_listener()
-    await hub.stop()
-
-
-async def _ret(val: Any) -> Any:
-    return val

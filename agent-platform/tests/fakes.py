@@ -259,23 +259,33 @@ async def bind_service_model(purpose: str, model: str) -> None:
     """
     from atlas_agent.config import get_settings
     from atlas_agent.db.session import get_sessionmaker
-    from atlas_agent.services.service_models import ServiceModelService
+    from atlas_agent.redisx import shared_notices
+    from atlas_agent.services.service_models import (
+        ServiceModelService,
+        reset_service_model_cache,
+    )
 
     async with get_sessionmaker()() as session:
-        await ServiceModelService(session, get_settings()).set(
+        await ServiceModelService(session, get_settings(), shared_notices()).set(
             purpose, client_type="Service", client_code=purpose, model=model, actor=None
         )
         await session.commit()
+    reset_service_model_cache()  # 没起应用的用例收不到通知
 
 
 async def unbind_service_model(purpose: str) -> None:
     from atlas_agent.config import get_settings
     from atlas_agent.db.session import get_sessionmaker
-    from atlas_agent.services.service_models import ServiceModelService
+    from atlas_agent.redisx import shared_notices
+    from atlas_agent.services.service_models import (
+        ServiceModelService,
+        reset_service_model_cache,
+    )
 
     async with get_sessionmaker()() as session:
-        await ServiceModelService(session, get_settings()).clear(purpose)
+        await ServiceModelService(session, get_settings(), shared_notices()).clear(purpose)
         await session.commit()
+    reset_service_model_cache()
 
 
 async def bind_allowing_judge() -> None:

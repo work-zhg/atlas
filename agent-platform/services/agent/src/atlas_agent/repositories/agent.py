@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -20,15 +21,20 @@ class AgentRepository:
 
     # ------------------------------------------------------------------ 读
 
-    async def get(self, agent_id: UUID) -> tuple[Agent, AgentVersion] | None:
+    async def get_many(self, agent_ids: Collection[UUID]) -> dict[UUID, tuple[Agent, AgentVersion]]:
+        """→ {id: (智能体, 当前版本)}；不存在的不在里面。"""
+        if not agent_ids:
+            return {}
         cv = aliased(AgentVersion)
         stmt = (
             select(Agent, cv)
             .join(cv, cv.agent_version_uuid == Agent.current_version_uuid)
-            .where(Agent.agent_uuid == agent_id)
+            .where(Agent.agent_uuid.in_(agent_ids))
         )
-        row = (await self._session.execute(stmt)).one_or_none()
-        return (row[0], row[1]) if row else None
+        return {a.agent_uuid: (a, v) for a, v in (await self._session.execute(stmt)).all()}
+
+    async def get(self, agent_id: UUID) -> tuple[Agent, AgentVersion] | None:
+        return (await self.get_many([agent_id])).get(agent_id)
 
     async def version(self, version_id: UUID) -> AgentVersion | None:
         stmt = select(AgentVersion).where(AgentVersion.agent_version_uuid == version_id)

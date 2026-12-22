@@ -4,8 +4,9 @@
  * 数据集详情的五个页签：字段、指标、数据预览、谁能看、使用情况。
  * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
  */
+import { DataTable, ListToolbar, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { App, Alert, Button, Empty, Input, Modal, Popconfirm, Radio, Select, Spin, Switch, Table, Tooltip } from "antd";
+import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -94,10 +95,8 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   return (
     <>
-      <Table<DatasetField>
-        size="middle"
+      <DataTable<DatasetField>
         rowKey="code"
-        pagination={false}
         dataSource={draft.fields}
         rowClassName={(f) => (f.missing ? "rp-row-bad" : "")}
         columns={[
@@ -205,7 +204,9 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
         ]}
       />
       {draft.time_field == null && draft.fields.some((f) => f.kind === "time") && (
-        <Alert style={{ marginTop: 10 }} type="info" showIcon message="未设置时间筛选字段，看板的时间筛选不会作用于此数据集" />
+        <div className="rp-xs rp-muted" style={{ marginTop: 10 }}>
+          还没有选「时间筛选字段」，看板上的时间筛选对这个数据集不起作用
+        </div>
       )}
       {ds.schema.added.length > 0 && (
         <div className="rp-panel" style={{ marginTop: 14, padding: 12 }}>
@@ -314,96 +315,87 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
 // ── 指标
 
 export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: boolean; onChange: OnChange }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [editing, setEditing] = useState<DatasetMetric | "new" | null>(null);
-  const remove = async (m: DatasetMetric) => {
-    try {
-      onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
-      message.success("已删除");
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  const remove = (m: DatasetMetric) =>
+    modal.confirm({
+      title: `删除「${m.name}」？`,
+      content: "使用该指标的图表将无法显示。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
+          message.success("已删除");
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
   return (
     <>
-      <div className="rp-row" style={{ marginBottom: 10 }}>
-        <span className="rp-grow" />
-        {manager && (
-          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
-            新建指标
-          </Button>
-        )}
-      </div>
-      {ds.metrics.length === 0 ? (
-        <div className="rp-panel" style={{ padding: 30 }}>
-          <Empty description="还没有指标" />
-        </div>
-      ) : (
-        <Table<DatasetMetric>
-          size="middle"
-          rowKey="metric_uuid"
-          pagination={false}
-          dataSource={ds.metrics}
-          columns={[
-            {
-              title: "指标",
-              width: 180,
-              render: (_, m) => (
-                <span className="rp-row" style={{ gap: 6 }}>
-                  <FieldType kind="metric" />
-                  <b>{m.name}</b>
-                </span>
-              ),
-            },
-            { title: "数据类型", width: 90, render: (_, m) => <span className="rp-sm">{TYPE_TEXT[m.data_type]}</span> },
-            {
-              title: "表达式",
-              render: (_, m) => (
-                <>
-                  <span className="rp-mono rp-sm">{m.display}</span>
-                  {m.error && (
-                    <div className="rp-xs rp-warn-text">
-                      <Icon name="warn" size={12} /> 算不出来：{m.error}
-                    </div>
-                  )}
-                  {m.warnings.map((w) => (
-                    <div key={w} className="rp-xs rp-muted">
-                      <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
-                        提醒
-                      </span>{" "}
-                      {w}
-                    </div>
-                  ))}
-                </>
-              ),
-            },
-            { title: "描述", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
-            {
-              title: "",
-              width: 120,
-              render: (_, m) =>
-                manager ? (
-                  <span className="rp-row" style={{ gap: 0 }}>
-                    <Button size="small" type="link" onClick={() => setEditing(m)}>
-                      编辑
-                    </Button>
-                    <Popconfirm
-                      title={`删除「${m.name}」？`}
-                      description="使用该指标的图表将无法显示"
-                      okText="删除"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => remove(m)}
-                    >
-                      <Button size="small" type="link" danger>
-                        删除
-                      </Button>
-                    </Popconfirm>
-                  </span>
-                ) : null,
-            },
-          ]}
+      {manager && (
+        <ListToolbar
+          extra={
+            <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
+              新建指标
+            </Button>
+          }
         />
       )}
+      <DataTable<DatasetMetric>
+        rowKey="metric_uuid"
+        empty="还没有指标。指标是写好口径的计算，比如销售额 = SUM(金额)"
+        dataSource={ds.metrics}
+        columns={[
+          {
+            title: "指标",
+            width: 180,
+            render: (_, m) => (
+              <span className="rp-row" style={{ gap: 6 }}>
+                <FieldType kind="metric" />
+                <b>{m.name}</b>
+              </span>
+            ),
+          },
+          { title: "数据类型", width: 90, render: (_, m) => <span className="rp-sm">{TYPE_TEXT[m.data_type]}</span> },
+          {
+            title: "表达式",
+            render: (_, m) => (
+              <>
+                <span className="rp-mono rp-sm">{m.display}</span>
+                {m.error && (
+                  <div className="rp-xs rp-warn-text">
+                    <Icon name="warn" size={12} /> 算不出来：{m.error}
+                  </div>
+                )}
+                {m.warnings.map((w) => (
+                  <div key={w} className="rp-xs rp-muted">
+                    <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
+                      提醒
+                    </span>{" "}
+                    {w}
+                  </div>
+                ))}
+              </>
+            ),
+          },
+          { title: "描述", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
+          {
+            title: "",
+            width: 120,
+            render: (_, m) =>
+              manager ? (
+                <RowActions
+                  items={[
+                    { key: "edit", label: "编辑", primary: true, onClick: () => setEditing(m) },
+                    { key: "delete", label: "删除", danger: true, onClick: () => remove(m) },
+                  ]}
+                />
+              ) : null,
+          },
+        ]}
+      />
       {manager && editing !== null && (
         <MetricEditor
           open
@@ -461,10 +453,8 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
           刷新
         </Button>
       </div>
-      <Table
-        size="small"
-        bordered
-        pagination={false}
+      <DataTable
+        inset
         scroll={{ x: "max-content", y: 520 }}
         rowKey="__row"
         dataSource={(data?.rows ?? []).map((r, n) => ({ __row: n, ...Object.fromEntries(cols.map((c, i) => [c.key, r[i]])) }))}
@@ -542,22 +532,19 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 // ── 使用情况
 
 export function UsageTab({ ds }: { ds: Dataset }) {
-  const { data = [], isLoading } = useUsage(ds.dataset_uuid);
-  if (isLoading) return <Spin />;
-  if (!data.length)
-    return (
-      <div className="rp-panel" style={{ padding: 30 }}>
-        <Empty description="暂无图表使用" />
-      </div>
-    );
+  const paging = usePaging();
+  const { data, isLoading, error, refetch } = useUsage(ds.dataset_uuid, paging.page);
   return (
-    <Table
-      size="middle"
+    <DataTable
       rowKey="chart_uuid"
-      pagination={false}
-      dataSource={data}
+      loading={isLoading}
+      error={error}
+      onRetry={() => void refetch()}
+      empty="还没有图表用这个数据集"
+      pagination={paging.pagination(data?.total)}
+      dataSource={data?.items}
       columns={[
-        { title: "图", dataIndex: "title" },
+        { title: "图表", dataIndex: "title" },
         {
           title: "看板",
           render: (_, u) =>

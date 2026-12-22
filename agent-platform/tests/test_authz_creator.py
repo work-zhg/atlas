@@ -25,14 +25,14 @@ def _agent(status: str = "enabled", *, subject: str = "user") -> Agent:
 
 
 class _UC:
-    """只回答 data_check / data_accessible：(user, agent) → 级别。"""
+    """只回答 data_checks / data_accessible：(user, agent) → 级别。"""
 
     def __init__(self, levels: dict[tuple[UUID, str], str]) -> None:
         self.levels = levels
 
-    async def data_check(self, code: str, data_id: str, user_id: UUID) -> str:
+    async def data_checks(self, code: str, data_ids: list[str], user_id: UUID) -> dict[str, str]:
         assert code == "AtlasAgent"
-        return self.levels.get((user_id, data_id), "NONE")
+        return {d: self.levels.get((user_id, d), "NONE") for d in data_ids}
 
     async def data_accessible(self, code: str, user_id: UUID, **_: Any) -> Any:
         return {d: lv for (u, d), lv in self.levels.items() if u == user_id}, "NONE"

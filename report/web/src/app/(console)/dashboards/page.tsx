@@ -1,44 +1,47 @@
 "use client";
 
 /** 看板列表：全部、收藏、我创建的、草稿；能搜、按分组筛。点一行打开。 */
+import {
+  CountFilter,
+  DataTable,
+  EmptyState,
+  ListToolbar,
+  PageHead,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Empty, Input, Segmented, Select, Table } from "antd";
+import { Button, Select } from "antd";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Avatar } from "@/components/common";
 import { NewDashboardModal } from "@/components/DashboardSidebar";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
-import { useDashboards } from "@/lib/hooks";
-import type { DashboardBrief } from "@/lib/types";
+import { useDashboards, useDashboardSummary } from "@/lib/hooks";
+import type { DashboardBrief, DashboardView } from "@/lib/types";
 
-type Tab = "all" | "starred" | "mine" | "draft";
-
-const TABS: [Tab, string, (d: DashboardBrief) => boolean][] = [
-  ["all", "全部", () => true],
-  ["starred", "收藏", (d) => d.starred],
-  ["mine", "我创建的", (d) => d.mine],
-  ["draft", "草稿", (d) => d.status === "draft"],
+const VIEWS: [DashboardView, string][] = [
+  ["all", "全部"],
+  ["starred", "收藏"],
+  ["mine", "我创建的"],
+  ["draft", "草稿"],
 ];
 
 export default function DashboardsList() {
-  const { data = [], isLoading } = useDashboards();
   const router = useRouter();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<Tab>("all");
-  const [q, setQ] = useState("");
+  const [view, setView] = useState<DashboardView>("all");
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
   const [group, setGroup] = useState<string>();
   const [creating, setCreating] = useState(false);
-  const groups = useMemo(() => [...new Set(data.map((d) => d.group).filter((g): g is string => !!g))].sort(), [data]);
-  const test = TABS.find((t) => t[0] === tab)![2];
-  const shown = data.filter(
-    (d) =>
-      test(d) &&
-      (!group || d.group === group) &&
-      (!q || `${d.name} ${d.description ?? ""}`.toLowerCase().includes(q.toLowerCase())),
-  );
+  const paging = usePaging(JSON.stringify([view, group, q]));
+  const summary = useDashboardSummary();
+  const list = useDashboards({ view, group, q, sort: "updated", page: paging.page });
   const star = async (d: DashboardBrief) => {
     await api.put(`/dashboards/${d.dashboard_uuid}/star`, { on: !d.starred });
     await qc.invalidateQueries({ queryKey: ["dashboards"] });
@@ -46,41 +49,50 @@ export default function DashboardsList() {
 
   return (
     <div className="rp-page">
-      <div className="rp-page-head">
-        <h1 className="rp-grow">看板</h1>
-        <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-          新建看板
-        </Button>
-      </div>
-      {!isLoading && data.length === 0 ? (
-        <div className="rp-panel" style={{ padding: 48 }}>
-          <Empty description="还没有看板">
-            <Button type="primary" onClick={() => setCreating(true)}>
-              新建看板
-            </Button>
-          </Empty>
+      <PageHead
+        title="看板"
+        extra={
+          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+            新建看板
+          </Button>
+        }
+      />
+      {summary.data?.counts.all === 0 ? (
+        <div className="rp-panel">
+          <EmptyState action={<Button onClick={() => setCreating(true)}>新建看板</Button>}>
+            还没有看板。看板是一组图表，发布后企业里的人都能打开
+          </EmptyState>
         </div>
       ) : (
         <>
-          <div className="rp-row" style={{ marginBottom: 12 }}>
-            <Segmented<Tab>
-              value={tab}
-              onChange={setTab}
-              options={TABS.map(([v, label, f]) => ({ value: v, label: `${label} ${data.filter(f).length}` }))}
+          <ListToolbar>
+            <SearchInput value={typed} onChange={setTyped} placeholder="搜索名称、描述" />
+            <CountFilter<DashboardView>
+              value={view}
+              onChange={setView}
+              options={VIEWS.map(([value, label]) => ({ value, label, count: summary.data?.counts[value] }))}
             />
-            <span className="rp-grow" />
-            {groups.length > 0 && (
-              <Select allowClear placeholder="分组" style={{ width: 140 }} value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+            {!!summary.data?.groups.length && (
+              <Select
+                allowClear
+                showSearch
+                placeholder="分组"
+                style={{ width: 160 }}
+                value={group}
+                onChange={setGroup}
+                options={summary.data.groups.map((g) => ({ value: g.name, label: g.name }))}
+              />
             )}
-            <Input allowClear prefix={<Icon name="search" size={14} />} placeholder="搜索看板" style={{ width: 240 }} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          <Table<DashboardBrief>
+          </ListToolbar>
+          <DataTable<DashboardBrief>
             rowKey="dashboard_uuid"
-            loading={isLoading}
-            dataSource={shown}
-            pagination={shown.length > 20 ? { pageSize: 20, size: "small" } : false}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的看板" /> }}
-            onRow={(d) => ({ onClick: () => router.push(`/dashboards/${d.dashboard_uuid}`), style: { cursor: "pointer" } })}
+            loading={list.isLoading}
+            error={list.error}
+            onRetry={() => void list.refetch()}
+            dataSource={list.data?.items}
+            pagination={paging.pagination(list.data?.total)}
+            empty="没有匹配的看板"
+            onOpen={(d) => router.push(`/dashboards/${d.dashboard_uuid}`)}
             columns={[
               {
                 width: 44,
@@ -127,8 +139,6 @@ export default function DashboardsList() {
                 title: "更新时间",
                 dataIndex: "updated_at",
                 width: 120,
-                sorter: (a, b) => a.updated_at.localeCompare(b.updated_at),
-                defaultSortOrder: "descend",
                 render: (t: string) => <span title={t}>{relTime(t)}</span>,
               },
             ]}

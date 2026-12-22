@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -76,13 +77,13 @@ class ContinuationQueries:
         )
         return int((await self._session.execute(stmt)).scalar_one()) > 0
 
-    async def unfinished_children_of(self, run_id: UUID) -> list[UUID]:
-        """还没结束的直接子 run —— 父被取消时要级联取消它们（RunService 逐层往下）。
+    async def unfinished_children_of(self, run_ids: Sequence[UUID]) -> list[UUID]:
+        """这几个 run 还没结束的直接子 run —— 父被取消时要级联取消它们（RunService 逐层往下）。
 
         ★ 不级联的后果很贵：父 run 挂起时没有任何进程盯着子 run，它会一直跑下去，
           而 acp 的子 run 整段时间都占着一个 Pod。
         """
         stmt = select(Run.run_uuid).where(
-            Run.parent_run_uuid == run_id, Run.status.in_(_UNFINISHED)
+            Run.parent_run_uuid.in_(run_ids), Run.status.in_(_UNFINISHED)
         )
         return list((await self._session.execute(stmt)).scalars())

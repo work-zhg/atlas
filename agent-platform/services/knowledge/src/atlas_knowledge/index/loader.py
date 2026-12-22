@@ -15,7 +15,7 @@ from datetime import UTC
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import ChildChunk, Dataset, Document, Segment
@@ -90,35 +90,49 @@ def segment_meta(shared: dict[str, Any], seg: Segment) -> dict[str, Any]:
     return {**shared["meta"], **(seg.meta or {})}
 
 
-async def sync_doc_payload(session: AsyncSession, rt: Runtime, ds: Dataset, doc: Document) -> None:
-    """文档级字段变了：按文档整体覆盖，再把有分段级覆盖的分段补写回去。"""
-    shared = doc_payload(doc)
+async def sync_doc_payloads(
+    session: AsyncSession, rt: Runtime, ds: Dataset, docs: Sequence[Document]
+) -> None:
+    """文档级字段变了：按文档整体覆盖，再把有分段级覆盖的分段补写回去。
+
+    ★ 几份文档一起写：每个索引版本两次请求（文档级、分段级），不随文档数增长。
+    """
+    if not docs:
+        return
+    shared = {doc.uuid: doc_payload(doc) for doc in docs}
     overridden = (
         await session.scalars(
-            select(Segment).where(Segment.document_uuid == doc.uuid, Segment.meta.is_not(None))
+            select(Segment).where(
+                Segment.document_uuid.in_(list(shared)), Segment.meta.is_not(None)
+            )
         )
     ).all()
-    targets = await stores(session, rt, ds)
-    for store in targets:
-        await store.set_doc_payload(str(doc.uuid), shared)
-    for seg in overridden:
-        await sync_segment_meta(session, rt, ds, doc, seg, shared=shared, targets=targets)
+    metas = await _segment_metas(session, shared, overridden)
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+    for store in await stores(session, rt, ds):
+        await store.set_doc_payloads({str(u): payload for u, payload in shared.items()})
+        await store.set_payloads(metas)
 
 
 async def sync_segment_meta(
-    session: AsyncSession,
-    rt: Runtime,
-    ds: Dataset,
-    doc: Document,
-    seg: Segment,
-    *,
-    shared: dict[str, Any] | None = None,
-    targets: list[Any] | None = None,
+    session: AsyncSession, rt: Runtime, ds: Dataset, doc: Document, seg: Segment
 ) -> None:
-    ids = await point_ids_of(session, [seg])
-    meta = segment_meta(shared or doc_payload(doc), seg)
-    for store in targets if targets is not None else await stores(session, rt, ds):
-        await store.set_points_payload(ids, {"meta": meta})
+    metas = await _segment_metas(session, {doc.uuid: doc_payload(doc)}, [seg])
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+    for store in await stores(session, rt, ds):
+        await store.set_payloads(metas)
+
+
+async def _segment_metas(
+    session: AsyncSession, shared: dict[UUID, dict[str, Any]], segments: Sequence[Segment]
+) -> dict[str, dict[str, Any]]:
+    """→ {point id: {"meta": 合并了分段覆盖的元数据}}。"""
+    points = await _points_of(session, segments)
+    return {
+        pid: {"meta": segment_meta(shared[seg.document_uuid], seg)}
+        for seg in segments
+        for pid in points[seg.uuid]
+    }
 
 
 async def _embedder(rt: Runtime, target: Target) -> CacheEmbedding:
@@ -194,6 +208,7 @@ async def index_segments(
         else ([], [])
     )
     written = 0
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection，向量模型也不同
     for target in targets if targets is not None else await write_targets(session, ds):
         store = await ensure_collection(session, rt, target, ds.uuid)
         if not texts:
@@ -264,11 +279,18 @@ async def point_texts(session: AsyncSession, hits: Sequence[Hit]) -> dict[str, t
     return out
 
 
+async def _points_of(session: AsyncSession, segments: Sequence[Segment]) -> dict[UUID, list[str]]:
+    """→ {分段 id: 它的 point id}（分段自己的、它的子块的）。"""
+    out = {s.uuid: [s.index_node_id] if s.index_node_id else [] for s in segments}
+    for children in (await _children(session, segments)).values():
+        for c in children:
+            if c.index_node_id:
+                out[c.segment_uuid].append(c.index_node_id)
+    return out
+
+
 async def point_ids_of(session: AsyncSession, segments: Sequence[Segment]) -> list[str]:
-    ids = [s.index_node_id for s in segments if s.index_node_id]
-    children = await _children(session, segments)
-    ids += [c.index_node_id for cs in children.values() for c in cs if c.index_node_id]
-    return ids
+    return [pid for ids in (await _points_of(session, segments)).values() for pid in ids]
 
 
 async def remove_segments(
@@ -278,12 +300,9 @@ async def remove_segments(
     if not segments:
         return
     ids = await point_ids_of(session, segments)
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
     for store in await stores(session, rt, ds):
         await store.delete_by_ids(ids)
     seg_ids = [s.uuid for s in segments]
-    for c in (
-        await session.scalars(select(ChildChunk).where(ChildChunk.segment_uuid.in_(seg_ids)))
-    ).all():
-        await session.delete(c)
-    for s in segments:
-        await session.delete(s)
+    await session.execute(delete(ChildChunk).where(ChildChunk.segment_uuid.in_(seg_ids)))
+    await session.execute(delete(Segment).where(Segment.uuid.in_(seg_ids)))

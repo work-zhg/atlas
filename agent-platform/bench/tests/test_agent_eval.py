@@ -208,8 +208,8 @@ class _FakeAtlas:
         if (m, p) == ("POST", "/v1/threads"):
             self.threads.append(json.loads(request.content))
             return httpx.Response(201, json={"id": "th-1"})
-        if (m, p) == ("DELETE", "/v1/workspace/entries"):
-            self.removed_dirs.append(request.url.params["path"])
+        if (m, p) == ("POST", "/v1/workspace/delete"):
+            self.removed_dirs += json.loads(request.content)["paths"]
             return httpx.Response(204)
         if m == "PUT" and p == "/v1/threads/th-1/files":
             self.uploads[request.url.params["path"]] = request.content

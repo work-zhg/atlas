@@ -1,6 +1,6 @@
 "use client";
 
-/** kms-ui 各页共用的小件：页头、错误、方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
+/** kms-ui 各页共用的小件：错误、方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
  *  样子对着原型 agent-platform/doc/prototype/kms.html。 */
 import { Alert, Input, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
@@ -10,18 +10,6 @@ import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="kms-page-head">
-      <div className="kms-grow">
-        <h1>{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra}
-    </div>
-  );
-}
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.message;

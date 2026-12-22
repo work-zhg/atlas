@@ -14,19 +14,21 @@
  * ★ 参数要登记：登记了什么，企业的调用方就能传什么；上游是哪家厂商、用哪种写法写成它的字段，
  *   在「上游」里选参数写法（写法本身在「参数写法」页维护）。
  */
+import { DataTable, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Checkbox, Drawer, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Table, Tag, Tooltip } from "antd";
-import { useState } from "react";
+import { Alert, App, Button, Checkbox, Drawer, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from "antd";
+import { type ReactNode, useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { INTERFACE_LABEL, ParamSpecsEditor } from "@atlas/model-params-ui";
 
 import { LimitModal, MarketStatusTag, interfacesText, limitText } from "@/components/market";
-import { api, sys } from "@/lib/api";
+import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
-import type { MarketLimit, OpsMarketModel, ParamCatalog, ProbeResult, Tenant } from "@/lib/types";
+import { allActiveTenantIds, useTenants } from "@/lib/tenants";
+import type { MarketLimit, OpsMarketModel, ParamCatalog, ProbeResult } from "@/lib/types";
 
 export default function ModelMarketPage() {
   const { data: systems } = useSystems();
@@ -217,14 +219,14 @@ function Market({ code }: { code: string }) {
           </Tooltip>
         }
       />
-      <ErrorBox error={q.error} />
-      <Table<OpsMarketModel>
+      <DataTable<OpsMarketModel>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
         dataSource={q.data ?? []}
-        pagination={false}
-        locale={{ emptyText: "还没有上架模型" }}
-        onRow={(m) => ({ onClick: () => setDetail(m.id), style: { cursor: "pointer" } })}
+        empty="还没有上架模型"
+        onOpen={(m) => setDetail(m.id)}
         columns={[
           {
             title: "模型",
@@ -447,23 +449,25 @@ function DisableModal({ model: m, onClose, onOk }: { model: OpsMarketModel; onCl
 
 function OfferModal({ system, model: m, onClose }: { system: string; model: OpsMarketModel; onClose: () => void }) {
   const { message } = App.useApp();
-  const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<Tenant[]>("/tenants") });
+  const [typed, setTyped] = useState("");
+  const kw = useDebounced(typed.trim(), 300);
+  const tenants = useTenants({ q: kw, state: "active", limit: 50 });
+  const total = tenants.data?.counts.active ?? 0;
   const [mode, setMode] = useState<"all" | "some">("some");
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<{ value: string; label: ReactNode }[]>([]);
   const [busy, setBusy] = useState(false);
-  const active = (tenants.data ?? []).filter((t) => t.status === "active");
-  const chosen = mode === "all" ? active.map((t) => t.id) : picked;
   return (
     <Modal
       open
       title={`把 ${m.display_name} 提供给已有企业`}
       okText="提供"
-      okButtonProps={{ disabled: !chosen.length }}
+      okButtonProps={{ disabled: mode === "all" ? !total : !picked.length }}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={async () => {
         setBusy(true);
         try {
+          const chosen = mode === "all" ? await allActiveTenantIds() : picked.map((p) => p.value);
           const out = await sys(system).post<{ added: number; skipped: number }>(`/market/models/${m.id}/offer`, { tenants: chosen });
           message.success(`添加到 ${out.added} 个企业${out.skipped ? `（${out.skipped} 个已经有了）` : ""}`);
           onClose();
@@ -482,18 +486,20 @@ function OfferModal({ system, model: m, onClose }: { system: string; model: OpsM
       />
       <Radio.Group value={mode} onChange={(e) => setMode(e.target.value as "all" | "some")} style={{ marginBottom: 12 }}>
         <Radio value="some">选几个企业</Radio>
-        <Radio value="all">全部正常的企业（{active.length} 个）</Radio>
+        <Radio value="all">全部正常的企业（{total} 个）</Radio>
       </Radio.Group>
       {mode === "some" && (
         <Select
           mode="multiple"
+          labelInValue
           style={{ width: "100%" }}
           placeholder="搜索企业名称或企业代码"
-          loading={tenants.isLoading}
+          loading={tenants.isFetching}
           value={picked}
           onChange={setPicked}
-          optionFilterProp="label"
-          options={active.map((t) => ({ value: t.id, label: `${t.name}（${t.code}）` }))}
+          filterOption={false}
+          onSearch={setTyped}
+          options={(tenants.data?.data ?? []).map((t) => ({ value: t.id, label: `${t.name}（${t.code}）` }))}
         />
       )}
     </Modal>

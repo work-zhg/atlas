@@ -94,7 +94,8 @@ class KnowledgeTenantLifecycle(TenantLifecycle):
                     )
                 )
             )
-        for name in sorted(collections):
+        # 逐个：向量库没有批量删 collection 的接口
+        for name in sorted(collections):  # 向量库没有批量删 collection 的接口
             await rt.vectors.for_collection(name).delete()
         if collections:
             report.deleted["collection"] = len(collections)
@@ -106,10 +107,7 @@ class KnowledgeTenantLifecycle(TenantLifecycle):
         except StorageNotConfigured:
             return report  # 没配对象存储：没有文件要删
 
-        def _delete() -> int:
-            return sum(storage.delete_prefix(prefix) for prefix in [own, *legacy])
-
-        deleted = await asyncio.to_thread(_delete)
+        deleted = await asyncio.to_thread(storage.delete_prefixes, [own, *legacy])
         if deleted:
             report.deleted["object"] = deleted
         return report

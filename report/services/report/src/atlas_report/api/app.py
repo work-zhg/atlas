@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
+from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes
 from atlas_redis import RedisClient
 from atlas_tenancy import TenantScope
@@ -46,6 +47,8 @@ def create_app(
     """uc_transport、kms、redis、resolver、params 可注入（测试：假用户中心、LocalKms、测试用解析）
     。"""
     settings = settings or get_settings()
+    # 就绪探针、停机摘流
+    drain = Drain()
     rp = Report.build(
         settings, uc_transport=uc_transport, kms=kms, redis=redis, resolver=resolver, params=params
     )
@@ -62,7 +65,8 @@ def create_app(
             )
         rp.jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
             await rp.aclose()
@@ -100,9 +104,7 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     for module in (me, connections, datasets, dashboards, query):
         app.include_router(module.router)

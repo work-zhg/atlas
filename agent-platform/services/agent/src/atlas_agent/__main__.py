@@ -1,7 +1,7 @@
 """atlas-server 命令行（服务本身由 uvicorn 启动：atlas_agent.main:create_app）。
 
-  python -m atlas_agent migrate-appconfig              嵌入的公共库的表：应用配置、运营接口（alembic
-                                                       upgrade head 之后跑；各有单独的版本表）
+  python -m atlas_agent migrate                        升级 Atlas 的库：自己的表，和嵌在同一个库里的
+                                                       应用配置、运营接口的表（db/schema.py）
   python -m atlas_agent reassign-threads map.json      TeamFlow 的存量会话改归真实的人（§14）
   python -m atlas_agent backfill-agent-identity        存量 Agent 补数字员工、登记 AtlasAgent
                                                        （数字员工设计 §12，迁移 0023 之后）
@@ -35,10 +35,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m atlas_agent")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser(
-        "migrate-appconfig",
-        help="嵌入的公共库（应用配置、运营接口）的表迁移到最新；和 alembic upgrade head 一起跑",
-    )
+    sub.add_parser("migrate", help="升级 Atlas 的库到最新（含应用配置、运营接口的表）")
     rt = sub.add_parser(
         "reassign-threads",
         help="按映射 {会话 id: 用户 id} 改写会话所有者（TeamFlow export-thread-owners 导出）",
@@ -75,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("action", choices=["list", "seed"])
     pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
     args = parser.parse_args(argv)
-    if args.command not in ("migrate-appconfig", "params"):
+    if args.command not in ("migrate", "params"):
         # 系统参数（KMS、模型平台的地址……）不读环境变量：命令也要先读一次库里的值，同 serve
         from atlas_appconfig import preload
 
@@ -128,26 +125,10 @@ def main(argv: list[str] | None = None) -> int:
         total = sum(p.objects for p in found)
         print(f"{verb} {len(found)} 个旧会话目录、{total} 个对象")
         return 0
-    if args.command == "migrate-appconfig":
-        import asyncio
+    if args.command == "migrate":
+        from .db.schema import migrate
 
-        from atlas_appconfig import upgrade
-        from atlas_opsapi import upgrade as upgrade_opsapi
-
-        from .config_carryover import carry_over
-        from .db.session import get_engine
-
-        async def _migrate() -> None:
-            try:
-                async with get_engine().begin() as conn:
-                    await conn.run_sync(upgrade)
-                    await conn.run_sync(upgrade_opsapi)
-                    # 多租户换了名的几个运行期配置：旧值搬到新键（幂等）
-                    await conn.run_sync(carry_over)
-            finally:
-                await get_engine().dispose()
-
-        asyncio.run(_migrate())
+        migrate()
     elif args.command == "reassign-threads":
         import asyncio
         import json
@@ -195,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
                     rows = list(await session.scalars(live))
             finally:
                 await get_engine().dispose()
+            # 逐个：命令行里登记，一个智能体一把 Key；重跑只补没登记的
             for agent in rows:
                 key = await agent_key(settings, agent.agent_uuid, agent.name)
                 print(f"{agent.agent_uuid}\t{key.status}\t{agent.name}")
@@ -221,12 +203,13 @@ def main(argv: list[str] | None = None) -> int:
 
         from .config import get_settings
         from .db.session import get_engine, get_sessionmaker
+        from .redisx import shared_notices
         from .services.service_models import ServiceModelService
 
         async def _service_model() -> None:
             try:
                 async with get_sessionmaker()() as session:
-                    service = ServiceModelService(session, get_settings())
+                    service = ServiceModelService(session, get_settings(), shared_notices())
                     if args.action == "set":
                         await service.set(
                             args.purpose,
@@ -243,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
                         state = "✓" if v.ready else f"✗ {v.problem}"
                         print(f"{v.name}（{v.purpose}）  {where}  {state}")
             finally:
+                # 停下来之前会等通知发完：在跑的副本靠它马上用上新配置
+                await shared_notices().stop()
                 await get_engine().dispose()
 
         asyncio.run(_service_model())

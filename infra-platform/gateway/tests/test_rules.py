@@ -8,7 +8,7 @@ import pytest
 import yaml
 from atlas_gateway.model import ConfigError, load
 from atlas_gateway.paths import glob_regex, plan
-from atlas_gateway.render import render
+from atlas_gateway.render import lua_settings, render
 from atlas_gateway.rules import check
 
 ROUTES = Path(__file__).resolve().parents[1] / "routes.yaml"
@@ -65,6 +65,22 @@ def test_env_numbers_become_ints() -> None:
     assert table.settings.ban.threshold == 3
     assert table.settings.ban.account_threshold == 10
     assert table.settings.ban.allow == ("10.0.0.0/8", "192.168.1.7")
+
+
+def test_shared_ban_redis() -> None:
+    """几台网关合起来数登录失败用的 Redis：写法不对要当场发现，报错里不能带出密码。"""
+    assert "redis" not in lua_settings(load(ROUTES, ENV))["ban"]
+    table = load(ROUTES, {**ENV, "GATEWAY_BAN_REDIS": "redis://:p%40ss@10.43.0.9:6380/2"})
+    assert check(table) == []
+    assert lua_settings(table)["ban"]["redis"] == {
+        "host": "10.43.0.9",
+        "port": 6380,
+        "password": "p@ss",
+        "db": 2,
+    }
+    for bad in ("redis://:s3cret@redis.svc:6379", "10.43.0.9:6379", "redis://:s3cret@10.43.0.9/x"):
+        [problem] = check(load(ROUTES, {**ENV, "GATEWAY_BAN_REDIS": bad}))
+        assert problem.where == "gateway.ban.redis" and "s3cret" not in str(problem)
 
 
 @pytest.mark.parametrize(

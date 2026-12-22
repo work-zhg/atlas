@@ -9,13 +9,13 @@
  * ★ 归租户模块：看要只读，改要读写。按版本号保存：别人先改过，要刷新后再改。
  * ★ 注册出来的企业和运营开通的一样：停用、延期、关闭都在租户页做；自助注册的不补发临时密码。
  */
+import { DataTable, ListToolbar, PageHead, SearchInput, useDebounced } from "@atlas/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Switch, Table, Tabs, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Switch, Tabs, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { ErrorBox, OBSERVER_TIP } from "@/components/common";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
 import { ApiError, UC, api, sys } from "@/lib/api";
@@ -271,7 +271,7 @@ const PAGE = 50;
 function RecordsTab() {
   const router = useRouter();
   const [ip, setIp] = useState("");
-  const [filter, setFilter] = useState("");
+  const filter = useDebounced(ip.trim(), 300);
   const q = useInfiniteQuery({
     queryKey: ["signup-records", filter],
     initialPageParam: undefined as string | undefined,
@@ -281,26 +281,21 @@ function RecordsTab() {
   const rows = q.data?.pages.flat() ?? [];
   return (
     <>
-      <div className="ops-toolbar">
-        <Input.Search
-          allowClear
-          prefix={<Icon name="search" size={14} />}
-          placeholder="按来源 IP 筛"
-          style={{ width: 260 }}
-          value={ip}
-          onChange={(e) => setIp(e.target.value)}
-          onSearch={(v) => setFilter(v.trim())}
-        />
+      <ListToolbar>
+        <SearchInput placeholder="按来源 IP 筛，可以只输前几段" value={ip} onChange={setIp} />
         <span className="ops-sub">只有平台知道的事：什么时候、从哪里、注册了哪个企业。企业里面的人和数据看不到</span>
-      </div>
-      <ErrorBox error={q.error} />
-      <Table<SignupRecord>
+      </ListToolbar>
+      <DataTable<SignupRecord>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
         dataSource={rows}
-        pagination={false}
-        locale={{ emptyText: filter ? "这个 IP 没有注册过" : "还没有人自助注册" }}
-        onRow={(r) => (r.status === "VOID" ? {} : { onClick: () => router.push(`/tenants/${r.tenant_id}`), className: "ops-row-click" })}
+        empty={filter ? "没有从这个 IP 来的注册" : "还没有人自助注册"}
+        onOpen={(r) => {
+          // 作废的没有建成企业，没有可去的页面
+          if (r.status !== "VOID") router.push(`/tenants/${r.tenant_id}`);
+        }}
         columns={[
           { title: "时间", render: (_, r) => <span className="ops-nw">{dateTime(r.created_at)}</span> },
           {
@@ -321,7 +316,6 @@ function RecordsTab() {
                 onClick={(e) => {
                   e.stopPropagation();
                   setIp(r.ip);
-                  setFilter(r.ip);
                 }}
               >
                 {r.ip}

@@ -7,14 +7,24 @@
  *   之后由接入人的身份给流程里的人授使用权。技能、知识库、模型在 Agent 平台里配。
  * ★ 团队权限存在用户中心的团队数据权限里：读写 = 发起、执行、评审；只读 = 只能看；团队管理员 = Owner。
  */
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Dropdown, Input, Modal, Popconfirm, Select, Spin, Table, Tag } from "antd";
+import {
+  CardGrid,
+  DataTable,
+  ItemCard,
+  LOCAL_PAGING,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+} from "@atlas/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { App, Button, Modal, Select, Spin, Tag } from "antd";
 import { useState } from "react";
 
-import { AgentChip, Avatar, Empty, Icon, LoadError, Loading, Page, PageHead } from "@/components/ui";
+import { AgentChip, Avatar, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, ATLAS_UI_BASE, errorText } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
-import { useAgentCandidates, useAgentCard, useTeamAgents, useTeamMembers } from "@/lib/queries";
+import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
 import type { AgentCard, Level, Team, TeamAgent, TeamGrant } from "@/lib/types";
 
@@ -22,6 +32,7 @@ export default function TeamPage() {
   const { team, loading } = useCurrentTeam();
   const can = useCan();
   const agents = useTeamAgents(team?.id);
+  const cards = useAgentCards(team?.id).data ?? {};
   const members = useTeamMembers(team?.id);
   const [adding, setAdding] = useState<"member" | "agent" | null>(null);
 
@@ -33,6 +44,11 @@ export default function TeamPage() {
     <Page>
       <PageHead
         title={`成员与数字员工 · ${team.name}`}
+        sub={
+          adm
+            ? undefined
+            : `加人、改权限、接入数字员工只有团队管理员能做；你在这个团队是${LEVEL[team.my_level ?? "NONE"].label}成员`
+        }
         extra={
           adm && (
             <>
@@ -46,16 +62,10 @@ export default function TeamPage() {
           )
         }
       />
-      {!adm && (
-        <div className="banner info" style={{ marginBottom: 14 }}>
-          <Icon name="lock" size={15} />
-          <div>加人、改权限、接入数字员工只有团队管理员能做；你在这个团队是{LEVEL[team.my_level ?? "NONE"].label}成员</div>
-        </div>
-      )}
       <h2 style={{ marginBottom: 10 }}>数字员工</h2>
-      {adm && agents.data && <FormToolsHint team={team} agents={agents.data} />}
+      {adm && agents.data && <FormToolsHint agents={agents.data} cards={cards} />}
       {agents.error ? (
-        <LoadError error={agents.error} />
+        <LoadError error={agents.error} onRetry={() => void agents.refetch()} />
       ) : agents.data && !agents.data.length ? (
         <div className="card">
           <Empty icon="bot" title="还没接入数字员工">
@@ -63,18 +73,16 @@ export default function TeamPage() {
           </Empty>
         </div>
       ) : (
-        <div className="cgrid">
+        <CardGrid>
           {(agents.data ?? []).map((a) => (
-            <AgentCardView key={a.id} team={team} agent={a} admin={adm} />
+            <AgentCardView key={a.id} team={team} agent={a} skills={cards[a.id]?.skills ?? []} admin={adm} />
           ))}
-        </div>
+        </CardGrid>
       )}
       <div className="sec">
-        <h2>
-          成员
-        </h2>
+        <h2>成员</h2>
         {members.error ? (
-          <LoadError error={members.error} />
+          <LoadError error={members.error} onRetry={() => void members.refetch()} />
         ) : !members.data ? (
           <Spin />
         ) : (
@@ -92,15 +100,8 @@ export default function TeamPage() {
  * （每张卡片上挂橙字像出了故障，而且只和带表单的流程模板有关 —— TeamFlow 走查 2026-12-16 #8）。
  * 只看项目里给带表单的模板担任了角色的（on_form_templates），别的用不到流程信息，不提示。
  */
-function FormToolsHint({ team, agents }: { team: Team; agents: TeamAgent[] }) {
-  const cards = useQueries({
-    queries: agents.filter((a) => a.on_form_templates).map((a) => ({
-      queryKey: ["team", team.id, "agents", a.id],
-      queryFn: () => api.get<TeamAgent & { card: AgentCard | null }>(`/teams/${team.id}/agents/${a.id}`),
-      staleTime: 60_000,
-    })),
-  });
-  const missing = cards.flatMap((c) => (c.data?.card && c.data.card.has_form_tools === false ? [c.data.name] : []));
+function FormToolsHint({ agents, cards }: { agents: TeamAgent[]; cards: Record<string, AgentCard> }) {
+  const missing = agents.filter((a) => a.on_form_templates && cards[a.id]?.has_form_tools === false).map((a) => a.name);
   if (!missing.length) return null;
   return (
     <div className="banner warn" style={{ marginBottom: 14 }}>
@@ -112,10 +113,9 @@ function FormToolsHint({ team, agents }: { team: Team; agents: TeamAgent[] }) {
   );
 }
 
-function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent; admin: boolean }) {
+function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: TeamAgent; skills: string[]; admin: boolean }) {
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
-  const card = useAgentCard(team.id, a.id);
   const remove = () =>
     modal.confirm({
       title: `从团队移除「${a.name}」？`,
@@ -133,49 +133,51 @@ function AgentCardView({ team, agent: a, admin }: { team: Team; agent: TeamAgent
       },
     });
   return (
-    <div className="tcard" style={{ cursor: "default" }}>
-      <div className="row">
-        <Avatar name={a.name} size={38} bot />
-        <div className="grow">
-          <b>{a.name}</b>
-        </div>
-        {!a.available ? <Tag color="red">不可用</Tag> : a.stats.working ? <Tag color="blue">干活中 {a.stats.working}</Tag> : <Tag>空闲</Tag>}
-        {admin && (
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                { key: "edit", icon: <Icon name="pencil" size={14} />, label: "去 Atlas 编辑" },
-                { type: "divider" },
-                { key: "remove", icon: <Icon name="trash" size={14} />, label: "从团队移除", danger: true },
-              ],
-              onClick: ({ key }) => {
-                if (key === "edit") window.open(`${ATLAS_UI_BASE}/agents/${a.atlas_agent_id}`, "_blank", "noreferrer");
-                if (key === "remove") remove();
+    <ItemCard
+      icon={<Avatar name={a.name} size={36} bot />}
+      title={a.name}
+      tags={
+        !a.available ? (
+          <Tag color="red">不可用</Tag>
+        ) : a.stats.working ? (
+          <Tag color="blue">干活中 {a.stats.working}</Tag>
+        ) : (
+          <Tag>空闲</Tag>
+        )
+      }
+      desc={a.description || undefined}
+      foot={
+        !!skills.length && (
+          <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            技能
+            {skills.map((s) => (
+              <span key={s} className="rtag">
+                {s}
+              </span>
+            ))}
+          </span>
+        )
+      }
+      actions={
+        admin && (
+          <RowActions
+            items={[
+              {
+                key: "edit",
+                label: "去 Atlas 编辑",
+                onClick: () => window.open(`${ATLAS_UI_BASE}/agents/${a.atlas_agent_id}`, "_blank", "noreferrer"),
               },
-            }}
-          >
-            <Button size="small" type="text" aria-label="更多" icon={<Icon name="more" size={15} />} />
-          </Dropdown>
-        )}
-      </div>
-      {!!card.data?.card?.skills.length && (
-        <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-          <span className="xs faint">技能</span>
-          {card.data.card.skills.map((s) => (
-            <span key={s} className="rtag">
-              {s}
-            </span>
-          ))}
-        </div>
-      )}
-      {a.description && <div className="xs muted" style={{ marginTop: 8 }}>{a.description}</div>}
-    </div>
+              { key: "remove", label: "从团队移除", danger: true, onClick: remove },
+            ]}
+          />
+        )
+      }
+    />
   );
 }
 
 function Members({ team, grants, people, admin }: { team: Team; grants: TeamGrant[]; people: { id: string; name: string; account: string; level: Level }[]; admin: boolean }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const reload = () => qc.invalidateQueries({ queryKey: ["team", team.id, "members"] });
   const setLevel = async (g: TeamGrant, level: Level) => {
@@ -186,23 +188,30 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
       message.error(errorText(e));
     }
   };
-  const remove = async (g: TeamGrant) => {
-    try {
-      await api.del(`/teams/${team.id}/members/${g.id}`);
-      await reload();
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
-  // 按人的授权逐个列（部门授权另起一行），只读的人看到的是成员清单
+  const remove = (g: TeamGrant) =>
+    modal.confirm({
+      title: `把「${g.subject.name ?? g.subject.id}」移出团队？`,
+      content: "TA 在项目里担任的角色要换人。至少保留一个团队管理员。",
+      okText: "移出",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.del(`/teams/${team.id}/members/${g.id}`);
+          await reload();
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
+  // 按人的授权逐个列（部门授权另起一行），只读的人看到的是成员清单。
+  // 成员一次取全：项目配置、评审人都要拿全部成员来选，同一份数据；所以这里在本地翻页
   const rows = admin ? grants : null;
   if (!rows)
     return (
-      <Table
+      <DataTable
         rowKey="id"
-        size="middle"
-        pagination={false}
         dataSource={people}
+        pagination={LOCAL_PAGING}
         columns={[
           { title: "成员", render: (_, m) => <span className="who"><Avatar id={m.id} name={m.name} size={22} />{m.name}</span> },
           { title: "账号", dataIndex: "account", render: (v: string) => <span className="sm muted">{v}</span> },
@@ -211,11 +220,10 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
       />
     );
   return (
-    <Table
+    <DataTable
       rowKey="id"
-      size="middle"
-      pagination={false}
       dataSource={rows}
+      pagination={LOCAL_PAGING}
       columns={[
         {
           title: "成员",
@@ -251,9 +259,7 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
           title: "",
           width: 60,
           render: (_, g) => (
-            <Popconfirm title="移出团队？" description="至少保留一个团队管理员" onConfirm={() => void remove(g)}>
-              <Button size="small" type="text" icon={<Icon name="trash" size={14} />} />
-            </Popconfirm>
+            <RowActions items={[{ key: "remove", label: "移出团队", danger: true, onClick: () => remove(g) }]} />
           ),
         },
       ]}
@@ -323,7 +329,8 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
 function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
   const cand = useAgentCandidates(team.id, q, true);
   const add = async (id: string) => {
     try {
@@ -340,13 +347,13 @@ function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
       <div className="sm muted" style={{ marginBottom: 10 }}>
         从你在 Atlas 里建的数字员工中选。它会什么（技能、知识库、模型）在 Atlas 里配
       </div>
-      <Input.Search placeholder="搜智能体" allowClear onSearch={setQ} style={{ marginBottom: 10 }} />
+      <SearchInput value={typed} onChange={setTyped} placeholder="搜索智能体" style={{ width: "100%", marginBottom: 10 }} />
       {cand.isPending ? (
         <Spin />
       ) : cand.error ? (
         <LoadError error={cand.error} />
       ) : !cand.data?.length ? (
-        <div className="sm muted">没有可接入的：先在 Atlas 里建一个数字员工</div>
+        <div className="sm muted">{q ? "没有找到" : "没有可接入的：先在 Atlas 里建一个数字员工"}</div>
       ) : (
         <div className="col" style={{ gap: 8, maxHeight: 380, overflowY: "auto" }}>
           {cand.data.map((c) => (

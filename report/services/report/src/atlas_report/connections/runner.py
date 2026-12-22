@@ -69,24 +69,19 @@ class QueryRunner:
         """只读执行一条生成好的查询。超时按这个库的设置（不超过系统参数）。"""
         limits = conn.limits().clamp(system)
         slot = await self._slots.acquire(
-            conn.tenant_uuid,
-            conn.conn_uuid,
-            limits.max_concurrent,
-            wait_s=system.slot_wait_s,
-            lease_s=limits.timeout_s + 15,
+            conn.tenant_uuid, conn.conn_uuid, limits.max_concurrent, wait_s=system.slot_wait_s
         )
         try:
-            dialect = self.dialect(conn.kind)
-            pool = await self._pool(conn, system)
-            async with pool.acquire() as session:
-                return await asyncio.wait_for(
-                    dialect.run(session, sql, params, timeout_s=limits.timeout_s),
-                    timeout=limits.timeout_s + 5,
-                )
+            async with slot:
+                dialect = self.dialect(conn.kind)
+                pool = await self._pool(conn, system)
+                async with pool.acquire() as session:
+                    return await asyncio.wait_for(
+                        dialect.run(session, sql, params, timeout_s=limits.timeout_s),
+                        timeout=limits.timeout_s + 5,
+                    )
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, "查询超时") from exc
-        finally:
-            await self._slots.release(slot)
 
     async def metadata(
         self,

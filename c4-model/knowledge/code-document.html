@@ -174,12 +174,12 @@
         3.95,
         3.55
       ],
-      "source": "document/runner._supersede；db.models.Document.join_version",
-      "responsibility": "文档的版本：上传时指定 supersedes，新文档加入旧文档的 version_group；新版本入库完成后，同组其他当前版本 is_current = false、valid_to 截止到新版本生效（没有生效时间就是现在），新版本从这一刻起生效。按时间点检索时，落在哪个版本的生效区间就返回哪个。",
+      "source": "document/runner.supersede；document/documents.DocumentService.supersede；db.models.Document.join_version",
+      "responsibility": "文档的版本：上传时指定 supersedes，新文档加入旧文档的 version_group；新版本入库完成后，同组其他当前版本 is_current = false、valid_to 截止到新版本生效（没有生效时间就是现在），新版本从这一刻起生效。按时间点检索时，落在哪个版本的生效区间就返回哪个。上传时没指定的可以事后补设，一次能给多份新文档设，旧版本原来各自的版本组并成一组。",
       "methods": [
         [
           "+",
-          "supersede(new) -> list[Document]"
+          "supersede(docs) -> list[Document]"
         ]
       ]
     },

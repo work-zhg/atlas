@@ -62,7 +62,7 @@ spec:
           ports: [{containerPort: 8020, name: http}]
           env: *skill-env
           readinessProbe:
-            httpGet: {path: /health, port: 8020}
+            httpGet: {path: /readyz, port: 8020}
             periodSeconds: 3
           resources:
             requests: {cpu: 50m, memory: 128Mi}

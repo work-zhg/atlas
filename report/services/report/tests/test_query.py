@@ -300,10 +300,7 @@ async def test_busy_when_slots_full(env: Env) -> None:
 
     from fakes import TENANT
 
-    slot = await env.rp.runner._slots.acquire(
-        TENANT, UUID(conn["conn_uuid"]), 1, wait_s=0, lease_s=60
-    )
-    try:
+    async with await env.rp.runner._slots.acquire(TENANT, UUID(conn["conn_uuid"]), 1, wait_s=0):
         out = await _q(
             env,
             env.lina,
@@ -313,8 +310,6 @@ async def test_busy_when_slots_full(env: Env) -> None:
             },
         )
         assert out["failure"]["code"] == "BUSY"
-    finally:
-        await env.rp.runner._slots.release(slot)
 
 
 async def test_export_workbook(env: Env) -> None:

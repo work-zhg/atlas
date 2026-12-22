@@ -52,7 +52,7 @@ from ...credentials.store.service import CredentialService, stored_sites
 from ...credentials.store.values import CredentialInput, CredentialOwner, OwnerKind
 from ...db.models import Agent, Credential, CredentialRepoKey
 from ...db.session import SessionDep, fetch_one
-from ...errors import AppError, Conflict, InvalidReference, NotFound
+from ...errors import Conflict, InvalidReference, NotFound
 from ...schemas.credential import (
     AgentRepoAccountIn,
     AgentRepoAccountOut,
@@ -154,17 +154,6 @@ def _site_out(site: Site) -> CredentialSiteOut:
     )
 
 
-async def _site_map(w: _Wiring, refs: set[SiteRef]) -> dict[SiteRef, Site]:
-    """凭据上的网站 → Site。coderepo 连不上、实例断开了，就只显示编号。"""
-    out: dict[SiteRef, Site] = {}
-    for ref in sorted(refs, key=lambda r: (r.source.value, r.ref)):
-        try:
-            out[ref] = (await w.sites.resolve([ref]))[0]
-        except AppError:
-            out[ref] = Site.unknown(ref)
-    return out
-
-
 async def _outs(
     w: _Wiring, rows: Sequence[Credential], *, shared: bool = False
 ) -> list[CredentialOut]:
@@ -174,7 +163,7 @@ async def _outs(
     last = await UsageLog(w.session).last_used(ids)
     regs = await w.repo.registrations(ids)
     refs = {r.credential_uuid: stored_sites(r) for r in rows}
-    sites = await _site_map(w, {ref for one in refs.values() for ref in one})
+    sites = await w.sites.describe(ref for one in refs.values() for ref in one)
     endpoints = {s.ssh for s in sites.values() if s.ssh is not None}
     states = await w.sites.states(endpoints)
     out = []
@@ -284,6 +273,7 @@ async def owners(w: WiringDep, principal: PrincipalDep) -> CredentialOwnersOut:
     employees = await _my_employees(w.session, w.agents, principal)
     emp_owners = [CredentialOwner.employee(a) for a in employees]
     counts = await CredentialRepository(w.session).count_of([me, shared, *emp_owners])
+    use_shared = await w.store.use_shared_of(emp_owners)
     return CredentialOwnersOut(
         me=CredentialOwnerOut(kind="me", ref="me", name=principal.name or "我", count=counts[me]),
         agents=[
@@ -294,7 +284,7 @@ async def owners(w: WiringDep, principal: PrincipalDep) -> CredentialOwnersOut:
                 count=counts[o],
                 agent_id=a.agent_uuid,
                 avatar_key=a.avatar_key,
-                use_shared=await w.store.use_shared(o),
+                use_shared=use_shared[o],
             )
             for a, o in zip(employees, emp_owners, strict=True)
         ],
@@ -366,9 +356,8 @@ async def add_credential(
 ) -> CredentialOut:
     who = await _owner(w.session, principal, owner)
     row = await w.store.add(principal, who, CredentialKind(body.kind), _input(body))
-    for instance_id in dict.fromkeys(body.register_to):
-        # 登记失败不回滚凭据：标在登记上，页面上能重试
-        await w.repo.register(principal, row.credential_uuid, instance_id)
+    if body.register_to:  # 登记失败不回滚凭据：标在登记上，页面上能重试
+        await w.repo.register_many(principal, row.credential_uuid, body.register_to)
     return await credential_out(w, row)
 
 
@@ -489,11 +478,8 @@ async def _require_user_of(w: _Wiring, principal: Principal, endpoint: SshEndpoi
     owners += [
         CredentialOwner.employee(a) for a in await _my_employees(w.session, w.agents, principal)
     ]
-    repo = CredentialRepository(w.session)
-    for o in owners:
-        if (await repo.holders(o, [slot])).get(slot) is not None:
-            return
-    raise NotFound(f"你没有用于 {endpoint} 的 SSH 密钥")
+    if not await CredentialRepository(w.session).any_holds(owners, slot):
+        raise NotFound(f"你没有用于 {endpoint} 的 SSH 密钥")
 
 
 # ───────────────────────────── 按条

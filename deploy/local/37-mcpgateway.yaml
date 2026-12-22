@@ -8,7 +8,7 @@
 #   KMS（mcp.client-key），认 Key 只按摘要。Atlas、Pod 只拿到智能体自己的 Key。密钥由 apply.sh 按
 #   kms-keys.json 建好，调用方 mcp-gateway；旧列由 apply.sh 最后跑的 kms-migrate 搬到 KMS。
 # ★ 管理端接口经 API 网关（/mcp/…，验 JWT）访问；/mcp 数据面对外（外部客户端带用户 Key），/internal 只在集群内。
-#   多副本、无状态：/health 就绪即可接流量。
+#   多副本、无状态：/readyz 就绪即可接流量。
 # ★ 环境变量只放运维管的、和安全有关的（连库、密钥）。用户中心、KMS 的地址、对外地址这些是系统参数：初始值在
 #   deploy/local/params/mcpgateway.json（apply.sh 建 ConfigMap atlas-params-mcpgateway，initContainer params
 #   只写库里还没设过的），以后在运营中心「系统参数」改。
@@ -27,6 +27,8 @@ spec:
       labels: {app: atlas-mcpgateway}
     spec:
       # ★ MCP 网关不碰 K8s：默认 SA，没有任何权限
+      # 停机时等手上的工具调用结束，最多 120 秒（__main__.py 的 CALL_GRACE_S），宽限期要比它长
+      terminationGracePeriodSeconds: 150
       initContainers:
         # 先迁移再起服务。迁移脚本在包内，不依赖工作目录。
         - name: migrate
@@ -63,7 +65,7 @@ spec:
           ports: [{containerPort: 8070, name: http}]
           env: *mcpgw-env
           readinessProbe:
-            httpGet: {path: /health, port: 8070}
+            httpGet: {path: /readyz, port: 8070}
             periodSeconds: 3
           resources:
             requests: {cpu: 50m, memory: 128Mi}

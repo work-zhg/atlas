@@ -1,7 +1,7 @@
 """TeamService：团队领域的唯一入口（c4-model/teamflow/code-teams.html）。
 
     团队        建、改、归档；名字在租户内唯一
-    成员与级别  存在用户中心（「团队」数据编码），以当前用户为操作人写；写完广播，各副本作废级别缓存
+    成员与级别  存在用户中心（「团队」数据编码），以当前用户为操作人写；写完通知各副本作废缓存
     数字员工    只接本租户里自己是 Owner 的、以数字员工为权限的智能体（记为接入人）；只存引用和快照
     使用权      以接入人的身份给流程里的人授「使用」，已经有的不重复授，不自动收回
 
@@ -14,13 +14,14 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from atlas_notices import Notices
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
-from ..coord import coordinator
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
+from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
 from .members import TeamMember, TeamMembers
@@ -41,8 +42,15 @@ def _text(value: str | None, label: str, max_len: int, *, required: bool = True)
 
 
 class TeamService:
-    def __init__(self, session: AsyncSession, members: TeamMembers, agents: AgentDirectory) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        members: TeamMembers,
+        agents: AgentDirectory,
+        notices: Notices,
+    ) -> None:
         self.session = session
+        self.notices = notices
         self.members_acl = members
         self.directory = agents
 
@@ -54,16 +62,28 @@ class TeamService:
             raise NotFound("TEAM_NOT_FOUND", "团队不存在")
         return t
 
-    async def list(self, only: set[UUID] | None, *, include_archived: bool = False) -> list[Team]:
-        """only = None 表示全部（有「全部团队」级别的人）。"""
-        stmt = select(Team).order_by(Team.id)
+    async def page(
+        self,
+        only: set[UUID] | None,
+        *,
+        q: str | None = None,
+        include_archived: bool = False,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Team], int]:
+        """一页团队和总数。only = None 表示全部（有「全部团队」级别的人）；q 按名字找。"""
+        if only is not None and not only:
+            return [], 0
+        stmt = select(Team)
+        if only is not None:
+            stmt = stmt.where(Team.uuid.in_(only))
         if not include_archived:
             stmt = stmt.where(Team.status == "active")
-        if only is not None:
-            if not only:
-                return []
-            stmt = stmt.where(Team.uuid.in_(only))
-        return list(await self.session.scalars(stmt))
+        if q and q.strip():
+            stmt = stmt.where(Team.name.icontains(q.strip(), autoescape=True))
+        total = await self.session.scalar(select(func.count()).select_from(stmt.subquery()))
+        rows = await self.session.scalars(stmt.order_by(Team.id).limit(limit).offset(offset))
+        return list(rows), int(total or 0)
 
     async def _check_name(self, name: str, exclude: UUID | None = None) -> None:
         stmt = select(Team.uuid).where(Team.name == name)
@@ -159,7 +179,7 @@ class TeamService:
         if not subjects:
             raise Invalid("VALIDATION_FAILED", "请选择成员")
         await self.members_acl.grant(t.uuid, t.name, subjects, level, operator=actor)
-        coordinator().team_changed(t.uuid)
+        await self.notices.send(TEAM_CHANGED, t.uuid)
         record(
             self.session,
             actor,
@@ -174,13 +194,13 @@ class TeamService:
     async def set_member(self, team_uuid: UUID, acl_id: str, level: str, *, actor: UUID) -> None:
         t = await self.get(team_uuid)
         await self.members_acl.set_level(t.uuid, acl_id, level, operator=actor)
-        coordinator().team_changed(t.uuid)
+        await self.notices.send(TEAM_CHANGED, t.uuid)
         record(self.session, actor, "team.member_level", "team", t.uuid, t.name, level=level)
 
     async def remove_member(self, team_uuid: UUID, acl_id: str, *, actor: UUID) -> None:
         t = await self.get(team_uuid)
         row = await self.members_acl.revoke(t.uuid, acl_id, operator=actor)
-        coordinator().team_changed(t.uuid)
+        await self.notices.send(TEAM_CHANGED, t.uuid)
         record(
             self.session,
             actor,
@@ -194,6 +214,10 @@ class TeamService:
     # ───────────────────────────── 数字员工
 
     async def agents(self, team_uuid: UUID) -> list[TeamAgent]:
+        """团队的全部数字员工。
+
+        ★ 不分页：是团队管理员一个个接进来的，几个到几十个；分配角色、解析角色都要全部。
+        """
         await self.get(team_uuid)
         return list(
             await self.session.scalars(
@@ -226,7 +250,7 @@ class TeamService:
             raise Invalid("AGENT_UNAVAILABLE", "智能体不存在或没有启用")
         if not card.is_digital_employee:
             raise Invalid("NOT_DIGITAL_EMPLOYEE", "只能接入以数字员工为权限的智能体")
-        if await self.directory.my_level(atlas_agent_id) != "OWNER":
+        if card.my_level != "OWNER":
             raise Invalid(
                 "AGENT_OWNER_REQUIRED",
                 "只有数字员工的 Owner 能把它接入团队（之后要以你的身份给流程里的人授使用权）",
@@ -260,17 +284,16 @@ class TeamService:
         record(self.session, actor, "team.agent_remove", "team", t.uuid, t.name, agent=ta.name)
         await self.session.flush()
 
-    async def agent_card(
-        self, team_uuid: UUID, agent_uuid: UUID
-    ) -> tuple[TeamAgent, AgentCard | None]:
-        ta = await self.agent(team_uuid, agent_uuid)
-        return ta, await self.directory.detail(ta.atlas_agent_id)
+    async def agent_cards(self, team_uuid: UUID) -> list[tuple[TeamAgent, AgentCard | None]]:
+        """团队的数字员工和它们在 Agent 平台里现在的样子；当前用户看不到的没有卡片。"""
+        rows = await self.agents(team_uuid)
+        cards = await self.directory.details([ta.atlas_agent_id for ta in rows])
+        return [(ta, cards.get(ta.atlas_agent_id)) for ta in rows]
 
     async def sync_agents(self, team_uuid: UUID) -> list[TeamAgent]:
         """按 Agent 平台刷新快照和能不能用（删了、停用了、改成以人为权限的 → 不能用）。"""
-        rows = await self.agents(team_uuid)
-        for ta in rows:
-            card = await self.directory.detail(ta.atlas_agent_id)
+        rows = await self.agent_cards(team_uuid)
+        for ta, card in rows:
             ta.available = bool(card and card.available)
             if card:
                 ta.name, ta.kind, ta.model = card.name[:100], card.kind, card.model
@@ -278,7 +301,7 @@ class TeamService:
                 ta.agent_uid = card.uid or ta.agent_uid
             ta.synced_at = utcnow()
         await self.session.flush()
-        return rows
+        return [ta for ta, _ in rows]
 
     async def agent_uid(self, team_uuid: UUID, atlas_agent_id: str) -> UUID | None:
         """团队里这个数字员工在用户中心的用户 id。
@@ -300,15 +323,19 @@ class TeamService:
 
     async def grant_use(self, team_uuid: UUID, agent_uuids: list[UUID], uids: list[UUID]) -> None:
         """以各数字员工的接入人的身份，给这些人授「使用」。接入人已经不是 Owner 时 Agent 平台拒绝，
-        错误原样抛出（发起流程失败，提示团队管理员重新接入）。"""
+        错误原样抛出（发起流程失败，提示团队管理员重新接入）。
+
+        ★ 一个接入人调一次：身份在请求头里，不同的人没法合成一次；一个团队的接入人就几个管理员。
+        """
         if not agent_uuids or not uids:
             return
-        rows = list(
-            await self.session.scalars(
-                select(TeamAgent).where(
-                    TeamAgent.team_uuid == team_uuid, TeamAgent.uuid.in_(agent_uuids)
-                )
+        by_owner: dict[UUID, list[str]] = {}
+        for ta in await self.session.scalars(
+            select(TeamAgent).where(
+                TeamAgent.team_uuid == team_uuid, TeamAgent.uuid.in_(agent_uuids)
             )
-        )
-        for ta in rows:
-            await self.directory.share_use(ta.atlas_agent_id, uids, operator=ta.added_by)
+        ):
+            by_owner.setdefault(ta.added_by, []).append(ta.atlas_agent_id)
+        # 逐个：身份在请求头里，一个接入人一次；一个团队的接入人就几个管理员
+        for owner, atlas_agent_ids in by_owner.items():
+            await self.directory.share_use(atlas_agent_ids, uids, operator=owner)

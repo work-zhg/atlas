@@ -70,9 +70,12 @@ class _FakeApprovals:
     def __init__(self, _session: Any) -> None:
         pass
 
-    async def get(self, approval_id: UUID) -> Any:
-        status = self.rows.get(str(approval_id))
-        return None if status is None else SimpleNamespace(status=status, outcome=None)
+    async def get_many(self, approval_ids: Any) -> dict[UUID, Any]:
+        return {
+            i: SimpleNamespace(status=self.rows[str(i)], outcome=None)
+            for i in approval_ids
+            if str(i) in self.rows
+        }
 
 
 @pytest.fixture

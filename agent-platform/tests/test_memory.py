@@ -293,6 +293,35 @@ async def test_snapshot_refreshes_when_cache_is_gone(
     assert refreshed.reminders() == []
 
 
+async def test_rebuild_loads_all_changed_topics_at_once(
+    rt: MemoryRuntime, owners: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重建常驻块：变了的主题一次取完；没变的（包括空主题）沿用快照，不再取。"""
+    calls: list[str] = []
+    send = rt.client._call
+
+    async def counted(method: str, path: str, **kw: Any) -> Any:
+        calls.append(f"{method} {path.rsplit('/', 2)[-2]}/{path.rsplit('/', 1)[-1]}")
+        return await send(method, path, **kw)
+
+    monkeypatch.setattr(rt.client, "_call", counted)
+    thread = new_thread(owners)
+    owner = thread.created_by_uuid
+    for i in range(6):
+        await seed(rt, owner, f"主题{i}", [f"内容 {i}"], resident=True)
+    await seed(rt, owner, "空的", [], resident=True)
+    calls.clear()
+    first = await turn(rt, thread)
+    assert calls.count("POST topics/batch") == 1
+    assert all(f"内容 {i}" in first.block for i in range(6))
+
+    await rt.bump_epoch(owner)
+    calls.clear()
+    again = await turn(rt, thread)
+    assert "POST topics/batch" not in calls  # 都没变：一个也不取
+    assert again.block == first.block
+
+
 async def test_resume_segment_never_rebuilds(rt: MemoryRuntime, owners: list[UUID]) -> None:
     """同一个 run 的续跑段，系统提示词必须和前一段一致。"""
     thread = new_thread(owners)
@@ -725,6 +754,9 @@ async def test_manage_api(api: httpx.AsyncClient, owners: list[UUID]) -> None:
     detail = (await api.get(f"/v1/memories/entries/{second['number']}")).json()
     assert [e["number"] for e in detail["chain"]] == [first, second["number"]]
     assert detail["entry"]["source"] == "user"
+    revisions = (await api.get("/v1/memories/revisions", params={"limit": 1})).json()
+    assert [r["added"] for r in revisions["data"]] == [[second["number"]]]
+    assert revisions["total"] > 1
     r = await api.post(f"/v1/memories/revisions/{second['revision']}/undo")
     assert r.status_code == 204, r.text
     topic = (await api.get("/v1/memories/topics/工具偏好")).json()

@@ -20,7 +20,7 @@ import base64
 import os
 import stat
 import subprocess
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -445,8 +445,8 @@ async def test_idle_sessions_follow_the_runs_not_execd(fake: FakeOpenSandbox, re
     c = component(fake, redis, **SETTINGS, cli_pod_idle_ttl_s=60.0)
     state: dict[UUID, tuple[bool, datetime | None]] = {}
 
-    async def runs(thread_uuid: UUID) -> tuple[bool, datetime | None]:
-        return state.get(thread_uuid, (False, None))
+    async def runs(threads: Sequence[UUID]) -> dict[UUID, tuple[bool, datetime | None]]:
+        return {t: state[t] for t in threads if t in state}
 
     settings = _settings(cli_pod_idle_ttl_s=60.0)
     launcher = BridgeLauncher(settings, c.runtime, c.exec, transport=fake.async_transport)

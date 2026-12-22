@@ -341,3 +341,17 @@
   background: var(--bg-3);
   color: var(--fg);
 }
+
+/* 换团队的下拉：搜索框 + 列表 */
+.teamMenu {
+  background: var(--bg-1);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12);
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.teamMenu > :not(ul) {
+  margin: 8px;
+  width: calc(100% - 16px);
+}

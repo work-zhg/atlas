@@ -12,16 +12,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_notices import Notices
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agentplatform import AgentPlatform
-from ..coord import wake_after_commit
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid
+from ..notices import NODE_PENDING
 from ..outbound import acting_as
 from ..process.models import ProcessNode
 from ..process.port import WorkOrder
@@ -37,16 +39,28 @@ class NodeCollab:
     """实现 NodeWork。"""
 
     def __init__(
-        self, session: AsyncSession, process: ProcessService, atlas: AgentPlatform
+        self,
+        session: AsyncSession,
+        process: ProcessService,
+        atlas: AgentPlatform,
+        notices: Notices,
     ) -> None:
         self.session = session
         self.process = process
         self.atlas = atlas
+        self.notices = notices
+
+    async def sessions_of(self, node_uuids: Collection[UUID]) -> dict[UUID, NodeSession]:
+        """{节点: 它的会话}；还没开工过的不在里面。"""
+        if not node_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(NodeSession).where(NodeSession.node_uuid.in_(node_uuids))
+        )
+        return {ns.node_uuid: ns for ns in rows}
 
     async def session_of(self, node_uuid: UUID) -> NodeSession | None:
-        return await self.session.scalar(
-            select(NodeSession).where(NodeSession.node_uuid == node_uuid)
-        )
+        return (await self.sessions_of([node_uuid])).get(node_uuid)
 
     async def node_of_thread(self, thread_id: str) -> NodeSession | None:
         """按 Agent 平台的会话号找节点（数字员工调表单工具时，MCP 网关转来 X-Thread-Id）。"""
@@ -56,63 +70,74 @@ class NodeCollab:
             select(NodeSession).where(NodeSession.atlas_thread_id == thread_id)
         )
 
-    async def _ensure(self, node: ProcessNode) -> NodeSession:
-        ns = await self.session_of(node.uuid)
-        if ns is None:
-            ns = NodeSession(
-                node_uuid=node.uuid,
-                process_uuid=node.process_uuid,
-                atlas_agent_id=node.atlas_agent_id,
-            )
-            self.session.add(ns)
-            await self.session.flush()
-        elif ns.atlas_agent_id is None and node.atlas_agent_id:
-            ns.atlas_agent_id = node.atlas_agent_id
-        return ns
+    async def _ensure(self, nodes: Sequence[ProcessNode]) -> dict[UUID, NodeSession]:
+        """这些节点的会话，没有的建一行（真正的会话在投递时才向 Agent 平台要）。"""
+        out = await self.sessions_of([n.uuid for n in nodes])
+        for node in nodes:
+            ns = out.get(node.uuid)
+            if ns is None:
+                out[node.uuid] = ns = NodeSession(
+                    node_uuid=node.uuid,
+                    process_uuid=node.process_uuid,
+                    atlas_agent_id=node.atlas_agent_id,
+                )
+                self.session.add(ns)
+            elif ns.atlas_agent_id is None and node.atlas_agent_id:
+                ns.atlas_agent_id = node.atlas_agent_id
+        await self.session.flush()
+        return out
 
-    async def _cancel_queued(self, ns: NodeSession) -> None:
+    async def _cancel_work(self, sessions: Collection[NodeSession]) -> None:
+        """排着的指令取消；最后开的 run 提交后由投递器取消。"""
+        if not sessions:
+            return
         await self.session.execute(
             update(Instruction)
-            .where(Instruction.session_uuid == ns.uuid, Instruction.status == "queued")
+            .where(
+                Instruction.session_uuid.in_([ns.uuid for ns in sessions]),
+                Instruction.status == "queued",
+            )
             .values(status="cancelled")
         )
+        for ns in sessions:
+            if ns.last_run_id:
+                ns.cancel_pending = True
+                self.notices.after_commit(self.session, NODE_PENDING, ns.node_uuid)
 
     # ───────────────────────────── NodeWork（在调用方的事务里）
 
-    async def kickoff(self, node: ProcessNode, order: WorkOrder) -> None:
-        ns = await self._ensure(node)
-        ns.state, ns.taken_by = "active", None
-        self.session.add(
-            Instruction(
-                session_uuid=ns.uuid,
-                kind="kickoff" if order.round <= 1 else "revise",
-                round=order.round,
-                text=render(order),
-                note=order.feedback,
+    async def kickoff(self, orders: Sequence[tuple[ProcessNode, WorkOrder]]) -> None:
+        sessions = await self._ensure([node for node, _ in orders])
+        for node, order in orders:
+            ns = sessions[node.uuid]
+            ns.state, ns.taken_by = "active", None
+            self.session.add(
+                Instruction(
+                    session_uuid=ns.uuid,
+                    kind="kickoff" if order.round <= 1 else "revise",
+                    round=order.round,
+                    text=render(order),
+                    note=order.feedback,
+                )
             )
-        )
-        wake_after_commit(self.session.sync_session, node.uuid)
+            self.notices.after_commit(self.session, NODE_PENDING, node.uuid)
 
     async def freeze(self, node: ProcessNode) -> None:
-        await self._halt(node, "frozen")
+        await self._halt([node], "frozen")
 
-    async def stop(self, nodes: list[ProcessNode]) -> None:
-        for n in nodes:
-            await self._halt(n, "stopped")
+    async def stop(self, nodes: Sequence[ProcessNode]) -> None:
+        await self._halt(nodes, "stopped")
 
-    async def _halt(self, node: ProcessNode, state: str) -> None:
-        ns = await self.session_of(node.uuid)
-        if ns is None:
-            return
-        ns.state = state
-        await self._cancel_queued(ns)
-        if ns.last_run_id:
-            ns.cancel_pending = True
-            wake_after_commit(self.session.sync_session, node.uuid)
+    async def _halt(self, nodes: Sequence[ProcessNode], state: str) -> None:
+        sessions = (await self.sessions_of([n.uuid for n in nodes])).values()
+        for ns in sessions:
+            ns.state = state
+        await self._cancel_work(sessions)
 
     # ───────────────────────────── 节点对话接口
 
-    async def can_send(self, node: ProcessNode, ns: NodeSession | None) -> bool:
+    @staticmethod
+    def can_send(node: ProcessNode, ns: NodeSession | None) -> bool:
         return (
             node.status == NodeStatus.WORKING
             and ns is not None
@@ -179,16 +204,13 @@ class NodeCollab:
         node = await self.process.node(proc, node_id)
         if proc.status != ProcessStatus.RUNNING or node.status != NodeStatus.WORKING:
             raise Conflict("NODE_NOT_WORKING", "节点不在人机协同中")
-        ns = await self._ensure(node)
+        ns = (await self._ensure([node]))[node.uuid]
         if ns.state == "taken_over":
             raise Conflict("ALREADY_TAKEN_OVER", "节点已经被接管了")
         if ns.state != "active":
             raise Conflict("NODE_FROZEN", "节点在评审中，不能接管")
         ns.state, ns.taken_by = "taken_over", actor
-        await self._cancel_queued(ns)
-        if ns.last_run_id:
-            ns.cancel_pending = True
-            wake_after_commit(self.session.sync_session, node.uuid)
+        await self._cancel_work([ns])
         self.process.emit(proc, "node.taken_over", node.node_id, actor=actor)
         await self.session.flush()
 
@@ -208,7 +230,7 @@ class NodeCollab:
                 text=render_handback(node.name, note or ""),
             )
         )
-        wake_after_commit(self.session.sync_session, node.uuid)
+        self.notices.after_commit(self.session, NODE_PENDING, node.uuid)
         self.process.emit(
             proc, "node.handed_back", node.node_id, actor=actor, note=(note or "")[:500]
         )

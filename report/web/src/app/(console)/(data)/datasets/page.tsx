@@ -1,71 +1,85 @@
 "use client";
 
 /** 数据集列表：能搜，按分析库、权限筛；新建只有报表管理员能做。 */
-import { Button, Empty, Input, Select, Table, Tooltip } from "antd";
+import { DataTable, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { Button, Select, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { relTime } from "@/lib/format";
-import { useDatasets, useMe } from "@/lib/hooks";
-import type { DatasetBrief } from "@/lib/types";
+import { useDatasets, useDatasetSummary, useMe } from "@/lib/hooks";
+import type { DatasetBrief, Visibility } from "@/lib/types";
+
+/** 按权限筛：公开、私有是数据集自己的设置，「我可查看」看我有没有权限 */
+type Access = Visibility | "readable";
 
 export default function DatasetsPage() {
   const { data: me } = useMe();
-  const { data = [], isLoading } = useDatasets();
   const router = useRouter();
-  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
   const [conn, setConn] = useState<string>();
-  const [vis, setVis] = useState<string>();
+  const [access, setAccess] = useState<Access>();
   const [creating, setCreating] = useState(false);
-  const conns = useMemo(() => [...new Map(data.map((d) => [d.conn_uuid, d.conn_name ?? d.conn_uuid])).entries()], [data]);
-  const shown = data.filter(
-    (d) =>
-      (!q || `${d.name} ${d.description ?? ""} ${d.table}`.toLowerCase().includes(q.toLowerCase())) &&
-      (!conn || d.conn_uuid === conn) &&
-      (!vis || (vis === "readable" ? d.readable : d.visibility === vis)),
-  );
+  const paging = usePaging(JSON.stringify([conn, access, q]));
+  const summary = useDatasetSummary();
+  const list = useDatasets({
+    conn,
+    q,
+    visibility: access === "readable" ? undefined : access,
+    readable: access === "readable" ? "yes" : undefined,
+    sort: "updated",
+    page: paging.page,
+  });
   return (
     <div className="rp-page">
-      <div className="rp-page-head">
-        <h1 className="rp-grow">数据集</h1>
-        {me?.manager && (
-          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-            新建数据集
-          </Button>
-        )}
-      </div>
-      <div className="rp-row" style={{ marginBottom: 12 }}>
-        <Input
+      <PageHead
+        title="数据集"
+        sub="一张表加上字段含义和指标口径，图表都从数据集取数。每个人都能看到有哪些数据集，能不能看到数据看权限"
+        extra={
+          me?.manager && (
+            <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+              新建数据集
+            </Button>
+          )
+        }
+      />
+      <ListToolbar>
+        <SearchInput value={typed} onChange={setTyped} placeholder="搜索名称、描述、表名" />
+        <Select
           allowClear
-          prefix={<Icon name="search" size={14} />}
-          placeholder="搜索名称、描述、表名"
-          style={{ width: 280 }}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
+          showSearch
+          optionFilterProp="label"
+          placeholder="分析库"
+          style={{ width: 180 }}
+          value={conn}
+          onChange={setConn}
+          options={summary.data?.connections.map((c) => ({ value: c.conn_uuid, label: c.name }))}
         />
-        <Select allowClear placeholder="分析库" style={{ width: 180 }} value={conn} onChange={setConn} options={conns.map(([v, l]) => ({ value: v, label: l }))} />
         <Select
           allowClear
           placeholder="权限"
           style={{ width: 140 }}
-          value={vis}
-          onChange={setVis}
+          value={access}
+          onChange={setAccess}
           options={[
             { value: "public", label: "公开" },
             { value: "private", label: "私有" },
             { value: "readable", label: "我可查看" },
           ]}
         />
-      </div>
-      <Table<DatasetBrief>
+      </ListToolbar>
+      <DataTable<DatasetBrief>
         rowKey="dataset_uuid"
-        loading={isLoading}
-        dataSource={shown}
-        pagination={shown.length > 20 ? { pageSize: 20, size: "small" } : false}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.length ? "没有匹配的数据集" : "还没有数据集"} /> }}
-        onRow={(d) => ({ onClick: () => router.push(`/datasets/${d.dataset_uuid}`), style: { cursor: "pointer" } })}
+        loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        dataSource={list.data?.items}
+        pagination={paging.pagination(list.data?.total)}
+        empty={summary.data?.total ? "没有匹配的数据集" : "还没有数据集。由报表管理员从分析库的表新建"}
+        onOpen={(d) => router.push(`/datasets/${d.dataset_uuid}`)}
         columns={[
           {
             title: "名称",
@@ -116,7 +130,6 @@ export default function DatasetsPage() {
             title: "更新时间",
             dataIndex: "updated_at",
             width: 120,
-            sorter: (a, b) => a.updated_at.localeCompare(b.updated_at),
             render: (t: string) => <span title={t}>{relTime(t)}</span>,
           },
         ]}

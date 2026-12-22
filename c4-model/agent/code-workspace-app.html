@@ -46,7 +46,7 @@
       "methods": [
         [
           "+",
-          "POST /v1/app-workspaces（按编号幂等）· DELETE"
+          "POST /v1/app-workspaces（按编号幂等）· DELETE · 批量 release"
         ],
         [
           "+",
@@ -90,7 +90,7 @@
         ],
         [
           "+",
-          "release(space_uuid, *, app)"
+          "release(space_uuids, *, app)"
         ],
         [
           "+",
@@ -280,7 +280,7 @@
     },
     {
       "name": "释放",
-      "entry": "release(space_uuid, *, app)",
+      "entry": "release(space_uuids, *, app)",
       "callers": "HTTP 接口（TeamFlow 删租户、清孤儿）",
       "description": "先删目录再标已释放；挂着它的会话之后读写报「空间已释放」，不回落到别处"
     }

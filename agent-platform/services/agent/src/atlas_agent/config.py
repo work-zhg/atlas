@@ -431,7 +431,7 @@ class Settings(AppSettings):
     sandbox_create_concurrency: int = param(
         4,
         name="sandbox.create_concurrency",
-        description="本实例同时冷启动几个沙箱 / 会话 Pod（多出来的排队）；0 = 不限",
+        description="同时冷启动几个沙箱 / 会话 Pod（全部实例合计，多出来的排队）；0 = 不限",
         ge=0,
         restart=True,
     )

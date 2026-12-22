@@ -563,5 +563,36 @@ class AgentListOut(BaseModel):
     next_cursor: str | None = None
 
 
+#: 批量接口一次最多几个智能体
+AGENT_BATCH_MAX = 200
+
+
+class AgentBatchIn(BaseModel):
+    ids: list[UUID] = Field(max_length=AGENT_BATCH_MAX)
+
+
+class AgentBriefOut(AgentOut):
+    """按 id 批量取：列表上的摘要，再带上技能名（业务系统的卡片上显示）。"""
+
+    skills: list[str] = []
+
+
+class AgentBatchOut(BaseModel):
+    #: 看不到的、不存在的不在里面
+    data: list[AgentBriefOut]
+
+
+class AgentShareUseIn(BaseModel):
+    """让这些人都能用这些智能体。"""
+
+    agent_ids: list[UUID] = Field(min_length=1, max_length=AGENT_BATCH_MAX)
+    user_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+class AgentShareUseOut(BaseModel):
+    #: 这次补了几条授权（已经有的不算）
+    granted: int
+
+
 class AgentVersionListOut(BaseModel):
     data: list[AgentVersionOut]

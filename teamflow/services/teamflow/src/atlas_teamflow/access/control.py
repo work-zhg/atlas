@@ -12,20 +12,29 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 from uuid import UUID
 
+from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope
 
 from ..errors import Forbidden, NotFound, TFError, Unauthorized
+from ..notices import TEAM_CHANGED
 from ..usercenter import MARKET_CODE, TEAM_CODE, UserCenter
 
-__all__ = ["LEVEL_RANK", "AccessControl", "Action", "MarketLevel", "PeopleDirectory", "Principal"]
+__all__ = [
+    "LEVEL_RANK",
+    "AccessControl",
+    "Action",
+    "MarketLevel",
+    "PeopleDirectory",
+    "Principal",
+    "VisibleTeams",
+]
 
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
@@ -84,6 +93,24 @@ class Principal:
 
     def has(self, op: str) -> bool:
         return op in self.operations
+
+
+@dataclass(frozen=True)
+class VisibleTeams:
+    """这个人能看哪些团队、各是什么级别。一次取好，列团队时逐行只查内存。"""
+
+    #: 「全部团队」的级别
+    everywhere: str
+    #: 有单条授权的团队 → 级别
+    granted: dict[UUID, str] = field(default_factory=dict)
+
+    @property
+    def only(self) -> set[UUID] | None:
+        """列哪些：有「全部团队」级别的是 None（不限）。"""
+        return None if LEVEL_RANK[self.everywhere] >= LEVEL_RANK["READ"] else set(self.granted)
+
+    def level(self, team_uuid: UUID) -> str:
+        return _max(self.everywhere, self.granted.get(team_uuid, "NONE"))
 
 
 class _Ttl:
@@ -167,10 +194,8 @@ class AccessControl:
         if not got.get("can_access"):
             raise Forbidden("NO_ACCESS", "你没有访问 AI TeamFlow 的权限，请联系管理员")
         system = await self.is_system_tenant(tenant)
-        team_all, market = await asyncio.gather(
-            self.uc.type_level(TEAM_CODE, uid),
-            self.uc.type_level(MARKET_CODE, uid) if system else _none(),
-        )
+        # 「流程市场」只在系统租户里取
+        levels = await self.uc.type_levels([TEAM_CODE, MARKET_CODE] if system else [TEAM_CODE], uid)
         return Principal(
             uid=uid,
             tenant=tenant,
@@ -178,8 +203,8 @@ class AccessControl:
             operations=frozenset(got.get("permissions") or []),
             menus=tuple(got.get("menus") or []),
             system_tenant=system,
-            team_all=team_all,
-            market=market,
+            team_all=levels[TEAM_CODE],
+            market=levels.get(MARKET_CODE, "NONE"),
         )
 
     async def is_system_tenant(self, tenant: UUID) -> bool:
@@ -203,15 +228,26 @@ class AccessControl:
         return _max(level, p.team_all)
 
     def drop_team(self, team_uuid: UUID) -> None:
-        """团队成员、级别变了：作废这个团队的级别缓存（各副本经协调层广播调）。"""
+        """团队成员、级别变了：作废这个团队的级别缓存。"""
         self._levels.drop(lambda k: k[2] == team_uuid)
 
-    async def visible_teams(self, p: Principal) -> set[UUID] | None:
-        """能看哪些团队：有「全部团队」级别的返回 None（全部），否则是有单条授权的。"""
-        if LEVEL_RANK[p.team_all] >= LEVEL_RANK["READ"]:
-            return None
+    def follow(self, notices: Notices) -> None:
+        """别的副本改了团队成员，这里马上不用旧的级别；可能漏了通知就全清。"""
+
+        async def changed(signal: Signal) -> None:
+            for team_uuid in signal.uuids:
+                self.drop_team(team_uuid)
+
+        async def missed(_: CatchUpReason) -> None:
+            self._levels.clear()
+
+        notices.on(TEAM_CHANGED, changed, catch_up=missed)
+
+    async def visible_teams(self, p: Principal) -> VisibleTeams:
+        if LEVEL_RANK[p.team_all] >= LEVEL_RANK["OWNER"]:
+            return VisibleTeams(p.team_all)
         rows = await self.uc.accessible(TEAM_CODE, p.uid, "READ")
-        return {UUID(k) for k in rows}
+        return VisibleTeams(p.team_all, {UUID(k): level for k, level in rows.items()})
 
     # ───────────────────────────── 判动作
 
@@ -243,10 +279,6 @@ class AccessControl:
             raise Forbidden("MARKET_MAINTAIN_REQUIRED", "只有运营管理员可以维护流程市场")
 
 
-async def _none() -> str:
-    return "NONE"
-
-
 class PeopleDirectory:
     """人的名字：流程、评审、成员列表只存 uid，显示时按 uid 向用户中心取，进程内缓存 10 分钟。"""
 
@@ -258,6 +290,7 @@ class PeopleDirectory:
         self._cache.put(uid, {"id": str(uid), "name": name, "account": account})
 
     async def names(self, uids: list[UUID]) -> dict[str, dict[str, Any]]:
+        """{uid: {id, name, account}}；没缓存的一次问完，查不到的不在结果里。"""
         out: dict[str, dict[str, Any]] = {}
         missing: list[UUID] = []
         for uid in dict.fromkeys(uids):
@@ -266,16 +299,13 @@ class PeopleDirectory:
                 missing.append(uid)
             else:
                 out[str(uid)] = hit
-        sem = asyncio.Semaphore(8)
-
-        async def one(uid: UUID) -> None:
-            async with sem:
-                try:
-                    u = await self.uc.user(uid)
-                except TFError:
-                    return
-                self.remember(uid, str(u.get("name") or ""), u.get("account"))
-                out[str(uid)] = self._cache.get(uid)
-
-        await asyncio.gather(*(one(u) for u in missing))
+        try:
+            rows = await self.uc.users_by_id(missing)
+        except TFError:
+            # 名字只是给人看的：用户中心不可用时先给缓存里有的，页面上缺的显示编号
+            return out
+        for u in rows:
+            uid = UUID(str(u["id"]))
+            self.remember(uid, str(u.get("name") or ""), u.get("account"))
+            out[str(uid)] = self._cache.get(uid)
         return out

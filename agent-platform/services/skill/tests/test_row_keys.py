@@ -47,11 +47,11 @@ async def test_c0006_backfills_row_keys() -> None:
     审计的 at 成 created_at。"""
     from alembic import command
     from alembic.config import Config
-    from atlas_skill.__main__ import MIGRATIONS_DIR
+    from atlas_skill.__main__ import SCHEMA
     from atlas_skill.settings import get_settings
 
     cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    cfg.set_main_option("script_location", str(SCHEMA.scripts))
     cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
     tenant, upload, audit_id = UUID(TEST_TENANT), uuid4(), uuid4()
     await asyncio.to_thread(command.downgrade, cfg, "c0005_tenant_market")

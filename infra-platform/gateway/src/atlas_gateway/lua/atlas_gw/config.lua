@@ -2,7 +2,7 @@
 --   routes  每条 auth 路由的属性（pending_password_ok），按 $gw_route 查 —— 不在 Lua 里比路径前缀
 --   jwt     iss、aud、时钟偏差、Cookie 和 CSRF 的名字
 --   jwks    公钥集在哪、缓存文件、刷新间隔
---   ban     登录失败封禁的窗口、阈值、时长、白名单
+--   ban     登录失败封禁的窗口、阈值、时长、白名单，几台网关合起来数用的 Redis（可以没有）
 local cjson = require "cjson.safe"
 
 local _M = {}

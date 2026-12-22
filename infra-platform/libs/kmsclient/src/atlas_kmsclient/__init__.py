@@ -5,6 +5,7 @@
 
     encrypt(编码, 明文) -> 一行密文          存之前
     decrypt(密文) -> SecretStr               用之前；缓存 5 分钟，KMS 不可用时用旧值
+    decrypt_many(几条密文)                   有几条要解时用它：一次请求，逐条给结果
     rewrap(密文) -> 主版本的密文             轮换后换新（RewrapJob 分批做）
     seal(编码, 数据) / open(数据)            超过 32 KB 的数据，数据密钥在本地加解密
 

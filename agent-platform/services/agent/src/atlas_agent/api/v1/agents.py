@@ -17,6 +17,8 @@ from ...auth.authz import PrincipalDep, require
 from ...deps import AgentServiceDep, CurrentUserDep, ThreadServiceDep
 from ...errors import InvalidReference, NotFound
 from ...schemas.agent import (
+    AgentBatchIn,
+    AgentBatchOut,
     AgentCreate,
     AgentDetailOut,
     AgentDraftIn,
@@ -27,6 +29,8 @@ from ...schemas.agent import (
     AgentIdentityOut,
     AgentListOut,
     AgentPublishIn,
+    AgentShareUseIn,
+    AgentShareUseOut,
     AgentStatusUpdate,
     AgentUpdate,
     AgentVersionListOut,
@@ -125,6 +129,23 @@ async def set_default_agent(
         str(payload.agent_id or ""), by=str(principal.uid)
     )
     return DefaultAgentOut(agent_id=payload.agent_id)
+
+
+@router.post("/batch", response_model=AgentBatchOut)
+async def get_agents(
+    payload: AgentBatchIn, service: AgentServiceDep, principal: PrincipalDep
+) -> AgentBatchOut:
+    """按 id 批量取：看不到的、不存在的不在结果里（业务系统显示一批智能体用，不逐个取详情）。"""
+    return AgentBatchOut(data=await service.briefs(payload.ids, principal=principal))
+
+
+@router.post("/share-use", response_model=AgentShareUseOut)
+async def share_use(
+    payload: AgentShareUseIn, service: AgentServiceDep, principal: PrincipalDep
+) -> AgentShareUseOut:
+    """让一批人都能用这些智能体：只补没有授权的，已有的级别不动。要补的智能体得是我的（OWNER）。"""
+    granted = await service.share_use(payload.agent_ids, payload.user_ids, principal=principal)
+    return AgentShareUseOut(granted=granted)
 
 
 @router.get("/{agent_id}", response_model=AgentDetailOut)

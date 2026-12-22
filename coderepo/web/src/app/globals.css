@@ -1,4 +1,4 @@
-/* 设计变量（:root）在 ../theme/tokens.css（与 Atlas 同一套值），由 layout.tsx 引入。 */
+/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。 */
 
 *,
 *::before,
@@ -44,28 +44,6 @@ body {
   padding: 22px 32px 56px;
 }
 
-.cr-page-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 16px;
-  min-height: 36px;
-}
-
-.cr-page-head h1 {
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  line-height: 1.35;
-  margin: 0;
-}
-
-.cr-page-head .sub {
-  color: var(--fg-3);
-  font-size: 13px;
-  margin-top: 2px;
-}
-
 .cr-grow {
   flex: 1;
   min-width: 0;
@@ -75,14 +53,6 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.cr-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
-  flex-wrap: wrap;
 }
 
 .cr-muted {
@@ -124,10 +94,6 @@ body {
 
 .cr-avatar[data-sq="1"] {
   border-radius: 8px;
-}
-
-.cr-row-click {
-  cursor: pointer;
 }
 
 /* 实例标志：GL / GH / GT */

@@ -14,11 +14,14 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +30,7 @@ from ..caching import MISS, ExpiringCache
 from ..db.models import ServiceModel
 from ..db.session import fetch_one, get_sessionmaker
 from ..errors import InvalidReference
+from ..notices import SERVICE_MODEL_CHANGED
 from ..providers.llm.model_platform import (
     ClientKey,
     ModelEndpoint,
@@ -44,6 +48,7 @@ __all__ = [
     "PURPOSES",
     "ResolvedModel",
     "ServiceModelService",
+    "follow_changes",
     "reset_service_model_cache",
     "resolve_service_model",
     "service_model_configured",
@@ -56,14 +61,26 @@ PURPOSES: dict[str, str] = {
     "approval_judge": "自动模式判断器",
 }
 
-#: 配置的进程内缓存时间（改了配置最多滞后这么久；本进程里改的立即生效）
-_TTL_S = 60.0
-#: (租户, 用途) → 配置。★ 键里必须有租户：每个租户各配各的（service_model 是租户表）
+#: (租户, 用途) → 配置。★ 键里必须有租户：每个租户各配各的（service_model 是租户表）。
+#: 改了配置，各副本收到 SERVICE_MODEL_CHANGED 马上清；没收到的最晚到它的兜底时间过期
 _cache: ExpiringCache[tuple[UUID, str], ServiceModel | None] = ExpiringCache(10_000)
 
 
 def reset_service_model_cache() -> None:
     _cache.clear()
+
+
+def follow_changes(notices: Notices) -> None:
+    """别的副本（或命令行）改了配置，这里马上用新的。应用启动时登记一次。"""
+
+    async def changed(signal: Signal) -> None:
+        for purpose in signal.ids:
+            _cache.pop((TenantScope.require(), purpose))
+
+    async def missed(_: CatchUpReason) -> None:
+        _cache.clear()
+
+    notices.on(SERVICE_MODEL_CHANGED, changed, catch_up=missed)
 
 
 @dataclass(frozen=True)
@@ -81,7 +98,7 @@ async def _binding(purpose: str) -> ServiceModel | None:
         return hit
     async with get_sessionmaker()() as session:
         found = await fetch_one(session, ServiceModel, ServiceModel.purpose == purpose)
-    _cache.put(slot, found, _TTL_S)
+    _cache.put(slot, found, SERVICE_MODEL_CHANGED.fallback_s)
     return found
 
 
@@ -136,33 +153,43 @@ class ServiceModelView:
     problem: str | None
 
 
-class ServiceModelService:
-    """管理接口与命令行：列出、设置、清除。"""
+def _view(
+    purpose: str,
+    row: ServiceModel | None,
+    keys: Mapping[tuple[str, str], ClientKey | ModelPlatformUnavailable | None],
+) -> ServiceModelView:
+    name = PURPOSES[purpose]
+    if row is None:
+        return ServiceModelView(purpose, name, None, None, None, False, "还没有配置")
+    key = keys[row.client_type, row.client_code]
+    problem = (
+        f"模型管理平台暂时不可用：{key}"
+        if isinstance(key, ModelPlatformUnavailable)
+        else _problem(key, row)
+    )
+    return ServiceModelView(
+        purpose, name, row.client_type, row.client_code, row.model, problem is None, problem
+    )
 
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+
+class ServiceModelService:
+    """管理接口与命令行：列出、设置、清除。设置、清除在调用方提交之后通知各副本。"""
+
+    def __init__(self, session: AsyncSession, settings: Settings, notices: Notices) -> None:
         self._s = session
         self._settings = settings
+        self._notices = notices
 
     async def list(self) -> list[ServiceModelView]:
         rows = {r.purpose: r for r in await self._s.scalars(select(ServiceModel))}
-        out = []
-        for purpose, name in PURPOSES.items():
-            row = rows.get(purpose)
-            out.append(await self._view(purpose, name, row))
-        return out
-
-    async def _view(self, purpose: str, name: str, row: ServiceModel | None) -> ServiceModelView:
-        if row is None:
-            return ServiceModelView(purpose, name, None, None, None, False, "还没有配置")
-        problem: str | None
-        try:
-            key = await client_key(self._settings, row.client_type, row.client_code)
-            problem = _problem(key, row)
-        except ModelPlatformUnavailable as exc:
-            problem = f"模型管理平台暂时不可用：{exc}"
-        return ServiceModelView(
-            purpose, name, row.client_type, row.client_code, row.model, problem is None, problem
-        )
+        keys: dict[tuple[str, str], ClientKey | ModelPlatformUnavailable | None] = {}
+        # 逐个：不同的 Key 才各取一次，用途一共三个
+        for slot in {(r.client_type, r.client_code) for r in rows.values()}:
+            try:
+                keys[slot] = await client_key(self._settings, *slot)
+            except ModelPlatformUnavailable as exc:
+                keys[slot] = exc
+        return [_view(purpose, rows.get(purpose), keys) for purpose in PURPOSES]
 
     async def set(
         self,
@@ -173,34 +200,57 @@ class ServiceModelService:
         model: str,
         actor: UUID | None,
     ) -> ServiceModelView:
-        """设置。★ 要求平台上已经有这把 Key、并分配了这个模型：配错了当场报，不等到用时才发现。"""
-        if purpose not in PURPOSES:
-            raise InvalidReference(f"不认识的用途：{purpose}", purpose=purpose)
-        key = await client_key(self._settings, client_type, client_code)
-        row = ServiceModel(
-            purpose=purpose,
-            client_type=client_type,
-            client_code=client_code,
-            model=model,
-            updated_by_uuid=actor,
+        [view] = await self.set_many(
+            [purpose], client_type=client_type, client_code=client_code, model=model, actor=actor
         )
-        problem = _problem(key, row)
-        if problem is not None:
+        return view
+
+    async def set_many(
+        self,
+        purposes: Sequence[str],
+        *,
+        client_type: str,
+        client_code: str,
+        model: str,
+        actor: UUID | None,
+    ) -> builtins.list[ServiceModelView]:
+        """这几个用途都用这把 Key 的这个模型。
+
+        ★ 要求平台上已经有这把 Key、并分配了这个模型：配错了当场报，不等到用时才发现。
+        """
+        for purpose in purposes:
+            if purpose not in PURPOSES:
+                raise InvalidReference(f"不认识的用途：{purpose}", purpose=purpose)
+        key = await client_key(self._settings, client_type, client_code)
+        rows = {
+            purpose: ServiceModel(
+                purpose=purpose,
+                client_type=client_type,
+                client_code=client_code,
+                model=model,
+                updated_by_uuid=actor,
+            )
+            for purpose in purposes
+        }
+        if rows and (problem := _problem(key, next(iter(rows.values())))) is not None:
             raise InvalidReference(f"现在还用不了：{problem}。请先在模型管理平台上配好")
         # ★ 主键是自增 id，merge 认不出同一用途的已有行：按 purpose 找到就改，没有才插
-        existing = await fetch_one(self._s, ServiceModel, ServiceModel.purpose == purpose)
-        if existing is None:
-            self._s.add(row)
-        else:
-            existing.client_type, existing.client_code = client_type, client_code
-            existing.model, existing.updated_by_uuid = model, actor
+        stmt = select(ServiceModel).where(ServiceModel.purpose.in_(rows))
+        existing = {r.purpose: r for r in await self._s.scalars(stmt)}
+        for purpose, row in rows.items():
+            if (found := existing.get(purpose)) is None:
+                self._s.add(row)
+            else:
+                found.client_type, found.client_code = client_type, client_code
+                found.model, found.updated_by_uuid = model, actor
         await self._s.flush()
-        _cache.pop((TenantScope.require(), purpose))
-        return await self._view(purpose, PURPOSES[purpose], row)
+        for purpose in rows:
+            self._notices.after_commit(self._s, SERVICE_MODEL_CHANGED, purpose)
+        return [_view(p, row, {(client_type, client_code): key}) for p, row in rows.items()]
 
     async def clear(self, purpose: str) -> None:
         row = await fetch_one(self._s, ServiceModel, ServiceModel.purpose == purpose)
         if row is not None:
             await self._s.delete(row)
             await self._s.flush()
-        _cache.pop((TenantScope.require(), purpose))
+            self._notices.after_commit(self._s, SERVICE_MODEL_CHANGED, purpose)

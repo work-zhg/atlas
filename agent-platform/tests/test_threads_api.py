@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -145,6 +145,26 @@ async def test_get_and_list_threads(client: httpx.AsyncClient, clean_db: None) -
     listed = (await client.get("/v1/threads")).json()
     assert [t["id"] for t in listed["data"]] == [tid]
     assert listed["next_cursor"] is None
+
+
+async def test_batch_returns_own_threads_only(client: httpx.AsyncClient, clean_db: None) -> None:
+    """记忆页的出处：一次取标题；别人的、已删除的不在里面。"""
+    aid = await make_agent(client)
+    mine = [
+        (await client.post("/v1/threads", json={"agent_id": aid, "title": t})).json()["id"]
+        for t in ("一", "二", "三")
+    ]
+    assert (await client.delete(f"/v1/threads/{mine[2]}")).status_code == 204
+    other = {"X-Uid": str(uuid4())}
+    theirs = await client.post("/v1/threads", json={"agent_id": aid}, headers=other)
+    assert theirs.status_code == 201, theirs.text
+    r = await client.post("/v1/threads/batch", json={"ids": [*mine, theirs.json()["id"]]})
+    assert r.status_code == 200, r.text
+    assert {t["id"]: (t["title"], t["parent_thread_id"]) for t in r.json()["data"]} == {
+        mine[0]: ("一", None),
+        mine[1]: ("二", None),
+    }
+    assert (await client.post("/v1/threads/batch", json={"ids": []})).json() == {"data": []}
 
 
 async def test_search_threads_by_title_and_content(

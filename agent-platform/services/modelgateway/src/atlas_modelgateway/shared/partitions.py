@@ -26,6 +26,7 @@ class PartitionKeeper:
     async def ensure(self, now: datetime | None = None) -> None:
         months = self._months(now or datetime.now(UTC))
         async with self._sm() as session:
+            # 逐个：固定两个月，一条 CREATE TABLE 只能建一个分区
             for start, end in itertools.pairwise(months):
                 name = f"gw_model_call_{start:%Y%m}"
                 await session.execute(
@@ -49,7 +50,8 @@ class PartitionKeeper:
             for (name,) in rows:
                 suffix = name.rsplit("_", 1)[-1]
                 if suffix.isdigit() and suffix < f"{cutoff:%Y%m}":
-                    await session.execute(text(f"DROP TABLE IF EXISTS {name}"))
                     dropped.append(name)
+            if dropped:
+                await session.execute(text(f"DROP TABLE IF EXISTS {', '.join(dropped)}"))
             await session.commit()
         return dropped

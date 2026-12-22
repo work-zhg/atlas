@@ -74,7 +74,7 @@ async def cli_mcp_servers(
         if (skipped := _skip_reason(name, access)) is not None:
             notices.append((EventType.MCP_TOOL_SKIPPED, skipped))
             continue
-        snap = await catalog.snapshot(name)
+        snap = catalog.snapshot(name)
 
         blocked = False
         for tool_name in wanted[name]:

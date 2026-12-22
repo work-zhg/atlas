@@ -37,12 +37,12 @@ from atlas_engine.runtime.skill_events import SkillLoadTracker
 from atlas_host import methods
 from atlas_jsonrpc import ErrorCode, RpcFault
 
-from ..approval import ApprovalService, DecisionChannel, OnlineApprovals
+from ..approval import ApprovalService, OnlineApprovals
 from ..browser.component import refresh_in_background
 from ..charts import ChartContext, ChartTool
 from ..errors import CapabilityUnavailable
 from ..providers.filesystem import make_workspace
-from ..redisx import shared_pubsub, shared_redis
+from ..redisx import shared_notices
 from .capabilities import CliCapabilities, CliCapabilityAssembly
 from .host import CliHost, HostAccess, HostRouter, HostUnavailable, PodHost
 from .link import CliSession, CliSessionStore, DbCliSessions, SessionLink
@@ -70,7 +70,7 @@ _POLL_S = 0.5
 
 
 class ApprovalFactory(Protocol):
-    def __call__(self, run_id: UUID, redis: aioredis.Redis) -> ApprovalPort: ...
+    def __call__(self, run_id: UUID) -> ApprovalPort: ...
 
 
 def _awaiting_sync(
@@ -112,11 +112,7 @@ class CliRuntime:
         self._hosts = HostRouter(PodHost(pods), devices)
         self._capabilities = CliCapabilityAssembly(settings, sessionmaker)
         self._approvals: ApprovalFactory = approvals or (
-            lambda run_id, redis: OnlineApprovals(
-                sessionmaker,
-                DecisionChannel(redis, pubsub=shared_pubsub() if redis is shared_redis() else None),
-                run_id,
-            )
+            lambda run_id: OnlineApprovals(sessionmaker, shared_notices(), run_id)
         )
         self._sessions: CliSessionStore = sessions or DbCliSessions(sessionmaker)
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -183,7 +179,7 @@ class CliRuntime:
         #: 按到达顺序处理
         queue: asyncio.Queue[tuple[Any, ...]] = asyncio.Queue()
         desk = PermissionDesk(
-            self._approvals(run_id, redis),
+            self._approvals(run_id),
             emit=lambda kind, data: queue.put_nowait(("event", kind, data)),
             run_id=run_id,
             awaiting=(

@@ -1,8 +1,8 @@
 """授权快照与用户投影（权限设计 §4、§5；内网身份传递 §3、§6）。
 
 ★ 登录、会话 Cookie、CSRF 都在网关 + 用户中心；本服务只按请求头里的 uid / auth-uid 取授权快照。
-★ 授权快照（操作码 / 菜单 / 能否访问）按用户进程内缓存 authz_snapshot_ttl_s；
-  多副本时撤销经 Redis 广播（authz:invalidate），各实例清本地缓存；TTL 仍是兜底。
+★ 授权快照（操作码 / 菜单 / 能否访问）按用户进程内缓存 authz_snapshot_ttl_s。授权在用户中心改，
+  它不发通知：收回权限、停用账号最晚这么久后在每个副本上生效。
 ★ 角色不存库：来自用户中心快照（存一份就会出现「用户中心已收回、Atlas 还写着有」）。
 ★ 租户以用户中心快照里用户所属的租户为准（c4-model/agent/dynamic/dynamic-tenant-context.html）：
   请求头写了 X-Tenant-Id 却对不上 → 401；没写的（漏带的内部调用方）照样能定下租户。定下后进入
@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import time
 from collections.abc import Callable, Coroutine
@@ -35,7 +34,6 @@ from .uc import UCClient, UCError
 __all__ = [
     "AuthService",
     "data_level_cache",
-    "listen_invalidations",
     "snapshot_cache",
 ]
 
@@ -75,38 +73,6 @@ class _SnapshotCache:
 snapshot_cache = _SnapshotCache()
 #: 数据编码级授权（数据权限领域，与上面的角色快照分开）：用户 id → {数据编码: 级别}
 data_level_cache = _SnapshotCache()
-
-#: 授权快照失效的广播频道（横向扩展设计 §7.3）。消息体 = 用户 id
-AUTHZ_INVALIDATE_CHANNEL = "authz:invalidate"
-
-
-async def listen_invalidations(settings: Settings) -> None:
-    """常驻：订阅失效广播，清本进程的快照缓存。由 lifespan 起停，断了退避重连。"""
-    from ..redisx import make_redis
-
-    delay = 1.0
-    while True:
-        redis = make_redis(settings)
-        try:
-            pubsub = redis.pubsub()
-            await pubsub.subscribe(AUTHZ_INVALIDATE_CHANNEL)
-            delay = 1.0
-            async for message in pubsub.listen():
-                if message.get("type") != "message":
-                    continue
-                with contextlib.suppress(ValueError):
-                    uid = UUID(str(message.get("data")))
-                    snapshot_cache.drop(uid)
-                    data_level_cache.drop(uid)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.warning("授权失效订阅断开，%.0fs 后重连", delay, exc_info=True)
-        finally:
-            with contextlib.suppress(Exception):
-                await redis.aclose()
-        await asyncio.sleep(delay)
-        delay = min(delay * 2, 30.0)
 
 
 class AuthService:
@@ -243,10 +209,8 @@ class AuthService:
         from .catalog import DATA_TYPE_CODES
 
         uc = self._uc()
-        levels: dict[str, str] = {}
         try:
-            for code in DATA_TYPE_CODES:
-                levels[code] = str((await uc.data_type_level(user_id, code)).get("permission"))
+            levels = await uc.data_type_levels(user_id, DATA_TYPE_CODES)
         except UCError:
             log.warning("取数据编码级授权失败，按无处理 user=%s", user_id, exc_info=True)
             return {}

@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
+from atlas_memory.db.session import get_engine
 from memory_testkit import (
     BLOCKED_TENANTS,
     TEST_TENANT,
@@ -16,6 +17,7 @@ from memory_testkit import (
     add_scope,
     ops_request,
 )
+from sqlalchemy import event
 
 U = "/v1/scopes/user/instances/uid=u1"
 
@@ -47,6 +49,25 @@ async def load(c: httpx.AsyncClient, code: str, *, base: str = U) -> dict:
 @pytest.fixture
 async def user_scope() -> None:
     await add_scope("user", ["uid"], description="用户")
+
+
+async def cost(
+    c: httpx.AsyncClient, method: str, url: str, **kw: Any
+) -> tuple[int, httpx.Response]:
+    """→ (这次请求查了几次库, 响应)。"""
+    seen: list[str] = []
+
+    def count(_c: object, _cur: object, statement: str, *_: object) -> None:
+        seen.append(statement)
+
+    engine = get_engine().sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        r = await c.request(method, url, **kw)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert r.status_code < 300, r.text
+    return len(seen), r
 
 
 # ───────────────────────────── 主题与写入
@@ -393,8 +414,103 @@ async def test_purge_removes_whole_chain_and_history(
     assert r.json()["purged"] == [1, 2]
     entries = (await client.get(f"{U}/entries", params={"status": "all"})).json()["data"]
     assert [e["number"] for e in entries] == [3]
+    listed = (await client.get(f"{U}/revisions")).json()
+    assert [rev["added"] for rev in listed["data"]] == [[3]]
+    assert listed["total"] == 1
+
+
+async def test_revisions_are_paged_with_total(client: httpx.AsyncClient, user_scope: None) -> None:
+    """总数是全部的，不是这一页的：页面靠它翻到更早的修订。"""
+    await topic(client, "工具")
+    for n in range(1, 6):
+        await write(client, topic="工具", content=f"内容 {n}", occurred_at=at(9))
+    query = {"kind": "write", "limit": 2}
+    first = (await client.get(f"{U}/revisions", params=query)).json()
+    last = (await client.get(f"{U}/revisions", params={**query, "offset": 4})).json()
+    assert [rev["added"] for rev in first["data"]] == [[5], [4]]
+    assert [rev["added"] for rev in last["data"]] == [[1]]
+    assert first["total"] == last["total"] == 5
+
+
+async def test_purge_scrubs_moves_and_splits(client: httpx.AsyncClient, user_scope: None) -> None:
+    """移动、拆分的细节里也去掉编号；没提到它的修订不动（写入结果还在，幂等重放照常）。"""
+    for code in ("甲", "乙"):
+        await topic(client, code)
+    for n in (1, 2, 3):
+        await write(
+            client, topic="甲", content=f"内容 {n}", occurred_at=at(9), idempotency_key=f"k{n}"
+        )
+    r = await client.post(f"{U}/moves", json={"entries": [1, 2, 3], "to_topic": "乙"})
+    assert r.status_code == 200, r.text
+    version = (await load(client, "乙"))["topic"]["version"]
+    groups = [{"code": "乙一", "entries": [1, 2]}, {"code": "乙二", "entries": [3]}]
+    body = {"expected_version": version, "groups": groups}
+    r = await client.post(f"{U}/topics/乙/split", json=body)
+    assert r.status_code == 200, r.text
+
+    assert (await client.delete(f"{U}/entries/1")).json()["purged"] == [1]
     revisions = (await client.get(f"{U}/revisions")).json()["data"]
-    assert [rev["added"] for rev in revisions] == [[3]]
+    assert [(rev["kind"], rev["added"]) for rev in revisions] == [
+        ("split", []), ("move", []), ("write", [3]), ("write", [2]),
+    ]  # fmt: skip
+    assert [g["entries"] for g in revisions[0]["detail"]["groups"]] == [[2], [3]]
+    assert revisions[1]["detail"]["entries"] == [2, 3]
+    again = await write(
+        client, topic="乙一", content="内容 2", occurred_at=at(9), idempotency_key="k2"
+    )
+    assert again["replayed"] is True
+
+
+# ───────────────────────────── 查库次数不随条数增长
+
+
+async def test_topics_batch(client: httpx.AsyncClient, user_scope: None) -> None:
+    """一次加载多个主题：没有的不在结果里；查库次数不随主题个数增长。"""
+    codes = [f"主题{i}" for i in range(8)]
+    for i, code in enumerate(codes):
+        await topic(client, code)
+        await write(client, topic=code, content=f"内容 {i}", occurred_at=at(9))
+    await topic(client, "空的")
+    url = f"{U}/topics/batch"
+    one, _ = await cost(client, "POST", url, json={"codes": codes[:1]})
+    many, r = await cost(client, "POST", url, json={"codes": [*codes, "空的", "没有的"]})
+    assert many == one
+    got = {d["topic"]["code"]: [e["content"] for e in d["entries"]] for d in r.json()["data"]}
+    assert got == {**{c: [f"内容 {i}"] for i, c in enumerate(codes)}, "空的": []}
+    missing = f"{U.replace('u1', 'nobody')}/topics/batch"
+    assert (await client.post(missing, json={"codes": codes})).json() == {"data": []}
+
+
+async def test_writes_do_not_query_per_entry(client: httpx.AsyncClient, user_scope: None) -> None:
+    """删 1 条和删 6 条（其中有的已被取代过几次）、移动、撤销，查库次数都一样。"""
+    await topic(client, "甲")
+    await topic(client, "乙")
+    for n in range(1, 21):
+        await write(client, topic="甲", content=f"内容 {n}", occurred_at=at(9))
+    # #13 先后被 #21、#22 取代：按 #13 删，删的是现在有效的 #22
+    await write(client, topic="甲", content="改一次", remove=[13], occurred_at=at(9, 10))
+    await write(client, topic="甲", content="再改一次", remove=[21], occurred_at=at(9, 20))
+
+    async def replace(numbers: list[int]) -> tuple[int, dict]:
+        body = {"topic": "甲", "content": "新的", "remove": numbers, "occurred_at": at(10)}
+        n, r = await cost(client, "POST", f"{U}/writes", json=body)
+        return n, r.json()
+
+    one, single = await replace([1])
+    many, batch = await replace([2, 3, 4, 5, 6, 13])
+    assert many == one
+    assert batch["removed"] == [2, 3, 4, 5, 6, 22]
+
+    move = f"{U}/moves"
+    one, _ = await cost(client, "POST", move, json={"entries": [7], "to_topic": "乙"})
+    many, _ = await cost(client, "POST", move, json={"entries": [8, 9, 10, 11], "to_topic": "乙"})
+    assert many == one
+
+    one, _ = await cost(client, "POST", f"{U}/revisions/{single['revision']}/undo")
+    many, _ = await cost(client, "POST", f"{U}/revisions/{batch['revision']}/undo")
+    assert many == one
+    active = {e["number"] for e in (await load(client, "甲"))["entries"]}
+    assert {1, 2, 3, 4, 5, 6, 22} <= active and 13 not in active
 
 
 async def test_list_entries_filters(client: httpx.AsyncClient, user_scope: None) -> None:

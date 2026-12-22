@@ -9,24 +9,31 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from atlas_agent.browser.login import (
     BrowserNotConfigured,
     KeyRing,
+    LoginRepository,
     LoginVault,
+    Sealed,
     Site,
+    SiteLogin,
     StateBundle,
     StateCipher,
 )
-from atlas_agent.db.session import get_sessionmaker
+from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.ids import uuid7
 from cryptography.exceptions import InvalidTag
 from pydantic import SecretStr
+from sqlalchemy import event
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 LATER = NOW + timedelta(days=30)
@@ -210,6 +217,61 @@ async def test_older_capture_never_overwrites_newer(vault: tuple[LoginVault, _Cl
     assert await v.save(user, newer, sites=site, captured_at=NOW) == site
     assert await v.save(user, older, sites=site, captured_at=NOW - timedelta(seconds=1)) == []
     assert [c["value"] for c in (await v.load(user)).cookies] == ["new"]
+
+
+async def test_several_sites_are_written_in_one_statement(
+    vault: tuple[LoginVault, _Clock],
+) -> None:
+    """几个站点一条语句写完，各自比各自的捕获时间：只报告真的写进去的。"""
+    v, _ = vault
+    user, sites = uuid7(), [Site("jd.com"), Site("taobao.com")]
+    both = StateBundle.parse({"cookies": [_cookie(s.name, "c", value="v2") for s in sites]})
+    old = NOW - timedelta(seconds=1)
+    assert await v.save(user, both, sites=sites[:1], captured_at=NOW) == sites[:1]
+    statements: list[str] = []
+
+    def count(_c: object, _cur: object, statement: str, *_: object) -> None:
+        if statement.startswith("INSERT"):
+            statements.append(statement)
+
+    engine = get_engine().sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert await v.save(user, both, sites=sites, captured_at=old) == sites[1:]
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert len(statements) == 1
+    assert {s.site: s.captured_at for s in await v.sites(user)} == {
+        "jd.com": NOW,
+        "taobao.com": old,
+    }
+
+
+def test_mysql_upsert_compares_before_captured_at_changes() -> None:
+    """MySQL 从左往右赋值：captured_at 要最后写，否则排在它后面的列永远不更新。"""
+    from sqlalchemy.dialects import mysql
+
+    seen: list[str] = []
+
+    class _Session:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="mysql"))
+
+        async def execute(self, stmt: Any) -> None:
+            seen.append(str(stmt.compile(dialect=mysql.dialect())))
+
+        async def scalars(self, _: Any) -> list[str]:
+            return ["jd.com"]
+
+    login = SiteLogin(
+        user_uuid=uuid7(), site=Site("jd.com"), sealed=Sealed(b"x", 1), captured_at=NOW,
+        captured_from=None, expires_at=None,
+    )  # fmt: skip
+    written = asyncio.run(LoginRepository(_Session()).upsert_newer([login]))  # type: ignore[arg-type]
+    assert written == {Site("jd.com")}
+    assigned = seen[0].split("ON DUPLICATE KEY UPDATE", 1)[1]
+    assert assigned.rindex("captured_at = if(") > max(
+        assigned.rindex(f"{c} = if(") for c in ("sealed", "captured_from", "expires_at")
+    )
 
 
 async def test_load_skips_expired_sites_and_forget_deletes(

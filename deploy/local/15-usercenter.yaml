@@ -50,7 +50,7 @@ spec:
           ports: [{containerPort: 8030, name: http}]
           env: *uc-env
           readinessProbe:
-            httpGet: {path: /health, port: 8030}
+            httpGet: {path: /readyz, port: 8030}
             periodSeconds: 3
           resources:
             requests: {cpu: 50m, memory: 128Mi}

@@ -2,12 +2,13 @@
 
 /** 团队 · 团队设置：基本信息、归档。只有团队管理员能看。
  *  ★ 通知渠道（企业微信 / 钉钉 / 邮件）后端还没实现，不放出来：能开却一条都不发，评审会被耽误 */
+import { PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Popconfirm } from "antd";
+import { App, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Empty, Icon, Loading, Page, PageHead } from "@/components/ui";
+import { Empty, Icon, Loading, Page } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useCan, useCurrentTeam } from "@/lib/team";
 import type { Team } from "@/lib/types";
@@ -29,7 +30,7 @@ export default function TeamSettings() {
 }
 
 function Settings({ team }: { team: Team }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const router = useRouter();
   const [name, setName] = useState(team.name);
@@ -44,15 +45,22 @@ function Settings({ team }: { team: Team }) {
       message.error(errorText(e));
     }
   };
-  const archive = async () => {
-    try {
-      await api.post(`/teams/${team.id}/archive`, { archived: true });
-      await qc.invalidateQueries({ queryKey: ["teams"] });
-      router.push("/projects");
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  const archive = () =>
+    modal.confirm({
+      title: `归档「${team.name}」？`,
+      content: "归档后不能再发起流程，进行中的流程继续跑完。",
+      okText: "归档",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.post(`/teams/${team.id}/archive`, { archived: true });
+          await qc.invalidateQueries({ queryKey: ["teams"] });
+          router.push("/projects");
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
 
   return (
     <Page narrow>
@@ -84,11 +92,9 @@ function Settings({ team }: { team: Team }) {
               归档后不能再发起流程，进行中的流程继续跑完
             </div>
           </div>
-          <Popconfirm title={`归档「${team.name}」？`} onConfirm={() => void archive()}>
-            <Button danger icon={<Icon name="archive" size={14} />}>
-              归档
-            </Button>
-          </Popconfirm>
+          <Button danger icon={<Icon name="archive" size={14} />} onClick={archive}>
+            归档
+          </Button>
         </div>
       </div>
     </Page>

@@ -15,12 +15,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from atlas_opscenter.db.models import AuditEntry, OperationStep
+import pytest
+from atlas_opscenter.db.models import AuditEntry, OperationStep, TenantOperation
 from atlas_opscenter.db.session import get_sessionmaker
 from atlas_opscenter.gateway import sent_as_is, stamp_of
+from atlas_opscenter.tenants import OperationSweeper
 from conftest import ALL_MODULES, Console, World, admin_console, operator, system_tenant, uc_user
 from sqlalchemy import select, update
 
@@ -144,7 +147,7 @@ async def test_system_tenant_cannot_be_suspended_or_closed(world: World) -> None
     assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_TENANT")
     r = await boss.post(f"/api/tenants/{sys_tenant}/close", {"confirm_code": "platform"})
     assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_TENANT")
-    rows = {t["code"]: t for t in (await boss.get("/api/tenants")).json()}
+    rows = {t["code"]: t for t in (await boss.get("/api/tenants")).json()["data"]}
     assert rows["platform"]["is_system"] is True
 
 
@@ -194,8 +197,44 @@ async def test_open_hands_over_the_temp_password_once_then_creates_in_each_syste
     # 首个管理员没登录过：可以补发（旧的作废）；之后的列表里能看到它
     r = await c.post(f"/api/tenants/{tid}/admin-password")
     assert r.status_code == 200 and r.json()["temp_password"] != out["temp_password"]
-    listed = {t["code"]: t for t in (await c.get("/api/tenants")).json()}
+    listed = {t["code"]: t for t in (await c.get("/api/tenants")).json()["data"]}
     assert listed["xinghe"]["operation"] is None
+    await c.close()
+
+
+async def test_tenant_list_is_paged_searched_and_filtered(world: World) -> None:
+    c = await admin_console(world.ops)
+    soon = (datetime.now(UTC) + timedelta(days=5)).isoformat()
+    ids = {
+        "aa": (await _open(c, "aa"))["tenant"]["id"],
+        "bb": (await _open(c, "bb", expires_at=soon))["tenant"]["id"],
+        "cc": (await _open(c, "cc"))["tenant"]["id"],
+    }
+    assert len((await c.get("/api/tenants/in-progress")).json()) == 3
+    await _settle(world)
+    assert (await c.get("/api/tenants/in-progress")).json() == []
+    assert (await c.post(f"/api/tenants/{ids['cc']}/suspend", {"reason": "欠费"})).is_success
+    await _settle(world)
+
+    async def page(query: str) -> tuple[list[str], int, dict[str, int]]:
+        r = await c.get(f"/api/tenants?{query}")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        return [t["code"] for t in body["data"]], body["total"], body["counts"]
+
+    everyone, total, counts = await page("limit=200")
+    assert total == len(everyone) == counts["all"] and counts["suspended"] == 1
+    assert counts["active"] == counts["all"] - 1 and counts["expiring"] == 1
+    # 翻页：不重不漏
+    pages = [(await page(f"limit=2&offset={i}"))[0] for i in range(0, total, 2)]
+    assert [code for one in pages for code in one] == everyone
+    # 搜索、筛选、按 id 取
+    assert (await page("q=B"))[:2] == (["bb"], 1)
+    assert (await page("state=expiring"))[:2] == (["bb"], 1)
+    assert (await page("state=suspended"))[:2] == (["cc"], 1)
+    assert (await page("state=suspended&q=aa"))[:2] == ([], 0)
+    assert (await page(f"ids={ids['cc']}&ids={ids['aa']}"))[0] == ["aa", "cc"]
+    assert (await c.get("/api/tenants?limit=500")).status_code == 422
     await c.close()
 
 
@@ -242,6 +281,12 @@ async def test_a_failing_system_is_retried_with_the_same_key(world: World) -> No
     await _settle(world, 3)
     op = (await _uc_tenant(c, tid))["operations"][0]
     assert op["status"] == "RUNNING" and op["stuck"] is True
+    # 左侧「进行中的操作」、列表上的标签：卡住的标出来
+    [mine] = (await c.get("/api/tenants/in-progress")).json()
+    assert (mine["id"], mine["name"]) == (tid, "星河科技")
+    assert mine["operation"] == {"id": op_id, "kind": "OPEN", "stuck": True}
+    listed = (await c.get("/api/tenants?q=xinghe")).json()["data"]
+    assert [t["operation"]["stuck"] for t in listed] == [True]
     failed = next(s for s in op["steps"] if s["status"] == "FAILED")
     assert failed["system"] == "beta" and "暂时不可用" in failed["last_error"]
     # 有进行中的操作时不能再发起
@@ -332,6 +377,36 @@ async def test_close_only_a_suspended_tenant_and_delete_until_nothing_is_left(
     await c.close()
 
 
+async def test_a_long_close_stays_with_one_instance(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """★ 关闭租户要删很多批，加起来比一个租约长：做的实例每步续租，别的实例中途不接手。"""
+    monkeypatch.setattr("atlas_opscenter.tenants._instance", lambda: "pod-b:1")
+    other = OperationSweeper(get_sessionmaker(), world.sweeper._runner, 0.5)
+    world.sweeper._lease = timedelta(seconds=0.5)
+    c = await admin_console(world.ops)
+    tid = (await _open(c))["tenant"]["id"]
+    await _settle(world)
+    await c.post(f"/api/tenants/{tid}/suspend", {})
+    await _settle(world)
+    world.alpha.purge_batches, world.alpha.purge_takes_s = 8, 0.15
+    r = await c.post(f"/api/tenants/{tid}/close", {"confirm_code": "xinghe"})
+    assert r.status_code == 202, r.text
+
+    working = asyncio.create_task(world.sweeper.tick())
+    took_over = 0
+    await asyncio.sleep(0.1)
+    while not working.done():
+        took_over += await other.tick()
+        await asyncio.sleep(0.05)
+    assert await working == 1 and took_over == 0
+    assert [a for a, _ in world.alpha.calls].count("delete") == 8, "每批只删一次"
+    async with get_sessionmaker()() as s:
+        rows = list(await s.scalars(select(TenantOperation).where(TenantOperation.kind == "CLOSE")))
+    assert [(o.status, o.lease_owner, o.lease_until) for o in rows] == [("DONE", None, None)]
+    await c.close()
+
+
 async def test_steps_planned_before_the_upgrade_still_finish(world: World) -> None:
     """升级前排好、还没做完的步骤（停用时挂起各系统、关闭时 purge）照新契约做完。"""
     from uuid import uuid4
@@ -391,10 +466,15 @@ async def test_backfill_creates_a_new_system_for_every_existing_tenant(world: Wo
 
     r = await c.post("/api/systems/beta/backfill")
     assert r.status_code == 202, r.text
-    tenants = (await c.get("/api/tenants")).json()
+    tenants = (await c.get("/api/tenants")).json()["data"]
     assert r.json() == {"started": len(tenants), "skipped": []}
     await _settle(world)
     assert set(world.beta.created) == {t["id"] for t in tenants} and tid in world.beta.created
+    # 还有进行中操作的租户跳过，别的照补
+    await _open(c, "xinyue")
+    r = await c.post("/api/systems/beta/backfill")
+    assert r.json() == {"started": len(tenants), "skipped": ["xinyue"]}
+    await _settle(world)
     # 只接租户的系统能补建；用户中心不行
     r = await c.post("/api/systems/usercenter/backfill")
     assert r.json()["code"] == "VALIDATION_FAILED"
@@ -568,7 +648,7 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
     # 一项都没选：拒绝；系统租户不做初始化
     r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": False}}})
     assert r.status_code == 422
-    sys_tenant = next(t for t in (await c.get("/api/tenants")).json() if t["is_system"])
+    sys_tenant = next(t for t in (await c.get("/api/tenants")).json()["data"] if t["is_system"])
     r = await c.post(
         f"/api/tenants/{sys_tenant['id']}/setup", {"setup": {"beta": {"defaults": True}}}
     )

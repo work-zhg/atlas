@@ -17,11 +17,7 @@ export function useAllRoles(enabled = true) {
   return useQuery({
     queryKey: ["roles", "all"],
     enabled,
-    queryFn: async () => {
-      const apps = await api.get<AppInfo[]>("/apps");
-      const groups = await Promise.all(apps.map(async (a) => ({ app: a, roles: await api.get<Role[]>(`/apps/${a.id}/roles`) })));
-      return groups.filter((g) => g.roles.length);
-    },
+    queryFn: () => api.get<{ app: AppInfo; roles: Role[] }[]>("/roles"),
   });
 }
 

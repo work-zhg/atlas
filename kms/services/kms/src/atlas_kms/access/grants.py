@@ -11,11 +11,12 @@ KMS 不认识应用：调用方不单独登记、没有自己的表，建密钥�
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, String, UniqueConstraint, delete, select
+from sqlalchemy import Index, String, UniqueConstraint, delete, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -92,15 +93,20 @@ class GrantService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def has_grant(self, key_uuid: UUID, caller: str, op: Operation) -> bool:
-        hit = await self.session.scalar(
-            select(Grant.id).where(
-                Grant.key_uuid == key_uuid,
+    async def granted_on(
+        self, key_uuids: Collection[UUID], caller: str, op: Operation
+    ) -> set[UUID]:
+        """这些密钥里，这个调用方能做这种操作的那几把，一次查完。"""
+        if not key_uuids:
+            return set()
+        rows = await self.session.scalars(
+            select(Grant.key_uuid).where(
+                Grant.key_uuid.in_(key_uuids),
                 Grant.caller_code == caller,
                 Grant.operation == op.value,
             )
         )
-        return hit is not None
+        return set(rows)
 
     async def by_key(self, key_uuid: UUID) -> dict[str, list[Operation]]:
         rows = (
@@ -137,52 +143,53 @@ class GrantService:
         )
 
     async def grant(
-        self, key_uuid: UUID, caller: str, ops: list[Operation], actor: UUID | None
-    ) -> list[Operation]:
-        """加上缺的那几项，返回真正新加的。"""
-        caller = parse_caller_code(caller)
-        have = set((await self.by_key(key_uuid)).get(caller, []))
-        added = sort_ops([op for op in ops if op not in have])
-        for op in added:
-            self.session.add(
-                Grant(
-                    grant_uuid=uuid4(),
-                    key_uuid=key_uuid,
-                    caller_code=caller,
-                    operation=op.value,
-                    created_by_uuid=actor,
-                )
-            )
-        await self.session.flush()
+        self, key_uuid: UUID, wanted: Mapping[str, Collection[Operation]], actor: UUID | None
+    ) -> dict[str, list[Operation]]:
+        """给这几个调用方加上缺的操作，一次写完；已经有的不动。返回真正新加的。"""
+        have = await self.by_key(key_uuid)
+        added = _missing({parse_caller_code(c): ops for c, ops in wanted.items()}, have)
+        await self._add(key_uuid, added, actor)
         return added
-
-    async def revoke(self, key_uuid: UUID, caller: str, ops: list[Operation]) -> list[Operation]:
-        """去掉这几项，返回真正去掉的。"""
-        have = set((await self.by_key(key_uuid)).get(caller, []))
-        removed = sort_ops([op for op in ops if op in have])
-        if removed:
-            await self.session.execute(
-                delete(Grant).where(
-                    Grant.key_uuid == key_uuid,
-                    Grant.caller_code == caller,
-                    Grant.operation.in_([op.value for op in removed]),
-                )
-            )
-        return removed
 
     async def replace(
         self, key_uuid: UUID, wanted: dict[str, list[Operation]], actor: UUID | None
     ) -> tuple[dict[str, list[Operation]], dict[str, list[Operation]]]:
-        """把这把密钥的调用方改成 wanted 的样子：按差异逐条加、逐条去。返回（加了的，去掉的）。"""
+        """把这把密钥的调用方改成 wanted 的样子：算出差异，去掉的一次删、缺的一次加。
+        返回（加了的，去掉的）。"""
         wanted = {parse_caller_code(c): sort_ops(ops) for c, ops in wanted.items() if ops}
         have = await self.by_key(key_uuid)
-        added: dict[str, list[Operation]] = {}
-        removed: dict[str, list[Operation]] = {}
-        for caller in sorted(set(have) | set(wanted)):
-            want = set(wanted.get(caller, []))
-            cur = set(have.get(caller, []))
-            if gone := sort_ops(cur - want):
-                removed[caller] = await self.revoke(key_uuid, caller, gone)
-            if new := sort_ops(want - cur):
-                added[caller] = await self.grant(key_uuid, caller, new, actor)
+        added, removed = _missing(wanted, have), _missing(have, wanted)
+        if removed:
+            pairs = [(caller, op.value) for caller, ops in removed.items() for op in ops]
+            await self.session.execute(
+                delete(Grant).where(
+                    Grant.key_uuid == key_uuid,
+                    tuple_(Grant.caller_code, Grant.operation).in_(pairs),
+                )
+            )
+        await self._add(key_uuid, added, actor)
         return added, removed
+
+    async def _add(
+        self, key_uuid: UUID, added: Mapping[str, Collection[Operation]], actor: UUID | None
+    ) -> None:
+        self.session.add_all(
+            Grant(
+                grant_uuid=uuid4(),
+                key_uuid=key_uuid,
+                caller_code=caller,
+                operation=op.value,
+                created_by_uuid=actor,
+            )
+            for caller, ops in added.items()
+            for op in ops
+        )
+        await self.session.flush()
+
+
+def _missing(
+    want: Mapping[str, Collection[Operation]], have: Mapping[str, Collection[Operation]]
+) -> dict[str, list[Operation]]:
+    """want 里有、have 里没有的（按调用方排好）。"""
+    out = {c: sort_ops(set(want[c]) - set(have.get(c, ()))) for c in sorted(want)}
+    return {c: ops for c, ops in out.items() if ops}

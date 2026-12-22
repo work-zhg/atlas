@@ -77,18 +77,23 @@ class AppConfig:
         return dict(self._keys)
 
     async def register(self) -> None:
-        """没有的 key 新建一行（版本 1，值为空），已有的刷新说明；类型对不上抛 TypeChanged。"""
+        """没有的 key 新建一行（版本 1，值为空），已有的刷新说明；类型对不上抛 TypeChanged。
+
+        几个实例同时启动、滚动发布时新旧两版一起跑，都可以重复调。
+        """
         async with self._sessions() as session:
+            found = await self._repo.get_many(session, list(self._keys))
+            missing = [k for k in self._keys.values() if (k.name, None) not in found]
+            if missing:
+                found |= await self._repo.register(
+                    session,
+                    [
+                        ConfigItem.registered(k.name, k.type, k.description, k.scope)
+                        for k in missing
+                    ],
+                )
             for key in self._keys.values():
-                existing = await self._repo.get(session, key.name)
-                if existing is None:
-                    item, revision = ConfigItem.registered(
-                        key.name, key.type, key.description, key.scope
-                    )
-                    if await self._repo.add(session, item, revision):
-                        continue
-                    existing = await self._repo.get(session, key.name)  # 别的实例刚登记
-                    assert existing is not None
+                existing = found[(key.name, None)]
                 if existing.type != key.type:
                     raise TypeChanged(
                         f"配置 {key.name} 在库里是 {existing.type.describe()}，代码声明的是 "
@@ -99,7 +104,14 @@ class AppConfig:
                         f"配置 {key.name} 在库里是 {existing.scope}，代码声明的是 {key.scope}："
                         "要改作用域就换一个 key 名"
                     )
-                await self._repo.describe(session, key.name, key.description)
+            await self._repo.describe(
+                session,
+                {
+                    k.name: k.description
+                    for k in self._keys.values()
+                    if found[(k.name, None)].description != k.description
+                },
+            )
             await session.commit()
 
     async def get[T](self, key: ConfigKey[T], *, tenant_uuid: UUID | None = None) -> T:
@@ -216,25 +228,34 @@ class AppConfig:
 
     async def seed(self, values: Mapping[str, Any], *, by: str = "部署") -> builtins.list[str]:
         """部署时写初始值：只写库里还没覆盖的系统值（运营后来改过的不动）。→ 写了哪些。
+        在一个事务里：要么都写上，要么都没写。
 
         ★ 部署配置只管「第一次的值」：比如各服务在这个集群里的地址。以后要改在运营中心改。
         ★ 没声明的 key 直接报错（UnknownKey）：初始值文件和代码对不上要当场发现。
         """
-        written: builtins.list[str] = []
-        for name, value in values.items():
-            self._key(name)
-            entry = await self.entry(name)
-            if entry.overridden or value is None:
-                continue
-            await self.set(
-                name,
-                value,
-                expected_version=entry.item.version,
-                by=by,
-                note="部署时写入的初始值",
-            )
-            written.append(name)
-        return written
+        keys = {name: self._key(name) for name in values}
+        checked = {n: keys[n].check_value(v) for n, v in values.items() if v is not None}
+        async with self._sessions() as session:
+            items = await self._repo.lock(session, list(checked))
+            unregistered = [name for name in checked if name not in items]
+            if unregistered:
+                raise UnknownKey(f"配置 {unregistered} 还没登记")
+            fresh = [name for name in checked if items[name].value is None]
+            changes = [
+                (
+                    items[name],
+                    items[name].change(
+                        checked[name],
+                        expected_version=items[name].version,
+                        by=by,
+                        note="部署时写入的初始值",
+                    ),
+                )
+                for name in fresh
+            ]
+            await self._repo.save_locked(session, changes)
+            await session.commit()
+        return fresh
 
     async def history(
         self, name: str, *, tenant_uuid: UUID | None = None

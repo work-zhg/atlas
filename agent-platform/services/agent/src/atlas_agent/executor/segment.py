@@ -49,7 +49,7 @@ from ..repositories.skill_usage import SkillUsageRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..schemas.agent import AgentSpecIn
-from ..services.subagent import subagent_result
+from ..services.subagent import subagent_results
 from ..services.title import fallback_title
 from ..stream.relay import EventRelay
 from ..telemetry.run_trace import RunTrace
@@ -290,25 +290,16 @@ class SegmentLoader:
         waits = run.waiting_on if isinstance(run.waiting_on, dict) else {}
         answered = answered_calls(history)
         waits = {cid: w for cid, w in waits.items() if cid not in answered and isinstance(w, dict)}
-        decisions: dict[str, Any] = {}
-        approvals = ApprovalService(session)
+        tokens: dict[Any, list[str]] = {}
         for wait in waits.values():
-            token = str(wait.get("token") or "")
-            if wait.get("reason") == "approval":
-                outcome = await approvals.result(token)
-                if outcome["status"] != "pending":
-                    decisions[token] = outcome
-            elif wait.get("reason") == "replay":
-                # 接管时要重放的调用（Recovery.apply 登记的）：结果就是「用同一个调用再执行一次」
-                decisions[token] = {"status": "replay"}
-            elif wait.get("reason") == "subagent":
-                try:
-                    decisions[token] = await subagent_result(session, UUID(token))
-                except ValueError:  # token 不是个合法 UUID —— 不该发生
-                    logger.warning("waiting_on 里的 sub_run_id 非法：%r", token)
-                    decisions[token] = "SubAgent 的子 run 记录无法解析，本轮拿不到它的结论。"
-            else:
-                logger.warning("run %s 的 waiting_on 里有未知 reason：%r", run.run_uuid, wait)
+            tokens.setdefault(wait.get("reason"), []).append(str(wait.get("token") or ""))
+        if unknown := tokens.keys() - {"approval", "subagent", "replay"}:
+            logger.warning("run %s 的 waiting_on 里有未知 reason：%r", run.run_uuid, unknown)
+        outcomes = await ApprovalService(session).results(tokens.get("approval", []))
+        decisions: dict[str, Any] = {t: o for t, o in outcomes.items() if o["status"] != "pending"}
+        # 接管时要重放的调用（Recovery.apply 登记的）：结果就是「用同一个调用再执行一次」
+        decisions |= {t: {"status": "replay"} for t in tokens.get("replay", [])}
+        decisions |= await subagent_results(session, tokens.get("subagent", []))
         return waits, decisions
 
 
@@ -430,9 +421,8 @@ class SegmentExecution:
             last_seq = segment.start_seq
             # 会话锁跟随租约（§4.4）：接管时原来的锁多半已经过期，重新占上
             with contextlib.suppress(Exception):
-                await relay.renew_thread_lock(
-                    thread_id, owner=run_id, ttl_s=self._settings.run_lease_s
-                )
+                lease_s = self._settings.run_lease_s
+                await relay.renew_thread_locks({thread_id: run_id}, ttl_s=lease_s)
             if resumed is not None:
                 collected.append(
                     await relay.publish(resumed, thread_id=stream_thread_id, floor=seq_floor)

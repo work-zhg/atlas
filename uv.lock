@@ -31,10 +31,12 @@ members = [
     "atlas-kms",
     "atlas-kmsclient",
     "atlas-knowledge",
+    "atlas-lifecycle",
     "atlas-mcpgateway",
     "atlas-memory",
     "atlas-modelgateway",
     "atlas-netguard",
+    "atlas-notices",
     "atlas-opsapi",
     "atlas-opscenter",
     "atlas-redis",
@@ -374,10 +376,12 @@ dependencies = [
     { name = "atlas-kms" },
     { name = "atlas-kmsclient" },
     { name = "atlas-knowledge" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-mcpgateway" },
     { name = "atlas-memory" },
     { name = "atlas-modelgateway" },
     { name = "atlas-netguard" },
+    { name = "atlas-notices" },
     { name = "atlas-opsapi" },
     { name = "atlas-opscenter" },
     { name = "atlas-redis" },
@@ -420,10 +424,12 @@ requires-dist = [
     { name = "atlas-kms", editable = "kms/services/kms" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-knowledge", editable = "agent-platform/services/knowledge" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-mcpgateway", editable = "agent-platform/services/mcpgateway" },
     { name = "atlas-memory", editable = "agent-platform/services/memory" },
     { name = "atlas-modelgateway", editable = "agent-platform/services/modelgateway" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
+    { name = "atlas-notices", editable = "infra-platform/libs/notices" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-opscenter", editable = "opscenter/services/opscenter" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
@@ -472,7 +478,9 @@ dependencies = [
     { name = "atlas-jobs" },
     { name = "atlas-jsonrpc" },
     { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-netguard" },
+    { name = "atlas-notices" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-redislock" },
@@ -508,7 +516,9 @@ requires-dist = [
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-jsonrpc", editable = "agent-platform/libs/jsonrpc" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
+    { name = "atlas-notices", editable = "infra-platform/libs/notices" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
@@ -539,6 +549,7 @@ version = "0.1.0"
 source = { editable = "infra-platform/libs/appconfig" }
 dependencies = [
     { name = "alembic" },
+    { name = "atlas-lifecycle" },
     { name = "fastapi" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -548,6 +559,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
@@ -613,6 +625,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-tenancy" },
     { name = "cryptography" },
@@ -629,6 +642,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "cryptography", specifier = ">=44" },
@@ -666,6 +680,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-devicelink" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "fastapi" },
@@ -681,6 +696,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-devicelink", editable = "agent-platform/libs/devicelink" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "fastapi", specifier = ">=0.115" },
@@ -780,6 +796,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -794,6 +811,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "cryptography", specifier = ">=44" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
@@ -828,6 +846,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-redislock" },
@@ -863,6 +882,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
@@ -893,6 +913,25 @@ requires-dist = [
 ]
 
 [[package]]
+name = "atlas-lifecycle"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/lifecycle" }
+dependencies = [
+    { name = "alembic" },
+    { name = "fastapi" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "uvicorn", specifier = ">=0.32" },
+]
+
+[[package]]
 name = "atlas-mcpgateway"
 version = "0.1.0"
 source = { editable = "agent-platform/services/mcpgateway" }
@@ -902,6 +941,7 @@ dependencies = [
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-netguard" },
     { name = "atlas-opsapi" },
     { name = "atlas-tenancy" },
@@ -928,6 +968,7 @@ requires-dist = [
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
@@ -955,6 +996,7 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-tenancy" },
     { name = "fastapi" },
@@ -969,6 +1011,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "fastapi", specifier = ">=0.115" },
@@ -988,7 +1031,9 @@ dependencies = [
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-netguard" },
+    { name = "atlas-notices" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-tenancy" },
@@ -1008,7 +1053,9 @@ requires-dist = [
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
+    { name = "atlas-notices", editable = "infra-platform/libs/notices" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
@@ -1027,6 +1074,23 @@ version = "0.1.0"
 source = { editable = "infra-platform/libs/netguard" }
 
 [[package]]
+name = "atlas-notices"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/notices" }
+dependencies = [
+    { name = "atlas-redis" },
+    { name = "atlas-tenancy" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "atlas-redis", editable = "infra-platform/libs/redis" },
+    { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+]
+
+[[package]]
 name = "atlas-opsapi"
 version = "0.1.0"
 source = { editable = "infra-platform/libs/opsapi" }
@@ -1034,6 +1098,7 @@ dependencies = [
     { name = "alembic" },
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-tenancy" },
     { name = "fastapi" },
     { name = "pydantic" },
@@ -1045,6 +1110,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -1059,6 +1125,7 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -1072,6 +1139,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
@@ -1117,6 +1185,7 @@ dependencies = [
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-netguard" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
@@ -1137,6 +1206,7 @@ requires-dist = [
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
@@ -1157,6 +1227,7 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-tenancy" },
     { name = "boto3" },
@@ -1173,6 +1244,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "boto3", specifier = ">=1.35" },
@@ -1193,6 +1265,8 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
+    { name = "atlas-notices" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-tenancy" },
@@ -1211,6 +1285,8 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-notices", editable = "infra-platform/libs/notices" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
@@ -1247,6 +1323,7 @@ dependencies = [
     { name = "argon2-cffi" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
+    { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "email-validator" },
     { name = "fastapi" },
@@ -1262,6 +1339,7 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "email-validator", specifier = ">=2.2" },
     { name = "fastapi", specifier = ">=0.115" },

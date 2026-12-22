@@ -1,11 +1,12 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Select, Space, Switch, Table, Tag, Tree, TreeSelect } from "antd";
+import { DataTable, PAGE_SIZE, PageHead, RowActions, useDebounced, usePaging } from "@atlas/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Select, Space, Switch, Tag, Tree, TreeSelect } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
-import { buildDeptTree, PageHead, PersonAvatar, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/components/common";
+import { buildDeptTree, PersonAvatar, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { UserForm } from "@/components/UserForm";
 import { api, errorText } from "@/lib/api";
@@ -32,10 +33,12 @@ export default function OrgPage() {
     queryFn: () => api.get<DeptDetail>(`/depts/${current}`),
     enabled: !!current,
   });
+  const { page, pagination } = usePaging(`${current} ${includeSub}`);
   const members = useQuery({
-    queryKey: ["org", "members", current, includeSub],
-    queryFn: () => api.get<Page<User>>(`/depts/${current}/members`, { include_sub: includeSub, size: 200 }),
+    queryKey: ["org", "members", current, includeSub, page],
+    queryFn: () => api.get<Page<User>>(`/depts/${current}/members`, { include_sub: includeSub, page, size: PAGE_SIZE }),
     enabled: !!current,
+    placeholderData: keepPreviousData,
   });
 
   const [form, setForm] = useState<null | "new" | "edit">(null);
@@ -235,13 +238,16 @@ export default function OrgPage() {
               </Space>
             }
           >
-            <Table<User>
+            <DataTable<User>
+              inset
               rowKey="id"
               loading={members.isLoading}
+              error={members.error}
+              onRetry={() => void members.refetch()}
+              pagination={pagination(members.data?.total)}
               dataSource={members.data?.items ?? []}
-              pagination={false}
-              locale={{ emptyText: <Empty description="这个部门还没有成员：「调入成员」把已有的人调进来，或者新建用户" /> }}
-              onRow={(u) => ({ onClick: () => router.push(`/users/${u.id}`), className: "uc-row-click" })}
+              empty="这个部门还没有成员：「调入成员」把已有的人调进来，或者新建用户"
+              onOpen={(u) => router.push(`/users/${u.id}`)}
               columns={[
                 { title: "成员", render: (_, u) => <PersonCell name={u.name} account={u.account} extra={u.is_leader && <Tag color="purple">负责人</Tag>} /> },
                 ...(includeSub ? [{ title: "部门", render: (_: unknown, u: User) => <span className="uc-nw">{deptName.get(u.dept_id ?? "")}</span> }] : []),
@@ -255,11 +261,7 @@ export default function OrgPage() {
                     can("org:manage") &&
                     !u.is_leader &&
                     u.status !== "disabled" && (
-                      <span onClick={(e) => e.stopPropagation()}>
-                        <Dropdown trigger={["click"]} menu={{ items: [{ key: "leader", icon: <Icon name="star" size={14} />, label: "设为负责人", onClick: () => setLeader.mutate(u.id) }] }}>
-                          <Button type="text" size="small" aria-label="更多" icon={<Icon name="more" />} />
-                        </Dropdown>
-                      </span>
+                      <RowActions items={[{ key: "leader", icon: <Icon name="star" size={14} />, label: "设为负责人", onClick: () => setLeader.mutate(u.id) }]} />
                     ),
                 },
               ]}
@@ -273,6 +275,9 @@ export default function OrgPage() {
     </>
   );
 }
+
+/** 下拉框一次列多少个候选人；找不到就输入关键字 */
+const LEADER_CANDIDATES = 50;
 
 function DeptForm({
   mode,
@@ -291,11 +296,18 @@ function DeptForm({
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const editing = mode === "edit";
+  // 负责人候选：部门可能有几百人，按输入的姓名、账号去后端找
+  const [leaderQ, setLeaderQ] = useState("");
+  const leaderKw = useDebounced(leaderQ.trim(), 300);
   const candidates = useQuery({
-    queryKey: ["org", "members", dept.id, true, "leader"],
-    queryFn: () => api.get<Page<User>>(`/depts/${dept.id}/members`, { include_sub: true, size: 200 }),
+    queryKey: ["org", "members", dept.id, "leader", leaderKw],
+    queryFn: () => api.get<Page<User>>(`/depts/${dept.id}/members`, { include_sub: true, q: leaderKw, size: LEADER_CANDIDATES }),
     enabled: editing,
+    placeholderData: keepPreviousData,
   });
+  const leaderOptions = (candidates.data?.items ?? []).filter((u) => u.status !== "disabled").map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
+  // 现任负责人不一定在这一批里：补上，否则下拉框里显示成一串 id
+  if (!leaderKw && dept.leader && !leaderOptions.some((o) => o.value === dept.leader!.id)) leaderOptions.unshift({ value: dept.leader.id, label: dept.leader.name });
   // 上级下拉排除自己及全部下级
   const exclude = useMemo(() => {
     const out = new Set<string>([dept.id]);
@@ -376,10 +388,12 @@ function DeptForm({
           <Form.Item name="leader_id" label="负责人" extra="只能从本部门及下级部门的未停用成员中选择；直属上级按负责人计算">
             <Select
               allowClear
-              placeholder="不设置"
-              options={(candidates.data?.items ?? [])
-                .filter((u) => u.status !== "disabled")
-                .map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }))}
+              placeholder="不设置；输入姓名或账号查找"
+              showSearch
+              filterOption={false}
+              onSearch={setLeaderQ}
+              loading={candidates.isFetching}
+              options={leaderOptions}
             />
           </Form.Item>
         ) : (

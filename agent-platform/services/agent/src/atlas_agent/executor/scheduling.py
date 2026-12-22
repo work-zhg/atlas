@@ -450,7 +450,7 @@ class RecoveryJob(Job):
                     )
             if not page:
                 break
-            for candidate in page:
+            for candidate in page:  # 逐个：抢锁，抢到一个就跑一个；槽满了就停
                 after = candidate.id
                 if not self._worker.has_free_slot():
                     break
@@ -470,6 +470,7 @@ class RecoveryJob(Job):
                 )
             if not page:
                 break
+            # 逐个：每条各自抢租约，抢到才续跑；空位用完就停
             for candidate in page:
                 after = candidate.id
                 if not self._worker.has_free_slot():
@@ -517,7 +518,7 @@ class LeaseRenewer(Job):
                     list(live), owner=self._instance, lease_s=self._settings.run_lease_s
                 )
                 await session.commit()
-        relay = EventRelay(shared_redis())
+        mine: dict[UUID, UUID] = {}  # 会话 → run
         for run_id, slot in live.items():
             if slot.settled:  # 续租期间刚好收尾了
                 continue
@@ -525,8 +526,8 @@ class LeaseRenewer(Job):
                 logger.warning("run %s 的租约已被别的实例抢走，停止本地执行", run_id)
                 slot.stop_lost()
             elif slot.thread_id is not None:
-                # 会话锁跟随租约（§4.4）
-                with contextlib.suppress(Exception):
-                    await relay.renew_thread_lock(
-                        slot.thread_id, owner=run_id, ttl_s=self._settings.run_lease_s
-                    )
+                mine[slot.thread_id] = run_id
+        with contextlib.suppress(Exception):  # 会话锁跟随租约（§4.4）
+            await EventRelay(shared_redis()).renew_thread_locks(
+                mine, ttl_s=self._settings.run_lease_s
+            )

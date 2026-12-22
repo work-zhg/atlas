@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -168,7 +169,16 @@ class MarketService:
 
     async def install(self, slug: str, version: int | None, *, actor: str) -> MarketInstalled:
         """把市场里的一个版本拷进当前租户（技能版本领域登记成本租户的技能）。幂等。"""
-        market = await self._version(slug, version) if version else await self._latest(slug)
+        market = (await self._find([(slug, version)])).get((slug, version))
+        return await self._install(slug, version, market, actor=actor)
+
+    async def _install(
+        self, slug: str, version: int | None, market: MarketSkillVersion | None, *, actor: str
+    ) -> MarketInstalled:
+        if market is None:
+            raise NotFound(
+                f"技能市场里没有 {slug} v{version}" if version else f"技能市场里没有已发布的 {slug}"
+            )
         if market.status != "published":
             raise Conflict(f"技能市场里的 {slug} v{market.version} 已下架，不能安装")
         copied = await self._tenant_skills().install_from_market(
@@ -196,12 +206,16 @@ class MarketService:
 
     async def install_many(self, refs: list[str], *, actor: str) -> list[MarketInstalled]:
         """按清单装（slug = 最新的已发布版本）。市场里没有已发布版本的跳过（记日志）。"""
+        wanted = [parse_ref(r) for r in refs]
+        found = await self._find(wanted)
         out = []
-        for slug, version in [parse_ref(r) for r in refs]:
-            if version is None and not await self._has_published(slug):
+        # 逐个：每个技能要在对象存储里拷自己的目录，再登记成租户的版本
+        for slug, version in wanted:
+            market = found.get((slug, version))
+            if version is None and market is None:
                 logger.warning("技能市场里的 %s 没有已发布的版本，跳过", slug)
                 continue
-            out.append(await self.install(slug, version, actor=actor))
+            out.append(await self._install(slug, version, market, actor=actor))
         return out
 
     async def install_listed(self, refs: list[str], *, actor: str) -> MarketInstallReport:
@@ -210,13 +224,14 @@ class MarketService:
         装不上 = 市场里没有、已下架、租户里已有同名的自己的技能（多租户之前登记的那种）。
         """
         report = MarketInstallReport()
-        for ref in refs:
-            slug, version = parse_ref(ref)
+        wanted = [parse_ref(r) for r in refs]
+        found = await self._find(wanted)
+        # 逐个：各自拷目录、各自一个保存点，一个装不上不影响别的
+        for ref, key in zip(refs, wanted, strict=True):
             try:
-                if version is None and not await self._has_published(slug):
-                    raise NotFound(f"技能市场里没有已发布的 {slug}")
                 async with self.session.begin_nested():
-                    report.installed.append(await self.install(slug, version, actor=actor))
+                    done = await self._install(*key, found.get(key), actor=actor)
+                report.installed.append(done)
             except (NotFound, Conflict) as exc:
                 report.skipped.append(MarketSkipped(ref=ref, reason=str(exc)))
         return report
@@ -233,26 +248,24 @@ class MarketService:
             raise NotFound(f"技能市场里没有 {slug} v{version}")
         return row
 
-    async def _latest(self, slug: str) -> MarketSkillVersion:
-        row = await self.session.scalar(
-            select(MarketSkillVersion)
-            .join(MarketSkill, MarketSkill.uuid == MarketSkillVersion.market_skill_uuid)
-            .where(MarketSkill.slug == slug, MarketSkillVersion.status == "published")
-            .order_by(MarketSkillVersion.version.desc())
-            .limit(1)
+    async def _find(
+        self, refs: Sequence[tuple[str, int | None]]
+    ) -> dict[tuple[str, int | None], MarketSkillVersion]:
+        """（slug，版本）→ 市场里的那一版，一次查完；版本 None = 最新的已发布。没有的不在里面。"""
+        if not refs:
+            return {}
+        rows = await self.session.execute(
+            select(MarketSkill.slug, MarketSkillVersion)
+            .join(MarketSkillVersion, MarketSkillVersion.market_skill_uuid == MarketSkill.uuid)
+            .where(MarketSkill.slug.in_({slug for slug, _ in refs}))
+            .order_by(MarketSkillVersion.version)
         )
-        if row is None:
-            raise NotFound(f"技能市场里没有已发布的 {slug}")
-        return row
-
-    async def _has_published(self, slug: str) -> bool:
-        return (
-            await self.session.scalar(
-                select(MarketSkillVersion.id)
-                .join(MarketSkill, MarketSkill.uuid == MarketSkillVersion.market_skill_uuid)
-                .where(MarketSkill.slug == slug, MarketSkillVersion.status == "published")
-            )
-        ) is not None
+        out: dict[tuple[str, int | None], MarketSkillVersion] = {}
+        for slug, row in rows:
+            out[(slug, row.version)] = row
+            if row.status == "published":
+                out[(slug, None)] = row  # 按版本号从小到大：最后留下的就是最新的
+        return out
 
 
 def _version_out(row: MarketSkillVersion) -> MarketVersionOut:

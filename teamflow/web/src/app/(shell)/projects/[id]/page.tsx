@@ -4,14 +4,27 @@
  * 项目 · 流程：本项目的流程列表。等我处理的排最前、整行标出来；每行说清到哪一步了、谁在负责、多久没动。
  * 读写成员能发起（选模板、写标题）。
  */
-import { Button, Checkbox, Segmented, Select, Table } from "antd";
+import { CountFilter, DataTable, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { Button, Checkbox, Select } from "antd";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { StartFlowModal } from "@/components/StartFlowModal";
-import { AgentChip, Empty, Icon, LoadError, Loading, NodeStatusTag, Page, PageHead, ProcessStatusTag, ProgressBar, useNameOf, Who } from "@/components/ui";
+import {
+  AgentChip,
+  Empty,
+  Icon,
+  LoadError,
+  Loading,
+  NodeStatusTag,
+  Page,
+  ProcessStatusTag,
+  ProgressBar,
+  useNameOf,
+  Who,
+} from "@/components/ui";
 import { dt, since, STAGE } from "@/lib/format";
-import { useMe, useProcesses, useProject, useTeamAgents, useTodos } from "@/lib/queries";
+import { useProcesses, useProject, useTeamAgents, type ProcessFilter } from "@/lib/queries";
 import { useCan, useFollowTeam } from "@/lib/team";
 import type { ProcessRow } from "@/lib/types";
 
@@ -23,33 +36,35 @@ export default function ProjectFlows() {
   const project = useProject(id);
   useFollowTeam(project.data?.team_id);
   const can = useCan();
-  const me = useMe();
   const [status, setStatus] = useState("running");
   const [tpl, setTpl] = useState<string>("all");
   const [mineOnly, setMineOnly] = useState(false);
-  const rows = useProcesses(id, status);
-  const todos = useTodos();
+  const [keyword, setKeyword] = useState("");
+  const q = useDebounced(keyword.trim(), 300);
+  const filter: ProcessFilter = {
+    status: status === "all" ? undefined : status,
+    template_id: tpl === "all" ? undefined : tpl,
+    mine: mineOnly || undefined,
+    q,
+  };
+  const { page, pagination } = usePaging(JSON.stringify(filter));
+  // 等我处理的由后端排在最前
+  const rows = useProcesses(id, filter, page);
   const agents = useTeamAgents(project.data?.team_id);
   const [starting, setStarting] = useState(false);
-  const nameOf = useNameOf((rows.data ?? []).flatMap((r) => [r.started_by, ...r.nodes.flatMap((n) => n.executors)]));
+  const list = rows.data?.data ?? [];
+  const nameOf = useNameOf(list.flatMap((r) => [r.started_by, ...r.nodes.flatMap((n) => n.executors)]));
 
   if (project.error) return <LoadError error={project.error} onRetry={() => void project.refetch()} />;
   if (!project.data) return <Loading />;
   const p = project.data;
-  const uid = me.data?.id;
   const tplName = Object.fromEntries(p.bindings.map((b) => [b.template.id, b.template.name]));
   const agentName = Object.fromEntries((agents.data ?? []).map((a) => [a.atlas_agent_id, a.name]));
-  const mineOf = (r: ProcessRow) => (todos.data ?? []).filter((t) => t.process_id === r.id);
   /** 现在在做的步骤；一步都没开始就是第一步 */
   const current = (r: ProcessRow) => {
     const act = r.nodes.filter((n) => !DONE.has(n.status));
     return act.length ? act : r.nodes.slice(0, 1);
   };
-  const related = (r: ProcessRow) => r.started_by === uid || mineOf(r).length > 0 || r.nodes.some((n) => uid && n.executors.includes(uid));
-  const list = (rows.data ?? [])
-    .filter((r) => tpl === "all" || r.template_id === tpl)
-    .filter((r) => !mineOnly || related(r))
-    .sort((a, b) => Number(mineOf(b).length > 0) - Number(mineOf(a).length > 0));
 
   const columns = [
     {
@@ -59,7 +74,7 @@ export default function ProjectFlows() {
         <>
           <span className="mono muted">{r.code}</span> <b>{r.title}</b>
           <div className="row" style={{ gap: 6, marginTop: 3, flexWrap: "wrap" }}>
-            {mineOf(r).map((t) => (
+            {r.todos.map((t) => (
               <span key={t.node_id + t.kind} className="rtag exit">
                 待你{STAGE[t.kind]}评审
               </span>
@@ -146,10 +161,11 @@ export default function ProjectFlows() {
           )
         }
       />
-      <div className="row" style={{ marginBottom: 12 }}>
-        <Segmented
+      <ListToolbar>
+        <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索标题" />
+        <CountFilter
           value={status}
-          onChange={(v) => setStatus(String(v))}
+          onChange={setStatus}
           options={[
             { value: "running", label: "进行中" },
             { value: "completed", label: "已完成" },
@@ -168,14 +184,12 @@ export default function ProjectFlows() {
         <Checkbox checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)}>
           只看与我有关
         </Checkbox>
-        <span className="sp" />
-        <span className="sm muted">{list.length} 条</span>
-      </div>
+      </ListToolbar>
       {rows.error ? (
         <LoadError error={rows.error} onRetry={() => void rows.refetch()} />
       ) : rows.data && !list.length ? (
         <div className="card">
-          <Empty icon="share" title={mineOnly ? "没有与你有关的流程" : "没有这类流程"}>
+          <Empty icon="share" title={q ? "没有找到这个标题的流程" : mineOnly ? "没有与你有关的流程" : "没有这类流程"}>
             {p.bindings.length ? (
               can.run ? (
                 <Button type="primary" style={{ marginTop: 8 }} onClick={() => setStarting(true)}>
@@ -194,16 +208,14 @@ export default function ProjectFlows() {
           </Empty>
         </div>
       ) : (
-        <Table
-          className="table-click"
+        <DataTable
           rowKey="id"
-          size="middle"
           loading={rows.isPending}
           columns={columns}
           dataSource={list}
-          pagination={false}
-          rowClassName={(r) => (mineOf(r).length ? "row-todo" : "")}
-          onRow={(r) => ({ onClick: () => router.push(`/flows/${r.id}`) })}
+          pagination={pagination(rows.data?.total)}
+          rowClassName={(r) => (r.todos.length ? "row-todo" : "")}
+          onOpen={(r) => router.push(`/flows/${r.id}`)}
         />
       )}
       {starting && <StartFlowModal project={p} onClose={() => setStarting(false)} />}

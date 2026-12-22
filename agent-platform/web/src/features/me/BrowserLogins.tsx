@@ -8,7 +8,8 @@
  * ★ 只有平台保管的（沙箱浏览器）：本机 CLI 智能体用的是你电脑上的浏览器，登录留在那台电脑上，
  *   不上传、不在这里（design-browser-device.html）。
  */
-import { Alert, App as AntdApp, Button, Empty, Table, Tag } from "antd";
+import { DataTable, RowActions } from "@atlas/ui";
+import { Alert, App as AntdApp, Tag } from "antd";
 
 import { type BrowserLogin, useBrowserLogins, useForgetLogin } from "@atlas/chat-ui/src/api/browser";
 import { ApiError } from "@atlas/chat-ui/src/lib/http";
@@ -46,16 +47,13 @@ export function BrowserLogins() {
         只含平台沙箱里的浏览器。本机 Claude Code 用的是你电脑上的浏览器，登录留在那台电脑上、不上传，
         不在这里；要清掉在电脑上运行 atlas-connect browser reset。
       </p>
-      {logins.error && !(logins.error instanceof ApiError && logins.error.kind === "browser_disabled") && (
-        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={logins.error.message} />
-      )}
-      <Table<BrowserLogin>
+      <DataTable<BrowserLogin>
         rowKey="site"
-        size="small"
         loading={logins.isLoading}
+        error={logins.error}
+        onRetry={() => void logins.refetch()}
         dataSource={logins.data ?? []}
-        pagination={false}
-        locale={{ emptyText: <Empty description="还没有登录过的网站" /> }}
+        empty="还没有登录过的网站"
         columns={[
           {
             title: "网站",
@@ -79,12 +77,10 @@ export function BrowserLogins() {
             render: (v: string | null | undefined) => (v ? when(v) : "关掉浏览器前一直有效"),
           },
           {
-            title: "",
-            width: 80,
+            title: "操作",
+            width: 70,
             render: (_: unknown, row) => (
-              <Button size="small" type="text" danger onClick={() => remove(row)}>
-                删除
-              </Button>
+              <RowActions items={[{ key: "delete", label: "删除", danger: true, onClick: () => remove(row) }]} />
             ),
           },
         ]}

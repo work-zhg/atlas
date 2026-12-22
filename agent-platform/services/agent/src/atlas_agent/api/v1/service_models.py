@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from ...auth.authz import require
 from ...auth.principal import Principal
-from ...deps import SessionDep, SettingsDep
+from ...deps import NoticesDep, SessionDep, SettingsDep
 from ...services.service_models import ServiceModelService, ServiceModelView
 
 router = APIRouter(prefix="/service-models", tags=["service-models"])
@@ -46,9 +46,9 @@ def _out(v: ServiceModelView) -> ServiceModelOut:
 
 @router.get("", response_model=list[ServiceModelOut])
 async def list_service_models(
-    _: Manager, session: SessionDep, settings: SettingsDep
+    _: Manager, session: SessionDep, settings: SettingsDep, notices: NoticesDep
 ) -> list[ServiceModelOut]:
-    return [_out(v) for v in await ServiceModelService(session, settings).list()]
+    return [_out(v) for v in await ServiceModelService(session, settings, notices).list()]
 
 
 @router.put("/{purpose}", response_model=ServiceModelOut)
@@ -58,8 +58,9 @@ async def set_service_model(
     principal: Manager,
     session: SessionDep,
     settings: SettingsDep,
+    notices: NoticesDep,
 ) -> ServiceModelOut:
-    view = await ServiceModelService(session, settings).set(
+    view = await ServiceModelService(session, settings, notices).set(
         purpose,
         client_type=body.client_type,
         client_code=body.client_code,
@@ -72,8 +73,8 @@ async def set_service_model(
 
 @router.delete("/{purpose}")
 async def clear_service_model(
-    purpose: str, _: Manager, session: SessionDep, settings: SettingsDep
+    purpose: str, _: Manager, session: SessionDep, settings: SettingsDep, notices: NoticesDep
 ) -> dict[str, bool]:
-    await ServiceModelService(session, settings).clear(purpose)
+    await ServiceModelService(session, settings, notices).clear(purpose)
     await session.commit()
     return {"cleared": True}

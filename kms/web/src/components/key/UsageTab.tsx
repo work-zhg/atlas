@@ -1,8 +1,9 @@
 "use client";
 
 /** 密钥详情 · 用量：近 14 天每天解密次数；按调用方、按版本的近 24 小时。都从审计记录现算，不另存计数。 */
+import { DataTable } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Card, Table } from "antd";
+import { Card } from "antd";
 
 import { api } from "@/lib/api";
 import { date, fmtN } from "@/lib/format";
@@ -37,12 +38,11 @@ export function UsageTab({ k }: { k: KeyDetail }) {
       </Card>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <Card size="small" title="按调用方 · 近 24 小时">
-          <Table<CallerStat>
-            size="small"
+          <DataTable<CallerStat>
+            inset
             rowKey="caller"
-            pagination={false}
             dataSource={k.caller_stats}
-            locale={{ emptyText: "还没有调用方" }}
+            empty="还没有调用方"
             columns={[
               { title: "调用方", dataIndex: "caller", render: (c: string) => <span className="kms-mono">{c}</span> },
               { title: "加密", render: (_, c) => fmtN(c.last24h.encrypt) },
@@ -58,10 +58,9 @@ export function UsageTab({ k }: { k: KeyDetail }) {
           ))}
         </Card>
         <Card size="small" title="各版本最近一次解密">
-          <Table<VersionRow>
-            size="small"
+          <DataTable<VersionRow>
+            inset
             rowKey="version"
-            pagination={false}
             showHeader={false}
             dataSource={k.versions}
             rowClassName={(v) => (v.state === "destroyed" ? "kms-dead" : "")}

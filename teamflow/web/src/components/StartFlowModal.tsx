@@ -8,7 +8,7 @@
  * ★ 表单只摆发起必填的字段，其余收在「展开其他字段」里（发起阶段有可改规则时只列能填的）；
  *   文件字段不出现：发起时流程里还没有文件。按字段名称传，值用接口写法。
  */
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,7 +18,7 @@ import { api, errorText } from "@/lib/api";
 import { canEdit, defaultInput, emptyValue, formOf, isRequired, START, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
 import { summary } from "@/lib/structure";
-import type { Binding, FormField, Process, ProjectDetail, Structure } from "@/lib/types";
+import type { Binding, FormField, Process, ProjectDetail } from "@/lib/types";
 
 import { FieldInput } from "./FormFields";
 import { Icon, useNameOf } from "./ui";
@@ -40,31 +40,13 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
   const members = useTeamMembers(project.team_id);
   const picked = project.bindings.find((b) => b.template.id === tpl);
   const nameOf = useNameOf(Object.values(picked?.assignments ?? {}).flatMap((a) => a.members));
-  // 每张模板卡片都显示步骤概要（只有选中的那张显示的话，切换时弹窗高度会跳）
-  const versions = useQueries({
-    queries: project.bindings
-      .filter((b) => b.version_no > 0)
-      .map((b) => ({
-        queryKey: ["template", b.template.id, "version", b.version_no],
-        queryFn: () => api.get<{ structure: Structure }>(`/templates/${b.template.id}/versions/${b.version_no}`),
-        staleTime: 5 * 60_000,
-      })),
-  });
-  const structureOf = (b: Binding) =>
-    versions[project.bindings.filter((x) => x.version_no > 0).indexOf(b)]?.data?.structure;
-  const version = useQuery({
-    queryKey: ["template", tpl, "version", picked?.version_no],
-    queryFn: () => api.get<{ structure: Structure }>(`/templates/${tpl}/versions/${picked!.version_no}`),
-    enabled: !!picked && picked.version_no > 0,
-    staleTime: Infinity,
-  });
 
   // 第一步的负责人：模板第一步的执行角色，现在分配给了谁
-  const first = version.data?.structure;
+  const first = picked?.structure;
   const firstRoles = first ? first.flow.slice(0, 1).flatMap((st) => (st.type === "node" ? [st.id] : st.tracks.map((t) => t.nodes[0]!))).map((n) => first.nodes[n]?.exec_role ?? "") : [];
   const firstOwners = [...new Set(firstRoles.flatMap((r) => picked?.assignments[r]?.members ?? []))].map(nameOf).join("、");
 
-  const form = formOf(version.data?.structure ?? {});
+  const form = formOf(first ?? {});
   const required = form.fields.filter((f) => isRequired(form, f.key, START));
   const rest = form.fields.filter((f) => !isRequired(form, f.key, START) && f.type !== "file" && canEdit(form, f.key, START));
   const valueOf = (f: FormField) => (f.label in values ? values[f.label] : defaultInput(f));
@@ -131,7 +113,8 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
             <b className="sm">{b.template.name}</b>
             <span className="xs faint">{b.version_no ? `v${b.version_no}` : "还没发布"}</span>
           </div>
-          {structureOf(b) && <div className="mini">{summary(structureOf(b)!)}</div>}
+          {/* 每张卡片都显示步骤概要：只有选中的那张显示的话，切换时弹窗高度会跳 */}
+          {b.structure && <div className="mini">{summary(b.structure)}</div>}
           {!b.ready && (
             <div className="xs warn-text" style={{ marginTop: 6 }}>
               还差：{b.missing.map((m) => `${b.roles_of_template[m.role] ?? m.role}${MISSING[m.what] ?? ""}`).join("、")}，配齐才能发起 ·{" "}

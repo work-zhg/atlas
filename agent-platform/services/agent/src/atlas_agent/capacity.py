@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -35,7 +35,7 @@ from .db.models import Run, StorageUsageRow, TenantCapacityRow, UserSandboxRow
 if TYPE_CHECKING:
     from .runtime_config import RuntimeConfig
 
-__all__ = ["Admission", "CapacityService", "Limits", "Quota", "ResourceKind", "TenantUsage"]
+__all__ = ["Admission", "CapacityService", "Limits", "Quota", "ResourceKind", "TenantUsage", "Used"]
 
 #: 现算一个人的存储用量（字节）
 Measure = Callable[[], Awaitable[int]]
@@ -102,13 +102,20 @@ class Admission:
 
 
 @dataclass(frozen=True)
+class Used:
+    """用量（只有数字）。"""
+
+    running_runs: int = 0
+    sandboxes: int = 0
+    storage_bytes: int = 0
+
+
+@dataclass(frozen=True)
 class TenantUsage:
     tenant_uuid: UUID
     quota: Quota
     is_default: bool
-    running_runs: int
-    sandboxes: int
-    storage_bytes: int
+    used: Used
 
 
 def _none_if_zero(value: int) -> int | None:
@@ -273,23 +280,38 @@ class CapacityService:
     async def usage(self, session: AsyncSession) -> TenantUsage:
         """当前租户的份额和用量（只有数字）。"""
         quota, is_default = await self.quota(session)
-        now = datetime.now(UTC)
-        runs = await session.scalar(
-            sa.select(sa.func.count(Run.id)).where(
-                Run.status == "running", Run.owner.isnot(None), Run.lease_until > now
+        tenant = TenantScope.require()
+        used = await self.used_of(session, [tenant])
+        return TenantUsage(tenant, quota, is_default, used[tenant])
+
+    @staticmethod
+    async def used_of(session: AsyncSession, tenants: Sequence[UUID]) -> dict[UUID, Used]:
+        """几个租户的用量，三样各一条语句。跨租户时调用方在系统范围里。"""
+        if not tenants:
+            return {}
+
+        async def grouped(table: type[Any], value: Any, *where: Any) -> dict[UUID, int]:
+            rows = await session.execute(
+                sa.select(table.tenant_uuid, value)
+                .where(table.tenant_uuid.in_(tenants), *where)
+                .group_by(table.tenant_uuid)
             )
+            return {t: int(n) for t, n in rows}
+
+        runs = await grouped(
+            Run,
+            sa.func.count(Run.id),
+            Run.status == "running",
+            Run.owner.isnot(None),
+            Run.lease_until > datetime.now(UTC),
         )
-        sandboxes = await session.scalar(
-            sa.select(sa.func.count(UserSandboxRow.id)).where(
-                UserSandboxRow.status.in_(_COUNTED_SANDBOX)
-            )
+        sandboxes = await grouped(
+            UserSandboxRow,
+            sa.func.count(UserSandboxRow.id),
+            UserSandboxRow.status.in_(_COUNTED_SANDBOX),
         )
-        storage = await session.scalar(
-            sa.select(sa.func.coalesce(sa.func.sum(StorageUsageRow.bytes), 0))
-        )
-        return TenantUsage(
-            TenantScope.require(), quota, is_default, runs or 0, sandboxes or 0, int(storage or 0)
-        )
+        storage = await grouped(StorageUsageRow, sa.func.sum(StorageUsageRow.bytes))
+        return {t: Used(runs.get(t, 0), sandboxes.get(t, 0), storage.get(t, 0)) for t in tenants}
 
 
 def describe(admission: Admission) -> dict[str, Any]:

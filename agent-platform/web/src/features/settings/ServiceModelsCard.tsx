@@ -9,7 +9,8 @@
  *   建 Key、分配模型要模型管理员的权限；没有的话只能看。
  * ★ 没配的功能会降级（标题用问题截断、补记下次再做、判断器转人工），不影响对话。
  */
-import { App as AntdApp, Button, Card, Modal, Popconfirm, Select, Skeleton, Tag, Tooltip } from "antd";
+import { RowActions } from "@atlas/ui";
+import { App as AntdApp, Card, Modal, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
 import { useMgKeyAdminActions, useMgKeys, useMgMe, useMgModels } from "@/api/model-gateway";
@@ -38,7 +39,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
   const { message } = AntdApp.useApp();
   const modelsQ = useMgModels();
   const code = SERVICE_CODES[row.purpose] ?? row.purpose;
-  const keysQ = useMgKeys({ key_type: "client", client_type: SERVICE_TYPE, q: code });
+  const keysQ = useMgKeys({ key_type: "client", client_type: SERVICE_TYPE, q: code, limit: 20, offset: 0 });
   const keyActions = useMgKeyAdminActions();
   const { set } = useServiceModelActions();
   const [model, setModel] = useState<string | undefined>(row.model ?? undefined);
@@ -49,7 +50,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
     if (!model) return;
     setBusy(true);
     try {
-      const key = (keysQ.data ?? []).find((k) => k.client_code === code);
+      const key = (keysQ.data?.data ?? []).find((k) => k.client_code === code);
       if (!key) {
         await keyActions.createClient.mutateAsync({
           client_type: SERVICE_TYPE,
@@ -102,12 +103,25 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
 }
 
 export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const { data: mg } = useMgMe();
   const q = useServiceModels(canManage);
   const { clear } = useServiceModelActions();
   const [editing, setEditing] = useState<ServiceModel>();
   const canAssign = !!mg?.can_manage;
+
+  const confirmClear = (row: ServiceModel) =>
+    modal.confirm({
+      title: `清除「${row.name}」用的模型？`,
+      content: `清除后这个功能会降级。${HINTS[row.purpose] ?? ""}`,
+      okText: "清除",
+      okButtonProps: { danger: true },
+      onOk: () =>
+        clear.mutateAsync(row.purpose).then(
+          () => message.success("已清除"),
+          (e: Error) => message.error(e.message),
+        ),
+    });
 
   return (
     <Card>
@@ -141,28 +155,19 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
               </div>
               {row.problem && row.model && <div style={{ fontSize: 12.5, color: "var(--warning)", marginTop: 2 }}>{row.problem}</div>}
             </div>
-            <Tooltip title={canAssign ? undefined : "要在模型平台上建 Key、分配模型，需要模型管理员权限"}>
-              <Button size="small" disabled={!canAssign} onClick={() => setEditing(row)}>
-                {row.model ? "更换" : "设置"}
-              </Button>
-            </Tooltip>
-            {row.model && (
-              <Popconfirm
-                title={`清除后「${row.name}」会降级`}
-                okText="清除"
-                cancelText="取消"
-                onConfirm={() =>
-                  clear.mutateAsync(row.purpose).then(
-                    () => message.success("已清除"),
-                    (e: Error) => message.error(e.message),
-                  )
-                }
-              >
-                <Button size="small" type="text">
-                  清除
-                </Button>
-              </Popconfirm>
-            )}
+            <RowActions
+              items={[
+                {
+                  key: "edit",
+                  label: row.model ? "更换" : "设置",
+                  primary: true,
+                  disabled: !canAssign,
+                  hint: canAssign ? undefined : "要在模型平台上建 Key、分配模型，需要模型管理员权限",
+                  onClick: () => setEditing(row),
+                },
+                !!row.model && { key: "clear", label: "清除", danger: true, onClick: () => confirmClear(row) },
+              ]}
+            />
           </div>
         ))
       )}

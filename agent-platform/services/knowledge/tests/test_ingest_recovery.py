@@ -113,7 +113,7 @@ async def test_lost_lock_interrupts_without_marking_error(
     await asyncio.wait_for(task, timeout=5)
     # 不标失败（接手的任务还在跑），也不删别人的锁
     assert await _status(doc) == "indexing"
-    assert await rt.redis.get(lock_key(doc)) == b"someone-else"
+    assert await rt.redis.get(lock_key(doc)) == "someone-else"
 
 
 async def test_upload_queues_one_task_per_document(client: Any, rt: Any) -> None:

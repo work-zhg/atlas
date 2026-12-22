@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -29,6 +30,20 @@ class AccountRepository:
                 Account.state.in_(ACTIVE_STATES),
             )
         )
+
+    async def by_subjects(
+        self, instance_uuid: UUID, subject_uids: Collection[str]
+    ) -> dict[str, Account]:
+        if not subject_uids:
+            return {}
+        rows = await self.session.scalars(
+            select(Account).where(
+                Account.instance_uuid == instance_uuid,
+                Account.subject_uid.in_(subject_uids),
+                Account.state.in_(ACTIVE_STATES),
+            )
+        )
+        return {a.subject_uid: a for a in rows}
 
     async def by_remote(self, instance_uuid: UUID, remote_user_id: str) -> Account | None:
         return await self.session.scalar(
@@ -73,6 +88,13 @@ class AccountRepository:
 
     async def save(self) -> None:
         await self.session.flush()
+
+    async def delete_many(self, accounts: Collection[Account]) -> None:
+        if not accounts:
+            return
+        await self.session.execute(
+            delete(Account).where(Account.account_uuid.in_([a.account_uuid for a in accounts]))
+        )
 
     async def delete(self, account: Account) -> None:
         await self.session.delete(account)

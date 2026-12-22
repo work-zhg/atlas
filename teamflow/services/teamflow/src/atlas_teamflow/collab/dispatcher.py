@@ -1,6 +1,6 @@
 """InstructionDispatcher：提交后把排着的指令投给 Agent 平台、把要取消的 run 取消掉。
 
-    唤醒    事务提交后协调层广播（租户，节点），各副本都收到；锁到节点会话行的那个干活
+    唤醒    事务提交后发通知（notices.NODE_PENDING），各副本都收到；锁到节点会话行的那个干活
     扫描    定时任务（每个副本都跑）：排着的指令、要取消的 run，逐条进入各自的租户处理
 
 一次投递：
@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..agentplatform import AgentPlatform, RunBusy
 from ..db.types import utcnow
 from ..errors import TFError
+from ..notices import NODE_PENDING
 from ..outbound import acting_as
 from ..process.service import ProcessService
 from .models import Instruction, NodeSession
@@ -36,6 +38,9 @@ from .models import Instruction, NodeSession
 __all__ = ["InstructionDispatcher"]
 
 log = logging.getLogger("atlas_teamflow.collab")
+
+#: 收到通知后同时投几个节点（每个占一条数据库连接）
+_PARALLEL = 8
 
 
 class InstructionDispatcher:
@@ -49,17 +54,24 @@ class InstructionDispatcher:
         self.atlas = atlas
         self._process_of = process_of
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._slots = asyncio.Semaphore(_PARALLEL)
 
     # ───────────────────────────── 唤醒
 
-    def on_wake(self, tenant: UUID, node_uuid: UUID) -> None:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return  # 不在事件循环里（如同步脚本）：等扫描
-        task = loop.create_task(self._deliver_quietly(tenant, node_uuid))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+    def follow(self, notices: Notices) -> None:
+        """有活就马上投；可能漏了通知就扫描一遍。"""
+
+        async def pending(signal: Signal) -> None:
+            tenant = TenantScope.require()
+            for node_uuid in signal.uuids:
+                task = asyncio.create_task(self._deliver_quietly(tenant, node_uuid))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+
+        async def missed(_: CatchUpReason) -> None:
+            await self.sweep()
+
+        notices.on(NODE_PENDING, pending, catch_up=missed)
 
     async def drain(self) -> None:
         """等已经排上的投递都跑完（测试、停机用）。"""
@@ -68,8 +80,9 @@ class InstructionDispatcher:
 
     async def _deliver_quietly(self, tenant: UUID, node_uuid: UUID) -> None:
         try:
-            with TenantScope.enter(tenant):
-                await self.deliver(node_uuid)
+            async with self._slots:
+                with TenantScope.enter(tenant):
+                    await self.deliver(node_uuid)
         except Exception:
             log.exception("投递节点 %s 失败，等扫描重试", node_uuid)
 

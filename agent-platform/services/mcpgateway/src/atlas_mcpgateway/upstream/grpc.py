@@ -237,6 +237,7 @@ async def reflect(
 
         listed = await ask(list_services="")
         services = [s.name for s in listed.list_services_response.service]
+        # 逐个：gRPC 反射一次只能问一个服务，都在同一条流上
         for name in services:
             if not name.startswith(_SYSTEM):
                 keep(await ask(file_containing_symbol=name))

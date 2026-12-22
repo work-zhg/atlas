@@ -132,7 +132,7 @@
         1.7,
         2.05
       ],
-      "responsibility": "配额总控：先核对自然月预算与 5h/24h 滑动窗口费用（任一超限均不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时同步累加月花费与（若已配置窗口限额的）5 分钟窗口桶；Redis 不可达时 Fail-Open 退回进程内最后观测值。市场模型在费用之后、扣 RPM 之前再过一道按企业的上限（MarketLimiter）。",
+      "responsibility": "配额总控：先核对自然月预算与 5h/24h 滑动窗口费用（任一超限均不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时同步累加月花费与（若已配置窗口限额的）5 分钟窗口桶；Redis 不可达时 Fail-Open 退回进程内最后观测值。市场模型在费用之后、扣 RPM 之前再过一道按企业的上限（MarketLimiter）。结算时发现花费键已经不在了（Redis 清空、换了新的），不从 0 开始加，先由 SpendBackfill 从调用记录补上本月已花的，再加这一笔。",
       "methods": [
         [
           "+",

@@ -14,27 +14,30 @@
 ★ 流程表单的值存在流程行上（form_values），按锁定版本的表单定义解释；必填、可改都是表单规则
   （structure/form.py），这里只在发起、提交评审、改表单时组装表单事件交给规则查。改表单也锁流程行：
   「交过的必填字段不能清空」要看节点状态，两边在同一把锁里判断。
+★ 节点、提交、评审按一批节点一次查（…s_of 这类方法），列流程、看详情、推进时都不逐个节点查库。
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, type_coerce
+from atlas_notices import Notices
+from sqlalchemy import case, func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import structure
 from ..audit import record
-from ..coord import nudge_after_commit
 from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound
+from ..notices import PROCESS_CHANGED
+from ..projects.models import ProjectRole, ProjectTemplate
 from ..projects.service import ProjectService, RoleTable
 from ..space.service import FlowSpaces, SpacePath
 from ..structure.form import START, FormEvent, FormSpec, Stage, Violation, empty
@@ -142,9 +145,11 @@ class ProcessService:
         projects: ProjectService,
         templates: TemplateService,
         spaces: FlowSpaces,
+        notices: Notices,
         work: NodeWork | None = None,
     ) -> None:
         self.session = session
+        self.notices = notices
         self.projects = projects
         self.templates = templates
         self.spaces = spaces
@@ -169,11 +174,20 @@ class ProcessService:
     async def structure_of(self, proc: Process) -> dict[str, Any]:
         return (await self.templates.version(proc.template_version_uuid)).structure
 
+    async def nodes_of(self, process_uuids: Collection[UUID]) -> dict[UUID, list[ProcessNode]]:
+        """{流程: 它的节点（按建的先后，就是模板里的顺序）}。"""
+        out: dict[UUID, list[ProcessNode]] = {u: [] for u in process_uuids}
+        if out:
+            for n in await self.session.scalars(
+                select(ProcessNode)
+                .where(ProcessNode.process_uuid.in_(process_uuids))
+                .order_by(ProcessNode.id)
+            ):
+                out[n.process_uuid].append(n)
+        return out
+
     async def nodes(self, proc: Process) -> dict[str, ProcessNode]:
-        rows = await self.session.scalars(
-            select(ProcessNode).where(ProcessNode.process_uuid == proc.uuid)
-        )
-        return {n.node_id: n for n in rows}
+        return {n.node_id: n for n in (await self.nodes_of([proc.uuid]))[proc.uuid]}
 
     async def node(self, proc: Process, node_id: str) -> ProcessNode:
         n = await self.session.scalar(
@@ -196,11 +210,14 @@ class ProcessService:
 
         已结束的流程，模板可能已经从项目解绑了：各角色当作没人担任，列表、详情照常能看。
         """
-        return await self.projects.resolve(
-            proc.project_uuid,
-            proc.template_uuid,
-            roles_of=await self.structure_of(proc),
-            unbound_ok=proc.status != ProcessStatus.RUNNING,
+        return (await self.roles_of(proc.project_uuid, [proc]))[proc.template_version_uuid]
+
+    async def roles_of(self, project_uuid: UUID, procs: Sequence[Process]) -> dict[UUID, RoleTable]:
+        """一个项目里几条流程的角色：{锁定的模板版本: 角色表}。用户中心只问一次。"""
+        template_of = {p.template_version_uuid: p.template_uuid for p in procs}
+        versions = await self.templates.versions_by_uuid(template_of)
+        return await self.projects.resolve_many(
+            project_uuid, {v: (template_of[v], row.structure) for v, row in versions.items()}
         )
 
     async def executors(self, proc: Process, node: ProcessNode) -> list[UUID]:
@@ -237,7 +254,7 @@ class ProcessService:
                 data=_jsonable(data),
             )
         )
-        nudge_after_commit(self.session.sync_session, proc.uuid)
+        self.notices.after_commit(self.session, PROCESS_CHANGED, proc.uuid)
 
     async def record(
         self,
@@ -270,14 +287,14 @@ class ProcessService:
         """
         title = _text(title, "流程标题", 100)
         project = await self.projects.get(project_uuid)
-        if template_uuid not in await self.projects.launchable(project.uuid):
+        ready = {b.template.uuid: b.version for b in await self.projects.launchable(project.uuid)}
+        version = ready.get(template_uuid)
+        if version is None:
             raise Conflict(
                 "TEMPLATE_NOT_READY", "这个模板还没配齐角色，或者项目、团队已归档，不能发起"
             )
-        version = await self.templates.latest_published(template_uuid)
-        assert version is not None
         values = await self._start_form(project.team_uuid, version.structure, form or {})
-        await self.projects.grant_use(project.uuid, template_uuid, roles_of=version.structure)
+        await self.projects.grant_use(project.uuid, template_uuid, version.structure)
         space = await self.spaces.open(title=title, actor=actor)
         proc = Process(
             title=title,
@@ -342,16 +359,16 @@ class ProcessService:
         if n.status != NodeStatus.PENDING:
             raise Conflict("NODE_ALREADY_STARTED", "这个节点已经开始了")
         self._require_executor(table, n, actor)
-        await self._start_node(proc, n, s, table, await self.nodes(proc), actor=actor)
+        await self._start_nodes(proc, [n], s, table, await self.nodes(proc), actor=actor)
         await self.session.flush()
         return n
 
     # ───────────────────────────── 推进
 
-    async def _start_node(
+    async def _start_nodes(
         self,
         proc: Process,
-        n: ProcessNode,
+        starting: Sequence[ProcessNode],
         s: dict[str, Any],
         table: RoleTable,
         nodes: dict[str, ProcessNode],
@@ -359,28 +376,60 @@ class ProcessService:
         feedback: str | None = None,
         actor: UUID | None = None,
     ) -> None:
-        move_node(n, NodeStatus.WORKING)
-        n.round += 1
-        if n.started_at is None:
-            n.started_at = utcnow()
-        if n.atlas_agent_id is None:
-            agent = table.agents.get(n.exec_role)
-            n.atlas_agent_id = agent[1] if agent else None
-            n.agent_uid = agent[2] if agent else None
-        spec = s["nodes"][n.node_id]
+        """这些节点开工，或进入下一轮（上游准出后，几条并行分支一起开工）。"""
+        deps = structure.deps(s)
+        ups = {nodes[u].uuid for n in starting for u in deps.get(n.node_id, [])}
+        submitted = await self.latest_submissions(ups)
+        materials = await self._materials(proc)
+        orders: list[tuple[ProcessNode, WorkOrder]] = []
+        for n in starting:
+            move_node(n, NodeStatus.WORKING)
+            n.round += 1
+            if n.started_at is None:
+                n.started_at = utcnow()
+            if n.atlas_agent_id is None:
+                agent = table.agents.get(n.exec_role)
+                n.atlas_agent_id = agent[1] if agent else None
+                n.agent_uid = agent[2] if agent else None
+            upstream = [
+                (nodes[u].name, list(sub.paths))
+                for u in deps.get(n.node_id, [])
+                if (sub := submitted.get(nodes[u].uuid)) is not None
+            ]
+            orders.append((n, self._work_order(proc, n, s, upstream, materials, feedback)))
+            self.emit(
+                proc,
+                "node.started",
+                n.node_id,
+                actor=actor,
+                round=n.round,
+                agent=n.atlas_agent_id,
+                to=_uids(table.members.get(n.exec_role, [])),
+            )
+        await self.work.kickoff(orders)
+
+    def _work_order(
+        self,
+        proc: Process,
+        n: ProcessNode,
+        s: dict[str, Any],
+        upstream: list[tuple[str, list[str]]],
+        materials: list[str],
+        feedback: str | None,
+    ) -> WorkOrder:
         form = FormSpec(s.get("form"))
         stage = Stage.at(n.node_id)
         names = self._people.get(proc.team_uuid, People()).names
         values = proc.form_values or {}
         editable = form.editable_at(stage)
-        order = WorkOrder(
+        return WorkOrder(
             node_name=n.name,
-            instructions=spec.get("instructions") or "",
+            instructions=s["nodes"][n.node_id].get("instructions") or "",
             round=n.round,
             title=proc.title,
-            upstream=await self._upstream(s, nodes, n),
+            upstream=upstream,
             feedback=feedback,
-            materials=await self._materials(proc),
+            materials=materials,
             process_id=str(proc.uuid),
             form_filled=[
                 (f["label"], form.text(f, values[f["key"]], names))
@@ -392,26 +441,6 @@ class ProcessService:
             ],
             form_editable=None if editable is None else [f["label"] for f in editable],
         )
-        await self.work.kickoff(n, order)
-        self.emit(
-            proc,
-            "node.started",
-            n.node_id,
-            actor=actor,
-            round=n.round,
-            agent=n.atlas_agent_id,
-            to=_uids(table.members.get(n.exec_role, [])),
-        )
-
-    async def _upstream(
-        self, s: dict[str, Any], nodes: dict[str, ProcessNode], n: ProcessNode
-    ) -> list[tuple[str, list[str]]]:
-        out = []
-        for up in structure.deps(s).get(n.node_id, []):
-            sub = await self.latest_submission(nodes[up])
-            if sub is not None:
-                out.append((nodes[up].name, list(sub.paths)))
-        return out
 
     async def _materials(self, proc: Process) -> list[str]:
         """成员上传过的文件（按上传先后，去重）。"""
@@ -422,19 +451,26 @@ class ProcessService:
                 seen.setdefault(path, None)
         return list(seen)
 
-    async def latest_submission(self, n: ProcessNode) -> Submission | None:
-        return await self.session.scalar(
+    async def latest_submissions(self, node_uuids: Collection[UUID]) -> dict[UUID, Submission]:
+        """{节点: 最近一次提交}；还没提交过的不在里面。"""
+        if not node_uuids:
+            return {}
+        rows = await self.session.scalars(
             select(Submission)
-            .where(Submission.node_uuid == n.uuid)
-            .order_by(Submission.round.desc())
-            .limit(1)
+            .where(Submission.node_uuid.in_(node_uuids))
+            .distinct(Submission.node_uuid)
+            .order_by(Submission.node_uuid, Submission.round.desc())
         )
+        return {x.node_uuid: x for x in rows}
 
     async def _advance(self, proc: Process, s: dict[str, Any], table: RoleTable) -> None:
         """上游都准出（或已通过）的待开始 / 已打回节点：有准入就开准入评审，没有就开工。
         首节点没有上游，不在这里开。全部通过 → 流程完成。"""
         nodes = await self.nodes(proc)
-        for nid, ups in structure.deps(s).items():
+        deps = structure.deps(s)
+        starting: list[ProcessNode] = []
+        admitting: list[ProcessNode] = []
+        for nid, ups in deps.items():
             n = nodes[nid]
             if not ups or n.status not in (NodeStatus.PENDING, NodeStatus.RETURNED):
                 continue
@@ -442,10 +478,20 @@ class ProcessService:
                 continue
             admit = s["nodes"][nid].get("admit")
             if admit and any(nodes[u].status == NodeStatus.EXITED for u in ups):
-                await self._open_review(proc, n, "admit", admit, table, nodes)
+                admitting.append(n)
             else:
-                await self._start_node(proc, n, s, table, nodes)
-                self._settle_upstreams(proc, s, nodes, nid)
+                starting.append(n)
+        if starting:
+            await self._start_nodes(proc, starting, s, table, nodes)
+            for n in starting:
+                self._settle_upstreams(proc, s, nodes, n.node_id)
+        if admitting:
+            ups_of = {n.node_id: [nodes[u].uuid for u in deps[n.node_id]] for n in admitting}
+            submitted = await self.latest_submissions({u for us in ups_of.values() for u in us})
+            for n in admitting:
+                subs = [submitted[u] for u in ups_of[n.node_id] if u in submitted]
+                self._open_review(proc, n, "admit", s["nodes"][n.node_id]["admit"], table, subs)
+            await self.session.flush()
         if nodes and all(n.status == NodeStatus.PASSED for n in nodes.values()):
             proc.status, proc.finished_at = ProcessStatus.COMPLETED, utcnow()
             await self.spaces.seal(proc.space_uuid)
@@ -466,36 +512,33 @@ class ProcessService:
 
     # ───────────────────────────── 评审
 
-    async def open_review(self, n: ProcessNode) -> ReviewRound | None:
-        return await self.session.scalar(
+    async def open_reviews(self, node_uuids: Collection[UUID]) -> dict[UUID, ReviewRound]:
+        """{节点: 进行中的评审}；不在评审中的不在里面。"""
+        if not node_uuids:
+            return {}
+        rows = await self.session.scalars(
             select(ReviewRound).where(
-                ReviewRound.node_uuid == n.uuid, ReviewRound.status == ReviewStatus.OPEN
+                ReviewRound.node_uuid.in_(node_uuids), ReviewRound.status == ReviewStatus.OPEN
             )
         )
+        return {r.node_uuid: r for r in rows}
 
-    async def _open_review(
+    async def open_review(self, n: ProcessNode) -> ReviewRound | None:
+        return (await self.open_reviews([n.uuid])).get(n.uuid)
+
+    def _open_review(
         self,
         proc: Process,
         n: ProcessNode,
         stage: str,
         spec: dict[str, Any],
         table: RoleTable,
-        nodes: dict[str, ProcessNode],
-        *,
-        submission: Submission | None = None,
+        submissions: Sequence[Submission],
     ) -> ReviewRound:
+        """开一轮评审（调用方 flush）。submissions 是要审的提交：准出是本节点的，准入是上游的。"""
         reviewers: list[UUID] = []
         for role in spec.get("roles") or []:
             reviewers.extend(u for u in table.members.get(role, []) if u not in reviewers)
-        if stage == "exit":
-            subs = [str(submission.uuid)] if submission else []
-        else:
-            s = await self.structure_of(proc)
-            subs = []
-            for up in structure.deps(s).get(n.node_id, []):
-                last = await self.latest_submission(nodes[up])
-                if last is not None:
-                    subs.append(str(last.uuid))
         rr = ReviewRound(
             node_uuid=n.uuid,
             stage=stage,
@@ -504,11 +547,10 @@ class ProcessService:
             roles=list(spec.get("roles") or []),
             rule=spec.get("rule", "any"),
             reviewers=[str(u) for u in reviewers],
-            submissions=subs,
+            submissions=[str(x.uuid) for x in submissions],
         )
         self.session.add(rr)
         move_node(n, NodeStatus.EXIT_REVIEW if stage == "exit" else NodeStatus.ADMIT_REVIEW)
-        await self.session.flush()
         self.emit(
             proc,
             "review.opened",
@@ -565,7 +607,7 @@ class ProcessService:
             sub.paths, sub.submitted_by = clean, actor
         await self.session.flush()
         self.emit(proc, "submission.created", n.node_id, actor=actor, round=n.round, paths=clean)
-        rr = await self._open_review(proc, n, "exit", spec, table, nodes, submission=sub)
+        rr = self._open_review(proc, n, "exit", spec, table, [sub])
         await self.work.freeze(n)
         await self.session.flush()
         return rr
@@ -645,7 +687,7 @@ class ProcessService:
                 )
             else:
                 # 准出驳回：本节点下一轮，意见进工作单
-                await self._start_node(proc, n, s, table, nodes, feedback=comment, actor=actor)
+                await self._start_nodes(proc, [n], s, table, nodes, feedback=comment, actor=actor)
             await self.session.flush()
             return n
         approvals = int(
@@ -660,7 +702,7 @@ class ProcessService:
             rr.status, rr.closed_at = ReviewStatus.APPROVED, utcnow()
             self.emit(proc, "review.approved", n.node_id, stage=rr.stage)
             if rr.stage == "admit":
-                await self._start_node(proc, n, s, table, nodes)
+                await self._start_nodes(proc, [n], s, table, nodes)
                 self._settle_upstreams(proc, s, nodes, n.node_id)
             elif structure.downstreams(s, n.node_id):
                 move_node(n, NodeStatus.EXITED)
@@ -673,6 +715,12 @@ class ProcessService:
             await self._advance(proc, s, table)
         await self.session.flush()
         return n
+
+    async def _cancel_reviews(self, nodes: Collection[ProcessNode]) -> None:
+        """取消这些节点进行中的评审。"""
+        now = utcnow()
+        for rr in (await self.open_reviews([n.uuid for n in nodes])).values():
+            rr.status, rr.closed_at = ReviewStatus.CANCELLED, now
 
     async def _send_back(
         self,
@@ -690,13 +738,11 @@ class ProcessService:
         停下数字员工、取消进行中的评审。目标重新准出后，这些后代重新走准入。"""
         target = nodes[target_id]
         stopped: list[ProcessNode] = []
-        for did in structure.descendants(s, target_id):
-            d = nodes[did]
+        after = [nodes[d] for d in structure.descendants(s, target_id)]
+        await self._cancel_reviews(after)
+        for d in after:
             if d.status == NodeStatus.PENDING:
                 continue
-            open_rr = await self.open_review(d)
-            if open_rr:
-                open_rr.status, open_rr.closed_at = ReviewStatus.CANCELLED, utcnow()
             if d.started_at is not None:
                 stopped.append(d)
             move_node(d, NodeStatus.RETURNED)
@@ -704,7 +750,7 @@ class ProcessService:
         if stopped:
             await self.work.stop(stopped)
         target.passed_at = None
-        await self._start_node(proc, target, s, table, nodes, feedback=comment, actor=actor)
+        await self._start_nodes(proc, [target], s, table, nodes, feedback=comment, actor=actor)
         self.emit(
             proc,
             "node.returned",
@@ -924,13 +970,9 @@ class ProcessService:
         if proc.started_by != actor and not is_owner:
             raise Forbidden("TERMINATE_DENIED", "只有发起人或团队管理员能终止流程")
         proc.status, proc.finished_at = ProcessStatus.TERMINATED, utcnow()
-        started = []
-        for n in (await self.nodes(proc)).values():
-            rr = await self.open_review(n)
-            if rr:
-                rr.status, rr.closed_at = ReviewStatus.CANCELLED, utcnow()
-            if n.started_at is not None:
-                started.append(n)
+        nodes = (await self.nodes(proc)).values()
+        await self._cancel_reviews(nodes)
+        started = [n for n in nodes if n.started_at is not None]
         if started:
             await self.work.stop(started)
         await self.spaces.seal(proc.space_uuid)
@@ -943,32 +985,67 @@ class ProcessService:
 
     # ───────────────────────────── 查询
 
-    async def list(
+    async def page(
         self,
         project_uuid: UUID,
         *,
+        uid: UUID,
+        waiting: Collection[UUID] = (),
         status: str | None = None,
         q: str | None = None,
-        limit: int = 200,
-    ) -> list[Process]:
-        stmt = (
-            select(Process).where(Process.project_uuid == project_uuid).order_by(Process.no.desc())
-        )
+        template_uuid: UUID | None = None,
+        mine: bool = False,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Process], int]:
+        """项目的一页流程和总数。waiting = 等 uid 评审的流程，排最前；其余按编号倒序。
+
+        mine：只要和 uid 有关的 —— 他发起的、等他评审的、他担任某一步执行角色的。
+        """
+        stmt = select(Process).where(Process.project_uuid == project_uuid)
         if status:
             stmt = stmt.where(Process.status == status)
-        if q:
-            stmt = stmt.where(Process.title.ilike(f"%{q.strip()}%"))
-        return list(await self.session.scalars(stmt.limit(limit)))
-
-    async def running_count(self, project_uuid: UUID, template_uuid: UUID | None = None) -> int:
-        stmt = (
-            select(func.count())
-            .select_from(Process)
-            .where(Process.project_uuid == project_uuid, Process.status == ProcessStatus.RUNNING)
-        )
+        if q and q.strip():
+            stmt = stmt.where(Process.title.icontains(q.strip(), autoescape=True))
         if template_uuid:
             stmt = stmt.where(Process.template_uuid == template_uuid)
-        return int(await self.session.scalar(stmt) or 0)
+        if mine:
+            executes = (
+                select(ProcessNode.id)
+                .join(ProjectRole, ProjectRole.role_key == ProcessNode.exec_role)
+                .join(ProjectTemplate, ProjectTemplate.uuid == ProjectRole.binding_uuid)
+                .where(
+                    ProcessNode.process_uuid == Process.uuid,
+                    ProjectTemplate.project_uuid == Process.project_uuid,
+                    ProjectTemplate.template_uuid == Process.template_uuid,
+                    ProjectRole.assignee_type == "user",
+                    ProjectRole.assignee_uuid == uid,
+                )
+                .exists()
+            )
+            stmt = stmt.where(or_(Process.started_by == uid, Process.uuid.in_(waiting), executes))
+        total = await self.session.scalar(select(func.count()).select_from(stmt.subquery()))
+        order: list[Any] = [Process.no.desc()]
+        if waiting:
+            order.insert(0, case((Process.uuid.in_(waiting), 0), else_=1))
+        rows = await self.session.scalars(stmt.order_by(*order).limit(limit).offset(offset))
+        return list(rows), int(total or 0)
+
+    async def running_counts(self, project_uuids: Collection[UUID]) -> dict[UUID, dict[UUID, int]]:
+        """{项目: {模板: 进行中的流程数}}；没有进行中的不在里面。"""
+        out: dict[UUID, dict[UUID, int]] = {u: {} for u in project_uuids}
+        if out:
+            rows = await self.session.execute(
+                select(Process.project_uuid, Process.template_uuid, func.count())
+                .where(
+                    Process.project_uuid.in_(project_uuids),
+                    Process.status == ProcessStatus.RUNNING,
+                )
+                .group_by(Process.project_uuid, Process.template_uuid)
+            )
+            for project, template, n in rows:
+                out[project][template] = int(n)
+        return out
 
     async def submissions(self, n: ProcessNode) -> list[Submission]:
         return list(
@@ -1026,13 +1103,13 @@ class ProcessService:
             stmt = stmt.where(ProcessEvent.type.in_(types))
         return list(await self.session.scalars(stmt.order_by(ProcessEvent.seq).limit(limit)))
 
-    async def open_reviews_for(
-        self, uid: UUID, *, project_uuid: UUID | None = None
-    ) -> list[tuple[Process, ProcessNode, ReviewRound]]:
-        """我在名单里、还没表态的评审（给「等你」）。"""
+    @staticmethod
+    def _waiting_for(uid: UUID, *what: Any) -> Any:
+        """我在名单里、还没表态的评审，连着它的节点、流程。"""
         voted = select(Vote.review_uuid).where(Vote.reviewer == uid)
-        stmt = (
-            select(Process, ProcessNode, ReviewRound)
+        return (
+            select(*what)
+            .select_from(Process)
             .join(ProcessNode, ProcessNode.process_uuid == Process.uuid)
             .join(ReviewRound, ReviewRound.node_uuid == ProcessNode.uuid)
             .where(
@@ -1041,11 +1118,27 @@ class ProcessService:
                 type_coerce(ReviewRound.reviewers, JSONB).contains([str(uid)]),
                 ReviewRound.uuid.not_in(voted),
             )
-            .order_by(ReviewRound.id)
         )
+
+    async def open_reviews_for(
+        self, uid: UUID, *, project_uuid: UUID | None = None
+    ) -> list[tuple[Process, ProcessNode, ReviewRound]]:
+        """等我评审的（给「等你处理」）。不分页：只有还没表态的，处理完就不在了。"""
+        stmt = self._waiting_for(uid, Process, ProcessNode, ReviewRound).order_by(ReviewRound.id)
         if project_uuid:
             stmt = stmt.where(Process.project_uuid == project_uuid)
         return [(p, n, r) for p, n, r in (await self.session.execute(stmt)).all()]
+
+    async def waiting_counts(self, uid: UUID, project_uuids: Collection[UUID]) -> dict[UUID, int]:
+        """{项目: 有几个评审等我}；没有的不在里面。"""
+        if not project_uuids:
+            return {}
+        rows = await self.session.execute(
+            self._waiting_for(uid, Process.project_uuid, func.count())
+            .where(Process.project_uuid.in_(project_uuids))
+            .group_by(Process.project_uuid)
+        )
+        return {project: int(n) for project, n in rows}
 
     async def node_context(self, node_uuid: UUID) -> NodeContext:
         """节点协作投递时要的上下文。数字员工还没锁（第一次开工时团队没有可用的数字员工）就现在补锁。"""

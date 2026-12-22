@@ -28,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from . import notify
 from .accounts import AccountService
-from .auth import use_outbound
 from .db.models import GwAccount, GwApiKey, GwMarketModel
 from .keys import KeyService
 from .kms import ModelSecrets
@@ -43,6 +42,9 @@ from .shared.upstream import AddressGuard, UpstreamClient
 __all__ = ["AccountCheck", "CallRetention", "KeyRefresh", "KmsRewrap"]
 
 logger = logging.getLogger(__name__)
+
+#: 重算有效模型一批多少把 Key
+_REFRESH_BATCH = 500
 
 
 async def _try_job_lock(redis: Any | None, name: str, *, ttl_s: int) -> bool:
@@ -152,6 +154,7 @@ class AccountCheck(Job):
                 )
             )
             market = MarketService(session, secrets=self._secrets, accounts=self._service(session))
+            # 逐个：各个模型各自的上游，各测一次
             for row in rows:
                 try:
                     result = await market.probe(row, self._client)
@@ -188,28 +191,35 @@ class KeyRefresh(Job):
         if not await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
             return
 
-        async def fetch() -> list[tuple[tuple[UUID, UUID | None], UUID]]:
+        async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sm() as session:
-                rows = await session.execute(
-                    select(GwApiKey.uuid, GwApiKey.user_uuid, GwApiKey.tenant_uuid).where(
-                        GwApiKey.key_type == "user"
-                    )
+                tenants = await session.scalars(
+                    select(GwApiKey.tenant_uuid).where(GwApiKey.key_type == "user").distinct()
                 )
-                return [((k, u), t) for k, u, t in rows]
+                return [(t, t) for t in tenants]
 
-        async def handle(item: tuple[UUID, UUID | None]) -> None:
-            key_uuid, user = item
-            # 没有入站请求：按持有人调用户中心（租户由当前上下文写进请求头）
-            use_outbound({"X-Uid": str(user)} if user else None)
-            async with self._sm() as session:
-                keys = KeyService(
-                    session, ModelRegistry(session, self._perms), self._subjects, self._secrets
-                )
-                key = await keys.get(key_uuid)
-                await keys.refresh(key, fresh=True)
-                await session.commit()
-                await notify.flush(session)
-            use_outbound(None)
+        async def handle(_: UUID) -> None:
+            # 一个企业一批批地算：每批的持有人问用户中心一次，单独一个事务
+            after = 0
+            while True:
+                async with self._sm() as session:
+                    keys = (
+                        await session.scalars(
+                            select(GwApiKey)
+                            .where(GwApiKey.key_type == "user", GwApiKey.id > after)
+                            .order_by(GwApiKey.id)
+                            .limit(_REFRESH_BATCH)
+                        )
+                    ).all()
+                    if not keys:
+                        return
+                    after = keys[-1].id
+                    service = KeyService(
+                        session, ModelRegistry(session, self._perms), self._subjects, self._secrets
+                    )
+                    await service.refresh(keys, fresh=True)
+                    await session.commit()
+                    await notify.flush(session)
 
         await TenantSweep.each(fetch, handle)
 
@@ -292,10 +302,10 @@ class KmsRewrap(Job):
                     )
                 }
 
-                async def save_account(uuid: UUID, ciphertext: str) -> None:
+                def save_account(uuid: UUID, ciphertext: str) -> None:
                     accounts[uuid].secret_kms = ciphertext
 
-                async def save_key(uuid: UUID, ciphertext: str) -> None:
+                def save_key(uuid: UUID, ciphertext: str) -> None:
                     keys[uuid].secret_kms = ciphertext
 
                 rows = [(u, a.secret_kms or "") for u, a in accounts.items()]

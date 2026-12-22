@@ -35,7 +35,11 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import atlas_appconfig
+import atlas_opsapi
 from atlas_kmsclient import KmsClient
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import select
 
@@ -50,7 +54,13 @@ from .kms import CLIENT_KEY, UPSTREAM_KEY, kms_client, seal
 from .settings import get_settings
 from .upstream.gateway import UpstreamGateway
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
+)
+
+#: 停机时最多等手上的工具调用多久（部署清单的 terminationGracePeriodSeconds 要比它长）
+CALL_GRACE_S = 120
 
 
 def _port() -> int:
@@ -61,39 +71,20 @@ def _port() -> int:
 
 
 def serve() -> None:
-    import uvicorn
-
     from .api.app import create_app
 
-    uvicorn.run(create_app(), host=os.environ.get("ATLAS_MCPGW_HOST", "0.0.0.0"), port=_port())
+    SCHEMA.require_current(get_settings().database_url)
+    run_server(
+        create_app(),
+        host=os.environ.get("ATLAS_MCPGW_HOST", "0.0.0.0"),
+        port=_port(),
+        graceful_s=CALL_GRACE_S,
+    )
 
 
 def migrate(revision: str = "head") -> None:
-    """本服务的表，再跑运营接口库的迁移（它已经没有自己的表，0002 删掉存量库里的两张旧表）。"""
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-    asyncio.run(_upgrade_opsapi())
-
-
-async def _upgrade_opsapi() -> None:
-    """嵌入的公共库的表：运营接口库（只剩版本表）、应用配置（系统参数）；各自的版本表。"""
-    from atlas_appconfig import upgrade as upgrade_appconfig
-    from atlas_opsapi import upgrade
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(upgrade)
-            await conn.run_sync(upgrade_appconfig)
-    finally:
-        await engine.dispose()
+    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
+    SCHEMA.migrate(get_settings().database_url, revision)
 
 
 async def _with_catalog(
@@ -168,9 +159,11 @@ def _service_command(args: argparse.Namespace) -> int:
     if args.action == "list":
 
         async def _list(catalog: ServiceCatalog, _: UserCenterGateway) -> None:
-            for row in await catalog.list():
+            rows = await catalog.list()
+            tools = await catalog.tools_of(rows)
+            for row in rows:
                 _print_service(row)
-                for tool in await catalog.tools(row):
+                for tool in tools[row.uuid]:
                     print(f"    {tool.name:<32} {tool.effect:<12} {tool.status}")
 
         asyncio.run(_with_catalog(_list, platform=platform))
@@ -248,6 +241,7 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
             )
         )
     ok = failed = 0
+    # 逐个：一次性的搬迁命令，一个服务一个事务，中断了重跑接着搬
     for uuid in platform:
         try:
             await move_service(McpPlatformService, uuid)

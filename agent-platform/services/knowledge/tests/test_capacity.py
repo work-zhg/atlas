@@ -75,6 +75,11 @@ async def test_upload_is_refused_when_the_tenant_quota_is_full(client: Any) -> N
 
     usage = (await _ops(client, "GET", f"/ops/v1/usage/{TEST_TENANT}")).json()
     assert usage["usage"] == {"storage_bytes": 60}
+    listed = (await _ops(client, "GET", "/ops/v1/quotas")).json()
+    assert listed["total"] == 1
+    assert [(t["tenant_uuid"], t["usage"]) for t in listed["tenants"]] == [
+        (TEST_TENANT, {"storage_bytes": 60})
+    ]
     total = (await _ops(client, "GET", "/ops/v1/capacity")).json()
     assert total["usage"]["storage_bytes"] == 560
     # 回到默认份额（默认 0 = 不限）：又能传了

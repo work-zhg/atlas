@@ -6,11 +6,11 @@
     登记、查状态    RunApprovalGate.check（原生运行时的审批、提问中间件；CLI 的权限转发经它）
                     第一次查时登记，立刻返回，不阻塞 —— 等待交给数据库，可以等到第二天
     做决定          ApprovalService.decide：校验执行模式和答案，条件更新只成功一次，
-                    然后通知 DecisionListener（Run 执行器）续跑、发决定信号（DecisionChannel）
+                    然后通知 DecisionListener（Run 执行器）续跑、发「审批有结果」的通知
                     接管（kind = takeover）只能经 decide_takeover：交还要先存登录态再唤醒，
                     由浏览器组件的 TakeoverDesk 来做
-    在线等待        OnlineApprovals.wait：CLI 的权限请求在线等决定 —— 等决定信号，回库兜底
-    续跑前核对      ApprovalService.status / result（Run 执行器）
+    在线等待        OnlineApprovals.wait：CLI 的权限请求在线等决定 —— 等通知，定时回库兜底
+    续跑前核对      ApprovalService.results（Run 执行器）
     作废            ApprovalService.expire_run：run 进入终态时，还挂着的一律 expired
 
 它不判断该不该问（原生运行时按审批模式和工具类别、CLI 按自己的权限模式），不发
@@ -20,20 +20,21 @@ approval.required 事件（运行时发），也不续跑（Run 执行器）。
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
 from atlas_engine.contracts import ApprovalState, Decision
 from atlas_engine.runtime import resolve_answers
+from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import Approval
 from ..errors import Conflict, InvalidAnswers, InvalidApprovalMode, NotFound
+from ..notices import APPROVAL_DECIDED
 from ..repositories.approval import ApprovalRepository
 from ..telemetry import semconv as _sc
 from ..telemetry import tracer as _tracer
-from .channel import DecisionChannel
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +57,12 @@ class ApprovalService:
         session: AsyncSession,
         *,
         listener: DecisionListener | None = None,
-        channel: DecisionChannel | None = None,
+        notices: Notices | None = None,
     ) -> None:
         self._session = session
         self._repo = ApprovalRepository(session)
         self._listener = listener
-        self._channel = channel
+        self._notices = notices
 
     async def get(self, approval_id: UUID) -> Approval | None:
         return await self._repo.get(approval_id)
@@ -135,45 +136,41 @@ class ApprovalService:
         approval_id = approval.approval_uuid
         if not await self._repo.decide(approval_id, decision=decision, user_id=by, outcome=outcome):
             raise Conflict("该确认已被处理过或已超时", approval_id=str(approval_id))
+        # CLI 的权限请求在线等这件事（可能在别的副本上）：提交后叫醒它
+        if self._notices is not None:
+            self._notices.after_commit(self._session, APPROVAL_DECIDED, approval_id)
         await self._session.commit()
         # ★ 原生智能体的审批是挂起：run 落成 suspended 之后没有进程在等这个决定。
         #   不在这里通知的话要等定时补扫（默认 60s），用户点完「允许」得干等一分钟。
         #   通知是幂等的：放回队列有 CAS，与补扫撞上只有一个能赢。
         if self._listener is not None:
             await self._listener.decided(approval.run_uuid, approval_id)
-        # CLI 的权限请求在线等这件事：叫醒它（可能在别的实例上）
-        if self._channel is not None:
-            await self._channel.publish(approval_id)
         return approval
 
-    async def status(self, token: str) -> str:
-        """续跑前核对：事项的状态；行丢了（或 token 非法）按 "failed"。
-
-        ★ 记录丢了算「已结清」，不是「继续等」：等一个不存在的审批 = run 永久挂起。
-        """
-        try:
-            row = await self._repo.get(UUID(token))
-        except ValueError:
-            logger.warning("waiting_on 里的 approval token 非法：%r", token)
-            return "failed"
-        return "failed" if row is None else row.status
-
-    async def result(self, token: str) -> dict[str, Any]:
-        """续跑交给图的审批结果（contracts/permission.py::ApprovalOutcome）。
+    async def results(self, tokens: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """token → 审批结果（contracts/permission.py::ApprovalOutcome），一次查完。续跑前核对
+        （全部有结果了没有）和续跑时交给图都用它。
 
         status 之外，计划审批带回用户选的执行模式，拒绝带回原因，提问带回答案。
-        行丢了（或 token 非法）按 "failed"（门禁故障）。
+        ★ 行丢了（或 token 非法）按 "failed"（门禁故障），算「已结清」，不是「继续等」：等一个
+          不存在的审批 = run 永久挂起。
         """
-        try:
-            row = await self._repo.get(UUID(token))
-        except ValueError:
-            logger.warning("waiting_on 里的 approval token 非法：%r", token)
-            return {"status": "failed"}
-        if row is None:
-            return {"status": "failed"}
-        extra = row.outcome if isinstance(row.outcome, dict) else {}
-        picked = {k: extra[k] for k in ("mode", "feedback", "answers", "login") if extra.get(k)}
-        return {"status": row.status, **picked}
+        ids: dict[str, UUID] = {}
+        out: dict[str, dict[str, Any]] = {}
+        for token in tokens:
+            out[token] = {"status": "failed"}
+            try:
+                ids[token] = UUID(token)
+            except ValueError:
+                logger.warning("waiting_on 里的 approval token 非法：%r", token)
+        rows = await self._repo.get_many(ids.values())
+        for token, approval_id in ids.items():
+            if (row := rows.get(approval_id)) is None:
+                continue
+            extra = row.outcome if isinstance(row.outcome, dict) else {}
+            picked = {k: extra[k] for k in ("mode", "feedback", "answers", "login") if extra.get(k)}
+            out[token] = {"status": row.status, **picked}
+        return out
 
     async def expire_run(self, run_id: UUID) -> int:
         """run 进入终态：还挂着的事项一律 expired，弹窗随之消失。不提交，跟着调用方的事务。"""
@@ -269,17 +266,17 @@ class OnlineApprovals:
     一个 run 一个。
 
     CLI 的权限请求进和原生同一张表（登记走 RunApprovalGate），但不能挂起：CLI 进程和 bridge
-    都在等。所以多一个 wait —— 等决定信号，到点回库看一眼（信号丢了也能返回）。
+    都在等。所以多一个 wait —— 收到通知马上回库看，平时定时看一眼（通知丢了也能返回）。
     """
 
     def __init__(
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
-        channel: DecisionChannel,
+        notices: Notices,
         run_id: UUID,
     ) -> None:
         self._sessionmaker = sessionmaker
-        self._channel = channel
+        self._notices = notices
         self._gate = RunApprovalGate(sessionmaker, run_id)
 
     async def check(
@@ -307,19 +304,18 @@ class OnlineApprovals:
     async def outcome(self, approval_id: str) -> dict[str, Any]:
         """有结果之后：状态和附带的（人写的说明、登录态存没存下来）。"""
         async with self._sessionmaker() as session:
-            return await ApprovalService(session).result(approval_id)
+            return (await ApprovalService(session).results([approval_id]))[approval_id]
 
-    async def wait(self, approval_id: str, timeout: float) -> str:
-        """等这件事有结果，最多 timeout 秒。返回当时的状态（还没结果就是 pending）。
+    async def wait(self, approval_id: str) -> str:
+        """一直等到这件事有结果，返回状态。审批只由人决定，这里不设时限。"""
 
-        ★ 先订阅、再回库看状态：看完之后才做的决定，信号一定收得到。
-        """
-        async with self._channel.listen(approval_id) as signal:
+        async def settled() -> str | None:
             state = await self._status(approval_id)
-            if state != "pending":
-                return state
-            await signal.wait(timeout)
-        return await self._status(approval_id)
+            return None if state == "pending" else state
+
+        state = await self._notices.wait_for(APPROVAL_DECIDED, approval_id, settled)
+        assert state is not None  # 没给时限，只会带着结果返回
+        return state
 
     async def expire(self, approval_id: str) -> None:
         """撤回：bridge 已经给了 CLI 结果，这件事作废，前端的弹窗随之消失。"""
@@ -328,8 +324,7 @@ class OnlineApprovals:
             await session.commit()
 
     async def _status(self, approval_id: str) -> str:
-        async with self._sessionmaker() as session:
-            return await ApprovalService(session).status(approval_id)
+        return str((await self.outcome(approval_id))["status"])
 
 
 def _tool_call_id_of(args: dict[str, Any]) -> str | None:

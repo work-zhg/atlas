@@ -7,7 +7,9 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from atlas_skill.api.app import create_app
+from atlas_skill.db.session import get_engine
 from skill_testkit import TEST_TENANT, make_zip, skill_files
+from sqlalchemy import event
 
 
 @pytest.fixture
@@ -59,6 +61,37 @@ async def test_upload_publish_and_runtime_view(client: httpx.AsyncClient) -> Non
 
     text = await client.get("/api/v1/skills/demo/versions/1/files/SKILL.md")
     assert text.status_code == 200 and text.text.startswith("---")
+
+
+async def test_versions_batch(client: httpx.AsyncClient) -> None:
+    """按 (slug, 版本) 一次取多个：查库次数不随个数增长；没有的、待审查的不在结果里。"""
+    for name in ("demo", "one", "two", "three"):
+        await _release(client, skill_files(name=name))
+    await _upload(client, skill_files(name="draft"))
+
+    async def cost(slugs: list[str]) -> tuple[int, list[str]]:
+        seen: list[str] = []
+
+        def count(_c: object, _cur: object, statement: str, *_: object) -> None:
+            seen.append(statement)
+
+        engine = get_engine().sync_engine
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            refs = [{"slug": s, "version": 1} for s in slugs]
+            resp = await client.post("/internal/skills/versions/batch", json={"refs": refs})
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert resp.status_code == 200, resp.text
+        return len(seen), [r["slug"] for r in resp.json()]
+
+    few, one = await cost(["demo"])
+    many, rest = await cost(["demo", "one", "two", "three", "draft", "nope"])
+    assert one == ["demo"] and rest == ["demo", "one", "three", "two"]
+    assert many == few
+    single = (await client.get("/internal/skills/one/versions/1")).json()
+    refs = {"refs": [{"slug": "one", "version": 1}]}
+    assert (await client.post("/internal/skills/versions/batch", json=refs)).json() == [single]
 
 
 async def test_blocked_upload_returns_hits(client: httpx.AsyncClient) -> None:

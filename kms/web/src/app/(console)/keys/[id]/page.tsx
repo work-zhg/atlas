@@ -5,10 +5,11 @@
  * 改动都走弹窗：不可恢复的（停用整把密钥、计划销毁）要输入编码确认，并写清后果。
  * 级别不够的按钮照样显示但置灰（悬停写要什么级别）；接口会再判一次。
  */
+import { PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Dropdown, Input, Modal, Segmented, Tabs, Tag } from "antd";
+import { Alert, App, Button, Input, Modal, Segmented, Tabs, Tag } from "antd";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { AuditLocked, AuditTable } from "@/components/AuditTable";
@@ -20,7 +21,7 @@ import { UsageTab } from "@/components/key/UsageTab";
 import { VersionsTab, type VersionAction } from "@/components/key/VersionsTab";
 import { api } from "@/lib/api";
 import { date, daysSince, fmtN } from "@/lib/format";
-import { atLeast, guard, levelOf, useMe } from "@/lib/session";
+import { guard, levelOf, useMe } from "@/lib/session";
 import type { AuditPage, KeyDetail, KeyList, VersionRow } from "@/lib/types";
 
 type Dialog =
@@ -43,7 +44,6 @@ export default function KeyDetailPage() {
 function KeyDetailView() {
   const { id } = useParams<{ id: string }>();
   const search = useSearchParams();
-  const router = useRouter();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const { data: me } = useMe();
@@ -107,60 +107,49 @@ function KeyDetailView() {
     setDialog(d);
   };
   const gWrite = guard(level, "WRITE");
+  const gOwner = guard(level, "OWNER");
   const live = k.versions.filter((v) => v.state !== "destroyed").length;
 
   return (
     <>
-      <div className="kms-page-head" style={{ marginBottom: 6 }}>
-        <Button type="text" aria-label="返回" icon={<Icon name="left" />} onClick={() => router.push("/keys")} />
-        <Sq icon="key" size={40} />
-        <div className="kms-grow">
-          <div className="kms-row" style={{ flexWrap: "wrap" }}>
-            <h1 className="kms-mono" style={{ fontSize: 19 }}>
-              {k.code}
-            </h1>
-            {k.status === "enabled" ? <Tag color="success">启用</Tag> : <Tag color="error">已停用</Tag>}
-          </div>
-          <div className="kms-sm kms-muted" style={{ marginTop: 2 }}>
-            {k.purpose || "（没写用途说明）"} · {k.created_by ? `${k.created_by} ` : ""}建于 {date(k.created_at)}
-          </div>
-        </div>
-        <TipButton title={gWrite.disabled ? gWrite.title : undefined}>
-          <Button icon={<Icon name="refresh" size={14} />} disabled={gWrite.disabled} onClick={() => open({ kind: "rotate" })}>
-            立即轮换
-          </Button>
-        </TipButton>
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [
-              { key: "edit", icon: <Icon name="pencil" size={14} />, label: "改用途说明", disabled: !atLeast(level, "WRITE") },
-              { type: "divider" },
-              k.status === "enabled"
-                ? {
-                    key: "disable",
-                    icon: <Icon name="ban" size={14} />,
-                    label: atLeast(level, "OWNER") ? "停用整把密钥" : "停用整把密钥（要 Owner）",
-                    danger: true,
-                    disabled: !atLeast(level, "OWNER"),
-                  }
-                : {
-                    key: "enable",
-                    icon: <Icon name="power" size={14} />,
-                    label: atLeast(level, "OWNER") ? "恢复这把密钥" : "恢复这把密钥（要 Owner）",
-                    disabled: !atLeast(level, "OWNER"),
-                  },
-            ],
-            onClick: ({ key }) => {
-              if (key === "edit") open({ kind: "edit" });
-              if (key === "disable") open({ kind: "disableKey" });
-              if (key === "enable") enableKey.mutate();
-            },
-          }}
-        >
-          <Button aria-label="更多" icon={<Icon name="more" />} />
-        </Dropdown>
-      </div>
+      <PageHead
+        back="/keys"
+        icon={<Sq icon="key" size={40} />}
+        title={<span className="kms-mono">{k.code}</span>}
+        tags={k.status === "enabled" ? <Tag color="success">启用</Tag> : <Tag color="error">已停用</Tag>}
+        sub={`${k.purpose || "（没写用途说明）"} · ${k.created_by ? `${k.created_by} ` : ""}建于 ${date(k.created_at)}`}
+        extra={
+          <>
+            <TipButton title={gWrite.disabled ? gWrite.title : undefined}>
+              <Button icon={<Icon name="refresh" size={14} />} disabled={gWrite.disabled} onClick={() => open({ kind: "rotate" })}>
+                立即轮换
+              </Button>
+            </TipButton>
+            <RowActions
+              items={[
+                { key: "edit", icon: <Icon name="pencil" size={14} />, label: "改用途说明", disabled: gWrite.disabled, hint: gWrite.title, onClick: () => open({ kind: "edit" }) },
+                k.status !== "enabled" && {
+                  key: "enable",
+                  icon: <Icon name="power" size={14} />,
+                  label: "恢复这把密钥",
+                  disabled: gOwner.disabled,
+                  hint: gOwner.title,
+                  onClick: () => enableKey.mutate(),
+                },
+                k.status === "enabled" && {
+                  key: "disable",
+                  icon: <Icon name="ban" size={14} />,
+                  label: "停用整把密钥",
+                  danger: true,
+                  disabled: gOwner.disabled,
+                  hint: gOwner.title,
+                  onClick: () => open({ kind: "disableKey" }),
+                },
+              ]}
+            />
+          </>
+        }
+      />
       {k.status !== "enabled" && (
         <Alert
           type="error"
@@ -229,23 +218,24 @@ function KeyDetailView() {
 
 /** 这把密钥的审计：没有 kms:audit 的人看到锁定说明，不是空表 */
 function KeyAudit({ k, canAudit }: { k: KeyDetail; canAudit: boolean }) {
-  const [page, setPage] = useState(1);
+  const { page, pagination } = usePaging(k.id);
   const q = useQuery({
     queryKey: ["key-audit", k.id, page],
-    queryFn: () => api.get<AuditPage>("/audit", { key_id: k.id, page, size: 20 }),
+    queryFn: () => api.get<AuditPage>("/audit", { key_id: k.id, page, size: PAGE_SIZE }),
     enabled: canAudit,
   });
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get<KeyList>("/keys"), enabled: canAudit });
   if (!canAudit) return <AuditLocked />;
   return (
     <>
-      <ErrorBox error={q.error} />
       <AuditTable
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rows={q.data?.items ?? []}
         loading={q.isLoading}
         compact
         listedCallers={new Set(keys.data?.callers ?? [])}
-        pagination={{ current: page, pageSize: 20, total: q.data?.total ?? 0, onChange: setPage }}
+        pagination={pagination(q.data?.total)}
       />
       <div className="kms-xs kms-muted" style={{ marginTop: 8 }}>
         只显示这把密钥最近 7 天的；<Link href={`/audit?key=${encodeURIComponent(k.code)}`}>到审计页按更多条件筛 →</Link>

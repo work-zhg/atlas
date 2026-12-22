@@ -12,6 +12,7 @@
  *
  * ★ 授权只给人和部门（可含下级）：智能体用客户端 Key，由管理员直接分配模型，不看授权。
  */
+import { DataTable } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -25,7 +26,6 @@ import {
   Radio,
   Select,
   Space,
-  Table,
   Tag,
   TreeSelect,
 } from "antd";
@@ -247,11 +247,11 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
           {(fields, { add, remove }, { errors }) => (
             <>
               {fields.map((field) => (
-                <Space key={field.key} align="start" style={{ display: "flex", marginBottom: 4 }}>
+                <div key={field.key} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 4 }}>
                   <Form.Item
                     name={[field.name, "account_id"]}
                     rules={[{ required: true, message: "选账号" }]}
-                    style={{ width: 220, marginBottom: 8 }}
+                    style={{ flex: "1 1 0", minWidth: 0, marginBottom: 8 }}
                   >
                     <Select
                       placeholder="账号"
@@ -262,7 +262,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                       }))}
                     />
                   </Form.Item>
-                  <Form.Item name={[field.name, "upstream_model"]} style={{ width: 200, marginBottom: 8 }}>
+                  <Form.Item name={[field.name, "upstream_model"]} style={{ flex: "1 1 0", minWidth: 0, marginBottom: 8 }}>
                     <Input placeholder="上游模型（空 = 同模型名）" />
                   </Form.Item>
                   <Form.Item name={[field.name, "priority"]} style={{ width: 90, marginBottom: 8 }}>
@@ -281,7 +281,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                     />
                   </Form.Item>
                   <Button type="text" danger disabled={fields.length <= 1} icon={<Icon name="x" size={14} />} onClick={() => remove(field.name)} />
-                </Space>
+                </div>
               ))}
               <Button size="small" icon={<Icon name="plus" size={14} />} onClick={() => add({ priority: 2, weight: 1 })}>
                 加一条线路
@@ -396,12 +396,11 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
         style={{ marginBottom: 12 }}
         message="授权给人或部门后，他们才能在自己的 Key 里选这个模型；收回后随之失效。"
       />
-      <Table
-        size="small"
+      <DataTable
+        inset
         rowKey="id"
         dataSource={grants}
-        pagination={false}
-        locale={{ emptyText: "还没有授权：除管理员外没人能用这个模型" }}
+        empty="还没有授权：除管理员外没人能用这个模型"
         columns={[
           { title: "授权对象", render: (_, g) => grantLabel(g) },
           { title: "类型", width: 80, render: (_, g) => (g.subject_type === "dept" ? "部门" : "用户") },

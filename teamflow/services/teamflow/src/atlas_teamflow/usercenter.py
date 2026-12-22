@@ -4,11 +4,13 @@
 
 ★ 内网免令牌：应用身份 = 请求头 X-Caller-App: teamflow（决定数据编码属于哪个应用）；X-Uid、
   X-Tenant-Id 透传本次调用的身份（决定租户），见 outbound.py。
+★ 要几个就一次问几个（用户中心的批量接口，一次最多 500 个）：不要在循环里逐个调。
 ★ 测试里用内存实现替换（tests/fakes.py），方法签名一致。
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -24,7 +26,15 @@ TEAM_CODE = "Team"
 #: 流程市场的数据编码：只看编码级授权（系统租户里有读写的人能维护市场）
 MARKET_CODE = "FlowMarket"
 
+#: 用户中心批量接口一次最多收多少个 id（usercenter api/open.py 的 BATCH_MAX）
+BATCH_MAX = 500
+
 _PASS_THROUGH = {401: Unauthorized, 403: Forbidden, 404: NotFound, 409: TFError, 422: Invalid}
+
+
+def _batches[T](items: Sequence[T]) -> Iterator[Sequence[T]]:
+    for i in range(0, len(items), BATCH_MAX):
+        yield items[i : i + BATCH_MAX]
 
 
 class UserCenter:
@@ -63,8 +73,13 @@ class UserCenter:
         """{user: {id, name, status, tenant_id…}, can_access, roles, permissions, menus}"""
         return dict(await self._call("GET", f"/open/v1/users/{uid}/authz"))
 
-    async def user(self, uid: UUID) -> dict[str, Any]:
-        return dict(await self._call("GET", f"/open/v1/users/{uid}"))
+    async def users_by_id(self, uids: Sequence[UUID]) -> list[dict[str, Any]]:
+        """一批人的资料：[{id, name, account, status, …}]；查不到的不在结果里。"""
+        out: list[dict[str, Any]] = []
+        for part in _batches(uids):
+            body = {"ids": [str(u) for u in part]}
+            out.extend(await self._call("POST", "/open/v1/users/batch", json=body))
+        return out
 
     async def search_users(self, q: str | None, *, size: int = 20) -> list[dict[str, Any]]:
         r = await self._call("GET", "/open/v1/users", params={"q": q or "", "size": size})
@@ -85,27 +100,23 @@ class UserCenter:
         )
         return str(r["permission"])
 
-    async def type_level(self, code: str, uid: UUID) -> str:
-        """对某编码下全部数据的级别（编码级授权）。"""
+    async def type_levels(self, codes: Sequence[str], uid: UUID) -> dict[str, str]:
+        """对几个编码下全部数据的级别（编码级授权）：{编码: 级别}，没登记的编码是 NONE。"""
         r = await self._call(
-            "GET", "/open/v1/data-permissions/type", params={"data_code": code, "user_id": str(uid)}
+            "POST",
+            "/open/v1/data-permissions/type/batch",
+            json={"data_codes": list(codes), "user_id": str(uid)},
         )
-        return str(r["permission"])
+        return {c: str(r["levels"].get(c, "NONE")) for c in codes}
 
     async def accessible(self, code: str, uid: UUID, min_level: str = "READ") -> dict[str, str]:
-        """有单条授权的数据 → {data_id: 级别}（不含编码级授权）。"""
+        """有单条授权的全部数据 → {data_id: 级别}（不含编码级授权）。"""
         r = await self._call(
-            "GET",
-            "/open/v1/data-permissions/accessible",
-            params={
-                "data_code": code,
-                "user_id": str(uid),
-                "min": min_level,
-                "scope": "data",
-                "size": 500,
-            },
+            "POST",
+            "/open/v1/data-permissions/accessible/batch",
+            json={"data_codes": [code], "user_ids": [str(uid)], "min": min_level},
         )
-        return {i["data_id"]: i["permission"] for i in r["items"]}
+        return dict(r["users"].get(str(uid), {}).get(code, {}).get("items") or {})
 
     async def write_grants(
         self,

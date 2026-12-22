@@ -11,7 +11,7 @@
 #   运营中心启动后把自己的应用目录同步进用户中心、给系统租户开通（定时补；想马上做：python -m atlas_opscenter
 #   sync-catalog），系统租户的管理员再在用户中心里给人授运营模块（数据编码的「全部」级别）。
 # ★ ClusterIP：经 API 网关的 /opscenter/（auth 路由，网关验访问 JWT、写 X-Uid、X-Tenant-Id）。
-# ★ 只能 1 个副本：推进租户操作、到期检查是实例任务。
+# ★ 可以多副本：推进租户操作按行抢租约（同一个操作同时只有一个副本在推），清理计数、同步应用目录重复做无害。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,7 +58,7 @@ spec:
             - name: ATLAS_OPS_SYSTEM_KEYS
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: system_keys}}
           readinessProbe:
-            httpGet: {path: /health, port: 8100}
+            httpGet: {path: /readyz, port: 8100}
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 128Mi}

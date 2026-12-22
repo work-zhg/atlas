@@ -21,12 +21,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from atlas_kmsclient import KmsClient, RewrapJob
+from atlas_kmsclient import KmsClient, KmsError, RewrapJob
 from atlas_tenancy import TenantSweep
+from pydantic import SecretStr
 from sqlalchemy import select
 
 from .config import get_settings
@@ -112,10 +114,10 @@ async def rewrap_sandbox_tokens(
         async with sessionmaker() as session:
             rows = {r.sandbox_uuid: r for r in await session.scalars(select(SandboxInstance))}
 
-            async def save_access(uuid: UUID, ciphertext: str) -> None:
+            def save_access(uuid: UUID, ciphertext: str) -> None:
                 rows[uuid].access_token_kms = ciphertext
 
-            async def save_service(uuid: UUID, ciphertext: str) -> None:
+            def save_service(uuid: UUID, ciphertext: str) -> None:
                 rows[uuid].service_token_kms = ciphertext
 
             changed += await job.run(
@@ -150,12 +152,9 @@ async def rewrap_credentials(kms: KmsClient, sessionmaker: async_sessionmaker[As
                     select(Credential).where(Credential.sealed.is_not(None))
                 )
             }
-            for row in rows.values():
-                if row.sealed and _code_of(row.sealed) == _LEGACY_SSH_KEY:
-                    row.sealed = await kms.encrypt(CREDENTIAL_KEY, await kms.decrypt(row.sealed))
-                    changed += 1
+            changed += await _off_legacy_key(kms, list(rows.values()))
 
-            async def save(uuid: UUID, ciphertext: str) -> None:
+            def save(uuid: UUID, ciphertext: str) -> None:
                 rows[uuid].sealed = ciphertext
 
             changed += await job.run([(u, r.sealed or "") for u, r in rows.items()], save)
@@ -163,6 +162,21 @@ async def rewrap_credentials(kms: KmsClient, sessionmaker: async_sessionmaker[As
 
     await TenantSweep.each(fetch, handle)
     return changed
+
+
+async def _off_legacy_key(kms: KmsClient, rows: Sequence[Credential]) -> int:
+    """旧密钥 atlas.ssh-key 的密文改用 atlas.credential 加密。解不开的抛：换新整个重来。"""
+    legacy = [r for r in rows if r.sealed and _code_of(r.sealed) == _LEGACY_SSH_KEY]
+    opened = await kms.decrypt_many([r.sealed for r in legacy if r.sealed])
+    plain: list[SecretStr] = []
+    for row in legacy:
+        secret = opened[row.sealed or ""]
+        if isinstance(secret, KmsError):
+            raise secret
+        plain.append(secret)
+    for row, sealed in zip(legacy, await kms.encrypt_many(CREDENTIAL_KEY, plain), strict=True):
+        row.sealed = sealed
+    return len(legacy)
 
 
 def _code_of(ciphertext: str) -> str:

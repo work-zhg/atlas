@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -69,6 +70,24 @@ class WorkspaceRefsOut(BaseModel):
     threads: list[WorkspaceRefThread]
 
 
+class WorkspacePathsIn(BaseModel):
+    """一批文件、文件夹。更多的由调用方分批。"""
+
+    paths: list[Annotated[str, Field(min_length=1, max_length=1024)]] = Field(
+        min_length=1, max_length=500
+    )
+
+
+class WorkspaceDirsIn(BaseModel):
+    """一批目录，空串是根。更多的由调用方分批。"""
+
+    dirs: list[Annotated[str, Field(max_length=1024)]] = Field(min_length=1, max_length=500)
+
+
+class WorkspaceFilePathsOut(BaseModel):
+    paths: list[str]
+
+
 class WorkspaceFolderIn(BaseModel):
     path: str = Field(min_length=1, max_length=1024)
 
@@ -100,6 +119,12 @@ class AppWorkspaceOut(BaseModel):
     #: active | released
     status: str
     created_at: str
+
+
+class AppWorkspaceReleaseIn(BaseModel):
+    """一次释放几个：要逐个删目录，多的由调用方分批。"""
+
+    space_uuids: list[UUID] = Field(max_length=50)
 
 
 class AppWorkspaceStatIn(BaseModel):

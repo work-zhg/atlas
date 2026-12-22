@@ -5,12 +5,29 @@
  * 产品自带的应用：目录随版本发布，这里只能查看（可以加内置角色）。企业自定义的角色不在这里，也看不到。
  * 企业管理员角色：内置角色里登记一个，给企业开通这个应用时授给企业的首个管理员（运营开通、自助注册一样）。
  */
+import { DataTable, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Switch,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
 import { useParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { AppIcon, DetailHead, ErrorBox, OBSERVER_TIP, OneTimeSecret, SquareIcon, colorOf, errorText } from "@/components/common";
+import { AppIcon, ErrorBox, OBSERVER_TIP, OWNER_TIP, OneTimeSecret, SquareIcon, colorOf, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { UC, sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -64,7 +81,7 @@ export default function AppPage() {
 
   return (
     <>
-      <DetailHead
+      <PageHead
         back="/apps"
         icon={<AppIcon app={app} size={40} />}
         title={app.name}
@@ -87,34 +104,41 @@ export default function AppPage() {
                   编辑
                 </Button>
               </Tooltip>
-              <Dropdown
-                trigger={["click"]}
-                placement="bottomRight"
-                menu={{
-                  items: [
-                    { key: "rotate", icon: <Icon name="refresh" size={14} />, label: owner ? "轮换 App Secret" : "轮换 App Secret（要 Owner）", disabled: !editable || !owner },
-                    app.status === "active"
-                      ? { key: "disable", icon: <Icon name="ban" size={14} />, label: "停用", danger: true, disabled: !editable }
-                      : { key: "enable", icon: <Icon name="power" size={14} />, label: "启用", disabled: !editable },
-                  ],
-                  onClick: ({ key }) => {
-                    if (key === "rotate")
-                      modal.confirm({ title: "轮换 App Secret", content: "旧的 App Secret 立即失效，用它的外部应用要马上换上新的。", okText: "轮换", onOk: rotate });
-                    if (key === "disable")
+              <RowActions
+                items={[
+                  {
+                    key: "rotate",
+                    icon: <Icon name="refresh" size={14} />,
+                    label: "轮换 App Secret",
+                    disabled: !editable || !owner,
+                    hint: owner ? undefined : OWNER_TIP,
+                    onClick: () =>
+                      modal.confirm({ title: "轮换 App Secret", content: "旧的 App Secret 立即失效，用它的外部应用要马上换上新的。", okText: "轮换", onOk: rotate }),
+                  },
+                  app.status !== "active" && {
+                    key: "enable",
+                    icon: <Icon name="power" size={14} />,
+                    label: "启用",
+                    disabled: !editable,
+                    onClick: () => void act(() => uc.post(`/apps/${app.id}/enable`), "已启用", keys),
+                  },
+                  app.status === "active" && {
+                    key: "disable",
+                    icon: <Icon name="ban" size={14} />,
+                    label: "停用",
+                    danger: true,
+                    disabled: !editable,
+                    onClick: () =>
                       modal.confirm({
                         title: `停用 ${app.name}`,
                         content: "停用后所有企业都用不了这个应用，它调用户中心也会被拒。企业里的授权都留着，启用后恢复。",
                         okText: "停用",
                         okButtonProps: { danger: true },
                         onOk: () => act(() => uc.post(`/apps/${app.id}/disable`), "已停用", keys),
-                      });
-                    if (key === "enable") void act(() => uc.post(`/apps/${app.id}/enable`), "已启用", keys);
+                      }),
                   },
-                }}
-              >
-                <Button aria-label="更多" icon={<Icon name="more" />} />
-              </Dropdown>
-            </>
+                ]}
+              />            </>
           )
         }
       />
@@ -249,10 +273,10 @@ function FormModal({
 
 function Toolbar({ hint, children }: { hint: ReactNode; children?: ReactNode }) {
   return (
-    <div className="ops-toolbar">
+    <ListToolbar>
       <span className="ops-sub ops-grow">{hint}</span>
       {children}
-    </div>
+    </ListToolbar>
   );
 }
 
@@ -295,19 +319,19 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
   return (
     <>
       <Toolbar hint="操作码：应用代码里按它判断能不能做某件事；角色勾的就是它">
-        <Input allowClear prefix={<Icon name="search" size={14} />} placeholder="搜索编码或名称" style={{ width: 240 }} value={kw} onChange={(e) => setKw(e.target.value)} />
+        <SearchInput placeholder="搜索编码或名称" value={kw} onChange={setKw} />
         <Tooltip title={editable ? undefined : readonlyTip(builtin)}>
           <Button icon={<Icon name="plus" />} disabled={!editable} onClick={() => setEdit("new")}>
             新增操作码
           </Button>
         </Tooltip>
       </Toolbar>
-      <ErrorBox error={q.error} />
-      <Table
+      <DataTable
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
         dataSource={rows}
-        pagination={false}
         columns={[
           { title: "模块", dataIndex: "module", onCell: (o) => ({ rowSpan: o.span }), render: (v: string) => <b>{v}</b> },
           { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
@@ -320,18 +344,16 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
           },
           {
             title: "",
-            width: 120,
+            width: 100,
             align: "right",
             render: (_, op) =>
               editable && (
-                <Space size={0}>
-                  <Button type="link" size="small" onClick={() => setEdit(op)}>
-                    编辑
-                  </Button>
-                  <Button type="link" size="small" danger onClick={() => void remove(op)}>
-                    删除
-                  </Button>
-                </Space>
+                <RowActions
+                  items={[
+                    { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(op) },
+                    { key: "remove", label: "删除", danger: true, onClick: () => void remove(op) },
+                  ]}
+                />
               ),
           },
         ]}
@@ -409,50 +431,47 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
           </Button>
         </Tooltip>
       </Toolbar>
-      <ErrorBox error={q.error} />
-      {tree.length > 0 && (
-        <Table<MenuRow>
-          rowKey="id"
-          loading={q.isLoading}
-          dataSource={tree}
-          pagination={false}
-          expandable={{ defaultExpandAllRows: true, indentSize: 22 }}
-          columns={[
-            {
-              title: "名称",
-              render: (_, m) => (
-                <span className="ops-row" style={{ display: "inline-flex", gap: 6 }}>
-                  {m.icon ? <span>{m.icon}</span> : <Icon name={m.type === "dir" ? "folder" : "file"} size={14} style={{ color: "var(--fg-3)" }} />}
-                  <span style={{ fontWeight: m.type === "dir" ? 600 : 400 }}>{m.name}</span>
-                </span>
+      <DataTable<MenuRow>
+        key={tree.length ? "loaded" : "empty"}
+        error={q.error}
+        onRetry={() => void q.refetch()}
+        rowKey="id"
+        loading={q.isLoading}
+        dataSource={tree}
+        empty="还没有菜单"
+        expandable={{ defaultExpandAllRows: true, indentSize: 22 }}
+        columns={[
+          {
+            title: "名称",
+            render: (_, m) => (
+              <span className="ops-row" style={{ display: "inline-flex", gap: 6 }}>
+                {m.icon ? <span>{m.icon}</span> : <Icon name={m.type === "dir" ? "folder" : "file"} size={14} style={{ color: "var(--fg-3)" }} />}
+                <span style={{ fontWeight: m.type === "dir" ? 600 : 400 }}>{m.name}</span>
+              </span>
+            ),
+          },
+          { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
+          { title: "路径", dataIndex: "path", render: (v: string | null) => <span className="ops-mono ops-muted">{v ?? "—"}</span> },
+          { title: "可见", dataIndex: "is_public", render: (v: boolean, m) => (m.type === "dir" ? null : v ? <Tag color="success">公共</Tag> : <span className="ops-muted">按角色</span>) },
+          { title: "角色数", dataIndex: "role_count" },
+          { title: "来源", dataIndex: "source", render: (v: string) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v] ?? v}</Tag> },
+          {
+            title: "",
+            width: 100,
+            align: "right",
+            render: (_, m) =>
+              editable && (
+                <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(m) },
+                  { key: "up", label: "上移", icon: <Icon name="up" size={14} />, onClick: () => void act(() => uc.post(`/menus/${m.id}/move-up`), "已上移", [key]) },
+                  { key: "remove", label: "删除", danger: true, onClick: () => void remove(m) },
+                ]}
+              />
               ),
-            },
-            { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
-            { title: "路径", dataIndex: "path", render: (v: string | null) => <span className="ops-mono ops-muted">{v ?? "—"}</span> },
-            { title: "可见", dataIndex: "is_public", render: (v: boolean, m) => (m.type === "dir" ? null : v ? <Tag color="success">公共</Tag> : <span className="ops-muted">按角色</span>) },
-            { title: "角色数", dataIndex: "role_count" },
-            { title: "来源", dataIndex: "source", render: (v: string) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v] ?? v}</Tag> },
-            {
-              title: "",
-              width: 170,
-              align: "right",
-              render: (_, m) =>
-                editable && (
-                  <Space size={0}>
-                    <Button type="link" size="small" title="上移" icon={<Icon name="up" size={14} />} onClick={() => void act(() => uc.post(`/menus/${m.id}/move-up`), "已上移", [key])} />
-                    <Button type="link" size="small" onClick={() => setEdit(m)}>
-                      编辑
-                    </Button>
-                    <Button type="link" size="small" danger onClick={() => void remove(m)}>
-                      删除
-                    </Button>
-                  </Space>
-                ),
-            },
-          ]}
-        />
-      )}
-      {!q.isLoading && !tree.length && <Card><Empty description="还没有菜单" /></Card>}
+          },
+        ]}
+      />
       {edit && (
         <FormModal
           title={edit === "new" ? "新增菜单" : `编辑 ${edit.name}`}
@@ -506,6 +525,7 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
 
 function DataTypes({ appId, editable, builtin }: { appId: string; editable: boolean; builtin: boolean }) {
   const act = useAct();
+  const { modal } = App.useApp();
   const key = ["app-data-types", appId];
   const q = useQuery({ queryKey: key, queryFn: () => uc.get<DataTypeInfo[]>(`/apps/${appId}/data-types`) });
   const [edit, setEdit] = useState<DataTypeInfo | "new" | null>(null);
@@ -518,13 +538,13 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
           </Button>
         </Tooltip>
       </Toolbar>
-      <ErrorBox error={q.error} />
-      <Table<DataTypeInfo>
+      <DataTable<DataTypeInfo>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
         dataSource={q.data ?? []}
-        pagination={false}
-        locale={{ emptyText: "还没有数据编码" }}
+        empty="还没有数据编码"
         columns={[
           { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
           { title: "名称", dataIndex: "name" },
@@ -532,20 +552,28 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
           { title: "各企业登记的数据", dataIndex: "data_count", render: (v: number | undefined) => `${v ?? 0} 条` },
           {
             title: "",
-            width: 120,
+            width: 100,
             align: "right",
             render: (_, d) =>
               editable && (
-                <Space size={0}>
-                  <Button type="link" size="small" onClick={() => setEdit(d)}>
-                    编辑
-                  </Button>
-                  <Popconfirm title="还有任何企业的数据在用这个编码就删不掉" okText="删除" onConfirm={() => act(() => uc.del(`/data-types/${d.id}`), "已删除", [key, ["app", appId]])}>
-                    <Button type="link" size="small" danger>
-                      删除
-                    </Button>
-                  </Popconfirm>
-                </Space>
+                <RowActions
+                  items={[
+                    { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(d) },
+                    {
+                      key: "remove",
+                      label: "删除",
+                      danger: true,
+                      onClick: () =>
+                        modal.confirm({
+                          title: `删除数据编码 ${d.code}`,
+                          content: "还有任何企业的数据在用这个编码就删不掉。",
+                          okText: "删除",
+                          okButtonProps: { danger: true },
+                          onOk: () => act(() => uc.del(`/data-types/${d.id}`), "已删除", [key, ["app", appId]]),
+                        }),
+                    },
+                  ]}
+                />
               ),
           },
         ]}
@@ -746,25 +774,18 @@ function RoleDetail({
         </div>
       }
       extra={
-        <Space size={0}>
-          {canMark && (
-            <Tooltip title="给企业开通这个应用时，把这个角色授给企业的首个管理员。只影响以后开通的，已经开通的企业不补授">
-              <Button type="link" size="small" onClick={() => onMark(!adminRole)}>
-                {adminRole ? "取消企业管理员角色" : "设为企业管理员角色"}
-              </Button>
-            </Tooltip>
-          )}
-          {editable && (
-            <>
-              <Button type="link" size="small" onClick={onEdit}>
-                编辑
-              </Button>
-              <Button type="link" size="small" danger onClick={onRemove}>
-                删除
-              </Button>
-            </>
-          )}
-        </Space>
+        <RowActions
+          items={[
+            editable && { key: "edit", label: "编辑", primary: true, onClick: onEdit },
+            canMark && {
+              key: "mark",
+              label: adminRole ? "取消企业管理员角色" : "设为企业管理员角色",
+              hint: "给企业开通这个应用时，把这个角色授给企业的首个管理员。只影响以后开通的，已经开通的企业不补授",
+              onClick: () => onMark(!adminRole),
+            },
+            editable && { key: "remove", label: "删除", danger: true, onClick: onRemove },
+          ]}
+        />
       }
       styles={{ body: { paddingTop: 0 } }}
     >

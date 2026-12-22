@@ -122,6 +122,7 @@ async def ensure_collection(
 
     store = rt.vectors.for_collection(target.collection)
     if await store.create(target.dim):
+        # 逐个：Qdrant 一次只能建一个字段的索引；只在新建 collection 时做
         for name, f in (await fields_of(session, [dataset_uuid]))[str(dataset_uuid)].items():
             await store.ensure_index(f"meta.{name}", field_index_kind(f))
     return store
@@ -217,7 +218,10 @@ async def recover_rebuilds(rt: Runtime, sm: async_sessionmaker[AsyncSession]) ->
             rows = (
                 await s.scalars(select(IndexVersion.uuid).where(IndexVersion.status == "building"))
             ).all()
-    stalled = [str(u) for u in rows if not await redis.exists(rebuild_lock_key(u))]
+    if not rows:
+        return []
+    locks = await redis.mget([rebuild_lock_key(u) for u in rows])
+    stalled = [str(u) for u, holder in zip(rows, locks, strict=True) if holder is None]
     for vid in stalled:
         rt.dispatcher.rebuild_index(vid)
     return stalled
@@ -276,6 +280,7 @@ async def _rebuild(rt: Runtime, sm: async_sessionmaker[AsyncSession], vid: UUID)
                 ).all()
             if not batch:
                 break
+            # 逐个：一篇一个事务，写完记一次进度，中断了从这一篇之后续上
             for doc_id, doc_uuid in batch:
                 points += await _rewrite(rt, sm, ds_uuid, doc_uuid, target)
                 cursor, count = doc_id, count + 1
@@ -290,12 +295,17 @@ async def _rebuild(rt: Runtime, sm: async_sessionmaker[AsyncSession], vid: UUID)
                 ):  # 构建中被删掉了
                     return
         # ③ 版本建立前就在写的文档
-        waiting: list[str] = []
-        for doc_uuid in early:
-            async with sm() as s:
-                status = await s.scalar(
-                    select(Document.indexing_status).where(Document.uuid == UUID(doc_uuid))
+        async with sm() as s:
+            rows = await s.execute(
+                select(Document.uuid, Document.indexing_status).where(
+                    Document.uuid.in_([UUID(u) for u in early])
                 )
+            )
+            statuses = {str(u): status for u, status in rows}
+        waiting: list[str] = []
+        # 逐个：一篇一个事务重写，和 ② 一样
+        for doc_uuid in early:
+            status = statuses.get(doc_uuid)
             if status is None:  # 已删
                 continue
             if status in IN_PROGRESS:

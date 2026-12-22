@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
@@ -108,6 +108,10 @@ class ConnectionService:
 
     async def list(self) -> list[Connection]:
         return await self.repo.list()
+
+    async def names(self, uuids: Iterable[UUID]) -> dict[UUID, str]:
+        """一批分析库的名字，给数据集列表显示用；已删的不在结果里。"""
+        return await self.repo.names(uuids)
 
     async def get(self, conn_uuid: UUID, *, lock: str | None = None) -> Connection:
         conn = await self.repo.get(conn_uuid, lock=lock)

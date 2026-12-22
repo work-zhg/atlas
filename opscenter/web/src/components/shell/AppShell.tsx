@@ -16,9 +16,10 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AppIcon, TenantIcon } from "@/components/common";
 import { Icon } from "@/components/Icon";
-import { UC, api, logout as ucLogout, sys } from "@/lib/api";
+import { UC, logout as ucLogout, sys } from "@/lib/api";
 import { TENANT_MODULE, access, useSystems } from "@/lib/session";
-import type { AppInfo, Me, Tenant } from "@/lib/types";
+import { useTenantsInProgress } from "@/lib/tenants";
+import type { AppInfo, Me } from "@/lib/types";
 
 import { isLink, platformHome, platformOf, visibleItems, visiblePlatforms, type NavCtx } from "./nav";
 import styles from "./shell.module.css";
@@ -156,8 +157,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
 
 /** 租户平台的左侧：进行中的操作（开通、停用、恢复、关闭），卡住的标红，一点直达 */
 function RunningList({ pathname }: { pathname: string }) {
-  const { data = [] } = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<Tenant[]>("/tenants"), refetchInterval: 10_000 });
-  const running = data.filter((t) => t.operation);
+  const { data: running = [] } = useTenantsInProgress();
   if (!running.length) return <div className={styles.spacer} />;
   return (
     <div className={styles.list}>

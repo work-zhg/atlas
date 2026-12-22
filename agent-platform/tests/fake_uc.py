@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections import Counter
 from typing import Any
 
 import httpx
@@ -45,6 +46,8 @@ class FakeUC:
         self.digital: dict[str, dict[str, Any]] = {}
         #: 收到的身份请求头（断言透传）
         self.seen: list[dict[str, str | None]] = []
+        #: 各接口被调了几次（测「调用次数不随个数增长」）
+        self.calls: Counter[str] = Counter()
         #: 用户 id → 所属租户；没登记的在 TEST_TENANT
         self.tenants: dict[str, str] = {}
         self.root_dept = str(uuid.uuid4())
@@ -93,50 +96,30 @@ class FakeUC:
         assert "authorization" not in req.headers
         assert req.headers.get("x-caller-app") == "atlas"
         self.seen.append({k: req.headers.get(k) for k in ("x-uid", "x-auth-uid", "x-tenant-id")})
-        path, q = req.url.path, req.url.params
+        path = req.url.path
+        self.calls[path.removeprefix("/open/v1/")] += 1
         body = json.loads(req.content) if req.content else {}
         ok = httpx.Response
-        if path == "/open/v1/data-permissions/type":
-            level = self.type_level(q["user_id"], q["data_code"])
-            return ok(200, json={"permission": level, "sources": []})
-        if path == "/open/v1/data-permissions/check":
-            return ok(
-                200, json={"permission": self.level(q["data_code"], q["data_id"], q["user_id"])}
-            )
-        if path == "/open/v1/data-permissions/accessible":
-            code, uid = q["data_code"], q["user_id"]
-            items = [
-                {"data_id": d, "permission": self.level(c, d, uid)}
-                for (c, d) in self.acl
-                if c == code and _RANK[self.level(c, d, uid)] >= _RANK[q.get("min", "READ")]
-            ]
-            typ = self.type_level(uid, code)
-            return ok(200, json={"items": items, "total": len(items), "type_permission": typ})
+        code = body.get("data_code", "")
+        if path == "/open/v1/data-permissions/type/batch":
+            uid = body["user_id"]
+            levels = {c: self.type_level(uid, c) for c in body["data_codes"]}
+            return ok(200, json={"levels": levels})
+        if path == "/open/v1/data-permissions/check/batch":
+            uid = body["user_id"]
+            return ok(200, json={"levels": {d: self.level(code, d, uid) for d in body["data_ids"]}})
+        if path == "/open/v1/data-permissions/accessible/batch":
+            users = {
+                uid: {c: self._accessible(uid, c, body["min"]) for c in body["data_codes"]}
+                for uid in body["user_ids"]
+            }
+            return ok(200, json={"users": users})
         if path == "/open/v1/data-permissions/batch":
-            key = (body["data_code"], body["data_id"])
-            if key in self.acl:
-                op = body.get("operator_id")
-                if op is None or self.level(*key, op) != "OWNER":
-                    return ok(403, json={"code": "OWNER_REQUIRED", "message": "需要 Owner"})
-            elif not any(g["permission"] == "OWNER" for g in body["grants"]):
-                return ok(422, json={"code": "OWNER_REQUIRED", "message": "首写要 OWNER"})
-            for g in body["grants"]:
-                self.share(*key, g["subject_id"], g["permission"], g["subject_type"])
-            return ok(201, json={"added": len(body["grants"])})
-        if path == "/open/v1/data-permissions/acl":
-            rows = self.acl.get((q["data_code"], q["data_id"]), [])
-            return ok(
-                200,
-                json=[
-                    {
-                        "id": a["id"],
-                        "permission": a["level"],
-                        "subject": {"type": a["subject_type"], "id": a["subject_id"]},
-                        "include_sub": a["subject_type"] == "DEPT",
-                    }
-                    for a in rows
-                ],
-            )
+            return self._write(code, [body], body.get("operator_id"))
+        if path == "/open/v1/data-permissions/objects/batch":
+            return self._write(code, body["objects"], body.get("operator_id"))
+        if path == "/open/v1/data-permissions/acl/batch":
+            return ok(200, json={"items": {d: self._acl(code, d) for d in body["data_ids"]}})
         if path.startswith("/open/v1/data-permissions/acl/"):
             acl_id = path.rsplit("/", 1)[1]
             for rows in self.acl.values():
@@ -166,6 +149,47 @@ class FakeUC:
         return ok(
             200, json=u or {"id": uid, "account": "tester", "name": "测试", "status": "active"}
         )
+
+    def _accessible(self, uid: str, code: str, minimum: str) -> dict[str, Any]:
+        """一个人在一个编码上：单条授权（≥ minimum）+ 整类授权的级别。"""
+        items = {
+            d: a["level"]
+            for (c, d), rows in self.acl.items()
+            if c == code
+            for a in rows
+            if (a["subject_type"], a["subject_id"]) == ("USER", uid)
+            and _RANK[a["level"]] >= _RANK[minimum]
+        }
+        return {"items": items, "type_permission": self.type_level(uid, code)}
+
+    def _acl(self, code: str, data_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": a["id"],
+                "permission": a["level"],
+                "subject": {"type": a["subject_type"], "id": a["subject_id"]},
+                "include_sub": a["subject_type"] == "DEPT",
+            }
+            for a in self.acl.get((code, data_id), [])
+        ]
+
+    def _write(self, code: str, objects: list[dict[str, Any]], op: str | None) -> httpx.Response:
+        """给一批数据写授权：有一条不合规就都不写。"""
+        for o in objects:
+            key = (code, o["data_id"])
+            if key in self.acl:
+                if op is None or self.level(*key, op) != "OWNER":
+                    return httpx.Response(
+                        403, json={"code": "OWNER_REQUIRED", "message": "需要 Owner"}
+                    )
+            elif not any(g["permission"] == "OWNER" for g in o["grants"]):
+                return httpx.Response(
+                    422, json={"code": "OWNER_REQUIRED", "message": "首写要 OWNER"}
+                )
+        for o in objects:
+            for g in o["grants"]:
+                self.share(code, o["data_id"], g["subject_id"], g["permission"], g["subject_type"])
+        return httpx.Response(201, json={"added": sum(len(o["grants"]) for o in objects)})
 
     def _digital(self, method: str, path: str, body: dict[str, Any]) -> httpx.Response:
         parts = path.split("/")  # ['', 'open', 'v1', 'digital-employees', id?, action?]

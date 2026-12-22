@@ -29,13 +29,17 @@ async def test_uc_data_permissions_adapter() -> None:
     await ops.close()
 
     perms = UserCenterGateway("http://uc", transport=httpx.ASGITransport(app=create_app()))
+
+    async def level(user: str, dataset: str) -> str:
+        return (await perms.levels(user, [dataset]))[dataset]
+
     try:
         # 新建：建库人 OWNER + 全员（根部门含下级）只读
         await perms.create(
             "kb1", "制度库", [Grant("OWNER", "user", li), Grant("READ", "dept", root, True)]
         )
-        assert await perms.level(li, "kb1") == "OWNER"
-        assert await perms.level(he, "kb1") == "READ"
+        assert await level(li, "kb1") == "OWNER"
+        assert await level(he, "kb1") == "READ"
         ids, type_level = await perms.accessible(he, "READ")
         assert ids == {"kb1": "READ"} and type_level == "NONE"
 
@@ -43,12 +47,12 @@ async def test_uc_data_permissions_adapter() -> None:
         with pytest.raises(Forbidden):
             await perms.grant("kb1", he, [Grant("WRITE", "user", he)])
         await perms.grant("kb1", li, [Grant("WRITE", "user", he)])
-        assert await perms.level(he, "kb1") == "WRITE"
+        assert await level(he, "kb1") == "WRITE"
         acl = await perms.acl("kb1")
         he_row = next(a for a in acl if a["subject"].get("id") == he)
         owner_row = next(a for a in acl if a["permission"] == "OWNER")
         await perms.update(he_row["id"], li, level="READ", include_sub=None)
-        assert await perms.level(he, "kb1") == "READ"
+        assert await level(he, "kb1") == "READ"
         with pytest.raises(Conflict):  # 至少保留一个 Owner
             await perms.revoke(owner_row["id"], li)
         await perms.revoke(he_row["id"], li)
@@ -59,15 +63,19 @@ async def test_uc_data_permissions_adapter() -> None:
             {"level": "OWNER", "subjects": [{"type": "user", "id": he}]},
         )
         assert r.status_code == 201, r.text
-        assert await perms.level(he, "kb1") == "OWNER"
-        assert await perms.level(he, "never-registered") == "OWNER"
+        assert await level(he, "kb1") == "OWNER"
+        # 几个库一次判：登记过的、没登记的混在一起
+        assert await perms.levels(he, ["kb1", "never-registered"]) == {
+            "kb1": "OWNER",
+            "never-registered": "OWNER",
+        }
         _, type_level = await perms.accessible(he, "READ")
         assert type_level == "OWNER"
 
         await perms.rename("kb1", "制度库（新）")
         await perms.cleanup("kb1")
         assert await perms.acl("kb1") == []
-        assert await perms.level(li, "kb1") == "NONE"
+        assert await level(li, "kb1") == "NONE"
     finally:
         await perms.aclose()
         await c.close()

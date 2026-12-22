@@ -1,9 +1,8 @@
 "use client";
 
-/** 运营中心各页共用的小件：页头、详情页头、方形图标、头像、状态标签、用量条、只显示一次的凭据。
+/** 运营中心各页共用的小件：方形图标、头像、状态标签、用量条、只显示一次的凭据。
  *  样子与 Atlas、用户中心同一套（agent-platform/doc/prototype/opscenter.html）。 */
-import { Alert, Button, Space, Tag, Typography } from "antd";
-import { useRouter } from "next/navigation";
+import { Alert, Button, Tag, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { ApiError } from "@/lib/api";
@@ -11,52 +10,6 @@ import { KIND_LABEL, bytes, limit } from "@/lib/format";
 import type { Tenant } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-/** 页头：标题 + 一句说明 + 右侧主操作（同 Atlas 列表页） */
-export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="ops-page-head">
-      <div className="ops-grow">
-        <h1>{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra}
-    </div>
-  );
-}
-
-/** 详情页头：返回 + 图标 + 名称与标签 + 副标题 + 右侧操作（同 Atlas 详情页） */
-export function DetailHead({
-  back,
-  icon,
-  title,
-  tags,
-  sub,
-  extra,
-}: {
-  back: string;
-  icon: ReactNode;
-  title: ReactNode;
-  tags?: ReactNode;
-  sub?: ReactNode;
-  extra?: ReactNode;
-}) {
-  const router = useRouter();
-  return (
-    <div className="ops-page-head" style={{ marginBottom: 8 }}>
-      <Button type="text" aria-label="返回" icon={<Icon name="left" />} onClick={() => router.push(back)} />
-      {icon}
-      <div className="ops-grow">
-        <div className="ops-row" style={{ flexWrap: "wrap" }}>
-          <h1>{title}</h1>
-          {tags}
-        </div>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra && <Space wrap>{extra}</Space>}
-    </div>
-  );
-}
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.message;
@@ -72,7 +25,6 @@ export function ErrorBox({ error }: { error: unknown }) {
 const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
 export const colorOf = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]!;
 
-/** 人：圆形头像，取名字最后一个字（与 Atlas 顶栏一致） */
 /** 头像字：中文名取最后一个字，英文账号取首字母 */
 export function PersonAvatar({ name, size = 30 }: { name: string; size?: number }) {
   const latin = /^[\x00-\x7f]+$/.test(name);
@@ -265,7 +217,6 @@ export function OneTimeSecret({ label, value }: { label: string; value: string }
   return <OnceBox rows={[[label, value]]} warn={`${label}只显示这一次，关掉就再也看不到`} />;
 }
 
-/** 观察员：按钮照样显示但置灰，悬停说明为什么（不直接藏掉，免得以为没有这个功能） */
 /** 级别不够时按钮置灰的提示（不隐藏：让人知道有这个操作、去找系统租户的管理员要权限） */
 export const OBSERVER_TIP = "你在这个模块只能查看；要改请找系统租户的管理员在用户中心授「读写」";
 export const OWNER_TIP = "这个操作不可恢复，要这个模块的 Owner 权限";

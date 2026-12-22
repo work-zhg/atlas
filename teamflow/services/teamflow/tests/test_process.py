@@ -68,7 +68,7 @@ async def test_start_opens_space_and_waits_for_begin() -> None:
     assert "做好需求澄清" in kickoff and "「需求澄清/」" in kickoff
     assert "支付回调幂等" in kickoff and "- 资料/现状.md" in kickoff and "中文" in kickoff
     # 流程列表：各节点现在谁负责（执行人、数字员工）、最近更新
-    rows = ok(await w.as_("zhou").get(f"/api/v1/projects/{env['project']['id']}/processes"))
+    rows = ok(await w.as_("zhou").get(f"/api/v1/projects/{env['project']['id']}/processes"))["data"]
     clarify = next(x for x in rows[0]["nodes"] if x["id"] == "clarify")
     assert clarify["executors"] == [str(w.ids["zhou"])]
     assert clarify["atlas_agent_id"] == env["agents"]["pm"]["atlas_agent_id"]
@@ -302,7 +302,8 @@ async def test_ended_process_still_listed_after_template_unbound() -> None:
     ok(await li.post(f"/api/v1/processes/{proc['id']}/terminate", {}))
     ok(await li.delete(binding))
     # 已结束的流程照样列得出来、打得开，各步骤当作没人负责
-    rows = ok(await li.get(f"/api/v1/projects/{env['project']['id']}/processes?status=terminated"))
+    url = f"/api/v1/projects/{env['project']['id']}/processes?status=terminated"
+    rows = ok(await li.get(url))["data"]
     assert [r["id"] for r in rows] == [proc["id"]]
     assert all(n["executors"] == [] for n in rows[0]["nodes"])
     detail = ok(await li.get(f"/api/v1/processes/{proc['id']}"))

@@ -16,8 +16,9 @@ const config: NextConfig = {
   basePath: BASE_PATH || undefined,
   // 容器镜像只带 .next/standalone（自带最小 node_modules 与 server.js）
   output: "standalone",
-  outputFileTracingRoot: path.join(__dirname),
-  transpilePackages: ["antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
+  // 产物追踪根 = 前端 workspace 根（仓库根）
+  outputFileTracingRoot: path.join(__dirname, "../.."),
+  transpilePackages: ["@atlas/ui", "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },

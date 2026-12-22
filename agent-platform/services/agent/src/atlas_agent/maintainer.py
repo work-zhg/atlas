@@ -222,6 +222,7 @@ class Maintainer:
         sandbox = SandboxComponent.build(self._settings, redis, sessions=self._sessionmaker)
         # 浏览器的附加件：退役前导出登录态（闲置回收是最常见的退役）
         BrowserComponent.attach(self._settings, sandbox, sessions=self._sessionmaker)
+        # 逐个：每个租户进入自己的上下文；一家失败不挡别家
         for tenant in await self._sandbox_tenants():
             with TenantScope.enter(tenant):
                 try:
@@ -245,6 +246,7 @@ class Maintainer:
         sandbox = SandboxComponent.build(self._settings, redis, sessions=self._sessionmaker)
         browser = BrowserComponent.attach(self._settings, sandbox, sessions=self._sessionmaker)
         # ① 按租户：孤儿回收、通用供给对账、浏览器宿主对账 —— 都只看这个租户自己的数据
+        # 逐个：每个租户进入自己的上下文，只看自己的数据
         for tenant in await self._sandbox_tenants():
             with TenantScope.enter(tenant):
                 async with self._sessionmaker() as session:
@@ -262,6 +264,7 @@ class Maintainer:
                     steps.append(
                         ("浏览器宿主对账", lambda: browser.registry.prune(sandbox.provisioning))
                     )
+                # 逐个：固定几个清理步骤，前一步失败不挡后一步
                 for name, step in steps:
                     try:
                         await step()

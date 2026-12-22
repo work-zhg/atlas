@@ -61,9 +61,12 @@ class Approvals:
             return "expired"
         return self.decision if n >= self.after_polls else "pending"
 
-    async def wait(self, approval_id: str, timeout: float) -> str:
-        await asyncio.sleep(min(timeout, 0.05))
-        return await self.check(approval_id=approval_id, tool_name="", args={})
+    async def wait(self, approval_id: str) -> str:
+        while True:
+            await asyncio.sleep(0.05)
+            state = await self.check(approval_id=approval_id, tool_name="", args={})
+            if state != "pending":
+                return state
 
     async def expire(self, approval_id: str) -> None:
         self.expired.append(approval_id)
@@ -166,7 +169,7 @@ class Env:
             None,  # type: ignore[arg-type]
             settings,  # type: ignore[arg-type]
             self.pods,
-            approvals=lambda run_id, redis: self.approvals,
+            approvals=lambda run_id: self.approvals,
             sessions=self.sessions,
         )
 

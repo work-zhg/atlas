@@ -339,3 +339,38 @@ async def test_params_single_flight() -> None:
     await asyncio.sleep(0.25)
     await source.load()
     assert SlowConfig.calls == 2
+
+
+# ── 显示名：一页的人一次取，5 分钟内不再问
+
+
+async def test_names_are_fetched_in_one_batch() -> None:
+    import httpx
+    from atlas_report.access.usercenter import UserCenterGateway
+    from fakes import FakeUserCenter
+
+    uc = FakeUserCenter()
+    people = [uc.add(f"人{i}", f"a{i}") for i in range(3)]
+    gateway = UserCenterGateway(
+        "http://uc",
+        app_code="report",
+        data_code="ReportDataset",
+        transport=httpx.ASGITransport(app=uc.app()),
+    )
+    gone = "00000000-0000-7000-8000-0000000000ff"
+    wanted = [p.uid for p in people] + [gone, "system", ""]
+    tenant = people[0].tenant
+    names = await gateway.names(tenant, wanted)
+    assert [names[p.uid] for p in people] == ["人0", "人1", "人2"]
+    # 查不到的、不是用户的，原样给
+    assert names[gone] == gone and names["system"] == "system" and "" not in names
+    assert await gateway.names(tenant, wanted) == names
+    assert uc.calls == [("POST", "/open/v1/users/batch")]
+    # 用户中心连不上：缓存过的照给，其余给 uid
+    uc.down = True
+    other = str(uuid4())
+    assert await gateway.names(tenant, [people[0].uid, other]) == {
+        people[0].uid: "人0",
+        other: other,
+    }
+    await gateway.aclose()

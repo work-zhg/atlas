@@ -190,6 +190,12 @@ async def test_quotas_per_tenant_and_the_default(client: httpx.AsyncClient, tena
     assert listed["default"] == {"running_runs": None, "sandboxes": None, "storage_bytes": None}
     mine = next(t for t in listed["tenants"] if t["tenant_uuid"] == str(tenant))
     assert mine["running_runs"] == 2 and mine["updated_by"] == "运营：值班"
+    # 用量跟着列表一次给，不用逐个企业再问；分页
+    assert mine["usage"] == {"running_runs": 0, "sandboxes": 0, "storage_bytes": 0}
+    page = (
+        await ops_call(client, "GET", f"/ops/v1/quotas?limit=1&offset={listed['total']}")
+    ).json()
+    assert page["tenants"] == [] and page["total"] == listed["total"]
 
     mb = 1024 * 1024
     r = await ops_call(

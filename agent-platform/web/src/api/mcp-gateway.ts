@@ -80,6 +80,9 @@ export interface GwTool {
   callable: boolean;
 }
 
+/** 授权时选工具用（工具定义的一部分） */
+export type GwToolBrief = Pick<GwTool, "name" | "description" | "effect" | "status">;
+
 export interface GwServiceDetail extends GwService {
   tools: GwTool[];
   removed_tools: string[];
@@ -221,15 +224,33 @@ export interface GwToolIn {
 
 // ═══════════════════════════════════════════════ 查询
 
+export interface GwKeyQuery {
+  key_type: GwKey["key_type"];
+  status?: GwKey["status"];
+  q?: string;
+  limit: number;
+  offset: number;
+}
+
+export interface GwKeyOptionQuery {
+  key_type?: GwKey["key_type"];
+  status?: GwKey["status"];
+  q?: string;
+  /** 只要这些客户端编码的：查谁已经有 Key 了 */
+  client_code?: string[];
+  limit?: number;
+}
+
 const ROOT = "mcpgw";
 const k = {
   me: [ROOT, "me"] as const,
   services: [ROOT, "services"] as const,
   service: (name: string) => [ROOT, "service", name] as const,
   grants: (name: string) => [ROOT, "grants", name] as const,
-  keyOptions: [ROOT, "key-options"] as const,
+  serviceTools: [ROOT, "service-tools"] as const,
+  keyOptions: (query: GwKeyOptionQuery) => [ROOT, "key-options", query] as const,
   myKey: [ROOT, "keys", "me"] as const,
-  keys: (type: string) => [ROOT, "keys", "list", type] as const,
+  keys: (query: GwKeyQuery) => [ROOT, "keys", "list", query] as const,
   keyGrants: (id: string) => [ROOT, "keys", "grants", id] as const,
   clientTypes: [ROOT, "client-types"] as const,
   users: (q: string) => [ROOT, "users", q] as const,
@@ -270,12 +291,21 @@ export function useGwGrants(name: string, enabled: boolean) {
   });
 }
 
-/** 授权时可选的 Key（所有者、管理员） */
-export function useGwKeyOptions(enabled: boolean) {
+/** {私有服务: 工具}：给一把 Key 配多个服务时选工具用 */
+export function useGwServiceTools() {
   return useQuery({
-    queryKey: k.keyOptions,
-    queryFn: () => gw.get<GwKeyRef[]>("/api/v1/key-options"),
+    queryKey: k.serviceTools,
+    queryFn: () => gw.get<Record<string, GwToolBrief[]>>("/api/v1/service-tools"),
+  });
+}
+
+/** 下拉框里选 Key（所有者、管理员）：匹配的前 limit 把，更多的靠输入关键字缩小 */
+export function useGwKeyOptions(query: GwKeyOptionQuery, enabled = true) {
+  return useQuery({
+    queryKey: k.keyOptions(query),
+    queryFn: () => gw.get<GwKeyRef[]>("/api/v1/key-options", { ...query }),
     enabled,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -283,11 +313,13 @@ export function useGwMyKey() {
   return useQuery({ queryKey: k.myKey, queryFn: () => gw.get<GwKey | null>("/api/v1/keys/me") });
 }
 
-export function useGwKeys(type: "user" | "client", enabled: boolean) {
+/** 一页 Key（管理员）：新申请的在前，自己的用户 Key 排在最前 */
+export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
   return useQuery({
-    queryKey: k.keys(type),
-    queryFn: () => gw.get<GwKey[]>("/api/v1/keys", { key_type: type }),
+    queryKey: k.keys(query),
+    queryFn: () => gw.get<{ data: GwKey[]; total: number }>("/api/v1/keys", { ...query }),
     enabled,
+    placeholderData: (prev) => prev,
   });
 }
 

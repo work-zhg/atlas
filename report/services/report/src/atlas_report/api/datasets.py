@@ -3,7 +3,8 @@
 谁都能看到「有哪些数据集、每个字段和指标是什么」（方便知道该申请什么），看不到的是数据；
 建、改、删只有报表管理员。
 
-    GET    /v1/datasets                                   本企业全部数据集（标出我能不能看数据）
+    GET    /v1/datasets                                   数据集列表，分页（标出我能不能看数据）
+    GET    /v1/datasets/summary                           各分析库上有几个数据集，给列表的筛选用
     POST   /v1/datasets                                   从表建（默认私有，登记到用户中心）（201）
     GET    /v1/datasets/{ds}                              详情：字段、指标、谁能看、表结构核对结果
     PUT    /v1/datasets/{ds}                              改名称说明、时间字段和粒度、字段设置；
@@ -18,7 +19,7 @@
     DELETE /v1/datasets/{ds}/fields/{code}?version=       删字段（连同指标）
     POST   /v1/datasets/{ds}/columns/{col}/accept         新出现的列加入数据集；带 version
     POST   /v1/datasets/{ds}/columns/{col}/ignore         忽略新出现的列；带 version
-    GET    /v1/datasets/{ds}/usage                        哪些图用到了这个数据集
+    GET    /v1/datasets/{ds}/usage                        哪些图用到了这个数据集，分页
     DELETE /v1/datasets/{ds}                              删数据集：还有图在用就 409
 """
 
@@ -31,8 +32,10 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from ..access import Caller, Visibility
+from ..dashboards import ChartUsage, Status
 from ..datasets import (
     DatasetCreate,
+    DatasetFilter,
     DatasetPatch,
     DataType,
     FieldKind,
@@ -95,7 +98,7 @@ class VersionIn(BaseModel):
 async def _names(
     rp: Any, caller: Caller, session: Any, datasets: list[Any]
 ) -> tuple[dict[UUID, str], dict[str, str]]:
-    conns = {c.conn_uuid: c.name for c in await rp.connections(session).list()}
+    conns = await rp.connections(session).names(d.conn_uuid for d in datasets)
     owners = await rp.access.names(caller, [d.created_by for d in datasets])
     return conns, owners
 
@@ -107,30 +110,45 @@ async def list_datasets(
     session: SessionDep,
     conn: UUID | None = None,
     visibility: Visibility | None = None,
-    q: str | None = None,
+    q: str = "",
     readable: Literal["all", "yes"] = "all",
-) -> list[dict[str, Any]]:
-    items = await rp.datasets(session).list()
-    if conn is not None:
-        items = [d for d in items if d.conn_uuid == conn]
-    if visibility is not None:
-        items = [d for d in items if d.visibility == visibility.value]
-    if q:
-        needle = q.strip().lower()
-        items = [
-            d
-            for d in items
-            if needle in d.name.lower()
-            or needle in (d.description or "").lower()
-            or needle in d.table_name.lower()
-        ]
-    if readable == "yes":
-        items = [d for d in items if c.readable(d.ref())]
+    sort: Literal["name", "updated"] = "name",
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
+    items, total = await rp.datasets(session).page(
+        DatasetFilter(
+            conn_uuid=conn, visibility=visibility, q=q, readable_by=c if readable == "yes" else None
+        ),
+        newest=sort == "updated",
+        offset=(page - 1) * size,
+        limit=size,
+    )
     conns, owners = await _names(rp, c, session, items)
-    return [
-        dataset_brief(d, c, conn_name=conns.get(d.conn_uuid), owner_name=owners.get(d.created_by))
-        for d in items
+    return {
+        "items": [
+            dataset_brief(
+                d, c, conn_name=conns.get(d.conn_uuid), owner_name=owners.get(d.created_by)
+            )
+            for d in items
+        ],
+        "total": total,
+    }
+
+
+# ★ 写在 /datasets/{dataset_uuid} 前面，否则 summary 会被当成数据集编号
+@router.get("/datasets/summary")
+async def summary(_: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str, Any]:
+    counts = await rp.datasets(session).per_connection()
+    names = await rp.connections(session).names(counts)
+    connections = [
+        {"conn_uuid": str(k), "name": names.get(k, str(k)), "datasets": n}
+        for k, n in counts.items()
     ]
+    return {
+        "total": sum(counts.values()),
+        "connections": sorted(connections, key=lambda x: str(x["name"])),
+    }
 
 
 @router.post("/datasets", status_code=201)
@@ -331,29 +349,32 @@ async def ignore_column(
 
 @router.get("/datasets/{dataset_uuid}/usage")
 async def usage(
-    dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> list[dict[str, Any]]:
+    dataset_uuid: UUID,
+    c: CallerDep,
+    rp: ReportDep,
+    session: SessionDep,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
     await rp.datasets(session).get(dataset_uuid)
-    rows = await rp.dashboards(session).usage(dataset_uuid)
+    rows, total = await rp.dashboards(session).usage_page(
+        dataset_uuid, offset=(page - 1) * size, limit=size
+    )
     owners = await rp.access.names(c, [u.owner_uid for u in rows])
-    # 别人的草稿只露出「有一张图在用」，不露出看板名字
-    return [
-        {
+
+    def view(u: ChartUsage) -> dict[str, Any]:
+        # 别人的草稿只露出「有一张图在用」，不露出看板名字
+        seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
+        return {
             "chart_uuid": str(u.chart_uuid),
-            "title": u.title
-            if u.status == "published" or u.owner_uid == c.operator_uid
-            else "（草稿里的图）",
-            "dashboard_uuid": str(u.dashboard_uuid)
-            if u.status == "published" or u.owner_uid == c.operator_uid
-            else None,
-            "dashboard_name": u.dashboard_name
-            if u.status == "published" or u.owner_uid == c.operator_uid
-            else "别人的草稿",
+            "title": u.title if seen else "（草稿里的图）",
+            "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
+            "dashboard_name": u.dashboard_name if seen else "别人的草稿",
             "owner_name": owners.get(u.owner_uid, u.owner_uid),
             "status": u.status,
         }
-        for u in rows
-    ]
+
+    return {"items": [view(u) for u in rows], "total": total}
 
 
 @router.delete("/datasets/{dataset_uuid}", status_code=204)

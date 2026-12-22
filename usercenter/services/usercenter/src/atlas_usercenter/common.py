@@ -45,6 +45,8 @@ UNSET: Any = _Unset()
 class Page:
     page: int = 1
     size: int = 20
+    #: 一页最多多少条。接口放宽了 size 的上限时这里要一起放宽，否则按 size 翻页的调用方会漏读
+    max_size: int = 200
 
     @property
     def offset(self) -> int:
@@ -52,7 +54,7 @@ class Page:
 
     @property
     def limit(self) -> int:
-        return min(max(self.size, 1), 200)
+        return min(max(self.size, 1), self.max_size)
 
 
 def iso(value: datetime | None) -> str | None:

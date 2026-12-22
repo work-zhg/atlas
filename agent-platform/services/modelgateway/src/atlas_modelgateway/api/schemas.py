@@ -399,6 +399,11 @@ class CallOut(BaseModel):
     notes: dict[str, Any]
 
 
+class KeysPage(BaseModel):
+    data: list[KeyOut]
+    total: int
+
+
 class CallsPage(BaseModel):
     data: list[CallOut]
     #: 下一页传 before=它；空 = 没有了

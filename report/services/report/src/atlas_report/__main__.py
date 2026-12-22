@@ -9,14 +9,21 @@ python -m atlas_report params list | params seed 文件.json
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 import os
 from pathlib import Path
 
+import atlas_appconfig
+import atlas_opsapi
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
+
 from .settings import get_settings
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
+)
 
 
 def _port() -> int:
@@ -26,37 +33,15 @@ def _port() -> int:
 
 
 def serve() -> None:
-    import uvicorn
-
     from .api.app import create_app
 
-    uvicorn.run(create_app(), host=os.environ.get("ATLAS_REPORT_HOST", "0.0.0.0"), port=_port())
+    SCHEMA.require_current(get_settings().database_url)
+    run_server(create_app(), host=os.environ.get("ATLAS_REPORT_HOST", "0.0.0.0"), port=_port())
 
 
 def migrate(revision: str = "head") -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-    asyncio.run(_upgrade_libs())
-
-
-async def _upgrade_libs() -> None:
-    from atlas_appconfig import upgrade as upgrade_appconfig
-    from atlas_opsapi import upgrade as upgrade_opsapi
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(upgrade_opsapi)
-            await conn.run_sync(upgrade_appconfig)
-    finally:
-        await engine.dispose()
+    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
+    SCHEMA.migrate(get_settings().database_url, revision)
 
 
 def main(argv: list[str] | None = None) -> int:

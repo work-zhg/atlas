@@ -16,11 +16,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from ..access import AccessControl, Caller
 from ..datasets import DatasetDef, DatasetService
@@ -31,7 +33,50 @@ from .binding import Binding, bind
 from .docs import ChartDoc, DashboardDoc, FilterDoc
 from .model import BoardFilter, Chart, Dashboard, DashboardStar, Status
 
-__all__ = ["Bound", "ChartUsage", "DashboardService"]
+__all__ = [
+    "Bound",
+    "ChartUsage",
+    "DashboardFilter",
+    "DashboardRow",
+    "DashboardService",
+    "DashboardSummary",
+    "DashboardView",
+]
+
+
+class DashboardView(StrEnum):
+    """列表页的四个分类。"""
+
+    ALL = "all"
+    STARRED = "starred"
+    MINE = "mine"
+    DRAFT = "draft"
+
+
+@dataclass(frozen=True)
+class DashboardFilter:
+    view: DashboardView = DashboardView.ALL
+    group: str | None = None
+    q: str = ""
+    #: 只要我能改的
+    editable: bool = False
+
+
+@dataclass(frozen=True)
+class DashboardRow:
+    """列表里的一行。图表、筛选器不取，只数图表有几张。"""
+
+    dashboard: Dashboard
+    starred: bool
+    charts: int
+
+
+@dataclass(frozen=True)
+class DashboardSummary:
+    #: 每个分类有几个
+    counts: dict[DashboardView, int]
+    #: [(分组名, 几个)]，按名称排
+    groups: list[tuple[str, int]]
 
 
 @dataclass(frozen=True)
@@ -68,26 +113,92 @@ class DashboardService:
 
     # ── 查
 
-    async def list(self, caller: Caller) -> list[tuple[Dashboard, bool]]:
-        """→ [(看板, 我收藏了吗)]：已发布的，加上我自己的草稿。"""
-        rows = list(
-            await self.session.scalars(
-                select(Dashboard)
-                .where(
-                    or_(
-                        Dashboard.status == Status.PUBLISHED.value,
-                        Dashboard.owner_uid == caller.operator_uid,
+    async def page(
+        self,
+        caller: Caller,
+        flt: DashboardFilter,
+        *,
+        newest: bool = False,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> tuple[list[DashboardRow], int]:
+        """→ (这一页, 总数)：已发布的，加上我自己的草稿。
+
+        默认按分组、名称排；newest 按最近更新排。
+        """
+        starred = _starred_by(caller)
+        where = [
+            _visible_to(caller),
+            *_in_view(caller, starred)[flt.view],
+        ]
+        if flt.group is not None:
+            where.append(Dashboard.group_name == flt.group)
+        if needle := flt.q.strip():
+            where.append(
+                or_(
+                    Dashboard.name.icontains(needle, autoescape=True),
+                    Dashboard.description.icontains(needle, autoescape=True),
+                )
+            )
+        # 和 Dashboard.editable_by 同一条规则：能看到的里面，管理员都能改，其他人只能改自己的
+        if flt.editable and not caller.manager:
+            where.append(Dashboard.owner_uid == caller.operator_uid)
+        order = (
+            (Dashboard.updated_at.desc(), Dashboard.id.desc())
+            if newest
+            else (Dashboard.group_name.nulls_last(), Dashboard.name, Dashboard.id)
+        )
+        rows = (
+            await self.session.execute(
+                select(Dashboard, starred)
+                .where(*where)
+                .options(raiseload(Dashboard.charts), raiseload(Dashboard.filters))
+                .order_by(*order)
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+        total = await self.session.scalar(select(func.count()).select_from(Dashboard).where(*where))
+        charts = await self._chart_counts([d.dashboard_uuid for d, _ in rows])
+        return [
+            DashboardRow(d, starred=bool(s), charts=charts.get(d.dashboard_uuid, 0))
+            for d, s in rows
+        ], int(total or 0)
+
+    async def summary(self, caller: Caller) -> DashboardSummary:
+        """列表上面的分类计数和分组下拉用。"""
+        views = _in_view(caller, _starred_by(caller))
+        row = (
+            await self.session.execute(
+                select(
+                    *(
+                        func.count().filter(*conds) if conds else func.count()
+                        for conds in views.values()
                     )
                 )
-                .order_by(Dashboard.group_name.nulls_last(), Dashboard.name)
+                .select_from(Dashboard)
+                .where(_visible_to(caller))
             )
+        ).one()
+        groups = await self.session.execute(
+            select(Dashboard.group_name, func.count())
+            .where(_visible_to(caller), Dashboard.group_name.is_not(None))
+            .group_by(Dashboard.group_name)
+            .order_by(Dashboard.group_name)
         )
-        stars = set(
-            await self.session.scalars(
-                select(DashboardStar.dashboard_uuid).where(DashboardStar.uid == caller.operator_uid)
-            )
+        return DashboardSummary(
+            counts=dict(zip(views, row, strict=True)), groups=[(g, n) for g, n in groups]
         )
-        return [(d, d.dashboard_uuid in stars) for d in rows]
+
+    async def _chart_counts(self, uuids: list[UUID]) -> dict[UUID, int]:
+        if not uuids:
+            return {}
+        rows = await self.session.execute(
+            select(Chart.dashboard_uuid, func.count())
+            .where(Chart.dashboard_uuid.in_(uuids))
+            .group_by(Chart.dashboard_uuid)
+        )
+        return {d: n for d, n in rows}
 
     async def get(self, caller: Caller, dashboard_uuid: UUID) -> Dashboard:
         d = await self.session.scalar(
@@ -308,6 +419,19 @@ class DashboardService:
             d.filters, q, str(chart_uuid), values, today, chart.view, chart.title
         )
 
+    async def bind_board(
+        self, d: Dashboard, values: dict[str, Any], today: date
+    ) -> list[tuple[Bound, DatasetDef | None]]:
+        """整个看板的图一起绑，和 d.charts 的顺序一致；用到的数据集一次取齐。"""
+        queries = [StructuredQuery.model_validate(c.query) for c in d.charts]
+        defs = await self.datasets.definitions(list({q.dataset for q in queries}))
+        return [
+            self._bound(
+                d.filters, q, str(c.chart_uuid), values, today, c.view, c.title, defs.get(q.dataset)
+            )
+            for c, q in zip(d.charts, queries, strict=True)
+        ]
+
     async def bind_draft(
         self,
         caller: Caller,
@@ -334,6 +458,19 @@ class DashboardService:
         title: str,
     ) -> tuple[Bound, DatasetDef | None]:
         defn = await self.datasets.definition(q.dataset)
+        return self._bound(filters, q, key, values, today, view, title, defn)
+
+    @staticmethod
+    def _bound(
+        filters: list[BoardFilter],
+        q: StructuredQuery,
+        key: str | None,
+        values: dict[str, Any],
+        today: date,
+        view: dict[str, Any],
+        title: str,
+        defn: DatasetDef | None,
+    ) -> tuple[Bound, DatasetDef | None]:
         if defn is None:
             return Bound(q, [], [], view, title), None
         b: Binding = bind(filters, values, key, defn, today)
@@ -345,10 +482,11 @@ class DashboardService:
         self,
         dataset_uuid: UUID,
         *,
-        metrics: Iterable[UUID] = (),
-        fields: Iterable[str] = (),
+        metrics: Iterable[UUID],
+        fields: Iterable[str],
     ) -> list[ChartUsage]:
-        """哪些图用到了这个数据集（给了指标、字段就只算用到它们的）。全企业的看板都算，含别人的草稿。"""
+        """哪些图用到了这个数据集的这些指标、字段：删字段前要看到全部，不分页。
+        全企业的看板都算，含别人的草稿。"""
         want_metrics = {str(m) for m in metrics}
         want_fields = set(fields)
         rows = (
@@ -362,19 +500,43 @@ class DashboardService:
         out = []
         for chart, d in rows:
             q = chart.query or {}
-            if want_metrics or want_fields:
-                used_m = {str(m) for m in q.get("metrics") or []}
-                used_f = {x.get("field") for x in q.get("dims") or []} | {
-                    x.get("field") for x in q.get("filters") or []
-                }
-                if not (used_m & want_metrics or used_f & want_fields):
-                    continue
-            out.append(
-                ChartUsage(
-                    chart.chart_uuid, chart.title, d.dashboard_uuid, d.name, d.owner_uid, d.status
+            used_m = {str(m) for m in q.get("metrics") or []}
+            used_f = {x.get("field") for x in q.get("dims") or []} | {
+                x.get("field") for x in q.get("filters") or []
+            }
+            if used_m & want_metrics or used_f & want_fields:
+                out.append(
+                    ChartUsage(
+                        chart.chart_uuid,
+                        chart.title,
+                        d.dashboard_uuid,
+                        d.name,
+                        d.owner_uid,
+                        d.status,
+                    )
                 )
-            )
         return out
+
+    async def usage_page(
+        self, dataset_uuid: UUID, *, offset: int, limit: int
+    ) -> tuple[list[ChartUsage], int]:
+        """→ (这一页, 总数)：哪些图在用这个数据集。全企业的看板都算，含别人的草稿。"""
+        rows = await self.session.execute(
+            select(
+                Chart.chart_uuid,
+                Chart.title,
+                Dashboard.dashboard_uuid,
+                Dashboard.name,
+                Dashboard.owner_uid,
+                Dashboard.status,
+            )
+            .join(Dashboard, Dashboard.dashboard_uuid == Chart.dashboard_uuid)
+            .where(Chart.dataset_uuid == dataset_uuid)
+            .order_by(Dashboard.name, Dashboard.id, Chart.position, Chart.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return [ChartUsage(*r) for r in rows], await self.charts_on(dataset_uuid)
 
     async def charts_on(self, dataset_uuid: UUID) -> int:
         return int(
@@ -402,6 +564,7 @@ class DashboardService:
         """建图、换数据集时只能用自己能看的数据集。"""
         uuids = list({c.query.dataset for c in charts})
         defs = await self.datasets.definitions(uuids)
+        # 逐个：在已经取好的权限快照里判断；碰到看不了的那个才去问找谁申请，然后就抛出去
         for u in uuids:
             defn = defs.get(u)
             if defn is None:
@@ -467,3 +630,36 @@ def _clone_chart(c: Chart, dashboard_uuid: UUID) -> Chart:
         height=c.height,
         card_style=dict(c.card_style) if c.card_style else None,
     )
+
+
+# ── 列表的条件
+
+
+def _visible_to(caller: Caller) -> ColumnElement[bool]:
+    """和 Dashboard.visible_to 同一条规则的 SQL 写法。"""
+    return or_(
+        Dashboard.status == Status.PUBLISHED.value,
+        Dashboard.owner_uid == caller.operator_uid,
+    )
+
+
+def _starred_by(caller: Caller) -> ColumnElement[bool]:
+    return (
+        select(DashboardStar.id)
+        .where(
+            DashboardStar.dashboard_uuid == Dashboard.dashboard_uuid,
+            DashboardStar.uid == caller.operator_uid,
+        )
+        .exists()
+    )
+
+
+def _in_view(
+    caller: Caller, starred: ColumnElement[bool]
+) -> dict[DashboardView, list[ColumnElement[bool]]]:
+    return {
+        DashboardView.ALL: [],
+        DashboardView.STARRED: [starred],
+        DashboardView.MINE: [Dashboard.owner_uid == caller.operator_uid],
+        DashboardView.DRAFT: [Dashboard.status == Status.DRAFT.value],
+    }

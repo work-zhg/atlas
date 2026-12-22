@@ -4,15 +4,26 @@
  * 知识集列表（doc/design/knowledge-set-design.html）。智能体按知识集用知识：建智能体时选知识集，
  * 看到的介绍由知识集的维护人写。知识库都建在知识集里。
  */
-import { App, Button, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Button, Form, Input, Modal, Select, Skeleton, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
-import { useDebounced } from "@/lib/hooks";
+import {
+  CardGrid,
+  CountFilter,
+  DataTable,
+  EmptyState,
+  ItemCard,
+  ListToolbar,
+  PageHead,
+  SearchInput,
+  useDebounced,
+} from "@atlas/ui";
 
 import {
   type FoundDocument,
@@ -56,112 +67,97 @@ export function KnowledgeListPage() {
   }, [data, keyword, scope, sort]);
 
   return (
-    <div className={styles.page}>
-      <header className={styles.head}>
-        <div className={styles.titleRow}>
-          <h1 className={styles.title}>
-            知识集{" "}
-            <Tooltip title="智能体按知识集使用知识：建智能体时选知识集，它看到的介绍由知识集的维护人来写。知识库都建在知识集里。">
-              <Icon name="help" size={15} style={{ color: "var(--fg-4)", verticalAlign: -2 }} />
-            </Tooltip>
-          </h1>
-          <span className={styles.action} style={{ display: "inline-flex", gap: 8 }}>
-            <Button icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-              新建知识集
-            </Button>
-            {/* 最常做的事：把一份文件放进知识库。选好放哪个库，直接到那个库的上传 */}
-            <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploadPick(true)}>
-              上传文档
-            </Button>
-          </span>
-        </div>
-        <div className={styles.toolbar}>
-          <Segmented
-            value={scope}
-            onChange={(v) => setScope(v as Scope)}
-            options={[
-              { value: "all", label: "全部" },
-              { value: "mine", label: "我维护的" },
-              { value: "shared", label: "可查阅的" },
-            ]}
+    <PageFrame
+      head={
+        <>
+          <PageHead
+            title="知识集"
+            sub="智能体按知识集使用知识：建智能体时选知识集，它看到的介绍由知识集的维护人来写。知识库都建在知识集里"
+            extra={
+              <>
+                <Button icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+                  新建知识集
+                </Button>
+                {/* 最常做的事：把一份文件放进知识库。选好放哪个库，直接到那个库的上传 */}
+                <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploadPick(true)}>
+                  上传文档
+                </Button>
+              </>
+            }
           />
-          <Input
-            allowClear
-            style={{ width: 260 }}
-            prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-            placeholder="搜索知识集、文档"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
-          <span style={{ flex: 1 }} />
-          <Select
-            style={{ width: 120 }}
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "updated", label: "最近更新" },
-              { value: "name", label: "名称" },
-              { value: "docs", label: "文档数" },
-            ]}
-          />
-        </div>
-      </header>
-
-      {uploadPick && <UploadTargetModal sets={data?.data ?? []} onClose={() => setUploadPick(false)} />}
-      <div className={styles.body}>
-        {error && <Typography.Text type="danger">{(error as Error).message}</Typography.Text>}
-        {isPending ? (
-          <Skeleton active />
-        ) : list.length === 0 && docs.length === 0 ? (
-          <Empty
-            description={keyword ? (found.isFetching ? "正在找…" : "没有找到，换个关键词试试") : "还没有知识集"}
-            style={{ marginTop: 60 }}
+          <ListToolbar
+            extra={
+              <Select
+                style={{ width: 120 }}
+                value={sort}
+                onChange={setSort}
+                options={[
+                  { value: "updated", label: "最近更新" },
+                  { value: "name", label: "名称" },
+                  { value: "docs", label: "文档数" },
+                ]}
+              />
+            }
           >
-            {!keyword && (
+            <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索知识集、文档" />
+            <CountFilter<Scope>
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "all", label: "全部", count: data?.data.length },
+                { value: "mine", label: "我维护的", count: data?.data.filter((s) => s.can_manage).length },
+                { value: "shared", label: "可查阅的", count: data?.data.filter((s) => !s.can_manage).length },
+              ]}
+            />
+          </ListToolbar>
+        </>
+      }
+    >
+      {uploadPick && <UploadTargetModal sets={data?.data ?? []} onClose={() => setUploadPick(false)} />}
+      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={(error as Error).message} />}
+      {isPending ? (
+        <Skeleton active />
+      ) : list.length === 0 && docs.length === 0 ? (
+        <EmptyState
+          action={
+            !keyword && (
               <Button type="primary" onClick={() => setCreating(true)}>
                 新建知识集
               </Button>
-            )}
-          </Empty>
-        ) : (
-          <div className={styles.grid}>
-            {list.map((s) => (
-              <Link key={s.id} href={`/knowledge/sets/${s.id}`} className={styles.card} style={{ color: "inherit" }}>
-                <div className={styles.cardHead}>
-                  <span className={styles.avatar} style={{ background: "var(--primary-soft)", fontSize: 20 }}>
-                    {s.icon}
-                  </span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className={styles.cardName}>
-                      {s.name}
-                      {s.can_manage && (
-                        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                          我维护
-                        </Tag>
-                      )}
-                    </div>
-                    <div className={styles.cardSub}>{maintainerLine(s)}</div>
-                  </div>
-                </div>
-                <div className={styles.cardDesc}>
-                  {s.description || <span style={{ color: "var(--warning, #b7791f)" }}>{NO_DESCRIPTION}</span>}
-                </div>
-                <div className={styles.cardFoot}>
+            )
+          }
+        >
+          {keyword ? (found.isFetching ? "正在找…" : "没有找到，换个关键词试试") : "还没有知识集"}
+        </EmptyState>
+      ) : (
+        <CardGrid>
+          {list.map((s) => (
+            <ItemCard
+              key={s.id}
+              href={`/knowledge/sets/${s.id}`}
+              icon={
+                <span className={styles.avatar} style={{ background: "var(--primary-soft)", fontSize: 20 }}>
+                  {s.icon}
+                </span>
+              }
+              title={s.name}
+              tags={s.can_manage && <Tag color="blue">我维护</Tag>}
+              sub={maintainerLine(s)}
+              desc={s.description || <span style={{ color: "var(--warning)" }}>{NO_DESCRIPTION}</span>}
+              foot={
+                <>
                   <Icon name="book" size={13} />
-                  <span>
-                    {s.dataset_count} 个知识库 · {s.document_count} 份文档
-                  </span>
-                  <span style={{ flex: 1 }} />
-                  <span>更新于 {relativeTime(s.updated_at)}</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-        {!isPending && docs.length > 0 && <FoundDocuments docs={docs} total={found.data?.total ?? docs.length} />}
-      </div>
+                  {s.dataset_count} 个知识库 · {s.document_count} 份文档
+                </>
+              }
+              actions={<span>更新于 {relativeTime(s.updated_at)}</span>}
+            />
+          ))}
+        </CardGrid>
+      )}
+      {!isPending && docs.length > 0 && <FoundDocuments docs={docs} total={found.data?.total ?? docs.length} />}
       <CreateSetModal open={creating} onClose={() => setCreating(false)} />
-    </div>
+    </PageFrame>
   );
 }
 
@@ -171,10 +167,8 @@ function FoundDocuments({ docs, total }: { docs: FoundDocument[]; total: number 
       <Typography.Title level={5} style={{ marginBottom: 8 }}>
         文件名匹配的文档 {total}
       </Typography.Title>
-      <Table<FoundDocument>
+      <DataTable<FoundDocument>
         rowKey="id"
-        size="middle"
-        pagination={false}
         dataSource={docs}
         columns={[
           {

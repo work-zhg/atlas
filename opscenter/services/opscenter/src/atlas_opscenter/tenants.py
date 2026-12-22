@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -64,6 +65,8 @@ _RETRY = (timedelta(seconds=10), timedelta(minutes=10))
 _REJECT = (timedelta(minutes=5), timedelta(hours=1))
 #: 一次推进最多连做多少步（删除一批算一步）：别让一个大租户占住实例
 _MAX_STEPS_PER_ADVANCE = 50
+#: 页面上最多列多少个进行中的操作（一个租户同时最多一个，平时只有几个）
+RUNNING_MAX = 100
 #: 自助注册建企业没等到回答时，过多久再去确认：用户中心建企业是一个事务，远比调用超时短；
 #: 等它做完再问，免得它还没提交就被判成「没建成」
 _CONFIRM_AFTER = timedelta(minutes=3)
@@ -166,13 +169,22 @@ def operation_view(op: TenantOperation, steps: list[OperationStep]) -> dict[str,
 
 
 async def _steps(session: AsyncSession, op: TenantOperation) -> list[OperationStep]:
-    return list(
-        await session.scalars(
+    return (await _steps_of(session, [op]))[op.operation_uuid]
+
+
+async def _steps_of(
+    session: AsyncSession, ops: Sequence[TenantOperation]
+) -> dict[UUID, list[OperationStep]]:
+    out: dict[UUID, list[OperationStep]] = {op.operation_uuid: [] for op in ops}
+    if out:
+        rows = await session.scalars(
             select(OperationStep)
-            .where(OperationStep.operation_uuid == op.operation_uuid)
+            .where(OperationStep.operation_uuid.in_(out))
             .order_by(OperationStep.seq)
         )
-    )
+        for step in rows:
+            out[step.operation_uuid].append(step)
+    return out
 
 
 # ───────────────────────────── 推进
@@ -184,8 +196,14 @@ class StepRunner:
     def __init__(self, client: OpsClient) -> None:
         self.client = client
 
-    async def advance(self, session: AsyncSession, op: TenantOperation) -> bool:
-        """→ 操作做完了没有。每做完一步提交一次：崩在半路从下一步接着做。"""
+    async def advance(
+        self, session: AsyncSession, op: TenantOperation, still_mine: Callable[[], Awaitable[bool]]
+    ) -> bool:
+        """→ 操作做完了没有。每做完一步提交一次：崩在半路从下一步接着做。
+
+        still_mine：每做完一步续一次租约，返回还归不归本实例。★ 关闭租户要删很多批，几十步加起来
+        比一个租约长得多，不续的话别的实例会中途接手，两边一起推进。
+        """
         steps = await _steps(session, op)
         for _ in range(_MAX_STEPS_PER_ADVANCE):
             step = next((s for s in steps if s.status != "DONE"), None)
@@ -228,6 +246,9 @@ class StepRunner:
                 step.attempts += 1
                 step.next_attempt_at = now
             await session.commit()
+            if not await still_mine():
+                logger.warning("租户 %s 的 %s 已经由别的实例接手", op.tenant_code, op.kind)
+                return False
         return False
 
     async def _finish(self, session: AsyncSession, op: TenantOperation) -> None:
@@ -371,11 +392,24 @@ class TenantOps:
     def _uc(self) -> str:
         return self.registry.user_center.code
 
-    async def _uc_call(self, method: str, path: str, payload: Any = None, *, who: Who) -> Any:
+    async def _uc_call(
+        self,
+        method: str,
+        path: str,
+        payload: Any = None,
+        *,
+        who: Who,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
         """直接问用户中心（不属于某个操作的读写）。失败翻成接口错误。"""
         try:
             return await self.client.call(
-                self._uc, method, path, payload, stamp=stamp_of(who.operator_uuid, who.name)
+                self._uc,
+                method,
+                path,
+                payload,
+                stamp=stamp_of(who.operator_uuid, who.name),
+                params=params,
             )
         except CallFailed as exc:
             if exc.status == 404:
@@ -386,43 +420,52 @@ class TenantOps:
 
     # ── 查
 
-    async def list(self, who: Who) -> list[dict[str, Any]]:
-        tenants = await self._uc_call("GET", "/tenants", who=who) or []
-        running = {o.tenant_uuid: o for o in await self._running()}
-        sources = await self._sources()
-        out = []
-        for t in tenants:
-            uuid = UUID(t["id"])
-            op = running.get(uuid)
-            out.append(
-                {
-                    **t,
-                    "source": sources.get(uuid),
-                    "operation": await self._brief(op) if op else None,
-                }
-            )
-        return out
+    async def search(self, who: Who, **params: Any) -> dict[str, Any]:
+        """一页租户（用户中心给），补上来源和进行中的操作。→ {data, total, counts}"""
+        page = await self._uc_call("GET", "/tenants/search", who=who, params=params)
+        uuids = [UUID(t["id"]) for t in page["data"]]
+        sources = await self._sources(uuids)
+        briefs = await self._briefs(uuids)
+        page["data"] = [
+            {**t, "source": sources.get(u), "operation": briefs.get(u)}
+            for u, t in zip(uuids, page["data"], strict=True)
+        ]
+        return page
+
+    async def in_progress(self, who: Who) -> list[dict[str, Any]]:
+        """有进行中操作的租户（左侧列表，页面每 10 秒问一次）。没有就不用问用户中心。"""
+        briefs = await self._briefs()
+        if not briefs:
+            return []
+        page = await self._uc_call(
+            "GET",
+            "/tenants/search",
+            who=who,
+            params={"ids": [str(u) for u in briefs], "limit": len(briefs)},
+        )
+        found = {UUID(t["id"]): t for t in page["data"]}
+        return [{**found[u], "operation": op} for u, op in briefs.items() if u in found]
 
     async def get(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
         return await self._uc_call("GET", f"/tenants/{tenant_uuid}", who=who)  # type: ignore[no-any-return]
 
     async def detail(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
         t = await self.get(tenant_uuid, who)
-        return {**t, "source": (await self._sources(tenant_uuid)).get(tenant_uuid)}
+        return {**t, "source": (await self._sources([tenant_uuid])).get(tenant_uuid)}
 
     async def code_taken(self, code: str, who: Who) -> bool:
         """企业代码有没有被占用：问用户中心，只回答是或否。"""
         out = await self._uc_call("GET", f"/tenant-codes/{code}", who=who)
         return bool((out or {}).get("taken"))
 
-    async def _sources(self, tenant_uuid: UUID | None = None) -> dict[UUID, str]:
+    async def _sources(self, tenant_uuids: Sequence[UUID]) -> dict[UUID, str]:
         """租户的来源 = 开通它的那次操作的发起人（OPERATOR | SIGNUP）。不是运营中心开的（系统租户、
         运营中心之前建的）没有。"""
         stmt = select(TenantOperation.tenant_uuid, TenantOperation.initiator).where(
-            TenantOperation.kind == "OPEN", TenantOperation.status != "VOID"
+            TenantOperation.kind == "OPEN",
+            TenantOperation.status != "VOID",
+            TenantOperation.tenant_uuid.in_(tenant_uuids),
         )
-        if tenant_uuid is not None:
-            stmt = stmt.where(TenantOperation.tenant_uuid == tenant_uuid)
         return {t: i for t, i in (await self.session.execute(stmt)).all()}
 
     async def operations(self, tenant_uuid: UUID) -> list[dict[str, Any]]:
@@ -433,26 +476,46 @@ class TenantOps:
                 .order_by(TenantOperation.created_at.desc())
             )
         )
-        return [operation_view(op, await _steps(self.session, op)) for op in ops]
+        steps = await _steps_of(self.session, ops)
+        return [operation_view(op, steps[op.operation_uuid]) for op in ops]
 
     async def running(self) -> list[dict[str, Any]]:
-        return [operation_view(op, await _steps(self.session, op)) for op in await self._running()]
+        ops = await self._running()
+        steps = await _steps_of(self.session, ops)
+        return [operation_view(op, steps[op.operation_uuid]) for op in ops]
 
-    async def _running(self) -> list[TenantOperation]:
-        return list(
+    async def _running(
+        self, tenant_uuids: Sequence[UUID] | None = None, *, limit: int = RUNNING_MAX
+    ) -> list[TenantOperation]:
+        """进行中的操作（一个租户同时最多一个）。做完就不在里面；卡住很多时只给最早的一批。"""
+        stmt = select(TenantOperation).where(TenantOperation.status == "RUNNING")
+        if tenant_uuids is not None:
+            stmt = stmt.where(TenantOperation.tenant_uuid.in_(tenant_uuids))
+        stmt = stmt.order_by(TenantOperation.created_at, TenantOperation.id).limit(limit)
+        return list(await self.session.scalars(stmt))
+
+    async def _briefs(
+        self, tenant_uuids: Sequence[UUID] | None = None
+    ) -> dict[UUID, dict[str, Any]]:
+        """→ {租户: 进行中的操作}。stuck：有一步失败了、等着重试。"""
+        ops = await self._running(tenant_uuids)
+        if not ops:
+            return {}
+        stuck = set(
             await self.session.scalars(
-                select(TenantOperation)
-                .where(TenantOperation.status == "RUNNING")
-                .order_by(TenantOperation.created_at)
+                select(OperationStep.operation_uuid).where(
+                    OperationStep.operation_uuid.in_([o.operation_uuid for o in ops]),
+                    OperationStep.status == "FAILED",
+                )
             )
         )
-
-    async def _brief(self, op: TenantOperation) -> dict[str, Any]:
-        steps = await _steps(self.session, op)
         return {
-            "id": str(op.operation_uuid),
-            "kind": op.kind,
-            "stuck": any(s.status == "FAILED" for s in steps),
+            o.tenant_uuid: {
+                "id": str(o.operation_uuid),
+                "kind": o.kind,
+                "stuck": o.operation_uuid in stuck,
+            }
+            for o in ops
         }
 
     # ── 开通
@@ -603,19 +666,13 @@ class TenantOps:
         entry = self.registry.get(system)
         if entry is None or not entry.has(Capability.LIFECYCLE):
             raise Invalid("VALIDATION_FAILED", f"系统 {system} 不接租户", field="system")
-        started, skipped = 0, []
-        for t in await self._uc_call("GET", "/tenants", who=by) or []:
-            if t.get("status") == "closed":
-                continue
-            try:
-                async with self.session.begin_nested():
-                    await self._start(
-                        UUID(t["id"]), t["code"], "BACKFILL", by, {"system": system}, None
-                    )
-                started += 1
-            except Conflict:
-                skipped.append(t["code"])
-        return {"started": started, "skipped": skipped}
+        tenants = await self._uc_call("GET", "/tenants", who=by) or []
+        wanted = {UUID(t["id"]): t["code"] for t in tenants if t.get("status") != "closed"}
+        started = await self._start_many(wanted, "BACKFILL", by, {"system": system}, None)
+        return {
+            "started": len(started),
+            "skipped": [code for tenant, code in wanted.items() if tenant not in started],
+        }
 
     async def _was_suspended(self, tenant_uuid: UUID) -> bool:
         """用户中心那边已经放开了，但上一次停用可能做了一半：看最后一次操作是不是停用。"""
@@ -638,12 +695,60 @@ class TenantOps:
         *,
         initiator: Initiator = Initiator.OPERATOR,
     ) -> tuple[TenantOperation, list[OperationStep]]:
-        if await self.session.scalar(
-            select(TenantOperation.id).where(
-                TenantOperation.tenant_uuid == tenant_uuid, TenantOperation.status == "RUNNING"
+        started = await self._start_many(
+            {tenant_uuid: code}, kind, by, params, reason, initiator=initiator
+        )
+        if tenant_uuid not in started:
+            raise _running()
+        return started[tenant_uuid]
+
+    async def _start_many(
+        self,
+        tenants: Mapping[UUID, str],
+        kind: str,
+        by: Who,
+        params: dict[str, Any],
+        reason: str | None,
+        *,
+        initiator: Initiator = Initiator.OPERATOR,
+    ) -> dict[UUID, tuple[TenantOperation, list[OperationStep]]]:
+        """给几个租户（uuid → 企业代码）各发起一个同样的操作，一次写完。
+
+        还有进行中操作的不在返回里。写的这一刻别处正好也发起了（唯一约束）：整批不写，抛冲突。
+        """
+        busy = set(
+            await self.session.scalars(
+                select(TenantOperation.tenant_uuid).where(
+                    TenantOperation.tenant_uuid.in_(tenants), TenantOperation.status == "RUNNING"
+                )
             )
-        ):
-            raise Conflict("OPERATION_RUNNING", "这个租户还有进行中的操作，等它做完再来")
+        )
+        out = {
+            tenant: self._operation(tenant, code, kind, by, params, reason, initiator)
+            for tenant, code in tenants.items()
+            if tenant not in busy
+        }
+        self.session.add_all(op for op, _ in out.values())
+        self.session.add_all(step for _, steps in out.values() for step in steps)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if "uq_ops_tenant_operation_running" not in str(exc.orig):
+                raise
+            raise _running() from exc
+        return out
+
+    def _operation(
+        self,
+        tenant_uuid: UUID,
+        code: str,
+        kind: str,
+        by: Who,
+        params: dict[str, Any],
+        reason: str | None,
+        initiator: Initiator,
+    ) -> tuple[TenantOperation, list[OperationStep]]:
+        """一个操作和它的各步（还没写库），连同一条运营审计。"""
         entry = record(
             self.session,
             by,
@@ -666,7 +771,6 @@ class TenantOps:
             requested_by_name=by.name,
             audit_uuid=entry.audit_uuid,
         )
-        self.session.add(op)
         steps = [
             OperationStep(
                 step_uuid=uuid4(),
@@ -681,13 +785,6 @@ class TenantOps:
             )
             for i, (system, action) in enumerate(self.planner.plan(kind, params), start=1)
         ]
-        self.session.add_all(steps)
-        try:
-            await self.session.flush()
-        except IntegrityError as exc:
-            if "uq_ops_tenant_operation_running" not in str(exc.orig):
-                raise
-            raise Conflict("OPERATION_RUNNING", "这个租户还有进行中的操作，等它做完再来") from exc
         return op, steps
 
     async def retry_now(self, operation_uuid: UUID, by: Who) -> dict[str, Any]:
@@ -727,7 +824,7 @@ class TenantOps:
         return out  # type: ignore[no-any-return]
 
     async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> dict[str, Any]:
-        if (await self._sources(tenant_uuid)).get(tenant_uuid) == Initiator.SIGNUP:
+        if (await self._sources([tenant_uuid])).get(tenant_uuid) == Initiator.SIGNUP:
             # 补发会替掉他自己设的密码，还会让运营人员拿到这个企业的管理员（用户中心也会拒绝）
             raise Conflict(
                 "SIGNUP_TENANT", "自助注册的企业不补发临时密码：首个管理员的密码是他自己设的"
@@ -744,6 +841,10 @@ class TenantOps:
             result="OK",
         )
         return out  # type: ignore[no-any-return]
+
+
+def _running() -> Conflict:
+    return Conflict("OPERATION_RUNNING", "这个租户还有进行中的操作，等它做完再来")
 
 
 def _guard_system(t: dict[str, Any], what: str) -> None:
@@ -834,6 +935,7 @@ class OperationSweeper(Job):
                 )
             )
         done = 0
+        # 逐个：每个操作各自领、各自推进（一步是一次跨系统调用），别的副本也在领
         for op_uuid in due:
             if await self._advance(op_uuid):
                 done += 1
@@ -859,11 +961,30 @@ class OperationSweeper(Job):
             )
             assert op is not None
             try:
-                return await self._runner.advance(s, op)
+                return await self._runner.advance(s, op, lambda: self._extend(op_uuid))
             except Exception:
                 logger.exception("推进租户操作 %s 出错", op_uuid)
                 return False
             finally:
-                if op.status == "RUNNING":
-                    op.lease_owner = op.lease_until = None
-                    await s.commit()
+                await s.rollback()  # 出错时可能还锁着这一行，放锁用的是另一条连接
+                await self._release(op_uuid)
+
+    async def _extend(self, op_uuid: UUID) -> bool:
+        return await self._mine(op_uuid, lease_until=utcnow() + self._lease)
+
+    async def _release(self, op_uuid: UUID) -> None:
+        """★ 只放自己的：租约过期后可能已经在别的实例手里。"""
+        await self._mine(op_uuid, lease_owner=None, lease_until=None)
+
+    async def _mine(self, op_uuid: UUID, **values: Any) -> bool:
+        async with self._sessions() as s:
+            changed = await s.execute(
+                update(TenantOperation)
+                .where(
+                    TenantOperation.operation_uuid == op_uuid,
+                    TenantOperation.lease_owner == self._owner,
+                )
+                .values(**values)
+            )
+            await s.commit()
+            return getattr(changed, "rowcount", 0) == 1

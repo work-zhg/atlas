@@ -5,8 +5,9 @@
  * （运营中心「新企业的 MCP 服务」也用），这里转出去；只有 Atlas 用的（发现结果的挑选、详情里的连接信息）
  * 写在这里。
  */
+import { DataTable } from "@atlas/ui";
 import { EffectTag, STREAM_LABEL, TLS_LABEL, type GwKind, str } from "@atlas/mcp-forms-ui";
-import { Alert, Table, Tag } from "antd";
+import { Alert, Tag } from "antd";
 
 import type { GwDiscovered, GwDiscoveredTool } from "@/api/mcp-gateway";
 import styles from "./catalog.module.css";
@@ -82,11 +83,10 @@ export function DiscoveredTable({
           服务 <code>{found.services.join("、")}</code>（grpc.health、grpc.reflection 等系统服务不列出）
         </div>
       )}
-      <Table<GwDiscoveredTool>
-        size="small"
+      <DataTable<GwDiscoveredTool>
+        inset
         rowKey="key"
         dataSource={found.tools}
-        pagination={false}
         scroll={{ y: 320 }}
         rowSelection={
           mcp

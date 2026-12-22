@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 
 import { AtlasClientProvider } from "@atlas/chat-ui/src/client";
 import { ApiError, atlasClient } from "@/lib/http";
-import { atlasTheme } from "@/theme/antd";
+import { atlasTheme } from "@atlas/ui";
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({

@@ -68,5 +68,6 @@ class DatasetEvents:
 
     async def publish(self, session: AsyncSession, rt: Runtime, event: Any) -> None:
         """按登记的顺序逐个调用；调用方负责提交事务。"""
+        # 逐个：登记的几个领域按先后处理同一个事件
         for handler in self._handlers[type(event)]:
             await handler(session, rt, event)

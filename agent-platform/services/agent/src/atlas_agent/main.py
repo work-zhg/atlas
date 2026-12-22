@@ -3,13 +3,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import signal
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from atlas_appconfig import LiveParams, preload
 from atlas_engine.contracts import SYSTEM_BUSY, EngineError
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,12 +21,12 @@ from .api.internal import router as internal_router
 from .api.v1 import router as v1_router
 from .api.v1.previews import install_log_mask
 from .api.v1.tenant_settings import tenant_config_router
-from .auth.service import listen_invalidations
 from .auth.uc import UCClient
 from .browser.component import BrowserComponent
 from .capacity import CapacityService
 from .cli.runtime import CliRuntime
 from .config import get_settings
+from .db.schema import SCHEMA
 from .db.session import get_sessionmaker
 from .device.gateway import DeviceGateway, GatewayUnavailable
 from .device.sessions import DeviceSessions
@@ -38,36 +38,16 @@ from .memory import Backfiller, make_memory_runtime
 from .ops import mount_ops
 from .ops.setup import SetupStore
 from .outbound import IdentityScopeMiddleware
-from .redisx import get_redis_component, make_redis, shared_redis
+from .redisx import get_redis_component, make_redis, shared_notices, shared_redis
 from .runtime_config import RuntimeConfig
 from .sandbox.base.lifecycle.templates import template_publisher
 from .sandbox.component import SandboxComponent
+from .services.service_models import follow_changes as follow_service_models
 from .stream.gate import StreamGate, StreamsBusy
 from .telemetry import setup_telemetry, shutdown_telemetry
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-
-def _on_sigterm(start_drain: Callable[[], None]) -> None:
-    """收到 SIGTERM 就开始停机交接（横向扩展设计 §6），再交给 uvicorn 原来的处理。
-
-    ★ 为什么不能等 lifespan 的 shutdown：uvicorn 收到信号后先停止接新连接，然后
-      **一直等进行中的响应结束**才走 lifespan shutdown —— 而会话 SSE 永不自己结束。
-      不在信号到达的那一刻就开始交接、关 SSE，进程只会被 K8s 强杀，run 走最慢的
-      租约过期接管。
-    ★ 只在主线程装得上（signal 的限制）：测试里 lifespan 跑在别的线程，跳过即可。
-    """
-    loop = asyncio.get_running_loop()
-    previous = signal.getsignal(signal.SIGTERM)
-
-    def handler(signum: int, frame: object) -> None:
-        loop.call_soon_threadsafe(start_drain)
-        if callable(previous):
-            previous(signum, frame)
-
-    with contextlib.suppress(ValueError):
-        signal.signal(signal.SIGTERM, handler)
 
 
 @asynccontextmanager
@@ -93,6 +73,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     executes = settings.server_role != "api"
     logger.info("atlas-server 启动：角色=%s 实例=%s", settings.server_role, instance_id())
+    # 库比代码旧就不启动（自己不迁移）：旧副本继续服务，而不是新副本带着错误接流量
+    await SCHEMA.check(settings.database_url)
     # ★ 遥测要在任何 span 产生之前装好。装不上不拦着进程起（它是旁路），
     #   但会把失败喊出来 —— 否则就成了「以为在采集其实没有」。
     setup_telemetry(settings)
@@ -132,6 +114,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     executor = app.state.executor
+    # 跨副本通知（notices.py）：先登记收到怎么办，再开始收
+    notices = shared_notices()
+    follow_service_models(notices)
+    notices.start()
     # 兜底与续租是定时任务库的实例任务（design-run-dispatch.html）：满了没接的、发版交出来的、
     # 崩溃后租约过期的、续跑信号丢了的 run 都由兜底任务接走。★ 停机时先交接、再停它 ——
     # 交接期间在跑的 run 还要续租
@@ -139,24 +125,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     register_jobs(jobs, executor, settings)
     jobs.start()
 
-    # ★ 停机交接：信号到达即开始（见 _on_sigterm），lifespan 的 shutdown 只是等它做完
+    # ★ 停机交接：信号到达即开始（atlas_lifecycle 的 Drain），lifespan 的收尾只是等它做完
     gate: StreamGate = app.state.stream_gate
 
-    def start_drain() -> None:
-        if getattr(app.state, "draining", False):
-            return
-        app.state.draining = True
-        logger.info("收到停机信号：关准入、关闭事件流、交接在跑的 run")
+    def hand_over() -> None:
+        logger.info("停机：关准入、关闭事件流、交接在跑的 run")
         gate.drain()
         app.state.drain_task = asyncio.create_task(executor.drain(), name="drain")
 
-    app.state.draining = False
-    _on_sigterm(start_drain)
-
-    background: list[asyncio.Task[None]] = [
-        # 授权快照失效广播（§7.3）：别的实例撤销了用户，本实例清缓存
-        asyncio.create_task(listen_invalidations(settings), name="authz-invalidations"),
-    ]
+    background: list[asyncio.Task[None]] = []
     maintainer = None
     if executes:
         # 全局单例任务（Pod 回收、会话后补记）：所有执行器竞选，一个在做（§7.1）
@@ -178,11 +155,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         background.append(asyncio.create_task(maintainer.run_forever(), name="maintainer"))
 
+    drain: Drain = app.state.drain
     try:
-        yield
+        async with drain.running(hand_over):
+            yield
     finally:
         await live_params.stop()
-        start_drain()  # 没收到 SIGTERM 的停机（本机 Ctrl-C、测试）也走交接
         await executor.shutdown()
         await jobs.stop()
         for task in background:
@@ -241,7 +219,7 @@ def create_app() -> FastAPI:
     app.state.capacity = CapacityService(app.state.runtime_config)
     app.include_router(tenant_config_router(app.state.runtime_config.config))
     # 定时任务（兜底、续租）：lifespan 里注册任务并启动；只读的管理接口在运营接口里
-    app.state.jobs = JobScheduler()
+    app.state.jobs = JobScheduler(instance=instance_id())  # 和 run 租约的 owner 一致
     # 运营接口（/ops/v1）：租户的创建、删除，份额，沙箱模板，系统参数，系统任务。
     # ★ 没有停用、恢复：Atlas 不知道租户状态，停用后用户中心对这个租户的人回答无权限
     mount_ops(app, settings)
@@ -343,16 +321,9 @@ def create_app() -> FastAPI:
             },
         )
 
-    @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
-
-    @app.get("/readyz", include_in_schema=False)
-    async def readyz(request: Request) -> JSONResponse:
-        """就绪探针：停机交接期间返回 503，负载均衡摘掉本实例（横向扩展设计 §6）。"""
-        if getattr(request.app.state, "draining", False):
-            return JSONResponse(status_code=503, content={"status": "draining"})
-        return JSONResponse(content={"status": "ok"})
+    # 就绪探针、停机摘流：停机交接期间 /readyz 回 503，负载均衡摘掉本实例（横向扩展设计 §3.1）
+    app.state.drain = drain = Drain()
+    drain.mount(app)
 
     return app
 

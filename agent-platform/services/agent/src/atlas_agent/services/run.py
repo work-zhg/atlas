@@ -291,13 +291,10 @@ class RunService:
         cancelled = 0
         frontier = [run_id]
         while frontier:
-            children: list[UUID] = []
-            for parent_id in frontier:
-                children.extend(await self._continuation.unfinished_children_of(parent_id))
-            for child_id in children:
+            frontier = await self._continuation.unfinished_children_of(frontier)
+            for child_id in frontier:  # 逐个：每个 run 各自锁行、各自收尾
                 await self._executor.cancel(child_id)
-            cancelled += len(children)
-            frontier = children
+            cancelled += len(frontier)
         return cancelled
 
     # ------------------------------------------------------------------ SSE

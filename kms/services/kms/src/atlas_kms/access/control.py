@@ -1,13 +1,15 @@
 """AccessControl：每个请求先问它（c4-model/kms/code-access.html）。
 
 加解密   caller(headers)：X-Caller-App 没写 401；写着 gateway、格式不对 403
-         authorize(caller, key, op)：这把密钥上没有「这个调用方 · 这种操作」403
+         granted(caller, keys, op) 一次查出能用的几把；
+         authorize(caller, key, op, granted)：这把密钥上没有「这个调用方 · 这种操作」403
 管理     admin(headers) → AdminPrincipal；require / require_audit 判级别
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -53,12 +55,18 @@ class AccessControl:
             raise CallerDenied(Forbidden("INVALID_CALLER", "调用方编码格式不对"), "invalid_caller")
         return raw
 
-    async def authorize(self, caller: str, key_uuid: UUID | None, code: str, op: Operation) -> None:
+    async def granted(self, caller: str, key_uuids: Collection[UUID], op: Operation) -> set[UUID]:
+        return await self.grants.granted_on(key_uuids, caller, op)
+
+    @staticmethod
+    def authorize(
+        caller: str, key_uuid: UUID | None, code: str, op: Operation, granted: Collection[UUID]
+    ) -> None:
         """key_uuid 为空 = 没有这个编码的密钥。
 
         和「没写在密钥上」回一样的话，不让人试探有哪些密钥。
         """
-        if key_uuid is not None and await self.grants.has_grant(key_uuid, caller, op):
+        if key_uuid is not None and key_uuid in granted:
             return
         raise CallerDenied(
             Forbidden(

@@ -5,23 +5,22 @@
  * 开通：第一步（用户中心建租户和首个管理员）同步做完，临时密码只显示这一次；各系统的创建（份额、
  * 新租户初始化：默认模型、默认技能、通用助手……）后台接着做。
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Segmented, Table, Tag, Tooltip } from "antd";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-
 import {
-  CopyAll,
-  ErrorBox,
-  Expiry,
-  OBSERVER_TIP,
-  OnceBox,
+  CountFilter,
+  DataTable,
+  ListToolbar,
   PageHead,
-  Seats,
-  TenantIcon,
-  TenantTags,
-  daysLeft,
-} from "@/components/common";
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Checkbox, Form, Input, InputNumber, Modal, Tag, Tooltip } from "antd";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { CopyAll, ErrorBox, Expiry, OBSERVER_TIP, OnceBox, Seats, TenantIcon, TenantTags } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
@@ -29,35 +28,22 @@ import { useTenantActions } from "@/components/tenantActions";
 import { UC, api, sys } from "@/lib/api";
 import { GB, SOURCE_LABEL } from "@/lib/format";
 import { TENANT_MODULE, useAccess, useSystems, withCapability } from "@/lib/session";
-import type { AppInfo, OpenResult, Quotas, Tenant } from "@/lib/types";
-
-type Filter = "all" | "active" | "expiring" | "suspended" | "closed";
-
-const FILTERS: Record<Filter, (t: Tenant) => boolean> = {
-  all: () => true,
-  active: (t) => t.status === "active" && t.usable,
-  // 到期：已过期，或 30 天内到期
-  expiring: (t) => t.status === "active" && !!t.expires_at && (daysLeft(t.expires_at) ?? 99) <= 30,
-  suspended: (t) => t.status === "suspended",
-  closed: (t) => t.status === "closed",
-};
+import { useTenants } from "@/lib/tenants";
+import type { AppInfo, OpenResult, Quotas, Tenant, TenantState } from "@/lib/types";
 
 export default function TenantsPage() {
   const router = useRouter();
   const acc = useAccess();
   const admin = acc.write(TENANT_MODULE);
-  const q = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<Tenant[]>("/tenants"), refetchInterval: 10_000 });
   const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [kw, setKw] = useState("");
+  const [filter, setFilter] = useState<TenantState>("all");
+  const [typed, setTyped] = useState("");
+  const kw = useDebounced(typed.trim(), 300);
+  const { page, pagination } = usePaging(`${filter} ${kw}`);
+  const q = useTenants({ q: kw, state: filter, page }, { refetchInterval: 10_000 });
   const actions = useTenantActions(admin, acc.owner(TENANT_MODULE));
 
-  const all = q.data ?? [];
-  const rows = useMemo(() => {
-    const k = kw.trim().toLowerCase();
-    return all.filter(FILTERS[filter]).filter((t) => !k || t.name.toLowerCase().includes(k) || t.code.includes(k));
-  }, [all, filter, kw]);
-  const n = (f: Filter) => all.filter(FILTERS[f]).length;
+  const n = (f: TenantState) => q.data?.counts[f];
 
   return (
     <>
@@ -72,28 +58,29 @@ export default function TenantsPage() {
           </Tooltip>
         }
       />
-      <div className="ops-toolbar">
-        <Input allowClear prefix={<Icon name="search" size={14} />} placeholder="搜索名称或企业代码" style={{ width: 260 }} value={kw} onChange={(e) => setKw(e.target.value)} />
-        <Segmented<Filter>
+      <ListToolbar>
+        <SearchInput placeholder="搜索名称或企业代码" value={typed} onChange={setTyped} />
+        <CountFilter<TenantState>
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: `全部 ${n("all")}` },
-            { value: "active", label: `正常 ${n("active")}` },
-            { value: "expiring", label: `到期 ${n("expiring")}` },
-            { value: "suspended", label: `已停用 ${n("suspended")}` },
-            { value: "closed", label: `已关闭 ${n("closed")}` },
+            { value: "all", label: "全部", count: n("all") },
+            { value: "active", label: "正常", count: n("active") },
+            { value: "expiring", label: "到期", count: n("expiring") },
+            { value: "suspended", label: "已停用", count: n("suspended") },
+            { value: "closed", label: "已关闭", count: n("closed") },
           ]}
         />
-      </div>
-      <ErrorBox error={q.error} />
-      <Table<Tenant>
+      </ListToolbar>
+      <DataTable<Tenant>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
-        dataSource={rows}
-        pagination={rows.length > 20 ? { pageSize: 20 } : false}
-        onRow={(t) => ({ onClick: () => router.push(`/tenants/${t.id}`), className: "ops-row-click" })}
-        locale={{ emptyText: "没有符合条件的租户" }}
+        dataSource={q.data?.data}
+        pagination={pagination(q.data?.total)}
+        onOpen={(t) => router.push(`/tenants/${t.id}`)}
+        empty="没有符合条件的租户"
         columns={[
           {
             title: "租户",
@@ -129,11 +116,7 @@ export default function TenantsPage() {
             align: "right",
             render: (_, t) =>
               t.status !== "closed" && (
-                <span onClick={(e) => e.stopPropagation()}>
-                  <Dropdown trigger={["click"]} placement="bottomRight" menu={actions.menu(t, { withView: () => router.push(`/tenants/${t.id}`) })}>
-                    <Button type="text" size="small" aria-label="更多" icon={<Icon name="more" />} />
-                  </Dropdown>
-                </span>
+                <RowActions items={actions.items(t)} />
               ),
           },
         ]}

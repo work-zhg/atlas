@@ -23,6 +23,7 @@ from uuid import UUID
 from atlas_tenancy import PurgeReport, SystemReason, TenantDataPurge, TenantOwned, TenantScope
 
 from .db import setup_table
+from .job_board import DatabaseJobBoard
 from .setup import SetupItem, SetupLedger
 
 if TYPE_CHECKING:
@@ -77,6 +78,10 @@ class TenantLifecycle(ABC):
     def setup_ledger(self) -> SetupLedger:
         """本系统的初始化记录（建在宿主的库里）。"""
         return SetupLedger(self._sessions)
+
+    def job_board(self) -> DatabaseJobBoard:
+        """本系统的定时任务状态板（建在宿主的库里）：系统任务接口靠它列出全部实例。"""
+        return DatabaseJobBoard(self._sessions)
 
     async def delete(self, tenant_uuid: UUID) -> PurgeReport:
         """删一批：先外部（在这个租户的上下文里），外部删完再删数据库（在 OPS 系统范围里）。"""

@@ -6,13 +6,13 @@
  * 按类别筛 = 后端的 action 前缀；「操作」列写中文说法，下面小字是原始编码，方便对日志。
  * ★ 登录、改密、开账号这些在用户中心（运营人员是系统租户里的人），那边有自己的审计。
  */
+import { DataTable, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Button, Drawer, Input, Segmented, Select, Table } from "antd";
+import { Button, Drawer, Segmented, Select } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { ErrorBox, PageHead, PersonAvatar, ResultTag } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { PersonAvatar, ResultTag } from "@/components/common";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { systemName, useMe, useSystems } from "@/lib/session";
@@ -96,7 +96,8 @@ export default function AuditPage() {
   return (
     <>
       <PageHead title="运营审计" sub="每个写操作一条，记在它所属的模块下；跨系统的操作（开通、停用、关闭）做完后补记结果。只能看，不能改" />
-      <div className="ops-toolbar">
+      <ListToolbar>
+        <SearchInput placeholder="在已加载的记录里搜" value={kw} onChange={setKw} />
         <Select
           value={module}
           onChange={setModule}
@@ -104,16 +105,15 @@ export default function AuditPage() {
           options={[{ value: "", label: "全部模块" }, ...(me?.modules ?? []).map((m) => ({ value: m.code, label: m.name }))]}
         />
         <Segmented value={action} onChange={(v) => setAction(v as string)} options={CATEGORIES} />
-        <Input allowClear prefix={<Icon name="search" size={14} />} placeholder="在已加载的记录里搜" style={{ width: 240 }} value={kw} onChange={(e) => setKw(e.target.value)} />
-      </div>
-      <ErrorBox error={q.error} />
-      <Table<AuditEntry>
+      </ListToolbar>
+      <DataTable<AuditEntry>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
         dataSource={rows}
-        pagination={false}
-        onRow={(e) => ({ onClick: () => setOpen(e), className: "ops-row-click" })}
-        locale={{ emptyText: "没有记录" }}
+        onOpen={(e) => setOpen(e)}
+        empty="没有记录"
         columns={[
           { title: "时间", dataIndex: "at", width: 180, render: (v: string) => <span className="ops-muted ops-nw">{dateTime(v)}</span> },
           {

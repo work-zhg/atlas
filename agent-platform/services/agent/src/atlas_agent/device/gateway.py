@@ -1,6 +1,6 @@
 """设备网关的内部接口（c4-model/agent/device/code-device-session.html · DeviceGateway）。
 
-    presence      查在线：在线表里有这台设备，就有它连在哪个网关实例上
+    presence      查在线：在线表里有这台设备，就有它连在哪个网关实例上；几台一次查用 presence_of
     register      登记本轮能力（真实上游和启动参数），换回会话令牌和设备视角的地址
     host_url      这个会话在设备所在实例上的地址（Agent 服务的上游连接连这里）
     revoke        作废会话登记
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -36,6 +36,9 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+#: 设备网关一次最多查几台（它的 PRESENCE_BATCH_MAX）
+_PRESENCE_BATCH = 500
 
 
 class GatewayUnavailable(RuntimeError):
@@ -131,17 +134,28 @@ class DeviceGateway:
     # ------------------------------------------------------------------ 在线、登记
 
     async def presence(self, device_uuid: str) -> DeviceStatus | None:
-        resp = await self._request("GET", f"{self._base}/internal/presence/{device_uuid}")
-        if resp.status_code == 404:
-            return None
-        body = _json(resp)
-        return DeviceStatus(
-            device_uuid=str(body.get("device") or device_uuid),
-            instance=str(body.get("instance") or self._base),
-            name=str(body.get("name") or ""),
-            owner=str(body.get("owner") or ""),
-            report=body.get("report") if isinstance(body.get("report"), dict) else {},
-        )
+        return (await self.presence_of([device_uuid])).get(device_uuid)
+
+    async def presence_of(self, device_uuids: Sequence[str]) -> dict[str, DeviceStatus]:
+        """几台设备一次查；不在线的不在结果里。"""
+        wanted = list(dict.fromkeys(device_uuids))
+        out: dict[str, DeviceStatus] = {}
+        for i in range(0, len(wanted), _PRESENCE_BATCH):
+            resp = await self._request(
+                "POST",
+                f"{self._base}/internal/presence",
+                json={"devices": wanted[i : i + _PRESENCE_BATCH]},
+            )
+            for body in _json(resp).get("data") or []:
+                status = DeviceStatus(
+                    device_uuid=str(body["device"]),
+                    instance=str(body.get("instance") or self._base),
+                    name=str(body.get("name") or ""),
+                    owner=str(body.get("owner") or ""),
+                    report=body.get("report") if isinstance(body.get("report"), dict) else {},
+                )
+                out[status.device_uuid] = status
+        return out
 
     async def register(
         self,

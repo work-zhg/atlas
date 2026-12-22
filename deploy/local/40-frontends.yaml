@@ -39,7 +39,7 @@ spec:
         - name: uc-web
           image: atlas-frontends:dev
           imagePullPolicy: Never
-          command: ["node", "/app/uc/server.js"]
+          command: ["node", "/app/uc/usercenter/web/server.js"]
           env: [{name: PORT, value: "3100"}]
           ports: [{containerPort: 3100}]
           readinessProbe:

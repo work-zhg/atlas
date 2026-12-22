@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -32,18 +32,21 @@ from ..db.models import (
 )
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
-from ..index.loader import sync_doc_payload
+from ..index.loader import sync_doc_payloads
 from ..index.versions import stores
 from ..parse import SUPPORTED_EXTENSIONS, parse
 from ..parse.extractor import extension_of
 from ..runtime import Runtime
 from ..segment import index_processor
 from .limits import MB, UploadLimits
-from .runner import pause_key, supersede
+from .runner import pause_documents, pause_key, supersede
 
 __all__ = ["DocumentService", "UploadFile", "on_dataset_deleted", "version_key"]
 
 logger = logging.getLogger(__name__)
+
+#: 删文档时的暂停标记留多久：够正在跑的那一批走到下一个检查点
+_DELETED_PAUSE_S = 3600
 
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
@@ -55,12 +58,11 @@ async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDele
     docs = (
         await session.scalars(select(Document.uuid).where(Document.dataset_uuid == ds.uuid))
     ).all()
-    for doc_uuid in docs:  # 正在跑的入库任务看到暂停标记会停下，看到文档没了会直接退出
-        await rt.redis.set(pause_key(doc_uuid), "1", ex=3600)
+    await pause_documents(rt.redis, docs, ttl_s=_DELETED_PAUSE_S)
     await session.execute(delete(Document).where(Document.dataset_uuid == ds.uuid))
     prefix = f"{ds.storage_prefix}/"
     try:
-        await asyncio.to_thread(rt.storage.delete_prefix, prefix)
+        await asyncio.to_thread(rt.storage.delete_prefixes, [prefix])
     except Exception:
         logger.warning("删除知识库原文件失败：%s", prefix, exc_info=True)
 
@@ -449,47 +451,56 @@ class DocumentService:
         ]
 
     async def supersede(
-        self, access: DatasetAccess, doc: Document, old_ids: list[UUID]
-    ) -> list[Document]:
-        """把已经传上来的文档设为这几份的新版本（同上传时指定 supersedes，只是事后补设）。
+        self, access: DatasetAccess, pairs: dict[UUID, list[UUID]]
+    ) -> dict[UUID, list[Document]]:
+        """把已经传上来的文档设为旧文档的新版本（同上传时指定 supersedes，只是事后补设）。
 
-        几份旧版本各自有版本组的并成一组。文档已入库完成的现在就取代；还在入库的，入库完成时取代。
-        → 被取代的旧版本。
+        pairs：新文档 → 它取代的几份旧版本，一次可以设多份。旧版本各自有版本组的并成一组。
+        文档已入库完成的现在就取代；还在入库的，入库完成时取代。→ 每份新文档取代掉的旧版本。
         """
         access.require_write()
-        if not old_ids or doc.uuid in old_ids:
-            raise Invalid("请选择要被取代的旧版本（不能是它自己）")
-        olds = list(
-            (
-                await self._s.scalars(
-                    select(Document).where(
-                        Document.uuid.in_(old_ids), Document.dataset_uuid == doc.dataset_uuid
-                    )
-                )
-            ).all()
+        named = [*pairs, *(o for olds in pairs.values() for o in olds)]
+        if not all(pairs.values()) or len(named) != len(set(named)):
+            raise Invalid("请选择要被取代的旧版本：不能是它自己，一份旧文档只能被一份新文档取代")
+        rows = await self._s.scalars(
+            select(Document).where(
+                Document.uuid.in_(named), Document.dataset_uuid == access.ds.uuid
+            )
         )
-        if len(olds) != len(set(old_ids)):
-            raise NotFound("要取代的旧版本不存在")
-        group = (
-            doc.version_group or next((o.version_group for o in olds if o.version_group), None)
-        ) or olds[0].uuid
-        for o in [doc, *olds]:
-            if o.version_group is not None and o.version_group != group:
-                await self._s.execute(
-                    update(Document)
-                    .where(Document.version_group == o.version_group)
-                    .values(version_group=group)
+        docs = {d.uuid: d for d in rows}
+        if len(docs) != len(named):
+            raise NotFound("文档不存在，可能刚被删除")
+
+        merged: dict[UUID, UUID] = {}  # 并进来的版本组 → 并到哪一组
+        owner: dict[UUID, UUID] = {}  # 版本组 → 哪份新文档的
+        for new_uuid, old_uuids in pairs.items():
+            doc, olds = docs[new_uuid], [docs[u] for u in old_uuids]
+            groups = [d.version_group for d in (doc, *olds) if d.version_group is not None]
+            if any(owner.setdefault(g, new_uuid) != new_uuid for g in groups):
+                raise Invalid("选中的文档里有几份本来就是同一份文档的不同版本，请分开设置")
+            group = groups[0] if groups else olds[0].uuid
+            merged |= {g: group for g in groups if g != group}
+            for d in (doc, *olds):
+                d.version_group = group
+            if doc.doc_metadata is None:
+                doc.doc_metadata = next(
+                    (o.doc_metadata for o in olds if o.doc_metadata is not None), None
                 )
-            o.version_group = group
-            if o is not doc and doc.doc_metadata is None:
-                doc.doc_metadata = o.doc_metadata
+        if merged:
+            await self._s.execute(
+                update(Document)
+                .where(Document.version_group.in_(merged))
+                .values(version_group=case(merged, value=Document.version_group))
+            )
         await self._s.flush()
-        retired = (
-            await supersede(self._s, doc) if doc.indexing_status == IndexingStatus.COMPLETED else []
-        )
-        for d in [*retired, doc]:
-            await sync_doc_payload(self._s, self._rt, access.ds, d)
-        return retired
+
+        done = [docs[u] for u in pairs if docs[u].indexing_status == IndexingStatus.COMPLETED]
+        retired = await supersede(self._s, done)
+        await sync_doc_payloads(self._s, self._rt, access.ds, [*retired, *(docs[u] for u in pairs)])
+        by_group: dict[UUID | None, list[Document]] = {}
+        for old in retired:
+            by_group.setdefault(old.version_group, []).append(old)
+        return {u: by_group.get(docs[u].version_group, []) for u in pairs}
 
     async def resegment(
         self, access: DatasetAccess, doc: Document, process_rule: dict[str, Any] | None
@@ -549,17 +560,14 @@ class DocumentService:
         for doc in docs:
             if doc.indexing_status != IndexingStatus.ERROR:
                 raise Conflict(f"文档「{doc.name}」不是失败状态，不需要重试")
-            await self._rt.redis.delete(pause_key(doc.uuid))
+        await self._rt.redis.delete(*(pause_key(doc.uuid) for doc in docs))
+        for doc in docs:
             doc.indexing_status = IndexingStatus.WAITING
             doc.error = None
         await self._s.commit()
         for d in docs:
             self._rt.dispatcher.indexing(str(d.uuid))
         return docs
-
-    async def _sync_doc_ok(self, access: DatasetAccess, docs: list[Document]) -> None:
-        for doc in docs:
-            await sync_doc_payload(self._s, self._rt, access.ds, doc)
 
     async def set_status(self, access: DatasetAccess, docs: list[Document], action: str) -> None:
         access.require_write()
@@ -575,7 +583,7 @@ class DocumentService:
             else:
                 raise Invalid(f"未知操作：{action}")
         await self._s.flush()
-        await self._sync_doc_ok(access, docs)
+        await sync_doc_payloads(self._s, self._rt, access.ds, docs)
 
     async def rename(self, access: DatasetAccess, doc: Document, name: str) -> Document:
         access.require_write()
@@ -586,22 +594,24 @@ class DocumentService:
         return doc
 
     async def delete(self, access: DatasetAccess, docs: list[Document]) -> None:
+        """删一批文档：向量、分段、文档行各删一次，文件放最后。
+
+        ★ 文件最后删：前面哪一步失败整个事务回滚时文件还在。删文件失败只记日志，残留不影响结果。
+        """
         access.require_write()
-        targets = await stores(self._s, self._rt, access.ds)
-        for doc in docs:
-            # 正在跑的入库任务看到暂停标记会停下；看到文档没了会直接退出
-            await self._rt.redis.set(pause_key(doc.uuid), "1", ex=3600)
-            for store in targets:
-                await store.delete_by_document(str(doc.uuid))
-            await self._s.execute(delete(ChildChunk).where(ChildChunk.document_uuid == doc.uuid))
-            await self._s.execute(delete(Segment).where(Segment.document_uuid == doc.uuid))
-            await self._s.delete(doc)
-            prefix = f"{access.ds.storage_prefix}/{doc.uuid}/"
-            try:
-                await asyncio.to_thread(self._rt.storage.delete_prefix, prefix)
-            except Exception:
-                logger.warning("删除原文件失败：%s", prefix, exc_info=True)
-        await self._s.flush()
+        ids = [doc.uuid for doc in docs]
+        await pause_documents(self._rt.redis, ids, ttl_s=_DELETED_PAUSE_S)
+        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        for store in await stores(self._s, self._rt, access.ds):
+            await store.delete_by_documents([str(u) for u in ids])
+        await self._s.execute(delete(ChildChunk).where(ChildChunk.document_uuid.in_(ids)))
+        await self._s.execute(delete(Segment).where(Segment.document_uuid.in_(ids)))
+        await self._s.execute(delete(Document).where(Document.uuid.in_(ids)))
+        prefixes = [f"{access.ds.storage_prefix}/{u}/" for u in ids]
+        try:
+            await asyncio.to_thread(self._rt.storage.delete_prefixes, prefixes)
+        except Exception:
+            logger.warning("删除原文件失败：%s", prefixes, exc_info=True)
 
     async def many(self, access: DatasetAccess, document_uuids: list[UUID]) -> list[Document]:
         if not document_uuids:

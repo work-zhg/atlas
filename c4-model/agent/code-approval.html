@@ -165,23 +165,25 @@
     {
       "id": "channel",
       "kind": "class",
-      "name": "DecisionChannel",
-      "stereotype": "防腐层",
-      "responsibility": "Redis 上的决定信号，给在线等待用（CLI 的权限请求）：等信号，低频回库检查兜底，信号丢了也能返回；自己不设期限，调用方给了才按它。",
+      "name": "Notices",
+      "stereotype": "外部组件",
+      "responsibility": "跨副本通知。答复写库的同一个事务里登记，提交后才发；CLI 的权限请求在 wait_for 上等，醒了回库看一眼，信号丢了按 30 秒兜底自己查。",
       "methods": [
         [
           "+",
-          "publish(approval_uuid)"
+          "after_commit(session, APPROVAL_DECIDED, approval_uuid)"
         ],
         [
           "+",
-          "wait(approval_uuid, timeout) -> bool"
+          "wait_for(APPROVAL_DECIDED, approval_uuid, check)"
         ]
       ],
       "at": [
         -0.6,
         4.45
-      ]
+      ],
+      "external": true,
+      "source": "atlas_notices（../infra-platform/code-notices.html）"
     },
     {
       "id": "gate",

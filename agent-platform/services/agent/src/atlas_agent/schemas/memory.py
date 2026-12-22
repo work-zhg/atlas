@@ -138,6 +138,7 @@ class RevisionOut(BaseModel):
 
 class RevisionListOut(BaseModel):
     data: list[RevisionOut]
+    total: int
 
 
 class MemorySettingsOut(BaseModel):

@@ -15,7 +15,7 @@ from .client import RedisClient
 from .middleware import FAIL_OPEN_FALLBACK
 from .scripts import ScriptRegistry
 
-__all__ = ["AtomicQuota", "QuotaResult"]
+__all__ = ["AtomicQuota", "QuotaResult", "SpendResult"]
 
 _SCRIPT_WINDOW = "atlas_redis.quota.fixed_window"
 _LUA_WINDOW = """
@@ -30,6 +30,9 @@ return {c, ttl}
 
 _SCRIPT_SPEND = "atlas_redis.quota.add_spend"
 _LUA_SPEND = """
+if ARGV[3] == '1' and redis.call('EXISTS', KEYS[1]) == 0 then
+  return false
+end
 local v = redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])
 redis.call('EXPIRE', KEYS[1], ARGV[2])
 return v
@@ -43,6 +46,14 @@ class QuotaResult:
     limit: int
     retry_after_s: int = 0
     degraded: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SpendResult:
+    #: 加完之后一共多少；没加上（键不在、Redis 不可用）为 None
+    total: Decimal | None
+    #: only_existing 时键不在：先从事实来源重建基数，再加
+    missing: bool = False
 
 
 class AtomicQuota:
@@ -93,18 +104,22 @@ class AtomicQuota:
         *,
         ttl_s: int = 40 * 86_400,
         key_pattern: str = "quota:spend",
-    ) -> Decimal | None:
-        """原子累加消费额度并续期；Fail-Open 降级时返回 None。"""
-        if amount <= 0:
-            return Decimal(0)
+        only_existing: bool = False,
+    ) -> SpendResult:
+        """原子累加消费额度并续期。
+
+        ★ only_existing：键不在就不加。累计值能从数据库重建的都该带上：Redis 主从切换、清空之后
+          直接 INCRBYFLOAT 会从 0 重新累起，等于把额度清零了。
+        """
         res = await self._scripts.run(
             _SCRIPT_SPEND,
             keys=(key,),
-            args=(str(amount), str(ttl_s)),
+            args=(str(amount), str(ttl_s), "1" if only_existing else "0"),
             client=self._client,
             key_pattern=key_pattern,
         )
         if res is FAIL_OPEN_FALLBACK:
-            return None
-        text = res.decode() if isinstance(res, bytes) else str(res)
-        return Decimal(text)
+            return SpendResult(None)
+        if res is None:
+            return SpendResult(None, missing=True)
+        return SpendResult(Decimal(res.decode() if isinstance(res, bytes) else str(res)))

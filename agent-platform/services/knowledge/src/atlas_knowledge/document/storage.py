@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from typing import Any, Protocol
 
 from ..settings import KnowledgeSettings
@@ -26,7 +27,7 @@ class StorageNotConfigured(RuntimeError):
 class FileStorage(Protocol):
     def put(self, key: str, data: bytes, content_type: str | None = None) -> None: ...
     def get(self, key: str) -> bytes: ...
-    def delete_prefix(self, prefix: str) -> int: ...
+    def delete_prefixes(self, prefixes: Sequence[str]) -> int: ...
 
 
 class S3FileStorage:
@@ -41,18 +42,12 @@ class S3FileStorage:
     def get(self, key: str) -> bytes:
         return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()  # type: ignore[no-any-return]
 
-    def delete_prefix(self, prefix: str) -> int:
-        keys: list[str] = []
-        token: str | None = None
-        while True:
-            kwargs: dict[str, Any] = {"Bucket": self._bucket, "Prefix": prefix, "MaxKeys": 1000}
-            if token:
-                kwargs["ContinuationToken"] = token
-            page = self._s3.list_objects_v2(**kwargs)
-            keys.extend(item["Key"] for item in page.get("Contents", ()))
-            token = page.get("NextContinuationToken")
-            if not page.get("IsTruncated") or not token:
-                break
+    def delete_prefixes(self, prefixes: Sequence[str]) -> int:
+        """删这几个目录下的全部对象。
+
+        ★ 列目录只能一个前缀一次（S3 没有多前缀的列法）；列出来的键合在一起删，一次最多 1000 个。
+        """
+        keys = [key for prefix in prefixes for key in self._keys(prefix)]
         for i in range(0, len(keys), _DELETE_BATCH):
             self._s3.delete_objects(
                 Bucket=self._bucket,
@@ -62,6 +57,18 @@ class S3FileStorage:
                 },
             )
         return len(keys)
+
+    def _keys(self, prefix: str) -> Iterator[str]:
+        token: str | None = None
+        while True:
+            kwargs: dict[str, Any] = {"Bucket": self._bucket, "Prefix": prefix, "MaxKeys": 1000}
+            if token:
+                kwargs["ContinuationToken"] = token
+            page = self._s3.list_objects_v2(**kwargs)
+            yield from (item["Key"] for item in page.get("Contents", ()))
+            token = page.get("NextContinuationToken")
+            if not page.get("IsTruncated") or not token:
+                return
 
 
 def make_storage(settings: KnowledgeSettings) -> S3FileStorage:

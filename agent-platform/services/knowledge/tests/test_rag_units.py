@@ -216,8 +216,8 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
         def __init__(self, **values: dict[str, float]) -> None:
             self.values = values
 
-        async def get(self, key: Any) -> Any:
-            return self.values.get(key.name, key.default)
+        async def get_many(self, *keys: Any) -> tuple[Any, ...]:
+            return tuple(self.values.get(key.name, key.default) for key in keys)
 
     builtin = Config()
     bge = await suggested_thresholds(builtin, "BAAI/bge-small-zh-v1.5")

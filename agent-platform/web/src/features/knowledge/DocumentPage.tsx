@@ -1,12 +1,28 @@
 "use client";
 
 /** 文档详情：分段列表（搜索、启停、编辑、新增、删除；父子模式展示子块）与处理信息。 */
-import { Alert, App, Button, Collapse, Descriptions, Empty, Input, Modal, Pagination, Popconfirm, Space, Switch, Tag, Typography } from "antd";
+import { EmptyState, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import {
+  Alert,
+  App,
+  Button,
+  Collapse,
+  Descriptions,
+  Input,
+  Modal,
+  Pagination,
+  Skeleton,
+  Space,
+  Switch,
+  Tag,
+  Typography,
+} from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 
 import {
@@ -24,11 +40,12 @@ import {
 } from "./api";
 
 export function DocumentPage({ datasetId, documentId }: { datasetId: string; documentId: string }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const ds = useDataset(datasetId);
   const doc = useKbDocument(datasetId, documentId);
-  const [page, setPage] = useState(1);
-  const [keyword, setKeyword] = useState<string>();
+  const [typed, setTyped] = useState("");
+  const keyword = useDebounced(typed.trim(), 300) || undefined;
+  const { page, pagination } = usePaging(keyword);
   const segs = useSegments(datasetId, documentId, { page, keyword });
   const [editing, setEditing] = useState<Segment | "new">();
   const [text, setText] = useState("");
@@ -69,52 +86,67 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
     }
   }
 
+  const confirmDelete = (s: Segment) =>
+    modal.confirm({
+      title: `删除分段 #${s.position}？`,
+      content: "删除后智能体查不到这一段；不可恢复。只是暂时不用，可以关掉它的开关。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: () => run(() => kbApi.deleteSegment(datasetId, documentId, s.id), "已删除"),
+    });
+
   if (doc.error) return <Alert type="error" showIcon message={(doc.error as Error).message} style={{ margin: 24 }} />;
   const d = doc.data;
 
   return (
     <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-      <div style={{ flex: 1, overflow: "auto", padding: "20px 28px" }}>
-        <Link href={`/knowledge/${datasetId}`} style={{ fontSize: 13, color: "var(--fg-3)" }}>
-          ← {ds.data?.name ?? "知识库"}
-        </Link>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "8px 0 12px" }}>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {d?.name}
-          </Typography.Title>
-          <Space>
-            <Input.Search placeholder="搜索分段" allowClear onSearch={(v) => (setKeyword(v || undefined), setPage(1))} />
-            {d?.data_source_type === "upload_file" && (
-              <Button
-                icon={<Icon name="download" size={14} />}
-                onClick={() => void downloadOriginal(datasetId, documentId, d.data_source_info.filename ?? d.name).catch((e: Error) => message.error(e.message))}
-              >
-                下载原文件
-              </Button>
-            )}
-            {canWrite && (
-              <>
-                {/* 换成新文件：作为这份的新版本入库，旧版本留在版本历史里（产品走查 2026-12-17 #11） */}
-                <Button icon={<Icon name="upload" size={14} />} loading={replacing} onClick={() => pickRef.current?.click()}>
-                  上传新版本
-                </Button>
-                <input
-                  ref={pickRef}
-                  type="file"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) void replace(f);
-                  }}
-                />
-                <Button onClick={() => (setEditing("new"), setText(""))} type="primary">
-                  添加分段
-                </Button>
-              </>
-            )}
-          </Space>
-        </div>
+      <PageFrame
+        head={
+          <>
+            <PageHead
+              back={`/knowledge/${datasetId}`}
+              title={d?.name}
+              sub={ds.data && `知识库「${ds.data.name}」`}
+              extra={
+                <>
+                  {d?.data_source_type === "upload_file" && (
+                    <Button
+                      icon={<Icon name="download" size={14} />}
+                      onClick={() => void downloadOriginal(datasetId, documentId, d.data_source_info.filename ?? d.name).catch((e: Error) => message.error(e.message))}
+                    >
+                      下载原文件
+                    </Button>
+                  )}
+                  {canWrite && (
+                    <>
+                      {/* 换成新文件：作为这份的新版本入库，旧版本留在版本历史里（产品走查 2026-12-17 #11） */}
+                      <Button icon={<Icon name="upload" size={14} />} loading={replacing} onClick={() => pickRef.current?.click()}>
+                        上传新版本
+                      </Button>
+                      <input
+                        ref={pickRef}
+                        type="file"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) void replace(f);
+                        }}
+                      />
+                      <Button onClick={() => (setEditing("new"), setText(""))} type="primary">
+                        添加分段
+                      </Button>
+                    </>
+                  )}
+                </>
+              }
+            />
+            <ListToolbar>
+              <SearchInput placeholder="搜索分段" value={typed} onChange={setTyped} />
+            </ListToolbar>
+          </>
+        }
+      >
         {d && d.indexing_status !== "completed" && (
           <Alert
             type={d.indexing_status === "error" ? "error" : "info"}
@@ -124,8 +156,12 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
             description={d.indexing_status === "error" ? undefined : "入库完成后才能编辑分段。"}
           />
         )}
-        {!segs.data?.data.length ? (
-          <Empty description="没有分段" style={{ marginTop: 60 }} />
+        {segs.error ? (
+          <Alert type="error" showIcon message="分段没有取到" description={segs.error.message} />
+        ) : segs.isPending ? (
+          <Skeleton active paragraph={{ rows: 6 }} />
+        ) : !segs.data.data.length ? (
+          <EmptyState>{keyword ? "没有符合条件的分段" : "没有分段"}</EmptyState>
         ) : (
           segs.data.data.map((s) => (
             <div
@@ -150,19 +186,12 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
                     onChange={(on) => run(() => kbApi.updateSegment(datasetId, documentId, s.id, { enabled: on }))}
                   />
                   {canWrite && (
-                    <>
-                      <Button size="small" type="link" onClick={() => (setEditing(s), setText(s.content))}>
-                        编辑
-                      </Button>
-                      <Popconfirm
-                        title="删除这个分段？"
-                        onConfirm={() => run(() => kbApi.deleteSegment(datasetId, documentId, s.id), "已删除")}
-                      >
-                        <Button size="small" type="link" danger>
-                          删除
-                        </Button>
-                      </Popconfirm>
-                    </>
+                    <RowActions
+                      items={[
+                        { key: "edit", label: "编辑", primary: true, onClick: () => (setEditing(s), setText(s.content)) },
+                        { key: "delete", label: "删除", danger: true, onClick: () => confirmDelete(s) },
+                      ]}
+                    />
                   )}
                 </Space>
               </div>
@@ -184,16 +213,8 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
             </div>
           ))
         )}
-        <Pagination
-          current={page}
-          pageSize={20}
-          total={segs.data?.total ?? 0}
-          onChange={setPage}
-          showSizeChanger={false}
-          hideOnSinglePage
-          style={{ marginTop: 12 }}
-        />
-      </div>
+        <Pagination {...pagination(segs.data?.total ?? 0)} style={{ marginTop: 12 }} />
+      </PageFrame>
 
       <div style={{ width: 300, flex: "none", borderLeft: "1px solid var(--line)", padding: 20, overflow: "auto" }}>
         <Typography.Title level={5}>文档信息</Typography.Title>
@@ -270,30 +291,30 @@ function SegmentRule({ d }: { d: KbDocument }) {
   return (
     <Descriptions column={1} size="small">
       <Descriptions.Item label="分段规则">
-              {d.process_rule?.mode === "automatic"
-                ? "自动"
-                : d.process_rule?.mode === "structure" || rules?.parent_mode === "structure"
-                  ? d.process_rule?.mode === "hierarchical"
-                    ? "父子 · 按标题"
-                    : "按标题"
-                  : d.process_rule?.mode === "hierarchical"
-                    ? "父子"
-                    : "自定义"}
-            </Descriptions.Item>
-            {rules?.structure && (
-              <Descriptions.Item label="标题层级">
-                切到第 {rules.structure.max_heading_level} 级 · 最长 {rules.structure.max_length} 字
-              </Descriptions.Item>
-            )}
-            {rules?.segmentation && (
-              <Descriptions.Item label={rules.parent_mode ? "父块" : "分段"}>
-                {rules.segmentation.max_tokens} 字符 / 重叠 {rules.segmentation.chunk_overlap}
-              </Descriptions.Item>
-            )}
-            {rules?.parent_mode === "full_doc" && <Descriptions.Item label="父块">全文</Descriptions.Item>}
-            {rules?.subchunk_segmentation && (
-              <Descriptions.Item label="子块">{rules.subchunk_segmentation.max_tokens} 字符</Descriptions.Item>
-            )}
+        {d.process_rule?.mode === "automatic"
+          ? "自动"
+          : d.process_rule?.mode === "structure" || rules?.parent_mode === "structure"
+            ? d.process_rule?.mode === "hierarchical"
+              ? "父子 · 按标题"
+              : "按标题"
+            : d.process_rule?.mode === "hierarchical"
+              ? "父子"
+              : "自定义"}
+      </Descriptions.Item>
+      {rules?.structure && (
+        <Descriptions.Item label="标题层级">
+          切到第 {rules.structure.max_heading_level} 级 · 最长 {rules.structure.max_length} 字
+        </Descriptions.Item>
+      )}
+      {rules?.segmentation && (
+        <Descriptions.Item label={rules.parent_mode ? "父块" : "分段"}>
+          {rules.segmentation.max_tokens} 字符 / 重叠 {rules.segmentation.chunk_overlap}
+        </Descriptions.Item>
+      )}
+      {rules?.parent_mode === "full_doc" && <Descriptions.Item label="父块">全文</Descriptions.Item>}
+      {rules?.subchunk_segmentation && (
+        <Descriptions.Item label="子块">{rules.subchunk_segmentation.max_tokens} 字符</Descriptions.Item>
+      )}
       <Descriptions.Item label="入库耗时">{d.indexing_latency != null ? `${d.indexing_latency}s` : "—"}</Descriptions.Item>
     </Descriptions>
   );

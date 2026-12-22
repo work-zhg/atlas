@@ -49,6 +49,8 @@ gateway:
     duration: "${GATEWAY_BAN_DURATION:-1800}"
     # 不计不封的网段（公司出口 IP、监控探针），逗号分隔
     allow: "${GATEWAY_BAN_ALLOW:-}"
+    # 有几台网关时合起来数用的 Redis：redis://[:密码@]IPv4:端口[/库]。空 = 每台各数各的（只有一台时就是准的）
+    redis: "${GATEWAY_BAN_REDIS:-}"
 
 sites:
   - {host: "${ATLAS_PUBLIC_HOST}", kind: atlas}

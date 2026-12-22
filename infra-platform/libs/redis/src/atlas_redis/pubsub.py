@@ -1,14 +1,13 @@
-"""单连接多路复用 PubSub 总线（c4-model/infra-platform/code-redis.html）。
+"""Redis 发布订阅的连接（c4-model/infra-platform/code-redis.html）：跨副本通知走的那一条。
 
-★ 为什么必须单连接多路复用：
-  CLI 审批等待、授权快照失效、租户停用监听、流程唤醒都依赖 PubSub。如果每个等待协程各开一条
-  redis.pubsub() 连接，500 个在等审批的会话就会长期独占 500 条短命令池连接。
-  PubSubHub 在整个进程内只维护 **1 条** 专用订阅连接，按 channel 路由到各订阅者的有界队列。
-
-★ 断线自愈与 Resubscribed 哨兵：
-  Redis PubSub 断线期间不保留离线消息。连接闪断后，PubSubHub 按指数退避自动重连并一次性
-  重新 SUBSCRIBE 全部活跃 channel，同时向每个在听订阅者投递 Resubscribed 哨兵 —— 收到哨兵
-  后，业务监听方应回库核对一次最新状态（或清空本地缓存），关闭断线期间漏信号窗口。
+★ 一个进程只开 **1 条** 专用订阅连接，所有通知共用：每个等待各开一条的话，几百个在等审批的会话
+  就会长期占住几百条连接，把平时读写用的池挤满。
+★ 只管连接：收到的消息原样交给上面（Sink），队列、补一次、等待都在 notices.py。
+★ 「订阅好了」以服务器的确认为准（SUBSCRIBE 的回执），不是以「我们发过订阅命令」为准：
+    · 第一次订阅、我们自己重连、redis-py 在里面悄悄重连，都会收到回执 —— 三种情况都能补一次；
+    · 回执之前的消息可能漏了，回执之后的（只要连接没断）不会漏。
+★ 半开的连接（对面没了、这边不知道）靠心跳认出来：订阅连接上每 heartbeat_s 发一次 PING，
+  连着三次没有任何回音就当断了重连。
 """
 
 from __future__ import annotations
@@ -16,195 +15,189 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
-from typing import Any
+import time
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from .client import RedisClient
+from .middleware import FAIL_OPEN_FALLBACK
 
-__all__ = ["PubSubHub", "Resubscribed"]
+__all__ = ["PubSubHub", "Sink", "Transport"]
 
 logger = logging.getLogger(__name__)
 
+#: 读一条消息最多等多久；也是新登记的频道最晚多久会去订阅
+_POLL_S = 1.0
 
-@dataclass(frozen=True, slots=True)
-class Resubscribed:
-    """断线重连并重新订阅完成后投递的哨兵：提示监听方回库补查一次状态。"""
 
-    channel: str
+class Sink(Protocol):
+    """收的一方。三个方法都在订阅循环里直接调，不许阻塞、不许抛。"""
+
+    def on_message(self, channel: str, payload: str) -> None: ...
+
+    def on_subscribed(self, channel: str) -> None:
+        """这个频道（重新）订阅好了：在这之前的消息可能漏了。"""
+
+    def on_down(self, down_s: float) -> None:
+        """还没连上，已经断了这么久。每次重连失败调一次。"""
+
+
+class Transport(Protocol):
+    """通知走的通道：Redis（PubSubHub）或进程内（notices.LocalTransport）。"""
+
+    def attach(self, sink: Sink) -> None: ...
+
+    def listen(self, channel: str) -> None:
+        """要收这个频道。重复登记没有影响；开始之前、之后都可以。"""
+
+    async def publish(self, channel: str, payload: str) -> bool:
+        """发一条；没发出去返回假，不抛。"""
+
+    def start(self) -> None: ...
+
+    async def stop(self) -> None: ...
+
+    def stats(self) -> dict[str, Any]: ...
 
 
 class PubSubHub:
-    """进程级单连接 PubSub 多路复用器。"""
-
     def __init__(
         self,
         *,
         commands: RedisClient,
         pubsub_factory: Callable[[], Any],
-        queue_maxsize: int = 256,
         backoff_min_s: float = 0.2,
         backoff_max_s: float = 5.0,
+        heartbeat_s: float = 15.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._commands = commands.with_policy(fail_open=True)
         self._pubsub_factory = pubsub_factory
-        self._queue_maxsize = queue_maxsize
         self._backoff_min_s = backoff_min_s
         self._backoff_max_s = backoff_max_s
+        self._heartbeat_s = heartbeat_s
+        self._clock = clock
 
-        self._subs: dict[str, set[asyncio.Queue[str | Resubscribed]]] = {}
-        self._pubsub: Any | None = None
-        self._lock = asyncio.Lock()
-        self._has_subs = asyncio.Event()
+        self._sink: Sink | None = None
+        self._wanted: set[str] = set()
+        self._has_wanted = asyncio.Event()
+        self._confirmed: set[str] = set()
         self._task: asyncio.Task[None] | None = None
-        self._stopped = False
-        self._connected = False
+        #: 从什么时候起没连上；连着时是 None
+        self._down_since: float | None = None
+        self._ever_connected = False
         self.reconnect_count = 0
 
-    @property
-    def active_channels(self) -> int:
-        return len(self._subs)
+    # ------------------------------------------------------------------ Transport
 
-    @property
-    def active_subscribers(self) -> int:
-        return sum(len(qs) for qs in self._subs.values())
+    def attach(self, sink: Sink) -> None:
+        self._sink = sink
 
-    @property
-    def connected(self) -> bool:
-        return self._connected
+    def listen(self, channel: str) -> None:
+        self._wanted.add(channel)
+        self._has_wanted.set()
+
+    async def publish(self, channel: str, payload: str) -> bool:
+        try:
+            sent = await self._commands.publish(channel, payload, key_pattern=channel)
+        except Exception:
+            logger.warning("通知没发出去：channel=%s", channel, exc_info=True)
+            return False
+        return sent is not FAIL_OPEN_FALLBACK
 
     def start(self) -> None:
-        """启动后台订阅循环（幂等）。"""
-        if self._task is not None and not self._task.done():
-            return
-        self._stopped = False
-        self._task = asyncio.create_task(self._run(), name="atlas-redis-pubsub-hub")
+        """开始收（幂等）。没有登记任何频道时不建连接。"""
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._run(), name="atlas-redis-pubsub-hub")
 
     async def stop(self) -> None:
-        """停止后台订阅循环并关闭专用连接。"""
-        self._stopped = True
-        self._has_subs.set()
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
             self._task = None
-        await self._close_pubsub()
 
-    async def publish(self, channel: str, payload: str, *, key_pattern: str = "") -> int:
-        """发一条通知（Fail-Open：发不出去只记告警，等待方靠哨兵或低频回库兜底）。"""
-        res = await self._commands.publish(
-            channel, payload, key_pattern=key_pattern or "pubsub:publish"
-        )
-        return int(res) if isinstance(res, int) else 0
+    @property
+    def connected(self) -> bool:
+        return bool(self._confirmed)
 
-    @contextlib.asynccontextmanager
-    async def subscribe(self, channel: str) -> AsyncIterator[asyncio.Queue[str | Resubscribed]]:
-        """订阅一个频道，拿到本地有界队列；退出上下文自动退订。"""
-        queue: asyncio.Queue[str | Resubscribed] = asyncio.Queue(maxsize=self._queue_maxsize)
-        first_for_channel = False
-        async with self._lock:
-            bucket = self._subs.get(channel)
-            if bucket is None:
-                bucket = set()
-                self._subs[channel] = bucket
-                first_for_channel = True
-            bucket.add(queue)
-            self._has_subs.set()
-            if first_for_channel and self._pubsub is not None and self._connected:
-                with contextlib.suppress(Exception):
-                    await self._pubsub.subscribe(channel)
-
-        # 未显式调用 start() 时按需自启，避免调用方忘记 start() 导致死等
-        if self._task is None or self._task.done():
-            self.start()
-
-        try:
-            yield queue
-        finally:
-            last_for_channel = False
-            async with self._lock:
-                bucket = self._subs.get(channel)
-                if bucket is not None:
-                    bucket.discard(queue)
-                    if not bucket:
-                        self._subs.pop(channel, None)
-                        last_for_channel = True
-                if not self._subs:
-                    self._has_subs.clear()
-                if last_for_channel and self._pubsub is not None and self._connected:
-                    with contextlib.suppress(Exception):
-                        await self._pubsub.unsubscribe(channel)
-
-    async def iter_messages(self, channel: str) -> AsyncIterator[str | Resubscribed]:
-        """便捷异步迭代器封装。"""
-        async with self.subscribe(channel) as queue:
-            while True:
-                yield await queue.get()
+    def stats(self) -> dict[str, Any]:
+        return {
+            "connected": self.connected,
+            "channels": len(self._wanted),
+            "reconnect_count": self.reconnect_count,
+            "down_s": round(self._down_s(), 1),
+        }
 
     # ------------------------------------------------------------------ 内部循环
 
-    def _deliver(self, channel: str, item: str | Resubscribed) -> None:
-        for queue in list(self._subs.get(channel, ())):
-            if queue.full():
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    queue.get_nowait()
-                logger.warning("PubSub 慢消费者队列已满，丢弃最旧消息：channel=%s", channel)
-            with contextlib.suppress(asyncio.QueueFull):
-                queue.put_nowait(item)
-
-    async def _close_pubsub(self) -> None:
-        self._connected = False
-        ps = self._pubsub
-        self._pubsub = None
-        if ps is not None:
-            with contextlib.suppress(Exception):
-                await ps.aclose()
+    def _down_s(self) -> float:
+        return 0.0 if self._down_since is None else self._clock() - self._down_since
 
     async def _run(self) -> None:
         backoff = self._backoff_min_s
-        had_connected_before = False
-        while not self._stopped:
-            if not self._subs:
-                await self._has_subs.wait()
-                if self._stopped:
-                    break
+        self._down_since = self._clock()
+        while True:
+            await self._has_wanted.wait()
+            ps = None
             try:
                 ps = self._pubsub_factory()
-                async with self._lock:
-                    self._pubsub = ps
-                    channels = list(self._subs.keys())
-                    if channels:
-                        await ps.subscribe(*channels)
-                    self._connected = True
-
-                if had_connected_before:
-                    self.reconnect_count += 1
-                    logger.info("PubSubHub 重连成功，已重订阅 %d 个频道", len(channels))
-                    for ch in channels:
-                        self._deliver(ch, Resubscribed(channel=ch))
-                had_connected_before = True
-                backoff = self._backoff_min_s
-
-                while not self._stopped:
-                    if not self._subs:
-                        await asyncio.sleep(0.05)
-                        continue
-                    message = await ps.get_message(ignore_subscribe_messages=True, timeout=1.0)
-                    if message is None:
-                        continue
-                    if message.get("type") != "message":
-                        continue
-                    raw_ch = message.get("channel")
-                    raw_data = message.get("data")
-                    ch_str = raw_ch.decode() if isinstance(raw_ch, bytes) else str(raw_ch)
-                    data_str = raw_data.decode() if isinstance(raw_data, bytes) else str(raw_data)
-                    self._deliver(ch_str, data_str)
+                await self._read(ps)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("PubSubHub 连接异常，%.2fs 后重连：%s", backoff, exc)
-                await self._close_pubsub()
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2.0, self._backoff_max_s)
-        await self._close_pubsub()
+                if self._confirmed:  # 连上过才算「断了」；一直连不上的接着上一次算
+                    backoff = self._backoff_min_s
+                logger.warning("通知的订阅连接断了，%.1fs 后重连：%s", backoff, exc)
+            finally:
+                self._confirmed.clear()
+                if self._down_since is None:
+                    self._down_since = self._clock()
+                if ps is not None:
+                    with contextlib.suppress(Exception):
+                        await ps.aclose()
+            if self._sink is not None:
+                self._sink.on_down(self._down_s())
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2.0, self._backoff_max_s)
+
+    async def _read(self, ps: Any) -> None:
+        """一条连接从订阅读到断开；断开以异常的形式出来。"""
+        asked: set[str] = set()
+        heard = self._clock()
+        next_ping = heard + self._heartbeat_s
+        while True:
+            if missing := self._wanted - asked:
+                await ps.subscribe(*sorted(missing))
+                asked |= missing
+            now = self._clock()
+            if now >= next_ping:
+                if now - heard > self._heartbeat_s * 3:
+                    raise ConnectionError(f"{now - heard:.0f} 秒没有任何回音")
+                await ps.ping()
+                next_ping = now + self._heartbeat_s
+            message = await ps.get_message(ignore_subscribe_messages=False, timeout=_POLL_S)
+            if message is None:
+                continue
+            heard = self._clock()
+            kind = message["type"]
+            if kind == "message":
+                if self._sink is not None:
+                    self._sink.on_message(_text(message["channel"]), _text(message["data"]))
+            elif kind == "subscribe":
+                self._on_confirmed(_text(message["channel"]))
+
+    def _on_confirmed(self, channel: str) -> None:
+        if self._down_since is not None:
+            if self._ever_connected:
+                self.reconnect_count += 1
+                logger.info("通知的订阅连接恢复了，断了 %.1fs", self._down_s())
+            self._ever_connected = True
+            self._down_since = None
+        self._confirmed.add(channel)
+        if self._sink is not None:
+            self._sink.on_subscribed(channel)
+
+
+def _text(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)

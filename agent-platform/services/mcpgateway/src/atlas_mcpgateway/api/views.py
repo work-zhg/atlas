@@ -23,6 +23,7 @@ from .schemas import (
     ServiceDetailOut,
     ServiceOut,
     ServiceScopeOut,
+    ToolBriefOut,
     ToolOut,
 )
 
@@ -95,6 +96,10 @@ def tool_out(service: str, t: McpTool) -> ToolOut:
         previous=t.previous,
         callable=t.callable(),
     )
+
+
+def tool_brief(t: McpTool) -> ToolBriefOut:
+    return ToolBriefOut(name=t.name, description=t.description, effect=t.effect, status=t.status)
 
 
 def service_detail(

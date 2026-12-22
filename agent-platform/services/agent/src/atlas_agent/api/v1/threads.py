@@ -40,6 +40,9 @@ from ...schemas.thread import (
     PreviewSessionOut,
     SandboxExecIn,
     SandboxExecOut,
+    ThreadBatchIn,
+    ThreadBatchOut,
+    ThreadBriefOut,
     ThreadCreate,
     ThreadListOut,
     ThreadOut,
@@ -92,6 +95,21 @@ async def create_thread(
     payload: ThreadCreate, service: ThreadServiceDep, principal: PrincipalDep
 ) -> ThreadOut:
     return await service.create(payload, principal=principal)
+
+
+@router.post("/batch", response_model=ThreadBatchOut)
+async def batch_threads(
+    body: ThreadBatchIn, session: SessionDep, principal: PrincipalDep
+) -> ThreadBatchOut:
+    """按 id 一次取自己建的几个会话的标题（记忆页的出处）。"""
+    found = await ThreadRepository(session).by_ids(body.ids)
+    return ThreadBatchOut(
+        data=[
+            ThreadBriefOut(id=t.thread_uuid, title=t.title, parent_thread_id=t.parent_thread_uuid)
+            for t in found.values()
+            if t.created_by_uuid == principal.uid
+        ]
+    )
 
 
 @router.get("/{thread_id}", response_model=ThreadOut)

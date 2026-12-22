@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -110,22 +111,32 @@ class AppWorkspaces:
         await self._session.refresh(space)
         return space, True
 
-    async def release(self, space_uuid: UUID, *, app: str | None) -> None:
-        """先删目录再标已释放。已经释放过、或者没有这个编号：什么都不做（应用清孤儿时重试）。
+    async def release(self, space_uuids: Collection[UUID], *, app: str | None) -> None:
+        """先删目录再标已释放。释放过的、没有的、别的应用的跳过（应用清孤儿时会重试）。
 
         ★ 不看还有没有会话挂着它：挂着的会话之后开新一轮报「空间已释放」，不回落到别处。
         """
-        try:
-            space = await self.get(space_uuid, app=app)
-        except NotFound:
+        if app is None or not space_uuids:
             return
-        if space.released:
-            return
-        files = make_space_files(self._settings, space.prefix.rstrip("/"))
-        if files is not None:
-            await asyncio.to_thread(files.clear)
-        space.status = "released"
-        space.released_at = datetime.now(UTC)
+        rows = await self._session.scalars(
+            select(AppWorkspace).where(
+                AppWorkspace.space_uuid.in_(space_uuids),
+                AppWorkspace.app_code == app,
+                AppWorkspace.status != "released",
+            )
+        )
+        spaces = list(rows)
+        areas = [make_space_files(self._settings, s.prefix.rstrip("/")) for s in spaces]
+
+        def clear() -> None:
+            for files in areas:
+                if files is not None:
+                    files.clear()
+
+        await asyncio.to_thread(clear)
+        for space in spaces:
+            space.status = "released"
+            space.released_at = datetime.now(UTC)
         await self._session.flush()
 
     async def attach(self, space_uuid: UUID, *, app: str | None, agent: Agent) -> AppWorkspace:

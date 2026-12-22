@@ -6,14 +6,17 @@
      保持上线前「人人可用」不突变（数字员工设计 §8.1）。已有授权的不动
 权限类型不动：存量一律以人为权限（迁移 0023 的缺省），行为与上线前相同。
 
-★ 每个 Agent 以它的负责人身份调用户中心（X-Uid）：租户按负责人推（内网身份传递 §11）。
-★ 单个失败（如创建者在用户中心已不存在）记下来继续，最后汇总。
+★ 按负责人分组，以他的身份调用户中心（X-Uid）：租户按负责人推（内网身份传递 §11）。
+  一个负责人的智能体一次查授权、一次登记；补建数字员工用户中心只有单个的接口，逐个建。
+★ 一个负责人的失败（如他在用户中心已不存在）记下来继续，最后汇总。
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -31,47 +34,58 @@ log = logging.getLogger("atlas_agent.auth")
 
 async def backfill_agent_identity(uc: UCClient, *, dry_run: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"digital_created": 0, "registered": 0, "failed": []}
-    identity = AgentIdentity(uc)
-    roots: dict[str, str] = {}  # 租户（按负责人）→ 根部门；同一部署通常只有一个
     async with get_sessionmaker()() as session:
-        agents = list(await session.scalars(select(Agent).order_by(Agent.created_at)))
-        for agent in agents:
-            owner = agent.created_by_uuid
+        by_owner: dict[UUID, list[Agent]] = {}
+        for agent in await session.scalars(select(Agent).order_by(Agent.created_at)):
+            by_owner.setdefault(agent.created_by_uuid, []).append(agent)
+        # 逐个：一次性的补登记命令，一个所有者一个事务，中断了重跑接着补
+        for owner, agents in by_owner.items():
+            slugs = "、".join(a.slug for a in agents)
             use_identity(CallIdentity(uid=owner, auth_uid=owner))
             try:
-                if agent.digital_employee_uid is None:
-                    if not dry_run:
-                        await identity.ensure_digital_employee(agent, owner=owner)
-                    out["digital_created"] += 1
-                if not await uc.data_acl(AGENT_DATA, str(agent.agent_uuid)):
-                    grants = [
-                        {"permission": "OWNER", "subject_type": "USER", "subject_id": str(owner)}
-                    ]
-                    if agent.status == "enabled":
-                        root = roots.get(str(owner)) or await _root_dept(uc)
-                        roots[str(owner)] = root
-                        grants.append(
-                            {
-                                "permission": "READ",
-                                "subject_type": "DEPT",
-                                "subject_id": root,
-                                "include_sub": True,
-                            }
-                        )
-                    if not dry_run:
-                        await uc.data_grant(
-                            AGENT_DATA, str(agent.agent_uuid), grants, data_name=agent.name
-                        )
-                    out["registered"] += 1
-                if not dry_run:
-                    await session.commit()
+                created, registered = await _backfill_owner(uc, owner, agents, dry_run=dry_run)
+                await session.commit()
             except UCError as exc:
                 await session.rollback()
-                out["failed"].append(f"{agent.slug}：{exc.message}")
-                log.warning("回填失败 agent=%s：%s", agent.slug, exc.message)
+                out["failed"].append(f"{slugs}：{exc.message}")
+                log.warning("回填失败 agents=%s：%s", slugs, exc.message)
+            else:
+                out["digital_created"] += created
+                out["registered"] += registered
             finally:
                 use_identity(None)
     return out
+
+
+async def _backfill_owner(
+    uc: UCClient, owner: UUID, agents: Sequence[Agent], *, dry_run: bool
+) -> tuple[int, int]:
+    """一个负责人的智能体 → (补建了几个数字员工，登记了几个)。"""
+    identity = AgentIdentity(uc)
+    missing = [a for a in agents if a.digital_employee_uid is None]
+    if not dry_run:
+        # 逐个：一次性的补登记命令，用户中心一次建一个数字员工
+        for agent in missing:
+            await identity.ensure_digital_employee(agent, owner=owner)
+    acls = await uc.data_acls(AGENT_DATA, [str(a.agent_uuid) for a in agents])
+    fresh = [a for a in agents if not acls[str(a.agent_uuid)]]
+    if fresh and not dry_run:
+        mine = {"permission": "OWNER", "subject_type": "USER", "subject_id": str(owner)}
+        everyone = {
+            "permission": "READ",
+            "subject_type": "DEPT",
+            "subject_id": await _root_dept(uc),
+            "include_sub": True,
+        }
+        await uc.data_grant_many(
+            AGENT_DATA,
+            {
+                str(a.agent_uuid): [mine, everyone] if a.status == "enabled" else [mine]
+                for a in fresh
+            },
+            names={str(a.agent_uuid): a.name for a in fresh},
+        )
+    return len(missing), len(fresh)
 
 
 async def _root_dept(uc: UCClient) -> str:

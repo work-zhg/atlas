@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import "@ant-design/v5-patch-for-react-19";
 
 import { Providers } from "@/lib/providers";
-import "@/theme/tokens.css";
+import "@atlas/ui/src/theme/tokens.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

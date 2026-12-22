@@ -7,7 +7,7 @@ import zhCN from "antd/locale/zh_CN";
 import { useState, type ReactNode } from "react";
 
 import { AtlasClientProvider, type AtlasClientConfig } from "@atlas/chat-ui";
-import { atlasTheme } from "@atlas/chat-ui/src/theme/antd";
+import { atlasTheme } from "@atlas/ui";
 
 import { ATLAS_API_BASE, refreshSession, writeHeaders } from "./api";
 

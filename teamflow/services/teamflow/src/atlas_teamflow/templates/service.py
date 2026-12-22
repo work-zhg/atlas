@@ -6,10 +6,12 @@
     读版本      给项目算配齐、给流程运行发起时锁定
 
 ★ 角色是模板自己的概念（结构里的角色表），和用户中心的系统角色没有关系。
+★ 读模板、草稿、版本都能一次取一批（…_many），取一个是它的特例：列表里不要逐个查。
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -39,9 +41,21 @@ class TemplateService:
             raise NotFound("TEMPLATE_NOT_FOUND", "流程模板不存在")
         return t
 
+    async def get_many(self, template_uuids: Collection[UUID]) -> dict[UUID, FlowTemplate]:
+        if not template_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(FlowTemplate).where(FlowTemplate.uuid.in_(template_uuids))
+        )
+        return {t.uuid: t for t in rows}
+
     async def of_team(
         self, team_uuid: UUID, *, include_archived: bool = False
     ) -> list[FlowTemplate]:
+        """团队的全部流程模板。
+
+        ★ 不分页：是人一个个编排出来的，几个到几十个；绑定项目时要在全部里选。
+        """
         stmt = (
             select(FlowTemplate)
             .where(FlowTemplate.team_uuid == team_uuid)
@@ -143,10 +157,16 @@ class TemplateService:
 
     # ───────────────────────────── 编排
 
-    async def draft(self, template_uuid: UUID) -> TemplateDraft:
-        d = await self.session.scalar(
-            select(TemplateDraft).where(TemplateDraft.template_uuid == template_uuid)
+    async def drafts(self, template_uuids: Collection[UUID]) -> dict[UUID, TemplateDraft]:
+        if not template_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(TemplateDraft).where(TemplateDraft.template_uuid.in_(template_uuids))
         )
+        return {d.template_uuid: d for d in rows}
+
+    async def draft(self, template_uuid: UUID) -> TemplateDraft:
+        d = (await self.drafts([template_uuid])).get(template_uuid)
         if d is None:
             raise NotFound("DRAFT_NOT_FOUND", "模板草稿不存在")
         return d
@@ -207,21 +227,37 @@ class TemplateService:
 
     # ───────────────────────────── 读版本
 
-    async def latest_published(self, template_uuid: UUID) -> TemplateVersion | None:
-        t = await self.get(template_uuid)
-        if t.latest_version_no == 0:
-            return None
-        return await self.session.scalar(
-            select(TemplateVersion).where(
-                TemplateVersion.template_uuid == t.uuid,
-                TemplateVersion.version_no == t.latest_version_no,
+    async def latest_published_many(
+        self, template_uuids: Collection[UUID]
+    ) -> dict[UUID, TemplateVersion]:
+        """{模板: 最新发布版}；没发布过的不在里面。"""
+        if not template_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(TemplateVersion)
+            .join(FlowTemplate, FlowTemplate.uuid == TemplateVersion.template_uuid)
+            .where(
+                FlowTemplate.uuid.in_(template_uuids),
+                TemplateVersion.version_no == FlowTemplate.latest_version_no,
             )
         )
+        return {v.template_uuid: v for v in rows}
+
+    async def latest_published(self, template_uuid: UUID) -> TemplateVersion | None:
+        return (await self.latest_published_many([template_uuid])).get(template_uuid)
+
+    async def versions_by_uuid(
+        self, version_uuids: Collection[UUID]
+    ) -> dict[UUID, TemplateVersion]:
+        if not version_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(TemplateVersion).where(TemplateVersion.uuid.in_(version_uuids))
+        )
+        return {v.uuid: v for v in rows}
 
     async def version(self, version_uuid: UUID) -> TemplateVersion:
-        v = await self.session.scalar(
-            select(TemplateVersion).where(TemplateVersion.uuid == version_uuid)
-        )
+        v = (await self.versions_by_uuid([version_uuid])).get(version_uuid)
         if v is None:
             raise NotFound("TEMPLATE_VERSION_NOT_FOUND", "模板版本不存在")
         return v

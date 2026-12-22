@@ -53,12 +53,9 @@ async def metadata(
     names: str | None = Query(default=None, description="逗号分隔；缺省 = 全部"),
 ) -> MetadataOut:
     wanted = {n.strip() for n in names.split(",") if n.strip()} if names else None
-    out = []
-    for svc in await catalog.list():
-        if wanted is not None and svc.name not in wanted:
-            continue
-        out.append(metadata_out(svc, await catalog.tools(svc, include_removed=True)))
-    return MetadataOut(services=out)
+    services = [s for s in await catalog.list() if wanted is None or s.name in wanted]
+    tools = await catalog.tools_of(services, include_removed=True)
+    return MetadataOut(services=[metadata_out(s, tools[s.uuid]) for s in services])
 
 
 async def _view(
@@ -79,10 +76,10 @@ async def _view(
     use_outbound({"X-Uid": subject, "X-Auth-Uid": subject})
     granted = await authz.access_of(subject)
     servers: list[UsableServiceOut] = []
-    for svc in await catalog.list():
-        if svc.status != "enabled":
-            continue
-        tools = [t.name for t in await catalog.callable_tools(svc)]
+    enabled = [s for s in await catalog.list() if s.status == "enabled"]
+    all_tools = await catalog.tools_of(enabled)
+    for svc in enabled:
+        tools = [t.name for t in all_tools[svc.uuid] if t.callable()]
         if svc.visibility == "private":
             if not granted.touches(svc.name):
                 continue

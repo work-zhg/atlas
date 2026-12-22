@@ -108,7 +108,7 @@ async def test_config_version_bump_reloads(redis: aioredis.Redis) -> None:
             async with get_sessionmaker()() as session:
                 await session.execute(update(GwApiKey).values(status="blocked"))
                 await session.commit()
-        await VersionWatch.bump(redis)
+        await VersionWatch.bump(redis, keys=True)
         # 后台重新加载：第一次可能还用旧的，很快就拦住
         import asyncio
 

@@ -158,20 +158,6 @@ class SetupLedger:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
-    async def done(self, tenant_uuid: UUID, item: str) -> SetupRecord | None:
-        async with self._sessions() as s:
-            row = (
-                await s.execute(
-                    sa.select(
-                        setup_table.c.item,
-                        setup_table.c.ref,
-                        setup_table.c.note,
-                        setup_table.c.done_at,
-                    ).where(setup_table.c.tenant_uuid == tenant_uuid, setup_table.c.item == item)
-                )
-            ).first()
-        return SetupRecord(row.item, row.ref, row.note, row.done_at) if row else None
-
     async def records(self, tenant_uuid: UUID) -> list[SetupRecord]:
         async with self._sessions() as s:
             rows = (
@@ -238,10 +224,12 @@ class SetupRunner:
             # 运营中心按汇总校验过；这里不认识（比如这一项刚下线）就忽略，不让开通卡住
             logger.warning("初始化开关里有本系统没有的项，忽略：%s", ", ".join(unknown))
         out: list[SetupOutcome] = []
+        done = {r.item: r for r in await self._ledger.records(ctx.tenant_uuid)}
+        # 逐个：各项做的事不同；做完一项就记一笔，中途失败重试时从没做的那项接着
         for item in items:
             if not switches.get(item.code, item.default_on):
                 continue
-            record = await self._ledger.done(ctx.tenant_uuid, item.code)
+            record = done.get(item.code)
             if record is not None:
                 out.append(SetupOutcome(item.code, SetupStatus.ALREADY, record.note))
                 continue

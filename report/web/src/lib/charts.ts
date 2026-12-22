@@ -3,10 +3,27 @@
  * 哪」的叫法，另加指标卡和表格。每种形式有几个「位置」，编辑器把维度、指标放进去；取数定义里的维度、指标
  * 就按位置的先后排（不另存位置）。
  */
-import { CATEGORY } from "@/theme/antd";
+import { palette } from "@atlas/ui";
 
 import { formatValue, metricLook } from "./format";
 import type { ChartType, ChartViewSpec, QueryResult, StructuredQuery } from "./types";
+
+/**
+ * 图表配色：主色打头，相邻两色色相拉开。和 Atlas 对话里的图表卡片同一组颜色，只是把绿色挪到第 6 位
+ * （原来绿 #10B981 和粉 #EC4899 相邻，红绿色弱分不开）。颜色跟着取值走：同一个取值在所有图里同一个颜色。
+ */
+const CATEGORY = [
+  palette.primary,
+  "#0EA5E9",
+  "#F59E0B",
+  "#EC4899",
+  "#8B5CF6",
+  "#10B981",
+  "#EF4444",
+  "#14B8A6",
+  "#F97316",
+  "#64748B",
+];
 
 export interface Slot {
   key: string;

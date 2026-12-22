@@ -8,13 +8,13 @@
  * ★ 主版本没有操作（要停先轮换）；可解密 → 停用（读写）；已停用 → 恢复（读写）、计划销毁（Owner）；
  *   待销毁 → 撤销（Owner）。已销毁的行保留、置灰。
  */
-import { Alert, Button, Space, Table } from "antd";
+import { DataTable, type RowAction, RowActions } from "@atlas/ui";
 
 import { date, daysSince, daysUntil, VSTATE } from "@/lib/format";
 import { guard } from "@/lib/session";
 import type { KeyDetail, Level, VersionRow } from "@/lib/types";
 
-import { Hint, TipButton, VersionTag } from "../common";
+import { Hint, VersionTag } from "../common";
 
 export type VersionAction = "disable" | "enable" | "destroy" | "cancel";
 
@@ -71,21 +71,27 @@ export function VersionsTab({
   level: Level;
   onAction: (a: VersionAction, v: VersionRow) => void;
 }) {
-  const btn = (a: VersionAction, label: string, need: Level, v: VersionRow, danger = false) => {
-    const g = guard(level, need);
-    return (
-      <TipButton title={g.disabled ? g.title : undefined}>
-        <Button size="small" danger={danger} disabled={g.disabled} onClick={() => onAction(a, v)}>
-          {label}
-        </Button>
-      </TipButton>
-    );
+  const write = guard(level, "WRITE");
+  const owner = guard(level, "OWNER");
+  const actions = (v: VersionRow): RowAction[] => {
+    switch (v.state) {
+      case "enabled":
+        return [{ key: "disable", label: "停用", primary: true, disabled: write.disabled, hint: write.title, onClick: () => onAction("disable", v) }];
+      case "disabled":
+        return [
+          { key: "enable", label: "恢复", primary: true, disabled: write.disabled, hint: write.title, onClick: () => onAction("enable", v) },
+          { key: "destroy", label: "计划销毁", danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => onAction("destroy", v) },
+        ];
+      case "pending_destroy":
+        return [{ key: "cancel", label: "撤销销毁", primary: true, disabled: owner.disabled, hint: owner.title, onClick: () => onAction("cancel", v) }];
+      default:
+        return [];
+    }
   };
   return (
     <>
-      <Table<VersionRow>
+      <DataTable<VersionRow>
         rowKey="version"
-        pagination={false}
         dataSource={k.versions}
         rowClassName={(v) => (v.state === "destroyed" ? "kms-dead" : "")}
         columns={[
@@ -105,40 +111,20 @@ export function VersionsTab({
           { title: "最近一次解密", render: (_, v) => <LastRead v={v} /> },
           { title: "说明", render: (_, v) => <Note v={v} /> },
           {
-            title: "操作",
+            title: "",
             align: "right",
-            render: (_, v) => {
-              switch (v.state) {
-                case "primary":
-                  return (
-                    <span className="kms-xs kms-muted" title="主版本不能停用，要停先轮换出一个新的">
-                      —
-                    </span>
-                  );
-                case "enabled":
-                  return btn("disable", "停用", "WRITE", v);
-                case "disabled":
-                  return (
-                    <Space>
-                      {btn("enable", "恢复", "WRITE", v)}
-                      {btn("destroy", "计划销毁", "OWNER", v, true)}
-                    </Space>
-                  );
-                case "pending_destroy":
-                  return btn("cancel", "撤销销毁", "OWNER", v);
-                default:
-                  return null;
-              }
-            },
+            render: (_, v) =>
+              v.state === "primary" ? (
+                <span className="kms-xs kms-muted">要停先轮换</span>
+              ) : (
+                <RowActions items={actions(v)} />
+              ),
           },
         ]}
       />
-      <Alert
-        style={{ marginTop: 12 }}
-        type="info"
-        showIcon={false}
-        message="轮换只决定新加密用哪个版本，旧密文照样能解；要把旧密文换成主版本，由持有密文的应用调「换新」（明文不出 KMS）。停用：所有副本马上拒绝这个版本的解密，可以恢复。销毁：只能销毁已停用的版本，要再等 7–30 天；到期删材料，之后用它加密的数据永远解不开。"
-      />
+      <p className="kms-sm kms-muted" style={{ margin: "12px 0 0" }}>
+        轮换只决定新加密用哪个版本，旧密文照样能解；要把旧密文换成主版本，由持有密文的应用调「换新」（明文不出 KMS）。停用：所有副本马上拒绝这个版本的解密，可以恢复。销毁：只能销毁已停用的版本，要再等 7–30 天；到期删材料，之后用它加密的数据永远解不开。
+      </p>
     </>
   );
 }

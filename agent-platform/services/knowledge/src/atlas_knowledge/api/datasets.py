@@ -411,6 +411,7 @@ def _json_form(raw: str | None, label: str) -> dict[str, Any] | None:
 
 async def _files(files: list[FastUploadFile]) -> list[UploadFile]:
     out = []
+    # 逐个：读已经传上来的文件，不发请求
     for f in files:
         out.append(
             UploadFile(
@@ -679,27 +680,37 @@ async def resegment_document(
     return {"batch": batch, "documents": [document_out(d) for d in docs]}
 
 
+class SupersedePair(BaseModel):
+    document_id: UUID
+    #: 被它取代的旧版本（同一个库里的文档）
+    older: list[UUID] = Field(min_length=1, max_length=20)
+
+
 class SupersedeBody(BaseModel):
-    #: 被取代的旧版本（同一个库里的文档）
-    document_ids: list[UUID] = Field(min_length=1, max_length=20)
+    items: list[SupersedePair] = Field(min_length=1, max_length=100)
 
 
-@router.post("/datasets/{dataset_id}/documents/{document_id}/supersede")
+@router.post("/datasets/{dataset_id}/documents-supersede")
 async def supersede_documents(
     dataset_id: UUID,
-    document_id: UUID,
     body: SupersedeBody,
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
 ) -> dict[str, Any]:
-    """事后把一份文档设为另几份的新版本（上传时没指定 supersedes 的）：旧版本不再是当前版本，
+    """事后把几份文档设为旧文档的新版本（上传时没指定 supersedes 的）：旧版本不再是当前版本，
     默认不参与检索；按时间点检索还能查到。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
-    svc = DocumentService(session, rt)
-    doc = await svc.get(access, document_id)
-    retired = await svc.supersede(access, doc, body.document_ids)
-    return {"document": document_out(doc), "superseded": [str(d.uuid) for d in retired]}
+    pairs = {i.document_id: i.older for i in body.items}
+    if len(pairs) != len(body.items):
+        raise Invalid("同一份新文档只写一次，它取代的旧版本放在一起")
+    retired = await DocumentService(session, rt).supersede(access, pairs)
+    return {
+        "items": [
+            {"document_id": str(new), "superseded": [str(d.uuid) for d in olds]}
+            for new, olds in retired.items()
+        ]
+    }
 
 
 async def _document_action(
@@ -744,7 +755,7 @@ async def retry_document(
 
 
 class DocumentsBody(BaseModel):
-    document_ids: list[UUID] = Field(min_length=1)
+    document_ids: list[UUID] = Field(min_length=1, max_length=500)
 
 
 @router.post("/datasets/{dataset_id}/documents-status/{action}")

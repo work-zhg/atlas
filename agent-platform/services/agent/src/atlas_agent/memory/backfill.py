@@ -128,6 +128,7 @@ class Backfiller:
         redis = self._redis_factory()
         done = 0
         try:
+            # 逐个：每个会话要调一次模型、各拿各的锁；一批有上限，失败不影响别的
             for thread_id, tenant in threads:
                 try:
                     async with RedisLock(redis, f"{_LOCK_PREFIX}{thread_id}", ttl_s=60).hold():
@@ -248,14 +249,13 @@ class Backfiller:
         owner = thread.created_by_uuid
         client = self.runtime.client
         catalog = await self.runtime.call(owner, lambda: client.catalog(scope, as_user=owner))
-        shown: dict[str, list[MemoryEntry]] = {}
+        fits: list[str] = []
         budget = _MEMORY_CHARS
         for topic in catalog:
-            if topic.char_count > budget:
-                continue
-            _, entries = await client.load(scope, topic.code, as_user=owner)
-            shown[topic.code] = entries
-            budget -= topic.char_count
+            if topic.char_count <= budget:
+                fits.append(topic.code)
+                budget -= topic.char_count
+        shown = await client.load_many(scope, fits, as_user=owner)
         session_written, _ = await client.entries(
             scope, as_user=owner, origin={"thread": str(thread.thread_uuid)}, limit=200
         )
@@ -275,6 +275,7 @@ class Backfiller:
         by_index = {line.index: line for line in lines}
         topics = {t.code: t for t in catalog}
         written: list[dict[str, Any]] = []
+        # 逐个：后一条写哪里要看前一条写完的样子；一次最多 memory_backfill_max_writes 条
         for op in ops:
             if len(written) >= self.settings.memory_backfill_max_writes:
                 break
@@ -379,6 +380,7 @@ class Backfiller:
             logger.warning("补记：列主题目录失败，跳过拆分", exc_info=True)
             return []
         out: list[dict[str, Any]] = []
+        # 逐个：只有超长的主题才拆，拆一个要调一次模型
         for topic in catalog:
             if topic.char_count <= limit:
                 continue

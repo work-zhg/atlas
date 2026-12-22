@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from importlib import resources
 from pathlib import Path
 
@@ -89,6 +89,7 @@ def _env() -> Environment:
 def lua_settings(table: RouteTable) -> dict:
     """gateway.json：Lua 只读路由的属性，不比路径前缀（规则见 code-auth.html）。"""
     s = table.settings
+    redis = s.ban.redis_target()
     return {
         "routes": {
             r.id: {"pending_password_ok": r.pending_password_ok}
@@ -121,6 +122,7 @@ def lua_settings(table: RouteTable) -> dict:
             "account_threshold": s.ban.account_threshold,
             "duration": s.ban.duration,
             "allow": list(s.ban.allow),
+            **({"redis": asdict(redis)} if redis is not None else {}),
         },
     }
 
@@ -152,9 +154,12 @@ def render(
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
-    def write(name: str, text: str) -> None:
+    def write(name: str, text: str, *, secret: bool = False) -> None:
         path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)
+        if secret:  # 先建好只有自己能读的文件，再写内容
+            path.unlink(missing_ok=True)
+            path.touch(mode=0o600)
         path.write_text(text, encoding="utf-8")
         written.append(path)
 
@@ -168,7 +173,9 @@ def render(
     for f in sorted(proxy_dir.iterdir(), key=lambda p: p.name):
         if f.name.endswith(".conf"):
             write(f"proxy/{f.name}", f.read_text(encoding="utf-8"))
-    write("gateway.json", json.dumps(lua_settings(table), ensure_ascii=False, indent=2) + "\n")
+    # 可能带着 Redis 的密码；OpenResty 的 master（root）在 init_by_lua 里读它，worker 不读
+    settings = json.dumps(lua_settings(table), ensure_ascii=False, indent=2) + "\n"
+    write("gateway.json", settings, secret=True)
 
     lua_src = Path(str(resources.files("atlas_gateway") / "lua"))
     lua_dst = out / "lua"

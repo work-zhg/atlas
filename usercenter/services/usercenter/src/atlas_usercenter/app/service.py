@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -38,6 +40,7 @@ from ..db.models import (
 from ..db.tenancy import current_tenant, platform_scope
 from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized
+from ..ids import uuid7
 from ..security import hash_token, new_app_key, new_secret, new_token, token_equals
 from ..settings import UCSettings
 from ..states import MenuType, Status
@@ -54,6 +57,39 @@ MENU_PATH_RE = re.compile(r"^/[\w\-/]*$")
 ROLE_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,31}$")
 DATA_CODE_RE = re.compile(r"^[A-Z][A-Za-z0-9]{1,31}$")
 MENU_MAX_DEPTH = 3
+
+
+def _op_text(module: str, name: str) -> tuple[str, str]:
+    return require_text(module, "module", "模块", 32), require_text(name, "name", "操作名称", 64)
+
+
+def _op_code(code: str | None) -> str:
+    code = (code or "").strip()
+    if not OP_CODE_RE.match(code) or len(code) > 64:
+        raise Invalid(
+            "OP_CODE_INVALID", "操作码格式：资源:动作（小写字母、数字、下划线）", field="code"
+        )
+    return code
+
+
+def _role_code(code: str | None) -> str:
+    code = (code or "").strip()
+    if not ROLE_CODE_RE.match(code):
+        raise Invalid(
+            "VALIDATION_FAILED",
+            "编码格式：大写字母开头，大写字母、数字、下划线，2–32 位",
+            field="code",
+        )
+    return code
+
+
+def _data_code(code: str | None) -> str:
+    code = (code or "").strip()
+    if not DATA_CODE_RE.match(code):
+        raise Invalid(
+            "VALIDATION_FAILED", "数据编码格式：大写字母开头，字母和数字，2–32 位", field="code"
+        )
+    return code
 
 
 class AppService:
@@ -75,19 +111,34 @@ class AppService:
     async def list(self) -> list[App]:
         return list(await self.session.scalars(select(App).order_by(App.is_builtin.desc(), App.id)))
 
-    async def counts(self, app_uuid: UUID) -> dict[str, int]:
-        async def n(model: Any, *where: Any) -> int:
-            return int(
-                await self.session.scalar(select(func.count()).select_from(model).where(*where))
-                or 0
-            )
+    async def counts(self, app_uuids: Iterable[UUID]) -> dict[UUID, dict[str, int]]:
+        """每个应用的操作、菜单、角色、数据编码各有多少。"""
+        ids = list(app_uuids)
+        out = {a: {"operations": 0, "menus": 0, "roles": 0, "data_types": 0} for a in ids}
+        for key, model, extra in (
+            ("operations", Operation, ()),
+            ("menus", Menu, (Menu.type == MenuType.MENU,)),
+            ("roles", Role, ()),
+            ("data_types", DataType, ()),
+        ):  # 固定四张表，各查一次
+            for a, n in await self.session.execute(
+                select(model.app_uuid, func.count())
+                .where(model.app_uuid.in_(ids), *extra)
+                .group_by(model.app_uuid)
+            ):
+                out[a][key] = int(n)
+        return out
 
-        return {
-            "operations": await n(Operation, Operation.app_uuid == app_uuid),
-            "menus": await n(Menu, Menu.app_uuid == app_uuid, Menu.type == MenuType.MENU),
-            "roles": await n(Role, Role.app_uuid == app_uuid),
-            "data_types": await n(DataType, DataType.app_uuid == app_uuid),
-        }
+    async def counts_of(self, app_uuid: UUID) -> dict[str, int]:
+        return (await self.counts([app_uuid]))[app_uuid]
+
+    async def enabled_apps(self) -> set[UUID]:
+        """当前租户开通了的应用（内置应用没有开通记录，视为已开通，不在结果里）。"""
+        return set(
+            await self.session.scalars(
+                select(TenantApp.app_uuid).where(TenantApp.status == Status.ACTIVE)
+            )
+        )
 
     async def tenants_using(self) -> dict[UUID, int]:
         """→ {应用: 开通了它的租户数}。只给运营接口：租户管理员不该知道别的租户用了什么。
@@ -294,38 +345,143 @@ class AppService:
                     if spec.get(k) is not None
                 },
             )
-        ops = {o.code: o for o in await self.operations(app.uuid)}
-        for o in spec.get("operations", []):
-            row = ops.get(o["code"])
-            if row is None:
-                ops[o["code"]] = await self.create_operation(
-                    app.uuid, o["module"], o["code"], o["name"]
-                )
-            elif (row.module, row.name) != (o["module"], o["name"]):
-                await self.update_operation(row.uuid, {"module": o["module"], "name": o["name"]})
-        dts = {d.code: d for d in await self.data_types(app.uuid)}
-        for d in spec.get("data_types", []):
-            row = dts.get(d["code"])
-            if row is None:
-                await self.create_data_type(app.uuid, d["code"], d["name"], d.get("description"))
-            elif (row.name, row.description) != (d["name"], d.get("description")):
-                await self.update_data_type(
-                    row.uuid, {"name": d["name"], "description": d.get("description")}
-                )
-        roles = {r.code: r for r in await self.roles(app.uuid)}
-        for r in spec.get("roles", []):
-            row = roles.get(r["code"])
-            if row is None:
-                row = await self.create_role(app.uuid, r["name"], r["code"], r.get("description"))
-            elif (row.name, row.description) != (r["name"], r.get("description")):
-                await self.update_role(
-                    row.uuid, {"name": r["name"], "description": r.get("description")}
-                )
-            want = sorted(ops[c].uuid for c in r.get("operations", []))
-            if sorted(await self.role_ops(row.uuid)) != want:
-                await self.set_role_operations(row.uuid, want)
+        ops = await self._sync_operations(app, spec.get("operations", []))
+        await self._sync_data_types(app, spec.get("data_types", []))
+        await self._sync_roles(app, spec.get("roles", []), ops)
         await self.session.flush()
         return app
+
+    async def _sync_operations(self, app: App, spec: list[dict[str, Any]]) -> dict[str, Operation]:
+        ops = {o.code: o for o in await self.operations(app.uuid)}
+        sort = max((o.sort for o in ops.values()), default=0)
+        for o in spec:
+            module, name = _op_text(o["module"], o["name"])
+            row = ops.get(o["code"])
+            if row is None:
+                sort += 1
+                row = ops[o["code"]] = Operation(
+                    uuid=uuid7(),
+                    app_uuid=app.uuid,
+                    module=module,
+                    code=_op_code(o["code"]),
+                    name=name,
+                    sort=sort,
+                )
+                self.session.add(row)
+                record(
+                    self.session,
+                    self.actor,
+                    "operation.create",
+                    "operation",
+                    row.uuid,
+                    f"{app.name} · {row.code}",
+                )
+            elif (row.module, row.name) != (module, name):
+                row.module, row.name = module, name
+                record(
+                    self.session, self.actor, "operation.update", "operation", row.uuid, row.code
+                )
+        await self.session.flush()
+        return ops
+
+    async def _sync_data_types(self, app: App, spec: list[dict[str, Any]]) -> None:
+        rows = {
+            d.code: d
+            for d in await self.session.scalars(
+                select(DataType).where(DataType.code.in_([d["code"] for d in spec]))
+            )
+        }
+        for d in spec:
+            name = require_text(d["name"], "name", "名称", 32)
+            description = (d.get("description") or "").strip()[:200] or None
+            row = rows.get(d["code"])
+            if row is None:
+                row = DataType(
+                    uuid=uuid7(),
+                    app_uuid=app.uuid,
+                    code=_data_code(d["code"]),
+                    name=name,
+                    description=description,
+                )
+                self.session.add(row)
+                record(
+                    self.session,
+                    self.actor,
+                    "data_type.create",
+                    "data_type",
+                    row.uuid,
+                    f"{app.name} · {d['code']}",
+                )
+            elif row.app_uuid != app.uuid:
+                raise Conflict("DATA_TYPE_EXISTS", f"数据编码 {d['code']} 已登记在别的应用名下")
+            else:
+                row.name, row.description = name, description
+
+    async def _sync_roles(
+        self, app: App, spec: list[dict[str, Any]], ops: dict[str, Operation]
+    ) -> None:
+        codes = [_role_code(r["code"]) for r in spec]
+        with platform_scope(self.session):
+            # 应用内置角色的编码不能和任何租户的角色冲突（同 create_role）
+            rows = {
+                r.code: r
+                for r in await self.session.scalars(select(Role).where(Role.code.in_(codes)))
+            }
+        if taken := [
+            r.code for r in rows.values() if r.app_uuid != app.uuid or r.tenant_uuid is not None
+        ]:
+            raise Conflict("ROLE_CODE_EXISTS", f"角色编码已存在：{'、'.join(sorted(taken))}")
+        for r in spec:
+            name = require_text(r["name"], "name", "角色名称", 32)
+            description = (r.get("description") or "").strip()[:200] or None
+            row = rows.get(r["code"])
+            if row is None:
+                row = rows[r["code"]] = Role(
+                    uuid=uuid7(),
+                    app_uuid=app.uuid,
+                    code=r["code"],
+                    name=name,
+                    description=description,
+                    created_by=self.actor.user_uuid,
+                    updated_by=self.actor.user_uuid,
+                )
+                self.session.add(row)
+                action = "role.create"
+            elif (row.name, row.description) != (name, description):
+                self._role_mutable(row)
+                row.name, row.description = name, description
+                row.version += 1
+                action = "role.update"
+            else:
+                continue
+            record(self.session, self.actor, action, "role", row.uuid, f"{app.name} · {name}")
+        await self.session.flush()
+        bound = await self.roles_ops(r.uuid for r in rows.values())
+        wanted = {
+            rows[r["code"]].uuid: {ops[c].uuid for c in r.get("operations", [])} for r in spec
+        }
+        changed = {rid for rid, want in wanted.items() if set(bound[rid]) != want}
+        if not changed:
+            return
+        await self.session.execute(
+            RoleOperation.__table__.delete().where(RoleOperation.role_uuid.in_(changed))
+        )
+        for row in rows.values():
+            if row.uuid not in changed:
+                continue
+            self.session.add_all(
+                RoleOperation(role_uuid=row.uuid, operation_uuid=o) for o in wanted[row.uuid]
+            )
+            row.version += 1
+            record(
+                self.session,
+                self.actor,
+                "role.operations",
+                "role",
+                row.uuid,
+                row.name,
+                operations=sorted(c for c, o in ops.items() if o.uuid in wanted[row.uuid]),
+            )
 
     async def rotate_secret(self, uuid: UUID) -> tuple[App, str]:
         app = await self.get(uuid)
@@ -347,12 +503,6 @@ class AppService:
         )
         await self.session.flush()
         return app, secret
-
-    async def tenant_app(self, app_uuid: UUID) -> TenantApp | None:
-        """当前租户对该应用的开通记录（内置应用没有，视为已开通）。"""
-        return (
-            await self.session.execute(select(TenantApp).where(TenantApp.app_uuid == app_uuid))
-        ).scalar_one_or_none()
 
     # ───────────────────────────── 接口令牌（开放接口）
 
@@ -446,14 +596,17 @@ class AppService:
             )
         )
 
-    async def op_roles(self, op_uuid: UUID) -> list[str]:
-        return list(
-            await self.session.scalars(
-                select(Role.name)
-                .join(RoleOperation, RoleOperation.role_uuid == Role.uuid)
-                .where(RoleOperation.operation_uuid == op_uuid)
-            )
-        )
+    async def op_roles(self, op_uuids: Iterable[UUID]) -> dict[UUID, list[str]]:
+        """{操作: 绑了它的角色名}；没有角色绑的不在结果里。"""
+        out: dict[UUID, list[str]] = defaultdict(list)
+        for op_uuid, name in await self.session.execute(
+            select(RoleOperation.operation_uuid, Role.name)
+            .join(Role, Role.uuid == RoleOperation.role_uuid)
+            .where(RoleOperation.operation_uuid.in_(list(op_uuids)))
+            .order_by(RoleOperation.id)
+        ):
+            out[op_uuid].append(name)
+        return out
 
     async def _op(self, uuid: UUID) -> Operation:
         op = (
@@ -468,13 +621,8 @@ class AppService:
     ) -> Operation:
         app = await self.get(app_uuid)
         self._mutable(app)
-        module = require_text(module, "module", "模块", 32)
-        name = require_text(name, "name", "操作名称", 64)
-        code = (code or "").strip()
-        if not OP_CODE_RE.match(code) or len(code) > 64:
-            raise Invalid(
-                "OP_CODE_INVALID", "操作码格式：资源:动作（小写字母、数字、下划线）", field="code"
-            )
+        module, name = _op_text(module, name)
+        code = _op_code(code)
         if await self.session.scalar(
             select(Operation.uuid).where(Operation.app_uuid == app.uuid, Operation.code == code)
         ):
@@ -512,7 +660,7 @@ class AppService:
         op = await self._op(uuid)
         app = await self.get(op.app_uuid)
         self._mutable(app)
-        roles = await self.op_roles(op.uuid)
+        roles = (await self.op_roles([op.uuid])).get(op.uuid, [])
         if not dry_run:
             await self.session.delete(op)
             await self.session.flush()
@@ -551,15 +699,6 @@ class AppService:
             raise NotFound("MENU_NOT_FOUND", "菜单不存在")
         return m
 
-    async def _menu_depth(self, parent_uuid: UUID | None) -> int:
-        depth = 0
-        while parent_uuid is not None:
-            depth += 1
-            parent_uuid = await self.session.scalar(
-                select(Menu.parent_uuid).where(Menu.uuid == parent_uuid)
-            )
-        return depth
-
     async def _check_menu_parent(
         self, app_uuid: UUID, parent_uuid: UUID | None, self_uuid: UUID | None = None
     ) -> None:
@@ -568,13 +707,19 @@ class AppService:
         parent = await self._menu(parent_uuid)
         if parent.app_uuid != app_uuid or parent.type != MenuType.DIR:
             raise Invalid("MENU_PARENT_INVALID", "上级只能是本应用的目录")
-        # 防环：上级不能是自己或自己的下级
+        rows = await self.session.execute(
+            select(Menu.uuid, Menu.parent_uuid).where(Menu.app_uuid == app_uuid)
+        )
+        parents: dict[UUID, UUID | None] = dict(rows.tuples().all())
+        depth = 0
         cur: UUID | None = parent_uuid
         while cur is not None:
+            # 防环：上级不能是自己或自己的下级
             if cur == self_uuid:
                 raise Invalid("MENU_PARENT_INVALID", "上级不能是自己或自己的下级")
-            cur = await self.session.scalar(select(Menu.parent_uuid).where(Menu.uuid == cur))
-        if await self._menu_depth(parent_uuid) + 1 > MENU_MAX_DEPTH:
+            depth += 1
+            cur = parents.get(cur)
+        if depth + 1 > MENU_MAX_DEPTH:
             raise Invalid("MENU_DEPTH_EXCEEDED", f"菜单最多 {MENU_MAX_DEPTH} 级")
 
     def _check_menu_fields(self, type_: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -719,11 +864,11 @@ class AppService:
 
     # ───────────────────────────── 角色
 
-    async def roles(self, app_uuid: UUID) -> list[Role]:
+    async def roles(self, app_uuids: Iterable[UUID]) -> list[Role]:
         return list(
             await self.session.scalars(
                 select(Role)
-                .where(Role.app_uuid == app_uuid)
+                .where(Role.app_uuid.in_(list(app_uuids)))
                 .order_by(Role.is_builtin.desc(), Role.id)
             )
         )
@@ -737,11 +882,18 @@ class AppService:
         return role
 
     async def role_ops(self, role_uuid: UUID) -> list[UUID]:
-        return list(
-            await self.session.scalars(
-                select(RoleOperation.operation_uuid).where(RoleOperation.role_uuid == role_uuid)
-            )
-        )
+        return (await self.roles_ops([role_uuid]))[role_uuid]
+
+    async def roles_ops(self, role_uuids: Iterable[UUID]) -> dict[UUID, list[UUID]]:
+        """{角色: 它的操作}；每个角色都在结果里。"""
+        out: dict[UUID, list[UUID]] = {r: [] for r in role_uuids}
+        for rid, op_uuid in await self.session.execute(
+            select(RoleOperation.role_uuid, RoleOperation.operation_uuid)
+            .where(RoleOperation.role_uuid.in_(list(out)))
+            .order_by(RoleOperation.id)
+        ):
+            out[rid].append(op_uuid)
+        return out
 
     async def role_menus(self, role_uuid: UUID) -> list[UUID]:
         return list(
@@ -754,7 +906,7 @@ class AppService:
         """没有租户上下文 = 运营接口在维护应用目录：建的、改的是应用内置角色。"""
         return current_tenant(self.session) is None
 
-    async def _role_mutable(self, role: Role) -> None:
+    def _role_mutable(self, role: Role) -> None:
         if role.is_builtin:
             raise Conflict("BUILTIN_READONLY", "内置角色不能修改")
         if role.tenant_uuid is None and not self._shared():
@@ -772,13 +924,7 @@ class AppService:
     ) -> Role:
         app = await self.get(app_uuid)
         name = require_text(name, "name", "角色名称", 32)
-        code = (code or "").strip()
-        if not ROLE_CODE_RE.match(code):
-            raise Invalid(
-                "VALIDATION_FAILED",
-                "编码格式：大写字母开头，大写字母、数字、下划线，2–32 位",
-                field="code",
-            )
+        code = _role_code(code)
         # 运营接口建的是应用内置角色（所有租户共用）；租户里建的只属于自己
         shared = self._shared()
         tenant_uuid = None if shared else current_tenant(self.session)
@@ -832,7 +978,7 @@ class AppService:
 
     async def update_role(self, uuid: UUID, data: dict[str, Any]) -> Role:
         role = await self.get_role(uuid)
-        await self._role_mutable(role)
+        self._role_mutable(role)
         if "name" in data:
             name = require_text(data["name"], "name", "角色名称", 32)
             if await self.session.scalar(
@@ -852,7 +998,7 @@ class AppService:
 
     async def set_role_operations(self, uuid: UUID, op_uuids: list[UUID]) -> Role:
         role = await self.get_role(uuid)
-        await self._role_mutable(role)
+        self._role_mutable(role)
         ops = list(
             await self.session.scalars(select(Operation).where(Operation.uuid.in_(op_uuids)))
         )
@@ -881,7 +1027,7 @@ class AppService:
 
     async def set_role_menus(self, uuid: UUID, menu_uuids: list[UUID]) -> Role:
         role = await self.get_role(uuid)
-        await self._role_mutable(role)
+        self._role_mutable(role)
         menus = list(await self.session.scalars(select(Menu).where(Menu.uuid.in_(menu_uuids))))
         if len(menus) != len(set(menu_uuids)) or any(m.app_uuid != role.app_uuid for m in menus):
             raise Invalid("CROSS_APP_REFERENCE", "只能勾选本应用的菜单")
@@ -903,7 +1049,7 @@ class AppService:
         from ..perm.effective import role_holders
 
         role = await self.get_role(uuid)
-        await self._role_mutable(role)
+        self._role_mutable(role)
         if self._shared():
             # 运营接口删应用内置角色：各租户授了多少只给数字，不给租户里的岗位名、人
             with platform_scope(self.session):
@@ -968,15 +1114,14 @@ class AppService:
         )
         return [(d, name) for d, name in rows.tuples()]
 
-    async def data_type_count(self, dt_uuid: UUID) -> int:
-        return int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(DataObject)
-                .where(DataObject.data_type_uuid == dt_uuid)
-            )
-            or 0
+    async def data_type_counts(self, dt_uuids: Iterable[UUID]) -> dict[UUID, int]:
+        """{数据编码: 登记了多少条数据}；没有数据的不在结果里。"""
+        rows = await self.session.execute(
+            select(DataObject.data_type_uuid, func.count())
+            .where(DataObject.data_type_uuid.in_(list(dt_uuids)))
+            .group_by(DataObject.data_type_uuid)
         )
+        return {dt: int(n) for dt, n in rows}
 
     async def create_data_type(
         self,
@@ -987,11 +1132,7 @@ class AppService:
     ) -> DataType:
         app = await self.get(app_uuid)
         self._mutable(app)
-        code = (code or "").strip()
-        if not DATA_CODE_RE.match(code):
-            raise Invalid(
-                "VALIDATION_FAILED", "数据编码格式：大写字母开头，字母和数字，2–32 位", field="code"
-            )
+        code = _data_code(code)
         if await self.session.scalar(select(DataType.uuid).where(DataType.code == code)):
             raise Conflict("DATA_TYPE_EXISTS", "数据编码已存在")
         dt = DataType(
@@ -1033,7 +1174,7 @@ class AppService:
         dt = await self._data_type(uuid)
         # 数据编码是应用目录里的：要看所有租户都没有用它的数据了
         with platform_scope(self.session):
-            n = await self.data_type_count(dt.uuid)
+            n = (await self.data_type_counts([dt.uuid])).get(dt.uuid, 0)
         if n:
             raise Conflict(
                 "DATA_TYPE_IN_USE",

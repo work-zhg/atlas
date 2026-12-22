@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -44,8 +45,8 @@ class _Runs:
     async def get(self, run_id: UUID) -> Any:
         return self.run
 
-    async def unfinished_children_of(self, run_id: UUID) -> list[UUID]:
-        return self.children.get(run_id, [])
+    async def unfinished_children_of(self, run_ids: Sequence[UUID]) -> list[UUID]:
+        return [c for p in run_ids for c in self.children.get(p, [])]
 
 
 class _Executor:

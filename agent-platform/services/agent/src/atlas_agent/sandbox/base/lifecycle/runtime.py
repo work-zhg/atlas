@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import contextlib
 import logging
 import secrets
 import time
@@ -47,7 +48,7 @@ from .... import kms as atlas_kms
 from ....db.models import SandboxEvent, SandboxInstance
 from ....repositories.sandbox import SandboxEventLog, SandboxInstanceRepository, TemplateRepository
 from .server import Endpoint, LifecycleError, LifecycleServer, RemoteSandbox
-from .spec import SANDBOX_LABEL, CreateSpec
+from .spec import MANAGED, SANDBOX_LABEL, CreateSpec
 
 if TYPE_CHECKING:
     import redis.asyncio as aioredis
@@ -287,6 +288,7 @@ class OpenSandboxRuntime:
         if not found:
             return None
         found.sort(key=lambda sb: (not sb.state.usable, -(sb.created_at or _EPOCH).timestamp()))
+        # 逐个：OpenSandbox 没有批量删；锁失效时才会多出来，一般就一个
         for extra in found[1:]:
             logger.warning(
                 "沙箱 %s 在 OpenSandbox 上有多个：留 %s，删 %s",
@@ -314,6 +316,7 @@ class OpenSandboxRuntime:
     async def _abandon(self, row: SandboxInstance, server: LifecycleServer, *, error: str) -> None:
         """建失败：删掉半成品和登记，记一条 launch_failed。"""
         try:
+            # 逐个：OpenSandbox 没有批量删；同一个标签的半成品最多一两个
             for sb in await server.list({SANDBOX_LABEL: str(row.sandbox_uuid)}):
                 await server.delete(sb.external_id)
         except LifecycleError:
@@ -345,16 +348,28 @@ class OpenSandboxRuntime:
         return await self._refresh(row, await server.get(row.external_id))
 
     async def list(self) -> list[SandboxInstance]:
+        """全部登记，状态按 OpenSandbox 上的刷新过。每个 server 列一次，不逐个沙箱去问。
+
+        ★ 列表里没有的再单独问一次，确认不在了才去掉登记：列的时候它可能正在建、标签还没打上。
+        """
         async with self._sessions() as session:
             rows = await SandboxInstanceRepository(session).list()
+        remote: dict[str, RemoteSandbox] = {}
+        # 逐个：不同的 server；列不出来的，它名下的下面单独问
+        for server in {s.base_url: s for s in self._servers.values()}.values():
+            with contextlib.suppress(LifecycleError):
+                remote |= {sb.external_id: sb for sb in await server.list(MANAGED)}
         out = []
+        # 逐个：状态变了的才写库，列表里没有的才单独问
         for row in rows:
-            if row.external_id is None:
+            found = remote.get(row.external_id or "")
+            if row.external_id is None or (found is not None and found.state.value == row.state):
                 out.append(row)
                 continue
             try:
-                server = await self._server_of(row)
-                refreshed = await self._refresh(row, await server.get(row.external_id))
+                if found is None:
+                    found = await (await self._server_of(row)).get(row.external_id)
+                refreshed = await self._refresh(row, found)
             except LifecycleError:
                 out.append(row)  # 问不到：按上次观测的样子交出去，不当它不在了
                 continue
@@ -441,6 +456,7 @@ class OpenSandboxRuntime:
         server = await self._server_of(row)
         if row.external_id is not None:
             await server.delete(row.external_id)
+        # 逐个：OpenSandbox 没有批量删；同一个标签的一般就一个
         for sb in await server.list({SANDBOX_LABEL: str(sandbox_uuid)}):
             await server.delete(sb.external_id)
         async with self._sessions() as session:
@@ -468,11 +484,12 @@ class OpenSandboxRuntime:
         report = ReconcileReport()
         remote: dict[str, tuple[LifecycleServer, RemoteSandbox]] = {}
         listed: dict[str, bool] = {}  # base_url → 这一轮列出来了没有
+        # 逐个：不同的 server，每个列一次
         for server in self._servers.values():
             if server.base_url in listed:  # 两个名字指向同一个 server（测试、单实例部署）只列一次
                 continue
             try:
-                found = await server.list({"atlas.managed": "true"})
+                found = await server.list(MANAGED)
             except LifecycleError:
                 # ★ 列不出来的 server：它名下的登记这一轮一律不动（看不到它上面有什么）
                 logger.warning("对账时 lifecycle server %s 不可达，这一轮跳过它", server.name)
@@ -494,6 +511,7 @@ class OpenSandboxRuntime:
         ]
 
         # 登记了、还没回填 id 的：按标签找回；找不到又已经老了的，删登记
+        # 逐个：登记了还没回填 id 的，只在建到一半崩了时才有；各自一个事务
         for row in ours:
             if row.external_id is not None:
                 continue
@@ -515,6 +533,7 @@ class OpenSandboxRuntime:
 
         # OpenSandbox 上有、登记里没有的：删掉
         by_uuid = {str(r.sandbox_uuid): r for r in rows}
+        # 逐个：OpenSandbox 没有批量删；没有登记的孤儿才删，一个失败不挡别的
         for external_id, (server, sb) in remote.items():
             if external_id in registered or sb.state.leaving:
                 continue
@@ -527,6 +546,7 @@ class OpenSandboxRuntime:
             report.removed_remote.append(external_id)
 
         # 登记里有、OpenSandbox 上没有的：删登记（get 刷新时会做）
+        # 逐个：OpenSandbox 上没有的才走到这里，删登记前单独再确认一次
         for row in ours:
             if row.external_id and row.external_id not in remote:
                 try:

@@ -1,17 +1,21 @@
-"""验证 atlas_agent 接入 atlas_redis：EventRelay 快跳/EVALSHA 与 DecisionChannel 多路复用。"""
+"""验证 atlas_agent 接入 atlas_redis：EventRelay 快跳 / EVALSHA，跨副本通知。"""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from atlas_agent.approval.channel import DecisionChannel
+from atlas_agent.caching import MISS
+from atlas_agent.notices import SERVICE_MODEL_CHANGED
+from atlas_agent.services import service_models
 from atlas_agent.stream.relay import EventRelay
 from atlas_engine.contracts.events import EventType, TraceEvent
-from atlas_redis import PubSubHub, RedisClient, Resubscribed
-from redis.exceptions import ConnectionError as RedisConnectionError
+from atlas_notices import Notices
+from atlas_redis import LocalBroker, RedisClient
+from atlas_tenancy import TenantScope
 
 
 class _FakeRelayRaw:
@@ -132,61 +136,44 @@ async def test_event_relay_uses_evalsha_fast_skip_and_skips_corrupt_entries() ->
     assert replayed == [2, 3]
 
 
-class _FakeSubConn:
-    def __init__(self, script: list[Any]) -> None:
-        self._script = list(script)
-        self.subscribed: list[str] = []
-
-    async def subscribe(self, *channels: str) -> None:
-        self.subscribed.extend(channels)
-
-    async def unsubscribe(self, *_channels: str) -> None:
-        return None
-
-    async def get_message(
-        self, *, ignore_subscribe_messages: bool = True, timeout: float = 1.0
-    ) -> Any:
-        if not self._script:
-            await asyncio.sleep(0.02)
-            return None
-        nxt = self._script.pop(0)
-        if isinstance(nxt, Exception):
-            raise nxt
-        return nxt
-
-    async def aclose(self) -> None:
-        return None
+async def _until(ok: Callable[[], bool]) -> None:
+    async with asyncio.timeout(2):
+        while not ok():
+            await asyncio.sleep(0.005)
 
 
-async def test_decision_channel_multiplexes_via_pubsub_hub_and_wakes_on_resubscribed() -> None:
-    approval_id = uuid4()
-    ch_name = f"atlas:approval:decided:{approval_id}"
-    conns = [
-        _FakeSubConn([RedisConnectionError("drop")]),
-        _FakeSubConn([{"type": "message", "channel": ch_name, "data": "decided"}]),
-    ]
-    idx = 0
+async def test_service_model_change_on_another_replica_takes_effect_here() -> None:
+    """改了系统功能的模型：别的副本只清那个企业、那一项；漏了（断线）就全清。"""
+    broker = LocalBroker()
+    here, other = Notices.local(broker), Notices.local(broker)
+    service_models.follow_changes(here)
+    here.start()
+    other.start()
+    cache = service_models._cache
+    mine, theirs = uuid4(), uuid4()
 
-    def factory() -> _FakeSubConn:
-        nonlocal idx
-        c = conns[min(idx, len(conns) - 1)]
-        idx += 1
-        return c
+    def cached(tenant: UUID, purpose: str) -> bool:
+        return cache.get((tenant, purpose)) is not MISS
 
-    hub = PubSubHub(
-        commands=RedisClient(_FakeRelayRaw(), service="agent"),
-        pubsub_factory=factory,
-        backoff_min_s=0.01,
-        backoff_max_s=0.02,
-    )
-    channel = DecisionChannel(None, pubsub=hub)
+    try:
+        await asyncio.sleep(0.02)  # 刚订阅好时清一次
+        for tenant in (mine, theirs):
+            for purpose in ("title", "approval_judge"):
+                cache.put((tenant, purpose), None, 60)
+        with TenantScope.enter(mine):
+            await other.send(SERVICE_MODEL_CHANGED, "title")
+        await _until(lambda: not cached(mine, "title"))
+        assert cached(mine, "approval_judge") and cached(theirs, "title")
 
-    async with channel.listen(approval_id) as signal:
-        # 断线重连后收到 Resubscribed 哨兵立刻返回 True 唤醒回库核对
-        assert await signal.wait(1.0) is True
-        # 随后收到真实决定信号再次唤醒
-        assert await signal.wait(1.0) is True
-        assert hub.reconnect_count == 1
-        assert isinstance(Resubscribed(ch_name), Resubscribed)
-
-    await hub.stop()
+        transport = broker.transports[0]
+        transport.disconnect()
+        with TenantScope.enter(mine):
+            await other.send(SERVICE_MODEL_CHANGED, "approval_judge")
+        await asyncio.sleep(0.02)
+        assert cached(mine, "approval_judge")  # 断着，没收到
+        transport.reconnect()
+        await _until(lambda: not cached(mine, "approval_judge") and not cached(theirs, "title"))
+    finally:
+        await here.stop()
+        await other.stop()
+        service_models.reset_service_model_cache()

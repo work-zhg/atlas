@@ -1,28 +1,4 @@
-/* 技能 / MCP 管理页：列表 + 右侧详情（prototype/atlas-v2.html 的 .split 系列） */
-.split {
-  flex: 1;
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.list {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.detail {
-  width: 460px;
-  flex: none;
-  border-left: 1px solid var(--line);
-  background: var(--bg-1);
-  overflow-y: auto;
-  padding: var(--s-5) var(--s-5) var(--s-7);
-}
-
+/* 技能 / MCP / 模型页的详情抽屉 */
 .detailHead {
   display: flex;
   align-items: flex-start;
@@ -138,12 +114,6 @@
   max-width: 420px;
 }
 
-.tool {
-  padding: var(--s-3) 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 12.5px;
-}
-
 .toolName {
   font-family: var(--mono);
   color: var(--primary-text);
@@ -153,13 +123,4 @@
   background: var(--danger-soft);
   color: #fca5a5;
   text-decoration: line-through;
-}
-
-.add {
-  background: var(--success-soft);
-  color: #86efac;
-}
-
-.rowSel td {
-  background: var(--primary-soft) !important;
 }

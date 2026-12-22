@@ -111,7 +111,7 @@ async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -
         row = await s.scalar(select(Dataset).where(Dataset.uuid == UUID(ds["id"])))
         assert row is not None
         for store in await stores(s, rt, row):
-            await store.set_doc_ok(held["id"], False)
+            await store.set_doc_payloads({held["id"]: {"doc_ok": False}})
 
     async def found() -> set[str]:
         r = await client.post(

@@ -9,14 +9,20 @@
   数据编码级授权 uc_data_type_acl  对某编码下的全部数据（如「全部智能体 · Owner」）
 对某条数据的有效级别 = max(两者)。编码级授权不计入「至少保留一名 Owner」，也不进持有人列表 ——
 它是对全部数据的兜底管理，不是某条数据的成员。
+
+★ 判权、读授权、写授权都按「一批」写（一批数据、一批用户、一批编码），查询条数固定；单条的接口是
+  一批里只有一个的特例，规则只有一份。业务系统不许循环调单条接口，用 /batch 那几个。
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, record
@@ -24,17 +30,36 @@ from ..common import Page
 from ..db.models import App, DataAcl, DataObject, DataType, DataTypeAcl, Dept, User
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..states import AclSource, Status, SubjectType, UserType
-from .effective import dept_chain, expand_subjects, subject_filter
+from .effective import dept_chain, expand_subjects, match_users, subject_filter
 
-__all__ = ["LEVELS", "DataService", "level_name"]
+__all__ = ["LEVELS", "DataService", "ObjectGrants", "Subject", "level_name"]
 
 LEVELS = {"READ": 1, "WRITE": 2, "OWNER": 3}
 _NAMES = {1: "READ", 2: "WRITE", 3: "OWNER"}
+
+#: 授权对象：("user" | "dept", uuid)
+type Subject = tuple[str, UUID]
+type Hits = list[DataAcl | DataTypeAcl]
+
+
+@dataclass(frozen=True)
+class ObjectGrants:
+    """开放接口一次写入里的一条数据：标识、名字、要写的授权 (级别, 对象, 含下级)。"""
+
+    data_id: str
+    data_name: str | None
+    grants: list[tuple[Any, Subject, bool]]
+
+
 _LABELS = {1: "只读", 2: "读写", 3: "Owner"}
 
 
 def level_name(level: int | None) -> str:
     return _NAMES.get(level or 0, "NONE")
+
+
+def _max_level(hits: Iterable[Any]) -> int:
+    return max((a.level for a in hits), default=0)
 
 
 def _parse_level(value: Any) -> int:
@@ -44,6 +69,15 @@ def _parse_level(value: Any) -> int:
     if level is None:
         raise Invalid("LEVEL_INVALID", "权限级别只能是 READ / WRITE / OWNER")
     return level
+
+
+def _on_subjects(model: Any, subjects: Iterable[Subject]) -> Any:
+    """授权表里落在这些对象上的行。"""
+    items = list(subjects)
+    return or_(
+        model.user_uuid.in_({sid for st, sid in items if st == "user"}),
+        model.dept_uuid.in_({sid for st, sid in items if st == "dept"}),
+    )
 
 
 class DataService:
@@ -57,99 +91,122 @@ class DataService:
         chain = await dept_chain(self.session, user.dept_uuid)
         return subject_filter(model, user.uuid, user.dept_uuid, chain[:-1])
 
-    async def type_level_of(
-        self, user: User, data_type_uuid: UUID
-    ) -> tuple[int, list[DataTypeAcl]]:
-        """数据编码级：用户对该编码下全部数据的级别。
+    async def _type_hits(
+        self, users: Sequence[User], type_uuids: Iterable[UUID]
+    ) -> dict[tuple[UUID, UUID], list[DataTypeAcl]]:
+        """数据编码级授权 → {(用户, 编码): 命中的授权}。没有的不在结果里。
 
         ★ 数字员工一律没有（数字员工设计 §3.1）：「全部智能体 · Owner」交给 Agent 等于让 Agent
           管 Agent。授权时已拒绝，这里再兜一次（例如存量数据）。
         """
-        if user.status == Status.DISABLED or user.is_digital:
-            return 0, []
-        hits = list(
-            await self.session.scalars(
-                select(DataTypeAcl).where(
-                    DataTypeAcl.data_type_uuid == data_type_uuid,
-                    await self._user_filter(user, DataTypeAcl),
-                )
+        able = [u for u in users if u.status != Status.DISABLED and not u.is_digital]
+        types = set(type_uuids)
+        out: dict[tuple[UUID, UUID], list[DataTypeAcl]] = defaultdict(list)
+        if able and types:
+            hits = await match_users(
+                self.session, DataTypeAcl, able, DataTypeAcl.data_type_uuid.in_(types)
             )
-        )
-        return max((a.level for a in hits), default=0), hits
+            for uid, rows in hits.items():
+                for r in rows:
+                    out[(uid, r.data_type_uuid)].append(r)
+        return out
 
-    async def level_of(self, user: User, obj_uuid: UUID) -> tuple[int, list[DataAcl | DataTypeAcl]]:
-        """有效级别 = max(这条数据的授权, 它所属编码的授权)。"""
-        if user.status == Status.DISABLED:
-            return 0, []
-        hits: list[DataAcl | DataTypeAcl] = list(
-            await self.session.scalars(
-                select(DataAcl).where(
-                    DataAcl.data_object_uuid == obj_uuid, await self._user_filter(user)
-                )
-            )
-        )
-        dt_uuid = await self.session.scalar(
-            select(DataObject.data_type_uuid).where(DataObject.uuid == obj_uuid)
-        )
-        if dt_uuid is not None:
-            hits.extend((await self.type_level_of(user, dt_uuid))[1])
-        return max((a.level for a in hits), default=0), hits
+    async def type_level_of(
+        self, user: User, data_type_uuid: UUID
+    ) -> tuple[int, list[DataTypeAcl]]:
+        """数据编码级：用户对该编码下全部数据的级别。"""
+        hits = (await self._type_hits([user], [data_type_uuid])).get((user.uuid, data_type_uuid))
+        return _max_level(hits or ()), hits or []
 
-    async def _active_owner_exists(self, obj_uuid: UUID) -> bool:
+    async def levels_of(
+        self, user: User, objects: Sequence[DataObject]
+    ) -> dict[UUID, tuple[int, Hits]]:
+        """用户对每条数据的有效级别 = max(这条数据的授权, 它所属编码的授权)。"""
+        if user.status == Status.DISABLED or not objects:
+            return {o.uuid: (0, []) for o in objects}
+        ids = [o.uuid for o in objects]
+        own: dict[UUID, Hits] = defaultdict(list)
+        matched = await match_users(
+            self.session, DataAcl, [user], DataAcl.data_object_uuid.in_(ids)
+        )
+        for a in matched[user.uuid]:
+            own[a.data_object_uuid].append(a)
+        by_type = await self._type_hits([user], {o.data_type_uuid for o in objects})
+        out: dict[UUID, tuple[int, Hits]] = {}
+        for o in objects:
+            hits: Hits = [*own.get(o.uuid, ()), *by_type.get((user.uuid, o.data_type_uuid), ())]
+            out[o.uuid] = (_max_level(hits), hits)
+        return out
+
+    async def level_of(self, user: User, obj: DataObject) -> tuple[int, Hits]:
+        return (await self.levels_of(user, [obj]))[obj.uuid]
+
+    async def _without_active_owner(self, obj_uuids: Iterable[UUID]) -> set[UUID]:
+        """这些数据里，哪些已经没有未停用的 Owner。"""
+        ids = set(obj_uuids)
         owners = list(
             await self.session.scalars(
-                select(DataAcl).where(DataAcl.data_object_uuid == obj_uuid, DataAcl.level == 3)
+                select(DataAcl).where(DataAcl.data_object_uuid.in_(ids), DataAcl.level == 3)
             )
         )
         users = await expand_subjects(self.session, owners)
-        if not users:
-            return False
-        return (
-            await self.session.scalar(
-                select(User.uuid)
-                .where(User.uuid.in_(list(users)), User.status == Status.ACTIVE)
-                .limit(1)
+        if users:
+            active = await self.session.scalars(
+                select(User.uuid).where(User.uuid.in_(list(users)), User.status == Status.ACTIVE)
             )
-        ) is not None
+            ids -= {a.data_object_uuid for uid in active for a in users[uid]}
+        return ids
 
-    async def _lock(self, obj_uuid: UUID) -> DataObject:
-        """锁住这条数据再做 Owner 校验，避免两名 Owner 同时互相移除。"""
-        obj = (
-            await self.session.execute(
-                select(DataObject).where(DataObject.uuid == obj_uuid).with_for_update()
-            )
-        ).scalar_one_or_none()
-        if obj is None:
+    async def _lock(self, obj_uuids: Iterable[UUID]) -> dict[UUID, DataObject]:
+        """锁住这些数据再做 Owner 校验，避免两名 Owner 同时互相移除。按 id 顺序锁，不会互相等。"""
+        ids = set(obj_uuids)
+        rows = await self.session.scalars(
+            select(DataObject)
+            .where(DataObject.uuid.in_(ids))
+            .order_by(DataObject.id)
+            .with_for_update()
+        )
+        found = {o.uuid: o for o in rows}
+        if len(found) != len(ids):
             raise NotFound("DATA_NOT_FOUND", "数据不存在")
-        return obj
+        return found
 
-    async def _guard_owner(self, obj_uuid: UUID) -> None:
+    async def _lock_one(self, obj_uuid: UUID) -> DataObject:
+        return (await self._lock([obj_uuid]))[obj_uuid]
+
+    async def _guard_owner(self, *obj_uuids: UUID) -> None:
         await self.session.flush()
-        if not await self._active_owner_exists(obj_uuid):
+        if await self._without_active_owner(obj_uuids):
             raise Conflict("LAST_DATA_OWNER", "至少保留一名可用的 Owner")
 
     async def _require_owner(
-        self, user: User, obj_uuid: UUID, code: str = "NOT_DATA_OWNER"
+        self, user: User, *objects: DataObject, code: str = "NOT_DATA_OWNER"
     ) -> None:
-        """修改授权：对该数据的有效级别为 Owner（含该编码的编码级 Owner）。"""
-        level, _ = await self.level_of(user, obj_uuid)
-        if level >= 3:
-            return
-        raise Forbidden(code, "只有 Owner 可以修改这条数据的授权")
+        """修改授权：对每条数据的有效级别都为 Owner（含该编码的编码级 Owner）。"""
+        levels = await self.levels_of(user, objects)
+        if any(level < 3 for level, _ in levels.values()):
+            raise Forbidden(code, "只有 Owner 可以修改这条数据的授权")
 
-    async def _sources(self, hits: list[DataAcl | DataTypeAcl]) -> list[dict[str, Any]]:
-        """scope：data = 授给这条数据；data_type = 授给它所属编码下的全部数据。"""
+    async def _dept_names(self, hits: Iterable[Any]) -> dict[UUID, str]:
+        ids = {a.dept_uuid for a in hits if a.dept_uuid is not None}
+        if not ids:
+            return {}
+        rows = await self.session.execute(select(Dept.uuid, Dept.name).where(Dept.uuid.in_(ids)))
+        return dict(rows.tuples().all())
+
+    @staticmethod
+    def _describe(hits: Iterable[Any], dept_names: dict[UUID, str]) -> list[dict[str, Any]]:
+        """授权来源。scope：data = 授给这条数据；data_type = 授给它所属编码下的全部数据。"""
         out = []
         for a in hits:
             scope = "data_type" if isinstance(a, DataTypeAcl) else "data"
             if a.subject_type == SubjectType.USER:
                 out.append({"type": "USER", "level": level_name(a.level), "scope": scope})
             else:
-                name = await self.session.scalar(select(Dept.name).where(Dept.uuid == a.dept_uuid))
                 out.append(
                     {
                         "type": "DEPT",
-                        "dept": name,
+                        "dept": dept_names.get(a.dept_uuid),
                         "include_sub": a.include_sub,
                         "level": level_name(a.level),
                         "scope": scope,
@@ -157,77 +214,97 @@ class DataService:
                 )
         return out
 
+    async def _sources(self, hits: Sequence[Any]) -> list[dict[str, Any]]:
+        return self._describe(hits, await self._dept_names(hits))
+
     # ───────────────────────────── 授权写入（管理台与开放接口共用）
 
-    async def _subjects(self, subjects: list[tuple[str, UUID]]) -> list[str]:
-        names = []
-        for st, sid in subjects:
-            if st == "user":
-                u = (
-                    await self.session.execute(select(User).where(User.uuid == sid))
-                ).scalar_one_or_none()
-                if u is None:
-                    raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
-                names.append(u.name)
-            elif st == "dept":
-                d = (
-                    await self.session.execute(select(Dept).where(Dept.uuid == sid))
-                ).scalar_one_or_none()
-                if d is None:
-                    raise Invalid("SUBJECT_NOT_FOUND", "部门不存在")
-                names.append(d.name)
-            else:
-                raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
-        return names
+    async def _subjects(self, subjects: Sequence[Subject]) -> list[str]:
+        """核对授权对象都存在，返回名字（按传进来的次序）。"""
+        if any(st not in SubjectType for st, _ in subjects):
+            raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+        names: dict[Subject, str] = {}
+        for kind, model, missing in (
+            ("user", User, "用户不存在"),
+            ("dept", Dept, "部门不存在"),
+        ):  # 固定两类，各查一次
+            ids = {sid for st, sid in subjects if st == kind}
+            if not ids:
+                continue
+            rows = await self.session.execute(
+                select(model.uuid, model.name).where(model.uuid.in_(ids))
+            )
+            names |= {(kind, uid): name for uid, name in rows}
+            if not all((kind, i) in names for i in ids):
+                raise Invalid("SUBJECT_NOT_FOUND", missing)
+        return [names[s] for s in subjects]
 
     async def _upsert(
         self,
-        obj: DataObject,
-        level: int,
-        subjects: list[tuple[str, UUID]],
-        include_sub: bool,
+        grants: dict[UUID, list[tuple[int, Subject, bool]]],
         *,
         source: str,
         app_uuid: UUID | None = None,
     ) -> tuple[int, int]:
-        added = updated = 0
-        for st, sid in subjects:
-            col = DataAcl.user_uuid if st == "user" else DataAcl.dept_uuid
-            ex = (
-                await self.session.execute(
-                    select(DataAcl).where(DataAcl.data_object_uuid == obj.uuid, col == sid)
+        """写授权：{数据: [(级别, 对象, 含下级)]}。对象在这条数据上已有授权就改，没有就加。
+
+        调用方已经锁住这些数据（_lock），查和写之间不会有别人插进来。
+        """
+        existing = {
+            (a.data_object_uuid, a.user_uuid or a.dept_uuid): a
+            for a in await self.session.scalars(
+                select(DataAcl).where(
+                    DataAcl.data_object_uuid.in_(list(grants)),
+                    _on_subjects(DataAcl, [s for gs in grants.values() for _, s, _ in gs]),
                 )
-            ).scalar_one_or_none()
-            if ex is not None:
-                ex.level = level
-                if st == "dept":
-                    ex.include_sub = include_sub
-                ex.source = source
-                ex.granted_by = self.actor.user_uuid
-                ex.granted_app_uuid = app_uuid
-                updated += 1
-                continue
-            self.session.add(
-                DataAcl(
-                    data_object_uuid=obj.uuid,
+            )
+        }
+        added = updated = 0
+        for obj_uuid, rows in grants.items():
+            for level, (st, sid), sub in rows:
+                include_sub = sub if st == "dept" else False
+                acl = existing.get((obj_uuid, sid))
+                if acl is not None:
+                    acl.level = level
+                    acl.include_sub = include_sub
+                    acl.source = source
+                    acl.granted_by = self.actor.user_uuid
+                    acl.granted_app_uuid = app_uuid
+                    updated += 1
+                    continue
+                acl = existing[(obj_uuid, sid)] = DataAcl(
+                    data_object_uuid=obj_uuid,
                     level=level,
                     subject_type=st,
                     user_uuid=sid if st == "user" else None,
                     dept_uuid=sid if st == "dept" else None,
-                    include_sub=include_sub if st == "dept" else False,
+                    include_sub=include_sub,
                     source=source,
                     granted_by=self.actor.user_uuid,
                     granted_app_uuid=app_uuid,
                 )
-            )
-            added += 1
+                self.session.add(acl)
+                added += 1
         return added, updated
 
-    async def _obj_label(self, obj: DataObject) -> str:
-        code = await self.session.scalar(
-            select(DataType.code).where(DataType.uuid == obj.data_type_uuid)
+    async def _obj_labels(self, objects: Iterable[DataObject]) -> dict[UUID, str]:
+        """审计里显示的名字：编码 · 数据名。"""
+        rows = list(objects)
+        codes = dict(
+            (
+                await self.session.execute(
+                    select(DataType.uuid, DataType.code).where(
+                        DataType.uuid.in_({o.data_type_uuid for o in rows})
+                    )
+                )
+            )
+            .tuples()
+            .all()
         )
-        return f"{code} · {obj.data_name or obj.data_id}"
+        return {o.uuid: f"{codes[o.data_type_uuid]} · {o.data_name or o.data_id}" for o in rows}
+
+    async def _obj_label(self, obj: DataObject) -> str:
+        return (await self._obj_labels([obj]))[obj.uuid]
 
     # ───────────────────────────── 管理台
 
@@ -274,14 +351,15 @@ class DataService:
             )
         ).all()
         apps = {a.uuid: a.name for a in await self.session.scalars(select(App))}
+        acl_of: dict[UUID, list[DataAcl]] = defaultdict(list)
+        for a in await self.session.scalars(
+            select(DataAcl).where(DataAcl.data_object_uuid.in_([obj.uuid for obj, _, _ in rows]))
+        ):
+            acl_of[a.data_object_uuid].append(a)
+        owners = await self._owner_names([a for rs in acl_of.values() for a in rs])
         items = []
         for obj, dt, level in rows:
-            acl = list(
-                await self.session.scalars(
-                    select(DataAcl).where(DataAcl.data_object_uuid == obj.uuid)
-                )
-            )
-            owners = await self._owner_names(acl)
+            acl = acl_of.get(obj.uuid, [])
             items.append(
                 {
                     "id": str(obj.uuid),
@@ -291,7 +369,7 @@ class DataService:
                     "data_id": obj.data_id,
                     "data_name": obj.data_name,
                     "my_level": level_name(level),
-                    "owners": owners,
+                    "owners": owners.get(obj.uuid, []),
                     "user_grants": sum(1 for a in acl if a.subject_type == SubjectType.USER),
                     "dept_grants": sum(1 for a in acl if a.subject_type == SubjectType.DEPT),
                     "created_at": obj.created_at.isoformat(),
@@ -317,25 +395,128 @@ class DataService:
             )
         return {"total": total, "items": items, "counts": counts}
 
-    async def _owner_names(self, acl: list[DataAcl]) -> list[str]:
-        owners = await expand_subjects(self.session, [a for a in acl if a.level == 3])
-        if not owners:
-            return []
-        return list(
-            await self.session.scalars(
-                select(User.name).where(User.uuid.in_(list(owners)), User.status == Status.ACTIVE)
-            )
-        )
+    async def of_user(self, user: User, page: Page) -> dict[str, Any]:
+        """这个人能访问的数据（授给单条数据的，和整类授权），用户详情「权限」分页用。
 
-    async def detail(self, me: User, obj_uuid: UUID, *, can_view_all: bool) -> dict[str, Any]:
+        整类授权单独给出（types），不把「全部」展开成一条条数据。
+        """
+        if user.status == Status.DISABLED:
+            return {"total": 0, "items": [], "types": []}
+        lvl = (
+            select(DataAcl.data_object_uuid.label("obj"), func.max(DataAcl.level).label("level"))
+            .where(await self._user_filter(user))
+            .group_by(DataAcl.data_object_uuid)
+            .subquery()
+        )
+        stmt = (
+            select(DataObject, DataType, lvl.c.level)
+            .join(lvl, lvl.c.obj == DataObject.uuid)
+            .join(DataType, DataType.uuid == DataObject.data_type_uuid)
+        )
+        total = await self.session.scalar(select(func.count()).select_from(lvl))
+        rows = (
+            await self.session.execute(
+                stmt.order_by(DataObject.id).offset(page.offset).limit(page.limit)
+            )
+        ).all()
+        type_hits = await match_users(self.session, DataTypeAcl, [user])
+        best: dict[UUID, int] = {}
+        for a in [] if user.is_digital else type_hits[user.uuid]:
+            best[a.data_type_uuid] = max(a.level, best.get(a.data_type_uuid, 0))
+        types = (
+            list(await self.session.scalars(select(DataType).where(DataType.uuid.in_(list(best)))))
+            if best
+            else []
+        )
+        return {
+            "total": total,
+            "items": [
+                {
+                    "id": str(obj.uuid),
+                    "data_code": dt.code,
+                    "data_name": obj.data_name or obj.data_id,
+                    # 整类授权更高的按整类算
+                    "level": level_name(max(level, best.get(dt.uuid, 0))),
+                }
+                for obj, dt, level in rows
+            ],
+            "types": [
+                {"data_code": t.code, "name": t.name, "level": level_name(best[t.uuid])}
+                for t in types
+            ],
+        }
+
+    async def _owner_names(self, acl: Iterable[DataAcl]) -> dict[UUID, list[str]]:
+        """{数据: 未停用的 Owner 的名字}。"""
+        owners = await expand_subjects(self.session, [a for a in acl if a.level == 3])
+        out: dict[UUID, list[str]] = defaultdict(list)
+        if owners:
+            rows = await self.session.execute(
+                select(User.uuid, User.name)
+                .where(User.uuid.in_(list(owners)), User.status == Status.ACTIVE)
+                .order_by(User.id)
+            )
+            for uid, name in rows:
+                for obj_uuid in dict.fromkeys(a.data_object_uuid for a in owners[uid]):
+                    out[obj_uuid].append(name)
+        return out
+
+    async def _visible(
+        self, me: User, obj_uuid: UUID, *, can_view_all: bool
+    ) -> tuple[DataObject, int, list[Any]]:
+        """这条数据、我的级别、级别从哪来；看不到的抛 403。"""
         obj = (
             await self.session.execute(select(DataObject).where(DataObject.uuid == obj_uuid))
         ).scalar_one_or_none()
         if obj is None:
             raise NotFound("DATA_NOT_FOUND", "数据不存在")
-        level, hits = await self.level_of(me, obj.uuid)
+        level, hits = await self.level_of(me, obj)
         if level == 0 and not can_view_all:
             raise Forbidden("PERMISSION_DENIED", "没有这条数据的权限")
+        return obj, level, hits
+
+    async def holders(
+        self, me: User, obj_uuid: UUID, *, can_view_all: bool, page: Page
+    ) -> dict[str, Any]:
+        """实际能访问的人（停用的不算），级别高的在前。授给一个大部门时就是整个部门，所以分页。"""
+        obj, _, _ = await self._visible(me, obj_uuid, can_view_all=can_view_all)
+        acl = list(
+            await self.session.scalars(select(DataAcl).where(DataAcl.data_object_uuid == obj.uuid))
+        )
+        granted = await expand_subjects(self.session, acl)
+        if not granted:
+            return {"items": [], "total": 0}
+        # 级别是算出来的，库里排不了序：只取账号来排，一页的人再取详情
+        accounts = await self.session.execute(
+            select(User.uuid, User.account).where(
+                User.uuid.in_(list(granted)), User.status != Status.DISABLED
+            )
+        )
+        ordered = sorted(accounts, key=lambda r: (-_max_level(granted[r.uuid]), r.account))
+        shown = [r.uuid for r in ordered[page.offset : page.offset + page.limit]]
+        users = {
+            u.uuid: u for u in await self.session.scalars(select(User).where(User.uuid.in_(shown)))
+        }
+        depts = {d.uuid: d.name for d in await self.session.scalars(select(Dept))}
+        return {
+            "items": [
+                {
+                    "user": {
+                        "id": str(uid),
+                        "name": users[uid].name,
+                        "account": users[uid].account,
+                    },
+                    "dept": depts[users[uid].dept_uuid] if users[uid].dept_uuid else "数字员工",
+                    "level": level_name(_max_level(granted[uid])),
+                    "sources": self._describe(granted[uid], depts),
+                }
+                for uid in shown
+            ],
+            "total": len(ordered),
+        }
+
+    async def detail(self, me: User, obj_uuid: UUID, *, can_view_all: bool) -> dict[str, Any]:
+        obj, level, hits = await self._visible(me, obj_uuid, can_view_all=can_view_all)
         dt = (
             await self.session.execute(select(DataType).where(DataType.uuid == obj.data_type_uuid))
         ).scalar_one()
@@ -387,31 +568,7 @@ class DataService:
                     "granted_at": a.granted_at.isoformat(),
                 }
             )
-        holders_map = await expand_subjects(self.session, acl)
-        holder_users = (
-            {
-                u.uuid: u
-                for u in await self.session.scalars(
-                    select(User).where(User.uuid.in_(list(holders_map)))
-                )
-            }
-            if holders_map
-            else {}
-        )
-        holders = []
-        for uid, rows in holders_map.items():
-            u = holder_users[uid]
-            if u.status == Status.DISABLED:
-                continue
-            holders.append(
-                {
-                    "user": {"id": str(u.uuid), "name": u.name, "account": u.account},
-                    "dept": depts[u.dept_uuid].name if u.dept_uuid else "数字员工",
-                    "level": level_name(max(r.level for r in rows)),
-                    "sources": await self._sources(rows),
-                }
-            )
-        holders.sort(key=lambda h: (-LEVELS[h["level"]], h["user"]["account"]))
+        dept_names = {d.uuid: d.name for d in depts.values()}
         return {
             "id": str(obj.uuid),
             "data_code": dt.code,
@@ -421,13 +578,12 @@ class DataService:
             "data_name": obj.data_name,
             "created_at": obj.created_at.isoformat(),
             "my_level": level_name(level),
-            "my_sources": await self._sources(hits),
+            "my_sources": self._describe(hits, dept_names),
             # is_owner = 这条数据自己的 Owner；can_manage 还含编码级 Owner（管理台据此提示身份）
             "is_owner": any(isinstance(h, DataAcl) and h.level == 3 for h in hits),
             "can_manage": level == 3,
             "acl": acl_out,
-            "holders": holders,
-            "has_active_owner": await self._active_owner_exists(obj.uuid),
+            "has_active_owner": not await self._without_active_owner([obj.uuid]),
         }
 
     async def add_acl(
@@ -438,11 +594,13 @@ class DataService:
         subjects: list[tuple[str, UUID]],
         include_sub: bool,
     ) -> dict[str, int]:
-        obj = await self._lock(obj_uuid)
-        await self._require_owner(me, obj.uuid)
+        obj = await self._lock_one(obj_uuid)
+        await self._require_owner(me, obj)
         lv = _parse_level(level)
         names = await self._subjects(subjects)
-        added, updated = await self._upsert(obj, lv, subjects, include_sub, source=AclSource.MANUAL)
+        added, updated = await self._upsert(
+            {obj.uuid: [(lv, s, include_sub) for s in subjects]}, source=AclSource.MANUAL
+        )
         await self._guard_owner(obj.uuid)
         record(
             self.session,
@@ -468,8 +626,8 @@ class DataService:
         self, me: User, acl_uuid: UUID, *, level: Any = None, include_sub: bool | None = None
     ) -> None:
         a = await self._acl(acl_uuid)
-        obj = await self._lock(a.data_object_uuid)
-        await self._require_owner(me, obj.uuid)
+        obj = await self._lock_one(a.data_object_uuid)
+        await self._require_owner(me, obj)
         changes: dict[str, Any] = {}
         if level is not None:
             lv = _parse_level(level)
@@ -498,61 +656,58 @@ class DataService:
             )
 
     async def delete_acl(self, me: User, acl_uuid: UUID) -> None:
-        a = await self._acl(acl_uuid)
-        obj = await self._lock(a.data_object_uuid)
-        await self._require_owner(me, obj.uuid)
-        await self.session.delete(a)
-        await self._guard_owner(obj.uuid)
-        record(
-            self.session,
-            self.actor,
-            "data_acl.delete",
-            "data",
-            obj.uuid,
-            await self._obj_label(obj),
-        )
+        await self._revoke(me, [await self._acl(acl_uuid)])
+
+    async def _revoke(self, me: User, rows: Sequence[DataAcl]) -> None:
+        """收回一批授权（可以落在不同的数据上）：操作人要是每条数据的 Owner，收完都还有 Owner。"""
+        if not rows:
+            return
+        objects = await self._lock({a.data_object_uuid for a in rows})
+        await self._require_owner(me, *objects.values())
+        await self.session.execute(delete(DataAcl).where(DataAcl.uuid.in_([a.uuid for a in rows])))
+        await self._guard_owner(*objects)
+        for uuid, label in (await self._obj_labels(objects.values())).items():
+            record(
+                self.session,
+                self.actor,
+                "data_acl.delete",
+                "data",
+                uuid,
+                label,
+                count=sum(1 for a in rows if a.data_object_uuid == uuid),
+            )
 
     # ───────────────────────────── 开放接口
 
+    async def _types_of_app(self, app: App, data_codes: Iterable[str]) -> dict[str, DataType]:
+        """{编码: 数据编码}；没登记的不在结果里，登记在别的应用名下的报错。"""
+        rows = {
+            t.code: t
+            for t in await self.session.scalars(
+                select(DataType).where(DataType.code.in_(set(data_codes)))
+            )
+        }
+        if any(t.app_uuid != app.uuid for t in rows.values()):
+            raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
+        return rows
+
     async def _type_of_app(self, app: App, data_code: str) -> DataType:
-        dt = (
-            await self.session.execute(select(DataType).where(DataType.code == data_code))
-        ).scalar_one_or_none()
+        dt = (await self._types_of_app(app, [data_code])).get(data_code)
         if dt is None:
             raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
-        if dt.app_uuid != app.uuid:
-            raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
         return dt
 
-    async def _object(self, dt: DataType, data_id: str) -> DataObject | None:
-        return (
-            await self.session.execute(
-                select(DataObject).where(
-                    DataObject.data_type_uuid == dt.uuid, DataObject.data_id == data_id
-                )
+    async def _objects(self, dt: DataType, data_ids: Iterable[str]) -> dict[str, DataObject]:
+        """{data_id: 数据}；还没登记的不在结果里。"""
+        rows = await self.session.scalars(
+            select(DataObject).where(
+                DataObject.data_type_uuid == dt.uuid, DataObject.data_id.in_(set(data_ids))
             )
-        ).scalar_one_or_none()
-
-    async def open_write(
-        self,
-        app: App,
-        *,
-        data_code: str,
-        data_id: str,
-        data_name: str | None,
-        permission: Any,
-        subject: tuple[str, UUID],
-        include_sub: bool,
-        operator: User | None,
-    ) -> dict[str, Any]:
-        return await self.open_write_batch(
-            app,
-            data_code=data_code,
-            data_id=data_id,
-            data_name=data_name,
-            grants=[(permission, subject, include_sub)],
-            operator=operator,
         )
+        return {o.data_id: o for o in rows}
+
+    async def _object(self, dt: DataType, data_id: str) -> DataObject | None:
+        return (await self._objects(dt, [data_id])).get(data_id)
 
     async def open_write_batch(
         self,
@@ -561,69 +716,112 @@ class DataService:
         data_code: str,
         data_id: str,
         data_name: str | None,
-        grants: list[tuple[Any, tuple[str, UUID], bool]],
+        grants: list[tuple[Any, Subject, bool]],
         operator: User | None,
     ) -> dict[str, Any]:
-        """写入一条或多条授权。
+        """给一条数据写入一条或多条授权（open_write_objects 的特例）。"""
+        res = await self.open_write_objects(
+            app,
+            data_code=data_code,
+            objects=[ObjectGrants(data_id, data_name, grants)],
+            operator=operator,
+        )
+        one = res["items"][0]
+        return {
+            "data_object_id": one["data_object_id"],
+            "data_object_created": one["created"],
+            "added": res["added"],
+            "updated": res["updated"],
+        }
+
+    async def open_write_objects(
+        self,
+        app: App,
+        *,
+        data_code: str,
+        objects: Sequence[ObjectGrants],
+        operator: User | None,
+    ) -> dict[str, Any]:
+        """给一条或多条数据写入授权，在一个事务里：有一条不合规就都不写。
 
         ★ 数据还没有任何授权时（创建场景），应用可以不带 operator 一次写入多条，
           但其中至少一条是 OWNER；
           已有授权时必须带 operator，且其为 Owner 或数据管理员 —— 应用无法绕过 Owner 规则。
         """
-        if not grants:
+        if not objects or any(not o.grants for o in objects):
             raise Invalid("VALIDATION_FAILED", "至少给出一条授权")
         dt = await self._type_of_app(app, data_code)
-        data_id = (data_id or "").strip()
-        if not data_id or len(data_id) > 64:
-            raise Invalid("VALIDATION_FAILED", "data_id 必填，最长 64 字符")
-        parsed = [(_parse_level(p), subj, sub) for p, subj, sub in grants]
-        await self._subjects([subj for _, subj, _ in parsed])
-        obj = await self._object(dt, data_id)
-        created = False
-        if obj is None:
-            obj = DataObject(
+        want: dict[str, ObjectGrants] = {}
+        for o in objects:
+            data_id = (o.data_id or "").strip()
+            if not data_id or len(data_id) > 64:
+                raise Invalid("VALIDATION_FAILED", "data_id 必填，最长 64 字符")
+            if data_id in want:
+                raise Invalid("VALIDATION_FAILED", f"data_id 重复：{data_id}")
+            want[data_id] = o
+        parsed = {
+            i: [(_parse_level(p), subj, sub) for p, subj, sub in o.grants] for i, o in want.items()
+        }
+        await self._subjects([subj for rows in parsed.values() for _, subj, _ in rows])
+        found = await self._objects(dt, want)
+        created = {
+            i: DataObject(
                 data_type_uuid=dt.uuid,
-                data_id=data_id,
-                data_name=(data_name or "").strip()[:100] or None,
+                data_id=i,
+                data_name=(o.data_name or "").strip()[:100] or None,
             )
-            self.session.add(obj)
-            await self.session.flush()
-            created = True
-        obj = await self._lock(obj.uuid)
-        has_acl = (
-            await self.session.scalar(
-                select(DataAcl.uuid).where(DataAcl.data_object_uuid == obj.uuid).limit(1)
+            for i, o in want.items()
+            if i not in found
+        }
+        self.session.add_all(created.values())
+        await self.session.flush()
+        found |= created
+        await self._lock(o.uuid for o in found.values())
+        granted = set(
+            await self.session.scalars(
+                select(DataAcl.data_object_uuid)
+                .where(DataAcl.data_object_uuid.in_([o.uuid for o in found.values()]))
+                .distinct()
             )
-            is not None
         )
-        if has_acl:
+        if granted:
             if operator is None:
                 raise Forbidden("OWNER_REQUIRED", "数据已有授权，修改须带 operator 且其为 Owner")
-            await self._require_owner(operator, obj.uuid, code="OWNER_REQUIRED")
-        elif not any(lv == 3 for lv, _, _ in parsed):
-            raise Invalid("OWNER_REQUIRED", "数据的第一次授权中必须至少有一条 OWNER")
-        if data_name and not obj.data_name:
-            obj.data_name = data_name.strip()[:100]
-        added = updated = 0
-        for lv, subj, sub in parsed:
-            a, u = await self._upsert(obj, lv, [subj], sub, source=AclSource.API, app_uuid=app.uuid)
-            added, updated = added + a, updated + u
-        await self._guard_owner(obj.uuid)
-        record(
-            self.session,
-            Actor.app(app.uuid),
-            "data_acl.api_write",
-            "data",
-            obj.uuid,
-            await self._obj_label(obj),
-            grants=[_LABELS[lv] for lv, _, _ in parsed],
-            operator=operator.account if operator else None,
+            await self._require_owner(
+                operator, *(o for o in found.values() if o.uuid in granted), code="OWNER_REQUIRED"
+            )
+        for i, rows in parsed.items():
+            obj = found[i]
+            if obj.uuid not in granted and not any(lv == 3 for lv, _, _ in rows):
+                raise Invalid("OWNER_REQUIRED", "数据的第一次授权中必须至少有一条 OWNER")
+            name = (want[i].data_name or "").strip()[:100]
+            if name and not obj.data_name:
+                obj.data_name = name
+        added, updated = await self._upsert(
+            {found[i].uuid: rows for i, rows in parsed.items()},
+            source=AclSource.API,
+            app_uuid=app.uuid,
         )
+        await self._guard_owner(*(o.uuid for o in found.values()))
+        labels = await self._obj_labels(found.values())
+        for i, rows in parsed.items():
+            record(
+                self.session,
+                Actor.app(app.uuid),
+                "data_acl.api_write",
+                "data",
+                found[i].uuid,
+                labels[found[i].uuid],
+                grants=[_LABELS[lv] for lv, _, _ in rows],
+                operator=operator.account if operator else None,
+            )
         return {
-            "data_object_id": str(obj.uuid),
-            "data_object_created": created,
             "added": added,
             "updated": updated,
+            "items": [
+                {"data_id": i, "data_object_id": str(found[i].uuid), "created": i in created}
+                for i in want
+            ],
         }
 
     async def _object_of_app(self, app: App, data_code: str, data_id: str) -> DataObject:
@@ -633,7 +831,7 @@ class DataService:
             raise NotFound("DATA_NOT_FOUND", "数据不存在")
         return obj
 
-    async def _acl_view(self, rows: list[DataAcl] | list[DataTypeAcl]) -> list[dict[str, Any]]:
+    async def _acl_view(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
         users = {
             u.uuid: u
             for u in await self.session.scalars(
@@ -676,15 +874,27 @@ class DataService:
         return out
 
     async def open_acl(self, app: App, *, data_code: str, data_id: str) -> list[dict[str, Any]]:
-        obj = await self._object_of_app(app, data_code, data_id)
+        await self._object_of_app(app, data_code, data_id)
+        return (await self.open_acl_batch(app, data_code=data_code, data_ids=[data_id]))[data_id]
+
+    async def open_acl_batch(
+        self, app: App, *, data_code: str, data_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """每条数据的授权明细；还没登记的是空列表。"""
+        dt = await self._type_of_app(app, data_code)
+        objects = await self._objects(dt, data_ids)
+        ids = {o.uuid: o.data_id for o in objects.values()}
         rows = list(
             await self.session.scalars(
                 select(DataAcl)
-                .where(DataAcl.data_object_uuid == obj.uuid)
+                .where(DataAcl.data_object_uuid.in_(list(ids)))
                 .order_by(DataAcl.level.desc(), DataAcl.id)
             )
         )
-        return await self._acl_view(rows)
+        out: dict[str, list[dict[str, Any]]] = {i: [] for i in data_ids}
+        for row, view in zip(rows, await self._acl_view(rows), strict=True):
+            out[ids[row.data_object_uuid]].append(view)
+        return out
 
     async def open_holders(
         self, app: App, *, data_code: str, data_id: str, min_level: Any
@@ -704,34 +914,45 @@ class DataService:
                 select(User).where(User.uuid.in_(list(mapping)), User.status == Status.ACTIVE)
             )
         }
+        dept_names = await self._dept_names(acl)
         out = []
         for uid, rows in mapping.items():
             u = users.get(uid)
-            level = max(r.level for r in rows)
+            level = _max_level(rows)
             if u is None or level < lv:
                 continue
             out.append(
                 {
                     "user": {"id": str(u.uuid), "account": u.account, "name": u.name},
                     "permission": level_name(level),
-                    "sources": await self._sources(rows),
+                    "sources": self._describe(rows, dept_names),
                 }
             )
         out.sort(key=lambda h: (-LEVELS[h["permission"]], h["user"]["account"]))
         return out
 
-    async def _acl_of_app(self, app: App, acl_uuid: UUID) -> DataAcl:
-        a = await self._acl(acl_uuid)
-        dt = (
+    async def _acls_of_app(self, app: App, acl_uuids: Iterable[UUID]) -> list[DataAcl]:
+        """这些授权，要都落在调用方自己的数据编码上。查不到的（已经收回了）不在结果里。"""
+        rows = (
             await self.session.execute(
-                select(DataType)
-                .join(DataObject, DataObject.data_type_uuid == DataType.uuid)
-                .where(DataObject.uuid == a.data_object_uuid)
+                select(DataAcl, DataType.app_uuid)
+                .join(DataObject, DataObject.uuid == DataAcl.data_object_uuid)
+                .join(DataType, DataType.uuid == DataObject.data_type_uuid)
+                .where(DataAcl.uuid.in_(set(acl_uuids)))
             )
-        ).scalar_one()
-        if dt.app_uuid != app.uuid:
-            raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
-        return a
+        ).tuples()
+        out = []
+        for acl, app_uuid in rows:
+            if app_uuid != app.uuid:
+                raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
+            out.append(acl)
+        return out
+
+    async def _acl_of_app(self, app: App, acl_uuid: UUID) -> DataAcl:
+        rows = await self._acls_of_app(app, [acl_uuid])
+        if not rows:
+            raise NotFound("DATA_ACL_NOT_FOUND", "数据授权不存在")
+        return rows[0]
 
     async def open_update_acl(
         self,
@@ -746,8 +967,15 @@ class DataService:
         await self.update_acl(operator, acl_uuid, level=level, include_sub=include_sub)
 
     async def open_delete_acl(self, app: App, acl_uuid: UUID, operator: User) -> None:
-        await self._acl_of_app(app, acl_uuid)
-        await self.delete_acl(operator, acl_uuid)
+        await self._revoke(operator, [await self._acl_of_app(app, acl_uuid)])
+
+    async def open_revoke_batch(
+        self, app: App, acl_uuids: Sequence[UUID], operator: User
+    ) -> dict[str, int]:
+        """收回一批授权。已经不在的跳过（重试不报错）。"""
+        rows = await self._acls_of_app(app, acl_uuids)
+        await self._revoke(operator, rows)
+        return {"revoked": len(rows)}
 
     async def open_rename(self, app: App, *, data_code: str, data_id: str, data_name: str) -> None:
         obj = await self._object_of_app(app, data_code, data_id)
@@ -770,8 +998,74 @@ class DataService:
             # 还没登记成数据对象的（如登记前的存量）：编码级授权照样覆盖它
             type_level, type_hits = await self.type_level_of(user, dt.uuid)
             return {"permission": level_name(type_level), "sources": await self._sources(type_hits)}
-        level, hits = await self.level_of(user, obj.uuid)
+        level, hits = await self.level_of(user, obj)
         return {"permission": level_name(level), "sources": await self._sources(hits)}
+
+    async def open_check_batch(
+        self, app: App, *, data_code: str, data_ids: Sequence[str], user: User
+    ) -> dict[str, str]:
+        """用户对每条数据的有效级别（含编码级授权）→ {data_id: 级别}。"""
+        dt = await self._type_of_app(app, data_code)
+        objects = await self._objects(dt, data_ids)
+        levels = await self.levels_of(user, list(objects.values()))
+        # 还没登记成数据对象的（如登记前的存量）：编码级授权照样覆盖它
+        type_level, _ = await self.type_level_of(user, dt.uuid)
+        return {
+            i: level_name(levels[objects[i].uuid][0] if i in objects else type_level)
+            for i in data_ids
+        }
+
+    async def open_accessible_batch(
+        self, app: App, *, data_codes: Sequence[str], users: Sequence[User], min_level: Any
+    ) -> dict[UUID, dict[str, dict[str, Any]]]:
+        """每个用户在每个编码上：授给单条数据的（≥ min），和编码级授权的级别。
+
+        → {用户: {编码: {items: {data_id: 级别}, type_permission}}}
+        ★ 编码级授权不展开成一条条数据（那是「全部」，可能很多）：type_permission ≥ min 就是全部都能
+          访问。要展开、要分页的用 open_accessible。
+        """
+        found = await self._types_of_app(app, data_codes)
+        if len(found) != len(set(data_codes)):
+            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+        types = {t.uuid: c for c, t in found.items()}
+        lv = _parse_level(min_level or "READ")
+        out: dict[UUID, dict[str, dict[str, Any]]] = {
+            u.uuid: {c: {"items": {}, "type_permission": "NONE"} for c in types.values()}
+            for u in users
+        }
+        able = [u for u in users if u.status != Status.DISABLED]
+        own = await match_users(
+            self.session,
+            DataAcl,
+            able,
+            DataAcl.level >= lv,
+            DataAcl.data_object_uuid.in_(
+                select(DataObject.uuid).where(DataObject.data_type_uuid.in_(list(types)))
+            ),
+        )
+        touched = {a.data_object_uuid for rows in own.values() for a in rows}
+        objects = (
+            {
+                uid: (types[t], data_id)
+                for uid, t, data_id in await self.session.execute(
+                    select(DataObject.uuid, DataObject.data_type_uuid, DataObject.data_id).where(
+                        DataObject.uuid.in_(touched)
+                    )
+                )
+            }
+            if touched
+            else {}
+        )
+        for uid, rows in own.items():
+            best: dict[UUID, int] = {}
+            for a in rows:
+                best[a.data_object_uuid] = max(a.level, best.get(a.data_object_uuid, 0))
+            for obj_uuid, level in best.items():
+                code, data_id = objects[obj_uuid]
+                out[uid][code]["items"][data_id] = level_name(level)
+        for (uid, type_uuid), hits in (await self._type_hits(users, types)).items():
+            out[uid][types[type_uuid]]["type_permission"] = level_name(_max_level(hits))
+        return out
 
     async def open_accessible(
         self,
@@ -827,6 +1121,23 @@ class DataService:
         level, hits = await self.type_level_of(user, dt.uuid)
         return {"permission": level_name(level), "sources": await self._sources(hits)}
 
+    async def open_type_levels(
+        self, app: App, *, data_codes: Sequence[str], user: User
+    ) -> dict[str, str]:
+        """用户在多个编码上的编码级授权 → {编码: 级别}。
+
+        还没登记的编码回 NONE（没登记就不可能有授权）：调用方刚加了新编码、目录还没同步过来时，
+        不该让它的整个授权快照失败。登记在别的应用名下的照样拒绝。
+        """
+        types = await self._types_of_app(app, data_codes)
+        hits = await self._type_hits([user], [t.uuid for t in types.values()])
+        return {
+            c: level_name(_max_level(hits.get((user.uuid, types[c].uuid), ())))
+            if c in types
+            else "NONE"
+            for c in data_codes
+        }
+
     # ───────────────────────────── 数据编码级授权（管理台）
 
     async def _type_or_404(self, dt_uuid: UUID) -> DataType:
@@ -866,6 +1177,23 @@ class DataService:
             "acl": await self._acl_view(rows),
         }
 
+    async def type_acls(self, me: User, *, can_view_all: bool) -> dict[str, list[dict[str, Any]]]:
+        """各编码的编码级授权 → {编码 id: 授权}：「整类授权」表一次取齐，不逐个编码问。
+
+        只含有授权的编码；没有 data:view 的人只看得到自己有级别的编码。
+        """
+        stmt = select(DataTypeAcl).order_by(DataTypeAcl.level.desc(), DataTypeAcl.id)
+        if not can_view_all:
+            mine = await match_users(self.session, DataTypeAcl, [me])
+            stmt = stmt.where(
+                DataTypeAcl.data_type_uuid.in_({a.data_type_uuid for a in mine[me.uuid]})
+            )
+        rows = list(await self.session.scalars(stmt))
+        out: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row, view in zip(rows, await self._acl_view(rows), strict=True):
+            out[str(row.data_type_uuid)].append(view)
+        return out
+
     async def add_type_acl(
         self,
         me: User,
@@ -887,19 +1215,22 @@ class DataService:
             .limit(1)
         ):
             raise Invalid("DIGITAL_NOT_ALLOWED", "全部数据授权不能授给数字员工，请按单条数据共享")
-        added = updated = 0
-        for st, sid in subjects:
-            col = DataTypeAcl.user_uuid if st == "user" else DataTypeAcl.dept_uuid
-            ex = (
-                await self.session.execute(
-                    select(DataTypeAcl).where(DataTypeAcl.data_type_uuid == dt.uuid, col == sid)
+        existing = {
+            a.user_uuid or a.dept_uuid: a
+            for a in await self.session.scalars(
+                select(DataTypeAcl).where(
+                    DataTypeAcl.data_type_uuid == dt.uuid, _on_subjects(DataTypeAcl, subjects)
                 )
-            ).scalar_one_or_none()
-            if ex is not None:
-                ex.level = lv
-                if st == "dept":
-                    ex.include_sub = include_sub
-                ex.granted_by = self.actor.user_uuid
+            )
+        }
+        added = updated = 0
+        for st, sid in dict.fromkeys(subjects):
+            sub = include_sub if st == "dept" else False
+            acl = existing.get(sid)
+            if acl is not None:
+                acl.level = lv
+                acl.include_sub = sub
+                acl.granted_by = self.actor.user_uuid
                 updated += 1
                 continue
             self.session.add(
@@ -909,7 +1240,7 @@ class DataService:
                     subject_type=st,
                     user_uuid=sid if st == "user" else None,
                     dept_uuid=sid if st == "dept" else None,
-                    include_sub=include_sub if st == "dept" else False,
+                    include_sub=sub,
                     granted_by=self.actor.user_uuid,
                 )
             )
@@ -989,28 +1320,39 @@ class DataService:
         )
 
     async def open_delete(self, app: App, *, data_code: str, data_id: str) -> dict[str, int]:
+        return await self.open_delete_batch(app, data_code=data_code, data_ids=[data_id])
+
+    async def open_delete_batch(
+        self, app: App, *, data_code: str, data_ids: Sequence[str]
+    ) -> dict[str, int]:
+        """应用里的数据删了：清掉这些数据和它们的全部授权。没登记过的跳过。"""
         dt = await self._type_of_app(app, data_code)
-        obj = await self._object(dt, data_id)
-        if obj is None:
+        objects = list((await self._objects(dt, data_ids)).values())
+        if not objects:
             return {"deleted_acls": 0}
-        n = int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(DataAcl)
-                .where(DataAcl.data_object_uuid == obj.uuid)
+        ids = [o.uuid for o in objects]
+        counts = dict(
+            (
+                await self.session.execute(
+                    select(DataAcl.data_object_uuid, func.count())
+                    .where(DataAcl.data_object_uuid.in_(ids))
+                    .group_by(DataAcl.data_object_uuid)
+                )
             )
-            or 0
+            .tuples()
+            .all()
         )
-        label = await self._obj_label(obj)
-        await self.session.delete(obj)
-        await self.session.flush()
-        record(
-            self.session,
-            Actor.app(app.uuid),
-            "data.cleanup",
-            "data",
-            obj.uuid,
-            label,
-            deleted_acls=n,
-        )
-        return {"deleted_acls": n}
+        labels = await self._obj_labels(objects)
+        # 授权由外键 ON DELETE CASCADE 一并清理
+        await self.session.execute(delete(DataObject).where(DataObject.uuid.in_(ids)))
+        for uuid in ids:
+            record(
+                self.session,
+                Actor.app(app.uuid),
+                "data.cleanup",
+                "data",
+                uuid,
+                labels[uuid],
+                deleted_acls=counts.get(uuid, 0),
+            )
+        return {"deleted_acls": sum(counts.values())}

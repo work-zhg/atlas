@@ -7,6 +7,7 @@ import json
 
 import httpx
 import pytest
+import redis.asyncio as aioredis
 from atlas_devicelink import Channel
 from gw_kit import DEVICE, INTERNAL_AUTH, OWNER, Gateway, fake_connector, server_side
 from websockets.asyncio.client import connect
@@ -75,8 +76,46 @@ async def test_connect_writes_presence_and_disconnect_drops_it(gateway: Gateway)
             assert found["instance"] == "http://gw-1:8095"
             assert found["report"]["clis"] == {"claude-code": "2.1"}
             assert found["report"]["connector_version"] == "1.0.0"
+            # 几台一次查：不在线的不在结果里
+            batch = await client.post("/internal/presence", json={"devices": ["d-off", DEVICE]})
+            assert batch.json() == {"data": [found]}
         await asyncio.sleep(0.2)
         assert (await client.get(f"/internal/presence/{DEVICE}")).status_code == 404
+        gone = await client.post("/internal/presence", json={"devices": [DEVICE]})
+        assert gone.json() == {"data": []}
+
+
+async def test_heartbeat_restores_a_lost_entry_and_yields_to_a_newer_connection(
+    gateway: Gateway, redis: aioredis.Redis
+) -> None:
+    """两个实例共用一张在线表：Redis 切换丢了登记就补写；设备换到别的实例后，旧连接自己关掉。"""
+    gateway.settings.presence_ttl_s = 3  # 每秒心跳一次
+    key = f"devicegw:presence:{DEVICE}"
+
+    async def written_by(link: str | None) -> dict:
+        async with asyncio.timeout(5):
+            while True:
+                raw = await redis.get(key)
+                if raw and (link is None or json.loads(raw)["link"] == link):
+                    return json.loads(raw)
+                await asyncio.sleep(0.05)
+
+    async with fake_connector(gateway, never) as (ws, _, _):
+        mine = await written_by(None)
+        await redis.delete(key)
+        assert await written_by(mine["link"]) == mine
+
+        # 更早的一条连接（另一个实例上没人用的旧连接先补写了）：盖过它
+        await redis.set(key, json.dumps(mine | {"link": "old", "connected_at": 1.0}))
+        assert await written_by(mine["link"]) == mine
+
+        # 更新的一条连接：让给它，旧连接关掉，清理时不动它的登记
+        newer = mine | {"link": "new", "connected_at": mine["connected_at"] + 5}
+        await redis.set(key, json.dumps(newer))
+        await asyncio.wait_for(ws.wait_closed(), 5)
+        assert ws.close_code == 4409
+        await asyncio.sleep(0.2)
+        assert json.loads(await redis.get(key)) == newer
 
 
 @pytest.mark.parametrize(

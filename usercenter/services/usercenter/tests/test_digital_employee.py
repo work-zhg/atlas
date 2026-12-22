@@ -299,8 +299,15 @@ async def test_data_permissions() -> None:
     assert [i["data_id"] for i in acc["items"]] == ["kb-1"]
     # 持有人列表里数字员工也能显示（没有部门）
     obj = (await c.get("/api/v1/data", params={"scope": "all", "q": "HR"})).json()["items"][0]["id"]
-    detail = (await c.get(f"/api/v1/data/{obj}")).json()
-    assert any(h["user"]["id"] == de["id"] for h in detail["holders"])
+    holders = (await c.get(f"/api/v1/data/{obj}/holders")).json()
+    assert any(h["user"]["id"] == de["id"] for h in holders["items"])
+    # 一页一条：总数不变，翻得到下一个
+    first, second = [
+        (await c.get(f"/api/v1/data/{obj}/holders", params={"page": n, "size": 1})).json()
+        for n in (1, 2)
+    ]
+    assert first["total"] == second["total"] == holders["total"] >= 2
+    assert [first["items"][0], second["items"][0]] == holders["items"][:2]
 
     r = await c.post(
         f"/api/v1/data-types/{dt['id']}/acl",

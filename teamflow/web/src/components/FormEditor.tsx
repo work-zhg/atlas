@@ -274,6 +274,7 @@ function RuleRow({ form, rule, onChange }: { form: FormDef; rule: FormRule; onCh
           {t?.name ?? rule.type}
         </span>
         <span className="grow">{!t && <span className="xs warn-text">不认识的规则类型</span>}</span>
+        {/* 未保存：编辑器里删局部内容，点保存才生效 */}
         <Popconfirm title="删除这条规则？" onConfirm={() => onChange(removeRule(form, rule))}>
           <Button size="small" type="text" icon={<Icon name="trash" size={13} />} />
         </Popconfirm>
@@ -399,6 +400,7 @@ function FieldInspector({
         </span>
         <b>{FIELD_TYPES[f.type]?.name ?? f.type}</b>
         <span className="sp" />
+        {/* 未保存：编辑器里删局部内容，点保存才生效 */}
         <Popconfirm title={`删除字段「${f.label}」？`} description={used.length ? "规则里用到它的地方会一起去掉" : undefined} onConfirm={onRemove}>
           <Button size="small" type="text" danger icon={<Icon name="trash" size={13} />}>
             删除字段

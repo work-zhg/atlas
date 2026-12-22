@@ -72,7 +72,7 @@ spec:
           ports: [{containerPort: 8050, name: http}]
           env: *kb-env
           readinessProbe:
-            httpGet: {path: /health, port: 8050}
+            httpGet: {path: /readyz, port: 8050}
             periodSeconds: 3
           resources:
             # 查询向量在 api 进程里算：bge-small-zh 每个进程常驻约 300MB。

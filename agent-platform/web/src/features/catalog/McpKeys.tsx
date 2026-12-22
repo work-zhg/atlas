@@ -9,10 +9,10 @@
  *   智能体 Key   一个智能体一把（客户端类型 Agent，编码 = 智能体 id）。Atlas 建智能体时申请、删智能体时
  *                删除；管理员可以给还没有 Key 的智能体补申请。原文不在页面上显示
  */
-import { Alert, App as AntdApp, Button, Empty, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
-import { useMemo, useState } from "react";
+import { Alert, App as AntdApp, Button, Modal, Select, Tag, Typography } from "antd";
+import { type ReactNode, useState } from "react";
 
-import { useAgents } from "@/api/agents";
+import { useAgentSearch } from "@/api/agents";
 import {
   GW_CLIENT_TYPE,
   GW_KEY_STATUS,
@@ -21,60 +21,57 @@ import {
   type GwMe,
   type GwService,
   useGwKeyActions,
+  useGwKeyOptions,
   useGwKeys,
   useGwMyKey,
   useGwMyKeyActions,
   useGwServices,
 } from "@/api/mcp-gateway";
 import { Icon } from "@/components/Icon";
-import pageStyles from "@/features/agents/agents.module.css";
-import { useMe } from "@/lib/session";
+import { PageFrame } from "@/components/PageFrame";
+import {
+  DataTable,
+  EmptyState,
+  ListToolbar,
+  PAGE_SIZE,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import styles from "./catalog.module.css";
 import { AssignModal, KeyScopes } from "./McpGrants";
 import { GwGate } from "./McpPage";
 import { FormField, fmtTime } from "./McpForms";
 
-function KeysPage({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>{title}</h1>
-        </div>
-      </header>
-      <div className={pageStyles.body}>{children}</div>
-    </div>
-  );
+function KeysPage({ title, sub, action, children }: { title: string; sub?: string; action?: ReactNode; children: ReactNode }) {
+  return <PageFrame head={<PageHead title={title} sub={sub} extra={action} />}>{children}</PageFrame>;
 }
 
 /** 我的 Key：每人一把，在 Claude Code、Cursor 这类工具里用。管理员在这里也能看到别人的 */
 export function McpUserKeysPage() {
   return (
     <GwGate>
-      {(me) => (
-        <KeysPage title="我的 Key">
-          <UserKeys me={me} />
-        </KeysPage>
-      )}
+      {(me) => <UserKeys me={me} />}
     </GwGate>
   );
 }
 
 /** 智能体 Key：一个智能体一把，建智能体时自动申请；管理员在这里给它分配能用的服务 */
 export function McpAgentKeysPage() {
-  return <GwGate>{(me) => <AgentKeysLoader me={me} />}</GwGate>;
-}
-
-function AgentKeysLoader({ me }: { me: GwMe }) {
-  const clientsQ = useGwKeys("client", me.can_manage);
   return (
-    <KeysPage title="智能体 Key">
-      {me.can_manage ? (
-        <AgentKeys keys={clientsQ.data ?? []} loading={clientsQ.isPending} error={clientsQ.error} />
-      ) : (
-        <Empty description="只有管理员能管理智能体 Key" />
-      )}
-    </KeysPage>
+    <GwGate>
+      {(me) =>
+        me.can_manage ? (
+          <AgentKeys />
+        ) : (
+          <KeysPage title="智能体 Key">
+            <EmptyState>只有管理员能管理智能体 Key</EmptyState>
+          </KeysPage>
+        )
+      }
+    </GwGate>
   );
 }
 
@@ -110,9 +107,9 @@ function usable(services: GwService[]): GwService[] {
 
 function UserKeys({ me }: { me: GwMe }) {
   const { modal, message } = AntdApp.useApp();
-  const atlasMe = useMe();
   const myQ = useGwMyKey();
-  const othersQ = useGwKeys("user", me.can_manage);
+  const { page, pagination } = usePaging();
+  const allQ = useGwKeys({ key_type: "user", limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }, me.can_manage);
   const servicesQ = useGwServices();
   const mine = useGwMyKeyActions();
   const others = useGwKeyActions();
@@ -121,10 +118,8 @@ function UserKeys({ me }: { me: GwMe }) {
   const own = myQ.data ?? null;
   // 能给 Key 分配权限的人：管理员，或至少是一个私有服务的所有者
   const canAssign = me.can_manage || me.owns_all || me.owned_services.length > 0;
-  const rows = useMemo(() => {
-    const list = me.can_manage ? (othersQ.data ?? []) : own ? [own] : [];
-    return own ? [own, ...list.filter((k) => k.id !== own.id)] : list;
-  }, [me.can_manage, othersQ.data, own]);
+  // 管理员看得到所有人的（后端把自己那把排在最前）；其他人只有自己的
+  const rows = me.can_manage ? (allQ.data?.data ?? []) : own ? [own] : [];
   const services = usable(servicesQ.data ?? []);
 
   const show = (title: string) => (k: GwKeySecret) => setSecret({ title, value: k.secret });
@@ -170,29 +165,25 @@ function UserKeys({ me }: { me: GwMe }) {
     });
 
   return (
-    <>
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message="在 Claude Code、Cursor 这类工具里使用平台上的服务。公开的服务马上能用，需授权的服务由服务负责人或管理员授权。"
-      />
-      {myQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={myQ.error.message} />}
-      {!own && !myQ.isPending && (
-        <div className={pageStyles.filterRow}>
-          <span className={styles.muted}>{atlasMe.data?.name ?? "你"}还没有用户 Key</span>
+    <KeysPage
+      title="我的 Key"
+      sub="在 Claude Code、Cursor 这类工具里使用平台上的服务。公开的服务马上能用，需授权的服务由服务负责人或管理员授权"
+      action={
+        !own &&
+        !myQ.isPending && (
           <Button type="primary" icon={<Icon name="plus" size={14} />} loading={mine.apply.isPending} onClick={apply}>
             申请用户 Key
           </Button>
-        </div>
-      )}
-      <Table<GwKey>
-        size="middle"
+        )
+      }
+    >
+      {myQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={myQ.error.message} />}
+      <DataTable<GwKey>
         rowKey="id"
-        loading={myQ.isPending || (me.can_manage && othersQ.isPending)}
+        loading={myQ.isPending || (me.can_manage && allQ.isPending)}
         dataSource={rows}
-        pagination={false}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有用户 Key" /> }}
+        pagination={me.can_manage && pagination(allQ.data?.total)}
+        empty={own || me.can_manage ? "还没有用户 Key" : "你还没有用户 Key，点右上角申请"}
         columns={[
           {
             title: "持有人",
@@ -208,36 +199,20 @@ function UserKeys({ me }: { me: GwMe }) {
           { title: "申请时间", width: 140, render: (_, k) => fmtTime(k.created_at) },
           {
             title: "操作",
-            width: 240,
+            width: 170,
             render: (_, k) => {
               const isMine = k.id === own?.id;
               return (
-                <Space size={0}>
-                  {canAssign && (
-                    <Button size="small" type="link" onClick={() => setAssigning(k)}>
-                      分配权限
-                    </Button>
-                  )}
-                  {isMine && (
-                    <Button size="small" type="link" onClick={() => reset(k)}>
-                      重置
-                    </Button>
-                  )}
-                  {k.status === "active" ? (
-                    <Button size="small" type="link" onClick={() => block(k)}>
-                      停用
-                    </Button>
-                  ) : (
-                    <Button size="small" type="link" onClick={() => void unblock(k)}>
-                      启用
-                    </Button>
-                  )}
-                  {isMine && (
-                    <Button size="small" type="link" danger onClick={() => del(k)}>
-                      删除
-                    </Button>
-                  )}
-                </Space>
+                <RowActions
+                  items={[
+                    canAssign && { key: "assign", label: "分配权限", primary: true, onClick: () => setAssigning(k) },
+                    isMine && { key: "reset", label: "重置", primary: true, onClick: () => reset(k) },
+                    k.status === "active"
+                      ? { key: "block", label: "停用", danger: true, onClick: () => block(k) }
+                      : { key: "unblock", label: "启用", onClick: () => void unblock(k) },
+                    isMine && { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                  ]}
+                />
               );
             },
           },
@@ -249,13 +224,12 @@ function UserKeys({ me }: { me: GwMe }) {
             <div className={styles.secTitle}>
               能用的服务
             </div>
-            <Table<GwService>
-              size="small"
+            <DataTable<GwService>
+              inset
               rowKey="name"
               loading={servicesQ.isPending}
               dataSource={services}
-              pagination={false}
-              locale={{ emptyText: "没有能用的服务" }}
+              empty="没有能用的服务"
               columns={[
                 {
                   title: "服务",
@@ -319,28 +293,26 @@ function UserKeys({ me }: { me: GwMe }) {
           <pre className={styles.code}>{clientConfig(me, services.slice(0, 2).map((s) => s.name), secret.value)}</pre>
         </Modal>
       )}
-    </>
+    </KeysPage>
   );
 }
 
 // ═══════════════════════════════════════════════ 智能体 Key（管理员）
 
-function AgentKeys({ keys, loading, error }: { keys: GwKey[]; loading: boolean; error: Error | null }) {
+function AgentKeys() {
   const { modal, message } = AntdApp.useApp();
   const { act, remove } = useGwKeyActions();
-  const [status, setStatus] = useState<string>();
-  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<GwKey["status"]>();
+  const [keyword, setKeyword] = useState("");
+  const q = useDebounced(keyword.trim(), 300);
+  const { page, pagination } = usePaging(`${status ?? ""}|${q}`);
+  const keysQ = useGwKeys(
+    { key_type: "client", status, q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
+    true,
+  );
   const [assigning, setAssigning] = useState<GwKey>();
   const [creating, setCreating] = useState(false);
   const title = (k: GwKey) => k.name || k.client_code || "";
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return keys.filter(
-      (k) =>
-        (!status || k.status === status) &&
-        (!needle || `${k.client_code ?? ""} ${k.name}`.toLowerCase().includes(needle)),
-    );
-  }, [keys, status, q]);
   const fail = (e: Error) => message.error(e.message);
 
   const reset = (k: GwKey) =>
@@ -368,35 +340,34 @@ function AgentKeys({ keys, loading, error }: { keys: GwKey[]; loading: boolean; 
     });
 
   return (
-    <>
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message="每个智能体一把 Key，创建智能体时自动申请。在这里给智能体授权它能用的服务。"
-      />
-      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={error.message} />}
-      <div className={pageStyles.filterRow}>
-        <Select
+    <KeysPage
+      title="智能体 Key"
+      sub="每个智能体一把 Key，创建智能体时自动申请。在这里给智能体授权它能用的服务"
+      action={
+        <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+          为智能体申请 Key
+        </Button>
+      }
+    >
+      <ListToolbar>
+        <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索智能体" />
+        <Select<GwKey["status"]>
           allowClear
           placeholder="全部状态"
           style={{ width: 130 }}
           value={status}
           onChange={setStatus}
-          options={Object.entries(GW_KEY_STATUS).map(([value, s]) => ({ value, label: s.label }))}
+          options={(["active", "blocked"] as const).map((value) => ({ value, label: GW_KEY_STATUS[value].label }))}
         />
-        <Input allowClear placeholder="搜索智能体" style={{ width: 240 }} value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button type="primary" style={{ marginLeft: "auto" }} icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-          为智能体申请 Key
-        </Button>
-      </div>
-      <Table<GwKey>
-        size="middle"
+      </ListToolbar>
+      <DataTable<GwKey>
         rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        pagination={false}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的智能体 Key" /> }}
+        loading={keysQ.isPending}
+        error={keysQ.error}
+        onRetry={() => void keysQ.refetch()}
+        dataSource={keysQ.data?.data ?? []}
+        pagination={pagination(keysQ.data?.total)}
+        empty="没有符合条件的智能体 Key"
         columns={[
           {
             title: "智能体",
@@ -415,34 +386,23 @@ function AgentKeys({ keys, loading, error }: { keys: GwKey[]; loading: boolean; 
           { title: "申请时间", width: 140, render: (_, k) => fmtTime(k.created_at) },
           {
             title: "操作",
-            width: 240,
+            width: 130,
             render: (_, k) => (
-              <Space size={0}>
-                <Button size="small" type="link" onClick={() => setAssigning(k)}>
-                  分配权限
-                </Button>
-                <Button size="small" type="link" onClick={() => reset(k)}>
-                  重置
-                </Button>
-                {k.status === "active" ? (
-                  <Button size="small" type="link" onClick={() => block(k)}>
-                    停用
-                  </Button>
-                ) : (
-                  <Button
-                    size="small"
-                    type="link"
-                    onClick={() =>
-                      act.mutate({ id: k.id, action: "unblock" }, { onSuccess: () => message.success("已启用"), onError: fail })
-                    }
-                  >
-                    启用
-                  </Button>
-                )}
-                <Button size="small" type="link" danger onClick={() => del(k)}>
-                  删除
-                </Button>
-              </Space>
+              <RowActions
+                items={[
+                  { key: "assign", label: "分配权限", primary: true, onClick: () => setAssigning(k) },
+                  { key: "reset", label: "重置", onClick: () => reset(k) },
+                  k.status === "active"
+                    ? { key: "block", label: "停用", danger: true, onClick: () => block(k) }
+                    : {
+                        key: "unblock",
+                        label: "启用",
+                        onClick: () =>
+                          act.mutate({ id: k.id, action: "unblock" }, { onSuccess: () => message.success("已启用"), onError: fail }),
+                      },
+                  { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                ]}
+              />
             ),
           },
         ]}
@@ -450,7 +410,6 @@ function AgentKeys({ keys, loading, error }: { keys: GwKey[]; loading: boolean; 
       {assigning && <AssignModal k={assigning} onClose={() => setAssigning(undefined)} />}
       {creating && (
         <NewAgentKeyModal
-          taken={new Set(keys.map((k) => k.client_code ?? ""))}
           onClose={() => setCreating(false)}
           onCreated={(k) => {
             setCreating(false);
@@ -458,26 +417,25 @@ function AgentKeys({ keys, loading, error }: { keys: GwKey[]; loading: boolean; 
           }}
         />
       )}
-    </>
+    </KeysPage>
   );
 }
 
-/** 给还没有 Key 的智能体补申请（例如接入前就建好的）。列表来自 Atlas */
-function NewAgentKeyModal({
-  taken,
-  onClose,
-  onCreated,
-}: {
-  taken: Set<string>;
-  onClose: () => void;
-  onCreated: (k: GwKey) => void;
-}) {
+/** 给还没有 Key 的智能体补申请（例如接入前就建好的）。智能体在 Atlas 里按名字搜，一次给一页 */
+function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (k: GwKey) => void }) {
   const { message } = AntdApp.useApp();
-  const agentsQ = useAgents({ status: "all", limit: 200 });
   const { createClient } = useGwKeyActions();
-  const [agentId, setAgentId] = useState<string>();
-  const free = (agentsQ.data?.data ?? []).filter((a) => !taken.has(a.id));
-  const agent = free.find((a) => a.id === agentId);
+  const [keyword, setKeyword] = useState("");
+  const agentsQ = useAgentSearch(useDebounced(keyword.trim(), 300));
+  const found = agentsQ.data ?? [];
+  // 这一页里谁已经有 Key 了：一次问网关
+  const takenQ = useGwKeyOptions(
+    { key_type: "client", client_code: found.map((a) => a.id), limit: 200 },
+    found.length > 0,
+  );
+  const taken = new Set((takenQ.data ?? []).map((k) => k.client_code));
+  const free = takenQ.isPending && found.length ? [] : found.filter((a) => !taken.has(a.id));
+  const [agent, setAgent] = useState<{ id: string; name: string }>();
 
   return (
     <Modal
@@ -510,12 +468,15 @@ function NewAgentKeyModal({
         <Select
           showSearch
           style={{ width: "100%" }}
-          loading={agentsQ.isPending}
-          value={agentId}
-          onChange={setAgentId}
-          optionFilterProp="label"
-          placeholder={free.length || agentsQ.isPending ? "选择智能体" : "所有智能体都已经有 Key 了"}
-          options={free.map((a) => ({ value: a.id, label: `${a.name}（${a.id}）` }))}
+          loading={agentsQ.isFetching || takenQ.isFetching}
+          filterOption={false}
+          onSearch={setKeyword}
+          labelInValue
+          value={agent && { value: agent.id, label: agent.name }}
+          onChange={(v) => setAgent(free.find((a) => a.id === v.value))}
+          placeholder="输入名字搜索"
+          notFoundContent={agentsQ.isPending ? null : "没有找到，或者都已经有 Key 了"}
+          options={free.map((a) => ({ value: a.id, label: a.name }))}
         />
       </FormField>
     </Modal>

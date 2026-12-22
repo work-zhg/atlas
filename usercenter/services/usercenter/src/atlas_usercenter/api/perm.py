@@ -117,9 +117,13 @@ async def role_grants(
 
 @router.get("/roles/{role_id}/holders")
 async def role_holders(
-    role_id: UUID, session: SessionDep, p: Principal = require("role:view")
-) -> list[dict[str, Any]]:
-    return await GrantService(session, p.actor).holders(role_id)
+    role_id: UUID,
+    session: SessionDep,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+    p: Principal = require("role:view"),
+) -> dict[str, Any]:
+    return await GrantService(session, p.actor).holders(role_id, Page(page, size))
 
 
 # ───────────────────────────── 岗位
@@ -194,6 +198,20 @@ async def data_detail(data_id: UUID, session: SessionDep, p: PrincipalDep) -> di
     )
 
 
+@router.get("/data/{data_id}/holders")
+async def data_holders(
+    data_id: UUID,
+    session: SessionDep,
+    p: PrincipalDep,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+) -> dict[str, Any]:
+    """实际能访问这条数据的人：按授权算出来的，分页。"""
+    return await DataService(session, p.actor).holders(
+        p.user, data_id, can_view_all=p.has("data:view"), page=Page(page, size)
+    )
+
+
 @router.post("/data/{data_id}/acl", status_code=201)
 async def add_acl(
     data_id: UUID, body: AclCreate, session: SessionDep, p: PrincipalDep
@@ -227,6 +245,12 @@ async def type_acl(type_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[
     return await DataService(session, p.actor).type_acl(
         p.user, type_id, can_view_all=p.has("data:view"), can_grant=p.has("data:type_grant")
     )
+
+
+@router.get("/data-type-acl")
+async def all_type_acl(session: SessionDep, p: PrincipalDep) -> dict[str, list[dict[str, Any]]]:
+    """{编码 id: 授权}：「整类授权」表一次取齐。没有授权的编码不在结果里。"""
+    return await DataService(session, p.actor).type_acls(p.user, can_view_all=p.has("data:view"))
 
 
 @router.post("/data-types/{type_id}/acl", status_code=201)

@@ -22,11 +22,13 @@ import httpx
 
 from ...errors import Conflict, Invalid, NotFound
 from ..host import (
+    PROJECTS_PAGE,
     HostGroup,
     HostInfo,
     HostKey,
     HostMember,
     HostProject,
+    HostProjects,
     HostShare,
     HostUser,
     ProjectKind,
@@ -236,15 +238,15 @@ class GiteaHost(HttpHost):
         page: int = 1,
         q: str | None = None,
         manageable_by: str | None = None,
-    ) -> list[HostProject]:
+    ) -> HostProjects:
         if kind is ProjectKind.GROUP:
-            return []
+            return HostProjects([], has_more=False)
         params: dict[str, Any] = {
             "q": q or None,
             "sort": "alpha",
             "order": "asc",
             "page": page,
-            "limit": 50,
+            "limit": PROJECTS_PAGE,
         }
         if manageable_by:
             params["sudo"] = await self._login(manageable_by)
@@ -252,9 +254,10 @@ class GiteaHost(HttpHost):
         if r.status_code >= 400:
             raise self.rejected(r)
         rows = (r.json() or {}).get("data") or []
+        has_more = len(rows) >= PROJECTS_PAGE
         if manageable_by:
             rows = [p for p in rows if (p.get("permissions") or {}).get("admin")]
-        return [self._project(p) for p in rows]
+        return HostProjects([self._project(p) for p in rows], has_more)
 
     @staticmethod
     def _project(p: dict[str, Any]) -> HostProject:
@@ -313,15 +316,18 @@ class GiteaHost(HttpHost):
         repo = await self._repo(ref)
         full = str(repo["full_name"])
         out: dict[str, HostMember] = {}
+        # 逐个：Gitea 的合作者列表不带权限，只能一个人一个人问
         for u in await self.all_pages(f"/repos/{full}/collaborators"):
             role = await self._permission(full, str(u.get("login"))) or "read"
             out[str(u["id"])] = HostMember(str(u["id"]), str(u.get("login") or ""), role)
         if not effective:
             return list(out.values())
         project = await self.project(ref)
+        # 逐个：每个团队各取自己的成员，Gitea 没有一次取几个团队的接口
         for share in project.shares:
             for m in await self.group_members(share.group_id):
                 _keep_higher(out, HostMember(m.user_id, m.username, share.max_role))
+        # 逐个：每个上级各取自己的成员；Gitea 只有所属组织这一层
         for group in project.ancestors:
             for m in await self.group_members(group.id):
                 _keep_higher(out, m)

@@ -6,7 +6,8 @@
  * ★ 已归档的不混在列表里，从「已归档」进；类型不做筛选维度（Claude Code 驱动的只在卡片上打个标签）。
  * ★ 创建是弹窗：名称 + 从哪个模板开始，建好直接进编辑页。
  */
-import { Alert, App as AntdApp, Button, Empty, Input, Modal, Segmented, Select, Skeleton } from "antd";
+import { CardGrid, CountFilter, EmptyState, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Input, Modal, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
@@ -14,6 +15,7 @@ import { useAgents, useAgentTemplates, useCreateAgent, useDefaultAgent } from "@
 import { useModels } from "@/api/meta";
 import type { Agent } from "@/api/types";
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { AgentCard } from "@/features/agents/AgentCard";
 import styles from "@/features/agents/agents.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
@@ -203,92 +205,93 @@ function AgentsPage() {
   const loading = archivedView ? archivedQ.isPending : listQ.isPending;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.head}>
-        <div className={styles.titleRow}>
-          {archivedView && (
-            <Button type="text" icon={<Icon name="left" size={16} />} onClick={() => router.push("/agents")} aria-label="返回" />
-          )}
-          <h1 className={styles.title}>{archivedView ? "已归档的智能体" : "智能体"}</h1>
-          {!archivedView && can(me, "agent:create") && (
-            <Button type="primary" className={styles.action} icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-              创建智能体
-            </Button>
-          )}
-        </div>
-        {!archivedView && (
-          <div className={styles.toolbar}>
-            <Segmented
-              value={scope}
-              onChange={(v) => setScope(v as Scope)}
-              options={[
-                { value: "all", label: "全部" },
-                { value: "mine", label: "我创建的" },
-                { value: "shared", label: "共享给我的" },
-                { value: "digital", label: "数字员工" },
-              ]}
+    <PageFrame
+      head={
+        archivedView ? (
+          <PageHead back="/agents" title="已归档的智能体" />
+        ) : (
+          <>
+            <PageHead
+              title="智能体"
+              extra={
+                can(me, "agent:create") && (
+                  <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+                    创建智能体
+                  </Button>
+                )
+              }
             />
-            <Input
-              allowClear
-              style={{ width: 260 }}
-              prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-              placeholder="搜索智能体"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-            <span style={{ flex: 1 }} />
-            <Select
-              style={{ width: 120 }}
-              value={sort}
-              onChange={setSort}
-              options={[
-                { value: "recent", label: "最近使用" },
-                { value: "updated", label: "最近更新" },
-                { value: "name", label: "名称" },
-              ]}
-            />
-            {archivedCount > 0 && (
-              <Button type="text" icon={<Icon name="archive" size={14} />} onClick={() => router.push("/agents?view=archived")}>
-                已归档 {archivedCount}
-              </Button>
-            )}
-          </div>
-        )}
-      </header>
-
-      <div className={styles.body}>
-        {loading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : agents.length === 0 ? (
-          <Empty
-            style={{ marginTop: 60 }}
-            description={keyword ? "没有找到，换个关键词试试" : archivedView ? "没有已归档的智能体" : "还没有智能体"}
-          >
-            {!keyword && !archivedView && can(me, "agent:create") && (
+            <ListToolbar
+              extra={
+                <>
+                  {archivedCount > 0 && (
+                    <Button type="text" icon={<Icon name="archive" size={14} />} onClick={() => router.push("/agents?view=archived")}>
+                      已归档 {archivedCount}
+                    </Button>
+                  )}
+                  <Select
+                    style={{ width: 120 }}
+                    value={sort}
+                    onChange={setSort}
+                    options={[
+                      { value: "recent", label: "最近使用" },
+                      { value: "updated", label: "最近更新" },
+                      { value: "name", label: "名称" },
+                    ]}
+                  />
+                </>
+              }
+            >
+              <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索智能体" />
+              <CountFilter<Scope>
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: "all", label: "全部" },
+                  { value: "mine", label: "我创建的" },
+                  { value: "shared", label: "共享给我的" },
+                  { value: "digital", label: "数字员工" },
+                ]}
+              />
+            </ListToolbar>
+          </>
+        )
+      }
+    >
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 6 }} />
+      ) : agents.length === 0 ? (
+        <EmptyState
+          action={
+            !keyword &&
+            !archivedView &&
+            can(me, "agent:create") && (
               <Button type="primary" onClick={() => setCreating(true)}>
                 创建智能体
               </Button>
-            )}
-          </Empty>
-        ) : (
-          <div className={styles.grid}>
-            {agents.map((a) => (
-              <AgentCard
-                key={a.id}
-                agent={a}
-                isDefault={a.id === defaultId}
-                isAdmin={can(me, "settings:manage")}
-                archivedView={archivedView}
-                onProfile={setProfile}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+            )
+          }
+        >
+          {keyword ? "没有找到，换个关键词试试" : archivedView ? "没有已归档的智能体" : "还没有智能体"}
+        </EmptyState>
+      ) : (
+        <CardGrid>
+          {agents.map((a) => (
+            <AgentCard
+              key={a.id}
+              agent={a}
+              isDefault={a.id === defaultId}
+              isAdmin={can(me, "settings:manage")}
+              archivedView={archivedView}
+              onProfile={setProfile}
+            />
+          ))}
+        </CardGrid>
+      )}
 
       {creating && <CreateModal onClose={() => setCreating(false)} />}
       {profile && <ProfileModal agent={profile} onClose={() => setProfile(undefined)} />}
-    </div>
+    </PageFrame>
   );
 }
 

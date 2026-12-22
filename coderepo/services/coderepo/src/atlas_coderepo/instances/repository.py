@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -21,6 +22,14 @@ class InstanceRepository:
         return await self.session.scalar(
             select(Instance).where(Instance.instance_uuid == instance_uuid)
         )
+
+    async def many(self, instance_uuids: Collection[UUID]) -> dict[UUID, Instance]:
+        if not instance_uuids:
+            return {}
+        rows = await self.session.scalars(
+            select(Instance).where(Instance.instance_uuid.in_(instance_uuids))
+        )
+        return {i.instance_uuid: i for i in rows}
 
     async def list(self) -> list[Instance]:
         return list(await self.session.scalars(select(Instance).order_by(Instance.id)))

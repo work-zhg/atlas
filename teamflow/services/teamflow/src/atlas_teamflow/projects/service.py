@@ -9,11 +9,14 @@
     使用权      这个模板各角色当前的成员 × 各执行角色配的数字员工，经团队以接入人的身份授「使用」
 
 ★ 模板角色是模板里的概念，和用户中心的系统角色无关；分配是项目里的数据，不写进用户中心。
+★ 解析角色、算配齐都是一个项目一次做完：成员、数字员工、分配、模板版本各取一次，和绑了几个模板、
+  列几条流程无关。
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -26,24 +29,35 @@ from ..audit import record
 from ..errors import Conflict, Invalid, NotFound, TFError
 from ..structure.form import FormSpec
 from ..teams.service import TeamService
+from ..templates.models import FlowTemplate, TemplateVersion
 from ..templates.service import TemplateService
 from .models import Project, ProjectRole, ProjectTemplate
 
-__all__ = ["ProjectService", "Readiness", "RoleTable"]
+__all__ = ["BoundTemplate", "ProjectService", "Readiness", "RoleTable"]
 
 log = logging.getLogger("atlas_teamflow.projects")
 
 
 @dataclass(frozen=True)
 class Readiness:
-    template_uuid: UUID
-    version_no: int
-    #: [(角色键, 缺什么：no_member / no_agent)]
+    """按最新发布版算的配齐情况。"""
+
+    #: [(角色键, 缺什么：no_member / no_agent)]；没发布过的是 [("", "not_published")]
     missing: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return self.version_no > 0 and not self.missing
+        return not self.missing
+
+
+@dataclass(frozen=True)
+class BoundTemplate:
+    """项目绑定的一个模板：模板、最新发布版（没发布过是 None）、角色分配、配齐了没有。"""
+
+    template: FlowTemplate
+    version: TemplateVersion | None
+    assignments: list[ProjectRole]
+    readiness: Readiness
 
 
 @dataclass(frozen=True)
@@ -51,7 +65,6 @@ class RoleTable:
     """现在谁是这个角色：成员（已按团队当前级别过滤）、数字员工（团队数字员工的 uuid、
     Atlas 编号、在用户中心的用户 id）。"""
 
-    version_no: int
     members: dict[str, list[UUID]]
     agents: dict[str, tuple[UUID, str, UUID | None] | None]
 
@@ -79,6 +92,11 @@ class ProjectService:
         return p
 
     async def of_team(self, team_uuid: UUID, *, include_archived: bool = False) -> list[Project]:
+        """团队的全部项目。
+
+        ★ 不分页：左侧二级菜单就是这份列表，要整份显示；一个团队的项目由管理员建，几个到几十个，
+          做完的归档。
+        """
         stmt = select(Project).where(Project.team_uuid == team_uuid).order_by(Project.id)
         if not include_archived:
             stmt = stmt.where(Project.status == "active")
@@ -186,10 +204,9 @@ class ProjectService:
         for tid, agent in rows:
             by_template.setdefault(tid, set()).add(agent)
         out: set[UUID] = set()
-        for tid, agents in by_template.items():
-            v = await self.templates.latest_published(tid)
-            if v is not None and FormSpec(v.structure.get("form")).fields:
-                out |= agents
+        for tid, v in (await self.templates.latest_published_many(by_template)).items():
+            if FormSpec(v.structure.get("form")).fields:
+                out |= by_template[tid]
         return out
 
     async def bind(
@@ -202,11 +219,7 @@ class ProjectService:
             raise Invalid("TEMPLATE_OTHER_TEAM", "只能绑定本团队的模板")
         if t.latest_version_no == 0:
             raise Invalid("TEMPLATE_NOT_PUBLISHED", "模板还没发布过，发布后才能绑定")
-        existing = await self.session.scalar(
-            select(ProjectTemplate).where(
-                ProjectTemplate.project_uuid == p.uuid, ProjectTemplate.template_uuid == t.uuid
-            )
-        )
+        existing = await self.find_binding(p.uuid, t.uuid)
         if existing:
             return existing
         b = ProjectTemplate(project_uuid=p.uuid, template_uuid=t.uuid)
@@ -233,14 +246,24 @@ class ProjectService:
 
     # ───────────────────────────── 分配角色
 
-    async def assignments(self, binding: ProjectTemplate) -> list[ProjectRole]:
-        return list(
-            await self.session.scalars(
-                select(ProjectRole)
-                .where(ProjectRole.binding_uuid == binding.uuid)
+    async def _assignments(
+        self, project_uuid: UUID, template_uuids: Collection[UUID]
+    ) -> dict[UUID, list[ProjectRole]]:
+        """{模板: 它在这个项目里的角色分配}；没绑定的模板是空列表。"""
+        out: dict[UUID, list[ProjectRole]] = {t: [] for t in template_uuids}
+        if out:
+            rows = await self.session.execute(
+                select(ProjectTemplate.template_uuid, ProjectRole)
+                .join(ProjectRole, ProjectRole.binding_uuid == ProjectTemplate.uuid)
+                .where(
+                    ProjectTemplate.project_uuid == project_uuid,
+                    ProjectTemplate.template_uuid.in_(template_uuids),
+                )
                 .order_by(ProjectRole.role_key, ProjectRole.sort, ProjectRole.id)
             )
-        )
+            for tid, role in rows:
+                out[tid].append(role)
+        return out
 
     async def assign(
         self,
@@ -309,7 +332,7 @@ class ProjectService:
         await self.session.flush()
         # 给新加的人、新换的数字员工补授使用权（已经有的跳过）
         try:
-            await self.grant_use(p.uuid, template_uuid)
+            await self.grant_use(p.uuid, template_uuid, v.structure)
         except TFError as exc:
             log.warning("分配角色后授使用权失败：%s", exc.message)
             return [
@@ -319,94 +342,94 @@ class ProjectService:
 
     # ───────────────────────────── 配齐与解析
 
-    async def _role_rows(
-        self, binding: ProjectTemplate
-    ) -> tuple[dict[str, list[UUID]], dict[str, UUID]]:
-        users: dict[str, list[UUID]] = {}
-        agents: dict[str, UUID] = {}
-        for r in await self.assignments(binding):
-            if r.assignee_type == "user":
-                users.setdefault(r.role_key, []).append(r.assignee_uuid)
-            else:
-                agents[r.role_key] = r.assignee_uuid
-        return users, agents
+    async def resolve_many(
+        self, project_uuid: UUID, wanted: Mapping[UUID, tuple[UUID, dict[str, Any]]]
+    ) -> dict[UUID, RoleTable]:
+        """现在谁是这些角色。wanted：{随便一个键（如流程锁定的版本）: (模板, 带角色表的结构)}。
 
-    async def resolve(
-        self,
-        project_uuid: UUID,
-        template_uuid: UUID,
-        *,
-        roles_of: dict[str, Any] | None = None,
-        unbound_ok: bool = False,
-    ) -> RoleTable:
-        """现在谁是这些角色。roles_of 给了就按它（流程锁定的版本）的角色表，否则按最新发布版。
-
-        unbound_ok：模板已经解绑时不报错，各角色都没人担任（给已结束的流程用）。
+        没绑定的模板（流程结束后解绑了），各角色当作没人担任。会问用户中心一次。
         """
+        if not wanted:
+            return {}
         p = await self.get(project_uuid)
-        if unbound_ok:
-            b = await self.find_binding(p.uuid, template_uuid)
-        else:
-            b = await self.binding(p.uuid, template_uuid)
-        if roles_of is None:
-            v = await self.templates.latest_published(template_uuid)
-            roles_of = v.structure if v else {"roles": {}}
-            version_no = v.version_no if v else 0
-        else:
-            version_no = 0
-        users, agents = await self._role_rows(b) if b is not None else ({}, {})
+        assigned = await self._assignments(p.uuid, {tid for tid, _ in wanted.values()})
         writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
-        team_agents = {ta.uuid: ta for ta in await self.teams.agents(p.team_uuid)}
-        members: dict[str, list[UUID]] = {}
-        agent_of: dict[str, tuple[UUID, str, UUID | None] | None] = {}
-        for key in roles_of.get("roles") or {}:
-            members[key] = [u for u in users.get(key, []) if u in writers]
-            ta = team_agents.get(agents[key]) if key in agents else None
-            agent_of[key] = (
-                (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
-                if ta is not None and ta.available
-                else None
+        # 停用的、已经从团队移除的数字员工不算
+        usable = {
+            ta.uuid: (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
+            for ta in await self.teams.agents(p.team_uuid)
+            if ta.available
+        }
+        out: dict[UUID, RoleTable] = {}
+        for key, (tid, s) in wanted.items():
+            table = RoleTable(
+                members={role: [] for role in s.get("roles") or {}},
+                agents={role: None for role in s.get("roles") or {}},
             )
-        return RoleTable(version_no=version_no, members=members, agents=agent_of)
-
-    async def readiness(self, project_uuid: UUID) -> dict[UUID, Readiness]:
-        p = await self.get(project_uuid)
-        out: dict[UUID, Readiness] = {}
-        for b in await self.bindings(p.uuid):
-            v = await self.templates.latest_published(b.template_uuid)
-            if v is None:
-                out[b.template_uuid] = Readiness(b.template_uuid, 0, [("", "not_published")])
-                continue
-            table = await self.resolve(p.uuid, b.template_uuid, roles_of=v.structure)
-            missing: list[tuple[str, str]] = []
-            exec_roles = structure.exec_roles(v.structure)
-            for key in [*exec_roles, *structure.review_roles(v.structure)]:
-                if any(k == key for k, _ in missing):
+            for a in assigned[tid]:
+                if a.role_key not in table.members:
                     continue
-                if not table.members.get(key):
-                    missing.append((key, "no_member"))
-                elif key in exec_roles and table.agents.get(key) is None:
-                    missing.append((key, "no_agent"))
-            out[b.template_uuid] = Readiness(b.template_uuid, v.version_no, missing)
+                if a.assignee_type == "agent":
+                    table.agents[a.role_key] = usable.get(a.assignee_uuid)
+                elif a.assignee_uuid in writers:
+                    table.members[a.role_key].append(a.assignee_uuid)
+            out[key] = table
         return out
 
-    async def launchable(self, project_uuid: UUID) -> list[UUID]:
+    async def resolve(
+        self, project_uuid: UUID, template_uuid: UUID, s: dict[str, Any]
+    ) -> RoleTable:
+        """现在谁是 s（流程锁定的版本，或最新发布版）里的各个角色。"""
+        wanted = {template_uuid: (template_uuid, s)}
+        return (await self.resolve_many(project_uuid, wanted))[template_uuid]
+
+    async def bound(self, project_uuid: UUID) -> list[BoundTemplate]:
+        """项目绑定的模板，各自的最新发布版、角色分配、配齐了没有（按绑定先后）。"""
+        ids = [b.template_uuid for b in await self.bindings(project_uuid)]
+        templates = await self.templates.get_many(ids)
+        latest = await self.templates.latest_published_many(ids)
+        assigned = await self._assignments(project_uuid, ids)
+        tables = await self.resolve_many(
+            project_uuid, {tid: (tid, v.structure) for tid, v in latest.items()}
+        )
+        return [
+            BoundTemplate(
+                template=templates[tid],
+                version=latest.get(tid),
+                assignments=assigned[tid],
+                readiness=(
+                    _readiness(latest[tid].structure, tables[tid])
+                    if tid in latest
+                    else Readiness([("", "not_published")])
+                ),
+            )
+            for tid in ids
+        ]
+
+    async def launchable(self, project_uuid: UUID) -> list[BoundTemplate]:
         """能用来发起的模板：配齐了，团队和项目都没归档、模板没归档。"""
         p = await self.get(project_uuid)
         if p.status != "active" or not await self.teams.accepting(p.team_uuid):
             return []
-        ready = await self.readiness(p.uuid)
-        out = []
-        for tid, r in ready.items():
-            if r.ok and (await self.templates.get(tid)).status == "active":
-                out.append(tid)
-        return out
+        return [
+            b for b in await self.bound(p.uuid) if b.readiness.ok and b.template.status == "active"
+        ]
 
-    async def grant_use(
-        self, project_uuid: UUID, template_uuid: UUID, *, roles_of: dict[str, Any] | None = None
-    ) -> None:
+    async def grant_use(self, project_uuid: UUID, template_uuid: UUID, s: dict[str, Any]) -> None:
         """这个模板各角色当前的成员 × 各执行角色配的数字员工 → 授「使用」。"""
         p = await self.get(project_uuid)
-        table = await self.resolve(p.uuid, template_uuid, roles_of=roles_of)
+        table = await self.resolve(p.uuid, template_uuid, s)
         agents = [a[0] for a in table.agents.values() if a is not None]
         await self.teams.grant_use(p.team_uuid, list(dict.fromkeys(agents)), table.people())
+
+
+def _readiness(s: dict[str, Any], table: RoleTable) -> Readiness:
+    """执行角色要有人和数字员工，只评审的要有人。"""
+    missing: list[tuple[str, str]] = []
+    exec_roles = structure.exec_roles(s)
+    for key in dict.fromkeys([*exec_roles, *structure.review_roles(s)]):
+        if not table.members.get(key):
+            missing.append((key, "no_member"))
+        elif key in exec_roles and table.agents.get(key) is None:
+            missing.append((key, "no_agent"))
+    return Readiness(missing)

@@ -28,8 +28,8 @@ async def test_team_visibility_and_levels() -> None:
         ),
         201,
     )
-    assert [t["name"] for t in ok(await w.as_("zhou").get("/api/v1/teams"))] == ["研发一部"]
-    assert ok(await w.as_("chen").get("/api/v1/teams")) == []
+    assert [t["name"] for t in ok(await w.as_("zhou").get("/api/v1/teams"))["data"]] == ["研发一部"]
+    assert ok(await w.as_("chen").get("/api/v1/teams")) == {"data": [], "total": 0}
     assert (await w.as_("chen").get(f"/api/v1/teams/{team['id']}")).status_code == 404
     # 读写成员不能改团队配置
     r = await w.as_("zhou").patch(f"/api/v1/teams/{team['id']}", {"name": "改名"})

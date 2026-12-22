@@ -20,7 +20,7 @@ import ipaddress
 import json
 import logging
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -327,45 +327,58 @@ class LoginRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def upsert_if_newer(self, login: SiteLogin) -> bool:
-        """库里没有、或库里的捕获时间更早才写。返回写没写。
+    async def upsert_newer(self, logins: Sequence[SiteLogin]) -> set[Site]:
+        """库里没有、或库里的捕获时间更早才写，一条语句写完。返回写进去的站点。
 
-        ★ 条件写在一条语句里：并发导出同一个站点时不用加锁，旧的不会盖掉新的。
+        ★ 条件写在语句里：并发导出同一个站点时不用加锁，旧的不会盖掉新的。
         """
-        values = {
-            "user_uuid": login.user_uuid,
-            "site": login.site.name,
-            "sealed": login.sealed.data,
-            "key_version": login.sealed.key_version,
-            "captured_at": login.captured_at,
-            "captured_from": login.captured_from,
-            "expires_at": login.expires_at,
-            # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
-            "tenant_uuid": TenantScope.require(),
-        }
+        if not logins:
+            return set()
+        rows = [
+            {
+                "login_uuid": uuid7(),
+                "user_uuid": x.user_uuid,
+                "site": x.site.name,
+                "sealed": x.sealed.data,
+                "key_version": x.sealed.key_version,
+                "captured_at": x.captured_at,
+                "captured_from": x.captured_from,
+                "expires_at": x.expires_at,
+                # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
+                "tenant_uuid": TenantScope.require(),
+            }
+            for x in logins
+        ]
         table = BrowserLogin.__table__
         dialect = self._session.bind.dialect.name if self._session.bind else "postgresql"
-        newer = ("sealed", "key_version", "captured_at", "captured_from", "expires_at")
+        newer = ("sealed", "key_version", "captured_from", "expires_at", "captured_at")
         if dialect in ("mysql", "mariadb"):
             from sqlalchemy.dialects.mysql import insert as mysql_insert
 
-            stmt: Any = mysql_insert(table).values(login_uuid=uuid7(), **values)
+            stmt: Any = mysql_insert(table).values(rows)
             fresher = table.c.captured_at < stmt.inserted.captured_at
-            stmt = stmt.on_duplicate_key_update(
-                {c: func.if_(fresher, stmt.inserted[c], table.c[c]) for c in newer}
-                | {"updated_at": func.if_(fresher, func.now(), table.c.updated_at)}
+            # ★ MySQL 从左往右赋值，后面的列看到的是改过的值：条件用到的 captured_at 放最后
+            await self._session.execute(
+                stmt.on_duplicate_key_update(
+                    [("updated_at", func.if_(fresher, func.now(), table.c.updated_at))]
+                    + [(c, func.if_(fresher, stmt.inserted[c], table.c[c])) for c in newer]
+                )
             )
-            # MySQL 的 rowcount：插入 1、改了 2、没改 0
-            return bool((await self._session.execute(stmt)).rowcount)
+            # MySQL 不回「改了哪几行」：密文是刚加密出来的，库里的是它就是写进去了
+            mine = select(table.c.site).where(
+                table.c.user_uuid.in_({x.user_uuid for x in logins}),
+                table.c.sealed.in_([x.sealed.data for x in logins]),
+            )
+            return {Site(name) for name in await self._session.scalars(mine)}
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-        stmt = pg_insert(table).values(login_uuid=uuid7(), **values)
+        stmt = pg_insert(table).values(rows)
         stmt = stmt.on_conflict_do_update(
             index_elements=["user_uuid", "site"],
             set_={c: stmt.excluded[c] for c in newer} | {"updated_at": func.now()},
             where=table.c.captured_at < stmt.excluded.captured_at,
-        )
-        return bool((await self._session.execute(stmt)).rowcount)
+        ).returning(table.c.site)
+        return {Site(name) for name in await self._session.scalars(stmt)}
 
     async def of_user(self, user: UUID) -> list[SiteLogin]:
         stmt = (
@@ -428,11 +441,8 @@ class LoginVault:
         async with self._sessions() as session:
             repo = LoginRepository(session)
             wanted = set(sites) if sites is not None else await repo.sites_of(user)
-            written: list[Site] = []
-            for site, part in parts.items():
-                if site not in wanted:
-                    continue
-                login = SiteLogin(
+            logins = [
+                SiteLogin(
                     user_uuid=user,
                     site=site,
                     sealed=self._cipher.seal(user, site, part.dumps()),
@@ -440,10 +450,12 @@ class LoginVault:
                     captured_from=thread,
                     expires_at=part.expires_at(),
                 )
-                if await repo.upsert_if_newer(login):
-                    written.append(site)
+                for site, part in parts.items()
+                if site in wanted
+            ]
+            written = await repo.upsert_newer(logins)
             await session.commit()
-        return written
+        return [x.site for x in logins if x.site in written]
 
     async def load(self, user: UUID) -> StateBundle:
         """解密这个人的全部站点，跳过已过期的（和过期的 cookie），合并成一份。

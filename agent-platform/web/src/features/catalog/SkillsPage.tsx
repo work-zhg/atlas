@@ -8,20 +8,16 @@
  *   运行时（/v1/skills/*）       被谁引用、近 7 天加载 —— 只读
  */
 import {
-  Alert,
-  App as AntdApp,
-  Button,
-  Drawer,
-  Empty,
-  Input,
-  Modal,
-  Segmented,
-  Select,
-  Skeleton,
-  Table,
-  Tag,
-  Upload,
-} from "antd";
+  CardGrid,
+  CountFilter,
+  DataTable,
+  EmptyState,
+  ItemCard,
+  ListToolbar,
+  PageHead,
+  SearchInput,
+} from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Select, Skeleton, Tag, Upload } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -37,6 +33,7 @@ import {
 } from "@/api/skill-app";
 import type { ManagedSkill, ManagedSkillVersion } from "@/api/skill-types";
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { ApiError } from "@/lib/http";
 import pageStyles from "@/features/agents/agents.module.css";
@@ -123,196 +120,172 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
   const current = rows.find((r) => r.skill.slug === selected);
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>{VIEW_TITLE[view]}</h1>
-          {me?.can_upload && (
-            <Button
-              type="primary"
-              className={pageStyles.action}
-              icon={<Icon name="upload" size={14} />}
-              onClick={() => setUploading(true)}
-            >
-              上传技能
-            </Button>
-          )}
-        </div>
-        <div className={pageStyles.toolbar}>
-          {view === "market" && (
-            <Segmented
-              value={source}
-              onChange={(v) => setSource(v as string)}
-              options={[
-                { value: "", label: "全部" },
-                { value: "tenant", label: "团队" },
-                { value: "market", label: "技能市场" },
-                { value: "imported", label: "第三方" },
-              ]}
-            />
-          )}
-          <Input
-            allowClear
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="搜索技能"
-            prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-            style={{ width: 260 }}
+    <PageFrame
+      head={
+        <>
+          <PageHead
+            title={VIEW_TITLE[view]}
+            extra={
+              me?.can_upload && (
+                <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploading(true)}>
+                  上传技能
+                </Button>
+              )
+            }
           />
-          {view === "market" && (
-            <>
-              <span style={{ flex: 1 }} />
-              <Select
-                style={{ width: 120 }}
-                value={sort}
-                onChange={setSort}
+          <ListToolbar
+            extra={
+              view === "market" && (
+                <Select
+                  style={{ width: 120 }}
+                  value={sort}
+                  onChange={setSort}
+                  options={[
+                    { value: "uses", label: "最多使用" },
+                    { value: "updated", label: "最近更新" },
+                  ]}
+                />
+              )
+            }
+          >
+            <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索技能" />
+            {view === "market" && (
+              <CountFilter
+                value={source}
+                onChange={setSource}
                 options={[
-                  { value: "uses", label: "最多使用" },
-                  { value: "updated", label: "最近更新" },
+                  { value: "", label: "全部" },
+                  { value: "tenant", label: "团队" },
+                  { value: "market", label: "技能市场" },
+                  { value: "imported", label: "第三方" },
                 ]}
               />
-            </>
-          )}
-        </div>
-      </header>
-
-      <div className={pageStyles.body}>
-        {skillsQ.error && (
-          <Alert
-            type="error"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="暂时连不上技能服务"
-            description={skillsQ.error.message}
-          />
-        )}
-        {runtimeQ.error && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="暂时看不到技能的使用情况"
-            description={(runtimeQ.error as ApiError).message}
-          />
-        )}
-        {runtimeQ.data && !runtimeQ.data.directory_configured && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="技能目录还没有接入"
-            description="接入之前，智能体里暂时不能选择技能。请联系管理员。"
-          />
-        )}
-        {skillsQ.isPending && <Skeleton active paragraph={{ rows: 6 }} />}
-        {skillsQ.data && visible.length === 0 && (
-          <Empty
-            style={{ marginTop: 64 }}
-            description={keyword ? "没有找到，换个关键词试试" : VIEW_EMPTY[view]}
-          />
-        )}
-        {view === "market" && visible.length > 0 && (
-          <div className={pageStyles.grid}>
-            {visible.map((r) => (
-              <div
-                key={r.skill.slug}
-                className={pageStyles.card}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelected(r.skill.slug)}
-                onKeyDown={(e) => e.key === "Enter" && setSelected(r.skill.slug)}
-              >
-                <div className={pageStyles.cardHead}>
-                  <span className={pageStyles.avatar} style={{ background: "#fef3c7", color: "#b45309" }}>
-                    <Icon name="spark" size={18} />
-                  </span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className={pageStyles.cardName}>
-                      {r.skill.slug}
-                      {r.latest?.has_scripts && <Tag style={{ marginInlineEnd: 0 }}>含脚本</Tag>}
-                    </div>
-                    <div className={pageStyles.cardSub}>{SOURCE_LABEL[r.skill.source] ?? r.skill.source}</div>
-                  </div>
-                </div>
-                <div className={pageStyles.cardDesc}>{r.latest?.description || "（没有描述）"}</div>
-                <div className={pageStyles.cardFoot}>
+            )}
+          </ListToolbar>
+        </>
+      }
+    >
+      {skillsQ.error && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="暂时连不上技能服务"
+          description={skillsQ.error.message}
+        />
+      )}
+      {runtimeQ.error && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="暂时看不到技能的使用情况"
+          description={(runtimeQ.error as ApiError).message}
+        />
+      )}
+      {runtimeQ.data && !runtimeQ.data.directory_configured && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="技能目录还没有接入"
+          description="接入之前，智能体里暂时不能选择技能。请联系管理员。"
+        />
+      )}
+      {skillsQ.isPending && <Skeleton active paragraph={{ rows: 6 }} />}
+      {skillsQ.data && visible.length === 0 && (
+        <EmptyState>{keyword ? "没有找到，换个关键词试试" : VIEW_EMPTY[view]}</EmptyState>
+      )}
+      {view === "market" && visible.length > 0 && (
+        <CardGrid>
+          {visible.map((r) => (
+            <ItemCard
+              key={r.skill.slug}
+              onOpen={() => setSelected(r.skill.slug)}
+              icon={
+                <span className={pageStyles.avatar} style={{ background: "#fef3c7", color: "#b45309" }}>
+                  <Icon name="spark" size={18} />
+                </span>
+              }
+              title={r.skill.slug}
+              tags={r.latest?.has_scripts && <Tag>含脚本</Tag>}
+              sub={SOURCE_LABEL[r.skill.source] ?? r.skill.source}
+              desc={r.latest?.description || "（没有描述）"}
+              foot={
+                <>
                   <Icon name="bot" size={13} />
-                  <span>{r.references} 个智能体在用</span>
-                  <span style={{ flex: 1 }} />
-                  <span style={{ fontFamily: "var(--mono)" }}>v{r.latest?.version}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        {view !== "market" && visible.length > 0 && (
-          <Table<Row>
-            size="middle"
-            rowKey={(r) => r.skill.slug}
-            dataSource={visible}
-            pagination={false}
-            onRow={(r) => ({ onClick: () => setSelected(r.skill.slug), style: { cursor: "pointer" } })}
-            columns={[
-              {
-                title: "技能",
-                render: (_, r) => (
-                  <div>
-                    <b>{r.skill.slug}</b>{" "}
-                    {(r.latest ?? r.pending)?.has_scripts && <Tag>含脚本</Tag>}
-                    <div className={styles.desc2}>
-                      {(r.latest ?? r.pending)?.description ?? "—"}
-                    </div>
+                  {r.references} 个智能体在用
+                </>
+              }
+              actions={<span style={{ fontFamily: "var(--mono)" }}>v{r.latest?.version}</span>}
+            />
+          ))}
+        </CardGrid>
+      )}
+      {view !== "market" && visible.length > 0 && (
+        <DataTable<Row>
+          rowKey={(r) => r.skill.slug}
+          dataSource={visible}
+          onOpen={(r) => setSelected(r.skill.slug)}
+          columns={[
+            {
+              title: "技能",
+              render: (_, r) => (
+                <div>
+                  <b>{r.skill.slug}</b>{" "}
+                  {(r.latest ?? r.pending)?.has_scripts && <Tag>含脚本</Tag>}
+                  <div className={styles.desc2}>
+                    {(r.latest ?? r.pending)?.description ?? "—"}
                   </div>
-                ),
+                </div>
+              ),
+            },
+            {
+              title: "最新版本",
+              width: 130,
+              render: (_, r) => (
+                <span style={{ fontFamily: "var(--mono)" }}>
+                  {r.latest ? `v${r.latest.version}` : "—"}
+                  {r.pending && (
+                    <Tag color="warning" style={{ marginLeft: 6 }}>
+                      新上传待审
+                    </Tag>
+                  )}
+                </span>
+              ),
+            },
+            {
+              title: "状态",
+              width: 90,
+              render: (_, r) => {
+                const st = SKILL_STATUS[(r.latest ?? r.pending)?.status ?? ""];
+                return st ? <Tag color={st.color}>{st.label}</Tag> : null;
               },
-              {
-                title: "最新版本",
-                width: 130,
-                render: (_, r) => (
-                  <span style={{ fontFamily: "var(--mono)" }}>
-                    {r.latest ? `v${r.latest.version}` : "—"}
-                    {r.pending && (
-                      <Tag color="warning" style={{ marginLeft: 6 }}>
-                        新上传待审
-                      </Tag>
-                    )}
-                  </span>
-                ),
-              },
-              {
-                title: "状态",
-                width: 90,
-                render: (_, r) => {
-                  const st = SKILL_STATUS[(r.latest ?? r.pending)?.status ?? ""];
-                  return st ? <Tag color={st.color}>{st.label}</Tag> : null;
-                },
-              },
-              {
-                title: "来源",
-                width: 80,
-                render: (_, r) => <Tag>{SOURCE_LABEL[r.skill.source] ?? r.skill.source}</Tag>,
-              },
-              { title: "使用中", width: 100, render: (_, r) => `${r.references} 个智能体` },
-              {
-                title: "7 天加载",
-                width: 90,
-                render: (_, r) => (
-                  // 长期为 0：不报错，但一直占着索引预算 —— 标出来该复查描述或下掉
-                  <span style={{ color: r.loads7d === 0 && r.references > 0 ? "var(--warning)" : undefined }}>
-                    {r.loads7d}
-                  </span>
-                ),
-              },
-            ]}
-          />
-        )}
-      </div>
-
+            },
+            {
+              title: "来源",
+              width: 80,
+              render: (_, r) => <Tag>{SOURCE_LABEL[r.skill.source] ?? r.skill.source}</Tag>,
+            },
+            { title: "使用中", width: 100, render: (_, r) => `${r.references} 个智能体` },
+            {
+              title: "7 天加载",
+              width: 90,
+              render: (_, r) => (
+                // 长期为 0：不报错，但一直占着索引预算 —— 标出来该复查描述或下掉
+                <span style={{ color: r.loads7d === 0 && r.references > 0 ? "var(--warning)" : undefined }}>
+                  {r.loads7d}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
       <Drawer open={!!current} width={520} title={null} onClose={() => setSelected(undefined)} destroyOnClose>
         {current && <SkillDetail key={current.skill.slug} row={current} />}
       </Drawer>
       <UploadModal open={uploading} onClose={() => setUploading(false)} onDone={(slug) => setSelected(slug)} />
-    </div>
+    </PageFrame>
   );
 }
 

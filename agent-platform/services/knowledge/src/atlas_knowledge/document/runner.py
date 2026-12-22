@@ -24,6 +24,7 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -42,7 +43,7 @@ from ..db.models import (
     Segment,
 )
 from ..db.types import utcnow
-from ..index.loader import index_segments, sync_doc_payload
+from ..index.loader import index_segments, sync_doc_payloads
 from ..index.versions import active_version, stores
 from ..parse import parse
 from ..parse.docir import DocIR
@@ -62,6 +63,7 @@ __all__ = [
     "DocumentPaused",
     "IndexingRunner",
     "is_paused",
+    "pause_documents",
     "pause_key",
     "recover_stalled",
     "run_queued",
@@ -87,6 +89,16 @@ async def is_paused(redis: Any, document_uuid: str | UUID) -> bool:
     return bool(redis is not None and await redis.exists(pause_key(document_uuid)))
 
 
+async def pause_documents(redis: Any, document_uuids: Sequence[UUID], *, ttl_s: int) -> None:
+    """删文档用：正在跑的入库任务看到暂停标记会停下，看到文档没了会直接退出。标记到点自己消失。"""
+    if not document_uuids:
+        return
+    async with redis.pipeline(transaction=False) as pipe:
+        for doc_uuid in document_uuids:
+            pipe.set(pause_key(doc_uuid), "1", ex=ttl_s)
+        await pipe.execute()
+
+
 class DocumentPaused(Exception):
     pass
 
@@ -110,7 +122,10 @@ async def recover_stalled(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> 
                     select(Document.uuid).where(Document.indexing_status.in_(IN_PROGRESS))
                 )
             ).all()
-    stalled = [str(u) for u in rows if not await redis.exists(lock_key(u))]
+    if not rows:
+        return []
+    locks = await redis.mget([lock_key(u) for u in rows])
+    stalled = [str(u) for u, holder in zip(rows, locks, strict=True) if holder is None]
     if stalled:
         logger.warning("%d 个文档的入库任务已中断，重新投递：%s", len(stalled), stalled)
         for doc_uuid in stalled:
@@ -138,20 +153,22 @@ async def run_queued(rt: Runtime, sm: async_sessionmaker[AsyncSession], document
     await TenantSweep.each(fetch, handle)
 
 
-async def supersede(s: AsyncSession, doc: Document) -> list[Document]:
-    """新版本入库完成：同组的其他当前版本被取代（§7.5）。→ 被取代的旧版本。
+async def supersede(s: AsyncSession, docs: Sequence[Document]) -> list[Document]:
+    """新版本入库完成：各自同组的其他当前版本被取代（§7.5）。→ 被取代的旧版本。
+    docs 里一个版本组只有一份。
 
     旧版本的失效时间截止到新版本生效（没有生效时间就是现在）—— 按时间点（as_of）检索时，
     时间点落在哪个版本的生效区间就返回哪个版本。
     """
-    if doc.version_group is None or not doc.is_current:
+    newest = {d.version_group: d for d in docs if d.version_group is not None and d.is_current}
+    if not newest:
         return []
     olds = list(
         (
             await s.scalars(
                 select(Document).where(
-                    Document.version_group == doc.version_group,
-                    Document.uuid != doc.uuid,
+                    Document.version_group.in_(newest),
+                    Document.uuid.not_in([d.uuid for d in newest.values()]),
                     Document.is_current.is_(True),
                 )
             )
@@ -159,13 +176,14 @@ async def supersede(s: AsyncSession, doc: Document) -> list[Document]:
     )
     if not olds:
         return []
-    cutoff = doc.valid_from or utcnow()
+    now = utcnow()
     for old in olds:
+        doc = newest[old.version_group]
+        # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
+        doc.valid_from = doc.valid_from or now
         old.is_current = False
-        if old.valid_to is None or old.valid_to > cutoff:
-            old.valid_to = cutoff
-    # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
-    doc.valid_from = cutoff
+        if old.valid_to is None or old.valid_to > doc.valid_from:
+            old.valid_to = doc.valid_from
     await s.flush()
     return olds
 
@@ -323,11 +341,10 @@ class IndexingRunner:
             doc2.word_count = int(word_count or 0)
             doc2.indexing_latency = round(time.monotonic() - started, 3)
             await s.commit()
-            olds = await supersede(s, doc2)
+            olds = await supersede(s, [doc2])
             # ★ 完成时按文档再同步一次文档级字段：入库中途改 ACL、元数据、启用状态，和正在写的
             #   那一批会竞态，个别 point 留着旧值；按文档整体覆盖一次就收敛了
-            for d in [*olds, doc2]:
-                await sync_doc_payload(s, self._rt, ds, d)
+            await sync_doc_payloads(s, self._rt, ds, [*olds, doc2])
             await s.commit()
 
     async def _extract(self, doc: Document, parser: str = "auto") -> DocIR:
@@ -363,8 +380,9 @@ class IndexingRunner:
         async with self._sm() as s:
             ds = await s.scalar(select(Dataset).where(Dataset.uuid == doc.dataset_uuid))
             assert ds is not None
+            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
             for store in await stores(s, self._rt, ds):
-                await store.delete_by_document(str(doc.uuid))
+                await store.delete_by_documents([str(doc.uuid)])
             await s.execute(delete(ChildChunk).where(ChildChunk.document_uuid == doc.uuid))
             await s.execute(delete(Segment).where(Segment.document_uuid == doc.uuid))
             for pos, node in enumerate(nodes, start=1):

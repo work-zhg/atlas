@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -86,12 +86,10 @@ class FakeUC:
             "menus": [],
         }
 
-    async def user(self, uid: UUID) -> dict[str, Any]:
+    async def users_by_id(self, uids: Sequence[UUID]) -> list[dict[str, Any]]:
         _need_tenant()
-        u = self.users.get(str(uid))
-        if u is None:
-            raise NotFound("USER_NOT_FOUND", "用户不存在")
-        return dict(u)
+        self.calls.append(("users", [str(u) for u in uids]))
+        return [dict(u) for uid in uids if (u := self.users.get(str(uid))) is not None]
 
     async def search_users(self, q: str | None, *, size: int = 20) -> list[dict[str, Any]]:
         _need_tenant()
@@ -112,14 +110,17 @@ class FakeUC:
 
     async def data_level(self, code: str, data_id: UUID, uid: UUID) -> str:
         _need_tenant()
+        self.calls.append(("data_level", str(data_id)))
         return self._level(code, str(data_id), str(uid))
 
-    async def type_level(self, code: str, uid: UUID) -> str:
+    async def type_levels(self, codes: Sequence[str], uid: UUID) -> dict[str, str]:
         _need_tenant()
-        return self.type_grants.get((code, str(uid)), "NONE")
+        self.calls.append(("type_levels", list(codes)))
+        return {c: self.type_grants.get((c, str(uid)), "NONE") for c in codes}
 
     async def accessible(self, code: str, uid: UUID, min_level: str = "READ") -> dict[str, str]:
         _need_tenant()
+        self.calls.append(("accessible", code))
         out = {}
         for (c, data_id), rows in self.acls.items():
             if c != code:
@@ -172,6 +173,7 @@ class FakeUC:
         self, code: str, data_id: UUID, min_level: str = "READ"
     ) -> list[dict[str, Any]]:
         _need_tenant()
+        self.calls.append(("holders", str(data_id)))
         out = []
         for r in self.acls.get((code, str(data_id)), []):
             if LEVELS[r["permission"]] >= LEVELS[min_level] and r["subject"]["id"] in self.users:
@@ -251,7 +253,7 @@ class FakeAtlas:
             "status": "enabled",
             "auth_subject": auth_subject,
             "description": f"{name}的说明",
-            "spec": {"skills": [{"slug": s, "name": s} for s in skills or []]},
+            "skills": list(skills or []),
             # 数字员工在用户中心的用户 id；挂了 TeamFlow 的 MCP 服务（读表单、改表单）
             "digital_employee_uid": str(uuid.uuid4()) if auth_subject == "agent" else None,
             "mcp_servers": ["teamflow"],
@@ -279,32 +281,40 @@ class FakeAtlas:
     # ── 智能体
     async def list_agents(self, q: str | None = None) -> list[dict[str, Any]]:
         _need_tenant()
-        me = _me()
+        # 列表不带技能，按 id 批量取才带
         return [
-            {k: v for k, v in a.items() if k not in ("grants", "owner")}
-            for a in self.agents.values()
-            if self._level(a["id"], me) != "NONE" and (not q or q in a["name"])
+            {k: v for k, v in a.items() if k != "skills"}
+            for a in self._visible(self.agents)
+            if not q or q in a["name"]
         ]
 
-    async def get_agent(self, agent_id: str) -> dict[str, Any] | None:
-        _need_tenant()
-        a = self.agents.get(agent_id)
-        return {k: v for k, v in a.items() if k not in ("grants", "owner")} if a else None
+    def _visible(self, agent_ids: Iterable[str]) -> list[dict[str, Any]]:
+        me = _me()
+        return [
+            {
+                **{k: v for k, v in self.agents[i].items() if k not in ("grants", "owner")},
+                "my_level": self._level(i, me),
+            }
+            for i in agent_ids
+            if i in self.agents and self._level(i, me) != "NONE"
+        ]
 
-    async def agent_grants(self, agent_id: str) -> dict[str, Any]:
+    async def agents_by_id(self, agent_ids: Sequence[str]) -> list[dict[str, Any]]:
         _need_tenant()
-        a = self.agents[agent_id]
-        return {"data": [dict(g) for g in a["grants"]], "my_level": self._level(agent_id, _me())}
+        self.calls.append(("agents_by_id", list(agent_ids)))
+        return self._visible(agent_ids)
 
-    async def grant_use(self, agent_id: str, uids: list[UUID]) -> None:
+    async def share_use(self, agent_ids: Sequence[str], uids: Sequence[UUID]) -> None:
         _need_tenant()
-        if self._level(agent_id, _me()) != "OWNER":
-            raise Forbidden("ATLAS_FORBIDDEN", "只有 Owner 能共享")
-        for u in uids:
-            self.agents[agent_id]["grants"].append(
-                {"id": uuid.uuid4().hex, "subject": {"type": "USER", "id": str(u)}, "level": "READ"}
-            )
-        self.calls.append(("grant_use", (agent_id, [str(u) for u in uids])))
+        self.calls.append(("share_use", (list(agent_ids), [str(u) for u in uids])))
+        for i in agent_ids:
+            todo = [str(u) for u in uids if str(u) not in self.users_with_use(i)]
+            if todo and self._level(i, _me()) != "OWNER":
+                raise Forbidden("ATLAS_FORBIDDEN", "只有 Owner 能共享")
+            self.agents[i]["grants"] += [
+                {"id": uuid.uuid4().hex, "subject": {"type": "USER", "id": u}, "level": "READ"}
+                for u in todo
+            ]
 
     # ── 应用工作空间
     async def open_workspace(self, space_uuid: UUID, title: str) -> dict[str, Any]:
@@ -315,11 +325,12 @@ class FakeAtlas:
         self.calls.append(("open_workspace", str(space_uuid)))
         return {"space_uuid": str(space_uuid)}
 
-    async def release_workspace(self, space_uuid: UUID) -> None:
+    async def release_workspaces(self, space_uuids: Sequence[UUID]) -> None:
         _need_tenant()
-        if str(space_uuid) in self.workspaces:
-            self.workspaces[str(space_uuid)]["released"] = True
-        self.calls.append(("release_workspace", str(space_uuid)))
+        for space_uuid in space_uuids:
+            if str(space_uuid) in self.workspaces:
+                self.workspaces[str(space_uuid)]["released"] = True
+        self.calls.append(("release_workspaces", ",".join(str(u) for u in space_uuids)))
 
     async def list_files(self, space_uuid: UUID, dir: str) -> dict[str, Any]:
         _need_tenant()

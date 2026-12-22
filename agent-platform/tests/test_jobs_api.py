@@ -1,6 +1,6 @@
 """定时任务的只读管理接口接进 Atlas（c4-model/infra-platform/code-jobs.html · JobRoutes）。
 
-在运营接口里（/ops/v1/jobs），只给运营中心；返回本实例的实例任务，实例标识与 run 租约的 owner
+在运营接口里（/ops/v1/jobs），只给运营中心；返回每个实例上的任务，实例标识与 run 租约的 owner
 一致。
 库本身的行为（间隔、不重叠、指标）见 infra-platform/libs/jobs/tests。
 """

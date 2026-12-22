@@ -116,10 +116,6 @@ spec:
           readinessProbe:
             httpGet: {path: /readyz, port: 8000}
             periodSeconds: 3
-          lifecycle:
-            # 给 Endpoints 摘除一点传播时间，再发 SIGTERM
-            preStop:
-              exec: {command: ["sleep", "5"]}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
 ---

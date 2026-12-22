@@ -74,6 +74,7 @@ export type MemoryEntryDetail = S["EntryDetailOut"];
 export type MemoryEntryList = S["EntryListOut"];
 export type MemoryWrite = S["WriteOut"];
 export type MemoryRevision = S["atlas_agent__schemas__memory__RevisionOut"];
+export type MemoryRevisionList = S["RevisionListOut"];
 export type MemorySettings = S["MemorySettingsOut"];
 export type MemoryBackfill = S["BackfillOut"];
 export type WorkspaceFile = S["WorkspaceFile"];

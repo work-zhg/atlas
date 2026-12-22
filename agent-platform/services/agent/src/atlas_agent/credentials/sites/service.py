@@ -2,7 +2,9 @@
 
     pickable()                 可选网站：常见站点 + coderepo 实例（连不上的标出来）
                                + 本租户用过的其他地址
-    resolve(refs)              SiteRef → Site：按来源分发（coderepo 实例问一次 RepoInstanceSource）
+    resolve(refs)              SiteRef → Site：按来源分发（coderepo 实例整批只问一次）；
+                               有一个找不到就报错（保存凭据用）
+    describe(refs)             同上，找不到的只显示编号、不报错（列表用）
     ensure_trusted(sites)      SSH 网站第一次在这个租户里用到时连过去取主机公钥、记住；
                                内置站点用内置的
     known_hosts(endpoints)     下发用：每台主机认哪几行；身份变了的不给（这一轮跳过它的 SSH）
@@ -17,15 +19,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from atlas_tenancy import TenantSweep
+from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...db.models import CredentialHostTrust
@@ -102,13 +104,28 @@ class HostTrustRepository:
         stmt = select(CredentialHostTrust).order_by(CredentialHostTrust.host)
         return list((await self._session.scalars(stmt)).all())
 
-    async def add_if_absent(self, row: CredentialHostTrust) -> None:
-        """同一租户另一个人刚记了同一台主机（撞唯一约束）就用他记的。"""
-        try:
-            async with self._session.begin_nested():
-                self._session.add(row)
-        except IntegrityError:
-            logger.info("%s:%s 的主机公钥刚被别人记下", row.host, row.port)
+    async def add_absent(self, rows: Sequence[CredentialHostTrust]) -> None:
+        """一条语句记下；同一租户另一个人刚记了同一台主机（撞唯一约束）就用他记的。"""
+        if not rows:
+            return
+        tenant = TenantScope.require()  # core insert 不会自动带租户
+        values = [
+            {
+                "tenant_uuid": tenant,
+                "host": r.host,
+                "port": r.port,
+                "keys": r.keys,
+                "fingerprints": r.fingerprints,
+                "state": r.state,
+                "checked_at": r.checked_at,
+            }
+            for r in rows
+        ]
+        await self._session.execute(
+            insert(CredentialHostTrust)
+            .values(values)
+            .on_conflict_do_nothing(constraint="uk_credential_host_trust")
+        )
 
     async def flush(self) -> None:
         await self._session.flush()
@@ -164,30 +181,46 @@ class SiteCatalog:
         return sites, error
 
     async def resolve(self, refs: Iterable[SiteRef]) -> tuple[Site, ...]:
-        """每种来源一个解析器；加一种来源 = SiteSource 加一个值 + 这里登记一个解析器。"""
-        resolvers = {
-            SiteSource.BUILTIN: self._builtin,
-            SiteSource.CODEREPO: self._instance,
-            SiteSource.CUSTOM: self._custom,
-        }
-        return tuple([await resolvers[ref.source](ref) for ref in dict.fromkeys(refs)])
+        wanted = list(dict.fromkeys(refs))
+        instances = await self._instances_for(wanted)
+        return tuple(self._site(ref, instances) for ref in wanted)
 
-    @staticmethod
-    async def _builtin(ref: SiteRef) -> Site:
-        site = BUILTIN_SITES.get(ref.ref)
-        if site is None:
-            raise SiteNotFound("没有这个常见站点", site=ref.ref)
-        return site
+    async def describe(self, refs: Iterable[SiteRef]) -> dict[SiteRef, Site]:
+        """给页面看的：coderepo 连不上、实例断开了，那几个网站就只显示编号。"""
+        wanted = list(dict.fromkeys(refs))
+        try:
+            instances = await self._instances_for(wanted)
+        except AppError as exc:
+            logger.info("显示凭据的网站时 coderepo 不可用：%s", exc.message)
+            instances = {}
+        out: dict[SiteRef, Site] = {}
+        for ref in wanted:
+            try:
+                out[ref] = self._site(ref, instances)
+            except AppError:
+                out[ref] = Site.unknown(ref)
+        return out
 
-    async def _instance(self, ref: SiteRef) -> Site:
-        inst = next((i for i in await self.instances() if i.instance_id == ref.ref), None)
-        if inst is None:
-            raise SiteNotFound("代码仓库里没有这个实例", instance_id=ref.ref)
-        return Site.of_instance(inst)
+    async def _instances_for(self, refs: Iterable[SiteRef]) -> dict[str, RepoInstance]:
+        """这批网站里有 coderepo 实例才问，整批只问一次。"""
+        if all(ref.source is not SiteSource.CODEREPO for ref in refs):
+            return {}
+        return {i.instance_id: i for i in await self.instances()}
 
-    @staticmethod
-    async def _custom(ref: SiteRef) -> Site:
-        return Site.custom(SshEndpoint.of_text(ref.ref))
+    @classmethod
+    def _site(cls, ref: SiteRef, instances: Mapping[str, RepoInstance]) -> Site:
+        """每种来源一个分支，只在内存里查；加一种来源 = SiteSource 加一个值 + 这里加一个分支。"""
+        match ref.source:
+            case SiteSource.BUILTIN:
+                if (site := BUILTIN_SITES.get(ref.ref)) is None:
+                    raise SiteNotFound("没有这个常见站点", site=ref.ref)
+                return site
+            case SiteSource.CODEREPO:
+                if (inst := instances.get(ref.ref)) is None:
+                    raise SiteNotFound("代码仓库里没有这个实例", instance_id=ref.ref)
+                return Site.of_instance(inst)
+            case SiteSource.CUSTOM:
+                return Site.custom(SshEndpoint.of_text(ref.ref))
 
     # ------------------------------------------------------------------ 主机信任
 
@@ -196,16 +229,20 @@ class SiteCatalog:
 
         内置站点（以及 coderepo 里指向 github.com 这类内置主机的）用内置的，不连。
         """
+        # 同一台主机既是自定义网站又是 coderepo 实例时按实例算（可以在内网）
+        hosts: dict[SshEndpoint, bool] = {}
         for site in sites:
-            endpoint = site.ssh
-            if endpoint is None or builtin_host_keys(endpoint) is not None:
+            if site.ssh is not None and builtin_host_keys(site.ssh) is None:
+                internal = site.source is SiteSource.CODEREPO
+                hosts[site.ssh] = hosts.get(site.ssh, False) or internal
+        known = await self._repo.of(hosts)
+        found: list[CredentialHostTrust] = []
+        # 逐个：每台都是另一台主机，只能逐台连；一条凭据的网站数有上限（schemas/credential.py）
+        for endpoint, allow_private in hosts.items():
+            if endpoint in known:
                 continue
-            if await self._repo.get(endpoint) is not None:
-                continue
-            keys = await self._scanner.scan(
-                endpoint, allow_private=site.source is SiteSource.CODEREPO
-            )
-            await self._repo.add_if_absent(
+            keys = await self._scanner.scan(endpoint, allow_private=allow_private)
+            found.append(
                 CredentialHostTrust(
                     host=endpoint.host,
                     port=endpoint.port,
@@ -215,6 +252,7 @@ class SiteCatalog:
                     checked_at=datetime.now(UTC),
                 )
             )
+        await self._repo.add_absent(found)
 
     async def known_hosts(self, endpoints: Iterable[SshEndpoint]) -> dict[SshEndpoint, HostKeys]:
         """每台主机认哪几行 known_hosts。身份变了、从没记过的不在结果里：这一轮跳过它的 SSH。"""

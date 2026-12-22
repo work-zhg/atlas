@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -59,20 +60,49 @@ class ServiceRepository:
         )
 
     async def get(self, name: str) -> AnyService:
-        row = await self.find(name)
-        if row is None:
-            raise NotFound(f"MCP 服务 {name} 不存在", service=name)
-        return row
+        return (await self.get_many([name]))[name]
+
+    async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
+        """{服务名: 服务}：先在本租户找，剩下的找平台服务；有一个不存在就 NotFound。"""
+        out: dict[str, AnyService] = {
+            r.name: r
+            for r in await self.session.scalars(
+                select(self.service_model).where(self.service_model.name.in_(names))
+            )
+        }
+        rest = [n for n in names if n not in out]
+        if rest and not self.platform:
+            found = await self.session.scalars(
+                select(McpPlatformService).where(McpPlatformService.name.in_(rest))
+            )
+            out |= {r.name: r for r in found}
+        for name in names:
+            if name not in out:
+                raise NotFound(f"MCP 服务 {name} 不存在", service=name)
+        return out
 
     def _tool_model(self, svc: AnyService) -> Any:
         return McpPlatformTool if svc.platform else McpTool
 
     async def tools(self, svc: AnyService, *, include_removed: bool = False) -> list[AnyTool]:
-        model = self._tool_model(svc)
-        stmt = select(model).where(model.service_uuid == svc.uuid).order_by(model.name)
-        if not include_removed:
-            stmt = stmt.where(model.removed_at.is_(None))
-        return list(await self.session.scalars(stmt))
+        return (await self.tools_of([svc], include_removed=include_removed))[svc.uuid]
+
+    async def tools_of(
+        self, services: Collection[AnyService], *, include_removed: bool = False
+    ) -> dict[UUID, list[AnyTool]]:
+        """{服务 uuid: 工具（按名字排）}。租户的服务、平台服务各一条查询。"""
+        out: dict[UUID, list[AnyTool]] = {s.uuid: [] for s in services}
+        by_model: dict[Any, list[UUID]] = {}
+        for s in services:
+            by_model.setdefault(self._tool_model(s), []).append(s.uuid)
+        # 逐个：最多两张表（租户的、平台的）
+        for model, ids in by_model.items():
+            stmt = select(model).where(model.service_uuid.in_(ids)).order_by(model.name)
+            if not include_removed:
+                stmt = stmt.where(model.removed_at.is_(None))
+            for row in await self.session.scalars(stmt):
+                out[row.service_uuid].append(row)
+        return out
 
     async def tool(self, svc: AnyService, name: str) -> AnyTool:
         model = self._tool_model(svc)
@@ -89,6 +119,15 @@ class ServiceRepository:
         """锁住服务行并重新读一遍（别的实例可能刚刷新过）。先 flush：重读会覆盖没写下去的改动。"""
         await self.session.flush()
         await self.session.refresh(svc, with_for_update=True)
+
+    async def lock_many(self, services: Collection[AnyService]) -> None:
+        """按固定顺序锁住这些服务行，到事务结束。"""
+        await self.session.execute(
+            select(self.service_model.id)
+            .where(self.service_model.uuid.in_([s.uuid for s in services]))
+            .order_by(self.service_model.id)
+            .with_for_update()
+        )
 
     async def claim_due(
         self, *, due: datetime, lease: datetime, now: datetime

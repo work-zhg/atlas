@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access.permission import DatasetAccess
 from ..db.models import METADATA_TYPES, Document, MetadataField
 from ..errors import Conflict, Invalid, NotFound
-from ..index.loader import sync_doc_payload
+from ..index.loader import sync_doc_payloads
 from ..retrieval.filters import BUILTIN_FIELDS, FieldDef, normalize_value
 from ..runtime import Runtime
 from .events import MetadataFieldDefined
@@ -164,5 +164,5 @@ class MetadataService:
         if "is_current" in body:
             doc.is_current = bool(body["is_current"])
         await self._s.flush()
-        await sync_doc_payload(self._s, self._rt, access.ds, doc)
+        await sync_doc_payloads(self._s, self._rt, access.ds, [doc])
         return doc

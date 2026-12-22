@@ -33,14 +33,14 @@
   "description": "目标模型（infra-platform/libs/opsapi），每个元素下方的「现状」是现在承担它的代码。各业务系统接入运营中心的中间件：定好接口地址和要实现的类 TenantLifecycle（创建、删除），以及新租户初始化项的写法和执行，只认运营中心。业务系统不存租户状态。契约见 ../opscenter/code-gateway.html，整体设计见 ../opscenter/design-tenant-isolation.html；新租户初始化的整体设计见 ../opscenter/design-tenant-setup.html",
   "component": "运营接口",
   "package": "atlas_opsapi（目标模型）",
-  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额、技能装默认技能），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。新租户初始化也在这里：宿主把「新企业在我这里要准备的东西」写成几个初始化项（SetupItem：叫什么、做什么、默认开不开），挂在 TenantLifecycle 上。创建时本库的 SetupRunner 按运营中心带来的开关逐项执行，每项的结果是做了、跳过（前提不满足，附原因）或做过；做了的记进初始化记录，重做、补做时据此不再做。初始化项清单由本库对运营中心开放，运营中心汇总给运营人员看、勾选。\n\n本库唯一的表是初始化记录 app_tenant_setup（迁移链：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表；0003 建 app_tenant_setup）。它是租户数据，关闭租户时随宿主的表一起删。",
+  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额、技能装默认技能），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。新租户初始化也在这里：宿主把「新企业在我这里要准备的东西」写成几个初始化项（SetupItem：叫什么、做什么、默认开不开），挂在 TenantLifecycle 上。创建时本库的 SetupRunner 按运营中心带来的开关逐项执行，每项的结果是做了、跳过（前提不满足，附原因）或做过；做了的记进初始化记录，重做、补做时据此不再做。初始化项清单由本库对运营中心开放，运营中心汇总给运营人员看、勾选。\n\n本库有两张表：初始化记录 app_tenant_setup，它是租户数据，关闭租户时随宿主的表一起删；任务状态板 app_job_report，一个实例一行，是运行状态、不属于任何租户。迁移链：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表；0003 建 app_tenant_setup；0004 建 app_job_report。",
   "elements": [
     {
       "id": "routes",
       "kind": "class",
       "name": "OpsRoutes",
       "stereotype": "对外接口",
-      "responsibility": "运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）：租户的创建、删除，调宿主的 TenantLifecycle，创建在这个租户的上下文里执行，返回每个初始化项的结果；列出本系统的初始化项；系统参数、系统任务（直接挂应用配置库、定时任务库的管理接口，换上 OpsGuard）。宿主自己的运营接口（Atlas 的份额、沙箱模板，知识库的存储份额）用 dependency() 挂进来，同样先过 OpsGuard。",
+      "responsibility": "运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）：租户的创建、删除，调宿主的 TenantLifecycle，创建在这个租户的上下文里执行，返回每个初始化项的结果；列出本系统的初始化项；系统参数、系统任务（直接挂应用配置库、定时任务库的管理接口，换上 OpsGuard）。宿主自己的运营接口（Atlas 的份额、沙箱模板，知识库的存储份额）用 dependency() 挂进来，同样先过 OpsGuard。挂任务接口时顺手给调度器接上状态板，所以每个系统的任务页都能看到全部副本，宿主不用写什么。",
       "attributes": [],
       "methods": [
         [
@@ -361,7 +361,7 @@
       "methods": [
         [
           "+",
-          "done(item) -> SetupRecord | None"
+          "records(tenant_uuid) -> [SetupRecord]"
         ],
         [
           "+",
@@ -373,6 +373,34 @@
         5.8
       ],
       "source": "（新增）setup.py SetupLedger · 表 app_tenant_setup"
+    },
+    {
+      "id": "board",
+      "kind": "class",
+      "name": "DatabaseJobBoard",
+      "visibility": "+",
+      "stereotype": "仓储",
+      "source": "job_board.py",
+      "responsibility": "实现定时任务库的 JobBoard（code-jobs.html）。状态存在宿主的库里：每个实例一行，上报时盖掉自己那一行，时刻取数据库的钟（各副本的钟有偏差）。上报时顺手删掉早就不报的行。",
+      "attributes": [],
+      "methods": [
+        [
+          "+",
+          "report(instance, jobs)"
+        ],
+        [
+          "+",
+          "withdraw(instance)"
+        ],
+        [
+          "+",
+          "reports() -> list[InstanceReport]"
+        ]
+      ],
+      "at": [
+        -0.5,
+        5.6
+      ]
     }
   ],
   "relationships": [
@@ -459,6 +487,12 @@
       "type": "uses",
       "description": "run",
       "labelAt": 0.6
+    },
+    {
+      "from": "hooks",
+      "to": "board",
+      "type": "uses",
+      "description": "job_board()"
     }
   ],
   "capabilities": [
@@ -539,6 +573,10 @@
     {
       "decision": "只记做了的，跳过的不记",
       "reason": "做过的不再做，所以企业删掉了通用助手，补做也不会再建；跳过的不记，等前提满足后补做还能再试。"
+    },
+    {
+      "decision": "任务状态板放在宿主自己的库里，不放 Redis",
+      "reason": "任务页看的是「哪个副本不对劲」，正是 Redis 可能也有问题的时候；一个实例一行、10 秒写一次，数据库完全承受得住，也不用每个系统都接 Redis。"
     }
   ],
   "tables": [
@@ -600,9 +638,36 @@
           "unique": true
         }
       ]
+    },
+    {
+      "name": "app_job_report",
+      "description": "任务状态板：一个实例一行，是运行状态，不属于租户。",
+      "at": [
+        1.6,
+        0
+      ],
+      "columns": [
+        {
+          "name": "instance",
+          "type": "String(200)",
+          "key": "PK",
+          "description": "实例名：主机名:进程号，Atlas 用它的 instance_id"
+        },
+        {
+          "name": "jobs",
+          "type": "JSON",
+          "description": "这个实例全部实例任务的指标"
+        },
+        {
+          "name": "reported_at",
+          "type": "DateTime",
+          "description": "上次上报，取数据库的钟；60 秒没报就不再显示"
+        }
+      ],
+      "indexes": []
     }
   ],
-  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键；不建外键约束。类型写 SQLAlchemy 类型；表还有 tenant_uuid（按租户自动过滤）、created_at、updated_at（UTC），下面不重复列出。表由本库的迁移链建在宿主的库里。"
+  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键；不建外键约束。类型写 SQLAlchemy 类型；表还有 tenant_uuid（按租户自动过滤）、created_at、updated_at（UTC），下面不重复列出。表由本库的迁移链建在宿主的库里。app_job_report 例外：实例名就是主键，没有租户列。"
 }
 </script>
 

@@ -3,10 +3,12 @@
 ★ 内网免令牌（内网身份传递 §3、§11）：应用身份 = 请求头 X-Caller-App: atlas；租户与「谁在用」
   原样透传本次调用的 X-Tenant-Id / X-Uid（outbound.py）。用户中心按它们建立租户上下文。
 ★ 测试里用内存实现替换，业务代码只依赖这里的方法签名。
+★ 数据权限、整类授权一律走批量接口（…/batch）：批量的是唯一实现，单条的是它的特例。
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -17,6 +19,15 @@ from ..errors import AppError
 from ..outbound import outbound_headers
 
 __all__ = ["UCClient", "UCError"]
+
+#: 用户中心批量接口一次最多收多少个 id
+BATCH_MAX = 500
+
+
+def _batches(items: Collection[str]) -> Iterator[list[str]]:
+    rows = list(dict.fromkeys(items))
+    for i in range(0, len(rows), BATCH_MAX):
+        yield rows[i : i + BATCH_MAX]
 
 
 class UCError(AppError):
@@ -66,13 +77,14 @@ class UCClient:
         """授权快照：{can_access, roles, permissions, menus}（不在应用可访问范围时全空）。"""
         return await self._call("GET", f"/open/v1/users/{user_id}/authz")
 
-    async def data_type_level(self, user_id: UUID, data_code: str) -> dict[str, Any]:
-        """数据编码级授权：{permission, sources} —— 用户对该编码下全部数据的级别。"""
-        return await self._call(
-            "GET",
-            "/open/v1/data-permissions/type",
-            params={"data_code": data_code, "user_id": str(user_id)},
+    async def data_type_levels(self, user_id: UUID, data_codes: Sequence[str]) -> dict[str, str]:
+        """数据编码级授权 → {编码: 用户对该编码下全部数据的级别}；没登记的编码是 NONE。"""
+        r = await self._call(
+            "POST",
+            "/open/v1/data-permissions/type/batch",
+            json={"data_codes": list(data_codes), "user_id": str(user_id)},
         )
+        return dict(r["levels"])
 
     async def user(self, user_id: UUID) -> dict[str, Any]:
         return await self._call("GET", f"/open/v1/users/{user_id}")
@@ -124,38 +136,37 @@ class UCClient:
 
     # ───────────────────────────── 数据权限（AtlasAgent 等，权限设计 §7.2）
 
+    async def data_checks(
+        self, data_code: str, data_ids: Collection[str], user_id: UUID
+    ) -> dict[str, str]:
+        """→ {数据 id: 用户的有效级别}（含编码级授权）：NONE | READ | WRITE | OWNER"""
+        out: dict[str, str] = {}
+        for ids in _batches(data_ids):
+            r = await self._call(
+                "POST",
+                "/open/v1/data-permissions/check/batch",
+                json={"data_code": data_code, "data_ids": ids, "user_id": str(user_id)},
+            )
+            out.update(r["levels"])
+        return out
+
     async def data_check(self, data_code: str, data_id: str, user_id: UUID) -> str:
-        """用户对某条数据的有效级别（含编码级授权）→ NONE | READ | WRITE | OWNER"""
-        r = await self._call(
-            "GET",
-            "/open/v1/data-permissions/check",
-            params={"data_code": data_code, "data_id": data_id, "user_id": str(user_id)},
-        )
-        return str(r["permission"])
+        return (await self.data_checks(data_code, [data_id], user_id))[data_id]
 
     async def data_accessible(
         self, data_code: str, user_id: UUID, *, min_level: str = "READ"
     ) -> tuple[dict[str, str], str]:
-        """→ ({data_id: 级别}, 编码级授权给的级别)。翻页取全。"""
-        out: dict[str, str] = {}
-        page, type_level = 1, "NONE"
-        while True:
-            r = await self._call(
-                "GET",
-                "/open/v1/data-permissions/accessible",
-                params={
-                    "data_code": data_code,
-                    "user_id": str(user_id),
-                    "min": min_level,
-                    "page": page,
-                    "size": 500,
-                },
-            )
-            type_level = str(r.get("type_permission") or "NONE")
-            out.update({i["data_id"]: i["permission"] for i in r["items"]})
-            if len(out) >= int(r.get("total") or 0) or not r["items"]:
-                return out, type_level
-            page += 1
+        """→ ({data_id: 单条授权的级别}, 编码级授权给的级别)。一次取全。"""
+        r = await self._call(
+            "POST",
+            "/open/v1/data-permissions/accessible/batch",
+            json={"data_codes": [data_code], "user_ids": [str(user_id)], "min": min_level},
+        )
+        mine = r["users"].get(str(user_id))
+        if mine is None:  # 用户中心里没有这个人
+            return {}, "NONE"
+        granted = mine[data_code]
+        return dict(granted["items"]), str(granted["type_permission"])
 
     async def data_grant(
         self,
@@ -177,20 +188,43 @@ class UCClient:
             body["operator_id"] = str(operator_id)
         return await self._call("POST", "/open/v1/data-permissions/batch", json=body)
 
-    async def data_acl(self, data_code: str, data_id: str) -> list[dict[str, Any]]:
-        """这条数据的授权明细；还没登记 → []"""
-        try:
-            return list(
-                await self._call(
-                    "GET",
-                    "/open/v1/data-permissions/acl",
-                    params={"data_code": data_code, "data_id": data_id},
-                )
+    async def data_grant_many(
+        self,
+        data_code: str,
+        grants: Mapping[str, list[dict[str, Any]]],
+        *,
+        names: Mapping[str, str] | None = None,
+        operator_id: UUID | None = None,
+    ) -> None:
+        """给多条数据写授权：{data_id: 授权}，规则同 data_grant。一次请求一个事务。"""
+        for ids in _batches(grants):
+            body: dict[str, Any] = {
+                "data_code": data_code,
+                "objects": [
+                    {"data_id": i, "data_name": (names or {}).get(i), "grants": grants[i]}
+                    for i in ids
+                ],
+            }
+            if operator_id is not None:
+                body["operator_id"] = str(operator_id)
+            await self._call("POST", "/open/v1/data-permissions/objects/batch", json=body)
+
+    async def data_acls(
+        self, data_code: str, data_ids: Collection[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """→ {数据 id: 授权明细}；还没登记的是 []"""
+        out: dict[str, list[dict[str, Any]]] = {}
+        for ids in _batches(data_ids):
+            r = await self._call(
+                "POST",
+                "/open/v1/data-permissions/acl/batch",
+                json={"data_code": data_code, "data_ids": ids},
             )
-        except UCError as exc:
-            if exc.status_code == 404:
-                return []
-            raise
+            out.update(r["items"])
+        return out
+
+    async def data_acl(self, data_code: str, data_id: str) -> list[dict[str, Any]]:
+        return (await self.data_acls(data_code, [data_id]))[data_id]
 
     async def data_acl_update(
         self, acl_id: str, operator_id: UUID, *, level: str | None, include_sub: bool | None

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from atlas_appconfig import LiveParams
+from atlas_lifecycle import Drain
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +31,8 @@ def create_app(
 ) -> FastAPI:
     """storage、uc 可注入 —— 测试用 moto 桶、接替身的用户中心网关；不注入则按设置构造。"""
     settings = get_settings()
+    # 就绪探针、停机摘流
+    drain = Drain()
     owned = uc is None
     gateway = uc or UserCenterGateway(
         settings.uc_base_url, app_code=settings.uc_app_code, snapshot_ttl_s=settings.authz_ttl_s
@@ -44,7 +47,8 @@ def create_app(
         live = LiveParams(settings, config)
         await live.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
             if owned:
@@ -79,9 +83,7 @@ def create_app(
             content={"detail": str(exc), "layer": exc.layer, "hits": exc.hits},
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     app.include_router(internal.router)
     app.include_router(admin.router)

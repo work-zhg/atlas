@@ -63,7 +63,7 @@ spec:
           volumeMounts:
             - {name: root-keys, mountPath: /var/run/kms, readOnly: true}
           readinessProbe:
-            httpGet: {path: /health, port: 8110}
+            httpGet: {path: /readyz, port: 8110}
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 128Mi}

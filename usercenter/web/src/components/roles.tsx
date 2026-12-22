@@ -4,8 +4,9 @@
  * 角色（「权限 › 角色」）：角色属于应用，只能包含该应用的操作与菜单。
  * 原来在「应用 › 应用详情 › 角色」页签里，挪到权限下集中管理（应用详情的「操作」页签有入口跳过来）。
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag } from "antd";
+import { DataTable, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppIcon, PersonCell, StatusTag } from "@/components/common";
@@ -13,7 +14,7 @@ import { GrantToModal, useGrantMutations } from "@/components/grantActions";
 import { Icon } from "@/components/Icon";
 import { api, errorText } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import type { AppInfo, GrantRow, MenuItem, Operation, Role } from "@/lib/types";
+import type { AppInfo, GrantRow, MenuItem, Operation, Page, Role } from "@/lib/types";
 
 export function menuRows(items: MenuItem[], parent: string | null = null, depth = 0): (MenuItem & { depth: number })[] {
   return items
@@ -82,6 +83,12 @@ export function RoleForm({
   );
 }
 
+interface Holder {
+  user: { id: string; name: string; account: string; status: string };
+  dept: string;
+  sources: string[];
+}
+
 /** 一个角色的详情：操作权限 / 菜单权限 / 授权 / 拥有者 */
 export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; roleId: string; onEdit: (mode: "edit" | "copy") => void; onDeleted: () => void }) {
   const can = useCan();
@@ -91,7 +98,12 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   const ops = useQuery({ queryKey: ["app", app.id, "ops"], queryFn: () => api.get<Operation[]>(`/apps/${app.id}/operations`) });
   const menus = useQuery({ queryKey: ["app", app.id, "menus"], queryFn: () => api.get<MenuItem[]>(`/apps/${app.id}/menus`) });
   const grants = useQuery({ queryKey: ["role", roleId, "grants"], queryFn: () => api.get<{ grants: GrantRow[]; positions: { id: string; name: string; grants: GrantRow[] }[] }>(`/roles/${roleId}/grants`) });
-  const holders = useQuery({ queryKey: ["role", roleId, "holders"], queryFn: () => api.get<{ user: { id: string; name: string; account: string; status: string }; dept: string; sources: string[] }[]>(`/roles/${roleId}/holders`) });
+  const { page, pagination } = usePaging(roleId);
+  const holders = useQuery({
+    queryKey: ["role", roleId, "holders", page],
+    queryFn: () => api.get<Page<Holder>>(`/roles/${roleId}/holders`, { page, size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
   const grantActs = useGrantMutations();
   const [opIds, setOpIds] = useState<string[]>([]);
   const [menuIds, setMenuIds] = useState<string[]>([]);
@@ -134,7 +146,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   const saveBar = (kind: "operations" | "menus") =>
     editable ? (
       <div className="uc-row" style={{ marginTop: 12 }}>
-        <span className="uc-sub">保存后，拥有该角色的 {holders.data?.length ?? 0} 人在应用下次刷新授权时生效</span>
+        <span className="uc-sub">保存后，拥有该角色的 {holders.data?.total ?? 0} 人在应用下次刷新授权时生效</span>
         <div className="uc-grow" />
         <Button type="primary" onClick={() => save.mutate(kind)} loading={save.isPending}>
           保存
@@ -165,21 +177,13 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
             {r.description && <span>· {r.description}</span>}
           </div>
         </div>
-        {can("role:manage") && (
-          <Button size="small" icon={<Icon name="copy" size={14} />} onClick={() => onEdit("copy")}>
-            复制
-          </Button>
-        )}
-        {editable && (
-          <Button size="small" icon={<Icon name="pencil" size={14} />} onClick={() => onEdit("edit")}>
-            编辑
-          </Button>
-        )}
-        {editable && (
-          <Dropdown trigger={["click"]} menu={{ items: [{ key: "del", danger: true, icon: <Icon name="trash" size={14} />, label: "删除角色", onClick: () => void remove() }] }}>
-            <Button type="text" size="small" aria-label="更多" icon={<Icon name="more" />} />
-          </Dropdown>
-        )}
+        <RowActions
+          items={[
+            editable && { key: "edit", label: "编辑", primary: true, onClick: () => onEdit("edit") },
+            can("role:manage") && { key: "copy", label: "复制", primary: true, onClick: () => onEdit("copy") },
+            editable && { key: "del", label: "删除", danger: true, onClick: () => void remove() },
+          ]}
+        />
       </div>
       <Tabs
         style={{ marginTop: 8 }}
@@ -264,17 +268,16 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                     )
                   }
                 >
-                  <Table<GrantRow>
-                    size="small"
+                  <DataTable<GrantRow>
+                    inset
                     rowKey="id"
-                    pagination={false}
                     dataSource={grants.data?.grants ?? []}
-                    locale={{ emptyText: "还没有直接授予" }}
+                    empty="还没有直接授予"
                     columns={[
                       { title: "对象", render: (_, g) => <span className="uc-row"><Icon name={g.subject.type === "user" ? "user" : "building"} size={14} />{g.subject.name}</span> },
                       { title: "范围", render: (_, g) => (g.subject.type === "user" ? "本人" : g.include_sub ? "本部门及下级部门" : "仅本部门") },
                       { title: "覆盖人数", dataIndex: "covered" },
-                      { title: "", align: "right", render: (_, g) => can("grant:manage") && <Button type="text" size="small" danger onClick={() => grantActs.revoke(g)}>撤销</Button> },
+                      { title: "", align: "right", width: 56, render: (_, g) => can("grant:manage") && <RowActions items={[{ key: "revoke", label: "撤销", danger: true, onClick: () => grantActs.revoke(g) }]} /> },
                     ]}
                   />
                 </Card>
@@ -295,13 +298,17 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
           },
           {
             key: "holders",
-            label: `拥有者 ${holders.data?.length ?? 0}`,
+            label: `拥有者 ${holders.data?.total ?? 0}`,
             children: (
-              <Table
-                size="small"
+              <DataTable
+                inset
                 rowKey={(h) => h.user.id}
-                pagination={false}
-                dataSource={holders.data ?? []}
+                loading={holders.isLoading}
+                error={holders.error}
+                onRetry={() => void holders.refetch()}
+                dataSource={holders.data?.items ?? []}
+                empty="还没有人拥有这个角色"
+                pagination={pagination(holders.data?.total)}
                 columns={[
                   { title: "拥有者", render: (_, h) => <PersonCell name={h.user.name} account={h.user.account} extra={h.user.status === "disabled" && <StatusTag status="disabled" />} /> },
                   { title: "部门", dataIndex: "dept" },

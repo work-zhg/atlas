@@ -37,6 +37,7 @@ class KeyRotationJob(Job):
         async with self.kms.sessions() as s:
             due = await self.kms.lifecycle(s).due_for_rotation(now)
         done = 0
+        # 逐个：每把密钥各自生成新材料、各自一个事务，一把失败不影响别的
         for key_uuid in due:
             try:
                 async with self.kms.sessions() as s:
@@ -76,6 +77,7 @@ class VersionDestroyJob(Job):
         async with self.kms.sessions() as s:
             due = await self.kms.lifecycle(s).due_for_destroy(now)
         done = 0
+        # 逐个：每个版本各自一个事务，销毁和它的审计一起提交
         for key_uuid, version in due:
             try:
                 async with self.kms.sessions() as s:

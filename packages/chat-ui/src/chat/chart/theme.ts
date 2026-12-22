@@ -2,9 +2,9 @@
  * ChartTheme：所有图一个样（c4-model/agent/chart/code-chart-card.html）。
  *
  * 快照里没有宽高、主题、动画：由这里统一定，以后改主题不用动历史数据。配色跟 Atlas 浅色主题
- * （theme/antd.ts 的 palette）走，主色打头。
+ * （@atlas/ui 的 palette）走，主色打头。
  */
-import { palette } from "../../theme/antd";
+import { palette } from "@atlas/ui/src/theme/antd";
 
 /** 分类配色：主色打头，相邻两色色相拉开，10 种以内不重复 */
 const CATEGORY = [

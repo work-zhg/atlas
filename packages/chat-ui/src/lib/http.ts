@@ -55,7 +55,7 @@ export class ApiError extends Error {
 
 export function apiUrl(
   path: string,
-  query: Record<string, string | number | undefined | null> | undefined,
+  query: Query | undefined,
   base: string,
 ): string {
   // ★ 不能写 new URL(path, base)：path 以 / 开头时会丢掉 base 的路径部分，
@@ -65,7 +65,8 @@ export function apiUrl(
   const origin = globalThis.location?.origin ?? "http://localhost";
   const url = new URL(joined, origin);
   for (const [k, v] of Object.entries(query ?? {})) {
-    if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+    if (Array.isArray(v)) v.forEach((x) => url.searchParams.append(k, String(x)));
+    else if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   }
   return url.toString();
 }
@@ -103,7 +104,8 @@ export async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, kind, message, details);
 }
 
-export type Query = Record<string, string | number | undefined | null>;
+/** 数组 = 同名参数写多次 */
+export type Query = Record<string, string | number | readonly string[] | undefined | null>;
 
 export interface RequestOptions {
   method?: string;

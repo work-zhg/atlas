@@ -175,6 +175,15 @@ class ToolOut(BaseModel):
     callable: bool
 
 
+class ToolBriefOut(BaseModel):
+    """授权时选工具用。"""
+
+    name: str
+    description: str
+    effect: str
+    status: str
+
+
 class ServiceDetailOut(ServiceOut):
     tools: list[ToolOut] = []
     removed_tools: list[str] = []
@@ -317,6 +326,11 @@ class KeyOut(BaseModel):
     rotated_at: datetime
     #: 这把 Key 在私有服务上的权限（列表页显示；取不到时为空）
     grants: list[ServiceScopeOut] = []
+
+
+class KeyPageOut(BaseModel):
+    data: list[KeyOut]
+    total: int
 
 
 class KeySecretOut(KeyOut):

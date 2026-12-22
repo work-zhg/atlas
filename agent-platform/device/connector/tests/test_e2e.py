@@ -24,7 +24,7 @@ from atlas_connect.audit import AuditLog
 from atlas_connect.config import CliCommand, LocalPolicy, Paths
 from atlas_connect.credentials import DeviceCredential
 from atlas_connect.files import FileDesk
-from atlas_connect.link import Connector, ReportBuilder
+from atlas_connect.link import Backoff, Connector, ReportBuilder
 from atlas_connect.session import SessionHost
 from atlas_devicegw.app import create_app
 from atlas_devicegw.settings import GatewaySettings
@@ -53,6 +53,8 @@ class Env:
     root: Path
     paths: Paths
     host: SessionHost
+    server: uvicorn.Server
+    connector: Connector
 
     async def register(self, *, project: str, mode: str = "auto", create: bool = True) -> None:
         # 扮演 Agent 服务：调设备网关的内部接口要带服务令牌
@@ -133,7 +135,7 @@ async def running(tmp_path: Path, script: Script | None = None, **policy_kw) -> 
         await asyncio.sleep(0.02)
     assert connector.state == "online"
     try:
-        yield Env(gw, f"ws://127.0.0.1:{port}", root, paths, host)
+        yield Env(gw, f"ws://127.0.0.1:{port}", root, paths, host, server, connector)
     finally:
         await connector.stop()
         run.cancel()
@@ -161,6 +163,21 @@ async def test_a_turn_runs_on_the_computer(tmp_path: Path) -> None:
         assert project.is_dir()  # 默认目录由连接器建
         assert any("开会话" in line for line in AuditLog(env.paths.audit).tail())
         await probe.close()
+
+
+async def test_devices_spread_their_reconnects_when_the_gateway_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """★ 网关一个实例停机，它上面的设备同时断开：各等一个随机时长再连，不一起涌到剩下的实例上。"""
+    waits: list[str] = []
+    monkeypatch.setattr(Backoff, "spread", lambda self: waits.append("spread") or 60.0)
+    monkeypatch.setattr(Backoff, "next_delay", lambda self: waits.append("backoff") or 60.0)
+    async with running(tmp_path) as env:
+        env.server.should_exit = True
+        async with asyncio.timeout(10):
+            while env.connector.state == "online":
+                await asyncio.sleep(0.02)
+        assert waits == ["spread"]
 
 
 async def test_stream_reconnect_attaches_and_resends(tmp_path: Path) -> None:

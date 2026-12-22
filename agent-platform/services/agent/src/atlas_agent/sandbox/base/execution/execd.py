@@ -23,6 +23,7 @@ import json
 import logging
 import secrets as _secrets
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -50,7 +51,7 @@ from .values import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
 __all__ = [
     "TOKEN_HEADER",
@@ -65,6 +66,8 @@ logger = logging.getLogger(__name__)
 
 TOKEN_HEADER = "X-EXECD-ACCESS-TOKEN"
 _TAIL_CURSOR = "EXECD-COMMANDS-TAIL-CURSOR"
+#: 一次请求的查询串最多多长（编码后的字节数）：httpx 超过 64 KB 直接拒绝，经代理时多半是 8 KB
+_URL_BUDGET = 6000
 
 
 class ExecdChannel:
@@ -245,6 +248,7 @@ class ExecdChannel:
         ★ 运行不设上限：宁可晚回收，也不能把正在跑的命令连同沙箱一起删掉。
         """
         alive: set[str] = set()
+        # 逐个：execd 一次只能问一条命令；一个沙箱里同时在跑的就几条
         for cmd_id in await self._ledger.running(sandbox_uuid):
             try:
                 running = (await self._status(sandbox_uuid, cmd_id)).running
@@ -380,8 +384,9 @@ class ExecdFileSession:
         ]
 
     def remove(self, paths: list[str]) -> None:
-        if paths:
-            self._client.delete("/files", params=[("path", p) for p in paths]).raise_for_status()
+        """删一批文件。路径在查询串里：按 URL 长度分批，一个文件夹里有几千个文件也删得掉。"""
+        for batch in _url_batches(paths):
+            self._client.delete("/files", params=[("path", p) for p in batch]).raise_for_status()
 
     def mkdir(self, path: str, *, mode: int = 0) -> None:
         """建目录（连同不存在的上级），已有也算成功。mode 只用在新建的这一级上；0 = 不改。"""
@@ -394,6 +399,20 @@ class ExecdFileSession:
     def rmtree(self, path: str) -> None:
         """删目录连同里面的一切；不存在也算成功。"""
         self._client.delete("/directories", params={"path": path}).raise_for_status()
+
+
+def _url_batches(paths: list[str]) -> Iterator[list[str]]:
+    batch: list[str] = []
+    used = 0
+    for path in paths:
+        size = len(quote(path, safe="")) + len("path=&")
+        if batch and used + size > _URL_BUDGET:
+            yield batch
+            batch, used = [], 0
+        batch.append(path)
+        used += size
+    if batch:
+        yield batch
 
 
 def write_home_secrets(

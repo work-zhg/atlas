@@ -89,8 +89,8 @@
     {
       "id": "coord",
       "kind": "component",
-      "name": "协调层",
-      "technology": "redis-py 异步",
+      "name": "跨副本通知",
+      "technology": "atlas_notices",
       "in": "srv"
     }
   ],
@@ -184,13 +184,13 @@
     {
       "from": "process",
       "to": "coord",
-      "description": "事务提交后广播这条流程的新事件 form.updated",
+      "description": "事务提交后通知全部副本：这条流程有新事件（form.updated）",
       "technology": "Redis 发布"
     },
     {
       "from": "coord",
       "to": "flowapi",
-      "description": "各副本收到，推给订阅这条流程的页面",
+      "description": "各副本收到，从库里取新事件，推给订阅这条流程的页面",
       "technology": "Redis 订阅"
     },
     {

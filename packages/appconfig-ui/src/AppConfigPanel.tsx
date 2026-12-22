@@ -7,7 +7,8 @@
  * 页面标题、导航由宿主自己画；这里只管面板本身。能不能看、能不能改由宿主的 ConfigGuard 决定，
  * 前端的 readOnly 只是体验（没有改的权限时不出现「修改」「回滚」）。
  */
-import { Alert, Button, Flex, Input, Modal, Segmented, Table, type TableColumnType, Tag, Typography, message, theme } from "antd";
+import { CountFilter, DataTable, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
+import { Alert, Button, Modal, type TableColumnType, Tag, Typography, message, theme } from "antd";
 import { type ReactNode, type TdHTMLAttributes, useMemo, useState } from "react";
 
 import { type AppConfigClient, type ConfigOut, SYSTEM, appConfigApi, useConfigs } from "./api";
@@ -68,6 +69,8 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
     }
     return out;
   }, [list, filter, keyword]);
+
+  const changed = list.filter((c) => c.overridden).length;
 
   function openEdit(entry: ConfigOut, type: ValueType | null) {
     if (type === null) return; // 组件不认识的类型（库比组件新）：只能看历史
@@ -145,16 +148,12 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
       onCell: cell(false),
       render: (_, r) =>
         r.kind === "item" && (
-          <Flex gap={0} onClick={(e) => e.stopPropagation()}>
-            {!readOnly && r.type !== null && (
-              <Button type="text" size="small" onClick={() => openEdit(r.entry, r.type)}>
-                修改
-              </Button>
-            )}
-            <Button type="text" size="small" onClick={() => openHistory(r.entry.key)}>
-              历史
-            </Button>
-          </Flex>
+          <RowActions
+            items={[
+              !readOnly && r.type !== null && { key: "edit", label: "修改", primary: true, onClick: () => openEdit(r.entry, r.type) },
+              { key: "history", label: "历史", primary: true, onClick: () => openHistory(r.entry.key) },
+            ]}
+          />
         ),
     },
   ];
@@ -164,45 +163,38 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
       {messageHolder}
       {modalHolder}
 
-      <Flex align="center" gap={12} wrap style={{ marginBottom: 12 }}>
-        <Segmented<Filter>
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: "全部" },
-            { value: "changed", label: "已修改" },
-            { value: "default", label: "默认值" },
-          ]}
-        />
-        <Input
-          allowClear
-          value={keyword}
-          placeholder="搜索配置项或说明"
-          style={{ width: 260 }}
-          onChange={(e) => setKeyword(e.target.value)}
-        />
-        <span style={{ flex: 1 }} />
-        <Button loading={q.isFetching} onClick={() => void q.refetch()}>
-          刷新
-        </Button>
-      </Flex>
+      <div style={{ marginBottom: 12 }}>
+        <ListToolbar
+          extra={
+            <Button loading={q.isFetching} onClick={() => void q.refetch()}>
+              刷新
+            </Button>
+          }
+        >
+          <SearchInput placeholder="搜索配置项或说明" value={keyword} onChange={setKeyword} />
+          <CountFilter
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "全部", count: list.length },
+              { value: "changed", label: "已修改", count: changed },
+              { value: "default", label: "默认值", count: list.length - changed },
+            ]}
+          />
+        </ListToolbar>
+      </div>
 
       {q.error ? (
         <Alert type="error" showIcon message="读取配置失败" description={q.error.message} />
       ) : (
-        <Table<Row>
+        <DataTable<Row>
           rowKey="id"
-          size="middle"
           loading={q.isLoading}
-          pagination={false}
           dataSource={rows}
           columns={columns}
-          locale={{ emptyText: list.length === 0 ? "这个应用还没有声明配置项" : "没有符合条件的配置项" }}
-          onRow={(r) =>
-            r.kind === "item"
-              ? { onClick: () => (r.type ? openEdit(r.entry, r.type) : openHistory(r.entry.key)), style: { cursor: "pointer" } }
-              : {}
-          }
+          empty={list.length === 0 ? "这个应用还没有声明配置项" : "没有符合条件的配置项"}
+          onOpen={(r) => r.kind === "item" && (r.type ? openEdit(r.entry, r.type) : openHistory(r.entry.key))}
+          onRow={(r) => (r.kind === "group" ? { style: { cursor: "default" } } : {})}
         />
       )}
 

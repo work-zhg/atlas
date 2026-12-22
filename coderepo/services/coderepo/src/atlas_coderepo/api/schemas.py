@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
@@ -72,22 +73,30 @@ class SubjectOut(BaseModel):
     active: bool = True
 
 
+async def subjects_out(
+    members: Iterable[Member], directory: MemberDirectory
+) -> dict[str, SubjectOut]:
+    """一批成员，uid → 给前端的样子；数字员工的所有者名字一次取齐。"""
+    rows = list(members)
+    owners = await directory.many(m.owner_uid for m in rows if m.owner_uid)
+    return {
+        m.uid: SubjectOut(
+            uid=m.uid,
+            kind=m.kind.value,
+            name=m.name,
+            account=m.account,
+            email=m.email,
+            dept=m.dept,
+            owner_uid=m.owner_uid,
+            owner_name=owners[m.owner_uid].name if m.owner_uid in owners else None,
+            active=m.active,
+        )
+        for m in rows
+    }
+
+
 async def subject_out(m: Member, directory: MemberDirectory) -> SubjectOut:
-    owner_name = None
-    if m.owner_uid:
-        owner = await directory.member(m.owner_uid)
-        owner_name = owner.name if owner else None
-    return SubjectOut(
-        uid=m.uid,
-        kind=m.kind.value,
-        name=m.name,
-        account=m.account,
-        email=m.email,
-        dept=m.dept,
-        owner_uid=m.owner_uid,
-        owner_name=owner_name,
-        active=m.active,
-    )
+    return (await subjects_out([m], directory))[m.uid]
 
 
 class RemoteUserOut(BaseModel):
@@ -291,6 +300,8 @@ class ProjectOut(BaseModel):
 class ProjectsOut(BaseModel):
     items: list[ProjectOut]
     page: int
+    #: 代码托管实例不一定给总数，只说后面还有没有
+    has_more: bool
     filtered: bool
     notice: str | None = None
 
@@ -368,6 +379,13 @@ class ChangeMemberIn(BaseModel):
 class DirectoryRowOut(BaseModel):
     subject: SubjectOut
     account: AccountOut | None = None
+
+
+class DirectoryPageOut(BaseModel):
+    items: list[DirectoryRowOut]
+    total: int
+    #: 在这个实例上还没有账号的人数（不受筛选影响）
+    without_account: int
 
 
 class KeyOut(BaseModel):

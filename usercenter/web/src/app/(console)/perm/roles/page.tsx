@@ -4,12 +4,13 @@
  * 权限 › 角色：全部应用的角色集中在这里 —— 左边按应用分组（可筛选应用），右边看 / 改一个角色。
  * ?app=<应用 id> 预先筛好（应用详情「操作」页签跳过来时带）。
  */
+import { PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Empty, Select, Spin, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
-import { AppIcon, PageHead } from "@/components/common";
+import { AppIcon } from "@/components/common";
 import { useAllRoles } from "@/components/grantPickers";
 import { Icon } from "@/components/Icon";
 import { RoleDetail, RoleForm } from "@/components/roles";

@@ -4,7 +4,8 @@
  * 调用方矩阵：行是调用方（X-Caller-App 的值），列是四种操作。新建密钥的抽屉、详情的「调用方」页签都用它。
  * 调用方不用另外登记：输入编码加进来、勾操作就行；gateway 是保留编码，不能加。
  */
-import { Button, Checkbox, Input, Table } from "antd";
+import { DataTable } from "@atlas/ui";
+import { Button, Checkbox, Input } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { OP_ORDER, OP_TEXT, callerProblem } from "@/lib/format";
@@ -74,12 +75,11 @@ export function CallersMatrix({
           <Hint tone="bad">{problem}</Hint>
         </div>
       )}
-      <Table<{ caller: string }>
-        size="small"
+      <DataTable<{ caller: string }>
+        inset
         rowKey="caller"
-        pagination={false}
         dataSource={Object.keys(value).map((caller) => ({ caller }))}
-        locale={{ emptyText }}
+        empty={emptyText}
         columns={[
           {
             title: "调用方（X-Caller-App）",

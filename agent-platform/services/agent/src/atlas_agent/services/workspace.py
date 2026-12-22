@@ -88,10 +88,12 @@ class WorkspaceService:
         files = self._files(owner)
         return WorkspaceSearchOut.model_validate(await _call(files.search, q, hidden=hidden))
 
-    async def refs(self, owner: UUID, path: str) -> WorkspaceRefsOut:
+    async def files_in(self, owner: UUID, dirs: list[str]) -> list[str]:
+        return await _call(self._files(owner).files_in, dirs)  # type: ignore[no-any-return]
+
+    async def refs(self, owner: UUID, paths: list[str]) -> WorkspaceRefsOut:
         files = self._files(owner)
-        rel = await _call(files.rel, path)
-        rows = await self._threads.using_workspace(owner, rel)
+        rows = await self._threads.using_workspace(owner, _rels(files, paths))
         return WorkspaceRefsOut(
             threads=[
                 WorkspaceRefThread(
@@ -170,7 +172,7 @@ class WorkspaceService:
         rel = await _call(files.rel, src)
         if not rel:
             raise AppError("不能移动工作空间的根目录")
-        users = await self._threads.using_workspace(owner, rel)
+        users = await self._threads.using_workspace(owner, [rel])
         if users and await asyncio.to_thread(files.is_dir, rel):
             names = "、".join(f"「{t.title or '未命名对话'}」" for t, _ in users[:3])
             more = f" 等 {len(users)} 个" if len(users) > 3 else ""
@@ -180,20 +182,22 @@ class WorkspaceService:
             )
         return await _call(files.move, src, dst)
 
-    async def delete(self, owner: UUID, path: str) -> None:
+    async def delete(self, owner: UUID, paths: list[str]) -> None:
+        """删一批文件、文件夹：其中有正在运行的会话的工作目录就一个都不删。"""
         files = self._files(owner)
-        rel = await _call(files.rel, path)
-        if not rel:
+        rels = _rels(files, paths)
+        if "" in rels:
             raise AppError("不能删除工作空间的根目录")
-        busy = [t for t, running in await self._threads.using_workspace(owner, rel) if running]
-        if busy and await asyncio.to_thread(files.is_dir, rel):
+        _, dirs = await _call(files.kinds, rels)
+        busy = [t for t, running in await self._threads.using_workspace(owner, dirs) if running]
+        if busy:
             names = "、".join(f"「{t.title or '未命名对话'}」" for t in busy[:3])
             raise WorkspaceInUse(
                 f"{names}正在运行，它的工作目录在要删除的范围里，等它结束再删",
                 threads=[str(t.thread_uuid) for t in busy],
             )
         async with self._routed(owner) as routed:
-            await _acall(routed.delete, path)
+            await _acall(routed.delete, paths)
 
     # ------------------------------------------------------------------ 内部
 
@@ -232,6 +236,13 @@ class _Routed:
         return None
 
 
+def _rels(files: UserFiles, paths: list[str]) -> list[str]:
+    try:
+        return [files.rel(p) for p in paths]
+    except PathEscape as exc:
+        raise _translate(exc, (paths,)) from exc
+
+
 async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
     """在线程里跑同步的文件操作，把文件层的异常换成接口错误。"""
     try:
@@ -248,7 +259,8 @@ async def _acall(fn: Any, *args: Any) -> Any:
 
 
 def _translate(exc: Exception, args: tuple[Any, ...]) -> Exception:
-    path = str(args[0]) if args else ""
+    first = args[0] if args else ""
+    path = "、".join(first[:3]) if isinstance(first, list) else str(first)
     if isinstance(exc, AppError):
         return exc
     if isinstance(exc, PathEscape):

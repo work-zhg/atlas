@@ -6,7 +6,8 @@
  *
  * ★ 图表库体积大：第一次需要时才 import()，之后复用。
  */
-import { Table } from "antd";
+import { DataTable, LOCAL_PAGING } from "@atlas/ui";
+import {  } from "antd";
 import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 
 import { plotConfig } from "@/lib/charts";
@@ -182,11 +183,12 @@ function TableView({ view, result, height }: { view: ChartViewSpec; result: Quer
   );
   const rows = useMemo(() => result.rows.map((row, i) => ({ row, i })), [result.rows]);
   return (
-    <Table
-      size="small"
+    <DataTable
+      inset
       rowKey="i"
       dataSource={rows}
-      pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false, size: "small" } : false}
+      // 图表的结果随图一次取回（行数有上限），翻页在本地；卡片里地方小，一页多放一些
+      pagination={{ ...LOCAL_PAGING, pageSize: 50 }}
       scroll={{ x: "max-content", y: Math.max(120, height - 40) }}
       columns={result.columns.map((c, idx) => ({
         key: c.key,

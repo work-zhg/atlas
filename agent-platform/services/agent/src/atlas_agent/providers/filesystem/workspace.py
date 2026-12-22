@@ -352,6 +352,29 @@ class Workspace:
             refuse=lambda msg: DeleteResult(error=msg),
         )
 
+    async def adelete_many(self, files: list[str], dirs: list[str]) -> DeleteResult:
+        """一次删一批文件和文件夹（连同里面的）：同一个底层里列出要删的，最后一起删。
+
+        已经不在的不算错：要的结果就是它们不在了。
+        """
+        try:
+            targets = [self._delete_target(p, False) for p in files]
+            prefixes = [self._delete_target(p, True) for p in dirs]
+        except PathEscape as exc:
+            return DeleteResult(error=str(exc))
+
+        def run(store: FileStore) -> DeleteResult:
+            victims = list(targets)
+            # 逐个：两种底层的列举一次都只认一个前缀
+            for fp in prefixes:
+                for rels, _ in store.pages(fp, recursive=True):
+                    victims += [FilePath(fp.area, rel) for rel in rels]
+            if victims:
+                store.remove(victims)
+            return DeleteResult()
+
+        return await self._routed(run, refuse=lambda msg: DeleteResult(error=msg))
+
     def _delete_target(self, path: str, recursive: bool) -> FilePath:
         if not recursive:
             return self.gate.resolve(path)

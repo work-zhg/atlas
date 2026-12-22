@@ -460,17 +460,21 @@ class UserService:
         )
         await self.session.flush()
 
-    async def login_logs(self, uuid: UUID, page: Page) -> list[LoginLog]:
+    async def login_logs(self, uuid: UUID, page: Page) -> tuple[list[LoginLog], int]:
+        """最近 90 天的登录记录、一共多少条。"""
         since = utcnow() - timedelta(days=90)
-        return list(
+        mine = (LoginLog.user_uuid == uuid, LoginLog.occurred_at >= since)
+        total = await self.session.scalar(select(func.count()).select_from(LoginLog).where(*mine))
+        logs = list(
             await self.session.scalars(
                 select(LoginLog)
-                .where(LoginLog.user_uuid == uuid, LoginLog.occurred_at >= since)
+                .where(*mine)
                 .order_by(LoginLog.occurred_at.desc())
                 .offset(page.offset)
                 .limit(page.limit)
             )
         )
+        return logs, total or 0
 
     def status_of(self, user: User, cred: Credential | None) -> str:
         return display_status(user, cred)

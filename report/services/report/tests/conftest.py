@@ -303,9 +303,9 @@ def make_app(uc: FakeUserCenter) -> FastAPI:
 @pytest.fixture
 async def env() -> AsyncIterator[Env]:
     uc = FakeUserCenter()
-    lina = uc.add("李娜", "lina", manager=True, uid="u-lina")
-    wang = uc.add("王磊", "wang", uid="u-wang")
-    zhang = uc.add("张伟", "zhang", manager=True, uid="u-zhang")
+    lina = uc.add("李娜", "lina", manager=True, uid="00000000-0000-7000-8000-0000000000a1")
+    wang = uc.add("王磊", "wang", uid="00000000-0000-7000-8000-0000000000b2")
+    zhang = uc.add("张伟", "zhang", manager=True, uid="00000000-0000-7000-8000-0000000000c3")
     app = make_app(uc)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://report"

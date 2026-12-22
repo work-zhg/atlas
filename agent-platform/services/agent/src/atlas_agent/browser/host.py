@@ -150,17 +150,19 @@ class HostRegistry:
         """去掉通用供给里已经没有的沙箱的登记（沙箱没走退役就没了：被驱逐、对账删掉）。"""
         async with self._sessions() as session:
             rows = list((await session.execute(select(BrowserHostRow))).scalars())
-        removed = 0
-        for row in rows:
-            if await provisioning.describe(SandboxRef(row.sandbox_uuid)) is None:
-                await self.remove(row.sandbox_uuid)
-                removed += 1
-        return removed
+        if not rows:
+            return 0
+        known = await provisioning.sandbox_uuids()
+        gone = [r.sandbox_uuid for r in rows if r.sandbox_uuid not in known]
+        await self.remove(*gone)
+        return len(gone)
 
-    async def remove(self, sandbox_uuid: UUID) -> None:
+    async def remove(self, *sandbox_uuids: UUID) -> None:
+        if not sandbox_uuids:
+            return
         async with self._sessions() as session:
             await session.execute(
-                delete(BrowserHostRow).where(BrowserHostRow.sandbox_uuid == sandbox_uuid)
+                delete(BrowserHostRow).where(BrowserHostRow.sandbox_uuid.in_(sandbox_uuids))
             )
             await session.commit()
 
@@ -371,6 +373,7 @@ class BrowserHosts:
 
     async def forget(self, user: UUID, site: Site) -> None:
         """在这个人每个正在跑的浏览器里删掉这个站点的 cookie 和本地存储。尽力而为。"""
+        # 逐个：每个浏览器在各自的沙箱里
         for host in await self._registry.of_user(user):
             try:
                 await self._daemon.forget(host.ref, site)

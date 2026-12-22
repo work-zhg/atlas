@@ -22,7 +22,7 @@ from ..common import Page
 from ..db.models import App, Dept, User
 from ..errors import Forbidden, UCError, Unauthorized
 from ..org.service import OrgService
-from ..perm.effective import can_access
+from ..perm.effective import accessible_apps
 from ..security import policy_text
 from ..states import Status, UserType
 from ..user.service import UserService
@@ -342,7 +342,7 @@ async def my_login_logs(
     size: int = Query(20, ge=1, le=100),
 ) -> list[dict[str, Any]]:
     """本人最近 90 天的登录记录（个人中心「账号安全」）；失败的也列出，便于本人发现异常。"""
-    logs = await UserService(session, principal.actor, settings).login_logs(
+    logs, _ = await UserService(session, principal.actor, settings).login_logs(
         principal.user.uuid, Page(page, size)
     )
     return [login_log_view(log) for log in logs]
@@ -429,4 +429,5 @@ async def my_apps(principal: PrincipalDep, session: SessionDep) -> list[dict[str
             .order_by(App.id)
         )
     )
-    return [app_view(a) for a in apps if await can_access(session, principal.user, a)]
+    usable = await accessible_apps(session, principal.user, apps)
+    return [app_view(a) for a in apps if a.uuid in usable]

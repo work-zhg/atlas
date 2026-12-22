@@ -114,11 +114,18 @@ class TrackedPipeline:
     def expire(self, key: str, seconds: int) -> TrackedPipeline:
         return self._queue("expire", key, seconds, keys=(key,))
 
+    def incr(self, key: str) -> TrackedPipeline:
+        return self._queue("incr", key, keys=(key,))
+
     def sadd(self, key: str, *values: Any) -> TrackedPipeline:
         return self._queue("sadd", key, *values, keys=(key,), payload_args=values)
 
     def srem(self, key: str, *values: Any) -> TrackedPipeline:
         return self._queue("srem", key, *values, keys=(key,), payload_args=values)
+
+    def eval(self, script: str, numkeys: int, *keys_and_args: Any) -> TrackedPipeline:
+        keys, args = keys_and_args[:numkeys], keys_and_args[numkeys:]
+        return self._queue("eval", script, numkeys, *keys, *args, keys=keys, payload_args=args)
 
     def xadd(
         self,

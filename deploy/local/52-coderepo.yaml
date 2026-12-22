@@ -59,7 +59,7 @@ spec:
             - name: ATLAS_CODEREPO_OPS_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: coderepo}}
           readinessProbe:
-            httpGet: {path: /health, port: 8120}
+            httpGet: {path: /readyz, port: 8120}
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 128Mi}

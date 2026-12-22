@@ -8,15 +8,26 @@
   照常回答「无权限」，其余接口 403 TENANT_DISABLED。业务系统不知道租户状态、只认权限。
 ★ /auth/token（App Key / Secret 换令牌）留给以后经网关接入的外部应用；内网应用不用它，
   本文件的接口也不认令牌。代为校验密码（verify-password）随各应用自己的登录一起下线。
+★ 批量接口（/batch 结尾，一次最多 BATCH_MAX 个）：业务系统要问「一页数据 / 一批人」时用它们，
+  不许循环调单条接口，并发发出多个单条请求也不行。单条接口是批量的特例，判权规则只有一份。
+      POST /users/batch                        一批人的名字、账号、状态
+      POST /data-permissions/check/batch       一个人对多条数据的级别
+      POST /data-permissions/type/batch        一个人在多个编码上的整类级别
+      POST /data-permissions/accessible/batch  多个人各自能访问哪些数据（可以一次问几个编码）
+      POST /data-permissions/acl/batch         多条数据各自的授权
+      POST /data-permissions/objects/batch     给多条数据写授权（登记也用它）
+      POST /data-permissions/objects/delete    清掉多条数据
+      POST /data-permissions/acl/revoke        收回多条授权
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
 from ..app.service import AppService
@@ -26,8 +37,8 @@ from ..db.models import App, Dept, Tenant, TenantApp, User
 from ..db.tenancy import platform_scope
 from ..errors import Invalid, NotFound
 from ..org.service import OrgService
-from ..perm.data import DataService
-from ..perm.effective import authz_snapshot, can_access
+from ..perm.data import DataService, ObjectGrants, Subject
+from ..perm.effective import authz_snapshot
 from ..perm.service import GrantService  # noqa: F401  (保持模块加载顺序，避免循环导入)
 from ..states import Status
 from ..user.digital import DigitalEmployeeService, digital_view
@@ -42,6 +53,14 @@ from .deps import (
 )
 
 router = APIRouter(prefix="/open/v1", tags=["open"])
+
+#: 批量接口一次最多多少个：再多的由调用方分批
+BATCH_MAX = 500
+
+type Uuids = Annotated[list[UUID], Field(max_length=BATCH_MAX)]
+type DataIds = Annotated[list[str], Field(max_length=BATCH_MAX)]
+type DataCodes = Annotated[list[str], Field(max_length=50)]
+type Level = Literal["READ", "WRITE", "OWNER"]
 
 
 class TokenBody(BaseModel):
@@ -63,8 +82,56 @@ class DataBatchWrite(BaseModel):
     data_code: str
     data_id: str
     data_name: str | None = None
-    grants: list[GrantItem]
+    grants: Annotated[list[GrantItem], Field(max_length=BATCH_MAX)]
     operator_id: UUID | None = None
+
+
+class ObjectWrite(BaseModel):
+    data_id: str
+    data_name: str | None = None
+    grants: Annotated[list[GrantItem], Field(max_length=BATCH_MAX)]
+
+
+class ObjectsWrite(BaseModel):
+    data_code: str
+    objects: Annotated[list[ObjectWrite], Field(max_length=BATCH_MAX)]
+    operator_id: UUID | None = None
+
+
+class ObjectsDelete(BaseModel):
+    data_code: str
+    data_ids: DataIds
+
+
+class AclRevoke(BaseModel):
+    acl_ids: Uuids
+    operator_id: UUID
+
+
+class UsersBatch(BaseModel):
+    ids: Uuids
+
+
+class CheckBatch(BaseModel):
+    data_code: str
+    data_ids: DataIds
+    user_id: UUID
+
+
+class TypeBatch(BaseModel):
+    data_codes: DataCodes
+    user_id: UUID
+
+
+class AccessibleBatch(BaseModel):
+    data_codes: DataCodes
+    user_ids: Uuids
+    min: Level = "READ"
+
+
+class AclBatch(BaseModel):
+    data_code: str
+    data_ids: DataIds
 
 
 class AclPatch(BaseModel):
@@ -101,6 +168,28 @@ async def _user(session: SessionDep, user_id: UUID) -> User:
     if u is None:
         raise NotFound("USER_NOT_FOUND", "用户不存在")
     return u
+
+
+async def _users(session: SessionDep, user_ids: Sequence[UUID]) -> list[User]:
+    if not user_ids:
+        return []
+    rows = await session.scalars(
+        select(User).where(User.uuid.in_(set(user_ids))).order_by(User.account)
+    )
+    return list(rows)
+
+
+def _user_brief(u: User) -> dict[str, Any]:
+    return {
+        "id": str(u.uuid),
+        "user_type": u.user_type,
+        "account": u.account,
+        "name": u.name,
+        "email": u.email,
+        "status": u.status,
+        "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
+        "owner_id": str(u.owner_uuid) if u.owner_uuid else None,
+    }
 
 
 async def _user_info(session: SessionDep, u: User) -> dict[str, Any]:
@@ -195,6 +284,17 @@ async def user_by_account(account: str, app: OpenAppDep, session: SessionDep) ->
     return await _user_info(session, u)
 
 
+@router.post("/users/batch")
+async def users_batch(
+    body: UsersBatch, app: OpenAppDep, session: SessionDep
+) -> list[dict[str, Any]]:
+    """按 id 取一批人（含已停用的、数字员工）：显示名字用。查不到的不在结果里。
+
+    只有基本资料；要部门路径、直属上级的用 GET /users/{id}。
+    """
+    return [_user_brief(u) for u in await _users(session, body.ids)]
+
+
 @router.get("/users/{user_id}")
 async def user_by_id(user_id: UUID, app: OpenAppDep, session: SessionDep) -> dict[str, Any]:
     return await _user_info(session, await _user(session, user_id))
@@ -242,18 +342,7 @@ async def list_users(
     )
     return {
         "total": total,
-        "items": [
-            {
-                "id": str(u.uuid),
-                "user_type": u.user_type,
-                "account": u.account,
-                "name": u.name,
-                "email": u.email,
-                "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
-                "owner_id": str(u.owner_uuid) if u.owner_uuid else None,
-            }
-            for u in users
-        ],
+        "items": [_user_brief(u) for u in users],
     }
 
 
@@ -384,21 +473,37 @@ async def check(body: CheckBody, app: OpenReadAppDep, session: SessionDep) -> di
     return {"allowed": body.permission in snap["permissions"], "roles": snap["roles"]}
 
 
-async def _subject(session: SessionDep, body: DataWrite | GrantItem) -> tuple[str, UUID]:
-    if body.subject_type == "DEPT":
-        if body.subject_id is None:
-            raise Invalid("VALIDATION_FAILED", "DEPT 授权须给 subject_id")
-        return "dept", body.subject_id
-    if body.subject_id is not None:
-        return "user", body.subject_id
-    if body.subject_account:
-        u = (
-            await session.execute(select(User).where(User.account == body.subject_account.lower()))
-        ).scalar_one_or_none()
-        if u is None:
-            raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
-        return "user", u.uuid
-    raise Invalid("VALIDATION_FAILED", "USER 授权须给 subject_id 或 subject_account")
+async def _grants(
+    session: SessionDep, items: Sequence[DataWrite | GrantItem]
+) -> list[tuple[Any, Subject, bool]]:
+    """请求里的授权 → (级别, 对象, 含下级)。按账号给的用户一次查出 id。"""
+    accounts = {
+        g.subject_account.lower()
+        for g in items
+        if g.subject_type == "USER" and g.subject_id is None and g.subject_account
+    }
+    ids: dict[str, UUID] = {}
+    if accounts:
+        rows = await session.execute(
+            select(User.account, User.uuid).where(User.account.in_(accounts))
+        )
+        ids = dict(rows.tuples().all())
+    out: list[tuple[Any, Subject, bool]] = []
+    for g in items:
+        subject_id = g.subject_id
+        if g.subject_type == "DEPT":
+            if subject_id is None:
+                raise Invalid("VALIDATION_FAILED", "DEPT 授权须给 subject_id")
+            out.append((g.permission, ("dept", subject_id), g.include_sub))
+            continue
+        if subject_id is None:
+            if not g.subject_account:
+                raise Invalid("VALIDATION_FAILED", "USER 授权须给 subject_id 或 subject_account")
+            subject_id = ids.get(g.subject_account.lower())
+            if subject_id is None:
+                raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
+        out.append((g.permission, ("user", subject_id), g.include_sub))
+    return out
 
 
 @router.post("/data-permissions", status_code=201)
@@ -406,14 +511,12 @@ async def data_write(
     body: DataWrite, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
 ) -> dict[str, Any]:
     operator = await _user(session, body.operator_id) if body.operator_id else None
-    return await DataService(session, actor).open_write(
+    return await DataService(session, actor).open_write_batch(
         app,
         data_code=body.data_code,
         data_id=body.data_id,
         data_name=body.data_name,
-        permission=body.permission,
-        subject=await _subject(session, body),
-        include_sub=body.include_sub,
+        grants=await _grants(session, [body]),
         operator=operator,
     )
 
@@ -422,16 +525,64 @@ async def data_write(
 async def data_write_batch(
     body: DataBatchWrite, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
 ) -> dict[str, Any]:
-    """一次写入多条授权（如新建团队时写入多名管理员与初始成员）。"""
+    """给一条数据一次写入多条授权（如新建团队时写入多名管理员与初始成员）。"""
     operator = await _user(session, body.operator_id) if body.operator_id else None
-    grants = [(g.permission, await _subject(session, g), g.include_sub) for g in body.grants]
     return await DataService(session, actor).open_write_batch(
         app,
         data_code=body.data_code,
         data_id=body.data_id,
         data_name=body.data_name,
-        grants=grants,
+        grants=await _grants(session, body.grants),
         operator=operator,
+    )
+
+
+@router.post("/data-permissions/objects/batch", status_code=201)
+async def data_write_objects(
+    body: ObjectsWrite, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
+) -> dict[str, Any]:
+    """给多条数据写授权，在一个事务里：有一条不合规就都不写。规则同 /batch。"""
+    operator = await _user(session, body.operator_id) if body.operator_id else None
+    parsed = iter(await _grants(session, [g for o in body.objects for g in o.grants]))
+    return await DataService(session, actor).open_write_objects(
+        app,
+        data_code=body.data_code,
+        objects=[
+            ObjectGrants(o.data_id, o.data_name, [next(parsed) for _ in o.grants])
+            for o in body.objects
+        ],
+        operator=operator,
+    )
+
+
+@router.post("/data-permissions/objects/delete")
+async def data_delete_objects(
+    body: ObjectsDelete, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
+) -> dict[str, int]:
+    """清掉多条数据和它们的全部授权（没登记过的跳过）。"""
+    return await DataService(session, actor).open_delete_batch(
+        app, data_code=body.data_code, data_ids=body.data_ids
+    )
+
+
+@router.post("/data-permissions/acl/batch")
+async def data_acl_batch(
+    body: AclBatch, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """多条数据各自的授权 → {items: {data_id: [授权]}}；还没登记的是空列表。"""
+    items = await DataService(session, actor).open_acl_batch(
+        app, data_code=body.data_code, data_ids=body.data_ids
+    )
+    return {"items": items}
+
+
+@router.post("/data-permissions/acl/revoke")
+async def data_acl_revoke(
+    body: AclRevoke, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
+) -> dict[str, int]:
+    """收回多条授权（可以落在不同的数据上）。已经不在的跳过；有一条不能收就都不收。"""
+    return await DataService(session, actor).open_revoke_batch(
+        app, body.acl_ids, await _user(session, body.operator_id)
     )
 
 
@@ -511,6 +662,68 @@ async def data_check(
     )
 
 
+@router.post("/data-permissions/check/batch")
+async def data_check_batch(
+    request: Request,
+    body: CheckBatch,
+    app: OpenReadAppDep,
+    actor: OpenReadActorDep,
+    session: SessionDep,
+) -> dict[str, dict[str, str]]:
+    """一个人对多条数据的有效级别 → {levels: {data_id: 级别}}。"""
+    if tenant_blocked(request):
+        return {"levels": dict.fromkeys(body.data_ids, "NONE")}
+    levels = await DataService(session, actor).open_check_batch(
+        app,
+        data_code=body.data_code,
+        data_ids=body.data_ids,
+        user=await _user(session, body.user_id),
+    )
+    return {"levels": levels}
+
+
+@router.post("/data-permissions/type/batch")
+async def data_type_level_batch(
+    request: Request,
+    body: TypeBatch,
+    app: OpenReadAppDep,
+    actor: OpenReadActorDep,
+    session: SessionDep,
+) -> dict[str, dict[str, str]]:
+    """一个人在多个编码上的整类级别 → {levels: {编码: 级别}}。还没登记的编码是 NONE。"""
+    if tenant_blocked(request):
+        return {"levels": dict.fromkeys(body.data_codes, "NONE")}
+    levels = await DataService(session, actor).open_type_levels(
+        app, data_codes=body.data_codes, user=await _user(session, body.user_id)
+    )
+    return {"levels": levels}
+
+
+@router.post("/data-permissions/accessible/batch")
+async def data_accessible_batch(
+    request: Request,
+    body: AccessibleBatch,
+    app: OpenReadAppDep,
+    actor: OpenReadActorDep,
+    session: SessionDep,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """多个人各自能访问哪些数据。
+
+    → {users: {用户 id: {编码: {items: {data_id: 级别}, type_permission}}}}
+    ★ items 只有授给单条数据的；整类授权看 type_permission（≥ min 就是全部都能访问），不展开。
+    ★ 用户中心里没有的人不在结果里（没有任何权限）。
+    """
+    if tenant_blocked(request):
+        return {"users": {}}
+    found = await DataService(session, actor).open_accessible_batch(
+        app,
+        data_codes=body.data_codes,
+        users=await _users(session, body.user_ids),
+        min_level=body.min,
+    )
+    return {"users": {str(uid): by_code for uid, by_code in found.items()}}
+
+
 @router.get("/data-permissions/type")
 async def data_type_level(
     request: Request,
@@ -549,7 +762,7 @@ async def data_accessible(
         data_code=data_code,
         user=await _user(session, user_id),
         min_level=min,
-        page=Page(page, size),
+        page=Page(page, size, max_size=500),
         include_type=scope == "all",
     )
 
@@ -559,6 +772,3 @@ async def data_delete(
     data_code: str, data_id: str, app: OpenAppDep, actor: OpenActorDep, session: SessionDep
 ) -> dict[str, int]:
     return await DataService(session, actor).open_delete(app, data_code=data_code, data_id=data_id)
-
-
-_ = can_access

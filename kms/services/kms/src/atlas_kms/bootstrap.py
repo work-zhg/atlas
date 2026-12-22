@@ -64,6 +64,7 @@ async def bootstrap(kms: Kms, manifest: list[dict[str, Any]]) -> BootstrapReport
     meta = RequestMeta(
         actor_name="运维命令 bootstrap", request_id="cli-bootstrap", instance=kms.settings.instance
     )
+    # 逐个：部署时跑一次，一把密钥一个事务（建密钥要生成材料），中断了重跑接着补
     for item in manifest:
         async with kms.sessions() as s:
             audit = AuditLog(s)
@@ -89,18 +90,16 @@ async def bootstrap(kms: Kms, manifest: list[dict[str, Any]]) -> BootstrapReport
                 )
                 report.created.append(key.code)
             else:
-                changed: dict[str, list[str]] = {}
-                for caller, ops in item["callers"].items():
-                    added_ops = await grants.grant(key.key_uuid, caller, ops, None)
-                    if added_ops:
-                        changed[caller] = [o.value for o in added_ops]
-                        audit.record(
-                            meta,
-                            AuditAction.GRANT,
-                            key_uuid=key.key_uuid,
-                            key_code=key.code,
-                            params={"caller": caller, "ops": changed[caller]},
-                        )
+                added = await grants.grant(key.key_uuid, item["callers"], None)
+                changed = {caller: [o.value for o in ops] for caller, ops in added.items()}
+                for caller, names in changed.items():
+                    audit.record(
+                        meta,
+                        AuditAction.GRANT,
+                        key_uuid=key.key_uuid,
+                        key_code=key.code,
+                        params={"caller": caller, "ops": names},
+                    )
                 if changed:
                     report.granted[key.code] = changed
                 else:

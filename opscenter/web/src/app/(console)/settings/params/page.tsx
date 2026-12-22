@@ -4,10 +4,10 @@
  * 系统参数：各系统的应用配置库里的系统参数（不含任何租户内容；租户设置由租户管理员在各应用里改）。
  * 面板是共享组件 @atlas/appconfig-ui，接口经系统代理转到各系统的 /ops/v1/configs。
  */
+import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
 import { Tabs } from "antd";
 
-import { PageHead } from "@/components/common";
 import { refreshSession, sys, writeHeaders } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 

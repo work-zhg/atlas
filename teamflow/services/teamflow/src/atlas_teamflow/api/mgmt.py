@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from .. import structure
 from ..access import Action, MarketLevel
 from ..errors import Conflict
-from .deps import AccessDep, PrincipalDep, ServicesDep
+from .deps import AccessDep, Limit, Offset, PrincipalDep, ServicesDep
 from .views import (
     agent_out,
     card_out,
@@ -76,13 +76,19 @@ class ChannelsIn(BaseModel):
 
 @router.get("/teams")
 async def list_teams(
-    p: PrincipalDep, access: AccessDep, svc: ServicesDep, archived: bool = False
-) -> list[dict[str, Any]]:
-    only = await access.visible_teams(p)
-    out = []
-    for t in await svc.teams.list(only, include_archived=archived):
-        out.append(team_out(t, await access.team_level(p, t.uuid)))
-    return out
+    p: PrincipalDep,
+    access: AccessDep,
+    svc: ServicesDep,
+    q: str | None = None,
+    archived: bool = False,
+    limit: Limit = 20,
+    offset: Offset = 0,
+) -> dict[str, Any]:
+    visible = await access.visible_teams(p)
+    rows, total = await svc.teams.page(
+        visible.only, q=q, include_archived=archived, limit=limit, offset=offset
+    )
+    return {"data": [team_out(t, visible.level(t.uuid)) for t in rows], "total": total}
 
 
 @router.post("/teams", status_code=201)
@@ -180,6 +186,19 @@ async def team_agents(
     ]
 
 
+@router.get("/teams/{team_id}/agents/cards")
+async def agent_cards(
+    team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
+) -> dict[str, dict[str, Any]]:
+    """团队的数字员工在 Agent 平台里现在的样子（技能、能不能读写表单）：{数字员工 id: 卡片}。
+
+    我在 Agent 平台里看不到的、已经删了的不在里面。单独一个接口：要问 Agent 平台，不拖慢列表。
+    """
+    await access.require(p, Action.PROCESS_VIEW, team_id)
+    rows = await svc.teams.agent_cards(team_id)
+    return {str(ta.uuid): card_out(card) for ta, card in rows if card is not None}
+
+
 @router.get("/teams/{team_id}/agents/candidates")
 async def agent_candidates(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, q: str | None = None
@@ -202,16 +221,6 @@ async def sync_agents(
 ) -> list[dict[str, Any]]:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     return [agent_out(a) for a in await svc.teams.sync_agents(team_id)]
-
-
-@router.get("/teams/{team_id}/agents/{agent_id}")
-async def agent_card(
-    team_id: UUID, agent_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
-    await access.require(p, Action.PROCESS_VIEW, team_id)
-    ta, card = await svc.teams.agent_card(team_id, agent_id)
-    stats = (await svc.process.agent_stats(team_id)).get(ta.atlas_agent_id)
-    return {**agent_out(ta, stats), "card": card_out(card) if card else None}
 
 
 @router.delete("/teams/{team_id}/agents/{agent_id}")
@@ -278,13 +287,14 @@ async def list_templates(
 ) -> list[dict[str, Any]]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     rows = await svc.templates.of_team(team_id, include_archived=archived)
-    used = await svc.projects.projects_using([t.uuid for t in rows])
+    ids = [t.uuid for t in rows]
+    used = await svc.projects.projects_using(ids)
+    # 卡片上的概要：按最新发布版（没发布过按草稿）
+    shown: dict[UUID, Any] = {**await svc.templates.latest_published_many(ids)}
+    shown.update(await svc.templates.drafts([i for i in ids if i not in shown]))
     out = []
     for t in rows:
-        # 卡片上的概要：按最新发布版（没发布过按草稿）
-        v = await svc.templates.latest_published(t.uuid)
-        d = None if v else await svc.templates.draft(t.uuid)
-        s = v.structure if v else (d.structure if d else {})
+        s = shown[t.uuid].structure if t.uuid in shown else {}
         nodes = s.get("nodes") or {}
         out.append(
             {
@@ -409,11 +419,11 @@ async def market_listing(
 ) -> dict[str, Any]:
     maintainer = access.market_level(p) is MarketLevel.MAINTAIN
     rows = await svc.market.listing(category, maintainer=maintainer)
-    items = []
-    for t in rows:
-        stats = await svc.market.stats(t.uuid) if maintainer else None
-        items.append(market_out(t, maintainer=False, stats=stats))
-    return {"maintainer": maintainer, "items": items}
+    stats = await svc.market.stats([t.uuid for t in rows]) if maintainer else {}
+    return {
+        "maintainer": maintainer,
+        "items": [market_out(t, maintainer=False, stats=stats.get(t.uuid)) for t in rows],
+    }
 
 
 @router.get("/market/{template_id}")
@@ -422,8 +432,8 @@ async def market_detail(
 ) -> dict[str, Any]:
     maintainer = access.market_level(p) is MarketLevel.MAINTAIN
     t, latest = await svc.market.detail(template_id, maintainer=maintainer)
-    stats = await svc.market.stats(t.uuid) if maintainer else None
-    return market_out(t, latest, maintainer=maintainer, stats=stats)
+    stats = await svc.market.stats([t.uuid]) if maintainer else {}
+    return market_out(t, latest, maintainer=maintainer, stats=stats.get(t.uuid))
 
 
 @router.post("/market", status_code=201)
@@ -494,17 +504,18 @@ async def list_projects(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, archived: bool = False
 ) -> list[dict[str, Any]]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
-    out = []
-    for pr in await svc.projects.of_team(team_id, include_archived=archived):
-        todos = await svc.inbox.todos(p.uid, project_uuid=pr.uuid)
-        out.append(
-            {
-                **project_out(pr),
-                "running": await svc.process.running_count(pr.uuid),
-                "todos": len(todos),
-            }
-        )
-    return out
+    rows = await svc.projects.of_team(team_id, include_archived=archived)
+    ids = [pr.uuid for pr in rows]
+    running = await svc.process.running_counts(ids)
+    waiting = await svc.process.waiting_counts(p.uid, ids)
+    return [
+        {
+            **project_out(pr),
+            "running": sum(running[pr.uuid].values()),
+            "todos": waiting.get(pr.uuid, 0),
+        }
+        for pr in rows
+    ]
 
 
 @router.post("/teams/{team_id}/projects", status_code=201)
@@ -521,14 +532,12 @@ async def get_project(
 ) -> dict[str, Any]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
-    ready = await svc.projects.readiness(pr.uuid)
+    running = (await svc.process.running_counts([pr.uuid]))[pr.uuid]
     bindings = []
-    for b in await svc.projects.bindings(pr.uuid):
-        t = await svc.templates.get(b.template_uuid)
-        v = await svc.templates.latest_published(b.template_uuid)
-        r = ready.get(b.template_uuid)
+    for b in await svc.projects.bound(pr.uuid):
+        v = b.version
         roles: dict[str, Any] = {}
-        for a in await svc.projects.assignments(b):
+        for a in b.assignments:
             slot = roles.setdefault(a.role_key, {"members": [], "agent": None})
             if a.assignee_type == "user":
                 slot["members"].append(str(a.assignee_uuid))
@@ -536,14 +545,16 @@ async def get_project(
                 slot["agent"] = str(a.assignee_uuid)
         bindings.append(
             {
-                "template": template_out(t),
+                "template": template_out(b.template),
                 "version_no": v.version_no if v else 0,
+                #: 最新发布版的结构：步骤概要、发起表单都从它来，页面不用再逐个模板去取版本
+                "structure": v.structure if v else None,
                 "roles_of_template": (v.structure.get("roles") if v else {}) or {},
                 "exec_roles": structure.exec_roles(v.structure) if v else [],
                 "assignments": roles,
-                "ready": bool(r and r.ok),
-                "missing": [{"role": k, "what": w} for k, w in (r.missing if r else [])],
-                "running": await svc.process.running_count(pr.uuid, b.template_uuid),
+                "ready": b.readiness.ok,
+                "missing": [{"role": k, "what": w} for k, w in b.readiness.missing],
+                "running": running.get(b.template.uuid, 0),
             }
         )
     return {**project_out(pr), "bindings": bindings}
@@ -576,7 +587,7 @@ async def unbind_template(
 ) -> dict[str, bool]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
-    running = await svc.process.running_count(pr.uuid, template_id)
+    running = (await svc.process.running_counts([pr.uuid]))[pr.uuid].get(template_id, 0)
     if running:
         raise Conflict("TEMPLATE_IN_USE", f"还有 {running} 条用这个模板的流程在跑，跑完再解绑")
     await svc.projects.unbind(pr.uuid, template_id, actor=p.uid)
@@ -607,6 +618,4 @@ async def launchable(
 ) -> list[dict[str, Any]]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
-    return [
-        template_out(await svc.templates.get(t)) for t in await svc.projects.launchable(pr.uuid)
-    ]
+    return [template_out(b.template) for b in await svc.projects.launchable(pr.uuid)]

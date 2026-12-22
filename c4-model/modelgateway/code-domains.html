@@ -33,7 +33,7 @@
   "description": "目标模型：按业务功能垂直划分五个领域（每个领域内聚自身的 HTTP 路由与应用服务，不再按调用方拆「管理接口 / 内部接口」），辅以跨领域基础设施与两个只读共享包。",
   "component": "管理平台",
   "package": "atlas_modelgateway（管理平台 · 领域总览）",
-  "overview": "管理平台按业务功能垂直划分为六个领域：供应商账号（api/accounts · AccountService）管理上游凭据与连通性/余额探测；模型与线路（api/models · ModelRegistry）管理对外模型名、能力承诺、价格、多账号线路与统一模型目录查询；授权（api/grants · PrincipalGuard · UCPermissions · SubjectsCache）统一鉴别入站调用主体（员工、管理员、受信任应用）并对接用户中心管理私有模型数据权限；API Key（api/keys · KeyService）统一管理个人 Key 与客户端 Key 的生命周期并预计算有效模型列表 effective_models；调用记录查询（api/calls · CallLog）提供调用明细与账单聚合；模型市场（api/market · MarketService，code-market.html）管平台上架给企业的模型和各企业的添加记录：上游只在市场模型上，企业添加的是引用。\n\n所有配置变更在同一事务内记录操作审计（AuditLog）并打标 ConfigNotifier，事务提交后按租户或 Key 递增版本号、经 Redis Pub/Sub 广播被淘汰的 Key 摘要。控制面与数据面仅通过只读共享包（provider 与 shared）共享规则与协议，严禁反向导入 gateway。",
+  "overview": "管理平台按业务功能垂直划分为六个领域：供应商账号（api/accounts · AccountService）管理上游凭据与连通性/余额探测；模型与线路（api/models · ModelRegistry）管理对外模型名、能力承诺、价格、多账号线路与统一模型目录查询；授权（api/grants · PrincipalGuard · UCPermissions · SubjectsCache）统一鉴别入站调用主体（员工、管理员、受信任应用）并对接用户中心管理私有模型数据权限；API Key（api/keys · KeyService）统一管理个人 Key 与客户端 Key 的生命周期并预计算有效模型列表 effective_models；调用记录查询（api/calls · CallLog）提供调用明细与账单聚合；模型市场（api/market · MarketService，code-market.html）管平台上架给企业的模型和各企业的添加记录：上游只在市场模型上，企业添加的是引用。\n\n所有配置变更在同一事务内记录操作审计（AuditLog）并打标 ConfigNotifier，事务提交后按租户或 Key 递增版本号、经跨副本通知告诉全部网关实例哪些企业的配置变了、哪些 Key 摘要作废了。控制面与数据面仅通过只读共享包（provider 与 shared）共享规则与协议，严禁反向导入 gateway。",
   "elements": [
     {
       "id": "keys",
@@ -184,7 +184,7 @@
         0.75,
         4.0
       ],
-      "responsibility": "【配置通知】在 Session 上登记本次事务改了哪个租户、是否涉及 Key、需立即驱逐哪些摘要；commit 成功后递增对应版本键并发布 Pub/Sub 广播。",
+      "responsibility": "【配置通知】在 Session 上登记本次事务改了哪个租户、是否涉及 Key、需立即驱逐哪些摘要；commit 成功后递增对应版本键，再发跨副本通知（CONFIG_CHANGED、KEYS_CHANGED）。",
       "attributes": [
         [
           "",

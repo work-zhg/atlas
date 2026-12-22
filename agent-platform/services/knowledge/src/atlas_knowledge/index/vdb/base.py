@@ -56,7 +56,7 @@ class BaseVector(ABC):
     async def delete_by_ids(self, ids: list[str]) -> None: ...
 
     @abstractmethod
-    async def delete_by_document(self, document_uuid: str) -> None: ...
+    async def delete_by_documents(self, document_uuids: list[str]) -> None: ...
 
     @abstractmethod
     async def delete(self) -> None:
@@ -66,15 +66,11 @@ class BaseVector(ABC):
     async def set_enabled(self, ids: list[str], enabled: bool) -> None: ...
 
     @abstractmethod
-    async def set_doc_ok(self, document_uuid: str, ok: bool) -> None: ...
+    async def set_doc_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
+        """{文档 id: 要覆盖的 payload 键}，批量写（元数据、可用、版本时效变更）。
 
-    @abstractmethod
-    async def set_doc_payload(self, document_uuid: str, payload: dict[str, Any]) -> None:
-        """按文档覆盖若干 payload 键（元数据、权限、版本时效变更）。"""
-
-    @abstractmethod
-    async def set_points_payload(self, ids: list[str], payload: dict[str, Any]) -> None:
-        """按 point 覆盖若干 payload 键（分段级元数据覆盖）。"""
+        值为 None = 删掉这个键。
+        """
 
     @abstractmethod
     async def ensure_index(self, key: str, kind: str) -> None:
@@ -90,7 +86,10 @@ class BaseVector(ABC):
 
     @abstractmethod
     async def set_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
-        """逐个 point 写各自的 payload（批量；只增改这些键，不动别的）。"""
+        """{point id: 要覆盖的 payload 键}，批量写；只增改这些键，不动别的。
+
+        （分段级元数据覆盖、回填用）
+        """
 
     @abstractmethod
     async def search_by_vector(

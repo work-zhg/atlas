@@ -5,7 +5,8 @@
  *
  * ★ 不显示标识、版本号、工具个数这类实现信息 —— 用户挑智能体看的是它能帮自己做什么。
  */
-import { App as AntdApp, Button, Dropdown, Tag, Tooltip } from "antd";
+import { ItemCard, RowActions } from "@atlas/ui";
+import { App as AntdApp, Button, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 
 import { useCreateAgent, useSetAgentStatus, useSetDefaultAgent } from "@/api/agents";
@@ -75,67 +76,59 @@ export function AgentCard({
       onOk: () => setStatus.mutateAsync("archived").then(() => message.success("已归档")),
     });
 
-  const menu = [
-    { key: "dup", icon: <Icon name="copy" size={14} />, label: "复制为新智能体" },
-    ...(isAdmin && agent.status === "enabled" && !isDefault
-      ? [{ key: "default", icon: <Icon name="star" size={14} />, label: "设为默认智能体" }]
-      : []),
-    ...(owner ? [{ type: "divider" as const }, { key: "archive", icon: <Icon name="archive" size={14} />, label: "归档", danger: true }] : []),
-  ];
+  const makeDefault = () =>
+    setDefault.mutate(agent.id, {
+      onSuccess: () => message.success("已设为默认智能体"),
+      onError: (e) => message.error(e.message),
+    });
 
+  const open = () => (editable ? router.push(`/agents/${agent.id}`) : onProfile(agent));
   return (
-    <div
-      className={styles.card}
-      role="button"
-      tabIndex={0}
-      onClick={() => (archivedView ? undefined : editable ? router.push(`/agents/${agent.id}`) : onProfile(agent))}
-      onKeyDown={(e) => e.key === "Enter" && !archivedView && (editable ? router.push(`/agents/${agent.id}`) : onProfile(agent))}
-    >
-      <div className={styles.cardHead}>
+    <ItemCard
+      icon={
         <span className={styles.avatar} style={{ background: avatarBackground(agent.avatar_key, agent.id) }} aria-hidden="true">
           {avatarLetter(agent.name)}
         </span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className={styles.cardName}>
-            {agent.name}
-            {isDefault && <Tag color="processing" style={{ marginInlineEnd: 0 }}>默认</Tag>}
-            {agent.status === "draft" && <Tag color="warning" style={{ marginInlineEnd: 0 }}>草稿</Tag>}
-            {agent.kind === "cli" && <Tag color="blue" style={{ marginInlineEnd: 0 }}>Claude Code</Tag>}
-            {agent.placement === "device" && (
-              <Tag color="green" style={{ marginInlineEnd: 0 }} title="在使用者自己的电脑上运行">
-                本机
-              </Tag>
-            )}
-          </div>
-          <div className={styles.cardSub}>{who}</div>
-        </div>
-      </div>
-      <div className={styles.cardDesc}>{agent.description || "（没有描述）"}</div>
-      <div className={styles.cardFoot} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        {archivedView ? (
-          <>
-            <span>归档于 {relativeTime(agent.updated_at)}</span>
-            <span style={{ flex: 1 }} />
-            {owner && (
-              <Button
-                size="small"
-                loading={setStatus.isPending}
-                onClick={() => setStatus.mutate("enabled", { onSuccess: () => message.success("已恢复") })}
-              >
-                恢复
-              </Button>
-            )}
-          </>
+      }
+      title={agent.name}
+      tags={
+        <>
+          {isDefault && <Tag color="processing">默认</Tag>}
+          {agent.status === "draft" && <Tag color="warning">草稿</Tag>}
+          {agent.kind === "cli" && <Tag color="blue">Claude Code</Tag>}
+          {agent.placement === "device" && (
+            <Tag color="green" title="在使用者自己的电脑上运行">
+              本机
+            </Tag>
+          )}
+        </>
+      }
+      sub={who}
+      desc={agent.description || "（没有描述）"}
+      onOpen={archivedView ? undefined : open}
+      foot={
+        archivedView ? (
+          `归档于 ${relativeTime(agent.updated_at)}`
         ) : (
           <>
             <Icon name="clock" size={13} />
-            <span>{agent.last_used_at ? `最近使用 ${relativeTime(agent.last_used_at)}` : "还没用过"}</span>
-            <span style={{ flex: 1 }} />
-            {editable && (
-              <Button size="small" type="text" onClick={() => router.push(`/agents/${agent.id}`)}>
-                编辑
-              </Button>
-            )}
+            {agent.last_used_at ? `最近使用 ${relativeTime(agent.last_used_at)}` : "还没用过"}
+          </>
+        )
+      }
+      actions={
+        archivedView ? (
+          owner && (
+            <Button
+              size="small"
+              loading={setStatus.isPending}
+              onClick={() => setStatus.mutate("enabled", { onSuccess: () => message.success("已恢复") })}
+            >
+              恢复
+            </Button>
+          )
+        ) : (
+          <>
             <Tooltip title={agent.status === "draft" ? "发布后才能对话" : undefined}>
               <Button
                 size="small"
@@ -147,27 +140,17 @@ export function AgentCard({
                 对话
               </Button>
             </Tooltip>
-            <Dropdown
-              trigger={["click"]}
-              placement="bottomRight"
-              menu={{
-                items: menu,
-                onClick: ({ key }) => {
-                  if (key === "dup") void duplicate();
-                  if (key === "default")
-                    setDefault.mutate(agent.id, {
-                      onSuccess: () => message.success("已设为默认智能体"),
-                      onError: (e) => message.error(e.message),
-                    });
-                  if (key === "archive") archive();
-                },
-              }}
-            >
-              <Button size="small" type="text" icon={<Icon name="more" size={15} />} aria-label="更多" />
-            </Dropdown>
+            <RowActions
+              items={[
+                editable && { key: "edit", label: "编辑", onClick: () => router.push(`/agents/${agent.id}`) },
+                { key: "dup", label: "复制为新智能体", onClick: () => void duplicate() },
+                isAdmin && agent.status === "enabled" && !isDefault && { key: "default", label: "设为默认智能体", onClick: makeDefault },
+                owner && { key: "archive", label: "归档", danger: true, onClick: archive },
+              ]}
+            />
           </>
-        )}
-      </div>
-    </div>
+        )
+      }
+    />
   );
 }

@@ -11,8 +11,23 @@
  *
  * ★ 管理员对个人 Key 只能改限额、停用（要写原因，本人看得到）、删除：模型由本人选，重置只能本人做。
  */
-import { Alert, App as AntdApp, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Progress, Segmented, Select, Space, Table, Tag, Typography } from "antd";
-import { useMemo, useState } from "react";
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Progress,
+  Segmented,
+  Select,
+  Space,
+  Tag,
+  Typography,
+} from "antd";
+import { useState } from "react";
 
 import {
   MG_CLIENT_TYPE,
@@ -20,6 +35,7 @@ import {
   MG_KEY_STATUS,
   type MgKey,
   type MgKeyIn,
+  type MgKeyStatus,
   type MgKeyWithSecret,
   type MgModel,
   useMgClientTypes,
@@ -30,22 +46,41 @@ import {
   useMgMyKeys,
 } from "@/api/model-gateway";
 import { Icon } from "@/components/Icon";
-import pageStyles from "@/features/agents/agents.module.css";
+import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/catalog/catalog.module.css";
+import {
+  CountFilter,
+  DataTable,
+  EmptyState,
+  ListToolbar,
+  PAGE_SIZE,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import { MgGate } from "./ModelsPage";
 import { FORMAT_HINT, fmtTime, keyExpired, money, snippet, type SnippetKind } from "./shared";
 
-function KeysPage({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function KeysPage({ title, sub, action, toolbar, children }: {
+  title: string;
+  sub?: string;
+  action?: React.ReactNode;
+  toolbar?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>{title}</h1>
-          {action}
-        </div>
-      </header>
-      <div className={pageStyles.body}>{children}</div>
-    </div>
+    <PageFrame
+      head={
+        <>
+          <PageHead title={title} sub={sub} extra={action} />
+          {toolbar}
+        </>
+      }
+    >
+      {children}
+    </PageFrame>
   );
 }
 
@@ -63,7 +98,7 @@ export function MgKeyAdminPage() {
           <AllKeys />
         ) : (
           <KeysPage title="Key 管理">
-            <Empty description="只有模型管理员能管理全部 Key" />
+            <EmptyState>只有模型管理员能管理全部 Key</EmptyState>
           </KeysPage>
         )
       }
@@ -169,26 +204,20 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
   return (
     <KeysPage
       title="我的 Key"
+      sub="在 Claude Code、Cursor 或脚本里用平台上的模型。可以按用途建几把，各自设预算；授权收回后对应的模型随之失效。"
       action={
-        <Button type="primary" className={pageStyles.action} icon={<Icon name="plus" size={14} />} onClick={() => setEditing({})}>
+        <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing({})}>
           新建 Key
         </Button>
       }
     >
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message="在 Claude Code、Cursor 或脚本里用平台上的模型。可以按用途建几把，各自设预算；授权收回后对应的模型随之失效。"
-      />
-      {keysQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={keysQ.error.message} />}
-      <Table<MgKey>
-        size="middle"
+      <DataTable<MgKey>
         rowKey="id"
         loading={keysQ.isPending}
+        error={keysQ.error}
+        onRetry={() => void keysQ.refetch()}
         dataSource={keys}
-        pagination={false}
-        locale={{ emptyText: <Empty description="还没有 Key" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+        empty="还没有 Key：新建一把，就能在 Claude Code、Cursor 里用平台上的模型"
         columns={[
           {
             title: "Key",
@@ -208,37 +237,26 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
           { title: "最近使用", width: 140, render: (_, k) => fmtTime(k.last_used_at) },
           {
             title: "操作",
-            width: 220,
+            width: 150,
             render: (_, k) => (
-              <Space size={0}>
-                <Button size="small" type="link" onClick={() => setEditing({ key: k })}>
-                  编辑
-                </Button>
-                <Button size="small" type="link" onClick={() => reset(k)}>
-                  重置
-                </Button>
-                {k.status === "blocked" ? (
-                  <Button
-                    size="small"
-                    type="link"
-                    onClick={() =>
-                      act.mutate(
-                        { id: k.id, action: "unblock" },
-                        { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) },
-                      )
-                    }
-                  >
-                    启用
-                  </Button>
-                ) : (
-                  <Button size="small" type="link" onClick={() => block(k)}>
-                    停用
-                  </Button>
-                )}
-                <Button size="small" type="link" danger onClick={() => del(k)}>
-                  删除
-                </Button>
-              </Space>
+              <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, onClick: () => setEditing({ key: k }) },
+                  { key: "reset", label: "重置", primary: true, onClick: () => reset(k) },
+                  k.status === "blocked"
+                    ? {
+                        key: "unblock",
+                        label: "启用",
+                        onClick: () =>
+                          act.mutate(
+                            { id: k.id, action: "unblock" },
+                            { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) },
+                          ),
+                      }
+                    : { key: "block", label: "停用", danger: true, onClick: () => block(k) },
+                  { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                ]}
+              />
             ),
           },
         ]}
@@ -326,9 +344,16 @@ function AllKeys() {
   const { modal, message } = AntdApp.useApp();
   const [type, setType] = useState<"user" | "client">("client");
   const [clientType, setClientType] = useState<string>();
-  const [status, setStatus] = useState<string>();
-  const [q, setQ] = useState("");
-  const keysQ = useMgKeys({ key_type: type, client_type: type === "client" ? clientType : undefined, status });
+  const [status, setStatus] = useState<MgKeyStatus>();
+  const [keyword, setKeyword] = useState("");
+  const query = {
+    key_type: type,
+    client_type: type === "client" ? clientType : undefined,
+    status,
+    q: useDebounced(keyword.trim(), 300),
+  };
+  const { page, pagination } = usePaging(JSON.stringify(query));
+  const keysQ = useMgKeys({ ...query, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
   const typesQ = useMgClientTypes();
   const modelsQ = useMgModels();
   const { createClient, update, reset, block, unblock, remove } = useMgKeyAdminActions();
@@ -339,17 +364,6 @@ function AllKeys() {
   const typeName = (t: string | null) => (t ? (MG_CLIENT_TYPE[t] ?? t) : "—");
   const title = (k: MgKey) =>
     k.key_type === "client" ? `${k.name || k.client_code}（${typeName(k.client_type)} · ${k.client_code}）` : `${k.name} · ${k.label || k.masked}`;
-
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return (keysQ.data ?? []).filter(
-      (k) =>
-        !needle ||
-        k.name.toLowerCase().includes(needle) ||
-        k.label.toLowerCase().includes(needle) ||
-        (k.client_code ?? "").toLowerCase().includes(needle),
-    );
-  }, [keysQ.data, q]);
 
   const confirmReset = (k: MgKey) =>
     modal.confirm({
@@ -374,54 +388,55 @@ function AllKeys() {
       title="Key 管理"
       action={
         type === "client" ? (
-          <Button type="primary" className={pageStyles.action} icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
             新建客户端 Key
           </Button>
         ) : undefined
       }
-    >
-      <div className={pageStyles.filterRow}>
-        <Segmented
-          value={type}
-          onChange={(v) => setType(v as "user" | "client")}
-          options={[
-            { value: "client", label: "客户端 Key" },
-            { value: "user", label: "个人 Key" },
-          ]}
-        />
-        {type === "client" && (
+      toolbar={
+        <ListToolbar>
+          <SearchInput
+            placeholder={type === "client" ? "搜索客户端编码 / 名称" : "搜索持有人 / 用途"}
+            value={keyword}
+            onChange={setKeyword}
+          />
+          <CountFilter
+            value={type}
+            onChange={setType}
+            options={[
+              { value: "client", label: "客户端 Key" },
+              { value: "user", label: "个人 Key" },
+            ]}
+          />
+          {type === "client" && (
+            <Select
+              allowClear
+              placeholder="全部客户端类型"
+              style={{ width: 170 }}
+              value={clientType}
+              onChange={setClientType}
+              options={(typesQ.data ?? []).map((t) => ({ value: t.code, label: `${typeName(t.code)}（${t.code}）` }))}
+            />
+          )}
           <Select
             allowClear
-            placeholder="全部客户端类型"
-            style={{ width: 170 }}
-            value={clientType}
-            onChange={setClientType}
-            options={(typesQ.data ?? []).map((t) => ({ value: t.code, label: `${typeName(t.code)}（${t.code}）` }))}
+            placeholder="全部状态"
+            style={{ width: 130 }}
+            value={status}
+            onChange={setStatus}
+            options={(["active", "pending", "blocked"] as const).map((value) => ({ value, label: MG_KEY_STATUS[value].label }))}
           />
-        )}
-        <Select
-          allowClear
-          placeholder="全部状态"
-          style={{ width: 130 }}
-          value={status}
-          onChange={setStatus}
-          options={Object.entries(MG_KEY_STATUS).map(([value, s]) => ({ value, label: s.label }))}
-        />
-        <Input
-          allowClear
-          placeholder={type === "client" ? "搜索客户端编码 / 名称" : "搜索持有人 / 用途"}
-          style={{ width: 220 }}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-      </div>
-      <Table<MgKey>
-        size="middle"
+        </ListToolbar>
+      }
+    >
+      <DataTable<MgKey>
         rowKey="id"
         loading={keysQ.isPending}
-        dataSource={rows}
-        pagination={{ pageSize: 50, hideOnSinglePage: true }}
-        locale={{ emptyText: <Empty description="没有符合条件的 Key" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+        error={keysQ.error}
+        onRetry={() => void keysQ.refetch()}
+        dataSource={keysQ.data?.data ?? []}
+        pagination={pagination(keysQ.data?.total)}
+        empty="没有符合条件的 Key"
         columns={[
           {
             title: type === "client" ? "客户端" : "持有人 / 用途",
@@ -447,36 +462,28 @@ function AllKeys() {
           { title: "状态", width: 130, render: (_, k) => <KeyStatus k={k} /> },
           {
             title: "操作",
-            width: 230,
+            width: 160,
             render: (_, k) => (
-              <Space size={0}>
-                <Button size="small" type={k.status === "pending" ? "primary" : "link"} onClick={() => setEditing(k)}>
-                  {k.key_type === "client" ? (k.status === "pending" ? "分配模型" : "编辑") : "改限额"}
-                </Button>
-                {k.key_type === "client" && k.status !== "pending" && (
-                  <Button size="small" type="link" onClick={() => confirmReset(k)}>
-                    重置
-                  </Button>
-                )}
-                {k.status === "blocked" ? (
-                  <Button
-                    size="small"
-                    type="link"
-                    onClick={() => unblock.mutate(k.id, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) })}
-                  >
-                    启用
-                  </Button>
-                ) : (
-                  k.status !== "pending" && (
-                    <Button size="small" type="link" onClick={() => setBlocking(k)}>
-                      停用
-                    </Button>
-                  )
-                )}
-                <Button size="small" type="link" danger onClick={() => del(k)}>
-                  删除
-                </Button>
-              </Space>
+              <RowActions
+                items={[
+                  {
+                    key: "edit",
+                    label: k.key_type === "client" ? (k.status === "pending" ? "分配模型" : "编辑") : "改限额",
+                    primary: true,
+                    onClick: () => setEditing(k),
+                  },
+                  k.key_type === "client" &&
+                    k.status !== "pending" && { key: "reset", label: "重置", primary: true, onClick: () => confirmReset(k) },
+                  k.status === "blocked" && {
+                    key: "unblock",
+                    label: "启用",
+                    onClick: () =>
+                      unblock.mutate(k.id, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) }),
+                  },
+                  k.status === "active" && { key: "block", label: "停用", danger: true, onClick: () => setBlocking(k) },
+                  { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
+                ]}
+              />
             ),
           },
         ]}

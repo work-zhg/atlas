@@ -9,23 +9,32 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_lifecycle import Drain
+from atlas_notices import Notices
 from atlas_tenancy import TenantScope
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..access import LEVEL_RANK, Action
-from ..coord import coordinator
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
+from ..notices import PROCESS_CHANGED
 from ..params import MB, UPLOAD_MAX_MB, teamflow_config
-from .deps import AccessDep, PeopleDep, PrincipalDep, ServicesDep, build_services
+from .deps import (
+    AccessDep,
+    Limit,
+    Offset,
+    PeopleDep,
+    PrincipalDep,
+    ServicesDep,
+    build_services,
+)
 from .views import (
     event_out,
     instruction_out,
@@ -40,6 +49,9 @@ from .views import (
 __all__ = ["router"]
 
 router = APIRouter(prefix="/api/v1", tags=["flow"])
+
+#: 实时推送一次从库里取多少条事件；取满了说明后面还有，接着取
+_STREAM_PAGE = 500
 
 
 # ───────────────────────────── 我、选人
@@ -114,20 +126,39 @@ async def list_processes(
     svc: ServicesDep,
     status: str | None = None,
     q: str | None = None,
-) -> list[dict[str, Any]]:
+    template_id: UUID | None = None,
+    mine: bool = False,
+    limit: Limit = 20,
+    offset: Offset = 0,
+) -> dict[str, Any]:
+    """一页流程：等我评审的排最前，其余按编号倒序。
+
+    mine = 只看和我有关的：我发起的、等我评审的、我担任执行角色的。
+    """
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
-    todo = {t.process_uuid for t in await svc.inbox.todos(p.uid, project_uuid=pr.uuid)}
-    procs = await svc.process.list(pr.uuid, status=status, q=q)
-    touched = await svc.process.last_activity([x.uuid for x in procs])
-    # 谁负责（各角色现在的人、数字员工）：同一个锁定版本只解析一次，解析要问用户中心
-    tables: dict[UUID, Any] = {}
+    todos: dict[UUID, list[dict[str, str]]] = {}
+    for t in await svc.inbox.todos(p.uid, project_uuid=pr.uuid):
+        todos.setdefault(t.process_uuid, []).append({"node_id": t.node_id, "kind": t.kind})
+    procs, total = await svc.process.page(
+        pr.uuid,
+        uid=p.uid,
+        waiting=set(todos),
+        status=status,
+        q=q,
+        template_uuid=template_id,
+        mine=mine,
+        limit=limit,
+        offset=offset,
+    )
+    ids = [x.uuid for x in procs]
+    touched = await svc.process.last_activity(ids)
+    # 谁负责：各角色现在的人、数字员工
+    tables = await svc.process.roles_of(pr.uuid, procs)
+    nodes_of = await svc.process.nodes_of(ids)
     out = []
     for proc in procs:
-        if proc.template_version_uuid not in tables:
-            tables[proc.template_version_uuid] = await svc.process.roles(proc)
         table = tables[proc.template_version_uuid]
-        nodes = sorted((await svc.process.nodes(proc)).values(), key=lambda n: n.id)
         out.append(
             {
                 **process_out(proc),
@@ -141,13 +172,14 @@ async def list_processes(
                         "atlas_agent_id": n.atlas_agent_id
                         or (a[1] if (a := table.agents.get(n.exec_role)) else None),
                     }
-                    for n in nodes
+                    for n in nodes_of[proc.uuid]
                 ],
-                "waiting_for_me": proc.uuid in todo,
-                "updated_at": (t.isoformat() if (t := touched.get(proc.uuid)) else None),
+                #: 等我评审的步骤
+                "todos": todos.get(proc.uuid, []),
+                "updated_at": at.isoformat() if (at := touched.get(proc.uuid)) else None,
             }
         )
-    return out
+    return {"data": out, "total": total}
 
 
 @router.post("/projects/{project_id}/processes", status_code=201)
@@ -179,19 +211,22 @@ async def get_process(
         p.has(Action.PROCESS_RUN.operation)
         and LEVEL_RANK[await access.team_level(p, proc.team_uuid)] >= LEVEL_RANK["WRITE"]
     )
+    rows = (await svc.process.nodes_of([proc.uuid]))[proc.uuid]
+    ids = [n.uuid for n in rows]
+    sessions = await svc.collab.sessions_of(ids)
+    reviews = await svc.process.open_reviews(ids)
+    submitted = await svc.process.latest_submissions(ids)
     nodes = []
-    for n in sorted((await svc.process.nodes(proc)).values(), key=lambda x: x.id):
-        ns = await svc.collab.session_of(n.uuid)
+    for n in rows:
+        ns, rr, last = sessions.get(n.uuid), reviews.get(n.uuid), submitted.get(n.uuid)
         executor = p.uid in table.members.get(n.exec_role, [])
-        rr = await svc.process.open_review(n)
-        last = await svc.process.latest_submission(n)
         nodes.append(
             {
                 **node_out(n),
                 "executors": [str(u) for u in table.members.get(n.exec_role, [])],
                 "i_am_executor": executor and can_run,
                 "session": session_out(
-                    ns, can_send=executor and can_run and await svc.collab.can_send(n, ns)
+                    ns, can_send=executor and can_run and svc.collab.can_send(n, ns)
                 ),
                 "open_review": (
                     {
@@ -238,7 +273,7 @@ async def get_node(
         "process": process_out(proc),
         "executors": [str(u) for u in executors],
         "i_am_executor": executor,
-        "session": session_out(ns, can_send=executor and await svc.collab.can_send(n, ns)),
+        "session": session_out(ns, can_send=executor and svc.collab.can_send(n, ns)),
         "submissions": [submission_out(x) for x in await svc.process.submissions(n)],
         "reviews": await _reviews_out(svc, n),
         "instructions": [instruction_out(i) for i in await svc.collab.instructions(n.uuid)],
@@ -386,39 +421,43 @@ async def stream(
     svc: ServicesDep,
     after: int = 0,
 ) -> StreamingResponse:
-    """本流程的实时事件（SSE）：有新事件就按游标从库里取；15 秒一次心跳。鉴权完先还数据库连接。"""
+    """本流程的实时事件（SSE）：有新事件（PROCESS_CHANGED，哪个副本写的都一样）就按游标从库里取；
+    没有通知时每 15 秒自己取一次，顺便发心跳。鉴权完先还数据库连接。
+
+    ★ 本副本要停了就结束这条流：浏览器带着游标自己重连，落到别的副本。
+    """
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     last = request.headers.get("last-event-id")
     cursor = int(last) if last and last.isdigit() else after
     tenant = p.tenant
     await svc.session.commit()
     await svc.session.close()
-    uc, atlas = request.app.state.uc, request.app.state.atlas
+    state = request.app.state
+    notices: Notices = state.notices
+    drain: Drain = state.drain
 
     async def frames() -> AsyncIterator[bytes]:
         nonlocal cursor
-        c = coordinator()
-        q = c.subscribe(proc.uuid)
-        try:
+        with TenantScope.enter(tenant):
+            changes = notices.watch(PROCESS_CHANGED, proc.uuid)
+        async with changes as changed:
             yield b": connected\n\n"
             while True:
                 with TenantScope.enter(tenant):
                     async with get_sessionmaker()() as s:
-                        events = await build_services(s, uc, atlas).process.events(
-                            proc, after=cursor
-                        )
+                        events = await build_services(
+                            s, state.uc, state.atlas, notices
+                        ).process.events(proc, after=cursor, limit=_STREAM_PAGE)
                 for e in events:
                     cursor = e.seq
                     data = json.dumps(event_out(e), ensure_ascii=False)
                     yield f"id: {e.seq}\nevent: {e.type}\ndata: {data}\n\n".encode()
-                try:
-                    await asyncio.wait_for(q.get(), timeout=15)
-                except TimeoutError:
+                if drain.draining:
+                    return
+                if len(events) < _STREAM_PAGE and not await changed.wait():
                     yield b": ping\n\n"
                 if await request.is_disconnected():
                     return
-        finally:
-            c.unsubscribe(proc.uuid, q)
 
     return StreamingResponse(
         frames(),

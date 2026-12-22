@@ -14,11 +14,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx
+from atlas_redis import KeySpace, RedisClient, SharedSlots
 
 from ..capacity import CapacityService
 from ..db.session import get_sessionmaker
@@ -32,7 +34,7 @@ from .base.network.egress import OpenSandboxEgress
 from .exec import ExecutionLedger
 from .native import ImagePolicy, NativeSandboxKind, NativeSandboxService
 from .provisioning.model import QuotaPolicy
-from .provisioning.service import SandboxProvisioning, TenantQuotaCheck
+from .provisioning.service import ColdStarts, SandboxProvisioning, TenantQuotaCheck
 from .session_pod import BridgeLauncher, CliPodKind, SessionPods
 
 if TYPE_CHECKING:
@@ -85,6 +87,7 @@ class SandboxComponent:
         files_transport: httpx.BaseTransport | None = None,
     ) -> SandboxComponent:
         sessions = sessions or get_sessionmaker()
+        client = redis if isinstance(redis, RedisClient) else RedisClient(redis, service="agent")
         runtime = OpenSandboxRuntime(
             lifecycle_servers(settings, transport=transport),
             sessions,
@@ -127,7 +130,10 @@ class SandboxComponent:
             quota=quota,
             cache_s=settings.sandbox_binding_cache_s,
             tenant_quota=tenant_quota,
-            create_concurrency=settings.sandbox_create_concurrency,
+            cold_starts=ColdStarts(
+                SharedSlots(client, KeySpace("agent", "sandbox")),
+                settings.sandbox_create_concurrency,
+            ),
         )
         images = ImagePolicy(
             settings.sandbox_default_image,
@@ -137,12 +143,13 @@ class SandboxComponent:
         provisioning.register(NativeSandboxKind(settings, exec, images))
         provisioning.register(CliPodKind(settings, egress, exec))
 
-        async def open_runs(thread_uuid: UUID) -> tuple[bool, datetime | None]:
+        async def open_runs(
+            thread_uuids: Sequence[UUID],
+        ) -> dict[UUID, tuple[bool, datetime | None]]:
             from ..repositories.run import RunRepository
 
             async with sessions() as session:
-                runs = RunRepository(session)
-                return await runs.has_open_run(thread_uuid), await runs.last_ended_at(thread_uuid)
+                return await RunRepository(session).activity_of(thread_uuids)
 
         return cls(
             runtime=runtime,

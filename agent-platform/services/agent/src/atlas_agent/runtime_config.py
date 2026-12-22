@@ -84,7 +84,7 @@ class RuntimeKeys:
         return cls(
             # ★ 每人上限是租户设置（多租户设计 §9）：租户管理员在本租户份额内定，没定的用系统值。
             #   由原来的系统参数 sandbox.quota_per_user、workspace.quota_mb 换名而来（作用域登记后
-            #   不能改），旧值由 migrate-appconfig 搬过来（config_carryover.py）
+            #   不能改），旧值由 migrate 搬过来（config_carryover.py）
             sandbox_quota=ConfigKey(
                 "capacity.sandboxes_per_person",
                 int,

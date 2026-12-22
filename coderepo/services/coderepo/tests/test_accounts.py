@@ -51,7 +51,7 @@ async def test_email_candidates_confirm_and_reject(env: Env) -> None:
     await env.link(iid, env.wang, 103)
     rows = {
         r["subject"]["name"]: r["account"]
-        for r in (await env.http.get(f"/v1/instances/{iid}/members", headers=h)).json()
+        for r in (await env.http.get(f"/v1/instances/{iid}/members", headers=h)).json()["items"]
     }
     assert rows["王芳"]["username"] == "wangfang" and rows["王芳"]["state"] == "linked"
     assert rows["陈晨"] is None
@@ -194,7 +194,66 @@ async def test_departed_linked_member_still_listed(env: Env) -> None:
         r["subject"]["name"]: r
         for r in (
             await env.http.get(f"/v1/instances/{iid}/members", headers=env.as_(env.admin))
-        ).json()
+        ).json()["items"]
     }
     assert rows["孙磊"]["subject"]["active"] is False
     assert rows["孙磊"]["account"]["username"] == "sunlei"
+
+
+async def test_members_are_paged_and_departed_people_come_in_one_call(env: Env) -> None:
+    inst = await env.connect_gitlab()
+    iid = inst["instance_uuid"]
+    h = env.as_(env.admin)
+    url = f"/v1/instances/{iid}/members"
+    await env.link(iid, env.sun, 107)
+    await env.link(iid, env.wang, 103)
+    for p in (env.sun, env.wang):
+        env.uc.people[p.uid].status = "disabled"
+    env.app.state.coderepo.directory.forget()
+    env.uc.calls.clear()
+    whole = (await env.http.get(url, params={"size": 100}, headers=h)).json()
+    assert whole["total"] == len(whole["items"])
+    gone = {r["subject"]["name"] for r in whole["items"] if not r["subject"]["active"]}
+    assert gone == {"孙磊", "王芳"}
+    # 离职的两个人一次取回，不逐个查
+    assert [c for c in env.uc.calls if c[1].startswith("/open/v1/users/")].count(
+        ("POST", "/open/v1/users/batch")
+    ) == 1
+    assert not [c for c in env.uc.calls if c == ("GET", f"/open/v1/users/{env.sun.uid}")]
+    # 翻页拼起来和一次取全的一样，不漏不重
+    paged: list[str] = []
+    for page in range(1, whole["total"] + 1):
+        r = (await env.http.get(url, params={"page": page, "size": 2}, headers=h)).json()
+        assert r["total"] == whole["total"] and len(r["items"]) <= 2
+        paged += [x["subject"]["uid"] for x in r["items"]]
+    assert paged == [x["subject"]["uid"] for x in whole["items"]]
+    # 只看没有账号的；个数不受搜索影响
+    gap = (await env.http.get(url, params={"without_account": True, "size": 100}, headers=h)).json()
+    assert gap["total"] == whole["without_account"] == whole["total"] - 2
+    assert all(r["account"] is None for r in gap["items"])
+    found = (await env.http.get(url, params={"q": "孙磊"}, headers=h)).json()
+    assert found["total"] == 1 and found["without_account"] == whole["without_account"]
+
+
+async def test_confirm_batch_is_all_or_nothing(env: Env) -> None:
+    inst = await env.connect_gitlab()
+    iid = inst["instance_uuid"]
+    h = env.as_(env.admin)
+    url = f"/v1/instances/{iid}/candidates/confirm"
+    good = {"remote_user_id": "101", "subject_uid": env.zhou.uid}
+    for bad, code in (
+        # 同一批里同一个人写了两次
+        ({"remote_user_id": "104", "subject_uid": env.zhou.uid}, "ACCOUNT_EXISTS"),
+        # 同一个实例账号给了两个人
+        ({"remote_user_id": "101", "subject_uid": env.zhao.uid}, "REMOTE_ACCOUNT_TAKEN"),
+        ({"remote_user_id": "99999", "subject_uid": env.zhao.uid}, "REMOTE_USER_NOT_FOUND"),
+        ({"remote_user_id": "104", "subject_uid": "u-nobody"}, "SUBJECT_NOT_FOUND"),
+    ):
+        r = await env.http.post(url, json={"pairs": [good, bad]}, headers=h)
+        assert r.status_code >= 400 and r.json()["code"] == code, r.text
+        rows = (await env.http.get(f"/v1/instances/{iid}/members", headers=h)).json()["items"]
+        assert all(x["account"] is None for x in rows)
+    # 否认过的一对再确认：否认记录换成已关联
+    await env.http.post(f"/v1/instances/{iid}/candidates/reject", json=good, headers=h)
+    r = await env.http.post(url, json={"pairs": [good]}, headers=h)
+    assert r.status_code == 200 and r.json()[0]["username"] == "zhou.jx", r.text

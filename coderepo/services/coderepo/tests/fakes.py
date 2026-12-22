@@ -144,6 +144,25 @@ class FakeUserCenter:
                 ],
             }
 
+        @app.post("/open/v1/users/batch")
+        async def users_batch(request: Request) -> Any:
+            tenant = _seen(request)
+            ids = (await request.json())["ids"]
+            return [
+                {
+                    "id": p.uid,
+                    "user_type": p.kind,
+                    "account": p.account,
+                    "name": p.name,
+                    "email": p.email,
+                    "status": p.status,
+                    "dept_id": p.dept_id if p.kind == "human" else None,
+                    "owner_id": p.owner_uid,
+                }
+                for p in self.people.values()
+                if p.uid in ids and p.tenant == tenant
+            ]
+
         @app.get("/open/v1/users/{uid}")
         async def user(uid: str, request: Request) -> Any:
             tenant = _seen(request)

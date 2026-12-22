@@ -18,7 +18,7 @@ import { Icon } from "@/components/Icon";
 import styles from "@/components/shell/shell.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { relativeTime } from "@/lib/format";
-import { useDebounced } from "@/lib/hooks";
+import { useDebounced } from "@atlas/ui";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;

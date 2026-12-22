@@ -7,7 +7,8 @@
  * ★ 任何改动之后整体失效记忆相关的查询：一次写入可能同时动到几个主题（取代、移动），
  *   逐个算哪些缓存过期得不偿失。
  */
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PAGE_SIZE } from "@atlas/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, http } from "@/lib/http";
 import { qk } from "./keys";
@@ -15,12 +16,11 @@ import type {
   MemoryBackfill,
   MemoryEntryDetail,
   MemoryEntryList,
-  MemoryRevision,
+  MemoryRevisionList,
   MemorySettings,
   MemoryTopic,
   MemoryTopicDetail,
   MemoryWrite,
-  Thread,
 } from "./types";
 
 const ROOT = ["memories"] as const;
@@ -31,7 +31,7 @@ export const memoryKeys = {
   topic: (code: string) => [...ROOT, "topic", code] as const,
   entries: (q: EntryQuery) => [...ROOT, "entries", q] as const,
   entry: (number: number) => [...ROOT, "entry", number] as const,
-  revisions: [...ROOT, "revisions"] as const,
+  revisions: (page: number) => [...ROOT, "revisions", page] as const,
   settings: [...ROOT, "settings"] as const,
   backfills: (unseen: boolean) => [...ROOT, "backfills", unseen] as const,
 };
@@ -112,12 +112,14 @@ export function useMemoryEntry(number: number | null) {
   });
 }
 
-export function useMemoryRevisions(enabled: boolean) {
+/** 修订历史的一页，新的在前 */
+export function useMemoryRevisions(page: number) {
   return useQuery({
-    queryKey: memoryKeys.revisions,
-    queryFn: () => http.get<{ data: MemoryRevision[] }>("/v1/memories/revisions", { limit: 100 }),
-    enabled,
+    queryKey: memoryKeys.revisions(page),
+    queryFn: () =>
+      http.get<MemoryRevisionList>("/v1/memories/revisions", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
     retry,
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -169,23 +171,28 @@ export function useMemoryMutation<A, R>(fn: (arg: A) => Promise<R>) {
   });
 }
 
+export interface SourceThread {
+  id: string;
+  title: string;
+  parent_thread_id: string | null;
+}
+
 /**
- * 记忆的出处会话（条目 origin.thread）。★ 按 id 逐个取而不是用会话列表：列表只有最近 30 个，
- * 记忆可能来自更早的会话。已删除的会话返回 null（记忆还在，出处没了）。
+ * 记忆的出处会话（条目 origin.thread），一页的一次取。★ 按 id 取而不是用会话列表：列表只有最近
+ * 30 个，记忆可能来自更早的会话。已删除的会话不在结果里（记忆还在，出处没了）。
  */
 export function useSourceThreads(ids: string[]) {
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: qk.threads.detail(id),
-      queryFn: async () => {
-        try {
-          return await http.get<Thread>(`/v1/threads/${id}`);
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 404) return null;
-          throw err;
-        }
-      },
-      staleTime: 60_000,
-    })),
+  const wanted = [...ids].sort();
+  return useQuery({
+    queryKey: qk.threads.batch(wanted),
+    queryFn: async () => {
+      const { data } = await http.post<{ data: SourceThread[] }>("/v1/threads/batch", {
+        ids: wanted,
+      });
+      return new Map(data.map((t) => [t.id, t]));
+    },
+    enabled: wanted.length > 0,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }

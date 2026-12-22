@@ -6,11 +6,13 @@ requires-python = ">=3.13"
 dependencies = [
   "atlas-acp",
   # 运行期可改的业务参数（配额、镜像白名单）：runtime_config.py
+  "atlas-lifecycle",
   "atlas-appconfig",
   "atlas-engine",
   "atlas-host",
   # Run 执行器的兜底和续租是它的实例任务（c4-model/agent/executor/design-run-dispatch.html）
   "atlas-jobs",
+  "atlas-notices",
   "atlas-jsonrpc",
   # 沙箱令牌交 KMS 加解密（atlas_agent/kms.py）
   "atlas-kmsclient",

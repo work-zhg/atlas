@@ -48,6 +48,10 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import atlas_appconfig
+import atlas_opsapi
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import select
 
@@ -68,7 +72,10 @@ from .shared.kernel import Interface, ModelCaps, Price
 from .shared.params import ParamSpec
 from .shared.upstream import AddressGuard
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
+)
 
 
 def _port() -> int:
@@ -86,11 +93,10 @@ def _preload() -> None:
 
 
 def serve() -> None:
-    import uvicorn
-
     from .api.app import create_app
 
-    uvicorn.run(create_app(), host=os.environ.get("ATLAS_MODELGW_HOST", "0.0.0.0"), port=_port())
+    SCHEMA.require_current(get_settings().database_url)
+    run_server(create_app(), host=os.environ.get("ATLAS_MODELGW_HOST", "0.0.0.0"), port=_port())
 
 
 def _gateway_port() -> int:
@@ -99,44 +105,22 @@ def _gateway_port() -> int:
 
 
 def gateway() -> None:
-    """模型网关：所有模型调用的入口（和管理平台分开部署）。"""
-    import uvicorn
-
+    """模型网关：所有模型调用的入口（和管理平台分开部署）。库由管理平台迁移，这里只检查。"""
     from .gateway.app import create_gateway_app
 
-    uvicorn.run(
+    settings = get_settings()
+    SCHEMA.require_current(settings.database_url)
+    run_server(
         create_gateway_app(),
         host=os.environ.get("ATLAS_MODELGW_HOST", "0.0.0.0"),
         port=_gateway_port(),
-        timeout_graceful_shutdown=get_settings().drain_timeout_s,
+        graceful_s=settings.drain_timeout_s,
     )
 
 
 def migrate(revision: str = "head") -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-    asyncio.run(_upgrade_opsapi())
-
-
-async def _upgrade_opsapi() -> None:
-    """嵌入的公共库的表：运营接口库、应用配置（系统参数）；各自的版本表。"""
-    from atlas_appconfig import upgrade as upgrade_appconfig
-    from atlas_opsapi import upgrade
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(upgrade)
-            await conn.run_sync(upgrade_appconfig)
-    finally:
-        await engine.dispose()
+    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
+    SCHEMA.migrate(get_settings().database_url, revision)
 
 
 class _Tools:
@@ -411,6 +395,7 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
     settings = get_settings()
 
     async def run(_: Any) -> int:
+        from atlas_notices import Notices
         from atlas_redis import RedisConfig, RedisRuntime
 
         # 网关看 Redis 里的配置版本号：搬完账号要递增它
@@ -420,11 +405,11 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
             else None
         )
         if redis_rt is not None:
-            notify.use_redis(redis_rt.commands, pubsub=redis_rt.pubsub)
+            notify.connect(redis_rt.commands, Notices(redis_rt.notices))
         try:
             report = await kms_migrate(tools.secrets)
         finally:
-            notify.use_redis(None)
+            notify.connect(None)
             if redis_rt is not None:
                 await redis_rt.aclose()
         for what, (ok, failed) in report.items():
@@ -464,6 +449,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
     settings = get_settings()
 
     async def run(session: Any) -> None:
+        from atlas_notices import Notices
         from atlas_redis import RedisConfig, RedisRuntime
 
         redis_rt = (
@@ -472,7 +458,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
             else None
         )
         if redis_rt is not None:
-            notify.use_redis(redis_rt.commands, pubsub=redis_rt.pubsub)
+            notify.connect(redis_rt.commands, Notices(redis_rt.notices))
         try:
             registry = tools.registry(session)
             own = await registry.by_name(args.model)
@@ -520,7 +506,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
             print(f"已把 {args.model} 转成市场模型（{row.uuid}）")
             print(f"这个企业改为转来添加（{visibility}）")
         finally:
-            notify.use_redis(None)
+            notify.connect(None)
             if redis_rt is not None:
                 await redis_rt.aclose()
 

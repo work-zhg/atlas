@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -56,7 +56,7 @@ from .events import CatalogEvents
 from .repository import AnyService, ServiceRepository
 from .sync import DefinitionSync, tool_from
 
-__all__ = ["Preview", "ServiceCatalog", "validate_connection"]
+__all__ = ["NewTool", "Preview", "ServiceCatalog", "validate_connection"]
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,16 @@ def _defined(
     return define(service, name, description, schema, annotations_for(effect))
 
 
+@dataclass(frozen=True)
+class NewTool:
+    """REST：手工添加的一个接口。"""
+
+    name: str
+    description: str
+    effect: str
+    mapping: Mapping[str, Any]
+
+
 @dataclass
 class Preview:
     """登记前、重新导入时给管理员看的：上游接入发现的，加上 MCP 代理规范化后的工具定义。"""
@@ -150,11 +160,17 @@ class ServiceCatalog:
     async def get(self, name: str) -> McpService:
         return await self.repo.get(name)
 
+    async def get_many(self, names: Collection[str]) -> dict[str, McpService]:
+        return await self.repo.get_many(names)  # type: ignore[return-value]
+
     async def tools(self, svc: McpService, *, include_removed: bool = False) -> list[McpTool]:
         return await self.repo.tools(svc, include_removed=include_removed)
 
-    async def callable_tools(self, svc: McpService) -> list[McpTool]:
-        return [t for t in await self.repo.tools(svc) if t.callable()]
+    async def tools_of(
+        self, services: Collection[AnyService], *, include_removed: bool = False
+    ) -> dict[UUID, list[McpTool]]:
+        """多个服务的工具：{服务 uuid: 工具}。"""
+        return await self.repo.tools_of(services, include_removed=include_removed)  # type: ignore[return-value]
 
     # ------------------------------------------------------------------ 发现（预览）
 
@@ -488,33 +504,32 @@ class ServiceCatalog:
 
     # ------------------------------------------------------------------ 工具
 
-    async def add_tool(
-        self,
-        name: str,
-        *,
-        tool_name: str,
-        description: str,
-        effect: str,
-        mapping: Mapping[str, Any],
-        actor: str,
-    ) -> McpTool:
-        """REST：手工添加一个接口。"""
+    async def add_tools(
+        self, name: str, tools: Sequence[NewTool], *, actor: str
+    ) -> Sequence[McpTool]:
+        """REST：手工添加接口（管理页面一次一个；登记文件里可以有好几个）。"""
         row = await self._editable(name)
         if row.kind != "rest":
             raise Invalid("只有 REST 转换的服务能手工添加接口")
-        rest_up.check_name(tool_name)
-        if not description.strip():
-            raise Invalid("请填写描述")
-        if effect not in ("read", "write", "destructive"):
-            raise Invalid("副作用只能是 read、write、destructive")
-        if any(t.name == tool_name for t in await self.repo.tools(row, include_removed=True)):
-            raise Conflict(f"工具名 {tool_name} 已存在")
-        tool = self._rest_tool(row.name, tool_name, description.strip(), effect, mapping)
-        tool.service_uuid = row.uuid
-        self.session.add(tool)
+        taken = {t.name for t in await self.repo.tools(row, include_removed=True)}
+        rows = []
+        for t in tools:
+            rest_up.check_name(t.name)
+            if not t.description.strip():
+                raise Invalid("请填写描述")
+            if t.effect not in ("read", "write", "destructive"):
+                raise Invalid("副作用只能是 read、write、destructive")
+            if t.name in taken:
+                raise Conflict(f"工具名 {t.name} 已存在")
+            taken.add(t.name)
+            tool = self._rest_tool(row.name, t.name, t.description.strip(), t.effect, t.mapping)
+            tool.service_uuid = row.uuid
+            rows.append(tool)
+        self.session.add_all(rows)
         await self.session.flush()
-        self._audit(actor=actor, action="tool.create", target=f"{name}/{tool_name}")
-        return tool
+        for tool in rows:
+            self._audit(actor=actor, action="tool.create", target=f"{name}/{tool.name}")
+        return rows
 
     async def edit_tool(
         self,

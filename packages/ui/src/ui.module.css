@@ -1,0 +1,256 @@
+/* ---------- 页头 ---------- */
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  min-height: 36px;
+}
+
+.back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  color: var(--fg-2);
+}
+
+.back:hover {
+  background: var(--bg-2);
+  color: var(--fg);
+}
+
+.headMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.headTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.headSub {
+  margin-top: 2px;
+  color: var(--fg-3);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.headExtra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+@media print {
+  .back,
+  .headExtra {
+    display: none;
+  }
+}
+
+/* ---------- 工具栏：左边搜索和筛选，右边按钮 ---------- */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.toolbarExtra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.count {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+/* ---------- 表格 ---------- */
+.frame {
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+/* 分页条在白底框里面，左右留白和单元格对齐 */
+.frame :global(.ant-table-pagination.ant-pagination) {
+  margin: 12px 16px;
+}
+
+/* 最后一行的下边框和外框叠在一起，会显得粗 */
+.frame :global(.ant-table-tbody > tr:last-child > td) {
+  border-bottom: none;
+}
+
+.frame :global(.ant-spin-container:has(> .ant-table-pagination) .ant-table-tbody > tr:last-child > td) {
+  border-bottom: 1px solid var(--line);
+}
+
+.open {
+  cursor: pointer;
+}
+
+.empty {
+  padding: 20px 0;
+  color: var(--fg-3);
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+/* ---------- 卡片网格 ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+/* 悬停只变边框：上浮、加阴影时，整排卡片会跟着抖 */
+.card[data-open="1"] {
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.card[data-open="1"]:hover {
+  border-color: var(--primary-hover);
+}
+
+.card[data-muted="1"] {
+  opacity: 0.6;
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cardIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.cardMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 整张卡片都能点：标题的链接铺满卡片，里面的按钮叠在它上面 */
+.card[data-open="1"] {
+  position: relative;
+}
+
+.cardLink,
+.cardLink:hover {
+  color: inherit;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cardSub {
+  overflow: hidden;
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardDesc {
+  display: -webkit-box;
+  min-height: 40px;
+  overflow: hidden;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: auto;
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.cardFootMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardActions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* 表格里还有之前的数据，但这次刷新失败 */
+.stale {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--danger);
+  font-size: 12.5px;
+}

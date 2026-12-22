@@ -19,6 +19,7 @@ dependencies = [
   "pydantic-settings>=2.6",
   "httpx>=0.27",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
+  "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
   # 系统参数（param 字段）：运营中心改，不读环境变量

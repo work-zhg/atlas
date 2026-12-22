@@ -232,7 +232,7 @@ class MetaService:
             if name not in allowed:
                 continue
             config = catalog.server(name)
-            snap = await catalog.snapshot(name)
+            snap = catalog.snapshot(name)
             assert config is not None
             tools.extend(self._tool_infos(name, config, snap, reviews, allowed[name]))
         return tools, out

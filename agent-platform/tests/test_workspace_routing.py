@@ -18,10 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import boto3
+import httpx
 import pytest
 from atlas_agent.config import get_settings
 from atlas_agent.providers.filesystem import Workspace, WorkspaceRouting
 from atlas_agent.redisx import make_redis
+from atlas_agent.sandbox.base.execution.execd import ExecdFileSession
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef
@@ -130,6 +132,11 @@ _OPS: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = [
     ("adelete", ("dir/b.txt",), {}),
     ("adelete", ("dir",), {"recursive": True}),
     ("adelete", ("dir",), {"recursive": True}),
+    ("awrite", ("m/x.txt", "x"), {}),
+    ("awrite", ("m/sub/y.txt", "y"), {}),
+    ("awrite", ("n.txt", "n"), {}),
+    ("adelete_many", (["n.txt", "gone.txt"], ["m", "nothing-here"]), {}),  # 已经不在的跳过
+    ("adelete_many", (["../../a.txt"], []), {}),
     ("asearch", ("",), {"pattern": "**"}),
 ]
 
@@ -148,6 +155,22 @@ async def test_routed_and_direct_paths_give_identical_results(
     mount = workspace_dir(fake, ws)
     on_mount = sorted(f.relative_to(mount).as_posix() for f in mount.rglob("*") if f.is_file())
     assert on_mount == [".cache/x", "a.txt"]  # 都落在了 Pod 的挂载上
+
+
+def test_removing_thousands_of_files_splits_the_url() -> None:
+    """★ execd 删文件的路径在查询串里：一个大文件夹拼成一个 URL 会超过 httpx 的 64 KB 上限。"""
+    sent: list[httpx.URL] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url)
+        return httpx.Response(200)
+
+    files = ExecdFileSession("http://execd", "t", transport=httpx.MockTransport(handle))
+    paths = [f"/data/files/项目资料/第 {i} 个文件.md" for i in range(3000)]
+    files.remove(paths)
+    files.remove([])
+    assert [p for url in sent for p in url.params.get_list("path")] == paths
+    assert max(len(str(url)) for url in sent) < 8000
 
 
 # ──────────────────────────────────────────────── 一致性：工具与命令看到同一份数据

@@ -3,7 +3,8 @@
 技能的内容、审查、发布在技能应用（atlas-skill 的 /api/v1/*）；这里只有运行时
 才知道的那一半：被谁引用、用得怎样、MCP server 此刻的工具定义。
 
-★ 角色检查（builder+ / 刷新 admin）还没加：这几个接口只要登录即可。
+★ 角色检查（builder+）还没加：这几个接口只要登录即可。
+★ 重新拉取某个服务的工具定义在 MCP 网关（它管注册表和拉取），这里不再转一道。
 """
 
 from __future__ import annotations
@@ -52,9 +53,3 @@ async def list_mcp_servers(service: CatalogServiceDep) -> McpServerListOut:
 @router.get("/mcp/servers/{name}", response_model=McpServerDetailOut)
 async def get_mcp_server(name: str, service: CatalogServiceDep) -> McpServerDetailOut:
     return await service.mcp_server(name)
-
-
-@router.post("/mcp/servers/{name}/refresh", response_model=McpServerDetailOut)
-async def refresh_mcp_server(name: str, service: CatalogServiceDep) -> McpServerDetailOut:
-    """强制重新发现。同一 server 10 秒内只执行一次。"""
-    return await service.refresh_mcp_server(name)

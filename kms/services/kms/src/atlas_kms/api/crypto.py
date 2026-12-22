@@ -4,6 +4,8 @@
     POST /v1/decrypt    {ciphertext}       → {plaintext, key, version}
     POST /v1/rewrap     {ciphertext}       → {ciphertext, version, rewrapped}
     POST /v1/data-keys  {key}              → {plaintext, ciphertext, version}
+    POST /v1/decrypt/batch、/v1/rewrap/batch  {ciphertexts}      → {items}：逐条的结果或 error，
+    POST /v1/encrypt/batch                    {key, plaintexts}  → {items}  和请求里的顺序一致
 
 明文在线路上是 base64。每个请求：认调用方（X-Caller-App）→ 按编码（或密文头）取密钥 → 查授权 →
 加解密 → 记审计。被拒、失败的也记，审计和这次请求同步写：写不进去这次请求就失败（503）。
@@ -14,12 +16,13 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Awaitable, Callable
-from dataclasses import replace
-from typing import Any
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import CallerDenied, Operation
@@ -35,23 +38,37 @@ router = APIRouter(prefix="/v1", tags=["crypto"])
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
+def _require_b64(v: str) -> str:
+    try:
+        base64.b64decode(v, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("plaintext 要 base64") from exc
+    return v
+
+
+Plaintext = Annotated[str, AfterValidator(_require_b64)]
+
+
 class EncryptIn(BaseModel):
     key: str = Field(max_length=64)
-    #: base64
-    plaintext: str
-
-    @field_validator("plaintext")
-    @classmethod
-    def _b64(cls, v: str) -> str:
-        try:
-            base64.b64decode(v, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("plaintext 要 base64") from exc
-        return v
+    plaintext: Plaintext
 
 
 class CiphertextIn(BaseModel):
     ciphertext: str = Field(max_length=200_000)
+
+
+#: 批量接口一次最多几条
+BATCH_MAX = 100
+
+
+class PlaintextsIn(BaseModel):
+    key: str = Field(max_length=64)
+    plaintexts: list[Plaintext] = Field(max_length=BATCH_MAX)
+
+
+class CiphertextsIn(BaseModel):
+    ciphertexts: list[Annotated[str, Field(max_length=200_000)]] = Field(max_length=BATCH_MAX)
 
 
 class DataKeyIn(BaseModel):
@@ -80,20 +97,26 @@ Work = Callable[
 ]
 
 
+@dataclass(frozen=True)
+class _Item:
+    """请求里的一条：用哪把密钥的哪个版本、做什么。code 为空 = 密文头解不开。"""
+
+    code: str | None
+    version: int | None
+    work: Work
+
+
 async def _handle(
-    request: Request,
-    *,
-    op: Operation,
-    action: AuditAction,
-    code: str | None,
-    version: int | None,
-    malformed: bool,
-    work: Work,
-) -> dict[str, Any]:
+    request: Request, *, op: Operation, action: AuditAction, items: Sequence[_Item]
+) -> list[dict[str, Any] | KmsError]:
+    """逐条的结果或失败原因，和 items 一一对应。单条接口就是只有一条的批量（_only）。
+
+    ★ 一条没过（没授权、解不开、版本停用）不影响别的；认不出调用方是整个请求被拒。
+    ★ 密钥、授权、材料各查一次库，不随条数增长；审计一条一行，和这次请求一起提交。
+    """
     kms: Kms = request.app.state.kms
-    raw_caller = (request.headers.get("x-caller-app") or "").strip()[:64] or None
     meta = RequestMeta(
-        caller_code=raw_caller,
+        caller_code=(request.headers.get("x-caller-app") or "").strip()[:64] or None,
         actor_uid=uuid_header(request, "x-uid"),
         tenant_uuid=uuid_header(request, "x-tenant-id"),
         request_id=request_id(request),
@@ -101,56 +124,104 @@ async def _handle(
     )
     async with kms.sessions() as session:
         audit = AuditLog(session)
-        #: 取到的密钥（uuid，编码）先抄下来：回滚之后 ORM 对象就不能再读了
-        found: tuple[Any, str] | None = None
-
-        def record(
-            outcome: Outcome, reason: str | None = None, v: int | None = None, **kw: Any
-        ) -> None:
+        access = kms.access(session)
+        try:
+            caller = access.caller(request.headers)
+        except CallerDenied as d:
+            for item in items:
+                audit.record(
+                    meta,
+                    action,
+                    key_code=item.code[:64] if item.code else None,
+                    version=item.version,
+                    outcome=Outcome.DENIED,
+                    reason=d.reason,
+                )
+            await _commit(session)
+            raise d.error from None
+        meta = replace(meta, caller_code=caller)
+        keys = await kms.keys(session).by_codes(item.code for item in items if item.code)
+        granted = await access.granted(caller, [k.key_uuid for k in keys.values()], op)
+        await kms.vault(session).prefetch(_versions(items, keys, granted))
+        crypto = kms.crypto(session)
+        out: list[dict[str, Any] | KmsError] = []
+        # 逐个：密钥、授权、材料上面已经一次取齐，这里只在内存里加解密
+        for item in items:
+            key = keys.get(item.code) if item.code else None
+            used, params, outcome, reason = item.version, None, Outcome.OK, None
+            result: dict[str, Any] | KmsError
+            try:
+                if item.code is None:
+                    raise CryptoFailure(
+                        "DECRYPT_FAILED",
+                        "malformed",
+                        "解不开：密文不对（被改过、截断了，或不是 KMS 的密文）",
+                    )
+                access.authorize(caller, key.key_uuid if key else None, item.code, op, granted)
+                assert key is not None
+                result, used, params = await item.work(crypto, key)
+            except CallerDenied as d:
+                result, outcome, reason = d.error, Outcome.DENIED, d.reason
+            except CryptoFailure as f:
+                denied = f.code in ("KEY_DISABLED", "VERSION_UNUSABLE")
+                result, reason = _public(f), f.reason
+                outcome = Outcome.DENIED if denied else Outcome.FAILED
+                used = f.version if f.version is not None else item.version
+            except Unavailable as e:  # 材料或根密钥出了问题：记下来，这一条回 503
+                result, outcome, reason = e, Outcome.FAILED, e.code.lower()[:64]
             audit.record(
                 meta,
                 action,
-                key_uuid=found[0] if found else None,
-                key_code=found[1] if found else (code[:64] if code else None),
-                version=v if v is not None else version,
+                key_uuid=key.key_uuid if key else None,
+                key_code=key.code if key else (item.code[:64] if item.code else None),
+                version=used,
                 outcome=outcome,
                 reason=reason,
-                **kw,
+                params=params,
             )
-
-        try:
-            access = kms.access(session)
-            caller = access.caller(request.headers)
-            meta = replace(meta, caller_code=caller)
-            if malformed or code is None:
-                raise CryptoFailure(
-                    "DECRYPT_FAILED",
-                    "malformed",
-                    "解不开：密文不对（被改过、截断了，或不是 KMS 的密文）",
-                )
-            key = await kms.keys(session).by_code(code)
-            found = (key.key_uuid, key.code) if key else None
-            await access.authorize(caller, key.key_uuid if key else None, code, op)
-            assert key is not None
-            result, used, params = await work(kms.crypto(session), key)
-            record(Outcome.OK, v=used, params=params)
-        except CallerDenied as d:
-            record(Outcome.DENIED, d.reason)
-            await _commit(session)
-            raise d.error from None
-        except CryptoFailure as f:
-            denied = f.code in ("KEY_DISABLED", "VERSION_UNUSABLE")
-            record(Outcome.DENIED if denied else Outcome.FAILED, f.reason, v=f.version)
-            await _commit(session)
-            raise _public(f) from None
-        except Unavailable as e:
-            # 材料或根密钥出了问题：记下来再回 503
-            await session.rollback()
-            record(Outcome.FAILED, e.code.lower()[:64])
-            await _commit(session)
-            raise
+            out.append(result)
         await _commit(session)
-        return result
+        return out
+
+
+def _versions(
+    items: Sequence[_Item], keys: Mapping[str, Key], granted: Collection[UUID]
+) -> Iterator[tuple[UUID, int]]:
+    """这一批会用到哪些版本的材料：密文写的那个版本，和主版本（加密、换新用）。"""
+    for item in items:
+        key = keys.get(item.code) if item.code else None
+        if key is None or key.key_uuid not in granted:
+            continue
+        yield key.key_uuid, key.primary_version
+        written = key.version(item.version) if item.version is not None else None
+        if written is not None and written.can_decrypt():
+            yield key.key_uuid, written.version
+
+
+def _only(results: list[dict[str, Any] | KmsError]) -> dict[str, Any]:
+    [result] = results
+    if isinstance(result, KmsError):
+        raise result from None
+    return result
+
+
+def _rows(results: list[dict[str, Any] | KmsError]) -> dict[str, Any]:
+    """批量接口的响应：每条要么是单条接口的响应，要么是 error（连同单条时会回的状态码）。"""
+    return {
+        "items": [
+            {
+                "error": {
+                    "status": r.status_code,
+                    "code": r.code,
+                    "message": r.message,
+                    "details": r.details,
+                }
+            }
+            if isinstance(r, KmsError)
+            else r
+            for r in results
+        ]
+    }
 
 
 async def _commit(session: AsyncSession) -> None:
@@ -161,60 +232,27 @@ async def _commit(session: AsyncSession) -> None:
         raise Unavailable("AUDIT_FAILED", "审计写不进去，这次请求不做") from exc
 
 
-def _parse(text: str) -> tuple[Ciphertext | None, bool]:
+def _parse(text: str) -> Ciphertext | None:
+    """解不开头的返回 None：和「被改过」一样回 DECRYPT_FAILED，不说是哪种原因。"""
     try:
-        return Ciphertext.parse(text), False
+        return Ciphertext.parse(text)
     except MalformedCiphertext:
-        return None, True
+        return None
 
 
-@router.post("/encrypt")
-async def encrypt(body: EncryptIn, request: Request) -> dict[str, Any]:
-    plain = base64.b64decode(body.plaintext)
-
-    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
-        sealed = await c.encrypt(key, plain)
-        return (
-            {"ciphertext": str(sealed.ciphertext), "key": key.code, "version": sealed.version},
-            sealed.version,
-            None,
-        )
-
-    return await _handle(
-        request,
-        op=Operation.ENCRYPT,
-        action=AuditAction.ENCRYPT,
-        code=body.key,
-        version=None,
-        malformed=False,
-        work=work,
-    )
-
-
-@router.post("/decrypt")
-async def decrypt(body: CiphertextIn, request: Request, response: Response) -> dict[str, Any]:
-    ct, malformed = _parse(body.ciphertext)
-    response.headers.update(_NO_STORE)
+def _decrypt(text: str) -> _Item:
+    ct = _parse(text)
 
     async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
         assert ct is not None
         plain = await c.decrypt(key, ct)
         return {"plaintext": _b64(plain), "key": key.code, "version": ct.version}, ct.version, None
 
-    return await _handle(
-        request,
-        op=Operation.DECRYPT,
-        action=AuditAction.DECRYPT,
-        code=ct.code if ct else None,
-        version=ct.version if ct else None,
-        malformed=malformed,
-        work=work,
-    )
+    return _Item(ct.code if ct else None, ct.version if ct else None, work)
 
 
-@router.post("/rewrap")
-async def rewrap(body: CiphertextIn, request: Request) -> dict[str, Any]:
-    ct, malformed = _parse(body.ciphertext)
+def _rewrap(text: str) -> _Item:
+    ct = _parse(text)
 
     async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
         assert ct is not None
@@ -227,14 +265,75 @@ async def rewrap(body: CiphertextIn, request: Request) -> dict[str, Any]:
         # 审计里的版本是读的那个（旧版本）：「最近一次解密」据此判断旧版本还有没有人用
         return out, ct.version, ({"to": sealed.version} if changed else None)
 
-    return await _handle(
-        request,
-        op=Operation.REWRAP,
-        action=AuditAction.REWRAP,
-        code=ct.code if ct else None,
-        version=ct.version if ct else None,
-        malformed=malformed,
-        work=work,
+    return _Item(ct.code if ct else None, ct.version if ct else None, work)
+
+
+def _encrypt(code: str, text: str) -> _Item:
+    plain = base64.b64decode(text)
+
+    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
+        sealed = await c.encrypt(key, plain)
+        return (
+            {"ciphertext": str(sealed.ciphertext), "key": key.code, "version": sealed.version},
+            sealed.version,
+            None,
+        )
+
+    return _Item(code, None, work)
+
+
+@router.post("/encrypt")
+async def encrypt(body: EncryptIn, request: Request) -> dict[str, Any]:
+    items = [_encrypt(body.key, body.plaintext)]
+    return _only(
+        await _handle(request, op=Operation.ENCRYPT, action=AuditAction.ENCRYPT, items=items)
+    )
+
+
+@router.post("/encrypt/batch")
+async def encrypt_batch(body: PlaintextsIn, request: Request) -> dict[str, Any]:
+    """用同一把密钥加密多条。逐条给结果。"""
+    items = [_encrypt(body.key, text) for text in body.plaintexts]
+    return _rows(
+        await _handle(request, op=Operation.ENCRYPT, action=AuditAction.ENCRYPT, items=items)
+    )
+
+
+@router.post("/decrypt")
+async def decrypt(body: CiphertextIn, request: Request, response: Response) -> dict[str, Any]:
+    response.headers.update(_NO_STORE)
+    items = [_decrypt(body.ciphertext)]
+    return _only(
+        await _handle(request, op=Operation.DECRYPT, action=AuditAction.DECRYPT, items=items)
+    )
+
+
+@router.post("/decrypt/batch")
+async def decrypt_batch(
+    body: CiphertextsIn, request: Request, response: Response
+) -> dict[str, Any]:
+    """一次解开多条（一个会话要用的全部凭据）。逐条给结果，一条解不开不影响别的。"""
+    response.headers.update(_NO_STORE)
+    items = [_decrypt(text) for text in body.ciphertexts]
+    return _rows(
+        await _handle(request, op=Operation.DECRYPT, action=AuditAction.DECRYPT, items=items)
+    )
+
+
+@router.post("/rewrap")
+async def rewrap(body: CiphertextIn, request: Request) -> dict[str, Any]:
+    items = [_rewrap(body.ciphertext)]
+    return _only(
+        await _handle(request, op=Operation.REWRAP, action=AuditAction.REWRAP, items=items)
+    )
+
+
+@router.post("/rewrap/batch")
+async def rewrap_batch(body: CiphertextsIn, request: Request) -> dict[str, Any]:
+    """一次换新多条（轮换以后，应用的维护任务分批换自己表里的密文）。逐条给结果。"""
+    items = [_rewrap(text) for text in body.ciphertexts]
+    return _rows(
+        await _handle(request, op=Operation.REWRAP, action=AuditAction.REWRAP, items=items)
     )
 
 
@@ -254,12 +353,7 @@ async def data_key(body: DataKeyIn, request: Request, response: Response) -> dic
             None,
         )
 
-    return await _handle(
-        request,
-        op=Operation.DATA_KEY,
-        action=AuditAction.DATA_KEY,
-        code=body.key,
-        version=None,
-        malformed=False,
-        work=work,
+    item = _Item(body.key, None, work)
+    return _only(
+        await _handle(request, op=Operation.DATA_KEY, action=AuditAction.DATA_KEY, items=[item])
     )

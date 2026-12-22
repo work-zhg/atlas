@@ -1,5 +1,5 @@
 /*
- * TeamFlow 的页面样式：设计变量用 @atlas/chat-ui 的 tokens.css（和 Atlas 同一套浅色），
+ * TeamFlow 的页面样式：设计变量用 @atlas/ui 的 tokens.css（和 Atlas 同一套浅色），
  * 这里只放 TeamFlow 自己的版式和组件（流程图、节点页、评审、追溯、编排器），沿用原型第三版的样子。
  */
 :root {
@@ -39,11 +39,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .tf-scroll { flex: 1; min-width: 0; overflow-y: auto; }
 .tf-page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 60px; }
 .tf-page.narrow { max-width: 1000px; }
-.tf-crumb { font-size: 12px; color: var(--fg-3); margin-bottom: 6px; }
-.tf-crumb a { color: var(--fg-3); }
-.tf-crumb a:hover { color: var(--primary); }
-.tf-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
-.tf-head .sub { margin-top: 4px; color: var(--fg-3); font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; }
 .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: -4px 0 16px; }
 .tabs a { padding: 8px 0; color: var(--fg-3); font-weight: 550; position: relative; display: inline-flex; align-items: center; gap: 5px; }
@@ -68,9 +63,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 10px 14px; font-size: 13.5px; margin: 0; }
 .kv dt { color: var(--fg-3); }
 .kv dd { margin: 0; min-width: 0; }
-.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-.tcard { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: box-shadow 0.12s, border-color 0.12s; color: inherit; display: block; }
-.tcard:hover { box-shadow: var(--shadow-md); border-color: #d9dce5; }
 .ic2 { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #fff; flex: none; font-weight: 650; }
 .mini { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 10px; font-size: 11.5px; color: var(--fg-3); }
 .mini .n { padding: 2px 6px; border-radius: 5px; background: var(--tf-line-soft); }
@@ -207,8 +199,7 @@ h3 { font-size: 14px; font-weight: 650; }
 .pickrow { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--bg-1); }
 .pickrow:hover { background: var(--bg-2); }
 .pickrow.on { border-color: var(--primary-hover); background: #f8f8ff; }
-.table-click tbody tr { cursor: pointer; }
-.table-click tbody tr.row-todo > td { background: #fffaf2; }
+tbody tr.row-todo > td { background: #fffaf2; }
 
 /* ---------- 流程表单：编排器的表单页签（左字段列表 + 中间预览 / 规则 / JSON + 右字段设置） ---------- */
 .fe { display: grid; grid-template-columns: 264px minmax(0, 1fr) 360px; flex: 1; min-height: 0; }

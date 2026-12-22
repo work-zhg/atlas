@@ -48,6 +48,7 @@ class TenantSweep:
         with TenantScope.system(SystemReason.SWEEP):
             items = list(await fetch())
         ok = failed = 0
+        # 逐个：每条进入各自的租户上下文，一条失败不挡后面的
         for item, tenant in items:
             try:
                 with TenantScope.enter(tenant):

@@ -5,37 +5,36 @@
  * 各系统各管自己的共用设施（Atlas：同时运行的对话、沙箱、工作空间存储；知识库：知识库文件），只有数字。
  * 份额可以多分：总量占满时所有企业按先来后到排队。
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, Space, Table, Tooltip } from "antd";
+import { DataTable, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Button, Card, Space, Tooltip } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, QUOTA_LABEL, SystemIcon, errorText, quotaText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, QUOTA_LABEL, SystemIcon, errorText, quotaText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { QuotaModal } from "@/components/quota";
-import { api, sys } from "@/lib/api";
+import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
-import type { CapacityTotal, Quota, Quotas, SystemInfo, Tenant, TenantUsage } from "@/lib/types";
+import { useTenantsById } from "@/lib/tenants";
+import type { CapacityTotal, Quota, Quotas, SystemInfo, TenantQuota } from "@/lib/types";
 
 export default function CapacityPage() {
   const { data: systems } = useSystems();
-  const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => api.get<Tenant[]>("/tenants") });
   return (
     <>
       <PageHead title="份额与容量" sub="份额管的是每个企业最多能占多少共用资源（同时运行的对话、沙箱、存储）。没单独定的企业用默认份额；企业里每个人的上限由企业管理员在份额内自己定" />
       <Space direction="vertical" style={{ width: "100%" }} size={16}>
         {withCapability(systems, "capacity").map((s) => (
-          <SystemCapacity key={s.code} system={s} tenants={tenants.data ?? []} />
+          <SystemCapacity key={s.code} system={s} />
         ))}
       </Space>
     </>
   );
 }
 
-type Own = Quota & { tenant_uuid: string; updated_by: string; updated_at: string };
-
-function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tenant[] }) {
+function SystemCapacity({ system }: { system: SystemInfo }) {
   // 份额存在各系统里：改这个系统的份额，要这个系统的模块读写
   const acc = useAccess();
   const admin = acc.write(system.module);
@@ -43,10 +42,17 @@ function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tena
   const { message } = App.useApp();
   const ops = sys(system.code);
   const total = useQuery({ queryKey: ["capacity", system.code], queryFn: () => ops.get<CapacityTotal>("/capacity") });
-  const quotas = useQuery({ queryKey: ["quotas", system.code], queryFn: () => ops.get<Quotas>("/quotas") });
-  const [editing, setEditing] = useState<"default" | Own | null>(null);
+  const { page, pagination } = usePaging();
+  const quotas = useQuery({
+    queryKey: ["quotas", system.code, page],
+    queryFn: () => ops.get<Quotas>(`/quotas?limit=${PAGE_SIZE}&offset=${(page - 1) * PAGE_SIZE}`),
+    placeholderData: keepPreviousData,
+  });
+  const [editing, setEditing] = useState<"default" | TenantQuota | null>(null);
   const fields = Object.keys(quotas.data?.default ?? {});
-  const tenantOf = (id: string) => tenants.find((t) => t.id === id);
+  const own = quotas.data?.tenants ?? [];
+  const names = useTenantsById(own.map((r) => r.tenant_uuid));
+  const tenantOf = (id: string) => names.data?.get(id);
 
   async function save(path: string, body: Record<string, unknown>, ok: string) {
     try {
@@ -64,7 +70,6 @@ function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tena
     ...(total.data?.runs_per_instance !== undefined ? ([["每个实例的并发槽位", String(total.data.runs_per_instance)]] as [string, string][]) : []),
     ...Object.entries(total.data?.usage ?? {}).map(([k, v]) => [`当前用量 · ${QUOTA_LABEL[k] ?? k}`, quotaText(k, v)] as [string, string]),
   ];
-  const own = (quotas.data?.tenants ?? []) as Own[];
 
   return (
     <Card
@@ -98,13 +103,14 @@ function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tena
           </Button>
         </Tooltip>
       </div>
-      <div className="ops-subhead">单独定了份额的企业 {own.length}</div>
-      <Table<Own>
+      <div className="ops-subhead">单独定了份额的企业 {quotas.data?.total ?? 0}</div>
+      <DataTable<TenantQuota>
+        inset
         rowKey="tenant_uuid"
-        pagination={false}
+        pagination={pagination(quotas.data?.total)}
         loading={quotas.isLoading}
         dataSource={own}
-        locale={{ emptyText: "没有企业单独定份额，都用默认份额" }}
+        empty="没有企业单独定份额，都用默认份额"
         columns={[
           {
             title: "企业",
@@ -119,26 +125,29 @@ function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tena
           },
           ...fields.map((k) => ({
             title: QUOTA_LABEL[k] ?? k,
-            render: (_: unknown, r: Own) => <UsedOf system={system.code} tenantId={r.tenant_uuid} field={k} cap={r[k as keyof Quota]} />,
+            render: (_: unknown, r: TenantQuota) => (
+              <span className="ops-nw">
+                {quotaText(k, r.usage[k as keyof TenantQuota["usage"]])} <span className="ops-muted">/ {quotaText(k, r[k as keyof Quota])}</span>
+              </span>
+            ),
           })),
           { title: "改的人 · 时间", render: (_, r) => <span className="ops-muted">{r.updated_by} · {dateTime(r.updated_at)}</span> },
           {
             title: "",
             align: "right",
             render: (_, r) => (
-              <Space size={0}>
-                <Button type="link" size="small" disabled={!admin} onClick={() => setEditing(r)}>
-                  修改
-                </Button>
-                <Button
-                  type="link"
-                  size="small"
-                  disabled={!admin}
-                  onClick={() => void save(`/quotas/${r.tenant_uuid}`, { use_default: true }, "已改回默认份额").catch(() => undefined)}
-                >
-                  改回默认
-                </Button>
-              </Space>
+              <RowActions
+                items={[
+                  { key: "edit", label: "修改", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEditing(r) },
+                  {
+                    key: "default",
+                    label: "改回默认份额",
+                    disabled: !admin,
+                    hint: admin ? undefined : OBSERVER_TIP,
+                    onClick: () => void save(`/quotas/${r.tenant_uuid}`, { use_default: true }, "已改回默认份额").catch(() => undefined),
+                  },
+                ]}
+              />
             ),
           },
         ]}
@@ -162,16 +171,5 @@ function SystemCapacity({ system, tenants }: { system: SystemInfo; tenants: Tena
         />
       )}
     </Card>
-  );
-}
-
-/** 用量 / 份额：用量逐个企业查（单独定份额的企业不多） */
-function UsedOf({ system, tenantId, field, cap }: { system: string; tenantId: string; field: string; cap: number | null | undefined }) {
-  const q = useQuery({ queryKey: ["usage", system, tenantId], queryFn: () => sys(system).get<TenantUsage>(`/usage/${tenantId}`) });
-  const used = q.data?.usage[field as keyof TenantUsage["usage"]];
-  return (
-    <span className="ops-nw">
-      {used === undefined ? "…" : quotaText(field, used)} <span className="ops-muted">/ {quotaText(field, cap)}</span>
-    </span>
   );
 }

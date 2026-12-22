@@ -20,7 +20,7 @@ from atlas_engine.runtime.tool_registry import uses_workspace
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth.agent_access import AgentAccess, Visibility
+from ..auth.agent_access import AgentAccess, Visibility, can_see
 from ..auth.catalog import AGENT_DATA
 from ..auth.digital import AgentIdentity
 from ..auth.principal import LEVEL_RANK
@@ -37,6 +37,7 @@ from ..errors import (
     CapabilityUnavailable,
     DependencyUnavailable,
     DraftConflict,
+    Forbidden,
     InvalidReference,
     NotFound,
     SlugTaken,
@@ -54,6 +55,7 @@ from ..providers.mcp import make_mcp_catalog, mcp_agent_access
 from ..providers.mcp.gateway import delete_agent_key, register_agent_key, rename_agent_key
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
+    AgentBriefOut,
     AgentCreate,
     AgentDetailOut,
     AgentEditorOut,
@@ -231,6 +233,73 @@ class AgentService:
         out.my_level = level
         out.mine = principal is not None and agent.created_by_uuid == principal.uid
         return out
+
+    async def briefs(
+        self, agent_ids: builtins.list[UUID], *, principal: Principal
+    ) -> builtins.list[AgentBriefOut]:
+        """按 id 批量取（业务系统显示一批智能体的卡片）。看不到的、不存在的不给，顺序同传入。"""
+        found = await self._repo.get_many(agent_ids)
+        levels = await self.access.levels(principal, [a for a, _ in found.values()])
+        out = []
+        for agent_id in dict.fromkeys(agent_ids):
+            row = found.get(agent_id)
+            if row is None or not can_see(row[0], levels[agent_id]):
+                continue
+            agent, version = row
+            item = AgentBriefOut(
+                **_summarize(agent, version).model_dump(),
+                skills=[
+                    str(s.get("name") or s.get("slug"))
+                    for s in version.spec.get("skills") or []
+                    if s.get("name") or s.get("slug")
+                ],
+            )
+            item.my_level = levels[agent_id]
+            item.mine = agent.created_by_uuid == principal.uid
+            out.append(item)
+        return out
+
+    async def share_use(
+        self,
+        agent_ids: builtins.list[UUID],
+        user_ids: builtins.list[UUID],
+        *,
+        principal: Principal,
+    ) -> int:
+        """让这些人都能用这些智能体（READ）→ 补了几条授权。要补授权的智能体得是我的（OWNER），
+        有一个不是就都不授。
+
+        ★ 已经有授权的人跳过：用户中心对已有的行是改级别，直接授会把 Owner 降成「使用」。
+        """
+        uc = self._uc_or_conflict()
+        wanted = list(dict.fromkeys(agent_ids))
+        found = await self._repo.get_many(wanted)
+        levels = await self.access.levels(principal, [a for a, _ in found.values()])
+        for agent_id in wanted:
+            row = found.get(agent_id)
+            if row is None or not can_see(row[0], levels[agent_id]):
+                raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
+        acls = await uc.data_acls(AGENT_DATA, [str(i) for i in wanted])
+        grants: dict[str, builtins.list[dict[str, Any]]] = {}
+        for agent_id in wanted:
+            rows = acls[str(agent_id)]
+            have = {str(r["subject"]["id"]) for r in rows if r["subject"]["type"] == "USER"}
+            todo = [u for u in dict.fromkeys(map(str, user_ids)) if u not in have]
+            if not todo:
+                continue
+            if LEVEL_RANK[levels[agent_id]] < LEVEL_RANK["OWNER"]:
+                name = found[agent_id][0].name
+                raise Forbidden(f"只有「{name}」的所有者可以把它共享给别人")
+            grants[str(agent_id)] = [
+                {"permission": "READ", "subject_type": "USER", "subject_id": u} for u in todo
+            ]
+        await uc.data_grant_many(
+            AGENT_DATA,
+            grants,
+            names={str(i): found[i][0].name for i in wanted},
+            operator_id=principal.auth_uid,
+        )
+        return sum(len(rows) for rows in grants.values())
 
     async def agent(self, agent_id: UUID) -> Agent:
         return (await self._require(agent_id))[0]

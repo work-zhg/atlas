@@ -46,9 +46,11 @@ from atlas_agent.sandbox.provisioning.model import (
     Sharing,
 )
 from atlas_agent.sandbox.provisioning.service import (
+    ColdStarts,
     SandboxProvisioning,
     SandboxUnavailableError,
 )
+from atlas_redis import KeySpace, RedisClient, SharedSlots
 from sqlalchemy import delete, select
 
 from tests.opensandbox_fake import FakeOpenSandbox
@@ -170,14 +172,22 @@ async def test_the_same_business_concurrently_gets_one_sandbox(
 
 
 async def test_cold_starts_queue_beyond_the_concurrency_limit(
-    env: dict[str, Any], fake: FakeOpenSandbox
+    env: dict[str, Any], fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """同时冷启动的超过 create_concurrency 就排队，不报错（多人验证 2026-12-14 #11）。"""
-    prov = SandboxProvisioning(
-        env["runtime"], get_sessionmaker(), quota=QuotaPolicy(2), cache_s=0.0, create_concurrency=2
-    )
+    """同时冷启动的超过上限就排队，不报错（多人验证 2026-12-14 #11）。★ 上限是几个实例合计的。"""
     kind = env["kind"]
-    prov.register(kind)
+    replicas = []
+    for _ in range(2):
+        slots = SharedSlots(RedisClient(redis, service="agent"), KeySpace("agent", "sandbox-test"))
+        prov = SandboxProvisioning(
+            env["runtime"],
+            get_sessionmaker(),
+            quota=QuotaPolicy(2),
+            cache_s=0.0,
+            cold_starts=ColdStarts(slots, 2),
+        )
+        prov.register(kind)
+        replicas.append(prov)
     running = peak = 0
     ready = kind.ready
 
@@ -190,7 +200,7 @@ async def test_cold_starts_queue_beyond_the_concurrency_limit(
         await ready(ref)
 
     kind.ready = slow_ready
-    refs = await asyncio.gather(*(prov.ensure(_biz(env), "req") for _ in range(5)))
+    refs = await asyncio.gather(*(replicas[i % 2].ensure(_biz(env), "req") for i in range(5)))
     assert len(set(refs)) == 5 and len(fake.created) == 5
     assert peak == 2
 

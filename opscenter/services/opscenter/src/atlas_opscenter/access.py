@@ -16,10 +16,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any
@@ -171,11 +170,13 @@ class UserCenterOpen:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def _get(self, path: str, uid: UUID, tid: UUID, **params: Any) -> dict[str, Any]:
+    async def _call(
+        self, method: str, path: str, uid: UUID, tid: UUID, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         headers = {"X-Caller-App": APP_CODE, "X-Tenant-Id": str(tid), "X-Uid": str(uid)}
         try:
-            r = await self._http.get(
-                f"{self._address().rstrip('/')}/open/v1{path}", params=params, headers=headers
+            r = await self._http.request(
+                method, f"{self._address().rstrip('/')}/open/v1{path}", json=body, headers=headers
             )
         except httpx.HTTPError as exc:
             raise Upstream("UC_UNAVAILABLE", "用户中心暂时连不上") from exc
@@ -187,17 +188,21 @@ class UserCenterOpen:
         return r.json()  # type: ignore[no-any-return]
 
     async def authz(self, uid: UUID, tid: UUID) -> dict[str, Any]:
-        return await self._get(f"/users/{uid}/authz", uid, tid)
+        return await self._call("GET", f"/users/{uid}/authz", uid, tid)
 
-    async def type_level(self, uid: UUID, tid: UUID, data_code: str) -> Level:
-        try:
-            data = await self._get(
-                "/data-permissions/type", uid, tid, data_code=data_code, user_id=uid
-            )
-        except Forbidden:
-            # 这个编码还没同步进用户中心（新登记的系统）：当作没有授权
-            return Level.NONE
-        return Level.parse(data.get("permission"))
+    async def type_levels(
+        self, uid: UUID, tid: UUID, data_codes: Collection[str]
+    ) -> dict[str, Level]:
+        """这个人在每个编码上的「全部」级别，一次问全。还没同步进用户中心的编码（新登记的系统）
+        当作没有授权。"""
+        data = await self._call(
+            "POST",
+            "/data-permissions/type/batch",
+            uid,
+            tid,
+            {"data_codes": list(data_codes), "user_id": str(uid)},
+        )
+        return {code: Level.parse(level) for code, level in data["levels"].items()}
 
 
 class PrincipalResolver:
@@ -222,13 +227,12 @@ class PrincipalResolver:
         snap = await self.uc.authz(uid, tid)
         if not snap.get("can_access") or snap.get("user", {}).get("tenant_id") != str(tid):
             raise Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
-        modules = self.catalog.all()
-        levels = await asyncio.gather(*(self.uc.type_level(uid, tid, m.code) for m in modules))
+        levels = await self.uc.type_levels(uid, tid, [m.code for m in self.catalog.all()])
         p = Principal(
             uid,
             tid,
             snap["user"].get("name") or "",
-            {m.code: lv for m, lv in zip(modules, levels, strict=True)},
+            levels,
             frozenset(snap.get("permissions") or ()),
         )
         if len(self._cache) > 5000:
@@ -282,6 +286,7 @@ class CatalogSync(Job):
         app = await self.client.call(
             uc, "PUT", f"/catalog/apps/{APP_CODE}", self.spec(), stamp=stamp
         )
+        # 逐个：只有系统租户会往下走，全平台就一个
         for t in await self.client.call(uc, "GET", "/tenants", stamp=stamp) or []:
             if not t.get("is_system"):
                 continue

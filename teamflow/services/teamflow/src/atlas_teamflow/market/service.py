@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -50,7 +51,10 @@ class MarketService:
     async def listing(
         self, category: str | None = None, *, maintainer: bool = False
     ) -> list[MarketTemplate]:
-        """普通人只看上架的；运营管理员看全部（含草稿、下架）。"""
+        """普通人只看上架的；运营管理员看全部（含草稿、下架）。
+
+        ★ 不分页：市场模板由平台运营人员逐个维护，几十个；页面按分类一屏看完。
+        """
         stmt = select(MarketTemplate).order_by(MarketTemplate.id)
         if not maintainer:
             stmt = stmt.where(MarketTemplate.status == "listed")
@@ -164,16 +168,21 @@ class MarketService:
         await self.session.flush()
         return t
 
-    async def stats(self, template_uuid: UUID) -> tuple[int, int]:
-        """（拷贝次数，租户数）。"""
-        row = (
-            await self.session.execute(
-                select(func.count(), func.count(func.distinct(MarketCopy.tenant_uuid))).where(
-                    MarketCopy.market_template_uuid == template_uuid
+    async def stats(self, template_uuids: Collection[UUID]) -> dict[UUID, tuple[int, int]]:
+        """{市场模板: （拷贝次数，租户数）}；没人拷过的是 (0, 0)。"""
+        out = dict.fromkeys(template_uuids, (0, 0))
+        if out:
+            rows = await self.session.execute(
+                select(
+                    MarketCopy.market_template_uuid,
+                    func.count(),
+                    func.count(func.distinct(MarketCopy.tenant_uuid)),
                 )
+                .where(MarketCopy.market_template_uuid.in_(template_uuids))
+                .group_by(MarketCopy.market_template_uuid)
             )
-        ).one()
-        return int(row[0]), int(row[1])
+            out.update({uid: (int(copies), int(tenants)) for uid, copies, tenants in rows})
+        return out
 
     # ───────────────────────────── 给团队拷贝
 

@@ -191,5 +191,5 @@ async def test_disconnect_drops_accounts_and_uc_object(env: Env) -> None:
         await env.http.get(
             f"/v1/instances/{inst['instance_uuid']}/members", headers=env.as_(env.admin)
         )
-    ).json()
-    assert all(r["account"] is None for r in rows)
+    ).json()["items"]
+    assert rows and all(r["account"] is None for r in rows)

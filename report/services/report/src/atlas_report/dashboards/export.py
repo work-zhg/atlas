@@ -45,11 +45,9 @@ async def export_workbook(
     d = await dashboards.get(caller, dashboard_uuid)
     wb = Workbook(write_only=True)
     used: set[str] = set()
-    for chart in d.charts:
-        ws = wb.create_sheet(_sheet_name(chart.title or "图表", used))
-        bound, defn = await dashboards.bind_saved(
-            caller, dashboard_uuid, chart.chart_uuid, values, today
-        )
+    # 逐个：每张图是各自的一条统计 SQL，可能在不同的数据源上
+    for bound, defn in await dashboards.bind_board(d, values, today):
+        ws = wb.create_sheet(_sheet_name(bound.title or "图表", used))
         if defn is None:
             ws.append(["用到的数据集已被删除"])
             continue

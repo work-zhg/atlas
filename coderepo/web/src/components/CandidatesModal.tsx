@@ -4,8 +4,9 @@
  * 确认邮箱匹配：打开时现取实例的全部账号，和用户中心的成员按邮箱比，列出没对应、没被否认过的。
  * ★ 邮箱一致只是候选：邮箱可能被复用（离职员工的邮箱分给了新人），一定要人确认。点「不是」也记下来。
  */
+import { DataTable } from "@atlas/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Alert, App, Button, Modal, Table } from "antd";
+import { Alert, App, Button, Modal } from "antd";
 import { useState } from "react";
 
 import { api } from "@/lib/api";
@@ -86,15 +87,14 @@ export function CandidatesModal({
       {(confirm.error || reject.error) && (
         <Alert type="error" showIcon message={((confirm.error || reject.error) as Error).message} style={{ marginBottom: 12 }} />
       )}
-      <Table<Candidate>
+      <DataTable<Candidate>
         rowKey={keyOf}
-        size="small"
+        inset
         loading={isFetching}
         dataSource={data}
-        pagination={false}
         scroll={{ y: 420 }}
         rowSelection={write.disabled ? undefined : { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) }}
-        locale={{ emptyText: "没有待确认的" }}
+        empty="没有待确认的"
         columns={[
           {
             title: `${instance.kind_title} 账号`,

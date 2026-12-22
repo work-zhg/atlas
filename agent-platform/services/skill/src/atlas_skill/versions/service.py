@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -99,6 +100,7 @@ class SkillService:
         """提交，然后删掉这次发布、被拒的草稿（删失败只留下孤儿对象）。"""
         await self.session.commit()
         drafts, self._drafts_to_delete = self._drafts_to_delete, []
+        # 逐个：一次请求只处理一两份草稿，各删各的目录
         for prefix in drafts:
             await self.store.delete(prefix)
 
@@ -355,13 +357,7 @@ class SkillService:
 
     async def installed_from_market(self) -> dict[str, list[int]]:
         """本租户从技能市场装了哪些技能的哪些版本。"""
-        out: dict[str, list[int]] = {}
-        for skill in await self.repo.skills():
-            if skill.source != "market":
-                continue
-            rows = await self.repo.versions(skill)
-            out[skill.slug] = sorted(r.version for r in rows if r.version is not None)
-        return out
+        return await self.repo.numbers_by_slug(source="market")
 
     async def rescan(self, slug: str, version: int, *, actor: str) -> SkillVersion:
         """规则升级后重扫存量版本：结果只追加到 history，不改版本内容。"""
@@ -416,6 +412,10 @@ class SkillService:
 
     async def runtime_version(self, slug: str, version: int) -> SkillVersionOut:
         return _runtime_out(await self.repo.released(slug, version))
+
+    async def runtime_versions_of(self, refs: Iterable[tuple[str, int]]) -> list[SkillVersionOut]:
+        """若干技能版本（Atlas 装配技能、保存智能体时一次取完）；没有的不在结果里。"""
+        return [_runtime_out(r) for r in await self.repo.released_many(refs)]
 
     async def revoked(self) -> list[RevokedSkill]:
         return [

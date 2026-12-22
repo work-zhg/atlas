@@ -525,7 +525,7 @@ class ThreadService:
         unfinished = await self._repo.unfinished_runs(await self._repo.tree_ids(thread))
         if any(status != "suspended" for _, status in unfinished) or (unfinished and not cancel):
             raise Conflict("会话里还有一轮在执行，先停止再删除", thread_id=str(thread_id))
-        for run_id, _ in unfinished:
+        for run_id, _ in unfinished:  # 逐个：每个 run 各自锁行、各自收尾
             assert cancel is not None
             await cancel(run_id)
         await self._repo.delete(thread)

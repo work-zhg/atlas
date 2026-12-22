@@ -92,6 +92,7 @@ class UpstreamGateway:
     async def _check(self, spec: UpstreamSpec) -> None:
         if not spec.platform:
             with upstream_errors():
+                # 逐个：一个服务就一两个地址，各自解析、各自判断
                 for target in spec.targets():
                     await self.guard.check(target)
 

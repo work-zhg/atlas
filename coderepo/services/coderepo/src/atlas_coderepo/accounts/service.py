@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -54,6 +54,52 @@ class BlockResult:
     reason: str | None = None
 
 
+def _found(m: Member | None) -> Member:
+    if m is None:
+        raise NotFound("SUBJECT_NOT_FOUND", "用户中心里没有这个成员")
+    return m
+
+
+def _usable(m: Member | None) -> Member:
+    m = _found(m)
+    if not m.active:
+        raise Invalid("SUBJECT_INACTIVE", f"{m.name} 已离职（用户中心已停用），不能再给他账号")
+    return m
+
+
+def _has_account(instance: Instance, existing: Account) -> Conflict:
+    return Conflict(
+        "ACCOUNT_EXISTS",
+        f"他在 {instance.name} 上已经有账号 @{existing.username}",
+        account_uuid=str(existing.account_uuid),
+    )
+
+
+def _taken(remote: HostUser, taken: Account, holder: Member | None) -> Conflict:
+    return Conflict(
+        "REMOTE_ACCOUNT_TAKEN",
+        f"@{remote.username} 已经关联给了 {holder.name if holder else taken.subject_uid}",
+    )
+
+
+def _no_remote(instance: Instance) -> NotFound:
+    return NotFound("REMOTE_USER_NOT_FOUND", f"{instance.name} 上没有这个账号")
+
+
+def _link(instance: Instance, member: Member, remote: HostUser, actor_uid: str) -> Account:
+    """一条「已关联」：实例上本来就有的账号，不是本系统建的。"""
+    return Account(
+        instance_uuid=instance.instance_uuid,
+        remote_user_id=remote.id,
+        username=remote.username,
+        subject_uid=member.uid,
+        state=LinkState.LINKED.value,
+        created_by_platform=False,
+        linked_by=actor_uid,
+        linked_at=utcnow(),
+    )
+
+
 class AccountService:
     def __init__(
         self, session: AsyncSession, registry: InstanceRegistry, directory: MemberDirectory
@@ -70,6 +116,11 @@ class AccountService:
 
     async def accounts_of(self, subject_uid: str) -> list[Account]:
         return await self.repo.of_subject(subject_uid)
+
+    async def of_subjects(
+        self, instance_uuid: UUID, subject_uids: Collection[str]
+    ) -> dict[str, Account]:
+        return await self.repo.by_subjects(instance_uuid, subject_uids)
 
     async def of_instance(self, instance_uuid: UUID) -> list[Account]:
         return await self.repo.of_instance(instance_uuid)
@@ -101,29 +152,17 @@ class AccountService:
 
     async def _member(self, subject_uid: str, *, active: bool = True) -> Member:
         m = await self.directory.member(subject_uid)
-        if m is None:
-            raise NotFound("SUBJECT_NOT_FOUND", "用户中心里没有这个成员")
-        if active and not m.active:
-            raise Invalid("SUBJECT_INACTIVE", f"{m.name} 已离职（用户中心已停用），不能再给他账号")
-        return m
+        return _usable(m) if active else _found(m)
 
     async def _no_account_yet(self, instance: Instance, subject_uid: str) -> None:
         existing = await self.account_of(instance.instance_uuid, subject_uid)
         if existing is not None:
-            raise Conflict(
-                "ACCOUNT_EXISTS",
-                f"他在 {instance.name} 上已经有账号 @{existing.username}",
-                account_uuid=str(existing.account_uuid),
-            )
+            raise _has_account(instance, existing)
 
     async def _remote_free(self, instance: Instance, remote: HostUser) -> None:
         taken = await self.repo.by_remote(instance.instance_uuid, remote.id)
         if taken is not None:
-            holder = await self.directory.member(taken.subject_uid)
-            raise Conflict(
-                "REMOTE_ACCOUNT_TAKEN",
-                f"@{remote.username} 已经关联给了 {holder.name if holder else taken.subject_uid}",
-            )
+            raise _taken(remote, taken, await self.directory.member(taken.subject_uid))
 
     async def ensure(
         self, instance: Instance, subject_uid: str, actor_uid: str
@@ -168,27 +207,18 @@ class AccountService:
     async def link(
         self, instance: Instance, subject_uid: str, remote_user_id: str, actor_uid: str
     ) -> Account:
-        """关联一个已有的实例账号（确认邮箱候选也走这里）。"""
+        """关联一个已有的实例账号。"""
         member = await self._member(subject_uid)
         await self._no_account_yet(instance, subject_uid)
         host = await self.registry.host(instance)
         remote = await host.user(remote_user_id)
         if remote is None:
-            raise NotFound("REMOTE_USER_NOT_FOUND", f"{instance.name} 上没有这个账号")
+            raise _no_remote(instance)
         await self._remote_free(instance, remote)
         rejected = await self.repo.rejected(instance.instance_uuid, remote.id, subject_uid)
         if rejected is not None:
             await self.repo.delete(rejected)
-        account = Account(
-            instance_uuid=instance.instance_uuid,
-            remote_user_id=remote.id,
-            username=remote.username,
-            subject_uid=member.uid,
-            state=LinkState.LINKED.value,
-            created_by_platform=False,
-            linked_by=actor_uid,
-            linked_at=utcnow(),
-        )
+        account = _link(instance, member, remote, actor_uid)
         self.repo.add(account)
         await self.repo.save()
         return account
@@ -228,9 +258,39 @@ class AccountService:
         return EmailMatcher.candidates(remote, await self.directory.members(), accounts)
 
     async def confirm(
-        self, instance: Instance, remote_user_id: str, subject_uid: str, actor_uid: str
-    ) -> Account:
-        return await self.link(instance, subject_uid, remote_user_id, actor_uid)
+        self, instance: Instance, pairs: Sequence[tuple[str, str]], actor_uid: str
+    ) -> list[Account]:
+        """确认一批「实例账号 ↔ 成员」。要核对的一次取齐，有一对不成立整批都不写。"""
+        members = await self.directory.many(uid for _, uid in pairs)
+        host = await self.registry.host(instance)
+        remotes = {u.id: u for u in await host.all_users()}
+        rows = await self.repo.of_instance(instance.instance_uuid, include_rejected=True)
+        by_subject = {a.subject_uid: a for a in rows if a.link_state is not LinkState.REJECTED}
+        by_remote = {a.remote_user_id: a for a in rows if a.link_state is not LinkState.REJECTED}
+        rejected = {
+            (a.remote_user_id, a.subject_uid): a for a in rows if a.link_state is LinkState.REJECTED
+        }
+        created: list[Account] = []
+        # 逐个：要核对的上面已经一次取齐；只有撞了要报错时才查那个人是谁，然后就抛出去
+        for remote_user_id, subject_uid in pairs:
+            member = _usable(members.get(subject_uid))
+            if subject_uid in by_subject:
+                raise _has_account(instance, by_subject[subject_uid])
+            remote = remotes.get(remote_user_id)
+            if remote is None:
+                raise _no_remote(instance)
+            if remote_user_id in by_remote:
+                taken = by_remote[remote_user_id]
+                raise _taken(remote, taken, await self.directory.member(taken.subject_uid))
+            account = _link(instance, member, remote, actor_uid)
+            # 这一批里重复写的同一个人、同一个账号也拦住
+            by_subject[subject_uid] = by_remote[remote_user_id] = account
+            created.append(account)
+        await self.repo.delete_many([rejected[p] for p in pairs if p in rejected])
+        for account in created:
+            self.repo.add(account)
+        await self.repo.save()
+        return created
 
     async def reject(
         self, instance: Instance, remote_user_id: str, subject_uid: str, actor_uid: str
@@ -279,8 +339,11 @@ class AccountService:
     ) -> list[BlockResult]:
         """离职处理：按对应关系找出他在每台实例上的账号，逐个停用；一台失败不挡后面的。"""
         results: list[BlockResult] = []
-        for acc in await self.repo.of_subject(subject_uid):
-            inst = await self.registry.repo.get(acc.instance_uuid)
+        accounts = await self.repo.of_subject(subject_uid)
+        instances = await self.registry.repo.many({a.instance_uuid for a in accounts})
+        # 逐个：每个账号在不同的实例上，没有合成一次的办法
+        for acc in accounts:
+            inst = instances.get(acc.instance_uuid)
             if inst is None:
                 continue
             if not allowed(inst):

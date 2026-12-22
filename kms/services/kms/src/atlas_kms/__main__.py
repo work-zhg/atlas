@@ -20,10 +20,17 @@ import os
 import sys
 from pathlib import Path
 
+import atlas_appconfig
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
+
 from .errors import KmsError
 from .settings import get_settings
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA,),
+)
 
 
 def _port() -> int:
@@ -33,36 +40,15 @@ def _port() -> int:
 
 
 def serve() -> None:
-    import uvicorn
-
     from .api.app import create_app
 
-    uvicorn.run(create_app(), host=os.environ.get("ATLAS_KMS_HOST", "0.0.0.0"), port=_port())
+    SCHEMA.require_current(get_settings().database_url)
+    run_server(create_app(), host=os.environ.get("ATLAS_KMS_HOST", "0.0.0.0"), port=_port())
 
 
 def migrate(revision: str = "head") -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-    asyncio.run(_upgrade_appconfig())
-
-
-async def _upgrade_appconfig() -> None:
-    """嵌入的应用配置（系统参数）的表，有自己的版本表。"""
-    from atlas_appconfig import upgrade
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(upgrade)
-    finally:
-        await engine.dispose()
+    """本服务的表，和嵌在同一个库里的应用配置（系统参数）的表。"""
+    SCHEMA.migrate(get_settings().database_url, revision)
 
 
 def _kms():  # type: ignore[no-untyped-def]

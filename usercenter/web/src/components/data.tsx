@@ -6,8 +6,9 @@
  *   单条数据  每条数据的授权（Owner 在各应用里共享时写入）。
  * 两种授权取高。点一行在右侧抽屉里看授权、改授权，不离开列表。
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Drawer, Empty, Input, Modal, Radio, Select, Space, Table, Tag } from "antd";
+import { DataTable, PAGE_SIZE, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, App, Button, Card, Drawer, Modal, Radio, Select, Space, Tag } from "antd";
 import { useState } from "react";
 
 import { LevelTag, PersonCell, SquareIcon, SubjectPicker, toSubjects, type SubjectValue } from "@/components/common";
@@ -48,7 +49,14 @@ interface DataDetail {
     granted_app: string | null;
     granted_at: string;
   }[];
-  holders: { user: { id: string; name: string; account: string }; dept: string; level: Level; sources: Source[] }[];
+}
+
+/** 实际能访问这条数据的人（按授权算出来的），单独一个分页接口 */
+interface DataHolder {
+  user: { id: string; name: string; account: string };
+  dept: string;
+  level: Level;
+  sources: Source[];
 }
 
 const srcText = (s: Source) =>
@@ -57,13 +65,14 @@ const LEVEL_OPTS = (["READ", "WRITE", "OWNER"] as const).map((l) => ({ value: l,
 
 export function DataList() {
   const [code, setCode] = useState<string>();
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
+  const { page, pagination } = usePaging(`${code} ${q}`);
   const [open, setOpen] = useState<string>();
   const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
   const list = useQuery({
     queryKey: ["data", "all", code, q, page],
-    queryFn: () => api.get<Page<DataRow>>("/data", { scope: "all", data_code: code, q, page, size: 50 }),
+    queryFn: () => api.get<Page<DataRow>>("/data", { scope: "all", data_code: code, q, page, size: PAGE_SIZE }),
   });
   return (
     <>
@@ -76,21 +85,24 @@ export function DataList() {
               placeholder="全部数据类型"
               style={{ width: 200 }}
               value={code}
-              onChange={(v) => (setCode(v), setPage(1))}
+              onChange={(v) => setCode(v)}
               options={(types.data ?? []).map((t) => ({ value: t.code, label: t.name }))}
             />
-            <Input.Search allowClear placeholder="搜索数据名称或 Id" style={{ width: 220 }} onSearch={(v) => (setQ(v), setPage(1))} />
+            <SearchInput placeholder="搜索数据名称或 Id" width={220} value={typed} onChange={setTyped} />
           </Space>
         }
         styles={{ body: { padding: 0 } }}
       >
-        <Table<DataRow>
+        <DataTable<DataRow>
+          inset
           rowKey="id"
           loading={list.isLoading}
+          error={list.error}
+          onRetry={() => void list.refetch()}
           dataSource={list.data?.items ?? []}
-          locale={{ emptyText: <Empty description="暂无数据" /> }}
-          onRow={(r) => ({ onClick: () => setOpen(r.id), className: "uc-row-click" })}
-          pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
+          empty={q || code ? "没有匹配的数据" : "还没有数据：在各应用里新建后会出现在这里"}
+          onOpen={(r) => setOpen(r.id)}
+          pagination={pagination(list.data?.total)}
           columns={[
             {
               title: "数据",
@@ -128,6 +140,12 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
   const { message } = App.useApp();
   const [adding, setAdding] = useState(false);
   const q = useQuery({ queryKey: ["data", "detail", id], queryFn: () => api.get<DataDetail>(`/data/${id}`) });
+  const { page, pagination } = usePaging(id);
+  const holders = useQuery({
+    queryKey: ["data", "holders", id, page],
+    queryFn: () => api.get<Page<DataHolder>>(`/data/${id}/holders`, { page, size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
   const d = q.data;
   const refresh = () => qc.invalidateQueries({ queryKey: ["data"] });
 
@@ -175,79 +193,79 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
             </Button>
           )}
         </div>
-        <Card styles={{ body: { padding: 0 } }}>
-          <Table
-            size="small"
-            rowKey="id"
-            pagination={false}
-            dataSource={d.acl}
-            columns={[
-              {
-                title: "对象",
-                render: (_, a) => (
-                  <span className="uc-row">
-                    <Icon name={a.subject.type === "user" ? "user" : "building"} size={14} />
-                    <b>{a.subject.name}</b>
-                    {a.subject.type === "dept" && <span className="uc-sub">{a.include_sub ? "含下级" : "仅本部门"}</span>}
-                    {a.subject.status === "disabled" && <Tag color="warning">已停用</Tag>}
-                  </span>
+        <DataTable
+          inset
+          rowKey="id"
+          dataSource={d.acl}
+          columns={[
+            {
+              title: "对象",
+              render: (_, a) => (
+                <span className="uc-row">
+                  <Icon name={a.subject.type === "user" ? "user" : "building"} size={14} />
+                  <b>{a.subject.name}</b>
+                  {a.subject.type === "dept" && <span className="uc-sub">{a.include_sub ? "含下级" : "仅本部门"}</span>}
+                  {a.subject.status === "disabled" && <Tag color="warning">已停用</Tag>}
+                </span>
+              ),
+            },
+            {
+              title: "权限",
+              render: (_, a) =>
+                d.can_manage ? (
+                  <Select
+                    size="small"
+                    value={a.level}
+                    style={{ width: 96 }}
+                    options={LEVEL_OPTS}
+                    onChange={(v) => act(() => api.patch(`/data-acl/${a.id}`, { level: v }), `已改为「${LEVEL[v as Level].label}」`)}
+                  />
+                ) : (
+                  <LevelTag level={a.level} />
                 ),
-              },
-              {
-                title: "权限",
-                render: (_, a) =>
-                  d.can_manage ? (
-                    <Select
-                      size="small"
-                      value={a.level}
-                      style={{ width: 96 }}
-                      options={LEVEL_OPTS}
-                      onChange={(v) => act(() => api.patch(`/data-acl/${a.id}`, { level: v }), `已改为「${LEVEL[v as Level].label}」`)}
-                    />
-                  ) : (
-                    <LevelTag level={a.level} />
-                  ),
-              },
-              { title: "来源", render: (_, a) => <span className="uc-sub">{a.source === "api" ? `接口写入 · ${a.granted_app}` : `${a.granted_by ?? "—"} · ${fmtTime(a.granted_at)}`}</span> },
-              {
-                title: "",
-                align: "right",
-                render: (_, a) =>
-                  d.can_manage && (
-                    <span className="uc-nw">
-                      {a.subject.type === "dept" && (
-                        <Button type="text" size="small" onClick={() => act(() => api.patch(`/data-acl/${a.id}`, { include_sub: !a.include_sub }), "范围已调整")}>
-                          {a.include_sub ? "改为仅本部门" : "改为含下级"}
-                        </Button>
-                      )}
-                      <Button type="text" size="small" danger onClick={() => act(() => api.del(`/data-acl/${a.id}`), "已移除")}>
-                        移除
-                      </Button>
-                    </span>
-                  ),
-              },
-            ]}
-          />
-        </Card>
+            },
+            { title: "来源", render: (_, a) => <span className="uc-sub">{a.source === "api" ? `接口写入 · ${a.granted_app}` : `${a.granted_by ?? "—"} · ${fmtTime(a.granted_at)}`}</span> },
+            {
+              title: "",
+              align: "right",
+              width: 56,
+              render: (_, a) =>
+                d.can_manage && (
+                  <RowActions
+                    items={[
+                      a.subject.type === "dept" && {
+                        key: "sub",
+                        label: a.include_sub ? "改为仅本部门" : "改为含下级部门",
+                        onClick: () => void act(() => api.patch(`/data-acl/${a.id}`, { include_sub: !a.include_sub }), "范围已调整"),
+                      },
+                      { key: "remove", label: "移除", danger: true, onClick: () => void act(() => api.del(`/data-acl/${a.id}`), "已移除") },
+                    ]}
+                  />
+                ),
+            },
+          ]}
+        />
         {d.can_manage && <div className="uc-sub" style={{ marginTop: 6 }}>至少保留一个 Owner；Owner 能管理这条数据的授权。</div>}
 
         <div className="uc-row" style={{ margin: "20px 0 8px" }}>
           <b>实际可访问的人</b>
-          <span className="uc-sub">{d.holders.length} 人 · 按授权自动计算，多个来源取最高级别</span>
+          <span className="uc-sub">{holders.data?.total ?? 0} 人 · 按授权自动计算，多个来源取最高级别</span>
         </div>
-        <Card styles={{ body: { padding: 0 } }}>
-          <Table
-            size="small"
-            rowKey={(h) => h.user.id}
-            pagination={false}
-            dataSource={d.holders}
-            columns={[
-              { title: "人", render: (_, h) => <PersonCell name={h.user.name} account={h.dept} /> },
-              { title: "权限", render: (_, h) => <LevelTag level={h.level} /> },
-              { title: "来源", render: (_, h) => <span className="uc-sub">{h.sources.map(srcText).join("、")}</span> },
-            ]}
-          />
-        </Card>
+        <DataTable<DataHolder>
+          inset
+          rowKey={(h) => h.user.id}
+          loading={holders.isLoading}
+          error={holders.error}
+          onRetry={() => void holders.refetch()}
+          dataSource={holders.data?.items ?? []}
+          empty="没有人能访问"
+          pagination={pagination(holders.data?.total)}
+          columns={[
+            { title: "人", render: (_, h) => <PersonCell name={h.user.name} account={h.dept} /> },
+            { title: "权限", render: (_, h) => <LevelTag level={h.level} /> },
+            { title: "来源", render: (_, h) => <span className="uc-sub">{h.sources.map(srcText).join("、")}</span> },
+          ]}
+        />
       </div>
       {adding && (
         <AddAcl
@@ -327,11 +345,14 @@ interface TypeAclData {
   acl: TypeAcl[];
 }
 
-const typeAclKey = (id: string) => ["data-type-acl", id];
+/** 整类授权：表里的摘要一次取齐（all），抽屉里的明细按编码取；改了授权两边一起刷新 */
+const TYPE_ACL_KEY = ["data-type-acl"];
+const typeAclKey = (id: string) => [...TYPE_ACL_KEY, id];
 const typeSubjectText = (a: TypeAcl) => (a.subject.type === "USER" ? a.subject.name : `${a.subject.name}${a.include_sub ? "（含下级）" : ""}`);
 
 export function DataTypeGrants() {
   const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
+  const acls = useQuery({ queryKey: [...TYPE_ACL_KEY, "all"], queryFn: () => api.get<Record<string, TypeAcl[]>>("/data-type-acl") });
   const [open, setOpen] = useState<DataTypeInfo>();
   return (
     <Card
@@ -340,17 +361,19 @@ export function DataTypeGrants() {
       style={{ marginBottom: 16 }}
       styles={{ body: { padding: 0 } }}
     >
-      <Table<DataTypeInfo>
+      <DataTable<DataTypeInfo>
+        inset
         rowKey="id"
         loading={types.isLoading}
-        pagination={false}
+        error={types.error}
+        onRetry={() => void types.refetch()}
         dataSource={types.data ?? []}
-        locale={{ emptyText: <Empty description="本企业开通的应用还没有登记数据类型" /> }}
-        onRow={(d) => ({ onClick: () => setOpen(d), className: "uc-row-click" })}
+        empty="本企业开通的应用还没有登记数据类型"
+        onOpen={(d) => setOpen(d)}
         columns={[
           { title: "数据", render: (_, d) => <b>全部{d.name}</b> },
           { title: "应用", render: (_, d) => <span className="uc-muted uc-nw">{d.app}</span> },
-          { title: "授权给", render: (_, d) => <TypeAclSummary id={d.id} /> },
+          { title: "授权给", render: (_, d) => acls.data && <TypeAclSummary acl={acls.data[d.id] ?? []} /> },
         ]}
       />
       <Drawer open={!!open} width={640} onClose={() => setOpen(undefined)} destroyOnHidden title={null} closable={false} styles={{ body: { padding: 0 } }}>
@@ -360,10 +383,7 @@ export function DataTypeGrants() {
   );
 }
 
-function TypeAclSummary({ id }: { id: string }) {
-  const q = useQuery({ queryKey: typeAclKey(id), queryFn: () => api.get<TypeAclData>(`/data-types/${id}/acl`) });
-  const acl = q.data?.acl ?? [];
-  if (q.isLoading) return null;
+function TypeAclSummary({ acl }: { acl: TypeAcl[] }) {
   if (!acl.length) return <span className="uc-muted">未授权</span>;
   return (
     <span className="uc-row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -383,7 +403,7 @@ function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void })
   const [adding, setAdding] = useState(false);
   const q = useQuery({ queryKey: typeAclKey(dt.id), queryFn: () => api.get<TypeAclData>(`/data-types/${dt.id}/acl`) });
   const v = q.data;
-  const refresh = () => qc.invalidateQueries({ queryKey: typeAclKey(dt.id) });
+  const refresh = () => qc.invalidateQueries({ queryKey: TYPE_ACL_KEY });
 
   async function act(fn: () => Promise<unknown>, ok: string) {
     try {
@@ -424,61 +444,59 @@ function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void })
             </Button>
           )}
         </div>
-        <Card styles={{ body: { padding: 0 } }}>
-          <Table<TypeAcl>
-            size="small"
-            rowKey="id"
-            pagination={false}
-            dataSource={v.acl}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有授权" /> }}
-            columns={[
-              {
-                title: "对象",
-                render: (_, a) => (
-                  <span className="uc-row">
-                    <Icon name={a.subject.type === "USER" ? "user" : "building"} size={14} />
-                    <b>{a.subject.name}</b>
-                    {a.subject.type === "DEPT" && <span className="uc-sub">{a.include_sub ? "含下级" : "仅本部门"}</span>}
-                    {a.subject.status === "disabled" && <Tag color="warning">已停用</Tag>}
-                  </span>
+        <DataTable<TypeAcl>
+          inset
+          rowKey="id"
+          dataSource={v.acl}
+          empty="还没有授权"
+          columns={[
+            {
+              title: "对象",
+              render: (_, a) => (
+                <span className="uc-row">
+                  <Icon name={a.subject.type === "USER" ? "user" : "building"} size={14} />
+                  <b>{a.subject.name}</b>
+                  {a.subject.type === "DEPT" && <span className="uc-sub">{a.include_sub ? "含下级" : "仅本部门"}</span>}
+                  {a.subject.status === "disabled" && <Tag color="warning">已停用</Tag>}
+                </span>
+              ),
+            },
+            {
+              title: "权限",
+              render: (_, a) =>
+                v.can_manage ? (
+                  <Select
+                    size="small"
+                    value={a.permission}
+                    style={{ width: 96 }}
+                    options={LEVEL_OPTS}
+                    onChange={(lv) => act(() => api.patch(`/data-type-acl/${a.id}`, { level: lv }), `已改为「${LEVEL[lv as Level].label}」`)}
+                  />
+                ) : (
+                  <LevelTag level={a.permission} />
                 ),
-              },
-              {
-                title: "权限",
-                render: (_, a) =>
-                  v.can_manage ? (
-                    <Select
-                      size="small"
-                      value={a.permission}
-                      style={{ width: 96 }}
-                      options={LEVEL_OPTS}
-                      onChange={(lv) => act(() => api.patch(`/data-type-acl/${a.id}`, { level: lv }), `已改为「${LEVEL[lv as Level].label}」`)}
-                    />
-                  ) : (
-                    <LevelTag level={a.permission} />
-                  ),
-              },
-              { title: "时间", render: (_, a) => <span className="uc-sub uc-nw">{fmtTime(a.granted_at)}</span> },
-              {
-                title: "",
-                align: "right",
-                render: (_, a) =>
-                  v.can_manage && (
-                    <span className="uc-nw">
-                      {a.subject.type === "DEPT" && (
-                        <Button type="text" size="small" onClick={() => act(() => api.patch(`/data-type-acl/${a.id}`, { include_sub: !a.include_sub }), "范围已调整")}>
-                          {a.include_sub ? "改为仅本部门" : "改为含下级"}
-                        </Button>
-                      )}
-                      <Button type="text" size="small" danger onClick={() => act(() => api.del(`/data-type-acl/${a.id}`), "已移除")}>
-                        移除
-                      </Button>
-                    </span>
-                  ),
-              },
-            ]}
-          />
-        </Card>
+            },
+            { title: "时间", render: (_, a) => <span className="uc-sub uc-nw">{fmtTime(a.granted_at)}</span> },
+            {
+              title: "",
+              align: "right",
+              width: 56,
+              render: (_, a) =>
+                v.can_manage && (
+                  <RowActions
+                    items={[
+                      a.subject.type === "DEPT" && {
+                        key: "sub",
+                        label: a.include_sub ? "改为仅本部门" : "改为含下级部门",
+                        onClick: () => void act(() => api.patch(`/data-type-acl/${a.id}`, { include_sub: !a.include_sub }), "范围已调整"),
+                      },
+                      { key: "remove", label: "移除", danger: true, onClick: () => void act(() => api.del(`/data-type-acl/${a.id}`), "已移除") },
+                    ]}
+                  />
+                ),
+            },
+          ]}
+        />
       </div>
       {adding && (
         <AddAcl

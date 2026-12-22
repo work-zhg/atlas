@@ -127,8 +127,36 @@ async def test_concurrent_registration_from_several_instances_is_fine(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
     keys = [ConfigKey(f"{prefix}.k{i}", int, default=i) for i in range(5)]
-    await asyncio.gather(*(AppConfig(sessions, keys).register() for _ in range(4)))
-    assert len(await AppConfig(sessions, keys).list()) == 5
+    # ★ 声明顺序不同（滚动发布时新旧两版）也不会互相等成死锁
+    orders = [keys, keys[::-1], keys[2:] + keys[:2], keys]
+    await asyncio.gather(*(AppConfig(sessions, order).register() for order in orders))
+    config = AppConfig(sessions, keys)
+    assert len(await config.list()) == 5
+    assert [len(await config.history(k.name)) for k in keys] == [1] * 5, "修订只记一条"
+
+
+async def test_registration_does_not_query_per_key(
+    sessions: async_sessionmaker[AsyncSession], prefix: str
+) -> None:
+    """★ 每个实例启动都要登记一百来个 key：语句条数和 key 的个数无关。"""
+    keys = [ConfigKey(f"{prefix}.k{i:02}", int, default=i, description="旧") for i in range(30)]
+    renamed = [ConfigKey(k.name, int, default=0, description="新") for k in keys]
+    seen: list[str] = []
+    engine = sessions.kw["bind"].sync_engine
+
+    def count(conn: object, cursor: object, statement: str, *_: object) -> None:
+        seen.append(statement)
+
+    sa.event.listen(engine, "before_cursor_execute", count)
+    try:
+        for declared, most in ((keys, 4), (keys, 1), (renamed, 2)):
+            seen.clear()
+            await AppConfig(sessions, declared).register()
+            assert len(seen) <= most, seen
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", count)
+    entry = await AppConfig(sessions, renamed).entry(renamed[7].name)
+    assert (entry.item.description, entry.item.version) == ("新", 1)
 
 
 async def test_a_changed_type_fails_registration(
@@ -451,5 +479,12 @@ async def test_seed_writes_only_what_nobody_changed_yet(
     await config.set(limit.name, 9, expected_version=2, by="ops")
     assert await config.seed({url.name: "http://b", limit.name: 5}) == []
     assert await config.get_many(url, limit) == ("http://a", 9)
+    assert [r.value for r in await config.history(url.name)] == ["http://a", None]
     with pytest.raises(UnknownKey):
         await config.seed({f"{prefix}.missing": 1})
+    # 几个实例同时写：只写一次
+    config = AppConfig(sessions, [ConfigKey(f"{prefix}.n{i}", int, default=0) for i in range(3)])
+    await config.register()
+    values = {f"{prefix}.n{i}": i for i in range(3)}
+    wrote = await asyncio.gather(*(config.seed(values) for _ in range(4)))
+    assert sorted(map(len, wrote)) == [0, 0, 0, 3]

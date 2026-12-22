@@ -219,3 +219,33 @@ async def test_schema_check_job_claims_across_tenants(env: Env) -> None:
         assert detail["schema"]["missing"] == ["discount_amt"]
     finally:
         await reset_dw()
+
+
+async def test_list_pages_filters_and_summary(env: Env) -> None:
+    conn = await env.add_dw()
+    pub = await env.add_dataset(conn["conn_uuid"], name="A 公开", visibility="public")
+    shared = await env.add_dataset(conn["conn_uuid"], name="B 授权给王磊")
+    await env.add_dataset(conn["conn_uuid"], name="C 没授权")
+    env.uc.grant(env.wang, shared["dataset_uuid"])
+
+    async def ls(**params: object) -> tuple[list[str], int]:
+        r = await env.http.get("/v1/datasets", params=params, headers=env.as_(env.wang))
+        assert r.status_code == 200, r.text
+        return [x["name"] for x in r.json()["items"]], r.json()["total"]
+
+    assert await ls() == (["A 公开", "B 授权给王磊", "C 没授权"], 3)
+    assert await ls(size=2, page=2) == (["C 没授权"], 3)
+    # 在库里按授权筛：总数也只算能看的
+    assert await ls(readable="yes", size=1) == (["A 公开"], 2)
+    assert await ls(visibility="private") == (["B 授权给王磊", "C 没授权"], 2)
+    assert await ls(q="授权给") == (["B 授权给王磊"], 1)
+    assert await ls(q="_") != ([], 0)  # 表名里有下划线
+    assert await ls(q="%") == ([], 0)
+    assert (await ls(sort="updated"))[0][0] == "C 没授权"
+    assert pub["conn_name"] == conn["name"]
+
+    s = (await env.http.get("/v1/datasets/summary", headers=env.as_(env.wang))).json()
+    assert s["total"] == 3
+    assert s["connections"] == [
+        {"conn_uuid": conn["conn_uuid"], "name": conn["name"], "datasets": 3}
+    ]

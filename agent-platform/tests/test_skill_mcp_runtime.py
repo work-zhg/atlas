@@ -168,11 +168,10 @@ class _Server:
                 versions=[SkillVersionBrief(version=1, status=self.catalog_status)],  # type: ignore[arg-type]
             )
             return httpx.Response(200, json=[item.model_dump(mode="json")])
-        parts = request.url.path.split("/")
-        found = versions.get((parts[3], int(parts[5])))
-        if found is None:
-            return httpx.Response(404, json={"detail": "not found"})
-        return httpx.Response(200, json=found.model_dump(mode="json"))
+        assert request.url.path == "/internal/skills/versions/batch"
+        refs = [(r["slug"], r["version"]) for r in json.loads(request.content)["refs"]]
+        found = [versions[ref].model_dump(mode="json") for ref in refs if ref in versions]
+        return httpx.Response(200, json=found)
 
     def directory(self, cache_dir: Path | None, ttl: float = 60) -> HttpSkillDirectory:
         client = SkillClient("http://skill", transport=httpx.MockTransport(self.handler))
@@ -184,6 +183,7 @@ async def test_version_content_is_cached_forever_on_disk(tmp_path: Path) -> None
     first = server.directory(tmp_path)
     assert (await first.get("demo", 1)).description == "demo 的描述"
     content_calls = [c for c in server.calls if "/versions/" in c]
+    assert len(content_calls) == 1
     await first.get("demo", 1)
     assert [c for c in server.calls if "/versions/" in c] == content_calls  # 内存命中
 
@@ -231,6 +231,25 @@ async def test_resolve_skills_always_carries_the_storage_key() -> None:
     fake.add("demo", 1, storage_key=f"{TEST_TENANT}/_skills/demo/1/")
     [meta], _ = await resolve_skills([SkillRefSpec("demo", 1)], fake, with_descriptions=False)
     assert (meta.description, meta.storage_key) == ("demo", f"{TEST_TENANT}/_skills/demo/1/")
+
+
+async def test_many_skills_cost_one_request(tmp_path: Path) -> None:
+    """装 1 个和装 30 个技能，都只向技能应用要一次内容；缓存过的不再要，没有的不在结果里。"""
+    server = _Server()
+    server.versions |= {(f"s{i}", 1): _version(f"s{i}") for i in range(30)}
+    directory = server.directory(tmp_path)
+    await directory.get("demo", 1)
+    server.calls.clear()
+
+    keys = [("demo", 1), *((f"s{i}", 1) for i in range(30)), ("nope", 1)]
+    found = await directory.get_many(keys)
+    assert found.keys() == set(keys) - {("nope", 1)}
+    assert [c for c in server.calls if "/versions/" in c] == ["/internal/skills/versions/batch"]
+
+    server.calls.clear()
+    metas, _ = await resolve_skills([SkillRefSpec(s, v) for s, v in keys[:-1]], directory)
+    assert [m.slug for m in metas] == [s for s, _ in keys[:-1]]
+    assert [c for c in server.calls if "/versions/" in c] == []
 
 
 async def test_first_fetch_failure_and_not_found() -> None:
@@ -337,6 +356,9 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
     assert latest is not None
     assert (latest.version, latest.description) == (1, "契约测试用的技能")
     assert latest.files[0].path == "SKILL.md"
+    assert await directory.get_many([("demo", 1), ("demo", 9), ("nope", 1)]) == {
+        ("demo", 1): latest
+    }
     # 源仓库在租户目录下：运行时按它拷（SkillMeta.storage_key）
     assert latest.storage_key == f"{TEST_TENANT}/_skills/demo/1/"
 
@@ -400,6 +422,23 @@ async def test_subagent_skills_are_pinned_too(fake_skills: FakeSkillDirectory) -
     )  # type: ignore[arg-type]
     out = await resolve_spec_refs(_spec(subagents=[sub]), settings=_settings(), redis=None)
     assert out.subagents[0].skills[0].version == 4
+
+
+async def test_saving_reads_the_directory_once(fake_skills: FakeSkillDirectory) -> None:
+    """主智能体和全部 SubAgent 的技能合在一起取：写了版本的一次、没写的一次，不随个数增长。"""
+    for i in range(12):
+        fake_skills.add(f"s{i}", 1)
+    pinned = [SkillRefIn(slug=f"s{i}", version=1) for i in range(6)]
+    unpinned = [SkillRefIn(slug=f"s{i}") for i in range(6, 12)]
+    subs = [
+        SubAgentSpecIn(name=f"h{i}", model={"model": "claude-sonnet-5"}, skills=unpinned)  # type: ignore[arg-type]
+        for i in range(4)
+    ]
+    out = await resolve_spec_refs(
+        _spec(skills=pinned, subagents=subs), settings=_settings(), redis=None
+    )
+    assert fake_skills.reads == 2
+    assert [s.version for sub in out.subagents for s in sub.skills] == [1] * 24
 
 
 async def test_without_skill_app_versions_must_be_explicit() -> None:
@@ -475,12 +514,9 @@ class _FakeCatalog:
     def server(self, name: str) -> McpServerConfig | None:
         return self.config if name == self.config.name else None
 
-    async def snapshot(self, name: str) -> ServerSnapshot:
+    def snapshot(self, name: str) -> ServerSnapshot:
         if name != self.config.name:
             raise McpUnavailable(name)
-        return self.snap
-
-    async def refresh(self, name: str) -> ServerSnapshot:
         return self.snap
 
 
@@ -697,6 +733,18 @@ async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
                             data={"slug": "demo", "version": 2},
                         )
                     )
+            # 第一个 run 还用了另一个技能：一条语句记两个技能
+            session.add(
+                RunEvent(
+                    thread_uuid=thread_id,
+                    thread_seq=30,
+                    run_uuid=runs[0].run_uuid,
+                    seq=3,
+                    ts=datetime.now(UTC),
+                    type="skill.loaded",
+                    data={"slug": "other", "version": 1},
+                )
+            )
             await session.flush()
             repo = SkillUsageRepository(session)
             await repo.record_run(runs[0].run_uuid, succeeded=True, day=today)
@@ -710,7 +758,14 @@ async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
                     "agent_id": agent.agent_uuid,
                     "loads": 2,
                     "completed_runs": 1,
-                }
+                },
+                {
+                    "slug": "other",
+                    "version": 1,
+                    "agent_id": agent.agent_uuid,
+                    "loads": 1,
+                    "completed_runs": 1,
+                },
             ]
         finally:
             await session.rollback()

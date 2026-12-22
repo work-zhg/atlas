@@ -1,6 +1,7 @@
 """给应用（Atlas）的内部接口：运行时用的只读接口（设计 §13.1），加上开通时按清单装技能。
 
     GET   /internal/skills/catalog | revoked | {slug}/versions[/{v}]   运行时读
+    POST  /internal/skills/versions/batch                              按 (slug, 版本) 一次取多个
     POST  /internal/market/install    开通新租户时 Atlas 按自己的配置（setup.skills）从市场装
 
 ★ 只返回 published / disabled / revoked。待审查与被拒的上传在这里**不存在** ——
@@ -23,6 +24,7 @@ from ..schemas import (
     RevokedSkill,
     SkillCatalogItem,
     SkillVersionOut,
+    SkillVersionsIn,
 )
 from .deps import MarketServiceDep, SkillServiceDep, verified_tenant
 
@@ -47,6 +49,15 @@ async def versions(slug: str, service: SkillServiceDep) -> list[SkillVersionOut]
 @router.get("/skills/{slug}/versions/{version}", response_model=SkillVersionOut)
 async def version(slug: str, version: int, service: SkillServiceDep) -> SkillVersionOut:
     return await service.runtime_version(slug, version)
+
+
+@router.post("/skills/versions/batch", response_model=list[SkillVersionOut])
+async def versions_batch(body: SkillVersionsIn, service: SkillServiceDep) -> list[SkillVersionOut]:
+    """一次取多个技能版本（一个智能体装的技能、它和全部 SubAgent 引用的技能）。
+
+    没有的不在结果里，不报 404：由调用方决定缺哪个该怎么说。
+    """
+    return await service.runtime_versions_of((r.slug, r.version) for r in body.refs)
 
 
 #: 缺了按「未知应用」处理（403），不回 422

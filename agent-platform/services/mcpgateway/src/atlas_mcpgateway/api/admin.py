@@ -4,6 +4,7 @@
     GET    /api/v1/me                               能不能管理、是哪些服务的所有者
     GET    /api/v1/services                         管理员看全部；其他人看公开的、自己是
                                                     所有者的、自己的用户 Key 被授权了的
+    GET    /api/v1/service-tools                    {私有服务: 工具}：分配权限时选工具用
     POST   /api/v1/discover                         登记前预览：能转换成哪些工具
     POST   /api/v1/services                         登记
     GET    /api/v1/services/{name}                  详情（含工具）
@@ -26,14 +27,15 @@
     POST   /api/v1/services/{name}/owners           添加所有者
     DELETE /api/v1/services/{name}/owners/{user}    移除所有者
     GET    /api/v1/users?q=                         选人（添加所有者）
-    GET    /api/v1/key-options                      授权时选 Key
+    GET    /api/v1/key-options                      选 Key（授权、试调）：按名字搜，最多 limit 把
 
 API Key
     GET    /api/v1/keys/me                          我的用户 Key
     POST   /api/v1/keys/me                          申请（返回原文，只这一次）
     POST   /api/v1/keys/me/reset|block|unblock      重置（返回原文）/ 停用 / 启用
     DELETE /api/v1/keys/me                          删除
-    GET    /api/v1/keys?key_type=&status=&q=        全部 Key（mcp:manage）
+    GET    /api/v1/keys?key_type=&status=&q=&limit=&offset=
+                                                    全部 Key，分页（mcp:manage）
     POST   /api/v1/client-keys                      为智能体申请（mcp:manage）
     POST   /api/v1/keys/{id}/reset|block|unblock    智能体 Key 重置；停用 / 启用（mcp:manage）
     DELETE /api/v1/keys/{id}                        删除智能体 Key（mcp:manage）
@@ -44,21 +46,23 @@ API Key
 ★ 写操作在返回前提交：前端改完立刻重新拉列表，不能读到旧数据。
 ★ 授权写的是用户中心的数据权限，网关先判谁能授权，用户中心再按操作人校验一遍。
 ★ 授权只认主体：授权列表里的主体由这里换成 Key（ApiKeys.by_subjects）。
+★ 一页要的东西各一次取全（授权 Authorization.accesses、工具 ServiceCatalog.tools_of），不逐行取。
+  服务列表不分页：管理员一个个登记的，一个企业几十个，前端按分类、关键字在本地筛。
 """
 
 from __future__ import annotations
 
-import asyncio
 import base64
-from typing import Any
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from opentelemetry import trace
 
-from ..access.authorization import Authorization, Operator
+from ..access.authorization import Authorization, Operator, ScopeChange
 from ..access.key_access import KeyAccess
-from ..catalog.service import ServiceCatalog
+from ..catalog.service import NewTool, ServiceCatalog
 from ..db.models import McpApiKey, McpService
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..invocation.rejection import Rejection
@@ -87,6 +91,7 @@ from .schemas import (
     ImportIn,
     KeyGrantsIn,
     KeyOut,
+    KeyPageOut,
     KeyRefOut,
     KeySecretOut,
     OwnerIn,
@@ -99,6 +104,7 @@ from .schemas import (
     ServicePatch,
     ServiceScopeOut,
     TestOut,
+    ToolBriefOut,
     ToolIn,
     ToolOut,
     ToolPatch,
@@ -114,12 +120,16 @@ from .views import (
     scopes_of,
     service_detail,
     service_out,
+    tool_brief,
     tool_out,
 )
 
 # ★ 先核对租户、进入它（deps.verified_tenant），之后的读写都按它自动过滤
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 _tracer = trace.get_tracer("atlas_mcpgateway")
+
+KeyTypeQuery = Annotated[Literal["user", "client"] | None, Query()]
+KeyStatusQuery = Annotated[Literal["active", "blocked"] | None, Query()]
 
 
 def _uid(operator: Operator) -> UUID | None:
@@ -144,13 +154,13 @@ def _descriptor(raw: str | None) -> bytes | None:
         raise Invalid("描述文件不是 base64 编码的 FileDescriptorSet") from exc
 
 
-async def _safe_access(authz: Authorization, key: McpApiKey | None) -> KeyAccess | None:
-    if key is None:
-        return None
+async def _accesses(authz: Authorization, keys: Sequence[McpApiKey]) -> dict[UUID, KeyAccess]:
+    """{Key 主体: 能用什么}，一次取全。用户中心不可用 → 空：页面照常显示，只是没有授权那一列。"""
     try:
-        return await authz.access_of(str(key.subject_uid))
+        found = await authz.accesses([str(k.subject_uid) for k in keys])
     except Unavailable:
-        return None
+        return {}
+    return {UUID(uid): access for uid, access in found.items()}
 
 
 class _Viewer:
@@ -164,7 +174,8 @@ class _Viewer:
         operator = await authz.with_ownership(operator)
         uid = _uid(operator)
         key = await keys.user_key(uid) if uid is not None else None
-        return cls(operator, key, await _safe_access(authz, key))
+        access = (await _accesses(authz, [key])).get(key.subject_uid) if key else None
+        return cls(operator, key, access)
 
     def owner(self, svc: McpService) -> bool:
         return self.operator.can_assign(svc.name)
@@ -209,16 +220,25 @@ async def list_services(
     operator: OperatorDep, catalog: CatalogDep, authz: AuthzDep, keys: KeysDep
 ) -> list[ServiceOut]:
     viewer = await _Viewer.load(operator, authz, keys)
-    mine = [
-        service_out(svc, await catalog.tools(svc), viewer.my(svc))
-        for svc in await catalog.list()
-        if viewer.sees(svc)
-    ]
+    mine = [svc for svc in await catalog.list() if viewer.sees(svc)]
     # 平台服务（公开）：所有租户看得到、改不了
-    platform = [
-        service_out(svc, await catalog.tools(svc)) for svc in await catalog.platform_services()
+    platform = await catalog.platform_services()
+    tools = await catalog.tools_of([*mine, *platform])
+    return [
+        *(service_out(svc, tools[svc.uuid], viewer.my(svc)) for svc in mine),
+        *(service_out(svc, tools[svc.uuid]) for svc in platform),
     ]
-    return mine + platform
+
+
+@router.get("/service-tools", response_model=dict[str, list[ToolBriefOut]])
+async def service_tools(
+    operator: OperatorDep, catalog: CatalogDep, authz: AuthzDep, keys: KeysDep
+) -> dict[str, list[ToolBriefOut]]:
+    """{服务名: 工具}：我看得到的私有服务。给一把 Key 配多个服务时选工具用，一次给全。"""
+    viewer = await _Viewer.load(operator, authz, keys)
+    services = [s for s in await catalog.list() if s.visibility == "private" and viewer.sees(s)]
+    tools = await catalog.tools_of(services)
+    return {s.name: [tool_brief(t) for t in tools[s.uuid]] for s in services}
 
 
 @router.post("/discover", response_model=DiscoveredOut)
@@ -439,12 +459,9 @@ async def import_tools(
 async def add_tool(
     name: str, body: ToolIn, operator: ManagerDep, catalog: CatalogDep, session: SessionDep
 ) -> ToolOut:
-    tool = await catalog.add_tool(
+    [tool] = await catalog.add_tools(
         name,
-        tool_name=body.name,
-        description=body.description,
-        effect=body.effect,
-        mapping=body.mapping,
+        [NewTool(body.name, body.description, body.effect, body.mapping)],
         actor=operator.uid,
     )
     await session.commit()
@@ -557,8 +574,10 @@ async def set_grant(
     svc = await catalog.get(name)
     operator = await authz.require_assign(operator, name)
     key = await keys.get(key_id)
-    await authz.set_scope(
-        svc, str(key.subject_uid), scope=body.scope, tools=body.tools, operator=operator.uid
+    await authz.set_scopes(
+        str(key.subject_uid),
+        [ScopeChange(svc, body.scope, tuple(body.tools))],
+        operator=operator.uid,
     )
     await session.commit()
     return await list_grants(name, operator, catalog, authz, keys)
@@ -577,7 +596,7 @@ async def revoke_grant(
     svc = await catalog.get(name)
     operator = await authz.require_assign(operator, name)
     key = await keys.get(key_id)
-    await authz.set_scope(svc, str(key.subject_uid), scope="none", tools=[], operator=operator.uid)
+    await authz.set_scopes(str(key.subject_uid), [ScopeChange(svc, "none")], operator=operator.uid)
     await session.commit()
     return await list_grants(name, operator, catalog, authz, keys)
 
@@ -628,20 +647,35 @@ async def search_users(
 
 
 @router.get("/key-options", response_model=list[KeyRefOut])
-async def key_options(operator: OperatorDep, authz: AuthzDep, keys: KeysDep) -> list[KeyRefOut]:
+async def key_options(
+    operator: OperatorDep,
+    authz: AuthzDep,
+    keys: KeysDep,
+    key_type: KeyTypeQuery = None,
+    status: KeyStatusQuery = None,
+    q: str | None = None,
+    client_code: list[str] = Query(
+        default_factory=list, max_length=200, description="只要这些客户端编码的：查谁已经有 Key"
+    ),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[KeyRefOut]:
+    """下拉框里选 Key：匹配的前 limit 把。更多的靠输入关键字缩小，不翻页。"""
     await authz.require_grantor(operator)
-    return [key_ref(k) for k in await keys.list()]
+    rows, _ = await keys.page(
+        key_type=key_type, status=status, q=q, client_codes=client_code, limit=limit
+    )
+    return [key_ref(k) for k in rows]
 
 
 # ───────────────────────────── API Key
 
 
 async def _with_grants(
-    rows: list[McpApiKey], catalog: ServiceCatalog, authz: Authorization
+    rows: Sequence[McpApiKey], catalog: ServiceCatalog, authz: Authorization
 ) -> list[KeyOut]:
     services = {s.name: s for s in await catalog.list()}
-    found = await asyncio.gather(*(_safe_access(authz, k) for k in rows))
-    return [key_out(k, scopes_of(a, services)) for k, a in zip(rows, found, strict=True)]
+    found = await _accesses(authz, rows)
+    return [key_out(k, scopes_of(found.get(k.subject_uid), services)) for k in rows]
 
 
 async def _my_key(keys: ApiKeys, operator: Operator) -> McpApiKey:
@@ -706,18 +740,28 @@ async def delete_my_key(
     return {"deleted": True}
 
 
-@router.get("/keys", response_model=list[KeyOut])
+@router.get("/keys", response_model=KeyPageOut)
 async def list_keys(
     operator: ManagerDep,
     keys: KeysDep,
     catalog: CatalogDep,
     authz: AuthzDep,
-    key_type: str | None = Query(default=None, pattern="^(user|client)$"),
-    status: str | None = Query(default=None, pattern="^(active|blocked)$"),
+    key_type: KeyTypeQuery = None,
+    status: KeyStatusQuery = None,
     q: str | None = None,
-) -> list[KeyOut]:
-    rows = await keys.list(key_type=key_type, status=status, q=q)
-    return await _with_grants(rows, catalog, authz)
+    limit: int = Query(default=20, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> KeyPageOut:
+    """新申请的在前，自己的用户 Key 排在最前。"""
+    rows, total = await keys.page(
+        key_type=key_type,
+        status=status,
+        q=q,
+        mine=_uid(operator),
+        limit=limit,
+        offset=offset,
+    )
+    return KeyPageOut(data=await _with_grants(rows, catalog, authz), total=total)
 
 
 @router.get("/client-types", response_model=list[ClientTypeOut])
@@ -815,8 +859,14 @@ async def key_grants(
     authz: AuthzDep,
 ) -> list[ServiceScopeOut]:
     key = await _visible_key(keys, key_id, operator)
+    return await _scopes(str(key.subject_uid), catalog, authz)
+
+
+async def _scopes(
+    subject: str, catalog: ServiceCatalog, authz: Authorization
+) -> list[ServiceScopeOut]:
     services = {s.name: s for s in await catalog.list()}
-    return scopes_of(await authz.access_of(str(key.subject_uid), fresh=True), services)
+    return scopes_of((await authz.accesses([subject]))[subject], services)
 
 
 @router.put("/keys/{key_id}/grants", response_model=list[ServiceScopeOut])
@@ -831,14 +881,16 @@ async def set_key_grants(
 ) -> list[ServiceScopeOut]:
     """分配权限：只改列出来的服务；每个都要是自己能授权的。"""
     key = await keys.get(key_id)
-    for item in body.grants:
-        operator = await authz.require_assign(operator, item.service)
+    wanted = {item.service: item for item in body.grants}
+    if len(wanted) != len(body.grants):
+        raise Invalid("同一个服务只能写一次")
+    operator = await authz.require_assign(operator, *wanted)
+    services = await catalog.get_many(wanted)
     subject = str(key.subject_uid)
-    for item in body.grants:
-        svc = await catalog.get(item.service)
-        await authz.set_scope(
-            svc, subject, scope=item.scope, tools=item.tools, operator=operator.uid
-        )
+    await authz.set_scopes(
+        subject,
+        [ScopeChange(services[n], i.scope, tuple(i.tools)) for n, i in wanted.items()],
+        operator=operator.uid,
+    )
     await session.commit()
-    services = {s.name: s for s in await catalog.list()}
-    return scopes_of(await authz.access_of(subject, fresh=True), services)
+    return await _scopes(subject, catalog, authz)

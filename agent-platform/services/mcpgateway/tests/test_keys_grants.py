@@ -235,7 +235,7 @@ async def test_key_side_assignment_only_touches_assignable_services(
             "tools": ["get_customer", "search_customers"],
         }
     ]
-    listed = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()
+    listed = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
     assert listed[0]["grants"][0]["tools"] == ["get_customer", "search_customers"]
     mine = (await client.get(f"/api/v1/keys/{key['id']}/grants", headers=as_user(ALICE))).json()
     assert mine[0]["service"] == "crm"

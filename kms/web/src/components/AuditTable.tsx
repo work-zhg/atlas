@@ -4,7 +4,8 @@
  * 审计记录表 + 点行看抽屉。审计页、密钥详情的「审计」页签都用它。
  * 不在任何密钥调用方里的编码标红；被拒、失败的行下面写原因。不记明文，也不记密文。
  */
-import { Alert, Drawer, Table, Tag } from "antd";
+import { DataTable, type DataTableProps } from "@atlas/ui";
+import { Alert, Drawer, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -19,6 +20,8 @@ export function AuditTable({
   loading,
   listedCallers,
   compact,
+  error,
+  onRetry,
   pagination,
 }: {
   rows: AuditEvent[];
@@ -27,19 +30,22 @@ export function AuditTable({
   listedCallers: Set<string>;
   /** 密钥详情里用：不显示「密钥」列 */
   compact?: boolean;
-  pagination?: { current: number; pageSize: number; total: number; onChange: (p: number) => void };
+  error?: unknown;
+  onRetry?: () => void;
+  pagination?: DataTableProps<AuditEvent>["pagination"];
 }) {
   const [open, setOpen] = useState<AuditEvent | null>(null);
   return (
     <>
-      <Table<AuditEvent>
+      <DataTable<AuditEvent>
         rowKey="id"
-        size="middle"
         loading={loading}
         dataSource={rows}
-        pagination={pagination ? { ...pagination, showSizeChanger: false, showTotal: (t) => `共 ${t} 条` } : false}
-        onRow={(e) => ({ onClick: () => setOpen(e), className: "kms-row-click" })}
-        locale={{ emptyText: "没有记录" }}
+        error={error}
+        onRetry={onRetry}
+        pagination={pagination}
+        onOpen={(e) => setOpen(e)}
+        empty="没有记录"
         columns={[
           { title: "时间", dataIndex: "at", width: 150, render: (v: string) => <span className="kms-mono kms-nw">{dateTime(v)}</span> },
           {

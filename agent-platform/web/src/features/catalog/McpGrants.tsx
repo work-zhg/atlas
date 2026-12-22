@@ -10,8 +10,9 @@
  * 两个入口：服务详情的「授权」（一个服务、多把 Key）；API Key 的「分配权限」（一把 Key、多个服务）。
  * 网关判权按 Key 缓存 30 秒：新授、收回最长 30 秒生效。
  */
-import { Alert, App as AntdApp, Button, Checkbox, Empty, Modal, Radio, Select, Skeleton, Space, Table, Tag } from "antd";
-import { useMemo, useState } from "react";
+import { DataTable, RowActions } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Checkbox, Empty, Modal, Radio, Select, Skeleton, Tag } from "antd";
+import { useState } from "react";
 
 import {
   type GwKey,
@@ -20,19 +21,19 @@ import {
   type GwService,
   type GwServiceDetail,
   type GwServiceScope,
-  type GwTool,
+  type GwToolBrief,
   GW_KEY_STATUS,
   useGwGrantActions,
   useGwGrants,
   useGwKeyActions,
   useGwKeyGrants,
-  useGwKeyOptions,
-  useGwService,
+  useGwServiceTools,
   useGwServices,
   useGwUsers,
 } from "@/api/mcp-gateway";
 import { Icon } from "@/components/Icon";
 import styles from "./catalog.module.css";
+import { KeySelect } from "./KeySelect";
 import { EffectTag, FormField, KindTag } from "./McpForms";
 
 type Scope = "all" | "tools";
@@ -59,7 +60,7 @@ function ScopeCell({ scope, tools }: { scope: Scope; tools: string[] }) {
 }
 
 /** 选工具：服务的全部工具，停用的也能选（启用后生效） */
-function ToolChecks({ tools, value, onChange }: { tools: GwTool[]; value: string[]; onChange: (v: string[]) => void }) {
+function ToolChecks({ tools, value, onChange }: { tools: GwToolBrief[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <Checkbox.Group
       style={{ display: "grid", gap: 6, maxHeight: 260, overflowY: "auto", marginTop: 8 }}
@@ -113,12 +114,9 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
   return (
     <>
       {pub ? (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="这个服务对所有人公开，不需要授权。改成需授权后，下面的授权才起作用。"
-        />
+        <p className={styles.muted} style={{ margin: "0 0 16px" }}>
+          这个服务对所有人公开，不需要授权。改成需授权后，下面的授权才起作用。
+        </p>
       ) : (
         <>
           <div className={styles.secTitle}>
@@ -128,12 +126,11 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
               授权 Key
             </Button>
           </div>
-          <Table<GwKeyGrant>
-            size="small"
+          <DataTable<GwKeyGrant>
+            inset
             rowKey={(x) => x.key.id}
             dataSource={g.keys}
-            pagination={false}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有授权给任何 Key" /> }}
+            empty="还没有授权给任何 Key"
             columns={[
               { title: "API Key", render: (_, x) => <KeyCell k={x.key} /> },
               {
@@ -146,14 +143,12 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
                 title: "",
                 width: 110,
                 render: (_, x) => (
-                  <Space size={0}>
-                    <Button size="small" type="link" onClick={() => setEditing(x)}>
-                      修改
-                    </Button>
-                    <Button size="small" type="link" danger onClick={() => revoke(x)}>
-                      收回
-                    </Button>
-                  </Space>
+                  <RowActions
+                    items={[
+                      { key: "edit", label: "修改", primary: true, onClick: () => setEditing(x) },
+                      { key: "revoke", label: "收回", danger: true, onClick: () => revoke(x) },
+                    ]}
+                  />
                 ),
               },
             ]}
@@ -167,25 +162,24 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
         负责人
         <span className={styles.muted}>能给别人授权，不能改连接和工具</span>
         <span style={{ flex: 1 }} />
-        <Button size="small" onClick={() => setAddingOwner(true)}>
-          ＋ 添加负责人
+        <Button size="small" icon={<Icon name="plus" size={13} />} onClick={() => setAddingOwner(true)}>
+          添加负责人
         </Button>
       </div>
-      <Table
-        size="small"
+      <DataTable
+        inset
         rowKey="user_id"
         dataSource={g.owners}
-        pagination={false}
-        locale={{ emptyText: "没有负责人（只有管理员能授权）" }}
+        empty="没有负责人（只有管理员能授权）"
         columns={[
           { title: "用户", dataIndex: "name", render: (v: string, o) => v || o.user_id },
           {
             title: "",
             width: 80,
             render: (_, o) => (
-              <Button size="small" type="link" danger onClick={() => removeOwner(o.user_id, o.name || o.user_id)}>
-                移除
-              </Button>
+              <RowActions
+                items={[{ key: "remove", label: "移除", danger: true, onClick: () => removeOwner(o.user_id, o.name || o.user_id) }]}
+              />
             ),
           },
         ]}
@@ -211,20 +205,12 @@ function KeyGrantModal({
   onClose: () => void;
 }) {
   const { message } = AntdApp.useApp();
-  const optionsQ = useGwKeyOptions(!editing);
   const actions = useGwGrantActions(s.name);
-  const [keyId, setKeyId] = useState<string | undefined>(editing?.key.id);
+  const [key, setKey] = useState<GwKeyRef | undefined>(editing?.key);
+  const keyId = key?.id;
   const [scope, setScope] = useState<Scope>(editing?.scope ?? "all");
   const [tools, setTools] = useState<string[]>(editing?.tools ?? []);
   const old = granted.find((x) => x.key.id === keyId);
-  const options = useMemo(() => {
-    const keys = optionsQ.data ?? [];
-    const opt = (k: GwKeyRef) => ({ value: k.id, label: `${k.name || k.client_code}${k.status === "blocked" ? "（已停用）" : ""}` });
-    return [
-      { label: "用户 Key", options: keys.filter((k) => k.key_type === "user").map(opt) },
-      { label: "智能体 Key", options: keys.filter((k) => k.key_type === "client").map(opt) },
-    ];
-  }, [optionsQ.data]);
 
   return (
     <Modal
@@ -257,20 +243,14 @@ function KeyGrantModal({
         {editing ? (
           <KeyCell k={editing.key} />
         ) : (
-          <Select
-            style={{ width: "100%" }}
-            loading={optionsQ.isPending}
-            value={keyId}
-            onChange={(id) => {
-              setKeyId(id);
-              const had = granted.find((x) => x.key.id === id);
+          <KeySelect
+            value={key}
+            onChange={(k) => {
+              setKey(k);
+              const had = granted.find((x) => x.key.id === k.id);
               setScope(had?.scope ?? "all");
               setTools(had?.tools ?? []);
             }}
-            options={options}
-            placeholder="选择 Key"
-            showSearch
-            optionFilterProp="label"
           />
         )}
       </FormField>
@@ -345,6 +325,7 @@ export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const servicesQ = useGwServices();
   const currentQ = useGwKeyGrants(k.id);
+  const toolsQ = useGwServiceTools();
   const { setGrants } = useGwKeyActions();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const priv = (servicesQ.data ?? []).filter((s) => s.visibility === "private");
@@ -425,7 +406,7 @@ export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
                     <Radio value="all">全部工具（含以后新增的）</Radio>
                     <Radio value="tools">指定工具</Radio>
                   </Radio.Group>
-                  {d.scope === "tools" && <ServiceToolChecks name={s.name} disabled={!can} value={d.tools} onChange={(tools) => set(s, { tools })} />}
+                  {d.scope === "tools" && <ServiceToolChecks tools={toolsQ.data?.[s.name]} disabled={!can} value={d.tools} onChange={(tools) => set(s, { tools })} />}
                 </div>
               )}
             </div>
@@ -438,20 +419,19 @@ export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
   );
 }
 
-/** 列表接口不带工具：选「指定工具」时再取这个服务的详情 */
 function ServiceToolChecks({
-  name,
+  tools,
   disabled,
   value,
   onChange,
 }: {
-  name: string;
+  /** 还没取到时为空 */
+  tools: GwToolBrief[] | undefined;
   disabled: boolean;
   value: string[];
   onChange: (v: string[]) => void;
 }) {
-  const detailQ = useGwService(name);
-  if (!detailQ.data) return <Skeleton active paragraph={{ rows: 2 }} title={false} />;
+  if (!tools) return <Skeleton active paragraph={{ rows: 2 }} title={false} />;
   if (disabled)
     return (
       <div style={{ marginTop: 6 }}>
@@ -462,7 +442,7 @@ function ServiceToolChecks({
         ))}
       </div>
     );
-  return <ToolChecks tools={detailQ.data.tools} value={value} onChange={onChange} />;
+  return <ToolChecks tools={tools} value={value} onChange={onChange} />;
 }
 
 /** Key 列表里的「私有服务权限」 */

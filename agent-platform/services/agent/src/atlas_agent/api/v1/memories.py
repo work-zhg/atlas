@@ -355,14 +355,14 @@ async def list_revisions(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RevisionListOut:
     scope = memory.user_scope(user)
-    rows = await _call(
+    rows, total = await _call(
         memory,
         user,
         lambda: memory.client.revisions(
             scope, as_user=user, source=source, limit=limit, offset=offset
         ),
     )
-    return RevisionListOut(data=[RevisionOut(**_revision_fields(r)) for r in rows])
+    return RevisionListOut(data=[RevisionOut(**_revision_fields(r)) for r in rows], total=total)
 
 
 def _revision_fields(r: dict[str, Any]) -> dict[str, Any]:
@@ -391,6 +391,7 @@ async def undo_revision(revision_id: str, memory: RuntimeDep, user: CurrentUserD
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def purge_all(memory: RuntimeDep, user: CurrentUserDep) -> Response:
     """删除这位用户的全部记忆（整个用户实例，连同用户中心里的授权），不可恢复。"""
+    # 逐个：记忆作用域目前只有「用户」一个
     for scope in memory.scopes_for(user):
         await _call(memory, user, lambda s=scope: memory.client.purge_instance(s, as_user=user))
     await memory.bump_epoch(user)

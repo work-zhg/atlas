@@ -114,6 +114,8 @@ export interface Project {
 export interface ProjectsPage {
   items: Project[];
   page: number;
+  /** 实例不一定给总数，只说后面还有没有 */
+  has_more: boolean;
   filtered: boolean;
   notice: string | null;
 }
@@ -162,6 +164,13 @@ export interface AddResult {
 export interface DirectoryRow {
   subject: Subject;
   account: Account | null;
+}
+
+export interface DirectoryPage {
+  items: DirectoryRow[];
+  total: number;
+  /** 在这个实例上还没有账号的人数（不受筛选影响） */
+  without_account: number;
 }
 
 export interface Key {

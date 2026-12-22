@@ -11,7 +11,7 @@ c4-model/agent/credentials/code-credentials-repo.html。
                                    一把（凭据库，标「代码仓库」）→ 把公钥登记到账号上；登记失败账号
                                    留着，页面上重试
     register(凭据, 实例)            把一把 SSH 密钥登记到主体在这个实例的账号上，
-                                   记下实例返回的公钥 id
+                                   记下实例返回的公钥 id；几个实例一起用 register_many
     removed · rotated              凭据库的领域事件（CredentialEvents）：删了按公钥 id 删；
                                    换了新的一对先登记新的，再删旧的
     retry · unregister · sweep     重试失败的登记、再删待删除的；维护任务每小时 sweep 一次
@@ -24,6 +24,7 @@ c4-model/agent/credentials/code-credentials-repo.html。
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -130,11 +131,14 @@ class RepoAccounts:
     async def registrations(self, ids: list[UUID]) -> dict[UUID, list[CredentialRepoKey]]:
         return await self._repo.of_credentials(ids)
 
-    async def _instance(self, instance_id: str) -> RepoInstance:
-        for inst in await self.client.instances():
-            if inst.instance_id == instance_id:
-                return inst
-        raise NotFound("代码仓库里没有这个实例", instance_id=instance_id)
+    async def _instances(self, wanted: Iterable[str]) -> list[RepoInstance]:
+        found = {i.instance_id: i for i in await self.client.instances()}
+        out = []
+        for instance_id in dict.fromkeys(wanted):
+            if (inst := found.get(instance_id)) is None:
+                raise NotFound("代码仓库里没有这个实例", instance_id=instance_id)
+            out.append(inst)
+        return out
 
     # ------------------------------------------------------------------ 建账号、登记
 
@@ -149,7 +153,7 @@ class RepoAccounts:
         if owner.kind is not OwnerKind.AGENT:
             raise Conflict("人的代码仓库账号要找代码仓库管理员创建")
         await self.store.require(principal, owner)
-        inst = await self._instance(instance_id)
+        [inst] = await self._instances([instance_id])
         endpoint = _require_endpoint(inst)
         if not inst.can_create:
             raise Conflict(
@@ -184,33 +188,57 @@ class RepoAccounts:
     async def register(
         self, principal: Principal, credential_uuid: UUID, instance_id: str
     ) -> CredentialRepoKey:
+        return (await self.register_many(principal, credential_uuid, [instance_id]))[0]
+
+    async def register_many(
+        self, principal: Principal, credential_uuid: UUID, instance_ids: Iterable[str]
+    ) -> list[CredentialRepoKey]:
+        """一把密钥登记到几个实例。先全部核对（有一个不行就都不登记），再逐个实例加公钥。"""
         row = await self.store.get(principal, credential_uuid)
         if row.kind != CredentialKind.SSH:
             raise Conflict("只有 SSH 密钥能登记到代码仓库账号")
         if row.owner_kind == OwnerKind.TENANT:
             raise Conflict("共享凭据不登记到个人账号")
-        inst = await self._instance(instance_id)
-        endpoint = _require_endpoint(inst)
+        instances = await self._instances(instance_ids)
         slots = (await self.store.slots([row]))[row.credential_uuid]
-        if Slot.ssh(endpoint).text not in slots:
-            raise Conflict(
-                f"这把密钥没有用于 {inst.name}（{endpoint}）：先在「用于哪些网站」里选上它"
-            )
-        if not inst.can_manage_keys:
-            raise Conflict(f"{inst.name} 不能代管公钥：请在它的网页设置里自己添加")
+        for inst in instances:
+            endpoint = _require_endpoint(inst)
+            if Slot.ssh(endpoint).text not in slots:
+                raise Conflict(
+                    f"这把密钥没有用于 {inst.name}（{endpoint}）：先在「用于哪些网站」里选上它"
+                )
+            if not inst.can_manage_keys:
+                raise Conflict(f"{inst.name} 不能代管公钥：请在它的网页设置里自己添加")
         key = _Key.of(row)
-        existing = await self._repo.at(key.credential_uuid, key.version, instance_id)
-        if existing is not None and existing.state == REGISTERED:
-            return existing
-        account = next(
-            (a for a in await self.client.accounts(row.owner_uuid) if a.instance_id == instance_id),
-            None,
+        kept = {
+            r.instance_id: r
+            for r in await self._repo.of_credential(key.credential_uuid)
+            if r.version == key.version
+        }
+        todo = [
+            i
+            for i in instances
+            if i.instance_id not in kept or kept[i.instance_id].state != REGISTERED
+        ]
+        accounts = (
+            {a.instance_id: a for a in await self.client.accounts(row.owner_uuid)} if todo else {}
         )
-        if account is None:
-            raise Conflict(f"还没有 {inst.name} 的账号：先关联或创建账号", instance_id=instance_id)
-        return await self._register(
-            key, inst.instance_id, inst.name, account.username, principal.uid, existing
-        )
+        for inst in todo:
+            if inst.instance_id not in accounts:
+                raise Conflict(
+                    f"还没有 {inst.name} 的账号：先关联或创建账号", instance_id=inst.instance_id
+                )
+        # 逐个：每个实例都是另一个代码平台，各记各的结果；一次最多 8 个（CredentialIn.register）
+        for inst in todo:
+            kept[inst.instance_id] = await self._register(
+                key,
+                inst.instance_id,
+                inst.name,
+                accounts[inst.instance_id].username,
+                principal.uid,
+                kept.get(inst.instance_id),
+            )
+        return [kept[i.instance_id] for i in instances]
 
     async def _register(
         self,
@@ -294,6 +322,7 @@ class RepoAccounts:
     # ------------------------------------------------------------------ 凭据库的领域事件
 
     async def removed(self, event: CredentialRemoved, actor: UUID | None) -> None:
+        # 逐个：公钥登记在不同的代码平台上，各删各的
         for row in await self._repo.of_credential(event.credential_uuid):
             await self._delete(row, actor or row.actor_uuid)
 
@@ -302,6 +331,7 @@ class RepoAccounts:
         key = _Key(
             event.credential_uuid, event.owner.uuid, event.version, event.name, event.public_key
         )
+        # 逐个：公钥登记在不同的代码平台上，各换各的
         for row in await self._repo.of_credential(event.credential_uuid):
             if row.version == event.version:
                 continue

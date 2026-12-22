@@ -6,6 +6,7 @@
  * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
  * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
  */
+import { PageHead, RowActions } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
 import Link from "next/link";
@@ -160,10 +161,10 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
     });
   return (
     <>
-      <div className="rp-page-head" style={{ marginBottom: 14 }}>
-        <div className="rp-grow">
-          <h1>
-            {board.name}
+      <PageHead
+        title={board.name}
+        tags={
+          <>
             {board.description && (
               <Tooltip title={board.description}>
                 <span className="rp-muted" style={{ display: "inline-flex", cursor: "help" }}>
@@ -183,64 +184,58 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
               </button>
             </Tooltip>
             {board.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
-          </h1>
-          <div className="sub rp-row" style={{ gap: 6 }}>
+          </>
+        }
+        sub={
+          <span className="rp-row" style={{ gap: 6 }}>
             <Avatar name={board.owner_name} size={18} />
             {board.owner_name}
             <span>·</span>
             <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>
-          </div>
-        </div>
-        <Tooltip title="刷新数据">
-          <Button icon={<Icon name="refresh" size={15} />} onClick={onRefresh} aria-label="刷新数据" />
-        </Tooltip>
-        <Dropdown
-          menu={{
-            items: [
-              { key: "data", label: "导出 Excel" },
-              { key: "pdf", label: "打印 / 导出 PDF" },
-            ],
-            onClick: ({ key }) => (key === "data" ? void exportData() : window.print()),
-          }}
-        >
-          <Button loading={busy} icon={<Icon name="download" size={14} />}>
-            导出
-          </Button>
-        </Dropdown>
-        {board.editable ? (
-          <Link href={`/dashboards/${board.dashboard_uuid}/edit`} prefetch={false}>
-            <Button type="primary" icon={<Icon name="pencil" size={14} />}>
-              编辑
-            </Button>
-          </Link>
-        ) : (
-          <Button icon={<Icon name="copy" size={14} />} onClick={copy} loading={busy}>
-            复制到我的看板
-          </Button>
-        )}
-        {board.editable && (
-          <Dropdown
-            menu={{
-              items: [
-                board.status === "published"
-                  ? { key: "draft", label: "撤回为草稿" }
-                  : { key: "publish", label: "发布" },
-                { key: "copy", label: "复制" },
-                { type: "divider" },
-                { key: "delete", danger: true, label: "删除" },
-              ],
-              onClick: ({ key }) => {
-                if (key === "publish") void publish(true);
-                else if (key === "draft") void publish(false);
-                else if (key === "copy") void copy();
-                else if (key === "delete") remove();
-              },
-            }}
-          >
-            <Button type="text" icon={<Icon name="more" size={16} />} aria-label="更多" />
-          </Dropdown>
-        )}
-      </div>
+          </span>
+        }
+        extra={
+          <>
+            <RowActions
+              items={[
+                board.editable &&
+                  (board.status === "published"
+                    ? { key: "draft", label: "撤回为草稿", onClick: () => void publish(false) }
+                    : { key: "publish", label: "发布", onClick: () => void publish(true) }),
+                board.editable && { key: "copy", label: "复制", onClick: () => void copy() },
+                board.editable && { key: "delete", label: "删除", danger: true, onClick: remove },
+              ]}
+            />
+            <Tooltip title="刷新数据">
+              <Button icon={<Icon name="refresh" size={15} />} onClick={onRefresh} aria-label="刷新数据" />
+            </Tooltip>
+            <Dropdown
+              menu={{
+                items: [
+                  { key: "data", label: "导出 Excel" },
+                  { key: "pdf", label: "打印 / 导出 PDF" },
+                ],
+                onClick: ({ key }) => (key === "data" ? void exportData() : window.print()),
+              }}
+            >
+              <Button loading={busy} icon={<Icon name="download" size={14} />}>
+                导出
+              </Button>
+            </Dropdown>
+            {board.editable ? (
+              <Link href={`/dashboards/${board.dashboard_uuid}/edit`} prefetch={false}>
+                <Button type="primary" icon={<Icon name="pencil" size={14} />}>
+                  编辑
+                </Button>
+              </Link>
+            ) : (
+              <Button icon={<Icon name="copy" size={14} />} onClick={copy} loading={busy}>
+                复制到我的看板
+              </Button>
+            )}
+          </>
+        }
+      />
       <ErrorBox error={err} />
     </>
   );

@@ -4,12 +4,12 @@
  * 接入的系统：有哪些系统、能力随版本定（atlas_opscenter/systems.py），地址在「系统参数 › 运营中心」里改。
  * 运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面。
  */
-import { Alert, App, Button, Tag } from "antd";
+import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
+import { App, Button, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ErrorBox, PageHead, SystemIcon, errorText } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { ErrorBox, SystemIcon, errorText } from "@/components/common";
 import { api } from "@/lib/api";
 import { TENANT_MODULE, useAccess, useSystems } from "@/lib/session";
 
@@ -57,27 +57,29 @@ export default function SystemsPage() {
   }
   return (
     <>
-      <PageHead title="接入的系统" sub="运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面" />
+      <PageHead title="接入的系统" sub={
+          <>
+            运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面。有哪些系统随版本定，地址在{" "}
+            <Link href="/settings/params">系统参数 › 运营中心</Link> 里改
+          </>
+        } />
       <ErrorBox error={q.error} />
-      <div className="ops-grid">
+      <CardGrid>
         {(q.data ?? []).map((s) => (
-          <div key={s.code} className="ops-acard" style={{ cursor: "default" }}>
-            <div className="ops-row" style={{ gap: 12 }}>
-              <SystemIcon code={s.code} size={40} />
-              <div className="ops-grow">
-                <b>{s.name}</b>
-                <div className="ops-sub ops-mono">{s.code}</div>
-              </div>
-              {s.key_configured ? (
-                <Tag color="success" icon={<Icon name="check" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />}>
-                  密钥已配置
-                </Tag>
-              ) : (
-                <Tag color="error" icon={<Icon name="alert" size={12} style={{ marginRight: 4, verticalAlign: -2 }} />}>
-                  密钥没配
-                </Tag>
-              )}
-            </div>
+          <ItemCard
+            key={s.code}
+            icon={<SystemIcon code={s.code} size={40} />}
+            title={s.name}
+            tags={s.key_configured ? <Tag color="success">密钥已配置</Tag> : <Tag color="error">密钥没配</Tag>}
+            sub={<span className="ops-mono">{s.code}</span>}
+            actions={
+              s.capabilities.includes("lifecycle") && (
+                <Button size="small" disabled={!admin || !s.key_configured} loading={busy === s.code} onClick={() => backfill(s.code, s.name)}>
+                  给现有租户补建
+                </Button>
+              )
+            }
+          >
             <div className="ops-row" style={{ flexWrap: "wrap", gap: 6 }}>
               {s.capabilities.map((c) => {
                 const cap = CAPS[c] ?? { label: c };
@@ -97,27 +99,9 @@ export default function SystemsPage() {
                 运营中心调不了它：开通、关闭租户到这一步会一直失败
               </div>
             )}
-            {s.capabilities.includes("lifecycle") && (
-              <div>
-                <Button size="small" disabled={!admin || !s.key_configured} loading={busy === s.code} onClick={() => backfill(s.code, s.name)}>
-                  给现有租户补建
-                </Button>
-              </div>
-            )}
-          </div>
+          </ItemCard>
         ))}
-      </div>
-      <Alert
-        style={{ marginTop: 16 }}
-        type="info"
-        showIcon
-        message={
-          <>
-            有哪些系统、能力随版本定；各系统的地址在 <Link href="/settings/params">系统参数 › 运营中心</Link> 里改；运营密钥在部署时生成（Secret
-            atlas-ops-keys）
-          </>
-        }
-      />
+      </CardGrid>
     </>
   );
 }

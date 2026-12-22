@@ -354,7 +354,7 @@ const k = {
   models: ["modelgw", "models"] as const,
   market: ["modelgw", "market"] as const,
   myKeys: ["modelgw", "keys", "me"] as const,
-  keys: (q: Record<string, string | undefined>) => ["modelgw", "keys", "all", q] as const,
+  keys: (q: MgKeyQuery) => ["modelgw", "keys", "all", q] as const,
   clientTypes: ["modelgw", "client-types"] as const,
 };
 
@@ -437,10 +437,21 @@ export function useMgMyKeys() {
   return useQuery({ queryKey: k.myKeys, queryFn: () => gw.get<MgKey[]>("/api/v1/keys/me") });
 }
 
-export function useMgKeys(q: { key_type?: string; client_type?: string; status?: string; q?: string }, enabled = true) {
+export interface MgKeyQuery {
+  key_type?: MgKey["key_type"];
+  client_type?: string;
+  status?: MgKeyStatus;
+  q?: string;
+  limit: number;
+  offset: number;
+}
+
+/** 一页 Key（管理员），新建的在前 */
+export function useMgKeys(q: MgKeyQuery, enabled = true) {
   return useQuery({
     queryKey: k.keys(q),
-    queryFn: () => gw.get<MgKey[]>("/api/v1/keys", q),
+    queryFn: () => gw.get<{ data: MgKey[]; total: number }>("/api/v1/keys", { ...q }),
+    placeholderData: (prev) => prev,
     enabled,
   });
 }

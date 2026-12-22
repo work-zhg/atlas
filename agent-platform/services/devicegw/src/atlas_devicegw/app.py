@@ -6,7 +6,7 @@
     *    /u/{上游编号}/…        能力代理：本机 CLI 拿会话令牌调模型、MCP、知识库
 
 内部（只走集群内地址，API 网关挡掉 /internal）：
-    GET    /internal/presence/{设备}           查在线
+    POST   /internal/presence                  查在线（几台设备一次查；不在线的不在结果里）
     POST   /internal/devices/{设备}/disconnect 吊销：断开设备、作废它上面所有会话的登记
     PUT    /internal/sessions/{会话}           登记本轮能力
     DELETE /internal/sessions/{会话}           作废会话登记
@@ -28,6 +28,7 @@ from typing import Any
 
 import httpx
 from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_lifecycle import Drain
 from atlas_opsapi.guard import OpsGuard
 from atlas_redis import RedisConfig, RedisRuntime
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
@@ -42,6 +43,9 @@ from .settings import GatewaySettings, get_settings
 from .store import BindingStore, PresenceTable
 
 __all__ = ["create_app"]
+
+#: 一次最多查几台设备在不在线
+PRESENCE_BATCH_MAX = 500
 
 _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
@@ -63,6 +67,10 @@ class RegisterIn(BaseModel):
     owner: str
     launch: dict[str, Any]
     upstreams: list[UpstreamIn] = Field(default_factory=list)
+
+
+class PresenceIn(BaseModel):
+    devices: list[str] = Field(min_length=1, max_length=PRESENCE_BATCH_MAX)
 
 
 class DisconnectIn(BaseModel):
@@ -102,6 +110,8 @@ def create_app(
     当替身起时用，构造 settings 时直接传值）。"""
     settings = settings or get_settings()
     # 建引擎不连库：第一次用到（登记、读系统参数）才连
+    # 就绪探针、停机摘流
+    drain = Drain()
     engine = params_engine(settings)
     config = gateway_config(engine)
 
@@ -144,7 +154,8 @@ def create_app(
         app.state.view = ViewRelay(links, internal_token=settings.internal_token)
         app.state.proxy = CapabilityProxy(bindings, proxy_client)
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await agent_client.aclose()
             await proxy_client.aclose()
@@ -156,9 +167,7 @@ def create_app(
 
     app = FastAPI(title="Atlas device gateway", lifespan=lifespan)
 
-    @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     # ------------------------------------------------------------------ 公网
 
@@ -199,12 +208,18 @@ def create_app(
 
     internal = [Depends(internal_only)]
 
+    @app.post("/internal/presence", dependencies=internal)
+    async def presence(body: PresenceIn, request: Request) -> dict[str, Any]:
+        found = await request.app.state.links.presence(body.devices)
+        return {"data": list(found.values())}
+
     @app.get("/internal/presence/{device}", dependencies=internal)
-    async def presence(device: str, request: Request) -> Response:
-        found = await request.app.state.links.presence(device)
-        if found is None:
+    async def presence_one(device: str, request: Request) -> Response:
+        """上一版 Agent 服务还在用（滚动发布时新旧同时在跑）：下一版删。"""
+        found = await request.app.state.links.presence([device])
+        if device not in found:
             return _error(404, "offline", "设备不在线")
-        return JSONResponse(found)
+        return JSONResponse(found[device])
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)
     async def disconnect(device: str, body: DisconnectIn, request: Request) -> dict[str, Any]:

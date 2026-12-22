@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from datetime import UTC, datetime
 
 import pytest
-from atlas_jobs import Job, JobContext, JobScheduler, NoParams
+from atlas_jobs import InstanceMetrics, InstanceReport, Job, JobContext, JobScheduler, NoParams
 from pydantic import BaseModel
 
 
@@ -215,7 +216,7 @@ async def test_routes_list_this_instance_and_ask_the_guard() -> None:
     jobs = JobScheduler()
     jobs.register(job, scope="instance", every=0.02, jitter=0.005)
     app = FastAPI()
-    app.include_router(JobRoutes(jobs, Guard(), prefix="/v1/jobs", instance="pod-a").router)
+    app.include_router(JobRoutes(jobs, Guard(), prefix="/v1/jobs").router)
     jobs.start()
     try:
         await _until(lambda: len(job.calls) >= 1)
@@ -227,8 +228,79 @@ async def test_routes_list_this_instance_and_ask_the_guard() -> None:
 
     assert res.status_code == 200
     body = res.json()
-    assert body["instance"] == "pod-a"
+    assert body["instance"] == jobs.instance == body["instances"][0]["instance"]
     [item] = body["jobs"]
+    assert body["instances"][0]["jobs"] == [item]
     assert item["type"] == "test.counting" and item["scope"] == "instance"
     assert (item["every"], item["jitter"]) == (0.02, 0.005)
     assert item["runs"] >= 1 and item["failures"] == 0 and item["last_started_at"]
+
+
+class Board:
+    """宿主给的状态板：几个调度共用一份。"""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, InstanceReport] = {}
+        self.down = False
+
+    async def report(self, instance: str, jobs: list[InstanceMetrics]) -> None:
+        if self.down:
+            raise ConnectionError("状态板连不上")
+        self.rows[instance] = InstanceReport(instance, datetime.now(UTC), jobs)
+
+    async def withdraw(self, instance: str) -> None:
+        if self.down:
+            raise ConnectionError("状态板连不上")
+        self.rows.pop(instance, None)
+
+    async def reports(self) -> list[InstanceReport]:
+        return list(self.rows.values())
+
+
+async def test_board_shows_every_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """★ 任一实例都列得出全部实例；正常停机的自己撤掉。"""
+    monkeypatch.setattr("atlas_jobs.scheduler.REPORT_EVERY_S", 2.01)
+    monkeypatch.setattr("random.Random.uniform", lambda self, a, b: a)  # 抖动取下限：10 毫秒一报
+    board = Board()
+    a, b = JobScheduler(instance="pod-a"), JobScheduler(instance="pod-b")
+    for jobs in (a, b):
+        jobs.register(Counting(), scope="instance", every=0.02)
+        jobs.share(board)
+        jobs.start()
+    try:
+        await _until(lambda: len(board.rows) == 2 and board.rows["pod-b"].jobs[0].runs >= 1)
+        reports = await a.reports()
+        assert [r.instance for r in reports] == ["pod-a", "pod-b"]
+        assert [m.type for r in reports for m in r.jobs] == ["test.counting"] * 2, (
+            "上报这件事本身不列出来"
+        )
+        # 自己的现读内存，不用等下一次上报
+        assert reports[0].jobs[0].runs == a.metrics()[0].runs
+        await b.stop()
+        assert [r.instance for r in await a.reports()] == ["pod-a"]
+    finally:
+        await a.stop()
+        await b.stop()
+    assert not board.rows
+
+
+async def test_board_failure_does_not_touch_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("atlas_jobs.scheduler.REPORT_EVERY_S", 2.01)
+    monkeypatch.setattr("random.Random.uniform", lambda self, a, b: a)
+    board, job = Board(), Counting()
+    board.down = True
+    jobs = JobScheduler()
+    jobs.register(job, scope="instance", every=0.02)
+    jobs.share(board)
+    jobs.start()
+    await _until(lambda: len(job.calls) >= 3)
+    assert jobs.metrics()[0].failures == 0
+    await jobs.stop()  # 撤不掉也不报错
+
+
+async def test_board_must_be_attached_before_start() -> None:
+    jobs = JobScheduler()
+    jobs.start()
+    with pytest.raises(RuntimeError, match="已经启动"):
+        jobs.share(Board())
+    await jobs.stop()

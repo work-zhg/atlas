@@ -6,11 +6,11 @@
  * ★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的公有 / 私有；这里只列我能读的库。
  * ★ 检索设置分两半：每次带回几段归知识集（维护人定），检索方式和门槛归各个库（库的所有者定）。
  */
+import { DataTable, PageHead } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
   App,
-  Breadcrumb,
   Button,
   Card,
   Checkbox,
@@ -19,11 +19,9 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Radio,
   Select,
   Space,
-  Table,
   Tabs,
   Tag,
   Typography,
@@ -33,6 +31,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { can, useMe } from "@/lib/session";
 
@@ -62,40 +61,41 @@ export function SetPage({ setId }: { setId: string }) {
   if (!set) return null;
   const rows = datasets.data?.data ?? [];
   return (
-    <div style={{ flex: 1, overflow: "auto", padding: "18px 32px 48px" }}>
-      <Breadcrumb items={[{ title: <Link href="/knowledge">知识集</Link> }, { title: set.name }]} />
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginTop: 12 }}>
-        <span style={ICON_BOX}>{set.icon}</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {set.name}
-            <Tag color={set.can_manage ? "blue" : undefined} style={{ marginLeft: 8, verticalAlign: 3 }}>
-              {set.can_manage ? "我维护" : "可查阅"}
-            </Tag>
-          </Typography.Title>
-          <div style={{ fontSize: 13, marginTop: 4, color: set.description ? "var(--fg-2)" : "var(--warning, #b7791f)" }}>
-            {set.description || NO_DESCRIPTION}
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 4 }}>
-            {maintainerLine(set)} · {set.dataset_count} 个知识库 · {set.document_count} 份文档 · 更新于{" "}
-            {relativeTime(set.updated_at)}
-          </div>
-        </div>
-        {set.can_manage && can(me, "kb:create") && (
-          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
-            新建知识库
-          </Button>
-        )}
-      </div>
+    <PageFrame
+      head={
+        <PageHead
+          back="/knowledge"
+          icon={<span style={ICON_BOX}>{set.icon}</span>}
+          title={set.name}
+          tags={<Tag color={set.can_manage ? "blue" : undefined}>{set.can_manage ? "我维护" : "可查阅"}</Tag>}
+          sub={
+            <>
+              <div style={{ color: set.description ? "var(--fg-2)" : "var(--warning)" }}>{set.description || NO_DESCRIPTION}</div>
+              <div>
+                {maintainerLine(set)} · {set.dataset_count} 个知识库 · {set.document_count} 份文档 · 更新于{" "}
+                {relativeTime(set.updated_at)}
+              </div>
+            </>
+          }
+          extra={
+            set.can_manage &&
+            can(me, "kb:create") && (
+              <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
+                新建知识库
+              </Button>
+            )
+          }
+        />
+      }
+    >
       <Tabs
-        style={{ marginTop: 12 }}
         activeKey={tab}
         onChange={setTab}
         items={[
           {
             key: "datasets",
             label: `知识库 ${rows.length}`,
-            children: <DatasetsTab rows={rows} loading={datasets.isPending} />,
+            children: <DatasetsTab rows={rows} query={datasets} />,
           },
           { key: "hit", label: "检索测试", children: <SetHitTab set={set} rows={rows} /> },
           ...(set.can_manage
@@ -104,7 +104,7 @@ export function SetPage({ setId }: { setId: string }) {
         ]}
       />
       {creating && <CreateDatasetModal set={set} onClose={() => setCreating(false)} />}
-    </div>
+    </PageFrame>
   );
 }
 
@@ -125,18 +125,18 @@ export function VisibilityTag({ v }: { v: Visibility }) {
 
 // ═══════════════════════════════════════════════ 知识库
 
-function DatasetsTab({ rows, loading }: { rows: Dataset[]; loading: boolean }) {
+function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeof useDatasets> }) {
   const router = useRouter();
   return (
     <>
-      <Table<Dataset>
+      <DataTable<Dataset>
         rowKey="id"
-        size="middle"
-        loading={loading}
+        loading={query.isPending}
+        error={query.error}
+        onRetry={() => void query.refetch()}
         dataSource={rows}
-        pagination={false}
-        locale={{ emptyText: "这个知识集里还没有你能查阅的知识库" }}
-        onRow={(d) => ({ onClick: () => router.push(`/knowledge/${d.id}`), style: { cursor: "pointer" } })}
+        empty="这个知识集里还没有你能查阅的知识库"
+        onOpen={(d) => router.push(`/knowledge/${d.id}`)}
         columns={[
           {
             title: "知识库",
@@ -252,7 +252,7 @@ export function catalogLine(name: string, description: string, datasetNames: str
 }
 
 function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const router = useRouter();
   const [form] = Form.useForm();
   const [q, setQ] = useState("");
@@ -272,6 +272,19 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
       message.error((e as Error).message);
     }
   }
+
+  const confirmDelete = () =>
+    modal.confirm({
+      title: `删除知识集「${set.name}」？`,
+      content: "选了它的智能体将不再能查到这些内容。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: () =>
+        del.mutateAsync(undefined).then(
+          () => router.replace("/knowledge"),
+          (e: Error) => message.error(e.message),
+        ),
+    });
 
   return (
     <div style={{ maxWidth: 720 }}>
@@ -358,22 +371,9 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
                 : "选了它的智能体将不再能查到这些内容"}
             </div>
           </div>
-          <Popconfirm
-            title="删除这个知识集？"
-            disabled={set.dataset_count > 0}
-            onConfirm={async () => {
-              try {
-                await del.mutateAsync(undefined);
-                router.replace("/knowledge");
-              } catch (e) {
-                message.error((e as Error).message);
-              }
-            }}
-          >
-            <Button danger disabled={set.dataset_count > 0}>
-              删除
-            </Button>
-          </Popconfirm>
+          <Button danger disabled={set.dataset_count > 0} onClick={confirmDelete}>
+            删除
+          </Button>
         </div>
       </Card>
     </div>

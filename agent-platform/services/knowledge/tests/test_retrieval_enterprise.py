@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from atlas_knowledge.errors import Invalid
@@ -461,6 +462,69 @@ async def test_parallel_recall_embeds_the_query_once(client: Any, rt: Any) -> No
         del model.embed_query
     assert r.status_code == 200 and len(r.json()["records"]) == 3
     assert calls == ["食堂几点开饭（只算一次）"]
+
+
+async def test_many_variants_over_many_libraries_recall_together(client: Any, rt: Any) -> None:
+    """多个表述 × 多个库：查询向量一次算完，正文一次查回，不随库数和表述数增长。"""
+    from atlas_knowledge.index import embed_cache
+    from atlas_knowledge.retrieval import pipeline
+
+    cfg = {**SEMANTIC, "multi_query": True}
+    ids = []
+    for n in range(3):
+        ds = await _dataset(client, name=f"库{n}", retrieval_config=cfg)
+        await _upload(client, rt, ds["id"], f"第{n}号库：食堂中午十二点开饭。", f"{n}.txt")
+        ids.append(ds["id"])
+    rt.llm = ScriptedChat({"queries": ["午饭时间（合并）", "食堂营业时间（合并）"]})
+    embeds: list[list[str]] = []
+    contents: list[int] = []
+    real_embed, real_texts = embed_cache.CacheEmbedding.embed_queries, pipeline.point_texts
+
+    async def embed(self: Any, texts: Any) -> Any:
+        embeds.append(list(texts))
+        return await real_embed(self, texts)
+
+    async def texts_of(session: Any, hits: Any) -> Any:
+        contents.append(len(hits))
+        return await real_texts(session, hits)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(embed_cache.CacheEmbedding, "embed_queries", embed)
+        mp.setattr(pipeline, "point_texts", texts_of)
+        r = await client.post(
+            "/v1/retrieve",
+            json={
+                "dataset_ids": ids,
+                "query": "食堂几点开饭（合并）",
+                "retrieval_config": {"multi_query": True},
+            },
+            headers=ALICE,
+        )
+    assert r.status_code == 200, r.text
+    assert {x["dataset_uuid"] for x in r.json()["records"]} == set(ids)
+    assert embeds == [["食堂几点开饭（合并）", "午饭时间（合并）", "食堂营业时间（合并）"]]
+    assert contents == [9]  # 3 个库 × 3 个表述，各命中 1 条
+
+
+async def test_embed_queries_caches_each_text(rt: Any) -> None:
+    from atlas_knowledge.index.embed_cache import CacheEmbedding
+
+    calls: list[str] = []
+
+    class Model:
+        provider, model, dim = "fastembed", f"m-{uuid4().hex[:6]}", 2
+
+        def embed_query(self, text: str) -> list[float]:
+            calls.append(text)
+            return [float(len(text)), 1.0]
+
+    embedder = CacheEmbedding(Model(), redis=rt.redis)  # type: ignore[arg-type]
+    assert await embedder.embed_query("一") == [1.0, 1.0]
+    assert await embedder.embed_queries(["一", "二二", "二二"]) == {
+        "一": [1.0, 1.0],
+        "二二": [2.0, 1.0],
+    }
+    assert calls == ["一", "二二"]
 
 
 async def test_new_dataset_defaults_to_hybrid(client: Any) -> None:

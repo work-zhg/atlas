@@ -1,10 +1,10 @@
 /**
  * 定时任务的管理接口 —— 与 infra-platform/libs/jobs/src/atlas_jobs/routes.py 一一对应：
  *
- *   GET   {endpoint}      本进程的实例任务：周期、正在不在跑、下一轮、运行与失败次数、最近一轮
+ *   GET   {endpoint}      每个实例上的实例任务：周期、正在不在跑、下一轮、运行与失败次数、最近一轮
  *
  * endpoint = 宿主挂 JobRoutes 的位置（如 Atlas 是 `${API_BASE}/v1/jobs`）。
- * ★ 实例任务每个进程各跑一份、指标在进程内存里：返回的是回应请求的那个实例的情况（instance）。
+ * ★ 实例任务每个进程各跑一份：回应请求的那个实例现读，其余实例是它们最近一次上报的（约 10 秒一次）。
  * ★ 类型手写、跟着 routes.py 的 JobsOut / InstanceJobOut 改。
  */
 import { useQuery } from "@tanstack/react-query";
@@ -32,10 +32,45 @@ export interface InstanceJobOut {
   last_error: string | null;
 }
 
-export interface JobsOut {
-  /** 回应这个请求的实例：指标只是它的 */
+export interface InstanceOut {
   instance: string;
+  /** 下面的数是什么时候的 */
+  reported_at: string;
   jobs: InstanceJobOut[];
+}
+
+export interface JobsOut {
+  /** 回应这个请求的实例 */
+  instance: string;
+  /** 回应这个请求的实例上的情况 */
+  jobs: InstanceJobOut[];
+  /** 全部实例，含回应这个请求的；还没升级的后端没有这一项 */
+  instances?: InstanceOut[];
+}
+
+/** 一个任务在一个实例上的情况 */
+export interface JobReplica {
+  instance: string;
+  job: InstanceJobOut;
+}
+
+/** 列表的一行：一个任务，和它在每个实例上的情况（至少一个） */
+export interface JobRow extends Pick<InstanceJobOut, "type" | "description" | "every" | "jitter"> {
+  replicas: JobReplica[];
+}
+
+/** 按任务归拢。滚动发布时两个版本的任务不完全一样，只在有它的实例上列出来。 */
+export function byJob(data: JobsOut): JobRow[] {
+  const instances = data.instances ?? [{ instance: data.instance, jobs: data.jobs }];
+  const rows = new Map<string, JobRow>();
+  for (const { instance, jobs } of instances) {
+    for (const job of jobs) {
+      const row = rows.get(job.type) ?? { ...job, replicas: [] };
+      row.replicas.push({ instance, job });
+      rows.set(job.type, row);
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type));
 }
 
 /** 接口在哪、每次请求带什么头。身份由宿主的会话 Cookie / 网关负责，组件不读环境变量。 */

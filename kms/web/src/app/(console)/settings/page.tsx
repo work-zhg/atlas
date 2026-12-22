@@ -7,9 +7,9 @@
  *
  * ★ 是安全策略，归 KMS 管理员：「全部密钥」只读能看，Owner 能改（接口 /v1/configs 再判一次）。
  */
+import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
 
-import { PageHead } from "@/components/common";
 import { API_BASE, refreshSession, writeHeaders } from "@/lib/api";
 import { atLeast, useMe } from "@/lib/session";
 

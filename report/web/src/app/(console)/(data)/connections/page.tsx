@@ -4,8 +4,9 @@
  * 分析库（报表管理员）：左边是企业添加的连接，右边是选中的那个：连接信息、操作、库里的表；
  * 表能展开看字段，「新建数据集」直接进向导的第二步。
  */
+import { DataTable, EmptyState, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Input, Popconfirm, Result, Spin, Table, Tooltip } from "antd";
+import { App, Button, Result, Spin, Tooltip } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -41,10 +42,9 @@ function Columns({ conn, table }: { conn: string; table: string }) {
   if (isLoading) return <Spin size="small" />;
   if (error) return <ErrorBox error={error} />;
   return (
-    <Table
-      size="small"
+    <DataTable
+      inset
       rowKey="name"
-      pagination={false}
       dataSource={data?.columns ?? []}
       style={{ maxWidth: 760 }}
       columns={[
@@ -71,7 +71,7 @@ function ConnectionsPage() {
   const qc = useQueryClient();
   const router = useRouter();
   const params = useSearchParams();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [sel, setSel] = useState<string | null>(params.get("conn"));
   const [editing, setEditing] = useState<Connection | "new" | null>(null);
   const [q, setQ] = useState("");
@@ -82,7 +82,8 @@ function ConnectionsPage() {
     if (conns.length && !conns.some((c) => c.conn_uuid === sel)) setSel(conns[0]!.conn_uuid);
   }, [conns, sel]);
   const cur = conns.find((c) => c.conn_uuid === sel);
-  const { data: tables, isLoading: loadingTables, error: tablesError } = useTables(cur?.conn_uuid);
+  const { data: tables, isLoading: loadingTables, error: tablesError, refetch: reloadTables } = useTables(cur?.conn_uuid);
+  const needle = q.trim().toLowerCase();
 
   if (meLoading) return <Spin style={{ margin: 40 }} />;
   if (!me?.manager) return <Result status="403" title="仅报表管理员可访问" />;
@@ -102,34 +103,42 @@ function ConnectionsPage() {
     }
   };
 
-  const remove = async (c: Connection) => {
-    try {
-      await api.delete(`/connections/${c.conn_uuid}`);
-      await qc.invalidateQueries({ queryKey: ["connections"] });
-      message.success("已删除");
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  const confirmRemove = (c: Connection) =>
+    modal.confirm({
+      title: `删除「${c.name}」？`,
+      content: "只删掉这里的连接信息，不影响库里的数据。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.delete(`/connections/${c.conn_uuid}`);
+          await qc.invalidateQueries({ queryKey: ["connections"] });
+          message.success("已删除");
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
 
   return (
     <div className="rp-page">
-      <div className="rp-page-head">
-        <h1 className="rp-grow">分析库</h1>
-        <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
-          添加分析库
-        </Button>
-      </div>
+      <PageHead
+        title="分析库"
+        sub="数据集从这里的表来。只读取数，不往库里写"
+        extra={
+          <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
+            添加分析库
+          </Button>
+        }
+      />
       <ErrorBox error={error} />
       {isLoading ? (
         <Spin />
       ) : conns.length === 0 ? (
-        <div className="rp-panel" style={{ padding: 48 }}>
-          <Empty description="还没有分析库">
-            <Button type="primary" onClick={() => setEditing("new")}>
-              添加分析库
-            </Button>
-          </Empty>
+        <div className="rp-panel">
+          <EmptyState action={<Button onClick={() => setEditing("new")}>添加分析库</Button>}>
+            还没有分析库。填地址和一个只读账号就能接上
+          </EmptyState>
         </div>
       ) : (
         <div className="rp-master">
@@ -162,21 +171,20 @@ function ConnectionsPage() {
                     </div>
                     {cur.description && <div className="rp-sm rp-muted" style={{ marginTop: 2 }}>{cur.description}</div>}
                   </div>
-                  <Button icon={<Icon name="refresh" size={13} />} loading={testing} onClick={() => test(cur)}>
-                    测试连接
-                  </Button>
-                  <Button icon={<Icon name="pencil" size={13} />} onClick={() => setEditing(cur)}>
-                    编辑
-                  </Button>
-                  <Popconfirm
-                    title={`删除「${cur.name}」？`}
-                    description={cur.datasets ? "有数据集在使用，需先删除这些数据集" : undefined}
-                    okText="删除"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => remove(cur)}
-                  >
-                    <Button type="text" danger icon={<Icon name="trash" size={15} />} aria-label="删除" />
-                  </Popconfirm>
+                  <RowActions
+                    items={[
+                      { key: "test", label: "测试连接", primary: true, loading: testing, onClick: () => void test(cur) },
+                      { key: "edit", label: "编辑", primary: true, onClick: () => setEditing(cur) },
+                      {
+                        key: "delete",
+                        label: "删除",
+                        danger: true,
+                        disabled: !!cur.datasets,
+                        hint: cur.datasets ? `有 ${cur.datasets} 个数据集在用，先删掉它们` : undefined,
+                        onClick: () => confirmRemove(cur),
+                      },
+                    ]}
+                  />
                 </div>
                 {cur.status !== "ok" && cur.status_reason && (
                   <div className="rp-xs rp-warn-text" style={{ marginTop: 6 }}>{cur.status_reason}</div>
@@ -200,17 +208,19 @@ function ConnectionsPage() {
                   <div><dt>并发上限</dt><dd>{cur.max_concurrent}</dd></div>
                 </dl>
               </div>
-              <div className="rp-row" style={{ marginBottom: 10 }}>
+              <ListToolbar extra={<SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />}>
                 <b>表</b>
-                <span className="rp-xs rp-muted rp-grow">{tables ? tables.length : ""}</span>
-                <Input allowClear prefix={<Icon name="search" size={13} />} placeholder="搜索表" style={{ width: 240 }} value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              <ErrorBox error={tablesError} />
-              <Table<TableInfo>
+                <span className="rp-xs rp-muted">{tables?.length}</span>
+              </ListToolbar>
+              <DataTable<TableInfo>
                 rowKey="name"
                 loading={loadingTables}
-                pagination={false}
-                dataSource={(tables ?? []).filter((t) => !q || t.name.includes(q) || t.comment.includes(q))}
+                error={tablesError}
+                onRetry={() => void reloadTables()}
+                empty={q ? "没有匹配的表" : "这个库里没有表，或账号看不到"}
+                dataSource={(tables ?? []).filter((t) => t.name.toLowerCase().includes(needle) || t.comment.toLowerCase().includes(needle))}
+                // 库里的表一次读全（information_schema 一条查询，服务端缓存 1 分钟），搜索和翻页在本地
+                pagination={LOCAL_PAGING}
                 expandable={{ expandedRowRender: (t) => <Columns conn={cur.conn_uuid} table={t.name} /> }}
                 columns={[
                   { title: "表名", dataIndex: "name", render: (v: string) => <span className="rp-mono">{v}</span> },
@@ -231,9 +241,7 @@ function ConnectionsPage() {
                   {
                     width: 120,
                     render: (_, t) => (
-                      <Button size="small" type="link" onClick={() => setNewDs(t.name)}>
-                        新建数据集
-                      </Button>
+                      <RowActions items={[{ key: "new", label: "新建数据集", primary: true, onClick: () => setNewDs(t.name) }]} />
                     ),
                   },
                 ]}

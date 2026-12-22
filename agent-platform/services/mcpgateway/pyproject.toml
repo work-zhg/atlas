@@ -35,6 +35,7 @@ dependencies = [
   # 定期刷新工具定义是它的实例任务（maintainer.py）
   "atlas-jobs",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
+  "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
   # 系统参数（params.py）

@@ -51,7 +51,7 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -96,6 +96,7 @@ from .schemas import (
     KeyIn,
     KeyOut,
     KeySecretOut,
+    KeysPage,
     KeyUpdate,
     ModelIn,
     ModelOut,
@@ -296,6 +297,15 @@ def _grants(items: list[GrantIn]) -> list[Grant]:
     return [Grant("READ", g.subject_type, g.subject_id, g.include_sub) for g in items]
 
 
+async def _reader_grants(perms: Permissions, models: Sequence[Any]) -> dict[str, list[GrantOut]]:
+    """{私有模型: 授给了谁}：全部私有模型问用户中心一次。"""
+    acls = await perms.acl([m.name for m in models if m.visibility == "private"])
+    return {
+        name: [grant_out(a) for a in acl if str(a.get("permission")) == "READ"]
+        for name, acl in acls.items()
+    }
+
+
 async def _models_out(
     registry: ModelRegistry,
     keys: KeyService,
@@ -310,16 +320,8 @@ async def _models_out(
     status = await route_states(flat, accounts, health)
     grants: dict[str, list[GrantOut]] = {}
     if perms is not None:
-        private = [m for m in rows if m.visibility == "private"]
-        acls = await asyncio.gather(*(perms.acl(m.name) for m in private))
-        grants = {
-            m.name: [grant_out(a) for a in acl if str(a.get("permission")) == "READ"]
-            for m, acl in zip(private, acls, strict=True)
-        }
-    holders: dict[str, int] = {}
-    for k in await keys.search():
-        for name in k.models or []:
-            holders[name] = holders.get(name, 0) + 1
+        grants = await _reader_grants(perms, rows)
+    holders = await keys.counts_by_model()
     return [
         model_out(
             m,
@@ -369,16 +371,8 @@ async def list_models(
 
 
 async def _market_out(views: list[Any], keys: KeyService, perms: Permissions) -> list[ModelOut]:
-    holders: dict[str, int] = {}
-    for k in await keys.search():
-        for name in k.models or []:
-            holders[name] = holders.get(name, 0) + 1
-    private = [v for v in views if v.visibility == "private"]
-    acls = await asyncio.gather(*(perms.acl(v.name) for v in private))
-    grants = {
-        v.name: [grant_out(a) for a in acl if str(a.get("permission")) == "READ"]
-        for v, acl in zip(private, acls, strict=True)
-    }
+    holders = await keys.counts_by_model()
+    grants = await _reader_grants(perms, views)
     return [
         market_model_out(v, grants=grants.get(v.name), keys=holders.get(v.name, 0)) for v in views
     ]
@@ -432,7 +426,7 @@ async def update_model(
     row = await registry.get(model_id)
     if await registry.update(row, _model_input(body), actor=operator.uid):
         # 公有 ↔ 私有：勾选了它的用户 Key 的有效模型会变
-        await keys.refresh_many(await keys.containing(row.name))
+        await keys.refresh_after(await keys.containing(row.name))
     return (await _models_out(registry, keys, health, [row], perms=perms))[0]
 
 
@@ -476,7 +470,7 @@ async def delete_model(
         k.models = [m for m in k.models or [] if m != name]
         if k.key_type == "client" and not k.models and k.status == "active":
             k.status = "pending"
-    await keys.refresh_many(affected)
+    await keys.refresh_after(affected)
     return {"deleted": name, "keys_updated": len(affected)}
 
 
@@ -493,7 +487,11 @@ async def list_grants(
     model_id: UUID, _: ManagerDep, registry: RegistryDep, perms: PermsDep
 ) -> list[GrantOut]:
     row = await _grantable(model_id, registry)
-    return [grant_out(a) for a in await perms.acl(row.name)]
+    return await _grants_out(perms, row.name)
+
+
+async def _grants_out(perms: Permissions, model: str) -> list[GrantOut]:
+    return [grant_out(a) for a in (await perms.acl([model]))[model]]
 
 
 @router.post("/models/{model_id}/grants", response_model=list[GrantOut])
@@ -511,8 +509,8 @@ async def add_grants(
     if body:
         await perms.grant(row.name, operator.uid, _grants(body))
         keys.subjects.forget()
-        await keys.refresh_many(await keys.containing(row.name), fresh=True)
-    return [grant_out(a) for a in await perms.acl(row.name)]
+        await keys.refresh_after(await keys.containing(row.name), fresh=True)
+    return await _grants_out(perms, row.name)
 
 
 @router.delete("/models/{model_id}/grants/{acl_id}")
@@ -527,7 +525,7 @@ async def revoke_grant(
     row = await _grantable(model_id, registry)
     await perms.revoke(acl_id, operator.uid)
     keys.subjects.forget()
-    changed = await keys.refresh_many(await keys.containing(row.name), fresh=True)
+    changed = await keys.refresh_after(await keys.containing(row.name), fresh=True)
     return {"revoked": acl_id, "keys_updated": changed}
 
 
@@ -563,7 +561,7 @@ def _limits(body: KeyIn | KeyUpdate, current: GwApiKey | None = None) -> KeyLimi
 
 
 async def _keys_out(
-    keys: KeyService, calls: CallsDep, rows: list[GwApiKey], *, secret: str | None = None
+    keys: KeyService, calls: CallsDep, rows: Sequence[GwApiKey], *, secret: str | None = None
 ) -> list[KeyOut]:
     models = await keys.registry.catalog()
     month = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -640,7 +638,7 @@ async def delete_my_key(key_id: UUID, operator: OperatorDep, keys: KeysDep) -> d
     return {"deleted": True}
 
 
-@router.get("/keys", response_model=list[KeyOut])
+@router.get("/keys", response_model=KeysPage)
 async def list_keys(
     _: ManagerDep,
     keys: KeysDep,
@@ -649,9 +647,13 @@ async def list_keys(
     client_type: str | None = None,
     status: str | None = Query(default=None, pattern="^(pending|active|blocked)$"),
     q: str | None = None,
-) -> list[KeyOut]:
-    rows = await keys.search(key_type=key_type, client_type=client_type, status=status, q=q)
-    return await _keys_out(keys, calls, rows)
+    limit: int = Query(default=20, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> KeysPage:
+    rows, total = await keys.page(
+        key_type=key_type, client_type=client_type, status=status, q=q, limit=limit, offset=offset
+    )
+    return KeysPage(data=await _keys_out(keys, calls, rows), total=total)
 
 
 @router.get("/client-types", response_model=list[ClientTypeOut])
@@ -791,8 +793,12 @@ async def calls_summary(
 ) -> list[CallSummaryOut]:
     f = await _call_filter(operator, keys, scope, None, None, None, since, until)
     rows = await calls.summary(f, by=by)
-    labels: dict[str, str] = {}
+    names: dict[Any, str] = {}
     if by == "key":
-        for k in await keys.search():
-            labels[str(k.uuid)] = f"{k.name} · {k.label}" if k.label else k.name
-    return [CallSummaryOut(**r, label=labels.get(r["group"], r["group"])) for r in rows]
+        names = await keys.names([r["group"] for r in rows if r["group"] is not None])
+    return [
+        CallSummaryOut(
+            **{**r, "group": str(r["group"])}, label=names.get(r["group"], str(r["group"]))
+        )
+        for r in rows
+    ]

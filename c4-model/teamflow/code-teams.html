@@ -330,7 +330,7 @@
     {
       "id": "coord",
       "kind": "class",
-      "name": "Coordinator",
+      "name": "Notices",
       "at": [
         4.6,
         0.2
@@ -338,11 +338,11 @@
       "methods": [
         [
           "+",
-          "publish_team_level_changed(team_uuid)"
+          "after_commit(session, TEAM_CHANGED, team_uuid)"
         ]
       ],
       "external": true,
-      "source": "协调层"
+      "source": "atlas_notices（../infra-platform/code-notices.html）"
     }
   ],
   "relationships": [
@@ -415,7 +415,7 @@
       "name": "成员与级别",
       "entry": "members · set_member · remove_member",
       "callers": "管理接口（团队 Owner）、项目领域（列成员）",
-      "description": "以当前用户为操作人写用户中心；写完经协调层广播，各副本作废这个团队的级别缓存"
+      "description": "以当前用户为操作人写用户中心；写完发「团队变了」的跨副本通知，各副本作废这个团队的级别缓存"
     },
     {
       "name": "数字员工",

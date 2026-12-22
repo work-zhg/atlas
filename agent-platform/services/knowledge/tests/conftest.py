@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections import Counter
+from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -134,8 +136,8 @@ class MemoryStorage:
     def get(self, key: str) -> bytes:
         return self.objects[key]
 
-    def delete_prefix(self, prefix: str) -> int:
-        keys = [k for k in self.objects if k.startswith(prefix)]
+    def delete_prefixes(self, prefixes: Sequence[str]) -> int:
+        keys = [k for k in self.objects if k.startswith(tuple(prefixes))]
         for k in keys:
             del self.objects[k]
         return len(keys)
@@ -171,6 +173,8 @@ class FakeDataPermissions:
         self.rows: dict[str, list[dict[str, Any]]] = {}
         #: 用户 → 对全部知识库的级别（数据编码级授权）
         self.type_levels: dict[str, str] = {}
+        #: 各方法被调了几次（测「调用次数不随库数增长」）
+        self.calls: Counter[str] = Counter()
         self._seq = 0
 
     def _own(self, user: str, data_id: str) -> int:
@@ -184,8 +188,9 @@ class FakeDataPermissions:
     def _eff(self, user: str, data_id: str) -> int:
         return max(self._own(user, data_id), _RANK[self.type_levels.get(user, "NONE")])
 
-    async def level(self, user_id: str, dataset_id: str) -> str:
-        return _NAME[self._eff(user_id, dataset_id)]
+    async def levels(self, user_id: str, dataset_ids: Collection[str]) -> dict[str, str]:
+        self.calls["levels"] += 1
+        return {d: _NAME[self._eff(user_id, d)] for d in dataset_ids}
 
     async def accessible(self, user_id: str, min_level: str = "READ") -> tuple[dict[str, str], str]:
         out = {
@@ -317,26 +322,28 @@ def fake_user_center(handler: Any = None) -> Any:
         if req.url.path.endswith("/authz"):
             user = {"status": "active", "tenant_id": req.headers.get("x-tenant-id")}
             return httpx.Response(200, json={**_ANYONE, "user": user})
-        uid = req.url.path.rsplit("/", 1)[-1]
-        assert req.url.path == f"/open/v1/users/{uid}", req.url.path
-        return httpx.Response(200, json={"id": uid, "name": f"用户{uid}"})
+        assert req.url.path == "/open/v1/users/batch", req.url.path
+        ids = json.loads(req.content)["ids"]
+        return httpx.Response(200, json=[{"id": uid, "name": f"用户{uid}"} for uid in ids])
 
     return UserCenterGateway("http://uc", transport=httpx.MockTransport(handler or anyone))
 
 
 @pytest.fixture
 async def rt() -> AsyncIterator[Any]:
-    import redis.asyncio as aioredis
     from atlas_knowledge.index.vdb import VectorFactory
     from atlas_knowledge.models.embedding import ModelRegistry
     from atlas_knowledge.runtime import Runtime
+    from atlas_redis import RedisConfig, RedisRuntime
     from qdrant_client import AsyncQdrantClient
 
     async with get_sessionmaker()() as session:
         await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
         await session.commit()
 
-    redis = aioredis.from_url(TEST_REDIS)
+    # 和生产一样经公共库的客户端：它没有的命令，测试里也用不了
+    redis_runtime = RedisRuntime(RedisConfig(url=TEST_REDIS, service="knowledge"))
+    redis = redis_runtime.commands
     async for key in redis.scan_iter("kb:*"):
         await redis.delete(key)
 
@@ -349,6 +356,7 @@ async def rt() -> AsyncIterator[Any]:
         registry=registry,
         vectors=VectorFactory(AsyncQdrantClient(location=":memory:")),
         redis=redis,
+        redis_runtime=redis_runtime,
         dispatcher=RecordingDispatcher(),
         storage_factory=lambda: storage,
         user_center_gateway=fake_user_center(),

@@ -12,12 +12,15 @@
 
 from __future__ import annotations
 
+import builtins
 import re
-from datetime import datetime
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, record
@@ -48,6 +51,7 @@ from ..states import GrantKind, Status, SubjectType, TenantStatus, UserType
 __all__ = [
     "TENANT_CODE_RE",
     "TenantService",
+    "TenantState",
     "find_by_code",
     "get_tenant",
     "sole_tenant",
@@ -60,6 +64,33 @@ TENANT_CODE_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 def tenant_usable(t: Tenant) -> bool:
     """可用：active 且未到期（到期视同 suspended）。"""
     return t.status == TenantStatus.ACTIVE and (t.expires_at is None or t.expires_at > utcnow())
+
+
+class TenantState(StrEnum):
+    """租户列表的筛选。正常 = 可用；到期 = 启用着、30 天内到期或已经过期。"""
+
+    ALL = "all"
+    ACTIVE = "active"
+    EXPIRING = "expiring"
+    SUSPENDED = "suspended"
+    CLOSED = "closed"
+
+
+_EXPIRING_WITHIN = timedelta(days=30)
+
+#: 每种状态的条件（传入现在的时间）
+_IN_STATE: dict[TenantState, Callable[[datetime], ColumnElement[bool]]] = {
+    TenantState.ALL: lambda now: true(),
+    TenantState.ACTIVE: lambda now: and_(
+        Tenant.status == TenantStatus.ACTIVE,
+        or_(Tenant.expires_at.is_(None), Tenant.expires_at > now),
+    ),
+    TenantState.EXPIRING: lambda now: and_(
+        Tenant.status == TenantStatus.ACTIVE, Tenant.expires_at <= now + _EXPIRING_WITHIN
+    ),
+    TenantState.SUSPENDED: lambda now: Tenant.status == TenantStatus.SUSPENDED,
+    TenantState.CLOSED: lambda now: Tenant.status == TenantStatus.CLOSED,
+}
 
 
 async def get_tenant(session: AsyncSession, uuid: UUID) -> Tenant:
@@ -108,24 +139,66 @@ class TenantService:
         with platform_scope(self.session):
             return await get_tenant(self.session, uuid)
 
-    async def users(self, uuid: UUID | None = None) -> dict[UUID, int]:
+    async def users(self, uuids: Sequence[UUID] | None = None) -> dict[UUID, int]:
         """→ {租户: 未停用的人数}（不含数字员工）。只有数字，不含任何人。"""
         stmt = (
             select(User.tenant_uuid, func.count())
             .where(User.status == Status.ACTIVE, User.user_type == UserType.HUMAN)
             .group_by(User.tenant_uuid)
         )
-        if uuid is not None:
-            stmt = stmt.where(User.tenant_uuid == uuid)
+        if uuids is not None:
+            if not uuids:
+                return {}
+            stmt = stmt.where(User.tenant_uuid.in_(uuids))
         with platform_scope(self.session):
             return {t: int(n) for t, n in (await self.session.execute(stmt)).all()}
 
     async def list(self) -> list[tuple[Tenant, int]]:
-        """→ [(租户, 未停用人数)]。"""
+        """→ [(租户, 未停用人数)]。全部：给后台整批处理（补建、同步应用目录）；页面用 search。"""
         counts = await self.users()
         with platform_scope(self.session):
             tenants = list(await self.session.scalars(select(Tenant).order_by(Tenant.id)))
         return [(t, counts.get(t.uuid, 0)) for t in tenants]
+
+    async def search(
+        self,
+        *,
+        q: str = "",
+        state: TenantState = TenantState.ALL,
+        ids: Sequence[UUID] | None = None,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[builtins.list[tuple[Tenant, int]], int, dict[str, int]]:
+        """一页租户（名称、企业代码里找）→ ([(租户, 未停用人数)], 总数, 各状态的个数)。
+
+        各状态的个数是全部租户的，不随搜索词变：页面上几个筛选按钮后面的数字。
+        """
+        now = utcnow()
+        where = [_IN_STATE[state](now)]
+        if q := q.strip():
+            where.append(
+                Tenant.name.icontains(q, autoescape=True)
+                | Tenant.code.icontains(q, autoescape=True)
+            )
+        if ids is not None:
+            where.append(Tenant.uuid.in_(ids))
+        with platform_scope(self.session):
+            totals = (
+                await self.session.execute(
+                    select(
+                        func.count().filter(*where),
+                        *(func.count().filter(_IN_STATE[s](now)) for s in TenantState),
+                    ).select_from(Tenant)
+                )
+            ).one()
+            rows = list(
+                await self.session.scalars(
+                    select(Tenant).where(*where).order_by(Tenant.id).limit(limit).offset(offset)
+                )
+            )
+        users = await self.users([t.uuid for t in rows])
+        counts = {s.value: int(n) for s, n in zip(TenantState, totals[1:], strict=True)}
+        return [(t, users.get(t.uuid, 0)) for t in rows], int(totals[0]), counts
 
     async def expired(self) -> list[Tenant]:
         """已过到期时间、但还没停用的租户：运营中心据此发起停用（到期走停用流程）。"""
@@ -407,93 +480,109 @@ class TenantService:
         ).scalar_one_or_none()
         if app is None or app.is_builtin:
             raise NotFound("APP_NOT_FOUND", "应用不存在")
-        await self._switch_app(t, app, enabled)
+        await self._switch_apps(t, [app], enabled)
 
     async def _enable_apps(self, t: Tenant, codes: list[str]) -> None:
-        for code in dict.fromkeys(c.strip() for c in codes if c and c.strip()):
-            app = (
-                await self.session.execute(
-                    select(App).where(App.code == code, App.is_builtin.is_(False))
-                )
-            ).scalar_one_or_none()
-            if app is None:
-                raise Invalid("APP_NOT_FOUND", f"应用 {code} 不存在", field="apps")
-            await self._switch_app(t, app, True)
+        wanted = list(dict.fromkeys(c.strip() for c in codes if c and c.strip()))
+        if not wanted:
+            return
+        found = {
+            a.code: a
+            for a in await self.session.scalars(
+                select(App).where(App.code.in_(wanted), App.is_builtin.is_(False))
+            )
+        }
+        if missing := [c for c in wanted if c not in found]:
+            raise Invalid("APP_NOT_FOUND", f"应用 {'、'.join(missing)} 不存在", field="apps")
+        await self._switch_apps(t, [found[c] for c in wanted], True)
 
-    async def _switch_app(self, t: Tenant, app: App, enabled: bool) -> None:
-        if enabled and app.system_only and not t.is_system:
-            raise Conflict("SYSTEM_ONLY_APP", f"{app.name} 只能开给系统租户")
+    async def _switch_apps(self, t: Tenant, apps: list[App], enabled: bool) -> None:
+        if enabled and not t.is_system and (only := [a.name for a in apps if a.system_only]):
+            raise Conflict("SYSTEM_ONLY_APP", f"{'、'.join(only)} 只能开给系统租户")
+        ids = [a.uuid for a in apps]
         with tenant_scope(self.session, t.uuid):
-            row = (
-                await self.session.execute(select(TenantApp).where(TenantApp.app_uuid == app.uuid))
-            ).scalar_one_or_none()
-            if enabled and row is None:
-                row = TenantApp(app_uuid=app.uuid, enabled_at=utcnow())
-                self.session.add(row)
-            elif row is not None:
-                row.status = Status.ACTIVE if enabled else Status.DISABLED
+            rows = {
+                r.app_uuid: r
+                for r in await self.session.scalars(
+                    select(TenantApp).where(TenantApp.app_uuid.in_(ids))
+                )
+            }
+            for app_uuid in ids:
+                row = rows.get(app_uuid)
+                if row is not None:
+                    row.status = Status.ACTIVE if enabled else Status.DISABLED
+                elif enabled:
+                    self.session.add(TenantApp(app_uuid=app_uuid, enabled_at=utcnow()))
             await self.session.flush()
             if enabled:
-                await self._grant_admin_role(t, app)
+                await self._grant_admin_roles(t, apps)
         if not enabled:
-            await self._revoke_tokens(t.uuid, app.uuid)
-        record(
-            self.session,
-            self.actor,
-            "tenant.app_enable" if enabled else "tenant.app_disable",
-            "tenant",
-            t.uuid,
-            f"{t.name} · {app.name}",
-        )
+            await self._revoke_tokens(t.uuid, ids)
+        for app in apps:
+            record(
+                self.session,
+                self.actor,
+                "tenant.app_enable" if enabled else "tenant.app_disable",
+                "tenant",
+                t.uuid,
+                f"{t.name} · {app.name}",
+            )
         await self.session.flush()
 
-    async def _grant_admin_role(self, t: Tenant, app: App) -> None:
+    async def _grant_admin_roles(self, t: Tenant, apps: list[App]) -> None:
         """把应用登记的租户管理员角色授给租户的首个管理员（在租户范围里调）。
 
         运营开通、自助注册、以后给租户新开通应用都走这里，两条路开出来的首个管理员一样。应用没登记、
         首个管理员已经不在或停用了，就不授；已经授过不重复授。
         """
-        if app.tenant_admin_role_uuid is None or t.admin_uuid is None:
+        role_ids = [a.tenant_admin_role_uuid for a in apps if a.tenant_admin_role_uuid is not None]
+        if not role_ids or t.admin_uuid is None:
             return
         admin = (
             await self.session.execute(select(User).where(User.uuid == t.admin_uuid))
         ).scalar_one_or_none()
         if admin is None or admin.status != Status.ACTIVE:
             return
-        role_uuid = app.tenant_admin_role_uuid
-        if await self.session.scalar(
-            select(Grant.id).where(
-                Grant.kind == GrantKind.ROLE,
-                Grant.role_uuid == role_uuid,
-                Grant.user_uuid == admin.uuid,
-            )
-        ):
-            return
-        role_name = await self.session.scalar(select(Role.name).where(Role.uuid == role_uuid))
-        self.session.add(
-            Grant(
-                kind=GrantKind.ROLE,
-                role_uuid=role_uuid,
-                subject_type=SubjectType.USER,
-                user_uuid=admin.uuid,
+        granted = set(
+            await self.session.scalars(
+                select(Grant.role_uuid).where(
+                    Grant.kind == GrantKind.ROLE,
+                    Grant.role_uuid.in_(role_ids),
+                    Grant.user_uuid == admin.uuid,
+                )
             )
         )
-        record(
-            self.session,
-            self.actor,
-            "grant.add_role",
-            "role",
-            role_uuid,
-            role_name or "",
-            subjects=[admin.name],
-            tenant_admin_role=True,
+        rows = await self.session.execute(
+            select(Role.uuid, Role.name).where(Role.uuid.in_(role_ids))
         )
+        names = dict(rows.tuples().all())
+        for role_uuid in dict.fromkeys(role_ids):
+            if role_uuid in granted:
+                continue
+            self.session.add(
+                Grant(
+                    kind=GrantKind.ROLE,
+                    role_uuid=role_uuid,
+                    subject_type=SubjectType.USER,
+                    user_uuid=admin.uuid,
+                )
+            )
+            record(
+                self.session,
+                self.actor,
+                "grant.add_role",
+                "role",
+                role_uuid,
+                names.get(role_uuid, ""),
+                subjects=[admin.name],
+                tenant_admin_role=True,
+            )
         await self.session.flush()
 
-    async def _revoke_tokens(self, tenant_uuid: UUID, app_uuid: UUID | None = None) -> None:
+    async def _revoke_tokens(self, tenant_uuid: UUID, app_uuids: list[UUID] | None = None) -> None:
         stmt = AppToken.__table__.delete().where(AppToken.tenant_uuid == tenant_uuid)
-        if app_uuid is not None:
-            stmt = stmt.where(AppToken.app_uuid == app_uuid)
+        if app_uuids is not None:
+            stmt = stmt.where(AppToken.app_uuid.in_(app_uuids))
         await self.session.execute(stmt)
 
 

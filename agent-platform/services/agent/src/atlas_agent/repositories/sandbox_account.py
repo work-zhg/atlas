@@ -132,10 +132,11 @@ class SandboxAccountRepository:
                 for sb in desired.values()
                 for b in sb.bindings
             }
-            for key, r in bound.items():
-                if key not in want:
-                    await self._session.delete(r)
-            await self._session.flush()
+            dropped = [r.id for key, r in bound.items() if key not in want]
+            if dropped:
+                await self._session.execute(
+                    delete(SandboxBindingRow).where(SandboxBindingRow.id.in_(dropped))
+                )
             for key, b in want.items():
                 if key not in bound:
                     self._session.add(
@@ -223,9 +224,6 @@ class SandboxAccountRepository:
 
     async def sandbox_uuids(self) -> set[UUID]:
         return set(await self._session.scalars(select(UserSandboxRow.sandbox_uuid)))
-
-    async def users(self) -> builtins.list[UUID]:
-        return builtins.list(await self._session.scalars(select(SandboxAccountRow.user_uuid)))
 
     # ------------------------------------------------------------------ 内部
 

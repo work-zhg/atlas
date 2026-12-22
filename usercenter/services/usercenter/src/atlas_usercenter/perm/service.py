@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -14,11 +16,15 @@ from ..common import Page, require_text
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..errors import Conflict, Invalid, NotFound
 from ..states import GrantKind, Status, SubjectType
-from .effective import dept_chain, expand_subjects, super_guard
+from .effective import dept_chain, expand_subjects, path_uuids, super_guard
 
 __all__ = ["GrantService", "PositionService"]
 
 POSITION_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,31}$")
+
+
+def _on_depts(grants: Sequence[Grant]) -> bool:
+    return any(g.dept_uuid is not None for g in grants)
 
 
 class GrantService:
@@ -69,6 +75,7 @@ class GrantService:
             else {}
         )
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
+        exact, with_sub = await self._member_counts(depts) if _on_depts(grants) else ({}, {})
         actors = {
             u.uuid: u.name
             for u in await self.session.scalars(
@@ -100,18 +107,9 @@ class GrantService:
                 covered = 1
             else:
                 d = depts[g.dept_uuid]  # type: ignore[index]
-                names = [
-                    depts[UUID(x)].name for x in d.path.strip("/").split("/") if UUID(x) in depts
-                ]
+                names = [depts[x].name for x in path_uuids(d.path) if x in depts]
                 subject = {"type": "dept", "id": str(d.uuid), "name": d.name, "path": names}
-                q = select(func.count()).select_from(User)
-                if g.include_sub:
-                    q = q.join(Dept, Dept.uuid == User.dept_uuid).where(
-                        Dept.path.like(d.path + "%")
-                    )
-                else:
-                    q = q.where(User.dept_uuid == d.uuid)
-                covered = int(await self.session.scalar(q) or 0)
+                covered = (with_sub if g.include_sub else exact).get(d.uuid, 0)
             out.append(
                 {
                     "id": str(g.uuid),
@@ -125,6 +123,22 @@ class GrantService:
                 }
             )
         return out
+
+    async def _member_counts(
+        self, depts: dict[UUID, Dept]
+    ) -> tuple[dict[UUID, int], dict[UUID, int]]:
+        """每个部门的人数 → (直属, 含下级)。"""
+        rows = await self.session.execute(
+            select(User.dept_uuid, func.count())
+            .where(User.dept_uuid.is_not(None))
+            .group_by(User.dept_uuid)
+        )
+        exact = {d: int(n) for d, n in rows}
+        with_sub: dict[UUID, int] = defaultdict(int)
+        for dept_uuid, n in exact.items():
+            for x in path_uuids(depts[dept_uuid].path):
+                with_sub[x] += n
+        return exact, with_sub
 
     async def list(
         self, *, kind: str | None, subject_type: str | None, q: str | None, page: Page
@@ -192,11 +206,48 @@ class GrantService:
             )
         else:
             raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
-        return {"own": await self.describe(own), "inherited": await self.describe(inherited)}
+        rows = await self.describe([*own, *inherited])
+        return {"own": rows[: len(own)], "inherited": rows[len(own) :]}
 
     # ───────────────────────────── 写操作
 
-    async def _check_digital_targets(self, kind: str, targets: list[Any], user: User) -> None:
+    async def _check_subjects(
+        self, kind: str, targets: Sequence[Any], subjects: Sequence[tuple[str, UUID]]
+    ) -> list[str]:
+        """核对授权对象都存在、能授，返回名字（按传进来的次序）。"""
+        if any(st not in SubjectType for st, _ in subjects):
+            raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+        user_ids = {sid for st, sid in subjects if st == SubjectType.USER}
+        dept_ids = {sid for st, sid in subjects if st == SubjectType.DEPT}
+        users = (
+            {
+                u.uuid: u
+                for u in await self.session.scalars(select(User).where(User.uuid.in_(user_ids)))
+            }
+            if user_ids
+            else {}
+        )
+        depts: dict[UUID, str] = {}
+        if dept_ids:
+            rows = await self.session.execute(
+                select(Dept.uuid, Dept.name).where(Dept.uuid.in_(dept_ids))
+            )
+            depts = dict(rows.tuples().all())
+        if len(users) != len(user_ids):
+            raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
+        if len(depts) != len(dept_ids):
+            raise Invalid("SUBJECT_NOT_FOUND", "部门不存在")
+        disabled = [u.name for u in users.values() if u.status == Status.DISABLED]
+        if disabled:
+            raise Invalid("USER_DISABLED", f"不能授权给已停用的用户：{'、'.join(disabled)}")
+        digital = [u.name for u in users.values() if u.is_digital]
+        if digital:
+            await self._check_digital_targets(kind, targets, digital)
+        return [users[i].name if st == SubjectType.USER else depts[i] for st, i in subjects]
+
+    async def _check_digital_targets(
+        self, kind: str, targets: Sequence[Any], digital: list[str]
+    ) -> None:
         """用户中心自身（内置应用）的角色不能授给数字员工，经岗位也不行（数字员工设计 §3.1）：
         Agent 不能管理权限体系本身，否则一次提示注入就能改掉所有授权。"""
         from ..builtin import uc_app_uuid
@@ -218,7 +269,10 @@ class GrantService:
                 is not None
             )
         if hit:
-            raise Invalid("DIGITAL_NOT_ALLOWED", f"用户中心的角色不能授给数字员工：{user.name}")
+            raise Invalid(
+                "DIGITAL_NOT_ALLOWED",
+                f"用户中心的角色不能授给数字员工：{'、'.join(digital)}",
+            )
 
     async def add(
         self,
@@ -238,39 +292,26 @@ class GrantService:
         }
         if len(targets) != len(set(target_uuids)):
             raise Invalid("TARGET_NOT_FOUND", "岗位或角色不存在")
-        names: list[str] = []
-        for st, sid in subjects:
-            if st == "user":
-                u = (
-                    await self.session.execute(select(User).where(User.uuid == sid))
-                ).scalar_one_or_none()
-                if u is None:
-                    raise Invalid("SUBJECT_NOT_FOUND", "用户不存在")
-                if u.status == Status.DISABLED:
-                    raise Invalid("USER_DISABLED", f"不能授权给已停用的用户：{u.name}")
-                if u.is_digital:
-                    await self._check_digital_targets(kind, list(targets.values()), u)
-                names.append(u.name)
-            elif st == "dept":
-                d = (
-                    await self.session.execute(select(Dept).where(Dept.uuid == sid))
-                ).scalar_one_or_none()
-                if d is None:
-                    raise Invalid("SUBJECT_NOT_FOUND", "部门不存在")
-                names.append(d.name)
-            else:
-                raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
+        names = await self._check_subjects(kind, list(targets.values()), subjects)
         added = updated = 0
         col = Grant.role_uuid if kind == GrantKind.ROLE else Grant.position_uuid
         async with super_guard(self.session):  # 改「含下级」可能缩小范围
+            existing = {
+                (g.role_uuid or g.position_uuid, g.user_uuid or g.dept_uuid): g
+                for g in await self.session.scalars(
+                    select(Grant).where(
+                        Grant.kind == kind,
+                        col.in_(list(targets)),
+                        or_(
+                            Grant.user_uuid.in_({sid for st, sid in subjects if st == "user"}),
+                            Grant.dept_uuid.in_({sid for st, sid in subjects if st == "dept"}),
+                        ),
+                    )
+                )
+            }
             for tid in targets:
-                for st, sid in subjects:
-                    scol = Grant.user_uuid if st == "user" else Grant.dept_uuid
-                    ex = (
-                        await self.session.execute(
-                            select(Grant).where(Grant.kind == kind, col == tid, scol == sid)
-                        )
-                    ).scalar_one_or_none()
+                for st, sid in dict.fromkeys(subjects):
+                    ex = existing.get((tid, sid))
                     if ex is not None:
                         if st == "dept" and ex.include_sub != include_sub:
                             ex.include_sub = include_sub
@@ -344,31 +385,54 @@ class GrantService:
                 .where(PositionRole.role_uuid == role_uuid)
             )
         )
-        pos_out = []
-        for p in positions:
-            pg = list(
-                await self.session.scalars(select(Grant).where(Grant.position_uuid == p.uuid))
-            )
-            pos_out.append({"id": str(p.uuid), "name": p.name, "grants": await self.describe(pg)})
-        return {"grants": await self.describe(grants), "positions": pos_out}
+        by_position = await self._position_grants([p.uuid for p in positions])
+        # 一次描述全部，再按岗位分开
+        rows = [*grants, *(g for p in positions for g in by_position[p.uuid])]
+        views = iter(await self.describe(rows))
+        return {
+            "grants": [next(views) for _ in grants],
+            "positions": [
+                {
+                    "id": str(p.uuid),
+                    "name": p.name,
+                    "grants": [next(views) for _ in by_position[p.uuid]],
+                }
+                for p in positions
+            ],
+        }
 
-    async def holders(self, role_uuid: UUID) -> list[dict[str, Any]]:
+    async def _position_grants(self, position_uuids: list[UUID]) -> dict[UUID, list[Grant]]:
+        """{岗位: 授给它的授权}。"""
+        out: dict[UUID, list[Grant]] = {p: [] for p in position_uuids}
+        if position_uuids:
+            for g in await self.session.scalars(
+                select(Grant).where(Grant.position_uuid.in_(position_uuids)).order_by(Grant.id)
+            ):
+                out[g.position_uuid].append(g)  # type: ignore[index]
+        return out
+
+    async def holders(self, role_uuid: UUID, page: Page) -> dict[str, Any]:
+        """拥有这个角色的人，分页：角色授给一个大部门时，持有人就是整个部门。"""
         from .effective import role_holders
 
         mapping = await role_holders(self.session, role_uuid)
-        if not mapping:
-            return []
-        users = {
-            u.uuid: u
-            for u in await self.session.scalars(select(User).where(User.uuid.in_(list(mapping))))
-        }
+        users = list(
+            await self.session.scalars(
+                select(User)
+                .where(User.uuid.in_(list(mapping)))
+                .order_by(User.account)
+                .offset(page.offset)
+                .limit(page.limit)
+            )
+            if mapping
+            else ()
+        )
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
         positions = {p.uuid: p.name for p in await self.session.scalars(select(Position))}
         out = []
-        for uid, grants in mapping.items():
-            u = users[uid]
+        for u in users:
             sources = []
-            for g in grants:
+            for g in mapping[u.uuid]:
                 if g.kind == GrantKind.POSITION:
                     sources.append(f"岗位：{positions.get(g.position_uuid)}")
                 elif g.subject_type == SubjectType.USER:
@@ -389,8 +453,7 @@ class GrantService:
                     "sources": sorted(set(sources)),
                 }
             )
-        out.sort(key=lambda x: x["user"]["account"])
-        return out
+        return {"items": out, "total": len(mapping)}
 
 
 class PositionService:
@@ -421,33 +484,42 @@ class PositionService:
         )
         apps = {a.uuid: a.name for a in await self.session.scalars(select(App))}
         gs = GrantService(self.session, self.actor)
-        out = []
-        for p in positions:
-            roles = await self.roles_of(p.uuid)
-            grants = list(
-                await self.session.scalars(select(Grant).where(Grant.position_uuid == p.uuid))
-            )
-            holders = await expand_subjects(self.session, grants)
-            out.append(
-                {
-                    "id": str(p.uuid),
-                    "code": p.code,
-                    "name": p.name,
-                    "version": p.version,
-                    "roles": [
-                        {
-                            "id": str(r.uuid),
-                            "name": r.name,
-                            "code": r.code,
-                            "app": apps.get(r.app_uuid),
-                        }
-                        for r in roles
-                    ],
-                    "grants": await gs.describe(grants),
-                    "holders": len(holders),
-                }
-            )
-        return out
+        ids = [p.uuid for p in positions]
+        roles: dict[UUID, list[Role]] = defaultdict(list)
+        for pid, r in await self.session.execute(
+            select(PositionRole.position_uuid, Role)
+            .join(Role, Role.uuid == PositionRole.role_uuid)
+            .where(PositionRole.position_uuid.in_(ids))
+            .order_by(PositionRole.id)
+        ):
+            roles[pid].append(r)
+        grants = await gs._position_grants(ids)
+        rows = [g for i in ids for g in grants[i]]
+        views = iter(await gs.describe(rows))
+        holders: dict[UUID, int] = defaultdict(int)
+        for hits in (await expand_subjects(self.session, rows)).values():
+            for pid in {g.position_uuid for g in hits}:
+                holders[pid] += 1
+        return [
+            {
+                "id": str(p.uuid),
+                "code": p.code,
+                "name": p.name,
+                "version": p.version,
+                "roles": [
+                    {
+                        "id": str(r.uuid),
+                        "name": r.name,
+                        "code": r.code,
+                        "app": apps.get(r.app_uuid),
+                    }
+                    for r in roles[p.uuid]
+                ],
+                "grants": [next(views) for _ in grants[p.uuid]],
+                "holders": holders[p.uuid],
+            }
+            for p in positions
+        ]
 
     async def _check_roles(self, role_uuids: list[UUID]) -> list[Role]:
         roles = (

@@ -6,7 +6,7 @@ import { App as AntdApp, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useState, type ReactNode } from "react";
 
-import { reportTheme } from "@/theme/antd";
+import { atlasTheme } from "@atlas/ui";
 
 import { ApiError } from "./api";
 
@@ -28,7 +28,7 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <AntdRegistry>
-      <ConfigProvider locale={zhCN} theme={reportTheme} button={{ autoInsertSpace: false }}>
+      <ConfigProvider locale={zhCN} theme={atlasTheme} button={{ autoInsertSpace: false }}>
         <AntdApp>
           <QueryClientProvider client={client}>{children}</QueryClientProvider>
         </AntdApp>

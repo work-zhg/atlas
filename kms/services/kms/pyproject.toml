@@ -20,6 +20,7 @@ dependencies = [
   # 到期轮换、到期销毁、审计清理
   "atlas-jobs",
   # 系统参数（轮换周期、审计保留期、用户中心的地址……）：管理台改，不读环境变量
+  "atlas-lifecycle",
   "atlas-appconfig",
 ]
 

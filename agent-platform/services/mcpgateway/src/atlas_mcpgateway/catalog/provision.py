@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .repository import AnyService
-from .service import ServiceCatalog
+from .service import NewTool, ServiceCatalog
 
 __all__ = ["add_service"]
 
@@ -38,13 +38,10 @@ async def add_service(
         descriptor=None,
         actor=owner,
     )
-    for tool in spec.get("tools") or []:
-        await catalog.add_tool(
-            row.name,
-            tool_name=tool["name"],
-            description=tool["description"],
-            effect=tool.get("effect") or "read",
-            mapping=tool["mapping"],
-            actor=owner,
-        )
+    tools = [
+        NewTool(t["name"], t["description"], t.get("effect") or "read", t["mapping"])
+        for t in spec.get("tools") or []
+    ]
+    if tools:
+        await catalog.add_tools(row.name, tools, actor=owner)
     return row

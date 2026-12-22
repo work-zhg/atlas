@@ -15,6 +15,7 @@ document/limits.py，设置里 param() 声明的在 settings.py）
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -97,6 +98,18 @@ class KnowledgeCapacity:
         used = await session.scalar(select(func.coalesce(func.sum(Document.file_size), 0)))
         quota = row.storage_bytes if row is not None else await self.default_bytes()
         return TenantStorage(TenantScope.require(), quota, row is None, int(used or 0))
+
+    @staticmethod
+    async def used_of(session: AsyncSession, tenants: Sequence[UUID]) -> dict[UUID, int]:
+        """几个租户各用了多少，一次查；没有文件的不在结果里。跨租户时调用方在系统范围里。"""
+        if not tenants:
+            return {}
+        rows = await session.execute(
+            select(Document.tenant_uuid, func.sum(Document.file_size))
+            .where(Document.tenant_uuid.in_(tenants))
+            .group_by(Document.tenant_uuid)
+        )
+        return {t: int(n or 0) for t, n in rows}
 
     async def check(self, session: AsyncSession, incoming: int) -> None:
         u = await self.usage(session)

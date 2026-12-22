@@ -6,13 +6,13 @@
  * 停用先挡用户中心的入口再停用各系统；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
  * 补做初始化：对已有的企业再做选中的初始化项（做过的回「以前做过」，上次跳过的再试一次）。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Dropdown, Modal, Space, Switch, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Button, Card, Modal, Space, Switch, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import {
-  DetailHead,
   ErrorBox,
   Expiry,
   OBSERVER_TIP,
@@ -71,7 +71,7 @@ export default function TenantPage() {
 
   return (
     <>
-      <DetailHead
+      <PageHead
         back="/tenants"
         icon={<TenantIcon tenant={t} size={40} />}
         title={t.name}
@@ -108,9 +108,7 @@ export default function TenantPage() {
                   </Button>
                 </Tooltip>
               )}
-              <Dropdown trigger={["click"]} placement="bottomRight" menu={actions.menu(t)}>
-                <Button aria-label="更多" icon={<Icon name="more" />} />
-              </Dropdown>
+              <RowActions items={actions.items(t)} />
             </>
           )
         }
@@ -281,13 +279,14 @@ function TenantApps({ tenantId, admin }: { tenantId: string; admin: boolean }) {
   }
   return (
     <Card title="开通的应用" extra={<span className="ops-sub">产品自带的应用所有企业都能用，不在这里；谁能用由企业管理员在用户中心定</span>}>
-      <ErrorBox error={q.error} />
-      <Table<TenantApp>
+      <DataTable<TenantApp>
+        inset
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey={(r) => r.app.id}
-        pagination={false}
         loading={q.isLoading}
         dataSource={q.data ?? []}
-        locale={{ emptyText: "还没有接入别的应用" }}
+        empty="还没有接入别的应用"
         columns={[
           {
             title: "应用",

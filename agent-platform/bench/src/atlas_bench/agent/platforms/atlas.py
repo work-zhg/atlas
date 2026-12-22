@@ -18,7 +18,7 @@
     取轨迹    GET  /v1/runs/{id}/trace（含子 run）+ 各 run 的用量
     取产物    GET  /v1/threads/{id}/files + download
     原地校验  POST /v1/threads/{id}/sandbox/exec（sandbox 模式：在 Agent 用过的评测档沙箱里执行）
-    清理      DELETE /v1/threads/{id} + DELETE /v1/workspace/entries（trial 的工作目录）；
+    清理      DELETE /v1/threads/{id} + POST /v1/workspace/delete（trial 的工作目录）；
               cleanup 命令删除 bench- 开头的智能体和整个 bench/ 目录
 
 身份：内网免令牌（内网身份传递 §12）—— 请求头 X-Uid = 评测用户 atlas-bench（需 agent:create +
@@ -759,9 +759,9 @@ class AtlasAgentPlatform:
 
     async def remove_workspaces(self, tr: TrialRun) -> None:
         """删掉 trial 的工作目录（会话删了以后：工作目录归评测账号，删会话不带走文件）。"""
-        for path in tr.workspace_dirs:
+        if tr.workspace_dirs:
             with contextlib.suppress(AtlasError):
-                await self._req("DELETE", "/v1/workspace/entries", params={"path": path})
+                await self._req("POST", "/v1/workspace/delete", json={"paths": tr.workspace_dirs})
 
     async def cleanup_all(self) -> list[str]:
         """删除评测建的智能体（slug 前缀 bench-）。"""
@@ -773,7 +773,7 @@ class AtlasAgentPlatform:
                 removed.append(a["slug"])
         # 中途停下的运行留下的工作目录（不存在时平台回 404，照常）
         with contextlib.suppress(AtlasError):
-            await self._req("DELETE", "/v1/workspace/entries", params={"path": WORKSPACE_ROOT})
+            await self._req("POST", "/v1/workspace/delete", json={"paths": [WORKSPACE_ROOT]})
             removed.append(f"{WORKSPACE_ROOT}/")
         return removed
 

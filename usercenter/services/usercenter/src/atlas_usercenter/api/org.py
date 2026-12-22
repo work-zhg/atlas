@@ -12,7 +12,7 @@ from sqlalchemy import select
 from ..common import UNSET, Page
 from ..db.models import Credential
 from ..org.service import OrgService
-from ..perm.views import positions_of
+from ..perm.views import roles_and_positions
 from .deps import Principal, SessionDep, require
 from .views import user_view
 
@@ -115,16 +115,16 @@ async def members(
         if res["items"]
         else {}
     )
-    items = []
-    for u in res["items"]:
-        items.append(
-            user_view(
-                u,
-                creds.get(u.uuid),
-                is_leader=u.uuid == res["leader_uuid"],
-                positions=await positions_of(session, u),
-            )
+    extras = await roles_and_positions(session, res["items"])
+    items = [
+        user_view(
+            u,
+            creds.get(u.uuid),
+            is_leader=u.uuid == res["leader_uuid"],
+            positions=extras[u.uuid][1],
         )
+        for u in res["items"]
+    ]
     return {"total": res["total"], "items": items}
 
 

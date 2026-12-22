@@ -9,7 +9,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { components } from "@atlas/chat-ui/src/api/schema";
-import { apiUrl, authHeaders, http, request, toApiError } from "@/lib/http";
+import { apiUrl, authHeaders, http, toApiError } from "@/lib/http";
 
 type S = components["schemas"];
 export type WorkspaceOverview = S["WorkspaceOut"];
@@ -45,9 +45,31 @@ export function useWorkspaceSearch(q: string, hidden: boolean) {
   });
 }
 
-/** 把这个目录（或它下面的目录）当工作目录的对话：改名、删除前给用户看 */
-export function fetchWorkspaceRefs(path: string): Promise<WorkspaceRefs> {
-  return http.get<WorkspaceRefs>("/v1/workspace/refs", { path });
+/** 一次请求最多带多少个路径（后端 schemas/workspace.py 的上限） */
+const BATCH = 500;
+
+/** 超过上限的分批，一批接一批 */
+async function inBatches<T>(all: string[], send: (part: string[]) => Promise<T>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < all.length; i += BATCH) out.push(await send(all.slice(i, i + BATCH)));
+  return out;
+}
+
+/** 把这些目录（或它们下面的目录）当工作目录的对话：改名、删除前给用户看 */
+export function useWorkspaceRefs(paths: string[]) {
+  return useQuery({
+    queryKey: [...KEY, "refs", ...paths],
+    queryFn: async () => {
+      const parts = await inBatches(paths, (part) => http.post<WorkspaceRefs>("/v1/workspace/refs", { paths: part }));
+      return parts.flatMap((r) => r.threads);
+    },
+  });
+}
+
+/** 这些目录里直接有哪些文件（不存在的目录当成空的）：上传前判断同名 */
+export async function fetchFilesIn(dirs: string[]): Promise<string[]> {
+  const parts = await inBatches(dirs, (part) => http.post<S["WorkspaceFilePathsOut"]>("/v1/workspace/files/in", { dirs: part }));
+  return parts.flatMap((r) => r.paths);
 }
 
 /**
@@ -86,11 +108,12 @@ export function useMoveEntry() {
   });
 }
 
-export function useDeleteEntry() {
+/** 删一批文件、文件夹。分了批的话前面的可能已经删掉：失败也重取列表。 */
+export function useDeleteEntries() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (path: string) => request<void>("/v1/workspace/entries", { method: "DELETE", query: { path } }),
-    onSuccess: invalidate,
+    mutationFn: (paths: string[]) => inBatches(paths, (part) => http.post<void>("/v1/workspace/delete", { paths: part })),
+    onSettled: invalidate,
   });
 }
 

@@ -27,8 +27,7 @@ spec:
     metadata:
       labels: {app: atlas-devicegw}
     spec:
-      # 连接器断开后会自己重连：停机不用等长连接结束
-      terminationGracePeriodSeconds: 10
+      # 停机时连接器的长连接会被断开，各自随机等一会儿再重连（落到别的副本）；默认宽限期够用
       initContainers:
         # 先建 / 升级应用配置的表，再写系统参数的初始值
         - name: migrate
@@ -63,7 +62,7 @@ spec:
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
           readinessProbe:
-            httpGet: {path: /healthz, port: 8095}
+            httpGet: {path: /readyz, port: 8095}
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 96Mi}

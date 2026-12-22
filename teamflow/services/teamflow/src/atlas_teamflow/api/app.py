@@ -1,4 +1,4 @@
-"""组装 TeamFlow 服务：客户端、访问控制、协调层、投递器、通知器、路由。
+"""组装 TeamFlow 服务：客户端、访问控制、跨副本通知、投递器、通知器、路由。
 
 入口（c4-model/teamflow/component-server.html）：
     管理接口      /api/v1：团队、模板、市场、项目（mgmt.py）
@@ -16,6 +16,9 @@ from typing import Any
 
 from atlas_appconfig import LiveParams
 from atlas_jobs import JobRoutes, JobScheduler
+from atlas_lifecycle import Drain
+from atlas_notices import Notices
+from atlas_redis import RedisConfig, RedisRuntime
 from atlas_tenancy import TenantScope, TenantViolation
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,7 +28,6 @@ from fastapi.responses import JSONResponse
 from ..access import AccessControl, PeopleDirectory, Principal
 from ..agentplatform import AgentPlatform
 from ..collab.dispatcher import InstructionDispatcher
-from ..coord import LocalCoordinator, make_coordinator, set_coordinator
 from ..db.session import get_sessionmaker
 from ..errors import Forbidden, TFError
 from ..inbox.channels import NotifyChannel
@@ -49,26 +51,34 @@ def create_app(
     *,
     uc: UserCenter | None = None,
     atlas: AgentPlatform | None = None,
-    coord: LocalCoordinator | None = None,
+    notices: Notices | None = None,
     channels: dict[str, NotifyChannel] | None = None,
 ) -> FastAPI:
-    """uc / atlas / coord / channels 可注入（测试用内存实现）。"""
+    """uc / atlas / notices / channels 可注入（测试用内存实现）。"""
     settings = settings or get_settings()
     uc_client = uc or UserCenter(settings.uc_base_url)
     atlas_client = atlas or AgentPlatform(settings.atlas_base_url)
-    coord = coord or make_coordinator(settings.redis_url)
-    set_coordinator(coord)
+    # 跨副本通知（notices.py）：配了 Redis 就经它；没配是单副本，用进程内版本
+    redis: RedisRuntime | None = None
+    if notices is None:
+        if settings.redis_url:
+            redis = RedisRuntime(RedisConfig(url=settings.redis_url, service="teamflow"))
+            notices = Notices(redis.notices)
+        else:
+            notices = Notices.local()
     access = AccessControl(uc_client, ttl_seconds=settings.authz_ttl_seconds)
-    coord.on_team_changed(access.drop_team)
+    access.follow(notices)
     dispatcher = InstructionDispatcher(
         get_sessionmaker,
         atlas_client,
-        lambda s: build_services(s, uc_client, atlas_client).process,
+        lambda s: build_services(s, uc_client, atlas_client, notices).process,
     )
     if settings.embedded_worker:
-        coord.on_wake(dispatcher.on_wake)
+        dispatcher.follow(notices)
     notifier = Notifier(get_sessionmaker, channels)
     jobs = JobScheduler()
+    # 就绪探针、停机摘流；停机时事件流看到它就结束，浏览器重连到别的副本
+    drain = Drain()
     if settings.embedded_worker:
         jobs.register(
             DispatchSweep(dispatcher), scope="instance", every=settings.dispatch_sweep_seconds
@@ -83,13 +93,16 @@ def create_app(
         live = LiveParams(settings, config)
         await live.start()
         with TenantScope.isolated():
-            await coord.start()
+            notices.start()
             jobs.start()
-        yield
+        async with drain.running():
+            yield
         await live.stop()
         await jobs.stop()
         await dispatcher.drain()
-        await coord.close()
+        await notices.stop()
+        if redis is not None:
+            await redis.aclose()
         if uc is None:
             await uc_client.aclose()
         if atlas is None:
@@ -100,11 +113,13 @@ def create_app(
     app.state.settings = settings
     app.state.uc = uc_client
     app.state.atlas = atlas_client
+    app.state.notices = notices
     app.state.access = access
     app.state.people = PeopleDirectory(uc_client)
     app.state.dispatcher = dispatcher
     app.state.notifier = notifier
     app.state.jobs = jobs
+    app.state.drain = drain
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -138,9 +153,7 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     for r in (mgmt.router, flow.router, node_chat.router):
         app.include_router(r)

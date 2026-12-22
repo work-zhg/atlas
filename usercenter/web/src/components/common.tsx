@@ -1,8 +1,8 @@
 "use client";
 
+import { useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Modal, Select, type SelectProps, Space, Tag, TreeSelect, Typography } from "antd";
-import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { api, BASE_PATH } from "@/lib/api";
@@ -22,52 +22,6 @@ export function StatusTag({ status }: { status: UserStatus | string }) {
 export function LevelTag({ level }: { level: Level }) {
   const l = LEVEL[level];
   return <Tag color={l.color}>{l.label}</Tag>;
-}
-
-/** 页头：标题 + 一句说明 + 右侧主操作（同 Atlas 列表页） */
-export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="uc-page-head">
-      <div className="uc-grow">
-        <h1>{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra}
-    </div>
-  );
-}
-
-/** 详情页头：返回 + 图标 + 名称与标签 + 副标题 + 右侧操作（同 Atlas 详情页） */
-export function DetailHead({
-  back,
-  icon,
-  title,
-  tags,
-  sub,
-  extra,
-}: {
-  back: string;
-  icon: ReactNode;
-  title: ReactNode;
-  tags?: ReactNode;
-  sub?: ReactNode;
-  extra?: ReactNode;
-}) {
-  const router = useRouter();
-  return (
-    <div className="uc-page-head" style={{ marginBottom: 8 }}>
-      <Button type="text" aria-label="返回" icon={<Icon name="left" />} onClick={() => router.push(back)} />
-      {icon}
-      <div className="uc-grow">
-        <div className="uc-row" style={{ flexWrap: "wrap" }}>
-          <h1>{title}</h1>
-          {tags}
-        </div>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra && <Space wrap>{extra}</Space>}
-    </div>
-  );
 }
 
 const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
@@ -263,7 +217,8 @@ export function UserSelect({
   multiple?: boolean;
   digital?: boolean;
 }) {
-  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
   const { data = [], isFetching } = useQuery({
     queryKey: ["directory", "users", q, digital ? "digital" : "human"],
     queryFn: () => api.get<DirUser[]>("/directory/users", { q, limit: 30, digital: digital ? "true" : undefined }),
@@ -283,7 +238,7 @@ export function UserSelect({
       mode={multiple ? "multiple" : undefined}
       showSearch
       filterOption={false}
-      onSearch={setQ}
+      onSearch={setTyped}
       loading={isFetching}
       allowClear
       placeholder={digital ? "搜索姓名或账号（含数字员工）" : "搜索姓名或账号"}

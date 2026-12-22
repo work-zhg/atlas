@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import os
 import re
+from collections.abc import Callable, Sequence
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -34,7 +35,8 @@ class LocalKms:
         #: 编码 → 各版本的材料（下标 0 是 v1）；最后一个是主版本
         self._keys: dict[str, list[bytes]] = {}
         self._disabled: set[tuple[str, int]] = set()
-        #: 每次调用记一条（操作，编码）：测试用它断言缓存命中时没有再问 KMS
+        #: 每次调用记一条（操作，编码；批量的记条数）：测试用它断言缓存命中时没有再问 KMS、
+        #: 多条只问一次
         self.calls: list[tuple[str, str]] = []
 
     # ── 测试控制
@@ -68,12 +70,20 @@ class LocalKms:
         return self._open(code, version, body)
 
     async def rewrap(self, ciphertext: str) -> str:
-        code, version, body = _parse(ciphertext)
-        self.calls.append(("rewrap", code))
-        plain = self._open(code, version, body)
-        if version == len(self._keys[code]):
-            return ciphertext
-        return self._seal(code, plain)
+        self.calls.append(("rewrap", _parse(ciphertext)[0]))
+        return self._rewrap(ciphertext)
+
+    async def decrypt_many(self, ciphertexts: Sequence[str]) -> list[bytes | KmsError]:
+        self.calls.append(("decrypt_many", f"{len(ciphertexts)} 条"))
+        return [_attempt(lambda ct: self._open(*_parse(ct)), ct) for ct in ciphertexts]
+
+    async def rewrap_many(self, ciphertexts: Sequence[str]) -> list[str | KmsError]:
+        self.calls.append(("rewrap_many", f"{len(ciphertexts)} 条"))
+        return [_attempt(self._rewrap, ct) for ct in ciphertexts]
+
+    async def encrypt_many(self, code: str, plaintexts: Sequence[bytes]) -> list[str | KmsError]:
+        self.calls.append(("encrypt_many", f"{len(plaintexts)} 条"))
+        return [self._seal(code, p) for p in plaintexts]
 
     async def data_key(self, code: str) -> tuple[bytes, str]:
         self.calls.append(("data_key", code))
@@ -81,6 +91,11 @@ class LocalKms:
         return plain, self._seal(code, plain)
 
     # ── 内部
+
+    def _rewrap(self, ciphertext: str) -> str:
+        code, version, body = _parse(ciphertext)
+        plain = self._open(code, version, body)
+        return ciphertext if version == len(self._keys[code]) else self._seal(code, plain)
 
     def _seal(self, code: str, plaintext: bytes) -> str:
         versions = self._keys.get(_check_code(code))
@@ -106,6 +121,13 @@ class LocalKms:
             return AESGCM(versions[version - 1]).decrypt(body[:12], body[12:], header)
         except (InvalidTag, ValueError) as exc:
             raise KmsError(KmsErrorKind.DECRYPT_FAILED, "解不开", code="DECRYPT_FAILED") from exc
+
+
+def _attempt[T](fn: Callable[[str], T], ciphertext: str) -> T | KmsError:
+    try:
+        return fn(ciphertext)
+    except KmsError as exc:
+        return exc
 
 
 def _check_code(code: str) -> str:

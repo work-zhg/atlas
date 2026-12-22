@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, or_, select, true
@@ -27,8 +27,9 @@ from .perms import LEVEL_RANK, DataPermissions
 __all__ = [
     "DatasetAccess",
     "Visibility",
-    "dataset_level",
+    "dataset_accesses",
     "load_dataset",
+    "load_datasets",
     "readable_ids",
     "visibility",
     "visible_clause",
@@ -42,10 +43,6 @@ def _with_public(ds: Dataset, level: str) -> str:
     return level
 
 
-async def dataset_level(perms: DataPermissions, ds: Dataset, p: Principal) -> str:
-    return _with_public(ds, await perms.level(p.auth_uid, str(ds.uuid)))
-
-
 async def readable_ids(
     perms: DataPermissions,
     subject: str | None,
@@ -55,8 +52,7 @@ async def readable_ids(
     """内部调用（智能体运行时、会话 Pod 里的 MCP）：subject 能读（≥ READ）哪些库。
 
     ★ 绑定不是授权：每次都按这一轮的 auth-uid 问用户中心（有效级别含「全部知识库」授权）。
-      结果短缓存（settings.data_level_ttl_s），撤权最多滞后这么久。
-      逐库并发问 —— 一次最多绑 20 个库。
+      一次问完这一轮的库；结果短缓存（settings.data_level_ttl_s），撤权最多滞后这么久。
     ★ 没有主体一个都读不到；用户中心里没有这个人（如数字员工已删除）按 NONE。
       用户中心不可用照常抛 Unavailable：不放行。
     """
@@ -64,20 +60,9 @@ async def readable_ids(
         return set()
     # 公有的库不用问用户中心（public：调用方查出来的公有库 id）
     ok = {d for d in dataset_ids if d in public}
-    dataset_ids = [d for d in dataset_ids if d not in public]
-
-    async def level(dataset_id: UUID) -> str:
-        try:
-            return await perms.level(subject, str(dataset_id))
-        except NotFound:
-            return "NONE"
-
-    levels = await asyncio.gather(*(level(d) for d in dataset_ids))
-    return ok | {
-        d
-        for d, lv in zip(dataset_ids, levels, strict=True)
-        if LEVEL_RANK.get(lv, 0) >= LEVEL_RANK["READ"]
-    }
+    private = [d for d in dataset_ids if d not in public]
+    levels = await perms.levels(subject, [str(d) for d in private])
+    return ok | {d for d in private if LEVEL_RANK[levels[str(d)]] >= LEVEL_RANK["READ"]}
 
 
 class Visibility:
@@ -143,13 +128,30 @@ class DatasetAccess:
             raise Forbidden("只有知识库所有者可以执行该操作")
 
 
+async def dataset_accesses(
+    session: AsyncSession, perms: DataPermissions, dataset_uuids: Collection[UUID], p: Principal
+) -> dict[UUID, DatasetAccess]:
+    """这个人对这些库的权限：查一次库、问一次用户中心。
+
+    不存在（已删）的库不在结果里；存在但读不到的在（can_read 为假），由调用方决定怎么处理。
+    """
+    rows = (await session.scalars(select(Dataset).where(Dataset.uuid.in_(dataset_uuids)))).all()
+    levels = await perms.levels(p.auth_uid, [str(d.uuid) for d in rows])
+    return {d.uuid: DatasetAccess(d, p, _with_public(d, levels[str(d.uuid)])) for d in rows}
+
+
+async def load_datasets(
+    session: AsyncSession, perms: DataPermissions, dataset_uuids: Sequence[UUID], p: Principal
+) -> list[DatasetAccess]:
+    """按给的顺序（去重）取库；有一个不存在或读不到就 404。"""
+    found = await dataset_accesses(session, perms, dataset_uuids, p)
+    out = [a for u in dict.fromkeys(dataset_uuids) if (a := found.get(u)) and a.can_read]
+    if len(out) != len(set(dataset_uuids)):
+        raise NotFound("知识库不存在")
+    return out
+
+
 async def load_dataset(
     session: AsyncSession, perms: DataPermissions, dataset_uuid: UUID, p: Principal
 ) -> DatasetAccess:
-    ds = await session.scalar(select(Dataset).where(Dataset.uuid == dataset_uuid))
-    if ds is None:
-        raise NotFound("知识库不存在")
-    access = DatasetAccess(ds, p, await dataset_level(perms, ds, p))
-    if not access.can_read:
-        raise NotFound("知识库不存在")
-    return access
+    return (await load_datasets(session, perms, [dataset_uuid], p))[0]

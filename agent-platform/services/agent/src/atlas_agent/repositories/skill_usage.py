@@ -56,35 +56,39 @@ class SkillUsageRepository:
         )
         if agent_id is None:
             return
-        for slug, version in sorted(loaded):
-            await self._upsert(day, slug, version, agent_id, completed=1 if succeeded else 0)
+        await self._add(day, sorted(loaded), agent_id, completed=1 if succeeded else 0)
 
-    async def _upsert(
-        self, day: date, slug: str, version: int, agent_id: UUID, *, completed: int
+    async def _add(
+        self, day: date, skills: list[tuple[str, int]], agent_id: UUID, *, completed: int
     ) -> None:
-        values = {
-            "day": day,
-            "slug": slug,
-            "version": version,
-            "agent_uuid": agent_id,
-            "loads": 1,
-            "completed_runs": completed,
-            # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
-            "tenant_uuid": TenantScope.require(),
-        }
+        """这一轮用到的技能各记一次，一条语句写完。"""
+        # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
+        tenant = TenantScope.require()
+        values = [
+            {
+                "day": day,
+                "slug": slug,
+                "version": version,
+                "agent_uuid": agent_id,
+                "loads": 1,
+                "completed_runs": completed,
+                "tenant_uuid": tenant,
+            }
+            for slug, version in skills
+        ]
         table = SkillUsageDaily.__table__
         dialect = self._session.bind.dialect.name if self._session.bind else "postgresql"
         if dialect in ("mysql", "mariadb"):
             from sqlalchemy.dialects.mysql import insert as mysql_insert
 
-            stmt: Any = mysql_insert(table).values(**values)
+            stmt: Any = mysql_insert(table).values(values)
             stmt = stmt.on_duplicate_key_update(
                 loads=table.c.loads + 1, completed_runs=table.c.completed_runs + completed
             )
         else:
             from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-            stmt = pg_insert(table).values(**values)
+            stmt = pg_insert(table).values(values)
             stmt = stmt.on_conflict_do_update(
                 index_elements=["day", "slug", "version", "agent_uuid"],
                 set_={

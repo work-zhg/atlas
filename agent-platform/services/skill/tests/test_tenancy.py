@@ -83,6 +83,11 @@ async def test_runtime_sees_only_its_tenant(client: httpx.AsyncClient, storage, 
     assert (await client.get("/internal/skills/demo/versions/1")).status_code == 404
     other = {"X-Tenant-Id": OTHER_TENANT}
     assert (await client.get("/internal/skills/demo/versions/1", headers=other)).status_code == 200
+    refs = {"refs": [{"slug": "demo", "version": 1}]}
+    batch = "/internal/skills/versions/batch"
+    assert (await client.post(batch, json=refs)).json() == []
+    rows = (await client.post(batch, json=refs, headers=other)).json()
+    assert [(r["slug"], r["version"]) for r in rows] == [("demo", 1)]
 
 
 # ───────────────────────────────────────────── 技能市场
@@ -114,6 +119,19 @@ async def test_install_copies_market_version_into_tenant(storage, settings) -> N
     with TenantScope.enter(UUID(OTHER_TENANT)):
         async with get_sessionmaker()() as s:
             assert await SkillService(s, storage, settings).catalog() == []
+
+
+async def test_latest_means_the_newest_published_version(storage, settings) -> None:  # type: ignore[no-untyped-def]
+    """不写版本 = 最新的已发布：下架了的最新版不算；装过的版本一次列全。"""
+    for body in ("一\n", "二\n", "三\n"):
+        await _publish_market(storage, settings, body=body)
+    async with get_sessionmaker()() as s:
+        market = MarketService(s, storage, settings)
+        await market.revoke("browser", 3, reason="有问题")
+        done = await market.install_many(["browser@1", "browser", "nope"], actor="admin")
+        assert [(d.slug, d.version) for d in done] == [("browser", 1), ("browser", 2)]
+        [item] = await market.for_tenant()
+        assert (item.installed, [v.version for v in item.versions]) == ([1, 2], [1, 2])
 
 
 async def test_install_refuses_own_skill_with_same_slug_and_revoked_versions(

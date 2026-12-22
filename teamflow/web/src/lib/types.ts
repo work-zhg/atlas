@@ -14,6 +14,12 @@ export interface Me {
   market: MarketLevel;
 }
 
+/** 会增长的列表分页返回：一页 + 总数 */
+export interface Paged<T> {
+  data: T[];
+  total: number;
+}
+
 export interface Person {
   id: string;
   name: string;
@@ -246,6 +252,8 @@ export interface Project {
 export interface Binding {
   template: Template;
   version_no: number;
+  /** 最新发布版的结构；没发布过是 null */
+  structure: Structure | null;
   roles_of_template: Record<string, string>;
   exec_roles: string[];
   assignments: Record<string, { members: string[]; agent: string | null }>;
@@ -282,7 +290,8 @@ export interface Process {
 export interface ProcessRow extends Process {
   /** executors、atlas_agent_id：这一步现在谁负责（数字员工开工后是锁定的那个，之前是角色当前分配的） */
   nodes: { id: string; name: string; status: NodeStatus; round: number; executors: string[]; atlas_agent_id: string | null }[];
-  waiting_for_me: boolean;
+  /** 等我评审的步骤 */
+  todos: { node_id: string; kind: "admit" | "exit" }[];
   /** 最近一条事件的时间 */
   updated_at: string | null;
 }

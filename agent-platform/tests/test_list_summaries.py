@@ -135,3 +135,37 @@ def test_agent_summary_exposes_capabilities() -> None:
         spec={},
     )
     assert _summarize(agent, bare).kind == "native"
+
+
+async def test_activity_of_threads_in_rolled_back_tx() -> None:
+    """会话 Pod 闲置回收：几个会话一条语句，挂起也算没结束，没有 run 的不在结果里。"""
+    now = datetime.now(UTC)
+    busy, idle, waiting, empty = (uuid.uuid4() for _ in range(4))
+    async with get_sessionmaker()() as session:
+        try:
+            for thread_id, status, finished in (
+                (busy, "succeeded", now - timedelta(minutes=9)),
+                (busy, "running", None),
+                (idle, "succeeded", now - timedelta(minutes=7)),
+                (idle, "failed", now - timedelta(minutes=3)),
+                (waiting, "suspended", None),
+            ):
+                session.add(
+                    Run(
+                        run_uuid=uuid.uuid4(),
+                        thread_uuid=thread_id,
+                        agent_version_uuid=uuid.uuid4(),
+                        status=status,
+                        finished_at=finished,
+                    )
+                )
+            await session.flush()
+            found = await RunRepository(session).activity_of([busy, idle, waiting, empty])
+            assert found == {
+                busy: (True, now - timedelta(minutes=9)),
+                idle: (False, now - timedelta(minutes=3)),
+                waiting: (True, None),
+            }
+            assert await RunRepository(session).activity_of([]) == {}
+        finally:
+            await session.rollback()

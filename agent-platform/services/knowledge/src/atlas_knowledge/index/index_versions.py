@@ -54,6 +54,7 @@ async def on_dataset_created(session: AsyncSession, rt: Runtime, ev: DatasetCrea
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删所有 collection 还在的版本，再删版本行。"""
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
     for v in await versions.live_versions(session, ev.dataset):
         await rt.vectors.for_collection(v.collection_name).delete()
     await session.execute(delete(IndexVersion).where(IndexVersion.dataset_uuid == ev.dataset.uuid))
@@ -67,6 +68,7 @@ async def on_field_defined(session: AsyncSession, rt: Runtime, ev: MetadataField
             IndexVersion.status.in_(LIVE_INDEX_STATUSES),
         )
     )
+    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
     for v in rows.all():
         await rt.vectors.for_collection(v.collection_name).ensure_index(
             f"meta.{ev.field.name}", field_index_kind(ev.field)

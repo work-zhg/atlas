@@ -130,6 +130,27 @@ class ThreadOut(BaseModel):
     updated_at: datetime
 
 
+#: 一次最多按 id 取几个会话
+THREAD_BATCH_MAX = 200
+
+
+class ThreadBatchIn(BaseModel):
+    ids: list[UUID] = Field(max_length=THREAD_BATCH_MAX)
+
+
+class ThreadBriefOut(BaseModel):
+    """给「出处」这类链接用：叫什么、点过去是哪个（子会话点到它的父会话）。"""
+
+    id: UUID
+    title: str
+    parent_thread_id: UUID | None = None
+
+
+class ThreadBatchOut(BaseModel):
+    #: 已删除的、不是自己建的不在里面
+    data: list[ThreadBriefOut]
+
+
 class ThreadListOut(BaseModel):
     data: list[ThreadOut]
     next_cursor: str | None = None

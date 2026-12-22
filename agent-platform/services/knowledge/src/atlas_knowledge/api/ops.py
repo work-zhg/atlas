@@ -6,6 +6,7 @@
     GET  /ops/v1/jobs …                                   系统任务（原来的 /v1/jobs）
     GET  /ops/v1/capacity                                 全平台的知识库文件用量
     GET  /ops/v1/quotas                                   默认份额，和单独定过份额的租户
+                                                          （分页，带用量）
     PUT  /ops/v1/quotas/default                           改默认份额
     PUT  /ops/v1/quotas/{tenant}                          改一个租户的份额；use_default = 回到默认
     GET  /ops/v1/usage/{tenant}                           一个租户的份额和用量
@@ -26,7 +27,7 @@ from uuid import UUID
 from atlas_jobs import JobScheduler
 from atlas_opsapi import OperatorStamp, OpsGuard, OpsRoutes
 from atlas_tenancy import SystemReason, TenantScope
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -72,19 +73,22 @@ class QuotaOut(BaseModel):
     storage_bytes: int | None
 
 
+class UsageOut(BaseModel):
+    storage_bytes: int
+
+
 class TenantQuotaOut(QuotaOut):
     tenant_uuid: UUID
+    usage: UsageOut
     updated_by: str
     updated_at: datetime
 
 
 class QuotasOut(BaseModel):
     default: QuotaOut
+    #: 这一页；最近改的在前
     tenants: list[TenantQuotaOut]
-
-
-class UsageOut(BaseModel):
-    storage_bytes: int
+    total: int
 
 
 class CapacityOut(BaseModel):
@@ -132,16 +136,32 @@ async def capacity_total(_: Operator) -> CapacityOut:
 
 
 @_capacity_router.get("/quotas", response_model=QuotasOut)
-async def quotas(_: Operator, cap: Capacity) -> QuotasOut:
+async def quotas(
+    _: Operator,
+    cap: Capacity,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> QuotasOut:
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
-            rows = list(await session.scalars(select(TenantCapacity)))
+            total = await session.scalar(select(func.count(TenantCapacity.id)))
+            rows = list(
+                await session.scalars(
+                    select(TenantCapacity)
+                    .order_by(TenantCapacity.updated_at.desc(), TenantCapacity.id)
+                    .limit(limit)
+                    .offset(offset)
+                )
+            )
+            used = await cap.used_of(session, [r.tenant_uuid for r in rows])
     return QuotasOut(
+        total=total or 0,
         default=QuotaOut(storage_bytes=await cap.default_bytes()),
         tenants=[
             TenantQuotaOut(
                 tenant_uuid=r.tenant_uuid,
                 storage_bytes=r.storage_bytes,
+                usage=UsageOut(storage_bytes=used.get(r.tenant_uuid, 0)),
                 updated_by=r.updated_by,
                 updated_at=r.updated_at,
             )

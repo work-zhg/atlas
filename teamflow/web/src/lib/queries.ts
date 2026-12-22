@@ -4,14 +4,16 @@
  * 读接口的 hooks（react-query）。键按对象分：改了谁就让谁失效。
  *
  *   ["me"]                          我是谁、操作码、是不是系统租户、流程市场级别
- *   ["teams"] / ["team", id, …]     团队、成员、数字员工、模板、项目、通知设置
+ *   ["teams", …]                    团队列表（按名字找）、单个团队
+ *   ["team", id, …]                 成员、数字员工、模板、项目、通知设置
  *   ["project", id, …]              项目详情（绑定与角色分配）、流程列表
  *   ["process", id, …]              流程详情、事件、流程空间
  *   ["node", 流程, 节点]            节点详情（提交、评审、指令）
  *   ["market", …]                   流程市场
  *   ["names", ids]                  人名
  */
-import { useQuery } from "@tanstack/react-query";
+import { PAGE_SIZE } from "@atlas/ui";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
 import type {
@@ -21,6 +23,7 @@ import type {
   Me,
   NodeDetail,
   Notification,
+  Paged,
   ProcessDetail,
   ProcessEvent,
   ProcessRow,
@@ -39,12 +42,18 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), staleTime: 60_000 });
 }
 
-export function useTeams() {
-  return useQuery({ queryKey: ["teams"], queryFn: () => api.get<Team[]>("/teams") });
+/** 我能看的团队的第一页，按名字找（团队多了靠搜索，不全量取） */
+export function useTeams(q = "") {
+  return useQuery({
+    queryKey: ["teams", q],
+    queryFn: () => api.get<Paged<Team>>("/teams", { q, limit: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
 }
 
+/** 键在 ["teams"] 下面：团队改了名字、归档了，让 ["teams"] 失效就一起刷新 */
 export function useTeam(id: string | undefined) {
-  return useQuery({ queryKey: ["team", id], queryFn: () => api.get<Team>(`/teams/${id}`), enabled: !!id });
+  return useQuery({ queryKey: ["teams", "one", id], queryFn: () => api.get<Team>(`/teams/${id}`), enabled: !!id });
 }
 
 export function useTeamMembers(id: string | undefined) {
@@ -63,11 +72,12 @@ export function useTeamAgents(id: string | undefined) {
   });
 }
 
-export function useAgentCard(team: string | undefined, agent: string | undefined) {
+/** 团队的数字员工在 Agent 平台里现在的样子：{数字员工 id: 卡片}，看不到的不在里面 */
+export function useAgentCards(team: string | undefined) {
   return useQuery({
-    queryKey: ["team", team, "agents", agent],
-    queryFn: () => api.get<TeamAgent & { card: AgentCard | null }>(`/teams/${team}/agents/${agent}`),
-    enabled: !!team && !!agent,
+    queryKey: ["team", team, "agents", "cards"],
+    queryFn: () => api.get<Record<string, AgentCard>>(`/teams/${team}/agents/cards`),
+    enabled: !!team,
     staleTime: 60_000,
   });
 }
@@ -116,11 +126,25 @@ export function useProject(id: string | undefined) {
   });
 }
 
-export function useProcesses(project: string | undefined, status: string) {
+export interface ProcessFilter {
+  status?: string;
+  template_id?: string;
+  /** 只看和我有关的：我发起、等我评审、我执行 */
+  mine?: boolean;
+  q?: string;
+}
+
+export function useProcesses(project: string | undefined, filter: ProcessFilter, page: number) {
   return useQuery({
-    queryKey: ["project", project, "processes", status],
-    queryFn: () => api.get<ProcessRow[]>(`/projects/${project}/processes`, { status: status === "all" ? undefined : status }),
+    queryKey: ["project", project, "processes", filter, page],
+    queryFn: () =>
+      api.get<Paged<ProcessRow>>(`/projects/${project}/processes`, {
+        ...filter,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+      }),
     enabled: !!project,
+    placeholderData: keepPreviousData,
   });
 }
 

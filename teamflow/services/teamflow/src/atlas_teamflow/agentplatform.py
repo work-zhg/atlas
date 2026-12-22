@@ -1,7 +1,7 @@
 """Agent 平台（Atlas）接口的 HTTP 客户端。团队、流程空间、节点协作各自包一层，业务代码只依赖那几层。
 
 用到的接口：
-    智能体    GET /v1/agents、GET /v1/agents/{id}、GET|POST /v1/agents/{id}/grants
+    智能体    GET /v1/agents、POST /v1/agents/batch、POST /v1/agents/share-use
     应用工作空间（流程空间）
               POST /v1/app-workspaces（按编号幂等）、DELETE /v1/app-workspaces/{编号}
               GET  …/{编号}/files?dir=、GET …/files/download?path=、PUT …/files?path=、
@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +26,17 @@ from .errors import Conflict, Forbidden, Invalid, NotFound, TFError, Upstream
 from .outbound import outbound_headers
 
 __all__ = ["AgentPlatform", "RunBusy"]
+
+#: Agent 平台的批量接口一次最多收多少个智能体、多少个人（atlas_agent schemas/agent.py）
+AGENT_BATCH_MAX = 200
+USER_BATCH_MAX = 500
+#: 一次释放几个空间：对方要删目录，别让一次请求拖过超时
+SPACE_BATCH_MAX = 20
+
+
+def _batches[T](items: Sequence[T], size: int) -> Iterator[list[T]]:
+    for i in range(0, len(items), size):
+        yield list(items[i : i + size])
 
 
 class RunBusy(Conflict):
@@ -83,27 +94,19 @@ class AgentPlatform:
             params["q"] = q
         return list((await self._call("GET", "/v1/agents", params=params))["data"])
 
-    async def get_agent(self, agent_id: str) -> dict[str, Any] | None:
-        try:
-            return dict(await self._call("GET", f"/v1/agents/{agent_id}"))
-        except NotFound:
-            return None
+    async def agents_by_id(self, agent_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """按 id 批量取（当前出站身份看得到的）：[{…, my_level, skills: [名字], mcp_servers}]。"""
+        out: list[dict[str, Any]] = []
+        for part in _batches(agent_ids, AGENT_BATCH_MAX):
+            out.extend((await self._call("POST", "/v1/agents/batch", json={"ids": part}))["data"])
+        return out
 
-    async def agent_grants(self, agent_id: str) -> dict[str, Any]:
-        """{data: [{id, subject: {type, id, name}, level}], my_level}"""
-        return dict(await self._call("GET", f"/v1/agents/{agent_id}/grants"))
-
-    async def grant_use(self, agent_id: str, uids: list[UUID]) -> None:
-        """以当前出站身份（要是这个智能体的 Owner）给这些人授「使用」（READ）。"""
-        await self._call(
-            "POST",
-            f"/v1/agents/{agent_id}/grants",
-            json={
-                "level": "READ",
-                "subjects": [{"type": "user", "id": str(u)} for u in uids],
-                "include_sub": False,
-            },
-        )
+    async def share_use(self, agent_ids: Sequence[str], uids: Sequence[UUID]) -> None:
+        """让这些人都能用这些智能体，已经有授权的人跳过；要补授权的，当前出站身份得是它的 Owner。"""
+        for agents in _batches(agent_ids, AGENT_BATCH_MAX):
+            for people in _batches([str(u) for u in uids], USER_BATCH_MAX):
+                body = {"agent_ids": agents, "user_ids": people}
+                await self._call("POST", "/v1/agents/share-use", json=body)
 
     # ───────────────────────────── 应用工作空间
 
@@ -116,10 +119,10 @@ class AgentPlatform:
             )
         )
 
-    async def release_workspace(self, space_uuid: UUID) -> None:
-        r = await self._send("DELETE", f"/v1/app-workspaces/{space_uuid}")
-        if r.status_code >= 400 and r.status_code != 404:
-            raise _error(r)
+    async def release_workspaces(self, space_uuids: Sequence[UUID]) -> None:
+        """删目录、标已释放；释放过的、没有的跳过。"""
+        for part in _batches([str(u) for u in space_uuids], SPACE_BATCH_MAX):
+            await self._call("POST", "/v1/app-workspaces/release", json={"space_uuids": part})
 
     async def list_files(self, space_uuid: UUID, dir: str) -> dict[str, Any]:
         """{dir, dirs: [{name, path}], files: [{name, path, size, modified_at}], truncated}"""

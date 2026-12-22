@@ -117,6 +117,8 @@ class FakeSystem:
     reject: set[str] = field(default_factory=set)
     #: 删除要几批才删完
     purge_batches: int = 1
+    #: 每一批删多久（秒）
+    purge_takes_s: float = 0.0
     #: 创建时收到的参数：{租户: 参数}
     created: dict[str, dict[str, Any]] = field(default_factory=dict)
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -166,6 +168,7 @@ class FakeSystem:
         @app.delete("/ops/v1/tenants/{tenant}")
         async def delete(tenant: UUID, request: Request) -> dict[str, Any]:
             await _called("delete", tenant, request)
+            await asyncio.sleep(self.purge_takes_s)
             left = sum(1 for a, _ in self.calls if a == "delete") < self.purge_batches
             return {"deleted": {"rows": 10}, "remaining": left}
 

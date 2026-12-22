@@ -39,6 +39,7 @@ from uuid import UUID
 from atlas_engine.contracts import ApprovalMode, InvalidSpec
 from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN, parse_tool_id, tool_id
 from atlas_engine.runtime.tool_registry import BUILTIN_TOOLS
+from atlas_kmsclient import KmsError
 from atlas_opsapi import OperatorStamp, SetupContext, SetupItem, SetupOutcome
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -51,7 +52,7 @@ from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, current_identity, use_identity
 from ..providers.llm.model_platform import agent_key, client_key, platform_catalog
 from ..providers.mcp import GatewayRejected, make_mcp_catalog, provision_service
-from ..redisx import shared_redis
+from ..redisx import shared_notices, shared_redis
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
     AgentCreate,
@@ -237,7 +238,7 @@ class McpCredential(BaseModel):
     """上游凭据（和 MCP 网关登记文件的 credential 一样）。secret 读出来时不给，只给 secret_tail。
 
     ★ 上游密钥是机密：存进系统参数的是交 KMS 加密后的密文（sealed，密钥 atlas.setup-secret），
-      不存明文；登记到 MCP 网关时才解开（SetupStore.registration）。sealed、tail 只由 SetupStore
+      不存明文；登记到 MCP 网关时才解开（SetupStore.registrations）。sealed、tail 只由 SetupStore
       写，页面传来的不认。
     """
 
@@ -322,6 +323,12 @@ class SkillsIn(BaseModel):
 _SKILL_REF = re.compile(r"^[a-z][a-z0-9-]{0,62}(@[1-9][0-9]*)?$")
 
 
+def _with_credentials(
+    services: Sequence[McpServiceSpec], creds: Sequence[McpCredential]
+) -> list[McpServiceSpec]:
+    return [s.model_copy(update={"credential": c}) for s, c in zip(services, creds, strict=True)]
+
+
 class SetupStore:
     """要装的技能（系统参数 setup.skills）、要登记的 MCP 服务（setup.mcp_services，JSON）。
 
@@ -354,31 +361,33 @@ class SetupStore:
         names = [s.name for s in services]
         if len(set(names)) != len(names):
             raise ValueError("服务名写重复了")
-        before = {s.name: s for s in await self.mcp_services()}
-        kept = []
+        before = {s.name: s.credential for s in await self.mcp_services()}
+        creds = []
         for svc in services:
-            plain = (svc.credential.secret or "").strip()
             old = before.get(svc.name)
-            if not plain and old is not None and old.credential.type == svc.credential.type:
-                sealed, tail = await self._sealed(old.credential)
-            elif plain:
-                sealed, tail = await atlas_kms.get_kms().encrypt(SETUP_SECRET, plain), plain[-4:]
+            typed = bool((svc.credential.secret or "").strip())
+            if not typed and old is not None and old.type == svc.credential.type:
+                kept = {"secret": old.secret, "sealed": old.sealed, "tail": old.tail}
             else:
-                sealed, tail = None, None
-            cred = svc.credential.model_copy(
-                update={"secret": None, "sealed": sealed, "tail": tail}
-            )
-            kept.append(svc.model_copy(update={"credential": cred}))
-        await self._save(kept, by=by)
+                kept = {"sealed": None, "tail": None}  # 这两个字段页面传来的不认
+            creds.append(svc.credential.model_copy(update=kept))
+        await self._save(_with_credentials(services, await self._sealed(creds)), by=by)
 
-    async def registration(self, svc: McpServiceSpec) -> dict[str, Any]:
+    async def registrations(self, services: list[McpServiceSpec]) -> list[dict[str, Any]]:
         """交给 MCP 网关的登记文件：密钥解开成明文，去掉只在这里用的字段。"""
-        cred = svc.credential
-        secret = cred.secret
-        if cred.sealed:
-            secret = (await atlas_kms.get_kms().decrypt(cred.sealed)).get_secret_value()
-        plain = cred.model_copy(update={"secret": secret, "sealed": None, "tail": None})
-        return svc.model_copy(update={"credential": plain}).model_dump(exclude_none=True)
+        opened = await atlas_kms.get_kms().decrypt_many(
+            [s.credential.sealed for s in services if s.credential.sealed]
+        )
+        plain = []
+        for svc in services:
+            cred, secret = svc.credential, svc.credential.secret
+            if cred.sealed:
+                found = opened[cred.sealed]
+                if isinstance(found, KmsError):
+                    raise found
+                secret = found.get_secret_value()
+            plain.append(cred.model_copy(update={"secret": secret, "sealed": None, "tail": None}))
+        return [s.model_dump(exclude_none=True) for s in _with_credentials(services, plain)]
 
     async def seal_legacy(self, *, by: str) -> int:
         """旧版本存的明文密钥交 KMS 加密（命令行 kms-migrate）。→ 换了几个。可以重复跑。"""
@@ -386,40 +395,45 @@ class SetupStore:
         legacy = [s for s in services if s.credential.secret and not s.credential.sealed]
         if not legacy:
             return 0
-        sealed = []
-        for svc in services:
-            ct, tail = await self._sealed(svc.credential)
-            cred = svc.credential.model_copy(update={"secret": None, "sealed": ct, "tail": tail})
-            sealed.append(svc.model_copy(update={"credential": cred}))
-        await self._save(sealed, by=by)
+        sealed = await self._sealed([s.credential for s in services])
+        await self._save(_with_credentials(services, sealed), by=by)
         return len(legacy)
 
     async def rewrap_secrets(self) -> int:
         """KMS 轮换以后，把旧版本加密的密钥换成主版本的（明文不出 KMS）。→ 换了几个。"""
         services = await self.mcp_services()
-        kms = atlas_kms.get_kms()
-        changed = 0
-        out = []
-        for svc in services:
-            cred = svc.credential
-            if cred.sealed:
-                new = await kms.rewrap(cred.sealed)
-                if new != cred.sealed:
-                    changed += 1
-                    cred = cred.model_copy(update={"sealed": new})
-            out.append(svc.model_copy(update={"credential": cred}))
-        if changed:
-            await self._save(out, by="KMS 换新")
-        return changed
+        old = [s.credential.sealed for s in services if s.credential.sealed]
+        renewed: dict[str, str] = {}
+        for before, after in zip(old, await atlas_kms.get_kms().rewrap_many(old), strict=True):
+            if isinstance(after, KmsError):
+                raise after
+            if after != before:
+                renewed[before] = after
+        if renewed:
+            creds = [
+                s.credential.model_copy(
+                    update={"sealed": renewed.get(s.credential.sealed or "", s.credential.sealed)}
+                )
+                for s in services
+            ]
+            await self._save(_with_credentials(services, creds), by="KMS 换新")
+        return len(renewed)
 
-    async def _sealed(self, cred: McpCredential) -> tuple[str | None, str | None]:
-        """沿用原来的密钥：已经是密文的原样；旧版本存的明文这时加密。"""
-        if cred.sealed:
-            return cred.sealed, cred.tail
-        plain = (cred.secret or "").strip()
-        if not plain:
-            return None, None
-        return await atlas_kms.get_kms().encrypt(SETUP_SECRET, plain), plain[-4:]
+    async def _sealed(self, creds: list[McpCredential]) -> list[McpCredential]:
+        """没加密的（页面刚填的、旧版本存的明文）交 KMS 加密，已经是密文的原样。"""
+        plain = {
+            i: secret
+            for i, c in enumerate(creds)
+            if not c.sealed and (secret := (c.secret or "").strip())
+        }
+        sealed = await atlas_kms.get_kms().encrypt_many(SETUP_SECRET, list(plain.values()))
+        new = dict(zip(plain, sealed, strict=True))
+        return [
+            c.model_copy(update={"secret": None, "sealed": new[i], "tail": plain[i][-4:]})
+            if i in new
+            else c.model_copy(update={"secret": None})
+            for i, c in enumerate(creds)
+        ]
 
     async def _save(self, services: list[McpServiceSpec], *, by: str) -> None:
         value = _SERVICES.dump_json(services, exclude_none=True).decode() if services else None
@@ -556,12 +570,8 @@ class GeneralAgentSeeder:
         dropped: list[str] = []
         skills = template.skills
         if skills:
-            directory = skill_directory(self._settings)
-            have = []
-            for slug in skills:
-                info = await directory.latest(slug) if directory.configured else None
-                if info is not None and info.status == "published":
-                    have.append(slug)
+            latest = await skill_directory(self._settings).latest_many(skills)
+            have = [s for s in skills if s in latest and latest[s].status == "published"]
             dropped += [f"技能 {s}（企业里没有）" for s in skills if s not in have]
             skills = have
         tools = template.mcp_tools
@@ -709,15 +719,14 @@ class ServiceModelItem(SetupItem):
                     self.code, f"系统功能的模型 Key 里没有 {model}，要模型管理员分配"
                 )
             async with get_sessionmaker()() as session:
-                service = ServiceModelService(session, self._settings)
-                for purpose in missing:
-                    await service.set(
-                        purpose,
-                        client_type=SERVICE_CLIENT_TYPE,
-                        client_code=SERVICE_CLIENT_CODE,
-                        model=model,
-                        actor=ctx.admin_uuid,
-                    )
+                service = ServiceModelService(session, self._settings, shared_notices())
+                await service.set_many(
+                    missing,
+                    client_type=SERVICE_CLIENT_TYPE,
+                    client_code=SERVICE_CLIENT_CODE,
+                    model=model,
+                    actor=ctx.admin_uuid,
+                )
                 await session.commit()
         return SetupOutcome.done(self.code, f"{model}（{'、'.join(PURPOSES[p] for p in missing)}）")
 
@@ -775,8 +784,9 @@ class McpServicesItem(SetupItem):
         existed: list[str] = []
         rejected: list[str] = []
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
-            for svc in services:
-                spec = await self._store.registration(svc)
+            specs = await self._store.registrations(services)
+            # 逐个：每个服务登记时要连它自己的上游、写它自己的结果，一个没登记上不影响别的
+            for svc, spec in zip(services, specs, strict=True):
                 try:
                     new = await provision_service(self._settings, spec, ctx.admin_uuid)
                 except GatewayRejected as exc:

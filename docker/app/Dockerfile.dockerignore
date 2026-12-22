@@ -15,8 +15,10 @@
 !agent-platform/libs/devicelink/
 !infra-platform/libs/redislock/
 !infra-platform/libs/redis/
+!infra-platform/libs/lifecycle/
 !infra-platform/libs/appconfig/
 !infra-platform/libs/jobs/
+!infra-platform/libs/notices/
 !infra-platform/libs/tenancy/
 !infra-platform/libs/opsapi/
 !infra-platform/libs/kmsclient/

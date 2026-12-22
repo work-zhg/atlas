@@ -297,7 +297,7 @@ async def test_client_library_against_real_api(env: Env) -> None:
     await env.http.post(f"/v1/keys/{key_id}/rotate", headers=env.as_(env.owner))
     rows = {1: ct}
 
-    async def save(i: int, new: str) -> None:
+    def save(i: int, new: str) -> None:
         rows[i] = new
 
     assert await RewrapJob(kms).run(list(rows.items()), save) == 1

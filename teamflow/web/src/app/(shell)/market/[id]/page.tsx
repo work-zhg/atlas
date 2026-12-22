@@ -1,6 +1,7 @@
 "use client";
 
 /** 流程市场 · 模板详情：流程图、步骤说明、角色；运营管理员上下架、编辑，团队管理员拷贝到团队 */
+import { PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import Link from "next/link";
@@ -9,7 +10,7 @@ import { useState } from "react";
 
 import { FlowGraph } from "@/components/FlowGraph";
 import { FieldIcon } from "@/components/FormFields";
-import { Crumb, Icon, LoadError, Loading, Page, PageHead } from "@/components/ui";
+import { Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { FIELD_TYPES, formOf, requiredSummary } from "@/lib/form";
 import { MARKET_STATUS, RULE } from "@/lib/format";
@@ -64,16 +65,12 @@ export default function MarketDetail() {
 
   return (
     <Page>
-      <Crumb items={[["流程市场", "/market"], [t.name, undefined]]} />
       <PageHead
-        title={
-          <>
-            {t.name}
-            {maintainer && <Tag color={MARKET_STATUS[t.status][1]}>{MARKET_STATUS[t.status][0]}</Tag>}
-          </>
-        }
+        back="/market"
+        title={t.name}
+        tags={maintainer && <Tag color={MARKET_STATUS[t.status][1]}>{MARKET_STATUS[t.status][0]}</Tag>}
         sub={
-          <>
+          <span className="row" style={{ flexWrap: "wrap" }}>
             {t.category_name}
             <span>·</span>
             {t.latest_version ? `v${t.latest_version}` : "草稿"}
@@ -89,7 +86,21 @@ export default function MarketDetail() {
                 {t.copies} 次拷贝（{t.tenants} 个租户）
               </>
             )}
-          </>
+            {!maintainer && copies.length > 0 && (
+              <>
+                <span>·</span>
+                <span>
+                  {team?.name}已经拷贝过：
+                  {copies.map((c, i) => (
+                    <span key={c.id}>
+                      {i > 0 && "、"}
+                      <Link href={`/team/templates/${c.id}`}>「{c.name}」</Link>（v{c.origin!.version}）
+                    </span>
+                  ))}
+                </span>
+              </>
+            )}
+          </span>
         }
         extra={
           maintainer ? (
@@ -108,20 +119,6 @@ export default function MarketDetail() {
           )
         }
       />
-      {!maintainer && copies.length > 0 && (
-        <div className="banner info" style={{ marginBottom: 12 }}>
-          <Icon name="check" size={15} />
-          <div>
-            {team?.name}已经拷贝过：
-            {copies.map((c, i) => (
-              <span key={c.id}>
-                {i > 0 && "、"}
-                <Link href={`/team/templates/${c.id}`}>「{c.name}」</Link>（v{c.origin!.version}）
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
       {t.description && (
         <div className="card pad" style={{ marginBottom: 14 }}>
           <div className="sm">{t.description}</div>

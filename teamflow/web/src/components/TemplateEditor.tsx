@@ -339,6 +339,7 @@ function Inspector({
             接一步
           </Button>
         )}
+        {/* 未保存：编辑器里删局部内容，点保存才生效 */}
         <Popconfirm title="删除这一步？" onConfirm={onRemove} disabled={total <= 1}>
           <Button size="small" type="text" danger disabled={total <= 1} title={total <= 1 ? "至少留一步" : undefined}>
             删除
@@ -426,6 +427,7 @@ function RolesModal({ s, hint, onChange, onClose }: { s: Structure; hint: string
               onChange={(e) => onChange({ ...s, roles: { ...s.roles, [k]: e.target.value } })}
               style={{ flex: 1 }}
             />
+            {/* 未保存：编辑器里删局部内容，点保存才生效 */}
             <Popconfirm
               title={`删除角色「${v}」？`}
               description={used(k) ? "步骤上用到它的地方会一起清掉" : undefined}

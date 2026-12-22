@@ -46,6 +46,7 @@ async def refresh_due(
             due = await wiring.catalog(session, settings, uc, upstream).claim_due()
             await session.commit()
     done: list[str] = []
+    # 逐个：每个服务是一个不同的上游，各自一个事务，一个出错不影响别的
     for name, tenant in due:
         try:
             with TenantScope.enter(tenant):
@@ -117,7 +118,7 @@ async def _rewrap(job: RewrapJob, session: AsyncSession, model: Any, column: str
         for r in await session.scalars(select(model).where(getattr(model, column).is_not(None)))
     }
 
-    async def save(uuid: UUID, ciphertext: str) -> None:
+    def save(uuid: UUID, ciphertext: str) -> None:
         setattr(rows[uuid], column, ciphertext)
 
     return await job.run([(u, getattr(r, column)) for u, r in rows.items()], save)

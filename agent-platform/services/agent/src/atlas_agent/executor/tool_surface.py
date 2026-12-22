@@ -188,6 +188,7 @@ class ToolSurface:
         skill_metas, skipped = await resolve_skills(
             segment.spec.skills, skill_directory(self._settings)
         )
+        # 逐个：下架的技能一般没有或就一两个；沙箱里删目录没有批量接口
         for item in skipped:
             if notices is not None:
                 notices.append((EventType.SKILL_SKIPPED, item))

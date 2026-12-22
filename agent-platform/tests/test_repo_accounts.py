@@ -49,6 +49,8 @@ class FakeCodeRepo:
     #: 加公钥时回这个错误码（模拟实例拒绝）
     reject_add: str | None = None
     seen: list[dict[str, str | None]] = field(default_factory=list)
+    #: 每次请求的「方法 最后一段路径」：数调了几次
+    calls: list[str] = field(default_factory=list)
     next_id: int = 9000
 
     def owner_of(self, uid: str) -> str | None:
@@ -61,6 +63,7 @@ class FakeCodeRepo:
         def guard(request: Request, subject: str | None = None) -> JSONResponse | None:
             assert request.headers["x-caller-app"] == "atlas"
             cr.seen.append({k: request.headers.get(k) for k in ("x-uid", "x-tenant-id")})
+            cr.calls.append(f"{request.method} {request.url.path.rsplit('/', 1)[-1]}")
             if cr.down:
                 return JSONResponse({"code": "X", "message": "坏了"}, status_code=503)
             actor = request.headers.get("x-uid")
@@ -331,6 +334,49 @@ async def test_register_rules(
                 f"/v1/credentials/{key['id']}/registrations", json={"instance_id": INSTANCE}
             )
             assert r.status_code == 404
+
+
+async def test_several_instances_are_checked_together_before_registering(
+    app: Any, scanner: FakeScanner, coderepo: FakeCodeRepo, fake_user_center: FakeUC
+) -> None:
+    """同时登记到几个实例：实例、账号各问一次；有一个不行就都不登记，不留下没人管的公钥。"""
+    second = INSTANCE[:-1] + "2"
+    coderepo.instances.append(
+        coderepo.instances[0]
+        | {"instance_id": second, "name": "外部 Gitea", "ssh_endpoint": "git.other.test:22"}
+    )
+    both = {"sites": [SITE, {"source": "coderepo", "ref": second}], "register": [INSTANCE, second]}
+    li = fake_user_center.add("li", ["chat:use"])
+    coderepo.accounts[li] = {INSTANCE: "li.gong"}
+    async with _client(app, li) as c:
+        r = await _key(c, **both)
+        assert r.status_code == 409 and "外部 Gitea" in r.json()["error"]["message"]
+        assert coderepo.keys == {} and await _registrations() == []
+        assert (await c.get("/v1/credentials?owner=me")).json()["data"] == []
+
+        coderepo.accounts[li][second] = "li"
+        coderepo.calls.clear()
+        r = await _key(c, **both)
+        assert r.status_code == 201, r.text
+        assert {(x["instance_id"], x["username"]) for x in r.json()["registrations"]} == {
+            (INSTANCE, "li.gong"),
+            (second, "li"),
+        }
+        assert coderepo.calls.count("GET accounts") == 1
+        assert coderepo.calls.count("POST keys") == 2
+
+        # 列表：凭据、网站再多，也只问一次有哪些实例
+        assert (await _key(c, sites=[{"source": "custom", "ref": "git.other.test:22"}])).is_error
+        coderepo.calls.clear()
+        [row] = (await c.get("/v1/credentials?owner=me")).json()["data"]
+        assert [s["name"] for s in row["sites"]] == ["公司 GitLab", "外部 Gitea"]
+        assert coderepo.calls == ["GET instances"]
+        # 连不上：也只等一次，网站显示编号
+        coderepo.down = True
+        coderepo.calls.clear()
+        [row] = (await c.get("/v1/credentials?owner=me")).json()["data"]
+        assert [s["ref"] for s in row["sites"]] == [INSTANCE, second]
+        assert coderepo.calls == ["GET instances"]
 
 
 async def test_unreachable_delete_is_swept_later(

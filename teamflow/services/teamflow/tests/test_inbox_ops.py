@@ -101,7 +101,7 @@ async def test_tenant_delete_releases_spaces_and_purges() -> None:
     report = await lifecycle.delete(w.tenant)
     while report.remaining:
         report = await lifecycle.delete(w.tenant)
-    assert ("release_workspace", proc["space_id"]) in w.atlas.calls
+    assert ("release_workspaces", proc["space_id"]) in w.atlas.calls
     with TenantScope.enter(w.tenant):
         r = await w.as_("li").get("/api/v1/teams")
-    assert ok(r) == []
+    assert ok(r)["data"] == []

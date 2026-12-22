@@ -24,6 +24,7 @@ class AccountProvisioner:
         naming = AccountNaming(instance.rule)
         spec = naming.spec_for(member, username)
         last: CodeRepoError | None = None
+        # 逐个：用户名被占用了才试下一个
         for candidate in naming.alternatives(spec.username, auto=username is None):
             try:
                 return await host.create_user(naming.with_username(spec, candidate))

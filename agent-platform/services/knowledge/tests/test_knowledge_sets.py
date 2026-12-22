@@ -31,7 +31,7 @@ async def _kb(client: Any, headers: dict[str, str] = ALICE, **body: Any) -> dict
 
 async def test_set_visibility_follows_readable_datasets(client: Any) -> None:
     hr = await _set(client, top_k=6)
-    assert hr["maintainers"] == [{"id": "alice", "name": "用户alice"}]
+    assert [m["id"] for m in hr["maintainers"]] == ["alice"]
     assert hr["can_manage"] and hr["top_k"] == 6 and hr["dataset_count"] == 0
     # 空的知识集只有维护人看得到
     assert hr["id"] not in {

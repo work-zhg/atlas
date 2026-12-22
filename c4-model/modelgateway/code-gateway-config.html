@@ -33,7 +33,7 @@
   "description": "按摘要单飞认 Key、按租户隔离版本号懒加载配置快照，以及基于 Pub/Sub 的 Key 吊销零窗口即时生效；领域总览见 code-gateway-domains.html。",
   "component": "配置快照",
   "package": "atlas_modelgateway.gateway.config",
-  "overview": "配置快照使网关在稳态调用热路径上零数据库查询：Key 按 SHA-256 摘要缓存，租户的模型、线路与解密后的供应商账号按租户分槽缓存。\n\n版本同步采用「按租户隔离版本键 + Key 纪元键 + Pub/Sub 即时失效广播」双机制：租户 A 增删模型只递增 modelgw:config:tenant:<A>，网关后台只重拉租户 A 的表并解密租户 A 的账号，绝不惊群干扰租户 B；当管理员停用、删除或重置某把 Key 时，Pub/Sub 立即推送被淘汰摘要 evict_digests 踢出所有网关副本的内存缓存，且在观察到 Key 版本变化时按摘要单飞同步回源查库，实现零窗口吊销拦截。\n\n模型市场（code-market.html）：企业从市场添加的模型不在企业自己的表里，而是引用平台的市场模型。配置快照另缓存一份市场配置——全部市场模型（数量少），上游密钥在加载时解密，按市场版本 modelgw:config:market 整份替换；租户配置里只多记本企业添加了哪些、在本企业有没有停用、上限有没有被单独调过。按名字找模型时先找本企业自己的，再找本企业添加的市场模型（市场里没停用、本企业也没停用才算数）。市场模型改了只递增市场版本，不惊动各租户；企业添加、移除只递增这个企业的版本。",
+  "overview": "配置快照使网关在稳态调用热路径上零数据库查询：Key 按 SHA-256 摘要缓存，租户的模型、线路与解密后的供应商账号按租户分槽缓存。\n\n版本同步采用「按租户隔离版本键 + Key 纪元键 + 跨副本通知」双机制：租户 A 增删模型只递增 modelgw:config:tenant:<A>，网关后台只重拉租户 A 的表并解密租户 A 的账号，绝不惊群干扰租户 B；当管理员停用、删除或重置某把 Key 时，立即发一条「Key 变了」的通知，带上被淘汰的摘要，所有网关副本把它们踢出内存缓存，且在观察到 Key 版本变化时按摘要单飞同步回源查库，实现零窗口吊销拦截。\n\n模型市场（code-market.html）：企业从市场添加的模型不在企业自己的表里，而是引用平台的市场模型。配置快照另缓存一份市场配置——全部市场模型（数量少），上游密钥在加载时解密，按市场版本 modelgw:config:market 整份替换；租户配置里只多记本企业添加了哪些、在本企业有没有停用、上限有没有被单独调过。按名字找模型时先找本企业自己的，再找本企业添加的市场模型（市场里没停用、本企业也没停用才算数）。市场模型改了只递增市场版本，不惊动各租户；企业添加、移除只递增这个企业的版本。\n\n通知只有两种：配置变了（带企业编号）、Key 变了（带摘要）。刚订阅好、断线重连后，两种都当「全变了」处理：重新核对全部版本号、清掉 Key 缓存。没收到通知时，每 30 秒的版本核对兜底。",
   "elements": [
     {
       "id": "adm",
@@ -193,13 +193,13 @@
     {
       "id": "pub",
       "kind": "class",
-      "name": "ConfigNotifier · PubSubHub",
+      "name": "ConfigNotifier · Notices",
       "external": true,
-      "source": "管理平台 notify.py 与网关 lifespan 订阅",
+      "source": "管理平台 notify.py 发，网关 gateway/config.py 收（../infra-platform/code-notices.html）",
       "methods": [
         [
           "+",
-          "发布/订阅 atlas:modelgw:config:changed"
+          "CONFIG_CHANGED（企业） · KEYS_CHANGED（Key 摘要）"
         ]
       ],
       "at": [
@@ -301,7 +301,7 @@
     {
       "name": "按摘要认 Key 与零窗口吊销",
       "entry": "ConfigSnapshot.key_by_digest / apply_invalidation",
-      "callers": "准入领域、网关 Pub/Sub 监听器",
+      "callers": "准入领域、跨副本通知",
       "description": "正常命中内存 O(1) 返回；收到驱逐广播或发现 Key 版本前进时单飞回源重查，停用/删除立即拦截"
     },
     {

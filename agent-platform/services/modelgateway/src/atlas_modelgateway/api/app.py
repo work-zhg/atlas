@@ -14,6 +14,8 @@ from uuid import UUID
 import httpx
 from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
+from atlas_notices import Notices
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from atlas_redis import RedisConfig, RedisRuntime
 from fastapi import FastAPI, Request
@@ -58,6 +60,8 @@ def create_app(
     settings = get_settings()
     # 定时任务（检查账号、重算有效模型、删旧的调用记录）：运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
+    # 就绪探针、停机摘流
+    drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -84,7 +88,7 @@ def create_app(
                 state = redis_rt.commands
         app.state.redis_rt = redis_rt
         app.state.redis_state = state
-        notify.use_redis(state, pubsub=redis_rt.pubsub if redis_rt is not None else None)
+        notify.connect(state, Notices(redis_rt.notices) if redis_rt is not None else None)
         app.state.health = health = RouteHealth(state)
         guard = app.state.guard
         app.state.probe_client = client = UpstreamClient(
@@ -124,13 +128,14 @@ def create_app(
             )
         jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await jobs.stop()
             await live.stop()
             await client.aclose()
             await app.state.secrets.aclose()
-            notify.use_redis(None)
+            notify.connect(None)
             if owned_perms is not None:
                 await owned_perms.aclose()
             if redis_rt is not None:
@@ -160,9 +165,7 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     app.include_router(admin.router)
     app.include_router(internal.router)

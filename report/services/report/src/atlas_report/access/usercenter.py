@@ -1,9 +1,9 @@
 """UserCenterGateway：本服务里唯一调用户中心的地方（防腐层，c4-model/report/code-access.html）。
 
     授权快照     GET /open/v1/users/{uid}/authz：所属企业、能不能进报表平台、操作码
-    数据权限     GET /open/v1/data-permissions/accessible：「报表数据集」编码级 + 逐个私有数据集
+    数据权限     POST /open/v1/data-permissions/accessible/batch：「报表数据集」编码级、逐个授的
     数据对象     私有数据集登记（所有者 OWNER）、改名、注销；找谁申请（holders，OWNER）
-    显示名       GET /open/v1/users/{uid}
+    显示名       POST /open/v1/users/batch：一页的人一次取
 
 ★ 以本应用的身份调（X-Caller-App: report），带上企业和操作人（X-Tenant-Id、X-Uid）。内网免令牌。
 ★ 错误口径：不在这个企业 / 不存在 → 401；不可达、5xx → 503，一律不放行。
@@ -25,7 +25,8 @@ __all__ = ["UserCenterGateway"]
 
 logger = logging.getLogger(__name__)
 
-_PAGE = 500
+#: 用户中心批量接口一次最多这么多个
+_BATCH = 500
 
 
 class UserCenterGateway:
@@ -101,40 +102,22 @@ class UserCenterGateway:
 
     async def _datasets(self, uid: str, tenant: UUID) -> tuple[bool, frozenset[UUID]]:
         """一次取齐：「全部报表数据集」编码级授权 + 授给单个私有数据集的（至少只读）。"""
-        found: set[UUID] = set()
-        page = 1
-        while True:
-            r = await self._call(
-                "GET",
-                "/data-permissions/accessible",
-                tenant,
-                uid,
-                params={
-                    "data_code": self.data_code,
-                    "user_id": uid,
-                    "min": "READ",
-                    "scope": "all",
-                    "page": page,
-                    "size": _PAGE,
-                },
-            )
-            if r.status_code >= 400:
-                # 数据编码还没登记进用户中心：当作一个私有数据集都看不了
-                logger.warning(
-                    "取「报表数据集」数据权限失败（%s）：%s", r.status_code, r.text[:200]
-                )
-                return False, frozenset()
-            data = r.json()
-            items = data.get("items") or []
-            for item in items:
-                try:
-                    found.add(UUID(str(item["data_id"])))
-                except (KeyError, ValueError):
-                    continue
-            if not items or page * _PAGE >= int(data.get("total") or 0):
-                type_level = str(data.get("type_permission") or "NONE").upper()
-                return type_level != "NONE", frozenset(found)
-            page += 1
+        r = await self._call(
+            "POST",
+            "/data-permissions/accessible/batch",
+            tenant,
+            uid,
+            json={"data_codes": [self.data_code], "user_ids": [uid], "min": "READ"},
+        )
+        if r.status_code >= 400:
+            # 数据编码还没登记进用户中心：当作一个私有数据集都看不了
+            logger.warning("取「报表数据集」数据权限失败（%s）：%s", r.status_code, r.text[:200])
+            return False, frozenset()
+        mine = r.json()["users"].get(uid)
+        if mine is None:
+            return False, frozenset()
+        granted = mine[self.data_code]
+        return granted["type_permission"] != "NONE", frozenset(UUID(i) for i in granted["items"])
 
     # ── 私有数据集的数据对象
 
@@ -211,28 +194,40 @@ class UserCenterGateway:
     # ── 显示名
 
     async def names(self, tenant: UUID, uids: list[str]) -> dict[str, str]:
-        """看板主人这类显示名。查不到的原样给 uid；用户中心连不上也不挡列表。"""
+        """看板主人这类显示名：没缓存的一次取回来。查不到的原样给 uid；用户中心连不上也不挡列表。"""
         now = time.monotonic()
-        out: dict[str, str] = {}
-        for uid in dict.fromkeys(u for u in uids if u):
-            hit = self._names.get((tenant, uid))
-            if hit and hit[0] > now:
-                out[uid] = hit[1]
-                continue
-            name = uid
+        wanted = [u for u in dict.fromkeys(uids) if u]
+        out = {
+            u: hit[1]
+            for u in wanted
+            if (hit := self._names.get((tenant, u))) is not None and hit[0] > now
+        }
+        # 不是用户的（如 system）用户中心不认，原样给
+        missing = [u for u in wanted if u not in out and _is_uuid(u)]
+        for i in range(0, len(missing), _BATCH):
+            batch = missing[i : i + _BATCH]
             try:
-                r = await self._call("GET", f"/users/{uid}", tenant)
-                if r.status_code < 400:
-                    body = r.json()
-                    name = str(body.get("name") or body.get("account") or uid)
+                r = await self._call("POST", "/users/batch", tenant, json={"ids": batch})
             except Unavailable:
-                out[uid] = uid
-                continue
+                break
+            if r.status_code >= 400:
+                logger.warning("取显示名失败（%s）：%s", r.status_code, r.text[:200])
+                break
+            found = {str(u["id"]): str(u.get("name") or u.get("account") or "") for u in r.json()}
             if len(self._names) > 10_000:
                 self._names.clear()
-            self._names[(tenant, uid)] = (now + 300, name)
-            out[uid] = name
-        return out
+            for u in batch:
+                out[u] = found.get(u) or u
+                self._names[(tenant, u)] = (now + 300, out[u])
+        return {u: out.get(u, u) for u in wanted}
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _message(r: httpx.Response) -> str:

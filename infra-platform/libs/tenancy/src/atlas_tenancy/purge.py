@@ -61,6 +61,7 @@ class TenantDataPurge:
             raise TenantViolation(TenantViolation.MISSING, "删除租户数据只能在 OPS 系统范围里做")
         report = PurgeReport()
         budget = limit
+        # 逐个：本服务的租户表，个数固定；按先后删，一张表一条语句
         for table in self._tables:
             if budget <= 0:
                 break
@@ -81,6 +82,7 @@ class TenantDataPurge:
         return report
 
     async def _any_left(self, session: AsyncSession, tenant_uuid: UUID) -> bool:
+        # 逐个：本服务的租户表，个数固定；查到一张有剩就停
         for table in self._tables:
             hit = await session.scalar(
                 sa.select(sa.literal(1)).where(table.c.tenant_uuid == tenant_uuid).limit(1)

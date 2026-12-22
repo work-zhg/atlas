@@ -79,7 +79,7 @@ class Approvals:
     async def check(self, **_: Any) -> str:
         return "approved"
 
-    async def wait(self, approval_id: str, timeout: float) -> str:
+    async def wait(self, approval_id: str) -> str:
         return "approved"
 
     async def expire(self, approval_id: str) -> None:
@@ -228,7 +228,7 @@ async def running(tmp_path: Path, **policy_kw: Any) -> AsyncIterator[Env]:
         settings,  # type: ignore[arg-type]
         SimpleNamespace(),  # type: ignore[arg-type]  会话 Pod 用不到
         devices=DeviceSessions(get_sessionmaker(), DeviceGateway(settings)),  # type: ignore[arg-type]
-        approvals=lambda run_id, redis: Approvals(),  # type: ignore[arg-type,return-value]
+        approvals=lambda run_id: Approvals(),  # type: ignore[arg-type,return-value]
         sessions=Sessions(),
     )
     try:

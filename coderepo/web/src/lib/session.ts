@@ -31,9 +31,9 @@ export function atLeast(level: Level | undefined, need: Level): boolean {
 
 /** 级别不够：按钮照样显示但置灰，悬停说明要什么（不直接藏掉，免得以为没有这个功能）。 */
 export function guard(level: Level | undefined, need: Level) {
-  if (atLeast(level, need)) return { disabled: false as const };
+  if (atLeast(level, need)) return { disabled: false, title: undefined };
   return {
-    disabled: true as const,
+    disabled: true,
     title: `要这个实例的「${LEVEL_TEXT[need]}」权限：你现在是${LEVEL_TEXT[level ?? "NONE"]}`,
   };
 }

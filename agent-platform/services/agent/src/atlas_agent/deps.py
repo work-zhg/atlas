@@ -4,14 +4,15 @@ from typing import Annotated
 from uuid import UUID
 
 import redis.asyncio as aioredis
+from atlas_notices import Notices
 from fastapi import Depends, Request
 
-from .approval import ApprovalService, DecisionChannel
+from .approval import ApprovalService
 from .config import Settings, get_settings
 from .db.session import SessionDep
 from .executor.base import RunExecutor
 from .identity import current_user
-from .redisx import get_redis_component, shared_pubsub, shared_redis
+from .redisx import get_redis_component, shared_notices, shared_redis
 from .services.agent import AgentService
 from .services.catalog import CatalogService
 from .services.meta import MetaService
@@ -30,6 +31,14 @@ def get_redis() -> aioredis.Redis:
 
 
 RedisDep = Annotated[aioredis.Redis, Depends(get_redis)]
+
+
+def get_notices() -> Notices:
+    """跨副本通知（notices.py 登记了哪几种），进程级。"""
+    return shared_notices()
+
+
+NoticesDep = Annotated[Notices, Depends(get_notices)]
 
 
 async def get_meta_service(
@@ -53,17 +62,15 @@ ExecutorDep = Annotated[RunExecutor, Depends(get_executor)]
 
 
 async def get_approval_service(
-    session: SessionDep, executor: ExecutorDep, redis: RedisDep
+    session: SessionDep, executor: ExecutorDep, notices: NoticesDep
 ) -> ApprovalService:
-    """审批组件：做了决定通知 Run 执行器（它实现 DecisionListener），并发决定信号叫醒在线等待
-    （CLI 的权限请求），由这里接上。
+    """审批组件：做了决定通知 Run 执行器（它实现 DecisionListener），并发通知叫醒在线等待的
+    （CLI 的权限请求，可能在别的副本上），由这里接上。
 
     ★ 接线放在依赖注入里、不放在路由里：路由只认审批，审批只认 DecisionListener 接口，
       谁来续跑由组合根决定（c4-model/agent/code-approval.html）。
     """
-    return ApprovalService(
-        session, listener=executor, channel=DecisionChannel(redis, pubsub=shared_pubsub())
-    )
+    return ApprovalService(session, listener=executor, notices=notices)
 
 
 ApprovalServiceDep = Annotated[ApprovalService, Depends(get_approval_service)]

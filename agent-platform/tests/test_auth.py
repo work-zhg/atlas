@@ -398,6 +398,71 @@ async def test_agent_sharing_gates_use(uc_app: tuple[Any, FakeUC], clean_db: Non
         assert r.status_code == 403
 
 
+async def test_agents_batch(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+    """按 id 批量取卡片：看不到的、不存在的不给；查用户中心的次数不随个数增长。"""
+    app, fake = uc_app
+    owner = fake.add("owner", ["chat:use", "agent:create"])
+    member = fake.add("member", ["chat:use"])
+    async with _client(app, owner) as o, _client(app, member) as m:
+        shared = [await _agent(o, enable=True) for _ in range(3)]
+        hidden = await _agent(o, enable=True)
+        for aid in shared:
+            fake.share("AtlasAgent", aid, member, "READ")
+
+        async def fetch(ids: list[str]) -> list[dict[str, Any]]:
+            r = await m.post("/v1/agents/batch", json={"ids": ids})
+            assert r.status_code == 200, r.text
+            return r.json()["data"]
+
+        assert [a["id"] for a in await fetch(shared[:1])] == shared[:1]
+        fake.calls.clear()
+        got = await fetch([shared[2], hidden, str(uuid.uuid4()), shared[0], shared[1]])
+        assert [a["id"] for a in got] == [shared[2], shared[0], shared[1]]
+        assert {a["my_level"] for a in got} == {"READ"} and got[0]["skills"] == []
+        assert fake.calls["data-permissions/check/batch"] == 1
+        # 一次最多 200 个
+        too_many = {"ids": [str(uuid.uuid4()) for _ in range(201)]}
+        assert (await m.post("/v1/agents/batch", json=too_many)).status_code == 422
+
+
+async def test_agents_share_use(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+    """一批智能体共享给一批人：只补没授权的（不会把 Owner 降级）；有一个不是我的就都不授。"""
+    app, fake = uc_app
+    owner = fake.add("owner", ["chat:use", "agent:create"])
+    other = fake.add("other", ["chat:use", "agent:create"])
+    member = fake.add("member", ["chat:use"])
+    async with _client(app, owner) as o, _client(app, other) as x:
+        mine = [await _agent(o, enable=True) for _ in range(2)]
+        not_mine = await _agent(x, enable=True)
+        fake.share("AtlasAgent", mine[1], member, "WRITE")
+
+        async def share(ids: list[str]) -> httpx.Response:
+            body = {"agent_ids": ids, "user_ids": [owner, member]}
+            return await o.post("/v1/agents/share-use", json=body)
+
+        fake.calls.clear()
+        r = await share(mine)
+        assert r.status_code == 200 and r.json() == {"granted": 1}, r.text
+        assert fake.level("AtlasAgent", mine[0], member) == "READ"
+        assert fake.level("AtlasAgent", mine[1], member) == "WRITE"
+        assert all(fake.level("AtlasAgent", aid, owner) == "OWNER" for aid in mine)
+        assert fake.calls["data-permissions/acl/batch"] == 1
+        assert fake.calls["data-permissions/objects/batch"] == 1
+        # 都有了 → 不再写
+        assert (await share(mine)).json() == {"granted": 0}
+        assert fake.calls["data-permissions/objects/batch"] == 1
+
+        # 看不到的 404；看得到但不是 Owner 的 403；两种都什么也没授
+        third = await _agent(o, enable=True)
+        assert (await share([third, not_mine])).status_code == 404
+        fake.share("AtlasAgent", not_mine, owner, "READ")
+        assert (await share([third, not_mine])).status_code == 403
+        assert fake.level("AtlasAgent", third, member) == "NONE"
+        # 要授的人都已经有了：不是 Owner 也不报错
+        fake.share("AtlasAgent", not_mine, member, "READ")
+        assert (await share([not_mine])).json() == {"granted": 0}
+
+
 async def test_auth_subject_decides_auth_uid(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
     """权限类型（§7.1）：以人为权限 X-Auth-Uid = 使用者；以 Agent 为权限 = 数字员工，
     谁来用都一样。两种都建数字员工。"""
@@ -499,6 +564,9 @@ async def test_backfill_existing_agents(clean_db: None) -> None:
     try:
         out = await backfill_agent_identity(uc)
         assert out["failed"] == [] and out["digital_created"] == 2 and out["registered"] == 2
+        # 同一个负责人的：查一次、登记一次
+        assert fake.calls["data-permissions/acl/batch"] == 1
+        assert fake.calls["data-permissions/objects/batch"] == 1
         e_acl = {
             (a["subject_type"], a["subject_id"], a["level"])
             for a in fake.acl[("AtlasAgent", ids[0])]

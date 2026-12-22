@@ -43,7 +43,7 @@ uv run pytest -q infra-platform/gateway/tests
 | 地址 | 用途 |
 |---|---|
 | `GET /readyz` | 公钥环是否就绪（一把公钥都没有时 503，auth 路由也回 503 KEYS_UNAVAILABLE） |
-| `GET /bans` | 登录失败封禁表 |
+| `GET /bans` | 登录失败封禁表；`shared` 是几台网关共用的那份的情况：`off` 没配 / `ok` / `down` 用不了，只列了本机的 |
 | `DELETE /bans/<ip>` | 提前解封 |
 
 ## 依赖用户中心的部分

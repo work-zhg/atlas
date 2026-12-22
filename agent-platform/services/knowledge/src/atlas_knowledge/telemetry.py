@@ -20,6 +20,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from atlas_lifecycle import PROBE_PATHS
 from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
@@ -75,9 +76,9 @@ def setup_telemetry(settings: KnowledgeSettings, *, service_name: str | None = N
 
 
 class _DropHealth:
-    """探针的 /health 每几秒一次，不进链路（FastAPI 自带的埋点没有排除路径的选项）。
+    """探针每几秒一次，不进链路（FastAPI 自带的埋点没有排除路径的选项）。
 
-    ★ 按 url.path 判断：FastAPI 建 span 时还没匹配路由，名字只是「GET」，之后才改成「GET /health」。
+    ★ 按 url.path 判断：FastAPI 建 span 时还没匹配路由，名字只是「GET」，之后才改成「GET /readyz」。
     """
 
     def should_sample(
@@ -93,10 +94,10 @@ class _DropHealth:
         from opentelemetry.sdk.trace.sampling import ALWAYS_ON, Decision, SamplingResult
 
         parent = trace.get_current_span(parent_context).get_span_context()
-        # 子 span 跟父走（被丢掉的 /health 下面的 fastapi.endpoint 等也一起丢）
+        # 子 span 跟父走（被丢掉的探针下面的 fastapi.endpoint 等也一起丢）
         if parent.is_valid and not parent.trace_flags.sampled:
             return SamplingResult(Decision.DROP)
-        if not parent.is_valid and (attributes or {}).get("url.path") == "/health":
+        if not parent.is_valid and (attributes or {}).get("url.path") in PROBE_PATHS:
             return SamplingResult(Decision.DROP)
         return ALWAYS_ON.should_sample(parent_context, trace_id, name, kind, attributes, *a, **kw)
 
@@ -160,7 +161,7 @@ def trace_requests(app: Any) -> None:
 
     @app.middleware("http")
     async def _trace(request: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
-        if request.url.path == "/health":
+        if request.url.path in PROBE_PATHS:
             return await call_next(request)
         ctx = propagate.extract(dict(request.headers))
         with tracer().start_as_current_span(

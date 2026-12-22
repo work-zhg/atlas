@@ -154,7 +154,7 @@ async def test_signup_opens_a_tenant_by_the_plan(world: World) -> None:
 
     # 各系统在后台照常创建，份额来自方案
     await _settle(world)
-    tenants = {t["code"]: t for t in (await boss.get("/api/tenants")).json()}
+    tenants = {t["code"]: t for t in (await boss.get("/api/tenants")).json()["data"]}
     t = tenants["xinghe"]
     assert t["source"] == "SIGNUP" and t["max_users"] == 5
     expires = datetime.fromisoformat(t["expires_at"])
@@ -269,7 +269,7 @@ async def test_no_answer_from_user_center_is_only_confirmed(
 
     async with _public(world) as c:
         r = await c.post("/api/v1/signup/result", json={"receipt": receipt})
-    codes = {t["code"] for t in (await boss.get("/api/tenants")).json()}
+    codes = {t["code"] for t in (await boss.get("/api/tenants")).json()["data"]}
     if created:
         assert r.json()["status"] == "DONE"
         assert "xinghe" in codes and world.alpha.created

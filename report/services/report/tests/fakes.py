@@ -44,7 +44,7 @@ class FakeUserCenter:
     down: bool = False
 
     def add(self, name: str, account: str, **kw: Any) -> Person:
-        uid = kw.pop("uid", None) or f"u-{uuid4().hex[:8]}"
+        uid = kw.pop("uid", None) or str(uuid4())
         p = Person(uid, name, account, **kw)
         self.people[uid] = p
         return p
@@ -93,22 +93,31 @@ class FakeUserCenter:
                 "permissions": [MANAGE] if p.manager else [],
             }
 
-        @api.get("/open/v1/users/{uid}")
-        async def user(uid: str, request: Request) -> Any:
-            p = uc.people.get(uid)
-            if p is None or p.tenant != tenant_of(request):
-                return JSONResponse({"message": "no user"}, status_code=404)
-            return {"id": p.uid, "name": p.name, "account": p.account}
+        @api.post("/open/v1/users/batch")
+        async def users(request: Request) -> Any:
+            ids = [str(UUID(i)) for i in (await request.json())["ids"]]
+            people = [uc.people[i] for i in ids if i in uc.people]
+            return [
+                {"id": p.uid, "name": p.name, "account": p.account}
+                for p in people
+                if p.tenant == tenant_of(request)
+            ]
 
-        @api.get("/open/v1/data-permissions/accessible")
-        async def accessible(data_code: str, user_id: str, request: Request) -> Any:
-            assert data_code == DATA_CODE
-            p = uc.people[user_id]
-            items = [{"data_id": d, "permission": "READ"} for d in sorted(uc.readable(p))]
+        @api.post("/open/v1/data-permissions/accessible/batch")
+        async def accessible(request: Request) -> Any:
+            body = await request.json()
+            assert body["data_codes"] == [DATA_CODE]
+            people = [uc.people[i] for i in body["user_ids"] if i in uc.people]
             return {
-                "items": items,
-                "total": len(items),
-                "type_permission": "READ" if p.all_datasets else "NONE",
+                "users": {
+                    p.uid: {
+                        DATA_CODE: {
+                            "items": dict.fromkeys(sorted(uc.readable(p)), "READ"),
+                            "type_permission": "READ" if p.all_datasets else "NONE",
+                        }
+                    }
+                    for p in people
+                }
             }
 
         @api.post("/open/v1/data-permissions/batch", status_code=201)

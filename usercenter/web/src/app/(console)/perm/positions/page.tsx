@@ -3,11 +3,11 @@
 /**
  * 权限 › 岗位：岗位 = 一组默认角色。把岗位授给人或部门，拿到岗位的人自动拥有它的默认角色。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, Dropdown, Form, Input, Modal, Space, Table, Tag } from "antd";
+import { App, Button, Form, Input, Modal, Space, Tag } from "antd";
 import { useState } from "react";
 
-import { PageHead } from "@/components/common";
 import { GrantToModal } from "@/components/grantActions";
 import { RoleChecks, usePositions } from "@/components/grantPickers";
 import { Icon } from "@/components/Icon";
@@ -40,100 +40,82 @@ export default function PositionsPage() {
           )
         }
       />
-      <Card styles={{ body: { padding: 0 } }}>
-        <Table<PositionRow>
-          rowKey="id"
-          loading={list.isLoading}
-          dataSource={list.data ?? []}
-          pagination={false}
-          locale={{ emptyText: "还没有岗位" }}
-          columns={[
-            {
-              title: "岗位",
-              render: (_, p) => (
-                <>
-                  <b className="uc-nw">{p.name}</b>
-                  <div className="uc-sub uc-mono">{p.code}</div>
-                </>
+      <DataTable<PositionRow>
+        rowKey="id"
+        loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        dataSource={list.data ?? []}
+        empty="还没有岗位：新建一个，把常一起授的角色放进去"
+        columns={[
+          {
+            title: "岗位",
+            render: (_, p) => (
+              <>
+                <b className="uc-nw">{p.name}</b>
+                <div className="uc-sub uc-mono">{p.code}</div>
+              </>
+            ),
+          },
+          {
+            title: "默认角色",
+            render: (_, p) =>
+              p.roles.length ? (
+                <Space size={[4, 4]} wrap>
+                  {p.roles.map((r) => (
+                    <Tag key={r.id} color="purple" style={{ marginInlineEnd: 0 }}>
+                      {r.app} · {r.name}
+                    </Tag>
+                  ))}
+                </Space>
+              ) : (
+                <span className="uc-muted">无</span>
               ),
-            },
-            {
-              title: "默认角色",
-              render: (_, p) =>
-                p.roles.length ? (
-                  <Space size={[4, 4]} wrap>
-                    {p.roles.map((r) => (
-                      <Tag key={r.id} color="purple" style={{ marginInlineEnd: 0 }}>
-                        {r.app} · {r.name}
-                      </Tag>
-                    ))}
-                  </Space>
-                ) : (
-                  <span className="uc-muted">无</span>
-                ),
-            },
-            {
-              title: "授予给",
-              render: (_, p) =>
-                p.grants.length ? (
-                  <span>
-                    {p.grants
-                      .slice(0, 2)
-                      .map((g) => `${g.subject.name}${g.include_sub ? "（含下级）" : ""}`)
-                      .join("、")}
-                    {p.grants.length > 2 && <span className="uc-muted"> 等 {p.grants.length} 个</span>}
-                  </span>
-                ) : (
-                  <span className="uc-muted">尚未授予</span>
-                ),
-            },
-            { title: "持有人", render: (_, p) => <span className="uc-nw">{p.holders} 人</span> },
-            {
-              title: "",
-              align: "right",
-              render: (_, p) => (
-                <span className="uc-nw">
-                  {can("grant:manage") && (
-                    <Button type="text" size="small" onClick={() => setGrantTo(p)}>
-                      授予
-                    </Button>
-                  )}
-                  {can("position:manage") && (
-                    <Button type="text" size="small" onClick={() => setForm({ open: true, pos: p })}>
-                      编辑
-                    </Button>
-                  )}
-                  {can("position:manage") && (
-                    <Dropdown
-                      trigger={["click"]}
-                      menu={{
-                        items: [
-                          {
-                            key: "del",
-                            danger: true,
-                            icon: <Icon name="trash" size={14} />,
-                            label: "删除",
-                            onClick: () =>
-                              modal.confirm({
-                                title: `删除岗位 · ${p.name}`,
-                                content: `持有该岗位的 ${p.holders} 人将失去它的默认角色（直接授予的角色不受影响）。`,
-                                okText: "删除",
-                                okButtonProps: { danger: true },
-                                onOk: () => del.mutateAsync(p.id),
-                              }),
-                          },
-                        ],
-                      }}
-                    >
-                      <Button type="text" size="small" aria-label="更多" icon={<Icon name="more" />} />
-                    </Dropdown>
-                  )}
+          },
+          {
+            title: "授予给",
+            render: (_, p) =>
+              p.grants.length ? (
+                <span>
+                  {p.grants
+                    .slice(0, 2)
+                    .map((g) => `${g.subject.name}${g.include_sub ? "（含下级）" : ""}`)
+                    .join("、")}
+                  {p.grants.length > 2 && <span className="uc-muted"> 等 {p.grants.length} 个</span>}
                 </span>
+              ) : (
+                <span className="uc-muted">尚未授予</span>
               ),
-            },
-          ]}
-        />
-      </Card>
+          },
+          { title: "持有人", render: (_, p) => <span className="uc-nw">{p.holders} 人</span> },
+          {
+            title: "",
+            align: "right",
+            render: (_, p) => (
+              <RowActions
+                items={[
+                  can("grant:manage") && { key: "grant", label: "授予", primary: true, onClick: () => setGrantTo(p) },
+                  can("position:manage") && { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ open: true, pos: p }) },
+                  can("position:manage") && {
+                    key: "del",
+                    danger: true,
+                    icon: <Icon name="trash" size={14} />,
+                    label: "删除",
+                    onClick: () =>
+                      modal.confirm({
+                        title: `删除岗位 · ${p.name}`,
+                        content: `持有该岗位的 ${p.holders} 人将失去它的默认角色（直接授予的角色不受影响）。`,
+                        okText: "删除",
+                        okButtonProps: { danger: true },
+                        onOk: () => del.mutateAsync(p.id),
+                      }),
+                  },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
       {form.open && <PositionForm pos={form.pos ?? null} onClose={() => setForm({ open: false })} />}
       {grantTo && <GrantToModal kind="position" target={grantTo} onClose={() => setGrantTo(null)} />}
     </>

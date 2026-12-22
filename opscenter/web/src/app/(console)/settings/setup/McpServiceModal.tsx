@@ -8,6 +8,7 @@
  *   导入 OpenAPI、gRPC 照服务的接口文档填要用的接口；手工接口逐个定义。
  * ★ 密钥读出来只有末 4 位：类型没变、没填 = 沿用原来的（按服务标识对，所以改了标识要重填）。
  */
+import { DataTable, RowActions } from "@atlas/ui";
 import {
   type Connection,
   ConnectionFields,
@@ -34,7 +35,7 @@ import {
   emptyConnection,
   restMappingOf,
 } from "@atlas/mcp-forms-ui";
-import { App, Button, Input, Modal, Radio, Segmented, Select, Space, Table } from "antd";
+import { App, Button, Input, Modal, Radio, Segmented, Select } from "antd";
 import { useState } from "react";
 
 export interface McpTool {
@@ -189,12 +190,11 @@ export function McpServiceModal({
         <Muted>开通时从服务读取全部工具；企业之后可以自己停用不要的</Muted>
       ) : manual ? (
         <>
-          <Table<McpTool & { i: number }>
-            size="small"
+          <DataTable<McpTool & { i: number }>
+            inset
             rowKey="i"
-            pagination={false}
             dataSource={tools.map((t, i) => ({ ...t, i }))}
-            locale={{ emptyText: "还没有接口" }}
+            empty="还没有接口"
             columns={[
               { title: "工具名", width: 160, render: (_, t) => <code>{t.name}</code> },
               { title: "副作用", width: 100, render: (_, t) => <EffectTag effect={t.effect} /> },
@@ -206,16 +206,15 @@ export function McpServiceModal({
               { title: "描述", render: (_, t) => <Muted>{t.description}</Muted> },
               {
                 title: "",
-                width: 110,
+                width: 100,
+                align: "right",
                 render: (_, t) => (
-                  <Space size={0}>
-                    <Button type="link" size="small" onClick={() => setTool({ index: t.i, value: tools[t.i]! })}>
-                      编辑
-                    </Button>
-                    <Button type="link" size="small" danger onClick={() => setTools(tools.filter((_x, j) => j !== t.i))}>
-                      删除
-                    </Button>
-                  </Space>
+                  <RowActions
+                    items={[
+                      { key: "edit", label: "编辑", primary: true, onClick: () => setTool({ index: t.i, value: tools[t.i]! }) },
+                      { key: "remove", label: "删除", danger: true, onClick: () => setTools(tools.filter((_x, j) => j !== t.i)) },
+                    ]}
+                  />
                 ),
               },
             ]}

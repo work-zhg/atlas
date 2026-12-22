@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -12,6 +13,7 @@ from atlas_mcpgateway.access.usercenter import (
     DATA_SERVER,
     DATA_TOOL,
     AclEntry,
+    NewObject,
     Snapshot,
     key_access_from,
 )
@@ -19,7 +21,6 @@ from atlas_mcpgateway.errors import (
     Conflict,
     Forbidden,
     Invalid,
-    NotFound,
     Unauthorized,
     Unavailable,
 )
@@ -77,6 +78,7 @@ class FakePermissions:
 
     - 数据对象第一次写授权不需要操作人，但必须至少有一条 OWNER；已经有授权再「第一次写」= 冲突
     - 之后改授权，操作人要是这条数据的 Owner（或有这个编码的编码级 Owner）
+    - 批量写整批一起成功或失败；收回时已经不在的授权跳过
     - 主体停用后对它一律「无权限」
     - 授权快照：ADMIN 有 mcp:manage，其他人没有；人都在请求的租户里，除了 USERS_ELSEWHERE 里
       登记过的（用户中心在别的租户里找不到他）。不受 down 影响、不计入 calls
@@ -148,13 +150,15 @@ class FakePermissions:
 
     # ── Permissions
 
-    async def key_access(self, subject: str) -> KeyAccess:
+    async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
         self._check()
-        if not self._active(subject):
-            return KeyAccess()
-        return key_access_from(
-            self._ids_with(DATA_SERVER, subject, "READ"), self._ids_with(DATA_TOOL, subject, "READ")
-        )
+        return {
+            s: key_access_from(
+                self._ids_with(DATA_SERVER, s, "READ"), self._ids_with(DATA_TOOL, s, "READ")
+            )
+            for s in subjects
+            if self._active(s)
+        }
 
     async def authz(self, uid: str, tenant: UUID) -> Snapshot:
         home = USERS_ELSEWHERE.get(uid)
@@ -169,69 +173,84 @@ class FakePermissions:
         self._check()
         return self._ids_with(DATA_SERVER, user, "OWNER"), user in self.type_owners[DATA_SERVER]
 
-    async def register(
-        self,
-        data_code: str,
-        data_id: str,
-        name: str,
-        *,
-        owners: list[str],
-        readers: list[str] | None = None,
-    ) -> None:
+    async def register(self, data_code: str, objects: Sequence[NewObject]) -> None:
         self._check()
-        if self.objects.get((data_code, data_id)):
-            raise Conflict(f"已经登记过 {data_code} {data_id}", code="UC_REGISTERED")
-        if not owners:
-            raise Invalid("第一次授权中必须至少有一条 OWNER", code="OWNER_REQUIRED")
-        rows = [_Row(str(next(self._ids)), "OWNER", u) for u in owners]
-        rows += [_Row(str(next(self._ids)), "READ", u) for u in readers or []]
-        self.objects[(data_code, data_id)] = rows
+        for o in objects:
+            if self.objects.get((data_code, o.data_id)):
+                raise Conflict(f"已经登记过 {data_code} {o.data_id}", code="UC_REGISTERED")
+            if not o.owners:
+                raise Invalid("第一次授权中必须至少有一条 OWNER", code="OWNER_REQUIRED")
+        for o in objects:
+            self.objects[(data_code, o.data_id)] = [
+                *(_Row(str(next(self._ids)), "OWNER", u) for u in o.owners),
+                *(_Row(str(next(self._ids)), "READ", u) for u in o.readers),
+            ]
 
     async def rename(self, data_code: str, data_id: str, name: str) -> None:
         self._check()
 
-    async def drop(self, data_code: str, data_id: str) -> None:
+    async def drop(self, data_code: str, data_ids: Collection[str]) -> None:
+        if not data_ids:
+            return
         self._check()
-        self.objects.pop((data_code, data_id), None)
+        for data_id in data_ids:
+            self.objects.pop((data_code, data_id), None)
 
-    async def acl(self, data_code: str, data_id: str) -> list[AclEntry]:
+    async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[AclEntry]]:
+        if not data_ids:
+            return {}
         self._check()
-        return [
-            AclEntry(
-                r.id, r.level, "USER", r.subject, self.users.get(r.subject, {}).get("name", "")
-            )
-            for r in self.objects.get((data_code, data_id), [])
-        ]
+        return {
+            i: [
+                AclEntry(
+                    r.id, r.level, "USER", r.subject, self.users.get(r.subject, {}).get("name", "")
+                )
+                for r in self.objects.get((data_code, i), [])
+            ]
+            for i in data_ids
+        }
 
     async def grant(
-        self, data_code: str, data_id: str, operator: str, *, level: str, users: list[str]
+        self,
+        data_code: str,
+        data_ids: Collection[str],
+        operator: str,
+        *,
+        level: str,
+        users: Sequence[str],
     ) -> None:
+        if not data_ids or not users:
+            return
         self._check()
-        rows = self.objects.get((data_code, data_id))
-        if rows is None:
-            raise NotFound("数据不存在", code="DATA_NOT_FOUND")
-        if not self._owner(data_code, data_id, operator):
-            raise Forbidden("只有 Owner 可以修改授权", code="NOT_DATA_OWNER")
-        for u in users:
-            existing = next((r for r in rows if r.subject == u), None)
-            if existing is not None:
-                existing.level = level
-            else:
-                rows.append(_Row(str(next(self._ids)), level, u))
+        for data_id in data_ids:
+            if not self.objects.get((data_code, data_id)):
+                raise Invalid("第一次授权中必须至少有一条 OWNER", code="OWNER_REQUIRED")
+            if not self._owner(data_code, data_id, operator):
+                raise Forbidden("只有 Owner 可以修改授权", code="NOT_DATA_OWNER")
+        for data_id in data_ids:
+            rows = self.objects[(data_code, data_id)]
+            for u in users:
+                existing = next((r for r in rows if r.subject == u), None)
+                if existing is not None:
+                    existing.level = level
+                else:
+                    rows.append(_Row(str(next(self._ids)), level, u))
 
-    async def revoke(self, acl_id: str, operator: str) -> None:
+    async def revoke(self, acl_ids: Collection[str], operator: str) -> None:
+        if not acl_ids:
+            return
         self._check()
+        left = {}
         for (code, data_id), rows in self.objects.items():
-            row = next((r for r in rows if r.id == acl_id), None)
-            if row is None:
+            hit = [r for r in rows if r.id in acl_ids]
+            if not hit:
                 continue
             if not self._owner(code, data_id, operator):
                 raise Forbidden("只有 Owner 可以修改授权", code="NOT_DATA_OWNER")
-            if row.level == "OWNER" and sum(1 for r in rows if r.level == "OWNER") == 1:
+            left[(code, data_id)] = [r for r in rows if r not in hit]
+            if not any(r.level == "OWNER" for r in left[(code, data_id)]):
                 raise Conflict("不能删掉最后一个 Owner", code="LAST_DATA_OWNER")
-            rows.remove(row)
-            return
-        raise NotFound("授权不存在")
+        self.objects |= left
 
     async def user(self, uid: str) -> dict[str, Any] | None:
         self._check()
@@ -299,7 +318,7 @@ async def agent_key(
 
 
 async def key_id_of(client: Any, subject_uid: str) -> str:
-    keys = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()
+    keys = (await client.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
     return str(next(k["id"] for k in keys if k["subject_uid"] == subject_uid))
 
 

@@ -93,8 +93,7 @@ class SessionRegistry:
 
     async def revoke_device(self, device: str) -> list[str]:
         threads = await self._store.threads_of(device)
-        for thread in threads:
-            await self._store.delete(thread)
+        await self._store.delete(*threads)
         return threads
 
 

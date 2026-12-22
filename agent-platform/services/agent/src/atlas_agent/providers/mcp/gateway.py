@@ -280,13 +280,13 @@ class GatewayCatalog:
         meta = self._by_name.get(name)
         return self._config(meta) if meta is not None and meta.get("enabled") else None
 
-    async def snapshot(self, name: str) -> ServerSnapshot:
+    def snapshot(self, name: str) -> ServerSnapshot:
         meta = self._by_name.get(name)
         if meta is None or not meta.get("enabled"):
             raise McpUnavailable(f"MCP 服务 {name!r} 未在 MCP 网关注册或已停用")
         return snapshot_of(meta)
 
-    async def cached(self, name: str) -> ServerSnapshot | None:
+    def cached(self, name: str) -> ServerSnapshot | None:
         meta = self._by_name.get(name)
         return snapshot_of(meta) if meta is not None else None
 

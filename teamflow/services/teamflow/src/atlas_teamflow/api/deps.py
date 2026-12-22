@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
+from atlas_notices import Notices
 from atlas_tenancy import TenantScope
-from fastapi import Depends, Request
+from fastapi import Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Action, PeopleDirectory, Principal
@@ -34,6 +35,8 @@ from ..usercenter import UserCenter
 
 __all__ = [
     "AccessDep",
+    "Limit",
+    "Offset",
     "PeopleDep",
     "PrincipalDep",
     "Services",
@@ -42,6 +45,11 @@ __all__ = [
     "build_services",
     "require",
 ]
+
+
+#: 会增长的列表都分页，返回 {data, total}
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
 
 
 async def _session() -> AsyncIterator[AsyncSession]:
@@ -92,16 +100,18 @@ class Services:
     inbox: InboxService
 
 
-def build_services(session: AsyncSession, uc: UserCenter, atlas: AgentPlatform) -> Services:
+def build_services(
+    session: AsyncSession, uc: UserCenter, atlas: AgentPlatform, notices: Notices
+) -> Services:
     """按领域依赖的方向组装：团队、模板、市场 → 项目 → 流程运行 ⇄ 节点协作（NodeWork 倒置）
     → 待办与通知。"""
-    teams = TeamService(session, TeamMembers(uc), AgentDirectory(atlas))
+    teams = TeamService(session, TeamMembers(uc), AgentDirectory(atlas), notices)
     market = MarketService(session)
     templates = TemplateService(session, market)
     projects = ProjectService(session, teams, templates)
     spaces = FlowSpaces(session, atlas)
-    process = ProcessService(session, projects, templates, spaces)
-    collab = NodeCollab(session, process, atlas)
+    process = ProcessService(session, projects, templates, spaces, notices)
+    collab = NodeCollab(session, process, atlas, notices)
     process.work = collab
     return Services(
         session=session,
@@ -117,7 +127,8 @@ def build_services(session: AsyncSession, uc: UserCenter, atlas: AgentPlatform) 
 
 
 def _services(request: Request, session: SessionDep, _: PrincipalDep) -> Services:
-    return build_services(session, request.app.state.uc, request.app.state.atlas)
+    state = request.app.state
+    return build_services(session, state.uc, state.atlas, state.notices)
 
 
 ServicesDep = Annotated[Services, Depends(_services)]

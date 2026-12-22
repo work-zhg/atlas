@@ -16,9 +16,10 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
+import { PAGE_SIZE, useDebounced } from "@atlas/ui";
 import { api, ApiError, errorText, logoutToUC, ucLoginUrl } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
-import { useMarket, useMe, useNotifications, useProcess, useProjects, useTodos } from "@/lib/queries";
+import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
 import type { Project, Team } from "@/lib/types";
 
@@ -221,8 +222,15 @@ function ProjectList({ current }: { current: string | undefined }) {
   );
 }
 
+/** 换当前团队。团队多（超过一页）时出搜索框，按名字找 */
 function TeamSwitch() {
-  const { teams, team, setTeam } = useCurrentTeam();
+  const { team, loading, setTeam } = useCurrentTeam();
+  const [keyword, setKeyword] = useState("");
+  const q = useDebounced(keyword.trim(), 300);
+  const teams = useTeams(q);
+  const list = teams.data?.data ?? [];
+  const total = teams.data?.total ?? 0;
+  const searchable = !!keyword || total > PAGE_SIZE;
   const can = useCan();
   const router = useRouter();
   const [creating, setCreating] = useState(false);
@@ -230,9 +238,29 @@ function TeamSwitch() {
     <>
       <Dropdown
         trigger={["click"]}
+        onOpenChange={(open) => !open && setKeyword("")}
+        dropdownRender={(menu) => (
+          <div className={styles.teamMenu}>
+            {searchable && (
+              <Input
+                autoFocus
+                allowClear
+                size="small"
+                placeholder="按名字找团队"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+            )}
+            {searchable && !teams.isFetching && !list.length && <div className="xs faint">没有叫这个名字的团队</div>}
+            {menu}
+            {total > list.length && <div className="xs faint">还有 {total - list.length} 个，输入名字来找</div>}
+          </div>
+        )}
         menu={{
+          style: { boxShadow: "none" },
           items: [
-            ...teams.map((t) => ({
+            ...list.map((t) => ({
               key: t.id,
               label: (
                 <div className="row" style={{ minWidth: 220 }}>
@@ -253,7 +281,7 @@ function TeamSwitch() {
       >
         <button type="button" className="row" style={{ border: "1px solid var(--line)", background: "var(--bg-1)", borderRadius: 8, height: 30, padding: "0 10px", cursor: "pointer", fontWeight: 550 }}>
           <Icon name="users" size={14} />
-          {team?.name ?? (teams.length ? "选择团队" : "还没有团队")}
+          {team?.name ?? (loading ? "…" : "还没有团队")}
           <Icon name="down" size={14} />
         </button>
       </Dropdown>

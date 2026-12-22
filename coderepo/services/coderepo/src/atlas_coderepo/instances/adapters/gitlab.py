@@ -20,11 +20,13 @@ import httpx
 
 from ...errors import Conflict, Invalid, NotFound
 from ..host import (
+    PROJECTS_PAGE,
     HostGroup,
     HostInfo,
     HostKey,
     HostMember,
     HostProject,
+    HostProjects,
     HostShare,
     HostUser,
     ProjectKind,
@@ -301,7 +303,7 @@ class GitLabHost(HttpHost):
         page: int = 1,
         q: str | None = None,
         manageable_by: str | None = None,
-    ) -> list[HostProject]:
+    ) -> HostProjects:
         params: dict[str, Any] = {"search": q or None, "order_by": "path", "sort": "asc"}
         headers: dict[str, str] = {}
         if manageable_by:
@@ -311,7 +313,7 @@ class GitLabHost(HttpHost):
         if kind is ProjectKind.GROUP:
             params["all_available"] = "true"
             rows = await self._page_with("/groups", params, headers, page)
-            return [
+            groups = [
                 HostProject(
                     ref=ProjectRef(ProjectKind.GROUP, str(g["id"])),
                     path=str(g.get("full_path") or ""),
@@ -321,9 +323,10 @@ class GitLabHost(HttpHost):
                 )
                 for g in rows
             ]
+            return HostProjects(groups, len(rows) >= PROJECTS_PAGE)
         params["simple"] = "true"
         rows = await self._page_with("/projects", params, headers, page)
-        return [
+        projects = [
             HostProject(
                 ref=ProjectRef(ProjectKind.PROJECT, str(p["id"])),
                 path=str(p.get("path_with_namespace") or ""),
@@ -333,12 +336,13 @@ class GitLabHost(HttpHost):
             )
             for p in rows
         ]
+        return HostProjects(projects, len(rows) >= PROJECTS_PAGE)
 
     async def _page_with(
         self, path: str, params: dict[str, Any], headers: dict[str, str], page: int
     ) -> list[Any]:
         r = await self.request(
-            "GET", path, params={**params, "page": page, "per_page": 50}, headers=headers
+            "GET", path, params={**params, "page": page, "per_page": PROJECTS_PAGE}, headers=headers
         )
         if r.status_code >= 400:
             raise self.rejected(r)

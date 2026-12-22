@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -31,8 +32,11 @@ class Grant:
 
 
 class DataPermissions(Protocol):
-    async def level(self, user_id: str, dataset_id: str) -> str:
-        """有效级别（含「全部知识库」授权）。"""
+    async def levels(self, user_id: str, dataset_ids: Collection[str]) -> dict[str, str]:
+        """→ {库 id: 有效级别}（含「全部知识库」授权）；问了几个就有几个，没权限的是 NONE。
+
+        ★ 只有批量的：一轮检索要判十几个库，逐个问用户中心会随库数放大。
+        """
         ...
 
     async def accessible(self, user_id: str, min_level: str = "READ") -> tuple[dict[str, str], str]:

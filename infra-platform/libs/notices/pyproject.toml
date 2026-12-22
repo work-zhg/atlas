@@ -1,0 +1,17 @@
+[project]
+name = "atlas-notices"
+version = "0.1.0"
+description = "Atlas 跨副本通知（业务代码用的那一层）—— 事务提交后再发，按企业的通知处理时进入企业。"
+requires-python = ">=3.13"
+dependencies = [
+  "sqlalchemy[asyncio]>=2.0.36",
+  "atlas-redis",
+  "atlas-tenancy",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_notices"]

@@ -21,12 +21,20 @@ import logging
 import os
 from pathlib import Path
 
+import atlas_appconfig
+import atlas_opsapi
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
+
 from .logs import configure_logging
 from .settings import get_settings
 
 logger = logging.getLogger("atlas_knowledge")
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
+)
 
 
 def _port() -> int:
@@ -41,9 +49,8 @@ def serve(workers: int = 1) -> None:
     ★ 单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15：查整个知识集约 9.5 rps 到顶，
       整机还有一半 CPU）。各进程各跑一份定时任务，任务本身按多副本设计（jobs.py）。
     """
-    import uvicorn
-
-    uvicorn.run(
+    SCHEMA.require_current(get_settings().database_url)
+    run_server(
         "atlas_knowledge.api.app:app_factory",
         factory=True,
         host=os.environ.get("ATLAS_KB_HOST", "0.0.0.0"),
@@ -62,6 +69,7 @@ def worker(concurrency: int | None, queues: str) -> None:
     if multiprocessing.get_start_method() != "fork":
         os.environ.setdefault("FORKED_BY_MULTIPROCESSING", "1")
 
+    SCHEMA.require_current(get_settings().database_url)
     from .tasks.celery_app import celery_app
 
     argv = ["worker", "--pool=prefork", f"--queues={queues}", "--loglevel=INFO"]
@@ -71,30 +79,8 @@ def worker(concurrency: int | None, queues: str) -> None:
 
 
 def migrate(revision: str = "head") -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-    asyncio.run(_upgrade_opsapi())
-
-
-async def _upgrade_opsapi() -> None:
-    """嵌入的公共库的表：运营接口库（只剩版本表）、应用配置（系统参数）；各自的版本表。"""
-    from atlas_appconfig import upgrade as upgrade_appconfig
-    from atlas_opsapi import upgrade
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(upgrade)
-            await conn.run_sync(upgrade_appconfig)
-    finally:
-        await engine.dispose()
+    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
+    SCHEMA.migrate(get_settings().database_url, revision)
 
 
 def sync_doc_ok() -> None:

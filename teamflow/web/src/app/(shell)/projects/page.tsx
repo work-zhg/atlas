@@ -12,7 +12,7 @@ import { useCan, useCurrentTeam } from "@/lib/team";
 
 export default function ProjectsHome() {
   const router = useRouter();
-  const { team, teams, loading, setTeam } = useCurrentTeam();
+  const { team, loading, setTeam } = useCurrentTeam();
   const can = useCan();
   const { data: projects, isPending } = useProjects(team?.id);
   const [creating, setCreating] = useState<"team" | "project" | null>(null);
@@ -25,7 +25,7 @@ export default function ProjectsHome() {
   return (
     <Page>
       <div className="card">
-        {!teams.length ? (
+        {!team ? (
           <Empty icon="users" title="你还不在任何团队里">
             {can.createTeam ? "新建一个团队，把成员和数字员工拉进来" : "请团队管理员把你加进团队"}
             {can.createTeam && (
@@ -37,7 +37,7 @@ export default function ProjectsHome() {
             )}
           </Empty>
         ) : (
-          <Empty title={`「${team?.name}」还没有项目`}>
+          <Empty title={`「${team.name}」还没有项目`}>
             {can.configFlow ? "新建项目，绑定流程模板、分配角色后就能发起流程" : "等团队管理员建好项目"}
             {can.configFlow && (
               <div style={{ marginTop: 12 }}>

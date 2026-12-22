@@ -135,6 +135,9 @@ class CredentialService:
     async def use_shared(self, owner: CredentialOwner) -> bool:
         return await self._repo.use_shared(owner)
 
+    async def use_shared_of(self, owners: Sequence[CredentialOwner]) -> dict[CredentialOwner, bool]:
+        return await self._repo.use_shared_of(owners)
+
     # ------------------------------------------------------------------ 改
 
     async def add(
@@ -284,7 +287,7 @@ class CredentialService:
 
     async def remove(self, principal: Principal, credential_uuid: UUID) -> None:
         row = await self._row(principal, credential_uuid, lock=True)
-        await self._delete(row, principal.uid)
+        await self._delete([row], principal.uid)
 
     async def set_use_shared(self, principal: Principal, owner: CredentialOwner, on: bool) -> bool:
         """只有数字员工有这个开关：人的智能体总是能用共享凭据。"""
@@ -302,41 +305,39 @@ class CredentialService:
     async def purge_owner(self, owner: CredentialOwner, actor: UUID | None = None) -> int:
         """主体没了（智能体归档）：名下全部删掉，每条记一个 deleted、发 CredentialRemoved。"""
         rows = await self._repo.of_owner(owner)
-        for row in rows:
-            await self._delete(row, actor)
+        await self._delete(rows, actor)
         await self._repo.remove_setting(owner)
         await self._repo.flush()
         return len(rows)
 
-    async def _delete(self, row: Credential, actor: UUID | None) -> None:
-        self._record(row, "deleted", actor)
-        await self._repo.remove(row)
+    async def _delete(self, rows: Sequence[Credential], actor: UUID | None) -> None:
+        for row in rows:
+            self._record(row, "deleted", actor)
+        removed = [
+            CredentialRemoved(r.credential_uuid, CredentialOwner.of_row(r), r.kind, r.version)
+            for r in rows
+        ]
+        await self._repo.remove(rows)
         await self._repo.flush()
         if self._events is not None:
-            await self._events.removed(
-                CredentialRemoved(
-                    row.credential_uuid, CredentialOwner.of_row(row), row.kind, row.version
-                ),
-                actor,
-            )
+            for event in removed:  # 逐个：领域事件，一条凭据一个；订阅方去各个代码仓库删公钥
+                await self._events.removed(event, actor)
 
     # ------------------------------------------------------------------ 下发
 
     async def open(self, rows: Sequence[Credential]) -> list[OpenCredential]:
-        """解密这几条交出。
+        """解密这几条交出，一次请求解完。
 
         ★ 解不开的（KMS 不可用且没有缓存、版本被停用）跳过并记日志：这一轮照常，只是少这一条；
           不为一条凭据让整轮失败。
         """
+        secrets = await self.kms.decrypt_many([row.sealed for row in rows if row.sealed])
         out: list[OpenCredential] = []
         for row in rows:
-            secret: SecretStr | None = None
-            if row.sealed:
-                try:
-                    secret = await self.kms.decrypt(row.sealed)
-                except KmsError as exc:
-                    logger.warning("凭据 %s 解不开，这一轮不下发：%s", row.credential_uuid, exc)
-                    continue
+            secret = secrets[row.sealed] if row.sealed else None
+            if isinstance(secret, KmsError):
+                logger.warning("凭据 %s 解不开，这一轮不下发：%s", row.credential_uuid, secret)
+                continue
             out.append(
                 OpenCredential(
                     credential_uuid=row.credential_uuid,

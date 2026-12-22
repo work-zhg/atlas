@@ -187,6 +187,7 @@ async def enhance(
         else:
             stats["failed"] += 1
 
+    # 逐个：每段各调一次模型；并发有上限（sem），缓存里有的先一次取齐了
     await asyncio.gather(*(run(*job) for job in jobs))
     return stats
 

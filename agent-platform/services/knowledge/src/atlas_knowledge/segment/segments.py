@@ -142,12 +142,11 @@ class SegmentService:
         return [(t.strip(), None) for t in splitter.split_text(seg.content) if t.strip()]
 
     async def _rebuild_children(self, doc: Document, seg: Segment, actor: str) -> None:
-        old = await self.children(seg)
-        ids = [c.index_node_id for c in old if c.index_node_id]
+        ids = [c.index_node_id for c in await self.children(seg) if c.index_node_id]
+        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
         for store in await self._stores(doc):
             await store.delete_by_ids(ids)
-        for c in old:
-            await self._s.delete(c)
+        await self._s.execute(delete(ChildChunk).where(ChildChunk.segment_uuid == seg.uuid))
         for pos, (text, context) in enumerate(await self._child_pieces(doc, seg), start=1):
             self._s.add(
                 ChildChunk(
@@ -236,6 +235,7 @@ class SegmentService:
             seg.enabled = enabled
             seg.updated_by = access.p.uid
             ids = await point_ids_of(self._s, [seg])
+            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
             for store in await stores(self._s, self._rt, access.ds):
                 await store.set_enabled(ids, enabled)
         await self._s.flush()
@@ -321,6 +321,7 @@ class SegmentService:
         self._require_hierarchical(doc)
         child = await self._child(seg, child_uuid)
         if child.index_node_id:
+            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
             for store in await stores(self._s, self._rt, access.ds):
                 await store.delete_by_ids([child.index_node_id])
         await self._s.delete(child)

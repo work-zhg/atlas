@@ -19,7 +19,7 @@ A 产出的事件。Redis Stream 同时解决了跨 worker 与断线重连两个
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -87,7 +87,6 @@ _REPLAY_PAGE = 500
 
 _SCRIPT_NEXT_SEQ = "atlas_agent.relay.next_thread_seq"
 _SCRIPT_RELEASE_LOCK = "atlas_agent.relay.release_if_owner"
-_SCRIPT_RENEW_LOCK = "atlas_agent.relay.renew_if_owner_or_free"
 
 
 class EventRelay:
@@ -101,7 +100,6 @@ class EventRelay:
             reg = ScriptRegistry(redis)
             reg.register(_SCRIPT_NEXT_SEQ, _NEXT_THREAD_SEQ)
             reg.register(_SCRIPT_RELEASE_LOCK, self._RELEASE_IF_OWNER)
-            reg.register(_SCRIPT_RENEW_LOCK, self._RENEW_IF_OWNER_OR_FREE)
             self._scripts = reg
 
     # ------------------------------------------------------------------ 序号
@@ -305,31 +303,26 @@ class EventRelay:
         "return 0"
     )
 
-    async def renew_thread_lock(self, thread_id: UUID, *, owner: UUID, ttl_s: float) -> bool:
-        """会话锁跟随 run 的租约（横向扩展设计 §4.4）：持租约的执行器每次续租顺带续它。
+    async def renew_thread_locks(self, owners: Mapping[UUID, UUID], *, ttl_s: float) -> None:
+        """会话锁跟随 run 的租约（横向扩展设计 §4.4）：持租约的执行器每次续租顺带续它，
+        本实例在跑的会话（会话 → run）一次往返续完。
 
         ★ 锁已过期就重新占上（owner 仍是同一个 run）：接管者领取时锁多半已经过期了。
-          被别的 run 占着返回 False —— 那不该发生（DB 里同一会话只有一个未结束的 run），
-          只记日志，不影响执行：串行的权威在 DB。
+          被别的 run 占着就不动 —— 那不该发生（DB 里同一会话只有一个未结束的 run），
+          不影响执行：串行的权威在 DB。
         """
-        if self._scripts is not None:
-            return bool(
-                await self._scripts.run(
-                    _SCRIPT_RENEW_LOCK,
-                    keys=(thread_lock_key(thread_id),),
-                    args=(str(owner), str(int(ttl_s * 1000))),
-                    key_pattern="agent:thread:lock",
+        if not owners:
+            return
+        async with self._redis.pipeline(transaction=False) as pipe:
+            for thread_id, run_id in owners.items():
+                pipe.eval(
+                    self._RENEW_IF_OWNER_OR_FREE,
+                    1,
+                    thread_lock_key(thread_id),
+                    str(run_id),
+                    str(int(ttl_s * 1000)),
                 )
-            )
-        return bool(
-            await self._redis.eval(
-                self._RENEW_IF_OWNER_OR_FREE,
-                1,
-                thread_lock_key(thread_id),
-                str(owner),
-                str(int(ttl_s * 1000)),
-            )
-        )
+            await pipe.execute()
 
     # ------------------------------------------------------------------ 接管
 

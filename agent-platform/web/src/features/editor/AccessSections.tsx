@@ -7,8 +7,9 @@
  *   身份      数字员工、所配知识库它能不能读（§6.1）—— 能用这个智能体的人都能看
  *   共享      谁能用 / 改它：用户中心数据权限 AtlasAgent（§8.1），所有者维护
  */
+import { DataTable } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Descriptions, Radio, Select, Space, Switch, Table, Tag, TreeSelect, Typography } from "antd";
+import { Alert, App, Button, Card, Checkbox, Descriptions, Radio, Select, Space, Switch, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
 
 import {
@@ -245,11 +246,10 @@ export function SharingPanel({ detail }: { detail: AgentDetail }) {
           message="这个智能体以自己的身份访问资料：共享给谁，谁就能经它查到它有权限的全部内容，即使本人没有。"
         />
       )}
-      <Table<AgentGrant>
-        size="small"
+      <DataTable<AgentGrant>
+        inset
         rowKey="id"
         loading={grants.isLoading}
-        pagination={false}
         dataSource={grants.data?.data ?? []}
         columns={[
           {

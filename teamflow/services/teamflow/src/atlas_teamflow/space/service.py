@@ -101,15 +101,15 @@ class FlowSpaces:
             s.status = "readonly"
 
     async def release_tenant(self, budget: int) -> int:
-        """删租户时调（在这个租户的上下文里）：逐个到 Agent 平台释放，标已释放。
+        """删租户时调（在这个租户的上下文里）：到 Agent 平台一起释放，标已释放。
         返回这次释放了几个。"""
         rows = list(
             await self.session.scalars(
                 select(FlowSpace).where(FlowSpace.status != "released").limit(budget)
             )
         )
+        await self.atlas.release_workspaces([s.uuid for s in rows])
         for s in rows:
-            await self.atlas.release_workspace(s.uuid)
             s.status, s.released_at, s.release_reason = "released", utcnow(), "tenant"
         await self.session.flush()
         return len(rows)

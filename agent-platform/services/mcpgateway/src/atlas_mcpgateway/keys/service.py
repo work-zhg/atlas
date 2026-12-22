@@ -18,11 +18,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Sequence
 from uuid import UUID
 
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,20 +95,42 @@ class ApiKeys:
                 return None
         return key.secret  # 迁移期间的旧列
 
-    async def list(
-        self, *, key_type: str | None = None, status: str | None = None, q: str | None = None
-    ) -> list[McpApiKey]:
-        stmt = select(McpApiKey)
+    async def page(
+        self,
+        *,
+        key_type: str | None = None,
+        status: str | None = None,
+        q: str | None = None,
+        client_codes: Collection[str] = (),
+        mine: UUID | None = None,
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[Sequence[McpApiKey], int]:
+        """→ (这一页, 总数)。新申请的在前；给了 mine（用户 uid）的，他自己的那把排在最前。"""
+        where: list[ColumnElement[bool]] = []
         if key_type:
-            stmt = stmt.where(McpApiKey.key_type == key_type)
+            where.append(McpApiKey.key_type == key_type)
         if status:
-            stmt = stmt.where(McpApiKey.status == status)
-        if q:
-            like = f"%{q.strip()}%"
-            stmt = stmt.where(or_(McpApiKey.name.ilike(like), McpApiKey.client_code.ilike(like)))
-        return list(
-            await self.session.scalars(stmt.order_by(McpApiKey.key_type, McpApiKey.created_at))
+            where.append(McpApiKey.status == status)
+        if needle := (q or "").strip():
+            where.append(
+                or_(
+                    McpApiKey.name.icontains(needle, autoescape=True),
+                    McpApiKey.client_code.icontains(needle, autoescape=True),
+                )
+            )
+        if client_codes:
+            where.append(McpApiKey.client_code.in_(client_codes))
+        first = [case((McpApiKey.user_uuid == mine, 0), else_=1)] if mine is not None else []
+        rows = await self.session.scalars(
+            select(McpApiKey)
+            .where(*where)
+            .order_by(*first, McpApiKey.created_at.desc(), McpApiKey.id.desc())
+            .limit(limit)
+            .offset(offset)
         )
+        total = await self.session.scalar(select(func.count(McpApiKey.id)).where(*where))
+        return rows.all(), int(total or 0)
 
     async def by_subjects(self, uids: Iterable[str]) -> dict[str, McpApiKey]:
         """主体 uid → Key：授权只认主体，管理接口拿主体来换 Key。不是 Key 的主体不在结果里。"""

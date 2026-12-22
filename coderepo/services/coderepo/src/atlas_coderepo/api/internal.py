@@ -68,8 +68,11 @@ async def accounts_of(
     basis = await cr.guard().basis(actor, uid)
     service = cr.accounts(session)
     out: list[InternalAccountOut] = []
-    for acc in await service.accounts_of(uid):
-        inst = await service.registry.repo.get(acc.instance_uuid)
+    accounts = await service.accounts_of(uid)
+    instances = await service.registry.repo.many({a.instance_uuid for a in accounts})
+    # 逐个：每个账号在不同的实例上，各自现取
+    for acc in accounts:
+        inst = instances.get(acc.instance_uuid)
         if inst is None:
             continue
         if basis is None and actor.level(inst.instance_uuid) < InstanceLevel.WRITE:

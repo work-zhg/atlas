@@ -7,8 +7,9 @@
  *   「当前」）。别人刚改过（409）就刷新历史，让人再确认一次。
  * ★ 值为 null 的版本（登记、恢复默认）显示「默认」；回滚到它就是恢复默认值。
  */
+import { DataTable, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Descriptions, Drawer, type Modal, Table, Tag, Typography, theme } from "antd";
+import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
 import { type AppConfigApi, AppConfigError, type ConfigOut, type RevisionOut, qk, useRevisions } from "./api";
@@ -121,11 +122,10 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       {q.error ? (
         <Alert type="error" showIcon message={`读取历史失败：${q.error.message}`} />
       ) : (
-        <Table<RevisionOut>
+        <DataTable<RevisionOut>
           rowKey="version"
-          size="small"
+          inset
           loading={q.isLoading}
-          pagination={false}
           dataSource={revisions}
           columns={[
             {
@@ -167,14 +167,13 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
               ),
             },
             {
-              title: "",
-              width: 110,
-              render: (_, r, i) =>
-                i === 0 || readOnly ? null : (
-                  <Button type="text" size="small" onClick={() => confirmRollback(r)}>
-                    回滚到这一版
-                  </Button>
-                ),
+              title: "操作",
+              width: 130,
+              render: (_, r, i) => (
+                <RowActions
+                  items={[i > 0 && !readOnly && { key: "rollback", label: "回滚到这一版", primary: true, onClick: () => confirmRollback(r) }]}
+                />
+              ),
             },
           ]}
         />

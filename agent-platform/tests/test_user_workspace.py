@@ -152,10 +152,37 @@ async def test_upload_mkdir_move_delete(s3: Any, files: UserFiles) -> None:
     with pytest.raises(PathEscape):
         files.move("汇报", "汇报/里面")
 
-    await files.delete("汇报")
+    await files.delete(["汇报"])
     assert not files.is_dir("汇报")
     with pytest.raises(FileNotFoundError):
-        await files.delete("汇报")
+        await files.delete(["汇报"])
+
+
+async def test_delete_several_lists_each_level_once(s3: Any, files: UserFiles) -> None:
+    """一次删几个文件、文件夹：名字只是前缀相同的不受影响，已经不在的跳过。"""
+    for rel in ("报告/a.md", "报告/a.md.bak", "报告/图/1.png", "报告/图片/2.png", "报告.md"):
+        _put(s3, rel)
+    files.mkdir("报告/空")
+
+    assert files.kinds(["报告/a.md", "报告/图", "报告/空", "报告/没有", "报告.md"]) == (
+        ["报告/a.md", "报告.md"],
+        ["报告/图", "报告/空"],
+    )
+    await files.delete(["报告/a.md", "报告/图", "报告/空", "报告/没有"])
+    keys = sorted(o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET)["Contents"])
+    assert keys == sorted(
+        f"{USER}/files/{rel}" for rel in ("报告/a.md.bak", "报告/图片/2.png", "报告.md")
+    )
+
+
+def test_files_in_several_dirs(s3: Any, files: UserFiles) -> None:
+    """上传文件夹前判断同名：给出涉及的目录，得到各目录里直接有的文件。"""
+    for rel in ("根.md", "项目/a.md", "项目/资料/b.md", "项目/资料/深/c.md", "别的/d.md"):
+        _put(s3, rel)
+    files.mkdir("项目/空")
+    assert files.files_in(["项目", "项目/资料", "项目/还没有"]) == ["项目/a.md", "项目/资料/b.md"]
+    assert files.files_in([""]) == ["根.md"]
+    assert files.files_in(["还没有"]) == []
 
 
 async def test_hidden_paths_are_read_only(s3: Any, files: UserFiles) -> None:
@@ -164,7 +191,7 @@ async def test_hidden_paths_are_read_only(s3: Any, files: UserFiles) -> None:
     with pytest.raises(PathEscape):
         await files.put("Q3/.atlas/t/y.txt", b"y")
     with pytest.raises(PathEscape):
-        await files.delete("Q3/.atlas")
+        await files.delete(["Q3/.atlas"])
     with pytest.raises(PathEscape):
         files.move("Q3/.atlas", "Q3/atlas")
     with pytest.raises(PathEscape):
@@ -322,7 +349,13 @@ async def test_workspace_api_roundtrip(client: httpx.AsyncClient, oss: Any) -> N
 
     moved = await client.post("/v1/workspace/move", json={"src": "Q3/a.md", "dst": "Q3/b.md"})
     assert moved.json()["path"] == "Q3/b.md"
-    assert (await client.delete("/v1/workspace/entries", params={"path": "Q3"})).status_code == 204
+    there = await client.post("/v1/workspace/files/in", json={"dirs": ["", "Q3", "没有"]})
+    assert there.json() == {"paths": ["Q3/b.md"]}
+    assert (
+        await client.post("/v1/workspace/delete", json={"paths": ["Q3", "没有"]})
+    ).status_code == 204
+    gone = await client.post("/v1/workspace/delete", json={"paths": ["Q3"]})
+    assert gone.status_code == 404 and "Q3" in gone.json()["error"]["message"]
     assert (await client.get("/v1/workspace/entries")).json()["dirs"] == []
     # 写进的是这个人的 files/ 前缀
     await client.put("/v1/workspace/files", params={"path": "x.md"}, content=b"x")
@@ -341,7 +374,10 @@ async def test_dirs_used_by_threads_cannot_be_renamed(client: httpx.AsyncClient)
         )
     ).json()
 
-    refs = (await client.get("/v1/workspace/refs", params={"path": "项目"})).json()
+    # 一次问几个目录：互相包含的也只算一次
+    refs = (
+        await client.post("/v1/workspace/refs", json={"paths": ["项目", "项目/Q3", "别的"]})
+    ).json()
     assert [(r["id"], r["running"]) for r in refs["threads"]] == [(t["id"], False)]
 
     for src in ("项目/Q3", "项目"):
@@ -354,9 +390,7 @@ async def test_dirs_used_by_threads_cannot_be_renamed(client: httpx.AsyncClient)
     )
     assert ok.status_code == 200
     # 没在运行：可以删，会话保留
-    assert (
-        await client.delete("/v1/workspace/entries", params={"path": "项目"})
-    ).status_code == 204
+    assert (await client.post("/v1/workspace/delete", json={"paths": ["项目"]})).status_code == 204
     assert (await client.get(f"/v1/threads/{t['id']}")).status_code == 200
 
 
@@ -373,13 +407,17 @@ async def test_running_threads_dirs_cannot_be_deleted(client: httpx.AsyncClient)
         )
         await session.commit()
 
-    refs = (await client.get("/v1/workspace/refs", params={"path": "Q3"})).json()
+    refs = (await client.post("/v1/workspace/refs", json={"paths": ["Q3"]})).json()
     assert refs["threads"][0]["running"] is True
-    resp = await client.delete("/v1/workspace/entries", params={"path": "Q3"})
+    # 一批里有一个不能删：一个都不删
+    await client.put("/v1/workspace/files", params={"path": "别的.md"}, content=b"b")
+    resp = await client.post("/v1/workspace/delete", json={"paths": ["别的.md", "Q3"]})
     assert resp.status_code == 409
+    root = (await client.get("/v1/workspace/entries")).json()
+    assert [f["name"] for f in root["files"]] == ["别的.md"]
     # 里面的单个文件可以删（界面上会提醒）
     assert (
-        await client.delete("/v1/workspace/entries", params={"path": "Q3/a.md"})
+        await client.post("/v1/workspace/delete", json={"paths": ["Q3/a.md"]})
     ).status_code == 204
 
 

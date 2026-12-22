@@ -4,7 +4,8 @@
  * 手工定义的 REST 接口：一个工具映射到哪个 Method + 路径、参数怎么传、结果取哪部分。
  * Atlas 服务详情里「添加接口 / 编辑工具」，运营中心「新企业的 MCP 服务」的手工接口共用。
  */
-import { Button, Input, InputNumber, Select, Table, Tooltip } from "antd";
+import { DataTable } from "@atlas/ui";
+import { Button, Input, InputNumber, Select, Tooltip } from "antd";
 
 import { FormField, MONO, Muted, SectionTitle } from "./fields";
 import type { GwEffect, GwRestMapping, GwRestParam } from "./types";
@@ -75,12 +76,11 @@ export function RestMappingFields({
           <Input value={mapping.path} onChange={(e) => setMapping({ ...mapping, path: e.target.value.trim() })} style={{ fontFamily: MONO }} />
         </FormField>
       </div>
-      <Table<GwRestParam & { i: number }>
-        size="small"
+      <DataTable<GwRestParam & { i: number }>
+        inset
         rowKey="i"
-        pagination={false}
         dataSource={mapping.params.map((p, i) => ({ ...p, i }))}
-        locale={{ emptyText: "没有参数" }}
+        empty="没有参数"
         columns={[
           { title: "参数", width: 140, render: (_, p) => <Input size="small" value={p.name} onChange={(e) => setParam(p.i, { name: e.target.value.trim() })} /> },
           {

@@ -231,11 +231,15 @@
         0.15
       ],
       "source": "lua/atlas_gw/ban.lua + ip.lua（login 路由的 access_by_lua 调 check、log_by_lua 调 record；本机端口 admin.lua）",
-      "responsibility": "check()：只在 login 路由的 access 阶段调，读请求体里的企业代码 + 账号，查 ban:<ip>（有 → 403 IP_BLOCKED）和 ban:<ip>|<企业代码/账号>（有 → 403 LOGIN_BLOCKED），消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 fail:<ip>|<账号> 和 fail:<ip> 各加 1（从第一次失败起 10 分钟过期）；账号那级满 10 次、IP 那级满 100 次写对应的 ban:（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。",
+      "responsibility": "check()：只在 login 路由的 access 阶段调，读请求体里的企业代码 + 账号，查 ban:<ip>（有 → 403 IP_BLOCKED）和 ban:<ip>|<企业代码/账号>（有 → 403 LOGIN_BLOCKED），消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 fail:<ip>|<账号> 和 fail:<ip> 各加 1（从第一次失败起 10 分钟过期）；账号那级满 10 次、IP 那级满 100 次写对应的 ban:（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。网关开了几台时，各数各的会让攻击者每台各试 10 次；配了 Redis（GATEWAY_BAN_REDIS）就把计数和封禁放到 Redis，几台合计，Redis 用不了退回本机计数，不拦登录。",
       "attributes": [
         [
           "-",
           "lua_shared_dict gw_ban：fail:<ip> · fail:<ip>|<账号> · ban:<ip> · ban:<ip>|<账号>（reload 不丢，restart 清空）"
+        ],
+        [
+          "-",
+          "Redis：atlas:gateway:sys:login-fail:<ip> · login-bans（可选，几台网关合计）"
         ]
       ],
       "methods": [
@@ -404,8 +408,8 @@
       "reason": "撞库、密码喷洒每个账号只试一两次，绕得过用户中心的账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。访问令牌过期的 401 不数：前端靠它触发刷新，是正常流程，几百人共用一个出口 IP 时一小时就上千次。代价：换 IP 的攻击（代理池）挡不住。同一出口 IP 里有人反复输错只封他自己的账号；IP 级阈值放宽到 100 作兜底，而且只拦登录、不拦已登录的请求——原先封整个 IP 的所有请求，一个配错密码的脚本就能让全公司掉线半小时（多人验证 2026-12-14 #5）。"
     },
     {
-      "decision": "计数放网关共享内存，在 log 阶段记",
-      "reason": "网关每台机器一个实例，共享内存里的计数就是准的，不用 Redis；log 阶段在响应发出之后，不拖慢登录。封禁表 reload 不丢；restart（只有升级 OpenResty 时）会清空，封禁本来就是 30 分钟的临时措施，可以接受。"
+      "decision": "计数在 log 阶段记；单台放共享内存，多台合计放 Redis",
+      "reason": "一台时共享内存里的计数就是准的，少一个依赖。开两台以上就要合计，否则阈值被放大。log 阶段在响应发出之后，不拖慢登录；只有登录接口会碰 Redis，别的请求一概不碰。Redis 用不了时退回本机计数：封禁是保护，不能因为它坏了谁也登录不了。封禁表 reload 不丢；restart 会清空共享内存那份，封禁本来就是 30 分钟的临时措施，可以接受。"
     },
     {
       "decision": "被封返回 403 IP_BLOCKED，不用 429",

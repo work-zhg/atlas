@@ -4,8 +4,9 @@
  * 流程页的头：标题、状态、谁什么时候发起，三个标签（概览 · 文件 · 记录）和「终止流程」。
  * 三个标签各是一个地址（/flows/{id}、/space、/trace），刷新、分享都停在原处。
  */
+import { PageHead, RowActions } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Dropdown, Input, Modal } from "antd";
+import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -14,7 +15,7 @@ import { dt } from "@/lib/format";
 import { useProject } from "@/lib/queries";
 import type { ProcessDetail } from "@/lib/types";
 
-import { Crumb, Icon, PageHead, ProcessStatusTag } from "./ui";
+import { ProcessStatusTag } from "./ui";
 
 export type FlowTab = "overview" | "files" | "records";
 
@@ -53,15 +54,16 @@ export function FlowHeader({
   ];
   return (
     <>
-      <Crumb items={[[project.data?.name ?? "项目", `/projects/${p.project_id}`], [p.code, undefined]]} />
       <PageHead
-        title={
-          <>
-            {p.title} <ProcessStatusTag status={p.status} />
-          </>
-        }
+        back={`/projects/${p.project_id}`}
+        title={p.title}
+        tags={<ProcessStatusTag status={p.status} />}
         sub={
-          <>
+          <span className="row" style={{ flexWrap: "wrap" }}>
+            <Link href={`/projects/${p.project_id}`}>{project.data?.name ?? "项目"}</Link>
+            <span>·</span>
+            <span className="mono">{p.code}</span>
+            <span>·</span>
             <span>
               {template ?? "流程模板"}
               {version ? ` v${version}` : ""}
@@ -78,17 +80,10 @@ export function FlowHeader({
                 </span>
               </>
             )}
-          </>
+          </span>
         }
         extra={
-          p.can_terminate && (
-            <Dropdown
-              trigger={["click"]}
-              menu={{ items: [{ key: "t", danger: true, label: "终止流程" }], onClick: () => setTerminating(true) }}
-            >
-              <Button icon={<Icon name="more" size={14} />} />
-            </Dropdown>
-          )
+          <RowActions items={[p.can_terminate && { key: "terminate", label: "终止流程", danger: true, onClick: () => setTerminating(true) }]} />
         }
       />
       <nav className="tabs" aria-label="流程">

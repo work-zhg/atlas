@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass, field, replace
@@ -380,11 +379,10 @@ class DeviceSessions:
         if not device_ids or not self.gateway.configured:
             return {}
         try:
-            found = await asyncio.gather(*(self.gateway.presence(d) for d in device_ids))
+            return await self.gateway.presence_of(device_ids)
         except GatewayUnavailable as exc:
             logger.warning("查设备在线状态时设备网关不可用：%s", exc)
             return {}
-        return {d: s for d, s in zip(device_ids, found, strict=True) if s is not None}
 
     async def projects(self, owner: UUID, device_uuid: UUID) -> dict[str, Any]:
         """经设备网关请连接器列：每个允许目录下一层的子目录名，标出 git 仓库。"""

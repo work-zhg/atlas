@@ -16,7 +16,7 @@ const config: NextConfig = {
   output: "standalone",
   // 产物追踪根 = 前端 workspace 根（仓库根）
   outputFileTracingRoot: path.join(__dirname, "../.."),
-  transpilePackages: ["@atlas/shell-ui", "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
+  transpilePackages: ["@atlas/ui", "@atlas/shell-ui", "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
   async rewrites() {
     return BASE_PATH ? [] : [{ source: "/coderepo/:path*", destination: `${API_ORIGIN}/:path*` }];
   },

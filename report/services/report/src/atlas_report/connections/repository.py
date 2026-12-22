@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -30,6 +31,15 @@ class ConnectionRepository:
 
     async def list(self) -> list[Connection]:
         return list(await self.session.scalars(select(Connection).order_by(Connection.id)))
+
+    async def names(self, uuids: Iterable[UUID]) -> dict[UUID, str]:
+        ids = list(set(uuids))
+        if not ids:
+            return {}
+        rows = await self.session.execute(
+            select(Connection.conn_uuid, Connection.name).where(Connection.conn_uuid.in_(ids))
+        )
+        return {conn_uuid: name for conn_uuid, name in rows}
 
     async def by_name(self, name: str) -> Connection | None:
         return await self.session.scalar(select(Connection).where(Connection.name == name))

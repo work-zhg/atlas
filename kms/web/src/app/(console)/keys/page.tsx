@@ -4,13 +4,14 @@
  * 密钥列表：指标（密钥数、调用方、近 24 小时解密、被拒 / 失败）、待销毁横幅、搜索、表格、新建抽屉。
  * 只列看得到的密钥（这把 ≥ 只读）；新建要「全部密钥」读写。
  */
+import { DataTable, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Input, Table, Tag } from "antd";
+import { Alert, Button, Tag } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import { CallerChip, ErrorBox, PageHead, Sq, TipButton } from "@/components/common";
+import { CallerChip, Sq, TipButton } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { NewKeyDrawer } from "@/components/NewKeyDrawer";
 import { api } from "@/lib/api";
@@ -53,7 +54,6 @@ export default function KeysPage() {
           </TipButton>
         }
       />
-      <ErrorBox error={list.error} />
       <div className="kms-kpis">
         <div className="kms-kpi">
           <Sq icon="key" />
@@ -121,23 +121,17 @@ export default function KeysPage() {
           }
         />
       ))}
-      <div className="kms-toolbar">
-        <Input
-          allowClear
-          prefix={<Icon name="search" size={14} />}
-          placeholder="搜编码、用途或调用方"
-          style={{ width: 300 }}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-      </div>
-      <Table<KeySummary>
+      <ListToolbar>
+        <SearchInput placeholder="搜编码、用途或调用方" value={q} onChange={setQ} />
+      </ListToolbar>
+      <DataTable<KeySummary>
         rowKey="id"
         loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
         dataSource={shown}
-        pagination={false}
-        onRow={(k) => ({ onClick: () => router.push(`/keys/${k.id}`), className: "kms-row-click" })}
-        locale={{ emptyText: keys.length ? "没有匹配的密钥" : "还没有密钥" }}
+        onOpen={(k) => router.push(`/keys/${k.id}`)}
+        empty={keys.length ? "没有匹配的密钥" : "还没有密钥"}
         columns={[
           {
             title: "密钥",

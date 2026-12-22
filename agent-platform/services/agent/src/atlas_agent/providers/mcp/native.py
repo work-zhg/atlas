@@ -455,11 +455,11 @@ class NativeMcpTools:
         wanted = wanted_tools(tool_names)
         if not wanted:
             return []
-        servers = list(wanted)
         # ★ 先取定义：服务没注册、已停用是配置错误，明确失败（不当成「没权限」跳过）
-        snaps = await asyncio.gather(*(self.catalog.snapshot(s) for s in servers))
+        snaps = {server: self.catalog.snapshot(server) for server in wanted}
         out: list[Any] = []
-        for server, snap in zip(servers, snaps, strict=True):
+        # 逐个：各个 MCP 服务各自组装；这里不发请求，连接在第一次调用时才建
+        for server, snap in snaps.items():
             if not self._admitted(server, wanted[server], ctx, access, notices):
                 continue
             names = self._granted(snap, wanted[server], access, notices)

@@ -19,7 +19,7 @@ import hashlib
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -34,6 +34,9 @@ from .sealed import SealedBlob
 __all__ = ["KmsClient", "SecretCache"]
 
 logger = logging.getLogger(__name__)
+
+#: 一条密文的结果：明文，或没解开的原因
+Outcome = SecretStr | KmsError
 
 
 @dataclass
@@ -63,49 +66,58 @@ class SecretCache:
         self._clock = clock
         self._entries: dict[str, _Entry] = {}
         #: 同一条密文同时只问一次 KMS（缓存到期那一刻常有一批请求一起来）
-        self._inflight: dict[str, asyncio.Future[SecretStr]] = {}
+        self._inflight: dict[str, asyncio.Future[Outcome]] = {}
 
-    async def get_or_load(
-        self, ciphertext: str, loader: Callable[[], Awaitable[SecretStr]]
-    ) -> SecretStr:
-        key = hashlib.sha256(ciphertext.encode()).hexdigest()
+    async def load(
+        self, ciphertexts: Iterable[str], loader: Callable[[list[str]], Awaitable[list[Outcome]]]
+    ) -> dict[str, Outcome]:
+        """密文 → 明文，或这一条为什么没解开。缓存里没有、过期了的合成一次 loader 调用；
+        别人正在解的等它的结果。"""
+        out: dict[str, Outcome] = {}
+        mine: dict[str, tuple[str, asyncio.Future[Outcome]]] = {}
+        others: dict[str, asyncio.Future[Outcome]] = {}
+        for ciphertext in dict.fromkeys(ciphertexts):
+            key = hashlib.sha256(ciphertext.encode()).hexdigest()
+            hit = self._entries.get(key)
+            if hit is not None and self._clock() < hit.fresh_until:
+                out[ciphertext] = hit.value
+            elif (pending := self._inflight.get(key)) is not None:
+                others[ciphertext] = pending
+            else:
+                fut: asyncio.Future[Outcome] = asyncio.get_running_loop().create_future()
+                self._inflight[key] = fut
+                mine[ciphertext] = (key, fut)
+        if mine:
+            try:
+                loaded = await _load(loader, list(mine))
+                for (ciphertext, (key, fut)), outcome in zip(mine.items(), loaded, strict=True):
+                    out[ciphertext] = self._settle(key, outcome)
+                    fut.set_result(out[ciphertext])
+            finally:
+                for key, fut in mine.values():
+                    self._inflight.pop(key, None)
+                    if not fut.done():  # 这次请求中途被取消：等着它的人按「连不上」处理
+                        fut.set_result(KmsError(KmsErrorKind.UNAVAILABLE, "解密的请求中断了"))
+        for ciphertext, pending in others.items():
+            out[ciphertext] = await asyncio.shield(pending)
+        return out
+
+    def _settle(self, key: str, outcome: Outcome) -> Outcome:
+        """KMS 给的结果 → 交给调用方的：成了就放进缓存；连不上就用旧值；被拒就丢掉旧值。"""
+        if not isinstance(outcome, KmsError):
+            self._put(key, _Entry(outcome, self._clock() + self.ttl))
+            return outcome
+        if outcome.kind is not KmsErrorKind.UNAVAILABLE:
+            # 被拒、解不开：收回授权、停用版本到这里生效，旧值不能再用
+            self._entries.pop(key, None)
+            return outcome
         hit = self._entries.get(key)
-        if hit is not None and self._clock() < hit.fresh_until:
-            return hit.value
-        pending = self._inflight.get(key)
-        if pending is not None:
-            return await asyncio.shield(pending)
-        fut: asyncio.Future[SecretStr] = asyncio.get_running_loop().create_future()
-        self._inflight[key] = fut
-        try:
-            value = await self._load(key, hit, loader)
-        except BaseException as exc:
-            fut.set_exception(exc)
-            fut.exception()  # 没有别的等待者时也不报「异常没人取」
-            raise
-        else:
-            fut.set_result(value)
-            return value
-        finally:
-            self._inflight.pop(key, None)
-
-    async def _load(
-        self, key: str, hit: _Entry | None, loader: Callable[[], Awaitable[SecretStr]]
-    ) -> SecretStr:
-        try:
-            value = await loader()
-        except KmsError as exc:
-            if exc.kind is KmsErrorKind.UNAVAILABLE and hit is not None:
-                # KMS 出故障：继续用旧值，1 分钟后再试
-                logger.warning("KMS 不可用，继续用缓存里的旧值：%s", exc.message)
-                hit.fresh_until = self._clock() + self.retry_after
-                return hit.value
-            if exc.kind is not KmsErrorKind.UNAVAILABLE:
-                # 被拒、解不开：收回授权、停用版本到这里生效，旧值不能再用
-                self._entries.pop(key, None)
-            raise
-        self._put(key, _Entry(value, self._clock() + self.ttl))
-        return value
+        if hit is None:
+            return outcome
+        # KMS 出故障：继续用旧值，1 分钟后再试
+        logger.warning("KMS 不可用，继续用缓存里的旧值：%s", outcome.message)
+        hit.fresh_until = self._clock() + self.retry_after
+        return hit.value
 
     def _put(self, key: str, entry: _Entry) -> None:
         self._entries.pop(key, None)
@@ -119,6 +131,22 @@ class SecretCache:
 
     def clear(self) -> None:
         self._entries.clear()
+
+
+async def _load(
+    loader: Callable[[list[str]], Awaitable[list[Outcome]]], ciphertexts: list[str]
+) -> list[Outcome]:
+    try:
+        return await loader(ciphertexts)
+    except KmsError as exc:  # 整批没成：每条都是这个原因
+        return [exc] * len(ciphertexts)
+
+
+def _text(raw: bytes) -> Outcome:
+    try:
+        return SecretStr(raw.decode())
+    except UnicodeDecodeError:
+        return KmsError(KmsErrorKind.INVALID, "解出来的不是文本：二进制数据用 seal / open")
 
 
 class KmsClient:
@@ -156,23 +184,47 @@ class KmsClient:
         raw = plaintext.encode() if isinstance(plaintext, str) else plaintext
         return await self.api.encrypt(code, raw)
 
+    async def encrypt_many(self, code: str, plaintexts: Sequence[str | SecretStr]) -> list[str]:
+        """用同一把密钥加密几条，一次请求，和给的顺序一致。有一条没成就整批抛。"""
+        if not plaintexts:
+            return []
+        raw = [p.get_secret_value() if isinstance(p, SecretStr) else p for p in plaintexts]
+        out: list[str] = []
+        for sealed in await self.api.encrypt_many(code, [t.encode() for t in raw]):
+            if isinstance(sealed, KmsError):
+                raise sealed
+            out.append(sealed)
+        return out
+
     async def decrypt(self, ciphertext: str) -> SecretStr:
         """拿回明文（UTF-8 文本）。5 分钟缓存；KMS 不可用时用旧值。"""
+        outcome = (await self.decrypt_many([ciphertext]))[ciphertext]
+        if isinstance(outcome, KmsError):
+            raise outcome
+        return outcome
 
-        async def load() -> SecretStr:
-            raw = await self.api.decrypt(ciphertext)
-            try:
-                return SecretStr(raw.decode())
-            except UnicodeDecodeError as exc:
-                raise KmsError(
-                    KmsErrorKind.INVALID, "解出来的不是文本：二进制数据用 seal / open"
-                ) from exc
+    async def decrypt_many(self, ciphertexts: Iterable[str]) -> dict[str, SecretStr | KmsError]:
+        """密文 → 明文，一次请求解完；没解开的是 KmsError，不影响别的。缓存规则同 decrypt。
 
-        return await self.cache.get_or_load(ciphertext, load)
+        ★ 有几条要解就用它，不要循环调 decrypt。
+        """
+        return await self.cache.load(ciphertexts, self._open_all)
+
+    async def _open_all(self, ciphertexts: list[str]) -> list[SecretStr | KmsError]:
+        if len(ciphertexts) == 1:
+            return [_text(await self.api.decrypt(ciphertexts[0]))]
+        return [
+            r if isinstance(r, KmsError) else _text(r)
+            for r in await self.api.decrypt_many(ciphertexts)
+        ]
 
     async def rewrap(self, ciphertext: str) -> str:
         """把旧版本的密文换成主版本加密的，明文不经过应用；已是主版本的原样返回。"""
         return await self.api.rewrap(ciphertext)
+
+    async def rewrap_many(self, ciphertexts: Sequence[str]) -> list[str | KmsError]:
+        """逐条的新密文，和给的顺序一致；没换成的是 KmsError。"""
+        return await self.api.rewrap_many(ciphertexts) if ciphertexts else []
 
     async def seal(self, code: str, data: bytes) -> bytes:
         """大数据：要一把一次性数据密钥，本地加密，用完丢掉明文。返回要存的字节。"""

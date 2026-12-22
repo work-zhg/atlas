@@ -7,6 +7,7 @@ from uuid import UUID
 
 from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -47,6 +48,8 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     trace.setup()
     # 定时任务（刷新工具定义）：lifespan 里注册、启动；运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
+    # 就绪探针、停机摘流
+    drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -86,7 +89,8 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         await endpoint.start()
         jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await endpoint.stop()
             await jobs.stop()
@@ -114,9 +118,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     route: Any = _McpRoute()
     for path in _MCP_PATHS:

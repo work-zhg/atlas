@@ -9,7 +9,8 @@
  *
  * 受控组件（value / onChange），可以直接放进 antd 的 Form.Item。
  */
-import { Button, Checkbox, Input, InputNumber, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { DataTable } from "@atlas/ui";
+import { Button, Checkbox, Input, InputNumber, Select, Space, Tag, Tooltip, Typography } from "antd";
 
 import type { GenericKey, ParamSpec, ParamType } from "./types";
 
@@ -135,10 +136,9 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
 
   return (
     <div>
-      <Table<GenericKey>
-        size="small"
+      <DataTable<GenericKey>
+        inset
         rowKey="key"
-        pagination={false}
         dataSource={generic}
         columns={[
           {

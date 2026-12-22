@@ -18,14 +18,14 @@ from __future__ import annotations
 
 import logging
 import secrets as pysecrets
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, type_coerce
+from sqlalchemy import ColumnElement, func, or_, select, true, type_coerce
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,9 +34,9 @@ from . import audit, notify
 from .crypto import CipherError
 from .db.models import GwApiKey
 from .db.types import uuid7
-from .errors import Forbidden, Invalid, NotFound
+from .errors import Forbidden, Invalid, NotFound, Unavailable
 from .kms import ModelSecrets
-from .perms import SubjectsCache
+from .perms import SubjectModels, SubjectsCache
 from .registry import ModelRegistry
 from .shared.kernel import Interface, ModelCaps, key_digest
 
@@ -113,31 +113,61 @@ class KeyService:
             )
         )
 
-    async def search(
+    async def page(
         self,
         *,
         key_type: str | None = None,
         client_type: str | None = None,
         status: str | None = None,
         q: str | None = None,
-    ) -> list[GwApiKey]:
-        stmt = select(GwApiKey).order_by(GwApiKey.created_at.desc())
+        limit: int,
+        offset: int = 0,
+    ) -> tuple[Sequence[GwApiKey], int]:
+        """→ (这一页, 总数)，新建的在前。"""
+        where: list[ColumnElement[bool]] = []
         if key_type:
-            stmt = stmt.where(GwApiKey.key_type == key_type)
+            where.append(GwApiKey.key_type == key_type)
         if client_type:
-            stmt = stmt.where(GwApiKey.client_type == client_type)
+            where.append(GwApiKey.client_type == client_type)
         if status:
-            stmt = stmt.where(GwApiKey.status == status)
-        if q:
-            like = f"%{q.strip()}%"
-            stmt = stmt.where(
+            where.append(GwApiKey.status == status)
+        if needle := (q or "").strip():
+            where.append(
                 or_(
-                    GwApiKey.name.ilike(like),
-                    GwApiKey.label.ilike(like),
-                    GwApiKey.client_code.ilike(like),
+                    GwApiKey.name.icontains(needle, autoescape=True),
+                    GwApiKey.label.icontains(needle, autoescape=True),
+                    GwApiKey.client_code.icontains(needle, autoescape=True),
                 )
             )
-        return list(await self.session.scalars(stmt))
+        rows = await self.session.scalars(
+            select(GwApiKey)
+            .where(*where)
+            .order_by(GwApiKey.created_at.desc(), GwApiKey.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        total = await self.session.scalar(select(func.count(GwApiKey.id)).where(*where))
+        return rows.all(), int(total or 0)
+
+    async def names(self, uuids: Collection[UUID]) -> dict[UUID, str]:
+        """显示名：名字 · 用途。"""
+        rows = await self.session.execute(
+            select(GwApiKey.uuid, GwApiKey.name, GwApiKey.label).where(GwApiKey.uuid.in_(uuids))
+        )
+        return {uuid: f"{name} · {label}" if label else name for uuid, name, label in rows}
+
+    async def counts_by_model(self) -> dict[str, int]:
+        """每个模型被多少把 Key 勾选了。"""
+        model = func.jsonb_array_elements_text(
+            type_coerce(GwApiKey.models, postgresql.JSONB)
+        ).table_valued("value")
+        rows = await self.session.execute(
+            select(model.c.value, func.count(GwApiKey.id))
+            .select_from(GwApiKey)
+            .join(model, true())
+            .group_by(model.c.value)
+        )
+        return {name: count for name, count in rows}
 
     async def containing(self, model: str) -> list[GwApiKey]:
         """勾选了这个模型的 Key（JSON 数组包含）。"""
@@ -162,39 +192,52 @@ class KeyService:
         """能分配给这把 Key 的模型（停用的也算：网关会报「模型已停用」，不是「没分配」）。
         包括从模型市场添加的（可见范围按添加时选的）。"""
         models = await self.registry.catalog()
-        if key_type == "client":
-            return models
-        assert user is not None
-        info = await self.subjects.info(str(user), fresh=fresh)
-        if info is None or not info.active:
-            return {}
-        usable = await self.subjects.usable(str(user), fresh=fresh)
-        return {n: m for n, m in models.items() if m.visibility == "public" or usable.allows(n)}
+        users = [] if key_type == "client" else [str(user)]
+        usable = await self._usable_by(users, fresh=fresh)
+        return {n: m for n, m in models.items() if _allows(m, usable.get(str(user)), key_type)}
 
-    async def refresh(self, key: GwApiKey, *, fresh: bool = False) -> bool:
-        """重算有效模型。→ 变没变。"""
-        allowed = await self.allowed(key.key_type, key.user_uuid, fresh=fresh)
-        effective = [m for m in key.models or [] if m in allowed]
-        if effective == list(key.effective_models or []):
-            return False
-        key.effective_models = effective
-        notify.mark(
-            self.session,
-            tenant=key.tenant_uuid,
-            tenant_changed=False,
-            keys_changed=True,
-            evict_digests=_digests_of(key),
-        )
-        return True
+    async def _usable_by(self, users: Collection[str], *, fresh: bool) -> dict[str, SubjectModels]:
+        """每个用户能用的私有模型；离职、停用、查不到的人不在结果里（什么都不能用）。"""
+        infos = await self.subjects.infos(users, fresh=fresh)
+        active = [u for u in users if (info := infos[u]) is not None and info.active]
+        return await self.subjects.usable_many(active, fresh=fresh)
 
-    async def refresh_many(self, keys: Sequence[GwApiKey], *, fresh: bool = False) -> int:
+    async def refresh(self, keys: Sequence[GwApiKey], *, fresh: bool = False) -> int:
+        """重算这些 Key 的有效模型：目录、持有人的状态和授权各取一次。→ 变了几把。"""
+        if not keys:
+            return 0
+        models = await self.registry.catalog()
+        users = {str(k.user_uuid) for k in keys if k.key_type == "user"}
+        usable = await self._usable_by(users, fresh=fresh)
         changed = 0
         for key in keys:
-            try:
-                changed += await self.refresh(key, fresh=fresh)
-            except Exception:
-                logger.warning("重算 Key %s 的有效模型失败", key.uuid, exc_info=True)
+            mine = usable.get(str(key.user_uuid))
+            effective = [
+                n
+                for n in key.models or []
+                if (m := models.get(n)) is not None and _allows(m, mine, key.key_type)
+            ]
+            if effective == list(key.effective_models or []):
+                continue
+            key.effective_models = effective
+            changed += 1
+            notify.mark(
+                self.session,
+                tenant=key.tenant_uuid,
+                tenant_changed=False,
+                keys_changed=True,
+                evict_digests=_digests_of(key),
+            )
         return changed
+
+    async def refresh_after(self, keys: Sequence[GwApiKey], *, fresh: bool = False) -> int:
+        """模型、授权已经改好了，顺带重算受影响的 Key。用户中心连不上不挡这次修改：
+        定期任务会再算一遍（jobs.KeyRefresh）。"""
+        try:
+            return await self.refresh(keys, fresh=fresh)
+        except Unavailable:
+            logger.warning("重算 %d 把 Key 的有效模型失败，等定期任务", len(keys), exc_info=True)
+            return 0
 
     async def _validate_models(self, key: GwApiKey, models: Sequence[str]) -> list[str]:
         models = list(dict.fromkeys(m.strip() for m in models if m.strip()))
@@ -228,7 +271,7 @@ class KeyService:
         secret = await self._issue(key, keep_original=False)
         self.session.add(key)
         await self.session.flush()
-        await self.refresh(key)
+        await self.refresh([key])
         audit.record(
             self.session,
             actor=str(uid),
@@ -300,7 +343,7 @@ class KeyService:
             if found is None:
                 raise
             return found, False
-        await self.refresh(key)
+        await self.refresh([key])
         audit.record(
             self.session,
             actor=actor,
@@ -329,7 +372,7 @@ class KeyService:
         if key.status == "pending" and key.models:
             secret = await self._issue(key, keep_original=True)
             key.status = "active"
-        await self.refresh(key)
+        await self.refresh([key])
         audit.record(
             self.session, actor=actor, action="key.assign", target=_target(key), models=key.models
         )
@@ -462,6 +505,13 @@ class KeyService:
         key.monthly_budget = limits.monthly_budget
         key.rpm = limits.rpm
         key.expires_at = limits.expires_at
+
+
+def _allows(model: Any, usable: SubjectModels | None, key_type: str) -> bool:
+    """这把 Key 能不能用这个模型。客户端 Key 由管理员分配，不看授权；usable 为空 = 持有人已离职。"""
+    if key_type == "client":
+        return True
+    return usable is not None and (model.visibility == "public" or usable.allows(model.name))
 
 
 def _target(key: GwApiKey) -> str:

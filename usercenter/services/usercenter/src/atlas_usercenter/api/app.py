@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -23,6 +24,9 @@ logger = logging.getLogger("atlas_usercenter")
 
 
 def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
+    # 就绪探针、停机摘流
+    drain = Drain()
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
@@ -32,7 +36,8 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         live = LiveParams(get_settings(), config)
         await live.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
 
@@ -75,9 +80,7 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     for r in (
         auth.router,

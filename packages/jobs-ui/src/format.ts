@@ -11,7 +11,7 @@ export function seconds(s: number): string {
 }
 
 /** 触发规则：每 10 秒 ± 3 秒 */
-export function schedule(job: InstanceJobOut): string {
+export function schedule(job: Pick<InstanceJobOut, "every" | "jitter">): string {
   return job.jitter > 0 ? `每 ${seconds(job.every)} ± ${seconds(job.jitter)}` : `每 ${seconds(job.every)}`;
 }
 

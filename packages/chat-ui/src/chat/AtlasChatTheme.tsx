@@ -7,7 +7,7 @@
 import { ConfigProvider } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
-import { atlasTheme } from "../theme/antd";
+import { atlasTheme } from "@atlas/ui/src/theme/antd";
 
 export function AtlasChatTheme({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (

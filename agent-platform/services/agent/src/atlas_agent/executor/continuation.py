@@ -191,26 +191,24 @@ class Continuation:
         if not waits:
             return False
 
-        queries = ContinuationQueries(session)
-        approvals = ApprovalService(session)
+        tokens: dict[Any, list[str]] = {}
         for wait in waits.values():
-            reason = (wait or {}).get("reason")
-            token = (wait or {}).get("token") or ""
-            if reason == "approval":
-                # ★ 记录丢了算「已结清」，不是「继续等」：等一个不存在的审批 = run 永久
-                #   挂起、会话一直被锁。续跑时按门禁故障告诉模型（SegmentLoader）。
-                if await approvals.status(token) == "pending":
-                    return False
-            elif reason == "subagent":
-                if await queries.has_unfinished_children(run.run_uuid):
-                    return False
-            elif reason == "replay":
-                continue  # 接管时要重放的调用：不等任何东西
-            else:
-                # 不认识的 reason —— 不敢续跑（可能永远等不到），也不敢判死。
-                # 记一条日志让它被发现，而不是静默卡住。
-                logger.warning("run %s 的 waiting_on 里有未知 reason：%r", run.run_uuid, reason)
+            item = wait or {}
+            tokens.setdefault(item.get("reason"), []).append(str(item.get("token") or ""))
+        if unknown := tokens.keys() - {"approval", "subagent", "replay"}:
+            # 不认识的 reason —— 不敢续跑（可能永远等不到），也不敢判死。
+            # 记一条日志让它被发现，而不是静默卡住。
+            logger.warning("run %s 的 waiting_on 里有未知 reason：%r", run.run_uuid, unknown)
+            return False
+        # replay（接管时要重放的调用）不等任何东西
+        if waiting := tokens.get("approval"):
+            # ★ 记录丢了算「已结清」，不是「继续等」：等一个不存在的审批 = run 永久
+            #   挂起、会话一直被锁。续跑时按门禁故障告诉模型（SegmentLoader）。
+            results = await ApprovalService(session).results(waiting)
+            if any(r["status"] == "pending" for r in results.values()):
                 return False
+        if "subagent" in tokens:
+            return not await ContinuationQueries(session).has_unfinished_children(run.run_uuid)
         return True
 
     async def suspended_candidates(self, *, after_id: int, limit: int) -> list[Candidate]:

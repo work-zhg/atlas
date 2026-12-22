@@ -22,7 +22,9 @@ dependencies = [
   "httpx>=0.27",
   # 账号巡检、用户 Key 重算、调用记录保留是它的实例任务（jobs.py）
   "atlas-jobs",
+  "atlas-notices",
   # 多租户：数据按当前租户自动过滤；运营接口（开通、停用、清除租户）
+  "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
   # 系统参数（param 字段）：运营中心改，不读环境变量

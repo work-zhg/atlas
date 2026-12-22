@@ -20,7 +20,7 @@ PATCH  /v1/instances/{i}/{projects|groups}/{p}/members/{实例用户}  改角色
 DELETE /v1/instances/{i}/{projects|groups}/{p}/members/{实例用户}  移除
                                                   ↑ 实例读写，或在项目上能管成员
 
-GET    /v1/instances/{i}/members                      平台成员和他在这个实例的账号    只读
+GET    /v1/instances/{i}/members                      平台成员和他在这个实例的账号（分页） 只读
 GET    /v1/instances/{i}/members/{uid}                账号（现取）、公钥（现取）      只读
 POST   /v1/instances/{i}/members/{uid}/account        创建账号                       读写
 POST   /v1/instances/{i}/members/{uid}/account/link   关联已有账号                    读写
@@ -46,7 +46,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
-from ..access import Actor, InstanceLevel, MemberKind
+from ..access import Actor, InstanceLevel, Member, MemberKind
 from ..access.control import AccessControl
 from ..accounts import LinkState
 from ..errors import CodeRepoError, NotFound
@@ -67,6 +67,7 @@ from .schemas import (
     ConnectIn,
     CreateAccountIn,
     CredentialIn,
+    DirectoryPageOut,
     DirectoryRowOut,
     GroupRefOut,
     HostInfoOut,
@@ -89,6 +90,7 @@ from .schemas import (
     TestIn,
     member_row,
     subject_out,
+    subjects_out,
 )
 
 __all__ = ["router"]
@@ -135,7 +137,7 @@ async def directory(
             or want in (m.email or "").lower()
         ]
     members.sort(key=lambda m: (m.kind is MemberKind.DIGITAL, m.name))
-    return [await subject_out(m, cr.directory) for m in members[:200]]
+    return list((await subjects_out(members[:200], cr.directory)).values())
 
 
 # ───────────────────────────── 实例
@@ -266,6 +268,7 @@ async def projects(
     return ProjectsOut(
         items=[ProjectOut.of(p) for p in result.items],
         page=page,
+        has_more=result.has_more,
         filtered=result.filtered,
         notice=result.notice,
     )
@@ -292,14 +295,14 @@ async def project_members(
     owner_of = {
         a.remote_user_id: a.subject_uid for a in await grants.accounts.of_instance(instance_uuid)
     }
+    people = await cr.directory.many(
+        owner_of[v.remote_user_id] for v in page.members if v.remote_user_id in owner_of
+    )
+    subjects = await subjects_out(people.values(), cr.directory)
     matched, unmatched = [], []
     for v in page.members:
-        uid = owner_of.get(v.remote_user_id)
-        m = await cr.directory.member(uid) if uid else None
-        if m is None:
-            unmatched.append(member_row(v, None))
-        else:
-            matched.append(member_row(v, await subject_out(m, cr.directory)))
+        subject = subjects.get(owner_of.get(v.remote_user_id, ""))
+        (matched if subject else unmatched).append(member_row(v, subject))
     p = page.project
     return MembersOut(
         project=ProjectDetailOut(
@@ -396,7 +399,7 @@ async def remove_member(
 # ───────────────────────────── 成员与账号
 
 
-@router.get("/instances/{instance_uuid}/members", response_model=list[DirectoryRowOut])
+@router.get("/instances/{instance_uuid}/members", response_model=DirectoryPageOut)
 async def members(
     instance_uuid: UUID,
     actor: AdminActorDep,
@@ -404,18 +407,29 @@ async def members(
     session: SessionDep,
     q: str | None = None,
     kind: MemberKind | None = None,
-) -> list[DirectoryRowOut]:
-    """用户中心里的人和数字员工，以及他们在这个实例上的账号（只查库，不调实例）。"""
+    without_account: bool = False,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+) -> DirectoryPageOut:
+    """用户中心里的人和数字员工，以及他们在这个实例上的账号（只查库，不调实例）。分页。
+
+    成员目录按租户缓存着（见 MemberDirectory），筛选、分页在内存里做。
+    """
     require(actor, instance_uuid, InstanceLevel.READ, what="看成员")
     await _instance(cr, session, instance_uuid)
     accounts = {a.subject_uid: a for a in await cr.accounts(session).of_instance(instance_uuid)}
     people = {m.uid: m for m in await cr.directory.members()}
     # 关联过账号、后来离职（用户中心停用）的人也列出来：离职处理从这里点
-    for uid in accounts.keys() - people.keys():
-        m = await cr.directory.member(uid)
-        if m is not None:
-            people[uid] = m
+    people |= await cr.directory.many(accounts.keys() - people.keys())
     rows = list(people.values())
+
+    def missing(m: Member) -> bool:
+        acc = accounts.get(m.uid)
+        return acc is None or acc.link_state is not LinkState.LINKED
+
+    gap = sum(1 for m in rows if missing(m))
+    if without_account:
+        rows = [m for m in rows if missing(m)]
     if kind is not None:
         rows = [m for m in rows if m.kind is kind]
     if q:
@@ -428,16 +442,19 @@ async def members(
             or want in (m.email or "").lower()
         ]
     rows.sort(key=lambda m: (m.kind is MemberKind.DIGITAL, not m.active, m.name))
-    out = []
-    for m in rows:
-        acc = accounts.get(m.uid)
-        out.append(
+    shown = rows[(page - 1) * size : page * size]
+    subjects = await subjects_out(shown, cr.directory)
+    return DirectoryPageOut(
+        items=[
             DirectoryRowOut(
-                subject=await subject_out(m, cr.directory),
-                account=AccountOut.of(acc) if acc else None,
+                subject=subjects[m.uid],
+                account=AccountOut.of(accounts[m.uid]) if m.uid in accounts else None,
             )
-        )
-    return out
+            for m in shown
+        ],
+        total=len(rows),
+        without_account=gap,
+    )
 
 
 @router.get("/instances/{instance_uuid}/members/{uid}", response_model=MemberDetailOut)
@@ -585,10 +602,9 @@ async def candidates(
     require(actor, instance_uuid, InstanceLevel.READ, what="看邮箱匹配")
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
-    return [
-        CandidateOut(remote=RemoteUserOut.of(u), subject=await subject_out(m, cr.directory))
-        for u, m in await accounts.candidates(inst)
-    ]
+    pairs = await accounts.candidates(inst)
+    subjects = await subjects_out((m for _, m in pairs), cr.directory)
+    return [CandidateOut(remote=RemoteUserOut.of(u), subject=subjects[m.uid]) for u, m in pairs]
 
 
 @router.post("/instances/{instance_uuid}/candidates/confirm", response_model=list[AccountOut])
@@ -596,11 +612,10 @@ async def confirm(
     instance_uuid: UUID, body: ConfirmIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> list[AccountOut]:
     inst = await _write_instance(cr, session, actor, instance_uuid, "确认邮箱匹配")
-    accounts = cr.accounts(session)
-    return [
-        AccountOut.of(await accounts.confirm(inst, p.remote_user_id, p.subject_uid, actor.uid))
-        for p in body.pairs
-    ]
+    created = await cr.accounts(session).confirm(
+        inst, [(p.remote_user_id, p.subject_uid) for p in body.pairs], actor.uid
+    )
+    return [AccountOut.of(a) for a in created]
 
 
 @router.post("/instances/{instance_uuid}/candidates/reject", status_code=204)

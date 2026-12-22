@@ -55,6 +55,15 @@ export function useAgents(params: AgentListParams = {}) {
   });
 }
 
+/** 下拉框里按名字搜智能体：只取一页（匹配的前 50 个），更多的靠输入关键字缩小 */
+export function useAgentSearch(q: string) {
+  return useQuery({
+    queryKey: [...qk.agents.list("all"), "search", q],
+    queryFn: async () => (await http.get<Page<Agent>>("/v1/agents", { q, limit: 50 })).data,
+    placeholderData: (prev) => prev,
+  });
+}
+
 export function useAgent(agentId: string | undefined) {
   return useQuery({
     queryKey: qk.agents.detail(agentId ?? ""),

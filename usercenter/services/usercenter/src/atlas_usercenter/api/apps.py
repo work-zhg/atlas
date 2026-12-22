@@ -15,9 +15,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from ..app.service import AppService
-from ..db.models import User
+from ..db.models import App, User
 from ..errors import Forbidden, NotFound
-from ..perm.effective import can_access, effective_roles, role_holders, visible_menu_tree
+from ..perm.effective import can_access, effective_roles, roles_holders, visible_menu_tree
 from ..states import Status
 from .deps import Principal, PrincipalDep, SessionDep, SettingsDep, require
 from .views import app_view, data_type_view, menu_view, op_view, role_view
@@ -50,28 +50,15 @@ class IdsBody(BaseModel):
 # ───────────────────────────── 应用
 
 
-async def _tenant_view(svc: AppService, a: Any, p: Principal) -> dict[str, Any] | None:
-    """本租户视角：是否开通、范围。看不到本租户没开通的应用（返回 None）。"""
-    opened = await svc.tenant_app(a.uuid)
-    enabled = a.is_builtin or (opened is not None and opened.status == Status.ACTIVE)
-    if not enabled:
-        return None
-    return {"enabled": enabled}
-
-
 @router.get("/apps")
 async def list_apps(session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
+    """本租户看得到的应用：内置的，和开通了的。"""
     _can_view_meta(p)
     svc = AppService(session, p.actor)
-    out = []
-    for a in await svc.list():
-        tv = await _tenant_view(svc, a, p)
-        if tv is None:
-            continue
-        extra: dict[str, Any] = {**await svc.counts(a.uuid), **tv}
-        # 应用凭据只给运营中心
-        out.append({**app_view(a, **extra), "app_key": None, "secret_tail": None})
-    return out
+    opened = await svc.enabled_apps()
+    apps = [a for a in await svc.list() if a.is_builtin or a.uuid in opened]
+    counts = await svc.counts(a.uuid for a in apps)
+    return [_tenant_view(a, counts[a.uuid]) for a in apps]
 
 
 @router.get("/apps/{app_id}")
@@ -79,11 +66,14 @@ async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[st
     _can_view_meta(p)
     svc = AppService(session, p.actor)
     app = await svc.get(app_id)
-    tv = await _tenant_view(svc, app, p)
-    if tv is None:
+    if not app.is_builtin and app.uuid not in await svc.enabled_apps():
         raise NotFound("APP_NOT_FOUND", "应用不存在")
-    view = app_view(app, **await svc.counts(app.uuid), **tv)
-    return {**view, "app_key": None, "secret_tail": None}
+    return _tenant_view(app, await svc.counts_of(app.uuid))
+
+
+def _tenant_view(app: App, counts: dict[str, int]) -> dict[str, Any]:
+    # 应用凭据只给运营中心
+    return {**app_view(app, **counts, enabled=True), "app_key": None, "secret_tail": None}
 
 
 # ───────────────────────────── 操作
@@ -93,7 +83,9 @@ async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[st
 async def list_ops(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
     _can_view_meta(p)
     svc = AppService(session, p.actor)
-    return [op_view(o, roles=await svc.op_roles(o.uuid)) for o in await svc.operations(app_id)]
+    ops = await svc.operations(app_id)
+    roles = await svc.op_roles(o.uuid for o in ops)
+    return [op_view(o, roles=roles.get(o.uuid, [])) for o in ops]
 
 
 # ───────────────────────────── 菜单
@@ -132,30 +124,58 @@ async def preview_menus(
 # ───────────────────────────── 角色
 
 
+async def _role_views(
+    svc: AppService, session: SessionDep, app_ids: list[UUID]
+) -> dict[UUID, list[dict[str, Any]]]:
+    """这些应用的角色，带操作数和未停用的持有人数 → {应用: [角色]}。"""
+    roles = await svc.roles(app_ids)
+    ids = [r.uuid for r in roles]
+    ops = await svc.roles_ops(ids)
+    holders = await roles_holders(session, ids)
+    everyone = {uid for users in holders.values() for uid in users}
+    active = (
+        set(
+            await session.scalars(
+                select(User.uuid).where(User.uuid.in_(everyone), User.status == Status.ACTIVE)
+            )
+        )
+        if everyone
+        else set()
+    )
+    out: dict[UUID, list[dict[str, Any]]] = {a: [] for a in app_ids}
+    for r in roles:
+        out[r.app_uuid].append(
+            role_view(
+                r,
+                operation_count=len(ops[r.uuid]),
+                holder_count=len(active & holders[r.uuid].keys()),
+            )
+        )
+    return out
+
+
 @router.get("/apps/{app_id}/roles")
 async def list_roles(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
     _can_view_meta(p)
+    return (await _role_views(AppService(session, p.actor), session, [app_id]))[app_id]
+
+
+@router.get("/roles")
+async def all_roles(session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
+    """本租户看得到的全部角色，按应用分组（角色页、授权弹窗一次取齐，不逐个应用问）。
+
+    不分页：角色是人工配的，一个应用几个到十几个；应用数量也有限。
+    """
+    _can_view_meta(p)
     svc = AppService(session, p.actor)
-    out = []
-    for r in await svc.roles(app_id):
-        holders = await role_holders(session, r.uuid)
-        active = (
-            len(
-                list(
-                    await session.scalars(
-                        select(User.uuid).where(
-                            User.uuid.in_(list(holders)), User.status == Status.ACTIVE
-                        )
-                    )
-                )
-            )
-            if holders
-            else 0
-        )
-        out.append(
-            role_view(r, operation_count=len(await svc.role_ops(r.uuid)), holder_count=active)
-        )
-    return out
+    opened = await svc.enabled_apps()
+    apps = [a for a in await svc.list() if a.is_builtin or a.uuid in opened]
+    views = await _role_views(svc, session, [a.uuid for a in apps])
+    return [
+        {"app": {**app_view(a), "app_key": None, "secret_tail": None}, "roles": views[a.uuid]}
+        for a in apps
+        if views[a.uuid]
+    ]
 
 
 @router.post("/apps/{app_id}/roles", status_code=201)
@@ -219,10 +239,9 @@ async def list_data_types(
 ) -> list[dict[str, Any]]:
     _can_view_meta(p)
     svc = AppService(session, p.actor)
-    return [
-        data_type_view(d, data_count=await svc.data_type_count(d.uuid))
-        for d in await svc.data_types(app_id)
-    ]
+    types = await svc.data_types(app_id)
+    counts = await svc.data_type_counts(d.uuid for d in types)
+    return [data_type_view(d, data_count=counts.get(d.uuid, 0)) for d in types]
 
 
 @router.get("/data-types")

@@ -10,12 +10,14 @@ routes.yaml 是唯一来源：每个对外的后端或前端只登记名字、�
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import yaml
 
@@ -141,6 +143,14 @@ class JwksSettings:
 
 
 @dataclass(frozen=True)
+class RedisTarget:
+    host: str
+    port: int
+    password: str | None
+    db: int
+
+
+@dataclass(frozen=True)
 class BanSettings:
     window: int = 600
     #: 同一 IP 的登录失败（兜底，防换着账号试）
@@ -149,6 +159,28 @@ class BanSettings:
     account_threshold: int = 10
     duration: int = 1800
     allow: tuple[str, ...] = ()
+    #: 几台网关合起来数用的 Redis：redis://[:密码@]IPv4:端口[/库]；空 = 每台各数各的
+    redis: str = ""
+
+    def redis_target(self) -> RedisTarget | None:
+        """写错了抛 ConfigError。"""
+        if not self.redis:
+            return None
+        try:
+            url = urlsplit(self.redis)
+            if url.scheme != "redis" or url.username:
+                raise ValueError
+            return RedisTarget(
+                host=str(ipaddress.IPv4Address(url.hostname or "")),
+                port=url.port or 6379,
+                password=unquote(url.password) if url.password else None,
+                db=int(url.path.strip("/") or 0),
+            )
+        except ValueError:
+            # ★ 不带原文：里面有密码
+            raise ConfigError(
+                "gateway.ban.redis 要写成 redis://[:密码@]IPv4:端口[/库]（网关不解析域名）"
+            ) from None
 
 
 @dataclass(frozen=True)

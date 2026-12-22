@@ -1,22 +1,34 @@
 "use client";
 
 /**
- * 成员（实例只读以上）：用户中心里的人和数字员工，在当前实例上的账号。列表只查库里的对应关系，不调实例；
+ * 成员（实例只读以上）：用户中心里的人和数字员工，在当前实例上的账号。列表只查库里的对应关系，不调实例，服务端分页；
  * 「对不上的账号」「确认邮箱匹配」要现取实例的全部账号，点开时才取。
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Popconfirm, Result, Segmented, Table, Tag } from "antd";
+import {
+  CountFilter,
+  DataTable,
+  ListToolbar,
+  LOCAL_PAGING,
+  PAGE_SIZE,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Button, Result, Tag } from "antd";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { CandidatesModal } from "@/components/CandidatesModal";
-import { ErrorBox, PageHead, Tip, Who } from "@/components/common";
+import { Who } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE } from "@/lib/format";
 import { atLeast, can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
-import type { DirectoryRow, RemoteUser } from "@/lib/types";
+import type { DirectoryPage, DirectoryRow, RemoteUser } from "@/lib/types";
 
 type Filter = "all" | "human" | "digital" | "gap" | "unmatched";
 
@@ -25,17 +37,27 @@ export default function MembersView() {
   const { instance } = useCurrentInstance();
   const iid = instance?.instance_uuid;
   const qc = useQueryClient();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [filter, setFilter] = useState<Filter>("all");
-  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
+  const { page, pagination } = usePaging(`${iid} ${filter} ${q}`);
   const [matching, setMatching] = useState(false);
   const [linking, setLinking] = useState<RemoteUser | null>(null);
 
   const readable = atLeast(instance?.level, "READ");
   const members = useQuery({
-    queryKey: ["members", iid],
-    queryFn: () => api.get<DirectoryRow[]>(`/instances/${iid}/members`),
-    enabled: !!iid && readable,
+    queryKey: ["members", iid, filter, q, page],
+    queryFn: () =>
+      api.get<DirectoryPage>(`/instances/${iid}/members`, {
+        q,
+        kind: filter === "human" || filter === "digital" ? filter : undefined,
+        without_account: filter === "gap" || undefined,
+        page,
+        size: PAGE_SIZE,
+      }),
+    enabled: !!iid && readable && filter !== "unmatched",
+    placeholderData: keepPreviousData,
   });
   const unmatched = useQuery({
     queryKey: ["unmatched", iid],
@@ -66,24 +88,11 @@ export default function MembersView() {
     onError: (e) => message.error((e as Error).message),
   });
 
-  const rows = useMemo(() => {
-    const want = q.trim().toLowerCase();
-    return (members.data ?? []).filter((r) => {
-      const s = r.subject;
-      if (filter === "human" && s.kind !== "human") return false;
-      if (filter === "digital" && s.kind !== "digital") return false;
-      if (filter === "gap" && r.account?.state === "linked") return false;
-      if (!want) return true;
-      return [s.name, s.account, s.email ?? ""].some((x) => x.toLowerCase().includes(want));
-    });
-  }, [members.data, filter, q]);
-
   if (!instance) return null;
   if (!readable) {
     return <Result status="403" title="看成员要这个实例的只读权限" subTitle="请到用户中心申请「代码仓库实例」的数据权限" />;
   }
   const write = guard(instance.level, "WRITE");
-  const gapN = (members.data ?? []).filter((r) => r.account?.state !== "linked").length;
 
   return (
     <>
@@ -96,39 +105,31 @@ export default function MembersView() {
           </Button>
         }
       />
-      <div className="cr-toolbar">
-        <Segmented
+      <ListToolbar>
+        {filter !== "unmatched" && <SearchInput placeholder="搜索姓名、账号、邮箱" value={typed} onChange={setTyped} />}
+        <CountFilter<Filter>
           value={filter}
-          onChange={(v) => setFilter(v as Filter)}
+          onChange={setFilter}
           options={[
             { value: "all", label: "全部" },
             { value: "human", label: "人" },
             { value: "digital", label: "数字员工" },
-            { value: "gap", label: `没有账号 ${members.data ? gapN : ""}` },
+            { value: "gap", label: "没有账号", count: members.data?.without_account },
             { value: "unmatched", label: "对不上的账号" },
           ]}
         />
-        <span className="cr-grow" />
-        {filter !== "unmatched" && (
-          <Input
-            allowClear
-            prefix={<Icon name="search" size={14} />}
-            placeholder="搜索姓名、邮箱"
-            style={{ width: 260 }}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        )}
-      </div>
+      </ListToolbar>
       {filter === "unmatched" ? (
         <>
-          <ErrorBox error={unmatched.error} />
-          <Table<RemoteUser>
+          <DataTable<RemoteUser>
             rowKey="id"
+            error={unmatched.error}
+            onRetry={() => void unmatched.refetch()}
             loading={unmatched.isFetching}
             dataSource={unmatched.data ?? []}
-            pagination={{ pageSize: 50, hideOnSinglePage: true }}
-            locale={{ emptyText: "没有对不上的账号" }}
+            // 要拿实例上的全部账号减去有对应的，后端本来就得一次取全
+            pagination={LOCAL_PAGING}
+            empty="没有对不上的账号"
             columns={[
               { title: `${instance.kind_title} 账号`, render: (_, u) => <b style={{ fontWeight: 550 }}>@{u.username}</b> },
               {
@@ -141,25 +142,29 @@ export default function MembersView() {
                   u.blocked ? <Tag>已停用</Tag> : <Tag color="warning">能用</Tag>,
               },
               {
-                width: 220,
+                title: "",
                 align: "right",
                 render: (_, u) => (
-                  <div className="cr-row" style={{ justifyContent: "flex-end" }}>
-                    <Tip title={write.disabled ? write.title : undefined}>
-                      <Button size="small" type="text" disabled={write.disabled} onClick={() => setLinking(u)}>
-                        关联到成员
-                      </Button>
-                    </Tip>
-                    {!u.blocked && (
-                      <Tip title={write.disabled ? write.title : cannotReason(instance, "block_user")}>
-                        <Popconfirm title={`在 ${instance.kind_title} 上停用 @${u.username}？`} description="停用后不能再登录、拉代码" onConfirm={() => block.mutate(u)}>
-                          <Button size="small" type="text" danger disabled={write.disabled || !can(instance, "block_user")}>
-                            停用
-                          </Button>
-                        </Popconfirm>
-                      </Tip>
-                    )}
-                  </div>
+                  <RowActions
+                    items={[
+                      { key: "link", label: "关联到成员", primary: true, disabled: write.disabled, hint: write.title, onClick: () => setLinking(u) },
+                      !u.blocked && {
+                        key: "block",
+                        label: "停用",
+                        danger: true,
+                        disabled: write.disabled || !can(instance, "block_user"),
+                        hint: write.disabled ? write.title : cannotReason(instance, "block_user"),
+                        onClick: () =>
+                          modal.confirm({
+                            title: `在 ${instance.kind_title} 上停用 @${u.username}？`,
+                            content: "停用后不能再登录、拉代码。",
+                            okText: "停用",
+                            okButtonProps: { danger: true },
+                            onOk: () => block.mutateAsync(u),
+                          }),
+                      },
+                    ]}
+                  />
                 ),
               },
             ]}
@@ -170,15 +175,15 @@ export default function MembersView() {
         </>
       ) : (
         <>
-          <ErrorBox error={members.error} />
-          <Table<DirectoryRow>
+          <DataTable<DirectoryRow>
             rowKey={(r) => r.subject.uid}
-            loading={members.isFetching}
-            dataSource={rows}
-            pagination={{ pageSize: 50, hideOnSinglePage: true }}
-            rowClassName={() => "cr-row-click"}
-            onRow={(r) => ({ onClick: () => router.push(`/i/${instance.instance_uuid}/members/${r.subject.uid}`) })}
-            locale={{ emptyText: "没有找到" }}
+            loading={members.isLoading}
+            error={members.error}
+            onRetry={() => void members.refetch()}
+            dataSource={members.data?.items ?? []}
+            pagination={pagination(members.data?.total)}
+            onOpen={(r) => router.push(`/i/${instance.instance_uuid}/members/${r.subject.uid}`)}
+            empty={q || filter !== "all" ? "没有匹配的成员" : "还没有成员：先在用户中心里建人"}
             columns={[
               { title: "成员", render: (_, r) => <Who s={r.subject} /> },
               {
@@ -193,7 +198,6 @@ export default function MembersView() {
                     <Tag>未关联</Tag>
                   ),
               },
-              { width: 36, render: () => <Icon name="right" style={{ color: "var(--fg-4)" }} /> },
             ]}
           />
         </>

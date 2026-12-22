@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +27,7 @@ from ..common import iso
 from ..db.models import Tenant
 from ..db.tenancy import platform_scope, set_catalog
 from ..states import Status
-from ..tenant.service import TenantService, find_by_code, tenant_usable
+from ..tenant.service import TenantService, TenantState, find_by_code, tenant_usable
 from .apps import IdsBody, RoleCreate, RoleUpdate
 from .deps import OpsDep, SessionDep, SettingsDep
 from .views import app_view, data_type_view, menu_view, op_view, role_view
@@ -165,7 +165,29 @@ def tenant_view(t: Tenant, **extra: Any) -> dict[str, Any]:
 
 @router.get("/tenants")
 async def list_tenants(session: SessionDep, actor: OpsDep) -> list[dict[str, Any]]:
+    """全部租户：只给运营中心的后台整批处理（逐个补建、找系统租户）。页面用 /tenants/search。"""
     return [tenant_view(t, users=n) for t, n in await TenantService(session, actor).list()]
+
+
+@router.get("/tenants/search")
+async def search_tenants(
+    session: SessionDep,
+    actor: OpsDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+    state: TenantState = TenantState.ALL,
+    ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """一页租户；ids 给了就只在这几个里找（按 id 取名字）。counts 是各筛选的个数。"""
+    rows, total, counts = await TenantService(session, actor).search(
+        q=q, state=state, ids=ids, limit=limit, offset=offset
+    )
+    return {
+        "data": [tenant_view(t, users=n) for t, n in rows],
+        "total": total,
+        "counts": counts,
+    }
 
 
 @router.get("/tenants/expired")
@@ -224,7 +246,7 @@ async def tenant_code_taken(code: str, session: SessionDep, _actor: OpsDep) -> d
 async def get_tenant(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> dict[str, Any]:
     svc = TenantService(session, actor)
     t = await svc.get(tenant_id)
-    return tenant_view(t, users=(await svc.users(t.uuid)).get(t.uuid, 0))
+    return tenant_view(t, users=(await svc.users([t.uuid])).get(t.uuid, 0))
 
 
 @router.patch("/tenants/{tenant_id}")
@@ -298,10 +320,9 @@ async def switch_app(
 async def list_apps(session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     svc = AppService(session, actor)
     using = await svc.tenants_using()
-    return [
-        app_view(a, **await svc.counts(a.uuid), tenants=using.get(a.uuid, 0))
-        for a in await svc.list()
-    ]
+    apps = await svc.list()
+    counts = await svc.counts(a.uuid for a in apps)
+    return [app_view(a, **counts[a.uuid], tenants=using.get(a.uuid, 0)) for a in apps]
 
 
 @router.post("/apps", status_code=201)
@@ -317,7 +338,9 @@ async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> dic
 async def get_app(app_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
     svc = AppService(session, actor)
     using = await svc.tenants_using()
-    return app_view(await svc.get(app_id), **await svc.counts(app_id), tenants=using.get(app_id, 0))
+    return app_view(
+        await svc.get(app_id), **await svc.counts_of(app_id), tenants=using.get(app_id, 0)
+    )
 
 
 @router.patch("/apps/{app_id}")
@@ -386,7 +409,7 @@ async def sync_catalog(
     """
     svc = AppService(session, actor)
     app = await svc.sync_catalog({"code": code, **body.model_dump()})
-    return app_view(app, **await svc.counts(app.uuid))
+    return app_view(app, **await svc.counts_of(app.uuid))
 
 
 # ───────────────────────────── 应用目录：操作码
@@ -396,7 +419,9 @@ async def sync_catalog(
 async def list_ops(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """roles：绑了这个操作码的应用内置角色（租户自定义的角色看不到）。"""
     svc = AppService(session, actor)
-    return [op_view(o, roles=await svc.op_roles(o.uuid)) for o in await svc.operations(app_id)]
+    ops = await svc.operations(app_id)
+    roles = await svc.op_roles(o.uuid for o in ops)
+    return [op_view(o, roles=roles.get(o.uuid, [])) for o in ops]
 
 
 @router.post("/apps/{app_id}/operations", status_code=201)
@@ -475,12 +500,10 @@ async def delete_menu(
 async def list_data_types(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """data_count：所有租户用这个编码登记的数据条数（只有数字）。"""
     svc = AppService(session, actor)
-    out = []
-    for d in await svc.data_types(app_id):
-        with platform_scope(session):
-            n = await svc.data_type_count(d.uuid)
-        out.append(data_type_view(d, data_count=n))
-    return out
+    types = await svc.data_types(app_id)
+    with platform_scope(session):
+        counts = await svc.data_type_counts(d.uuid for d in types)
+    return [data_type_view(d, data_count=counts.get(d.uuid, 0)) for d in types]
 
 
 @router.post("/apps/{app_id}/data-types", status_code=201)
@@ -515,10 +538,9 @@ async def delete_data_type(dt_id: UUID, session: CatalogDep, actor: OpsDep) -> d
 async def list_roles(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """应用内置角色（所有租户共用）。租户自定义的角色不在这里。"""
     svc = AppService(session, actor)
-    return [
-        role_view(r, operation_count=len(await svc.role_ops(r.uuid)))
-        for r in await svc.roles(app_id)
-    ]
+    roles = await svc.roles([app_id])
+    ops = await svc.roles_ops(r.uuid for r in roles)
+    return [role_view(r, operation_count=len(ops[r.uuid])) for r in roles]
 
 
 @router.post("/apps/{app_id}/roles", status_code=201)

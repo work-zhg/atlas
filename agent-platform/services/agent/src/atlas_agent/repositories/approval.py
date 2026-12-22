@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -43,6 +44,13 @@ def _fit_tool_name(name: str) -> str:
 class ApprovalRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def get_many(self, approval_ids: Iterable[UUID]) -> dict[UUID, Approval]:
+        ids = set(approval_ids)
+        if not ids:
+            return {}
+        rows = await self._session.scalars(select(Approval).where(Approval.approval_uuid.in_(ids)))
+        return {row.approval_uuid: row for row in rows}
 
     async def create(
         self,

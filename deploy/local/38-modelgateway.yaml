@@ -79,7 +79,7 @@ spec:
             - name: ATLAS_MODELGW_UPSTREAM_ALLOW_CIDRS
               valueFrom: {configMapKeyRef: {name: atlas-modelgw-config, key: upstream_allow_cidrs, optional: true}}
           readinessProbe:
-            httpGet: {path: /health, port: 8090}
+            httpGet: {path: /readyz, port: 8090}
             periodSeconds: 3
           resources:
             requests: {cpu: 100m, memory: 160Mi}
@@ -96,9 +96,9 @@ spec:
 ---
 # 模型网关：调用路径上唯一的一跳。不建表、不迁移（库由管理平台迁移），只读配置、写调用记录。
 # ★ 无状态，可以多副本：共用状态在 Redis；同一个会话按线路粘在同一家（不靠实例粘连）。
-# ★ 发版不打断正在流的回答：先起新的（maxUnavailable 0）；旧的先从 Service 摘掉（preStop 等几秒，
-#   让 kube-proxy、nginx 不再把新请求发过来），收到 SIGTERM 后不接新连接、等手上的回答结束，
-#   最多系统参数 gateway.drain_timeout_s（默认 120s），宽限期要比它长。
+# ★ 发版不打断正在流的回答：先起新的（maxUnavailable 0）；旧的收到 SIGTERM 先不再就绪、照常服务几秒
+#   （等各处不再把新请求发过来），再不接新连接、等手上的回答结束，最多系统参数 gateway.drain_timeout_s
+#   （默认 120s），宽限期要比它长。
 # ★ 网关只读库（库由管理平台迁移）；也跑一遍 params seed：起来时就要读到 KMS 的地址（只写还没设过的；
 #   管理平台还没迁移完时它失败重试，正好排在迁移之后）
 apiVersion: apps/v1
@@ -146,9 +146,6 @@ spec:
             #   时才建 ConfigMap atlas-modelgw-config，只放行那几个地址
             - name: ATLAS_MODELGW_UPSTREAM_ALLOW_CIDRS
               valueFrom: {configMapKeyRef: {name: atlas-modelgw-config, key: upstream_allow_cidrs, optional: true}}
-          lifecycle:
-            preStop:
-              exec: {command: ["sleep", "5"]}
           readinessProbe:
             httpGet: {path: /readyz, port: 8091}
             periodSeconds: 3

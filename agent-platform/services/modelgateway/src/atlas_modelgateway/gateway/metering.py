@@ -208,6 +208,7 @@ class RecordQueue:
         for record in batch:
             by_tenant.setdefault(record.tenant_uuid, []).append(record.row())
         async with self._sm() as session:
+            # 逐个：租户由上下文带进去，一个租户一条多行插入
             for tenant, rows in by_tenant.items():
                 with TenantScope.enter(tenant):
                     await session.execute(insert(GwModelCall), rows)
@@ -216,6 +217,7 @@ class RecordQueue:
     async def _write_isolated(self, batch: list[CallRecord]) -> tuple[int, list[CallRecord]]:
         """批量失败后逐条写入：正常记录照常入库，坏行记错误并丢弃，遇到网络断连则把剩余放回队列。"""
         written = 0
+        # 逐个：整批写失败以后才走到这里，就是要一条条试出坏的那条
         for idx, record in enumerate(batch):
             try:
                 await self._write([record])

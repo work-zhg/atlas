@@ -1,6 +1,7 @@
 """看板接口。任何成员都能建（草稿）；主人、报表管理员能改删；已发布的企业里人人能打开。
 
-GET    /v1/dashboards                                    我能打开的：已发布的 + 我的草稿
+GET    /v1/dashboards                                    我能打开的，分页：已发布的 + 我的草稿
+GET    /v1/dashboards/summary                            各分类、各分组有几个
 POST   /v1/dashboards                                    新建（草稿）（201）
 GET    /v1/dashboards/{d}                                整份：排版、样式、图表、筛选器，
 以及用到的数据集定义
@@ -21,7 +22,7 @@ GET    /v1/time-presets                                  时间筛选的常用�
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -29,7 +30,15 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from ..access import Caller
-from ..dashboards import DAY_PRESETS, MONTH_PRESETS, ChartDoc, DashboardDoc, export_workbook
+from ..dashboards import (
+    DAY_PRESETS,
+    MONTH_PRESETS,
+    ChartDoc,
+    DashboardDoc,
+    DashboardFilter,
+    DashboardView,
+    export_workbook,
+)
 from .deps import CallerDep, ReportDep, SessionDep
 from .views import chart_view, dashboard_view, definition_view
 
@@ -82,10 +91,46 @@ async def time_presets(_: CallerDep) -> dict[str, Any]:
 
 
 @router.get("/dashboards")
-async def list_dashboards(c: CallerDep, rp: ReportDep, session: SessionDep) -> list[dict[str, Any]]:
-    rows = await rp.dashboards(session).list(c)
-    owners = await rp.access.names(c, [d.owner_uid for d, _ in rows])
-    return [dashboard_view(d, c, starred=s, owner_name=owners.get(d.owner_uid)) for d, s in rows]
+async def list_dashboards(
+    c: CallerDep,
+    rp: ReportDep,
+    session: SessionDep,
+    view: DashboardView = DashboardView.ALL,
+    group: str | None = None,
+    q: str = "",
+    editable: bool = False,
+    sort: Literal["group", "updated"] = "group",
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
+    rows, total = await rp.dashboards(session).page(
+        c,
+        DashboardFilter(view=view, group=group, q=q, editable=editable),
+        newest=sort == "updated",
+        offset=(page - 1) * size,
+        limit=size,
+    )
+    owners = await rp.access.names(c, [r.dashboard.owner_uid for r in rows])
+    return {
+        "items": [
+            dashboard_view(
+                r.dashboard,
+                c,
+                charts=r.charts,
+                starred=r.starred,
+                owner_name=owners.get(r.dashboard.owner_uid),
+            )
+            for r in rows
+        ],
+        "total": total,
+    }
+
+
+# ★ 写在 /dashboards/{dashboard_uuid} 前面，否则 summary 会被当成看板编号
+@router.get("/dashboards/summary")
+async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str, Any]:
+    s = await rp.dashboards(session).summary(c)
+    return {"counts": s.counts, "groups": [{"name": g, "dashboards": n} for g, n in s.groups]}
 
 
 @router.post("/dashboards", status_code=201)

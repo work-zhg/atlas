@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ..db.models import Agent, AgentVersion, Thread
-from ..errors import AppError, CapabilityUnavailable, DependencyUnavailable, NotFound
+from ..errors import CapabilityUnavailable, DependencyUnavailable, NotFound
 from ..providers.mcp import GatewayCatalog, make_mcp_catalog, review_status
 from ..providers.mcp.catalog import McpToolDef, ServerSnapshot
 from ..providers.mcp.config import McpServerConfig
@@ -43,17 +43,10 @@ if TYPE_CHECKING:
 
     from ..config import Settings
 
-__all__ = ["CatalogService", "RefreshTooSoon"]
+__all__ = ["CatalogService"]
 
 #: 定义变化后多久内列表显示 changed
 _CHANGED_WINDOW_S = 7 * 24 * 3600
-_REFRESH_LOCK = "atlas:mcp:manual-refresh:{}"
-_REFRESH_EVERY_S = 10
-
-
-class RefreshTooSoon(AppError):
-    status_code = 429
-    kind = "refresh_too_soon"
 
 
 def _today() -> date:
@@ -116,7 +109,7 @@ class CatalogService:
         refs = Counter(server for server, _ in await self._mcp_refs())
         out = []
         for config in configs:
-            snap = await catalog.cached(config.name) if config.enabled else None
+            snap = catalog.cached(config.name) if config.enabled else None
             out.append(self._summary(config, snap, reviews, refs.get(config.name, 0)))
         return McpServerListOut(registry="gateway", data=out)
 
@@ -126,7 +119,7 @@ class CatalogService:
         if config is None:
             raise NotFound(f"MCP server {name} 不存在", server=name)
         reviews = self._reviews(catalog)
-        snap = await catalog.cached(name) if config.enabled else None
+        snap = catalog.cached(name) if config.enabled else None
         refs = [r for r in await self._mcp_refs() if r[0] == name]
         detail = McpServerDetailOut(
             **self._summary(config, snap, reviews, len(refs)).model_dump(),
@@ -140,20 +133,6 @@ class CatalogService:
                 {n for n in previous if n not in current} | set(snap.removed)
             )
         return detail
-
-    async def refresh_mcp_server(self, name: str) -> McpServerDetailOut:
-        configs, catalog = await self._mcp_configs()
-        if not any(c.name == name and c.enabled for c in configs):
-            raise NotFound(f"MCP server {name} 不存在或已停用", server=name)
-        if self._redis is not None and not await self._redis.set(
-            _REFRESH_LOCK.format(name), "1", nx=True, ex=_REFRESH_EVERY_S
-        ):
-            raise RefreshTooSoon(f"{_REFRESH_EVERY_S} 秒内只能刷新一次", server=name)
-        try:
-            await catalog.refresh(name)
-        except CapabilityUnavailable as exc:
-            raise DependencyUnavailable(str(exc), server=name) from exc
-        return await self.mcp_server(name)
 
     # ================================================================ 内部
 

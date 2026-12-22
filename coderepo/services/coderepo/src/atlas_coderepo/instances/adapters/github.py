@@ -27,11 +27,13 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ...errors import Conflict, Invalid, NotFound
 from ..host import (
+    PROJECTS_PAGE,
     HostGroup,
     HostInfo,
     HostKey,
     HostMember,
     HostProject,
+    HostProjects,
     HostShare,
     HostUser,
     InviteState,
@@ -292,23 +294,26 @@ class GitHubHost(HttpHost):
         page: int = 1,
         q: str | None = None,
         manageable_by: str | None = None,
-    ) -> list[HostProject]:
+    ) -> HostProjects:
         if manageable_by:
             raise self._unsupported(Capability.FILTER_BY_USER)
         if kind is ProjectKind.GROUP:
-            return []
+            return HostProjects([], has_more=False)
         if q:
             rows = await self.page(
-                "/search/repositories", {"q": f"{q} in:name org:{self.org}"}, page=page, per_page=50
+                "/search/repositories",
+                {"q": f"{q} in:name org:{self.org}"},
+                page=page,
+                per_page=PROJECTS_PAGE,
             )
         else:
             rows = await self.page(
                 f"/orgs/{self.org}/repos",
                 {"sort": "full_name", "type": "all"},
                 page=page,
-                per_page=50,
+                per_page=PROJECTS_PAGE,
             )
-        return [self._project(p) for p in rows]
+        return HostProjects([self._project(p) for p in rows], len(rows) >= PROJECTS_PAGE)
 
     @staticmethod
     def _project(p: dict[str, Any]) -> HostProject:

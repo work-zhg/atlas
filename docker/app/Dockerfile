@@ -58,10 +58,14 @@ COPY agent-platform/libs/engine/ engine/
 COPY agent-platform/libs/devicelink/ devicelink/
 COPY infra-platform/libs/redislock/ redislock/
 COPY infra-platform/libs/redis/ redis/
+# 服务进程的起停：带锁迁移、启动前查库版本、停机摘流
+COPY infra-platform/libs/lifecycle/ lifecycle/
 COPY infra-platform/libs/appconfig/ appconfig/
 COPY infra-platform/libs/jobs/ jobs/
 # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
 COPY infra-platform/libs/tenancy/ tenancy/
+# 跨副本通知：事务提交后再发、处理时进入企业（底层在 redis/）
+COPY infra-platform/libs/notices/ notices/
 COPY infra-platform/libs/opsapi/ opsapi/
 # KMS 客户端库：应用存机密前加密、用之前解密（模型平台在用）
 COPY infra-platform/libs/kmsclient/ kmsclient/
@@ -96,7 +100,7 @@ COPY report/services/report/ report/
 #   requirements.txt 时在这里构建失败，而不是到 Pod 里才 ImportError。
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps \
-                ./jsonrpc ./host ./acp ./engine ./redislock ./redis ./appconfig ./jobs ./tenancy ./opsapi \
+                ./jsonrpc ./host ./acp ./engine ./redislock ./redis ./lifecycle ./appconfig ./jobs ./tenancy ./notices ./opsapi \
                 ./kmsclient ./netguard \
                 ./skill ./knowledge ./memory ./mcpgateway \
                 ./modelgateway ./devicelink ./devicegw \
@@ -105,7 +109,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && pip check
 
 
-# alembic.ini 与 migrations/ 在包外（server/ 目录下），迁移要从这里跑。
+# server 的 migrations/ 在包外（server/ 目录下）：迁移、启动前查库版本都从工作目录找它（db/schema.py）。
 WORKDIR /app/server
 
 EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110 8120 8130

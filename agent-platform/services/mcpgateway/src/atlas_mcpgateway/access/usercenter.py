@@ -1,6 +1,7 @@
 """UserCenterGateway：网关里唯一调用户中心的地方（防腐层，c4-model/mcpgateway/code-access.html）。
 
-    数据权限    /open/v1/data-permissions*、/open/v1/data-objects
+    数据权限    /open/v1/data-permissions*、/open/v1/data-objects。读写都用批量接口，不逐个调：
+                一页 Key、一个服务的全部工具各一次请求
                 McpServer 一个服务一条（数据标识 = 服务名）：READ 授给 Key = 全部工具，
                 OWNER 授给人 = 所有者；McpTool 一个工具一条（服务名/工具名）：READ = 只能用这个工具
     数字员工    /open/v1/digital-employees*：每把 Key 在用户中心的权限主体
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
@@ -41,6 +42,7 @@ __all__ = [
     "DATA_SERVER",
     "DATA_TOOL",
     "AclEntry",
+    "NewObject",
     "Snapshot",
     "UserCenter",
     "UserCenterGateway",
@@ -48,7 +50,14 @@ __all__ = [
     "tool_data_id",
 ]
 
-LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
+#: 用户中心批量接口一次最多这么多个；更多的分批
+BATCH_MAX = 500
+
+
+def _batches[T](items: Collection[T]) -> Iterator[list[T]]:
+    rows = list(items)
+    for i in range(0, len(rows), BATCH_MAX):
+        yield rows[i : i + BATCH_MAX]
 
 
 def tool_data_id(service: str, tool: str) -> str:
@@ -77,6 +86,16 @@ class AclEntry:
 
 
 @dataclass(frozen=True)
+class NewObject:
+    """要在用户中心登记的数据对象，连同它的第一批授权。"""
+
+    data_id: str
+    name: str
+    owners: tuple[str, ...]
+    readers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Snapshot:
     """授权快照：这个人在这个租户里的操作码，以及用户中心给的所属租户。"""
 
@@ -86,12 +105,14 @@ class Snapshot:
 
 class UserCenter(Protocol):
     # ── 判权
-    async def key_access(self, subject: str) -> KeyAccess:
-        """只认授给单条数据的（scope=data）：编码级授权是给管理员的，不该落到 Key 上。"""
+    async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
+        """每个主体能用什么。用户中心里没有的主体不在结果里（没有任何权限）。
+
+        只认授给单条数据的：编码级授权是给管理员的，不该落到 Key 上。"""
         ...
 
     async def owned(self, user: str) -> tuple[frozenset[str], bool]:
-        """这个人是所有者的服务；第二项 = 有「全部 MCP 服务 · 所有者」。"""
+        """这个人是所有者的服务（单独授给他的）；第二项 = 有「全部 MCP 服务 · 所有者」。"""
         ...
 
     async def authz(self, uid: str, tenant: UUID) -> Snapshot:
@@ -99,33 +120,35 @@ class UserCenter(Protocol):
         ...
 
     # ── 数据对象与授权
-    async def register(
-        self,
-        data_code: str,
-        data_id: str,
-        name: str,
-        *,
-        owners: list[str],
-        readers: list[str] | None = None,
-    ) -> None:
-        """登记数据对象并写第一批授权（不需要操作人）。已经有授权则 Conflict。"""
+    async def register(self, data_code: str, objects: Sequence[NewObject]) -> None:
+        """登记数据对象并写第一批授权（不需要操作人）。有一条已经有授权就都不写，Conflict。"""
         ...
 
     async def rename(self, data_code: str, data_id: str, name: str) -> None: ...
 
-    async def drop(self, data_code: str, data_id: str) -> None:
-        """删掉数据对象和它的全部授权（没有就算了）。"""
+    async def drop(self, data_code: str, data_ids: Collection[str]) -> None:
+        """删掉这些数据对象和它们的全部授权（没有的跳过）。"""
         ...
 
-    async def acl(self, data_code: str, data_id: str) -> list[AclEntry]: ...
+    async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[AclEntry]]:
+        """每条数据的授权；没登记的是空列表。"""
+        ...
 
     async def grant(
-        self, data_code: str, data_id: str, operator: str, *, level: str, users: list[str]
+        self,
+        data_code: str,
+        data_ids: Collection[str],
+        operator: str,
+        *,
+        level: str,
+        users: Sequence[str],
     ) -> None:
-        """给用户（含 Key 主体）授权。操作人要是这条数据的 Owner（用户中心校验）。"""
+        """在这些数据上给用户（含 Key 主体）授权。操作人要是每条数据的 Owner（用户中心校验）。"""
         ...
 
-    async def revoke(self, acl_id: str, operator: str) -> None: ...
+    async def revoke(self, acl_ids: Collection[str], operator: str) -> None:
+        """收回这些授权（可以落在不同的数据上）；已经不在的跳过。"""
+        ...
 
     # ── 用户与主体
     async def user(self, uid: str) -> dict[str, Any] | None: ...
@@ -141,6 +164,21 @@ class UserCenter(Protocol):
         ...
 
     async def set_subject_active(self, uid: str, active: bool) -> None: ...
+
+
+def _user_grants(level: str, users: Sequence[str]) -> list[dict[str, str]]:
+    return [{"permission": level, "subject_type": "USER", "subject_id": u} for u in users]
+
+
+def _acl_entry(row: dict[str, Any]) -> AclEntry:
+    subject = row["subject"]
+    return AclEntry(
+        id=str(row["id"]),
+        level=str(row["permission"]),
+        subject_type=str(subject["type"]),
+        subject_id=str(subject["id"]),
+        subject_name=str(subject.get("name") or ""),
+    )
 
 
 def _unavailable() -> Unavailable:
@@ -221,41 +259,36 @@ class UserCenterGateway:
     # ------------------------------------------------------------------ 判权
 
     async def _accessible(
-        self, data_code: str, user: str, min_level: str, *, scope: str
-    ) -> tuple[frozenset[str], bool]:
-        names: set[str] = set()
-        page = 1
-        while True:
+        self, data_codes: Sequence[str], users: Collection[str], min_level: str
+    ) -> dict[str, dict[str, Any]]:
+        """→ {用户: {编码: {items: {数据标识: 级别}, type_permission}}}；没有的用户不在结果里。"""
+        out: dict[str, dict[str, Any]] = {}
+        for ids in _batches(users):
             try:
                 r = await self._call(
-                    "GET",
-                    "/open/v1/data-permissions/accessible",
-                    params={
-                        "data_code": data_code,
-                        "user_id": user,
-                        "min": min_level,
-                        "scope": scope,
-                        "page": page,
-                        "size": 500,
-                    },
+                    "POST",
+                    "/open/v1/data-permissions/accessible/batch",
+                    json={"data_codes": list(data_codes), "user_ids": ids, "min": min_level},
                 )
             except NotFound:
-                # 用户中心里没有这个主体（或编码还没登记）：没有任何权限
-                return frozenset(), False
-            items = r.get("items") or []
-            names.update(str(i["data_id"]) for i in items)
-            if len(names) >= int(r.get("total") or 0) or not items:
-                level = str(r.get("type_permission") or "NONE")
-                return frozenset(names), LEVEL_RANK.get(level, 0) >= LEVEL_RANK[min_level]
-            page += 1
+                return {}  # 编码还没登记：没有任何权限
+            out |= r["users"]
+        return out
 
-    async def key_access(self, subject: str) -> KeyAccess:
-        servers, _ = await self._accessible(DATA_SERVER, subject, "READ", scope="data")
-        tools, _ = await self._accessible(DATA_TOOL, subject, "READ", scope="data")
-        return key_access_from(servers, tools)
+    async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
+        found = await self._accessible((DATA_SERVER, DATA_TOOL), subjects, "READ")
+        return {
+            uid: key_access_from(codes[DATA_SERVER]["items"], codes[DATA_TOOL]["items"])
+            for uid, codes in found.items()
+        }
 
     async def owned(self, user: str) -> tuple[frozenset[str], bool]:
-        return await self._accessible(DATA_SERVER, user, "OWNER", scope="all")
+        mine = (await self._accessible((DATA_SERVER,), [user], "OWNER")).get(user)
+        if mine is None:
+            return frozenset(), False
+        return frozenset(mine[DATA_SERVER]["items"]), mine[DATA_SERVER][
+            "type_permission"
+        ] == "OWNER"
 
     async def authz(self, uid: str, tenant: UUID) -> Snapshot:
         hit = self._snapshots.get((uid, tenant))
@@ -280,34 +313,38 @@ class UserCenterGateway:
 
     # ------------------------------------------------------------------ 数据对象与授权
 
-    async def register(
-        self,
-        data_code: str,
-        data_id: str,
-        name: str,
-        *,
-        owners: list[str],
-        readers: list[str] | None = None,
+    async def _write(
+        self, data_code: str, objects: Sequence[dict[str, Any]], operator: str | None
     ) -> None:
-        grants = [{"permission": "OWNER", "subject_type": "USER", "subject_id": u} for u in owners]
-        grants += [
-            {"permission": "READ", "subject_type": "USER", "subject_id": u} for u in readers or []
-        ]
-        try:
+        for batch in _batches(objects):
             await self._call(
                 "POST",
-                "/open/v1/data-permissions/batch",
-                json={
-                    "data_code": data_code,
-                    "data_id": data_id,
-                    "data_name": (name or data_id)[:100],
-                    "grants": grants,
-                },
+                "/open/v1/data-permissions/objects/batch",
+                json={"data_code": data_code, "objects": batch, "operator_id": operator},
+            )
+
+    async def register(self, data_code: str, objects: Sequence[NewObject]) -> None:
+        try:
+            await self._write(
+                data_code,
+                [
+                    {
+                        "data_id": o.data_id,
+                        "data_name": (o.name or o.data_id)[:100],
+                        "grants": [
+                            *_user_grants("OWNER", o.owners),
+                            *_user_grants("READ", o.readers),
+                        ],
+                    }
+                    for o in objects
+                ],
+                None,
             )
         except Forbidden as exc:
-            # OWNER_REQUIRED：这条数据已经有授权
+            # OWNER_REQUIRED：有数据已经有授权
             raise Conflict(
-                f"用户中心里已经登记过 {data_code} {data_id}", code="UC_REGISTERED"
+                f"用户中心里已经登记过 {data_code} {'、'.join(o.data_id for o in objects)}",
+                code="UC_REGISTERED",
             ) from exc
 
     async def rename(self, data_code: str, data_id: str, name: str) -> None:
@@ -320,58 +357,48 @@ class UserCenterGateway:
         except NotFound:
             return
 
-    async def drop(self, data_code: str, data_id: str) -> None:
-        try:
+    async def drop(self, data_code: str, data_ids: Collection[str]) -> None:
+        for ids in _batches(data_ids):
             await self._call(
-                "DELETE",
-                "/open/v1/data-permissions",
-                params={"data_code": data_code, "data_id": data_id},
+                "POST",
+                "/open/v1/data-permissions/objects/delete",
+                json={"data_code": data_code, "data_ids": ids},
             )
-        except NotFound:
-            return
 
-    async def acl(self, data_code: str, data_id: str) -> list[AclEntry]:
-        try:
-            rows = await self._call(
-                "GET",
-                "/open/v1/data-permissions/acl",
-                params={"data_code": data_code, "data_id": data_id},
+    async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[AclEntry]]:
+        out: dict[str, list[AclEntry]] = {}
+        for ids in _batches(data_ids):
+            r = await self._call(
+                "POST",
+                "/open/v1/data-permissions/acl/batch",
+                json={"data_code": data_code, "data_ids": ids},
             )
-        except NotFound:
-            return []
-        return [
-            AclEntry(
-                id=str(r["id"]),
-                level=str(r["permission"]),
-                subject_type=str(r["subject"]["type"]),
-                subject_id=str(r["subject"]["id"]),
-                subject_name=str(r["subject"].get("name") or ""),
-            )
-            for r in rows or []
-        ]
+            out |= {i: [_acl_entry(row) for row in rows] for i, rows in r["items"].items()}
+        return out
 
     async def grant(
-        self, data_code: str, data_id: str, operator: str, *, level: str, users: list[str]
+        self,
+        data_code: str,
+        data_ids: Collection[str],
+        operator: str,
+        *,
+        level: str,
+        users: Sequence[str],
     ) -> None:
-        if not users:
-            return
-        await self._call(
-            "POST",
-            "/open/v1/data-permissions/batch",
-            json={
-                "data_code": data_code,
-                "data_id": data_id,
-                "operator_id": operator,
-                "grants": [
-                    {"permission": level, "subject_type": "USER", "subject_id": u} for u in users
-                ],
-            },
-        )
+        if users:
+            await self._write(
+                data_code,
+                [{"data_id": i, "grants": _user_grants(level, users)} for i in data_ids],
+                operator,
+            )
 
-    async def revoke(self, acl_id: str, operator: str) -> None:
-        await self._call(
-            "DELETE", f"/open/v1/data-permissions/acl/{acl_id}", params={"operator_id": operator}
-        )
+    async def revoke(self, acl_ids: Collection[str], operator: str) -> None:
+        for ids in _batches(acl_ids):
+            await self._call(
+                "POST",
+                "/open/v1/data-permissions/acl/revoke",
+                json={"acl_ids": ids, "operator_id": operator},
+            )
 
     # ------------------------------------------------------------------ 用户与主体
 

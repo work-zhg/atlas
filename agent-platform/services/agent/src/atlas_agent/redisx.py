@@ -3,10 +3,10 @@
 ★ 底层由 infra-platform/libs/redis::RedisRuntime 提供三路舱壁隔离：
   · commands  短命令池（socket_timeout=2s）+ Guard / Telemetry / Resilience 中间件链
   · streams   阻塞读池（socket_timeout=None）专供 SSE XREAD BLOCK
-  · pubsub    单连接多路复用 PubSubHub（CLI 在线审批、失效通知共用 1 条连接，不再挤占短命令池）
+  · notices   跨副本通知（notices.py 登记了哪几种）：共用 1 条订阅连接，不挤占短命令池
   · scripts   Lua 脚本注册表（EVALSHA 自动回退 EVAL）
 
-★ 低频专用连接（授权失效独立订阅、退役沙箱清理等）仍可走 make_redis(settings) 并自行 aclose()。
+★ 低频专用连接（退役沙箱清理、浏览器画面等）仍可走 make_redis(settings) 并自行 aclose()。
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ from functools import lru_cache
 from typing import Any
 
 import redis.asyncio as aioredis
-from atlas_redis import PubSubHub, RedisClient, RedisConfig, RedisRuntime, ScriptRegistry
+from atlas_notices import Notices
+from atlas_redis import RedisClient, RedisConfig, RedisRuntime, ScriptRegistry
 
 from .config import Settings, get_settings
 
@@ -31,7 +32,7 @@ _CONNECTION: dict[str, Any] = {
 def make_redis(settings: Settings) -> aioredis.Redis:
     """一个专用的客户端，用完由调用方 aclose()。
 
-    只给低频、或者要独占一条连接的地方（授权失效的订阅、退役沙箱、浏览器画面这类）。
+    只给低频、或者要独占一条连接的地方（退役沙箱、浏览器画面这类）。
     高频的用 RedisComponent（底层为 atlas_redis.RedisRuntime）的共享连接池。
     """
     return aioredis.from_url(settings.redis_url, **_CONNECTION)
@@ -42,7 +43,7 @@ class RedisComponent:
 
     commands  短命令（RedisClient，2s 超时 + 拦截链）：发布事件、分配序号、锁、取消位、续租……
     streams   阻塞读（RedisClient，socket_timeout=None）：会话事件流 XREAD BLOCK
-    pubsub    单连接多路复用 PubSubHub：CLI 审批通知等不再各自开短命令池连接
+    notices   跨副本通知（notices.py）
     scripts   ScriptRegistry（EVALSHA）
     """
 
@@ -57,7 +58,7 @@ class RedisComponent:
         self.runtime = RedisRuntime(cfg)
         self.commands: RedisClient = self.runtime.commands
         self.streams: RedisClient = self.runtime.blocking
-        self.pubsub: PubSubHub = self.runtime.pubsub
+        self.notices = Notices(self.runtime.notices)
         self.scripts: ScriptRegistry = self.runtime.scripts
 
     async def aclose(self) -> None:
@@ -75,9 +76,9 @@ def shared_redis() -> Any:
     return get_redis_component().commands
 
 
-def shared_pubsub() -> PubSubHub:
-    """共享的单连接 PubSubHub。★ 不要 stop，由 lifespan 统一停。"""
-    return get_redis_component().pubsub
+def shared_notices() -> Notices:
+    """进程级的跨副本通知。★ 不要 stop，由 lifespan 统一停。"""
+    return get_redis_component().notices
 
 
 def shared_scripts() -> ScriptRegistry:

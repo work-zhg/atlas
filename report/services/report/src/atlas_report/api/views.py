@@ -177,10 +177,12 @@ def dashboard_view(
     d: Dashboard,
     caller: Caller,
     *,
+    charts: int | None = None,
     starred: bool = False,
     owner_name: str | None = None,
     full: bool = False,
 ) -> dict[str, Any]:
+    """charts：列表不取图表本身，把数好的张数传进来。"""
     out: dict[str, Any] = {
         "dashboard_uuid": str(d.dashboard_uuid),
         "name": d.name,
@@ -192,7 +194,7 @@ def dashboard_view(
         "mine": d.owner_uid == caller.operator_uid,
         "editable": d.editable_by(caller),
         "starred": starred,
-        "charts_count": len(d.charts),
+        "charts_count": len(d.charts) if charts is None else charts,
         "updated_at": _iso(d.updated_at),
         "published_at": _iso(d.published_at),
         "version": d.row_version,

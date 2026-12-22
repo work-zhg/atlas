@@ -193,14 +193,14 @@ OPENSANDBOX_SRC="$OPENSANDBOX_SRC" ATLAS_HOST_IP="$SERVER_IP" ATLAS_OSS_ADDR="mi
   deploy/local/opensandbox.sh
 fi
 
-# ── 3. server 的库迁移（server 自己启动时不迁移；应用配置库的表跟在后面）──────
+# ── 3. server 的库迁移（server 自己启动时不迁移，只检查版本够不够新）──────────
 kubectl -n atlas-system delete pod atlas-migrate --ignore-not-found --wait=true >/dev/null
 kubectl -n atlas-system run atlas-migrate --image="$APP_IMAGE" --image-pull-policy=Never \
   --restart=Never --attach --rm --quiet \
   --env="DATABASE_URL=postgresql+asyncpg://atlas:atlas@postgres.${INFRA}:5432/atlas" \
   --env="REDIS_URL=redis://redis.${INFRA}:6379/0" \
   --env="TENANT_BACKFILL_UUID=${TENANT_BACKFILL_UUID:-}" \
-  -- sh -c 'alembic upgrade head && python -m atlas_agent migrate-appconfig'
+  -- python -m atlas_agent migrate
 
 # ── 4. 后端与前端 ───────────────────────────────────────────────────
 ATLAS_HOST_IP="$SERVER_IP" \

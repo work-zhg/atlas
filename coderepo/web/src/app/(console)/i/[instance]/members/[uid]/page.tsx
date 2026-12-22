@@ -7,9 +7,9 @@
  * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
  * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Dropdown, Input, Modal, Popconfirm, Result, Select, Table, Tag } from "antd";
-import Link from "next/link";
+import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
@@ -150,78 +150,79 @@ export default function MemberDetailView() {
       );
     }
     return (
-      <Dropdown
-        trigger={["click"]}
-        disabled={write.disabled}
-        menu={{
-          items: [
-            { key: "unlink", icon: <Icon name="unlink" size={14} />, label: "解除关联（实例上的账号照常能用）" },
-            {
-              key: "block",
-              icon: <Icon name="ban" size={14} />,
-              label: can(instance, "block_user") ? "在实例上停用" : cannotReason(instance, "block_user"),
-              danger: true,
-              disabled: !can(instance, "block_user") || !!data?.remote?.blocked,
-            },
-          ],
-          onClick: ({ key: k }) => {
-            if (k === "unlink") {
+      <RowActions
+        items={[
+          {
+            key: "unlink",
+            icon: <Icon name="unlink" size={14} />,
+            label: "解除关联（实例上的账号照常能用）",
+            disabled: write.disabled,
+            hint: write.title,
+            onClick: () =>
               modal.confirm({
                 title: `解除 @${acc.username} 和 ${s?.name} 的关联？`,
                 content: "只删本系统里的对应关系，实例上的账号照常能用。",
                 onOk: () => unlink.mutateAsync(),
-              });
-            } else {
+              }),
+          },
+          {
+            key: "block",
+            icon: <Icon name="ban" size={14} />,
+            label: "在实例上停用",
+            danger: true,
+            disabled: write.disabled || !can(instance, "block_user") || !!data?.remote?.blocked,
+            hint: write.title ?? cannotReason(instance, "block_user"),
+            onClick: () =>
               modal.confirm({
                 title: `在 ${instance.name} 上停用 @${acc.username}？`,
                 content: "停用后这个账号不能再登录、拉代码。",
+                okText: "停用",
                 okButtonProps: { danger: true },
                 onOk: () => block.mutateAsync(),
-              });
-            }
+              }),
           },
-        }}
-      >
-        <Tip title={write.disabled ? write.title : undefined}>
-          <Button size="small" type="text" icon={<Icon name="more" />} disabled={write.disabled} aria-label="更多操作" />
-        </Tip>
-      </Dropdown>
-    );
+        ]}
+      />    );
   };
 
   return (
     <>
-      <div className="cr-page-head">
-        <Link href={`/i/${instance.instance_uuid}/members`}>
-          <Button type="text" icon={<Icon name="left" />} aria-label="返回成员列表" />
-        </Link>
-        {s && <Avatar name={s.name} digital={s.kind === "digital"} size={44} />}
-        <div className="cr-grow">
-          <h1 className="cr-row">
-            {s?.name ?? "…"}
+      <PageHead
+        back={`/i/${instance.instance_uuid}/members`}
+        icon={s && <Avatar name={s.name} digital={s.kind === "digital"} size={44} />}
+        title={s?.name ?? "…"}
+        tags={
+          <>
             {s?.kind === "digital" && <Tag color="blue">数字员工</Tag>}
             {s && !s.active && <Tag color="error">已离职</Tag>}
-          </h1>
-          {s && (
-            <div className="sub">
-              {s.kind === "digital"
-                ? `Atlas 智能体 · 所有者 ${s.owner_name ?? s.owner_uid ?? "—"}`
-                : [s.email, s.dept].filter(Boolean).join(" · ")}
-            </div>
-          )}
-        </div>
-        {s && !s.active && (
-          <Popconfirm
-            title={`为 ${s.name} 做离职处理？`}
-            description="按对应关系找出他在每台实例上的账号逐个停用（只停你有读写权限的实例）"
-            onConfirm={() => offboard.mutate()}
-          >
-            <Button danger icon={<Icon name="ban" size={14} />} loading={offboard.isPending}>
+          </>
+        }
+        sub={
+          s &&
+          (s.kind === "digital" ? `Atlas 智能体 · 所有者 ${s.owner_name ?? s.owner_uid ?? "—"}` : [s.email, s.dept].filter(Boolean).join(" · "))
+        }
+        extra={
+          s &&
+          !s.active && (
+            <Button
+              danger
+              icon={<Icon name="ban" size={14} />}
+              loading={offboard.isPending}
+              onClick={() =>
+                modal.confirm({
+                  title: `为 ${s.name} 做离职处理？`,
+                  content: "按对应关系找出这个人在每台实例上的账号逐个停用（只停你有读写权限的实例）",
+                  okText: "停用这些账号",
+                  okButtonProps: { danger: true },
+                  onOk: () => offboard.mutateAsync(),
+                })
+              }
+            >
               离职处理
             </Button>
-          </Popconfirm>
-        )}
-      </div>
+          )
+        }
+      />
       <ErrorBox error={error} />
       {data?.error && <Alert type="warning" showIcon message={data.error} style={{ marginBottom: 16 }} />}
       <div className="cr-gap">
@@ -281,12 +282,12 @@ export default function MemberDetailView() {
             }
             styles={{ body: { padding: 0 } }}
           >
-            <Table<Key>
+            <DataTable<Key>
+              inset
               rowKey="id"
               dataSource={data?.keys ?? []}
-              pagination={false}
               showHeader={false}
-              locale={{ emptyText: acc?.state === "linked" ? "还没有 SSH 公钥" : "先关联或创建账号" }}
+              empty={acc?.state === "linked" ? "还没有 SSH 公钥" : "先关联或创建账号"}
               columns={[
                 {
                   render: (_, k) => (
@@ -310,17 +311,29 @@ export default function MemberDetailView() {
                 },
                 { width: 180, render: (_, k) => <span className="cr-sm cr-muted">添加于 {fmtTime(k.created_at)}</span> },
                 {
-                  width: 52,
+                  width: 56,
+                  align: "right",
                   render: (_, k) =>
                     ok && (
-                      <Popconfirm
-                        title="从这个实例删除这把公钥？"
-                        description={k.from_atlas ? "它是 Agent 平台登记的：建议先到 Atlas 的凭据管理里删凭据" : undefined}
-                        onConfirm={() => removeKey.mutate(k)}
-                        disabled={write.disabled}
-                      >
-                        <Button size="small" type="text" icon={<Icon name="x" size={14} />} disabled={write.disabled} aria-label="删除" />
-                      </Popconfirm>
+                      <RowActions
+                        items={[
+                          {
+                            key: "remove",
+                            label: "删除",
+                            danger: true,
+                            disabled: write.disabled,
+                            hint: write.title,
+                            onClick: () =>
+                              modal.confirm({
+                                title: `从这个实例删除公钥「${k.title}」？`,
+                                content: k.from_atlas ? "它是 Agent 平台登记的：建议先到 Atlas 的凭据管理里删凭据。" : undefined,
+                                okText: "删除",
+                                okButtonProps: { danger: true },
+                                onOk: () => removeKey.mutateAsync(k),
+                              }),
+                          },
+                        ]}
+                      />
                     ),
                 },
               ]}

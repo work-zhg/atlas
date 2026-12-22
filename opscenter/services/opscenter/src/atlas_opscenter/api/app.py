@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import httpx
 from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
 from atlas_opsapi.guard import OpsGuard
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -44,6 +45,8 @@ def create_app(
         lambda: uc.base_url, timeout=settings.call_timeout_s, transport=transport
     )
     jobs = JobScheduler()
+    # 就绪探针、停机摘流
+    drain = Drain()
     # 建引擎不连库：第一次读写系统参数才连
     params = params_engine(settings)
     config = ops_config(params)
@@ -73,7 +76,8 @@ def create_app(
             )
             jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             if background:
                 await jobs.stop()
@@ -118,9 +122,7 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     for r in (
         me.router,

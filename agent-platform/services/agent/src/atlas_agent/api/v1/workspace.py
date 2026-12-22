@@ -21,10 +21,13 @@ from ...runtime_config import WorkspaceLimits
 from ...schemas.thread import PreviewSessionOut
 from ...schemas.workspace import (
     WorkspaceDirOut,
+    WorkspaceDirsIn,
+    WorkspaceFilePathsOut,
     WorkspaceFolderIn,
     WorkspaceMoveIn,
     WorkspaceOut,
     WorkspacePathOut,
+    WorkspacePathsIn,
     WorkspaceRefsOut,
     WorkspaceSearchOut,
 )
@@ -93,12 +96,21 @@ async def search(
     return await WorkspaceService(session, settings).search(principal.uid, q, hidden=hidden)
 
 
-@router.get("/refs", response_model=WorkspaceRefsOut)
+@router.post("/files/in", response_model=WorkspaceFilePathsOut)
+async def files_in(
+    payload: WorkspaceDirsIn, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
+) -> WorkspaceFilePathsOut:
+    """这些目录里直接有哪些文件（不含下级目录里的）：上传前判断同名。不存在的目录当成空的。"""
+    paths = await WorkspaceService(session, settings).files_in(principal.uid, payload.dirs)
+    return WorkspaceFilePathsOut(paths=paths)
+
+
+@router.post("/refs", response_model=WorkspaceRefsOut)
 async def refs(
-    session: SessionDep, settings: SettingsDep, principal: PrincipalDep, path: PathQ
+    payload: WorkspacePathsIn, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
 ) -> WorkspaceRefsOut:
-    """把这个目录（或它下面的目录）当工作目录的会话：改名、删除前给用户看。"""
-    return await WorkspaceService(session, settings).refs(principal.uid, path)
+    """把这些目录（或它们下面的目录）当工作目录的会话：改名、删除前给用户看。"""
+    return await WorkspaceService(session, settings).refs(principal.uid, payload.paths)
 
 
 @router.put("/files", status_code=status.HTTP_201_CREATED, response_model=WorkspacePathOut)
@@ -168,15 +180,12 @@ async def move(
     return WorkspacePathOut(path=path)
 
 
-@router.delete("/entries", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
 async def delete(
-    session: SessionDep,
-    settings: SettingsDep,
-    principal: PrincipalDep,
-    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    payload: WorkspacePathsIn, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
 ) -> Response:
-    """删一个文件或文件夹（不可恢复）。正在运行的会话的工作目录不能删（409）。"""
-    await WorkspaceService(session, settings).delete(principal.uid, path)
+    """删一批文件、文件夹（不可恢复）。其中有正在运行的会话的工作目录就一个都不删（409）。"""
+    await WorkspaceService(session, settings).delete(principal.uid, payload.paths)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

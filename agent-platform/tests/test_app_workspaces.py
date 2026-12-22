@@ -325,3 +325,28 @@ async def test_personal_sessions_keep_files_under_the_creator(
             assert str(thread.owner_uuid) == li and not thread.owned_by_agent
             assert thread.space_prefix is None
         assert (await gw_zhou.get(f"/v1/threads/{tid}")).status_code == 404
+
+
+async def test_release_several_spaces_at_once(app: Any, oss: Any, fake_user_center: FakeUC) -> None:
+    """应用删租户时一次释放几个：释放过的、没有的、别的应用的跳过，目录删干净。"""
+    li = fake_user_center.add("li", ["chat:use"])
+    mine, foreign = [str(uuid4()) for _ in range(3)], str(uuid4())
+    async with _client(app, li, "teamflow") as tf, _client(app, li, "bench") as bench:
+        for client, code, spaces in ((tf, "teamflow", mine), (bench, "bench", [foreign])):
+            for space in spaces:
+                body = {"space_uuid": space, "title": code}
+                assert (await client.post("/v1/app-workspaces", json=body)).status_code == 201
+                put = await client.put(
+                    f"/v1/app-workspaces/{space}/files", params={"path": "a.md"}, content=b"x"
+                )
+                assert put.status_code == 201, put.text
+        assert (await tf.delete(f"/v1/app-workspaces/{mine[0]}")).status_code == 204
+        ids = {"space_uuids": [*mine, foreign, str(uuid4())]}
+        assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
+        assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
+        for space in mine:
+            assert "Contents" not in oss.list_objects_v2(Bucket=BUCKET, Prefix=f"teamflow/{space}/")
+            assert (await tf.get(f"/v1/app-workspaces/{space}/files")).status_code == 410
+        assert (await bench.get(f"/v1/app-workspaces/{foreign}/files")).status_code == 200
+        many = {"space_uuids": [str(uuid4()) for _ in range(51)]}
+        assert (await tf.post("/v1/app-workspaces/release", json=many)).status_code == 422

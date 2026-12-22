@@ -1162,26 +1162,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/mcp/servers/{name}/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refresh Mcp Server
-         * @description 强制重新发现。同一 server 10 秒内只执行一次。
-         */
-        post: operations["refresh_mcp_server_v1_mcp_servers__name__refresh_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/directory/users": {
         parameters: {
             query?: never;
@@ -1375,11 +1355,7 @@ export interface paths {
         get: operations["list_entries_v1_workspace_entries_get"];
         put?: never;
         post?: never;
-        /**
-         * Delete
-         * @description 删一个文件或文件夹（不可恢复）。正在运行的会话的工作目录不能删（409）。
-         */
-        delete: operations["delete_v1_workspace_entries_delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1405,6 +1381,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/files/in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Files In
+         * @description 这些目录里直接有哪些文件（不含下级目录里的）：上传前判断同名。不存在的目录当成空的。
+         */
+        post: operations["files_in_v1_workspace_files_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/refs": {
         parameters: {
             query?: never;
@@ -1412,13 +1408,33 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Refs
-         * @description 把这个目录（或它下面的目录）当工作目录的会话：改名、删除前给用户看。
+         * @description 把这些目录（或它们下面的目录）当工作目录的会话：改名、删除前给用户看。
          */
-        get: operations["refs_v1_workspace_refs_get"];
+        post: operations["refs_v1_workspace_refs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Delete
+         * @description 删一批文件、文件夹（不可恢复）。其中有正在运行的会话的工作目录就一个都不删（409）。
+         */
+        post: operations["delete_v1_workspace_delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3424,6 +3440,8 @@ export interface components {
         RevisionListOut: {
             /** Data */
             data: components["schemas"]["atlas_agent__schemas__memory__RevisionOut"][];
+            /** Total */
+            total: number;
         };
         /** RollbackIn */
         RollbackIn: {
@@ -4243,6 +4261,14 @@ export interface components {
              */
             truncated: boolean;
         };
+        /**
+         * WorkspaceDirsIn
+         * @description 一批目录，空串是根。更多的由调用方分批。
+         */
+        WorkspaceDirsIn: {
+            /** Dirs */
+            dirs: string[];
+        };
         /** WorkspaceEntryFile */
         WorkspaceEntryFile: {
             /** Name */
@@ -4295,6 +4321,11 @@ export interface components {
             /** Modified At */
             modified_at?: string | null;
         };
+        /** WorkspaceFilePathsOut */
+        WorkspaceFilePathsOut: {
+            /** Paths */
+            paths: string[];
+        };
         /** WorkspaceFolderIn */
         WorkspaceFolderIn: {
             /** Path */
@@ -4341,6 +4372,14 @@ export interface components {
             path: string;
             /** Size */
             size?: number | null;
+        };
+        /**
+         * WorkspacePathsIn
+         * @description 一批文件、文件夹。更多的由调用方分批。
+         */
+        WorkspacePathsIn: {
+            /** Paths */
+            paths: string[];
         };
         /** WorkspaceRefThread */
         WorkspaceRefThread: {
@@ -6795,37 +6834,6 @@ export interface operations {
             };
         };
     };
-    refresh_mcp_server_v1_mcp_servers__name__refresh_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["McpServerDetailOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     users_v1_directory_users_get: {
         parameters: {
             query?: {
@@ -7224,35 +7232,6 @@ export interface operations {
             };
         };
     };
-    delete_v1_workspace_entries_delete: {
-        parameters: {
-            query: {
-                path: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     search_v1_workspace_search_get: {
         parameters: {
             query: {
@@ -7285,16 +7264,51 @@ export interface operations {
             };
         };
     };
-    refs_v1_workspace_refs_get: {
+    files_in_v1_workspace_files_in_post: {
         parameters: {
-            query: {
-                path: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceDirsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceFilePathsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refs_v1_workspace_refs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspacePathsIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7304,6 +7318,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkspaceRefsOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_v1_workspace_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspacePathsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

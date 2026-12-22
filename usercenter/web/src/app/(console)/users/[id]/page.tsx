@@ -5,27 +5,32 @@
  * 「权限」按应用分组列出有效角色，每个角色写清来源（直接授权、部门继承、岗位带来的）——
  * 直接回答「他为什么能 / 不能用」。
  */
-import { useQuery } from "@tanstack/react-query";
-import { Button, Card, Descriptions, Dropdown, Empty, Space, Table, Tabs, Tag } from "antd";
+import { CardGrid, DataTable, ItemCard, PAGE_SIZE, PageHead, usePaging } from "@atlas/ui";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Button, Card, Descriptions, Dropdown, Empty, Pagination, Space, Tabs, Tag } from "antd";
 import type { MenuProps } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { AppIcon, DetailHead, LevelTag, PersonAvatar, SquareIcon, StatusTag } from "@/components/common";
+import { AppIcon, LevelTag, PersonAvatar, SquareIcon, StatusTag } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { UserForm } from "@/components/UserForm";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan, useMe } from "@/lib/session";
-import type { AppInfo, GrantRow, Level, LoginLog, MenuNode, User } from "@/lib/types";
+import type { AppInfo, GrantRow, Level, LoginLog, MenuNode, Page, User } from "@/lib/types";
 
 interface Effective {
   roles: { id: string; name: string; code: string; app: string; sources: string[] }[];
   apps: { app: AppInfo; can_access: boolean; roles: string[]; permissions: string[]; menus: MenuNode[] }[];
-  data: { id: string; data_code: string; data_name: string; level: Level }[];
   grants: { own: GrantRow[]; inherited: GrantRow[] };
+}
+
+/** 能访问的数据（分页）；types 是整类授权（某类数据的全部），不展开成一条条 */
+interface UserData extends Page<{ id: string; data_code: string; data_name: string; level: Level }> {
+  types: { data_code: string; name: string; level: Level }[];
 }
 
 function menuNames(nodes: MenuNode[]): string[] {
@@ -40,9 +45,11 @@ export default function UserDetailPage() {
   const [edit, setEdit] = useState(false);
   const user = useQuery({ queryKey: ["user", id], queryFn: () => api.get<User>(`/users/${id}`) });
   const digital = user.data?.user_type === "digital";
+  const { page: logPage, pagination: logPaging } = usePaging(id);
   const logs = useQuery({
-    queryKey: ["user", id, "logs"],
-    queryFn: () => api.get<LoginLog[]>(`/users/${id}/login-logs`),
+    queryKey: ["user", id, "logs", logPage],
+    queryFn: () => api.get<Page<LoginLog>>(`/users/${id}/login-logs`, { page: logPage, size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
     enabled: user.data !== undefined && !digital,
   });
   const apps = useQuery({ queryKey: ["user", id, "apps"], queryFn: () => api.get<AppInfo[]>(`/users/${id}/apps`) });
@@ -130,10 +137,9 @@ export default function UserDetailPage() {
         styles={{ body: { padding: 0 } }}
       >
         {byApp.size ? (
-          <Table
-            size="small"
+          <DataTable
+            inset
             rowKey={(r) => `${r.app}:${r.id}`}
-            pagination={false}
             dataSource={[...byApp.values()].flat()}
             columns={[
               {
@@ -170,21 +176,7 @@ export default function UserDetailPage() {
             <span className="uc-muted">没有任何授权</span>
           )}
         </Card>
-        <Card size="small" title="数据权限">
-          {eff.data.data.length ? (
-            eff.data.data.map((d) => (
-              <div key={d.id} className="uc-row" style={{ justifyContent: "space-between", padding: "4px 0" }}>
-                <span>
-                  <Tag className="uc-mono">{d.data_code}</Tag>
-                  {d.data_name}
-                </span>
-                <LevelTag level={d.level} />
-              </div>
-            ))
-          ) : (
-            <span className="uc-muted">没有数据权限</span>
-          )}
-        </Card>
+        <UserDataCard id={u.id} />
       </div>
       <Card size="small" title="各应用的有效操作与可见菜单">
         {eff.data.apps.map((a) => (
@@ -207,7 +199,7 @@ export default function UserDetailPage() {
 
   return (
     <>
-      <DetailHead
+      <PageHead
         back={digital ? "/digital" : "/users"}
         icon={digital ? <SquareIcon icon="bot" size={44} color="#0ea5e9" /> : <PersonAvatar name={u.name} size={44} />}
         title={u.name}
@@ -257,20 +249,21 @@ export default function UserDetailPage() {
                   key: "logs",
                   label: "登录记录",
                   children: (
-                    <Card styles={{ body: { padding: 0 } }}>
-                      <Table<LoginLog>
-                        rowKey={(r) => r.time}
-                        dataSource={logs.data ?? []}
-                        pagination={false}
-                        locale={{ emptyText: "最近 90 天没有登录记录" }}
-                        columns={[
-                          { title: "时间", render: (_, r) => fmtTime(r.time) },
-                          { title: "IP", render: (_, r) => <span className="uc-mono">{r.ip ?? "—"}</span> },
-                          { title: "经由", render: (_, r) => <span className="uc-muted">{r.app ?? "统一登录"}</span> },
-                          { title: "结果", render: (_, r) => (r.ok ? <Tag color="success">成功</Tag> : <Tag color="error">失败 · {r.reason}</Tag>) },
-                        ]}
-                      />
-                    </Card>
+                    <DataTable<LoginLog>
+                      rowKey={(r) => r.time}
+                      loading={logs.isLoading}
+                      error={logs.error}
+                      onRetry={() => void logs.refetch()}
+                      dataSource={logs.data?.items ?? []}
+                      pagination={logPaging(logs.data?.total)}
+                      empty="最近 90 天没有登录记录"
+                      columns={[
+                        { title: "时间", render: (_, r) => fmtTime(r.time) },
+                        { title: "IP", render: (_, r) => <span className="uc-mono">{r.ip ?? "—"}</span> },
+                        { title: "经由", render: (_, r) => <span className="uc-muted">{r.app ?? "统一登录"}</span> },
+                        { title: "结果", render: (_, r) => (r.ok ? <Tag color="success">成功</Tag> : <Tag color="error">失败 · {r.reason}</Tag>) },
+                      ]}
+                    />
                   ),
                 },
               ]),
@@ -278,19 +271,17 @@ export default function UserDetailPage() {
             key: "apps",
             label: "可访问的应用",
             children: (apps.data ?? []).length ? (
-              <div className="uc-grid">
+              <CardGrid>
                 {(apps.data ?? []).map((a) => (
-                  <div key={a.id} className="uc-acard">
-                    <div className="uc-row" style={{ gap: 10 }}>
-                      <AppIcon app={a} />
-                      <div className="uc-grow">
-                        <b>{a.name}</b>
-                        <div className="uc-sub">{a.status === "disabled" ? "应用已停用" : a.description}</div>
-                      </div>
-                    </div>
-                  </div>
+                  <ItemCard
+                    key={a.id}
+                    icon={<AppIcon app={a} />}
+                    title={a.name}
+                    sub={a.status === "disabled" ? "应用已停用" : a.description}
+                    muted={a.status === "disabled"}
+                  />
                 ))}
-              </div>
+              </CardGrid>
             ) : (
               <Empty description="没有可访问的应用" />
             ),
@@ -299,5 +290,36 @@ export default function UserDetailPage() {
       />
       <UserForm open={edit} user={u} onClose={() => setEdit(false)} />
     </>
+  );
+}
+
+function UserDataCard({ id }: { id: string }) {
+  const [page, setPage] = useState(1);
+  const q = useQuery({
+    queryKey: ["user", id, "data", page],
+    queryFn: () => api.get<UserData>(`/users/${id}/data`, { page, size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  if (!q.data) return <Card size="small" title="数据权限" loading={q.isLoading} />;
+  const { total, items, types } = q.data;
+  return (
+    <Card size="small" title={`数据权限（${total + types.length}）`}>
+      {[
+        ...types.map((t) => ({ key: t.data_code, code: t.data_code, name: `全部${t.name}`, level: t.level })),
+        ...items.map((d) => ({ key: d.id, code: d.data_code, name: d.data_name, level: d.level })),
+      ].map((d) => (
+        <div key={d.key} className="uc-row" style={{ justifyContent: "space-between", padding: "4px 0" }}>
+          <span>
+            <Tag className="uc-mono">{d.code}</Tag>
+            {d.name}
+          </span>
+          <LevelTag level={d.level} />
+        </div>
+      ))}
+      {!types.length && !items.length && <span className="uc-muted">没有数据权限</span>}
+      {total > PAGE_SIZE && (
+        <Pagination size="small" style={{ marginTop: 10 }} current={page} pageSize={PAGE_SIZE} total={total} showSizeChanger={false} onChange={setPage} />
+      )}
+    </Card>
   );
 }

@@ -16,6 +16,7 @@ from pydantic import AliasChoices, BaseModel, Field
 
 __all__ = [
     "SKILL_SLUG_PATTERN",
+    "VERSION_BATCH_MAX",
     "AuditOut",
     "MarketInstallIn",
     "MarketInstallReport",
@@ -32,10 +33,14 @@ __all__ = [
     "SkillVersionAdminOut",
     "SkillVersionBrief",
     "SkillVersionOut",
+    "SkillVersionRef",
+    "SkillVersionsIn",
     "StatusChangeIn",
 ]
 
 SKILL_SLUG_PATTERN = r"^[a-z][a-z0-9-]{0,62}$"
+#: 一次最多取多少个技能版本（带文件清单，单个就可能几十 KB）
+VERSION_BATCH_MAX = 200
 
 SkillStatus = Literal["pending_review", "rejected", "published", "disabled", "revoked"]
 RuntimeSkillStatus = Literal["published", "disabled", "revoked"]
@@ -51,6 +56,15 @@ class SkillFile(BaseModel):
     size: int
     sha256: str
     executable: bool = False
+
+
+class SkillVersionRef(BaseModel):
+    slug: str = Field(min_length=1, max_length=64)
+    version: int = Field(ge=1)
+
+
+class SkillVersionsIn(BaseModel):
+    refs: list[SkillVersionRef] = Field(max_length=VERSION_BATCH_MAX)
 
 
 class SkillVersionOut(BaseModel):

@@ -114,6 +114,8 @@ class FakeOpenSandbox:
         self.sandboxes: dict[str, FakeSandbox] = {}
         self.created: list[FakeSandbox] = []
         self.deleted: list[str] = []
+        #: 收到的 lifecycle 请求：「GET /v1/sandboxes」这样
+        self.lifecycle_calls: list[str] = []
         #: 下一次创建的结果状态；Pending 时还要被 GET pending_gets 次才变 Running
         self.create_state = "Running"
         self.pending_gets = 0
@@ -213,6 +215,7 @@ class FakeOpenSandbox:
 
     def _lifecycle(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
+        self.lifecycle_calls.append(f"{method} {path}")
         if path == "/v1/sandboxes" and method == "POST":
             spec = json.loads(request.content)
             sb = self.add(spec, state=self.create_state)

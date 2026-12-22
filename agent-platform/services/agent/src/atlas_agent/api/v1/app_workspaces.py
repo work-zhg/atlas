@@ -2,6 +2,7 @@
 
     POST   /v1/app-workspaces                       申请（按应用给的编号幂等）
     DELETE /v1/app-workspaces/{编号}                 释放：删目录、标已释放
+    POST   /v1/app-workspaces/release                一次释放几个（最多 50）
     GET    /v1/app-workspaces/{编号}/files?dir=      列一层
     PUT    /v1/app-workspaces/{编号}/files?path=     上传（请求体原样写成一个文件）
     GET    /v1/app-workspaces/{编号}/files/download  下载
@@ -30,6 +31,7 @@ from ...providers.filesystem import PathEscape
 from ...schemas.workspace import (
     AppWorkspaceIn,
     AppWorkspaceOut,
+    AppWorkspaceReleaseIn,
     AppWorkspaceStatIn,
     AppWorkspaceStatOut,
     WorkspaceDirOut,
@@ -71,7 +73,19 @@ async def release_workspace(
     space_uuid: UUID, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
 ) -> Response:
     """释放过的、没有的也回 204：应用清孤儿时会重试。"""
-    await AppWorkspaces(session, settings).release(space_uuid, app=principal.app)
+    await AppWorkspaces(session, settings).release([space_uuid], app=principal.app)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/release", status_code=status.HTTP_204_NO_CONTENT)
+async def release_workspaces(
+    payload: AppWorkspaceReleaseIn,
+    session: SessionDep,
+    settings: SettingsDep,
+    principal: PrincipalDep,
+) -> Response:
+    """一次释放几个（应用删租户时）。规则和单个的一样。"""
+    await AppWorkspaces(session, settings).release(payload.space_uuids, app=principal.app)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

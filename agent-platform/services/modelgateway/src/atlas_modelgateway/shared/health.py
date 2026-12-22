@@ -151,9 +151,11 @@ class RouteHealth:
         """管理平台检查异常账号用：全部异常的账号。"""
         if self._redis is None:
             return dict(self._issues)
+        keys = [k async for k in self._redis.scan_iter(match=f"{self._prefix}:issue:*", count=200)]
+        if not keys:
+            return {}
         found: dict[UUID, IssueRecord] = {}
-        async for key in self._redis.scan_iter(match=f"{self._prefix}:issue:*", count=200):
-            raw = await self._redis.get(key)
+        for key, raw in zip(keys, await self._redis.mget(keys), strict=True):
             name = key.decode() if isinstance(key, bytes) else str(key)
             if raw:
                 found[UUID(name.rsplit(":", 1)[1])] = _issue(raw)

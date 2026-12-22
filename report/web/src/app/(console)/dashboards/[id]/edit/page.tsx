@@ -34,7 +34,7 @@ import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/com
 import { Icon } from "@/components/Icon";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api, ApiError } from "@/lib/api";
-import { useDashboard, useDashboards, useTimePresets } from "@/lib/hooks";
+import { useDashboard, useDashboardSummary, useTimePresets } from "@/lib/hooks";
 import type { BoardFilter, BoardStyle, CardStyle, Chart, Dashboard } from "@/lib/types";
 
 interface Draft {
@@ -433,8 +433,7 @@ function Props({ title, children }: { title: string; children: React.ReactNode }
 }
 
 function BoardProps({ draft, edit }: { draft: Draft; edit: (fn: (d: Draft) => Draft) => void }) {
-  const { data: all = [] } = useDashboards();
-  const groups = [...new Set(all.map((d) => d.group).filter((g): g is string => !!g))];
+  const { data: summary } = useDashboardSummary();
   const s = draft.style;
   const set = (patch: Partial<BoardStyle>) => edit((d) => ({ ...d, style: { ...d.style, ...patch } }));
   return (
@@ -444,7 +443,7 @@ function BoardProps({ draft, edit }: { draft: Draft; edit: (fn: (d: Draft) => Dr
         <AutoComplete
           size="small"
           value={draft.group}
-          options={groups.map((g) => ({ value: g }))}
+          options={summary?.groups.map((g) => ({ value: g.name }))}
           onChange={(v) => edit((d) => ({ ...d, group: v }))}
           placeholder="无"
           maxLength={50}

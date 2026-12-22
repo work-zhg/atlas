@@ -9,21 +9,26 @@ python -m atlas_devicegw params list | params seed 文件.json
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
+
+import atlas_appconfig
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
+
+SCHEMA = ServiceSchema(None, embedded=(atlas_appconfig.SCHEMA,))
 
 
 def serve() -> None:
-    import uvicorn
     from atlas_appconfig import preload
 
     from .app import create_app
     from .settings import get_settings
 
     settings = get_settings()
+    SCHEMA.require_current(settings.database_url)
     # 系统参数先读一次库里的值：单条消息上限这类启动时就用掉的，要在建服务之前拿到
     preload(settings, settings.database_url)
-    uvicorn.run(
+    run_server(
         create_app(settings),
         host="0.0.0.0",
         port=settings.http_port,
@@ -37,22 +42,10 @@ def serve() -> None:
 
 
 def migrate() -> None:
-    """建 / 升级应用配置的表（库自带迁移，版本表单独一张）。"""
-    from atlas_appconfig import upgrade
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
+    """设备网关没有自己的表，库里只有应用配置（系统参数）。"""
     from .settings import get_settings
 
-    async def run() -> None:
-        engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
-        try:
-            async with engine.begin() as conn:
-                await conn.run_sync(upgrade)
-        finally:
-            await engine.dispose()
-
-    asyncio.run(run())
+    SCHEMA.migrate(get_settings().database_url)
 
 
 def main(argv: list[str] | None = None) -> int:

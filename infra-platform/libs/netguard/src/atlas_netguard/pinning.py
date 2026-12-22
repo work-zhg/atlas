@@ -44,6 +44,7 @@ class PinnedBackend:
     ) -> Any:
         ips = await self._guard.resolve(host, port)
         last: Exception | None = None
+        # 逐个：连上一个就用它，连不上才试下一个
         for ip in ips:
             try:
                 return await self._inner.connect_tcp(

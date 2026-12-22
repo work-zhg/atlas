@@ -10,8 +10,9 @@
  *   系统租户（运营人员靠它登录运营中心）不能停用、关闭。
  * ★ 自助注册的企业不补发临时密码：首个管理员的密码是他自己设的，补发会替掉它。
  */
+import { type RowAction } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Form, Input, InputNumber, Modal, type MenuProps } from "antd";
+import { Alert, App, Button, Form, Input, InputNumber, Modal } from "antd";
 import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, OWNER_TIP, OnceBox, errorText } from "@/components/common";
@@ -53,42 +54,44 @@ export function useTenantActions(admin: boolean, owner: boolean) {
 
   const resume = (t: Tenant) => run(t, () => api.post(`/tenants/${t.id}/resume`), "已发起恢复：放开用户中心的入口");
 
-  /** 列表行尾、详情页「⋯」里的菜单 */
-  function menu(t: Tenant, opts: { withView?: () => void } = {}): MenuProps {
+  /** 列表行尾、详情页「…」里的操作 */
+  function items(t: Tenant): (RowAction | false)[] {
+    if (t.status === "closed") return [];
     const busy = !!t.operation;
-    const dis = !admin;
     // 系统租户不能停用、关闭：运营人员都靠它登录运营中心
     const sys = !!t.is_system;
-    const items: MenuProps["items"] = [
-      ...(opts.withView ? [{ key: "view", icon: <Icon name="eye" size={14} />, label: "查看" }] : []),
-      ...(t.status !== "closed"
-        ? [
-            { key: "edit", icon: <Icon name="pencil" size={14} />, label: "编辑名称、名额、到期", disabled: dis },
-            ...(t.status === "active" && t.source !== "SIGNUP"
-              ? [{ key: "reissue", icon: <Icon name="key" size={14} />, label: "补发首个管理员的临时密码", disabled: !owner }]
-              : []),
-            { type: "divider" as const },
-            t.status === "active"
-              ? { key: "suspend", icon: <Icon name="pause" size={14} />, label: sys ? "停用（系统租户不能停用）" : "停用", disabled: dis || busy || sys }
-              : { key: "resume", icon: <Icon name="play" size={14} />, label: "恢复", disabled: dis || busy },
-            ...(t.status === "suspended"
-              ? [{ key: "close", icon: <Icon name="trash" size={14} />, label: "关闭并删除数据", danger: true, disabled: !owner || busy || sys }]
-              : []),
-          ]
-        : []),
-    ];
-    return {
-      items,
-      onClick: ({ key, domEvent }) => {
-        domEvent.stopPropagation();
-        if (key === "view") opts.withView?.();
-        if (key === "edit") setEdit(t);
-        if (key === "reissue") void reissue(t);
-        if (key === "suspend") setSuspending(t);
-        if (key === "resume") void resume(t);
-        if (key === "close") setClosing(t);
+    const hint = admin ? undefined : OBSERVER_TIP;
+    return [
+      { key: "edit", icon: <Icon name="pencil" size={14} />, label: "编辑名称、名额、到期", disabled: !admin, hint, onClick: () => setEdit(t) },
+      t.status === "active" &&
+        t.source !== "SIGNUP" && {
+          key: "reissue",
+          icon: <Icon name="key" size={14} />,
+          label: "补发首个管理员的临时密码",
+          disabled: !owner,
+          hint: owner ? undefined : OWNER_TIP,
+          onClick: () => void reissue(t),
+        },
+      t.status !== "active" && { key: "resume", icon: <Icon name="play" size={14} />, label: "恢复", disabled: !admin || busy, hint, onClick: () => void resume(t) },
+      t.status === "active" && {
+        key: "suspend",
+        icon: <Icon name="pause" size={14} />,
+        label: "停用",
+        danger: true,
+        disabled: !admin || busy || sys,
+        hint: sys ? "系统租户不能停用" : hint,
+        onClick: () => setSuspending(t),
       },
-    };
+      t.status === "suspended" && {
+        key: "close",
+        icon: <Icon name="trash" size={14} />,
+        label: "关闭并删除数据",
+        danger: true,
+        disabled: !owner || busy || sys,
+        hint: owner ? undefined : OWNER_TIP,
+        onClick: () => setClosing(t),
+      },
+    ];
   }
 
   const element = (
@@ -133,7 +136,7 @@ export function useTenantActions(admin: boolean, owner: boolean) {
   );
 
   return {
-    menu,
+    items,
     resume,
     reissue,
     edit: setEdit,

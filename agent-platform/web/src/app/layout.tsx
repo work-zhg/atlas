@@ -7,7 +7,7 @@ import "@ant-design/v5-patch-for-react-19";
 import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/shell/AppShell";
 import { Providers } from "@/lib/providers";
-import "@atlas/chat-ui/src/theme/tokens.css";
+import "@atlas/ui/src/theme/tokens.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

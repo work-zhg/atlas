@@ -168,7 +168,7 @@
       "kind": "class",
       "name": "MemberDirectory",
       "stereotype": "防腐层",
-      "responsibility": "成员目录：调用户中心开放接口 /open/v1/users?types=human,digital，按租户缓存 5 分钟；按 uid、邮箱查。用户中心停用的人显示为「已离职」。",
+      "responsibility": "成员目录：在职的从用户中心 /open/v1/users?types=human,digital 取全，按租户缓存 5 分钟；不在里面的（离职的人）用 /open/v1/users/batch 一次批量问，结果同样缓存。按 uid、邮箱查。用户中心停用的人显示为「已离职」。",
       "at": [
         -2.2,
         1.0
@@ -180,7 +180,7 @@
         ],
         [
           "+",
-          "member(uid) -> Member"
+          "member(uid) -> Member · many(uids) -> {uid: Member}"
         ],
         [
           "+",
@@ -320,7 +320,7 @@
     },
     {
       "name": "成员目录",
-      "entry": "MemberDirectory.members · member · by_email",
+      "entry": "MemberDirectory.members · many · member · by_email",
       "callers": "账号领域、管理接口",
       "description": "本租户的人和数字员工；停用的人标「已离职」；数字员工没有邮箱，不参与邮箱匹配"
     }

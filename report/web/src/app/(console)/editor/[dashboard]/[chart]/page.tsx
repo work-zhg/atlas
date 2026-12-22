@@ -11,6 +11,7 @@
  * ★ 存的是结构化定义，不是 SQL；只能用自己能看的数据集（服务端再核对一次）。
  * ★ 换形式时放不下的字段先收着，换回来时自动放回去。
  */
+import { useDebounced } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, InputNumber, Result, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
@@ -72,6 +73,9 @@ const TYPE_ICON: Record<ChartType, IconName> = {
   Kpi: "cKpi",
   Table: "cTable",
 };
+
+/** 选数据集的下拉框：只列能看数据的，一次 50 个，多了靠搜索 */
+const READABLE = { readable: "yes", size: 50 } as const;
 
 const GRAIN_TEXT: Record<Grain, string> = { day: "按日", week: "按周", month: "按月", quarter: "按季", year: "按年" };
 
@@ -143,7 +147,8 @@ export default function ChartEditorPage() {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const { data: board, error } = useDashboard(params.dashboard);
-  const { data: datasets = [] } = useDatasets();
+  const { data: readable } = useDatasets(READABLE, isNew);
+  const { data: presetDs, isLoading: presetLoading } = useDataset(isNew ? (preset ?? undefined) : undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const { data: ds } = useDataset(draft?.dataset ?? undefined);
@@ -153,13 +158,11 @@ export default function ChartEditorPage() {
     if (!board || draft) return;
     const chart = board.charts.find((c) => c.chart_uuid === params.chart);
     if (!isNew && !chart) return;
-    const firstReadable =
-      datasets.find((d) => d.readable && d.dataset_uuid === preset)?.dataset_uuid ??
-      datasets.find((d) => d.readable)?.dataset_uuid ??
-      null;
-    if (isNew && !firstReadable && datasets.length === 0) return;
-    setDraft(draftOf(chart, chart?.query.dataset ?? firstReadable));
-  }, [board, datasets, draft, isNew, params.chart, preset]);
+    if (isNew && (!readable || presetLoading)) return;
+    // 带进来的那个看不了（没有权限、已删）就用第一个能看的；一个都没有也要能打开编辑器
+    const first = presetDs?.readable ? presetDs.dataset_uuid : (readable?.items[0]?.dataset_uuid ?? null);
+    setDraft(draftOf(chart, chart?.query.dataset ?? first));
+  }, [board, draft, isNew, params.chart, presetDs, presetLoading, readable]);
 
   const query = useMemo(() => (draft ? queryOf(draft, ds) : null), [draft, ds]);
   const missing = draft ? missingSlot(draft.type, draft.slots) : null;
@@ -281,7 +284,6 @@ export default function ChartEditorPage() {
         <FieldsColumn
           draft={draft}
           ds={ds}
-          datasets={datasets}
           onDataset={(id) =>
             set({ dataset: id, slots: {}, pool: { dims: [], metrics: [] }, filters: [], sort: null, metricProps: {}, grains: {} })
           }
@@ -335,18 +337,22 @@ export default function ChartEditorPage() {
 function FieldsColumn({
   draft,
   ds,
-  datasets,
   onDataset,
 }: {
   draft: Draft;
   ds: Dataset | undefined;
-  datasets: { dataset_uuid: string; name: string; conn_name: string | null; readable: boolean }[];
   onDataset: (id: string) => void;
 }) {
   const [q, setQ] = useState("");
   const match = (s: string) => !q || s.toLowerCase().includes(q.toLowerCase());
+  const [typed, setTyped] = useState("");
+  const dsQ = useDebounced(typed.trim(), 300);
+  const { data: found, isFetching } = useDatasets(dsQ ? { ...READABLE, q: dsQ } : READABLE);
+  const candidates: Pick<Dataset, "dataset_uuid" | "name" | "conn_name">[] = found?.items ?? [];
   const groups = new Map<string, { value: string; label: string }[]>();
-  for (const d of datasets.filter((x) => x.readable)) {
+  // 正在用的那个不在这一页候选里也要列出来，不然下拉框只显示编号
+  const current = ds && !candidates.some((d) => d.dataset_uuid === ds.dataset_uuid) ? [ds] : [];
+  for (const d of [...current, ...candidates]) {
     const g = d.conn_name ?? "分析库";
     groups.set(g, [...(groups.get(g) ?? []), { value: d.dataset_uuid, label: d.name }]);
   }
@@ -363,8 +369,14 @@ function FieldsColumn({
         style={{ width: "100%" }}
         value={draft.dataset ?? undefined}
         placeholder="选一个能看的数据集"
-        optionFilterProp="label"
-        onChange={onDataset}
+        filterOption={false}
+        onSearch={setTyped}
+        loading={isFetching}
+        notFoundContent={dsQ ? "没有匹配的数据集" : "还没有你能看的数据集"}
+        onChange={(id: string) => {
+          setTyped("");
+          onDataset(id);
+        }}
         options={[...groups.entries()].map(([label, options]) => ({ label, options }))}
       />
       {ds && (

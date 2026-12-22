@@ -4,11 +4,12 @@
  * 记忆作用域：产品自带的定义（所有企业共用），决定记忆按什么字段隔离、要不要校验数据权限。
  * 关联主键的字段建好后不能改。打开数据权限开关后，它的数据编码要在「应用目录 › 记忆服务」里录入。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Form, Input, Modal, Switch, Table, Tag, Tooltip } from "antd";
+import { App, Button, Empty, Form, Input, Modal, Switch, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, errorText } from "@/components/common";
+import { OBSERVER_TIP, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -78,12 +79,12 @@ function Scopes({ code }: { code: string }) {
           </Tooltip>
         }
       />
-      <ErrorBox error={q.error} />
-      <Table<MemoryScope>
+      <DataTable<MemoryScope>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="code"
         loading={q.isLoading}
         dataSource={q.data?.data ?? []}
-        pagination={false}
         columns={[
           { title: "编码", dataIndex: "code", render: (v: string) => <b className="ops-mono">{v}</b> },
           { title: "说明", dataIndex: "description", render: (v: string) => v || <span className="ops-muted">—</span> },
@@ -110,9 +111,7 @@ function Scopes({ code }: { code: string }) {
             title: "",
             align: "right",
             render: (_, s) => (
-              <Button type="link" size="small" disabled={!admin} onClick={() => setEdit(s)}>
-                编辑
-              </Button>
+              <RowActions items={[{ key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEdit(s) }]} />
             ),
           },
         ]}

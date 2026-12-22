@@ -120,8 +120,8 @@
         1.65,
         3.55
       ],
-      "source": "retrieval/pipeline.py RetrievalService._recall / _candidates",
-      "responsibility": "一个库、一个表述的召回：语义（查询向量 → 稠密检索）、全文（问题文本 → BM25 检索，由 Milvus 分词）或混合（两路分别检索、并发，按主键去重后必须重排）。多个表述各自召回再交给融合。",
+      "source": "retrieval/pipeline.py RetrievalService._recall / _recall_many",
+      "responsibility": "一个库、一个表述的召回：语义（查询向量 → 稠密检索）、全文（问题文本 → BM25 检索，由 Milvus 分词）或混合（两路分别检索、并发，按主键去重后必须重排）。几个库、几个表述一起召回：查询向量按向量模型一次算完，向量库检索并发，正文一次取回，再各库按自己的设置重排。",
       "methods": [
         [
           "+",

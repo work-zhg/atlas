@@ -20,7 +20,7 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 | `uv run ruff check .` / `format --check` | 5,091 错（含 `.linux-deps`）+ 35 源码错 | **0 报错，1,056 文件格式全过** |
 | `uv run lint-imports` | 34 kept（`atlas_skill` 失效、缺 3 包） | **38 kept, 0 broken**（核心已补，少量旧契约仍有遗漏） |
 | `@atlas/chat-ui` 单元测试 | 0 条 | **2 文件 8/8 passed**（覆盖仍较薄） |
-| 前端 Typecheck + 浏览器 API 检查 | 未入 CI | **4 包 `tsc --noEmit` 0 错，`check:browser-apis` 通过**（`usercenter/web` 仍未入 CI） |
+| 前端 Typecheck + 浏览器 API 检查 | 未入 CI | **4 包 `tsc --noEmit` 0 错，`check:browser-apis` 通过**（`usercenter/web` 当时未入 CI，2026-12-22 已纳入） |
 | 全仓测试收集（`scripts/test-all.sh`） | 20 errors，漏 5 目录 | **覆盖全部 23 目录，逐目录收集 22/23 全过**（但 CI 运行期会因缺 `atlas` 库崩毁 9 个目录） |
 
 ---
@@ -129,7 +129,7 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 ### 3. 架构治理与可维护性
 - **跨服务样板复制漂移**：错误响应分裂为 3+1 套格式，身份中间件、UserCenter 客户端、`db/types.py`、`db/session.py` 复制 5~8 份，仍存在 `memory`/`modelgateway` 每次未命中新建 `httpx.AsyncClient`、`teamflow` 漏分页等漂移缺陷，亟需抽离轻量 `atlas-service-kit`。
 - **千行上帝文件未拆**：后端 `filesystem.py`（1536 行）、`agent/db/models.py`（1299 行）、`memory/store.py`（1038 行）、`teamflow/process/service.py`（1033 行）、`usercenter/app/service.py`（1008 行）、`usercenter/perm/data.py`（1005 行）；前端 `AgentStudio.tsx`（1369 行）、`McpService.tsx`（1055 行）、`DatasetPage.tsx`（935 行）。
-- **前后端契约与工程治理**：仅 2/9 服务生成 OpenAPI 类型且无 CI 漂移检查；`usercenter/web` 仍游离在根 `pnpm-workspace.yaml` 与 CI 之外；`mypy` 仍未纳入 dev group 与 CI；`@atlas/chat-ui` 缺 `exports` 封装；L1 回归基线仍在被忽略的 `var/` 中。
+- **前后端契约与工程治理**：仅 2/9 服务生成 OpenAPI 类型且无 CI 漂移检查；`usercenter/web` 游离在根 `pnpm-workspace.yaml` 与 CI 之外（2026-12-22 已纳入）；`mypy` 仍未纳入 dev group 与 CI；`@atlas/chat-ui` 缺 `exports` 封装；L1 回归基线仍在被忽略的 `var/` 中。
 
 ---
 
@@ -153,4 +153,4 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 ### P2（中期演进）
 1. `import-linter` 微服务间升级为 `type = "independence"`，清理 `knowledge/tests` 等残留 `from conftest import` 实现单进程全仓 `pytest`。
 2. 拆解千行上帝文件（`agent/db/models.py`、`filesystem.py`、`AgentStudio.tsx`、`McpService.tsx`、`DatasetPage.tsx` 等），清理 `db/models.py` 约束重名。
-3. 将 `usercenter/web` 纳入根 `pnpm-workspace` 与 CI，恢复 `mypy` 检查，推进全服务离线 OpenAPI 类型生成与可版本化的 L1 回归基线。
+3. ~~将 `usercenter/web` 纳入根 `pnpm-workspace` 与 CI~~（2026-12-22 已做），恢复 `mypy` 检查，推进全服务离线 OpenAPI 类型生成与可版本化的 L1 回归基线。

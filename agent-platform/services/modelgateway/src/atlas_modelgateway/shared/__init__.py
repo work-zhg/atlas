@@ -28,17 +28,14 @@ from .kernel import (
 from .params import EFFORT_LEVELS, GENERIC_KEYS, ParamSpec, ParamStyle
 from .partitions import PartitionKeeper
 from .sync import (
-    CONFIG_INVALIDATE_CHANNEL,
     KEY_VERSION_KEY,
     TENANT_VERSION_PREFIX,
     VERSION_KEY,
-    ConfigInvalidation,
     VersionWatch,
 )
 from .upstream import AddressGuard, UpstreamClient, UpstreamError
 
 __all__ = [
-    "CONFIG_INVALIDATE_CHANNEL",
     "EFFORT_LEVELS",
     "GENERIC_KEYS",
     "KEY_VERSION_KEY",
@@ -47,7 +44,6 @@ __all__ = [
     "AccountIssue",
     "AccountRef",
     "AddressGuard",
-    "ConfigInvalidation",
     "Egress",
     "Entry",
     "ErrorCategory",

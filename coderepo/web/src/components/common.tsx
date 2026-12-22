@@ -1,6 +1,6 @@
 "use client";
 
-/** coderepo-ui 各页共用的小件：页头、错误、头像、成员单元格、实例标志、提示。样子对着原型
+/** coderepo-ui 各页共用的小件：错误、头像、成员单元格、实例标志、提示。样子对着原型
  *  agent-platform/doc/prototype/coderepo.html。 */
 import { Alert, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
@@ -10,18 +10,6 @@ import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="cr-page-head">
-      <div className="cr-grow">
-        <h1>{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra}
-    </div>
-  );
-}
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.message;

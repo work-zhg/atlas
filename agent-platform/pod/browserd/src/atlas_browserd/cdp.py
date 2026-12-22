@@ -97,6 +97,7 @@ class CdpSession:
 
     async def local_storage(self, origins: Iterable[str]) -> list[dict[str, Any]]:
         out = []
+        # 逐个：本地存储只能站到那个源上读，一个源开一次临时页面
         for origin in sorted(set(origins)):
             try:
                 entries = await self._on_blank(origin, "Object.entries(localStorage)")
@@ -109,6 +110,7 @@ class CdpSession:
 
     async def set_local_storage(self, origins: Iterable[Mapping[str, Any]]) -> int:
         written = 0
+        # 逐个：本地存储只能站到那个源上写，一个源开一次临时页面
         for entry in origins:
             origin = str(entry.get("origin") or "")
             items = [
@@ -130,6 +132,7 @@ class CdpSession:
         return written
 
     async def clear_local_storage(self, origins: Iterable[str]) -> None:
+        # 逐个：本地存储只能站到那个源上清，一个源开一次临时页面
         for origin in set(origins):
             with contextlib.suppress(CdpError, TimeoutError):
                 await self._on_blank(origin, "localStorage.clear()")

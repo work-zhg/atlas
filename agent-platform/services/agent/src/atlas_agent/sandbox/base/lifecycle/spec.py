@@ -38,7 +38,8 @@ LABEL_PREFIX = "atlas."
 SANDBOX_LABEL = "atlas.sandbox"
 #: 和 atlas_tenancy.TenantNaming.LABEL 是同一个键
 TENANT_LABEL = "atlas.tenant"
-_MANAGED = {"atlas.managed": "true"}
+#: 平台建的沙箱都带：列一个 server 上的全部靠它
+MANAGED: Mapping[str, str] = MappingProxyType({"atlas.managed": "true"})
 
 #: K8s label 值：≤ 63 个字符，字母数字开头结尾，中间可有 -_.
 _LABEL_VALUE = re.compile(r"^(?:[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$")
@@ -56,12 +57,12 @@ class Labels:
     统一加 atlas. 前缀和 atlas.managed=true；建沙箱时基座再加 atlas.sandbox=<sandbox_uuid>。
     """
 
-    pairs: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(dict(_MANAGED)))
+    pairs: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(dict(MANAGED)))
 
     @classmethod
     def of(cls, **pairs: str) -> Labels:
         """Labels.of(user=…) → {"atlas.managed": "true", "atlas.user": …}。"""
-        out = dict(_MANAGED)
+        out = dict(MANAGED)
         for name, value in pairs.items():
             out[LABEL_PREFIX + _checked_name(name)] = _checked_value(name, value)
         return cls(MappingProxyType(out))

@@ -12,7 +12,8 @@
  *
  * ★ 修改下一轮对话起生效；原文不回显。
  */
-import { App as AntdApp, Button, Dropdown, Input, Modal, Segmented, Skeleton, Switch, Tag, Typography } from "antd";
+import { CountFilter, EmptyState, ListToolbar, PageHead } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Skeleton, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -31,8 +32,8 @@ import {
 import { copyText } from "@atlas/chat-ui/src/lib/clipboard";
 
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
-import pageStyles from "@/features/agents/agents.module.css";
 
 import { CredentialModal } from "./CredentialModal";
 import styles from "./credentials.module.css";
@@ -63,11 +64,15 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
   if (listQ.isLoading) return <Skeleton active style={{ padding: 24 }} />;
   if (listQ.error) {
     return (
-      <div className={pageStyles.page}>
-        <div className={pageStyles.body}>
-          <Typography.Text type="danger">{listQ.error.message}</Typography.Text>
-        </div>
-      </div>
+      <PageFrame head={<PageHead title="凭据" />}>
+        <Alert
+          type="error"
+          showIcon
+          message="凭据没有取到"
+          description={listQ.error.message}
+          action={<Button size="small" onClick={() => void listQ.refetch()}>重试</Button>}
+        />
+      </PageFrame>
     );
   }
   if (!data) return null;
@@ -92,6 +97,14 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
     })),
     onClick: ({ key }: { key: string }) => setDialog({ kind: "edit", type: key as CredentialKind }),
   };
+
+  const addButton = (
+    <Dropdown menu={addMenu} trigger={["click"]} placement="bottomRight">
+      <Button type="primary" icon={<Icon name="plus" size={14} />}>
+        添加凭据
+      </Button>
+    </Dropdown>
+  );
 
   const toggle = (c: Credential) =>
     actions.update.mutate(
@@ -138,20 +151,14 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
   };
 
   return (
-    <div className={pageStyles.page}>
-      <div className={pageStyles.body}>
-        <div className={styles.page}>
-          <div className={styles.head}>
-            <div className={styles.grow}>
-              <h1>
-                {title}
-                {owner.startsWith("agent:") && (
-                  <Tag color="blue" style={{ marginLeft: 8, verticalAlign: 3 }}>
-                    数字员工
-                  </Tag>
-                )}
-              </h1>
-              <p>
+    <PageFrame
+      head={
+        <>
+          <PageHead
+            title={title}
+            tags={owner.startsWith("agent:") && <Tag color="blue">数字员工</Tag>}
+            sub={
+              <>
                 {desc}
                 {data.owner.agent_id && (
                   <>
@@ -159,113 +166,82 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                     · <Link href={`/agents/${data.owner.agent_id}`}>打开智能体</Link>
                   </>
                 )}
-              </p>
-            </div>
-            {canManage && list.length > 0 && (
-              <Dropdown menu={addMenu} trigger={["click"]} placement="bottomRight">
-                <Button type="primary" icon={<Icon name="plus" size={14} />}>
-                  添加凭据
-                </Button>
-              </Dropdown>
-            )}
-          </div>
-
-          {repo && owner !== "shared" && (
-            <RepoStrip
-              owner={owner}
-              repo={repo}
-              onCreate={(instanceId, instanceName) => setDialog({ kind: "account", instanceId, instanceName })}
-            />
-          )}
-          {repoQ.data?.error && (
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-              代码仓库暂时连不上（{repoQ.data.error}）：凭据照常管理
-            </Typography.Paragraph>
-          )}
-
-          {list.length === 0 ? (
-            <div className={styles.list}>
-              <div className={styles.empty}>
-                <Icon name="key" size={28} />
-                <h3 style={{ margin: "10px 0 4px", color: "var(--fg)" }}>还没有凭据</h3>
-                <p style={{ margin: 0, fontSize: 13 }}>
-                  {owner === "shared"
-                    ? "在这里配的凭据，所有智能体都能用"
-                    : "访问代码仓库、私服、内部接口时需要的密钥、令牌和配置"}
-                </p>
-                {canManage && (
-                  <Dropdown menu={addMenu} trigger={["click"]}>
-                    <Button type="primary" style={{ marginTop: 14 }} icon={<Icon name="plus" size={14} />}>
-                      添加凭据
-                    </Button>
-                  </Dropdown>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              <Segmented
-                style={{ marginBottom: 12 }}
+              </>
+            }
+            extra={canManage && list.length > 0 && addButton}
+          />
+          {list.length > 0 && (
+            <ListToolbar>
+              <CountFilter
                 value={filter}
-                onChange={(v) => setFilter(v as typeof filter)}
+                onChange={setFilter}
                 options={[
-                  { value: "all", label: `全部 ${list.length}` },
-                  ...KIND_ORDER.map((t) => ({
-                    value: t,
-                    label: `${KINDS[t].title} ${list.filter((c) => c.kind === t).length}`,
-                  })),
+                  { value: "all", label: "全部", count: list.length },
+                  ...KIND_ORDER.map((k) => ({ value: k, label: KINDS[k].title, count: list.filter((c) => c.kind === k).length })),
                 ]}
               />
-              {shown.length === 0 ? (
-                <div className={styles.list}>
-                  <div className={styles.empty} style={{ padding: 28 }}>
-                    没有{filter === "all" ? "凭据" : KINDS[filter].title}
-                  </div>
-                </div>
-              ) : (
-                <div className={styles.list}>
-                  {shown.map((c) => (
-                    <CredentialRow
-                      key={c.id}
-                      c={c}
-                      repo={repo}
-                      readonly={!canManage}
-                      onToggle={() => toggle(c)}
-                      menu={more(c)}
-                      onTrust={(site) => setDialog({ kind: "trust", c, site })}
-                      onRetry={(rid) =>
-                        actions.retry.mutate(
-                          { id: c.id, rid },
-                          { onError: (e) => message.error(e.message) },
-                        )
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </>
+            </ListToolbar>
           )}
+        </>
+      }
+      bodyStyle={{ maxWidth: 1030 }}
+    >
+      {repo && owner !== "shared" && (
+        <RepoStrip
+          owner={owner}
+          repo={repo}
+          onCreate={(instanceId, instanceName) => setDialog({ kind: "account", instanceId, instanceName })}
+        />
+      )}
+      {repoQ.data?.error && (
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+          代码仓库暂时连不上（{repoQ.data.error}）：凭据照常管理
+        </Typography.Paragraph>
+      )}
 
-          {owner === "me" && data.shared.length > 0 && <SharedSection shared={data.shared} filter={filter} />}
-          {owner.startsWith("agent:") && (
-            <UseSharedSwitch
-              on={data.owner.use_shared ?? true}
-              pending={actions.setUseShared.isPending}
-              onChange={(v) =>
-                actions.setUseShared.mutate(v, {
-                  onSuccess: () => message.success(v ? "已使用共享凭据" : "这个数字员工不再使用共享凭据"),
-                  onError: (e) => message.error(e.message),
-                })
-              }
+      {list.length === 0 ? (
+        <EmptyState action={canManage && addButton}>
+          {owner === "shared"
+            ? "还没有共享凭据：在这里配的，所有智能体都能用"
+            : "还没有凭据：访问代码仓库、私服、内部接口时需要的密钥、令牌和配置放在这里"}
+        </EmptyState>
+      ) : shown.length === 0 ? (
+        <EmptyState>没有{filter === "all" ? "凭据" : KINDS[filter].title}</EmptyState>
+      ) : (
+        <div className={styles.list}>
+          {shown.map((c) => (
+            <CredentialRow
+              key={c.id}
+              c={c}
+              repo={repo}
+              readonly={!canManage}
+              onToggle={() => toggle(c)}
+              menu={more(c)}
+              onTrust={(site) => setDialog({ kind: "trust", c, site })}
+              onRetry={(rid) => actions.retry.mutate({ id: c.id, rid }, { onError: (e) => message.error(e.message) })}
             />
-          )}
-
-          <p className={styles.foot}>
-            <Icon name="check" size={12} /> 修改立即生效：下一轮对话起使用
-            {owner !== "shared" && "。本机 CLI 智能体用你电脑自己的凭据，不用这里的"}
-          </p>
+          ))}
         </div>
-      </div>
+      )}
+
+      {owner === "me" && data.shared.length > 0 && <SharedSection shared={data.shared} filter={filter} />}
+      {owner.startsWith("agent:") && (
+        <UseSharedSwitch
+          on={data.owner.use_shared ?? true}
+          pending={actions.setUseShared.isPending}
+          onChange={(v) =>
+            actions.setUseShared.mutate(v, {
+              onSuccess: () => message.success(v ? "已使用共享凭据" : "这个数字员工不再使用共享凭据"),
+              onError: (e) => message.error(e.message),
+            })
+          }
+        />
+      )}
+
+      <p className={styles.foot}>
+        <Icon name="check" size={12} /> 修改立即生效：下一轮对话起使用
+        {owner !== "shared" && "。本机 CLI 智能体用你电脑自己的凭据，不用这里的"}
+      </p>
 
       {dialog?.kind === "edit" && (
         <CredentialModal
@@ -345,12 +321,11 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
           }
         />
       )}
-    </div>
+    </PageFrame>
   );
 }
 
 // ───────────────────────────────────────────── 一行
-
 
 function usage(c: Credential): React.ReactNode {
   switch (c.kind) {

@@ -6,6 +6,7 @@ FakePermissions   用户中心：模型名 → 授权（用户或部门）；编
 from __future__ import annotations
 
 import itertools
+from collections.abc import Collection
 from typing import Any
 
 from atlas_modelgateway.errors import Unavailable
@@ -39,27 +40,35 @@ class FakePermissions:
         self.acls: dict[str, list[tuple[str, str, str, str]]] = {}
         #: 「全部模型」这类编码级授权：用户 → 级别
         self.type_levels: dict[str, str] = {ADMIN: "OWNER"}
-        self.users: dict[str, dict[str, Any]] = {
+        self.people: dict[str, dict[str, Any]] = {
             ADMIN: {"id": ADMIN, "name": "管理员", "status": "active", "dept": DEPT},
             ALICE: {"id": ALICE, "name": "alice", "status": "active", "dept": DEPT},
             BOB: {"id": BOB, "name": "bob", "status": "active", "dept": None},
             GONE: {"id": GONE, "name": "离职的人", "status": "disabled", "dept": None},
         }
         self.down = False
+        #: 问了用户中心几次
+        self.calls = 0
         self.removed: list[str] = []
         self._ids = itertools.count(1)
 
     def _check(self) -> None:
+        self.calls += 1
         if self.down:
             raise Unavailable("用户中心暂不可用", code="AUTHZ_UNAVAILABLE")
 
     def _covers(self, subject_type: str, subject_id: str, uid: str) -> bool:
         if subject_type == "user":
             return subject_id == uid
-        return (self.users.get(uid) or {}).get("dept") == subject_id
+        return (self.people.get(uid) or {}).get("dept") == subject_id
 
-    async def usable(self, subject: str) -> SubjectModels:
+    async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]:
+        if not subjects:
+            return {}
         self._check()
+        return {s: self._usable(s) for s in subjects}
+
+    def _usable(self, subject: str) -> SubjectModels:
         names = {
             model
             for model, rows in self.acls.items()
@@ -81,17 +90,22 @@ class FakePermissions:
         self.acls.pop(model, None)
         self.removed.append(model)
 
-    async def acl(self, model: str) -> list[dict[str, Any]]:
+    async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        if not models:
+            return {}
         self._check()
-        return [
-            {
-                "id": acl_id,
-                "permission": level,
-                "subject": {"type": t.upper(), "id": sid, "name": sid},
-                "include_sub": False,
-            }
-            for acl_id, level, t, sid in self.acls.get(model, [])
-        ]
+        return {
+            m: [
+                {
+                    "id": acl_id,
+                    "permission": level,
+                    "subject": {"type": t.upper(), "id": sid, "name": sid},
+                    "include_sub": False,
+                }
+                for acl_id, level, t, sid in self.acls.get(m, [])
+            ]
+            for m in models
+        }
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None:
         self._check()
@@ -108,14 +122,16 @@ class FakePermissions:
         self._check()
         return [
             {"user": {"id": uid}, "permission": "READ"}
-            for uid in self.users
+            for uid in self.people
             if any(self._covers(t, sid, uid) for _, _, t, sid in self.acls.get(model, []))
         ]
 
-    async def user(self, user_id: str) -> dict[str, Any] | None:
+    async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        if not user_ids:
+            return {}
         self._check()
-        return self.users.get(user_id)
+        return {u: self.people[u] for u in user_ids if u in self.people}
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
         self._check()
-        return next((u for u in self.users.values() if u["name"] == account), None)
+        return next((u for u in self.people.values() if u["name"] == account), None)

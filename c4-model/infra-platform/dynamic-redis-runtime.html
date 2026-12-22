@@ -35,49 +35,48 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：基础设施平台 - Redis 中间件运行时协作（拦截、防击穿与 PubSub 断线自愈）",
-  "description": "展示 atlas_redis 在高并发读防击穿、受保护写命令拦截，以及跨副本广播与断线重订阅自愈中的运行时交互；体现短命令池与单连接 PubSubHub 的舱壁隔离。读的例子是一份按租户的配置快照：现在没有业务方用 CoalescedCache（模型网关原来用它缓存租户状态，业务系统不再存租户状态后去掉了），图示的是它的用法。",
+  "title": "动态图：基础设施平台 - Redis 中间件运行时协作（拦截、跨副本通知与断线补一次）",
+  "description": "两段：受保护的限流脚本怎样穿过拦截链；副本 A 改了配置，副本 B 怎样马上清掉缓存，断线那几秒漏掉的又怎样补回来。例子是模型网关的配置快照。跨副本通知的分层见 code-notices.html。",
   "boundaries": [
     {
-      "id": "gw",
-      "name": "业务服务实例（以模型网关 / Agent 为例）",
+      "id": "a",
+      "name": "副本 A（模型平台）",
       "type": "Container: Python / FastAPI"
     },
     {
-      "id": "lib",
-      "name": "atlas_redis（共享客户端中间件库）",
-      "type": "Component: Embedded Library",
-      "in": "gw"
+      "id": "b",
+      "name": "副本 B（模型网关）",
+      "type": "Container: Python / FastAPI"
     }
   ],
   "participants": [
-    {
-      "id": "caller",
-      "kind": "component",
-      "name": "业务入口",
-      "technology": "Admission / Approval",
-      "in": "gw"
-    },
-    {
-      "id": "cache",
-      "kind": "component",
-      "name": "CoalescedCache",
-      "technology": "Singleflight + Stale",
-      "in": "lib"
-    },
     {
       "id": "client",
       "kind": "component",
       "name": "RedisClient + 拦截链",
       "technology": "Guard / OTel / Breaker",
-      "in": "lib"
+      "in": "b"
     },
     {
-      "id": "pubsub",
+      "id": "caller",
+      "kind": "component",
+      "name": "业务入口",
+      "technology": "Admission · ConfigSnapshot",
+      "in": "b"
+    },
+    {
+      "id": "bus",
+      "kind": "component",
+      "name": "NoticeBus",
+      "technology": "按通知分发 · 有界队列",
+      "in": "b"
+    },
+    {
+      "id": "hub",
       "kind": "component",
       "name": "PubSubHub",
-      "technology": "单连接多路复用",
-      "in": "lib"
+      "technology": "一条订阅连接",
+      "in": "b"
     },
     {
       "id": "redis",
@@ -86,6 +85,13 @@
       "name": "Redis 7",
       "technology": "RESP3 / TCP",
       "color": "#bf101d"
+    },
+    {
+      "id": "pub",
+      "kind": "component",
+      "name": "Notices",
+      "technology": "atlas_notices",
+      "in": "a"
     },
     {
       "id": "pg",
@@ -97,43 +103,6 @@
     }
   ],
   "messages": [
-    {
-      "from": "caller",
-      "to": "cache",
-      "description": "并发请求读同一个热点 key：get_or_load(key)",
-      "details": {
-        "note": "本地 TTL 刚过期时，同一瞬间可能有数十个请求到达；CoalescedCache 用 key 级 Future 合并，只放 1 个协程回源。例子是一份按租户的配置快照（授权快照同理）。",
-        "items": [
-          [
-            "key",
-            "KeySpace('modelgw', 'tenant').key(tenant_uuid)",
-            "atlas:modelgw:sys:tenant:0195..."
-          ],
-          [
-            "ttl_s / stale_ttl_s",
-            "CoalescedCache 构造参数",
-            "5.0s / 60.0s"
-          ]
-        ]
-      }
-    },
-    {
-      "from": "cache",
-      "to": "pg",
-      "description": "仅首协程回源查库（其余并发共享 Future）",
-      "technology": "SQL / TCP"
-    },
-    {
-      "from": "pg",
-      "to": "cache",
-      "description": "返回最新值（若 DB 闪断且在 stale_ttl_s 内，降级返回旧缓存并告警）",
-      "technology": "SQL / TCP"
-    },
-    {
-      "from": "cache",
-      "to": "caller",
-      "description": "返回结果（不击穿 DB、不因瞬断 500）"
-    },
     {
       "from": "caller",
       "to": "client",
@@ -172,47 +141,86 @@
       "description": "记录 OTel 延迟/慢日志并返回放行结果（超时熔断时降级放行）"
     },
     {
-      "from": "cache",
-      "to": "pubsub",
-      "description": "启动时向单连接中心订阅这份配置的变更频道",
+      "from": "bus",
+      "to": "hub",
+      "description": "启动时登记要收的频道",
       "details": {
-        "note": "所有订阅者共用进程内唯一 1 条 PubSub TCP 连接；仅首个本地订阅者触发对 Redis 的 SUBSCRIBE。",
+        "note": "on(CONFIG_CHANGED, 清掉这个企业的配置, catch_up=清掉全部)。登记时必须写「漏了怎么补」，Notice 上必须写兜底时间。一个进程只有一条订阅连接，不占平时读写用的池。",
         "items": [
           [
-            "channel",
-            "KeySpace('ops', 'tenant').key('changed')",
-            "atlas:ops:sys:tenant:changed"
+            "频道",
+            "Notice.channel",
+            "atlas:modelgw:sys:notice:config-changed"
+          ],
+          [
+            "兜底",
+            "Notice.fallback_s",
+            "30 秒"
           ]
         ]
       }
     },
     {
-      "from": "pubsub",
+      "from": "hub",
       "to": "redis",
-      "description": "经专用长连接发送 SUBSCRIBE（不占 commands 池）",
+      "description": "SUBSCRIBE；收到回执才算订阅好",
       "technology": "RESP3 Pub/Sub"
+    },
+    {
+      "from": "hub",
+      "to": "bus",
+      "description": "订阅好了 → 补一次：清掉全部缓存",
+      "details": {
+        "note": "从启动到订阅好这一小段时间可能漏了消息，所以第一次订阅好也要补。"
+      }
+    },
+    {
+      "from": "pub",
+      "to": "pg",
+      "description": "同一个事务：改配置，登记「提交后发」",
+      "technology": "SQL / TCP"
+    },
+    {
+      "from": "pub",
+      "to": "redis",
+      "description": "事务提交了才 PUBLISH，消息里只有企业编号",
+      "technology": "RESP3 / TCP",
+      "details": {
+        "note": "回滚就不发；发不出去不抛，副本 B 最晚 30 秒后自己发现。"
+      }
     },
     {
       "from": "redis",
-      "to": "pubsub",
-      "description": "别的副本改了这份配置，推送失效消息",
+      "to": "hub",
+      "description": "推给每个订阅了的副本",
       "technology": "RESP3 Pub/Sub"
     },
     {
-      "from": "pubsub",
-      "to": "cache",
-      "description": "按本地路由表投递给订阅队列，立刻驱逐对应的旧缓存"
+      "from": "hub",
+      "to": "bus",
+      "description": "原样交上来，放进这种通知的队列",
+      "details": {
+        "note": "处理不过来、队列满了，就把积压的合并成一次「当全变了」，不悄悄丢。"
+      }
     },
     {
-      "from": "pubsub",
+      "from": "bus",
+      "to": "caller",
+      "description": "清掉这个企业的配置，下次用到再取"
+    },
+    {
+      "from": "hub",
       "to": "redis",
-      "description": "【断线自愈】连接闪断后指数退避重连并自动重发全量 SUBSCRIBE",
-      "technology": "RESP3 Pub/Sub"
+      "description": "连接断了：退避重连、重新订阅",
+      "technology": "RESP3 Pub/Sub",
+      "details": {
+        "note": "Redis 的发布订阅不留离线消息，断线那几秒发的谁也收不到。对面没了、这边不知道的半开连接，靠每隔一会儿发 PING 认出来。"
+      }
     },
     {
-      "from": "pubsub",
-      "to": "cache",
-      "description": "向在听订阅者投递 Resubscribed 哨兵，触发回库核对防断线漏信号"
+      "from": "hub",
+      "to": "bus",
+      "description": "重新订阅好了 → 再补一次：清掉全部缓存"
     }
   ]
 }

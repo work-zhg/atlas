@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
@@ -17,6 +18,14 @@ class KeyRepository:
 
     async def by_code(self, code: str) -> Key | None:
         return await self.session.scalar(select(Key).where(Key.code == code))
+
+    async def by_codes(self, codes: Iterable[str]) -> dict[str, Key]:
+        """编码 → 密钥（连同版本），一次查完；没有的不在里面。"""
+        wanted = set(codes)
+        if not wanted:
+            return {}
+        rows = await self.session.scalars(select(Key).where(Key.code.in_(wanted)))
+        return {key.code: key for key in rows}
 
     async def by_uuid(self, key_uuid: UUID, *, lock: bool = False) -> Key | None:
         """lock=True：锁住密钥行再加载版本 —— 改这把密钥的一切（管理操作、到期轮换、到期销毁）

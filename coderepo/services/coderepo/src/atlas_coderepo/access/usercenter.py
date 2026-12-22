@@ -2,7 +2,8 @@
 
     授权快照     GET /open/v1/users/{uid}/authz：能不能用「代码仓库」、所属租户、是否停用
     实例级别     GET /open/v1/data-permissions/accessible：「代码仓库实例」编码级 + 逐个实例
-    成员目录     GET /open/v1/users?types=human,digital、/open/v1/users/{uid}、/open/v1/depts/tree
+    成员目录     GET /open/v1/users?types=human,digital、/open/v1/users/{uid}、/open/v1/depts/tree，
+                 POST /open/v1/users/batch（一批人，含已停用的）
     数据对象     接入实例时登记（接入人是 Owner）、断开时删掉
 
 ★ 以本应用的身份调（X-Caller-App: coderepo），带上租户和操作人（X-Tenant-Id、X-Uid）。内网免令牌。
@@ -26,6 +27,8 @@ __all__ = ["UserCenterGateway"]
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
+#: 一次最多查多少个用户（用户中心接口的上限）
+_BATCH = 500
 
 
 class UserCenterGateway:
@@ -163,6 +166,16 @@ class UserCenterGateway:
         if r.status_code >= 400:
             raise _rejected(r, "查用户")
         return dict(r.json())
+
+    async def users_by_ids(self, tenant: UUID, uids: list[str]) -> list[dict[str, Any]]:
+        """一批用户（含已停用的），一次取回；查不到的不在结果里。没有部门路径，只有部门 id。"""
+        out: list[dict[str, Any]] = []
+        for i in range(0, len(uids), _BATCH):
+            r = await self._call("POST", "/users/batch", tenant, json={"ids": uids[i : i + _BATCH]})
+            if r.status_code >= 400:
+                raise _rejected(r, "查一批用户")
+            out.extend(r.json() or [])
+        return out
 
     async def depts(self, tenant: UUID) -> list[dict[str, Any]]:
         r = await self._call("GET", "/depts/tree", tenant)

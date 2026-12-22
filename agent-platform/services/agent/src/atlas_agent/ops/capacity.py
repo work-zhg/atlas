@@ -1,7 +1,7 @@
 """容量契约在 Atlas 的实现（c4-model/agent/code-ops.html · CapacityOps）。
 
     GET  /ops/v1/capacity                 总容量（每个实例的并发槽位）和全平台的用量
-    GET  /ops/v1/quotas                   默认份额，和单独定过份额的租户
+    GET  /ops/v1/quotas                   默认份额，和单独定过份额的租户（分页，带用量）
     PUT  /ops/v1/quotas/default           改默认份额（系统参数 capacity.default_*）
     PUT  /ops/v1/quotas/{tenant_uuid}     改一个租户的份额；use_default = 回到默认份额
     GET  /ops/v1/usage/{tenant_uuid}      一个租户的份额和用量
@@ -19,10 +19,10 @@ from uuid import UUID
 import sqlalchemy as sa
 from atlas_opsapi import OperatorStamp
 from atlas_tenancy import SystemReason, TenantScope
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from ..capacity import CapacityService, Quota
+from ..capacity import CapacityService, Quota, Used
 from ..db.models import Run, StorageUsageRow, TenantCapacityRow, UserSandboxRow
 from ..db.session import get_sessionmaker
 from ..deps import SettingsDep
@@ -63,22 +63,25 @@ class QuotaOut(QuotaIn):
     pass
 
 
+class UsageOut(BaseModel):
+    running_runs: int
+    sandboxes: int
+    storage_bytes: int
+
+
 class TenantQuotaOut(QuotaOut):
     tenant_uuid: UUID
     is_default: bool
+    usage: UsageOut
     updated_by: str | None = None
     updated_at: datetime | None = None
 
 
 class QuotasOut(BaseModel):
     default: QuotaOut
+    #: 这一页；最近改的在前
     tenants: list[TenantQuotaOut]
-
-
-class UsageOut(BaseModel):
-    running_runs: int
-    sandboxes: int
-    storage_bytes: int
+    total: int
 
 
 class TenantUsageOut(BaseModel):
@@ -93,6 +96,12 @@ class CapacityOut(BaseModel):
     runs_per_instance: int
     #: 全平台现在的用量
     usage: UsageOut
+
+
+def _usage_out(u: Used) -> UsageOut:
+    return UsageOut(
+        running_runs=u.running_runs, sandboxes=u.sandboxes, storage_bytes=u.storage_bytes
+    )
 
 
 def _quota_out(q: Quota) -> QuotaOut:
@@ -128,20 +137,34 @@ async def capacity(_: Operator, settings: SettingsDep) -> CapacityOut:
 
 
 @router.get("/quotas", response_model=QuotasOut)
-async def quotas(_: Operator, request: Request) -> QuotasOut:
+async def quotas(
+    _: Operator,
+    request: Request,
+    capacity: Capacity,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> QuotasOut:
     runs, sandboxes, storage = await request.app.state.runtime_config.capacity_defaults()
     default = QuotaOut(
         running_runs=runs or None, sandboxes=sandboxes or None, storage_bytes=storage or None
     )
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
+            own = TenantCapacityRow.is_default.is_(False)
+            total = await session.scalar(sa.select(sa.func.count(TenantCapacityRow.id)).where(own))
             rows = list(
                 await session.scalars(
-                    sa.select(TenantCapacityRow).where(TenantCapacityRow.is_default.is_(False))
+                    sa.select(TenantCapacityRow)
+                    .where(own)
+                    .order_by(TenantCapacityRow.updated_at.desc(), TenantCapacityRow.id)
+                    .limit(limit)
+                    .offset(offset)
                 )
             )
+            used = await capacity.used_of(session, [r.tenant_uuid for r in rows])
     return QuotasOut(
         default=default,
+        total=total or 0,
         tenants=[
             TenantQuotaOut(
                 tenant_uuid=r.tenant_uuid,
@@ -149,6 +172,7 @@ async def quotas(_: Operator, request: Request) -> QuotasOut:
                 sandboxes=r.sandboxes,
                 storage_bytes=r.storage_bytes,
                 is_default=False,
+                usage=_usage_out(used[r.tenant_uuid]),
                 updated_by=r.updated_by,
                 updated_at=r.updated_at,
             )
@@ -170,6 +194,7 @@ async def set_default(body: QuotaIn, op: Operator, request: Request) -> QuotaOut
             None if body.storage_bytes is None else body.storage_bytes // _MB,
         ),
     )
+    # 逐个：固定三个系统参数，各自比对版本号再写
     for key, value in values:
         entry = await config.config.entry(key.name)
         await config.config.set(
@@ -208,7 +233,5 @@ async def _usage(capacity: CapacityService) -> TenantUsageOut:
         tenant_uuid=u.tenant_uuid,
         quota=_quota_out(u.quota),
         is_default=u.is_default,
-        usage=UsageOut(
-            running_runs=u.running_runs, sandboxes=u.sandboxes, storage_bytes=u.storage_bytes
-        ),
+        usage=_usage_out(u.used),
     )

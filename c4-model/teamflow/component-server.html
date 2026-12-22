@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：AI TeamFlow - TeamFlow 服务",
-  "description": "目标模型。组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知，前面是四个入口，协调层是多副本共用的基础设施（领域之间的类级依赖见 code-domains.html）。三个业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、表单定义、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/，api/ 是入口。整体设计见 design-teamflow.html",
+  "description": "目标模型。组件按领域拆：访问控制、团队、项目、流程模板、流程市场、流程运行、流程空间、节点协作、待办与通知，前面是四个入口，跨副本通知是多副本共用的公共库（领域之间的类级依赖见 code-domains.html）。三个业务入口都先经访问控制判身份、操作码和团队级别，图中只画了管理接口那条；流程结构（顺序步骤 + 并行组、表单定义、依赖推导、发布校验）是流程模板、流程市场、流程运行共用的共享内核，图中不画。各领域读写自己的表（PostgreSQL，除流程市场外都带租户，按当前租户自动过滤），图中不画数据库；运营接口删租户时还要分批删各领域的表，图中未画。代码按领域分包：access/、teams/、projects/、templates/、market/、process/、space/、collab/、inbox/，api/ 是入口。整体设计见 design-teamflow.html",
   "system": "AI TeamFlow",
   "container": "TeamFlow 服务",
   "elements": [
@@ -183,9 +183,9 @@
     {
       "id": "coord",
       "kind": "component",
-      "name": "协调层",
-      "technology": "redis-py 异步",
-      "description": "事务提交后的唤醒广播、实时事件扇出到各副本、团队级别缓存的失效广播；不配 Redis 时退回单进程内存实现。",
+      "name": "跨副本通知",
+      "technology": "atlas_notices · atlas_redis",
+      "description": "事务提交后告诉全部副本：流程变了（推给页面）、节点有活了（去投递）、团队成员变了（清级别缓存）。漏了就补一次；不配 Redis 时退回单进程内存实现。",
       "at": [
         2.9,
         5.2
@@ -197,7 +197,7 @@
       "shape": "queue",
       "technology": "Redis 7",
       "name": "Redis",
-      "description": "唤醒广播、实时事件扇出、缓存失效广播。",
+      "description": "跨副本通知。",
       "at": [
         2.9,
         6.5

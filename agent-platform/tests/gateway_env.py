@@ -222,7 +222,7 @@ async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> dict[str, Any]
         headers=ATLAS,
     )
     assert r.status_code == 200, r.text
-    keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()
+    keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
     return dict(next(k for k in keys if k["client_code"] == str(agent)))
 
 

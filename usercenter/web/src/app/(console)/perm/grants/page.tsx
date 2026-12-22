@@ -5,13 +5,21 @@
  * 继承来的授权写明来自哪个部门，点击跳过去；只能在来源处撤销。
  * ?subject=dept:<id> | user:<id> 直接定位（组织架构、人员详情的「授权」按钮带）。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Table, Tree } from "antd";
+import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Tree } from "antd";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
-import { buildDeptTree, PageHead, PersonAvatar, SquareIcon, StatusTag, useDirectoryDepts, UserSelect } from "@/components/common";
+import {
+  buildDeptTree,
+  PersonAvatar,
+  SquareIcon,
+  StatusTag,
+  useDirectoryDepts,
+  UserSelect,
+} from "@/components/common";
 import { useGrantMutations } from "@/components/grantActions";
 import { CheckOption, RoleChecks, usePositions } from "@/components/grantPickers";
 import { Icon } from "@/components/Icon";
@@ -132,12 +140,14 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
   const table = (kind: "role" | "position") => {
     const rows = [...own, ...inherited].filter((g) => g.kind === kind);
     return (
-      <Table<GrantRow>
+      <DataTable<GrantRow>
+        inset
         rowKey="id"
-        pagination={false}
         loading={data.isLoading}
+        error={data.error}
+        onRetry={() => void data.refetch()}
         dataSource={rows}
-        locale={{ emptyText: kind === "role" ? "没有角色" : "没有岗位" }}
+        empty={kind === "role" ? "没有角色" : "没有岗位"}
         columns={[
           {
             title: kind === "role" ? "角色" : "岗位",
@@ -178,16 +188,16 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             render: (_, g) =>
               own.includes(g) ? (
                 can("grant:manage") && (
-                  <span className="uc-nw">
-                    {g.subject.type === "dept" && (
-                      <Button type="text" size="small" onClick={() => actions.toggleSub(g)}>
-                        {g.include_sub ? "改为仅本部门" : "改为含下级"}
-                      </Button>
-                    )}
-                    <Button type="text" size="small" danger onClick={() => actions.revoke(g)}>
-                      撤销
-                    </Button>
-                  </span>
+                  <RowActions
+                    items={[
+                      g.subject.type === "dept" && {
+                        key: "sub",
+                        label: g.include_sub ? "改为仅本部门" : "改为含下级部门",
+                        onClick: () => actions.toggleSub(g),
+                      },
+                      { key: "revoke", label: "撤销", danger: true, onClick: () => actions.revoke(g) },
+                    ]}
+                  />
                 )
               ) : (
                 <span className="uc-sub">在来源处管理</span>

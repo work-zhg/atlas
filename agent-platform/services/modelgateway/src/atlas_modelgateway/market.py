@@ -281,26 +281,37 @@ class MarketService:
             raise Conflict("本企业已经添加过这个模型了")
         if await self.session.scalar(select(GwModel.id).where(GwModel.name == model.name)):
             raise Conflict(f"本企业已经有叫 {model.name} 的模型了：先把自己那个改掉或删掉")
-        row = GwMarketAdoption(
-            market_model_uuid=model.uuid,
-            visibility=visibility,
-            enabled=True,
-            source=source,
-            created_by=actor,
-        )
-        self.session.add(row)
-        await self.session.flush()
+        (row,) = await self._add([model], visibility=visibility, source=source, actor=actor)
         if visibility == "private" and self.perms is not None:
             await self.perms.register(model.name, model.display_name or model.name, actor)
-        audit.record(
-            self.session,
-            actor=actor,
-            action="market.adopt",
-            target=f"model:{model.name}",
-            source=source,
-        )
-        await self._changed_in_tenant(model.name, keys=True)
         return row
+
+    async def _add(
+        self, models: Sequence[GwMarketModel], *, visibility: str, source: str, actor: str
+    ) -> list[GwMarketAdoption]:
+        """登记本企业添加了这几个，一次写完。能不能加由调用方先判断。"""
+        rows = [
+            GwMarketAdoption(
+                market_model_uuid=m.uuid,
+                visibility=visibility,
+                enabled=True,
+                source=source,
+                created_by=actor,
+            )
+            for m in models
+        ]
+        self.session.add_all(rows)
+        await self.session.flush()
+        for m in models:
+            audit.record(
+                self.session,
+                actor=actor,
+                action="market.adopt",
+                target=f"model:{m.name}",
+                source=source,
+            )
+            self._changed_in_tenant(m.name)
+        return rows
 
     async def adoption(self, uuid: UUID) -> tuple[GwMarketAdoption, GwMarketModel]:
         row = await self.session.scalar(
@@ -336,7 +347,7 @@ class MarketService:
             visibility=row.visibility,
             enabled=row.enabled,
         )
-        await self._changed_in_tenant(model.name, keys=True)
+        self._changed_in_tenant(model.name)
         return row
 
     async def remove(self, uuid: UUID, *, actor: str, action: str = "market.remove") -> None:
@@ -352,7 +363,7 @@ class MarketService:
                     "删 %s 的数据对象失败（授权后可选时才有）", model.name, exc_info=True
                 )
         audit.record(self.session, actor=actor, action=action, target=f"model:{model.name}")
-        await self._changed_in_tenant(model.name, keys=True)
+        self._changed_in_tenant(model.name)
 
     async def adopt_defaults(self, *, source: str, actor: str) -> list[GwMarketModel]:
         """添加全部上架中、且「开通时默认添加」的市场模型（已经添加过、和本企业模型重名的跳过）。"""
@@ -365,15 +376,14 @@ class MarketService:
             if m.name in own:
                 logger.warning("企业已经有叫 %s 的模型，默认添加跳过它", m.name)
                 continue
-            await self.adopt(m.uuid, source=source, actor=actor)
             added.append(m)
+        await self._add(added, visibility="public", source=source, actor=actor)
         return added
 
-    async def _changed_in_tenant(self, name: str, *, keys: bool) -> None:
+    def _changed_in_tenant(self, name: str) -> None:
         """本企业的配置变了；勾选了这个模型的 Key 重算有效模型（下一步由调用方做）。"""
         notify.mark(self.session, tenant_changed=True)
-        if keys:
-            self.session.info.setdefault("market_keys", set()).add(name)
+        self.session.info.setdefault("market_keys", set()).add(name)
 
     # ── 运营侧（平台范围）──────────────────────────────────────────────
 
@@ -451,6 +461,7 @@ class MarketService:
         if model.status != "listed":
             raise Conflict(f"{model.name} {STATUS_TEXT[model.status]}，不能提供给企业")
         added = 0
+        # 逐个：每个企业进入自己的租户上下文、各自一个保存点，一家撞名不影响别家
         for tenant in dict.fromkeys(tenants):
             with TenantScope.enter(tenant):
                 try:

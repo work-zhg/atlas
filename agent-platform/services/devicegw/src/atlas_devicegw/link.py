@@ -1,6 +1,7 @@
 """设备连接（c4-model/agent/devicegw/code-devicegw-link.html）。
 
-    LinkServer   接住连接器的控制连接：查版本 → 核对令牌 → 本实例登记 → 写在线表；心跳续期
+    LinkServer   接住连接器的控制连接：查版本 → 核对令牌 → 本实例登记 → 写在线表；
+                 心跳续期（登记丢了补写、被别的实例上的新连接取代就关掉自己）
     DeviceLink   本实例上一台设备的连接，里面多路复用会话流和文件流
     DeviceAuth   Agent 服务内部接口的客户端：核对设备令牌、兑换配对码
 
@@ -25,6 +26,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -176,8 +178,9 @@ class LinkServer:
         link = self._links.get(device)
         return link if link is not None and not link.mux.done else None
 
-    async def presence(self, device: str) -> dict[str, Any] | None:
-        return await self._presence.get(device)
+    async def presence(self, devices: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """几台设备一次查；不在线的不在结果里。"""
+        return await self._presence.get_many(devices)
 
     async def pair(self, code: str, report: dict[str, Any]) -> dict[str, Any] | None:
         return await self._auth.redeem(code, report)
@@ -238,20 +241,19 @@ class LinkServer:
         if previous is not None:
             logger.info("设备 %s 换了一条连接，关闭旧的", device)
             await previous.supersede()
-        await self._presence.put(
-            {
-                "device": device,
-                "owner": link.owner,
-                "name": link.name,
-                "instance": self._instance,
-                "link": link_id,
-                "report": {**report, "connector_version": version},
-                "connected_at": time.time(),
-            }
-        )
+        presence = {
+            "device": device,
+            "owner": link.owner,
+            "name": link.name,
+            "instance": self._instance,
+            "link": link_id,
+            "report": {**report, "connector_version": version},
+            "connected_at": time.time(),
+        }
+        await self._presence.put(presence)
         await ws.send_text(json.dumps({"t": "welcome", "device": device, "name": link.name}))
         logger.info("设备 %s（%s）已连上", device, link.name)
-        refresher = asyncio.create_task(self._keep_present(device, link_id))
+        refresher = asyncio.create_task(self._keep_present(link, presence))
         try:
             await link.mux.run()
         finally:
@@ -261,11 +263,19 @@ class LinkServer:
             await self._presence.drop(device, link_id)
             logger.info("设备 %s 断开", device)
 
-    async def _keep_present(self, device: str, link: str) -> None:
+    async def _keep_present(self, link: DeviceLink, presence: dict[str, Any]) -> None:
+        """心跳：续期，登记丢了补写；设备已经连到别的实例上了，就关掉这条没人用的旧连接。"""
         while True:
             await asyncio.sleep(max(1.0, self._settings.presence_ttl_s / 3))
-            with contextlib.suppress(Exception):
-                await self._presence.touch(device, link)
+            try:
+                mine = await self._presence.keep(presence)
+            except Exception as exc:  # Redis 暂时连不上：下一次心跳再写
+                logger.warning("设备 %s 的在线登记没续上：%s", link.device, exc)
+                continue
+            if not mine:
+                logger.info("设备 %s 在别的实例上有了更新的连接，关闭这一条", link.device)
+                await link.supersede()
+                return
 
 
 def _bearer(ws: WebSocket) -> str | None:

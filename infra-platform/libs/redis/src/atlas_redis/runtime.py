@@ -3,7 +3,7 @@
 每个业务服务在组合根 / FastAPI lifespan 中持有一份 RedisRuntime 单例：
   · commands  短命令池（socket_timeout=2s）+ Guard / Telemetry / Resilience 中间件链
   · blocking  阻塞读池（socket_timeout=None）专供 XREAD BLOCK / BLPOP
-  · pubsub    单连接多路复用 PubSubHub（进程内仅占 1 条长连接）
+  · notices   跨副本通知 NoticeBus，走 PubSubHub 那一条专用订阅连接（进程内只占 1 条）
   · scripts   Lua 脚本注册中心（EVALSHA 自动回退）
 
 ★ 调用方拿 runtime.commands / runtime.blocking 来用、绝不手动 aclose()；统一由 lifespan 退出关闭。
@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator, Callable, Sequence
-from typing import Any, TypeVar
+from typing import Any
 
 import redis.asyncio as aioredis
 from atlas_redislock import RedisLock
 
-from .cache import CoalescedCache
 from .client import RedisClient
 from .config import RedisConfig
 from .keyspace import KeySpace
@@ -29,14 +28,13 @@ from .middleware import (
     ResilienceMiddleware,
     TelemetryMiddleware,
 )
+from .notices import NoticeBus
 from .pubsub import PubSubHub
 from .quota import AtomicQuota
 from .scripts import ScriptRegistry
 from .stream import StreamChannel
 
 __all__ = ["RedisRuntime"]
-
-T = TypeVar("T")
 
 
 def _build_client(
@@ -145,17 +143,17 @@ class RedisRuntime:
         self.pubsub = PubSubHub(
             commands=self.commands,
             pubsub_factory=_pubsub_factory or _default_pubsub_factory,
-            queue_maxsize=config.pubsub_queue_maxsize,
             backoff_min_s=config.pubsub_backoff_min_s,
             backoff_max_s=config.pubsub_backoff_max_s,
         )
+        self.notices = NoticeBus(self.pubsub, queue_maxsize=config.pubsub_queue_maxsize)
 
     # ------------------------------------------------------------------ 生命周期
 
     @contextlib.asynccontextmanager
     async def lifespan(self) -> AsyncIterator[RedisRuntime]:
-        """FastAPI lifespan 集成：启动 PubSubHub，退出时先停 PubSub 再安全关池。"""
-        self.pubsub.start()
+        """FastAPI lifespan 集成：开始收通知，退出时先停通知再安全关池。"""
+        self.notices.start()
         try:
             yield self
         finally:
@@ -163,7 +161,7 @@ class RedisRuntime:
 
     async def aclose(self) -> None:
         """优雅释放全部连接池与后台订阅连接。"""
-        await self.pubsub.stop()
+        await self.notices.stop()
         if self._pubsub_raw is not None:
             with contextlib.suppress(Exception):
                 await self._pubsub_raw.aclose()
@@ -197,12 +195,8 @@ class RedisRuntime:
                 "slow_commands": self.telemetry.stats.slow_commands,
                 "degraded": self.telemetry.stats.degraded,
             },
-            "pubsub": {
-                "connected": self.pubsub.connected,
-                "active_channels": self.pubsub.active_channels,
-                "active_subscribers": self.pubsub.active_subscribers,
-                "reconnect_count": self.pubsub.reconnect_count,
-            },
+            "pubsub": self.pubsub.stats(),
+            "notices": self.notices.stats(),
         }
 
     # ------------------------------------------------------------------ 高阶原语工厂
@@ -234,19 +228,3 @@ class RedisRuntime:
 
     def quota(self, *, fail_open: bool = True) -> AtomicQuota:
         return AtomicQuota(commands=self.commands, scripts=self.scripts, fail_open=fail_open)
-
-    def cache(
-        self,
-        *,
-        ttl_s: float = 5.0,
-        stale_ttl_s: float = 60.0,
-        max_entries: int = 10_000,
-        invalidate_channel: str | None = None,
-    ) -> CoalescedCache[Any]:
-        return CoalescedCache(
-            ttl_s=ttl_s,
-            stale_ttl_s=stale_ttl_s,
-            max_entries=max_entries,
-            pubsub=self.pubsub if invalidate_channel else None,
-            invalidate_channel=invalidate_channel,
-        )

@@ -186,7 +186,7 @@ class AdoptionPatch(BaseModel):
 
 async def _refresh_keys(session: AsyncSession, keys: Any) -> None:
     """添加、停用、移除了市场模型：本企业勾选了它的 Key 重算有效模型。"""
-    await keys.refresh_many(await keys_to_refresh(session))
+    await keys.refresh_after(await keys_to_refresh(session))
 
 
 @router.get("/models", response_model=list[MarketModelOut])
@@ -450,7 +450,7 @@ def ops_router() -> APIRouter:
         st = request.app.state
         with TenantScope.enter(tenant_id):
             keys = KeyService(session, ModelRegistry(session, st.perms), st.subjects, st.secrets)
-            await keys.refresh_many(await keys_to_refresh(session))
+            await keys.refresh_after(await keys_to_refresh(session))
         return {"revoked": True}
 
     return r

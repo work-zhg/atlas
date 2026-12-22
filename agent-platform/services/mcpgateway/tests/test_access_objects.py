@@ -104,11 +104,11 @@ async def test_g0004_backfills_data_objects() -> None:
     """g0003 → g0004：每个服务一条 McpServer，uc_registered 的工具各一条 McpTool。"""
     from alembic import command
     from alembic.config import Config
-    from atlas_mcpgateway.__main__ import MIGRATIONS_DIR
+    from atlas_mcpgateway.__main__ import SCHEMA
     from atlas_mcpgateway.settings import get_settings
 
     cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    cfg.set_main_option("script_location", str(SCHEMA.scripts))
     cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
     tenant, svc = uuid4(), uuid4()
     await asyncio.to_thread(command.downgrade, cfg, "g0003")

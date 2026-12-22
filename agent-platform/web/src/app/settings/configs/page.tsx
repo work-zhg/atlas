@@ -7,11 +7,12 @@
  *
  * ★ 镜像白名单、上传上限这类系统参数在运营中心改，这里看不到。
  */
+import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
 import { refreshSession } from "@atlas/chat-ui/src/lib/session";
 
 import { SETTINGS_MANAGE } from "@/api/tenant-settings";
-import pageStyles from "@/features/agents/agents.module.css";
+import { PageFrame } from "@/components/PageFrame";
 import { API_BASE, authHeaders } from "@/lib/http";
 import { can, useMe } from "@/lib/session";
 
@@ -20,15 +21,8 @@ const ENDPOINT = `${API_BASE}/v1/tenant-settings/configs`;
 export default function Page() {
   const { data: me } = useMe();
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>配置项</h1>
-        </div>
-      </header>
-      <div className={pageStyles.body}>
-        <AppConfigPanel endpoint={ENDPOINT} headers={authHeaders} refresh={refreshSession} readOnly={!can(me, SETTINGS_MANAGE)} />
-      </div>
-    </div>
+    <PageFrame head={<PageHead title="配置项" />}>
+      <AppConfigPanel endpoint={ENDPOINT} headers={authHeaders} refresh={refreshSession} readOnly={!can(me, SETTINGS_MANAGE)} />
+    </PageFrame>
   );
 }

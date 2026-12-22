@@ -69,7 +69,7 @@
         ],
         [
           "+",
-          "accounts_of(subject_uid) -> [Account]"
+          "accounts_of(subject_uid) · of_subjects(instance_uuid, uids)"
         ],
         [
           "+",
@@ -85,7 +85,11 @@
         ],
         [
           "+",
-          "confirm · reject(instance_uuid, remote_user_id, subject_uid, actor)"
+          "confirm(instance_uuid, [(remote_user_id, subject_uid)], actor)"
+        ],
+        [
+          "+",
+          "reject(instance_uuid, remote_user_id, subject_uid, actor)"
         ],
         [
           "+",
@@ -275,7 +279,7 @@
       "methods": [
         [
           "+",
-          "member(uid) · members()"
+          "member(uid) · many(uids) · members()"
         ]
       ],
       "at": [

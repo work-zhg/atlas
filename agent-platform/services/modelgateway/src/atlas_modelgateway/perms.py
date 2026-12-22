@@ -6,6 +6,7 @@
     OWNER  登记人（用户中心要求数据至少有一个所有者）；管理员靠「全部模型 · Owner」这条编码级授权
 用户能用哪些私有模型由用户中心计算：授给本人 ∪ 授给所在部门 ∪ 授给上级部门且含下级 ∪ 编码级授权。
 
+★ 都是一次问一批（几百把 Key 的持有人、一页私有模型的授权各一次请求），不逐个问。
 ★ 授权只管用户 Key：客户端 Key 由管理员直接分配，不看授权。
 ★ 结果短时缓存（SubjectsCache）；用户中心不可用时沿用上一次的结果并告警，超过 perm_stale_max_s
   仍然查不到才按暂时不可用处理。
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Awaitable, Callable, Collection, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -42,6 +44,14 @@ __all__ = [
 #: 数据编码：只表达语义，不带应用名
 DATA_CODE = "Model"
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
+#: 用户中心批量接口一次最多这么多个；更多的分批
+BATCH_MAX = 500
+
+
+def _batches(items: Collection[str]) -> Iterator[list[str]]:
+    rows = list(items)
+    for i in range(0, len(rows), BATCH_MAX):
+        yield rows[i : i + BATCH_MAX]
 
 
 @dataclass(frozen=True)
@@ -73,7 +83,9 @@ class SubjectInfo:
 
 
 class Permissions(Protocol):
-    async def usable(self, subject: str) -> SubjectModels: ...
+    async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]:
+        """每个用户能用哪些私有模型。没有任何权限的（含查不到、停用的）是空的 SubjectModels。"""
+        ...
 
     async def register(self, model: str, display_name: str, owner: str) -> None:
         """登记数据对象，登记人成为所有者。已登记过（有授权）不算错：重新登记同名模型时沿用。"""
@@ -85,7 +97,9 @@ class Permissions(Protocol):
         """删除数据对象和它的全部授权（删除模型时）。"""
         ...
 
-    async def acl(self, model: str) -> list[dict[str, Any]]: ...
+    async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """每个模型的授权；没登记的是空列表。"""
+        ...
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None: ...
 
@@ -95,8 +109,8 @@ class Permissions(Protocol):
         """实际持有「使用」的人（含经部门、编码级授权得来的），用户中心展开。"""
         ...
 
-    async def user(self, user_id: str) -> dict[str, Any] | None:
-        """用户中心里的用户；不存在为 None。"""
+    async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        """{用户 id: 用户}；不存在的不在结果里。"""
         ...
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None: ...
@@ -139,33 +153,19 @@ class UCPermissions:
         logger.warning("用户中心拒绝了开放接口调用：%s %s", r.status_code, r.text[:200])
         raise _unavailable()
 
-    async def usable(self, subject: str) -> SubjectModels:
-        names: set[str] = set()
-        page = 1
-        while True:
+    async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]:
+        found: dict[str, dict[str, Any]] = {}
+        for ids in _batches(subjects):
             try:
                 r = await self._call(
-                    "GET",
-                    "/open/v1/data-permissions/accessible",
-                    params={
-                        "data_code": DATA_CODE,
-                        "user_id": subject,
-                        "min": "READ",
-                        "page": page,
-                        "size": 500,
-                    },
+                    "POST",
+                    "/open/v1/data-permissions/accessible/batch",
+                    json={"data_codes": [DATA_CODE], "user_ids": ids, "min": "READ"},
                 )
             except NotFound:
-                # 用户中心里没有这个用户（或编码还没登记）：没有任何权限
-                return SubjectModels(frozenset())
-            type_level = str(r.get("type_permission") or "NONE")
-            items = r.get("items") or []
-            names.update(str(i["data_id"]) for i in items)
-            if len(names) >= int(r.get("total") or 0) or not items:
-                return SubjectModels(
-                    frozenset(names), LEVEL_RANK.get(type_level, 0) >= LEVEL_RANK["READ"]
-                )
-            page += 1
+                break  # 编码还没登记：谁都没有权限
+            found |= r["users"]
+        return {uid: _subject_models(found.get(uid)) for uid in subjects}
 
     async def register(self, model: str, display_name: str, owner: str) -> None:
         try:
@@ -203,17 +203,16 @@ class UCPermissions:
         except NotFound:
             return
 
-    async def acl(self, model: str) -> list[dict[str, Any]]:
-        try:
-            return list(
-                await self._call(
-                    "GET",
-                    "/open/v1/data-permissions/acl",
-                    params={"data_code": DATA_CODE, "data_id": model},
-                )
+    async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for ids in _batches(models):
+            r = await self._call(
+                "POST",
+                "/open/v1/data-permissions/acl/batch",
+                json={"data_code": DATA_CODE, "data_ids": ids},
             )
-        except NotFound:
-            return []
+            out |= r["items"]
+        return out
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None:
         await self._call(
@@ -252,17 +251,26 @@ class UCPermissions:
         except NotFound:
             return []
 
-    async def user(self, user_id: str) -> dict[str, Any] | None:
-        try:
-            return dict(await self._call("GET", f"/open/v1/users/{user_id}"))
-        except NotFound:
-            return None
+    async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for ids in _batches(user_ids):
+            rows = await self._call("POST", "/open/v1/users/batch", json={"ids": ids})
+            out |= {str(u["id"]): u for u in rows}
+        return out
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
         try:
             return dict(await self._call("GET", f"/open/v1/users/by-account/{account}"))
         except NotFound:
             return None
+
+
+def _subject_models(by_code: dict[str, Any] | None) -> SubjectModels:
+    if by_code is None:
+        return SubjectModels(frozenset())
+    mine = by_code[DATA_CODE]
+    level = LEVEL_RANK.get(str(mine["type_permission"]), 0)
+    return SubjectModels(frozenset(mine["items"]), level >= LEVEL_RANK["READ"])
 
 
 def subject_info(uid: str, user: dict[str, Any] | None) -> SubjectInfo | None:
@@ -275,51 +283,81 @@ def subject_info(uid: str, user: dict[str, Any] | None) -> SubjectInfo | None:
     )
 
 
-class SubjectsCache:
-    """「用户 → 能用的私有模型」「用户 → 是谁」的短时缓存。
+class _TtlRows[T]:
+    """按用户缓存一种结果：没过期的直接用，剩下的一次取回来。
 
     ★ 用户中心不可用时：上一次的结果不超过 stale_max_s 就继续用（告警），否则 Unavailable 往上抛。
     """
 
+    def __init__(
+        self, load: Callable[[Collection[str]], Awaitable[dict[str, T]]], ttl: float, stale: float
+    ) -> None:
+        self._load = load
+        self._ttl = ttl
+        self._stale = stale
+        self._rows: dict[str, tuple[float, T]] = {}
+
+    async def get(self, keys: Collection[str], *, fresh: bool) -> dict[str, T]:
+        now = time.monotonic()
+
+        def cached(max_age: float) -> dict[str, T]:
+            return {
+                k: row[1]
+                for k in keys
+                if (row := self._rows.get(k)) is not None and now - row[0] < max_age
+            }
+
+        out = {} if fresh else cached(self._ttl)
+        missing = [k for k in keys if k not in out]
+        if not missing:
+            return out
+        try:
+            found = await self._load(missing)
+        except Unavailable:
+            old = cached(self._stale)
+            if any(k not in old for k in missing):
+                raise
+            logger.warning("用户中心不可用，沿用之前的结果（%d 个用户）", len(missing))
+            return out | {k: old[k] for k in missing}
+        if self._ttl > 0 or self._stale > 0:
+            if len(self._rows) > 50_000:
+                self._rows.clear()
+            self._rows |= {k: (now, v) for k, v in found.items()}
+        return out | found
+
+    def clear(self) -> None:
+        self._rows.clear()
+
+
+class SubjectsCache:
+    """「用户 → 能用的私有模型」「用户 → 是谁」的短时缓存。"""
+
     def __init__(self, inner: Permissions, ttl_s: float, stale_max_s: float) -> None:
         self.inner = inner
-        self._ttl = ttl_s
-        self._stale = stale_max_s
-        self._models: dict[str, tuple[float, SubjectModels]] = {}
-        self._infos: dict[str, tuple[float, SubjectInfo | None]] = {}
 
-    async def _cached(
-        self, rows: dict[str, tuple[float, Any]], key: str, load: Any, *, fresh: bool
-    ) -> Any:
-        row = rows.get(key)
-        now = time.monotonic()
-        if not fresh and row is not None and now - row[0] < self._ttl:
-            return row[1]
-        try:
-            found = await load()
-        except Unavailable:
-            if row is not None and now - row[0] < self._stale:
-                logger.warning("用户中心不可用，沿用 %d 秒前的结果（%s）", now - row[0], key)
-                return row[1]
-            raise
-        if self._ttl > 0 or self._stale > 0:
-            if len(rows) > 50_000:
-                rows.clear()
-            rows[key] = (now, found)
-        return found
+        async def infos(uids: Collection[str]) -> dict[str, SubjectInfo | None]:
+            users = await inner.users(uids)
+            return {uid: subject_info(uid, users.get(uid)) for uid in uids}
+
+        self._models = _TtlRows(inner.usable, ttl_s, stale_max_s)
+        self._infos = _TtlRows(infos, ttl_s, stale_max_s)
+
+    async def usable_many(
+        self, subjects: Collection[str], *, fresh: bool = False
+    ) -> dict[str, SubjectModels]:
+        return await self._models.get(subjects, fresh=fresh)
+
+    async def infos(
+        self, subjects: Collection[str], *, fresh: bool = False
+    ) -> dict[str, SubjectInfo | None]:
+        """查不到的是 None。"""
+        return await self._infos.get(subjects, fresh=fresh)
 
     async def usable(self, subject: str, *, fresh: bool = False) -> SubjectModels:
-        result: SubjectModels = await self._cached(
-            self._models, subject, lambda: self.inner.usable(subject), fresh=fresh
-        )
-        return result
+        return (await self.usable_many([subject], fresh=fresh))[subject]
 
     async def info(self, subject: str, *, fresh: bool = False) -> SubjectInfo | None:
-        async def load() -> SubjectInfo | None:
-            return subject_info(subject, await self.inner.user(subject))
-
-        result: SubjectInfo | None = await self._cached(self._infos, subject, load, fresh=fresh)
-        return result
+        return (await self.infos([subject], fresh=fresh))[subject]
 
     def forget(self) -> None:
         """本进程里刚改过授权：立即生效（别的副本仍要等缓存过期）。"""

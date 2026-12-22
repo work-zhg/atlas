@@ -1,12 +1,14 @@
 """配置快照（c4-model/modelgateway/code-gateway-config.html）：调用路径上不查库。
 
-账号、模型、线路、Key 由管理平台写，网关只读一份内存副本；管理平台改完按租户递增配置版本号并通过
-Pub/Sub 广播即时失效。
+账号、模型、线路、Key 由管理平台写，网关只读一份内存副本；管理平台改完按租户递增配置版本号，并发
+跨副本通知（shared/notices.py）让各网关副本马上换新的。
 
 ★ 按租户分开加载与按租户独立版本号：
     认 Key       按全局唯一的摘要只查那一行（SystemReason.CREDENTIAL），查到就知道是哪个租户；
-                 Key 版本变化或收到停用/删除/重置广播时立即驱逐并单飞回源，绝不放行已吊销的 Key
+                 Key 版本变化或收到停用/删除/重置的通知时立即驱逐并单飞回源，绝不放行已吊销的 Key
     租户的配置   进入这个租户，加载它的模型、线路、账号；租户 A 改配置只刷新 A，别的租户不重拉解密
+★ 三层保证改了会生效：通知（马上）→ 版本号（每秒看一次）→ 每份缓存最多用 5 分钟（管理平台写完库、
+  没来得及加版本号就挂了的情况，前两层都收不到）。
 ★ 平台库暂时不可用时，用内存里最后一份继续服务；新改的配置等恢复后才生效。
 ★ 快照里只有账号密钥的 KMS 密文，转发时才经客户端库解密（缓存 5 分钟，kms.py）：KMS 上停用版本、
   去掉调用方 llm，最多晚 5 分钟生效，不用等配置变化。
@@ -15,7 +17,6 @@ Pub/Sub 广播即时失效。
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -25,7 +26,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from atlas_redis import PubSubHub, Resubscribed
+from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -51,13 +52,9 @@ from ..shared.kernel import (
     Route,
     Secret,
 )
+from ..shared.notices import CONFIG_CHANGED, KEYS_CHANGED
 from ..shared.params import ParamStyle, resolve_style
-from ..shared.sync import (
-    CONFIG_INVALIDATE_CHANNEL,
-    VERSION_KEY,
-    ConfigInvalidation,
-    VersionWatch,
-)
+from ..shared.sync import VERSION_KEY, VersionWatch
 
 __all__ = [
     "VERSION_KEY",
@@ -69,6 +66,9 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+#: 一份缓存最多用这么久就重新加载，不管版本号变没变
+_MAX_AGE_S = 300.0
 
 
 @dataclass(frozen=True)
@@ -131,72 +131,52 @@ class ConfigSnapshot:
         secrets: ModelSecrets,
         watch: VersionWatch,
         *,
-        pubsub: PubSubHub | None = None,
         negative_ttl_s: float = 10.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sm = sessionmaker
         self._secrets = secrets
         self._watch = watch
-        self._pubsub = pubsub
         self._negative_ttl = negative_ttl_s
         self._clock = clock
         self._keys: dict[str, _Cached] = {}
         self._tenants: dict[UUID, _Cached] = {}
         self._inflight_keys: dict[str, asyncio.Future[KeyEntry | None]] = {}
         self._reloading: set[Any] = set()
-        self._listener: asyncio.Task[None] | None = None
 
-    # ── 跨副本即时失效监听 ─────────────────────────────────────────────
+    # ── 跨副本通知 ─────────────────────────────────────────────────────
 
-    def start_invalidation_listener(self) -> None:
-        if self._pubsub is None:
-            return
-        if self._listener is not None and not self._listener.done():
-            return
-        with TenantScope.isolated():
-            self._listener = asyncio.create_task(self._listen(), name="modelgw-config-invalidation")
+    def follow_changes(self, notices: Notices) -> None:
+        """管理平台改了配置马上换新的。启动时登记一次；收不到通知时靠版本号兜底。"""
 
-    async def stop_invalidation_listener(self) -> None:
-        if self._listener is not None:
-            self._listener.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._listener
-            self._listener = None
+        async def config_changed(signal: Signal) -> None:
+            self._watch.invalidate_poll()
+            # 所有企业都要换：不当场全部重新加载，谁下次用到谁加载（版本号已经变了）
+            for tenant_uuid in signal.uuids:
+                if tenant_uuid in self._tenants:
+                    self._background(("tenant", tenant_uuid), self._refresh_tenant_now(tenant_uuid))
 
-    async def _listen(self) -> None:
-        assert self._pubsub is not None
-        async with self._pubsub.subscribe(CONFIG_INVALIDATE_CHANNEL) as queue:
-            while True:
-                msg = await queue.get()
-                if isinstance(msg, Resubscribed):
-                    # 断线重连期间可能漏掉停用广播：清空 Key 缓存并立刻重拉版本号
-                    self._keys.clear()
-                    self._watch.invalidate_poll()
-                    continue
-                event = ConfigInvalidation.from_json(msg)
-                if event is None:
-                    continue
-                for digest in event.evict_digests:
-                    self._keys.pop(digest, None)
-                self._watch.invalidate_poll()
-                if (
-                    event.tenant_changed
-                    and event.tenant_uuid is not None
-                    and event.tenant_uuid in self._tenants
-                ):
-                    tid = event.tenant_uuid
-                    self._background(("tenant", tid), self._refresh_tenant_now(tid))
+        async def keys_changed(signal: Signal) -> None:
+            for digest in signal.ids:
+                self._keys.pop(digest, None)
+            self._watch.invalidate_poll()
+
+        async def missed(_: CatchUpReason) -> None:
+            # 可能漏掉了停用 Key 的通知：清空，下次用到重新认
+            self._keys.clear()
+            self._watch.invalidate_poll()
+
+        notices.on(CONFIG_CHANGED, config_changed, catch_up=missed)
+        notices.on(KEYS_CHANGED, keys_changed, catch_up=missed)
+
+    def _fresh(self, cached: _Cached) -> bool:
+        return self._clock() - cached.at < _MAX_AGE_S
 
     async def _refresh_tenant_now(self, tenant_uuid: UUID) -> None:
         version = await self._watch.tenant_version(tenant_uuid, tuple(self._tenants))
         await self._reload_tenant(tenant_uuid, version)
 
     # ── Key ────────────────────────────────────────────────────────────
-
-    def evict_key(self, digest: str) -> None:
-        """立即驱逐单把 Key 的内存缓存。"""
-        self._keys.pop(digest, None)
 
     async def key_by_digest(self, digest: str) -> KeyEntry | None:
         version = await self._watch.key_version(tuple(self._tenants))
@@ -208,7 +188,7 @@ class ConfigSnapshot:
                 and hit.version == version
             ):
                 return None
-            if hit.value is not None and hit.version == version:
+            if hit.value is not None and hit.version == version and self._fresh(hit):
                 return hit.value
         # 版本已变或未命中：按 digest 单飞同步重查这一行，杜绝已停用 / 已收回权限的 Key 被旧缓存放行
         existing = self._inflight_keys.get(digest)
@@ -279,7 +259,7 @@ class ConfigSnapshot:
         version = await self._watch.tenant_version(tenant_uuid, tuple(self._tenants))
         hit = self._tenants.get(tenant_uuid)
         if hit is not None:
-            if hit.version != version:
+            if hit.version != version or not self._fresh(hit):
                 self._background(("tenant", tenant_uuid), self._reload_tenant(tenant_uuid, version))
             return hit.value
         return await self._reload_tenant(tenant_uuid, version)

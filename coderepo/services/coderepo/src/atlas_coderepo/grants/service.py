@@ -42,6 +42,8 @@ class ProjectsPage:
     items: list[HostProject]
     #: 是不是按他的身份筛过的（非实例管理员）
     filtered: bool
+    #: 后面还有没有（实例不一定给总数）
+    has_more: bool = False
     #: 为什么是空的（没有账号、实例不支持按人筛）
     notice: str | None = None
 
@@ -81,7 +83,8 @@ class GrantService:
     ) -> ProjectsPage:
         host = await self.registry.host(instance)
         if actor.instance_level >= InstanceLevel.READ:
-            return ProjectsPage(await host.projects(kind, page, q), filtered=False)
+            found = await host.projects(kind, page, q)
+            return ProjectsPage(found.items, filtered=False, has_more=found.has_more)
         account = await self.accounts.account_of(instance.instance_uuid, actor.uid)
         if account is None:
             return ProjectsPage(
@@ -93,8 +96,8 @@ class GrantService:
                 filtered=True,
                 notice=instance.host_kind.cannot_reason(Capability.FILTER_BY_USER),
             )
-        items = await host.projects(kind, page, q, manageable_by=account.remote_user_id)
-        return ProjectsPage(items, filtered=True)
+        found = await host.projects(kind, page, q, manageable_by=account.remote_user_id)
+        return ProjectsPage(found.items, filtered=True, has_more=found.has_more)
 
     async def _decide(
         self, instance: Instance, host: CodeHost, ref: ProjectRef, actor: ActorRef
@@ -139,9 +142,14 @@ class GrantService:
         decision.require_grantable(roles, role)
         self._check_expiry(instance, expires_on)
         results: list[AddResult] = []
-        for subject in dict.fromkeys(subjects):
-            # 没有账号且实例能建就当场建（对应马上提交）；实例拒绝加成员时，建好的账号留着
-            account, created = await self.accounts.ensure(instance, subject, actor.uid)
+        wanted = list(dict.fromkeys(subjects))
+        existing = await self.accounts.of_subjects(instance.instance_uuid, wanted)
+        # 逐个：实例没有一次加一批成员的接口（一次最多 50 人，见 AddMembersIn）
+        for subject in wanted:
+            account, created = existing.get(subject), False
+            if account is None:
+                # 实例能建就当场建（对应马上提交）；实例拒绝加成员时，建好的账号留着
+                account, created = await self.accounts.ensure(instance, subject, actor.uid)
             await host.put_member(ref, account.remote_user_id, role, expires_on)
             results.append(AddResult(subject, account.username, created))
         return results

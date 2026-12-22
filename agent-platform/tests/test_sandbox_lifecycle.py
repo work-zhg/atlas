@@ -447,6 +447,26 @@ async def test_refresh_records_only_state_changes_and_forgets_vanished_sandboxes
     assert (await _events(sid))[-1] == "reconciled"
 
 
+async def test_list_asks_each_server_once(
+    fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
+) -> None:
+    """列全部登记：每个 server 列一次；列表里没有的才单独确认，确认不在了去掉登记。"""
+    rt = _runtime(fake, redis, template)
+    rows = [await rt.launch(uuid7(), _spec(template.code)) for _ in range(4)]
+    fake.sandboxes[rows[1].external_id or ""].state = "Failed"
+    fake.vanish(rows[2].external_id or "")
+    fake.lifecycle_calls.clear()
+    ours = {r.sandbox_uuid for r in rows}
+    listed = {i.sandbox_uuid: i for i in await rt.list() if i.sandbox_uuid in ours}
+    assert set(listed) == ours - {rows[2].sandbox_uuid}
+    assert listed[rows[1].sandbox_uuid].sandbox_state is SandboxState.FAILED
+    assert fake.lifecycle_calls == [
+        "GET /v1/sandboxes",
+        f"GET /v1/sandboxes/{rows[2].external_id}",
+    ]
+    assert (await _events(rows[2].sandbox_uuid))[-1] == "reconciled"
+
+
 async def test_destroy_takes_a_reason_and_is_idempotent(
     fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
 ) -> None:

@@ -28,13 +28,14 @@ from .live import (
     params_of,
     preload,
 )
-from .migrate import downgrade, upgrade
+from .migrate import SCHEMA, downgrade, upgrade
 from .model import ConfigItem, ConfigRevision, VersionConflict
 from .routes import ConfigGuard, ConfigRoutes, TenantConfigGuard
 from .service import AppConfig, ConfigEntry, ScopeMismatch, TypeChanged, UnknownKey
 from .types import TypeMismatch, ValueKind, ValueType
 
 __all__ = [
+    "SCHEMA",
     "AppConfig",
     "AppSettings",
     "ConfigEntry",

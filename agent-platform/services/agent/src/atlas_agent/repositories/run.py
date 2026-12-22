@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.messages import KIND_CHAT
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Message, Run
@@ -110,6 +111,13 @@ class RunRepository:
     async def get(self, run_id: UUID) -> Run | None:
         return await fetch_one(self._session, Run, Run.run_uuid == run_id)
 
+    async def get_many(self, run_ids: Iterable[UUID]) -> dict[UUID, Run]:
+        ids = set(run_ids)
+        if not ids:
+            return {}
+        rows = await self._session.scalars(select(Run).where(Run.run_uuid.in_(ids)))
+        return {row.run_uuid: row for row in rows}
+
     async def history(
         self,
         thread_id: UUID,
@@ -188,14 +196,25 @@ class RunRepository:
         )
         return (await self._session.execute(stmt)).scalars().one_or_none()
 
-    async def has_open_run(self, thread_id: UUID) -> bool:
-        """会话还有没结束的 run 吗（挂起、等审批都算没结束）。会话 Pod 的闲置回收用。"""
-        return await self.active_run_of(thread_id) is not None
+    async def activity_of(
+        self, thread_ids: Sequence[UUID]
+    ) -> dict[UUID, tuple[bool, datetime | None]]:
+        """会话 →（还有没结束的 run 吗，最近一次 run 结束的时间）。会话 Pod 的闲置回收用。
 
-    async def last_ended_at(self, thread_id: UUID) -> datetime | None:
-        """会话最近一次 run 结束的时间；一个都没结束过返回 None。"""
-        stmt = select(func.max(Run.finished_at)).where(Run.thread_uuid == thread_id)
-        return (await self._session.execute(stmt)).scalar_one_or_none()
+        挂起、等审批都算没结束；一个都没结束过，时间是 None；没有 run 的会话不在结果里。
+        """
+        if not thread_ids:
+            return {}
+        stmt = (
+            select(
+                Run.thread_uuid,
+                func.sum(case((Run.status.in_(_UNFINISHED), 1), else_=0)),
+                func.max(Run.finished_at),
+            )
+            .where(Run.thread_uuid.in_(thread_ids))
+            .group_by(Run.thread_uuid)
+        )
+        return {t: (n > 0, at) for t, n, at in (await self._session.execute(stmt)).all()}
 
     async def latest_runs_of(self, thread_ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
         """一页会话各自**最近一个** run 的状态 —— 会话列表的状态徽标用。
@@ -267,8 +286,8 @@ class RunRepository:
         )
         return (await self._session.execute(stmt)).scalars().one_or_none()
 
-    async def run_output(self, run_id: UUID) -> tuple[str, int]:
-        """一个 run 的 (最后一段非空文本, 工具调用次数) —— 委派结果整形用。
+    async def run_outputs(self, run_ids: Iterable[UUID]) -> dict[UUID, tuple[str, int]]:
+        """run → (最后一段非空文本, 工具调用次数) —— 委派结果整形用。没有正文的 run 不在里面。
 
         ★ 按 **run** 取，不按会话取。持久子会话里有之前每次委派的消息：
           这次子 run 若没留下文本（或中途失败），按会话取「最后一条」会把
@@ -276,17 +295,21 @@ class RunRepository:
         ★ 文本取「最后一条有文本的」，不是「最后一条」：一段在工具调用途中
           结束的 run，最后一条 assistant 只有 tool_use。
         """
+        ids = set(run_ids)
+        if not ids:
+            return {}
         stmt = (
-            select(Message.content)
+            select(Message.run_uuid, Message.content)
             .where(
-                Message.run_uuid == run_id,
+                Message.run_uuid.in_(ids),
                 Message.role == "assistant",
                 Message.kind == KIND_CHAT,
             )
             .order_by(Message.created_at, Message.id)
         )
-        last_text, tool_calls = "", 0
-        for content in (await self._session.execute(stmt)).scalars():
+        out: dict[UUID, tuple[str, int]] = {}
+        for run_id, content in await self._session.execute(stmt):
+            last_text, tool_calls = out.get(run_id, ("", 0))
             blocks = content if isinstance(content, list) else []
             tool_calls += sum(
                 1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"
@@ -296,9 +319,8 @@ class RunRepository:
                 for b in blocks
                 if isinstance(b, dict) and b.get("type") == "text"
             ).strip()
-            if text:
-                last_text = text
-        return last_text, tool_calls
+            out[run_id] = (text or last_text, tool_calls)
+        return out
 
     async def count_active_subruns(self) -> int:
         """全进程正在执行的子 run 数 —— 准入控制的第一道闸。

@@ -144,6 +144,7 @@ class MemoryRuntime:
     # ── 登记归属（§3.7、§4.1）
 
     async def register(self, owner: UUID) -> None:
+        # 逐个：记忆作用域目前只有「用户」一个
         for scope in self.scopes_for(owner):
             await self.client.register(scope, owner=owner)
 
@@ -258,6 +259,7 @@ class MemoryRuntime:
             if state is None or state.registered_at is None:
                 await self.register(owner)
                 await self.update_state(thread.thread_uuid, registered_at=datetime.now(UTC))
+            # 逐个：记忆作用域目前只有「用户」一个
             catalogs = {
                 s.name: await self.call(owner, lambda s=s: self.client.catalog(s, as_user=owner))
                 for s in scopes
@@ -359,18 +361,24 @@ class MemoryRuntime:
         old_resident = dict(old.get("resident") or {})
         resident_out: dict[str, dict[str, Any]] = {}
         sections = []
+        # 逐个：记忆作用域目前只有「用户」一个；一个作用域里变了的主题一次取完
         for scope in scopes:
             shown: dict[str, list[MemoryEntry]] = {}
             demoted: set[str] = set()
-            kept = dict(old_resident.get(scope.name) or {})
-            for topic in catalogs[scope.name]:
-                if not topic.resident:
-                    continue
-                cached = kept.get(topic.code)
-                if cached is not None and int(cached.get("version", -1)) == topic.version:
-                    entries = [MemoryEntry.of(e) for e in cached.get("entries") or []]
-                else:
-                    _, entries = await self.client.load(scope, topic.code, as_user=owner)
+            resident = [t for t in catalogs[scope.name] if t.resident]
+            versions = {t.code: t.version for t in resident}
+            contents = {
+                code: [MemoryEntry.of(e) for e in item.get("entries") or []]
+                for code, item in dict(old_resident.get(scope.name) or {}).items()
+                if versions.get(code) == int(item.get("version", -1))
+            }
+            # ★ 变了的主题一次取完：压缩、换会话时是全部常驻主题，不能一个主题一次请求
+            changed = [t.code for t in resident if t.code not in contents]
+            contents |= await self.client.load_many(scope, changed, as_user=owner)
+            for topic in resident:
+                entries = contents.get(topic.code)
+                if entries is None:
+                    continue  # 列目录之后刚被删除、拆分：这次不带，目录变了下次会重建
                 size = sum(len(e.content) for e in entries)
                 if size > budget:
                     demoted.add(topic.code)

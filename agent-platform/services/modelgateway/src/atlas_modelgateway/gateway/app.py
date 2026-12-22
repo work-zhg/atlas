@@ -37,7 +37,9 @@ from uuid import UUID
 
 import httpx
 from atlas_appconfig import LiveParams
-from atlas_redis import PubSubHub, RedisConfig, RedisRuntime
+from atlas_lifecycle import Drain
+from atlas_notices import Notices
+from atlas_redis import RedisConfig, RedisRuntime
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -89,7 +91,6 @@ def build_runtime(
     settings: GatewaySettings,
     *,
     redis: Any | None = None,
-    pubsub: PubSubHub | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     guard: AddressGuard | None = None,
 ) -> GatewayRuntime:
@@ -105,7 +106,6 @@ def build_runtime(
         sm,
         secrets,
         watch,
-        pubsub=pubsub,
         negative_ttl_s=settings.key_negative_ttl_s,
     )
 
@@ -271,6 +271,8 @@ def create_gateway_app(
     redis_factory: Callable[[str], Any] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    # 就绪探针、停机摘流
+    drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -288,27 +290,23 @@ def create_gateway_app(
                     owned_redis = redis_factory(settings.redis_url)
                 else:
                     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw"))
-                    redis_rt.pubsub.start()
                     owned_redis = redis_rt.commands
-            rt = build_runtime(
-                settings,
-                redis=owned_redis,
-                pubsub=redis_rt.pubsub if redis_rt is not None else None,
-            )
+            rt = build_runtime(settings, redis=owned_redis)
+            if redis_rt is not None:
+                notices = Notices(redis_rt.notices)
+                rt.config.follow_changes(notices)
+                notices.start()
         app.state.gw = rt
-        app.state.ready = False
         await rt.partitions.ensure()
         rt.records.start()
-        rt.config.start_invalidation_listener()
         keeper = asyncio.get_running_loop().create_task(_daily(rt.partitions))
-        app.state.ready = True
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             keeper.cancel()
             if live is not None:
                 await live.stop()
-            await rt.config.stop_invalidation_listener()
             await rt.records.stop()
             if runtime is None:
                 await rt.upstream.aclose()
@@ -420,14 +418,7 @@ def create_gateway_app(
             }
         )
 
-    @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
-
-    @app.get("/readyz")
-    async def readyz(request: Request) -> Response:
-        ready = getattr(request.app.state, "ready", False)
-        return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
+    drain.mount(app)
 
     return app
 

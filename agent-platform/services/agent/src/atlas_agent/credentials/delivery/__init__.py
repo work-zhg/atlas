@@ -27,8 +27,9 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_tenancy import TenantScope
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from ...db.models import CredentialUsage
 from ...sandbox.base.execution.values import HomeSecrets, SandboxEnv
@@ -104,35 +105,32 @@ class UsageLog:
     async def touch(
         self, items: Sequence[Opened], root_thread_uuid: UUID, *, now: datetime | None = None
     ) -> None:
+        """这一轮交出去的凭据各记一次，一条语句写完；一小时内记过的不动。"""
         now = now or datetime.now(UTC)
-        for item in items:
-            c = item.credential
-            row = (
-                await self._session.execute(
-                    select(CredentialUsage).where(
-                        CredentialUsage.credential_uuid == c.credential_uuid,
-                        CredentialUsage.version == c.version,
-                        CredentialUsage.root_thread_uuid == root_thread_uuid,
-                    )
-                )
-            ).scalar_one_or_none()
-            if row is not None:
-                if now - row.last_at >= self.THROTTLE:
-                    row.last_at = now
-                continue
-            try:
-                async with self._session.begin_nested():
-                    self._session.add(
-                        CredentialUsage(
-                            credential_uuid=c.credential_uuid,
-                            version=c.version,
-                            root_thread_uuid=root_thread_uuid,
-                            first_at=now,
-                            last_at=now,
-                        )
-                    )
-            except IntegrityError:
-                pass  # 同一会话的另一轮刚记了这一行
+        used = {(i.credential.credential_uuid, i.credential.version) for i in items}
+        if not used:
+            return
+        tenant = TenantScope.require()  # 不经 flush 的插入，租户要自己写（atlas_tenancy）
+        stmt = pg_insert(CredentialUsage).values(
+            [
+                {
+                    "tenant_uuid": tenant,
+                    "credential_uuid": credential_uuid,
+                    "version": version,
+                    "root_thread_uuid": root_thread_uuid,
+                    "first_at": now,
+                    "last_at": now,
+                }
+                for credential_uuid, version in sorted(used)
+            ]
+        )
+        await self._session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["credential_uuid", "version", "root_thread_uuid"],
+                set_={"last_at": stmt.excluded.last_at},
+                where=CredentialUsage.last_at <= now - self.THROTTLE,
+            )
+        )
 
     async def last_used(self, credential_uuids: Sequence[UUID]) -> dict[UUID, datetime]:
         """每条凭据最近一次被取的时间（任何版本、任何会话）。"""

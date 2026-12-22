@@ -7,7 +7,7 @@
     → 重排（模型 / 加权，可选）→ 分数阈值 → top_k
     → 组装：子块命中回到父分段（分段分数 = 命中子块的最高分），附命中子块
 
-多库 multiple_retrieve：各库依次召回（每库按自己的检索方式）→ 合并 → 统一重排（可选）→ top_k。
+多库 multiple_retrieve：各库并发召回（每库按自己的检索方式）→ 合并 → 统一重排（可选）→ top_k。
 
 企业级扩展（doc/knowledge-enterprise-design.html §7）：
     查询理解（retrieval/query.py）给出 QueryPlan：多个表述（改写、多查询、HyDE）各自召回，
@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -129,11 +129,8 @@ _THRESHOLD_KEYS = {"semantic_search": SEMANTIC_THRESHOLDS, "hybrid_search": HYBR
 
 async def suggested_thresholds(config: AppConfig, model: str) -> dict[str, float]:
     """这个向量模型各检索方式登记过的建议门槛（没登记的检索方式不在里面）。"""
-    out: dict[str, float] = {}
-    for method, key in _THRESHOLD_KEYS.items():
-        if (value := (await config.get(key)).get(model)) is not None:
-            out[method] = value
-    return out
+    values = await config.get_many(*_THRESHOLD_KEYS.values())
+    return {m: v[model] for m, v in zip(_THRESHOLD_KEYS, values, strict=True) if model in v}
 
 
 def new_dataset_retrieval_config(
@@ -648,45 +645,22 @@ class RetrievalService:
         with_vectors: bool | None = None,
         **labels: Any,
     ) -> list[Document]:
-        """一个库：一个表述走原流程（召回 → 重排 → 阈值）；多个表述各自召回、RRF 合并后再重排。
+        """一个库：一个表述走原流程（召回 → 重排 → 阈值），多个表述见 _recall_many。
 
-        with_vectors：None = 按这个库的设置判断（多库合并后要统一重算分数时由调用方指定）。
+        with_vectors：None = 按这个库的设置判断。
         """
         need = _needs_vectors(cfg) if with_vectors is None else with_vectors
-        if len(variants) <= 1:
-            text = variants[0][0] if variants else query
-            return await self._candidates(
-                ds, text, cfg, rec, conditions=conditions, with_vectors=need, **labels
-            )
-        dsu = str(ds.uuid)
-        inner = {**cfg, "reranking_enable": False, "score_threshold_enabled": False}
-        lists: list[list[Document]] = []
-        for n, (text, method) in enumerate(variants):
-            c = {**inner, "search_method": method or cfg["search_method"]}
-            docs = await self._candidates(
-                ds,
-                text,
-                c,
-                rec,
-                conditions=conditions,
-                fuse=True,
-                with_vectors=need,
-                variant=n,
+        if len(variants) > 1:
+            dsu = str(ds.uuid)
+            (docs,) = await self._recall_many(
+                [ds], variants, query, {dsu: cfg}, rec, {dsu: conditions}, need_vectors=need,
                 **labels,
-            )
-            lists.append(docs)
-        with rec.stage(
-            "merged", dataset_uuid=dsu, method="rrf", variants=len(lists), **labels
-        ) as st:
-            docs = rrf(lists, key=lambda d: d.metadata["point_id"])
-            st.set(docs)
-        if cfg["reranking_enable"] and docs:
-            qvec = None
-            if cfg["reranking_mode"] == "weighted_score":
-                qvec = await self._embedder(ds).embed_query(query)
-            docs = await self._rerank(cfg, query, docs, qvec, rec, dataset_uuid=dsu, **labels)
-            docs = self._threshold(cfg, docs, rec, dataset_uuid=dsu, **labels)
-        return docs
+            )  # fmt: skip
+            return docs
+        text = variants[0][0] if variants else query
+        return await self._candidates(
+            ds, text, cfg, rec, conditions=conditions, with_vectors=need, **labels
+        )
 
     def _mmr(
         self, cfg: dict[str, Any], docs: list[Document], rec: RetrievalRecorder, **labels: Any
@@ -890,25 +864,16 @@ class RetrievalService:
             and any(o["search_method"] != "semantic_search" for o in owns.values())
         )
         need_vectors = rescore or cfg["mmr_enable"]
-        if multi_variant:
-            # 多个表述（查询理解生成的）：逐库走原流程，各库内先按表述 RRF
-            per_ds = [
-                await self._recall(
-                    ds,
-                    plan.variants,
-                    plan.query,
-                    owns[str(ds.uuid)],
-                    rec,
-                    conditions=conditions.get(str(ds.uuid)),
-                    with_vectors=need_vectors or _needs_vectors(owns[str(ds.uuid)]),
-                    **labels,
-                )
-                for ds in datasets
-            ]
-        else:
-            per_ds = await self._parallel_recall(
-                datasets, plan.query, owns, rec, conditions, need_vectors=need_vectors, **labels
-            )
+        per_ds = await self._recall_many(
+            datasets,
+            plan.variants,
+            plan.query,
+            owns,
+            rec,
+            conditions,
+            need_vectors=need_vectors,
+            **labels,
+        )
         by_rank = (
             (multi_variant or mixed_models or any_reranker)
             and not cfg["reranking_enable"]
@@ -938,9 +903,10 @@ class RetrievalService:
             merged = self._threshold(cfg, merged, rec, **labels)
         return merged
 
-    async def _parallel_recall(
+    async def _recall_many(
         self,
         datasets: list[Dataset],
+        variants: list[tuple[str, str | None]],
         query: str,
         owns: dict[str, dict[str, Any]],
         rec: RetrievalRecorder,
@@ -949,36 +915,29 @@ class RetrievalService:
         need_vectors: bool,
         **labels: Any,
     ) -> list[list[Document]]:
-        """多库、一个表述：各库的向量库召回并发，正文一次查回，再各库按自己的设置重排、过门槛。
+        """几个库 × 几个表述：向量库召回并发，正文一次查回，再各库按自己的设置重排、过门槛。
 
-        ★ 原先逐库串行（同一个 AsyncSession 不能并发查询），延迟随库数线性涨：查 60 个库 1.4 秒
-          （多知识集压测 2026-12-15）。向量库召回不用会话，可以并发；用会话的取正文合成一次。
+        多个表述时各路不重排、不过门槛，每个库内先按表述 RRF 合并，再用原问题重排。
+
+        ★ 原先逐库、逐个表述串行（同一个 AsyncSession 不能并发查询），延迟随库数线性涨：查 60 个库
+          1.4 秒（多知识集压测 2026-12-15）。向量库召回不用会话，可以并发；用会话的取正文合成一次。
         ★ 查询向量按向量模型先算好：并发时缓存来不及生效，每个库会各算一遍。
         """
-        qvecs: dict[tuple[str, str], list[float]] = {}
-        down: dict[tuple[str, str], ModelUnavailable] = {}
-        for ds in datasets:
-            key = (ds.embedding_provider, ds.embedding_model)
-            if key in qvecs or key in down:
-                continue
-            if owns[str(ds.uuid)]["search_method"] == "full_text_search":
-                continue
-            try:
-                with rec.stage("embed_query", span_kind="EMBEDDING"):
-                    qvecs[key] = await self._embedder(ds).embed_query(query)
-            except ModelUnavailable as exc:
-                down[key] = exc
+        many = len(variants) > 1
+        lanes = [
+            _Lane(ds, text, _lane_config(owns[str(ds.uuid)], method, many=many), n)
+            for ds in datasets
+            for n, (text, method) in enumerate(variants or [(query, None)])
+        ]
+        qvecs, down = await self._query_vectors(lanes, rec)
         if down:
-            # ★ 一个向量模型不可用（如部署在 Colab 上、隧道断了），只跳过用它的库，别的库照常返回；
+            # ★ 一个向量模型不可用（如部署在 Colab 上、隧道断了），只跳过要用它的几路，别的照常；
             #   全都用不了才报错（503）
-            skipped = [
-                ds
-                for ds in datasets
-                if (ds.embedding_provider, ds.embedding_model) in down
-                and owns[str(ds.uuid)]["search_method"] != "full_text_search"
-            ]
-            if len(skipped) == len(datasets):
+            lanes = [x for x in lanes if not (x.semantic and x.model in down)]
+            left = {x.ds.uuid for x in lanes}
+            if not left:
                 raise next(iter(down.values()))
+            skipped = [ds for ds in datasets if ds.uuid not in left]
             for ds in skipped:
                 exc = down[(ds.embedding_provider, ds.embedding_model)]
                 # 空候选也进漏斗：召回测试里看得到这个库为什么没有结果
@@ -989,31 +948,67 @@ class RetrievalService:
                 len(skipped),
                 "；".join(e.message for e in down.values()),
             )
-            datasets = [ds for ds in datasets if ds not in skipped]
+            datasets = [ds for ds in datasets if ds.uuid in left]
         gate = asyncio.Semaphore(_RECALL_CONCURRENCY)
 
-        async def recall(ds: Dataset) -> tuple[list[Hit], list[float] | None]:
-            own = owns[str(ds.uuid)]
+        async def recall(lane: _Lane) -> tuple[list[Hit], list[float] | None]:
+            ds = lane.ds
             async with gate:
                 return await self._hits(
                     ds,
-                    query,
-                    own,
+                    lane.text,
+                    lane.cfg,
                     rec,
                     conditions=conditions.get(str(ds.uuid)),
-                    qvec=qvecs.get((ds.embedding_provider, ds.embedding_model)),
-                    with_vectors=need_vectors or _needs_vectors(own),
-                    **labels,
+                    fuse=many,
+                    qvec=qvecs.get((lane.model, lane.text)),
+                    with_vectors=need_vectors or _needs_vectors(owns[str(ds.uuid)]),
+                    **(labels | {"variant": lane.variant} if many else labels),
                 )
 
-        found = await asyncio.gather(*(recall(ds) for ds in datasets))
+        # 逐个：向量库按 collection 查，几个库没有合成一次的接口；并发有上限
+        found = await asyncio.gather(*(recall(x) for x in lanes))
         contents = await self._point_contents([h for hits, _ in found for h in hits])
-        return [
-            await self._scored(
-                ds, query, self._docs(hits, contents), qvec, owns[str(ds.uuid)], rec, **labels
-            )
-            for ds, (hits, qvec) in zip(datasets, found, strict=True)
-        ]
+        by_ds: dict[UUID, list[tuple[list[Document], list[float] | None]]] = {}
+        for lane, (hits, qvec) in zip(lanes, found, strict=True):
+            by_ds.setdefault(lane.ds.uuid, []).append((self._docs(hits, contents), qvec))
+        out: list[list[Document]] = []
+        # 逐个：各库用自己的重排设置和自己的候选，合不成一次重排
+        for ds in datasets:
+            lists = by_ds[ds.uuid]
+            docs, qvec = lists[0]
+            if many:
+                with rec.stage(
+                    "merged", dataset_uuid=str(ds.uuid), method="rrf", variants=len(lists), **labels
+                ) as st:
+                    docs = rrf([d for d, _ in lists], key=lambda d: d.metadata["point_id"])
+                    st.set(docs)
+                qvec = qvecs.get(((ds.embedding_provider, ds.embedding_model), query))
+            out.append(await self._scored(ds, query, docs, qvec, owns[str(ds.uuid)], rec, **labels))
+        return out
+
+    async def _query_vectors(
+        self, lanes: Sequence[_Lane], rec: RetrievalRecorder
+    ) -> tuple[
+        dict[tuple[tuple[str, str], str], list[float]], dict[tuple[str, str], ModelUnavailable]
+    ]:
+        """→（（向量模型，文本）→ 查询向量，不可用的模型 → 原因）。每个模型只调一次。"""
+        wanted: dict[tuple[str, str], tuple[Dataset, dict[str, None]]] = {}
+        for lane in lanes:
+            if lane.semantic:
+                wanted.setdefault(lane.model, (lane.ds, {}))[1][lane.text] = None
+        vecs: dict[tuple[tuple[str, str], str], list[float]] = {}
+        down: dict[tuple[str, str], ModelUnavailable] = {}
+        # 逐个：不同的向量模型，各调各的
+        for model, (ds, texts) in wanted.items():
+            try:
+                with rec.stage("embed_query", span_kind="EMBEDDING"):
+                    found = await self._embedder(ds).embed_queries(list(texts))
+            except ModelUnavailable as exc:
+                down[model] = exc
+                continue
+            vecs |= {(model, text): vec for text, vec in found.items()}
+        return vecs, down
 
     async def _decomposed(
         self,
@@ -1026,6 +1021,7 @@ class RetrievalService:
         """复合问题：每个子问题各走一遍（召回 → 重排 → 组装），结果按子问题分组，再 RRF 合并。"""
         by_uuid = {str(d.uuid): d for d in datasets}
         groups: list[list[RetrievedSegment]] = []
+        # 逐个：子问题最多几个，各自重排、组装；同一个数据库会话不能并发
         for n, sub in enumerate(plan.sub_questions):
             sub_plan = QueryPlan.plain(sub)
             if len(datasets) == 1:
@@ -1071,6 +1067,37 @@ def _needs_vectors(cfg: dict[str, Any]) -> bool:
     return cfg["mmr_enable"] or (
         cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score"
     )
+
+
+def _lane_config(own: dict[str, Any], method: str | None, *, many: bool) -> dict[str, Any]:
+    """一路召回用的设置。多个表述时先不重排、不过门槛：RRF 合并之后才做。"""
+    if not many:
+        return own
+    return {
+        **own,
+        "search_method": method or own["search_method"],
+        "reranking_enable": False,
+        "score_threshold_enabled": False,
+    }
+
+
+@dataclass(frozen=True)
+class _Lane:
+    """一路召回：一个库、一个表述。"""
+
+    ds: Dataset
+    text: str
+    cfg: dict[str, Any]
+    variant: int
+
+    @property
+    def model(self) -> tuple[str, str]:
+        return self.ds.embedding_provider, self.ds.embedding_model
+
+    @property
+    def semantic(self) -> bool:
+        """要不要查询向量。"""
+        return self.cfg["search_method"] != "full_text_search"
 
 
 def _model_reranker(cfg: dict[str, Any]) -> tuple[str, str] | None:

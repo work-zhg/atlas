@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 from decimal import Decimal
@@ -41,6 +42,8 @@ from atlas_modelgateway.shared.kernel import (
 from atlas_modelgateway.shared.sync import VersionWatch
 from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamError
 from atlas_netguard import PinnedBackend
+from atlas_notices import Notices
+from atlas_redis import LocalBroker
 from atlas_tenancy import TenantScope
 from conftest import LOCAL_KMS, SECRET_KEY
 from gw_testkit import (
@@ -148,10 +151,32 @@ def test_proxy_check_allows_overseas_domain_without_dns_and_blocks_cluster_inter
 # ── 2. 租户级配置版本隔离与 Key 即时吊销 ──────────────────────────────────
 
 
+class _FakePipeline:
+    def __init__(self, redis: _FakeRedisDict) -> None:
+        self._redis = redis
+        self._names: list[str] = []
+
+    async def __aenter__(self) -> _FakePipeline:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    def incr(self, name: str) -> None:
+        self._names.append(name)
+
+    async def execute(self) -> list[int]:
+        self._redis.pipelines += 1
+        return [await self._redis.incr(n) for n in self._names]
+
+
 class _FakeRedisDict:
     def __init__(self) -> None:
         self.kv: dict[str, str] = {}
-        self.published: list[tuple[str, str]] = []
+        self.pipelines = 0
+
+    def pipeline(self, *, transaction: bool = True) -> _FakePipeline:
+        return _FakePipeline(self)
 
     async def get(self, key: str) -> str | None:
         return self.kv.get(key)
@@ -181,14 +206,10 @@ class _FakeRedisDict:
     async def delete(self, key: str) -> int:
         return 1 if self.kv.pop(key, None) is not None else 0
 
-    async def publish(self, channel: str, payload: str) -> int:
-        self.published.append((channel, payload))
-        return 1
-
 
 async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation() -> None:
     redis = _FakeRedisDict()
-    notify.use_redis(redis)
+    notify.connect(redis)
     try:
         sa = await seed(TENANT_A, routes=[RouteSpec("a.test")])
         await seed(TENANT_B, routes=[RouteSpec("b.test")])
@@ -206,8 +227,6 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
             notify.mark(session, tenant=TENANT_A, tenant_changed=True)
             await session.commit()
             await notify.flush(session)
-
-        import asyncio
 
         _ = await snap.tenant(TENANT_A)  # 触发租户 A 后台热刷新
         await asyncio.sleep(0.05)
@@ -233,7 +252,86 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
         key_a2 = await snap.key_by_digest(key_digest(sa.secret))
         assert key_a2 is not None and key_a2.status == "blocked"
     finally:
-        notify.use_redis(None)
+        notify.connect(None)
+
+
+async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_missed() -> None:
+    """★ 版本号调成一分钟才看一次：能马上生效只可能是通知带来的；漏了通知，连上后补一次。"""
+    redis = _FakeRedisDict()
+    broker = LocalBroker()
+    admin, gateway = Notices.local(broker), Notices.local(broker)
+    notify.connect(redis, admin)
+    snap = ConfigSnapshot(get_sessionmaker(), _secrets(), VersionWatch(redis, check_s=60.0))
+    snap.follow_changes(gateway)
+    gateway.start()
+    try:
+        sa = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+        await seed(TENANT_B, routes=[RouteSpec("b.test")])
+        digest = key_digest(sa.secret)
+        await asyncio.sleep(0.02)  # 刚订阅好时补一次
+        a1, b1 = await snap.tenant(TENANT_A), await snap.tenant(TENANT_B)
+        assert (await snap.key_by_digest(digest)).status == "active"  # type: ignore[union-attr]
+
+        async def set_key(status: str) -> None:
+            with TenantScope.enter(TENANT_A):
+                async with get_sessionmaker()() as session:
+                    await session.execute(update(GwApiKey).values(status=status))
+                    notify.mark(session, tenant_changed=False, evict_digests=[digest])
+                    await session.commit()
+                    await notify.flush(session)
+            await asyncio.sleep(0.02)
+
+        await set_key("blocked")
+        assert (await snap.key_by_digest(digest)).status == "blocked"  # type: ignore[union-attr]
+
+        # 一次改了两个企业（市场模型）：版本号一次发完，只换这两个企业的
+        redis.pipelines = 0
+        async with get_sessionmaker()() as session:
+            for tenant in (TENANT_A, TENANT_B):
+                notify.mark(session, tenant=tenant)
+            await session.commit()
+            await notify.flush(session)
+        assert redis.pipelines == 1
+        await asyncio.sleep(0.05)
+        assert await snap.tenant(TENANT_A) is not a1 and await snap.tenant(TENANT_B) is not b1
+
+        # 断线期间停用 Key：没收到通知，版本号也还没到时间看；连上后补一次就生效
+        transport = broker.transports[1]
+        transport.disconnect()
+        await set_key("active")
+        assert (await snap.key_by_digest(digest)).status == "blocked"  # type: ignore[union-attr]
+        transport.reconnect()
+        await asyncio.sleep(0.02)
+        assert (await snap.key_by_digest(digest)).status == "active"  # type: ignore[union-attr]
+    finally:
+        notify.connect(None)
+        await gateway.stop()
+
+
+async def test_a_lost_version_bump_still_expires() -> None:
+    """写完库、没来得及加版本号也没发通知就挂了：一份缓存最多用 5 分钟。"""
+    now = 1000.0
+    snap = ConfigSnapshot(
+        get_sessionmaker(),
+        _secrets(),
+        VersionWatch(_FakeRedisDict(), check_s=0.0),
+        clock=lambda: now,
+    )
+    sa = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+    digest = key_digest(sa.secret)
+    first = await snap.tenant(TENANT_A)
+    assert (await snap.key_by_digest(digest)).status == "active"  # type: ignore[union-attr]
+    with TenantScope.enter(TENANT_A):
+        async with get_sessionmaker()() as session:
+            await session.execute(update(GwApiKey).values(status="blocked"))
+            await session.commit()
+    now += 299
+    assert (await snap.key_by_digest(digest)).status == "active"  # type: ignore[union-attr]
+    now += 2
+    assert (await snap.key_by_digest(digest)).status == "blocked"  # type: ignore[union-attr]
+    await snap.tenant(TENANT_A)  # 后台重新加载
+    await asyncio.sleep(0.05)
+    assert await snap.tenant(TENANT_A) is not first
 
 
 # ── 3. 无状态客户端加权负载均衡 + 全冷却半开单飞保护 ──────────────────────
@@ -561,7 +659,6 @@ async def test_monthly_spend_reconstructed_from_db_after_redis_loss() -> None:
         # 第 1 次：懒重建读出 9.5 < 10，放行；完成后累加 1.0 -> 10.5
         r1 = await c.post("/v1/messages", headers={"x-api-key": s.secret}, json=msg)
         assert r1.status_code == 200
-        import asyncio
 
         await asyncio.sleep(0.05)
         # 第 2 次：10.5 >= 10，拦住！

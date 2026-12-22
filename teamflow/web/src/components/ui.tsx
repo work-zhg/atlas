@@ -32,31 +32,6 @@ export function Page({ children, narrow, style }: { children: ReactNode; narrow?
   );
 }
 
-export function Crumb({ items }: { items: (readonly [string, string | undefined])[] }) {
-  return (
-    <div className="tf-crumb">
-      {items.map(([label, href], i) => (
-        <span key={i}>
-          {i > 0 && " / "}
-          {href ? <Link href={href}>{label}</Link> : label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-export function PageHead({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="tf-head">
-      <div className="grow">
-        <h1 className="row">{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {extra && <div className="row">{extra}</div>}
-    </div>
-  );
-}
-
 export function NodeStatusTag({ status }: { status: NodeStatus }) {
   const s = NODE_STATUS[status];
   return (

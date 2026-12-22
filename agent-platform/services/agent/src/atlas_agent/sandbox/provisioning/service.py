@@ -28,8 +28,9 @@ c4-model/agent/sandbox/code-sandbox-provisioning.html。
 ★ 配额可以是固定的，也可以每次分配时现取（每人上限是租户设置 capacity.sandboxes_per_person，
   runtime_config.py）：管理员改了上限，下一次分配就按新的判。要登记新沙箱时再判租户份额
   （tenant_quota，容量组件给的：开事务之前取一个读好配置的检查，事务里只锁行、数数；复用已有的沙箱不判）。
-★ 冷启动限并发（create_concurrency，本实例）：多人同时冷启动时 CPU 被打满，个个都慢、浏览器守护还会
-  起不来（多人验证 2026-12-14 #11：12 人同时 48 秒、1 人失败）。超出的排队等，不报错。
+★ 冷启动限并发（ColdStarts，全部实例合计）：沙箱都起在同一批机器上，多人同时冷启动时 CPU 被打满，
+  个个都慢、浏览器守护还会起不来（多人验证 2026-12-14 #11：12 人同时 48 秒、1 人失败）。超出的
+  排队等，不报错。
 ★ 附加件（SandboxAddon）：沙箱建好、就绪之后，按登记顺序回调 on_created（只对它认的请求）；退役前
   回调 before_retire。供给不认识它们（如浏览器）：依赖只有附加件 → 供给一个方向。
   on_created 失败按建沙箱失败处理（退役，下次 ensure 换一个重建）；before_retire 失败只记日志，
@@ -38,12 +39,14 @@ c4-model/agent/sandbox/code-sandbox-provisioning.html。
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+import math
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import UUID
+
+from atlas_redis import SharedSlots
 
 from ...repositories.sandbox_account import AccountConflict, SandboxAccountRepository
 from ..base.lifecycle.runtime import DestroyReason, SandboxRuntime
@@ -132,6 +135,21 @@ class SandboxAddon(Protocol):
         """沙箱退役前（已标 RETIRING、还没删）。只拿得到 sandbox_uuid：管不管由附加件自己判断。"""
 
 
+class ColdStarts:
+    """同时冷启动几个沙箱。名额放在 Redis 里，几个实例、一个进程里的几份供给组件共用。"""
+
+    def __init__(self, slots: SharedSlots, limit: int) -> None:
+        """limit：0 = 不限。"""
+        self._slots = slots
+        self._limit = limit
+
+    @contextlib.asynccontextmanager
+    async def turn(self) -> AsyncIterator[None]:
+        """轮到了才进去，等多久都行；做完（含失败）让给下一个。"""
+        async with await self._slots.acquire("cold-start", limit=self._limit, wait_s=math.inf):
+            yield
+
+
 class SandboxProvisioning:
     def __init__(
         self,
@@ -142,13 +160,10 @@ class SandboxProvisioning:
         allocation: AllocationPolicy | None = None,
         cache_s: float = 2.0,
         tenant_quota: TenantSandboxQuota | None = None,
-        create_concurrency: int = 0,
+        cold_starts: ColdStarts | None = None,
     ) -> None:
         self._runtime = runtime
-        #: 同时冷启动几个（0 = 不限）
-        self._create_gate = (
-            asyncio.Semaphore(create_concurrency) if create_concurrency > 0 else None
-        )
+        self._cold_starts = cold_starts
         self._sessions = sessions
         self._quota = quota
         self._tenant_quota = tenant_quota
@@ -228,7 +243,7 @@ class SandboxProvisioning:
         """建、附加、等就绪，标为 READY。可重入：同一个 sandbox_uuid 再来一次只建一个。"""
         ref = sandbox.ref
         try:
-            async with self._create_gate or contextlib.nullcontext():
+            async with self._cold_starts.turn() if self._cold_starts else contextlib.nullcontext():
                 instance = await self._runtime.launch(sandbox.sandbox_uuid, spec)
                 if instance.sandbox_state.settling:
                     instance = await self._runtime.await_settled(sandbox.sandbox_uuid)  # type: ignore[assignment]
@@ -236,6 +251,7 @@ class SandboxProvisioning:
                     raise SandboxUnavailableError(f"沙箱 {sandbox.sandbox_uuid} 没有起来")
                 await kind.attach(ref, req, created=True)
                 await kind.ready(ref)
+                # 逐个：登记的附加件，目前只有浏览器一个
                 for addon in self._addons:
                     if addon.applies(req):
                         await addon.on_created(
@@ -298,6 +314,10 @@ class SandboxProvisioning:
     async def describe(self, ref: SandboxRef) -> UserSandbox | None:
         return await self._read(lambda repo: repo.describe(ref.sandbox_uuid))
 
+    async def sandbox_uuids(self) -> set[UUID]:
+        """当前租户登记着的全部沙箱。"""
+        return await self._read(lambda repo: repo.sandbox_uuids())
+
     async def of_user(self, user_uuid: UUID) -> list[UserSandbox]:
         account = await self._read(lambda repo: repo.load(user_uuid))
         return account.sandboxes
@@ -321,6 +341,7 @@ class SandboxProvisioning:
 
     async def _before_retire(self, ref: SandboxRef, reason: DestroyReason) -> None:
         """退役前回调附加件。失败只记日志：附加件做不完（如导出登录态）不拦退役。"""
+        # 逐个：登记的附加件，目前只有浏览器一个；一个失败不拦退役
         for addon in self._addons:
             try:
                 await addon.before_retire(ref, reason)
@@ -344,16 +365,16 @@ class SandboxProvisioning:
         → (退役了几个, 还有没有剩)。一个失败不挡别的，留到下一次（运营中心会重做）。
         """
         retired, left = 0, False
-        for user in await self._read(lambda repo: repo.users()):
-            for sandbox in await self.of_user(user):
-                if limit is not None and retired >= limit:
-                    return retired, True
-                try:
-                    await self.retire(sandbox.ref, reason="tenant")
-                    retired += 1
-                except Exception:
-                    left = True
-                    logger.warning("退役沙箱 %s 失败", sandbox.sandbox_uuid, exc_info=True)
+        # 逐个：退役一个沙箱要导出登录态、删 OpenSandbox 上的 Pod，对方没有批量接口
+        for sandbox_uuid in sorted(await self.sandbox_uuids()):
+            if limit is not None and retired >= limit:
+                return retired, True
+            try:
+                await self.retire(SandboxRef(sandbox_uuid), reason="tenant")
+                retired += 1
+            except Exception:
+                left = True
+                logger.warning("退役沙箱 %s 失败", sandbox_uuid, exc_info=True)
         return retired, left
 
     async def reap_orphans(self, biz_type: BizType, live_ids: Iterable[UUID]) -> int:
@@ -361,20 +382,21 @@ class SandboxProvisioning:
         live = set(live_ids)
         rows = await self._read(lambda repo: repo.bindings(biz_type))
         orphans = [biz for biz, _ in rows if biz.biz_id not in live]
-        for biz in orphans:
+        for biz in orphans:  # 逐个：各属不同的人，按人的账户加锁改；空下来的沙箱当场退役
             await self.release(biz, reason="orphan")
         return len(orphans)
 
     async def reconcile(self) -> None:
         """重试删除卡在 RETIRING 的沙箱；基座里有、供给里没有登记的实例按 orphan 删掉。"""
+        # 逐个：删 OpenSandbox 上的沙箱，对方没有批量接口；一个失败不挡别的
         for sandbox in await self._read(lambda repo: repo.retiring()):
             try:
                 await self._runtime.destroy(sandbox.sandbox_uuid, reason="manual")
                 await self._mutate(sandbox.user_uuid, _remover(sandbox.sandbox_uuid))
             except Exception:
                 logger.warning("重试退役沙箱 %s 失败", sandbox.sandbox_uuid, exc_info=True)
-        known = await self._read(lambda repo: repo.sandbox_uuids())
-        for instance in await self._runtime.list():
+        known = await self.sandbox_uuids()
+        for instance in await self._runtime.list():  # 逐个：同上
             if instance.sandbox_uuid not in known:
                 logger.info("沙箱 %s 在供给里没有登记，按孤儿删掉", instance.sandbox_uuid)
                 try:

@@ -10,13 +10,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from ..common import Page, iso
-from ..db.models import App, DataObject, DataType, Dept, User
+from ..db.models import App, Dept, User
 from ..org.service import OrgService
-from ..perm.data import DataService, level_name
-from ..perm.effective import authz_snapshot, can_access, effective_roles
+from ..perm.data import DataService
+from ..perm.effective import accessible_apps, authz_snapshots, effective_roles, path_uuids
 from ..perm.service import GrantService
 from ..perm.views import positions_of, roles_and_positions
-from ..states import Status
 from ..user.service import UserService
 from .deps import Principal, SessionDep, SettingsDep, require
 from .views import app_view, login_log_view, user_brief, user_view
@@ -46,28 +45,15 @@ class DisableBody(BaseModel):
 
 async def _dept_paths(session: SessionDep) -> dict[UUID, list[str]]:
     depts = {d.uuid: d for d in await session.scalars(select(Dept))}
-    return {
-        u: [depts[UUID(x)].name for x in d.path.strip("/").split("/") if UUID(x) in depts]
-        for u, d in depts.items()
-    }
+    return {u: [depts[x].name for x in path_uuids(d.path) if x in depts] for u, d in depts.items()}
 
 
 async def _digital_extra(session: SessionDep, user: User) -> dict[str, Any]:
-    """数字员工：负责人、来源应用（数字员工设计 §3.4）。人没有这些。"""
-    if not user.is_digital:
-        return {}
-    owner = (
-        await session.execute(select(User).where(User.uuid == user.owner_uuid))
-    ).scalar_one_or_none()
-    app = await session.scalar(select(App).where(App.uuid == user.source_app_uuid))
-    return {
-        "owner": user_brief(owner),
-        "source_app": {"id": str(app.uuid), "name": app.name, "code": app.code} if app else None,
-    }
+    return (await _digital_extras(session, [user])).get(user.uuid, {})
 
 
 async def _digital_extras(session: SessionDep, users: list[User]) -> dict[UUID, dict[str, Any]]:
-    """同 _digital_extra，一页数字员工一起查。"""
+    """数字员工的负责人、来源应用（数字员工设计 §3.4），一页一起查。人没有这些。"""
     digital = [u for u in users if u.is_digital]
     if not digital:
         return {}
@@ -240,9 +226,11 @@ async def login_logs(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     p: Principal = require("user:view"),
-) -> list[dict[str, Any]]:
-    logs = await UserService(session, p.actor, settings).login_logs(user_id, Page(page, size))
-    return [login_log_view(log) for log in logs]
+) -> dict[str, Any]:
+    logs, total = await UserService(session, p.actor, settings).login_logs(
+        user_id, Page(page, size)
+    )
+    return {"items": [login_log_view(log) for log in logs], "total": total}
 
 
 @router.get("/{user_id}/apps")
@@ -253,29 +241,30 @@ async def user_apps(
     apps = list(
         await session.scalars(select(App).where(App.is_builtin.is_(False)).order_by(App.id))
     )
-    out = []
-    for a in apps:
-        a_active = a.status == Status.ACTIVE
-        if (a_active and await can_access(session, user, a)) or (
-            not a_active and await _in_scope(session, user, a)
-        ):
-            out.append(app_view(a))
-    return out
+    # 停用了的应用也列出来（界面标「已停用」），前提是他有权用
+    usable = await accessible_apps(session, user, apps, include_disabled_apps=True)
+    return [app_view(a) for a in apps if a.uuid in usable]
 
 
-async def _in_scope(session: SessionDep, user: Any, app: App) -> bool:
-    status, app.status = app.status, "active"
-    try:
-        return await can_access(session, user, app)
-    finally:
-        app.status = status
+@router.get("/{user_id}/data")
+async def user_data(
+    user_id: UUID,
+    session: SessionDep,
+    settings: SettingsDep,
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=200),
+    p: Principal = require("grant:view"),
+) -> dict[str, Any]:
+    """他能访问的数据（分页）；types 是整类授权（「全部 xx」）。用户详情「权限」分页用。"""
+    user = await UserService(session, p.actor, settings).get(user_id)
+    return await DataService(session, p.actor).of_user(user, Page(page, size))
 
 
 @router.get("/{user_id}/effective")
 async def effective(
     user_id: UUID, session: SessionDep, settings: SettingsDep, p: Principal = require("grant:view")
 ) -> dict[str, Any]:
-    """有效权限：角色及来源、各应用的操作码与菜单、数据权限（用户详情「权限」分页，只读）。"""
+    """有效权限：角色及来源、各应用的操作码与菜单（用户详情「权限」分页）。数据权限见 /data。"""
     user = await UserService(session, p.actor, settings).get(user_id)
     eff = await effective_roles(session, user)
     apps = {
@@ -292,28 +281,11 @@ async def effective(
         }
         for e in eff.values()
     ]
-    per_app = []
-    for a in apps.values():
-        snap = await authz_snapshot(session, user, a)
-        if a.is_builtin or snap["can_access"]:
-            per_app.append({"app": app_view(a), **snap})
-    data_svc = DataService(session, p.actor)
-    rows = (
-        await session.execute(
-            select(DataObject, DataType).join(DataType, DataType.uuid == DataObject.data_type_uuid)
-        )
-    ).all()
-    data = []
-    for obj, dt in rows:
-        level, _hits = await data_svc.level_of(user, obj.uuid)
-        if level:
-            data.append(
-                {
-                    "id": str(obj.uuid),
-                    "data_code": dt.code,
-                    "data_name": obj.data_name or obj.data_id,
-                    "level": level_name(level),
-                }
-            )
+    snaps = await authz_snapshots(session, user, list(apps.values()), roles=eff)
+    per_app = [
+        {"app": app_view(a), **snaps[a.uuid]}
+        for a in apps.values()
+        if a.is_builtin or snaps[a.uuid]["can_access"]
+    ]
     grants = await GrantService(session, p.actor).subject_grants("user", user.uuid)
-    return {"roles": roles, "apps": per_app, "data": data, "grants": grants}
+    return {"roles": roles, "apps": per_app, "grants": grants}

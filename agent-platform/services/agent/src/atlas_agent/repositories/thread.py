@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -35,6 +35,14 @@ class ThreadRepository:
         一张表是白付一次连接开销。
         """
         return await fetch_one(self._session, Thread, Thread.thread_uuid == thread_id)
+
+    async def by_ids(self, thread_ids: Iterable[UUID]) -> dict[UUID, Thread]:
+        """同 by_id，一次取多个。"""
+        ids = set(thread_ids)
+        if not ids:
+            return {}
+        rows = await self._session.scalars(select(Thread).where(Thread.thread_uuid.in_(ids)))
+        return {row.thread_uuid: row for row in rows}
 
     async def get(self, thread_id: UUID) -> tuple[Thread, Agent] | None:
         stmt = (
@@ -132,22 +140,28 @@ class ThreadRepository:
         stmt = stmt.order_by(Message.created_at.desc(), Message.message_uuid.desc()).limit(limit)
         return list((await self._session.execute(stmt)).scalars())
 
-    async def using_workspace(self, owner: UUID, path: str) -> builtins.list[tuple[Thread, bool]]:
-        """这个人的会话里，工作目录就是 path 或在它下面的根会话 → [(会话, 整棵树有没结束的 run)]。
+    async def using_workspace(
+        self, owner: UUID, paths: builtins.list[str]
+    ) -> builtins.list[tuple[Thread, bool]]:
+        """这个人的会话里，工作目录是 paths 之一或在它们下面的根会话。
 
-        工作空间里改名、删除目录前查它：工作目录建会话时定下、之后不变（沙箱里的 cwd）。path 为空 =
+        → [(会话, 整棵树有没结束的 run)]
+
+        工作空间里改名、删除目录前查它：工作目录建会话时定下、之后不变（沙箱里的 cwd）。空串 =
         整个工作空间。调试预览的会话（status=preview）不算：它们不出现在会话列表里。
         """
         from .run import _UNFINISHED
 
+        if not paths:
+            return []
         # 按文件主体：以数字员工为权限的会话的工作目录在数字员工的 files/ 下，不在这个人的
         scope = Thread.owner_uuid == owner
-        if path:
+        if "" not in paths:
             scope = and_(
                 scope,
                 or_(
-                    Thread.workspace_dir == path,
-                    Thread.workspace_dir.startswith(f"{path}/", autoescape=True),
+                    Thread.workspace_dir.in_(paths),
+                    *(Thread.workspace_dir.startswith(f"{p}/", autoescape=True) for p in paths),
                 ),
             )
         rows = (

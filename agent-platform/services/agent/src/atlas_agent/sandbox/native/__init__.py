@@ -311,6 +311,7 @@ class NativeSandboxService:
         """
         now = datetime.now(UTC)
         released = 0
+        # 逐个：各个沙箱各自的 execd，问完马上决定要不要释放
         for biz, ref in await self._prov.serving(BizType.NATIVE):
             try:
                 activity = await self._exec.activity(ref.sandbox_uuid)

@@ -4,6 +4,7 @@
  * 流程市场：产品自带的流程模板，不属于任何租户（同技能市场）。运营管理员（系统租户 · 流程市场读写）
  * 新建、编辑、发布、上下架；租户的团队管理员只能拷贝到自己的团队再改。
  */
+import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
-import { Empty, Icon, Loading, Page, PageHead } from "@/components/ui";
+import { Empty, Icon, Loading, Page } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { MARKET_STATUS } from "@/lib/format";
 import { useMarket, useTemplates } from "@/lib/queries";
@@ -63,37 +64,32 @@ export default function MarketPage() {
           <Empty icon="grid" title="这个分类还没有模板" />
         </div>
       ) : (
-        <div className="cgrid">
+        <CardGrid>
           {market.data.items.map((m) => (
-            <Link key={m.id} className="tcard" href={`/market/${m.id}`}>
-              <div className="row">
+            <ItemCard
+              key={m.id}
+              href={`/market/${m.id}`}
+              icon={
                 <span className="ic2" style={{ background: m.color || "var(--primary)" }}>
                   <Icon name="share" size={16} />
                 </span>
-                <div className="grow">
-                  <b>{m.name}</b>
-                  <div className="xs faint">
-                    {m.category_name}
-                    {m.who ? ` · ${m.who}` : ""}
-                  </div>
-                </div>
-                {maintainer && <Tag color={MARKET_STATUS[m.status][1]}>{MARKET_STATUS[m.status][0]}</Tag>}
-              </div>
-              {m.description && <div className="sm muted" style={{ marginTop: 8 }}>{m.description}</div>}
+              }
+              title={m.name}
+              tags={maintainer && <Tag color={MARKET_STATUS[m.status][1]}>{MARKET_STATUS[m.status][0]}</Tag>}
+              sub={[m.category_name, m.who].filter(Boolean).join(" · ")}
+              desc={m.description ?? undefined}
+              foot={[
+                m.latest_version ? `v${m.latest_version}` : "草稿",
+                maintainer && m.copies != null && `${m.copies} 次拷贝（${m.tenants} 个租户）`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              actions={!maintainer && copied(m.id).length > 0 && <Tag color="success">{team?.name}已拷贝</Tag>}
+            >
               {m.structure && <div className="mini">{summary(m.structure)}</div>}
-              <div className="row xs muted" style={{ marginTop: 10 }}>
-                <span>{m.latest_version ? `v${m.latest_version}` : "草稿"}</span>
-                {maintainer && m.copies != null && (
-                  <span>
-                    · {m.copies} 次拷贝（{m.tenants} 个租户）
-                  </span>
-                )}
-                <span className="sp" />
-                {!maintainer && copied(m.id).length > 0 && <Tag color="success">{team?.name}已拷贝</Tag>}
-              </div>
-            </Link>
+            </ItemCard>
           ))}
-        </div>
+        </CardGrid>
       )}
       <Modal open={creating} title="新建市场模板" onCancel={() => setCreating(false)} onOk={() => void create()} okText="新建" okButtonProps={{ disabled: !name.trim() }}>
         <div className="col" style={{ gap: 10 }}>

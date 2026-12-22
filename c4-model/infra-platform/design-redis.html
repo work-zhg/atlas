@@ -109,7 +109,7 @@
     <text class="t-lab" x="368" y="146">BlockingPool(max=sse+16) · socket_timeout=None · 服务端 block 参数封顶</text>
 
     <rect class="band-b" x="350" y="186" width="520" height="64" rx="4"/>
-    <text class="t-head" x="368" y="210" style="fill:#d9480f">3. pubsub 专用单连接（PubSubHub 多路复用）</text>
+    <text class="t-head" x="368" y="210" style="fill:#d9480f">3. pubsub 专用单连接（跨副本通知共用）</text>
     <text class="t-lab" x="368" y="232">进程内仅 1 条长连接 · 心跳保活 · 断线重连后自动重订阅全量 channel</text>
 
     <path class="e" d="M870 48 H978" marker-end="url(#a)"/>
@@ -176,31 +176,31 @@
     <li><span class="n">3</span><b>写命令绝不盲目重试</b>：<code>ResilienceMiddleware</code> 仅对幂等读命令（<code>GET</code>/<code>MGET</code>/<code>EXISTS</code>）在瞬时断连时重试 1 次；<code>INCR</code>/<code>XADD</code> 等写命令失败直接上报，避免重复扣费或重复事件。</li>
   </ol>
 
-  <h2>原理 3　单连接多路复用 PubSubHub 与断线自愈</h2>
-  <p>审批通知、权限失效、租户停用广播有一个共同特点：<b>信号只是「去回库看一眼」的提示，真相永远在数据库里</b>。<code>PubSubHub</code> 把进程内所有订阅收口到 1 条后台连接，彻底消除连接数随等待协程线性增长的问题：</p>
-  <svg width="1240" viewBox="0 0 1240 230" role="img" aria-label="PubSubHub 单连接多路复用">
+  <h2>原理 3　跨副本通知：一条连接，漏了就补</h2>
+  <p>一个副本上改了东西，要让别的副本马上知道：批了一条审批、改了模型配置、换了团队成员。它们有一个共同特点：<b>信号只是「去源头看一眼」的提示，真相永远在数据库里</b>。所以消息里只放编号，全部通知共用一条订阅连接，进程内再按编号分给在等的人：</p>
+  <svg width="1240" viewBox="0 0 1240 230" role="img" aria-label="跨副本通知共用一条订阅连接">
     <rect class="node" x="20" y="22" width="230" height="48" rx="4"/>
     <text class="t-name" x="135" y="45">CLI 审批等待 × N</text>
-    <text class="t-sub" x="135" y="62">approval:decided:{id}</text>
+    <text class="t-sub" x="135" y="62">agent · approval-decided</text>
 
     <rect class="node" x="20" y="88" width="230" height="48" rx="4"/>
-    <text class="t-name" x="135" y="111">租户停用监听</text>
-    <text class="t-sub" x="135" y="128">tenant:state:changed</text>
+    <text class="t-name" x="135" y="111">模型配置缓存</text>
+    <text class="t-sub" x="135" y="128">modelgw · config-changed</text>
 
     <rect class="node" x="20" y="154" width="230" height="48" rx="4"/>
-    <text class="t-name" x="135" y="177">授权快照失效 / 流程唤醒</text>
-    <text class="t-sub" x="135" y="194">authz:invalidated · teamflow:*</text>
+    <text class="t-name" x="135" y="177">团队授权缓存 / 流程唤醒</text>
+    <text class="t-sub" x="135" y="194">teamflow · team-changed · …</text>
 
     <path class="e" d="M250 46 H340 V112 H398" marker-end="url(#a)"/>
     <path class="e" d="M250 112 H398" marker-end="url(#a)"/>
     <path class="e" d="M250 178 H340 V112 H398" marker-end="url(#a)"/>
 
     <rect class="node-hot" x="400" y="46" width="350" height="132" rx="4"/>
-    <text class="t-name" x="575" y="76" style="fill:#d9480f">PubSubHub（进程级单例）</text>
-    <text class="t-lab" x="420" y="102">· 维护 channel → set[Queue] 本地路由表</text>
-    <text class="t-lab" x="420" y="122">· 首个订阅者发 SUBSCRIBE，最后一个退订发 UNSUBSCRIBE</text>
-    <text class="t-lab" x="420" y="142">· 断线指数退避重连 → 全量重订阅 → 投递 Resubscribed 哨兵</text>
-    <text class="t-lab" x="420" y="162">· 慢消费者有界队列保护（丢旧/告警，不拖慢分发循环）</text>
+    <text class="t-name" x="575" y="76" style="fill:#d9480f">NoticeBus + PubSubHub（一个进程一份）</text>
+    <text class="t-lab" x="420" y="102">· 一种通知一个频道，编号在消息里</text>
+    <text class="t-lab" x="420" y="122">· 进程内按编号分给在等的协程</text>
+    <text class="t-lab" x="420" y="142">· 断线退避重连 → 重新订阅 → 每种通知都补一次</text>
+    <text class="t-lab" x="420" y="162">· 处理不过来：积压合并成一次「当全变了」</text>
 
     <path class="e-hot" d="M750 112 H968" marker-end="url(#h)"/>
     <text class="t-hot mid" x="859" y="102">永远只有 1 条 TCP 连接</text>
@@ -210,7 +210,7 @@
     <text class="t-name" x="1090" y="104">Redis Pub/Sub</text>
     <text class="t-sub" x="1090" y="128">跨副本轻量广播通道</text>
   </svg>
-  <p><b>关键设计点</b>：Redis PubSub 断线期间不留离线消息，因此 <code>PubSubHub</code> 在每次重连重订阅成功后，向所有在听队列投递一个 <code>Resubscribed</code> 哨兵对象——业务监听方（如 <code>DecisionChannel</code>）收到哨兵即立刻回库查一次最新状态，关闭断线期间漏信号窗口。</p>
+  <p><b>关键设计点</b>：Redis 的发布订阅不留离线消息，断线那几秒发的谁也收不到。所以三条规矩写进了接口，不照做就用不了：消息里只有编号，变成什么样自己回源头取；登记一种通知必须写兜底时间，没收到最晚多久也会知道；登记「收到怎么办」必须同时写「漏了怎么补」，刚订阅好、断线重连、积压溢出都会调它。跟着事务提交才发、处理时进入企业这两件事要用到数据库和租户上下文，放在另一个包里，见 <a href="code-notices.html" target="_blank" rel="noopener">跨副本通知</a>。</p>
 
   <h2>原理 4　标准高阶原语与各服务痛点对应</h2>
   <table>
@@ -219,8 +219,8 @@
       <tr><td><code>ScriptRegistry</code></td><td>集中登记 Lua 脚本，首次编译缓存 SHA1，调用走 <code>EVALSHA</code>，遇 <code>NOSCRIPT</code> 自动回退 <code>EVAL</code>。</td><td>收编 <code>relay.py</code>、<code>devicegw/store.py</code>、<code>teamflow/bus.py</code>、<code>redislock</code> 全部散落 Lua。</td></tr>
       <tr><td><code>StreamChannel</code></td><td>支持 <code>EVALSHA</code> 序号+写入；<code>tail(after_seq)</code> 先 <code>XREVRANGE COUNT 1</code> 快判流尾（命中直接 <code>XREAD</code>，O(1) 跳过 1 万条扫描），分页回放并跳过单条坏 JSON。</td><td>修复 <code>atlas_agent/stream/relay.py</code> 末尾重连扫全流与单条坏数据掐断 SSE 的问题。</td></tr>
       <tr><td><code>AtomicQuota</code></td><td>单条 Lua 原子执行 <code>INCR + if 1 then EXPIRE</code> 与浮点/整数额度累加，默认 <code>fail_open=True</code>。</td><td>修复 <code>atlas_modelgateway/gateway/admission.py</code> 中 <code>incr</code>/<code>expire</code> 非原子永久 key 泄漏。</td></tr>
-      <tr><td><code>CoalescedCache</code></td><td>内存 L1 + Singleflight 单飞锁防击穿 + <code>stale_ttl_s</code> 异常降级读旧值 + 可选接 <code>PubSubHub</code> 收跨副本失效广播。</td><td>给授权快照、配置这类高频读用；现在没有业务方在用（模型网关原来用它缓存租户状态，业务系统不再存租户状态后去掉了）。</td></tr>
-      <tr><td><code>PubSubHub</code></td><td>单连接多路复用 + 自动重连重订阅 + <code>Resubscribed</code> 哨兵。</td><td>替换 <code>agent/approval/channel.py</code>（释放短命令池）、<code>agent/auth/service.py</code>、<code>teamflow/process/bus.py</code>。</td></tr>
+      <tr><td><code>SharedSlots</code></td><td>全部副本共用的并发名额：有序集合 + 租约，自动续期，进程崩了自己放出来；时刻取 Redis 的钟；Redis 不可用时放行。</td><td>各进程自己的 <code>asyncio.Semaphore</code>：几个副本加起来就是上限的几倍。用在报表的每连接查询数、Atlas 的沙箱冷启动数。</td></tr>
+      <tr><td><code>NoticeBus</code></td><td>跨副本通知：一条订阅连接，登记时必须写兜底时间和怎么补，订阅好、重连、积压溢出都补一次。</td><td>替换 <code>agent/approval/channel.py</code>、<code>teamflow/coord.py</code> 和模型网关自写的订阅循环。</td></tr>
       <tr><td><code>DistributedLock</code></td><td>复用现有 <code>atlas_redislock</code>（Lua 原子续租/释放 + 单调时钟 + Python 3.13 <code>uncancel()</code>），由 <code>RedisRuntime</code> 注入 <code>commands</code> 客户端与脚本表。</td><td>保持 <code>atlas_redislock</code> 为独立叶子包，零破坏复用并删掉 <code>teamflow</code> 重复锁实现。</td></tr>
     </tbody>
   </table>
@@ -237,7 +237,7 @@
 
   <h2>渐进式三阶段迁移路线</h2>
   <ol class="steps">
-    <li><span class="n">1</span><b>Phase 1（建库 + 止血高危问题）</b>：新建 <code>infra-platform/libs/redis</code>，落地 <code>RedisRuntime</code>、拦截器链、<code>ScriptRegistry</code>、<code>PubSubHub</code>、<code>CoalescedCache</code>、<code>AtomicQuota</code>、<code>StreamChannel</code>；优先接入 <code>atlas_agent</code>（释放 CLI 审批短命令池 + 流尾快跳）与 <code>atlas_modelgateway</code>（<code>QuotaGuard</code> 原子化）。</li>
+    <li><span class="n">1</span><b>Phase 1（建库 + 止血高危问题）</b>：新建 <code>infra-platform/libs/redis</code>，落地 <code>RedisRuntime</code>、拦截器链、<code>ScriptRegistry</code>、<code>PubSubHub</code>、<code>AtomicQuota</code>、<code>StreamChannel</code>；优先接入 <code>atlas_agent</code>（释放 CLI 审批短命令池 + 流尾快跳）与 <code>atlas_modelgateway</code>（<code>QuotaGuard</code> 原子化）。</li>
     <li><span class="n">2</span><b>Phase 2（全服务收编）</b>：将 <code>atlas_devicegw</code>、<code>atlas_knowledge</code>、<code>atlas_teamflow</code> 迁入 <code>atlas_redis</code>，删除 <code>teamflow/process/bus.py</code> 重复锁与手写 PubSub，删除 <code>atlas_agent/redisx.py</code> 重复建池逻辑。</li>
     <li><span class="n">3</span><b>Phase 3（护栏固化）</b>：接入 <code>import-linter</code> 禁止业务服务绕过 <code>atlas_redis</code> 建连；统一开启 OTel Redis 延迟、连接池水位与大 Key 告警。</li>
   </ol>

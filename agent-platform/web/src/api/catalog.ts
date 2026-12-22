@@ -4,7 +4,7 @@
  * 技能 / MCP 的**运行时**视图（server /v1/skills、/v1/mcp/*）：
  * 被谁引用、用得怎样、MCP server 此刻的工具定义。内容与审查在技能应用（api/skill-app.ts）。
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { http } from "@/lib/http";
 import { qk } from "./keys";
@@ -53,18 +53,5 @@ export function useMcpServer(name: string | undefined) {
     queryKey: qk.catalog.mcpServer(name ?? ""),
     queryFn: () => http.get<McpServerDetail>(`/v1/mcp/servers/${name}`),
     enabled: !!name,
-  });
-}
-
-/** 强制重新发现。后端同一 server 10 秒内只执行一次（429）。 */
-export function useRefreshMcpServer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => http.post<McpServerDetail>(`/v1/mcp/servers/${name}/refresh`),
-    onSuccess: (detail) => {
-      qc.setQueryData(qk.catalog.mcpServer(detail.name), detail);
-      void qc.invalidateQueries({ queryKey: qk.catalog.mcp, exact: true });
-      void qc.invalidateQueries({ queryKey: qk.tools });
-    },
   });
 }

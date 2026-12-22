@@ -4,8 +4,9 @@
  * 新建数据集（报表管理员）：① 选分析库和表 ② 按库里的类型和注释预填的字段，勾上的数值字段建成 SUM 指标
  * ③ 名称、说明、谁能看（默认私有：口径确认没问题再公开；私有的在用户中心登记，授权在用户中心做）。
  */
+import { DataTable, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps, Table } from "antd";
+import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -63,6 +64,7 @@ export function NewDatasetWizard({
     if (!conn && conns[0]) setConn(conns[0].conn_uuid);
   }, [conns, conn]);
 
+  const needle = q.trim().toLowerCase();
   const info = tables?.find((t) => t.name === table);
   useEffect(() => {
     if (step === 2 && !name && info) setName(info.comment.replace(/[（(].*?[）)]/g, "").trim() || info.name);
@@ -138,7 +140,7 @@ export function NewDatasetWizard({
                 }}
                 options={conns.map((c) => ({ value: c.conn_uuid, label: `${c.name}（${c.kind_text}）` }))}
               />
-              <Input allowClear placeholder="搜表名、注释" value={q} onChange={(e) => setQ(e.target.value)} />
+              <SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />
             </div>
             {tablesError && <Alert type="error" showIcon message={errorText(tablesError)} />}
             {loadingTables ? (
@@ -146,7 +148,7 @@ export function NewDatasetWizard({
             ) : (
               <div style={{ maxHeight: 360, overflow: "auto" }} className="rp-panel">
                 {(tables ?? [])
-                  .filter((t) => !q || t.name.includes(q) || t.comment.includes(q))
+                  .filter((t) => t.name.toLowerCase().includes(needle) || t.comment.toLowerCase().includes(needle))
                   .map((t) => (
                     <div
                       key={t.name}
@@ -176,10 +178,9 @@ export function NewDatasetWizard({
           {!cols ? (
             <Spin />
           ) : (
-            <Table
-              size="small"
+            <DataTable
+              inset
               rowKey="name"
-              pagination={false}
               scroll={{ y: 320 }}
               dataSource={cols.columns}
               columns={[

@@ -4,15 +4,14 @@
  * 上传：排队、同名冲突（替换 / 保留两者 / 跳过，可以一并处理其余的）、进度面板。
  *
  * ★ 一个一个传：上传经 server 中转，并发多了只会互相抢带宽、占 server 内存。
- * ★ 同名按目标目录现有的文件判断：每个涉及的目录列一次（文件夹上传会涉及好几层）。
+ * ★ 同名按目标目录现有的文件判断：涉及的目录一次问完（文件夹上传会涉及好几层）。
  */
-import { Button, Checkbox, Modal } from "antd";
+import { App as AntdApp, Button, Checkbox, Modal } from "antd";
 import { useCallback, useRef, useState } from "react";
 
-import { uploadWorkspaceFile, type WorkspaceDir } from "@/api/workspace";
+import { fetchFilesIn, uploadWorkspaceFile } from "@/api/workspace";
 import { Icon } from "@/components/Icon";
 import { formatBytes } from "@/features/files/format";
-import { http } from "@/lib/http";
 
 import styles from "./workspace.module.css";
 
@@ -50,6 +49,7 @@ function uniqueName(path: string, taken: Set<string>): string {
 }
 
 export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChanged: () => void }) {
+  const { message } = AntdApp.useApp();
   const [items, setItems] = useState<Item[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [ask, setAsk] = useState<{ path: string; more: number; resolve: (how: How, all: boolean) => void }>();
@@ -62,20 +62,16 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
   const enqueue = useCallback(
     async (picked: PickedFile[], dir: string) => {
       if (!picked.length) return;
-      setCollapsed(false);
-      // 涉及的每个目录列一次，得到已有的文件
-      const taken = new Set<string>();
       const dirs = new Set(picked.map((p) => parentOf(join(dir, p.rel))));
-      await Promise.all(
-        [...dirs].map(async (d) => {
-          try {
-            const res = await http.get<WorkspaceDir>("/v1/workspace/entries", { dir: d });
-            res.files.forEach((f) => taken.add(f.path));
-          } catch {
-            // 目录还不存在：没有同名
-          }
-        }),
-      );
+      let taken: Set<string>;
+      try {
+        taken = new Set(await fetchFilesIn([...dirs]));
+      } catch (e) {
+        // ★ 不知道有没有同名就不传：直接传会悄悄覆盖
+        message.error((e as Error).message);
+        return;
+      }
+      setCollapsed(false);
       let all: How | null = null;
       const plan: { file: File; path: string; replaced: boolean }[] = [];
       for (const [i, one] of picked.entries()) {

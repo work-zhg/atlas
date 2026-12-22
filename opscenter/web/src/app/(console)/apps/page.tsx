@@ -1,19 +1,18 @@
 "use client";
 
 /** 应用目录：接入用户中心的应用。为企业开通后，企业里的人才能用（产品自带的应用所有企业都能用）。 */
+import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Form, Input, Modal, Tag, Tooltip } from "antd";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { AppIcon, ErrorBox, OBSERVER_TIP, OnceBox, PageHead } from "@/components/common";
+import { AppIcon, ErrorBox, OBSERVER_TIP, OnceBox } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { UC, sys } from "@/lib/api";
 import { useAccess } from "@/lib/session";
 import type { AppInfo } from "@/lib/types";
 
 export default function AppsPage() {
-  const router = useRouter();
   // 应用目录属于用户中心模块
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(UC));
@@ -34,31 +33,33 @@ export default function AppsPage() {
         }
       />
       <ErrorBox error={q.error} />
-      <div className="ops-grid">
+      <CardGrid>
         {(q.data ?? []).map((a) => (
-          <div key={a.id} className="ops-acard" role="link" tabIndex={0} onClick={() => router.push(`/apps/${a.id}`)} onKeyDown={(e) => e.key === "Enter" && router.push(`/apps/${a.id}`)}>
-            <div className="ops-row" style={{ gap: 12 }}>
-              <AppIcon app={a} size={40} />
-              <div className="ops-grow">
-                <div className="ops-row" style={{ gap: 6 }}>
-                  <b>{a.name}</b>
-                  {a.is_builtin && <Tag>产品自带</Tag>}
-                  {a.status === "disabled" && <Tag color="error">已停用</Tag>}
-                </div>
-                <div className="ops-sub ops-mono">{a.code ?? "—"}</div>
-              </div>
-            </div>
-            <div className="desc">{a.description || "没有说明"}</div>
-            <div className="foot">
-              <span>操作码 {a.operations ?? 0}</span>
-              <span>菜单 {a.menus ?? 0}</span>
-              <span>角色 {a.roles ?? 0}</span>
-              <span className="ops-grow" />
-              <span>{a.is_builtin ? "所有企业都能用" : `${a.tenants ?? 0} 个企业开通`}</span>
-            </div>
-          </div>
+          <ItemCard
+            key={a.id}
+            href={`/apps/${a.id}`}
+            icon={<AppIcon app={a} size={40} />}
+            title={a.name}
+            tags={
+              <>
+                {a.is_builtin && <Tag>产品自带</Tag>}
+                {a.status === "disabled" && <Tag color="error">已停用</Tag>}
+              </>
+            }
+            sub={<span className="ops-mono">{a.code ?? "—"}</span>}
+            desc={a.description || "没有说明"}
+            foot={
+              <>
+                <span>操作码 {a.operations ?? 0}</span>
+                <span>菜单 {a.menus ?? 0}</span>
+                <span>角色 {a.roles ?? 0}</span>
+              </>
+            }
+            actions={<span className="ops-sub">{a.is_builtin ? "所有企业都能用" : `${a.tenants ?? 0} 个企业开通`}</span>}
+            muted={a.status === "disabled"}
+          />
         ))}
-      </div>
+      </CardGrid>
       {open && <CreateApp onClose={() => setOpen(false)} />}
     </>
   );

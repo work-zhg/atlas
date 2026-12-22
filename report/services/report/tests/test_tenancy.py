@@ -48,8 +48,8 @@ async def test_everything_stays_in_its_tenant(env: Env) -> None:
     )
     boss = env.uc.add("别家管理员", "boss", manager=True, tenant=OTHER_TENANT)
     assert (await env.http.get("/v1/connections", headers=env.as_(boss))).json() == []
-    assert (await env.http.get("/v1/datasets", headers=env.as_(boss))).json() == []
-    assert (await env.http.get("/v1/dashboards", headers=env.as_(boss))).json() == []
+    assert (await env.http.get("/v1/datasets", headers=env.as_(boss))).json()["total"] == 0
+    assert (await env.http.get("/v1/dashboards", headers=env.as_(boss))).json()["total"] == 0
     r = await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(boss))
     assert r.status_code == 404
     # 建不到别人的分析库上

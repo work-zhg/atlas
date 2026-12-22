@@ -20,6 +20,7 @@ dependencies = [
   "email-validator>=2.2",
   # 运营接口（c4-model/opscenter/code-gateway.html）：只认运营中心的签名。用户中心自己的租户
   # 过滤仍是 db/tenancy.py（上下文挂在会话上），不用 atlas_tenancy
+  "atlas-lifecycle",
   "atlas-opsapi",
   # 系统参数（param 字段）：运营中心改，不读环境变量
   "atlas-appconfig",

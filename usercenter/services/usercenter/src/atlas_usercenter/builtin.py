@@ -128,8 +128,10 @@ async def _sync(session: AsyncSession) -> None:
             )
         else:
             op.module, op.name, op.sort, op.source = module, name, sort, "builtin"
-    for stale in ops.values():
-        await session.delete(stale)
+    if ops:  # 代码里已经没有的
+        await session.execute(
+            delete(Operation).where(Operation.uuid.in_([o.uuid for o in ops.values()]))
+        )
 
     menus = {
         m.code: m for m in (await session.scalars(select(Menu).where(Menu.app_uuid == app.uuid)))
@@ -159,8 +161,8 @@ async def _sync(session: AsyncSession) -> None:
                 sort,
             )
             menu.source = CatalogSource.BUILTIN
-    for stale in menus.values():
-        await session.delete(stale)
+    if menus:
+        await session.execute(delete(Menu).where(Menu.uuid.in_([m.uuid for m in menus.values()])))
     await session.flush()
 
     op_by_code = {
@@ -170,21 +172,27 @@ async def _sync(session: AsyncSession) -> None:
     menu_by_code = {
         m.code: m.uuid for m in await session.scalars(select(Menu).where(Menu.app_uuid == app.uuid))
     }
-    for code, name, desc, op_codes, menu_codes in ROLES:
-        role = (
-            await session.execute(select(Role).where(Role.code == code, Role.tenant_uuid.is_(None)))
-        ).scalar_one_or_none()
+    roles = {
+        r.code: r
+        for r in await session.scalars(
+            select(Role).where(Role.code.in_([r[0] for r in ROLES]), Role.tenant_uuid.is_(None))
+        )
+    }
+    for code, name, desc, _ops, _menus in ROLES:
+        role = roles.get(code)
         if role is None:
-            role = Role(app_uuid=app.uuid, code=code, name=name, description=desc, is_builtin=True)
+            role = roles[code] = Role(app_uuid=app.uuid, code=code)
             session.add(role)
-            await session.flush()
-        else:
-            role.name, role.description, role.is_builtin = name, desc, True
-        # 内置角色的操作与菜单锁定：每次按代码重置
-        await session.execute(delete(RoleOperation).where(RoleOperation.role_uuid == role.uuid))
-        await session.execute(delete(RoleMenu).where(RoleMenu.role_uuid == role.uuid))
-        for c in op_codes:
-            session.add(RoleOperation(role_uuid=role.uuid, operation_uuid=op_by_code[c]))
-        for c in menu_codes:
-            session.add(RoleMenu(role_uuid=role.uuid, menu_uuid=menu_by_code[c]))
+        role.name, role.description, role.is_builtin = name, desc, True
+    await session.flush()
+    # 内置角色的操作与菜单锁定：每次按代码重置
+    ids = [r.uuid for r in roles.values()]
+    await session.execute(delete(RoleOperation).where(RoleOperation.role_uuid.in_(ids)))
+    await session.execute(delete(RoleMenu).where(RoleMenu.role_uuid.in_(ids)))
+    for code, _name, _desc, op_codes, menu_codes in ROLES:
+        rid = roles[code].uuid
+        session.add_all(
+            RoleOperation(role_uuid=rid, operation_uuid=op_by_code[c]) for c in op_codes
+        )
+        session.add_all(RoleMenu(role_uuid=rid, menu_uuid=menu_by_code[c]) for c in menu_codes)
     await session.flush()

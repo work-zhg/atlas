@@ -455,7 +455,7 @@ async def test_market_from_own_keeps_the_name_and_the_keys(platform: httpx.Async
     assert models["qwen-own"]["source"] == "market"
     assert models["qwen-own"]["market"]["adoption_source"] == "MIGRATED"
     # Key 里还是它、照常生效
-    keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()
+    keys = (await c.get("/api/v1/keys", headers=as_user(ADMIN))).json()["data"]
     [k] = [k for k in keys if k["id"] == str(s.key_uuid)]
     assert [(x["name"], x["state"]) for x in k["models"]] == [("qwen-own", "ok")]
 

@@ -17,14 +17,14 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from atlas_skill.schemas import SkillCatalogItem, SkillVersionOut
+from atlas_skill.schemas import VERSION_BATCH_MAX, SkillCatalogItem, SkillVersionOut
 from atlas_tenancy import TenantScope
 
-from .client import SkillClient, SkillServiceNotFound, SkillServiceUnavailable
+from .client import SkillClient, SkillServiceUnavailable
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -42,26 +42,56 @@ __all__ = [
 ]
 
 
+#: 一个技能版本：(slug, 版本号)
+SkillKey = tuple[str, int]
+
+
 class SkillNotFound(LookupError):
     """技能应用明确说没有这个技能 / 版本（或它只是个未发布的上传）。"""
 
 
 class SkillDirectory(Protocol):
+    """★ 取多个技能用 get_many / latest_many（一次请求），不要循环调 get / latest。"""
+
     #: False = 没接技能应用（兼容接入前的行为，见 Settings.skill_base_url）
     configured: bool
 
     async def catalog(self) -> list[SkillCatalogItem]: ...
+    #: 没有的不在结果里
+    async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]: ...
+    #: slug → 最新的已发布版本；没有这个技能、没有已发布版本的不在结果里
+    async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]: ...
+    #: 单个；没有抛 SkillNotFound
     async def get(self, slug: str, version: int) -> SkillVersionOut: ...
     async def latest(self, slug: str) -> SkillVersionOut | None: ...
     #: 刚给当前租户装了技能（开通新租户）：下次重新拉目录
     def forget(self) -> None: ...
-    async def revoked(self) -> frozenset[tuple[str, int]]: ...
+    async def revoked(self) -> frozenset[SkillKey]: ...
 
 
 # ───────────────────────────────────────────── 实现
 
 
-class HttpSkillDirectory:
+class _SingleReads:
+    """单个取 = 批量取的特例：三个实现共用，只写批量的。"""
+
+    async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]:
+        raise NotImplementedError
+
+    async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]:
+        raise NotImplementedError
+
+    async def get(self, slug: str, version: int) -> SkillVersionOut:
+        found = (await self.get_many([(slug, version)])).get((slug, version))
+        if found is None:
+            raise SkillNotFound(f"技能 {slug} v{version} 不存在或未发布")
+        return found
+
+    async def latest(self, slug: str) -> SkillVersionOut | None:
+        return (await self.latest_many([slug])).get(slug)
+
+
+class HttpSkillDirectory(_SingleReads):
     configured = True
 
     def __init__(self, client: SkillClient, *, cache_dir: Path | None, status_ttl_s: float) -> None:
@@ -94,31 +124,45 @@ class HttpSkillDirectory:
         self._catalogs[tenant] = (catalog, time.monotonic())
         return catalog
 
-    async def get(self, slug: str, version: int) -> SkillVersionOut:
+    async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]:
+        """内容先看内存、磁盘，没有的合成一次请求；状态取目录里此刻的。"""
         tenant = _tenant()
-        key = (tenant, slug, version)
-        content = self._content.get(key) or self._from_disk(tenant, slug, version)
-        if content is None:
-            try:
-                raw = await self._client.get(f"/internal/skills/{slug}/versions/{version}")
-            except SkillServiceNotFound as exc:
-                raise SkillNotFound(f"技能 {slug} v{version} 不存在或未发布") from exc
-            content = SkillVersionOut.model_validate(raw)
+        found: dict[SkillKey, SkillVersionOut] = {}
+        missing: list[SkillKey] = []
+        for key in dict.fromkeys(keys):
+            content = self._content.get((tenant, *key)) or self._from_disk(tenant, *key)
+            if content is None:
+                missing.append(key)
+            else:
+                found[key] = content
+        for content in await self._fetch(missing):
             self._to_disk(tenant, content)
-        self._content[key] = content
-        status = await self._status(slug, version)
-        return content if status is None else content.model_copy(update={"status": status})
+            found[(content.slug, content.version)] = content
+        for key, content in found.items():
+            self._content[(tenant, *key)] = content
+        statuses = await self._statuses() if found else {}
+        return {
+            key: content.model_copy(update={"status": statuses[key]})
+            if key in statuses
+            else content
+            for key, content in found.items()
+        }
 
-    async def latest(self, slug: str) -> SkillVersionOut | None:
-        item = next((c for c in await self.catalog() if c.slug == slug), None)
-        if item is None or item.latest is None:
-            return None
-        return await self.get(slug, item.latest)
+    async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]:
+        wanted = set(slugs)
+        if not wanted:
+            return {}
+        found = await self.get_many(
+            (item.slug, item.latest)
+            for item in await self.catalog()
+            if item.slug in wanted and item.latest is not None
+        )
+        return {slug: content for (slug, _), content in found.items()}
 
     def forget(self) -> None:
         self._catalogs.pop(_tenant(), None)
 
-    async def revoked(self) -> frozenset[tuple[str, int]]:
+    async def revoked(self) -> frozenset[SkillKey]:
         return frozenset(
             (item.slug, v.version)
             for item in await self.catalog()
@@ -128,17 +172,24 @@ class HttpSkillDirectory:
 
     # ------------------------------------------------------------------ 内部
 
-    async def _status(self, slug: str, version: int) -> str | None:
+    async def _fetch(self, keys: list[SkillKey]) -> list[SkillVersionOut]:
+        out: list[SkillVersionOut] = []
+        for start in range(0, len(keys), VERSION_BATCH_MAX):
+            batch = keys[start : start + VERSION_BATCH_MAX]
+            rows = await self._client.post(
+                "/internal/skills/versions/batch",
+                {"refs": [{"slug": slug, "version": version} for slug, version in batch]},
+            )
+            out += [SkillVersionOut.model_validate(row) for row in rows]
+        return out
+
+    async def _statuses(self) -> Mapping[SkillKey, str]:
+        """目录里每个版本此刻的状态。连目录都没拉到过：空的（用内容里记录的状态）。"""
         try:
             catalog = await self.catalog()
         except SkillServiceUnavailable:
-            return None  # 连目录都没拉到过：用内容里记录的状态
-        for item in catalog:
-            if item.slug == slug:
-                for v in item.versions:
-                    if v.version == version:
-                        return v.status
-        return None
+            return {}
+        return {(item.slug, v.version): v.status for item in catalog for v in item.versions}
 
     def _path(self, tenant: str, slug: str, version: int) -> Path | None:
         # 多租户之前的 skills/{slug}/{版本}.json 不再读（不知道是哪个租户的）
@@ -175,7 +226,7 @@ def _tenant() -> str:
     return str(TenantScope.require())
 
 
-class UnconfiguredSkillDirectory:
+class UnconfiguredSkillDirectory(_SingleReads):
     """没接技能应用。技能照旧按 spec 里钉死的 (slug, version) 投送，只是查不到元数据。"""
 
     configured = False
@@ -183,28 +234,28 @@ class UnconfiguredSkillDirectory:
     async def catalog(self) -> list[SkillCatalogItem]:
         return []
 
-    async def get(self, slug: str, version: int) -> SkillVersionOut:
+    async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]:
         raise SkillServiceUnavailable("未接入技能应用（SKILL_BASE_URL），无法查询技能元数据")
 
-    async def latest(self, slug: str) -> SkillVersionOut | None:
-        return None
+    async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]:
+        return {}
 
     def forget(self) -> None:
         return None
 
-    async def revoked(self) -> frozenset[tuple[str, int]]:
+    async def revoked(self) -> frozenset[SkillKey]:
         return frozenset()
 
 
-class FakeSkillDirectory:
+class FakeSkillDirectory(_SingleReads):
     """内存实现，单测用：不起 atlas-skill 也能测运行时的技能逻辑。"""
 
     configured = True
 
     def __init__(self, versions: Iterable[SkillVersionOut] = ()) -> None:
-        self.versions: dict[tuple[str, int], SkillVersionOut] = {
-            (v.slug, v.version): v for v in versions
-        }
+        self.versions: dict[SkillKey, SkillVersionOut] = {(v.slug, v.version): v for v in versions}
+        #: 取了几次（测试断言「次数不随技能个数增长」）
+        self.reads = 0
 
     def add(self, slug: str, version: int, description: str = "", **kw: object) -> SkillVersionOut:
         v = SkillVersionOut(
@@ -248,20 +299,23 @@ class FakeSkillDirectory:
             )
         return out
 
-    async def get(self, slug: str, version: int) -> SkillVersionOut:
-        found = self.versions.get((slug, version))
-        if found is None:
-            raise SkillNotFound(f"技能 {slug} v{version} 不存在或未发布")
-        return found
+    async def get_many(self, keys: Iterable[SkillKey]) -> dict[SkillKey, SkillVersionOut]:
+        self.reads += 1
+        return {key: self.versions[key] for key in keys if key in self.versions}
 
-    async def latest(self, slug: str) -> SkillVersionOut | None:
-        item = next((c for c in await self.catalog() if c.slug == slug), None)
-        return None if item is None or item.latest is None else self.versions[(slug, item.latest)]
+    async def latest_many(self, slugs: Iterable[str]) -> dict[str, SkillVersionOut]:
+        self.reads += 1
+        latest = {item.slug: item.latest for item in await self.catalog()}
+        return {
+            slug: self.versions[(slug, version)]
+            for slug in slugs
+            if (version := latest.get(slug)) is not None
+        }
 
     def forget(self) -> None:
         return None
 
-    async def revoked(self) -> frozenset[tuple[str, int]]:
+    async def revoked(self) -> frozenset[SkillKey]:
         return frozenset(k for k, v in self.versions.items() if v.status == "revoked")
 
 

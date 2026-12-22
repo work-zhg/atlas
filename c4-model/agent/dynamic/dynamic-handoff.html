@@ -121,7 +121,7 @@
       "to": "exA",
       "description": "收到 SIGTERM：关准入，兜底任务也不再抢",
       "details": {
-        "note": "K8s 把 Pod 从 Service 的后端摘掉、发 SIGTERM，新的请求不会再落到 A。兜底任务是定时任务库的实例任务，它在 execute 开头看到「停机中」就返回，不再从库里抢 run。定时任务库此时还不停：续租这个实例任务要一直跑到交接完。停机最多等 drain_timeout（默认 60 秒），它要小于 terminationGracePeriodSeconds。"
+        "note": "收到信号先把就绪探针改成 503，再照常接 5 秒请求：「A 不要了」要一会儿才传到每个转发流量的地方，这几秒里还会有请求过来，它们开的 run 只入库、由别的实例抢走。页面上开着的事件流立刻收尾，浏览器重连到别的实例。兜底任务是定时任务库的实例任务，它在 execute 开头看到「停机中」就返回，不再从库里抢 run。定时任务库此时还不停：续租这个实例任务要一直跑到交接完。停机最多等 drain_timeout（默认 60 秒），它要小于 terminationGracePeriodSeconds。"
       }
     },
     {

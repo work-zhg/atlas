@@ -8,6 +8,7 @@
  *   授权        见 McpGrants
  *   连接与凭据  只有 MCP 管理员能改；上游凭据不回显
  */
+import { DataTable, ListToolbar, PageHead, RowActions } from "@atlas/ui";
 import {
   Alert,
   App as AntdApp,
@@ -18,8 +19,6 @@ import {
   Radio,
   Select,
   Skeleton,
-  Space,
-  Table,
   Tabs,
   Tag,
   Tooltip,
@@ -28,7 +27,7 @@ import {
 import { RestMappingFields, annotationsOf, previewSchema, restMappingOf } from "@atlas/mcp-forms-ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { useMcpServer } from "@/api/catalog";
 import {
@@ -36,20 +35,20 @@ import {
   type GwCredentialIn,
   type GwDiscovered,
   type GwEffect,
-  type GwKey,
+  type GwKeyRef,
   type GwMe,
   type GwRestMapping,
   type GwServiceDetail,
   type GwTool,
   type GwTryOut,
   type GwVisibility,
-  useGwKeys,
   useGwMyKey,
   useGwService,
   useGwServiceActions,
   useGwToolActions,
 } from "@/api/mcp-gateway";
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
 import styles from "./catalog.module.css";
@@ -63,9 +62,7 @@ import {
   EffectTag,
   FormField,
   IdentityCheckbox,
-  KindTag,
   STREAM_LABEL,
-  VisibilityTag,
   connectionBody,
   connectionOf,
   connectionRows,
@@ -73,8 +70,8 @@ import {
   credentialLabel,
   credentialOf,
   defaultPicked,
-  fmtTime,
 } from "./McpForms";
+import { KeySelect } from "./KeySelect";
 import { ServiceGrants } from "./McpGrants";
 
 const json = (v: unknown) => JSON.stringify(v, null, 2);
@@ -90,33 +87,33 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
 
   if (!d) {
     return (
-      <div className={pageStyles.body}>
+      <PageFrame>
         {detailQ.error ? (
           <Alert type="error" showIcon message={detailQ.error.message} />
         ) : (
           <Skeleton active paragraph={{ rows: 10 }} />
         )}
-      </div>
+      </PageFrame>
     );
   }
 
-  const toggle = () =>
-    d.enabled
-      ? modal.confirm({
-          title: `停用「${d.display_name}」`,
-          okText: "停用",
-          okButtonProps: { danger: true },
-          content: "停用后所有人和智能体都调不了它，配置智能体时也选不到。授权和工具保留，重新启用后恢复。",
-          onOk: () =>
-            actions.setEnabled.mutateAsync(false).then(
-              () => message.success("已停用"),
-              (e: Error) => message.error(e.message),
-            ),
-        })
-      : actions.setEnabled.mutate(true, {
-          onSuccess: () => message.success("已启用"),
-          onError: (e) => message.error(e.message),
-        });
+  const disable = () =>
+    modal.confirm({
+      title: `停用「${d.display_name}」`,
+      okText: "停用",
+      okButtonProps: { danger: true },
+      content: "停用后所有人和智能体都调不了它，配置智能体时也选不到。授权和工具保留，重新启用后恢复。",
+      onOk: () =>
+        actions.setEnabled.mutateAsync(false).then(
+          () => message.success("已停用"),
+          (e: Error) => message.error(e.message),
+        ),
+    });
+  const enable = () =>
+    actions.setEnabled.mutate(true, {
+      onSuccess: () => message.success("已启用"),
+      onError: (e) => message.error(e.message),
+    });
 
   const endpoint = me.public_url ? `${me.public_url}/mcp/${d.name}` : null;
   const items = [
@@ -127,46 +124,51 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
   ];
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <Button type="text" icon={<Icon name="left" size={16} />} onClick={() => router.push("/mcp")} aria-label="返回" />
-          <span className={pageStyles.avatar} style={{ background: "#e0f2fe", color: "#0369a1" }}>
-            <Icon name="plug" size={18} />
-          </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 className={pageStyles.title} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {d.display_name}
-              {d.visibility === "public" ? <Tag>公开</Tag> : <Tag>需授权</Tag>}
+    <PageFrame
+      head={
+        <PageHead
+          back="/mcp"
+          icon={
+            <span className={pageStyles.avatar} style={{ background: "#e0f2fe", color: "#0369a1" }}>
+              <Icon name="plug" size={18} />
+            </span>
+          }
+          title={d.display_name}
+          tags={
+            <>
+              <Tag>{d.visibility === "public" ? "公开" : "需授权"}</Tag>
               {!d.enabled && <Tag>已停用</Tag>}
-            </h1>
-            <div className={styles.muted} style={{ fontSize: 13 }}>
-              {d.description || <span style={{ fontFamily: "var(--mono)" }}>{d.name}</span>}
-            </div>
-          </div>
-          {d.can_manage && (
-            <Space>
-              <Button onClick={() => setEditing(true)}>编辑</Button>
-              <Button danger={d.enabled} loading={actions.setEnabled.isPending} onClick={toggle}>
-                {d.enabled ? "停用" : "启用"}
-              </Button>
-            </Space>
-          )}
+            </>
+          }
+          sub={d.description || <span style={{ fontFamily: "var(--mono)" }}>{d.name}</span>}
+          extra={
+            d.can_manage && (
+              <>
+                <RowActions
+                  items={[
+                    d.enabled
+                      ? { key: "disable", label: "停用", danger: true, onClick: disable }
+                      : { key: "enable", label: "启用", loading: actions.setEnabled.isPending, onClick: enable },
+                  ]}
+                />
+                <Button onClick={() => setEditing(true)}>编辑</Button>
+              </>
+            )
+          }
+        />
+      }
+    >
+      {endpoint && (
+        <div className={styles.muted} style={{ fontSize: 12.5 }}>
+          在 Claude Code、Cursor 里使用的地址：
+          <Typography.Text copyable={{ text: endpoint }} code>
+            {endpoint}
+          </Typography.Text>
         </div>
-      </header>
-      <div className={pageStyles.body} style={{ paddingTop: 4 }}>
-        {endpoint && (
-          <div className={styles.muted} style={{ fontSize: 12.5 }}>
-            在 Claude Code、Cursor 里使用的地址：
-            <Typography.Text copyable={{ text: endpoint }} code>
-              {endpoint}
-            </Typography.Text>
-          </div>
-        )}
-        <Tabs style={{ marginTop: 4 }} activeKey={tab} onChange={setTab} items={items} />
-      </div>
+      )}
+      <Tabs style={{ marginTop: 4 }} activeKey={tab} onChange={setTab} items={items} />
       {editing && <EditServiceModal service={d} onClose={() => setEditing(false)} />}
-    </div>
+    </PageFrame>
   );
 }
 
@@ -247,48 +249,44 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
       {s.fetch_error && (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="最近一次拉取失败，继续用旧定义" description={s.fetch_error} />
       )}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-        <span className={styles.muted} style={{ fontSize: 12, flex: 1 }}>
+      <ListToolbar
+        extra={
+          manage && (
+            <>
+              {s.kind === "mcp" && (
+                <Button
+                  icon={<Icon name="retry" size={13} />}
+                  loading={actions.refresh.isPending}
+                  disabled={!s.enabled}
+                  onClick={() =>
+                    actions.refresh.mutate(undefined, {
+                      onSuccess: () => message.success("已同步工具"),
+                      onError: (e) => message.error(e.message),
+                    })
+                  }
+                >
+                  立即刷新
+                </Button>
+              )}
+              {s.kind === "rest" && specUrl && <Button onClick={() => setRediscovering(true)}>重新导入</Button>}
+              {s.kind === "grpc" && <Button onClick={() => setRediscovering(true)}>重新发现</Button>}
+              {s.kind === "rest" && (
+                <Button type="primary" icon={<Icon name="plus" size={13} />} onClick={() => setViewing("new")}>
+                  添加接口
+                </Button>
+              )}
+            </>
+          )
+        }
+      >
+        <span className={styles.muted} style={{ fontSize: 12 }}>
           {head}
         </span>
-        {manage && s.kind === "mcp" && (
-          <Button
-            size="small"
-            icon={<Icon name="retry" size={13} />}
-            loading={actions.refresh.isPending}
-            disabled={!s.enabled}
-            onClick={() =>
-              actions.refresh.mutate(undefined, {
-                onSuccess: () => message.success("已同步工具"),
-                onError: (e) => message.error(e.message),
-              })
-            }
-          >
-            立即刷新
-          </Button>
-        )}
-        {manage && s.kind === "rest" && specUrl && (
-          <Button size="small" onClick={() => setRediscovering(true)}>
-            重新导入
-          </Button>
-        )}
-        {manage && s.kind === "grpc" && (
-          <Button size="small" onClick={() => setRediscovering(true)}>
-            重新发现
-          </Button>
-        )}
-        {manage && s.kind === "rest" && (
-          <Button size="small" type="primary" icon={<Icon name="plus" size={13} />} onClick={() => setViewing("new")}>
-            添加接口
-          </Button>
-        )}
-      </div>
-      <Table<GwTool>
-        size="small"
+      </ListToolbar>
+      <DataTable<GwTool>
         rowKey="name"
         dataSource={s.tools}
-        pagination={false}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有工具" /> }}
+        empty="还没有工具"
         columns={[
           {
             title: "工具",
@@ -307,33 +305,24 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
             title: "",
             width: 170,
             render: (_, t) => (
-              <Space size={0}>
-                <Button size="small" type="link" onClick={() => setViewing(t)}>
-                  {manage && s.kind !== "mcp" ? "编辑" : "查看"}
-                </Button>
-                <Button size="small" type="link" disabled={!t.callable || !s.enabled} onClick={() => setTrying(t)}>
-                  试调
-                </Button>
-                {manage &&
-                  (t.status === "active" ? (
-                    <Button size="small" type="link" danger onClick={() => disable(t)}>
-                      停用
-                    </Button>
-                  ) : (
-                    <Button
-                      size="small"
-                      type="link"
-                      onClick={() =>
-                        tools.setEnabled.mutate(
-                          { tool: t.name, on: true },
-                          { onSuccess: () => message.success(`已启用 ${t.name}`), onError: (e) => message.error(e.message) },
-                        )
-                      }
-                    >
-                      启用
-                    </Button>
-                  ))}
-              </Space>
+              <RowActions
+                items={[
+                  { key: "view", label: manage && s.kind !== "mcp" ? "编辑" : "查看", primary: true, onClick: () => setViewing(t) },
+                  { key: "try", label: "试调", primary: true, disabled: !t.callable || !s.enabled, onClick: () => setTrying(t) },
+                  manage &&
+                    (t.status === "active"
+                      ? { key: "disable", label: "停用", danger: true, onClick: () => disable(t) }
+                      : {
+                          key: "enable",
+                          label: "启用",
+                          onClick: () =>
+                            tools.setEnabled.mutate(
+                              { tool: t.name, on: true },
+                              { onSuccess: () => message.success(`已启用 ${t.name}`), onError: (e) => message.error(e.message) },
+                            ),
+                        }),
+                ]}
+              />
             ),
           },
         ]}
@@ -370,12 +359,11 @@ function schemaParams(schema: Record<string, unknown>): { name: string; type: st
 
 function ParamTable({ schema }: { schema: Record<string, unknown> }) {
   return (
-    <Table
-      size="small"
+    <DataTable
+      inset
       rowKey="name"
-      pagination={false}
       dataSource={schemaParams(schema)}
-      locale={{ emptyText: "没有参数" }}
+      empty="没有参数"
       columns={[
         { title: "参数", dataIndex: "name", render: (v: string) => <code>{v}</code> },
         { title: "类型", dataIndex: "type", width: 100, render: (v: string) => <code>{v}</code> },
@@ -632,24 +620,12 @@ function sampleArgs(schema: Record<string, unknown>): Record<string, unknown> {
 function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDetail; tool: GwTool; me: GwMe; onClose: () => void }) {
   const actions = useGwToolActions(s.name);
   const myQ = useGwMyKey();
-  const usersQ = useGwKeys("user", me.can_manage);
-  const clientsQ = useGwKeys("client", me.can_manage);
   // 管理员可以选任意一把正常的 Key；其他人只能用自己的用户 Key
-  const options = useMemo(() => {
-    const label = (k: GwKey) => `${k.name || k.client_code}（${k.masked}）`;
-    const active = (ks: GwKey[] | null | undefined) => (ks ?? []).filter((k) => k.status === "active");
-    if (!me.can_manage)
-      return [{ label: "我的用户 Key", options: active(myQ.data ? [myQ.data] : []).map((k) => ({ value: k.id, label: label(k) })) }];
-    return [
-      { label: "用户 Key", options: active(usersQ.data).map((k) => ({ value: k.id, label: label(k) })) },
-      { label: "智能体 Key", options: active(clientsQ.data).map((k) => ({ value: k.id, label: label(k) })) },
-    ];
-  }, [me.can_manage, myQ.data, usersQ.data, clientsQ.data]);
-  const [keyId, setKeyId] = useState<string>();
+  const [picked, setPicked] = useState<GwKeyRef>();
+  const own = myQ.data?.status === "active" ? myQ.data : undefined;
   const [args, setArgs] = useState(json(sampleArgs(t.input_schema)));
   const [out, setOut] = useState<GwTryOut | { parse: string }>();
-  const fallback = me.can_manage ? undefined : myQ.data?.status === "active" ? myQ.data.id : undefined;
-  const chosen = keyId ?? fallback;
+  const chosen = me.can_manage ? picked?.id : own?.id;
 
   const run = () => {
     let parsed: Record<string, unknown>;
@@ -683,10 +659,14 @@ function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDeta
           </>
         }
       >
-        {!me.can_manage && !fallback ? (
-          <Alert type="warning" showIcon message="你还没有可用的用户 Key：先到「API Key」申请" />
+        {me.can_manage ? (
+          <KeySelect value={picked} onChange={setPicked} activeOnly />
+        ) : own ? (
+          <span>
+            我的用户 Key <code>{own.masked}</code>
+          </span>
         ) : (
-          <Select style={{ width: "100%" }} value={chosen} onChange={setKeyId} options={options} placeholder="选择 Key" showSearch optionFilterProp="label" />
+          <Alert type="warning" showIcon message="你还没有可用的用户 Key：先到「我的 Key」申请" />
         )}
       </FormField>
       <FormField label="参数（JSON）">

@@ -12,7 +12,15 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from .model import FORBIDDEN_SEGMENTS, AuthMode, Kind, ProxyProfile, RouteTable, SiteKind
+from .model import (
+    FORBIDDEN_SEGMENTS,
+    AuthMode,
+    ConfigError,
+    Kind,
+    ProxyProfile,
+    RouteTable,
+    SiteKind,
+)
 from .paths import plan, redirect_matches
 
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -172,6 +180,10 @@ def check(table: RouteTable, *, cert_root: Path | None = None) -> list[Problem]:
             ipaddress.ip_network(cidr, strict=False)
         except ValueError:
             p.append(Problem("gateway.ban.allow", f"{cidr!r} 不是合法的网段"))
+    try:
+        s.ban.redis_target()
+    except ConfigError as exc:
+        p.append(Problem("gateway.ban.redis", str(exc)))
     if min(s.ban.threshold, s.ban.account_threshold, s.ban.window, s.ban.duration) < 1:
         p.append(
             Problem("gateway.ban", "window、threshold、account_threshold、duration 都要是正数")

@@ -226,6 +226,7 @@ class InstanceRegistry:
 
     async def disconnect(self, instance: Instance) -> None:
         event = InstanceDisconnected(instance.instance_uuid, instance.tenant_uuid)
+        # 逐个：登记的几个领域按先后处理同一个事件
         for handler in self._on_disconnect:
             await handler(self.session, event)
         await self.repo.delete(instance)

@@ -5,7 +5,7 @@
 # 55-report-web.yaml）。
 #
 # 构建（仓库根目录）：
-# ★ Atlas 与 TeamFlow 在前端 workspace（根 pnpm-workspace.yaml）里，共用 @atlas/chat-ui；用户中心独立。
+# ★ 七个应用都在前端 workspace（根 pnpm-workspace.yaml）里，共用 packages/ 下的共享包。
 #
 #   docker build -f docker/frontends/Dockerfile -t atlas-frontends:dev .
 #   （npm 源默认官方；需要换源时加 --build-arg NPM_REGISTRY=…）
@@ -21,16 +21,17 @@ ENV npm_config_registry=$NPM_REGISTRY \
     pnpm_config_registry=$NPM_REGISTRY \
     pnpm_config_fetch_timeout=300000 \
     pnpm_config_fetch_retries=5
-# ★ 三个应用共用一份 pnpm 下载缓存（BuildKit cache mount，不进镜像层）：
+# ★ 各应用共用一份 pnpm 下载缓存（BuildKit cache mount，不进镜像层）：
 #   Docker Desktop 的容器网络经其内置代理，下载大包很慢；只有第一次构建需要下载。
 RUN npm install -g pnpm@11.7.0
 WORKDIR /src
 
-# ── 前端 workspace（Atlas + AI TeamFlow + 共享组件 @atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、
-#    @atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui）：依赖只装一次
+# ── 前端 workspace（七个应用 + 共享组件 @atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、
+#    @atlas/ui、@atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui）：依赖只装一次
 FROM base AS ws
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY agent-platform/web/package.json agent-platform/web/
+COPY usercenter/web/package.json usercenter/web/
 COPY teamflow/web/package.json teamflow/web/
 COPY opscenter/web/package.json opscenter/web/
 COPY kms/web/package.json kms/web/
@@ -40,12 +41,14 @@ COPY packages/chat-ui/package.json packages/chat-ui/
 COPY packages/appconfig-ui/package.json packages/appconfig-ui/
 COPY packages/jobs-ui/package.json packages/jobs-ui/
 COPY packages/shell-ui/package.json packages/shell-ui/
+COPY packages/ui/package.json packages/ui/
 COPY packages/model-params-ui/package.json packages/model-params-ui/
 COPY packages/mcp-forms-ui/package.json packages/mcp-forms-ui/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY packages/ packages/
 COPY agent-platform/web/ agent-platform/web/
+COPY usercenter/web/ usercenter/web/
 COPY teamflow/web/ teamflow/web/
 COPY opscenter/web/ opscenter/web/
 COPY kms/web/ kms/web/
@@ -64,13 +67,10 @@ ENV NEXT_PUBLIC_BASE_PATH=/atlas-ui \
 RUN pnpm --filter atlas-web build
 
 # ── 用户中心：页面 /uc-ui（统一登录页 /uc-ui/login）；接口 /uc
-FROM base AS uc
-COPY usercenter/web/package.json usercenter/web/pnpm-lock.yaml usercenter/web/pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store,sharing=locked \
-    pnpm install --frozen-lockfile --store-dir /pnpm-store
-COPY usercenter/web/ ./
-ENV NEXT_PUBLIC_BASE_PATH=/uc-ui NEXT_PUBLIC_API_BASE=/uc NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+FROM ws AS uc
+ENV NEXT_PUBLIC_BASE_PATH=/uc-ui \
+    NEXT_PUBLIC_API_BASE=/uc
+RUN pnpm --filter atlas-usercenter-web build
 
 # ── AI TeamFlow：页面 /teamflow-ui；接口 /teamflow。节点对话区是共享的 Atlas 对话组件，直连 Atlas 的接口
 #    /atlas（开新一轮另经 TeamFlow）；「在 Agent 平台里编辑」链到 /atlas-ui
@@ -115,8 +115,8 @@ WORKDIR /app
 # workspace 下 standalone 按仓库相对路径展开：入口在 atlas/agent-platform/web/server.js、tf/teamflow/web/server.js
 COPY --from=atlas --chown=node:node /src/agent-platform/web/.next/standalone ./atlas
 COPY --from=atlas --chown=node:node /src/agent-platform/web/.next/static ./atlas/agent-platform/web/.next/static
-COPY --from=uc --chown=node:node /src/.next/standalone ./uc
-COPY --from=uc --chown=node:node /src/.next/static ./uc/.next/static
+COPY --from=uc --chown=node:node /src/usercenter/web/.next/standalone ./uc
+COPY --from=uc --chown=node:node /src/usercenter/web/.next/static ./uc/usercenter/web/.next/static
 COPY --from=tf --chown=node:node /src/teamflow/web/.next/standalone ./tf
 COPY --from=tf --chown=node:node /src/teamflow/web/.next/static ./tf/teamflow/web/.next/static
 # 运营中心前端不在 atlas-frontends 的 Pod 里：它自己的 Deployment 用这个镜像起 /app/ops/opscenter/web/server.js

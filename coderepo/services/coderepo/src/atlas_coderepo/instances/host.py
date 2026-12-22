@@ -17,12 +17,14 @@ from typing import Protocol
 from .kinds import HostKind
 
 __all__ = [
+    "PROJECTS_PAGE",
     "CodeHost",
     "HostGroup",
     "HostInfo",
     "HostKey",
     "HostMember",
     "HostProject",
+    "HostProjects",
     "HostShare",
     "HostUser",
     "InviteState",
@@ -130,6 +132,21 @@ class HostProject:
     shares: list[HostShare] = field(default_factory=list)
 
 
+#: 列项目时一页多少个（三家都支持到 50）
+PROJECTS_PAGE = 50
+
+
+@dataclass(frozen=True)
+class HostProjects:
+    """一页项目。GitLab 项目多了就不给总数，所以只记后面还有没有。
+
+    ★ 按人筛可能在取回来以后才做（Gitea）：这一页剩几个和后面还有没有是两回事。
+    """
+
+    items: list[HostProject]
+    has_more: bool
+
+
 @dataclass(frozen=True)
 class HostMember:
     """项目或群组上的一个成员：实例用户、角色（原生叫法）、到期日。"""
@@ -183,8 +200,9 @@ class CodeHost(Protocol):
         page: int = 1,
         q: str | None = None,
         manageable_by: str | None = None,
-    ) -> list[HostProject]:
-        """manageable_by：实例用户 id，只要他能管成员的（按他的身份请实例筛）。"""
+    ) -> HostProjects:
+        """一页（PROJECTS_PAGE 个）。manageable_by：实例用户 id，只要他能管成员的
+        （按他的身份请实例筛）。"""
         ...
 
     async def project(self, ref: ProjectRef) -> HostProject: ...

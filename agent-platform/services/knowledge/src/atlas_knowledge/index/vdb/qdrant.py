@@ -9,6 +9,7 @@ payload 索引 document_uuid、segment_uuid、enabled、doc_ok、kind、is_curre
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from qdrant_client import AsyncQdrantClient, models
@@ -58,11 +59,13 @@ def _flags_filter(document_uuids: list[str] | None, conditions: Any = None) -> m
     return models.Filter(must=must)
 
 
-def _doc_filter(document_uuid: str) -> models.Filter:
+#: 一次批量更新最多带几个操作
+_OPS_BATCH = 256
+
+
+def _doc_filter(document_uuids: list[str]) -> models.Filter:
     return models.Filter(
-        must=[
-            models.FieldCondition(key="document_uuid", match=models.MatchValue(value=document_uuid))
-        ]
+        must=[models.FieldCondition(key="document_uuid", match=models.MatchAny(any=document_uuids))]
     )
 
 
@@ -135,11 +138,11 @@ class QdrantVector(BaseVector):
                 self.collection, points_selector=models.PointIdsList(points=ids), wait=True
             )
 
-    async def delete_by_document(self, document_uuid: str) -> None:
-        if await self._c.collection_exists(self.collection):
+    async def delete_by_documents(self, document_uuids: list[str]) -> None:
+        if document_uuids and await self._c.collection_exists(self.collection):
             await self._c.delete(
                 self.collection,
-                points_selector=models.FilterSelector(filter=_doc_filter(document_uuid)),
+                points_selector=models.FilterSelector(filter=_doc_filter(document_uuids)),
                 wait=True,
             )
 
@@ -154,33 +157,26 @@ class QdrantVector(BaseVector):
                 self.collection, payload={"enabled": enabled}, points=ids, wait=True
             )
 
-    async def set_doc_ok(self, document_uuid: str, ok: bool) -> None:
-        if await self._c.collection_exists(self.collection):
-            await self._c.set_payload(
-                self.collection,
-                payload={"doc_ok": ok},
-                points=_doc_filter(document_uuid),
-                wait=True,
-            )
-
-    async def set_doc_payload(self, document_uuid: str, payload: dict[str, Any]) -> None:
-        if not payload or not await self._c.collection_exists(self.collection):
-            return
-        keep = {k: v for k, v in payload.items() if v is not None}
-        if keep:
-            await self._c.set_payload(
-                self.collection, payload=keep, points=_doc_filter(document_uuid), wait=True
-            )
-        # 值为 None 的键（如取消生效区间）删掉：检索按「没有这个键」处理
-        gone = [k for k, v in payload.items() if v is None]
-        if gone:
-            await self._c.delete_payload(
-                self.collection, keys=gone, points=_doc_filter(document_uuid), wait=True
-            )
-
-    async def set_points_payload(self, ids: list[str], payload: dict[str, Any]) -> None:
-        if ids and payload and await self._c.collection_exists(self.collection):
-            await self._c.set_payload(self.collection, payload=payload, points=ids, wait=True)
+    async def set_doc_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
+        ops: list[models.UpdateOperation] = []
+        for document_uuid, payload in payloads.items():
+            own = _doc_filter([document_uuid])
+            keep = {k: v for k, v in payload.items() if v is not None}
+            if keep:
+                ops.append(
+                    models.SetPayloadOperation(
+                        set_payload=models.SetPayload(payload=keep, filter=own)
+                    )
+                )
+            # 值为 None 的键（如取消生效区间）删掉：检索按「没有这个键」处理
+            gone = [k for k, v in payload.items() if v is None]
+            if gone:
+                ops.append(
+                    models.DeletePayloadOperation(
+                        delete_payload=models.DeletePayload(keys=gone, filter=own)
+                    )
+                )
+        await self._update(ops)
 
     async def point_ids(self) -> list[str]:
         if not await self._c.collection_exists(self.collection):
@@ -217,14 +213,23 @@ class QdrantVector(BaseVector):
                 return out
 
     async def set_payloads(self, payloads: dict[str, dict[str, Any]]) -> None:
-        if not payloads or not await self._c.collection_exists(self.collection):
+        await self._update(
+            [
+                models.SetPayloadOperation(
+                    set_payload=models.SetPayload(payload=body, points=[pid])
+                )
+                for pid, body in payloads.items()
+            ]
+        )
+
+    async def _update(self, ops: Sequence[models.UpdateOperation]) -> None:
+        """一次请求带一批操作，按给的顺序执行。"""
+        if not ops or not await self._c.collection_exists(self.collection):
             return
-        ops = [
-            models.SetPayloadOperation(set_payload=models.SetPayload(payload=body, points=[pid]))
-            for pid, body in payloads.items()
-        ]
-        for i in range(0, len(ops), 256):
-            await self._c.batch_update_points(self.collection, update_operations=ops[i : i + 256])
+        for i in range(0, len(ops), _OPS_BATCH):
+            await self._c.batch_update_points(
+                self.collection, update_operations=ops[i : i + _OPS_BATCH], wait=True
+            )
 
     async def _known_exists(self) -> bool:
         """检索前的存在判断：确认存在过就记在进程内（每次检索少一次往返，60 个库就少 60 次）。

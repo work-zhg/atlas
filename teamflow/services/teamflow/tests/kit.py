@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_notices import Notices
 from atlas_teamflow.api.app import create_app
 from atlas_teamflow.settings import get_settings
 from atlas_teamflow.usercenter import MARKET_CODE
@@ -48,11 +50,10 @@ class World:
     """一个租户（星海科技）+ 系统租户。李工是团队管理员，周工、陈运是成员，何总只读；
     林运营在系统租户里维护市场。"""
 
-    def __init__(self) -> None:
+    def __init__(self, notices: Notices | None = None, **settings: Any) -> None:
         self.uc = FakeUC()
         self.atlas = FakeAtlas()
-        self.settings = get_settings().model_copy(update={"authz_ttl_seconds": 0})
-        self.app = create_app(self.settings, uc=self.uc, atlas=self.atlas)  # type: ignore[arg-type]
+        self.app = self._app(notices, **settings)
         self.tenant = self.uc.add_tenant("星海科技")
         self.system = self.uc.add_tenant("平台运营", system=True)
         self.ids = {
@@ -64,13 +65,31 @@ class World:
         }
         self.uc.grant_type(MARKET_CODE, self.ids["lin"], "WRITE")
 
+    def _app(self, notices: Notices | None, **settings: Any) -> Any:
+        app = create_app(
+            get_settings().model_copy(update={"authz_ttl_seconds": 0, **settings}),
+            uc=self.uc,  # type: ignore[arg-type]
+            atlas=self.atlas,  # type: ignore[arg-type]
+            notices=notices,
+        )
+        app.state.notices.start()  # ASGITransport 不跑 lifespan
+        return app
+
+    def replica(self, notices: Notices, **settings: Any) -> World:
+        """同一个世界里再起一个 TeamFlow 副本（同一个库、用户中心、Agent 平台）。"""
+        other = copy.copy(self)
+        other.app = self._app(notices, **settings)
+        return other
+
     def as_(self, account: str) -> Client:
         tenant = self.system if account == "lin" else self.tenant
         return Client(self.app, self.ids[account], tenant)
 
     async def settle(self) -> None:
         """等投递器把排着的指令都投完。"""
-        await self.app.state.dispatcher.drain()
+        notices, dispatcher = self.app.state.notices, self.app.state.dispatcher
+        await notices.settle()
+        await dispatcher.drain()
 
 
 def structure() -> dict[str, Any]:

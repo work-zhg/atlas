@@ -9,6 +9,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@atlas/ui": "workspace:*"
+  },
   "peerDependencies": {
     "antd": "^5.22.0",
     "react": "^19.0.0"

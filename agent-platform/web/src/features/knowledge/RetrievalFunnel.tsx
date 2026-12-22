@@ -5,7 +5,8 @@
  * 排查「为什么没检索到 / 为什么排在后面」—— 是没召回、重排后被截断，还是被分数阈值滤掉。
  * 有链路 id 时可以跳到 Jaeger 看各环节耗时（地址模板来自服务端设置）。
  */
-import { Alert, Empty, Spin, Table, Tag, Tooltip, Typography } from "antd";
+import { DataTable } from "@atlas/ui";
+import { Alert, Empty, Spin, Tag, Tooltip, Typography } from "antd";
 
 import { relativeTime } from "@/lib/format";
 
@@ -154,12 +155,11 @@ export function RetrievalFunnel({ id }: { id: string }) {
       {data.rows.length === 0 ? (
         <Empty description="各路召回都没有候选" />
       ) : (
-        <Table
-          size="small"
+        <DataTable
+          inset
           rowKey="segment_uuid"
           columns={columns}
           dataSource={data.rows}
-          pagination={false}
           scroll={{ x: 400 + stages.length * 96 }}
         />
       )}

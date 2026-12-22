@@ -7,8 +7,9 @@
  * 也可以共享给数字员工（某个智能体的身份，doc/digital-employee-design.html §6）：
  * 以 Agent 为权限的智能体按它检索 —— 共享给它 = 共享给这个智能体的所有使用者，所以选到时强提示。
  */
+import { DataTable } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Radio, Select, Space, Table, Tag, TreeSelect, Typography } from "antd";
+import { Alert, App, Button, Card, Checkbox, Radio, Select, Space, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
 
 import { type Dataset, type DirDept, type KbGrant, type KbLevel, LEVEL_LABEL, directory, kbApi, useGrants } from "./api";
@@ -79,11 +80,10 @@ export function SharingTab({ ds }: { ds: Dataset }) {
         你的权限：<Tag>{LEVEL_LABEL[g?.my_level ?? "NONE"]}</Tag>
         只读可检索与召回测试；可编辑还能上传文档、编辑分段、改检索设置；所有者还能删除库和调整共享。
       </Typography.Text>
-      <Table<KbGrant>
-        size="small"
+      <DataTable<KbGrant>
+        inset
         rowKey="id"
         loading={grants.isLoading}
-        pagination={false}
         dataSource={g?.data ?? []}
         columns={[
           {

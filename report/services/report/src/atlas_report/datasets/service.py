@@ -34,7 +34,7 @@ from .model import (
     TimeGrain,
     kind_of,
 )
-from .repository import DatasetRepository
+from .repository import DatasetFilter, DatasetRepository
 from .schema import SchemaDiff, diff, snapshot_of
 
 __all__ = ["DatasetCreate", "DatasetPatch", "DatasetService", "FieldPatch", "MetricDraft"]
@@ -96,8 +96,14 @@ class DatasetService:
 
     # ── 查
 
-    async def list(self) -> list[Dataset]:
-        return await self.repo.list()
+    async def page(
+        self, flt: DatasetFilter, *, newest: bool = False, offset: int = 0, limit: int = 20
+    ) -> tuple[list[Dataset], int]:
+        """→ (这一页, 总数)：默认按名称排；newest 按最近更新排。"""
+        return await self.repo.page(flt, newest=newest, offset=offset, limit=limit)
+
+    async def per_connection(self) -> dict[UUID, int]:
+        return await self.repo.per_connection()
 
     async def get(self, dataset_uuid: UUID) -> Dataset:
         ds = await self.repo.get(dataset_uuid)

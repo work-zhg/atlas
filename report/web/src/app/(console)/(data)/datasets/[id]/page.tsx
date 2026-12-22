@@ -4,8 +4,9 @@
  * 数据集详情：头部（名称、谁能看、字段已变、来源）、表结构变了的提示，下面五个页签。
  * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。
  */
+import { PageHead, RowActions, useDebounced } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Dropdown, Empty, Input, Modal, Result, Select, Spin, Tabs } from "antd";
+import { App, Button, Empty, Input, Modal, Result, Select, Spin, Tabs } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -16,13 +17,13 @@ import { Icon } from "@/components/Icon";
 import { api, ApiError } from "@/lib/api";
 import { relTime } from "@/lib/format";
 import { useDashboards, useDataset, useMe, useUsage } from "@/lib/hooks";
-import type { Dataset } from "@/lib/types";
+import type { DashboardBrief, Dataset } from "@/lib/types";
 
 export default function DatasetPage() {
   const { id } = useParams<{ id: string }>();
   const { data: me } = useMe();
   const { data: ds, error, isLoading } = useDataset(id);
-  const { data: usage = [] } = useUsage(id);
+  const { data: usage } = useUsage(id);
   const qc = useQueryClient();
   const router = useRouter();
   const { message, modal } = App.useApp();
@@ -65,7 +66,7 @@ export default function DatasetPage() {
         try {
           await api.delete(`/datasets/${id}`);
           await qc.invalidateQueries({ queryKey: ["datasets"] });
-          message.success("已删掉");
+          message.success("已删除");
           router.push("/datasets");
         } catch (e) {
           message.error(errorText(e));
@@ -76,18 +77,16 @@ export default function DatasetPage() {
 
   return (
     <div className="rp-page">
-      <div className="rp-crumbs">
-        <Link href="/datasets">数据集</Link>
-        <Icon name="right" size={12} />
-        <span>{ds.name}</span>
-      </div>
-      <div className="rp-page-head" style={{ alignItems: "flex-start" }}>
-        <span className="rp-logo" style={{ width: 40, height: 40, background: "var(--primary-soft)", color: "var(--primary)" }}>
-          <Icon name="table" size={20} />
-        </span>
-        <div className="rp-grow">
-          <div className="rp-row">
-            <h1 style={{ margin: 0 }}>{ds.name}</h1>
+      <PageHead
+        back="/datasets"
+        icon={
+          <span className="rp-logo" style={{ width: 40, height: 40, background: "var(--primary-soft)", color: "var(--primary)" }}>
+            <Icon name="table" size={20} />
+          </span>
+        }
+        title={ds.name}
+        tags={
+          <>
             <span className="rp-pill" data-tone={ds.visibility === "public" ? "ok" : undefined}>
               {ds.visibility === "public" ? "公开" : "私有"}
             </span>
@@ -103,36 +102,37 @@ export default function DatasetPage() {
                 无查看权限
               </span>
             )}
-          </div>
-          {ds.description && <div className="sub">{ds.description}</div>}
-          <div className="rp-xs rp-muted rp-row" style={{ marginTop: 4, gap: 6 }}>
-            <Icon name="db" size={12} />
-            {manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name}
-            <span>/</span>
-            <span className="rp-mono">{ds.table}</span>
-            {ds.owner_name && <>· {ds.owner_name}</>}
-            <span>· 更新于 {relTime(ds.updated_at)}</span>
-          </div>
-        </div>
-        {ds.readable && (
-          <Button icon={<Icon name="plus" size={14} />} onClick={() => setUsing(true)}>
-            新建图表
-          </Button>
-        )}
-        {manager && (
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                { key: "edit", label: "编辑名称和描述", onClick: () => setEditing(true) },
-                { key: "del", label: "删除", danger: true, onClick: remove },
-              ],
-            }}
-          >
-            <Button type="text" icon={<Icon name="more" size={16} />} aria-label="更多" />
-          </Dropdown>
-        )}
-      </div>
+          </>
+        }
+        sub={
+          <>
+            {ds.description && <div>{ds.description}</div>}
+            <div className="rp-xs rp-row" style={{ gap: 6 }}>
+              <Icon name="db" size={12} />
+              {manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name}
+              <span>/</span>
+              <span className="rp-mono">{ds.table}</span>
+              {ds.owner_name && <>· {ds.owner_name}</>}
+              <span>· 更新于 {relTime(ds.updated_at)}</span>
+            </div>
+          </>
+        }
+        extra={
+          <>
+            <RowActions
+              items={[
+                manager && { key: "edit", label: "编辑名称和描述", onClick: () => setEditing(true) },
+                manager && { key: "del", label: "删除", danger: true, onClick: remove },
+              ]}
+            />
+            {ds.readable && (
+              <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setUsing(true)}>
+                新建图表
+              </Button>
+            )}
+          </>
+        }
+      />
       {(missing.length > 0 || (manager && added.length > 0)) && (
         <div className="rp-banner" role="alert">
           <Icon name="warn" size={16} style={{ marginTop: 2 }} />
@@ -161,7 +161,7 @@ export default function DatasetPage() {
           { key: "metrics", label: `指标 · ${ds.metrics.length}`, children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
           { key: "preview", label: "数据预览", children: tab === "preview" ? <PreviewTab ds={ds} /> : null },
           { key: "access", label: "权限", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "usage", label: `使用情况 · ${usage.length}`, children: <UsageTab ds={ds} /> },
+          { key: "usage", label: usage ? `使用情况 · ${usage.total}` : "使用情况", children: <UsageTab ds={ds} /> },
         ]}
       />
       <UseItModal open={using} dataset={ds} onClose={() => setUsing(false)} />
@@ -172,13 +172,16 @@ export default function DatasetPage() {
 
 /** 用它出图：选一个自己能改的看板，去图表编辑器新建一张图，数据集预先选好 */
 function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Dataset; onClose: () => void }) {
-  const { data = [] } = useDashboards();
   const router = useRouter();
-  const editable = data.filter((d) => d.editable);
-  const [board, setBoard] = useState<string>();
-  useEffect(() => {
-    if (open) setBoard(editable.find((d) => d.mine)?.dashboard_uuid ?? editable[0]?.dashboard_uuid);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
+  const { data, isLoading, isFetching } = useDashboards({ editable: true, q, sort: "updated", size: 50 }, open);
+  const found = data?.items ?? [];
+  const [picked, setPicked] = useState<DashboardBrief>();
+  // 没选过就默认最近改的那个：自己的优先
+  const board = picked ?? (q ? undefined : (found.find((d) => d.mine) ?? found[0]));
+  // 选中的不在这次搜索结果里也要留在候选里，不然下拉框只显示编号
+  const options = board && !found.some((d) => d.dashboard_uuid === board.dashboard_uuid) ? [board, ...found] : found;
   return (
     <Modal
       title="新建图表"
@@ -186,10 +189,12 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
       onCancel={onClose}
       okText="下一步"
       okButtonProps={{ disabled: !board }}
-      onOk={() => router.push(`/editor/${board}/new?dataset=${dataset.dataset_uuid}`)}
+      onOk={() => board && router.push(`/editor/${board.dashboard_uuid}/new?dataset=${dataset.dataset_uuid}`)}
       destroyOnHidden
     >
-      {editable.length === 0 ? (
+      {isLoading ? (
+        <Spin />
+      ) : options.length === 0 && !typed ? (
         <Empty description="没有可编辑的看板">
           <Link href="/dashboards">去新建看板</Link>
         </Empty>
@@ -198,11 +203,17 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
           <div className="rp-sm" style={{ marginBottom: 8 }}>添加到看板</div>
           <Select
             style={{ width: "100%" }}
-            value={board}
-            onChange={setBoard}
+            value={board?.dashboard_uuid}
+            onChange={(id: string) => {
+              setPicked(options.find((d) => d.dashboard_uuid === id));
+              setTyped("");
+            }}
             showSearch
-            optionFilterProp="label"
-            options={editable.map((d) => ({ value: d.dashboard_uuid, label: `${d.name}${d.status === "draft" ? "（草稿）" : ""}` }))}
+            filterOption={false}
+            onSearch={setTyped}
+            loading={isFetching}
+            notFoundContent="没有匹配的看板"
+            options={options.map((d) => ({ value: d.dashboard_uuid, label: `${d.name}${d.status === "draft" ? "（草稿）" : ""}` }))}
           />
         </>
       )}

@@ -9,7 +9,7 @@
 做法：逐个库（进入它的租户），每份文档按 Document.available 写一次 doc_ok，写进这个库全部要写的
 索引版本；向量库按 document_uuid 批量改，不重新向量化。
 
-★ 能重做：结果只取决于库里的状态。一份文档一次请求（每个索引版本各一次）。
+★ 能重做：结果只取决于库里的状态。
 ★ 也是修复工具：怀疑向量库的 doc_ok 和库里对不上时再跑一次。
 """
 
@@ -47,9 +47,10 @@ async def sync_doc_ok(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> int:
                 return
             targets = await stores(s, rt, ds)
             docs = (await s.scalars(select(Document).where(Document.dataset_uuid == ds.uuid))).all()
-            for doc in docs:
-                for store in targets:
-                    await store.set_doc_ok(str(doc.uuid), doc.available)
+            state = {str(doc.uuid): {"doc_ok": doc.available} for doc in docs}
+            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            for store in targets:
+                await store.set_doc_payloads(state)
 
     ok, _failed = await TenantSweep.each(fetch, handle)
     return ok

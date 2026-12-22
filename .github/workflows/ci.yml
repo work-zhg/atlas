@@ -54,10 +54,12 @@ jobs:
       - name: Architecture contracts
         run: uv run lint-imports
 
+      # 循环里不逐个调接口 / 操作库，前端列表、搜索、主题只用共享的那一份（规则见脚本开头）
+      - name: Conventions
+        run: uv run python scripts/check_conventions.py
+
       - name: Migrate
-        run: |
-          cd agent-platform/services/agent && uv run alembic upgrade head
-          uv run python -m atlas_agent migrate-appconfig
+        run: uv run python -m atlas_agent migrate
 
       # ★ 按目录逐个跑：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉
       - name: Test

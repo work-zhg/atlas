@@ -4,11 +4,12 @@
  * 沙箱模板（运行环境）：决定一个沙箱 Pod 能拿到多大权限，所有企业共用、只能由运营中心改。
  * 修订只是存一个新版本，发布才推到 OpenSandbox；被人在集群里手工改过会标「被手工改过」，重新发布就覆盖回去。
  */
+import { DataTable, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Drawer, Empty, Form, Input, Space, Table, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Drawer, Empty, Form, Input, Space, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -67,13 +68,13 @@ function Templates({ code }: { code: string }) {
           </Tooltip>
         }
       />
-      <ErrorBox error={q.error} />
-      <Table<SandboxTemplate>
+      <DataTable<SandboxTemplate>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="code"
         loading={q.isLoading}
         dataSource={q.data ?? []}
-        pagination={false}
-        onRow={(t) => ({ onClick: () => setOpen(t.code), className: "ops-row-click" })}
+        onOpen={(t) => setOpen(t.code)}
         columns={[
           {
             title: "模板",
@@ -95,7 +96,6 @@ function Templates({ code }: { code: string }) {
             ),
           },
           { title: "发布时间", dataIndex: "published_at", render: (v: string | null) => <span className="ops-muted">{dateTime(v)}</span> },
-          { title: "", width: 40, render: () => <Icon name="right" size={14} style={{ color: "var(--fg-3)" }} /> },
         ]}
       />
       {open && <TemplateDrawer system={code} code={open} admin={admin} onClose={() => setOpen(null)} />}

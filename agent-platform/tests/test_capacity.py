@@ -15,7 +15,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from atlas_agent.capacity import CapacityService, Quota, ResourceKind
+from atlas_agent.capacity import CapacityService, Quota, ResourceKind, Used
 from atlas_agent.config import get_settings
 from atlas_agent.db.models import Run, StorageUsageRow
 from atlas_agent.db.session import get_sessionmaker
@@ -226,7 +226,7 @@ async def test_quota_defaults_and_usage(capacity: CapacityService) -> None:
     async with get_sessionmaker()() as s:
         usage = await capacity.usage(s)
     assert not usage.is_default and usage.quota.running_runs == 3
-    assert (usage.running_runs, usage.sandboxes, usage.storage_bytes) == (1, 0, 0)
+    assert usage.used == Used(running_runs=1)
 
     await _set_quota(capacity, None)
     async with get_sessionmaker()() as s:

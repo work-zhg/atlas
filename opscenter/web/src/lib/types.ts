@@ -55,6 +55,16 @@ export interface Tenant {
   source?: Initiator | null;
 }
 
+/** 租户列表的筛选：到期 = 启用着、30 天内到期或已经过期 */
+export type TenantState = "all" | "active" | "expiring" | "suspended" | "closed";
+
+export interface TenantPage {
+  data: Tenant[];
+  total: number;
+  /** 各筛选的个数（全部租户的，不随搜索词变） */
+  counts: Record<TenantState, number>;
+}
+
 export type Initiator = "OPERATOR" | "SIGNUP";
 
 export type OperationKind = "OPEN" | "SUSPEND" | "RESUME" | "CLOSE" | "BACKFILL" | "SETUP";
@@ -188,9 +198,14 @@ export interface TenantUsage {
   usage: { running_runs?: number; sandboxes?: number; storage_bytes?: number };
 }
 
+/** 单独定了份额的企业：份额和现在的用量 */
+export type TenantQuota = Quota & { tenant_uuid: string; usage: TenantUsage["usage"]; updated_by: string; updated_at: string };
+
 export interface Quotas {
   default: Quota;
-  tenants: (Quota & { tenant_uuid: string; updated_by: string; updated_at: string })[];
+  /** 这一页（最近改的在前） */
+  tenants: TenantQuota[];
+  total: number;
 }
 
 export interface CapacityTotal {

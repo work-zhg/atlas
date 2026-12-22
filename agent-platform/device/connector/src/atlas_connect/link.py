@@ -124,10 +124,16 @@ def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
     )
 
 
+#: 网关这一个实例要停了（uvicorn 停机时关 WebSocket 用的码）：别的实例还在，马上能连
+GATEWAY_LEAVING = 1012
+
+
 class Backoff:
     """0.5 秒起翻倍、上限 30 秒、带抖动，不设总时限。"""
 
     MAX_S = 30.0
+    #: 网关停机时，它上面的全部设备同时断开：分散在这么久之内重连，不一起涌到剩下的实例上
+    SPREAD_S = 5.0
 
     def __init__(self) -> None:
         self._delay = 0.5
@@ -136,6 +142,10 @@ class Backoff:
         delay = self._delay * random.uniform(0.8, 1.2)
         self._delay = min(self._delay * 2, self.MAX_S)
         return delay
+
+    def spread(self) -> float:
+        """网关实例停机后第一次重连等多久。"""
+        return random.uniform(0, self.SPREAD_S)
 
     def reset(self) -> None:
         self._delay = 0.5
@@ -191,8 +201,9 @@ class Connector:
         """连上、保持；断了退避重连。被拒抛 Fatal；stop() 后返回。"""
         while not self._stopping:
             self.state = "connecting"
+            code = None
             try:
-                await self._session()
+                code = await self._session()
             except Fatal:
                 self.state = "stopped"
                 raise
@@ -201,7 +212,8 @@ class Connector:
             if self._stopping:
                 break
             self.state = "backoff"
-            await asyncio.sleep(self._backoff.next_delay())
+            leaving = code == GATEWAY_LEAVING
+            await asyncio.sleep(self._backoff.spread() if leaving else self._backoff.next_delay())
         self.state = "stopped"
 
     async def stop(self) -> None:
@@ -210,7 +222,8 @@ class Connector:
             with contextlib.suppress(Exception):
                 await self._ws.close(1001, "连接器退出")
 
-    async def _session(self) -> None:
+    async def _session(self) -> int | None:
+        """连上、一直到断开。→ 对端给的关闭码。"""
         url = _ws(self._cred.gateway) + "/connect"
         ws = await connect(
             url,
@@ -240,6 +253,7 @@ class Connector:
             mux = Mux(_Transport(ws), opener=False, on_open=self._route)
             await mux.run()
             self._raise_if_fatal(ws.close_code, ws.close_reason or "")
+            return ws.close_code
         finally:
             self._ws = None
             with contextlib.suppress(Exception):

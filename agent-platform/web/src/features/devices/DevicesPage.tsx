@@ -10,7 +10,8 @@
  *   第一台配对的自动成为默认设备：被委派、调试预览、新建对话时预选它。
  * ★ 吊销立即生效：电脑断开、令牌作废，在这台电脑上进行中的对话中断。
  */
-import { Alert, App as AntdApp, Button, Dropdown, Empty, Input, Modal, Skeleton, Tag, Typography } from "antd";
+import { CardGrid, EmptyState, ItemCard, PageHead, RowActions } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -22,6 +23,7 @@ import {
   useStartPairing,
 } from "@/api/devices";
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
 
@@ -60,52 +62,48 @@ export function DevicesPage() {
     });
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <div>
-            <h1 className={pageStyles.title}>我的设备</h1>
-            <p className={pageStyles.desc}>
-              让智能体用你电脑上的文件和工具：在电脑上装好连接器、配对后，就能在网页上让它改你电脑上的项目。
-            </p>
-          </div>
-          <Button
-            className={pageStyles.action}
-            type="primary"
-            icon={<Icon name="plus" size={14} />}
-            onClick={() => setPairing(true)}
-          >
-            添加设备
-          </Button>
-        </div>
-      </header>
-      <div className={pageStyles.body}>
-        {devicesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
-        {devicesQ.error && <Alert type="error" showIcon message={devicesQ.error.message} />}
-        {devicesQ.data && devices.length === 0 && (
-          <Empty description="还没有配对电脑" image={Empty.PRESENTED_IMAGE_SIMPLE}>
+    <PageFrame
+      head={
+        <PageHead
+          title="我的设备"
+          sub="让智能体用你电脑上的文件和工具：在电脑上装好连接器、配对后，就能在网页上让它改你电脑上的项目"
+          extra={
+            <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setPairing(true)}>
+              添加设备
+            </Button>
+          }
+        />
+      }
+    >
+      {devicesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
+      {devicesQ.error && <Alert type="error" showIcon message={devicesQ.error.message} />}
+      {devicesQ.data && devices.length === 0 && (
+        <EmptyState
+          action={
             <Button type="primary" onClick={() => setPairing(true)}>
               添加设备
             </Button>
-          </Empty>
-        )}
-        <div className={pageStyles.grid}>
-          {devices.map((d) => (
-            <DeviceCard
-              key={d.id}
-              device={d}
-              onRename={() => setRenaming({ id: d.id, name: d.name })}
-              onDefault={() =>
-                actions.setDefault.mutate(d.id, {
-                  onSuccess: () => message.success(`「${d.name}」已设为默认设备`),
-                  onError: (e) => message.error(e.message),
-                })
-              }
-              onRevoke={() => revoke(d)}
-            />
-          ))}
-        </div>
-      </div>
+          }
+        >
+          还没有配对电脑
+        </EmptyState>
+      )}
+      <CardGrid>
+        {devices.map((d) => (
+          <DeviceCard
+            key={d.id}
+            device={d}
+            onRename={() => setRenaming({ id: d.id, name: d.name })}
+            onDefault={() =>
+              actions.setDefault.mutate(d.id, {
+                onSuccess: () => message.success(`「${d.name}」已设为默认设备`),
+                onError: (e) => message.error(e.message),
+              })
+            }
+            onRevoke={() => revoke(d)}
+          />
+        ))}
+      </CardGrid>
 
       {pairing && <PairingModal devices={devices} onClose={() => setPairing(false)} />}
 
@@ -131,7 +129,7 @@ export function DevicesPage() {
           onChange={(e) => renaming && setRenaming({ ...renaming, name: e.target.value })}
         />
       </Modal>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -162,38 +160,31 @@ function DeviceCard({
     remote_view?: boolean;
   };
   return (
-    <div className={pageStyles.card} style={{ cursor: "default" }}>
-      <div className={pageStyles.cardHead}>
-        <span className={pageStyles.avatar} style={{ background: online ? "var(--primary)" : "var(--fg-4, #b5b5c3)" }}>
+    <ItemCard
+      icon={
+        <span className={pageStyles.avatar} style={{ background: online ? "var(--primary)" : "var(--fg-4)" }}>
           <Icon name="laptop" size={20} />
         </span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className={pageStyles.cardName}>
-            {d.name}
-            {d.is_default && <Tag color="purple">默认</Tag>}
-          </div>
-          <div className={pageStyles.cardSub}>
-            <StatusDot online={online} />
-            {online ? deviceStatusText(d.status) : `不在线 · 最近在线 ${relativeTime(d.last_seen_at)}`}
-          </div>
-        </div>
-        <Dropdown
-          trigger={["click"]}
-          placement="bottomRight"
-          menu={{
-            items: [
-              { key: "rename", icon: <Icon name="pencil" size={14} />, label: "重命名" },
-              ...(d.is_default ? [] : [{ key: "default", icon: <Icon name="star" size={14} />, label: "设为默认" }]),
-              { type: "divider" as const },
-              { key: "revoke", icon: <Icon name="trash" size={14} />, label: "吊销", danger: true },
-            ],
-            onClick: ({ key }) => (key === "rename" ? onRename() : key === "default" ? onDefault() : onRevoke()),
-          }}
-        >
-          <Button size="small" type="text" icon={<Icon name="more" size={16} />} aria-label={`${d.name} 的操作`} />
-        </Dropdown>
-      </div>
-
+      }
+      title={d.name}
+      tags={d.is_default && <Tag color="purple">默认</Tag>}
+      sub={
+        <>
+          <StatusDot online={online} />
+          {online ? deviceStatusText(d.status) : `不在线 · 最近在线 ${relativeTime(d.last_seen_at)}`}
+        </>
+      }
+      foot={`配对于 ${relativeTime(d.paired_at)}${online ? " · 本机策略在电脑上改" : ""}`}
+      actions={
+        <RowActions
+          items={[
+            { key: "rename", label: "重命名", onClick: onRename },
+            !d.is_default && { key: "default", label: "设为默认", onClick: onDefault },
+            { key: "revoke", label: "吊销", danger: true, onClick: onRevoke },
+          ]}
+        />
+      }
+    >
       <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "84px 1fr", rowGap: 6, fontSize: 12.5 }}>
         <dt style={{ color: "var(--fg-3)" }}>系统</dt>
         <dd style={{ margin: 0 }}>{d.os || "—"}</dd>
@@ -242,11 +233,7 @@ function DeviceCard({
           </>
         )}
       </dl>
-      <div className={pageStyles.cardFoot}>
-        <span>配对于 {relativeTime(d.paired_at)}</span>
-        {online && <span style={{ marginLeft: "auto" }}>本机策略在电脑上改</span>}
-      </div>
-    </div>
+    </ItemCard>
   );
 }
 

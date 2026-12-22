@@ -6,7 +6,8 @@
  * 撤销一次写入 = 反向执行：撤销新增是删除新条目；撤销取代是恢复旧条目、删除新条目。
  * ★ 只有写入能撤销，且只在它的结果仍是现状时（之后又被改过就要先看清现状，后端返回 409）。
  */
-import { Alert, App, Button, Popconfirm, Skeleton, Table, Tag } from "antd";
+import { DataTable, RowActions, usePaging } from "@atlas/ui";
+import { App, Button, Tag } from "antd";
 
 import { REVISION_KIND_LABEL, SOURCE_LABEL, memoryApi, useMemoryMutation, useMemoryRevisions } from "@/api/memories";
 import type { MemoryRevision } from "@/api/types";
@@ -18,19 +19,32 @@ function numbers(list: number[]) {
 }
 
 export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void }) {
-  const { message } = App.useApp();
-  const { data, isPending, error } = useMemoryRevisions(true);
+  const { message, modal } = App.useApp();
+  const { page, pagination } = usePaging("revisions");
+  const revisionsQ = useMemoryRevisions(page);
   const undo = useMemoryMutation(memoryApi.undo);
 
-  if (error) return <Alert type="error" showIcon message={(error as Error).message} />;
-  if (isPending) return <Skeleton active />;
+  const confirmUndo = (r: MemoryRevision) =>
+    modal.confirm({
+      title: "撤销这次写入？",
+      content: "新增的条目会被删除，被它取代的旧条目会恢复。",
+      okText: "撤销",
+      onOk: () =>
+        undo.mutateAsync(r.id).then(
+          () => message.success("已撤销，下一轮对话生效"),
+          (e: Error) => message.error(e.message),
+        ),
+    });
 
   return (
-    <Table<MemoryRevision>
+    <DataTable<MemoryRevision>
       rowKey="id"
-      size="small"
-      dataSource={data?.data ?? []}
-      pagination={(data?.data.length ?? 0) > 50 ? { pageSize: 50 } : false}
+      loading={revisionsQ.isPending}
+      error={revisionsQ.error}
+      onRetry={() => void revisionsQ.refetch()}
+      dataSource={revisionsQ.data?.data ?? []}
+      empty="还没有修订"
+      pagination={pagination(revisionsQ.data?.total)}
       columns={[
         { title: "时间", width: 150, render: (_, r) => localDateTime(r.created_at) },
         {
@@ -84,27 +98,13 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
           render: (_, r) => (r.source ? (SOURCE_LABEL[r.source] ?? r.source) : "—"),
         },
         {
-          title: "",
+          title: "操作",
           width: 80,
-          render: (_, r) =>
-            r.kind === "write" && !r.undone_by ? (
-              <Popconfirm
-                title="撤销这次写入？"
-                description="新增的条目会被删除，被它取代的旧条目会恢复。"
-                okText="撤销"
-                cancelText="取消"
-                onConfirm={() =>
-                  undo
-                    .mutateAsync(r.id)
-                    .then(() => message.success("已撤销，下一轮对话生效"))
-                    .catch((e: Error) => message.error(e.message))
-                }
-              >
-                <Button size="small" type="text">
-                  撤销
-                </Button>
-              </Popconfirm>
-            ) : null,
+          render: (_, r) => (
+            <RowActions
+              items={[r.kind === "write" && !r.undone_by && { key: "undo", label: "撤销", primary: true, onClick: () => confirmUndo(r) }]}
+            />
+          ),
         },
       ]}
     />

@@ -174,11 +174,20 @@ class OrgService:
         depts = {
             d.uuid: d for d in await self.session.scalars(select(Dept).where(Dept.uuid.in_(ids)))
         }
+        leader_ids = {d.leader_uuid for d in depts.values() if d.leader_uuid}
+        leaders = (
+            {
+                u.uuid: u
+                for u in await self.session.scalars(select(User).where(User.uuid.in_(leader_ids)))
+            }
+            if leader_ids
+            else {}
+        )
         for i, dept_uuid in enumerate(reversed(ids)):
             leader_uuid = depts[dept_uuid].leader_uuid
             if leader_uuid is None or leader_uuid == user.uuid:
                 continue
-            leader = await self._user(leader_uuid)
+            leader = leaders.get(leader_uuid)
             if leader is None or leader.status == Status.DISABLED:
                 continue
             return leader, "own_dept" if i == 0 else "ancestor"
@@ -426,11 +435,16 @@ class OrgService:
             raise Invalid("SUBJECT_NOT_FOUND", "有用户不存在")
         if any(u.is_digital for u in users):
             raise Invalid("DIGITAL_NOT_ALLOWED", "数字员工不进组织树，不能调入部门")
+        moving = {u.dept_uuid for u in users if u.dept_uuid not in (None, dept.uuid)}
+        old_names = {
+            d.uuid: d.name
+            for d in await self.session.scalars(select(Dept).where(Dept.uuid.in_(moving)))
+        }
         nested = await self.session.begin_nested()
         async with super_guard(self.session):
             for u in users:
                 if u.dept_uuid != dept.uuid:
-                    old = await self.get(u.dept_uuid)
+                    old_name = old_names.get(u.dept_uuid) if u.dept_uuid else None
                     u.dept_uuid = dept.uuid
                     u.version += 1
                     record(
@@ -440,7 +454,7 @@ class OrgService:
                         "user",
                         u.uuid,
                         f"{u.name}（{u.account}）",
-                        dept_from=old.name,
+                        dept_from=old_name,
                         dept_to=dept.name,
                     )
             await self.session.flush()

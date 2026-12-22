@@ -740,16 +740,49 @@ async def test_upload_hints_newer_year_and_supersede_after_upload(client: Any, r
         }
     ]
     r = await client.post(
-        f"/v1/datasets/{ds['id']}/documents/{new['id']}/supersede",
-        json={"document_ids": [old["id"]]},
+        f"/v1/datasets/{ds['id']}/documents-supersede",
+        json={"items": [{"document_id": new["id"], "older": [old["id"]]}]},
         headers=ALICE,
     )
     assert r.status_code == 200, r.text
-    assert r.json()["superseded"] == [old["id"]]
+    assert r.json()["items"] == [{"document_id": new["id"], "superseded": [old["id"]]}]
     got = (await client.get(f"/v1/datasets/{ds['id']}/documents/{old['id']}", headers=ALICE)).json()
     assert got["is_current"] is False
     names = [x["document_name"] for x in await _hit(client, ds["id"], "出差住宿标准", top_k=5)]
     assert "差旅制度2026版.txt" in names and "差旅制度2025版.txt" not in names
+
+
+async def test_supersede_many_documents_in_one_call(client: Any, rt: Any) -> None:
+    """一次设几份的新版本：各自成组；旧版本之前各自成组的并成一组；不能互相取代。"""
+    ds = await _dataset(client)
+    names = ["差旅2024版", "差旅2025版", "差旅2026版", "报销2025版", "报销2026版"]
+    docs = {n: await _upload(client, rt, ds["id"], f"{n}的正文", name=f"{n}.txt") for n in names}
+    url = f"/v1/datasets/{ds['id']}/documents-supersede"
+
+    async def mark(**pairs: list[str]) -> Any:
+        items = [
+            {"document_id": docs[new]["id"], "older": [docs[o]["id"] for o in olds]}
+            for new, olds in pairs.items()
+        ]
+        return await client.post(url, json={"items": items}, headers=ALICE)
+
+    async def current() -> set[str]:
+        r = await client.get(f"/v1/datasets/{ds['id']}/documents", headers=ALICE)
+        return {d["name"].removesuffix(".txt") for d in r.json()["data"] if d["is_current"]}
+
+    assert (await mark(**{"差旅2026版": ["差旅2026版"]})).status_code == 400
+    clash = {"差旅2026版": ["差旅2024版"], "报销2026版": ["差旅2024版"]}
+    assert (await mark(**clash)).status_code == 400
+    assert await current() == set(names)
+
+    r = await mark(**{"差旅2026版": ["差旅2024版", "差旅2025版"], "报销2026版": ["报销2025版"]})
+    assert r.status_code == 200, r.text
+    assert [len(i["superseded"]) for i in r.json()["items"]] == [2, 1]
+    assert await current() == {"差旅2026版", "报销2026版"}
+
+    # 两份本来就是同一份文档的不同版本：不能一次分给两份新文档
+    r = await mark(**{"报销2026版": ["差旅2024版"], "差旅2026版": ["差旅2025版"]})
+    assert r.status_code == 400, r.text
 
 
 # ───────────────────────────────────────────── 分段与检索评估（2026-12-15）的修复

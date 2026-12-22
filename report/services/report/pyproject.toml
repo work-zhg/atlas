@@ -19,6 +19,7 @@ dependencies = [
   # 导出数据：每张图一个工作表
   "openpyxl>=3.1",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按企业自动过滤、运营接口
+  "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
   # 系统参数（行数上限、超时……）、定时任务（表结构核对）

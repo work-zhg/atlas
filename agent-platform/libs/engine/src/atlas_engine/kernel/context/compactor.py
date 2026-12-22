@@ -252,6 +252,7 @@ class Compactor:
         restored: list[str] = []
         budget = self._restore_total
         skill_budget = self._restore_skills
+        # 逐个：恢复的就几个文件，读一个扣一次剩下的预算，用完就停
         for path, is_skill in [*((p, False) for p in files), *((p, True) for p in skills)]:
             cap = min(self._restore_file_tokens, skill_budget if is_skill else budget)
             if cap <= 200:

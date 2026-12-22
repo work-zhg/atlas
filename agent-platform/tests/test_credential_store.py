@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,14 +23,14 @@ import httpx
 import pytest
 from atlas_agent.cli.translate.acp_v1 import AcpV1Translator
 from atlas_agent.config import get_settings
-from atlas_agent.credentials.delivery import CredentialDelivery
+from atlas_agent.credentials.delivery import CredentialDelivery, UsageLog
 from atlas_agent.credentials.delivery.mask import REDACTED, SecretMask
 from atlas_agent.credentials.kinds import KeyPairGenerator
 from atlas_agent.credentials.sites.scanner import HostKeyScanner
 from atlas_agent.credentials.sites.service import recheck_hosts
 from atlas_agent.credentials.sites.values import HostKeys, HostUnreachable, SshEndpoint
 from atlas_agent.db.models import Credential, CredentialEvent, CredentialUsage, Thread
-from atlas_agent.db.session import fetch_one, get_sessionmaker
+from atlas_agent.db.session import fetch_one, get_engine, get_sessionmaker
 from atlas_agent.main import create_app
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
@@ -39,7 +41,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from httpx import ASGITransport
 from langchain_core.messages import ToolMessage
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from tests.fake_uc import FakeUC
 from tests.opensandbox_fake import FakeOpenSandbox
@@ -321,6 +323,42 @@ async def test_digital_employee_credentials_belong_to_the_agent_owner(
         assert kinds == ["created", "deleted"]
 
 
+async def test_owner_menu_does_not_query_per_employee(
+    app: Any, scanner: FakeScanner, fake_user_center: FakeUC
+) -> None:
+    li = fake_user_center.add("li", ["chat:use", "agent:create"])
+    statements: list[str] = []
+
+    def count(conn: Any, cur: Any, sql: str, *rest: Any) -> None:
+        statements.append(sql)
+
+    async with _client(app, li) as c:
+
+        async def menu() -> tuple[list[dict[str, Any]], int]:
+            statements.clear()
+            event.listen(get_engine().sync_engine, "before_cursor_execute", count)
+            try:
+                r = await c.get("/v1/credential-owners")
+            finally:
+                event.remove(get_engine().sync_engine, "before_cursor_execute", count)
+            assert r.status_code == 200, r.text
+            return r.json()["agents"], len(statements)
+
+        first = await _employee(c)
+        _, one = await menu()
+        await _employee(c)
+        third = await _employee(c)
+        assert (
+            await c.put(f"/v1/credentials/settings?owner=agent:{third}", json={"use_shared": False})
+        ).is_success
+        assert (
+            await _add(c, f"agent:{first}", kind="env", name="A_B", secret="v")
+        ).status_code == 201
+        rows, many = await menu()
+        assert [(a["count"], a["use_shared"]) for a in rows] == [(1, True), (0, True), (0, False)]
+        assert many == one, statements
+
+
 # ══════════════════════════════════════════ 主机信任
 
 
@@ -384,8 +422,36 @@ async def _thread(c: httpx.AsyncClient, *, agent_subject: str = "user") -> Threa
     return thread
 
 
+async def test_usage_is_written_in_one_statement_and_throttled(clean_db: None) -> None:
+    """一轮用到的凭据一条语句记完；一小时内再取不更新，过了一小时才更新。"""
+    root = uuid4()
+    items: list[Any] = [
+        SimpleNamespace(credential=SimpleNamespace(credential_uuid=uuid4(), version=v))
+        for v in (1, 2, 3)
+    ]
+    at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+
+    async def last() -> list[datetime]:
+        async with get_sessionmaker()() as s:
+            stmt = select(CredentialUsage.last_at).where(CredentialUsage.root_thread_uuid == root)
+            return list(await s.scalars(stmt.order_by(CredentialUsage.version)))
+
+    async def touch(used: list[Any], now: datetime) -> None:
+        async with get_sessionmaker()() as s:
+            await UsageLog(s).touch(used, root, now=now)
+            await s.commit()
+
+    await touch(items[:2], at)
+    await touch(items, at + timedelta(minutes=30))
+    assert await last() == [at, at, at + timedelta(minutes=30)]
+    await touch([*items, items[0]], at + timedelta(minutes=60))
+    hour = at + timedelta(minutes=60)
+    assert await last() == [hour, hour, at + timedelta(minutes=30)]
+    await touch([], at)
+
+
 async def test_for_turn_merges_own_and_shared_and_records_usage(
-    app: Any, scanner: FakeScanner, fake_user_center: FakeUC
+    app: Any, scanner: FakeScanner, fake_user_center: FakeUC, local_kms: Any
 ) -> None:
     admin = fake_user_center.add("admin", ["chat:use", "settings:manage"])
     li = fake_user_center.add("li", ["chat:use", "agent:create"])
@@ -404,7 +470,9 @@ async def test_for_turn_merges_own_and_shared_and_records_usage(
         thread = await _thread(c)
 
         delivery = CredentialDelivery(get_sessionmaker())
+        local_kms.calls.clear()
         turn = await delivery.for_turn(thread)
+        assert [op for op, _ in local_kms.calls] == ["decrypt_many"]  # 全部凭据一次解完
         env = {k: v.get_secret_value() for k, v in turn.env.vars.items()}
         assert env == {"GIT_AUTHOR_EMAIL": "li@corp", "SENTRY_AUTH_TOKEN": "sntrys_0123456789"}
         assert {f.name for f in turn.home.files} == {

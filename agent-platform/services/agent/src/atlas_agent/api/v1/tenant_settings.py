@@ -94,9 +94,9 @@ async def view(
             is_default=usage.is_default,
         ),
         usage=UsageOut(
-            running_runs=usage.running_runs,
-            sandboxes=usage.sandboxes,
-            storage_bytes=usage.storage_bytes,
+            running_runs=usage.used.running_runs,
+            sandboxes=usage.used.sandboxes,
+            storage_bytes=usage.used.storage_bytes,
         ),
         can_manage=principal.has(SETTINGS_MANAGE),
     )

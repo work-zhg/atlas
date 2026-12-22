@@ -1,8 +1,9 @@
 # 前端 workspace：一份锁文件、依赖只装一次，同版本只有一个实例 ——
-# 共享包 @atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、@atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui 与 Atlas / TeamFlow / 运营中心 / 密钥管理 / 代码仓库 / 报表平台用的是同一个 React / antd / react-query。
-# ★ 用户中心前端（usercenter/web）有自己的 pnpm-workspace.yaml，独立安装，不在此列。
+# 共享包 @atlas/ui、@atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、@atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui 与 Atlas / 用户中心 / TeamFlow / 运营中心 / 密钥管理 / 代码仓库 / 报表平台用的是同一个 React / antd / react-query。
+# ★ 手机 App（agent-platform/mobile）独立安装，不在此列：RN 要求的 React 版本不一样。
 packages:
   - agent-platform/web
+  - usercenter/web
   - teamflow/web
   - opscenter/web
   - kms/web

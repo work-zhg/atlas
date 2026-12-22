@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from atlas_appconfig import LiveParams, preload
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +47,8 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
     """
     # 定时任务（入库巡检）：lifespan 里注册、启动；运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
+    # 就绪探针、停机摘流
+    drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -76,7 +79,8 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
             )
         jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await jobs.stop()
             await live.stop()
@@ -131,9 +135,7 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
     async def _no_storage(_: Request, exc: StorageNotConfigured) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     app.include_router(datasets.router)
     app.include_router(search.router)

@@ -11,11 +11,12 @@
  * 模板：{格式: {通用参数: {取值或 "*": JSON 片段}}}。片段里整个字符串是 {value} 的换成这个参数的值，
  * 是 {thinking_budget} 这类的换成那个参数的值。格式是 anthropic / openai / google。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip } from "antd";
+import { App, Button, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, OWNER_TIP, errorText } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -82,12 +83,12 @@ function Styles({ code }: { code: string }) {
           </Tooltip>
         }
       />
-      <ErrorBox error={q.error} />
-      <Table<ParamStyle>
+      <DataTable<ParamStyle>
+        error={q.error}
+        onRetry={() => void q.refetch()}
         rowKey="code"
         loading={q.isLoading}
         dataSource={styles}
-        pagination={false}
         columns={[
           {
             title: "写法",
@@ -119,18 +120,22 @@ function Styles({ code }: { code: string }) {
           { title: "修改时间", width: 150, render: (_, s) => (s.updated_at ? dateTime(s.updated_at) : "—") },
           {
             title: "",
-            width: 140,
+            width: 100,
+            align: "right",
             render: (_, s) => (
-              <Space size={4}>
-                <Button size="small" disabled={!admin} onClick={() => setEditing({ style: s })}>
-                  编辑
-                </Button>
-                <Tooltip title={s.builtin ? "内置的不能删" : owner ? undefined : "删除要 Owner"}>
-                  <Button size="small" danger disabled={s.builtin || !owner} onClick={() => remove(s)}>
-                    删除
-                  </Button>
-                </Tooltip>
-              </Space>
+              <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEditing({ style: s }) },
+                  {
+                    key: "remove",
+                    label: "删除",
+                    danger: true,
+                    disabled: s.builtin || !owner,
+                    hint: s.builtin ? "内置的不能删" : owner ? undefined : OWNER_TIP,
+                    onClick: () => remove(s),
+                  },
+                ]}
+              />
             ),
           },
         ]}
@@ -268,10 +273,9 @@ function StyleForm({
         </Form.Item>
       </Form>
       <div className="ops-section">通用参数</div>
-      <Table
-        size="small"
+      <DataTable
+        inset
         rowKey="key"
-        pagination={false}
         dataSource={catalog.generic}
         columns={[
           { title: "参数", width: 150, render: (_, g) => <span className="ops-mono">{g.key}</span> },

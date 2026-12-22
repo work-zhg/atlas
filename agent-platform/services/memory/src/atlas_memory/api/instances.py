@@ -6,6 +6,7 @@
 主题目录      GET    …/topics                             只读
 新建主题      POST   …/topics                             读写
 加载主题      GET    …/topics/{code}                      只读：主题 + 全部有效条目
+加载多个主题  POST   …/topics/batch                       只读：按编码一次取完，没有的不在结果里
 修改主题      PATCH  …/topics/{code}                      读写：描述、扩展属性
 删除空主题    DELETE …/topics/{code}                      读写
 拆分主题      POST   …/topics/{code}/split                读写
@@ -46,6 +47,7 @@ from .schemas import (
     SplitIn,
     TopicCreate,
     TopicPatch,
+    TopicsLoadIn,
     UndoIn,
     WriteIn,
 )
@@ -157,6 +159,18 @@ async def load_topic(acc: ReadAccess, code: str) -> dict[str, Any]:
     """一个主题和它的全部有效条目（按编号排）。"""
     topic, entries = await acc.store.load_topic(acc.instance, code)
     return {"topic": topic_view(topic), "entries": [entry_view(e, topic.code) for e in entries]}
+
+
+@router.post(_BASE + "/topics/batch")
+async def load_topics(acc: ReadAccess, body: TopicsLoadIn) -> dict[str, Any]:
+    """若干主题和它们的全部有效条目（客户端重建常驻内容时一次取完，不逐个加载）。"""
+    loaded = await acc.store.load_topics(acc.instance, body.codes)
+    return {
+        "data": [
+            {"topic": topic_view(t), "entries": [entry_view(e, t.code) for e in entries]}
+            for t, entries in loaded
+        ]
+    }
 
 
 @router.patch(_BASE + "/topics/{code}")
@@ -281,7 +295,7 @@ async def list_revisions(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
-    rows = await acc.store.list_revisions(
+    rows, total = await acc.store.list_revisions(
         acc.instance,
         kind=kind,
         source=source,
@@ -290,7 +304,7 @@ async def list_revisions(
         limit=limit,
         offset=offset,
     )
-    return {"data": [revision_view(r) for r in rows]}
+    return {"data": [revision_view(r) for r in rows], "total": total}
 
 
 @router.post(_BASE + "/revisions/{revision_id}/undo")

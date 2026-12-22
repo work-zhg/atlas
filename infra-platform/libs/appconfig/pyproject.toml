@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Atlas 应用配置 —— 嵌入宿主应用的、带类型、带版本、可回滚的运行期业务参数。"
 requires-python = ">=3.13"
 dependencies = [
+  "atlas-lifecycle",
   "sqlalchemy[asyncio]>=2.0.36",
   "alembic>=1.14",
   "fastapi>=0.115",

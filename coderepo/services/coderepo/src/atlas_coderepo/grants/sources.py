@@ -53,10 +53,12 @@ class SourceResolver:
         ref = project.ref
         effective = await host.members(ref, effective=True)
         direct = {m.user_id: m for m in await host.members(ref, effective=False)}
+        # 逐个：每个群组各取自己的成员，实例没有一次取几个群组的接口
         inherited = [
             (g.path, {m.user_id: m for m in await host.group_members(g.id)})
             for g in project.ancestors
         ]
+        # 逐个：同上
         shared = [
             (
                 s.path,

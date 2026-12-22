@@ -167,7 +167,8 @@ async def test_grant_inheritance_and_snapshot() -> None:
     sg = (await c.get(f"/api/v1/subjects/user/{he}/grants")).json()
     assert sg["own"] == [] and sg["inherited"][0]["subject"]["name"] == "研发中心"
     holders = (await c.get(f"/api/v1/roles/{role}/holders")).json()
-    assert holders[0]["sources"] == ["部门：研发中心（含下级）"]
+    assert holders["total"] == len(holders["items"])
+    assert holders["items"][0]["sources"] == ["部门：研发中心（含下级）"]
 
     # 停用应用（运营中心）：开放接口立即拒绝
     await ops.post(f"/ops/v1/apps/{app_id}/disable")

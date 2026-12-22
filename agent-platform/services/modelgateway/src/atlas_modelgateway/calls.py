@@ -57,7 +57,7 @@ class CallLog:
         return list(await self.session.scalars(stmt))
 
     async def summary(self, f: CallFilter, *, by: str) -> list[dict[str, Any]]:
-        """按模型、Key 或天汇总：次数、失败次数、四项用量、费用。"""
+        """按模型、Key 或天汇总（group 是模型名、Key 的 uuid、日期）：次数、失败、用量、费用。"""
         column = {
             "model": GwModelCall.model,
             "key": GwModelCall.key_uuid,
@@ -83,7 +83,7 @@ class CallLog:
         rows = await self.session.execute(stmt)
         return [
             {
-                "group": str(r.group),
+                "group": r.group,
                 "calls": int(r.calls),
                 "errors": int(r.errors or 0),
                 "input": int(r.input or 0),

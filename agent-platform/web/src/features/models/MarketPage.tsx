@@ -8,7 +8,8 @@
  *   平台停用时马上不能用。
  * ★ 谁都能看；添加、移除要模型管理员。添加后在「模型」列表里和自己登记的模型放在一起管。
  */
-import { Alert, App as AntdApp, Button, Empty, Input, Modal, Radio, Segmented, Skeleton, Space, Tag } from "antd";
+import { CardGrid, CountFilter, EmptyState, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Modal, Radio, Skeleton, Space, Tag } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -21,7 +22,7 @@ import {
   useMgMarket,
   useMgMarketActions,
 } from "@/api/model-gateway";
-import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "@/features/catalog/catalog.module.css";
 import { MgGate } from "./ModelsPage";
@@ -48,71 +49,66 @@ function Market({ manage }: { manage: boolean }) {
   }, [marketQ.data, q, kind]);
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <div>
-            <h1 className={pageStyles.title}>模型市场</h1>
-            <div className={styles.muted} style={{ marginTop: 4 }}>
-              平台提供的模型：不用准备供应商账号和 Key，添加到本企业就能用。上游由平台维护，用量记在本企业名下
-            </div>
-          </div>
-        </div>
-        <div className={pageStyles.toolbar}>
-          <Input
-            allowClear
-            style={{ width: 240 }}
-            prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-            placeholder="搜索模型"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+    <PageFrame
+      head={
+        <>
+          <PageHead
+            title="模型市场"
+            sub="平台提供的模型：不用准备供应商账号和 Key，添加到本企业就能用。上游由平台维护，用量记在本企业名下"
           />
-          <Segmented
-            value={kind}
-            onChange={(v) => setKind(v as string)}
-            options={[
-              { value: "all", label: "全部" },
-              { value: "chat", label: "对话" },
-              { value: "embedding", label: "向量" },
-            ]}
-          />
-        </div>
-      </header>
-      <div className={pageStyles.body}>
-        {marketQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={marketQ.error.message} />}
-        {marketQ.isPending ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : rows.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={q ? "没有符合条件的模型" : "市场里还没有模型"} />
-        ) : (
-          <div className={pageStyles.grid}>
-            {rows.map((m) => (
-              <MarketCard key={m.id} model={m} manage={manage} onAdd={() => setAdding(m)} />
-            ))}
-          </div>
-        )}
-      </div>
+          <ListToolbar>
+            <SearchInput value={q} onChange={setQ} placeholder="搜索模型" />
+            <CountFilter
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "all", label: "全部" },
+                { value: "chat", label: "对话" },
+                { value: "embedding", label: "向量" },
+              ]}
+            />
+          </ListToolbar>
+        </>
+      }
+    >
+      {marketQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={marketQ.error.message} />}
+      {marketQ.isPending ? (
+        <Skeleton active paragraph={{ rows: 6 }} />
+      ) : rows.length === 0 ? (
+        <EmptyState>{q ? "没有符合条件的模型" : "市场里还没有模型"}</EmptyState>
+      ) : (
+        <CardGrid>
+          {rows.map((m) => (
+            <MarketCard key={m.id} model={m} manage={manage} onAdd={() => setAdding(m)} />
+          ))}
+        </CardGrid>
+      )}
       {adding && <AdoptModal model={adding} onClose={() => setAdding(undefined)} />}
-    </div>
+    </PageFrame>
   );
 }
 
 function MarketCard({ model: m, manage, onAdd }: { model: MgMarketModel; manage: boolean; onAdd: () => void }) {
   const added = m.adoption;
   return (
-    <div className={pageStyles.card}>
-      <div className={pageStyles.cardHead}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className={pageStyles.cardName}>
-            {m.display_name}
-            {m.status !== "listed" && <Tag color={m.status === "disabled" ? "error" : "default"}>{m.status_text}</Tag>}
-          </div>
-          <div className={styles.desc2} style={{ fontFamily: "var(--mono)" }}>
-            {m.name}
-          </div>
-        </div>
-      </div>
-      {m.description && <div className={pageStyles.cardDesc}>{m.description}</div>}
+    <ItemCard
+      title={m.display_name}
+      tags={m.status !== "listed" && <Tag color={m.status === "disabled" ? "error" : "default"}>{m.status_text}</Tag>}
+      sub={<span style={{ fontFamily: "var(--mono)" }}>{m.name}</span>}
+      desc={m.description || undefined}
+      foot={added ? <Link href="/models">在「模型」里管理</Link> : !manage && "找模型管理员添加"}
+      actions={
+        added ? (
+          <Tag color="success">已添加</Tag>
+        ) : (
+          manage && (
+            <Button size="small" type="primary" onClick={onAdd}>
+              添加到本企业
+            </Button>
+          )
+        )
+      }
+    >
       <div className={pageStyles.cardTags}>
         <CapTags model={m} />
       </div>
@@ -124,21 +120,7 @@ function MarketCard({ model: m, manage, onAdd }: { model: MgMarketModel; manage:
           已下架：{m.delist_reason}
         </div>
       )}
-      <div className={pageStyles.cardFoot}>
-        {added ? (
-          <>
-            <Tag color="success">已添加</Tag>
-            <Link href="/models">在「模型」里管理</Link>
-          </>
-        ) : manage ? (
-          <Button size="small" type="primary" onClick={onAdd}>
-            添加到本企业
-          </Button>
-        ) : (
-          <span>找模型管理员添加</span>
-        )}
-      </div>
-    </div>
+    </ItemCard>
   );
 }
 

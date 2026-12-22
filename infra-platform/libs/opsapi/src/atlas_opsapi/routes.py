@@ -49,9 +49,8 @@ class OpsRoutes:
         *,
         config: AppConfig | None = None,
         jobs: JobScheduler | None = None,
-        instance: str | None = None,
     ) -> None:
-        """instance：系统任务接口里显示的实例标识（默认主机名），和宿主别处用的保持一致。"""
+        """jobs：给了就挂系统任务接口，并接上建在宿主库里的状态板，多副本时列得出全部实例。"""
         self._guard = guard
         self._lifecycle = lifecycle
         self._setup = SetupRunner(lifecycle.setup_ledger())
@@ -64,9 +63,8 @@ class OpsRoutes:
                 ConfigRoutes(config, guard, scope=ConfigScope.SYSTEM, prefix="/configs").router
             )
         if jobs is not None:
-            self.router.include_router(
-                JobRoutes(jobs, guard, prefix="/jobs", instance=instance).router
-            )
+            jobs.share(lifecycle.job_board())
+            self.router.include_router(JobRoutes(jobs, guard, prefix="/jobs").router)
 
     @classmethod
     def mount(
@@ -77,10 +75,9 @@ class OpsRoutes:
         *,
         config: AppConfig | None = None,
         jobs: JobScheduler | None = None,
-        instance: str | None = None,
     ) -> OpsRoutes:
         """建好并挂到宿主上；返回它，宿主自己的运营接口可以接着挂进 ops.router。"""
-        ops = cls(guard, lifecycle, config=config, jobs=jobs, instance=instance)
+        ops = cls(guard, lifecycle, config=config, jobs=jobs)
         app.include_router(ops.router)
         return ops
 

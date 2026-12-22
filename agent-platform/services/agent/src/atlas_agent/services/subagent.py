@@ -20,6 +20,7 @@ SubAgent 也能继续派 SubAgent，这条路一层层叠上去：孙 run 叫醒
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid4
 
 from atlas_engine.contracts.spec import AgentSpec, SubAgentSpec
@@ -41,7 +42,7 @@ __all__ = [
     "SubAgentRejected",
     "SubAgentService",
     "format_subagent_result",
-    "subagent_result",
+    "subagent_results",
 ]
 
 _TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
@@ -368,25 +369,43 @@ class SubAgentService:
 _PARTIAL_LIMIT = 4_000
 
 
-async def subagent_result(session: AsyncSession, sub_run_id: UUID) -> str:
-    """按子 run 的 id 取它的结论 —— 续跑时放进 decisions，由 SubAgentMiddleware 填进 `task` 的结果。
+async def subagent_results(session: AsyncSession, tokens: Sequence[str]) -> dict[str, str]:
+    """子 run 的 id（waiting_on 里的 token）→ 它的结论，一次取完 —— 续跑时放进 decisions，由
+    SubAgentMiddleware 填进 `task` 的结果。
 
     ★ 兜底两种不该发生但必须有交代的情形：记录丢了、以及子 run 居然还没
       跑完。后者说明 join barrier 漏了一个口子；返回一句实话比让那个调用
       继续悬空强 —— 图会再挂起一次，而关卡已经判它结清，于是死循环。
     """
+    if not tokens:
+        return {}
+    ids: dict[str, UUID] = {}
+    out: dict[str, str] = {}
+    for token in tokens:
+        try:
+            ids[token] = UUID(token)
+        except ValueError:  # 不该发生
+            logger.warning("waiting_on 里的 sub_run_id 非法：%r", token)
+            out[token] = "SubAgent 的子 run 记录无法解析，本轮拿不到它的结论。"
     runs = RunRepository(session)
-    run = await runs.get(sub_run_id)
-    if run is None:
-        return "SubAgent 的 run 记录丢失，没有拿到结论。"
+    found = await runs.get_many(ids.values())
+    threads = await ThreadRepository(session).by_ids(r.thread_uuid for r in found.values())
+    outputs = await runs.run_outputs(r.run_uuid for r in found.values() if r.status in _TERMINAL)
+    for token, run_id in ids.items():
+        run = found.get(run_id)
+        out[token] = (
+            "SubAgent 的 run 记录丢失，没有拿到结论。"
+            if run is None
+            else _conclusion(run, threads.get(run.thread_uuid), outputs)
+        )
+    return out
 
-    thread = await ThreadRepository(session).by_id(run.thread_uuid)
+
+def _conclusion(run: Run, thread: Thread | None, outputs: Mapping[UUID, tuple[str, int]]) -> str:
     name = (thread.subagent_name if thread is not None else None) or "SubAgent"
-
     if run.status not in _TERMINAL:
         return f"{name} 尚未结束（状态 {run.status}），本轮拿不到它的结论。"
-
-    text, tool_calls = await runs.run_output(run.run_uuid)
+    text, tool_calls = outputs.get(run.run_uuid, ("", 0))
     started, finished = run.started_at, run.finished_at
     return format_subagent_result(
         name,

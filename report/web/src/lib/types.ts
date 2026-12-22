@@ -76,6 +76,17 @@ export type FieldKind = "time" | "dimension" | "number";
 export type DataType = "integer" | "decimal" | "percent";
 export type Visibility = "public" | "private";
 
+/** 服务端分页的一页 */
+export interface Paged<T> {
+  items: T[];
+  total: number;
+}
+
+export interface DatasetSummary {
+  total: number;
+  connections: { conn_uuid: string; name: string; datasets: number }[];
+}
+
 export interface DatasetBrief {
   dataset_uuid: string;
   name: string;
@@ -344,6 +355,13 @@ export interface DashboardBrief {
   updated_at: string;
   published_at: string | null;
   version: number;
+}
+
+export type DashboardView = "all" | "starred" | "mine" | "draft";
+
+export interface DashboardSummary {
+  counts: Record<DashboardView, number>;
+  groups: { name: string; dashboards: number }[];
 }
 
 export interface Dashboard extends DashboardBrief {

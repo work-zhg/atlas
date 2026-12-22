@@ -372,7 +372,9 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     # 管理员重置客户端 Key：旧的再保留一会儿
     [key] = [
         k
-        for k in (await client.get("/api/v1/keys", headers=A, params={"key_type": "client"})).json()
+        for k in (
+            await client.get("/api/v1/keys", headers=A, params={"key_type": "client"})
+        ).json()["data"]
         if k["client_code"] == "agent-1"
     ]
     await client.post(f"/api/v1/keys/{key['id']}/reset", headers=A)

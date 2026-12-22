@@ -7,7 +7,7 @@
  * ★ 版本钉死与指纹记录都由**服务端**在保存时完成 —— 这里只负责让人选、并把
  *   保存后会发生什么提前说清楚（新版本可升级、已下架要移除、定义变了会提示）。
  */
-import { Alert, Button, Checkbox, Input, Progress, Select, Tag } from "antd";
+import { Alert, Button, Checkbox, Input, Progress, Select, Space, Tag } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -66,6 +66,15 @@ export function SkillsSection({
   const [manual, setManual] = useState("");
 
   const replace = (i: number, ref: SkillRefIn) => onChange(skills.map((s, j) => (j === i ? ref : s)));
+
+  function addManual() {
+    const [slug, ver] = manual.trim().split("@");
+    const version = Number(ver);
+    if (!slug || !Number.isInteger(version) || version < 1) return;
+    if (skills.some((k) => k.slug === slug)) return;
+    onChange([...skills, { slug, version }]);
+    setManual("");
+  }
 
   // 预算只能估：目录里只有各技能**最新版**的描述。引用旧版本时按最新版的长度算
   const budget = skills.reduce((n, s) => n + (bySlug.get(s.slug)?.description?.length ?? 0), 0);
@@ -158,21 +167,15 @@ export function SkillsSection({
             notFoundContent={<Link href="/skills">没有可选的已发布技能 —— 去技能页上传</Link>}
           />
         ) : (
-          <Input.Search
-            style={{ marginTop: 8 }}
-            value={manual}
-            onChange={(e) => setManual(e.target.value)}
-            placeholder="名称@版本，如 sdk-migration@3"
-            enterButton="添加"
-            onSearch={(v) => {
-              const [slug, ver] = v.trim().split("@");
-              const version = Number(ver);
-              if (!slug || !Number.isInteger(version) || version < 1) return;
-              if (skills.some((k) => k.slug === slug)) return;
-              onChange([...skills, { slug, version }]);
-              setManual("");
-            }}
-          />
+          <Space.Compact block style={{ marginTop: 8 }}>
+            <Input
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              onPressEnter={addManual}
+              placeholder="名称@版本，如 sdk-migration@3"
+            />
+            <Button onClick={addManual}>添加</Button>
+          </Space.Compact>
         ))}
 
       {configured && skills.length > 0 && (

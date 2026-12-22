@@ -22,13 +22,20 @@ import os
 import sys
 from pathlib import Path
 
+import atlas_appconfig
+from atlas_lifecycle import ServiceSchema
+from atlas_lifecycle import serve as run_server
+
 from .db.session import get_engine, get_sessionmaker
 from .errors import UCError
 from .settings import get_settings
 
 logger = logging.getLogger("atlas_usercenter")
 
-MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+SCHEMA = ServiceSchema(
+    Path(__file__).resolve().parent / "migrations",
+    embedded=(atlas_appconfig.SCHEMA,),
+)
 
 
 def _port() -> int:
@@ -38,16 +45,15 @@ def _port() -> int:
 
 
 def serve() -> None:
-    import uvicorn
-
     settings = get_settings()
+    SCHEMA.require_current(settings.database_url)
     workers = max(1, settings.workers)
     if workers > 1 and not settings.jwt_signing_key:
         logger.warning(
             "没配签名私钥（ATLAS_UC_JWT_SIGNING_KEY）：各进程的私钥互相不认，只起 1 个进程"
         )
         workers = 1
-    uvicorn.run(
+    run_server(
         "atlas_usercenter.api.app:create_app_from_settings",
         factory=True,
         host=os.environ.get("ATLAS_UC_HOST", "0.0.0.0"),
@@ -57,30 +63,18 @@ def serve() -> None:
 
 
 def migrate(revision: str = "head") -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    command.upgrade(cfg, revision)
-
-    from atlas_appconfig import upgrade as upgrade_appconfig
-
+    """本服务的表、嵌在同一个库里的应用配置的表，再把内置的应用同步进库。"""
     from .builtin import sync_builtin
 
-    async def _sync() -> None:
+    async def sync() -> None:
         try:
-            # 嵌入的应用配置（系统参数）的表，有自己的版本表
-            async with get_engine().begin() as conn:
-                await conn.run_sync(upgrade_appconfig)
             async with get_sessionmaker()() as session:
                 await sync_builtin(session)
                 await session.commit()
         finally:
             await get_engine().dispose()
 
-    asyncio.run(_sync())
+    SCHEMA.migrate(get_settings().database_url, revision, after=sync)
 
 
 def bootstrap(args: argparse.Namespace) -> int:

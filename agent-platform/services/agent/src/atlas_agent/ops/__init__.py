@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING
 from atlas_opsapi import PREFIX, OpsGuard, OpsRoutes
 from fastapi import APIRouter, FastAPI
 
-from ..instance import instance_id
 from . import capacity, runtime_env
 from . import setup as tenant_setup
 from .lifecycle import AtlasTenantLifecycle
@@ -58,7 +57,6 @@ def mount_ops(app: FastAPI, settings: Settings) -> None:
         AtlasTenantLifecycle(app.state.capacity, settings, setup_items=setup_items),
         config=app.state.runtime_config.config,
         jobs=app.state.jobs,
-        instance=instance_id(),  # 和 run 租约的 owner 一致
     )
     app.include_router(ops.router)
     own = APIRouter(prefix=PREFIX)

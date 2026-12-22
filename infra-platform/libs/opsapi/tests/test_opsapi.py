@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,7 +17,7 @@ import sqlalchemy as sa
 from atlas_appconfig import AppConfig, ConfigKey
 from atlas_appconfig import upgrade as appconfig_upgrade
 from atlas_appconfig.db import config_table, revision_table
-from atlas_jobs import JobScheduler
+from atlas_jobs import InstanceMetrics, Job, JobScheduler
 from atlas_opsapi import (
     OperatorStamp,
     OpsGuard,
@@ -31,6 +32,7 @@ from atlas_opsapi import (
     upgrade,
     verify,
 )
+from atlas_opsapi.db import job_report_table
 from atlas_tenancy import PurgeReport, SystemReason, TenantOwned, TenantScope
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -425,7 +427,7 @@ def _client_raising(app: FastAPI) -> httpx.AsyncClient:
 async def test_upgrade_drops_the_old_state_tables(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    """存量库：0002 删掉 0001 建的两张表；本库现在只有 0003 建的初始化记录。"""
+    """存量库：0002 删掉 0001 建的两张表。"""
     async with sessions() as s:
         names = set(
             (
@@ -438,3 +440,51 @@ async def test_upgrade_drops_the_old_state_tables(
             ).scalars()
         )
     assert names == set()
+
+
+class Tick(Job):
+    type = "test.tick"
+
+    async def execute(self, ctx: object, params: object) -> None: ...
+
+
+@pytestmark_db
+async def test_jobs_of_every_instance_are_listed(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """★ 任一实例回应的系统任务都含全部实例；一分钟没上报的（崩掉的）不列，并在下次上报时清掉。"""
+    lifecycle = Lifecycle(sessions)
+    board, me = lifecycle.job_board(), f"me-{SUFFIX}"
+    other, dead = f"other-{SUFFIX}", f"dead-{SUFFIX}"
+    await board.report(other, [InstanceMetrics("test.tick", 5, runs=1)])
+    await board.report(other, [InstanceMetrics("test.tick", 5, runs=7, last_error="坏了")])
+    await board.report(dead, [])
+    async with sessions() as s:
+        await s.execute(
+            job_report_table.update()
+            .where(job_report_table.c.instance == dead)
+            .values(reported_at=sa.func.now() - timedelta(seconds=61))
+        )
+        await s.commit()
+
+    jobs = JobScheduler(instance=me)
+    jobs.register(Tick(), scope="instance", every=60)
+    app = FastAPI()
+    OpsRoutes.mount(app, OpsGuard(KEY), lifecycle, jobs=jobs)
+    jobs.start()
+    try:
+        async with _client(app) as c:
+            body = (await Signed(c).call("GET", "/ops/v1/jobs")).json()
+        listed = {i["instance"]: i["jobs"] for i in body["instances"]}
+        assert body["instance"] == me and listed[me][0]["type"] == "test.tick"
+        assert (listed[other][0]["runs"], listed[other][0]["last_error"]) == (7, "坏了")
+        assert dead not in listed
+
+        await board.report(me, jobs.metrics())
+        async with sessions() as s:
+            left = set((await s.scalars(sa.select(job_report_table.c.instance))).all())
+        assert {me, other} <= left and dead not in left
+    finally:
+        await jobs.stop()
+        await board.withdraw(other)
+    assert me not in {r.instance for r in await board.reports()}, "正常停机的自己撤掉"

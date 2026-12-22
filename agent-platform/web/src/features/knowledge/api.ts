@@ -2,6 +2,7 @@
  * 知识库服务（atlas-knowledge）的类型与请求。字段与后端 api/serializers.py 一致。
  * 手写而非生成：知识库服务独立部署，不进运行时的 OpenAPI 生成链路。
  */
+import { PAGE_SIZE } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiUrl, authHeaders, http, KNOWLEDGE_API_BASE, knowledgeHttp } from "@/lib/http";
@@ -268,7 +269,11 @@ export function useKnowledgeSets() {
 }
 
 export function useKnowledgeSet(id: string) {
-  return useQuery({ queryKey: k.set(id), queryFn: () => knowledgeHttp.get<KnowledgeSet>(`/v1/knowledge-sets/${id}`) });
+  return useQuery({
+    queryKey: k.set(id),
+    queryFn: () => knowledgeHttp.get<KnowledgeSet>(`/v1/knowledge-sets/${id}`),
+    enabled: !!id, // 没归到知识集里的库没有这个编号
+  });
 }
 
 /** 知识集里我能读的库：一页页取全（原先固定取 100 个，多出来的看不到；多人验证 2026-12-14 #16） */
@@ -312,7 +317,7 @@ export function useDocuments(id: string, params: { page: number; keyword?: strin
   return useQuery({
     queryKey: [...k.documents(id), params],
     queryFn: () =>
-      knowledgeHttp.get<Page<KbDocument>>(`/v1/datasets/${id}/documents`, { ...params, limit: 20 }),
+      knowledgeHttp.get<Page<KbDocument>>(`/v1/datasets/${id}/documents`, { ...params, limit: PAGE_SIZE }),
     // 有文档在入库就轮询（同 Dify 的入库进度）
     refetchInterval: (q) =>
       q.state.data?.data.some((d) => ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status))
@@ -349,7 +354,7 @@ export function useSegments(ds: string, doc: string, params: { page: number; key
     queryFn: () =>
       knowledgeHttp.get<Page<Segment> & { doc_form: DocForm }>(
         `/v1/datasets/${ds}/documents/${doc}/segments`,
-        { ...params, limit: 20 },
+        { ...params, limit: PAGE_SIZE },
       ),
   });
 }
@@ -491,9 +496,9 @@ export const kbApi = {
       version_hints?: VersionHint[];
       duplicate_hints?: DuplicateHint[];
     }>(`/v1/datasets/${id}/documents`, form),
-  /** 事后把一份文档设为另几份的新版本：旧版本不再参与检索（按时间点检索还能查到） */
-  supersede: (ds: string, doc: string, documentIds: string[]) =>
-    knowledgeHttp.post(`/v1/datasets/${ds}/documents/${doc}/supersede`, { document_ids: documentIds }),
+  /** 事后把几份文档设为旧文档的新版本：旧版本不再参与检索（按时间点检索还能查到） */
+  supersede: (ds: string, items: { document_id: string; older: string[] }[]) =>
+    knowledgeHttp.post(`/v1/datasets/${ds}/documents-supersede`, { items }),
   /** 用新的分段规则重新处理：入库一个新版本，完成后取代旧的（期间旧分段照常能查） */
   resegment: (ds: string, doc: string, process_rule: unknown) =>
     knowledgeHttp.post<{ batch: string; documents: KbDocument[] }>(

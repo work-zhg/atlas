@@ -1,4 +1,4 @@
-.PHONY: up down sync lint types arch test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: up down sync lint types arch conventions test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
         ops-migrate ops-serve ops-bootstrap ops-web-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
@@ -12,10 +12,12 @@ sync:    ; uv sync --all-packages
 lint:    ; uv run ruff check . && uv run ruff format --check .
 types:   ; uv run mypy agent-platform/libs/engine/src agent-platform/services/agent/src
 arch:    ; uv run lint-imports
+# 项目约定：循环里不逐个调接口 / 操作库，前端列表用共享组件（规则见脚本开头）
+conventions: ; uv run python scripts/check_conventions.py
 # 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）；Agent 的测试要 DATABASE_URL=…/atlas_test
 test:    ; scripts/test-all.sh
 # 应用配置库（atlas_appconfig）的表跟在 Atlas 自己的迁移后面，版本表单独一张
-migrate: ; cd agent-platform/services/agent && uv run alembic upgrade head && uv run python -m atlas_agent migrate-appconfig
+migrate: ; uv run python -m atlas_agent migrate
 serve:   ; uv run uvicorn atlas_agent.main:app --reload --port 8000
 # 技能应用（技能包的上传、审查、发布）。库是同一 PG 上的 atlas_skill（make up 会建）。
 #   用户中心里是独立应用「技能」：操作码、角色由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）
@@ -52,7 +54,7 @@ ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
 uc-migrate:   ; uv run python -m atlas_usercenter migrate
 uc-serve:     ; uv run uvicorn atlas_usercenter.api.app:create_app --factory --reload --port 8030
 uc-bootstrap: ; uv run python -m atlas_usercenter bootstrap --company "$(COMPANY)" --account "$(ACCOUNT)" --name "$(NAME)" --email "$(EMAIL)"
-uc-web-install: ; cd usercenter/web && pnpm install
+uc-web-install: ; pnpm install
 uc-web-dev:     ; cd usercenter/web && pnpm dev
 uc-dev:
 	@echo "用户中心后端 → http://127.0.0.1:8030   前端 → http://127.0.0.1:3100"
@@ -67,7 +69,7 @@ tf-web-dev:     ; cd teamflow/web && pnpm dev
 tf-dev:
 	@echo "TeamFlow 后端 → http://127.0.0.1:8040   前端 → http://127.0.0.1:3200"
 	@$(MAKE) -j2 tf-serve tf-web-dev
-check: lint arch test
+check: lint arch conventions test
 # 部署并滚动重启后的冒烟（Agent 评测 L0，只看硬门槛；会真实调用模型）
 smoke: ; deploy/local/smoke.sh
 # L1 回归：跑一轮 agent-baseline 并与基线（var/bench/baselines/agent-l1）配对比较

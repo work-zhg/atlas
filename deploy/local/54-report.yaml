@@ -64,7 +64,7 @@ spec:
             - name: ATLAS_REPORT_OPS_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: report}}
           readinessProbe:
-            httpGet: {path: /health, port: 8130}
+            httpGet: {path: /readyz, port: 8130}
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 160Mi}

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -26,7 +27,7 @@ from .catalog import AGENT_DATA
 from .principal import LEVEL_RANK, Principal
 from .uc import UCClient
 
-__all__ = ["STATUS_MIN", "AgentAccess", "Visibility", "edit_level"]
+__all__ = ["STATUS_MIN", "AgentAccess", "Visibility", "can_see", "edit_level"]
 
 #: 看得到这个 Agent 至少要的级别（按状态）
 STATUS_MIN = {"enabled": "READ", "draft": "WRITE", "archived": "OWNER"}
@@ -34,6 +35,11 @@ STATUS_MIN = {"enabled": "READ", "draft": "WRITE", "archived": "OWNER"}
 
 def _max(*levels: str) -> str:
     return max(levels, key=lambda lv: LEVEL_RANK.get(lv, 0))
+
+
+def can_see(agent: Agent, level: str) -> bool:
+    """这个级别看不看得到这个状态的智能体。"""
+    return LEVEL_RANK[level] >= LEVEL_RANK[STATUS_MIN.get(agent.status, "OWNER")]
 
 
 def edit_level(agent: Agent) -> str:
@@ -68,14 +74,20 @@ class AgentAccess:
     def __init__(self, uc: UCClient | None) -> None:
         self.uc = uc
 
-    async def level(self, principal: Principal, agent: Agent) -> str:
+    async def levels(self, principal: Principal, agents: Sequence[Agent]) -> dict[UUID, str]:
+        """→ {智能体 id: 有效级别}，一次问完。"""
         if self.uc is None:  # 不经接口的内部调用：没有数据权限可查，不限制
-            return "OWNER"
+            return {a.agent_uuid: "OWNER" for a in agents}
         type_level = principal.data_levels.get(AGENT_DATA, "NONE")
         if LEVEL_RANK[type_level] >= LEVEL_RANK["OWNER"]:
-            return type_level
-        own = await self.uc.data_check(AGENT_DATA, str(agent.agent_uuid), principal.auth_uid)
-        return _max(own, type_level)
+            return {a.agent_uuid: type_level for a in agents}
+        own = await self.uc.data_checks(
+            AGENT_DATA, [str(a.agent_uuid) for a in agents], principal.auth_uid
+        )
+        return {a.agent_uuid: _max(own[str(a.agent_uuid)], type_level) for a in agents}
+
+    async def level(self, principal: Principal, agent: Agent) -> str:
+        return (await self.levels(principal, [agent]))[agent.agent_uuid]
 
     async def visibility(self, principal: Principal) -> Visibility:
         type_level = principal.data_levels.get(AGENT_DATA, "NONE")
@@ -87,7 +99,7 @@ class AgentAccess:
     async def require(self, principal: Principal, agent: Agent, need: str | None = None) -> str:
         """看不到 → 404（不泄露存在）；看得到但级别不够 → 403。返回有效级别。"""
         level = await self.level(principal, agent)
-        if LEVEL_RANK[level] < LEVEL_RANK[STATUS_MIN.get(agent.status, "OWNER")]:
+        if not can_see(agent, level):
             raise NotFound(f"智能体 {agent.agent_uuid} 不存在", agent_id=str(agent.agent_uuid))
         if need is not None and LEVEL_RANK[level] < LEVEL_RANK[need]:
             raise Forbidden(_DENIED[need])
@@ -99,7 +111,7 @@ class AgentAccess:
         会话是自己的，不必隐藏 Agent → 403 而不是 404。
         """
         level = await self.level(principal, agent)
-        if LEVEL_RANK[level] < LEVEL_RANK[STATUS_MIN.get(agent.status, "OWNER")]:
+        if not can_see(agent, level):
             raise Forbidden("没有使用这个智能体的权限（可能已被收回），请联系它的所有者")
 
 

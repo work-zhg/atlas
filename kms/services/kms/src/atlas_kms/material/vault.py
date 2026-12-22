@@ -12,11 +12,22 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, Integer, LargeBinary, String, UniqueConstraint, delete, func, select
+from sqlalchemy import (
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    delete,
+    func,
+    select,
+    tuple_,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -100,6 +111,29 @@ class MaterialVault:
             )
         )
         self.cache.put(key_uuid, version, material)
+
+    async def prefetch(self, versions: Iterable[tuple[UUID, int]]) -> None:
+        """这几个版本的材料里内存中还没有的，一次取来解开放进缓存。
+
+        取不到、解不开的跳过：真用到它时由 material 报明确的错。
+        """
+        missing = {v for v in versions if self.cache.get(*v) is None}
+        if not missing:
+            return
+        rows = await self.session.scalars(
+            select(KeyMaterial).where(
+                tuple_(KeyMaterial.key_uuid, KeyMaterial.version).in_(missing)
+            )
+        )
+        for row in rows:
+            root = self.keyring.get(row.root_id)
+            if root is None:
+                continue
+            try:
+                material = root.unwrap(row.wrapped, _aad(row.key_uuid, row.version))
+            except RootKeyringError:
+                continue
+            self.cache.put(row.key_uuid, row.version, material)
 
     async def material(self, key_uuid: UUID, version: int) -> bytes:
         hit = self.cache.get(key_uuid, version)

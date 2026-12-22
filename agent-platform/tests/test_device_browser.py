@@ -402,7 +402,7 @@ class OnlineApprovals:
         self.registered.append(kw)
         return "pending"
 
-    async def wait(self, approval_id: str, timeout: float) -> str:
+    async def wait(self, approval_id: str) -> str:
         return str(await self.decision)
 
     async def expire(self, approval_id: str) -> None:

@@ -21,7 +21,7 @@ import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type 
 
 import { Decide, Delivered, History, Submit, Workspace, type PanelProps } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText } from "@/lib/api";
 import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
 import { useNode } from "@/lib/queries";
@@ -48,7 +48,7 @@ export default function StepPage() {
   if (!proc.data) return <Loading />;
   const p = proc.data;
   const node = p.nodes.find((n) => n.id === nid);
-  if (!node) return <LoadError error={new Error("没有这一步")} />;
+  if (!node) return <LoadError error={new ApiError(404, "not_found", "没有这一步")} />;
   const s = p.structure;
   const no = stepNos(s);
   const agent = agentOf(node);

@@ -5,11 +5,12 @@
  * 只有第 3 步（重新包材料）在页面上点（「全部密钥」Owner），其余是运维在 Secret 和部署上做。
  * 旧根密钥包着 0 份时提示「可以从 Secret 里去掉」；库里有材料、文件里却没有那把根密钥时标红。
  */
+import { DataTable, PageHead } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Modal, Table, Tag } from "antd";
+import { Alert, App, Button, Card, Modal, Tag } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, Mono, PageHead, TipButton } from "@/components/common";
+import { ErrorBox, Mono, TipButton } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import type { RootStatus } from "@/lib/types";
@@ -77,10 +78,9 @@ export default function RootPage() {
               </dl>
             </Card>
             <Card size="small" title="文件里的根密钥" extra={<span className="kms-xs kms-muted">第一把是当前的，包新材料用</span>}>
-              <Table<Row>
-                size="small"
+              <DataTable<Row>
+                inset
                 rowKey="id"
-                pagination={false}
                 dataSource={s.roots}
                 columns={[
                   { title: "编号", dataIndex: "id", render: (id: string) => <b className="kms-mono">{id}</b> },

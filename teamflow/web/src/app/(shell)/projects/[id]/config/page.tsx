@@ -6,19 +6,20 @@
  * ★ 角色按模板分开配（项目 × 模板 × 角色）；成员只能选本团队读写以上的人，数字员工只能选本团队接入的。
  * ★ 分配后后端以接入人的身份给这些人授数字员工的使用权（Agent 平台只认数据权限），失败只给警告。
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Modal, Popconfirm, Select } from "antd";
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { App, Button, Input, Modal, Select } from "antd";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Crumb, Empty, Icon, LoadError, Loading, Page, PageHead } from "@/components/ui";
+import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { atLeast, LEVEL } from "@/lib/format";
 import { useProject, useTeamAgents, useTeamMembers, useTemplates } from "@/lib/queries";
 import { roleDuties } from "@/lib/structure";
 import { useCan, useFollowTeam } from "@/lib/team";
-import type { Binding, ProjectDetail, Structure, TeamAgent, TeamMember } from "@/lib/types";
+import type { Binding, ProjectDetail, TeamAgent, TeamMember } from "@/lib/types";
 
 export default function ProjectConfig() {
   const { id } = useParams<{ id: string }>();
@@ -36,14 +37,7 @@ export default function ProjectConfig() {
 
   return (
     <Page>
-      <Crumb items={[[p.name, `/projects/${p.id}`], ["配置", undefined]]} />
-      <PageHead title={`${p.name} · 配置`} />
-      {!adm && (
-        <div className="banner info" style={{ marginBottom: 12 }}>
-          <Icon name="lock" size={15} />
-          <div>项目配置只有团队管理员能改</div>
-        </div>
-      )}
+      <PageHead back={`/projects/${p.id}`} title={`${p.name} · 配置`} sub={adm ? undefined : "项目配置只有团队管理员能改"} />
       <BasicInfo project={p} editable={adm} />
       <div className="row" style={{ margin: "18px 0 10px" }}>
         <h2>流程模板</h2>
@@ -121,6 +115,14 @@ function BasicInfo({ project, editable }: { project: ProjectDetail; editable: bo
   );
 }
 
+/** 角色没配齐的原因 */
+const MISSING: Record<string, string> = { no_member: "缺成员", no_agent: "缺数字员工" };
+const DUTIES = [
+  ["exec", "做"],
+  ["admit", "准入"],
+  ["exit", "准出"],
+] as const;
+
 function BindCard({
   project,
   binding: b,
@@ -134,15 +136,10 @@ function BindCard({
   members: TeamMember[];
   agents: TeamAgent[];
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
+  const router = useRouter();
   const t = b.template;
-  const version = useQuery({
-    queryKey: ["template", t.id, "version", b.version_no],
-    queryFn: () => api.get<{ structure: Structure }>(`/templates/${t.id}/versions/${b.version_no}`),
-    enabled: b.version_no > 0,
-    staleTime: Infinity,
-  });
   const writers = members.filter((m) => atLeast(m.level, "WRITE"));
   const nameOf = (uid: string) => members.find((m) => m.id === uid)?.name ?? `${uid.slice(0, 6)}…`;
 
@@ -155,14 +152,21 @@ function BindCard({
       message.error(errorText(e));
     }
   };
-  const unbind = async () => {
-    try {
-      await api.del(`/projects/${project.id}/templates/${t.id}`);
-      await qc.invalidateQueries({ queryKey: ["project", project.id] });
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  };
+  const unbind = () =>
+    modal.confirm({
+      title: `解绑「${t.name}」？`,
+      content: "之后不能再用它在这个项目里发起流程，已经发起的不受影响。",
+      okText: "解绑",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.del(`/projects/${project.id}/templates/${t.id}`);
+          await qc.invalidateQueries({ queryKey: ["project", project.id] });
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
 
   const missingOf = (role: string) => b.missing.filter((m) => m.role === role).map((m) => m.what);
   return (
@@ -184,99 +188,104 @@ function BindCard({
           </span>
         )}
         {editable && (
-          <>
-            <Link className="sm" href={`/team/templates/${t.id}`}>
-              看模板
-            </Link>
-            <Popconfirm title="解绑这个模板？" description="之后不能再用它在这个项目里发起" onConfirm={() => void unbind()}>
-              <Button size="small" type="text" icon={<Icon name="trash" size={14} />} title="解绑" />
-            </Popconfirm>
-          </>
+          <RowActions
+            items={[
+              { key: "open", label: "看模板", primary: true, onClick: () => router.push(`/team/templates/${t.id}`) },
+              { key: "unbind", label: "解绑", danger: true, onClick: unbind },
+            ]}
+          />
         )}
       </div>
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-        <thead>
-          <tr className="xs muted" style={{ textAlign: "left" }}>
-            <th style={{ padding: "8px 16px", width: 100 }}>角色</th>
-            <th style={{ padding: 8 }}>负责哪几步</th>
-            <th style={{ padding: 8, width: 320 }}>成员</th>
-            <th style={{ padding: "8px 16px 8px 8px", width: 230 }}>数字员工</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Object.entries(b.roles_of_template).map(([rk, rn]) => {
-            const duty = version.data ? roleDuties(version.data.structure, rk) : { exec: [], admit: [], exit: [] };
-            const execs = b.exec_roles.includes(rk);
-            const a = b.assignments[rk] ?? { members: [], agent: null };
-            const miss = missingOf(rk);
-            return (
-              <tr key={rk} style={{ borderTop: "1px solid var(--tf-line-soft)", verticalAlign: "top", background: miss.length ? "#fffaf2" : undefined }}>
-                <td style={{ padding: "10px 16px" }}>
-                  <b>{rn}</b>
-                  {!!miss.length && (
-                    <div className="xs warn-text">{miss.map((w) => (w === "no_member" ? "缺成员" : w === "no_agent" ? "缺数字员工" : "")).filter(Boolean).join("、")}</div>
-                  )}
-                </td>
-                <td className="sm" style={{ padding: "10px 8px" }}>
-                  {!!duty.exec.length && (
-                    <div>
-                      <span className="rtag exec">做</span> {duty.exec.join("、")}
+      <DataTable
+        inset
+        rowKey="key"
+        dataSource={Object.entries(b.roles_of_template).map(([key, name]) => ({
+          key,
+          name,
+          duty: b.structure ? roleDuties(b.structure, key) : { exec: [], admit: [], exit: [] },
+          executes: b.exec_roles.includes(key),
+          assigned: b.assignments[key] ?? { members: [], agent: null },
+          missing: missingOf(key),
+        }))}
+        rowClassName={(x) => (x.missing.length ? "row-todo" : "")}
+        columns={[
+          {
+            title: "角色",
+            width: 120,
+            render: (_, x) => (
+              <>
+                <b>{x.name}</b>
+                {!!x.missing.length && (
+                  <div className="xs warn-text">
+                    {x.missing
+                      .map((w) => MISSING[w])
+                      .filter(Boolean)
+                      .join("、")}
+                  </div>
+                )}
+              </>
+            ),
+          },
+          {
+            title: "负责哪几步",
+            render: (_, x) => (
+              <span className="sm">
+                {DUTIES.map(([kind, label]) =>
+                  x.duty[kind].length ? (
+                    <div key={kind} style={{ marginTop: 3 }}>
+                      <span className={`rtag ${kind}`}>{label}</span> {x.duty[kind].join("、")}
                     </div>
-                  )}
-                  {!!duty.admit.length && (
-                    <div style={{ marginTop: 3 }}>
-                      <span className="rtag admit">准入</span> {duty.admit.join("、")}
-                    </div>
-                  )}
-                  {!!duty.exit.length && (
-                    <div style={{ marginTop: 3 }}>
-                      <span className="rtag exit">准出</span> {duty.exit.join("、")}
-                    </div>
-                  )}
-                </td>
-                <td style={{ padding: "8px" }}>
-                  {editable ? (
-                    <Select
-                      mode="multiple"
-                      style={{ width: "100%" }}
-                      placeholder="从读写以上的成员里选"
-                      value={a.members}
-                      status={miss.includes("no_member") ? "warning" : undefined}
-                      options={writers.map((m) => ({ value: m.id, label: m.name }))}
-                      onChange={(v: string[]) => void assign(rk, { members: v, agent: a.agent })}
-                      optionFilterProp="label"
-                      notFoundContent={<span className="xs faint">没有可选的人：只能选本团队「{LEVEL.WRITE.label}」以上的成员</span>}
-                    />
-                  ) : a.members.length ? (
-                    <span className="sm">{a.members.map(nameOf).join("、")}</span>
-                  ) : (
-                    <span className="sm warn-text">未分配</span>
-                  )}
-                </td>
-                <td style={{ padding: "8px 16px 8px 8px" }}>
-                  {!execs ? (
-                    <span className="faint sm">只评审，不用配</span>
-                  ) : editable ? (
-                    <Select
-                      style={{ width: "100%" }}
-                      placeholder="未分配"
-                      allowClear
-                      value={a.agent ?? undefined}
-                      status={miss.includes("no_agent") ? "warning" : undefined}
-                      options={agents.filter((x) => x.available).map((x) => ({ value: x.id, label: x.name }))}
-                      onChange={(v?: string) => void assign(rk, { members: a.members, agent: v ?? null })}
-                    />
-                  ) : a.agent ? (
-                    <span className="sm">{agents.find((x) => x.id === a.agent)?.name ?? "—"}</span>
-                  ) : (
-                    <span className="sm warn-text">未分配</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  ) : null,
+                )}
+              </span>
+            ),
+          },
+          {
+            title: "成员",
+            width: 320,
+            render: (_, x) =>
+              editable ? (
+                <Select
+                  mode="multiple"
+                  style={{ width: "100%" }}
+                  placeholder="从读写以上的成员里选"
+                  value={x.assigned.members}
+                  status={x.missing.includes("no_member") ? "warning" : undefined}
+                  options={writers.map((m) => ({ value: m.id, label: m.name }))}
+                  onChange={(v: string[]) => void assign(x.key, { members: v, agent: x.assigned.agent })}
+                  optionFilterProp="label"
+                  notFoundContent={<span className="xs faint">没有可选的人：只能选本团队「{LEVEL.WRITE.label}」以上的成员</span>}
+                />
+              ) : x.assigned.members.length ? (
+                <span className="sm">{x.assigned.members.map(nameOf).join("、")}</span>
+              ) : (
+                <span className="sm warn-text">未分配</span>
+              ),
+          },
+          {
+            title: "数字员工",
+            width: 230,
+            render: (_, x) =>
+              !x.executes ? (
+                <span className="faint sm">只评审，不用配</span>
+              ) : editable ? (
+                <Select
+                  style={{ width: "100%" }}
+                  placeholder="未分配"
+                  allowClear
+                  value={x.assigned.agent ?? undefined}
+                  status={x.missing.includes("no_agent") ? "warning" : undefined}
+                  options={agents.filter((a) => a.available).map((a) => ({ value: a.id, label: a.name }))}
+                  onChange={(v?: string) => void assign(x.key, { members: x.assigned.members, agent: v ?? null })}
+                />
+              ) : x.assigned.agent ? (
+                <span className="sm">{agents.find((a) => a.id === x.assigned.agent)?.name ?? "—"}</span>
+              ) : (
+                <span className="sm warn-text">未分配</span>
+              ),
+          },
+        ]}
+      />
     </div>
   );
 }

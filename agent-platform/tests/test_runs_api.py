@@ -252,3 +252,28 @@ async def test_release_thread_lock_requires_owner() -> None:
     finally:
         await redis.delete(thread_lock_key(tid))
         await redis.aclose()
+
+
+async def test_renew_thread_locks_in_one_round_trip() -> None:
+    """自己的续上、过期的重新占上、别人占着的不动；几个会话一次往返。"""
+    from uuid import uuid4
+
+    from atlas_agent.redisx import make_redis
+    from atlas_agent.stream.relay import EventRelay, thread_lock_key
+
+    redis = make_redis(get_settings())
+    relay = EventRelay(redis)
+    mine, expired, foreign = uuid4(), uuid4(), uuid4()
+    run, other = uuid4(), uuid4()
+    keys = [thread_lock_key(t) for t in (mine, expired, foreign)]
+    try:
+        assert await relay.acquire_thread_lock(mine, owner=run, ttl_s=5)
+        assert await relay.acquire_thread_lock(foreign, owner=other, ttl_s=5)
+        await relay.renew_thread_locks({mine: run, expired: run, foreign: run}, ttl_s=60)
+        assert [await redis.get(k) for k in keys] == [str(run), str(run), str(other)]
+        ttl = [await redis.pttl(k) for k in keys]
+        assert ttl[0] > 50_000 and ttl[1] > 50_000 and ttl[2] <= 5_000
+        await relay.renew_thread_locks({}, ttl_s=60)
+    finally:
+        await redis.delete(*keys)
+        await redis.aclose()

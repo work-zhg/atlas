@@ -4,10 +4,10 @@
  * 知识库详情：文档 / 召回测试 / 设置（doc/atlas-rag-design.html §13）。知识库属于一个知识集。
  * 上传抽屉：选文件 → 分段规则（预览）→ 提交后后台入库，列表轮询进度；也用它对单个文档重新分段。
  */
+import { DataTable, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import {
   Alert,
   App,
-  Breadcrumb,
   Button,
   Drawer,
   Empty,
@@ -15,14 +15,12 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Radio,
   Segmented,
   Select,
   Slider,
   Space,
   Switch,
-  Table,
   Tabs,
   Tag,
   Typography,
@@ -33,6 +31,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { useMe } from "@/lib/session";
 
@@ -83,43 +82,39 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
   if (!ds) return null;
   const setName = set.data?.name ?? "知识集";
   return (
-    <div style={{ flex: 1, overflow: "auto", padding: "18px 32px 48px" }}>
-      <Breadcrumb
-        items={[
-          { title: <Link href="/knowledge">知识集</Link> },
-          { title: <Link href={`/knowledge/sets/${ds.set_id}`}>{setName}</Link> },
-          { title: ds.name },
-        ]}
-      />
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", marginTop: 12 }}>
-        <span style={ICON_BOX}>{ds.icon}</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {ds.name}
-            <span style={{ marginLeft: 8, verticalAlign: 3 }}>
-              <VisibilityTag v={ds.visibility} />
-            </span>
-          </Typography.Title>
-          <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>
-            {ds.description || "（没有描述）"}
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 4 }}>
-            属于知识集「{setName}」 · 引用方式：{DOC_FORM_LABEL[ds.doc_form]} · {ds.document_count} 份文档 ·{" "}
-            {ds.word_count.toLocaleString()} 字 ·{" "}
-            {ds.owner_id === me?.id ? "我创建的" : ds.my_level ? `我${LEVEL_LABEL[ds.my_level]}` : ""}
-          </div>
-        </div>
-        <Button icon={<Icon name="share" size={14} />} onClick={() => setSharing(true)}>
-          共享
-        </Button>
-        {ds.can_write && (
-          <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploading(true)}>
-            上传文档
-          </Button>
-        )}
-      </div>
+    <PageFrame
+      head={
+        <PageHead
+          back={`/knowledge/sets/${ds.set_id}`}
+          icon={<span style={ICON_BOX}>{ds.icon}</span>}
+          title={ds.name}
+          tags={<VisibilityTag v={ds.visibility} />}
+          sub={
+            <>
+              <div>{ds.description || "（没有描述）"}</div>
+              <div>
+                属于知识集「<Link href={`/knowledge/sets/${ds.set_id}`}>{setName}</Link>」 · 引用方式：{DOC_FORM_LABEL[ds.doc_form]} ·{" "}
+                {ds.document_count} 份文档 · {ds.word_count.toLocaleString()} 字
+                {ds.owner_id === me?.id ? " · 我创建的" : ds.my_level ? ` · 我${LEVEL_LABEL[ds.my_level]}` : ""}
+              </div>
+            </>
+          }
+          extra={
+            <>
+              <Button icon={<Icon name="share" size={14} />} onClick={() => setSharing(true)}>
+                共享
+              </Button>
+              {ds.can_write && (
+                <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploading(true)}>
+                  上传文档
+                </Button>
+              )}
+            </>
+          }
+        />
+      }
+    >
       <Tabs
-        style={{ marginTop: 12 }}
         activeKey={tab}
         onChange={setTab}
         items={[
@@ -132,17 +127,18 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
         <SharingTab ds={ds} />
       </Modal>
       <UploadDrawer ds={ds} open={uploading} onClose={() => setUploading(false)} />
-    </div>
+    </PageFrame>
   );
 }
 
 // ═══════════════════════════════════════════════ 文档
 
 function DocumentsTab({ ds }: { ds: Dataset }) {
-  const { message } = App.useApp();
-  const [page, setPage] = useState(1);
-  const [keyword, setKeyword] = useState<string>();
+  const { message, modal } = App.useApp();
+  const [typed, setTyped] = useState("");
+  const keyword = useDebounced(typed.trim(), 300) || undefined;
   const [status, setStatus] = useState<string>();
+  const { page, pagination } = usePaging(`${keyword}|${status}`);
   // 重新分段的那份文档
   const [redo, setRedo] = useState<KbDocument>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -158,17 +154,73 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
     }
   }
 
+  const batch = (action: "enable" | "disable" | "delete", ok: string) =>
+    run(() => kbApi.docsStatus(ds.id, action, selected), ok).then(() => setSelected([]));
+
+  const confirmDelete = (title: string, remove: () => Promise<void>) =>
+    modal.confirm({
+      title,
+      content: "分段一起删除，智能体不再能查到；不可恢复。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: remove,
+    });
+
+  const actions = (d: KbDocument) => {
+    const step = (action: "pause" | "resume" | "retry", label: string) => ({
+      key: action,
+      label,
+      primary: true,
+      onClick: () => void run(() => kbApi.docAction(ds.id, d.id, action)),
+    });
+    return [
+      d.indexing_status === "error" && step("retry", "重试"),
+      ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status) && step("pause", "暂停"),
+      d.indexing_status === "paused" && step("resume", "继续"),
+      d.is_current &&
+        ["completed", "error"].includes(d.indexing_status) && {
+          key: "resegment",
+          label: "重新分段",
+          primary: true,
+          onClick: () => setRedo(d),
+        },
+      {
+        key: "delete",
+        label: "删除",
+        danger: true,
+        onClick: () => confirmDelete(`删除「${d.name}」？`, () => run(() => kbApi.deleteDoc(ds.id, d.id), "已删除")),
+      },
+    ];
+  };
+
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, gap: 8 }}>
-        <Space>
-          <Input.Search placeholder="搜索文档" allowClear onSearch={(v) => (setKeyword(v || undefined), setPage(1))} />
+      <div style={{ marginBottom: 12 }}>
+        <ListToolbar
+          extra={
+            selected.length > 0 &&
+            ds.can_write && (
+              <>
+                <span style={{ color: "var(--fg-3)", fontSize: 13 }}>选中 {selected.length} 份</span>
+                <Button onClick={() => void batch("enable", "已启用")}>启用</Button>
+                <Button onClick={() => void batch("disable", "已停用")}>停用</Button>
+                <Button
+                  danger
+                  onClick={() => confirmDelete(`删除选中的 ${selected.length} 份文档？`, () => batch("delete", "已删除"))}
+                >
+                  删除
+                </Button>
+              </>
+            )
+          }
+        >
+          <SearchInput placeholder="搜索文档" value={typed} onChange={setTyped} />
           <Select
             allowClear
-            placeholder="状态"
+            placeholder="全部状态"
             style={{ width: 140 }}
             value={status}
-            onChange={(v) => (setStatus(v), setPage(1))}
+            onChange={setStatus}
             options={[
               { value: "available", label: "启用中" },
               { value: "disabled", label: "已停用" },
@@ -176,31 +228,17 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
               { value: "error", label: "失败" },
             ]}
           />
-        </Space>
-        <Space>
-          {selected.length > 0 && ds.can_write && (
-            <>
-              <Button onClick={() => run(() => kbApi.docsStatus(ds.id, "enable", selected), "已启用")}>启用</Button>
-              <Button onClick={() => run(() => kbApi.docsStatus(ds.id, "disable", selected), "已停用")}>停用</Button>
-              <Popconfirm
-                title={`删除选中的 ${selected.length} 份文档？`}
-                onConfirm={() =>
-                  run(() => kbApi.docsStatus(ds.id, "delete", selected), "已删除").then(() => setSelected([]))
-                }
-              >
-                <Button danger>删除</Button>
-              </Popconfirm>
-            </>
-          )}
-        </Space>
+        </ListToolbar>
       </div>
-      <Table<KbDocument>
+      <DataTable<KbDocument>
         rowKey="id"
-        size="middle"
         loading={docs.isPending}
+        error={docs.error}
+        onRetry={() => void docs.refetch()}
         dataSource={docs.data?.data}
+        empty={keyword || status ? "没有符合条件的文档" : "还没有文档：上传后智能体才查得到内容"}
         rowSelection={ds.can_write ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]) } : undefined}
-        pagination={{ current: page, pageSize: 20, total: docs.data?.total, onChange: setPage, showSizeChanger: false }}
+        pagination={pagination(docs.data?.total)}
         columns={[
           {
             title: "名称",
@@ -250,40 +288,9 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
             ),
           },
           { title: "上传时间", width: 110, render: (_, d) => relativeTime(d.created_at) },
-          {
-            title: "",
-            width: 190,
-            render: (_, d) =>
-              ds.can_write && (
-                <Space size={0}>
-                  {d.is_current && ["completed", "error"].includes(d.indexing_status) && (
-                    <Button size="small" type="link" onClick={() => setRedo(d)}>
-                      重新分段
-                    </Button>
-                  )}
-                  {d.indexing_status === "error" && (
-                    <Button size="small" type="link" onClick={() => run(() => kbApi.docAction(ds.id, d.id, "retry"))}>
-                      重试
-                    </Button>
-                  )}
-                  {["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status) && (
-                    <Button size="small" type="link" onClick={() => run(() => kbApi.docAction(ds.id, d.id, "pause"))}>
-                      暂停
-                    </Button>
-                  )}
-                  {d.indexing_status === "paused" && (
-                    <Button size="small" type="link" onClick={() => run(() => kbApi.docAction(ds.id, d.id, "resume"))}>
-                      继续
-                    </Button>
-                  )}
-                  <Popconfirm title="删除这份文档？" onConfirm={() => run(() => kbApi.deleteDoc(ds.id, d.id), "已删除")}>
-                    <Button size="small" type="link" danger>
-                      删除
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-          },
+          ...(ds.can_write
+            ? [{ title: "操作", width: 150, render: (_: unknown, d: KbDocument) => <RowActions items={actions(d)} /> }]
+            : []),
         ]}
       />
       {redo && <UploadDrawer ds={ds} redo={redo} open onClose={() => setRedo(undefined)} />}
@@ -314,8 +321,8 @@ function UploadDrawer({
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof kbApi.estimate>>>();
   const [busy, setBusy] = useState(false);
   const upload = useKbMutation(({ form }: { form: FormData }) => kbApi.upload(ds.id, form));
-  const supersede = useKbMutation((h: VersionHint) =>
-    kbApi.supersede(ds.id, h.document_id, h.older.map((o) => o.id)),
+  const supersede = useKbMutation((hints: VersionHint[]) =>
+    kbApi.supersede(ds.id, hints.map((h) => ({ document_id: h.document_id, older: h.older.map((o) => o.id) }))),
   );
   const resegment = useKbMutation((rule: unknown) => kbApi.resegment(ds.id, redo!.id, rule));
   const hierarchical = ds.doc_form === "hierarchical_model";
@@ -391,7 +398,7 @@ function UploadDrawer({
       cancelText: "不是",
       onOk: async () => {
         try {
-          for (const h of hints) await supersede.mutateAsync(h);
+          await supersede.mutateAsync(hints);
           message.success("已设为新版本");
         } catch (e) {
           message.error((e as Error).message);
@@ -897,7 +904,7 @@ function RetrievalForm({
 // ═══════════════════════════════════════════════ 设置
 
 function SettingsTab({ ds }: { ds: Dataset }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const router = useRouter();
   const [form] = Form.useForm();
   const [cfg, setCfg] = useState<RetrievalConfig>(ds.retrieval_config);
@@ -921,6 +928,19 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       message.error((e as Error).message);
     }
   }
+
+  const confirmDelete = () =>
+    modal.confirm({
+      title: `删除知识库「${ds.name}」？`,
+      content: "文档和分段会一起删除，智能体将不再能查到这些内容；不可恢复。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: () =>
+        del.mutateAsync(undefined).then(
+          () => router.replace(`/knowledge/sets/${ds.set_id}`),
+          (e: Error) => message.error(e.message),
+        ),
+    });
 
   return (
     <div style={{ maxWidth: 680 }}>
@@ -995,20 +1015,9 @@ function SettingsTab({ ds }: { ds: Dataset }) {
           保存
         </Button>
         {ds.can_admin && (
-          <Popconfirm
-            title="删除知识库？"
-            description="文档和分段会一起删除，智能体将不再能查到这些内容。"
-            onConfirm={async () => {
-              try {
-                await del.mutateAsync(undefined);
-                router.replace(`/knowledge/sets/${ds.set_id}`);
-              } catch (e) {
-                message.error((e as Error).message);
-              }
-            }}
-          >
-            <Button danger>删除知识库</Button>
-          </Popconfirm>
+          <Button danger onClick={confirmDelete}>
+            删除知识库
+          </Button>
         )}
       </Space>
     </div>

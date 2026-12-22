@@ -10,7 +10,8 @@
  *
  * ★ 密钥加密保存，只显示末四位；修改时留空 = 不改。
  */
-import { Alert, App as AntdApp, Button, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Table, Tag } from "antd";
+import { DataTable, EmptyState, PageHead, RowActions } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
 import { useState } from "react";
 
 import {
@@ -24,7 +25,7 @@ import {
   useMgProviders,
 } from "@/api/model-gateway";
 import { Icon } from "@/components/Icon";
-import pageStyles from "@/features/agents/agents.module.css";
+import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/catalog/catalog.module.css";
 import { MgGate } from "./ModelsPage";
 import { fmtTime, money } from "./shared";
@@ -39,9 +40,9 @@ export function AccountsPage() {
         me.can_manage ? (
           <Accounts />
         ) : (
-          <div className={pageStyles.body}>
-            <Empty description="只有模型管理员能管理账号" />
-          </div>
+          <PageFrame head={<PageHead title="账号" />}>
+            <EmptyState>只有模型管理员能管理账号</EmptyState>
+          </PageFrame>
         )
       }
     </MgGate>
@@ -88,106 +89,103 @@ function Accounts() {
         });
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>账号</h1>
-          <Button type="primary" className={pageStyles.action} icon={<Icon name="plus" size={14} />} onClick={() => setForm({})}>
-            登记账号
-          </Button>
-        </div>
-      </header>
-      <div className={pageStyles.body}>
+    <PageFrame
+      head={
+        <PageHead
+          title="账号"
+          sub="公司在各供应商的账号：地址和密钥只在这里填一次，模型的线路指向账号。密钥加密保存，网关调用时才解开。"
+          extra={
+            <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setForm({})}>
+              登记账号
+            </Button>
+          }
+        />
+      }
+    >
+      {bad.length > 0 && (
         <Alert
-          type="info"
+          type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="公司在各供应商的账号：地址和密钥只在这里填一次，模型的线路指向账号。密钥加密保存，网关调用时才解开。"
+          message={bad
+            .map((a) => `${a.name}：${a.status === "abnormal" ? `${ISSUE[a.issue?.kind ?? ""] ?? "异常"}，处理后点「测试连接」解除` : `余额 ${money(a.balance)}，低于提醒线`}`)
+            .join("；")}
         />
-        {bad.length > 0 && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message={bad
-              .map((a) => `${a.name}：${a.status === "abnormal" ? `${ISSUE[a.issue?.kind ?? ""] ?? "异常"}，处理后点「测试连接」解除` : `余额 ${money(a.balance)}，低于提醒线`}`)
-              .join("；")}
-          />
-        )}
-        {accountsQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={accountsQ.error.message} />}
-        <Table<MgAccount>
-          size="middle"
-          rowKey="id"
-          loading={accountsQ.isPending}
-          dataSource={accounts}
-          pagination={false}
-          locale={{ emptyText: <Empty description="还没有账号" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
-          columns={[
-            {
-              title: "账号",
-              render: (_, a) => (
+      )}
+      <DataTable<MgAccount>
+        rowKey="id"
+        loading={accountsQ.isPending}
+        error={accountsQ.error}
+        onRetry={() => void accountsQ.refetch()}
+        dataSource={accounts}
+        empty="还没有账号：登记供应商账号后，模型的线路才能指向它"
+        columns={[
+          {
+            title: "账号",
+            render: (_, a) => (
+              <div>
+                <b>{a.name}</b> <Tag>{a.provider_name}</Tag>
+                <div className={styles.desc2}>
+                  {Object.keys(a.endpoints).map((f) => FORMAT[f] ?? f).join(" · ")}
+                  {a.egress === "proxy" && " · 经出网代理"}
+                  {a.secret_masked && <span style={{ fontFamily: "var(--mono)" }}> · {a.secret_masked}</span>}
+                </div>
+              </div>
+            ),
+          },
+          { title: "线路", width: 70, render: (_, a) => a.routes },
+          { title: "状态", width: 200, render: (_, a) => <HealthCell account={a} /> },
+          {
+            title: "余额",
+            width: 130,
+            render: (_, a) =>
+              a.balance == null ? (
+                <span className={styles.muted}>—</span>
+              ) : (
                 <div>
-                  <b>{a.name}</b> <Tag>{a.provider_name}</Tag>
-                  <div className={styles.desc2}>
-                    {Object.keys(a.endpoints).map((f) => FORMAT[f] ?? f).join(" · ")}
-                    {a.egress === "proxy" && " · 经出网代理"}
-                    {a.secret_masked && <span style={{ fontFamily: "var(--mono)" }}> · {a.secret_masked}</span>}
-                  </div>
+                  <span style={{ color: a.low_balance ? "var(--danger)" : undefined }}>{money(a.balance)}</span>
+                  <div className={styles.desc2}>{fmtTime(a.balance_at)}</div>
                 </div>
               ),
-            },
-            { title: "线路", width: 70, render: (_, a) => a.routes },
-            { title: "状态", width: 200, render: (_, a) => <HealthCell account={a} /> },
-            {
-              title: "余额",
-              width: 130,
-              render: (_, a) =>
-                a.balance == null ? (
-                  <span className={styles.muted}>—</span>
-                ) : (
-                  <div>
-                    <span style={{ color: a.low_balance ? "var(--danger)" : undefined }}>{money(a.balance)}</span>
-                    <div className={styles.desc2}>{fmtTime(a.balance_at)}</div>
+          },
+          {
+            title: "最近检查",
+            width: 170,
+            render: (_, a) => (
+              <div>
+                {fmtTime(a.checked_at)}
+                {a.check_error && (
+                  <div className={styles.desc2} style={{ color: "var(--danger)" }} title={a.check_error}>
+                    {a.check_error.slice(0, 40)}
                   </div>
-                ),
-            },
-            {
-              title: "最近检查",
-              width: 170,
-              render: (_, a) => (
-                <div>
-                  {fmtTime(a.checked_at)}
-                  {a.check_error && (
-                    <div className={styles.desc2} style={{ color: "var(--danger)" }} title={a.check_error}>
-                      {a.check_error.slice(0, 40)}
-                    </div>
-                  )}
-                </div>
-              ),
-            },
-            {
-              title: "操作",
-              width: 250,
-              render: (_, a) => (
-                <Space size={0}>
-                  <Button size="small" type="link" loading={test.isPending && test.variables?.id === a.id} onClick={() => runTest(a)}>
-                    测试连接
-                  </Button>
-                  <Button size="small" type="link" onClick={() => setForm({ account: a })}>
-                    编辑
-                  </Button>
-                  <Button size="small" type="link" onClick={() => setEnabled(a, !a.enabled)}>
-                    {a.enabled ? "停用" : "启用"}
-                  </Button>
-                  <Button size="small" type="link" danger onClick={() => confirmDelete(a)}>
-                    删除
-                  </Button>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            title: "操作",
+            width: 160,
+            render: (_, a) => (
+              <RowActions
+                items={[
+                  {
+                    key: "test",
+                    label: "测试连接",
+                    primary: true,
+                    loading: test.isPending && test.variables?.id === a.id,
+                    onClick: () => runTest(a),
+                  },
+                  { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ account: a }) },
+                  a.enabled
+                    ? { key: "disable", label: "停用", danger: true, onClick: () => setEnabled(a, false) }
+                    : { key: "enable", label: "启用", onClick: () => setEnabled(a, true) },
+                  { key: "delete", label: "删除", danger: true, onClick: () => confirmDelete(a) },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
       {form && <AccountFormModal account={form.account} providers={providers} onClose={() => setForm(undefined)} />}
       {probe && (
         <Modal open title={`测试连接 · ${probe.account.name}`} footer={null} onCancel={() => setProbe(undefined)}>
@@ -200,7 +198,7 @@ function Accounts() {
           )}
         </Modal>
       )}
-    </div>
+    </PageFrame>
   );
 }
 

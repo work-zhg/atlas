@@ -12,13 +12,14 @@
  *   开通时 Atlas 按配置装技能、在 MCP 网关替企业登记服务，再建通用助手带上它们；装不上、登记不上的
  *   写进初始化结果，不卡住开通。
  */
+import { DataTable, PageHead, RowActions } from "@atlas/ui";
 import { KindTag } from "@atlas/mcp-forms-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Form, Input, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Card, Checkbox, Form, Input, Select, Space, Switch, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, PageHead, SystemIcon, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, SystemIcon, errorText } from "@/components/common";
 import { type SetupItem, useSetupItems } from "@/components/setup";
 import { sys } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
@@ -51,13 +52,13 @@ export default function SetupPage() {
       {!!q.data?.unavailable.length && (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`暂时问不到 ${q.data.unavailable.join("、")} 的初始化项`} />
       )}
-      <Card title="初始化项" style={{ marginBottom: 16 }}>
-        <Table<SetupItem>
+      <Card title="初始化项" style={{ marginBottom: 16 }} styles={{ body: { padding: 0 } }}>
+        <DataTable<SetupItem>
+          inset
           rowKey={(i) => `${i.system}:${i.code}`}
-          pagination={false}
           loading={q.isLoading}
           dataSource={q.data?.items ?? []}
-          locale={{ emptyText: "各系统都没有初始化项" }}
+          empty="各系统都没有初始化项"
           columns={[
             {
               title: "系统",
@@ -362,7 +363,7 @@ function McpServicesCard({ system }: { system: string }) {
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(system));
   const qc = useQueryClient();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const q = useSetupMcp(system);
   const services = q.data?.services ?? [];
   // 编辑中的：下标（-1 = 新加）
@@ -405,7 +406,7 @@ function McpServicesCard({ system }: { system: string }) {
       }
       extra={
         <Space>
-          <span className="ops-sub">开通时在 MCP 网关替新企业登记，首个管理员是所有者；企业之后可以自己改、停用</span>
+          <span className="ops-sub">开通时在 MCP 网关替新企业登记，首个管理员是所有者；上游密钥加密保存，这里只显示末 4 位</span>
           <Tooltip title={admin ? undefined : OBSERVER_TIP}>
             <Button size="small" disabled={!admin || !q.data} onClick={() => setEditing(-1)}>
               添加服务
@@ -416,19 +417,12 @@ function McpServicesCard({ system }: { system: string }) {
       style={{ marginBottom: 16 }}
     >
       <ErrorBox error={q.error ?? error} />
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message="上游密钥交 KMS 加密后存在 Atlas 的配置里，这里只显示末 4 位"
-      />
-      <Table<McpService>
+      <DataTable<McpService>
         rowKey="name"
-        size="small"
-        pagination={false}
+        inset
         loading={q.isLoading}
         dataSource={services}
-        locale={{ emptyText: "没有配置：新企业的 MCP 网关里是空的" }}
+        empty="没有配置：新企业的 MCP 网关里是空的"
         columns={[
           {
             title: "服务",
@@ -453,18 +447,28 @@ function McpServicesCard({ system }: { system: string }) {
           { title: "密钥", width: 110, render: (_, s) => <span className="ops-mono">{s.secret_tail || "—"}</span> },
           {
             title: "",
-            width: 120,
+            width: 100,
+            align: "right",
             render: (_, s, i) => (
-              <Space>
-                <Button type="link" size="small" disabled={!admin} onClick={() => setEditing(i)}>
-                  编辑
-                </Button>
-                <Popconfirm title={`不再给新企业登记 ${s.name}？`} disabled={!admin} onConfirm={() => void save(services.filter((_, j) => j !== i))}>
-                  <Button type="link" size="small" danger disabled={!admin}>
-                    删除
-                  </Button>
-                </Popconfirm>
-              </Space>
+              <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEditing(i) },
+                  {
+                    key: "remove",
+                    label: "删除",
+                    danger: true,
+                    disabled: !admin,
+                    onClick: () =>
+                      modal.confirm({
+                        title: `不再给新企业登记 ${s.name}？`,
+                        content: "已经开通的企业不受影响。",
+                        okText: "删除",
+                        okButtonProps: { danger: true },
+                        onOk: () => save(services.filter((_, j) => j !== i)),
+                      }),
+                  },
+                ]}
+              />
             ),
           },
         ]}

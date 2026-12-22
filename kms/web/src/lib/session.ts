@@ -27,9 +27,9 @@ export function atLeast(level: Level, need: Level): boolean {
 
 /** 级别不够：按钮照样显示但置灰，悬停说明要什么级别（不直接藏掉，免得以为没有这个功能） */
 export function guard(level: Level, need: Level, scope = "") {
-  if (atLeast(level, need)) return { disabled: false as const };
+  if (atLeast(level, need)) return { disabled: false, title: undefined };
   return {
-    disabled: true as const,
+    disabled: true,
     title: `要${scope}「密钥」${LEVEL_TEXT[need]}：你现在是${LEVEL_TEXT[level]}`,
   };
 }

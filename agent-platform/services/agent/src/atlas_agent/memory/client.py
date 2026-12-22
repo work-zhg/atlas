@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -24,6 +25,9 @@ from ..errors import CapabilityUnavailable
 from ..outbound import caller_app, current_identity
 
 logger = logging.getLogger(__name__)
+
+#: 记忆服务一次最多加载多少个主题（它的 TOPIC_BATCH_MAX）
+_TOPIC_BATCH = 200
 
 __all__ = [
     "MemoryClient",
@@ -230,6 +234,24 @@ class MemoryClient:
         data = await self._call("GET", f"{scope.path}/topics", as_user=as_user)
         return [MemoryTopic.of(t) for t in data.get("topics") or []]
 
+    async def load_many(
+        self, scope: ScopeRef, codes: Iterable[str], *, as_user: UUID | str
+    ) -> dict[str, list[MemoryEntry]]:
+        """主题编码 → 全部有效条目，一次取完；已不存在的主题不在结果里。"""
+        wanted = list(dict.fromkeys(codes))
+        out: dict[str, list[MemoryEntry]] = {}
+        for start in range(0, len(wanted), _TOPIC_BATCH):
+            data = await self._call(
+                "POST",
+                f"{scope.path}/topics/batch",
+                as_user=as_user,
+                body={"codes": wanted[start : start + _TOPIC_BATCH]},
+            )
+            for item in data.get("data") or []:
+                entries = [MemoryEntry.of(e) for e in item.get("entries") or []]
+                out[str(item["topic"]["code"])] = entries
+        return out
+
     async def load(
         self, scope: ScopeRef, code: str, *, as_user: UUID | str
     ) -> tuple[MemoryTopic, list[MemoryEntry]]:
@@ -395,12 +417,12 @@ class MemoryClient:
         source: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], int]:
         params: dict[str, Any] = {"limit": limit, "offset": offset}
         if source:
             params["source"] = source
         data = await self._call("GET", f"{scope.path}/revisions", as_user=as_user, params=params)
-        return list(data.get("data") or [])
+        return list(data.get("data") or []), int(data.get("total") or 0)
 
     async def undo(
         self,

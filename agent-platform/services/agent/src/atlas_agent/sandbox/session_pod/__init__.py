@@ -37,7 +37,7 @@ import asyncio
 import logging
 import shlex
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
@@ -498,7 +498,7 @@ class BridgeLauncher:
 
 
 #: 会话还有没有没结束的 run、最近一次结束在什么时候（Run 执行器那边的查询）
-OpenRunQuery = Callable[[UUID], Awaitable[tuple[bool, datetime | None]]]
+OpenRunQuery = Callable[[Sequence[UUID]], Awaitable[dict[UUID, tuple[bool, datetime | None]]]]
 
 
 class SessionPods:
@@ -563,8 +563,10 @@ class SessionPods:
             return 0
         horizon = datetime.now(UTC) - timedelta(seconds=self._settings.cli_pod_idle_ttl_s)
         released = 0
-        for biz, _ in await self._prov.serving(BizType.CLI_AGENT):
-            open_run, last_ended = await self._runs(biz.biz_id)
+        serving = [biz for biz, _ in await self._prov.serving(BizType.CLI_AGENT)]
+        runs = await self._runs([biz.biz_id for biz in serving])
+        for biz in serving:  # 逐个：要停掉会话 Pod 里的 bridge，各在各的沙箱
+            open_run, last_ended = runs.get(biz.biz_id, (False, None))
             if open_run or (last_ended is not None and last_ended > horizon):
                 continue
             logger.info("会话 %s 闲置，停掉它的 bridge、释放", biz.biz_id)
@@ -576,7 +578,7 @@ class SessionPods:
         """会话已不在或已归档的，一律释放（reason=orphan）。"""
         live = set(live_threads)
         orphans = [biz for biz, _ in await self._prov.serving(BizType.CLI_AGENT)]
-        for biz in orphans:
+        for biz in orphans:  # 逐个：停 bridge，各在各的沙箱
             if biz.biz_id not in live:
                 await self._stop(biz)
         return await self._prov.reap_orphans(BizType.CLI_AGENT, live)

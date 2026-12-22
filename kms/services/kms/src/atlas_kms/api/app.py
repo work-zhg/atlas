@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 import httpx
 from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
+from atlas_lifecycle import Drain
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +42,8 @@ def create_app(
     settings = settings or get_settings()
     kms = Kms.build(settings, keyring=keyring, uc_transport=uc_transport)
     jobs = JobScheduler()
+    # 就绪探针、停机摘流
+    drain = Drain()
     config = kms_config()
 
     @asynccontextmanager
@@ -65,7 +68,8 @@ def create_app(
             )
             jobs.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
             if background:
@@ -106,10 +110,8 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        # 带上当前根密钥编号：滚动重启换根时看得出各副本加载的是哪一把
-        return {"status": "ok", "root": kms.keyring.current().root_id}
+    # 带上当前根密钥编号：滚动重启换根时看得出各副本加载的是哪一把
+    drain.mount(app, detail=lambda: {"root": kms.keyring.current().root_id})
 
     for r in (crypto.router, me.router, keys.router, audit.router, root.router):
         app.include_router(r)

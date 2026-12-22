@@ -94,7 +94,8 @@ async def resolve_skills(
     ★ 没接技能应用（directory.configured=False）时退回接入前的行为：照 spec
       投送，描述以 slug 兜底。
     ★ with_descriptions=False 只是不要描述；版本照样要查 —— 拷贝要用它的 storage_key
-      （多租户以后源仓库在租户目录下）。版本内容永久缓存，只有第一次用到时才问技能应用。
+      （多租户以后源仓库在租户目录下）。版本内容永久缓存，只有第一次用到时才问技能应用；
+      全部技能一次问完，不逐个问。
     ★ 下架清单拉不到时**放行**（打 warning）：拿不到「哪些被下架了」不该让所有
       带技能的会话一起失败 —— 下架晚生效一会儿是可以接受的代价。
 
@@ -109,19 +110,24 @@ async def resolve_skills(
         logger.warning("拉不到技能下架清单，本次不做下架过滤", exc_info=True)
         revoked = frozenset()
 
+    skipped = [
+        {"slug": r.slug, "version": r.version, "reason": "revoked"}
+        for r in refs
+        if (r.slug, r.version) in revoked
+    ]
+    wanted = [r for r in refs if (r.slug, r.version) not in revoked]
+    known = (
+        await directory.get_many([(r.slug, r.version) for r in wanted])
+        if wanted and directory.configured
+        else {}
+    )
     metas: list[SkillMeta] = []
-    skipped: list[dict[str, Any]] = []
-    for ref in refs:
-        if (ref.slug, ref.version) in revoked:
-            skipped.append({"slug": ref.slug, "version": ref.version, "reason": "revoked"})
-            continue
+    for ref in wanted:
         description, storage_key = ref.slug, None
         if directory.configured:
-            try:
-                found = await directory.get(ref.slug, ref.version)
-            except LookupError as exc:
-                msg = f"技能 {ref.slug}@v{ref.version} 在技能目录里不存在或未发布"
-                raise SkillUnavailable(msg) from exc
+            found = known.get((ref.slug, ref.version))
+            if found is None:
+                raise SkillUnavailable(f"技能 {ref.slug}@v{ref.version} 在技能目录里不存在或未发布")
             storage_key = found.storage_key
             if with_descriptions:
                 description = found.description

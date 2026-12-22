@@ -18,7 +18,7 @@ from .model import (
     TimeGrain,
     kind_of,
 )
-from .repository import DatasetRepository, DatasetUsage
+from .repository import DatasetFilter, DatasetRepository, DatasetUsage
 from .schema import SchemaDiff
 from .service import DatasetCreate, DatasetPatch, DatasetService, FieldPatch, MetricDraft
 
@@ -32,6 +32,7 @@ __all__ = [
     "DatasetCreate",
     "DatasetDef",
     "DatasetField",
+    "DatasetFilter",
     "DatasetMetric",
     "DatasetPatch",
     "DatasetRepository",

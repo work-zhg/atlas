@@ -90,12 +90,9 @@ export function CallersTab({ k, level, canAudit }: { k: KeyDetail; level: Level;
           </Button>
         </div>
       )}
-      <Alert
-        style={{ marginTop: 12 }}
-        type="info"
-        showIcon={false}
-        message="调用方不用另外登记：编码就是应用出站写的 X-Caller-App（默认是它的应用编码），写在这里就能用，不在这里的一律拒。只勾真正要用的：只写不读的一方不勾解密；做换新的后台任务勾「换新」就够。gateway（人经 API 网关来的请求）是保留编码，不能加。"
-      />
+      <p className="kms-sm kms-muted" style={{ margin: "12px 0 0" }}>
+        调用方不用另外登记：编码就是应用出站写的 X-Caller-App（默认是它的应用编码），写在这里就能用，不在这里的一律拒。只勾真正要用的：只写不读的一方不勾解密；做换新的后台任务勾「换新」就够。gateway（人经 API 网关来的请求）是保留编码，不能加。
+      </p>
     </>
   );
 }

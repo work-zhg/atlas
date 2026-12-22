@@ -1,4 +1,4 @@
-/* 设计变量（:root）在 ../theme/tokens.css（与 Atlas 同一套值），由 layout.tsx 引入。
+/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。
  * 样子对着原型 agent-platform/doc/prototype/report.html。类名都以 rp- 开头。 */
 
 *,
@@ -233,44 +233,6 @@ a {
   max-width: 1280px;
   margin: 0 auto;
   padding: 20px 28px 56px;
-}
-
-.rp-page-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 14px;
-  min-height: 36px;
-}
-
-.rp-page-head h1 {
-  font-size: 20px;
-  font-weight: 650;
-  margin: 0;
-  line-height: 1.35;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.rp-page-head .sub {
-  color: var(--fg-3);
-  font-size: 13px;
-  margin-top: 4px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.rp-crumbs {
-  font-size: 12.5px;
-  color: var(--fg-3);
-  margin-bottom: 4px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .rp-grow {
@@ -755,48 +717,12 @@ a {
   border-bottom: 0;
 }
 
-.rp-conn-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.rp-conn-card {
-  padding: 14px 16px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.rp-conn-card[aria-current="true"] {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
-}
-
 .rp-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   display: inline-block;
   flex: none;
-}
-
-.rp-kv {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 8px 12px;
-  margin: 0;
-  font-size: 13px;
-}
-
-.rp-kv dt {
-  color: var(--fg-3);
-}
-
-.rp-kv dd {
-  margin: 0;
 }
 
 /* ---------- 指标表达式编辑器 ---------- */
@@ -977,9 +903,7 @@ a {
 @media print {
   .rp-top,
   .rp-side,
-  .rp-card-acts,
-  .rp-page-head .ant-btn,
-  .rp-page-head .ant-dropdown-trigger {
+  .rp-card-acts {
     display: none !important;
   }
 

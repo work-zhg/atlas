@@ -18,7 +18,7 @@ from sqlalchemy import Text, cast, delete, distinct, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
-from ..access.permission import DatasetAccess, load_dataset, readable_ids
+from ..access.permission import DatasetAccess, dataset_accesses, load_datasets, readable_ids
 from ..dataset.events import DatasetDeleted
 from ..dataset.metadata import fields_of
 from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, Segment
@@ -52,23 +52,15 @@ def _query(text: str) -> str:
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删库：删它的检索记录（每库一条）；整次检索记录只查了这一个库的一起删，跨库的留着。"""
     ds_uuid = ev.dataset.uuid
-    rids = [
-        u
-        for u in (
-            await session.scalars(
-                select(QueryLog.retrieval_uuid).where(
-                    QueryLog.dataset_uuid == ds_uuid, QueryLog.retrieval_uuid.is_not(None)
-                )
-            )
-        ).all()
-        if u is not None
-    ]
+    mine = select(QueryLog.retrieval_uuid).where(
+        QueryLog.dataset_uuid == ds_uuid, QueryLog.retrieval_uuid.is_not(None)
+    )
+    await session.execute(
+        delete(Retrieval)
+        .where(Retrieval.uuid.in_(mine), Retrieval.dataset_uuids == [str(ds_uuid)])
+        .execution_options(synchronize_session=False)
+    )
     await session.execute(delete(QueryLog).where(QueryLog.dataset_uuid == ds_uuid))
-    if rids:
-        rows = (await session.scalars(select(Retrieval).where(Retrieval.uuid.in_(rids)))).all()
-        for row in rows:
-            if row.dataset_uuids == [str(ds_uuid)]:
-                await session.delete(row)
 
 
 class _VersionView:
@@ -396,9 +388,8 @@ class KnowledgeRetrieval:
         datasets: list[Dataset] = []
         skipped: list[str] = []
         if p is not None:
-            for u in dict.fromkeys(dataset_uuids):
-                access = await load_dataset(self._s, self._rt.perms, u, p)
-                datasets.append(access.ds)
+            accesses = await load_datasets(self._s, self._rt.perms, dataset_uuids, p)
+            datasets = [a.ds for a in accesses]
         else:
             wanted = list(dict.fromkeys(dataset_uuids))
             rows = {
@@ -496,17 +487,13 @@ class KnowledgeRetrieval:
         row = await self._s.scalar(select(Retrieval).where(Retrieval.uuid == retrieval_id))
         if row is None:
             raise NotFound("检索记录不存在")
-        readable = 0
-        for u in row.dataset_uuids:
-            try:
-                await load_dataset(self._s, self._rt.perms, UUID(u), p)
-                readable += 1
-            except NotFound:
-                exists = await self._s.scalar(select(Dataset.id).where(Dataset.uuid == UUID(u)))
-                if exists is not None:  # 库还在但读不了
-                    raise
-                # 库已删：剩下的库能读就给看
-        if not readable and row.created_by != p.uid:
+        # 已删的库不在结果里：剩下的库能读就给看
+        left = await dataset_accesses(
+            self._s, self._rt.perms, [UUID(u) for u in row.dataset_uuids], p
+        )
+        if not all(a.can_read for a in left.values()):  # 库还在但读不了
+            raise NotFound("知识库不存在")
+        if not left and row.created_by != p.uid:
             raise NotFound("检索记录不存在")
         return row
 

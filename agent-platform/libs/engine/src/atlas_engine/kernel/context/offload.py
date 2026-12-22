@@ -71,7 +71,9 @@ def _preview(text: str, *, head_lines: int = 5, tail_lines: int = 5) -> str:
     lines = text.splitlines()
     if len(lines) <= head_lines + tail_lines:
         return format_content_with_line_numbers([line[:1000] for line in lines], start_line=1)
-    head = format_content_with_line_numbers([line[:1000] for line in lines[:head_lines]], start_line=1)
+    head = format_content_with_line_numbers(
+        [line[:1000] for line in lines[:head_lines]], start_line=1
+    )
     tail = format_content_with_line_numbers(
         [line[:1000] for line in lines[-tail_lines:]], start_line=len(lines) - tail_lines + 1
     )
@@ -120,7 +122,9 @@ class ResultOffloader:
 
     # ------------------------------------------------------------------ 入口
 
-    async def on_result(self, result: ToolMessage | Command, *, tool_name: str) -> ToolMessage | Command:
+    async def on_result(
+        self, result: ToolMessage | Command, *, tool_name: str
+    ) -> ToolMessage | Command:
         """一次工具调用的结果。Command 里带的 ToolMessage 逐条处理，其余原样放过。"""
         if tool_name in NOT_OFFLOADED:
             return result
@@ -130,22 +134,32 @@ class ResultOffloader:
         if not isinstance(update, dict):
             return result
         messages = update.get("messages") or []
-        wrapped = bool(messages) and isinstance(messages[0], RemoveMessage) and messages[0].id == REMOVE_ALL_MESSAGES
+        wrapped = (
+            bool(messages)
+            and isinstance(messages[0], RemoveMessage)
+            and messages[0].id == REMOVE_ALL_MESSAGES
+        )
         body = messages[1:] if wrapped else messages
+        # 逐个：只有超长的才写，每条写自己的一个文件
         processed = [await self._single(m) if isinstance(m, ToolMessage) else m for m in body]
         new_messages = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *processed] if wrapped else processed
-        return Command(goto=result.goto, graph=result.graph, update={**update, "messages": new_messages})
+        return Command(
+            goto=result.goto, graph=result.graph, update={**update, "messages": new_messages}
+        )
 
     async def on_batch(self, messages: Sequence[BaseMessage]) -> list[ToolMessage]:
         """最后一批结果总量超过上限时，挑出来外置 → 替换后的消息（同 id）。"""
         if not self._batch_cap:
             return []
         out = []
+        # 逐个：挑出来的就几条，每条写自己的一个文件
         for m in batch_overflow(messages, self._batch_cap):
             if not m.id:
                 continue  # 按 id 替换回 state，没有 id 的换不回去
             text = plain_text(m)
-            path = await self._write(f"{self._offload_dir}/{sanitize_tool_call_id(str(m.tool_call_id))}", text)
+            path = await self._write(
+                f"{self._offload_dir}/{sanitize_tool_call_id(str(m.tool_call_id))}", text
+            )
             out.append(self._replace(m, text, path=path, subject="本批工具结果总量过大，此条",
                                      clip=_BATCH_CLIP_CHARS))  # fmt: skip
         return out
@@ -153,7 +167,11 @@ class ResultOffloader:
     async def on_input(self, messages: Sequence[BaseMessage]) -> HumanMessage | None:
         """最后一条是超长的用户输入 → 外置后的消息（同 id，打上标记，不会再外置一次）。"""
         last = messages[-1] if messages else None
-        if not isinstance(last, HumanMessage) or not last.id or last.additional_kwargs.get(_OFFLOADED_TO):
+        if (
+            not isinstance(last, HumanMessage)
+            or not last.id
+            or last.additional_kwargs.get(_OFFLOADED_TO)
+        ):
             return None
         text = plain_text(last)
         if estimate_text(text) <= self._input_limit:
@@ -174,7 +192,9 @@ class ResultOffloader:
         text = plain_text(message)
         if estimate_text(text) <= self._single_limit:
             return message
-        path = await self._write(f"{self._offload_dir}/{sanitize_tool_call_id(str(message.tool_call_id))}", text)
+        path = await self._write(
+            f"{self._offload_dir}/{sanitize_tool_call_id(str(message.tool_call_id))}", text
+        )
         return self._replace(message, text, path=path, subject="工具结果过大",
                              clip=int(self._single_limit * CHARS_PER_TOKEN))  # fmt: skip
 
@@ -193,7 +213,9 @@ class ResultOffloader:
         return path
 
     @staticmethod
-    def _replace(message: ToolMessage, text: str, *, path: str | None, subject: str, clip: int) -> ToolMessage:
+    def _replace(
+        message: ToolMessage, text: str, *, path: str | None, subject: str, clip: int
+    ) -> ToolMessage:
         if path is not None:
             body = (f"[{subject}，已外置] 完整内容已保存到 {path}，需要时用 read_file 分页读取（offset / limit）。\n"
                     f"预览（开头和结尾，中间省略的行标为 ... [N lines truncated] ...）：\n{_preview(text)}")  # fmt: skip

@@ -5,7 +5,8 @@
  *
  * ★ 公开服务谁都能用；私有服务要有人给你的 Key 授权（可以细到工具）。管理员能接入新服务。
  */
-import { Alert, App as AntdApp, Button, Empty, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
+import { CardGrid, CountFilter, EmptyState, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
 
@@ -23,6 +24,7 @@ import {
   useGwServices,
 } from "@/api/mcp-gateway";
 import { Icon } from "@/components/Icon";
+import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "./catalog.module.css";
 import {
@@ -44,16 +46,16 @@ export function GwGate({ children }: { children: (me: GwMe) => ReactNode }) {
   const meQ = useGwMe();
   if (meQ.error) {
     return (
-      <div className={pageStyles.body}>
+      <PageFrame>
         <Alert type="error" showIcon message="暂时连不上 MCP 服务" description={meQ.error.message} />
-      </div>
+      </PageFrame>
     );
   }
   if (!meQ.data) {
     return (
-      <div className={pageStyles.body}>
+      <PageFrame>
         <Skeleton active paragraph={{ rows: 6 }} />
-      </div>
+      </PageFrame>
     );
   }
   return <>{children(meQ.data)}</>;
@@ -99,96 +101,86 @@ function ServicesList({ me }: { me: GwMe }) {
         (!needle || `${s.name} ${s.display_name} ${s.description}`.toLowerCase().includes(needle)),
     );
   }, [services, q, scope]);
-  const open = (name: string) => router.push(`/mcp/services/${encodeURIComponent(name)}`);
+  const href = (name: string) => `/mcp/services/${encodeURIComponent(name)}`;
 
   return (
-    <div className={pageStyles.page}>
-      <header className={pageStyles.head}>
-        <div className={pageStyles.titleRow}>
-          <h1 className={pageStyles.title}>服务</h1>
-          {me.can_manage && (
-            <Button type="primary" className={pageStyles.action} icon={<Icon name="plus" size={14} />} onClick={() => setRegistering(true)}>
-              接入服务
-            </Button>
-          )}
-        </div>
-        <div className={pageStyles.toolbar}>
-          <Segmented
-            value={scope}
-            onChange={(v) => setScope(v as Scope)}
-            options={[
-              { value: "use", label: "我能用的" },
-              { value: "mine", label: "我管理的" },
-              ...(me.can_manage ? [{ value: "all", label: "全部" }] : []),
-            ]}
+    <PageFrame
+      head={
+        <>
+          <PageHead
+            title="服务"
+            extra={
+              me.can_manage && (
+                <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setRegistering(true)}>
+                  接入服务
+                </Button>
+              )
+            }
           />
-          <Input
-            allowClear
-            style={{ width: 260 }}
-            prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-            placeholder="搜索服务"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
-      </header>
-      <div className={pageStyles.body}>
-        {servicesQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={servicesQ.error.message} />}
-        {servicesQ.isPending ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : rows.length === 0 ? (
-          <Empty
-            style={{ marginTop: 60 }}
-            description={q ? "没有找到，换个关键词试试" : scope === "mine" ? "你还没有管理的服务" : "还没有你能用的服务"}
-          />
-        ) : (
-          <div className={pageStyles.grid}>
-            {rows.map((s) => (
-              <div
-                key={s.name}
-                className={pageStyles.card}
-                role="button"
-                tabIndex={0}
-                onClick={() => open(s.name)}
-                onKeyDown={(e) => e.key === "Enter" && open(s.name)}
-              >
-                <div className={pageStyles.cardHead}>
-                  <span className={pageStyles.avatar} style={{ background: "#e0f2fe", color: "#0369a1" }}>
-                    <Icon name="plug" size={18} />
-                  </span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className={pageStyles.cardName}>
-                      {s.display_name}
-                      {s.visibility === "public" && <Tag style={{ marginInlineEnd: 0 }}>公开</Tag>}
-                      {!s.enabled && <Tag style={{ marginInlineEnd: 0 }}>已停用</Tag>}
-                    </div>
-                    <div className={pageStyles.cardSub} style={{ fontFamily: "var(--mono)" }}>
-                      {s.name}
-                    </div>
-                  </div>
-                </div>
-                <div className={pageStyles.cardDesc}>{s.description || "（没有描述）"}</div>
-                <div className={pageStyles.cardFoot}>
-                  <span>{s.active_tool_count} 个工具</span>
+          <ListToolbar>
+            <SearchInput value={q} onChange={setQ} placeholder="搜索服务" />
+            <CountFilter<Scope>
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "use", label: "我能用的", count: services.filter(canUse).length },
+                { value: "mine", label: "我管理的", count: services.filter((s) => s.my.owner).length },
+                ...(me.can_manage ? [{ value: "all" as const, label: "全部", count: services.length }] : []),
+              ]}
+            />
+          </ListToolbar>
+        </>
+      }
+    >
+      {servicesQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={servicesQ.error.message} />}
+      {servicesQ.isPending ? (
+        <Skeleton active paragraph={{ rows: 6 }} />
+      ) : rows.length === 0 ? (
+        <EmptyState>
+          {q ? "没有找到，换个关键词试试" : scope === "mine" ? "你还没有管理的服务" : "还没有你能用的服务"}
+        </EmptyState>
+      ) : (
+        <CardGrid>
+          {rows.map((s) => (
+            <ItemCard
+              key={s.name}
+              href={href(s.name)}
+              icon={
+                <span className={pageStyles.avatar} style={{ background: "#e0f2fe", color: "#0369a1" }}>
+                  <Icon name="plug" size={18} />
+                </span>
+              }
+              title={s.display_name}
+              tags={
+                <>
+                  {s.visibility === "public" && <Tag>公开</Tag>}
+                  {!s.enabled && <Tag>已停用</Tag>}
+                </>
+              }
+              sub={<span style={{ fontFamily: "var(--mono)" }}>{s.name}</span>}
+              desc={s.description || "（没有描述）"}
+              foot={
+                <>
+                  {s.active_tool_count} 个工具
                   {s.fetch_error && <Tag color="warning">工具同步失败</Tag>}
-                  <span style={{ flex: 1 }} />
-                  <MyAccess s={s} />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                </>
+              }
+              actions={<MyAccess s={s} />}
+              muted={!s.enabled}
+            />
+          ))}
+        </CardGrid>
+      )}
       {registering && (
         <RegisterModal
           onClose={() => setRegistering(false)}
           onCreated={(name) => {
             setRegistering(false);
-            open(name);
+            router.push(href(name));
           }}
         />
       )}
-    </div>
+    </PageFrame>
   );
 }
 

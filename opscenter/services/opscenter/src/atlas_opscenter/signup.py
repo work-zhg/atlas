@@ -567,10 +567,12 @@ class SignupService:
     async def records(
         self, *, ip: str | None = None, before: datetime | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:
-        """注册记录：时间、企业、首个管理员账号、来源 IP、状态。按时间倒序，before 翻页。"""
+        """注册记录：时间、企业、首个管理员账号、来源 IP、状态。按时间倒序，before 翻页。
+
+        ip 按开头匹配：只输前几段就能看同一个网段的。"""
         stmt = select(SignupRecord).order_by(SignupRecord.created_at.desc(), SignupRecord.id.desc())
         if ip:
-            stmt = stmt.where(SignupRecord.ip == ip.strip())
+            stmt = stmt.where(SignupRecord.ip.startswith(ip.strip(), autoescape=True))
         if before:
             stmt = stmt.where(SignupRecord.created_at < before)
         rows = list(await self.session.scalars(stmt.limit(max(1, min(limit, 200)))))

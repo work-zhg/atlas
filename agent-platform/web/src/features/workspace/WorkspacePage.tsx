@@ -9,34 +9,33 @@
  * ★ 地址栏记当前目录和预览的文件（?dir=…&file=…）：刷新、分享链接都回到同一个位置。
  * ★ 点开头的是对话的内部记录（.atlas）：默认隐藏，打开后只读。
  */
+import { DataTable, EmptyState, PageHead, SearchInput } from "@atlas/ui";
 import {
   App as AntdApp,
   Alert,
   Button,
   Dropdown,
-  Empty,
   Input,
   Modal,
   Result,
   Skeleton,
   Switch,
-  Table,
   Tooltip,
   type TableColumnsType,
 } from "antd";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   downloadWorkspaceFile,
   downloadWorkspaceZip,
-  fetchWorkspaceRefs,
-  useDeleteEntry,
+  useDeleteEntries,
   useMakeFolder,
   useMoveEntry,
   useWorkspaceDir,
   useWorkspaceOverview,
+  useWorkspaceRefs,
   useWorkspaceSearch,
   type WorkspaceFile,
 } from "@/api/workspace";
@@ -305,28 +304,23 @@ export function WorkspacePage() {
           </span>
         ))}
       </nav>
-      {!previewFile && <SearchBox value={q} onChange={setQ} />}
+      {!previewFile && <SearchInput placeholder="搜索文件和文件夹" value={q} onChange={setQ} />}
     </div>
   ) : (
-    <div className={styles.titleRow}>
-      <div style={{ flex: 1 }}>
-        <h1 className={styles.title}>我的工作空间</h1>
-        <div className={styles.usage}>
-          <Icon name="folder" size={13} />
-          {overview.data ? (
-            <>
-              已用 <b>{formatBytes(overview.data.used_bytes)}</b>
-              {overview.data.quota_bytes > 0 && <> / {formatBytes(overview.data.quota_bytes)}</>}
-              <span>·</span>
-              {overview.data.files} 个文件
-            </>
-          ) : (
-            "…"
-          )}
-        </div>
-      </div>
-      <SearchBox value={q} onChange={setQ} />
-    </div>
+    <PageHead
+      title="我的工作空间"
+      sub={
+        overview.data ? (
+          <>
+            已用 {formatBytes(overview.data.used_bytes)}
+            {overview.data.quota_bytes > 0 && ` / ${formatBytes(overview.data.quota_bytes)}`} · {overview.data.files} 个文件
+          </>
+        ) : (
+          "…"
+        )
+      }
+      extra={<SearchInput placeholder="搜索文件和文件夹" value={q} onChange={setQ} />}
+    />
   );
 
   const toolbar = selected.length ? (
@@ -381,28 +375,23 @@ export function WorkspacePage() {
     content = <Skeleton active />;
   } else if (!rows.length) {
     content = (
-      <Empty
-        style={{ marginTop: 60 }}
-        description={
-          dir
-            ? writable
-              ? "这个文件夹是空的：把文件拖到这里，或点「上传」"
-              : "这个文件夹是空的"
-            : "还没有文件：上传文件、新建文件夹，或者直接开始对话 —— 智能体生成的文件都会出现在这里"
-        }
-      />
+      <EmptyState>
+        {dir
+          ? writable
+            ? "这个文件夹是空的：把文件拖到这里，或点「上传」"
+            : "这个文件夹是空的"
+          : "还没有文件：上传文件、新建文件夹，或者直接开始对话 —— 智能体生成的文件都会出现在这里"}
+      </EmptyState>
     );
   } else {
     content = (
-      <Table<Row>
-        size="middle"
+      <DataTable<Row>
         rowKey="key"
         columns={columns}
         dataSource={rows}
-        pagination={false}
         rowSelection={writable ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
         rowClassName={(row) => `${styles.row} ${row.path === previewPath ? styles.current : ""}`}
-        onRow={(row) => ({ onClick: () => open(row) })}
+        onOpen={(row) => open(row)}
         footer={listing.data?.truncated ? () => "文件太多，统计只看了前一部分" : undefined}
       />
     );
@@ -531,19 +520,6 @@ function FileIcon({ row }: { row: Row }) {
   );
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <Input
-      allowClear
-      style={{ width: 260 }}
-      prefix={<Icon name="search" size={14} style={{ color: "var(--fg-4)" }} />}
-      placeholder="搜索文件和文件夹"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
-
 function SearchResults({
   q,
   result,
@@ -562,15 +538,13 @@ function SearchResults({
     ...data.dirs.map((d) => ({ key: `d:${d.path}`, kind: "dir" as const, name: d.name, path: d.path, size: 0 })),
     ...data.files.map((f) => ({ key: `f:${f.path}`, kind: "file" as const, name: f.name, path: f.path, size: f.size, modified_at: f.modified_at })),
   ];
-  if (!rows.length) return <Empty style={{ marginTop: 60 }} description={`没有找到「${q.trim()}」：只按名称搜索，不搜文件内容`} />;
+  if (!rows.length) return <EmptyState>没有找到「{q.trim()}」：只按名称搜索，不搜文件内容</EmptyState>;
   return (
-    <Table<Row>
-      size="middle"
+    <DataTable<Row>
       rowKey="key"
-      pagination={false}
       dataSource={rows}
       rowClassName={() => styles.row ?? ""}
-      onRow={(row) => ({ onClick: () => (row.kind === "dir" ? onOpenDir(row.path) : onOpenFile(row.path)) })}
+      onOpen={(row) => (row.kind === "dir" ? onOpenDir(row.path) : onOpenFile(row.path))}
       footer={data.truncated ? () => "结果太多，只显示了一部分：换个更具体的关键词" : undefined}
       columns={[
         {
@@ -671,13 +645,6 @@ function NameModal({
   );
 }
 
-function useRefs(paths: string[]) {
-  return useQuery({
-    queryKey: ["workspace", "refs", ...paths],
-    queryFn: async () => (await Promise.all(paths.map(fetchWorkspaceRefs))).flatMap((r) => r.threads),
-  });
-}
-
 const threadNames = (ts: { title: string }[]) =>
   ts
     .slice(0, 3)
@@ -686,7 +653,7 @@ const threadNames = (ts: { title: string }[]) =>
 
 function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[]; onClose: () => void; onDone: (to: string) => void }) {
   const move = useMoveEntry();
-  const refs = useRefs(row.kind === "dir" ? [row.path] : []);
+  const refs = useWorkspaceRefs(row.kind === "dir" ? [row.path] : []);
   const users = refs.data ?? [];
   const blocked = row.kind === "dir" && users.length > 0;
   return (
@@ -719,24 +686,20 @@ function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[
 
 function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => void; onDone: () => void }) {
   const { message } = AntdApp.useApp();
-  const del = useDeleteEntry();
+  const del = useDeleteEntries();
   const dirs = rows.filter((r) => r.kind === "dir");
-  const refs = useRefs(dirs.map((r) => r.path));
+  const refs = useWorkspaceRefs(dirs.map((r) => r.path));
   const users = refs.data ?? [];
   const busy = users.filter((t) => t.running);
   const count = rows.reduce((n, r) => n + (r.kind === "dir" ? (r.files ?? 0) : 1), 0);
-  const [deleting, setDeleting] = useState(false);
   const submit = async () => {
-    setDeleting(true);
     try {
-      for (const r of rows) await del.mutateAsync(r.path);
+      await del.mutateAsync(rows.map((r) => r.path));
       message.success(`已删除 ${rows.length} 项`);
       onDone();
       onClose();
     } catch (e) {
       message.error((e as Error).message);
-    } finally {
-      setDeleting(false);
     }
   };
   return (
@@ -746,7 +709,7 @@ function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => vo
       okText="删除"
       cancelText="取消"
       okButtonProps={{ danger: true, disabled: busy.length > 0 || refs.isPending }}
-      confirmLoading={deleting}
+      confirmLoading={del.isPending}
       onCancel={onClose}
       onOk={() => void submit()}
     >

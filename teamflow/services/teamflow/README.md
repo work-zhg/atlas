@@ -56,7 +56,7 @@ AI TeamFlow：面向团队协作的 AI 工作流平台。团队把「先做什�
 | 用途 | 接口 |
 |---|---|
 | 数字员工 | `GET /v1/agents`、`GET /v1/agents/{id}`、`GET/POST /v1/agents/{id}/grants`（以接入人的身份授「使用」） |
-| 流程空间 | `POST /v1/app-workspaces`（按编号幂等）、`DELETE /v1/app-workspaces/{编号}`、`…/files`（列、下载、上传、查） |
+| 流程空间 | `POST /v1/app-workspaces`（按编号幂等）、`POST /v1/app-workspaces/release`（一次释放几个）、`…/files`（列、下载、上传、查） |
 | 节点会话 | `POST /v1/threads`（`app_workspace` = 流程空间）、`POST /v1/threads/{id}/runs`（幂等键 = 指令号）、`POST /v1/runs/{id}/cancel` |
 
 ## 流程表单与数字员工的表单工具

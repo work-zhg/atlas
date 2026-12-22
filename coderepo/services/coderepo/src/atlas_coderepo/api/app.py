@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
+from atlas_lifecycle import Drain
 from atlas_tenancy import TenantScope
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -41,6 +42,8 @@ def create_app(
 ) -> FastAPI:
     """uc_transport、host_transport、kms 可注入（测试：假用户中心、假 GitLab、LocalKms）。"""
     settings = settings or get_settings()
+    # 就绪探针、停机摘流
+    drain = Drain()
     cr = CodeRepo.build(settings, uc_transport=uc_transport, host_transport=host_transport, kms=kms)
 
     @asynccontextmanager
@@ -52,7 +55,8 @@ def create_app(
         live = LiveParams(settings, config)
         await live.start()
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
             await cr.aclose()
@@ -90,9 +94,7 @@ def create_app(
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     app.include_router(admin.router)
     app.include_router(internal.router)

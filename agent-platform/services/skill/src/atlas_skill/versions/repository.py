@@ -7,9 +7,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import RUNTIME_VISIBLE, Skill, SkillVersion
@@ -64,6 +65,22 @@ class SkillRepository:
             raise NotFound(f"技能 {slug} v{version} 不存在")
         return row
 
+    async def released_many(self, refs: Iterable[tuple[str, int]]) -> list[SkillVersion]:
+        """运行时看得见的若干版本，一次查完；没有的（或只是待审查的上传）不在结果里。"""
+        wanted = sorted(set(refs))
+        if not wanted:
+            return []
+        stmt = (
+            select(SkillVersion)
+            .join(Skill, Skill.uuid == SkillVersion.skill_uuid)
+            .where(
+                tuple_(Skill.slug, SkillVersion.version).in_(wanted),
+                SkillVersion.status.in_(RUNTIME_VISIBLE),
+            )
+            .order_by(Skill.slug, SkillVersion.version)
+        )
+        return list(await self.session.scalars(stmt))
+
     async def pending_of(self, skill: Skill) -> UUID | None:
         return await self.session.scalar(
             select(SkillVersion.uuid).where(
@@ -97,6 +114,24 @@ class SkillRepository:
         if runtime:
             stmt = stmt.where(SkillVersion.status.in_(RUNTIME_VISIBLE))
         return list(await self.session.scalars(stmt))
+
+    async def numbers_by_slug(self, *, source: str) -> dict[str, list[int]]:
+        """这个来源的技能 → 有哪些版本号（从小到大）；还没有版本号的技能也在，列表为空。"""
+        rows = await self.session.execute(
+            select(Skill.slug, SkillVersion.version)
+            .outerjoin(
+                SkillVersion,
+                (SkillVersion.skill_uuid == Skill.uuid) & SkillVersion.version.is_not(None),
+            )
+            .where(Skill.source == source)
+            .order_by(Skill.slug, SkillVersion.version)
+        )
+        out: dict[str, list[int]] = {}
+        for slug, version in rows:
+            numbers = out.setdefault(slug, [])
+            if version is not None:
+                numbers.append(version)
+        return out
 
     async def revoked(self) -> list[SkillVersion]:
         return list(

@@ -1,5 +1,5 @@
 """定时任务的只读管理接口（JobRoutes）：在运营接口里（/ops/v1/jobs），只给运营中心；刷新工具定义是
-本实例的实例任务。"""
+每个实例各跑一份的实例任务。"""
 
 from __future__ import annotations
 

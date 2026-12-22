@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -38,11 +39,11 @@ class WorkOrder:
 
 
 class NodeWork(Protocol):
-    async def kickoff(self, node: ProcessNode, order: WorkOrder) -> None:
-        """开工或下一轮：排一条指令，提交后投递。"""
+    async def kickoff(self, orders: Sequence[tuple[ProcessNode, WorkOrder]]) -> None:
+        """这些节点开工或下一轮：各排一条指令，提交后投递。"""
 
     async def freeze(self, node: ProcessNode) -> None:
         """评审期间冻结：不再开 run，提交后取消最后开的 run。"""
 
-    async def stop(self, nodes: list[ProcessNode]) -> None:
+    async def stop(self, nodes: Sequence[ProcessNode]) -> None:
         """停下（被打回、流程终止）：排着的指令取消，提交后取消最后开的 run。"""

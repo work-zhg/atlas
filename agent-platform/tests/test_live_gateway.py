@@ -135,7 +135,7 @@ async def test_live_mcp_web_search_via_gateway() -> None:
     if not subject:
         pytest.skip("需要 ATLAS_LIVE_MCP_SUBJECT（有 serpapi 授权和 API Key 的主体）")
     try:
-        httpx.get(f"{gateway}/health", timeout=3)
+        httpx.get(f"{gateway}/healthz", timeout=3)
     except httpx.HTTPError:
         pytest.skip(f"MCP 网关不可达：{gateway}")
 

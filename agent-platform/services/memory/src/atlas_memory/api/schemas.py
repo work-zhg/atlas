@@ -17,9 +17,13 @@ __all__ = [
     "SplitIn",
     "TopicCreate",
     "TopicPatch",
+    "TopicsLoadIn",
     "UndoIn",
     "WriteIn",
 ]
+
+#: 一次最多加载多少个主题（一个人几十个主题；单个主题有大小上限）
+TOPIC_BATCH_MAX = 200
 
 
 class ScopeCreate(BaseModel):
@@ -52,6 +56,10 @@ class TopicCreate(BaseModel):
 class TopicPatch(BaseModel):
     description: str | None = None
     attrs: dict[str, Any] | None = None
+
+
+class TopicsLoadIn(BaseModel):
+    codes: list[str] = Field(max_length=TOPIC_BATCH_MAX)
 
 
 class WriteIn(BaseModel):

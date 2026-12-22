@@ -10,10 +10,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from ..setup import SetupCatalog, parse_selection
@@ -65,9 +65,31 @@ class CloseIn(BaseModel):
 
 @router.get("/tenants")
 async def list_tenants(
+    p: TenantReadDep,
+    session: SessionDep,
+    client: ClientDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+    state: Literal["all", "active", "expiring", "suspended", "closed"] = "all",
+    ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict[str, Any]:
+    """一页租户 → {data, total, counts}；counts 是各筛选的个数（全部租户的，不随搜索词变）。
+
+    ids 给了就只要这几个（各系统的页面上只有租户 id，按它取名字）。
+    """
+    found = {"q": q, "state": state, "limit": limit, "offset": offset}
+    if ids is not None:
+        found["ids"] = [str(i) for i in ids]
+    return await TenantOps(session, client).search(p.who, **found)
+
+
+@router.get("/tenants/in-progress")
+async def tenants_in_progress(
     p: TenantReadDep, session: SessionDep, client: ClientDep
 ) -> list[dict[str, Any]]:
-    return await TenantOps(session, client).list(p.who)
+    """有进行中操作的租户（左侧列表）。"""
+    return await TenantOps(session, client).in_progress(p.who)
 
 
 @router.post("/tenants", status_code=201)

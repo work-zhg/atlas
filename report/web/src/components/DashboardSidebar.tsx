@@ -1,33 +1,36 @@
 "use client";
 
 /** 看板里的左侧栏：快速切换看板（收藏在前，其余按分组），可以收起；新建看板的弹窗也在这里。 */
+import { SearchInput, useDebounced } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, AutoComplete, Form, Input, Modal, Tooltip } from "antd";
+import { App, AutoComplete, Button, Form, Input, Modal, Tooltip } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
-import { useDashboards } from "@/lib/hooks";
+import { useDashboardFeed, useDashboards, useDashboardSummary } from "@/lib/hooks";
 import type { Dashboard, DashboardBrief } from "@/lib/types";
 
 import { errorText } from "./common";
 import { Icon } from "./Icon";
 
 export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
-  const { data = [] } = useDashboards();
   const params = useParams<{ id?: string }>();
-  const [q, setQ] = useState("");
-  const shown = data.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()));
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed.trim(), 300);
+  // 收藏不会很多，取前 100 个就够；要找更多去「全部看板」
+  const { data: stars } = useDashboards({ view: "starred", q, size: 100 });
+  const feed = useDashboardFeed(q);
   const groups = useMemo(() => {
     const m = new Map<string, DashboardBrief[]>();
-    for (const d of shown) {
+    for (const d of feed.data?.pages.flatMap((p) => p.items) ?? []) {
       const g = d.group || "未分组";
       m.set(g, [...(m.get(g) ?? []), d]);
     }
     return [...m.entries()];
-  }, [shown]);
-  const starred = shown.filter((d) => d.starred);
+  }, [feed.data]);
+  const starred = stars?.items ?? [];
   const item = (d: DashboardBrief, key: string) => (
     <Link
       key={key}
@@ -54,7 +57,7 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
             </button>
           </Tooltip>
         </div>
-        <Input allowClear size="small" prefix={<Icon name="search" size={13} />} placeholder="搜索" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchInput size="small" style={{ width: "100%" }} placeholder="搜索" value={typed} onChange={setTyped} />
       </div>
       <nav className="rp-side-list">
         {starred.length > 0 && (
@@ -69,6 +72,11 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
             {list.map((d) => item(d, d.dashboard_uuid))}
           </div>
         ))}
+        {feed.hasNextPage && (
+          <Button type="text" size="small" block loading={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+            显示更多
+          </Button>
+        )}
       </nav>
     </aside>
   );
@@ -76,12 +84,11 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
 
 export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [form] = Form.useForm<{ name: string; group?: string; description?: string }>();
-  const { data = [] } = useDashboards();
+  const { data: summary } = useDashboardSummary();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
-  const groups = [...new Set(data.map((d) => d.group).filter((g): g is string => !!g))];
   const submit = async () => {
     const v = await form.validateFields();
     setSaving(true);
@@ -105,7 +112,7 @@ export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: (
         </Form.Item>
         <Form.Item name="group" label="分组">
           <AutoComplete
-            options={groups.map((g) => ({ value: g }))}
+            options={summary?.groups.map((g) => ({ value: g.name }))}
             placeholder="可选"
             maxLength={50}
             filterOption={(input, o) => String(o?.value ?? "").includes(input)}

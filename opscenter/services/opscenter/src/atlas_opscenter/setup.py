@@ -87,6 +87,7 @@ class SetupCatalog:
         life = [e.code for e in self.registry.with_capability(Capability.LIFECYCLE)]
         out: list[SetupItemView] = []
         unavailable: list[str] = []
+        # 逐个：不同的系统各问各的，问到的缓存起来
         for code in self.registry.order.for_create(life):
             got = await self._of(code)
             if got is None:

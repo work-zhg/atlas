@@ -7,13 +7,14 @@
  * ★ 企业添加的是「使用权」（引用），上游和密钥留在平台；运营中心只看到企业从市场添加了哪些、
  *   在不在用、上限，看不到企业自己登记的模型，也不放调用统计。
  */
+import { DataTable, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, InputNumber, Modal, Space, Table, Tag, Tooltip } from "antd";
+import { App, Button, InputNumber, Modal, Space, Tag } from "antd";
 import { useState } from "react";
 
 import { INTERFACE_LABEL } from "@atlas/model-params-ui";
 
-import { ErrorBox, OBSERVER_TIP, errorText } from "@/components/common";
+import { OBSERVER_TIP, errorText } from "@/components/common";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import type { MarketCaps, MarketLimit, MarketModel, MarketStatus } from "@/lib/types";
@@ -135,14 +136,16 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
 
   return (
     <>
-      <ErrorBox error={q.error} />
-      <Alert type="info" showIcon style={{ marginBottom: 12 }} message="这个企业从模型市场添加的模型。企业自己登记的模型在企业里管，运营中心看不到" />
-      <Table<MarketModel>
+      <div className="ops-sub" style={{ marginBottom: 12 }}>
+        这个企业从模型市场添加的模型。企业自己登记的模型在企业里管，运营中心看不到
+      </div>
+      <DataTable<MarketModel>
         rowKey="id"
-        pagination={false}
+        error={q.error}
+        onRetry={() => void q.refetch()}
         loading={q.isLoading}
         dataSource={q.data ?? []}
-        locale={{ emptyText: "还没有从模型市场添加模型" }}
+        empty="还没有从模型市场添加模型"
         columns={[
           {
             title: "模型",
@@ -187,16 +190,12 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
             title: "",
             align: "right",
             render: (_, m) => (
-              <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-                <Space size={0}>
-                  <Button size="small" type="link" disabled={!admin} onClick={() => setLimiting(m)}>
-                    调上限
-                  </Button>
-                  <Button size="small" type="link" danger disabled={!admin} onClick={() => revoke(m)}>
-                    撤回
-                  </Button>
-                </Space>
-              </Tooltip>
+              <RowActions
+                items={[
+                  { key: "limit", label: "调上限", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setLimiting(m) },
+                  { key: "revoke", label: "撤回", danger: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => revoke(m) },
+                ]}
+              />
             ),
           },
         ]}

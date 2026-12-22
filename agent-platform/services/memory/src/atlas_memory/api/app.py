@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_appconfig import LiveParams
+from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -24,6 +25,8 @@ __all__ = ["create_app"]
 
 def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
     """perms 可注入 —— 测试用内存实现；不注入则按设置连用户中心。"""
+    # 就绪探针、停机摘流
+    drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -39,7 +42,8 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
             owned = UCDataPermissions(settings.uc_base_url)
             app.state.perms = CachedPermissions(owned, settings.perm_cache_ttl_s)
         try:
-            yield
+            async with drain.running():
+                yield
         finally:
             await live.stop()
             if owned is not None:
@@ -63,9 +67,7 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
             },
         )
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    drain.mount(app)
 
     app.include_router(scopes.router)
     app.include_router(instances.router)
