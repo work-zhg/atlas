@@ -103,3 +103,4 @@ spec:
           - {path: /v1/keys, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
           - {path: /v1/audit, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
           - {path: /v1/root, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}
+          - {path: /v1/configs, pathType: Prefix, backend: {service: {name: atlas-kms, port: {number: 8110}}}}

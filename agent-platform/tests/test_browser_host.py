@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from collections.abc import AsyncIterator, Iterator
@@ -408,6 +409,29 @@ async def test_on_created_retries_a_daemon_that_did_not_come_up_once(
     with pytest.raises(DaemonError):
         await a.on_created(other, SandboxSpec(browser=True), biz_type=BizType.NATIVE, user=user)
     assert await registry.get(other.sandbox_uuid) is None
+
+
+async def test_parallel_commands_register_the_same_host_together(
+    addon: tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry],
+) -> None:
+    """模型一次发几条命令：各自确保同一个沙箱就绪，一起登记，谁都不能因为撞了唯一键而失败。"""
+    _addon, _daemon, _vault, registry = addon
+    user = uuid7()
+    # 先让连接池里有几条现成的连接：现建连接的快慢会把几次登记错开，撞不到一起
+    await asyncio.gather(*(registry.of_user(user) for _ in range(5)))
+    refs = [SandboxRef(uuid7()) for _ in range(10)]
+    for ref in refs:
+        await asyncio.gather(*(registry.register(ref, user, "native") for _ in range(5)))
+    assert {h.ref for h in await registry.of_user(user)} == set(refs)
+    ref = refs[0]
+    first = await registry.get(ref.sandbox_uuid)
+    assert first is not None
+    # 重入：刷新拉起时间，导出时间不动
+    await registry.exported(ref.sandbox_uuid, first.started_at)
+    await registry.register(ref, user, "native")
+    again = await registry.get(ref.sandbox_uuid)
+    assert again is not None and again.started_at >= first.started_at
+    assert again.exported_at == first.started_at
 
 
 async def test_checkpoint_exports_only_stored_sites(

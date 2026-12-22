@@ -23,9 +23,17 @@ import pytest
 from atlas_opscenter.db.models import AuditEntry, OperationStep, TenantOperation
 from atlas_opscenter.db.session import get_sessionmaker
 from atlas_opscenter.gateway import sent_as_is, stamp_of
-from atlas_opscenter.tenants import OperationSweeper
+from atlas_opscenter.tenants import OperationSweeper, backoff
 from conftest import ALL_MODULES, Console, World, admin_console, operator, system_tenant, uc_user
 from sqlalchemy import select, update
+
+
+def test_backoff_stays_at_the_cap_however_often_it_failed() -> None:
+    """卡住的操作会一直重试：失败几万次也按上限等，不能算溢出（那样等于每轮立刻重试）。"""
+    assert [backoff(n, rejected=False).total_seconds() for n in (1, 2, 3)] == [10, 20, 40]
+    for n in (7, 44, 50_000):
+        assert backoff(n, rejected=False) == timedelta(minutes=10)
+        assert backoff(n, rejected=True) == timedelta(hours=1)
 
 
 async def _open(c: Console, code: str = "xinghe", **extra: Any) -> dict[str, Any]:

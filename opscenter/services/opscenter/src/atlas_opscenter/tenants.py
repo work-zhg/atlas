@@ -82,7 +82,9 @@ class Initiator(StrEnum):
 
 def backoff(attempts: int, *, rejected: bool) -> timedelta:
     first, cap = _REJECT if rejected else _RETRY
-    return min(first * (2 ** max(attempts - 1, 0)), cap)
+    # 翻 10 次早就到上限了。指数不封顶的话，失败几十次后超出 timedelta 能表示的范围会抛错，
+    # 下次重试的时间写不进去，变成每轮都立刻重试
+    return min(first * 2 ** min(max(attempts - 1, 0), 10), cap)
 
 
 @dataclass

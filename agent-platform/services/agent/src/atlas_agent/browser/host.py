@@ -27,7 +27,8 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID
 
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
-from sqlalchemy import delete, select, update
+from atlas_tenancy import TenantScope
+from sqlalchemy import delete, func, select, update
 
 from ..db.models import BrowserHostRow
 from ..sandbox.native import WorkspaceRef
@@ -114,17 +115,38 @@ class HostRegistry:
         self._sessions = sessions
 
     async def register(self, ref: SandboxRef, user: UUID, kind: HostKind) -> None:
-        """登记（已登记的刷新拉起时间：附加件重入时）。"""
+        """登记（已登记的刷新拉起时间：附加件重入时）。
+
+        ★ 一条语句插入或更新，不能先查再插：模型一次发几条命令，各自都来确保同一个沙箱就绪，
+          同时登记会撞唯一键 —— 那会被当成沙箱没起来，把别的命令正在用的沙箱删掉。
+        """
+        # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
+        values = {
+            "sandbox_uuid": ref.sandbox_uuid,
+            "user_uuid": user,
+            "kind": kind,
+            "started_at": _now(),
+            "tenant_uuid": TenantScope.require(),
+        }
+        table = BrowserHostRow.__table__
         async with self._sessions() as session:
-            row = await _row(session, ref.sandbox_uuid)
-            if row is None:
-                session.add(
-                    BrowserHostRow(
-                        sandbox_uuid=ref.sandbox_uuid, user_uuid=user, kind=kind, started_at=_now()
-                    )
+            dialect = session.bind.dialect.name if session.bind else "postgresql"
+            if dialect in ("mysql", "mariadb"):
+                from sqlalchemy.dialects.mysql import insert as mysql_insert
+
+                stmt: Any = mysql_insert(table).values(values)
+                stmt = stmt.on_duplicate_key_update(
+                    started_at=stmt.inserted.started_at, updated_at=func.now()
                 )
             else:
-                row.started_at = _now()
+                from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                stmt = pg_insert(table).values(values)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["sandbox_uuid"],
+                    set_={"started_at": stmt.excluded.started_at, "updated_at": func.now()},
+                )
+            await session.execute(stmt)
             await session.commit()
 
     async def get(self, sandbox_uuid: UUID) -> HostRecord | None:

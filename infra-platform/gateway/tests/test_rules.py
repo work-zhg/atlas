@@ -244,13 +244,16 @@ def test_lua_settings_only_auth_routes() -> None:
     json.dumps(s)
 
 
-def _ingress_hosts() -> set[str]:
-    hosts: set[str] = set()
+def _ingress_paths() -> dict[str, list[tuple[str, str]]]:
+    """内部域名 → Ingress 放行的（路径, pathType）。"""
+    out: dict[str, list[tuple[str, str]]] = {}
     for f in [*DEPLOY.glob("local/*.yaml"), *DEPLOY.glob("server/*.yaml")]:
         for doc in yaml.safe_load_all(f.read_text(encoding="utf-8")):
             if doc and doc.get("kind") == "Ingress":
-                hosts |= {r["host"] for r in doc["spec"]["rules"]}
-    return hosts
+                for r in doc["spec"]["rules"]:
+                    paths = [(p["path"], p["pathType"]) for p in r["http"]["paths"]]
+                    out.setdefault(r["host"], []).extend(paths)
+    return out
 
 
 def test_every_service_has_internal_ingress() -> None:
@@ -261,4 +264,29 @@ def test_every_service_has_internal_ingress() -> None:
     table = load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
     s = table.settings
     want = {s.internal_host(svc.name) for svc in table.services} | {s.internal_host("langfuse")}
-    assert sorted(want - _ingress_hosts()) == []
+    assert sorted(want - _ingress_paths().keys()) == []
+
+
+def test_every_api_route_is_let_through_by_its_ingress() -> None:
+    """网关登记了的接口路径，内部 Ingress 也要放行。
+
+    有的服务只放行几段路径（KMS 的加解密接口不对外），网关加了路由、Ingress 忘了加就是 404。
+    """
+
+    def covered(subpath: str, paths: list[tuple[str, str]]) -> bool:
+        want = subpath.split("*")[0]  # 中间带 * 的，看 * 之前那一段
+        return any(
+            want == path if kind == "Exact" else (want + "/").startswith(path.rstrip("/") + "/")
+            for path, kind in paths
+        )
+
+    table = load(ROUTES, ENV)
+    ingress = _ingress_paths()
+    missing = [
+        f"{svc.name} {route.subpath}"
+        for svc in table.services
+        if svc.kind == "api"
+        for route in svc.routes
+        if not covered(route.subpath, ingress[table.settings.internal_host(svc.name)])
+    ]
+    assert missing == []
