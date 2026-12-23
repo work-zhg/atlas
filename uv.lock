@@ -42,6 +42,7 @@ members = [
     "atlas-modelgateway",
     "atlas-netguard",
     "atlas-notices",
+    "atlas-objectstore",
     "atlas-opsapi",
     "atlas-opscenter",
     "atlas-redis",
@@ -456,6 +457,7 @@ dependencies = [
     { name = "atlas-modelgateway" },
     { name = "atlas-netguard" },
     { name = "atlas-notices" },
+    { name = "atlas-objectstore" },
     { name = "atlas-opsapi" },
     { name = "atlas-opscenter" },
     { name = "atlas-redis" },
@@ -510,6 +512,7 @@ requires-dist = [
     { name = "atlas-modelgateway", editable = "agent-platform/services/modelgateway" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
     { name = "atlas-notices", editable = "infra-platform/libs/notices" },
+    { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-opscenter", editable = "opscenter/services/opscenter" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
@@ -544,6 +547,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-kube" },
+    { name = "minio" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "redis" },
@@ -554,6 +558,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-kube", editable = "infra-platform/libs/kube" },
+    { name = "minio", specifier = ">=7.2.16" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "redis", specifier = ">=5.2" },
@@ -590,6 +595,7 @@ dependencies = [
     { name = "atlas-lifecycle" },
     { name = "atlas-netguard" },
     { name = "atlas-notices" },
+    { name = "atlas-objectstore" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-redislock" },
@@ -632,6 +638,7 @@ requires-dist = [
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
     { name = "atlas-notices", editable = "infra-platform/libs/notices" },
+    { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
@@ -1049,13 +1056,13 @@ dependencies = [
     { name = "atlas-base" },
     { name = "atlas-jobs" },
     { name = "atlas-lifecycle" },
+    { name = "atlas-objectstore" },
     { name = "atlas-opsapi" },
     { name = "atlas-redis" },
     { name = "atlas-redislock" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
     { name = "beautifulsoup4" },
-    { name = "boto3" },
     { name = "celery", extra = ["redis"] },
     { name = "charset-normalizer" },
     { name = "fastapi" },
@@ -1087,13 +1094,13 @@ requires-dist = [
     { name = "atlas-base", editable = "infra-platform/libs/base" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
-    { name = "boto3", specifier = ">=1.35" },
     { name = "celery", extras = ["redis"], specifier = ">=5.4" },
     { name = "charset-normalizer", specifier = ">=3.3" },
     { name = "fastapi", specifier = ">=0.115" },
@@ -1321,6 +1328,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "atlas-objectstore"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/objectstore" }
+dependencies = [
+    { name = "boto3" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "boto3", specifier = ">=1.35" }]
+
+[[package]]
 name = "atlas-opsapi"
 version = "0.1.0"
 source = { editable = "infra-platform/libs/opsapi" }
@@ -1496,10 +1514,10 @@ dependencies = [
     { name = "atlas-appconfig" },
     { name = "atlas-base" },
     { name = "atlas-lifecycle" },
+    { name = "atlas-objectstore" },
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
-    { name = "boto3" },
     { name = "fastapi" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
@@ -1515,10 +1533,10 @@ requires-dist = [
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-base", editable = "infra-platform/libs/base" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
-    { name = "boto3", specifier = ">=1.35" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "python-multipart", specifier = ">=0.0.9" },
@@ -4294,6 +4312,22 @@ wheels = [
 ]
 
 [[package]]
+name = "minio"
+version = "7.2.20"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "argon2-cffi" },
+    { name = "certifi" },
+    { name = "pycryptodome" },
+    { name = "typing-extensions" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/40/df/6dfc6540f96a74125a11653cce717603fd5b7d0001a8e847b3e54e72d238/minio-7.2.20.tar.gz", hash = "sha256:95898b7a023fbbfde375985aa77e2cd6a0762268db79cf886f002a9ea8e68598", size = 136113, upload-time = "2025-11-27T00:37:15.569Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3e/9a/b697530a882588a84db616580f2ba5d1d515c815e11c30d219145afeec87/minio-7.2.20-py3-none-any.whl", hash = "sha256:eb33dd2fb80e04c3726a76b13241c6be3c4c46f8d81e1d58e757786f6501897e", size = 93751, upload-time = "2025-11-27T00:37:13.993Z" },
+]
+
+[[package]]
 name = "mmh3"
 version = "5.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -5363,6 +5397,32 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/1b/7d/92392ff7815c21062bea51aa7b87d45576f649f16458d78b7cf94b9ab2e6/pycparser-3.0.tar.gz", hash = "sha256:600f49d217304a5902ac3c37e1281c9fe94e4d0489de643a9504c5cdfdfc6b29", size = 103492, upload-time = "2026-01-21T14:26:51.89Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe98e3/pycparser-3.0-py3-none-any.whl", hash = "sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992", size = 48172, upload-time = "2026-01-21T14:26:50.693Z" },
+]
+
+[[package]]
+name = "pycryptodome"
+version = "4.8.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/a3/89358ba8afd9d20f9cda7043c5ef26bbb69a563a5b068a9df9e51c2dc0de/pycryptodome-4.8.0.tar.gz", hash = "sha256:5b3f2e89b0c2850ece98c8df35aac1b7b5fece17a48bf09b2cab04c64662c562", size = 2109214, upload-time = "2026-12-13T11:31:28.7Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/c6/bbb4d0061dcc044ad5729b76b73a576ee955ef178bab8e353d191f3f2786/pycryptodome-4.8.0-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:728b594290281a943b697823d188320c9a2efc63f7073e192c6152c717007a56", size = 2157503, upload-time = "2026-12-13T11:30:24.736Z" },
+    { url = "https://files.pythonhosted.org/packages/20/38/fd856bc58871665cb8116c6ecf1b318c9edd3cbf469c32a917b211169cd5/pycryptodome-4.8.0-cp315-cp315t-macosx_10_15_x86_64.whl", hash = "sha256:9121a871f251492ebaa695e7d4a1f8fce60fe4010a14d11b81544b0bc604f165", size = 1850809, upload-time = "2026-12-13T11:30:27.128Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/aa/91007a24efa5178839fa8c2af7902487c90c47f07659b2ca440f7cac2591/pycryptodome-4.8.0-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:7d407b77ea394efadf4a42b7579ef3cd51d924a7afed59a401dc6652cf3052c2", size = 3034859, upload-time = "2026-12-13T11:30:29.307Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/5f/96b691590a6deff89defb46534a2084b6c59288c1567e9eb7fa4c61a963f/pycryptodome-4.8.0-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b909c134e2f5c621a3455979c58344c127b58f587b8249b39374017aa46771b1", size = 3648205, upload-time = "2026-12-13T11:30:31.646Z" },
+    { url = "https://files.pythonhosted.org/packages/48/59/45160d3d5aa47bb25fc01497b0297e1490514b927ddaf224d9c95b57bfa3/pycryptodome-4.8.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:9f7abc918ab56da4ea25b547993e070e031ac73cf15069e2a5fe61578ab4acf5", size = 3072399, upload-time = "2026-12-13T11:30:34.125Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/f8/42be676821bb9ff212835e888b9adfe9f4e5f291a433334d17ea206ce7b2/pycryptodome-4.8.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:2bc8630807b3ec20e1d3ef729c2a2360f25bc2bd769d024aeac0ed3c8ee1a5b5", size = 4384253, upload-time = "2026-12-13T11:30:37.166Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/cd/c291c85bf68e6bd0e5715349d08213757f0636d5136c1d33b2729cbbe6e0/pycryptodome-4.8.0-cp315-cp315t-win32.whl", hash = "sha256:8056052904935ca2ffa444305216f53e624737d9d8aed17910695fa6f3c8588f", size = 1652619, upload-time = "2026-12-13T11:30:39.227Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/42/3782b2552e23541545f01a337d0cc4359edccc8ef4c339ee99e5ac0a19f2/pycryptodome-4.8.0-cp315-cp315t-win_amd64.whl", hash = "sha256:f848176dce9d687d53050bed3e7d20044da22ead6dfab2e1cfd320a65ae3833f", size = 2064766, upload-time = "2026-12-13T11:30:41.381Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/e5/8e1b465f8bd6346be3e8279fdfa4b41f8ef214e79bee3db97129b8828f50/pycryptodome-4.8.0-cp315-cp315t-win_arm64.whl", hash = "sha256:bc083ebeb9c55e99f49e630796ef35c5a10b9df25ff8eec7b2b6153e51064ea3", size = 1756476, upload-time = "2026-12-13T11:30:43.532Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/9c/e8b7b7aa97730afd92d9c3e9c1d9bba6291a384b806c94765a1766532903/pycryptodome-4.8.0-cp39-abi3-macosx_10_9_universal2.whl", hash = "sha256:01a99d36af12e6c60770f106cb949ac43bb5fbee65ba2ca2f7d94604406d210a", size = 2151861, upload-time = "2026-12-13T11:30:45.695Z" },
+    { url = "https://files.pythonhosted.org/packages/90/24/beb97dfe8b35ea1d41c77a36c52c5458ed958a10bda4817b3f01a8632220/pycryptodome-4.8.0-cp39-abi3-macosx_10_9_x86_64.whl", hash = "sha256:28c5850ce2c158153bf11422ceaaf677fbf16aade1dbb792b2326257a8e47021", size = 1843034, upload-time = "2026-12-13T11:30:47.697Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/2d/e51b857c1cdebe7e90df3df415b8b7751f8287f19484f56730eeae608a5f/pycryptodome-4.8.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d368119c7d9106cf32000177f5a7633f806f76489b84d3db43103488c0f10e8e", size = 3029569, upload-time = "2026-12-13T11:30:50.086Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/03/2573163d7d9f89d573791672c5f2b7bd46cf39300e8f3e88599d4b8e2a7b/pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5e9e11bd78cd597c1b1c77097f5538c769de9fe3197619a83d089042359ba7d4", size = 3634551, upload-time = "2026-12-13T11:30:53.158Z" },
+    { url = "https://files.pythonhosted.org/packages/89/f7/6f427ad8e167b567e01743bdadfc9cbb2b25c9637ae56f648e525a10fde9/pycryptodome-4.8.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:0fba27cb9190f280c0ed4678265d5a8142875f7b93dfcfa9b1e64d47f6556935", size = 3060725, upload-time = "2026-12-13T11:30:55.822Z" },
+    { url = "https://files.pythonhosted.org/packages/69/92/82ba5398d47e26198160bb03112e81d2e9c48986b264df0a3b4c0a3b7a64/pycryptodome-4.8.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:37316a38f460ae946c626af35b80009fc4ade33fb0261b419ec337446d0b555d", size = 4374618, upload-time = "2026-12-13T11:30:58.285Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/d5/46be7187ffdea7a01ab32ab16cc36ec5847572dbfaa07e2d342f27b31aa2/pycryptodome-4.8.0-cp39-abi3-win32.whl", hash = "sha256:476ff719c9857278594c7d9405d12561307f4c7ec440a6920676872fa6cf5595", size = 1635981, upload-time = "2026-12-13T11:31:00.628Z" },
+    { url = "https://files.pythonhosted.org/packages/10/c5/2b3a1b6a9ca5578903f78a51bae4f2e7bd23f9c3bd2670cecb3f88bea841/pycryptodome-4.8.0-cp39-abi3-win_amd64.whl", hash = "sha256:c8898b32d09d64b8101f02092f398e4754436a979c3d2a7897cfa8af2bccf008", size = 2030413, upload-time = "2026-12-13T11:31:02.409Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/f9/c5643f1d114bc73384d635d109e1cb7575e76de1d5977f9111edf0748883/pycryptodome-4.8.0-cp39-abi3-win_arm64.whl", hash = "sha256:d70ce02728ff4d165cd14e4726a18268fcbd1418773042deac81305d574708a7", size = 1720951, upload-time = "2026-12-13T11:31:03.989Z" },
 ]
 
 [[package]]

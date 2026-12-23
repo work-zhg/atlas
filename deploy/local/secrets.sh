@@ -3,7 +3,7 @@
 #
 # ★ 凭据从仓库根的 .env 读，或者在集群里现生成，建成 Secret —— 不进任何 YAML，因为 YAML 会进 git。
 # ★ 每个 Secret 挂给哪个服务、当哪个设置用，写在 deploy/services/<服务>.yaml 的 secrets。
-# ★ 数据库、Redis 的运行账号不在这里：账号任务建（deploy/services/accounts.yaml）。
+# ★ 数据库、Redis、对象存储的运行账号不在这里：账号任务建（deploy/services/accounts.yaml）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -19,10 +19,16 @@ put() { kubectl -n "$NS" create secret generic "$@" --dry-run=client -o yaml | k
 #   比如浏览器登录态的密钥一换，库里存的登录态就全解不开了
 secret_value() { kubectl -n "$NS" get secret "$1" --ignore-not-found -o jsonpath="{.data.$2}" | base64 --decode; }
 
-# 智能体的对象存储账号
-put atlas-server-creds \
-  --from-literal=oss_access_key_id="${OSS_ACCESS_KEY_ID}" \
-  --from-literal=oss_access_key_secret="${OSS_ACCESS_KEY_SECRET}"
+# 对象存储的管理员（.env 里的）：只给账号任务用，各服务用它建的账号
+put atlas-storage-admin \
+  --from-literal=username="${OSS_ACCESS_KEY_ID}" \
+  --from-literal=password="${OSS_ACCESS_KEY_SECRET}"
+
+# 向量库的口令：沿用集群里已有的，没有才新生成
+QDRANT_KEY="$(secret_value atlas-qdrant api_key)"
+[ -n "$QDRANT_KEY" ] || QDRANT_KEY="$(openssl rand -hex 24)"
+put atlas-qdrant \
+  --from-literal=api_key="${QDRANT_KEY}"
 
 # 身份凭据（X-Identity-Grant）的签名密钥：Atlas 打开 CLI 会话时签、MCP 网关验，网关据此给上游写
 # 这一轮的 auth-uid（知识库按它判权限）。.env 里有就用；没有就沿用集群里已有的；都没有才新生成。
@@ -111,8 +117,3 @@ BROWSER_VIEW="$(secret_value atlas-browser view_secret)"
 put atlas-browser \
   --from-literal=state_keys="${BROWSER_KEYS}" \
   --from-literal=view_secret="${BROWSER_VIEW}"
-
-# 技能应用、知识库的对象存储账号
-put atlas-oss-creds \
-  --from-literal=oss_access_key_id="${OSS_ACCESS_KEY_ID}" \
-  --from-literal=oss_access_key_secret="${OSS_ACCESS_KEY_SECRET}"

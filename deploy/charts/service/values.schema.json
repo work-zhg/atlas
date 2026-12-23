@@ -24,6 +24,7 @@
     "params": {"type": "string"},
     "database": {"type": "boolean"},
     "redis": {"type": "boolean"},
+    "storage": {"type": "boolean"},
     "migrate": {"enum": ["init", "job"]},
     "secrets": {
       "type": "object",

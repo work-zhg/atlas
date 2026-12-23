@@ -112,9 +112,19 @@ fi
 
 # ── 服务和页面 ────────────────────────────────────────────────────
 release apply
-# 改用部署模板之前留下的：三个页面共用的一个 Pod、迁移任务、改了名的 ConfigMap。新的都起来了才删
+# 沙箱、会话 Pod 挂对象存储用的账号：账号任务建好了，抄一份给挂载的组件（05-csi-s3.yaml）。
+# 已经挂着的不受影响，新挂的才用它
+storage_login() { kubectl -n atlas-system get secret atlas-oss-sandbox -o jsonpath="{.data.$1}" | base64 --decode; }
+kubectl -n kube-system create secret generic atlas-oss-csi \
+  --from-literal=accessKeyID="$(storage_login username)" \
+  --from-literal=secretAccessKey="$(storage_login password)" \
+  --from-literal=endpoint="http://${OSS_ADDR}" --from-literal=region="${OSS_REGION:-us-east-1}" \
+  --dry-run=client -o yaml | kubectl apply -f -
+# 以前留下、现在没人用的：三个页面共用的一个 Pod、迁移任务、改了名的 ConfigMap，装着对象存储管理员口令的
+# 两个 Secret。新的都起来了才删
 kubectl -n atlas-system delete --ignore-not-found deployment/atlas-frontends service/atlas-frontends \
-  ingress/atlas-frontends job/atlas-server-migrate configmap/atlas-params-atlas
+  ingress/atlas-frontends job/atlas-server-migrate configmap/atlas-params-atlas \
+  secret/atlas-server-creds secret/atlas-oss-creds
 
 # ── 全部起来以后 ───────────────────────────────────────────────────
 if [ "$DATAPLATFORM" = on ]; then

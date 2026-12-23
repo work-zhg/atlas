@@ -105,33 +105,11 @@ def make_space_files(settings: Any, space: str) -> UserFiles | None:
 
 def make_s3_client(settings: Any) -> Any:
     """对象存储的 S3 client（调用方已确认 settings.workspace_configured）。"""
-    import boto3
-    from botocore.config import Config
+    from atlas_objectstore import make_s3_client as make
 
-    return boto3.client(
-        "s3",
-        endpoint_url=settings.oss_endpoint,
-        region_name=settings.oss_region,
-        aws_access_key_id=(
-            settings.oss_access_key_id.get_secret_value() if settings.oss_access_key_id else None
-        ),
-        aws_secret_access_key=(
-            settings.oss_access_key_secret.get_secret_value()
-            if settings.oss_access_key_secret
-            else None
-        ),
-        config=Config(
-            s3={"addressing_style": settings.oss_addressing_style},
-            # ★ 必须关掉 boto3 的默认上传校验和。
-            #
-            #   botocore >= 1.36 起，PutObject 默认带上 x-amz-sdk-checksum-algorithm
-            #   与 x-amz-checksum-crc32。阿里云 OSS 与 GCS 的 S3 兼容层都不认这套
-            #   新流程，签名算出来对不上 —— 报的还是 **SignatureDoesNotMatch**，
-            #   指向凭据而不是指向真因，排查会先去翻 key。
-            #
-            #   moto 不校验签名，所以这个 bug 在内存测试里永远看不见：
-            #   第一次对着真 GCS 写文件就撞上了。
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-        ),
+    return make(
+        login=settings.oss_login,
+        endpoint=settings.oss_endpoint,
+        region=settings.oss_region,
+        addressing_style=settings.oss_addressing_style,
     )

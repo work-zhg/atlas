@@ -25,8 +25,27 @@ job["spec"]["template"]["spec"]["containers"][0]["args"] = sys.argv[1:]
 job["metadata"].pop("ownerReferences", None)
 json.dump(job, sys.stdout)' "$@" | kubectl apply -f - >/dev/null
 deploy/local/wait_job.sh "$job" 3600
-# 记下收没收回：deploy/server/deploy.sh 按它决定 Langfuse 用哪个口令连库
+# 向量库开始（或不再）认口令：它只在启动时读，所以要重启，检索停几秒。本机的向量库不在集群里，不管它
+vector_store() {  # vector_store <口令，空 = 不要口令>
+  local now
+  kubectl -n atlas-infra get statefulset/qdrant >/dev/null 2>&1 || return 0
+  now="$(kubectl -n atlas-infra get secret qdrant --ignore-not-found -o jsonpath='{.data.api_key}' | base64 --decode)"
+  [ "$now" != "$1" ] || return 0
+  if [ -n "$1" ]; then
+    kubectl -n atlas-infra create secret generic qdrant --from-literal=api_key="$1" --dry-run=client -o yaml \
+      | kubectl apply -f - >/dev/null
+  else
+    kubectl -n atlas-infra delete secret qdrant >/dev/null
+  fi
+  kubectl -n atlas-infra rollout restart statefulset/qdrant
+  kubectl -n atlas-infra rollout status statefulset/qdrant --timeout=300s
+}
+# 标签记下收没收回：deploy/server/deploy.sh 按它决定 Langfuse 用哪个口令连库
 case "$*" in
-  seal) kubectl -n $NS label secret atlas-accounts sealed=true --overwrite >/dev/null ;;
-  "seal --undo") kubectl -n $NS label secret atlas-accounts sealed- >/dev/null ;;
+  seal)
+    vector_store "$(kubectl -n $NS get secret atlas-qdrant -o jsonpath='{.data.api_key}' | base64 --decode)"
+    kubectl -n $NS label secret atlas-accounts sealed=true --overwrite >/dev/null ;;
+  "seal --undo")
+    vector_store ""
+    kubectl -n $NS label secret atlas-accounts sealed- >/dev/null ;;
 esac

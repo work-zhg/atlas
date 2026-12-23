@@ -1,5 +1,5 @@
-# 账号任务（infra-platform/accounts）：照清单 deploy/local/config/accounts.yaml 给每个服务建数据库、账号和 Redis 账号，
-# 口令随机生成，写进各服务自己的 Secret（atlas-db-<服务>、atlas-db-<服务>-migrate、atlas-redis-<服务>）。
+# 账号任务（infra-platform/accounts）：照清单 deploy/local/config/accounts.yaml 给每个服务建数据库、数据库账号、Redis 账号、对象存储账号，
+# 口令随机生成，写进各服务自己的 Secret（atlas-db-<服务>、atlas-db-<服务>-migrate、atlas-redis-<服务>、atlas-oss-<服务>）。
 #
 # 三种时候跑：
 #   · 每次部署：apply.sh 在起服务之前跑 apply，现状和清单不一样就改回来
@@ -7,7 +7,7 @@
 #   · 手动：deploy/local/accounts.sh check | rotate <服务> | seal（说明见 infra-platform/accounts/README.md）；
 #     用的也是这份模板（kubectl create job --from），只是参数不同
 #
-# ★ 只有它拿着数据库、Redis 的管理员口令（Secret atlas-accounts，secrets.sh 建）。
+# ★ 只有它拿着数据库、Redis、对象存储的管理员口令（Secret atlas-accounts、atlas-storage-admin，secrets.sh 建）。
 service: accounts
 database: false   # 用的是管理员账号，不是自己的运行账号
 workloads:
@@ -32,10 +32,13 @@ workloads:
               atlas-db-devicegw, atlas-db-devicegw-migrate, atlas-redis-devicegw, atlas-db-teamflow,
               atlas-db-teamflow-migrate, atlas-redis-teamflow, atlas-db-opscenter, atlas-db-opscenter-migrate,
               atlas-db-kms, atlas-db-kms-migrate, atlas-db-coderepo, atlas-db-coderepo-migrate, atlas-db-report,
-              atlas-db-report-migrate, atlas-redis-report, atlas-db-dataplatform, atlas-db-dataplatform-migrate
+              atlas-db-report-migrate, atlas-redis-report, atlas-db-dataplatform, atlas-db-dataplatform-migrate,
+              atlas-oss-agent, atlas-oss-skill, atlas-oss-knowledge, atlas-oss-sandbox, atlas-oss-langfuse
             ]
           # 「建」没法按名字限制（K8s 的规矩）：能建新的，但读不了、改不了上面没点名的
           - {apiGroups: [""], resources: [secrets], verbs: [create]}
 secrets:
   database_admin_password: {secret: atlas-accounts, key: database_admin_password}
   redis_admin_password: {secret: atlas-accounts, key: redis_admin_password}
+  storage_admin_user: {secret: atlas-storage-admin, key: username}
+  storage_admin_password: {secret: atlas-storage-admin, key: password}

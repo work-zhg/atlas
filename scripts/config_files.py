@@ -19,6 +19,7 @@ import json
 import re
 import sys
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -257,8 +258,8 @@ def _check_accounts(
     deployment: Deployment, pods: list[tuple[str, str, dict[str, Any]]], role: dict[str, Any]
 ) -> list[str]:
     """账号清单（accounts.yaml）和各处对得上：服务都有账号、挂的是自己的、账号任务写得了 Secret。"""
-    listed = settings_class("accounts").model_validate(_config(deployment, "accounts"))
-    services = getattr(listed, "services")  # noqa: B009  AppSettings 上没有这一项
+    listed: Any = settings_class("accounts").model_validate(_config(deployment, "accounts"))
+    services = listed.services
     problems = [
         f"accounts.yaml 里没有 {name}" for name in SERVICES if name not in {*services, "accounts"}
     ]
@@ -274,14 +275,25 @@ def _check_accounts(
             )
         if ("redis_url" in config) != (account.redis is not None):
             problems.append(f"{name} 用不用 Redis：config/{name}.yaml 和账号清单说的不一样")
-        logins = {"database": f"atlas-db-{name}"}
+        bucket = listed.storage_bucket if account.storage is not None else None
+        if config.get("oss_bucket") != bucket:
+            problems.append(
+                f"{name} 用的桶：config 里是 {config.get('oss_bucket')}，账号清单是 {bucket}"
+            )
+        #: Secret → 账号、口令挂成哪两个文件
+        logins = {f"atlas-db-{name}": ("database_user", "database_password")}
         if account.redis is not None:
-            logins["redis"] = f"atlas-redis-{name}"
+            logins[f"atlas-redis-{name}"] = ("redis_user", "redis_password")
+        if account.storage is not None:
+            logins[f"atlas-oss-{name}"] = ("oss_access_key_id", "oss_access_key_secret")
         migrate = f"atlas-db-{name}-migrate"
-        secrets |= {*logins.values(), migrate}
+        secrets |= {*logins, migrate}
         for where, owner, pod in pods:
             if owner == name:
                 problems += _check_logins(where, pod, name, logins, migrate)
+    secrets |= {f"atlas-oss-{name}" for name in listed.storage_clients}
+    grants = {n: a.storage for n, a in services.items() if a.storage is not None}
+    problems += _check_storage({**grants, **listed.storage_clients})
     granted = {n for r in role.get("rules", []) for n in r.get("resourceNames", [])}
     here = "services/accounts.yaml"
     problems += [f"{here}：能写的 Secret 里少了 {n}" for n in sorted(secrets - granted)]
@@ -289,8 +301,27 @@ def _check_accounts(
     return problems
 
 
+def _check_storage(grants: dict[str, Any]) -> list[str]:
+    """租户下的目录（{uuid}/_ 开头）只归一家：别家能写的范围盖住它时，要明说只读还是不能碰。"""
+    problems = []
+    for owner, theirs in grants.items():
+        for path in (p for p in theirs.write if p.startswith("{uuid}/_")):
+            for name, mine in grants.items():
+                if name == owner or not _covers(mine.write, path):
+                    continue
+                if not _covers((*mine.read, *mine.deny), path):
+                    problems.append(
+                        f"accounts.yaml：{name} 能写 {owner} 的 {path}，要放进它的 read 或 deny"
+                    )
+    return problems
+
+
+def _covers(patterns: tuple[str, ...], path: str) -> bool:
+    return any(fnmatchcase(path, pattern) for pattern in patterns)
+
+
 def _check_logins(
-    where: str, pod: dict[str, Any], name: str, logins: dict[str, str], migrate: str
+    where: str, pod: dict[str, Any], name: str, logins: dict[str, tuple[str, str]], migrate: str
 ) -> list[str]:
     problems = []
     mounted = {
@@ -302,8 +333,8 @@ def _check_logins(
     migrates = [c for c in _all_containers(pod) if c.get("args") == ["migrate"]]
     only_migrates = len(migrates) == len(_all_containers(pod))  # 单独的迁移任务，不用运行账号
     if not only_migrates:
-        for what, secret in logins.items():
-            for key, field in (("username", f"{what}_user"), ("password", f"{what}_password")):
+        for secret, fields in logins.items():
+            for key, field in zip(("username", "password"), fields, strict=True):
                 if (f"{name}.secrets/{field}", secret, key) not in mounted:
                     problems.append(f"{where}：没有从 {secret} 挂 {field}")
     volume = {v["name"] for v in pod["volumes"] if v.get("secret", {}).get("secretName") == migrate}

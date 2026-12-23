@@ -11,6 +11,12 @@ database_url: "postgresql://atlas@localhost:5433/postgres"
 # 【必填】
 redis_url: "redis://localhost:6380"
 
+# 对象存储（MinIO）的地址；不配就不管对象存储的账号
+# storage_url:
+
+# 大家共用的桶
+# storage_bucket: "atlas-dev"
+
 # 各服务的 Secret 写在哪个命名空间
 # secret_namespace: "atlas-system"
 
@@ -19,6 +25,9 @@ redis_url: "redis://localhost:6380"
 
 # 服务 → 它的账号
 # services: {}
+
+# 不是我们的服务、但也要碰对象存储的。★ 不跟着每季度换口令：它们只在启动或挂载时读一次
+# storage_clients: {}
 
 # ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
 
@@ -30,3 +39,8 @@ redis_url: "redis://localhost:6380"
 
 # Redis 管理员（atlas-admin）的口令，第一次跑时按它建
 # redis_admin_password:
+
+# 对象存储的管理员
+# storage_admin_user:
+
+# storage_admin_password:

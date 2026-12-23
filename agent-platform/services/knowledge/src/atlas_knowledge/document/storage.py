@@ -5,7 +5,6 @@
     {oss_prefix}/{dataset_uuid}          之前建的库（对象原地不动）
 
 ★ 同步接口（boto3 是同步的）；调用方用 asyncio.to_thread 包。
-★ 与 atlas-skill 各自实现，不抽公共包（同 access/auth.py 的理由）。
 """
 
 from __future__ import annotations
@@ -75,26 +74,12 @@ def make_storage(settings: KnowledgeSettings) -> S3FileStorage:
     if not settings.storage_configured:
         raise StorageNotConfigured("没有配置对象存储（OSS_BUCKET / ATLAS_KB_OSS_BUCKET）")
 
-    import boto3
-    from botocore.config import Config
+    from atlas_objectstore import make_s3_client
 
-    client = boto3.client(
-        "s3",
-        endpoint_url=settings.oss_endpoint,
-        region_name=settings.oss_region,
-        aws_access_key_id=(
-            settings.oss_access_key_id.get_secret_value() if settings.oss_access_key_id else None
-        ),
-        aws_secret_access_key=(
-            settings.oss_access_key_secret.get_secret_value()
-            if settings.oss_access_key_secret
-            else None
-        ),
-        config=Config(
-            s3={"addressing_style": settings.oss_addressing_style},
-            # ★ botocore ≥ 1.36 的默认上传校验和不被 OSS 的 S3 兼容层认（同运行时）
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-        ),
+    client = make_s3_client(
+        login=settings.oss_login,
+        endpoint=settings.oss_endpoint,
+        region=settings.oss_region,
+        addressing_style=settings.oss_addressing_style,
     )
     return S3FileStorage(client, settings.oss_bucket or "")

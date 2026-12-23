@@ -35,6 +35,8 @@ jobs:
     env:
       DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test
       REDIS_URL: redis://localhost:6380/15
+      # 账号任务的测试要一个真的 MinIO：建账号、权限管不管用，内存里的假桶测不出来
+      MINIO_TEST_URL: http://atlas-test:atlas-test-secret@localhost:9000
       DEFAULT_USER_ID: 00000000-0000-0000-0000-000000000001
 
     steps:
@@ -86,6 +88,14 @@ jobs:
 
       - name: Migrate
         run: uv run python -m atlas_agent migrate
+
+      # services 里的容器不能带启动参数，MinIO 要带。版本和服务器上的是同一个
+      - name: Start MinIO
+        run: |
+          image="$(sed -n 's/^ *image: \(cgr.dev\/chainguard\/minio@sha256:[0-9a-f]*\)$/\1/p' deploy/server/10-infra.yaml)"
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=atlas-test \
+            -e MINIO_ROOT_PASSWORD=atlas-test-secret "$image" server /tmp/data
+          curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:9000/minio/health/ready
 
       # ★ 按目录逐个跑：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉
       - name: Test

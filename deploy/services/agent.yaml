@@ -4,6 +4,7 @@
 # ★ 身份在请求头里、内网免令牌，只能经网关对外；评测 / 运维用 deploy/local/forward.sh。
 service: agent
 redis: true
+storage: true
 migrate: job   # 它是先停旧的再起新的：迁移单独先跑，失败时旧的还在服务
 workloads:
   server:
@@ -35,8 +36,6 @@ workloads:
             verbs: [get, patch]
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: atlas}
-  oss_access_key_id: {secret: atlas-server-creds, key: oss_access_key_id}
-  oss_access_key_secret: {secret: atlas-server-creds, key: oss_access_key_secret}
   opensandbox_sbx_api_key: {secret: atlas-opensandbox, key: sbx_api_key}
   opensandbox_cli_api_key: {secret: atlas-opensandbox, key: cli_api_key}
   # 评测用的沙箱、出网代理：没装就没有

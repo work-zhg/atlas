@@ -52,6 +52,11 @@ def test_what_we_deploy_is_right() -> None:
         ("local/config/report.yaml", "asyncpg://__HOST", "asyncpg://atlas:atlas@__HOST", "report"),
         ("local/config/kms.yaml", 'atlas_kms"', 'atlas_kmz"', "kms"),
         ("local/config/teamflow.yaml", "redis_url:", "#redis_url:", "teamflow"),
+        ("services/skill.yaml", "storage: true\n", "", "没有从 atlas-oss-skill 挂"),
+        ("services/accounts.yaml", ", atlas-oss-sandbox", "", "少了 atlas-oss-sandbox"),
+        ("local/config/skill.yaml", '"atlas-dev"', '"atlas-prod"', "skill 用的桶"),
+        ("local/config/accounts.yaml", ', "{uuid}/_knowledge/*"]', "]", "agent 能写 knowledge 的"),
+        ("local/config/accounts.yaml", ' deny: ["{uuid}/_*"],', "", "sandbox 能写 skill 的"),
         # 配置文件、系统参数、机密
         ("local/config/report.yaml", "database_url:", "databse_url:", "是不是 database_url"),
         ("local/params/kms.json", '": ', 'x": ', "这个系统参数"),

@@ -4,7 +4,7 @@ database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_knowledge"
 redis_url: "redis://__HOST_IP__:6380/3"
 # 向量库
 qdrant_url: "http://__HOST_IP__:6333"
-# 对象存储（S3 兼容）。密钥在 Secret atlas-oss-creds
+# 对象存储（S3 兼容）。账号在 Secret atlas-oss-knowledge，由账号任务建
 oss_endpoint: "http://__HOST_IP__:9000"
 oss_bucket: "atlas-dev"
 oss_addressing_style: "path"

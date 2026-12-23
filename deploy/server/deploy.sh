@@ -143,6 +143,10 @@ langfuse_database_url() {  # 公用账号收回以后，管理员的口令在 Se
   fi
   echo "postgresql://atlas:${password}@postgres:5432/langfuse"
 }
+langfuse_storage() {  # $1 username | password：账号任务给它建的；第一次装时还没有，先用管理员的
+  local v; v="$(secret_value atlas-system atlas-oss-langfuse "$1")"
+  [ "$1" = username ] && echo "${v:-$OSS_ACCESS_KEY_ID}" || echo "${v:-$OSS_ACCESS_KEY_SECRET}"
+}
 
 # ── 1. 依赖服务 ─────────────────────────────────────────────────────
 if [ "$MODE" != app ]; then
@@ -175,10 +179,10 @@ kubectl -n atlas-infra create secret generic langfuse-runtime \
   --from-literal=NEXTAUTH_URL="${PUBLIC_SCHEME}://${LANGFUSE_HOST}" --from-literal=NEXTAUTH_SECRET="$LF_NEXTAUTH" \
   --from-literal=LANGFUSE_INIT_PROJECT_PUBLIC_KEY="$LF_PK" --from-literal=LANGFUSE_INIT_PROJECT_SECRET_KEY="$LF_SK" \
   --from-literal=LANGFUSE_INIT_USER_PASSWORD="$LF_PW" \
-  --from-literal=LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID="${OSS_ACCESS_KEY_ID}" \
-  --from-literal=LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY="${OSS_ACCESS_KEY_SECRET}" \
-  --from-literal=LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID="${OSS_ACCESS_KEY_ID}" \
-  --from-literal=LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY="${OSS_ACCESS_KEY_SECRET}" \
+  --from-literal=LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID="$(langfuse_storage username)" \
+  --from-literal=LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY="$(langfuse_storage password)" \
+  --from-literal=LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID="$(langfuse_storage username)" \
+  --from-literal=LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY="$(langfuse_storage password)" \
   --dry-run=client -o yaml | kubectl apply -f -
 # 不装 Jaeger、Langfuse 时 collector 照收、直接丢弃（应用清单不用改）
 COLLECTOR_CONFIG=deploy/server/collector.yaml
@@ -204,8 +208,7 @@ if [ -z "${OPENSANDBOX_SRC:-}" ]; then
   [ -d "$OPENSANDBOX_SRC/manifests" ] || git -c http.proxy="${HTTPS_PROXY:-}" clone --depth 1 \
     --branch release-1.1.1 https://github.com/opensandbox-group/OpenSandbox.git "$OPENSANDBOX_SRC"
 fi
-OPENSANDBOX_SRC="$OPENSANDBOX_SRC" ATLAS_HOST_IP="$SERVER_IP" ATLAS_OSS_ADDR="minio.${INFRA}:9000" \
-  deploy/local/opensandbox.sh
+OPENSANDBOX_SRC="$OPENSANDBOX_SRC" deploy/local/opensandbox.sh
 fi
 
 # ── 3. 服务和页面 ───────────────────────────────────────────────────
@@ -220,11 +223,18 @@ for image in json.load(sys.stdin)["images"]:
     if ours and not keep & set(ours):
         print(image["id"])' | on_server "xargs -r crictl rmi >/dev/null"
 [ $# -eq 0 ] || exit 0
-# 第一次收回公用账号以后，数据库管理员的口令变了：Langfuse（用管理员账号连自己的库）换上新的再重启
+# 第一次部署完，Langfuse 要换两样再重启：收回公用账号以后，数据库管理员（它用这个连自己的库）的口令变了；
+# 账号任务给它建了自己的对象存储账号
 if kubectl -n atlas-infra get deploy/langfuse-web >/dev/null 2>&1 \
-   && [ "$(secret_value atlas-infra langfuse-runtime DATABASE_URL)" != "$(langfuse_database_url)" ]; then
-  kubectl -n atlas-infra patch secret langfuse-runtime --type=merge \
-    -p "{\"stringData\":{\"DATABASE_URL\":\"$(langfuse_database_url)\"}}"
+   && { [ "$(secret_value atlas-infra langfuse-runtime DATABASE_URL)" != "$(langfuse_database_url)" ] \
+     || [ "$(secret_value atlas-infra langfuse-runtime LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID)" != "$(langfuse_storage username)" ]; }; then
+  langfuse_user="$(langfuse_storage username)" langfuse_password="$(langfuse_storage password)"
+  kubectl -n atlas-infra patch secret langfuse-runtime --type=merge -p "{\"stringData\":{
+    \"DATABASE_URL\":\"$(langfuse_database_url)\",
+    \"LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID\":\"${langfuse_user}\",
+    \"LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY\":\"${langfuse_password}\",
+    \"LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID\":\"${langfuse_user}\",
+    \"LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY\":\"${langfuse_password}\"}}"
   kubectl -n atlas-infra rollout restart deploy/langfuse-web deploy/langfuse-worker
 fi
 # API 网关：路由表（infra-platform/gateway/routes.yaml）随代码变，重新渲染并 reload（配置不过不切）。

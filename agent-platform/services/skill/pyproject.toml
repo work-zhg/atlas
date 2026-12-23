@@ -18,7 +18,7 @@ dependencies = [
   "asyncpg>=0.30",
   "alembic>=1.14",
   "pydantic-settings>=2.6",
-  "boto3>=1.35",
+  "atlas-objectstore",
   "pyyaml>=6.0",
   # multipart/form-data 上传技能包
   "python-multipart>=0.0.9",

@@ -10,10 +10,11 @@ params: ""         # 系统参数的初始值（JSON）；空 = 这个服务没�
 
 database: true     # 用不用数据库：挂运行账号，迁移账号只给迁移的容器
 redis: false       # 用不用 Redis
+storage: false     # 用不用对象存储
 # 迁移在哪里跑：init = 新副本的初始化容器；job = 更新之前单独跑一个任务，做完才动服务
 migrate: init
 
-# 除数据库、Redis 账号以外的机密：设置项的名字 → 从哪个 Secret（或 ConfigMap）的哪一项来。
+# 除数据库、Redis、对象存储账号以外的机密：设置项的名字 → 从哪个 Secret（或 ConfigMap）的哪一项来。
 #   ops_api_key: {secret: atlas-ops-keys, key: report}
 #   egress_proxy: {secret: atlas-modelgw-creds, key: egress_proxy, optional: true}
 secrets: {}

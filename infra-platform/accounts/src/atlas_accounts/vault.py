@@ -3,6 +3,7 @@
 atlas-db-<服务>           现在用哪个运行账号、它的口令        常驻的容器挂它
 atlas-db-<服务>-migrate   迁移账号                          只有迁移的容器挂它
 atlas-redis-<服务>        Redis 账号
+atlas-oss-<名字>          对象存储现在用哪个账号、它的口令
 """
 
 from __future__ import annotations
@@ -13,7 +14,15 @@ from typing import Protocol
 
 from atlas_kube import KubeError, KubeNamespace
 
-__all__ = ["Credential", "KubeVault", "Vault", "database_secret", "migrate_secret", "redis_secret"]
+__all__ = [
+    "Credential",
+    "KubeVault",
+    "Vault",
+    "database_secret",
+    "migrate_secret",
+    "redis_secret",
+    "storage_secret",
+]
 
 
 @dataclass(frozen=True)
@@ -35,6 +44,10 @@ def migrate_secret(service: str) -> str:
 
 def redis_secret(service: str) -> str:
     return f"atlas-redis-{service}"
+
+
+def storage_secret(name: str) -> str:
+    return f"atlas-oss-{name}"
 
 
 class Vault(Protocol):

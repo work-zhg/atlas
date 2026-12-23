@@ -3,6 +3,7 @@
 #
 # ★ /internal/* 网关一律 404，只在集群内可达。
 service: skill
+storage: true
 workloads:
   skill:
     port: 8020
@@ -11,5 +12,3 @@ workloads:
     tmp: 512Mi   # 上传的技能包先落在这里扫描
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: skill}
-  oss_access_key_id: {secret: atlas-oss-creds, key: oss_access_key_id}
-  oss_access_key_secret: {secret: atlas-oss-creds, key: oss_access_key_secret}

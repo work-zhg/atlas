@@ -57,7 +57,7 @@ resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: {{ .memory }}}
 {{- end }}
 
 {{/*
-配置卷：配置文件 + 挂成文件的机密。数据库、Redis 的账号由账号任务建好写进 Secret，换口令时文件跟着变，不用重启。
+配置卷：配置文件 + 挂成文件的机密。数据库、Redis、对象存储的账号由账号任务建好写进 Secret，换口令时文件跟着变，不用重启。
 参数：root、load（进程）、login（要不要运行账号；单独的迁移任务不要）
 */}}
 {{- define "service.config" -}}
@@ -86,6 +86,13 @@ projected:
         items:
           - {key: username, path: {{ $name }}.secrets/redis_user}
           - {key: password, path: {{ $name }}.secrets/redis_password}
+    {{- end }}
+    {{- if $root.Values.storage }}
+    - secret:
+        name: atlas-oss-{{ $name }}
+        items:
+          - {key: username, path: {{ $name }}.secrets/oss_access_key_id}
+          - {key: password, path: {{ $name }}.secrets/oss_access_key_secret}
     {{- end }}
     {{- $wanted := .load.secrets | default (keys $root.Values.secrets | sortAlpha) }}
     {{- if and (hasKey .load "secrets") (not .load.secrets) }}{{ $wanted = list }}{{ end }}

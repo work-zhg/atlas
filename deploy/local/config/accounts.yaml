@@ -1,7 +1,9 @@
-# 账号清单（infra-platform/accounts）：每个服务在数据库、Redis 里能碰什么。部署时照它建账号、授权，
+# 账号清单（infra-platform/accounts）：每个服务在数据库、Redis、对象存储里能碰什么。部署时照它建账号、授权，
 # 口令随机生成、写进各服务自己的 Secret。新加一个服务，就在 services 下加一段。
 database_url: "postgresql://atlas@__HOST_IP__:5433/postgres"
 redis_url: "redis://__HOST_IP__:6380"
+storage_url: "http://__HOST_IP__:9000"
+storage_bucket: "atlas-dev"
 # 不归这里管、也不许服务账号连的库
 closed_databases: ["postgres", "langfuse"]
 
@@ -9,6 +11,9 @@ closed_databases: ["postgres", "langfuse"]
 #   一个服务漏连接，只会用完它自己的，不会把别人挤到连不上。PostgreSQL 一共 300 个
 # export：有导出视图给数据平台读，另建一个只读的抽数账号 export_<名字>
 # redis.keys / channels：能碰的键和频道。★ 新的键一律 atlas:<服务>: 开头；其余几种写法是以前留下的
+# storage：桶是共用的，靠目录分开。write 能读写删；read 只能读；deny 完全不能碰（压过 write）；
+#   browse 只能列出名字。{uuid} 是一个编号。★ {uuid}/ 可能是租户也可能是用户：各服务放在租户下的目录一律 _ 开头，
+#   能写 {uuid}/* 的要把它们排除掉，漏了 make config-check 会报
 services:
   usercenter: {database: atlas_usercenter, connections: 90, export: usercenter}
   agent:
@@ -18,7 +23,17 @@ services:
     redis:
       keys: ["atlas:*", "thread:*", "run:*", "idem:*"]
       channels: ["atlas:agent:*"]
-  skill: {database: atlas_skill, connections: 40}
+    storage:
+      # 每个人（或数字员工）的目录；应用工作空间，第一层是应用的编码：workspace_layout.py。
+      # ★ 再有应用用工作空间，这里和下面的 sandbox 都要加
+      write: ["{uuid}/*", "teamflow/*"]
+      read: ["{uuid}/_skills/*", "_skills/*"]   # 已发布的技能，拷给用的人
+      deny: ["{uuid}/_skills_drafts/*", "{uuid}/_knowledge/*"]
+      browse: [""]   # 清理旧布局（purge-legacy-workspaces）要看有哪些人
+  skill:
+    database: atlas_skill
+    connections: 40
+    storage: {write: ["{uuid}/_skills/*", "{uuid}/_skills_drafts/*", "_market/skills/*", "_skills/*"]}
   knowledge:
     database: atlas_knowledge
     connections: 120
@@ -27,6 +42,7 @@ services:
       keys: ["atlas:knowledge:*", "kb:*", "dataset*", "unacked*", "_kombu.*", "celery*", "*.reply.celery.pidbox*"]
       # 后两个也是 Celery 的（3 是 knowledge.yaml 里 redis_url 的库号）。它按模式订阅，这里要一字不差
       channels: ["atlas:knowledge:*", "/3.celery.pidbox", "/3.celeryev/worker.*"]
+    storage: {write: ["{uuid}/_knowledge/*", "_knowledge/*"]}
   memory: {database: atlas_memory, connections: 40}
   mcpgateway: {database: atlas_mcpgateway, connections: 40}
   modelgateway:
@@ -52,3 +68,10 @@ services:
     connections: 60
     redis: {keys: ["atlas:report:*"], channels: ["atlas:report:*"]}
   dataplatform: {database: atlas_dataplatform, connections: 60}
+
+# 不是我们的服务、但也要碰对象存储的。只在启动或挂载时读一次口令，不跟着每季度换
+storage_clients:
+  # 沙箱、会话 Pod 的 /data 和 /space：节点上的 s3fs 挂整个桶，再把每个人的目录给各自的 Pod。
+  # 目录本身它也要看、要建，所以 * 前面没有斜杠
+  sandbox: {write: ["{uuid}*", "teamflow*"], deny: ["{uuid}/_*"], browse: ["*"]}
+  langfuse: {write: ["langfuse-events/*", "langfuse-media/*"]}

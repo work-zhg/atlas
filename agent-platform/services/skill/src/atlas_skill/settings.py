@@ -140,6 +140,10 @@ class SkillSettings(ServiceSettings):
     def storage_configured(self) -> bool:
         return bool(self.oss_bucket)
 
+    def oss_login(self) -> tuple[str, str] | None:
+        """现在该用哪个账号读写对象存储。每次现读：换口令不用重启。"""
+        return self.login_pair("oss_access_key_id", "oss_access_key_secret")
+
 
 @lru_cache
 def get_settings() -> SkillSettings:

@@ -4,6 +4,7 @@
 # ★ CLI 智能体经 MCP 网关上的平台服务调检索接口（deploy/server/mcp-knowledge.yaml），这里不开 MCP 端点。
 service: knowledge
 redis: true
+storage: true
 workloads:
   knowledge:
     container: api
@@ -29,8 +30,8 @@ workloads:
     memory: {request: 1Gi, limit: 1536Mi}
     tmp: 1Gi
     scratch: *models
-    secrets: [oss_access_key_id, oss_access_key_secret]
+    secrets: [qdrant_api_key]
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: knowledge}
-  oss_access_key_id: {secret: atlas-oss-creds, key: oss_access_key_id}
-  oss_access_key_secret: {secret: atlas-oss-creds, key: oss_access_key_secret}
+  # 向量库只有它在用，所以就一个口令。向量库那边从什么时候开始认：accounts.sh seal
+  qdrant_api_key: {secret: atlas-qdrant, key: api_key}

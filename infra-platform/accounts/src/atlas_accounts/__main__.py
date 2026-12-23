@@ -2,7 +2,7 @@
 
 python -m atlas_accounts apply              照清单建库、建账号、授权，口令写进 Secret；可以重复跑
 python -m atlas_accounts check              只看不改：和清单不一样的地方（有就退出码 1）
-python -m atlas_accounts rotate report kms  换这几个服务的数据库和 Redis 口令，不停服务
+python -m atlas_accounts rotate report kms  换这几个服务的数据库、Redis、对象存储口令，不停服务
 python -m atlas_accounts rotate --all       全部换一遍（定时任务每季度跑一次）
 python -m atlas_accounts seal               全部服务都换成自己的账号之后：数据库管理员改用随机口令，
                                             不带账号连 Redis 的只许 PING
@@ -21,7 +21,8 @@ from .manager import AccountManager, RotationIncomplete
 from .postgres import PostgresAccounts
 from .redis import RedisAccounts
 from .settings import AccountsSettings
-from .vault import KubeVault
+from .storage import StorageAccounts
+from .vault import Credential, KubeVault
 
 
 async def _postgres(settings: AccountsSettings) -> PostgresAccounts:
@@ -50,6 +51,18 @@ async def _redis(settings: AccountsSettings) -> RedisAccounts:
     return redis
 
 
+async def _storage(settings: AccountsSettings) -> StorageAccounts | None:
+    if settings.storage_url is None:
+        return None
+    user, password = settings.storage_admin_user, settings.storage_admin_password
+    if user is None or password is None:
+        raise RuntimeError("没有配对象存储管理员（accounts.secrets/storage_admin_user、_password）")
+    admin = Credential(user.get_secret_value(), password.get_secret_value())
+    storage = StorageAccounts(settings.storage_url, settings.storage_bucket, admin)
+    await storage.wait_ready()
+    return storage
+
+
 async def _run(args: argparse.Namespace) -> int:
     settings = AccountsSettings()
     postgres, redis = await _postgres(settings), await _redis(settings)
@@ -61,6 +74,8 @@ async def _run(args: argparse.Namespace) -> int:
             settings.services,
             postgres=postgres,
             redis=redis,
+            storage=await _storage(settings),
+            storage_clients=settings.storage_clients,
             vault=KubeVault(api.namespace(settings.secret_namespace)),
         )
         if args.command == "check":
