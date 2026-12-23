@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ...domain.workspace_layout import WorkspaceLayout
+from .objects import head_or_none
 from .paths import FilePath
 
 if TYPE_CHECKING:
@@ -48,11 +49,8 @@ class ObjectStoreFiles:
         return self._layout.key(path.rel)
 
     def size(self, path: FilePath) -> int | None:
-        try:
-            head = self._s3.head_object(Bucket=self._bucket, Key=self.key(path))
-        except Exception:
-            return None
-        return int(head.get("ContentLength", 0))
+        head = head_or_none(self._s3, self._bucket, self.key(path))
+        return None if head is None else int(head.get("ContentLength", 0))
 
     def get(self, path: FilePath) -> bytes:
         return self._s3.get_object(Bucket=self._bucket, Key=self.key(path))["Body"].read()

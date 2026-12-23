@@ -55,7 +55,7 @@ class ThreadFiles:
             return await asyncio.to_thread(listing.open, path)
         except PathEscape as exc:
             raise BadRequest(str(exc), path=path) from exc
-        except Exception as exc:  # NoSuchKey 等
+        except FileNotFoundError as exc:
             raise NotFound(f"工作区里没有文件 {path}", path=path) from exc
 
     async def put(self, thread_id: UUID, path: str, data: bytes) -> int:

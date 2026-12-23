@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 import boto3
 import httpx
 import pytest
+from atlas_agent.api.errors import install_errors
 from atlas_agent.config import Settings, get_settings
 from atlas_agent.db.models import Run, Thread
 from atlas_agent.db.session import get_sessionmaker
@@ -31,6 +32,8 @@ from atlas_agent.main import create_app
 from atlas_agent.providers.filesystem import PathEscape, UserFiles, make_user_files
 from atlas_agent.providers.filesystem.legacy import purge_legacy_workspaces
 from atlas_agent.runtime_config import RuntimeConfig, RuntimeKeys, WorkspaceLimits
+from botocore.exceptions import ClientError, ConnectTimeoutError
+from fastapi import FastAPI
 from httpx import ASGITransport
 from moto import mock_aws
 from sqlalchemy import select
@@ -156,6 +159,72 @@ async def test_upload_mkdir_move_delete(s3: Any, files: UserFiles) -> None:
     assert not files.is_dir("汇报")
     with pytest.raises(FileNotFoundError):
         await files.delete(["汇报"])
+
+
+class BrokenHead:
+    """对象存储的 HEAD 出错（SDK 重试之后还是错），其余照常。"""
+
+    def __init__(self, real: Any, error: Exception) -> None:
+        self._real, self._error = real, error
+
+    def head_object(self, **_: Any) -> Any:
+        raise self._error
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real, name)
+
+
+def _refused(status: int, code: str) -> ClientError:
+    return ClientError(
+        {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}},  # type: ignore[typeddict-item]
+        "HeadObject",
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _refused(503, "503"),
+        _refused(403, "403"),
+        ConnectTimeoutError(endpoint_url="http://oss"),
+    ],
+    ids=["503", "403", "timeout"],
+)
+def test_storage_trouble_is_not_a_missing_file(s3: Any, files: UserFiles, error: Exception) -> None:
+    """问不到目标在不在时，移动、建文件夹都不做：当成「不在」会把已有的文件盖掉。"""
+    _put(s3, "a.txt", b"NEW")
+    _put(s3, "b.txt", b"PRECIOUS")
+    files._s3 = BrokenHead(s3, error)
+
+    for act in (
+        lambda: files.move("a.txt", "b.txt"),
+        lambda: files.is_file("b.txt"),
+        lambda: files.mkdir("b.txt"),
+    ):
+        with pytest.raises(type(error)):
+            act()
+    left = {
+        o["Key"]: s3.get_object(Bucket=BUCKET, Key=o["Key"])["Body"].read()
+        for o in s3.list_objects_v2(Bucket=BUCKET)["Contents"]
+    }
+    assert left == {f"{USER}/files/a.txt": b"NEW", f"{USER}/files/b.txt": b"PRECIOUS"}
+
+
+async def test_storage_trouble_is_a_503_for_the_page() -> None:
+    """用户处理不了：503 和「系统忙」，不说「没有这个文件」。"""
+    app = FastAPI()
+
+    @app.get("/x")
+    def x() -> None:
+        raise _refused(500, "InternalError")
+
+    install_errors(app)
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t"
+    ) as client:
+        response = await client.get("/x")
+    assert response.status_code == 503
+    assert response.json()["message"].startswith("系统忙不过来了")
 
 
 async def test_delete_several_lists_each_level_once(s3: Any, files: UserFiles) -> None:

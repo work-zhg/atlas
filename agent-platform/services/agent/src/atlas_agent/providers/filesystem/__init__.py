@@ -1,6 +1,7 @@
 """会话工作区（c4-model/agent/code-workspace.html）。
 
     paths      路径关卡：先规范化、再看落没落在本会话能用的根里（所用工作区、绑定的技能版本）
+    objects    对象存储的错误：「没有」和「没问到」分开
     stores     两种底层：直连对象存储、经沙箱
     router     每次操作选底层：这个人的原生沙箱 READY 时经沙箱，否则直连
     workspace  一个 run 的文件能力（实现引擎的 FilesystemProtocol）
@@ -17,12 +18,14 @@ from typing import Any
 from uuid import UUID
 
 from .listing import PreviewObject, WorkspaceListing
+from .objects import STORAGE_ERRORS
 from .paths import FilePath, PathEscape, PathGate
 from .router import WorkspaceRouting
 from .user_files import UserFiles
 from .workspace import Workspace
 
 __all__ = [
+    "STORAGE_ERRORS",
     "FilePath",
     "PathEscape",
     "PathGate",

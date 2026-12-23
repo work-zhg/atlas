@@ -36,6 +36,7 @@ from atlas_engine.contracts import SkillRef
 
 from ...domain.workspace_layout import WorkspaceLayout
 from ...errors import CapabilityUnavailable
+from .objects import head_or_none
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -192,11 +193,8 @@ def _copy_one(fs: Any, meta: SkillMeta) -> None:
     src_prefix = _skill_prefix(meta)
     dst_prefix = fs.layout.key(WorkspaceLayout.skill(meta.slug, meta.version)) + "/"
     marker = f"{dst_prefix}{COMPLETE_MARKER}"
-    try:
-        fs._s3.head_object(Bucket=fs._bucket, Key=marker)
+    if head_or_none(fs._s3, fs._bucket, marker) is not None:
         return  # 已经拷完
-    except Exception:
-        pass
 
     keys: list[str] = []
     token: str | None = None

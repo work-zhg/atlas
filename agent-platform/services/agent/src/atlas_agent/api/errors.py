@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from ..device.gateway import GatewayUnavailable
 from ..errors import CapabilityUnavailable
+from ..providers.filesystem import STORAGE_ERRORS
 from ..stream.gate import StreamsBusy
 
 __all__ = ["install_errors"]
@@ -66,7 +67,7 @@ def _device(exc: GatewayUnavailable) -> AppError:
 
 def install_errors(app: FastAPI) -> None:
     """放在 create_app 的最后：请求号、访问日志、指标、错误翻译。"""
-    errors = install(app, legacy=_legacy)
+    errors = install(app, legacy=_legacy, unavailable=STORAGE_ERRORS)
 
     def handler(
         translate: Callable[[Any], AppError | None],

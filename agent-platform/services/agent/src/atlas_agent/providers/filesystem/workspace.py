@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import logging
 import posixpath
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
@@ -32,12 +33,14 @@ from atlas_engine.contracts import (
 )
 
 from ...domain.workspace_layout import WorkspaceLayout
+from .objects import STORAGE_ERRORS
 from .paths import FilePath, PathEscape, PathGate
 from .router import StoreRouter, WorkspaceRouting
 from .stores import FileStore, ObjectStoreFiles
 
 __all__ = ["READ_MAX_BYTES", "FileTooLarge", "Workspace", "is_hidden"]
 
+logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 #: 单次 read 允许取回的对象大小。对象存储没有按行的服务端分页，一次 read 必须把对象取回来再切行 ——
@@ -102,8 +105,21 @@ class Workspace:
         fn: Callable[[FileStore], T],
         *,
         refuse: Callable[[str], T] | None,
+        failed: Callable[[str], T] | None = None,
     ) -> T:
-        return await self._router.run(fn, refuse=refuse)
+        """refuse：写操作给出「不可写」的结果。failed：读操作的（不给就把异常抛出去）。
+
+        ★ 对象存储出错也给结果、不抛：抛出去会打断整个 run；更不能说成「没有这个文件」，模型会
+          新建一个同名的，把原来的盖掉。
+        """
+        try:
+            return await self._router.run(fn, refuse=refuse)
+        except STORAGE_ERRORS as exc:
+            report, action = (refuse, "写") if refuse is not None else (failed, "读")
+            if report is None:
+                raise
+            logger.warning("对象存储出错，这次%s没做成：%r", action, exc)
+            return report(f"文件暂时不可{action}：文件存储出错了，请稍后重试")
 
     # ------------------------------------------------------------------ 读
 
@@ -121,7 +137,9 @@ class Workspace:
         except PathEscape as exc:
             return ReadResult(error=str(exc))
         return await self._routed(
-            lambda store: self._read(fp, path, offset, limit, store), refuse=None
+            lambda store: self._read(fp, path, offset, limit, store),
+            refuse=None,
+            failed=lambda msg: ReadResult(error=msg),
         )
 
     async def aread_bytes(self, path: str, *, max_bytes: int) -> bytes:
@@ -200,7 +218,9 @@ class Workspace:
         except PathEscape as exc:
             return SearchResult(error=str(exc))
         return await self._routed(
-            lambda store: self._search(fp, prefix, pattern, max_keys, store), refuse=None
+            lambda store: self._search(fp, prefix, pattern, max_keys, store),
+            refuse=None,
+            failed=lambda msg: SearchResult(error=msg),
         )
 
     def _search(

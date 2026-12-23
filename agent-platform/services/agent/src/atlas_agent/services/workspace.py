@@ -105,12 +105,7 @@ class WorkspaceService:
 
     async def open(self, owner: UUID, path: str) -> tuple[Any, int]:
         files = self._files(owner)
-        try:
-            return await _call(files.open, path)
-        except AppError:
-            raise
-        except Exception as exc:  # NoSuchKey 等
-            raise NotFound(f"工作空间里没有文件 {path}", path=path) from exc
+        return await _call(files.open, path)
 
     async def zip(self, owner: UUID, path: str) -> Iterator[bytes]:
         files = self._files(owner)

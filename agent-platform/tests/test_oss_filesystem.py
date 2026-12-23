@@ -16,6 +16,7 @@ import pytest
 from atlas_agent.providers.filesystem import PathEscape, Workspace
 from atlas_agent.providers.filesystem.workspace import READ_MAX_BYTES
 from atlas_engine.contracts import EDIT_MAX_BYTES, FilesystemProtocol
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 BUCKET = "atlas-test"
@@ -185,6 +186,36 @@ def test_write_then_read_roundtrip(fs) -> None:
 def test_read_missing_file_reports_error(fs) -> None:
     result = fs.read("nope.txt")
     assert result.error is not None and "not found" in result.error
+
+
+async def test_storage_trouble_is_reported_as_such_not_as_missing(fs) -> None:
+    """对象存储出错时模型看到的是「稍后重试」：说成没有这个文件，它会新建一个同名的盖掉原来的；
+    抛出去又会打断整个 run。"""
+    fs.write("notes.md", "原来的内容")
+    real = fs.objects._s3
+
+    class Down:
+        def __getattr__(self, name: str):
+            def fail(**_):
+                raise ClientError({"Error": {"Code": "503"}}, name)
+
+            return fail
+
+    fs.objects._s3 = Down()
+    results = [
+        await fs.aread("notes.md"),
+        await fs.asearch(""),
+        await fs.aedit("notes.md", "原来", "新"),
+        await fs.awrite("notes.md", "新的"),
+        await fs.adelete("notes.md"),
+    ]
+    for result in results:
+        assert "稍后重试" in (result.error or "") and "not found" not in (result.error or "")
+    with pytest.raises(ClientError):
+        await fs.aread_bytes("notes.md", max_bytes=100)
+
+    fs.objects._s3 = real
+    assert fs.read("notes.md").file_data["content"] == "原来的内容"
 
 
 def test_read_paginates_by_line(fs) -> None:
