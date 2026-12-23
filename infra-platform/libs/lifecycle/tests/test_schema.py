@@ -176,6 +176,16 @@ def test_starts_on_a_newer_schema(schema: ServiceSchema) -> None:
     schema.require_current(URL)
 
 
+@pytest.mark.parametrize("table", ["alembic_version", "lib_version"])
+def test_migrating_a_newer_schema_changes_nothing(schema: ServiceSchema, table: str) -> None:
+    """自动退回上一版：旧镜像的迁移容器先跑，它不认识库现在的版本，也不能因此起不来。"""
+    schema.migrate(URL)
+    asyncio.run(_sql(URL, f"UPDATE {table} SET version_num = 's9_from_the_future'"))
+    schema.migrate(URL)
+    schema.require_current(URL)
+    assert asyncio.run(_sql(URL, f"SELECT version_num FROM {table}")) == "s9_from_the_future"
+
+
 async def test_can_be_checked_from_a_running_loop(schema: ServiceSchema) -> None:
     with pytest.raises(SchemaBehind):
         await schema.check(URL)
