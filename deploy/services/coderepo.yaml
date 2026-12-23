@@ -1,0 +1,13 @@
+# 代码仓库 coderepo（c4-model/coderepo/design-coderepo.html）：统一管几台代码托管实例上的账号、SSH 公钥和项目角色。
+#
+# ★ 库里只有实例（管理员令牌只存 KMS 密文）和账号对应两张表；项目、成员、公钥每次从实例现取。
+# ★ 内部接口 /internal/v1/… 给 Agent 平台在集群内调，只收 X-Caller-App = atlas；运营接口 /ops/v1/… 验运营中心的签名。
+service: coderepo
+workloads:
+  coderepo:
+    replicas: 2   # 无状态：没有定时任务、不用 Redis、不缓存实例数据
+    port: 8120
+    ingress: {host: coderepo, paths: [/v1]}   # 只放管理接口：内部接口、运营接口经网关进不来
+    memory: {request: 128Mi, limit: 384Mi}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: coderepo}

@@ -1,0 +1,20 @@
+# 密钥管理服务 KMS（c4-model/kms/design-kms.html）：替各应用加密、解密要取回原文的机密，密文留在应用自己的库里。
+#
+# ★ 根密钥是 Secret atlas-kms-root（secrets.sh 建：没有才生成 r1），以只读文件挂在 /var/run/kms，只有 KMS 的主进程挂。
+#   文件里一把都没有时 KMS 起不来。
+#   ★ 丢了它，KMS 库里的材料全部解不开 = 所有应用存的密文都找不回来：部署后把 Secret 离线备份一份。
+#   换根：python -m atlas_kms root new r2 生成一行加到 Secret 的 root_keys 最前面 → 滚动重启 → kms-ui「根密钥」
+#   页重新包材料（或 kubectl exec … python -m atlas_kms root rewrap）→ 旧的包着 0 份后从 Secret 去掉、再滚动重启。
+# ★ 两个副本：无状态，每个请求查库取授权和版本状态，只把解开的材料缓存在内存；定时任务每个副本都跑，靠行锁只做一次。
+# ★ 加解密接口（/v1/encrypt、/v1/decrypt、/v1/rewrap、/v1/data-keys）只在集群内，内部入口上没有；就算进来，
+#   X-Caller-App 是 gateway 也会被拒。
+service: kms
+workloads:
+  kms:
+    replicas: 2
+    port: 8110
+    # 只放管理路径
+    ingress: {host: kms, paths: [/v1/keys, /v1/audit, /v1/root, /v1/configs], exact: [/v1/me]}
+    memory: {request: 128Mi, limit: 384Mi}
+    files:
+      root-keys: {secret: atlas-kms-root, key: root_keys, dir: /var/run/kms}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 跑一次账号任务（infra-platform/accounts），等它做完。镜像、清单、口令都用集群里那份（14-accounts.yaml）。
+# 跑一次账号任务（infra-platform/accounts），等它做完。镜像、清单、口令都用集群里那份（deploy/services/accounts.yaml）。
 #
 #   deploy/local/accounts.sh apply                照清单建库、建账号、授权（apply.sh 每次部署都跑）
 #   deploy/local/accounts.sh check                只看不改：和清单不一样的地方

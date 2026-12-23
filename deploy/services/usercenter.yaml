@@ -1,0 +1,16 @@
+# 用户中心：用户、组织、租户、角色与数据权限的唯一来源。别的服务都依赖它，所以最先更新。
+#
+# ★ 迁移（含内置应用同步）在新代码接请求之前做完：它会改约束、改唯一性。
+# ★ 它签访问 JWT、发公钥集（/api/v1/auth/jwks），API 网关本地验签。宿主上要直接调它的运维命令先
+#   kubectl -n atlas-system port-forward svc/atlas-usercenter 8030:8030。
+service: usercenter
+workloads:
+  usercenter:
+    replicas: 2
+    port: 8030
+    ingress: {host: uc}
+    memory: {request: 128Mi, limit: 384Mi}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: usercenter}
+  jwt_signing_key: {secret: atlas-uc-jwt, key: signing_key}
+  jwt_published_keys: {secret: atlas-uc-jwt, key: published_keys}

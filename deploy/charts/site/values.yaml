@@ -1,0 +1,8 @@
+# 前端站点的部署模板能填什么。每个站点自己的几行在 deploy/services/<站点>.yaml；image 由 scripts/release.py 填。
+site: ""           # 站点的名字：report-web → Deployment atlas-report-web
+image: {repository: "", tag: "", digest: ""}
+port: 0
+path: ""           # 页面的前缀，如 /report-ui：探针也看它
+replicas: 1
+cpu: 20m
+memory: {request: 96Mi, limit: 384Mi}

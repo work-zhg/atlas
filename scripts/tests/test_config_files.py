@@ -1,4 +1,4 @@
-"""配置检查脚本自己的测试：现在的清单是对的；故意改错一处，要能报出来。"""
+"""配置检查脚本自己的测试：现在的部署配置是对的；故意改错一处，要能报出来。"""
 
 from __future__ import annotations
 
@@ -17,18 +17,17 @@ config_files = importlib.util.module_from_spec(_spec)
 sys.modules["config_files"] = config_files
 _spec.loader.exec_module(config_files)
 
-_REPORT_PORTS = (
-    "ports: [{containerPort: 8130, name: http}, {containerPort: 9464, name: metrics}]\n"
-    "          volumeMounts: ["
-)
-_MIGRATE_LOGIN = "{name: migrate-login, mountPath: /etc/atlas-migrate, readOnly: true}, "
+POD = "charts/service/templates/_pod.tpl"
+MIGRATE_LOGIN = "  - {name: migrate-login, mountPath: /etc/atlas-migrate, readOnly: true}\n"
 
 
 @pytest.fixture
-def manifests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = tmp_path / "local"
-    shutil.copytree(config_files.MANIFESTS, root)
-    monkeypatch.setattr(config_files, "MANIFESTS", root)
+def deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """部署配置的一份副本，改坏了不影响别的测试。"""
+    root = tmp_path / "deploy"
+    for part in ("charts", "services", "local/config", "local/params"):
+        shutil.copytree(config_files.DEPLOY / part, root / part)
+    monkeypatch.setattr(config_files, "DEPLOY", root)
     return root
 
 
@@ -47,36 +46,36 @@ def test_what_we_deploy_is_right() -> None:
     ("file", "old", "new", "says"),
     [
         # 账号
-        ("14-accounts.yaml", "atlas-db-skill-migrate, ", "", "atlas-db-skill-migrate"),
-        ("54-report.yaml", "name: atlas-db-report\n", "name: atlas-db-kms\n", "atlas-report"),
-        ("54-report.yaml", _REPORT_PORTS, _REPORT_PORTS + _MIGRATE_LOGIN, "atlas-report"),
-        ("29-server-migrate.yaml", _MIGRATE_LOGIN, "", "atlas-server-migrate"),
-        ("config/report.yaml", "asyncpg://__HOST", "asyncpg://atlas:atlas@__HOST", "report"),
-        ("config/kms.yaml", 'atlas_kms"', 'atlas_kmz"', "kms"),
-        ("config/teamflow.yaml", "redis_url:", "#redis_url:", "teamflow"),
-        # 配置文件
-        ("config/report.yaml", "database_url:", "databse_url:", "是不是 database_url"),
+        ("services/accounts.yaml", "atlas-db-skill-migrate, ", "", "atlas-db-skill-migrate"),
+        (POD, "name: atlas-db-{{ $name }}\n", "name: atlas-db-kms\n", "没有从 atlas-db-report 挂"),
+        (POD, MIGRATE_LOGIN, "", "atlas-agent-migrate"),
+        ("local/config/report.yaml", "asyncpg://__HOST", "asyncpg://atlas:atlas@__HOST", "report"),
+        ("local/config/kms.yaml", 'atlas_kms"', 'atlas_kmz"', "kms"),
+        ("local/config/teamflow.yaml", "redis_url:", "#redis_url:", "teamflow"),
+        # 配置文件、系统参数、机密
+        ("local/config/report.yaml", "database_url:", "databse_url:", "是不是 database_url"),
+        ("local/params/kms.json", '": ', 'x": ', "这个系统参数"),
+        ("services/report.yaml", "  provider_keys:", "  provider_keyz:", "不对应任何设置"),
+        ("services/report.yaml", "service: report", "service: report\nservice: report", "重复的键"),
         # 容器
-        ("14-accounts.yaml", "runAsNonRoot: true, ", "", "普通用户"),
-        (
-            "54-report.yaml",
-            _REPORT_PORTS,
-            "env: [{name: UC_BASE_URL, value: x}]\n          " + _REPORT_PORTS,
-            "用了环境变量 UC_BASE_URL",
-        ),
+        (POD, "runAsNonRoot: true, ", "", "普通用户"),
+        (POD, "readOnlyRootFilesystem: true, ", "", "根目录只读"),
+        (POD, "- name: POD_IP", "- name: UC_BASE_URL", "用了环境变量 UC_BASE_URL"),
+        # 模板里没有这一项：写错字不会悄悄不生效
+        ("services/report.yaml", "    replicas: 2", "    replica: 2", "replica"),
     ],
 )
-def test_a_mistake_is_reported(manifests: Path, file: str, old: str, new: str, says: str) -> None:
-    path = manifests / file
+def test_a_mistake_is_reported(deploy: Path, file: str, old: str, new: str, says: str) -> None:
+    path = deploy / file
     text = path.read_text(encoding="utf-8")
-    assert old in text, "清单改了写法，这条测试也要跟着改"
+    assert old in text, "文件改了写法，这条测试也要跟着改"
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
     problems = config_files.check_deployment()
     assert problems and says in "\n".join(problems)
 
 
-def test_a_service_missing_from_the_account_list_is_reported(manifests: Path) -> None:
-    path = manifests / "config/accounts.yaml"
+def test_a_service_missing_from_the_account_list_is_reported(deploy: Path) -> None:
+    path = deploy / "local/config/accounts.yaml"
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     kept = [line for line in lines if not line.startswith("  coderepo:")]
     assert len(kept) == len(lines) - 1

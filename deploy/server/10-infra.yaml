@@ -21,7 +21,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: postgres-init, namespace: atlas-infra}
 data:
-  # 只在数据目录为空时执行（首次部署）。各服务的库由账号任务建（deploy/local/14-accounts.yaml）
+  # 只在数据目录为空时执行（首次部署）。各服务的库由账号任务建（deploy/services/accounts.yaml）
   10-databases.sql: |
     CREATE DATABASE langfuse;
 ---

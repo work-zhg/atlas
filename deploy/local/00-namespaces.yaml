@@ -2,7 +2,7 @@
 #
 # ★ 服务与会话 Pod 分开：会话 Pod（原生沙箱、ACP）由 OpenSandbox 在 atlas-sbx / atlas-cli 里建，
 #   Atlas 的服务都不持有 K8s 权限（doc/sandbox-opensandbox-design.html §13）；唯一的例外是数据平台的
-#   执行器，它只能在 atlas-sync 里起、删同步 Pod（62-dataplatform.yaml）。
+#   执行器，它只能在 atlas-sync 里起、删同步 Pod（deploy/services/dataplatform.yaml）。
 #   opensandbox-system 由 OpenSandbox 的 base chart 自己建（opensandbox.sh）。
 apiVersion: v1
 kind: Namespace
@@ -31,7 +31,7 @@ kind: Namespace
 metadata:
   name: atlas-warehouse
 ---
-# 同步 Pod（62-dataplatform.yaml）：数据平台的执行器在这里起，一次同步一个，跑完就删。
+# 同步 Pod（deploy/services/dataplatform.yaml）：数据平台的执行器在这里起，一次同步一个，跑完就删。
 # ★ 单独一个命名空间：它们拿着业务库的只读账号，网络只放行业务库和分析库；执行器的 K8s 权限也只到这里
 apiVersion: v1
 kind: Namespace

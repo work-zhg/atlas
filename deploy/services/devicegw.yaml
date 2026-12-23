@@ -1,0 +1,22 @@
+# 设备网关（agent-platform/doc/design/device-cli-design.html §3）：本机 CLI 智能体的入口。
+#
+#   用户电脑上的连接器 ──wss /device/connect（经 API 网关）──▶ 设备网关（控制连接，一台设备一条）
+#   电脑上的 CLI ──https /device/u/{上游}（会话令牌）──▶ 设备网关 ──换上真实凭据──▶ 模型、MCP、知识库
+#   atlas-server ──/internal（集群内）──▶ 设备所在的那个网关实例（查在线、登记会话、接会话流、读文件）
+#
+# ★ API 网关只把 /device/ 下的 /connect、/pair、/u/ 转过来，不验 JWT：这里自己认设备令牌、会话令牌。
+# ★ 和 atlas-server 分开部署：server 发版频繁，设备的长连接不跟着断。停机时连接器的长连接会被断开，各自随机等一会儿
+#   再重连（落到别的副本）。
+service: devicegw
+redis: true
+workloads:
+  devicegw:
+    port: 8095
+    ingress: {host: device}
+    memory: {request: 96Mi, limit: 384Mi}
+    # 在线表（Redis）记着每台设备连在哪个实例上，atlas-server 直接连那个实例；实例之间不转发，所以要知道自己的地址
+    podIp: true
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: devicegw}
+  # atlas-server 连会话流时带上，内网也校验一道
+  internal_token: {secret: atlas-devicegw, key: internal_token}

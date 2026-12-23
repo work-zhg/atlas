@@ -7,7 +7,7 @@
 #     stat_cache_expire=1         外部改写后最多 1 秒看到新长度（rclone 的「按旧长度截断读」）
 #     attr_timeout / entry_timeout=0   内核不缓存属性与目录项
 #   s3fs 本身是写穿的：flush / close 时同步上传。
-# ★ 桶名写死成本机 MinIO 的 atlas-dev（与 30-server.yaml 一致）；volumeHandle = 桶名 = 整桶。
+# ★ 桶名写死成本机 MinIO 的 atlas-dev（与 config/agent.yaml 一致）；volumeHandle = 桶名 = 整桶。
 apiVersion: v1
 kind: PersistentVolume
 metadata:

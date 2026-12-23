@@ -1,0 +1,5 @@
+# 用户中心的页面，统一登录页也在这里（/uc-ui/login）
+site: usercenter-web
+port: 3100
+path: /uc-ui
+cpu: 50m

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -11,8 +13,12 @@ from atlas_gateway.paths import glob_regex, plan
 from atlas_gateway.render import ConfigRenderer
 from atlas_gateway.rules import SafetyRules
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from release import Deployment  # noqa: E402
+
 ROUTES = Path(__file__).resolve().parents[1] / "routes.yaml"
-DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 ENV = {"ATLAS_PUBLIC_HOST": "atlas.example.com", "GATEWAY_INTERNAL_INGRESS": "10.96.0.20:80"}
 
 
@@ -248,27 +254,35 @@ def test_lua_settings_only_auth_routes() -> None:
     json.dumps(s)
 
 
+@cache
 def _ingress_paths() -> dict[str, list[tuple[str, str]]]:
-    """内部域名 → Ingress 放行的（路径, pathType）。"""
+    """内部域名 → Ingress 放行的（路径, pathType）。平台的服务和页面用部署命令的算法渲染出来看。"""
+    samples = {"__HOST_IP__": "10.0.0.9", "__PUBLIC_ORIGIN__": "https://x"}
+    samples |= {"__PUBLIC_HTTPS__": "true", "__PLATFORM_NETWORKS__": "[]"}
+    deployment = Deployment(samples)
+    docs = [
+        d for s in deployment.services.values() for d in deployment.render(s, deployment.values(s))
+    ]
+    for f in (ROOT / "deploy/server").glob("*.yaml"):
+        docs += [d for d in yaml.safe_load_all(f.read_text(encoding="utf-8")) if d]
     out: dict[str, list[tuple[str, str]]] = {}
-    for f in [*DEPLOY.glob("local/*.yaml"), *DEPLOY.glob("server/*.yaml")]:
-        for doc in yaml.safe_load_all(f.read_text(encoding="utf-8")):
-            if doc and doc.get("kind") == "Ingress":
-                for r in doc["spec"]["rules"]:
-                    paths = [(p["path"], p["pathType"]) for p in r["http"]["paths"]]
-                    out.setdefault(r["host"], []).extend(paths)
+    for doc in docs:
+        if doc.get("kind") == "Ingress":
+            for r in doc["spec"]["rules"]:
+                paths = [(p["path"], p["pathType"]) for p in r["http"]["paths"]]
+                out.setdefault(r["host"], []).extend(paths)
     return out
 
 
 def test_every_service_has_internal_ingress() -> None:
-    """routes.yaml 的每个服务（和 Langfuse 透传站点）在部署清单里都有内部 Ingress。
+    """routes.yaml 的每个服务（和透传站点）都有内部 Ingress，没登记的一个也没有。
 
-    网关只把名字写进 Host，没有 Ingress 接就是 404。
+    网关只把名字写进 Host，没有 Ingress 接就是 404；多出来的等于给内部服务开了门。
     """
-    table = RouteTable.load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
-    s = table.settings
-    want = {s.internal_host(svc.name) for svc in table.services} | {s.internal_host("langfuse")}
-    assert sorted(want - _ingress_paths().keys()) == []
+    env = {"ATLAS_LANGFUSE_HOST": "langfuse.example.com", "ATLAS_GITEA_HOST": "gitea.example.com"}
+    table = RouteTable.load(ROUTES, {**ENV, **env})
+    names = [svc.name for svc in table.services] + ["langfuse", "gitea"]
+    assert set(_ingress_paths()) == {table.settings.internal_host(name) for name in names}
 
 
 def test_every_api_route_is_let_through_by_its_ingress() -> None:

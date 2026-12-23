@@ -8,7 +8,7 @@
 |---|---|
 | 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，入口 api/） | `report/services/report/` |
 | 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
-| 部署 | `deploy/local/54-report.yaml`、`55-report-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+| 部署 | `deploy/services/report.yaml`、`report-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 接口
 
@@ -61,7 +61,7 @@
 ## 运营中心、KMS 登记
 
 - 运营中心：系统 `report`，能力 `lifecycle`、`settings`、`jobs`，模块数据编码 `OpsReport`
-  （`deploy/local/48-opscenter.yaml`）；运营密钥是 Secret `atlas-ops-keys` 的 `report`（`apply.sh` 建）。
+  （`deploy/local/params/opscenter.json`）；运营密钥是 Secret `atlas-ops-keys` 的 `report`（`secrets.sh` 建）。
 - KMS：密钥 `report.connection-password`，调用方 `report`（加密、解密、换新），写在 `deploy/local/kms-keys.json`。
 
 ## 系统参数（运营中心「系统参数」里改，每次用时读）

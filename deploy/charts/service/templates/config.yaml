@@ -1,0 +1,14 @@
+# 部署配置：deploy/local/config/，挂在 /etc/atlas-config
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: atlas-config-{{ .Values.service }}, namespace: {{ .Release.Namespace }}}
+data: {{- toYaml .Values.config | nindent 2 }}
+{{- if .Values.params }}
+---
+# 系统参数的初始值：deploy/local/params/
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: atlas-params-{{ .Values.service }}, namespace: {{ .Release.Namespace }}}
+data:
+  params.json: {{ .Values.params | quote }}
+{{- end }}

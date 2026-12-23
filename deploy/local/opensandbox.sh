@@ -95,8 +95,7 @@ if [ "${OPENSANDBOX_BENCH:-0}" = 1 ] \
   BENCH_KEY="$(api_key bench)"
   BENCH_ARGS=(--from-literal=bench_api_key="${BENCH_KEY}")
 fi
-# atlas-server 用同样的 key（30-server.yaml 的 OPENSANDBOX_SBX_API_KEY / OPENSANDBOX_CLI_API_KEY /
-# OPENSANDBOX_BENCH_API_KEY）。★ 不开评测档时 Secret 里就没有 bench_api_key：server 那边是 optional
+# atlas-server 用同样的 key（deploy/services/agent.yaml 的 secrets）。★ 不开评测档时 Secret 里就没有 bench_api_key：server 那边是 optional
 # ★ 空数组要写成 ${a[@]+"${a[@]}"}：macOS 自带的 bash 3.2 在 set -u 下展开空数组会报 unbound
 kubectl -n atlas-system create secret generic atlas-opensandbox \
   --from-literal=sbx_api_key="${SBX_KEY}" --from-literal=cli_api_key="${CLI_KEY}" \

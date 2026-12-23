@@ -1,4 +1,4 @@
-"""账号管理的命令行。部署时由 K8s 任务跑（deploy/local/14-accounts.yaml）。
+"""账号管理的命令行。部署时由 K8s 任务跑（deploy/services/accounts.yaml）。
 
 python -m atlas_accounts apply              照清单建库、建账号、授权，口令写进 Secret；可以重复跑
 python -m atlas_accounts check              只看不改：和清单不一样的地方（有就退出码 1）

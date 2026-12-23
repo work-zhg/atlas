@@ -3,16 +3,20 @@
 #
 #   deploy/server/deploy.sh          全部
 #   deploy/server/deploy.sh infra    只部署依赖服务（第 1 步；应用镜像还没导入时可以先做）
-#   deploy/server/deploy.sh app      只更新应用（改了代码之后）：后端（含库迁移）→ 前端 → 登记，
+#   deploy/server/deploy.sh app      只更新应用（改了代码之后）：变了的服务和页面（含库迁移）→ 登记，
 #                                    跳过依赖服务、OpenSandbox、超级管理员初始化
+#   deploy/server/deploy.sh app report kms   只更新这几个
+#   deploy/server/deploy.sh plan     只看要更新哪些、为什么，不动集群
+#
+# 应用的镜像在 GitHub Actions 上构建、扫描、签名（main 的流水线跑完才有）；这里按代码算出该用哪个，核对签名后部署。
+# 只更新变了的；没起来的自动退回上一版。手动退回：uv run --script scripts/release.py rollback <服务>
 #
 # 前置（都在本机；第 0 步逐项检查，缺什么一次列全，在改动任何东西之前退出）：
 #   · ssh root@<服务器> 免密；本机有 kubectl、helm（不在 PATH 就用 HELM=… 指定；
 #     OpenSandbox 的 chart 与 values 没变时 HELM=true 跳过）
 #   · 也可以在服务器上直接运行（git clone 到服务器）：本机有 /etc/kubernetes/admin.conf 就当作在服务器上，
 #     不经 ssh（ATLAS_SERVER=local 同义；集群用 deploy/server/cluster-setup.sh 搭）
-#   · 镜像已导入服务器：deploy/server/images.sh。app、frontends 默认用服务器上最新的构建标签，
-#     ATLAS_APP_IMAGE / ATLAS_FRONTENDS_IMAGE 可指定（回退到上一版就指定它的标签）
+#   · 其余镜像（沙箱、CLI、第三方）已导入服务器：deploy/server/images.sh
 #   · 仓库根 .env（模型 key、Gitee 令牌、OSS 口令等 —— 与本机部署同一份）。
 #     部署参数也可以写在 .env 里（都有默认值）：
 #       ATLAS_SERVER_IP       服务器 IP（默认 192.168.0.112）
@@ -26,16 +30,18 @@
 #   · API 网关已装在服务器上（deploy/server/gateway.sh install、cert）；从 Traefik 对外换过来的第一次走
 #     deploy/server/apigateway-cutover.sh
 #
-# 步骤：前置检查 → 依赖服务（10-infra）→ OpenSandbox（opensandbox.sh）→ 后端（apply.sh：账号 → 迁移 → 各服务）
-#   → 前端（frontends.sh）→ API 网关重新渲染（在服务器上跑时）→ 用户中心首个超级管理员、系统租户（只第一次）
+# 步骤：前置检查 → 依赖服务（10-infra）→ OpenSandbox（opensandbox.sh）→ 服务和页面（apply.sh）
+#   → API 网关重新渲染（在服务器上跑时）→ 用户中心首个超级管理员、系统租户（只第一次）
 #
-# ★ 复用 deploy/local 的清单与脚本：依赖服务的地址经 ATLAS_*_ADDR 换成集群内的服务名（apply.sh 的 render）。
+# ★ 和本机用同一份模板、配置、脚本：依赖服务的地址经 ATLAS_*_ADDR 换成集群内的服务名（apply.sh）。
 # ★ 幂等：重复执行只更新有变化的部分；随机生成的密钥已存在就沿用。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 MODE="${1:-all}"
-case "$MODE" in all|infra|app) ;; *) echo "用法：deploy/server/deploy.sh [infra|app]"; exit 1 ;; esac
+case "$MODE" in all|infra|app|plan) ;; *) echo "用法：deploy/server/deploy.sh [infra | app [服务…] | plan]"; exit 1 ;; esac
+[ $# -eq 0 ] || shift
+[ $# -eq 0 ] || [ "$MODE" = app ] || { echo "只有 app 能指定服务"; exit 1; }
 # 部署参数可以写在 .env 里（见上），先读进来
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 SERVER_IP="${ATLAS_SERVER_IP:-192.168.0.112}"
@@ -93,14 +99,6 @@ if [ "$TARGET" = local ] || ssh -o BatchMode=yes -o ConnectTimeout=5 "$TARGET" t
     out="$(ATLAS_SERVER="$TARGET" ATLAS_OBSERVABILITY="$OBSERVABILITY" \
       ATLAS_DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}" deploy/server/images.sh check 2>&1)" \
       || missing+=("$out")
-    # app、frontends：没指定就用服务器上最新的构建标签（images.sh 每次构建打一个新的）
-    have="$(on_server "ctr -n k8s.io images ls -q")"
-    latest() { sed -n "s#^docker.io/library/\($1:[0-9]\{8\}-[0-9]\{6\}\)\$#\1#p" <<<"$have" | sort | tail -1; }
-    APP_IMAGE="${ATLAS_APP_IMAGE:-$(latest atlas-app)}"
-    FRONTENDS_IMAGE="${ATLAS_FRONTENDS_IMAGE:-$(latest atlas-frontends)}"
-    for img in "$APP_IMAGE" "$FRONTENDS_IMAGE"; do
-      [ -z "$img" ] || grep -qxF "docker.io/library/$img" <<<"$have" || missing+=("服务器上没有指定的镜像 $img")
-    done
     # 对外入口是宿主机上的 API 网关：没装就部署，前端的新路径（/<名>-ui）从外面一个都打不开
     if [ "${ATLAS_GATEWAY_CUTOVER:-}" != 1 ] && ! on_server "test -f /etc/systemd/system/atlas-gateway.service"; then
       missing+=("服务器上没装 API 网关：第一次从 Traefik 对外换过来，跑 deploy/server/apigateway-cutover.sh")
@@ -114,9 +112,21 @@ if [ ${#missing[@]} -gt 0 ]; then
   printf '  · %s\n' "${missing[@]}"
   exit 1
 fi
-[ "$MODE" = infra ] || echo "镜像：${APP_IMAGE}、${FRONTENDS_IMAGE}"
 
 INFRA=atlas-infra.svc.cluster.local
+apply_app() {  # apply_app [plan | 服务…]：服务和页面，用这台服务器的地址
+  ATLAS_HOST_IP="$SERVER_IP" \
+  ATLAS_PG_ADDR="postgres.${INFRA}:5432" ATLAS_REDIS_ADDR="redis.${INFRA}:6379" \
+  ATLAS_OSS_ADDR="minio.${INFRA}:9000" ATLAS_QDRANT_ADDR="qdrant.${INFRA}:6333" \
+  ATLAS_OTEL_ADDR="otel-collector.${INFRA}:4318" \
+  ATLAS_PG_EXEC="kubectl -n atlas-infra exec -i statefulset/postgres --" \
+  ATLAS_PUBLIC_ORIGIN="${PUBLIC_SCHEME}://${PUBLIC_HOST}" ATLAS_IMAGES=registry ATLAS_SEAL=on \
+    deploy/local/apply.sh "$@"
+}
+# 先看一遍要更新哪些、镜像齐不齐、签名对不对：不对就停在这里，什么都还没改
+[ "$MODE" = infra ] || apply_app plan
+[ "$MODE" != plan ] || exit 0
+
 secret_value() {  # $1 命名空间 $2 Secret $3 键 —— 不存在输出空
   kubectl -n "$1" get secret "$2" -o jsonpath="{.data.$3}" 2>/dev/null | base64 --decode || true
 }
@@ -198,14 +208,18 @@ OPENSANDBOX_SRC="$OPENSANDBOX_SRC" ATLAS_HOST_IP="$SERVER_IP" ATLAS_OSS_ADDR="mi
   deploy/local/opensandbox.sh
 fi
 
-# ── 3. 后端与前端 ───────────────────────────────────────────────────
-ATLAS_HOST_IP="$SERVER_IP" \
-ATLAS_PG_ADDR="postgres.${INFRA}:5432" ATLAS_REDIS_ADDR="redis.${INFRA}:6379" \
-ATLAS_OSS_ADDR="minio.${INFRA}:9000" ATLAS_QDRANT_ADDR="qdrant.${INFRA}:6333" \
-ATLAS_OTEL_ADDR="otel-collector.${INFRA}:4318" \
-ATLAS_PG_EXEC="kubectl -n atlas-infra exec -i statefulset/postgres --" \
-ATLAS_PUBLIC_ORIGIN="${PUBLIC_SCHEME}://${PUBLIC_HOST}" ATLAS_APP_IMAGE="$APP_IMAGE" ATLAS_SEAL=on \
-  deploy/local/apply.sh
+# ── 3. 服务和页面 ───────────────────────────────────────────────────
+apply_app "$@"
+# 清掉更早的镜像：每个服务留最近两版（退回上一版不用重新下载）
+keep="$("$(command -v uv || scripts/tool.sh uv)" run --quiet --script scripts/release.py in-use)"
+on_server "crictl images -o json" | KEEP="$keep" python3 -c 'import json, os, sys
+keep = set(os.environ["KEEP"].split())
+for image in json.load(sys.stdin)["images"]:
+    names = (image.get("repoTags") or []) + (image.get("repoDigests") or [])
+    ours = [n for n in names if n.startswith("ghcr.io/work-zhg/atlas-")]
+    if ours and not keep & set(ours):
+        print(image["id"])' | on_server "xargs -r crictl rmi >/dev/null"
+[ $# -eq 0 ] || exit 0
 # 第一次收回公用账号以后，数据库管理员的口令变了：Langfuse（用管理员账号连自己的库）换上新的再重启
 if kubectl -n atlas-infra get deploy/langfuse-web >/dev/null 2>&1 \
    && [ "$(secret_value atlas-infra langfuse-runtime DATABASE_URL)" != "$(langfuse_database_url)" ]; then
@@ -213,13 +227,6 @@ if kubectl -n atlas-infra get deploy/langfuse-web >/dev/null 2>&1 \
     -p "{\"stringData\":{\"DATABASE_URL\":\"$(langfuse_database_url)\"}}"
   kubectl -n atlas-infra rollout restart deploy/langfuse-web deploy/langfuse-worker
 fi
-# LiteLLM 已退役（apply.sh 删了它的 Deployment）：它的库也删掉。FORCE 断开残留连接（幂等）
-kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -qc \
-  "DROP DATABASE IF EXISTS atlas_litellm WITH (FORCE)"
-ATLAS_FRONTENDS_IMAGE="$FRONTENDS_IMAGE" deploy/local/frontends.sh --no-build
-# 以前的对外入口（Traefik 按域名转给前端 Pod 里的 nginx）：对外改由 API 网关，删掉（幂等）
-kubectl -n atlas-system delete ingress atlas --ignore-not-found
-kubectl -n atlas-system delete configmap atlas-frontends-nginx --ignore-not-found
 # API 网关：路由表（infra-platform/gateway/routes.yaml）随代码变，重新渲染并 reload（配置不过不切）。
 #   它在宿主机上、要 root，只有在服务器上跑本脚本时能顺带做；切换期间由 apigateway-cutover.sh 做
 if [ "${ATLAS_GATEWAY_CUTOVER:-}" = 1 ]; then

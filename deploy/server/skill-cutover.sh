@@ -3,7 +3,7 @@
 #
 #   deploy/server/skill-cutover.sh
 #
-# 前置：新的 app、frontends 镜像已导入服务器（deploy/server/images.sh app frontends）；
+# 前置：新的镜像已构建好；
 #   仓库根 .env 与 deploy.sh 用的是同一份（有 UC_ADMIN_PASSWORD 时第 4 步会顺带登记到用户中心）。
 #
 # 做五件事：
@@ -17,8 +17,8 @@
 #
 # ★ 第 4 步没有登记到用户中心（.env 没有 UC_ADMIN_PASSWORD）时，之后手动跑 deploy/server/register.sh；
 #   没登记之前技能页对所有人都是 403（技能应用的操作码还没登记）。
-# ★ 回退：先 ALTER DATABASE atlas_skill RENAME TO atlas_config，再用旧镜像跑 deploy.sh app
-#   （ATLAS_APP_IMAGE=…）；c0004 删掉的指令从第 2 步的导出文件补回。导出文件确认无误后可以删掉。
+# ★ 回退：先 ALTER DATABASE atlas_skill RENAME TO atlas_config，再切到改名之前的代码部署；
+#   c0004 删掉的指令从第 2 步的导出文件补回。导出文件确认无误后可以删掉。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

@@ -1,0 +1,15 @@
+# 技能应用：技能包的唯一所有者 —— 上传、扫描、审查、发布、下架。
+# 在用户中心是独立应用「技能」（应用编码 skill），应用目录由运营人员在运营中心录入（agent-platform/services/skill/README.md）。
+#
+# ★ /internal/* 网关一律 404，只在集群内可达。
+service: skill
+workloads:
+  skill:
+    port: 8020
+    ingress: {host: skill}
+    memory: {request: 128Mi, limit: 384Mi}
+    tmp: 512Mi   # 上传的技能包先落在这里扫描
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: skill}
+  oss_access_key_id: {secret: atlas-oss-creds, key: oss_access_key_id}
+  oss_access_key_secret: {secret: atlas-oss-creds, key: oss_access_key_secret}

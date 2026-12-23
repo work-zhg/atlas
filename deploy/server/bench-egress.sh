@@ -6,7 +6,7 @@
 #
 # 前置：已经 OPENSANDBOX_BENCH=1 部署了评测档；镜像 gogost/gost 已导入
 #   （deploy/server/images.sh pull docker.io/gogost/gost:3.3.2）。
-# ★ 代理地址进 Secret atlas-sandbox-bench-proxy（30-server.yaml 里 optional），不放进 atlas-opensandbox：
+# ★ 代理地址进 Secret atlas-sandbox-bench-proxy（deploy/services/agent.yaml 里 optional），不放进 atlas-opensandbox：
 #   opensandbox.sh 每次会整份重建那个 Secret。改完要重启 atlas-server（env 只在启动时读）。
 # ★ 模型网关调境外供应商的代理不在这里：.env 的 ATLAS_MODELGW_EGRESS_PROXY（apply.sh 建进
 #   Secret atlas-modelgw-creds），账号上选「经代理」才用。

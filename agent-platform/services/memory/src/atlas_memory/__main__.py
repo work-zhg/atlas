@@ -9,7 +9,7 @@
     python -m atlas_memory scope set <编码> [--description …]
                                      [--check-permission | --no-check-permission]
 
-★ Atlas 需要的作用域（记忆设计 §4.1，本期只用「用户」）。部署清单（deploy/local/36-memory.yaml）
+★ Atlas 需要的作用域（记忆设计 §4.1，本期只用「用户」）。部署时（deploy/services/memory.yaml）
   在迁移之后用 --if-missing 建好它；打开了数据权限开关的作用域，它的数据编码由运营人员在运营中心
   录入（见 README「用户中心登记」）：
     python -m atlas_memory scope add user --key uid --description 用户 \

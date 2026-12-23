@@ -1,0 +1,18 @@
+# MCP 网关：所有 MCP 调用的唯一入口。
+#
+#   Atlas / Pod 里的 CLI / 外部客户端 ──API Key──▶ MCP 网关 ──上游凭据──▶ MCP Server · REST · gRPC
+#
+# ★ 不用 Redis：数据面无状态，判权结果按 Key 进程内缓存 30 秒。
+# ★ 上游凭据由管理员在管理端登记，交 KMS 加密存在网关库里（mcp.upstream）、不回显；智能体 Key 的原文也交
+#   KMS（mcp.client-key），认 Key 只按摘要。Atlas、Pod 只拿到智能体自己的 Key。
+# ★ /mcp 数据面对外（外部客户端带用户 Key），/internal 只在集群内。
+service: mcpgateway
+workloads:
+  mcpgateway:
+    port: 8070
+    ingress: {host: mcp}
+    memory: {request: 128Mi, limit: 384Mi}
+    grace: 150   # 停机时等手上的工具调用结束，最多 120 秒（__main__.py 的 CALL_GRACE_S），要比它长
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: mcpgateway}
+  identity_grant_secret: {secret: atlas-mcp-identity-grant, key: secret}

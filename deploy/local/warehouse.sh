@@ -170,7 +170,7 @@ print(next((s["status"] for s in json.loads(sys.argv[1]) if s["code"] == sys.arg
 }
 
 source_account() {  # $1 编码 $2 库名
-  # 账号和它能看什么由账号任务建好（14-accounts.yaml：只读 export 这个 schema），这里只设口令、登记给数据平台
+  # 账号和它能看什么由账号任务建好（config/accounts.yaml 的 export：只读这个 schema），这里只设口令、登记给数据平台
   local role="export_$1" password
   password="$(openssl rand -hex 24)"
   ${ATLAS_PG_EXEC:-docker exec -i atlas-pg} psql -U atlas -d "$2" -v ON_ERROR_STOP=1 -q \

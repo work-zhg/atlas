@@ -34,8 +34,8 @@ import { AppConfigPanel } from "@atlas/appconfig-ui";
 
 ## 约定
 
-- 以源码形式被消费：消费方 `next.config` 的 `transpilePackages` 含 `@atlas/appconfig-ui`；前端镜像
-  （`docker/frontends/Dockerfile`）安装依赖前要拷它的 `package.json`。
+- 以源码形式被消费：消费方 `next.config` 的 `transpilePackages` 含 `@atlas/appconfig-ui`；
+  改了它，用到它的站点会自动重新构建（`scripts/images.py`）。
 - 接口类型是手写的（库不属于任何宿主，没有可生成类型的 openapi.json）：改 `routes.py` 的
   `ConfigOut` / `RevisionOut` / `SetIn` / `RollbackIn` 时同步改 `api.ts`；新增值类型时同步改 `value.ts`。
 - 比库更严的两条前端校验：映射的键不能为空；列表逐项编辑时不能有空项（白名单里空前缀等于全放行，

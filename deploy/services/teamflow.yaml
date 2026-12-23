@@ -1,0 +1,14 @@
+# AI TeamFlow 后端：团队、流程模板与市场、项目、流程；API 进程内跑投递器（开 run、取消 run）和通知器。
+# 设计见 c4-model/teamflow/design-teamflow.html。
+#
+# ★ 没有自己的凭据：调用户中心、Agent 平台都是内网免令牌，请求头 X-Uid + X-Tenant-Id + X-Caller-App: teamflow。
+# ★ 多个实例经 Redis 互相唤醒。
+service: teamflow
+redis: true
+workloads:
+  teamflow:
+    port: 8040
+    ingress: {host: teamflow}
+    memory: {request: 192Mi, limit: 384Mi}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: teamflow}
