@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .db.models import AuditEntry
 from .db.types import utcnow
 
-__all__ = ["AuditFilter", "Who", "complete", "record", "search"]
+__all__ = ["AuditFilter", "AuditLog", "AuditRepository", "Who"]
 
 #: 永远不进审计的字段名（不管嵌在哪一层）
 _SECRET_KEYS = {"password", "old_password", "new_password", "temp_password", "app_secret", "secret"}
@@ -47,42 +47,6 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def record(
-    session: AsyncSession,
-    who: Who,
-    action: str,
-    *,
-    module: str | None = None,
-    target: str | None = None,
-    tenant_uuid: UUID | None = None,
-    detail: dict[str, Any] | None = None,
-    result: str | None = None,
-) -> AuditEntry:
-    entry = AuditEntry(
-        # 显式给：调用方 flush 之前就要引用它（租户操作记下「发起」那条审计）
-        audit_uuid=uuid4(),
-        operator_uuid=who.operator_uuid,
-        operator_name=(who.name or "")[:32] or None,
-        action=action[:64],
-        module=module,
-        target=(target or "")[:200] or None,
-        tenant_uuid=tenant_uuid,
-        detail=_clean(detail) if detail else None,
-        result=result,
-        finished_at=utcnow() if result else None,
-    )
-    session.add(entry)
-    return entry
-
-
-async def complete(session: AsyncSession, audit_uuid: UUID, result: str) -> None:
-    await session.execute(
-        update(AuditEntry)
-        .where(AuditEntry.audit_uuid == audit_uuid)
-        .values(result=result, finished_at=utcnow())
-    )
-
-
 @dataclass(frozen=True)
 class AuditFilter:
     action: str | None = None
@@ -94,16 +58,73 @@ class AuditFilter:
     limit: int = 50
 
 
-async def search(session: AsyncSession, f: AuditFilter) -> list[AuditEntry]:
-    stmt = select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id.desc())
-    if f.action:
-        stmt = stmt.where(AuditEntry.action.like(f"{f.action}%"))
-    if f.module:
-        stmt = stmt.where(AuditEntry.module == f.module)
-    if f.tenant_uuid:
-        stmt = stmt.where(AuditEntry.tenant_uuid == f.tenant_uuid)
-    if f.operator_uuid:
-        stmt = stmt.where(AuditEntry.operator_uuid == f.operator_uuid)
-    if f.before:
-        stmt = stmt.where(AuditEntry.at < f.before)
-    return list(await session.scalars(stmt.limit(max(1, min(f.limit, 200)))))
+class AuditRepository:
+    """ops_audit 只追加：插入、补记结果、按条件查；没有删除。"""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    def append(self, entry: AuditEntry) -> AuditEntry:
+        self._session.add(entry)
+        return entry
+
+    async def complete(self, audit_uuid: UUID, result: str) -> None:
+        await self._session.execute(
+            update(AuditEntry)
+            .where(AuditEntry.audit_uuid == audit_uuid)
+            .values(result=result, finished_at=utcnow())
+        )
+
+    async def search(self, f: AuditFilter) -> list[AuditEntry]:
+        """从新到旧，一次最多 200 条。"""
+        stmt = select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id.desc())
+        if f.action:
+            stmt = stmt.where(AuditEntry.action.like(f"{f.action}%"))
+        if f.module:
+            stmt = stmt.where(AuditEntry.module == f.module)
+        if f.tenant_uuid:
+            stmt = stmt.where(AuditEntry.tenant_uuid == f.tenant_uuid)
+        if f.operator_uuid:
+            stmt = stmt.where(AuditEntry.operator_uuid == f.operator_uuid)
+        if f.before:
+            stmt = stmt.where(AuditEntry.at < f.before)
+        return list(await self._session.scalars(stmt.limit(max(1, min(f.limit, 200)))))
+
+
+class AuditLog:
+    """运营审计的入口：记「发起」、补记结果、查。"""
+
+    @staticmethod
+    def record(
+        session: AsyncSession,
+        who: Who,
+        action: str,
+        *,
+        module: str | None = None,
+        target: str | None = None,
+        tenant_uuid: UUID | None = None,
+        detail: dict[str, Any] | None = None,
+        result: str | None = None,
+    ) -> AuditEntry:
+        entry = AuditEntry(
+            # 显式给：调用方 flush 之前就要引用它（租户操作记下「发起」那条审计）
+            audit_uuid=uuid4(),
+            operator_uuid=who.operator_uuid,
+            operator_name=(who.name or "")[:32] or None,
+            action=action[:64],
+            module=module,
+            target=(target or "")[:200] or None,
+            tenant_uuid=tenant_uuid,
+            detail=_clean(detail) if detail else None,
+            result=result,
+            finished_at=utcnow() if result else None,
+        )
+        return AuditRepository(session).append(entry)
+
+    @staticmethod
+    async def complete(session: AsyncSession, audit_uuid: UUID, result: str) -> None:
+        await AuditRepository(session).complete(audit_uuid, result)
+
+    @staticmethod
+    async def search(session: AsyncSession, f: AuditFilter) -> list[AuditEntry]:
+        return await AuditRepository(session).search(f)

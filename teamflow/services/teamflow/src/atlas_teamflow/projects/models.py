@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from uuid import UUID
 
 from atlas_tenancy import TenantOwned
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Audited, Base, Keys, Stamped
 from ..db.types import UUIDType
 
-__all__ = ["Project", "ProjectRole", "ProjectTemplate"]
+__all__ = ["Project", "ProjectRole", "RoleAssignment", "TemplateBinding"]
 
 
 class Project(TenantOwned, Keys, Audited, Base):
@@ -31,7 +33,7 @@ class Project(TenantOwned, Keys, Audited, Base):
     )
 
 
-class ProjectTemplate(TenantOwned, Keys, Stamped, Base):
+class TemplateBinding(TenantOwned, Keys, Stamped, Base):
     """项目绑定的一个流程模板，跟随它的最新发布版；角色分配挂在绑定下面。"""
 
     __tablename__ = "tf_project_template"
@@ -44,6 +46,27 @@ class ProjectTemplate(TenantOwned, Keys, Stamped, Base):
     __table_args__ = (
         UniqueConstraint("project_uuid", "template_uuid", name="uq_tf_project_template"),
     )
+
+
+@dataclass(frozen=True)
+class RoleAssignment:
+    """一个角色的分配：成员（可以多个）和最多一个数字员工（团队数字员工的 uuid）。"""
+
+    members: tuple[UUID, ...] = ()
+    agent: UUID | None = None
+
+    @classmethod
+    def by_role(cls, rows: Iterable[ProjectRole]) -> dict[str, RoleAssignment]:
+        """分配表的行（一个担任者一行，已排好序）→ {角色: 分配}。"""
+        out: dict[str, RoleAssignment] = {}
+        for r in rows:
+            now = out.get(r.role_key, cls())
+            out[r.role_key] = (
+                cls(now.members, r.assignee_uuid)
+                if r.assignee_type == "agent"
+                else cls((*now.members, r.assignee_uuid), now.agent)
+            )
+        return out
 
 
 class ProjectRole(TenantOwned, Keys, Base):

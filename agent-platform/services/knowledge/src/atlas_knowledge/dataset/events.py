@@ -20,7 +20,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dataset
-from ..retrieval.filters import FieldDef
+from .fields import FieldDef
 
 if TYPE_CHECKING:
     from ..runtime import Runtime

@@ -11,7 +11,7 @@
     有效模型    勾选的 ∩ 此刻允许的（用户 Key 还要看用户中心的授权、持有人是否在职）。网关只认它；
                 授权收回、模型删除、改成私有时重算，用户中心那边的变化由定期任务补（jobs.py）
 
-★ 改完递增 Key 版本号并广播被影响的摘要立即驱逐（notify.mark），停用、删除、重置零时间窗生效。
+★ 改完递增 Key 版本号并广播被影响的摘要立即驱逐（ConfigNotifier），停用、删除、重置零时间窗生效。
 """
 
 from __future__ import annotations
@@ -30,12 +30,13 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import audit, notify
+from .audit import AuditLog
 from .crypto import CipherError
 from .db.models import GwApiKey
 from .db.types import uuid7
 from .errors import Forbidden, Invalid, NotFound, Unavailable
 from .kms import ModelSecrets
+from .notify import ConfigNotifier
 from .perms import SubjectModels, SubjectsCache
 from .registry import ModelRegistry
 from .shared.kernel import Interface, ModelCaps, key_digest
@@ -221,7 +222,7 @@ class KeyService:
                 continue
             key.effective_models = effective
             changed += 1
-            notify.mark(
+            ConfigNotifier.mark(
                 self.session,
                 tenant=key.tenant_uuid,
                 tenant_changed=False,
@@ -272,14 +273,14 @@ class KeyService:
         self.session.add(key)
         await self.session.flush()
         await self.refresh([key])
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=str(uid),
             action="key.create",
             target=_target(key),
             models=key.models,
         )
-        notify.mark(
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -344,14 +345,14 @@ class KeyService:
                 raise
             return found, False
         await self.refresh([key])
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="key.client.create",
             target=_target(key),
             models=key.models,
         )
-        notify.mark(
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -373,10 +374,10 @@ class KeyService:
             secret = await self._issue(key, keep_original=True)
             key.status = "active"
         await self.refresh([key])
-        audit.record(
+        AuditLog.record(
             self.session, actor=actor, action="key.assign", target=_target(key), models=key.models
         )
-        notify.mark(
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -402,7 +403,7 @@ class KeyService:
         if models is not None:
             secret = await self.assign(key, models, actor=actor)
         else:
-            notify.mark(
+            ConfigNotifier.mark(
                 self.session,
                 tenant=key.tenant_uuid,
                 tenant_changed=False,
@@ -420,8 +421,8 @@ class KeyService:
             key.prev_digest, key.prev_until = key.secret_digest, datetime.now(UTC) + RESET_GRACE
         secret = await self._issue(key, keep_original=key.key_type == "client")
         evict.extend(_digests_of(key))
-        audit.record(self.session, actor=actor, action="key.reset", target=_target(key))
-        notify.mark(
+        AuditLog.record(self.session, actor=actor, action="key.reset", target=_target(key))
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -437,14 +438,14 @@ class KeyService:
         key.status = "blocked"
         key.block_reason = reason.strip()[:200]
         key.prev_digest = key.prev_until = None
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="key.block",
             target=_target(key),
             reason=key.block_reason,
         )
-        notify.mark(
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -457,8 +458,8 @@ class KeyService:
             return
         key.status = "active"
         key.block_reason = ""
-        audit.record(self.session, actor=actor, action="key.unblock", target=_target(key))
-        notify.mark(
+        AuditLog.record(self.session, actor=actor, action="key.unblock", target=_target(key))
+        ConfigNotifier.mark(
             self.session,
             tenant=key.tenant_uuid,
             tenant_changed=False,
@@ -469,10 +470,10 @@ class KeyService:
     async def delete(self, key: GwApiKey, *, actor: str) -> None:
         evict = _digests_of(key)
         tenant_uuid = key.tenant_uuid
-        audit.record(self.session, actor=actor, action="key.delete", target=_target(key))
+        AuditLog.record(self.session, actor=actor, action="key.delete", target=_target(key))
         await self.session.delete(key)
         await self.session.flush()
-        notify.mark(
+        ConfigNotifier.mark(
             self.session,
             tenant=tenant_uuid,
             tenant_changed=False,

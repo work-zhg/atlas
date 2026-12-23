@@ -19,7 +19,7 @@ from atlas_dataexport import MANIFEST, SCHEMA, TENANT_COLUMN, OnMissing, ReadMod
 from .model import Column
 from .policy import warehouse_type
 
-__all__ = ["SourceError", "SourceReader", "SourceSpec", "SourceView"]
+__all__ = ["ExportManifest", "SourceError", "SourceReader", "SourceSpec"]
 
 CONNECT_TIMEOUT_S = 10
 #: 数行要扫那一天的索引，再慢也不该超过它；不是任务的时长上限
@@ -42,7 +42,7 @@ class SourceSpec:
 
 
 @dataclass(frozen=True)
-class SourceView:
+class ExportManifest:
     """导出清单里的一行，和视图现在的列。"""
 
     view: str
@@ -118,7 +118,7 @@ def scope(time_column: str | None, start: datetime, end: datetime, closed: Seque
 
 
 class SourceReader:
-    async def manifest(self, source: SourceSpec) -> list[SourceView]:
+    async def manifest(self, source: SourceSpec) -> list[ExportManifest]:
         async with _connect(source) as conn:
             rows = await conn.fetch(f"SELECT * FROM {SCHEMA}.{MANIFEST} ORDER BY view_name")
             columns = await conn.fetch(
@@ -140,7 +140,7 @@ class SourceReader:
             title, unit = split_comment(c["comment"])
             by_view.setdefault(c["view"], []).append(Column(c["name"], kind, title, unit))
         return [
-            SourceView(
+            ExportManifest(
                 view=r["view_name"],
                 title=r["title"],
                 description=r["description"],

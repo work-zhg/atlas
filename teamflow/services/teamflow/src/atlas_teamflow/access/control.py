@@ -25,45 +25,39 @@ from atlas_tenancy import TenantScope
 from ..errors import Forbidden, NotFound, TFError, Unauthorized
 from ..notices import TEAM_CHANGED
 from ..usercenter import MARKET_CODE, TEAM_CODE, UserCenter
+from .policy import Action, ActionPolicy, TeamLevel
 
 __all__ = [
-    "LEVEL_RANK",
     "AccessControl",
-    "Action",
+    "AuthzCache",
+    "AuthzSnapshot",
     "MarketLevel",
     "PeopleDirectory",
     "Principal",
     "VisibleTeams",
 ]
 
-LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
-
-
-def _max(*levels: str) -> str:
-    return max(levels, key=lambda lv: LEVEL_RANK.get(lv, 0))
-
-
-class Action(Enum):
-    """入口会问的动作 → (操作码, 最低团队级别)。流程里的执行、评审在这里只判读写。"""
-
-    TEAM_CREATE = ("team:create", None)
-    TEAM_CONFIG = ("team:config", "OWNER")
-    FLOW_CONFIG = ("flow:config", "OWNER")
-    PROCESS_RUN = ("process:run", "WRITE")
-    PROCESS_VIEW = ("process:view", "READ")
-
-    @property
-    def operation(self) -> str:
-        return self.value[0]
-
-    @property
-    def min_level(self) -> str | None:
-        return self.value[1]
-
 
 class MarketLevel(Enum):
     MAINTAIN = "maintain"
     VIEW = "view"
+
+
+@dataclass(frozen=True)
+class AuthzSnapshot:
+    """用户中心给的一个人在一个租户里的授权。租户停用后这里全是无权限。
+
+    单个团队的级别不在这里：团队可能很多，用到哪个再问哪个（AccessControl.team_level，另缓存）。
+    """
+
+    name: str = ""
+    operations: frozenset[str] = frozenset()
+    menus: tuple[Any, ...] = ()
+    system_tenant: bool = False
+    #: 「全部团队」编码级授权的级别
+    team_all: TeamLevel = TeamLevel.NONE
+    #: 「流程市场」编码级授权的级别（只在系统租户里取）
+    market: TeamLevel = TeamLevel.NONE
 
 
 @dataclass(frozen=True)
@@ -77,14 +71,7 @@ class Principal:
 
     uid: UUID
     tenant: UUID
-    name: str
-    operations: frozenset[str]
-    menus: tuple[Any, ...]
-    system_tenant: bool
-    #: 「全部团队」编码级授权的级别
-    team_all: str
-    #: 「流程市场」编码级授权的级别（只在系统租户里取）
-    market: str
+    snapshot: AuthzSnapshot = field(default_factory=AuthzSnapshot)
     auth_uid: UUID | None = None
 
     @property
@@ -92,7 +79,7 @@ class Principal:
         return self.auth_uid is not None and self.auth_uid != self.uid
 
     def has(self, op: str) -> bool:
-        return op in self.operations
+        return op in self.snapshot.operations
 
 
 @dataclass(frozen=True)
@@ -100,17 +87,17 @@ class VisibleTeams:
     """这个人能看哪些团队、各是什么级别。一次取好，列团队时逐行只查内存。"""
 
     #: 「全部团队」的级别
-    everywhere: str
+    everywhere: TeamLevel
     #: 有单条授权的团队 → 级别
-    granted: dict[UUID, str] = field(default_factory=dict)
+    granted: dict[UUID, TeamLevel] = field(default_factory=dict)
 
     @property
     def only(self) -> set[UUID] | None:
         """列哪些：有「全部团队」级别的是 None（不限）。"""
-        return None if LEVEL_RANK[self.everywhere] >= LEVEL_RANK["READ"] else set(self.granted)
+        return None if self.everywhere.at_least(TeamLevel.READ) else set(self.granted)
 
-    def level(self, team_uuid: UUID) -> str:
-        return _max(self.everywhere, self.granted.get(team_uuid, "NONE"))
+    def level(self, team_uuid: UUID) -> TeamLevel:
+        return TeamLevel.effective(self.granted.get(team_uuid, TeamLevel.NONE), self.everywhere)
 
 
 class _Ttl:
@@ -137,12 +124,86 @@ class _Ttl:
         self._rows.clear()
 
 
-class AccessControl:
+class AuthzCache:
+    """进程内缓存：授权快照按（人，租户）、团队级别按（人，租户，团队），各存 30 秒，
+    过期才问用户中心。
+    收到「团队级别变了」的广播就作废这个团队的级别。"""
+
     def __init__(self, uc: UserCenter, *, ttl_seconds: float = 30.0) -> None:
         self.uc = uc
         self._snapshots = _Ttl(ttl_seconds)
         self._levels = _Ttl(ttl_seconds)
         self._system = _Ttl(300.0)
+
+    async def get(self, uid: UUID, tenant: UUID) -> AuthzSnapshot:
+        snapshot: AuthzSnapshot | None = self._snapshots.get((uid, tenant))
+        if snapshot is None:
+            snapshot = await self._snapshot(uid, tenant)
+            self._snapshots.put((uid, tenant), snapshot)
+        return snapshot
+
+    async def team_level(self, uid: UUID, tenant: UUID, team_uuid: UUID) -> TeamLevel:
+        key = (uid, tenant, team_uuid)
+        level: TeamLevel | None = self._levels.get(key)
+        if level is None:
+            level = TeamLevel.parse(await self.uc.data_level(TEAM_CODE, team_uuid, uid))
+            self._levels.put(key, level)
+        return level
+
+    def drop_team(self, team_uuid: UUID) -> None:
+        """团队成员、级别变了：作废这个团队的级别缓存。"""
+        self._levels.drop(lambda k: k[2] == team_uuid)
+
+    def follow(self, notices: Notices) -> None:
+        """别的副本改了团队成员，这里马上不用旧的级别；可能漏了通知就全清。"""
+
+        async def changed(signal: Signal) -> None:
+            for team_uuid in signal.uuids:
+                self.drop_team(team_uuid)
+
+        async def missed(_: CatchUpReason) -> None:
+            self._levels.clear()
+
+        notices.on(TEAM_CHANGED, changed, catch_up=missed)
+
+    async def _snapshot(self, uid: UUID, tenant: UUID) -> AuthzSnapshot:
+        # ★ 这时请求还没进入租户（要先核对完身份）：查用户中心要带上请求头里的租户，否则它不认
+        with TenantScope.enter(tenant):
+            return await self._snapshot_in_tenant(uid, tenant)
+
+    async def _snapshot_in_tenant(self, uid: UUID, tenant: UUID) -> AuthzSnapshot:
+        got = await self.uc.authz(uid)
+        user = got.get("user") or {}
+        if user.get("status") == "disabled":
+            raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
+        if user.get("tenant_id") and UUID(str(user["tenant_id"])) != tenant:
+            raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
+        if not got.get("can_access"):
+            raise Forbidden("NO_ACCESS", "你没有访问 AI TeamFlow 的权限，请联系管理员")
+        system = await self.is_system_tenant(tenant)
+        # 「流程市场」只在系统租户里取
+        levels = await self.uc.type_levels([TEAM_CODE, MARKET_CODE] if system else [TEAM_CODE], uid)
+        return AuthzSnapshot(
+            name=str(user.get("name") or ""),
+            operations=frozenset(got.get("permissions") or []),
+            menus=tuple(got.get("menus") or []),
+            system_tenant=system,
+            team_all=TeamLevel.parse(levels[TEAM_CODE]),
+            market=TeamLevel.parse(levels.get(MARKET_CODE, "NONE")),
+        )
+
+    async def is_system_tenant(self, tenant: UUID) -> bool:
+        ids = self._system.get("ids")
+        if ids is None:
+            ids = {UUID(t["id"]) for t in await self.uc.tenants() if t.get("is_system")}
+            self._system.put("ids", ids)
+        return tenant in ids
+
+
+class AccessControl:
+    def __init__(self, uc: UserCenter, *, ttl_seconds: float = 30.0) -> None:
+        self.uc = uc
+        self.cache = AuthzCache(uc, ttl_seconds=ttl_seconds)
 
     # ───────────────────────────── 认人
 
@@ -162,115 +223,45 @@ class AccessControl:
             except ValueError as exc:
                 raise Unauthorized("NOT_LOGGED_IN", "X-Auth-Uid 不对") from exc
             # 按别人判（数字员工）：权限按它判，它不是团队成员，不取授权快照、没有操作码
-            return Principal(
-                uid=uid,
-                tenant=tenant,
-                name="",
-                operations=frozenset(),
-                menus=(),
-                system_tenant=False,
-                team_all="NONE",
-                market="NONE",
-                auth_uid=auth_uid,
-            )
-        p = self._snapshots.get((uid, tenant))
-        if p is None:
-            p = await self._snapshot(uid, tenant)
-            self._snapshots.put((uid, tenant), p)
-        return p
-
-    async def _snapshot(self, uid: UUID, tenant: UUID) -> Principal:
-        # ★ 这时请求还没进入租户（要先核对完身份）：查用户中心要带上请求头里的租户，否则它不认
-        with TenantScope.enter(tenant):
-            return await self._snapshot_in_tenant(uid, tenant)
-
-    async def _snapshot_in_tenant(self, uid: UUID, tenant: UUID) -> Principal:
-        got = await self.uc.authz(uid)
-        user = got.get("user") or {}
-        if user.get("status") == "disabled":
-            raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
-        if user.get("tenant_id") and UUID(str(user["tenant_id"])) != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
-        if not got.get("can_access"):
-            raise Forbidden("NO_ACCESS", "你没有访问 AI TeamFlow 的权限，请联系管理员")
-        system = await self.is_system_tenant(tenant)
-        # 「流程市场」只在系统租户里取
-        levels = await self.uc.type_levels([TEAM_CODE, MARKET_CODE] if system else [TEAM_CODE], uid)
-        return Principal(
-            uid=uid,
-            tenant=tenant,
-            name=str(user.get("name") or ""),
-            operations=frozenset(got.get("permissions") or []),
-            menus=tuple(got.get("menus") or []),
-            system_tenant=system,
-            team_all=levels[TEAM_CODE],
-            market=levels.get(MARKET_CODE, "NONE"),
-        )
-
-    async def is_system_tenant(self, tenant: UUID) -> bool:
-        ids = self._system.get("ids")
-        if ids is None:
-            ids = {UUID(t["id"]) for t in await self.uc.tenants() if t.get("is_system")}
-            self._system.put("ids", ids)
-        return tenant in ids
+            return Principal(uid, tenant, auth_uid=auth_uid)
+        return Principal(uid, tenant, await self.cache.get(uid, tenant))
 
     # ───────────────────────────── 团队级别
 
-    async def team_level(self, p: Principal, team_uuid: UUID) -> str:
+    async def team_level(self, p: Principal, team_uuid: UUID) -> TeamLevel:
         """有效级别 = 单条授权和「全部团队」里高的（用户中心的 check 已经合在一起）。"""
-        if LEVEL_RANK[p.team_all] >= LEVEL_RANK["OWNER"]:
-            return p.team_all
-        key = (p.uid, p.tenant, team_uuid)
-        level = self._levels.get(key)
-        if level is None:
-            level = await self.uc.data_level(TEAM_CODE, team_uuid, p.uid)
-            self._levels.put(key, level)
-        return _max(level, p.team_all)
-
-    def drop_team(self, team_uuid: UUID) -> None:
-        """团队成员、级别变了：作废这个团队的级别缓存。"""
-        self._levels.drop(lambda k: k[2] == team_uuid)
-
-    def follow(self, notices: Notices) -> None:
-        """别的副本改了团队成员，这里马上不用旧的级别；可能漏了通知就全清。"""
-
-        async def changed(signal: Signal) -> None:
-            for team_uuid in signal.uuids:
-                self.drop_team(team_uuid)
-
-        async def missed(_: CatchUpReason) -> None:
-            self._levels.clear()
-
-        notices.on(TEAM_CHANGED, changed, catch_up=missed)
+        if p.snapshot.team_all.at_least(TeamLevel.OWNER):
+            return p.snapshot.team_all
+        level = await self.cache.team_level(p.uid, p.tenant, team_uuid)
+        return TeamLevel.effective(level, p.snapshot.team_all)
 
     async def visible_teams(self, p: Principal) -> VisibleTeams:
-        if LEVEL_RANK[p.team_all] >= LEVEL_RANK["OWNER"]:
-            return VisibleTeams(p.team_all)
+        if p.snapshot.team_all.at_least(TeamLevel.OWNER):
+            return VisibleTeams(p.snapshot.team_all)
         rows = await self.uc.accessible(TEAM_CODE, p.uid, "READ")
-        return VisibleTeams(p.team_all, {UUID(k): level for k, level in rows.items()})
+        return VisibleTeams(
+            p.snapshot.team_all, {UUID(k): TeamLevel.parse(v) for k, v in rows.items()}
+        )
 
     # ───────────────────────────── 判动作
 
     async def require(self, p: Principal, action: Action, team_uuid: UUID | None = None) -> None:
-        if not p.has(action.operation):
-            raise Forbidden(
-                "PERMISSION_DENIED",
-                f"缺少操作权限：{action.operation}",
-                missing=[action.operation],
-            )
-        if action.min_level is None or team_uuid is None:
+        operation, min_level = ActionPolicy.rule(action)
+        if not p.has(operation):
+            raise Forbidden("PERMISSION_DENIED", f"缺少操作权限：{operation}", missing=[operation])
+        if min_level is None or team_uuid is None:
             return
         level = await self.team_level(p, team_uuid)
-        if LEVEL_RANK[level] >= LEVEL_RANK[action.min_level]:
+        if level.at_least(min_level):
             return
-        if LEVEL_RANK[level] == 0:
+        if level is TeamLevel.NONE:
             # 看不到这个团队：和不存在一样
             raise NotFound("TEAM_NOT_FOUND", "团队不存在")
         need = {"OWNER": "团队管理员", "WRITE": "团队的读写成员", "READ": "团队成员"}
-        raise Forbidden("TEAM_LEVEL_REQUIRED", f"只有{need[action.min_level]}可以做这件事")
+        raise Forbidden("TEAM_LEVEL_REQUIRED", f"只有{need[min_level]}可以做这件事")
 
     def market_level(self, p: Principal) -> MarketLevel:
-        if p.system_tenant and LEVEL_RANK[p.market] >= LEVEL_RANK["WRITE"]:
+        if p.snapshot.system_tenant and p.snapshot.market.at_least(TeamLevel.WRITE):
             return MarketLevel.MAINTAIN
         return MarketLevel.VIEW
 

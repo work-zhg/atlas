@@ -34,7 +34,7 @@ class Settings(AppSettings):
     """Atlas 服务端的设置，分两类（atlas_appconfig/live.py）：
 
         部署配置   运维管的、和安全有关的：连自己的库和 Redis（含口令）及连接池、各种密钥和令牌、
-                   对象存储、本 Pod 的身份和角色、遥测管道、对外域名。来自环境变量 / K8s Secret
+                   对象存储、本 Pod 的身份和角色、遥测管道、对外域名。来自配置文件 / K8s Secret
         系统参数   其余全部（param 字段）：并发、超时、沙箱规格、各服务的地址……值在应用配置里，
                    运营中心「系统参数」改，几秒内生效（标了「重启生效」的要等重启）。
                    ★ 不从环境变量读；部署时的初始值见 deploy/local/params/atlas.json
@@ -42,6 +42,7 @@ class Settings(AppSettings):
     ★ 连接池为什么是部署配置：应用配置存在这个库里，要先按这里的连接参数连上库才读得到。
     """
 
+    config_name = "agent"
     model_config = SettingsConfigDict(env_file=_REPO_ROOT / ".env", extra="ignore")
 
     # ══════════════════════════════════════════ 部署配置
@@ -56,6 +57,12 @@ class Settings(AppSettings):
     db_max_overflow: int = 20
     db_pool_timeout_s: float = 30.0
     redis_url: str
+    #: 按用途拆到别的 Redis 实例（redisx.py）；不配就和 redis_url 同一个实例。
+    #:   events   会话事件流、序号、取消标记、会话锁、幂等键：写入最多、占内存最多
+    #:   notices  跨副本通知（发布 / 订阅，不存数据）
+    #: ★ 所有副本要一起切：切换期间两边副本看不到对方的事件和取消（docs 见 redisx.py）
+    redis_events_url: str | None = None
+    redis_notices_url: str | None = None
     #: 共享连接池（redisx.RedisComponent）里短命令那个池的连接上限，和用满时等空出连接的上限
     redis_max_connections: int = 100
     redis_pool_timeout_s: float = 10.0

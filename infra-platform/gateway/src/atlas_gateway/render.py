@@ -22,6 +22,7 @@ import shutil
 from dataclasses import asdict, dataclass
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
@@ -86,101 +87,110 @@ def _env() -> Environment:
     )
 
 
-def lua_settings(table: RouteTable) -> dict:
-    """gateway.json：Lua 只读路由的属性，不比路径前缀（规则见 code-auth.html）。"""
-    s = table.settings
-    redis = s.ban.redis_target()
-    return {
-        "routes": {
-            r.id: {"pending_password_ok": r.pending_password_ok}
-            for r in table.routes()
-            if r.mode is AuthMode.AUTH
-        },
-        "jwt": {
-            "issuer": s.jwt.issuer,
-            "audience": s.jwt.audience,
-            "clock_skew": s.jwt.clock_skew,
-            "max_len": s.jwt.max_len,
-            "access_cookie": s.jwt.access_cookie,
-            "csrf_cookie": s.jwt.csrf_cookie,
-            "csrf_header": s.jwt.csrf_header,
-        },
-        "jwks": {
-            "addr": s.ingress_host,
-            "port": s.ingress_port,
-            "host": s.internal_host(s.jwks.service),
-            "path": s.jwks.path,
-            "cache": s.jwks.cache,
-            "refresh": s.jwks.refresh,
-            "retry": s.jwks.retry,
-            "kid_refetch_gap": s.jwks.kid_refetch_gap,
-            "timeout_ms": s.jwks.timeout_ms,
-        },
-        "ban": {
-            "window": s.ban.window,
-            "threshold": s.ban.threshold,
-            "account_threshold": s.ban.account_threshold,
-            "duration": s.ban.duration,
-            "allow": list(s.ban.allow),
-            **({"redis": asdict(redis)} if redis is not None else {}),
-        },
-    }
+class ConfigRenderer:
+    """路由表 → OpenResty 的配置文件。先过 SafetyRules 再渲染。"""
 
+    def __init__(self, table: RouteTable) -> None:
+        self.table = table
 
-def render(
-    table: RouteTable,
-    out: Path,
-    *,
-    install_dir: str,
-    tls_hosts: set[str] | None = None,
-) -> list[Path]:
-    """写出全部配置文件，返回写了哪些。tls_hosts 给了就只为这些站点生成 443（证书还没签好时）。"""
-    env = _env()
-    s = table.settings
-    tls_sites = [site for site in table.sites if tls_hosts is None or site.host in tls_hosts]
-    ctx = {
-        "s": s,
-        "install_dir": install_dir.rstrip("/"),
-        "sites": table.sites,
-        "tls_sites": tls_sites,
-        "locations": plan(table),
-        "redirects": table.redirects,
-        "scrub_headers": SCRUB_HEADERS,
-        "forbidden": FORBIDDEN_SEGMENTS,
-        "errors": [_Error(st, error_body(code, msg)) for st, code, msg in _ERRORS],
-        "invalid_path": error_body("INVALID_PATH", "请求路径不合法"),
-        "not_found": error_body("NOT_FOUND", "没有这个地址"),
-    }
-    out.mkdir(parents=True, exist_ok=True)
-    written: list[Path] = []
+    def lua_settings(self) -> dict[str, Any]:
+        """gateway.json：Lua 只读路由的属性，不比路径前缀（规则见 code-auth.html）。"""
+        s = self.table.settings
+        redis = s.ban.redis_target()
+        return {
+            "routes": {
+                r.id: {"pending_password_ok": r.pending_password_ok}
+                for r in self.table.routes()
+                if r.mode is AuthMode.AUTH
+            },
+            "jwt": {
+                "issuer": s.jwt.issuer,
+                "audience": s.jwt.audience,
+                "clock_skew": s.jwt.clock_skew,
+                "max_len": s.jwt.max_len,
+                "access_cookie": s.jwt.access_cookie,
+                "csrf_cookie": s.jwt.csrf_cookie,
+                "csrf_header": s.jwt.csrf_header,
+            },
+            "jwks": {
+                "addr": s.ingress_host,
+                "port": s.ingress_port,
+                "host": s.internal_host(s.jwks.service),
+                "path": s.jwks.path,
+                "cache": s.jwks.cache,
+                "refresh": s.jwks.refresh,
+                "retry": s.jwks.retry,
+                "kid_refetch_gap": s.jwks.kid_refetch_gap,
+                "timeout_ms": s.jwks.timeout_ms,
+            },
+            "ban": {
+                "window": s.ban.window,
+                "threshold": s.ban.threshold,
+                "account_threshold": s.ban.account_threshold,
+                "duration": s.ban.duration,
+                "allow": list(s.ban.allow),
+                **({"redis": asdict(redis)} if redis is not None else {}),
+            },
+        }
 
-    def write(name: str, text: str, *, secret: bool = False) -> None:
-        path = out / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if secret:  # 先建好只有自己能读的文件，再写内容
-            path.unlink(missing_ok=True)
-            path.touch(mode=0o600)
-        path.write_text(text, encoding="utf-8")
-        written.append(path)
+    def render(
+        self,
+        out: Path,
+        *,
+        install_dir: str,
+        tls_hosts: set[str] | None = None,
+    ) -> list[Path]:
+        """写出全部配置文件，返回写了哪些。tls_hosts：只为这些站点生成 443（证书没签好时）。"""
+        env = _env()
+        s = self.table.settings
+        tls_sites = [
+            site for site in self.table.sites if tls_hosts is None or site.host in tls_hosts
+        ]
+        ctx = {
+            "s": s,
+            "install_dir": install_dir.rstrip("/"),
+            "sites": self.table.sites,
+            "tls_sites": tls_sites,
+            "locations": plan(self.table),
+            "redirects": self.table.redirects,
+            "scrub_headers": SCRUB_HEADERS,
+            "forbidden": FORBIDDEN_SEGMENTS,
+            "errors": [_Error(st, error_body(code, msg)) for st, code, msg in _ERRORS],
+            "invalid_path": error_body("INVALID_PATH", "请求路径不合法"),
+            "not_found": error_body("NOT_FOUND", "没有这个地址"),
+        }
+        out.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
 
-    for name in ("nginx.conf", "sites.conf", "atlas-routes.conf", "errors.conf"):
-        write(name, env.get_template(f"{name}.j2").render(**ctx))
-    write(
-        "vars.conf",
-        (resources.files("atlas_gateway") / "templates" / "vars.conf").read_text(encoding="utf-8"),
-    )
-    proxy_dir = resources.files("atlas_gateway") / "templates" / "proxy"
-    for f in sorted(proxy_dir.iterdir(), key=lambda p: p.name):
-        if f.name.endswith(".conf"):
-            write(f"proxy/{f.name}", f.read_text(encoding="utf-8"))
-    # 可能带着 Redis 的密码；OpenResty 的 master（root）在 init_by_lua 里读它，worker 不读
-    settings = json.dumps(lua_settings(table), ensure_ascii=False, indent=2) + "\n"
-    write("gateway.json", settings, secret=True)
+        def write(name: str, text: str, *, secret: bool = False) -> None:
+            path = out / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if secret:  # 先建好只有自己能读的文件，再写内容
+                path.unlink(missing_ok=True)
+                path.touch(mode=0o600)
+            path.write_text(text, encoding="utf-8")
+            written.append(path)
 
-    lua_src = Path(str(resources.files("atlas_gateway") / "lua"))
-    lua_dst = out / "lua"
-    if lua_dst.exists():
-        shutil.rmtree(lua_dst)
-    shutil.copytree(lua_src, lua_dst, ignore=shutil.ignore_patterns("*_test.lua"))
-    written.extend(sorted(lua_dst.rglob("*.lua")))
-    return written
+        for name in ("nginx.conf", "sites.conf", "atlas-routes.conf", "errors.conf"):
+            write(name, env.get_template(f"{name}.j2").render(**ctx))
+        write(
+            "vars.conf",
+            (resources.files("atlas_gateway") / "templates" / "vars.conf").read_text(
+                encoding="utf-8"
+            ),
+        )
+        proxy_dir = resources.files("atlas_gateway") / "templates" / "proxy"
+        for f in sorted(proxy_dir.iterdir(), key=lambda p: p.name):
+            if f.name.endswith(".conf"):
+                write(f"proxy/{f.name}", f.read_text(encoding="utf-8"))
+        # 可能带着 Redis 的密码；OpenResty 的 master（root）在 init_by_lua 里读它，worker 不读
+        settings = json.dumps(self.lua_settings(), ensure_ascii=False, indent=2) + "\n"
+        write("gateway.json", settings, secret=True)
+
+        lua_src = Path(str(resources.files("atlas_gateway") / "lua"))
+        lua_dst = out / "lua"
+        if lua_dst.exists():
+            shutil.rmtree(lua_dst)
+        shutil.copytree(lua_src, lua_dst, ignore=shutil.ignore_patterns("*_test.lua"))
+        written.extend(sorted(lua_dst.rglob("*.lua")))
+        return written

@@ -1,7 +1,7 @@
 """报表平台的设置（环境变量前缀 ATLAS_REPORT_），分三类（atlas_appconfig/live.py）：
 
 部署配置   运维管的、和安全有关的：连自己的库和 Redis、运营接口的密钥、平台自己的网段（分析库
-           不能落在里面）。来自环境变量 / K8s Secret
+           不能落在里面）。来自配置文件 / K8s Secret
 代码里定的 在用户中心、KMS 里登记的编码（数据编码、操作码、密钥编码），跟着代码改
 系统参数   其余（param 字段）：用户中心、KMS 的地址，超时、时区……值在应用配置里，运营中心
            「系统参数」改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/report.json
@@ -19,6 +19,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from atlas_appconfig import AppSettings, code_default, param
 from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
+
+from .access.catalog import ReportCatalog
 
 __all__ = ["ReportSettings", "get_settings"]
 
@@ -41,6 +43,7 @@ def _known_timezone(value: str) -> str:
 
 
 class ReportSettings(AppSettings):
+    config_name = "report"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_REPORT_", env_file=_REPO_ENV, extra="ignore"
     )
@@ -68,9 +71,9 @@ class ReportSettings(AppSettings):
     # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
 
     #: 「报表数据集」数据编码：只有私有数据集登记成它的数据对象
-    uc_data_code: str = code_default("ReportDataset")
+    uc_data_code: str = code_default(ReportCatalog.DATA_TYPE)
     #: 报表管理员的操作码
-    manage_operation: str = code_default("report:manage")
+    manage_operation: str = code_default(ReportCatalog.OP_MANAGE)
     #: KMS 里的密钥编码（调用方 report：加密、解密、换新；deploy/local/kms-keys.json 建）
     kms_key: str = code_default("report.connection-password")
 

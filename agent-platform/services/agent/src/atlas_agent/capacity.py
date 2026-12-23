@@ -21,16 +21,15 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import sqlalchemy as sa
 from atlas_tenancy import TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db.models import Run, StorageUsageRow, TenantCapacityRow, UserSandboxRow
+from .db.models import TenantCapacityRow
+from .repositories.capacity import CapacityRepository, UsageMeter
 
 if TYPE_CHECKING:
     from .runtime_config import RuntimeConfig
@@ -47,8 +46,6 @@ class ResourceKind(StrEnum):
     STORAGE = "storage"
 
 
-#: 占着资源的沙箱：在建、就绪；退役中的已经在释放，不算
-_COUNTED_SANDBOX = ("creating", "ready")
 _WHAT = {
     ResourceKind.RUN: "同时运行的任务",
     ResourceKind.SANDBOX: "沙箱和会话 Pod",
@@ -122,20 +119,43 @@ def _none_if_zero(value: int) -> int | None:
     return value if value > 0 else None
 
 
-def _judge(
-    kind: ResourceKind,
-    adding: int,
-    tenant_used: int,
-    tenant_limit: int | None,
-    person_used: int,
-    person_limit: int | None,
-) -> Admission:
-    # 每人上限高于租户份额时按份额算：租户这一层先判
-    if tenant_limit is not None and tenant_used + adding > tenant_limit:
-        return Admission(False, kind, "tenant", tenant_limit, tenant_used)
-    if person_limit is not None and person_used + adding > person_limit:
-        return Admission(False, kind, "person", person_limit, person_used)
-    return Admission(True, kind)
+class TenantCapacity:
+    """一个租户的份额，和按它判的准入。没有行、或标着默认的，用默认份额。"""
+
+    def __init__(self, row: TenantCapacityRow | None, defaults: Quota) -> None:
+        self.is_default = row is None or row.is_default
+        self.quota = (
+            defaults
+            if row is None or row.is_default
+            else Quota(row.running_runs, row.sandboxes, row.storage_bytes)
+        )
+
+    def admit(
+        self,
+        kind: ResourceKind,
+        tenant_used: int,
+        *,
+        adding: int = 1,
+        person_used: int = 0,
+        person_limit: int | None = None,
+    ) -> Admission:
+        """两层都看；每人上限高于租户份额时按份额算：租户这一层先判。"""
+        limit = self.quota.limit(kind)
+        if limit is not None and tenant_used + adding > limit:
+            return Admission(False, kind, "tenant", limit, tenant_used)
+        if person_limit is not None and person_used + adding > person_limit:
+            return Admission(False, kind, "person", person_limit, person_used)
+        return Admission(True, kind)
+
+    @staticmethod
+    def change(row: TenantCapacityRow, quota: Quota | None, by: str) -> None:
+        """改份额；None = 回到默认份额。"""
+        row.is_default = quota is None
+        own = quota or Quota()
+        row.running_runs, row.sandboxes = own.running_runs, own.sandboxes
+        row.storage_bytes = own.storage_bytes
+        row.updated_by = by[:64]
+        row.version += 1
 
 
 class CapacityService:
@@ -154,65 +174,33 @@ class CapacityService:
         per_runs, _, _ = await self._config.per_person()
         return Limits(defaults, _none_if_zero(per_runs))
 
-    async def _lock(self, session: AsyncSession) -> TenantCapacityRow:
-        """在调用方的事务里锁住当前租户的份额行；还没有就按默认份额建（并发建的只有一个成功）。"""
-        stmt = sa.select(TenantCapacityRow).with_for_update()
-        row = (await session.execute(stmt)).scalar_one_or_none()
-        if row is not None:
-            return row
-        try:
-            async with session.begin_nested():
-                session.add(TenantCapacityRow(is_default=True))
-        except sa.exc.IntegrityError:
-            pass  # 别的请求刚建了
-        return (await session.execute(stmt)).scalar_one()
-
-    @staticmethod
-    def _quota_of(row: TenantCapacityRow | None, defaults: Quota) -> Quota:
-        if row is None or row.is_default:
-            return defaults
-        return Quota(row.running_runs, row.sandboxes, row.storage_bytes)
-
     # ------------------------------------------------------------------ 准入
 
     async def admit_run(self, session: AsyncSession, run_uuid: UUID, limits: Limits) -> Admission:
         """认领 run 的事务里调：这个租户、这个人还能不能再跑一个。limits 在开事务之前读好。"""
-        quota = self._quota_of(await self._lock(session), limits.defaults)
-        user = await session.scalar(sa.select(Run.created_by_uuid).where(Run.run_uuid == run_uuid))
-        live = sa.and_(
-            Run.status == "running",
-            Run.owner.isnot(None),
-            Run.lease_until > datetime.now(UTC),
-            Run.run_uuid != run_uuid,
-        )
-        tenant_used = await session.scalar(sa.select(sa.func.count(Run.id)).where(live)) or 0
+        repo, meter = CapacityRepository(session), UsageMeter(session)
+        capacity = TenantCapacity(await repo.lock(), limits.defaults)
+        user = await meter.run_owner(run_uuid)
+        tenant_used = await meter.running_runs(exclude=run_uuid)
         person_used = 0
         if limits.runs_per_person and user is not None:
-            person_used = (
-                await session.scalar(
-                    sa.select(sa.func.count(Run.id)).where(live, Run.created_by_uuid == user)
-                )
-                or 0
-            )
-        return _judge(
+            person_used = await meter.running_runs(user=user, exclude=run_uuid)
+        return capacity.admit(
             ResourceKind.RUN,
-            1,
             tenant_used,
-            quota.running_runs,
-            person_used,
-            limits.runs_per_person,
+            person_used=person_used,
+            person_limit=limits.runs_per_person,
         )
 
     async def admit_sandbox(
         self, session: AsyncSession, user_uuid: UUID, limits: Limits
     ) -> Admission:
         """登记新沙箱的事务里调（复用已有的沙箱不用问）。每人上限仍由供给的 QuotaPolicy 判。"""
-        quota = self._quota_of(await self._lock(session), limits.defaults)
-        if quota.sandboxes is None:
+        repo, meter = CapacityRepository(session), UsageMeter(session)
+        capacity = TenantCapacity(await repo.lock(), limits.defaults)
+        if capacity.quota.sandboxes is None:
             return Admission(True, ResourceKind.SANDBOX)
-        counted = UserSandboxRow.status.in_(_COUNTED_SANDBOX)
-        used = await session.scalar(sa.select(sa.func.count(UserSandboxRow.id)).where(counted)) or 0
-        return _judge(ResourceKind.SANDBOX, 1, used, quota.sandboxes, 0, None)
+        return capacity.admit(ResourceKind.SANDBOX, await meter.sandboxes())
 
     async def admit_storage(
         self,
@@ -228,29 +216,15 @@ class CapacityService:
         measure 现算这个人的用量（按目录统计，慢）：租户份额不限时不调。算出来的顺手记下，
         租户的用量是各人最近一次的用量之和 —— 软上限。
         """
-        quota, _ = await self.quota(session, limits.defaults)
-        if quota.storage_bytes is None:
+        repo, meter = CapacityRepository(session), UsageMeter(session)
+        capacity = TenantCapacity(await repo.get(), limits.defaults)
+        if capacity.quota.storage_bytes is None:
             return Admission(True, ResourceKind.STORAGE)
-        await self.record_storage(session, user_uuid, await measure())
-        used = await session.scalar(
-            sa.select(sa.func.coalesce(sa.func.sum(StorageUsageRow.bytes), 0))
-        )
-        return _judge(ResourceKind.STORAGE, adding, int(used or 0), quota.storage_bytes, 0, None)
+        await repo.record_storage(user_uuid, await measure())
+        return capacity.admit(ResourceKind.STORAGE, await meter.storage_bytes(), adding=adding)
 
     async def record_storage(self, session: AsyncSession, user_uuid: UUID, used: int) -> None:
-        row = (
-            await session.execute(
-                sa.select(StorageUsageRow).where(StorageUsageRow.user_uuid == user_uuid)
-            )
-        ).scalar_one_or_none()
-        if row is None:
-            try:
-                async with session.begin_nested():
-                    session.add(StorageUsageRow(user_uuid=user_uuid, bytes=used))
-            except sa.exc.IntegrityError:
-                pass
-            return
-        row.bytes, row.measured_at = used, datetime.now(UTC)
+        await CapacityRepository(session).record_storage(user_uuid, used)
 
     # ---------------------------------------------------- 份额的读写（运营接口、租户设置）
 
@@ -260,22 +234,13 @@ class CapacityService:
         """当前租户的份额，以及是不是默认份额。defaults 没给就现读（先读配置，再查份额行）。"""
         if defaults is None:
             defaults = await self._defaults()
-        row = (await session.execute(sa.select(TenantCapacityRow))).scalar_one_or_none()
-        return self._quota_of(row, defaults), row is None or row.is_default
+        capacity = TenantCapacity(await CapacityRepository(session).get(), defaults)
+        return capacity.quota, capacity.is_default
 
     async def set_quota(self, session: AsyncSession, quota: Quota | None, *, by: str) -> None:
         """改当前租户的份额；None = 回到默认份额。运营接口在这个租户的上下文里调。"""
-        row = await self._lock(session)
-        if quota is None:
-            row.is_default = True
-            row.running_runs = row.sandboxes = row.storage_bytes = None
-        else:
-            row.is_default = False
-            row.running_runs = quota.running_runs
-            row.sandboxes = quota.sandboxes
-            row.storage_bytes = quota.storage_bytes
-        row.updated_by = by[:64]
-        row.version += 1
+        row = await CapacityRepository(session).lock()
+        TenantCapacity.change(row, quota, by)
 
     async def usage(self, session: AsyncSession) -> TenantUsage:
         """当前租户的份额和用量（只有数字）。"""
@@ -287,31 +252,23 @@ class CapacityService:
     @staticmethod
     async def used_of(session: AsyncSession, tenants: Sequence[UUID]) -> dict[UUID, Used]:
         """几个租户的用量，三样各一条语句。跨租户时调用方在系统范围里。"""
-        if not tenants:
-            return {}
+        found = await UsageMeter(session).used_of(tenants)
+        return {t: Used(*numbers) for t, numbers in found.items()}
 
-        async def grouped(table: type[Any], value: Any, *where: Any) -> dict[UUID, int]:
-            rows = await session.execute(
-                sa.select(table.tenant_uuid, value)
-                .where(table.tenant_uuid.in_(tenants), *where)
-                .group_by(table.tenant_uuid)
-            )
-            return {t: int(n) for t, n in rows}
+    @staticmethod
+    async def used_in_all(session: AsyncSession) -> Used:
+        """全平台的用量；调用方在系统范围里。"""
+        meter = UsageMeter(session)
+        return Used(
+            await meter.running_runs(), await meter.sandboxes(), await meter.storage_bytes()
+        )
 
-        runs = await grouped(
-            Run,
-            sa.func.count(Run.id),
-            Run.status == "running",
-            Run.owner.isnot(None),
-            Run.lease_until > datetime.now(UTC),
-        )
-        sandboxes = await grouped(
-            UserSandboxRow,
-            sa.func.count(UserSandboxRow.id),
-            UserSandboxRow.status.in_(_COUNTED_SANDBOX),
-        )
-        storage = await grouped(StorageUsageRow, sa.func.sum(StorageUsageRow.bytes))
-        return {t: Used(runs.get(t, 0), sandboxes.get(t, 0), storage.get(t, 0)) for t in tenants}
+    @staticmethod
+    async def customized(
+        session: AsyncSession, *, limit: int, offset: int
+    ) -> tuple[list[TenantCapacityRow], int]:
+        """单独定过份额的租户 → (这一页, 总数)；调用方在系统范围里。"""
+        return await CapacityRepository(session).customized(limit=limit, offset=offset)
 
 
 def describe(admission: Admission) -> dict[str, Any]:

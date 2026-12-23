@@ -3,6 +3,8 @@
     LinkServer   接住连接器的控制连接：查版本 → 核对令牌 → 本实例登记 → 写在线表；
                  心跳续期（登记丢了补写、被别的实例上的新连接取代就关掉自己）
     DeviceLink   本实例上一台设备的连接，里面多路复用会话流和文件流
+    VersionGate  连接器版本太旧就拒绝
+    Heartbeat    一条连接的心跳：续期在线表，被取代了就收掉
     DeviceAuth   Agent 服务内部接口的客户端：核对设备令牌、兑换配对码
 
 握手（连接器 → 网关）：
@@ -36,7 +38,7 @@ from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from .settings import GatewaySettings
-from .store import PresenceTable
+from .store import Presence, PresenceTable
 
 __all__ = [
     "AuthUnavailable",
@@ -103,8 +105,21 @@ def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(parts + [0] * (3 - len(parts)))
 
 
-def version_ok(version: str, minimum: str) -> bool:
-    return _version_tuple(version) >= _version_tuple(minimum)
+class VersionGate:
+    """连接器版本低于最低要求就拒绝。
+
+    帧格式和启动参数随版本演进，旧版本连上来也只会在中途出错。
+    """
+
+    def __init__(self, settings: GatewaySettings) -> None:
+        self._settings = settings
+
+    def check(self, version: str) -> str | None:
+        """→ 拒绝的原因（带升级提示）；None = 可以连。"""
+        minimum = self._settings.min_connector_version
+        if _version_tuple(version) >= _version_tuple(minimum):
+            return None
+        return f"连接器 {version} 版本太旧（最低 {minimum}），请运行 atlas-connect upgrade"
 
 
 class StarletteTransport:
@@ -162,6 +177,44 @@ class DeviceLink:
         await self.mux.close(SUPERSEDED, "被同一台设备的新连接取代")
 
 
+class Heartbeat:
+    """心跳：给在线表续期，登记丢了补写；设备已经连到别的实例上了，就关掉这条没人用的旧连接。
+
+    电脑睡眠、换网络这种断开由 WebSocket 自带的 ping 发现（连接器 20 秒一次），连接一断这里随之停。
+    """
+
+    def __init__(
+        self,
+        table: PresenceTable,
+        link: DeviceLink,
+        presence: Presence,
+        settings: GatewaySettings,
+    ) -> None:
+        self._table = table
+        self._link = link
+        self._presence = presence
+        self._settings = settings
+
+    async def run(self) -> None:
+        while True:
+            await asyncio.sleep(max(1.0, self._settings.presence_ttl_s / 3))
+            if not await self.tick():
+                return
+
+    async def tick(self) -> bool:
+        """→ False：这条连接已经被取代、关掉了。"""
+        try:
+            mine = await self._table.keep(self._presence)
+        except Exception as exc:  # Redis 暂时连不上：下一次心跳再写
+            logger.warning("设备 %s 的在线登记没续上：%s", self._link.device, exc)
+            return True
+        if mine:
+            return True
+        logger.info("设备 %s 在别的实例上有了更新的连接，关闭这一条", self._link.device)
+        await self._link.supersede()
+        return False
+
+
 class LinkServer:
     """★ 最低版本、窗口超时用的时候才从 settings 读：运营中心改了，之后的新连接就按新的来。"""
 
@@ -171,6 +224,7 @@ class LinkServer:
         self._presence = presence
         self._auth = auth
         self._settings = settings
+        self._versions = VersionGate(settings)
         self._instance = settings.own_url()
         self._links: dict[str, DeviceLink] = {}
 
@@ -178,7 +232,7 @@ class LinkServer:
         link = self._links.get(device)
         return link if link is not None and not link.mux.done else None
 
-    async def presence(self, devices: Sequence[str]) -> dict[str, dict[str, Any]]:
+    async def presence(self, devices: Sequence[str]) -> dict[str, Presence]:
         """几台设备一次查；不在线的不在结果里。"""
         return await self._presence.get_many(devices)
 
@@ -196,12 +250,8 @@ class LinkServer:
         await ws.accept()
         transport = StarletteTransport(ws)
         version = ws.headers.get("x-connector-version", "0")
-        minimum = self._settings.min_connector_version
-        if not version_ok(version, minimum):
-            await transport.close(
-                UPGRADE_REQUIRED,
-                f"连接器 {version} 版本太旧（最低 {minimum}），请运行 atlas-connect upgrade",
-            )
+        if (outdated := self._versions.check(version)) is not None:
+            await transport.close(UPGRADE_REQUIRED, outdated)
             return
         token = _bearer(ws)
         try:
@@ -241,19 +291,21 @@ class LinkServer:
         if previous is not None:
             logger.info("设备 %s 换了一条连接，关闭旧的", device)
             await previous.supersede()
-        presence = {
-            "device": device,
-            "owner": link.owner,
-            "name": link.name,
-            "instance": self._instance,
-            "link": link_id,
-            "report": {**report, "connector_version": version},
-            "connected_at": time.time(),
-        }
+        presence = Presence(
+            device=device,
+            owner=link.owner,
+            name=link.name,
+            instance=self._instance,
+            link=link_id,
+            connected_at=time.time(),
+            report={**report, "connector_version": version},
+        )
         await self._presence.put(presence)
         await ws.send_text(json.dumps({"t": "welcome", "device": device, "name": link.name}))
         logger.info("设备 %s（%s）已连上", device, link.name)
-        refresher = asyncio.create_task(self._keep_present(link, presence))
+        refresher = asyncio.create_task(
+            Heartbeat(self._presence, link, presence, self._settings).run()
+        )
         try:
             await link.mux.run()
         finally:
@@ -262,20 +314,6 @@ class LinkServer:
                 del self._links[device]
             await self._presence.drop(device, link_id)
             logger.info("设备 %s 断开", device)
-
-    async def _keep_present(self, link: DeviceLink, presence: dict[str, Any]) -> None:
-        """心跳：续期，登记丢了补写；设备已经连到别的实例上了，就关掉这条没人用的旧连接。"""
-        while True:
-            await asyncio.sleep(max(1.0, self._settings.presence_ttl_s / 3))
-            try:
-                mine = await self._presence.keep(presence)
-            except Exception as exc:  # Redis 暂时连不上：下一次心跳再写
-                logger.warning("设备 %s 的在线登记没续上：%s", link.device, exc)
-                continue
-            if not mine:
-                logger.info("设备 %s 在别的实例上有了更新的连接，关闭这一条", link.device)
-                await link.supersede()
-                return
 
 
 def _bearer(ws: WebSocket) -> str | None:

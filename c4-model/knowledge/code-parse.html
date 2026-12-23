@@ -44,16 +44,12 @@
         1.3,
         0.3
       ],
-      "source": "parse/__init__.py parse / SUPPORTED_EXTENSIONS",
+      "source": "parse/__init__.py",
       "responsibility": "解析的唯一入口：按扩展名选解析器，文件 → DocIR。处理规则可以指定 parser=text，只抽纯文本、按页分块，作为版面分析在个别文档上出错时的退路。新格式在这里登记一个解析器即可，以后的高级解析器（Docling 等）也作为一个选项接进来。",
       "methods": [
         [
           "+",
-          "parse(filename, data, *, parser=\"auto\") -> DocIR"
-        ],
-        [
-          "+",
-          "supported_extensions() -> set[str]"
+          "parse(filename, data, parser=\"auto\") -> DocIR"
         ]
       ]
     },
@@ -66,16 +62,12 @@
         1.3,
         1.85
       ],
-      "source": "parse/__init__.py 里的 Parser = Callable[[bytes, str], DocIR]",
+      "source": "parse/__init__.py  Callable[[bytes, str], DocIR]",
       "responsibility": "一种格式的解析器：输入原文件字节，输出带类型、层级、页码、坐标的块序列和质量报告。都是同步 CPU 活，不碰 IO。",
       "methods": [
         [
           "+",
-          "formats: set[str]"
-        ],
-        [
-          "+",
-          "parse(data, filename) -> DocIR"
+          "(data, filename) -> DocIR"
         ]
       ]
     },
@@ -111,7 +103,7 @@
       "methods": [
         [
           "+",
-          "parse_docx · parse_pptx"
+          "docx(data, filename) · pptx(data, filename)"
         ]
       ]
     },
@@ -129,7 +121,7 @@
       "methods": [
         [
           "+",
-          "parse_xlsx · parse_csv"
+          "xlsx(data, filename) · csv(data, filename)"
         ]
       ]
     },
@@ -147,7 +139,7 @@
       "methods": [
         [
           "+",
-          "parse_text · parse_html"
+          "text · markdown · html（data, filename）"
         ]
       ]
     },
@@ -160,7 +152,7 @@
         3.5,
         3.4
       ],
-      "source": "parse._plain；parse/extractor/（pypdfium2 等原解析器）",
+      "source": "parse/__init__.py；parse/extractor/（pypdfium2 等原解析器）",
       "responsibility": "parser=text 时用：每页一个 text 块，保留页码；分段走文本结构识别。",
       "methods": [
         [
@@ -248,7 +240,7 @@
         5.05,
         2.75
       ],
-      "source": "parse/pdf_layout._report 等（现在是 dict）",
+      "source": "parse/docir.py（TypedDict，各格式给得出的项不同，随文档存成 JSON）",
       "responsibility": "解析质量：页数、双栏页、扫描页、空页、乱码比例、标题 / 表格 / 图片数、剔除的页眉页脚、警告。缺文字（扫描件、没提到文本）或乱码多时写进警告，控制台标出来；不卡入库、不卡检索。",
       "attributes": [
         [

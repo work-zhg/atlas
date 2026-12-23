@@ -1,0 +1,18 @@
+# opscenter 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/opscenter.yaml 再改。集群：改 deploy/local/config/opscenter.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_opscenter"
+
+# cors_origins: ["http://localhost:3300", "http://127.0.0.1:3300"]
+
+# ★ 不叫 ATLAS_OPS_PORT：K8s Service 会注入同名遗留变量（同用户中心的坑）
+# http_port: 8100
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# JSON：{系统编码: 运营密钥}（部署 Secret）。没有密钥的系统一律调不通（对方也会 403）；
+# opscenter 这一项是运营中心自己的系统参数接口用的
+# system_keys: {}

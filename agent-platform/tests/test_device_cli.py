@@ -431,9 +431,9 @@ async def test_files_are_read_from_the_computer(tmp_path: Path, devices: None) -
         target = DeviceTarget(OWNER, DEVICE, str(project), "MacBook")
 
         listed = await files.list_dir(target, "")
-        assert [e["name"] for e in listed["entries"]] == ["src"]  # 以点开头的不列
+        assert [e.name for e in listed.entries] == ["src"]  # 以点开头的不列
         changes = await files.changes(target)
-        assert changes == {"is_repo": False, "entries": []}
+        assert not changes.is_repo and changes.entries == []
 
         fetched = await files.fetch(target, "src/app.ts", limit_mb=20)
         body = b"".join([chunk async for chunk in fetched.body or _empty()])

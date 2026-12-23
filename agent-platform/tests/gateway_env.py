@@ -2,7 +2,7 @@
 
 MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在测试的 event loop 里（它自己的
 测试库 atlas_mcpgateway_test），用户中心换成内存替身；上游 MCP 服务是后台线程里的替身（只认
-网关注入的上游凭据）。Atlas 的内部接口调用（GatewayClient）、MCP 客户端（FastMCP / httpx2）
+网关注入的上游凭据）。Atlas 的内部接口调用（McpGatewayClient）、MCP 客户端（FastMCP / httpx2）
 都经 ASGITransport 连到网关。
 
 用法（测试模块里）：
@@ -25,10 +25,10 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from atlas_agent.providers.mcp import CallContext, KeyAuth, McpSessions, NativeMcpTools
+from atlas_agent.providers.mcp import CallContext, KeyAuth, NativeMcpTools, SegmentSessions
 from atlas_agent.providers.mcp import config as mcp_config
 from atlas_agent.providers.mcp.gateway import (
-    GatewayClient,
+    McpGatewayClient,
     agent_access,
     forget_access,
     gateway_catalog,
@@ -174,7 +174,7 @@ async def gateway(
     app = create_app(uc=perms)
     reset_gateway_cache()
     async with app.router.lifespan_context(app):
-        monkeypatch.setattr(GatewayClient, "transport", httpx.ASGITransport(app=app))
+        monkeypatch.setattr(McpGatewayClient, "transport", httpx.ASGITransport(app=app))
         monkeypatch.setattr(mcp_config, "_transport", httpx2.ASGITransport(app=app))
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
@@ -257,8 +257,8 @@ async def assemble(
     max_result_chars: int = 100_000,
     digests: dict[str, str] | None = None,
     call_ctx: CallContext | None = None,
-) -> tuple[list[Any], list[tuple[EventType, dict[str, Any]]], McpSessions]:
-    """和 tool_surface.ToolSurface._mcp_tool_list 同一套：问网关这个智能体的 Key 能用什么
+) -> tuple[list[Any], list[tuple[EventType, dict[str, Any]]], SegmentSessions]:
+    """和 McpToolset.tools 同一套：问网关这个智能体的 Key 能用什么
     → 读元数据造工具。"""
     catalog = await gateway_catalog(GATEWAY, ttl_s=0, redis=None)
     access = await agent_access(GATEWAY, agent, name="测试智能体", owner=ALICE, ttl_s=0)
@@ -267,7 +267,7 @@ async def assemble(
         forget_access(agent)
         return (await agent_access(GATEWAY, agent, name="测试智能体", owner=ALICE, ttl_s=0)).key
 
-    sessions = McpSessions(auth=KeyAuth(access.key) if access.key else None, fetch_key=fetch)
+    sessions = SegmentSessions(auth=KeyAuth(access.key) if access.key else None, fetch_key=fetch)
     notices: list[tuple[EventType, dict[str, Any]]] = []
     tools = await NativeMcpTools(
         catalog, call_timeout_s=call_timeout_s, max_result_chars=max_result_chars

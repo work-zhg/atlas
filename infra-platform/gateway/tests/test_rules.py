@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from atlas_gateway.model import ConfigError, load
+from atlas_gateway.model import ConfigError, RouteTable
 from atlas_gateway.paths import glob_regex, plan
-from atlas_gateway.render import lua_settings, render
-from atlas_gateway.rules import check
+from atlas_gateway.render import ConfigRenderer
+from atlas_gateway.rules import SafetyRules
 
 ROUTES = Path(__file__).resolve().parents[1] / "routes.yaml"
 DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
@@ -19,7 +19,7 @@ ENV = {"ATLAS_PUBLIC_HOST": "atlas.example.com", "GATEWAY_INTERNAL_INGRESS": "10
 def table_from(tmp_path: Path, text: str, env: dict[str, str] | None = None):
     p = tmp_path / "routes.yaml"
     p.write_text(text, encoding="utf-8")
-    return load(p, {**ENV, **(env or {})})
+    return RouteTable.load(p, {**ENV, **(env or {})})
 
 
 BASE = """
@@ -35,30 +35,30 @@ services:
 
 def problems(tmp_path: Path, services: str, extra: str = "") -> list[str]:
     table = table_from(tmp_path, BASE + services + extra)
-    return [str(p) for p in check(table)]
+    return [str(p) for p in SafetyRules(table).check()]
 
 
 def test_real_routes_pass() -> None:
-    table = load(ROUTES, ENV)
-    assert check(table) == []
+    table = RouteTable.load(ROUTES, ENV)
+    assert SafetyRules(table).check() == []
 
 
 def test_missing_env_is_listed(tmp_path: Path) -> None:
     p = tmp_path / "routes.yaml"
     p.write_text(BASE, encoding="utf-8")
     with pytest.raises(ConfigError, match="ATLAS_PUBLIC_HOST, GATEWAY_INTERNAL_INGRESS"):
-        load(p, {})
+        RouteTable.load(p, {})
 
 
 def test_optional_site_skipped_when_host_empty() -> None:
-    table = load(ROUTES, ENV)
+    table = RouteTable.load(ROUTES, ENV)
     assert [s.host for s in table.sites] == ["atlas.example.com"]
-    table = load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
+    table = RouteTable.load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
     assert [s.host for s in table.sites] == ["atlas.example.com", "langfuse.example.com"]
 
 
 def test_env_numbers_become_ints() -> None:
-    table = load(
+    table = RouteTable.load(
         ROUTES,
         {**ENV, "GATEWAY_BAN_THRESHOLD": "3", "GATEWAY_BAN_ALLOW": "10.0.0.0/8, 192.168.1.7"},
     )
@@ -69,17 +69,19 @@ def test_env_numbers_become_ints() -> None:
 
 def test_shared_ban_redis() -> None:
     """几台网关合起来数登录失败用的 Redis：写法不对要当场发现，报错里不能带出密码。"""
-    assert "redis" not in lua_settings(load(ROUTES, ENV))["ban"]
-    table = load(ROUTES, {**ENV, "GATEWAY_BAN_REDIS": "redis://:p%40ss@10.43.0.9:6380/2"})
-    assert check(table) == []
-    assert lua_settings(table)["ban"]["redis"] == {
+    assert "redis" not in ConfigRenderer(RouteTable.load(ROUTES, ENV)).lua_settings()["ban"]
+    table = RouteTable.load(
+        ROUTES, {**ENV, "GATEWAY_BAN_REDIS": "redis://:p%40ss@10.43.0.9:6380/2"}
+    )
+    assert SafetyRules(table).check() == []
+    assert ConfigRenderer(table).lua_settings()["ban"]["redis"] == {
         "host": "10.43.0.9",
         "port": 6380,
         "password": "p@ss",
         "db": 2,
     }
     for bad in ("redis://:s3cret@redis.svc:6379", "10.43.0.9:6379", "redis://:s3cret@10.43.0.9/x"):
-        [problem] = check(load(ROUTES, {**ENV, "GATEWAY_BAN_REDIS": bad}))
+        [problem] = SafetyRules(RouteTable.load(ROUTES, {**ENV, "GATEWAY_BAN_REDIS": bad})).check()
         assert problem.where == "gateway.ban.redis" and "s3cret" not in str(problem)
 
 
@@ -142,12 +144,12 @@ def test_redirect_collides_with_whole_service(tmp_path: Path) -> None:
 
 def test_internal_ingress_must_be_ip(tmp_path: Path) -> None:
     table = table_from(tmp_path, BASE, {"GATEWAY_INTERNAL_INGRESS": "ingress.local:80"})
-    assert any("IPv4:端口" in str(p) for p in check(table))
+    assert any("IPv4:端口" in str(p) for p in SafetyRules(table).check())
 
 
 def test_missing_cert_is_marked(tmp_path: Path) -> None:
-    table = load(ROUTES, ENV)
-    found = check(table, cert_root=tmp_path)
+    table = RouteTable.load(ROUTES, ENV)
+    found = SafetyRules(table, cert_root=tmp_path).check()
     assert {p.missing_cert_host for p in found} == {"atlas.example.com"}
 
 
@@ -157,7 +159,7 @@ def test_glob_regex() -> None:
 
 
 def test_plan_strips_name_for_api_and_keeps_ui() -> None:
-    locs = {loc.match: loc for loc in plan(load(ROUTES, ENV))}
+    locs = {loc.match: loc for loc in plan(RouteTable.load(ROUTES, ENV))}
     atlas = locs["/atlas/v1/"]
     assert (atlas.upstream_uri, atlas.host) == ("/v1/", "atlas.internal.techstz.com")
     legacy = locs["/atlas-api/v1/"]
@@ -175,7 +177,7 @@ def test_plan_strips_name_for_api_and_keeps_ui() -> None:
 
 
 def test_plan_regex_before_nothing_and_sorted_by_specificity() -> None:
-    locs = plan(load(ROUTES, ENV))
+    locs = plan(RouteTable.load(ROUTES, ENV))
     regex = [loc for loc in locs if loc.is_regex]
     assert [loc.literal_len for loc in regex] == sorted(
         (loc.literal_len for loc in regex), reverse=True
@@ -183,8 +185,8 @@ def test_plan_regex_before_nothing_and_sorted_by_specificity() -> None:
 
 
 def test_render_writes_everything(tmp_path: Path) -> None:
-    table = load(ROUTES, {**ENV, "GATEWAY_BAN_ALLOW": "10.0.0.0/8"})
-    files = render(table, tmp_path / "out", install_dir="/etc/openresty/atlas")
+    table = RouteTable.load(ROUTES, {**ENV, "GATEWAY_BAN_ALLOW": "10.0.0.0/8"})
+    files = ConfigRenderer(table).render(tmp_path / "out", install_dir="/etc/openresty/atlas")
     names = {p.relative_to(tmp_path / "out").as_posix() for p in files}
     assert {"nginx.conf", "sites.conf", "atlas-routes.conf", "errors.conf", "gateway.json"} <= names
     assert "lua/atlas_gw/jwt.lua" in names and "proxy/identity.conf" in names
@@ -210,7 +212,9 @@ def test_render_writes_everything(tmp_path: Path) -> None:
 
 def test_signup_is_anonymous_rest_of_opscenter_needs_login(tmp_path: Path) -> None:
     # 自助注册不验 JWT（还没有账号），运营中心其余部分照旧要登录
-    render(load(ROUTES, ENV), tmp_path / "out", install_dir="/etc/openresty/atlas")
+    ConfigRenderer(RouteTable.load(ROUTES, ENV)).render(
+        tmp_path / "out", install_dir="/etc/openresty/atlas"
+    )
     routes = (tmp_path / "out" / "atlas-routes.conf").read_text()
 
     def block(head: str) -> str:
@@ -225,9 +229,9 @@ def test_signup_is_anonymous_rest_of_opscenter_needs_login(tmp_path: Path) -> No
 def test_lua_settings_only_auth_routes() -> None:
     import json
 
-    from atlas_gateway.render import lua_settings
+    from atlas_gateway.render import ConfigRenderer
 
-    s = lua_settings(load(ROUTES, ENV))
+    s = ConfigRenderer(RouteTable.load(ROUTES, ENV)).lua_settings()
     assert s["routes"]["uc:/api/v1/me/"] == {"pending_password_ok": True}
     assert "uc:/api/v1/auth/login" not in s["routes"]
     assert s["jwks"] == {
@@ -261,7 +265,7 @@ def test_every_service_has_internal_ingress() -> None:
 
     网关只把名字写进 Host，没有 Ingress 接就是 404。
     """
-    table = load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
+    table = RouteTable.load(ROUTES, {**ENV, "ATLAS_LANGFUSE_HOST": "langfuse.example.com"})
     s = table.settings
     want = {s.internal_host(svc.name) for svc in table.services} | {s.internal_host("langfuse")}
     assert sorted(want - _ingress_paths().keys()) == []
@@ -280,7 +284,7 @@ def test_every_api_route_is_let_through_by_its_ingress() -> None:
             for path, kind in paths
         )
 
-    table = load(ROUTES, ENV)
+    table = RouteTable.load(ROUTES, ENV)
     ingress = _ingress_paths()
     missing = [
         f"{svc.name} {route.subpath}"

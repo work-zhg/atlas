@@ -61,7 +61,7 @@ class EventArchive:
 
         ★ 为什么会话流也要读归档：Redis 的流有 maxlen 裁剪，而会话流永不结束
           —— 活跃久了早期事件只在 Postgres 里。所以回放是「先归档、再 Redis」
-          接力，两段按 thread_seq 接上（见 services/run.py::stream_thread）。
+          接力，两段按 thread_seq 接上（见 services/thread_stream.py::ThreadStream）。
 
         ★ limit 是安全网而不是分页：正常路径由调用方先算出一个窗口下界
           （thread_seq_window_floor），不会一次要几千条。

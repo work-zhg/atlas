@@ -33,23 +33,18 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from atlas_jobs import Job, JobContext, NoParams
-from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .access import TENANT_MODULE
-from .audit import Who, record
-from .db.models import (
-    OperationStep,
-    SignupCounter,
-    SignupRecord,
-    SignupSettingsRow,
-    TenantOperation,
-)
+from .audit import AuditLog, Who
+from .db.models import SignupRecord, SignupSettingsRow, StepStatus
 from .db.types import utcnow
 from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
+from .gateway_api import OpsGateway
+from .operation_repository import OperationRepository
 from .setup import LEGACY_SKILLS_ITEM, SKILLS_ITEM, Selection, SetupCatalog, parse_selection
+from .signup_repository import SignupRepository
 from .tenants import Initiator, OpenRequest, TenantOps
 
 __all__ = [
@@ -249,28 +244,15 @@ def _floor(now: datetime, window: timedelta) -> datetime:
 class SignupGate:
     """按来源 IP 限频、按全平台每天封顶。"""
 
-    def __init__(self, session: AsyncSession, tz: ZoneInfo) -> None:
-        self.session = session
+    def __init__(self, repo: SignupRepository, tz: ZoneInfo) -> None:
+        self.repo = repo
         self.tz = tz
 
     async def hit(self, ip: str, kind: CounterKind, limit: int, window: timedelta) -> None:
-        """这个 IP 这个时间窗计一次；超了就拒绝，告诉注册页多久以后再来。
-
-        ★ 计数单独提交：后面开通被拒绝、整个请求回滚，这一次照样算上。
-        """
+        """这个 IP 这个时间窗计一次；超了就拒绝，告诉注册页多久以后再来。"""
         now = utcnow()
         start = _floor(now, window)
-        table = SignupCounter.__table__
-        stmt = (
-            insert(table)
-            .values(ip=ip, kind=kind.value, window_start=start, hits=1)
-            .on_conflict_do_update(
-                constraint="uk_ops_signup_counter_window", set_={"hits": table.c.hits + 1}
-            )
-            .returning(table.c.hits)
-        )
-        hits = int((await self.session.execute(stmt)).scalar_one())
-        await self.session.commit()
+        hits = await self.repo.bump(ip, kind.value, start)
         if hits > limit:
             retry_after = int((start + window - now).total_seconds()) + 1
             raise TooMany(
@@ -283,10 +265,7 @@ class SignupGate:
         """今天（按 tz 的自然日）已经注册了几个。"""
         local = utcnow().astimezone(self.tz)
         start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
-        n = await self.session.scalar(
-            select(func.count()).select_from(SignupRecord).where(SignupRecord.created_at >= start)
-        )
-        return int(n or 0)
+        return await self.repo.count_since(start)
 
 
 def _wait_text(seconds: int) -> str:
@@ -317,15 +296,14 @@ class SignupService:
         self.session = session
         self.client = client
         self.tenants = TenantOps(session, client)
-        self.gate = SignupGate(session, tz)
+        self.repo = SignupRepository(session)
+        self.operations = OperationRepository(session)
+        self.gate = SignupGate(self.repo, tz)
 
     # ── 注册设置
 
     async def _row(self, *, lock: bool = False) -> SignupSettingsRow:
-        stmt = select(SignupSettingsRow).order_by(SignupSettingsRow.id).limit(1)
-        if lock:
-            stmt = stmt.with_for_update()
-        row = await self.session.scalar(stmt)
+        row = await self.repo.settings(lock=lock)
         if row is None:
             # 迁移时建好的；万一被删了，按默认补一行（入口关着）
             row = SignupSettingsRow(
@@ -335,8 +313,7 @@ class SignupService:
                 reserved_codes=[],
                 version=1,
             )
-            self.session.add(row)
-            await self.session.flush()
+            await self.repo.save_settings(row)
         return row
 
     def _builtin_reserved(self) -> frozenset[str]:
@@ -394,7 +371,7 @@ class SignupService:
             raise
         op = out["operation"]
         receipt = "rcp_" + secrets.token_urlsafe(24)
-        self.session.add(
+        self.repo.add(
             SignupRecord(
                 signup_uuid=uuid4(),
                 tenant_uuid=UUID(op["tenant_id"]),
@@ -422,9 +399,7 @@ class SignupService:
 
     async def result(self, receipt: str) -> dict[str, Any]:
         """凭回执查结果（第一步没等到用户中心回答时用）：不含任何密码。"""
-        rec = await self.session.scalar(
-            select(SignupRecord).where(SignupRecord.receipt_hash == _digest(receipt or ""))
-        )
+        rec = await self.repo.by_receipt(_digest(receipt or ""))
         if rec is None:
             raise NotFound("SIGNUP_NOT_FOUND", "没有这次注册")
         status = (await self._statuses([rec.operation_uuid]))[rec.operation_uuid]
@@ -434,28 +409,16 @@ class SignupService:
         """按开通操作算：作废 → VOID；全做完 → DONE；第一步（建企业）做完 → READY；否则 OPENING。"""
         if not op_uuids:
             return {}
-        ops = {
-            o.operation_uuid: o
-            for o in await self.session.scalars(
-                select(TenantOperation).where(TenantOperation.operation_uuid.in_(op_uuids))
-            )
-        }
-        first = {
-            s.operation_uuid: s
-            for s in await self.session.scalars(
-                select(OperationStep).where(
-                    OperationStep.operation_uuid.in_(op_uuids), OperationStep.seq == 1
-                )
-            )
-        }
+        ops = await self.operations.many(op_uuids)
+        first = await self.operations.steps_of(op_uuids, seq=1)
         out: dict[UUID, SignupStatus] = {}
         for u in op_uuids:
-            op, step = ops.get(u), first.get(u)
+            op, step = ops.get(u), next(iter(first[u]), None)
             if op is None or op.status == "VOID":
                 out[u] = SignupStatus.VOID
             elif op.status == "DONE":
                 out[u] = SignupStatus.DONE
-            elif step is not None and step.status == "DONE":
+            elif step is not None and step.status == StepStatus.DONE:
                 out[u] = SignupStatus.READY
             else:
                 out[u] = SignupStatus.OPENING
@@ -523,7 +486,7 @@ class SignupService:
             row.updated_by = by.operator_uuid
             row.updated_by_name = (by.name or "")[:32] or None
             row.updated_at = utcnow()
-            record(
+            AuditLog.record(
                 self.session,
                 by,
                 "signup.settings",
@@ -545,12 +508,11 @@ class SignupService:
                 raise Invalid("VALIDATION_FAILED", f"系统 {code} 没有份额", field="quotas")
         if not plan.apps:
             return
-        apps = await self.client.call(
-            registry.user_center.code, "GET", "/apps", stamp=stamp_of(by.operator_uuid, by.name)
-        )
+        stamp = stamp_of(by.operator_uuid, by.name)
+        apps = await OpsGateway(self.client).user_center(stamp).apps()
         usable = {
             a["code"]
-            for a in apps or []
+            for a in apps
             if a.get("code")
             and not a.get("is_builtin")
             and not a.get("system_only")
@@ -570,12 +532,7 @@ class SignupService:
         """注册记录：时间、企业、首个管理员账号、来源 IP、状态。按时间倒序，before 翻页。
 
         ip 按开头匹配：只输前几段就能看同一个网段的。"""
-        stmt = select(SignupRecord).order_by(SignupRecord.created_at.desc(), SignupRecord.id.desc())
-        if ip:
-            stmt = stmt.where(SignupRecord.ip.startswith(ip.strip(), autoescape=True))
-        if before:
-            stmt = stmt.where(SignupRecord.created_at < before)
-        rows = list(await self.session.scalars(stmt.limit(max(1, min(limit, 200)))))
+        rows = await self.repo.list(ip=ip, before=before, limit=max(1, min(limit, 200)))
         statuses = await self._statuses([r.operation_uuid for r in rows])
         return [
             {
@@ -639,10 +596,4 @@ class SignupCounterSweep(Job):
 
     async def tick(self) -> int:
         async with self._sessions() as s:
-            result = await s.execute(
-                delete(SignupCounter).where(
-                    SignupCounter.window_start < utcnow() - timedelta(days=1)
-                )
-            )
-            await s.commit()
-        return int(getattr(result, "rowcount", 0) or 0)
+            return await SignupRepository(s).drop_counters(utcnow() - timedelta(days=1))

@@ -131,7 +131,7 @@
     {
       "id": "outcome",
       "kind": "class",
-      "name": "TurnOutcome",
+      "name": "Outcome",
       "stereotype": "值对象",
       "responsibility": "一轮的结果，随 turn.state(ended) 送出。完成带 CLI 的结束原因和 prompt 响应原样（用量等由 server 的翻译读）；取消要等 CLI 确认；取消期间 CLI 以别的原因结束，以 CLI 的实际结果为准。面向用户的文案由 server 生成，这里只给结构化的原因。类型定义在上游协议库，和 server 共用。",
       "attributes": [
@@ -155,7 +155,8 @@
       "at": [
         1.6,
         2.6
-      ]
+      ],
+      "source": "libs/host/src/atlas_host/outcomes.py（和 server 共用）"
     },
     {
       "id": "timer",

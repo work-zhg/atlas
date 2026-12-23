@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from .. import audit
+from ..audit import AuditLog
 from ..db.models import SkillVersion
 from ..store.store import SkillStore
 from .repository import SkillRepository
@@ -28,7 +28,7 @@ class PublishPipeline:
         draft = row.storage_key
         dst = await self._store.publish(draft, row.slug, version, row.file_count)
         row.publish_as(version, dst, actor=actor)
-        audit.record(
+        AuditLog.record(
             self._repo.session,
             actor=actor,
             action="skill.publish",

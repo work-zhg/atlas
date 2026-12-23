@@ -218,12 +218,7 @@
           "with_downstream · reason · actor"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "next_batch() -> 业务日期?"
-        ]
-      ],
+      "methods": null,
       "responsibility": "一次补数据：选了哪些任务、哪段日期、要不要连下游一起跑。上一天的批次跑完，才开下一天的。"
     },
     {
@@ -238,11 +233,11 @@
       "methods": [
         [
           "+",
-          "overdue(now) -> list[主题]"
+          "of(业务日期) -> {主题: 最晚完成时间}"
         ],
         [
           "+",
-          "notify(主题)"
+          "overdue(now) -> list[主题]  # 顺带记告警"
         ]
       ],
       "responsibility": "到了主题的最晚完成时间还没发布，通知平台数据运维；记成一条告警，同一件事只记一次（dp_alert 的 dedupe_key）。"
@@ -259,11 +254,11 @@
       "methods": [
         [
           "+",
-          "insert_daily(biz_date) -> bool"
+          "insert(biz_date, kind, *, backfill_uuid, now) -> UUID | None"
         ],
         [
           "+",
-          "save · unfinished()"
+          "in_status(status) -> list[Batch]"
         ]
       ],
       "responsibility": "读写 dp_batch、dp_backfill、dp_backfill_task。「一天只有一个每日批次」由唯一约束保证，两个副本同时开，只有一个插得进去。"

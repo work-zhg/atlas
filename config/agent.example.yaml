@@ -1,0 +1,123 @@
+# agent 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/agent.yaml 再改。集群：改 deploy/local/config/agent.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas"
+
+# 本进程的数据库连接池：常驻 db_pool_size 个，忙时再多开 db_max_overflow 个；
+# 都占满时新请求最多等 db_pool_timeout_s，等不到回 503（main.py）。
+# ★ 跑着的 run 只在读写时短暂借连接，不常占；跟着 run.max_concurrent 调的是峰值时
+#   同时开跑、写检查点的量。各服务的池加起来要小于 PostgreSQL 的 max_connections
+#   （deploy/server/10-infra.yaml：300）
+# db_pool_size: 20
+
+# db_max_overflow: 20
+
+# db_pool_timeout_s: 30.0
+
+# 【必填】
+redis_url: "redis://localhost:6380/0"
+
+# 按用途拆到别的 Redis 实例（redisx.py）；不配就和 redis_url 同一个实例。
+#   events   会话事件流、序号、取消标记、会话锁、幂等键：写入最多、占内存最多
+#   notices  跨副本通知（发布 / 订阅，不存数据）
+# ★ 所有副本要一起切：切换期间两边副本看不到对方的事件和取消（docs 见 redisx.py）
+# redis_events_url:
+
+# redis_notices_url:
+
+# 共享连接池（redisx.RedisComponent）里短命令那个池的连接上限，和用满时等空出连接的上限
+# redis_max_connections: 100
+
+# redis_pool_timeout_s: 10.0
+
+# 进程角色：api 只接请求与 SSE（并发上限为 0，它接到的 run 由别的实例的兜底任务接走）；
+# runner 只执行 run；all 两者都做（小规模部署 / 本机开发）。按 Deployment 分，所以是部署配置
+# server_role: "all"
+
+# 实例 id（run 租约的 owner）。空 = 启动时按 主机名-pid-随机串 生成。
+# ★ 必须每个进程不同：同名的两个实例会互相续对方的租约。
+# instance_id:
+
+# lifecycle server 所在的命名空间：发布沙箱模板时写那里的 ConfigMap、滚动重启那里的 Deployment
+# opensandbox_namespace: "opensandbox-system"
+
+# 整桶的静态 PVC（运维预建，写穿式 S3 CSI）。每个沙箱按 subPath 把这个人的整个前缀挂到 /data
+# sandbox_pvc: "atlas-oss"
+
+# oss_endpoint:
+
+# oss_bucket:
+
+# 桶内的环境前缀。多环境共用一个桶时靠它隔离。
+# oss_root: "atlas"
+
+# MinIO 等自建服务常用 path-style；阿里云 OSS / AWS 用 virtual-hosted。
+# oss_addressing_style: "auto"
+
+# oss_region: "us-east-1"
+
+# 技能版本内容的磁盘缓存（容器里的目录）。进程重启不该让全部会话重新拉配置。
+# skill_cache_dir: "var/cache/skill"
+
+# otel_enabled: false
+
+# OTLP over HTTP 的基地址（Collector 的 4318）。
+# otel_endpoint: "http://127.0.0.1:4318"
+
+# otel_service_name: "atlas-server"
+
+# 内容采集档位（langfuse-integration-design §9）：off 只有元数据；io 再加 trace 的输入输出与
+# 工具参数和结果预览；full 再加每次模型调用的完整输入输出。★ 默认 off，开启前要确认合规
+# （内容里有用户的私有代码、密钥、内部文档）。兼容旧配置：true → full，false → off。
+# otel_capture_content: "off"
+
+# 单个内容字段的上限（字符）。超出截断并标注，防止一条 span 撑爆后端。
+# otel_content_max_chars: 32768
+
+# 遥测环境名（local / test / prod），写进 trace，让不同环境的数据分开。None = 不写。
+# otel_environment:
+
+# cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+# 预览站点的对外地址（不含路径）。None = 与 API 同址。
+# ★ 生产建议配独立域名：同址时隔离完全依赖 CSP sandbox 头（doc/detail/file-preview.html §07）。
+# preview_base_url:
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# 运营接口（/ops/v1，c4-model/agent/code-ops.html）的签名密钥，和运营中心里登记 Atlas 时的
+# 一致。空 = 运营接口没启用（一律 403）：租户份额、沙箱模板、系统参数都改不了
+# ops_api_key:
+
+# 沙箱服务（OpenSandbox 的 lifecycle server）的访问密钥
+# opensandbox_sbx_api_key:
+
+# opensandbox_bench_api_key:
+
+# opensandbox_cli_api_key:
+
+# 评测档沙箱的出网代理（http://用户:口令@主机:端口）。★ 只注入评测档：题目按「能上网」设计
+#   （校验时还要从 GitHub 装 uv），而部署环境未必直连得了。空 = 不设代理
+# sandbox_bench_proxy:
+
+# 沙箱浏览器的登录态加密密钥：{版本: base64 编码的 32 字节}（JSON，来自 Secret）。最大的版本
+# 用来加密，旧版本只用来解密 —— 换钥匙时加一个新版本、旧的留着。空 = 这个部署不能开浏览器
+# browser_state_keys: {}
+
+# 画面口令的派生密钥：口令 = HMAC(它, sandbox_uuid)。不存，转发画面时任何实例都能再算出来
+# browser_view_secret:
+
+# 身份凭据（X-Identity-Grant）的签名密钥，与 MCP 网关的 ATLAS_MCPGW_IDENTITY_GRANT_SECRET
+# 一致。
+# CLI 会话经网关调服务时带上它，网关验签后给上游写这一轮的 auth-uid。空 = 不签
+# mcp_identity_grant_secret:
+
+# 调设备网关内部接口、接本机会话的服务令牌（与网关的 ATLAS_DEVICEGW_INTERNAL_TOKEN 一致）
+# device_gateway_token:
+
+# oss_access_key_id:
+
+# oss_access_key_secret:

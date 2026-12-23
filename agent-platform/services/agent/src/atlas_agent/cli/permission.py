@@ -2,7 +2,7 @@
 
 tool.call（CLI 在 bridge 本机 MCP 上调了平台工具 request_takeover）也在这里：请人接管浏览器是审批的
 一种（kind = takeover），和权限请求一样在线等、可以被 bridge 撤回（同一个 id 空间），只是没有期限、
-结果换成工具结果（takeover_result，和原生同一份）。
+结果换成工具结果（TakeoverResult，和原生同一份）。
 
 与 native 汇入**同一张 Approval 表、同一个前端弹窗**。规则（都来自真机上踩过的坑）：
   · 先登记（落库）再发 approval.required —— 事件发出时审批行已在库里，前端刷新核对不会漏
@@ -21,28 +21,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 from uuid import UUID, uuid4
 
 from atlas_engine.contracts.approval import approval_id_for
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import RENDER_CHART, REQUEST_TAKEOVER
-from atlas_engine.runtime import TakeoverAsk, takeover_result
+from atlas_engine.runtime import TakeoverAsk, TakeoverResult
 from atlas_jsonrpc import current_request_id
 from pydantic import ValidationError
 
-__all__ = ["ApprovalPort", "PermissionDesk"]
+__all__ = ["ApprovalPort", "PermissionAsk", "PermissionDesk"]
 
 logger = logging.getLogger(__name__)
-
-#: 挡下的原因 → 给用户看的话
-DENIAL_REASON = {
-    "rejected": "用户拒绝了这次调用。",
-    "expired": "等待人工确认超时，平台按拒绝处理。",
-    "failed": "审批系统故障，这次请求**没有任何人看到过** —— 不是用户拒绝。请查服务端日志。",
-}
 
 Emit = Callable[[EventType, dict[str, Any]], None]
 
@@ -86,6 +79,122 @@ class _Pending:
     reason: str = ""
 
 
+@dataclass(frozen=True)
+class PermissionAsk:
+    """一次权限请求：哪一轮、哪个工具调用、CLI 给出的选项。bridge 的等待期限由 bridge 自己掐。"""
+
+    turn_id: str
+    tool_call: dict[str, Any]
+    options: tuple[dict[str, Any], ...] = ()
+
+    @classmethod
+    def of(cls, params: Mapping[str, Any]) -> PermissionAsk:
+        """permission.ask 的 params。"""
+        request = params.get("request") or {}
+        return cls(
+            str(params.get("turnId") or ""),
+            request.get("toolCall") or {},
+            tuple(o for o in request.get("options") or [] if isinstance(o, dict)),
+        )
+
+    @property
+    def call_id(self) -> str | None:
+        return str(self.tool_call.get("toolCallId") or "") or None
+
+    @property
+    def tool_name(self) -> str:
+        return str(self.tool_call.get("title") or self.tool_call.get("toolCallId") or "acp_tool")
+
+
+class OptionPolicy:
+    """按审批结果选选项。
+
+    ★ 批准只选「允许一次」，绝不选「永远允许」—— 那是 CLI 侧的全局策略，不能从一次弹窗里溜进来。
+    """
+
+    REJECT: ClassVar[dict[str, Any]] = {"reject": True}
+
+    @staticmethod
+    def allow_once(ask: PermissionAsk) -> str | None:
+        for option in ask.options:
+            if option.get("kind") == "allow_once" and option.get("optionId"):
+                return str(option["optionId"])
+        return None
+
+    @classmethod
+    def pick(cls, state: str, ask: PermissionAsk) -> dict[str, Any]:
+        """→ PermissionAnswer 的线上形态。拒绝、过期、找不到对应选项都答拒绝。"""
+        if state != "approved":
+            return dict(cls.REJECT)
+        option = cls.allow_once(ask)
+        if option is None:
+            logger.warning("agent 没有提供 allow_once 选项，按拒绝处理")
+            return dict(cls.REJECT)
+        return {"optionId": option}
+
+
+class DenialReporter:
+    """被挡下时把原因作为 tool.failed 送进事件流：CLI 只知道被拒、不知道为什么，
+    不送用户也看不出来。
+    """
+
+    #: 挡下的原因 → 给用户看的话
+    REASONS: ClassVar[dict[str, str]] = {
+        "rejected": "用户拒绝了这次调用。",
+        "expired": "等待人工确认超时，平台按拒绝处理。",
+        "failed": "审批系统故障，这次请求**没有任何人看到过** —— 不是用户拒绝。请查服务端日志。",
+    }
+
+    @classmethod
+    def report(cls, ask: PermissionAsk, state: str) -> tuple[EventType, dict[str, Any]]:
+        reason = cls.REASONS.get(state, state)
+        return (
+            EventType.TOOL_FAILED,
+            {
+                "call_id": ask.call_id or "",
+                "name": ask.tool_name,
+                "status": "error",
+                "result": reason,
+                "result_preview": reason,
+            },
+        )
+
+
+class DecisionWaiter:
+    """等用户的决定，或被 bridge 撤回。
+
+    等审批那边的唤醒，低频检查兜底（在 ApprovalPort.wait 里）。上限由 bridge 的 expiresInS 负责，
+    这里不另设 —— 审批只由人决定。
+    """
+
+    def __init__(self, approvals: ApprovalPort) -> None:
+        self._approvals = approvals
+
+    async def wait(self, approval_id: str, withdrawn_event: asyncio.Event) -> str:
+        """→ 审批的状态；被撤回返回 withdrawn。"""
+        withdrawn = asyncio.ensure_future(withdrawn_event.wait())
+        decided: asyncio.Future[str] | None = None
+        try:
+            while True:
+                decided = asyncio.ensure_future(self._approvals.wait(approval_id))
+                await asyncio.wait({decided, withdrawn}, return_when=asyncio.FIRST_COMPLETED)
+                if withdrawn.done():
+                    # 标 expired：前端据此关掉弹窗；用户恰好刚做了决定的话以库里为准
+                    with contextlib.suppress(Exception):
+                        await self._approvals.expire(approval_id)
+                    return "withdrawn"
+                try:
+                    return decided.result()
+                except Exception:
+                    # 查不到（库抖了）：过一会儿再看，不替用户做决定
+                    logger.warning("等审批 %s 的决定时出错", approval_id, exc_info=True)
+                    await asyncio.sleep(1.0)
+        finally:
+            for task in (withdrawn, decided):
+                if task is not None and not task.done():
+                    task.cancel()
+
+
 class PermissionDesk:
     def __init__(
         self,
@@ -97,6 +206,7 @@ class PermissionDesk:
     ) -> None:
         """awaiting：待决的事项变了时调一次，按「还有没有待决的」重算 run 的 awaiting_user。"""
         self._approvals = approvals
+        self._waiter = DecisionWaiter(approvals)
         #: 审批 id 由 (run, toolCallId) 派生，和原生一致（kernel 的 approval_id_for）
         self._run_id = run_id
         self._emit = emit
@@ -108,15 +218,12 @@ class PermissionDesk:
         self._approval_ids: dict[Any, str] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
 
-    async def ask(self, params: dict[str, Any]) -> dict[str, Any]:
+    async def ask(self, ask: PermissionAsk) -> dict[str, Any]:
         """处理一个 permission.ask，返回 PermissionAnswer 的线上形态。"""
         ask_id = current_request_id()
-        request = params.get("request") or {}
-        tool_call = request.get("toolCall") or {}
-        name = str(tool_call.get("title") or tool_call.get("toolCallId") or "acp_tool")
-        if name in _READ_ONLY_PLATFORM_TOOLS and (option := _option(request, "allow_once")):
-            return {"optionId": option}
-        call_id = str(tool_call.get("toolCallId") or "") or None
+        name, call_id, tool_call = ask.tool_name, ask.call_id, ask.tool_call
+        if name in _READ_ONLY_PLATFORM_TOOLS and OptionPolicy.allow_once(ask):
+            return OptionPolicy.pick("approved", ask)
         resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
         pending = _Pending(approval_id)
@@ -138,7 +245,7 @@ class PermissionDesk:
                     },
                 )
             if state == "pending":
-                state = await self._await_decision(pending)
+                state = await self._waiter.wait(approval_id, pending.withdrawn)
                 await self._sync_awaiting()
         finally:
             self._pending.pop(ask_id, None)
@@ -146,16 +253,11 @@ class PermissionDesk:
         if state == "withdrawn":
             # bridge 已自行答复 agent（过期按拒绝 / 这一轮已结束），这个响应会被它忽略
             if pending.reason == "expired":
-                self._denied(tool_call, name, "expired")
-            return {"reject": True}
-        if state == "approved":
-            option = _option(request, "allow_once")
-            if option is not None:
-                return {"optionId": option}
-            logger.warning("agent 没有提供 allow_once 选项，按拒绝处理")
-            return {"reject": True}
-        self._denied(tool_call, name, state)
-        return {"reject": True}
+                self._emit(*DenialReporter.report(ask, "expired"))
+            return OptionPolicy.pick(state, ask)
+        if state != "approved":
+            self._emit(*DenialReporter.report(ask, state))
+        return OptionPolicy.pick(state, ask)
 
     # ------------------------------------------------------------------ 平台工具（tool.call）
 
@@ -207,7 +309,7 @@ class PermissionDesk:
                     },
                 )
             if state == "pending":
-                state = await self._await_decision(pending)
+                state = await self._waiter.wait(approval_id, pending.withdrawn)
                 await self._sync_awaiting()
         finally:
             self._pending.pop(ask_id, None)
@@ -220,7 +322,7 @@ class PermissionDesk:
                 outcome = await self._approvals.outcome(approval_id)
             except Exception:
                 logger.warning("取接管 %s 的结果失败", approval_id, exc_info=True)
-        text, error = takeover_result(outcome)
+        text, error = TakeoverResult.of(outcome)
         settled: dict[str, Any] = {
             "approval_id": approval_id,
             "tool_call_id": call_id,
@@ -255,30 +357,6 @@ class PermissionDesk:
         pending.reason = reason
         pending.withdrawn.set()
 
-    async def _await_decision(self, pending: _Pending) -> str:
-        """等决定，或被撤回。上限由 bridge 的 expiresInS 负责，这里不另设 —— 审批只由人决定。"""
-        withdrawn = asyncio.ensure_future(pending.withdrawn.wait())
-        decided: asyncio.Future[str] | None = None
-        try:
-            while True:
-                decided = asyncio.ensure_future(self._approvals.wait(pending.approval_id))
-                await asyncio.wait({decided, withdrawn}, return_when=asyncio.FIRST_COMPLETED)
-                if withdrawn.done():
-                    # 标 expired：前端据此关掉弹窗；用户恰好刚做了决定的话以库里为准
-                    with contextlib.suppress(Exception):
-                        await self._approvals.expire(pending.approval_id)
-                    return "withdrawn"
-                try:
-                    return decided.result()
-                except Exception:
-                    # 查不到（库抖了）：过一会儿再看，不替用户做决定
-                    logger.warning("等审批 %s 的决定时出错", pending.approval_id, exc_info=True)
-                    await asyncio.sleep(1.0)
-        finally:
-            for task in (withdrawn, decided):
-                if task is not None and not task.done():
-                    task.cancel()
-
     async def _expire(self, approval_id: str) -> None:
         with contextlib.suppress(Exception):
             await self._approvals.expire(approval_id)
@@ -292,23 +370,3 @@ class PermissionDesk:
         except Exception:
             # 只影响界面上的「需要你处理」，不影响审批本身
             logger.warning("run %s 的 awaiting_user 没写上", self._run_id, exc_info=True)
-
-    def _denied(self, tool_call: dict[str, Any], name: str, decision: str) -> None:
-        reason = DENIAL_REASON.get(decision, decision)
-        self._emit(
-            EventType.TOOL_FAILED,
-            {
-                "call_id": str(tool_call.get("toolCallId") or ""),
-                "name": name,
-                "status": "error",
-                "result": reason,
-                "result_preview": reason,
-            },
-        )
-
-
-def _option(request: dict[str, Any], kind: str) -> str | None:
-    for option in request.get("options") or []:
-        if isinstance(option, dict) and option.get("kind") == kind and option.get("optionId"):
-            return str(option["optionId"])
-    return None

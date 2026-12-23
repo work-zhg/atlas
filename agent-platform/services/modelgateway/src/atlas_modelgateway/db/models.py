@@ -283,6 +283,16 @@ class GwMarketModel(_Row, Base):
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
+    @property
+    def adoptable(self) -> bool:
+        """能不能再给企业：上架中才能。"""
+        return self.status == "listed"
+
+    def mark(self, status: str, reason: str = "") -> None:
+        """上架、下架、停用。下架原因企业看得到，别的状态不留。"""
+        self.status = status
+        self.delist_reason = (reason.strip()[:200] or None) if status == "delisted" else None
+
     __table_args__ = (
         CheckConstraint("status IN ('listed','delisted','disabled')", name="status"),
         CheckConstraint("egress IN ('direct','proxy')", name="egress"),

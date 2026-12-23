@@ -33,7 +33,7 @@
   "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。文档的上传、状态和属性，入库编排、锁、暂停和巡检；入库编排跑在入库 worker 里",
   "component": "文档与入库",
   "package": "atlas_knowledge.document",
-  "overview": "文档与入库管一份文档从上传到能被检索的全过程：上传时存原文件、建文档行，提交后投递入库任务；worker 里的入库编排持锁按阶段跑（解析、分段与增强、写分段、分批向量化），每个阶段的状态立刻可见，可以暂停、恢复、重试，进程死了由巡检续上。文档还带着启用、归档状态和业务元数据、版本与生效区间，这些变了只改向量库里的标量字段。\n\n它不解析文件、不切分段（解析、分段），不向量化（向量索引），也不判断谁能操作（访问控制，接口层带进 DatasetAccess）。",
+  "overview": "文档与入库管一份文档从上传到能被检索的全过程：上传时存原文件、建文档行，提交后投递入库任务；worker 里的入库编排持锁按阶段跑（解析、分段与增强、写分段、分批向量化），每个阶段的状态立刻可见，可以暂停、恢复、重试，进程死了由巡检续上。文档还带着启用、归档状态和业务元数据、版本与生效区间，这些变了只改向量库里的 payload。\n\n它不解析文件、不切分段（解析、分段），不向量化（向量索引），也不判断谁能操作（访问控制，接口层带进 DatasetAccess）。",
   "elements": [
     {
       "id": "svc",
@@ -45,7 +45,7 @@
         0.3
       ],
       "source": "document/documents.py DocumentService；dataset/metadata.py update_document",
-      "responsibility": "文档的全部入口：上传、重新分段、列出、暂停恢复重试、启用归档、改属性、删除。上传先判租户的知识库存储份额（运营接口的 KnowledgeCapacity，放不下整批拒绝），再在一个事务里存原文件、建文档行，提交之后才按文档逐个投递入库任务——否则 worker 可能比提交更早读库。重新分段 = 用原文件和新规则上传一个新版本，入库完成后才取代旧版本。文档级字段（启用、归档、元数据、时效）变了只让向量索引改标量字段，不重新向量化。",
+      "responsibility": "文档的全部入口：上传、重新分段、列出、暂停恢复重试、启用归档、改属性、删除。上传先判租户的知识库存储份额（运营接口的 KnowledgeCapacity，放不下整批拒绝），再在一个事务里存原文件、建文档行，提交之后才按文档逐个投递入库任务——否则 worker 可能比提交更早读库。重新分段 = 用原文件和新规则上传一个新版本，入库完成后才取代旧版本。文档级字段（启用、归档、元数据、时效）变了只让向量索引改 payload，不重新向量化。",
       "methods": [
         [
           "+",
@@ -57,7 +57,7 @@
         ],
         [
           "+",
-          "list · get · batch_status · docir(access, doc)"
+          "list · get"
         ],
         [
           "+",
@@ -69,11 +69,11 @@
         ],
         [
           "+",
-          "update_attributes(access, doc, *, metadata, valid_from, valid_to)"
+          "set_attributes(access, doc, body) -> Document"
         ],
         [
           "+",
-          "delete(access, docs) · on_dataset_deleted(dataset_uuid)"
+          "delete(access, docs)"
         ]
       ]
     },
@@ -86,7 +86,7 @@
         3.5,
         0.3
       ],
-      "source": "document/runner.py IndexingRunner",
+      "source": "document/runner.py",
       "responsibility": "入库编排：先进入文档所属的租户（任务消息只带文档 id，租户从文档行取），再持锁跑一个文档：解析 → 分段与增强 → 写分段 → 分批向量化 → 完成，每个阶段一个短事务，状态 API 立刻看得到。分段已写库就跳过前几步，只把没完成的分段继续向量化。每阶段、每批之前看暂停标记。完成时按文档再同步一次文档级字段（防并发改元数据留下旧值），新版本取代同组旧版本。不设到点结束的超时。",
       "methods": [
         [
@@ -95,7 +95,7 @@
         ],
         [
           "-",
-          "extract · parse · split · save · load · complete"
+          "extract · save · load"
         ]
       ]
     },
@@ -108,12 +108,12 @@
         -0.75,
         3.55
       ],
-      "source": "runtime.Dispatcher / CeleryDispatcher；tasks/indexing.indexing_task",
+      "source": "runtime.py（CeleryIngestionQueue）；tasks/indexing.py",
       "responsibility": "异步任务投递。生产是 Celery（Redis 作 broker，队列 dataset），测试记下来或内联执行。入库一个文档一条消息：分散到各个 worker，Pod 被杀时只有正在跑的那一个停在中间状态。消息里只有 id，不带租户：租户从那一行取，不认任何自称的。",
       "methods": [
         [
           "+",
-          "indexing(document_uuid)"
+          "indexing(document_uuid, *, bulk)"
         ],
         [
           "+",
@@ -130,20 +130,20 @@
         2.3,
         1.95
       ],
-      "source": "document/runner.py 里的 RedisLock、pause_key / is_paused；DocumentService.pause / resume 的标记",
+      "source": "document/runner.py",
       "responsibility": "同一个文档同时只有一个入库任务：Redis 锁 TTL 60 秒、看门狗续租，放锁校验持有者；拿不到锁就跳过。暂停标记 kb:doc:{uuid}:paused 由接口设、入库任务在每个阶段和每批之前看；删除时也设，正在跑的任务会停下。",
       "methods": [
         [
           "+",
-          "hold(document_uuid)  # 锁"
+          "lock_key(uuid) · pause_key(uuid)"
         ],
         [
           "+",
-          "locked(uuid) · paused(uuid) -> bool"
+          "paused(redis, uuid) -> bool"
         ],
         [
           "+",
-          "pause(uuid) · clear(uuid)"
+          "pause(redis, uuids, *, ttl_s)"
         ]
       ]
     },
@@ -156,7 +156,7 @@
         -0.75,
         1.65
       ],
-      "source": "document/runner.recover_stalled；jobs.IngestSweep（定时任务库的实例任务）",
+      "source": "document/runner.py；jobs.IngestSweep（定时任务库的实例任务）",
       "responsibility": "入库巡检，每 60 秒一次（定时任务库的实例任务，每个接口副本各一份；运营接口 /ops/v1/jobs 看运行情况）：在系统范围里取处在 parsing / splitting / indexing 的文档和它的租户，没有任务持锁的重新投递，从已完成的阶段之后续跑。不看 waiting：排队中的本来就没有锁。重复投递是无害的，多出来的任务拿不到锁就跳过。",
       "methods": [
         [
@@ -174,12 +174,12 @@
         3.95,
         3.55
       ],
-      "source": "document/runner.supersede；document/documents.DocumentService.supersede；db.models.Document.join_version",
+      "source": "document/runner.py；document/documents.DocumentService.supersede；db.models.Document.join_version",
       "responsibility": "文档的版本：上传时指定 supersedes，新文档加入旧文档的 version_group；新版本入库完成后，同组其他当前版本 is_current = false、valid_to 截止到新版本生效（没有生效时间就是现在），新版本从这一刻起生效。按时间点检索时，落在哪个版本的生效区间就返回哪个。上传时没指定的可以事后补设，一次能给多份新文档设，旧版本原来各自的版本组并成一组。",
       "methods": [
         [
           "+",
-          "supersede(docs) -> list[Document]"
+          "supersede(session, docs) -> list[Document]"
         ]
       ]
     },
@@ -227,7 +227,7 @@
         ],
         [
           "+",
-          "advance(stage) · fail(error) · pause() · requeue()"
+          "pause() · requeue()"
         ],
         [
           "+",
@@ -244,12 +244,12 @@
         2.45,
         3.8
       ],
-      "source": "DocumentService 和 IndexingRunner 里的查询",
+      "source": "document/repository.py",
       "responsibility": "读写 kb_document。",
       "methods": [
         [
           "+",
-          "get · list(dataset, filter, page) · batch(batch)"
+          "get · batch(batch)"
         ],
         [
           "+",
@@ -257,14 +257,14 @@
         ],
         [
           "+",
-          "add · delete · purge(dataset_uuid)"
+          "add_all(docs) · delete · purge(dataset_uuid)"
         ]
       ]
     },
     {
       "id": "files",
       "kind": "class",
-      "name": "FileStore",
+      "name": "FileStorage",
       "stereotype": "防腐层",
       "at": [
         4.55,
@@ -275,11 +275,11 @@
       "methods": [
         [
           "+",
-          "put(key, data, mime) · get(key)"
+          "put(key, data, content_type) · get(key)"
         ],
         [
           "+",
-          "delete_prefix(prefix)"
+          "delete_prefixes(prefixes) -> int"
         ]
       ]
     },
@@ -581,7 +581,7 @@
     },
     {
       "decision": "完成时按文档再同步一次文档级字段",
-      "reason": "入库中途改元数据、时效时，改字段和正在写的那一批会竞态，个别 entity 会留着旧值。完成时按文档整体覆盖一次就收敛了，代价是按这份文档的主键再 partial upsert 一遍。"
+      "reason": "入库中途改元数据、时效时，改字段和正在写的那一批会竞态，个别 point 会留着旧值。完成时按文档整体覆盖一次就收敛了，代价只是一次按 document_uuid 的 payload 更新。"
     },
     {
       "decision": "解析质量差只警告，不卡检索",

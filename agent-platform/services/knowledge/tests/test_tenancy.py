@@ -12,7 +12,7 @@ from uuid import UUID
 import httpx
 from atlas_knowledge.db.models import Dataset, Document, IndexVersion
 from atlas_knowledge.db.session import get_sessionmaker
-from atlas_knowledge.document.runner import recover_stalled, run_queued
+from atlas_knowledge.document.runner import IngestionPipeline, StallSweeper
 from atlas_tenancy import TenantScope
 from conftest import OTHER_TENANT, TEST_TENANT, ops_request, run_indexing
 from sqlalchemy import select
@@ -124,7 +124,7 @@ async def test_worker_enters_the_documents_tenant(client: Any, rt: Any) -> None:
     queued, rt.dispatcher.queued = list(rt.dispatcher.queued), []
     assert queued == [doc["id"]]
     with TenantScope.isolated():
-        await run_queued(rt, get_sessionmaker(), doc["id"])
+        await IngestionPipeline(rt, get_sessionmaker()).run_queued(doc["id"])
     assert await _status(doc["id"]) == "completed"
 
 
@@ -165,9 +165,9 @@ async def test_blocked_tenant_gets_no_permission_but_its_ingest_finishes(
         row.indexing_status = "indexing"
         await s.commit()
     with TenantScope.isolated():
-        assert await recover_stalled(rt, get_sessionmaker()) == [doc["id"]]
+        assert await StallSweeper(rt, get_sessionmaker()).recover() == [doc["id"]]
     with TenantScope.isolated():
-        await run_queued(rt, get_sessionmaker(), queued[0])
+        await IngestionPipeline(rt, get_sessionmaker()).run_queued(queued[0])
     assert await _status(doc["id"]) == "completed"
 
 

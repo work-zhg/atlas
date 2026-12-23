@@ -458,7 +458,7 @@ async def test_idle_sessions_follow_the_runs_not_execd(fake: FakeOpenSandbox, re
     state[waiting.thread_uuid] = (True, now - timedelta(hours=5))  # 挂起等审批：不算闲
     state[recent.thread_uuid] = (False, now - timedelta(seconds=10))
     state[idle.thread_uuid] = (False, now - timedelta(hours=1))
-    assert await pods.reap_idle() == 1
+    assert await pods.reaper.reap() == 1
     (sb,) = fake.created
     assert str(idle.thread_uuid) not in sb.bridges.values() and len(sb.bridges) == 2
     assert fake.deleted == []  # 还有别的会话：Pod 留着

@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 容量",
-  "description": "目标模型，代码里还没有。共用设施按租户分份额：运营中心定租户份额，租户管理员在份额内定每人上限；run、沙箱精确不超，存储是软上限。整体设计见 ../opscenter/design-tenant-isolation.html",
+  "description": "目标模型；三个准入点、份额和两张表已实现（capacity.py、ops/capacity.py），类的拆分还没按图做。共用设施按租户分份额：运营中心定租户份额，租户管理员在份额内定每人上限；run、沙箱精确不超，存储是软上限。整体设计见 ../opscenter/design-tenant-isolation.html",
   "component": "容量",
   "package": "容量（目标模型）",
-  "overview": "共用设施分三层管：总容量是部署了多少执行能力和集群资源（执行器每个实例的并发槽位、集群的资源配额，不在这里）；租户份额由运营中心经运营接口定；每人上限是租户设置，由租户管理员在份额以内定。本组件管后两层，回答三个问题：这个租户、这个人还能不能再开一个 run、再开一个沙箱、再存这么多字节。\n\n准入点在调用方：执行器认领 run 时、沙箱供给登记新沙箱时、工作区上传前，各自来问。run 被拒不算失败，留在队列里，兜底任务稍后再试；沙箱和上传被拒直接告诉用户哪一层满了。用量从各自的数据里数（持有租约的 run、没退役的沙箱），不另存计数；只有存储例外，按目录统计太慢，上传删除时增减、定时按实际大小重算。模型用量不归这里管：模型走租户自己的供应商账号，花的是租户自己的钱。",
+  "overview": "共用设施分三层管：总容量是部署了多少执行能力和集群资源（执行器每个实例的并发槽位、集群的资源配额，不在这里）；租户份额由运营中心经运营接口定；每人上限是租户设置，由租户管理员在份额以内定。本组件管后两层，回答三个问题：这个租户、这个人还能不能再开一个 run、再开一个沙箱、再存这么多字节。\n\n准入点在调用方：执行器认领 run 时、沙箱供给登记新沙箱时、工作区上传前，各自来问。run 被拒不算失败，留在队列里，兜底任务稍后再试；沙箱和上传被拒直接告诉用户哪一层满了。用量从各自的数据里数（持有租约的 run、没退役的沙箱），不另存计数；只有存储例外，按目录统计较慢，结果记在 storage_usage 里：上传前要判租户份额时、打开工作空间时，按目录实际大小现算并记下，不做定时重算。模型用量不归这里管：模型走租户自己的供应商账号，花的是租户自己的钱。",
   "elements": [
     {
       "id": "worker",
@@ -168,7 +168,7 @@
         2.4,
         0.75
       ],
-      "source": "无：新建",
+      "source": "capacity.py",
       "stereotype": "应用服务",
       "responsibility": "唯一入口。三个准入点各在调用方自己的事务里问：run 在认领它的事务里、沙箱在登记它的事务里——先锁住这个租户的一行，再数用量、再判，事务提交前别人进不来，所以不会超。存储在上传前问（软上限）。份额的读写、用量汇总给运营接口用。"
     },
@@ -184,18 +184,14 @@
         ],
         [
           "+",
-          "save(session, cap)"
-        ],
-        [
-          "+",
-          "all() -> list[TenantCapacity]"
+          "customized(*, limit, offset) -> tuple[list[TenantCapacityRow], int]"
         ]
       ],
       "at": [
         -0.5,
         2.8
       ],
-      "source": "无：新建",
+      "source": "repositories/capacity.py",
       "stereotype": "仓储",
       "responsibility": "读写 tenant_capacity。lock 在调用方的事务里 SELECT … FOR UPDATE 锁住这个租户的一行；还没有行就先按默认份额插入（ON CONFLICT DO NOTHING）再锁，所以开通租户时不用建行。"
     },
@@ -206,36 +202,28 @@
       "attributes": [
         [
           "+",
-          "tenant_uuid: UUID"
-        ],
-        [
-          "+",
           "quota: Quota"
         ],
         [
           "+",
-          "updated_by: str"
-        ],
-        [
-          "-",
-          "version: int"
+          "is_default: bool（没有行、或标着默认的，用默认份额）"
         ]
       ],
       "methods": [
         [
           "+",
-          "admit(kind, tenant_used, person_used, limits) -> Admission"
+          "admit(kind, tenant_used, *, adding, person_used, person_limit) -> Admission"
         ],
         [
           "+",
-          "change(quota, by)"
+          "change(row, quota | None, by)（空 = 回到默认份额）"
         ]
       ],
       "at": [
         1.3,
         3.05
       ],
-      "source": "无：新建",
+      "source": "capacity.py（行 db/models.py TenantCapacityRow）",
       "stereotype": "聚合根",
       "responsibility": "一个租户的份额。判断时同时看两层：这个租户的总数到没到份额，这个人到没到每人上限（每人上限高于份额时按份额算）；哪一层满了就说哪一层。"
     },
@@ -247,43 +235,28 @@
       "methods": [
         [
           "+",
-          "running_runs(session, tenant_uuid, user_uuid) -> (int, int)"
+          "running_runs(*, user, exclude) -> int"
         ],
         [
           "+",
-          "sandboxes(session, tenant_uuid, user_uuid) -> (int, int)"
+          "sandboxes() -> int"
         ],
         [
           "+",
-          "storage(tenant_uuid, user_uuid) -> (int, int)"
+          "storage_bytes() -> int"
+        ],
+        [
+          "+",
+          "used_of(tenants) -> {租户: 三个数}"
         ]
       ],
       "at": [
         3.5,
         2.8
       ],
-      "source": "无：新建",
+      "source": "repositories/capacity.py",
       "stereotype": "领域服务",
       "responsibility": "数用量，不另存计数：在跑的 run = 本租户持有租约的 run（挂起、排队的不算）；沙箱 = 本租户登记了、还没退役的沙箱；存储 = storage_usage 里的数。在调用方的事务里数，和锁在同一个事务。"
-    },
-    {
-      "id": "recon",
-      "kind": "class",
-      "name": "StorageReconciler",
-      "attributes": [],
-      "methods": [
-        [
-          "+",
-          "execute(ctx)"
-        ]
-      ],
-      "at": [
-        5.6,
-        2.8
-      ],
-      "source": "无：新建",
-      "stereotype": "领域服务",
-      "responsibility": "定时任务（集群任务，一份）：按租户逐个进入（TenantSweep），按对象存储里每个人目录的实际大小重算 storage_usage，纠正上传、删除时增减的误差。"
     },
     {
       "id": "quota",
@@ -308,26 +281,22 @@
         0.0,
         5.2
       ],
-      "source": "无：新建",
+      "source": "capacity.py",
       "stereotype": "值对象",
       "responsibility": "一个租户的份额。空 = 不限。由运营中心定；没定过的租户用默认份额（系统参数）。"
     },
     {
       "id": "limits",
       "kind": "class",
-      "name": "PersonalLimits",
+      "name": "Limits",
       "attributes": [
         [
           "+",
-          "running_runs: int | None"
+          "defaults: Quota"
         ],
         [
           "+",
-          "sandboxes: int | None"
-        ],
-        [
-          "+",
-          "storage_bytes: int | None"
+          "runs_per_person: int | None"
         ]
       ],
       "methods": [],
@@ -335,9 +304,9 @@
         1.55,
         5.2
       ],
-      "source": "无：新建",
+      "source": "capacity.py",
       "stereotype": "值对象",
-      "responsibility": "每人上限：租户设置，由租户管理员在本租户的份额内定；没设过就用系统值。"
+      "responsibility": "准入要用的配置：没单独定份额的租户用的默认份额（系统参数），每人同时运行的 run 上限（租户设置，没设过用系统值）。在打开准入事务之前读好，再交给 admit_*：持有事务的连接时再借一个连接，同时准入的一多会把连接池占满。每人的沙箱数由沙箱供给的 QuotaPolicy 判，每人的存储由工作空间判。"
     },
     {
       "id": "adm",
@@ -370,7 +339,7 @@
         3.1,
         5.2
       ],
-      "source": "无：新建",
+      "source": "capacity.py",
       "stereotype": "值对象",
       "responsibility": "一次准入的结论。不行时说清哪一层满了、上限多少、已用多少，调用方原样给用户看：run 排队并显示原因，沙箱和上传直接拒绝。"
     },
@@ -397,14 +366,14 @@
         4.6,
         5.2
       ],
-      "source": "无：新建",
+      "source": "capacity.py",
       "stereotype": "值对象",
       "responsibility": "按份额管的三种共用设施。模型用量不在其中：模型走租户自己的供应商账号。"
     },
     {
       "id": "storage",
       "kind": "class",
-      "name": "StorageUsage",
+      "name": "StorageUsageRow",
       "attributes": [
         [
           "+",
@@ -420,7 +389,7 @@
         ],
         [
           "+",
-          "reconciled_at: datetime"
+          "measured_at: datetime"
         ]
       ],
       "methods": [],
@@ -428,9 +397,9 @@
         6.0,
         4.9
       ],
-      "source": "无：新建",
+      "source": "db/models.py",
       "stereotype": "实体",
-      "responsibility": "一个人在对象存储里用了多少字节。上传、删除时增减，定时按实际大小重算。"
+      "responsibility": "一个人在对象存储里用了多少字节。上传前要判租户份额时、打开工作空间时，按目录实际大小现算并刷新；没有定时任务。"
     }
   ],
   "relationships": [
@@ -517,12 +486,6 @@
       "to": "storage",
       "type": "uses",
       "description": "读存储用量"
-    },
-    {
-      "from": "recon",
-      "to": "storage",
-      "type": "uses",
-      "description": "按实际大小重算"
     }
   ],
   "capabilities": [
@@ -542,7 +505,7 @@
       "name": "存储准入",
       "entry": "admit_storage(tenant_uuid, user_uuid, adding) · record_storage",
       "callers": "工作区（界面上传、模型写文件）",
-      "description": "软上限：并发上传可能略超，定时重算纠正"
+      "description": "软上限：并发上传可能略超；租户用量是各人最近一次现算的用量之和"
     },
     {
       "name": "份额与用量",
@@ -569,8 +532,8 @@
       "reason": "run 已经提交，用户在等结果，排队等空位最符合预期，也和「不设运行上限」一致；兜底任务本来就会定时翻排队的 run。沙箱和上传是用户当场的动作，直接说清哪一层满了更有用。"
     },
     {
-      "decision": "存储是软上限：上传删除时增减，定时按实际大小重算",
-      "reason": "对象存储按目录统计要列出全部文件，每次上传都算太慢；略超一点可以接受，定时重算把误差纠正回来。"
+      "decision": "存储是软上限：上传前、打开工作空间时现算，不定时重算",
+      "reason": "按目录统计要列出全部文件，只在用得到时才算一个人的；租户份额不限时上传不算。代价是有人在沙箱里写或删文件后没再上传、也没打开工作空间，租户用量会暂时偏旧；略有偏差可以接受，不值得为它定时扫全部目录。"
     },
     {
       "decision": "每人上限是租户设置，高于租户份额时按份额算",
@@ -686,10 +649,10 @@
           "default": "0"
         },
         {
-          "name": "reconciled_at",
+          "name": "measured_at",
           "type": "UTCDateTime",
-          "nullable": true,
-          "description": "最近一次按实际大小重算"
+          "default": "now()",
+          "description": "最近一次按实际大小现算的时间"
         }
       ],
       "indexes": [

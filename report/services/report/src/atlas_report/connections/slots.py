@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from atlas_redis import KeySpace, RedisClient, SharedSlots, Slot, SlotsFull
+from atlas_redis import RedisClient, SharedSlots, Slot, SlotsFull
+
+from ..db.redis_keys import RedisKeys
 
 __all__ = ["Busy", "QuerySlots"]
 
@@ -21,7 +23,7 @@ class Busy(Exception):
 
 class QuerySlots:
     def __init__(self, redis: RedisClient | None, *, service: str) -> None:
-        self._slots = SharedSlots(redis, KeySpace(service, "slot"))
+        self._slots = SharedSlots(redis, RedisKeys(service).slots)
 
     async def acquire(self, tenant: UUID, conn_uuid: UUID, limit: int, *, wait_s: float) -> Slot:
         """占一个名额（async with 里用）；等 wait_s 还占不到抛 Busy。"""

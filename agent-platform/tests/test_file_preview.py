@@ -22,7 +22,7 @@ from atlas_agent.config import Settings, get_settings
 from atlas_agent.deps import get_redis
 from atlas_agent.providers.filesystem import Workspace, WorkspaceListing
 from atlas_agent.services import preview as preview_mod
-from atlas_agent.services.preview import PreviewService
+from atlas_agent.services.preview import PreviewTokens
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
@@ -80,7 +80,7 @@ def client(sessions, monkeypatch):
     async def fake_resolve(self, token: str):
         return WorkspaceListing(a) if token == TOKEN else None
 
-    monkeypatch.setattr(PreviewService, "resolve", fake_resolve)
+    monkeypatch.setattr(PreviewTokens, "resolve", fake_resolve)
     app = FastAPI()
     settings = _settings()
     # 与 main.create_app 同一份 CORS 配置：验证它不会改掉预览的 ACAO: *
@@ -246,7 +246,7 @@ async def test_issue_and_resolve_token(monkeypatch) -> None:
         space_prefix=None,
         workspace_dir="Q3 分析/report",
     )
-    service = PreviewService(redis, settings)  # type: ignore[arg-type]
+    service = PreviewTokens(redis, settings)  # type: ignore[arg-type]
 
     token, _ = await service.issue(_Repo(thread), thread.thread_uuid)  # type: ignore[arg-type]
     assert len(token) >= 40
@@ -276,7 +276,7 @@ async def test_issue_and_resolve_token(monkeypatch) -> None:
 async def test_files_token_is_rooted_at_the_whole_file_space(monkeypatch) -> None:
     """工作空间页面的预览令牌：根是这个人的全部文件（files/），不属于哪个会话。"""
     redis = FakeRedis()
-    service = PreviewService(redis, _settings())  # type: ignore[arg-type]
+    service = PreviewTokens(redis, _settings())  # type: ignore[arg-type]
     owner = uuid4()
     token, _ = await service.issue_files(owner)
     seen = {}
@@ -296,7 +296,7 @@ async def test_tokens_from_the_old_layout_are_treated_as_expired() -> None:
     import json
 
     redis = FakeRedis()
-    service = PreviewService(redis, _settings())  # type: ignore[arg-type]
+    service = PreviewTokens(redis, _settings())  # type: ignore[arg-type]
     redis.data["atlas:preview:old"] = json.dumps(
         {"thread_id": str(uuid4()), "owner_id": str(uuid4()), "workspace_thread_id": None}
     )
@@ -306,15 +306,15 @@ async def test_tokens_from_the_old_layout_are_treated_as_expired() -> None:
 async def test_issue_unknown_thread_is_404() -> None:
     from atlas_agent.errors import NotFound
 
-    service = PreviewService(FakeRedis(), _settings())  # type: ignore[arg-type]
+    service = PreviewTokens(FakeRedis(), _settings())  # type: ignore[arg-type]
     with pytest.raises(NotFound):
         await service.issue(_Repo(None), uuid4())  # type: ignore[arg-type]
 
 
 def test_base_url_prefers_configured_origin() -> None:
-    same = PreviewService(FakeRedis(), _settings())  # type: ignore[arg-type]
+    same = PreviewTokens(FakeRedis(), _settings())  # type: ignore[arg-type]
     assert same.base_url("t", request_base="http://api:8000/") == "http://api:8000/v1/previews/t/"
-    split = PreviewService(  # type: ignore[arg-type]
+    split = PreviewTokens(  # type: ignore[arg-type]
         FakeRedis(), _settings(preview_base_url="https://preview.example.com/")
     )
     assert split.base_url("t", request_base="http://api:8000/") == (

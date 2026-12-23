@@ -69,37 +69,16 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
           {chartLabel(chart)} · {chart.rows} 行
         </span>
         <span className={styles.chartActions}>
-          {drawable && (
-            <Button size="small" type="text" onClick={() => setView(view === "chart" ? "table" : "chart")}>
-              {view === "chart" ? "查看数据" : "看图"}
-            </Button>
-          )}
-          {view === "table" && (
-            <Button size="small" type="text" onClick={() => copy(chartTsv(chart))}>
-              复制表格
-            </Button>
-          )}
-          {drawable && view === "chart" && (
-            <Tooltip title="下载图片">
-              <Button size="small" type="text" aria-label="下载图片" icon={<Icon name="download" size={14} />} onClick={download} />
-            </Tooltip>
-          )}
-          {!readOnly && (
-            <Tooltip title="复制配置（ant-design-charts）">
-              <Button
-                size="small"
-                type="text"
-                aria-label="复制配置"
-                icon={<Icon name="copy" size={14} />}
-                onClick={() => copy(JSON.stringify(chart.config, null, 2))}
-              />
-            </Tooltip>
-          )}
-          {!readOnly && drawable && (
-            <Tooltip title="放大">
-              <Button size="small" type="text" aria-label="放大" icon={<Icon name="expand" size={14} />} onClick={() => setEnlarged(true)} />
-            </Tooltip>
-          )}
+          <ChartActions
+            chart={chart}
+            view={view}
+            drawable={drawable}
+            readOnly={readOnly}
+            onView={setView}
+            onCopy={copy}
+            onDownload={download}
+            onEnlarge={() => setEnlarged(true)}
+          />
         </span>
       </header>
       {failure && (
@@ -145,6 +124,63 @@ export function ChartCard({ chart }: { chart: ChartSnapshot }) {
         {enlarged && <ChartView chart={chart} height={chartHeight(chart.kind, true)} onFail={() => setEnlarged(false)} />}
       </Modal>
     </section>
+  );
+}
+
+/** 操作栏。分享页（只读）只保留查看数据和下载图片 */
+function ChartActions({
+  chart,
+  view,
+  drawable,
+  readOnly,
+  onView,
+  onCopy,
+  onDownload,
+  onEnlarge,
+}: {
+  chart: ChartSnapshot;
+  view: View;
+  drawable: boolean;
+  readOnly: boolean;
+  onView: (view: View) => void;
+  onCopy: (text: string) => void;
+  onDownload: () => void;
+  onEnlarge: () => void;
+}) {
+  return (
+    <>
+      {drawable && (
+        <Button size="small" type="text" onClick={() => onView(view === "chart" ? "table" : "chart")}>
+          {view === "chart" ? "查看数据" : "看图"}
+        </Button>
+      )}
+      {view === "table" && (
+        <Button size="small" type="text" onClick={() => onCopy(chartTsv(chart))}>
+          复制表格
+        </Button>
+      )}
+      {drawable && view === "chart" && (
+        <Tooltip title="下载图片">
+          <Button size="small" type="text" aria-label="下载图片" icon={<Icon name="download" size={14} />} onClick={onDownload} />
+        </Tooltip>
+      )}
+      {!readOnly && (
+        <Tooltip title="复制配置（ant-design-charts）">
+          <Button
+            size="small"
+            type="text"
+            aria-label="复制配置"
+            icon={<Icon name="copy" size={14} />}
+            onClick={() => onCopy(JSON.stringify(chart.config, null, 2))}
+          />
+        </Tooltip>
+      )}
+      {!readOnly && drawable && (
+        <Tooltip title="放大">
+          <Button size="small" type="text" aria-label="放大" icon={<Icon name="expand" size={14} />} onClick={() => onEnlarge()} />
+        </Tooltip>
+      )}
+    </>
   );
 }
 

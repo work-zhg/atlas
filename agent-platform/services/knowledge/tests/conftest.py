@@ -65,7 +65,7 @@ def _test_env() -> Iterator[None]:
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
     get_settings.cache_clear()
-    # 入库巡检不在后台跑：用例显式调 recover_stalled（系统参数不读环境变量，直接改设置）
+    # 入库巡检不在后台跑：用例显式调 StallSweeper（系统参数不读环境变量，直接改设置）
     get_settings().ingest_sweep_interval_s = 0
 
     async def _ensure() -> None:
@@ -143,7 +143,7 @@ class MemoryStorage:
         return len(keys)
 
 
-class RecordingDispatcher:
+class RecordingQueue:
     def __init__(self) -> None:
         self.queued: list[str] = []
         self.rebuilds: list[str] = []
@@ -332,7 +332,7 @@ def fake_user_center(handler: Any = None) -> Any:
 @pytest.fixture
 async def rt() -> AsyncIterator[Any]:
     from atlas_knowledge.index.vdb import VectorFactory
-    from atlas_knowledge.models.embedding import ModelRegistry
+    from atlas_knowledge.models.embedding import ModelHub
     from atlas_knowledge.runtime import Runtime
     from atlas_redis import RedisConfig, RedisRuntime
     from qdrant_client import AsyncQdrantClient
@@ -347,7 +347,7 @@ async def rt() -> AsyncIterator[Any]:
     async for key in redis.scan_iter("kb:*"):
         await redis.delete(key)
 
-    registry = ModelRegistry()
+    registry = ModelHub()
     registry.register_embedding(FakeEmbedding())
     registry.register_reranker(FakeReranker())
     storage = MemoryStorage()
@@ -357,7 +357,7 @@ async def rt() -> AsyncIterator[Any]:
         vectors=VectorFactory(AsyncQdrantClient(location=":memory:")),
         redis=redis,
         redis_runtime=redis_runtime,
-        dispatcher=RecordingDispatcher(),
+        dispatcher=RecordingQueue(),
         storage_factory=lambda: storage,
         user_center_gateway=fake_user_center(),
         data_permissions=FakeDataPermissions(),
@@ -388,20 +388,20 @@ async def client(rt: Any) -> AsyncIterator[Any]:
 
 async def run_rebuilds(rt: Any) -> None:
     """把投递器记下的索引版本重建跑一遍。"""
-    from atlas_knowledge.index.versions import rebuild_queued
+    from atlas_knowledge.index.rebuild import Rebuilder
 
     queued, rt.dispatcher.rebuilds = list(rt.dispatcher.rebuilds), []
     for version_uuid in queued:
-        await rebuild_queued(rt, get_sessionmaker(), version_uuid)
+        await Rebuilder(rt, get_sessionmaker()).run_queued(version_uuid)
 
 
 async def run_indexing(rt: Any) -> None:
     """把投递器记下的文档跑一遍（worker 跑的就是这段：按文档行进入它的租户）。"""
-    from atlas_knowledge.document.runner import run_queued
+    from atlas_knowledge.document.runner import IngestionPipeline
 
     queued, rt.dispatcher.queued = list(rt.dispatcher.queued), []
     for doc_uuid in queued:
-        await run_queued(rt, get_sessionmaker(), doc_uuid)
+        await IngestionPipeline(rt, get_sessionmaker()).run_queued(doc_uuid)
 
 
 def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:

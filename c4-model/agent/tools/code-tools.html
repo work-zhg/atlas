@@ -33,14 +33,14 @@
   "description": "目标模型，只画期望的样子、不对照现状。工具接入的三个领域和两个组合入口，每个只画对外入口和关键元素；外部服务和领域内部见各自的 code-tools-*.html。",
   "component": "工具接入",
   "package": "工具接入（目标模型 · 领域总览）",
-  "overview": "工具接入把三种外部能力接到运行时：经 MCP 网关的外部工具、智能体绑定的知识库、技能应用发布的技能。原生智能体每段装配时经 ToolCatalog 一次拿到 MCP 工具和 knowledge_search，auto 模式的知识库检索在每轮开始前并入输入；CLI 智能体开会话时经 CliToolHandoff 拿到要下发的 MCP 服务；技能由 SkillResolver 决定这一次用哪些。智能体管理在编辑器和保存时也问这里，能选的和运行时能用的出自同一个来源。\n\n它不决定问不问人（原生运行时按工具的只读注解判）、不登记智能体的 Key（智能体管理）、不拷贝技能包（会话管理）。图上每个元素第一行写着它属于哪个领域。",
+  "overview": "工具接入把三种外部能力接到运行时：经 MCP 网关的外部工具、智能体绑定的知识库、技能应用发布的技能。原生智能体每段装配时经 ToolCatalog 一次拿到 MCP 工具和知识库的两个工具（knowledge_list、knowledge_search），知识集目录写进系统提示词；CLI 智能体开会话时经 CliToolHandoff 拿到要下发的 MCP 服务；技能由 SkillResolver 决定这一次用哪些。智能体管理在编辑器和保存时也问这里，能选的和运行时能用的出自同一个来源。\n\n它不决定问不问人（原生运行时按工具的只读注解判）、不登记智能体的 Key（智能体管理）、不拷贝技能包（会话管理）。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
       "id": "catalog",
       "kind": "class",
       "name": "ToolCatalog",
       "stereotype": "应用服务",
-      "responsibility": "【组合入口】原生运行时每段装配时调用一次：交出这一段的 MCP 工具和 knowledge_search，要告诉用户的提示（跳过了哪些、定义变了哪些），以及段末要关的东西（MCP 会话）。不属于任何领域，只把两个领域的结果拼在一起。",
+      "responsibility": "【组合入口】原生运行时每段装配时调用一次：交出这一段的 MCP 工具和知识库工具，要告诉用户的提示（跳过了哪些、定义变了哪些），以及段末要关的东西（MCP 会话）。不属于任何领域，只把两个领域的结果拼在一起。",
       "attributes": [
         [
           "",
@@ -50,7 +50,7 @@
       "methods": [
         [
           "+",
-          "for_segment(spec, ctx) -> (tools, notices, closers)"
+          "for_segment(segment, *, run_id, redis) -> SegmentTools(mcp, knowledge, notices, closers)"
         ]
       ],
       "at": [
@@ -73,7 +73,7 @@
       "methods": [
         [
           "+",
-          "mcp_servers(spec, user) -> (servers, notices)"
+          "mcp_servers(segment, redis) -> (servers, notices, 知识集目录)"
         ]
       ],
       "at": [
@@ -119,7 +119,7 @@
       "methods": [
         [
           "+",
-          "catalog() · access(agent)"
+          "metadata() · client_key(agent)"
         ]
       ],
       "at": [
@@ -132,7 +132,7 @@
       "kind": "class",
       "name": "KnowledgeService",
       "stereotype": "应用服务",
-      "responsibility": "【知识库】tool 模式的检索工具、auto 模式并入本轮输入、CLI 下发网关上的知识库服务、主体能读哪些库。详见 code-tools-knowledge.html。",
+      "responsibility": "【知识库】原生的两个工具和目录、CLI 下发网关上的知识库服务、主体能用哪些知识集。详见 code-tools-knowledge.html。",
       "attributes": [
         [
           "",
@@ -142,7 +142,7 @@
       "methods": [
         [
           "+",
-          "tool · augment · cli_entry · readable"
+          "resolve · tools · cli_entry · readable"
         ]
       ],
       "at": [
@@ -222,7 +222,7 @@
       "methods": [
         [
           "+",
-          "本轮输入（auto 模式）"
+          "系统提示词（知识集目录）"
         ]
       ],
       "at": [
@@ -310,7 +310,7 @@
       "from": "assembly",
       "to": "knowledge",
       "type": "uses",
-      "description": "auto 模式"
+      "description": "知识集目录"
     },
     {
       "from": "cli",
@@ -328,7 +328,7 @@
       "from": "catalog",
       "to": "knowledge",
       "type": "uses",
-      "description": "knowledge_search",
+      "description": "knowledge_list、knowledge_search",
       "labelAt": 0.3
     },
     {
@@ -392,13 +392,13 @@
       "name": "原生智能体本段的外部工具",
       "entry": "ToolCatalog.for_segment(spec, ctx)",
       "callers": "原生运行时 · 工具面（每段装配）",
-      "description": "MCP 工具（过闸门、带护栏）和 knowledge_search；提示和段末要关的会话一并交出"
+      "description": "MCP 工具（过闸门、带护栏）和知识库工具；提示和段末要关的会话一并交出"
     },
     {
-      "name": "知识库并入本轮输入",
-      "entry": "KnowledgeService.augment(input, spec, ctx)",
-      "callers": "原生运行时 · 一轮的编排（auto 模式）",
-      "description": "用本轮提问检索，资料只进这一轮模型看到的输入"
+      "name": "知识集目录",
+      "entry": "KnowledgeService.catalog(spec, ctx)",
+      "callers": "原生运行时 · 一轮的编排（知识集目录）",
+      "description": "告诉模型这一轮有哪些知识集可查；查不查由模型决定"
     },
     {
       "name": "CLI 智能体下发的 MCP",

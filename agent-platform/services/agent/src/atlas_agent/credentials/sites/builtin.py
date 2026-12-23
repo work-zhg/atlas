@@ -13,14 +13,14 @@ from types import MappingProxyType
 
 from .values import CodeHost, HostKeys, Site, SiteRef, SiteSource, SshEndpoint
 
-__all__ = ["BUILTIN_SITES", "builtin_host_keys"]
+__all__ = ["BuiltinSites"]
 
 _GITHUB = SshEndpoint("github.com")
 _GITLAB = SshEndpoint("gitlab.com")
 _GITEE = SshEndpoint("gitee.com")
 
 #: 名字（SiteRef.ref）→ 站点
-BUILTIN_SITES: MappingProxyType[str, Site] = MappingProxyType(
+_SITES: MappingProxyType[str, Site] = MappingProxyType(
     {
         "github": Site(
             ref=SiteRef(SiteSource.BUILTIN, "github"),
@@ -93,6 +93,19 @@ _KEYS: dict[SshEndpoint, HostKeys] = {
 }
 
 
-def builtin_host_keys(endpoint: SshEndpoint) -> HostKeys | None:
-    """这台主机是内置站点就给内置的主机公钥（coderepo 里接的 GitHub 组织也走 github.com:22）。"""
-    return _KEYS.get(endpoint)
+class BuiltinSites:
+    """常见站点的清单。"""
+
+    @staticmethod
+    def all() -> list[Site]:
+        return list(_SITES.values())
+
+    @staticmethod
+    def get(name: str) -> Site | None:
+        """按名字（SiteRef.ref）取。"""
+        return _SITES.get(name)
+
+    @staticmethod
+    def host_keys(endpoint: SshEndpoint) -> HostKeys | None:
+        """是内置站点就给内置的主机公钥（coderepo 里接的 GitHub 组织也走 github.com:22）。"""
+        return _KEYS.get(endpoint)

@@ -52,7 +52,7 @@
         ],
         [
           "+",
-          "notes() -> AsyncIterator[Note] · cancel_turn() · close()"
+          "inbox · cancel_turn() · close()"
         ]
       ],
       "at": [
@@ -131,7 +131,7 @@
         ],
         [
           "+",
-          "advance(acked_seq) · rebind(bridge_instance)"
+          "rebind(bridge_instance)"
         ]
       ],
       "at": [
@@ -152,7 +152,7 @@
         ],
         [
           "+",
-          "save(session)"
+          "save_progress(thread_id, *, instance, acked_seq)"
         ]
       ],
       "at": [
@@ -193,12 +193,7 @@
           "4400 协议违规 · 4409 被取代 · 4410 会话已结束"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "should_reconnect(code) -> bool"
-        ]
-      ],
+      "methods": null,
       "at": [
         3.85,
         4.45

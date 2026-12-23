@@ -30,15 +30,15 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：API 网关 - 网关服务 - 访问阶段、JWT 认证与登录失败封禁",
-  "description": "目标领域模型。Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，热路径不连 Redis、不调用户中心。登录接口回 401 时按「IP + 账号」和 IP 两级计数，满了只封登录：登录路由进 location 后先查封禁表，已登录的请求不拦",
+  "description": "目标领域模型。Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，热路径不连 Redis、不调用户中心。登录接口回 401 时按「IP + 账号」和 IP 两级计数，满了只封登录：登录路由进 location 后先查封禁表，已登录的请求不拦。网关的请求期逻辑是 Lua 模块、不是类：图上一个框就是一个模块，名字和文件名一致",
   "component": "访问阶段编排 · JWT 认证器 · 公钥环 · 登录失败封禁",
   "package": "atlas_gw（access · auth · csrf · jwt · keyring · ban）",
-  "overview": "这一块回答三件事：这个 IP 有没有被封（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 ErrorResponder 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给「这个 IP 上的这个账号」和「这个 IP」各记一次；10 分钟内同一 IP 上同一账号满 10 次，只封这个 IP 上这个账号的登录（403 LOGIN_BLOCKED）；同一 IP 满 100 次（换着账号试）才封这个 IP 的登录（403 IP_BLOCKED），都是 30 分钟。查：只在登录路由的 access 阶段查封禁表——已登录的人手里有令牌，封他们挡不住撞库，公司共用出口 IP 时还会让整个办公室掉线（多人验证 2026-12-14 #5）。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程。计数和封禁表都在共享内存，网关每台机器一个实例，计数就是准的，不用 Redis。",
+  "overview": "这一块回答三件事：这个 IP 有没有被封（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 atlas_gw.errors 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给「这个 IP 上的这个账号」和「这个 IP」各记一次；10 分钟内同一 IP 上同一账号满 10 次，只封这个 IP 上这个账号的登录（403 LOGIN_BLOCKED）；同一 IP 满 100 次（换着账号试）才封这个 IP 的登录（403 IP_BLOCKED），都是 30 分钟。查：只在登录路由的 access 阶段查封禁表——已登录的人手里有令牌，封他们挡不住撞库，公司共用出口 IP 时还会让整个办公室掉线（多人验证 2026-12-14 #5）。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程。计数和封禁表都在共享内存，网关每台机器一个实例，计数就是准的，不用 Redis。",
   "elements": [
     {
       "id": "access",
       "kind": "class",
-      "name": "AccessPhase",
+      "name": "atlas_gw.access",
       "stereotype": "应用服务",
       "at": [
         1.8,
@@ -56,43 +56,25 @@
     {
       "id": "auth",
       "kind": "class",
-      "name": "Authenticator",
+      "name": "atlas_gw.auth",
       "stereotype": "领域服务",
       "at": [
         1.8,
         1.65
       ],
       "source": "lua/atlas_gw/auth.lua",
-      "responsibility": "取令牌并认证：先读 Authorization: Bearer（BEARER），没有再读 Cookie uc_access（COOKIE），都没有 → 401 UNAUTHENTICATED；带了 Authorization 却不是 Bearer → 401 TOKEN_INVALID（不回退读 Cookie）；COOKIE 且方法不是 GET / HEAD / OPTIONS 时调 CsrfCheck，WebSocket 握手（GET 带 Upgrade）只校 Origin；再交 JwtVerifier 验签，得到 Identity。",
+      "responsibility": "取令牌并认证：先读 Authorization: Bearer（BEARER），没有再读 Cookie uc_access（COOKIE），都没有 → 401 UNAUTHENTICATED；带了 Authorization 却不是 Bearer → 401 TOKEN_INVALID（不回退读 Cookie）；COOKIE 且方法不是 GET / HEAD / OPTIONS 时调 atlas_gw.csrf，WebSocket 握手（GET 带 Upgrade）只校 Origin；再交 atlas_gw.jwt 验签，得到 Identity。",
       "methods": [
         [
           "+",
-          "authenticate() -> Identity | err"
-        ]
-      ]
-    },
-    {
-      "id": "carrier",
-      "kind": "enum",
-      "name": "Carrier",
-      "stereotype": "值对象",
-      "at": [
-        -0.2,
-        1.65
-      ],
-      "source": "无：令牌从哪来",
-      "responsibility": "COOKIE（Web）要校 CSRF；BEARER（手机）不用。只用于判断和访问日志，不往下游传。",
-      "attributes": [
-        [
-          "",
-          "COOKIE | BEARER"
+          "authenticate(pending_password_ok) -> {uid, tenant, carrier: cookie | bearer} | err"
         ]
       ]
     },
     {
       "id": "csrf",
       "kind": "class",
-      "name": "CsrfCheck",
+      "name": "atlas_gw.csrf",
       "stereotype": "领域服务",
       "at": [
         -0.2,
@@ -110,7 +92,7 @@
     {
       "id": "verifier",
       "kind": "class",
-      "name": "JwtVerifier",
+      "name": "atlas_gw.jwt",
       "stereotype": "领域服务",
       "at": [
         1.8,
@@ -127,54 +109,14 @@
       "methods": [
         [
           "+",
-          "verify(raw) -> Claims | err"
-        ]
-      ]
-    },
-    {
-      "id": "claims",
-      "kind": "class",
-      "name": "Claims",
-      "stereotype": "值对象",
-      "at": [
-        1.8,
-        4.5
-      ],
-      "source": "无：访问 JWT 的载荷",
-      "responsibility": "只放身份的最小集：sub（user_uuid）、tid（tenant_uuid）、mcp（须先改密）、iss、aud、iat、exp。不放角色、操作码、数据权限：会过时，也会让令牌变大。",
-      "attributes": [
-        [
-          "+",
-          "sub · tid · mcp"
-        ],
-        [
-          "+",
-          "iss · aud · iat · exp"
-        ]
-      ]
-    },
-    {
-      "id": "identity",
-      "kind": "class",
-      "name": "Identity",
-      "stereotype": "值对象",
-      "at": [
-        3.6,
-        1.65
-      ],
-      "source": "无：写进 Nginx 变量 $gw_uid、$gw_tenant",
-      "responsibility": "由 Claims 的 sub、tid 得到；AccessPhase 写进 Nginx 变量，流式转发再写成 X-Uid、X-Tenant-Id。访问日志也记它。",
-      "attributes": [
-        [
-          "+",
-          "uid · tenant · carrier"
+          "verify(raw) -> 载荷（sub · tid · mcp · iss · aud · iat · exp）| err"
         ]
       ]
     },
     {
       "id": "keyring",
       "kind": "class",
-      "name": "KeyRing",
+      "name": "atlas_gw.keyring",
       "stereotype": "防腐层",
       "at": [
         3.6,
@@ -206,7 +148,7 @@
     {
       "id": "errors",
       "kind": "class",
-      "name": "ErrorResponder",
+      "name": "atlas_gw.errors",
       "stereotype": "外部组件",
       "external": true,
       "at": [
@@ -224,14 +166,14 @@
     {
       "id": "ban",
       "kind": "class",
-      "name": "LoginGuard",
+      "name": "atlas_gw.ban",
       "stereotype": "领域服务",
       "at": [
         5.4,
         0.15
       ],
       "source": "lua/atlas_gw/ban.lua + ip.lua（login 路由的 access_by_lua 调 check、log_by_lua 调 record；本机端口 admin.lua）",
-      "responsibility": "check()：只在 login 路由的 access 阶段调，读请求体里的企业代码 + 账号，查 ban:<ip>（有 → 403 IP_BLOCKED）和 ban:<ip>|<企业代码/账号>（有 → 403 LOGIN_BLOCKED），消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 fail:<ip>|<账号> 和 fail:<ip> 各加 1（从第一次失败起 10 分钟过期）；账号那级满 10 次、IP 那级满 100 次写对应的 ban:（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。网关开了几台时，各数各的会让攻击者每台各试 10 次；配了 Redis（GATEWAY_BAN_REDIS）就把计数和封禁放到 Redis，几台合计，Redis 用不了退回本机计数，不拦登录。",
+      "responsibility": "check()：只在 login 路由的 access 阶段调，读请求体里的企业代码 + 账号，查 ban:<ip>（有 → 403 IP_BLOCKED）和 ban:<ip>|<企业代码/账号>（有 → 403 LOGIN_BLOCKED），消息里写还剩几分钟。record()：只在 login 路由的 log 阶段调，$status 是 401 才给 fail:<ip>|<账号> 和 fail:<ip> 各加 1（从第一次失败起 10 分钟过期）；账号那级满 10 次、IP 那级满 100 次写对应的 ban:（30 分钟过期）、删掉计数、打一行告警日志。登录成功不清零（否则夹一次正确登录就能重来）。白名单网段不计不封。网关开了几台时，各数各的会让攻击者每台各试 10 次；配了 Redis（GATEWAY_BAN_REDIS）就把计数和封禁放到 Redis，几台合计，Redis 用不了退回本机计数，不拦登录。参数在 routes.yaml 的 gateway.ban：window 10 分钟、account_threshold 10、threshold 100、duration 30 分钟、allow 白名单网段。",
       "attributes": [
         [
           "-",
@@ -256,28 +198,6 @@
           "list() · unban(ip)  # 本机 127.0.0.1:8081/bans"
         ]
       ]
-    },
-    {
-      "id": "banPolicy",
-      "kind": "class",
-      "name": "BanPolicy",
-      "stereotype": "值对象",
-      "at": [
-        5.4,
-        1.65
-      ],
-      "source": "无：网关配置（gateway.sh 渲染）",
-      "responsibility": "计数窗口、阈值、封多久、白名单网段；默认 10 分钟 20 次封 30 分钟。阈值比账号锁定（同一账号错 5 次）宽：同一出口 IP 后面有很多人，偶尔输错不该连累整个办公室。",
-      "attributes": [
-        [
-          "+",
-          "window = 10m · threshold = 20 · ban = 30m"
-        ],
-        [
-          "+",
-          "allow: list[CIDR]"
-        ]
-      ]
     }
   ],
   "relationships": [
@@ -295,12 +215,6 @@
     },
     {
       "from": "auth",
-      "to": "carrier",
-      "type": "uses",
-      "description": "标记令牌来源"
-    },
-    {
-      "from": "auth",
       "to": "csrf",
       "type": "uses",
       "description": "COOKIE 的写请求"
@@ -313,27 +227,15 @@
     },
     {
       "from": "auth",
-      "to": "identity",
+      "to": "access",
       "type": "uses",
       "description": "得到 uid、租户"
-    },
-    {
-      "from": "verifier",
-      "to": "claims",
-      "type": "uses",
-      "description": "解出载荷"
     },
     {
       "from": "verifier",
       "to": "keyring",
       "type": "uses",
       "description": "按 kid 取公钥"
-    },
-    {
-      "from": "ban",
-      "to": "banPolicy",
-      "type": "uses",
-      "description": "读阈值和白名单"
     },
     {
       "from": "ban",
@@ -345,31 +247,31 @@
   "capabilities": [
     {
       "name": "全端 JWT 本地认证",
-      "entry": "access.run(route_id) → Authenticator.authenticate()",
+      "entry": "access.run(route_id) → atlas_gw.auth.authenticate()",
       "callers": "生成的 location 里的 access_by_lua",
       "description": "Web（Cookie + 写请求 CSRF）与手机（Bearer）同一套验签；取出 uid、租户写进变量；热路径只花 CPU"
     },
     {
       "name": "公钥轮换",
-      "entry": "KeyRing.refresh()",
+      "entry": "atlas_gw.keyring.refresh()",
       "callers": "worker 0 的定时器；遇到不认识的 kid",
       "description": "用户中心先发布新公钥、过一个刷新周期再用它签名，换钥不掉线"
     },
     {
       "name": "没有公钥时",
-      "entry": "KeyRing.ready()",
+      "entry": "atlas_gw.keyring.ready()",
       "callers": "访问阶段编排；本机监控端口 127.0.0.1:8081/readyz",
       "description": "一把公钥都没有时 auth 路由返回 503 KEYS_UNAVAILABLE，页面和透传站点照常；监控据 /readyz 告警"
     },
     {
       "name": "登录失败封 IP",
-      "entry": "LoginGuard.record() · LoginGuard.check()",
+      "entry": "atlas_gw.ban.record() · atlas_gw.ban.check()",
       "callers": "login 路由的 log_by_lua、access_by_lua",
       "description": "登录接口 10 分钟内：同一 IP 上同一账号回 10 次 401 → 这个账号在这个 IP 上 30 分钟不能登录（403 LOGIN_BLOCKED）；同一 IP 回 100 次 → 这个 IP 30 分钟不能登录（403 IP_BLOCKED）。已登录的请求不拦，别的 401 不数"
     },
     {
       "name": "查看与解封",
-      "entry": "LoginGuard.list() · LoginGuard.unban(ip)",
+      "entry": "atlas_gw.ban.list() · atlas_gw.ban.unban(ip)",
       "callers": "运维：本机 127.0.0.1:8081/bans",
       "description": "误封（比如公司出口 IP）时提前解封；常用的出口网段加进白名单"
     }

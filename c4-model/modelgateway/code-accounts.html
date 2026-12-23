@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "AccountsRouter",
       "stereotype": "对外接口",
-      "source": "现状在 api/admin.py（待拆至 api/accounts.py）",
+      "source": "api/accounts.py",
       "at": [
         0.85,
         0.25
@@ -91,7 +91,7 @@
       "methods": [
         [
           "+",
-          "list_accounts() · get(uuid) -> GwAccount"
+          "list() -> list[GwAccount] · get(uuid) -> GwAccount"
         ],
         [
           "+",
@@ -99,7 +99,7 @@
         ],
         [
           "+",
-          "test_draft · probe · check_accounts() -> int"
+          "probe"
         ]
       ]
     },

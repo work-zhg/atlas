@@ -90,7 +90,7 @@ class ApprovalService:
         if approval.kind == "takeover":
             # ★ 交还会触发保存登录态和续跑，要经接管卡片（TakeoverDesk）：这里直接批准的话登录态没存
             raise Conflict("接管要在接管卡片上「交还」或「不处理」", approval_id=str(approval_id))
-        outcome = _decision_outcome(
+        outcome = DecisionRules.outcome(
             approval,
             decision=decision,
             approval_mode=mode,
@@ -337,37 +337,41 @@ def _tool_call_id_of(args: dict[str, Any]) -> str | None:
     return str(found) if found else None
 
 
-def _decision_outcome(
-    approval: Approval,
-    *,
-    decision: Decision,
-    approval_mode: str | None,
-    feedback: str | None,
-    answers: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """决策带回的附加信息（approval.outcome），续跑时交给图（contracts/permission.py::ApprovalOutcome）。
+class DecisionRules:
+    """用户的决定 → 写进事项的结果。"""
 
-    ★ 计划审批批准时必须带执行模式，且在登记时记下的范围里 —— 模式是权限，不能由请求随便指定。
-    ★ 问题批准时校验答案并补上每题的来源；不带答案 = 全部按推荐
-      （doc/ask-user-question-design.html D8），由这里**显式**写进 outcome ——
-      审计看得到当时按什么继续的。
-    """
-    outcome: dict[str, Any] = {}
-    if feedback and feedback.strip():
-        outcome["feedback"] = feedback.strip()
-    if approval.kind == "question" and decision == "approved":
-        questions = (approval.args or {}).get("questions") or []
-        try:
-            outcome["answers"] = resolve_answers(questions, answers)
-        except ValueError as exc:
-            raise InvalidAnswers(str(exc)) from exc
-    if approval.kind == "plan" and decision == "approved":
-        allowed = list(approval.execution_modes or [])
-        if approval_mode not in allowed:
-            raise InvalidApprovalMode(
-                "批准计划时要选一个执行模式，且必须在智能体允许的范围里",
-                approval_mode=approval_mode,
-                allowed=allowed,
-            )
-        outcome["mode"] = approval_mode
-    return outcome
+    @staticmethod
+    def outcome(
+        approval: Approval,
+        *,
+        decision: Decision,
+        approval_mode: str | None,
+        feedback: str | None,
+        answers: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """决策带回的附加信息（approval.outcome），续跑时交给图（contracts/permission.py::ApprovalOutcome）。
+
+        ★ 计划审批批准时必须带执行模式，且在登记时记下的范围里 —— 模式是权限，不能由请求随便指定。
+        ★ 问题批准时校验答案并补上每题的来源；不带答案 = 全部按推荐
+          （doc/ask-user-question-design.html D8），由这里**显式**写进 outcome ——
+          审计看得到当时按什么继续的。
+        """
+        outcome: dict[str, Any] = {}
+        if feedback and feedback.strip():
+            outcome["feedback"] = feedback.strip()
+        if approval.kind == "question" and decision == "approved":
+            questions = (approval.args or {}).get("questions") or []
+            try:
+                outcome["answers"] = resolve_answers(questions, answers)
+            except ValueError as exc:
+                raise InvalidAnswers(str(exc)) from exc
+        if approval.kind == "plan" and decision == "approved":
+            allowed = list(approval.execution_modes or [])
+            if approval_mode not in allowed:
+                raise InvalidApprovalMode(
+                    "批准计划时要选一个执行模式，且必须在智能体允许的范围里",
+                    approval_mode=approval_mode,
+                    allowed=allowed,
+                )
+            outcome["mode"] = approval_mode
+        return outcome

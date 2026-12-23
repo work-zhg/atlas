@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Coroutine
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -63,7 +64,7 @@ from .keeper import CliKeeper
 from .ledger import TurnLedger, TurnRecord
 from .modes import ModeGuard
 
-__all__ = ["Phase", "SessionHost"]
+__all__ = ["HostedSession", "Phase", "SessionHost"]
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,56 @@ class Phase(StrEnum):
     RECOVERING = "recovering"
     CLOSING = "closing"
     ENDED = "ended"
+
+
+@dataclass
+class HostedSession:
+    """这个 bridge 托管的那一个 CLI 会话：所处阶段、CLI 自己的会话 id、当前这一轮、时限默认值。
+
+    server 看到的是更粗的状态（state）。打开时的 MCP 配置由 CliKeeper 记着，恢复时原样再用。
+    """
+
+    #: open 时确定的会话默认时限（server 给的 defaults 覆盖兜底值）
+    defaults: TurnLimits
+    phase: Phase = Phase.BOOTING
+    agent_session_id: str | None = None
+    turn: Turn | None = None
+
+    @property
+    def closing(self) -> bool:
+        return self.phase in (Phase.CLOSING, Phase.ENDED)
+
+    def require_open(self) -> str:
+        """能不能开始一轮。→ CLI 自己的会话 id；不能就抛 SessionNotOpen，带原因。"""
+        match self.phase:
+            case Phase.READY:
+                assert self.agent_session_id is not None
+                return self.agent_session_id
+            case Phase.RECOVERING:
+                raise SessionNotOpen("recovering")
+            case Phase.CLOSING | Phase.ENDED:
+                raise SessionNotOpen("ended")
+            case _:
+                raise SessionNotOpen("not_opened")
+
+    def begin_turn(self, turn: Turn) -> None:
+        self.turn, self.phase = turn, Phase.IN_TURN
+
+    def end_turn(self, turn: Turn) -> None:
+        if self.turn is turn:
+            self.turn = None
+        if self.phase is Phase.IN_TURN:
+            self.phase = Phase.READY
+
+    def state(self) -> SessionState | None:
+        """server 可见的状态；None = 还没打开。"""
+        return {
+            Phase.READY: SessionState.READY,
+            Phase.IN_TURN: SessionState.IN_TURN,
+            Phase.RECOVERING: SessionState.RECOVERING,
+            Phase.CLOSING: SessionState.ENDED,
+            Phase.ENDED: SessionState.ENDED,
+        }.get(self.phase)
 
 
 class SessionHost:
@@ -113,11 +164,7 @@ class SessionHost:
         self._request_timeout_s = request_timeout_s
         self._cancel_grace_s = cancel_grace_s
 
-        self.phase = Phase.BOOTING
-        self.agent_session_id: str | None = None
-        #: open 时确定的会话默认时限（server 给的 defaults 覆盖兜底值）
-        self.limits: TurnLimits = fallback_limits
-        self.turn: Turn | None = None
+        self.session = HostedSession(fallback_limits)
         self.ledger = TurnLedger(ledger_size)
         self.permissions = PermissionBroker(outbox, clock, max_pending=max_pending_asks)
         #: 会话结束（不论谁发起）时 set；上游层据此以 4410 关闭连接，bridge 随之退出
@@ -145,26 +192,26 @@ class SessionHost:
 
     async def boot(self) -> None:
         """预热：拉起 agent 并完成 initialize（§5.5）。BOOTING → IDLE。"""
-        assert self.phase is Phase.BOOTING
+        assert self.session.phase is Phase.BOOTING
         await self._keeper.boot()
-        if self.phase is Phase.BOOTING:
-            self.phase = Phase.IDLE
+        if self.session.phase is Phase.BOOTING:
+            self.session.phase = Phase.IDLE
 
     # ═══════════════════════════════════ 上游指令 ═══════════════════════════════════
 
     async def open(self, params: OpenParams) -> OpenResult:
         """IDLE → OPENING → READY。重放的历史在响应之前以 agent.update(replay) 送出。"""
-        if self.phase is Phase.BOOTING:
+        if self.session.phase is Phase.BOOTING:
             await self._keeper.booted.wait()  # 预热还没结束：等它（§6.5）
-            if self.phase is Phase.BOOTING:
+            if self.session.phase is Phase.BOOTING:
                 raise AgentUnavailable("boot_failed")
-        if self.phase in (Phase.CLOSING, Phase.ENDED):
+        if self.session.closing:
             raise SessionNotOpen("ended")
-        if self.phase is not Phase.IDLE:
-            raise SessionAlreadyOpen(self._bridge.instance, self.agent_session_id)
+        if self.session.phase is not Phase.IDLE:
+            raise SessionAlreadyOpen(self._bridge.instance, self.session.agent_session_id)
 
-        self.phase = Phase.OPENING
-        self.limits = params.defaults.over(self._fallback)
+        self.session.phase = Phase.OPENING
+        self.session.defaults = params.defaults.over(self._fallback)
         self.platform_tools = list(params.platform_tools)
         mcp_servers = list(params.mcp_servers)
         if self.platform_tools and self._platform_entry is not None:
@@ -175,21 +222,21 @@ class SessionHost:
             )
         except AcpRequestTimeout:
             # agent 可能仍在处理（比如还在重放历史）：重启它，回到 IDLE，server 可以重试（§6.5）
-            if self.phase is Phase.OPENING:
+            if self.session.phase is Phase.OPENING:
                 self._agent_broken("open_timeout")
             raise
         except ChannelClosed as exc:
-            if self.phase is Phase.OPENING:
-                self.phase = Phase.IDLE  # 退出监视随后会重启 agent
+            if self.session.phase is Phase.OPENING:
+                self.session.phase = Phase.IDLE  # 退出监视随后会重启 agent
             raise AgentUnavailable("agent_exited") from exc
         except BaseException:
-            if self.phase is Phase.OPENING:
-                self.phase = Phase.IDLE
+            if self.session.phase is Phase.OPENING:
+                self.session.phase = Phase.IDLE
             raise
-        if self.phase is not Phase.OPENING:  # 打开期间 agent 失联，会话已结束
+        if self.session.phase is not Phase.OPENING:  # 打开期间 agent 失联，会话已结束
             raise SessionNotOpen("ended")
-        self.agent_session_id = session_id
-        self.phase = Phase.READY
+        self.session.agent_session_id = session_id
+        self.session.phase = Phase.READY
 
         negotiated = self._keeper.negotiated
         return OpenResult(
@@ -214,27 +261,27 @@ class SessionHost:
         if record is not None:  # 已结束的轮次：重发一次它的 ended
             self._emit_turn_ended(params.turn_id, record)
             return TurnStartResult()
-        if self.turn is not None:
-            if self.turn.turn_id == params.turn_id:
+        if self.session.turn is not None:
+            if self.session.turn.turn_id == params.turn_id:
                 return TurnStartResult()
-            raise TurnBusy(self.turn.turn_id)
-        self._require_open()
-        assert self.agent_session_id is not None
+            raise TurnBusy(self.session.turn.turn_id)
+        session_id = self.session.require_open()
 
         mode: ModeState | None = None
         if params.mode is not None:
-            mode = await self.modes.apply(self.agent_session_id, params.mode)
+            mode = await self.modes.apply(session_id, params.mode)
             # 设置模式要 await：期间 agent 可能退出（→ RECOVERING），或会话被关闭
-            self._require_open()
-            assert self.agent_session_id is not None
+            session_id = self.session.require_open()
 
-        limits = params.limits.over(self.limits) if params.limits else self.limits
+        limits = (
+            params.limits.over(self.session.defaults) if params.limits else self.session.defaults
+        )
         turn = Turn(
             params.turn_id,
             prompt=params.prompt,
             trace=params.trace,
             limits=limits,
-            agent_session_id=self.agent_session_id,
+            agent_session_id=session_id,
             client=self._keeper.client,
             outbox=self._outbox,
             clock=self._clock,
@@ -242,8 +289,7 @@ class SessionHost:
             cancel_grace_s=self._cancel_grace_s,
             mode=mode,
         )
-        self.turn = turn
-        self.phase = Phase.IN_TURN
+        self.session.begin_turn(turn)
         if mode is not None and ModeGuard.too_permissive(mode):
             detail = f"要求的权限模式 {mode.requested} 设置不上，实际是更宽松的 {mode.effective}"
             error = ErrorInfo(cause="mode_unavailable", detail=detail)
@@ -254,8 +300,8 @@ class SessionHost:
 
     def cancel_turn(self, turn_id: str) -> TurnCancelResult:
         """响应只表示「已开始取消」；取消的结果以随后的 turn.state(ended) 为准。"""
-        if self.turn is not None and self.turn.turn_id == turn_id:
-            self.turn.begin_cancel(CancelCause.REQUESTED)
+        if self.session.turn is not None and self.session.turn.turn_id == turn_id:
+            self.session.turn.begin_cancel(CancelCause.REQUESTED)
             return TurnCancelResult(state="cancelling")
         if turn_id in self.ledger:
             return TurnCancelResult(state="ended")
@@ -263,8 +309,8 @@ class SessionHost:
 
     def readiness(self) -> tuple[bool, str]:
         """/readyz：CLI 完成初始化就算就绪；会话在收尾或已结束就不再就绪（进程随后退出）。"""
-        ready = self.phase not in (Phase.BOOTING, Phase.CLOSING, Phase.ENDED)
-        return ready, self.phase.value
+        ready = self.session.phase not in (Phase.BOOTING, Phase.CLOSING, Phase.ENDED)
+        return ready, self.session.phase.value
 
     def snapshot(self, bridge_instance: str) -> tuple[SessionState, TurnRef | None]:
         """session.attach：会话此刻的状态和当前一轮（§7.3）。补发计划由上游通道按 Outbox 算。
@@ -274,16 +320,10 @@ class SessionHost:
         if bridge_instance != self._bridge.instance:
             # bridge 重启过，进程内状态全丢；server 据此让进行中的一轮失败并 session.open 恢复
             raise SessionNotOpen("bridge_restarted", bridgeInstance=self._bridge.instance)
-        state = {
-            Phase.READY: SessionState.READY,
-            Phase.IN_TURN: SessionState.IN_TURN,
-            Phase.RECOVERING: SessionState.RECOVERING,
-            Phase.CLOSING: SessionState.ENDED,
-            Phase.ENDED: SessionState.ENDED,
-        }.get(self.phase)
+        state = self.session.state()
         if state is None:
             raise SessionNotOpen("not_opened")
-        turn = self.turn
+        turn = self.session.turn
         return state, (
             TurnRef(turn_id=turn.turn_id, state=turn.state) if turn and turn.state else None
         )
@@ -291,8 +331,8 @@ class SessionHost:
     def upstream_changed(self, connected: bool) -> None:
         """上游连接建立 / 断开（由 UpstreamServer 调用）。断开不结束这一轮（§7.2）；
         重连窗口的计时在一轮里。"""
-        if self.turn is not None:
-            self.turn.on_upstream(connected)
+        if self.session.turn is not None:
+            self.session.turn.on_upstream(connected)
 
     async def close(self) -> None:
         """session.close：若有一轮在进行，先按取消流程结束它；再关闭 CLI 会话、终止 CLI。幂等。"""
@@ -305,18 +345,18 @@ class SessionHost:
         await self._wind_down(CancelCause.POD_TERMINATING)
 
     async def _wind_down(self, cause: CancelCause) -> None:
-        if self.phase in (Phase.CLOSING, Phase.ENDED):
+        if self.session.closing:
             await self.ended.wait()
             return
-        self.phase = Phase.CLOSING
-        turn = self.turn
+        self.session.phase = Phase.CLOSING
+        turn = self.session.turn
         if turn is not None:
             turn.begin_cancel(cause)
             await turn.done.wait()
-        if self.agent_session_id is not None:
-            await self._keeper.close_session(self.agent_session_id)
+        if self.session.agent_session_id is not None:
+            await self._keeper.close_session(self.session.agent_session_id)
         await self._keeper.shutdown()
-        self.phase = Phase.ENDED
+        self.session.phase = Phase.ENDED
         self.ended.set()
 
     def answer_permission(self, ask_id: int, result: Any = None, error: Any = None) -> None:
@@ -327,7 +367,7 @@ class SessionHost:
         self, name: str, arguments: dict[str, Any], call_id: str
     ) -> dict[str, Any]:
         """CLI 在本机 MCP 上调了平台工具：交给 server，在线等（这一轮标为等人处理）。"""
-        return await self.permissions.call_tool(self.turn, name, arguments, call_id)
+        return await self.permissions.call_tool(self.session.turn, name, arguments, call_id)
 
     # ═══════════════════════════════════ 来自 agent ═══════════════════════════════════
 
@@ -338,9 +378,9 @@ class SessionHost:
         """
         self.modes.observe(raw)
         await self._outbox.wait_writable()
-        if self.phase is Phase.ENDED:
+        if self.session.phase is Phase.ENDED:
             return
-        turn = self.turn
+        turn = self.session.turn
         if self._keeper.replaying:
             origin, turn_id = "replay", None
         elif turn is not None:
@@ -357,15 +397,15 @@ class SessionHost:
 
     async def on_permission_request(self, raw: dict[str, Any]) -> dict[str, Any]:
         """B6：agent 的反向请求永远有回应（由 PermissionBroker 保证）。"""
-        return await self.permissions.handle(self.turn, raw)
+        return await self.permissions.handle(self.session.turn, raw)
 
     def on_cli_lost(self, cause: FailCause) -> None:
         """agent 进程退出。关闭过程中的退出是预期内的。"""
-        if self.phase in (Phase.CLOSING, Phase.ENDED):
+        if self.session.closing:
             return
         self._keeper.healthy = False
-        if self.turn is not None:
-            self.turn.fail(cause)  # → turn_ended → _agent_broken
+        if self.session.turn is not None:
+            self.session.turn.fail(cause)  # → turn_ended → _agent_broken
         else:
             self._agent_broken(cause.value)
 
@@ -377,10 +417,7 @@ class SessionHost:
     def turn_ended(self, turn: Turn) -> None:
         assert turn.outcome is not None and turn.stats is not None
         self.ledger.record(turn.turn_id, TurnRecord(turn.outcome, turn.stats))
-        if self.turn is turn:
-            self.turn = None
-        if self.phase is Phase.IN_TURN:
-            self.phase = Phase.READY
+        self.session.end_turn(turn)
         outcome = turn.outcome
         if isinstance(outcome, Failed) and outcome.cause in _AGENT_BROKEN:
             self._keeper.healthy = False
@@ -388,27 +425,16 @@ class SessionHost:
 
     # ═══════════════════════════════════ 内部 ═══════════════════════════════════
 
-    def _require_open(self) -> None:
-        match self.phase:
-            case Phase.READY:
-                return
-            case Phase.RECOVERING:
-                raise SessionNotOpen("recovering")
-            case Phase.CLOSING | Phase.ENDED:
-                raise SessionNotOpen("ended")
-            case _:
-                raise SessionNotOpen("not_opened")
-
     def _agent_broken(self, cause: str) -> None:
         """agent 已不可用：重启它。已在重启中、正在关闭时不重复处理。"""
         self._keeper.healthy = False
-        match self.phase:
+        match self.session.phase:
             case Phase.IDLE | Phase.OPENING:
-                self.phase = Phase.BOOTING
+                self.session.phase = Phase.BOOTING
                 self._keeper.booted.clear()
                 self._spawn(self._reboot(cause))
             case Phase.READY | Phase.IN_TURN:
-                self.phase = Phase.RECOVERING
+                self.session.phase = Phase.RECOVERING
                 restarts = self._keeper.restarts + 1
                 self._outbox.put_notification(
                     methods.SESSION_STATE,
@@ -428,25 +454,25 @@ class SessionHost:
         try:
             await self._keeper.restart(cause)
         except AgentUnavailable as exc:
-            if self.phase is Phase.BOOTING:
+            if self.session.phase is Phase.BOOTING:
                 self._end(exc.cause, ErrorInfo(cause=exc.cause))
             return
-        if self.phase is Phase.BOOTING:
+        if self.session.phase is Phase.BOOTING:
             self._keeper.healthy = True
-            self.phase = Phase.IDLE
+            self.session.phase = Phase.IDLE
 
     async def _recover(self, cause: str) -> None:
         """RECOVERING：重启 agent，恢复同一个会话，不重放（§5.6）。"""
-        previous = self.agent_session_id
+        previous = self.session.agent_session_id
         assert previous is not None
         while True:
             try:
                 await self._keeper.restart(cause)
             except AgentUnavailable as exc:
-                if self.phase is Phase.RECOVERING:
+                if self.session.phase is Phase.RECOVERING:
                     self._end(exc.cause, ErrorInfo(cause=exc.cause))
                 return
-            if self.phase is not Phase.RECOVERING:
+            if self.session.phase is not Phase.RECOVERING:
                 return
             try:
                 session_id, resumed, _ = await self._keeper.open_session(
@@ -456,16 +482,16 @@ class SessionHost:
             except (AcpRequestTimeout, AgentRequestFailed, ChannelClosed) as exc:
                 logger.warning("恢复会话失败，再次重启 agent：%s", exc)
                 cause = "recover_failed"
-        if self.phase is not Phase.RECOVERING:
+        if self.session.phase is not Phase.RECOVERING:
             return
-        self.agent_session_id = session_id
+        self.session.agent_session_id = session_id
         # ★ 恢复出来的会话模式被重置了：把 server 要的那个重新应用上，否则这一轮之后
         #   直到下一个 turn.start 之前，agent 都以默认模式运行
         mode = await self.modes.reapply(session_id)
-        if mode is not None and self.phase is not Phase.RECOVERING:
+        if mode is not None and self.session.phase is not Phase.RECOVERING:
             return
         self._keeper.healthy = True
-        self.phase = Phase.READY
+        self.session.phase = Phase.READY
         restart = AgentRestart(
             restarts=self._keeper.restarts, resumed=resumed, agent_session_id=session_id, mode=mode
         )
@@ -477,9 +503,9 @@ class SessionHost:
 
     def _end(self, cause: str, error: ErrorInfo | None = None) -> None:
         """会话在 server 没有要求的情况下结束：发 session.ended。"""
-        if self.phase in (Phase.CLOSING, Phase.ENDED):
+        if self.session.closing:
             return
-        self.phase = Phase.ENDED
+        self.session.phase = Phase.ENDED
         self.end_cause = cause
         self._outbox.put_notification(
             methods.SESSION_ENDED,

@@ -149,15 +149,15 @@
       "methods": [
         [
           "+",
-          "headers(secret, fmt) · url(base, fmt, op, model)"
+          "auth(fmt, secret) -> dict[str, str] · url(base, fmt, op, model)"
         ],
         [
           "+",
-          "adjust_request(fmt, body, plan) -> dict"
+          "spec"
         ],
         [
           "+",
-          "parse_usage(fmt, raw) -> Usage | None"
+          "usage(fmt, raw) -> Usage"
         ],
         [
           "+",
@@ -195,7 +195,7 @@
       "methods": [
         [
           "+",
-          "parse_usage · parse_balance"
+          "usage(fmt, raw) -> Usage · balance(account, client) -> Decimal | None"
         ]
       ]
     },
@@ -213,23 +213,6 @@
         [
           "+",
           "classify(status, headers, body)"
-        ]
-      ]
-    },
-    {
-      "id": "qwen",
-      "kind": "class",
-      "name": "QwenDialect",
-      "stereotype": "策略",
-      "at": [
-        3.35,
-        5.2
-      ],
-      "responsibility": "通义千问方言：将 ParamPlan 的思考开关改写为 DashScope 兼容接口要求的 enable_thinking 布尔字段。",
-      "methods": [
-        [
-          "+",
-          "adjust_request(fmt, body, plan)"
         ]
       ]
     },
@@ -300,11 +283,6 @@
     },
     {
       "from": "oai",
-      "to": "std",
-      "type": "extends"
-    },
-    {
-      "from": "qwen",
       "to": "std",
       "type": "extends"
     },

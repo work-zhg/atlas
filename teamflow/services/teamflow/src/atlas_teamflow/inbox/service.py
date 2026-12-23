@@ -12,13 +12,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
 from ..errors import Invalid
 from ..process.service import ProcessService
 from .models import CHANNELS, ChannelBinding, Notification, TeamChannel
+from .repository import InboxRepository
 
 __all__ = ["InboxService", "Todo"]
 
@@ -39,7 +38,7 @@ class Todo:
 
 class InboxService:
     def __init__(self, session: AsyncSession, process: ProcessService) -> None:
-        self.session = session
+        self.repo = InboxRepository(session)
         self.process = process
 
     async def todos(self, uid: UUID, *, project_uuid: UUID | None = None) -> list[Todo]:
@@ -65,38 +64,19 @@ class InboxService:
     async def notifications(
         self, uid: UUID, *, unread_only: bool = False, limit: int = 50
     ) -> list[Notification]:
-        stmt = select(Notification).where(Notification.uid == uid)
-        if unread_only:
-            stmt = stmt.where(Notification.read_at.is_(None))
-        return list(
-            await self.session.scalars(
-                stmt.order_by(Notification.updated_at.desc(), Notification.id.desc()).limit(limit)
-            )
-        )
+        return await self.repo.notifications(uid, unread_only=unread_only, limit=limit)
 
     async def unread(self, uid: UUID) -> int:
-        return int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(Notification)
-                .where(Notification.uid == uid, Notification.read_at.is_(None))
-            )
-            or 0
-        )
+        return await self.repo.unread(uid)
 
     async def mark_read(self, uid: UUID, ids: list[UUID] | None) -> None:
         """ids 为空 = 全部标已读。"""
-        stmt = update(Notification).where(Notification.uid == uid, Notification.read_at.is_(None))
-        if ids:
-            stmt = stmt.where(Notification.uuid.in_(ids))
-        await self.session.execute(stmt.values(read_at=utcnow()))
+        await self.repo.mark_read(uid, ids)
 
     # ───────────────────────────── 渠道
 
     async def team_channels(self, team_uuid: UUID) -> TeamChannel:
-        row = await self.session.scalar(
-            select(TeamChannel).where(TeamChannel.team_uuid == team_uuid)
-        )
+        row = (await self.repo.channels([team_uuid])).get(team_uuid)
         return row or TeamChannel(
             team_uuid=team_uuid, wecom=False, dingtalk=False, email_digest=True
         )
@@ -104,20 +84,16 @@ class InboxService:
     async def set_team_channels(
         self, team_uuid: UUID, *, wecom: bool, dingtalk: bool, email_digest: bool
     ) -> TeamChannel:
-        row = await self.session.scalar(
-            select(TeamChannel).where(TeamChannel.team_uuid == team_uuid)
-        )
+        row = (await self.repo.channels([team_uuid])).get(team_uuid)
         if row is None:
             row = TeamChannel(team_uuid=team_uuid)
-            self.session.add(row)
+            self.repo.add(row)
         row.wecom, row.dingtalk, row.email_digest = wecom, dingtalk, email_digest
-        await self.session.flush()
+        await self.repo.flush()
         return row
 
     async def bindings(self, uid: UUID) -> list[ChannelBinding]:
-        return list(
-            await self.session.scalars(select(ChannelBinding).where(ChannelBinding.uid == uid))
-        )
+        return await self.repo.bindings([uid])
 
     async def bind(self, uid: UUID, channel: str, account: str) -> ChannelBinding:
         if channel not in CHANNELS:
@@ -125,24 +101,15 @@ class InboxService:
         account = (account or "").strip()
         if not account or len(account) > 128:
             raise Invalid("VALIDATION_FAILED", "账号必填，最多 128 个字符")
-        row = await self.session.scalar(
-            select(ChannelBinding).where(
-                ChannelBinding.uid == uid, ChannelBinding.channel == channel
-            )
-        )
+        row = next(iter(await self.repo.bindings([uid], [channel])), None)
         if row is None:
             row = ChannelBinding(uid=uid, channel=channel, account=account)
-            self.session.add(row)
+            self.repo.add(row)
         row.account = account
-        await self.session.flush()
+        await self.repo.flush()
         return row
 
     async def unbind(self, uid: UUID, channel: str) -> None:
-        row = await self.session.scalar(
-            select(ChannelBinding).where(
-                ChannelBinding.uid == uid, ChannelBinding.channel == channel
-            )
-        )
+        row = next(iter(await self.repo.bindings([uid], [channel])), None)
         if row is not None:
-            await self.session.delete(row)
-            await self.session.flush()
+            await self.repo.remove(row)

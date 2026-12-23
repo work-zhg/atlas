@@ -44,7 +44,7 @@
         1.55,
         0.3
       ],
-      "source": "ScopeService；MemoryStore.scope / find_instance / lock_instance / list_instances，register 的最后两行，purge_instance 的最后一步",
+      "source": "instance/registry.py",
       "responsibility": "作用域和实例的全部入口。作用域接口、运维命令行来配作用域；访问控制来定位、锁住、列出实例和标记已登记；修订历史彻底删除实例时来删实例行。读不加锁；写操作先 lock，锁随请求的事务提交释放。",
       "methods": [
         [
@@ -73,10 +73,6 @@
         ],
         [
           "+",
-          "mark_registered(instance, owner_uid)"
-        ],
-        [
-          "+",
           "remove(instance)"
         ]
       ]
@@ -90,7 +86,7 @@
         0.35,
         1.75
       ],
-      "source": "ScopeService.list / find / create 里的查询",
+      "source": "instance/repository.py",
       "responsibility": "读写 mem_scope。",
       "methods": [
         [
@@ -116,7 +112,7 @@
         2.75,
         1.75
       ],
-      "source": "MemoryStore.find_instance / lock_instance / list_instances，purge_instance 的最后一步",
+      "source": "instance/repository.py",
       "responsibility": "读写 mem_instance。lock 在 create 时先 INSERT … ON CONFLICT DO NOTHING，再 SELECT … FOR UPDATE，并以加锁后读到的行为准（populate_existing）；list 按部分关联主键做 JSONB 包含查询，only（可访问的实例 uuid）也放进查询条件。",
       "methods": [
         [
@@ -146,7 +142,7 @@
         0.35,
         3.05
       ],
-      "source": "db.models.Scope；scopes._data_code、keys.validate_fields",
+      "source": "db/models.py",
       "responsibility": "管理员配的一种作用域：编码、关联主键的字段、是否按用户中心的数据权限校验。字段建好后不能改（已有实例的规范关联主键按它拼）；打开开关时必须有数据编码，没给就按编码推出（user_project → MemoryUserProject）。作用域之间没有引用关系：要「人 × 项目」就单独配一个 uid + project 的作用域。",
       "attributes": [
         [
@@ -170,16 +166,7 @@
           "data_code: str | None"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "key(raw) -> ScopeKey"
-        ],
-        [
-          "+",
-          "revise(description, check_permission, data_code)"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "inst",
@@ -190,7 +177,7 @@
         2.75,
         3.05
       ],
-      "source": "db.models.Instance；MemoryStore._next_version，write 里的 entry_seq += 1",
+      "source": "db/models.py",
       "responsibility": "一个作用域实例 = 作用域 + 关联主键，不单独创建：第一次写入或登记时建行；实例之间数据完全隔离。实例行也是并发的锚点：写操作先锁它，版本号、条目编号两个计数器都在它上面，只在锁内递增。registered 只对打开数据权限的作用域有意义；owner_uid 只做追溯，权限以用户中心为准。",
       "attributes": [
         [
@@ -234,7 +221,7 @@
         1.55,
         4.25
       ],
-      "source": "keys.py（validate_key、parse_key、canonical）",
+      "source": "instance/key.py",
       "responsibility": "关联主键：字段名由作用域定，值由调用方给，服务端不解释值是什么（uid、项目编码还是别的）。核对字段和作用域一致、值 1–128 个字符且不含 , = / 和空白（路径写法的分隔符）；规范形式按作用域的字段顺序拼，调用方写字段的先后不影响定位。",
       "attributes": [
         [

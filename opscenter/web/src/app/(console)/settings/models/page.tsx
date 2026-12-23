@@ -140,7 +140,7 @@ function Market({ code }: { code: string }) {
     }
   }
 
-  const save = (m: OpsMarketModel, patch: Partial<MarketBody>, ok: string) => act(() => ops.put(`/market/models/${m.id}`, { ...bodyOf(m), ...patch }), ok);
+  const save = (m: OpsMarketModel, patch: Partial<MarketBody>, ok: string) => act(() => ops.patch(`/market/models/${m.id}`, patch), ok);
 
   async function runProbe(m: OpsMarketModel) {
     setProbe({ id: m.id, busy: true });
@@ -627,7 +627,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
     setBusy(true);
     setError(null);
     try {
-      if (m) await ops.put(`/market/models/${m.id}`, body(v));
+      if (m) await ops.patch(`/market/models/${m.id}`, body(v));
       else await ops.post("/market/models", body(v));
       await onSaved();
       onClose();

@@ -82,7 +82,7 @@
       "methods": [
         [
           "+",
-          "on_session(channel, open: SessionOpen)"
+          "on_session(channel)"
         ],
         [
           "+",
@@ -129,7 +129,7 @@
       "methods": [
         [
           "+",
-          "check(open, running) -> Rejection | None"
+          "check_open(open, running) -> Rejection | None"
         ]
       ]
     },
@@ -146,11 +146,25 @@
       "attributes": [
         [
           "+",
-          "thread · cli_type · project_dir · mode"
+          "thread · cli_type"
+        ],
+        [
+          "+",
+          "project_dir · create_dir · mode"
         ],
         [
           "+",
           "model_env: base_url · token · model | 本机登录"
+        ],
+        [
+          "+",
+          "browser（窗口归哪个会话、画面在哪一块）"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "of(head) -> SessionOpen"
         ]
       ]
     },
@@ -267,7 +281,7 @@
         2.75
       ],
       "stereotype": "领域服务",
-      "responsibility": "把会话流接到 bridge：按 bridge 的规矩握手（令牌、会话头、子协议），之后两边原样对转，不解析内容；任何一端关了，关闭原因原样传给另一端。",
+      "responsibility": "把会话流接到 bridge：按 bridge 的规矩握手（令牌、会话头、子协议），之后两边原样对转，不解析内容；任何一端关了，关闭原因原样传给另一端。平台发来 turn.start 时只看一眼权限模式，超过本机上限就拒绝。",
       "methods": [
         [
           "+",

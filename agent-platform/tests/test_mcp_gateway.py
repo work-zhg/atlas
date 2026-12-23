@@ -242,12 +242,12 @@ async def test_acp_gets_gateway_address_and_agent_key(env: Any) -> None:
 
 async def test_editor_lists_only_tools_the_agent_key_can_use(env: Any) -> None:
     from atlas_agent.config import get_settings
-    from atlas_agent.services.meta import McpAgent, MetaService
+    from atlas_agent.services.meta import EditorOptions, McpAgent
 
     _app, _perms, c, key = env
     await grant(c, "ticket", key, "tools", ["create_ticket"])
     settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
-    service = MetaService(None, None, settings)  # type: ignore[arg-type]
+    service = EditorOptions(None, None, settings)  # type: ignore[arg-type]
     listed = await service.list_tools(mcp_agent=McpAgent(AGENT, "测试智能体", ALICE))
     mcp = {t.name: t.available for t in listed.data if t.kind == "mcp"}
     assert mcp == {"mcp:weather:get_weather": True, "mcp:ticket:create_ticket": True}
@@ -266,11 +266,11 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     from atlas_agent.db.models import Agent
     from atlas_agent.errors import InvalidReference
     from atlas_agent.schemas.agent import AgentSpecIn
-    from atlas_agent.services.agent import AgentService
+    from atlas_agent.services.spec_refs import McpToolScope, ReferenceTarget
 
     _app, _perms, c, key = env
     settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
-    service = AgentService(None, settings)  # type: ignore[arg-type]
+    scope = McpToolScope(settings, None)
     base = {"model": {"model": "claude-sonnet-5"}, "system_prompt": "x"}
     previous = AgentSpecIn.model_validate({**base, "tool_names": ["mcp:weather:get_weather"]})
     spec = AgentSpecIn.model_validate(
@@ -278,13 +278,13 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     )
     agent = Agent(agent_uuid=AGENT, name="测试智能体", created_by_uuid=ALICE)
     with pytest.raises(InvalidReference, match="ticket__create_ticket"):
-        await service._check_mcp(spec, previous=previous, agent=agent)
+        await scope.admit(spec, previous, ReferenceTarget(agent))
     await grant(c, "ticket", key, "all")
-    await service._check_mcp(spec, previous=previous, agent=agent)
+    await scope.admit(spec, previous, ReferenceTarget(agent))
     # 新建的智能体（还没有 Key）：只能选公开服务
-    await service._check_mcp(previous, previous=None, agent=None)
+    await scope.admit(previous, None, ReferenceTarget(None))
     with pytest.raises(InvalidReference, match="只能选公开的 MCP 服务"):
-        await service._check_mcp(spec, previous=None, agent=None)
+        await scope.admit(spec, None, ReferenceTarget(None))
 
 
 async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,7 +293,7 @@ async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) ->
     from uuid import uuid4
 
     import httpx
-    from atlas_agent.providers.mcp.gateway import GatewayClient
+    from atlas_agent.providers.mcp.gateway import McpGatewayClient
     from atlas_tenancy import TenantScope
 
     asked: list[str] = []
@@ -303,7 +303,7 @@ async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) ->
         asked.append(tenant)
         return httpx.Response(200, json={"services": [{"name": f"svc-{tenant[:8]}"}]})
 
-    monkeypatch.setattr(GatewayClient, "transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(McpGatewayClient, "transport", httpx.MockTransport(handler))
     reset_gateway_cache()
     ta, tb = uuid4(), uuid4()
     a, b = str(ta), str(tb)

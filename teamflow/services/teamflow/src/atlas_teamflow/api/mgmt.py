@@ -11,9 +11,9 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .. import structure
 from ..access import Action, MarketLevel
 from ..errors import Conflict
+from ..structure import FlowStructure
 from .deps import AccessDep, Limit, Offset, PrincipalDep, ServicesDep
 from .views import (
     agent_out,
@@ -300,7 +300,7 @@ async def list_templates(
             {
                 **template_out(t),
                 "summary": {
-                    "steps": [nodes[n]["name"] for n in structure.node_ids(s) if n in nodes],
+                    "steps": [nodes[n]["name"] for n in FlowStructure(s).node_ids() if n in nodes],
                     "has_form": bool((s.get("form") or {}).get("fields")),
                     "projects": used.get(t.uuid, []),
                 },
@@ -453,7 +453,7 @@ async def market_save(
     access.require_market(p)
     meta = body.model_dump(exclude_none=True, exclude={"structure"})
     t = await svc.market.save_draft(template_id, body.structure, meta, actor=p.uid)
-    errors, warnings = structure.validate(t.draft)
+    errors, warnings = FlowStructure(t.draft).validate()
     return {**market_out(t, maintainer=True), "errors": errors, "warnings": warnings}
 
 
@@ -536,13 +536,13 @@ async def get_project(
     bindings = []
     for b in await svc.projects.bound(pr.uuid):
         v = b.version
-        roles: dict[str, Any] = {}
-        for a in b.assignments:
-            slot = roles.setdefault(a.role_key, {"members": [], "agent": None})
-            if a.assignee_type == "user":
-                slot["members"].append(str(a.assignee_uuid))
-            else:
-                slot["agent"] = str(a.assignee_uuid)
+        roles = {
+            key: {
+                "members": [str(u) for u in a.members],
+                "agent": str(a.agent) if a.agent else None,
+            }
+            for key, a in b.roles.items()
+        }
         bindings.append(
             {
                 "template": template_out(b.template),
@@ -550,7 +550,7 @@ async def get_project(
                 #: 最新发布版的结构：步骤概要、发起表单都从它来，页面不用再逐个模板去取版本
                 "structure": v.structure if v else None,
                 "roles_of_template": (v.structure.get("roles") if v else {}) or {},
-                "exec_roles": structure.exec_roles(v.structure) if v else [],
+                "exec_roles": FlowStructure(v.structure).exec_roles() if v else [],
                 "assignments": roles,
                 "ready": b.readiness.ok,
                 "missing": [{"role": k, "what": w} for k, w in b.readiness.missing],

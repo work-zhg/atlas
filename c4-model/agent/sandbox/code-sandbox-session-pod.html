@@ -73,10 +73,6 @@
         ],
         [
           "+",
-          "reap_idle()"
-        ],
-        [
-          "+",
           "reap_orphans(live_threads)"
         ]
       ],
@@ -301,14 +297,14 @@
       "responsibility": "闲置回收：向通用供给列出 CLI_AGENT 业务正在用的 Pod，逐个问会话还有没有没结束的 run（挂起、等审批都算没结束）；都结束了、且最近一次结束超过时限，就经通用供给释放这个会话（reason=idle）。Pod 重建代价低：HOME 持久化、工作区在对象存储，下一轮 CLI 从 HOME 接着跑。",
       "attributes": [
         [
-          "-",
-          "_idle_ttl_s: float"
+          "+",
+          "settings.cli_pod_idle_ttl_s"
         ]
       ],
       "methods": [
         [
           "+",
-          "reap()"
+          "reap() -> int"
         ]
       ],
       "at": [

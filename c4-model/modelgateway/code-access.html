@@ -74,7 +74,7 @@
       "kind": "class",
       "name": "PrincipalGuard",
       "stereotype": "入口守卫",
-      "source": "IdentityHeadersMiddleware（auth.py）+ _require_app（api/internal.py）",
+      "source": "auth.py",
       "at": [
         -0.65,
         0.35
@@ -83,14 +83,26 @@
       "methods": [
         [
           "+",
-          "require_user · require_manager · require_caller_app(client_type)"
+          "require_user(request) -> Operator"
+        ],
+        [
+          "+",
+          "require_manager(operator) -> Operator"
+        ],
+        [
+          "+",
+          "require_caller_app(settings, client_type, caller) -> CallerApp"
+        ],
+        [
+          "+",
+          "principal(request) -> Operator | CallerApp"
         ]
       ]
     },
     {
       "id": "op",
       "kind": "class",
-      "name": "Principal",
+      "name": "Operator · CallerApp",
       "stereotype": "值对象",
       "source": "Operator（auth.py）+ CallerApp",
       "at": [
@@ -101,7 +113,11 @@
       "attributes": [
         [
           "+",
-          "kind: user | app · uid_or_app · can_manage: bool"
+          "Operator：uid · auth_uid · tenant · operations"
+        ],
+        [
+          "+",
+          "CallerApp：code（X-Caller-App，如 atlas）"
         ]
       ]
     },
@@ -122,7 +138,7 @@
         ],
         [
           "+",
-          "subject(uid, *, fresh=False) -> SubjectInfo | None"
+          "info(subject, *, fresh) -> SubjectInfo | None"
         ],
         [
           "+",
@@ -143,11 +159,11 @@
       "methods": [
         [
           "+",
-          "accessible(uid) · user_info(uid) · holders(model)"
+          "usable(subjects) -> dict[str, SubjectModels] · users(user_ids) -> dict[str, dict[str, Any]] · holders(model)"
         ],
         [
           "+",
-          "register · grant · revoke · list_acl · drop"
+          "register · grant · revoke · acl(models) -> dict[str, list[dict[str, Any]]] · remove(model)"
         ]
       ]
     },
@@ -164,7 +180,7 @@
       "methods": [
         [
           "+",
-          "accessible · user_info · register · grant · revoke · drop"
+          "usable(subjects) -> dict[str, SubjectModels] · users(user_ids) -> dict[str, dict[str, Any]] · register · grant · revoke · remove(model)"
         ]
       ]
     },
@@ -258,7 +274,7 @@
       "from": "mw",
       "to": "op",
       "type": "uses",
-      "description": "解析出 Principal"
+      "description": "解析出主体"
     },
     {
       "from": "cache",

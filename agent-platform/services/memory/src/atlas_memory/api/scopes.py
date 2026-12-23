@@ -17,8 +17,8 @@ from typing import Annotated, Any
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Request
 
-from ..scopes import ScopeService, scope_view
-from .deps import SessionDep
+from ..instance.registry import scope_view
+from .deps import RegistryDep
 from .schemas import ScopeCreate, ScopePatch
 
 router = APIRouter(tags=["scopes"])
@@ -32,23 +32,23 @@ OperatorDep = Annotated[OperatorStamp, Depends(_operator)]
 
 
 @router.get("/v1/scopes")
-async def list_scopes(session: SessionDep) -> dict[str, Any]:
-    return {"data": [scope_view(s) for s in await ScopeService(session).list()]}
+async def list_scopes(registry: RegistryDep) -> dict[str, Any]:
+    return {"data": [scope_view(s) for s in await registry.scopes()]}
 
 
 @router.get("/v1/scopes/{scope}")
-async def get_scope(scope: str, session: SessionDep) -> dict[str, Any]:
-    return scope_view(await ScopeService(session).get(scope))
+async def get_scope(scope: str, registry: RegistryDep) -> dict[str, Any]:
+    return scope_view(await registry.scope(scope))
 
 
 @router.get("/ops/v1/scopes")
-async def ops_list_scopes(session: SessionDep, _: OperatorDep) -> dict[str, Any]:
-    return {"data": [scope_view(s) for s in await ScopeService(session).list()]}
+async def ops_list_scopes(registry: RegistryDep, _: OperatorDep) -> dict[str, Any]:
+    return {"data": [scope_view(s) for s in await registry.scopes()]}
 
 
 @router.post("/ops/v1/scopes", status_code=201)
-async def create_scope(body: ScopeCreate, session: SessionDep, op: OperatorDep) -> dict[str, Any]:
-    row = await ScopeService(session).create(
+async def create_scope(body: ScopeCreate, registry: RegistryDep, op: OperatorDep) -> dict[str, Any]:
+    row = await registry.define_scope(
         code=body.code,
         description=body.description,
         key_fields=body.key_fields,
@@ -61,9 +61,9 @@ async def create_scope(body: ScopeCreate, session: SessionDep, op: OperatorDep) 
 
 @router.patch("/ops/v1/scopes/{scope}")
 async def update_scope(
-    scope: str, body: ScopePatch, session: SessionDep, _: OperatorDep
+    scope: str, body: ScopePatch, registry: RegistryDep, _: OperatorDep
 ) -> dict[str, Any]:
-    row = await ScopeService(session).update(
+    row = await registry.update_scope(
         scope,
         description=body.description,
         check_permission=body.check_permission,

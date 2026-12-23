@@ -55,7 +55,7 @@
     {
       "id": "timeline",
       "kind": "class",
-      "name": "ChartTimeline",
+      "name": "chartOf",
       "stereotype": "策略",
       "responsibility": "时间线编排（buildEntries）的一条规则：ToolCall 带 artifact.chart 就单独成一项（kind = chart），前后的步骤照常分组；子智能体卡片里的步骤用同一条规则。",
       "at": [
@@ -67,7 +67,8 @@
           "+",
           "chartOf(call) -> ChartSnapshot | null"
         ]
-      ]
+      ],
+      "source": "packages/chat-ui/src/lib/chart.ts；用在 lib/conversation.ts"
     },
     {
       "id": "card",
@@ -95,18 +96,25 @@
     {
       "id": "guard",
       "kind": "class",
-      "name": "RenderGuard",
+      "name": "cannotDraw",
       "stereotype": "策略",
       "responsibility": "前端再挡一层：组件名在 10 种里、目录版本认识，才交给图表库；否则直接切数据表。后端已经检查过，这里防的是老会话里的旧版本和被篡改的事件。",
       "at": [
         -1.2,
         2.0
+      ],
+      "source": "packages/chat-ui/src/lib/chart.ts",
+      "methods": [
+        [
+          "+",
+          "cannotDraw(chart) -> 不能画的原因 | null"
+        ]
       ]
     },
     {
       "id": "lib",
       "kind": "class",
-      "name": "ChartLibrary",
+      "name": "loadCharts",
       "stereotype": "工厂",
       "responsibility": "按需加载：第一次需要时 import('@ant-design/charts')，之后复用同一个 Promise；失败了允许点「重试」再加载一次。图表库因此单独打包，对话页首屏不带它。",
       "at": [
@@ -116,9 +124,10 @@
       "methods": [
         [
           "+",
-          "load() -> Promise<Charts>"
+          "loadCharts() -> Promise<组件名 → 组件>"
         ]
-      ]
+      ],
+      "source": "packages/chat-ui/src/chat/chart/library.ts"
     },
     {
       "id": "view",
@@ -134,12 +143,19 @@
     {
       "id": "theme",
       "kind": "class",
-      "name": "ChartTheme",
+      "name": "CHART_THEME",
       "stereotype": "配置",
       "responsibility": "Atlas 浅色主题的配色和字体（ConfigProvider 的公共配置）；高度：默认 320 px，饼图、雷达图 280 px；数据多时的缩略轴样式。改这一处所有图一起变。",
       "at": [
         1.6,
         5.6
+      ],
+      "source": "packages/chat-ui/src/chat/chart/theme.ts",
+      "methods": [
+        [
+          "+",
+          "CHART_THEME · chartHeight(kind, enlarged)"
+        ]
       ]
     },
     {
@@ -162,7 +178,8 @@
       "at": [
         4.4,
         2.0
-      ]
+      ],
+      "source": "packages/chat-ui/src/chat/chart/ChartCard.tsx"
     },
     {
       "id": "snap",

@@ -9,7 +9,7 @@
 #   kms-keys.json 建好，调用方 mcp-gateway；旧列由 apply.sh 最后跑的 kms-migrate 搬到 KMS。
 # ★ 管理端接口经 API 网关（/mcp/…，验 JWT）访问；/mcp 数据面对外（外部客户端带用户 Key），/internal 只在集群内。
 #   多副本、无状态：/readyz 就绪即可接流量。
-# ★ 环境变量只放运维管的、和安全有关的（连库、密钥）。用户中心、KMS 的地址、对外地址这些是系统参数：初始值在
+# ★ 部署配置（连库）在 deploy/local/config/mcpgateway.yaml，密钥由 Secret 挂成文件。用户中心、KMS 的地址、对外地址这些是系统参数：初始值在
 #   deploy/local/params/mcpgateway.json（apply.sh 建 ConfigMap atlas-params-mcpgateway，initContainer params
 #   只写库里还没设过的），以后在运营中心「系统参数」改。
 # ★ Trace：OTLP/HTTP 发给 otel-collector（服务名 atlas-mcpgateway）；调用方带来的 traceparent 会接上。
@@ -25,6 +25,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-mcpgateway}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # ★ MCP 网关不碰 K8s：默认 SA，没有任何权限
       # 停机时等手上的工具调用结束，最多 120 秒（__main__.py 的 CALL_GRACE_S），宽限期要比它长
@@ -35,26 +37,34 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_mcpgateway", "migrate"]
-          env: &mcpgw-env
-            - {name: ATLAS_MCPGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_mcpgateway"}
-            # 运营接口（/ops/v1）的签名密钥：运营中心（48-opscenter.yaml）调用时核对（apply.sh 建 atlas-ops-keys）
-            - name: ATLAS_MCPGW_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: mcpgateway}}
-            # 验 Atlas 签发的身份凭据（X-Identity-Grant）：和 Atlas 的 MCP_IDENTITY_GRANT_SECRET 同一个
-            - name: ATLAS_MCPGW_IDENTITY_GRANT_SECRET
-              valueFrom: {secretKeyRef: {name: atlas-mcp-identity-grant, key: secret}}
+          env:
             # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
             - name: TENANT_BACKFILL_UUID
               valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
-            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            - {name: OTEL_SERVICE_NAME, value: atlas-mcpgateway}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_mcpgateway", "params", "seed", "/etc/atlas/params.json"]
-          env: *mcpgw-env
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          env:
+            # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
+            - name: TENANT_BACKFILL_UUID
+              valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/mcpgateway.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-mcpgateway, items: [{key: mcpgateway.yaml, path: mcpgateway.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: mcpgateway, path: mcpgateway.secrets/ops_api_key}
+              - secret:
+                  name: atlas-mcp-identity-grant
+                  items:
+                    - {key: secret, path: mcpgateway.secrets/identity_grant_secret}
         - name: params
           configMap: {name: atlas-params-mcpgateway}
       containers:
@@ -63,7 +73,11 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_mcpgateway", "serve"]
           ports: [{containerPort: 8070, name: http}]
-          env: *mcpgw-env
+          env:
+            # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
+            - name: TENANT_BACKFILL_UUID
+              valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8070}
             periodSeconds: 3

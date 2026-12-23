@@ -8,11 +8,11 @@ from uuid import UUID
 
 from ..collab.models import Instruction, NodeSession
 from ..inbox.models import Notification
-from ..market.models import CATEGORIES, MarketTemplate, MarketVersion
+from ..market.models import Category, MarketTemplate, MarketVersion
 from ..process.models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from ..projects.models import Project
 from ..teams.agents import AgentCard
-from ..teams.models import Team, TeamAgent
+from ..teams.models import DigitalEmployee, Team
 from ..templates.models import FlowTemplate, TemplateDraft, TemplateVersion
 
 __all__ = [
@@ -53,7 +53,7 @@ def team_out(t: Team, level: str | None = None) -> dict[str, Any]:
     }
 
 
-def agent_out(a: TeamAgent, stats: dict[str, Any] | None = None) -> dict[str, Any]:
+def agent_out(a: DigitalEmployee, stats: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": str(a.uuid),
         "atlas_agent_id": a.atlas_agent_id,
@@ -99,8 +99,11 @@ def template_out(
         "status": t.status,
         "latest_version_no": t.latest_version_no,
         "origin": (
-            {"market_template_id": str(t.origin_market_uuid), "version": t.origin_market_version}
-            if t.origin_market_uuid
+            {
+                "market_template_id": str(t.origin.market_template_uuid),
+                "version": t.origin.market_version,
+            }
+            if t.origin
             else None
         ),
         "updated_at": _t(t.updated_at),
@@ -140,7 +143,7 @@ def market_out(
         "id": str(t.uuid),
         "name": t.name,
         "category": t.category,
-        "category_name": CATEGORIES.get(t.category, t.category),
+        "category_name": Category.parse(t.category).label,
         "description": t.description,
         "who": t.who,
         "icon": t.icon,

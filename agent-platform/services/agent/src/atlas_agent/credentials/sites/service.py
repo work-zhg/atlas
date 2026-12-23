@@ -30,9 +30,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ...db.models import CredentialHostTrust
+from ...db.models import HostTrust
 from ...errors import AppError, Conflict
-from .builtin import BUILTIN_SITES, builtin_host_keys
+from .builtin import BuiltinSites
 from .scanner import HostKeyScanner
 from .values import (
     HostKeys,
@@ -81,30 +81,28 @@ class HostTrustRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def get(self, endpoint: SshEndpoint, *, lock: bool = False) -> CredentialHostTrust | None:
-        stmt = select(CredentialHostTrust).where(
-            CredentialHostTrust.host == endpoint.host, CredentialHostTrust.port == endpoint.port
+    async def get(self, endpoint: SshEndpoint, *, lock: bool = False) -> HostTrust | None:
+        stmt = select(HostTrust).where(
+            HostTrust.host == endpoint.host, HostTrust.port == endpoint.port
         )
         if lock:
             stmt = stmt.with_for_update()
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def of(self, endpoints: Iterable[SshEndpoint]) -> dict[SshEndpoint, CredentialHostTrust]:
+    async def of(self, endpoints: Iterable[SshEndpoint]) -> dict[SshEndpoint, HostTrust]:
         wanted = set(endpoints)
         if not wanted:
             return {}
         hosts = {e.host for e in wanted}
-        rows = await self._session.scalars(
-            select(CredentialHostTrust).where(CredentialHostTrust.host.in_(hosts))
-        )
+        rows = await self._session.scalars(select(HostTrust).where(HostTrust.host.in_(hosts)))
         out = {SshEndpoint(r.host, r.port): r for r in rows}
         return {e: r for e, r in out.items() if e in wanted}
 
-    async def all(self) -> list[CredentialHostTrust]:
-        stmt = select(CredentialHostTrust).order_by(CredentialHostTrust.host)
+    async def all(self) -> list[HostTrust]:
+        stmt = select(HostTrust).order_by(HostTrust.host)
         return list((await self._session.scalars(stmt)).all())
 
-    async def add_absent(self, rows: Sequence[CredentialHostTrust]) -> None:
+    async def add_absent(self, rows: Sequence[HostTrust]) -> None:
         """一条语句记下；同一租户另一个人刚记了同一台主机（撞唯一约束）就用他记的。"""
         if not rows:
             return
@@ -122,7 +120,7 @@ class HostTrustRepository:
             for r in rows
         ]
         await self._session.execute(
-            insert(CredentialHostTrust)
+            insert(HostTrust)
             .values(values)
             .on_conflict_do_nothing(constraint="uk_credential_host_trust")
         )
@@ -166,7 +164,7 @@ class SiteCatalog:
 
     async def pickable(self) -> tuple[list[Site], str | None]:
         """→ (可选网站, 问 coderepo 时出的问题)。coderepo 连不上不报错：只少了它的实例。"""
-        sites = list(BUILTIN_SITES.values())
+        sites = list(BuiltinSites.all())
         error = None
         try:
             sites += [Site.of_instance(i) for i in await self.instances()]
@@ -212,7 +210,7 @@ class SiteCatalog:
         """每种来源一个分支，只在内存里查；加一种来源 = SiteSource 加一个值 + 这里加一个分支。"""
         match ref.source:
             case SiteSource.BUILTIN:
-                if (site := BUILTIN_SITES.get(ref.ref)) is None:
+                if (site := BuiltinSites.get(ref.ref)) is None:
                     raise SiteNotFound("没有这个常见站点", site=ref.ref)
                 return site
             case SiteSource.CODEREPO:
@@ -232,18 +230,18 @@ class SiteCatalog:
         # 同一台主机既是自定义网站又是 coderepo 实例时按实例算（可以在内网）
         hosts: dict[SshEndpoint, bool] = {}
         for site in sites:
-            if site.ssh is not None and builtin_host_keys(site.ssh) is None:
+            if site.ssh is not None and BuiltinSites.host_keys(site.ssh) is None:
                 internal = site.source is SiteSource.CODEREPO
                 hosts[site.ssh] = hosts.get(site.ssh, False) or internal
         known = await self._repo.of(hosts)
-        found: list[CredentialHostTrust] = []
+        found: list[HostTrust] = []
         # 逐个：每台都是另一台主机，只能逐台连；一条凭据的网站数有上限（schemas/credential.py）
         for endpoint, allow_private in hosts.items():
             if endpoint in known:
                 continue
             keys = await self._scanner.scan(endpoint, allow_private=allow_private)
             found.append(
-                CredentialHostTrust(
+                HostTrust(
                     host=endpoint.host,
                     port=endpoint.port,
                     keys=keys.text(),
@@ -259,10 +257,10 @@ class SiteCatalog:
         wanted = set(endpoints)
         out: dict[SshEndpoint, HostKeys] = {}
         for endpoint in wanted:
-            if (keys := builtin_host_keys(endpoint)) is not None:
+            if (keys := BuiltinSites.host_keys(endpoint)) is not None:
                 out[endpoint] = keys
         for endpoint, row in (await self._repo.of(wanted - set(out))).items():
-            if row.state == TRUSTED:
+            if row.trusted:
                 out[endpoint] = HostKeys.from_text(row.keys)
         return out
 
@@ -284,9 +282,7 @@ class SiteCatalog:
         if row is None or row.state != CHANGED or not row.pending_keys:
             raise Conflict(f"{endpoint} 的身份没有变，不用确认")
         keys = HostKeys.from_text(row.pending_keys)
-        row.keys, row.fingerprints = keys.text(), list(keys.fingerprints)
-        row.state, row.pending_keys, row.accepted_by_uuid = TRUSTED, None, actor
-        row.checked_at = datetime.now(UTC)
+        row.accept(keys.text(), list(keys.fingerprints), actor, datetime.now(UTC))
         await self._repo.flush()
         return HostTrustState(endpoint, changed=False, fingerprints=keys.fingerprints)
 
@@ -301,15 +297,14 @@ class SiteCatalog:
         except HostUnreachable as exc:
             logger.info("复查 %s 取不到主机公钥：%s", endpoint, exc.message)
             return None
-        row.checked_at = datetime.now(UTC)
+        now = datetime.now(UTC)
         if scanned.same_as(HostKeys.from_text(row.keys)):
-            if row.state == CHANGED:  # 又变回来了（比如换回了原来的机器）
-                row.state, row.pending_keys = TRUSTED, None
+            row.unchanged(now)
             await self._repo.flush()
             return False
         if row.state != CHANGED or row.pending_keys != scanned.text():
             logger.warning("%s 的主机公钥变了：暂停它的 SSH，等用户确认", endpoint)
-        row.state, row.pending_keys = CHANGED, scanned.text()
+        row.changed(scanned.text(), now)
         await self._repo.flush()
         return True
 
@@ -329,9 +324,9 @@ async def recheck_hosts(
         async with sessionmaker() as s:
             rows = await s.execute(
                 select(
-                    CredentialHostTrust.host,
-                    CredentialHostTrust.port,
-                    CredentialHostTrust.tenant_uuid,
+                    HostTrust.host,
+                    HostTrust.port,
+                    HostTrust.tenant_uuid,
                 )
             )
             return [((h, p), t) for h, p, t in rows]

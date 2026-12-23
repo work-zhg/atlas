@@ -78,11 +78,11 @@ class PipelineRoutes:
         due = dp.calendar.due(now)
         tables = await dp.schedule.topic_tables()
         batches, _ = await dp.schedule.batches(kind=BatchKind.DAILY, offset=0, limit=1)
-        deadlines = await dp.schedule.deadlines(due)
+        deadlines = await dp.deadlines.of(due)
         topics = []
         # 逐个：主题只有几个
         for topic in await dp.catalog.topic_rows():
-            released = await dp.releases.freshness(tables.get(topic.code, []))
+            released = await dp.freshness.latest(tables.get(topic.code, []))
             behind = released.biz_date is None or released.biz_date < due
             deadline = deadlines.get(topic.code)
             topics.append(

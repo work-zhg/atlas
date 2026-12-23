@@ -130,7 +130,7 @@
       "kind": "component",
       "technology": "gateway/admission.py",
       "name": "准入",
-      "description": "两阶段准入：先从配置快照认 Key 与模型可用性，通过本地校验后再查月预算、5h/24h 滑动窗口费用（5 分钟分桶）并原子扣减 RPM；Redis 丢失时从平台库单飞懒回填。",
+      "description": "两阶段准入：先从配置快照认 Key 与模型可用性，通过本地校验后再查月预算并原子扣减 RPM；Redis 丢失时从平台库单飞懒回填。",
       "at": [
         1.85,
         3.75
@@ -201,7 +201,7 @@
       "shape": "database",
       "technology": "PostgreSQL 16",
       "name": "平台库",
-      "description": "只读账号、模型、线路与 Key 表；单飞懒回填当月花费与近 24h 窗口分桶；批量追加按月分区的调用记录 gw_model_call。",
+      "description": "只读账号、模型、线路与 Key 表；单飞懒回填当月花费；批量追加按月分区的调用记录 gw_model_call。",
       "at": [
         0.55,
         6.45
@@ -213,7 +213,7 @@
       "shape": "database",
       "technology": "Redis 7（键值 + Pub/Sub）",
       "name": "网关状态",
-      "description": "多副本共用：线路冷却与半开探测锁、账号异常、RPM 计数、月花费与 5h/24h 滑动窗口费用桶、租户配置版本与即时失效通道。",
+      "description": "多副本共用：线路冷却与半开探测锁、账号异常、RPM 计数、月花费、租户配置版本与即时失效通道。",
       "at": [
         2.45,
         6.45
@@ -367,14 +367,14 @@
     {
       "from": "admission",
       "to": "db",
-      "description": "Redis 丢失后单飞回填月/24h 窗口花费",
+      "description": "Redis 丢失后单飞回填月花费",
       "technology": "SQL/TCP",
       "labelAt": 0.65
     },
     {
       "from": "admission",
       "to": "redis",
-      "description": "Lua 原子扣 RPM、读写月与 5h/24h 滑窗桶",
+      "description": "Lua 原子扣 RPM、读写月花费",
       "technology": "Redis 协议 + Lua",
       "labelAt": 0.65
     },

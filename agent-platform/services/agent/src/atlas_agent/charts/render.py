@@ -127,41 +127,15 @@ class _Stop(Exception):
         self.issues = issues
 
 
-def _first_category(issues: list[ChartIssue]) -> list[ChartIssue]:
-    """只留最靠前的那一类（这一类全部列出）。"""
-    for category in _ORDER:
-        hit = [i for i in issues if i.category is category]
-        if hit:
-            return hit
-    return issues
+class ChartChecks:
+    """检查的顺序和停止规则：类型 → 白名单 → 数据 → 上限 → 必填字段 → 列。遇到第一类错误就停，
+    这一类全部
+    列出 —— 一次报十几条混杂的错误，模型反而改不对。"""
 
+    def __init__(self, catalog: ChartCatalog) -> None:
+        self.catalog = catalog
 
-class ChartService:
-    """出图的入口：检查 → 取数 → 核字段 → 补默认值 → 定格 → 回执。"""
-
-    def __init__(
-        self, catalog: ChartCatalog | None = None, loader: ChartDataLoader | None = None
-    ) -> None:
-        self.catalog = catalog or ChartCatalog()
-        self.loader = loader or ChartDataLoader()
-
-    async def render(
-        self, request: ChartRequest, files: WorkspaceReader | None
-    ) -> ChartRendered | ChartRejected:
-        try:
-            kind = self._kind(request)
-            title = self._check_options(kind, request)
-            data = await self._load(request, files)
-            self._check_fields(kind, request)
-            self._check_columns(kind, request, data)
-            return self._snapshot(kind, title, request, data)
-        except _Stop as stop:
-            issues = _first_category(stop.issues)
-            return ChartRejected(issues=issues, receipt=_rejected_receipt(issues))
-
-    # ------------------------------------------------------------------ 检查
-
-    def _kind(self, request: ChartRequest) -> ChartKind:
+    def kind(self, request: ChartRequest) -> ChartKind:
         kind = self.catalog.kind(request.kind)
         if kind is None:
             names = "、".join(self.catalog.names())
@@ -178,7 +152,7 @@ class ChartService:
             )
         return kind
 
-    def _check_options(self, kind: ChartKind, request: ChartRequest) -> str:
+    def options(self, kind: ChartKind, request: ChartRequest) -> str:
         """白名单这一类：标题、显示选项、这种图用不到的字段、双轴图的两组图形。返回标题。"""
         issues: list[ChartIssue] = []
         title = request.title
@@ -228,25 +202,7 @@ class ChartService:
             raise _Stop(issues)
         return title.strip() if isinstance(title, str) else ""
 
-    async def _load(self, request: ChartRequest, files: WorkspaceReader | None) -> ChartData:
-        given_rows = request.data is not None
-        given_file = request.data_file is not None
-        if given_rows and given_file:
-            raise _Stop([ChartIssue(IssueCategory.DATA, "data", "data 和 data_file 只给一个")])
-        if not given_rows and not given_file:
-            hint = "用 data 直接给若干行" + (
-                "，或用 data_file 给工作区里的文件路径" if files is not None else ""
-            )
-            raise _Stop([ChartIssue(IssueCategory.DATA, "data", "没给数据", hint)])
-        source: DataSource = (
-            InlineRows(request.data) if given_rows else WorkspaceFile(request.data_file)
-        )
-        loaded = await self.loader.load(source, files)
-        if isinstance(loaded, ChartIssue):
-            raise _Stop([loaded])
-        return loaded
-
-    def _check_fields(self, kind: ChartKind, request: ChartRequest) -> None:
+    def fields(self, kind: ChartKind, request: ChartRequest) -> None:
         issues = [
             ChartIssue(
                 IssueCategory.FIELD,
@@ -266,11 +222,54 @@ class ChartService:
         if issues:
             raise _Stop(issues)
 
-    def _check_columns(self, kind: ChartKind, request: ChartRequest, data: ChartData) -> None:
-        """FieldBinding：映射的列在数据里；要数值的槽映射到数值列，不是就指出是哪几行。"""
+    @staticmethod
+    def first_category(issues: list[ChartIssue]) -> list[ChartIssue]:
+        """只留最靠前的那一类（这一类全部列出）。"""
+        for category in _ORDER:
+            hit = [i for i in issues if i.category is category]
+            if hit:
+                return hit
+        return issues
+
+
+class FieldBinding:
+    """核对字段映射：映射的列在数据里存在，要数值的槽映射到数值列。"""
+
+    @staticmethod
+    def refs(kind: ChartKind, request: ChartRequest) -> list[tuple[str, str, Expect]]:
+        """出图单里所有指向列的地方：(报错用的路径, 列名, 要什么)。"""
+        refs: list[tuple[str, str, Expect]] = []
+        for key, value in request.fields.items():
+            slot = kind.slot(key)
+            if slot is not None and isinstance(value, str):
+                refs.append((key, value.strip(), slot.expects))
+        options = request.options if isinstance(request.options, Mapping) else {}
+        label = options.get("label")
+        if isinstance(label, Mapping) and isinstance(label.get("text"), str):
+            refs.append(("options.label.text", label["text"].strip(), Expect.ANY))
+        if kind.dual and isinstance(request.children, list):
+            for i, child in enumerate(request.children):
+                if not isinstance(child, Mapping):
+                    continue
+                if isinstance(child.get("yField"), str):
+                    refs.append((f"children[{i}].yField", child["yField"].strip(), Expect.NUMBER))
+                if isinstance(child.get("colorField"), str):
+                    refs.append(
+                        (f"children[{i}].colorField", child["colorField"].strip(), Expect.ANY)
+                    )
+                child_label = child.get("label")
+                if isinstance(child_label, Mapping) and isinstance(child_label.get("text"), str):
+                    refs.append(
+                        (f"children[{i}].label.text", child_label["text"].strip(), Expect.ANY)
+                    )
+        return refs
+
+    @staticmethod
+    def check(kind: ChartKind, request: ChartRequest, data: ChartData) -> None:
+        """映射的列在数据里；要数值的槽映射到数值列，不是就指出是哪几行。"""
         issues: list[ChartIssue] = []
         have = "、".join(data.names())
-        for path, column, expects in _column_refs(kind, request):
+        for path, column, expects in FieldBinding.refs(kind, request):
             col = data.column(column)
             if col is None:
                 issues.append(
@@ -301,13 +300,74 @@ class ChartService:
         if issues:
             raise _Stop(issues)
 
-    # ------------------------------------------------------------------ 定格
+
+class SnapshotBudget:
+    """定格前序列化量一次：整张图随事件流和消息走，超了就退回，让模型先汇总。"""
+
+    @staticmethod
+    def check(size: int) -> None:
+        if size > SNAPSHOT_MAX_BYTES:
+            raise _Stop(
+                [
+                    ChartIssue(
+                        IssueCategory.LIMIT,
+                        "data",
+                        f"整张图 {size / 1024:.0f} KB，超过上限 {SNAPSHOT_MAX_BYTES // 1024} KB",
+                        "数据太多：先汇总再画，或只留画图要用的几列",
+                    )
+                ]
+            )
+
+
+class ChartService:
+    """出图的入口：检查 → 取数 → 核字段 → 补默认值 → 定格 → 回执。"""
+
+    def __init__(
+        self, catalog: ChartCatalog | None = None, loader: ChartDataLoader | None = None
+    ) -> None:
+        self.catalog = catalog or ChartCatalog()
+        self.checks = ChartChecks(self.catalog)
+        self.loader = loader or ChartDataLoader()
+
+    async def render(
+        self, request: ChartRequest, files: WorkspaceReader | None
+    ) -> ChartRendered | ChartRejected:
+        try:
+            kind = self.checks.kind(request)
+            title = self.checks.options(kind, request)
+            data = await self._load(request, files)
+            self.checks.fields(kind, request)
+            FieldBinding.check(kind, request, data)
+            return self._snapshot(kind, title, request, data)
+        except _Stop as stop:
+            issues = ChartChecks.first_category(stop.issues)
+            return ChartRejected(issues=issues, receipt=ChartReceipt.rejected(issues))
+
+    async def _load(self, request: ChartRequest, files: WorkspaceReader | None) -> ChartData:
+        given_rows = request.data is not None
+        given_file = request.data_file is not None
+        if given_rows and given_file:
+            raise _Stop([ChartIssue(IssueCategory.DATA, "data", "data 和 data_file 只给一个")])
+        if not given_rows and not given_file:
+            hint = "用 data 直接给若干行" + (
+                "，或用 data_file 给工作区里的文件路径" if files is not None else ""
+            )
+            raise _Stop([ChartIssue(IssueCategory.DATA, "data", "没给数据", hint)])
+        source: DataSource = (
+            InlineRows(request.data) if given_rows else WorkspaceFile(request.data_file)
+        )
+        loaded = await self.loader.load(source, files)
+        if isinstance(loaded, ChartIssue):
+            raise _Stop([loaded])
+        return loaded
 
     def _snapshot(
         self, kind: ChartKind, title: str, request: ChartRequest, data: ChartData
-    ) -> ChartRendered | ChartRejected:
+    ) -> ChartRendered:
         numeric = {
-            column for _, column, expects in _column_refs(kind, request) if expects is Expect.NUMBER
+            column
+            for _, column, expects in FieldBinding.refs(kind, request)
+            if expects is Expect.NUMBER
         }
         rows = [_with_numbers(row, numeric) for row in data.rows]
         fields = {
@@ -316,7 +376,7 @@ class ChartService:
         config: dict[str, Any] = {**fields, **copy.deepcopy(dict(request.options))}
         if kind.dual:
             config["children"] = copy.deepcopy(request.children)
-        warnings = _apply_defaults(kind, config, rows, fields)
+        warnings = DefaultsPolicy.apply(kind, config, rows, fields)
         config["data"] = rows
         snapshot = ChartSnapshot(
             id=f"chart_{uuid.uuid4().hex[:12]}",
@@ -330,47 +390,13 @@ class ChartService:
             origin=data.origin,
         )
         size = len(json.dumps(snapshot.to_json(), ensure_ascii=False).encode())
-        if size > SNAPSHOT_MAX_BYTES:
-            issues = [
-                ChartIssue(
-                    IssueCategory.LIMIT,
-                    "data",
-                    f"整张图 {size / 1024:.0f} KB，超过上限 {SNAPSHOT_MAX_BYTES // 1024} KB",
-                    "数据太多：先汇总再画，或只留画图要用的几列",
-                )
-            ]
-            return ChartRejected(issues=issues, receipt=_rejected_receipt(issues))
+        SnapshotBudget.check(size)
         snapshot = dataclasses.replace(snapshot, bytes=size)
         return ChartRendered(
             snapshot=snapshot,
-            receipt=_rendered_receipt(kind, snapshot, fields, rows, warnings),
+            receipt=ChartReceipt.rendered(kind, snapshot, fields, rows, warnings),
             warnings=warnings,
         )
-
-
-def _column_refs(kind: ChartKind, request: ChartRequest) -> list[tuple[str, str, Expect]]:
-    """出图单里所有指向列的地方：(报错用的路径, 列名, 要什么)。"""
-    refs: list[tuple[str, str, Expect]] = []
-    for key, value in request.fields.items():
-        slot = kind.slot(key)
-        if slot is not None and isinstance(value, str):
-            refs.append((key, value.strip(), slot.expects))
-    options = request.options if isinstance(request.options, Mapping) else {}
-    label = options.get("label")
-    if isinstance(label, Mapping) and isinstance(label.get("text"), str):
-        refs.append(("options.label.text", label["text"].strip(), Expect.ANY))
-    if kind.dual and isinstance(request.children, list):
-        for i, child in enumerate(request.children):
-            if not isinstance(child, Mapping):
-                continue
-            if isinstance(child.get("yField"), str):
-                refs.append((f"children[{i}].yField", child["yField"].strip(), Expect.NUMBER))
-            if isinstance(child.get("colorField"), str):
-                refs.append((f"children[{i}].colorField", child["colorField"].strip(), Expect.ANY))
-            child_label = child.get("label")
-            if isinstance(child_label, Mapping) and isinstance(child_label.get("text"), str):
-                refs.append((f"children[{i}].label.text", child_label["text"].strip(), Expect.ANY))
-    return refs
 
 
 def _with_numbers(row: dict[str, Any], numeric: set[str]) -> dict[str, Any]:
@@ -384,69 +410,78 @@ def _with_numbers(row: dict[str, Any], numeric: set[str]) -> dict[str, Any]:
     return out
 
 
-def _apply_defaults(
-    kind: ChartKind, config: dict[str, Any], rows: list[dict[str, Any]], fields: dict[str, str]
-) -> list[str]:
-    """DefaultsPolicy：按目录补齐，不改模型明确写了的项。返回要提醒模型的话。"""
-    defaults = kind.defaults
-    warnings: list[str] = []
-    x = fields.get("xField")
-    if defaults.slider_after is not None and x is not None:
-        points = len({_hashable(row.get(x)) for row in rows})
-        if points > defaults.slider_after:
-            config.setdefault("slider", {"x": {}})
-    color = fields.get("colorField")
-    if defaults.warn_categories is not None and color is not None:
-        categories = len({_hashable(row.get(color)) for row in rows})
-        if categories > defaults.warn_categories:
-            warnings.append(
-                f"{kind.label}有 {categories} 个分类，超过 {defaults.warn_categories} 个看不清："
-                "下次把小的合并成「其他」再画"
-            )
-    if defaults.label_value and "label" not in config and "yField" in fields:
-        config["label"] = {"text": fields["yField"]}
-    for key, value in defaults.config.items():
-        config.setdefault(key, copy.deepcopy(value))
-    if kind.dual and isinstance(config.get("children"), list) and len(config["children"]) == 2:
-        # 第二组的纵轴放右边（模型写了就按它的）
-        second = config["children"][1]
-        axis = second.setdefault("axis", {})
-        if isinstance(axis, dict):
-            y = axis.setdefault("y", {})
-            if isinstance(y, dict):
-                y.setdefault("position", "right")
-    return warnings
+class DefaultsPolicy:
+    """按目录的默认值补齐，不改模型明确写了的项。"""
+
+    @staticmethod
+    def apply(
+        kind: ChartKind, config: dict[str, Any], rows: list[dict[str, Any]], fields: dict[str, str]
+    ) -> list[str]:
+        """返回要提醒模型的话。"""
+        defaults = kind.defaults
+        warnings: list[str] = []
+        x = fields.get("xField")
+        if defaults.slider_after is not None and x is not None:
+            points = len({_hashable(row.get(x)) for row in rows})
+            if points > defaults.slider_after:
+                config.setdefault("slider", {"x": {}})
+        color = fields.get("colorField")
+        if defaults.warn_categories is not None and color is not None:
+            categories = len({_hashable(row.get(color)) for row in rows})
+            if categories > defaults.warn_categories:
+                warnings.append(
+                    f"{kind.label}有 {categories} 个分类，超过 {defaults.warn_categories} "
+                    "个看不清："
+                    "下次把小的合并成「其他」再画"
+                )
+        if defaults.label_value and "label" not in config and "yField" in fields:
+            config["label"] = {"text": fields["yField"]}
+        for key, value in defaults.config.items():
+            config.setdefault(key, copy.deepcopy(value))
+        if kind.dual and isinstance(config.get("children"), list) and len(config["children"]) == 2:
+            # 第二组的纵轴放右边（模型写了就按它的）
+            second = config["children"][1]
+            axis = second.setdefault("axis", {})
+            if isinstance(axis, dict):
+                y = axis.setdefault("y", {})
+                if isinstance(y, dict):
+                    y.setdefault("position", "right")
+        return warnings
 
 
 def _hashable(value: Any) -> Any:
     return value if isinstance(value, str | int | float | bool | None) else str(value)
 
 
-def _rendered_receipt(
-    kind: ChartKind,
-    snapshot: ChartSnapshot,
-    fields: dict[str, str],
-    rows: list[dict[str, Any]],
-    warnings: list[str],
-) -> str:
-    """成功的回执：画了什么、多少行、用户已经看到图。"""
-    name = f"{kind.label}《{snapshot.title}》" if snapshot.title else kind.label
-    parts = [f"{snapshot.rows} 行数据"]
-    color = fields.get("colorField")
-    if color is not None and kind.name not in ("Pie", "Heatmap"):
-        parts.append(f"{len({_hashable(r.get(color)) for r in rows})} 个分组")
-    origin = snapshot.origin
-    source = f"（数据来自 {origin['path']}）" if origin.get("kind") == "file" else ""
-    text = (
-        f"已在对话里展示{name}：{'，'.join(parts)}{source}。"
-        "用户已经看到图，回答里不用再逐条列数据，直接说结论。"
-    )
-    if warnings:
-        text += "提醒：" + "；".join(warnings) + "。"
-    return text
+class ChartReceipt:
+    """写给模型的回执：成功说画了什么、用户已经看到图，失败说哪里不对、怎么改。"""
 
+    @staticmethod
+    def rendered(
+        kind: ChartKind,
+        snapshot: ChartSnapshot,
+        fields: dict[str, str],
+        rows: list[dict[str, Any]],
+        warnings: list[str],
+    ) -> str:
+        """成功的回执：画了什么、多少行、用户已经看到图。"""
+        name = f"{kind.label}《{snapshot.title}》" if snapshot.title else kind.label
+        parts = [f"{snapshot.rows} 行数据"]
+        color = fields.get("colorField")
+        if color is not None and kind.name not in ("Pie", "Heatmap"):
+            parts.append(f"{len({_hashable(r.get(color)) for r in rows})} 个分组")
+        origin = snapshot.origin
+        source = f"（数据来自 {origin['path']}）" if origin.get("kind") == "file" else ""
+        text = (
+            f"已在对话里展示{name}：{'，'.join(parts)}{source}。"
+            "用户已经看到图，回答里不用再逐条列数据，直接说结论。"
+        )
+        if warnings:
+            text += "提醒：" + "；".join(warnings) + "。"
+        return text
 
-def _rejected_receipt(issues: list[ChartIssue]) -> str:
-    """失败的回执：哪里不对、怎么改、改好再调。"""
-    lines = [f"- {issue.text()}" for issue in issues]
-    return "图没画成，用户没有看到图：\n" + "\n".join(lines) + "\n改好后重新调用。"
+    @staticmethod
+    def rejected(issues: list[ChartIssue]) -> str:
+        """失败的回执：哪里不对、怎么改、改好再调。"""
+        lines = [f"- {issue.text()}" for issue in issues]
+        return "图没画成，用户没有看到图：\n" + "\n".join(lines) + "\n改好后重新调用。"

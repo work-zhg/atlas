@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from .clipboard import read_text, write_text
+from .clipboard import Clipboard
 from .paths import DISPLAY, Paths
 from .screens import SLOT_H, SLOT_W, Slot
 
@@ -354,14 +354,14 @@ class ScreenDesk:
                 case "key":
                     self._x.keys(action.text)
                 case "paste":
-                    write_text(action.text)
+                    Clipboard.set(action.text)
                     self._x.keys("ctrl+v")
                 case "go":
                     # 在自己窗口的地址栏里输入网址（经剪贴板，网址里有中文也行；不逐字输入：地址栏会
                     # 自动补全成访问过的网址）、回车。
                     # ★ 每步之间等一下：粘贴是 Chrome 再去向剪贴板的主人要内容，是异步的 —— 回车
                     #   紧跟着按，会先于粘贴生效（11-16 VPS 实测：网址接在了旧地址后面、没打开）
-                    write_text(action.text)
+                    Clipboard.set(action.text)
                     self._x.keys("ctrl+l")
                     time.sleep(KEY_GAP_S)
                     self._x.keys("ctrl+a")
@@ -375,11 +375,11 @@ class ScreenDesk:
         """全选、复制、从剪贴板取整页纯文本（没有链接和页面结构）。"""
         with self._queue.turn():
             self._front()
-            write_text("")
+            Clipboard.set("")
             self._x.keys("ctrl+a")
             self._x.keys("ctrl+c")
             time.sleep(0.3)
-            text = read_text()
+            text = Clipboard.get()
         stamp = time.strftime("%Y%m%d-%H%M%S")
         path = self._out / f"page-{stamp}-{os.getpid()}.txt"
         path.parent.mkdir(parents=True, exist_ok=True)

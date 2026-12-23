@@ -38,7 +38,7 @@
     {
       "id": "spec",
       "kind": "class",
-      "name": "ServiceRoute",
+      "name": "Route",
       "stereotype": "值对象",
       "at": [
         0.0,
@@ -97,7 +97,7 @@
         0.15
       ],
       "source": "model.py RouteTable（load 读 routes.yaml，${VAR} 从环境变量取）",
-      "responsibility": "全部站点、服务路由和转发档位。加载时查引用完整：站点域名唯一，同一名字同一子路径只登记一次，引用的档位都存在；渲染时同一服务里更长的子路径排在前面，和 Nginx 的最长前缀匹配一致。",
+      "responsibility": "全部站点、服务路由和转发档位。加载时查引用完整：站点域名唯一，同一名字同一子路径只登记一次，引用的档位都存在；渲染时同一服务里更长的子路径排在前面，和 Nginx 的最长前缀匹配一致。内部域名由 Settings.internal_host(名字) 拼。",
       "attributes": [
         [
           "-",
@@ -107,11 +107,15 @@
       "methods": [
         [
           "+",
-          "load(path) -> RouteTable"
+          "load(path, env) -> RouteTable"
         ],
         [
           "+",
-          "routes() -> list[RouteSpec]"
+          "routes() -> list[Route]"
+        ],
+        [
+          "+",
+          "service(name) -> Service | None"
         ]
       ]
     },
@@ -129,7 +133,13 @@
       "methods": [
         [
           "+",
-          "check(table) -> list[Problem]"
+          "check() -> list[Problem]"
+        ]
+      ],
+      "attributes": [
+        [
+          "+",
+          "table · cert_root（部署时才查证书）"
         ]
       ]
     },
@@ -147,18 +157,24 @@
       "methods": [
         [
           "+",
-          "render(table) -> {sites.conf, atlas.conf}"
+          "render(out, *, install_dir, tls_hosts) -> 写了哪些文件"
         ],
         [
           "+",
-          "main(--check | --out /etc/openresty/atlas)"
+          "lua_settings() -> gateway.json 的内容"
+        ]
+      ],
+      "attributes": [
+        [
+          "+",
+          "table"
         ]
       ]
     },
     {
       "id": "guard",
       "kind": "class",
-      "name": "BoundaryGuard",
+      "name": "sites.conf · 边界检查",
       "stereotype": "入口守卫",
       "at": [
         2.9,
@@ -176,7 +192,7 @@
     {
       "id": "scrub",
       "kind": "class",
-      "name": "HeaderScrub",
+      "name": "nginx.conf · 清身份头",
       "stereotype": "入口守卫",
       "at": [
         2.9,
@@ -198,7 +214,7 @@
     {
       "id": "errors",
       "kind": "class",
-      "name": "ErrorResponder",
+      "name": "atlas_gw.errors",
       "stereotype": "领域服务",
       "at": [
         4.35,
@@ -220,7 +236,7 @@
     {
       "id": "fallback",
       "kind": "class",
-      "name": "DefaultRoute",
+      "name": "atlas-routes.conf · 默认 location",
       "stereotype": "入口守卫",
       "at": [
         1.45,
@@ -232,7 +248,7 @@
     {
       "id": "site",
       "kind": "class",
-      "name": "SiteSpec",
+      "name": "Site",
       "stereotype": "值对象",
       "at": [
         2.9,
@@ -254,7 +270,7 @@
     {
       "id": "tls",
       "kind": "class",
-      "name": "TlsSites",
+      "name": "sites.conf · TLS 站点",
       "stereotype": "入口守卫",
       "at": [
         4.35,
@@ -270,24 +286,6 @@
         [
           "-",
           "default_server：ssl_reject_handshake on · return 444"
-        ]
-      ]
-    },
-    {
-      "id": "upaddr",
-      "kind": "class",
-      "name": "InternalHost",
-      "stereotype": "领域服务",
-      "at": [
-        0.0,
-        3.15
-      ],
-      "source": "paths.py + Settings.internal_host（替代按 Service 登记上游地址）",
-      "responsibility": "按名字拼内部域名：<名>.internal.techstz.com（前端的名字本身带 -ui，如 mcp-ui.internal.techstz.com）；透传站点同理（langfuse.internal.techstz.com）。渲染成 location 里的 proxy_set_header Host。网关只认一个上游：内部 Ingress 的固定 ClusterIP（宿主机经 kube-proxy 直达），不解析这些域名，也不依赖集群 DNS。",
-      "methods": [
-        [
-          "+",
-          "of(route) -> <名>.internal.techstz.com"
         ]
       ]
     }
@@ -352,12 +350,6 @@
       "to": "tls",
       "type": "uses",
       "description": "每个站点一个 server"
-    },
-    {
-      "from": "renderer",
-      "to": "upaddr",
-      "type": "uses",
-      "description": "查出上游的 ClusterIP"
     }
   ],
   "capabilities": [
@@ -369,19 +361,19 @@
     },
     {
       "name": "TLS 与站点分流",
-      "entry": "TlsSites",
+      "entry": "sites.conf",
       "callers": "每个连接",
       "description": "按 SNI / Host 进站点；不认识的域名拒绝；80 只放 ACME 验证，其余跳 HTTPS"
     },
     {
       "name": "边界防护",
-      "entry": "HeaderScrub · BoundaryGuard · DefaultRoute",
+      "entry": "清身份头 · 边界检查 · 默认 location",
       "callers": "每个请求（先于 location）",
       "description": "所有站点清外部身份头；Atlas 站点畸形路径 400、内部端点 404、没登记的路径 404"
     },
     {
       "name": "统一错误",
-      "entry": "ErrorResponder.exit / page",
+      "entry": "atlas_gw.errors.exit / page",
       "callers": "访问阶段编排、Nginx error_page",
       "description": "网关自己的拒绝是 JSON 并带 request_id；上游错误原样透传"
     }

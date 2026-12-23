@@ -24,16 +24,7 @@ from ..errors import Forbidden, NotFound
 from .auth import Principal
 from .perms import LEVEL_RANK, DataPermissions
 
-__all__ = [
-    "DatasetAccess",
-    "Visibility",
-    "dataset_accesses",
-    "load_dataset",
-    "load_datasets",
-    "readable_ids",
-    "visibility",
-    "visible_clause",
-]
+__all__ = ["AccessControl", "DatasetAccess", "Visibility"]
 
 
 def _with_public(ds: Dataset, level: str) -> str:
@@ -41,28 +32,6 @@ def _with_public(ds: Dataset, level: str) -> str:
     if ds.visibility == "public" and LEVEL_RANK.get(level, 0) < LEVEL_RANK["READ"]:
         return "READ"
     return level
-
-
-async def readable_ids(
-    perms: DataPermissions,
-    subject: str | None,
-    dataset_ids: list[UUID],
-    public: set[UUID] | frozenset[UUID] = frozenset(),
-) -> set[UUID]:
-    """内部调用（智能体运行时、会话 Pod 里的 MCP）：subject 能读（≥ READ）哪些库。
-
-    ★ 绑定不是授权：每次都按这一轮的 auth-uid 问用户中心（有效级别含「全部知识库」授权）。
-      一次问完这一轮的库；结果短缓存（settings.data_level_ttl_s），撤权最多滞后这么久。
-    ★ 没有主体一个都读不到；用户中心里没有这个人（如数字员工已删除）按 NONE。
-      用户中心不可用照常抛 Unavailable：不放行。
-    """
-    if not subject or not dataset_ids:
-        return set()
-    # 公有的库不用问用户中心（public：调用方查出来的公有库 id）
-    ok = {d for d in dataset_ids if d in public}
-    private = [d for d in dataset_ids if d not in public]
-    levels = await perms.levels(subject, [str(d) for d in private])
-    return ok | {d for d in private if LEVEL_RANK[levels[str(d)]] >= LEVEL_RANK["READ"]}
 
 
 class Visibility:
@@ -89,16 +58,6 @@ class Visibility:
     def level(self, ds: Dataset) -> str:
         own = self._levels.get(str(ds.uuid), "NONE")
         return _with_public(ds, own if LEVEL_RANK[own] >= LEVEL_RANK[self._type] else self._type)
-
-
-async def visibility(perms: DataPermissions, p: Principal) -> Visibility:
-    """列表：用户中心里可读的库；有「全部知识库」授权则全部。"""
-    levels, type_level = await perms.accessible(p.auth_uid, "READ")
-    return Visibility(p, levels, type_level)
-
-
-async def visible_clause(perms: DataPermissions, p: Principal) -> ColumnElement[bool]:
-    return (await visibility(perms, p)).clause
 
 
 class DatasetAccess:
@@ -128,30 +87,60 @@ class DatasetAccess:
             raise Forbidden("只有知识库所有者可以执行该操作")
 
 
-async def dataset_accesses(
-    session: AsyncSession, perms: DataPermissions, dataset_uuids: Collection[UUID], p: Principal
-) -> dict[UUID, DatasetAccess]:
-    """这个人对这些库的权限：查一次库、问一次用户中心。
+class AccessControl:
+    """能动哪些库的唯一入口。认身份、核对租户在 auth.py（接口的依赖）。"""
 
-    不存在（已删）的库不在结果里；存在但读不到的在（can_read 为假），由调用方决定怎么处理。
-    """
-    rows = (await session.scalars(select(Dataset).where(Dataset.uuid.in_(dataset_uuids)))).all()
-    levels = await perms.levels(p.auth_uid, [str(d.uuid) for d in rows])
-    return {d.uuid: DatasetAccess(d, p, _with_public(d, levels[str(d.uuid)])) for d in rows}
+    def __init__(self, perms: DataPermissions) -> None:
+        self._perms = perms
 
+    async def visible(self, p: Principal) -> Visibility:
+        """列表：用户中心里可读的库；有「全部知识库」授权则全部。"""
+        levels, type_level = await self._perms.accessible(p.auth_uid, "READ")
+        return Visibility(p, levels, type_level)
 
-async def load_datasets(
-    session: AsyncSession, perms: DataPermissions, dataset_uuids: Sequence[UUID], p: Principal
-) -> list[DatasetAccess]:
-    """按给的顺序（去重）取库；有一个不存在或读不到就 404。"""
-    found = await dataset_accesses(session, perms, dataset_uuids, p)
-    out = [a for u in dict.fromkeys(dataset_uuids) if (a := found.get(u)) and a.can_read]
-    if len(out) != len(set(dataset_uuids)):
-        raise NotFound("知识库不存在")
-    return out
+    async def accesses(
+        self, session: AsyncSession, dataset_uuids: Collection[UUID], p: Principal
+    ) -> dict[UUID, DatasetAccess]:
+        """这个人对这些库的权限：查一次库、问一次用户中心。
 
+        不存在（已删）的库不在结果里；存在但读不到的在（can_read 为假），由调用方决定怎么处理。
+        """
+        rows = (await session.scalars(select(Dataset).where(Dataset.uuid.in_(dataset_uuids)))).all()
+        levels = await self._perms.levels(p.auth_uid, [str(d.uuid) for d in rows])
+        return {d.uuid: DatasetAccess(d, p, _with_public(d, levels[str(d.uuid)])) for d in rows}
 
-async def load_dataset(
-    session: AsyncSession, perms: DataPermissions, dataset_uuid: UUID, p: Principal
-) -> DatasetAccess:
-    return (await load_datasets(session, perms, [dataset_uuid], p))[0]
+    async def datasets(
+        self, session: AsyncSession, dataset_uuids: Sequence[UUID], p: Principal
+    ) -> list[DatasetAccess]:
+        """按给的顺序（去重）取库；有一个不存在或读不到就 404。"""
+        found = await self.accesses(session, dataset_uuids, p)
+        out = [a for u in dict.fromkeys(dataset_uuids) if (a := found.get(u)) and a.can_read]
+        if len(out) != len(set(dataset_uuids)):
+            raise NotFound("知识库不存在")
+        return out
+
+    async def dataset(
+        self, session: AsyncSession, dataset_uuid: UUID, p: Principal
+    ) -> DatasetAccess:
+        return (await self.datasets(session, [dataset_uuid], p))[0]
+
+    async def readable(
+        self,
+        subject: str | None,
+        dataset_ids: list[UUID],
+        public: set[UUID] | frozenset[UUID] = frozenset(),
+    ) -> set[UUID]:
+        """内部调用（智能体运行时、会话 Pod 里的 MCP）：subject 能读（≥ READ）哪些库。
+
+        ★ 绑定不是授权：每次都按这一轮的 auth-uid 问用户中心（有效级别含「全部知识库」授权）。
+          一次问完这一轮的库；结果短缓存（settings.data_level_ttl_s），撤权最多滞后这么久。
+        ★ 没有主体一个都读不到；用户中心里没有这个人（如数字员工已删除）按 NONE。
+          用户中心不可用照常抛 Unavailable：不放行。
+        """
+        if not subject or not dataset_ids:
+            return set()
+        # 公有的库不用问用户中心（public：调用方查出来的公有库 id）
+        ok = {d for d in dataset_ids if d in public}
+        private = [d for d in dataset_ids if d not in public]
+        levels = await self._perms.levels(subject, [str(d) for d in private])
+        return ok | {d for d in private if LEVEL_RANK[levels[str(d)]] >= LEVEL_RANK["READ"]}

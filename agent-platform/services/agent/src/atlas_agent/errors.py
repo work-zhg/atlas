@@ -55,6 +55,11 @@ class SlugTaken(Conflict):
     kind = "slug_taken"
 
 
+class BadRequest(AppError):
+    status_code = 400
+    kind = "bad_request"
+
+
 class ThreadLocked(Conflict):
     kind = "thread_locked"
 

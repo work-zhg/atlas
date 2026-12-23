@@ -198,7 +198,7 @@ async def test_reuse_idle_reaping_and_release_reach_the_bench_server(
     ref = await c.native.ensure(ws, BENCH)
     assert await c.native.ensure(ws, BENCH) == ref
     assert len(bench.created) == 1
-    assert await c.native.reap_idle() == 1
+    assert await c.native.reaper.reap() == 1
     assert bench.deleted == [bench.created[0].id]
     assert await c.native.current(ws) is None
 

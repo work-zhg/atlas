@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from ...auth.agent_access import edit_level
 from ...auth.authz import PrincipalDep, require
 from ...deps import AgentServiceDep, CurrentUserDep, ThreadServiceDep
-from ...errors import InvalidReference, NotFound
+from ...errors import NotFound
 from ...schemas.agent import (
     AgentBatchIn,
     AgentBatchOut,
@@ -101,11 +101,9 @@ async def get_default_agent(
     没设、已不是启用状态、或这个人看不到它 → 404：前端退回让用户自己选。
     ★ 默认智能体就是普通智能体：能不能看到照常按共享判，这里不开任何口子。
     """
-    raw = await request.app.state.runtime_config.default_agent()
-    try:
-        agent_id = UUID(raw)
-    except ValueError:
-        raise NotFound("没有设置默认智能体") from None
+    agent_id = await request.app.state.tenant_settings.default_agent()
+    if agent_id is None:
+        raise NotFound("没有设置默认智能体")
     agent = await service.get(agent_id, principal=principal)
     if agent.status != "enabled":
         raise NotFound("默认智能体还没有启用")
@@ -121,12 +119,8 @@ async def set_default_agent(
 ) -> DefaultAgentOut:
     """设为本租户的默认智能体（agent_id 为空 = 取消默认）。只有租户管理员能改：它影响本租户
     所有人的首页。"""
-    if payload.agent_id is not None:
-        agent = await service.agent(payload.agent_id)
-        if agent.status != "enabled":
-            raise InvalidReference("只有已启用的智能体能设为默认", agent_id=str(payload.agent_id))
-    await request.app.state.runtime_config.set_default_agent(
-        str(payload.agent_id or ""), by=str(principal.uid)
+    await request.app.state.tenant_settings.set_default_agent(
+        service, payload.agent_id, by=str(principal.uid)
     )
     return DefaultAgentOut(agent_id=payload.agent_id)
 
@@ -144,7 +138,9 @@ async def share_use(
     payload: AgentShareUseIn, service: AgentServiceDep, principal: PrincipalDep
 ) -> AgentShareUseOut:
     """让一批人都能用这些智能体：只补没有授权的，已有的级别不动。要补的智能体得是我的（OWNER）。"""
-    granted = await service.share_use(payload.agent_ids, payload.user_ids, principal=principal)
+    granted = await service.sharing.share_use(
+        payload.agent_ids, payload.user_ids, principal=principal
+    )
     return AgentShareUseOut(granted=granted)
 
 
@@ -313,7 +309,7 @@ async def list_grants(
 ) -> dict[str, Any]:
     """谁能用 / 改这个 Agent。能看到它的人都能看；改要 OWNER（用户中心按 operator 再校验一次）。"""
     level = await service.access.require(principal, await service.agent(agent_id))
-    return {"data": await service.grants(agent_id), "my_level": level}
+    return {"data": await service.sharing.grants(agent_id), "my_level": level}
 
 
 @router.post("/{agent_id}/grants", status_code=status.HTTP_201_CREATED)
@@ -321,7 +317,7 @@ async def add_grants(
     agent_id: UUID, body: AgentGrantCreate, service: AgentServiceDep, principal: PrincipalDep
 ) -> dict[str, bool]:
     await service.access.require(principal, await service.agent(agent_id), "OWNER")
-    await service.add_grants(agent_id, body, operator=principal.auth_uid)
+    await service.sharing.grant(agent_id, body, operator=principal.auth_uid)
     return {"ok": True}
 
 
@@ -334,7 +330,7 @@ async def update_grant(
     principal: PrincipalDep,
 ) -> dict[str, bool]:
     await service.access.require(principal, await service.agent(agent_id), "OWNER")
-    await service.update_grant(agent_id, acl_id, body, operator=principal.auth_uid)
+    await service.sharing.update(agent_id, acl_id, body, operator=principal.auth_uid)
     return {"ok": True}
 
 
@@ -343,7 +339,7 @@ async def revoke_grant(
     agent_id: UUID, acl_id: str, service: AgentServiceDep, principal: PrincipalDep
 ) -> Response:
     await service.access.require(principal, await service.agent(agent_id), "OWNER")
-    await service.revoke_grant(agent_id, acl_id, operator=principal.auth_uid)
+    await service.sharing.revoke(agent_id, acl_id, operator=principal.auth_uid)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

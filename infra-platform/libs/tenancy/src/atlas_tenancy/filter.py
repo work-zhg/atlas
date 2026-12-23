@@ -94,58 +94,67 @@ def _scope_every_from(statement: Any, scope: UUID, names: frozenset[str]) -> Any
     )
 
 
-@event.listens_for(Session, "do_orm_execute")
-def _filter_by_tenant(state: ORMExecuteState) -> None:
-    if not (state.is_select or state.is_update or state.is_delete):
-        return
-    # 懒加载的列、关系沿用发起加载时的条件（with_loader_criteria 会传下去），不再重复判断
-    if state.is_column_load or state.is_relationship_load:
-        return
-    scope = raw_scope()
-    if isinstance(scope, SystemReason):
-        return
-    names = _tenant_table_names()
-    if not names:
-        return  # 本进程没有租户表（如用户中心只为运营接口导入了本库）：不用遍历语句
-    # 只看 all_mappers 不够：select(func.count()).select_from(Agent) 的列里没有 ORM 实体，
-    # all_mappers 是空的 —— 不加这一步，它既不被过滤，没有上下文时也不报错
-    touched = sorted(set(_tenant_entities(state)) | _tenant_tables_in(state.statement, names))
-    if not touched:
-        return
-    if not isinstance(scope, UUID):
-        raise TenantViolation(TenantViolation.MISSING, f"查询租户表 {touched} 时没有租户上下文")
-    statement = state.statement
-    if state.is_select:
-        statement = _scope_every_from(statement, scope, names)
-    state.statement = statement.options(
-        with_loader_criteria(
-            TenantOwned,
-            lambda cls: cls.tenant_uuid == scope,
-            include_aliases=True,
+class TenantFilter:
+    """挂在所有会话的两个事件上：读写租户表自动带上当前租户，没有上下文就报错。"""
+
+    @staticmethod
+    def on_orm_execute(state: ORMExecuteState) -> None:
+        if not (state.is_select or state.is_update or state.is_delete):
+            return
+        # 懒加载的列、关系沿用发起加载时的条件（with_loader_criteria 会传下去），不再重复判断
+        if state.is_column_load or state.is_relationship_load:
+            return
+        scope = raw_scope()
+        if isinstance(scope, SystemReason):
+            return
+        names = _tenant_table_names()
+        if not names:
+            return  # 本进程没有租户表（如用户中心只为运营接口导入了本库）：不用遍历语句
+        # 只看 all_mappers 不够：select(func.count()).select_from(Agent) 的列里没有 ORM 实体，
+        # all_mappers 是空的 —— 不加这一步，它既不被过滤，没有上下文时也不报错
+        touched = sorted(set(_tenant_entities(state)) | _tenant_tables_in(state.statement, names))
+        if not touched:
+            return
+        if not isinstance(scope, UUID):
+            raise TenantViolation(TenantViolation.MISSING, f"查询租户表 {touched} 时没有租户上下文")
+        statement = state.statement
+        if state.is_select:
+            statement = _scope_every_from(statement, scope, names)
+        state.statement = statement.options(
+            with_loader_criteria(
+                TenantOwned,
+                lambda cls: cls.tenant_uuid == scope,
+                include_aliases=True,
+            )
         )
-    )
 
-
-@event.listens_for(Session, "before_flush")
-def _fill_tenant(session: Session, _ctx: Any, _instances: Any) -> None:
-    scope = raw_scope()
-    for obj in session.new:
-        if not isinstance(obj, TenantOwned):
-            continue
-        if obj.tenant_uuid is None:
-            if not isinstance(scope, UUID):
-                # 系统范围里也不替你猜租户：要写就显式给出
+    @staticmethod
+    def before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
+        scope = raw_scope()
+        for obj in session.new:
+            if not isinstance(obj, TenantOwned):
+                continue
+            if obj.tenant_uuid is None:
+                if not isinstance(scope, UUID):
+                    # 系统范围里也不替你猜租户：要写就显式给出
+                    raise TenantViolation(
+                        TenantViolation.MISSING, f"写入 {type(obj).__name__} 时没有租户上下文"
+                    )
+                obj.tenant_uuid = scope
+            elif isinstance(scope, UUID) and obj.tenant_uuid != scope:
                 raise TenantViolation(
-                    TenantViolation.MISSING, f"写入 {type(obj).__name__} 时没有租户上下文"
+                    TenantViolation.CROSS_TENANT,
+                    f"在租户 {scope} 的上下文里写入别的租户的 {type(obj).__name__}",
                 )
-            obj.tenant_uuid = scope
-        elif isinstance(scope, UUID) and obj.tenant_uuid != scope:
-            raise TenantViolation(
-                TenantViolation.CROSS_TENANT,
-                f"在租户 {scope} 的上下文里写入别的租户的 {type(obj).__name__}",
-            )
-    for obj in session.dirty:
-        if isinstance(obj, TenantOwned) and sa.inspect(obj).attrs.tenant_uuid.history.has_changes():
-            raise TenantViolation(
-                TenantViolation.CROSS_TENANT, f"{type(obj).__name__} 的租户建好后不能改"
-            )
+        for obj in session.dirty:
+            if (
+                isinstance(obj, TenantOwned)
+                and sa.inspect(obj).attrs.tenant_uuid.history.has_changes()
+            ):
+                raise TenantViolation(
+                    TenantViolation.CROSS_TENANT, f"{type(obj).__name__} 的租户建好后不能改"
+                )
+
+
+event.listen(Session, "do_orm_execute", TenantFilter.on_orm_execute)
+event.listen(Session, "before_flush", TenantFilter.before_flush)

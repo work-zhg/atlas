@@ -31,6 +31,7 @@ import time
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 from atlas_tenancy import TenantScope, tenant_headers
@@ -129,8 +130,8 @@ class ServiceKeys:
     def _fetch(self, client: tuple[str, str], headers: dict[str, str]) -> ServiceKey:
         try:
             r = self._http.get(
-                "/internal/client-keys",
-                params={"client_type": client[0], "client_code": client[1]},
+                f"/api/v1/keys/clients/{quote(client[0], safe='')}/{quote(client[1], safe='')}"
+                "/credential",
                 headers=headers,
             )
         except httpx.HTTPError as exc:

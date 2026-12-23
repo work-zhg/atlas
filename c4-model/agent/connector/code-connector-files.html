@@ -82,15 +82,21 @@
       "attributes": [
         [
           "+",
-          "op: CHANGES | LIST | FETCH | ROOTS"
+          "op: changes | list | fetch | roots"
         ],
         [
           "+",
-          "project_dir · path（ROOTS 不带）"
+          "project_dir · path（roots 不带）"
         ],
         [
           "+",
           "byte_range · if_none_match"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "of(head) -> FileRequest"
         ]
       ]
     },
@@ -141,7 +147,7 @@
       "methods": [
         [
           "+",
-          "list(dir, limit) -> list[DirEntry], truncated"
+          "list(dir) -> list[DirEntry], truncated"
         ]
       ]
     },
@@ -155,12 +161,7 @@
       ],
       "stereotype": "值对象",
       "responsibility": "文件的版本：由大小和修改时间算摘要，不读内容，大文件也能便宜地回答「变了没有」。",
-      "attributes": [
-        [
-          "+",
-          "size · mtime_ns"
-        ]
-      ],
+      "attributes": [],
       "methods": [
         [
           "+",
@@ -181,7 +182,7 @@
       "methods": [
         [
           "+",
-          "send(channel, path, head, byte_range)"
+          "send(channel, path, request)"
         ]
       ]
     },
@@ -198,7 +199,11 @@
       "attributes": [
         [
           "+",
-          "path · status（A | M | D | R）· size"
+          "path · status（A | M | D | R）"
+        ],
+        [
+          "+",
+          "size · modified_at · version"
         ]
       ]
     },

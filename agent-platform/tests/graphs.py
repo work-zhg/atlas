@@ -1,4 +1,4 @@
-"""测试用的装配捷径 —— 走真实的 build_graph，不 mock。
+"""测试用的装配捷径 —— 走真实的 GraphBuilder，不 mock。
 
 engine 的 agent.py 防腐层删除之后，spec → 图的装配住在 server
 （executor/build.py）。测试从这里走同一条路径：装配策略被测到的
@@ -20,12 +20,21 @@ from atlas_engine.kernel.context import (
     ResultClearing,
     ResultOffloader,
 )
-from atlas_engine.runtime.assemble import build_graph
+from atlas_engine.runtime.assemble import Capabilities, GraphBuilder
 from atlas_engine.runtime.messages import Transcript, map_messages
-from atlas_engine.runtime.runner import run as engine_run
+from atlas_engine.runtime.runner import TurnDriver
 from langchain_core.messages import HumanMessage
 
 __all__ = ["build_graph", "context_pipeline", "run_agent", "run_to_end"]
+
+
+def build_graph(spec: Any, model: Any, *, context: Any = None, judge: Any = None, **caps: Any):
+    """spec + 模型 + 能力 → 图。context、judge 直接交造好的那一份；extra_tools 即
+    Capabilities.tools。
+    """
+    if "extra_tools" in caps:
+        caps["tools"] = caps.pop("extra_tools")
+    return GraphBuilder.wire(spec, Capabilities(model=model, **caps), context=context, judge=judge)
 
 
 def context_pipeline(
@@ -122,12 +131,10 @@ def run_agent(
         approval_mode=approval_mode,
         run_state=dict(run_state or {}),
     )
-    return engine_run(
+    return TurnDriver(run_id, clock=clock).run(
+        graph,
         segment,
-        run_id=run_id,
-        graph=graph,
         cancel=cancel,
-        clock=clock,
         titler=titler,
         transcript=transcript,
     )

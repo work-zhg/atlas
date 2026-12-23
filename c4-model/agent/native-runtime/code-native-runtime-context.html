@@ -45,10 +45,6 @@
         [
           "+",
           "contribute(segment, model) -> Contribution"
-        ],
-        [
-          "-",
-          "_instructions(segment) -> str（读不到就空）"
         ]
       ],
       "at": [
@@ -61,11 +57,15 @@
       "kind": "class",
       "name": "PromptLayers",
       "stereotype": "值对象",
-      "responsibility": "系统提示词的分层，顺序固定：作者写的提示词 → 工具面给的工具提示 → 持久指令 → 记忆常驻块。越靠后越贴近具体场景、优先级越高；顺序和内容在一轮内都不变，续跑的段沿用同一份，提示词缓存的前缀因此稳定。",
+      "responsibility": "系统提示词的分层，顺序固定：作者写的提示词 → 工具面给的工具提示 → 持久指令 → 记忆常驻块 → 今天的日期（换天只让最后一段缓存失效）。越靠后越贴近具体场景、优先级越高；顺序和内容在一轮内都不变，续跑的段沿用同一份，提示词缓存的前缀因此稳定。",
       "attributes": [
         [
           "+",
-          "authored · tool_hints"
+          "authored"
+        ],
+        [
+          "+",
+          "tool_hints（文件、沙箱、MCP、可查的知识、沙箱里的凭据）"
         ],
         [
           "+",
@@ -73,10 +73,14 @@
         ],
         [
           "+",
-          "memory_block"
+          "memory_block · today"
         ]
       ],
       "methods": [
+        [
+          "+",
+          "hints_for(spec, sandbox, workdir, …) -> tuple"
+        ],
         [
           "+",
           "render() -> str"
@@ -152,7 +156,7 @@
       "methods": [
         [
           "+",
-          "retry(req, error) -> Request | None"
+          "shrink(error, messages, *, tokens, measure) -> list[BaseMessage] | None"
         ]
       ],
       "at": [
@@ -231,10 +235,6 @@
         ],
         [
           "-",
-          "_split(messages) -> int"
-        ],
-        [
-          "-",
           "_restore_working_set(cut) -> list[BaseMessage]"
         ]
       ],
@@ -248,7 +248,7 @@
       "kind": "class",
       "name": "Reminders",
       "stereotype": "策略",
-      "responsibility": "每次模型调用时在最后一条消息后面追加 <system-reminder>：记忆的更新提示（记忆组件现取）、待办提醒（工具面的 TodoList 给出内容）、用量提醒（到了提醒档）。提醒的内容由各自的来源给，这里只负责追加和控制总量，不读别的领域的 state 字段。只进这一次请求，不落库、不进历史，提示词缓存的前缀不受影响；总量有预算。",
+      "responsibility": "每次模型调用时在最后一条消息后面追加 <system-reminder>：记忆的更新提示（记忆组件现取）、待办提醒（工具面的 TodoListMiddleware 给出内容）、用量提醒（到了提醒档）。提醒的内容由各自的来源给，这里只负责追加和控制总量，不读别的领域的 state 字段。只进这一次请求，不落库、不进历史，提示词缓存的前缀不受影响；总量有预算。",
       "attributes": [
         [
           "+",
@@ -275,7 +275,7 @@
       "methods": [
         [
           "+",
-          "summarize(messages) -> str"
+          "summarize_history(rows, *, summary, focus) -> str"
         ]
       ],
       "at": [
@@ -296,7 +296,7 @@
         ],
         [
           "+",
-          "save(context)"
+          "save_summary(thread_id, *, summary, upto)"
         ]
       ],
       "at": [

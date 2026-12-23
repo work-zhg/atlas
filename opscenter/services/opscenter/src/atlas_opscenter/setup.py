@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 
 from .errors import Invalid
 from .gateway import CallFailed, Capability, OpsClient, stamp_of
+from .gateway_api import OpsGateway
 
 __all__ = ["SetupCatalog", "SetupItemView", "parse_selection"]
 
@@ -81,10 +82,11 @@ class SetupCatalog:
     def __init__(self, client: OpsClient) -> None:
         self.client = client
         self.registry = client.registry
+        self._gateway = OpsGateway(client)
 
     async def items(self) -> tuple[list[SetupItemView], list[str]]:
         """→ (各系统的初始化项按开通的先后排好, 暂时问不到的系统)。"""
-        life = [e.code for e in self.registry.with_capability(Capability.LIFECYCLE)]
+        life = [e.code for e in self._gateway.systems(Capability.LIFECYCLE)]
         out: list[SetupItemView] = []
         unavailable: list[str] = []
         # 逐个：不同的系统各问各的，问到的缓存起来
@@ -104,7 +106,7 @@ class SetupCatalog:
         entry = self.registry.get(code)
         assert entry is not None
         try:
-            raw = await self.client.call(code, "GET", "/tenant-setup", stamp=stamp_of(None, None))
+            raw = await self._gateway.lifecycle(code, stamp_of(None, None)).setup_items()
         except CallFailed as exc:
             # 还没升级到有初始化接口的系统回 404：当作没有初始化项
             if exc.status == 404:
@@ -121,7 +123,7 @@ class SetupCatalog:
                 description=str(i.get("description") or ""),
                 default_on=bool(i.get("default_on", True)),
             )
-            for i in (raw or [])
+            for i in raw
             if isinstance(i, Mapping) and i.get("code")
         ]
         self._cache[code] = (now, items)

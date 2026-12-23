@@ -15,10 +15,10 @@ import os
 import sys
 from pathlib import Path
 
-from .model import ConfigError, load
+from .model import ConfigError, RouteTable
 from .paths import plan
-from .render import render
-from .rules import check
+from .render import ConfigRenderer
+from .rules import SafetyRules
 
 DEFAULT_ROUTES = Path(__file__).resolve().parents[2] / "routes.yaml"
 
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--env 要写成 KEY=VALUE：{kv}")
         env[key] = value
     try:
-        table = load(args.routes, env)
+        table = RouteTable.load(args.routes, env)
     except ConfigError as exc:
         print(f"routes.yaml 读不进来：{exc}", file=sys.stderr)
         return 2
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(s.host for s in table.sites))
         return 0
     cert_root = None if args.check else Path(table.settings.cert_dir)
-    problems = check(table, cert_root=cert_root)
+    problems = SafetyRules(table, cert_root=cert_root).check()
     tls_hosts: set[str] | None = None
     if args.allow_missing_certs and cert_root is not None:
         missing = {p.missing_cert_host for p in problems if p.missing_cert_host}
@@ -72,8 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{len(locs)} 个 location"
         )
         return 0
-    files = render(
-        table,
+    files = ConfigRenderer(table).render(
         args.out,
         install_dir=args.install_dir or str(args.out.resolve()),
         tls_hosts=tls_hosts,

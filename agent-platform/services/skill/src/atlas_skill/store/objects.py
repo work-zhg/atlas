@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol
+
+from pydantic import SecretStr
 
 from ..settings import SkillSettings
 
-__all__ = ["S3SkillStorage", "SkillStorage", "StorageNotConfigured", "make_storage"]
+__all__ = ["S3SkillStorage", "SkillStorage", "StorageNotConfigured", "StoreConfig", "make_storage"]
 
 _DELETE_BATCH = 1000
 
@@ -77,31 +80,52 @@ class S3SkillStorage:
         return len(keys)
 
 
+@dataclass(frozen=True)
+class StoreConfig:
+    """对象存储的地址、桶和凭据。本服务单独一组凭据，能写发布区和草稿区；运行时那组只读发布区。"""
+
+    bucket: str
+    endpoint: str | None = None
+    region: str | None = None
+    addressing_style: str = "auto"
+    access_key_id: SecretStr | None = None
+    access_key_secret: SecretStr | None = None
+
+    @classmethod
+    def of(cls, settings: SkillSettings) -> StoreConfig:
+        if not settings.storage_configured:
+            raise StorageNotConfigured("没有配置对象存储（OSS_BUCKET / ATLAS_SKILL_OSS_BUCKET）")
+        return cls(
+            bucket=settings.oss_bucket or "",
+            endpoint=settings.oss_endpoint,
+            region=settings.oss_region,
+            addressing_style=settings.oss_addressing_style,
+            access_key_id=settings.oss_access_key_id,
+            access_key_secret=settings.oss_access_key_secret,
+        )
+
+
 def make_storage(settings: SkillSettings) -> S3SkillStorage:
-    if not settings.storage_configured:
-        raise StorageNotConfigured("没有配置对象存储（OSS_BUCKET / ATLAS_SKILL_OSS_BUCKET）")
+    config = StoreConfig.of(settings)
 
     import boto3
     from botocore.config import Config
 
+    def plain(secret: SecretStr | None) -> str | None:
+        return secret.get_secret_value() if secret else None
+
     client = boto3.client(
         "s3",
-        endpoint_url=settings.oss_endpoint,
-        region_name=settings.oss_region,
-        aws_access_key_id=(
-            settings.oss_access_key_id.get_secret_value() if settings.oss_access_key_id else None
-        ),
-        aws_secret_access_key=(
-            settings.oss_access_key_secret.get_secret_value()
-            if settings.oss_access_key_secret
-            else None
-        ),
+        endpoint_url=config.endpoint,
+        region_name=config.region,
+        aws_access_key_id=plain(config.access_key_id),
+        aws_secret_access_key=plain(config.access_key_secret),
         config=Config(
-            s3={"addressing_style": settings.oss_addressing_style},
+            s3={"addressing_style": config.addressing_style},
             # ★ 与运行时同一个坑：botocore ≥ 1.36 的默认上传校验和不被 OSS / GCS 的
             #   S3 兼容层认，报的却是 SignatureDoesNotMatch（见 server oss 工厂）。
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
         ),
     )
-    return S3SkillStorage(client, settings.oss_bucket or "")
+    return S3SkillStorage(client, config.bucket)

@@ -33,22 +33,18 @@
   "description": "目标领域模型，只画期望的样子、不对照现状。原生智能体怎么跑一段：装配、按槽位叠中间件、建图、驱动产出事件。",
   "component": "原生运行时",
   "package": "原生运行时 · 一轮的编排（目标模型）",
-  "overview": "一轮的编排回答「原生智能体怎么跑一段」。Run 执行器把一段要跑的东西（Segment）交进来；这里先解析模型，再做知识库预检索，然后问三个领域要本段的能力：工具面、挂起与人机协作、上下文管理。各领域交出工具、带槽位的中间件和提示词段，由 MiddlewareStack 按槽位排好顺序，GraphBuilder 建出图，TurnDriver 驱动它并产出 TraceEvent 流。\n\n它不管 Run 怎么派发、续租、接管、落检查点（Run 执行器管），也不管每种能力内部怎么做（各领域管）；它只保证顺序：模型先于一切，中间件顺序只在一处定，段末带出挂起现场和跨段 state。",
+  "overview": "一轮的编排回答「原生智能体怎么跑一段」。Run 执行器把一段要跑的东西（Segment）交进来；这里先解析模型，再解析这一轮能用的知识集，然后问三个领域要本段的能力：工具面、挂起与人机协作、上下文管理。各领域交出工具、带槽位的中间件和提示词段，由 MiddlewareStack 按槽位排好顺序，GraphBuilder 建出图，TurnDriver 驱动它并产出 TraceEvent 流。\n\n它不管 Run 怎么派发、续租、接管、落检查点（Run 执行器管），也不管每种能力内部怎么做（各领域管）；它只保证顺序：模型先于一切，中间件顺序只在一处定，段末带出挂起现场和跨段 state。",
   "elements": [
     {
       "id": "native",
       "kind": "class",
       "name": "NativeRuntime",
       "stereotype": "应用服务",
-      "responsibility": "原生运行时的入口，实现 Run 执行器的 AgentRuntime：跑一段。顺序固定：先解析模型（不可用就本段不开始），再做知识库预检索，然后按领域装配、按槽位叠中间件建图、驱动产出事件；段结束时带出 waiting_on 和跨段 state，并关掉段内资源（MCP 会话）。装配失败也产出 run.started → run.failed，不让事件流空着。",
+      "responsibility": "原生运行时的入口，实现 Run 执行器的 AgentRuntime：跑一段。顺序固定：先解析模型（不可用就本段不开始），再解析这一轮能用的知识集，然后按领域装配、按槽位叠中间件建图、驱动产出事件；段结束时带出 waiting_on 和跨段 state，并关掉段内资源（MCP 会话）。装配失败也产出 run.started → run.failed，不让事件流空着。",
       "methods": [
         [
           "+",
           "run_turn(segment, *, run_id, relay) -> AsyncIterator[TraceEvent]"
-        ],
-        [
-          "-",
-          "_close_all(closers)（收尾不被取消打断）"
         ]
       ],
       "at": [
@@ -102,11 +98,11 @@
         ],
         [
           "+",
-          "prefetch_knowledge(segment) -> Segment"
+          "with_knowledge(segment, *, run_id, notices) -> Segment"
         ],
         [
           "+",
-          "collect(segment, *, run_id) -> Capabilities"
+          "capabilities(segment, *, run_id, redis, relay, notices, closers) -> tuple[Capabilities, Titler | None]"
         ]
       ],
       "at": [
@@ -153,6 +149,14 @@
         [
           "+",
           "build(spec, capabilities) -> CompiledGraph"
+        ],
+        [
+          "+",
+          "wire(spec, capabilities, *, context, judge)（上下文流水线、判断器已造好时）"
+        ],
+        [
+          "+",
+          "compile(model, …)（只做机械的事，缓存在最内层）"
         ]
       ],
       "at": [
@@ -191,7 +195,7 @@
       "methods": [
         [
           "+",
-          "order(contributions) -> list[Middleware]"
+          "ordered() -> list[Any]"
         ]
       ],
       "at": [
@@ -208,16 +212,22 @@
       "methods": [
         [
           "+",
-          "run(graph, segment, *, cancel, titler) -> AsyncIterator[TraceEvent]"
+          "run(graph, segment, *, cancel, titler, transcript, notices) -> AsyncIterator[TraceEvent]"
         ],
         [
           "+",
-          "failed_before_start(segment, error) -> list[TraceEvent]"
+          "failed_before_start(segment, *, kind, message, details) -> list[TraceEvent]"
         ]
       ],
       "at": [
         -0.5,
         2.65
+      ],
+      "attributes": [
+        [
+          "+",
+          "run_id · clock · cancel_poll_s"
+        ]
       ]
     },
     {
@@ -263,7 +273,7 @@
       "kind": "class",
       "name": "CarriedStateRepository",
       "stereotype": "仓储",
-      "responsibility": "跨段 state 存在 run_state 表里，按 run 隔离。只存各领域显式登记的字段（现在只有工具面的 todos）；没有 checkpointer，其余 state 每段从消息表重建。段初读出来放进 Segment.carried，段末写回。",
+      "responsibility": "跨段 state 存在 run_state 表里，按 run 隔离。只存各领域显式登记的字段（现在只有工具面的 todos）；没有 checkpointer，其余 state 每段从消息表重建。Run 执行器载入一段时读出来放进 Segment.run_state，和检查点在同一个事务里写回。",
       "methods": [
         [
           "+",

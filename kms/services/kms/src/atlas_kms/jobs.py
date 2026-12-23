@@ -8,11 +8,11 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 
 from atlas_jobs import Job, JobContext, NoParams
 
 from .audit import AuditAction, AuditLog, RequestMeta
+from .audit.retention import RetentionPolicy
 from .db.types import utcnow
 from .wiring import Kms
 
@@ -117,7 +117,7 @@ class AuditPurgeJob(Job):
         self.kms = kms
 
     async def run(self) -> int:
-        before = utcnow() - timedelta(days=self.kms.settings.audit_retention_days)
+        before = RetentionPolicy(self.kms.settings.audit_retention_days).cutoff(utcnow())
         total = 0
         for _ in range(self.MAX_BATCHES):
             async with self.kms.sessions() as s:

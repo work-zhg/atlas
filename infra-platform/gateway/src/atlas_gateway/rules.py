@@ -18,6 +18,7 @@ from .model import (
     ConfigError,
     Kind,
     ProxyProfile,
+    Route,
     RouteTable,
     SiteKind,
 )
@@ -62,130 +63,164 @@ def _path_problems(where: str, path: str, *, allow_glob: bool) -> list[Problem]:
             )
     # 和网关的禁区段同一个口径：只挡「/段/」。精确路径以禁区词结尾（…/takeovers/{id}/open）不算
     if _FORBIDDEN.search(path):
-        out.append(Problem(where, f"路径 {path!r} 含禁区段 /internal/、/ops/、/open/"))
+        out.append(
+            Problem(where, f"路径 {path!r} 含禁区段 /internal/、/ops/、/open/、/keys/clients/")
+        )
     return out
 
 
-def check(table: RouteTable, *, cert_root: Path | None = None) -> list[Problem]:
+class SafetyRules:
     """全部硬规则。cert_root 给了就检查每个站点的证书文件在不在（部署时；CI 不查）。"""
-    p: list[Problem] = []
-    s = table.settings
 
-    # ── 站点
-    if not any(site.kind is SiteKind.ATLAS for site in table.sites):
-        p.append(Problem("sites", "至少要有一个 Atlas 站点"))
-    for host, n in Counter(site.host for site in table.sites).items():
-        if n > 1:
-            p.append(Problem("sites", f"域名 {host} 登记了 {n} 次"))
-    for site in table.sites:
-        if site.kind is SiteKind.PASSTHROUGH and not (site.name and _LABEL.match(site.name)):
-            p.append(Problem(f"站点 {site.host}", "透传站点要有合法的 name（拼内部域名用）"))
-        if site.kind is SiteKind.ATLAS and site.name:
-            p.append(Problem(f"站点 {site.host}", "Atlas 站点不写 name"))
-        if cert_root is not None:
-            for f in ("fullchain.pem", "privkey.pem"):
-                if not (cert_root / site.host / f).is_file():
-                    p.append(
-                        Problem(
-                            f"站点 {site.host}",
-                            f"没有证书 {cert_root / site.host / f}",
-                            missing_cert_host=site.host,
-                        )
-                    )
+    def __init__(self, table: RouteTable, *, cert_root: Path | None = None) -> None:
+        self.table = table
+        self.cert_root = cert_root
+        self.problems: list[Problem] = []
 
-    # ── 服务与路由
-    names = Counter(sv.name for sv in table.services)
-    all_names = Counter(
-        [sv.name for sv in table.services] + [n for sv in table.services for n in sv.legacy_names]
-    )
-    for name, n in all_names.items():
-        if n > 1:
-            p.append(Problem("services", f"名字 {name} 用了 {n} 次（含旧名）"))
-    for sv in table.services:
-        where = f"服务 {sv.name}"
-        for name in (sv.name, *sv.legacy_names):
-            if not _LABEL.match(name):
-                p.append(Problem(where, f"名字 {name!r} 不是合法的域名标签"))
-            if name in FORBIDDEN_SEGMENTS:
-                p.append(Problem(where, f"名字 {name!r} 是禁区段，整个服务都会被 404"))
-        if (sv.kind is Kind.UI) != sv.name.endswith("-ui"):
-            p.append(Problem(where, "种类和名字不一致：ui 的名字以 -ui 结尾，api 的不以 -ui 结尾"))
-        if sv.kind is Kind.UI and sv.legacy_names:
-            p.append(Problem(where, "前端不用旧名（basePath 变了），旧页面地址用 redirects"))
-        for sub, n in Counter(r.subpath for r in sv.routes).items():
+    def check(self) -> list[Problem]:
+        self.problems = []
+        self._sites()
+        self._services()
+        self._locations()
+        self._settings()
+        return self.problems
+
+    def _sites(self) -> None:
+        if not any(site.kind is SiteKind.ATLAS for site in self.table.sites):
+            self.problems.append(Problem("sites", "至少要有一个 Atlas 站点"))
+        for host, n in Counter(site.host for site in self.table.sites).items():
             if n > 1:
-                p.append(Problem(where, f"子路径 {sub} 登记了 {n} 次"))
-        for r in sv.routes:
-            rw = f"路由 {r.id}"
-            p.extend(_path_problems(rw, r.subpath, allow_glob=True))
-            if r.proxy is ProxyProfile.WEBSOCKET and r.subpath == "/":
-                p.append(Problem(rw, "WEBSOCKET 只给显式声明的子路径，不能整个服务都升级"))
-            if r.kind is Kind.UI and r.mode is not AuthMode.PUBLIC:
-                p.append(Problem(rw, "前端只能是 public"))
-            if r.kind is Kind.API and r.mode is AuthMode.PUBLIC and not (r.preview or r.anonymous):
-                p.append(
-                    Problem(
-                        rw,
-                        "后端的 public 只能用在预览站点（preview: true）"
-                        "或匿名接口（anonymous: true）",
-                    )
+                self.problems.append(Problem("sites", f"域名 {host} 登记了 {n} 次"))
+        for site in self.table.sites:
+            if site.kind is SiteKind.PASSTHROUGH and not (site.name and _LABEL.match(site.name)):
+                self.problems.append(
+                    Problem(f"站点 {site.host}", "透传站点要有合法的 name（拼内部域名用）")
                 )
-            if r.preview and r.mode is not AuthMode.PUBLIC:
-                p.append(Problem(rw, "preview 路由要是 public"))
-            if r.anonymous and (r.kind is not Kind.API or r.mode is not AuthMode.PUBLIC):
-                p.append(Problem(rw, "anonymous 只给后端的 public 路由"))
-            if r.anonymous and r.subpath == "/":
-                p.append(Problem(rw, "匿名接口只给显式声明的子路径，不能整个服务都不验登录"))
-            if r.login and r.mode is not AuthMode.PASSTHROUGH:
-                p.append(Problem(rw, "登录接口（login）只能是 passthrough"))
-            if r.pending_password_ok and r.mode is not AuthMode.AUTH:
-                p.append(Problem(rw, "pending_password_ok 只对 auth 路由有意义"))
-            for lp in r.legacy_paths:
-                p.extend(_path_problems(rw, lp, allow_glob=False))
-                if r.is_glob:
-                    p.append(Problem(rw, "带 * 的路由不支持 legacy_paths"))
-                elif lp.endswith("/") != r.is_prefix:
-                    p.append(Problem(rw, f"旧路径 {lp} 和子路径 {r.subpath} 要同为前缀或同为精确"))
+            if site.kind is SiteKind.ATLAS and site.name:
+                self.problems.append(Problem(f"站点 {site.host}", "Atlas 站点不写 name"))
+            if self.cert_root is not None:
+                for f in ("fullchain.pem", "privkey.pem"):
+                    if not (self.cert_root / site.host / f).is_file():
+                        self.problems.append(
+                            Problem(
+                                f"站点 {site.host}",
+                                f"没有证书 {self.cert_root / site.host / f}",
+                                missing_cert_host=site.host,
+                            )
+                        )
 
-    # ── 渲染出来的 location 不能重复（含旧名、旧路径、旧页面跳转、根路径）
-    seen: Counter[str] = Counter(loc.match for loc in plan(table))
-    for rd in table.redirects:
-        where = f"跳转 {rd.source}"
-        name = rd.source.lstrip("/")
-        if not (rd.source.startswith("/") and _LABEL.match(name)):
-            p.append(Problem(where, "来源只能是 /<名字>"))
-        target = table.service(rd.target.strip("/"))
-        if target is None or target.kind is not Kind.UI:
-            p.append(Problem(where, f"目标 {rd.target} 要是一个登记过的前端"))
-        seen.update(redirect_matches(rd.source))
-    for match, n in seen.items():
-        if n > 1:
-            p.append(Problem("locations", f"location {match} 生成了 {n} 次"))
-    root = table.service(s.root_redirect.strip("/"))
-    if root is None or root.kind is not Kind.UI:
-        p.append(Problem("gateway.root_redirect", f"{s.root_redirect} 要是一个登记过的前端"))
+    def _services(self) -> None:
+        all_names = Counter(
+            [sv.name for sv in self.table.services]
+            + [n for sv in self.table.services for n in sv.legacy_names]
+        )
+        for name, n in all_names.items():
+            if n > 1:
+                self.problems.append(Problem("services", f"名字 {name} 用了 {n} 次（含旧名）"))
+        for sv in self.table.services:
+            where = f"服务 {sv.name}"
+            for name in (sv.name, *sv.legacy_names):
+                if not _LABEL.match(name):
+                    self.problems.append(Problem(where, f"名字 {name!r} 不是合法的域名标签"))
+                if name in FORBIDDEN_SEGMENTS:
+                    self.problems.append(
+                        Problem(where, f"名字 {name!r} 是禁区段，整个服务都会被 404")
+                    )
+            if (sv.kind is Kind.UI) != sv.name.endswith("-ui"):
+                self.problems.append(
+                    Problem(where, "种类和名字不一致：ui 的名字以 -ui 结尾，api 的不以 -ui 结尾")
+                )
+            if sv.kind is Kind.UI and sv.legacy_names:
+                self.problems.append(
+                    Problem(where, "前端不用旧名（basePath 变了），旧页面地址用 redirects")
+                )
+            for sub, n in Counter(r.subpath for r in sv.routes).items():
+                if n > 1:
+                    self.problems.append(Problem(where, f"子路径 {sub} 登记了 {n} 次"))
+            for r in sv.routes:
+                self._route(r)
 
-    # ── 网关设置
-    if not _IPV4_PORT.match(s.internal_ingress):
-        p.append(
-            Problem(
-                "gateway.internal_ingress",
-                "要写成 IPv4:端口（内部 Ingress 的固定 ClusterIP）：公钥环直连它，不解析域名",
+    def _route(self, r: Route) -> None:
+        rw = f"路由 {r.id}"
+        self.problems.extend(_path_problems(rw, r.subpath, allow_glob=True))
+        if r.proxy is ProxyProfile.WEBSOCKET and r.subpath == "/":
+            self.problems.append(Problem(rw, "WEBSOCKET 只给显式声明的子路径，不能整个服务都升级"))
+        if r.kind is Kind.UI and r.mode is not AuthMode.PUBLIC:
+            self.problems.append(Problem(rw, "前端只能是 public"))
+        if r.kind is Kind.API and r.mode is AuthMode.PUBLIC and not (r.preview or r.anonymous):
+            self.problems.append(
+                Problem(
+                    rw,
+                    "后端的 public 只能用在预览站点（preview: true）或匿名接口（anonymous: true）",
+                )
             )
-        )
-    if names.get(s.jwks.service) is None or table.service(s.jwks.service).kind is not Kind.API:  # type: ignore[union-attr]
-        p.append(Problem("gateway.jwks.service", f"{s.jwks.service} 不是登记过的后端"))
-    for cidr in s.ban.allow:
+        if r.preview and r.mode is not AuthMode.PUBLIC:
+            self.problems.append(Problem(rw, "preview 路由要是 public"))
+        if r.anonymous and (r.kind is not Kind.API or r.mode is not AuthMode.PUBLIC):
+            self.problems.append(Problem(rw, "anonymous 只给后端的 public 路由"))
+        if r.anonymous and r.subpath == "/":
+            self.problems.append(
+                Problem(rw, "匿名接口只给显式声明的子路径，不能整个服务都不验登录")
+            )
+        if r.login and r.mode is not AuthMode.PASSTHROUGH:
+            self.problems.append(Problem(rw, "登录接口（login）只能是 passthrough"))
+        if r.pending_password_ok and r.mode is not AuthMode.AUTH:
+            self.problems.append(Problem(rw, "pending_password_ok 只对 auth 路由有意义"))
+        for lp in r.legacy_paths:
+            self.problems.extend(_path_problems(rw, lp, allow_glob=False))
+            if r.is_glob:
+                self.problems.append(Problem(rw, "带 * 的路由不支持 legacy_paths"))
+            elif lp.endswith("/") != r.is_prefix:
+                self.problems.append(
+                    Problem(rw, f"旧路径 {lp} 和子路径 {r.subpath} 要同为前缀或同为精确")
+                )
+
+    def _locations(self) -> None:
+        """渲染出来的 location 不能重复（含旧名、旧路径、旧页面跳转、根路径）。"""
+        s = self.table.settings
+        seen: Counter[str] = Counter(loc.match for loc in plan(self.table))
+        for rd in self.table.redirects:
+            where = f"跳转 {rd.source}"
+            name = rd.source.lstrip("/")
+            if not (rd.source.startswith("/") and _LABEL.match(name)):
+                self.problems.append(Problem(where, "来源只能是 /<名字>"))
+            target = self.table.service(rd.target.strip("/"))
+            if target is None or target.kind is not Kind.UI:
+                self.problems.append(Problem(where, f"目标 {rd.target} 要是一个登记过的前端"))
+            seen.update(redirect_matches(rd.source))
+        for match, n in seen.items():
+            if n > 1:
+                self.problems.append(Problem("locations", f"location {match} 生成了 {n} 次"))
+        root = self.table.service(s.root_redirect.strip("/"))
+        if root is None or root.kind is not Kind.UI:
+            self.problems.append(
+                Problem("gateway.root_redirect", f"{s.root_redirect} 要是一个登记过的前端")
+            )
+
+    def _settings(self) -> None:
+        s = self.table.settings
+        jwks = self.table.service(s.jwks.service)
+        if not _IPV4_PORT.match(s.internal_ingress):
+            self.problems.append(
+                Problem(
+                    "gateway.internal_ingress",
+                    "要写成 IPv4:端口（内部 Ingress 的固定 ClusterIP）：公钥环直连它，不解析域名",
+                )
+            )
+        if jwks is None or jwks.kind is not Kind.API:
+            self.problems.append(
+                Problem("gateway.jwks.service", f"{s.jwks.service} 不是登记过的后端")
+            )
+        for cidr in s.ban.allow:
+            try:
+                ipaddress.ip_network(cidr, strict=False)
+            except ValueError:
+                self.problems.append(Problem("gateway.ban.allow", f"{cidr!r} 不是合法的网段"))
         try:
-            ipaddress.ip_network(cidr, strict=False)
-        except ValueError:
-            p.append(Problem("gateway.ban.allow", f"{cidr!r} 不是合法的网段"))
-    try:
-        s.ban.redis_target()
-    except ConfigError as exc:
-        p.append(Problem("gateway.ban.redis", str(exc)))
-    if min(s.ban.threshold, s.ban.account_threshold, s.ban.window, s.ban.duration) < 1:
-        p.append(
-            Problem("gateway.ban", "window、threshold、account_threshold、duration 都要是正数")
-        )
-    return p
+            s.ban.redis_target()
+        except ConfigError as exc:
+            self.problems.append(Problem("gateway.ban.redis", str(exc)))
+        if min(s.ban.threshold, s.ban.account_threshold, s.ban.window, s.ban.duration) < 1:
+            self.problems.append(
+                Problem("gateway.ban", "window、threshold、account_threshold、duration 都要是正数")
+            )

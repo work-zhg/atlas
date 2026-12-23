@@ -1,7 +1,7 @@
 """设备网关的设置（环境变量前缀 ATLAS_DEVICEGW_），分两类（atlas_appconfig/live.py）：
 
 部署配置   运维管的、和安全有关的：连自己的库和 Redis、内部令牌、运营接口的密钥、
-           本 Pod 的地址。来自环境变量 / K8s Secret
+           本 Pod 的地址。来自配置文件 / K8s Secret
 系统参数   其余（param 字段）：Agent 服务的地址、对外地址、连接器最低版本、过期时间。
            值在应用配置里，运营中心「系统参数」改。★ 不从环境变量读；部署时的初始值见
            deploy/local/params/devicegw.json
@@ -27,6 +27,7 @@ def _repo_root() -> Path:
 
 
 class GatewaySettings(AppSettings):
+    config_name = "devicegw"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_DEVICEGW_",
         env_file=_repo_root() / ".env",

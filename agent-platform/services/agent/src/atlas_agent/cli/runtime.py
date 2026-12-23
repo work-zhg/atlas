@@ -5,7 +5,7 @@
 
     检查 CLI 配置 → 解析本轮能力（CliCapabilityAssembly）→ 确保 Pod → 接上会话（SessionLink）
       → 开一轮（turnId = run id，重复提交安全）
-      → 收通知：内容交给翻译（AcpV1Translator）、权限请求交给权限转发（PermissionDesk）、
+      → 收通知：内容交给翻译（CliUpdateTranslator）、权限请求交给权限转发（PermissionDesk）、
         平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器接管、
         render_chart → 图表，界面结果记进 PlatformToolResults 留给翻译补上）、
         用户取消转成 turn.cancel
@@ -47,9 +47,9 @@ from .capabilities import CliCapabilities, CliCapabilityAssembly
 from .host import CliHost, HostAccess, HostRouter, HostUnavailable, PodHost
 from .link import CliSession, CliSessionStore, DbCliSessions, SessionLink
 from .modes import ModeMapping
-from .outcome import TurnAbort, failed, note_failed_tool, terminal_events
-from .permission import ApprovalPort, PermissionDesk
-from .translate.acp_v1 import AcpV1Translator
+from .outcome import TurnAbort, TurnOutcome, failed
+from .permission import ApprovalPort, PermissionAsk, PermissionDesk
+from .translate.acp_v1 import CliUpdateTranslator
 from .translate.platform_results import PlatformToolResults
 
 if TYPE_CHECKING:
@@ -202,7 +202,7 @@ class CliRuntime:
             if method == methods.PERMISSION_ASK and isinstance(params, dict):
                 if params.get("turnId") != turn_id:
                     return {"reject": True}  # 不属于本轮（上一轮遗留的询问）：没有人会看到它
-                return await desk.ask(params)
+                return await desk.ask(PermissionAsk.of(params))
             if method == methods.TOOL_CALL and isinstance(params, dict):
                 # 平台工具（bridge 本机 MCP 上的 request_takeover、render_chart）
                 if params.get("turnId") != turn_id:
@@ -289,14 +289,13 @@ class CliRuntime:
 
         # 工具输出先打码再翻译（这一轮写进 Pod 的 SSH 私钥）：CLI 自己发给模型的那一份平台改不了，
         # 只能保证平台里的记录不留私钥
-        translator = AcpV1Translator(
+        translator = CliUpdateTranslator(
             redact=resolved.credentials.redactor() if resolved.credentials is not None else None,
             platform=platform,
             clock=self._clock,
         )
         # CLI 读了 /skills/<slug>/SKILL.md → skill.loaded（与 native 同一份规则）
         skills = SkillLoadTracker(segment.spec.skills)
-        failed_tools: dict[str, str] = {}
         cancel_sent = False
 
         async def reach() -> HostAccess:
@@ -316,7 +315,7 @@ class CliRuntime:
             if item is not None and item[0] == "event":
                 event = events.make(item[1], item[2])
                 if event.type is EventType.TOOL_FAILED:
-                    note_failed_tool(failed_tools, event.data)
+                    translator.answer.note_failed(event.data)
                 yield event
                 continue
             if item is not None:
@@ -327,12 +326,12 @@ class CliRuntime:
                 for kind, data in intents:
                     event = events.make(kind, data)
                     if event.type is EventType.TOOL_FAILED:
-                        note_failed_tool(failed_tools, event.data)
+                        translator.answer.note_failed(event.data)
                     yield event
                     for extra_kind, extra in skills.observe(event.type, event.data):
                         yield events.make(extra_kind, extra)
                 if outcome is not None:
-                    for kind, data in terminal_events(outcome, translator, failed_tools, timeout):
+                    for kind, data in outcome.terminal_events(translator, timeout):
                         yield events.make(kind, data)
                     await link.acknowledge(force=True)
                     return
@@ -350,8 +349,8 @@ class CliRuntime:
                 if not reattached:
                     # 断线期间用户取消了：以取消收尾。bridge 上那一轮由下一轮的 turn.start
                     # （TURN_BUSY → 先取消它）收掉
-                    stopped = {"kind": "cancelled", "cause": "requested"}
-                    for kind, data in terminal_events(stopped, translator, failed_tools, timeout):
+                    stopped = TurnOutcome.user_cancelled()
+                    for kind, data in stopped.terminal_events(translator, timeout):
                         yield events.make(kind, data)
                     return
                 continue
@@ -388,9 +387,9 @@ class CliRuntime:
         params: dict[str, Any],
         link: SessionLink,
         turn_id: str,
-        translator: AcpV1Translator,
-    ) -> tuple[list[tuple[EventType, dict[str, Any]]], dict[str, Any] | None]:
-        """一条 bridge 的通知 → (事件意图, 本轮的 outcome 或 None)。"""
+        translator: CliUpdateTranslator,
+    ) -> tuple[list[tuple[EventType, dict[str, Any]]], TurnOutcome | None]:
+        """一条 bridge 的通知 → (事件意图, 本轮的结果或 None)。"""
         if method == methods.AGENT_UPDATE:
             # 只翻译本轮的；replay（server 没要历史）与 stray 不进事件流
             if params.get("origin") == "turn" and params.get("turnId") == turn_id:
@@ -401,7 +400,7 @@ class CliRuntime:
             if params.get("turnId") != turn_id:
                 return [], None
             if params.get("state") == "ended":
-                return [], params.get("outcome") or {}
+                return [], TurnOutcome.of(params.get("outcome") or {})
             mode = params.get("mode")
             if params.get("state") == "running" and isinstance(mode, dict):
                 return [(EventType.AGENT_MODE, ModeMapping.from_cli(mode))], None
@@ -422,7 +421,7 @@ class CliRuntime:
             return [], None
         if method == methods.SESSION_ENDED:
             cause = str(params.get("cause", ""))
-            return [], {"kind": "failed", "cause": "session_ended", "detail": cause}
+            return [], TurnOutcome.session_ended(cause)
         return [], None
 
 

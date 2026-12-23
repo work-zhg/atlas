@@ -44,7 +44,7 @@
         0.95,
         0.3
       ],
-      "source": "MemoryStore.list_revisions / undo / restore / purge_entry / purge_instance",
+      "source": "revision/service.py",
       "responsibility": "修订的浏览和反向操作的入口，实例接口按请求调用，写操作拿到的都是已锁住的实例。撤销、恢复本身也各记一条修订；彻底删除只给 Owner（访问控制在接口层校验）：删条目连同整条取代链，删实例时先删修订、主题和条目，最后让作用域与实例删实例行。",
       "methods": [
         [
@@ -78,7 +78,7 @@
         3.25,
         0.3
       ],
-      "source": "MemoryStore._replay，各处 session.add(Revision(…))，list_revisions 的查询",
+      "source": "revision/log.py",
       "responsibility": "读写 mem_revision，并替主题与条目实现修订日志。record 把领域给的改动原样记成一行；replay 按 (实例, 幂等键) 查，找到就返回存着的结果副本（replayed: true），副本已被彻底删除清掉时报 IDEMPOTENCY_GONE，不会悄悄再写一次。浏览按种类、来源、出处、起始时间过滤，按入库顺序倒序。",
       "methods": [
         [
@@ -95,7 +95,7 @@
         ],
         [
           "+",
-          "of_instance(inst) · delete_all(inst)"
+          "delete_all(inst)"
         ]
       ]
     },
@@ -108,7 +108,7 @@
         0.85,
         1.85
       ],
-      "source": "MemoryStore._home_topic",
+      "source": "revision/policies.py",
       "responsibility": "恢复的条目放回哪个主题：原主题 → 提示的主题（撤销时取新条目所在的）→ 沿原主题的 split_into 找拆出来的有效主题；都没有就报 TOPIC_REQUIRED，带上目录让调用方指定。用户只认得条目，不知道主题后来被拆过。",
       "methods": [
         [
@@ -126,7 +126,7 @@
         1.95,
         1.85
       ],
-      "source": "MemoryStore.undo 中段的 stale 判定",
+      "source": "revision/policies.py",
       "responsibility": "只在这次写入的结果仍是现状时允许撤销：新条目还有效、是它加的，旧条目还是被它删的。之后又有改动就列出对不上的编号（UNDO_STALE），让用户看清现状再操作。只能撤销写入，同一次写入只能撤一次（ALREADY_UNDONE）。",
       "methods": [
         [
@@ -144,7 +144,7 @@
         3.05,
         1.85
       ],
-      "source": "MemoryStore._scrub_revisions / _strip_detail",
+      "source": "revision/policies.py",
       "responsibility": "彻底删除后清修订历史：每条修订去掉被删的编号，只剩空壳的写入、撤销、恢复整条删掉，移动、拆分的细节里也去掉；碰到写入结果副本就清空（副本里有原文）。",
       "methods": [
         [
@@ -162,7 +162,7 @@
         3.6,
         3.3
       ],
-      "source": "db.models.Revision",
+      "source": "db/models.py",
       "responsibility": "一次修订：删了哪些编号、加了哪些编号，时间（写入是客户端时间，其余是服务端时间）、来源、出处。只记编号和主题编码，不记内容；唯一含原文的是写入结果副本，供幂等重放。撤销也是一条修订（undoes），被撤的那条记下 undone_by。",
       "attributes": [
         [

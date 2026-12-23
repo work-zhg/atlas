@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Action, PeopleDirectory, Principal
 from ..agentplatform import AgentPlatform
+from ..collab.atlas import AtlasSessions
 from ..collab.service import NodeCollab
 from ..db.session import get_sessionmaker
 from ..inbox.service import InboxService
@@ -26,6 +27,7 @@ from ..market.service import MarketService
 from ..outbound import use_identity
 from ..process.service import ProcessService
 from ..projects.service import ProjectService
+from ..space.atlas import AtlasWorkspaces
 from ..space.service import FlowSpaces
 from ..teams.agents import AgentDirectory
 from ..teams.members import TeamMembers
@@ -109,10 +111,10 @@ def build_services(
     market = MarketService(session)
     templates = TemplateService(session, market)
     projects = ProjectService(session, teams, templates)
-    spaces = FlowSpaces(session, atlas)
+    spaces = FlowSpaces(session, AtlasWorkspaces(atlas))
     process = ProcessService(session, projects, templates, spaces, notices)
-    collab = NodeCollab(session, process, atlas, notices)
-    process.work = collab
+    collab = NodeCollab(session, process, AtlasSessions(atlas), notices)
+    process.bind_work(collab)
     return Services(
         session=session,
         teams=teams,

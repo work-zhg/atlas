@@ -22,10 +22,11 @@ from atlas_agent.executor.context import load_instructions
 from atlas_agent.executor.segment_data import Segment
 
 from ..config import Settings
+from ..domain.model_builder import ModelBuilder
 from ..domain.workspace_layout import WorkspaceLayout
 from ..repositories.model_catalog import ModelCatalogRepository
 from ..services.compaction import make_failure_hook, make_persist_hook, thread_summarizer
-from .run_models import ModelBuilder, models_of
+from .run_models import models_of
 
 if TYPE_CHECKING:
     from ..memory import MemoryTurn

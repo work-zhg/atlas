@@ -186,10 +186,6 @@
           "fill(…)"
         ],
         [
-          "-",
-          "past_snapshot(task, 业务日期)"
-        ],
-        [
           "+",
           "takeover(…) -> 接着等"
         ]
@@ -209,10 +205,6 @@
         [
           "+",
           "fill(…)"
-        ],
-        [
-          "-",
-          "render(sql, 业务日期, staging)"
         ],
         [
           "+",
@@ -247,10 +239,6 @@
       "methods": [
         [
           "+",
-          "build(task, 业务日期, staging)"
-        ],
-        [
-          "+",
           "to_seatunnel() -> 配置"
         ]
       ],
@@ -277,10 +265,6 @@
         [
           "+",
           "remove(name)"
-        ],
-        [
-          "+",
-          "sweep()     # 删没人要的"
         ]
       ],
       "responsibility": "和 Kubernetes 打交道的唯一地方。Pod 名由运行编号和尝试号拼成，重复起会被 K8s 拒绝。密码放一次性 Secret，挂在 Pod 名下，Pod 一删它跟着没。"

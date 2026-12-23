@@ -1,10 +1,10 @@
 """接入知识库服务（atlas-knowledge）：知识集（doc/design/knowledge-set-design.html）。
 
     KnowledgeClient         调知识库的检索接口 /v1（内网免令牌：带本次调用的身份请求头）
-    resolve_knowledge()     每轮按这一轮的权限问知识库：选定的（或能读的全部）知识集，
+    KnowledgeService.resolve  每轮按这一轮的权限问知识库：选定的（或能读的全部）知识集，
                             每个带上其中能读的库
     TurnKnowledge.catalog() 第一层：追加进提示词的知识集目录「可查的知识」（§3.1）
-    make_knowledge_tools()  第二层：原生智能体的 knowledge_list / knowledge_search（§3.2）
+    KnowledgeTools            第二层：原生智能体的 knowledge_list / knowledge_search（§3.2）
     cli_tool_names()        CLI 看到的两个工具名：CLI 经 MCP 网关上的知识库平台服务调同样的两个工具
                             （知识库登记成网关的平台服务，下发项在 cli/capabilities.py）
 
@@ -42,26 +42,25 @@ from opentelemetry.trace import SpanKind
 from ..errors import CapabilityUnavailable
 from ..outbound import CallIdentity, current_identity, outbound_headers, use_identity
 from ..telemetry import tracer
+from .mcp.cli import gateway_entry
 
 __all__ = [
     "KNOWLEDGE_LIST_TOOL",
     "KNOWLEDGE_SEARCH_TOOL",
     "KnowledgeBase",
     "KnowledgeClient",
+    "KnowledgeService",
+    "KnowledgeTools",
     "KnowledgeUnavailable",
+    "RecordFormatter",
     "Resolution",
     "ResolvedSet",
     "Retrieved",
     "TurnKnowledge",
     "base_labels",
     "cli_tool_names",
-    "format_list",
-    "format_records",
     "make_knowledge_client",
-    "make_knowledge_tools",
-    "readable_sets_as",
     "require_client",
-    "resolve_knowledge",
     "skipped_message",
 ]
 
@@ -190,31 +189,6 @@ def require_client(settings: Any) -> KnowledgeClient:
     return client
 
 
-async def readable_sets_as(
-    settings: Any, auth_uid: UUID, set_ids: list[str] | None = None
-) -> list[dict[str, Any]] | None:
-    """按 auth_uid（权限主体）的身份问知识库「能用哪些知识集」：编辑器列可选的知识集、保存时
-    校验、身份页签都用它（运行时由知识库按 X-Auth-Uid 自己判）。
-
-    没接知识库 → None；知识库不可用抛 KnowledgeUnavailable。set_ids 为 None = 全部能用的。
-    """
-    client = make_knowledge_client(settings)
-    if client is None:
-        return None
-    saved = current_identity()
-    use_identity(
-        CallIdentity(
-            uid=saved.uid if saved else auth_uid,
-            auth_uid=auth_uid,
-            tenant_id=saved.tenant_id if saved else None,
-        )
-    )
-    try:
-        return await client.readable_sets(set_ids)
-    finally:
-        use_identity(saved)
-
-
 # ───────────────────────────────────────────── 每轮展开
 
 
@@ -324,7 +298,7 @@ def set_labels(rows: list[dict[str, Any]]) -> list[str]:
 
 @dataclass(frozen=True)
 class Resolution:
-    """resolve_knowledge 的结果。turn 为 None = 这一轮没有能查的知识集。"""
+    """KnowledgeService.resolve 的结果。turn 为 None = 这一轮没有能查的知识集。"""
 
     turn: TurnKnowledge | None
     #: 选定了、但这一轮用不了的知识集 id（没有能读的库，或已删除）
@@ -360,50 +334,6 @@ class Resolution:
         return out
 
 
-async def resolve_knowledge(settings: Any, spec: KnowledgeSpec) -> Resolution:
-    """按这一轮的调用身份问知识库能用哪些知识集、每个里面能读哪些库（§4 第 2、3 步）。
-
-    ★ 身份是这一轮的 X-Auth-Uid：以使用者为权限时每个人看到、查到的是自己能读的。
-    ★ 选定的知识集用不了（一个能读的库都没有，或已删除）：不列出，经 skipped 提示 —— 知识集的
-      介绍可能提到具体的库，不能让读不到的人看到（§6.1）。
-    ★ 选了知识集却没接知识库服务：明确失败（§13.2）。知识库服务**不可用**：提示用户，这一轮
-      照常进行、不用知识库 —— 不让知识库成为对话的硬依赖。
-    """
-    if not spec.enabled:
-        return Resolution(None)
-    selected = spec.scope == "selected"
-    client = make_knowledge_client(settings)
-    if client is None:
-        if selected:
-            raise KnowledgeUnavailable(
-                "智能体选了知识集，但服务端未接入知识库服务（KNOWLEDGE_BASE_URL）"
-            )
-        return Resolution(None)  # 「全部」本来就可以是空的
-    try:
-        rows = await client.readable_sets(list(spec.set_ids) if selected else None)
-    except KnowledgeUnavailable as exc:
-        logger.warning("取可用知识集失败，本轮不用知识库：%s", exc)
-        return Resolution(None, unavailable="知识库服务暂时不可用，这一轮没有使用知识库")
-    rows = [r for r in rows if r.get("datasets")]
-    if selected:
-        # 按智能体里选的顺序
-        order = {sid: i for i, sid in enumerate(spec.set_ids)}
-        rows = sorted((r for r in rows if str(r["id"]) in order), key=lambda r: order[str(r["id"])])
-    sets = tuple(
-        ResolvedSet(
-            id=str(r["id"]),
-            name=label,
-            description=str(r.get("description") or ""),
-            top_k=int(r.get("top_k") or 4),
-            bases=tuple(KnowledgeBase.of(d) for d in r["datasets"]),
-        )
-        for r, label in zip(rows, set_labels(rows), strict=True)
-    )
-    got = {s.id for s in sets}
-    skipped = [sid for sid in spec.set_ids if sid not in got] if selected else []
-    return Resolution(TurnKnowledge(sets) if sets else None, skipped=skipped)
-
-
 # ───────────────────────────────────────────── 渲染
 
 
@@ -415,78 +345,82 @@ def skipped_message(count: int, *, acts_as_agent: bool) -> str:
     )
 
 
-def format_list(
-    set_name: str, entries: list[tuple[str, KnowledgeBase]], *, keyword: str, page: int
-) -> str:
-    """knowledge_list 的结果。entries：(库在工具里的名称, 库)，已按名称排好、按关键词筛过。"""
-    cond = f"名称或介绍包含「{keyword}」的" if keyword else ""
-    if not entries:
-        return f"「{set_name}」里没有{cond}知识库。"
-    pages = math.ceil(len(entries) / PAGE_SIZE)
-    page = min(max(page, 1), pages)
-    shown = entries[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
-    lines = [f"「{set_name}」里{cond}知识库，共 {len(entries)} 个（{_DATA_NOTE}）："]
-    for i, (label, b) in enumerate(shown, (page - 1) * PAGE_SIZE + 1):
-        # 介绍自己带了句末标点的，去掉再接「。N 篇文档」，免得出现「。。」
-        desc = _clean(b.description, DESCRIPTION_LIMIT).rstrip("。.；;，, ")
-        updated = (b.updated_at or "")[:10]
-        stat = f"{b.document_count} 篇文档" + (f"，更新于 {updated}" if updated else "")
-        lines.append(f"{i}. {label}" + (f" —— {desc}" if desc else "") + f"。{stat}")
-    if page < pages:
-        lines.append(f"（第 {page}/{pages} 页，用 page={page + 1} 看下一页）")
-    return "\n".join(lines)
+class RecordFormatter:
+    """检索、列库的结果 → 模型读的文本。"""
 
+    @staticmethod
+    def listing(
+        set_name: str, entries: list[tuple[str, KnowledgeBase]], *, keyword: str, page: int
+    ) -> str:
+        """knowledge_list 的结果。entries：(库在工具里的名称, 库)，已按名称排好、按关键词筛过。"""
+        cond = f"名称或介绍包含「{keyword}」的" if keyword else ""
+        if not entries:
+            return f"「{set_name}」里没有{cond}知识库。"
+        pages = math.ceil(len(entries) / PAGE_SIZE)
+        page = min(max(page, 1), pages)
+        shown = entries[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+        lines = [f"「{set_name}」里{cond}知识库，共 {len(entries)} 个（{_DATA_NOTE}）："]
+        for i, (label, b) in enumerate(shown, (page - 1) * PAGE_SIZE + 1):
+            # 介绍自己带了句末标点的，去掉再接「。N 篇文档」，免得出现「。。」
+            desc = _clean(b.description, DESCRIPTION_LIMIT).rstrip("。.；;，, ")
+            updated = (b.updated_at or "")[:10]
+            stat = f"{b.document_count} 篇文档" + (f"，更新于 {updated}" if updated else "")
+            lines.append(f"{i}. {label}" + (f" —— {desc}" if desc else "") + f"。{stat}")
+        if page < pages:
+            lines.append(f"（第 {page}/{pages} 页，用 page={page + 1} 看下一页）")
+        return "\n".join(lines)
 
-def format_records(query: str, records: list[dict[str, Any]], skipped: int = 0) -> str:
-    """knowledge_search 的结果。★ 空结果要明说，否则模型会把「没查到」当成工具坏了。"""
-    note = f"\n\n（另有 {skipped} 个知识库没有访问权限，已跳过。）" if skipped else ""
-    if not records:
-        return f"知识库里没有找到与「{query}」相关的内容。{note}"
-    parts = []
-    for i, r in enumerate(records, 1):
-        name = r.get("document_name") or "未命名文档"
-        # 按标题分段的结果带标题路径：模型据此知道这段在文档里的位置
-        where = " > ".join(r.get("title_path") or [])
-        title = f"[{i}] 《{name}》{' ' + where if where else ''}（库：{r.get('dataset_name', '')}）"
-        parts.append(f"{title}\n{str(r.get('content') or '').strip()}")
-    return (
-        f"与「{query}」相关的资料，共 {len(records)} 段（{_DATA_NOTE}）：\n\n"
-        + "\n\n".join(parts)
-        + note
-    )
+    @staticmethod
+    def render(query: str, records: list[dict[str, Any]], skipped: int = 0) -> str:
+        """knowledge_search 的结果。★ 空结果要明说，否则模型会把「没查到」当成工具坏了。"""
+        note = f"\n\n（另有 {skipped} 个知识库没有访问权限，已跳过。）" if skipped else ""
+        if not records:
+            return f"知识库里没有找到与「{query}」相关的内容。{note}"
+        parts = []
+        for i, r in enumerate(records, 1):
+            name = r.get("document_name") or "未命名文档"
+            # 按标题分段的结果带标题路径：模型据此知道这段在文档里的位置
+            where = " > ".join(r.get("title_path") or [])
+            title = (
+                f"[{i}] 《{name}》{' ' + where if where else ''}（库：{r.get('dataset_name', '')}）"
+            )
+            parts.append(f"{title}\n{str(r.get('content') or '').strip()}")
+        return (
+            f"与「{query}」相关的资料，共 {len(records)} 段（{_DATA_NOTE}）：\n\n"
+            + "\n\n".join(parts)
+            + note
+        )
 
 
 # ───────────────────────────────────────────── 原生工具（第二层）
 
 
-def make_knowledge_tools(
-    client: KnowledgeClient, turn: TurnKnowledge, *, source_ref: str
-) -> list[ToolSpec]:
-    """knowledge_list / knowledge_search。知识集和库都闭包捕获，参数里只有名称（§6.2）。
+class KnowledgeTools:
+    """knowledge_list / knowledge_search。知识集和库由这里持有，参数里只有名称（§6.2）。
 
     只有一个知识集时去掉 knowledge_set 参数（§3.2）。
     """
-    single = turn.sets[0] if len(turn.sets) == 1 else None
-    set_names = [s.name for s in turn.sets]
-    set_prop = {
-        "type": "string",
-        "enum": set_names,
-        "description": "知识集名称：提示词「可查的知识」里列出的之一",
-    }
 
-    def pick(name: str) -> ResolvedSet | str:
+    def __init__(self, client: KnowledgeClient, turn: TurnKnowledge, *, source_ref: str) -> None:
+        self._client = client
+        self._turn = turn
+        self._source_ref = source_ref
+        self._single = turn.sets[0] if len(turn.sets) == 1 else None
+        self._set_names = [s.name for s in turn.sets]
+
+    def _pick(self, name: str) -> ResolvedSet | str:
         """→ 知识集，或说明哪里填错了的文字（直接作为工具结果，不去检索）。"""
-        if single is not None:
-            return single
-        found = turn.get(name.strip())
+        if self._single is not None:
+            return self._single
+        found = self._turn.get(name.strip())
         if found is not None:
             return found
-        return f"没有知识集「{name}」，可选：{'、'.join(set_names)}"
+        return f"没有知识集「{name}」，可选：{'、'.join(self._set_names)}"
 
     async def knowledge_list(
-        knowledge_set: str = "", keyword: str = "", page: int = 1, **_: Any
+        self, knowledge_set: str = "", keyword: str = "", page: int = 1, **_: Any
     ) -> str:
-        s = pick(knowledge_set)
+        s = self._pick(knowledge_set)
         if isinstance(s, str):
             return s
         kw = keyword.strip()
@@ -495,15 +429,16 @@ def make_knowledge_tools(
             for label, b in sorted(base_labels(s.bases).items(), key=lambda kv: kv[0])
             if not kw or kw.casefold() in f"{b.name}\n{b.description}".casefold()
         ]
-        return format_list(s.name, entries, keyword=kw, page=page)
+        return RecordFormatter.listing(s.name, entries, keyword=kw, page=page)
 
     async def knowledge_search(
+        self,
         query: str = "",
         knowledge_set: str = "",
         knowledge_bases: list[str] | None = None,
         **_: Any,
     ) -> str:
-        s = pick(knowledge_set)
+        s = self._pick(knowledge_set)
         if isinstance(s, str):
             return s
         if not query.strip():
@@ -521,74 +456,175 @@ def make_knowledge_tools(
                 )
             bases = [named[b] for b in dict.fromkeys(knowledge_bases)]
         try:
-            got = await client.retrieve(
+            got = await self._client.retrieve(
                 [b.id for b in bases[:MAX_SEARCH_DATASETS]],
                 query.strip(),
                 retrieval_config=s.retrieval_config(),
                 source="agent",
-                source_ref=source_ref,
+                source_ref=self._source_ref,
             )
         except KnowledgeUnavailable as exc:
             logger.warning("知识库检索失败：%s", exc)
             return f"知识库暂时不可用（{exc}），这次回答无法引用知识库。"
-        return format_records(query.strip(), got.records, len(got.skipped))
+        return RecordFormatter.render(query.strip(), got.records, len(got.skipped))
 
-    set_param = {} if single else {"knowledge_set": set_prop}
-    set_required = [] if single else ["knowledge_set"]
-    return [
-        ToolSpec(
-            name=KNOWLEDGE_LIST_TOOL,
-            description=(
-                "列出某个知识集里你能查的知识库：名称、介绍、文档数、最近更新时间。"
-                "库很多时可以加关键词，只列名称或介绍里包含它的库；"
-                f"一次最多列 {PAGE_SIZE} 个，更多的翻页。只读。"
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    **set_param,
-                    "keyword": {
-                        "type": "string",
-                        "description": "可选：只列名称或介绍里包含它的库",
+    def specs(self) -> list[ToolSpec]:
+        set_prop = {
+            "type": "string",
+            "enum": self._set_names,
+            "description": "知识集名称：提示词「可查的知识」里列出的之一",
+        }
+        set_param = {} if self._single else {"knowledge_set": set_prop}
+        set_required = [] if self._single else ["knowledge_set"]
+        return [
+            ToolSpec(
+                name=KNOWLEDGE_LIST_TOOL,
+                description=(
+                    "列出某个知识集里你能查的知识库：名称、介绍、文档数、最近更新时间。"
+                    "库很多时可以加关键词，只列名称或介绍里包含它的库；"
+                    f"一次最多列 {PAGE_SIZE} 个，更多的翻页。只读。"
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        **set_param,
+                        "keyword": {
+                            "type": "string",
+                            "description": "可选：只列名称或介绍里包含它的库",
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "可选：页码，从 1 开始",
+                        },
                     },
-                    "page": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "可选：页码，从 1 开始",
-                    },
+                    "required": set_required,
                 },
-                "required": set_required,
-            },
-            call=knowledge_list,
-            # 按 MCP 的注解约定声明只读：审批模式据此判定（runtime/tool_registry.py::tool_effects）
-            annotations={"readOnlyHint": True},
-        ),
-        ToolSpec(
-            name=KNOWLEDGE_SEARCH_TOOL,
-            description=(
-                "在知识集里查资料，返回最相关的几段，每段带出处（文档、章节、所在的库）。"
-                "不指定知识库就查整个知识集；"
-                f"指定时只查这几个库（最多 {MAX_PICK} 个，名称来自 {KNOWLEDGE_LIST_TOOL} 的结果）。"
-                "只读。"
+                call=self.knowledge_list,
+                # 按 MCP 的注解约定声明只读：
+                #   审批模式据此判定（ToolRegistry.effects）
+                annotations={"readOnlyHint": True},
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    **set_param,
-                    "query": {
-                        "type": "string",
-                        "description": "要查的内容，关键词或一句话，越具体越好",
+            ToolSpec(
+                name=KNOWLEDGE_SEARCH_TOOL,
+                description=(
+                    "在知识集里查资料，返回最相关的几段，每段带出处（文档、章节、所在的库）。"
+                    "不指定知识库就查整个知识集；"
+                    f"指定时只查这几个库（最多 {MAX_PICK} 个，名称来自 "
+                    f"{KNOWLEDGE_LIST_TOOL} 的结果）。"
+                    "只读。"
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        **set_param,
+                        "query": {
+                            "type": "string",
+                            "description": "要查的内容，关键词或一句话，越具体越好",
+                        },
+                        "knowledge_bases": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "maxItems": MAX_PICK,
+                            "description": f"可选：只查这几个库，名称来自 "
+                            f"{KNOWLEDGE_LIST_TOOL} 的结果",
+                        },
                     },
-                    "knowledge_bases": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "maxItems": MAX_PICK,
-                        "description": f"可选：只查这几个库，名称来自 {KNOWLEDGE_LIST_TOOL} 的结果",
-                    },
+                    "required": [*set_required, "query"],
                 },
-                "required": [*set_required, "query"],
-            },
-            call=knowledge_search,
-            annotations={"readOnlyHint": True},
-        ),
-    ]
+                call=self.knowledge_search,
+                annotations={"readOnlyHint": True},
+            ),
+        ]
+
+
+# ───────────────────────────────────────────── 入口
+
+
+class KnowledgeService:
+    """智能体绑定的知识集接到运行时的三种方式：原生的两个工具和目录、CLI 经 MCP 网关、编辑器和
+    保存时问「这个主体能用哪些」（c4-model/agent/tools/code-tools-knowledge.html）。"""
+
+    def __init__(self, settings: Any) -> None:
+        self._settings = settings
+
+    async def resolve(self, spec: KnowledgeSpec) -> Resolution:
+        """按这一轮的调用身份问知识库能用哪些知识集、每个里面能读哪些库（§4 第 2、3 步）。
+
+        ★ 身份是这一轮的 X-Auth-Uid：以使用者为权限时每个人看到、查到的是自己能读的。
+        ★ 选定的知识集用不了（一个能读的库都没有，或已删除）：不列出，经 skipped 提示 —— 知识集的
+          介绍可能提到具体的库，不能让读不到的人看到（§6.1）。
+        ★ 选了知识集却没接知识库服务：明确失败（§13.2）。知识库服务**不可用**：提示用户，这一轮
+          照常进行、不用知识库 —— 不让知识库成为对话的硬依赖。
+        """
+        if not spec.enabled:
+            return Resolution(None)
+        selected = spec.scope == "selected"
+        client = make_knowledge_client(self._settings)
+        if client is None:
+            if selected:
+                raise KnowledgeUnavailable(
+                    "智能体选了知识集，但服务端未接入知识库服务（KNOWLEDGE_BASE_URL）"
+                )
+            return Resolution(None)  # 「全部」本来就可以是空的
+        try:
+            rows = await client.readable_sets(list(spec.set_ids) if selected else None)
+        except KnowledgeUnavailable as exc:
+            logger.warning("取可用知识集失败，本轮不用知识库：%s", exc)
+            return Resolution(None, unavailable="知识库服务暂时不可用，这一轮没有使用知识库")
+        rows = [r for r in rows if r.get("datasets")]
+        if selected:
+            # 按智能体里选的顺序
+            order = {sid: i for i, sid in enumerate(spec.set_ids)}
+            rows = sorted(
+                (r for r in rows if str(r["id"]) in order), key=lambda r: order[str(r["id"])]
+            )
+        sets = tuple(
+            ResolvedSet(
+                id=str(r["id"]),
+                name=label,
+                description=str(r.get("description") or ""),
+                top_k=int(r.get("top_k") or 4),
+                bases=tuple(KnowledgeBase.of(d) for d in r["datasets"]),
+            )
+            for r, label in zip(rows, set_labels(rows), strict=True)
+        )
+        got = {s.id for s in sets}
+        skipped = [sid for sid in spec.set_ids if sid not in got] if selected else []
+        return Resolution(TurnKnowledge(sets) if sets else None, skipped=skipped)
+
+    def tools(self, turn: TurnKnowledge, *, source_ref: str) -> list[ToolSpec]:
+        """原生智能体这一轮的 knowledge_list / knowledge_search。"""
+        return KnowledgeTools(require_client(self._settings), turn, source_ref=source_ref).specs()
+
+    def cli_entry(self, *, key: str, user_id: UUID, grant: str | None) -> dict[str, Any]:
+        """CLI 智能体：知识库在 MCP 网关上是平台服务（公开），带智能体的 Key 和身份凭据，知识库按
+        凭据里的 auth-uid 判库级权限。"""
+        service = self._settings.knowledge_mcp_service
+        assert self._settings.mcp_gateway_url  # 取 Key 时已核对过
+        url = f"{self._settings.mcp_gateway_url.rstrip('/')}/mcp/{service}"
+        return gateway_entry(service, url, key=key, user_id=user_id, grant=grant)
+
+    async def readable(
+        self, auth_uid: UUID, set_ids: list[str] | None = None
+    ) -> list[dict[str, Any]] | None:
+        """按 auth_uid（权限主体）的身份问知识库「能用哪些知识集」：编辑器列可选的知识集、保存时
+        校验、身份页签都用它（运行时由知识库按 X-Auth-Uid 自己判）。
+
+        没接知识库 → None；知识库不可用抛 KnowledgeUnavailable。set_ids 为 None = 全部能用的。
+        """
+        client = make_knowledge_client(self._settings)
+        if client is None:
+            return None
+        saved = current_identity()
+        use_identity(
+            CallIdentity(
+                uid=saved.uid if saved else auth_uid,
+                auth_uid=auth_uid,
+                tenant_id=saved.tenant_id if saved else None,
+            )
+        )
+        try:
+            return await client.readable_sets(set_ids)
+        finally:
+            use_identity(saved)

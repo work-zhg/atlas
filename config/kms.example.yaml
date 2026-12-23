@@ -1,0 +1,18 @@
+# kms 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/kms.yaml 再改。集群：改 deploy/local/config/kms.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_kms"
+
+# cors_origins: []
+
+# 一行一把：<编号>=<32 字节的 base64>，第一把是当前的（包新材料），其余只用来解旧的
+# root_keys_file: "/var/run/kms/root-keys"
+
+# 给页面看的来源说明
+# root_keys_source: "K8s Secret atlas-kms-root"
+
+# 审计里记「哪个副本处理的」：K8s 里是 Pod 名
+# instance: "instance-jp-tmp"

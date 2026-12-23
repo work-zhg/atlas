@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 import pytest
-from atlas_knowledge.parse import parse
+from atlas_knowledge.parse import ParserRouter
 from atlas_knowledge.parse.docir import Block, DocIR
 from atlas_knowledge.parse.extractor import extract
 from atlas_knowledge.segment import index_processor as ip
@@ -20,7 +20,7 @@ ALICE = {"X-Uid": "alice"}
 
 @pytest.fixture(scope="module")
 def handbook() -> DocIR:
-    return parse("员工手册.pdf", employee_handbook())
+    return ParserRouter.parse("员工手册.pdf", employee_handbook())
 
 
 def _texts(ir: DocIR) -> list[str]:
@@ -70,7 +70,7 @@ def test_pdf_image_with_caption(handbook: DocIR) -> None:
 
 
 def test_scanned_pdf_is_flagged_not_ocrd() -> None:
-    report = parse("扫描件.pdf", scanned()).report
+    report = ParserRouter.parse("扫描件.pdf", scanned()).report
     assert report["scanned_pages"] == [1]
     assert any("OCR" in w for w in report["warnings"])
 
@@ -83,7 +83,7 @@ def test_pdf_pages_are_released_as_soon_as_they_are_analyzed(
     from atlas_knowledge.parse import pdf_layout
     from pdfplumber.page import Page
 
-    before = parse("员工手册.pdf", employee_handbook())
+    before = ParserRouter.parse("员工手册.pdf", employee_handbook())
     events: list[tuple[str, int]] = []
     analyze, close = pdf_layout._analyze_page, Page.close
 
@@ -97,7 +97,7 @@ def test_pdf_pages_are_released_as_soon_as_they_are_analyzed(
 
     monkeypatch.setattr(pdf_layout, "_analyze_page", analyzing)
     monkeypatch.setattr(Page, "close", closing)
-    after = parse("员工手册.pdf", employee_handbook())
+    after = ParserRouter.parse("员工手册.pdf", employee_handbook())
     n = after.meta["page_count"]
     # 分析一页、关一页，而不是全部分析完才关（pdf 退出时还会再关一遍，那一遍不算）
     assert events[: 2 * n] == [e for i in range(1, n + 1) for e in (("analyze", i), ("close", i))]
@@ -129,7 +129,7 @@ def test_docx_blocks() -> None:
     d.add_paragraph("图 2 报销流程")
     buf = io.BytesIO()
     d.save(buf)
-    ir = parse("制度.docx", buf.getvalue())
+    ir = ParserRouter.parse("制度.docx", buf.getvalue())
     types = [b.type for b in ir.blocks]
     assert types == ["heading", "paragraph", "list_item", "table", "image", "caption"]
     assert ir.blocks[0].level == 1
@@ -155,7 +155,7 @@ def test_pptx_blocks() -> None:
     slide.notes_slide.notes_text_frame.text = "重点讲客户结构"
     buf = io.BytesIO()
     prs.save(buf)
-    ir = parse("规划.pptx", buf.getvalue())
+    ir = ParserRouter.parse("规划.pptx", buf.getvalue())
     assert ir.blocks[0].type == "heading" and ir.blocks[0].text == "季度目标"
     kinds = {b.type for b in ir.blocks}
     assert {"list_item", "table", "image"} <= kinds
@@ -167,12 +167,12 @@ def test_tabular_page_documents_match_legacy_format() -> None:
     """XLSX / CSV 走 DocIR 后，普通分段的输入与原解析器一字不差（老知识库行为不变）。"""
     data = "名称,价格\n苹果,3\n香蕉,\n".encode()
     (legacy,) = extract("a.csv", data)
-    (doc,) = parse("a.csv", data).page_documents()
+    (doc,) = ParserRouter.parse("a.csv", data).page_documents()
     assert doc.page_content == legacy.page_content
 
 
 def test_plain_text_formats_keep_the_text_path() -> None:
-    ir = parse("a.md", "# 标题\n\n正文".encode())
+    ir = ParserRouter.parse("a.md", "# 标题\n\n正文".encode())
     assert ir.is_plain_text and ir.plain_text() == "# 标题\n\n正文"
 
 
@@ -190,7 +190,7 @@ def _rules(**structure: Any) -> dict[str, Any]:
     raw = {"parent_mode": "structure"}
     if structure:
         raw["structure"] = structure
-    return ip.normalize_process_rule(
+    return ip.Chunker.normalize_rule(
         "hierarchical", raw, doc_form="hierarchical_model", max_length=4000
     )[1]
 
@@ -199,7 +199,7 @@ def test_structure_nodes_carry_locator_and_table_header_context(handbook: DocIR)
     for b in handbook.blocks:
         if b.type == "image":
             b.asset = "kb/ds/doc/assets/img1.png"
-    nodes = ip.transform_ir(handbook, doc_form="hierarchical_model", rules=_rules())
+    nodes = ip.Chunker.transform(handbook, doc_form="hierarchical_model", rules=_rules())
     by_title = {n.metadata["title_path"][-1]: n for n in nodes}
     scope = by_title["1.1 适用范围"]
     loc = scope.metadata["source_locator"]
@@ -222,15 +222,15 @@ def test_table_is_an_atomic_block() -> None:
             Block(type="table", table={"rows": rows, "header_rows": 1}, page=1),
         ]
     )
-    nodes = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules(max_length=500))
+    nodes = ip.Chunker.transform(ir, doc_form="hierarchical_model", rules=_rules(max_length=500))
     with_table = [n for n in nodes if "| 名称 | 说明 |" in n.page_content]
     assert len(with_table) == 1
     assert all(f"项目{i}" in with_table[0].page_content for i in range(8))
 
 
 def test_non_structure_modes_get_page_locator(handbook: DocIR) -> None:
-    _, rules = ip.normalize_process_rule("automatic", None, doc_form="text_model", max_length=4000)
-    nodes = ip.transform_ir(handbook, doc_form="text_model", rules=rules)
+    _, rules = ip.Chunker.normalize_rule("automatic", None, doc_form="text_model", max_length=4000)
+    nodes = ip.Chunker.transform(handbook, doc_form="text_model", rules=rules)
     assert nodes and all(n.metadata["source_locator"]["pages"] for n in nodes)
     assert not any(n.page_content.startswith("#") for n in nodes)
 
@@ -300,7 +300,7 @@ def test_article_paragraphs_become_sections() -> None:
             ),
         ]
     )
-    nodes = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules(max_length=500))
+    nodes = ip.Chunker.transform(ir, doc_form="hierarchical_model", rules=_rules(max_length=500))
     assert [n.metadata["title_path"] for n in nodes] == [
         ["第一章 总则", "第一条"],
         ["第一章 总则", "第二条"],

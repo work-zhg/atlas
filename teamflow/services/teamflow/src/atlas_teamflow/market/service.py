@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import structure
 from ..errors import Conflict, Invalid, NotFound
-from .models import CATEGORIES, MarketCopy, MarketTemplate, MarketVersion
+from ..structure import FlowStructure
+from .models import Category, MarketCopy, MarketTemplate, MarketVersion
+from .repository import MarketRepository
 
 __all__ = ["MarketPackage", "MarketService"]
 
@@ -36,12 +36,10 @@ class MarketPackage:
 
 class MarketService:
     def __init__(self, session: AsyncSession) -> None:
-        self.session = session
+        self.repo = MarketRepository(session)
 
     async def get(self, template_uuid: UUID) -> MarketTemplate:
-        t = await self.session.scalar(
-            select(MarketTemplate).where(MarketTemplate.uuid == template_uuid)
-        )
+        t = await self.repo.get(template_uuid)
         if t is None:
             raise NotFound("MARKET_TEMPLATE_NOT_FOUND", "市场模板不存在")
         return t
@@ -55,22 +53,12 @@ class MarketService:
 
         ★ 不分页：市场模板由平台运营人员逐个维护，几十个；页面按分类一屏看完。
         """
-        stmt = select(MarketTemplate).order_by(MarketTemplate.id)
-        if not maintainer:
-            stmt = stmt.where(MarketTemplate.status == "listed")
-        if category:
-            stmt = stmt.where(MarketTemplate.category == category)
-        return list(await self.session.scalars(stmt))
+        return await self.repo.listed(category, everything=maintainer)
 
     async def latest(self, t: MarketTemplate) -> MarketVersion | None:
         if t.latest_version == 0:
             return None
-        return await self.session.scalar(
-            select(MarketVersion).where(
-                MarketVersion.market_template_uuid == t.uuid,
-                MarketVersion.version == t.latest_version,
-            )
-        )
+        return await self.repo.version(t.uuid, t.latest_version)
 
     async def detail(
         self, template_uuid: UUID, *, maintainer: bool = False
@@ -86,22 +74,18 @@ class MarketService:
         name = (name or "").strip()
         if not name or len(name) > 64:
             raise Invalid("VALIDATION_FAILED", "名称必填，最多 64 个字")
-        if category not in CATEGORIES:
-            raise Invalid("VALIDATION_FAILED", "分类不认识")
-        if await self.session.scalar(
-            select(MarketTemplate.uuid).where(MarketTemplate.name == name)
-        ):
+        if await self.repo.by_name(name):
             raise Conflict("NAME_CONFLICT", "市场里已经有同名的模板")
         t = MarketTemplate(
             name=name,
-            category=category,
+            category=Category.parse(category),
             description="",
-            draft=structure.new_structure(),
+            draft=FlowStructure.blank().raw,
             created_by=actor,
             updated_by=actor,
         )
-        self.session.add(t)
-        await self.session.flush()
+        self.repo.add(t)
+        await self.repo.flush()
         return t
 
     async def save_draft(
@@ -114,34 +98,28 @@ class MarketService:
     ) -> MarketTemplate:
         t = await self.get(template_uuid)
         if draft is not None:
-            t.draft = structure.normalize(draft)
+            t.draft = FlowStructure.normalized(draft).raw
         for key in ("description", "who", "icon", "color"):
             if key in meta:
                 setattr(t, key, meta[key] if key == "description" else (meta[key] or None))
         if "category" in meta:
-            if meta["category"] not in CATEGORIES:
-                raise Invalid("VALIDATION_FAILED", "分类不认识")
-            t.category = meta["category"]
+            t.category = Category.parse(meta["category"])
         if "name" in meta and meta["name"] != t.name:
             name = (meta["name"] or "").strip()
             if not name or len(name) > 64:
                 raise Invalid("VALIDATION_FAILED", "名称必填，最多 64 个字")
-            if await self.session.scalar(
-                select(MarketTemplate.uuid).where(
-                    MarketTemplate.name == name, MarketTemplate.uuid != t.uuid
-                )
-            ):
+            if await self.repo.by_name(name, exclude=t.uuid):
                 raise Conflict("NAME_CONFLICT", "市场里已经有同名的模板")
             t.name = name
         t.version += 1
         t.updated_by = actor
-        await self.session.flush()
+        await self.repo.flush()
         return t
 
     async def publish(self, template_uuid: UUID, note: str | None, *, actor: UUID) -> MarketVersion:
         """发布前用流程结构校验，有错误不能发布；第一次发布即上架。"""
         t = await self.get(template_uuid)
-        errors, _ = structure.validate(t.draft)
+        errors, _ = FlowStructure(t.draft).validate()
         if errors:
             raise Invalid("TEMPLATE_INVALID", "模板还有错误，不能发布", errors=errors)
         t.latest_version += 1
@@ -152,11 +130,11 @@ class MarketService:
             note=(note or "").strip()[:500] or None,
             published_by=actor,
         )
-        self.session.add(v)
+        self.repo.add(v)
         if t.status == "draft":
             t.status = "listed"
         t.updated_by = actor
-        await self.session.flush()
+        await self.repo.flush()
         return v
 
     async def set_listed(self, template_uuid: UUID, on: bool, *, actor: UUID) -> MarketTemplate:
@@ -165,24 +143,12 @@ class MarketService:
             raise Conflict("NOT_PUBLISHED", "还没发布过，不能上下架")
         t.status = "listed" if on else "unlisted"
         t.updated_by = actor
-        await self.session.flush()
+        await self.repo.flush()
         return t
 
     async def stats(self, template_uuids: Collection[UUID]) -> dict[UUID, tuple[int, int]]:
         """{市场模板: （拷贝次数，租户数）}；没人拷过的是 (0, 0)。"""
-        out = dict.fromkeys(template_uuids, (0, 0))
-        if out:
-            rows = await self.session.execute(
-                select(
-                    MarketCopy.market_template_uuid,
-                    func.count(),
-                    func.count(func.distinct(MarketCopy.tenant_uuid)),
-                )
-                .where(MarketCopy.market_template_uuid.in_(template_uuids))
-                .group_by(MarketCopy.market_template_uuid)
-            )
-            out.update({uid: (int(copies), int(tenants)) for uid, copies, tenants in rows})
-        return out
+        return await self.repo.count_copies(template_uuids)
 
     # ───────────────────────────── 给团队拷贝
 
@@ -198,7 +164,7 @@ class MarketService:
     async def record_copy(
         self, pkg: MarketPackage, *, tenant: UUID, team: UUID, actor: UUID
     ) -> None:
-        self.session.add(
+        self.repo.add_copy(
             MarketCopy(
                 market_template_uuid=pkg.template_uuid,
                 version=pkg.version,

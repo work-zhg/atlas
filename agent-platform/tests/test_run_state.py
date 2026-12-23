@@ -128,13 +128,13 @@ async def client_and_states(monkeypatch: pytest.MonkeyPatch):
         ]
     )
     states: list[dict[str, Any]] = []
-    real = runtime.engine_run
+    real = runtime.TurnDriver.run
 
-    def spy(segment: Any, **kwargs: Any) -> Any:
+    def spy(self: Any, graph: Any, segment: Any, **kwargs: Any) -> Any:
         states.append(dict(segment.run_state or {}))
-        return real(segment, **kwargs)
+        return real(self, graph, segment, **kwargs)
 
-    monkeypatch.setattr(runtime, "engine_run", spy)
+    monkeypatch.setattr(runtime.TurnDriver, "run", spy)
 
     app = create_app()
     app.state.executor = build_executor(

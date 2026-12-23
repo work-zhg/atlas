@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from atlas_engine.runtime.models import build_chat_model
 
@@ -14,17 +14,6 @@ from ..providers.llm.model_platform import ModelEndpoint, PlatformModel
 
 if TYPE_CHECKING:
     from .segment_data import Segment
-
-
-class ModelBuilder(Protocol):
-    def __call__(
-        self,
-        model_spec: Any,
-        *,
-        base_url: str,
-        api_key: str,
-        headers: Mapping[str, str] | None = None,
-    ) -> Any: ...
 
 
 def default_model_builder(

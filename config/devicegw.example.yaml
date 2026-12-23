@@ -1,0 +1,26 @@
+# devicegw 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/devicegw.yaml 再改。集群：改 deploy/local/config/devicegw.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 自己的库：只放系统参数（应用配置的表）。在线表、会话登记仍在 Redis
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_devicegw"
+
+# 在线表、会话登记（多个实例共享）
+# 【必填】
+redis_url: "redis://localhost:6380/0"
+
+# 本实例的内部地址：写进在线表，Agent 服务按它直接连设备所在的实例。
+# 空 = 按 POD_IP（K8s 注入）+ 端口拼
+# instance_url:
+
+# http_port: 8095
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# Agent 服务连会话流时带的令牌（内网也校验一道）；空 = 不校验
+# internal_token:
+
+# 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+# ops_api_key:

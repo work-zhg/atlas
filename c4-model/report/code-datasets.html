@@ -152,7 +152,7 @@
         ],
         [
           "+",
-          "report_missing(dataset_uuid) · delete"
+          "delete"
         ]
       ]
     },
@@ -209,16 +209,7 @@
           "row_version  # 口径版本"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "usable(code) -> bool"
-        ],
-        [
-          "+",
-          "apply(diff: SchemaDiff)"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "repo",
@@ -241,11 +232,7 @@
         ],
         [
           "+",
-          "claim_due(limit) -> [Dataset]"
-        ],
-        [
-          "+",
-          "datasets_on(conn_uuid) -> int"
+          "count_on(conn_uuid) -> int"
         ]
       ]
     },
@@ -340,7 +327,7 @@
         2.5,
         5.0
       ],
-      "responsibility": "建数据集（或加入新列）时记下的表结构；和库里现在的比出缺了、多了、类型放宽了的列。",
+      "responsibility": "某一时刻的表结构。建数据集（或加入新列）时记下一份；核对时把库里现在的那份和数据集在用的字段比，标出缺了、多了的列。",
       "attributes": [
         [
           "+",
@@ -350,7 +337,11 @@
       "methods": [
         [
           "+",
-          "diff(current) -> SchemaDiff"
+          "of(库里的列) · with_column(列)"
+        ],
+        [
+          "+",
+          "diff(数据集的字段, 忽略的列) -> SchemaDiff"
         ]
       ]
     },
@@ -382,10 +373,6 @@
         [
           "+",
           "display(labels)  # SUM([毛利]) / SUM([销售额])"
-        ],
-        [
-          "+",
-          "suggest_type(value) -> 数据类型"
         ]
       ]
     },
@@ -398,7 +385,7 @@
         -1.4,
         7.0
       ],
-      "responsibility": "表达式的规矩，保证它永远是「一组行聚合出来的一个数」：五个函数；字段必须在函数里、函数不嵌套；只认本数据集字段（隐藏的也认）；SUM / AVG / MIN / MAX 只收数值，COUNT(DISTINCT) 收维度；AVG(a / b) 只提醒不拦。",
+      "responsibility": "表达式的规矩，保证它永远是「一组行聚合出来的一个数」：五个函数；字段必须在函数里、函数不嵌套；只认本数据集字段（隐藏的也认）；SUM / AVG / MIN / MAX 只收数值，COUNT(DISTINCT) 收维度；AVG(a / b) 只提醒不拦。解析到哪儿就核对到哪儿，错误才指得到具体位置。",
       "attributes": [
         [
           "+",
@@ -408,7 +395,11 @@
       "methods": [
         [
           "+",
-          "check(node, fields) -> [错误 | 提醒]"
+          "function(词) · inside_function(词) · field(词)"
+        ],
+        [
+          "+",
+          "check(函数, 参数) -> [提醒] | ExprError"
         ]
       ]
     }

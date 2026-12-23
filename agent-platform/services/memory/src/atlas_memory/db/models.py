@@ -10,7 +10,7 @@
 ★ 多租户（迁移 m0002）：作用域是产品自带的定义，所有租户共用；实例及以下归租户（TenantOwned），
   查询按当前租户自动过滤，同一个「作用域 + 关联主键」在每个租户里各是一个实例。
 ★ 不建外键（与其它服务一致）：引用完整性由 service 层保证。
-★ 条目编号、版本号都由实例行上的计数器分配，只在实例锁内递增（store.py）：
+★ 条目编号、版本号都由实例行上的计数器分配，只在实例锁内递增（MemoryInstance）：
     · 编号在实例内递增，之后不再改变 —— 移动、拆分都不动它（§3.4）
     · 版本号按实例统一递增：主题每次变化都拿一个新值。不用主题各自从 1 数起 ——
       主题被拆掉后再建同名主题，各自计数会让新主题的版本号撞上客户端记着的旧值
@@ -83,7 +83,7 @@ class Scope(_Row, Base):
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
 
-class Instance(TenantOwned, _Row, Base):
+class MemoryInstance(TenantOwned, _Row, Base):
     __tablename__ = "mem_instance"
 
     scope_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
@@ -105,6 +105,22 @@ class Instance(TenantOwned, _Row, Base):
         UniqueConstraint("tenant_uuid", "scope_uuid", "key_text"),
         Index("ix_mem_instance_key", "key", postgresql_using="gin"),
     )
+
+    # ★ 两个计数器只在实例锁内递增（InstanceRepository.lock）
+
+    def next_version(self) -> int:
+        self.version_seq += 1
+        return self.version_seq
+
+    def next_number(self) -> int:
+        self.entry_seq += 1
+        return self.entry_seq
+
+    def mark_registered(self, owner_uid: str | None) -> None:
+        """owner_uid = 这次写入用户中心的 Owner；None = 早已有人登记过。"""
+        self.uc_registered = True
+        if owner_uid is not None:
+            self.owner_uid = owner_uid
 
 
 class Topic(TenantOwned, _Row, Base):
@@ -135,6 +151,21 @@ class Topic(TenantOwned, _Row, Base):
         ),
     )
 
+    def revise(self, description: str | None, attrs: dict[str, Any] | None) -> None:
+        if description is not None:
+            self.description = description.strip()
+        if attrs is not None:
+            self.attrs = attrs
+
+    def mark_split(self, codes: list[str], version: int) -> None:
+        self.status = "split"
+        self.split_into = codes
+        self.version = version
+        self.entry_count = self.char_count = 0
+
+    def retire(self) -> None:
+        self.status = "deleted"
+
 
 class Entry(TenantOwned, _Row, Base):
     """一条条目。created_at = 入库时间（追溯用）；occurred_at = 客户端给的时间（判断先后用）。"""
@@ -164,6 +195,23 @@ class Entry(TenantOwned, _Row, Base):
         UniqueConstraint("instance_uuid", "number"),
         Index("ix_mem_entry_topic", "topic_uuid", "status"),
     )
+
+    def retire(self, rev_uuid: UUID, at: datetime, successor: int | None) -> None:
+        """successor 为空 = 被遗忘（只删除、没有新增）。"""
+        self.status = "deleted"
+        self.retired_rev_uuid = rev_uuid
+        self.retired_at = at
+        self.superseded_by = successor
+
+    def revive(self, topic: Topic) -> None:
+        self.move_to(topic)
+        self.status = "active"
+        self.retired_rev_uuid = None
+        self.retired_at = None
+        self.superseded_by = None
+
+    def move_to(self, topic: Topic) -> None:
+        self.topic_uuid = topic.uuid
 
 
 class Revision(TenantOwned, _Row, Base):
@@ -202,3 +250,33 @@ class Revision(TenantOwned, _Row, Base):
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
     )
+
+    def mark_undone(self, by: UUID) -> None:
+        self.undone_by_uuid = by
+
+    def scrub(self, gone: set[int]) -> bool:
+        """去掉这些编号。返回 True = 只剩空壳（写入、撤销、恢复什么都不剩），整条该删。
+
+        ★ 结果副本（result）里有条目原文，碰到就清空 —— 彻底删除要连原文的副本一起删。
+        """
+        removed = [n for n in self.removed or [] if n not in gone]
+        added = [n for n in self.added or [] if n not in gone]
+        if self.kind in ("write", "undo", "restore") and not removed and not added:
+            return True
+        self.removed, self.added, self.result = removed, added, None
+        self.detail = _strip_detail(self.detail, gone)
+        return False
+
+
+def _strip_detail(detail: dict[str, Any] | None, gone: set[int]) -> dict[str, Any] | None:
+    if not detail:
+        return detail
+    out = dict(detail)
+    if isinstance(out.get("entries"), list):
+        out["entries"] = [n for n in out["entries"] if n not in gone]
+    if isinstance(out.get("groups"), list):
+        out["groups"] = [
+            {**g, "entries": [n for n in g.get("entries", []) if n not in gone]}
+            for g in out["groups"]
+        ]
+    return out

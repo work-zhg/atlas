@@ -17,20 +17,20 @@ import httpx
 import pytest
 from atlas_agent.config import Settings
 from atlas_agent.errors import InvalidReference
-from atlas_agent.providers.filesystem.skill_copy import SkillUnavailable, resolve_skills
+from atlas_agent.providers.filesystem.skill_copy import SkillResolver, SkillUnavailable
 from atlas_agent.providers.mcp import (
     AgentAccess,
     CallContext,
     KeyAuth,
     McpServerConfig,
-    McpSessions,
     McpUnavailable,
     NativeMcpTools,
+    SegmentSessions,
 )
 from atlas_agent.providers.mcp.catalog import McpToolDef, ServerSnapshot
 from atlas_agent.providers.mcp.cli import cli_mcp_servers
 from atlas_agent.schemas.agent import AgentSpecIn, SkillRefIn, SubAgentSpecIn
-from atlas_agent.services.spec_refs import resolve_spec_refs
+from atlas_agent.services.spec_refs import ReferenceGuard
 from atlas_agent.skills import (
     FakeSkillDirectory,
     HttpSkillDirectory,
@@ -47,6 +47,10 @@ from atlas_skill.schemas import SkillCatalogItem, SkillVersionBrief, SkillVersio
 from atlas_tenancy import TenantScope
 
 from tests.fake_uc import AS_USER, TEST_TENANT
+
+
+async def _pin(spec: Any, *, settings: Any, redis: Any, previous: Any = None) -> Any:
+    return await ReferenceGuard(settings, redis).pin(spec, previous=previous)
 
 
 def _settings(**kw: Any) -> Settings:
@@ -103,19 +107,18 @@ def test_skill_slug_of(args: Any, slug: str | None) -> None:
 
 async def test_runner_emits_notices_right_after_run_started() -> None:
     from atlas_agent.executor.segment_data import Segment
-    from atlas_engine.runtime.assemble import build_graph
-    from atlas_engine.runtime.runner import run as engine_run
+    from atlas_engine.runtime.runner import TurnDriver
 
     from tests.fakes import text_model
+    from tests.graphs import build_graph
 
     spec = AgentSpec(slug="a", name="A", system_prompt="p", model=ModelSpec(model="claude-opus-5"))
     notice = (EventType.SKILL_SKIPPED, {"slug": "x", "version": 1, "reason": "revoked"})
     events = [
         e
-        async for e in engine_run(
+        async for e in TurnDriver(uuid.uuid4()).run(
+            build_graph(spec, text_model("hi")),
             Segment(spec=spec, input_content="q", thread=None),  # type: ignore[arg-type]
-            run_id=uuid.uuid4(),
-            graph=build_graph(spec, text_model("hi")),
             notices=[notice],
         )
     ]
@@ -229,7 +232,9 @@ async def test_resolve_skills_always_carries_the_storage_key() -> None:
     """不要描述（建会话、子智能体、CLI）也要查版本：拷贝要按它的 storage_key。"""
     fake = FakeSkillDirectory()
     fake.add("demo", 1, storage_key=f"{TEST_TENANT}/_skills/demo/1/")
-    [meta], _ = await resolve_skills([SkillRefSpec("demo", 1)], fake, with_descriptions=False)
+    [meta], _ = await SkillResolver(fake).resolve(
+        [SkillRefSpec("demo", 1)], with_descriptions=False
+    )
     assert (meta.description, meta.storage_key) == ("demo", f"{TEST_TENANT}/_skills/demo/1/")
 
 
@@ -247,7 +252,7 @@ async def test_many_skills_cost_one_request(tmp_path: Path) -> None:
     assert [c for c in server.calls if "/versions/" in c] == ["/internal/skills/versions/batch"]
 
     server.calls.clear()
-    metas, _ = await resolve_skills([SkillRefSpec(s, v) for s, v in keys[:-1]], directory)
+    metas, _ = await SkillResolver(directory).resolve([SkillRefSpec(s, v) for s, v in keys[:-1]])
     assert [m.slug for m in metas] == [s for s, _ in keys[:-1]]
     assert [c for c in server.calls if "/versions/" in c] == []
 
@@ -373,9 +378,7 @@ def _spec(**kw: Any) -> AgentSpecIn:
 async def test_unpinned_version_resolves_to_latest(fake_skills: FakeSkillDirectory) -> None:
     fake_skills.add("demo", 1)
     fake_skills.add("demo", 2)
-    out = await resolve_spec_refs(
-        _spec(skills=[{"slug": "demo"}]), settings=_settings(), redis=None
-    )
+    out = await _pin(_spec(skills=[{"slug": "demo"}]), settings=_settings(), redis=None)
     assert [(s.slug, s.version) for s in out.skills] == [("demo", 2)]
 
 
@@ -383,16 +386,12 @@ async def test_revoked_and_disabled_rules(fake_skills: FakeSkillDirectory) -> No
     fake_skills.add("bad", 1, status="revoked", status_reason="外传数据")
     fake_skills.add("old", 1, status="disabled")
     with pytest.raises(InvalidReference, match="紧急下架"):
-        await resolve_spec_refs(
-            _spec(skills=[{"slug": "bad", "version": 1}]), settings=_settings(), redis=None
-        )
+        await _pin(_spec(skills=[{"slug": "bad", "version": 1}]), settings=_settings(), redis=None)
     with pytest.raises(InvalidReference, match="已停用"):
-        await resolve_spec_refs(
-            _spec(skills=[{"slug": "old", "version": 1}]), settings=_settings(), redis=None
-        )
+        await _pin(_spec(skills=[{"slug": "old", "version": 1}]), settings=_settings(), redis=None)
     # 上一版本已经引用着：沿用放行，否则这个 agent 再也改不了别的配置
     previous = _spec(skills=[{"slug": "old", "version": 1}])
-    out = await resolve_spec_refs(
+    out = await _pin(
         _spec(skills=[{"slug": "old", "version": 1}]),
         settings=_settings(),
         redis=None,
@@ -404,11 +403,9 @@ async def test_revoked_and_disabled_rules(fake_skills: FakeSkillDirectory) -> No
 async def test_missing_skill_and_budget(fake_skills: FakeSkillDirectory) -> None:
     fake_skills.add("long", 1, description="长" * 300)
     with pytest.raises(InvalidReference):
-        await resolve_spec_refs(
-            _spec(skills=[{"slug": "nope", "version": 1}]), settings=_settings(), redis=None
-        )
+        await _pin(_spec(skills=[{"slug": "nope", "version": 1}]), settings=_settings(), redis=None)
     with pytest.raises(InvalidReference, match="超过上限"):
-        await resolve_spec_refs(
+        await _pin(
             _spec(skills=[{"slug": "long", "version": 1}]),
             settings=_settings(skill_index_budget_chars=100),
             redis=None,
@@ -420,7 +417,7 @@ async def test_subagent_skills_are_pinned_too(fake_skills: FakeSkillDirectory) -
     sub = SubAgentSpecIn(
         name="helper", model={"model": "claude-sonnet-5"}, skills=[SkillRefIn(slug="demo")]
     )  # type: ignore[arg-type]
-    out = await resolve_spec_refs(_spec(subagents=[sub]), settings=_settings(), redis=None)
+    out = await _pin(_spec(subagents=[sub]), settings=_settings(), redis=None)
     assert out.subagents[0].skills[0].version == 4
 
 
@@ -434,9 +431,7 @@ async def test_saving_reads_the_directory_once(fake_skills: FakeSkillDirectory) 
         SubAgentSpecIn(name=f"h{i}", model={"model": "claude-sonnet-5"}, skills=unpinned)  # type: ignore[arg-type]
         for i in range(4)
     ]
-    out = await resolve_spec_refs(
-        _spec(skills=pinned, subagents=subs), settings=_settings(), redis=None
-    )
+    out = await _pin(_spec(skills=pinned, subagents=subs), settings=_settings(), redis=None)
     assert fake_skills.reads == 2
     assert [s.version for sub in out.subagents for s in sub.skills] == [1] * 24
 
@@ -445,10 +440,8 @@ async def test_without_skill_app_versions_must_be_explicit() -> None:
     override_skill_directory(None)
     settings = _settings(skill_base_url="")
     with pytest.raises(InvalidReference, match="版本号"):
-        await resolve_spec_refs(_spec(skills=[{"slug": "demo"}]), settings=settings, redis=None)
-    out = await resolve_spec_refs(
-        _spec(skills=[{"slug": "demo", "version": 3}]), settings=settings, redis=None
-    )
+        await _pin(_spec(skills=[{"slug": "demo"}]), settings=settings, redis=None)
+    out = await _pin(_spec(skills=[{"slug": "demo", "version": 3}]), settings=settings, redis=None)
     assert out.skills[0].version == 3
 
 
@@ -467,20 +460,24 @@ async def test_resolve_skills_skips_revoked_and_uses_directory_description() -> 
     fake = FakeSkillDirectory()
     fake.add("ok", 1, description="审查过的描述")
     fake.add("bad", 1, status="revoked")
-    metas, skipped = await resolve_skills([SkillRefSpec("ok", 1), SkillRefSpec("bad", 1)], fake)
+    metas, skipped = await SkillResolver(fake).resolve(
+        [SkillRefSpec("ok", 1), SkillRefSpec("bad", 1)]
+    )
     assert [(m.slug, m.description) for m in metas] == [("ok", "审查过的描述")]
     assert skipped == [{"slug": "bad", "version": 1, "reason": "revoked"}]
 
 
 async def test_resolve_skills_without_skill_app_falls_back_to_slug() -> None:
-    metas, skipped = await resolve_skills([SkillRefSpec("demo", 2)], UnconfiguredSkillDirectory())
+    metas, skipped = await SkillResolver(UnconfiguredSkillDirectory()).resolve(
+        [SkillRefSpec("demo", 2)]
+    )
     assert [(m.slug, m.version, m.description) for m in metas] == [("demo", 2, "demo")]
     assert skipped == []
 
 
 async def test_resolve_skills_unknown_version_fails_the_run() -> None:
     with pytest.raises(SkillUnavailable):
-        await resolve_skills([SkillRefSpec("ghost", 1)], FakeSkillDirectory())
+        await SkillResolver(FakeSkillDirectory()).resolve([SkillRefSpec("ghost", 1)])
 
 
 # ═══════════════════════════════════════════════ MCP：复核闸门与定义漂移
@@ -527,8 +524,8 @@ ACCESS = AgentAccess(
 )
 
 
-def _sessions() -> McpSessions:
-    return McpSessions(auth=KeyAuth("mk-test"))
+def _sessions() -> SegmentSessions:
+    return SegmentSessions(auth=KeyAuth("mk-test"))
 
 
 def _cfg(**kw: Any) -> McpServerConfig:
@@ -661,22 +658,18 @@ def mcp_catalog(monkeypatch: pytest.MonkeyPatch) -> _FakeCatalog:
 
 async def test_save_records_digest_and_rejects_unknown_tools(mcp_catalog: _FakeCatalog) -> None:
     settings = _settings()
-    out = await resolve_spec_refs(
-        _spec(tool_names=["mcp:srv:search"]), settings=settings, redis=None
-    )
+    out = await _pin(_spec(tool_names=["mcp:srv:search"]), settings=settings, redis=None)
     assert out.mcp_tool_digests == {"mcp:srv:search": mcp_catalog.snap.tools[0].digest}
 
     # 客户端声称的指纹不算数
     claimed = _spec(tool_names=["mcp:srv:search"], mcp_tool_digests={"x": "y"})
-    out = await resolve_spec_refs(claimed, settings=settings, redis=None)
+    out = await _pin(claimed, settings=settings, redis=None)
     assert "x" not in out.mcp_tool_digests
 
     with pytest.raises(InvalidReference, match="没有工具"):
-        await resolve_spec_refs(
-            _spec(tool_names=["mcp:srv:missing"]), settings=settings, redis=None
-        )
+        await _pin(_spec(tool_names=["mcp:srv:missing"]), settings=settings, redis=None)
     with pytest.raises(InvalidReference, match="未在 MCP 网关注册"):
-        await resolve_spec_refs(_spec(tool_names=["mcp:unknown:x"]), settings=settings, redis=None)
+        await _pin(_spec(tool_names=["mcp:unknown:x"]), settings=settings, redis=None)
 
 
 async def test_save_without_gateway_is_a_dependency_error() -> None:
@@ -684,9 +677,7 @@ async def test_save_without_gateway_is_a_dependency_error() -> None:
 
     # 没配 MCP 网关：不能确认工具存在就写进快照
     with pytest.raises(DependencyUnavailable, match="MCP 网关"):
-        await resolve_spec_refs(
-            _spec(tool_names=["mcp:srv:search"]), settings=_settings(), redis=None
-        )
+        await _pin(_spec(tool_names=["mcp:srv:search"]), settings=_settings(), redis=None)
 
 
 # ═══════════════════════════════════════════════ 使用量（事务内，最后回滚）

@@ -9,12 +9,12 @@ from uuid import uuid4
 
 import boto3
 import pytest
-from atlas_agent.charts import ChartContext, ChartTool, parse_request
+from atlas_agent.charts import ChartContext, ChartTool, RenderChartArgs
 from atlas_agent.charts.catalog import ChartCatalog
 from atlas_agent.charts.data import ChartDataLoader, DataLimits
 from atlas_agent.charts.render import SNAPSHOT_MAX_BYTES, ChartRejected, ChartRendered, ChartService
-from atlas_agent.cli.permission import PermissionDesk
-from atlas_agent.cli.translate.acp_v1 import AcpV1Translator
+from atlas_agent.cli.permission import PermissionAsk, PermissionDesk
+from atlas_agent.cli.translate.acp_v1 import CliUpdateTranslator
 from atlas_agent.cli.translate.platform_results import PlatformToolResults
 from atlas_agent.providers.filesystem import PathEscape, Workspace
 from atlas_agent.providers.filesystem.workspace import FileTooLarge
@@ -22,7 +22,7 @@ from atlas_engine.contracts import InvalidSpec, ToolEffect
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, CliSpec, ModelSpec
 from atlas_engine.contracts.tool_names import CHART_TOOL, RENDER_CHART
-from atlas_engine.runtime.tool_registry import tool_effects, unsupported_tools
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from moto import mock_aws
 
 SALES = [
@@ -50,7 +50,7 @@ class Files:
 
 
 async def render(files: Any = None, **arguments: Any) -> ChartRendered | ChartRejected:
-    return await ChartService().render(parse_request(arguments), files)
+    return await ChartService().render(RenderChartArgs.parse(arguments), files)
 
 
 def rejected(outcome: ChartRendered | ChartRejected) -> str:
@@ -272,7 +272,7 @@ async def test_an_oversized_snapshot_is_rejected() -> None:
     loader = ChartDataLoader(DataLimits(inline_rows=5_000))
     rows = [{"name": "名" * 150, "v": i} for i in range(1_000)]
     out = await ChartService(loader=loader).render(
-        parse_request({"type": "Bar", "data": rows, "xField": "name", "yField": "v"}), None
+        RenderChartArgs.parse({"type": "Bar", "data": rows, "xField": "name", "yField": "v"}), None
     )
     assert isinstance(out, ChartRejected) and "超过上限 256 KB" in out.receipt
 
@@ -349,7 +349,7 @@ async def test_cli_call_keeps_the_chart_out_of_the_cli_result() -> None:
 
 
 def test_chart_is_read_only_and_cli_agents_may_tick_it() -> None:
-    assert tool_effects()[RENDER_CHART] is ToolEffect.READ
+    assert TOOL_REGISTRY.effects()[RENDER_CHART] is ToolEffect.READ
     model = ModelSpec(model="m")
     cli = CliSpec(cli_type="claude-code")
     AgentSpec(
@@ -372,7 +372,7 @@ def test_chart_is_read_only_and_cli_agents_may_tick_it() -> None:
             tool_names=("filesystem",),
         ).validate()
     native = AgentSpec(slug="n", name="n", system_prompt="", model=model, tool_names=(CHART_TOOL,))
-    assert unsupported_tools(native) == []
+    assert TOOL_REGISTRY.unsupported(native) == []
 
 
 # ──────────────────────────────────────────────── CLI：按调用 id 补进 tool.completed
@@ -404,7 +404,7 @@ def _completed(call_id: str) -> dict[str, Any]:
 
 def test_the_chart_rides_on_the_matching_tool_completed() -> None:
     platform = PlatformToolResults()
-    translator = AcpV1Translator(platform=platform)
+    translator = CliUpdateTranslator(platform=platform)
     args = {"type": "Line"}
     translator.update(_tool_call("toolu_01", args))
     translator.update(_tool_call("toolu_02", {"type": "Bash"}))
@@ -419,7 +419,7 @@ def test_the_chart_rides_on_the_matching_tool_completed() -> None:
 
 def test_without_a_call_id_the_chart_is_matched_by_tool_and_arguments() -> None:
     platform = PlatformToolResults()
-    translator = AcpV1Translator(platform=platform)
+    translator = CliUpdateTranslator(platform=platform)
     args = {"type": "Pie", "angleField": "v"}
     translator.update(_tool_call("toolu_09", args))
     platform.keep(None, RENDER_CHART, args, {"chart": {"id": "c9"}})
@@ -455,7 +455,7 @@ async def test_cli_permission_for_the_chart_is_granted_without_asking() -> None:
             {"optionId": "reject", "kind": "reject_once"},
         ],
     }
-    assert await desk.ask({"request": request}) == {"optionId": "allow"}
+    assert await desk.ask(PermissionAsk.of({"request": request})) == {"optionId": "allow"}
 
 
 # ──────────────────────────────────────────────── 工作区：整文件读

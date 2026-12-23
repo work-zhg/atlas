@@ -30,14 +30,13 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..capacity import CapacityService
 from ..config import Settings
-from ..redisx import shared_redis
+from ..redisx import shared_events_redis
 from ..repositories.run import LeaseLost
 from ..repositories.run_queue import RunQueue
 from ..stream.relay import EventRelay
@@ -108,6 +107,57 @@ class SlotAdmission:
         self._closed = True
 
 
+class Drainer:
+    """停机交接：先关准入，再把在跑的 run 交给别的实例。"""
+
+    def __init__(
+        self, admission: SlotAdmission, slots: dict[UUID, ExecutionSlot], *, timeout_s: float
+    ) -> None:
+        self._admission = admission
+        #: 与 RunWorker 同一份：关准入之前已经在抢锁的，抢到后也会出现在这里
+        self._slots = slots
+        self.timeout_s = timeout_s
+        self.started = False
+        self._task: asyncio.Task[None] | None = None
+
+    async def drain(self) -> None:
+        """停机交接：关准入，把在跑的 run 交给别的实例。可重复调用，只做一次。
+
+        native 在下一个安全点（工具轮次落库之后）停下；CLI 直接断开 —— 那一轮在 Pod 里
+        照常进行，接手的实例再连回去。等不到安全点的（一个工具跑了很久）到 drain_timeout_s
+        后直接中止，同样交接，最多重做这一轮。兜底任务看到停机中就不再抢。
+        """
+        if self._task is None:
+            self._task = asyncio.create_task(self._drain(), name="run-drain")
+        await asyncio.shield(self._task)
+
+    async def _drain(self) -> None:
+        self.started = True
+        self._admission.close()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.timeout_s
+        announced = False
+        # ★ 循环着等：关准入之前已经在抢锁的那几次，抢到后也会起槽（带着 drain 标记）
+        while running := [s for s in self._slots.values() if s.task and not s.task.done()]:
+            if not announced:
+                logger.info("停机：交接 %d 个在跑的 run", len(running))
+                announced = True
+            for slot in running:
+                if not slot.drain:
+                    slot.drain = True
+                    if slot.cli and slot.task is not None:
+                        slot.task.cancel()
+            tasks = [s.task for s in running if s.task is not None]
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                logger.warning("%d 个 run 没等到安全点，中止后交接", len(tasks))
+                for task in tasks:
+                    task.cancel()
+                await asyncio.wait(tasks, timeout=10)
+                return
+            await asyncio.wait(tasks, timeout=remaining)
+
+
 class RunWorker:
     """一个实例上的执行器，实现 RunExecutor。
 
@@ -144,8 +194,7 @@ class RunWorker:
             (lambda: settings.max_concurrent_runs) if self.executes else 0
         )
         self._slots: dict[UUID, ExecutionSlot] = {}
-        self._draining = False
-        self._drain_task: asyncio.Task[None] | None = None
+        self.drainer = Drainer(self.admission, self._slots, timeout_s=settings.drain_timeout_s)
         #: 定时任务库的两个实例任务（compose.register_jobs 按周期注册）
         self.recovery = RecoveryJob(self, sessionmaker, settings, continuation)
         self.renewer = LeaseRenewer(self, sessionmaker, settings, instance=instance)
@@ -159,7 +208,7 @@ class RunWorker:
 
     @property
     def draining(self) -> bool:
-        return self._draining
+        return self.drainer.started
 
     async def dispatch(self, run_id: UUID) -> None:
         """派发：本实例占到槽、抢到锁就当场开跑；接不下也不报错，run 留在库里排队，
@@ -203,7 +252,7 @@ class RunWorker:
         return True
 
     async def cancel(self, run_id: UUID) -> None:
-        await EventRelay(self._redis()).request_cancel(run_id)
+        await EventRelay(shared_events_redis()).request_cancel(run_id)
 
         # ★ 挂起中的 run **没有进程**会读到这个取消位。
         #
@@ -217,10 +266,10 @@ class RunWorker:
         #     （RunService.cancel），它自己会收自己的尾。
         #   ★ 排队中的同样当场收：租户停用、实例满了时它可能排很久，取消位一小时就过期，
         #     过期后再被领走就照常跑了。
-        #   ★ 不在这里先读状态再判：要不要收由 settle_cancelled 锁住行之后判（lock_unclaimed：
+        #   ★ 不在这里先读状态再判：要不要收由 CancelSettlement 锁住行之后判（lock_unclaimed：
         #     挂起或排队中的才收，已被领走的由在跑的进程看取消位自己收）。这里另判一遍的话，
         #     两份状态列表迟早对不上 —— 原先这里只认挂起，排队中的就漏了
-        await self._continuation.settle_cancelled(run_id)
+        await self._continuation.cancellation.settle(run_id)
 
     async def resume_if_ready(self, run_id: UUID) -> bool:
         """等的事都有结果了就放回排队，并在本实例抢锁。返回是否放回了排队 ——
@@ -262,7 +311,7 @@ class RunWorker:
             old.stop_lost()
 
         # 停机中抢到的（关准入之前已经在抢）：领到就交回去
-        slot = ExecutionSlot(drain=self._draining, tenant=tenant)
+        slot = ExecutionSlot(drain=self.drainer.started, tenant=tenant)
         # ★ 必须给一个**全新的** contextvars.Context。
         #
         #   派发第一次可能在「另一个 run 的执行上下文里」被调用（父 run 的 task 工具起
@@ -354,48 +403,10 @@ class RunWorker:
         if released:
             logger.info("run %s 已交接", run_id)
 
-    def _redis(self) -> aioredis.Redis:
-        """共享的短命令客户端（redisx.RedisComponent）。★ 不关。"""
-        return shared_redis()
-
     # ------------------------------------------------------------------ 交接
 
     async def drain(self) -> None:
-        """停机交接：关准入，把在跑的 run 交给别的实例。可重复调用，只做一次。
-
-        native 在下一个安全点（工具轮次落库之后）停下；CLI 直接断开 —— 那一轮在 Pod 里
-        照常进行，接手的实例再连回去。等不到安全点的（一个工具跑了很久）到 drain_timeout_s
-        后直接中止，同样交接，最多重做这一轮。兜底任务看到停机中就不再抢。
-        """
-        if self._drain_task is None:
-            self._drain_task = asyncio.create_task(self._drain(), name="run-drain")
-        await asyncio.shield(self._drain_task)
-
-    async def _drain(self) -> None:
-        self._draining = True
-        self.admission.close()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + self._settings.drain_timeout_s
-        announced = False
-        # ★ 循环着等：关准入之前已经在抢锁的那几次，抢到后也会起槽（带着 drain 标记）
-        while running := [s for s in self._slots.values() if s.task and not s.task.done()]:
-            if not announced:
-                logger.info("停机：交接 %d 个在跑的 run", len(running))
-                announced = True
-            for slot in running:
-                if not slot.drain:
-                    slot.drain = True
-                    if slot.cli and slot.task is not None:
-                        slot.task.cancel()
-            tasks = [s.task for s in running if s.task is not None]
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                logger.warning("%d 个 run 没等到安全点，中止后交接", len(tasks))
-                for task in tasks:
-                    task.cancel()
-                await asyncio.wait(tasks, timeout=10)
-                return
-            await asyncio.wait(tasks, timeout=remaining)
+        await self.drainer.drain()
 
 
 class RecoveryJob(Job):
@@ -528,6 +539,6 @@ class LeaseRenewer(Job):
             elif slot.thread_id is not None:
                 mine[slot.thread_id] = run_id
         with contextlib.suppress(Exception):  # 会话锁跟随租约（§4.4）
-            await EventRelay(shared_redis()).renew_thread_locks(
+            await EventRelay(shared_events_redis()).renew_thread_locks(
                 mine, ttl_s=self._settings.run_lease_s
             )

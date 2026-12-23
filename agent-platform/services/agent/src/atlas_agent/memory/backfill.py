@@ -39,13 +39,13 @@ from sqlalchemy import or_, select
 
 from ..db.models import MemoryBackfill, Message, Run, Thread, ThreadMemory
 from ..db.session import fetch_one
-from ..services.service_models import resolve_service_model
+from ..services.model_access import ModelResolver
 from .client import MemoryEntry, MemoryRejected, MemoryTopic, MemoryUnavailable, ScopeRef
 from .prompts import EXTRACT_PROMPT, SOURCE_LABELS, SPLIT_PROMPT
 from .runtime import SOURCE_AGENT, SOURCE_BACKFILL, SOURCE_USER, MemoryRuntime
 
 if TYPE_CHECKING:
-    from ..executor.run_models import ModelBuilder
+    from ..domain.model_builder import ModelBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +432,7 @@ class Backfiller:
     async def _ask_json(self, prompt: str) -> Any:
         s = self.settings
         # 按平台服务模型配置（service_model「记忆补记」）取 Key 和模型
-        found = await resolve_service_model(s, "memory_backfill")
+        found = await ModelResolver(s).for_purpose("memory_backfill")
         if found is None:
             raise RuntimeError("平台服务「记忆补记」没有可用的模型")
         chat = self._build_model(

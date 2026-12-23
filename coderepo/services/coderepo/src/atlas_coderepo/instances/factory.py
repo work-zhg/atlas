@@ -47,7 +47,8 @@ class HostFactory:
 
     async def build(self, instance: Instance) -> CodeHost:
         try:
-            secret = (await self._kms.decrypt(instance.credential_kms)).get_secret_value()
+            credential = instance.credential
+            secret = (await self._kms.decrypt(credential.secret_kms)).get_secret_value()
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
                 raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，请稍后重试") from exc
@@ -57,8 +58,8 @@ class HostFactory:
             instance.host_kind,
             instance.base_url,
             secret,
-            github_app_id=instance.github_app_id,
-            github_installation_id=instance.github_installation_id,
+            github_app_id=credential.github_app_id,
+            github_installation_id=credential.github_installation_id,
             health=instance.health_state,
             on_health=partial(sink, instance.instance_uuid) if sink else None,
         )

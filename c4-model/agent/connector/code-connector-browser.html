@@ -86,11 +86,7 @@
       "methods": [
         [
           "+",
-          "open_takeover(thread, screen, url) -> window"
-        ],
-        [
-          "+",
-          "close_takeover(window)"
+          "on_browser(channel)"
         ],
         [
           "+",
@@ -160,10 +156,12 @@
         [
           "+",
           "thread · screen（根会话）"
-        ],
+        ]
+      ],
+      "methods": [
         [
           "+",
-          "interactive"
+          "of(head) -> ViewRequest"
         ]
       ]
     },
@@ -229,29 +227,21 @@
     {
       "id": "daemon",
       "kind": "class",
-      "name": "DaemonClient",
+      "name": "DaemonCommand",
       "at": [
         4.2,
         4.6
       ],
       "stereotype": "防腐层",
-      "responsibility": "经本机套接字给守护发命令，命令只有固定几条：这个对话在第几块、开接管窗口、关接管窗口、停止。不转发平台给的任意命令。",
+      "responsibility": "每条命令起一次浏览器守护的命令行（python -m atlas_browserd …），取它的 JSON 结果。命令只有固定几条：这个对话在第几块、开关接管窗口、剪贴板；不转发平台给的任意命令。",
       "methods": [
         [
           "+",
-          "slot_of(screen) -> Slot | None"
+          "run(*args, timeout) -> dict"
         ],
         [
           "+",
-          "open_window(screen, url) -> window"
-        ],
-        [
-          "+",
-          "close_window(window)"
-        ],
-        [
-          "+",
-          "shutdown()"
+          "slot_of(screen) -> int | None"
         ]
       ]
     },

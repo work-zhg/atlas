@@ -145,7 +145,7 @@
     {
       "from": "llm",
       "to": "model",
-      "description": "GET /internal/models（X-Tenant-Id = 星河科技）",
+      "description": "GET /api/v1/models（X-Tenant-Id = 星河科技）",
       "technology": "JSON/HTTP（内部接口）",
       "details": {
         "note": "上一步模型平台的初始化刚把 Qwen4 35B-A3B 加进来，全员可选：选中它。"
@@ -177,7 +177,7 @@
     {
       "from": "agents",
       "to": "model",
-      "description": "建智能体的客户端 Key（/internal/client-keys）",
+      "description": "建智能体的客户端 Key（PUT /api/v1/keys/clients/Agent/{agent_id}）",
       "technology": "JSON/HTTP（内部接口）",
       "details": {
         "note": "新客户端 Key 默认带上全部公有对话模型：Qwen4 35B-A3B 已经在里面，通用助手马上能用。初始化不给 Key 另外分配模型。"

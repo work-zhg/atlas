@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -24,6 +25,7 @@ from uuid import UUID
 import redis.asyncio as aioredis
 
 from ..config import Settings
+from ..db.models import Thread
 from ..device.files import DeviceTarget
 from ..errors import NotFound
 from ..providers.filesystem import WorkspaceListing, make_workspace
@@ -32,7 +34,54 @@ from ..repositories.thread import ThreadRepository
 _KEY = "atlas:preview:{}"
 
 
-class PreviewService:
+@dataclass(frozen=True)
+class PreviewToken:
+    """一张预览令牌能打开哪个工作区。令牌本身是随机串，这里是它在 Redis 里对应的内容。"""
+
+    thread_id: UUID
+    #: 工作区的 key 里有主体段，取的是会话的文件主体而不是当前请求者
+    owner_id: UUID
+    workspace_dir: str
+    space: str | None = None
+
+    @classmethod
+    def of_thread(cls, thread: Thread) -> PreviewToken:
+        return cls(
+            thread.thread_uuid, thread.owner_uuid, thread.workspace_dir, thread.space_prefix or None
+        )
+
+    @classmethod
+    def of_files(cls, owner: UUID) -> PreviewToken:
+        # 整个文件区不属于哪个会话：thread_id 只决定 .atlas/{会话}/，用不到，放人的 id 占位
+        return cls(owner, owner, "")
+
+    def to_json(self) -> dict[str, str]:
+        return {
+            "thread_id": str(self.thread_id),
+            "owner_id": str(self.owner_id),
+            "workspace_dir": self.workspace_dir,
+            **({"space": self.space} if self.space else {}),
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> PreviewToken | None:
+        if "workspace_dir" not in data:
+            return None  # 0044 之前签发的（按旧布局），当作失效：前端会重新签发
+        return cls(
+            UUID(data["thread_id"]),
+            UUID(data["owner_id"]),
+            data["workspace_dir"],
+            data.get("space"),
+        )
+
+    def open(self, settings: Settings) -> WorkspaceListing | None:
+        fs = make_workspace(
+            settings, self.owner_id, self.thread_id, self.workspace_dir, space=self.space
+        )
+        return None if fs is None else WorkspaceListing(fs)
+
+
+class PreviewTokens:
     def __init__(self, redis: aioredis.Redis, settings: Settings) -> None:
         self._redis = redis
         self._settings = settings
@@ -48,25 +97,13 @@ class PreviewService:
             raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
         if not self._settings.workspace_configured:
             raise NotFound("没有配置对象存储，这个部署没有文件能力")
-        thread, _ = found
-        return await self._issue(
-            {
-                "thread_id": str(thread.thread_uuid),
-                # 工作区的 key 里有主体段，取的是会话的文件主体而不是当前请求者
-                "owner_id": str(thread.owner_uuid),
-                "workspace_dir": thread.workspace_dir,
-                **({"space": thread.space_prefix} if thread.space_prefix else {}),
-            }
-        )
+        return await self._issue(PreviewToken.of_thread(found[0]).to_json())
 
     async def issue_files(self, owner: UUID) -> tuple[str, datetime]:
         """为一个人的全部文件（files/，工作空间页面）签发预览令牌。只给本人签发（调用方保证）。"""
         if not self._settings.workspace_configured:
             raise NotFound("没有配置对象存储，这个部署没有文件能力")
-        # 整个文件区不属于哪个会话：thread_id 只决定 .atlas/{会话}/，用不到，放人的 id 占位
-        return await self._issue(
-            {"thread_id": str(owner), "owner_id": str(owner), "workspace_dir": ""}
-        )
+        return await self._issue(PreviewToken.of_files(owner).to_json())
 
     async def issue_device(self, target: DeviceTarget) -> tuple[str, datetime]:
         """本机 CLI 会话：电脑上的项目目录。调用方已核对归属（DeviceFiles.target）。"""
@@ -88,16 +125,8 @@ class PreviewService:
         data: dict[str, Any] = json.loads(raw)
         if data.get("root") == "device":
             return DeviceTarget.from_json(data)
-        if "workspace_dir" not in data:
-            return None  # 0044 之前签发的（按旧布局），当作失效：前端会重新签发
-        fs = make_workspace(
-            self._settings,
-            UUID(data["owner_id"]),
-            UUID(data["thread_id"]),
-            data["workspace_dir"],
-            space=data.get("space"),
-        )
-        return None if fs is None else WorkspaceListing(fs)
+        token_of = PreviewToken.from_json(data)
+        return None if token_of is None else token_of.open(self._settings)
 
     def base_url(self, token: str, *, request_base: str) -> str:
         """站点根地址（以 / 结尾，相对路径据此解析）。"""

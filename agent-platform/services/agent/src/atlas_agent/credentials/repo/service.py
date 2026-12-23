@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...auth.principal import Principal
 from ...config import Settings
-from ...db.models import Credential, CredentialRepoKey
+from ...db.models import Credential, KeyRegistration
 from ...errors import Conflict, NotFound
 from ...outbound import CallIdentity, use_identity
 from ..kinds import CredentialKind, Slot
@@ -128,7 +128,7 @@ class RepoAccounts:
             return [], [], exc.message
         return instances, accounts, None
 
-    async def registrations(self, ids: list[UUID]) -> dict[UUID, list[CredentialRepoKey]]:
+    async def registrations(self, ids: list[UUID]) -> dict[UUID, list[KeyRegistration]]:
         return await self._repo.of_credentials(ids)
 
     async def _instances(self, wanted: Iterable[str]) -> list[RepoInstance]:
@@ -149,7 +149,7 @@ class RepoAccounts:
         agent_name: str,
         instance_id: str,
         username: str | None = None,
-    ) -> tuple[RepoAccount, Credential, CredentialRepoKey]:
+    ) -> tuple[RepoAccount, Credential, KeyRegistration]:
         if owner.kind is not OwnerKind.AGENT:
             raise Conflict("人的代码仓库账号要找代码仓库管理员创建")
         await self.store.require(principal, owner)
@@ -187,12 +187,12 @@ class RepoAccounts:
 
     async def register(
         self, principal: Principal, credential_uuid: UUID, instance_id: str
-    ) -> CredentialRepoKey:
+    ) -> KeyRegistration:
         return (await self.register_many(principal, credential_uuid, [instance_id]))[0]
 
     async def register_many(
         self, principal: Principal, credential_uuid: UUID, instance_ids: Iterable[str]
-    ) -> list[CredentialRepoKey]:
+    ) -> list[KeyRegistration]:
         """一把密钥登记到几个实例。先全部核对（有一个不行就都不登记），再逐个实例加公钥。"""
         row = await self.store.get(principal, credential_uuid)
         if row.kind != CredentialKind.SSH:
@@ -247,11 +247,11 @@ class RepoAccounts:
         instance_name: str,
         username: str,
         actor: UUID,
-        row: CredentialRepoKey | None = None,
-    ) -> CredentialRepoKey:
+        row: KeyRegistration | None = None,
+    ) -> KeyRegistration:
         row = row or await self._repo.at(key.credential_uuid, key.version, instance_id)
         if row is None:
-            row = CredentialRepoKey(
+            row = KeyRegistration(
                 credential_uuid=key.credential_uuid,
                 owner_uuid=key.owner_uuid,
                 version=key.version,
@@ -268,10 +268,10 @@ class RepoAccounts:
                 key.owner_uuid, instance_id, key.public_key, f"{TITLE_PREFIX}{key.name}"[:255]
             )
         except (CodeRepoUnavailable, CodeRepoRejected) as exc:
-            row.state, row.error = FAILED, exc.message[:256]
+            row.failed(exc.message)
             logger.info("SSH 公钥登记到 %s 失败：%s", instance_name, exc.message)
         else:
-            row.state, row.error, row.remote_key_id = REGISTERED, None, remote.remote_key_id
+            row.registered(remote.remote_key_id)
         await self._repo.flush()
         return row
 
@@ -279,7 +279,7 @@ class RepoAccounts:
 
     async def _row_of(
         self, principal: Principal, credential_uuid: UUID, registration_uuid: UUID
-    ) -> tuple[Credential, CredentialRepoKey]:
+    ) -> tuple[Credential, KeyRegistration]:
         cred = await self.store.get(principal, credential_uuid)
         row = await self._repo.get(registration_uuid)
         if row is None or row.credential_uuid != cred.credential_uuid:
@@ -288,7 +288,7 @@ class RepoAccounts:
 
     async def retry(
         self, principal: Principal, credential_uuid: UUID, registration_uuid: UUID
-    ) -> CredentialRepoKey | None:
+    ) -> KeyRegistration | None:
         """失败的重新登记（已经换过版本的登记新版本）；待删除的再删一次。
 
         → 还在的那一行；删掉了为空。"""
@@ -314,7 +314,7 @@ class RepoAccounts:
 
     async def unregister(
         self, principal: Principal, credential_uuid: UUID, registration_uuid: UUID
-    ) -> CredentialRepoKey | None:
+    ) -> KeyRegistration | None:
         """从实例上删掉这把公钥（密钥本身不动）。→ 删不掉时那一行（待删除），删掉了为空。"""
         _, row = await self._row_of(principal, credential_uuid, registration_uuid)
         return None if await self._delete(row, principal.uid) else row
@@ -340,25 +340,25 @@ class RepoAccounts:
                 await self._register(key, row.instance_id, row.instance_name, row.username, who)
             await self._delete(row, who)
 
-    async def _delete(self, row: CredentialRepoKey, actor: UUID) -> bool:
+    async def _delete(self, row: KeyRegistration, actor: UUID) -> bool:
         """按公钥 id 删实例上的公钥。→ 删掉了（或本来就没登记上）为真；连不上、被拒标「待删除」。"""
         row.actor_uuid = actor
         if row.remote_key_id is None:
             await self._repo.remove(row)
             return True
         if self._client is None:
-            row.state, row.error = DELETE_PENDING, "还没有接入代码仓库"
+            row.delete_pending("还没有接入代码仓库")
             await self._repo.flush()
             return False
         try:
             await self._client.delete_key(row.owner_uuid, row.instance_id, row.remote_key_id)
         except CodeRepoRejected as exc:
             if exc.status_code != 404:  # 实例断开了：本系统不再管它，实例上的东西本来也不动
-                row.state, row.error = DELETE_PENDING, exc.message[:256]
+                row.delete_pending(exc.message)
                 await self._repo.flush()
                 return False
         except CodeRepoUnavailable as exc:
-            row.state, row.error = DELETE_PENDING, exc.message[:256]
+            row.delete_pending(exc.message)
             await self._repo.flush()
             return False
         await self._repo.remove(row)
@@ -384,8 +384,8 @@ async def sweep_pending(
     async def fetch() -> list[tuple[UUID, UUID]]:
         async with sessionmaker() as s:
             rows = await s.execute(
-                select(CredentialRepoKey.registration_uuid, CredentialRepoKey.tenant_uuid)
-                .where(CredentialRepoKey.state == DELETE_PENDING)
+                select(KeyRegistration.registration_uuid, KeyRegistration.tenant_uuid)
+                .where(KeyRegistration.state == DELETE_PENDING)
                 .limit(500)
             )
             return [(r[0], r[1]) for r in rows]

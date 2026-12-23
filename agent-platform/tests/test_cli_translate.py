@@ -9,21 +9,19 @@
 
 from __future__ import annotations
 
-from atlas_agent.cli.outcome import note_failed_tool, silent_failure_message
+from atlas_agent.cli.outcome import TurnOutcome
 from atlas_agent.cli.translate.acp_v1 import (
-    AcpV1Translator,
-    model_of,
-    translate_crash,
-    translate_stop,
-    translate_update,
-    usage_of,
+    AnswerBuffer,
+    CliUpdateTranslator,
+    StopMapping,
+    UpdateMapping,
 )
 from atlas_engine.contracts.events import EventType
 
 
 def _one(payload: dict) -> tuple[EventType, dict]:
     """翻一条 update，断言恰好产出一条事件，返回它。"""
-    out = translate_update(payload)
+    out = UpdateMapping.map(payload)
     assert len(out) == 1, f"期望 1 条事件，实际 {len(out)}：{out}"
     return out[0]
 
@@ -58,7 +56,7 @@ def test_thought_chunk_does_not_pollute_the_answer() -> None:
 def test_empty_chunks_produce_nothing() -> None:
     """只带 signature 的占位块不该变成一串空 delta。"""
     for kind in ("agent_message_chunk", "agent_thought_chunk"):
-        assert translate_update({"sessionUpdate": kind, "content": {"text": ""}}) == []
+        assert UpdateMapping.map({"sessionUpdate": kind, "content": {"text": ""}}) == []
 
 
 # ──────────────────────────────────────────────── 工具调用
@@ -167,7 +165,7 @@ def test_an_update_omits_the_fields_it_does_not_carry() -> None:
 def test_in_progress_update_produces_nothing() -> None:
     """中间态不产事件 —— 工具行已由 tool_call 建好，再发只会让它闪烁。"""
     assert (
-        translate_update(
+        UpdateMapping.map(
             {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "status": "in_progress"}
         )
         == []
@@ -223,21 +221,21 @@ def test_unknown_update_produces_no_event_and_does_not_raise() -> None:
     而实际上什么都没坏。这里只记警告（调用方顺带计数），事件一条不产。
     """
     update = {"sessionUpdate": "brand_new_kind_from_the_future", "payload": 42}
-    assert translate_update(update) == []
+    assert UpdateMapping.map(update) == []
     assert update == {"sessionUpdate": "brand_new_kind_from_the_future", "payload": 42}  # 不改输入
 
 
 def test_missing_discriminator_is_also_survivable() -> None:
-    assert translate_update({"content": {"text": "x"}}) == []
+    assert UpdateMapping.map({"content": {"text": "x"}}) == []
     for garbage in (None, "x", 3, [], {"sessionUpdate": 7}):
-        assert translate_update(garbage) == []
+        assert UpdateMapping.map(garbage) == []
 
 
 # ──────────────────────────────────────────────── StopReason
 
 
 def test_end_turn_finishes_the_run() -> None:
-    out = translate_stop("end_turn")
+    out = StopMapping.map("end_turn")
     assert [k for k, _ in out] == [EventType.RUN_FINISHED]
     assert out[0][1]["stop_reason"] == "end_turn"
 
@@ -250,13 +248,13 @@ def test_hitting_a_limit_is_finished_not_failed() -> None:
     设计里记着要还的那条改进。
     """
     for reason in ("max_tokens", "max_turn_requests"):
-        out = translate_stop(reason)
+        out = StopMapping.map(reason)
         assert [k for k, _ in out] == [EventType.RUN_FINISHED], reason
         assert out[0][1]["stop_reason"] == reason
 
 
 def test_refusal_is_a_non_retryable_failure() -> None:
-    out = translate_stop("refusal")
+    out = StopMapping.map("refusal")
     kind, data = out[-1]
     assert kind is EventType.RUN_FAILED
     assert data["error_kind"] == "model_refused"
@@ -264,20 +262,22 @@ def test_refusal_is_a_non_retryable_failure() -> None:
 
 
 def test_cancelled_maps_to_run_cancelled() -> None:
-    out = translate_stop("cancelled")
+    out = StopMapping.map("cancelled")
     assert [k for k, _ in out] == [EventType.RUN_CANCELLED]
 
 
 def test_unknown_stop_reason_still_closes_the_run() -> None:
     """认不出的终了原因照样收尾 —— run 挂在 running 比标错更糟。"""
-    out = translate_stop("something_new")
+    out = StopMapping.map("something_new")
     assert [k for k, _ in out] == [EventType.RUN_FINISHED]
 
 
 def test_usage_rides_along_before_the_terminal_event() -> None:
     """用量必须排在终止事件**之前** —— SSE 收到终止就关连接（events.py）。"""
-    usage = usage_of({"usage": {"inputTokens": 100, "outputTokens": 20, "totalTokens": 120}})
-    out = translate_stop("end_turn", usage)
+    usage = StopMapping.usage(
+        {"usage": {"inputTokens": 100, "outputTokens": 20, "totalTokens": 120}}
+    )
+    out = StopMapping.map("end_turn", usage)
     kinds = [k for k, _ in out]
     assert kinds == [EventType.USAGE_UPDATED, EventType.RUN_FINISHED]
     # 键名与 native 的 normalize_usage 一致，前端不需要分支
@@ -291,7 +291,7 @@ def test_usage_rides_along_before_the_terminal_event() -> None:
 
 def test_adapter_crash_is_retryable() -> None:
     """崩溃是故障不是拒答 —— 用户重试一次通常就好了。"""
-    kind, data = translate_crash("exit code 137")[0]
+    kind, data = StopMapping.crash("exit code 137")[0]
     assert kind is EventType.RUN_FAILED
     assert data["error_kind"] == "runtime_crashed"
     assert data["retryable"] is True
@@ -308,7 +308,7 @@ def test_translate_is_pure_no_seq_no_clock() -> None:
     同一个输入翻两次，结果完全相同 —— 没有任何隐藏状态。
     """
     payload = {"sessionUpdate": "agent_message_chunk", "content": {"text": "同一句"}}
-    assert translate_update(payload) == translate_update(payload)
+    assert UpdateMapping.map(payload) == UpdateMapping.map(payload)
 
 
 # ──────────────────────────────────────────────── 静默失败的措辞
@@ -324,38 +324,38 @@ def test_a_single_failure_arriving_twice_is_counted_once() -> None:
     `?`」——凭空给人添一个要排查的东西
     （doc/detail/suspension.html §12 修正记录 12）。
     """
-    acc: dict[str, str] = {}
+    answer = AnswerBuffer()
     # 平台那条：带名字和原因
-    note_failed_tool(
-        acc, {"call_id": "tc-1", "name": "Write /workspace/x.txt", "result": "用户拒绝了这次调用。"}
+    answer.note_failed(
+        {"call_id": "tc-1", "name": "Write /workspace/x.txt", "result": "用户拒绝了这次调用。"}
     )
     # CLI 那条：同一个 call_id，不带名字
-    note_failed_tool(acc, {"call_id": "tc-1", "status": "error"})
+    answer.note_failed({"call_id": "tc-1", "status": "error"})
 
-    assert acc == {"tc-1": "Write /workspace/x.txt"}, "名字被后到的空值覆盖了"
-    message = silent_failure_message(acc)
+    assert answer.failed_tools == {"tc-1": "Write /workspace/x.txt"}, "名字被后到的空值覆盖了"
+    message = answer.silent_message()
     assert message.endswith("：Write /workspace/x.txt")
     assert "?" not in message
 
 
 def test_an_unnamed_failure_does_not_invent_a_placeholder() -> None:
     """名字一个都拿不到时，不写名字那一段 —— 而不是编一个 `?`。"""
-    acc: dict[str, str] = {}
-    note_failed_tool(acc, {"call_id": "tc-9", "status": "error"})
+    answer = AnswerBuffer()
+    answer.note_failed({"call_id": "tc-9", "status": "error"})
 
-    assert acc == {"tc-9": ""}
-    message = silent_failure_message(acc)
+    assert answer.failed_tools == {"tc-9": ""}
+    message = answer.silent_message()
     assert message.endswith("。"), message
     assert "?" not in message
 
 
 def test_distinct_failures_are_all_listed() -> None:
     """真的失败了两个工具时，两个都要说出来。"""
-    acc: dict[str, str] = {}
-    note_failed_tool(acc, {"call_id": "tc-1", "name": "Write a.txt"})
-    note_failed_tool(acc, {"call_id": "tc-2", "name": "Terminal ls"})
+    answer = AnswerBuffer()
+    answer.note_failed({"call_id": "tc-1", "name": "Write a.txt"})
+    answer.note_failed({"call_id": "tc-2", "name": "Terminal ls"})
 
-    assert silent_failure_message(acc).endswith("：Write a.txt、Terminal ls")
+    assert answer.silent_message().endswith("：Write a.txt、Terminal ls")
 
 
 # ──────────────────────────────────────────────── 新形态补充
@@ -378,7 +378,7 @@ def test_tool_output_in_the_spec_shape_is_read() -> None:
 
 
 def test_usage_is_normalized_to_the_native_keys() -> None:
-    assert usage_of({"usage": {"inputTokens": 3, "thinkingTokens": 2}}) == {
+    assert StopMapping.usage({"usage": {"inputTokens": 3, "thinkingTokens": 2}}) == {
         "input_tokens": 3,
         "output_tokens": 0,
         "total_tokens": 0,
@@ -386,9 +386,9 @@ def test_usage_is_normalized_to_the_native_keys() -> None:
         "cache_creation": 0,
         "thinking_tokens": 2,
     }
-    assert usage_of({"stopReason": "end_turn"}) is None
-    assert usage_of({"usage": "lots"}) is None
-    assert usage_of({"usage": {"inputTokens": "3"}})["input_tokens"] == 0  # type: ignore[index]
+    assert StopMapping.usage({"stopReason": "end_turn"}) is None
+    assert StopMapping.usage({"usage": "lots"}) is None
+    assert StopMapping.usage({"usage": {"inputTokens": "3"}})["input_tokens"] == 0  # type: ignore[index]
 
 
 def test_new_adapter_cache_tokens_are_read() -> None:
@@ -397,7 +397,7 @@ def test_new_adapter_cache_tokens_are_read() -> None:
     数字取自第 0 期实测：adapter 的 input + output + cachedRead == total，即 adapter 的 input
     不含缓存。换算成 native / OTel 的口径后，input 含缓存。
     """
-    usage = usage_of(
+    usage = StopMapping.usage(
         {
             "usage": {
                 "inputTokens": 19659,
@@ -413,7 +413,7 @@ def test_new_adapter_cache_tokens_are_read() -> None:
     assert usage["input_tokens"] == 19659 + 57856  # input 含缓存，与 native 同一口径
     assert usage["input_tokens"] + usage["output_tokens"] == usage["total_tokens"] == 77793
     # 旧 adapter 的字段名照样认
-    assert usage_of({"usage": {"cacheRead": 5, "cacheCreation": 7}})["cache_read"] == 5  # type: ignore[index]
+    assert StopMapping.usage({"usage": {"cacheRead": 5, "cacheCreation": 7}})["cache_read"] == 5  # type: ignore[index]
 
 
 def test_cli_model_is_read_from_quota_meta() -> None:
@@ -421,14 +421,14 @@ def test_cli_model_is_read_from_quota_meta() -> None:
         "stopReason": "end_turn",
         "_meta": {"quota": {"model_usage": [{"model": "deepseek-chat", "token_count": {}}]}},
     }
-    assert model_of(response) == "deepseek-chat"
-    assert model_of({"stopReason": "end_turn"}) is None
-    assert model_of({"_meta": {"quota": {"model_usage": "x"}}}) is None
+    assert StopMapping.model(response) == "deepseek-chat"
+    assert StopMapping.model({"stopReason": "end_turn"}) is None
+    assert StopMapping.model({"_meta": {"quota": {"model_usage": "x"}}}) is None
 
 
 def test_translator_accumulates_the_answer_in_blocks() -> None:
     """正文按段累积：调工具 = 这一段说完了，下一条 delta 另起一段（与 native 同一判据）。"""
-    t = AcpV1Translator()
+    t = CliUpdateTranslator()
 
     def chunk(text: str) -> dict:
         return {"update": {"sessionUpdate": "agent_message_chunk", "content": {"text": text}}}
@@ -444,10 +444,8 @@ def test_translator_blocks_and_times_the_thinking_like_native() -> None:
     一轮结束时没封口的也封上（前端据此停表）。"""
     from datetime import UTC, datetime, timedelta
 
-    from atlas_agent.cli.outcome import terminal_events as _finish
-
     ticks = iter(datetime(2026, 12, 14, tzinfo=UTC) + timedelta(seconds=n) for n in range(100))
-    t = AcpV1Translator(clock=lambda: next(ticks))
+    t = CliUpdateTranslator(clock=lambda: next(ticks))
 
     def note(kind: str, text: str) -> dict:
         return {"update": {"sessionUpdate": kind, "content": {"text": text}}}
@@ -464,7 +462,9 @@ def test_translator_blocks_and_times_the_thinking_like_native() -> None:
     assert [k for k, _ in out] == [EventType.THINKING_COMPLETED, EventType.MESSAGE_DELTA]
     assert out[0][1]["block"] == 1
     t.update(note("agent_thought_chunk", "再想想"))
-    ended = _finish({"kind": "completed", "response": {"stopReason": "end_turn"}}, t, {}, 60.0)
+    ended = TurnOutcome.of(
+        {"kind": "completed", "response": {"stopReason": "end_turn"}}
+    ).terminal_events(t, 60.0)
     assert ended[0] == (EventType.THINKING_COMPLETED, ended[0][1])
     assert ended[0][1]["block"] == 2
     assert t.answer.text == "结论"  # 思考不进正文
@@ -475,19 +475,14 @@ def test_cancelled_turn_with_usage_does_not_crash_and_carries_the_model() -> Non
 
     （usage 是 dict，不是 pydantic 模型。）
     """
-    from atlas_agent.cli.outcome import terminal_events as _finish
-
     response = {
         "stopReason": "cancelled",
         "usage": {"inputTokens": 10, "outputTokens": 2, "cachedReadTokens": 30, "totalTokens": 42},
         "_meta": {"quota": {"model_usage": [{"model": "deepseek-chat"}]}},
     }
-    out = _finish(
-        {"kind": "cancelled", "cause": "idle", "response": response},
-        AcpV1Translator(),
-        {},
-        60.0,
-    )
+    out = TurnOutcome.of(
+        {"kind": "cancelled", "cause": "idle", "response": response}
+    ).terminal_events(CliUpdateTranslator(), 60.0)
     usage = next(data for kind, data in out if kind is EventType.USAGE_UPDATED)
     assert usage["cache_read"] == 30
     assert usage["input_tokens"] == 40  # 10 + 30：含缓存的口径
@@ -497,10 +492,10 @@ def test_cancelled_turn_with_usage_does_not_crash_and_carries_the_model() -> Non
 
 def test_usage_update_becomes_context_usage() -> None:
     """ACP 的上下文用量 → 平台的 context.usage（平台只观测，不改写 CLI 的上下文）。"""
-    from atlas_agent.cli.translate.acp_v1 import translate_update
+    from atlas_agent.cli.translate.acp_v1 import UpdateMapping
     from atlas_engine.contracts.events import EventType
 
-    out = translate_update({"sessionUpdate": "usage_update", "used": 42_000, "size": 200_000})
+    out = UpdateMapping.map({"sessionUpdate": "usage_update", "used": 42_000, "size": 200_000})
     assert out == [
         (
             EventType.CONTEXT_USAGE,
@@ -512,9 +507,9 @@ def test_usage_update_becomes_context_usage() -> None:
             },
         )
     ]
-    assert translate_update({"sessionUpdate": "usage_update", "used": "x", "size": 1}) == []
+    assert UpdateMapping.map({"sessionUpdate": "usage_update", "used": "x", "size": 1}) == []
     assert (
-        translate_update({"sessionUpdate": "available_commands_update", "availableCommands": []})
+        UpdateMapping.map({"sessionUpdate": "available_commands_update", "availableCommands": []})
         == []
     )
 
@@ -529,7 +524,7 @@ def _wrap(update: dict) -> dict:
 def test_streamed_tool_call_gets_its_arguments_from_the_refinement() -> None:
     """★ CLI 在模型刚开始输出工具调用时就发 tool_call（只有标题、rawInput 为空），参数随后由
     tool_call_update 补上。丢掉补全的话工具行永远是「Edit{}」（会话 dcd9a7a0 的 cli-hand）。"""
-    t = AcpV1Translator()
+    t = CliUpdateTranslator()
     started = t.update(
         _wrap(
             {
@@ -578,7 +573,7 @@ def test_streamed_tool_call_gets_its_arguments_from_the_refinement() -> None:
 
 
 def test_locations_only_refinement_previews_the_path() -> None:
-    out = translate_update(
+    out = UpdateMapping.map(
         {
             "sessionUpdate": "tool_call_update",
             "toolCallId": "c2",
@@ -591,7 +586,7 @@ def test_locations_only_refinement_previews_the_path() -> None:
 def test_non_terminal_update_without_refinement_is_still_silent() -> None:
     """只有状态变化（in_progress）的中间态照旧不产事件 —— 否则工具行会闪烁。"""
     assert (
-        translate_update(
+        UpdateMapping.map(
             {"sessionUpdate": "tool_call_update", "toolCallId": "c3", "status": "in_progress"}
         )
         == []
@@ -599,7 +594,7 @@ def test_non_terminal_update_without_refinement_is_still_silent() -> None:
 
 
 def test_terminal_update_carries_late_arguments() -> None:
-    out = translate_update(
+    out = UpdateMapping.map(
         {
             "sessionUpdate": "tool_call_update",
             "toolCallId": "c4",
@@ -613,7 +608,7 @@ def test_terminal_update_carries_late_arguments() -> None:
 
 def test_long_multiline_titles_are_shortened() -> None:
     """claude-agent-acp 把整段 shell 命令当终端工具的标题：名字只留一行（命令在参数预览里）。"""
-    out = translate_update(
+    out = UpdateMapping.map(
         {
             "sessionUpdate": "tool_call_update",
             "toolCallId": "c5",
@@ -622,5 +617,5 @@ def test_long_multiline_titles_are_shortened() -> None:
         }
     )
     assert out[0][1]["name"] == 'python3 -c "…'
-    long = translate_update({"sessionUpdate": "tool_call", "toolCallId": "c6", "title": "x" * 200})
+    long = UpdateMapping.map({"sessionUpdate": "tool_call", "toolCallId": "c6", "title": "x" * 200})
     assert long[0][1]["name"] == "x" * 80 + "…"

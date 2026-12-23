@@ -30,33 +30,33 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 工具接入 - 知识库",
-  "description": "目标领域模型，只画期望的样子、不对照现状。把智能体绑定的知识库接到运行时：检索工具、auto 模式、CLI 经 MCP 网关检索、主体能读哪些库。",
+  "description": "目标领域模型。把智能体选的知识集接到运行时：知识集目录、knowledge_list 和 knowledge_search 两个工具、CLI 经 MCP 网关检索、主体能读哪些库。",
   "component": "工具接入",
   "package": "工具接入 · 知识库（目标模型）",
-  "overview": "知识库领域把智能体绑定的知识库接到运行时，有四种方式：tool 模式给原生智能体一个只读的 knowledge_search 工具；auto 模式每轮先用提问检索，资料并入这一轮的输入；CLI 智能体经 MCP 网关上的知识库平台服务检索，开会话时随网关的服务一起下发；编辑器和保存时问某个主体能读哪些库。检索都按这一轮的主体判权限，由知识库执行。原生智能体的检索范围钉死在智能体选的知识集上，模型改不了；CLI 智能体经网关按名称查，能查的是 auth-uid 能用的知识集（网关不认识知识集，钉不住），权限照样每次按 auth-uid 判。\n\n它不做检索本身（召回、重排、阈值在知识库服务），也不决定智能体绑哪些库（智能体管理）。",
+  "overview": "知识库领域把智能体绑定的知识库接到运行时，有三种方式：给原生智能体两个只读工具 knowledge_list（列出知识集里能查的库）和 knowledge_search（检索），查不查、查哪里由模型决定，平台不自动检索；CLI 智能体经 MCP 网关上的知识库平台服务检索，开会话时随网关的服务一起下发；编辑器和保存时问某个主体能读哪些库。检索都按这一轮的主体判权限，由知识库执行。原生智能体的检索范围钉死在智能体选的知识集上，模型只能从中按名称挑；CLI 智能体经网关按名称查，能查的是 auth-uid 能用的知识集（网关不认识知识集，钉不住），权限照样每次按 auth-uid 判。\n\n它不做检索本身（召回、重排、阈值在知识库服务），也不决定智能体绑哪些库（智能体管理）。",
   "elements": [
     {
       "id": "svc",
       "kind": "class",
       "name": "KnowledgeService",
       "stereotype": "应用服务",
-      "responsibility": "智能体绑定的知识库接到运行时的四种方式，入口都在这里：tool 模式给原生智能体一个 knowledge_search 工具；auto 模式在这一轮调模型之前先检索，参考资料并入这一轮的输入；CLI 智能体在开会话时拿到 MCP 网关上的知识库平台服务（和网关上别的服务一样带智能体的 Key 和身份凭据）；编辑器和保存时问「这个主体能读哪些库」。绑定了知识库但服务没接入或不可用，明确失败，不静默少一种能力。",
+      "responsibility": "智能体绑定的知识库接到运行时的三种方式，入口都在这里：给原生智能体 knowledge_list、knowledge_search 两个工具，并把这一轮能用的知识集目录写进上下文；CLI 智能体在开会话时拿到 MCP 网关上的知识库平台服务（和网关上别的服务一样带智能体的 Key 和身份凭据）；编辑器和保存时问「这个主体能读哪些库」。绑定了知识库但服务没接入或不可用，明确失败，不静默少一种能力。",
       "methods": [
         [
           "+",
-          "tool(spec, ctx) -> knowledge_search"
+          "resolve(spec) -> Resolution（这一轮能用的知识集、目录、提示）"
         ],
         [
           "+",
-          "augment(input, spec, ctx) -> (input', notices)"
+          "tools(turn, *, source_ref) -> knowledge_list、knowledge_search"
         ],
         [
           "+",
-          "cli_entry(spec, ctx) -> MCP 服务项"
+          "cli_entry(*, key, user_id, grant) -> MCP 服务项"
         ],
         [
           "+",
-          "readable(subject, dataset_ids) -> list"
+          "readable(auth_uid, set_ids) -> list"
         ]
       ],
       "at": [
@@ -67,34 +67,25 @@
     {
       "id": "tool",
       "kind": "class",
-      "name": "KnowledgeSearchTool",
+      "name": "KnowledgeTools",
       "stereotype": "领域服务",
-      "responsibility": "原生智能体的 knowledge_search：参数只有查询语句，检索范围钉死在绑定的库上、闭包捕获，不进参数——库 id 能由模型指定，提示词注入就能读到没绑定的库。声明只读（readOnlyHint），任何审批模式都不用问人。检索失败交回一句说明，不让整轮失败。",
+      "responsibility": "原生智能体的两个工具。knowledge_list 列出一个知识集里能查的库（名称、介绍、文档数、更新时间，可按关键词筛、可翻页）；knowledge_search 检索，可以指定知识集和其中几个库，不指定库就查整个知识集。参数里只有名称，从这一轮的目录里对应到库 id，对不上就回一句可选的有哪些——库 id 不进参数，提示词注入也读不到没绑定的库。只有一个知识集时不带知识集参数。声明只读（readOnlyHint），任何审批模式都不用问人。检索失败交回一句说明，不让整轮失败。",
       "methods": [
         [
           "+",
-          "knowledge_search(query) -> str"
+          "knowledge_list(knowledge_set, keyword, page) -> str"
+        ],
+        [
+          "+",
+          "knowledge_search(query, knowledge_set, knowledge_bases) -> str"
+        ],
+        [
+          "+",
+          "specs() -> list[ToolSpec]"
         ]
       ],
       "at": [
         0.0,
-        2.6
-      ]
-    },
-    {
-      "id": "auto",
-      "kind": "class",
-      "name": "AutoRetrieval",
-      "stereotype": "策略",
-      "responsibility": "auto 模式：用这一轮的提问先检索，参考资料并入这一轮的输入，要求模型优先依据资料、标注出处。只改模型这一轮看到的输入，用户消息照原文落库，下一轮按下一轮的提问重新检索；续跑的段不再检索；检索失败让这一轮明确失败，不当作「没查到」；高分放首尾，缓解长上下文中间被忽略。",
-      "methods": [
-        [
-          "+",
-          "augment(input, retrieved) -> input'"
-        ]
-      ],
-      "at": [
-        3.0,
         2.6
       ]
     },
@@ -111,7 +102,7 @@
         ],
         [
           "+",
-          "readable(subject, dataset_ids) -> list"
+          "readable_sets(set_ids) -> list[dict[str, Any]]"
         ]
       ],
       "at": [
@@ -129,6 +120,10 @@
         [
           "+",
           "render(query, records, skipped) -> str"
+        ],
+        [
+          "+",
+          "listing(set_name, entries, …) -> str"
         ]
       ],
       "at": [
@@ -183,7 +178,7 @@
       "methods": [
         [
           "+",
-          "本轮输入（auto 模式）"
+          "系统提示词（知识集目录）"
         ]
       ],
       "at": [
@@ -252,13 +247,13 @@
       "from": "catalogFacade",
       "to": "svc",
       "type": "uses",
-      "description": "tool 模式"
+      "description": "装上两个工具"
     },
     {
       "from": "assembly",
       "to": "svc",
       "type": "uses",
-      "description": "auto 模式"
+      "description": "知识集目录"
     },
     {
       "from": "cliFacade",
@@ -276,13 +271,7 @@
       "from": "svc",
       "to": "tool",
       "type": "uses",
-      "description": "creates（库 id 闭包捕获）"
-    },
-    {
-      "from": "svc",
-      "to": "auto",
-      "type": "uses",
-      "description": "并入本轮输入"
+      "description": "creates（知识集和库闭包捕获）"
     },
     {
       "from": "svc",
@@ -297,22 +286,10 @@
       "description": "检索"
     },
     {
-      "from": "auto",
-      "to": "client",
-      "type": "uses",
-      "description": "检索"
-    },
-    {
       "from": "tool",
       "to": "fmt",
       "type": "uses",
       "description": "渲染结果"
-    },
-    {
-      "from": "auto",
-      "to": "fmt",
-      "type": "uses",
-      "description": "渲染资料"
     },
     {
       "from": "client",
@@ -329,16 +306,16 @@
   ],
   "capabilities": [
     {
-      "name": "knowledge_search 工具",
-      "entry": "KnowledgeService.tool(spec, ctx)",
-      "callers": "ToolCatalog（原生运行时每段装配，tool 模式）",
-      "description": "检索范围钉死在绑定的库上；只读；失败交回说明不让整轮失败"
+      "name": "knowledge_list、knowledge_search 工具",
+      "entry": "KnowledgeService.tools(spec, ctx)",
+      "callers": "ToolCatalog（原生运行时每段装配）",
+      "description": "范围钉死在智能体选的知识集上，按名称挑；只读；失败交回说明不让整轮失败"
     },
     {
-      "name": "并入本轮输入",
-      "entry": "KnowledgeService.augment(input, spec, ctx)",
-      "callers": "原生运行时 · 一轮的编排（auto 模式，每轮开始前）",
-      "description": "用本轮提问检索，资料只进模型这一轮的输入；失败就这一轮明确失败；读不到的库经提示告诉用户"
+      "name": "知识集目录",
+      "entry": "KnowledgeService.catalog(spec, ctx)",
+      "callers": "原生运行时 · 一轮的编排",
+      "description": "告诉模型这一轮有哪些知识集可查；读不到的库经提示告诉用户"
     },
     {
       "name": "CLI 的知识库服务项",
@@ -355,12 +332,12 @@
   ],
   "decisions": [
     {
-      "decision": "四种接法收成一个入口",
-      "reason": "现在 tool 模式的工具在执行器的 assembly 里建，auto 模式的检索和拼输入也在 assembly 里，CLI 的令牌在 CLI 运行时里签，编辑器的「能读哪些库」又是一个独立函数，四处各自拿客户端、各自处理「没接入」。收进 KnowledgeService 后规则只有一处。"
+      "decision": "几种接法收成一个入口",
+      "reason": "工具、目录、CLI 的服务项和编辑器的「能读哪些库」各自拿客户端、各自处理「没接入」的话，规则会有好几处；收进 KnowledgeService 后只有一处。"
     },
     {
-      "decision": "检索范围不进工具参数",
-      "reason": "库 id 由模型指定的话，一段提示词注入就能让它去读没绑定的库；钉在闭包里，模型能改的只有查询语句。"
+      "decision": "库 id 不进工具参数，只填名称",
+      "reason": "库 id 由模型指定的话，一段提示词注入就能让它去读没绑定的库。模型只能填这一轮目录和 knowledge_list 里有的名称，由闭包里的对照表换成 id。"
     },
     {
       "decision": "按谁判显式传参，不临时替换出站身份",
@@ -371,8 +348,8 @@
       "reason": "绑定时能读，之后可能被收回；以 Agent 为权限时看数字员工、以人为权限时看使用者。读不到的库跳过并告诉用户，其余照常检索。"
     },
     {
-      "decision": "auto 模式的资料只进这一轮的输入",
-      "reason": "用户消息照原文落库，历史里没有这段资料；下一轮按下一轮的提问重新检索，资料不会在上下文里越积越多，也不会把过期的资料当成对话的一部分。"
+      "decision": "平台不自动检索",
+      "reason": "原来的 auto 模式每轮先用提问检索、把资料并入输入。知识库多了以后，拿原话去查全部库又慢又不准，寒暄也要查一次。改为给模型目录和两个工具，由它决定查不查、查哪里（agent-platform/doc/design/knowledge-set-design.html）。旧配置里的 mode 只读入、不起作用。"
     },
     {
       "decision": "CLI 经 MCP 网关检索，不直连知识库",

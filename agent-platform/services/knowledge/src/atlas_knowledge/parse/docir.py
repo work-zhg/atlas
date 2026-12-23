@@ -15,15 +15,33 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 
 from ..ragdoc import Document
 
-__all__ = ["Block", "DocIR", "table_markdown", "table_row_texts"]
+__all__ = ["Block", "DocIR", "ParseReport", "table_markdown", "table_row_texts"]
 
 BLOCK_TYPES = frozenset(
     {"heading", "paragraph", "list_item", "table", "code", "image", "caption", "text"}
 )
+
+
+class ParseReport(TypedDict, total=False):
+    """解析质量。各格式给得出的项不同；随文档存成 JSON，控制台标出警告，不卡入库、不卡检索。"""
+
+    pages: int
+    two_column_pages: int
+    #: 哪几页是扫描件 / 没有文字（页码）
+    scanned_pages: list[int]
+    empty_pages: list[int]
+    garbled_ratio: float
+    headings: int
+    tables: int
+    images: int
+    #: 剔除的页眉页脚
+    header_footer_removed: list[str]
+    #: 缺文字（扫描件、没提到文本）、乱码多、没识别出标题
+    warnings: list[str]
 
 
 @dataclass
@@ -49,7 +67,7 @@ class DocIR:
     #: parser、page_count、title 等
     meta: dict[str, Any] = field(default_factory=dict)
     #: 解析质量（§4.7）：指标与警告
-    report: dict[str, Any] = field(default_factory=dict)
+    report: ParseReport = field(default_factory=lambda: ParseReport())
     #: image_id → (二进制, MIME)。不序列化
     images: dict[str, tuple[bytes, str]] = field(default_factory=dict)
 

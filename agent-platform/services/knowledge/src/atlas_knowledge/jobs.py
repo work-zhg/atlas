@@ -2,8 +2,8 @@
 
     knowledge.ingest_sweep          入库巡检：把「停在入库中间状态、却没有任务持锁」的文档
                                     重新投递（worker 被杀后的恢复，document/runner.py
-                                    recover_stalled）；building 却没人持锁的索引版本也重新投递
-                                    （versions.recover_rebuilds）
+                                    StallSweeper）；building 却没人持锁的索引版本也重新投递
+                                    （index/rebuild.py Rebuilder）
     knowledge.enhance_cache_cleanup 删掉超过保留期（30 天）的入库增强缓存
                                     （segment/enhance_cache.py）
     knowledge.retrieval_log_cleanup 删掉超过保留期的检索记录（天数是系统参数
@@ -19,8 +19,8 @@ from atlas_appconfig import AppConfig
 from atlas_jobs import Job, JobContext, NoParams
 
 from .db.session import get_sessionmaker
-from .document.runner import recover_stalled
-from .index.versions import recover_rebuilds
+from .document.runner import StallSweeper
+from .index.rebuild import Rebuilder
 from .retrieval import retention
 from .runtime import Runtime
 from .segment.enhance_cache import cleanup
@@ -36,8 +36,8 @@ class IngestSweep(Job):
         self._rt = runtime
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
-        await recover_stalled(self._rt, get_sessionmaker())
-        await recover_rebuilds(self._rt, get_sessionmaker())
+        await StallSweeper(self._rt, get_sessionmaker()).recover()
+        await Rebuilder(self._rt, get_sessionmaker()).recover()
 
 
 class EnhanceCacheCleanup(Job):

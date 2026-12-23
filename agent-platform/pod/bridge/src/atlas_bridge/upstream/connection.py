@@ -1,7 +1,7 @@
 """UpstreamConnection：一条上游连接的收发与分派（代码设计 §7.9）。
 
 接收循环里：
-  · 请求（session.* / turn.*） → 各自一个任务交给 dispatch，响应经 Outbox 排队发出
+  · 请求（session.* / turn.*） → 各自一个任务交给 CommandDispatcher，响应经 Outbox 排队发出
   · session.ack 通知 → Outbox.ack
   · 响应（server 对 permission.ask 的答复） → SessionHost.answer_permission
 
@@ -32,7 +32,7 @@ from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
 from ..errors import BridgeError
-from .dispatch import dispatch, to_fault
+from .dispatch import CommandDispatcher
 from .outbox import Outbox
 from .ports import SessionCommands
 
@@ -45,6 +45,7 @@ class UpstreamConnection:
     def __init__(self, ws: ServerConnection, host: SessionCommands, outbox: Outbox) -> None:
         self._ws = ws
         self._host = host
+        self._commands = CommandDispatcher(host)
         self._outbox = outbox
         self._tasks: set[asyncio.Task[Any]] = set()
         self._send_lock = asyncio.Lock()
@@ -104,7 +105,7 @@ class UpstreamConnection:
 
     async def _handle_request(self, request: Request) -> None:
         try:
-            result = await dispatch(self._host, request.method, request.params)
+            result = await self._commands.dispatch(request.method, request.params)
             response = Response(request.id, result=result)
         except RpcFault as fault:
             response = Response(request.id, error=fault)
@@ -130,7 +131,9 @@ class UpstreamConnection:
             return
         except BridgeError as exc:
             self._outbox.release(self)
-            self._respond(Response(request.id, error=to_fault(methods.SESSION_ATTACH, exc)))
+            self._respond(
+                Response(request.id, error=self._commands.to_fault(methods.SESSION_ATTACH, exc))
+            )
             return
         resend_from, gaps = self._outbox.resend_plan(params.last_seq)
         result = AttachResult(

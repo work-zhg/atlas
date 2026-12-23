@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from ..access import CatalogSync, ModuleCatalog, PrincipalResolver, UserCenterOpen
+from ..access import AuthzSnapshotClient, CatalogSync, ModuleCatalog, PrincipalResolver
 from ..db.session import get_sessionmaker
 from ..errors import OpsError
 from ..gateway import OpsClient, SystemRegistry
@@ -22,7 +22,7 @@ from ..settings import OpsSettings, get_settings
 from ..signup import SignupCounterSweep
 from ..systems import SELF, system_registry
 from ..tenants import OperationSweeper, StepRunner
-from . import audit, me, signup, systems, tenants
+from . import audit, me, setup, signup, systems, tenants
 
 __all__ = ["create_app"]
 
@@ -41,7 +41,7 @@ def create_app(
     client = OpsClient(registry, settings, transport=transport)
     modules = ModuleCatalog(registry)
     uc = registry.user_center
-    uc_open = UserCenterOpen(
+    uc_open = AuthzSnapshotClient(
         lambda: uc.base_url, timeout=settings.call_timeout_s, transport=transport
     )
     jobs = JobScheduler()
@@ -128,6 +128,7 @@ def create_app(
         me.router,
         audit.router,
         tenants.router,
+        setup.SetupRoutes,
         systems.router,
         signup.router,
         signup.public,

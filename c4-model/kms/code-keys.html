@@ -93,7 +93,7 @@
         ],
         [
           "+",
-          "rotate_due(now) · destroy_due(now)"
+          "rotate_if_due(key_uuid, now) -> tuple[Key, int, KeyVersion] | None · destroy_if_due(key_uuid, n, now) -> Key | None"
         ]
       ]
     },
@@ -133,10 +133,6 @@
         [
           "+",
           "version(n) -> KeyVersion"
-        ],
-        [
-          "+",
-          "for_encrypt() -> KeyVersion"
         ]
       ]
     },
@@ -172,10 +168,6 @@
         [
           "+",
           "schedule_destroy(at) · cancel_destroy()"
-        ],
-        [
-          "+",
-          "destroyed()"
         ]
       ]
     },
@@ -274,7 +266,7 @@
         ],
         [
           "+",
-          "add(key) · save(key)"
+          "add(key)"
         ],
         [
           "+",

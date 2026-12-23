@@ -20,7 +20,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from .issue import ChartIssue, IssueCategory
 
@@ -338,93 +338,108 @@ FIELD_KEYS = ("xField", "yField", "colorField", "angleField", "sizeField")
 _UI_DECIDES = "宽高、配色、样式、动画由界面统一定，去掉这一项"
 _NO_FUNCTION = "这一项只能写函数，不支持：要什么格式就在数据里先算好，单位写进坐标轴标题"
 
-#: ForbiddenOptions：options 顶层永远不放行的，说明原因
-_FORBIDDEN_TOP: dict[str, str] = {
-    "data": "数据不写在 options 里：直接给用参数 data，给文件用 data_file",
-    "tooltip": "悬停提示由界面统一定，不用写（它的 render、formatter 只能写函数，不支持）",
-    "annotations": "不支持标注：标注能加载外部图片和网址",
-    "children": "只有双轴图（DualAxes）用 children，写在参数 children 里",
-    "slider": "缩略轴由平台按数据量自动加，不用写",
-    "scrollbar": "滚动条由界面定，不用写",
-    "interaction": "交互由界面统一定，去掉这一项",
-    "scale": "比例尺由图表按数据定，去掉这一项；坐标轴标题写 axis.x.title / axis.y.title",
-    "coordinate": "坐标系由图表类型定，去掉这一项",
-    "type": "图表类型写在参数 type 里",
-    "mark": "图形由图表类型定，去掉这一项",
-    "encode": "这是底层 G2 的写法：字段写 xField / yField / colorField",
-    "transform": "这是底层 G2 的写法：堆叠、分组、百分比写 stack / group / percent",
-    "theme": _UI_DECIDES,
-    "style": _UI_DECIDES,
-    "width": _UI_DECIDES,
-    "height": _UI_DECIDES,
-    "autoFit": _UI_DECIDES,
-    "animate": _UI_DECIDES,
-    "padding": _UI_DECIDES,
-    "margin": _UI_DECIDES,
-    "inset": _UI_DECIDES,
-    "renderer": "不支持",
-    "plugins": "不支持",
-    "radius": "饼图半径由界面定；要环形用 innerRadius",
-    "statistic": "不支持（旧版 G2Plot 环形图中心的文字）",
-}
-#: 任何一层出现都不放行的：只能写函数的项
-_FUNCTION_KEYS = frozenset(
-    {
-        "formatter",
-        "labelFormatter",
-        "valueFormatter",
-        "render",
-        "customContent",
-        "customItems",
-        "callback",
-        "itemMarker",
+
+class ForbiddenOptions:
+    """永远不放行、且要说明原因的：远程取数、会加载网址的标注、只能写函数的项、由界面统一定的样式。"""
+
+    #: options 顶层永远不放行的，说明原因
+    _TOP: ClassVar[dict[str, str]] = {
+        "data": "数据不写在 options 里：直接给用参数 data，给文件用 data_file",
+        "tooltip": "悬停提示由界面统一定，不用写（它的 render、formatter 只能写函数，不支持）",
+        "annotations": "不支持标注：标注能加载外部图片和网址",
+        "children": "只有双轴图（DualAxes）用 children，写在参数 children 里",
+        "slider": "缩略轴由平台按数据量自动加，不用写",
+        "scrollbar": "滚动条由界面定，不用写",
+        "interaction": "交互由界面统一定，去掉这一项",
+        "scale": "比例尺由图表按数据定，去掉这一项；坐标轴标题写 axis.x.title / axis.y.title",
+        "coordinate": "坐标系由图表类型定，去掉这一项",
+        "type": "图表类型写在参数 type 里",
+        "mark": "图形由图表类型定，去掉这一项",
+        "encode": "这是底层 G2 的写法：字段写 xField / yField / colorField",
+        "transform": "这是底层 G2 的写法：堆叠、分组、百分比写 stack / group / percent",
+        "theme": _UI_DECIDES,
+        "style": _UI_DECIDES,
+        "width": _UI_DECIDES,
+        "height": _UI_DECIDES,
+        "autoFit": _UI_DECIDES,
+        "animate": _UI_DECIDES,
+        "padding": _UI_DECIDES,
+        "margin": _UI_DECIDES,
+        "inset": _UI_DECIDES,
+        "renderer": "不支持",
+        "plugins": "不支持",
+        "radius": "饼图半径由界面定；要环形用 innerRadius",
+        "statistic": "不支持（旧版 G2Plot 环形图中心的文字）",
     }
-)
+    #: 任何一层出现都不放行的：只能写函数的项
+    _FUNCTIONS = frozenset(
+        {
+            "formatter",
+            "labelFormatter",
+            "valueFormatter",
+            "render",
+            "customContent",
+            "customItems",
+            "callback",
+            "itemMarker",
+        }
+    )
 
-#: LegacyHints：旧版 G2Plot 的写法 → 现在怎么写。按路径（options 之下）对照
-_LEGACY: dict[str, str] = {
-    "isStack": "stack: true",
-    "isGroup": "group: true",
-    "isPercent": "percent: true",
-    "meta": "坐标轴标题写 axis.x.title / axis.y.title，单位写在标题里",
-    "xAxis": "axis.x",
-    "yAxis": "axis.y",
-    "seriesField": "colorField（按哪一列分组、分颜色）",
-    "geometryOptions": "children：两组，每组 {type: interval（柱）或 line（线）, yField}",
-    "legend.position": "legend.color.position",
-    "label.type": "label.position",
-    "label.content": "label.text（写列名）",
-}
-_LEGACY_STYLES = frozenset(
-    {
-        "lineStyle",
-        "columnStyle",
-        "barStyle",
-        "areaStyle",
-        "pointStyle",
-        "pieStyle",
-        "funnelStyle",
-        "radarStyle",
-        "smooth",
+    @classmethod
+    def reason(cls, rel: str, key: str, *, top: bool) -> tuple[str, str] | None:
+        """(说明, 改法)；没禁止返回 None。"""
+        if key in cls._FUNCTIONS:
+            return f"不支持 {rel}", _NO_FUNCTION
+        if key == "style":
+            return f"不支持 {rel}", _UI_DECIDES
+        if top and key in cls._TOP:
+            return f"不支持 {rel}", cls._TOP[key]
+        return None
+
+
+class LegacyHints:
+    """旧版 G2Plot 写法对照：只说「不认识」模型会反复试，告诉它现在怎么写，照着改一次就对。"""
+
+    #: 旧写法 → 现在怎么写。按路径（options 之下）对照
+    _NOW: ClassVar[dict[str, str]] = {
+        "isStack": "stack: true",
+        "isGroup": "group: true",
+        "isPercent": "percent: true",
+        "meta": "坐标轴标题写 axis.x.title / axis.y.title，单位写在标题里",
+        "xAxis": "axis.x",
+        "yAxis": "axis.y",
+        "seriesField": "colorField（按哪一列分组、分颜色）",
+        "geometryOptions": "children：两组，每组 {type: interval（柱）或 line（线）, yField}",
+        "legend.position": "legend.color.position",
+        "label.type": "label.position",
+        "label.content": "label.text（写列名）",
     }
-)
+    _STYLES = frozenset(
+        {
+            "lineStyle",
+            "columnStyle",
+            "barStyle",
+            "areaStyle",
+            "pointStyle",
+            "pieStyle",
+            "funnelStyle",
+            "radarStyle",
+            "smooth",
+        }
+    )
 
-
-def _blocked(rel: str, key: str, *, top: bool) -> tuple[str, str] | None:
-    """(说明, 改法) 或 None。rel 是 options 之下的路径（双轴图的一组是 children[0]…）。"""
-    tail = ".".join(rel.split(".")[-2:])
-    for legacy in (rel, tail):
-        if legacy in _LEGACY:
-            return f"{rel} 是旧版 G2Plot 的写法", f"现在用 {_LEGACY[legacy]}"
-    if top and key in _LEGACY_STYLES:
-        return f"{rel} 是旧版 G2Plot 的写法", "样式由界面统一定，去掉这一项即可"
-    if key in _FUNCTION_KEYS:
-        return f"不支持 {rel}", _NO_FUNCTION
-    if key == "style":
-        return f"不支持 {rel}", _UI_DECIDES
-    if top and key in _FORBIDDEN_TOP:
-        return f"不支持 {rel}", _FORBIDDEN_TOP[key]
-    return None
+    @classmethod
+    def hint(cls, rel: str, key: str, *, top: bool) -> tuple[str, str] | None:
+        """(说明, 改法)；不是旧写法返回 None。rel 是 options 之下的路径（双轴图的一组是
+        children[0]…）。
+        """
+        tail = ".".join(rel.split(".")[-2:])
+        for legacy in (rel, tail):
+            if legacy in cls._NOW:
+                return f"{rel} 是旧版 G2Plot 的写法", f"现在用 {cls._NOW[legacy]}"
+        if top and key in cls._STYLES:
+            return f"{rel} 是旧版 G2Plot 的写法", "样式由界面统一定，去掉这一项即可"
+        return None
 
 
 def _expected(rule: OptionRule) -> str:
@@ -472,7 +487,9 @@ def _walk(
         key = str(key)
         path = f"{prefix}.{key}" if prefix else key
         sub = f"{rel}.{key}" if rel else key
-        blocked = _blocked(sub, key, top=not rel)
+        blocked = LegacyHints.hint(sub, key, top=not rel) or ForbiddenOptions.reason(
+            sub, key, top=not rel
+        )
         if blocked is not None:
             issues.append(ChartIssue(IssueCategory.OPTION, path, *blocked))
             continue
@@ -498,34 +515,12 @@ def _walk(
 # ════════════════════════════════ 目录 ════════════════════════════════
 
 
-class ChartCatalog:
-    """目录的入口。只读、进程内常量，不查库。"""
+class DualAxesShape:
+    """双轴图的例外：ant-design-charts v2 的双轴图要用 children，只允许两组，一组柱或线。"""
 
-    version = CATALOG_VERSION
-
-    def __init__(self, kinds: Sequence[ChartKind] = BUILTIN_KINDS) -> None:
-        self._kinds = {k.name: k for k in kinds}
-
-    def kind(self, name: Any) -> ChartKind | None:
-        """按组件名找；大小写写错（line）也认。"""
-        if not isinstance(name, str):
-            return None
-        found = self._kinds.get(name.strip())
-        if found is None:
-            found = next(
-                (k for k in self._kinds.values() if k.name.lower() == name.strip().lower()), None
-            )
-        return found
-
-    def names(self) -> list[str]:
-        return list(self._kinds)
-
-    def check(self, kind: ChartKind, options: Mapping[str, Any]) -> list[ChartIssue]:
-        """一份显示选项：不认识的、禁止的（附原因）、旧写法（附新写法）、取值不对的。不看数据。"""
-        return _walk(options, kind.options, prefix="options", rel="")
-
-    def check_children(self, kind: ChartKind, children: Any) -> list[ChartIssue]:
-        """双轴图的两组图形（DualAxesShape）。形状不对是 option 类，缺 yField 是 field 类。"""
+    @staticmethod
+    def check(kind: ChartKind, children: Any) -> list[ChartIssue]:
+        """形状不对是 option 类，缺 yField 是 field 类。"""
         if not kind.dual:
             return [
                 ChartIssue(
@@ -574,10 +569,54 @@ class ChartCatalog:
                 )
         return issues
 
-    # ------------------------------------------------------------------ 给模型的说明
+
+class ChartCatalog:
+    """目录的入口。只读、进程内常量，不查库。"""
+
+    version = CATALOG_VERSION
+
+    def __init__(self, kinds: Sequence[ChartKind] = BUILTIN_KINDS) -> None:
+        self._kinds = {k.name: k for k in kinds}
+
+    def kind(self, name: Any) -> ChartKind | None:
+        """按组件名找；大小写写错（line）也认。"""
+        if not isinstance(name, str):
+            return None
+        found = self._kinds.get(name.strip())
+        if found is None:
+            found = next(
+                (k for k in self._kinds.values() if k.name.lower() == name.strip().lower()), None
+            )
+        return found
+
+    def kinds(self) -> list[ChartKind]:
+        return list(self._kinds.values())
+
+    def names(self) -> list[str]:
+        return list(self._kinds)
+
+    def check(self, kind: ChartKind, options: Mapping[str, Any]) -> list[ChartIssue]:
+        """一份显示选项：不认识的、禁止的（附原因）、旧写法（附新写法）、取值不对的。不看数据。"""
+        return _walk(options, kind.options, prefix="options", rel="")
+
+    def check_children(self, kind: ChartKind, children: Any) -> list[ChartIssue]:
+        return DualAxesShape.check(kind, children)
 
     def describe(self, *, files: bool = True) -> str:
-        """工具说明（ToolDescriber）。files=False：本机 CLI，平台读不到它的文件，不提数据文件。"""
+        return ToolDescriber(self).describe(files=files)
+
+    def parameters(self, *, files: bool = True) -> dict[str, Any]:
+        return ToolDescriber(self).parameters(files=files)
+
+
+class ToolDescriber:
+    """从目录生成工具说明和参数定义：模型看到的「能用什么」和平台放行的是同一份。"""
+
+    def __init__(self, catalog: ChartCatalog) -> None:
+        self._catalog = catalog
+
+    def describe(self, *, files: bool = True) -> str:
+        """files=False：本机 CLI，平台读不到它的文件，不提数据文件。"""
         data_ways = (
             "- 数据二选一：data 直接给若干行（对象数组，每行「列名 → 值」，最多 1000 行）；"
             "或 data_file 给会话工作区里 CSV / JSON 文件的路径（最多 5000 行、2 MB；"
@@ -587,7 +626,7 @@ class ChartCatalog:
             else "- data：直接给若干行（对象数组，每行「列名 → 值」，最多 1000 行）。"
             "数据多就先汇总。"
         )
-        kinds = "\n".join(self._describe_kind(k) for k in self._kinds.values())
+        kinds = "\n".join(self._describe_kind(k) for k in self._catalog.kinds())
         return f"""在对话里给用户画一张能交互的图表（ant-design-charts）。画好后用户直接在对话里看到图，你只收到一句回执；回答里不用再逐条列数据，直接说结论。
 
 什么时候画：
@@ -634,7 +673,7 @@ options 的写法：
         """参数定义（JSON Schema）。图表类型是枚举；其余写宽松，形状由出图检查并说明。"""
         column = {"type": "string", "description": "数据里的列名"}
         props: dict[str, Any] = {
-            "type": {"type": "string", "enum": self.names(), "description": "图表类型"},
+            "type": {"type": "string", "enum": self._catalog.names(), "description": "图表类型"},
             "title": {"type": "string", "description": "图的标题：什么数据、什么范围"},
             "data": {
                 "type": "array",

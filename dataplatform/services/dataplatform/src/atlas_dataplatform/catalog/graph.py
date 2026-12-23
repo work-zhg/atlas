@@ -8,7 +8,7 @@ from uuid import UUID
 
 from .model import ReadMode, TableInfo, TaskKind
 
-__all__ = ["CatalogProblem", "TaskGraph", "TaskInfo"]
+__all__ = ["CatalogProblem", "TaskDef", "TaskGraph"]
 
 
 class CatalogProblem(Exception):
@@ -16,7 +16,7 @@ class CatalogProblem(Exception):
 
 
 @dataclass(frozen=True)
-class TaskInfo:
+class TaskDef:
     task_uuid: UUID
     code: str
     kind: TaskKind
@@ -33,8 +33,8 @@ class TaskInfo:
 
 
 class TaskGraph:
-    def __init__(self, tasks: Iterable[TaskInfo]) -> None:
-        self.tasks: Mapping[UUID, TaskInfo] = {t.task_uuid: t for t in tasks}
+    def __init__(self, tasks: Iterable[TaskDef]) -> None:
+        self.tasks: Mapping[UUID, TaskDef] = {t.task_uuid: t for t in tasks}
         self._down: dict[UUID, set[UUID]] = {u: set() for u in self.tasks}
         for t in self.tasks.values():
             for up in t.upstreams:
@@ -44,7 +44,7 @@ class TaskGraph:
     def __len__(self) -> int:
         return len(self.tasks)
 
-    def by_code(self, code: str) -> TaskInfo | None:
+    def by_code(self, code: str) -> TaskDef | None:
         return next((t for t in self.tasks.values() if t.code == code), None)
 
     def upstreams(self, task_uuid: UUID) -> frozenset[UUID]:

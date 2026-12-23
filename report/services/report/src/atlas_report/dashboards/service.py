@@ -16,22 +16,27 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import raiseload
 
 from ..access import AccessControl, Caller
 from ..datasets import DatasetDef, DatasetService
 from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..query import Condition, StructuredQuery
-from .binding import Binding, bind
+from .binding import Binding, FilterBinding
 from .docs import ChartDoc, DashboardDoc, FilterDoc
-from .model import BoardFilter, Chart, Dashboard, DashboardStar, Status
+from .model import BoardFilter, Chart, Dashboard, Status
+from .repository import (
+    ChartOn,
+    DashboardFilter,
+    DashboardRepository,
+    DashboardRow,
+    DashboardSummary,
+    DashboardView,
+)
 
 __all__ = [
     "Bound",
@@ -42,41 +47,6 @@ __all__ = [
     "DashboardSummary",
     "DashboardView",
 ]
-
-
-class DashboardView(StrEnum):
-    """列表页的四个分类。"""
-
-    ALL = "all"
-    STARRED = "starred"
-    MINE = "mine"
-    DRAFT = "draft"
-
-
-@dataclass(frozen=True)
-class DashboardFilter:
-    view: DashboardView = DashboardView.ALL
-    group: str | None = None
-    q: str = ""
-    #: 只要我能改的
-    editable: bool = False
-
-
-@dataclass(frozen=True)
-class DashboardRow:
-    """列表里的一行。图表、筛选器不取，只数图表有几张。"""
-
-    dashboard: Dashboard
-    starred: bool
-    charts: int
-
-
-@dataclass(frozen=True)
-class DashboardSummary:
-    #: 每个分类有几个
-    counts: dict[DashboardView, int]
-    #: [(分组名, 几个)]，按名称排
-    groups: list[tuple[str, int]]
 
 
 @dataclass(frozen=True)
@@ -107,7 +77,7 @@ class DashboardService:
         datasets: DatasetService,
         access: AccessControl,
     ) -> None:
-        self.session = session
+        self.repo = DashboardRepository(session)
         self.datasets = datasets
         self.access = access
 
@@ -126,97 +96,20 @@ class DashboardService:
 
         默认按分组、名称排；newest 按最近更新排。
         """
-        starred = _starred_by(caller)
-        where = [
-            _visible_to(caller),
-            *_in_view(caller, starred)[flt.view],
-        ]
-        if flt.group is not None:
-            where.append(Dashboard.group_name == flt.group)
-        if needle := flt.q.strip():
-            where.append(
-                or_(
-                    Dashboard.name.icontains(needle, autoescape=True),
-                    Dashboard.description.icontains(needle, autoescape=True),
-                )
-            )
-        # 和 Dashboard.editable_by 同一条规则：能看到的里面，管理员都能改，其他人只能改自己的
-        if flt.editable and not caller.manager:
-            where.append(Dashboard.owner_uid == caller.operator_uid)
-        order = (
-            (Dashboard.updated_at.desc(), Dashboard.id.desc())
-            if newest
-            else (Dashboard.group_name.nulls_last(), Dashboard.name, Dashboard.id)
-        )
-        rows = (
-            await self.session.execute(
-                select(Dashboard, starred)
-                .where(*where)
-                .options(raiseload(Dashboard.charts), raiseload(Dashboard.filters))
-                .order_by(*order)
-                .offset(offset)
-                .limit(limit)
-            )
-        ).all()
-        total = await self.session.scalar(select(func.count()).select_from(Dashboard).where(*where))
-        charts = await self._chart_counts([d.dashboard_uuid for d, _ in rows])
-        return [
-            DashboardRow(d, starred=bool(s), charts=charts.get(d.dashboard_uuid, 0))
-            for d, s in rows
-        ], int(total or 0)
+        return await self.repo.page(caller, flt, newest=newest, offset=offset, limit=limit)
 
     async def summary(self, caller: Caller) -> DashboardSummary:
         """列表上面的分类计数和分组下拉用。"""
-        views = _in_view(caller, _starred_by(caller))
-        row = (
-            await self.session.execute(
-                select(
-                    *(
-                        func.count().filter(*conds) if conds else func.count()
-                        for conds in views.values()
-                    )
-                )
-                .select_from(Dashboard)
-                .where(_visible_to(caller))
-            )
-        ).one()
-        groups = await self.session.execute(
-            select(Dashboard.group_name, func.count())
-            .where(_visible_to(caller), Dashboard.group_name.is_not(None))
-            .group_by(Dashboard.group_name)
-            .order_by(Dashboard.group_name)
-        )
-        return DashboardSummary(
-            counts=dict(zip(views, row, strict=True)), groups=[(g, n) for g, n in groups]
-        )
-
-    async def _chart_counts(self, uuids: list[UUID]) -> dict[UUID, int]:
-        if not uuids:
-            return {}
-        rows = await self.session.execute(
-            select(Chart.dashboard_uuid, func.count())
-            .where(Chart.dashboard_uuid.in_(uuids))
-            .group_by(Chart.dashboard_uuid)
-        )
-        return {d: n for d, n in rows}
+        return await self.repo.summary(caller)
 
     async def get(self, caller: Caller, dashboard_uuid: UUID) -> Dashboard:
-        d = await self.session.scalar(
-            select(Dashboard).where(Dashboard.dashboard_uuid == dashboard_uuid)
-        )
+        d = await self.repo.get(dashboard_uuid)
         if d is None or not d.visible_to(caller):
             raise NotFound("DASHBOARD_NOT_FOUND", "看板不存在、已被删除，或者还是别人的草稿")
         return d
 
     async def starred(self, caller: Caller, dashboard_uuid: UUID) -> bool:
-        return (
-            await self.session.scalar(
-                select(DashboardStar.id).where(
-                    DashboardStar.dashboard_uuid == dashboard_uuid,
-                    DashboardStar.uid == caller.operator_uid,
-                )
-            )
-        ) is not None
+        return await self.repo.starred(dashboard_uuid, caller.operator_uid)
 
     # ── 建、改、删
 
@@ -237,8 +130,7 @@ class DashboardService:
         )
         d.charts = []
         d.filters = []
-        self.session.add(d)
-        await self.session.flush()
+        await self.repo.add(d)
         return d
 
     async def save(
@@ -267,7 +159,7 @@ class DashboardService:
         d.group_name = (doc.group or "").strip() or None
         d.style = doc.style
         d.touch()
-        await self.session.flush()
+        await self.repo.flush()
         return d
 
     async def put_chart(
@@ -288,7 +180,7 @@ class DashboardService:
             position = chart.position
         self._fill(chart, doc, position)
         d.touch()
-        await self.session.flush()
+        await self.repo.flush()
         return chart
 
     async def remove_chart(
@@ -303,7 +195,7 @@ class DashboardService:
             if str(chart_uuid) in (f.links or {}):
                 f.links = {k: v for k, v in f.links.items() if k != str(chart_uuid)}
         d.touch()
-        await self.session.flush()
+        await self.repo.flush()
 
     async def publish(
         self, caller: Caller, dashboard_uuid: UUID, published: bool, *, expected_version: int
@@ -313,18 +205,14 @@ class DashboardService:
         if published:
             d.published_at = utcnow()
         d.touch()
-        await self.session.flush()
+        await self.repo.flush()
         return d
 
     async def delete(self, caller: Caller, dashboard_uuid: UUID) -> None:
         d = await self.get(caller, dashboard_uuid)
         if not d.editable_by(caller):
             raise Forbidden("DASHBOARD_FORBIDDEN", "只有看板的主人和报表管理员能删")
-        await self.session.execute(
-            delete(DashboardStar).where(DashboardStar.dashboard_uuid == dashboard_uuid)
-        )
-        await self.session.delete(d)
-        await self.session.flush()
+        await self.repo.delete(d)
 
     async def copy(
         self, caller: Caller, dashboard_uuid: UUID, name: str | None = None
@@ -362,8 +250,7 @@ class DashboardService:
             )
             for f in src.filters
         ]
-        self.session.add(d)
-        await self.session.flush()
+        await self.repo.add(d)
         return d
 
     async def copy_chart_to(
@@ -385,20 +272,15 @@ class DashboardService:
         new.position = max((c.position for c in target.charts), default=-1) + 1
         target.charts.append(new)
         target.touch()
-        await self.session.flush()
+        await self.repo.flush()
         return new
 
     async def star(self, caller: Caller, dashboard_uuid: UUID, on: bool) -> None:
         await self.get(caller, dashboard_uuid)
-        await self.session.execute(
-            delete(DashboardStar).where(
-                DashboardStar.dashboard_uuid == dashboard_uuid,
-                DashboardStar.uid == caller.operator_uid,
-            )
-        )
         if on:
-            self.session.add(DashboardStar(dashboard_uuid=dashboard_uuid, uid=caller.operator_uid))
-        await self.session.flush()
+            await self.repo.star(dashboard_uuid, caller.operator_uid)
+        else:
+            await self.repo.unstar(dashboard_uuid, caller.operator_uid)
 
     # ── 给取数
 
@@ -473,7 +355,7 @@ class DashboardService:
     ) -> tuple[Bound, DatasetDef | None]:
         if defn is None:
             return Bound(q, [], [], view, title), None
-        b: Binding = bind(filters, values, key, defn, today)
+        b: Binding = FilterBinding.bind(filters, values, key, defn, today)
         return Bound(q, b.conditions, b.skipped, view, title), defn
 
     # ── 影响面
@@ -489,62 +371,26 @@ class DashboardService:
         全企业的看板都算，含别人的草稿。"""
         want_metrics = {str(m) for m in metrics}
         want_fields = set(fields)
-        rows = (
-            await self.session.execute(
-                select(Chart, Dashboard)
-                .join(Dashboard, Dashboard.dashboard_uuid == Chart.dashboard_uuid)
-                .where(Chart.dataset_uuid == dataset_uuid)
-                .order_by(Dashboard.name, Chart.position)
-            )
-        ).all()
         out = []
-        for chart, d in rows:
-            q = chart.query or {}
+        for row in await self.repo.charts_on(dataset_uuid):
+            q = row.chart.query or {}
             used_m = {str(m) for m in q.get("metrics") or []}
             used_f = {x.get("field") for x in q.get("dims") or []} | {
                 x.get("field") for x in q.get("filters") or []
             }
             if used_m & want_metrics or used_f & want_fields:
-                out.append(
-                    ChartUsage(
-                        chart.chart_uuid,
-                        chart.title,
-                        d.dashboard_uuid,
-                        d.name,
-                        d.owner_uid,
-                        d.status,
-                    )
-                )
+                out.append(_usage(row))
         return out
 
     async def usage_page(
         self, dataset_uuid: UUID, *, offset: int, limit: int
     ) -> tuple[list[ChartUsage], int]:
         """→ (这一页, 总数)：哪些图在用这个数据集。全企业的看板都算，含别人的草稿。"""
-        rows = await self.session.execute(
-            select(
-                Chart.chart_uuid,
-                Chart.title,
-                Dashboard.dashboard_uuid,
-                Dashboard.name,
-                Dashboard.owner_uid,
-                Dashboard.status,
-            )
-            .join(Dashboard, Dashboard.dashboard_uuid == Chart.dashboard_uuid)
-            .where(Chart.dataset_uuid == dataset_uuid)
-            .order_by(Dashboard.name, Dashboard.id, Chart.position, Chart.id)
-            .offset(offset)
-            .limit(limit)
-        )
-        return [ChartUsage(*r) for r in rows], await self.charts_on(dataset_uuid)
+        rows = await self.repo.charts_on(dataset_uuid, offset=offset, limit=limit)
+        return [_usage(r) for r in rows], await self.charts_on(dataset_uuid)
 
     async def charts_on(self, dataset_uuid: UUID) -> int:
-        return int(
-            await self.session.scalar(
-                select(func.count()).select_from(Chart).where(Chart.dataset_uuid == dataset_uuid)
-            )
-            or 0
-        )
+        return await self.repo.count_charts_on(dataset_uuid)
 
     # ── 内部
 
@@ -604,6 +450,17 @@ class DashboardService:
         return f
 
 
+def _usage(row: ChartOn) -> ChartUsage:
+    return ChartUsage(
+        row.chart.chart_uuid,
+        row.chart.title,
+        row.dashboard_uuid,
+        row.dashboard_name,
+        row.owner_uid,
+        row.status,
+    )
+
+
 def _find(filters: list[BoardFilter], filter_uuid: UUID | None) -> BoardFilter | None:
     if filter_uuid is None:
         return None
@@ -630,36 +487,3 @@ def _clone_chart(c: Chart, dashboard_uuid: UUID) -> Chart:
         height=c.height,
         card_style=dict(c.card_style) if c.card_style else None,
     )
-
-
-# ── 列表的条件
-
-
-def _visible_to(caller: Caller) -> ColumnElement[bool]:
-    """和 Dashboard.visible_to 同一条规则的 SQL 写法。"""
-    return or_(
-        Dashboard.status == Status.PUBLISHED.value,
-        Dashboard.owner_uid == caller.operator_uid,
-    )
-
-
-def _starred_by(caller: Caller) -> ColumnElement[bool]:
-    return (
-        select(DashboardStar.id)
-        .where(
-            DashboardStar.dashboard_uuid == Dashboard.dashboard_uuid,
-            DashboardStar.uid == caller.operator_uid,
-        )
-        .exists()
-    )
-
-
-def _in_view(
-    caller: Caller, starred: ColumnElement[bool]
-) -> dict[DashboardView, list[ColumnElement[bool]]]:
-    return {
-        DashboardView.ALL: [],
-        DashboardView.STARRED: [starred],
-        DashboardView.MINE: [Dashboard.owner_uid == caller.operator_uid],
-        DashboardView.DRAFT: [Dashboard.status == Status.DRAFT.value],
-    }

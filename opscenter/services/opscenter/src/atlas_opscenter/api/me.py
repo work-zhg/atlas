@@ -17,7 +17,7 @@ async def me(p: PrincipalDep, catalog: CatalogDep) -> dict[str, Any]:
     return {
         "user": {"id": str(p.user_uuid), "name": p.name, "tenant_id": str(p.tenant_uuid)},
         "modules": [
-            {"code": m.code, "name": m.name, "system": m.system, "level": p.level(m).name}
+            {"code": m.code, "name": m.name, "system": m.system, "level": p.grants.level(m).name}
             for m in catalog.all()
         ],
         "can_audit": AUDIT_OP in p.operations,

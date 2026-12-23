@@ -21,7 +21,6 @@ from atlas_redis import RedisConfig, RedisRuntime
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .. import notify
 from ..auth import IdentityHeadersMiddleware
 from ..db.models import (
     Base,
@@ -35,16 +34,17 @@ from ..db.models import (
 )
 from ..db.session import get_sessionmaker
 from ..errors import GatewayError
-from ..jobs import AccountCheck, CallRetention, KeyRefresh, KmsRewrap
+from ..jobs import AccountCheck, CallRetentionJob, KeyRefresh, KmsRewrap
 from ..kms import ModelSecrets
-from ..market import DefaultModelsItem
+from ..market import DefaultAdoption
+from ..notify import ConfigNotifier
 from ..params import platform_config
 from ..perms import Permissions, SubjectsCache, UCPermissions
 from ..provider import ProviderCatalog
 from ..settings import get_settings
 from ..shared.health import RouteHealth
 from ..shared.upstream import AddressGuard, UpstreamClient
-from . import admin, internal, market, styles
+from . import accounts, calls, internal, keys, market, models, styles
 
 __all__ = ["create_app"]
 
@@ -88,7 +88,7 @@ def create_app(
                 state = redis_rt.commands
         app.state.redis_rt = redis_rt
         app.state.redis_state = state
-        notify.connect(state, Notices(redis_rt.notices) if redis_rt is not None else None)
+        ConfigNotifier.connect(state, Notices(redis_rt.notices) if redis_rt is not None else None)
         app.state.health = health = RouteHealth(state)
         guard = app.state.guard
         app.state.probe_client = client = UpstreamClient(
@@ -116,7 +116,7 @@ def create_app(
                 every=settings.key_refresh_interval_s,
             )
             jobs.register(
-                CallRetention(sm, lambda: settings.call_retention_months, redis=state),
+                CallRetentionJob(sm, lambda: settings.call_retention_months, redis=state),
                 scope="instance",
                 every=86_400,
             )
@@ -135,7 +135,7 @@ def create_app(
             await live.stop()
             await client.aclose()
             await app.state.secrets.aclose()
-            notify.connect(None)
+            ConfigNotifier.connect(None)
             if owned_perms is not None:
                 await owned_perms.aclose()
             if redis_rt is not None:
@@ -167,16 +167,19 @@ def create_app(
 
     drain.mount(app)
 
-    app.include_router(admin.router)
+    app.include_router(accounts.AccountsRouter)
+    app.include_router(models.ModelsRouter)
+    app.include_router(keys.KeysRouter)
+    app.include_router(calls.CallsRouter)
     app.include_router(internal.router)
-    app.include_router(market.router)
+    app.include_router(market.MarketRouter)
     _mount_ops(app, jobs)
     return app
 
 
 class ModelGatewayTenantLifecycle(TenantLifecycle):
     """模型平台的租户接入。创建没有参数；初始化项「默认模型」添加模型市场里标了开通时默认添加的
-    模型（market.DefaultModelsItem）。删除只有数据库里的行（添加记录只是引用，市场模型不动），
+    模型（market.DefaultAdoption）。删除只有数据库里的行（添加记录只是引用，市场模型不动），
     用户中心里登记的模型数据对象随租户在用户中心里一起删。调用记录是分区表，按租户删也一样。
 
     ★ 不知道租户状态：租户停用、到期后，管理接口里用户中心对这个人回答无权限；用户 Key 的
@@ -187,7 +190,7 @@ class ModelGatewayTenantLifecycle(TenantLifecycle):
 
     def __init__(self, sessions: Any, **kw: Any) -> None:
         super().__init__(sessions, **kw)
-        self.setup_items = (DefaultModelsItem(sessions),)
+        self.setup_items = (DefaultAdoption(sessions),)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         return None
@@ -206,7 +209,7 @@ def _mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
         jobs=jobs,
     )
     # 模型市场、参数写法的运营侧：同样先验运营签名（app.state.ops_guard）
-    app.include_router(market.ops_router())
+    app.include_router(market.MarketOpsRoutes.router())
     app.include_router(styles.ops_router())
 
 

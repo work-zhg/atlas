@@ -32,10 +32,9 @@ from ..connections import (
 from ..datasets import DatasetDef, DatasetService, ExprError, MetricExpr, suggest_type
 from ..db.types import utcnow
 from ..params import Params
-from . import validator
 from .cache import ResultCache, jsonable
-from .compare import shifted
-from .compiler import Compiled, compile_query
+from .compare import ComparePeriod
+from .compiler import Compiled, SqlCompiler
 from .model import (
     Compare,
     Condition,
@@ -45,6 +44,7 @@ from .model import (
     QueryResult,
     StructuredQuery,
 )
+from .validator import QueryValidator
 
 __all__ = ["QueryService", "TrialResult"]
 
@@ -85,10 +85,10 @@ class QueryService:
         conditions = conditions or []
         system = await self._params()
         defn = await self._readable(caller, q.dataset)
-        validator.check(q, conditions, defn, row_limit=system.row_limit)
+        QueryValidator.check(q, conditions, defn, row_limit=system.row_limit)
         main = await self._fetch(caller, defn, q, conditions, system, refresh=refresh)
         if compare is not None:
-            prev_conds, note = shifted(conditions, defn, compare)
+            prev_conds, note = ComparePeriod(compare).shifted(conditions, defn)
             if prev_conds is None:
                 main.compare_note = note
             else:
@@ -149,7 +149,7 @@ class QueryService:
     ) -> QueryResult:
         conn = await self.connection(defn)
         dialect = self.connections.runner.dialect(conn.kind)
-        compiled = compile_query(defn, q, conditions, dialect, conn.spec(), limit=q.limit)
+        compiled = SqlCompiler.compile(defn, q, conditions, dialect, conn.spec(), limit=q.limit)
 
         async def run() -> QueryResult:
             return await self._execute(conn, defn, compiled, q.limit, system)
@@ -254,7 +254,7 @@ class QueryService:
         conn = await self.connection(defn)
         dialect = self.connections.runner.dialect(conn.kind)
         total_q = StructuredQuery(dataset=dataset_uuid, limit=1)
-        compiled = compile_query(
+        compiled = SqlCompiler.compile(
             defn, total_q, [], dialect, conn.spec(), limit=1, extra_metrics=[("试算", expr)]
         )
         total = await self._execute(conn, defn, compiled, 1, system)
@@ -267,7 +267,7 @@ class QueryService:
             by_q = StructuredQuery(
                 dataset=dataset_uuid, dims=[DimRef(field=by)], limit=TRIAL_GROUPS
             )
-            compiled = compile_query(
+            compiled = SqlCompiler.compile(
                 defn,
                 by_q,
                 [],

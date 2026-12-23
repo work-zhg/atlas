@@ -13,22 +13,22 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetCreated, DatasetDeleted, MetadataFieldDefined
-from ..db.models import LIVE_INDEX_STATUSES, Dataset, IndexVersion
+from ..db.models import Dataset, IndexVersion
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
-from ..retrieval.filters import field_index_kind
 from ..runtime import Runtime
-from . import versions
+from .repository import IndexRepository
 from .vdb import collection_name
+from .versions import WriteTargets
 
-__all__ = ["IndexVersionService", "on_dataset_created", "on_dataset_deleted", "on_field_defined"]
+__all__ = ["IndexVersions", "on_dataset_created", "on_dataset_deleted", "on_field_defined"]
 
 
 # ───────────────────────────── 知识库事件的订阅方
@@ -55,46 +55,32 @@ async def on_dataset_created(session: AsyncSession, rt: Runtime, ev: DatasetCrea
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删所有 collection 还在的版本，再删版本行。"""
     # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-    for v in await versions.live_versions(session, ev.dataset):
+    for v in await WriteTargets.live(session, ev.dataset):
         await rt.vectors.for_collection(v.collection_name).delete()
-    await session.execute(delete(IndexVersion).where(IndexVersion.dataset_uuid == ev.dataset.uuid))
+    await IndexRepository(session).purge(ev.dataset.uuid)
 
 
 async def on_field_defined(session: AsyncSession, rt: Runtime, ev: MetadataFieldDefined) -> None:
     """给每个 collection 还在的版本建这个字段的路径索引（还没建的 collection 建的时候补上）。"""
-    rows = await session.scalars(
-        select(IndexVersion).where(
-            IndexVersion.dataset_uuid == ev.dataset_uuid,
-            IndexVersion.status.in_(LIVE_INDEX_STATUSES),
-        )
-    )
     # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-    for v in rows.all():
+    for v in await IndexRepository(session).live(ev.dataset_uuid):
         await rt.vectors.for_collection(v.collection_name).ensure_index(
-            f"meta.{ev.field.name}", field_index_kind(ev.field)
+            f"meta.{ev.field.name}", WriteTargets.index_kind(ev.field)
         )
 
 
-class IndexVersionService:
+class IndexVersions:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
+        self._repo = IndexRepository(session)
 
     async def list(self, ds: Dataset) -> list[IndexVersion]:
-        rows = await self._s.scalars(
-            select(IndexVersion)
-            .where(IndexVersion.dataset_uuid == ds.uuid)
-            .order_by(IndexVersion.version.desc())
-        )
-        return list(rows.all())
+        return await self._repo.history(ds.uuid)
 
     async def get(self, ds: Dataset, version_uuid: UUID) -> IndexVersion:
-        v = await self._s.scalar(
-            select(IndexVersion).where(
-                IndexVersion.dataset_uuid == ds.uuid, IndexVersion.uuid == version_uuid
-            )
-        )
-        if v is None:
+        v = await self._repo.version(version_uuid)
+        if v is None or v.dataset_uuid != ds.uuid:
             raise NotFound("索引版本不存在")
         return v
 
@@ -109,23 +95,10 @@ class IndexVersionService:
         """新建版本并投递重建。调用方不用再提交：这里先提交，worker 才看得到版本。"""
         access.require_admin()
         ds = access.ds
-        building = await self._s.scalar(
-            select(func.count())
-            .select_from(IndexVersion)
-            .where(IndexVersion.dataset_uuid == ds.uuid, IndexVersion.status == "building")
-        )
-        if building:
+        if await self._repo.building(ds.uuid):
             raise Conflict("已有正在构建的索引版本，请等它完成或删除后再建")
         impl = await asyncio.to_thread(self._rt.registry.embedding, provider, model)
-        last = int(
-            await self._s.scalar(
-                select(func.coalesce(func.max(IndexVersion.version), 0)).where(
-                    IndexVersion.dataset_uuid == ds.uuid
-                )
-            )
-            or 0
-        )
-        number = last + 1
+        number = await self._repo.last_number(ds.uuid) + 1
         v = IndexVersion(
             dataset_uuid=ds.uuid,
             version=number,
@@ -139,14 +112,24 @@ class IndexVersionService:
             progress={
                 "documents": 0,
                 "points": 0,
-                "early": await versions.early_documents(self._s, ds.uuid),
+                "early": [str(u) for u in await self._repo.early_documents(ds.uuid)],
             },
             created_by=access.p.uid,
         )
-        self._s.add(v)
+        await self._repo.add(v)
         await self._s.commit()
         self._rt.dispatcher.rebuild_index(str(v.uuid))
         return v
+
+    async def change_model(
+        self, access: DatasetAccess, *, provider: str | None, model: str | None
+    ) -> None:
+        """改库设置时换了向量模型：新建版本，后台重建完成后自动切换（§6.2）；期间检索仍用旧模型。
+        没给、或和正在用的一样就什么都不做。"""
+        active = await self.active(self._s, access.ds.uuid)
+        want = (provider or active.embedding_provider, model or active.embedding_model)
+        if want != (active.embedding_provider, active.embedding_model):
+            await self.create(access, provider=want[0], model=want[1], auto_activate=True)
 
     async def activate(self, access: DatasetAccess, v: IndexVersion) -> IndexVersion:
         access.require_admin()
@@ -154,7 +137,7 @@ class IndexVersionService:
             return v
         if v.status not in ("ready", "retired"):
             raise Invalid(f"版本状态为 {v.status}，构建完成（ready）或已退役的版本才能切换")
-        await versions.activate(self._s, access.ds, v)
+        await self.switch(self._s, access.ds, v)
         await self._s.flush()
         return v
 
@@ -165,5 +148,34 @@ class IndexVersionService:
         if v.status == "deleted":
             return
         await self._rt.vectors.for_collection(v.collection_name).delete()
-        v.status = "deleted"
+        v.delete()
         await self._s.flush()
+
+    # ── 在用的版本，切换
+
+    @staticmethod
+    async def active_of(
+        session: AsyncSession, dataset_uuids: Sequence[UUID]
+    ) -> dict[UUID, IndexVersion]:
+        """库 → 它的 active 版本。"""
+        return await IndexRepository(session).active(dataset_uuids)
+
+    @staticmethod
+    async def active(session: AsyncSession, dataset_uuid: UUID) -> IndexVersion:
+        found = (await IndexVersions.active_of(session, [dataset_uuid])).get(dataset_uuid)
+        if found is None:  # 建库时登记第 1 版、切换在一个事务里：不该出现
+            raise RuntimeError(f"知识库 {dataset_uuid} 没有在用的索引版本")
+        return found
+
+    @staticmethod
+    async def switch(session: AsyncSession, ds: Dataset, version: IndexVersion) -> None:
+        """切换（调用方提交事务）。旧的 active 版本退役，collection 保留用于回滚。"""
+        if version.status not in ("ready", "retired", "active"):
+            raise ValueError(f"版本状态为 {version.status}，不能切换")
+        for v in await WriteTargets.live(session, ds):
+            if v.status == "active" and v.uuid != version.uuid:
+                v.retire()
+        # ★ 先把旧的退役写下去：每个库只能有一个 active（部分唯一索引），回滚时旧版本 id 更小，
+        #   同一次 flush 里会先改它
+        await session.flush()
+        version.activate()

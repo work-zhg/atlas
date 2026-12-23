@@ -61,19 +61,23 @@
       "methods": [
         [
           "+",
-          "middlewares(tool_names) -> list[(slot, Middleware)]"
+          "catalog() · step_views()"
         ],
         [
           "+",
-          "effects(tools) -> dict[str, ToolEffect]"
+          "middlewares(tool_names) · reminders(tool_names)"
         ],
         [
           "+",
-          "catalog() · unsupported(tool_names)"
+          "effects(extra_tools) -> dict[str, ToolEffect]"
         ],
         [
           "+",
-          "resumable(tool_name) -> bool"
+          "irreversible() · read_only(specs)"
+        ],
+        [
+          "+",
+          "unsupported(spec) · resumable(tool_name) -> bool"
         ]
       ],
       "at": [
@@ -117,27 +121,31 @@
     {
       "id": "gov",
       "kind": "class",
-      "name": "ToolGovernor",
+      "name": "RunBudgetMiddleware · ToolGovernorMiddleware",
       "stereotype": "策略",
-      "responsibility": "运行限制在图里拦：步数上限（一次模型调用算一步，在模型调用前拦）、工具并发上限、同一工具连续失败 3 次熔断（在工具调用时拦）。编辑器里能填的限制都必须真的生效，配了不生效比没有这个选项更糟。",
+      "responsibility": "运行限制在图里拦。RunBudgetMiddleware：步数、token 上限（一次模型调用算一步，在模型调用前拦）；ToolGovernorMiddleware：工具并发上限、同一工具连续失败 3 次熔断、本轮下发的私钥在结果里打码（在工具调用时）。编辑器里能填的限制都必须真的生效，配了不生效比没有这个选项更糟。",
       "attributes": [
         [
           "+",
-          "max_steps · concurrency · failure_limit"
+          "max_steps · max_tokens · prior_tokens"
         ],
         [
           "+",
-          "mask: SecretMask（本轮下发的私钥，结果打码）"
+          "concurrency · failure_limit"
+        ],
+        [
+          "+",
+          "redact（打码函数）"
         ]
       ],
       "methods": [
         [
           "+",
-          "abefore_model(state)"
+          "abefore_model(state) · awrap_model_call（RunBudget）"
         ],
         [
           "+",
-          "awrap_tool_call(req, handler)"
+          "awrap_tool_call(req, handler)（ToolGovernorMiddleware）"
         ]
       ],
       "at": [
@@ -148,7 +156,7 @@
     {
       "id": "files",
       "kind": "class",
-      "name": "FileTools",
+      "name": "FilesystemMiddleware",
       "stereotype": "领域服务",
       "responsibility": "文件工具：read_file、write_file、edit_file、delete、search，作用于会话工作区（经 FilesystemProtocol）。按路径 glob 的访问规则拦截；只在勾了文件工具时装，不再当恒装的脚手架（大结果外置已归上下文管理）。路径规则管不住 Shell，所以 execute 不在这里。",
       "attributes": [
@@ -160,7 +168,7 @@
       "methods": [
         [
           "+",
-          "read_file · write_file · edit_file · delete · search"
+          "filesystem"
         ]
       ],
       "at": [
@@ -171,15 +179,10 @@
     {
       "id": "exec",
       "kind": "class",
-      "name": "ExecuteTool",
+      "name": "SandboxMiddleware",
       "stereotype": "领域服务",
       "responsibility": "只提供 execute，经 SandboxProtocol 在会话的沙箱里执行命令。没有沙箱是合法配置（只有文件工具的顾问型智能体）；沙箱起不来时转成工具错误回给模型。",
-      "methods": [
-        [
-          "+",
-          "execute(command, *, timeout, cwd)"
-        ]
-      ],
+      "methods": null,
       "at": [
         1.0,
         4.4
@@ -188,7 +191,7 @@
     {
       "id": "skills",
       "kind": "class",
-      "name": "SkillCatalog",
+      "name": "SkillsMiddleware",
       "stereotype": "策略",
       "responsibility": "把技能清单（名字、说明、SKILL.md 的路径）渲染进系统提示词，模型用到时再去读。不扫描目录：有哪些技能、什么版本都钉在 spec 里，名字和说明来自技能应用；校验在发布时做，运行时不再解析。",
       "methods": [
@@ -205,7 +208,7 @@
     {
       "id": "deferred",
       "kind": "class",
-      "name": "DeferredTools",
+      "name": "ToolSearchMiddleware",
       "stereotype": "领域服务",
       "responsibility": "MCP 工具多的时候改为延迟工具：模型平时只看到名字和一句描述（追加在系统提示词末尾，每次都相同，不影响缓存），需要时调 tool_search，命中的工具在之后的调用里带上完整定义。已加载哪些从历史里的 tool_search 结果推出来，不另存状态。",
       "attributes": [
@@ -217,7 +220,7 @@
       "methods": [
         [
           "+",
-          "tool_search(query)"
+          "search(query) -> list[BaseTool]"
         ]
       ],
       "at": [
@@ -228,7 +231,7 @@
     {
       "id": "todo",
       "kind": "class",
-      "name": "TodoList",
+      "name": "TodoListMiddleware",
       "stereotype": "领域服务",
       "responsibility": "write_todos：模型维护本轮的待办清单，前端据此展示进度。todos 登记为跨段 state，挂起续跑后还在。好几步没更新待办时，由它给出提醒内容，上下文管理负责追加。拷自上游 langchain 1.4.7，只去掉了让 todos 无法交回图的那个标注。",
       "attributes": [
@@ -237,16 +240,7 @@
           "todos: list[Todo]（跨段保留）"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "write_todos(todos)"
-        ],
-        [
-          "+",
-          "reminder(state) -> str | None"
-        ]
-      ],
+      "methods": null,
       "at": [
         5.35,
         4.4
@@ -312,7 +306,7 @@
       "methods": [
         [
           "+",
-          "for_segment(spec, ctx) -> MCP 工具 + knowledge_search（含 readOnlyHint）"
+          "for_segment(spec, ctx) -> MCP 工具 + 知识库工具（含 readOnlyHint）"
         ]
       ],
       "at": [
@@ -511,8 +505,8 @@
       "reason": "跑飞的智能体就是在模型调用上空转，所以步数在模型调用前拦；模型一次能发多个工具调用，并发和连续失败熔断只能在工具调用时拦。编辑器里有的选项不生效，用户会以为设了上限。"
     },
     {
-      "decision": "私密凭据由工具面每轮取一次：home 交给 Shell 沙箱，mask 交给 ToolGovernor",
-      "reason": "工具面本来就按这一轮装配工具；Shell 沙箱用到才建，所以只把文件交给它、由它在第一次用沙箱时写。打码放在 ToolGovernor，因为它包着每一次工具调用：Shell、读文件、MCP 的结果都经过它，私钥不管从哪条路被打印出来，都在进对话记录、发给模型之前遮掉。"
+      "decision": "私密凭据由工具面每轮取一次：home 交给 Shell 沙箱，mask 交给 ToolGovernorMiddleware",
+      "reason": "工具面本来就按这一轮装配工具；Shell 沙箱用到才建，所以只把文件交给它、由它在第一次用沙箱时写。打码放在 ToolGovernorMiddleware，因为它包着每一次工具调用：Shell、读文件、MCP 的结果都经过它，私钥不管从哪条路被打印出来，都在进对话记录、发给模型之前遮掉。"
     }
   ]
 }

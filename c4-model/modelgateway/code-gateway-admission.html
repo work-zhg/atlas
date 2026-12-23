@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 模型网关 - 准入",
-  "description": "目标模型：两阶段准入（静态认 Key 与动态配额分离）、月度软预算 + 5h/24h 滑动窗口费用守卫（5 分钟分桶 Redis Hash + 整型微元 Lua）、Lua 原子 RPM 计数，以及 Redis 丢失后的单飞懒回填；领域总览见 code-gateway-domains.html。",
+  "description": "目标模型：两阶段准入（静态认 Key 与动态配额分离）、月度软预算、Lua 原子 RPM 计数，以及 Redis 丢失后的单飞懒回填；领域总览见 code-gateway-domains.html。",
   "component": "准入",
   "package": "atlas_modelgateway.gateway.admission",
-  "overview": "准入领域把守网关大门，回答「谁在调、能不能用这个模型、预算和速率配额够不够」。\n\n为防止本地参数错误或能力不匹配白白消耗用户的 RPM 配额，准入拆成两步：admit_static 只读内存配置快照，按 SHA-256 摘要定位 Key（支持旋转后 10 分钟内的 prev_digest 宽限期），校验启用状态、有效期、模型是否在 effective_models 中且类型匹配；待调用编排完成能力与格式可达检查后，admit_quota 依次检查自然月预算（monthly_budget）、5h 与 24h 滑动窗口费用（budget_5h / budget_24h），全部放行后最后经 Redis Lua 原子递增每分钟请求数（rpm）。\n\n5h/24h 滑动窗口由 RollingWindowSpend 以每 5 分钟一桶（5h=60 桶、24h=288 桶）存于单个 Redis Hash modelgw:spend_win:{key_uuid}，金额按整型微元（1 元=10^6 微元）HINCRBY 消除浮点漂移；单条 Lua 原子完成过期桶清理、5h/24h 同步求和及按最老桶滑出时间反算精确 Retry-After。若 Redis 重启或首次为 Key 开启窗口限额（_init 哨兵缺失），SpendBackfill 按 Key 单飞查询平台库 gw_model_call 当月或近 24h 分桶汇总，并用 SET NX / Lua HSETNX 写回 Redis。\n\n市场模型（code-market.html）还要过一道按企业的上限：每分钟最多几次、同时最多几个请求（默认值在市场模型上，运营人员可以给单个企业单独调）。MarketLimiter 在 admit_quota 里排在费用检查之后、扣 Key 的 RPM 之前：一条 Lua 原子完成「这一分钟计一次 + 占一个并发格」，超了直接 429 MARKET_MODEL_BUSY（「平台模型繁忙，请稍后再试，或登记自己的模型」），不排队、也不扣 Key 的 RPM。调用结束（成功、失败、客户端断开）在 settle 里释放并发格；并发格带过期时间，网关进程崩了也会自己释放。所有企业共用一份推理算力，这一道就是为了不让一个企业占满。",
+  "overview": "准入领域把守网关大门，回答「谁在调、能不能用这个模型、预算和速率配额够不够」。\n\n为防止本地参数错误或能力不匹配白白消耗用户的 RPM 配额，准入拆成两步：admit_static 只读内存配置快照，按 SHA-256 摘要定位 Key（支持旋转后 10 分钟内的 prev_digest 宽限期），校验启用状态、有效期、模型是否在 effective_models 中且类型匹配；待调用编排完成能力与格式可达检查后，admit_quota 先检查自然月预算（monthly_budget），放行后最后经 Redis Lua 原子递增每分钟请求数（rpm）。\n\n本月已花的费用存在 Redis。Redis 重启等原因导致花费键缺失时，SpendBackfill 按 Key 单飞查询平台库 gw_model_call 的当月汇总，并用 SET NX 写回 Redis。\n\n市场模型（code-market.html）还要过一道按企业的上限：每分钟最多几次、同时最多几个请求（默认值在市场模型上，运营人员可以给单个企业单独调）。MarketLimiter 在 admit_quota 里排在费用检查之后、扣 Key 的 RPM 之前：一条 Lua 原子完成「这一分钟计一次 + 占一个并发格」，超了直接 429 MARKET_MODEL_BUSY（「平台模型繁忙，请稍后再试，或登记自己的模型」），不排队、也不扣 Key 的 RPM。调用结束（成功、失败、客户端断开）在 settle 里释放并发格；并发格带过期时间，网关进程崩了也会自己释放。所有企业共用一份推理算力，这一道就是为了不让一个企业占满。",
   "elements": [
     {
       "id": "inv",
@@ -78,16 +78,8 @@
         1.65,
         0.3
       ],
-      "responsibility": "准入主服务：admit_static 完成零副作用的身份、过期、模型授权与类型核验并构造 Grant；admit_quota 依次校验月预算、5h/24h 滑动窗口费用并扣 RPM；settle 在调用完成后异步累加月花费与当前 5 分钟窗口桶。",
+      "responsibility": "准入主服务：admit_static 完成零副作用的身份、过期、模型授权与类型核验并构造 Grant；admit_quota 先校验月预算再扣 RPM；settle 在调用完成后异步累加月花费。",
       "methods": [
-        [
-          "+",
-          "admit_static(secret, model, *, expected_kind) -> Grant"
-        ],
-        [
-          "+",
-          "admit_quota(grant)  # 月 / 窗口费用 → 市场模型上限 → Key 的 RPM"
-        ],
         [
           "+",
           "admit(secret, model, ...) -> Grant · models_of(secret) -> list[ModelEntry]"
@@ -132,7 +124,7 @@
         1.7,
         2.05
       ],
-      "responsibility": "配额总控：先核对自然月预算与 5h/24h 滑动窗口费用（任一超限均不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时同步累加月花费与（若已配置窗口限额的）5 分钟窗口桶；Redis 不可达时 Fail-Open 退回进程内最后观测值。市场模型在费用之后、扣 RPM 之前再过一道按企业的上限（MarketLimiter）。结算时发现花费键已经不在了（Redis 清空、换了新的），不从 0 开始加，先由 SpendBackfill 从调用记录补上本月已花的，再加这一笔。",
+      "responsibility": "配额总控：先核对自然月预算（超限不扣 RPM），最后经单条 Lua 原子完成 INCR + EXPIRE 扣减 RPM；结算时累加月花费；Redis 不可达时 Fail-Open 退回进程内最后观测值。市场模型在费用之后、扣 RPM 之前再过一道按企业的上限（MarketLimiter）。结算时发现花费键已经不在了（Redis 清空、换了新的），不从 0 开始加，先由 SpendBackfill 从调用记录补上本月已花的，再加这一笔。",
       "methods": [
         [
           "+",
@@ -141,32 +133,6 @@
         [
           "+",
           "charge(key, cost) · spent(key_uuid) -> Decimal"
-        ],
-        [
-          "+",
-          "market(grant) -> Lease · release(lease)  # 费用之后、RPM 之前"
-        ]
-      ]
-    },
-    {
-      "id": "win",
-      "kind": "class",
-      "name": "RollingWindowSpend",
-      "stereotype": "领域服务",
-      "source": "目标设计（待实现于 gateway/admission.py + atlas_redis Lua）",
-      "at": [
-        3.85,
-        2.05
-      ],
-      "responsibility": "5h/24h 滑动窗口费用引擎：单 Hash modelgw:spend_win:{key} 存 5 分钟分桶（60 桶=5h、288 桶=24h，整型微元 HINCRBY，25h TTL + _init 哨兵）；Lua 一次往返完成清旧桶、双窗口求和与按最老桶滑出时间计算精确 Retry-After；Redis 故障时退回本进程桶快照。",
-      "methods": [
-        [
-          "+",
-          "check(key, now) -> WindowVerdict(allowed, retry_after_s)"
-        ],
-        [
-          "+",
-          "add(key, cost_micro, now) · seed_buckets(key, buckets)"
         ]
       ]
     },
@@ -175,22 +141,18 @@
       "kind": "class",
       "name": "SpendBackfill",
       "stereotype": "策略",
-      "source": "月花费回填已实现；load_window_buckets 为目标设计",
       "at": [
         2.75,
         3.95
       ],
-      "responsibility": "双轨账本懒重建器：Redis 缺失月花费键或滑动窗口 _init 哨兵（Redis 重启或首次开启窗口限额）时，按 Key 单飞查 gw_model_call 聚合本月 SUM(cost) 或近 24h 按 5 分钟分桶 SUM(cost)，分别以 SET NX / Lua HSETNX 安全写回 Redis。",
+      "responsibility": "月花费懒重建器：Redis 缺失月花费键（如 Redis 重启）时，按 Key 单飞查 gw_model_call 聚合本月 SUM(cost)，以 SET NX 安全写回 Redis。",
       "methods": [
         [
           "+",
-          "load_month_spend(tenant, key, month_start) -> Decimal"
-        ],
-        [
-          "+",
-          "load_window_buckets(tenant, key, since_24h) -> dict[int, int]"
+          "load_month_spend(slot, tenant, month_start, *, redis_key) -> Decimal"
         ]
-      ]
+      ],
+      "source": "gateway/admission.py"
     },
     {
       "id": "key_vo",
@@ -201,15 +163,15 @@
         -0.3,
         3.95
       ],
-      "responsibility": "来自配置快照的只读投影：KeyEntry 含有效模型集合与生效后的限额（monthly_budget、budget_5h、budget_24h、rpm、expires_at）；ModelEntry 含模型类型、启用标志、ModelCaps、Route 列表与 Price。",
+      "responsibility": "来自配置快照的只读投影：KeyEntry 含有效模型集合与生效后的限额（monthly_budget、rpm、expires_at）；ModelEntry 含模型类型、启用标志、ModelCaps、Route 列表与 Price。",
       "attributes": [
         [
           "+",
-          "KeyEntry: key_uuid · models · monthly_budget · budget_5h · budget_24h · rpm"
+          "KeyEntry: key_uuid · models · monthly_budget · rpm"
         ],
         [
           "+",
-          "ModelEntry: name · kind · enabled · caps · routes · price"
+          "ModelEntry: name · enabled · caps · routes · price"
         ]
       ]
     },
@@ -240,10 +202,6 @@
         [
           "+",
           "SUM(cost) WHERE key_uuid & started_at >= month_start"
-        ],
-        [
-          "+",
-          "GROUP BY floor(epoch(started_at)/300) WHERE started_at >= now-24h"
         ]
       ],
       "at": [
@@ -273,7 +231,7 @@
       "kind": "class",
       "name": "MarketLimiter",
       "stereotype": "领域服务",
-      "source": "无：新增",
+      "source": "gateway/market_limit.py",
       "at": [
         1.7,
         5.6
@@ -336,27 +294,15 @@
     },
     {
       "from": "quota",
-      "to": "win",
-      "type": "uses",
-      "description": "查/加 5h·24h 滑动窗口桶"
-    },
-    {
-      "from": "quota",
       "to": "backfill",
       "type": "uses",
       "description": "月花费缺失时单飞回填"
     },
     {
-      "from": "win",
-      "to": "backfill",
-      "type": "uses",
-      "description": "_init 缺失时单飞回填近 24h 桶"
-    },
-    {
       "from": "backfill",
       "to": "db_ext",
       "type": "uses",
-      "description": "汇总当月与近 24h 5 分钟分桶"
+      "description": "汇总当月花费"
     },
     {
       "from": "quota",
@@ -374,30 +320,22 @@
       "description": "纯内存校验 Key、宽限期、模型权限与类型，不改动任何配额计数器"
     },
     {
-      "name": "月预算 + 5h/24h 滑动窗口与原子 RPM 门禁",
-      "entry": "Admission.admit_quota -> QuotaGuard · RollingWindowSpend",
+      "name": "月预算与原子 RPM 门禁",
+      "entry": "Admission.admit_quota -> QuotaGuard",
       "callers": "调用编排（能力与格式检查通过后）",
-      "description": "依次核验自然月花费与 5h/24h 滚动窗口费用，超限时按最老 5 分钟桶滑出时刻返回精确 Retry-After 且不扣 RPM；全部通过再执行 RPM Lua 原子计数"
+      "description": "先核验自然月花费，超限直接拒绝且不扣 RPM；通过后再执行 RPM Lua 原子计数"
     },
     {
-      "name": "双轨费用累加与 Redis 丢失自愈",
+      "name": "月花费累加与 Redis 丢失自愈",
       "entry": "Admission.settle · SpendBackfill",
-      "callers": "调用编排（结束后）、QuotaGuard / RollingWindowSpend（未命中时）",
-      "description": "异步累加月花费与当前 5 分钟桶（整型微元）；Redis 重启或首次开启窗口限额时自动从 gw_model_call 单飞重建当月账本与近 24h 桶"
+      "callers": "调用编排（结束后）、QuotaGuard（未命中时）",
+      "description": "异步累加月花费；Redis 重启后自动从 gw_model_call 单飞重建当月花费"
     }
   ],
   "decisions": [
     {
-      "decision": "先判月预算、5h/24h 滑动窗口、能力与格式可达，最后才 INCR 每分钟请求数",
-      "reason": "避免已经被任一费用预算拦下或因请求参数不合法在网关本地 400 拒绝的调用白白烧干用户的 RPM 额度。"
-    },
-    {
-      "decision": "5h/24h 滑动窗口采用「5 分钟分桶单 Redis Hash + 整型微元 + 单条 Lua」",
-      "reason": "单 Key 仅占 1 个 Redis 键、最多 289 个字段（< 8 KB），彻底消除整点固定窗口的双倍突发毛刺与 ZSET 成员随请求数无限膨胀的内存风险；金额用微元整数 HINCRBY 与 Numeric(18,6) 精确对齐零浮点误差，单次 Lua 即可同时校验 5h/24h 并反算出最早释放额度的精确 Retry-After。"
-    },
-    {
-      "decision": "仅对配了窗口预算的 Key 实时写桶，配合 _init 哨兵与单飞懒回填",
-      "reason": "未开窗口预算的 Key 零额外 Redis 写入开销；管理员随时为运行中的 Key 补加 5h/24h 预算或 Redis 重启后，因 _init 缺失首次请求即从 gw_model_call（走 ix_gw_model_call_key_time 索引与月分区裁剪）单飞精确回填近 24h 历史桶，且 0 花费也会写 _init='1' 防止缓存穿透。"
+      "decision": "先判能力与格式可达、月预算，最后才 INCR 每分钟请求数",
+      "reason": "避免已经被月预算拦下或因请求参数不合法在网关本地 400 拒绝的调用白白烧干用户的 RPM 额度。"
     }
   ]
 }

@@ -19,31 +19,17 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.mcp_naming import MCP_PREFIX
 from atlas_engine.contracts.tool_names import CHART_TOOL, REQUEST_TAKEOVER
 from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
-from atlas_tenancy import TenantScope
 
 from ..browser.plan import BrowserPlan, browser_hint
 from ..charts import ChartTool
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
-from ..errors import CapabilityUnavailable
-from ..outbound import current_identity
-from ..providers.filesystem import make_workspace
-from ..providers.filesystem.skill_copy import resolve_skills, seed_session_skills
-from ..providers.knowledge import cli_tool_names, resolve_knowledge
-from ..providers.llm.model_platform import (
-    admit_models,
-    agent_key,
-    sees_images,
-)
-from ..providers.mcp import GatewayUnavailable, make_mcp_catalog, mcp_agent_access
-from ..providers.mcp.cli import cli_mcp_servers, gateway_entry
-from ..providers.mcp.gateway import AgentAccess, servers_in
-from ..providers.mcp.grant import sign_identity_grant
 from ..runtime_config import RuntimeConfig
 from ..sandbox.session_pod import CliModel
-from ..skills import skill_directory
+from ..services.model_access import ModelResolver
+from ..services.skill_seeder import SkillSeeder
+from .tool_handoff import CliToolHandoff
 
 if TYPE_CHECKING:
     import redis.asyncio as aioredis
@@ -91,18 +77,19 @@ class CliCapabilityAssembly:
     def __init__(self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._settings = settings
         self._sessionmaker = sessionmaker
+        self._handoff = CliToolHandoff(settings)
         #: 没有库（单测）= 不下发凭据
         self._delivery = CredentialDelivery(sessionmaker) if sessionmaker is not None else None
 
     async def resolve(self, segment: Segment, redis: aioredis.Redis) -> CliCapabilities:
         """解析本轮的能力。不可用抛 CapabilityUnavailable（调用方报 run.failed）。"""
-        servers, notices, catalog = await self._mcp_servers(segment, redis)
+        servers, notices, catalog = await self._handoff.mcp_servers(segment, redis)
         browser = await self._browser(segment)
         sections = [catalog]
         tools: list[dict[str, Any]] = []
         if browser is not None:
             # 浏览器：告诉 CLI 这次能用哪几种操作方式；请人接管是平台工具（不设期限）
-            vision = await sees_images(self._settings, segment.spec.model.model)
+            vision = await ModelResolver(self._settings).sees_images(segment.spec.model.model)
             sections.append(browser_hint(browser, vision=vision))
             tools = [REQUEST_TAKEOVER_TOOL]
         if CHART_TOOL in segment.spec.tool_names and segment.spec.cli is not None:
@@ -141,7 +128,7 @@ class CliCapabilityAssembly:
         plan = BrowserPlan.of(spec, config)
         if plan is not None and plan.runtime != "device":
             # 本机 CLI 的技能随浏览器组件装在电脑上；会话 Pod 里的拷进会话
-            vision = await sees_images(self._settings, spec.model.model)
+            vision = await ModelResolver(self._settings).sees_images(spec.model.model)
             skills = list(plan.skills((), vision=vision))
             if skills:
                 await self._seed_skills(segment, skills)
@@ -152,86 +139,11 @@ class CliCapabilityAssembly:
 
         只是 HEAD：拷过的不再拷。
         """
-        thread = segment.thread
-        fs = make_workspace(
-            self._settings,
-            thread.owner_uuid,
-            thread.thread_uuid,
-            thread.workspace_dir,
-            space=thread.space_prefix,
-        )
-        if fs is None:
-            return
         try:
-            metas, _ = await resolve_skills(
-                skills, skill_directory(self._settings), with_descriptions=False
-            )
-            await seed_session_skills(fs, metas)
+            await SkillSeeder(self._settings).seed(segment.thread, skills)
         except Exception:
             # 技能拷不进去不挡住这一轮：浏览器照样能用，模型少一份说明
-            logger.warning("会话 %s 拷浏览器技能失败", thread.thread_uuid, exc_info=True)
-
-    async def _mcp_servers(
-        self, segment: Segment, redis: aioredis.Redis
-    ) -> tuple[list[dict[str, Any]], list[tuple[EventType, dict[str, Any]]], str | None]:
-        """→ (MCP 连接配置, 要告诉用户的, 知识集目录)。"""
-        spec = segment.spec
-        servers: list[dict[str, Any]] = []
-        notices: list[tuple[EventType, dict[str, Any]]] = []
-        grant = self._identity_grant(segment)
-        if any(name.startswith(MCP_PREFIX) for name in spec.tool_names):
-            servers, notices = await self._mcp_from_gateway(segment, redis, grant)
-        # 知识集（知识集方案 §3.4）：Pod 里的 CLI 经 MCP 网关上的知识库（平台服务）调
-        # knowledge_list / knowledge_search；目录（这一刻展开好的知识集）追加进它的系统提示词
-        resolution = await resolve_knowledge(self._settings, spec.knowledge)
-        notices.extend(resolution.notices())
-        if resolution.turn is None:
-            return servers, notices, None
-        servers = [*servers, await self._knowledge_entry(segment, grant)]
-        list_tool, search_tool = cli_tool_names(self._settings.knowledge_mcp_service)
-        catalog = resolution.turn.catalog(list_tool=list_tool, search_tool=search_tool)
-        return servers, notices, catalog
-
-    def _identity_grant(self, segment: Segment) -> str | None:
-        """这次会话的身份凭据：会话、按谁判（这一轮的 auth-uid）、发起人、租户。没配密钥 = 不签。"""
-        secret = self._settings.mcp_identity_grant_secret
-        ident = current_identity()
-        if secret is None or ident is None:
-            return None
-        return sign_identity_grant(
-            secret.get_secret_value(),
-            thread=segment.thread_id,
-            auth_uid=ident.auth_uid or ident.uid,
-            uid=ident.uid,
-            tenant=TenantScope.require(),
-        )
-
-    async def _knowledge_entry(self, segment: Segment, grant: str | None) -> dict[str, Any]:
-        """知识库在 MCP 网关上是平台服务（公开）：带智能体的 Key 和身份凭据，知识库按凭据里的
-        auth-uid 判库级权限。网关不可用、Key 停用 = 这一轮用不了知识库，明确失败。"""
-        access = await self._agent_access(segment)
-        if access.key is None:
-            raise CapabilityUnavailable("这个智能体的 MCP Key 已停用，CLI 用不了知识库")
-        service = self._settings.knowledge_mcp_service
-        assert self._settings.mcp_gateway_url  # _agent_access 已核对过
-        return gateway_entry(
-            service,
-            f"{self._settings.mcp_gateway_url.rstrip('/')}/mcp/{service}",
-            key=access.key,
-            user_id=segment.thread.created_by_uuid,
-            grant=grant,
-        )
-
-    async def _agent_access(self, segment: Segment) -> AgentAccess:
-        try:
-            return await mcp_agent_access(
-                self._settings,
-                segment.thread.agent_uuid,
-                name=segment.spec.name,
-                owner=segment.thread.created_by_uuid,
-            )
-        except GatewayUnavailable as exc:
-            raise CapabilityUnavailable(f"MCP 网关不可用，CLI 用不了知识库：{exc}") from exc
+            logger.warning("会话 %s 拷浏览器技能失败", segment.thread.thread_uuid, exc_info=True)
 
     async def _credentials(self, segment: Segment) -> TurnCredentials | None:
         """凭据每轮取一次（停用、删除下一轮生效）。本机 CLI 不取：它在用户自己的电脑上。"""
@@ -259,53 +171,16 @@ class CliCapabilityAssembly:
             return None  # 本机 CLI 用电脑上自己的登录：不取 Key、不查模型分配
         if spec.cli.cli_type != "claude-code":
             return None
-        key = await agent_key(self._settings, segment.thread.agent_uuid, spec.name)
-        admit_models(key, [spec.model.model])
-        assert key.key is not None
+        _, endpoint = await ModelResolver(self._settings).resolve(
+            segment.thread.agent_uuid, spec.name, [spec.model.model]
+        )
         return CliModel(
-            base_url=self._settings.model_gateway_url,
-            key=key.key,
+            base_url=endpoint.base_url,
+            key=endpoint.api_key,
             model=spec.model.model,
             small_model=spec.model.model,
             headers={},
             prompt_cache=spec.model.prompt_cache,
-        )
-
-    async def _mcp_from_gateway(
-        self, segment: Segment, redis: aioredis.Redis, grant: str | None
-    ) -> tuple[list[dict[str, Any]], list[tuple[EventType, dict[str, Any]]]]:
-        spec = segment.spec
-        catalog = await make_mcp_catalog(self._settings, redis)
-        # 按这个智能体的 Key 过滤、下发它的 Key（与权限类型无关）
-        agent_id = segment.thread.agent_uuid
-        try:
-            access = await mcp_agent_access(
-                self._settings, agent_id, name=spec.name, owner=segment.thread.created_by_uuid
-            )
-        except GatewayUnavailable as exc:
-            # 网关不可用 = 这些服务此刻用不了：不下发并提示，会话照常（§6.7 ③）
-            logger.warning("建会话时 MCP 网关不可用，本会话不下发 MCP 服务：%s", exc)
-            return [], [
-                (
-                    EventType.MCP_TOOL_SKIPPED,
-                    {
-                        "server": server,
-                        "tools": [f"mcp:{server}:*"],
-                        "reason": "unavailable",
-                        "subject": str(agent_id),
-                        "message": f"{exc}，本会话不下发这个服务",
-                    },
-                )
-                for server in sorted(servers_in(spec.tool_names))
-            ]
-        return await cli_mcp_servers(
-            spec.tool_names,
-            catalog,
-            user_id=segment.thread.created_by_uuid,
-            digests=spec.mcp_tool_digests,
-            drift_policy=spec.mcp_drift_policy,
-            access=access,
-            grant=grant,
         )
 
 

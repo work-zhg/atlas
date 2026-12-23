@@ -137,23 +137,27 @@ def _looks_int(text: str) -> bool:
     return not any(c in text for c in ".eE")
 
 
-def _column_types(
-    names: list[str], rows: list[dict[str, Any]]
-) -> tuple[list[Column], dict[str, list[int]]]:
-    """一整列都是数字（空值不算）才算数值列；记下每列里不是数字的行号。"""
-    columns: list[Column] = []
-    not_numbers: dict[str, list[int]] = {}
-    for name in names:
-        bad = [
-            i
-            for i, row in enumerate(rows, start=1)
-            if not _is_null(row.get(name)) and as_number(row.get(name)) is None
-        ]
-        filled = any(not _is_null(row.get(name)) for row in rows)
-        columns.append(Column(name, "number" if filled and not bad else "text"))
-        if bad:
-            not_numbers[name] = bad
-    return columns, not_numbers
+class ColumnTypes:
+    """推断列类型：一整列都是数字（空值不算）才算数值列，否则是文字列。"""
+
+    @staticmethod
+    def infer(
+        names: list[str], rows: list[dict[str, Any]]
+    ) -> tuple[list[Column], dict[str, list[int]]]:
+        """一整列都是数字（空值不算）才算数值列；记下每列里不是数字的行号。"""
+        columns: list[Column] = []
+        not_numbers: dict[str, list[int]] = {}
+        for name in names:
+            bad = [
+                i
+                for i, row in enumerate(rows, start=1)
+                if not _is_null(row.get(name)) and as_number(row.get(name)) is None
+            ]
+            filled = any(not _is_null(row.get(name)) for row in rows)
+            columns.append(Column(name, "number" if filled and not bad else "text"))
+            if bad:
+                not_numbers[name] = bad
+        return columns, not_numbers
 
 
 # ════════════════════════════════ 读取 ════════════════════════════════
@@ -173,40 +177,50 @@ def _limit_issue(path: str, message: str, hint: str) -> _Bad:
     return _Bad(ChartIssue(IssueCategory.LIMIT, path, message, hint))
 
 
-def _read_csv(text: str, path: str) -> list[dict[str, Any]]:
-    """UTF-8（带 BOM 也认），第一行是列名，逗号分隔；空单元格读成空值。不做类型转换。"""
-    reader = csv.reader(io.StringIO(text))
-    header = next(reader, None)
-    if not header or not any(h.strip() for h in header):
-        raise _data_issue("data_file", f"CSV {path} 是空的", "第一行要是列名")
-    names = [h.strip() for h in header]
-    if len(set(names)) != len(names) or "" in names:
-        raise _data_issue("data_file", f"CSV {path} 的列名有空的或重复的", "每一列要有不同的名字")
-    rows: list[dict[str, Any]] = []
-    for cells in reader:
-        if not any(c.strip() for c in cells):
-            continue  # 空行
-        rows.append(
-            {
-                name: (cells[i] if i < len(cells) and cells[i].strip() else None)
-                for i, name in enumerate(names)
-            }
-        )
-    return rows
+class CsvReader:
+    """CSV 文件 → 行。"""
+
+    @staticmethod
+    def read(text: str, path: str) -> list[dict[str, Any]]:
+        """UTF-8（带 BOM 也认），第一行是列名，逗号分隔；空单元格读成空值。不做类型转换。"""
+        reader = csv.reader(io.StringIO(text))
+        header = next(reader, None)
+        if not header or not any(h.strip() for h in header):
+            raise _data_issue("data_file", f"CSV {path} 是空的", "第一行要是列名")
+        names = [h.strip() for h in header]
+        if len(set(names)) != len(names) or "" in names:
+            raise _data_issue(
+                "data_file", f"CSV {path} 的列名有空的或重复的", "每一列要有不同的名字"
+            )
+        rows: list[dict[str, Any]] = []
+        for cells in reader:
+            if not any(c.strip() for c in cells):
+                continue  # 空行
+            rows.append(
+                {
+                    name: (cells[i] if i < len(cells) and cells[i].strip() else None)
+                    for i, name in enumerate(names)
+                }
+            )
+        return rows
 
 
-def _read_json(text: str, path: str) -> list[Any]:
-    try:
-        value = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise _data_issue(
-            "data_file", f"JSON {path} 解析不了：{exc.msg}（第 {exc.lineno} 行）"
-        ) from exc
-    if not isinstance(value, list):
-        raise _data_issue(
-            "data_file", f"JSON {path} 要是对象数组", '形如 [{"month": "1月", "amount": 82}, …]'
-        )
-    return value
+class JsonReader:
+    """JSON 文件 → 行：要求对象数组。"""
+
+    @staticmethod
+    def read(text: str, path: str) -> list[Any]:
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise _data_issue(
+                "data_file", f"JSON {path} 解析不了：{exc.msg}（第 {exc.lineno} 行）"
+            ) from exc
+        if not isinstance(value, list):
+            raise _data_issue(
+                "data_file", f"JSON {path} 要是对象数组", '形如 [{"month": "1月", "amount": 82}, …]'
+            )
+        return value
 
 
 class ChartDataLoader:
@@ -289,7 +303,7 @@ class ChartDataLoader:
             raise _data_issue(
                 "data_file", f"文件 {path} 不是 UTF-8 编码", "先用命令转成 UTF-8 的 CSV"
             ) from exc
-        rows = _read_csv(text, path) if suffix == "csv" else _read_json(text, path)
+        rows = CsvReader.read(text, path) if suffix == "csv" else JsonReader.read(text, path)
         if len(rows) > self.limits.file_rows:
             raise _limit_issue(
                 "data_file",
@@ -327,5 +341,5 @@ class ChartDataLoader:
                 "只留画图要用的几列",
             )
         clean = [{str(k): v for k, v in row.items()} for row in rows]
-        columns, not_numbers = _column_types(list(names), clean)
+        columns, not_numbers = ColumnTypes.infer(list(names), clean)
         return ChartData(columns=columns, rows=clean, origin=origin, not_numbers=not_numbers)

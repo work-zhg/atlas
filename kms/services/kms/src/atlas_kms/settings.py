@@ -1,7 +1,7 @@
 """KMS 的设置（环境变量前缀 ATLAS_KMS_），分三类（atlas_appconfig/live.py）：
 
 部署配置   运维管的、和安全有关的：连自己的库、根密钥文件的位置、本副本的名字。
-           来自环境变量 / K8s Secret
+           来自配置文件 / K8s Secret
 代码里定的 在用户中心登记的编码（数据编码、看审计的操作码），跟着代码改
 系统参数   其余（param 字段）：用户中心的地址、轮换周期、销毁等待天数、审计保留期……值在应用配置里，
            KMS 管理台「系统参数」改（「全部密钥」Owner 才能改），几秒内生效。★ 不从环境变量读；
@@ -35,6 +35,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class KmsSettings(AppSettings):
+    config_name = "kms"
     model_config = SettingsConfigDict(env_prefix="ATLAS_KMS_", env_file=_REPO_ENV, extra="ignore")
 
     # ══════════════════════════════════════════ 部署配置

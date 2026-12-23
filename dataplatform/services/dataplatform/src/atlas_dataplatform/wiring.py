@@ -27,9 +27,9 @@ from .execution.spec import SinkAddress
 from .outlet import ClosedTenants, OutletService, OutletSync, ReaderRegistry, ReportConnections
 from .outlet.service import ReaderAddress
 from .params import CONFIG_KEYS
-from .release import ReleaseService, Retention
+from .release import FreshnessBoard, ReleaseService, Retention
 from .runs import RunQueue
-from .schedule import RecountJob, ScheduleService, ScheduleTick
+from .schedule import DeadlineWatch, RecountJob, ScheduleService, ScheduleTick
 from .settings import PlatformSettings
 from .warehouse import AccountStore, ReaderLimits, StarRocksWarehouse, Warehouse, WarehouseRole
 from .warehouse.client import WarehouseClient
@@ -78,9 +78,11 @@ class DataPlatform:
     catalog: CatalogService
     queue: RunQueue
     releases: ReleaseService
+    freshness: FreshnessBoard
     closed: ClosedTenants
     outlets: OutletService
     schedule: ScheduleService
+    deadlines: DeadlineWatch
     config: AppConfig
     jobs: JobScheduler
 
@@ -115,6 +117,15 @@ class DataPlatform:
         queue = RunQueue(sessions)
         releases = ReleaseService(sessions, warehouse)
         closed = ClosedTenants(sessions)
+        schedule = ScheduleService(
+            sessions,
+            calendar=calendar,
+            catalog=catalog,
+            queue=queue,
+            releases=releases,
+            alerts=alerts,
+            closed_tenants=closed.all,
+        )
         return cls(
             settings=settings,
             sessions=sessions,
@@ -129,6 +140,7 @@ class DataPlatform:
             catalog=catalog,
             queue=queue,
             releases=releases,
+            freshness=FreshnessBoard(sessions, warehouse),
             closed=closed,
             outlets=OutletService(
                 sessions,
@@ -142,15 +154,8 @@ class DataPlatform:
                     ReaderLimits(settings.reader_connections),
                 ),
             ),
-            schedule=ScheduleService(
-                sessions,
-                calendar=calendar,
-                catalog=catalog,
-                queue=queue,
-                releases=releases,
-                alerts=alerts,
-                closed_tenants=closed.all,
-            ),
+            schedule=schedule,
+            deadlines=DeadlineWatch(sessions, catalog, schedule, releases, alerts, calendar),
             config=AppConfig(sessions, CONFIG_KEYS),
             jobs=JobScheduler(),
         )
@@ -180,7 +185,7 @@ class DataPlatform:
                 jitter=30,
             )
         self.jobs.register(
-            ScheduleTick(self.schedule, self.releases, self.clock),
+            ScheduleTick(self.schedule, self.deadlines, self.freshness, self.clock),
             scope="instance",
             every=self.settings.tick_every_s,
             jitter=1,

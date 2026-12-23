@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from atlas_redis import RedisClient, ScriptRegistry
 
-__all__ = ["BindingStore", "PresenceTable"]
+from .binding import SessionBinding
+
+__all__ = ["BindingStore", "Presence", "PresenceTable"]
 
 _SCRIPT_KEEP = "devicegw.presence.keep"
 _SCRIPT_DROP = "devicegw.presence.drop_if_mine"
@@ -50,8 +53,32 @@ return 0
 """
 
 
+@dataclass(frozen=True)
+class Presence:
+    """在线表里的一条。Agent 服务按 instance 直接连这个网关实例，网关实例之间不转发。"""
+
+    device: str
+    owner: str
+    name: str
+    #: 本实例的内部地址
+    instance: str
+    #: 哪一条连接写的：续期、删除都只认自己那条
+    link: str
+    connected_at: float
+    #: 连接器连上时的报告（系统、版本、装了哪些 CLI、本机允许的目录、浏览器组件）。网关不解读，
+    #: 原样给 Agent 服务
+    report: dict[str, Any] = field(default_factory=dict)
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def of(cls, raw: dict[str, Any]) -> Presence:
+        return cls(**{f.name: raw[f.name] for f in fields(cls)})
+
+
 class PresenceTable:
-    """设备 → {device, owner, name, instance, link, report, connected_at}。"""
+    """设备 → Presence。"""
 
     def __init__(self, redis: Any, ttl_s: int, *, scripts: ScriptRegistry | None = None) -> None:
         self._redis = redis
@@ -66,16 +93,16 @@ class PresenceTable:
             self._scripts.register(_SCRIPT_KEEP, _KEEP)
             self._scripts.register(_SCRIPT_DROP, _DROP_IF_MINE)
 
-    async def put(self, presence: dict[str, Any]) -> None:
+    async def put(self, presence: Presence) -> None:
         await self._redis.set(
-            _PRESENCE.format(presence["device"]), json.dumps(presence), ex=self._ttl
+            _PRESENCE.format(presence.device), json.dumps(presence.to_json()), ex=self._ttl
         )
 
-    async def keep(self, presence: dict[str, Any]) -> bool:
+    async def keep(self, presence: Presence) -> bool:
         """心跳：续期；登记丢了就补写。→ 假：这台设备已经有一条更新的连接（可能在别的实例上）。"""
-        key = _PRESENCE.format(presence["device"])
-        connected_at = repr(float(presence["connected_at"]))
-        args = (presence["link"], self._ttl, connected_at, json.dumps(presence))
+        key = _PRESENCE.format(presence.device)
+        connected_at = repr(float(presence.connected_at))
+        args = (presence.link, self._ttl, connected_at, json.dumps(presence.to_json()))
         if self._scripts is not None:
             return bool(
                 await self._scripts.run(
@@ -84,16 +111,18 @@ class PresenceTable:
             )
         return bool(await self._redis.eval(_KEEP, 1, key, *args))
 
-    async def get(self, device: str) -> dict[str, Any] | None:
+    async def get(self, device: str) -> Presence | None:
         return (await self.get_many([device])).get(device)
 
-    async def get_many(self, devices: Sequence[str]) -> dict[str, dict[str, Any]]:
+    async def get_many(self, devices: Sequence[str]) -> dict[str, Presence]:
         """一次查完；不在线的不在结果里。"""
         wanted = list(dict.fromkeys(devices))
         if not wanted:
             return {}
         found = await self._redis.mget([_PRESENCE.format(d) for d in wanted])
-        return {d: json.loads(raw) for d, raw in zip(wanted, found, strict=True) if raw}
+        return {
+            d: Presence.of(json.loads(raw)) for d, raw in zip(wanted, found, strict=True) if raw
+        }
 
     async def drop(self, device: str, link: str) -> None:
         key = _PRESENCE.format(device)
@@ -115,33 +144,33 @@ class BindingStore:
         self._redis = redis
         self._ttl = ttl_s
 
-    async def save(self, binding: dict[str, Any]) -> None:
-        thread, device = binding["thread"], binding["device"]
+    async def save(self, binding: SessionBinding) -> None:
+        thread, device = binding.thread, binding.device
         async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.set(_SESSION.format(thread), json.dumps(binding), ex=self._ttl)
-            pipe.set(_TOKEN.format(binding["token_hash"]), thread, ex=self._ttl)
+            pipe.set(_SESSION.format(thread), json.dumps(binding.to_json()), ex=self._ttl)
+            pipe.set(_TOKEN.format(binding.token.hash), thread, ex=self._ttl)
             pipe.sadd(_DEVICE.format(device), thread)
             pipe.expire(_DEVICE.format(device), self._ttl)
             await pipe.execute()
 
-    async def by_thread(self, thread: str) -> dict[str, Any] | None:
+    async def by_thread(self, thread: str) -> SessionBinding | None:
         raw = await self._redis.get(_SESSION.format(thread))
-        return json.loads(raw) if raw else None
+        return SessionBinding.of(json.loads(raw)) if raw else None
 
-    async def by_token(self, token_hash: str) -> dict[str, Any] | None:
+    async def by_token(self, token_hash: str) -> SessionBinding | None:
         thread = await self._redis.get(_TOKEN.format(token_hash))
         if thread is None:
             return None
         binding = await self.by_thread(thread.decode() if isinstance(thread, bytes) else thread)
         # 令牌换过（会话被作废后重新登记）：旧令牌的索引指向的已不是它
-        if binding is None or binding.get("token_hash") != token_hash:
+        if binding is None or binding.token.hash != token_hash:
             return None
         return binding
 
-    async def touch(self, binding: dict[str, Any]) -> None:
+    async def touch(self, binding: SessionBinding) -> None:
         async with self._redis.pipeline(transaction=False) as pipe:
-            pipe.expire(_SESSION.format(binding["thread"]), self._ttl)
-            pipe.expire(_TOKEN.format(binding["token_hash"]), self._ttl)
+            pipe.expire(_SESSION.format(binding.thread), self._ttl)
+            pipe.expire(_TOKEN.format(binding.token.hash), self._ttl)
             await pipe.execute()
 
     async def threads_of(self, device: str) -> list[str]:
@@ -152,11 +181,11 @@ class BindingStore:
         if not threads:
             return
         found = await self._redis.mget([_SESSION.format(t) for t in threads])
-        bindings = [json.loads(raw) for raw in found if raw]
+        bindings = [SessionBinding.of(json.loads(raw)) for raw in found if raw]
         if not bindings:
             return
         async with self._redis.pipeline(transaction=True) as pipe:
             for b in bindings:
-                pipe.delete(_SESSION.format(b["thread"]), _TOKEN.format(b["token_hash"]))
-                pipe.srem(_DEVICE.format(b["device"]), b["thread"])
+                pipe.delete(_SESSION.format(b.thread), _TOKEN.format(b.token.hash))
+                pipe.srem(_DEVICE.format(b.device), b.thread)
             await pipe.execute()

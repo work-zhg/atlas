@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from pydantic import BaseModel
+
 from ..db.models import Device, Thread
 from ..errors import AppError, NotFound
 from ..repositories.device import DeviceRepository
@@ -27,13 +29,16 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 __all__ = [
+    "ChangeList",
     "DeviceFileError",
     "DeviceFiles",
     "DeviceTarget",
+    "DirPage",
     "FileAccessPolicy",
     "FileFetch",
     "FileLimits",
     "FileTooLarge",
+    "ProjectList",
 ]
 
 _MB = 1024 * 1024
@@ -106,6 +111,62 @@ class FileAccessPolicy:
         return device
 
 
+class ChangeEntry(BaseModel):
+    """一条改动。删除的（D）只有路径，不能预览。"""
+
+    path: str
+    #: A | M | D | R
+    status: str
+    size: int | None = None
+    modified_at: float | None = None
+    version: str | None = None
+
+
+class ChangeList(BaseModel):
+    """还没提交的改动（相对最近一次提交），包括电脑主人自己改的，不精确对应这个会话做了什么。"""
+
+    is_repo: bool = False
+    entries: list[ChangeEntry] = []
+
+
+class DirEntry(BaseModel):
+    """目录里的一项；目录没有大小和版本。"""
+
+    name: str
+    is_dir: bool = False
+    size: int | None = None
+    modified_at: float | None = None
+    version: str | None = None
+
+
+class DirPage(BaseModel):
+    """一层目录。以点开头的不列；一层太多时只给前面一部分（truncated）。"""
+
+    entries: list[DirEntry] = []
+    truncated: bool = False
+
+
+class ProjectChoice(BaseModel):
+    """可选的已有项目：允许目录下一层的子目录名和是不是 git 仓库，不往下展开、不读内容。"""
+
+    name: str
+    path: str
+    is_repo: bool = False
+
+
+class ProjectRoot(BaseModel):
+    """本机允许的一个目录，和它下面能选的项目。"""
+
+    root: str
+    exists: bool = False
+    entries: list[ProjectChoice] = []
+    truncated: bool = False
+
+
+class ProjectList(BaseModel):
+    roots: list[ProjectRoot] = []
+
+
 @dataclass(frozen=True)
 class DeviceTarget:
     """看哪台电脑上的哪个目录。预览令牌里存的就是它：预览站点的每个子资源不再查库。"""
@@ -154,15 +215,16 @@ class DeviceFiles:
             thread.created_by_uuid, device.device_uuid, thread.device_project_dir, device.name
         )
 
-    async def changes(self, target: DeviceTarget) -> dict[str, Any]:
-        """git 仓库里还没提交的改动 → {is_repo, entries: [{path, status, size, version…}]}。"""
+    async def changes(self, target: DeviceTarget) -> ChangeList:
+        """git 仓库里还没提交的改动。"""
         status = await self._status(target)
-        return await self._json(status, "changes", project_dir=target.project_dir)
+        body = await self._json(status, "changes", project_dir=target.project_dir)
+        return ChangeList.model_validate(body)
 
-    async def list_dir(self, target: DeviceTarget, path: str) -> dict[str, Any]:
-        """一层 → {entries: [{name, is_dir, size, modified_at, version}], truncated}。"""
+    async def list_dir(self, target: DeviceTarget, path: str) -> DirPage:
         status = await self._status(target)
-        return await self._json(status, "list", project_dir=target.project_dir, path=path)
+        body = await self._json(status, "list", project_dir=target.project_dir, path=path)
+        return DirPage.model_validate(body)
 
     async def fetch(
         self,

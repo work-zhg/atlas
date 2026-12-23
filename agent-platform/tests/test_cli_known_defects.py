@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 import pytest
 from atlas_agent.cli import link as link_mod
 from atlas_agent.errors import InvalidApprovalMode
-from atlas_agent.services.run import _approval_mode_for
+from atlas_agent.services.run import ApprovalModePolicy
 from atlas_bridge.testing.fake_agent import Script
 from atlas_engine.contracts.events import EventType, TraceEvent
 
@@ -142,8 +142,10 @@ def test_prm08_a_cli_agent_takes_no_approval_mode() -> None:
         "model": {"model": "m", "provider": "anthropic"},
         "cli": {"cli_type": "claude-code", "adapter": "a", "image": "i"},
     }
-    assert _approval_mode_for(spec, None, None) is None
-    assert _approval_mode_for(spec, "manual", None) is None  # 会话记住的旧值不报错，照样不用
+    assert ApprovalModePolicy.resolve(spec, None, None) is None
+    assert (
+        ApprovalModePolicy.resolve(spec, "manual", None) is None
+    )  # 会话记住的旧值不报错，照样不用
     with pytest.raises(InvalidApprovalMode) as raised:
-        _approval_mode_for(spec, None, "manual")
+        ApprovalModePolicy.resolve(spec, None, "manual")
     assert raised.value.status_code == 400

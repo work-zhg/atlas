@@ -25,7 +25,7 @@ from ..access.authorization import Authorization
 from ..access.identity import use_outbound
 from ..catalog.provision import add_service
 from ..catalog.service import ServiceCatalog
-from ..db.models import McpApiKey
+from ..db.models import ApiKey
 from ..errors import Forbidden, Invalid, NotFound
 from ..keys.service import ApiKeys
 from ..settings import get_settings
@@ -59,7 +59,7 @@ async def metadata(
 
 
 async def _view(
-    key: McpApiKey, keys: ApiKeys, catalog: ServiceCatalog, authz: Authorization
+    key: ApiKey, keys: ApiKeys, catalog: ServiceCatalog, authz: Authorization
 ) -> InternalClientKeyOut:
     """Key 原文，加上此刻能用的服务和工具：API Key、授权、服务目录三者拼起来。"""
     base = {
@@ -91,7 +91,7 @@ async def _view(
     )
 
 
-async def _find(keys: ApiKeys, client_type: str, client_code: str) -> McpApiKey:
+async def _find(keys: ApiKeys, client_type: str, client_code: str) -> ApiKey:
     key = await keys.client_key(client_type, client_code)
     if key is None:
         raise NotFound(

@@ -55,7 +55,6 @@ from atlas_lifecycle import serve as run_server
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy import select
 
-from . import notify
 from .accounts import AccountInput, AccountService
 from .auth import use_outbound
 from .db.models import GwAccount, GwApiKey
@@ -63,6 +62,7 @@ from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError, Invalid, NotFound
 from .keys import KeyService
 from .kms import ModelSecrets
+from .notify import ConfigNotifier
 from .perms import SubjectsCache, UCPermissions
 from .provider import ProviderCatalog
 from .registry import ModelInput, ModelRegistry, RouteInput
@@ -358,9 +358,9 @@ async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
                 return
             plain = secrets.legacy.decrypt(row.secret_cipher)
             row.secret_kms = await secrets.seal_account(plain)
-            notify.mark(session, tenant=row.tenant_uuid, tenant_changed=True)
+            ConfigNotifier.mark(session, tenant=row.tenant_uuid, tenant_changed=True)
             await session.commit()
-            await notify.flush(session)
+            await ConfigNotifier.flush(session)
 
     async def fetch_keys() -> list[tuple[UUID, UUID]]:
         async with get_sessionmaker()() as session:
@@ -405,11 +405,11 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
             else None
         )
         if redis_rt is not None:
-            notify.connect(redis_rt.commands, Notices(redis_rt.notices))
+            ConfigNotifier.connect(redis_rt.commands, Notices(redis_rt.notices))
         try:
             report = await kms_migrate(tools.secrets)
         finally:
-            notify.connect(None)
+            ConfigNotifier.connect(None)
             if redis_rt is not None:
                 await redis_rt.aclose()
         for what, (ok, failed) in report.items():
@@ -443,7 +443,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
     from sqlalchemy import delete as sa_delete
 
     from .db.models import GwMarketAdoption, GwRoute
-    from .market import MarketInput, MarketLimit, MarketService
+    from .market import MarketInput, MarketService, TenantLimit
 
     tools = _Tools()
     settings = get_settings()
@@ -458,7 +458,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
             else None
         )
         if redis_rt is not None:
-            notify.connect(redis_rt.commands, Notices(redis_rt.notices))
+            ConfigNotifier.connect(redis_rt.commands, Notices(redis_rt.notices))
         try:
             registry = tools.registry(session)
             own = await registry.by_name(args.model)
@@ -483,7 +483,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
                 egress=account.egress,
                 first_content_timeout_s=account.first_content_timeout_s,
                 default_adopt=args.default_adopt,
-                limit=MarketLimit(args.rpm, args.concurrency),
+                limit=TenantLimit(args.rpm, args.concurrency),
             )
             visibility = own.visibility
             await session.execute(sa_delete(GwRoute).where(GwRoute.model_uuid == own.uuid))
@@ -500,13 +500,13 @@ def market_from_own_command(args: argparse.Namespace) -> int:
                     created_by="命令行（转成市场模型）",
                 )
             )
-            notify.mark(session, tenant_changed=True)
+            ConfigNotifier.mark(session, tenant_changed=True)
             await session.commit()
-            await notify.flush(session)
+            await ConfigNotifier.flush(session)
             print(f"已把 {args.model} 转成市场模型（{row.uuid}）")
             print(f"这个企业改为转来添加（{visibility}）")
         finally:
-            notify.connect(None)
+            ConfigNotifier.connect(None)
             if redis_rt is not None:
                 await redis_rt.aclose()
 

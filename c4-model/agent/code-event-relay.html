@@ -40,40 +40,41 @@
       "kind": "class",
       "name": "EventRelay",
       "stereotype": "应用服务",
-      "responsibility": "组件对外的入口，Agent 服务里只有这里碰 Redis：发布和读取会话的事件流、会话锁、取消标记、提交的幂等键、观看名额。它不碰数据库：归档段由会话管理先读，再从这里按会话序号接着读。",
+      "responsibility": "组件对外的入口，独占「事件」那一份 Redis（可以单独放一个实例）：发布和读取会话的事件流、会话锁、取消标记、提交的幂等键、观看名额。它不碰数据库：归档段由会话管理先读，再从这里按会话序号接着读。",
       "methods": [
         [
           "+",
-          "publish(event, thread) · stamp(event, thread) · emit(stamped, thread)"
+          "publish(event, thread, floor) · next_thread_seq(thread, floor) · emit(stamped, thread)"
         ],
         [
           "+",
-          "tail_thread(thread, after_seq) · run_events_after(thread, run, seq)"
+          "tail_thread(thread, after_seq, block_ms) · run_events_after(thread, run, after_seq)"
         ],
         [
           "+",
-          "acquire / renew / release_thread_lock(thread, run)"
+          "acquire_thread_lock(thread_id, *, owner, ttl_s) -> bool · renew_thread_locks(owners, *, ttl_s) · release_thread_lock(thread, run)"
         ],
         [
           "+",
-          "request_cancel(run) · cancel_token(run)"
+          "request_cancel · is_cancelled · clear_cancel(run)"
         ],
         [
           "+",
-          "remember / lookup_idempotency(key) · admit_stream()"
+          "remember_idempotency(key, run_id, *, ttl_s) · lookup_idempotency(key)"
         ]
       ],
       "at": [
         2.7,
         0.75
-      ]
+      ],
+      "source": "stream/relay.py"
     },
     {
       "id": "seq",
       "kind": "class",
       "name": "ThreadSequencer",
       "stereotype": "领域服务",
-      "responsibility": "分配会话序号。同一条会话流有多个并发的生产者（并行的子 run 都写根会话那条流），只能在 Redis 里原子递增；键不在（Redis 重建、过期）时先用归档的水位初始化再递增，在一段 Lua 里做完，中间没有窗口。",
+      "responsibility": "分配会话序号。同一条会话流有多个并发的生产者（并行的子 run 都写根会话那条流），只能在 Redis 里原子递增；键不在（Redis 重建、过期）时先用归档的水位初始化再递增，在一段 Lua 里做完，中间没有窗口。水位由调用方给（floor）：Run 执行器每段开始时向事件归档查一次这条会话已归档到的最大会话序号，不是每个事件查。",
       "attributes": [
         [
           "-",
@@ -83,30 +84,14 @@
       "methods": [
         [
           "+",
-          "next(thread) -> int"
+          "next(thread, *, floor) -> int"
         ]
       ],
       "at": [
         0.98,
         2.6
-      ]
-    },
-    {
-      "id": "watermark",
-      "kind": "interface",
-      "name": "SeqWatermark",
-      "stereotype": "扩展点",
-      "responsibility": "这条会话已经归档到的最大会话序号。序号键丢了时从这里接着数；由 Run 执行器的事件归档实现。",
-      "methods": [
-        [
-          "+",
-          "thread_seq_floor(thread) -> int"
-        ]
       ],
-      "at": [
-        0.98,
-        4.45
-      ]
+      "source": "stream/relay.py"
     },
     {
       "id": "stream",
@@ -123,21 +108,22 @@
       "methods": [
         [
           "+",
-          "append(thread, entry)"
+          "append(thread, event)"
         ],
         [
           "+",
-          "tail(thread, after_seq, block_ms) -> AsyncIterator[TraceEvent | Heartbeat]"
+          "tail(thread, *, after_seq, block_ms) -> AsyncIterator[TraceEvent | None（心跳）]"
         ],
         [
           "+",
-          "scan_run(thread, run, after_seq) -> list[TraceEvent]"
+          "scan_run(thread, run, *, after_seq) -> list[TraceEvent]"
         ]
       ],
       "at": [
         2.7,
         2.6
-      ]
+      ],
+      "source": "stream/relay.py"
     },
     {
       "id": "entry",
@@ -154,6 +140,17 @@
       "at": [
         2.7,
         4.45
+      ],
+      "source": "stream/relay.py",
+      "methods": [
+        [
+          "+",
+          "of(event) · fields()"
+        ],
+        [
+          "+",
+          "position(fields) -> int · parse(fields, …) -> TraceEvent | None"
+        ]
       ]
     },
     {
@@ -177,7 +174,8 @@
       "at": [
         4.35,
         2.6
-      ]
+      ],
+      "source": "stream/relay.py"
     },
     {
       "id": "cancel",
@@ -200,7 +198,8 @@
       "at": [
         6.0,
         2.6
-      ]
+      ],
+      "source": "stream/relay.py"
     },
     {
       "id": "token",
@@ -240,7 +239,8 @@
       "at": [
         4.88,
         0.75
-      ]
+      ],
+      "source": "stream/relay.py"
     },
     {
       "id": "gate",
@@ -336,12 +336,6 @@
       "description": "观看名额"
     },
     {
-      "from": "seq",
-      "to": "watermark",
-      "type": "uses",
-      "description": "序号键丢了时取水位"
-    },
-    {
       "from": "stream",
       "to": "entry",
       "type": "composition",
@@ -361,7 +355,7 @@
     },
     {
       "from": "archive",
-      "to": "watermark",
+      "to": "seq",
       "type": "implements"
     }
   ],
@@ -427,8 +421,8 @@
       "reason": "会话流跟着会话活：一轮跑完还有下一轮，中间夹着挂起等待，遇到终态就断的话用户发第二句时流已经没了。Redis 流有长度上限，早期事件只在归档里，两段按会话序号这一个游标接上，不认 Redis 的条目 id。"
     },
     {
-      "decision": "Agent 服务里只有事件中继碰 Redis",
-      "reason": "键名、过期时间、Lua 脚本都在一处；现在会话锁的键在别处拼。收进来后别的组件只认接口（CancelToken 等），换实现、查键都只看这里。派发不经 Redis：run 跟着请求走，异常由各实例的兜底任务从库里拉（见 executor/design-run-dispatch.html），不再有唤醒广播。"
+      "decision": "Redis 按用途分三份，「事件」那一份只有事件中继碰",
+      "reason": "事件流写入最多、占内存最多，要能单独放一个实例。所以按用途分三份：事件（REDIS_EVENTS_URL：会话事件流、序号、取消标记、会话锁、幂等键）、跨副本通知（REDIS_NOTICES_URL）、其余（REDIS_URL：选主、预览令牌、配对码、沙箱的锁和登记、目录缓存），后两份由各自的领域直接用；不单独配就共用 REDIS_URL。同一段 Lua、同一个 pipeline 的键都在同一份里，拆开不破坏原子性。事件的键名、过期时间、脚本都在中继一处，别的组件只认接口（CancelToken 等）。换实例要所有副本一起切：新旧副本连着不同实例时互相看不到事件和取消。派发不经 Redis：run 跟着请求走，异常由各实例的兜底任务从库里拉（见 executor/design-run-dispatch.html）。"
     },
     {
       "decision": "会话锁只挡同时进来，串行的权威在数据库",

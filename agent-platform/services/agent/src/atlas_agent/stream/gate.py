@@ -2,7 +2,7 @@
 
 ★ 为什么需要它。订阅单位从 run 换成 thread 之后，连接的寿命从「一轮」变成
   「用户开着这个会话多久」—— 而且一个用户开三个标签页就是三条。每条 SSE 各
-  占一个 Redis 连接（DB 连接在 stream 开头就还掉了，见 RunService.stream_thread）。
+  占一个 Redis 连接（DB 连接在 stream 开头就还掉了，见 ThreadStream.open）。
 
   不设限的表现不是「第 N+1 个连不上」，而是**所有 HTTP 请求一起变慢**：
   Redis 连接池耗尽后新命令排队等待，而队列里混着正常请求。根因（一批挂着的

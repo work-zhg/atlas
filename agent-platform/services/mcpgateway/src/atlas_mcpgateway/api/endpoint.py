@@ -27,10 +27,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import Message, Receive, Scope, Send
 
-from ..invocation import trace
 from ..invocation.grant import GRANT_HEADER
 from ..invocation.rejection import Rejection
 from ..invocation.service import Caller, ToolInvocation
+from ..invocation.trace import CallTrace
 
 __all__ = ["McpEndpoint"]
 
@@ -127,7 +127,7 @@ class McpEndpoint:
         try:
             result = await self.invocation.execute(caller, params.name, params.arguments or {})
         except Rejection as r:
-            trace.mark(outcome=r.reason.value)
+            CallTrace.mark(outcome=r.reason.value)
             error = r.error(caller.service.name)
             raise MCPError(error["code"], error["message"], error["data"]) from r
         return mt.CallToolResult.model_validate(result)
@@ -143,7 +143,7 @@ class McpEndpoint:
         body = await request.body()
         message = _first(body)
         service = str(scope["path_params"]["service"])
-        token = trace.attach_incoming(request.headers, _meta(message))
+        token = CallTrace.attach_incoming(request.headers, _meta(message))
         try:
             # ★ 外层一个 HTTP 级的 Span：认 Key、判权时被拒的请求也有 Span；
             #   SDK 的消息 Span 挂在它下面
@@ -168,7 +168,7 @@ class McpEndpoint:
                         },
                     )
                 except Rejection as r:
-                    trace.mark(service=service, outcome=r.reason.value)
+                    CallTrace.mark(service=service, outcome=r.reason.value)
                     span.set_attribute("error.type", r.reason.value)
                     span.set_status(StatusCode.ERROR, r.message)
                     out = {"jsonrpc": "2.0", "id": _rpc_id(message), "error": r.error(service)}
@@ -186,4 +186,4 @@ class McpEndpoint:
 
                 await self.manager.handle_request(scope, replay, send)
         finally:
-            trace.detach(token)
+            CallTrace.detach(token)

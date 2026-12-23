@@ -25,6 +25,7 @@ from atlas_opsapi import Rejected, SetupItem, TenantLifecycle
 from atlas_tenancy import PurgeReport
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..browser.component import BrowserComponent
 from ..capacity import Quota
@@ -69,12 +70,12 @@ ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
     m.SandboxInstance,
     m.BrowserLogin,
     m.BrowserHostRow,
-    m.CredentialRepoKey,
+    m.KeyRegistration,
     m.CredentialUsage,
     m.CredentialEvent,
     m.CredentialSlot,
-    m.CredentialOwnerSetting,
-    m.CredentialHostTrust,
+    m.OwnerSetting,
+    m.HostTrust,
     m.Credential,
     m.Device,
     m.MemoryUserSetting,
@@ -90,45 +91,17 @@ ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
 _QUOTA_FIELDS = ("running_runs", "sandboxes", "storage_bytes")
 
 
-class AtlasTenantLifecycle(TenantLifecycle):
-    """漏了哪张租户表，构造时就报错（新加租户表要排进 ATLAS_PURGE_ORDER）。"""
+class TenantPurgePlan:
+    """删除数据库之外的东西，固定顺序：① 全部沙箱和会话 Pod ② 对象存储里的文件。
 
-    purge_order = ATLAS_PURGE_ORDER
+    前一步做完才做下一步；预算用完就返回「还有剩」。数据库里的行是找到这些东西的线索，所以最后删。
+    """
 
-    def __init__(
-        self,
-        capacity: CapacityService,
-        settings: Settings,
-        *,
-        setup_items: Sequence[SetupItem] = (),
-    ) -> None:
-        super().__init__(get_sessionmaker(), base=m.Base)
-        self._capacity = capacity
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], settings: Settings) -> None:
+        self._sessions = sessions
         self._settings = settings
-        self.setup_items = tuple(setup_items)
 
-    # ------------------------------------------------------------------ 创建
-
-    async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
-        if not any(k in params for k in _QUOTA_FIELDS):
-            return  # 没填份额：用默认份额
-        from .capacity import QuotaIn
-
-        try:
-            q = QuotaIn.model_validate({k: params.get(k) for k in _QUOTA_FIELDS})
-        except ValidationError as exc:
-            raise Rejected(f"份额参数不对：{exc.errors()[0]['msg']}") from exc
-        async with self._sessions() as session:
-            await self._capacity.set_quota(
-                session,
-                Quota(q.running_runs, q.sandboxes, q.storage_bytes),
-                by="运营中心（开通租户）",
-            )
-            await session.commit()
-
-    # ------------------------------------------------------------------ 删除
-
-    async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
+    async def next(self, budget: int) -> PurgeReport:
         report = PurgeReport()
         retired, left = await self._retire_sandboxes(budget)
         if retired:
@@ -170,22 +143,64 @@ class AtlasTenantLifecycle(TenantLifecycle):
             return 0, bool(users or owners or spaces)
         subjects = list(dict.fromkeys([*users, *sorted(owners - set(users))]))
         prefixes = [f"{WorkspaceLayout.of(u, u, '').user_prefix}/" for u in subjects] + spaces
-        return await asyncio.to_thread(_delete_prefixes, self._settings, prefixes, budget)
+        return await asyncio.to_thread(self._delete_prefixes, self._settings, prefixes, budget)
+
+    @staticmethod
+    def _delete_prefixes(settings: Settings, prefixes: list[str], budget: int) -> tuple[int, bool]:
+        s3 = make_s3_client(settings)
+        bucket = settings.oss_bucket
+        deleted = 0
+        for prefix in prefixes:
+            while True:
+                page = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=min(budget, 1000))
+                keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+                if not keys:
+                    break
+                s3.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
+                deleted += len(keys)
+                budget -= len(keys)
+                if budget <= 0:
+                    return deleted, True
+        return deleted, False
 
 
-def _delete_prefixes(settings: Settings, prefixes: list[str], budget: int) -> tuple[int, bool]:
-    s3 = make_s3_client(settings)
-    bucket = settings.oss_bucket
-    deleted = 0
-    for prefix in prefixes:
-        while True:
-            page = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=min(budget, 1000))
-            keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
-            if not keys:
-                break
-            s3.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
-            deleted += len(keys)
-            budget -= len(keys)
-            if budget <= 0:
-                return deleted, True
-    return deleted, False
+class AtlasTenantLifecycle(TenantLifecycle):
+    """漏了哪张租户表，构造时就报错（新加租户表要排进 ATLAS_PURGE_ORDER）。"""
+
+    purge_order = ATLAS_PURGE_ORDER
+
+    def __init__(
+        self,
+        capacity: CapacityService,
+        settings: Settings,
+        *,
+        setup_items: Sequence[SetupItem] = (),
+    ) -> None:
+        super().__init__(get_sessionmaker(), base=m.Base)
+        self._capacity = capacity
+        self._settings = settings
+        self.setup_items = tuple(setup_items)
+
+    # ------------------------------------------------------------------ 创建
+
+    async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
+        if not any(k in params for k in _QUOTA_FIELDS):
+            return  # 没填份额：用默认份额
+        from .capacity import QuotaIn
+
+        try:
+            q = QuotaIn.model_validate({k: params.get(k) for k in _QUOTA_FIELDS})
+        except ValidationError as exc:
+            raise Rejected(f"份额参数不对：{exc.errors()[0]['msg']}") from exc
+        async with self._sessions() as session:
+            await self._capacity.set_quota(
+                session,
+                Quota(q.running_runs, q.sandboxes, q.storage_bytes),
+                by="运营中心（开通租户）",
+            )
+            await session.commit()
+
+    # ------------------------------------------------------------------ 删除
+
+    async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
+        return await TenantPurgePlan(self._sessions, self._settings).next(budget)

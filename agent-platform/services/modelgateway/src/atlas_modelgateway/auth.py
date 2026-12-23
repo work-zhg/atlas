@@ -4,7 +4,7 @@
     X-Auth-Uid    按谁的权限判，缺省 = X-Uid
     X-Tenant-Id   租户（必填）：带了 X-Uid 的经用户中心核对「这个人在这个租户里」，然后进入这个
                   租户，数据按它自动过滤（atlas_tenancy）。网关（数据面）不看它：按 Key 认出租户
-    X-Caller-App  直接调用方（atlas …）：内部接口按它判断能不能操作某个客户端类型
+    X-Caller-App  直接调用方（atlas …）：客户端 Key 的接口按它判断能不能操作这个类型
 
     MODEL_MANAGE  账号、模型、线路的登记和修改，设公有 / 私有，给私有模型授权；
                   客户端 Key 的新建、分配模型、重置、停用、启用、删除；全部个人 Key 的停用、删除；
@@ -28,17 +28,22 @@ import httpx
 from atlas_tenancy import TENANT_HEADER, TenantScope, parse_tenant
 from fastapi import Depends, Request
 
-from .errors import Forbidden, Unauthorized, Unavailable
+from .errors import Forbidden, NotFound, Unauthorized, Unavailable
 from .settings import GatewaySettings, get_settings
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "MODEL_MANAGE",
+    "CallerApp",
+    "CallerAppDep",
+    "ClientAppDep",
     "IdentityHeadersMiddleware",
     "ManagerDep",
     "Operator",
     "OperatorDep",
+    "PrincipalDep",
+    "PrincipalGuard",
     "TenantDep",
     "outbound_headers",
     "use_outbound",
@@ -187,26 +192,93 @@ async def verified_tenant(
     return tenant
 
 
-async def current_operator(
-    request: Request,
-    settings: Annotated[GatewaySettings, Depends(get_settings)],
-    tenant: Annotated[UUID, Depends(verified_tenant)],
-) -> Operator:
-    h = request.headers
-    uid = (h.get("x-uid") or "").strip()
-    if not uid:
-        raise Unauthorized("请先登录")
-    auth_uid = (h.get("x-auth-uid") or "").strip() or uid
-    snap = await _snapshot(settings, auth_uid, tenant)
-    return Operator(uid=uid, auth_uid=auth_uid, tenant=tenant, operations=snap.operations)
+class PrincipalGuard:
+    """认出是谁在调，判断能不能调这一类接口。三种身份：登录的人、模型管理员、受信任的内部应用。
+
+    写成 FastAPI 依赖用（下面的 …Dep）；require_caller_app 也可以直接调（类型在请求体里的旧接口）。
+    """
+
+    @staticmethod
+    async def require_user(
+        request: Request,
+        settings: Annotated[GatewaySettings, Depends(get_settings)],
+        tenant: Annotated[UUID, Depends(verified_tenant)],
+    ) -> Operator:
+        h = request.headers
+        uid = (h.get("x-uid") or "").strip()
+        if not uid:
+            raise Unauthorized("请先登录")
+        auth_uid = (h.get("x-auth-uid") or "").strip() or uid
+        snap = await _snapshot(settings, auth_uid, tenant)
+        return Operator(uid=uid, auth_uid=auth_uid, tenant=tenant, operations=snap.operations)
+
+    @staticmethod
+    async def require_manager(
+        operator: Annotated[Operator, Depends(PrincipalGuard.require_user)],
+    ) -> Operator:
+        if not operator.can_manage:
+            raise Forbidden("没有模型管理权限（model:manage）")
+        return operator
+
+    @staticmethod
+    def caller(request: Request) -> str:
+        """没写就是空：按「未知应用」拒（403），不回 422。"""
+        return (request.headers.get("x-caller-app") or "").strip()
+
+    @staticmethod
+    def require_caller_app(settings: GatewaySettings, client_type: str, caller: str) -> CallerApp:
+        """这个应用能不能操作这一类客户端 Key（系统参数 client_key.types 登记所属应用）。"""
+        apps = settings.client_type_apps().get(client_type)
+        if apps is None:
+            raise NotFound(f"没有登记的客户端类型：{client_type}", code="CLIENT_TYPE_UNKNOWN")
+        if caller not in apps:
+            raise Forbidden(
+                f"应用 {caller or '（未知）'} 不能操作客户端类型 {client_type}",
+                code="CLIENT_TYPE_FORBIDDEN",
+            )
+        return CallerApp(caller)
+
+    @staticmethod
+    async def require_owner_app(
+        client_type: str,
+        _: Annotated[UUID, Depends(verified_tenant)],
+        settings: Annotated[GatewaySettings, Depends(get_settings)],
+        caller: Annotated[str, Depends(PrincipalGuard.caller)],
+    ) -> CallerApp:
+        """路径里有 {client_type} 的接口：调用方要是它的所属应用。"""
+        return PrincipalGuard.require_caller_app(settings, client_type, caller)
+
+    @staticmethod
+    async def principal(
+        request: Request,
+        settings: Annotated[GatewaySettings, Depends(get_settings)],
+        tenant: Annotated[UUID, Depends(verified_tenant)],
+        caller: Annotated[str, Depends(PrincipalGuard.caller)],
+    ) -> Operator | CallerApp:
+        """受信任的应用（有自己的客户端类型）按应用算，其余按人算。
+
+        ★ 经外网网关来的 X-Caller-App 一律被改写成 gateway，冒充不了应用。
+        """
+        if any(caller in apps for apps in settings.client_type_apps().values()):
+            return CallerApp(caller)
+        return await PrincipalGuard.require_user(request, settings, tenant)
 
 
-async def require_manager(operator: Annotated[Operator, Depends(current_operator)]) -> Operator:
-    if not operator.can_manage:
-        raise Forbidden("没有模型管理权限（model:manage）")
-    return operator
+@dataclass(frozen=True)
+class CallerApp:
+    """直接调用的应用（X-Caller-App），替自己的租户调，不看是哪个人。"""
+
+    code: str
+
+    @property
+    def actor(self) -> str:
+        """记进审计的操作人。"""
+        return f"app:{self.code}"
 
 
 TenantDep = Annotated[UUID, Depends(verified_tenant)]
-OperatorDep = Annotated[Operator, Depends(current_operator)]
-ManagerDep = Annotated[Operator, Depends(require_manager)]
+CallerAppDep = Annotated[str, Depends(PrincipalGuard.caller)]
+ClientAppDep = Annotated[CallerApp, Depends(PrincipalGuard.require_owner_app)]
+PrincipalDep = Annotated[Operator | CallerApp, Depends(PrincipalGuard.principal)]
+OperatorDep = Annotated[Operator, Depends(PrincipalGuard.require_user)]
+ManagerDep = Annotated[Operator, Depends(PrincipalGuard.require_manager)]

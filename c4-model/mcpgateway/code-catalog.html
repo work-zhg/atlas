@@ -60,7 +60,7 @@
         ],
         [
           "+",
-          "reimport · add_tool · edit_tool · delete_tool · set_tool_status"
+          "reimport · add_tools(name, tools, *, actor) -> list[McpTool] · edit_tool · delete_tool · set_tool_status"
         ],
         [
           "+",
@@ -68,7 +68,7 @@
         ],
         [
           "+",
-          "get · list · tools · callable_tools(service)"
+          "get · list · tools"
         ]
       ]
     },
@@ -163,14 +163,6 @@
         ]
       ],
       "methods": [
-        [
-          "+",
-          "define(service, name, …) -> ToolDefinition"
-        ],
-        [
-          "+",
-          "normalize(service, raw) -> ToolDefinition"
-        ],
         [
           "+",
           "effect -> Effect"

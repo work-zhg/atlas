@@ -60,7 +60,7 @@
         ],
         [
           "+",
-          "set_scope(service, subject, *, scope, tools, operator)"
+          "set_scopes(subject, changes, *, operator)"
         ],
         [
           "+",
@@ -208,7 +208,7 @@
     {
       "id": "obj",
       "kind": "class",
-      "name": "DataObject",
+      "name": "McpDataObject",
       "stereotype": "值对象",
       "at": [
         1.9,
@@ -239,7 +239,7 @@
       "methods": [
         [
           "+",
-          "of_service(service_uuid) -> list[DataObject]"
+          "tools_of(services) -> list[McpDataObject]"
         ],
         [
           "+",

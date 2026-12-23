@@ -45,7 +45,7 @@
       "methods": [
         [
           "+",
-          "list() -> list[TenantSummary]"
+          "search(who) -> dict[str, Any]"
         ],
         [
           "+",
@@ -77,7 +77,7 @@
         ],
         [
           "+",
-          "set_app(tenant_uuid, app_uuid, on, by)"
+          "update(tenant_uuid, data, by) -> dict[str, Any]"
         ],
         [
           "+",
@@ -164,23 +164,11 @@
       "methods": [
         [
           "+",
-          "next_step(now) -> OperationStep | None"
-        ],
-        [
-          "+",
-          "succeed(step, result)"
-        ],
-        [
-          "+",
-          "fail(step, error, now)"
+          "finish()"
         ],
         [
           "+",
           "void(reason)"
-        ],
-        [
-          "+",
-          "finished -> bool"
         ]
       ],
       "at": [
@@ -308,7 +296,7 @@
         -0.5,
         5.5
       ],
-      "source": "OperationStep.action；升级前排的 SET_QUOTA、INSTALL_SKILLS、SUSPEND、RESUME、PURGE 照新契约做完"
+      "source": "db/models.py"
     },
     {
       "id": "status",
@@ -335,7 +323,7 @@
         3.2,
         5.25
       ],
-      "source": "OperationStep.status"
+      "source": "db/models.py"
     },
     {
       "id": "planner",
@@ -354,7 +342,7 @@
         -0.5,
         3.95
       ],
-      "source": "tenants.py Planner（按依赖排：新增）"
+      "source": "tenants.py"
     },
     {
       "id": "runner",
@@ -367,10 +355,6 @@
         [
           "+",
           "advance(op) -> TenantOperation"
-        ],
-        [
-          "-",
-          "backoff(attempts) -> timedelta"
         ]
       ],
       "at": [
@@ -393,7 +377,7 @@
         ],
         [
           "+",
-          "active_for(tenant_uuid) -> TenantOperation | None"
+          "busy(tenant_uuids) -> set[UUID]"
         ],
         [
           "+",
@@ -401,14 +385,14 @@
         ],
         [
           "+",
-          "save(op)"
+          "update_mine(operation_uuid, owner) -> bool"
         ]
       ],
       "at": [
         4.6,
         3.9
       ],
-      "source": "没有单独拆出来：TenantOps、OperationSweeper 直接读写两张表（租约代替版本 CAS）"
+      "source": "operation_repository.py"
     },
     {
       "id": "req",

@@ -28,21 +28,9 @@ from ..parse.docir import DocIR, table_markdown
 from ..ragdoc import Document, text_hash
 from .enhance_cache import EnhanceCache
 
-__all__ = [
-    "DEFAULT_ENHANCEMENTS",
-    "apply_llm_context",
-    "enhance",
-    "normalize_enhancements",
-    "tables_of",
-]
+__all__ = ["Enhancer"]
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_ENHANCEMENTS: dict[str, Any] = {
-    "contextual": False,
-    "table_summary": False,
-    "table_summary_min_rows": 8,
-}
 
 _TABLE = re.compile(r"(^\|.*\|[ \t]*$\n?)+", re.M)
 _SEPARATOR = re.compile(r"^[\s|:\-]+$")
@@ -71,32 +59,115 @@ _CONTEXT_VERSION = text_hash(_CONTEXT_PROMPT)[:12]
 _TABLE_VERSION = text_hash(_TABLE_PROMPT)[:12]
 
 
-def normalize_enhancements(raw: Any) -> dict[str, Any]:
-    cfg = {**DEFAULT_ENHANCEMENTS, **(raw if isinstance(raw, dict) else {})}
-    return {
-        "contextual": bool(cfg["contextual"]),
-        "table_summary": bool(cfg["table_summary"]),
-        "table_summary_min_rows": max(2, int(cfg["table_summary_min_rows"])),
-    }
+class Enhancer:
+    """入库增强：给分段补上下文、给大表写摘要。按库开关，单项失败只跳过那一项。"""
 
+    @staticmethod
+    def tables(ir: DocIR) -> list[list[list[str]]]:
+        """文档里的表格（每张表 = 行列表，第一行是表头）：
+        表格块直接取；纯文本类格式找 Markdown 表格。"""
+        out: list[list[list[str]]] = []
+        for b in ir.blocks:
+            if b.type == "table" and b.table and b.table.get("rows"):
+                out.append([[str(c or "") for c in r] for r in b.table["rows"]])
+            elif b.type == "text":
+                for m in _TABLE.finditer(b.text):
+                    rows = [
+                        [c.strip() for c in ln.strip().strip("|").split("|")]
+                        for ln in m.group(0).splitlines()
+                        if ln.strip() and not _SEPARATOR.match(ln)
+                    ]
+                    if rows:
+                        out.append(rows)
+        return out
 
-def tables_of(ir: DocIR) -> list[list[list[str]]]:
-    """文档里的表格（每张表 = 行列表，第一行是表头）：
-    表格块直接取；纯文本类格式找 Markdown 表格。"""
-    out: list[list[list[str]]] = []
-    for b in ir.blocks:
-        if b.type == "table" and b.table and b.table.get("rows"):
-            out.append([[str(c or "") for c in r] for r in b.table["rows"]])
-        elif b.type == "text":
-            for m in _TABLE.finditer(b.text):
-                rows = [
-                    [c.strip() for c in ln.strip().strip("|").split("|")]
-                    for ln in m.group(0).splitlines()
-                    if ln.strip() and not _SEPARATOR.match(ln)
-                ]
-                if rows:
-                    out.append(rows)
-    return out
+    @staticmethod
+    async def enhance(
+        nodes: list[Document],
+        *,
+        full_text: str,
+        tables: list[list[list[str]]] | None = None,
+        cfg: dict[str, Any],
+        llm: ChatModel | None,
+        cache: EnhanceCache | None = None,
+        doc_chars: int = 30_000,
+        concurrency: int = 4,
+    ) -> dict[str, int]:
+        """就地增强分段：metadata.llm_context（拼进向量化前缀），表格摘要追加为 summary 子块。
+
+        cache：增强结果缓存（重跑入库不用再调模型）；None = 不缓存。
+        返回统计（写进解析报告）：生成了多少上下文、多少摘要、失败多少。
+        """
+        stats = {"contextual": 0, "table_summaries": 0, "failed": 0}
+        if llm is None or not (cfg.get("contextual") or cfg.get("table_summary")):
+            return stats
+        sem = asyncio.Semaphore(max(1, concurrency))
+        doc_hash = text_hash(full_text)
+
+        # 要增强的：(缓存键, 给模型的提示词, 最多几个 token, 结果怎么用)
+        jobs: list[tuple[str, str, int, Any]] = []
+        if cfg.get("contextual"):
+            for node in nodes:
+                excerpt = _doc_excerpt(full_text, node.page_content, doc_chars)
+                key = (
+                    f"ctx:{llm.model}:{_CONTEXT_VERSION}:{doc_hash}:{text_hash(node.page_content)}"
+                )
+                prompt = _CONTEXT_PROMPT.format(document=excerpt, chunk=node.page_content[:4000])
+                jobs.append((key, prompt, 160, _context_into(node, stats)))
+        if cfg.get("table_summary"):
+            min_rows = cfg["table_summary_min_rows"]
+            for rows in tables or []:
+                node = _owner(nodes, rows) if len(rows) - 1 >= min_rows else None
+                if node is None:
+                    continue
+                table = table_markdown(rows)
+                path = " > ".join(node.metadata.get("title_path") or [])
+                key = f"tbl:{llm.model}:{_TABLE_VERSION}:{text_hash(path + table)}"
+                prompt = _TABLE_PROMPT.format(path=path or "（无）", table=table[:6000])
+                jobs.append((key, prompt, 300, _summary_into(node, path, stats)))
+        if not jobs:
+            return stats
+
+        # 开始前一次取回全部命中的；没命中的调模型，每次成功就存一条（中途被杀，做完的不丢）
+        hits = await cache.get_many(k for k, *_ in jobs) if cache is not None else {}
+
+        async def run(key: str, prompt: str, max_tokens: int, use: Any) -> None:
+            value = hits.get(key)
+            if value is None:
+                try:
+                    async with sem:
+                        raw = await llm.complete(
+                            [{"role": "user", "content": prompt}], max_tokens=max_tokens
+                        )
+                    value = raw.strip() or None
+                except Exception:
+                    logger.warning("入库增强的 LLM 调用失败，这一项跳过", exc_info=True)
+                    value = None
+                if value and cache is not None:
+                    await cache.put(key, value)
+            if value:
+                use(value)
+            else:
+                stats["failed"] += 1
+
+        # 逐个：每段各调一次模型；并发有上限（sem），缓存里有的先一次取齐了
+        await asyncio.gather(*(run(*job) for job in jobs))
+        return stats
+
+    @staticmethod
+    def apply_context(nodes: list[Document]) -> None:
+        """把生成的上下文拼进分段与它所有子块的向量化前缀（metadata.context）。"""
+        for node in nodes:
+            extra = node.metadata.pop("llm_context", None)
+            if not extra:
+                continue
+            node.metadata["context"] = "\n".join(
+                p for p in (node.metadata.get("context"), extra) if p
+            )
+            for child in node.children or []:
+                child.metadata["context"] = "\n".join(
+                    p for p in (child.metadata.get("context"), extra) if p
+                )
 
 
 def _owner(nodes: list[Document], rows: list[list[str]]) -> Document | None:
@@ -119,77 +190,6 @@ def _doc_excerpt(full: str, chunk: str, limit: int) -> str:
         return full[:limit]
     start = max(0, pos - limit // 2)
     return full[start : start + limit]
-
-
-async def enhance(
-    nodes: list[Document],
-    *,
-    full_text: str,
-    tables: list[list[list[str]]] | None = None,
-    cfg: dict[str, Any],
-    llm: ChatModel | None,
-    cache: EnhanceCache | None = None,
-    doc_chars: int = 30_000,
-    concurrency: int = 4,
-) -> dict[str, int]:
-    """就地增强分段：metadata.llm_context（拼进向量化前缀），表格摘要追加为 type=summary 的子块。
-
-    cache：增强结果缓存（重跑入库不用再调模型）；None = 不缓存。
-    返回统计（写进解析报告）：生成了多少上下文、多少摘要、失败多少。
-    """
-    stats = {"contextual": 0, "table_summaries": 0, "failed": 0}
-    if llm is None or not (cfg.get("contextual") or cfg.get("table_summary")):
-        return stats
-    sem = asyncio.Semaphore(max(1, concurrency))
-    doc_hash = text_hash(full_text)
-
-    # 要增强的：(缓存键, 给模型的提示词, 最多几个 token, 结果怎么用)
-    jobs: list[tuple[str, str, int, Any]] = []
-    if cfg.get("contextual"):
-        for node in nodes:
-            excerpt = _doc_excerpt(full_text, node.page_content, doc_chars)
-            key = f"ctx:{llm.model}:{_CONTEXT_VERSION}:{doc_hash}:{text_hash(node.page_content)}"
-            prompt = _CONTEXT_PROMPT.format(document=excerpt, chunk=node.page_content[:4000])
-            jobs.append((key, prompt, 160, _context_into(node, stats)))
-    if cfg.get("table_summary"):
-        min_rows = cfg["table_summary_min_rows"]
-        for rows in tables or []:
-            node = _owner(nodes, rows) if len(rows) - 1 >= min_rows else None
-            if node is None:
-                continue
-            table = table_markdown(rows)
-            path = " > ".join(node.metadata.get("title_path") or [])
-            key = f"tbl:{llm.model}:{_TABLE_VERSION}:{text_hash(path + table)}"
-            prompt = _TABLE_PROMPT.format(path=path or "（无）", table=table[:6000])
-            jobs.append((key, prompt, 300, _summary_into(node, path, stats)))
-    if not jobs:
-        return stats
-
-    # 开始前一次取回全部命中的；没命中的调模型，每次成功就存一条（中途被杀，做完的不丢）
-    hits = await cache.get_many(k for k, *_ in jobs) if cache is not None else {}
-
-    async def run(key: str, prompt: str, max_tokens: int, use: Any) -> None:
-        value = hits.get(key)
-        if value is None:
-            try:
-                async with sem:
-                    raw = await llm.complete(
-                        [{"role": "user", "content": prompt}], max_tokens=max_tokens
-                    )
-                value = raw.strip() or None
-            except Exception:
-                logger.warning("入库增强的 LLM 调用失败，这一项跳过", exc_info=True)
-                value = None
-            if value and cache is not None:
-                await cache.put(key, value)
-        if value:
-            use(value)
-        else:
-            stats["failed"] += 1
-
-    # 逐个：每段各调一次模型；并发有上限（sem），缓存里有的先一次取齐了
-    await asyncio.gather(*(run(*job) for job in jobs))
-    return stats
 
 
 def _context_into(node: Document, stats: dict[str, int]) -> Any:
@@ -217,16 +217,3 @@ def _summary_into(node: Document, path: str, stats: dict[str, int]) -> Any:
         stats["table_summaries"] += 1
 
     return use
-
-
-def apply_llm_context(nodes: list[Document]) -> None:
-    """把生成的上下文拼进分段与它所有子块的向量化前缀（metadata.context）。"""
-    for node in nodes:
-        extra = node.metadata.pop("llm_context", None)
-        if not extra:
-            continue
-        node.metadata["context"] = "\n".join(p for p in (node.metadata.get("context"), extra) if p)
-        for child in node.children or []:
-            child.metadata["context"] = "\n".join(
-                p for p in (child.metadata.get("context"), extra) if p
-            )

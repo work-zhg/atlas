@@ -3,6 +3,8 @@
     FileDesk     设备网关开的文件流：按 op 分给列改动、列目录、列允许目录、取文件；全部只读
     PathGuard    本机把关，只写这一处：不信任平台给的路径
     GitChanges   还没提交的改动交给 git 算，结果缓存一两秒
+    DirLister    列一层目录
+    ChunkSender  按 Range 分块发文件
     RootLister   选项目用：每个允许目录下一层的子目录名
 
 文件流的格式（与设备网关的 FileRelay 对应）：首条是 JSON 文本的响应头
@@ -19,6 +21,7 @@ import logging
 import os
 import re
 import time
+from dataclasses import asdict, dataclass
 from email.utils import formatdate
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -29,7 +32,16 @@ from .audit import AuditLog
 from .config import LocalPolicy
 from .session import ProjectDir, Rejected
 
-__all__ = ["FileDesk", "GitChanges", "PathGuard", "RootLister", "file_version"]
+__all__ = [
+    "ChunkSender",
+    "DirLister",
+    "FileDesk",
+    "FileRequest",
+    "FileVersion",
+    "GitChanges",
+    "PathGuard",
+    "RootLister",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +59,64 @@ class Denied(Exception):
         self.message = message
 
 
-def file_version(st: os.stat_result) -> str:
-    """文件的版本：按大小和修改时间算，不读内容。"""
-    return '"' + hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()[:16] + '"'
+class FileVersion:
+    """文件的版本：按大小和修改时间算摘要，不读内容，大文件也能便宜地回答「变了没有」。"""
+
+    @staticmethod
+    def of(st: os.stat_result) -> str:
+        return '"' + hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()[:16] + '"'
+
+
+@dataclass(frozen=True)
+class FileRequest:
+    """文件流的开流头。四种操作都是读：协议里没有写的操作，不是靠检查拦。"""
+
+    #: changes · list · fetch · roots
+    op: str
+    #: 会话的项目目录（roots 不带），以及目录里的哪个文件
+    project_dir: str = ""
+    path: str = ""
+    byte_range: str | None = None
+    if_none_match: str | None = None
+
+    @classmethod
+    def of(cls, head: dict[str, Any]) -> FileRequest:
+        return cls(
+            op=str(head.get("op") or ""),
+            project_dir=str(head.get("project_dir") or ""),
+            path=str(head.get("path") or ""),
+            byte_range=head.get("byte_range"),
+            if_none_match=head.get("if_none_match"),
+        )
+
+
+@dataclass(frozen=True)
+class ChangeEntry:
+    """一条改动。删除的只有路径，不能预览。"""
+
+    path: str
+    #: A 新增 · M 改了 · D 删了 · R 改名
+    status: str
+    size: int | None = None
+    modified_at: float | None = None
+    version: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        return {k: v for k, v in asdict(self).items() if v is not None}
+
+
+@dataclass(frozen=True)
+class DirEntry:
+    """目录里的一项。目录没有大小和版本。"""
+
+    name: str
+    is_dir: bool
+    modified_at: float
+    size: int | None = None
+    version: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        return {k: v for k, v in asdict(self).items() if v is not None}
 
 
 def _hidden(name: str) -> bool:
@@ -122,7 +189,7 @@ class GitChanges:
         out, _ = await proc.communicate()
         if proc.returncode != 0:
             return None
-        entries: list[dict[str, Any]] = []
+        entries: list[ChangeEntry] = []
         items = out.decode(errors="replace").split("\0")
         i = 0
         while i < len(items):
@@ -138,20 +205,16 @@ class GitChanges:
             status = (
                 "A" if xy == "??" or "A" in xy else "D" if "D" in xy else "R" if "R" in xy else "M"
             )
-            entry: dict[str, Any] = {"path": path, "status": status}
+            entry = ChangeEntry(path, status)
             if status != "D":
                 try:
                     st = (project / path).stat()
-                    entry |= {
-                        "size": st.st_size,
-                        "modified_at": st.st_mtime,
-                        "version": file_version(st),
-                    }
+                    entry = ChangeEntry(path, status, st.st_size, st.st_mtime, FileVersion.of(st))
                 except OSError:
                     pass
             entries.append(entry)
-        entries.sort(key=lambda e: e["path"])
-        return {"is_repo": True, "entries": entries}
+        entries.sort(key=lambda e: e.path)
+        return {"is_repo": True, "entries": [e.to_json() for e in entries]}
 
 
 class RootLister:
@@ -186,21 +249,67 @@ class RootLister:
         return {"roots": roots}
 
 
-def _list_dir(directory: Path, policy: LocalPolicy) -> dict[str, Any]:
-    children = [p for p in directory.iterdir() if not _hidden(p.name) and not policy.denied(p.name)]
-    children.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
-    entries = []
-    for p in children[:LIST_LIMIT]:
-        try:
-            st = p.stat()
-        except OSError:
-            continue
-        is_dir = p.is_dir()
-        entry: dict[str, Any] = {"name": p.name, "is_dir": is_dir, "modified_at": st.st_mtime}
-        if not is_dir:
-            entry |= {"size": st.st_size, "version": file_version(st)}
-        entries.append(entry)
-    return {"entries": entries, "truncated": len(children) > LIST_LIMIT}
+class DirLister:
+    """列一层目录：以点开头的、本机规则拒绝的不列；超过上限只给前面一部分并标记截断。"""
+
+    def __init__(self, policy: LocalPolicy, *, limit: int = LIST_LIMIT) -> None:
+        self._policy = policy
+        self._limit = limit
+
+    def list(self, directory: Path) -> tuple[list[DirEntry], bool]:
+        """→ (这一层的内容, 截断了没有)。"""
+        children = [
+            p
+            for p in directory.iterdir()
+            if not _hidden(p.name) and not self._policy.denied(p.name)
+        ]
+        children.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
+        entries = []
+        for p in children[: self._limit]:
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if p.is_dir():
+                entries.append(DirEntry(p.name, True, st.st_mtime))
+            else:
+                version = FileVersion.of(st)
+                entries.append(DirEntry(p.name, False, st.st_mtime, st.st_size, version))
+        return entries, len(children) > self._limit
+
+
+class ChunkSender:
+    """先发响应头（状态、版本、长度、范围），再按 Range 读文件、64 KB 一块写进文件流；对端窗口用完
+    就等（Channel.send 里等）。"""
+
+    @staticmethod
+    async def send(channel: Channel, path: Path, req: FileRequest) -> None:
+        st = path.stat()
+        version = FileVersion.of(st)
+        headers: dict[str, Any] = {
+            "ETag": version,
+            "Last-Modified": formatdate(st.st_mtime, usegmt=True),
+            "Accept-Ranges": "bytes",
+        }
+        if req.if_none_match == version:
+            await _send(channel, {"status": 304, "headers": headers})
+            return
+        rng = _parse_range(req.byte_range, st.st_size)
+        start, end = rng or (0, st.st_size - 1)
+        length = max(0, end - start + 1)
+        headers["Content-Length"] = str(length)
+        if rng is not None:
+            headers["Content-Range"] = f"bytes {start}-{end}/{st.st_size}"
+        await _send(channel, {"status": 206 if rng is not None else 200, "headers": headers})
+        with path.open("rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = await asyncio.to_thread(f.read, min(CHUNK, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                await channel.send(chunk)
 
 
 def _parse_range(raw: str | None, size: int) -> tuple[int, int] | None:
@@ -225,33 +334,33 @@ class FileDesk:
         self._guard = PathGuard(policy)
         self._git = GitChanges()
         self._roots = RootLister(policy)
+        self._dirs = DirLister(policy)
         self._audit = audit
 
     async def on_file(self, channel: Channel) -> None:
-        head = channel.head
-        op = head.get("op")
+        req = FileRequest.of(channel.head)
         try:
-            if op == "roots":
+            if req.op == "roots":
                 await _answer(channel, 200, self._roots.list())
-            elif op == "changes":
-                project = self._guard.project(str(head.get("project_dir") or ""))
-                status = await self._git.status(project)
+            elif req.op == "changes":
+                status = await self._git.status(self._guard.project(req.project_dir))
                 await _answer(channel, 200, status or {"is_repo": False, "entries": []})
-            elif op == "list":
-                project = self._guard.project(str(head.get("project_dir") or ""))
-                directory = self._guard.resolve(project, str(head.get("path") or ""))
+            elif req.op == "list":
+                directory = self._guard.resolve(self._guard.project(req.project_dir), req.path)
                 if not directory.is_dir():
-                    raise Denied(404, f"不是目录：{head.get('path')}")
-                await _answer(channel, 200, _list_dir(directory, self._policy))
-            elif op == "fetch":
-                await self._fetch(channel, head)
+                    raise Denied(404, f"不是目录：{req.path}")
+                entries, truncated = self._dirs.list(directory)
+                listed = [e.to_json() for e in entries]
+                await _answer(channel, 200, {"entries": listed, "truncated": truncated})
+            elif req.op == "fetch":
+                await self._fetch(channel, req)
             else:
-                raise Denied(400, f"不认识的操作：{op}")
+                raise Denied(400, f"不认识的操作：{req.op}")
         except Denied as exc:
             if exc.status == 403:
                 self._audit.record(
                     "拒绝读文件",
-                    f"{head.get('project_dir')}/{head.get('path') or ''}（{exc.message}）",
+                    f"{req.project_dir}/{req.path}（{exc.message}）",
                 )
             await _send(
                 channel,
@@ -266,38 +375,14 @@ class FileDesk:
         finally:
             await channel.close()
 
-    async def _fetch(self, channel: Channel, head: dict[str, Any]) -> None:
-        project = self._guard.project(str(head.get("project_dir") or ""))
-        target = self._guard.resolve(project, str(head.get("path") or ""))
+    async def _fetch(self, channel: Channel, req: FileRequest) -> None:
+        project = self._guard.project(req.project_dir)
+        target = self._guard.resolve(project, req.path)
         if not target.is_file():
-            raise Denied(404, f"不是文件：{head.get('path')}")
-        st = target.stat()
-        version = file_version(st)
-        headers: dict[str, Any] = {
-            "ETag": version,
-            "Last-Modified": formatdate(st.st_mtime, usegmt=True),
-            "Accept-Ranges": "bytes",
-        }
-        if head.get("if_none_match") == version:
-            await _send(channel, {"status": 304, "headers": headers})
-            return
-        rng = _parse_range(head.get("byte_range"), st.st_size)
-        start, end = rng or (0, st.st_size - 1)
-        length = max(0, end - start + 1)
-        headers["Content-Length"] = str(length)
-        if rng is not None:
-            headers["Content-Range"] = f"bytes {start}-{end}/{st.st_size}"
-        self._audit.record("读文件", f"{project}/{head.get('path')}（网页）")
-        await _send(channel, {"status": 206 if rng is not None else 200, "headers": headers})
-        with target.open("rb") as f:
-            f.seek(start)
-            remaining = length
-            while remaining > 0:
-                chunk = await asyncio.to_thread(f.read, min(CHUNK, remaining))
-                if not chunk:
-                    break
-                remaining -= len(chunk)
-                await channel.send(chunk)
+            raise Denied(404, f"不是文件：{req.path}")
+        if req.if_none_match != FileVersion.of(target.stat()):  # 没变的只回 304，不算读了文件
+            self._audit.record("读文件", f"{project}/{req.path}（网页）")
+        await ChunkSender.send(channel, target, req)
 
 
 async def _answer(channel: Channel, status: int, body: dict[str, Any]) -> None:

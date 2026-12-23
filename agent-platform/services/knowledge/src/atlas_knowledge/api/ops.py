@@ -29,9 +29,7 @@ from atlas_opsapi import OperatorStamp, OpsGuard, OpsRoutes
 from atlas_tenancy import SystemReason, TenantScope
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 
-from ..db.models import Document, TenantCapacity
 from ..db.session import get_sessionmaker
 from ..ops.capacity import MB, KnowledgeCapacity, TenantStorage
 from ..ops.lifecycle import KnowledgeTenantLifecycle
@@ -51,7 +49,7 @@ def mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
     ops = OpsRoutes(
         guard, KnowledgeTenantLifecycle(app, capacity), config=capacity.config, jobs=jobs
     )
-    ops.router.include_router(_capacity_router)
+    ops.router.include_router(CapacityOps)
     app.include_router(ops.router)
 
 
@@ -115,7 +113,8 @@ def _cap(request: Request) -> KnowledgeCapacity:
 
 Capacity = Annotated[KnowledgeCapacity, Depends(_cap)]
 
-_capacity_router = APIRouter()
+#: 容量契约：形状和 Atlas 的一样，运营中心按同一套契约调
+CapacityOps = APIRouter()
 
 
 def _usage_out(u: TenantStorage) -> TenantUsageOut:
@@ -127,15 +126,15 @@ def _usage_out(u: TenantStorage) -> TenantUsageOut:
     )
 
 
-@_capacity_router.get("/capacity", response_model=CapacityOut)
-async def capacity_total(_: Operator) -> CapacityOut:
+@CapacityOps.get("/capacity", response_model=CapacityOut)
+async def capacity_total(_: Operator, cap: Capacity) -> CapacityOut:
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
-            used = await session.scalar(select(func.coalesce(func.sum(Document.file_size), 0)))
-    return CapacityOut(usage=UsageOut(storage_bytes=int(used or 0)))
+            used = await cap.total_used(session)
+    return CapacityOut(usage=UsageOut(storage_bytes=used))
 
 
-@_capacity_router.get("/quotas", response_model=QuotasOut)
+@CapacityOps.get("/quotas", response_model=QuotasOut)
 async def quotas(
     _: Operator,
     cap: Capacity,
@@ -144,18 +143,10 @@ async def quotas(
 ) -> QuotasOut:
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
-            total = await session.scalar(select(func.count(TenantCapacity.id)))
-            rows = list(
-                await session.scalars(
-                    select(TenantCapacity)
-                    .order_by(TenantCapacity.updated_at.desc(), TenantCapacity.id)
-                    .limit(limit)
-                    .offset(offset)
-                )
-            )
+            rows, total = await cap.custom_quotas(session, limit=limit, offset=offset)
             used = await cap.used_of(session, [r.tenant_uuid for r in rows])
     return QuotasOut(
-        total=total or 0,
+        total=total,
         default=QuotaOut(storage_bytes=await cap.default_bytes()),
         tenants=[
             TenantQuotaOut(
@@ -170,7 +161,7 @@ async def quotas(
     )
 
 
-@_capacity_router.put("/quotas/default", response_model=QuotaOut)
+@CapacityOps.put("/quotas/default", response_model=QuotaOut)
 async def set_default(body: QuotaIn, op: Operator, cap: Capacity) -> QuotaOut:
     """默认份额是系统参数 capacity.default_storage_mb：经应用配置库改（有版本和修订历史）。"""
     from ..ops.capacity import DEFAULT_STORAGE_MB
@@ -183,7 +174,7 @@ async def set_default(body: QuotaIn, op: Operator, cap: Capacity) -> QuotaOut:
     return QuotaOut(storage_bytes=await cap.default_bytes())
 
 
-@_capacity_router.put("/quotas/{tenant_uuid}", response_model=TenantUsageOut)
+@CapacityOps.put("/quotas/{tenant_uuid}", response_model=TenantUsageOut)
 async def set_quota(
     tenant_uuid: UUID, body: TenantQuotaIn, op: Operator, cap: Capacity
 ) -> TenantUsageOut:
@@ -197,7 +188,7 @@ async def set_quota(
             return _usage_out(await cap.usage(session))
 
 
-@_capacity_router.get("/usage/{tenant_uuid}", response_model=TenantUsageOut)
+@CapacityOps.get("/usage/{tenant_uuid}", response_model=TenantUsageOut)
 async def usage(tenant_uuid: UUID, _: Operator, cap: Capacity) -> TenantUsageOut:
     with TenantScope.enter(tenant_uuid):
         async with get_sessionmaker()() as session:

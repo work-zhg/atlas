@@ -30,6 +30,7 @@ from .base import Upstream
 from .credentials import TokenCache
 from .grpc import GrpcConverter
 from .guard import address_guard, upstream_errors
+from .kinds import ServiceKind
 from .mcp import McpProxy
 from .rest import RestConverter
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
@@ -102,7 +103,9 @@ class UpstreamGateway:
         timeout_s：系统参数 discovery.timeout_s（服务目录读了交进来）。
         """
         try:
-            if spec.kind != "grpc" or spec.descriptor is None:  # 上传了描述文件的 gRPC 不用连
+            if (
+                spec.kind != ServiceKind.GRPC or spec.descriptor is None
+            ):  # 上传了描述文件的 gRPC 不用连
                 await self._check(spec)  # 先查一遍：地址不对时给管理员的原因清楚
             spec = await self.unseal(spec)
             with upstream_errors():

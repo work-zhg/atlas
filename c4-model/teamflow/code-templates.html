@@ -194,7 +194,7 @@
       "methods": [
         [
           "+",
-          "get · by_name · add · save"
+          "get · by_name · add"
         ],
         [
           "+",
@@ -233,19 +233,23 @@
       "methods": [
         [
           "+",
-          "deps() -> {node: [上游]}"
+          "blank() · normalized(raw)"
         ],
         [
           "+",
-          "descendants(node) -> {node}"
+          "deps() · roots() · downstreams(node)"
         ],
         [
           "+",
-          "exec_roles() -> {role}"
+          "ancestors(node) · descendants(node)"
         ],
         [
           "+",
-          "validate() -> [Issue]"
+          "exec_roles() · review_roles()"
+        ],
+        [
+          "+",
+          "validate() -> (错误, 警告)"
         ]
       ]
     },

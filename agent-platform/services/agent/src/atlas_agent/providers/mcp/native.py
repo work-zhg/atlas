@@ -30,16 +30,17 @@ from typing import Any
 from uuid import UUID
 
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.mcp_naming import parse_tool_id, tool_id
+from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.contracts.tools import ToolResult, ToolSpec
 
 from ...errors import CapabilityUnavailable
+from .admission import McpAdmission
 from .arguments import argument_problems
 from .catalog import McpCatalog, ServerSnapshot, describe_error, root_causes
 from .config import client_for
 from .gateway import AgentAccess
-from .review import ReviewIndex, review_status
-from .session import McpSessions
+from .review import ReviewIndex
+from .session import SegmentSessions
 
 logger = logging.getLogger(__name__)
 
@@ -118,46 +119,13 @@ class ResponseWatch:
 #: → 给模型的说明与处理方式。retry：能先修复再自动重试一次的；
 #: remember：本 Run 段内记住、不再发请求的范围
 @dataclass(frozen=True)
-class _Failure:
+class Failure:
     message: str
     retry: str | None = None  # key | session
     remember: str | None = None  # run | server | tool
 
 
 _NO_RETRY = "不要重试。"
-
-
-def _gateway_failure(reason: str, *, server: str, tool: str, subject: str, detail: str) -> _Failure:
-    """detail：网关给的说明（error.message）。"""
-    match reason:
-        case "key_missing" | "key_invalid":
-            # ★ 一个 Run 只有一把 Key：取不到新的，这一段里所有 MCP 服务都一样用不了
-            return _Failure(
-                f"{subject}的 MCP API Key 已失效或已停用，请告知用户联系 MCP 管理员。{_NO_RETRY}",
-                retry="key",
-                remember="run",
-            )
-        case "forbidden":
-            return _Failure(
-                f"{subject}没有被授权使用 MCP 服务 {server}，请告知用户联系该服务的所有者或"
-                f" MCP 管理员。{_NO_RETRY}",
-                remember="server",
-            )
-        case "service_disabled" | "service_not_found":
-            return _Failure(
-                f"MCP 服务 {server} 不存在或已被停用，请告知用户联系 MCP 管理员。{_NO_RETRY}",
-                remember="server",
-            )
-        case "tool_unknown" | "invalid_params":
-            return _Failure(
-                f"工具 {server}__{tool} 暂时不可用（{detail}）。{_NO_RETRY}", remember="tool"
-            )
-        case "authz_unavailable":
-            return _Failure(f"MCP 服务 {server} 暂时不可用（{detail}）。可以稍后重试。")
-        case "upstream_error":
-            return _Failure(f"MCP 服务 {server} 返回了错误（{detail}）。{_RETRY_HINT}")
-    # upstream_unavailable，以及以后网关新增的原因：按「暂时不可用」交给模型，不让整轮失败
-    return _Failure(f"MCP 服务 {server} 暂时不可用（{detail}）。{_RETRY_HINT}")
 
 
 def _gateway_reason(roots: list[BaseException]) -> tuple[str, str] | None:
@@ -172,50 +140,93 @@ def _gateway_reason(roots: list[BaseException]) -> tuple[str, str] | None:
     return None
 
 
-def _classify(
-    exc: BaseException,
-    *,
-    server: str,
-    tool: str,
-    subject: str,
-    timeout_s: float,
-    read_only: bool,
-    watch: ResponseWatch,
-) -> _Failure | None:
-    """属于传输层 / 网关的异常 → 给模型的说明；其余返回 None（照旧冒泡）。
+@dataclass(frozen=True)
+class FailurePolicy:
+    """失败 → 给模型的说明、能不能先修复、在本段记住的范围。"""
 
-    ★ 不能写成 except Exception：吞掉 CancelledError 会让取消失效；吞掉编程
-      错误会让 bug 伪装成「服务不可用」被模型绕过去，永远不会被发现。
-    """
-    import httpx2
-    from mcp.shared.exceptions import MCPError
+    server: str
+    tool: str
+    #: 用的是谁的 Key（说明里的主语）
+    subject: str
+    timeout_s: float
 
-    roots = root_causes(exc)
-    if any(isinstance(e, asyncio.CancelledError) for e in roots):
+    def classify(
+        self, exc: BaseException, *, read_only: bool, watch: ResponseWatch
+    ) -> Failure | None:
+        """属于传输层 / 网关的异常 → 给模型的说明；其余返回 None（照旧冒泡）。
+
+        ★ 不能写成 except Exception：吞掉 CancelledError 会让取消失效；吞掉编程
+          错误会让 bug 伪装成「服务不可用」被模型绕过去，永远不会被发现。
+        """
+        import httpx2
+        from mcp.shared.exceptions import MCPError
+
+        roots = root_causes(exc)
+        if any(isinstance(e, asyncio.CancelledError) for e in roots):
+            return None
+        if (found := _gateway_reason(roots)) is not None:
+            return self._gateway(*found)
+        has_mcp_error = any(isinstance(e, MCPError) for e in roots)
+        if watch.session_lost and has_mcp_error:
+            return Failure(f"MCP 服务 {self.server} 的会话已失效。{_RETRY_HINT}", retry="session")
+        if watch.auth_status is not None and has_mcp_error:
+            return Failure(
+                f"MCP 服务 {self.server} 拒绝了认证（HTTP {watch.auth_status}），"
+                f"请告知用户联系管理员检查该服务的凭据。{_NO_RETRY}"
+            )
+        if all(isinstance(e, TimeoutError) for e in roots):
+            # ★ 超时 = 结果未知（§6.7 ⑫）：有副作用的工具可能已经执行，重试前要先确认
+            if read_only:
+                return Failure(
+                    f"MCP 服务 {self.server} 调用 {self.tool} 超时（{self.timeout_s:g}s），"
+                    "可以稍后重试。"
+                )
+            return Failure(
+                f"MCP 服务 {self.server} 调用 {self.tool} 超时（{self.timeout_s:g}s），"
+                "结果未知：可能已经执行，"
+                "重试前先确认（例如先查询一下）。"
+            )
+        if all(isinstance(e, (httpx2.HTTPError, MCPError, TimeoutError, OSError)) for e in roots):
+            return Failure(
+                f"MCP 服务 {self.server} 暂时不可用（{describe_error(exc)}）。{_RETRY_HINT}"
+            )
         return None
-    if (found := _gateway_reason(roots)) is not None:
-        return _gateway_failure(
-            found[0], server=server, tool=tool, subject=subject, detail=found[1]
-        )
-    has_mcp_error = any(isinstance(e, MCPError) for e in roots)
-    if watch.session_lost and has_mcp_error:
-        return _Failure(f"MCP 服务 {server} 的会话已失效。{_RETRY_HINT}", retry="session")
-    if watch.auth_status is not None and has_mcp_error:
-        return _Failure(
-            f"MCP 服务 {server} 拒绝了认证（HTTP {watch.auth_status}），"
-            f"请告知用户联系管理员检查该服务的凭据。{_NO_RETRY}"
-        )
-    if all(isinstance(e, TimeoutError) for e in roots):
-        # ★ 超时 = 结果未知（§6.7 ⑫）：有副作用的工具可能已经执行，重试前要先确认
-        if read_only:
-            return _Failure(f"MCP 服务 {server} 调用 {tool} 超时（{timeout_s:g}s），可以稍后重试。")
-        return _Failure(
-            f"MCP 服务 {server} 调用 {tool} 超时（{timeout_s:g}s），结果未知：可能已经执行，"
-            "重试前先确认（例如先查询一下）。"
-        )
-    if all(isinstance(e, (httpx2.HTTPError, MCPError, TimeoutError, OSError)) for e in roots):
-        return _Failure(f"MCP 服务 {server} 暂时不可用（{describe_error(exc)}）。{_RETRY_HINT}")
-    return None
+
+    def _gateway(self, reason: str, detail: str) -> Failure:
+        """detail：网关给的说明（error.message）。"""
+        match reason:
+            case "key_missing" | "key_invalid":
+                # ★ 一个 Run 只有一把 Key：取不到新的，这一段里所有 MCP 服务都一样用不了
+                return Failure(
+                    f"{self.subject}的 MCP API Key 已失效或已停用，请告知用户联系 MCP "
+                    f"管理员。{_NO_RETRY}",
+                    retry="key",
+                    remember="run",
+                )
+            case "forbidden":
+                return Failure(
+                    f"{self.subject}没有被授权使用 MCP 服务 {self.server}，"
+                    "请告知用户联系该服务的所有者或"
+                    f" MCP 管理员。{_NO_RETRY}",
+                    remember="server",
+                )
+            case "service_disabled" | "service_not_found":
+                return Failure(
+                    f"MCP 服务 {self.server} 不存在或已被停用，请告知用户联系 MCP 管理员。"
+                    f"{_NO_RETRY}",
+                    remember="server",
+                )
+            case "tool_unknown" | "invalid_params":
+                return Failure(
+                    f"工具 {self.server}__{self.tool} 暂时不可用（{detail}）。{_NO_RETRY}",
+                    remember="tool",
+                )
+            case "authz_unavailable":
+                return Failure(f"MCP 服务 {self.server} 暂时不可用（{detail}）。可以稍后重试。")
+            case "upstream_error":
+                return Failure(f"MCP 服务 {self.server} 返回了错误（{detail}）。{_RETRY_HINT}")
+        # upstream_unavailable，以及以后网关新增的原因：按「暂时不可用」交给模型，不让整轮失败
+        return Failure(f"MCP 服务 {self.server} 暂时不可用（{detail}）。{_RETRY_HINT}")
 
 
 def _clip(text: str, limit: int) -> str:
@@ -245,8 +256,15 @@ def _clip_blocks(blocks: Any, limit: int) -> Any:
 
 
 @dataclass(frozen=True)
-class _CallSite:
-    """一个工具的调用参数（闭包捕获，不进工具参数）。"""
+class GuardedCall:
+    """每次调用 MCP 工具的护栏（§6.2、§6.7）：调用失败交给模型，不让整轮失败。
+
+    ★ 自动重试只在确定请求没到后端、原因又能先修复时做，各一次：Key 刚被重置（网关拒绝、
+      标明没有转发）、会话失效（协议的「会话不存在」，请求没有被执行）。超时、后端出错一律
+      不自动重试：有副作用的工具执行两次，就是两张工单、两封邮件。
+    ★ 超时在错误转换里面，否则接不住超时；会话的建立也在超时里面。
+    ★ 服务返回的业务错误（isError）不是异常：服务自己的说明原样交给模型，它可以改了再试。
+    """
 
     server: str
     tool: str
@@ -257,78 +275,62 @@ class _CallSite:
     timeout_s: float
     max_chars: int
     watch: ResponseWatch
+    sessions: SegmentSessions
+    client: Any
 
-
-def _caller(site: _CallSite, sessions: McpSessions, client: Any) -> ToolCall:
-    """一个 MCP 工具的执行函数（§6.2、§6.7）：调用失败交给模型，不让整轮失败。
-
-    ★ 自动重试只在确定请求没到后端、原因又能先修复时做，各一次：Key 刚被重置（网关拒绝、
-      标明没有转发）、会话失效（协议的「会话不存在」，请求没有被执行）。超时、后端出错一律
-      不自动重试：有副作用的工具执行两次，就是两张工单、两封邮件。
-    ★ 超时在错误转换里面，否则接不住超时；会话的建立也在超时里面。
-    ★ 服务返回的业务错误（isError）不是异常：服务自己的说明原样交给模型，它可以改了再试。
-    """
-
-    async def call(**arguments: Any) -> ToolResult:
-        if known := sessions.blocked(site.server, site.tool):
+    async def __call__(self, **arguments: Any) -> ToolResult:
+        if known := self.sessions.blocked(self.server, self.tool):
             return ToolResult(content=known, is_error=True)
-        if problems := argument_problems(site.input_schema, arguments):
+        if problems := argument_problems(self.input_schema, arguments):
             return ToolResult(
                 content=f"参数不合法：{'；'.join(problems)}。请按工具的参数定义改正后再调用。",
                 is_error=True,
             )
         for attempt in (1, 2):
-            site.watch.clear()
+            self.watch.clear()
             try:
-                async with asyncio.timeout(site.timeout_s):
-                    await sessions.hold(site.server)
+                async with asyncio.timeout(self.timeout_s):
+                    await self.sessions.hold(self.server)
                     # FastMCP 的客户端可重入：会话已由 sessions 持有，这里只是借用
-                    async with client:
-                        result = await client.call_tool(site.tool, arguments, raise_on_error=False)
+                    async with self.client:
+                        result = await self.client.call_tool(
+                            self.tool, arguments, raise_on_error=False
+                        )
             except BaseException as exc:
-                failure = _classify(
-                    exc,
-                    server=site.server,
-                    tool=site.tool,
-                    subject=site.subject,
-                    timeout_s=site.timeout_s,
-                    read_only=site.read_only,
-                    watch=site.watch,
-                )
+                policy = FailurePolicy(self.server, self.tool, self.subject, self.timeout_s)
+                failure = policy.classify(exc, read_only=self.read_only, watch=self.watch)
                 if failure is None:
                     raise
-                if attempt == 1 and await _recover(failure, sessions, site.server):
+                if attempt == 1 and await self._recover(failure):
                     continue
-                failure = _settle(failure, sessions, site)
+                failure = self._settle(failure)
                 logger.warning(
                     "MCP 调用失败 server=%s tool=%s：%s",
-                    site.server,
-                    site.tool,
+                    self.server,
+                    self.tool,
                     describe_error(exc),
                 )
                 return ToolResult(content=failure.message, is_error=True)
-            return _tool_result(result, site.max_chars)
+            return _tool_result(result, self.max_chars)
         raise AssertionError("unreachable")
 
-    return call
+    async def _recover(self, failure: Failure) -> bool:
+        """能先修复的失败（§6.7 ④ ⑧）：修好了 → True（重试一次）。"""
+        if failure.retry is None:
+            return False
+        if failure.retry == "key":
+            return await self.sessions.refresh_key()
+        await self.sessions.reset(self.server)
+        return True
 
-
-async def _recover(failure: _Failure, sessions: McpSessions, server: str) -> bool:
-    """能先修复的失败（§6.7 ④ ⑧）：修好了 → True（重试一次）。"""
-    if failure.retry is None:
-        return False
-    if failure.retry == "key":
-        return await sessions.refresh_key()
-    await sessions.reset(server)
-    return True
-
-
-def _settle(failure: _Failure, sessions: McpSessions, site: _CallSite) -> _Failure:
-    """最终交给模型之前：② ④ ⑤ ⑥ 的结论在本 Run 段内记住，之后不再发请求（§6.7）。"""
-    if failure.remember is not None:
-        server = None if failure.remember == "run" else site.server
-        sessions.block(server, site.tool if failure.remember == "tool" else None, failure.message)
-    return failure
+    def _settle(self, failure: Failure) -> Failure:
+        """最终交给模型之前：② ④ ⑤ ⑥ 的结论在本 Run 段内记住，之后不再发请求（§6.7）。"""
+        if failure.remember is not None:
+            server = None if failure.remember == "run" else self.server
+            self.sessions.block(
+                server, self.tool if failure.remember == "tool" else None, failure.message
+            )
+        return failure
 
 
 #: 服务报了错、却没给内容时交给模型的说明（空的工具结果对有些模型是不稳定的形状）
@@ -437,7 +439,7 @@ class NativeMcpTools:
         reviews: ReviewIndex | None = None,
         notices: list[tuple[EventType, dict[str, Any]]] | None = None,
         access: AgentAccess,
-        sessions: McpSessions,
+        sessions: SegmentSessions,
     ) -> list[ToolSpec]:
         """按 spec.tool_names 里的 `mcp:*` 条目构造工具。
 
@@ -457,150 +459,24 @@ class NativeMcpTools:
             return []
         # ★ 先取定义：服务没注册、已停用是配置错误，明确失败（不当成「没权限」跳过）
         snaps = {server: self.catalog.snapshot(server) for server in wanted}
+        admission = McpAdmission(
+            self.catalog, access, digests or {}, drift_policy, reviews, subject_label(ctx)
+        )
+        if notices is not None:
+            admission.notices = notices
         out: list[Any] = []
         # 逐个：各个 MCP 服务各自组装；这里不发请求，连接在第一次调用时才建
         for server, snap in snaps.items():
-            if not self._admitted(server, wanted[server], ctx, access, notices):
-                continue
-            names = self._granted(snap, wanted[server], access, notices)
-            names = self._gate(snap, names, digests or {}, drift_policy, reviews, notices)
+            names = admission.tools(snap, wanted[server])
             out.extend(await self._build(snap, names, ctx, sessions))
         return out
-
-    @staticmethod
-    def _admitted(
-        server: str,
-        names: set[str],
-        ctx: CallContext,
-        access: AgentAccess,
-        notices: list[tuple[EventType, dict[str, Any]]] | None,
-    ) -> bool:
-        """闸门一：Key 停用了、没被授权的服务跳过并提示 —— 模型看不见就不会去调。
-
-        ★ 跳过一定要提示：静默少一个工具，模型照常做事、只是做不好，用户不知道为什么。
-        """
-        if access.allows(server) and access.key is not None:
-            return True
-        who = subject_label(ctx)
-        if access.key is None:
-            reason, message = "no_key", f"{who}的 MCP Key 已停用"
-        else:
-            reason, message = "forbidden", f"{who}的 MCP Key 没有被授权使用 MCP 服务 {server}"
-        logger.warning("跳过 MCP 服务 %s：%s（主体 %s）", server, reason, access.subject)
-        if notices is not None:
-            notices.append(
-                (
-                    EventType.MCP_TOOL_SKIPPED,
-                    {
-                        "server": server,
-                        "tools": [tool_id(server, n) for n in sorted(names)],
-                        "reason": reason,
-                        "subject": access.subject,
-                        "message": f"{message}，本轮跳过；请联系服务所有者或 MCP 管理员",
-                    },
-                )
-            )
-        return False
-
-    @staticmethod
-    def _granted(
-        snap: ServerSnapshot,
-        names: set[str],
-        access: AgentAccess,
-        notices: list[tuple[EventType, dict[str, Any]]] | None,
-    ) -> set[str]:
-        """闸门二：工具级授权、管理员停用。跳过并提示；被删掉的工具留给 _build 明确报错。
-
-        ★ 停用不让整轮失败：它是管理员有意的运维动作，智能体照常跑，只是少了这个工具。
-        """
-        allowed = access.tools_of(snap.server)
-        keep: set[str] = set()
-        denied: list[str] = []
-        disabled: list[str] = []
-        for name in sorted(names):
-            tool = snap.tool(name)
-            if tool is None:
-                keep.add(name)
-            elif not tool.usable:
-                disabled.append(name)
-            elif name not in allowed:
-                denied.append(name)
-            else:
-                keep.add(name)
-        for reason, skipped, message in (
-            ("forbidden", denied, "这个智能体的 MCP Key 没有被授权使用这些工具"),
-            ("unavailable", disabled, "这些工具不可用（管理员停用了，或定义不合规）"),
-        ):
-            if not skipped:
-                continue
-            logger.warning("跳过 MCP 工具 %s：%s", [f"{snap.server}__{n}" for n in skipped], reason)
-            if notices is not None:
-                notices.append(
-                    (
-                        EventType.MCP_TOOL_SKIPPED,
-                        {
-                            "server": snap.server,
-                            "tools": [tool_id(snap.server, n) for n in skipped],
-                            "reason": reason,
-                            "subject": access.subject,
-                            "message": f"{message}，本轮跳过；请联系服务所有者或 MCP 管理员",
-                        },
-                    )
-                )
-        return keep
-
-    def _gate(
-        self,
-        snap: ServerSnapshot,
-        names: set[str],
-        digests: Mapping[str, str],
-        policy: str,
-        reviews: ReviewIndex | None,
-        notices: list[tuple[EventType, dict[str, Any]]] | None,
-    ) -> set[str]:
-        config = self.catalog.server(snap.server)
-        assert config is not None
-        keep: set[str] = set()
-        for name in sorted(names):
-            tool = snap.tool(name)
-            if tool is None or not tool.usable:
-                keep.add(name)  # 交给 _build 明确报错
-                continue
-            ident = tool_id(snap.server, name)
-            recorded = digests.get(ident)
-            status = review_status(config, tool, reviews)
-            drifted = bool(recorded) and recorded != tool.digest
-            if status in ("pending_review", "rejected"):
-                action = status
-            elif drifted:
-                action = "blocked" if policy == "block" else "used"
-            else:
-                keep.add(name)
-                continue
-            if action == "used":
-                keep.add(name)
-            logger.warning("MCP 工具 %s：%s（digest %s）", ident, action, tool.digest[:12])
-            if notices is not None:
-                notices.append(
-                    (
-                        EventType.MCP_TOOL_DRIFT,
-                        {
-                            "tool": ident,
-                            "server": snap.server,
-                            "old_digest": recorded,
-                            "new_digest": tool.digest,
-                            "action": action,
-                        },
-                    )
-                )
-        return keep
 
     async def _build(
         self,
         snap: ServerSnapshot,
         names: set[str],
         ctx: CallContext,
-        sessions: McpSessions,
+        sessions: SegmentSessions,
     ) -> list[ToolSpec]:
         if not names:
             return []  # 全被闸门拦下：不必解析凭据
@@ -625,7 +501,7 @@ class NativeMcpTools:
         for name in sorted(names):
             d = snap.tool(name)
             assert d is not None and d.model_name is not None
-            site = _CallSite(
+            call = GuardedCall(
                 server=snap.server,
                 tool=name,
                 subject=subject_label(ctx),
@@ -634,14 +510,16 @@ class NativeMcpTools:
                 timeout_s=timeout_s,
                 max_chars=self.max_result_chars,
                 watch=watch,
+                sessions=sessions,
+                client=client,
             )
             out.append(
                 ToolSpec(
-                    # ★ 模型侧名（server__tool）；调用时用线上名（site.tool），两者互不影响
+                    # ★ 模型侧名（server__tool）；调用时用线上名（call.tool），两者互不影响
                     name=d.model_name,
                     description=d.description or "",
                     parameters=_normalize_schema(d.input_schema),
-                    call=_caller(site, sessions, client),
+                    call=call.__call__,
                     # ★ 审批按 readOnlyHint 判只读（tool_registry.tool_effects），键名按线上的写法；
                     #   值取目录里那份（复核、指纹看的也是它）
                     annotations=dict(d.annotations or {}),

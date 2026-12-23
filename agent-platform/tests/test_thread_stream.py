@@ -124,7 +124,9 @@ async def read_stream(
       所以它为 True 反而说明出了问题。
     """
     from atlas_agent.redisx import make_redis
-    from atlas_agent.services.run import RunService
+    from atlas_agent.services.thread_stream import ThreadStream
+    from atlas_agent.stream.gate import StreamGate
+    from atlas_agent.stream.relay import EventRelay
 
     conf = settings or get_settings()
     events: list[TraceEvent] = []
@@ -132,8 +134,8 @@ async def read_stream(
     redis = make_redis(conf)
     try:
         async with get_sessionmaker()() as session:
-            service = RunService(session, redis, conf, None)  # type: ignore[arg-type]
-            gen = await service.open_thread_stream(UUID(thread_id), after_seq=after_seq)
+            stream = ThreadStream(session, EventRelay(redis), conf, StreamGate(10))
+            gen = await stream.open(UUID(thread_id), after_seq=after_seq)
             try:
                 async with asyncio.timeout(seconds):
                     async for frame in gen:
@@ -167,14 +169,16 @@ async def iter_stream(thread_id: str, *, after_seq: int | None, seconds: float =
       DB 是什么状态」必须能在事件到达时立刻跳出，而不是等流读完。
     """
     from atlas_agent.redisx import make_redis
-    from atlas_agent.services.run import RunService
+    from atlas_agent.services.thread_stream import ThreadStream
+    from atlas_agent.stream.gate import StreamGate
+    from atlas_agent.stream.relay import EventRelay
 
     conf = get_settings()
     redis = make_redis(conf)
     try:
         async with get_sessionmaker()() as session:
-            service = RunService(session, redis, conf, None)  # type: ignore[arg-type]
-            gen = await service.open_thread_stream(UUID(thread_id), after_seq=after_seq)
+            stream = ThreadStream(session, EventRelay(redis), conf, StreamGate(10))
+            gen = await stream.open(UUID(thread_id), after_seq=after_seq)
             try:
                 async with asyncio.timeout(seconds):
                     async for frame in gen:

@@ -145,7 +145,7 @@
       "shape": "database",
       "technology": "Redis 7（键值 + Pub/Sub）",
       "name": "网关状态",
-      "description": "多实例共享状态：线路冷却与半开探测锁、账号异常标记、RPM 原子计数、Key 当月花费与 5h/24h 滑动窗口费用桶、按租户隔离的配置版本号及 Key 即时驱逐广播。丢失后可降级并从平台库懒重建。",
+      "description": "多实例共享状态：线路冷却与半开探测锁、账号异常标记、RPM 原子计数、Key 当月花费、按租户隔离的配置版本号及 Key 即时驱逐广播。丢失后可降级并从平台库懒重建。",
       "at": [
         2.95,
         3.25
@@ -233,14 +233,14 @@
     {
       "from": "gateway",
       "to": "db",
-      "description": "按租户只读加载配置、懒回填月/24h 窗口花费、批量追加调用记录",
+      "description": "按租户只读加载配置、懒回填月花费、批量追加调用记录",
       "technology": "SQL/TCP（asyncpg）",
       "labelAt": 0.62
     },
     {
       "from": "gateway",
       "to": "redis",
-      "description": "读写冷却/异常、RPM 与月/5h/24h 窗口花费，订阅并轮询租户配置版本",
+      "description": "读写冷却/异常、RPM 与月花费，订阅并轮询租户配置版本",
       "technology": "Redis 协议 + Lua + Pub/Sub"
     },
     {

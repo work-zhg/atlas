@@ -1,6 +1,6 @@
 """数据平台的设置（环境变量前缀 ATLAS_DATAPLATFORM_），分三类（atlas_appconfig/live.py）：
 
-部署配置   自己的元数据库、两把签名密钥。来自环境变量 / K8s Secret
+部署配置   自己的元数据库、两把签名密钥。来自配置文件 / K8s Secret
 代码里定的 在 KMS、报表平台登记的编码
 系统参数   其余（param 字段）：分析库和报表平台的地址、几点开批次、同步 Pod 的镜像和内存……
            值在应用配置里，运营中心「系统参数」改。★ 不从环境变量读；部署时的初始值见
@@ -44,6 +44,7 @@ def _clock(value: str) -> str:
 
 
 class PlatformSettings(AppSettings):
+    config_name = "dataplatform"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_DATAPLATFORM_", env_file=_repo_root() / ".env", extra="ignore"
     )

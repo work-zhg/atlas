@@ -30,11 +30,16 @@ def test_entry_points_used_by_atlas_import() -> None:
     """Atlas 实际用到的入口。裁剪时若动了这几处，这里会先失败。"""
     from atlas_engine.kernel.middleware.filesystem import FilesystemMiddleware
     from atlas_engine.kernel.middleware.subagents import SubAgentMiddleware
-    from atlas_engine.runtime.assemble import build_graph, compile_agent
+    from atlas_engine.runtime.assemble import GraphBuilder
 
     assert all(
         callable(x) or isinstance(x, type)
-        for x in (build_graph, compile_agent, FilesystemMiddleware, SubAgentMiddleware)
+        for x in (
+            GraphBuilder.build,
+            GraphBuilder.compile,
+            FilesystemMiddleware,
+            SubAgentMiddleware,
+        )
     )
 
 

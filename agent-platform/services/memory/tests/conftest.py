@@ -82,7 +82,7 @@ def perms() -> FakePermissions:
 def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
     """用户中心的授权快照：用户都在请求头写的租户里，除了 users_elsewhere 里登记过的（用户中心
     在请求头的租户里找不到他 → 404）。"""
-    from atlas_memory import auth
+    from atlas_memory.access import authz
 
     def handler(request: httpx.Request) -> httpx.Response:
         uid = request.url.path.split("/")[-2]
@@ -99,8 +99,8 @@ def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
             },
         )
 
-    monkeypatch.setattr(auth, "_transport", httpx.MockTransport(handler))
-    monkeypatch.setattr(auth, "_cache", auth._Cache())
+    monkeypatch.setattr(authz, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(authz, "_snapshots", authz.AuthzSnapshots())
 
 
 @pytest.fixture(autouse=True)

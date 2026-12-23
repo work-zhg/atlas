@@ -1,4 +1,4 @@
-"""Dataset、DatasetField、DatasetMetric（c4-model/report/code-datasets.html；表 rp_dataset、
+"""Dataset、DatasetField、Metric（c4-model/report/code-datasets.html；表 rp_dataset、
 rp_dataset_field、rp_dataset_metric），以及给取数的只读定义 DatasetDef。
 
 ★ 一个数据集只对应本企业一个分析库里的一张表；数值字段只能经指标聚合后使用。
@@ -9,6 +9,7 @@ rp_dataset_field、rp_dataset_metric），以及给取数的只读定义 Dataset
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -23,16 +24,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..access import DatasetRef, Visibility
 from ..db.base import Base, Timestamps, pk
 from ..db.types import UTCDateTime, UUIDType, uuid7
-from .expr import ExprError, MetricExpr
+from .expr import ExprError, FieldLike, MetricExpr
 
 __all__ = [
     "DataType",
     "Dataset",
     "DatasetDef",
     "DatasetField",
-    "DatasetMetric",
     "FieldDef",
     "FieldKind",
+    "Metric",
     "MetricDef",
     "TimeGrain",
     "kind_of",
@@ -112,9 +113,9 @@ class Dataset(TenantOwned, Timestamps, Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
-    metrics: Mapped[list[DatasetMetric]] = relationship(
-        primaryjoin="Dataset.dataset_uuid == foreign(DatasetMetric.dataset_uuid)",
-        order_by="DatasetMetric.position",
+    metrics: Mapped[list[Metric]] = relationship(
+        primaryjoin="Dataset.dataset_uuid == foreign(Metric.dataset_uuid)",
+        order_by="Metric.position",
         cascade="all, delete-orphan",
         lazy="selectin",
     )
@@ -131,7 +132,7 @@ class Dataset(TenantOwned, Timestamps, Base):
     def field(self, code: str) -> DatasetField | None:
         return next((f for f in self.fields if f.code == code), None)
 
-    def metric(self, metric_uuid: UUID) -> DatasetMetric | None:
+    def metric(self, metric_uuid: UUID) -> Metric | None:
         return next((m for m in self.metrics if m.metric_uuid == metric_uuid), None)
 
     def ref(self) -> DatasetRef:
@@ -156,7 +157,7 @@ class DatasetField(TenantOwned, Timestamps, Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
-class DatasetMetric(TenantOwned, Timestamps, Base):
+class Metric(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_dataset_metric"
     __table_args__ = (Index("uk_rp_dataset_metric_name", "dataset_uuid", "name", unique=True),)
 
@@ -166,10 +167,14 @@ class DatasetMetric(TenantOwned, Timestamps, Base):
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     data_type: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 表达式，字段写编码
-    expr: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 表达式文本，字段写编码（列名 expr）
+    expr_text: Mapped[str] = mapped_column("expr", Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    def expr(self, fields: Sequence[FieldLike]) -> MetricExpr:
+        """解析成语法树；字段已删、写法不对抛 ExprError。"""
+        return MetricExpr.parse(self.expr_text, fields)
 
 
 # ── 给取数、看板的只读定义（带版本）
@@ -227,7 +232,7 @@ class DatasetDef:
         metrics: dict[UUID, MetricDef] = {}
         for m in ds.metrics:
             try:
-                expr: MetricExpr | None = MetricExpr.parse(m.expr, list(fields.values()))
+                expr: MetricExpr | None = m.expr(list(fields.values()))
                 error = None
             except ExprError as exc:
                 expr, error = None, exc.message

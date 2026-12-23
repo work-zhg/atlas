@@ -27,16 +27,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from ..access.auth import verified_tenant
-from ..access.permission import visible_clause
 from ..dataset.cards import dataset_cards
 from ..dataset.datasets import DatasetService
+from ..dataset.repository import DatasetRepository
 from ..dataset.sets import KnowledgeSetService
-from ..db.models import Dataset
 from ..errors import Invalid
-from ..index.index_versions import IndexVersionService
+from ..index.index_versions import IndexVersions
 from ..retrieval.service import KnowledgeRetrieval, RetrieveOptions
 from .deps import PrincipalDep, RuntimeDep, SessionDep
 from .serializers import query_out
@@ -188,10 +186,8 @@ async def readable(
     body: ReadableBody, p: PrincipalDep, session: SessionDep, rt: RuntimeDep
 ) -> dict[str, Any]:
     """auth-uid 能读的库（≥ READ）：名称、介绍、文档数、最近入库时间。"""
-    q = select(Dataset).where(await visible_clause(rt.perms, p))
-    if body.dataset_ids is not None:
-        q = q.where(Dataset.uuid.in_(body.dataset_ids))
-    rows = (await session.scalars(q.order_by(Dataset.name))).all()
+    visible = (await rt.access.visible(p)).clause
+    rows = await DatasetRepository(session).visible(visible, uuids=body.dataset_ids)
     return {"data": await dataset_cards(session, rows)}
 
 
@@ -212,7 +208,7 @@ async def hit_testing(
     access = await DatasetService(session, rt).access(dataset_id, p)
     version = None
     if body.index_version_id is not None:
-        version = await IndexVersionService(session, rt).get(access.ds, body.index_version_id)
+        version = await IndexVersions(session, rt).get(access.ds, body.index_version_id)
     return await KnowledgeRetrieval(session, rt).hit_testing(
         access, body.query, body.retrieval_config, version=version, opts=body.options()
     )

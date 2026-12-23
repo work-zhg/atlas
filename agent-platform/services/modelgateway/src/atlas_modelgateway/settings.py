@@ -1,7 +1,7 @@
 """模型管理平台的设置（环境变量前缀 ATLAS_MODELGW_），分两类（atlas_appconfig/live.py）：
 
     部署配置   运维管的、和安全有关的：连自己的库和 Redis、旧的本地主密钥、运营接口的密钥、
-               出网代理、允许连的内网网段（防 SSRF）。来自环境变量 / K8s Secret
+               出网代理、允许连的内网网段（防 SSRF）。来自配置文件 / K8s Secret
     系统参数   其余全部（param 字段）：用户中心、KMS 的地址，超时、重试，客户端类型，定时任务……
                值在应用配置里（params.py），运营中心「系统参数」改，管理平台和模型网关几秒内都生效
                （标了「重启生效」的要等重启）。★ 不从环境变量读；部署时的初始值见
@@ -32,6 +32,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class GatewaySettings(AppSettings):
+    config_name = "modelgateway"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_MODELGW_",
         env_file=_REPO_ENV,

@@ -15,16 +15,11 @@ import redis.asyncio as aioredis
 from atlas_engine.runtime.tool_registry import BASH_TOOL, BUILTIN_TOOLS, MEMORY_TOOL
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from atlas_agent.providers.llm.model_platform import (
-    ModelPlatformUnavailable,
-    PlatformModel,
-    agent_key,
-    platform_catalog,
-)
+from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable, PlatformModel
 
 from ..config import Settings
 from ..errors import CapabilityUnavailable
-from ..providers.knowledge import KnowledgeUnavailable, readable_sets_as
+from ..providers.knowledge import KnowledgeService, KnowledgeUnavailable
 from ..providers.mcp import make_mcp_catalog, mcp_agent_access, review_status, tool_id
 from ..repositories.model_catalog import ModelCatalogRepository
 from ..schemas.meta import (
@@ -40,6 +35,7 @@ from ..schemas.meta import (
     ToolInfo,
     ToolListResponse,
 )
+from ..services.model_access import ModelManagement
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +81,7 @@ _BUILTIN_TOOLS: tuple[ToolInfo, ...] = tuple(
 )
 
 
-class MetaService:
+class EditorOptions:
     def __init__(
         self,
         session: AsyncSession,
@@ -109,24 +105,21 @@ class MetaService:
         """
         out = ModelKeyOut(status="none")
         try:
-            key = await agent_key(self._settings, agent_id, agent_name) if agent_id else None
-            if key is not None:
-                out.status = key.status  # type: ignore[assignment]
-            if key is not None and key.status == "active":
-                models = list(key.models)
-            else:
-                models = await platform_catalog(self._settings)
-                if key is None:
-                    out.notes.append("保存后由模型管理员给这个智能体分配模型，分配之前它不能运行")
-                elif (problem := key.problem()) is not None:
-                    out.notes.append(f"{problem}（这里先列出平台上登记的全部模型）")
+            choices = await ModelManagement(self._settings).options(agent_id, agent_name)
         except ModelPlatformUnavailable as exc:
             logger.warning("模型管理平台不可用，模型列表为空：%s", exc)
             out.notes.append(f"模型管理平台暂时不可用：{exc}")
             return ModelListResponse(data=[], gateway_reachable=False, key=out)
+        key = choices.key
+        if key is not None:
+            out.status = key.status  # type: ignore[assignment]
+        if key is None:
+            out.notes.append("保存后由模型管理员给这个智能体分配模型，分配之前它不能运行")
+        elif not choices.assigned and (problem := key.problem()) is not None:
+            out.notes.append(f"{problem}（这里先列出平台上登记的全部模型）")
         rows = {r.model: r for r in await self._repo.list_all()}
         return ModelListResponse(
-            data=[_platform_info(m, rows.get(m.name)) for m in models if m.chat],
+            data=[_platform_info(m, rows.get(m.name)) for m in choices.models if m.chat],
             gateway_reachable=True,
             key=out,
         )
@@ -145,7 +138,7 @@ class MetaService:
             )
             return KnowledgeListResponse(data=[], subject=out)
         try:
-            rows = await readable_sets_as(self._settings, subject.uid)
+            rows = await KnowledgeService(self._settings).readable(subject.uid)
         except KnowledgeUnavailable as exc:
             out.notes.append(f"知识库服务暂时不可用：{exc}")
             return KnowledgeListResponse(data=[], subject=out)

@@ -22,6 +22,7 @@ from ...auth.authz import PrincipalDep
 from ...db.models import Device
 from ...db.session import get_sessionmaker
 from ...deps import RedisDep, SessionDep, SettingsDep
+from ...device.files import ProjectList
 from ...device.gateway import DeviceGateway, DeviceStatus
 from ...device.registry import DeviceService
 from ...device.sessions import DeviceSessions
@@ -97,10 +98,10 @@ async def device_choices(
     ]
 
 
-@router.get("/{device_id}/projects")
+@router.get("/{device_id}/projects", response_model_exclude_unset=True)
 async def device_projects(
     device_id: UUID, settings: SettingsDep, principal: PrincipalDep
-) -> dict[str, Any]:
+) -> ProjectList:
     """{roots: [{root, exists, entries: [{name, path, is_repo}], truncated}]}。"""
     return await _sessions(settings).projects(principal.uid, device_id)
 

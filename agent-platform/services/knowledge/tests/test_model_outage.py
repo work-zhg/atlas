@@ -14,7 +14,7 @@ import pytest
 from atlas_knowledge.errors import ModelUnavailable
 from atlas_knowledge.models import remote_models
 from atlas_knowledge.models.llm import Breaker
-from atlas_knowledge.models.remote_models import OpenAICompatibleEmbedding, RemoteReranker
+from atlas_knowledge.models.remote_models import RemoteEmbedding, RemoteReranker
 from conftest import FakeEmbedding
 from test_api import ALICE, CUSTOM, _dataset, _upload
 
@@ -40,8 +40,8 @@ def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(remote_models.time, "sleep", lambda _s: None)
 
 
-def _embedding(up: Upstream, breaker: Breaker) -> OpenAICompatibleEmbedding:
-    return OpenAICompatibleEmbedding(
+def _embedding(up: Upstream, breaker: Breaker) -> RemoteEmbedding:
+    return RemoteEmbedding(
         "emb",
         base_url="http://gw/v1",
         transport=httpx.MockTransport(up.handle),

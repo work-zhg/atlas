@@ -11,7 +11,7 @@ from sqlalchemy import Boolean, Date, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
+from ..db.types import UTCDateTime, UUIDType, utcnow, uuid7
 
 __all__ = [
     "Backfill",
@@ -79,6 +79,14 @@ class Batch(Timestamps, Base):
     #: 每日批次：隔天再对过一次账没有
     recounted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def settle(self, *, total: int, succeeded: int, failed: int) -> None:
+        """运行都有了结果：全成功是完成，有失败是停住（等人处理），其余是取消。"""
+        if succeeded == total:
+            status = BatchStatus.DONE
+        else:
+            status = BatchStatus.STUCK if failed else BatchStatus.CANCELLED
+        self.status, self.finished_at = status.value, utcnow()
 
 
 class Backfill(Timestamps, Base):

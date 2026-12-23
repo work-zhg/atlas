@@ -27,51 +27,60 @@ from .extractor import SUPPORTED_EXTENSIONS as _LEGACY
 from .extractor import extension_of, extract
 from .navigation import navigation_warning
 
-__all__ = ["PARSER_OPTIONS", "SUPPORTED_EXTENSIONS", "parse"]
+__all__ = ["PARSER_OPTIONS", "SUPPORTED_EXTENSIONS", "DocumentParser", "ParserRouter"]
 
 PARSER_OPTIONS = ("auto", "text")
 
-Parser = Callable[[bytes, str], DocIR]
+#: 一种格式的解析器：(原文件字节, 文件名) → DocIR。同步 CPU 活，不碰 IO
+DocumentParser = Callable[[bytes, str], DocIR]
 
-_PARSERS: dict[str, Parser] = {
-    "pdf": pdf_layout.parse,
-    "docx": office.parse_docx,
-    "pptx": office.parse_pptx,
-    "xlsx": tabular.parse_xlsx,
-    "csv": tabular.parse_csv,
-    "html": text.parse_html,
-    "htm": text.parse_html,
-    "md": text.parse_markdown,
-    "markdown": text.parse_markdown,
-    "mdx": text.parse_markdown,
+_PARSERS: dict[str, DocumentParser] = {
+    "pdf": pdf_layout.PdfLayoutParser.parse,
+    "docx": office.OfficeParser.docx,
+    "pptx": office.OfficeParser.pptx,
+    "xlsx": tabular.TabularParser.xlsx,
+    "csv": tabular.TabularParser.csv,
+    "html": text.TextParser.html,
+    "htm": text.TextParser.html,
+    "md": text.TextParser.markdown,
+    "markdown": text.TextParser.markdown,
+    "mdx": text.TextParser.markdown,
 }
 for _ext in _LEGACY:
-    _PARSERS.setdefault(_ext, text.parse_text)
+    _PARSERS.setdefault(_ext, text.TextParser.text)
 
 SUPPORTED_EXTENSIONS = frozenset(_PARSERS)
 
 
-def _plain(data: bytes, filename: str) -> DocIR:
-    """原解析器：每页一个 text 块（保留页码），分段走文本结构识别。"""
-    blocks = [
-        Block(type="text", text=d.page_content, page=d.metadata.get("page"))
-        for d in extract(filename, data)
-        if d.page_content.strip()
-    ]
-    return DocIR(blocks=blocks, meta={"parser": "text"}, report={"parser": "text"})
+class PlainTextParser:
+    """parser=text 时用：只抽纯文本。"""
+
+    @staticmethod
+    def parse(data: bytes, filename: str) -> DocIR:
+        """原解析器：每页一个 text 块（保留页码），分段走文本结构识别。"""
+        blocks = [
+            Block(type="text", text=d.page_content, page=d.metadata.get("page"))
+            for d in extract(filename, data)
+            if d.page_content.strip()
+        ]
+        return DocIR(blocks=blocks, meta={"parser": "text"}, report={"parser": "text"})
 
 
-def parse(filename: str, data: bytes, parser: str = "auto") -> DocIR:
-    ext = extension_of(filename)
-    impl = _PARSERS.get(ext)
-    if impl is None:
-        raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
-    if parser == "text" and ext in _LEGACY:
-        impl = _plain
-    ir = impl(data, filename)
-    ir.meta.setdefault("source", filename)
-    ir.meta.setdefault("format", ext)
-    nav = navigation_warning("\n".join(b.text for b in ir.blocks if b.text))
-    if nav:
-        ir.report = {**ir.report, "warnings": [*ir.report.get("warnings", []), nav]}
-    return ir
+class ParserRouter:
+    """解析的唯一入口：按扩展名选解析器，解析完做质量检查。"""
+
+    @staticmethod
+    def parse(filename: str, data: bytes, parser: str = "auto") -> DocIR:
+        ext = extension_of(filename)
+        impl = _PARSERS.get(ext)
+        if impl is None:
+            raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
+        if parser == "text" and ext in _LEGACY:
+            impl = PlainTextParser.parse
+        ir = impl(data, filename)
+        ir.meta.setdefault("source", filename)
+        ir.meta.setdefault("format", ext)
+        nav = navigation_warning("\n".join(b.text for b in ir.blocks if b.text))
+        if nav:
+            ir.report = {**ir.report, "warnings": [*ir.report.get("warnings", []), nav]}
+        return ir

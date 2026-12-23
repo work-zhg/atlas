@@ -176,7 +176,7 @@
     {
       "id": "record",
       "kind": "class",
-      "name": "RunRecord",
+      "name": "Run",
       "stereotype": "聚合根",
       "responsibility": "【一段的执行与落库】一个 run 的执行记录：状态（queued → running → suspended / 终态）、租约、挂起现场、审批模式、序号、用量；等人是显式属性，不是状态。",
       "attributes": [
@@ -209,7 +209,7 @@
       "methods": [
         [
           "+",
-          "resume_if_ready · suspended_candidates · recover · settle_cancelled"
+          "resume_if_ready · suspended_candidates · takeover · cancellation"
         ]
       ],
       "at": [

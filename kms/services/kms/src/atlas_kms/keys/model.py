@@ -30,22 +30,27 @@ from ..errors import Conflict, Invalid
 
 __all__ = [
     "Key",
+    "KeyCode",
     "KeyStatus",
     "KeyVersion",
     "RotationPolicy",
     "VersionState",
-    "parse_key_code",
 ]
 
-_KEY_CODE = re.compile(r"^[a-z][a-z0-9]*([.-][a-z0-9]+)*$")
 
+class KeyCode(str):
+    """密钥的名字：小写字母、数字、点和连字符，如 model.account。KMS 不解析它，建好不能改。"""
 
-def parse_key_code(text: str) -> str:
-    """编码：小写字母、数字、点、连字符，最长 64。KMS 不解析它的含义。"""
-    code = (text or "").strip()
-    if not _KEY_CODE.match(code) or len(code) > 64:
-        raise Invalid("INVALID_KEY_CODE", "密钥编码只能用小写字母、数字、点和连字符（最长 64）")
-    return code
+    _FORMAT = re.compile(r"[a-z][a-z0-9]*([.-][a-z0-9]+)*")
+
+    __slots__ = ()
+
+    @classmethod
+    def parse(cls, text: str) -> KeyCode:
+        code = (text or "").strip()
+        if not cls._FORMAT.fullmatch(code) or len(code) > 64:
+            raise Invalid("INVALID_KEY_CODE", "密钥编码只能用小写字母、数字、点和连字符（最长 64）")
+        return cls(code)
 
 
 class KeyStatus(StrEnum):
@@ -195,7 +200,7 @@ class Key(Base):
         """建密钥，同时有 v1 当主版本（材料由调用方另外生成）。"""
         key = cls(
             key_uuid=uuid4(),
-            code=parse_key_code(code),
+            code=KeyCode.parse(code),
             purpose=(purpose or "").strip()[:200],
             status=KeyStatus.ENABLED.value,
             primary_version=1,

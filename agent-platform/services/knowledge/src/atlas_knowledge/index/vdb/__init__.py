@@ -5,10 +5,10 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from .base import BaseVector, Hit, VectorPoint
-from .qdrant import QdrantVector
+from .base import Hit, VectorPoint, VectorStore
+from .qdrant import QdrantStore
 
-__all__ = ["BaseVector", "Hit", "VectorFactory", "VectorPoint", "VectorType", "collection_name"]
+__all__ = ["Hit", "VectorFactory", "VectorPoint", "VectorStore", "VectorType", "collection_name"]
 
 
 class VectorType(StrEnum):
@@ -26,7 +26,7 @@ class VectorFactory:
         #: 确认存在过的 collection（进程内，检索时省掉存在判断）
         self._known: set[str] = set()
 
-    def for_collection(self, collection: str) -> BaseVector:
+    def for_collection(self, collection: str) -> VectorStore:
         if self._type is VectorType.QDRANT:
-            return QdrantVector(self._client, collection, self._known)
+            return QdrantStore(self._client, collection, self._known)
         raise ValueError(f"不支持的向量库：{self._type}")

@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import and_, delete, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...db.models import Credential, CredentialEvent, CredentialOwnerSetting, CredentialSlot
+from ...db.models import Credential, CredentialEvent, CredentialSlot, OwnerSetting
 from .values import CredentialOwner
 
 __all__ = ["CredentialRepository"]
@@ -116,12 +116,10 @@ class CredentialRepository:
                 )
             )
 
-    async def setting(
-        self, owner: CredentialOwner, *, lock: bool = False
-    ) -> CredentialOwnerSetting | None:
-        stmt = select(CredentialOwnerSetting).where(
-            CredentialOwnerSetting.owner_kind == owner.kind.value,
-            CredentialOwnerSetting.owner_uuid == owner.uuid,
+    async def setting(self, owner: CredentialOwner, *, lock: bool = False) -> OwnerSetting | None:
+        stmt = select(OwnerSetting).where(
+            OwnerSetting.owner_kind == owner.kind.value,
+            OwnerSetting.owner_uuid == owner.uuid,
         )
         if lock:
             stmt = stmt.with_for_update()
@@ -137,11 +135,11 @@ class CredentialRepository:
             return out
         rows = await self._session.execute(
             select(
-                CredentialOwnerSetting.owner_kind,
-                CredentialOwnerSetting.owner_uuid,
-                CredentialOwnerSetting.use_shared,
+                OwnerSetting.owner_kind,
+                OwnerSetting.owner_uuid,
+                OwnerSetting.use_shared,
             ).where(
-                tuple_(CredentialOwnerSetting.owner_kind, CredentialOwnerSetting.owner_uuid).in_(
+                tuple_(OwnerSetting.owner_kind, OwnerSetting.owner_uuid).in_(
                     [(o.kind.value, o.uuid) for o in out]
                 )
             )
@@ -149,7 +147,7 @@ class CredentialRepository:
         found = {(kind, uuid): on for kind, uuid, on in rows}
         return {o: found.get((o.kind.value, o.uuid), True) for o in out}
 
-    def add(self, row: Credential | CredentialOwnerSetting) -> None:
+    def add(self, row: Credential | OwnerSetting) -> None:
         self._session.add(row)
 
     async def remove(self, rows: Sequence[Credential]) -> None:
@@ -163,9 +161,9 @@ class CredentialRepository:
 
     async def remove_setting(self, owner: CredentialOwner) -> None:
         await self._session.execute(
-            delete(CredentialOwnerSetting).where(
-                CredentialOwnerSetting.owner_kind == owner.kind.value,
-                CredentialOwnerSetting.owner_uuid == owner.uuid,
+            delete(OwnerSetting).where(
+                OwnerSetting.owner_kind == owner.kind.value,
+                OwnerSetting.owner_uuid == owner.uuid,
             )
         )
 

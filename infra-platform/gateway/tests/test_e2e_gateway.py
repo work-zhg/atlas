@@ -103,6 +103,9 @@ def test_percent_in_query_is_fine(gw: Gateway) -> None:
         "/atlas/v1/a/../internal/y",
         "/knowledge/OPS/v1/jobs",
         "/opscenter/api/systems/mcp/ops/configs",
+        # 应用取客户端 Key 原文的接口（模型平台）
+        "/model-gateway/api/v1/keys/clients/Agent/a1/credential",
+        "/model-gateway/api/v1/keys/%63lients/Agent/a1",
     ],
 )
 def test_forbidden_segments_are_404(gw: Gateway, path: str) -> None:

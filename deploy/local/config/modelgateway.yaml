@@ -1,0 +1,4 @@
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_modelgateway"
+# 限流、配额（管理平台和模型网关共用）
+redis_url: "redis://__HOST_IP__:6380/5"

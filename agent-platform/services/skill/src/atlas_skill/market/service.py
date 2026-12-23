@@ -27,7 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..check.package import RawPackage
-from ..check.scanner import content_scan, parse
+from ..check.service import PackageCheck
 from ..db.models import MarketSkill, MarketSkillVersion
 from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Invalid, NotFound
@@ -41,7 +41,9 @@ from ..schemas import (
 from ..settings import SkillSettings
 from ..store.objects import SkillStorage
 from ..store.store import SkillStore
+from ..versions.report import ScanReport
 from ..versions.service import MarketPackage, SkillService
+from ..versions.status import VersionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +76,7 @@ class MarketService:
 
     async def publish(self, pkg: RawPackage, *, actor: str) -> MarketSkillVersion:
         """上传一个新版本，直接发布。内容扫描照做、结果记下来（运营中心上传前自己看过）。"""
-        parsed = parse(pkg, description_max=self.settings.skill_description_max_chars)
+        parsed = PackageCheck.parse(pkg, description_max=self.settings.skill_description_max_chars)
         skill = await self.session.scalar(
             select(MarketSkill).where(MarketSkill.slug == parsed.slug).with_for_update()
         )
@@ -102,7 +104,7 @@ class MarketService:
             skill=skill,
             market_skill_uuid=skill.uuid,
             version=version,
-            status="published",
+            status=VersionStatus.PUBLISHED,
             description=parsed.description,
             frontmatter=parsed.frontmatter,
             storage_key=prefix,
@@ -111,12 +113,9 @@ class MarketService:
             file_count=len(parsed.files),
             has_scripts=parsed.has_scripts,
             files=parsed.files,
-            scan_result={
-                "archive": {"result": "pass", "hits": []},
-                "structure": {"result": "pass", "hits": []},
-                "content": content_scan(pkg),
-                "review": {"result": "market", "by": actor, "at": now.isoformat()},
-            },
+            scan_result=ScanReport.of(PackageCheck.content_scan(pkg))
+            .reviewed("market", actor, now)
+            .as_json(),
             published_by=actor,
             published_at=now,
         )
@@ -128,7 +127,7 @@ class MarketService:
         if not reason:
             raise Invalid("下架必须写明原因")
         row = await self._version(slug, version)
-        row.status, row.status_reason = "revoked", reason
+        row.status, row.status_reason = VersionStatus.REVOKED, reason
         await self.session.flush()
         return row
 
@@ -142,7 +141,9 @@ class MarketService:
         out = []
         for skill in skills:
             versions = sorted(by_skill.get(skill.uuid, []), key=lambda v: v.version)
-            latest = next((v for v in reversed(versions) if v.status == "published"), None)
+            latest = next(
+                (v for v in reversed(versions) if v.status == VersionStatus.PUBLISHED), None
+            )
             out.append(
                 MarketSkillOut(
                     slug=skill.slug,
@@ -160,7 +161,7 @@ class MarketService:
         installed = await self._tenant_skills().installed_from_market()
         out = []
         for item in await self.listing():
-            published = [v for v in item.versions if v.status == "published"]
+            published = [v for v in item.versions if v.status == VersionStatus.PUBLISHED]
             if not published:
                 continue
             mine = sorted(installed.get(item.slug, []))
@@ -179,7 +180,7 @@ class MarketService:
             raise NotFound(
                 f"技能市场里没有 {slug} v{version}" if version else f"技能市场里没有已发布的 {slug}"
             )
-        if market.status != "published":
+        if market.status != VersionStatus.PUBLISHED:
             raise Conflict(f"技能市场里的 {slug} v{market.version} 已下架，不能安装")
         copied = await self._tenant_skills().install_from_market(
             MarketPackage(
@@ -263,7 +264,7 @@ class MarketService:
         out: dict[tuple[str, int | None], MarketSkillVersion] = {}
         for slug, row in rows:
             out[(slug, row.version)] = row
-            if row.status == "published":
+            if row.status == VersionStatus.PUBLISHED:
                 out[(slug, None)] = row  # 按版本号从小到大：最后留下的就是最新的
         return out
 

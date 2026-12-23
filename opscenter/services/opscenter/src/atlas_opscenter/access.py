@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID
 
 import httpx
@@ -30,17 +30,20 @@ from atlas_jobs import Job, JobContext, NoParams
 from .audit import Who
 from .errors import Forbidden, Unauthorized, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemEntry, SystemRegistry, stamp_of
+from .gateway_api import OpsGateway
 
 __all__ = [
     "AUDIT_OP",
     "TENANT_MODULE",
+    "AccessPolicy",
+    "AuthzSnapshotClient",
     "CatalogSync",
     "Level",
     "ModuleCatalog",
+    "ModuleGrants",
     "OpsModule",
-    "Principal",
+    "OpsPrincipal",
     "PrincipalResolver",
-    "UserCenterOpen",
     "required_level",
 ]
 
@@ -119,41 +122,60 @@ def required_level(entry: SystemEntry, method: str, path: str) -> Level:
 
 
 @dataclass(frozen=True)
-class Principal:
+class ModuleGrants:
+    """这个人在每个模块上的级别。没授的是 NONE：控制台不显示，接口 403。"""
+
+    #: 模块的数据编码 → 级别
+    levels: Mapping[str, Level] = field(default_factory=dict)
+
+    def level(self, module: OpsModule) -> Level:
+        return self.levels.get(module.code, Level.NONE)
+
+    def visible(self, modules: Iterable[OpsModule]) -> list[OpsModule]:
+        return [m for m in modules if self.level(m) > Level.NONE]
+
+
+@dataclass(frozen=True)
+class OpsPrincipal:
     """一个请求的运营人员：用户中心里系统租户的一个人。随调用写进 OperatorStamp 带给业务系统。"""
 
     user_uuid: UUID
     tenant_uuid: UUID
     name: str
-    levels: dict[str, Level] = field(default_factory=dict)
+    grants: ModuleGrants = field(default_factory=ModuleGrants)
     operations: frozenset[str] = frozenset()
 
     @property
     def who(self) -> Who:
         return Who(self.user_uuid, self.name)
 
-    def level(self, module: OpsModule) -> Level:
-        return self.levels.get(module.code, Level.NONE)
 
-    def require(self, module: OpsModule, need: Level) -> None:
-        """唯一的判断规则：这个人在这个模块的级别 ≥ 这个动作要的级别。"""
-        if self.level(module) < need:
+class AccessPolicy:
+    """唯一的判断规则：模块级别 ≥ 这个动作要的级别。跨模块的只有查运营审计，判操作码。"""
+
+    _TEXT: ClassVar[dict[Level, str]] = {
+        Level.READ: "只读",
+        Level.WRITE: "读写",
+        Level.OWNER: "Owner",
+    }
+
+    @classmethod
+    def require(cls, principal: OpsPrincipal, module: OpsModule, need: Level) -> None:
+        if principal.grants.level(module) < need:
             raise Forbidden(
                 "MODULE_FORBIDDEN",
-                f"你在「{module.name}」的权限不够（要{_LEVEL_TEXT[need]}）",
+                f"你在「{module.name}」的权限不够（要{cls._TEXT[need]}）",
                 module=module.code,
                 need=need.name,
             )
 
-    def require_op(self, code: str) -> None:
-        if code not in self.operations:
+    @staticmethod
+    def require_op(principal: OpsPrincipal, code: str) -> None:
+        if code not in principal.operations:
             raise Forbidden("PERMISSION_DENIED", f"缺少操作权限：{code}", missing=[code])
 
 
-_LEVEL_TEXT = {Level.READ: "只读", Level.WRITE: "读写", Level.OWNER: "Owner"}
-
-
-class UserCenterOpen:
+class AuthzSnapshotClient:
     """用户中心开放接口的客户端（和 Atlas、知识库同一套：内网请求头，调用方是运营中心这个应用）。"""
 
     def __init__(
@@ -187,7 +209,7 @@ class UserCenterOpen:
             raise Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
         return r.json()  # type: ignore[no-any-return]
 
-    async def authz(self, uid: UUID, tid: UUID) -> dict[str, Any]:
+    async def snapshot(self, uid: UUID, tid: UUID) -> dict[str, Any]:
         return await self._call("GET", f"/users/{uid}/authz", uid, tid)
 
     async def type_levels(
@@ -208,13 +230,13 @@ class UserCenterOpen:
 class PrincipalResolver:
     """每个请求解析出运营人员：网关写的身份头 → 用户中心的授权快照和各模块的级别（缓存）。"""
 
-    def __init__(self, uc: UserCenterOpen, catalog: ModuleCatalog, cache_s: float) -> None:
+    def __init__(self, uc: AuthzSnapshotClient, catalog: ModuleCatalog, cache_s: float) -> None:
         self.uc = uc
         self.catalog = catalog
         self.cache_s = cache_s
-        self._cache: dict[tuple[UUID, UUID], tuple[float, Principal]] = {}
+        self._cache: dict[tuple[UUID, UUID], tuple[float, OpsPrincipal]] = {}
 
-    async def resolve(self, headers: Any) -> Principal:
+    async def resolve(self, headers: Any) -> OpsPrincipal:
         try:
             uid = UUID(headers.get("x-uid") or "")
             tid = UUID(headers.get("x-tenant-id") or "")
@@ -224,15 +246,15 @@ class PrincipalResolver:
         hit = self._cache.get((uid, tid))
         if hit and hit[0] > time.monotonic():
             return hit[1]
-        snap = await self.uc.authz(uid, tid)
+        snap = await self.uc.snapshot(uid, tid)
         if not snap.get("can_access") or snap.get("user", {}).get("tenant_id") != str(tid):
             raise Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
         levels = await self.uc.type_levels(uid, tid, [m.code for m in self.catalog.all()])
-        p = Principal(
+        p = OpsPrincipal(
             uid,
             tid,
             snap["user"].get("name") or "",
-            levels,
+            ModuleGrants(levels),
             frozenset(snap.get("permissions") or ()),
         )
         if len(self._cache) > 5000:
@@ -281,25 +303,16 @@ class CatalogSync(Job):
         }
 
     async def run(self) -> None:
-        uc = self.client.registry.user_center.code
-        stamp = stamp_of(None, Who.system().name)
-        app = await self.client.call(
-            uc, "PUT", f"/catalog/apps/{APP_CODE}", self.spec(), stamp=stamp
-        )
+        uc = OpsGateway(self.client).user_center(stamp_of(None, Who.system().name))
+        app = await uc.upsert_app(APP_CODE, self.spec())
         # 逐个：只有系统租户会往下走，全平台就一个
-        for t in await self.client.call(uc, "GET", "/tenants", stamp=stamp) or []:
+        for t in await uc.tenants():
             if not t.get("is_system"):
                 continue
-            apps = await self.client.call(uc, "GET", f"/tenants/{t['id']}/apps", stamp=stamp) or []
+            apps = await uc.tenant_apps(t["id"])
             if any(a["app"]["id"] == app["id"] and a["enabled"] for a in apps):
                 continue
-            await self.client.call(
-                uc,
-                "PUT",
-                f"/tenants/{t['id']}/apps/{app['id']}",
-                {"enabled": True},
-                stamp=stamp,
-            )
+            await uc.enable_app(t["id"], app["id"], True)
             logger.info("已给系统租户 %s 开通运营中心", t["code"])
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:

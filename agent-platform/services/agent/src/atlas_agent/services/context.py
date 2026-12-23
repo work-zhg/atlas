@@ -3,7 +3,7 @@
     status   最近一次模型调用的上下文构成与用量（来自归档的 context.usage 事件）+ 摘要 / 熔断状态
     compact  手动压缩：把摘要之后的全部历史并入新摘要（可附「重点保留什么」），下一轮生效
 
-★ 手动压缩只在会话空闲时做（有在跑的 run 时 409）：与 run 并发改摘要会互相覆盖。
+★ 手动压缩只在会话空闲时做（有在跑的 run 时 409），压缩期间占住会话：与 run 并发改摘要会互相覆盖。
 """
 
 from __future__ import annotations
@@ -18,20 +18,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings
 from ..db.models import Agent, AgentVersion, RunEvent, Thread
 from ..db.session import fetch_one
-from ..errors import Conflict, NotFound
-from ..providers.llm.model_platform import admit_models, agent_key, key_endpoint
+from ..errors import Conflict, NotFound, ThreadLocked
 from ..repositories.run import RunRepository
 from ..repositories.thread_context import ThreadContextRepository
+from ..services.model_access import ModelResolver
+from ..stream.relay import EventRelay
 from .compaction import thread_summarizer
+from .thread_serial import ThreadSerial
 
-__all__ = ["ContextService"]
+__all__ = ["ContextPanel"]
 
 
-class ContextService:
-    def __init__(self, session: AsyncSession, settings: Settings, model_builder: Any) -> None:
+class ContextPanel:
+    def __init__(
+        self, session: AsyncSession, settings: Settings, relay: EventRelay, model_builder: Any
+    ) -> None:
         self._s = session
         self._settings = settings
         self._build_model = model_builder
+        self._serial = ThreadSerial(RunRepository(session), relay, lease_s=settings.run_lease_s)
 
     async def _thread(self, thread_id: UUID) -> Thread:
         thread = await fetch_one(self._s, Thread, Thread.thread_uuid == thread_id)
@@ -69,10 +74,19 @@ class ContextService:
         }
 
     async def compact(self, thread_id: UUID, *, focus: str = "") -> dict[str, Any]:
+        """压缩期间占住会话：这时提交的一轮得到 409，不会和它互相覆盖摘要。"""
         thread = await self._thread(thread_id)
+        try:
+            async with self._serial.hold(thread_id):
+                return await self._compact(thread, focus=focus)
+        except ThreadLocked as exc:
+            raise Conflict(
+                "会话里有正在执行的一轮，结束后再压缩", thread_id=str(thread_id)
+            ) from exc
+
+    async def _compact(self, thread: Thread, *, focus: str) -> dict[str, Any]:
+        thread_id = thread.thread_uuid
         runs = RunRepository(self._s)
-        if await runs.active_run_of(thread_id) is not None:
-            raise Conflict("会话里有正在执行的一轮，结束后再压缩", thread_id=str(thread_id))
         context = await ThreadContextRepository(self._s).get(thread_id)
         rows = await runs.history(
             thread_id, after=context.summary_upto if context is not None else None
@@ -97,12 +111,10 @@ class ContextService:
             comp.get("summarizer_model"), (spec.get("model") or {}).get("model") or ""
         )
         # 智能体的客户端 Key，摘要模型要在它的可用模型里（同 Run 开始的检查）
-        key = await agent_key(self._settings, agent.agent_uuid, agent.name)
-        admit_models(key, [model])
-        assert key.key is not None
-        summarizer = thread_summarizer(
-            self._build_model, model, endpoint=key_endpoint(self._settings, key.key)
+        _, endpoint = await ModelResolver(self._settings).resolve(
+            agent.agent_uuid, agent.name, [model]
         )
+        summarizer = thread_summarizer(self._build_model, model, endpoint=endpoint)
         summary = await summarizer.summarize_history(
             rows, summary=context.summary if context is not None else None, focus=focus
         )

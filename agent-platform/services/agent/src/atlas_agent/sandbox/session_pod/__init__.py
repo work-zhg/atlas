@@ -501,6 +501,45 @@ class BridgeLauncher:
 OpenRunQuery = Callable[[Sequence[UUID]], Awaitable[dict[UUID, tuple[bool, datetime | None]]]]
 
 
+class PodIdleReaper:
+    """闲置回收：会话没有没结束的 run（挂起、等审批都算没结束）、且最近一次结束超过时限，就停掉
+    bridge、
+    经通用供给释放这个会话（reason=idle）。
+
+    ★ 看 run 的状态，不看 execd 的活动：CLI 的流量走 bridge，不经过 execd。重建代价低：
+      会话记录在 /data/home/.claude、工作区在对象存储，下一轮 CLI 接着跑。
+    """
+
+    def __init__(
+        self,
+        provisioning: SandboxProvisioning,
+        runs: OpenRunQuery | None,
+        release: Callable[[BizRef], Awaitable[None]],
+        settings: Settings,
+    ) -> None:
+        self._prov = provisioning
+        self._runs = runs
+        self._release = release
+        self._settings = settings
+
+    async def reap(self) -> int:
+        """→ 释放了几个。"""
+        if self._runs is None:
+            return 0
+        horizon = datetime.now(UTC) - timedelta(seconds=self._settings.cli_pod_idle_ttl_s)
+        released = 0
+        serving = [biz for biz, _ in await self._prov.serving(BizType.CLI_AGENT)]
+        runs = await self._runs([biz.biz_id for biz in serving])
+        for biz in serving:  # 逐个：要停掉会话 Pod 里的 bridge，各在各的沙箱
+            open_run, last_ended = runs.get(biz.biz_id, (False, None))
+            if open_run or (last_ended is not None and last_ended > horizon):
+                continue
+            logger.info("会话 %s 闲置，停掉它的 bridge、释放", biz.biz_id)
+            await self._release(biz)
+            released += 1
+        return released
+
+
 class SessionPods:
     """会话 Pod 的流程（PodProvider 的实现）。闲置回收、删除级联、孤儿回收都只释放自己的业务。"""
 
@@ -515,7 +554,7 @@ class SessionPods:
         self._prov = provisioning
         self._bridges = bridges
         self._settings = settings
-        self._runs = runs
+        self.reaper = PodIdleReaper(provisioning, runs, self._release_idle, settings)
 
     async def ensure(
         self,
@@ -551,29 +590,6 @@ class SessionPods:
         """会话删除级联（reason=release）：停掉它的 bridge 再解绑。Pod 没有别的会话了才退役。"""
         await self._release(_biz(thread_uuid, user_uuid), reason="release")
 
-    async def reap_idle(self) -> int:
-        """会话没有没结束的 run、且最近一次结束超过时限：停掉 bridge、释放（reason=idle）。
-
-        挂起、等审批都算没结束。
-
-        ★ 看 run 的状态，不看 execd 的活动：CLI 的流量走 bridge，不经过 execd。重建代价低：
-          会话记录在 /data/home/.claude、工作区在对象存储，下一轮 CLI 接着跑。
-        """
-        if self._runs is None:
-            return 0
-        horizon = datetime.now(UTC) - timedelta(seconds=self._settings.cli_pod_idle_ttl_s)
-        released = 0
-        serving = [biz for biz, _ in await self._prov.serving(BizType.CLI_AGENT)]
-        runs = await self._runs([biz.biz_id for biz in serving])
-        for biz in serving:  # 逐个：要停掉会话 Pod 里的 bridge，各在各的沙箱
-            open_run, last_ended = runs.get(biz.biz_id, (False, None))
-            if open_run or (last_ended is not None and last_ended > horizon):
-                continue
-            logger.info("会话 %s 闲置，停掉它的 bridge、释放", biz.biz_id)
-            await self._release(biz, reason="idle")
-            released += 1
-        return released
-
     async def reap_orphans(self, live_threads: Iterable[UUID]) -> int:
         """会话已不在或已归档的，一律释放（reason=orphan）。"""
         live = set(live_threads)
@@ -582,6 +598,9 @@ class SessionPods:
             if biz.biz_id not in live:
                 await self._stop(biz)
         return await self._prov.reap_orphans(BizType.CLI_AGENT, live)
+
+    async def _release_idle(self, biz: BizRef) -> None:
+        await self._release(biz, reason="idle")
 
     async def _release(self, biz: BizRef, *, reason: DestroyReason) -> None:
         await self._stop(biz)

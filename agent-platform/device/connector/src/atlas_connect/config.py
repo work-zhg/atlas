@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .launch import SessionOpen
+
 __all__ = ["MODE_ORDER", "BrowserSettings", "CliCommand", "LocalPolicy", "Paths", "Rejection"]
 
 #: CLI 的权限模式（ACP modeId）由宽到严。上限 = 允许的最宽的那个
@@ -257,19 +259,17 @@ class LocalPolicy:
 
     # ------------------------------------------------------------------ 开会话
 
-    def check_open(self, launch: dict[str, Any], *, running: int) -> Rejection | None:
+    def check_open(self, launch: SessionOpen, *, running: int) -> Rejection | None:
         """开会话前逐项核对：CLI 配过没有、权限模式、会话数。目录另由 ProjectDir 判。"""
-        cli_type = str(launch.get("cli_type") or "")
+        cli_type = launch.cli_type
         if cli_type not in self.clis:
             return Rejection(
                 "cli_not_configured",
                 f"这台电脑没有配置 {cli_type}：在 ~/.atlas/connect.toml 里加上 [cli.{cli_type}]，"
                 "然后运行 atlas-connect doctor 检查",
             )
-        mode = launch.get("mode")
-        rejected = self.mode_rejection(
-            PLATFORM_MODE.get(mode, mode) if isinstance(mode, str) else None
-        )
+        mode = launch.mode
+        rejected = self.mode_rejection(PLATFORM_MODE.get(mode, mode) if mode is not None else None)
         if rejected is not None:
             return rejected
         if running >= self.max_sessions:

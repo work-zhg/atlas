@@ -490,7 +490,7 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="code-routing.html" target="_blank" rel="noopener">站点、路由表与边界防护</a></td><td>原理 3、4、5 的实现：SiteSpec、ServiceRoute、硬规则、ConfigRenderer、InternalHost（按名字拼内部域名）、TlsSites（证书、跳转、拒绝未知域名）；BoundaryGuard、HeaderScrub、默认拒绝；统一错误。</td></tr>
+      <tr><td><a href="code-routing.html" target="_blank" rel="noopener">站点、路由表与边界防护</a></td><td>原理 3、4、5 的实现：Site、Route、硬规则 SafetyRules、ConfigRenderer、Settings.internal_host（按名字拼内部域名）、sites.conf（证书、跳转、拒绝未知域名）；边界检查、清身份头、默认拒绝；统一错误。</td></tr>
       <tr><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段与 JWT 认证</a></td><td>原理 2、7 的实现：access.run、取令牌、CSRF、验签、Claims、公钥环（定时器、共享内存、缓存文件、没有公钥时 503）；登录失败封禁（log 阶段计数、每个请求查封禁表、403 IP_BLOCKED、阈值与白名单、本机端口解封）。</td></tr>
       <tr><td><a href="code-proxy.html" target="_blank" rel="noopener">流式转发</a></td><td>原理 6 的实现：五个转发档位、身份头与 Host 改写、唯一的上游（内部 Ingress）、reload 排空、访问日志；全是 Nginx 配置。</td></tr>
     </tbody>

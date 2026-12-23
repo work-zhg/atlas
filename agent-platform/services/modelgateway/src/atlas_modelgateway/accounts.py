@@ -9,7 +9,7 @@
                   冷却、异常在网关状态里（网关写，这里读）
     删除          还有线路在用的不能删（先在模型里移除线路）
 
-★ 改完按租户递增配置版本号（notify.mark），别的租户不受影响。
+★ 改完按租户递增配置版本号（ConfigNotifier.mark），别的租户不受影响。
 """
 
 from __future__ import annotations
@@ -26,10 +26,11 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import audit, notify
+from .audit import AuditLog
 from .db.models import GwAccount, GwModel, GwRoute
 from .errors import Conflict, Invalid, NotFound
 from .kms import ModelSecrets
+from .notify import ConfigNotifier
 from .provider import Op, ProviderCatalog
 from .shared.health import IssueRecord, RouteHealth
 from .shared.kernel import (
@@ -202,14 +203,14 @@ class AccountService:
         await self._set_secret(row, data.secret or "")
         self.session.add(row)
         await self.session.flush()
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="account.create",
             target=f"account:{row.uuid}",
             name=row.name,
         )
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
         return row
 
     async def update(self, row: GwAccount, data: AccountInput, *, actor: str) -> GwAccount:
@@ -228,26 +229,26 @@ class AccountService:
         row.updated_by = actor
         if data.secret is not None:
             await self._set_secret(row, data.secret)
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="account.update",
             target=f"account:{row.uuid}",
             secret_changed=data.secret is not None,
         )
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
         return row
 
     async def set_enabled(self, row: GwAccount, enabled: bool, *, actor: str) -> None:
         row.enabled = enabled
         row.updated_by = actor
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="account.enable" if enabled else "account.disable",
             target=f"account:{row.uuid}",
         )
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
 
     async def delete(self, row: GwAccount, *, actor: str) -> None:
         used = await self.session.scalar(
@@ -256,7 +257,7 @@ class AccountService:
         if used:
             raise Conflict(f"还有 {used} 条线路用着「{row.name}」，先在这些模型里移除线路再删除")
         tenant_uuid = row.tenant_uuid
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="account.delete",
@@ -265,7 +266,7 @@ class AccountService:
         )
         await self.session.delete(row)
         await self.session.flush()
-        notify.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
 
     async def _set_secret(self, row: GwAccount, secret: str) -> None:
         secret = secret.strip()

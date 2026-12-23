@@ -44,32 +44,24 @@
         2.0,
         0.3
       ],
-      "source": "access/auth.py verified_tenant / current_principal；access/permission.py load_dataset / visibility / readable_ids",
-      "responsibility": "谁能做什么、能动哪些库的唯一入口。每个请求先定身份和租户：缺 X-Uid 一律 401，没有别的兜底；取请求头里的 X-Tenant-Id，经用户中心核对这个人在这个租户里，再进入它（TenantScope）。不看租户状态：租户停用、到期、删除后，用户中心返回的就是无权限。权限一律按请求头里的 auth-uid 判：人直接操作时是本人，智能体运行时是这一轮的 auth-uid（以 Agent 为权限时是它的数字员工）。公有的库任何人至少可读，不问用户中心；私有的库只看用户中心数据权限给的级别。看不到的库一律 404（不暴露存在性），看得到但不能改的才 403。用户中心不可用时一律拒绝（503）。",
+      "source": "access/permission.py（身份：access/auth.py verified_tenant · current_principal）",
+      "responsibility": "能动哪些库的唯一入口。认身份在接口的依赖里（access/auth.py）：缺 X-Uid 一律 401；取 X-Tenant-Id，经用户中心核对这个人在这个租户里，再进入它。权限一律按 auth-uid 判：人直接操作时是本人，智能体运行时是这一轮的 auth-uid。公有的库任何人至少可读，不问用户中心；私有的库只看用户中心数据权限给的级别。看不到的库一律 404（不暴露存在性），看得到但不能改的才 403。用户中心不可用时一律拒绝（503）。",
       "methods": [
         [
           "+",
-          "tenant(headers) -> UUID  # 核对后进入"
+          "visible(principal) -> Visibility"
         ],
         [
           "+",
-          "principal(headers) -> Principal"
+          "accesses(session, ids, principal) -> {id: DatasetAccess}"
         ],
         [
           "+",
-          "dataset_access(dataset, principal) -> DatasetAccess"
+          "datasets(session, ids, principal) · dataset(session, id, principal)（读不到就 404）"
         ],
         [
           "+",
-          "visible(principal) -> Visibility · readable(subject, datasets) -> set"
-        ],
-        [
-          "+",
-          "user_names(ids)"
-        ],
-        [
-          "+",
-          "create_grants · grant · update · revoke · acl · rename · cleanup"
+          "readable(subject, ids, public) -> set（智能体运行时）"
         ]
       ]
     },
@@ -110,12 +102,12 @@
         4.65,
         0.3
       ],
-      "source": "access/auth.py IdentityHeadersMiddleware / use_identity / outbound_headers",
+      "source": "access/auth.py",
       "responsibility": "本服务调用户中心时原样带上本次请求的身份请求头（透传，不重算），X-Caller-App 写 atlas（知识库是 Atlas 的数据，数据编码登记在它名下）。没有入站请求的地方（入库任务）写当前租户。",
       "methods": [
         [
           "+",
-          "bind(asgi_scope)  # 每个请求"
+          "bind(asgi_scope)（每个请求，结束时还原）"
         ],
         [
           "+",
@@ -205,7 +197,7 @@
       "methods": [
         [
           "+",
-          "level(user, dataset) -> Level"
+          "levels(user_id, dataset_ids) -> dict[str, str]"
         ],
         [
           "+",
@@ -235,7 +227,7 @@
         ],
         [
           "+",
-          "user(id) · user_names(ids)"
+          "user_names(ids)"
         ],
         [
           "+",

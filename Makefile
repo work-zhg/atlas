@@ -14,6 +14,9 @@ types:   ; uv run mypy agent-platform/libs/engine/src agent-platform/services/ag
 arch:    ; uv run lint-imports
 # 项目约定：循环里不逐个调接口 / 操作库，前端列表用共享组件（规则见脚本开头）
 conventions: ; uv run python scripts/check_conventions.py
+# 配置文件：config 按代码重新生成模板；config-check 查模板有没有过期、部署用的配置写对没有
+config:      ; uv run python scripts/config_files.py write
+config-check: ; uv run python scripts/config_files.py check
 # 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）；Agent 的测试要 DATABASE_URL=…/atlas_test
 test:    ; scripts/test-all.sh
 # 应用配置库（atlas_appconfig）的表跟在 Atlas 自己的迁移后面，版本表单独一张

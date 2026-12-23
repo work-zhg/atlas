@@ -213,6 +213,23 @@ render() {
       -e "s#__HOST_IP__#${HOST_IP}#g" "$1"
 }
 
+# 部署配置（deploy/local/config/README.md）：每个服务一个 ConfigMap，挂到 /etc/atlas-config。
+#   deploy_app 把配置内容的摘要写进 Pod 注解：配置改了会滚动重启
+config_files() { ls "deploy/local/config/$1.yaml" "deploy/local/config/$1"-*.yaml 2>/dev/null || true; }
+deploy_app() {  # deploy_app <清单> <服务>
+  local f sha args=() tmp
+  tmp="$(mktemp -d)"
+  for f in $(config_files "$2"); do
+    render "$f" > "$tmp/$(basename "$f")"
+    args+=(--from-file="$tmp/$(basename "$f")")
+  done
+  sha="$(cat "$tmp"/*.yaml | openssl dgst -sha256 | sed 's/.* //' | cut -c1-16)"
+  kubectl -n atlas-system create configmap "atlas-config-$2" "${args[@]}" --dry-run=client -o yaml \
+    | kubectl apply -f -
+  rm -rf "$tmp"
+  render "deploy/local/$1" | sed "s#__CONFIG_SHA__#${sha}#" | kubectl apply -f -
+}
+
 # 一次性（内网身份传递 §4）：后端 Service 从 LoadBalancer 改为 ClusterIP，只经网关对外。
 # 直接 apply 改不了类型（已分配的 nodePort 会被拒），先删旧的再建 —— 只影响这次 apply 的几秒。
 for svc in atlas-usercenter atlas-skill atlas-server atlas-teamflow; do
@@ -252,27 +269,27 @@ if [ "$DATAPLATFORM" = on ]; then
 fi
 
 # 用户中心先起：server / knowledge / TeamFlow 都依赖它
-render deploy/local/15-usercenter.yaml | kubectl apply -f -
+deploy_app 15-usercenter.yaml usercenter
 kubectl -n atlas-system rollout status deploy/atlas-usercenter --timeout=180s
 # KMS 紧跟着起：模型平台保存账号密钥、网关转发都要它（只依赖用户中心）
-render deploy/local/50-kms.yaml | kubectl apply -f -
+deploy_app 50-kms.yaml kms
 kubectl -n atlas-system rollout status deploy/atlas-kms --timeout=180s
 # 各应用的密钥和调用方（c4-model/kms/design-kms.html 接入 2）：只加不减，可以重复跑。
 #   ★ 这样建的密钥不在用户中心登记，只能靠「全部密钥」的级别管；新增的密钥加进 kms-keys.json
 kubectl -n atlas-system exec -i deploy/atlas-kms -c kms -- python -m atlas_kms bootstrap - \
   < deploy/local/kms-keys.json
-render deploy/local/25-skill.yaml   | kubectl apply -f -
-render deploy/local/36-memory.yaml  | kubectl apply -f -
-render deploy/local/37-mcpgateway.yaml | kubectl apply -f -
-render deploy/local/38-modelgateway.yaml | kubectl apply -f -
-render deploy/local/30-server.yaml  | kubectl apply -f -
-render deploy/local/32-devicegw.yaml | kubectl apply -f -
-render deploy/local/35-knowledge.yaml | kubectl apply -f -
-render deploy/local/45-teamflow.yaml | kubectl apply -f -
-render deploy/local/48-opscenter.yaml | kubectl apply -f -
-render deploy/local/52-coderepo.yaml | kubectl apply -f -
-render deploy/local/54-report.yaml | kubectl apply -f -
-[ "$DATAPLATFORM" = off ] || render deploy/local/62-dataplatform.yaml | kubectl apply -f -
+deploy_app 25-skill.yaml skill
+deploy_app 36-memory.yaml memory
+deploy_app 37-mcpgateway.yaml mcpgateway
+deploy_app 38-modelgateway.yaml modelgateway
+deploy_app 30-server.yaml agent
+deploy_app 32-devicegw.yaml devicegw
+deploy_app 35-knowledge.yaml knowledge
+deploy_app 45-teamflow.yaml teamflow
+deploy_app 48-opscenter.yaml opscenter
+deploy_app 52-coderepo.yaml coderepo
+deploy_app 54-report.yaml report
+[ "$DATAPLATFORM" = off ] || deploy_app 62-dataplatform.yaml dataplatform
 
 kubectl -n atlas-system rollout status deploy/atlas-skill --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-memory --timeout=180s

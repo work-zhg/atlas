@@ -1,7 +1,7 @@
 """知识库服务的设置（doc/atlas-rag-design.html），分两类（atlas_appconfig/live.py）：
 
     部署配置   运维管的、和安全有关的：连自己的库、Redis、向量库、对象存储（含口令）及连接池，
-               运营接口的密钥，本 Deployment 的推理线程数，遥测管道。来自环境变量 / K8s Secret
+               运营接口的密钥，本 Deployment 的推理线程数，遥测管道。来自配置文件 / K8s Secret
     系统参数   其余全部（param 字段）：各服务的地址、用哪个模型、超时、入库的批量……值在应用配置里，
                运营中心「系统参数」改，几秒内生效（标了「重启生效」的要等重启）。
                ★ 不从环境变量读；部署时的初始值见 deploy/local/params/knowledge.json
@@ -42,6 +42,7 @@ _CLIENT = r"^([^:\s]+:[^:\s]+)?$"
 
 
 class KnowledgeSettings(AppSettings):
+    config_name = "knowledge"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_KB_",
         env_file=_REPO_ENV,
@@ -58,8 +59,11 @@ class KnowledgeSettings(AppSettings):
     db_pool_size: int = 20
     db_max_overflow: int = 20
     db_pool_timeout_s: float = 30.0
-    #: Redis：Celery broker、查询向量缓存、暂停标记、锁。★ 与运行时同实例，不同 db 号。
+    #: Redis：查询向量缓存、暂停标记、锁，和（没单独配时）Celery 的任务队列
     redis_url: str = "redis://localhost:6380/3"
+    #: 任务队列放到别的 Redis 实例；不配就用 redis_url。★ 切换前先等队列排空：旧队列里的任务
+    #: 不会搬过去（入库中的文档由巡检重新投递，还在排队的不会）。API 和 worker 要一起切
+    celery_broker_url: str | None = None
     #: 向量库。与记忆共用一个 Qdrant 实例，collection 分开（kb_ 前缀）。
     qdrant_url: str = Field(
         default="http://127.0.0.1:6333",

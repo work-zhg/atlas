@@ -127,7 +127,7 @@ async def test_live_mcp_web_search_via_gateway() -> None:
     import uuid
 
     import httpx
-    from atlas_agent.providers.mcp import CallContext, KeyAuth, McpSessions, NativeMcpTools
+    from atlas_agent.providers.mcp import CallContext, KeyAuth, NativeMcpTools, SegmentSessions
     from atlas_agent.providers.mcp.gateway import gateway_catalog, subject_access
 
     gateway = os.getenv("ATLAS_LIVE_MCP_GATEWAY_URL", "http://127.0.0.1:8070")
@@ -150,7 +150,7 @@ async def test_live_mcp_web_search_via_gateway() -> None:
     )
     catalog = await gateway_catalog(gateway, ttl_s=0, redis=None)
     access = await subject_access(gateway, subject, ttl_s=0)
-    sessions = McpSessions(auth=KeyAuth(access.key) if access.key else None)
+    sessions = SegmentSessions(auth=KeyAuth(access.key) if access.key else None)
     tools = await NativeMcpTools(catalog).tools_for(
         spec.tool_names,
         CallContext(run_id=RUN_ID, thread_id=uuid.uuid4(), user_id=uuid.UUID(subject)),

@@ -1,6 +1,7 @@
 """控制连接（c4-model/agent/connector/code-connector-link.html）。
 
-    Connector      配对；连上设备网关并保持，断了退避重连（不设上限），被拒才停
+    Connector      保持一条连接：断了退避重连（不设上限），被拒才停
+    ControlLink    其中一条连接：连上先发报告，收到开通道的帧交给 ChannelRouter
     ReportBuilder  连上时的报告：系统、版本、装了哪些 CLI、本机策略、本机浏览器
     ChannelRouter  按通道类型分发：会话流 → 本机会话，文件流 → 本机文件，
                    浏览器请求、画面流 → 本机浏览器
@@ -23,7 +24,7 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from atlas_devicelink import BROWSER, FILE, SESSION, VIEW, Channel, Mux
@@ -34,7 +35,16 @@ from . import __version__
 from .config import LocalPolicy
 from .credentials import DeviceCredential
 
-__all__ = ["Backoff", "Connector", "Fatal", "ReportBuilder", "gateway_url", "pair"]
+__all__ = [
+    "Backoff",
+    "ChannelRouter",
+    "Connector",
+    "ControlLink",
+    "Fatal",
+    "ReportBuilder",
+    "gateway_url",
+    "pair",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -168,62 +178,39 @@ class _Transport:
         await self._ws.close(code, reason)
 
 
-OnChannel = Callable[[Channel], Any]
+OnChannel = Callable[[Channel], Awaitable[None]]
 
 
-class Connector:
-    """state：connecting / online / backoff / stopped。"""
+class ChannelRouter:
+    """按通道类型分发。新增一种通道只加一个处理方，连接本身不用改。"""
+
+    def __init__(self, handlers: Mapping[str, OnChannel | None]) -> None:
+        self._handlers = {kind: h for kind, h in handlers.items() if h is not None}
+
+    async def route(self, channel: Channel) -> None:
+        handler = self._handlers.get(channel.kind)
+        if handler is None:
+            await channel.close(4400, f"不认识的通道类型：{channel.kind}")
+            return
+        await handler(channel)
+
+
+class ControlLink:
+    """和设备网关的一条连接：连上先发报告，收到开通道的帧交给 ChannelRouter。
+
+    ★ 连接断了，上面的通道全部关闭；bridge 不受影响，照常运行，等重连后再接上。
+    """
 
     def __init__(
-        self,
-        cred: DeviceCredential,
-        report: ReportBuilder,
-        *,
-        on_session: OnChannel,
-        on_file: OnChannel,
-        on_browser: OnChannel | None = None,
-        on_view: OnChannel | None = None,
+        self, cred: DeviceCredential, report: ReportBuilder, router: ChannelRouter
     ) -> None:
         self._cred = cred
         self._report = report
-        self._routes = {SESSION: on_session, FILE: on_file}
-        if on_browser is not None:
-            self._routes[BROWSER] = on_browser
-        if on_view is not None:
-            self._routes[VIEW] = on_view
-        self._backoff = Backoff()
+        self._router = router
         self._ws: ClientConnection | None = None
-        self._stopping = False
-        self.state = "connecting"
-        self.connected_at: float | None = None
 
-    async def run(self) -> None:
-        """连上、保持；断了退避重连。被拒抛 Fatal；stop() 后返回。"""
-        while not self._stopping:
-            self.state = "connecting"
-            code = None
-            try:
-                code = await self._session()
-            except Fatal:
-                self.state = "stopped"
-                raise
-            except Exception as exc:
-                logger.warning("和设备网关的连接断了：%s", exc)
-            if self._stopping:
-                break
-            self.state = "backoff"
-            leaving = code == GATEWAY_LEAVING
-            await asyncio.sleep(self._backoff.spread() if leaving else self._backoff.next_delay())
-        self.state = "stopped"
-
-    async def stop(self) -> None:
-        self._stopping = True
-        if self._ws is not None:
-            with contextlib.suppress(Exception):
-                await self._ws.close(1001, "连接器退出")
-
-    async def _session(self) -> int | None:
-        """连上、一直到断开。→ 对端给的关闭码。"""
+    async def run(self, on_online: Callable[[], None]) -> int | None:
+        """连上、一直到断开。→ 对端给的关闭码；重连也没用的抛 Fatal。"""
         url = _ws(self._cred.gateway) + "/connect"
         ws = await connect(
             url,
@@ -247,11 +234,8 @@ class Connector:
                 )
                 raise
             logger.info("已连上设备网关：%s（%s）", welcome.get("name"), welcome.get("device"))
-            self.state = "online"
-            self.connected_at = asyncio.get_running_loop().time()
-            self._backoff.reset()
-            mux = Mux(_Transport(ws), opener=False, on_open=self._route)
-            await mux.run()
+            on_online()
+            await Mux(_Transport(ws), opener=False, on_open=self._router.route).run()
             self._raise_if_fatal(ws.close_code, ws.close_reason or "")
             return ws.close_code
         finally:
@@ -259,13 +243,66 @@ class Connector:
             with contextlib.suppress(Exception):
                 await ws.close()
 
-    def _raise_if_fatal(self, code: int | None, reason: str) -> None:
+    async def close(self) -> None:
+        if self._ws is not None:
+            with contextlib.suppress(Exception):
+                await self._ws.close(1001, "连接器退出")
+
+    @staticmethod
+    def _raise_if_fatal(code: int | None, reason: str) -> None:
         if code in FATAL:
             raise Fatal(f"{FATAL[code]}（{reason}）" if reason else FATAL[code])
 
-    async def _route(self, channel: Channel) -> None:
-        handler = self._routes.get(channel.kind)
-        if handler is None:
-            await channel.close(4400, f"不认识的通道类型：{channel.kind}")
-            return
-        await handler(channel)
+
+class Connector:
+    """保持一条 ControlLink：断了退避重连（不设上限），被拒才停。
+
+    state：connecting / online / backoff / stopped。
+    """
+
+    def __init__(
+        self,
+        cred: DeviceCredential,
+        report: ReportBuilder,
+        *,
+        on_session: OnChannel,
+        on_file: OnChannel,
+        on_browser: OnChannel | None = None,
+        on_view: OnChannel | None = None,
+    ) -> None:
+        router = ChannelRouter(
+            {SESSION: on_session, FILE: on_file, BROWSER: on_browser, VIEW: on_view}
+        )
+        self._link = ControlLink(cred, report, router)
+        self._backoff = Backoff()
+        self._stopping = False
+        self.state = "connecting"
+        self.connected_at: float | None = None
+
+    async def run(self) -> None:
+        """连上、保持；断了退避重连。被拒抛 Fatal；stop() 后返回。"""
+        while not self._stopping:
+            self.state = "connecting"
+            code = None
+            try:
+                code = await self._link.run(self._online)
+            except Fatal:
+                self.state = "stopped"
+                raise
+            except Exception as exc:
+                logger.warning("和设备网关的连接断了：%s", exc)
+            if self._stopping:
+                break
+            self.state = "backoff"
+            leaving = code == GATEWAY_LEAVING
+            await asyncio.sleep(self._backoff.spread() if leaving else self._backoff.next_delay())
+        self.state = "stopped"
+
+    def _online(self) -> None:
+        self.state = "online"
+        self.connected_at = asyncio.get_running_loop().time()
+        self._backoff.reset()
+
+    async def stop(self) -> None:
+        self._stopping = True
+        await self._link.close()

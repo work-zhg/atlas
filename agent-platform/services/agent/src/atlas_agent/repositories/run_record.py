@@ -6,17 +6,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
 from atlas_engine.contracts.messages import KIND_CHAT
-from atlas_tenancy import TenantScope
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import AgentVersion, Message, Run, RunState, Thread
+from ..db.models import AgentVersion, Message, Run, Thread
 from .run import (
     _LEASED,
     SUSPENDED_STATUSES,
@@ -167,44 +164,6 @@ class RunRecordRepository:
         )
         if not result.rowcount:
             raise LeaseLost(run_id)
-
-    async def load_state(self, run_id: UUID) -> dict[str, Any]:
-        """这个 run 落过库的图 state（run_state 表），续跑与接管时交回图。全新的 run 返回 {}。"""
-        rows = await self._session.execute(
-            select(RunState.key, RunState.value).where(RunState.run_uuid == run_id)
-        )
-        return {key: value for key, value in rows.all()}
-
-    async def save_state(self, run_id: UUID, values: Mapping[str, Any]) -> None:
-        """逐键 upsert：只写传进来的键，别的键不动。
-
-        ★ 必须与检查点（或段收尾）在同一个事务里：接管者从最后一个检查点接着跑，
-          state 要与那时落库的消息对得上。
-        """
-        if not values:
-            return
-        table = RunState.__table__
-        # Core 的批量 upsert 不经过 flush，租户要自己写（atlas_tenancy）
-        tenant = TenantScope.require()
-        rows = [
-            {"run_uuid": run_id, "key": key, "value": value, "tenant_uuid": tenant}
-            for key, value in values.items()
-        ]
-        dialect = self._session.bind.dialect.name if self._session.bind else "postgresql"
-        if dialect in ("mysql", "mariadb"):
-            from sqlalchemy.dialects.mysql import insert as mysql_insert
-
-            stmt: Any = mysql_insert(table).values(rows)
-            stmt = stmt.on_duplicate_key_update(value=stmt.inserted.value, updated_at=func.now())
-        else:
-            from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-            stmt = pg_insert(table).values(rows)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["run_uuid", "key"],
-                set_={"value": stmt.excluded.value, "updated_at": func.now()},
-            )
-        await self._session.execute(stmt)
 
     async def touch_thread(self, thread_id: UUID, *, latest_state: dict | None = None) -> None:
         values: dict = {

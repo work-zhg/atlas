@@ -23,6 +23,7 @@ from uuid import UUID
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 
+from .admission import McpAdmission
 from .catalog import McpCatalog, McpUnavailable
 from .gateway import AgentAccess
 from .grant import GRANT_HEADER
@@ -65,68 +66,16 @@ async def cli_mcp_servers(
         if parsed := parse_tool_id(name):
             wanted.setdefault(parsed[0], []).append(parsed[1])
 
+    admission = McpAdmission(catalog, access, digests, drift_policy)
     servers: list[dict[str, Any]] = []
-    notices: list[tuple[EventType, dict[str, Any]]] = []
     for name in sorted(wanted):
         config = catalog.server(name)
         if config is None:
             raise McpUnavailable(f"MCP 服务 {name!r} 未在 MCP 网关注册或已停用")
-        if (skipped := _skip_reason(name, access)) is not None:
-            notices.append((EventType.MCP_TOOL_SKIPPED, skipped))
+        if not admission.whole_server(name, wanted[name]):
             continue
-        snap = catalog.snapshot(name)
-
-        blocked = False
-        for tool_name in wanted[name]:
-            tool = snap.tool(tool_name)
-            ident = f"mcp:{name}:{tool_name}"
-            recorded = digests.get(ident)
-            if tool is not None and recorded and recorded != tool.digest:
-                action = "blocked" if drift_policy == "block" else "used"
-                blocked = blocked or action == "blocked"
-                notices.append(
-                    (
-                        EventType.MCP_TOOL_DRIFT,
-                        {
-                            "tool": ident,
-                            "server": name,
-                            "old_digest": recorded,
-                            "new_digest": tool.digest,
-                            "action": action,
-                        },
-                    )
-                )
-        if blocked:
-            # CLI 看得到服务的全部工具：block 策略下有一个定义变了，整个服务这一轮不下发
-            notices.append(
-                (
-                    EventType.MCP_TOOL_DRIFT,
-                    {"tool": f"mcp:{name}:*", "server": name, "action": "blocked"},
-                )
-            )
-            continue
-
-        assert access.key is not None  # _skip_reason 已拦下没 Key 的
+        assert access.key is not None  # 没 Key 的已被闸门拦下
         servers.append(
             gateway_entry(name, config.url, key=access.key, user_id=user_id, grant=grant)
         )
-    return servers, notices
-
-
-def _skip_reason(server: str, access: AgentAccess) -> dict[str, Any] | None:
-    """Key 停用了、没被授权的服务不下发，并说明原因（与 Native 的装配同一套规则）。"""
-    if access.allows(server) and access.key is not None:
-        return None
-    reason = "no_key" if access.key is None else "forbidden"
-    message = (
-        "这个智能体的 MCP Key 已停用"
-        if reason == "no_key"
-        else f"这个智能体的 MCP Key 没有被授权使用 MCP 服务 {server}"
-    )
-    return {
-        "server": server,
-        "tools": [f"mcp:{server}:*"],
-        "reason": reason,
-        "subject": access.subject,
-        "message": f"{message}，本会话不下发；请联系服务所有者或 MCP 管理员",
-    }
+    return servers, admission.notices

@@ -77,7 +77,7 @@
         ],
         [
           "+",
-          "go(session, url)"
+          "run(args) -> str"
         ]
       ]
     },
@@ -149,7 +149,7 @@
       "methods": [
         [
           "+",
-          "run(session, action)"
+          "turn() -> Iterator[None]"
         ]
       ]
     },
@@ -238,7 +238,7 @@
         ],
         [
           "+",
-          "move(target, bounds) · front(target)"
+          "move_window(window_id, bounds) · activate(target) -> bool"
         ]
       ]
     },

@@ -20,13 +20,12 @@ import redis.asyncio as aioredis
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import CHART_TOOL
 from atlas_engine.contracts.tools import ToolSpec
-from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, reminders_for
+from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, TOOL_REGISTRY
 from atlas_engine.runtime.tools import estimate_tokens
 
 from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
-from atlas_agent.providers.knowledge import make_knowledge_tools, require_client
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.exec import PollingPolicy, ShellSandbox
 from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
@@ -34,26 +33,15 @@ from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
 from ..browser.host import session_env
 from ..charts import ChartContext, ChartTool
 from ..config import Settings
-from ..outbound import current_identity
 from ..providers.filesystem.skill_copy import (
-    resolve_skills,
+    SkillResolver,
     seed_session_skills,
     skill_dir,
     skill_refs_for,
 )
-from ..providers.mcp import (
-    MCP_PREFIX,
-    CallContext,
-    GatewayUnavailable,
-    KeyAuth,
-    McpSessions,
-    NativeMcpTools,
-    make_mcp_catalog,
-    mcp_agent_access,
-)
-from ..providers.mcp.gateway import forget_access, servers_in
 from ..skills import skill_directory
 from ..stream.relay import EventRelay, RedisCancelToken
+from .tool_catalog import ToolCatalog
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -98,6 +86,7 @@ class ToolSurface:
         self._settings = settings
         self._credentials = CredentialDelivery(sessions) if sessions is not None else None
         self._charts = ChartTool()
+        self._catalog = ToolCatalog(settings)
 
     async def contribute(
         self,
@@ -105,6 +94,7 @@ class ToolSurface:
         *,
         run_id: UUID,
         redis: aioredis.Redis,
+        relay: EventRelay,
         sandbox: SandboxComponent | None,
         workspace: Any,
         memory: MemoryTurn | None,
@@ -114,9 +104,12 @@ class ToolSurface:
         """装上这一段的工具。MCP 解析失败冒泡成 run.failed，而不是少装几个工具就默默跑（§13.2）。"""
         # MCP 工具在这里解析成 ToolSpec —— engine 不认识 MCP 的传输与凭据
         # （§14）。工具定义读目录缓存，命中时装配不连网（MCP 详设 §05）。
-        extra_tools = await self._mcp_tool_list(
-            segment, run_id=run_id, redis=redis, notices=notices, closers=closers
-        )
+        external = await self._catalog.for_segment(segment, run_id=run_id, redis=redis)
+        if notices is not None:
+            notices.extend(external.notices)
+        if closers is not None:
+            closers.extend(external.closers)
+        extra_tools = external.mcp
         # MCP 工具多时改为按需加载：定义不常驻上下文，模型用 tool_search 加载（上下文管理 §13）
         deferred = _deferred_mcp_tools(extra_tools, self._settings)
 
@@ -127,18 +120,8 @@ class ToolSurface:
         if memory is not None:
             extra_tools = [*extra_tools, *memory.tools()]
 
-        # 知识集（doc/design/knowledge-set-design.html §3.2 第二层）：knowledge_list /
-        # knowledge_search。集合和库闭包捕获，参数里只有名称。★ 不进按需加载：目录（第一层）
-        # 里提到它们，模型得一开始就看得到定义
-        if segment.knowledge is not None:
-            extra_tools = [
-                *extra_tools,
-                *make_knowledge_tools(
-                    require_client(self._settings),
-                    segment.knowledge,
-                    source_ref=f"thread:{segment.thread_id}/run:{run_id}",
-                ),
-            ]
+        # 知识集的两个工具。★ 不进按需加载：目录（第一层）里提到它们，模型得一开始就看得到定义
+        extra_tools = [*extra_tools, *external.knowledge]
 
         # 图表（c4-model/agent/chart/design-chart.html）：数据文件经工作区读，和文件工具
         #   同一道路径关卡。没配对象存储时 workspace 为 None，只能直接给数据（说明里也不提文件）
@@ -174,7 +157,7 @@ class ToolSurface:
                 # 带浏览器的沙箱：每条命令带上会话名，browser 命令按它各开各的标签页
                 env=session_env(segment.thread) if segment.spec.sandbox.browser else None,
                 # 被取消时分辨「用户要停」（中断命令）和交接、租约丢失（命令留着，接手的实例接上）
-                cancel=RedisCancelToken(EventRelay(redis), run_id),
+                cancel=RedisCancelToken(relay, run_id),
                 polling=PollingPolicy(settings.sandbox_poll_min_s, settings.sandbox_poll_max_s),
                 output_limit=settings.sandbox_output_limit_bytes,
                 idle_s=settings.cli_tool_idle_timeout_s,
@@ -185,8 +168,8 @@ class ToolSurface:
             )
 
         # 技能清单：描述取自技能应用；已下架的跳过并告诉用户（技能 / MCP 设计 §7.3）
-        skill_metas, skipped = await resolve_skills(
-            segment.spec.skills, skill_directory(self._settings)
+        skill_metas, skipped = await SkillResolver(skill_directory(self._settings)).resolve(
+            segment.spec.skills
         )
         # 逐个：下架的技能一般没有或就一两个；沙箱里删目录没有批量接口
         for item in skipped:
@@ -209,102 +192,11 @@ class ToolSurface:
             deferred_tools=deferred,
             sandbox=shell,
             skills=skills,
-            reminders=reminders_for(set(segment.spec.tool_names)),
+            reminders=TOOL_REGISTRY.reminders(set(segment.spec.tool_names)),
             readable_store=workspace if FILESYSTEM_TOOL in segment.spec.tool_names else None,
             redact=secrets.redactor() if secrets is not None else None,
             credentials_hint=hint,
         )
-
-    async def _mcp_tool_list(
-        self,
-        segment: Segment,
-        *,
-        run_id: UUID,
-        redis: aioredis.Redis,
-        notices: list[tuple[EventType, dict[str, Any]]] | None,
-        closers: list[Callable[[], Awaitable[None]]] | None = None,
-    ) -> list[Any]:
-        """spec 里的 mcp:* → BaseTool。漂移 / 没授权 / Key 停用 / 工具停用的经 notices 告知用户。
-
-        经 MCP 网关：问网关「这个智能体的 Key 能用哪些服务和工具、Key 是什么」（一次），
-        用不了的跳过并提示；工具定义读缓存的元数据，装配不连 MCP 服务。
-        同一个 Run 段对同一个服务复用一个会话，段结束时经 closers 关掉。
-        ★ 子智能体的会话记在父智能体名下：用同一把 Key。
-        """
-        if not any(name.startswith(MCP_PREFIX) for name in segment.spec.tool_names):
-            return []  # 不碰注册表：没用 MCP 的 agent 不该因为 MCP 网关不可用而失败
-        s = self._settings
-        ident = current_identity()
-        ctx = CallContext(
-            run_id=run_id,
-            thread_id=segment.thread_id,
-            user_id=segment.thread.created_by_uuid,
-            # 执行器在 run 开始时设好的出站身份（以 Agent 为权限时是数字员工）
-            auth_uid=ident.auth_uid if ident else None,
-        )
-        catalog = await make_mcp_catalog(s, redis)
-        agent_id = segment.thread.agent_uuid
-        try:
-            access = await mcp_agent_access(
-                s, agent_id, name=segment.spec.name, owner=segment.thread.created_by_uuid
-            )
-        except GatewayUnavailable as exc:
-            # 网关不可用 = 这些服务此刻用不了：跳过并提示，对话照常（§6.7 ③）
-            for server in sorted(servers_in(segment.spec.tool_names)):
-                if notices is not None:
-                    notices.append(
-                        (
-                            EventType.MCP_TOOL_SKIPPED,
-                            {
-                                "server": server,
-                                "tools": [],
-                                "reason": "unavailable",
-                                "subject": str(agent_id),
-                                "message": f"{exc}，本轮不装这个服务的工具",
-                            },
-                        )
-                    )
-            return []
-        sessions = McpSessions(
-            auth=KeyAuth(access.key) if access.key else None,
-            fetch_key=self._key_fetcher(segment),
-        )
-        if closers is not None:
-            closers.append(sessions.aclose)
-        tools = NativeMcpTools(
-            catalog,
-            call_timeout_s=s.mcp_call_timeout_s,
-            max_result_chars=s.mcp_max_result_chars,
-        )
-        return await tools.tools_for(
-            segment.spec.tool_names,
-            ctx,
-            digests=segment.spec.mcp_tool_digests,
-            drift_policy=segment.spec.mcp_drift_policy,
-            reviews=catalog.reviews(),
-            notices=notices,
-            access=access,
-            sessions=sessions,
-        )
-
-    def _key_fetcher(self, segment: Segment) -> Callable[[], Awaitable[str | None]]:
-        """Key 被网关拒绝时重新取一次（可能刚被重置）。取不到（网关也不可用）当作没有新 Key。"""
-        agent_id = segment.thread.agent_uuid
-
-        async def fetch() -> str | None:
-            forget_access(agent_id)
-            try:
-                access = await mcp_agent_access(
-                    self._settings,
-                    agent_id,
-                    name=segment.spec.name,
-                    owner=segment.thread.created_by_uuid,
-                )
-            except GatewayUnavailable:
-                return None
-            return access.key
-
-        return fetch
 
 
 def _deferred_mcp_tools(tools: list[ToolSpec], settings: Settings) -> list[ToolSpec]:

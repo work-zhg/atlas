@@ -22,7 +22,7 @@ import pytest
 from atlas_agent.config import get_settings
 from atlas_agent.credentials.repo import CodeRepoClient, sweep_pending
 from atlas_agent.credentials.sites.scanner import HostKeyScanner
-from atlas_agent.db.models import CredentialRepoKey
+from atlas_agent.db.models import KeyRegistration
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.main import create_app
 from fastapi import FastAPI, Request
@@ -219,9 +219,9 @@ async def _key(c: httpx.AsyncClient, owner: str = "me", **body: Any) -> httpx.Re
     return await c.post(f"/v1/credentials?owner={owner}", json=body)
 
 
-async def _registrations() -> list[CredentialRepoKey]:
+async def _registrations() -> list[KeyRegistration]:
     async with get_sessionmaker()() as s:
-        return list((await s.scalars(select(CredentialRepoKey))).all())
+        return list((await s.scalars(select(KeyRegistration))).all())
 
 
 async def test_not_connected_hides_repo_accounts(app: Any, fake_user_center: FakeUC) -> None:

@@ -44,32 +44,29 @@
       "methods": [
         [
           "+",
-          "check(run, tool_call_id, *, kind, tool_name, args, source, reason, modes) -> Outcome | None"
-        ],
-        [
-          "+",
           "decide(approval_uuid, decision, *, by, mode, feedback, answers)"
         ],
         [
           "+",
-          "pending(run) · status(tokens) · wait(approval_uuid, timeout)"
+          "pending(run) · results(tokens) -> dict[str, dict[str, Any]]"
         ],
         [
           "+",
-          "expire(approval_uuid) · expire_run(run)"
+          "expire_run(run)"
         ]
       ],
       "at": [
         1.6,
         0.75
-      ]
+      ],
+      "source": "approval/service.py"
     },
     {
       "id": "req",
       "kind": "class",
-      "name": "ApprovalRequest",
+      "name": "Approval",
       "stereotype": "聚合根",
-      "responsibility": "一件等人决定的事：工具调用的确认、规划模式的计划、向用户的提问，三者一张表，靠 kind 区分。id 由 (run, tool_call_id) 派生，重放、续跑、接管时查的是同一行，不会重复登记。状态 pending → approved / rejected 只能走一次；撤回、到期、run 结束就 expired。计划审批登记时记下当时允许的执行模式。",
+      "responsibility": "一件等人决定的事：工具调用的确认、规划模式的计划、向用户的提问，请人接管浏览器，四者一张表，靠 kind 区分。id 由 (run, tool_call_id) 派生，重放、续跑、接管时查的是同一行，不会重复登记。状态 pending → approved / rejected 只能走一次；撤回、到期、run 结束就 expired。计划审批登记时记下当时允许的执行模式。状态的变化都是仓储的条件更新（只改 pending 的行），行对象自己不带状态方法。",
       "attributes": [
         [
           "+",
@@ -88,20 +85,11 @@
           "status · outcome · decided_by · decided_at"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "decide(decision, outcome, by)"
-        ],
-        [
-          "+",
-          "expire()"
-        ]
-      ],
       "at": [
         1.6,
         2.6
-      ]
+      ],
+      "source": "db/models.py"
     },
     {
       "id": "rules",
@@ -112,13 +100,14 @@
       "methods": [
         [
           "+",
-          "outcome(request, decision, *, mode, feedback, answers) -> dict"
+          "outcome(approval, *, decision, approval_mode, feedback, answers) -> dict"
         ]
       ],
       "at": [
         3.85,
         2.6
-      ]
+      ],
+      "source": "approval/service.py"
     },
     {
       "id": "repo",
@@ -129,7 +118,7 @@
       "methods": [
         [
           "+",
-          "get · add(request)（已有就返回已有）"
+          "get · create(*, approval_id, run_id, tool_name, args, tool_call_id, kind, source, reason, execution_modes) -> Approval（已有就返回已有）"
         ],
         [
           "+",
@@ -137,13 +126,14 @@
         ],
         [
           "+",
-          "pending(run) · expire_pending(run)"
+          "list_pending(run_id) -> list[Approval] · expire_pending(run)"
         ]
       ],
       "at": [
         -0.6,
         2.6
-      ]
+      ],
+      "source": "repositories/approval.py"
     },
     {
       "id": "listener",
@@ -160,7 +150,8 @@
       "at": [
         3.85,
         0.75
-      ]
+      ],
+      "source": "approval/service.py"
     },
     {
       "id": "channel",

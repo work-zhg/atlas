@@ -120,7 +120,7 @@
         2.75
       ],
       "stereotype": "聚合根",
-      "responsibility": "一个会话的登记：在哪台设备、谁在用、启动参数、真实上游、会话令牌。令牌整个 CLI 会话不变，上游每轮整份覆盖。",
+      "responsibility": "一个会话的登记：在哪台设备、谁在用、启动参数、真实上游、会话令牌。令牌整个 CLI 会话不变，上游每轮整份覆盖。启动参数由 Agent 服务给（cli_type · project_dir · mode · 模型），网关原样存，开会话流时补上地址和令牌。",
       "attributes": [
         [
           "+",
@@ -128,7 +128,7 @@
         ],
         [
           "+",
-          "launch: LaunchSpec"
+          "launch（Agent 服务给的启动参数，原样存）"
         ],
         [
           "+",
@@ -140,6 +140,10 @@
         ]
       ],
       "methods": [
+        [
+          "+",
+          "same_place(device, owner) -> bool"
+        ],
         [
           "+",
           "refresh(launch, upstreams)"
@@ -172,27 +176,6 @@
         [
           "+",
           "headers（真实凭据、使用者身份）"
-        ]
-      ]
-    },
-    {
-      "id": "launch",
-      "kind": "class",
-      "name": "LaunchSpec",
-      "at": [
-        -1.85,
-        4.6
-      ],
-      "stereotype": "值对象",
-      "responsibility": "Agent 服务给的启动参数，开会话流时由会话与文件转发补上地址和令牌后交给连接器。",
-      "attributes": [
-        [
-          "+",
-          "cli_type · project_dir · mode"
-        ],
-        [
-          "+",
-          "model: 上游编号 + 模型名 | 本机登录"
         ]
       ]
     },
@@ -261,7 +244,7 @@
         ],
         [
           "+",
-          "by_token(hash) · by_device(device)"
+          "by_token(hash) · threads_of(device) -> list[str]"
         ],
         [
           "+",
@@ -365,12 +348,6 @@
       "type": "composition",
       "description": "上游",
       "multiplicity": "1..*"
-    },
-    {
-      "from": "binding",
-      "to": "launch",
-      "type": "composition",
-      "description": "启动参数"
     },
     {
       "from": "binding",

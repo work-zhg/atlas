@@ -28,14 +28,14 @@ from .model import (
     Dataset,
     DatasetDef,
     DatasetField,
-    DatasetMetric,
     DataType,
     FieldKind,
+    Metric,
     TimeGrain,
     kind_of,
 )
 from .repository import DatasetFilter, DatasetRepository
-from .schema import SchemaDiff, diff, snapshot_of
+from .schema import SchemaDiff, SchemaSnapshot
 
 __all__ = ["DatasetCreate", "DatasetPatch", "DatasetService", "FieldPatch", "MetricDraft"]
 
@@ -150,16 +150,16 @@ class DatasetService:
             raise Invalid("BAD_TIME_FIELD", f"{time_field} 不是日期类的字段，不能当时间字段")
         numeric = [f.code for f in fields if f.kind == FieldKind.NUMBER]
         chosen = numeric if req.metric_columns is None else req.metric_columns
-        metrics: list[DatasetMetric] = []
+        metrics: list[Metric] = []
         for i, code in enumerate(c for c in chosen if c in numeric):
             f = by_code[code]
             metrics.append(
-                DatasetMetric(
+                Metric(
                     name=f.label,
                     data_type=(
                         DataType.INTEGER if "int" in f.db_type.lower() else DataType.DECIMAL
                     ).value,
-                    expr=f"SUM({code})",
+                    expr_text=f"SUM({code})",
                     position=i,
                 )
             )
@@ -173,7 +173,7 @@ class DatasetService:
             visibility=req.visibility.value,
             time_field=time_field,
             time_grain=((req.time_grain or _guess_grain(req.table)).value if time_field else None),
-            schema_snapshot=snapshot_of(columns),
+            schema_snapshot=SchemaSnapshot.of(columns).columns,
             schema_missing=[],
             schema_added=[],
             schema_ignored=[],
@@ -244,7 +244,7 @@ class DatasetService:
         broken = []
         for m in ds.metrics:
             try:
-                MetricExpr.parse(m.expr, ds.fields)
+                m.expr(ds.fields)
             except ExprError as exc:
                 broken.append(f"「{m.name}」：{exc.message}")
         if broken:
@@ -254,7 +254,7 @@ class DatasetService:
 
     async def put_metric(
         self, dataset_uuid: UUID, draft: MetricDraft, *, expected_version: int
-    ) -> DatasetMetric:
+    ) -> Metric:
         ds = await self._editable(dataset_uuid, expected_version)
         name = draft.name.strip()
         if not name:
@@ -273,14 +273,14 @@ class DatasetService:
         if any(m.name == name and m is not metric for m in ds.metrics):
             raise Conflict("NAME_TAKEN", f"这个数据集里已经有叫「{name}」的指标了")
         if metric is None:
-            metric = DatasetMetric(
+            metric = Metric(
                 dataset_uuid=ds.dataset_uuid,
                 position=max((m.position for m in ds.metrics), default=-1) + 1,
             )
             ds.metrics.append(metric)
         metric.name = name
         metric.data_type = draft.data_type.value
-        metric.expr = expr.text()
+        metric.expr_text = expr.text()
         metric.description = (draft.description or "").strip() or None
         ds.touch()
         await self.repo.save()
@@ -315,20 +315,20 @@ class DatasetService:
 
     # ── 表结构
 
-    def affected_metrics(self, ds: Dataset, code: str) -> list[DatasetMetric]:
+    def affected_metrics(self, ds: Dataset, code: str) -> list[Metric]:
         out = []
         for m in ds.metrics:
             try:
-                cols = MetricExpr.parse(m.expr, ds.fields).cols
+                cols = m.expr(ds.fields).cols
             except ExprError:
-                cols = (code,) if code in m.expr else ()
+                cols = (code,) if code in m.expr_text else ()
             if code in cols:
                 out.append(m)
         return out
 
     async def remove_field(
         self, dataset_uuid: UUID, code: str, *, expected_version: int
-    ) -> list[DatasetMetric]:
+    ) -> list[Metric]:
         """删字段，连同用到它的指标。库里还有这一列的话，记成「已忽略」，不再提示加入。"""
         ds = await self._editable(dataset_uuid, expected_version)
         f = ds.field(code)
@@ -364,7 +364,9 @@ class DatasetService:
                 logger.info("核对表结构时连不上（%s）：%s %s", reason, ds.name, exc.message)
                 return None
             columns = []
-        result = diff(columns, [f.code for f in ds.fields], ds.schema_ignored or [])
+        result = SchemaSnapshot.of(columns).diff(
+            [f.code for f in ds.fields], ds.schema_ignored or []
+        )
         await self.repo.record_schema(ds.dataset_uuid, result.missing, result.added)
         if result.changed:
             logger.info(
@@ -401,10 +403,7 @@ class DatasetService:
             position=max((x.position for x in ds.fields), default=-1) + 1,
         )
         ds.fields.append(f)
-        ds.schema_snapshot = [
-            *(s for s in ds.schema_snapshot or [] if s.get("name") != column),
-            *snapshot_of([col]),
-        ]
+        ds.schema_snapshot = SchemaSnapshot(ds.schema_snapshot or []).with_column(col).columns
         ds.schema_added = [c for c in ds.schema_added or [] if c != column]
         ds.schema_ignored = [c for c in ds.schema_ignored or [] if c != column]
         ds.touch()

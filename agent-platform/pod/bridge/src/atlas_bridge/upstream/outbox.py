@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -36,7 +36,7 @@ from atlas_jsonrpc import ChannelClosed, Notification, Request, encode
 
 from .ports import MessageKind
 
-__all__ = ["Entry", "Outbox", "UpstreamSink"]
+__all__ = ["Entry", "Outbox", "OutboxCapacity", "UpstreamSink"]
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,45 @@ class Entry:
         return len(self.text)
 
 
+class OutboxCapacity:
+    """缓冲的上限。连接在：满了就是背压，持续满多久由看门狗看（full_for）；连接不在：从最老的内容
+    更新开始淘汰，控制消息永不淘汰（§7.4）。"""
+
+    def __init__(self, max_bytes: int, now: Callable[[], float]) -> None:
+        self.max_bytes = max_bytes
+        self._now = now
+        self._full_since: float | None = None
+
+    def exceeded(self, held: int) -> bool:
+        return held > self.max_bytes
+
+    def admit(self, held: int) -> bool:
+        """记下现在占了多少。→ 还能不能继续写。"""
+        if not self.exceeded(held):
+            self._full_since = None
+            return True
+        if self._full_since is None:
+            self._full_since = self._now()
+        return False
+
+    def victims(self, retained: Iterable[Entry], held: int) -> list[Entry]:
+        """要淘汰哪些才能低于上限。"""
+        out: list[Entry] = []
+        for entry in retained:
+            if not self.exceeded(held):
+                break
+            if entry.kind == "data":
+                out.append(entry)
+                held -= entry.size
+        if self.exceeded(held):
+            logger.error("补发缓冲被控制消息占满（%d 字节），无法再淘汰", held)
+        return out
+
+    def full_for(self) -> float:
+        """已经持续满了多久（秒）；不满为 0。"""
+        return 0.0 if self._full_since is None else self._now() - self._full_since
+
+
 class Outbox:
     def __init__(
         self,
@@ -76,8 +115,9 @@ class Outbox:
         max_bytes: int = DEFAULT_MAX_BYTES,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self._max_bytes = max_bytes
-        self._now = clock or (lambda: asyncio.get_running_loop().time())
+        self.capacity = OutboxCapacity(
+            max_bytes, clock or (lambda: asyncio.get_running_loop().time())
+        )
         self._seq = 0
         self._queue: deque[Entry] = deque()
         self._retained: deque[Entry] = deque()
@@ -89,7 +129,6 @@ class Outbox:
         self._idle.set()
         self._writable = asyncio.Event()
         self._writable.set()
-        self._full_since: float | None = None
         #: server 已确认处理完成的最后一条
         self.acked = 0
         #: 已确认、但答复还没到的请求（按 seq 排）：重连后补发
@@ -154,38 +193,21 @@ class Outbox:
 
     async def wait_writable(self) -> None:
         """背压：连接在且缓冲满时等待。连接不在时立即返回（放入时淘汰旧数据）。"""
-        while self._conn is not None and self._bytes > self._max_bytes:
+        while self._conn is not None and self.capacity.exceeded(self._bytes):
             self._writable.clear()
             await self._writable.wait()
 
-    def full_for(self) -> float:
-        """缓冲已经持续满了多久（秒）；不满为 0。"""
-        return 0.0 if self._full_since is None else self._now() - self._full_since
-
     def _check_capacity(self) -> None:
-        if self._bytes > self._max_bytes and self._conn is None:
-            self._evict()
-        if self._bytes > self._max_bytes:
-            if self._full_since is None:
-                self._full_since = self._now()
-            self._writable.clear()
-        else:
-            self._full_since = None
+        if self._conn is None and self.capacity.exceeded(self._bytes):
+            for entry in self.capacity.victims(self._retained, self._bytes):
+                self._retained.remove(entry)
+                self._bytes -= entry.size
+                entry.evicted = True
+                self._add_gap(entry.seq)  # type: ignore[arg-type]
+        if self.capacity.admit(self._bytes):
             self._writable.set()
-
-    def _evict(self) -> None:
-        """从最老的 agent.update 开始淘汰，直到低于上限。控制消息永不淘汰（§7.4）。"""
-        for entry in list(self._retained):
-            if self._bytes <= self._max_bytes:
-                break
-            if entry.kind != "data":
-                continue
-            self._retained.remove(entry)
-            self._bytes -= entry.size
-            entry.evicted = True
-            self._add_gap(entry.seq)  # type: ignore[arg-type]
-        if self._bytes > self._max_bytes:
-            logger.error("补发缓冲被控制消息占满（%d 字节），无法再淘汰", self._bytes)
+        else:
+            self._writable.clear()
 
     def _add_gap(self, seq: int) -> None:
         if self.gaps and self.gaps[-1][1] == seq - 1:

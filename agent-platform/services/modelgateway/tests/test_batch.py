@@ -45,10 +45,8 @@ async def _models(client: httpx.AsyncClient, names: list[str], visibility: str) 
 
 
 async def _agent(client: httpx.AsyncClient, code: str, name: str = "") -> None:
-    r = await client.post(
-        "/internal/client-keys",
-        headers=as_app(),
-        json={"client_type": "Agent", "client_code": code, "name": name or code},
+    r = await client.put(
+        f"/api/v1/keys/clients/Agent/{code}", headers=as_app(), json={"name": name or code}
     )
     assert r.status_code == 200, r.text
 

@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 
 from ..access import AccessControl, PeopleDirectory, Principal
 from ..agentplatform import AgentPlatform
+from ..collab.atlas import AtlasSessions
 from ..collab.dispatcher import InstructionDispatcher
 from ..db.session import get_sessionmaker
 from ..errors import Forbidden, TFError
@@ -67,10 +68,10 @@ def create_app(
         else:
             notices = Notices.local()
     access = AccessControl(uc_client, ttl_seconds=settings.authz_ttl_seconds)
-    access.follow(notices)
+    access.cache.follow(notices)
     dispatcher = InstructionDispatcher(
         get_sessionmaker,
-        atlas_client,
+        AtlasSessions(atlas_client),
         lambda s: build_services(s, uc_client, atlas_client, notices).process,
     )
     if settings.embedded_worker:
@@ -171,7 +172,7 @@ class _OpsStaff:
 
 
 async def _job_viewer(request: Request, p: Principal = Depends(current_principal)) -> None:
-    if not p.system_tenant:
+    if not p.snapshot.system_tenant:
         raise Forbidden("PERMISSION_DENIED", "只有运营人员能看定时任务")
     request.state.job_viewer = p.uid
 

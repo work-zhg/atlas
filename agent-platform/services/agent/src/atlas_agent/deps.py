@@ -10,14 +10,17 @@ from fastapi import Depends, Request
 from .approval import ApprovalService
 from .config import Settings, get_settings
 from .db.session import SessionDep
-from .executor.base import RunExecutor
+from .domain.run_executor import RunExecutor
 from .identity import current_user
 from .redisx import get_redis_component, shared_notices, shared_redis
 from .services.agent import AgentService
 from .services.catalog import CatalogService
-from .services.meta import MetaService
+from .services.meta import EditorOptions
 from .services.run import RunService
 from .services.thread import ThreadService
+from .services.thread_files import ThreadFiles
+from .services.thread_stream import ThreadStream
+from .stream.relay import EventRelay
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 # SessionDep 定义在 db.session（函数作用域，见那里的说明），身份依赖也用它：同一请求只有一个 session
@@ -41,13 +44,13 @@ def get_notices() -> Notices:
 NoticesDep = Annotated[Notices, Depends(get_notices)]
 
 
-async def get_meta_service(
+async def get_editor_options(
     session: SessionDep, redis: RedisDep, settings: SettingsDep
-) -> MetaService:
-    return MetaService(session, redis, settings)
+) -> EditorOptions:
+    return EditorOptions(session, redis, settings)
 
 
-MetaServiceDep = Annotated[MetaService, Depends(get_meta_service)]
+EditorOptionsDep = Annotated[EditorOptions, Depends(get_editor_options)]
 
 
 def get_executor(request: Request) -> RunExecutor:
@@ -78,15 +81,33 @@ ApprovalServiceDep = Annotated[ApprovalService, Depends(get_approval_service)]
 
 async def get_run_service(
     session: SessionDep,
-    redis: RedisDep,
     settings: SettingsDep,
     executor: ExecutorDep,
 ) -> RunService:
-    # 事件流的阻塞读走单独的池（RedisComponent.streams），挂着的流再多也占不光短命令的连接
-    return RunService(session, redis, settings, executor, streams=get_redis_component().streams)
+    # 只经事件中继用 Redis
+    redis = get_redis_component()
+    return RunService(session, redis.events, settings, executor)
 
 
 RunServiceDep = Annotated[RunService, Depends(get_run_service)]
+
+
+async def get_thread_stream(
+    request: Request, session: SessionDep, settings: SettingsDep
+) -> ThreadStream:
+    streams = get_redis_component().event_streams
+    relay = EventRelay(streams, ttl_s=settings.run_events_ttl_s)
+    return ThreadStream(session, relay, settings, request.app.state.stream_gate)
+
+
+ThreadStreamDep = Annotated[ThreadStream, Depends(get_thread_stream)]
+
+
+async def get_thread_files(session: SessionDep, settings: SettingsDep) -> ThreadFiles:
+    return ThreadFiles(session, settings)
+
+
+ThreadFilesDep = Annotated[ThreadFiles, Depends(get_thread_files)]
 
 
 def _uc(request: Request):  # type: ignore[no-untyped-def]
@@ -97,7 +118,10 @@ def _uc(request: Request):  # type: ignore[no-untyped-def]
 async def get_agent_service(
     request: Request, session: SessionDep, settings: SettingsDep, redis: RedisDep
 ) -> AgentService:
-    return AgentService(session, settings, redis, uc=_uc(request))
+    service = AgentService(session, settings, redis, uc=_uc(request))
+    # 智能体归档时，会话领域把它的会话一起归档
+    service.subscribe(await get_thread_service(request, session, settings))
+    return service
 
 
 async def get_thread_service(

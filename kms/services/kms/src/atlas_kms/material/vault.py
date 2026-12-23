@@ -14,54 +14,17 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import (
-    Index,
-    Integer,
-    LargeBinary,
-    String,
-    UniqueConstraint,
-    delete,
-    func,
-    select,
-    tuple_,
-)
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..db.base import Base, pk
-from ..db.types import UTCDateTime, UUIDType, utcnow
+from ..db.types import utcnow
 from ..errors import Unavailable
-from .rootkeys import RootKeyring, RootKeyringError
+from .models import KeyMaterial, WrappedMaterial
+from .repository import MaterialRepository
+from .rootkeys import RootKey, RootKeyring, RootKeyringError
 
-__all__ = ["KeyMaterial", "MaterialCache", "MaterialVault", "RootUsage"]
-
-
-class KeyMaterial(Base):
-    """包过的版本材料（值对象 WrappedMaterial）。销毁时删行。"""
-
-    __tablename__ = "kms_key_material"
-    __table_args__ = (
-        UniqueConstraint("key_uuid", "version", name="uk_material_version"),
-        # 换根时找还没换的、数每把根包了几份
-        Index("ix_material_root", "root_id"),
-    )
-
-    id: Mapped[int] = pk()
-    material_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid4)
-    key_uuid: Mapped[UUID] = mapped_column(UUIDType)
-    version: Mapped[int] = mapped_column(Integer)
-    root_id: Mapped[str] = mapped_column(String(16))
-    #: 随机数 | 密文 | 校验码
-    wrapped: Mapped[bytes] = mapped_column(LargeBinary)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-    rewrapped_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-
-
-def _aad(key_uuid: UUID, version: int) -> bytes:
-    return f"{key_uuid}:{version}".encode()
+__all__ = ["MaterialCache", "MaterialVault", "RootUsage"]
 
 
 class MaterialCache:
@@ -93,7 +56,7 @@ class RootUsage:
 
 class MaterialVault:
     def __init__(self, session: AsyncSession, keyring: RootKeyring, cache: MaterialCache) -> None:
-        self.session = session
+        self.repo = MaterialRepository(session)
         self.keyring = keyring
         self.cache = cache
 
@@ -101,13 +64,14 @@ class MaterialVault:
         """生成 32 字节随机材料，用当前根密钥包好落库。"""
         material = os.urandom(32)
         root = self.keyring.current()
-        self.session.add(
+        self.repo.add(
             KeyMaterial(
                 material_uuid=uuid4(),
                 key_uuid=key_uuid,
                 version=version,
-                root_id=root.root_id,
-                wrapped=root.wrap(material, _aad(key_uuid, version)),
+                sealed=WrappedMaterial(
+                    root.root_id, root.wrap(material, WrappedMaterial.aad(key_uuid, version))
+                ),
             )
         )
         self.cache.put(key_uuid, version, material)
@@ -120,17 +84,13 @@ class MaterialVault:
         missing = {v for v in versions if self.cache.get(*v) is None}
         if not missing:
             return
-        rows = await self.session.scalars(
-            select(KeyMaterial).where(
-                tuple_(KeyMaterial.key_uuid, KeyMaterial.version).in_(missing)
-            )
-        )
+        rows = await self.repo.many(missing)
         for row in rows:
             root = self.keyring.get(row.root_id)
             if root is None:
                 continue
             try:
-                material = root.unwrap(row.wrapped, _aad(row.key_uuid, row.version))
+                material = self._open(root, row)
             except RootKeyringError:
                 continue
             self.cache.put(row.key_uuid, row.version, material)
@@ -139,11 +99,7 @@ class MaterialVault:
         hit = self.cache.get(key_uuid, version)
         if hit is not None:
             return hit
-        row = await self.session.scalar(
-            select(KeyMaterial).where(
-                KeyMaterial.key_uuid == key_uuid, KeyMaterial.version == version
-            )
-        )
+        row = await self.repo.get(key_uuid, version)
         if row is None:
             raise Unavailable("MATERIAL_MISSING", "这个版本的材料不见了")
         root = self.keyring.get(row.root_id)
@@ -154,33 +110,25 @@ class MaterialVault:
                 root_id=row.root_id,
             )
         try:
-            material = root.unwrap(row.wrapped, _aad(key_uuid, version))
+            material = self._open(root, row)
         except RootKeyringError as exc:
             raise Unavailable("MATERIAL_UNWRAP_FAILED", str(exc)) from exc
         self.cache.put(key_uuid, version, material)
         return material
 
+    @staticmethod
+    def _open(root: RootKey, row: KeyMaterial) -> bytes:
+        return root.unwrap(row.sealed.blob, WrappedMaterial.aad(row.key_uuid, row.version))
+
     async def destroy(self, key_uuid: UUID, version: int) -> None:
-        await self.session.execute(
-            delete(KeyMaterial).where(
-                KeyMaterial.key_uuid == key_uuid, KeyMaterial.version == version
-            )
-        )
+        await self.repo.delete(key_uuid, version)
         self.cache.drop(key_uuid, version)
 
     async def rewrap_root(self, batch: int = 50) -> int:
         """把一批不是当前根密钥包的材料改用当前的重新包。返回这一批换了几份；0 = 换完了。
         可以中断后接着跑；两个副本同时跑时各拿各的行（SKIP LOCKED）。"""
         current = self.keyring.current()
-        rows = list(
-            await self.session.scalars(
-                select(KeyMaterial)
-                .where(KeyMaterial.root_id != current.root_id)
-                .order_by(KeyMaterial.id)
-                .limit(batch)
-                .with_for_update(skip_locked=True)
-            )
-        )
+        rows = await self.repo.batch_not_wrapped_by(current.root_id, batch)
         for row in rows:
             old = self.keyring.get(row.root_id)
             if old is None:
@@ -189,24 +137,15 @@ class MaterialVault:
                     f"根密钥 {row.root_id} 不在文件里，它包的材料没法重新包",
                     root_id=row.root_id,
                 )
-            aad = _aad(row.key_uuid, row.version)
-            row.wrapped = current.wrap(old.unwrap(row.wrapped, aad), aad)
-            row.root_id = current.root_id
+            aad = WrappedMaterial.aad(row.key_uuid, row.version)
+            row.sealed = WrappedMaterial(current.root_id, current.wrap(self._open(old, row), aad))
             row.rewrapped_at = utcnow()
-        await self.session.flush()
+        await self.repo.flush()
         return len(rows)
 
     async def root_status(self) -> list[RootUsage]:
-        counts = dict(
-            (
-                await self.session.execute(
-                    select(KeyMaterial.root_id, func.count()).group_by(KeyMaterial.root_id)
-                )
-            ).all()
-        )
+        counts = await self.repo.count_by_root()
         ids = self.keyring.ids()
-        out = [RootUsage(r, i == 0, int(counts.get(r, 0))) for i, r in enumerate(ids)]
-        out += [
-            RootUsage(r, False, int(n), missing=True) for r, n in counts.items() if r not in ids
-        ]
+        out = [RootUsage(r, i == 0, counts.get(r, 0)) for i, r in enumerate(ids)]
+        out += [RootUsage(r, False, n, missing=True) for r, n in counts.items() if r not in ids]
         return out

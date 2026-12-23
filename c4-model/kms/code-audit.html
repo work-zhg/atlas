@@ -77,11 +77,11 @@
         ],
         [
           "+",
-          "usage(key_uuid, days) -> UsageStats"
+          "usage(key_uuid, since, disabled_at) -> UsageStats"
         ],
         [
           "+",
-          "last_used(key_uuid) -> {version: 时间}"
+          "daily(key_uuid, days) -> [每天的次数]"
         ],
         [
           "+",
@@ -206,27 +206,21 @@
         1.7
       ],
       "stereotype": "值对象",
-      "responsibility": "一把密钥的用量：按天、按操作、按调用方、按版本的次数，每个版本最近一次被解密的时间；还有每个调用方最近一次调用，以及不在调用方里、被拒（not_granted）的编码和次数。",
+      "responsibility": "一把密钥的用量，都从审计里现算：每个版本最近一次被解开的时间、停用以来被拒几次；每个调用方最近一次调用、各操作次数；以及不在调用方里、被拒的编码。按天的次数另查（页面上是单独的一页）。",
       "attributes": [
         [
           "+",
-          "daily: [(日期, 操作, 次数)]"
+          "last_read: {version: 时间} · denied_since: {version: 次数}"
         ],
         [
           "+",
-          "by_caller · by_version"
-        ],
+          "last_call: {caller: 时间} · by_caller"
+        ]
+      ],
+      "methods": [
         [
           "+",
-          "last_decrypt: {version: 时间}"
-        ],
-        [
-          "+",
-          "last_call: {caller: 时间}"
-        ],
-        [
-          "+",
-          "denied_callers: [(编码, 次数, 最近)]"
+          "denied_callers(granted) -> [(编码, 次数、最近)]"
         ]
       ]
     },
@@ -269,6 +263,12 @@
         [
           "+",
           "days: int"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "cutoff(now) -> 这之前的可以删"
         ]
       ]
     }
@@ -316,9 +316,9 @@
       "description": "creates"
     },
     {
-      "from": "svc",
+      "from": "entry",
       "to": "ret",
-      "description": "清理到哪天"
+      "description": "定时清理：删到哪天"
     }
   ],
   "capabilities": [

@@ -226,12 +226,12 @@ class Maintainer:
         for tenant in await self._sandbox_tenants():
             with TenantScope.enter(tenant):
                 try:
-                    await sandbox.pods.reap_idle()
+                    await sandbox.pods.reaper.reap()
                 except Exception:
                     logger.warning("会话 Pod 闲置回收失败 租户=%s", tenant, exc_info=True)
                 if self._settings.sandbox_enabled:
                     try:
-                        await sandbox.native.reap_idle()
+                        await sandbox.native.reaper.reap()
                     except Exception:
                         logger.warning("原生沙箱闲置回收失败 租户=%s", tenant, exc_info=True)
 

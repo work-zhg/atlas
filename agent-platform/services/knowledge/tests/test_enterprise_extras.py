@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 from atlas_knowledge.errors import Invalid
-from atlas_knowledge.index.embed_cache import CacheEmbedding
-from atlas_knowledge.parse import parse
+from atlas_knowledge.index.embed_cache import CachedEmbedder
+from atlas_knowledge.parse import ParserRouter
 from atlas_knowledge.segment import index_processor as ip
 from conftest import FakeEmbedding, run_indexing
 from pdf_samples import employee_handbook, partly_scanned
@@ -49,20 +49,20 @@ async def _upload(
 
 
 def test_parser_option() -> None:
-    _, rules = ip.normalize_process_rule(
+    _, rules = ip.Chunker.normalize_rule(
         "custom", {**CUSTOM["rules"], "parser": "text"}, doc_form="text_model", max_length=4000
     )
     assert rules["parser"] == "text"
-    _, rules = ip.normalize_process_rule("automatic", None, doc_form="text_model", max_length=4000)
+    _, rules = ip.Chunker.normalize_rule("automatic", None, doc_form="text_model", max_length=4000)
     assert "parser" not in rules  # 默认值不写进规则
     with pytest.raises(Invalid):
-        ip.normalize_process_rule(
+        ip.Chunker.normalize_rule(
             "custom", {"parser": "docling"}, doc_form="text_model", max_length=4000
         )
-    plain = parse("员工手册.pdf", employee_handbook(), "text")
+    plain = ParserRouter.parse("员工手册.pdf", employee_handbook(), "text")
     assert plain.is_plain_text and plain.meta["parser"] == "text"
     assert [b.page for b in plain.blocks] == [1, 2, 3]
-    assert parse("员工手册.pdf", employee_handbook()).meta["parser"] != "text"
+    assert ParserRouter.parse("员工手册.pdf", employee_handbook()).meta["parser"] != "text"
 
 
 # ───────────────────────────────────────────── 解析异常：只警告，不卡检索
@@ -93,7 +93,7 @@ async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -
     from atlas_knowledge.db.models import Dataset
     from atlas_knowledge.db.session import get_sessionmaker
     from atlas_knowledge.document.doc_ok_sync import sync_doc_ok
-    from atlas_knowledge.index.versions import stores
+    from atlas_knowledge.index.versions import WriteTargets
     from atlas_tenancy import TenantScope
     from sqlalchemy import select
 
@@ -110,7 +110,7 @@ async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -
     async with get_sessionmaker()() as s:
         row = await s.scalar(select(Dataset).where(Dataset.uuid == UUID(ds["id"])))
         assert row is not None
-        for store in await stores(s, rt, row):
+        for store in await WriteTargets.stores(s, rt, row):
             await store.set_doc_payloads({held["id"]: {"doc_ok": False}})
 
     async def found() -> set[str]:
@@ -144,7 +144,7 @@ async def test_embedding_tokens_recorded_on_span(rt: Any) -> None:
     from opentelemetry.sdk.trace import TracerProvider
 
     tracer = TracerProvider().get_tracer("t")
-    emb = CacheEmbedding(UsageEmbedding())
+    emb = CachedEmbedder(UsageEmbedding())
     async with get_sessionmaker()() as s:
         with tracer.start_as_current_span("load") as span:
             await emb.embed_documents(s, ["一二三", "四五"], batch=1)
@@ -169,7 +169,7 @@ async def test_query_embedding_cache_hits_with_decoding_redis() -> None:
 
     redis = aioredis.from_url(TEST_REDIS, decode_responses=True)
     try:
-        emb = CacheEmbedding(Counting(), redis=redis)
+        emb = CachedEmbedder(Counting(), redis=redis)
         text = f"请假几天-{id(emb)}"
         first = await emb.embed_query(text)
         assert await emb.embed_query(text) == pytest.approx(first, abs=1e-6)

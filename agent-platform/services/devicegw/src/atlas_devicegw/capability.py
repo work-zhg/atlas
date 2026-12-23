@@ -3,6 +3,7 @@
     SessionRegistry   Agent 服务每轮登记一个会话的真实上游和启动参数，换回会话令牌和网关上的地址
     CapabilityProxy   本机 CLI 拿会话令牌来调模型、MCP、知识库：认令牌 → 换凭据 → 流式转发
     HeaderPolicy      改请求头只写这一处
+    StreamForwarder   流式转发，两个方向都不缓冲
 
 ★ 真实凭据只在这里，从不交给设备：智能体的 Key 是它所有使用者共用的，放到个人电脑上就等于交出去了。
 ★ 会话令牌整个 CLI 会话不变（CLI 启动时读一次），上游每轮整份覆盖：换 Key、收回授权不用重启 CLI。
@@ -12,9 +13,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import secrets
 from typing import Any
 
 import httpx
@@ -22,18 +21,13 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .binding import SessionBinding, SessionGrant, SessionToken, Upstream
 from .settings import GatewaySettings
 from .store import BindingStore
 
-__all__ = ["CapabilityProxy", "HeaderPolicy", "SessionRegistry", "token_hash"]
+__all__ = ["CapabilityProxy", "HeaderPolicy", "SessionRegistry", "StreamForwarder"]
 
 logger = logging.getLogger(__name__)
-
-TOKEN_PREFIX = "dst_"
-
-
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class SessionRegistry:
@@ -53,39 +47,21 @@ class SessionRegistry:
         device: str,
         owner: str,
         launch: dict[str, Any],
-        upstreams: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+        upstreams: list[Upstream],
+    ) -> SessionGrant:
         """登记本轮能力。没有登记（或换了设备）就生成会话令牌；有就沿用，整份覆盖上游和启动参数。"""
-        existing = await self._store.by_thread(thread)
-        if existing is not None and existing["device"] == device and existing["owner"] == owner:
-            token = existing["token"]
-        else:
-            if existing is not None:
+        binding = await self._store.by_thread(thread)
+        if binding is None or not binding.same_place(device, owner):
+            if binding is not None:
                 await self._store.delete(thread)
-            token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-        binding = {
-            "thread": thread,
-            "device": device,
-            "owner": owner,
-            "launch": launch,
-            "upstreams": {
-                u["id"]: {
-                    "kind": u.get("kind", ""),
-                    "url": u["url"],
-                    "headers": u.get("headers") or {},
-                }
-                for u in upstreams
-            },
-            "token": token,
-            "token_hash": token_hash(token),
-        }
+            binding = SessionBinding(thread, device, owner, SessionToken.issue())
+        binding.refresh(launch, upstreams)
         await self._store.save(binding)
-        return {
-            "token": token,
-            "endpoints": {uid: self.endpoint(uid) for uid in binding["upstreams"]},
-        }
+        return SessionGrant(
+            binding.token.value, {uid: self.endpoint(uid) for uid in binding.upstreams}
+        )
 
-    async def get(self, thread: str) -> dict[str, Any] | None:
+    async def get(self, thread: str) -> SessionBinding | None:
         return await self._store.by_thread(thread)
 
     async def revoke(self, thread: str) -> None:
@@ -131,9 +107,9 @@ class HeaderPolicy:
     STRIP_BACK = frozenset({"connection", "keep-alive", "transfer-encoding", "content-length"})
 
     @classmethod
-    def outbound(cls, incoming: Any, upstream: dict[str, Any]) -> dict[str, str]:
+    def outbound(cls, incoming: Any, upstream: Upstream) -> dict[str, str]:
         headers = {k: v for k, v in incoming.items() if k.lower() not in cls.STRIP}
-        headers.update(upstream.get("headers") or {})
+        headers.update(upstream.headers)
         return headers
 
     @classmethod
@@ -150,19 +126,42 @@ def _bearer(request: Request) -> str | None:
     return key or None
 
 
+class StreamForwarder:
+    """流式转发：请求体、响应体都不缓冲 —— 模型逐字输出、MCP 的 SSE 原样实时传回；客户端断开就取消
+    上游请求（响应关掉时 aclose）。"""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def forward(
+        self, request: Request, url: str, headers: dict[str, str]
+    ) -> StreamingResponse:
+        """连不上上游抛 httpx.HTTPError。"""
+        outbound = self._client.build_request(
+            request.method, url, headers=headers, content=request.stream()
+        )
+        resp = await self._client.send(outbound, stream=True)
+        return StreamingResponse(
+            resp.aiter_raw(),
+            status_code=resp.status_code,
+            headers=HeaderPolicy.back(resp.headers),
+            background=BackgroundTask(resp.aclose),
+        )
+
+
 class CapabilityProxy:
     def __init__(self, store: BindingStore, client: httpx.AsyncClient) -> None:
         self._store = store
-        self._client = client
+        self._forwarder = StreamForwarder(client)
 
     async def handle(self, request: Request, upstream_id: str, path: str) -> Response:
         token = _bearer(request)
         if token is None:
             return _error(401, "unauthorized", "缺少会话令牌")
-        binding = await self._store.by_token(token_hash(token))
+        binding = await self._store.by_token(SessionToken(token).hash)
         if binding is None:
             return _error(401, "unauthorized", "会话令牌无效或已作废")
-        upstream = binding["upstreams"].get(upstream_id)
+        upstream = binding.upstream(upstream_id)
         if upstream is None:
             return _error(404, "not_found", f"这个会话没有上游 {upstream_id}")
         if path and not _sent_as_is(path):
@@ -171,26 +170,15 @@ class CapabilityProxy:
             #   别的接口
             return _error(400, "bad_path", "路径里不能有点段、? 或 #")
         await self._store.touch(binding)
-        target = upstream["url"] if not path else upstream["url"].rstrip("/") + "/" + path
+        target = upstream.url if not path else upstream.url.rstrip("/") + "/" + path
         if request.url.query:
             target += "?" + request.url.query
-        outbound = self._client.build_request(
-            request.method,
-            target,
-            headers=HeaderPolicy.outbound(request.headers, upstream),
-            content=request.stream(),
-        )
+        headers = HeaderPolicy.outbound(request.headers, upstream)
         try:
-            resp = await self._client.send(outbound, stream=True)
+            return await self._forwarder.forward(request, target, headers)
         except httpx.HTTPError as exc:
             logger.warning("能力代理连不上上游 %s：%s", upstream_id, exc)
             return _error(502, "upstream_unreachable", "上游服务暂时不可用")
-        return StreamingResponse(
-            resp.aiter_raw(),
-            status_code=resp.status_code,
-            headers=HeaderPolicy.back(resp.headers),
-            background=BackgroundTask(resp.aclose),
-        )
 
 
 def _sent_as_is(path: str) -> bool:

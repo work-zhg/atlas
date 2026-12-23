@@ -23,7 +23,7 @@ from sqlalchemy import select
 from ..db.models import Dataset
 from .keyword import KEYWORDS_PAYLOAD, rerank_keywords
 from .loader import point_texts
-from .versions import stores
+from .versions import WriteTargets
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -49,7 +49,7 @@ async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -
             ds = await s.scalar(select(Dataset).where(Dataset.uuid == dataset_uuid))
             if ds is None:
                 return
-            targets = await stores(s, rt, ds)
+            targets = await WriteTargets.stores(s, rt, ds)
         # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
         missing = {
             i: await store.points_missing(KEYWORDS_PAYLOAD, ["kind"])

@@ -7,12 +7,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from ..datasets import DatasetDef, TimeGrain
 from .model import Compare, Condition
 
-__all__ = ["shifted"]
+__all__ = ["ComparePeriod"]
 
 
 def _add_months(d: date, months: int) -> date:
@@ -26,28 +27,34 @@ def _add_months(d: date, months: int) -> date:
     return date(year, month, 28)
 
 
-def shifted(
-    conditions: list[Condition], defn: DatasetDef, mode: Compare
-) -> tuple[list[Condition] | None, str | None]:
-    """→ (对比期的条件, 不能比的原因)。"""
-    tf = defn.time_field
-    idx = next((i for i, c in enumerate(conditions) if c.field == tf and c.op == "range"), None)
-    if tf is None or idx is None:
-        return None, "没有时间范围，不能比"
-    cond = conditions[idx]
-    raw_start = cond.values[0] if cond.values else None
-    raw_end = cond.values[1] if len(cond.values) > 1 else None
-    if not raw_start or not raw_end:
-        return None, "时间范围不完整，不能比"
-    start, end = date.fromisoformat(str(raw_start)[:10]), date.fromisoformat(str(raw_end)[:10])
-    if mode is Compare.YOY:
-        new_start, new_end = _add_months(start, -12), _add_months(end, -12)
-    elif defn.time_grain == TimeGrain.MONTH.value and start.day == 1 and end.day == 1:
-        months = (end.year - start.year) * 12 + end.month - start.month
-        new_start, new_end = _add_months(start, -months), start
-    else:
-        days = (end - start).days
-        new_start, new_end = start - timedelta(days=days), start
-    out = list(conditions)
-    out[idx] = cond.model_copy(update={"values": [new_start.isoformat(), new_end.isoformat()]})
-    return out, None
+@dataclass(frozen=True)
+class ComparePeriod:
+    """对比期：把时间条件往前挪一段，其余条件不动。"""
+
+    mode: Compare
+
+    def shifted(
+        self, conditions: list[Condition], defn: DatasetDef
+    ) -> tuple[list[Condition] | None, str | None]:
+        """→ (对比期的条件, 不能比的原因)。"""
+        tf = defn.time_field
+        idx = next((i for i, c in enumerate(conditions) if c.field == tf and c.op == "range"), None)
+        if tf is None or idx is None:
+            return None, "没有时间范围，不能比"
+        cond = conditions[idx]
+        raw_start = cond.values[0] if cond.values else None
+        raw_end = cond.values[1] if len(cond.values) > 1 else None
+        if not raw_start or not raw_end:
+            return None, "时间范围不完整，不能比"
+        start, end = date.fromisoformat(str(raw_start)[:10]), date.fromisoformat(str(raw_end)[:10])
+        if self.mode is Compare.YOY:
+            new_start, new_end = _add_months(start, -12), _add_months(end, -12)
+        elif defn.time_grain == TimeGrain.MONTH.value and start.day == 1 and end.day == 1:
+            months = (end.year - start.year) * 12 + end.month - start.month
+            new_start, new_end = _add_months(start, -months), start
+        else:
+            days = (end - start).days
+            new_start, new_end = start - timedelta(days=days), start
+        out = list(conditions)
+        out[idx] = cond.model_copy(update={"values": [new_start.isoformat(), new_end.isoformat()]})
+        return out, None

@@ -1,10 +1,11 @@
 """原生运行时：把一段跑成 TraceEvent 流（c4-model/agent/native-runtime/code-native-runtime.html）。
 
 server 用它只有两步：先把这一段的能力收成 Capabilities（IO 都在 server），再交给这里
-**装配**（assemble）、**驱动**（runner.run）。
+**装配**（GraphBuilder）、**驱动**（TurnDriver）。
 
     assemble       spec + 能力 → 图。装哪些中间件、什么顺序、系统提示词怎么拼，只在这里定
-    runner         驱动图，产出 TraceEvent 流；永不向调用方抛异常（失败也是事件）
+    prompt         系统提示词的分层（PromptLayers）
+    runner         TurnDriver：驱动图，产出 TraceEvent 流；永不向调用方抛异常（失败也是事件）
     context        上下文流水线（槽位 ④）按 spec 和端口拼出来
     summarize      压缩用的摘要器
     tools          server 交来的 ToolSpec → 框架的工具
@@ -16,7 +17,7 @@ server 用它只有两步：先把这一段的能力收成 Capabilities（IO 都
     tool_registry  内置工具目录：名字、可用性、中间件工厂的唯一来源
     skill_events   技能加载的事件
 
-★ 装配入口是 runtime.assemble.assemble（不在包级转出：函数名和子模块同名，转出会遮住模块）。
+★ 装配入口是 runtime.assemble.GraphBuilder.build，驱动入口是 runtime.runner.TurnDriver.run。
 ★ 这是 engine 里唯一面向 langchain / langgraph 的一层：server 不 import 框架，也不 import
   kernel，只认 contracts 和这里（import-linter）。kernel 里 server 要用的几样（自动模式判断器的
   数据、提问的答案解析、接管的参数校验和结果文字）由这里转出。
@@ -29,7 +30,7 @@ from atlas_engine.kernel.middleware.auto_judge import Instruction, JudgeSetup
 from atlas_engine.kernel.middleware.takeover import (
     TAKEOVER_DESCRIPTION,
     TakeoverAsk,
-    takeover_result,
+    TakeoverResult,
 )
 from atlas_engine.runtime.assemble import Capabilities, JudgePort
 from atlas_engine.runtime.context import ContextLimits, ContextPorts
@@ -48,9 +49,9 @@ __all__ = [
     "JudgeSetup",
     "Summarizer",
     "TakeoverAsk",
+    "TakeoverResult",
     "Transcript",
     "build_chat_model",
     "complete",
     "resolve_answers",
-    "takeover_result",
 ]

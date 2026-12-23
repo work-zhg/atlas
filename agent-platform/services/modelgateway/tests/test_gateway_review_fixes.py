@@ -19,7 +19,6 @@ import httpcore
 import httpx
 import pytest
 from atlas_kmsclient import KmsClient
-from atlas_modelgateway import notify
 from atlas_modelgateway.accounts import AccountInput, AccountService
 from atlas_modelgateway.crypto import SecretCipher
 from atlas_modelgateway.db.models import GwApiKey, GwModelCall
@@ -30,6 +29,7 @@ from atlas_modelgateway.gateway.config import ConfigSnapshot
 from atlas_modelgateway.gateway.format.codecs import AnthropicCodec, OutContext
 from atlas_modelgateway.gateway.metering import CallRecord, CostCalculator, RecordQueue
 from atlas_modelgateway.kms import ModelSecrets
+from atlas_modelgateway.notify import ConfigNotifier
 from atlas_modelgateway.provider import ProviderCatalog
 from atlas_modelgateway.settings import get_settings
 from atlas_modelgateway.shared.health import RouteHealth
@@ -207,9 +207,17 @@ class _FakeRedisDict:
         return 1 if self.kv.pop(key, None) is not None else 0
 
 
+async def _reloaded(snap: ConfigSnapshot) -> None:
+    """等后台重新加载做完。不按固定时间等：机器慢时 50 毫秒查不完库。"""
+    await asyncio.sleep(0.05)
+    async with asyncio.timeout(5):
+        while snap._reloading:
+            await asyncio.sleep(0.01)
+
+
 async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation() -> None:
     redis = _FakeRedisDict()
-    notify.connect(redis)
+    ConfigNotifier.connect(redis)
     try:
         sa = await seed(TENANT_A, routes=[RouteSpec("a.test")])
         await seed(TENANT_B, routes=[RouteSpec("b.test")])
@@ -224,12 +232,12 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
 
         # 仅修改租户 A 的配置：租户 B 的内存快照引用保持不变（零重拉、零重解密）
         async with get_sessionmaker()() as session:
-            notify.mark(session, tenant=TENANT_A, tenant_changed=True)
+            ConfigNotifier.mark(session, tenant=TENANT_A, tenant_changed=True)
             await session.commit()
-            await notify.flush(session)
+            await ConfigNotifier.flush(session)
 
         _ = await snap.tenant(TENANT_A)  # 触发租户 A 后台热刷新
-        await asyncio.sleep(0.05)
+        await _reloaded(snap)
         cfg_a2 = await snap.tenant(TENANT_A)
         cfg_b2 = await snap.tenant(TENANT_B)
         assert cfg_a2.version != cfg_a1.version
@@ -239,7 +247,7 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
         with TenantScope.enter(TENANT_A):
             async with get_sessionmaker()() as session:
                 await session.execute(update(GwApiKey).values(status="blocked"))
-                notify.mark(
+                ConfigNotifier.mark(
                     session,
                     tenant=TENANT_A,
                     tenant_changed=False,
@@ -247,12 +255,12 @@ async def test_tenant_isolated_config_versioning_and_zero_window_key_revocation(
                     evict_digests=[key_digest(sa.secret)],
                 )
                 await session.commit()
-                await notify.flush(session)
+                await ConfigNotifier.flush(session)
 
         key_a2 = await snap.key_by_digest(key_digest(sa.secret))
         assert key_a2 is not None and key_a2.status == "blocked"
     finally:
-        notify.connect(None)
+        ConfigNotifier.connect(None)
 
 
 async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_missed() -> None:
@@ -260,7 +268,7 @@ async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_misse
     redis = _FakeRedisDict()
     broker = LocalBroker()
     admin, gateway = Notices.local(broker), Notices.local(broker)
-    notify.connect(redis, admin)
+    ConfigNotifier.connect(redis, admin)
     snap = ConfigSnapshot(get_sessionmaker(), _secrets(), VersionWatch(redis, check_s=60.0))
     snap.follow_changes(gateway)
     gateway.start()
@@ -276,9 +284,9 @@ async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_misse
             with TenantScope.enter(TENANT_A):
                 async with get_sessionmaker()() as session:
                     await session.execute(update(GwApiKey).values(status=status))
-                    notify.mark(session, tenant_changed=False, evict_digests=[digest])
+                    ConfigNotifier.mark(session, tenant_changed=False, evict_digests=[digest])
                     await session.commit()
-                    await notify.flush(session)
+                    await ConfigNotifier.flush(session)
             await asyncio.sleep(0.02)
 
         await set_key("blocked")
@@ -288,11 +296,11 @@ async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_misse
         redis.pipelines = 0
         async with get_sessionmaker()() as session:
             for tenant in (TENANT_A, TENANT_B):
-                notify.mark(session, tenant=tenant)
+                ConfigNotifier.mark(session, tenant=tenant)
             await session.commit()
-            await notify.flush(session)
+            await ConfigNotifier.flush(session)
         assert redis.pipelines == 1
-        await asyncio.sleep(0.05)
+        await _reloaded(snap)
         assert await snap.tenant(TENANT_A) is not a1 and await snap.tenant(TENANT_B) is not b1
 
         # 断线期间停用 Key：没收到通知，版本号也还没到时间看；连上后补一次就生效
@@ -304,7 +312,7 @@ async def test_change_reaches_other_gateways_by_notice_and_catches_up_when_misse
         await asyncio.sleep(0.02)
         assert (await snap.key_by_digest(digest)).status == "active"  # type: ignore[union-attr]
     finally:
-        notify.connect(None)
+        ConfigNotifier.connect(None)
         await gateway.stop()
 
 
@@ -330,7 +338,7 @@ async def test_a_lost_version_bump_still_expires() -> None:
     now += 2
     assert (await snap.key_by_digest(digest)).status == "blocked"  # type: ignore[union-attr]
     await snap.tenant(TENANT_A)  # 后台重新加载
-    await asyncio.sleep(0.05)
+    await _reloaded(snap)
     assert await snap.tenant(TENANT_A) is not first
 
 

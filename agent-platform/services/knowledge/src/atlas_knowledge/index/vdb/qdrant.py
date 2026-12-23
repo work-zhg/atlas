@@ -15,9 +15,9 @@ from typing import Any
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-from .base import BaseVector, Hit, VectorPoint
+from .base import Hit, VectorPoint, VectorStore
 
-__all__ = ["QdrantVector"]
+__all__ = ["QdrantStore"]
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def _doc_filter(document_uuids: list[str]) -> models.Filter:
     )
 
 
-class QdrantVector(BaseVector):
+class QdrantStore(VectorStore):
     def __init__(
         self, client: AsyncQdrantClient, collection: str, known: set[str] | None = None
     ) -> None:

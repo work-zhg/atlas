@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from atlas_tenancy import TenantOwned
@@ -12,7 +13,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Base, Keys, Stamped
 from ..db.types import UTCDateTime, UUIDType
 
-__all__ = ["FlowSpace"]
+__all__ = ["FlowSpace", "SpaceStatus"]
+
+
+class SpaceStatus(StrEnum):
+    """只有可读写时能上传、能让节点会话写；只读后只能看和下载。"""
+
+    APPLYING = "applying"
+    ACTIVE = "active"
+    READONLY = "readonly"
+    RELEASED = "released"
+
+    @property
+    def readable(self) -> bool:
+        return self in (SpaceStatus.ACTIVE, SpaceStatus.READONLY)
 
 
 class FlowSpace(TenantOwned, Keys, Stamped, Base):
@@ -27,8 +41,8 @@ class FlowSpace(TenantOwned, Keys, Stamped, Base):
     process_uuid: Mapped[UUID | None] = mapped_column(UUIDType)
     #: 申请时给 Atlas 的显示名（流程标题）
     title: Mapped[str] = mapped_column(String(100), nullable=False)
-    #: applying / active / readonly / released
-    status: Mapped[str] = mapped_column(String(16), default="applying", nullable=False)
+    #: SpaceStatus
+    status: Mapped[str] = mapped_column(String(16), default=SpaceStatus.APPLYING, nullable=False)
     created_by: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     released_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     release_reason: Mapped[str | None] = mapped_column(String(16))
@@ -40,4 +54,4 @@ class FlowSpace(TenantOwned, Keys, Stamped, Base):
     )
 
     def can_write(self) -> bool:
-        return self.status == "active"
+        return self.status == SpaceStatus.ACTIVE

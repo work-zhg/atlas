@@ -24,12 +24,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..dataset.fields import FieldDef
 from ..errors import Invalid
 from ..models.llm import Breaker, ChatModel, parse_json
 from ..ragdoc import text_hash
-from .filters import FieldDef, validate_filter
+from .filters import RetrievalScope
 
-__all__ = ["QueryPlan", "understand"]
+__all__ = ["QueryPlan", "QueryUnderstanding"]
 
 logger = logging.getLogger(__name__)
 
@@ -133,92 +134,98 @@ def _history_text(history: list[dict[str, str]]) -> str:
     return "对话历史：\n" + "\n".join(lines) + "\n" if lines else ""
 
 
-async def understand(
-    query: str,
-    *,
-    cfg: dict[str, Any],
-    llm: ChatModel | None,
-    redis: Any = None,
-    history: list[dict[str, str]] | None = None,
-    fields: dict[str, FieldDef] | None = None,
-    datasets: list[dict[str, str]] | None = None,
-    timeout_s: float = _TIMEOUT_S,
-    breaker: Breaker | None = None,
-) -> QueryPlan:
-    """datasets：[{id, name, description}]，只在需要路由时传。
+class QueryUnderstanding:
+    """检索前的一次模型调用：改写、多表述、拆分、抽条件、选库。失败就用原问题检索。"""
 
-    breaker：模型连续失败后的冷却期里不调用（缓存命中照常用），直接按原问题检索 ——
-    模型不可用时每次检索都要等一次失败（多知识集压测 2026-12-15）。
-    """
-    history = [t for t in history or [] if t.get("content")]
-    extractable = [f for f in (fields or {}).values() if f.llm_extract]
-    rewrite = bool(history) and (len(query) <= _SHORT or bool(_REFERENCE.search(query)))
-    multi = bool(cfg.get("multi_query"))
-    hyde = bool(cfg.get("hyde"))
-    decompose = bool(cfg.get("decompose"))
-    use_fields = extractable if cfg.get("filter_extraction", True) else []
-    route = datasets if datasets and len(datasets) > int(cfg.get("routing_threshold", 20)) else []
-    if not (rewrite or multi or hyde or decompose or use_fields or route):
-        return QueryPlan.plain(query)
-    if llm is None:
-        return QueryPlan.plain(query, skipped="未配置 LLM")
+    @staticmethod
+    async def understand(
+        query: str,
+        *,
+        cfg: dict[str, Any],
+        llm: ChatModel | None,
+        redis: Any = None,
+        history: list[dict[str, str]] | None = None,
+        fields: dict[str, FieldDef] | None = None,
+        datasets: list[dict[str, str]] | None = None,
+        timeout_s: float = _TIMEOUT_S,
+        breaker: Breaker | None = None,
+    ) -> QueryPlan:
+        """datasets：[{id, name, description}]，只在需要路由时传。
 
-    tasks, keys = _tasks(
-        rewrite=rewrite,
-        multi=multi,
-        hyde=hyde,
-        decompose=decompose,
-        fields=use_fields,
-        datasets=route,
-    )
-    prompt = _PROMPT.format(
-        tasks="\n".join(f"{i}. {t}" for i, t in enumerate(tasks, 1)),
-        context=_history_text(history) if rewrite else "",
-        query=query,
-        keys="\n".join(keys),
-    )
-    key = f"kb:qu:{llm.model}:{text_hash(prompt)}"
-    raw: str | None = None
-    try:
-        if redis is not None:
-            hit = await redis.get(key)
-            raw = hit.decode() if isinstance(hit, bytes) else hit
-        if raw is None:
-            if breaker is not None and breaker.is_open:
-                return QueryPlan.plain(query, skipped="模型暂时不可用")
-            try:
-                raw = await asyncio.wait_for(
-                    llm.complete(
-                        [{"role": "user", "content": prompt}], max_tokens=600, json_mode=True
-                    ),
-                    timeout=timeout_s,
-                )
-                data = parse_json(raw)
-                if not isinstance(data, dict):
-                    raise ValueError("输出不是 JSON 对象")
-            except Exception:
-                if breaker is not None:
-                    breaker.failed()
-                raise
-            if breaker is not None:
-                breaker.succeeded()
+        breaker：模型连续失败后的冷却期里不调用（缓存命中照常用），直接按原问题检索 ——
+        模型不可用时每次检索都要等一次失败（多知识集压测 2026-12-15）。
+        """
+        history = [t for t in history or [] if t.get("content")]
+        extractable = [f for f in (fields or {}).values() if f.llm_extract]
+        rewrite = bool(history) and (len(query) <= _SHORT or bool(_REFERENCE.search(query)))
+        multi = bool(cfg.get("multi_query"))
+        hyde = bool(cfg.get("hyde"))
+        decompose = bool(cfg.get("decompose"))
+        use_fields = extractable if cfg.get("filter_extraction", True) else []
+        route = (
+            datasets if datasets and len(datasets) > int(cfg.get("routing_threshold", 20)) else []
+        )
+        if not (rewrite or multi or hyde or decompose or use_fields or route):
+            return QueryPlan.plain(query)
+        if llm is None:
+            return QueryPlan.plain(query, skipped="未配置 LLM")
+
+        tasks, keys = _tasks(
+            rewrite=rewrite,
+            multi=multi,
+            hyde=hyde,
+            decompose=decompose,
+            fields=use_fields,
+            datasets=route,
+        )
+        prompt = _PROMPT.format(
+            tasks="\n".join(f"{i}. {t}" for i, t in enumerate(tasks, 1)),
+            context=_history_text(history) if rewrite else "",
+            query=query,
+            keys="\n".join(keys),
+        )
+        key = f"kb:qu:{llm.model}:{text_hash(prompt)}"
+        raw: str | None = None
+        try:
             if redis is not None:
-                await redis.set(key, json.dumps(data, ensure_ascii=False), ex=_CACHE_TTL_S)
-        else:
-            data = json.loads(raw)  # 只缓存过校验通过的 JSON 对象
-    except Exception as exc:
-        logger.warning("查询理解失败，按原问题检索：%s", exc)
-        return QueryPlan.plain(query, error=str(exc)[:200])
-    return _plan(
-        query,
-        data,
-        rewrite=rewrite,
-        multi=multi,
-        hyde=hyde,
-        decompose=decompose,
-        fields=use_fields,
-        route=route,
-    )
+                hit = await redis.get(key)
+                raw = hit.decode() if isinstance(hit, bytes) else hit
+            if raw is None:
+                if breaker is not None and breaker.is_open:
+                    return QueryPlan.plain(query, skipped="模型暂时不可用")
+                try:
+                    raw = await asyncio.wait_for(
+                        llm.complete(
+                            [{"role": "user", "content": prompt}], max_tokens=600, json_mode=True
+                        ),
+                        timeout=timeout_s,
+                    )
+                    data = parse_json(raw)
+                    if not isinstance(data, dict):
+                        raise ValueError("输出不是 JSON 对象")
+                except Exception:
+                    if breaker is not None:
+                        breaker.failed()
+                    raise
+                if breaker is not None:
+                    breaker.succeeded()
+                if redis is not None:
+                    await redis.set(key, json.dumps(data, ensure_ascii=False), ex=_CACHE_TTL_S)
+            else:
+                data = json.loads(raw)  # 只缓存过校验通过的 JSON 对象
+        except Exception as exc:
+            logger.warning("查询理解失败，按原问题检索：%s", exc)
+            return QueryPlan.plain(query, error=str(exc)[:200])
+        return _plan(
+            query,
+            data,
+            rewrite=rewrite,
+            multi=multi,
+            hyde=hyde,
+            decompose=decompose,
+            fields=use_fields,
+            route=route,
+        )
 
 
 def _texts(v: Any, limit: int) -> list[str]:
@@ -264,7 +271,7 @@ def _plan(
             if not isinstance(item, dict) or item.get("field") not in by_name:
                 continue
             try:
-                ok = validate_filter(item, by_name)
+                ok = RetrievalScope.validate(item, by_name)
             except Invalid:
                 continue
             if ok:

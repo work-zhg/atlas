@@ -164,7 +164,7 @@ EVERYONE = KnowledgeSpec(scope="all_readable")
 async def test_no_knowledge_sets_asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb(["x"], seen))
-    got = await kb.resolve_knowledge(object(), KnowledgeSpec())
+    got = await kb.KnowledgeService(object()).resolve(KnowledgeSpec())
     assert got.turn is None and got.notices() == [] and seen == []
 
 
@@ -173,7 +173,7 @@ async def test_all_readable_expands_to_readable_sets(monkeypatch: pytest.MonkeyP
     seen: list[str] = []
     ids = [f"ds-{i:02d}" for i in range(25)]
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb(ids, seen))
-    got = await kb.resolve_knowledge(object(), EVERYONE)
+    got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is not None and got.notices() == []
     assert [s.id for s in got.turn.sets] == ids
     assert seen == ["/v1/knowledge-sets/readable"]
@@ -183,14 +183,14 @@ async def test_all_readable_with_nothing_readable_disables_retrieval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb([], []))
-    got = await kb.resolve_knowledge(object(), EVERYONE)
+    got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is None and got.notices() == []
 
 
 async def test_all_readable_without_knowledge_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """没接知识库 = 没有能读的库：不检索、不报错（默认智能体在没部署知识库的环境也能用）。"""
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: None)
-    got = await kb.resolve_knowledge(object(), EVERYONE)
+    got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is None and got.notices() == []
 
 
@@ -199,7 +199,7 @@ async def test_all_readable_when_knowledge_down_tells_user(
 ) -> None:
     """知识库不可用：这一轮照常进行，但要告诉用户没用知识库（不静默少一种能力）。"""
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb(None, []))
-    got = await kb.resolve_knowledge(object(), EVERYONE)
+    got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is None
     [(_, data)] = got.notices()
     assert "知识库" in data["message"]

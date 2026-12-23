@@ -24,10 +24,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..segment.structure import _detect_cn_levels
-from .docir import Block, DocIR
+from .docir import Block, DocIR, ParseReport
+from .headings import detect_cn_levels
 
-__all__ = ["parse"]
+__all__ = ["PdfLayoutParser"]
 
 logger = logging.getLogger(__name__)
 
@@ -415,7 +415,7 @@ def _assign_headings(
             levels[id(ln)] = by_pattern[pat]
     # 其余编号标题（第一章 / 一、/ 1.1）：字号与正文一样的文档靠它
     short = [ln for ln in lines if id(ln) not in levels and len(ln.text) <= 50]
-    cn = _detect_cn_levels([ln.text for ln in short])
+    cn = detect_cn_levels([ln.text for ln in short])
     base = max(levels.values(), default=0)
     for i, lvl in cn.items():
         levels[id(short[i])] = base + lvl + 1
@@ -480,136 +480,142 @@ def _render_image(
         return None
 
 
-def parse(data: bytes, filename: str = "") -> DocIR:
-    import pdfplumber
-    import pypdfium2 as pdfium
+class PdfLayoutParser:
+    """PDF 版面感知解析（步骤见模块说明）。"""
 
-    pages: list[_Page] = []
-    with pdfplumber.open(io.BytesIO(data)) as pdf:
-        for number, page in enumerate(pdf.pages, start=1):
-            try:
-                pages.append(_analyze_page(page, number))
-            finally:
-                # ★ 每页分析完就放掉 pdfplumber 的缓存：它把每个字符缓存成一个 dict（约 2 KB），
-                #   不关的话要等整份解析完才释放，内存 ≈ 4 MB × 页数（500 页峰值 2 GB）。
-                #   分析结果已经在 _Page 里，之后不再回头读 pdfplumber 的页面
-                page.close()
+    @staticmethod
+    def parse(data: bytes, filename: str = "") -> DocIR:
+        import pdfplumber
+        import pypdfium2 as pdfium
 
-    removed = _strip_headers_footers(pages)
-    _strip_repeated_images(pages)
-    ordered = {p.number: _reading_order(p) for p in pages}
-    headings = _assign_headings(pages, ordered, _toc_levels(data))
+        pages: list[_Page] = []
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            for number, page in enumerate(pdf.pages, start=1):
+                try:
+                    pages.append(_analyze_page(page, number))
+                finally:
+                    # ★ 每页分析完就放掉 pdfplumber 的缓存：它把每个字符缓存成一个 dict（约 2 KB），
+                    #   不关的话要等整份解析完才释放，内存 ≈ 4 MB × 页数（500 页峰值 2 GB）。
+                    #   分析结果已经在 _Page 里，之后不再回头读 pdfplumber 的页面
+                    page.close()
 
-    ir = DocIR(meta={"parser": "pdf_layout", "page_count": len(pages)})
-    renderer = pdfium.PdfDocument(data)
-    n_images = n_tables = 0
-    try:
-        for p in pages:
-            para: Block | None = None
-            para_line: _Line | None = None
-            first_item = True
-            for it in ordered[p.number]:
-                if it.kind == "line" and it.line is not None:
-                    ln = it.line
-                    level = headings.get(id(ln))
-                    if level is not None:
-                        prev = ir.blocks[-1] if ir.blocks else None
-                        # 换行的长标题：同级、同页、紧挨着 → 合并
-                        if (
-                            prev is not None
-                            and prev.type == "heading"
-                            and prev.level == level
-                            and prev.page == p.number
-                            and para_line is not None
-                            and ln.top - para_line.bottom < 0.8 * ln.size
-                        ):
-                            prev.text = _join(prev.text, ln.text)
-                            prev.bbox = _union(prev.bbox, ln)
-                        else:
-                            ir.blocks.append(
-                                Block(
-                                    type="heading",
-                                    text=ln.text,
-                                    level=level,
-                                    page=p.number,
-                                    bbox=_box(ln),
+        removed = _strip_headers_footers(pages)
+        _strip_repeated_images(pages)
+        ordered = {p.number: _reading_order(p) for p in pages}
+        headings = _assign_headings(pages, ordered, _toc_levels(data))
+
+        ir = DocIR(meta={"parser": "pdf_layout", "page_count": len(pages)})
+        renderer = pdfium.PdfDocument(data)
+        n_images = n_tables = 0
+        try:
+            for p in pages:
+                para: Block | None = None
+                para_line: _Line | None = None
+                first_item = True
+                for it in ordered[p.number]:
+                    if it.kind == "line" and it.line is not None:
+                        ln = it.line
+                        level = headings.get(id(ln))
+                        if level is not None:
+                            prev = ir.blocks[-1] if ir.blocks else None
+                            # 换行的长标题：同级、同页、紧挨着 → 合并
+                            if (
+                                prev is not None
+                                and prev.type == "heading"
+                                and prev.level == level
+                                and prev.page == p.number
+                                and para_line is not None
+                                and ln.top - para_line.bottom < 0.8 * ln.size
+                            ):
+                                prev.text = _join(prev.text, ln.text)
+                                prev.bbox = _union(prev.bbox, ln)
+                            else:
+                                ir.blocks.append(
+                                    Block(
+                                        type="heading",
+                                        text=ln.text,
+                                        level=level,
+                                        page=p.number,
+                                        bbox=_box(ln),
+                                    )
                                 )
+                            para, para_line = None, ln
+                            first_item = False
+                            continue
+                        if (
+                            para is not None
+                            and para_line is not None
+                            and _same_paragraph(para_line, ln)
+                        ):
+                            para.text = (
+                                f"{para.text}\n{ln.text}" if ln.mono else _join(para.text, ln.text)
                             )
-                        para, para_line = None, ln
+                            para.bbox = _union(para.bbox, ln)
+                            para_line = ln
+                            continue
+                        kind = (
+                            "code"
+                            if ln.mono
+                            else "list_item"
+                            if _LIST_START.match(ln.text)
+                            else "paragraph"
+                        )
+                        if kind == "paragraph" and _CAPTION.match(ln.text) and len(ln.text) <= 80:
+                            kind = "caption"
+                        para = Block(type=kind, text=ln.text, page=p.number, bbox=_box(ln))
+                        ir.blocks.append(para)
+                        para_line = ln
                         first_item = False
                         continue
-                    if (
-                        para is not None
-                        and para_line is not None
-                        and _same_paragraph(para_line, ln)
-                    ):
-                        para.text = (
-                            f"{para.text}\n{ln.text}" if ln.mono else _join(para.text, ln.text)
+
+                    para, para_line = None, None
+                    if it.kind == "table" and it.rows:
+                        prev = ir.blocks[-1] if ir.blocks else None
+                        # 跨页续表：本页第一个内容就是表格，上一页以同列数的表格结束
+                        if (
+                            first_item
+                            and prev is not None
+                            and prev.type == "table"
+                            and prev.page == p.number - 1
+                            and prev.table
+                            and len(prev.table["rows"][0]) == len(it.rows[0])
+                        ):
+                            rows = it.rows[1:] if it.rows[0] == prev.table["rows"][0] else it.rows
+                            prev.table["rows"].extend(rows)
+                            prev.attrs.setdefault("pages", [prev.page]).append(p.number)
+                        else:
+                            n_tables += 1
+                            ir.blocks.append(
+                                Block(
+                                    type="table",
+                                    table={"rows": it.rows, "header_rows": 1},
+                                    page=p.number,
+                                    bbox=[round(v, 1) for v in (it.x0, it.top, it.x1, it.bottom)],
+                                )
+                            )
+                    elif it.kind == "image" and it.image and n_images < _IMG_MAX:
+                        blob = _render_image(
+                            renderer, p.number, p.height, p.width, it.image["bbox"]
                         )
-                        para.bbox = _union(para.bbox, ln)
-                        para_line = ln
-                        continue
-                    kind = (
-                        "code"
-                        if ln.mono
-                        else "list_item"
-                        if _LIST_START.match(ln.text)
-                        else "paragraph"
-                    )
-                    if kind == "paragraph" and _CAPTION.match(ln.text) and len(ln.text) <= 80:
-                        kind = "caption"
-                    para = Block(type=kind, text=ln.text, page=p.number, bbox=_box(ln))
-                    ir.blocks.append(para)
-                    para_line = ln
+                        if blob:
+                            n_images += 1
+                            image_id = f"img{n_images}"
+                            ir.images[image_id] = (blob, "image/png")
+                            ir.blocks.append(
+                                Block(
+                                    type="image",
+                                    page=p.number,
+                                    bbox=[round(v, 1) for v in it.image["bbox"]],
+                                    attrs={"image_id": image_id},
+                                )
+                            )
                     first_item = False
-                    continue
+        finally:
+            renderer.close()
 
-                para, para_line = None, None
-                if it.kind == "table" and it.rows:
-                    prev = ir.blocks[-1] if ir.blocks else None
-                    # 跨页续表：本页第一个内容就是表格，上一页以同列数的表格结束
-                    if (
-                        first_item
-                        and prev is not None
-                        and prev.type == "table"
-                        and prev.page == p.number - 1
-                        and prev.table
-                        and len(prev.table["rows"][0]) == len(it.rows[0])
-                    ):
-                        rows = it.rows[1:] if it.rows[0] == prev.table["rows"][0] else it.rows
-                        prev.table["rows"].extend(rows)
-                        prev.attrs.setdefault("pages", [prev.page]).append(p.number)
-                    else:
-                        n_tables += 1
-                        ir.blocks.append(
-                            Block(
-                                type="table",
-                                table={"rows": it.rows, "header_rows": 1},
-                                page=p.number,
-                                bbox=[round(v, 1) for v in (it.x0, it.top, it.x1, it.bottom)],
-                            )
-                        )
-                elif it.kind == "image" and it.image and n_images < _IMG_MAX:
-                    blob = _render_image(renderer, p.number, p.height, p.width, it.image["bbox"])
-                    if blob:
-                        n_images += 1
-                        image_id = f"img{n_images}"
-                        ir.images[image_id] = (blob, "image/png")
-                        ir.blocks.append(
-                            Block(
-                                type="image",
-                                page=p.number,
-                                bbox=[round(v, 1) for v in it.image["bbox"]],
-                                attrs={"image_id": image_id},
-                            )
-                        )
-                first_item = False
-    finally:
-        renderer.close()
-
-    _attach_pdf_captions(ir.blocks)
-    ir.report = _report(pages, ir, removed)
-    return ir
+        _attach_pdf_captions(ir.blocks)
+        ir.report = _report(pages, ir, removed)
+        return ir
 
 
 def _box(ln: _Line) -> list[float]:
@@ -643,7 +649,7 @@ def _attach_pdf_captions(blocks: list[Block]) -> None:
 # ───────────────────────────────────────────── ⑤ 质量
 
 
-def _report(pages: list[_Page], ir: DocIR, removed: list[str]) -> dict[str, Any]:
+def _report(pages: list[_Page], ir: DocIR, removed: list[str]) -> ParseReport:
     scanned = [p.number for p in pages if p.chars < 10 and p.image_cover >= 0.4]
     empty = [p.number for p in pages if p.chars < 10]
     total = sum(p.chars for p in pages) or 1

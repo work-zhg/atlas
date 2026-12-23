@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any, Literal, Protocol
@@ -40,7 +40,8 @@ from ..approval import ApprovalService
 from ..config import Settings
 from ..db.models import AgentVersion, Message, Run, Thread
 from ..outbound import CallIdentity, use_identity
-from ..redisx import shared_redis
+from ..redisx import shared_events_redis, shared_redis
+from ..repositories.carried_state import CarriedStateRepository
 from ..repositories.cli_session import CliSessionRepository
 from ..repositories.event_archive import EventArchive
 from ..repositories.run import LeaseLost, RunRepository
@@ -49,7 +50,7 @@ from ..repositories.skill_usage import SkillUsageRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..schemas.agent import AgentSpecIn
-from ..services.subagent import subagent_results
+from ..services.subagent import SubAgentResult
 from ..services.title import fallback_title
 from ..stream.relay import EventRelay
 from ..telemetry.run_trace import RunTrace
@@ -72,19 +73,6 @@ def _last_chat_input(rows: list[Message]) -> int | None:
         if rows[index].role == "user" and rows[index].kind == KIND_CHAT:
             return index
     return None
-
-
-async def _save_approval_mode(
-    session: AsyncSession, run_id: UUID, thread_id: UUID, mode: str
-) -> None:
-    """计划获批后的新模式。
-
-    run 续跑、接管时从 run.approval_mode 读；会话记住它，作用于下一条消息。
-    """
-    await session.execute(update(Run).where(Run.run_uuid == run_id).values(approval_mode=mode))
-    await session.execute(
-        update(Thread).where(Thread.thread_uuid == thread_id).values(approval_mode=mode)
-    )
 
 
 def _spec_from_version(version: AgentVersion, *, slug: str, name: str) -> AgentSpec:
@@ -263,7 +251,7 @@ class SegmentLoader:
             decisions=decisions,
             approval_mode=approval_mode,
             # ★ 与 waiting_on 一样从库里读：续跑段、接管段可能落在任何一个实例上
-            run_state=await RunRecordRepository(session).load_state(run.run_uuid),
+            run_state=await CarriedStateRepository(session).load(run.run_uuid),
         )
 
     async def resume_state(
@@ -299,7 +287,7 @@ class SegmentLoader:
         decisions: dict[str, Any] = {t: o for t, o in outcomes.items() if o["status"] != "pending"}
         # 接管时要重放的调用（Recovery.apply 登记的）：结果就是「用同一个调用再执行一次」
         decisions |= {t: {"status": "replay"} for t in tokens.get("replay", [])}
-        decisions |= await subagent_results(session, tokens.get("subagent", []))
+        decisions |= await SubAgentResult.of(session, tokens.get("subagent", []))
         return waits, decisions
 
 
@@ -310,6 +298,129 @@ def _fallback_title(segment: Segment) -> dict[str, Any] | None:
         return None
     question = extract_text(segment.input_content)
     return {"title": fallback_title(question), "placeholder": True} if question.strip() else None
+
+
+class EventPipeline:
+    """事件从运行时出来后的去向：盖会话序号、发布到事件中继、攒着归档（归档随检查点、收尾落库）。
+
+    ★ 事件流归属**根会话**：子 run 的事件也进父会话那条流，否则「一个会话看到所有事」不成立
+      （见 Thread.stream_thread_id）。
+    """
+
+    def __init__(
+        self, relay: EventRelay, *, stream_thread_id: UUID, seq_floor: int, last_seq: int
+    ) -> None:
+        self._relay = relay
+        self.stream_thread_id = stream_thread_id
+        #: Redis 的序号 key 丢失时的恢复水位
+        self._floor = seq_floor
+        #: 自上一个检查点以来的事件 —— 下一个检查点 / 收尾时归档
+        self.unarchived: list[TraceEvent] = []
+        #: 已分配出去的最后一个 run 内序号（检查点之后 unarchived 会清空，不能从它推）
+        self.last_seq = last_seq
+        #: 这一段的收尾事件 —— 终态（run 结束）或 run.suspended（还要续）
+        self.end: TraceEvent | None = None
+
+    async def accept(self, event: TraceEvent) -> TraceEvent:
+        """→ 盖好会话级序号、已发布的事件（返回值必须用上 —— 序号是发布时盖的）。"""
+        published = await self._relay.publish(
+            event, thread_id=self.stream_thread_id, floor=self._floor
+        )
+        self.unarchived.append(published)
+        self.last_seq = event.seq
+        return published
+
+    async def hold_end(self, event: TraceEvent) -> None:
+        """收尾事件**先落库再发布**，这里只盖序号。
+
+        ★ 否则客户端收到 run.finished 后立刻 GET /runs/{id} 会读到 status=running、tokens=0 ——
+          而前端正是这么用的（收到终止事件就去取最终用量）。这条顺序保证「看到收尾事件」⇒
+          「DB 已是对应的状态」；挂起同理。
+        ★ 序号却要**现在**就盖上：归档按 thread_seq 落库，而它是主键的一半。分配与发布因此
+          分成两步（relay.emit）。
+        """
+        seq = await self._relay.next_thread_seq(self.stream_thread_id, floor=self._floor)
+        self.end = event.stamped(seq)
+        self.unarchived.append(self.end)
+        self.last_seq = self.end.seq
+
+    async def release_end(self) -> None:
+        """收尾已落库：发布。"""
+        if self.end is not None:
+            await self._relay.emit(self.end, thread_id=self.stream_thread_id)
+
+    def archived(self) -> None:
+        self.unarchived = []
+
+
+class Checkpointer:
+    """每个工具轮次（模型说完，或一批工具结果收齐）落一次检查点（§5.1）：进程在这之后死掉，
+    接手的实例从这里接着跑。"""
+
+    def __init__(
+        self,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        *,
+        instance: str,
+        run_id: UUID,
+        thread_id: UUID,
+    ) -> None:
+        self._sessionmaker = sessionmaker
+        #: 租约的 owner
+        self._instance = instance
+        self._run_id = run_id
+        self._thread_id = thread_id
+        #: 审批模式变了（计划获批）、还没落库的新值
+        self._mode: str | None = None
+        #: 图 state 变了、还没落库的键（run_state 表）
+        self._state: dict[str, Any] = {}
+
+    def observe(self, event: TraceEvent) -> None:
+        """记下要随下一次检查点（或段收尾）落库的变化。"""
+        if event.type is EventType.AGENT_MODE and event.data.get("source") == "plan_approved":
+            # ★ 与「计划已批准」那条工具结果同一个事务落库。只在收尾时写的话，检查点之后进程
+            #   死掉，接管者会按旧的规划模式继续，而「计划已批准」的结果已经在消息里了
+            self._mode = str(event.data.get("effective") or "") or None
+        elif event.type is EventType.TODOS_UPDATED:
+            # ★ 待办是图 state 里的字段，不在 message 表里：不落库的话续跑、接管之后
+            #   state.todos 是空的（压缩中间件的待办提醒读的就是它）
+            self._state["todos"] = event.data.get("todos") or []
+
+    async def checkpoint(self, rows: list[StoredMessage], events: EventPipeline) -> None:
+        """消息 + 事件归档 + 序号 + 变了的审批模式和图 state，一个事务。
+
+        ★ 第一条写是围栏（校验 owner）：租约已不在本实例就抛 LeaseLost、整个回滚 ——
+          接管者与假死复活的旧实例不能双写同一个 run。
+        """
+        async with self._sessionmaker() as session:
+            await RunRecordRepository(session).checkpoint(
+                self._run_id, owner=self._instance, last_seq=events.last_seq
+            )
+            if rows:
+                await ThreadRepository(session).add_messages(
+                    thread_id=self._thread_id, messages=rows, run_id=self._run_id
+                )
+            await self.save_changes(session)
+            await EventArchive(session).archive_events(
+                events.unarchived, thread_id=events.stream_thread_id
+            )
+            await session.commit()
+        events.archived()
+        self._mode, self._state = None, {}
+
+    async def save_changes(self, session: AsyncSession) -> None:
+        """变了的审批模式、图 state：检查点和段收尾都在各自的事务里写。"""
+        if self._mode:
+            # run 续跑、接管时从 run.approval_mode 读；会话记住它，作用于下一条消息
+            await session.execute(
+                update(Run).where(Run.run_uuid == self._run_id).values(approval_mode=self._mode)
+            )
+            await session.execute(
+                update(Thread)
+                .where(Thread.thread_uuid == self._thread_id)
+                .values(approval_mode=self._mode)
+            )
+        await CarriedStateRepository(session).save(self._run_id, self._state)
 
 
 class SegmentExecution:
@@ -346,11 +457,7 @@ class SegmentExecution:
         段末按结果收尾。挂起了要不要马上续、子 run 结束后父 run 能不能续，由派发与租约查。
         """
         redis = self._redis()
-        relay = EventRelay(redis, ttl_s=self._settings.run_events_ttl_s)
-        #: 自上一个检查点以来发布的事件 —— 下一个检查点 / 收尾时归档
-        collected: list[TraceEvent] = []
-        #: 已分配出去的最后一个 run 内序号（检查点之后 collected 会清空，不能从它推）
-        last_seq = 0
+        relay = EventRelay(shared_events_redis(), ttl_s=self._settings.run_events_ttl_s)
         # ★ 必须先初始化：load_for_execution 返回 None 时直接 return，
         #   而 return 要经过 finally —— 那里会读它。
         thread_id: UUID | None = None
@@ -397,15 +504,13 @@ class SegmentExecution:
                     )
                 )
                 parent_run_id = run.parent_run_uuid
-                # ★ 事件流归属**根会话**：子 run 的事件也进父会话那条流，
-                #   否则「一个会话看到所有事」不成立（见 Thread.stream_thread_id）。
                 stream_thread_id = thread.stream_thread_id
                 # Redis 的序号 key 丢失时的恢复水位。每段查一次，不是每事件。
                 seq_floor = await EventArchive(session).thread_seq_floor(stream_thread_id)
 
                 recovery: Recovery | None = None
                 if takeover is not None:
-                    recovery = await self._continuation.recover(
+                    recovery = await self._continuation.takeover.recover(
                         session, run, thread, relay, takeover
                     )
                     # recover 的 UPDATE 让 ORM 行过期了；异步会话不能懒加载，显式刷新
@@ -418,22 +523,26 @@ class SegmentExecution:
                 await session.commit()
 
             slot.cli = segment.spec.kind == "cli"
-            last_seq = segment.start_seq
+            events = EventPipeline(
+                relay,
+                stream_thread_id=stream_thread_id,
+                seq_floor=seq_floor,
+                last_seq=segment.start_seq,
+            )
+            checkpointer = Checkpointer(
+                self._sessionmaker, instance=self._instance, run_id=run_id, thread_id=thread_id
+            )
             # 会话锁跟随租约（§4.4）：接管时原来的锁多半已经过期，重新占上
             with contextlib.suppress(Exception):
                 lease_s = self._settings.run_lease_s
                 await relay.renew_thread_locks({thread_id: run_id}, ttl_s=lease_s)
             if resumed is not None:
-                collected.append(
-                    await relay.publish(resumed, thread_id=stream_thread_id, floor=seq_floor)
-                )
+                await events.accept(resumed)
             if slot.drain and slot.cli:
                 raise asyncio.CancelledError  # 领到时已在停机：直接交回去
 
             assistant_content: list[dict] | None = None
             usage: dict[str, int] = {}
-            #: 这一段的收尾事件 —— 终态（run 结束）或 run.suspended（还要续）。
-            segment_end: TraceEvent | None = None
             title: dict[str, Any] | None = None
             # ★ 本轮实际产生的消息（模型的 tool_use、工具的结果）。落库它们
             #   是分段执行的前提 —— 段与段之间没有别的载体（§7.4 的「没有
@@ -441,11 +550,6 @@ class SegmentExecution:
             transcript = Transcript()
             #: native 走到了安全点、且本实例在停机：交接
             hand_off = False
-            #: 本段里审批模式变了（计划获批）、还没落库的新值
-            mode_changed: str | None = None
-            #: 本段里图 state 变了、还没落库的键（run_state 表）。与 mode_changed 同一条落库路径
-            state_changed: dict[str, Any] = {}
-
             # ★ 「一轮怎么跑」在 runtime 里（acp 详设 §02）。本方法的前后两段
             #   ——载入/标记运行中，与收事件/落库/释放锁——与 agent 类型无关，
             #   acp 接进来时一行都不用改。
@@ -466,62 +570,21 @@ class SegmentExecution:
                     async for event in stream:
                         run_trace.observe(event)
 
-                        # ★ 收尾事件**先落库再发布**。否则客户端收到 run.finished 后
-                        #   立刻 GET /runs/{id} 会读到 status=running、tokens=0 ——
-                        #   而前端正是这么用的（收到终止事件就去取最终用量）。
-                        #   这条顺序保证："看到收尾事件" ⇒ "DB 已是对应的状态"。
-                        #   挂起同理：看到 run.suspended ⇒ DB 已是 suspended。
-                        #
-                        #   序号却要**现在**就盖上 —— 归档按 thread_seq 落库，而它是
-                        #   主键的一半。分配与发布因此分成两步（relay.emit）。
                         if event.ends_segment:
-                            segment_end = event.stamped(
-                                await relay.next_thread_seq(stream_thread_id, floor=seq_floor)
-                            )
-                            collected.append(segment_end)
-                            last_seq = segment_end.seq
+                            await events.hold_end(event)
                             break
 
-                        # publish 的返回值必须用上 —— 会话级序号是它盖的
-                        collected.append(
-                            await relay.publish(event, thread_id=stream_thread_id, floor=seq_floor)
-                        )
-                        last_seq = event.seq
+                        await events.accept(event)
+                        checkpointer.observe(event)
                         if event.type is EventType.MESSAGE_COMPLETED:
                             assistant_content = event.data.get("content")
                         elif event.type is EventType.USAGE_UPDATED:
                             usage = {k: v for k, v in event.data.items() if isinstance(v, int)}
                         elif event.type is EventType.TITLE_GENERATED:
                             title = dict(event.data)
-                        elif (
-                            event.type is EventType.AGENT_MODE
-                            and event.data.get("source") == "plan_approved"
-                        ):
-                            # ★ 计划获批、模式变了：随下一次检查点（与那条工具结果同一个事务）
-                            #   或段收尾落库。只在收尾时写的话，检查点之后进程死掉，接管者会按
-                            #   旧的规划模式继续，而「计划已批准」的结果已经在消息里了
-                            mode_changed = str(event.data.get("effective") or "") or None
-                        elif event.type is EventType.TODOS_UPDATED:
-                            # ★ 待办是图 state 里的字段，不在 message 表里：不落库的话续跑、
-                            #   接管之后 state.todos 是空的（压缩中间件的待办提醒读的就是它）
-                            state_changed["todos"] = event.data.get("todos") or []
 
-                        # ★ 检查点（§5.1）：模型说完、或一批工具结果收齐，就落库。
-                        #   进程在这之后死掉，接手的实例从这里接着跑。
                         if rows := transcript.checkpoint_rows():
-                            await self._checkpoint(
-                                run_id,
-                                thread_id=thread_id,
-                                stream_thread_id=stream_thread_id,
-                                rows=rows,
-                                events=collected,
-                                last_seq=last_seq,
-                                approval_mode=mode_changed,
-                                run_state=state_changed,
-                            )
-                            collected = []
-                            mode_changed = None
-                            state_changed = {}
+                            await checkpointer.checkpoint(rows, events)
                         # ★ 安全点：本轮产生的都已落库、没有在跑的工具 —— 停在这里不丢任何工作
                         if (
                             slot.drain
@@ -533,21 +596,12 @@ class SegmentExecution:
 
             if hand_off:
                 interrupted = True
-                if collected:  # 安全点之后、交接之前发布的事件（通常没有）
+                if events.unarchived:  # 安全点之后、交接之前发布的事件（通常没有）
                     with contextlib.suppress(Exception):
-                        await self._checkpoint(
-                            run_id,
-                            thread_id=thread_id,
-                            stream_thread_id=stream_thread_id,
-                            rows=[],
-                            events=collected,
-                            last_seq=last_seq,
-                            approval_mode=mode_changed,
-                            run_state=state_changed,
-                        )
+                        await checkpointer.checkpoint([], events)
                 return SegmentOutcome("handed_off")
 
-            suspended = segment_end is not None and segment_end.type is EventType.RUN_SUSPENDED
+            suspended = events.end is not None and events.end.type is EventType.RUN_SUSPENDED
             if title is None and not suspended:
                 title = _fallback_title(segment)
 
@@ -556,21 +610,15 @@ class SegmentExecution:
             await self._persist(
                 run_id=run_id,
                 thread_id=thread_id,
-                stream_thread_id=stream_thread_id,
-                events=collected,
-                last_seq=last_seq,
+                events=events,
+                checkpointer=checkpointer,
                 assistant_content=assistant_content,
                 usage=usage,
-                segment_end=segment_end,
                 title=title,
                 transcript=transcript,
                 suspended=suspended,
-                approval_mode=mode_changed,
-                run_state=state_changed,
             )
-            if segment_end is not None:
-                # 序号已在 break 处盖好 —— 这里只发布
-                await relay.emit(segment_end, thread_id=stream_thread_id)
+            await events.release_end()
 
             if suspended:
                 return SegmentOutcome("suspended")
@@ -601,60 +649,21 @@ class SegmentExecution:
                         # owner=run_id：锁若已过期并被下一个 run 持有，这里不会误删（H3）
                         await relay.release_thread_lock(thread_id, owner=run_id)
 
-    async def _checkpoint(
-        self,
-        run_id: UUID,
-        *,
-        thread_id: UUID,
-        stream_thread_id: UUID,
-        rows: list[StoredMessage],
-        events: list[TraceEvent],
-        last_seq: int,
-        approval_mode: str | None = None,
-        run_state: Mapping[str, Any] | None = None,
-    ) -> None:
-        """一个工具轮次的检查点（§5.1）：消息 + 事件归档 + 序号，一个事务。
-
-        approval_mode 非空 = 本轮里计划获批、模式变了：与「计划已批准」那条工具结果同一个事务落库。
-        run_state = 本轮里变了的图 state 键（如 todos），与写下它的那条工具结果同一个事务落库。
-
-        ★ 第一条写是围栏（checkpoint 校验 owner）：租约已不在本实例就抛 LeaseLost、
-          整个回滚 —— 接管者与假死复活的旧实例不能双写同一个 run。
-        """
-        async with self._sessionmaker() as session:
-            records = RunRecordRepository(session)
-            await records.checkpoint(run_id, owner=self._instance, last_seq=last_seq)
-            if rows:
-                await ThreadRepository(session).add_messages(
-                    thread_id=thread_id, messages=rows, run_id=run_id
-                )
-            if approval_mode:
-                await _save_approval_mode(session, run_id, thread_id, approval_mode)
-            await records.save_state(run_id, run_state or {})
-            await EventArchive(session).archive_events(events, thread_id=stream_thread_id)
-            await session.commit()
-
     async def _persist(
         self,
         *,
         run_id: UUID,
         thread_id: UUID,
-        stream_thread_id: UUID,
-        events: list[TraceEvent],
+        events: EventPipeline,
+        checkpointer: Checkpointer,
         assistant_content: list[dict] | None,
         usage: dict[str, int],
-        segment_end: TraceEvent | None,
-        last_seq: int = 0,
-        title: dict[str, Any] | None = None,
-        transcript: Transcript | None = None,
-        suspended: bool = False,
-        approval_mode: str | None = None,
-        run_state: Mapping[str, Any] | None = None,
+        title: dict[str, Any] | None,
+        transcript: Transcript,
+        suspended: bool,
     ) -> None:
-        """一段的收尾落库。events 是**上一个检查点之后**的事件，之前的已经归档过了。
-
-        approval_mode 非空 = 上一个检查点之后计划获批、模式变了，随收尾一起落库。
-        run_state 同理：上一个检查点之后变了的图 state 键。"""
+        """一段的收尾落库：上一个检查点之后的消息、事件、变了的审批模式和图 state 一起写。"""
+        segment_end = events.end
         terminal = None if suspended else segment_end
         status = _STATUS_BY_TERMINAL.get(terminal.type, "failed") if terminal else "failed"
         error_kind = None
@@ -705,9 +714,7 @@ class SegmentExecution:
                     content=assistant_content,
                     run_id=run_id,
                 )
-            if approval_mode:
-                await _save_approval_mode(session, run_id, thread_id, approval_mode)
-            await records.save_state(run_id, run_state or {})
+            await checkpointer.save_changes(session)
             if title is not None and title.get("placeholder"):
                 await threads.set_placeholder_title(thread_id, title=str(title.get("title", "")))
             elif title is not None:
@@ -717,14 +724,13 @@ class SegmentExecution:
                     title=str(title.get("title", "")),
                     degraded=bool(title.get("degraded")),
                 )
-            last_seq = max(last_seq, events[-1].seq if events else 0)
             # ★ 围栏（owner=本实例）：租约已被接管就抛 LeaseLost，整个收尾回滚（§13）
             if suspended:
                 # ★ 「在等什么」必须落库：续跑的 barrier 按 reason 分派，只记
                 #   token 的话审批挂起会被当成 SubAgent → barrier 立刻满足 → 死循环。
                 await records.suspend(
                     run_id,
-                    last_seq=last_seq,
+                    last_seq=events.last_seq,
                     usage=usage,
                     waiting_on=waiting_on,
                     owner=self._instance,
@@ -733,7 +739,7 @@ class SegmentExecution:
                 await records.finish(
                     run_id,
                     status=status,
-                    last_seq=last_seq,
+                    last_seq=events.last_seq,
                     usage=usage,
                     error_kind=error_kind,
                     error_message=error_message,
@@ -746,7 +752,9 @@ class SegmentExecution:
             # ★ 归档按**根会话**分组（stream_thread_id），与事件流同一个口径。
             #   子 run 的事件因此归到父会话名下 —— 回放一条会话流时它们必须
             #   在里面。
-            await EventArchive(session).archive_events(events, thread_id=stream_thread_id)
+            await EventArchive(session).archive_events(
+                events.unarchived, thread_id=events.stream_thread_id
+            )
             if not suspended:
                 # run 结束：还挂着的审批一并作废（CLI 的权限请求可能没等到撤回），弹窗随之消失
                 await ApprovalService(session).expire_run(run_id)

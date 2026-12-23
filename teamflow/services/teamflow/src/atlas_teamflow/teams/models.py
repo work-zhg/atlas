@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Audited, Base, Keys, Stamped
 from ..db.types import UTCDateTime, UUIDType, utcnow
 
-__all__ = ["Team", "TeamAgent"]
+__all__ = ["DigitalEmployee", "Team"]
 
 
 class Team(TenantOwned, Keys, Audited, Base):
@@ -31,7 +31,7 @@ class Team(TenantOwned, Keys, Audited, Base):
     )
 
 
-class TeamAgent(TenantOwned, Keys, Stamped, Base):
+class DigitalEmployee(TenantOwned, Keys, Stamped, Base):
     """团队接入的数字员工：Atlas 智能体的引用 + 显示用的快照。接入人是它的 Owner，TeamFlow
     以接入人的身份给流程里的人授使用权。"""
 

@@ -14,7 +14,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from ..calendar import BizCalendar
-from ..catalog import CatalogService, ReadMode, SourceSpec, TaskInfo
+from ..catalog import CatalogService, ReadMode, SourceSpec, TaskDef
 from ..catalog.reader import scope
 from ..release import Filled, ReleaseService
 from ..runs import FailureKind, PriorAttempt, RunQueue
@@ -133,7 +133,7 @@ class SyncExecutor:
         past = work.lease.biz_date < latest
         return latest if work.task.read_mode is ReadMode.SNAPSHOT and past else None
 
-    async def _source(self, task: TaskInfo) -> SourceSpec:
+    async def _source(self, task: TaskDef) -> SourceSpec:
         assert task.source_uuid is not None
         return await self._catalog.source_spec(task.source_uuid)
 

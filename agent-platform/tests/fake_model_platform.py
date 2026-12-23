@@ -7,8 +7,6 @@ test_model_platform_atlas.py 的 FakePlatform）。
 
 from __future__ import annotations
 
-import json
-
 import httpx
 
 from tests.fakes import JUDGE_MODEL
@@ -42,7 +40,7 @@ PARAMS = [
 
 
 class FakeModelPlatform:
-    """平台的内部接口（/internal/*）：客户端 Key 一律可用、分配了全部模型。"""
+    """平台给应用的接口：客户端 Key 一律可用、分配了全部模型。"""
 
     def __init__(self) -> None:
         self.catalog = [
@@ -50,13 +48,9 @@ class FakeModelPlatform:
         ]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/internal/models":
-            return httpx.Response(200, json={"models": self.catalog})
-        if request.method == "GET":
-            slot = (request.url.params["client_type"], request.url.params["client_code"])
-        else:
-            body = json.loads(request.content)
-            slot = (body["client_type"], body["client_code"])
+        if request.url.path == "/api/v1/models":
+            return httpx.Response(200, json=self.catalog)
+        slot = request.url.path.removeprefix("/api/v1/keys/clients/").split("/")
         return httpx.Response(
             200,
             json={

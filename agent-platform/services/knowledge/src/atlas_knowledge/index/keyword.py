@@ -3,7 +3,7 @@
     tokenize()        jieba 搜索引擎模式分词，去停用词与标点，再加上整个的编号（BM25 的词表）
     identifiers()     文本里的编号（RD_API-7120、HT-2025-0381、INC-20260312）
     extract_keywords() jieba TF-IDF 关键词（加权重排用，同 Dify JiebaKeywordTableHandler）
-    bm25_document() / bm25_query()  稀疏向量，写进 Qdrant 的 bm25 向量
+    Bm25Encoder.document() / Bm25Encoder.query()  稀疏向量，写进 Qdrant 的 bm25 向量
 
 ★ 为什么不用 fastembed 的 Qdrant/bm25：它的 SimpleTokenizer 按非单词字符切，中文整句会变成
   一个 token。这里做的事与它相同 —— 文档侧给每个词 BM25 的 TF 部分，查询侧每个词权重 1，
@@ -22,10 +22,8 @@ from collections import Counter
 
 __all__ = [
     "KEYWORDS_PAYLOAD",
-    "bm25_document",
-    "bm25_query",
+    "Bm25Encoder",
     "extract_keywords",
-    "identifier_query",
     "identifiers",
     "rerank_keywords",
     "tokenize",
@@ -123,24 +121,28 @@ def _token_id(token: str) -> int:
     return int.from_bytes(hashlib.blake2b(token.encode("utf-8"), digest_size=4).digest(), "little")
 
 
-def bm25_document(text: str) -> tuple[list[int], list[float]]:
-    tokens = tokenize(text)
-    if not tokens:
-        return [], []
-    counts: Counter[int] = Counter(_token_id(t) for t in tokens)
-    doc_len = len(tokens)
-    norm = _K1 * (1 - _B + _B * doc_len / _AVG_LEN)
-    indices = list(counts)
-    values = [counts[i] * (_K1 + 1) / (counts[i] + norm) for i in indices]
-    return indices, values
+class Bm25Encoder:
+    """BM25 稀疏向量：文档侧给词频部分，查询侧每个词权重 1，IDF 交给向量库按 collection 统计。"""
 
+    @staticmethod
+    def document(text: str) -> tuple[list[int], list[float]]:
+        tokens = tokenize(text)
+        if not tokens:
+            return [], []
+        counts: Counter[int] = Counter(_token_id(t) for t in tokens)
+        doc_len = len(tokens)
+        norm = _K1 * (1 - _B + _B * doc_len / _AVG_LEN)
+        indices = list(counts)
+        values = [counts[i] * (_K1 + 1) / (counts[i] + norm) for i in indices]
+        return indices, values
 
-def bm25_query(text: str) -> tuple[list[int], list[float]]:
-    ids = list(dict.fromkeys(_token_id(t) for t in tokenize(text)))
-    return ids, [1.0] * len(ids)
+    @staticmethod
+    def query(text: str) -> tuple[list[int], list[float]]:
+        ids = list(dict.fromkeys(_token_id(t) for t in tokenize(text)))
+        return ids, [1.0] * len(ids)
 
-
-def identifier_query(codes: list[str]) -> tuple[list[int], list[float]]:
-    """只按整个编号查的稀疏向量（编号召回：语义检索分不清号码相近的编号）。"""
-    ids = list(dict.fromkeys(_token_id(c) for c in codes))
-    return ids, [1.0] * len(ids)
+    @staticmethod
+    def identifiers(codes: list[str]) -> tuple[list[int], list[float]]:
+        """只按整个编号查的稀疏向量（编号召回：语义检索分不清号码相近的编号）。"""
+        ids = list(dict.fromkeys(_token_id(c) for c in codes))
+        return ids, [1.0] * len(ids)

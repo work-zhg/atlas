@@ -21,6 +21,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -38,23 +39,14 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "AGENT_CLIENT",
     "ClientKey",
+    "ModelAdmission",
     "ModelEndpoint",
     "ModelNotAllowed",
     "ModelPlatformClient",
     "ModelPlatformUnavailable",
     "PlatformModel",
     "PlatformParam",
-    "admit_models",
-    "agent_key",
-    "client_key",
-    "for_session",
-    "key_endpoint",
-    "platform_catalog",
-    "register_agent",
-    "rename_agent",
     "reset_model_platform_cache",
-    "sees_images",
-    "with_platform_model",
 ]
 
 #: 智能体的客户端类型（平台的 ATLAS_MODELGW_CLIENT_TYPES 里登记给应用 atlas）
@@ -203,7 +195,7 @@ class ClientKey:
 
 
 class ModelPlatformClient:
-    """平台的内部接口（/internal/*）。内网免令牌，X-Caller-App 随出站身份带上。"""
+    """平台的接口：客户端 Key、可调用的模型。内网免令牌，X-Caller-App 随出站身份带上。"""
 
     #: 测试替换用（生产为 None，走真实网络）
     transport: ClassVar[httpx.AsyncBaseTransport | None] = None
@@ -245,27 +237,72 @@ class ModelPlatformClient:
         return r.json()
 
     async def ensure(self, client_type: str, client_code: str, name: str) -> ClientKey:
-        body = {"client_type": client_type, "client_code": client_code, "name": name[:200]}
-        found = await self._call("POST", "/internal/client-keys", json=body)
-        if found is None:
-            raise ModelPlatformUnavailable(f"模型管理平台不认识客户端类型 {client_type}")
-        return ClientKey.parse(found)
+        """没有就建。补建的响应不带原文，再取一次（原文只有 credential 给）。"""
+        if await self._call("PUT", _path(client_type, client_code), json={"name": name[:200]}):
+            found = await self.get(client_type, client_code)
+            if found is not None:
+                return found
+        raise ModelPlatformUnavailable(f"模型管理平台不认识客户端类型 {client_type}")
 
     async def get(self, client_type: str, client_code: str) -> ClientKey | None:
-        found = await self._call(
-            "GET",
-            "/internal/client-keys",
-            params={"client_type": client_type, "client_code": client_code},
-        )
+        found = await self._call("GET", f"{_path(client_type, client_code)}/credential")
         return ClientKey.parse(found) if found is not None else None
 
     async def rename(self, client_type: str, client_code: str, name: str) -> None:
-        body = {"client_type": client_type, "client_code": client_code, "name": name[:200]}
-        await self._call("PATCH", "/internal/client-keys", json=body)
+        await self._call("PATCH", _path(client_type, client_code), json={"name": name[:200]})
 
     async def catalog(self) -> list[PlatformModel]:
-        found = await self._call("GET", "/internal/models")
-        return [PlatformModel.parse(m) for m in (found or {}).get("models") or ()]
+        """本企业可调用的全部模型：平台按 X-Caller-App 认出是应用，给的是应用看的目录。"""
+        return [PlatformModel.parse(m) for m in await self._call("GET", "/api/v1/models") or ()]
+
+    # ------------------------------------------------------------------ 平台抖动时沿用上次的
+
+    async def current_key(
+        self, client_type: str, client_code: str, *, ensure_name: str | None = None
+    ) -> ClientKey | None:
+        """取最新的客户端 Key。ensure_name：平台上还没有就以这个名字补建（智能体用）。
+
+        → None：平台上没有、也没让补建。
+        平台不可用时沿用上次取到的，从没取到过抛 ModelPlatformUnavailable。
+        """
+        slot = (TenantScope.require(), client_type, client_code)
+        try:
+            found = await self.get(client_type, client_code)
+            if found is None and ensure_name is not None:
+                found = await self.ensure(client_type, client_code, ensure_name)
+        except ModelPlatformUnavailable:
+            if (cached := _last.get(slot)) is MISS:
+                raise
+            logger.warning("模型管理平台不可用，沿用上次取到的客户端 Key（%s:%s）", *slot[1:])
+            return cached
+        if found is not None:
+            _last.put(slot, found, STALE_FOR_S)
+        else:
+            _last.pop(slot)
+        return found
+
+    async def agent_key(self, agent_id: UUID | str, name: str) -> ClientKey:
+        """智能体的客户端 Key（没有就补建，「待分配」）。"""
+        found = await self.current_key(AGENT_CLIENT, str(agent_id), ensure_name=name)
+        assert found is not None
+        return found
+
+    async def current_catalog(self) -> list[PlatformModel]:
+        """本租户在平台上已登记、可调用的全部模型（客户端 Key 还没分配时编辑器先列它们）。"""
+        tenant = TenantScope.require()
+        try:
+            found = await self.catalog()
+        except ModelPlatformUnavailable:
+            if (cached := _last_catalog.get(tenant)) is MISS:
+                raise
+            logger.warning("模型管理平台不可用，沿用上次取到的模型列表")
+            return cached
+        _last_catalog.put(tenant, found, STALE_FOR_S)
+        return found
+
+
+def _path(client_type: str, client_code: str) -> str:
+    return f"/api/v1/keys/clients/{quote(client_type, safe='')}/{quote(client_code, safe='')}"
 
 
 #: (租户, 客户端类型, 编码) → 上次取到的。平台暂时不可用时沿用（最多 STALE_FOR_S）。
@@ -280,86 +317,6 @@ def reset_model_platform_cache() -> None:
     _last_catalog.clear()
 
 
-async def client_key(
-    settings: Settings, client_type: str, client_code: str, *, ensure_name: str | None = None
-) -> ClientKey | None:
-    """取最新的客户端 Key。ensure_name：平台上还没有就以这个名字补建（智能体用）。
-
-    → None：平台上没有、也没让补建。
-    平台不可用时沿用上次取到的，从没取到过抛 ModelPlatformUnavailable。
-    """
-    slot = (TenantScope.require(), client_type, client_code)
-    try:
-        client = ModelPlatformClient(settings)
-        found = await client.get(client_type, client_code)
-        if found is None and ensure_name is not None:
-            found = await client.ensure(client_type, client_code, ensure_name)
-    except ModelPlatformUnavailable:
-        if (cached := _last.get(slot)) is MISS:
-            raise
-        logger.warning("模型管理平台不可用，沿用上次取到的客户端 Key（%s:%s）", *slot[1:])
-        return cached
-    if found is not None:
-        _last.put(slot, found, STALE_FOR_S)
-    else:
-        _last.pop(slot)
-    return found
-
-
-async def agent_key(settings: Settings, agent_id: UUID | str, name: str) -> ClientKey:
-    """智能体的客户端 Key（没有就补建，「待分配」）。"""
-    found = await client_key(settings, AGENT_CLIENT, str(agent_id), ensure_name=name)
-    assert found is not None
-    return found
-
-
-async def register_agent(settings: Settings, agent_id: UUID | str, name: str) -> None:
-    """建智能体时创建客户端 Key。
-
-    ★ 尽力而为：平台暂时不可用不挡住建智能体，编辑器、Run 开始时会补建。
-    """
-    try:
-        await ModelPlatformClient(settings).ensure(AGENT_CLIENT, str(agent_id), name)
-    except ModelPlatformUnavailable as exc:
-        logger.warning(
-            "建智能体 %s 时没能在模型管理平台创建客户端 Key（之后补建）：%s", agent_id, exc
-        )
-
-
-async def rename_agent(settings: Settings, agent_id: UUID | str, name: str) -> None:
-    """智能体改名：同步客户端 Key 的名字（只影响平台页面上的展示，尽力而为）。"""
-    try:
-        await ModelPlatformClient(settings).rename(AGENT_CLIENT, str(agent_id), name)
-    except ModelPlatformUnavailable as exc:
-        logger.info("同步客户端 Key 的名字失败（不影响使用）：%s", exc)
-
-
-async def platform_catalog(settings: Settings) -> list[PlatformModel]:
-    """本租户在平台上已登记、可调用的全部模型（客户端 Key 还没分配时编辑器先列它们）。"""
-    tenant = TenantScope.require()
-    try:
-        found = await ModelPlatformClient(settings).catalog()
-    except ModelPlatformUnavailable:
-        if (cached := _last_catalog.get(tenant)) is MISS:
-            raise
-        logger.warning("模型管理平台不可用，沿用上次取到的模型列表")
-        return cached
-    _last_catalog.put(tenant, found, STALE_FOR_S)
-    return found
-
-
-async def sees_images(settings: Settings, model: str) -> bool:
-    """模型平台登记时标注了能看图。没标注的、平台从没取到过的，都按不能。"""
-    if not model:
-        return False
-    try:
-        catalog = await platform_catalog(settings)
-    except ModelPlatformUnavailable:
-        logger.warning("模型管理平台不可用，按模型 %s 不能看图处理", model)
-        return False
-    return any(m.name == model and m.supports_vision for m in catalog)
-
-
 # ───────────────────────────── 端点与检查
 
 
@@ -369,20 +326,19 @@ class ModelEndpoint:
     api_key: str
     headers: Mapping[str, str] = field(default_factory=dict)
 
+    @classmethod
+    def of_key(cls, settings: Settings, key: str) -> ModelEndpoint:
+        """模型网关 + 客户端 Key。"""
+        return cls(settings.model_gateway_url, key)
 
-def key_endpoint(settings: Settings, key: str) -> ModelEndpoint:
-    """模型网关 + 客户端 Key。"""
-    return ModelEndpoint(settings.model_gateway_url, key)
+    def for_session(self, session: UUID) -> ModelEndpoint:
+        """告诉模型网关这次调用属于哪个会话：调用记录据此对得上会话；同一个会话按它粘在同一条线路上，
+        提示词缓存接得上。不带的话网关只能按 Key 粘，调用记录也看不出是哪个会话的。"""
+        return replace(self, headers={**self.headers, SESSION_HEADER: str(session)})
 
 
 #: 模型网关认的会话头（atlas_modelgateway codecs.SESSION_HEADER）
 SESSION_HEADER = "X-Session-Id"
-
-
-def for_session(endpoint: ModelEndpoint, session: UUID) -> ModelEndpoint:
-    """告诉模型网关这次调用属于哪个会话：调用记录据此对得上会话；同一个会话按它粘在同一条线路上，
-    提示词缓存接得上。不带的话网关只能按 Key 粘，调用记录也看不出是哪个会话的。"""
-    return replace(endpoint, headers={**endpoint.headers, SESSION_HEADER: str(session)})
 
 
 class ModelNotAllowed(CapabilityUnavailable):
@@ -393,22 +349,23 @@ class ModelNotAllowed(CapabilityUnavailable):
     """
 
 
-def admit_models(key: ClientKey, names: Sequence[str]) -> None:
-    """Run 开始（Native）、建会话（ACP）时的检查。用不了抛 ModelNotAllowed（把问题一起说清楚）。"""
-    problem = key.problem()
-    if problem is not None:
-        raise ModelNotAllowed(problem)
-    missing = [n for n in dict.fromkeys(names) if not key.allows(n)]
-    if missing:
-        who = f"智能体「{key.name}」" if key.client_type == AGENT_CLIENT else f"「{key.name}」"
-        raise ModelNotAllowed(
-            f"{who}没有分配模型 {', '.join(missing)}，请联系模型管理员分配，或换一个已分配的模型"
-        )
-    if not key.key:
-        raise ModelNotAllowed("暂时取不到模型 Key，请稍后重试")
+class ModelAdmission:
+    """运行前的准入核验：Key 可用，而且这一轮用到的模型都在 Key 的可用模型里。"""
 
-
-def with_platform_model(model: Any) -> Any:
-    """模型规格换成经模型网关的调用方式：一律 Anthropic 格式。思考、力度、温度按意图原样发，
-    按上游模型整理参数是网关的事（agent-platform/doc/design/model-gateway-design.html §4）。"""
-    return replace(model, provider="anthropic")
+    @staticmethod
+    def admit_models(key: ClientKey, names: Sequence[str]) -> None:
+        """Run 开始（Native）、建会话（ACP）时的检查。用不了抛 ModelNotAllowed（把问题一起说清楚）
+        。
+        """
+        problem = key.problem()
+        if problem is not None:
+            raise ModelNotAllowed(problem)
+        missing = [n for n in dict.fromkeys(names) if not key.allows(n)]
+        if missing:
+            who = f"智能体「{key.name}」" if key.client_type == AGENT_CLIENT else f"「{key.name}」"
+            raise ModelNotAllowed(
+                f"{who}没有分配模型 {', '.join(missing)}，请联系模型管理员分配，"
+                "或换一个已分配的模型"
+            )
+        if not key.key:
+            raise ModelNotAllowed("暂时取不到模型 Key，请稍后重试")

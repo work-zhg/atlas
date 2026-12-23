@@ -32,7 +32,7 @@ async def test_mode_is_set_before_the_prompt_and_reported(make: Any) -> None:
     assert (await h.turn_over())["outcome"]["kind"] == "completed"
     seen = methods(h)
     assert seen.index("session/set_mode") < seen.index("session/prompt")  # 先设模式再发 prompt
-    assert h.agent.fake.session_mode[h.host.agent_session_id] == "auto"
+    assert h.agent.fake.session_mode[h.host.session.agent_session_id] == "auto"
     assert running_mode(h) == {
         "requested": "auto",
         "effective": "auto",
@@ -93,7 +93,7 @@ async def test_failing_to_tighten_fails_the_turn_without_prompting(make: Any) ->
     assert ended["outcome"]["cause"] == "mode_unavailable"
     assert "session/prompt" not in methods(h)
     assert h.outbox.turn_states("t1") == ["ended"]  # 没开始就结束：只宣告一次
-    assert h.host.phase is Phase.READY  # 会话照常可用
+    assert h.host.session.phase is Phase.READY  # 会话照常可用
 
     h.agent.fake.script = Script()  # 不再失败
     await h.start("t2", mode="plan")
@@ -115,10 +115,12 @@ async def test_mode_is_reapplied_after_the_agent_restarts(make: Any) -> None:
     h = make(Script(on_prompt="crash"))
     h.agent.script_after_restart = Script()
     await h.open()
-    sid = h.host.agent_session_id
+    sid = h.host.session.agent_session_id
     await h.start(mode="auto")
     await h.turn_over()
-    await until(lambda: h.host.phase is Phase.READY and len(h.outbox.of("session.state")) == 2)
+    await until(
+        lambda: h.host.session.phase is Phase.READY and len(h.outbox.of("session.state")) == 2
+    )
 
     assert h.agent.fake.session_mode[sid] == "auto"  # 不是恢复后的默认 default
     ready = h.outbox.of("session.state")[-1]
@@ -133,7 +135,7 @@ async def test_agent_switching_mode_by_itself_is_tracked(make: Any) -> None:
     await h.open()
     await h.start("t1", mode="auto")
     await h.turn_over("t1")
-    sid = h.host.agent_session_id
+    sid = h.host.session.agent_session_id
     await h.host.on_update(
         {
             "sessionId": sid,

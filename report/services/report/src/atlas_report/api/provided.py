@@ -21,9 +21,7 @@ from pydantic import BaseModel, Field, SecretStr
 from ..connections import ConnectionDraft, DbKind, SslMode
 from .deps import ReportDep, SessionDep
 
-__all__ = ["router"]
-
-router = APIRouter(prefix="/ops/v1/tenants/{tenant_uuid}/provided-connections", tags=["运营接口"])
+__all__ = ["ProvidedConnectionRoutes", "router"]
 
 
 async def verified_provider(provider: str, request: Request, rp: ReportDep) -> str:
@@ -66,23 +64,34 @@ class ProvidedConnectionIn(BaseModel):
         )
 
 
-@router.put("/{provider}")
-async def register(
-    tenant_uuid: UUID,
-    provider: ProviderDep,
-    body: ProvidedConnectionIn,
-    rp: ReportDep,
-    session: SessionDep,
-) -> dict[str, Any]:
-    TenantScope.bind(tenant_uuid)
-    conn = await rp.connections(session).register_provided(provider, body.draft())
-    return {"uuid": str(conn.conn_uuid), "server_version": conn.server_version}
+class ProvidedConnectionRoutes:
+    """每个接口都先验提供方自己的那把密钥（verified_provider）。"""
+
+    def __init__(self) -> None:
+        self.router = APIRouter(
+            prefix="/ops/v1/tenants/{tenant_uuid}/provided-connections", tags=["运营接口"]
+        )
+        self.router.add_api_route("/{provider}", self.register, methods=["PUT"])
+        self.router.add_api_route("/{provider}", self.revoke, methods=["DELETE"], status_code=204)
+
+    async def register(
+        self,
+        tenant_uuid: UUID,
+        provider: ProviderDep,
+        body: ProvidedConnectionIn,
+        rp: ReportDep,
+        session: SessionDep,
+    ) -> dict[str, Any]:
+        TenantScope.bind(tenant_uuid)
+        conn = await rp.connections(session).register_provided(provider, body.draft())
+        return {"uuid": str(conn.conn_uuid), "server_version": conn.server_version}
+
+    async def revoke(
+        self, tenant_uuid: UUID, provider: ProviderDep, rp: ReportDep, session: SessionDep
+    ) -> Response:
+        TenantScope.bind(tenant_uuid)
+        await rp.connections(session).revoke_provided(provider)
+        return Response(status_code=204)
 
 
-@router.delete("/{provider}", status_code=204)
-async def revoke(
-    tenant_uuid: UUID, provider: ProviderDep, rp: ReportDep, session: SessionDep
-) -> Response:
-    TenantScope.bind(tenant_uuid)
-    await rp.connections(session).revoke_provided(provider)
-    return Response(status_code=204)
+router = ProvidedConnectionRoutes().router

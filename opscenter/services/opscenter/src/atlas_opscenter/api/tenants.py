@@ -1,5 +1,5 @@
 """租户：列表、开通、停用、恢复、关闭、补发首个管理员的临时密码、补做初始化，以及操作进度
-（tenants.py）。给新登记的系统补建在 api/systems.py；各系统的初始化项汇总在这里（setup.py）。
+（tenants.py）。给新登记的系统补建在 api/systems.py；初始化项的汇总、补做在 api/setup.py。
 
 ★ 都属于租户模块（OpsTenant）：看要只读；开通、停用、恢复、改、立即重试要读写；关闭（删数据）、
   补发临时密码要 Owner。自助注册的企业不补发临时密码（source = SIGNUP）。
@@ -16,7 +16,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
-from ..setup import SetupCatalog, parse_selection
+from ..setup import parse_selection
 from ..tenants import OpenRequest, TenantOps
 from .deps import ClientDep, SessionDep, TenantOwnerDep, TenantReadDep, TenantWriteDep
 
@@ -42,11 +42,6 @@ class OpenIn(BaseModel):
     quotas: dict[str, dict[str, Any]] = {}
     #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值
     setup: dict[str, dict[str, bool]] = {}
-
-
-class SetupIn(BaseModel):
-    #: 要补做的项 {系统编码: {初始化项: true}}
-    setup: dict[str, dict[str, bool]]
 
 
 class TenantPatch(BaseModel):
@@ -161,21 +156,6 @@ async def reissue_admin_password(
 ) -> dict[str, Any]:
     """首个管理员还没登录过时补发临时密码（旧的作废）。只在这次响应里出现。"""
     return await TenantOps(session, client).reissue_admin_password(tenant_id, p.who)
-
-
-@router.get("/setup/items")
-async def setup_items(_: TenantReadDep, client: ClientDep) -> dict[str, Any]:
-    """各系统的初始化项（开通页、注册设置页、新租户初始化页、补做初始化）。按开通的先后排好。"""
-    items, unavailable = await SetupCatalog(client).items()
-    return {"items": [i.view() for i in items], "unavailable": unavailable}
-
-
-@router.post("/tenants/{tenant_id}/setup", status_code=202)
-async def setup_tenant(
-    tenant_id: UUID, body: SetupIn, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
-    """对已有企业补做初始化：只做这个企业还没做过的项。"""
-    return await TenantOps(session, client).setup(tenant_id, body.setup, p.who)
 
 
 @router.get("/operations")

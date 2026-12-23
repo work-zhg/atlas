@@ -180,7 +180,8 @@ MCP · OpenSandbox · Kubernetes · OpenTelemetry · Next.js · React · Ant Des
 ### 1. 依赖服务和依赖包
 
 ```bash
-cp .env.example .env    # 模型、对象存储等配置，说明见文件里的注释
+cp .env.example .env    # 本机开发、部署脚本用的变量，说明见文件里的注释
+                        # 服务自己的配置也可以写成 config/<服务>.yaml，模板是同目录的 .example.yaml
 make up                 # PostgreSQL :5433 · Redis :6380 · MinIO :9000（控制台 :9001）· Qdrant :6333
                         # · OTel Collector :4318 · Jaeger :16686；各服务的库和 MinIO 的桶自动建好
 make sync               # Python 依赖
@@ -205,7 +206,7 @@ docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .
 
 deploy/local/opensandbox.sh     # OpenSandbox：CSI 驱动、控制器、lifecycle server
 make migrate                    # Agent 服务的库；其余服务在 Pod 的 initContainer 里自己迁移
-deploy/local/apply.sh           # 后端服务（凭据从 .env 建成 K8s Secret，不进 YAML）
+deploy/local/apply.sh           # 后端服务。配置在 deploy/local/config/（见那里的 README）；凭据从 .env 建成 K8s Secret
 deploy/local/frontends.sh       # 三个前端 + nginx 网关 → http://localhost:8080
 ```
 

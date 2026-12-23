@@ -5,7 +5,7 @@
                      模型市场的模型（上游也按账号记异常，平台级、不在 gw_account 里）同样巡检
     KeyRefresh       每 5 分钟：重算用户 Key 的有效模型 —— 用户中心那边的变化（调部门、被停用、
                      授权变了）没有通知，只能定期重算
-    CallRetention    每天：调用记录保留期之外的分区整块删掉
+    CallRetentionJob    每天：调用记录保留期之外的分区整块删掉
     KmsRewrap        每天：KMS 轮换出新版本以后，把账号密钥、客户端 Key 原文的密文换成主版本加密的
                      （明文不出 KMS）；账号的换了就让网关重新加载配置，旧版本才会没人用
 
@@ -26,12 +26,12 @@ from atlas_tenancy import TenantSweep
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from . import notify
 from .accounts import AccountService
 from .db.models import GwAccount, GwApiKey, GwMarketModel
 from .keys import KeyService
 from .kms import ModelSecrets
 from .market import MarketService
+from .notify import ConfigNotifier
 from .perms import Permissions, SubjectsCache
 from .provider import ProviderCatalog
 from .registry import ModelRegistry
@@ -39,7 +39,7 @@ from .shared.health import RouteHealth
 from .shared.partitions import PartitionKeeper
 from .shared.upstream import AddressGuard, UpstreamClient
 
-__all__ = ["AccountCheck", "CallRetention", "KeyRefresh", "KmsRewrap"]
+__all__ = ["AccountCheck", "CallRetentionJob", "KeyRefresh", "KmsRewrap"]
 
 logger = logging.getLogger(__name__)
 
@@ -219,12 +219,12 @@ class KeyRefresh(Job):
                     )
                     await service.refresh(keys, fresh=True)
                     await session.commit()
-                    await notify.flush(session)
+                    await ConfigNotifier.flush(session)
 
         await TenantSweep.each(fetch, handle)
 
 
-class CallRetention(Job):
+class CallRetentionJob(Job):
     type = "modelgateway.call_retention"
     description = "删掉保留期之外的调用记录"
 
@@ -312,10 +312,10 @@ class KmsRewrap(Job):
                 changed = await self._rewrap.run(rows, save_account)
                 if changed:
                     # 网关的配置快照里是账号密钥的密文：不重新加载就一直用旧版本解
-                    notify.mark(session, tenant=tenant, tenant_changed=True)
+                    ConfigNotifier.mark(session, tenant=tenant, tenant_changed=True)
                 await self._rewrap.run([(u, k.secret_kms or "") for u, k in keys.items()], save_key)
                 await session.commit()
-                await notify.flush(session)
+                await ConfigNotifier.flush(session)
 
         ok, failed = await TenantSweep.each(fetch, handle)
         if failed:

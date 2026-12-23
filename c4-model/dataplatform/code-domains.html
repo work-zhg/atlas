@@ -132,7 +132,7 @@
         ],
         [
           "+",
-          "apply_views()"
+          "reconcile(limit) -> int"
         ]
       ],
       "responsibility": "【企业发布库】每个企业一个发布库、一组视图、一个只读账号；登记到读者；关闭时撤掉并清数据。详见 code-outlet.html。"
@@ -213,7 +213,7 @@
         ],
         [
           "+",
-          "sweep()"
+          "abandon(staging)"
         ]
       ],
       "responsibility": "【检查与发布】开临时块、逐项检查、整块换上、登记更新情况、清过期的块。详见 code-release.html。"
@@ -267,7 +267,7 @@
         ],
         [
           "+",
-          "tasks() · table(code)"
+          "graph() -> TaskGraph · tables() -> dict[str, TableInfo]"
         ]
       ],
       "responsibility": "【目录】表、字段说明、任务、上下游；读导出清单，读代码仓库里的加工 SQL 并检查。详见 code-catalog.html。"
@@ -310,16 +310,7 @@
           "领域：分析库访问"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "tables · loads · partitions"
-        ],
-        [
-          "+",
-          "outlets"
-        ]
-      ],
+      "methods": null,
       "responsibility": "【分析库访问】给 StarRocks 发语句的唯一入口，按用途换账号。详见 code-warehouse.html。"
     }
   ],

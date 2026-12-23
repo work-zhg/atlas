@@ -60,10 +60,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from opentelemetry import trace
 
-from ..access.authorization import Authorization, Operator, ScopeChange
+from ..access.authorization import Authorization, GrantScope, Operator, ScopeChange
 from ..access.key_access import KeyAccess
 from ..catalog.service import NewTool, ServiceCatalog
-from ..db.models import McpApiKey, McpService
+from ..db.models import ApiKey, McpService
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..invocation.rejection import Rejection
 from ..keys.service import ApiKeys
@@ -154,7 +154,7 @@ def _descriptor(raw: str | None) -> bytes | None:
         raise Invalid("描述文件不是 base64 编码的 FileDescriptorSet") from exc
 
 
-async def _accesses(authz: Authorization, keys: Sequence[McpApiKey]) -> dict[UUID, KeyAccess]:
+async def _accesses(authz: Authorization, keys: Sequence[ApiKey]) -> dict[UUID, KeyAccess]:
     """{Key 主体: 能用什么}，一次取全。用户中心不可用 → 空：页面照常显示，只是没有授权那一列。"""
     try:
         found = await authz.accesses([str(k.subject_uid) for k in keys])
@@ -166,7 +166,7 @@ async def _accesses(authz: Authorization, keys: Sequence[McpApiKey]) -> dict[UUI
 class _Viewer:
     """当前用户：是哪些服务的所有者、他的用户 Key 被授了什么。一个请求算一次。"""
 
-    def __init__(self, operator: Operator, key: McpApiKey | None, access: KeyAccess | None) -> None:
+    def __init__(self, operator: Operator, key: ApiKey | None, access: KeyAccess | None) -> None:
         self.operator, self.key, self.access = operator, key, access
 
     @classmethod
@@ -576,7 +576,7 @@ async def set_grant(
     key = await keys.get(key_id)
     await authz.set_scopes(
         str(key.subject_uid),
-        [ScopeChange(svc, body.scope, tuple(body.tools))],
+        [ScopeChange(svc, GrantScope.parse(body.scope), tuple(body.tools))],
         operator=operator.uid,
     )
     await session.commit()
@@ -596,7 +596,9 @@ async def revoke_grant(
     svc = await catalog.get(name)
     operator = await authz.require_assign(operator, name)
     key = await keys.get(key_id)
-    await authz.set_scopes(str(key.subject_uid), [ScopeChange(svc, "none")], operator=operator.uid)
+    await authz.set_scopes(
+        str(key.subject_uid), [ScopeChange(svc, GrantScope.NONE)], operator=operator.uid
+    )
     await session.commit()
     return await list_grants(name, operator, catalog, authz, keys)
 
@@ -671,14 +673,14 @@ async def key_options(
 
 
 async def _with_grants(
-    rows: Sequence[McpApiKey], catalog: ServiceCatalog, authz: Authorization
+    rows: Sequence[ApiKey], catalog: ServiceCatalog, authz: Authorization
 ) -> list[KeyOut]:
     services = {s.name: s for s in await catalog.list()}
     found = await _accesses(authz, rows)
     return [key_out(k, scopes_of(found.get(k.subject_uid), services)) for k in rows]
 
 
-async def _my_key(keys: ApiKeys, operator: Operator) -> McpApiKey:
+async def _my_key(keys: ApiKeys, operator: Operator) -> ApiKey:
     uid = _uid(operator)
     key = await keys.user_key(uid) if uid is not None else None
     if key is None:
@@ -841,7 +843,7 @@ async def delete_key(
     return {"deleted": True}
 
 
-async def _visible_key(keys: ApiKeys, key_id: UUID, operator: Operator) -> McpApiKey:
+async def _visible_key(keys: ApiKeys, key_id: UUID, operator: Operator) -> ApiKey:
     key = await keys.get(key_id)
     if not operator.can_manage and not (
         key.key_type == "user" and str(key.user_uuid) == operator.uid
@@ -889,7 +891,10 @@ async def set_key_grants(
     subject = str(key.subject_uid)
     await authz.set_scopes(
         subject,
-        [ScopeChange(services[n], i.scope, tuple(i.tools)) for n, i in wanted.items()],
+        [
+            ScopeChange(services[n], GrantScope.parse(i.scope), tuple(i.tools))
+            for n, i in wanted.items()
+        ],
         operator=operator.uid,
     )
     await session.commit()

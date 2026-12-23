@@ -52,7 +52,7 @@ http {
     default 0;
     "~*^[^?]*(%25|%5c|\x5c|%00|%0a|%0d|%2e)" 1;
   }
-  # 规范化后的路径有 /internal/、/ops/、/open/ 段 → 404（以这些词结尾的不算）
+  # 规范化后的路径有 /internal/、/ops/、/open/、/keys/clients/ 段 → 404（以这些词结尾的不算）
   map $uri $gw_forbidden {
     default 0;
     "~*/({{ forbidden | join("|") }})/" 1;

@@ -15,6 +15,7 @@ from ...app_workspaces import AppWorkspaces, SpaceReleased
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep, ensure_thread_owner
 from ...auth.dependency import uc_client
+from ...config import Settings
 from ...db.models import Agent, Thread
 from ...deps import (
     AgentServiceDep,
@@ -23,12 +24,15 @@ from ...deps import (
     RunServiceDep,
     SessionDep,
     SettingsDep,
+    ThreadFilesDep,
     ThreadServiceDep,
+    ThreadStreamDep,
     get_executor,
 )
-from ...device.files import DeviceFiles
+from ...device.files import ChangeList, DeviceFiles, DirPage
 from ...device.gateway import DeviceGateway
 from ...errors import NotFound
+from ...redisx import shared_events_redis
 from ...repositories.feedback import FeedbackRepository
 from ...repositories.thread import ThreadRepository
 from ...schemas.run import RunAccepted, RunCreate
@@ -49,9 +53,10 @@ from ...schemas.thread import (
     ThreadUpdate,
     WorkspaceFilesOut,
 )
-from ...services.context import ContextService
-from ...services.preview import PreviewService
+from ...services.context import ContextPanel
+from ...services.preview import PreviewTokens
 from ...services.workspace import WorkspaceService
+from ...stream.relay import EventRelay
 from .workspace import capacity, read_upload, workspace_limits
 
 router = APIRouter(prefix="/threads", tags=["threads"])
@@ -157,11 +162,11 @@ async def delete_thread(
 
 @router.get("/{thread_id}/files", response_model=WorkspaceFilesOut)
 async def list_files(
-    thread_id: UUID, service: ThreadServiceDep, session: SessionDep, principal: PrincipalDep
+    thread_id: UUID, files: ThreadFilesDep, session: SessionDep, principal: PrincipalDep
 ) -> WorkspaceFilesOut:
     """会话工作区里的文件 —— 直接列对象存储，包括 acp 子智能体在 Pod 里写的产物。"""
     await ensure_thread_owner(session, thread_id, principal)
-    return await service.list_files(thread_id)
+    return await files.list(thread_id)
 
 
 @router.post("/{thread_id}/files/preview", response_model=PreviewSessionOut)
@@ -178,7 +183,7 @@ async def create_preview(
     ★ 令牌本身就是访问凭据（预览站点不带 Cookie）：只给会话所有者签发。
     """
     await ensure_thread_owner(session, thread_id, principal)
-    service = PreviewService(redis, settings)
+    service = PreviewTokens(redis, settings)
     thread = await _device_thread(session, thread_id)
     if thread is not None:
         # 本机 CLI 会话：预览电脑上的项目目录（签发时核对一次归属，之后令牌里带着目标）
@@ -196,7 +201,7 @@ async def create_preview(
 async def download_file(
     thread_id: UUID,
     request: Request,
-    service: ThreadServiceDep,
+    workspace: ThreadFilesDep,
     session: SessionDep,
     settings: SettingsDep,
     principal: PrincipalDep,
@@ -223,7 +228,7 @@ async def download_file(
             media_type="application/octet-stream",
             headers={"Content-Disposition": disposition, "Content-Length": str(fetched.length)},
         )
-    body, size = await service.open_file(thread_id, path)
+    body, size = await workspace.open(thread_id, path)
     headers = {"Content-Disposition": disposition, "Content-Length": str(size)}
     return StreamingResponse(
         iterate_in_threadpool(body.iter_chunks(64 * 1024)),
@@ -232,10 +237,10 @@ async def download_file(
     )
 
 
-@router.get("/{thread_id}/device-files/changes")
+@router.get("/{thread_id}/device-files/changes", response_model_exclude_unset=True)
 async def device_file_changes(
     thread_id: UUID, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
-) -> dict[str, Any]:
+) -> ChangeList:
     """本机 CLI 会话：项目目录里还没提交的改动（git 仓库才有）→ {is_repo, entries}。
 
     「改动」是工作区相对最近一次提交的，包括用户自己改的，不精确对应这个会话做了什么。
@@ -245,14 +250,14 @@ async def device_file_changes(
     return await files.changes(await files.target(principal.uid, await _thread(session, thread_id)))
 
 
-@router.get("/{thread_id}/device-files/list")
+@router.get("/{thread_id}/device-files/list", response_model_exclude_unset=True)
 async def device_file_list(
     thread_id: UUID,
     session: SessionDep,
     settings: SettingsDep,
     principal: PrincipalDep,
     path: Annotated[str, Query(max_length=1024)] = "",
-) -> dict[str, Any]:
+) -> DirPage:
     """本机 CLI 会话：按目录一层层浏览 → {entries: [{name, is_dir, size, modified_at, version}],
     truncated}。一层太多时只给前面一部分（truncated）。"""
     await ensure_thread_owner(session, thread_id, principal)
@@ -278,7 +283,7 @@ async def _device_thread(session: AsyncSession, thread_id: UUID) -> Thread | Non
 async def upload_file(
     thread_id: UUID,
     request: Request,
-    service: ThreadServiceDep,
+    files: ThreadFilesDep,
     session: SessionDep,
     settings: SettingsDep,
     principal: PrincipalDep,
@@ -297,7 +302,7 @@ async def upload_file(
     if owner is not None:
         workspace = WorkspaceService(session, settings, capacity(request))
         await workspace.check_upload(owner, len(data), limits)
-    size = await service.put_file(thread_id, path, data)
+    size = await files.put(thread_id, path, data)
     return {"path": path, "size": size}
 
 
@@ -305,7 +310,7 @@ async def upload_file(
 async def exec_in_sandbox(
     thread_id: UUID,
     payload: SandboxExecIn,
-    service: ThreadServiceDep,
+    files: ThreadFilesDep,
     session: SessionDep,
     principal: PrincipalDep,
 ) -> SandboxExecOut:
@@ -315,7 +320,11 @@ async def exec_in_sandbox(
     409 = 没有正在运行的沙箱（不会为它新建）；403 = 不是评测档；503 = 执行途中沙箱没了。
     """
     await ensure_thread_owner(session, thread_id, principal, write=True)
-    return await service.exec_in_sandbox(thread_id, payload)
+    return await files.exec(thread_id, payload)
+
+
+def _relay(settings: Settings) -> EventRelay:
+    return EventRelay(shared_events_redis(), ttl_s=settings.run_events_ttl_s)
 
 
 class CompactIn(BaseModel):
@@ -329,7 +338,7 @@ async def get_context(
 ) -> dict[str, Any]:
     """会话的上下文状态：最近一次模型调用的构成与用量、摘要、熔断（上下文管理 §16）。"""
     await ensure_thread_owner(session, thread_id, principal)
-    return await ContextService(session, settings, None).status(thread_id)
+    return await ContextPanel(session, settings, _relay(settings), None).status(thread_id)
 
 
 @router.post("/{thread_id}/compact")
@@ -344,7 +353,8 @@ async def compact_thread(
     """手动压缩：把摘要之后的全部历史并入新摘要，下一轮生效（上下文管理 §16）。"""
     await ensure_thread_owner(session, thread_id, principal, write=True)
     builder = getattr(executor, "model_builder", None)
-    return await ContextService(session, settings, builder).compact(thread_id, focus=body.focus)
+    panel = ContextPanel(session, settings, _relay(settings), builder)
+    return await panel.compact(thread_id, focus=body.focus)
 
 
 @router.post(
@@ -404,8 +414,7 @@ async def create_run(
 @router.get("/{thread_id}/events")
 async def stream_thread_events(
     thread_id: UUID,
-    request: Request,
-    service: RunServiceDep,
+    stream: ThreadStreamDep,
     session: SessionDep,
     principal: PrincipalDep,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
@@ -430,17 +439,12 @@ async def stream_thread_events(
     if after_seq is not None:
         resume_from = after_seq if resume_from is None else max(resume_from, after_seq)
 
-    # 先探一次（含归属），让 404 以 JSON 形式返回，而不是变成一个空的 200 流
     await ensure_thread_owner(session, thread_id, principal)
-    await service.ensure_thread(thread_id)
-
-    gate = request.app.state.stream_gate
-    # 满了、在停机就在这里拒：响应还没开始，才能是 503 + Retry-After（main.py 的异常处理器）
-    gate.admit()
-    # 归档段在这里读完：请求的 session 随本函数返回就关了，生成器里不能再用它
-    frames = await service.open_thread_stream(thread_id, after_seq=resume_from)
+    # 会话在不在、名额、归档段都在这里做完：响应还没开始，才能是 404 / 503；请求的 session 随本函数
+    # 返回就关了，生成器里不能再用它
+    frames = await stream.open(thread_id, after_seq=resume_from)
     return StreamingResponse(
-        gate.guard(frames),
+        frames,
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )

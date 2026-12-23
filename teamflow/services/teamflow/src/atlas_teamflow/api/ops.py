@@ -23,10 +23,11 @@ from ..db.session import get_sessionmaker
 from ..inbox.models import ChannelBinding, Notification, TeamChannel
 from ..params import teamflow_config
 from ..process.models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
-from ..projects.models import Project, ProjectRole, ProjectTemplate
+from ..projects.models import Project, ProjectRole, TemplateBinding
+from ..space.atlas import AtlasWorkspaces
 from ..space.models import FlowSpace
 from ..space.service import FlowSpaces
-from ..teams.models import Team, TeamAgent
+from ..teams.models import DigitalEmployee, Team
 from ..templates.models import FlowTemplate, TemplateDraft, TemplateVersion
 
 __all__ = ["TeamFlowTenantLifecycle", "mount_ops"]
@@ -44,12 +45,12 @@ class TeamFlowTenantLifecycle(TenantLifecycle):
         Process,
         FlowSpace,
         ProjectRole,
-        ProjectTemplate,
+        TemplateBinding,
         Project,
         TemplateVersion,
         TemplateDraft,
         FlowTemplate,
-        TeamAgent,
+        DigitalEmployee,
         Team,
         Notification,
         TeamChannel,
@@ -68,7 +69,9 @@ class TeamFlowTenantLifecycle(TenantLifecycle):
         """在这个租户的上下文里：逐个释放流程空间（库里的空间行是找到它们的线索，所以先删外部）。"""
         report = PurgeReport()
         async with self._sessions() as session:
-            released = await FlowSpaces(session, self._app.state.atlas).release_tenant(budget)
+            released = await FlowSpaces(
+                session, AtlasWorkspaces(self._app.state.atlas)
+            ).release_tenant(budget)
             await session.commit()
         if released:
             report.deleted["flow_space"] = released

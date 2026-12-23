@@ -17,7 +17,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from .client import WarehouseClient, literal
-from .layout import create_table_sql
+from .layout import TableLayout
 from .model import (
     LoadState,
     LoadStatus,
@@ -59,7 +59,7 @@ class StarRocksWarehouse:
 
     async def ensure(self, table: TableSpec) -> None:
         role = table.zone.owner
-        await self._db.execute(role, create_table_sql(table))
+        await self._db.execute(role, TableLayout.create_sql(table))
         rows = await self._db.query(
             role,
             "SELECT COLUMN_NAME AS name FROM information_schema.columns "

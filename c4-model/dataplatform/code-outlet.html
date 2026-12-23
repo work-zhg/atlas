@@ -131,7 +131,7 @@
         ],
         [
           "+",
-          "apply_views(outlets)"
+          "reconcile(limit) -> int"
         ]
       ],
       "responsibility": "开通、关闭、清数据、补视图。每一步都能重复做，断在哪里就从头再做一遍。"
@@ -180,12 +180,7 @@
           "connection_uuid?"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "needs_views(version) -> bool"
-        ]
-      ],
+      "methods": null,
       "responsibility": "一个企业的出口。只记库名、账号名、视图是哪一版、报表平台那边的连接编号，不记密码。"
     },
     {
@@ -252,7 +247,7 @@
         ],
         [
           "+",
-          "mark_purged(tenant_uuid)"
+          "progressed(tenant_uuid, cursor, *, done)"
         ]
       ],
       "responsibility": "已关闭企业的名单。业务库可能还没删干净，之后同步遇到它们的行直接丢掉，对账时两边都不算。"
@@ -269,7 +264,7 @@
       "methods": [
         [
           "+",
-          "save · list · unfinished()"
+          "views_applied(tenant_uuid, version) · get(tenant_uuid) -> Outlet | None · closing(tenant_uuid)"
         ]
       ],
       "responsibility": "读写 dp_outlet。"

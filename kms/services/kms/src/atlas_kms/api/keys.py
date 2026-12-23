@@ -93,10 +93,11 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
     return key_detail(
         key,
         summary=summary,
-        last_read=await audit.last_read(key.key_uuid),
-        denied_since=await audit.denied_since(key.key_uuid, disabled_at),  # type: ignore[arg-type]
-        last_call=await audit.last_call(key.key_uuid),
-        by_caller=await audit.by_caller(key.key_uuid, since),
+        usage=await audit.usage(
+            key.key_uuid,
+            since=since,
+            disabled_at=disabled_at,  # type: ignore[arg-type]
+        ),
         rotation_days=kms.settings.rotation_days,
     )
 

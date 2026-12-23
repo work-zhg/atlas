@@ -378,7 +378,7 @@
       <path class="e" d="M330 232 H358" marker-end="url(#pr-a)"/>
       <rect class="node" x="360" y="200" width="260" height="64" rx="4"/>
       <text class="t-name" x="490.0" y="228.0">CLI 运行时</text>
-      <text class="t-sub" x="490.0" y="248.0">去重 → AcpV1Translator 交出意图</text>
+      <text class="t-sub" x="490.0" y="248.0">去重 → CliUpdateTranslator 交出意图</text>
       <path class="e-hot" d="M620 72 H640 V132 H658" marker-end="url(#pr-h)"/>
       <path class="e-hot" d="M620 232 H640 V172 H658" marker-end="url(#pr-h)"/>
       <rect class="node" x="660" y="112" width="240" height="80" rx="4"/>
@@ -407,7 +407,7 @@
       <li><span class="n">1</span>原生：runner 驱动 LangGraph 图，用 astream 同时订四种流——messages（模型逐 token 的输出）、updates（每个节点跑完后的更新：模型发出的工具调用、工具结果、待办）、custom（中间件够不到事件工厂，审批、上下文用量、文件写入这类事件经这条通道送出来）、values（只为取挂起时的 <code>waiting_on</code>）。</li>
       <li><span class="n">2</span>映射集中在 <code>translator.py</code>：取可见文本（思考块不算）、工具调用和结果、规整用量。runner 不直接碰 LangChain 的数据结构，内核换了只改这一层。</li>
       <li><span class="n">3</span>CLI：CLI 经 ACP 发 <code>session/update</code>，bridge 一字不改地包成 <code>agent.update</code> 转交，给每条通知编上 bridge seq，并标明它属于哪一轮（origin、turnId）。bridge 不理解内容，所以 CLI 和适配器升级不用改它。</li>
-      <li><span class="n">4</span>CLI 运行时按 bridge seq 去重，只收本轮的；会话恢复时重放的历史、不属于任何一轮的都不进事件流。<code>AcpV1Translator</code> 是 server 里唯一理解 ACP 内容的地方：一条 <code>session/update</code> 翻成零到多条（类型，data）意图，data 的形状和原生逐字段一致。不认识的类型丢掉、记日志，不报错。</li>
+      <li><span class="n">4</span>CLI 运行时按 bridge seq 去重，只收本轮的；会话恢复时重放的历史、不属于任何一轮的都不进事件流。<code>CliUpdateTranslator</code> 是 server 里唯一理解 ACP 内容的地方：一条 <code>session/update</code> 翻成零到多条（类型，data）意图，data 的形状和原生逐字段一致。不认识的类型丢掉、记日志，不报错。</li>
       <li><span class="n">5</span>两边都交给同一个 <code>EventFactory</code> 盖 run 内的 seq、depth 和时间。翻译层只交意图、拿不到工厂，所以破坏不了「严格递增、没有空洞」。每个事件再过一遍 <code>SkillLoadTracker</code>：读了某个技能钉死版本的 <code>SKILL.md</code>，就补一条 <code>skill.loaded</code>，两边同一份规则。</li>
       <li><span class="n">6</span>执行器只看 <code>TraceEvent</code>：盖会话序号、发布到会话流、按检查点落库、收尾时先落库再发布终止事件。前端的 reducer 按字段名取值，不分来源。</li>
     </ol>
@@ -569,7 +569,7 @@
         <tr><td>翻译层只交（类型，data）意图，事件工厂独占 seq</td><td>前端靠 seq 去重、补齐；翻译层拿不到工厂，就不可能让序号重号或断档。</td></tr>
         <tr><td>一个 run 同一时刻只有一个工厂，跨段接着数</td><td>两个工厂各数各的，断线重连拿到的历史就是错乱的；挂起、接管之后从 1 重来也一样。</td></tr>
         <tr><td>data 形状逐字段对齐</td><td>前端的 reducer 按字段名取值，少一个字段就要加分支。所以参数摘要（preview_args）、正文分段（Answer）、用量的键名两边共用一份。</td></tr>
-        <tr><td>bridge 原样转交，翻译只在 server 一处</td><td>bridge 不理解 ACP 内容，CLI 和适配器升级不用改它；ACP 的理解集中在 AcpV1Translator，改一处就够。</td></tr>
+        <tr><td>bridge 原样转交，翻译只在 server 一处</td><td>bridge 不理解 ACP 内容，CLI 和适配器升级不用改它；ACP 的理解集中在 CliUpdateTranslator，改一处就够。</td></tr>
         <tr><td>不认识的 ACP 类型丢掉、记日志，不报错</td><td>CLI 或适配器升一次版，不该让所有在跑的会话报错。</td></tr>
         <tr><td>思考走 thinking.delta，不混进 message.delta</td><td>混进去会被拼进最终消息，用户看到一段和回答不连贯的自言自语。</td></tr>
         <tr><td>工具中间态丢掉，参数补全保留</td><td>工具行已由 tool_call 建好，中间态只会让它闪烁；参数补全不能丢，否则工具行永远只显示「Edit{}」，看不出改的是哪个文件。</td></tr>

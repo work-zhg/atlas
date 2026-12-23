@@ -120,7 +120,7 @@
       "id": "index",
       "kind": "component",
       "name": "向量索引",
-      "technology": "pymilvus",
+      "technology": "qdrant-client + jieba",
       "in": "apiB"
     },
     {
@@ -142,7 +142,7 @@
       "id": "vdb",
       "kind": "container",
       "name": "向量库",
-      "technology": "Milvus 2.6",
+      "technology": "Qdrant",
       "shape": "database",
       "in": "kb"
     },
@@ -166,7 +166,7 @@
       "description": "检索绑定的知识库",
       "technology": "JSON/HTTP（POST /v1/retrieve）",
       "details": {
-        "note": "原生智能体 auto 模式在每轮开始时检索、把结果并入本轮输入；tool 模式由模型调 knowledge_search 工具。库 id 来自智能体配置，不进工具参数。和控制台、MCP 网关调的是同一个检索接口，身份都取请求头。",
+        "note": "原生智能体由模型决定查不查：调 knowledge_search，按名称指定知识集和库，库 id 不进工具参数；平台不自动检索。和控制台、MCP 网关调的是同一个检索接口，身份都取请求头。",
         "items": [
           [
             "X-Uid",
@@ -253,9 +253,9 @@
       "from": "index",
       "to": "vdb",
       "description": "稠密检索、BM25 检索（混合时两路并发）",
-      "technology": "gRPC（pymilvus）",
+      "technology": "HTTP（Qdrant REST）",
       "details": {
-        "note": "查询向量先查 Redis 缓存；远程向量模型时经模型接入调模型平台（图中省略）。BM25 一路直接传问题文本，由 Milvus 分词。collection 用 active 索引版本的；过滤用表达式模板传参；一致性用默认的有界一致性。"
+        "note": "查询向量先查 Redis 缓存；远程向量模型时经模型接入调模型平台（图中省略）。BM25 一路先用 jieba 把问题切成词，再查稀疏向量。collection 用 active 索引版本的；过滤是结构化的 Filter 对象，不拼字符串。"
       }
     },
     {
@@ -307,7 +307,7 @@
       "technology": "JSON/HTTP",
       "details": {
         "example": "{\n  \"records\": [{\"segment_uuid\": \"…\", \"score\": 0.82, \"document_name\": \"员工手册.pdf\",\n               \"title_path\": [\"第三章 假期\", \"3.2 年假\"], \"content\": \"…\", \"source_locator\": {\"pages\": [12]}}],\n  \"skipped\": [\"a21b…\"],\n  \"retrieval_id\": \"…\"\n}",
-        "note": "Atlas 把 skipped 渲染成「另有 N 个知识库没有访问权限」，auto 模式发 knowledge.skipped 事件。"
+        "note": "Atlas 把 skipped 渲染成「另有 N 个知识库没有访问权限」，并发 knowledge.skipped 事件。"
       }
     }
   ]
@@ -341,7 +341,7 @@
         <tr><td>分段、父分段、子块</td><td>入库时把文档切成的小段。父分段是一整个小节，交给模型看；子块是父分段里的一两句，专门用来被搜到。例：「3.1 年假」这一节是一个父分段，「年假可以分两次休」是它的一个子块。</td></tr>
         <tr><td>向量</td><td>向量模型把一段文字变成一串数字（几百到上千个）。意思相近的两段文字，算出来的数字串也相近。入库时给每个子块算好存起来；检索时给问题现算一个，叫查询向量。</td></tr>
         <tr><td>相似度</td><td>两串数字有多像，用余弦相似度算，越接近 1 越像。</td></tr>
-        <tr><td>向量库记录（entity）</td><td>向量库里的一行，对应一个子块，存着它的向量、检索文本和一组筛选用的字段（图 1）。</td></tr>
+        <tr><td>向量库记录（point）</td><td>向量库里的一行，对应一个子块，存着它的向量和一组筛选用的字段（payload），不存正文（图 1）。</td></tr>
         <tr><td>召回</td><td>先从几万条记录里粗选出一批候选，求快，宁多勿漏。</td></tr>
         <tr><td>重排</td><td>对召回来的几十条候选再仔细打一遍分，按新分数排序。</td></tr>
         <tr><td>名次融合（RRF）</td><td>把几份排好序的名单合成一份：只看每条在各名单里排第几，不看原来的分数（图 4）。</td></tr>
@@ -354,18 +354,18 @@
     <h3>图 1　向量库里的一条记录长什么样，两种分数从哪来</h3>
     <svg width="1240" viewBox="0 0 1240 408" role="img" aria-label="向量库里的一条记录有哪些字段，两种分数从哪来">
       <rect class="node" x="20" y="30" width="600" height="362" rx="4"/>
-      <text class="t-head" x="36" y="54">向量库里的一条记录（entity）：对应一个子块</text>
+      <text class="t-head" x="36" y="54">向量库里的一条记录（point）：对应一个子块</text>
       <text class="t-lab b" x="36" y="88">主键</text>
       <text class="t-lab" x="170" y="88">子块的 uuid，入库时生成</text>
       <path class="sep" d="M30 98 H610"/>
       <text class="t-hot b" x="36" y="116">dense</text>
       <text class="t-lab" x="170" y="116">一串数字（向量）：向量模型把「标题路径 + 子块原文」算出来</text>
       <path class="sep" d="M30 126 H610"/>
-      <text class="t-hot b" x="36" y="144">text</text>
-      <text class="t-lab" x="170" y="144">检索文本：差旅制度 > 住宿标准　一线城市每晚不超过……</text>
+      <text class="t-hot b" x="36" y="144">bm25</text>
+      <text class="t-lab" x="170" y="144">词 → 权重：入库时用 jieba 切词算好，给关键词打分用</text>
       <path class="sep" d="M30 154 H610"/>
-      <text class="t-hot b" x="36" y="172">sparse</text>
-      <text class="t-lab" x="170" y="172">词 → 权重：Milvus 从 text 自动算出，给关键词打分用</text>
+      <text class="t-lab b" x="36" y="172">kw</text>
+      <text class="t-lab" x="170" y="172">入库时抽好的关键词，重新打分（加权）时用</text>
       <path class="sep" d="M30 182 H610"/>
       <text class="t-lab b" x="36" y="200">kind</text>
       <text class="t-lab" x="170" y="200">子块 / 分段 / 表格摘要</text>
@@ -399,11 +399,11 @@
       <rect class="node" x="660" y="290" width="260" height="48" rx="4"/>
       <text class="t-name hot" x="790.0" y="319.0">语义分 0.83</text>
       <rect class="node" x="960" y="110" width="260" height="56" rx="4"/>
-      <text class="t-name" x="1090.0" y="134.0">Milvus 把问题切成词</text>
+      <text class="t-name" x="1090.0" y="134.0">用 jieba 把问题切成词</text>
       <text class="t-sub" x="1090.0" y="154.0">年假 / 可以 / 分 / 几次 / 休</text>
       <path class="e-hot" d="M1090 166 V194" marker-end="url(#pr-h)"/>
       <rect class="node" x="960" y="196" width="260" height="64" rx="4"/>
-      <text class="t-name" x="1090.0" y="224.0">和每条记录的 sparse 比</text>
+      <text class="t-name" x="1090.0" y="224.0">和每条记录的 bm25 比</text>
       <text class="t-sub" x="1090.0" y="244.0">BM25：词越少见、出现越多，分越高</text>
       <path class="e-hot" d="M1090 260 V288" marker-end="url(#pr-h)"/>
       <rect class="node" x="960" y="290" width="260" height="48" rx="4"/>
@@ -416,9 +416,9 @@
       <g class="badge"><circle cx="660" cy="352" r="10"/><text x="660" y="356">4</text></g>
     </svg>
     <ol>
-      <li><span class="n">1</span>向量库里每一条记录对应一个子块（通用模式下对应一个分段，表格摘要也单独一条），入库时写进去。检索真正拿来比的是 dense 和 sparse 两个字段；其余字段一部分用来筛选（is_current、有效期、enabled、doc_ok、meta），一部分用来找回原文（segment_uuid、document_uuid）。</li>
+      <li><span class="n">1</span>向量库里每一条记录对应一个子块（通用模式下对应一个分段，表格摘要也单独一条），入库时写进去。检索真正拿来比的是 dense 和 bm25 两个向量；其余字段一部分用来筛选（is_current、有效期、enabled、doc_ok、meta），一部分用来找回原文（segment_uuid、document_uuid）。</li>
       <li><span class="n">2</span>按意思找（语义检索）：用同一个向量模型把问题也算成一串数字，叫查询向量，再和每条记录的 dense 比有多像（余弦相似度），意思越接近，分数越接近 1。「年假能休几次」和「年假可以分两次休」用词不同，但意思近，分数也高。</li>
-      <li><span class="n">3</span>按关键词找（BM25）：Milvus 把问题切成词，和每条记录的 sparse 比。问题里的词在这条记录里出现得越多、这个词在整个库里越少见，分越高：「年假」到处都有，权重低；「几次」少见一些，权重高。它擅长找专有名词和编号，比如「GB/T 7714」。</li>
+      <li><span class="n">3</span>按关键词找（BM25）：先用 jieba 把问题切成词，再和每条记录的 bm25 向量比；一个词有多少见，由 Qdrant 按整个 collection 统计。问题里的词在这条记录里出现得越多、这个词在整个库里越少见，分越高：「年假」到处都有，权重低；「几次」少见一些，权重高。它擅长找专有名词和编号，比如「GB/T 7714」。</li>
       <li><span class="n">4</span>两种分数的尺度不一样：语义分在 0~1 之间，关键词分没有上限，常见十几、几十。所以后面不能把它们直接加起来比，只能按名次合并，或者统一重新打分（图 4）。</li>
     </ol>
 
@@ -460,7 +460,7 @@
       <li><span class="n">1</span>智能体能查哪些库，是在它的配置里绑定好的，模型不能自己指定库；否则被诱导的模型就能去查没绑定的库。「按谁的身份查」是这一轮的使用者；如果智能体设成「以 Agent 为权限」，就按它的数字员工查。</li>
       <li><span class="n">2</span>只有一道关：能不能看这个库。每个库有一个属性：公有还是私有。公有的库本租户里谁都能看，不用问用户中心；私有的库逐个去问用户中心的数据权限（库可以授给人，也可以授给部门，由用户中心算出这个人能不能读），不留缓存，所以收回权限后下一次检索立刻生效。用户中心连不上时，私有库一律当作不能看。</li>
       <li><span class="n">3</span>不能看的库直接跳过，只把库 id 告诉智能体，不透露库里有什么；智能体会提示用户「另有 N 个知识库没有访问权限」。一个库都看不了，就直接返回空结果。能看的库，库里的文档全部能检索：要分开授权的文档，放进不同的库。</li>
-      <li><span class="n">4</span>最后给每个能看的库生成一个筛选条件，交给向量库：只在满足条件的记录里找。前一半由服务端强制加上，谁也去不掉；后一半是可选的，只能把范围再缩小。条件里的值用参数传进去，不直接拼进字符串，防止被注入。</li>
+      <li><span class="n">4</span>最后给每个能看的库生成一个筛选条件，交给向量库：只在满足条件的记录里找。前一半由服务端强制加上，谁也去不掉；后一半是可选的，只能把范围再缩小。条件是结构化的对象，值不拼进字符串，防止被注入。</li>
     </ol>
 
     <h3>图 3　第二步：把问题理解清楚，换几种问法</h3>
@@ -739,7 +739,7 @@
         <tr><td>理解问题只做需要的，出错就用原问题</td><td>它只是锦上添花：每多做一件事就多一点等待；出错时用原问题检索，总比检索失败好。</td></tr>
         <tr><td>名单按名次合并，不按分数相加</td><td>按意思找和按关键词找的分数尺度不同，几种问法的分数也不可比；名次是可比的。</td></tr>
         <tr><td>两种方式都用时必须重新打分</td><td>原始分数没法放在一起比，只能统一打一遍分再排。</td></tr>
-        <tr><td>两种方式分开查，不用 Milvus 的 hybrid_search</td><td>合并、重新打分要跨问法、跨小问题、跨库一起做，漏斗也要记每种方式各找到了什么；hybrid_search 只返回它合并好的结果。</td></tr>
+        <tr><td>两种方式分开查，不用 Qdrant 自带的混合查询</td><td>合并、重新打分要跨问法、跨小问题、跨库一起做，漏斗也要记每种方式各找到了什么；自带的混合查询只返回合并好的结果。</td></tr>
         <tr><td>父子模式多找一些候选，整理完再截取</td><td>top_k 按父分段算，搜到的却是子块；几个子块可能属于同一个父分段，只找 top_k 个子块常常凑不满 top_k 段。</td></tr>
         <tr><td>去重复只调顺序，不删候选</td><td>太像的那条并不是错的，只是信息重复；往后排、交给截取去挤掉，名额够时它照样能交回去。</td></tr>
         <tr><td>漏斗只存 id 和分数，不存正文</td><td>正文可能很大，也可能之后被删了；看漏斗时再去分段表里取，已删的标出来。</td></tr>

@@ -31,28 +31,12 @@ from typing import Any
 
 from ..errors import Invalid
 from ..parse.docir import Block, DocIR
-from ..ragdoc import Document, text_hash
+from ..ragdoc import Document, path_text, text_hash
 from .cleaner import clean
-from .splitter import FixedRecursiveCharacterTextSplitter
-from .structure import (
-    Embed,
-    Parent,
-    StructureOptions,
-    build_parents,
-    child_texts,
-    parse_sections,
-    path_text,
-    sections_from_blocks,
-)
+from .splitter import RecursiveSplitter
+from .structure import Embed, Parent, StructureChunker, StructureOptions
 
-__all__ = [
-    "AUTOMATIC_RULES",
-    "HIERARCHICAL_DEFAULT_RULES",
-    "STRUCTURE_TEXT_DEFAULTS",
-    "normalize_process_rule",
-    "transform",
-    "transform_ir",
-]
+__all__ = ["AUTOMATIC_RULES", "HIERARCHICAL_DEFAULT_RULES", "STRUCTURE_TEXT_DEFAULTS", "Chunker"]
 
 HIERARCHICAL_DEFAULT_RULES: dict[str, Any] = {
     "pre_processing_rules": [
@@ -130,22 +114,139 @@ def _structure(raw: Any, *, defaults: dict[str, Any], max_length: int) -> dict[s
     }
 
 
-def normalize_process_rule(
-    mode: str, rules: dict[str, Any] | None, *, doc_form: str, max_length: int
-) -> tuple[str, dict[str, Any]]:
-    """校验并补全处理规则，返回 (mode, rules)。doc_form 决定允许的 mode。
+class Chunker:
+    """DocIR → 父块（带子块）的入口：按分段结构和处理规则选切法。纯计算，预览和入库都走这里。"""
 
-    rules.parser（§4.2）：auto（按格式路由，默认）| text（只抽纯文本）；默认值不写进规则。
-    """
-    from ..parse import PARSER_OPTIONS
+    @staticmethod
+    def normalize_rule(
+        mode: str, rules: dict[str, Any] | None, *, doc_form: str, max_length: int
+    ) -> tuple[str, dict[str, Any]]:
+        """校验并补全处理规则，返回 (mode, rules)。doc_form 决定允许的 mode。
 
-    parser = (rules or {}).get("parser") or "auto"
-    if parser not in PARSER_OPTIONS:
-        raise Invalid(f"parser 只能是 {' / '.join(PARSER_OPTIONS)}")
-    mode, out = _normalize_rule(mode, rules, doc_form=doc_form, max_length=max_length)
-    if parser != "auto":
-        out["parser"] = parser
-    return mode, out
+        rules.parser（§4.2）：auto（按格式路由，默认）| text（只抽纯文本）；默认值不写进规则。
+        """
+        from ..parse import PARSER_OPTIONS
+
+        parser = (rules or {}).get("parser") or "auto"
+        if parser not in PARSER_OPTIONS:
+            raise Invalid(f"parser 只能是 {' / '.join(PARSER_OPTIONS)}")
+        mode, out = _normalize_rule(mode, rules, doc_form=doc_form, max_length=max_length)
+        if parser != "auto":
+            out["parser"] = parser
+        return mode, out
+
+    @staticmethod
+    def transform_text(
+        documents: list[Document],
+        *,
+        doc_form: str,
+        rules: dict[str, Any],
+        preview_limit: int | None = None,
+    ) -> list[Document]:
+        """解析结果 → 分段（父子模式带 children）。preview_limit：预览时最多出几段。"""
+        if doc_form == "text_model" and "structure" in rules:
+            return _structure_nodes(
+                documents, rules, child_max_length=0, preview_limit=preview_limit
+            )
+
+        if doc_form == "text_model":
+            splitter = _splitter(rules["segmentation"])
+            out: list[Document] = []
+            for doc in documents:
+                out.extend(_nodes(clean(doc.page_content, rules), splitter, doc.metadata))
+                if preview_limit and len(out) >= preview_limit:
+                    return out[:preview_limit]
+            return out
+
+        if doc_form == "hierarchical_model" and rules["parent_mode"] == "structure":
+            return _structure_nodes(
+                documents,
+                rules,
+                child_max_length=rules["subchunk_segmentation"]["max_tokens"],
+                preview_limit=preview_limit,
+            )
+
+        if doc_form == "hierarchical_model":
+            child_splitter = _splitter(rules["subchunk_segmentation"])
+            if rules["parent_mode"] == "full_doc":
+                content = clean("\n".join(d.page_content for d in documents), rules).strip()
+                if not content:
+                    return []
+                meta = dict(documents[0].metadata) if documents else {}
+                meta.pop("page", None)
+                parent = Document(
+                    page_content=content,
+                    metadata={**meta, "doc_id": str(uuid.uuid4()), "doc_hash": text_hash(content)},
+                )
+                parent.children = _nodes(content, child_splitter, {})
+                if preview_limit:
+                    parent.children = parent.children[:preview_limit]
+                return [parent]
+
+            parent_splitter = _splitter(rules["segmentation"])
+            parents: list[Document] = []
+            for doc in documents:
+                for parent in _nodes(clean(doc.page_content, rules), parent_splitter, doc.metadata):
+                    parent.children = _nodes(parent.page_content, child_splitter, {})
+                    parents.append(parent)
+                    if preview_limit and len(parents) >= preview_limit:
+                        return parents
+            return parents
+
+        raise Invalid(f"暂不支持的分段结构：{doc_form}")
+
+    @staticmethod
+    def transform(
+        ir: DocIR,
+        *,
+        doc_form: str,
+        rules: dict[str, Any],
+        preview_limit: int | None = None,
+        embed: Embed | None = None,
+        doc_title: str | None = None,
+    ) -> list[Document]:
+        """DocIR → 分段。按结构分段时直接用块的结构（并带上 source_locator）；
+        其余模式按页渲染成文本后走原来的切分（分段带页码）。
+
+        embed：语义分段要用的向量化函数（处理规则开了 semantic_split 才会用到）。
+        """
+        source = str(ir.meta.get("source") or "")
+        title = doc_title if doc_title is not None else doc_title_of(ir)
+        child_len = _structured(doc_form, rules)
+        if child_len is not None:
+            opts = _structure_opts(rules, child_len, embed)
+            if ir.is_plain_text:
+                text = clean(ir.plain_text(), rules)
+                sections = StructureChunker.sections(text, opts.max_heading_level)
+            else:
+                sections = StructureChunker.sections_of_blocks(
+                    _clean_blocks(ir, rules), opts.max_heading_level
+                )
+            return _parent_nodes(
+                StructureChunker.parents(sections, opts),
+                opts,
+                {"source": source},
+                preview_limit=preview_limit,
+                doc_title=title,
+            )
+        documents = (
+            [Document(page_content=ir.plain_text(), metadata={"source": source})]
+            if ir.is_plain_text
+            else ir.page_documents(source)
+        )
+        nodes = Chunker.transform_text(
+            [d for d in documents if d.page_content.strip()],
+            doc_form=doc_form,
+            rules=rules,
+            preview_limit=preview_limit,
+        )
+        for n in nodes:
+            n.metadata["context"] = title
+            for c in n.children or []:
+                c.metadata["context"] = _join_ctx(title, c.metadata.get("context"))
+            if (page := n.metadata.get("page")) is not None:
+                n.metadata.setdefault("source_locator", {"pages": [page]})
+        return nodes
 
 
 def _normalize_rule(
@@ -199,8 +300,8 @@ def _normalize_rule(
     raise Invalid(f"暂不支持的分段结构：{doc_form}")
 
 
-def _splitter(seg: dict[str, Any]) -> FixedRecursiveCharacterTextSplitter:
-    return FixedRecursiveCharacterTextSplitter(
+def _splitter(seg: dict[str, Any]) -> RecursiveSplitter:
+    return RecursiveSplitter(
         chunk_size=seg["max_tokens"],
         chunk_overlap=seg["chunk_overlap"],
         fixed_separator=seg["separator"],
@@ -215,9 +316,7 @@ def _strip_leading_punct(text: str) -> str:
     return text
 
 
-def _nodes(
-    text: str, splitter: FixedRecursiveCharacterTextSplitter, meta: dict[str, Any]
-) -> list[Document]:
+def _nodes(text: str, splitter: RecursiveSplitter, meta: dict[str, Any]) -> list[Document]:
     out: list[Document] = []
     for chunk in splitter.split_text(text):
         content = _strip_leading_punct(chunk)
@@ -278,7 +377,7 @@ def _parent_nodes(
                         "context": _join_ctx(doc_title, ctx),
                     },
                 )
-                for text_, ctx in child_texts(p, opts)
+                for text_, ctx in StructureChunker.children(p, opts)
             ]
         out.append(node)
         if preview_limit and len(out) >= preview_limit:
@@ -301,66 +400,10 @@ def _structure_nodes(
     opts = _structure_opts(rules, child_max_length)
     meta = dict(documents[0].metadata) if documents else {}
     meta.pop("page", None)
-    parents = build_parents(parse_sections(text, opts.max_heading_level), opts)
+    parents = StructureChunker.parents(
+        StructureChunker.sections(text, opts.max_heading_level), opts
+    )
     return _parent_nodes(parents, opts, meta, preview_limit=preview_limit)
-
-
-def transform(
-    documents: list[Document],
-    *,
-    doc_form: str,
-    rules: dict[str, Any],
-    preview_limit: int | None = None,
-) -> list[Document]:
-    """解析结果 → 分段（父子模式带 children）。preview_limit：预览时最多出几段。"""
-    if doc_form == "text_model" and "structure" in rules:
-        return _structure_nodes(documents, rules, child_max_length=0, preview_limit=preview_limit)
-
-    if doc_form == "text_model":
-        splitter = _splitter(rules["segmentation"])
-        out: list[Document] = []
-        for doc in documents:
-            out.extend(_nodes(clean(doc.page_content, rules), splitter, doc.metadata))
-            if preview_limit and len(out) >= preview_limit:
-                return out[:preview_limit]
-        return out
-
-    if doc_form == "hierarchical_model" and rules["parent_mode"] == "structure":
-        return _structure_nodes(
-            documents,
-            rules,
-            child_max_length=rules["subchunk_segmentation"]["max_tokens"],
-            preview_limit=preview_limit,
-        )
-
-    if doc_form == "hierarchical_model":
-        child_splitter = _splitter(rules["subchunk_segmentation"])
-        if rules["parent_mode"] == "full_doc":
-            content = clean("\n".join(d.page_content for d in documents), rules).strip()
-            if not content:
-                return []
-            meta = dict(documents[0].metadata) if documents else {}
-            meta.pop("page", None)
-            parent = Document(
-                page_content=content,
-                metadata={**meta, "doc_id": str(uuid.uuid4()), "doc_hash": text_hash(content)},
-            )
-            parent.children = _nodes(content, child_splitter, {})
-            if preview_limit:
-                parent.children = parent.children[:preview_limit]
-            return [parent]
-
-        parent_splitter = _splitter(rules["segmentation"])
-        parents: list[Document] = []
-        for doc in documents:
-            for parent in _nodes(clean(doc.page_content, rules), parent_splitter, doc.metadata):
-                parent.children = _nodes(parent.page_content, child_splitter, {})
-                parents.append(parent)
-                if preview_limit and len(parents) >= preview_limit:
-                    return parents
-        return parents
-
-    raise Invalid(f"暂不支持的分段结构：{doc_form}")
 
 
 # ───────────────────────────────────────────── DocIR 入口（§4.1）
@@ -393,54 +436,3 @@ def doc_title_of(ir: DocIR, fallback: str = "") -> str:
         return title
     name = str(ir.meta.get("source") or fallback)
     return name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-
-
-def transform_ir(
-    ir: DocIR,
-    *,
-    doc_form: str,
-    rules: dict[str, Any],
-    preview_limit: int | None = None,
-    embed: Embed | None = None,
-    doc_title: str | None = None,
-) -> list[Document]:
-    """DocIR → 分段。按结构分段时直接用块的结构（并带上 source_locator）；
-    其余模式按页渲染成文本后走原来的切分（分段带页码）。
-
-    embed：语义分段要用的向量化函数（处理规则开了 semantic_split 才会用到）。
-    """
-    source = str(ir.meta.get("source") or "")
-    title = doc_title if doc_title is not None else doc_title_of(ir)
-    child_len = _structured(doc_form, rules)
-    if child_len is not None:
-        opts = _structure_opts(rules, child_len, embed)
-        if ir.is_plain_text:
-            text = clean(ir.plain_text(), rules)
-            sections = parse_sections(text, opts.max_heading_level)
-        else:
-            sections = sections_from_blocks(_clean_blocks(ir, rules), opts.max_heading_level)
-        return _parent_nodes(
-            build_parents(sections, opts),
-            opts,
-            {"source": source},
-            preview_limit=preview_limit,
-            doc_title=title,
-        )
-    documents = (
-        [Document(page_content=ir.plain_text(), metadata={"source": source})]
-        if ir.is_plain_text
-        else ir.page_documents(source)
-    )
-    nodes = transform(
-        [d for d in documents if d.page_content.strip()],
-        doc_form=doc_form,
-        rules=rules,
-        preview_limit=preview_limit,
-    )
-    for n in nodes:
-        n.metadata["context"] = title
-        for c in n.children or []:
-            c.metadata["context"] = _join_ctx(title, c.metadata.get("context"))
-        if (page := n.metadata.get("page")) is not None:
-            n.metadata.setdefault("source_locator", {"pages": [page]})
-    return nodes

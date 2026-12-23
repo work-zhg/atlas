@@ -44,7 +44,7 @@
         2.1,
         0.3
       ],
-      "source": "models/embedding.ModelRegistry；runtime.build_runtime / _platform_runtime；api/datasets._key_models / _remote_options",
+      "source": "models/embedding.py；对话模型在 runtime.Runtime.llm / query_llm（models/model_platform.PlatformChats）",
       "responsibility": "按用途取模型的唯一入口：向量、重排按（提供方, 模型）取，对话按用途（enrich 入库增强、query 查询理解）取。模型对象进程级缓存——加载一次要几百毫秒到几秒，且占内存。远程模型只经模型平台：每个用途用平台上事先建好的服务级客户端 Key，知识库不持有供应商 Key。哪个用途没配 Key 哪个就不可用：对话模型为空时增强和查询理解降级为不做，远程向量、重排不出现在可选列表里。",
       "methods": [
         [
@@ -54,14 +54,6 @@
         [
           "+",
           "reranker(model, provider) -> Reranker"
-        ],
-        [
-          "+",
-          "chat(purpose: enrich | query) -> ChatModel | None"
-        ],
-        [
-          "+",
-          "options() -> {embedding: [...], rerank: [...]}"
         ]
       ]
     },
@@ -134,7 +126,7 @@
     {
       "id": "local",
       "kind": "class",
-      "name": "FastEmbedModels",
+      "name": "FastEmbedModel · FastEmbedReranker",
       "stereotype": "防腐层",
       "at": [
         -0.65,
@@ -158,7 +150,7 @@
         0.95,
         3.5
       ],
-      "source": "models/remote_models.OpenAICompatibleEmbedding",
+      "source": "models/remote_models.py",
       "responsibility": "POST {模型网关}/v1/embeddings（OpenAI 兼容）；批量由调用方控制；用量（total_tokens）写进当前 span。",
       "methods": [
         [
@@ -212,12 +204,18 @@
         0.55,
         5.1
       ],
-      "source": "models/remote_models._post；models/llm.py 里的重试",
-      "responsibility": "429、5xx、超时按指数退避重试，次数用完就抛给调用方，由调用方决定降级。",
+      "source": "models/remote_models.py",
+      "responsibility": "429、5xx、超时按指数退避重试，次数用完就抛给调用方，由调用方决定降级。对话模型是异步接口，在 models/llm.py 里按同样的规则自己重试。",
       "methods": [
         [
           "+",
-          "post(client, path, body) -> Response"
+          "post(client, path, body) -> 响应 JSON"
+        ]
+      ],
+      "attributes": [
+        [
+          "+",
+          "retries · delay · breaker · label"
         ]
       ]
     },
@@ -257,7 +255,7 @@
         ],
         [
           "+",
-          "ServiceKey: status · key · models"
+          "ServiceKey: status"
         ]
       ]
     },
@@ -426,12 +424,6 @@
       "to": "retry",
       "description": "退避重试",
       "labelAt": 0.3
-    },
-    {
-      "from": "pchat",
-      "to": "retry",
-      "description": "退避重试",
-      "labelAt": 0.25
     }
   ],
   "capabilities": [

@@ -72,6 +72,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-dataplatform}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # Service 名 atlas-dataplatform 会注入 ATLAS_DATAPLATFORM_PORT 等遗留变量，撞配置前缀：关掉
       enableServiceLinks: false
@@ -81,20 +83,28 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_dataplatform", "migrate"]
-          env: &dp-env
-            - {name: ATLAS_DATAPLATFORM_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_dataplatform"}
-            - name: ATLAS_DATAPLATFORM_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: dataplatform}}
-            # 往报表平台登记连接的签名密钥，和 54-report.yaml 的 ATLAS_REPORT_PROVIDER_KEYS 是同一把
-            - name: ATLAS_DATAPLATFORM_READER_KEY
-              valueFrom: {secretKeyRef: {name: atlas-report-providers, key: dataplatform}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+      volumes:
+        # 部署配置：deploy/local/config/dataplatform.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-dataplatform, items: [{key: dataplatform.yaml, path: dataplatform.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: dataplatform, path: dataplatform.secrets/ops_api_key}
+              - secret:
+                  name: atlas-report-providers
+                  items:
+                    - {key: dataplatform, path: dataplatform.secrets/reader_key}
       containers:
         - name: dataplatform
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_dataplatform", "serve"]
           ports: [{containerPort: 8140, name: http}]
-          env: *dp-env
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8140}
             periodSeconds: 5
@@ -123,6 +133,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-dataplatform-worker}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       enableServiceLinks: false
       serviceAccountName: atlas-dataplatform-worker
@@ -134,15 +146,20 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_dataplatform", "migrate"]
-          env: &worker-env
-            - {name: ATLAS_DATAPLATFORM_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_dataplatform"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+      volumes:
+        # 部署配置：deploy/local/config/dataplatform.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-dataplatform, items: [{key: dataplatform.yaml, path: dataplatform.yaml}]}
       containers:
         - name: worker
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_dataplatform", "worker"]
           ports: [{containerPort: 8140, name: http}]
-          env: *worker-env
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8140}
             periodSeconds: 5

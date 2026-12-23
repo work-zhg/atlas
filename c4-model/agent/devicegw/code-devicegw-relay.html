@@ -133,19 +133,7 @@
       "methods": [
         [
           "+",
-          "changes(device, project_dir)"
-        ],
-        [
-          "+",
-          "list_dir(device, project_dir, dir)"
-        ],
-        [
-          "+",
-          "fetch(device, project_dir, path, *, byte_range, if_none_match)"
-        ],
-        [
-          "+",
-          "roots(device)（选项目用）"
+          "request(device, body) -> Response"
         ]
       ]
     },
@@ -158,32 +146,11 @@
         0.85
       ],
       "stereotype": "领域服务",
-      "responsibility": "把登记里的启动参数变成连接器能直接用的：模型接入的上游编号换成能力代理的公网地址，凭证填会话令牌；模型来源是本机登录时什么都不填。",
+      "responsibility": "把登记里的启动参数变成连接器能直接用的：模型接入的上游编号换成能力代理的公网地址，凭证填会话令牌；模型来源是本机登录时什么都不填。连接器那边按 SessionOpen 解析。",
       "methods": [
         [
           "+",
-          "resolve(binding) -> SessionOpen"
-        ]
-      ]
-    },
-    {
-      "id": "open",
-      "kind": "class",
-      "name": "SessionOpen",
-      "at": [
-        -1.85,
-        2.75
-      ],
-      "stereotype": "值对象",
-      "responsibility": "开会话流时交给连接器的头。连接器只在要拉起 bridge 时用它；bridge 已经在跑就直接接上。启动什么命令由连接器按 cli_type 用本机配置。",
-      "attributes": [
-        [
-          "+",
-          "thread · cli_type · project_dir · mode"
-        ],
-        [
-          "+",
-          "model_env: base_url · token · model | 本机登录"
+          "resolve(binding) -> 开会话流的头（thread · cli_type · project_dir · mode · model_env）"
         ]
       ]
     },
@@ -200,7 +167,7 @@
       "methods": [
         [
           "+",
-          "run(server_ws, channel)"
+          "run(ws, channel)"
         ]
       ]
     },
@@ -218,10 +185,6 @@
         [
           "+",
           "to_server(device_side) -> (code, reason)"
-        ],
-        [
-          "+",
-          "to_device(server_side) -> (code, reason)"
         ]
       ]
     },
@@ -238,11 +201,11 @@
       "attributes": [
         [
           "+",
-          "op: CHANGES | LIST | FETCH | ROOTS"
+          "op: changes | list | fetch | roots"
         ],
         [
           "+",
-          "project_dir · path（ROOTS 不带）"
+          "project_dir · path（roots 不带）"
         ],
         [
           "+",
@@ -267,7 +230,17 @@
         ],
         [
           "+",
-          "version · length · content_range"
+          "headers（版本、长度、范围）"
+        ],
+        [
+          "+",
+          "body（列改动、列目录的结果）· message"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "parse(first) -> FileHead"
         ]
       ]
     },
@@ -326,12 +299,6 @@
       "to": "launch",
       "type": "uses",
       "description": "启动参数"
-    },
-    {
-      "from": "launch",
-      "to": "open",
-      "type": "uses",
-      "description": "creates"
     },
     {
       "from": "host",

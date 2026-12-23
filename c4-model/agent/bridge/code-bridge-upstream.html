@@ -51,14 +51,6 @@
         [
           "+",
           "start() · stop(code)"
-        ],
-        [
-          "-",
-          "_check_handshake(request) -> Response | None"
-        ],
-        [
-          "-",
-          "_watch_outbox()"
         ]
       ],
       "at": [
@@ -100,7 +92,7 @@
         ],
         [
           "+",
-          "to_fault(exc) -> RpcFault"
+          "to_fault(method, exc) -> RpcFault"
         ]
       ],
       "at": [
@@ -129,7 +121,7 @@
         ],
         [
           "+",
-          "upstream_changed(connected) · ready · ended"
+          "upstream_changed(connected) · readiness() -> tuple[bool, str] · ended"
         ]
       ],
       "at": [
@@ -210,13 +202,17 @@
       "attributes": [
         [
           "+",
-          "max_bytes = 64 MiB · full_limit = 30 s"
+          "max_bytes = 64 MiB"
         ]
       ],
       "methods": [
         [
           "+",
-          "admit(entry, connected)"
+          "admit(held) -> bool"
+        ],
+        [
+          "+",
+          "victims(retained, held) -> list[Entry]"
         ],
         [
           "+",

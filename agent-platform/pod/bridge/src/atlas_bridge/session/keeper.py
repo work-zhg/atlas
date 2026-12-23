@@ -18,7 +18,7 @@ from ..cli.client import AcpClient, Negotiated
 from ..cli.ports import CliPort
 from ..errors import AcpRequestTimeout, AgentRequestFailed
 from .modes import ModeGuard
-from .resume import OpenMethod, plan_open
+from .resume import OpenMethod, ResumePlanner
 
 __all__ = ["CliKeeper"]
 
@@ -98,7 +98,7 @@ class CliKeeper:
         mcp = self._mcp_servers
         prompt = self._system_prompt_append
         timeout = self._open_timeout_s
-        plan = plan_open(self._cli.negotiated.caps, resume.replay if resume else None)
+        plan = ResumePlanner.plan(self._cli.negotiated.caps, resume.replay if resume else None)
 
         if resume is not None and plan.method is not OpenMethod.NEW:
             try:

@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..access import AUDIT_OP, Level, ModuleCatalog, Principal, PrincipalResolver
+from ..access import AUDIT_OP, AccessPolicy, Level, ModuleCatalog, OpsPrincipal, PrincipalResolver
 from ..db.session import get_session
 from ..gateway import OpsClient
 from ..settings import OpsSettings, get_settings
@@ -47,33 +47,33 @@ ClientDep = Annotated[OpsClient, Depends(_client)]
 CatalogDep = Annotated[ModuleCatalog, Depends(_catalog)]
 
 
-async def current_principal(request: Request) -> Principal:
+async def current_principal(request: Request) -> OpsPrincipal:
     resolver: PrincipalResolver = request.app.state.resolver
     return await resolver.resolve(request.headers)
 
 
-PrincipalDep = Annotated[Principal, Depends(current_principal)]
+PrincipalDep = Annotated[OpsPrincipal, Depends(current_principal)]
 
 
 def _tenant_module(need: Level):  # type: ignore[no-untyped-def]
-    async def dep(p: PrincipalDep, catalog: CatalogDep) -> Principal:
-        p.require(catalog.tenant(), need)
+    async def dep(p: PrincipalDep, catalog: CatalogDep) -> OpsPrincipal:
+        AccessPolicy.require(p, catalog.tenant(), need)
         return p
 
     return Depends(dep)
 
 
 #: 租户模块：看租户、操作进度
-TenantReadDep = Annotated[Principal, _tenant_module(Level.READ)]
+TenantReadDep = Annotated[OpsPrincipal, _tenant_module(Level.READ)]
 #: 租户模块：开通、停用、恢复、补建、给租户开通应用、立即重试
-TenantWriteDep = Annotated[Principal, _tenant_module(Level.WRITE)]
+TenantWriteDep = Annotated[OpsPrincipal, _tenant_module(Level.WRITE)]
 #: 租户模块：关闭租户（删数据）、补发首个管理员的临时密码
-TenantOwnerDep = Annotated[Principal, _tenant_module(Level.OWNER)]
+TenantOwnerDep = Annotated[OpsPrincipal, _tenant_module(Level.OWNER)]
 
 
-async def current_auditor(p: PrincipalDep) -> Principal:
-    p.require_op(AUDIT_OP)
+async def current_auditor(p: PrincipalDep) -> OpsPrincipal:
+    AccessPolicy.require_op(p, AUDIT_OP)
     return p
 
 
-AuditorDep = Annotated[Principal, Depends(current_auditor)]
+AuditorDep = Annotated[OpsPrincipal, Depends(current_auditor)]

@@ -144,6 +144,58 @@ containers = ["atlas_agent.credentials"]
 layers = ["repo | delivery", "effective", "store", "kinds", "sites"]
 
 [[tool.importlinter.contracts]]
+# 记忆服务的四个领域（c4-model/memory/）：主题与条目经 ChangeJournal 记修订，不认识修订历史。
+name = "记忆服务的领域分层"
+type = "layers"
+containers = ["atlas_memory"]
+layers = ["api", "access | revision", "content", "instance", "db"]
+
+[[tool.importlinter.contracts]]
+# 知识库的领域依赖（c4-model/knowledge/）：知识库只发事件，不认识订阅方。
+# ★ 只查直接引用：各领域都引用组合根 runtime.py，它又认识所有领域。
+name = "知识库领域不认识检索、索引、分段、文档"
+type = "forbidden"
+source_modules = ["atlas_knowledge.dataset"]
+forbidden_modules = ["atlas_knowledge.retrieval", "atlas_knowledge.index", "atlas_knowledge.segment", "atlas_knowledge.document"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "知识库的向量索引不认识检索、分段、文档"
+type = "forbidden"
+source_modules = ["atlas_knowledge.index"]
+forbidden_modules = ["atlas_knowledge.retrieval", "atlas_knowledge.segment", "atlas_knowledge.document"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "知识库的分段、检索、解析不认识文档与入库"
+type = "forbidden"
+source_modules = ["atlas_knowledge.segment", "atlas_knowledge.retrieval", "atlas_knowledge.parse"]
+forbidden_modules = ["atlas_knowledge.document"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "知识库的解析不认识分段"
+type = "forbidden"
+source_modules = ["atlas_knowledge.parse"]
+forbidden_modules = ["atlas_knowledge.segment"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# 流程运行（c4-model/teamflow/code-process.html）：推进规则不认识入口，查询不认识规则。
+name = "TeamFlow 流程运行的分层"
+type = "layers"
+containers = ["atlas_teamflow.process"]
+layers = ["service", "advancer", "events | form_values | repository", "port", "models", "status"]
+
+[[tool.importlinter.contracts]]
+# 服务层只认 domain.run_executor 里的协议，由执行器实现；反过来执行器可以用服务。
+name = "Agent 服务层不认识 Run 执行器"
+type = "forbidden"
+source_modules = ["atlas_agent.services"]
+forbidden_modules = ["atlas_agent.executor"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "分层：server -> engine 单向"
 type = "layers"
 layers = ["atlas_agent", "atlas_engine"]

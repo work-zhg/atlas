@@ -15,7 +15,6 @@ from typing import Any
 from uuid import UUID
 
 from atlas_notices import Notices
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
@@ -25,7 +24,8 @@ from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
 from .members import TeamMember, TeamMembers
-from .models import Team, TeamAgent
+from .models import DigitalEmployee, Team
+from .repository import TeamRepository
 
 __all__ = ["TeamService"]
 
@@ -50,6 +50,7 @@ class TeamService:
         notices: Notices,
     ) -> None:
         self.session = session
+        self.repo = TeamRepository(session)
         self.notices = notices
         self.members_acl = members
         self.directory = agents
@@ -57,7 +58,7 @@ class TeamService:
     # ───────────────────────────── 团队
 
     async def get(self, team_uuid: UUID) -> Team:
-        t = await self.session.scalar(select(Team).where(Team.uuid == team_uuid))
+        t = await self.repo.get(team_uuid)
         if t is None:
             raise NotFound("TEAM_NOT_FOUND", "团队不存在")
         return t
@@ -74,22 +75,12 @@ class TeamService:
         """一页团队和总数。only = None 表示全部（有「全部团队」级别的人）；q 按名字找。"""
         if only is not None and not only:
             return [], 0
-        stmt = select(Team)
-        if only is not None:
-            stmt = stmt.where(Team.uuid.in_(only))
-        if not include_archived:
-            stmt = stmt.where(Team.status == "active")
-        if q and q.strip():
-            stmt = stmt.where(Team.name.icontains(q.strip(), autoescape=True))
-        total = await self.session.scalar(select(func.count()).select_from(stmt.subquery()))
-        rows = await self.session.scalars(stmt.order_by(Team.id).limit(limit).offset(offset))
-        return list(rows), int(total or 0)
+        return await self.repo.page(
+            only=only, include_archived=include_archived, q=q, limit=limit, offset=offset
+        )
 
     async def _check_name(self, name: str, exclude: UUID | None = None) -> None:
-        stmt = select(Team.uuid).where(Team.name == name)
-        if exclude:
-            stmt = stmt.where(Team.uuid != exclude)
-        if await self.session.scalar(stmt):
+        if await self.repo.by_name(name, exclude=exclude):
             raise Conflict("NAME_CONFLICT", "团队名称已存在")
 
     async def create(
@@ -107,7 +98,7 @@ class TeamService:
             created_by=actor,
             updated_by=actor,
         )
-        self.session.add(t)
+        self.repo.add(t)
         await self.session.flush()
         await self.members_acl.first_grant(t.uuid, t.name, actor, members)
         record(self.session, actor, "team.create", "team", t.uuid, t.name, members=len(members))
@@ -213,22 +204,16 @@ class TeamService:
 
     # ───────────────────────────── 数字员工
 
-    async def agents(self, team_uuid: UUID) -> list[TeamAgent]:
+    async def agents(self, team_uuid: UUID) -> list[DigitalEmployee]:
         """团队的全部数字员工。
 
         ★ 不分页：是团队管理员一个个接进来的，几个到几十个；分配角色、解析角色都要全部。
         """
         await self.get(team_uuid)
-        return list(
-            await self.session.scalars(
-                select(TeamAgent).where(TeamAgent.team_uuid == team_uuid).order_by(TeamAgent.id)
-            )
-        )
+        return await self.repo.agents(team_uuid)
 
-    async def agent(self, team_uuid: UUID, agent_uuid: UUID) -> TeamAgent:
-        ta = await self.session.scalar(
-            select(TeamAgent).where(TeamAgent.uuid == agent_uuid, TeamAgent.team_uuid == team_uuid)
-        )
+    async def agent(self, team_uuid: UUID, agent_uuid: UUID) -> DigitalEmployee:
+        ta = next(iter(await self.repo.agents(team_uuid, [agent_uuid])), None)
         if ta is None:
             raise NotFound("AGENT_NOT_FOUND", "团队里没有这个数字员工")
         return ta
@@ -236,14 +221,12 @@ class TeamService:
     async def candidates(self, team_uuid: UUID, q: str | None) -> list[tuple[AgentCard, bool]]:
         """能接入的数字员工（当前用户看得到的、以数字员工为权限的），和是否已经接入。"""
         await self.get(team_uuid)
-        added = set(
-            await self.session.scalars(
-                select(TeamAgent.atlas_agent_id).where(TeamAgent.team_uuid == team_uuid)
-            )
-        )
+        added = {ta.atlas_agent_id for ta in await self.repo.agents(team_uuid)}
         return [(c, c.atlas_agent_id in added) for c in await self.directory.list(q)]
 
-    async def add_agent(self, team_uuid: UUID, atlas_agent_id: str, *, actor: UUID) -> TeamAgent:
+    async def add_agent(
+        self, team_uuid: UUID, atlas_agent_id: str, *, actor: UUID
+    ) -> DigitalEmployee:
         t = await self.get(team_uuid)
         card = await self.directory.detail(atlas_agent_id)
         if card is None or card.status != "enabled":
@@ -255,13 +238,9 @@ class TeamService:
                 "AGENT_OWNER_REQUIRED",
                 "只有数字员工的 Owner 能把它接入团队（之后要以你的身份给流程里的人授使用权）",
             )
-        if await self.session.scalar(
-            select(TeamAgent.uuid).where(
-                TeamAgent.team_uuid == t.uuid, TeamAgent.atlas_agent_id == card.atlas_agent_id
-            )
-        ):
+        if await self.repo.agent_by_atlas_id(t.uuid, card.atlas_agent_id):
             raise Conflict("AGENT_EXISTS", "这个数字员工已经在团队里")
-        ta = TeamAgent(
+        ta = DigitalEmployee(
             team_uuid=t.uuid,
             atlas_agent_id=card.atlas_agent_id,
             agent_uid=card.uid,
@@ -271,7 +250,7 @@ class TeamService:
             description=card.description,
             added_by=actor,
         )
-        self.session.add(ta)
+        self.repo.add(ta)
         record(self.session, actor, "team.agent_add", "team", t.uuid, t.name, agent=ta.name)
         await self.session.flush()
         return ta
@@ -280,17 +259,17 @@ class TeamService:
         """移除不改项目配置：项目用的时候按团队当前的数字员工过滤，被移除的就算「还差」。"""
         t = await self.get(team_uuid)
         ta = await self.agent(t.uuid, agent_uuid)
-        await self.session.delete(ta)
+        await self.repo.remove_agent(ta)
         record(self.session, actor, "team.agent_remove", "team", t.uuid, t.name, agent=ta.name)
         await self.session.flush()
 
-    async def agent_cards(self, team_uuid: UUID) -> list[tuple[TeamAgent, AgentCard | None]]:
+    async def agent_cards(self, team_uuid: UUID) -> list[tuple[DigitalEmployee, AgentCard | None]]:
         """团队的数字员工和它们在 Agent 平台里现在的样子；当前用户看不到的没有卡片。"""
         rows = await self.agents(team_uuid)
         cards = await self.directory.details([ta.atlas_agent_id for ta in rows])
         return [(ta, cards.get(ta.atlas_agent_id)) for ta in rows]
 
-    async def sync_agents(self, team_uuid: UUID) -> list[TeamAgent]:
+    async def sync_agents(self, team_uuid: UUID) -> list[DigitalEmployee]:
         """按 Agent 平台刷新快照和能不能用（删了、停用了、改成以人为权限的 → 不能用）。"""
         rows = await self.agent_cards(team_uuid)
         for ta, card in rows:
@@ -308,11 +287,7 @@ class TeamService:
 
         存量的没记过：以接入人的身份向 Agent 平台读一次，记下来。
         """
-        ta = await self.session.scalar(
-            select(TeamAgent).where(
-                TeamAgent.team_uuid == team_uuid, TeamAgent.atlas_agent_id == atlas_agent_id
-            )
-        )
+        ta = await self.repo.agent_by_atlas_id(team_uuid, atlas_agent_id)
         if ta is None:
             return None
         if ta.agent_uid is None:
@@ -330,11 +305,7 @@ class TeamService:
         if not agent_uuids or not uids:
             return
         by_owner: dict[UUID, list[str]] = {}
-        for ta in await self.session.scalars(
-            select(TeamAgent).where(
-                TeamAgent.team_uuid == team_uuid, TeamAgent.uuid.in_(agent_uuids)
-            )
-        ):
+        for ta in await self.repo.agents(team_uuid, agent_uuids):
             by_owner.setdefault(ta.added_by, []).append(ta.atlas_agent_id)
         # 逐个：身份在请求头里，一个接入人一次；一个团队的接入人就几个管理员
         for owner, atlas_agent_ids in by_owner.items():

@@ -35,10 +35,11 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from .binding import Upstream
 from .capability import CapabilityProxy, SessionRegistry
 from .link import AuthUnavailable, DeviceAuth, LinkServer
 from .params import gateway_config, params_engine
-from .relay import BrowserRelay, FileRelay, HostRelay, ViewRelay
+from .relay import BrowserRelay, FileRelay, FileRequest, HostRelay, ViewRelay
 from .settings import GatewaySettings, get_settings
 from .store import BindingStore, PresenceTable
 
@@ -88,14 +89,6 @@ class BrowserIn(BaseModel):
     takeover: str = ""
     url: str = ""
     text: str | None = None
-
-
-class FileIn(BaseModel):
-    op: str = Field(pattern="^(changes|list|roots|fetch)$")
-    project_dir: str = ""
-    path: str = ""
-    byte_range: str | None = None
-    if_none_match: str | None = None
 
 
 def create_app(
@@ -211,7 +204,7 @@ def create_app(
     @app.post("/internal/presence", dependencies=internal)
     async def presence(body: PresenceIn, request: Request) -> dict[str, Any]:
         found = await request.app.state.links.presence(body.devices)
-        return {"data": list(found.values())}
+        return {"data": [p.to_json() for p in found.values()]}
 
     @app.get("/internal/presence/{device}", dependencies=internal)
     async def presence_one(device: str, request: Request) -> Response:
@@ -219,7 +212,7 @@ def create_app(
         found = await request.app.state.links.presence([device])
         if device not in found:
             return _error(404, "offline", "设备不在线")
-        return JSONResponse(found[device])
+        return JSONResponse(found[device].to_json())
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)
     async def disconnect(device: str, body: DisconnectIn, request: Request) -> dict[str, Any]:
@@ -229,13 +222,15 @@ def create_app(
 
     @app.put("/internal/sessions/{thread}", dependencies=internal)
     async def register(thread: str, body: RegisterIn, request: Request) -> dict[str, Any]:
-        return await request.app.state.registry.register(  # type: ignore[no-any-return]
+        registry: SessionRegistry = request.app.state.registry
+        grant = await registry.register(
             thread,
             device=body.device,
             owner=body.owner,
             launch=body.launch,
-            upstreams=[u.model_dump() for u in body.upstreams],
+            upstreams=[Upstream(u.id, u.url, u.kind, u.headers) for u in body.upstreams],
         )
+        return grant.to_json()
 
     @app.delete("/internal/sessions/{thread}", status_code=204, dependencies=internal)
     async def revoke(thread: str, request: Request) -> Response:
@@ -247,8 +242,8 @@ def create_app(
         await ws.app.state.host.serve(ws, thread)
 
     @app.post("/internal/files/{device}", dependencies=internal)
-    async def files(device: str, body: FileIn, request: Request) -> Response:
-        return await request.app.state.files.request(device, body.model_dump())  # type: ignore[no-any-return]
+    async def files(device: str, body: FileRequest, request: Request) -> Response:
+        return await request.app.state.files.request(device, body)  # type: ignore[no-any-return]
 
     @app.post("/internal/browser/{device}", dependencies=internal)
     async def browser(device: str, body: BrowserIn, request: Request) -> Response:

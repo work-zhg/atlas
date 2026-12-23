@@ -26,18 +26,20 @@ from opentelemetry import context, propagate, trace
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["attach_incoming", "detach", "mark", "setup"]
+__all__ = ["CallTrace", "setup"]
 
 _configured = False
 
 
-def setup(service_name: str = "mcp-gateway") -> bool:
-    """按标准环境变量配置导出。→ 有没有配置导出。只配一次。"""
+def setup(endpoint: str | None = None, service_name: str = "atlas-mcpgateway") -> bool:
+    """配置导出：endpoint 是 Collector 的地址，没给就按 OpenTelemetry 的
+    标准环境变量。→ 有没有配置导出。只配一次。"""
     global _configured
     if _configured:
         return True
     if not (
-        os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+        endpoint
+        or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
         or os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
     ):
         return False
@@ -49,39 +51,49 @@ def setup(service_name: str = "mcp-gateway") -> bool:
     resource = Resource.create(
         {"service.name": os.environ.get("OTEL_SERVICE_NAME") or service_name}
     )
+    exporter = (
+        OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")
+        if endpoint
+        else OTLPSpanExporter()
+    )
     provider = TracerProvider(resource=resource)
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    provider.add_span_processor(BatchSpanProcessor(exporter))
     trace.set_tracer_provider(provider)
     _configured = True
     logger.info("Trace 经 OTLP 导出")
     return True
 
 
-def attach_incoming(
-    headers: Mapping[str, str], meta: Mapping[str, Any] | None = None
-) -> object | None:
-    """入站的追踪上下文 → 当前上下文。HTTP 头 traceparent 优先，没有时取 params._meta 里的
-    （MCP SDK 的客户端只写 _meta）：网关的 HTTP 级 Span 和 SDK 的消息 Span 在同一条 trace 里。"""
-    carrier = {
-        k.lower(): v for k, v in headers.items() if k.lower() in ("traceparent", "tracestate")
-    }
-    if "traceparent" not in carrier and meta and isinstance(meta.get("traceparent"), str):
-        carrier = {k: str(meta[k]) for k in ("traceparent", "tracestate") if meta.get(k)}
-    if "traceparent" not in carrier:
-        return None
-    return context.attach(propagate.extract(carrier))
+class CallTrace:
+    """一次调用的 Trace：接上进来的上下文、在当前 Span 上标属性。"""
 
+    @staticmethod
+    def attach_incoming(
+        headers: Mapping[str, str], meta: Mapping[str, Any] | None = None
+    ) -> object | None:
+        """入站的追踪上下文 → 当前上下文。HTTP 头 traceparent 优先，没有时取 params._meta 里的
+        （MCP SDK 的客户端只写 _meta）：网关的 HTTP 级 Span 和 SDK 的消息 Span
+        在同一条 trace 里。"""
+        carrier = {
+            k.lower(): v for k, v in headers.items() if k.lower() in ("traceparent", "tracestate")
+        }
+        if "traceparent" not in carrier and meta and isinstance(meta.get("traceparent"), str):
+            carrier = {k: str(meta[k]) for k in ("traceparent", "tracestate") if meta.get(k)}
+        if "traceparent" not in carrier:
+            return None
+        return context.attach(propagate.extract(carrier))
 
-def detach(token: object | None) -> None:
-    if token is not None:
-        context.detach(token)  # type: ignore[arg-type]
+    @staticmethod
+    def detach(token: object | None) -> None:
+        if token is not None:
+            context.detach(token)  # type: ignore[arg-type]
 
-
-def mark(**attributes: Any) -> None:
-    """给当前 Span 加网关的属性（mcp.gateway.*）。值为 None 的不加。"""
-    span = trace.get_current_span()
-    if not span.is_recording():
-        return
-    for key, value in attributes.items():
-        if value is not None:
-            span.set_attribute(f"mcp.gateway.{key}", value)
+    @staticmethod
+    def mark(**attributes: Any) -> None:
+        """给当前 Span 加网关的属性（mcp.gateway.*）。值为 None 的不加。"""
+        span = trace.get_current_span()
+        if not span.is_recording():
+            return
+        for key, value in attributes.items():
+            if value is not None:
+                span.set_attribute(f"mcp.gateway.{key}", value)

@@ -27,62 +27,22 @@ DocIR 入口（sections_from_blocks，doc/knowledge-enterprise-design.html §4.1
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Container
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .splitter import FixedRecursiveCharacterTextSplitter
+from ..parse.headings import FENCE, detect_cn_levels, split_article
+from ..ragdoc import path_text
+from .splitter import RecursiveSplitter
 
-__all__ = [
-    "Embed",
-    "Parent",
-    "Section",
-    "StructureOptions",
-    "Unit",
-    "build_parents",
-    "child_texts",
-    "parse_sections",
-    "path_text",
-    "sections_from_blocks",
-]
-
-PATH_SEP = " > "
+__all__ = ["Embed", "Parent", "Section", "StructureChunker", "StructureOptions", "Unit"]
 
 _MD_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE = re.compile(r"^\s*(```|~~~)")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+•]|\d{1,3}[.)、])\s+")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
-_CN_NUM = "零一二三四五六七八九十百千0-9"
-#: 中文编号标题的规则组（RAGFlow 手册模板同款思路）：每组按层级从高到低排列，
-#: 选匹配行最多的一组。只对「短、不以句末标点结尾」的行生效，避免把正文当标题。
-_CN_FAMILIES: list[list[re.Pattern[str]]] = [
-    [
-        re.compile(rf"^第[{_CN_NUM}]+(?:编|部分)"),
-        re.compile(rf"^第[{_CN_NUM}]+章"),
-        re.compile(rf"^第[{_CN_NUM}]+节"),
-        re.compile(rf"^第[{_CN_NUM}]+条"),
-    ],
-    [
-        re.compile(rf"^第[{_CN_NUM}]+章"),
-        re.compile(rf"^第[{_CN_NUM}]+节"),
-        re.compile(r"^[零一二三四五六七八九十百]+、"),
-        re.compile(r"^[（(][零一二三四五六七八九十百]+[)）]"),
-    ],
-    [
-        re.compile(r"^[零一二三四五六七八九十百]+、"),
-        re.compile(r"^[（(][零一二三四五六七八九十百]+[)）]"),
-        re.compile(r"^\d{1,2}\.\d{1,2}(?:\s|$|[^\d.])"),
-        re.compile(r"^\d{1,2}\.\d{1,2}\.\d{1,2}(?:\s|$|[^\d.])"),
-    ],
-]
-_CN_HEADING_MAX_LEN = 50
-_SENTENCE_END = tuple("。；;，,：:！!？?")
 #: 中文编号接在已有标题之下时的级别基数（Markdown / Word 标题是 1 ~ 6 级）
 _CN_BASE = 10
-#: 条号和正文在同一行：「第三条　职工……」「第三条【试用期】劳动合同……」
-_ARTICLE = re.compile(rf"^(第[{_CN_NUM}]+条)(?=[\s【\[]|$)(\s*[【\[][^】\]\n]{{1,30}}[】\]])?\s*")
-
 
 #: 文本 → 向量（语义分段用；与知识库的向量模型同一个）
 Embed = Callable[[list[str]], list[list[float]]]
@@ -172,10 +132,6 @@ class Parent:
         return out
 
 
-def path_text(path: list[str] | None) -> str:
-    return PATH_SEP.join(path or [])
-
-
 # ───────────────────────────────────────────── ① 解析
 
 
@@ -187,59 +143,16 @@ def _strip_md(title: str) -> str:
     return title.strip()
 
 
-def _short_heading(line: str) -> bool:
-    return len(line) <= _CN_HEADING_MAX_LEN and not line.endswith(_SENTENCE_END)
-
-
-def _split_article(line: str) -> tuple[str, str, str] | None:
-    """条号和正文在同一行 → (路径里的标题, 标题部分原文, 正文)；不是这样的行返回 None。
-
-    ★ 短、不以句末标点结尾的（「第三条　适用范围」）是带条旨的标题，整行是标题，不拆。
-    """
-    m = _ARTICLE.match(line)
-    if not m or m.end() >= len(line) or _short_heading(line):
-        return None
-    return m.group(1) + (m.group(2) or "").strip(), line[: m.end()], line[m.end() :]
-
-
 def _block_article(text: str) -> tuple[str, str, str] | None:
     """DocIR 段落块：首行是条号和正文在同一行的条款时，后面几行（款、项）也是正文。"""
     first, nl, rest = text.partition("\n")
-    art = _split_article(first)
+    art = split_article(first)
     return (art[0], art[1], art[2] + nl + rest) if art else None
 
 
 def _cn_title(line: str) -> str:
-    art = _split_article(line)
+    art = split_article(line)
     return art[0] if art else _strip_md(line)
-
-
-def _detect_cn_levels(lines: list[str], skip: Container[int] = ()) -> dict[int, int]:
-    """按中文编号规则组识别标题：行号 → 规则组内的层级（0 起）。skip：已经是标题的行。"""
-    best: dict[int, int] = {}
-    in_code = False
-    candidates: list[tuple[int, str]] = []
-    for i, raw in enumerate(lines):
-        if _FENCE.match(raw):
-            in_code = not in_code
-            continue
-        line = raw.strip()
-        if in_code or not line or i in skip or line.startswith("|"):
-            continue
-        # 短、不以句末标点结尾的行才可能是标题；条号和正文在同一行的条款除外
-        if not _short_heading(line) and not _split_article(line):
-            continue
-        candidates.append((i, line))
-    for family in _CN_FAMILIES:
-        found: dict[int, int] = {}
-        for i, line in candidates:
-            for level, pat in enumerate(family):
-                if pat.match(line):
-                    found[i] = level
-                    break
-        if len(found) > len(best):
-            best = found
-    return best if len(best) >= 2 else {}
 
 
 def _heading_ranks(levels: dict[int, int]) -> dict[int, int]:
@@ -249,124 +162,301 @@ def _heading_ranks(levels: dict[int, int]) -> dict[int, int]:
     return {i: rank[lv] for i, lv in levels.items()}
 
 
-def parse_sections(text: str, max_heading_level: int = 3) -> list[Section]:
-    lines = text.split("\n")
+class StructureChunker:
+    """按标题切小节：维护标题栈，一个小节一个父块，子块是父块里的结构单元。"""
 
-    # 标题：Markdown 标题（代码块里的不算）；级数不够切到 max_heading_level 时再试中文编号
-    levels: dict[int, int] = {}
-    titles: dict[int, str] = {}
-    in_code = False
-    for i, raw in enumerate(lines):
-        if _FENCE.match(raw):
-            in_code = not in_code
-            continue
-        if not in_code and (m := _MD_HEADING.match(raw)):
-            levels[i] = len(m.group(1))
-            titles[i] = _strip_md(m.group(2))
-    md = set(levels)
-    if len(set(levels.values())) < max_heading_level:
-        for i, lv in _detect_cn_levels(lines, skip=md).items():
-            levels[i] = _CN_BASE + lv
-            titles[i] = _cn_title(lines[i].strip())
-    ranks = _heading_ranks(levels)
+    @staticmethod
+    def sections(text: str, max_heading_level: int = 3) -> list[Section]:
+        lines = text.split("\n")
 
-    sections: list[Section] = []
-    stack: list[tuple[int, str]] = []
-    current = Section(path=[], heading=None)
-    sections.append(current)
+        # 标题：Markdown 标题（代码块里的不算）；级数不够切到 max_heading_level 时再试中文编号
+        levels: dict[int, int] = {}
+        titles: dict[int, str] = {}
+        in_code = False
+        for i, raw in enumerate(lines):
+            if FENCE.match(raw):
+                in_code = not in_code
+                continue
+            if not in_code and (m := _MD_HEADING.match(raw)):
+                levels[i] = len(m.group(1))
+                titles[i] = _strip_md(m.group(2))
+        md = set(levels)
+        if len(set(levels.values())) < max_heading_level:
+            for i, lv in detect_cn_levels(lines, skip=md).items():
+                levels[i] = _CN_BASE + lv
+                titles[i] = _cn_title(lines[i].strip())
+        ranks = _heading_ranks(levels)
 
-    unit: Unit | None = None  # 正在累积的段落 / 列表项
-    gap = False
-    i = 0
+        sections: list[Section] = []
+        stack: list[tuple[int, str]] = []
+        current = Section(path=[], heading=None)
+        sections.append(current)
 
-    def close() -> None:
-        nonlocal unit
-        if unit is not None and unit.text.strip():
-            current.units.append(unit)
-        unit = None
-
-    while i < len(lines):
-        raw = lines[i]
-        line = raw.rstrip()
-
-        # 代码块：整块一个单元
-        if _FENCE.match(line):
-            close()
-            fence = _FENCE.match(line).group(1)  # type: ignore[union-attr]
-            block = [line]
-            i += 1
-            while i < len(lines):
-                block.append(lines[i].rstrip())
-                if lines[i].strip().startswith(fence):
-                    i += 1
-                    break
-                i += 1
-            current.units.append(Unit("code", "\n".join(block), gap))
-            gap = False
-            continue
-
-        # 标题
-        if i in ranks:
-            close()
-            rank = ranks[i]
-            if rank <= max_heading_level:
-                while stack and stack[-1][0] >= rank:
-                    stack.pop()
-                stack.append((rank, titles[i]))
-                art = None if i in md else _split_article(line.strip())
-                current = Section(
-                    path=[t for _, t in stack], heading=art[1] if art else line.strip()
-                )
-                sections.append(current)
-                if art:
-                    current.units.append(Unit("paragraph", art[2], inline=True))
-            else:
-                current.units.append(Unit("heading", line.strip(), gap))
-            gap = False
-            i += 1
-            continue
-
-        stripped = line.strip()
-        if not stripped:
-            close()
-            gap = True
-            i += 1
-            continue
-        if _RULE.match(stripped):
-            close()
-            gap = True
-            i += 1
-            continue
-
-        # 表格：表头 + 分隔行 + 每行一个单元（带表头）；没有分隔行就当普通段落
-        if stripped.startswith("|") and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
-            close()
-            header = stripped
-            rows: list[str] = []
-            j = i + 2
-            while j < len(lines) and lines[j].strip().startswith("|"):
-                rows.append(lines[j].strip())
-                j += 1
-            # 表头 + 分隔行单独一个单元：进父块正文，不进子块（每行子块的前缀里带表头）
-            current.units.append(Unit("table_head", f"{header}\n{lines[i + 1].strip()}", gap))
-            current.units.extend(Unit("table_row", r, False, header) for r in rows)
-            gap = False
-            i = j
-            continue
-
-        if _LIST_ITEM.match(line):
-            close()
-            unit = Unit("list_item", line, gap)
-        elif unit is None:
-            unit = Unit("paragraph", line, gap)
-        else:
-            unit.text = f"{unit.text}\n{line}"
+        unit: Unit | None = None  # 正在累积的段落 / 列表项
         gap = False
-        i += 1
-    close()
+        i = 0
 
-    # 只有标题、没有正文的小节不单独成块；开头的无标题小节为空时也去掉
-    return [s for s in sections if s.units]
+        def close() -> None:
+            nonlocal unit
+            if unit is not None and unit.text.strip():
+                current.units.append(unit)
+            unit = None
+
+        while i < len(lines):
+            raw = lines[i]
+            line = raw.rstrip()
+
+            # 代码块：整块一个单元
+            if FENCE.match(line):
+                close()
+                fence = FENCE.match(line).group(1)  # type: ignore[union-attr]
+                block = [line]
+                i += 1
+                while i < len(lines):
+                    block.append(lines[i].rstrip())
+                    if lines[i].strip().startswith(fence):
+                        i += 1
+                        break
+                    i += 1
+                current.units.append(Unit("code", "\n".join(block), gap))
+                gap = False
+                continue
+
+            # 标题
+            if i in ranks:
+                close()
+                rank = ranks[i]
+                if rank <= max_heading_level:
+                    while stack and stack[-1][0] >= rank:
+                        stack.pop()
+                    stack.append((rank, titles[i]))
+                    art = None if i in md else split_article(line.strip())
+                    current = Section(
+                        path=[t for _, t in stack], heading=art[1] if art else line.strip()
+                    )
+                    sections.append(current)
+                    if art:
+                        current.units.append(Unit("paragraph", art[2], inline=True))
+                else:
+                    current.units.append(Unit("heading", line.strip(), gap))
+                gap = False
+                i += 1
+                continue
+
+            stripped = line.strip()
+            if not stripped:
+                close()
+                gap = True
+                i += 1
+                continue
+            if _RULE.match(stripped):
+                close()
+                gap = True
+                i += 1
+                continue
+
+            # 表格：表头 + 分隔行 + 每行一个单元（带表头）；没有分隔行就当普通段落
+            if stripped.startswith("|") and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
+                close()
+                header = stripped
+                rows: list[str] = []
+                j = i + 2
+                while j < len(lines) and lines[j].strip().startswith("|"):
+                    rows.append(lines[j].strip())
+                    j += 1
+                # 表头 + 分隔行单独一个单元：进父块正文，不进子块（每行子块的前缀里带表头）
+                current.units.append(Unit("table_head", f"{header}\n{lines[i + 1].strip()}", gap))
+                current.units.extend(Unit("table_row", r, False, header) for r in rows)
+                gap = False
+                i = j
+                continue
+
+            if _LIST_ITEM.match(line):
+                close()
+                unit = Unit("list_item", line, gap)
+            elif unit is None:
+                unit = Unit("paragraph", line, gap)
+            else:
+                unit.text = f"{unit.text}\n{line}"
+            gap = False
+            i += 1
+        close()
+
+        # 只有标题、没有正文的小节不单独成块；开头的无标题小节为空时也去掉
+        return [s for s in sections if s.units]
+
+    @staticmethod
+    def sections_of_blocks(blocks: list, max_heading_level: int = 3) -> list[Section]:  # type: ignore[type-arg]
+        """DocIR 的块 → 小节（结构由解析器给出，不再从文本里识别）。
+
+        ★ text 块（纯文本类格式混在里面时）交给 sections；heading 的层级按文档里实际出现的
+          级别排名；一个标题都没有时用中文编号规则组在短段落里找。
+        """
+        from ..parse.docir import image_text, table_markdown
+
+        levels: dict[int, int] = {
+            i: b.level or 1 for i, b in enumerate(blocks) if b.type == "heading"
+        }
+        if len(set(levels.values())) < max_heading_level:
+            # 单行的段落；多行的只看条号和正文在同一行的条款（首行）
+            cand = {
+                i: b.text.strip().partition("\n")[0]
+                for i, b in enumerate(blocks)
+                if b.type == "paragraph"
+                and ("\n" not in b.text.strip() or _block_article(b.text.strip()))
+            }
+            idx = list(cand)
+            found = detect_cn_levels([cand[i] for i in idx])
+            levels.update({idx[k]: _CN_BASE + lv for k, lv in found.items()})
+        ranks = _heading_ranks(levels)
+
+        sections: list[Section] = []
+        stack: list[tuple[int, str]] = []
+        current = Section(path=[], heading=None)
+        sections.append(current)
+        table_no = 0
+
+        for i, b in enumerate(blocks):
+            if b.type == "text":
+                for sec in StructureChunker.sections(b.text, max_heading_level):
+                    if sec.heading is None and not sec.path:
+                        current.units.extend(sec.units)
+                    else:
+                        sec.path = [t for _, t in stack] + sec.path
+                        sections.append(sec)
+                        current = sec
+                continue
+            if i in ranks:
+                art = _block_article(b.text.strip()) if b.type == "paragraph" else None
+                title = art[0] if art else _strip_md(b.text.strip())
+                if ranks[i] <= max_heading_level:
+                    while stack and stack[-1][0] >= ranks[i]:
+                        stack.pop()
+                    stack.append((ranks[i], title))
+                    current = Section(path=[t for _, t in stack], heading=art[1] if art else title)
+                    sections.append(current)
+                    if art:
+                        current.units.append(
+                            Unit("paragraph", art[2], page=b.page, bbox=b.bbox, inline=True)
+                        )
+                elif art:
+                    current.units.append(
+                        Unit("paragraph", b.text.strip(), True, page=b.page, bbox=b.bbox)
+                    )
+                else:
+                    current.units.append(Unit("heading", title, True, page=b.page, bbox=b.bbox))
+                continue
+            loc = {"page": b.page, "bbox": b.bbox}
+            if b.type == "table" and b.table:
+                table_no += 1
+                md = table_markdown(b.table.get("rows") or [], int(b.table.get("header_rows", 1)))
+                lines = md.split("\n")
+                group = f"t{table_no}"
+                current.units.append(
+                    Unit("table_head", "\n".join(lines[:2]), True, group=group, **loc)
+                )
+                current.units.extend(
+                    Unit("table_row", row, False, lines[0], group=group, **loc) for row in lines[2:]
+                )
+            elif b.type == "image":
+                current.units.append(Unit("image", image_text(b), True, asset=b.asset, **loc))
+            elif b.type == "caption" and b.attrs.get("attached"):
+                continue
+            elif b.type == "code":
+                current.units.append(Unit("code", f"```\n{b.text}\n```", True, **loc))
+            elif b.text.strip():
+                kind = "list_item" if b.type == "list_item" else "paragraph"
+                current.units.append(Unit(kind, b.text.strip(), kind == "paragraph", **loc))
+
+        # 只有标题、没有正文的小节不单独成块（同 sections）
+        return [s for s in sections if s.units]
+
+    @staticmethod
+    def parents(sections: list[Section], opts: StructureOptions) -> list[Parent]:
+        parents: list[Parent] = []
+        #: 上一个父块是不是一个完整的小节（没被拆开），以及它的上级路径
+        prev_whole: tuple[list[str], Section] | None = None
+        for sec in sections:
+            packed = _pack_section(sec, opts.max_length, opts.embed)
+            whole = len(packed) == 1
+            if (
+                whole
+                and prev_whole is not None
+                and opts.min_length > 0
+                and parents
+                and prev_whole[0] == sec.parent_path
+                and len(parents[-1].content) < opts.min_length
+                and len(packed[0].content) < opts.min_length
+                and len(parents[-1].content) + 2 + len(packed[0].content) <= opts.max_length
+            ):
+                # 同一上级下相邻的两个短小节合并：路径取共同的上级，各自的标题行留在正文里
+                last = parents[-1]
+                merged_units = [*last.units, *packed[0].units]
+                parents[-1] = Parent(
+                    path=sec.parent_path,
+                    content=f"{last.content}\n\n{packed[0].content}",
+                    units=merged_units,
+                    unit_paths=[*last.unit_paths, *packed[0].unit_paths],
+                )
+                prev_whole = (sec.parent_path, sec)
+                continue
+            parents.extend(packed)
+            prev_whole = (sec.parent_path, sec) if whole else None
+        return parents
+
+    @staticmethod
+    def children(parent: Parent, opts: StructureOptions) -> list[tuple[str, str]]:
+        """父块 → [(子块原文, 建向量用的前缀)]。前缀 = 子块所在小节的标题路径（表格行再加表头）。
+
+        同一小节里相邻的单元（段落、列表项、代码）装进一个子块，直到再加就超过 child_max_length；
+        表格行另算：一行（太短时几行）一个子块，前缀带表头。
+
+        ★ 原先每个不短于 child_min_length 的单元单独成块：子块中位只有 48 字，一行链接、一张图、
+          一个标题都是一个向量，查的库一多就把正确答案挤下去（分段与检索评估 2026-12-15）。
+        """
+        out: list[tuple[str, str]] = []
+        pending: list[Unit] = []
+        pending_path: list[str] = []
+
+        def size(units: list[Unit]) -> int:
+            return len("\n".join(x.text for x in units))
+
+        def emit(units: list[Unit], path: list[str]) -> None:
+            text = "\n".join(u.text for u in units).strip()
+            if not text:
+                return
+            header = next((u.table_header for u in units if u.table_header), "")
+            context = "\n".join(p for p in (path_text(path), header) if p)
+            for piece in _split_oversized(Unit("paragraph", text), opts.child_max_length):
+                out.append((piece.text, context))
+
+        for u, path in zip(parent.units, parent.unit_paths, strict=True):
+            if u.kind == "table_head":
+                continue
+            if pending and (
+                path != pending_path
+                or u.table_header != pending[-1].table_header
+                or (not u.table_header and size([*pending, u]) > opts.child_max_length)
+            ):
+                emit(pending, pending_path)
+                pending = []
+            pending.append(u)
+            pending_path = path
+            if u.table_header and size(pending) >= opts.child_min_length:
+                emit(pending, pending_path)
+                pending = []
+        if pending:
+            if (
+                out
+                and size(pending) < opts.child_min_length
+                and pending_path == (parent.unit_paths[-1] if parent.unit_paths else [])
+            ):
+                # 末尾太短的残片并进上一个子块（同一小节内）
+                text, ctx = out[-1]
+                out[-1] = (f"{text}\n" + "\n".join(x.text for x in pending), ctx)
+            else:
+                emit(pending, pending_path)
+        return out
 
 
 # ───────────────────────────────────────────── ③ 父块
@@ -392,9 +482,9 @@ def _split_oversized(u: Unit, limit: int) -> list[Unit]:
     if len(u.text) <= limit:
         return [u]
     pieces = _pack(
-        FixedRecursiveCharacterTextSplitter(
-            chunk_size=limit, chunk_overlap=0, fixed_separator="\n"
-        ).split_text(u.text),
+        RecursiveSplitter(chunk_size=limit, chunk_overlap=0, fixed_separator="\n").split_text(
+            u.text
+        ),
         limit,
     )
     out = [
@@ -497,176 +587,7 @@ def _pack_section(section: Section, max_length: int, embed: Embed | None = None)
     return parents
 
 
-def build_parents(sections: list[Section], opts: StructureOptions) -> list[Parent]:
-    parents: list[Parent] = []
-    #: 上一个父块是不是一个完整的小节（没被拆开），以及它的上级路径
-    prev_whole: tuple[list[str], Section] | None = None
-    for sec in sections:
-        packed = _pack_section(sec, opts.max_length, opts.embed)
-        whole = len(packed) == 1
-        if (
-            whole
-            and prev_whole is not None
-            and opts.min_length > 0
-            and parents
-            and prev_whole[0] == sec.parent_path
-            and len(parents[-1].content) < opts.min_length
-            and len(packed[0].content) < opts.min_length
-            and len(parents[-1].content) + 2 + len(packed[0].content) <= opts.max_length
-        ):
-            # 同一上级下相邻的两个短小节合并：路径取共同的上级，各自的标题行留在正文里
-            last = parents[-1]
-            merged_units = [*last.units, *packed[0].units]
-            parents[-1] = Parent(
-                path=sec.parent_path,
-                content=f"{last.content}\n\n{packed[0].content}",
-                units=merged_units,
-                unit_paths=[*last.unit_paths, *packed[0].unit_paths],
-            )
-            prev_whole = (sec.parent_path, sec)
-            continue
-        parents.extend(packed)
-        prev_whole = (sec.parent_path, sec) if whole else None
-    return parents
-
-
 # ───────────────────────────────────────────── ④ 子块
 
 
-def child_texts(parent: Parent, opts: StructureOptions) -> list[tuple[str, str]]:
-    """父块 → [(子块原文, 建向量用的前缀)]。前缀 = 子块所在小节的标题路径（表格行再加表头）。
-
-    同一小节里相邻的单元（段落、列表项、代码）装进一个子块，直到再加就超过 child_max_length；
-    表格行另算：一行（太短时几行）一个子块，前缀带表头。
-
-    ★ 原先每个不短于 child_min_length 的单元单独成块：子块中位只有 48 字，一行链接、一张图、
-      一个标题都是一个向量，查的库一多就把正确答案挤下去（分段与检索评估 2026-12-15）。
-    """
-    out: list[tuple[str, str]] = []
-    pending: list[Unit] = []
-    pending_path: list[str] = []
-
-    def size(units: list[Unit]) -> int:
-        return len("\n".join(x.text for x in units))
-
-    def emit(units: list[Unit], path: list[str]) -> None:
-        text = "\n".join(u.text for u in units).strip()
-        if not text:
-            return
-        header = next((u.table_header for u in units if u.table_header), "")
-        context = "\n".join(p for p in (path_text(path), header) if p)
-        for piece in _split_oversized(Unit("paragraph", text), opts.child_max_length):
-            out.append((piece.text, context))
-
-    for u, path in zip(parent.units, parent.unit_paths, strict=True):
-        if u.kind == "table_head":
-            continue
-        if pending and (
-            path != pending_path
-            or u.table_header != pending[-1].table_header
-            or (not u.table_header and size([*pending, u]) > opts.child_max_length)
-        ):
-            emit(pending, pending_path)
-            pending = []
-        pending.append(u)
-        pending_path = path
-        if u.table_header and size(pending) >= opts.child_min_length:
-            emit(pending, pending_path)
-            pending = []
-    if pending:
-        if (
-            out
-            and size(pending) < opts.child_min_length
-            and pending_path == (parent.unit_paths[-1] if parent.unit_paths else [])
-        ):
-            # 末尾太短的残片并进上一个子块（同一小节内）
-            text, ctx = out[-1]
-            out[-1] = (f"{text}\n" + "\n".join(x.text for x in pending), ctx)
-        else:
-            emit(pending, pending_path)
-    return out
-
-
 # ───────────────────────────────────────────── DocIR 入口
-
-
-def sections_from_blocks(blocks: list, max_heading_level: int = 3) -> list[Section]:  # type: ignore[type-arg]
-    """DocIR 的块 → 小节（结构由解析器给出，不再从文本里识别）。
-
-    ★ text 块（纯文本类格式混在里面时）交给 parse_sections；heading 的层级按文档里实际出现的
-      级别排名；一个标题都没有时用中文编号规则组在短段落里找。
-    """
-    from ..parse.docir import image_text, table_markdown
-
-    levels: dict[int, int] = {i: b.level or 1 for i, b in enumerate(blocks) if b.type == "heading"}
-    if len(set(levels.values())) < max_heading_level:
-        # 单行的段落；多行的只看条号和正文在同一行的条款（首行）
-        cand = {
-            i: b.text.strip().partition("\n")[0]
-            for i, b in enumerate(blocks)
-            if b.type == "paragraph"
-            and ("\n" not in b.text.strip() or _block_article(b.text.strip()))
-        }
-        idx = list(cand)
-        found = _detect_cn_levels([cand[i] for i in idx])
-        levels.update({idx[k]: _CN_BASE + lv for k, lv in found.items()})
-    ranks = _heading_ranks(levels)
-
-    sections: list[Section] = []
-    stack: list[tuple[int, str]] = []
-    current = Section(path=[], heading=None)
-    sections.append(current)
-    table_no = 0
-
-    for i, b in enumerate(blocks):
-        if b.type == "text":
-            for sec in parse_sections(b.text, max_heading_level):
-                if sec.heading is None and not sec.path:
-                    current.units.extend(sec.units)
-                else:
-                    sec.path = [t for _, t in stack] + sec.path
-                    sections.append(sec)
-                    current = sec
-            continue
-        if i in ranks:
-            art = _block_article(b.text.strip()) if b.type == "paragraph" else None
-            title = art[0] if art else _strip_md(b.text.strip())
-            if ranks[i] <= max_heading_level:
-                while stack and stack[-1][0] >= ranks[i]:
-                    stack.pop()
-                stack.append((ranks[i], title))
-                current = Section(path=[t for _, t in stack], heading=art[1] if art else title)
-                sections.append(current)
-                if art:
-                    current.units.append(
-                        Unit("paragraph", art[2], page=b.page, bbox=b.bbox, inline=True)
-                    )
-            elif art:
-                current.units.append(
-                    Unit("paragraph", b.text.strip(), True, page=b.page, bbox=b.bbox)
-                )
-            else:
-                current.units.append(Unit("heading", title, True, page=b.page, bbox=b.bbox))
-            continue
-        loc = {"page": b.page, "bbox": b.bbox}
-        if b.type == "table" and b.table:
-            table_no += 1
-            md = table_markdown(b.table.get("rows") or [], int(b.table.get("header_rows", 1)))
-            lines = md.split("\n")
-            group = f"t{table_no}"
-            current.units.append(Unit("table_head", "\n".join(lines[:2]), True, group=group, **loc))
-            current.units.extend(
-                Unit("table_row", row, False, lines[0], group=group, **loc) for row in lines[2:]
-            )
-        elif b.type == "image":
-            current.units.append(Unit("image", image_text(b), True, asset=b.asset, **loc))
-        elif b.type == "caption" and b.attrs.get("attached"):
-            continue
-        elif b.type == "code":
-            current.units.append(Unit("code", f"```\n{b.text}\n```", True, **loc))
-        elif b.text.strip():
-            kind = "list_item" if b.type == "list_item" else "paragraph"
-            current.units.append(Unit(kind, b.text.strip(), kind == "paragraph", **loc))
-
-    # 只有标题、没有正文的小节不单独成块（同 parse_sections）
-    return [s for s in sections if s.units]

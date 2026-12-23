@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from atlas_knowledge.parse import parse
+from atlas_knowledge.parse import ParserRouter
 
 NAV = """---
 title: Java 并发专题
@@ -30,7 +30,7 @@ BOOKS = """# 数据库书籍推荐
 
 
 def _warnings(name: str, text: str) -> list[str]:
-    return parse(name, text.encode()).report.get("warnings", [])
+    return ParserRouter.parse(name, text.encode()).report.get("warnings", [])
 
 
 def test_navigation_page_is_flagged() -> None:

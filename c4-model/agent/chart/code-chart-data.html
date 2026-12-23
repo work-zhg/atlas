@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "ChartDataLoader",
       "stereotype": "领域服务",
-      "responsibility": "取数的入口：直接给的行先核行数；文件先解析路径、按大小拒绝（超过 2 MB 不读）、再按扩展名选读取器、核行数。所有问题都翻成 ChartIssue（类别 data / limit），由出图交给回执。",
+      "responsibility": "取数的入口：直接给的行先核行数；文件先解析路径、按大小拒绝（超过 2 MB 不读）、再按扩展名选读取器、核行数。所有问题都翻成 ChartIssue（类别 data / limit），由出图交给回执。路径按会话的工作目录解析，由工作区的路径闸门（providers/filesystem/paths.PathGate）判，和文件工具同一套规则：相对路径、/data/… 都认，跳出会话能读的范围抛 PathEscape。没有文件读取器（本机 CLI）时退回「请用 data 直接给数据」。",
       "at": [
         1.6,
         0.2
@@ -108,17 +108,6 @@
       ]
     },
     {
-      "id": "paths",
-      "kind": "class",
-      "name": "ChartPathPolicy",
-      "stereotype": "策略",
-      "responsibility": "路径按会话的工作目录解析，和文件工具同一套规则：相对路径、/data/… 都认，不能跳出这个会话能读的范围。ctx 里没有文件读取器（本机 CLI）时直接退回「本机 CLI 请直接给数据」。",
-      "at": [
-        -1.0,
-        2.1
-      ]
-    },
-    {
       "id": "csv",
       "kind": "class",
       "name": "CsvReader",
@@ -127,6 +116,13 @@
       "at": [
         1.0,
         3.9
+      ],
+      "source": "charts/data.py",
+      "methods": [
+        [
+          "+",
+          "read(text, path) -> 行"
+        ]
       ]
     },
     {
@@ -138,6 +134,13 @@
       "at": [
         3.4,
         3.9
+      ],
+      "source": "charts/data.py",
+      "methods": [
+        [
+          "+",
+          "read(text, path) -> 行"
+        ]
       ]
     },
     {
@@ -149,6 +152,13 @@
       "at": [
         1.6,
         2.1
+      ],
+      "source": "charts/data.py",
+      "methods": [
+        [
+          "+",
+          "infer(names, rows) -> (columns, not_numbers)"
+        ]
       ]
     },
     {
@@ -228,19 +238,12 @@
     },
     {
       "from": "loader",
-      "to": "paths",
-      "type": "uses",
-      "description": "解析路径",
-      "labelAt": 0.4
-    },
-    {
-      "from": "paths",
       "to": "ctx",
       "type": "uses",
       "description": "工作目录、读取器"
     },
     {
-      "from": "paths",
+      "from": "loader",
       "to": "fs",
       "type": "uses",
       "description": "读文件"

@@ -36,7 +36,7 @@ from atlas_lifecycle import serve as run_server
 
 from .db.session import get_engine, get_sessionmaker
 from .errors import MemoryServiceError
-from .scopes import ScopeService, scope_view
+from .instance.registry import InstanceRegistry, scope_view
 from .settings import get_settings
 
 SCHEMA = ServiceSchema(
@@ -64,10 +64,10 @@ def migrate(revision: str = "head") -> None:
     SCHEMA.migrate(get_settings().database_url, revision)
 
 
-async def _with_scopes(fn: Callable[[ScopeService], Awaitable[Any]]) -> Any:
+async def _with_scopes(fn: Callable[[InstanceRegistry], Awaitable[Any]]) -> Any:
     try:
         async with get_sessionmaker()() as session:
-            result = await fn(ScopeService(session))
+            result = await fn(InstanceRegistry(session))
             await session.commit()
             return result
     finally:
@@ -89,10 +89,10 @@ def scope_command(args: argparse.Namespace) -> int:
         return 0
     if args.action == "add":
 
-        async def _add(svc: ScopeService) -> dict[str, Any] | None:
-            if args.if_missing and await svc.find(args.code) is not None:
+        async def _add(svc: InstanceRegistry) -> dict[str, Any] | None:
+            if args.if_missing and await svc.find_scope(args.code) is not None:
                 return None  # 已有就不动：作用域归管理员管，部署脚本不覆盖它的设置
-            row = await svc.create(
+            row = await svc.define_scope(
                 code=args.code,
                 description=args.description or "",
                 key_fields=args.key,
@@ -115,8 +115,8 @@ def scope_command(args: argparse.Namespace) -> int:
         return 0
     if args.action == "set":
 
-        async def _set(svc: ScopeService) -> dict[str, Any]:
-            row = await svc.update(
+        async def _set(svc: InstanceRegistry) -> dict[str, Any]:
+            row = await svc.update_scope(
                 args.code,
                 description=args.description,
                 check_permission=args.check_permission,
@@ -129,8 +129,8 @@ def scope_command(args: argparse.Namespace) -> int:
     raise AssertionError(args.action)
 
 
-async def _views(svc: ScopeService) -> list[dict[str, Any]]:
-    return [scope_view(s) for s in await svc.list()]
+async def _views(svc: InstanceRegistry) -> list[dict[str, Any]]:
+    return [scope_view(s) for s in await svc.scopes()]
 
 
 def _parser() -> argparse.ArgumentParser:

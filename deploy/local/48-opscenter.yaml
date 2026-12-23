@@ -24,6 +24,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-opscenter}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # ★ 不碰 K8s：默认 SA。Service 名 atlas-opscenter 会注入 ATLAS_OPSCENTER_* 变量，不撞 ATLAS_OPS_ 前缀，
       #   关掉也无妨
@@ -34,15 +36,22 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_opscenter", "migrate"]
-          env: &opscenter-db
-            - {name: ATLAS_OPS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_opscenter"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_opscenter", "params", "seed", "/etc/atlas/params.json"]
-          env: *opscenter-db
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/opscenter.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-opscenter, items: [{key: opscenter.yaml, path: opscenter.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: system_keys, path: opscenter.secrets/system_keys}
         - name: params
           configMap: {name: atlas-params-opscenter}
       containers:
@@ -51,12 +60,7 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_opscenter", "serve"]
           ports: [{containerPort: 8100, name: http}]
-          env:
-            - {name: ATLAS_OPS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_opscenter"}
-            # 前端与后端同源（都经 API 网关），不需要 CORS
-            - {name: ATLAS_OPS_CORS_ORIGINS, value: "[]"}
-            - name: ATLAS_OPS_SYSTEM_KEYS
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: system_keys}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8100}
             periodSeconds: 5

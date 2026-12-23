@@ -5,8 +5,8 @@ from __future__ import annotations
 from ..access.key_access import KeyAccess
 from ..catalog.definitions import content_hash, model_name, read_only, schema_from_params
 from ..catalog.service import Preview
-from ..db.models import McpApiKey, McpService, McpTool
-from ..keys.secret import mask
+from ..db.models import ApiKey, McpService, McpTool
+from ..keys.secret import KeySecret
 from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
 from ..upstream.credentials import hint
@@ -172,7 +172,7 @@ def _method_out(m: grpc_up.Method, existing: set[str]) -> DiscoveredToolOut:
     )
 
 
-def key_ref(k: McpApiKey) -> KeyRefOut:
+def key_ref(k: ApiKey) -> KeyRefOut:
     return KeyRefOut(
         id=k.uuid,
         key_type=k.key_type,
@@ -183,7 +183,7 @@ def key_ref(k: McpApiKey) -> KeyRefOut:
     )
 
 
-def key_grant_out(key: McpApiKey, scope: str, tools: list[str]) -> KeyGrantOut:
+def key_grant_out(key: ApiKey, scope: str, tools: list[str]) -> KeyGrantOut:
     return KeyGrantOut(key=key_ref(key), scope=scope, tools=sorted(tools))
 
 
@@ -205,7 +205,7 @@ def scopes_of(access: KeyAccess | None, services: dict[str, McpService]) -> list
     return out
 
 
-def key_out(k: McpApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
+def key_out(k: ApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
     return KeyOut(
         id=k.uuid,
         key_type=k.key_type,
@@ -214,7 +214,7 @@ def key_out(k: McpApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut
         client_code=k.client_code,
         name=k.name,
         subject_uid=k.subject_uid,
-        masked=mask(k.secret_tail),
+        masked=KeySecret.mask(k.secret_tail),
         status=k.status,
         created_by=k.created_by,
         created_at=k.created_at,

@@ -57,7 +57,7 @@ async def test_first_batch_waits_for_the_sources(sessions: Any, business: Busine
     try:
         s = world.dp.schedule
         assert await s.open_daily(world.clock()) is None
-        assert await s.overdue(beijing("2026-12-23 07:00")) == []
+        assert await world.dp.deadlines.overdue(beijing("2026-12-23 07:00")) == []
         await world.dp.catalog.register_source(business.spec)
         assert await s.open_daily(world.clock()) == D
         assert not [a for a in await _alerts(world) if a[0] != "source"]
@@ -149,9 +149,9 @@ async def test_missing_upstream_table_fails_only_its_downstream(world: World) ->
 async def test_late_topic_is_reported_once(world: World) -> None:
     s = world.dp.schedule
     await s.open_daily(world.clock())
-    assert await s.overdue(beijing("2026-12-23 06:59")) == []
-    assert await s.overdue(beijing("2026-12-23 07:00")) == ["model_usage"]
-    assert await s.overdue(beijing("2026-12-23 07:01")) == ["model_usage"]
+    assert await world.dp.deadlines.overdue(beijing("2026-12-23 06:59")) == []
+    assert await world.dp.deadlines.overdue(beijing("2026-12-23 07:00")) == ["model_usage"]
+    assert await world.dp.deadlines.overdue(beijing("2026-12-23 07:01")) == ["model_usage"]
     ((kind, message),) = await _alerts(world)
     assert kind == "late"
     assert "模型用量日汇总" in message
@@ -161,10 +161,10 @@ async def test_first_batch_opened_past_the_deadline_is_not_late(world: World) ->
     """下午才装好：当天那一批不催；第二天照常催。"""
     s = world.dp.schedule
     await s.open_daily(beijing("2026-12-23 15:00"))
-    assert await s.overdue(beijing("2026-12-23 15:01")) == []
+    assert await world.dp.deadlines.overdue(beijing("2026-12-23 15:01")) == []
     assert await _alerts(world) == []
     await s.open_daily(beijing("2026-12-24 02:00"))
-    assert await s.overdue(beijing("2026-12-24 07:00")) == ["model_usage"]
+    assert await world.dp.deadlines.overdue(beijing("2026-12-24 07:00")) == ["model_usage"]
 
 
 async def _release_all(world: World, *days: date, codes: set[str] | None = None) -> None:
@@ -301,16 +301,16 @@ async def test_freshness_moves_only_when_the_whole_topic_is_out(world: World) ->
     tables = (await dp.schedule.topic_tables())["model_usage"]
     assert {t.code for t in tables} == {"dwd_model_call", "dws_model_usage_day"}
     await _release_all(world, D, codes={"dwd_model_call"})
-    assert await dp.releases.refresh_freshness(tables) is None
+    assert await dp.freshness.refresh(tables) is None
     assert world.warehouse.small == {}
     await _release_all(world, D, codes={"dws_model_usage_day"})
-    assert await dp.releases.refresh_freshness(tables) == D
+    assert await dp.freshness.refresh(tables) == D
     shown = world.warehouse.small["data_freshness"]
     assert shown["dws_model_usage_day"][1:3] == ("模型用量日汇总", "2026-12-22")
     world.warehouse.small.clear()
-    await dp.releases.refresh_freshness(tables)
+    await dp.freshness.refresh(tables)
     assert world.warehouse.small == {}, "没变化就不写"
     async with dp.sessions() as s, s.begin():
         await s.execute(update(Release).values(released_at=beijing("2026-12-23 09:00")))
-    await dp.releases.refresh_freshness(tables)
+    await dp.freshness.refresh(tables)
     assert world.warehouse.small["data_freshness"], "重跑过，发布时间变了"

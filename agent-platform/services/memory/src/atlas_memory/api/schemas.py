@@ -1,4 +1,4 @@
-"""请求体（对外契约）。响应是 store.py / scopes.py 的 *_view 字典。"""
+"""请求体（对外契约）。响应是 各领域的 *_view 字典。"""
 
 from __future__ import annotations
 

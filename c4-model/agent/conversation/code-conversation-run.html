@@ -44,7 +44,7 @@
       "methods": [
         [
           "+",
-          "submit(thread_uuid, input, *, principal, idempotency_key) -> RunAccepted"
+          "create(thread_id, payload, *, idempotency_key, initiator, auth_uid, agent_version_id) -> RunAccepted"
         ],
         [
           "+",
@@ -52,7 +52,7 @@
         ],
         [
           "+",
-          "get · trace(run_uuid) · latest_of(thread_uuids)"
+          "get · trace(run_uuid)"
         ]
       ],
       "at": [
@@ -69,11 +69,15 @@
       "methods": [
         [
           "+",
-          "occupy(thread_uuid, owner) -> bool"
+          "occupy(thread, *, owner)（占着就抛 ThreadLocked）"
         ],
         [
           "+",
-          "release(thread_uuid, owner)"
+          "release(thread, *, owner)"
+        ],
+        [
+          "+",
+          "hold(thread)（手动压缩用：自己续锁，做完就放）"
         ]
       ],
       "at": [
@@ -101,21 +105,17 @@
     {
       "id": "ledger",
       "kind": "class",
-      "name": "RunLedger",
+      "name": "RunRepository",
       "stereotype": "仓储",
-      "responsibility": "run、run_event 表上会话管理要的读写：建 queued 行、会话有没有没结束的 run、没结束的子 run、界面的状态和轨迹查询、事件归档段。表归 Run 执行器，执行有关的写都在那边。",
+      "responsibility": "run 表的读写。会话管理用的是：建 queued 行、会话有没有没结束的 run、各会话最近一个 run；执行有关的写（租约、检查点、收尾）由 Run 执行器用。界面的轨迹和归档段查询在 EventArchive，没结束的子 run 在 ContinuationQueries。",
       "methods": [
         [
           "+",
-          "create_queued(…) · active_of(thread)"
+          "create(…) · active_run_of(thread)"
         ],
         [
           "+",
-          "unfinished_children(run) · latest_of(threads)"
-        ],
-        [
-          "+",
-          "trace(run) · archived(thread, after_seq)"
+          "latest_runs_of(threads) · get(run)"
         ]
       ],
       "at": [
@@ -128,7 +128,7 @@
       "kind": "class",
       "name": "ThreadStream",
       "stereotype": "应用服务",
-      "responsibility": "一条会话的事件流（SSE）。订阅单位是会话而不是 run：子孙 run 的事件、审批弹窗都在根会话这条流里，父 run 挂起时用户照样看得到。永不自动结束，终态事件不是关闭信号。先读归档段补到游标，再从 Redis 接着读，两段按会话序号接上；首连只回放最近 N 条；归档读完立刻还数据库连接。观看名额在构造响应之前占，满了回 503（现在在生成器里查，超限时是 200 加断流）。",
+      "responsibility": "一条会话的事件流（SSE）。订阅单位是会话而不是 run：子孙 run 的事件、审批弹窗都在根会话这条流里，父 run 挂起时用户照样看得到。永不自动结束，终态事件不是关闭信号。先读归档段补到游标，再从 Redis 接着读，两段按会话序号接上；首连只回放最近 N 条；归档读完立刻还数据库连接。观看名额在构造响应之前占，满了回 503。",
       "methods": [
         [
           "+",

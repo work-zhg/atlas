@@ -37,15 +37,15 @@
   "elements": [
     {
       "id": "life",
-      "kind": "interface",
+      "kind": "class",
       "name": "TenantLifecycleApi",
-      "stereotype": "对外接口",
+      "stereotype": "防腐层",
       "responsibility": "契约（必选）：每个存租户数据的系统都要实现，地址和要实现的类由运营接口库定好。创建：开通租户（或补建、补做初始化）时，让系统为这个租户准备它要用的东西——参数（如份额）和初始化开关（每一项开不开），带上企业基本信息（首个管理员、开通的应用）；返回每个初始化项的结果（做了 / 跳过 / 做过）。列出初始化项：编码、名字、说明、默认开不开。删除：分批，每次删一批，返回还有没有剩，调用方重做到删完。创建、删除都能重做。没有挂起、恢复：业务系统不知道租户状态。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "create(tenant_uuid, params, setup, basics, stamp) -> list[SetupOutcome]"
+          "create(tenant_uuid, {params, setup, basics}) -> 各初始化项的结果"
         ],
         [
           "+",
@@ -53,162 +53,53 @@
         ],
         [
           "+",
-          "delete(tenant_uuid, stamp) -> PurgeReport"
+          "delete(tenant_uuid) -> PurgeReport"
         ]
       ],
       "at": [
         0,
         0
       ],
-      "source": "运营接口库：PUT / DELETE /ops/v1/tenants/{id}、GET /ops/v1/tenant-setup（各系统实现 TenantLifecycle 和 SetupItem）"
+      "source": "gateway_api.py；对方是运营接口库的 PUT / DELETE /ops/v1/tenants/{id}、GET /ops/v1/tenant-setup"
     },
     {
       "id": "uc",
-      "kind": "interface",
+      "kind": "class",
       "name": "UserCenterOpsApi",
-      "stereotype": "对外接口",
+      "stereotype": "防腐层",
       "responsibility": "契约：只有用户中心实现。租户目录和应用目录：列租户（带是不是系统租户）、按 uuid 查一个租户、问企业代码有没有被占用、按 uuid 幂等建租户（含根部门、首个管理员、开通的应用；首个管理员拿到每个开通应用登记的「租户管理员角色」；带了首个管理员的密码就用它、登录时不要求改密，没带就生成临时密码）、挡住或放开一个租户（停用、恢复只在这里做：挡住后这个租户的人登录不了，取角色权限、数据权限一律无权限；到期同样算作挡住）、删除租户、补发首个管理员的临时密码、管应用目录（含每个应用的租户管理员角色）。系统租户不能挡住、删除，也不能经这里建；标了「仅系统租户」的应用只能开给系统租户。运营中心自己的应用目录按编码幂等写入。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "tenants() -> list[TenantInfo]  # 含 is_system"
+          "tenants() · search(params) · tenant(uuid) · code_taken(code)"
         ],
         [
           "+",
-          "tenant(tenant_uuid) -> TenantInfo | None"
+          "create_tenant(spec) · update_tenant(uuid, data)"
         ],
         [
           "+",
-          "code_taken(code) -> bool"
+          "set_blocked(uuid, blocked) · delete_tenant(uuid)"
         ],
         [
           "+",
-          "create_tenant(spec, stamp) -> CreatedTenant"
+          "reissue_admin_password(uuid)"
         ],
         [
           "+",
-          "set_blocked(tenant_uuid, blocked, stamp)"
+          "apps() · tenant_apps(uuid) · enable_app(uuid, app, on)"
         ],
         [
           "+",
-          "delete_tenant(tenant_uuid, stamp)"
-        ],
-        [
-          "+",
-          "reissue_admin_password(tenant_uuid, stamp) -> str"
-        ],
-        [
-          "+",
-          "apps() -> list[AppInfo]"
-        ],
-        [
-          "+",
-          "set_app(app_uuid, changes, stamp)  # 含租户管理员角色"
-        ],
-        [
-          "+",
-          "upsert_app(spec, stamp)  # 运营中心自己的目录"
-        ],
-        [
-          "+",
-          "enable_app(tenant_uuid, app_uuid, on, stamp)"
+          "upsert_app(code, spec)  # 运营中心自己的目录"
         ]
       ],
       "at": [
         1.55,
         0
       ],
-      "source": "用户中心 /ops/v1/tenants、/ops/v1/apps …（api/ops.py）；tenant、code_taken、密码、租户管理员角色 无：新增"
-    },
-    {
-      "id": "cap",
-      "kind": "interface",
-      "name": "CapacityApi",
-      "stereotype": "对外接口",
-      "responsibility": "契约：管共用设施的系统实现（Atlas：并发 run、沙箱、工作空间；知识库：知识库文件）。读写各租户的份额和新租户的默认份额，报总容量和各租户的用量数字。",
-      "attributes": [],
-      "methods": [
-        [
-          "+",
-          "total() -> Capacity"
-        ],
-        [
-          "+",
-          "quotas() -> list[TenantQuota]"
-        ],
-        [
-          "+",
-          "set_quota(tenant_uuid, quota, stamp)"
-        ],
-        [
-          "+",
-          "set_default(quota, stamp)"
-        ],
-        [
-          "+",
-          "usage() -> list[TenantUsage]"
-        ]
-      ],
-      "at": [
-        3.2,
-        0
-      ],
-      "source": "Atlas、知识库的 /ops/v1/capacity、/quotas、/usage"
-    },
-    {
-      "id": "set",
-      "kind": "interface",
-      "name": "SettingsApi",
-      "stereotype": "对外接口",
-      "responsibility": "契约：每个系统都实现。系统参数（不含任何租户内容）的读写，系统任务的运行情况。由各系统已有的应用配置库、定时任务库直接提供。",
-      "attributes": [],
-      "methods": [
-        [
-          "+",
-          "params() -> list[Param]"
-        ],
-        [
-          "+",
-          "set_param(key, value, revision, stamp)"
-        ],
-        [
-          "+",
-          "jobs() -> list[JobStatus]"
-        ]
-      ],
-      "at": [
-        4.6,
-        0
-      ],
-      "source": "各系统的 /ops/v1/configs、/ops/v1/jobs（应用配置库、定时任务库的管理接口）"
-    },
-    {
-      "id": "env",
-      "kind": "interface",
-      "name": "RuntimeEnvApi",
-      "stereotype": "对外接口",
-      "responsibility": "契约：只有 Atlas 实现。沙箱模板的查看、修订、发布。",
-      "attributes": [],
-      "methods": [
-        [
-          "+",
-          "templates() -> list[Template]"
-        ],
-        [
-          "+",
-          "revise(code, yaml, stamp)"
-        ],
-        [
-          "+",
-          "publish(code, stamp)"
-        ]
-      ],
-      "at": [
-        5.9,
-        0
-      ],
-      "source": "Atlas 的 /ops/v1/sandbox-templates"
+      "source": "gateway_api.py；对方是用户中心 /ops/v1/tenants、/ops/v1/apps …"
     },
     {
       "id": "purge",
@@ -238,7 +129,7 @@
       "kind": "class",
       "name": "OpsGateway",
       "stereotype": "应用服务",
-      "responsibility": "领域对内的入口，给租户、应用目录、系统模块、权限与审计几个组件用：按系统编码取客户端，列出声明了某种能力的系统（如关闭租户时要调哪些系统）。客户端按系统建一次、缓存复用。",
+      "responsibility": "领域对内的入口，给租户、应用目录、系统模块、权限与审计几个组件用：按系统编码取客户端，列出声明了某种能力的系统（如关闭租户时要调哪些系统）。客户端按系统建一次、缓存复用。份额、用量、系统参数、系统任务、沙箱模板这些契约没有对应的类：运营中心自己不用，是控制台的页面经系统代理（api/systems.py，白名单 proxy_allowed）直接读写各系统的运营接口。",
       "attributes": [],
       "methods": [
         [
@@ -247,30 +138,18 @@
         ],
         [
           "+",
-          "user_center() -> UserCenterOpsApi"
+          "user_center(stamp) -> UserCenterOpsApi"
         ],
         [
           "+",
-          "lifecycle(system) -> TenantLifecycleApi"
-        ],
-        [
-          "+",
-          "capacity(system) -> CapacityApi"
-        ],
-        [
-          "+",
-          "settings(system) -> SettingsApi"
-        ],
-        [
-          "+",
-          "runtime_env() -> RuntimeEnvApi"
+          "lifecycle(system, stamp) -> TenantLifecycleApi"
         ]
       ],
       "at": [
         0,
         2.7
       ],
-      "source": "没有单独拆出来：OpsClient 按系统编码调；契约之外的读写经系统代理（api/systems.py，白名单 proxy_allowed）"
+      "source": "gateway_api.py"
     },
     {
       "id": "client",
@@ -325,14 +204,14 @@
       "methods": [
         [
           "+",
-          "sign(method, path, body, at) -> dict[str, str]"
+          "sign(system, method, url, body, stamp) -> 请求头"
         ]
       ],
       "at": [
         1.75,
         4.6
       ],
-      "source": "运营接口库 atlas_opsapi.sign（和业务系统验签的是同一份实现）"
+      "source": "gateway.py，实现在运营接口库 atlas_opsapi.sign（和业务系统验签的是同一份）"
     },
     {
       "id": "stamp",
@@ -368,7 +247,7 @@
     {
       "id": "err",
       "kind": "class",
-      "name": "OpsError",
+      "name": "CallFailed",
       "stereotype": "值对象",
       "responsibility": "调用失败的原因。RETRYABLE：连不上、超时、对方 5xx，可以重做；REJECTED：对方明确拒绝（前置条件不满足、参数错），重做也一样，要人看。",
       "attributes": [
@@ -496,29 +375,14 @@
   ],
   "relationships": [
     {
-      "from": "client",
-      "to": "life",
-      "type": "implements"
+      "from": "life",
+      "to": "client",
+      "description": "发请求"
     },
     {
-      "from": "client",
-      "to": "uc",
-      "type": "implements"
-    },
-    {
-      "from": "client",
-      "to": "cap",
-      "type": "implements"
-    },
-    {
-      "from": "client",
-      "to": "set",
-      "type": "implements"
-    },
-    {
-      "from": "client",
-      "to": "env",
-      "type": "implements"
+      "from": "uc",
+      "to": "client",
+      "description": "发请求"
     },
     {
       "from": "life",

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 from ..db.types import UTCDateTime, UUIDType, uuid7
+from .credential import HostCredential
 from .kinds import Capability, HostKind, HumanUsernameRule
 
 __all__ = ["AccountRule", "Health", "Instance"]
@@ -91,6 +92,24 @@ class Instance(TenantOwned, Timestamps, Base):
         ),
     )
     __mapper_args__: ClassVar[dict[str, object]] = {"version_id_col": row_version}
+
+    @property
+    def credential(self) -> HostCredential:
+        return HostCredential(
+            secret_kms=self.credential_kms,
+            hint=self.credential_hint,
+            expires_at=self.credential_expires_at,
+            github_app_id=self.github_app_id,
+            github_installation_id=self.github_installation_id,
+        )
+
+    @credential.setter
+    def credential(self, value: HostCredential) -> None:
+        self.credential_kms = value.secret_kms
+        self.credential_hint = value.hint
+        self.credential_expires_at = value.expires_at
+        self.github_app_id = value.github_app_id
+        self.github_installation_id = value.github_installation_id
 
     @property
     def host_kind(self) -> HostKind:

@@ -10,9 +10,9 @@ import httpx
 import pytest
 from atlas_kmsclient import KmsClient
 from atlas_mcpgateway.__main__ import kms_migrate
-from atlas_mcpgateway.db.models import McpApiKey, McpService
+from atlas_mcpgateway.db.models import ApiKey, McpService
 from atlas_mcpgateway.db.session import get_sessionmaker
-from atlas_mcpgateway.keys.secret import digest
+from atlas_mcpgateway.keys.secret import KeySecret
 from atlas_mcpgateway.kms import CLIENT_KEY, UPSTREAM_KEY
 from atlas_mcpgateway.maintainer import rewrap_secrets
 from atlas_tenancy import TenantScope
@@ -79,11 +79,11 @@ async def _call(app: Any, key: str) -> Any:
         return await c.call_tool_mcp("get_customer", {"id": "C1"})
 
 
-async def _rows() -> tuple[McpService, McpApiKey]:
+async def _rows() -> tuple[McpService, ApiKey]:
     with TenantScope.enter(UUID(TEST_TENANT)):
         async with get_sessionmaker()() as session:
             svc = await session.scalar(select(McpService))
-            key = await session.scalar(select(McpApiKey))
+            key = await session.scalar(select(ApiKey))
             assert svc is not None and key is not None
             return svc, key
 
@@ -112,7 +112,7 @@ async def test_secrets_are_sealed_and_used_at_call_time(
     )
     assert svc.credential_secret is None and svc.credential_tail == REST_KEY[-4:]
     assert await _plain(svc.credential_secret_kms) == REST_KEY
-    assert key.secret is None and key.secret_digest == digest(created["key"])
+    assert key.secret is None and key.secret_digest == KeySecret(created["key"]).digest
     assert key.secret_kms and key.secret_kms.startswith(f"kms:v1:{CLIENT_KEY}:")
     # Atlas 再来取，经 KMS 解出同一把
     assert await _fetch(client) == created["key"]
@@ -154,7 +154,7 @@ async def test_kms_migrate_moves_legacy_columns(
             await session.execute(
                 update(McpService).values(credential_secret=REST_KEY, credential_secret_kms=None)
             )
-            await session.execute(update(McpApiKey).values(secret=created["key"], secret_kms=None))
+            await session.execute(update(ApiKey).values(secret=created["key"], secret_kms=None))
             await session.commit()
 
     # 新代码在新列为空时读旧列：先发版、后跑命令，调用不断

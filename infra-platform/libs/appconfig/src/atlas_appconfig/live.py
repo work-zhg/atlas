@@ -3,7 +3,8 @@
 不读环境变量，改了不用重启。
 
     class Settings(AppSettings):                                   # param 字段不读环境变量
-        database_url: str = "…"                                   # 部署配置：环境变量 / K8s Secret
+        config_name = "myapp"                                     # 配置文件 myapp.yaml
+        database_url: str = "…"                                   # 部署配置：配置文件 / K8s Secret
         max_concurrent_runs: int = param(32, name="run.max_concurrent", description="…")
 
     config = AppConfig(sessions, [*own_keys, *param_keys(Settings)])
@@ -11,10 +12,9 @@
     await live.start()                 # lifespan：登记、读一次、之后每隔几秒看一眼有没有改过
     settings.max_concurrent_runs       # 用的时候照常读字段：运营中心改了，几秒后这里就是新值
 
-★ 谁管什么：环境变量只放运维管的、和安全有关的（连自己的库、口令和密钥、本 Pod 的地址）；
+★ 谁管什么：配置文件（config_file.py）只放运维管的、和安全有关的（连自己的库、口令和密钥）；
   其余是应用的系统配置，用 param() 声明，值在应用配置里（运营中心「系统参数」改）。
-  param 字段一律不从环境变量读：
-  环境变量里还留着同名的也不认（bootstrap_only）。
+  param 字段一律不从配置文件、环境变量读（bootstrap_only）。
 ★ 生效：读字段是内存里的值，不查库。LiveParams 每 poll_s 秒用一条很小的查询看系统参数有没有改过
   （行数 + 最后修改时间），改过就整份重读、把改了的字段写回 settings。
 ★ restart=True 的参数是进程启动时就用掉的（连接池大小、建好就不再变的客户端）：只在启动时读，
@@ -37,12 +37,13 @@ import typing
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import Field, TypeAdapter
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
+from .config_file import ConfigFileSource
 from .key import ConfigKey
 from .service import AppConfig
 
@@ -52,6 +53,7 @@ __all__ = [
     "ParamSpec",
     "bootstrap_only",
     "code_default",
+    "deploy_fields",
     "param",
     "param_keys",
     "params_of",
@@ -188,6 +190,16 @@ class _WithoutParams(PydanticBaseSettingsSource):
         return {k: v for k, v in self._inner().items() if k not in self._skip}
 
 
+def deploy_fields(settings_cls: type[BaseSettings]) -> dict[str, FieldInfo]:
+    """部署配置的字段：不归应用配置管、也不是代码默认值的那些。"""
+    skip = {s.field for s in params_of(settings_cls)}
+    return {
+        name: info
+        for name, info in settings_cls.model_fields.items()
+        if name not in skip and not _code_default(info)
+    }
+
+
 def bootstrap_only(
     settings_cls: type[BaseSettings],
     init_settings: PydanticBaseSettingsSource,
@@ -195,25 +207,44 @@ def bootstrap_only(
     dotenv_settings: PydanticBaseSettingsSource,
     file_secret_settings: PydanticBaseSettingsSource,
 ) -> tuple[PydanticBaseSettingsSource, ...]:
-    """settings_customise_sources 里用：环境变量、.env、Secret 文件只给部署配置的字段。
+    """settings_customise_sources 里用：环境变量、配置文件、.env 只给部署配置的字段。
 
-    param 字段不读。
+    param 字段不读。类上有 config_name 就读它的配置文件（先后见 config_file.py）。
 
     构造时显式传的值（init_settings，测试里用）照常有效。
     """
-    skip = frozenset(s.field for s in params_of(settings_cls)) | frozenset(
-        name for name, info in settings_cls.model_fields.items() if _code_default(info)
+    fields = deploy_fields(settings_cls)
+    skip = frozenset(settings_cls.model_fields) - frozenset(fields)
+    dotenv = _WithoutParams(dotenv_settings, skip)
+    config_name = getattr(settings_cls, "config_name", "")
+    files = (
+        (
+            ConfigFileSource(
+                settings_cls,
+                config_name,
+                fields,
+                {s.field: s.name for s in params_of(settings_cls)},
+                dotenv,
+            ),
+        )
+        if config_name
+        else ()
     )
     return (
         init_settings,
         _WithoutParams(env_settings, skip),
-        _WithoutParams(dotenv_settings, skip),
+        *files,
+        dotenv,
         _WithoutParams(file_secret_settings, skip),
     )
 
 
 class AppSettings(BaseSettings):
-    """服务的 Settings 继承它：param 字段不从环境变量、.env、Secret 文件读（见 bootstrap_only）。"""
+    """服务的 Settings 继承它：部署配置从 config_name 对应的配置文件读，param 字段只在应用配置里
+    （见 bootstrap_only）。"""
+
+    #: 配置文件的名字（config/<它>.yaml）；空 = 不读配置文件
+    config_name: ClassVar[str] = ""
 
     @classmethod
     def settings_customise_sources(

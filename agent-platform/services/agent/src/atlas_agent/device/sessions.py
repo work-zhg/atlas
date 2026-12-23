@@ -34,7 +34,7 @@ from ..cli.host import HostAccess, HostUnavailable
 from ..db.models import Device, Thread
 from ..errors import AppError, NotFound
 from ..repositories.device import DeviceRepository
-from .files import DeviceFileError
+from .files import DeviceFileError, ProjectList
 from .gateway import DeviceGateway, DeviceStatus, GatewayUnavailable, SessionGrant, Upstream
 
 if TYPE_CHECKING:
@@ -344,8 +344,7 @@ class DeviceSessions:
                     )
                 )
                 await session.commit()
-                thread.device_uuid = placement.device_uuid
-                thread.device_project_dir = placement.project_dir
+                thread.place_on(placement.device_uuid, placement.project_dir)
             device = await devices.get(placement.device_uuid)
         # ★ 每次都核对：设备主人就是会话创建者，设备没被吊销
         if device is None or device.owner_uuid != thread.created_by_uuid:
@@ -384,7 +383,7 @@ class DeviceSessions:
             logger.warning("查设备在线状态时设备网关不可用：%s", exc)
             return {}
 
-    async def projects(self, owner: UUID, device_uuid: UUID) -> dict[str, Any]:
+    async def projects(self, owner: UUID, device_uuid: UUID) -> ProjectList:
         """经设备网关请连接器列：每个允许目录下一层的子目录名，标出 git 仓库。"""
         async with self.sessionmaker() as session:
             device = await DeviceRepository(session).get(device_uuid)
@@ -396,7 +395,7 @@ class DeviceSessions:
         resp = await self.gateway.files(status, "roots")
         if resp.status != 200 or not isinstance(resp.body, dict):
             raise DeviceFileError(_message_of(resp.body), status=502, kind="device_error")
-        return resp.body
+        return ProjectList.model_validate(resp.body)
 
     # ------------------------------------------------------------------ 释放、吊销
 

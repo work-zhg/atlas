@@ -186,6 +186,18 @@ class Document(TenantOwned, _Row, Base):
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
     #: 入库巡检按状态找停在中间的文档
+
+    def pause(self, by: str) -> None:
+        """暂停入库。正在处理的由入库编排在下一个检查点停下、改成已暂停。"""
+        self.paused_by, self.paused_at = by, utcnow()
+        if self.indexing_status == IndexingStatus.WAITING:
+            self.indexing_status = IndexingStatus.PAUSED
+
+    def requeue(self) -> None:
+        """重新排队入库（恢复、重试）。"""
+        self.indexing_status = IndexingStatus.WAITING
+        self.paused_at = self.paused_by = self.error = None
+
     __table_args__ = (Index(None, "dataset_uuid", "position"), Index(None, "indexing_status"))
 
     @property
@@ -341,6 +353,27 @@ class IndexVersion(TenantOwned, _Row, Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     activated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    def note(self, **data: Any) -> None:
+        """记构建进度。"""
+        self.progress = {**(self.progress or {}), **data}
+
+    def ready(self) -> None:
+        self.status = "ready"
+
+    def fail(self, error: str) -> None:
+        self.status, self.error = "failed", error[:2000]
+
+    def activate(self) -> None:
+        """换上来用。旧的要先 retire 并写下去：每个库只能有一个 active（部分唯一索引）。"""
+        self.status, self.activated_at = "active", utcnow()
+
+    def retire(self) -> None:
+        """换下来：向量集合留着，可以再切回去。"""
+        self.status = "retired"
+
+    def delete(self) -> None:
+        self.status = "deleted"
 
     __table_args__ = (
         UniqueConstraint("dataset_uuid", "version"),

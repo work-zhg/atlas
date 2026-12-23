@@ -141,7 +141,7 @@ async def test_resubmit_keeps_strong_ref_to_new_task() -> None:
 
     ex = RunWorker.__new__(RunWorker)
     ex._slots = {}
-    ex._draining = False
+    ex.drainer = SimpleNamespace(started=False)  # type: ignore[assignment]
     release = asyncio.Event()
 
     async def guarded(

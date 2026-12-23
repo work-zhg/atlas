@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import wiring
 from .access.usercenter import UserCenter
-from .db.models import McpApiKey, McpPlatformService, McpService
+from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_sessionmaker
 from .settings import GatewaySettings
 from .upstream.gateway import UpstreamGateway
@@ -93,7 +93,7 @@ async def rewrap_secrets(kms: KmsClient) -> int:
             )
             tenants |= set(
                 await session.scalars(
-                    select(McpApiKey.tenant_uuid).where(McpApiKey.secret_kms.is_not(None))
+                    select(ApiKey.tenant_uuid).where(ApiKey.secret_kms.is_not(None))
                 )
             )
             return [(t, t) for t in tenants]
@@ -102,7 +102,7 @@ async def rewrap_secrets(kms: KmsClient) -> int:
         nonlocal changed
         async with sessionmaker() as session:
             changed += await _rewrap(job, session, McpService, "credential_secret_kms")
-            changed += await _rewrap(job, session, McpApiKey, "secret_kms")
+            changed += await _rewrap(job, session, ApiKey, "secret_kms")
             await session.commit()
 
     await TenantSweep.each(fetch, handle)

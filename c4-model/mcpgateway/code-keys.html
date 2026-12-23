@@ -64,7 +64,7 @@
         ],
         [
           "+",
-          "user_key(uid) · client_key(type, code) · list · by_subjects(uids)"
+          "user_key(uid) · client_key(type, code) · page(*, key_type, status, q, client_codes, mine, limit, offset) -> tuple[list[ApiKey], int] · by_subjects(uids)"
         ]
       ]
     },
@@ -155,7 +155,11 @@
         ],
         [
           "+",
-          "mask() -> str"
+          "digest · tail  # 库里只存这两个"
+        ],
+        [
+          "+",
+          "mask(tail) -> str"
         ]
       ]
     },
@@ -216,15 +220,15 @@
         -0.45,
         2.3
       ],
-      "responsibility": "读写 mcp_api_key。认 Key 按原文的唯一索引只取正常的 Key，每个请求都查，不缓存。",
+      "responsibility": "读写 mcp_api_key。认 Key 按原文摘要的唯一索引只取正常的 Key，每个请求都查，不缓存。",
       "methods": [
         [
           "+",
-          "get(uuid) · user_key · client_key · list(filter)"
+          "get(uuid) · owned_by(KeyOwner) · page(filter)"
         ],
         [
           "+",
-          "authenticate(secret)  # 只取 active；系统范围里查"
+          "authenticate(digest)  # 只取 active"
         ],
         [
           "+",

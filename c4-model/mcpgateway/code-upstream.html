@@ -240,7 +240,7 @@
       "methods": [
         [
           "+",
-          "check(target) · check_all(targets)"
+          "check(target)"
         ]
       ]
     },
@@ -302,19 +302,19 @@
       "responsibility": "失败分开报，工具调用据此告诉调用方请求有没有转发、能不能安全重试。工具自己失败不在这里，是 isError 的结果，原样返回。",
       "attributes": [
         [
-          "",
-          "Unavailable：连不上，或给出结果前断开"
+          "+",
+          "UpstreamUnavailable：连不上，或给出结果前断开"
         ],
         [
-          "",
-          "JsonRpcError：MCP 上游回了错误"
+          "+",
+          "UpstreamError：MCP 上游回了 JSON-RPC 错误"
         ],
         [
-          "",
+          "+",
           "InvalidArguments：参数转不成请求消息"
         ],
         [
-          "",
+          "+",
           "DiscoveryFailed：拉取、解析定义失败"
         ]
       ]

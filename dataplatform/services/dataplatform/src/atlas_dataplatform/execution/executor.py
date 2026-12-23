@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from ..catalog import SourceError, TaskInfo
+from ..catalog import SourceError, TaskDef
 from ..release import Filled
 from ..runs import FailureKind, Lease, PriorAttempt
 from ..warehouse import Staging, WarehouseError, WarehouseErrorKind
@@ -77,7 +77,7 @@ class Progress:
 class Work:
     """要做的一件：哪个任务、哪一天、写进哪个临时块。"""
 
-    task: TaskInfo
+    task: TaskDef
     lease: Lease
     staging: Staging
     progress: Progress

@@ -233,10 +233,10 @@ async def test_connected_overflow_is_backpressure_not_eviction() -> None:
     await asyncio.sleep(0.01)
     assert not waiter.done()  # 背压：读取 agent 的一方停下
     clock[0] = 31.0
-    assert box.full_for() == 31.0  # 看门狗据此以 1011 断开
+    assert box.capacity.full_for() == 31.0  # 看门狗据此以 1011 断开
     box.ack(4)  # server 确认了 → 腾出空间
     await asyncio.wait_for(waiter, 1)
-    assert box.full_for() == 0.0
+    assert box.capacity.full_for() == 0.0
     sink.gate.set()
 
 

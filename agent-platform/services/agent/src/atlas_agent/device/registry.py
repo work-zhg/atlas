@@ -150,24 +150,24 @@ class DefaultDevicePolicy:
 
     async def on_paired(self, owner: UUID, device: Device) -> None:
         if await self._repo.default_of(owner) is None:
-            device.is_default = True
+            device.make_default()
 
     async def on_set(self, owner: UUID, device: Device) -> None:
         current = await self._repo.default_of(owner)
         if current is not None and current.device_uuid != device.device_uuid:
-            current.is_default = False
+            current.clear_default()
             # ★ 先把旧的写下去再设新的：部分唯一索引不允许同时有两台默认
             await self._repo.flush()
-        device.is_default = True
+        device.make_default()
 
     async def on_revoked(self, owner: UUID, device: Device) -> None:
         if not device.is_default:
             return
-        device.is_default = False
+        device.clear_default()
         await self._repo.flush()
         rest = [d for d in await self._repo.list(owner) if d.device_uuid != device.device_uuid]
         if rest:
-            rest[0].is_default = True  # list 按最近连过排
+            rest[0].make_default()  # list 按最近连过排
 
 
 class DeviceService:
@@ -207,7 +207,7 @@ class DeviceService:
             token_hash=digest,
             paired_at=now,
         )
-        _apply_report(device, report)
+        device.describe(report)
         self._repo.add(device)
         await self._repo.flush()
         await self._defaults.on_paired(owner, device)
@@ -227,8 +227,7 @@ class DeviceService:
         if device is None or device.status != "active":
             return None
         with TenantScope.enter(device.tenant_uuid):
-            device.last_seen_at = datetime.now(UTC)
-            _apply_report(device, report)
+            device.seen(report, datetime.now(UTC))
             await self._repo.flush()
         return DeviceIdentity(
             device.device_uuid, device.owner_uuid, device.name, device.tenant_uuid
@@ -263,7 +262,7 @@ class DeviceService:
     async def revoke(self, owner: UUID, device_uuid: UUID) -> DeviceRevoked:
         device = await self.get(owner, device_uuid)
         now = datetime.now(UTC)
-        device.status, device.revoked_at = "revoked", now
+        device.revoke(now)
         await self._defaults.on_revoked(owner, device)
         await self._repo.flush()
         return DeviceRevoked(device.device_uuid, owner, now)
@@ -272,10 +271,3 @@ class DeviceService:
 def _name_of(report: dict[str, Any]) -> str:
     name = str(report.get("hostname") or "").strip()
     return name[:_NAME_MAX] or "我的电脑"
-
-
-def _apply_report(device: Device, report: dict[str, Any]) -> None:
-    if report.get("os"):
-        device.os = str(report["os"])[:64]
-    if report.get("connector_version"):
-        device.connector_version = str(report["connector_version"])[:32]

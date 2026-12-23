@@ -44,11 +44,11 @@
       "methods": [
         [
           "+",
-          "tools(spec, ctx) -> (tools, notices, closer)"
+          "tools(spec, ctx, *, agent_id) -> (tools, notices, closer)"
         ],
         [
           "+",
-          "cli_servers(spec, *, user) -> (servers, notices)"
+          "cli_servers(spec, *, agent_id, user_id, grant) -> (servers, notices)"
         ]
       ],
       "at": [
@@ -65,12 +65,26 @@
       "methods": [
         [
           "+",
-          "admit(wanted, catalog, access, digests, policy) -> (allowed, notices)"
+          "tools(snapshot, names) -> set（原生，按工具）"
+        ],
+        [
+          "+",
+          "whole_server(name, tools) -> bool（CLI，按服务）"
         ]
       ],
       "at": [
         3.85,
         2.6
+      ],
+      "attributes": [
+        [
+          "+",
+          "catalog · access · digests · drift_policy"
+        ],
+        [
+          "+",
+          "notices"
+        ]
       ]
     },
     {
@@ -78,19 +92,19 @@
       "kind": "class",
       "name": "McpGatewayClient",
       "stereotype": "防腐层",
-      "responsibility": "MCP 网关的内部接口，Atlas 只认网关：服务和工具定义从网关读，服务地址都是网关上的 /mcp/{服务名}，看不到上游。元数据进程内短时缓存，Redis 里留一份（7 天），网关暂时不可用时照样能装配。智能体的 Key：每个智能体一把，没有就补申请；网关算好它此刻能用的服务和工具；Key 只在内存和传输层，不进 Redis、不进日志；网关不可用时沿用上次取到的，从没取到过才报不可用。",
+      "responsibility": "MCP 网关的内部接口，Atlas 只认网关：服务和工具定义从网关读，服务地址都是网关上的 /mcp/{服务名}，看不到上游。元数据进程内短时缓存，Redis 里留一份（7 天），网关暂时不可用时照样能装配。智能体的 Key：每个智能体一把，没有就补申请；网关算好它此刻能用的服务和工具；Key 只在内存和传输层，不进 Redis、不进日志；网关不可用时沿用上次取到的，从没取到过才报不可用。缓存在它外面一层：make_mcp_catalog（元数据）、mcp_agent_access（Key 能用什么）、forget_access。",
       "methods": [
         [
           "+",
-          "catalog() -> 服务、工具定义（缓存）"
+          "metadata() -> 服务、工具定义"
         ],
         [
           "+",
-          "access(agent) -> 能用的服务和工具、Key"
+          "client_key(agent) · ensure_client_key(agent, name, owner)"
         ],
         [
           "+",
-          "forget(agent)"
+          "rename_client_key · delete_client_key · provision"
         ]
       ],
       "at": [
@@ -195,10 +209,14 @@
       "methods": [
         [
           "+",
-          "classify(exc, *, read_only) -> Failure | None"
+          "classify(exc, *, read_only, watch) -> Failure | None"
         ]
       ],
       "attributes": [
+        [
+          "+",
+          "server · tool · subject · timeout_s"
+        ],
         [
           "+",
           "Failure = (message, retry: key | session | None, remember: run | server | tool | None)"

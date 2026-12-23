@@ -468,7 +468,7 @@ def test_assembly_treats_read_only_tools_as_regenerable(monkeypatch: pytest.Monk
         return real(*args, **kwargs)
 
     monkeypatch.setattr(assemble, "context_pipeline", spy)
-    assemble.assemble(
+    assemble.GraphBuilder.build(
         _spec(),
         assemble.Capabilities(
             model=TurnModel(scripts=[]),

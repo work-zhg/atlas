@@ -3,7 +3,7 @@
 #
 # ★ 镜像与 Atlas 共用 atlas-app:dev。没有自己的凭据：调用户中心、Agent 平台都是内网免令牌，
 #   请求头 X-Uid + X-Tenant-Id + X-Caller-App: teamflow（内网身份传递 §10）。
-# ★ 多实例经 Redis 互相唤醒（ATLAS_TF_REDIS_URL）；运营接口（租户开通 / 删除、定时任务）的签名密钥在
+# ★ 多实例经 Redis 互相唤醒（deploy/local/config/teamflow.yaml 的 redis_url）；运营接口（租户开通 / 删除、定时任务）的签名密钥在
 #   Secret atlas-ops-keys 的 teamflow 项（apply.sh 建，运营中心持有同一把）。
 # ★ 用户中心、Agent 平台的地址是系统参数：初始值在 deploy/local/params/teamflow.json（apply.sh 建 ConfigMap
 #   atlas-params-teamflow，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
@@ -20,6 +20,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-teamflow}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       enableServiceLinks: false
       initContainers:
@@ -27,18 +29,22 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_teamflow", "migrate"]
-          env: &tf-env
-            - {name: ATLAS_TF_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_teamflow"}
-            - {name: ATLAS_TF_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            - name: ATLAS_TF_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: teamflow}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_teamflow", "params", "seed", "/etc/atlas/params.json"]
-          env: *tf-env
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/teamflow.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-teamflow, items: [{key: teamflow.yaml, path: teamflow.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: teamflow, path: teamflow.secrets/ops_api_key}
         - name: params
           configMap: {name: atlas-params-teamflow}
       containers:
@@ -47,7 +53,7 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_teamflow", "serve"]
           ports: [{containerPort: 8040, name: http}]
-          env: *tf-env
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8040}
             periodSeconds: 3

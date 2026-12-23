@@ -16,15 +16,15 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
-from ..access.permission import Visibility, visibility
-from ..db.models import Dataset, Document, KnowledgeSet
+from ..access.permission import Visibility
+from ..db.models import Dataset, KnowledgeSet
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..runtime import Runtime
 from .cards import dataset_cards
+from .repository import DatasetRepository
 
 __all__ = ["MAX_MAINTAINERS", "KnowledgeSetService"]
 
@@ -40,6 +40,7 @@ class KnowledgeSetService:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
+        self._repo = DatasetRepository(session)
 
     # ------------------------------------------------------------------ 判定
 
@@ -47,11 +48,8 @@ class KnowledgeSetService:
     def _manages(ks: KnowledgeSet, p: Principal, vis: Visibility) -> bool:
         return p.auth_uid in ks.maintainers or vis.type_level == "OWNER"
 
-    async def _visible_datasets(self, vis: Visibility) -> list[Dataset]:
-        return list((await self._s.scalars(select(Dataset).where(vis.clause))).all())
-
     async def _load(self, set_uuid: UUID) -> KnowledgeSet:
-        ks = await self._s.scalar(select(KnowledgeSet).where(KnowledgeSet.uuid == set_uuid))
+        ks = await self._repo.set(set_uuid)
         if ks is None:
             raise NotFound("知识集不存在")
         return ks
@@ -61,14 +59,10 @@ class KnowledgeSetService:
     ) -> KnowledgeSet:
         """改知识集、往里面建库 / 移库：要是它的维护人。看不到的知识集一律 404。"""
         ks = await self._load(set_uuid)
-        vis = await visibility(self._rt.perms, p)
+        vis = await self._rt.access.visible(p)
         if self._manages(ks, p, vis):
             return ks
-        readable = await self._s.scalar(
-            select(func.count())
-            .select_from(Dataset)
-            .where(Dataset.set_uuid == set_uuid, vis.clause)
-        )
+        readable = await self._repo.count_in_set(set_uuid, vis.clause)
         if not readable:
             raise NotFound("知识集不存在")
         raise Forbidden(f"只有知识集的维护人可以{doing}")
@@ -76,31 +70,22 @@ class KnowledgeSetService:
     # ------------------------------------------------------------------ 查询
 
     async def list(self, p: Principal, *, keyword: str | None = None) -> list[dict[str, Any]]:
-        vis = await visibility(self._rt.perms, p)
-        datasets = await self._visible_datasets(vis)
+        vis = await self._rt.access.visible(p)
+        datasets = await self._repo.visible(vis.clause)
         by_set: dict[UUID, list[Dataset]] = defaultdict(list)
         for d in datasets:
             by_set[d.set_uuid].append(d)
-        q = select(KnowledgeSet).order_by(KnowledgeSet.created_at.desc())
-        if keyword:
-            q = q.where(KnowledgeSet.name.ilike(f"%{keyword.strip()}%"))
         rows = [
             ks
-            for ks in (await self._s.scalars(q)).all()
+            for ks in await self._repo.sets(keyword=keyword)
             if ks.uuid in by_set or self._manages(ks, p, vis) or vis.type_level != "NONE"
         ]
         return await self._out(rows, by_set, p, vis)
 
     async def get(self, set_uuid: UUID, p: Principal) -> dict[str, Any]:
         ks = await self._load(set_uuid)
-        vis = await visibility(self._rt.perms, p)
-        datasets = list(
-            (
-                await self._s.scalars(
-                    select(Dataset).where(Dataset.set_uuid == set_uuid, vis.clause)
-                )
-            ).all()
-        )
+        vis = await self._rt.access.visible(p)
+        datasets = await self._repo.visible(vis.clause, set_uuids=[set_uuid])
         if not datasets and not self._manages(ks, p, vis) and vis.type_level == "NONE":
             raise NotFound("知识集不存在")
         return (await self._out([ks], {ks.uuid: datasets}, p, vis))[0]
@@ -115,7 +100,9 @@ class KnowledgeSetService:
         names = await self._rt.user_center.user_names(
             list(dict.fromkeys(u for ks in rows for u in ks.maintainers))
         )
-        docs = await self._doc_counts([d.uuid for ks in rows for d in by_set.get(ks.uuid, [])])
+        docs = await self._repo.current_documents(
+            [d.uuid for ks in rows for d in by_set.get(ks.uuid, [])]
+        )
         out = []
         for ks in rows:
             mine = by_set.get(ks.uuid, [])
@@ -138,39 +125,19 @@ class KnowledgeSetService:
             )
         return out
 
-    async def _doc_counts(self, dataset_uuids: list[UUID]) -> dict[UUID, int]:
-        if not dataset_uuids:
-            return {}
-        # 只算当前版本：重新分段、上传新版本后，被取代的旧版本不算
-        rows = await self._s.execute(
-            select(Document.dataset_uuid, func.count(Document.id))
-            .where(Document.dataset_uuid.in_(dataset_uuids), Document.is_current.is_(True))
-            .group_by(Document.dataset_uuid)
-        )
-        return {u: int(c) for u, c in rows.all()}
-
     async def readable(self, p: Principal, set_ids: list[UUID] | None) -> list[dict[str, Any]]:
         """内部调用（智能体编辑、运行时）：auth-uid 能用的知识集，每个带上其中能读的库。
 
         set_ids = None 是「使用者能读的全部」。一个能读的库都没有的知识集不返回。
         """
-        vis = await visibility(self._rt.perms, p)
-        q = select(Dataset).where(vis.clause)
-        if set_ids is not None:
-            q = q.where(Dataset.set_uuid.in_(set_ids))
-        datasets = (await self._s.scalars(q.order_by(Dataset.name))).all()
+        vis = await self._rt.access.visible(p)
+        datasets = await self._repo.visible(vis.clause, set_uuids=set_ids)
         by_set: dict[UUID, list[Dataset]] = defaultdict(list)
         for d in datasets:
             by_set[d.set_uuid].append(d)
         if not by_set:
             return []
-        sets = (
-            await self._s.scalars(
-                select(KnowledgeSet)
-                .where(KnowledgeSet.uuid.in_(list(by_set)))
-                .order_by(KnowledgeSet.name)
-            )
-        ).all()
+        sets = await self._repo.sets_by_uuid(by_set)
         cards = {c["id"]: c for c in await dataset_cards(self._s, datasets)}
         return [
             {
@@ -219,8 +186,7 @@ class KnowledgeSetService:
             uuid=set_uuid or uuid4(), maintainers=[p.auth_uid], created_by=p.uid, top_k=4
         )
         self._fields(ks, {"name": body.get("name"), **body})
-        self._s.add(ks)
-        await self._s.flush()
+        await self._repo.add_set(ks)
         return ks
 
     async def update(self, set_uuid: UUID, p: Principal, body: dict[str, Any]) -> KnowledgeSet:
@@ -232,10 +198,7 @@ class KnowledgeSetService:
     async def delete(self, set_uuid: UUID, p: Principal) -> None:
         ks = await self.manageable(set_uuid, p, doing="删除知识集")
         # 看不到的库也算：库在，知识集就不能删
-        left = await self._s.scalar(
-            select(func.count()).select_from(Dataset).where(Dataset.set_uuid == set_uuid)
-        )
+        left = await self._repo.count_in_set(set_uuid)
         if left:
             raise Conflict(f"知识集里还有 {left} 个知识库，先移走或删掉")
-        await self._s.delete(ks)
-        await self._s.flush()
+        await self._repo.delete_set(ks)

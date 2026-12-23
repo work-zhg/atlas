@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
+from .catalog import ReportCatalog
+
 __all__ = ["Caller", "DatasetRef", "GrantSnapshot", "Visibility"]
 
 
@@ -59,7 +61,7 @@ class Caller:
     auth_uid: str
     operator_uid: str
     snapshot: GrantSnapshot
-    manage_operation: str = "report:manage"
+    manage_operation: str = ReportCatalog.OP_MANAGE
 
     @property
     def manager(self) -> bool:

@@ -69,7 +69,7 @@
       "kind": "class",
       "name": "HostedSession",
       "stereotype": "聚合根",
-      "responsibility": "这个 bridge 托管的那一个 CLI 会话：所处阶段、CLI 自己的会话 id、当前这一轮、open 时定下的时限默认值和 MCP 配置（恢复时原样再用）。所有状态只在事件循环里改、不加锁：一次转换在同一个同步段里完成「改状态 + 放消息」；要等待的操作先进中间态（OPENING、CLOSING），醒来先确认状态没被别的事件改掉。server 看到的是更粗的状态（ready · in_turn · recovering · ended）。",
+      "responsibility": "这个 bridge 托管的那一个 CLI 会话：所处阶段、CLI 自己的会话 id、当前这一轮、open 时定下的时限默认值（MCP 配置由 CliKeeper 记着，恢复时原样再用）。所有状态只在事件循环里改、不加锁：一次转换在同一个同步段里完成「改状态 + 放消息」；要等待的操作先进中间态（OPENING、CLOSING），醒来先确认状态没被别的事件改掉。server 看到的是更粗的状态（ready · in_turn · recovering · ended）。",
       "attributes": [
         [
           "+",
@@ -81,17 +81,21 @@
         ],
         [
           "+",
-          "defaults: TurnLimits · mcp_servers"
+          "defaults: TurnLimits"
         ]
       ],
       "methods": [
         [
           "+",
-          "require_open()"
+          "require_open() -> agent_session_id"
         ],
         [
           "+",
           "begin_turn(turn) · end_turn(turn)"
+        ],
+        [
+          "+",
+          "state() -> SessionState | None"
         ]
       ],
       "at": [
@@ -112,7 +116,7 @@
         ],
         [
           "+",
-          "recover(cause) · shutdown()"
+          "restart(cause) · shutdown()"
         ]
       ],
       "at": [

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -127,6 +128,18 @@ class TenantOperation(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
+    def finish(self) -> None:
+        """全部步骤做完了。"""
+        self._end("DONE")
+
+    def void(self) -> None:
+        """有一步被明确拒绝，整个操作作废。"""
+        self._end("VOID")
+
+    def _end(self, status: str) -> None:
+        self.status, self.finished_at = status, utcnow()
+        self.lease_owner = self.lease_until = None
+
     __table_args__ = (
         CheckConstraint(
             "kind IN ('OPEN','SUSPEND','RESUME','CLOSE','BACKFILL','SETUP')", name="kind_enum"
@@ -140,6 +153,36 @@ class TenantOperation(Base):
             postgresql_where=text("status = 'RUNNING'"),
         ),
     )
+
+
+class StepStatus(StrEnum):
+    """FAILED 不是终态：到了 next_attempt_at 会再做。"""
+
+    PENDING = "PENDING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
+class StepAction(StrEnum):
+    """一步要对系统做的事，和运营接口契约一一对应。"""
+
+    # 用户中心
+    CREATE_TENANT = "CREATE_TENANT"
+    #: 只出现在自助注册里：第一步没等到回答，后台手里没有密码，不能再建，只问建没建成
+    CONFIRM_TENANT = "CONFIRM_TENANT"
+    BLOCK = "BLOCK"
+    UNBLOCK = "UNBLOCK"
+    DELETE_TENANT = "DELETE_TENANT"
+    # 各系统
+    CREATE = "CREATE"
+    #: 分批：没删完就再做一批
+    DELETE = "DELETE"
+    # ★ 升级前排好的步骤（各系统改成只有创建、删除之前）：照新契约做完，不再新排
+    SET_QUOTA = "SET_QUOTA"
+    INSTALL_SKILLS = "INSTALL_SKILLS"
+    SUSPEND = "SUSPEND"
+    RESUME = "RESUME"
+    PURGE = "PURGE"
 
 
 class OperationStep(Base):
@@ -156,12 +199,10 @@ class OperationStep(Base):
     operation_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     system: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: CREATE_TENANT | CONFIRM_TENANT（自助注册：只确认建没建成）| BLOCK | UNBLOCK | DELETE_TENANT
-    #: （用户中心）；CREATE | DELETE（各系统）。
-    #: 升级前排的还可能是 SET_QUOTA | INSTALL_SKILLS | SUSPEND | RESUME | PURGE（照新契约做完）
+    #: StepAction
     action: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: PENDING | DONE | FAILED
-    status: Mapped[str] = mapped_column(String(16), default="PENDING", nullable=False)
+    #: StepStatus
+    status: Mapped[str] = mapped_column(String(16), default=StepStatus.PENDING, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text)

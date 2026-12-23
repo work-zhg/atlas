@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from .catalog import CATALOG_VERSION, ChartCatalog
 from .render import ChartRejected, ChartRendered, ChartService, ChartSnapshot
-from .tool import ChartContext, ChartTool, PlatformToolResult, chart_artifact, parse_request
+from .tool import ChartArtifact, ChartContext, ChartTool, PlatformToolResult, RenderChartArgs
 
 __all__ = [
     "CATALOG_VERSION",
+    "ChartArtifact",
     "ChartCatalog",
     "ChartContext",
     "ChartRejected",
@@ -30,6 +31,5 @@ __all__ = [
     "ChartSnapshot",
     "ChartTool",
     "PlatformToolResult",
-    "chart_artifact",
-    "parse_request",
+    "RenderChartArgs",
 ]

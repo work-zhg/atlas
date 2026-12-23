@@ -24,6 +24,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -39,10 +41,9 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "IdentityHeadersMiddleware",
+    "IdentityRelay",
     "Principal",
     "current_principal",
-    "outbound_headers",
-    "use_identity",
     "verified_tenant",
 ]
 
@@ -77,28 +78,36 @@ class Principal:
 _outbound: ContextVar[dict[str, str] | None] = ContextVar("kb_outbound_identity", default=None)
 
 
-def use_identity(uid: str | None, auth_uid: str | None = None, tenant: str | None = None) -> None:
-    """设置本任务之后的出站身份：没有入站请求、又要以某人的身份调用户中心时用。"""
-    h = {}
-    if uid:
-        h["X-Uid"] = uid
-        h["X-Auth-Uid"] = auth_uid or uid
-    if tenant:
-        h["X-Tenant-Id"] = tenant
-    _outbound.set(h or None)
+class IdentityRelay:
+    """把本次请求的身份请求头原样带给用户中心（透传，不重算）。"""
 
+    @staticmethod
+    @contextmanager
+    def bind(asgi_scope: Any) -> Iterator[None]:
+        """每个请求：入站的身份设为出站身份，结束时还原。"""
+        got = {
+            _IDENTITY_HEADERS[k.decode("latin-1")]: v.decode("latin-1")
+            for k, v in asgi_scope.get("headers") or []
+            if k.decode("latin-1") in _IDENTITY_HEADERS and v
+        }
+        token = _outbound.set(got or None)
+        try:
+            yield
+        finally:
+            _outbound.reset(token)
 
-def outbound_headers() -> dict[str, str]:
-    """出站请求头。没透传到租户（入库任务）时写当前租户。"""
-    headers = {**(_outbound.get() or {}), "X-Caller-App": get_settings().uc_app_code}
-    tenant = TenantScope.current()
-    if TENANT_HEADER not in headers and tenant is not None:
-        headers[TENANT_HEADER] = str(tenant)
-    return headers
+    @staticmethod
+    def outbound_headers() -> dict[str, str]:
+        """出站请求头。没透传到租户（入库任务）时写当前租户。"""
+        headers = {**(_outbound.get() or {}), "X-Caller-App": get_settings().uc_app_code}
+        tenant = TenantScope.current()
+        if TENANT_HEADER not in headers and tenant is not None:
+            headers[TENANT_HEADER] = str(tenant)
+        return headers
 
 
 class IdentityHeadersMiddleware:
-    """每个请求：把入站的身份请求头设为出站身份（透传而不是重算），结束时还原。纯 ASGI。"""
+    """每个请求套上 IdentityRelay。纯 ASGI。"""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -107,18 +116,9 @@ class IdentityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        got = {
-            _IDENTITY_HEADERS[k.decode("latin-1")]: v.decode("latin-1")
-            for k, v in scope.get("headers") or []
-            if k.decode("latin-1") in _IDENTITY_HEADERS and v
-        }
-        token = _outbound.set(got or None)
-        try:
-            # 每个请求从「没有租户」开始：由 verified_tenant 核对后进入
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
-        finally:
-            _outbound.reset(token)
+        # 每个请求从「没有租户」开始：由 verified_tenant 核对后进入
+        with IdentityRelay.bind(scope), TenantScope.isolated():
+            await self.app(scope, receive, send)
 
 
 # ───────────────────────────── 授权快照
