@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * 分析库（报表管理员）：左边是企业添加的连接，右边是选中的那个：连接信息、操作、库里的表；
+ * 分析库（报表管理员）：左边是连接，右边是选中的那个：连接信息、操作、库里的表；
  * 表能展开看字段，「新建数据集」直接进向导的第二步。
+ * 平台提供的连接只能看表、建数据集：没有编辑和删除，也不显示地址和账号。
  */
 import { DataTable, EmptyState, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,7 @@ const STATUS: Record<Connection["status"], [string, string]> = {
   ok: ["连接正常", "var(--success)"],
   unreachable: ["无法连接", "var(--danger)"],
   auth_failed: ["认证失败", "var(--danger)"],
+  revoked: ["已停用", "var(--fg-3)"],
 };
 
 function Status({ c }: { c: Connection }) {
@@ -82,7 +84,7 @@ function ConnectionsPage() {
     if (conns.length && !conns.some((c) => c.conn_uuid === sel)) setSel(conns[0]!.conn_uuid);
   }, [conns, sel]);
   const cur = conns.find((c) => c.conn_uuid === sel);
-  const { data: tables, isLoading: loadingTables, error: tablesError, refetch: reloadTables } = useTables(cur?.conn_uuid);
+  const { data: tables, isLoading: loadingTables, error: tablesError, refetch: reloadTables } = useTables(cur?.status === "revoked" ? undefined : cur?.conn_uuid);
   const needle = q.trim().toLowerCase();
 
   if (meLoading) return <Spin style={{ margin: 40 }} />;
@@ -154,7 +156,10 @@ function ConnectionsPage() {
                 <KindBadge kind={c.kind} size={28} />
                 <span className="rp-grow" style={{ minWidth: 0 }}>
                   <b className="rp-ellipsis" style={{ display: "block" }}>{c.name}</b>
-                  <span className="rp-xs rp-muted">{c.datasets ?? 0} 个数据集</span>
+                  <span className="rp-xs rp-muted">
+                    {c.source === "provided" && "平台提供 · "}
+                    {c.datasets ?? 0} 个数据集
+                  </span>
                 </span>
                 <span className="rp-dot" style={{ background: STATUS[c.status][1] }} title={STATUS[c.status][0]} />
               </button>
@@ -167,15 +172,16 @@ function ConnectionsPage() {
                   <div className="rp-grow" style={{ minWidth: 0 }}>
                     <div className="rp-row">
                       <b style={{ fontSize: 16 }}>{cur.name}</b>
+                      {cur.source === "provided" && <span className="rp-pill">平台提供</span>}
                       <Status c={cur} />
                     </div>
                     {cur.description && <div className="rp-sm rp-muted" style={{ marginTop: 2 }}>{cur.description}</div>}
                   </div>
                   <RowActions
                     items={[
-                      { key: "test", label: "测试连接", primary: true, loading: testing, onClick: () => void test(cur) },
-                      { key: "edit", label: "编辑", primary: true, onClick: () => setEditing(cur) },
-                      {
+                      cur.status !== "revoked" && { key: "test", label: "测试连接", primary: true, loading: testing, onClick: () => void test(cur) },
+                      cur.source === "own" && { key: "edit", label: "编辑", primary: true, onClick: () => setEditing(cur) },
+                      cur.source === "own" && {
                         key: "delete",
                         label: "删除",
                         danger: true,
@@ -191,19 +197,23 @@ function ConnectionsPage() {
                 )}
                 <dl className="rp-meta">
                   <div><dt>类型</dt><dd>{cur.server_version ?? cur.kind_text}</dd></div>
-                  <div><dt>地址</dt><dd className="rp-mono">{cur.host}:{cur.port}</dd></div>
-                  <div><dt>数据库</dt><dd className="rp-mono">{cur.database}{cur.schema && ` / ${cur.schema}`}</dd></div>
-                  <div>
-                    <dt>账号</dt>
-                    <dd>
-                      <span className="rp-mono">{cur.account}</span>
-                      {cur.writable && (
-                        <Tooltip title="该账号有写权限，建议使用只读账号">
-                          <span className="rp-pill" data-tone="warn" style={{ marginLeft: 6 }}>可写</span>
-                        </Tooltip>
-                      )}
-                    </dd>
-                  </div>
+                  {cur.source === "own" && (
+                    <>
+                      <div><dt>地址</dt><dd className="rp-mono">{cur.host}:{cur.port}</dd></div>
+                      <div><dt>数据库</dt><dd className="rp-mono">{cur.database}{cur.schema && ` / ${cur.schema}`}</dd></div>
+                      <div>
+                        <dt>账号</dt>
+                        <dd>
+                          <span className="rp-mono">{cur.account}</span>
+                          {cur.writable && (
+                            <Tooltip title="该账号有写权限，建议使用只读账号">
+                              <span className="rp-pill" data-tone="warn" style={{ marginLeft: 6 }}>可写</span>
+                            </Tooltip>
+                          )}
+                        </dd>
+                      </div>
+                    </>
+                  )}
                   <div><dt>查询超时</dt><dd>{cur.timeout_s} 秒</dd></div>
                   <div><dt>并发上限</dt><dd>{cur.max_concurrent}</dd></div>
                 </dl>
@@ -217,7 +227,7 @@ function ConnectionsPage() {
                 loading={loadingTables}
                 error={tablesError}
                 onRetry={() => void reloadTables()}
-                empty={q ? "没有匹配的表" : "这个库里没有表，或账号看不到"}
+                empty={q ? "没有匹配的表" : cur.status === "revoked" ? "已停用，看不到表" : "这个库里没有表，或账号看不到"}
                 dataSource={(tables ?? []).filter((t) => t.name.toLowerCase().includes(needle) || t.comment.toLowerCase().includes(needle))}
                 // 库里的表一次读全（information_schema 一条查询，服务端缓存 1 分钟），搜索和翻页在本地
                 pagination={LOCAL_PAGING}

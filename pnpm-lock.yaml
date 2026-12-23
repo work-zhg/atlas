@@ -202,6 +202,9 @@ importers:
       antd:
         specifier: ^5.22.0
         version: 5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      dayjs:
+        specifier: ^1.11.13
+        version: 1.11.23
       next:
         specifier: ^15.1.0
         version: 15.5.27(@types/node@22.20.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

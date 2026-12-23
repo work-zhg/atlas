@@ -1,10 +1,11 @@
-# server、config、knowledge、memory、MCP 网关、设备网关、用户中心、AI TeamFlow、运营中心、KMS、代码仓库与报表平台后端的运行镜像。
+# server、config、knowledge、memory、MCP 网关、设备网关、用户中心、AI TeamFlow、运营中心、KMS、代码仓库、报表平台与数据平台后端的运行镜像。
 #
 # ★ 一个镜像、多个入口：它们是同一个 workspace 里的包，依赖树高度重叠
 #   （fastapi / uvicorn / pydantic），拆成多个镜像只是多构建几次。
 #
 # ★ 共享的只是**文件系统**，不是进程：各服务各自的 Deployment。
-#   会话 Pod 由 OpenSandbox 创建（doc/sandbox-opensandbox-design.html），这些进程都不持有 K8s 权限。
+#   会话 Pod 由 OpenSandbox 创建（doc/sandbox-opensandbox-design.html），这些进程都不持有 K8s 权限
+#   （数据平台的执行器例外：在 atlas-sync 里起同步 Pod，deploy/local/62-dataplatform.yaml）。
 
 FROM python:3.13-slim
 
@@ -71,6 +72,8 @@ COPY infra-platform/libs/opsapi/ opsapi/
 COPY infra-platform/libs/kmsclient/ kmsclient/
 # 出站地址守卫（SSRF 防护）：MCP 网关、模型平台、报表、Atlas 连租户填的地址前检查、钉 IP
 COPY infra-platform/libs/netguard/ netguard/
+# 业务系统给数据平台的导出视图和清单：三个业务服务的迁移、数据平台都用它
+COPY infra-platform/libs/dataexport/ dataexport/
 COPY agent-platform/services/skill/ skill/
 COPY agent-platform/services/knowledge/ knowledge/
 COPY agent-platform/services/memory/ memory/
@@ -90,6 +93,8 @@ COPY kms/services/kms/ kms/
 COPY coderepo/services/coderepo/ coderepo/
 # 报表平台：同一个镜像、自己的 Deployment（deploy/local/54-report.yaml）
 COPY report/services/report/ report/
+# 数据平台：同一个镜像、服务和执行器两个 Deployment（deploy/local/62-dataplatform.yaml）
+COPY dataplatform/services/dataplatform/ dataplatform/
 
 # ★ 本仓的包一次装：它们彼此按名字依赖（server → engine/acp/redislock/appconfig），
 #   分开装的话 pip 会去 PyPI 找 atlas-engine，而那里没有这个包。
@@ -101,18 +106,18 @@ COPY report/services/report/ report/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps \
                 ./jsonrpc ./host ./acp ./engine ./redislock ./redis ./lifecycle ./appconfig ./jobs ./tenancy ./notices ./opsapi \
-                ./kmsclient ./netguard \
+                ./kmsclient ./netguard ./dataexport \
                 ./skill ./knowledge ./memory ./mcpgateway \
                 ./modelgateway ./devicelink ./devicegw \
                 ./server \
-                ./usercenter ./teamflow ./opscenter ./kms ./coderepo ./report \
+                ./usercenter ./teamflow ./opscenter ./kms ./coderepo ./report ./dataplatform \
     && pip check
 
 
 # server 的 migrations/ 在包外（server/ 目录下）：迁移、启动前查库版本都从工作目录找它（db/schema.py）。
 WORKDIR /app/server
 
-EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110 8120 8130
+EXPOSE 8000 8020 8030 8040 8050 8060 8070 8090 8100 8110 8120 8130 8140
 
 # server 的入口。skill 由 Deployment 覆盖成 python -m atlas_skill serve（迁移：python -m atlas_skill migrate，
 # 迁移脚本在包内，不依赖工作目录）。

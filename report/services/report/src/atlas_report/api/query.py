@@ -135,9 +135,7 @@ async def preview(
     service = rp.query(session)
     try:
         defn = await service.definition(c, body.dataset)
-        conn = await rp.connections(session).repo.get(defn.conn_uuid)
-        if conn is None:
-            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
+        conn = await service.connection(defn)
         dialect = rp.runner.dialect(conn.kind)
         w = dialect.writer()
         cols = [code for code in defn.fields if code not in defn.missing]

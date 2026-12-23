@@ -2,7 +2,8 @@
 
     地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写
 
-前三步不过就失败；账号能写只在报告里提醒（企业可能只有这一个账号），不拦。
+前三步不过就失败；账号能写只在报告里提醒（企业可能只有这一个账号），不拦。平台登记的连接也走这一遍，
+只是不查地址（trusted）。
 """
 
 from __future__ import annotations
@@ -70,9 +71,14 @@ class ConnectionTester:
         *,
         denied: tuple[str, ...],
         allowed: tuple[str, ...] = (),
+        trusted: bool = False,
     ) -> TestReport:
         try:
-            ip = await self._guard.pinned(spec.host, denied, allowed)
+            ip = (
+                await self._guard.resolved(spec.host)
+                if trusted
+                else await self._guard.pinned(spec.host, denied, allowed)
+            )
         except UnsafeAddress as exc:
             return TestReport(False, failure=TestFailure.UNSAFE_ADDRESS, message=str(exc))
         except UnresolvableAddress as exc:

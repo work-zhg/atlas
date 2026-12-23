@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：运营中心 - 运营服务 - 系统接入</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -397,7 +397,7 @@
       "kind": "class",
       "name": "SystemRegistry",
       "stereotype": "仓储",
-      "responsibility": "系统登记：有哪些系统、声明了哪几组能力、运营模块的数据编码随代码定（systems.py）；各系统的地址是运营中心自己的系统参数，每次用时现取。启动时校验每个登记的系统都声明了 TenantLifecycleApi（用户中心除外）、都写了模块数据编码且不重复。各系统还写明初始化依赖哪些系统（after，如 Atlas 依赖模型平台）；开通、关闭时调各系统的先后由新租户初始化领域按它排，没有依赖关系的按登记顺序。",
+      "responsibility": "系统登记：有哪些系统、声明了哪几组能力、运营模块的数据编码随代码定（systems.py）；各系统的地址是运营中心自己的系统参数，每次用时现取。启动时校验每个登记的系统都声明了 TenantLifecycleApi（用户中心除外）、都写了模块数据编码且不重复。各系统还写明初始化依赖哪些系统（after，如 Atlas 依赖模型平台；数据平台依赖报表平台：开通时要把连接登记过去，关闭时先撤掉连接再删报表平台）；开通、关闭时调各系统的先后由新租户初始化领域按它排，没有依赖关系的按登记顺序。",
       "attributes": [],
       "methods": [
         [
@@ -444,7 +444,7 @@
         ],
         [
           "+",
-          "after: list[str]  # 初始化依赖的系统，如 atlas → [modelgateway]"
+          "after: list[str]  # 初始化依赖的系统，如 atlas → [modelgateway]、dataplatform → [report]"
         ]
       ],
       "methods": [],
@@ -483,7 +483,7 @@
         ],
         [
           "",
-          "SKILL_MARKET · MODEL_MARKET（只经系统代理）"
+          "SKILL_MARKET · MODEL_MARKET · DATA_PIPELINE（只经系统代理）"
         ]
       ],
       "methods": [],
@@ -491,7 +491,7 @@
         1.6,
         6.3
       ],
-      "source": "gateway.py Capability（LIFECYCLE、USER_CENTER、CAPACITY、SETTINGS、JOBS、RUNTIME_ENV、SKILL_MARKET、MEMORY_SCOPES）；MODEL_MARKET 无：新增"
+      "source": "gateway.py Capability（LIFECYCLE、USER_CENTER、CAPACITY、SETTINGS、JOBS、RUNTIME_ENV、SKILL_MARKET、MEMORY_SCOPES）；MODEL_MARKET、DATA_PIPELINE 无：新增"
     }
   ],
   "relationships": [
@@ -619,6 +619,12 @@
       "entry": "系统代理 /api/systems/{模型平台}/proxy/market/…",
       "callers": "运营控制台（模型平台模块：看只读、改读写、删 Owner）",
       "description": "上架、编辑、测试连接、下架、停用、提供给已有企业；租户详情里按企业列出添加记录、调上限、撤回。白名单按 MODEL_MARKET 放行；见 c4-model/modelgateway/code-market.html"
+    },
+    {
+      "name": "数据平台的运维",
+      "entry": "系统代理 /api/systems/{数据平台}/proxy/pipeline/…",
+      "callers": "运营控制台（数据平台模块：看只读，重跑、补数据要读写）",
+      "description": "批次、运行、失败原因、每张表更新到哪天；重跑、补数据。只有行数和状态，没有数据内容。白名单按 DATA_PIPELINE 放行；见 c4-model/dataplatform/component-server.html"
     }
   ],
   "decisions": [
@@ -661,6 +667,10 @@
     {
       "decision": "每个系统在登记里写一个运营模块的数据编码",
       "reason": "运营按系统分工授权：管 MCP 网关的人只该碰 MCP 网关的运营接口。编码跟着登记走，新接入一个系统不用改运营中心的代码，重启后自动同步进用户中心。"
+    },
+    {
+      "decision": "数据平台不做自己的前端，页面是运营中心的一个模块",
+      "reason": "只有平台数据运维用它，企业的人只用报表平台。做成模块，登录、按模块授权、审计都是现成的，不用在用户中心登记应用，也不用经 API 网关对外开放。"
     }
   ]
 }

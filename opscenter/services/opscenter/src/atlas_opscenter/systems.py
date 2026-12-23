@@ -30,6 +30,8 @@ class SystemSpec:
     #: 开通时这个系统的「创建」要等哪些系统先做完（新租户初始化的依赖，如 Atlas 的通用助手要用
     #: 模型平台加进来的默认模型）
     after: tuple[str, ...] = ()
+    #: 可以不部署：地址留空就当没有它
+    optional: bool = False
 
 
 C = Capability
@@ -57,6 +59,16 @@ SYSTEMS: tuple[SystemSpec, ...] = (
     SystemSpec("teamflow", "AI TeamFlow", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsTeamFlow"),
     SystemSpec("coderepo", "代码仓库", (C.LIFECYCLE, C.SETTINGS), "OpsCodeRepo"),
     SystemSpec("report", "报表平台", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsReport"),
+    # 排在报表平台后面：开通企业时要把发布库登记成报表平台的一个分析库；关闭时反过来，先撤再清
+    SystemSpec(
+        "dataplatform",
+        "数据平台",
+        (C.LIFECYCLE, C.SETTINGS, C.JOBS, C.DATA_PIPELINE),
+        "OpsDataPlatform",
+        after=("report",),
+        # 要一套 StarRocks，小机器上可以不装
+        optional=True,
+    ),
     SystemSpec("devicegw", "设备网关", (C.SETTINGS,), "OpsDevice"),
     SystemSpec(SELF, "运营中心", (C.SETTINGS,), "OpsCenter"),
 )
@@ -79,6 +91,7 @@ def system_registry(settings: OpsSettings) -> SystemRegistry:
                 frozenset(s.capabilities),
                 s.module_code,
                 s.after,
+                s.optional,
                 address=(lambda code=s.code: settings.url_of(code)),
             )
             for s in SYSTEMS

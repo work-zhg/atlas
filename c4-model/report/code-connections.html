@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：报表平台 - 报表服务 - 分析库</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 分析库",
-  "description": "目标领域模型，只画期望的样子。企业添加的数据库连接：测试、读表结构、按库类型的写法，以及在库上只读执行一条查询；Dialect 是加库类型的唯一扩展点。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "目标领域模型，只画期望的样子。两种数据库连接：平台登记的和企业添加的；测试、读表结构、按库类型的写法，以及在库上只读执行一条查询；Dialect 是加库类型的唯一扩展点。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
   "component": "分析库",
   "package": "atlas_report.connections",
-  "overview": "分析库是企业自己添加的数据库连接：类型、地址、库、只读账号、密码和取数限制。连接属于添加它的企业，按企业自动过滤；企业 A 看不到、也用不了 B 的连接。报表平台对它只有两个动作：读表结构（建数据集、核对字段）和发一条只读查询（取数）。库里的数据是谁写的、怎么更新，这个领域不知道。\n\n添加时必须测试通过才能保存：先看地址是不是平台自己的网络，是就拒绝；再连上去看版本、能读几张表、账号能不能写——能写只提醒换只读账号，不拦。密码交密钥管理服务加密后只存密文，界面、接口、日志都不回显；改了地址、库、账号、密码要重新测试。有数据集在用的分析库不能删，这一点由数据集领域经扩展点 ConnectionUsage 回答。\n\n执行一条查询由 QueryRunner 负责，它保护企业的库：每个分析库同时在查的数量有上限，槽位放在 Redis 里全集群共用；新建连接前把地址解析成 IP、检查后用这个 IP 去连；PostgreSQL 放在只读事务里，Doris 没有只读事务就靠只读账号和只发平台生成的 SELECT；每个库自己的超时，到点就停；取数领域要多少行就多取一行，好判断有没有超上限。\n\n不同类型的库连接方式和 SQL 写法不同（时间怎么分组、参数怎么写、有没有只读事务、表结构从哪读），这些都收在 Dialect 里：PostgreSQL、Doris 各一个实现，以后加 StarRocks、MySQL、ClickHouse 也只加一个实现。",
+  "overview": "分析库是一个数据库连接：类型、地址、库、只读账号、密码和取数限制。它有两种来历。平台提供的：数据平台在开通企业时经运营接口登记，企业能用它看表、建数据集，看不到地址、账号和密码，也改不了、删不掉。企业自己的：报表管理员按类型添加。两种连接都属于一个企业，按企业自动过滤；企业 A 看不到、也用不了 B 的连接。报表平台对它只有两个动作：读表结构（建数据集、核对字段）和发一条只读查询（取数）。库里的数据是谁写的、怎么更新，这个领域不知道。\n\n地址规矩只有一条：企业填的地址不许落在平台自己的网络里，不开例外；平台登记的地址不是企业填的，不查这一条。\n\n企业添加时必须测试通过才能保存：先看地址是不是平台自己的网络，是就拒绝；再连上去看版本、能读几张表、账号能不能写——能写只提醒换只读账号，不拦。密码交密钥管理服务加密后只存密文，界面、接口、日志都不回显；改了地址、库、账号、密码要重新测试。有数据集在用的分析库不能删，这一点由数据集领域经扩展点 ConnectionUsage 回答。\n\n执行一条查询由 QueryRunner 负责，它保护企业的库：每个分析库同时在查的数量有上限，槽位放在 Redis 里全集群共用；企业填的地址，新建连接前先解析成 IP、检查后用这个 IP 去连；PostgreSQL 放在只读事务里，Doris、StarRocks 没有只读事务就靠只读账号和只发平台生成的 SELECT；每个库自己的超时，到点就停；取数领域要多少行就多取一行，好判断有没有超上限。\n\n不同类型的库连接方式和 SQL 写法不同（时间怎么分组、参数怎么写、有没有只读事务、表结构从哪读），这些都收在 Dialect 里：PostgreSQL、Doris、StarRocks 各一个实现，以后加 MySQL、ClickHouse 也只加一个实现。",
   "elements": [
     {
       "id": "entry",
@@ -45,6 +45,10 @@
         [
           "+",
           "管理接口：添加、测试、改、删、看表"
+        ],
+        [
+          "+",
+          "运营接口：登记、撤销平台提供的连接"
         ]
       ],
       "at": [
@@ -116,7 +120,7 @@
         0,
         0.3
       ],
-      "responsibility": "管理连接的唯一入口：添加和改之前先测试（服务端自己测，不信界面上的结果）、密码交 KMS 加密；删除前问在不在用；列表和字段带库里的注释，表结构在 Redis 里缓存 10 分钟。",
+      "responsibility": "管理连接的唯一入口。企业的：添加和改之前先测试（服务端自己测，不信界面上的结果）、密码交 KMS 加密；删除前问在不在用。平台提供的：只能经登记、撤销改，企业来改、来删一律拒绝，返回给界面时去掉地址和账号；列表和字段带库里的注释，表结构在 Redis 里缓存 10 分钟。",
       "methods": [
         [
           "+",
@@ -133,6 +137,14 @@
         [
           "+",
           "remove(conn_uuid, actor)"
+        ],
+        [
+          "+",
+          "register_provided(tenant, provider, spec, password, limits)"
+        ],
+        [
+          "+",
+          "revoke_provided(tenant, provider)"
         ],
         [
           "+",
@@ -166,7 +178,7 @@
         3.5,
         0.3
       ],
-      "responsibility": "在一个分析库上只读执行一条查询：占槽位 → 从连接池取连接（没有就查 IP、解密密码、新建）→ 只读 → 超时 → 取 max_rows 行。错误分成排队、超时、连不上、字段不存在四种，交给取数领域翻译。",
+      "responsibility": "在一个分析库上只读执行一条查询：占槽位 → 从连接池取连接（没有就解密密码、新建；企业填的地址先查 IP）→ 只读 → 超时 → 取 max_rows 行。错误分成排队、超时、连不上、字段不存在四种，交给取数领域翻译。",
       "attributes": [
         [
           "-",
@@ -197,7 +209,7 @@
         -1.75,
         2.45
       ],
-      "responsibility": "一个分析库连接：类型、地址、库、账号、密码密文、取数限制和最近一次测试的结果。地址、库、账号、密码任何一项变了，都要重新测试才能保存。",
+      "responsibility": "一个分析库连接：来历、类型、地址、库、账号、密码密文、取数限制和最近一次测试的结果。企业自己的，地址、库、账号、密码任何一项变了，都要重新测试才能保存；平台提供的，企业不能改。",
       "attributes": [
         [
           "+",
@@ -205,7 +217,11 @@
         ],
         [
           "+",
-          "kind: POSTGRESQL · DORIS"
+          "source: OWN · PROVIDED（provider?）"
+        ],
+        [
+          "+",
+          "kind: POSTGRESQL · DORIS · STARROCKS"
         ],
         [
           "+",
@@ -225,7 +241,7 @@
         ],
         [
           "+",
-          "status: OK · UNREACHABLE · AUTH_FAILED"
+          "status: OK · UNREACHABLE · AUTH_FAILED · REVOKED"
         ],
         [
           "+",
@@ -236,6 +252,10 @@
         [
           "+",
           "needs_retest(patch) -> bool"
+        ],
+        [
+          "+",
+          "editable() -> bool     # 只有 OWN 能改"
         ]
       ]
     },
@@ -269,7 +289,7 @@
         1.75,
         2.45
       ],
-      "responsibility": "测试连接：地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写。前三步不过就失败；能写只在报告里提醒。",
+      "responsibility": "测试连接：地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写。前三步不过就失败；能写只在报告里提醒。平台登记时也走一遍，只是不查地址。",
       "methods": [
         [
           "+",
@@ -290,7 +310,7 @@
         3.5,
         2.45
       ],
-      "responsibility": "把主机名解析成 IP，任何一个落在平台自己的网络里（集群 Pod / Service 网段、节点、本机、169.254 和云平台内部地址，来自系统参数）就拒绝；通过的 IP 交给连接直接用，防止检查完又解析到别处。",
+      "responsibility": "只管企业填的地址（OWN）。把主机名解析成 IP，任何一个落在平台自己的网络里（集群 Pod / Service 网段、节点、本机、169.254 和云平台内部地址，来自系统参数）就拒绝；通过的 IP 交给连接直接用，防止检查完又解析到别处。",
       "methods": [
         [
           "+",
@@ -382,13 +402,13 @@
     {
       "id": "ad",
       "kind": "class",
-      "name": "PostgresDialect · DorisDialect",
+      "name": "PostgresDialect · DorisDialect · StarRocksDialect",
       "stereotype": "适配器",
       "at": [
         5.3,
         5.6
       ],
-      "responsibility": "PostgreSQL：asyncpg，BEGIN READ ONLY + statement_timeout，$1 参数，to_char / date_trunc，pg_catalog 读注释，has_*_privilege 查能不能写。Doris：aiomysql 走 MySQL 协议连 FE，没有只读事务、SET query_timeout，%s 参数，DATE_FORMAT，information_schema 读注释，SHOW GRANTS 查能不能写。",
+      "responsibility": "PostgreSQL：asyncpg，BEGIN READ ONLY + statement_timeout，$1 参数，to_char / date_trunc，pg_catalog 读注释，has_*_privilege 查能不能写。Doris：aiomysql 走 MySQL 协议连 FE，没有只读事务、SET query_timeout，%s 参数，DATE_FORMAT，information_schema 读注释，SHOW GRANTS 查能不能写。 StarRocks：和 Doris 一样走 MySQL 协议连 FE（9030）、没有只读事务、SET query_timeout；时间分组用 date_trunc / DATE_FORMAT，权限和版本的写法与 Doris 不同，单独一个实现。",
       "attributes": [
         [
           "",
@@ -397,6 +417,10 @@
         [
           "",
           "DORIS：aiomysql（MySQL 协议）"
+        ],
+        [
+          "",
+          "STARROCKS：aiomysql（MySQL 协议）"
         ]
       ]
     }
@@ -405,7 +429,7 @@
     {
       "from": "entry",
       "to": "cs",
-      "description": "添加、测试、删、看表"
+      "description": "管理；登记、撤销"
     },
     {
       "from": "ds",
@@ -464,7 +488,7 @@
     {
       "from": "tester",
       "to": "guard",
-      "description": "先查地址"
+      "description": "企业填的先查地址"
     },
     {
       "from": "tester",
@@ -487,7 +511,7 @@
     {
       "from": "runner",
       "to": "guard",
-      "description": "新连接前查 IP"
+      "description": "企业填的，新连接前查 IP"
     },
     {
       "from": "runner",
@@ -520,6 +544,18 @@
       "description": "地址、库、账号、密码变了要重测；row_version + 1，旧连接池随之作废"
     },
     {
+      "name": "登记平台提供的连接",
+      "entry": "register_provided",
+      "callers": "运营接口（数据平台）",
+      "description": "同一个企业、同一个提供方只有一条，重复登记就是覆盖（换密码也走这里）；连得上才存，密码交 KMS 加密"
+    },
+    {
+      "name": "撤销平台提供的连接",
+      "entry": "revoke_provided",
+      "callers": "运营接口（数据平台）",
+      "description": "清掉密码、标成已撤销，连接池作废，立刻取不到数；行留着，建在上面的数据集不会变成孤儿"
+    },
+    {
       "name": "测试连接",
       "entry": "test",
       "callers": "管理接口（报表管理员）",
@@ -547,21 +583,33 @@
       "name": "只读执行",
       "entry": "QueryRunner.run",
       "callers": "取数",
-      "description": "槽位 → 查 IP → 只读 → 超时 → 取 max_rows 行；错误分四种"
+      "description": "槽位 → 查 IP（企业填的）→ 只读 → 超时 → 取 max_rows 行；错误分四种"
     }
   ],
   "decisions": [
+    {
+      "decision": "平台的分析库由平台登记，企业不填地址；内网地址不开例外",
+      "reason": "让企业自己填，就得放行平台分析库的内网地址，而放行对所有企业生效。自助注册是开放的，注册一个企业就能拿这个地址去试密码、猜别家的账号。由平台登记，地址和密码不经过企业的手，内网这道门一直关着。"
+    },
+    {
+      "decision": "平台提供的连接，企业看不到地址和账号，改不了、删不掉",
+      "reason": "看到地址就能拿去别处试；能改就等于又能填内网地址了。换密码、换地址都由平台重新登记一次。"
+    },
+    {
+      "decision": "撤销只清密码、标记状态，不删行",
+      "reason": "数据集可能还建在上面，直接删行就留下孤儿。关闭企业时，行随报表平台自己的「删除」一起清掉。"
+    },
     {
       "decision": "测试通过才能保存，保存时服务端再测一次",
       "reason": "界面上的「测试通过」可能是改之前测的，不能信浏览器的结论；保存这一步自己测，结果和版本一起写进库。"
     },
     {
       "decision": "地址检查后用这个 IP 去连，测试和每次建新连接都查",
-      "reason": "只在保存时查，之后改一下 DNS 就能指到平台内网（DNS 重绑定）。拒的是平台自己的网段（系统参数），不是所有内网地址——企业的库常在专线或内网后面。服务的网络策略只放行集群外地址，是第二道。"
+      "reason": "只在保存时查，之后改一下 DNS 就能指到平台内网（DNS 重绑定）。拒的是平台自己的网段（系统参数），不是所有内网地址——企业的库常在专线或内网后面。服务的网络策略是第二道：集群里只通平台分析库这一个地址。"
     },
     {
       "decision": "同时查询槽位放 Redis，全集群一份",
-      "reason": "报表服务多副本，各数各的会把「每个库最多 8 个」放大成 8 × 副本数。槽位带短租约、自动续期，进程崩了不会一直占着。"
+      "reason": "报表服务多副本，各数各的会把「每个库最多 8 个」放大成 8 × 副本数。槽位带短租约、自动续期，进程崩了不会一直占着。平台的分析库是所有企业共用的，槽位按每个企业的连接各算各的，总量由 StarRocks 的报表资源组管。"
     },
     {
       "decision": "槽位等几秒等不到就回 Busy，不长时间挂着请求",
@@ -572,8 +620,8 @@
       "reason": "数据集、图表存的都是结构化定义，和库类型无关；加一种库只多一套连接方式和一套写法，别的领域一行不改。"
     },
     {
-      "decision": "PostgreSQL 用只读事务；Doris 靠只读账号 + 只发生成的 SELECT",
-      "reason": "Doris 没有只读事务。报表平台没有写 SQL 的入口，发出去的语句全是生成的 SELECT；账号能写时测试报告里提醒换只读账号，但不拦（企业可能只有这一个账号）。"
+      "decision": "PostgreSQL 用只读事务；Doris、StarRocks 靠只读账号 + 只发生成的 SELECT",
+      "reason": "Doris、StarRocks 没有只读事务。报表平台没有写 SQL 的入口，发出去的语句全是生成的 SELECT；账号能写时测试报告里提醒换只读账号，但不拦（企业可能只有这一个账号）。"
     },
     {
       "decision": "连接池按（连接、版本）分，密码只在建新连接时解密",
@@ -619,19 +667,31 @@
           "description": "用途说明"
         },
         {
+          "name": "source",
+          "type": "text",
+          "default": "'own'",
+          "description": "own：企业自己添加 / provided：平台提供"
+        },
+        {
+          "name": "provider",
+          "type": "text",
+          "nullable": true,
+          "description": "平台提供的才有，是谁登记的，如 dataplatform"
+        },
+        {
           "name": "kind",
           "type": "text",
-          "description": "postgresql / doris"
+          "description": "postgresql / doris / starrocks"
         },
         {
           "name": "host",
           "type": "text",
-          "description": "主机名或 IP（Doris 是 FE 地址）"
+          "description": "主机名或 IP（Doris、StarRocks 是 FE 地址）；平台提供的不返回给界面"
         },
         {
           "name": "port",
           "type": "integer",
-          "description": "PostgreSQL 默认 5432，Doris 查询端口默认 9030"
+          "description": "PostgreSQL 默认 5432，Doris、StarRocks 查询端口默认 9030"
         },
         {
           "name": "database_name",
@@ -642,23 +702,24 @@
           "name": "schema_name",
           "type": "text",
           "nullable": true,
-          "description": "PostgreSQL：只列这个 Schema 的表；Doris 没有"
+          "description": "PostgreSQL：只列这个 Schema 的表；Doris、StarRocks 没有"
         },
         {
           "name": "ssl_mode",
           "type": "text",
           "default": "'disable'",
-          "description": "disable / require（PostgreSQL；Doris 不加密）"
+          "description": "disable / require（PostgreSQL；Doris、StarRocks 不加密）"
         },
         {
           "name": "account",
           "type": "text",
-          "description": "只读账号"
+          "description": "只读账号；平台提供的不返回给界面"
         },
         {
           "name": "password_kms",
           "type": "text",
-          "description": "KMS 密文；不回显"
+          "description": "KMS 密文；不回显。撤销后清空",
+          "nullable": true
         },
         {
           "name": "timeout_s",
@@ -686,7 +747,7 @@
           "name": "status",
           "type": "text",
           "default": "'ok'",
-          "description": "ok / unreachable / auth_failed"
+          "description": "ok / unreachable / auth_failed / revoked"
         },
         {
           "name": "status_reason",
@@ -709,7 +770,7 @@
         {
           "name": "created_by",
           "type": "text",
-          "description": "添加的人"
+          "description": "添加的人；平台提供的写登记它的系统"
         }
       ],
       "indexes": [
@@ -717,10 +778,20 @@
           "name": "uk_rp_connection_name",
           "columns": [
             "tenant_uuid",
+            "source",
             "name"
           ],
           "unique": true,
-          "description": "企业内名字不重复"
+          "description": "企业内同一种来历的名字不重复；平台登记时不会和企业自己起的名字撞上"
+        },
+        {
+          "name": "uk_rp_connection_provider",
+          "columns": [
+            "tenant_uuid",
+            "provider"
+          ],
+          "unique": true,
+          "description": "一个企业、一个提供方只有一条，重复登记是覆盖；企业自己添加的 provider 为空，不受限"
         }
       ]
     }

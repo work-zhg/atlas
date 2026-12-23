@@ -3,7 +3,7 @@
 加一种库只加一个实现：数据集、图表存的都是结构化定义，和库类型无关。
 
     连接        connect（测试用，单个连接）、open_pool（取数用）；超时、SSL 都在这里
-    只读        run：PostgreSQL 放在只读事务里；Doris 没有只读事务，只发平台生成的 SELECT
+    只读        run：PostgreSQL 放在只读事务里；Doris、StarRocks 没有只读事务，只发平台生成的 SELECT
     表结构      tables、columns（带库里的注释）、can_write（账号能不能写，只提醒）
     写法        SqlWriter：标识符引号、参数占位符、时间分组、转小数、IN 列表
 
@@ -68,6 +68,8 @@ class DbErrorKind(StrEnum):
     TIMEOUT = "timeout"
     MISSING_COLUMN = "missing_column"
     MISSING_TABLE = "missing_table"
+    #: 平台撤销了这个连接
+    REVOKED = "revoked"
     FAILED = "failed"
 
 
@@ -127,7 +129,7 @@ class SqlWriter(ABC):
 
 class Dialect(ABC):
     kind: DbKind
-    #: 有没有只读事务（PostgreSQL 有；Doris 没有，靠只读账号 + 只发 SELECT）
+    #: 有没有只读事务（PostgreSQL 有；Doris、StarRocks 没有，靠只读账号 + 只发 SELECT）
     read_only_txn: bool
 
     @abstractmethod

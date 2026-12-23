@@ -21,6 +21,8 @@ members = [
     "atlas-bridge",
     "atlas-coderepo",
     "atlas-connect",
+    "atlas-dataexport",
+    "atlas-dataplatform",
     "atlas-devicegw",
     "atlas-devicelink",
     "atlas-engine",
@@ -366,6 +368,8 @@ dependencies = [
     { name = "atlas-bridge" },
     { name = "atlas-coderepo" },
     { name = "atlas-connect" },
+    { name = "atlas-dataexport" },
+    { name = "atlas-dataplatform" },
     { name = "atlas-devicegw" },
     { name = "atlas-devicelink" },
     { name = "atlas-engine" },
@@ -414,6 +418,8 @@ requires-dist = [
     { name = "atlas-bridge", editable = "agent-platform/pod/bridge" },
     { name = "atlas-coderepo", editable = "coderepo/services/coderepo" },
     { name = "atlas-connect", editable = "agent-platform/device/connector" },
+    { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
+    { name = "atlas-dataplatform", editable = "dataplatform/services/dataplatform" },
     { name = "atlas-devicegw", editable = "agent-platform/services/devicegw" },
     { name = "atlas-devicelink", editable = "agent-platform/libs/devicelink" },
     { name = "atlas-engine", editable = "agent-platform/libs/engine" },
@@ -473,6 +479,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-acp" },
     { name = "atlas-appconfig" },
+    { name = "atlas-dataexport" },
     { name = "atlas-engine" },
     { name = "atlas-host" },
     { name = "atlas-jobs" },
@@ -511,6 +518,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-acp", editable = "agent-platform/libs/acp" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
     { name = "atlas-engine", editable = "agent-platform/libs/engine" },
     { name = "atlas-host", editable = "agent-platform/libs/host" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
@@ -670,6 +678,62 @@ requires-dist = [
     { name = "atlas-devicelink", editable = "agent-platform/libs/devicelink" },
     { name = "atlas-host", editable = "agent-platform/libs/host" },
     { name = "websockets", specifier = ">=14" },
+]
+
+[[package]]
+name = "atlas-dataexport"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/dataexport" }
+dependencies = [
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "sqlalchemy", specifier = ">=2.0.36" }]
+
+[[package]]
+name = "atlas-dataplatform"
+version = "0.1.0"
+source = { editable = "dataplatform/services/dataplatform" }
+dependencies = [
+    { name = "aiomysql" },
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "atlas-appconfig" },
+    { name = "atlas-dataexport" },
+    { name = "atlas-jobs" },
+    { name = "atlas-kmsclient" },
+    { name = "atlas-lifecycle" },
+    { name = "atlas-opsapi" },
+    { name = "atlas-tenancy" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "pydantic-settings" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "sqlglot" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiomysql", specifier = ">=0.2" },
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
+    { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
+    { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "sqlglot", specifier = ">=26" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 
 [[package]]
@@ -1029,6 +1093,7 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
+    { name = "atlas-dataexport" },
     { name = "atlas-jobs" },
     { name = "atlas-kmsclient" },
     { name = "atlas-lifecycle" },
@@ -1051,6 +1116,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
@@ -1323,6 +1389,7 @@ dependencies = [
     { name = "argon2-cffi" },
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
+    { name = "atlas-dataexport" },
     { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "email-validator" },
@@ -1339,6 +1406,7 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-dataexport", editable = "infra-platform/libs/dataexport" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "email-validator", specifier = ">=2.2" },
@@ -5791,6 +5859,15 @@ wheels = [
 [package.optional-dependencies]
 asyncio = [
     { name = "greenlet" },
+]
+
+[[package]]
+name = "sqlglot"
+version = "30.41.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/81/f3df947b2da58b47e6e69d6af742d801e6152ab97a599a9ade13320319d7/sqlglot-30.41.0.tar.gz", hash = "sha256:82c34854caa8a70e8d7eb0527fed35a093a0625caa88537dee4ef9bee3d82fec", size = 6391389, upload-time = "2026-12-17T20:45:39.729Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/22/c0e526d34dfbc370daf1813558f023c412b71b0d088a6fee375cb58b289d/sqlglot-30.41.0-py3-none-any.whl", hash = "sha256:fe974bf4560d68a748c2defe14eba2873af6308a16fb43aa482d7539d86ae502", size = 900607, upload-time = "2026-12-17T20:45:38.151Z" },
 ]
 
 [[package]]

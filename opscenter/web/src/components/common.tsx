@@ -66,6 +66,7 @@ const SYSTEM_LOOK: Record<string, { icon: IconName; color: string }> = {
   mcpgateway: { icon: "plug", color: "#10b981" },
   modelgateway: { icon: "layers", color: "#8b5cf6" },
   memory: { icon: "brain", color: "#ec4899" },
+  dataplatform: { icon: "database", color: "#0f766e" },
 };
 export function SystemIcon({ code, size = 28 }: { code: string; size?: number }) {
   const look = SYSTEM_LOOK[code] ?? { icon: "server", color: colorOf(code) };

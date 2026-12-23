@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .model import Connection
+from .model import Connection, ConnSource
 
 __all__ = ["ConnectionRepository"]
 
@@ -42,7 +42,18 @@ class ConnectionRepository:
         return {conn_uuid: name for conn_uuid, name in rows}
 
     async def by_name(self, name: str) -> Connection | None:
-        return await self.session.scalar(select(Connection).where(Connection.name == name))
+        """企业自己添加的里有没有这个名字；平台提供的不算（两种来历各管各的名字）。"""
+        return await self.session.scalar(
+            select(Connection).where(
+                Connection.name == name, Connection.source == ConnSource.OWN.value
+            )
+        )
+
+    async def by_provider(self, provider: str) -> Connection | None:
+        """这个提供方登记的那一条，锁住（同一时刻只有一个登记或撤销在改）。"""
+        return await self.session.scalar(
+            select(Connection).where(Connection.provider == provider).with_for_update()
+        )
 
     def add(self, conn: Connection) -> None:
         self.session.add(conn)

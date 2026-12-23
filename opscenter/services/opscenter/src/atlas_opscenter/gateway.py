@@ -4,7 +4,7 @@
     OpsClient        一个系统的运营接口客户端：每次调用带上运营人员和幂等键，用这个系统的
                      运营密钥签名，统一超时；失败归成可以重做（连不上、超时、5xx）和被拒绝
     proxy_allowed    运营控制台经「系统代理」直接调的接口白名单（应用目录、容量、系统参数、
-                     系统任务、运行环境、技能市场、记忆作用域）。建租户、创建、删除、挡住入口
+                     系统任务、运行环境、技能市场、记忆作用域、数据平台的批次）。建租户、创建、删除、挡住入口
                      这些不在里面：只能经租户操作（tenants.py）按顺序做
 
 ★ 契约里没有读租户内容的接口 —— 「运营中心看不到租户内容」由各系统的运营接口保证，这里只是通道。
@@ -60,6 +60,8 @@ class Capability(StrEnum):
     MODEL_MARKET = "model_market"
     #: 记忆作用域（产品自带的定义，只有记忆服务）
     MEMORY_SCOPES = "memory_scopes"
+    #: 每天的同步与加工：批次、运行、重跑、补数据（只有数据平台）
+    DATA_PIPELINE = "data_pipeline"
 
 
 @dataclass(frozen=True)
@@ -71,12 +73,20 @@ class SystemEntry:
     module_code: str
     #: 开通时要等哪些系统先做完（新租户初始化的依赖，setup.SystemOrder 按它排）
     after: tuple[str, ...] = ()
+    #: 可以不部署的系统：地址留空就当没有它，开通、关闭企业都跳过
+    optional: bool = False
     #: 地址：每次用时现取（系统参数改了不用重启，systems.py）
     address: Callable[[], str] = field(default=lambda: "", compare=False, repr=False)
 
     @property
     def base_url(self) -> str:
         return self.address().rstrip("/")
+
+    @property
+    def deployed(self) -> bool:
+        """★ 只有可选的系统认「地址留空」。别的系统地址空了是配错，要让调用失败：当成没部署的话，
+        关闭企业会悄悄漏删它的数据。"""
+        return not self.optional or bool(self.base_url)
 
     def has(self, cap: Capability) -> bool:
         return cap in self.capabilities
@@ -109,8 +119,8 @@ class SystemRegistry:
         return next((e for e in self._entries if e.code == code), None)
 
     def with_capability(self, cap: Capability) -> list[SystemEntry]:
-        """按登记顺序（挂起、删除时依次调）。"""
-        return [e for e in self._entries if e.has(cap)]
+        """部署了的，按登记顺序（挂起、删除时依次调）。"""
+        return [e for e in self._entries if e.has(cap) and e.deployed]
 
     @property
     def user_center(self) -> SystemEntry:
@@ -189,6 +199,8 @@ class OpsClient:
         entry = self.registry.get(system)
         if entry is None:
             raise CallFailed(system, "没有登记这个系统", retryable=False)
+        if not entry.deployed:
+            raise CallFailed(system, "这套环境没有部署这个系统", retryable=False)
         key = self._keys.get(system)
         if not key:
             raise CallFailed(system, "没有配置这个系统的运营密钥", retryable=False)
@@ -308,6 +320,8 @@ _RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
         (frozenset({"GET", "PUT"}), re.compile(r"^/tenant-setup/[a-z0-9-]+$")),
     ],
     Capability.MEMORY_SCOPES: [(_ANY, re.compile(r"^/scopes(/.*)?$"))],
+    # 只有运行情况（行数、耗时、报错），没有业务数据；写操作是重跑、补数据、停掉补数据
+    Capability.DATA_PIPELINE: [(frozenset({"GET", "POST"}), re.compile(r"^/pipeline(/.*)?$"))],
 }
 
 

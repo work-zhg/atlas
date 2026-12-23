@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：报表平台</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：报表平台",
-  "description": "目标模型：report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本，表结构核对是每个副本都跑的实例任务（atlas_jobs），按行抢活、不选主。分析库里的业务数据不复制进元数据库；缓存丢了只会多查一次分析库。服务的网络策略只放行集群外的地址。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "目标模型：report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本，表结构核对是每个副本都跑的实例任务（atlas_jobs），按行抢活、不选主。分析库里的业务数据不复制进元数据库；缓存丢了只会多查一次分析库。服务的网络策略放行集群外的地址，平台自己的网段里只通平台分析库这一个。整体设计见 design-report.html，方案见 report-design.html",
   "system": "报表平台",
   "elements": [
     {
@@ -30,7 +30,7 @@
       "tag": "报表管理员",
       "name": "报表管理员",
       "color": "#297e06",
-      "description": "企业里有「报表管理员」角色的人：添加分析库，从表建数据集、定字段和指标、设公开或私有；能改企业里所有看板。看私有数据集的数据仍要数据权限。",
+      "description": "企业里有「报表管理员」角色的人：用平台登记好的分析库，或添加企业自己的；从表建数据集、定字段和指标、设公开或私有；能改企业里所有看板。看私有数据集的数据仍要数据权限。",
       "at": [
         0.0,
         -1.25
@@ -58,7 +58,7 @@
         0.55,
         0.0
       ],
-      "description": "看板（筛选、导出 PDF / 图片）、看板编辑（排版、样式、筛选器）、图表编辑器（四栏）、数据集（字段、指标表达式编辑器、谁能看）、分析库（添加、测试、看表）。图表卡片和 Atlas 对话用同一个组件。"
+      "description": "看板（筛选、导出 PDF / 图片）、看板编辑（排版、样式、筛选器）、图表编辑器（四栏）、数据集（字段、指标表达式编辑器、谁能看）、分析库（平台提供的只能看表；自己的可以添加、测试）。图表卡片和 Atlas 对话用同一个组件。"
     },
     {
       "id": "server",
@@ -70,7 +70,7 @@
         0.55,
         1.25
       ],
-      "description": "管理接口：分析库、数据集、看板与图表、导出数据；取数接口：权限 → 核对字段 → 合并筛选 → 按库类型生成 SQL → 缓存 → 只读执行；运营接口：企业创建、删除，系统参数。请求头的企业经用户中心核对后进入企业作用域，所有读写按企业自动过滤（atlas_tenancy）。"
+      "description": "管理接口：分析库、数据集、看板与图表、导出数据；取数接口：权限 → 核对字段 → 合并筛选 → 按库类型生成 SQL → 缓存 → 只读执行；运营接口：企业创建、删除，登记平台提供的连接，系统参数。请求头的企业经用户中心核对后进入企业作用域，所有读写按企业自动过滤（atlas_tenancy）。"
     },
     {
       "id": "db",
@@ -104,7 +104,7 @@
       "description": "第二期：把报表平台的数据集列表、取数、存到看板几个接口登记成 MCP 工具，给 Agent 平台的智能体用；按提问的人鉴权。",
       "at": [
         -0.95,
-        0.75
+        0.45
       ]
     },
     {
@@ -115,7 +115,7 @@
       "description": "管平台本身的独立系统：开通、关闭企业；设各系统的系统参数（取数行数上限、默认超时等）。",
       "at": [
         -0.95,
-        2.05
+        1.5
       ]
     },
     {
@@ -123,7 +123,7 @@
       "kind": "system",
       "name": "分析库",
       "color": "#6d4c41",
-      "description": "企业自己添加的数据库：PostgreSQL、Doris（以后 StarRocks、MySQL、ClickHouse）。表由企业做成宽表、汇总表，给一个只读账号；谁往里写数据，报表平台不知道。",
+      "description": "平台登记的「平台数据」（StarRocks 里这个企业自己的发布库），或企业自己添加的 PostgreSQL、Doris、StarRocks（以后 MySQL、ClickHouse）。表事先做成宽表、汇总表，给一个只读账号；谁往里写数据，报表平台不知道。",
       "at": [
         2.15,
         0.25
@@ -150,13 +150,24 @@
         2.15,
         2.6
       ]
+    },
+    {
+      "id": "dp",
+      "kind": "system",
+      "name": "数据平台",
+      "color": "#0b7285",
+      "description": "每天把平台业务系统的数据搬进分析库、整理好，按企业分开发布。开通企业时把这个企业的只读连接登记过来，关闭时撤销。报表平台不调它。",
+      "at": [
+        -0.95,
+        2.6
+      ]
     }
   ],
   "relationships": [
     {
       "from": "admin",
       "to": "web",
-      "description": "添加分析库、建数据集、定指标；改任何看板",
+      "description": "看平台提供的分析库、添加自己的；建数据集、定指标；改任何看板",
       "technology": "HTTPS（经 API 网关）"
     },
     {
@@ -198,8 +209,8 @@
     {
       "from": "server",
       "to": "dw",
-      "description": "只读查询；读表结构。连前解析地址、用检查过的 IP 连",
-      "technology": "PostgreSQL 协议 / MySQL 协议（Doris）",
+      "description": "只读查询；读表结构。企业填的地址连前先查、用检查过的 IP 连",
+      "technology": "PostgreSQL 协议 / MySQL 协议（Doris、StarRocks）",
       "labelAt": 0.55
     },
     {
@@ -214,6 +225,12 @@
       "description": "加密、解密分析库密码",
       "technology": "JSON/HTTP（atlas_kmsclient，集群内）",
       "labelAt": 0.55
+    },
+    {
+      "from": "dp",
+      "to": "server",
+      "description": "登记、撤销平台提供的连接",
+      "technology": "JSON/HTTP（运营接口 /ops/v1，另一把密钥签名）"
     }
   ]
 }

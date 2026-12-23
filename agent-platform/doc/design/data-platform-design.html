@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据平台概要设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>数据平台概要设计</h1>
+<p class="sub">日期：2026-12-22 · 范围：数据平台（新系统）、平台业务系统怎么把数据交给它、它给读者（报表平台等）的约定 · 配套：<a href="report-design.html" target="_blank" rel="noopener">报表平台概要设计</a> · 状态：<span class="tag warn">概要设计，待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">两类数据源</a></li>
+  <li><a href="#s3">内置数据源：业务系统怎么交数据</a></li>
+  <li><a href="#s4">分析库：谁的数据放哪，谁能碰</a></li>
+  <li><a href="#s5">同步：把一天的数据原样搬过来</a></li>
+  <li><a href="#s6">加工：从原始数据到主题表</a></li>
+  <li><a href="#s7">检查与发布：对不上账的不上架</a></li>
+  <li><a href="#s8">调度：同一天的上游都齐了才跑</a></li>
+  <li><a href="#s9">一次运行怎么走</a></li>
+  <li><a href="#s10">给读者的约定</a></li>
+  <li><a href="#s11">多个企业：开通、关闭、互不拖慢</a></li>
+  <li><a href="#s12">权限</a></li>
+  <li><a href="#s13">企业自己的数据源（第二期）</a></li>
+  <li><a href="#s14">安全</a></li>
+  <li><a href="#s15">系统组成</a></li>
+  <li><a href="#s16">涉及的系统</a></li>
+</ol>
+
+<!-- ====================================================================== -->
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>数据平台每天凌晨把各个业务系统前一天的数据读出来，放进一个专门做分析的库，整理成看得懂的主题表，对账通过后按企业分开发布；每个企业有一个只读的出口，开通时自动登记到报表平台，企业直接拿来出图。数据从哪来分两类：平台自己的业务系统（内置，企业开通就有数）和企业自己的库、文件、接口（第二期，企业自己接）。数据平台归平台方管，企业的人只用报表平台；画什么图、企业里谁能看哪些数，都是报表平台的事。</b></p>
+<p>打个比方：数据平台是中央厨房。自家农场（平台的业务系统）每天把约定好的菜放到<b>交货窗口</b>，厨房只从窗口取，不进农场的仓库；取来的菜按日期码在收货区（原始库），厨师照菜谱切配（加工），质检（检查）过了才上架；每个客户（企业）有一个带锁的取餐柜（发布库），钥匙各不相同（只读账号），由厨房直接交给前厅（报表平台），客户不用自己拿。质检不过的那一批不上架，柜子里还是上一批。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 372" width="100%" role="img" aria-label="数据平台总览">
+  <rect x="10" y="34" width="170" height="150" rx="8" class="c5"/>
+  <text x="95.0" y="75" text-anchor="middle" class="b">平台自己的业务系统</text>
+  <text x="95.0" y="94" text-anchor="middle" class="s">模型网关、用户中心、</text>
+  <text x="95.0" y="113" text-anchor="middle" class="s">Atlas、知识库、TeamFlow</text>
+  <text x="95.0" y="132" text-anchor="middle" class="s">所有企业的数据在一起</text>
+  <text x="95.0" y="151" text-anchor="middle" class="s">内置，开通就有</text>
+  <rect x="10" y="216" width="170" height="130" rx="8" class="c5 dash"/>
+  <text x="95.0" y="256" text-anchor="middle" class="b">企业自己的数据</text>
+  <text x="95.0" y="276" text-anchor="middle" class="s">MySQL / PostgreSQL</text>
+  <text x="95.0" y="294" text-anchor="middle" class="s">Excel / CSV、REST 接口</text>
+  <text x="95.0" y="314" text-anchor="middle" class="s">第二期，企业自己接</text>
+  <rect x="222" y="34" width="250" height="312" rx="8" class="c2"/>
+  <text x="347" y="58" text-anchor="middle" class="b">数据平台</text>
+  <rect x="240" y="74" width="214" height="54" rx="6" class="inner"/>
+  <text x="347.0" y="96" text-anchor="middle" class="b">同步</text>
+  <text x="347.0" y="114" text-anchor="middle" class="s">每天读一次，不管有多少企业</text>
+  <rect x="240" y="146" width="214" height="54" rx="6" class="inner"/>
+  <text x="347.0" y="168" text-anchor="middle" class="b">加工</text>
+  <text x="347.0" y="186" text-anchor="middle" class="s">整理成看得懂的主题表</text>
+  <rect x="240" y="218" width="214" height="54" rx="6" class="inner"/>
+  <text x="347.0" y="240" text-anchor="middle" class="b">检查、发布</text>
+  <text x="347.0" y="258" text-anchor="middle" class="s">对不上账的不发布</text>
+  <rect x="240" y="290" width="214" height="42" rx="6" class="inner"/>
+  <text x="347.0" y="315" text-anchor="middle" class="s">按业务日期调度 · 补数据 · 报警</text>
+  <path class="ln" d="M347 128 V142" marker-end="url(#ar)"/>
+  <path class="ln" d="M347 200 V214" marker-end="url(#ar)"/>
+  <path class="ln" d="M180 101 H236" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M180 281 H206 V115 H236" marker-end="url(#ar)"/>
+  <rect x="530" y="34" width="290" height="312" rx="8" class="c3"/>
+  <text x="675" y="58" text-anchor="middle" class="b">分析库</text>
+  <rect x="548" y="74" width="254" height="54" rx="6" class="inner"/>
+  <text x="675.0" y="96" text-anchor="middle" class="b">平台原始库</text>
+  <text x="675.0" y="114" text-anchor="middle" class="s">读来的原样数据，按天码放</text>
+  <rect x="548" y="146" width="254" height="54" rx="6" class="inner"/>
+  <text x="675.0" y="168" text-anchor="middle" class="b">平台加工库</text>
+  <text x="675.0" y="186" text-anchor="middle" class="s">明细、汇总，所有企业在一起</text>
+  <rect x="548" y="224" width="254" height="48" rx="6" class="c4"/>
+  <text x="675.0" y="242" text-anchor="middle" class="b">企业甲的发布库</text>
+  <text x="675.0" y="262" text-anchor="middle" class="s">只有甲的数据</text>
+  <rect x="548" y="284" width="254" height="48" rx="6" class="c4"/>
+  <text x="675.0" y="302" text-anchor="middle" class="b">企业乙的发布库</text>
+  <text x="675.0" y="322" text-anchor="middle" class="s">只有乙的数据</text>
+  <path class="ln" d="M454 101 H544" marker-end="url(#ar)"/>
+  <path class="ln" d="M454 173 H544" marker-end="url(#ar)"/>
+  <path class="ln" d="M454 245 H544" marker-end="url(#ar)"/>
+  <text x="499" y="94" text-anchor="middle" class="s">写</text>
+  <text x="499" y="166" text-anchor="middle" class="s">写</text>
+  <text x="499" y="238" text-anchor="middle" class="s">发布</text>
+  <rect x="900" y="222" width="170" height="52" rx="8" class="c1"/>
+  <text x="985.0" y="242" text-anchor="middle" class="b">报表平台 · 企业甲</text>
+  <text x="985.0" y="262" text-anchor="middle" class="s">看板、图表</text>
+  <rect x="900" y="282" width="170" height="52" rx="8" class="c1"/>
+  <text x="985.0" y="302" text-anchor="middle" class="b">报表平台 · 企业乙</text>
+  <text x="985.0" y="322" text-anchor="middle" class="s">看板、图表</text>
+  <path class="ln" d="M896 248 H806" marker-end="url(#ar)"/>
+  <path class="ln" d="M896 308 H806" marker-end="url(#ar)"/>
+  <text x="850" y="240" text-anchor="middle" class="s">甲的账号</text>
+  <text x="850" y="300" text-anchor="middle" class="s">乙的账号</text>
+  <text x="985" y="173" text-anchor="middle" class="s">连接在开通企业时自动登记；</text>
+  <text x="985" y="190" text-anchor="middle" class="s">每个企业各用各的只读账号，</text>
+  <text x="985" y="207" text-anchor="middle" class="s">只读得到自己的发布库</text>
+</svg>
+</div>
+<p class="cap">图 1　数据从左往右流。平台的业务系统只读一次，到发布这一步才按企业分开</p>
+
+<!-- ====================================================================== -->
+<h2 id="s1">1. 背景与目标</h2>
+<p>平台每天都在产生企业管理员关心的数据：谁用了哪个模型、花了多少钱、智能体跑了多少次、知识库查了什么、流程走到哪一步。报表平台已经能「连上一个库就画图」，但这些数据到不了它能连的库里，因为：</p>
+<ul>
+  <li><b>散</b>：人员在用户中心，模型调用在模型网关，智能体的运行在 Atlas，各在各的库里。「研发部上个月花了多少钱」要把三个系统的数据拼起来才算得出：调用记录在模型网关，是谁的会话在 Atlas，这个人在哪个部门在用户中心。</li>
+  <li><b>混</b>：每个业务库里，所有企业的数据在同一套表里。把库直接开给一个企业，等于把所有企业的数据都给了它。</li>
+  <li><b>会消失</b>：模型调用记录只留 6 个月，到期就删；想看去年同期已经没有了。</li>
+  <li><b>不是给分析用的</b>：表是按业务读写设计的，列名、状态码只有开发看得懂；大查询还会拖慢业务。</li>
+</ul>
+<p>数据平台补的就是中间这一段。</p>
+<h3>目标</h3>
+<ul>
+  <li><b>开通就有数</b>：企业不用配任何数据源，也不用填地址和密码；开通后，报表平台里就有一组现成的主题表可以画图。</li>
+  <li><b>企业之间绝不串</b>：每个企业的出口各用各的账号，只能读自己的数据；报表平台就算把库名弄错，也读不到别家的。</li>
+  <li><b>不影响业务系统</b>：每张表每天只读一次，不管有多少企业；业务系统改自己的内部表，数据平台不受影响。</li>
+  <li><b>历史留得住</b>：业务库到期清理，分析库里的历史还在。</li>
+  <li><b>给读者的永远是完整、对得上账的一版</b>：不会看到写了一半的，也不会看到新旧数据拼在一起的。</li>
+  <li><b>看得清、能自己恢复、能补</b>：每次运行有记录；机器坏了活接着干；过去任何一天都能重算。</li>
+  <li><b>同一套做法能接企业自己的数据</b>：第二期加进来时，调度、检查、发布、给读者的约定都不变。</li>
+</ul>
+<h3>不做</h3>
+<ul>
+  <li><b>不出图，不管企业里谁能看</b>：都在报表平台。</li>
+  <li><b>不搬内容</b>：对话原文、文件内容、提示词、密钥一律不进数据平台，只要能出报表的数字和分类。</li>
+  <li><b>不写回</b>：加工结果不写回业务系统。</li>
+  <li><b>第一期不做实时</b>：每天一批，看到的是截至昨天的数据。线上的实时监控不靠它。</li>
+</ul>
+<h3>分期</h3>
+<table>
+  <tr><th>期</th><th>内容</th></tr>
+  <tr><td>第一期</td><td>打通平台业务系统到报表平台的整条链路，首个主题是<b>模型用量与费用</b>：导出视图的约定 · 三种同步方式 · 按业务日期调度、补数据 · 对账与发布 · 企业发布库和只读账号，自动登记到报表平台 · 数据更新情况 · 企业开通、关闭</td></tr>
+  <tr><td>第二期</td><td>更多内置主题（智能体运行、知识库检索、流程进度）· 给平台运营的跨企业汇总 · 每小时一批 · 企业自己的数据源（要不要做待定）：MySQL、PostgreSQL、Excel / CSV、REST，自己写 SQL 加工、容量份额</td></tr>
+  <tr><td>第三期</td><td>实时同步（读数据库日志）· 更多数据源 · 让 Atlas 智能体帮着写加工 SQL · 拖拽式加工</td></tr>
+</table>
+<p>企业自己的数据源要不要做、什么时候做，第一期上线后再定；不做的话，数据平台就一直是平台内部的系统，企业不用进来。以后改起来很贵的几件事，第一期就按最终的样子定：每一行都带企业编号、每次运行都带业务日期、每个企业各用各的库和只读账号、业务系统只通过导出视图交数据。后面两期是往上加，不推翻它们。</p>
+<h3>先认识几个词</h3>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>导出视图</td><td>业务系统专门开给数据平台看的「窗口」：像一张表，但只露出约定好的列。</td><td>「模型调用记录」窗口里有时间、模型、token 数、费用，没有对话内容</td></tr>
+  <tr><td>业务日期</td><td>这批数据说的是哪一天的事，不是哪一天跑的。</td><td>12-10 凌晨跑的，业务日期是 12-09</td></tr>
+  <tr><td>批次</td><td>同一个业务日期的全部运行。</td><td>「12-09 这一批」</td></tr>
+  <tr><td>分块（分区）</td><td>一张大表按日期切成一天一块，可以单独换掉其中一块。</td><td>只重算 12-09，就只换 12-09 那块</td></tr>
+  <tr><td>主键</td><td>能唯一认出一行的那一列。</td><td>调用编号、人员编号</td></tr>
+  <tr><td>快照</td><td>把一张表在某一天的样子整个存一份。</td><td>12-09 的人员表：张三在研发部</td></tr>
+  <tr><td>同步</td><td>从导出视图读一天的数据，原样放进平台原始库。</td><td>读 12-09 的模型调用记录</td></tr>
+  <tr><td>加工</td><td>用 SQL 把原始数据拼起来、算出来，得到主题表。</td><td>调用记录 + 会话 + 人员 → 每人每天的费用</td></tr>
+  <tr><td>会话</td><td>Atlas 里的一次对话。模型调用记录里没有人，只有会话编号；会话知道是谁建的。</td><td>会话 s1 是张三建的</td></tr>
+  <tr><td>维度</td><td>「谁、哪个部门、哪个智能体」这类说明，各个主题都用得上，单独整理成表。</td><td>张三在研发部</td></tr>
+  <tr><td>明细 / 汇总</td><td>明细：一件事一行。汇总：按天、按部门等加总后的行。</td><td>一次调用一行 / 研发部 12-09 一行</td></tr>
+  <tr><td>上游 / 下游</td><td>一个任务要用到的数据由谁产出，谁就是它的上游；反过来是下游。</td><td>「人员快照」是「调用明细」的上游</td></tr>
+  <tr><td>主题</td><td>围绕一件事的一组表。</td><td>模型用量与费用</td></tr>
+  <tr><td>发布库</td><td>一个企业的成品库，读者只能看这里。</td><td>企业甲的发布库</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s2">2. 两类数据源</h2>
+<p>数据从哪来，决定了怎么连、怎么分企业、出错找谁。两类分开对待，但从「同步完」开始往后，走的是同一套调度、检查和发布。</p>
+<table>
+  <tr><th></th><th>内置数据源（第一期）</th><th>企业数据源（第二期）</th></tr>
+  <tr><td>是什么</td><td>平台自己的业务系统</td><td>企业自己的数据库、文件、接口</td></tr>
+  <tr><td>里面是谁的数据</td><td>所有企业的，每一行带着企业编号</td><td>只有这一个企业的</td></tr>
+  <tr><td>在哪</td><td>平台内网</td><td>平台外面</td></tr>
+  <tr><td>谁来配</td><td>平台部署时就配好，企业看不到、也不用管</td><td>企业里管数据的人自己填地址和密码</td></tr>
+  <tr><td>怎么分企业</td><td>只读一次，发布时按企业编号分开</td><td>本来就只属于一个企业</td></tr>
+  <tr><td>加工谁写</td><td>平台维护，所有企业口径一样</td><td>企业里管数据的人写 SQL</td></tr>
+  <tr><td>读来放哪</td><td>平台原始库</td><td>这个企业自己的原始库</td></tr>
+  <tr><td>出错谁处理</td><td>平台的数据运维</td><td>企业里管数据的人</td></tr>
+</table>
+<h3>为什么不让企业自己把平台的业务库加成数据源</h3>
+<ul>
+  <li>业务库里是所有企业的数据。给企业一个能连上它的账号，这个账号就能读到所有企业的。</li>
+  <li>一百个企业各读一遍，同样的表每天就被读一百遍；内置数据源只读一遍。</li>
+  <li>企业不该知道、也不该依赖平台内部的表长什么样。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s3">3. 内置数据源：业务系统怎么交数据</h2>
+<p>数据平台不读业务系统的内部表。每个业务系统在自己的库里开一组<b>导出视图</b>，就像在仓库墙上开一个交货窗口：窗口里摆什么由业务系统决定，数据平台只从窗口取。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 336" width="100%" role="img" aria-label="导出视图">
+  <rect x="10" y="20" width="640" height="280" rx="8" class="inner"/>
+  <text x="330" y="44" text-anchor="middle" class="b">业务系统自己的库（例：模型网关）</text>
+  <rect x="30" y="62" width="250" height="220" rx="8" class="c5"/>
+  <text x="155.0" y="128" text-anchor="middle" class="b">内部表</text>
+  <text x="155.0" y="152" text-anchor="middle" class="s">调用记录：全部列</text>
+  <text x="155.0" y="176" text-anchor="middle" class="s">Key：含密钥密文、密钥尾号</text>
+  <text x="155.0" y="200" text-anchor="middle" class="s">模型、线路、账号、操作日志……</text>
+  <text x="155.0" y="224" text-anchor="middle" class="s">业务自己读写，随时会改</text>
+  <rect x="400" y="62" width="230" height="62" rx="8" class="c3"/>
+  <text x="515.0" y="88" text-anchor="middle" class="b">导出视图：模型调用记录</text>
+  <text x="515.0" y="106" text-anchor="middle" class="s">时间、Key、模型、token、费用</text>
+  <rect x="400" y="140" width="230" height="62" rx="8" class="c3"/>
+  <text x="515.0" y="166" text-anchor="middle" class="b">导出视图：模型 Key</text>
+  <text x="515.0" y="184" text-anchor="middle" class="s">Key 属于哪个人或哪个应用</text>
+  <rect x="400" y="218" width="230" height="64" rx="8" class="c4"/>
+  <text x="515.0" y="244" text-anchor="middle" class="b">导出清单</text>
+  <text x="515.0" y="264" text-anchor="middle" class="s">每张视图怎么读、保留多久</text>
+  <path class="ln" d="M280 93 H396" marker-end="url(#ar)"/>
+  <path class="ln" d="M280 171 H396" marker-end="url(#ar)"/>
+  <text x="338" y="86" text-anchor="middle" class="s">只露出约定的列</text>
+  <rect x="850" y="104" width="220" height="96" rx="8" class="c2"/>
+  <text x="960.0" y="134" text-anchor="middle" class="b">数据平台</text>
+  <text x="960.0" y="156" text-anchor="middle" class="s">用这个库专门给它的只读账号，</text>
+  <text x="960.0" y="178" text-anchor="middle" class="s">只看得到导出视图和清单</text>
+  <path class="ln" d="M846 135 H740 V93 H634" marker-end="url(#ar)"/>
+  <path class="ln" d="M846 152 H634" marker-end="url(#ar)"/>
+  <path class="ln" d="M846 172 H740 V250 H634" marker-end="url(#ar)"/>
+  <text x="690" y="145" text-anchor="middle" class="s">每天读一次</text>
+  <path class="no" d="M960 200 V318 H155 V286" marker-end="url(#ar)"/>
+  <text x="800" y="310" text-anchor="middle" class="bad">✕ 内部表读不到，数据库直接拒绝</text>
+</svg>
+</div>
+<p class="cap">图 2　业务系统改内部表时，只要窗口里摆出来的东西不变，数据平台就不受影响</p>
+<h3>窗口里摆什么</h3>
+<ul>
+  <li><b>由业务系统自己定义、自己维护</b>，跟着它自己的版本一起发布。只有它知道「状态 = 挂起」是什么意思，也只有它知道自己什么时候要改表。</li>
+  <li><b>只放出报表用得到的列</b>。对话原文、工具的输入输出、提示词、文件内容、密钥、令牌、手机号、邮箱都不放。不放进窗口的列，数据平台没有任何办法读到。</li>
+  <li><b>每一行都带企业编号</b>。没有企业编号的数据分不出是谁的，不能导出。</li>
+  <li><b>每张视图、每一列都有中文说明和单位</b>。这份说明会一路带到报表平台，成为字段的默认显示名。</li>
+</ul>
+<h3>导出清单</h3>
+<p>光有视图还不够，数据平台得知道每张怎么读。业务系统在同一个地方放一份清单，数据平台照着清单自动建同步。首个主题要三个系统一共六张：</p>
+<table>
+  <tr><th>导出视图</th><th>来自</th><th>主键</th><th>怎么读（第 5 节）</th><th>源里的行没了怎么算</th><th>业务系统自己留多久</th></tr>
+  <tr><td>模型调用记录</td><td>模型网关</td><td>调用编号</td><td>按天追加，看调用开始时间</td><td>到期清理，分析库保留</td><td>6 个月</td></tr>
+  <tr><td>模型 Key</td><td>模型网关</td><td>Key 编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
+  <tr><td>会话</td><td>Atlas</td><td>会话编号</td><td>每天快照</td><td>以当天的快照为准；见过的会话另外留在维度表里</td><td>用户删掉就没了</td></tr>
+  <tr><td>智能体</td><td>Atlas</td><td>智能体编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
+  <tr><td>人员</td><td>用户中心</td><td>人员编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
+  <tr><td>部门</td><td>用户中心</td><td>部门编号</td><td>每天快照</td><td>以当天的快照为准</td><td>一直</td></tr>
+</table>
+<h3>这是一份约定，只加不改</h3>
+<ul>
+  <li>可以加列、加视图。改名、改含义、删列会让下游算错，所以不直接改：先加新的，新旧一起摆一段时间，等加工换过去了再撤旧的。</li>
+  <li>数据平台每次读之前，先拿视图现在的样子和上次比：多了列，自动加上；少了列、类型放不下，这张表的同步停下来报警，不带着错的数据往下走。</li>
+  <li>业务系统的测试里带一条检查：清单里写的视图和列都在。改表把窗口弄坏了，在它自己的测试里就会发现。</li>
+</ul>
+<h3>怎么连</h3>
+<ul>
+  <li>每个业务库给数据平台单独建一个只读账号，权限只到导出视图和清单，由数据库来拦，不靠程序自觉。</li>
+  <li>有备库就读备库，读得再久也不影响业务；没有备库时读主库，一个库同时只有一路。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s4">4. 分析库：谁的数据放哪，谁能碰</h2>
+<p>分析库用 <b>StarRocks</b>：专门做分析的数据库，擅长在几亿行里按条件加总。采用<b>存算分离</b>的部署方式：数据只存一份，放在对象存储里；负责计算的机器（计算节点）只留缓存，加一台、减一台都不用搬数据。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 396" width="100%" role="img" aria-label="分析库里的库和账号">
+  <rect x="300" y="14" width="460" height="372" rx="8" class="c3"/>
+  <text x="530" y="38" text-anchor="middle" class="b">分析库</text>
+  <rect x="322" y="54" width="416" height="58" rx="6" class="inner"/>
+  <text x="530.0" y="78" text-anchor="middle" class="b">平台原始库</text>
+  <text x="530.0" y="96" text-anchor="middle" class="s">所有企业在一起，每行带企业编号，一天一块</text>
+  <rect x="322" y="132" width="416" height="58" rx="6" class="inner"/>
+  <text x="530.0" y="156" text-anchor="middle" class="b">平台加工库</text>
+  <text x="530.0" y="174" text-anchor="middle" class="s">主题表：明细、汇总；同样带企业编号、一天一块</text>
+  <rect x="322" y="226" width="198" height="62" rx="6" class="c4"/>
+  <text x="421.0" y="252" text-anchor="middle" class="b">企业甲的发布库</text>
+  <text x="421.0" y="270" text-anchor="middle" class="s">一组只含甲的行的视图</text>
+  <rect x="540" y="226" width="198" height="62" rx="6" class="c4"/>
+  <text x="639.0" y="252" text-anchor="middle" class="b">企业乙的发布库</text>
+  <text x="639.0" y="270" text-anchor="middle" class="s">一组只含乙的行的视图</text>
+  <rect x="322" y="312" width="198" height="56" rx="6" class="inner dash"/>
+  <text x="421.0" y="334" text-anchor="middle" class="b">甲的原始库、加工库</text>
+  <text x="421.0" y="354" text-anchor="middle" class="s">第二期，放甲自己的数据</text>
+  <rect x="540" y="312" width="198" height="56" rx="6" class="inner dash"/>
+  <text x="639.0" y="334" text-anchor="middle" class="b">乙的原始库、加工库</text>
+  <text x="639.0" y="354" text-anchor="middle" class="s">第二期，放乙自己的数据</text>
+  <path class="ln" d="M421 190 V222" marker-end="url(#ar)"/>
+  <path class="ln" d="M639 190 V222" marker-end="url(#ar)"/>
+  <text x="530" y="213" text-anchor="middle" class="s">透过视图看，不复制</text>
+  <rect x="10" y="54" width="210" height="58" rx="8" class="c2"/>
+  <text x="115.0" y="78" text-anchor="middle" class="b">同步账号</text>
+  <text x="115.0" y="96" text-anchor="middle" class="s">只写平台原始库</text>
+  <rect x="10" y="132" width="210" height="58" rx="8" class="c2"/>
+  <text x="115.0" y="156" text-anchor="middle" class="b">加工账号</text>
+  <text x="115.0" y="174" text-anchor="middle" class="s">读原始库，写加工库</text>
+  <rect x="10" y="226" width="210" height="62" rx="8" class="c2"/>
+  <text x="115.0" y="244" text-anchor="middle" class="b">管理账号</text>
+  <text x="115.0" y="261" text-anchor="middle" class="s">开通时建库、建视图、建账号；</text>
+  <text x="115.0" y="278" text-anchor="middle" class="s">不参与每天的运行</text>
+  <path class="ln" d="M220 83 H318" marker-end="url(#ar)"/>
+  <path class="ln" d="M220 161 H318" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M220 257 H318" marker-end="url(#ar)"/>
+  <rect x="850" y="226" width="220" height="62" rx="8" class="c1"/>
+  <text x="960.0" y="252" text-anchor="middle" class="b">企业乙的只读账号</text>
+  <text x="960.0" y="270" text-anchor="middle" class="s">只能读乙的发布库</text>
+  <rect x="850" y="312" width="220" height="56" rx="8" class="c1"/>
+  <text x="960.0" y="334" text-anchor="middle" class="b">企业甲的只读账号</text>
+  <text x="960.0" y="354" text-anchor="middle" class="s">只能读甲的发布库</text>
+  <path class="ln" d="M850 257 H742" marker-end="url(#ar)"/>
+  <path class="ln" d="M846 340 H790 V300 H480 V292" marker-end="url(#ar)"/>
+  <path class="no" d="M960 226 V161 H742" marker-end="url(#ar)"/>
+  <text x="860" y="153" text-anchor="middle" class="bad">✕ 读不到平台的库</text>
+</svg>
+</div>
+<p class="cap">图 3　左边三个账号是平台自己用的，右边每个企业一个只读账号，只通向自己的发布库</p>
+<table>
+  <tr><th>库</th><th>放什么</th><th>谁写</th><th>谁读</th></tr>
+  <tr><td>平台原始库</td><td>从导出视图读来的原样数据，不改名、不清洗</td><td>同步</td><td>加工</td></tr>
+  <tr><td>平台加工库</td><td>主题表：明细和汇总</td><td>加工</td><td>加工、发布库的视图</td></tr>
+  <tr><td>企业发布库（每个企业一个）</td><td>给读者的成品，表和字段都有说明</td><td>发布</td><td><b>只有这个企业的只读账号</b></td></tr>
+  <tr><td>企业原始库、加工库（第二期，每个企业各一个）</td><td>企业自己的数据源读来的数据和加工的中间结果</td><td>这个企业的同步、加工</td><td>这个企业的加工</td></tr>
+</table>
+<h3>为什么发布库里放视图，而不是给每个企业复制一份</h3>
+<ul>
+  <li>加工只算一遍、换一次，所有企业同时看到新的一版。一千个企业不用跑一千次。</li>
+  <li>不多占空间，也不会出现「有的企业更新了、有的没更新」。</li>
+  <li>视图里的企业编号在开通时就写死了。企业的账号改不了视图，也没有权限绕过视图去读背后的平台加工库。</li>
+</ul>
+<h3>为什么每个企业各用各的只读账号</h3>
+<p>要是大家共用一个账号，就只剩报表平台的程序在分企业，它出一次错就全漏了。各用各的账号，StarRocks 再拦一道：权限跟着账号走，报表平台把库名弄错成别家的，也只会连不上。</p>
+<h3>加工和报表不抢算力</h3>
+<p>加工和报表查询用的是同一批计算节点，靠<b>资源组</b>分开：给两类活各划一份算力，按账号自动归类。报表组有几个<b>专用的核</b>，加工再重也占不走。机器核少（比如 4 核）、匀不出专用的核时，改成按权重分：两边都忙时报表拿大头，一边闲着时另一边全用。下面以一台 8 核的计算节点为例，留 4 个核给报表：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="报表和加工怎么分算力">
+  <text x="351" y="24" text-anchor="middle" class="b">报表专用的 4 个核</text>
+  <text x="599" y="24" text-anchor="middle" class="b">共用的 4 个核</text>
+  <rect x="10" y="40" width="180" height="44" rx="8" class="c4"/>
+  <text x="100.0" y="66" text-anchor="middle" class="s">白天：报表忙，正在补数据</text>
+  <rect x="230" y="40" width="56" height="44" rx="4" class="c1"/>
+  <text x="258.0" y="66" text-anchor="middle" class="s">报表</text>
+  <rect x="292" y="40" width="56" height="44" rx="4" class="c1"/>
+  <text x="320.0" y="66" text-anchor="middle" class="s">报表</text>
+  <rect x="354" y="40" width="56" height="44" rx="4" class="c1"/>
+  <text x="382.0" y="66" text-anchor="middle" class="s">报表</text>
+  <rect x="416" y="40" width="56" height="44" rx="4" class="c1"/>
+  <text x="444.0" y="66" text-anchor="middle" class="s">报表</text>
+  <rect x="478" y="40" width="56" height="44" rx="4" class="c2"/>
+  <text x="506.0" y="66" text-anchor="middle" class="s">加工</text>
+  <rect x="540" y="40" width="56" height="44" rx="4" class="c2"/>
+  <text x="568.0" y="66" text-anchor="middle" class="s">加工</text>
+  <rect x="602" y="40" width="56" height="44" rx="4" class="c2"/>
+  <text x="630.0" y="66" text-anchor="middle" class="s">加工</text>
+  <rect x="664" y="40" width="56" height="44" rx="4" class="c2"/>
+  <text x="692.0" y="66" text-anchor="middle" class="s">加工</text>
+  <rect x="10" y="112" width="180" height="44" rx="8" class="c4"/>
+  <text x="100.0" y="138" text-anchor="middle" class="s">凌晨：没人看报表</text>
+  <rect x="230" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="258.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="292" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="320.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="354" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="382.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="416" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="444.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="478" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="506.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="540" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="568.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="602" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="630.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="664" y="112" width="56" height="44" rx="4" class="c2"/>
+  <text x="692.0" y="138" text-anchor="middle" class="s">加工</text>
+  <rect x="10" y="184" width="180" height="44" rx="8" class="c4"/>
+  <text x="100.0" y="210" text-anchor="middle" class="s">凌晨突然有人打开看板</text>
+  <rect x="230" y="184" width="56" height="44" rx="4" class="c1"/>
+  <text x="258.0" y="210" text-anchor="middle" class="s">报表</text>
+  <rect x="292" y="184" width="56" height="44" rx="4" class="c1"/>
+  <text x="320.0" y="210" text-anchor="middle" class="s">报表</text>
+  <rect x="354" y="184" width="56" height="44" rx="4" class="c1"/>
+  <text x="382.0" y="210" text-anchor="middle" class="s">报表</text>
+  <rect x="416" y="184" width="56" height="44" rx="4" class="c1"/>
+  <text x="444.0" y="210" text-anchor="middle" class="s">报表</text>
+  <rect x="478" y="184" width="56" height="44" rx="4" class="c2"/>
+  <text x="506.0" y="210" text-anchor="middle" class="s">加工</text>
+  <rect x="540" y="184" width="56" height="44" rx="4" class="c2"/>
+  <text x="568.0" y="210" text-anchor="middle" class="s">加工</text>
+  <rect x="602" y="184" width="56" height="44" rx="4" class="c2"/>
+  <text x="630.0" y="210" text-anchor="middle" class="s">加工</text>
+  <rect x="664" y="184" width="56" height="44" rx="4" class="c2"/>
+  <text x="692.0" y="210" text-anchor="middle" class="s">加工</text>
+  <path class="life" d="M475 32 V236"/>
+  <rect x="780" y="40" width="290" height="188" rx="8" class="inner"/>
+  <text x="925.0" y="68" text-anchor="middle" class="b">规则</text>
+  <text x="794" y="96" class="s">加工最多只能占满共用的核，</text>
+  <text x="794" y="124" class="s">报表专用的核它抢不走</text>
+  <text x="794" y="152" class="s">专用的核闲着时，可以借给加工</text>
+  <text x="794" y="180" class="s">报表一来，借走的核就还回去</text>
+  <text x="794" y="208" class="s">内存也各有各的上限</text>
+</svg>
+</div>
+<p class="cap">图 4　报表随时有核可用；没人看报表的时候，专用的核也不浪费</p>
+<h3>不够了怎么扩</h3>
+<table>
+  <tr><th>哪里不够</th><th>怎么扩</th><th>要不要搬数据</th></tr>
+  <tr><td>加工慢、报表慢</td><td>加计算节点，两类活都变快；只有报表慢，就把报表专用的核调多</td><td>不用，新节点从对象存储读，边用边攒缓存</td></tr>
+  <tr><td>存不下</td><td>对象存储自己扩，和计算节点无关</td><td>不用</td></tr>
+  <tr><td>同时查询的人太多</td><td>加入口节点。入口节点负责接请求、管元信息，平时 3 台，坏一台不影响使用</td><td>不用</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s5">5. 同步：把一天的数据原样搬过来</h2>
+<p>一次同步 = <b>一张导出视图 × 一个业务日期</b>。读哪一天就只动哪一天，同一天重跑多少次结果都一样。</p>
+<h3>5.1 三种读法</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 372" width="100%" role="img" aria-label="三种同步方式">
+  <rect x="10" y="40" width="190" height="84" rx="8" class="c2"/>
+  <text x="105.0" y="67" text-anchor="middle" class="b">按天追加</text>
+  <text x="105.0" y="86" text-anchor="middle" class="s">写进去就不再改的记录</text>
+  <text x="105.0" y="105" text-anchor="middle" class="s">例：模型调用记录</text>
+  <rect x="10" y="152" width="190" height="84" rx="8" class="c2"/>
+  <text x="105.0" y="179" text-anchor="middle" class="b">每天快照</text>
+  <text x="105.0" y="198" text-anchor="middle" class="s">几万行以内的小表</text>
+  <text x="105.0" y="217" text-anchor="middle" class="s">例：人员、部门、智能体</text>
+  <rect x="10" y="264" width="190" height="84" rx="8" class="c2"/>
+  <text x="105.0" y="291" text-anchor="middle" class="b">按更新时间合并</text>
+  <text x="105.0" y="310" text-anchor="middle" class="s">会改的大表</text>
+  <text x="105.0" y="329" text-anchor="middle" class="s">例：智能体运行（第二期）</text>
+  <text x="300" y="24" text-anchor="middle" class="b">业务系统的导出视图</text>
+  <text x="790" y="24" text-anchor="middle" class="b">平台原始库</text>
+  <rect x="230" y="62" width="72" height="40" rx="4" class="inner"/>
+  <text x="266.0" y="86" text-anchor="middle" class="s">12-07</text>
+  <rect x="640" y="62" width="72" height="40" rx="4" class="inner"/>
+  <text x="676.0" y="86" text-anchor="middle" class="s">12-07</text>
+  <rect x="310" y="62" width="72" height="40" rx="4" class="inner"/>
+  <text x="346.0" y="86" text-anchor="middle" class="s">12-08</text>
+  <rect x="720" y="62" width="72" height="40" rx="4" class="inner"/>
+  <text x="756.0" y="86" text-anchor="middle" class="s">12-08</text>
+  <rect x="390" y="62" width="72" height="40" rx="4" class="c3"/>
+  <text x="426.0" y="86" text-anchor="middle" class="s">12-09</text>
+  <rect x="800" y="62" width="72" height="40" rx="4" class="c3"/>
+  <text x="836.0" y="86" text-anchor="middle" class="s">12-09</text>
+  <path class="ln" d="M466 82 H636" marker-end="url(#ar)"/>
+  <text x="551" y="74" text-anchor="middle" class="s">只读 12-09 这一天</text>
+  <text x="551" y="100" text-anchor="middle" class="s">整块换掉 12-09</text>
+  <text x="975" y="78" text-anchor="middle" class="s">重跑 12-09，</text>
+  <text x="975" y="95" text-anchor="middle" class="s">还是只换这一块</text>
+  <rect x="230" y="174" width="232" height="40" rx="4" class="c3"/>
+  <text x="346.0" y="198" text-anchor="middle" class="s">整张表现在的样子</text>
+  <rect x="640" y="174" width="72" height="40" rx="4" class="inner"/>
+  <text x="676.0" y="198" text-anchor="middle" class="s">12-07</text>
+  <rect x="720" y="174" width="72" height="40" rx="4" class="inner"/>
+  <text x="756.0" y="198" text-anchor="middle" class="s">12-08</text>
+  <rect x="800" y="174" width="72" height="40" rx="4" class="c3"/>
+  <text x="836.0" y="198" text-anchor="middle" class="s">12-09</text>
+  <path class="ln" d="M466 194 H636" marker-end="url(#ar)"/>
+  <text x="551" y="186" text-anchor="middle" class="s">整张读一遍</text>
+  <text x="551" y="212" text-anchor="middle" class="s">存成 12-09 这一份</text>
+  <text x="975" y="190" text-anchor="middle" class="s">每天一份，</text>
+  <text x="975" y="207" text-anchor="middle" class="s">查得到「当时」的样子</text>
+  <rect x="230" y="286" width="146" height="40" rx="4" class="inner"/>
+  <text x="303.0" y="310" text-anchor="middle" class="s">没变的行</text>
+  <rect x="382" y="286" width="80" height="40" rx="4" class="c3"/>
+  <text x="422.0" y="310" text-anchor="middle" class="s">变过的行</text>
+  <rect x="640" y="286" width="146" height="40" rx="4" class="inner"/>
+  <text x="713.0" y="310" text-anchor="middle" class="s">原来的行</text>
+  <rect x="792" y="286" width="80" height="40" rx="4" class="c3"/>
+  <text x="832.0" y="310" text-anchor="middle" class="s">新增 / 覆盖</text>
+  <path class="ln" d="M466 306 H636" marker-end="url(#ar)"/>
+  <text x="551" y="298" text-anchor="middle" class="s">只读变过的行</text>
+  <text x="551" y="324" text-anchor="middle" class="s">按主键覆盖</text>
+  <text x="975" y="302" text-anchor="middle" class="s">始终是每一行</text>
+  <text x="975" y="319" text-anchor="middle" class="s">最新的样子</text>
+</svg>
+</div>
+<p class="cap">图 5　读法由导出清单写明。前两种按天整块换，第三种按主键覆盖</p>
+<table>
+  <tr><th>读法</th><th>适合</th><th>要求</th></tr>
+  <tr><td>按天追加</td><td>一件事一行、写进去就不改的记录</td><td>有「发生时间」列，并且有按它查的索引</td></tr>
+  <tr><td>每天快照</td><td>几万行以内、会改也会删的小表</td><td>没有要求</td></tr>
+  <tr><td>按更新时间合并</td><td>行数多、而且写完还会改的表</td><td>有可靠的「更新时间」列，并且有按它查的索引。没有的，先由业务系统补上，才能放进导出清单</td></tr>
+</table>
+<p><b>为什么不能随便用「按更新时间合并」</b>：看一个智能体运行的例子。10:00 排队，10:01 开始跑，10:05 成功，这一行前后改了三次。要是表里没有更新时间，或者改状态的时候没有跟着更新它，数据平台就看不出这行变过，报表里它会永远停在「排队」。</p>
+<table>
+  <tr><th>运行编号</th><th>更新时间</th><th>这次读不读</th><th>平台原始库里</th></tr>
+  <tr><td>1001</td><td>12-08 18:20</td><td><span class="muted">不读，上次已经读过</span></td><td>不变</td></tr>
+  <tr class="hl"><td>1002</td><td>12-09 10:05（排队 → 成功）</td><td>读</td><td>按编号覆盖成「成功」</td></tr>
+  <tr class="hl"><td>1003</td><td>12-09 21:40（新的）</td><td>读</td><td>新增一行</td></tr>
+</table>
+<p>读的时候从上次的位置往回退几分钟，防止有的事务当时还没提交、被漏掉。多读到的行按主键覆盖，不会重复。</p>
+<h3>5.2 源里的行没了怎么算</h3>
+<p>业务库里一行数据没了，有两种完全不同的意思，不能混在一起：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" role="img" aria-label="源里的行没了">
+  <rect x="10" y="24" width="220" height="80" rx="8" class="c5"/>
+  <text x="120.0" y="49" text-anchor="middle" class="b">到期清理</text>
+  <text x="120.0" y="68" text-anchor="middle" class="s">业务系统只留 6 个月，</text>
+  <text x="120.0" y="87" text-anchor="middle" class="s">7 月把 1 月的调用记录删了</text>
+  <rect x="10" y="132" width="220" height="80" rx="8" class="c5"/>
+  <text x="120.0" y="157" text-anchor="middle" class="b">业务上删了</text>
+  <text x="120.0" y="176" text-anchor="middle" class="s">用户删掉一段会话、</text>
+  <text x="120.0" y="195" text-anchor="middle" class="s">管理员删掉一个部门</text>
+  <rect x="290" y="24" width="330" height="80" rx="8" class="c3"/>
+  <text x="455.0" y="49" text-anchor="middle" class="b">分析库：保留</text>
+  <text x="455.0" y="68" text-anchor="middle" class="s">事情确实发生过，钱也花了</text>
+  <text x="455.0" y="87" text-anchor="middle" class="s">明年 1 月还能看同比</text>
+  <rect x="290" y="122" width="330" height="46" rx="8" class="c3"/>
+  <text x="455.0" y="149" text-anchor="middle" class="s">发生过的用量：保留。删会话不等于没花过这笔钱</text>
+  <rect x="290" y="176" width="330" height="46" rx="8" class="c4"/>
+  <text x="455.0" y="203" text-anchor="middle" class="s">还在用的东西（部门、项目）：从第二天起不再出现</text>
+  <path class="ln" d="M230 64 H286" marker-end="url(#ar)"/>
+  <path class="ln" d="M230 164 H258 V145 H286" marker-end="url(#ar)"/>
+  <path class="ln" d="M230 180 H258 V199 H286" marker-end="url(#ar)"/>
+  <rect x="680" y="24" width="390" height="198" rx="8" class="inner"/>
+  <text x="875.0" y="52" text-anchor="middle" class="b">靠什么做到</text>
+  <text x="694" y="77" class="s">按天追加：只换当天那块，不碰过去的日期，</text>
+  <text x="694" y="102" class="s">所以源库清掉的旧数据不会跟着没了</text>
+  <text x="694" y="127" class="s">每天快照：部门删了，明天的快照里就没有它；</text>
+  <text x="694" y="152" class="s">今天和以前的快照里还有</text>
+  <text x="694" y="177" class="s">按更新时间合并：清单里写明要「跟着删」的，</text>
+  <text x="694" y="202" class="s">每天多读一遍主键，源里没有的标成「已删除」</text>
+</svg>
+</div>
+<p class="cap">图 6　「到期清理」不往下传；「业务上删了」按它是一笔用量还是一个还在用的东西，分开处理</p>
+<h3>5.3 分析库自己留多久</h3>
+<table>
+  <tr><th>数据</th><th>留多久</th><th>为什么</th></tr>
+  <tr><td>原始数据（按天追加、合并）</td><td>13 个月</td><td>计算规则改了，能从原始数据重算到去年同期</td></tr>
+  <tr><td>每天快照</td><td>90 天内每天一份，更早的每月留最后一天</td><td>看得到「当时在哪个部门」，又不会越攒越多</td></tr>
+  <tr><td>主题明细</td><td>25 个月</td><td>能看两个完整年度的对比</td></tr>
+  <tr><td>主题汇总</td><td>一直</td><td>行数少</td></tr>
+</table>
+<h3>5.4 不压垮业务库</h3>
+<ul>
+  <li>凌晨读；从零点等到两点再开始，跨零点的调用（23:59 开始、00:01 才记完）这时都已经写进去了。</li>
+  <li>有备库读备库；一个业务库同时只有一路在读；只读导出视图里的列。</li>
+  <li>每张视图每天只读一次，企业再多也不多读。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s6">6. 加工：从原始数据到主题表</h2>
+<p>原始数据是「机器记的账」：某个 Key 在某一刻、某个会话里调了一次某个模型，账上没有人名。管理员想看的是「研发部昨天花了多少钱」。加工分三步走：先整理出人、会话、智能体这些<b>维度</b>；再把每一笔账补全成人看得懂的<b>明细</b>；最后加总成<b>汇总</b>。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="模型用量主题的加工">
+  <text x="105.0" y="26" text-anchor="middle" class="b">平台原始库</text>
+  <text x="355.0" y="26" text-anchor="middle" class="b">维度</text>
+  <text x="600.0" y="26" text-anchor="middle" class="b">明细</text>
+  <text x="825.0" y="26" text-anchor="middle" class="b">汇总</text>
+  <text x="1010.0" y="26" text-anchor="middle" class="b">发布</text>
+  <rect x="10" y="44" width="190" height="40" rx="6" class="inner"/>
+  <text x="105.0" y="68" text-anchor="middle" class="s">人员、部门 · 12-09 快照</text>
+  <rect x="10" y="104" width="190" height="40" rx="6" class="inner"/>
+  <text x="105.0" y="128" text-anchor="middle" class="s">会话 · 12-09 快照</text>
+  <rect x="10" y="164" width="190" height="40" rx="6" class="inner"/>
+  <text x="105.0" y="188" text-anchor="middle" class="s">智能体 · 12-09 快照</text>
+  <rect x="10" y="224" width="190" height="40" rx="6" class="inner"/>
+  <text x="105.0" y="248" text-anchor="middle" class="s">模型 Key · 12-09 快照</text>
+  <rect x="10" y="274" width="190" height="40" rx="6" class="inner"/>
+  <text x="105.0" y="298" text-anchor="middle" class="s">模型调用记录 · 12-09</text>
+  <rect x="260" y="38" width="190" height="52" rx="6" class="c2"/>
+  <text x="355.0" y="58" text-anchor="middle" class="b">人 + 部门</text>
+  <text x="355.0" y="78" text-anchor="middle" class="s">这个人在哪个部门</text>
+  <rect x="260" y="98" width="190" height="52" rx="6" class="c2"/>
+  <text x="355.0" y="118" text-anchor="middle" class="b">会话</text>
+  <text x="355.0" y="138" text-anchor="middle" class="s">是谁建的；见过的都留着</text>
+  <rect x="260" y="158" width="190" height="52" rx="6" class="c2"/>
+  <text x="355.0" y="178" text-anchor="middle" class="b">智能体</text>
+  <text x="355.0" y="198" text-anchor="middle" class="s">叫什么名字</text>
+  <rect x="510" y="130" width="180" height="92" rx="8" class="c2"/>
+  <text x="600.0" y="158" text-anchor="middle" class="b">模型调用明细</text>
+  <text x="600.0" y="180" text-anchor="middle" class="s">一次调用一行，补上：</text>
+  <text x="600.0" y="202" text-anchor="middle" class="s">谁、哪个部门、哪个智能体</text>
+  <rect x="750" y="130" width="150" height="92" rx="8" class="c2"/>
+  <text x="825.0" y="158" text-anchor="middle" class="b">模型用量日汇总</text>
+  <text x="825.0" y="180" text-anchor="middle" class="s">企业 × 日期 × 部门 ×</text>
+  <text x="825.0" y="202" text-anchor="middle" class="s">人 × 智能体 × 模型</text>
+  <rect x="950" y="130" width="120" height="92" rx="8" class="c4"/>
+  <text x="1010.0" y="158" text-anchor="middle" class="b">各企业的发布库</text>
+  <text x="1010.0" y="180" text-anchor="middle" class="s">明细、汇总都能看，</text>
+  <text x="1010.0" y="202" text-anchor="middle" class="s">只有自己的行</text>
+  <path class="ln" d="M200 64 H256" marker-end="url(#ar)"/>
+  <path class="ln" d="M200 124 H256" marker-end="url(#ar)"/>
+  <path class="ln" d="M200 184 H256" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 64 H490 V146 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 124 H474 V164 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 184 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M200 244 H474 V200 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M200 294 H490 V214 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M690 176 H746" marker-end="url(#ar)"/>
+  <path class="ln" d="M900 176 H946" marker-end="url(#ar)"/>
+  <text x="715" y="262" text-anchor="middle" class="s">每一步拼表都要求企业编号也相等</text>
+  <text x="355" y="318" text-anchor="middle" class="s">维度是各个主题共用的：以后做「智能体运行」，直接拿来用</text>
+</svg>
+</div>
+<p class="cap">图 7　首个主题「模型用量与费用」：三步加工，两张成品表。按部门看、按人看、按智能体看，查的都是同一张汇总</p>
+<h3>一个完整的例子</h3>
+<p>业务日期 12-09，模型网关交来三笔调用，调的都是模型 M：</p>
+<table>
+  <tr><th>调用</th><th>企业</th><th>Key</th><th>会话</th><th>时刻</th><th>输入 / 输出 token</th><th>费用</th></tr>
+  <tr><td>c1</td><td>甲</td><td>k1</td><td>s1</td><td>10:02</td><td>1,200 / 300</td><td>0.012 元</td></tr>
+  <tr><td>c2</td><td>甲</td><td>k1</td><td>s1</td><td>15:40</td><td>800 / 200</td><td>0.008 元</td></tr>
+  <tr><td>c3</td><td>乙</td><td>k9</td><td>s7</td><td>11:00</td><td>5,000 / 1,000</td><td>0.050 元</td></tr>
+</table>
+<p>先看会话：s1 是张三建的，s7 是李四建的。再查 12-09 的人员快照：张三在研发部，李四在市场部。最后看 Key：k1 是「通用助手」的，k9 是「周报助手」的。补全成明细以后加总，得到日汇总：</p>
+<table>
+  <tr><th>企业</th><th>日期</th><th>模型</th><th>部门</th><th>人</th><th>智能体</th><th>次数</th><th>输入 / 输出 token</th><th>费用</th><th>谁看得到</th></tr>
+  <tr><td>甲</td><td>12-09</td><td>M</td><td>研发部</td><td>张三</td><td>通用助手</td><td>2</td><td>2,000 / 500</td><td>0.020 元</td><td>只有企业甲</td></tr>
+  <tr><td>乙</td><td>12-09</td><td>M</td><td>市场部</td><td>李四</td><td>周报助手</td><td>1</td><td>5,000 / 1,000</td><td>0.050 元</td><td>只有企业乙</td></tr>
+</table>
+<h3>怎么查到人</h3>
+<table>
+  <tr><th>这次调用</th><th>算谁的</th></tr>
+  <tr><td>有会话，会话查得到</td><td>建会话的人，和他当天所在的部门</td></tr>
+  <tr><td>没有会话，用的是个人自己的 Key</td><td>Key 的持有人</td></tr>
+  <tr><td>知识库检索、向量化这类系统自己发起的调用</td><td>「系统功能」，不算在任何人头上</td></tr>
+  <tr><td>会话在开始同步之前就删掉了</td><td>「未知」</td></tr>
+</table>
+<p>人是在加工这一步关联出来的，模型网关不用改，也不用记是谁发起的。会话维度每晚把见过的会话都留下来，用户以后再删会话，过去的费用仍然算得到人。</p>
+<h3>几条规则</h3>
+<ul>
+  <li><b>一次只算一天，整块替换那一天</b>。12-09 算一遍和算十遍，结果一样，所以失败了、改了口径，放心重跑。会改的数据（合并读来的）每批把最近几天的汇总一起重算，几天由主题自己定。</li>
+  <li><b>用当天的快照，不用今天的</b>。张三 12-10 调去了市场部，12-09 的费用仍然算研发部的；重算 12-09 时也还是研发部。</li>
+  <li><b>关联不上的不丢</b>。查不到人时写「未知」，这一行照样留着，总费用才和模型网关对得上。</li>
+  <li><b>拼表一定带上企业编号</b>。原始库、加工库里所有企业的数据放在一起，漏掉一个企业编号，就可能把乙的人名带进甲的数据，后面的视图也拦不住。平台检查每个加工 SQL，拼表和分组里没带企业编号的不收。</li>
+  <li><b>一张汇总管所有看法</b>。部门、人、智能体、模型都在同一张表里，按哪个看都查它，不用每张图建一张表。没用过模型的部门不在表里，报表上就不出现，不会显示成 0。</li>
+  <li><b>金额用调用当时的单价</b>。模型后来调价，不改变过去的费用。金额用定点数，加几百万笔也没有误差。</li>
+  <li><b>不存比率，存分子和分母</b>。每天的成功率不能直接平均成一个月的成功率，所以存「成功次数」和「总次数」，由报表平台在画图时相除。</li>
+  <li><b>内置主题由平台维护</b>，跟着数据平台的版本发布，企业不能改，保证所有企业口径一样。企业想自己加工，用第二期的能力（第 13 节）。</li>
+</ul>
+<h3>「哪一天」按什么算</h3>
+<p>业务系统存的时刻是世界标准时间，比北京时间慢 8 小时。北京时间 12-10 早上 7:00 的一次调用，存下来是 12-09 23:00；直接按存的日期加总，它就被算到了前一天。所以业务日期统一按平台设定的时区算（默认北京时间，和报表平台用同一个时区），同步取哪一天、汇总算哪一天，都用这一个规则。明细里同时保留准确的时刻，以后要支持不同时区的企业，可以从明细重新归天。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s7">7. 检查与发布：对不上账的不上架</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" role="img" aria-label="检查与发布">
+  <rect x="10" y="58" width="190" height="88" rx="8" class="c2"/>
+  <text x="105.0" y="87" text-anchor="middle" class="b">① 写到旁边</text>
+  <text x="105.0" y="106" text-anchor="middle" class="s">12-09 的新结果先写进</text>
+  <text x="105.0" y="125" text-anchor="middle" class="s">临时的一块，读者看不到</text>
+  <rect x="250" y="58" width="200" height="88" rx="8" class="c4"/>
+  <text x="350.0" y="87" text-anchor="middle" class="b">② 检查</text>
+  <text x="350.0" y="106" text-anchor="middle" class="s">行数、主键、总额、</text>
+  <text x="350.0" y="125" text-anchor="middle" class="s">企业编号都对得上吗</text>
+  <rect x="510" y="14" width="270" height="76" rx="8" class="c3"/>
+  <text x="645.0" y="46" text-anchor="middle" class="b">③ 通过：一瞬间换上去</text>
+  <text x="645.0" y="66" text-anchor="middle" class="s">整块换掉 12-09，别的日期不动</text>
+  <rect x="510" y="122" width="270" height="88" rx="8" class="c5"/>
+  <text x="645.0" y="151" text-anchor="middle" class="b">③ 不通过：丢掉临时块</text>
+  <text x="645.0" y="170" text-anchor="middle" class="s">读者看到的还是上一版；</text>
+  <text x="645.0" y="189" text-anchor="middle" class="s">这次运行标失败，下游都不跑，报警</text>
+  <rect x="840" y="14" width="230" height="76" rx="8" class="c4"/>
+  <text x="955.0" y="46" text-anchor="middle" class="b">④ 登记更新情况</text>
+  <text x="955.0" y="66" text-anchor="middle" class="s">「模型用量日汇总：数据到 12-09」</text>
+  <path class="ln" d="M200 102 H246" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 90 H480 V52 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 114 H480 V166 H506" marker-end="url(#ar)"/>
+  <path class="ln" d="M780 52 H836" marker-end="url(#ar)"/>
+  <text x="955" y="122" text-anchor="middle" class="s">发布库是透过视图看的，</text>
+  <text x="955" y="140" text-anchor="middle" class="s">换上去的那一刻，</text>
+  <text x="955" y="158" text-anchor="middle" class="s">所有企业同时看到新的一版</text>
+</svg>
+</div>
+<p class="cap">图 8　先写到旁边，对上账才换上去；换的只是那一天</p>
+<table>
+  <tr><th>检查</th><th>查什么</th><th>不过怎么办</th></tr>
+  <tr><td>行数对账（同步）</td><td>搬之前、搬完之后各数一次业务系统那一天的行数，搬过来的落在两次之间就算对上：会改的小表，搬的几分钟里可能正好加了一行。两边都是 0 也算对上，说明那天真的没有数据；两边都不算已经关闭的企业</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>主键</td><td>不重复、不为空。先写进<b>允许重复</b>的临时块再查：要是直接写进会按主键合并的表，重复的行会被悄悄合成一行，就看不出来了。同步中途重试，可能把同一批写了两遍，也是在这里露出来，换一块新的临时块重来就好</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>企业编号</td><td>每一行都有。没有的分不出是谁的，不能发布</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>总额对账（加工）</td><td>汇总里的次数、费用加起来 = 原始数据里的。拼表拼错、一行变多行，会在这里露出来</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>说明</td><td>新表上线时，表和每个字段都有说明</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>不变少（按天追加的）</td><td>比已经发布的那一版还少，不换。业务库只留几个月的调用记录，去补一个它已经清掉的日期，读到的是 0 行，对账也对得上，换上去就把手上唯一的一份冲掉了</td><td><span class="bad">拦下</span></td></tr>
+  <tr><td>波动</td><td>和前 7 天的平均比，少了一半以上或多了一倍以上</td><td>提醒，照常发布：可能真的是业务变化</td></tr>
+</table>
+<p><b>隔天再对一次账</b>：批次跑完的第二天，把那一天的行数再和业务系统对一遍。前一天的数据有晚到的，行数就会不一样，这时自动把前一天连同下游重跑一遍。</p>
+<p>换表的「一瞬间」是对一张表说的。同一主题的几张表依次换，前后相差几秒；更新情况在全部换完以后才登记。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s8">8. 调度：同一天的上游都齐了才跑</h2>
+<p>每天凌晨 2 点开一个<b>批次</b>，用业务日期命名：12-10 凌晨开的是「12-09 这一批」。每个同步、每个加工，在每个批次里各跑一次。能不能跑只看一条规则：</p>
+<p><b>一个任务，要等它的全部上游在同一个批次里都成功了，才开始跑。</b></p>
+<p>谁是谁的上游，平台从加工的 SQL 里自己读出来，不用人连线。看一个例子：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="同一批次里等齐上游">
+  <rect x="10" y="30" width="190" height="60" rx="8" class="c5"/>
+  <text x="105.0" y="54" text-anchor="middle" class="b">A 同步：调用记录</text>
+  <text x="105.0" y="74" text-anchor="middle" class="s">02:00 → 02:06</text>
+  <rect x="10" y="150" width="190" height="60" rx="8" class="c5"/>
+  <text x="105.0" y="174" text-anchor="middle" class="b">B 同步：人员、会话等</text>
+  <text x="105.0" y="194" text-anchor="middle" class="s">02:00 → 02:02</text>
+  <rect x="290" y="150" width="190" height="60" rx="8" class="c2"/>
+  <text x="385.0" y="174" text-anchor="middle" class="b">C 加工：三张维度</text>
+  <text x="385.0" y="194" text-anchor="middle" class="s">等 B → 02:02 开始</text>
+  <rect x="580" y="30" width="190" height="60" rx="8" class="c2"/>
+  <text x="675.0" y="54" text-anchor="middle" class="b">D 加工：调用明细</text>
+  <text x="675.0" y="74" text-anchor="middle" class="s">等 A、C → 02:06 开始</text>
+  <rect x="870" y="30" width="200" height="60" rx="8" class="c4"/>
+  <text x="970.0" y="54" text-anchor="middle" class="b">E 加工：用量日汇总</text>
+  <text x="970.0" y="74" text-anchor="middle" class="s">等 D → 02:08 开始</text>
+  <path class="ln" d="M200 60 H576" marker-end="url(#ar)"/>
+  <path class="ln" d="M200 180 H286" marker-end="url(#ar)"/>
+  <path class="ln" d="M480 180 H530 V76 H576" marker-end="url(#ar)"/>
+  <path class="ln" d="M770 60 H866" marker-end="url(#ar)"/>
+  <rect x="10" y="234" width="1060" height="84" rx="8" class="inner"/>
+  <text x="26" y="258" class="b">看 D：</text>
+  <text x="70" y="258" class="s">02:04　C 好了。但同一批次里 A 还没读完，D 继续等。要是 C 一好就跑，D 会用「12-09 的部门 + 12-08 的调用」拼出一张新旧混合的表。</text>
+  <text x="70" y="282" class="s">02:06　A 成功，D 的上游在 12-09 这一批里都齐了，D 开始跑。只跑一次，用的全是 12-09 的数据。</text>
+  <text x="70" y="306" class="s">A 失败时：D、E 都等着，发布库停在 12-08；A 修好重跑成功，D、E 自动接着跑完。</text>
+</svg>
+</div>
+<p class="cap">图 9　等的是「同一批次」的上游，所以不会拼出新旧混合的数据</p>
+<ul>
+  <li><b>最晚完成时间</b>：每个主题设一个，比如早上 7 点。到点还没发布，就通知平台数据运维；报表里也能看到数据还停在哪一天。</li>
+  <li><b>谁来推进</b>：数据平台服务的每个副本都会定时看一眼「有没有该开的批次、有没有等齐了的任务」，用数据库的行锁保证一件事只做一次，不用选主。</li>
+  <li><b>以后每小时一批</b>：批次从「日期」变成「日期 + 小时」，规则不变。</li>
+</ul>
+<h3>补数据</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 200" width="100%" role="img" aria-label="补数据">
+  <rect x="10" y="20" width="166" height="84" rx="8" class="c4"/>
+  <text x="93.0" y="47" text-anchor="middle" class="b">首次上线</text>
+  <text x="93.0" y="66" text-anchor="middle" class="s">从业务系统还留着的</text>
+  <text x="93.0" y="85" text-anchor="middle" class="s">最早一天补起</text>
+  <rect x="190" y="20" width="166" height="84" rx="8" class="c4"/>
+  <text x="273.0" y="47" text-anchor="middle" class="b">改了计算规则</text>
+  <text x="273.0" y="66" text-anchor="middle" class="s">原始数据还在，</text>
+  <text x="273.0" y="85" text-anchor="middle" class="s">只重算加工这几步</text>
+  <rect x="370" y="20" width="166" height="84" rx="8" class="c4"/>
+  <text x="453.0" y="47" text-anchor="middle" class="b">源头修过数据</text>
+  <text x="453.0" y="66" text-anchor="middle" class="s">选那几天，</text>
+  <text x="453.0" y="85" text-anchor="middle" class="s">从同步开始重跑</text>
+  <path class="ln" d="M93 104 V140 H586"/>
+  <path class="ln" d="M273 104 V140"/>
+  <path class="ln" d="M453 104 V140"/>
+  <path class="ln" d="M566 140 H596" marker-end="url(#ar)"/>
+  <rect x="600" y="104" width="210" height="72" rx="8" class="c2"/>
+  <text x="705.0" y="134" text-anchor="middle" class="b">选任务 + 选日期范围</text>
+  <text x="705.0" y="154" text-anchor="middle" class="s">要不要连下游一起跑</text>
+  <rect x="860" y="104" width="210" height="72" rx="8" class="c3"/>
+  <text x="965.0" y="134" text-anchor="middle" class="b">一天一个批次，挨个跑</text>
+  <text x="965.0" y="154" text-anchor="middle" class="s">每天的批次优先，补的排后面</text>
+  <path class="ln" d="M810 140 H856" marker-end="url(#ar)"/>
+  <text x="705" y="60" text-anchor="middle" class="s">每一天都是整块替换，</text>
+  <text x="705" y="77" text-anchor="middle" class="s">补到一半停下、再补一次都没关系</text>
+</svg>
+</div>
+<p class="cap">图 10　补数据就是给过去的日期开批次，走的是同一套流程</p>
+<p><b>有一样补不出来：过去的快照</b>。业务系统的人员表只有现在的样子，查不到三个月前谁在哪个部门；上线之前就删掉的会话，也查不到是谁建的，算「未知」。所以给上线之前的日期补数据时，用那天之后最近的一份快照，并在运行记录里写明借的是哪一天的。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s9">9. 一次运行怎么走</h2>
+<p>执行器自己不搬数据，它只指挥：同步交给一次性的同步 Pod，加工交给分析库自己算。所以执行器很轻，挂了也容易换人接着干。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 640" width="100%" role="img" aria-label="一次运行的时序">
+  <rect x="13" y="16" width="144" height="40" rx="6" class="c2"/>
+  <text x="85.0" y="40" text-anchor="middle" class="b">调度（服务里）</text>
+  <path class="life" d="M85 56 V540"/>
+  <rect x="183" y="16" width="144" height="40" rx="6" class="c3"/>
+  <text x="255.0" y="40" text-anchor="middle" class="b">任务队列</text>
+  <path class="life" d="M255 56 V540"/>
+  <rect x="353" y="16" width="144" height="40" rx="6" class="c2"/>
+  <text x="425.0" y="40" text-anchor="middle" class="b">执行器</text>
+  <path class="life" d="M425 56 V540"/>
+  <rect x="528" y="16" width="144" height="40" rx="6" class="c2"/>
+  <text x="600.0" y="40" text-anchor="middle" class="b">同步 Pod（用完即毁）</text>
+  <path class="life" d="M600 56 V540"/>
+  <rect x="718" y="16" width="144" height="40" rx="6" class="c5"/>
+  <text x="790.0" y="40" text-anchor="middle" class="b">业务系统的库</text>
+  <path class="life" d="M790 56 V540"/>
+  <rect x="913" y="16" width="144" height="40" rx="6" class="c3"/>
+  <text x="985.0" y="40" text-anchor="middle" class="b">分析库</text>
+  <path class="life" d="M985 56 V540"/>
+  <text x="170.0" y="84" text-anchor="middle" class="s">① 开 12-09 这一批</text>
+  <path class="ln" d="M85 92 H251" marker-end="url(#ar)"/>
+  <text x="170.0" y="118" text-anchor="middle" class="s">② 放入上游齐了的任务</text>
+  <path class="ln" d="M85 126 H251" marker-end="url(#ar)"/>
+  <text x="340.0" y="152" text-anchor="middle" class="s">③ 领任务（租约，定期续）</text>
+  <path class="ln" d="M425 160 H259" marker-end="url(#ar)"/>
+  <text x="512.5" y="186" text-anchor="middle" class="s">④ 起 Pod，给本次的账号</text>
+  <path class="ln" d="M425 194 H596" marker-end="url(#ar)"/>
+  <text x="695.0" y="220" text-anchor="middle" class="s">⑤ 读导出视图里 12-09 的行</text>
+  <path class="ln" d="M600 228 H786" marker-end="url(#ar)"/>
+  <text x="792.5" y="254" text-anchor="middle" class="s">⑥ 写进临时块</text>
+  <path class="ln" d="M600 262 H981" marker-end="url(#ar)"/>
+  <text x="512.5" y="288" text-anchor="middle" class="s">⑦ 完成，报行数</text>
+  <path class="ln" d="M600 296 H429" marker-end="url(#ar)"/>
+  <text x="705.0" y="322" text-anchor="middle" class="s">⑧ 检查，换上 12-09 这一块</text>
+  <path class="ln" d="M425 330 H981" marker-end="url(#ar)"/>
+  <text x="340.0" y="356" text-anchor="middle" class="s">⑨ 记成功</text>
+  <path class="ln" d="M425 364 H259" marker-end="url(#ar)"/>
+  <text x="170.0" y="390" text-anchor="middle" class="s">⑩ 上游齐了，放入加工</text>
+  <path class="ln" d="M85 398 H251" marker-end="url(#ar)"/>
+  <text x="340.0" y="424" text-anchor="middle" class="s">⑪ 领加工任务</text>
+  <path class="ln" d="M425 432 H259" marker-end="url(#ar)"/>
+  <text x="705.0" y="458" text-anchor="middle" class="s">⑫ 发 SQL：算进临时块 → 检查 → 换上</text>
+  <path class="ln" d="M425 466 H981" marker-end="url(#ar)"/>
+  <text x="705.0" y="492" text-anchor="middle" class="s">⑬ 主题全部换完，登记更新情况</text>
+  <path class="ln" d="M425 500 H981" marker-end="url(#ar)"/>
+  <rect x="10" y="552" width="1060" height="80" rx="6" class="frame"/>
+  <text x="26" y="576" class="s b">执行器挂了、被重新部署：</text>
+  <text x="170" y="576" class="s">租约过期，别的执行器领走。同步 Pod 还在跑就接着等它；加工先停掉原来那条 SQL，再重算。</text>
+  <text x="26" y="598" class="s b">为什么可以放心重来：</text>
+  <text x="170" y="598" class="s">每次尝试写自己的临时块，换上去的是整天的一块，重来多少次结果都一样。</text>
+  <text x="26" y="620" class="s b">两个执行器撞上了怎么办：</text>
+  <text x="170" y="620" class="s">只有还拿着租约的那个能换表；丢了租约的，算完也换不上去。</text>
+</svg>
+</div>
+<p class="cap">图 11　先同步、后加工，两段都是「写到临时块 → 检查 → 换上去」</p>
+<h3>失败了怎么办</h3>
+<table>
+  <tr><th>情况</th><th>处理</th></tr>
+  <tr><td>一时连不上、网络抖动</td><td>自动重试几次，间隔逐渐拉长；还不行就失败、报警</td></tr>
+  <tr><td>账号不对、视图没了、少了列、类型放不下</td><td>不重试，重试也没用；直接失败，说明是哪张视图、哪一列</td></tr>
+  <tr><td>检查不过</td><td>失败，发布库还是上一版；记下差了多少，方便排查</td></tr>
+  <tr><td>上游失败</td><td>下游一直等，不跑；上游重跑成功后自动接着跑</td></tr>
+  <tr><td>一直没有进展、也不报错</td><td>判为卡住，停掉重来。只要还在往前走，跑多久都不会被掐掉</td></tr>
+</table>
+<p>每次运行记下：业务日期、读了多少行、写了多少行、用了多久、失败在哪一步、报错原文。</p>
+
+<!-- ====================================================================== -->
+<h2 id="s10">10. 给读者的约定</h2>
+<p>「读者」是来发布库取数的系统，报表平台是第一个。数据平台只保证下面几条，不管读者拿去怎么用：</p>
+<table>
+  <tr><th>约定</th><th>保证什么</th></tr>
+  <tr><td>在哪</td><td>每个企业一个发布库，企业开通时就建好</td></tr>
+  <tr><td>怎么读</td><td>每个企业一个只读账号，只能读自己的发布库。发布库里新增的表自动可读，不用再授权</td></tr>
+  <tr><td>看得懂</td><td>每张表、每个字段都有中文说明和单位</td></tr>
+  <tr><td>完整</td><td>每张表要么是上一版，要么是新一版；没对上账的不会出现</td></tr>
+  <tr><td>知道新不新</td><td>发布库里固定有一张「数据更新情况」：每张表的数据到哪一天、什么时候发布的。读者可以把它显示在看板上</td></tr>
+  <tr><td>结构稳定</td><td>已经发布的表只加字段。要改名、改含义、删字段，就发一张新表，旧表再并存一段时间</td></tr>
+</table>
+<h3>怎么接到报表平台</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="发布库怎么接到报表平台">
+  <text x="10" y="24" class="b">平台自动做，开通企业时一次</text>
+  <rect x="10" y="40" width="150" height="84" rx="8" class="c4"/>
+  <text x="85.0" y="76" text-anchor="middle" class="b">运营中心</text>
+  <text x="85.0" y="96" text-anchor="middle" class="s">开通企业甲</text>
+  <rect x="220" y="40" width="250" height="84" rx="8" class="c2"/>
+  <text x="345.0" y="65" text-anchor="middle" class="b">数据平台</text>
+  <text x="345.0" y="86" text-anchor="middle" class="s">① 建甲的发布库、只读账号</text>
+  <text x="345.0" y="107" text-anchor="middle" class="s">② 生成密码，不留底</text>
+  <rect x="610" y="40" width="230" height="84" rx="8" class="c1"/>
+  <text x="725.0" y="65" text-anchor="middle" class="b">报表平台</text>
+  <text x="725.0" y="86" text-anchor="middle" class="s">③ 收下连接，密码加密保存，</text>
+  <text x="725.0" y="107" text-anchor="middle" class="s">标成「平台提供」</text>
+  <path class="ln" d="M160 82 H216" marker-end="url(#ar)"/>
+  <path class="ln" d="M470 82 H606" marker-end="url(#ar)"/>
+  <text x="538" y="74" text-anchor="middle" class="s">登记连接</text>
+  <text x="10" y="176" class="b">企业的人做</text>
+  <rect x="220" y="192" width="250" height="84" rx="8" class="c1"/>
+  <text x="345.0" y="217" text-anchor="middle" class="b">报表管理员</text>
+  <text x="345.0" y="238" text-anchor="middle" class="s">④ 看到分析库「平台数据」，</text>
+  <text x="345.0" y="259" text-anchor="middle" class="s">选表建数据集，字段说明自动带来</text>
+  <rect x="610" y="192" width="230" height="84" rx="8" class="c1"/>
+  <text x="725.0" y="228" text-anchor="middle" class="b">看板</text>
+  <text x="725.0" y="248" text-anchor="middle" class="s">⑤ 画图，授权给要看的人</text>
+  <path class="ln" d="M470 234 H606" marker-end="url(#ar)"/>
+  <path class="ln" d="M725 124 V158 H345 V188" marker-end="url(#ar)"/>
+  <rect x="900" y="40" width="170" height="84" rx="8" class="c3"/>
+  <text x="985.0" y="76" text-anchor="middle" class="b">甲的发布库</text>
+  <text x="985.0" y="96" text-anchor="middle" class="s">账号只读得到这里</text>
+  <path class="ln" d="M840 82 H896" marker-end="url(#ar)"/>
+  <text x="868" y="74" text-anchor="middle" class="s">只读</text>
+  <text x="985" y="176" text-anchor="middle" class="s">企业看不到地址、账号和密码，</text>
+  <text x="985" y="193" text-anchor="middle" class="s">改不了，也删不掉这个连接</text>
+</svg>
+</div>
+<p class="cap">图 12　上半边平台自动做完；企业从「选表建数据集」开始</p>
+<ul>
+  <li><b>企业不填地址</b>：分析库在平台内网，而报表平台不许企业连平台内网，防止有人借它探内网。要是让企业自己填，就得给分析库的地址开例外，例外对所有企业都生效；自助注册是开放的，外面的人注册一个企业，就能拿这个地址去试密码。所以只有平台登记的连接能连平台内网，企业自己添加的一律不行，不开例外。</li>
+  <li><b>密码只存一处</b>：密码生成后交给报表平台加密保存，数据平台不留。要换密码，就重新生成一个再登记一次，旧的立即失效。</li>
+  <li><b>两个系统仍然是松的</b>：报表平台不知道连接背后是数据平台，企业照样能添加自己的数据库；数据平台只认「登记、撤销连接」这一个约定，以后有别的读者，照着实现一份就能接。</li>
+  <li><b>登记没成功</b>：报表平台当时连不上，开通这一步就算没完成，运营中心会重做；重复登记是覆盖，不会多出一条。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s11">11. 多个企业：开通、关闭、互不拖慢</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 290" width="100%" role="img" aria-label="企业开通与关闭">
+  <rect x="10" y="44" width="150" height="64" rx="8" class="c4"/>
+  <text x="85.0" y="70" text-anchor="middle" class="b">运营中心</text>
+  <text x="85.0" y="90" text-anchor="middle" class="s">开通企业</text>
+  <rect x="220" y="16" width="520" height="122" rx="8" class="c2"/>
+  <text x="480.0" y="39" text-anchor="middle" class="b">数据平台「创建」</text>
+  <text x="234" y="60" class="s">① 建这个企业的发布库</text>
+  <text x="234" y="81" class="s">② 建一组只含这个企业的行的视图</text>
+  <text x="234" y="102" class="s">③ 建只读账号，只授权这一个库</text>
+  <text x="234" y="123" class="s">④ 把连接登记到报表平台，密码不留</text>
+  <rect x="10" y="190" width="150" height="64" rx="8" class="c4"/>
+  <text x="85.0" y="216" text-anchor="middle" class="b">运营中心</text>
+  <text x="85.0" y="236" text-anchor="middle" class="s">关闭企业</text>
+  <rect x="220" y="158" width="520" height="122" rx="8" class="c5"/>
+  <text x="480.0" y="181" text-anchor="middle" class="b">数据平台「删除」</text>
+  <text x="234" y="202" class="s">① 从报表平台撤掉连接，删只读账号、发布库，读者立刻读不到</text>
+  <text x="234" y="223" class="s">② 记进「已关闭名单」，以后同步遇到它的行直接丢掉</text>
+  <text x="234" y="244" class="s">③ 分批删平台原始库、加工库里这个企业的行</text>
+  <text x="234" y="265" class="s">④ 删这个企业的开通记录（第二期还有它自己的库和文件）</text>
+  <path class="ln" d="M160 76 H216" marker-end="url(#ar)"/>
+  <path class="ln" d="M160 222 H216" marker-end="url(#ar)"/>
+  <rect x="790" y="16" width="280" height="122" rx="8" class="c3"/>
+  <text x="930.0" y="59" text-anchor="middle" class="b">开通完就能看到什么</text>
+  <text x="930.0" y="81" text-anchor="middle" class="s">主题表里本来就有它的数据，</text>
+  <text x="930.0" y="103" text-anchor="middle" class="s">视图一建好，历史和昨天的都在</text>
+  <path class="ln" d="M740 76 H786" marker-end="url(#ar)"/>
+  <rect x="790" y="158" width="280" height="122" rx="8" class="inner"/>
+  <text x="930.0" y="181" text-anchor="middle" class="b">停用、到期</text>
+  <text x="930.0" y="202" text-anchor="middle" class="s">数据平台不知道、也不去问。</text>
+  <text x="930.0" y="223" text-anchor="middle" class="s">用户中心对这个企业的人返回「无权限」，</text>
+  <text x="930.0" y="244" text-anchor="middle" class="s">人进不了报表平台；每天的批次照跑，</text>
+  <text x="930.0" y="265" text-anchor="middle" class="s">恢复后数据是全的</text>
+</svg>
+</div>
+<p class="cap">图 13　按运营中心的接入约定，只实现「创建」和「删除」</p>
+<ul>
+  <li><b>先后顺序</b>：运营中心登记时写明数据平台排在报表平台后面。开通时先有报表平台，再登记连接；关闭时反过来，先撤连接，再清报表平台。</li>
+  <li><b>已经开通的企业</b>：数据平台上线时，由运营中心给每个企业补做一次「创建」。「创建」做几遍结果都一样，补漏了再点一次就行。</li>
+  <li><b>互不拖慢</b>：每个企业的只读账号有「同时几个连接」的上限；报表组里，一条查询用多少内存、多少 CPU 时间也有上限，超了只停这一条。一个企业的大看板不会把别人的报表拖慢。加工和报表各有各的算力（第 4 节）。</li>
+  <li><b>数据平台自己的数据</b>（发布库的登记、第二期的数据源和加工）每条都记着属于哪个企业，读写时按当前企业自动过滤，和其他系统一样。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s12">12. 权限</h2>
+<p><b>数据平台归平台方，报表平台归企业，分界线就是发布库。</b>一次同步、一次加工处理的是所有企业的数据，规则也要所有企业一致，所以出口之前的事都由平台方管；企业从发布库开始接手。</p>
+<table>
+  <tr><th>事情</th><th>谁管</th><th>在哪操作</th></tr>
+  <tr><td>同步、加工、调度、补数据、失败处理</td><td>平台数据运维</td><td>运营中心的「数据平台」模块</td></tr>
+  <tr><td>加工规则、新增主题</td><td>平台开发</td><td>代码仓库，随版本发布</td></tr>
+  <tr><td>给企业建发布库、登记连接</td><td>系统自动做</td><td>开通企业时触发</td></tr>
+  <tr><td>用哪些表做数据集、画什么图、企业里谁能看</td><td>企业的报表管理员</td><td>报表平台</td></tr>
+</table>
+<table>
+  <tr><th>角色</th><th>是谁</th><th>能做什么</th><th>不能做什么</th></tr>
+  <tr><td>平台数据运维</td><td>系统租户里、被授了运营中心「数据平台」模块的人</td><td>只读：看批次和运行，成没成、多少行、为什么失败。读写：再加重跑、补数据、改系统参数</td><td><b>看不到数据本身</b>，没有预览</td></tr>
+  <tr><td>企业的人</td><td>报表管理员和其他成员</td><td>在报表平台用自己企业的发布库</td><td>进不了数据平台；看不到分析库的地址、账号、密码</td></tr>
+</table>
+<ul>
+  <li><b>没有自己的页面和登录</b>：只有平台数据运维用，做成运营中心的一个模块，授权、审计都用运营中心现成的，不用在用户中心登记应用，也不经 API 网关对外开放。</li>
+  <li><b>谁能看哪些数，由报表平台管</b>。费用、用量会具体到人，报表管理员把数据集设成私有，再授权给该看的人。</li>
+  <li>重跑、补数据都记进运营审计。</li>
+  <li><b>分析库的管理账号要看紧</b>：拿着它，技术上能看到所有企业的数据。它只在开通、关闭企业时由程序使用，密码加密保存，不发给人。</li>
+  <li><b>平台运营想看的跨企业汇总</b>（第二期）：给系统租户也建一个发布库，里面只有「每个企业每天多少次、多少费用」这样的合计，不含人名，也看不到任何企业的明细。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s13">13. 企业自己的数据源（第二期）</h2>
+<p>这一节是第二期的打算，要不要做还没定。做的话，企业里管数据的人才需要进数据平台：只管自己的数据源、同步和加工，看不到别的企业，也看不到内置主题的运行；平台方仍然管机器、调度和内置主题。</p>
+<p>走的还是「同步 → 加工 → 检查 → 发布」，业务日期、等齐上游、补数据、给读者的约定都不变。不同的是：每一步都在这个企业自己的库里，用这个企业自己的账号。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 214" width="100%" role="img" aria-label="企业自己的数据源">
+  <rect x="10" y="40" width="160" height="100" rx="8" class="c5"/>
+  <text x="90.0" y="66" text-anchor="middle" class="b">企业自己的数据</text>
+  <text x="90.0" y="84" text-anchor="middle" class="s">MySQL、PostgreSQL</text>
+  <text x="90.0" y="104" text-anchor="middle" class="s">Excel / CSV</text>
+  <text x="90.0" y="122" text-anchor="middle" class="s">REST 接口</text>
+  <rect x="230" y="40" width="160" height="100" rx="8" class="c2"/>
+  <text x="310.0" y="66" text-anchor="middle" class="b">同步 Pod</text>
+  <text x="310.0" y="84" text-anchor="middle" class="s">只能连外部地址，</text>
+  <text x="310.0" y="104" text-anchor="middle" class="s">连不到平台内网</text>
+  <text x="310.0" y="122" text-anchor="middle" class="s">每次一个，用完即毁</text>
+  <rect x="450" y="40" width="150" height="100" rx="8" class="inner"/>
+  <text x="525.0" y="84" text-anchor="middle" class="b">企业甲的原始库</text>
+  <text x="525.0" y="104" text-anchor="middle" class="s">一天一块</text>
+  <rect x="660" y="40" width="160" height="100" rx="8" class="c2"/>
+  <text x="740.0" y="75" text-anchor="middle" class="b">企业自己写的加工</text>
+  <text x="740.0" y="94" text-anchor="middle" class="s">一条查询 SQL</text>
+  <text x="740.0" y="113" text-anchor="middle" class="s">用甲的加工账号跑</text>
+  <rect x="880" y="40" width="190" height="100" rx="8" class="c4"/>
+  <text x="975.0" y="75" text-anchor="middle" class="b">企业甲的发布库</text>
+  <text x="975.0" y="94" text-anchor="middle" class="s">内置主题的视图</text>
+  <text x="975.0" y="113" text-anchor="middle" class="s">+ 自己加工出来的表</text>
+  <path class="ln" d="M170 90 H226" marker-end="url(#ar)"/>
+  <path class="ln" d="M390 90 H446" marker-end="url(#ar)"/>
+  <path class="ln" d="M600 90 H656" marker-end="url(#ar)"/>
+  <path class="ln" d="M820 90 H876" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M975 140 V182 H740 V144" marker-end="url(#ar)"/>
+  <text x="858" y="200" text-anchor="middle" class="s">自己的加工也能用内置主题：比如把模型费用和自己的预算表拼在一起</text>
+</svg>
+</div>
+<p class="cap">图 14　企业接自己的数据，成品和内置主题放在同一个发布库里</p>
+<table>
+  <tr><th>类型</th><th>企业要填什么</th><th>说明</th></tr>
+  <tr><td>MySQL / PostgreSQL</td><td>地址、端口、库名、账号、密码；选哪些表、哪些列</td><td>建议给只读账号，最好连只读副本。先试连，再保存</td></tr>
+  <tr><td>Excel / CSV</td><td>上传文件，选工作表、表头在第几行</td><td>每次上传是一个新版本；第一次确认每列的类型，以后的文件要对得上</td></tr>
+  <tr><td>REST 接口</td><td>地址、认证方式、怎么翻页、数据在返回的哪一层</td><td>只支持返回 JSON 的读取接口</td></tr>
+</table>
+<ul>
+  <li><b>加工只能写一条查询</b>：可以关联、分组、用窗口函数；不能建表、改表、写数据，也不能用读外部文件、连外部库的函数。保存时和执行前各查一遍。</li>
+  <li><b>试连和预览也由执行器去做</b>：数据平台服务自己不往外连，只有同步 Pod 有对外的网络。</li>
+  <li><b>容量份额</b>：企业自己的数据占多少空间有上限，由运营中心设；快满提醒，超了新的发布不上去，已发布的照常能看。内置主题不占企业的份额。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s14">14. 安全</h2>
+<p>两类数据源走两种 Pod，网络是反着的：能连内网的，不接受别人填的地址；接受别人填地址的，连不到内网。所以没有哪个 Pod 能「按企业填的地址去连平台内网」。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 344" width="100%" role="img" aria-label="同步 Pod 的两种网络">
+  <rect x="400" y="30" width="280" height="104" rx="8" class="c2"/>
+  <text x="540.0" y="63" text-anchor="middle" class="b">内置数据源的同步 Pod</text>
+  <text x="540.0" y="86" text-anchor="middle" class="s">地址来自平台部署，不接受任何人填写</text>
+  <text x="540.0" y="109" text-anchor="middle" class="s">账号只能读导出视图</text>
+  <rect x="400" y="224" width="280" height="104" rx="8" class="c2"/>
+  <text x="540.0" y="257" text-anchor="middle" class="b">企业数据源的同步 Pod</text>
+  <text x="540.0" y="280" text-anchor="middle" class="s">地址是企业填的，连之前先检查</text>
+  <text x="540.0" y="303" text-anchor="middle" class="s">每次只带这一个企业的密码</text>
+  <rect x="10" y="30" width="270" height="104" rx="8" class="c3"/>
+  <text x="145.0" y="67" text-anchor="middle" class="b">平台的业务库</text>
+  <text x="145.0" y="86" text-anchor="middle" class="s">模型网关、用户中心、</text>
+  <text x="145.0" y="105" text-anchor="middle" class="s">Atlas、知识库、TeamFlow</text>
+  <rect x="10" y="224" width="270" height="104" rx="8" class="c5"/>
+  <text x="145.0" y="270" text-anchor="middle" class="b">企业的数据库、接口</text>
+  <text x="145.0" y="290" text-anchor="middle" class="s">平台外面的地址</text>
+  <rect x="810" y="114" width="260" height="130" rx="8" class="c3"/>
+  <text x="940.0" y="164" text-anchor="middle" class="b">分析库</text>
+  <text x="940.0" y="183" text-anchor="middle" class="s">内置的只写平台原始库；</text>
+  <text x="940.0" y="202" text-anchor="middle" class="s">企业的只写这个企业自己的库</text>
+  <path class="ln" d="M400 82 H284" marker-end="url(#ar)"/>
+  <path class="ln" d="M400 276 H284" marker-end="url(#ar)"/>
+  <path class="ln" d="M680 82 H750 V154 H806" marker-end="url(#ar)"/>
+  <path class="ln" d="M680 276 H750 V204 H806" marker-end="url(#ar)"/>
+  <path class="no" d="M450 134 V162 H220 V220" marker-end="url(#ar)"/>
+  <path class="no" d="M630 224 V198 H100 V138" marker-end="url(#ar)"/>
+  <text x="340" y="155" text-anchor="middle" class="bad">✕ 连不到外面</text>
+  <text x="540" y="191" text-anchor="middle" class="bad">✕ 连不到内网</text>
+</svg>
+</div>
+<p class="cap">图 15　每种同步 Pod 只通它该去的一边</p>
+<table>
+  <tr><th>风险</th><th>怎么挡</th></tr>
+  <tr><td>企业读到别家的数据</td><td>四道：没有企业编号的行不许发布 → 视图里的企业编号写死 → 每个企业各用各的账号 → 企业账号没有平台库的权限。每次发版都跑一遍越权测试：用甲的账号去读乙的库和平台的库，必须全部被拒绝</td></tr>
+  <tr><td>内容、密钥被搬进来</td><td>导出视图不放这些列；数据平台的账号读不到视图以外的任何东西</td></tr>
+  <tr><td>拿数据源地址探平台内网</td><td>企业的同步 Pod 网络上就到不了内网；连之前再把域名解析成 IP 检查一遍，并且<b>就用这个 IP</b> 去连，防止检查完又解析到别处</td></tr>
+  <tr><td>企业写的 SQL 越界</td><td>只许一条查询；用这个企业自己的加工账号跑，账号只在自己的几个库里有权限</td></tr>
+  <tr><td>密码泄露</td><td>业务库账号、分析库的平台账号、企业数据源的密码，都经密钥管理加密保存，干活时才解密，不写日志；企业只读账号的密码只有报表平台加密保存一份</td></tr>
+  <tr><td>业务库、分析库被拖慢</td><td>凌晨读、读备库、一个库一路；报表有专用的核，加工占不走；每个企业的查询有上限</td></tr>
+  <tr><td>借报表平台去试分析库的密码</td><td>分析库的地址不给企业看；报表平台只有平台登记的连接能连平台内网，企业自己填内网地址，测试连接这一步就拒绝</td></tr>
+  <tr><td>绕开报表平台，拿只读账号直接连分析库</td><td>账号、密码企业看不到；分析库的端口只对数据平台和报表平台开放，别处连不上。报表平台只发自己生成的查询，不接受手写的 SQL</td></tr>
+  <tr><td>有人冒充数据平台，往报表平台登记连接</td><td>登记接口只在集群内，网关不转发；用单独的一把密钥签名，这把密钥只能登记、撤销连接，做不了别的。报表平台的网络策略在集群里也只放行分析库这一个地址</td></tr>
+  <tr><td>借分析库去读对象存储、机器上的文件</td><td>分析库自带读外部文件的函数，能读对象存储，也能读机器上的本地文件，用它不受表权限约束。分析库没有开关能整个关掉它，所以从它够得着什么下手：入口节点的配置关掉本地文件；网络只放行存数据的那个对象存储；机器上不挂任何默认的云身份，不自带密钥就什么都读不到；对象存储的密钥单独建一把，只碰得到分析库自己的桶，也从不交给查询的人。另外加一条语句黑名单，直接用这个函数的查询会被拒绝；换成「解释执行」「预编译」的写法绕得过它，所以它只是多一道，不能只靠它</td></tr>
+</table>
+
+<!-- ====================================================================== -->
+<h2 id="s15">15. 系统组成</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 480" width="100%" role="img" aria-label="系统组成">
+  <rect x="10" y="74" width="96" height="62" rx="8" class="c4"/>
+  <text x="58.0" y="109" text-anchor="middle" class="b">平台数据运维</text>
+  <rect x="136" y="14" width="934" height="456" rx="10" class="frame"/>
+  <text x="150" y="34" class="s">K8s 集群</text>
+  <rect x="156" y="74" width="150" height="62" rx="8" class="c4"/>
+  <text x="231.0" y="92" text-anchor="middle" class="b">运营中心</text>
+  <text x="231.0" y="109" text-anchor="middle" class="s">数据平台模块；</text>
+  <text x="231.0" y="126" text-anchor="middle" class="s">开通、关闭企业</text>
+  <path class="ln" d="M106 105 H152" marker-end="url(#ar)"/>
+  <rect x="360" y="48" width="330" height="158" rx="8" class="c2"/>
+  <text x="525" y="72" text-anchor="middle" class="b">数据平台服务（可以多副本）</text>
+  <rect x="374" y="86" width="148" height="50" rx="6" class="inner"/>
+  <text x="448.0" y="106" text-anchor="middle" class="b">目录</text>
+  <text x="448.0" y="124" text-anchor="middle" class="s">清单、表、字段说明</text>
+  <rect x="530" y="86" width="148" height="50" rx="6" class="inner"/>
+  <text x="604.0" y="106" text-anchor="middle" class="b">调度</text>
+  <text x="604.0" y="124" text-anchor="middle" class="s">批次、等齐上游、补数据</text>
+  <rect x="374" y="146" width="148" height="50" rx="6" class="inner"/>
+  <text x="448.0" y="166" text-anchor="middle" class="b">任务运行</text>
+  <text x="448.0" y="184" text-anchor="middle" class="s">状态、重跑、报警</text>
+  <rect x="530" y="146" width="148" height="50" rx="6" class="inner"/>
+  <text x="604.0" y="166" text-anchor="middle" class="b">企业发布库</text>
+  <text x="604.0" y="184" text-anchor="middle" class="s">建库、账号，登记连接</text>
+  <path class="ln" d="M306 105 H356" marker-end="url(#ar)"/>
+  <text x="331" y="97" text-anchor="middle" class="s">签名</text>
+  <rect x="156" y="180" width="150" height="52" rx="8" class="c2"/>
+  <text x="231.0" y="200" text-anchor="middle" class="b">密钥管理</text>
+  <text x="231.0" y="220" text-anchor="middle" class="s">加密、解密</text>
+  <path class="ln" d="M360 190 H310" marker-end="url(#ar)"/>
+  <rect x="846" y="48" width="208" height="62" rx="8" class="c1"/>
+  <text x="950.0" y="74" text-anchor="middle" class="b">报表平台（读者）</text>
+  <text x="950.0" y="92" text-anchor="middle" class="s">收下登记的连接，只读取数</text>
+  <path class="ln" d="M690 79 H842" marker-end="url(#ar)"/>
+  <text x="766" y="71" text-anchor="middle" class="s">登记、撤销连接</text>
+  <rect x="360" y="266" width="150" height="62" rx="8" class="c3"/>
+  <text x="435.0" y="284" text-anchor="middle" class="b">元数据库</text>
+  <text x="435.0" y="301" text-anchor="middle" class="s">定义、任务队列、</text>
+  <text x="435.0" y="318" text-anchor="middle" class="s">运行记录</text>
+  <path class="ln" d="M435 206 V262" marker-end="url(#ar)"/>
+  <rect x="546" y="266" width="144" height="62" rx="8" class="c2"/>
+  <text x="618.0" y="292" text-anchor="middle" class="b">执行器（多副本）</text>
+  <text x="618.0" y="310" text-anchor="middle" class="s">只指挥，不搬数据</text>
+  <path class="ln" d="M542 297 H514" marker-end="url(#ar)"/>
+  <text x="528" y="348" text-anchor="middle" class="s">领任务</text>
+  <rect x="740" y="180" width="130" height="62" rx="8" class="c2"/>
+  <text x="805.0" y="206" text-anchor="middle" class="b">同步 Pod</text>
+  <text x="805.0" y="224" text-anchor="middle" class="s">每次一个，用完即毁</text>
+  <path class="ln" d="M618 266 V236 H714 V211 H736" marker-end="url(#ar)"/>
+  <text x="664" y="230" text-anchor="middle" class="s">起 Pod</text>
+  <rect x="920" y="180" width="134" height="62" rx="8" class="c5"/>
+  <text x="987.0" y="206" text-anchor="middle" class="b">业务系统的库</text>
+  <text x="987.0" y="224" text-anchor="middle" class="s">导出视图</text>
+  <path class="ln" d="M870 211 H916" marker-end="url(#ar)"/>
+  <text x="893" y="203" text-anchor="middle" class="s">读</text>
+  <rect x="740" y="300" width="314" height="150" rx="8" class="c3"/>
+  <text x="897" y="324" text-anchor="middle" class="b">分析库（StarRocks，存算分离）</text>
+  <rect x="752" y="338" width="100" height="40" rx="6" class="inner"/>
+  <text x="802.0" y="362" text-anchor="middle" class="s">入口节点</text>
+  <rect x="860" y="338" width="182" height="40" rx="6" class="inner"/>
+  <text x="951.0" y="362" text-anchor="middle" class="s">计算节点：报表有专用的核</text>
+  <rect x="752" y="392" width="290" height="40" rx="6" class="inner"/>
+  <text x="897.0" y="416" text-anchor="middle" class="s">对象存储：数据只存这一份</text>
+  <path class="ln" d="M805 242 V296" marker-end="url(#ar)"/>
+  <path class="ln" d="M690 312 H736" marker-end="url(#ar)"/>
+  <text x="713" y="304" text-anchor="middle" class="s">加工</text>
+  <path class="ln" d="M1054 79 H1062 V360 H1058" marker-end="url(#ar)"/>
+  <text x="1000" y="268" text-anchor="middle" class="s">用企业的只读账号</text>
+</svg>
+</div>
+<p class="cap">图 16　服务管定义和调度，执行器指挥，同步 Pod 搬数据，分析库自己算</p>
+<table>
+  <tr><th>部分</th><th>职责</th></tr>
+  <tr><td>运营中心的「数据平台」模块</td><td>平台数据运维的页面：批次、运行、失败原因、重跑、补数据。页面和权限归运营中心，数据平台只提供接口</td></tr>
+  <tr><td>数据平台服务</td><td>读导出清单、管表和字段说明；开批次、判断上游齐没齐；管检查规则和报警；实现「创建」「删除」，把企业的连接登记到报表平台。不搬数据</td></tr>
+  <tr><td>执行器</td><td>从队列领任务：起同步 Pod、给分析库发加工 SQL、做检查、换表、登记更新情况</td></tr>
+  <tr><td>同步 Pod</td><td>跑开源的数据同步引擎 <b>SeaTunnel</b>，读源、写分析库。每次同步起一个，跑完就删</td></tr>
+  <tr><td>分析库</td><td><b>StarRocks</b>，存算分离：入口节点接请求、管元信息；计算节点干活；数据在对象存储里只存一份。和业务数据库分开部署</td></tr>
+  <tr><td>元数据库</td><td>数据平台自己的数据：清单、任务定义、批次、队列、运行记录</td></tr>
+</table>
+<h3>几个选择的理由</h3>
+<ul>
+  <li><b>分析库用 StarRocks，存算分离</b>：部署起来只有入口节点、计算节点和对象存储三样，不用另外的元信息服务；从一台入口、一台计算就能起步，以后加机器不搬数据。</li>
+  <li><b>同步引擎用 SeaTunnel</b>：数据库、文件、接口、数据库日志都能读，第二期接企业数据源、第三期做实时，都不用换引擎。</li>
+  <li><b>同步 Pod 一次一个，不开一个常驻的同步集群</b>：引擎本身不分企业，任务放在一起跑，密码和内存就在一起。一次一个 Pod，两类数据源的网络也才能分开。以后做实时同步，再为它开常驻的。</li>
+  <li><b>不让分析库自己去连源库</b>：StarRocks 有这个能力，但那样所有源库的密码都要存进分析库，分析库还得能连外网。</li>
+  <li><b>加工在分析库里算</b>：数据本来就在那里，不用搬出来算完再搬回去。</li>
+  <li><b>调度自己做</b>：规则只有「同一批次的上游都齐了才跑」一条，难的是分企业、分权限、对账和发布，现成的调度系统在这几样上帮不上忙，还要多运维一套。</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="s16">16. 涉及的系统</h2>
+<table>
+  <tr><th>系统</th><th>要做什么</th><th>期</th></tr>
+  <tr><td>数据平台（新）</td><td>服务、执行器、同步 Pod、元数据库</td><td>一</td></tr>
+  <tr><td>分析库（新）</td><td>StarRocks，存算分离；入口节点、计算节点，数据放对象存储；加工、报表两个资源组</td><td>一</td></tr>
+  <tr><td>模型网关</td><td>导出视图：模型调用记录、模型 Key；导出清单。业务代码不用改</td><td>一</td></tr>
+  <tr><td>用户中心</td><td>导出视图：人员、部门；导出清单</td><td>一</td></tr>
+  <tr><td>Atlas</td><td>导出视图：会话、智能体；导出清单</td><td>一</td></tr>
+  <tr><td>业务数据库</td><td>每个业务库给数据平台建一个只读账号，只到导出视图；有备库的给备库地址</td><td>一</td></tr>
+  <tr><td>报表平台</td><td>分析库类型加上 StarRocks；加一种「平台提供的连接」，开一个登记、撤销它的内部接口；网络策略放行分析库这一个地址</td><td>一</td></tr>
+  <tr><td>运营中心</td><td>登记数据平台，排在报表平台后面；它可以不部署，没部署时开通、关闭企业都跳过；加「数据平台」模块的页面；开通、关闭企业时调它；给现有企业补做一次「创建」</td><td>一</td></tr>
+  <tr><td>密钥管理</td><td>给数据平台一把密钥，加密业务库账号、分析库平台账号的密码</td><td>一</td></tr>
+  <tr><td>Atlas（智能体运行）、知识库、TeamFlow</td><td>各自的导出视图和清单。写完还会改的表（智能体运行、流程、流程节点），先补上可靠的更新时间</td><td>二</td></tr>
+</table>
+</main>
+</body>
+</html>

@@ -1,6 +1,7 @@
 """报表平台的 HTTP 应用。
 
-管理接口、取数接口（经 API 网关 /report/v1/…）+ 运营接口（/ops/v1，运营中心签名；网关不转发）。
+管理接口、取数接口（经 API 网关 /report/v1/…）+ 运营接口（/ops/v1，运营中心签名；登记平台提供的
+连接由提供方签名；网关不转发）。
 
 ★ 无状态、可加副本：取数结果、合并锁、同时查询槽位都在 Redis；表结构核对是每个副本都跑的实例任务，
   按行抢活、不选主。
@@ -30,7 +31,7 @@ from ..ops import ReportTenantLifecycle
 from ..params import Params
 from ..settings import ReportSettings, get_settings
 from ..wiring import Report
-from . import connections, dashboards, datasets, me, query
+from . import connections, dashboards, datasets, me, provided, query
 
 __all__ = ["create_app"]
 
@@ -106,7 +107,7 @@ def create_app(
 
     drain.mount(app)
 
-    for module in (me, connections, datasets, dashboards, query):
+    for module in (me, connections, datasets, dashboards, query, provided):
         app.include_router(module.router)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     OpsRoutes.mount(

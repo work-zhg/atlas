@@ -8,6 +8,8 @@ dependencies = [
   # 运行期可改的业务参数（配额、镜像白名单）：runtime_config.py
   "atlas-lifecycle",
   "atlas-appconfig",
+  # 给数据平台的导出视图（exports.py）：迁移时建、测试时查
+  "atlas-dataexport",
   "atlas-engine",
   "atlas-host",
   # Run 执行器的兜底和续租是它的实例任务（c4-model/agent/executor/design-run-dispatch.html）

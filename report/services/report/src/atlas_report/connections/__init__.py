@@ -1,4 +1,4 @@
-"""分析库领域：企业添加的数据库连接——测试、读表结构、按库类型的写法、在库上只读执行一条查询。
+"""分析库领域：企业添加的、平台提供的数据库连接——测试、读表结构、按库类型的写法、在库上只读执行一条查询。
 
 库里的数据是谁写的，这个领域不知道。不依赖别的领域；「还有没有数据集在用」经扩展点
 ConnectionUsage 由数据集领域回答。
@@ -14,6 +14,7 @@ from .dialects import (
     PostgresDialect,
     Rows,
     SqlWriter,
+    StarRocksDialect,
     TableInfo,
     default_dialects,
     label_from_comment,
@@ -24,6 +25,7 @@ from .model import (
     KIND_TEXT,
     Connection,
     ConnectionSpec,
+    ConnSource,
     ConnStatus,
     DbKind,
     QueryLimits,
@@ -41,6 +43,7 @@ __all__ = [
     "AddressGuard",
     "Busy",
     "ColumnInfo",
+    "ConnSource",
     "ConnStatus",
     "Connection",
     "ConnectionDraft",
@@ -60,6 +63,7 @@ __all__ = [
     "Rows",
     "SqlWriter",
     "SslMode",
+    "StarRocksDialect",
     "TableInfo",
     "TestFailure",
     "TestReport",

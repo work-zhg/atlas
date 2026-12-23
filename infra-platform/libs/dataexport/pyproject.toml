@@ -1,0 +1,13 @@
+[project]
+name = "atlas-dataexport"
+version = "0.1.0"
+description = "导出清单 —— 业务系统给数据平台开的交货窗口：导出视图、列说明、怎么读，写在一处。"
+requires-python = ">=3.13"
+dependencies = ["sqlalchemy>=2.0.36"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_dataexport"]

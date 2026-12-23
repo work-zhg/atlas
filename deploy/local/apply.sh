@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把用户中心、server、技能应用、knowledge、memory、MCP 网关、模型网关、设备网关、TeamFlow 后端、运营中心后端、KMS、代码仓库与报表平台部署到本机 K8s（Docker Desktop）。
+# 把用户中心、server、技能应用、knowledge、memory、MCP 网关、模型网关、设备网关、TeamFlow 后端、运营中心后端、KMS、代码仓库、报表平台与数据平台部署到本机 K8s（Docker Desktop）。
 #
 # 前置：make up（宿主的 PG / Redis / MinIO）、镜像已构建：
 #   docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .   # CLI 会话的 CLI 镜像
@@ -10,6 +10,10 @@
 # ★ 清单里写的是 atlas-app:dev；ATLAS_APP_IMAGE 给了就换成它（服务器部署每次构建一个新标签，
 #   清单变了 apply 才会滚动更新，见 deploy/server/images.sh）。本机照旧用 :dev。
 #
+# ★ 数据平台默认不装：它要一套 StarRocks（入口节点、计算节点，至少 3 GB 内存）。.env 或环境变量里写
+#   ATLAS_DATAPLATFORM=on 才部署（60-starrocks.yaml、62-dataplatform.yaml、warehouse.sh）；要先构建同步镜像：
+#     docker build -f docker/seatunnel/Dockerfile -t atlas-seatunnel:2.3.13 docker/seatunnel
+#
 # ★ 凭据从仓库根的 .env 读，建成 K8s Secret —— 不进任何 YAML，
 #   因为 YAML 会进 git。
 set -euo pipefail
@@ -18,6 +22,8 @@ cd "$(dirname "$0")/../.."
 [ -f .env ] || { echo "缺 .env"; exit 1; }
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
+DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}"
+case "$DATAPLATFORM" in on|off) ;; *) echo "ATLAS_DATAPLATFORM 只能是 on 或 off"; exit 1 ;; esac
 
 kubectl apply -f deploy/local/00-namespaces.yaml
 
@@ -71,7 +77,7 @@ kubectl -n atlas-system delete deployment/atlas-litellm service/atlas-litellm se
 OPS_ARGS=()
 OPS_JSON=""
 for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report \
-    devicegw opscenter; do
+    dataplatform devicegw opscenter; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")
@@ -79,6 +85,15 @@ for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory 
 done
 kubectl -n atlas-system create secret generic atlas-ops-keys "${OPS_ARGS[@]}" \
   --from-literal=system_keys="{${OPS_JSON}}" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+# 往报表平台登记连接的平台系统：每个一把签名密钥，报表平台拿全部（provider_keys，JSON），那个系统拿自己的。
+# 现在只有数据平台。沿用集群里已有的，没有才新生成（没装数据平台也建，报表平台的清单引用它）
+READER_KEY="$(secret_value atlas-report-providers dataplatform)"
+[ -n "$READER_KEY" ] || READER_KEY="$(openssl rand -hex 32)"
+kubectl -n atlas-system create secret generic atlas-report-providers \
+  --from-literal=dataplatform="${READER_KEY}" \
+  --from-literal=provider_keys="{\"dataplatform\":\"${READER_KEY}\"}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # 模型管理平台 + 模型网关（38-modelgateway.yaml）：旧的本地信封加密主密钥（Fernet，逗号分隔）、
@@ -224,6 +239,18 @@ if [ -n "$kb_enrich" ]; then
     --dry-run=client -o yaml | kubectl apply -f -
 fi
 
+# 没装数据平台：运营中心里它的地址不写（留空 = 没有部署），开通、关闭企业都跳过它
+if [ "$DATAPLATFORM" = off ]; then
+  kubectl -n atlas-system create configmap atlas-params-opscenter \
+    --from-file=params.json=<(render deploy/local/params/opscenter.json | sed '/"systems\.dataplatform\./d') \
+    --dry-run=client -o yaml | kubectl apply -f -
+fi
+
+# 分析库要起一两分钟：先放下去，最后再初始化（warehouse.sh init）
+if [ "$DATAPLATFORM" = on ]; then
+  ATLAS_HOST_IP="$HOST_IP" ATLAS_OSS_ADDR="$OSS_ADDR" deploy/local/warehouse.sh up
+fi
+
 # 用户中心先起：server / knowledge / TeamFlow 都依赖它
 render deploy/local/15-usercenter.yaml | kubectl apply -f -
 kubectl -n atlas-system rollout status deploy/atlas-usercenter --timeout=180s
@@ -245,6 +272,7 @@ render deploy/local/45-teamflow.yaml | kubectl apply -f -
 render deploy/local/48-opscenter.yaml | kubectl apply -f -
 render deploy/local/52-coderepo.yaml | kubectl apply -f -
 render deploy/local/54-report.yaml | kubectl apply -f -
+[ "$DATAPLATFORM" = off ] || render deploy/local/62-dataplatform.yaml | kubectl apply -f -
 
 kubectl -n atlas-system rollout status deploy/atlas-skill --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-memory --timeout=180s
@@ -259,6 +287,12 @@ kubectl -n atlas-system rollout status deploy/atlas-teamflow --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-opscenter --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-coderepo --timeout=180s
 kubectl -n atlas-system rollout status deploy/atlas-report --timeout=180s
+if [ "$DATAPLATFORM" = on ]; then
+  kubectl -n atlas-system rollout status deploy/atlas-dataplatform --timeout=180s
+  kubectl -n atlas-system rollout status deploy/atlas-dataplatform-worker --timeout=180s
+  # 登记计算节点、建库和账号、登记业务库（业务服务都起来了，导出视图才有）
+  ATLAS_PG_ADDR="$PG_ADDR" deploy/local/warehouse.sh init
+fi
 # 各应用存的机密从旧列搬到 KMS（design-kms.html 接入 3）：只做新列还空着的，搬完一次以后每次都是 0 条。
 # 下个版本删旧列之前，确认这里一直是 0 条
 kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \

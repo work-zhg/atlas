@@ -1,7 +1,8 @@
 """分析库接口（只有报表管理员能用；分析库的密码谁都看不到）。
 
-GET    /v1/connection-kinds                      能添加的类型（PostgreSQL、Doris；其余以后加）
-GET    /v1/connections                           本企业的分析库（带在用的数据集数）
+GET    /v1/connection-kinds                      能添加的类型（其余的写「以后加」）
+GET    /v1/connections                           本企业的分析库（带在用的数据集数）；平台提供的
+                                                 不带地址和账号，改、删都回 403
 POST   /v1/connections/test                      测试一个还没保存的连接（要填密码）
 POST   /v1/connections                           添加：服务端先测试，通过才保存（201）
 GET    /v1/connections/{conn}                    一个分析库
@@ -52,7 +53,13 @@ _KINDS = [
         "enabled": True,
         "note": "用 MySQL 协议连 FE 的查询端口",
     },
-    {"kind": "starrocks", "name": "StarRocks", "port": 9030, "enabled": False, "note": "以后加"},
+    {
+        "kind": DbKind.STARROCKS.value,
+        "name": KIND_TEXT[DbKind.STARROCKS],
+        "port": 9030,
+        "enabled": True,
+        "note": "用 MySQL 协议连 FE 的查询端口",
+    },
     {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "以后加"},
     {"kind": "clickhouse", "name": "ClickHouse", "port": 8123, "enabled": False, "note": "以后加"},
 ]

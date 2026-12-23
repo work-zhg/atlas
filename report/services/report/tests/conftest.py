@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -33,6 +34,8 @@ DW_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{DW_DB}"
 REDIS_URL = "redis://localhost:6380/13"
 REDIS_SERVICE = "report-test"
 OPS_KEY = "ops-test-key"
+#: 数据平台登记连接用的那一把（和运营中心的不是同一把）
+PROVIDER_KEY = "provider-test-key"
 RO_PASSWORD = "ro-pass-1"
 #: 演示数据的「今天」：今年 = 2026-01 ~ 2026-11
 TODAY = date(2026, 12, 9)
@@ -153,6 +156,7 @@ def _database() -> Iterator[None]:
         "ATLAS_REPORT_REDIS_URL": REDIS_URL,
         "ATLAS_REPORT_REDIS_SERVICE": REDIS_SERVICE,
         "ATLAS_REPORT_OPS_API_KEY": OPS_KEY,
+        "ATLAS_REPORT_PROVIDER_KEYS": json.dumps({"dataplatform": PROVIDER_KEY}),
         "ATLAS_REPORT_CORS_ORIGINS": "[]",
     }
     saved = {k: os.environ.get(k) for k in overrides}

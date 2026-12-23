@@ -1,0 +1,88 @@
+"""平台给企业登记、撤销分析库连接（c4-model/report/code-ops.html）。调用方是平台自己的系统
+（现在是数据平台：给一个企业开通发布库之后登记，关闭时撤销）；API 网关不转发 /ops。
+
+PUT    /ops/v1/tenants/{企业}/provided-connections/{提供方}   登记；已经有就覆盖。连得上才存
+DELETE /ops/v1/tenants/{企业}/provided-connections/{提供方}   撤销；没登记过也算成功（204）
+
+★ 每个提供方一把密钥，签名写法和运营接口一样（atlas_opsapi）。用单独的密钥：它只能动自己名下的连接，
+  丢了也创建、删除不了企业。运营中心的密钥反过来也用不了这里。
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from atlas_opsapi import OpsGuard
+from atlas_tenancy import TenantScope
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, SecretStr
+
+from ..connections import ConnectionDraft, DbKind, SslMode
+from .deps import ReportDep, SessionDep
+
+__all__ = ["router"]
+
+router = APIRouter(prefix="/ops/v1/tenants/{tenant_uuid}/provided-connections", tags=["运营接口"])
+
+
+async def verified_provider(provider: str, request: Request, rp: ReportDep) -> str:
+    key = rp.settings.provider_keys.get(provider)
+    if key is None:
+        raise HTTPException(403, f"没有登记过叫 {provider} 的提供方")
+    await OpsGuard(key.get_secret_value()).verify(request)
+    return provider
+
+
+ProviderDep = Annotated[str, Depends(verified_provider)]
+
+
+class ProvidedConnectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    kind: DbKind
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    schema_: str | None = Field(default=None, alias="schema", max_length=128)
+    ssl_mode: SslMode = SslMode.DISABLE
+    account: str = Field(min_length=1, max_length=128)
+    password: SecretStr
+    description: str | None = Field(default=None, max_length=500)
+
+    model_config = {"populate_by_name": True}
+
+    def draft(self) -> ConnectionDraft:
+        return ConnectionDraft(
+            name=self.name,
+            kind=self.kind,
+            host=self.host,
+            port=self.port,
+            database=self.database,
+            schema=self.schema_,
+            ssl_mode=self.ssl_mode,
+            account=self.account,
+            password=self.password,
+            description=self.description,
+        )
+
+
+@router.put("/{provider}")
+async def register(
+    tenant_uuid: UUID,
+    provider: ProviderDep,
+    body: ProvidedConnectionIn,
+    rp: ReportDep,
+    session: SessionDep,
+) -> dict[str, Any]:
+    TenantScope.bind(tenant_uuid)
+    conn = await rp.connections(session).register_provided(provider, body.draft())
+    return {"uuid": str(conn.conn_uuid), "server_version": conn.server_version}
+
+
+@router.delete("/{provider}", status_code=204)
+async def revoke(
+    tenant_uuid: UUID, provider: ProviderDep, rp: ReportDep, session: SessionDep
+) -> Response:
+    TenantScope.bind(tenant_uuid)
+    await rp.connections(session).revoke_provided(provider)
+    return Response(status_code=204)

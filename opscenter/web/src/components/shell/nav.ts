@@ -9,7 +9,7 @@ import type { IconName } from "@/components/Icon";
 import { TENANT_MODULE, withCapability, type Access } from "@/lib/session";
 import type { SystemInfo } from "@/lib/types";
 
-export type PlatformId = "tenants" | "apps" | "system" | "ops";
+export type PlatformId = "tenants" | "apps" | "data" | "system" | "ops";
 
 export interface NavCtx {
   access: Access;
@@ -59,6 +59,18 @@ export const PLATFORMS: Platform[] = [
     label: "应用",
     icon: "grid",
     items: [{ href: "/apps", icon: "grid", label: "应用目录", match: under("/apps"), visible: anySystemWith("user_center") }],
+  },
+  {
+    // 数据平台没有自己的页面：平台数据运维在这里看每天的同步与加工（c4-model/opscenter/design-opscenter.html）
+    id: "data",
+    label: "数据平台",
+    icon: "database",
+    items: [
+      { href: "/data/runs", icon: "calendar", label: "批次", match: under("/data/runs"), visible: anySystemWith("data_pipeline") },
+      { href: "/data/backfills", icon: "history", label: "补数据", match: under("/data/backfills"), visible: anySystemWith("data_pipeline") },
+      { href: "/data/tables", icon: "layers", label: "表与业务库", match: under("/data/tables"), visible: anySystemWith("data_pipeline") },
+      { href: "/data/alerts", icon: "alert", label: "告警", match: under("/data/alerts"), visible: anySystemWith("data_pipeline") },
+    ],
   },
   {
     id: "system",

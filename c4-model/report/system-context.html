@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System Context View</title>
+<title>系统上下文图：报表平台</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：报表平台",
-  "description": "目标模型：只读的展示系统。分析库由企业按类型添加（PostgreSQL、Doris），报表平台只读取数，不知道库里的数据是谁写的——数据平台和它没有直接依赖，数据平台的库也只是企业添加的分析库之一。口径和权限只放在数据集上，看板和图表不单独授权：公开的数据集本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，企业以用户中心为准，开通、关闭由运营中心调用。业务人员、报表管理员经 API 网关打开 report-ui；第二期智能体经 MCP 网关问数。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "目标模型：只读的展示系统。分析库有两种来历：平台自己的数据由数据平台在开通企业时登记好连接，企业直接用，看不到地址和密码；企业自己的库由报表管理员按类型添加（PostgreSQL、Doris、StarRocks），不许指到平台内网。报表平台只读取数，不知道库里的数据是谁写的。口径和权限只放在数据集上，看板和图表不单独授权：公开的数据集本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，企业以用户中心为准，开通、关闭由运营中心调用。业务人员、报表管理员经 API 网关打开 report-ui；第二期智能体经 MCP 网关问数。整体设计见 design-report.html，方案见 report-design.html",
   "elements": [
     {
       "id": "admin",
@@ -29,7 +29,7 @@
       "tag": "报表管理员",
       "name": "报表管理员",
       "color": "#297e06",
-      "description": "企业里有「报表管理员」角色的人：添加分析库，从表建数据集、定字段和指标、设公开或私有；能改企业里所有看板。看私有数据集的数据仍要数据权限。",
+      "description": "企业里有「报表管理员」角色的人：用平台登记好的分析库，或添加企业自己的；从表建数据集、定字段和指标、设公开或私有；能改企业里所有看板。看私有数据集的数据仍要数据权限。",
       "at": [
         -0.6,
         0
@@ -56,14 +56,14 @@
         0,
         1.2
       ],
-      "description": "从企业添加的分析库只读取数：管理员把一张表定义成数据集（字段含义、指标口径、谁能看），业务人员在数据集上选维度和指标拼图表、排看板。不导入文件、不让人写 SQL、不加工数据。每个企业的分析库、数据集、看板完全隔开。"
+      "description": "从分析库只读取数：管理员把一张表定义成数据集（字段含义、指标口径、谁能看），业务人员在数据集上选维度和指标拼图表、排看板。不导入文件、不让人写 SQL、不加工数据。每个企业的分析库、数据集、看板完全隔开。"
     },
     {
       "id": "dw",
       "kind": "system",
       "name": "分析库",
       "color": "#6d4c41",
-      "description": "企业自己添加的数据库：PostgreSQL、Doris（以后 StarRocks、MySQL、ClickHouse）。表由企业做成宽表、汇总表，给一个只读账号；谁往里写数据，报表平台不知道。",
+      "description": "平台登记的「平台数据」（StarRocks 里这个企业自己的发布库），或企业自己添加的 PostgreSQL、Doris、StarRocks（以后 MySQL、ClickHouse）。表事先做成宽表、汇总表，给一个只读账号；谁往里写数据，报表平台不知道。",
       "at": [
         1.55,
         1.2
@@ -112,13 +112,24 @@
         -1.35,
         2.45
       ]
+    },
+    {
+      "id": "dp",
+      "kind": "system",
+      "name": "数据平台",
+      "color": "#0b7285",
+      "description": "每天把平台业务系统的数据搬进分析库、整理好，按企业分开发布。开通企业时把这个企业的只读连接登记过来，关闭时撤销。报表平台不调它。",
+      "at": [
+        1.75,
+        0
+      ]
     }
   ],
   "relationships": [
     {
       "from": "admin",
       "to": "rp",
-      "description": "添加分析库；建数据集、定指标和谁能看；改任何看板"
+      "description": "用平台的或添加自己的分析库；建数据集、定指标和谁能看；改任何看板"
     },
     {
       "from": "member",
@@ -149,6 +160,16 @@
       "from": "ops",
       "to": "rp",
       "description": "开通时创建、关闭时删除企业；改系统参数"
+    },
+    {
+      "from": "dp",
+      "to": "rp",
+      "description": "登记、撤销平台提供的连接"
+    },
+    {
+      "from": "dp",
+      "to": "dw",
+      "description": "每天写入，按企业发布"
     }
   ]
 }

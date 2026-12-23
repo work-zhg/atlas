@@ -1,0 +1,17 @@
+# 一次性的本地模式：检查点只在这个进程活着时有用，放 /tmp
+seatunnel:
+  engine:
+    backup-count: 0
+    queue-type: blockingqueue
+    print-execution-info-interval: 30
+    print-job-metrics-info-interval: 30
+    slot-service:
+      dynamic-slot: true
+    checkpoint:
+      interval: 30000
+      timeout: 600000
+      storage:
+        type: localfile
+        max-retained: 1
+        plugin-config:
+          namespace: /tmp/checkpoint

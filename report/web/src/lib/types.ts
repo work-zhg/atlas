@@ -27,17 +27,19 @@ export interface Connection {
   description: string | null;
   kind: DbKind;
   kind_text: string;
-  host: string;
-  port: number;
-  database: string;
+  /** own：企业自己添加的；provided：平台提供的，不能改、不能删，不告诉地址和账号（下面四项为空） */
+  source: "own" | "provided";
+  host: string | null;
+  port: number | null;
+  database: string | null;
   schema: string | null;
   ssl_mode: "disable" | "require";
-  account: string;
+  account: string | null;
   timeout_s: number;
   max_concurrent: number;
   server_version: string | null;
   writable: boolean | null;
-  status: "ok" | "unreachable" | "auth_failed";
+  status: "ok" | "unreachable" | "auth_failed" | "revoked";
   status_reason: string | null;
   checked_at: string | null;
   created_by: string;

@@ -8,7 +8,7 @@ import { DataTable, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps } from "antd";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
 import { useConnections, useTables } from "@/lib/hooks";
@@ -27,7 +27,8 @@ export function NewDatasetWizard({
   conn?: string;
   table?: string;
 }) {
-  const { data: conns = [] } = useConnections(open);
+  const { data: all = [] } = useConnections(open);
+  const conns = useMemo(() => all.filter((c) => c.status !== "revoked"), [all]);
   const [step, setStep] = useState(0);
   const [conn, setConn] = useState<string | undefined>(initialConn);
   const [table, setTable] = useState<string | undefined>(initialTable);

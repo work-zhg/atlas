@@ -28,15 +28,18 @@ def _repo_root() -> Path:
 _REPO_ENV = _repo_root() / ".env"
 
 
-def _address(code: str, name: str, port: int) -> str:
-    """一个系统的地址：本机开发的默认是宿主上的默认端口，集群里的在部署初始值里。"""
+def _address(code: str, name: str, port: int | None) -> str:
+    """一个系统的地址：本机开发的默认是宿主上的默认端口，集群里的在部署初始值里。
+    port=None：可以不部署的系统，默认留空。"""
     # 英文名和中文挨着要空一格（「调 Atlas 的」），中文名不用
     head = f"{name} " if name[-1].isascii() else name
     mid = f" {head}" if name[0].isascii() else head
+    note = "。没有部署就留空" if port is None else ""
     return param(
-        f"http://127.0.0.1:{port}",
+        "" if port is None else f"http://127.0.0.1:{port}",
         name=f"systems.{code}.base_url",
-        description=f"{head}的内部地址：运营中心经它调{mid}的运营接口（/ops/v1）。改了几秒后生效",
+        description=f"{head}的内部地址：运营中心经它调{mid}的运营接口（/ops/v1）。"
+        f"改了几秒后生效{note}",
     )
 
 
@@ -67,6 +70,7 @@ class OpsSettings(AppSettings):
     teamflow_url: str = _address("teamflow", "AI TeamFlow", 8040)
     coderepo_url: str = _address("coderepo", "代码仓库", 8120)
     report_url: str = _address("report", "报表平台", 8130)
+    dataplatform_url: str = _address("dataplatform", "数据平台", None)
     devicegw_url: str = _address("devicegw", "设备网关", 8095)
 
     # ══════════════════════════════════════════ 系统参数：其余

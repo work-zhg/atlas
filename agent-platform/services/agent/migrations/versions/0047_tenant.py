@@ -28,6 +28,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from alembic import op
+from atlas_agent.db.migration_types import UUID_COL
 from atlas_tenancy.migration import add_tenant, drop_tenant
 
 revision: str = "0047_tenant"
@@ -66,18 +67,28 @@ TABLES = (
     "browser_host",
 )
 
+#: 0001_initial 插的默认用户
+SEED_USER = UUID(int=1)
+
 
 def _backfill() -> UUID:
     raw = os.environ.get("TENANT_BACKFILL_UUID", "").strip()
     if raw:
         return UUID(raw)
     bind = op.get_bind()
+    app_user = sa.table("app_user", sa.column("user_uuid", UUID_COL))
+    # 0001 给每个库都插了默认用户（单租户时代的），新库里也有，不算「已有数据」
+    seeded = app_user.c.user_uuid == SEED_USER
     for table in TABLES:
-        if bind.execute(sa.text(f"SELECT 1 FROM {table} LIMIT 1")).first() is not None:
+        found = sa.select(sa.literal(1)).select_from(sa.table(table)).limit(1)
+        if table == "app_user":
+            found = sa.select(sa.literal(1)).select_from(app_user).where(~seeded).limit(1)
+        if bind.execute(found).first() is not None:
             raise RuntimeError(
                 f"表 {table} 里已有数据：设置 TENANT_BACKFILL_UUID 为原平台租户的 uuid 再迁移"
                 "（用户中心里 SELECT uuid FROM uc_tenant WHERE code = 'default'）"
             )
+    bind.execute(sa.delete(app_user).where(seeded))  # 新库用不上它，也没有租户可归
     return UUID(int=0)  # 空库：没有行要回填
 
 

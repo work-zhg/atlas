@@ -41,6 +41,7 @@ async def list_systems(
     return [
         {**e.view(), "key_configured": bool(settings.system_keys.get(e.code))}
         for e in client.registry.all()
+        if e.deployed
     ]
 
 

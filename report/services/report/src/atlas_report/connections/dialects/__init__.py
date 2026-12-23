@@ -16,6 +16,7 @@ from .base import (
 )
 from .doris import DorisDialect
 from .postgres import PostgresDialect
+from .starrocks import StarRocksDialect
 
 __all__ = [
     "GRAINS",
@@ -29,6 +30,7 @@ __all__ = [
     "PostgresDialect",
     "Rows",
     "SqlWriter",
+    "StarRocksDialect",
     "TableInfo",
     "default_dialects",
     "label_from_comment",
@@ -36,4 +38,4 @@ __all__ = [
 
 
 def default_dialects() -> dict[DbKind, Dialect]:
-    return {DbKind.POSTGRESQL: PostgresDialect(), DbKind.DORIS: DorisDialect()}
+    return {d.kind: d for d in (PostgresDialect(), DorisDialect(), StarRocksDialect())}

@@ -3,7 +3,7 @@
 #
 #   deploy/server/images.sh                 全部构建并导入
 #   deploy/server/images.sh app sandbox     只做这几个（app frontends bridge sandbox csi egress
-#                                           sandbox-browser cli-browser）
+#                                           sandbox-browser cli-browser seatunnel）
 #   deploy/server/images.sh sandbox sandbox-browser   浏览器镜像建在默认沙箱 / bridge 镜像之上，
 #                                           基础镜像先建（c4-model/agent/browser/design-browser.html）
 #   deploy/server/images.sh third           第三方镜像：在服务器上用 crane 拉好、导入（kubelet 经国内加速源
@@ -58,6 +58,8 @@ spec() {
     # 浏览器镜像：开了浏览器的智能体换用它们（运行期配置 browser.sandbox_image / browser.cli_image）
     sandbox-browser) echo "atlas-sandbox-browser:dev-amd64|atlas-sandbox-browser:dev|docker/browser/Dockerfile.sandbox|." ;;
     cli-browser) echo "atlas-cli-browser:0.4.0-amd64|atlas-cli-browser:0.4.0|docker/browser/Dockerfile.cli|." ;;
+    # 数据平台的同步镜像（SeaTunnel）：只有 ATLAS_DATAPLATFORM=on 时要
+    seatunnel) echo "atlas-seatunnel:2.3.13-amd64|atlas-seatunnel:2.3.13|docker/seatunnel/Dockerfile|docker/seatunnel" ;;
     *) echo "未知镜像 $1" >&2; exit 1 ;;
   esac
 }
@@ -82,6 +84,12 @@ THIRD=(
   docker.io/langfuse/langfuse:3
   docker.io/langfuse/langfuse-worker:3
 )
+# 数据平台（deploy/local/60-starrocks.yaml）：默认不装
+[ -n "${ATLAS_DATAPLATFORM:-}" ] || ATLAS_DATAPLATFORM="$(set -a; [ ! -f .env ] || . ./.env; printf '%s' "${ATLAS_DATAPLATFORM:-off}")"
+[ "$ATLAS_DATAPLATFORM" != on ] || THIRD+=(
+  docker.io/starrocks/fe-ubuntu:4.1.9
+  docker.io/starrocks/cn-ubuntu:4.1.9
+)
 # MinIO 按 digest 固定（10-infra.yaml）：digest 引用没有 tag，导入时按 digest 匹配即可
 THIRD_DIGEST=(
   "$(sed -n 's/^ *image: \(cgr.dev\/chainguard\/minio@sha256:[0-9a-f]*\)$/\1/p' deploy/server/10-infra.yaml | head -1)"
@@ -90,6 +98,7 @@ THIRD_DIGEST=(
 
 # 标签固定的自建镜像（版本变了要改清单）：check 时与第三方镜像一起检查
 FIXED=(atlas-cli-bridge:0.4.0 atlas-sandbox:dev atlas-csi-s3:0.43.7 atlas-egress:release-1.1.1)
+[ "$ATLAS_DATAPLATFORM" != on ] || FIXED+=(atlas-seatunnel:2.3.13)
 
 if [ "${1:-}" = "check" ]; then
   have="$(on_server "ctr -n k8s.io images ls -q")"
@@ -158,7 +167,10 @@ if [ "${1:-}" = "third" ] || [ "${1:-}" = "pull" ]; then
 fi
 
 NAMES=("$@")
-[ ${#NAMES[@]} -gt 0 ] || NAMES=(app frontends bridge sandbox csi egress)
+if [ ${#NAMES[@]} -eq 0 ]; then
+  NAMES=(app frontends bridge sandbox csi egress)
+  [ "$ATLAS_DATAPLATFORM" != on ] || NAMES+=(seatunnel)
+fi
 for name in "${NAMES[@]}"; do
   # ★ 构建之前就查：deny.always 因集群而异，不进仓库，缺了不能拿一份空的去建镜像
   if [ "$name" = egress ] && [ -z "${SKIP_BUILD:-}" ] && [ ! -s docker/egress/deny.always ]; then

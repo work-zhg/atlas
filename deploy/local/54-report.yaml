@@ -9,6 +9,7 @@
 #   运营接口 /ops/v1/… 验运营中心的签名（密钥是 Secret atlas-ops-keys 的 report，apply.sh 建）。
 # ★ 出站：要连企业自己的分析库（任意地址），所以不加 NetworkPolicy；平台自己的网段（集群、节点、云平台内部地址）
 #   由服务里的地址检查拒绝（系统参数「拒绝的网段」，运营中心可改），解析结果固定后再连，防 DNS 换绑。
+#   例外：平台自己登记进来的连接（数据平台的企业发布库）不查，它的地址不是企业填的，企业也看不到。
 # ★ 分析库密码交 KMS：密钥 report.connection-password 写在 kms-keys.json（apply.sh 跑 bootstrap）。
 # ★ 用户中心、KMS 的地址是系统参数：初始值在 deploy/local/params/report.json（apply.sh 建 ConfigMap
 #   atlas-params-report，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
@@ -63,6 +64,9 @@ spec:
             - {name: ATLAS_REPORT_PLATFORM_NETWORKS, value: '__PLATFORM_NETWORKS__'}
             - name: ATLAS_REPORT_OPS_API_KEY
               valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: report}}
+            # 替企业登记连接的平台系统和各自的签名密钥（JSON）。现在只有数据平台：它把企业的发布库登记进来
+            - name: ATLAS_REPORT_PROVIDER_KEYS
+              valueFrom: {secretKeyRef: {name: atlas-report-providers, key: provider_keys}}
           readinessProbe:
             httpGet: {path: /readyz, port: 8130}
             periodSeconds: 5

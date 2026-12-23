@@ -1,9 +1,11 @@
-"""Connection：企业添加的一个分析库连接（c4-model/report/code-connections.html 的 Connection、
-QueryLimits；表 rp_connection）。
+"""Connection：一个分析库连接（c4-model/report/code-connections.html 的 Connection、QueryLimits；
+表 rp_connection）。两种来历：企业自己添加的；平台提供的（数据平台开通企业时登记）。
 
-★ 连接属于添加它的企业（TenantOwned），按企业自动过滤：企业 A 的请求里查不到 B 的连接。
+★ 两种都属于一个企业（TenantOwned），按企业自动过滤：企业 A 的请求里查不到 B 的连接。
 ★ 密码只以 KMS 密文存（password_kms），界面、接口、日志都不回显，只在建新连接时解密。
 ★ 地址、库、账号、密码任何一项变了都要重新测试才能保存；保存时版本号 + 1，旧连接池随之作废。
+★ 平台提供的：企业看不到地址和账号，改不了、删不掉；撤销只清密码、标成已撤销，行留着 —— 上面
+  可能还建着数据集。
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID
 
 from atlas_tenancy import TenantOwned
-from sqlalchemy import Index, Integer, Text
+from sqlalchemy import Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT_PORT",
     "KIND_TEXT",
+    "ConnSource",
     "ConnStatus",
     "Connection",
     "ConnectionSpec",
@@ -39,10 +42,22 @@ __all__ = [
 class DbKind(StrEnum):
     POSTGRESQL = "postgresql"
     DORIS = "doris"
+    STARROCKS = "starrocks"
 
 
-KIND_TEXT = {DbKind.POSTGRESQL: "PostgreSQL", DbKind.DORIS: "Apache Doris"}
-DEFAULT_PORT = {DbKind.POSTGRESQL: 5432, DbKind.DORIS: 9030}
+KIND_TEXT = {
+    DbKind.POSTGRESQL: "PostgreSQL",
+    DbKind.DORIS: "Apache Doris",
+    DbKind.STARROCKS: "StarRocks",
+}
+DEFAULT_PORT = {DbKind.POSTGRESQL: 5432, DbKind.DORIS: 9030, DbKind.STARROCKS: 9030}
+
+
+class ConnSource(StrEnum):
+    #: 企业自己添加
+    OWN = "own"
+    #: 平台提供
+    PROVIDED = "provided"
 
 
 class SslMode(StrEnum):
@@ -55,6 +70,8 @@ class ConnStatus(StrEnum):
     OK = "ok"
     UNREACHABLE = "unreachable"
     AUTH_FAILED = "auth_failed"
+    #: 平台撤销了（只有平台提供的会这样）
+    REVOKED = "revoked"
 
 
 @dataclass(frozen=True)
@@ -92,22 +109,32 @@ RETEST_FIELDS = frozenset(
 
 class Connection(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_connection"
-    __table_args__ = (Index("uk_rp_connection_name", "tenant_uuid", "name", unique=True),)
+    __table_args__ = (
+        # 同一种来历里名字不重复：平台登记时不会和企业自己起的名字撞上
+        Index("uk_rp_connection_name", "tenant_uuid", "source", "name", unique=True),
+        # 一个企业、一个提供方只有一条，重复登记是覆盖；企业自己的 provider 为空，不受限
+        Index("uk_rp_connection_provider", "tenant_uuid", "provider", unique=True),
+    )
 
     id: Mapped[int] = pk()
     conn_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=ConnSource.OWN.value, server_default="own"
+    )
+    #: 平台提供的才有：谁登记的，如 dataplatform
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     host: Mapped[str] = mapped_column(Text, nullable=False)
     port: Mapped[int] = mapped_column(Integer, nullable=False)
     database_name: Mapped[str] = mapped_column(Text, nullable=False)
-    #: PostgreSQL：只列这个 Schema 的表；Doris 没有
+    #: PostgreSQL：只列这个 Schema 的表；Doris、StarRocks 没有
     schema_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     ssl_mode: Mapped[str] = mapped_column(Text, nullable=False, default=SslMode.DISABLE.value)
     account: Mapped[str] = mapped_column(Text, nullable=False)
-    #: KMS 密文；不回显
-    password_kms: Mapped[str] = mapped_column(Text, nullable=False)
+    #: KMS 密文；不回显。撤销后清空
+    password_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     timeout_s: Mapped[int] = mapped_column(Integer, nullable=False)
     max_concurrent: Mapped[int] = mapped_column(Integer, nullable=False)
     #: 最近一次测试看到的版本，如 PostgreSQL 16.4、Doris 3.0.6
@@ -122,6 +149,14 @@ class Connection(TenantOwned, Timestamps, Base):
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
 
     __mapper_args__: ClassVar[dict[str, Any]] = {"version_id_col": row_version}
+
+    @property
+    def provided(self) -> bool:
+        return self.source == ConnSource.PROVIDED
+
+    @property
+    def revoked(self) -> bool:
+        return self.status == ConnStatus.REVOKED
 
     def spec(self) -> ConnectionSpec:
         return ConnectionSpec(

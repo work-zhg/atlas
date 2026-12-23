@@ -24,6 +24,7 @@ const CAPS: Record<string, { label: string; href?: string }> = {
   skill_market: { label: "技能市场", href: "/settings/skills" },
   model_market: { label: "模型市场", href: "/settings/models" },
   memory_scopes: { label: "记忆作用域", href: "/settings/scopes" },
+  data_pipeline: { label: "同步与加工", href: "/data/runs" },
 };
 
 export default function SystemsPage() {

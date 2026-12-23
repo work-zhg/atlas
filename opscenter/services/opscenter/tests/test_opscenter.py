@@ -683,6 +683,35 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
     assert owner_only(entry, "DELETE", "/param-styles/kimi")
 
 
+def test_data_platform_is_registered_after_report() -> None:
+    """数据平台：开通企业时排在报表平台后面、关闭时在它前面；页面能看批次、重跑、补数据，
+    删不了东西，也碰不到别的运营接口。"""
+    from atlas_opscenter.gateway import Capability, proxy_allowed
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import system_registry
+    from conftest import OPS_URL
+
+    settings = OpsSettings(database_url=OPS_URL)
+    registry = system_registry(settings)
+    entry = registry.get("dataplatform")
+    assert entry is not None and entry.has(Capability.DATA_PIPELINE)
+    # 默认没有部署：开通、关闭企业、页面都当没有它
+    assert not registry.with_capability(Capability.DATA_PIPELINE)
+    settings.dataplatform_url = "http://dp:8140"
+    codes = [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
+    assert codes.index("dataplatform") > codes.index("report")
+    assert entry.after == ("report",)
+    assert proxy_allowed(entry, "GET", "/pipeline/overview")
+    assert proxy_allowed(entry, "POST", "/pipeline/runs/x/rerun")
+    assert not proxy_allowed(entry, "DELETE", "/pipeline/batches/x")
+    assert not proxy_allowed(entry, "GET", "/pipelines")
+    report = registry.get("report")
+    assert report is not None and not proxy_allowed(report, "GET", "/pipeline/overview")
+    # 只有可选的系统认「地址留空」：别的当配错，照样要调（调不通会说）
+    settings.report_url = ""
+    assert "report" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
+
+
 def test_registry_comes_from_code_and_addresses_from_params() -> None:
     """有哪些系统、能力、开通顺序在代码里，地址是系统参数：改了下一次调用就用新地址；
     运营中心自己走本机回环（Demo 式代码排查 2026-12-17 #10）。"""

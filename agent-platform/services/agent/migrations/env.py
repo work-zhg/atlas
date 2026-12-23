@@ -7,6 +7,8 @@ from alembic import context
 from atlas_agent.config import get_settings
 from atlas_agent.db import models  # noqa: F401  —— 触发所有表注册到 metadata
 from atlas_agent.db.base import Base
+from atlas_agent.exports import EXPORTS
+from atlas_dataexport import run_migrations
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, async_engine_from_config
 from sqlalchemy.pool import NullPool
@@ -41,7 +43,8 @@ def _do_run_migrations(connection: Connection) -> None:
         compare_server_default=True,
     )
     with context.begin_transaction():
-        context.run_migrations()
+        # 导出视图包在迁移外面：先撤、跑完照 exports.py 建回来
+        run_migrations(context, connection, EXPORTS)
 
 
 async def run_migrations_online() -> None:

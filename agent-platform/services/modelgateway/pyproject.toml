@@ -29,6 +29,8 @@ dependencies = [
   "atlas-opsapi",
   # 系统参数（param 字段）：运营中心改，不读环境变量
   "atlas-appconfig",
+  # 给数据平台的导出视图（exports.py）：迁移时建、测试时查
+  "atlas-dataexport",
   # 统一 Redis 客户端中间件（三池隔离、原子限流、Singleflight 协同缓存与跨副本失效广播）
   "atlas-redis",
   # 网关几个实例共用的状态

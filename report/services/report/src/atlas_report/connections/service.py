@@ -4,24 +4,28 @@
     改      地址、库、账号、密码任何一项变了要重新测试；版本号 + 1，旧连接池作废
     删      还有数据集建在上面就拒绝（扩展点 ConnectionUsage 由数据集领域实现）
     看表    列表和字段带库里的注释；进程里缓存 1 分钟
+    登记    平台提供的连接（register_provided）：同一个提供方只有一条，再登记一次就是覆盖
+    撤销    清掉密码、标成已撤销（revoke_provided），行留着
 
-只有报表管理员能做，入口先判。
+前几样只有报表管理员能做，入口先判；登记、撤销只有平台自己的系统能做（运营接口，api/provided.py）。
+平台提供的，企业来改、来删一律拒绝。
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 from uuid import UUID
 
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.types import utcnow
-from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..params import Params
 from .dialects import ColumnInfo, DbError, TableInfo
 from .model import (
@@ -29,6 +33,7 @@ from .model import (
     RETEST_FIELDS,
     Connection,
     ConnectionSpec,
+    ConnSource,
     ConnStatus,
     DbKind,
     QueryLimits,
@@ -162,22 +167,35 @@ class ConnectionService:
     async def test_saved(self, conn_uuid: UUID, draft: ConnectionDraft | None = None) -> TestReport:
         """测试已保存的连接；draft 给了就按改过的地址测（密码没填用原来的）。"""
         conn = await self.get(conn_uuid)
+        if draft is not None:
+            self._editable(conn)
+        if conn.password_kms is None:
+            raise Conflict("CONNECTION_REVOKED", f"平台停用了「{conn.name}」，不能测试")
         spec = draft.spec() if draft else conn.spec()
         password = (
             draft.password.get_secret_value()
             if draft and draft.password is not None
             else await self._decrypt(conn.password_kms)
         )
-        report = await self._test(spec, password)
+        report = await self._test(spec, password, trusted=conn.provided)
+        if conn.provided and not report.ok:
+            report = replace(report, message="暂时连不上，平台恢复后会自动好")
         if draft is None:
             await self._record(conn, report)
         return report
 
-    async def _test(self, spec: ConnectionSpec, password: str) -> TestReport:
+    async def _test(
+        self, spec: ConnectionSpec, password: str, *, trusted: bool = False
+    ) -> TestReport:
         system = await self._params()
         dialect = self.runner.dialect(spec.kind)
         return await self._tester.test(
-            dialect, spec, password, denied=system.denied_networks, allowed=system.allowed_networks
+            dialect,
+            spec,
+            password,
+            denied=system.denied_networks,
+            allowed=system.allowed_networks,
+            trusted=trusted,
         )
 
     # ── 改
@@ -216,6 +234,7 @@ class ConnectionService:
         self, conn_uuid: UUID, draft: ConnectionDraft, *, expected_version: int
     ) -> tuple[Connection, TestReport | None]:
         conn = await self.get(conn_uuid)
+        self._editable(conn)
         if conn.row_version != expected_version:
             raise Conflict("VERSION_CONFLICT", "这个分析库刚被别人改过，请刷新后再改")
         if draft.name.strip() != conn.name:
@@ -253,6 +272,7 @@ class ConnectionService:
 
     async def remove(self, conn_uuid: UUID) -> None:
         conn = await self.get(conn_uuid, lock="update")
+        self._editable(conn)
         used = await self._usage.datasets_on(self.session, conn_uuid) if self._usage else 0
         if used:
             raise Conflict(
@@ -263,11 +283,67 @@ class ConnectionService:
         await self.repo.delete(conn)
         await self.runner.drop(conn_uuid)
 
+    # ── 平台提供的
+
+    async def register_provided(self, provider: str, draft: ConnectionDraft) -> Connection:
+        """平台给当前企业登记一个连接。连得上才存；再登记一次就是覆盖（换密码、换地址、撤销之后
+        重新开通都走这里），连接编号不变，建在上面的数据集接着用。"""
+        if draft.password is None:
+            raise Invalid("PASSWORD_REQUIRED", "要带上密码")
+        spec = draft.spec()
+        report = await self._test(spec, draft.password.get_secret_value(), trusted=True)
+        if not report.ok:
+            raise Invalid("CONNECTION_TEST_FAILED", report.message, report=report.view())
+        limits = draft.limits(await self._params())
+        conn = await self.repo.by_provider(provider)
+        if conn is None:
+            conn = Connection(
+                source=ConnSource.PROVIDED.value, provider=provider, created_by=provider
+            )
+            self.repo.add(conn)
+        conn.name = draft.name.strip()
+        conn.description = (draft.description or "").strip() or None
+        conn.kind, conn.host, conn.port = spec.kind.value, spec.host, spec.port
+        conn.database_name, conn.schema_name = spec.database, spec.schema
+        conn.ssl_mode, conn.account = spec.ssl_mode.value, spec.account
+        conn.password_kms = await self._encrypt(draft.password)
+        conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
+        self._mark(conn, report)
+        try:
+            await self.repo.save()
+        except IntegrityError as exc:
+            raise Conflict(
+                "CONNECTION_REGISTERING", "同一个连接正在登记，或者名字和别的平台连接重了"
+            ) from exc
+        self.runner.forget_schema(conn.conn_uuid)
+        return conn
+
+    async def revoke_provided(self, provider: str) -> None:
+        """清掉密码、标成已撤销，立刻取不到数。没登记过、撤过了都算成功。"""
+        conn = await self.repo.by_provider(provider)
+        if conn is None or conn.revoked:
+            return
+        conn.password_kms = None
+        conn.status, conn.status_reason = ConnStatus.REVOKED.value, "平台停用了这个分析库"
+        await self.repo.save()
+        await self.runner.drop(conn.conn_uuid)
+
+    @staticmethod
+    def _editable(conn: Connection) -> None:
+        if conn.provided:
+            raise Forbidden(
+                "CONNECTION_PROVIDED", f"「{conn.name}」由平台提供，不能修改，也不能删除"
+            )
+
     async def mark_failure(self, conn: Connection, status: ConnStatus, reason: str) -> None:
         """取数时连不上、认证失败：记在连接上，分析库页能看到。不动版本号。"""
         await self.session.execute(
             update(Connection)
-            .where(Connection.conn_uuid == conn.conn_uuid)
+            # 撤销了的不改回「连不上」
+            .where(
+                Connection.conn_uuid == conn.conn_uuid,
+                Connection.status != ConnStatus.REVOKED.value,
+            )
             .values(status=status.value, status_reason=reason[:500])
             .execution_options(synchronize_session=False)
         )
@@ -285,7 +361,10 @@ class ConnectionService:
             values |= {"server_version": probe.server_version, "writable": probe.writable}
         await self.session.execute(
             update(Connection)
-            .where(Connection.conn_uuid == conn.conn_uuid)
+            .where(
+                Connection.conn_uuid == conn.conn_uuid,
+                Connection.status != ConnStatus.REVOKED.value,
+            )
             .values(**values)
             .execution_options(synchronize_session=False)
         )

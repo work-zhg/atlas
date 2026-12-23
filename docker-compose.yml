@@ -195,6 +195,21 @@ services:
         psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_report"
     restart: "no"
 
+  # 数据平台（atlas-dataplatform）的库：同一实例上的独立 database，同款幂等写法。
+  # 只存定义、批次、运行记录和发布库的登记；业务数据在分析库 StarRocks 里（deploy/local/60-starrocks.yaml）
+  dataplatform-init-db:
+    image: postgres:16-alpine
+    container_name: atlas-dataplatform-initdb
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "postgresql://atlas:atlas@postgres:5432/atlas"
+        -tc "SELECT 1 FROM pg_database WHERE datname='atlas_dataplatform'" | grep -q 1 ||
+        psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_dataplatform"
+    restart: "no"
+
   # 用户中心（atlas-usercenter）的库：同一实例上的独立 database，与 skill-init-db 同款幂等写法。
   usercenter-init-db:
     image: postgres:16-alpine

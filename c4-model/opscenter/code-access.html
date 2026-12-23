@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：运营中心 - 运营服务 - 权限与审计</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "目标领域模型。运营人员是用户中心里系统租户的人，和其他系统一样统一登录；能进哪些模块、到什么级别，由用户中心里各模块数据编码的授权决定；只追加的运营审计。整体设计见 design-opscenter.html",
   "component": "权限与审计",
   "package": "atlas_opscenter.access（目标模型）",
-  "overview": "运营中心不再有自己的账号和登录。运营人员是用户中心里「系统租户」的人：在统一登录页用系统租户的企业代码登录，请求经 API 网关验过 JWT、写上身份头才进来。能不能进运营中心，和进别的应用一样看用户中心的授权快照；运营中心这个应用标了「仅系统租户」，普通租户开不了，取快照一律不可访问。\n\n进来之后能做什么，按模块判。运营中心分成若干模块：租户模块，以及每个登记的系统一个模块（用户中心、Atlas、知识库、技能、MCP 网关、模型平台、记忆服务）。每个模块在用户中心里是一个数据编码，系统租户的管理员给人（或部门）授这个编码的「全部」级别：只读能看，读写能改，Owner 还能做不可恢复的操作。例：小周有「MCP 运营 · 读写」「模型运营 · 只读」，他能改 MCP 网关的系统参数，只能看模型平台的，看不到别的模块。角色只管不属于任何模块的功能，现在只有看运营审计（ops:audit）。\n\n本领域回答三件事：这个请求是谁、能进哪些模块（PrincipalResolver）；这个动作够不够级别（AccessPolicy）；谁在什么时候对哪个模块做过什么（AuditLog）。另外，运营中心自己的应用目录（应用、每个模块的数据编码、操作码、内置角色）在启动时同步进用户中心（CatalogSync），授权仍由人在用户中心里做。",
+  "overview": "运营中心不再有自己的账号和登录。运营人员是用户中心里「系统租户」的人：在统一登录页用系统租户的企业代码登录，请求经 API 网关验过 JWT、写上身份头才进来。能不能进运营中心，和进别的应用一样看用户中心的授权快照；运营中心这个应用标了「仅系统租户」，普通租户开不了，取快照一律不可访问。\n\n进来之后能做什么，按模块判。运营中心分成若干模块：租户模块，以及每个登记的系统一个模块（用户中心、Atlas、知识库、技能、MCP 网关、模型平台、记忆服务、数据平台）。每个模块在用户中心里是一个数据编码，系统租户的管理员给人（或部门）授这个编码的「全部」级别：只读能看，读写能改，Owner 还能做不可恢复的操作。例：小周有「MCP 运营 · 读写」「模型运营 · 只读」，他能改 MCP 网关的系统参数，只能看模型平台的，看不到别的模块。角色只管不属于任何模块的功能，现在只有看运营审计（ops:audit）。\n\n本领域回答三件事：这个请求是谁、能进哪些模块（PrincipalResolver）；这个动作够不够级别（AccessPolicy）；谁在什么时候对哪个模块做过什么（AuditLog）。另外，运营中心自己的应用目录（应用、每个模块的数据编码、操作码、内置角色）在启动时同步进用户中心（CatalogSync），授权仍由人在用户中心里做。",
   "elements": [
     {
       "id": "resolver",
@@ -203,7 +203,7 @@
       "kind": "class",
       "name": "OpsModule",
       "stereotype": "值对象",
-      "responsibility": "运营中心的一个模块，也是用户中心里的一个数据编码。租户模块固定是 OpsTenant；每个登记的系统一个，数据编码写在系统登记里：用户中心 OpsUserCenter（应用目录）、Atlas OpsAtlas、知识库 OpsKnowledge、技能 OpsSkill、MCP 网关 OpsMcp、模型平台 OpsModel、记忆服务 OpsMemory。",
+      "responsibility": "运营中心的一个模块，也是用户中心里的一个数据编码。租户模块固定是 OpsTenant；每个登记的系统一个，数据编码写在系统登记里：用户中心 OpsUserCenter（应用目录）、Atlas OpsAtlas、知识库 OpsKnowledge、技能 OpsSkill、MCP 网关 OpsMcp、模型平台 OpsModel、记忆服务 OpsMemory、数据平台 OpsDataPlatform。",
       "attributes": [
         [
           "+",

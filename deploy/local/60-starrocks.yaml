@@ -1,0 +1,247 @@
+# 分析库 StarRocks，存算分离（agent-platform/doc/design/data-platform-design.html 第 4 节）：
+#   入口节点 fe   接请求、管元信息
+#   计算节点 cn   执行查询和写入，本地只有缓存
+#   数据          对象存储里的桶 atlas-warehouse，只存一份
+#
+# 由 deploy/local/warehouse.sh 部署（ATLAS_DATAPLATFORM=on 时 apply.sh 会调它），顺带建桶、建 Secret、登记
+# 计算节点、建库和账号。
+#
+# ★ 加计算节点：改 cn 的 replicas，再跑一次 warehouse.sh init（登记新节点）。数据在对象存储里，不用搬。
+# ★ 入口节点现在一台：它的元信息在 PVC 里，重启要一两分钟，这期间报表查不了、任务等着重试。要高可用时改成
+#   三台（官方镜像会自己组成一组，要给它 root 密码：环境变量 MYSQL_PWD）。
+# ★ 计算节点不知道 root 密码，也不知道对象存储的密钥是哪来的：官方镜像的入口脚本会拿 root 密码把自己登记
+#   进去，这里不用它，改由 bootstrap 登记。执行查询的地方不放能管整个库的密码。
+# ★ 不许读外部文件：FILES() 能直接读对象存储和本地文件，不看表权限，也没有开关能关掉它。靠它够不着东西：
+#   fe 的 core-site.xml 关掉本地文件系统；网络策略只放行对象存储和 DNS；Pod 里不挂云身份，密钥只在 fe 的配置
+#   文件里，不自带密钥读不到。语句黑名单（fe.conf 打开、bootstrap 加规则）只是多一道：EXPLAIN ANALYZE、
+#   PREPARE 的写法绕得过。
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: atlas-starrocks-fe, namespace: atlas-warehouse}
+data:
+  fe.conf: |
+    LOG_DIR = ${STARROCKS_HOME}/log
+    DATE = "$(date +%Y%m%d-%H%M%S)"
+    JAVA_OPTS="-Dlog4j2.formatMsgNoLookups=true -Xmx__WAREHOUSE_FE_HEAP_MB__m -XX:+UseG1GC -XX:ErrorFile=${LOG_DIR}/hs_err_pid%p.log -Djava.security.policy=${STARROCKS_HOME}/conf/udf_security.policy"
+    sys_log_level = INFO
+    sys_log_delete_age = 3d
+    audit_log_delete_age = 7d
+    http_port = 8030
+    rpc_port = 9020
+    query_port = 9030
+    edit_log_port = 9010
+    # 存算分离
+    run_mode = shared_data
+    cloud_native_meta_port = 6090
+    cloud_native_storage_type = S3
+    enable_load_volume_from_conf = true
+    aws_s3_path = atlas-warehouse
+    aws_s3_endpoint = http://__OSS_ADDR__
+    aws_s3_region = us-east-1
+    aws_s3_access_key = ${WAREHOUSE_S3_ACCESS_KEY}
+    aws_s3_secret_key = ${WAREHOUSE_S3_SECRET_KEY}
+    # 语句黑名单的规则由 bootstrap 加，开关在这里：重启后仍然是开的
+    enable_sql_blacklist = true
+  # ★ 关掉本地文件系统：不然 FILES('file:///…') 读得到入口节点上的文件
+  core-site.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property><name>fs.file.impl</name><value>disabled.local.files</value></property>
+      <property><name>fs.file.impl.disable.cache</name><value>true</value></property>
+    </configuration>
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: atlas-starrocks-cn, namespace: atlas-warehouse}
+data:
+  cn.conf: |
+    sys_log_level = INFO
+    sys_log_roll_num = 5
+    be_port = 9060
+    be_http_port = 8040
+    heartbeat_service_port = 9050
+    brpc_port = 8060
+    starlet_port = 9070
+    # 占容器内存上限的比例
+    mem_limit = 80%
+    # 本地缓存：满了自己淘汰旧的，不会把磁盘写满
+    datacache_disk_size = __WAREHOUSE_CACHE_SIZE__
+---
+# 入口节点之间、以及它自己认自己用的名字（每个 Pod 一个）
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-starrocks-fe-peers, namespace: atlas-warehouse}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: atlas-starrocks-fe}
+  ports: [{name: query, port: 9030}]
+---
+# 给数据平台、报表平台、同步 Pod 连的
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-starrocks-fe, namespace: atlas-warehouse}
+spec:
+  selector: {app: atlas-starrocks-fe}
+  ports:
+    - {name: query, port: 9030}
+    - {name: http, port: 8030}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-starrocks-cn, namespace: atlas-warehouse}
+spec:
+  clusterIP: None
+  # 还没登记的节点也要能按名字找到：登记时入口节点会回连它
+  publishNotReadyAddresses: true
+  selector: {app: atlas-starrocks-cn}
+  ports: [{name: http, port: 8040}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: atlas-starrocks-fe, namespace: atlas-warehouse}
+spec:
+  serviceName: atlas-starrocks-fe-peers
+  replicas: 1
+  selector: {matchLabels: {app: atlas-starrocks-fe}}
+  template:
+    metadata:
+      labels: {app: atlas-starrocks-fe}
+      annotations: {atlas/config: "__WAREHOUSE_CONFIG_SUM__"}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # 镜像里的 starrocks 用户
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: fe
+          image: docker.io/starrocks/fe-ubuntu:4.1.9
+          command: ["/opt/starrocks/fe_entrypoint.sh", "atlas-starrocks-fe"]
+          env:
+            - {name: HOST_TYPE, value: FQDN}
+            - {name: CONFIGMAP_MOUNT_PATH, value: /etc/starrocks}
+            - {name: LOG_CONSOLE, value: "1"}
+            - {name: TZ, value: Asia/Shanghai}
+            - name: WAREHOUSE_S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: atlas-warehouse-s3, key: access_key}}
+            - name: WAREHOUSE_S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: atlas-warehouse-s3, key: secret_key}}
+          ports: [{containerPort: 9030, name: query}, {containerPort: 8030, name: http}]
+          startupProbe:
+            httpGet: {path: /api/health, port: 8030}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/health, port: 8030}
+            periodSeconds: 5
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+          resources:
+            requests: {cpu: 100m, memory: 1Gi}
+            limits: {memory: __WAREHOUSE_FE_MEMORY__}
+          volumeMounts:
+            - {name: meta, mountPath: /opt/starrocks/fe/meta}
+            - {name: log, mountPath: /opt/starrocks/fe/log}
+            - {name: config, mountPath: /etc/starrocks, readOnly: true}
+      volumes:
+        - name: log
+          emptyDir: {sizeLimit: 2Gi}
+        - name: config
+          configMap: {name: atlas-starrocks-fe}
+  volumeClaimTemplates:
+    - metadata: {name: meta}
+      spec:
+        storageClassName: __WAREHOUSE_STORAGE_CLASS__
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: atlas-starrocks-cn, namespace: atlas-warehouse}
+spec:
+  serviceName: atlas-starrocks-cn
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: atlas-starrocks-cn}}
+  template:
+    metadata:
+      labels: {app: atlas-starrocks-cn}
+      annotations: {atlas/config: "__WAREHOUSE_CONFIG_SUM__"}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # 镜像里的 starrocks 用户
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: cn
+          image: docker.io/starrocks/cn-ubuntu:4.1.9
+          # 不用官方的入口脚本（见文件头）：只起进程，登记由 bootstrap 做
+          command: ["/opt/starrocks/cn/bin/start_cn.sh", "--logconsole"]
+          env:
+            - {name: HOST_TYPE, value: FQDN}
+            - {name: TZ, value: Asia/Shanghai}
+          ports: [{containerPort: 8040, name: http}, {containerPort: 9050, name: heartbeat}]
+          startupProbe:
+            httpGet: {path: /api/health, port: 8040}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/health, port: 8040}
+            periodSeconds: 5
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits: {memory: __WAREHOUSE_CN_MEMORY__}
+          volumeMounts:
+            - {name: cache, mountPath: /opt/starrocks/cn/storage}
+            - {name: log, mountPath: /opt/starrocks/cn/log}
+            - {name: config, mountPath: /opt/starrocks/cn/conf/cn.conf, subPath: cn.conf, readOnly: true}
+      volumes:
+        - name: log
+          emptyDir: {sizeLimit: 2Gi}
+        - name: config
+          configMap: {name: atlas-starrocks-cn}
+  volumeClaimTemplates:
+    - metadata: {name: cache}
+      spec:
+        storageClassName: __WAREHOUSE_STORAGE_CLASS__
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 30Gi}}
+---
+# 进：同命名空间里互通；数据平台、报表平台连入口节点；同步 Pod 还要连计算节点（写数据时入口节点让它直接写过去）
+# 出：只到对象存储和 DNS
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: atlas-starrocks, namespace: atlas-warehouse}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {}}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [atlas-dataplatform, atlas-dataplatform-worker, atlas-report]}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-sync}}
+      ports:
+        - {protocol: TCP, port: 9030}
+        - {protocol: TCP, port: 8030}
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-sync}}
+      ports: [{protocol: TCP, port: 8040}]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # 对象存储：服务器上是 atlas-infra 的 MinIO，本机是宿主上的
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-infra}}
+          podSelector: {matchLabels: {app: minio}}
+        - ipBlock: {cidr: __HOST_IP__/32}
+      ports: [{protocol: TCP, port: 9000}]

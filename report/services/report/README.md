@@ -1,6 +1,6 @@
 # 报表平台（report）
 
-企业添加自己的分析库（PostgreSQL、Doris），把一张表建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
+企业添加自己的分析库（PostgreSQL、Doris、StarRocks），或者用平台登记好的「平台数据」，把一张表建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
 分析库里的业务数据不复制进来，每次取数现查；报表平台只读：只发查询，不建表、不改数据。
 设计、原理、C4 图见 `c4-model/report/design-report.html`；界面原型 `agent-platform/doc/prototype/report.html`。
 
@@ -24,7 +24,11 @@
 
 失败统一 `{code, message, details}`。取数失败不是 HTTP 错误：`{ok: false, failure: {code, message}}`，code 有
 `NO_PERMISSION`（`details.ask` 是能找谁申请）、`FIELD_CHANGED`、`METRIC_DELETED`、`METRIC_BROKEN`、
-`DATASET_DELETED`、`CONNECTION_DELETED`、`TIMEOUT`、`UNREACHABLE`、`BUSY`、`BAD_QUERY`。
+`DATASET_DELETED`、`CONNECTION_DELETED`、`CONNECTION_REVOKED`（平台停用了它提供的连接）、`TIMEOUT`、`UNREACHABLE`、`BUSY`、`BAD_QUERY`。
+
+**平台提供的连接**（`/ops/v1/tenants/{企业}/provided-connections`，`api/provided.py`，网关不登记）：平台里别的系统替企业登记的分析库，现在只有
+数据平台。每个提供方一把签名密钥（环境变量 `ATLAS_REPORT_PROVIDER_KEYS`，JSON `{编码: 密钥}`），只能动自己名下的。企业能用
+它建数据集，不能改、不能删，也看不到地址和账号；地址不经「不许连平台网段」的检查，因为它不是企业填的。
 
 **运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
 再清 `atlas:report:t:{租户}:*` 的 Redis 键；分析库本身一样不动）、系统参数、系统任务。

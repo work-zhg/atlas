@@ -58,6 +58,7 @@ const FAILURE_ICON: Record<string, IconName> = {
   METRIC_BROKEN: "warn",
   DATASET_DELETED: "warn",
   CONNECTION_DELETED: "warn",
+  CONNECTION_REVOKED: "warn",
   TIMEOUT: "clock",
   UNREACHABLE: "alert",
 };
@@ -69,6 +70,7 @@ const FAILURE_TITLE: Record<string, string> = {
   METRIC_BROKEN: "指标无法计算",
   DATASET_DELETED: "数据集已删除",
   CONNECTION_DELETED: "分析库已删除",
+  CONNECTION_REVOKED: "分析库已停用",
   TIMEOUT: "查询超时",
   UNREACHABLE: "数据源连接失败",
   BUSY: "排队中",

@@ -25,18 +25,21 @@ def _iso(v: Any) -> str | None:
 
 
 def connection_view(c: Connection, datasets: int | None = None) -> dict[str, Any]:
+    """平台提供的：地址、端口、库、账号都不给（一律 null），企业只用它看表、建数据集。"""
+    hidden = c.provided
     return {
         "conn_uuid": str(c.conn_uuid),
         "name": c.name,
         "description": c.description,
         "kind": c.kind,
         "kind_text": KIND_TEXT.get(DbKind(c.kind), c.kind),
-        "host": c.host,
-        "port": c.port,
-        "database": c.database_name,
+        "source": c.source,
+        "host": None if hidden else c.host,
+        "port": None if hidden else c.port,
+        "database": None if hidden else c.database_name,
         "schema": c.schema_name,
         "ssl_mode": c.ssl_mode,
-        "account": c.account,
+        "account": None if hidden else c.account,
         "timeout_s": c.timeout_s,
         "max_concurrent": c.max_concurrent,
         "server_version": c.server_version,

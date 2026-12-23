@@ -23,6 +23,7 @@
 !infra-platform/libs/opsapi/
 !infra-platform/libs/kmsclient/
 !infra-platform/libs/netguard/
+!infra-platform/libs/dataexport/
 !agent-platform/services/skill/
 !agent-platform/services/knowledge/
 !agent-platform/services/memory/
@@ -36,6 +37,7 @@
 !kms/services/kms/
 !coderepo/services/coderepo/
 !report/services/report/
+!dataplatform/services/dataplatform/
 # 由 uv.lock 导出的第三方依赖（构建前由 docker/app/requirements.sh 生成）
 !docker/app/requirements.txt
 **/__pycache__/

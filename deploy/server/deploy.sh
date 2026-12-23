@@ -85,7 +85,8 @@ if [ "$TARGET" = local ] || ssh -o BatchMode=yes -o ConnectTimeout=5 "$TARGET" t
     missing+=("库 atlas_config 还在：先跑 deploy/server/skill-cutover.sh（配置服务改为技能应用的一次性切换）")
   fi
   if [ "$MODE" != infra ]; then
-    out="$(ATLAS_SERVER="$TARGET" ATLAS_OBSERVABILITY="$OBSERVABILITY" deploy/server/images.sh check 2>&1)" \
+    out="$(ATLAS_SERVER="$TARGET" ATLAS_OBSERVABILITY="$OBSERVABILITY" \
+      ATLAS_DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}" deploy/server/images.sh check 2>&1)" \
       || missing+=("$out")
     # app、frontends：没指定就用服务器上最新的构建标签（images.sh 每次构建打一个新的）
     have="$(on_server "ctr -n k8s.io images ls -q")"
@@ -174,7 +175,7 @@ fi
 # 首次部署之后才加的库：10-infra 的 init SQL 只在数据目录为空时执行，已部署的服务器在这里补建
 # （幂等；app 模式也跑 —— 新服务的库要在它的 Deployment 迁移之前就有）
 for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter atlas_kms atlas_coderepo atlas_report \
-          atlas_devicegw; do
+          atlas_devicegw atlas_dataplatform; do
   if ! kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -tAc \
        "SELECT 1 FROM pg_database WHERE datname='${db}'" | grep -q 1; then
     kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -c "CREATE DATABASE ${db}"
@@ -207,6 +208,7 @@ ATLAS_HOST_IP="$SERVER_IP" \
 ATLAS_PG_ADDR="postgres.${INFRA}:5432" ATLAS_REDIS_ADDR="redis.${INFRA}:6379" \
 ATLAS_OSS_ADDR="minio.${INFRA}:9000" ATLAS_QDRANT_ADDR="qdrant.${INFRA}:6333" \
 ATLAS_OTEL_ADDR="otel-collector.${INFRA}:4318" \
+ATLAS_PG_EXEC="kubectl -n atlas-infra exec -i statefulset/postgres --" \
 ATLAS_PUBLIC_ORIGIN="${PUBLIC_SCHEME}://${PUBLIC_HOST}" ATLAS_APP_IMAGE="$APP_IMAGE" \
   deploy/local/apply.sh
 # LiteLLM 已退役（apply.sh 删了它的 Deployment）：它的库也删掉。FORCE 断开残留连接（幂等）

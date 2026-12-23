@@ -53,5 +53,10 @@
     "code": "report.connection-password",
     "purpose": "报表平台：企业添加的分析库的登录密码",
     "callers": {"report": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "dataplatform.account-password",
+    "purpose": "数据平台：业务库只读账号、分析库平台账号的密码",
+    "callers": {"dataplatform": ["encrypt", "decrypt", "rewrap"]}
   }
 ]

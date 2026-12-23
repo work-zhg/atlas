@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 
 from alembic import context
+from atlas_dataexport import run_migrations
 from atlas_usercenter.db.models import Base
+from atlas_usercenter.exports import EXPORTS
 from atlas_usercenter.settings import get_settings
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -31,7 +33,8 @@ def run_migrations_offline() -> None:
 def _run(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
-        context.run_migrations()
+        # 导出视图包在迁移外面：先撤、跑完照 exports.py 建回来
+        run_migrations(context, connection, EXPORTS)
 
 
 async def run_migrations_online() -> None:

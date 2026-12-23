@@ -19,6 +19,7 @@ CORE_ALLOWED = {
     "repositories/run_record.py",
     "repositories/skill_usage.py",
     "browser/login.py",
+    "browser/host.py",
 }
 
 _RAW_SQL = re.compile(r"\b(?:sa\.)?text\(\s*[\"']")

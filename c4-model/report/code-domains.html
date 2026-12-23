@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：报表平台 - 报表服务 - 领域总览</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -33,7 +33,7 @@
   "description": "目标模型，只画期望的样子。五个领域，只画对外入口、跨领域的值对象和扩展点，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html。整体设计见 design-report.html，方案见 report-design.html",
   "component": "领域总览",
   "package": "atlas_report",
-  "overview": "报表服务分成五个领域。身份与权限回答「这个人是谁、是不是报表管理员、能不能看某个数据集的数据」，全部来自用户中心。分析库管企业添加的连接：测试、读表结构、按库类型的写法，以及在库上只读地执行一条查询。数据集管口径和权限：一张表、字段的含义、指标表达式、公开或私有，以及表结构变了怎么办。看板管排版和筛选：一组图表（一张图只属于一个看板）、筛选器、草稿和发布。取数把一份结构化查询变成 SQL 去分析库取数：先问权限、再核对字段、再查缓存，最后才碰分析库。\n\n依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 分析库；身份与权限被入口、取数、数据集用，自己不依赖别的领域。两个值对象跨领域使用：StructuredQuery（取数定义的「结构化查询」）由取数领域定义，看板把它存成图表的取数定义，编辑器预览和第二期的智能体也直接交给取数；MetricExpr（指标表达式的语法树）由数据集领域定义，取数领域把它翻译成 SQL。\n\n扩展点两个，都在分析库领域：Dialect 是一类数据库的连接方式和 SQL 写法，加一种库只加一个实现，数据集、图表一张不动；ConnectionUsage 让分析库在删除前问「还有没有数据集在用」，由数据集领域实现，分析库因此不依赖数据集。图上每个元素第一行写着它属于哪个领域。\n\n报表平台按企业分开：身份与权限把请求头里的企业和用户中心的授权快照核对后进入企业作用域，之后五个领域的表都由 atlas_tenancy 按当前企业自动过滤；Redis 的键都以企业打头。企业的创建、删除和系统参数走运营接口，不属于这五个领域，见 code-ops.html。",
+  "overview": "报表服务分成五个领域。身份与权限回答「这个人是谁、是不是报表管理员、能不能看某个数据集的数据」，全部来自用户中心。分析库管两种连接，平台登记的和企业添加的：测试、读表结构、按库类型的写法，以及在库上只读地执行一条查询。数据集管口径和权限：一张表、字段的含义、指标表达式、公开或私有，以及表结构变了怎么办。看板管排版和筛选：一组图表（一张图只属于一个看板）、筛选器、草稿和发布。取数把一份结构化查询变成 SQL 去分析库取数：先问权限、再核对字段、再查缓存，最后才碰分析库。\n\n依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 分析库；身份与权限被入口、取数、数据集用，自己不依赖别的领域。两个值对象跨领域使用：StructuredQuery（取数定义的「结构化查询」）由取数领域定义，看板把它存成图表的取数定义，编辑器预览和第二期的智能体也直接交给取数；MetricExpr（指标表达式的语法树）由数据集领域定义，取数领域把它翻译成 SQL。\n\n扩展点两个，都在分析库领域：Dialect 是一类数据库的连接方式和 SQL 写法，加一种库只加一个实现，数据集、图表一张不动；ConnectionUsage 让分析库在删除前问「还有没有数据集在用」，由数据集领域实现，分析库因此不依赖数据集。图上每个元素第一行写着它属于哪个领域。\n\n报表平台按企业分开：身份与权限把请求头里的企业和用户中心的授权快照核对后进入企业作用域，之后五个领域的表都由 atlas_tenancy 按当前企业自动过滤；Redis 的键都以企业打头。企业的创建、删除，平台提供的连接的登记、撤销，还有系统参数，都走运营接口，不属于这五个领域，见 code-ops.html。",
   "elements": [
     {
       "id": "entry",
@@ -256,7 +256,7 @@
         -0.75,
         5.55
       ],
-      "responsibility": "【分析库】在一个分析库上只读执行一条查询：占同时查询槽位、连前查 IP、超时、多取一行。详见 code-connections.html。",
+      "responsibility": "【分析库】在一个分析库上只读执行一条查询：占同时查询槽位、企业填的地址连前查 IP、超时、多取一行。详见 code-connections.html。",
       "attributes": [
         [
           "",
@@ -283,7 +283,7 @@
         1.75,
         5.55
       ],
-      "responsibility": "【分析库】添加（测试通过才保存）、改、删、测试连接；列表和字段（带库里的注释）。详见 code-connections.html。",
+      "responsibility": "【分析库】企业的：添加（测试通过才保存）、改、删、测试；平台提供的：只能登记、撤销；列表和字段（带库里的注释）。详见 code-connections.html。",
       "attributes": [
         [
           "",
@@ -294,6 +294,10 @@
         [
           "+",
           "add · update · test · remove"
+        ],
+        [
+          "+",
+          "register_provided · revoke_provided"
         ],
         [
           "+",
@@ -331,13 +335,13 @@
     {
       "id": "ad",
       "kind": "class",
-      "name": "PostgresDialect · DorisDialect",
+      "name": "PostgresDialect · DorisDialect · StarRocksDialect",
       "stereotype": "适配器",
       "at": [
         -0.75,
         8.75
       ],
-      "responsibility": "【分析库】PostgreSQL（asyncpg，只读事务，$1 参数，to_char）；Doris（aiomysql 走 MySQL 协议，%s 参数，DATE_FORMAT，没有只读事务）。StarRocks、MySQL、ClickHouse 以后各加一个。",
+      "responsibility": "【分析库】PostgreSQL（asyncpg，只读事务，$1 参数，to_char）；Doris（aiomysql 走 MySQL 协议，%s 参数，DATE_FORMAT，没有只读事务）；StarRocks（同样走 MySQL 协议，单独一套写法）。MySQL、ClickHouse 以后各加一个。",
       "attributes": [
         [
           "",
@@ -465,8 +469,8 @@
     {
       "name": "管分析库",
       "entry": "ConnectionService",
-      "callers": "管理接口、数据集",
-      "description": "添加前必须测试通过；在用的不能删"
+      "callers": "管理接口、运营接口、数据集",
+      "description": "企业自己的，添加前必须测试通过，在用的不能删；平台提供的由平台登记、撤销，企业只能用"
     },
     {
       "name": "在分析库上只读执行",

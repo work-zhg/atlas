@@ -61,6 +61,10 @@ class ReportSettings(AppSettings):
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
 
+    #: 平台里能给企业登记分析库连接的系统，每个一把签名密钥（JSON：{"dataplatform": "…"}）。
+    #: 这把密钥只能登记和撤销自己名下的连接（api/provided.py），进不了别的运营接口。空 = 没启用
+    provider_keys: dict[str, SecretStr] = Field(default_factory=dict)
+
     # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
 
     #: 「报表数据集」数据编码：只有私有数据集登记成它的数据对象

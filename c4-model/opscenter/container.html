@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：运营中心</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -129,7 +129,7 @@
         1.2
       ],
       "name": "运营控制台",
-      "description": "运营人员的界面，按模块组织：租户（含自助注册的设置和注册记录），以及每个系统一个模块（应用目录、运行环境、份额、系统参数、系统任务）；只显示有权限的模块，没有级别的按钮置灰；另有运营审计。"
+      "description": "运营人员的界面，按模块组织：租户（含自助注册的设置和注册记录），以及每个系统一个模块（应用目录、运行环境、份额、系统参数、系统任务；数据平台的批次、运行、补数据）；只显示有权限的模块，没有级别的按钮置灰；另有运营审计。"
     },
     {
       "id": "server",
@@ -154,6 +154,17 @@
       ],
       "name": "运营库",
       "description": "运营审计、租户操作的进度，自助注册的设置、注册记录和限频计数。不存账号、角色和授权，也不存密码。"
+    },
+    {
+      "id": "dataplatform",
+      "kind": "system",
+      "name": "数据平台",
+      "description": "每天把各业务系统的数据搬进分析库、整理好，按企业分开给报表平台读。没有自己的页面，由运营中心的模块来管。",
+      "tag": "同级服务",
+      "at": [
+        2.4,
+        4.1
+      ]
     }
   ],
   "relationships": [
@@ -225,6 +236,12 @@
       "from": "server",
       "to": "memory",
       "description": "改系统参数、看系统任务；开通时为租户创建、关闭时删除它的数据",
+      "technology": "JSON/HTTP（运营接口，带运营凭据）"
+    },
+    {
+      "from": "server",
+      "to": "dataplatform",
+      "description": "看批次和失败原因，重跑、补数据；改系统参数；开通时为租户建发布库、关闭时删除它的数据",
       "technology": "JSON/HTTP（运营接口，带运营凭据）"
     }
   ]

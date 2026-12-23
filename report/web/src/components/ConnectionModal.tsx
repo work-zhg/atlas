@@ -48,7 +48,7 @@ const EMPTY: Form = {
 export const KIND_BADGE: Record<string, [string, string]> = {
   postgresql: ["PG", "#336791"],
   doris: ["Doris", "#1677ff"],
-  starrocks: ["SR", "#94a3b8"],
+  starrocks: ["SR", "#0f766e"],
   mysql: ["MySQL", "#94a3b8"],
   clickhouse: ["CH", "#94a3b8"],
 };
@@ -96,12 +96,12 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
       setF({
         name: conn.name,
         kind: conn.kind,
-        host: conn.host,
+        host: conn.host ?? "",
         port: conn.port,
-        database: conn.database,
+        database: conn.database ?? "",
         schema: conn.schema ?? "",
         ssl_mode: conn.ssl_mode,
-        account: conn.account,
+        account: conn.account ?? "",
         password: "",
         description: conn.description ?? "",
         timeout_s: conn.timeout_s,
@@ -228,11 +228,11 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
           <div style={{ display: "grid", gridTemplateColumns: "100px 1fr", gap: 12, alignItems: "start" }}>
             {row("名称", <Input value={f.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} placeholder="如 经营分析库" />)}
             {row(
-              f.kind === "doris" ? "FE 地址" : "地址",
+              f.kind !== "postgresql" ? "FE 地址" : "地址",
               <Input value={f.host} onChange={(e) => set({ host: e.target.value })} placeholder="域名或 IP" />,
             )}
             {row(
-              f.kind === "doris" ? "查询端口" : "端口",
+              f.kind !== "postgresql" ? "查询端口" : "端口",
               <InputNumber min={1} max={65535} value={f.port} onChange={(v) => set({ port: v })} placeholder={String(kind?.port ?? "")} style={{ width: 140 }} />,
             )}
             {row("数据库", <Input value={f.database} onChange={(e) => set({ database: e.target.value })} />)}

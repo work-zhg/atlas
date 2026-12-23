@@ -31,6 +31,7 @@ data:
     CREATE DATABASE atlas_kms;
     CREATE DATABASE atlas_coderepo;
     CREATE DATABASE atlas_report;
+    CREATE DATABASE atlas_dataplatform;
     CREATE DATABASE atlas_usercenter;
     CREATE DATABASE atlas_teamflow;
     CREATE DATABASE atlas_devicegw;

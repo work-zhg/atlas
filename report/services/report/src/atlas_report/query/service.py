@@ -21,7 +21,14 @@ from typing import Any
 from uuid import UUID
 
 from ..access import AccessControl, Caller, NoDataPermission
-from ..connections import Busy, ConnectionService, ConnStatus, DbError, DbErrorKind
+from ..connections import (
+    Busy,
+    Connection,
+    ConnectionService,
+    ConnStatus,
+    DbError,
+    DbErrorKind,
+)
 from ..datasets import DatasetDef, DatasetService, ExprError, MetricExpr, suggest_type
 from ..db.types import utcnow
 from ..params import Params
@@ -117,6 +124,19 @@ class QueryService:
             raise QueryFailure(FailureCode.NO_PERMISSION, exc.message, **exc.details) from exc
         return defn
 
+    async def connection(self, defn: DatasetDef) -> Connection:
+        """数据集所在的分析库。撤销了的在这里就拦下，不看缓存：停用之后，缓存里的数也不再给。"""
+        conn = await self.connections.repo.get(defn.conn_uuid)
+        if conn is None:
+            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
+        if conn.revoked:
+            raise QueryFailure(
+                FailureCode.CONNECTION_REVOKED,
+                f"平台停用了分析库「{conn.name}」，取不到数了",
+                connection=conn.name,
+            )
+        return conn
+
     async def _fetch(
         self,
         caller: Caller,
@@ -127,9 +147,7 @@ class QueryService:
         *,
         refresh: bool,
     ) -> QueryResult:
-        conn = await self.connections.repo.get(defn.conn_uuid)
-        if conn is None:
-            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
+        conn = await self.connection(defn)
         dialect = self.connections.runner.dialect(conn.kind)
         compiled = compile_query(defn, q, conditions, dialect, conn.spec(), limit=q.limit)
 
@@ -233,9 +251,7 @@ class QueryService:
             return TrialResult(
                 error=f"{'、'.join(defn.label(c) for c in lost)} 在分析库里找不到了", pos=0
             )
-        conn = await self.connections.repo.get(defn.conn_uuid)
-        if conn is None:
-            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
+        conn = await self.connection(defn)
         dialect = self.connections.runner.dialect(conn.kind)
         total_q = StructuredQuery(dataset=dataset_uuid, limit=1)
         compiled = compile_query(

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System Context View</title>
+<title>系统上下文图：运营中心</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -128,6 +128,17 @@
       "name": "记忆服务",
       "description": "存储用户的跨会话记忆。",
       "tag": "同级服务"
+    },
+    {
+      "id": "dataplatform",
+      "kind": "system",
+      "name": "数据平台",
+      "description": "每天把各业务系统的数据搬进分析库、整理好，按企业分开给报表平台读。没有自己的页面，由运营中心的模块来管。",
+      "tag": "同级服务",
+      "at": [
+        2.3,
+        -0.05
+      ]
     }
   ],
   "relationships": [
@@ -187,6 +198,11 @@
       "from": "ops",
       "to": "memory",
       "description": "改系统参数、看系统任务；开通时为租户创建、关闭时删除它的数据"
+    },
+    {
+      "from": "ops",
+      "to": "dataplatform",
+      "description": "看批次和失败原因，重跑、补数据；改系统参数；开通时为租户建发布库、关闭时删除它的数据"
     }
   ]
 }

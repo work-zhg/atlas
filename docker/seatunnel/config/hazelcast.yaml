@@ -1,0 +1,23 @@
+# 只在本机：不组播、不接受别的成员加入
+hazelcast:
+  cluster-name: atlas-sync
+  network:
+    rest-api:
+      enabled: false
+    port:
+      port: 5801
+      auto-increment: true
+      port-count: 100
+    interfaces:
+      enabled: true
+      interfaces: [127.0.0.1]
+    join:
+      multicast:
+        enabled: false
+      tcp-ip:
+        enabled: true
+        member-list: [127.0.0.1]
+  properties:
+    hazelcast.logging.type: log4j2
+    hazelcast.phone.home.enabled: false
+    hazelcast.socket.bind.any: false

@@ -5,6 +5,7 @@
 
 ★ 连接池按（连接、版本）分：改了地址或密码版本就变，旧池不再被取用、随即关掉。
   密码只在建新池时解密，明文不在进程里留存。
+★ 平台提供的连接，报错里不带库的原话：里面有地址和账号，企业不该看到；原话只进日志。
 ★ 进程级共享（组合根持有），所以只收已经读出来的 Connection（按企业过滤过），自己不读库。
 """
 
@@ -25,7 +26,7 @@ from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
 from .model import Connection, DbKind
 from .slots import QuerySlots
 
-__all__ = ["QueryRunner"]
+__all__ = ["QueryRunner", "hide_address"]
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,25 @@ T = TypeVar("T")
 CONNECT_TIMEOUT_S = 10.0
 #: 表结构在进程里缓存多久（秒）：建数据集、编辑器打开时不用每次都去库里读
 SCHEMA_TTL_S = 60.0
+
+
+#: 这几种报错的原话里会有地址、账号
+_TELLS_ADDRESS = frozenset(
+    {DbErrorKind.UNREACHABLE, DbErrorKind.AUTH_FAILED, DbErrorKind.NO_DATABASE, DbErrorKind.FAILED}
+)
+
+
+def hide_address(conn: Connection, exc: DbError) -> DbError:
+    """给企业看的报错：平台提供的连接换成一句不带地址的话，原话记日志。"""
+    if not conn.provided or exc.kind not in _TELLS_ADDRESS:
+        return exc
+    logger.warning("平台提供的分析库 %s 出错（%s）：%s", conn.conn_uuid, exc.kind, exc.message)
+    return DbError(
+        exc.kind,
+        "这次查询没有成功"
+        if exc.kind is DbErrorKind.FAILED
+        else "暂时连不上。它由平台提供，平台恢复后会自动好，不用你处理",
+    )
 
 
 class QueryRunner:
@@ -82,6 +102,8 @@ class QueryRunner:
                     )
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, "查询超时") from exc
+        except DbError as exc:
+            raise hide_address(conn, exc) from exc
 
     async def metadata(
         self,
@@ -97,12 +119,14 @@ class QueryRunner:
             if hit and hit[0] > time.monotonic():
                 return hit[1]  # type: ignore[no-any-return]
         dialect = self.dialect(conn.kind)
-        pool = await self._pool(conn, system)
         try:
+            pool = await self._pool(conn, system)
             async with pool.acquire() as session:
                 value = await asyncio.wait_for(fn(dialect, session), timeout=CONNECT_TIMEOUT_S * 3)
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, "读表结构超时") from exc
+        except DbError as exc:
+            raise hide_address(conn, exc) from exc
         if cache_key is not None:
             if len(self._schema) > 5_000:
                 self._schema.clear()
@@ -117,6 +141,10 @@ class QueryRunner:
             self._schema.pop(key, None)
 
     async def _pool(self, conn: Connection, system: Params) -> Pool:
+        if conn.password_kms is None:
+            # 撤销过了：别的副本上一次开的池子也在这里关掉
+            await self.drop(conn.conn_uuid)
+            raise DbError(DbErrorKind.REVOKED, "已被平台停用")
         key = (conn.conn_uuid, conn.row_version)
         pool = self._pools.get(key)
         if pool is not None:
@@ -132,7 +160,7 @@ class QueryRunner:
                 task = asyncio.ensure_future(stale.close())
                 self._closing.add(task)
                 task.add_done_callback(self._closing.discard)
-            ip = await self.pinned(conn.host, system)
+            ip = await self.pinned(conn, system)
             password = await self._password(conn.password_kms)
             pool = await self.dialect(conn.kind).open_pool(
                 ip,
@@ -144,9 +172,13 @@ class QueryRunner:
             self._pools[key] = pool
             return pool
 
-    async def pinned(self, host: str, system: Params) -> str:
+    async def pinned(self, conn: Connection, system: Params) -> str:
         try:
-            return await self._guard.pinned(host, system.denied_networks, system.allowed_networks)
+            if conn.provided:
+                return await self._guard.resolved(conn.host)
+            return await self._guard.pinned(
+                conn.host, system.denied_networks, system.allowed_networks
+            )
         except UnsafeAddress as exc:
             raise DbError(DbErrorKind.UNREACHABLE, str(exc)) from exc
         except UnresolvableAddress as exc:
