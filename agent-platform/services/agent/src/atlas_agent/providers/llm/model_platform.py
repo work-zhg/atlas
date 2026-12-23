@@ -25,6 +25,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TenantScope
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
@@ -214,8 +215,8 @@ class ModelPlatformClient:
     ) -> Any:
         """→ 响应体；404 为 None。"""
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=ModelPlatformClient.transport
+            async with internal_client(
+                "modelgateway", timeout=self._timeout, transport=ModelPlatformClient.transport
             ) as http:
                 r = await http.request(
                     method,

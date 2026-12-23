@@ -13,15 +13,12 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Run
-from .run import (
-    _LEASED,
-    _SUSPENDED,
-    _utcnow,
-)
+from .run import _LEASED, _SUSPENDED
 
 
 class TakeoverReason(StrEnum):
@@ -75,7 +72,7 @@ class RunQueue:
           要知道抢之前的状态（判是不是接管），而 MySQL 没有 RETURNING，两种方言同一份代码。
         ★ 时间用本进程的 UTC 时钟：K8s 节点有 NTP，秒级偏差相对 30s 的租约可以忽略。
         """
-        now = _utcnow()
+        now = utcnow()
         stmt = (
             select(Run.status, Run.owner)
             .where(Run.run_uuid == run_id, or_(Run.status == "queued", _orphaned(now)))
@@ -111,7 +108,7 @@ class RunQueue:
             return set()
         held = (Run.run_uuid.in_(run_ids), Run.owner == owner, Run.status.in_(_LEASED))
         await self._session.execute(
-            update(Run).where(*held).values(lease_until=_utcnow() + timedelta(seconds=lease_s))
+            update(Run).where(*held).values(lease_until=utcnow() + timedelta(seconds=lease_s))
         )
         return set((await self._session.execute(select(Run.run_uuid).where(*held))).scalars())
 
@@ -123,7 +120,7 @@ class RunQueue:
         result = await self._session.execute(
             update(Run)
             .where(Run.run_uuid == run_id, Run.owner == owner, Run.status.in_(_LEASED))
-            .values(owner=None, lease_until=_utcnow())
+            .values(owner=None, lease_until=utcnow())
         )
         return bool(result.rowcount)
 
@@ -143,7 +140,7 @@ class RunQueue:
             # ★ waiting_on **不清**：续跑段要把它和消息一起交回图，而这一段可能在任意
             #   实例上跑，只能从库里读（SegmentLoader.resume_state）。下一次挂起时覆盖，
             #   run 结束时清（finish）。读它的地方都按状态过滤（_wait_reasons）。
-            .values(status="queued", queued_at=_utcnow())
+            .values(status="queued", queued_at=utcnow())
         )
         return bool(result.rowcount)
 
@@ -155,7 +152,7 @@ class RunQueue:
         ★ 不碰刚排队的：请求那条路从建 run 到本实例抢锁只有几毫秒，排队超过几秒还没人接，
           才说明接请求的实例确实没接下（满了）。queued_at 为空的是迁移前的旧数据，早就过了。
         """
-        now = _utcnow()
+        now = utcnow()
         waited = or_(Run.queued_at.is_(None), Run.queued_at < now - timedelta(seconds=queued_for_s))
         stmt = (
             select(Run.id, Run.run_uuid, Run.tenant_uuid)

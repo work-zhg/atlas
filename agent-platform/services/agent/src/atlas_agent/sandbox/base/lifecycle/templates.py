@@ -27,11 +27,11 @@ from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
+from atlas_kube import KubeApi, KubeError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ....db.models import SandboxTemplate, template_sha
 from ....repositories.sandbox import TemplateRepository
-from .kube import KubeApi, KubeError
 from .spec import TEMPLATE_CODE
 
 if TYPE_CHECKING:
@@ -185,7 +185,7 @@ class KubeTemplatePublisher:
             ):
                 return
             if time.monotonic() > deadline:
-                raise KubeError(f"{path} 在 {self._timeout:.0f} 秒内没有滚动完成")
+                raise KubeError(0, f"{path} 在 {self._timeout:.0f} 秒内没有滚动完成")
             await asyncio.sleep(self._poll)
 
 
@@ -243,7 +243,7 @@ class SandboxTemplates:
     async def publish(self, code: str, *, by: UUID) -> SandboxTemplate:
         """写到绑定的 server 并等它滚动完成，再记下 published。之后新建的沙箱用这一版。"""
         if self._publisher is None:
-            raise KubeError("这个部署没有配置模板发布（不在集群里）")
+            raise KubeError(0, "这个部署没有配置模板发布（不在集群里）")
         template = await self._get(code)
         self._policy.check(template.yaml)  # 规则可能比入库时更严
         version, sha = template.version, template.sha()

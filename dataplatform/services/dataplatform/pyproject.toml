@@ -21,12 +21,16 @@ dependencies = [
   "sqlglot>=26",
   # 加工文件头部的说明
   "pyyaml>=6",
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",
   "atlas-appconfig",
   "atlas-jobs",
   "atlas-kmsclient",
+  # 起同步 Pod
+  "atlas-kube",
   "atlas-dataexport",
 ]
 

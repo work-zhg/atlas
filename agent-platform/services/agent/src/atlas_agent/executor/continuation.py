@@ -19,10 +19,10 @@ import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 from atlas_engine.contracts.messages import dangling_calls, unknown_results
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
@@ -50,10 +50,6 @@ logger = logging.getLogger(__name__)
 _DELTAS = frozenset(
     {EventType.MESSAGE_DELTA, EventType.THINKING_DELTA, EventType.THINKING_COMPLETED}
 )
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 class DanglingCallPolicy:
@@ -195,7 +191,7 @@ class TakeoverRecovery:
         if replays:
             logger.info("run %s 接管：%d 个工具调用用同一个调用重放", run.run_uuid, len(replays))
         base_depth = run.depth
-        event = EventFactory(run.run_uuid, _utcnow, start_seq=top, base_depth=base_depth).make(
+        event = EventFactory(run.run_uuid, utcnow, start_seq=top, base_depth=base_depth).make(
             EventType.RUN_RESUMED,
             {
                 "reason": takeover,
@@ -260,7 +256,7 @@ class CancelSettlement:
 
             event = EventFactory(
                 run_id,
-                _utcnow,
+                utcnow,
                 start_seq=run.last_seq,
                 base_depth=run.depth,
             ).make(EventType.RUN_CANCELLED, {"partial_text_len": 0})

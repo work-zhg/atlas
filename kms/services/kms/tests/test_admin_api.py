@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import httpx
 import mock_alembic
+from atlas_base import utcnow
 from atlas_kms.audit import AuditEvent
 from atlas_kms.db.session import get_sessionmaker
 from atlas_kms.keys import Key, KeyVersion
@@ -164,7 +165,7 @@ async def test_audit_query_and_usage(env: Env) -> None:
     )
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
     for _ in range(3):
-        await env.decrypt("llm", ct, **{"X-Request-Id": "r-abc123"})
+        await env.decrypt("llm", ct, **{"X-Request-Id": "abc123" + "0" * 26})
     await env.decrypt("bench", ct)
 
     r = await env.http.get("/v1/audit", headers=env.as_(env.reader))
@@ -211,9 +212,7 @@ async def test_rotation_job_once_across_replicas(env: Env) -> None:
     job = KeyRotationJob(env.app.state.kms)
     assert await job.run() == 0
     async with get_sessionmaker()() as s:
-        await s.execute(
-            update(KeyVersion).values(created_at=KeyVersion.created_at - timedelta(days=366))
-        )
+        await s.execute(update(KeyVersion).values(created_at=utcnow() - timedelta(days=366)))
         await s.commit()
     # 两个副本同时跑：只有一个轮换成
     done = await asyncio.gather(job.run(), KeyRotationJob(env.app.state.kms).run())
@@ -240,7 +239,7 @@ async def test_audit_purge(env: Env) -> None:
         await s.execute(
             update(AuditEvent)
             .where(AuditEvent.id.in_(old))
-            .values(created_at=AuditEvent.created_at - timedelta(days=181))
+            .values(created_at=utcnow() - timedelta(days=181))
         )
         await s.commit()
     assert await AuditPurgeJob(env.app.state.kms).run() == 2

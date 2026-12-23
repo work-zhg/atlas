@@ -12,8 +12,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
+from atlas_base import utcnow
+
 from ..db.models import Entry, MemoryInstance, Topic
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from .journal import ChangeJournal, ChangeRecord
 from .latest_wins import LatestWins

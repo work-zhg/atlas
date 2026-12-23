@@ -18,6 +18,8 @@ dependencies = [
   # GitHub App：用 App 的私钥签 JWT（RS256）换安装令牌
   "cryptography>=44",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",

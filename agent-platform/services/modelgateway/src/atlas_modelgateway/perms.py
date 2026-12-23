@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
+from atlas_servicekit import internal_client
 
 from .auth import outbound_headers
 from .errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
@@ -124,9 +125,7 @@ class UCPermissions:
     """用户中心开放接口（/open/v1/data-permissions*、/open/v1/users/*）。"""
 
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=10.0, trust_env=False, transport=transport
-        )
+        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
 
     async def aclose(self) -> None:
         await self._http.aclose()

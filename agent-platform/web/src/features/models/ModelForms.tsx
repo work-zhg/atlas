@@ -12,7 +12,7 @@
  *
  * ★ 授权只给人和部门（可含下级）：智能体用客户端 Key，由管理员直接分配模型，不看授权。
  */
-import { DataTable } from "@atlas/ui";
+import { DataTable, errorText } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -152,7 +152,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
         message.success(isNew ? `已添加 ${v.name.trim()}` : "已保存");
         onClose();
       },
-      onError: (e) => message.error(e.message),
+      onError: (e) => message.error(errorText(e)),
     });
   };
 
@@ -416,7 +416,7 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
                 onClick={() =>
                   revoke.mutate(g.id, {
                     onSuccess: () => message.success("已收回"),
-                    onError: (e) => message.error(e.message),
+                    onError: (e) => message.error(errorText(e)),
                   })
                 }
               >
@@ -432,7 +432,7 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
           onAdd={({ label: _, ...g }) =>
             add.mutate([g], {
               onSuccess: () => message.success("已授权"),
-              onError: (e) => message.error(e.message),
+              onError: (e) => message.error(errorText(e)),
             })
           }
         />

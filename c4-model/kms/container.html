@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：密钥管理服务（KMS）</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：密钥管理服务（KMS）",
-  "description": "目标模型：kms-ui 和管理接口经 API 网关（/kms-ui/、/kms/v1 的管理路径）；加解密接口只在集群内，网关不登记。KMS 服务两个副本、无状态，每个请求查库取授权和版本状态，只把解开的版本材料缓存在内存；根密钥是 K8s Secret 挂进来的只读文件，只有 KMS 的 Pod 挂。整体设计见 design-kms.html",
+  "description": "目标模型：kms-ui 和管理接口经 API 网关（/kms-ui/、/kms/v1 的管理路径）；加解密接口只在集群内，网关不登记。KMS 服务两个副本、无状态，每个请求查库取授权和版本状态，只把解开的版本材料缓存在内存；根密钥是 K8s Secret 挂进来的只读文件，只有 KMS 的 Pod 挂。整体设计见 design-kms.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "密钥管理服务（KMS）",
   "elements": [
     {
@@ -165,7 +165,7 @@
       "from": "server",
       "to": "db",
       "description": "读写密钥、版本、授权；每次加解密写一条审计",
-      "technology": "SQL"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",

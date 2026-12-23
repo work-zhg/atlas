@@ -9,11 +9,11 @@
  * ★ 草稿自动保存（停手 1 秒后存）；「检查」列出问题，点问题跳到对应步骤（表单的问题跳到对应字段）。
  * ★ 「表单」页签配流程表单（字段 + 规则，见 FormEditor）；步骤这里不配表单。
  */
+import { errorText } from "@atlas/ui";
 import { App, Button, Input, Modal, Popconfirm, Segmented, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { errorText } from "@/lib/api";
 import {
   addNode,
   addTrack,
@@ -60,7 +60,7 @@ export function TemplateEditor(p: EditorProps) {
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   // 「已自动保存」只在刚存完时显示几秒：一直挂着会让人以为有没发布的修改
   const [justSaved, setJustSaved] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<ReactNode>("");
   const [roles, setRoles] = useState(false);
   const [tab, setTab] = useState<"steps" | "form">("steps");
   const [formSel, setFormSel] = useState<string | undefined>(p.structure.form?.fields?.[0]?.key);
@@ -224,7 +224,7 @@ export function TemplateEditor(p: EditorProps) {
               {issues.errors.map((e, i) => (
                 <div key={`e${i}`} className="banner danger" style={{ cursor: e.node || e.field === "form" ? "pointer" : undefined }} onClick={() => goIssue(e)}>
                   <Icon name="alert" size={14} />
-                  <div className="sm">{e.message}</div>
+                  <div className="sm">{errorText(e)}</div>
                 </div>
               ))}
               {issues.warnings.map((w, i) => (

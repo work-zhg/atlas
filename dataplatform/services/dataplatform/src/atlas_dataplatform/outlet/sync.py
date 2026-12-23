@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 
-from ..db.types import utcnow
 from .service import OutletService
 
 __all__ = ["OutletSync"]

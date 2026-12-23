@@ -11,22 +11,18 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 import httpx
-from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes
 from atlas_redis import RedisClient
-from atlas_tenancy import TenantScope
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from atlas_servicekit import ServiceParams, install, watch_jobs
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from ..connections.guard import Resolver
-from ..errors import ReportError
 from ..ops import ReportTenantLifecycle
 from ..params import Params
 from ..settings import ReportSettings, get_settings
@@ -58,13 +54,14 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await rp.config.register()
         # settings.py 的 param 字段：读库里的值，之后跟着运营中心的修改刷新
-        live = LiveParams(settings, rp.config)
+        live = ServiceParams(settings, rp.config)
         await live.start()
         if settings.schema_check_every_s > 0:
             rp.jobs.register(
                 rp.schema_job(), scope="instance", every=settings.schema_check_every_s, jitter=60
             )
         rp.jobs.start()
+        watch_jobs(rp.jobs)
         try:
             async with drain.running():
                 yield
@@ -83,28 +80,6 @@ def create_app(
             allow_headers=["*"],
         )
 
-    @app.exception_handler(ReportError)
-    async def _error(_: Request, exc: ReportError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # ★ 不回显输入：请求体里可能有分析库的密码
-        errors = [
-            {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()
-        ]
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": errors},
-            },
-        )
-
     drain.mount(app)
 
     for module in (me, connections, datasets, dashboards, query, provided):
@@ -117,17 +92,8 @@ def create_app(
         config=rp.config,
         jobs=rp.jobs,
     )
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
     # 每个请求从「没有企业」开始，由身份依赖进入
-    app.add_middleware(_TenantIsolation)
+    app.add_middleware(TenantIsolation)
     return app
-
-
-class _TenantIsolation:
-    """纯 ASGI：每个请求一个干净的企业上下文。"""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        with TenantScope.isolated():
-            await self.app(scope, receive, send)

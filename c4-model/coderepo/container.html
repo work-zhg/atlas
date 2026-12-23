@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：代码仓库（coderepo）",
-  "description": "目标模型：coderepo-ui 和管理接口经 API 网关（/coderepo-ui/、/coderepo/v1）；给 Agent 平台的内部接口、给运营中心的运营接口只在集群内。服务两个副本、无状态，没有定时任务，不用 Redis，也不做缓存：库里只存实例和账号对应，其余每次请求都从实例现取。各实例的管理员令牌只以 KMS 密文存库。整体设计见 design-coderepo.html",
+  "description": "目标模型：coderepo-ui 和管理接口经 API 网关（/coderepo-ui/、/coderepo/v1）；给 Agent 平台的内部接口、给运营中心的运营接口只在集群内。服务两个副本、无状态，没有定时任务，不用 Redis，也不做缓存：库里只存实例和账号对应，其余每次请求都从实例现取。各实例的管理员令牌只以 KMS 密文存库。整体设计见 design-coderepo.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "代码仓库（coderepo）",
   "elements": [
     {
@@ -175,7 +175,7 @@
       "from": "server",
       "to": "db",
       "description": "读写实例和账号对应",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",

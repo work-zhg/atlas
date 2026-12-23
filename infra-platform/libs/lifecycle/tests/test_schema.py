@@ -16,7 +16,7 @@ import mock_pg
 import pytest
 from atlas_lifecycle import EmbeddedSchema, SchemaBehind, ServiceSchema
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 URL = mock_pg.URL
@@ -91,10 +91,11 @@ def _database() -> None:
     for statement in (CREATE_A, SLEEP, CREATE_B, CREATE_LIB):
         record(statement)
     for table in ("alembic_version", "lib_version"):
-        mock_pg.on_sql(
-            f'SELECT version_num FROM "{table}"',
-            lambda _params, table=table: (["version_num"], [(_version(table),)]),
-        )
+        for name in (f'"{table}"', table):
+            mock_pg.on_sql(
+                f"SELECT version_num FROM {name}",
+                lambda _params, table=table: (["version_num"], [(_version(table),)]),
+            )
 
 
 def _version(table: str) -> str | None:
@@ -142,7 +143,9 @@ def test_replicas_migrating_at_the_same_time_run_it_once(schema: ServiceSchema) 
 def test_what_runs_after_the_tables_is_inside_the_lock(schema: ServiceSchema) -> None:
     held: list[Any] = []
 
-    async def after() -> None:
+    async def after(engine: AsyncEngine) -> None:
+        async with engine.connect() as conn:  # 迁移用的那个账号：表都建好了
+            assert await conn.scalar(text("SELECT version_num FROM lib_version")) == "e1"
         held.append(await _try_lock())
 
     schema.migrate(URL, after=after)

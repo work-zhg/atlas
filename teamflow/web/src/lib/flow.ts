@@ -3,12 +3,13 @@
 /**
  * 流程各页共用：流程详情、事件、人名、数字员工名，并订阅实时事件（有变化就刷新）；往流程里传文件。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { useNameOf } from "@/components/ui";
 
-import { errorText, putFile } from "./api";
+import { putFile } from "./api";
 import { useEvents, useProcess, useProject, useTeamAgents } from "./queries";
 import { useProcessStream } from "./stream";
 import { useFollowTeam } from "./team";

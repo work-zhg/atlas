@@ -1,7 +1,8 @@
--- 本机监控与运维端口（默认 127.0.0.1:8081）：/readyz、/bans、/bans/<ip>。
+-- 本机监控与运维端口（默认 127.0.0.1:8081）：/readyz、/metrics、/bans、/bans/<ip>。
 local ban = require "atlas_gw.ban"
 local cjson = require "cjson.safe"
 local keyring = require "atlas_gw.keyring"
+local metrics = require "atlas_gw.metrics"
 
 local _M = {}
 
@@ -16,6 +17,12 @@ end
 function _M.readyz()
   local st = keyring.status()
   return json(st.ready and 200 or 503, st)
+end
+
+function _M.metrics()
+  ngx.header["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8"
+  ngx.print(metrics.render())
+  return ngx.exit(200)
 end
 
 function _M.bans()

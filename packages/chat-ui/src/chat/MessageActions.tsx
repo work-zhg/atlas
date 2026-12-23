@@ -6,12 +6,12 @@
  * ★ 只挂在**已落库**的助手消息上：反馈要指向一条消息 id，实时区的回答还没有 id。
  * ★ 重新生成只在最后一条回答上、这一轮结束后出现：用同一个问题再问一次（新的一轮）。
  */
+import { copyText, errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Input, Popover, Tooltip } from "antd";
 import { useState } from "react";
 
 import { useSetFeedback, useThreadFeedback, type Rating } from "../api/feedback";
 import { Icon } from "../components/Icon";
-import { copyText } from "../lib/clipboard";
 import styles from "./chat.module.css";
 
 const REASONS = ["内容不准确", "没理解我的意思", "太啰嗦", "操作有误", "其他"];
@@ -38,7 +38,7 @@ export function MessageActions({ threadId, messageId, text, feedback, onRegenera
   const rate = (rating: Rating | null, extra?: { reasons: string[]; comment: string }) =>
     setFb.mutate(
       { messageId, rating, ...extra },
-      { onError: (e) => message.error(`没有提交成功：${(e as Error).message}`) },
+      { onError: (e) => message.error(errorText(e, "没有提交成功：")) },
     );
 
   const copy = async () => {

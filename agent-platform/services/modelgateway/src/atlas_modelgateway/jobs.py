@@ -22,7 +22,7 @@ from uuid import UUID
 
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_kmsclient import RewrapJob
-from atlas_tenancy import TenantSweep
+from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -96,7 +96,7 @@ class AccountCheck(Job):
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         if not await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
             return
-        abnormal = set(await self._health.abnormal_accounts())
+        abnormal = await self._abnormal()
 
         async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sm() as session:
@@ -140,6 +140,20 @@ class AccountCheck(Job):
         if failed:
             logger.warning("检查账号：%d 个成功，%d 个失败", ok, failed)
         await self._check_market(abnormal)
+
+    async def _abnormal(self) -> set[UUID]:
+        """网关标了异常的账号和市场模型：先从库里取有哪些，再一次问它们的标记。
+
+        ★ 不在 Redis 里扫键：扫描会看到别的服务的键，运行账号没有这个权限。"""
+        with TenantScope.system(SystemReason.SWEEP):
+            async with self._sm() as session:
+                accounts = await session.scalars(select(GwAccount.uuid).where(GwAccount.enabled))
+                market = await session.scalars(
+                    select(GwMarketModel.uuid).where(GwMarketModel.status != "disabled")
+                )
+                known = [*accounts, *market]
+        _, issues = await self._health.lookup([], known)
+        return set(issues)
 
     async def _check_market(self, abnormal: set[UUID]) -> None:
         """标了异常的市场模型测一次，好了就解除（MarketService.probe）。停用的不测。"""

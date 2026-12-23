@@ -7,6 +7,7 @@
 import {
   CountFilter,
   DataTable,
+  errorText,
   ListToolbar,
   LOCAL_PAGING,
   PAGE_SIZE,
@@ -85,7 +86,7 @@ export default function MembersView() {
       await reload();
       message.success("已在实例上停用");
     },
-    onError: (e) => message.error((e as Error).message),
+    onError: (e) => message.error(errorText(e)),
   });
 
   if (!instance) return null;

@@ -23,6 +23,8 @@ dependencies = [
   # multipart/form-data 上传技能包
   "python-multipart>=0.0.9",
   # 多租户（c4-model/opscenter/design-tenant-isolation.html）：按租户自动过滤、运营接口
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",

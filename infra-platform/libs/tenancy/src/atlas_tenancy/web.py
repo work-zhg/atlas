@@ -39,3 +39,23 @@ def tenant_dependency(get_tenant: Callable[..., Any]) -> Callable[..., Any]:
         return value
 
     return _enter
+
+
+class TenantIsolation:
+    """中间件（纯 ASGI）：每个请求从「没有租户」开始，由身份依赖进入，结束后还原。
+
+    ★ 加在服务底座的 install 之后（最外层）：访问日志那一行才看得到这次请求是哪个租户的。
+    """
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        with TenantScope.isolated():
+            await self._app(scope, receive, send)
+
+
+def tenant_log_fields() -> dict[str, str]:
+    """每行日志带上现在是哪个租户（交给服务底座的 log_fields）。"""
+    tenant = TenantScope.current()
+    return {"tenant": str(tenant)} if tenant else {}

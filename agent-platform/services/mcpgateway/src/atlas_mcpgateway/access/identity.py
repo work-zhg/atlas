@@ -58,8 +58,6 @@ class IdentityHeadersMiddleware:
         }
         token = _outbound.set(got or None)
         try:
-            # 每个请求从「没有租户」开始：管理接口由 verified_tenant 进入，数据面按 Key 进入
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
         finally:
             _outbound.reset(token)

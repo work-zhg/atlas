@@ -5,14 +5,23 @@
  * 表能展开看字段，「新建数据集」直接进向导的第二步。
  * 平台提供的连接只能看表、建数据集：没有编辑和删除，也不显示地址和账号。
  */
-import { DataTable, EmptyState, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
+import {
+  DataTable,
+  EmptyState,
+  errorText,
+  ListToolbar,
+  LOCAL_PAGING,
+  PageHead,
+  RowActions,
+  SearchInput,
+} from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Result, Spin, Tooltip } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { ConnectionModal, KindBadge } from "@/components/ConnectionModal";
-import { ErrorBox, errorText } from "@/components/common";
+import { ErrorBox } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { api } from "@/lib/api";

@@ -26,6 +26,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ..errors import Forbidden, KmsError, Unauthorized, Unavailable
 
@@ -111,9 +112,7 @@ class UserCenterGateway:
     ) -> None:
         self.app_code = app_code
         self.data_code = data_code
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=timeout, transport=transport, trust_env=False
-        )
+        self._http = internal_client("usercenter", base_url, timeout=timeout, transport=transport)
 
     async def aclose(self) -> None:
         await self._http.aclose()

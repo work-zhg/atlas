@@ -210,7 +210,7 @@ class _Context(PGExecutionContext_asyncpg):
 
 class MockDialect(PGDialect_asyncpg):
     execution_ctx_cls = _Context
-    driver = "mock"
+    driver = "asyncpg"
     supports_statement_cache = True
     # 一次插多行是一条语句，不分批
     insertmanyvalues_page_size = 10**9

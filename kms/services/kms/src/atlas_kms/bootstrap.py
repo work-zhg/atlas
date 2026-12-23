@@ -17,9 +17,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from atlas_base import utcnow
+
 from .access import GrantService, Operation
 from .audit import AuditAction, AuditLog, RequestMeta
-from .db.types import utcnow
 from .errors import Invalid
 from .wiring import Kms
 

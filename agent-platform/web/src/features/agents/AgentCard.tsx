@@ -5,7 +5,7 @@
  *
  * ★ 不显示标识、版本号、工具个数这类实现信息 —— 用户挑智能体看的是它能帮自己做什么。
  */
-import { ItemCard, RowActions } from "@atlas/ui";
+import { errorText, ItemCard, RowActions } from "@atlas/ui";
 import { App as AntdApp, Button, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 
@@ -62,7 +62,7 @@ export function AgentCard({
       message.success("已复制为新的智能体（草稿）");
       router.push(`/agents/${copy.id}`);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   };
 
@@ -79,7 +79,7 @@ export function AgentCard({
   const makeDefault = () =>
     setDefault.mutate(agent.id, {
       onSuccess: () => message.success("已设为默认智能体"),
-      onError: (e) => message.error(e.message),
+      onError: (e) => message.error(errorText(e)),
     });
 
   const open = () => (editable ? router.push(`/agents/${agent.id}`) : onProfile(agent));

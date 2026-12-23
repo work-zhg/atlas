@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import App, Tenant, TenantApp, User
-from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope, tenant_scope

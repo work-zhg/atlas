@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Session
-from ..db.types import utcnow
 from ..security import hash_token, new_token
 
 __all__ = ["SessionStore"]

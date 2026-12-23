@@ -7,13 +7,13 @@
  * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
  * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { Avatar, errorText, ErrorBox, Tip } from "@/components/common";
+import { Avatar, ErrorBox, Tip } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE, fmtTime } from "@/lib/format";

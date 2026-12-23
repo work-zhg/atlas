@@ -63,7 +63,6 @@ class IdentityScopeMiddleware:
             return
         token = _uid.set(None)
         try:
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
         finally:
             _uid.reset(token)

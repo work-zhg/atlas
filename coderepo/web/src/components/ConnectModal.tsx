@@ -4,6 +4,7 @@
  * 接入实例（c4-model/coderepo/dynamic/dynamic-onboard.html）：填类型、地址、凭据 → 测试连接（版本、令牌持有人、
  * 能做什么、有什么问题）→ 填新账号规则 → 接入。令牌只在这次请求里，服务端交 KMS 加密后只存密文。
  */
+import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
 import { useEffect, useState } from "react";
@@ -11,7 +12,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { HostInfo, HostKind, Instance } from "@/lib/types";
 
-import { errorText, Hint, KindLogo } from "./common";
+import { Hint, KindLogo } from "./common";
 
 interface Values {
   kind: HostKind;

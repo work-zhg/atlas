@@ -16,6 +16,8 @@ from enum import StrEnum
 from typing import Any, ClassVar
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import Boolean, Index, Integer, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -23,7 +25,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..access import DatasetRef, Visibility
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 from .expr import ExprError, FieldLike, MetricExpr
 
 __all__ = [

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from gw_harness import ATLAS, CLIENT_IP, LANGFUSE, Gateway, Resp, SigningKey
+from prometheus_client.parser import text_string_to_metric_families as parse_metrics
 
 ORIGIN = f"https://{ATLAS}"
 CSRF = "c" * 32
@@ -34,6 +35,7 @@ def assert_error(r: Resp, status: int, code: str) -> dict:
     assert body["error"]["kind"] == code.lower()
     assert re.fullmatch(r"[0-9a-f]{32}", body["request_id"]), body
     assert body["message"] and body["detail"] == body["message"]
+    assert body["details"] == {}, "没有明细也要给空对象，不能是空数组或缺着"
     return body
 
 
@@ -373,6 +375,51 @@ def test_readyz(gw: Gateway) -> None:
     assert gw.admin("GET", "/healthz").body == b"ok\n"
     r = gw.admin("GET", "/readyz")
     assert r.status == 200 and r.json()["ready"] is True
+
+
+def _metrics(gw: Gateway) -> dict[str, float]:
+    r = gw.admin("GET", "/metrics")
+    assert r.status == 200 and (r.header("content-type") or "").startswith("text/plain")
+    samples = {}
+    for family in parse_metrics(r.body.decode()):
+        for s in family.samples:
+            labels = ",".join(f"{k}={v}" for k, v in sorted(s.labels.items()))
+            samples[f"{s.name}{{{labels}}}"] = s.value
+    return samples
+
+
+def test_metrics(gw: Gateway) -> None:
+    """每条路由、每种结果一笔；没登记的地址、乱写的方法合成一类，不会越攒越多。"""
+    before = _metrics(gw)
+    assert gw.get("/atlas-ui/a").status == 200
+    assert gw.get("/atlas/v1/threads").status == 401
+    for path in ("/nope-1", "/nope-2/x"):
+        assert gw.get(path).status == 404
+    assert gw.raw("BREW", "/nope-3").status in (404, 405)
+    gw.get("/atlas-ui/%00")
+    events = gw.get("/atlas/v1/threads/t1/events", headers={"Cookie": cookie(gw.key.token())})
+    assert events.status == 200
+    after = _metrics(gw)
+
+    def grew(sample: str) -> float:
+        return after.get(sample, 0) - before.get(sample, 0)
+
+    assert grew("http_requests_total{method=GET,route=atlas-ui:/,status=200}") == 1
+    assert grew("http_requests_total{method=GET,route=atlas:/v1/,status=401}") == 1
+    assert grew("http_requests_total{method=GET,route=-,status=404}") == 2
+    assert grew("http_request_duration_seconds_count{method=GET,route=atlas-ui:/}") == 1
+    assert grew("http_request_duration_seconds_bucket{le=+Inf,method=GET,route=atlas-ui:/}") == 1
+    # 网关自己拒绝的不算转发
+    assert grew("http_client_requests_total{outcome=ok,target=atlas-ui}") == 1
+    assert grew("http_client_requests_total{outcome=client_error,target=atlas}") == 0
+    # 事件流只数个数，不算耗时
+    stream = "method=GET,route=atlas:/v1/threads/*/events"
+    assert f"http_request_duration_seconds_count{{{stream}}}" not in after
+    assert after["gateway_keys_ready{}"] == 1
+    assert after["gateway_metrics_free_bytes{}"] > 0
+    routes = {k.split("route=")[1].split(",")[0].rstrip("}") for k in after if "route=" in k}
+    assert not [r for r in routes if "nope" in r]
+    assert "BREW" not in str(after)
 
 
 # ─────────────────────────────────────────────── 登录失败封禁

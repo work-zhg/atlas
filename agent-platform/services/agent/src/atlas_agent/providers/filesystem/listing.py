@@ -9,7 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 from ...domain.workspace_layout import Area
+from .objects import is_missing
 from .paths import PathEscape
 from .workspace import Workspace, is_hidden
 
@@ -63,9 +66,15 @@ class WorkspaceListing:
         return files, False
 
     def open(self, path: str) -> tuple[Any, int]:
-        """→ (流式 body, 字节数)。只允许工作区内的文件 —— 不经这里下载技能目录。"""
+        """→ (流式 body, 字节数)。只允许工作区内的文件 —— 不经这里下载技能目录。
+        没有这个文件抛 FileNotFoundError。"""
         key = self._workspace_key(path, "下载")
-        obj = self._fs._s3.get_object(Bucket=self._fs._bucket, Key=key)
+        try:
+            obj = self._fs._s3.get_object(Bucket=self._fs._bucket, Key=key)
+        except ClientError as exc:
+            if is_missing(exc):
+                raise FileNotFoundError(path) from exc
+            raise
         return obj["Body"], int(obj.get("ContentLength", 0))
 
     async def put(self, path: str, data: bytes) -> int:
@@ -95,8 +104,6 @@ class WorkspaceListing:
           这一个关卡，预览不另写一套。
         ★ 文件不存在抛 FileNotFoundError；304 / 416 不是异常，作为状态返回。
         """
-        from botocore.exceptions import ClientError
-
         key = self._workspace_key(path, "预览")
         kwargs: dict[str, Any] = {"Bucket": self._fs._bucket, "Key": key}
         if byte_range:
@@ -111,7 +118,7 @@ class WorkspaceListing:
                 return PreviewObject(status=304, etag=if_none_match)
             if code in ("416", "InvalidRange"):
                 return PreviewObject(status=416)
-            if code in ("404", "NoSuchKey", "NotFound"):
+            if is_missing(exc):
                 raise FileNotFoundError(path) from exc
             raise
         return PreviewObject(

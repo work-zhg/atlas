@@ -7,7 +7,7 @@
  *   「当前」）。别人刚改过（409）就刷新历史，让人再确认一次。
  * ★ 值为 null 的版本（登记、恢复默认）显示「默认」；回滚到它就是恢复默认值。
  */
-import { DataTable, RowActions } from "@atlas/ui";
+import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
@@ -27,7 +27,7 @@ export interface HistoryDrawerProps {
   renderUser: (by: string) => ReactNode;
   modal: ModalApi;
   notify: (text: string) => void;
-  notifyError: (text: string) => void;
+  notifyError: (text: ReactNode) => void;
   onClose: () => void;
 }
 
@@ -84,7 +84,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       api.rollback(entry.key, { to_version: to, expected_version: expected }),
     onSuccess: (out, { to }) => notify(`已回滚到第 ${to} 版，记为第 ${out.version} 版；下一次读取就生效`),
     onError: (e) =>
-      notifyError(e instanceof AppConfigError && e.conflict ? "别人刚改过这个配置，历史已刷新，请再确认一次" : e.message),
+      notifyError(e instanceof AppConfigError && e.conflict ? "别人刚改过这个配置，历史已刷新，请再确认一次" : errorText(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.all(api.endpoint) }),
   });
 
@@ -120,7 +120,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
         最新的在前。回滚 = 把那一版的值写成一个新版本，不删除任何历史。
       </Typography.Paragraph>
       {q.error ? (
-        <Alert type="error" showIcon message={`读取历史失败：${q.error.message}`} />
+        <Alert type="error" showIcon message={errorText(q.error, "读取历史失败：")} />
       ) : (
         <DataTable<RevisionOut>
           rowKey="version"

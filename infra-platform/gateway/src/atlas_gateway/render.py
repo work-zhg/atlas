@@ -55,11 +55,13 @@ _ERRORS = (
 
 
 def error_body(code: str, message: str, request_id: str = "$request_id") -> str:
-    """错误信封：{code, message, request_id}；另带 error.kind 和 detail，现有前端的解包都认得。"""
+    """{code, message, details, request_id}，和各服务的错误一个形状；另带 error.kind 和 detail，
+    现有前端的解包都认得。"""
     return json.dumps(
         {
             "code": code,
             "message": message,
+            "details": {},
             "request_id": request_id,
             "error": {"kind": code.lower(), "message": message},
             "detail": message,

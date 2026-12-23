@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +28,6 @@ from ..db.models import (
     RoleOperation,
     TenantApp,
 )
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..security import hash_token, new_app_key, new_secret

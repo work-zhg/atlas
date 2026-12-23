@@ -10,13 +10,13 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import UNSET, Page, advisory_lock, require_text
 from ..db.models import Dept, User
 from ..errors import Conflict, Invalid, NotFound
-from ..ids import uuid7
 from ..kernel.audit import Actor, record
 from ..states import Status
 from .leader_rule import LeaderRule

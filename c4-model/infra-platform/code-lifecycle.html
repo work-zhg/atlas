@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：基础设施平台 - 公共库 - 启动与停机</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -67,10 +67,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 启动与停机",
-  "description": "公共库 infra-platform/libs/lifecycle。13 个服务共用的启动、停机、建表、探针：几个副本同时起来不会互相撞，滚动发布时不丢请求",
+  "description": "公共库 infra-platform/libs/lifecycle。14 个后端服务共用的启动、停机、建表、探针：几个副本同时起来不会互相撞，滚动发布时不丢请求。谁按什么顺序调它，见 servicekit/code-servicekit-app.html",
   "component": "启动与停机",
   "package": "atlas_lifecycle",
-  "overview": "服务从一个副本变成几个副本，出问题的几乎都在一起一停：两个副本同时跑迁移会重复建表、报错退出；新副本的库还没升级就开始接请求；旧副本收到停机信号立刻关端口，这几秒里转过来的请求全部失败；页面上开着的事件流永远不结束，进程等到被强杀。\n\n这个库把这几件事各做一次，全部服务共用：\n\n建表：ServiceSchema 拿着数据库里的一把锁做迁移，几个副本的初始化容器同时跑，只有一个在做，别的等它做完、再看一遍，发现已经是最新就什么都不做。起服务之前只检查不迁移：库比代码旧就不启动，旧副本继续服务；库比代码新照常启动，因为滚动发布时旧副本重启就是这样。\n\n停机：Drain 收到停机信号时先把就绪探针改成 503、调宿主给的回调（关事件流、不再接新活、开始交接），再照常处理 5 秒请求——「这个 Pod 不要了」要一会儿才传到每个转发流量的地方——然后才交给 uvicorn 等手上的请求结束。\n\n探针：/healthz 进程活着就 200；/readyz 只回答能不能接新请求，不查库、不问下游。",
+  "overview": "服务从一个副本变成几个副本，出问题的几乎都在一起一停：两个副本同时跑迁移会重复建表、报错退出；新副本的库还没升级就开始接请求；旧副本收到停机信号立刻关端口，这几秒里转过来的请求全部失败；页面上开着的事件流永远不结束，进程等到被强杀。\n\n这个库把这几件事各做一次，全部服务共用：\n\n建表：ServiceSchema 拿着数据库里的一把锁做迁移，几个副本的初始化容器同时跑，只有一个在做，别的等它做完、再看一遍，发现已经是最新就什么都不做。起服务之前只检查不迁移：库比代码旧就不启动，旧副本继续服务；库比代码新照常启动，因为滚动发布时旧副本重启就是这样。\n\n停机：Drain 收到停机信号时先把就绪探针改成 503、调宿主给的回调（关事件流、不再接新活、开始交接），再照常处理 5 秒请求——「这个 Pod 不要了」要一会儿才传到每个转发流量的地方——然后才交给 uvicorn 等手上的请求结束。\n\n探针：/healthz 进程活着就 200，存活探针问它，连着一分钟没回应 K8s 就重启这个容器；/readyz 只回答能不能接新请求，不查库、不问下游。两个都在业务端口上：进程卡死时，这个端口也不会回应。",
   "elements": [
     {
       "id": "schema",
@@ -79,7 +79,7 @@
       "visibility": "+",
       "stereotype": "应用服务",
       "source": "schema.py",
-      "responsibility": "一个服务的库：自己的迁移脚本，加上嵌在同一个库里的公共库的表（应用配置、运营接口）。migrate 在锁里依次升级，after 是建完表接着做的（同步内置数据），也在锁里；require_current 起服务之前调，库旧了抛 SchemaBehind。",
+      "responsibility": "一个服务的库：自己的迁移脚本，加上嵌在同一个库里的公共库的表（应用配置、运营接口）。migrate 用迁移账号连库，在锁里依次升级，after 是建完表接着做的（同步内置数据），也在锁里；require_current 起服务之前调，库旧了抛 SchemaBehind。运行账号没有改表的权限，所以迁移只能走这里。",
       "attributes": [
         [
           "+",
@@ -229,20 +229,20 @@
     {
       "id": "host",
       "kind": "class",
-      "name": "各服务的入口",
+      "name": "Service",
       "visibility": "+",
       "stereotype": "外部组件",
-      "source": "各服务的 __main__.py、main.py",
-      "responsibility": "migrate 子命令调 migrate；serve 先 require_current 再起服务；create_app 里建一个 Drain，把自己的收尾挂上去：Atlas 关准入并交接在跑的 run、关事件流，设备网关让设备重连到别的副本。",
+      "source": "服务底座 · 应用装配（servicekit/code-servicekit-app.html）",
+      "responsibility": "服务底座替 14 个服务统一调它：migrate 子命令用迁移账号升级库；常驻的进程先 require_current，再用 serve 起。停机由各服务在应用的生命周期里建一个 Drain，挂上自己的回调：Atlas 关准入并交接在跑的 run、关事件流，设备网关让设备重连到别的副本。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "python -m <服务> migrate"
+          "main(argv)：migrate · serve · worker"
         ],
         [
           "+",
-          "python -m <服务> serve"
+          "server() · command(名字)"
         ]
       ],
       "at": [
@@ -295,25 +295,25 @@
     {
       "name": "迁移",
       "entry": "python -m <服务> migrate → SCHEMA.migrate(url)",
-      "callers": "部署时的初始化容器、make migrate",
+      "callers": "服务底座的 migrate 子命令（初始化容器）",
       "description": "几个副本同时跑也只有一个在迁移"
     },
     {
       "name": "起服务前检查",
       "entry": "SCHEMA.require_current(url)",
-      "callers": "serve 子命令",
+      "callers": "服务底座：读系统参数之前",
       "description": "库旧了不启动；库新了照常启动"
     },
     {
       "name": "探针",
       "entry": "drain.mount(app)",
-      "callers": "create_app",
+      "callers": "各服务的 create_app",
       "description": "/healthz、/readyz；链路和访问统计用 PROBE_PATHS 排除它们"
     },
     {
       "name": "停机",
       "entry": "async with drain.running(关事件流, 开始交接)",
-      "callers": "宿主的 lifespan",
+      "callers": "各服务的应用生命周期",
       "description": "信号一到就调回调，不等 uvicorn"
     }
   ],
@@ -333,6 +333,10 @@
     {
       "decision": "就绪探针不查库、不问下游",
       "reason": "依赖一抖，全部副本一起被摘掉，等于自己把整个服务停了。"
+    },
+    {
+      "decision": "存活探针也只看进程，一分钟没回应才重启",
+      "reason": "查依赖的话，数据库抖一下全部副本一起被重启，恢复更慢。等一分钟，是给偶尔忙几秒的进程留余地：真的卡死，晚一分钟重启也比误杀好。"
     }
   ]
 }

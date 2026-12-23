@@ -7,7 +7,7 @@
  * 页面标题、导航由宿主自己画；这里只管面板本身。能不能看、能不能改由宿主的 ConfigGuard 决定，
  * 前端的 readOnly 只是体验（没有改的权限时不出现「修改」「回滚」）。
  */
-import { CountFilter, DataTable, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
+import { CountFilter, DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, Button, Modal, type TableColumnType, Tag, Typography, message, theme } from "antd";
 import { type ReactNode, type TdHTMLAttributes, useMemo, useState } from "react";
 
@@ -85,7 +85,7 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
 
   const historyEntry = history ? list.find((c) => c.key === history.key) : undefined;
   const notify = (text: string) => void messageApi.success(text);
-  const notifyError = (text: string) => void messageApi.error(text);
+  const notifyError = (text: ReactNode) => void messageApi.error(text);
 
   // 分组行占满一整行：第一列 colSpan=4，其余列 colSpan=0
   const cell =
@@ -185,7 +185,7 @@ export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, r
       </div>
 
       {q.error ? (
-        <Alert type="error" showIcon message="读取配置失败" description={q.error.message} />
+        <Alert type="error" showIcon message="读取配置失败" description={errorText(q.error)} />
       ) : (
         <DataTable<Row>
           rowKey="id"

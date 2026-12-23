@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from atlas_base import utcnow
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
@@ -37,7 +38,6 @@ from ..dataperm.grants import DataGrants, ObjectGrants
 from ..dataperm.read import DataPermissions
 from ..dataperm.subjects import Subject
 from ..db.models import App, User
-from ..db.types import utcnow
 from ..directory.digital import digital_view
 from ..directory.lookup import get_person
 from ..directory.people import People

@@ -8,11 +8,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
-from ..db.types import utcnow
 from .model import Dataset
 
 __all__ = ["DatasetFilter", "DatasetRepository", "DatasetUsage"]

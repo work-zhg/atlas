@@ -8,6 +8,10 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: atlas-system
+  labels:
+    # 不符合最小权限的 Pod 建不出来（普通用户、不能提权、去掉全部特权）：漏写时部署当场失败，
+    # 而不是带着 root 跑起来。临时起的 Pod（迁移、探测）也要写全
+    pod-security.kubernetes.io/enforce: restricted
 ---
 # 原生沙箱（doc/sandbox-opensandbox-design.html §7）：OpenSandbox 的 opensandbox-sbx 在这里建沙箱 Pod
 apiVersion: v1

@@ -5,13 +5,14 @@
  *
  * ★ 品牌写 Atlas，不写「用户中心」：员工是来登录 Atlas、TeamFlow 的，用户中心对他们是后台概念。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Form, Input } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { PersonAvatar } from "@/components/common";
 import { Icon } from "@/components/Icon";
-import { api, ApiError, errorText } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Me, PasswordRules } from "@/lib/types";
 
 import styles from "./auth.module.css";

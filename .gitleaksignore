@@ -1,0 +1,29 @@
+# gitleaks 的忽略清单：历史提交里的假密钥，2026-12-23 逐条看过。
+#
+#   原型页（agent-platform/doc/prototype/）里编的 App Key、App Secret
+#   测试里编的令牌、按格式写的假 AWS Key、只有开头一行的私钥、测试用的加密口令
+#   modelgateway/registry.py：变量名叫 api_key，没有值
+#
+# ★ 新写的假值不加到这里：在那一行末尾写 gitleaks:allow。
+# ★ 真的泄露了也不加：先换掉那把密钥，换完再记进来，写明已经作废。
+7535f126160d7b99572e7693da4ede3cd75e2e5a:agent-platform/doc/prototype/opscenter.html:generic-api-key:1420
+7535f126160d7b99572e7693da4ede3cd75e2e5a:agent-platform/doc/prototype/opscenter.html:generic-api-key:1425
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:1399
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:439
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:440
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:441
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:442
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:443
+3b215f77123aa223c49fd694ed5bda5308fe4b1b:agent-platform/doc/prototype/usercenter.html:generic-api-key:444
+af206f2e79ac7ca3f2894310e31c5e8162a10d85:agent-platform/services/modelgateway/src/atlas_modelgateway/registry.py:generic-api-key:227
+74fbb3568d42973991ea9ca70895cc065cf92616:agent-platform/services/modelgateway/tests/conftest.py:generic-api-key:27
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:141
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:156
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:380
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:382
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:391
+1bef86c799ec073859fc0f65cbcfecbbceb2e22f:agent-platform/tests/test_credential_store.py:generic-api-key:403
+4c064e4843f1a261c5bba7a470cfa853ebddbd57:agent-platform/tests/test_credential_store.py:generic-api-key:157
+cb0771bc0c9b4482f00bf9fde53a62caf5f8af19:agent-platform/tests/test_ssh_keys.py:private-key:146
+9660e6514769c2e0541e70f630f6ea330ecf846d:infra-platform/gateway/tests/gw_harness.py:generic-api-key:62
+9ab65d5cbd06cfb914cfa6d668d04d6c6d180148:tests/test_telemetry.py:aws-access-token:585

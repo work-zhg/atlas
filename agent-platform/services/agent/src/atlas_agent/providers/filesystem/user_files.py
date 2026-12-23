@@ -28,6 +28,7 @@ from typing import Any
 
 from ...domain.workspace_layout import FILES_DIR, SPACE_DIR
 from .listing import PreviewObject, WorkspaceListing, _paginate
+from .objects import head_or_none
 from .paths import PathEscape
 from .workspace import Workspace, is_hidden
 
@@ -95,11 +96,7 @@ class UserFiles:
         rel = self.rel(path)
         if not rel:
             return False
-        try:
-            self._s3.head_object(Bucket=self._bucket, Key=self._key(rel))
-        except Exception:
-            return False
-        return True
+        return head_or_none(self._s3, self._bucket, self._key(rel)) is not None
 
     def is_dir(self, path: str) -> bool:
         """有东西在它下面（含目录标记对象）。根目录永远算。"""

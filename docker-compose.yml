@@ -18,7 +18,8 @@ services:
   redis:
     image: redis:7-alpine
     container_name: atlas-redis
-    command: ["redis-server", "--appendonly", "yes"]
+    # 账号任务（本机 K8s 部署才用到）建的账号存在 users.acl 里；文件不存在 Redis 起不来，先建一个空的
+    command: ["/bin/sh", "-c", "touch /data/users.acl && exec docker-entrypoint.sh redis-server --appendonly yes --aclfile /data/users.acl"]
     ports: ["6380:6379"]
     volumes: ["atlas-redisdata:/data"]
     healthcheck:

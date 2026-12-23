@@ -6,11 +6,11 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from atlas_appconfig import LiveParams
+from atlas_kube import KubeApi, KubeNamespace
 from atlas_lifecycle import Drain
+from atlas_servicekit import ServiceParams, install, watch_jobs
 from fastapi import FastAPI
 
-from ..execution import KubeClient
 from ..settings import PlatformSettings, get_settings
 from ..wiring import DataPlatform
 
@@ -24,7 +24,7 @@ def create_worker_app(
     *,
     settings: PlatformSettings | None = None,
     platform: DataPlatform | None = None,
-    kube: KubeClient | None = None,
+    kube: KubeNamespace | None = None,
 ) -> FastAPI:
     """platform、kube 可注入（测试）。"""
     settings = settings or get_settings()
@@ -33,12 +33,13 @@ def create_worker_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        live = LiveParams(settings, dp.config)
+        live = ServiceParams(settings, dp.config)
         await live.start()
-        kube_client = kube or KubeClient.in_cluster(settings.sync_namespace)
+        kube_client = kube or KubeApi.in_cluster().namespace(settings.sync_namespace)
         worker = dp.worker(kube_client)
         dp.register_worker_jobs(kube_client)
         dp.jobs.start()
+        watch_jobs(dp.jobs)
         loop = asyncio.create_task(worker.run_forever())
         stopping: list[asyncio.Task[None]] = []
         try:
@@ -56,4 +57,5 @@ def create_worker_app(
     app = FastAPI(title="Atlas Data Platform Worker", version="0.1.0", lifespan=lifespan)
     app.state.platform = dp
     drain.mount(app)
+    install(app)
     return app

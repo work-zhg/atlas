@@ -77,13 +77,17 @@ class ServiceSchema:
         database_url: str,
         revision: str = "head",
         *,
-        after: Callable[[], Awaitable[None]] | None = None,
+        after: Callable[[AsyncEngine], Awaitable[None]] | None = None,
     ) -> None:
-        """升级到最新。after：建完表接着做的（同步内置数据），也在锁里。"""
+        """升级到最新。after：建完表接着做的（同步内置数据），也在锁里；给它的是迁移用的连接 ——
+        迁移的容器里可能只有迁移账号。"""
         asyncio.run(self._migrate(database_url, revision, after))
 
     async def _migrate(
-        self, database_url: str, revision: str, after: Callable[[], Awaitable[None]] | None
+        self,
+        database_url: str,
+        revision: str,
+        after: Callable[[AsyncEngine], Awaitable[None]] | None,
     ) -> None:
         engine = create_async_engine(database_url, poolclass=NullPool)
         try:
@@ -99,7 +103,7 @@ class ServiceSchema:
                         for schema in self.embedded:
                             await conn.run_sync(schema.upgrade)
                 if after is not None:
-                    await after()
+                    await after(engine)
         finally:
             await engine.dispose()
 

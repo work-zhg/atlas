@@ -18,10 +18,10 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select, update
 
@@ -128,10 +128,6 @@ def _entry_out(e: MemoryEntry) -> EntryOut:
         retired_at=e.retired_at,
         created_at=e.created_at,
     )
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 # ───────────────────────────── 主题
@@ -250,7 +246,7 @@ async def _write(
             topic=topic,
             content=content,
             remove=remove,
-            occurred_at=_now(),
+            occurred_at=utcnow(),
             source=SOURCE_USER,
             origin=_ORIGIN,
             idempotency_key=None,
@@ -455,6 +451,6 @@ async def mark_backfills_seen(
     )
     if body.ids is not None:
         stmt = stmt.where(MemoryBackfill.memory_backfill_uuid.in_(body.ids))
-    result = await session.execute(stmt.values(seen_at=_now()))
+    result = await session.execute(stmt.values(seen_at=utcnow()))
     await session.commit()
     return {"updated": int(result.rowcount or 0)}  # type: ignore[attr-defined]

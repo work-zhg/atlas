@@ -7,14 +7,15 @@
  *   反向执行（删除新条目，恢复被它取代的旧条目）。撤销状态只在本页记着；刷新后再点一次，
  *   后端会说「已经撤销过了」。
  */
-import { useState } from "react";
+import { errorText } from "@atlas/ui";
+import { useState, type ReactNode } from "react";
 
 import { useAtlasHttp } from "../client";
 import { Icon } from "../components/Icon";
 import type { MemoryArtifact } from "../lib/events";
 import styles from "./chat.module.css";
 
-type UndoState = { kind: "idle" } | { kind: "busy" } | { kind: "undone" } | { kind: "failed"; message: string };
+type UndoState = { kind: "idle" } | { kind: "busy" } | { kind: "undone" } | { kind: "failed"; message: ReactNode };
 
 export function MemoryNotice({ memory }: { memory: MemoryArtifact }) {
   const http = useAtlasHttp();
@@ -29,7 +30,7 @@ export function MemoryNotice({ memory }: { memory: MemoryArtifact }) {
       await http.post(`/v1/memories/revisions/${memory.revision}/undo`);
       setState({ kind: "undone" });
     } catch (e) {
-      setState({ kind: "failed", message: (e as Error).message });
+      setState({ kind: "failed", message: errorText(e) });
     }
   }
 

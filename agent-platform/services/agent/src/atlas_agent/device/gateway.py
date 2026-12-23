@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ..config import Settings
 
@@ -261,11 +262,10 @@ class DeviceGateway:
         return {"Authorization": f"Bearer {self._token}"} if self._token else {}
 
     def _client(self, *, timeout: float | httpx.Timeout | None = None) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        return internal_client(
+            "devicegw",
             timeout=timeout if timeout is not None else self._timeout,
             transport=self._transport,
-            # ★ 不走代理：设备网关在集群内（同 cli/client.py 的说明）
-            trust_env=False,
         )
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:

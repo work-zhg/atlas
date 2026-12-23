@@ -26,6 +26,7 @@ from uuid import UUID
 
 import httpx
 from atlas_jobs import Job, JobContext, NoParams
+from atlas_servicekit import internal_client
 
 from .audit import Who
 from .errors import Forbidden, Unauthorized, Upstream
@@ -187,7 +188,7 @@ class AuthzSnapshotClient:
     ) -> None:
         #: 地址每次现取（系统参数改了不用重启）
         self._address = address
-        self._http = httpx.AsyncClient(timeout=timeout, transport=transport, trust_env=False)
+        self._http = internal_client("usercenter", timeout=timeout, transport=transport)
 
     async def aclose(self) -> None:
         await self._http.aclose()

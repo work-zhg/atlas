@@ -9,12 +9,12 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.session import Sessions
-from ..db.types import utcnow, uuid7
 from .model import ClosedTenant, Outlet, OutletStatus, account_name, database_name
 
 __all__ = ["ClosedTenants", "OutletRepository"]

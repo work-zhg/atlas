@@ -118,9 +118,11 @@ class Services:
             if b"good" in body:
                 return _json(200, {"ok": True}, **{"set-cookie": "uc_access=tok; Path=/; HttpOnly"})
             return _json(401, {"code": "INVALID_CREDENTIALS"})
+        stream = {"content-type": "text/event-stream"} if path.endswith("/events") else {}
         return _json(
             200,
             {"method": method, "uri": uri, "host": host, "headers": headers, "body_len": len(body)},
+            **stream,
         )
 
     def wire(self, request: bytes) -> bytes:
@@ -270,6 +272,7 @@ class Gateway:
             "request_uri": path,
             "uri": conf.normalize(raw_path),
             "args": args,
+            "request_time": "0.002",
             **{f"http_{k.replace('-', '_')}": val for k, val in sent.items()},
         }
         for pair in sent.get("cookie", "").split("; "):
@@ -309,15 +312,19 @@ class _Request:
     def run(self) -> Resp:
         lua = self.gateway.lua
         lua.begin(self.vars, self.method, self.body)
-        done = self._rewrite_phase(self.server)
-        if done:
-            return done
-        loc, groups = conf.pick_location(self.server, self.vars["uri"])
-        self.vars.update(groups)
-        done = self._rewrite_phase(loc.block) or self._too_large(loc) or self._content(loc)
+        block = self.server
+        done = self._rewrite_phase(block)
+        if not done:
+            loc, groups = conf.pick_location(block, self.vars["uri"])
+            self.vars.update(groups)
+            block = loc.block
+            done = self._rewrite_phase(block) or self._too_large(loc) or self._content(loc)
         self.vars["status"] = str(done.status)
-        for d in conf.every(loc.block, "log_by_lua_block"):
-            lua.phase(d.lua)
+        # 里层写了 log_by_lua 就不用外层的：location → server → http
+        for level in (block, self.server, self.gateway.http):
+            if logs := conf.every(level, "log_by_lua_block"):
+                lua.log_phase(logs[0].lua, done.status, done.headers)
+                break
         return done
 
     def _rewrite_phase(self, items: list[conf.Directive]) -> Resp | None:
@@ -393,4 +400,10 @@ class _Request:
             headers.pop(name, None)
             if value:  # 空值 = 不转发这个头
                 headers[name] = value
-        return self.gateway.services.handle(headers["host"], self.method, uri, headers, self.body)
+        done = self.gateway.services.handle(headers["host"], self.method, uri, headers, self.body)
+        self.vars |= {
+            "upstream_addr": "127.0.0.1:18080",
+            "upstream_status": str(done.status),
+            "upstream_header_time": "0.001",
+        }
+        return done

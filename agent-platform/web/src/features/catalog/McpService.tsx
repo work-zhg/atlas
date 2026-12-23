@@ -8,7 +8,7 @@
  *   授权        见 McpGrants
  *   连接与凭据  只有 MCP 管理员能改；上游凭据不回显
  */
-import { DataTable, ListToolbar, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, ListToolbar, PageHead, RowActions } from "@atlas/ui";
 import {
   Alert,
   App as AntdApp,
@@ -27,7 +27,7 @@ import {
 import { RestMappingFields, annotationsOf, previewSchema, restMappingOf } from "@atlas/mcp-forms-ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useMcpServer } from "@/api/catalog";
 import {
@@ -89,7 +89,7 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
     return (
       <PageFrame>
         {detailQ.error ? (
-          <Alert type="error" showIcon message={detailQ.error.message} />
+          <Alert type="error" showIcon message={errorText(detailQ.error)} />
         ) : (
           <Skeleton active paragraph={{ rows: 10 }} />
         )}
@@ -106,13 +106,13 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
       onOk: () =>
         actions.setEnabled.mutateAsync(false).then(
           () => message.success("已停用"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
   const enable = () =>
     actions.setEnabled.mutate(true, {
       onSuccess: () => message.success("已启用"),
-      onError: (e) => message.error(e.message),
+      onError: (e) => message.error(errorText(e)),
     });
 
   const endpoint = me.public_url ? `${me.public_url}/mcp/${d.name}` : null;
@@ -234,7 +234,7 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
       onOk: () =>
         tools.setEnabled.mutateAsync({ tool: t.name, on: false }).then(
           () => message.success(`已停用 ${s.name} · ${t.name}`),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 
@@ -261,7 +261,7 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
                   onClick={() =>
                     actions.refresh.mutate(undefined, {
                       onSuccess: () => message.success("已同步工具"),
-                      onError: (e) => message.error(e.message),
+                      onError: (e) => message.error(errorText(e)),
                     })
                   }
                 >
@@ -318,7 +318,7 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
                           onClick: () =>
                             tools.setEnabled.mutate(
                               { tool: t.name, on: true },
-                              { onSuccess: () => message.success(`已启用 ${t.name}`), onError: (e) => message.error(e.message) },
+                              { onSuccess: () => message.success(`已启用 ${t.name}`), onError: (e) => message.error(errorText(e)) },
                             ),
                         }),
                 ]}
@@ -449,7 +449,7 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
       message.success(`${verb} ${toolName}`);
       onClose();
     };
-    const fail = (e: Error) => message.error(e.message);
+    const fail = (e: Error) => message.error(errorText(e));
     if (t === null) {
       actions.add.mutate({ name, description: description.trim(), effect, mapping }, { onSuccess: done("已添加"), onError: fail });
     } else {
@@ -473,7 +473,7 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
             message.success(`已删除 ${t.name}`);
             onClose();
           },
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 
@@ -588,7 +588,7 @@ function RediscoverModal({ service: s, onClose }: { service: GwServiceDetail; on
               message.success(`已导入 ${added.length} 个工具`);
               onClose();
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           },
         )
       }
@@ -624,7 +624,7 @@ function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDeta
   const [picked, setPicked] = useState<GwKeyRef>();
   const own = myQ.data?.status === "active" ? myQ.data : undefined;
   const [args, setArgs] = useState(json(sampleArgs(t.input_schema)));
-  const [out, setOut] = useState<GwTryOut | { parse: string }>();
+  const [out, setOut] = useState<GwTryOut | { parse: ReactNode }>();
   const chosen = me.can_manage ? picked?.id : own?.id;
 
   const run = () => {
@@ -636,7 +636,7 @@ function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDeta
       return;
     }
     if (!chosen) return;
-    actions.call.mutate({ tool: t.name, key_id: chosen, arguments: parsed }, { onSuccess: setOut, onError: (e) => setOut({ parse: e.message }) });
+    actions.call.mutate({ tool: t.name, key_id: chosen, arguments: parsed }, { onSuccess: setOut, onError: (e) => setOut({ parse: errorText(e) }) });
   };
 
   return (
@@ -713,7 +713,7 @@ function ConnTab({ service: s }: { service: GwServiceDetail }) {
                 onClick={() =>
                   actions.test.mutate(undefined, {
                     onSuccess: (r) => (r.ok ? message.success(r.detail) : message.error(r.detail)),
-                    onError: (e) => message.error(e.message),
+                    onError: (e) => message.error(errorText(e)),
                   })
                 }
               >
@@ -786,7 +786,7 @@ function ConnectionModal({ service: s, onClose }: { service: GwServiceDetail; on
               message.success(s.kind === "mcp" ? "已保存连接，并重新拉取了工具定义" : "已保存连接");
               onClose();
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           },
         )
       }
@@ -815,7 +815,7 @@ function CredentialModal({ service: s, onClose }: { service: GwServiceDetail; on
             message.success("已替换凭据，下一次调用开始生效");
             onClose();
           },
-          onError: (e) => message.error(e.message),
+          onError: (e) => message.error(errorText(e)),
         })
       }
     >
@@ -845,7 +845,7 @@ function EditServiceModal({ service: s, onClose }: { service: GwServiceDetail; o
               message.success("已保存");
               onClose();
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           },
         )
       }
@@ -884,7 +884,7 @@ function RefsTab({ name }: { name: string }) {
   const refsQ = useMcpServer(name);
   const refs = (refsQ.data?.referenced_by ?? []) as Array<Record<string, unknown>>;
   if (refsQ.isPending) return <Skeleton active paragraph={{ rows: 3 }} />;
-  if (refsQ.error) return <Alert type="warning" showIcon message={`暂时看不到在用的智能体：${refsQ.error.message}`} />;
+  if (refsQ.error) return <Alert type="warning" showIcon message={errorText(refsQ.error, "暂时看不到在用的智能体：")} />;
   if (!refs.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有智能体引用它" />;
   return (
     <>

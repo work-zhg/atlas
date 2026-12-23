@@ -21,7 +21,6 @@ from uuid import UUID
 
 import pytest
 from atlas_agent.config import get_settings
-from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.base.execution.execd import ExecdChannel
 from atlas_agent.sandbox.base.execution.ledger import ActivityLedger
@@ -34,6 +33,7 @@ from atlas_agent.sandbox.base.execution.values import (
     SubmitUnknown,
 )
 from atlas_agent.sandbox.base.lifecycle.runtime import SandboxAccess
+from atlas_base import uuid7
 from pydantic import SecretStr
 
 from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox

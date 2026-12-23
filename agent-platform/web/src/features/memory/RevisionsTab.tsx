@@ -6,7 +6,7 @@
  * 撤销一次写入 = 反向执行：撤销新增是删除新条目；撤销取代是恢复旧条目、删除新条目。
  * ★ 只有写入能撤销，且只在它的结果仍是现状时（之后又被改过就要先看清现状，后端返回 409）。
  */
-import { DataTable, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, RowActions, usePaging } from "@atlas/ui";
 import { App, Button, Tag } from "antd";
 
 import { REVISION_KIND_LABEL, SOURCE_LABEL, memoryApi, useMemoryMutation, useMemoryRevisions } from "@/api/memories";
@@ -32,7 +32,7 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
       onOk: () =>
         undo.mutateAsync(r.id).then(
           () => message.success("已撤销，下一轮对话生效"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 

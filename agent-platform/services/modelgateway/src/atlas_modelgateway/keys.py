@@ -25,6 +25,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy import ColumnElement, func, or_, select, true, type_coerce
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
@@ -33,7 +34,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .audit import AuditLog
 from .crypto import CipherError
 from .db.models import GwApiKey
-from .db.types import uuid7
 from .errors import Forbidden, Invalid, NotFound, Unavailable
 from .kms import ModelSecrets
 from .notify import ConfigNotifier

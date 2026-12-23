@@ -8,11 +8,12 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
+from atlas_servicekit import JSONType, UTCDateTime, UUIDType
 from sqlalchemy import Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, pk
-from ..db.types import JSONType, UTCDateTime, UUIDType, utcnow
 
 
 class AuditAction(StrEnum):

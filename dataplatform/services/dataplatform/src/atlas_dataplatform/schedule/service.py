@@ -16,13 +16,13 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..alerts import AlertKind, Alerts
 from ..calendar import BizCalendar
 from ..catalog import CatalogService, ReadMode, SourceError, TableInfo, TaskDef, TaskGraph
 from ..db.session import Sessions
-from ..db.types import uuid7
 from ..errors import Conflict, Invalid, NotFound
 from ..release import ReleaseService
 from ..runs import NewRun, RunQueue

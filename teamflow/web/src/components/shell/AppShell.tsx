@@ -16,8 +16,8 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
-import { PAGE_SIZE, useDebounced } from "@atlas/ui";
-import { api, ApiError, errorText, logoutToUC, ucLoginUrl } from "@/lib/api";
+import { errorText, PAGE_SIZE, useDebounced } from "@atlas/ui";
+import { api, ApiError, logoutToUC, ucLoginUrl } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";

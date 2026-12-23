@@ -4,7 +4,7 @@
  * 数据集详情的五个页签：字段、指标、数据预览、谁能看、使用情况。
  * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
  */
-import { DataTable, ListToolbar, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, ListToolbar, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
@@ -15,7 +15,7 @@ import { TYPE_TEXT } from "@/lib/format";
 import { useUsage } from "@/lib/hooks";
 import type { Dataset, DatasetField, DatasetMetric, FieldKind, Impact, Failure } from "@/lib/types";
 
-import { FailureView, FieldType, errorText } from "./common";
+import { FailureView, FieldType } from "./common";
 import { Icon } from "./Icon";
 import { MetricEditor } from "./MetricEditor";
 

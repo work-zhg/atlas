@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import Page
 from ..db.models import LoginLog, User
-from ..db.types import utcnow
 from ..kernel.tenancy import current_tenant
 
 __all__ = ["LoginLogs"]

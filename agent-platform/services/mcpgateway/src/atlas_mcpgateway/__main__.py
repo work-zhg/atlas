@@ -2,8 +2,7 @@
 
     python -m atlas_mcpgateway serve                     起 HTTP 服务（默认 :8070）
     python -m atlas_mcpgateway migrate                   升级网关库到最新
-    python -m atlas_mcpgateway params list | params seed 文件.json
-                                     系统参数：列出声明；部署时写初始值（只写还没覆盖的）
+    python -m atlas_mcpgateway params | config | openapi    见 atlas_servicekit/service.py
     python -m atlas_mcpgateway service --tenant <租户 uuid> list
     python -m atlas_mcpgateway service --tenant <租户 uuid> refresh <服务名>
                                      MCP 代理：立即从上游拉一次工具定义
@@ -28,7 +27,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -39,8 +37,8 @@ import atlas_appconfig
 import atlas_opsapi
 from atlas_kmsclient import KmsClient
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
-from atlas_tenancy import TenantScope, TenantSweep
+from atlas_servicekit import Service
+from atlas_tenancy import TenantScope, TenantSweep, tenant_log_fields
 from sqlalchemy import select
 
 from . import wiring
@@ -51,8 +49,11 @@ from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError
 from .kms import CLIENT_KEY, UPSTREAM_KEY, kms_client, seal
+from .params import CONFIG_KEYS
 from .settings import get_settings
 from .upstream.gateway import UpstreamGateway
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
@@ -62,29 +63,36 @@ SCHEMA = ServiceSchema(
 #: 停机时最多等手上的工具调用多久（部署清单的 terminationGracePeriodSeconds 要比它长）
 CALL_GRACE_S = 120
 
+service = Service(
+    "mcpgateway",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
-def _port() -> int:
-    """★ 不用 ATLAS_MCPGATEWAY_PORT：Service 名叫 atlas-mcpgateway 时 kubelet 会注入
-    ATLAS_MCPGATEWAY_PORT=tcp://… 这种遗留变量（atlas-config 踩过同一个坑）。"""
-    raw = os.environ.get("ATLAS_MCPGW_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8070
 
-
-def serve() -> None:
+@service.server(options=lambda _: {"graceful_s": CALL_GRACE_S})
+def serve() -> Any:
     from .api.app import create_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(
-        create_app(),
-        host=os.environ.get("ATLAS_MCPGW_HOST", "0.0.0.0"),
-        port=_port(),
-        graceful_s=CALL_GRACE_S,
+    return create_app()
+
+
+def _service_args(parser: argparse.ArgumentParser) -> None:
+    owner = parser.add_mutually_exclusive_group(required=True)
+    owner.add_argument("--tenant", help="服务所属租户的 uuid")
+    owner.add_argument(
+        "--platform", action="store_true", help="平台服务：不属于任何租户，所有租户可见"
     )
-
-
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
+    svc = parser.add_subparsers(dest="action", required=True)
+    svc.add_parser("list")
+    ref = svc.add_parser("refresh", help="MCP 代理：立即从上游拉一次工具定义")
+    ref.add_argument("name")
+    add = svc.add_parser("add", help="按文件登记一个服务（已存在就跳过）")
+    add.add_argument("--file", required=True, help="登记文件（JSON / YAML）；- = 标准输入")
+    add.add_argument("--owner-account", help="登记人（成为所有者）的用户中心账号；平台服务不用")
 
 
 async def _with_catalog(
@@ -127,6 +135,7 @@ def _load_spec(path: str) -> dict[str, Any]:
     return spec
 
 
+@service.command("service", help="登记、列出、刷新 MCP 服务", args=_service_args)
 def service_command(args: argparse.Namespace) -> int:
     if args.platform:
         return _service_command(args)
@@ -246,12 +255,13 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
             ok += 1
         except Exception:
             failed += 1
-            logging.getLogger(__name__).exception("平台服务 %s 的上游凭据没搬成", uuid)
+            logger.exception("平台服务 %s 的上游凭据没搬成", uuid)
     report["平台服务的上游凭据"] = (ok, failed)
     return report
 
 
-def kms_migrate_command() -> int:
+@service.command("kms-migrate", help="上游凭据、智能体 Key 原文从旧列搬到 KMS（可重复跑）")
+def kms_migrate_command(_: argparse.Namespace) -> int:
     async def run() -> dict[str, tuple[int, int]]:
         kms = kms_client(get_settings())
         try:
@@ -266,69 +276,5 @@ def kms_migrate_command() -> int:
     return 1 if any(failed for _, failed in report.values()) else 0
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m atlas_mcpgateway")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("migrate")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-    sub.add_parser("kms-migrate", help="上游凭据、智能体 Key 原文从旧列搬到 KMS（可重复跑）")
-
-    service = sub.add_parser("service")
-    owner = service.add_mutually_exclusive_group(required=True)
-    owner.add_argument("--tenant", help="服务所属租户的 uuid")
-    owner.add_argument(
-        "--platform", action="store_true", help="平台服务：不属于任何租户，所有租户可见"
-    )
-    svc = service.add_subparsers(dest="action", required=True)
-    svc.add_parser("list")
-    ref = svc.add_parser("refresh", help="MCP 代理：立即从上游拉一次工具定义")
-    ref.add_argument("name")
-    add = svc.add_parser("add", help="按文件登记一个服务（已存在就跳过）")
-    add.add_argument("--file", required=True, help="登记文件（JSON / YAML）；- = 标准输入")
-    add.add_argument("--owner-account", help="登记人（成为所有者）的用户中心账号；平台服务不用")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    args = _parser().parse_args(argv)
-    if args.command == "params":
-        from atlas_appconfig import params_command
-
-        from .params import CONFIG_KEYS
-        from .settings import GatewaySettings
-
-        return params_command(
-            args.action,
-            settings_cls=GatewaySettings,
-            database_url=get_settings().database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    if args.command != "migrate":
-        # 进程起来就用掉的系统参数（服务地址、缓存时间……）先读一次库里的值
-        from atlas_appconfig import preload
-
-        preload(get_settings(), get_settings().database_url)
-    try:
-        if args.command == "serve":
-            serve()
-            return 0
-        if args.command == "migrate":
-            migrate()
-            return 0
-        if args.command == "service":
-            return service_command(args)
-        if args.command == "kms-migrate":
-            return kms_migrate_command()
-    except GatewayError as exc:
-        print(f"✗ {exc.message}", file=sys.stderr)
-        return 1
-    raise AssertionError(args.command)
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

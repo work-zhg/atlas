@@ -5,12 +5,12 @@
  * 新开通的企业装哪些在「系统 › 新租户初始化」里配（Atlas 的配置）。下架只影响以后的安装，已经装进企业的
  * 是企业自己的。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Empty, Input, Modal, Tag, Tooltip, Upload } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, SquareIcon, colorOf, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, SquareIcon, colorOf } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { sys } from "@/lib/api";
 import { bytes, dateTime } from "@/lib/format";

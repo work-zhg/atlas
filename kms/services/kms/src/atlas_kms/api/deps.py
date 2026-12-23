@@ -7,10 +7,10 @@
 
 from __future__ import annotations
 
-import secrets
 from typing import Annotated
 from uuid import UUID
 
+from atlas_base import current_context, new_request_id
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,8 +45,10 @@ def uuid_header(request: Request, name: str) -> UUID | None:
         return None
 
 
-def request_id(request: Request) -> str:
-    return (request.headers.get("x-request-id") or f"r-{secrets.token_hex(4)}")[:64]
+def request_id() -> str:
+    """这一次请求的编号：底座从请求头取，没有就生成；审计、日志、错误体里是同一个。"""
+    here = current_context()
+    return here.request_id if here else new_request_id()
 
 
 def admin_meta(request: Request, kms: Kms, p: AdminPrincipal) -> RequestMeta:
@@ -54,6 +56,6 @@ def admin_meta(request: Request, kms: Kms, p: AdminPrincipal) -> RequestMeta:
         actor_uid=p.uid,
         actor_name=p.name or p.account or None,
         tenant_uuid=p.tenant_uuid,
-        request_id=request_id(request),
+        request_id=request_id(),
         instance=kms.settings.instance,
     )

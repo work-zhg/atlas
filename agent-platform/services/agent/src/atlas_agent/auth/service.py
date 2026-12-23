@@ -15,10 +15,11 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable, Coroutine
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_tenancy import TenantScope, parse_tenant
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,10 +43,6 @@ log = logging.getLogger("atlas_agent.auth")
 
 #: 最近访问时间：最多这么久写一次库，避免每个请求都写
 _TOUCH_EVERY = timedelta(minutes=10)
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 class _SnapshotCache:
@@ -103,9 +100,9 @@ class AuthService:
             "dept_id": str(dept["id"]) if dept.get("id") else info.get("dept_id"),
             "dept_name": dept.get("path"),
             "status": "active" if info.get("status", "active") == "active" else "disabled",
-            "updated_at": _now(),
+            "updated_at": utcnow(),
             # 快照没命中才来这里，说明他正在用：顺带记上，免得紧接着的请求各自再写一遍
-            "last_seen_at": _now(),
+            "last_seen_at": utcnow(),
         }
         user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
         if user is None:
@@ -144,9 +141,9 @@ class AuthService:
             raise Forbidden("没有使用 Atlas 的权限，请联系管理员在用户中心授权")
         user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
         if user is not None and (
-            user.last_seen_at is None or _now() - user.last_seen_at > _TOUCH_EVERY
+            user.last_seen_at is None or utcnow() - user.last_seen_at > _TOUCH_EVERY
         ):
-            user.last_seen_at = _now()
+            user.last_seen_at = utcnow()
         return Principal(
             uid=uid,
             auth_uid=auth_uid,

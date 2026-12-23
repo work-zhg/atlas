@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { Button, Result } from "antd";
 
 import { ApiError } from "@/lib/api";
@@ -19,11 +20,7 @@ export function BackendDown({ error, onRetry, retrying }: { error: unknown; onRe
       style={{ marginTop: 80 }}
       title={gateway || !status ? "服务暂时不可用" : "加载失败"}
       subTitle={
-        gateway || !status
-          ? "后端服务没有响应（可能未启动或正在重启），请稍后重试；持续出现请联系管理员。"
-          : error instanceof Error
-            ? error.message
-            : String(error)
+        status ? errorText(error) : "后端服务没有响应（可能未启动或正在重启），请稍后重试；持续出现请联系管理员。"
       }
       extra={
         <Button type="primary" loading={retrying} onClick={onRetry}>

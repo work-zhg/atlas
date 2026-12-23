@@ -141,7 +141,8 @@ async def test_gateway_kms_denied_fails_route_not_account(
     assert r.json()["error"]["category"] == "upstream_error"
     assert not upstream.hits("a.test")
     # 不是供应商的问题：不标账号异常
-    assert await runtime.health.abnormal_accounts() == {}
+    _, issues = await runtime.health.lookup([], [s.accounts["a.test"]])
+    assert issues == {}
 
 
 async def test_kms_migrate_moves_legacy_columns(

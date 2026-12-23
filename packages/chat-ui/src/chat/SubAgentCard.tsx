@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { Alert, Tag } from "antd";
 import type { ReactNode } from "react";
 
@@ -93,7 +94,7 @@ export function SubAgentCard({
             showIcon
             style={{ marginTop: "var(--s-3)" }}
             message="没有完成"
-            description={sub.error.message}
+            description={errorText(sub.error)}
           />
         )}
         {sub?.status === "cancelled" && (

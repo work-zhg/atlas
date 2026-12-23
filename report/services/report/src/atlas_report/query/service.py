@@ -20,6 +20,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
+
 from ..access import AccessControl, Caller, NoDataPermission
 from ..connections import (
     Busy,
@@ -30,7 +32,6 @@ from ..connections import (
     DbErrorKind,
 )
 from ..datasets import DatasetDef, DatasetService, ExprError, MetricExpr, suggest_type
-from ..db.types import utcnow
 from ..params import Params
 from .cache import ResultCache, jsonable
 from .compare import ComparePeriod

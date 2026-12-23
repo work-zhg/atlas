@@ -11,12 +11,12 @@
  * 模板：{格式: {通用参数: {取值或 "*": JSON 片段}}}。片段里整个字符串是 {value} 的换成这个参数的值，
  * 是 {thinking_budget} 这类的换成那个参数的值。格式是 anthropic / openai / google。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, OWNER_TIP, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, OWNER_TIP } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";

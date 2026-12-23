@@ -7,6 +7,7 @@
  * ★ 名称、描述、头像点头像改，立即生效（不是配置，不走版本）；共享、历史版本、发布在右上角。
  * ★ 页面只讲能做什么，不讲实现：工具英文名、执行形态这类概念不出现在这里。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -281,7 +282,7 @@ function BasicInfoModal({ detail, onClose }: { detail: AgentDetail; onClose: () 
       onOk={() =>
         update.mutate(
           { name: name.trim(), description, avatar_key: avatar },
-          { onSuccess: onClose, onError: (e) => message.error(e.message) },
+          { onSuccess: onClose, onError: (e) => message.error(errorText(e)) },
         )
       }
     >
@@ -436,7 +437,7 @@ function Preview({
       });
       setThreadId(thread.id);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
       throw e;
     }
   };
@@ -532,7 +533,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const specRef = useRef<ResolvedSpec | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [saveError, setSaveError] = useState<string>();
+  const [saveError, setSaveError] = useState<unknown>();
   const [publishError, setPublishError] = useState<ApiError | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({
@@ -608,7 +609,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
       setHasDraft(true);
     } catch (e) {
       setSaveState("error");
-      setSaveError((e as Error).message);
+      setSaveError(e);
       throw e;
     }
   }, [agentId]);
@@ -719,7 +720,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           message.success("已复制为新的智能体（草稿）");
           router.push(`/agents/${a.id}`);
         },
-        onError: (e) => message.error(e.message),
+        onError: (e) => message.error(errorText(e)),
       },
     );
 
@@ -751,7 +752,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
         setSubject.mutateAsync(next).then(
           () => message.success("已修改"),
           (e: Error) => {
-            message.error(e.message);
+            message.error(errorText(e));
           },
         ),
     });
@@ -778,7 +779,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     saveState === "saving"
       ? "正在保存…"
       : saveState === "error"
-        ? `没有保存成功：${saveError ?? ""}`
+        ? errorText(saveError, "没有保存成功：")
         : hasDraft
           ? "有未发布的修改 · 已自动保存"
           : detail.status === "draft"
@@ -845,7 +846,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               if (key === "default")
                 setDefault.mutate(detail.id, {
                   onSuccess: () => message.success("已设为默认智能体"),
-                  onError: (e) => message.error(e.message),
+                  onError: (e) => message.error(errorText(e)),
                 });
               if (key === "discard") discard();
               if (key === "archive") archive();
@@ -881,7 +882,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                       ? "用到的技能或工具有问题，没有发布"
                       : "没有发布成功"
                 }
-                description={publishError.message}
+                description={errorText(publishError)}
               />
             )}
 

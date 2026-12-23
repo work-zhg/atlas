@@ -10,6 +10,7 @@
  *
  * ★ 电脑不在线时显示原因（不说「系统忙」）；电脑重新连上后自动恢复。
  */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Drawer, Empty, Segmented, Skeleton, Tag } from "antd";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -69,7 +70,7 @@ export function DeviceFilesDrawer({
     try {
       await downloadThreadFile(threadId, path);
     } catch (err) {
-      message.error((err as Error).message);
+      message.error(errorText(err));
     } finally {
       setBusy(undefined);
     }
@@ -137,8 +138,9 @@ export function DeviceFilesDrawer({
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={
-            changesQ.error?.message ??
-            `你的电脑「${device.name}」不在线，文件暂时看不到；启动连接器后自动恢复`
+            changesQ.error
+              ? errorText(changesQ.error)
+              : `你的电脑「${device.name}」不在线，文件暂时看不到；启动连接器后自动恢复`
           }
         />
       ) : (
@@ -217,7 +219,7 @@ function DirLevel({
   const dirQ = useDeviceDir(threadId, dir, true);
   if (dirQ.isPending) return <Skeleton active title={false} paragraph={{ rows: 2 }} style={{ paddingLeft: indent(depth) }} />;
   if (dirQ.error)
-    return <p style={{ color: "var(--danger)", fontSize: 12.5, paddingLeft: indent(depth) }}>{dirQ.error.message}</p>;
+    return <p style={{ color: "var(--danger)", fontSize: 12.5, paddingLeft: indent(depth) }}>{errorText(dirQ.error)}</p>;
   const entries = dirQ.data.entries;
   if (depth === 0 && entries.length === 0)
     return <Empty description="项目目录是空的" image={Empty.PRESENTED_IMAGE_SIMPLE} />;

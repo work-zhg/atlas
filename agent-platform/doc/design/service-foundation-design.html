@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>服务底座方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>服务底座方案设计</h1>
+<p class="sub">日期：2026-12-23 · 范围：14 个后端服务怎么配置、怎么起停、怎么被看见、怎么出错、用什么账号、怎么发布 · 配套：<a href="../../../c4-model/infra-platform/design-service-foundation.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a> · 状态：<span class="tag warn">概要设计，待评审</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">背景与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">服务底座：一样的事只做一次</a></li>
+  <li><a href="#s4">启动配置：一份 YAML，写错就不让起</a></li>
+  <li><a href="#s5">日志与请求号：凭一个编号查到底</a></li>
+  <li><a href="#s6">指标与告警：坏了先知道</a></li>
+  <li><a href="#s7">错误格式与接口类型：前后端说同一种话</a></li>
+  <li><a href="#s8">数据库与 Redis 的账号：每家店只有自己的钥匙</a></li>
+  <li><a href="#s9">容器：权限最小，用量有上限，卡死会自愈</a></li>
+  <li><a href="#s10">构建、镜像与发布：改谁动谁</a></li>
+  <li><a href="#s11">检查与工程规范：只许变好</a></li>
+  <li><a href="#s12">小机器怎么跑</a></li>
+  <li><a href="#s13">涉及的系统</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>给 14 个后端服务装同一个底座——怎么读配置、怎么打日志、出错怎么回、怎么连库、怎么起停，都由底座做一次；每个服务拿自己的账号、关在有上限的容器里跑；镜像在云上构建，服务器只拉变了的那几个。这样，写错配置起不来，出了错几分钟内有人知道、凭一个编号就能查到，一个服务出事不会连累别的。</b></p>
+<p>打个比方：平台像一个有十四家分店的连锁店。每家店卖的东西不同，但有些事必须一个样：开门前照同一张单子检查，少一样不开门（启动配置）；每笔生意写同一种格式的流水，同一位客人在哪家店都用同一个客单号（日志和请求号）；店里有温度计、烟感，不等客人投诉就报警（指标和告警）；退单写同一种单子（错误格式）；每家店只有自己库房的钥匙（数据库账号）；货在总厂按配方打包，贴上批号，店里只收货，不现做（构建和发布）。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 430" width="100%" role="img" aria-label="三层：服务、底座、平台设施">
+  <rect x="10" y="30" width="1060" height="86" rx="8" class="c1"/>
+  <text x="26" y="50" class="b">14 个后端服务：只写自己的业务</text>
+  <rect x="26" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="105.0" y="80" text-anchor="middle" class="b">报表</text>
+  <text x="105.0" y="96" text-anchor="middle" class="s">看板、取数</text>
+  <rect x="200" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="279.0" y="80" text-anchor="middle" class="b">Atlas</text>
+  <text x="279.0" y="96" text-anchor="middle" class="s">智能体</text>
+  <rect x="374" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="453.0" y="80" text-anchor="middle" class="b">知识库</text>
+  <text x="453.0" y="96" text-anchor="middle" class="s">入库、检索</text>
+  <rect x="548" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="627.0" y="80" text-anchor="middle" class="b">KMS</text>
+  <text x="627.0" y="96" text-anchor="middle" class="s">加解密</text>
+  <rect x="722" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="801.0" y="80" text-anchor="middle" class="b">用户中心</text>
+  <text x="801.0" y="96" text-anchor="middle" class="s">登录、权限</text>
+  <rect x="896" y="62" width="158" height="44" rx="6" class="inner"/>
+  <text x="975.0" y="88" text-anchor="middle" class="b">其余 9 个</text>
+  <rect x="10" y="142" width="1060" height="104" rx="8" class="c2"/>
+  <text x="26" y="162" class="b">服务底座：每个服务都一样的事，只做一次</text>
+  <rect x="26" y="176" width="193" height="56" rx="6" class="inner"/>
+  <text x="122.5" y="198" text-anchor="middle" class="b">启动配置</text>
+  <text x="122.5" y="218" text-anchor="middle" class="s">读 YAML、查错</text>
+  <rect x="235" y="176" width="193" height="56" rx="6" class="inner"/>
+  <text x="331.5" y="198" text-anchor="middle" class="b">应用装配</text>
+  <text x="331.5" y="218" text-anchor="middle" class="s">启动、停机的顺序</text>
+  <rect x="444" y="176" width="193" height="56" rx="6" class="inner"/>
+  <text x="540.5" y="198" text-anchor="middle" class="b">观测</text>
+  <text x="540.5" y="218" text-anchor="middle" class="s">编号、日志、指标、追踪</text>
+  <rect x="653" y="176" width="193" height="56" rx="6" class="inner"/>
+  <text x="749.5" y="198" text-anchor="middle" class="b">接口契约</text>
+  <text x="749.5" y="218" text-anchor="middle" class="s">错误格式、接口类型</text>
+  <rect x="862" y="176" width="193" height="56" rx="6" class="inner"/>
+  <text x="958.5" y="198" text-anchor="middle" class="b">数据访问</text>
+  <text x="958.5" y="218" text-anchor="middle" class="s">连接池、事务、换口令</text>
+  <rect x="10" y="272" width="520" height="148" rx="8" class="c3"/>
+  <text x="26" y="292" class="b">运行时靠什么</text>
+  <rect x="26" y="304" width="236" height="50" rx="6" class="inner"/>
+  <text x="144.0" y="324" text-anchor="middle" class="b">数据库、Redis</text>
+  <text x="144.0" y="342" text-anchor="middle" class="s">每个服务一组自己的账号</text>
+  <rect x="278" y="304" width="236" height="50" rx="6" class="inner"/>
+  <text x="396.0" y="324" text-anchor="middle" class="b">可观测性平台</text>
+  <text x="396.0" y="342" text-anchor="middle" class="s">收日志、指标、追踪，告警</text>
+  <rect x="26" y="362" width="488" height="48" rx="6" class="inner"/>
+  <text x="270.0" y="382" text-anchor="middle" class="b">容器外壳</text>
+  <text x="270.0" y="398" text-anchor="middle" class="s">普通用户 · 只读文件系统 · 内存上限 · 卡死自动重启</text>
+  <rect x="550" y="272" width="520" height="148" rx="8" class="c4"/>
+  <text x="566" y="292" class="b">怎么送上去</text>
+  <rect x="566" y="304" width="236" height="50" rx="6" class="inner"/>
+  <text x="684.0" y="324" text-anchor="middle" class="b">检查</text>
+  <text x="684.0" y="342" text-anchor="middle" class="s">类型、契约、配置、漏洞</text>
+  <rect x="818" y="304" width="236" height="50" rx="6" class="inner"/>
+  <text x="936.0" y="324" text-anchor="middle" class="b">构建</text>
+  <text x="936.0" y="342" text-anchor="middle" class="s">云上构建，只构建变了的</text>
+  <rect x="566" y="362" width="488" height="48" rx="6" class="inner"/>
+  <text x="810.0" y="382" text-anchor="middle" class="b">部署</text>
+  <text x="810.0" y="398" text-anchor="middle" class="s">服务器只拉不建 · 只重启变了的 · 不行自动退回</text>
+  <path class="ln" d="M540 116 V138" marker-end="url(#ar)"/>
+  <path class="ln" d="M270 246 V268" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M810 268 V250" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 1　从上往下：服务只写业务；一样的事归底座；底下是运行时靠的设施，和把代码送上去的流水线</p>
+<table>
+  <tr><th>要解决的</th><th>怎么做</th><th>哪一节</th></tr>
+  <tr><td>配置散、写错了没人知道</td><td>每个服务一份 YAML，写错一个字就不让启动</td><td><a href="#s4">4</a></td></tr>
+  <tr><td>出了问题靠猜</td><td>一个请求号贯穿所有服务的日志；指标和告警先于用户发现</td><td><a href="#s5">5</a>、<a href="#s6">6</a></td></tr>
+  <tr><td>错误格式不一、接口类型靠手抄</td><td>错误只有一种样子；前端类型由后端生成</td><td><a href="#s7">7</a></td></tr>
+  <tr><td>所有服务共用一个超级账号</td><td>每个服务一组账号，只碰得到自己的库；换口令不停服务</td><td><a href="#s8">8</a></td></tr>
+  <tr><td>容器权限过大、没有上限</td><td>普通用户、只读文件系统、内存上限、卡死自动重启</td><td><a href="#s9">9</a></td></tr>
+  <tr><td>在生产机器上构建，改一个全部重启</td><td>云上构建，按内容定标签，只更新变了的</td><td><a href="#s10">10</a></td></tr>
+  <tr><td>同一段代码抄十几份、类型检查没人跑</td><td>抄的收进底座；检查只许变好，不许变坏</td><td><a href="#s3">3</a>、<a href="#s11">11</a></td></tr>
+</table>
+
+
+<h2 id="s1">1. 背景与目标</h2>
+<p>平台有 14 个后端服务，业务上各管一摊，但「怎么当一个服务」这件事，每个都自己写了一遍。后果有四种：</p>
+<ul>
+  <li><b>错了不知道</b>：配置名写错一个字母，进程照样起来，用的是默认值；端口写错，悄悄回到默认端口。</li>
+  <li><b>坏了不知道</b>：没有指标和告警，要等用户来说；日志里没有时间、没有请求号，用户说「刚才报错了」，查不到是哪一次。</li>
+  <li><b>一个出事，全部遭殃</b>：所有服务用同一个数据库超级账号，一个服务有漏洞，十四个库都能删；没有内存上限，一个服务吃光内存，整台机器都跟着垮。</li>
+  <li><b>改一处，动全部</b>：14 个服务装在一个镜像里，改报表的一行字，智能体也要跟着重启；构建还在生产机器上做，抢线上服务的 CPU 和磁盘。</li>
+</ul>
+<h3>目标</h3>
+<ul>
+  <li><b>写错了就起不来</b>：配置、权限、库版本有任何不对，当场失败、说清楚哪里错，旧的照常服务。</li>
+  <li><b>坏了先知道</b>：服务不可用，3 分钟内有人收到告警；错误变多、变慢，10 分钟左右。</li>
+  <li><b>查得到</b>：凭一个编号，一次搜出这次请求在所有服务里的日志。</li>
+  <li><b>出事不扩散</b>：一个服务被攻破或写错，碰不到别人的数据，吃不掉别人的内存。</li>
+  <li><b>改谁动谁</b>：改一个服务，只构建、只重启这一个；不行就自动退回。</li>
+  <li><b>新服务照做</b>：新加一个服务，写一份声明，上面这些自动就有。</li>
+</ul>
+<h3>不做</h3>
+<ul>
+  <li>服务网格、边车：要统一的大多在进程里面，边车看不到，还给每个 Pod 多加一个进程。</li>
+  <li>内网服务之间互相认证：内网按请求头里的身份互信，这是定好的规则，这里不改。</li>
+  <li>数据库多副本、自动扩缩：在<a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a>里，这里的账号和指标是给它打底。</li>
+  <li>自动部署：合并以后什么时候上线，仍由人决定。</li>
+</ul>
+<h3>分期</h3>
+<table>
+  <tr><th>期</th><th>内容</th><th>做完以后</th></tr>
+  <tr><td>第一期：查得到、关得住</td><td>底座和启动配置；日志、请求号、错误格式（新旧一起给），每个服务开出指标；数据库和 Redis 账号；容器权限、内存上限、存活探针；合并前「只许变好」的检查</td><td>写错起不来；凭一个编号查到底；一个服务出事不扩散</td></tr>
+  <tr><td>第二期：看得见、发得稳</td><td>每个服务一个镜像，云上构建、扫描、签名；部署模板；自动退回；可观测性平台：收日志和指标、看板、告警；全链路追踪；对象存储和向量库的账号</td><td>坏了几分钟知道；改谁动谁；服务器不再构建</td></tr>
+  <tr><td>第三期：契约收紧</td><td>删掉旧的错误字段；错误码集中登记；接口全部声明返回类型，前端类型由后端生成；类型检查清零；工程规范</td><td>前后端不再各写一份；老问题清掉</td></tr>
+</table>
+<p>可观测性平台放在第二期，和「服务器不再构建」一起：它要占 1.5 GB 内存、5 GB 磁盘，正好用构建让出来的。在那之前，日志已经带编号、指标端口已经开着，平台装上就能收。</p>
+
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>启动配置</td><td>进程起来之前就必须知道的东西</td><td>库在哪、听哪个端口</td></tr>
+  <tr><td>系统参数</td><td>运行中可以改、改了几秒生效的值，在运营中心改</td><td>用户中心的地址、每人几个沙箱</td></tr>
+  <tr><td>机密</td><td>泄露了就出事的东西，只放在 K8s 的 Secret 或 KMS 里</td><td>数据库口令、签名密钥</td></tr>
+  <tr><td>请求号</td><td>用户的一次操作从网关领到的编号，走到哪带到哪</td><td>7f3a…c21e</td></tr>
+  <tr><td>日志、指标、追踪</td><td>日志是流水账，一件事一行；指标是仪表盘上的数；追踪是一次请求经过了哪些服务、每段多久</td><td>「03:14 用户中心连不上」；错误率 3%；网关 5 毫秒 → 报表 400 毫秒</td></tr>
+  <tr><td>探针</td><td>K8s 定时来敲门：还活着吗（存活）、能接新请求吗（就绪）</td><td>卡死了一分钟没应门，就重启它</td></tr>
+  <tr><td>镜像、标签、镜像仓库</td><td>镜像是打好包的程序；标签是它的批号；仓库是放镜像的地方</td><td>atlas-report:a91c…</td></tr>
+  <tr><td>基线</td><td>现在有多少个老问题，记下来；以后只许少，不许多</td><td>现在一共 641 个类型错误，以后合并时最多 641 个</td></tr>
+</table>
+
+
+<h2 id="s3">3. 服务底座：一样的事只做一次</h2>
+<p>底座是一个库，不是单独的服务。服务交一份声明：我叫什么、要哪些配置和系统参数、库怎么升级、能跑成哪几种进程；剩下的由底座照声明搭起来。声明只是数据，不启动服务也能读，所以检查流水线能拿它来查配置、导出接口说明。</p>
+<table>
+  <tr><th>归底座</th><th>留给服务</th></tr>
+  <tr><td>读启动配置、查错、读机密</td><td>除了公共的几项，还要哪些</td></tr>
+  <tr><td>启动、停机的顺序；统一的命令行（起服务、升级库、查配置、导接口说明）</td><td>有哪几种进程；停机时要交接什么</td></tr>
+  <tr><td>请求号、日志、常用指标、追踪、对外调用</td><td>自己特有的指标，比如执行槽用了几个</td></tr>
+  <tr><td>错误响应的格式、各种异常怎么翻译</td><td>错误码和它的说明</td></tr>
+  <tr><td>连接池、事务、换口令、编号和时间</td><td>表和查询</td></tr>
+</table>
+<h3>启动的顺序只有一份</h3>
+<p>顺序错了会出怪事：日志没开就报错，没人看得到；库还没升级就接请求，第一批用户全部失败。顺序由底座写死，服务只往里填东西。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 300" width="100%" role="img" aria-label="启动八步">
+  <rect x="20" y="20" width="225" height="58" rx="8" class="c2"/>
+  <text x="132.5" y="44" text-anchor="middle" class="b">① 读启动配置</text>
+  <text x="132.5" y="62" text-anchor="middle" class="s">合并、查错</text>
+  <path class="ln" d="M245 49H281" marker-end="url(#ar)"/>
+  <rect x="285" y="20" width="225" height="58" rx="8" class="c2"/>
+  <text x="397.5" y="44" text-anchor="middle" class="b">② 开日志</text>
+  <text x="397.5" y="62" text-anchor="middle" class="s">此后失败都看得到</text>
+  <path class="ln" d="M510 49H546" marker-end="url(#ar)"/>
+  <rect x="550" y="20" width="225" height="58" rx="8" class="c2"/>
+  <text x="662.5" y="44" text-anchor="middle" class="b">③ 查库的版本</text>
+  <text x="662.5" y="62" text-anchor="middle" class="s">比代码旧就不起</text>
+  <path class="ln" d="M775 49H811" marker-end="url(#ar)"/>
+  <rect x="815" y="20" width="225" height="58" rx="8" class="c2"/>
+  <text x="927.5" y="44" text-anchor="middle" class="b">④ 读系统参数</text>
+  <text x="927.5" y="62" text-anchor="middle" class="s">从自己的库里</text>
+  <rect x="20" y="132" width="225" height="58" rx="8" class="c2"/>
+  <text x="132.5" y="156" text-anchor="middle" class="b">⑤ 开指标端口、装接口</text>
+  <text x="132.5" y="174" text-anchor="middle" class="s">编号在最外层</text>
+  <path class="ln" d="M245 161H281" marker-end="url(#ar)"/>
+  <rect x="285" y="132" width="225" height="58" rx="8" class="c2"/>
+  <text x="397.5" y="156" text-anchor="middle" class="b">⑥ 开资源</text>
+  <text x="397.5" y="174" text-anchor="middle" class="s">连接池、Redis…</text>
+  <path class="ln" d="M510 161H546" marker-end="url(#ar)"/>
+  <rect x="550" y="132" width="225" height="58" rx="8" class="c2"/>
+  <text x="662.5" y="156" text-anchor="middle" class="b">⑦ 起后台任务</text>
+  <text x="662.5" y="174" text-anchor="middle" class="s">定时、队列</text>
+  <path class="ln" d="M775 161H811" marker-end="url(#ar)"/>
+  <rect x="815" y="132" width="225" height="58" rx="8" class="c3"/>
+  <text x="927.5" y="156" text-anchor="middle" class="b">⑧ 宣布就绪</text>
+  <text x="927.5" y="174" text-anchor="middle" class="s">开始接请求</text>
+  <path class="ln" d="M927 78V104H132V128" marker-end="url(#ar)"/>
+  <rect x="20" y="226" width="755" height="58" rx="8" class="c5"/>
+  <text x="397.5" y="250" text-anchor="middle" class="b">任何一步不成：把已经打开的倒着关掉，写明原因，退出</text>
+  <text x="397.5" y="268" text-anchor="middle" class="s">滚动发布时旧副本还在，用户没有感觉</text>
+  <path class="no" d="M397 190V222" marker-end="url(#ar)"/>
+  <rect x="815" y="226" width="245" height="58" rx="8" class="inner"/>
+  <text x="937.5" y="250" text-anchor="middle" class="b">停机：倒过来走一遍</text>
+  <text x="937.5" y="268" text-anchor="middle" class="s">先不接新的，手上的做完，再关</text>
+  <path class="ln dash" d="M927 190V222" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 2　八步都过了才接请求。停机是反过来的一遍</p>
+<h3>规矩</h3>
+<ul>
+  <li><b>一个容器只跑一个进程</b>：要更多算力就加副本。内存上限、探针、指标都是按容器算的，一个容器里藏两个进程，其中一个卡死了，看上去还是好的。</li>
+  <li><b>底座不认识业务，也不认识「不是人人都有」的东西</b>：租户隔离、运营接口、Redis 由用到的服务自己交进来。否则底座的依赖会越滚越大，最轻的服务也要背上全部。</li>
+  <li><b>最底下还有一个小包</b>：编号、当前时间、机密类型、错误的基类。它没有任何依赖，别的公共库也能用；全仓库只有这一份。</li>
+</ul>
+<p>代码怎么分领域、每个领域对外给什么，见 <a href="../../../c4-model/infra-platform/servicekit/code-servicekit.html" target="_blank" rel="noopener">服务底座的代码图</a>；一次启动的每一步见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-boot.html" target="_blank" rel="noopener">启动时序图</a>。</p>
+
+
+<h2 id="s4">4. 启动配置：一份 YAML，写错就不让起</h2>
+<p>先分清什么该放哪。分的依据是「谁来改」和「改了多快要生效」，不是「哪里方便」：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="四种东西，四个地方">
+  <rect x="14" y="16" width="250" height="214" rx="8" class="c1"/>
+  <text x="139" y="42" text-anchor="middle" class="b">启动配置</text>
+  <text x="139" y="62" text-anchor="middle" class="s">YAML 文件，在代码仓库里</text>
+  <text x="139" y="94" text-anchor="middle" class="s">连上库之前就要知道的：</text>
+  <text x="139" y="114" text-anchor="middle" class="s">库、Redis、对象存储在哪</text>
+  <text x="139" y="134" text-anchor="middle" class="s">端口、连接池多大、追踪往哪发</text>
+  <path class="life" d="M30 166H248"/>
+  <text x="139" y="190" text-anchor="middle" class="s">写代码的人改，走评审</text>
+  <text x="139" y="212" text-anchor="middle" class="s">重新发布才生效</text>
+  <rect x="281" y="16" width="250" height="214" rx="8" class="c5"/>
+  <text x="406" y="42" text-anchor="middle" class="b">机密</text>
+  <text x="406" y="62" text-anchor="middle" class="s">K8s 的 Secret</text>
+  <text x="406" y="94" text-anchor="middle" class="s">数据库、Redis 口令</text>
+  <text x="406" y="114" text-anchor="middle" class="s">服务之间的签名密钥</text>
+  <text x="406" y="134" text-anchor="middle" class="s">KMS 的根密钥</text>
+  <path class="life" d="M297 166H515"/>
+  <text x="406" y="190" text-anchor="middle" class="s">运维放，或自动生成</text>
+  <text x="406" y="212" text-anchor="middle" class="s">库的口令自动换上，其余要重启</text>
+  <rect x="548" y="16" width="250" height="214" rx="8" class="c3"/>
+  <text x="673" y="42" text-anchor="middle" class="b">系统参数</text>
+  <text x="673" y="62" text-anchor="middle" class="s">应用配置（自己的库里）</text>
+  <text x="673" y="94" text-anchor="middle" class="s">别的服务的地址</text>
+  <text x="673" y="114" text-anchor="middle" class="s">超时、上限、开关</text>
+  <text x="673" y="134" text-anchor="middle" class="s">日志级别</text>
+  <path class="life" d="M564 166H782"/>
+  <text x="673" y="190" text-anchor="middle" class="s">运营中心改</text>
+  <text x="673" y="212" text-anchor="middle" class="s">几秒生效</text>
+  <rect x="815" y="16" width="250" height="214" rx="8" class="c2"/>
+  <text x="940" y="42" text-anchor="middle" class="b">业务里的密钥</text>
+  <text x="940" y="62" text-anchor="middle" class="s">密文在库里，KMS 保管钥匙</text>
+  <text x="940" y="94" text-anchor="middle" class="s">模型厂商的 Key</text>
+  <text x="940" y="114" text-anchor="middle" class="s">企业分析库的密码</text>
+  <text x="940" y="134" text-anchor="middle" class="s">智能体的凭据</text>
+  <path class="life" d="M831 166H1049"/>
+  <text x="940" y="190" text-anchor="middle" class="s">在各自的页面里填</text>
+  <text x="940" y="212" text-anchor="middle" class="s">立刻生效</text>
+  <rect x="14" y="252" width="1050" height="64" rx="8" class="inner"/>
+  <text x="539.0" y="278" text-anchor="middle" class="b">怎么判断放哪</text>
+  <text x="539.0" y="298" text-anchor="middle" class="s">泄露了会出事 → 机密（用户填的归 KMS）。连上库之前就要用 → 启动配置。其余全部 → 系统参数。</text>
+</svg>
+</div>
+<p class="cap">图 3　同一样东西只有一个地方。运维只碰机密；其余要么走评审，要么在运营中心改</p>
+<h3>一个服务一份文件</h3>
+<p>每个服务、每个环境一份 YAML，写全它自己要的；要知道报表连哪个库，打开报表这一份就看到了，不用去别处拼。跑成两种进程的服务（知识库的接口和入库）可以多带一小份，只写不同的那几项。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 336" width="100%" role="img" aria-label="一次读配置">
+  <rect x="14" y="20" width="300" height="142" rx="8" class="c1"/>
+  <text x="164.0" y="51" text-anchor="middle" class="b">报表的 YAML（每个环境一份）</text>
+  <text x="164.0" y="73" text-anchor="middle" class="s">库地址、库名：atlas_report</text>
+  <text x="164.0" y="95" text-anchor="middle" class="s">Redis 地址</text>
+  <text x="164.0" y="117" text-anchor="middle" class="s">平台自己的网段</text>
+  <text x="164.0" y="139" text-anchor="middle" class="s">这里不写账号和口令</text>
+  <rect x="14" y="184" width="300" height="130" rx="8" class="c5"/>
+  <text x="164.0" y="218" text-anchor="middle" class="b">报表的机密（一个文件一个值）</text>
+  <text x="164.0" y="242" text-anchor="middle" class="s">数据库账号、口令</text>
+  <text x="164.0" y="264" text-anchor="middle" class="s">Redis 账号、口令</text>
+  <text x="164.0" y="288" text-anchor="middle" class="s">文件名就是配置项的名字</text>
+  <path class="ln" d="M314 91H372V150H420" marker-end="url(#ar)"/>
+  <path class="ln" d="M314 249H372V190H420" marker-end="url(#ar)"/>
+  <rect x="424" y="100" width="250" height="140" rx="8" class="c2"/>
+  <text x="549.0" y="130" text-anchor="middle" class="b">合并、检查</text>
+  <text x="549.0" y="152" text-anchor="middle" class="s">不认识的项？少了必填的？</text>
+  <text x="549.0" y="174" text-anchor="middle" class="s">类型对吗？</text>
+  <text x="549.0" y="196" text-anchor="middle" class="s">缺的一次列全，不是只报第一个</text>
+  <text x="549.0" y="218" text-anchor="middle" class="s">集群里没配地址：也算缺</text>
+  <path class="ln" d="M674 140H738V80H770" marker-end="url(#ar)"/>
+  <path class="no" d="M674 200H738V242H770" marker-end="url(#ar)"/>
+  <rect x="774" y="20" width="292" height="120" rx="8" class="c3"/>
+  <text x="920.0" y="50" text-anchor="middle" class="b">没问题：一份只读的配置</text>
+  <text x="920.0" y="72" text-anchor="middle" class="s">可以随时打印出来看</text>
+  <text x="920.0" y="96" text-anchor="middle" class="s">地址里的口令、机密只显示 ***</text>
+  <text x="920.0" y="118" text-anchor="middle" class="s">账号口令每次新建连接时现读</text>
+  <rect x="774" y="168" width="292" height="146" rx="8" class="c5"/>
+  <text x="920.0" y="201" text-anchor="middle" class="b">有问题：不启动，说清楚</text>
+  <text x="920.0" y="223" text-anchor="middle" class="s">没有 databse_url 这一项，</text>
+  <text x="920.0" y="245" text-anchor="middle" class="s">　　是不是 database_url？</text>
+  <text x="920.0" y="267" text-anchor="middle" class="s">缺这些必填项：redis_url</text>
+  <text x="920.0" y="289" text-anchor="middle" class="s">旧副本照常服务</text>
+</svg>
+</div>
+<p class="cap">图 4　报表服务的例子。机密由 K8s 挂成文件，和 YAML 分开放</p>
+<h3>规矩</h3>
+<ul>
+  <li><b>不认识的项就报错</b>：写错一个字母，值没有生效，却不会有人告诉你。这种错当场拦下，附上最像的正确名字。</li>
+  <li><b>集群里没配地址就不启动</b>：默认地址都指向本机，方便开发；放到集群里，漏配会连上一个「能连上但不对」的库，所以集群里一律要写明。</li>
+  <li><b>部署清单里不写环境变量</b>：配置只看文件。例外只有两个：Pod 自己的 IP（每次启动都不同，由 K8s 填），和补老数据时一次性给的企业编号。测试和临时排查时，环境变量能盖过文件。</li>
+  <li><b>合并前就查</b>：流水线把每个服务的文件、清单、机密的挂法一起查一遍，错的合不进去。</li>
+  <li><b>系统参数的初始值单独放</b>：部署时只写还没设过的，在运营中心改过的以运营中心为准。</li>
+  <li><b>每个服务有一份模板</b>：能配哪些、每项什么意思、默认值多少，由代码生成，过期了合不进去。本机开发把它复制一份改，和线上走同一条读法。</li>
+</ul>
+<p>读配置的代码结构见 <a href="../../../c4-model/infra-platform/servicekit/code-servicekit-config.html" target="_blank" rel="noopener">启动配置的代码图</a>。</p>
+
+
+<h2 id="s5">5. 日志与请求号：凭一个编号查到底</h2>
+<p>用户说「刚才报错了」，要能马上找到是哪一次、错在哪个服务。靠的是一个编号：API 网关收到请求时生成，之后每个服务的每一行日志、每一次对别人的调用、最后给用户的响应，都带着它。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="一个编号走到底">
+  <rect x="14" y="30" width="150" height="58" rx="8" class="c5"/>
+  <text x="89.0" y="63" text-anchor="middle" class="b">浏览器</text>
+  <rect x="230" y="30" width="170" height="58" rx="8" class="c1"/>
+  <text x="315.0" y="54" text-anchor="middle" class="b">API 网关</text>
+  <text x="315.0" y="72" text-anchor="middle" class="s">生成 7f3a…</text>
+  <rect x="470" y="30" width="170" height="58" rx="8" class="c1"/>
+  <text x="555.0" y="54" text-anchor="middle" class="b">报表</text>
+  <text x="555.0" y="72" text-anchor="middle" class="s">记下、带着走</text>
+  <rect x="710" y="30" width="170" height="58" rx="8" class="c1"/>
+  <text x="795.0" y="54" text-anchor="middle" class="b">用户中心</text>
+  <text x="795.0" y="72" text-anchor="middle" class="s">同一个编号</text>
+  <path class="ln" d="M164 52H226" marker-end="url(#ar)"/>
+  <path class="ln" d="M400 52H466" marker-end="url(#ar)"/>
+  <path class="ln" d="M640 52H706" marker-end="url(#ar)"/>
+  <text x="433" y="44" text-anchor="middle" class="s">7f3a…</text>
+  <text x="673" y="44" text-anchor="middle" class="s">7f3a…</text>
+  <path class="ln dash" d="M470 76H404" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M230 76H168" marker-end="url(#ar)"/>
+  <text x="197" y="104" text-anchor="middle" class="s">响应也带着它</text>
+  <path class="ln" d="M315 88V150" marker-end="url(#ar)"/>
+  <path class="ln" d="M555 88V150" marker-end="url(#ar)"/>
+  <path class="ln" d="M795 88V150" marker-end="url(#ar)"/>
+  <rect x="230" y="154" width="650" height="96" rx="8" class="c3"/>
+  <text x="555" y="176" text-anchor="middle" class="b">日志库：搜 7f3a…，一次搜出三个服务的记录</text>
+  <text x="250" y="198" class="s">03:14:07.108　网关　GET 看板 → 报表</text>
+  <text x="250" y="216" class="s">03:14:07.121　用户中心　查权限：数据库连接用完了，在排队</text>
+  <text x="250" y="234" class="s">03:14:10.130　报表　等用户中心超过 3 秒，回 503</text>
+  <rect x="910" y="154" width="156" height="96" rx="8" class="inner"/>
+  <text x="988.0" y="187" text-anchor="middle" class="b">追踪库</text>
+  <text x="988.0" y="206" text-anchor="middle" class="s">同一个编号</text>
+  <text x="988.0" y="225" text-anchor="middle" class="s">看每一段多久</text>
+  <path class="ln" d="M880 59H988V150" marker-end="url(#ar)"/>
+  <rect x="14" y="154" width="170" height="96" rx="8" class="c5"/>
+  <text x="99.0" y="187" text-anchor="middle" class="b">用户看到</text>
+  <text x="99.0" y="206" text-anchor="middle" class="s">系统忙不过来了</text>
+  <text x="99.0" y="225" text-anchor="middle" class="s">编号 7f3a…（可复制）</text>
+  <path class="ln dash" d="M89 88V150" marker-end="url(#ar)"/>
+  <rect x="14" y="272" width="1052" height="46" rx="8" class="inner"/>
+  <text x="540.0" y="299" text-anchor="middle" class="s">后台的活（定时任务、排队的活、跑几十分钟的智能体）没有用户在等：自己领一个新编号，同时记下「是哪次请求引起的」</text>
+</svg>
+</div>
+<p class="cap">图 5　编号的格式正好也是追踪号的格式，所以日志和追踪用同一个，不用对照两套</p>
+<h3>日志</h3>
+<ul>
+  <li>一件事一行，固定格式（JSON），写到标准输出；收集、保存都在外面，日志库坏了不影响服务。</li>
+  <li>每行都有：时间（带毫秒和时区）、级别、服务、版本、哪个副本、请求号、企业、说明。自己的和第三方库的日志同一种格式。</li>
+  <li>四个级别意思固定：<b>错误</b> = 要有人处理；<b>警告</b> = 自己恢复了，但多了就有问题；<b>信息</b> = 发生了一件业务上的事；<b>调试</b> = 平时不开。用户填错了不算错误。</li>
+  <li>级别是系统参数，在运营中心改、几秒生效，还能只调细某一个模块。</li>
+  <li>不记：口令、令牌、请求的正文、用户和智能体说了什么。机密在代码里是专门的类型，打出来就是 ***。</li>
+</ul>
+<h3>追踪</h3>
+<ul>
+  <li>回答「慢在哪一段」。接口、对外调用、查库自动成段，业务只补有意义的几段。</li>
+  <li>出错的和慢的全部留，正常的留一部分。</li>
+  <li>外面带进来的追踪头一律不认，由网关重写。</li>
+  <li>模型调用的内容和质量归 Langfuse，追踪库只看平台自己的链路，各管各的。</li>
+</ul>
+<p>每一跳传了什么，见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-request.html" target="_blank" rel="noopener">一个请求出错的时序图</a>。</p>
+
+
+<h2 id="s6">6. 指标与告警：坏了先知道</h2>
+<p>现在服务坏了，第一个知道的是用户。指标让机器每隔几秒看一次每个服务，不对就通知人。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 376" width="100%" role="img" aria-label="可观测性平台">
+  <rect x="14" y="20" width="250" height="206" rx="8" class="c1"/>
+  <text x="139.0" y="54" text-anchor="middle" class="b">每个服务</text>
+  <text x="139.0" y="74" text-anchor="middle" class="s">指标：单独开一个端口，</text>
+  <text x="139.0" y="96" text-anchor="middle" class="s">等人来取</text>
+  <text x="139.0" y="116" text-anchor="middle" class="s"></text>
+  <text x="139.0" y="138" text-anchor="middle" class="s">日志：写标准输出</text>
+  <text x="139.0" y="158" text-anchor="middle" class="s">追踪：发给本机的采集器</text>
+  <text x="139.0" y="180" text-anchor="middle" class="s"></text>
+  <text x="139.0" y="200" text-anchor="middle" class="s">外面怎么存，服务不管</text>
+  <rect x="606" y="20" width="210" height="54" rx="8" class="c3"/>
+  <text x="711.0" y="42" text-anchor="middle" class="b">指标库 Prometheus</text>
+  <text x="711.0" y="60" text-anchor="middle" class="s">留 15 天，约 2 GB</text>
+  <rect x="330" y="112" width="210" height="114" rx="8" class="c2"/>
+  <text x="435.0" y="143" text-anchor="middle" class="b">采集器（每台机器一个）</text>
+  <text x="435.0" y="163" text-anchor="middle" class="s">补上哪个服务、哪个副本</text>
+  <text x="435.0" y="183" text-anchor="middle" class="s">遮掉像机密的内容</text>
+  <text x="435.0" y="203" text-anchor="middle" class="s">日志、追踪分开送</text>
+  <rect x="606" y="112" width="210" height="50" rx="8" class="c3"/>
+  <text x="711.0" y="132" text-anchor="middle" class="b">日志库 Loki</text>
+  <text x="711.0" y="150" text-anchor="middle" class="s">留 7 天，最多 3 GB</text>
+  <rect x="606" y="176" width="210" height="50" rx="8" class="inner"/>
+  <text x="711.0" y="196" text-anchor="middle" class="b">追踪库 Jaeger</text>
+  <text x="711.0" y="214" text-anchor="middle" class="s">完整档才装</text>
+  <path class="ln" d="M606 47H268" marker-end="url(#ar)"/>
+  <text x="436" y="39" text-anchor="middle" class="s">每 15 秒来取一次</text>
+  <path class="ln" d="M264 169H326" marker-end="url(#ar)"/>
+  <path class="ln" d="M540 137H602" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M540 201H602" marker-end="url(#ar)"/>
+  <rect x="880" y="20" width="186" height="206" rx="8" class="c3"/>
+  <text x="973.0" y="94" text-anchor="middle" class="b">看板 Grafana</text>
+  <text x="973.0" y="116" text-anchor="middle" class="s">一个界面看三种</text>
+  <text x="973.0" y="138" text-anchor="middle" class="s">每个服务一张，长得一样</text>
+  <text x="973.0" y="160" text-anchor="middle" class="s">点一条日志跳到追踪</text>
+  <path class="ln" d="M816 40H876" marker-end="url(#ar)"/>
+  <path class="ln" d="M816 137H876" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M816 201H876" marker-end="url(#ar)"/>
+  <rect x="330" y="250" width="210" height="54" rx="8" class="c4"/>
+  <text x="435.0" y="272" text-anchor="middle" class="b">告警规则</text>
+  <text x="435.0" y="290" text-anchor="middle" class="s">每 30 秒算一遍</text>
+  <path class="ln" d="M606 62H572V277H544" marker-end="url(#ar)"/>
+  <rect x="606" y="250" width="460" height="54" rx="8" class="c5"/>
+  <text x="836.0" y="272" text-anchor="middle" class="b">平台运维的群</text>
+  <text x="836.0" y="290" text-anchor="middle" class="s">同一件事只发一条；写明影响谁、先看哪里</text>
+  <path class="ln" d="M540 290H602" marker-end="url(#ar)"/>
+  <rect x="14" y="250" width="250" height="54" rx="8" class="inner"/>
+  <text x="139.0" y="272" text-anchor="middle" class="b">它坏了，业务照跑</text>
+  <text x="139.0" y="290" text-anchor="middle" class="s">发不出去就丢掉，不拖慢业务</text>
+  <rect x="14" y="326" width="1052" height="40" rx="8" class="inner"/>
+  <text x="540.0" y="350" text-anchor="middle" class="s">请求多、错误多、变慢：看指标　→　是哪一次、为什么：拿请求号看日志　→　慢在哪一段：看追踪</text>
+</svg>
+</div>
+<p class="cap">图 6　服务只负责说，存在哪、留几天、发给谁，都在外面配</p>
+<p>全部用业界通行的开源组件，格式也是标准的（OpenTelemetry、Prometheus）。以后要换其中一个，或者换成云厂商的，服务的代码不用动。</p>
+<h3>每个服务自动有的指标</h3>
+<table>
+  <tr><th>看什么</th><th>为什么</th></tr>
+  <tr><td>请求数、错误数、耗时（按接口）</td><td>坏没坏、慢不慢，全靠它</td></tr>
+  <tr><td>对外调用的次数、失败、耗时（按对方是谁）</td><td>分清是自己坏了，还是下游坏了</td></tr>
+  <tr><td>连接池用了多少、有多少在等</td><td>在用户觉得慢之前看出来</td></tr>
+  <tr><td>后台任务：上次成功是什么时候、连着失败几次</td><td>没人在等的活，坏了最容易没人知道</td></tr>
+  <tr><td>内存、CPU、重启次数</td><td>给多了还是给少了</td></tr>
+</table>
+<p>分类只用「有限几个」的东西，比如接口、状态码、对方服务。<b>企业、用户、编号不放进指标</b>：每多一个取值就多一条线，一千个企业就是一千倍。要按企业看，去日志里搜，或者用报表平台。</p>
+<h3>什么时候叫人</h3>
+<p>原则：<b>每一条告警都要有人去做点什么</b>，否则人会学着不看。先只有这几条：</p>
+<table>
+  <tr><th>情况</th><th>多久算数</th><th>先看哪里</th></tr>
+  <tr><td>一个服务的所有副本都取不到</td><td>2 分钟</td><td>刚发布过吗；起不来的原因在日志里</td></tr>
+  <tr><td>5xx 超过 5%，且每分钟不少于 10 个请求</td><td>5 分钟</td><td>按请求号看日志</td></tr>
+  <tr><td>95% 的请求超过 2 秒（长回答、事件流不算）</td><td>10 分钟</td><td>对外调用和连接池</td></tr>
+  <tr><td>内存到上限的 90%；连接池一直有人在等</td><td>10 分钟</td><td>是漏了，还是该调高</td></tr>
+  <tr><td>磁盘到 75%</td><td>马上</td><td>清旧镜像；到 85% K8s 会自己删镜像</td></tr>
+  <tr><td>后台任务连着失败 3 次；15 分钟内重启 3 次</td><td>马上</td><td>日志</td></tr>
+  <tr><td>证书还有 14 天到期</td><td>每天</td><td>续期任务</td></tr>
+</table>
+<p>一个服务倒了，靠它的服务也会跟着报错。告警里写明依赖关系，只发源头那一条。一次完整的过程见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了，到运维找到原因</a>。</p>
+
+
+<h2 id="s7">7. 错误格式与接口类型：前后端说同一种话</h2>
+<p>现在有 4 种错误格式，前端要挨个猜；大半接口没写明返回什么，前端类型是手抄的，早就和后端对不上。</p>
+<h3>错误</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 316" width="100%" role="img" aria-label="出错以后">
+  <rect x="14" y="20" width="220" height="64" rx="8" class="c1"/>
+  <text x="124.0" y="46" text-anchor="middle" class="b">用户能处理的</text>
+  <text x="124.0" y="66" text-anchor="middle" class="s">没权限、重名、余额不足…</text>
+  <rect x="14" y="112" width="220" height="64" rx="8" class="c1"/>
+  <text x="124.0" y="138" text-anchor="middle" class="b">用户处理不了的</text>
+  <text x="124.0" y="158" text-anchor="middle" class="s">下游连不上、库满了、代码错</text>
+  <rect x="300" y="20" width="300" height="64" rx="8" class="inner"/>
+  <text x="450.0" y="46" text-anchor="middle" class="b">业务里直接抛「有名字的错误」</text>
+  <text x="450.0" y="66" text-anchor="middle" class="s">错误码在清单里登记过</text>
+  <rect x="300" y="112" width="300" height="64" rx="8" class="inner"/>
+  <text x="450.0" y="138" text-anchor="middle" class="b">底座兜底翻译</text>
+  <text x="450.0" y="158" text-anchor="middle" class="s">连不上、超时 → 503；没料到的 → 500</text>
+  <path class="ln" d="M234 52H296" marker-end="url(#ar)"/>
+  <path class="ln" d="M234 144H296" marker-end="url(#ar)"/>
+  <rect x="666" y="20" width="400" height="156" rx="8" class="c2"/>
+  <text x="866" y="46" text-anchor="middle" class="b">只有一种样子</text>
+  <text x="690" y="76" class="s">错误码</text>
+  <text x="760" y="76" class="t">REPORT_NAME_TAKEN</text>
+  <text x="690" y="100" class="s">说明</text>
+  <text x="760" y="100" class="t">已经有同名的看板，换个名字</text>
+  <text x="690" y="124" class="s">细节</text>
+  <text x="760" y="124" class="t">哪个字段（可以没有）</text>
+  <text x="690" y="148" class="s">请求号</text>
+  <text x="760" y="148" class="t">7f3a…</text>
+  <path class="ln" d="M600 52H662" marker-end="url(#ar)"/>
+  <path class="ln" d="M600 144H662" marker-end="url(#ar)"/>
+  <rect x="666" y="212" width="190" height="84" rx="8" class="c3"/>
+  <text x="761.0" y="230" text-anchor="middle" class="b">给用户看的</text>
+  <text x="761.0" y="248" text-anchor="middle" class="s">4xx：具体说怎么办</text>
+  <text x="761.0" y="268" text-anchor="middle" class="s">5xx：只说系统忙</text>
+  <text x="761.0" y="286" text-anchor="middle" class="s">加一个可复制的编号</text>
+  <rect x="876" y="212" width="190" height="84" rx="8" class="c4"/>
+  <text x="971.0" y="230" text-anchor="middle" class="b">给我们看的</text>
+  <text x="971.0" y="248" text-anchor="middle" class="s">日志里有完整堆栈</text>
+  <text x="971.0" y="268" text-anchor="middle" class="s">用同一个编号搜</text>
+  <text x="971.0" y="286" text-anchor="middle" class="s"></text>
+  <path class="ln" d="M761 176V208" marker-end="url(#ar)"/>
+  <path class="ln" d="M971 176V208" marker-end="url(#ar)"/>
+  <rect x="14" y="212" width="586" height="84" rx="8" class="inner"/>
+  <text x="307.0" y="236" text-anchor="middle" class="b">两种例外</text>
+  <text x="307.0" y="258" text-anchor="middle" class="s">照着别人的协议说话的接口（模型接口、MCP）：用对方协议规定的错误格式</text>
+  <text x="307.0" y="280" text-anchor="middle" class="s">事件流已经开始了才出错：状态码改不了，错误作为最后一个事件发出去</text>
+</svg>
+</div>
+<p class="cap">图 7　错误只有一种样子：API 网关自己回的错误也是它</p>
+<ul>
+  <li><b>错误码给程序看，说明给人看</b>：前端按错误码决定怎么做，不去匹配文字，文字才能随便改。</li>
+  <li><b>错误码集中登记</b>：抛出没登记的，测试不过。接口说明里能列出每个接口可能回哪些。</li>
+  <li><b>处理不了的不解释</b>：对用户只说「系统忙不过来了」和编号，内部地址、哪个下游挂了都不露出去。</li>
+  <li><b>换的时候新旧一起给</b>：响应里先同时带新旧两套字段，前端全部切到新的，再删旧的。</li>
+</ul>
+<h3>接口类型</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 206" width="100%" role="img" aria-label="接口类型从哪来">
+  <rect x="14" y="20" width="226" height="84" rx="8" class="c1"/>
+  <text x="127.0" y="47" text-anchor="middle" class="b">后端的返回类型</text>
+  <text x="127.0" y="66" text-anchor="middle" class="s">每个接口都要写明</text>
+  <text x="127.0" y="85" text-anchor="middle" class="s">返回什么</text>
+  <path class="ln" d="M240 62H285" marker-end="url(#ar)"/>
+  <rect x="289" y="20" width="226" height="84" rx="8" class="c2"/>
+  <text x="402.0" y="47" text-anchor="middle" class="b">接口说明</text>
+  <text x="402.0" y="66" text-anchor="middle" class="s">从代码导出，进仓库</text>
+  <text x="402.0" y="85" text-anchor="middle" class="s">不用启动服务</text>
+  <path class="ln" d="M515 62H560" marker-end="url(#ar)"/>
+  <rect x="564" y="20" width="226" height="84" rx="8" class="c3"/>
+  <text x="677.0" y="47" text-anchor="middle" class="b">前端类型</text>
+  <text x="677.0" y="66" text-anchor="middle" class="s">自动生成，不手写</text>
+  <text x="677.0" y="85" text-anchor="middle" class="s">七个前端共用一份</text>
+  <path class="ln" d="M790 62H835" marker-end="url(#ar)"/>
+  <rect x="839" y="20" width="226" height="84" rx="8" class="c1"/>
+  <text x="952.0" y="47" text-anchor="middle" class="b">前端代码</text>
+  <text x="952.0" y="66" text-anchor="middle" class="s">后端删了字段</text>
+  <text x="952.0" y="85" text-anchor="middle" class="s">这里当场编译不过</text>
+  <rect x="289" y="136" width="776" height="56" rx="8" class="c5"/>
+  <text x="677.0" y="158" text-anchor="middle" class="b">合并前比一次：和主干上的接口说明比</text>
+  <text x="677.0" y="178" text-anchor="middle" class="s">加字段、加接口：可以。删字段、改类型、加必填：先留着旧的，等没人用了再删</text>
+  <path class="ln" d="M402 104V132" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 8　一份来源：后端代码。中间每一步都是生成的</p>
+<ul>
+  <li>返回类型写明了，还有一个好处：没写进类型的字段发不出去，内部字段不会不小心漏给前端。</li>
+  <li>存量没写明的先记数，只许变少；新接口必须写明。</li>
+</ul>
+
+
+<h2 id="s8">8. 数据库与 Redis 的账号：每家店只有自己的钥匙</h2>
+<p>库早就分开了，但钥匙是同一把：每个服务都用超级账号。分库挡得住写错，挡不住被攻破。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 318" width="100%" role="img" aria-label="每个服务自己的账号">
+  <rect x="14" y="20" width="150" height="64" rx="8" class="c1"/>
+  <text x="89.0" y="56" text-anchor="middle" class="b">报表</text>
+  <rect x="240" y="20" width="214" height="64" rx="8" class="inner"/>
+  <text x="347.0" y="46" text-anchor="middle" class="b">运行账号</text>
+  <text x="347.0" y="66" text-anchor="middle" class="s">只能读写数据，不能改表</text>
+  <rect x="620" y="20" width="200" height="64" rx="8" class="c3"/>
+  <text x="720.0" y="56" text-anchor="middle" class="b">报表的库</text>
+  <path class="ln" d="M164 52H236" marker-end="url(#ar)"/>
+  <path class="ln" d="M454 52H616" marker-end="url(#ar)"/>
+  <rect x="14" y="112" width="150" height="64" rx="8" class="c1"/>
+  <text x="89.0" y="148" text-anchor="middle" class="b">KMS</text>
+  <rect x="240" y="112" width="214" height="64" rx="8" class="inner"/>
+  <text x="347.0" y="138" text-anchor="middle" class="b">运行账号</text>
+  <text x="347.0" y="158" text-anchor="middle" class="s">只能读写数据，不能改表</text>
+  <rect x="620" y="112" width="200" height="64" rx="8" class="c3"/>
+  <text x="720.0" y="148" text-anchor="middle" class="b">KMS 的库</text>
+  <path class="ln" d="M164 144H236" marker-end="url(#ar)"/>
+  <path class="ln" d="M454 144H616" marker-end="url(#ar)"/>
+  <rect x="14" y="204" width="150" height="64" rx="8" class="c1"/>
+  <text x="89.0" y="240" text-anchor="middle" class="b">知识库</text>
+  <rect x="240" y="204" width="214" height="64" rx="8" class="inner"/>
+  <text x="347.0" y="230" text-anchor="middle" class="b">运行账号</text>
+  <text x="347.0" y="250" text-anchor="middle" class="s">只能读写数据，不能改表</text>
+  <rect x="620" y="204" width="200" height="64" rx="8" class="c3"/>
+  <text x="720.0" y="240" text-anchor="middle" class="b">知识库的库</text>
+  <path class="ln" d="M164 236H236" marker-end="url(#ar)"/>
+  <path class="ln" d="M454 236H616" marker-end="url(#ar)"/>
+  <path class="no" d="M454 66C540 80 560 122 616 134" marker-end="url(#ar)"/>
+  <text x="537" y="104" text-anchor="middle" class="no"></text>
+  <text x="535" y="42" text-anchor="middle" class="s">只连得上这一个</text>
+  <text x="505" y="116" text-anchor="middle" class="s">别人的库：拒绝</text>
+  <rect x="880" y="20" width="186" height="64" rx="8" class="c2"/>
+  <text x="973.0" y="46" text-anchor="middle" class="b">迁移账号</text>
+  <text x="973.0" y="66" text-anchor="middle" class="s">能改表，只在升级时用</text>
+  <path class="ln" d="M880 52H824" marker-end="url(#ar)"/>
+  <rect x="880" y="112" width="186" height="64" rx="8" class="c2"/>
+  <text x="973.0" y="138" text-anchor="middle" class="b">抽数账号</text>
+  <text x="973.0" y="158" text-anchor="middle" class="s">只读，数据平台用</text>
+  <path class="ln" d="M880 144H824" marker-end="url(#ar)"/>
+  <rect x="880" y="204" width="186" height="64" rx="8" class="c5"/>
+  <text x="973.0" y="221" text-anchor="middle" class="b">超级用户</text>
+  <text x="973.0" y="240" text-anchor="middle" class="s">只给「建账号」的任务</text>
+  <text x="973.0" y="259" text-anchor="middle" class="s">服务一律拿不到</text>
+  <path class="ln dash" d="M880 236H824" marker-end="url(#ar)"/>
+  <rect x="14" y="282" width="1052" height="30" rx="8" class="inner"/>
+  <text x="540" y="301" text-anchor="middle" class="s">一个服务被攻破，最多丢它自己的数据；它连表都删不掉</text>
+</svg>
+</div>
+<p class="cap">图 9　迁移、抽数账号每个库都有，图里各画了一个。谁能碰什么写在一份清单里，跑偏了部署时会被改回来</p>
+<table>
+  <tr><th>账号</th><th>能做什么</th><th>谁用</th></tr>
+  <tr><td>属主</td><td>表归它所有；不能登录</td><td>没有人</td></tr>
+  <tr><td>迁移</td><td>建表、改表</td><td>升级库的那几秒</td></tr>
+  <tr><td>运行 a、运行 b</td><td>读写数据；两个轮着用</td><td>服务</td></tr>
+  <tr><td>抽数</td><td>只读几张导出用的视图</td><td>数据平台</td></tr>
+  <tr><td>超级用户</td><td>什么都能</td><td>只有「建账号」的任务和数据库自己</td></tr>
+</table>
+<ul>
+  <li><b>运行和改表分开</b>：平时跑的账号只能读写数据。改表的账号只挂给升级库的那个容器，它几秒钟就退出；一直开着的容器里没有这份口令。代码里就算有注入漏洞，也删不掉表。</li>
+  <li><b>建账号是一个任务</b>：新加一个服务，清单里写一段，账号、口令、权限在部署时自动建好，不用人去敲命令。口令是随机生成的，没人见过。同一时间只有一个任务在改，撞上了后来的会等。</li>
+  <li><b>先换完，再收回公用账号</b>：全部服务都用上自己的账号以后，才把原来那把公用钥匙作废。要退回还在用公用账号的旧版本，先放开它。</li>
+  <li><b>连接数按账号分</b>：给每个账号定上限，一个服务漏连接，不会把别人挤到连不上。</li>
+</ul>
+<h3>换口令不停服务</h3>
+<p>只有一个账号时，改口令的瞬间，用旧口令的副本就连不上了。所以运行账号有两个，轮着用：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="换口令">
+  <rect x="14" y="20" width="238" height="150" rx="8" class="c1"/>
+  <text x="133" y="46" text-anchor="middle" class="b">平时</text>
+  <rect x="28" y="66" width="100" height="84" rx="8" class="c3"/>
+  <text x="78.0" y="102" text-anchor="middle" class="b">账号 a</text>
+  <text x="78.0" y="122" text-anchor="middle" class="s">在用</text>
+  <rect x="138" y="66" width="100" height="84" rx="8" class="inner"/>
+  <text x="188.0" y="102" text-anchor="middle" class="b">账号 b</text>
+  <text x="188.0" y="122" text-anchor="middle" class="s">闲着</text>
+  <path class="ln" d="M252 95H277" marker-end="url(#ar)"/>
+  <rect x="281" y="20" width="238" height="150" rx="8" class="c4"/>
+  <text x="400" y="46" text-anchor="middle" class="b">① 给 b 换新口令</text>
+  <rect x="295" y="66" width="100" height="84" rx="8" class="c3"/>
+  <text x="345.0" y="102" text-anchor="middle" class="b">账号 a</text>
+  <text x="345.0" y="122" text-anchor="middle" class="s">在用</text>
+  <rect x="405" y="66" width="100" height="84" rx="8" class="inner"/>
+  <text x="455.0" y="102" text-anchor="middle" class="b">账号 b</text>
+  <text x="455.0" y="122" text-anchor="middle" class="s">新口令</text>
+  <path class="ln" d="M519 95H544" marker-end="url(#ar)"/>
+  <rect x="548" y="20" width="238" height="150" rx="8" class="c4"/>
+  <text x="667" y="46" text-anchor="middle" class="b">② 指向 b，约一分钟到位</text>
+  <rect x="562" y="66" width="100" height="84" rx="8" class="inner"/>
+  <text x="612.0" y="102" text-anchor="middle" class="b">账号 a</text>
+  <text x="612.0" y="122" text-anchor="middle" class="s">收尾</text>
+  <rect x="672" y="66" width="100" height="84" rx="8" class="c3"/>
+  <text x="722.0" y="102" text-anchor="middle" class="b">账号 b</text>
+  <text x="722.0" y="122" text-anchor="middle" class="s">在用</text>
+  <path class="ln" d="M786 95H811" marker-end="url(#ar)"/>
+  <rect x="815" y="20" width="238" height="150" rx="8" class="c4"/>
+  <text x="934" y="46" text-anchor="middle" class="b">③ 等 a 的连接收完，停用</text>
+  <rect x="829" y="66" width="100" height="84" rx="8" class="inner"/>
+  <text x="879.0" y="102" text-anchor="middle" class="b">账号 a</text>
+  <text x="879.0" y="122" text-anchor="middle" class="s">停用</text>
+  <rect x="939" y="66" width="100" height="84" rx="8" class="c3"/>
+  <text x="989.0" y="102" text-anchor="middle" class="b">账号 b</text>
+  <text x="989.0" y="122" text-anchor="middle" class="s">在用</text>
+  <rect x="14" y="194" width="1052" height="42" rx="8" class="inner"/>
+  <text x="540.0" y="219" text-anchor="middle" class="s">服务每次新建连接时才去读「现在用哪个账号」。旧连接用完自然收掉，不用重启，用户没有感觉</text>
+</svg>
+</div>
+<p class="cap">图 10　a、b 轮流上。每个季度自动换一次，怀疑泄露时马上换</p>
+<p>等旧连接收完最多半小时，这段时间照常可以部署。Redis 简单一些：它允许一个账号同时有两个有效口令，所以不用两个账号，先加新口令，都用上了再去掉旧的。</p>
+<h3>同一条规矩，也管别的</h3>
+<table>
+  <tr><th>东西</th><th>怎么分</th></tr>
+  <tr><td>Redis</td><td>每个服务一个账号，只能碰清单里写的键和频道；清库、列全部键、改设置这类命令谁都没有；不带账号的只能问一声「在不在」</td></tr>
+  <tr><td>对象存储</td><td>每个服务一个账号，只能碰自己的桶；存储的管理员口令服务拿不到</td></tr>
+  <tr><td>向量库</td><td>只有知识库有口令</td></tr>
+  <tr><td>分析库</td><td>已经是每个企业、每个数据集一个账号，不变</td></tr>
+</table>
+<p>换口令的每一步见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-rotate-password.html" target="_blank" rel="noopener">换口令时序图</a>。</p>
+
+
+<h2 id="s9">9. 容器：权限最小，用量有上限，卡死会自愈</h2>
+<p>现在容器里是管理员身份，内存没有上限。两件事一起补：<b>关得住</b>——被攻破也做不了什么；<b>撑得住</b>——一个出事不拖累别的。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 276" width="100%" role="img" aria-label="容器外壳">
+  <rect x="14" y="16" width="500" height="244" rx="8" class="c5"/>
+  <text x="264" y="40" text-anchor="middle" class="b">关得住</text>
+  <rect x="34" y="54" width="460" height="42" rx="6" class="inner"/>
+  <text x="264.0" y="72" text-anchor="middle" class="b">普通用户</text>
+  <text x="264.0" y="86" text-anchor="middle" class="s">不是管理员，也变不成管理员</text>
+  <rect x="34" y="104" width="460" height="42" rx="6" class="inner"/>
+  <text x="264.0" y="122" text-anchor="middle" class="b">文件系统只读</text>
+  <text x="264.0" y="136" text-anchor="middle" class="s">只有一个限了大小的临时目录能写</text>
+  <rect x="34" y="154" width="460" height="42" rx="6" class="inner"/>
+  <text x="264.0" y="172" text-anchor="middle" class="b">系统特权全部去掉</text>
+  <text x="264.0" y="186" text-anchor="middle" class="s">危险的系统调用被挡住</text>
+  <rect x="34" y="204" width="460" height="42" rx="6" class="inner"/>
+  <text x="264.0" y="222" text-anchor="middle" class="b">没有 K8s 的钥匙</text>
+  <text x="264.0" y="236" text-anchor="middle" class="s">只有真要用的三个有：Atlas、数据平台执行器、账号任务</text>
+  <rect x="550" y="16" width="516" height="244" rx="8" class="c3"/>
+  <text x="808" y="40" text-anchor="middle" class="b">撑得住</text>
+  <rect x="570" y="54" width="476" height="42" rx="6" class="inner"/>
+  <text x="808.0" y="72" text-anchor="middle" class="b">内存有上限</text>
+  <text x="808.0" y="86" text-anchor="middle" class="s">超了只重启它自己，不拖垮整台机器</text>
+  <rect x="570" y="104" width="476" height="42" rx="6" class="inner"/>
+  <text x="808.0" y="122" text-anchor="middle" class="b">CPU 只定「至少给多少」</text>
+  <text x="808.0" y="136" text-anchor="middle" class="s">有空闲就都能用，不设上限，免得白白变慢</text>
+  <rect x="570" y="154" width="476" height="42" rx="6" class="inner"/>
+  <text x="808.0" y="172" text-anchor="middle" class="b">卡死了自动重启</text>
+  <text x="808.0" y="186" text-anchor="middle" class="s">连着一分钟不应门才算，避免一忙就被杀</text>
+  <rect x="570" y="204" width="476" height="42" rx="6" class="inner"/>
+  <text x="808.0" y="222" text-anchor="middle" class="b">没准备好就不接请求</text>
+  <text x="808.0" y="236" text-anchor="middle" class="s">启动中、停机中、库没升级时</text>
+</svg>
+</div>
+<p class="cap">图 11　这层外壳写在部署模板里，每个服务自动有；整个命名空间也设成「不符合就不让建」</p>
+<h3>内存给多少</h3>
+<p>按空闲时和最忙时的实测分四档，每个副本：</p>
+<table>
+  <tr><th>档</th><th>现在空闲时</th><th>上限</th><th>哪些服务</th></tr>
+  <tr><td>轻</td><td>80 – 130 MB</td><td>384 MB</td><td>报表、KMS、代码仓库、技能、记忆、设备网关、运营中心、TeamFlow、模型平台、MCP 网关、用户中心、数据平台</td></tr>
+  <tr><td>中</td><td>130 MB</td><td>768 MB</td><td>模型网关：同时转发几十路长回答，请求里还带着图片</td></tr>
+  <tr><td>重</td><td>200 – 290 MB</td><td>1.5 GB</td><td>Atlas：几十个智能体在同一个进程里跑；知识库的入库：解析大文件</td></tr>
+  <tr><td>特重</td><td>约 500 MB</td><td>3.5 GB</td><td>知识库的接口：用本地的重排模型时，装载那一下实测要 2.7 GB</td></tr>
+</table>
+<p>这是起步值，只是「不许超过」，不是占着不放。有了指标以后跑满一周，按实际最高值的 1.5 倍重定。例：报表一周里最高 220 MB，220 × 1.5 = 330，384 MB 够用，不动。</p>
+<h3>探针查什么</h3>
+<ul>
+  <li><b>存活</b>：只问「进程还能不能应答」。不查数据库——数据库一抖，十四个服务一起重启，只会更糟。</li>
+  <li><b>就绪</b>：问「启动做完了吗、是不是正在停机」。也不查下游：下游坏了，接到请求好好回一个错误，比整个服务消失强。</li>
+</ul>
+
+
+<h2 id="s10">10. 构建、镜像与发布：改谁动谁</h2>
+<p>现在 14 个服务装在一个镜像里，还在生产机器上构建：抢线上服务的 CPU，磁盘涨到 85% 时 K8s 会自己删镜像，改一行字全部重启。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 330" width="100%" role="img" aria-label="从合并到上线">
+  <rect x="14" y="20" width="226" height="80" rx="8" class="c1"/>
+  <text x="127.0" y="54" text-anchor="middle" class="b">合并到主干</text>
+  <text x="127.0" y="74" text-anchor="middle" class="s">检查全过才能合</text>
+  <path class="ln" d="M240 60H285" marker-end="url(#ar)"/>
+  <rect x="289" y="20" width="226" height="80" rx="8" class="c2"/>
+  <text x="402.0" y="45" text-anchor="middle" class="b">算内容指纹</text>
+  <text x="402.0" y="64" text-anchor="middle" class="s">每个服务一个</text>
+  <text x="402.0" y="83" text-anchor="middle" class="s">从它用到的文件算</text>
+  <path class="ln" d="M515 60H560" marker-end="url(#ar)"/>
+  <rect x="564" y="20" width="226" height="80" rx="8" class="c2"/>
+  <text x="677.0" y="45" text-anchor="middle" class="b">构建、扫描、签名</text>
+  <text x="677.0" y="64" text-anchor="middle" class="s">在云上</text>
+  <text x="677.0" y="83" text-anchor="middle" class="s">只做指纹变了的</text>
+  <path class="ln" d="M790 60H835" marker-end="url(#ar)"/>
+  <rect x="839" y="20" width="226" height="80" rx="8" class="c3"/>
+  <text x="952.0" y="45" text-anchor="middle" class="b">镜像仓库</text>
+  <text x="952.0" y="64" text-anchor="middle" class="s">每个服务一个镜像</text>
+  <text x="952.0" y="83" text-anchor="middle" class="s">同一指纹只有一份</text>
+  <rect x="14" y="168" width="500" height="146" rx="8" class="c4"/>
+  <text x="264" y="192" text-anchor="middle" class="b">在服务器上，由人执行一条命令</text>
+  <rect x="30" y="208" width="148" height="56" rx="6" class="inner"/>
+  <text x="104.0" y="230" text-anchor="middle" class="b">比指纹</text>
+  <text x="104.0" y="250" text-anchor="middle" class="s">没变的不动</text>
+  <rect x="190" y="208" width="148" height="56" rx="6" class="inner"/>
+  <text x="264.0" y="230" text-anchor="middle" class="b">升级库</text>
+  <text x="264.0" y="250" text-anchor="middle" class="s">用迁移账号</text>
+  <rect x="350" y="208" width="148" height="56" rx="6" class="inner"/>
+  <text x="424.0" y="230" text-anchor="middle" class="b">换新的</text>
+  <text x="424.0" y="250" text-anchor="middle" class="s">新的就绪再停旧的</text>
+  <text x="264" y="290" text-anchor="middle" class="s">只拉，不构建；签名不对的不拉</text>
+  <path class="ln" d="M952 100V134H264V164" marker-end="url(#ar)"/>
+  <text x="608" y="128" text-anchor="middle" class="s">拉变了的那几个</text>
+  <rect x="550" y="168" width="250" height="66" rx="8" class="c3"/>
+  <text x="675.0" y="196" text-anchor="middle" class="b">就绪了</text>
+  <text x="675.0" y="214" text-anchor="middle" class="s">旧的停掉，完成</text>
+  <rect x="550" y="248" width="250" height="66" rx="8" class="c5"/>
+  <text x="675.0" y="276" text-anchor="middle" class="b">五分钟没就绪</text>
+  <text x="675.0" y="294" text-anchor="middle" class="s">自动退回旧的，发告警</text>
+  <path class="ln" d="M514 201H546" marker-end="url(#ar)"/>
+  <path class="no" d="M514 281H546" marker-end="url(#ar)"/>
+  <rect x="836" y="168" width="230" height="146" rx="8" class="inner"/>
+  <text x="951.0" y="203" text-anchor="middle" class="b">为什么能放心退回</text>
+  <text x="951.0" y="224" text-anchor="middle" class="s">升级库分两步走：</text>
+  <text x="951.0" y="245" text-anchor="middle" class="s">先加新的、留着旧的，</text>
+  <text x="951.0" y="266" text-anchor="middle" class="s">下一次发布再删旧的。</text>
+  <text x="951.0" y="287" text-anchor="middle" class="s">所以旧代码也能用新库</text>
+</svg>
+</div>
+<p class="cap">图 12　构建挪到云上；服务器只做三件事：比、拉、换</p>
+<h3>内容指纹：怎么知道谁变了</h3>
+<p>把一个服务用到的所有文件——自己的代码、依赖的公共库、第三方依赖的版本——合起来算一个指纹，拿它当镜像的标签。指纹一样，内容就一样，不用再构建，也不用重启。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 236" width="100%" role="img" aria-label="改谁动谁">
+  <text x="14" y="42" class="b">改报表的一行代码</text>
+  <rect x="210" y="22" width="28" height="30" rx="5" class="c4"/>
+  <rect x="246" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="282" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="318" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="354" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="390" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="426" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="462" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="498" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="534" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="570" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="606" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="642" y="22" width="28" height="30" rx="5" class="inner"/>
+  <rect x="678" y="22" width="28" height="30" rx="5" class="inner"/>
+  <text x="730" y="42" class="t">构建 1 个，重启 1 个</text>
+  <text x="14" y="96" class="b">改 KMS 的客户端库</text>
+  <rect x="210" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="246" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="282" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="318" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="354" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="390" y="76" width="28" height="30" rx="5" class="c4"/>
+  <rect x="426" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="462" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="498" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="534" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="570" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="606" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="642" y="76" width="28" height="30" rx="5" class="inner"/>
+  <rect x="678" y="76" width="28" height="30" rx="5" class="inner"/>
+  <text x="730" y="96" class="t">构建 6 个，重启 6 个</text>
+  <text x="14" y="150" class="b">改服务底座</text>
+  <rect x="210" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="246" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="282" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="318" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="354" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="390" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="426" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="462" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="498" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="534" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="570" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="606" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="642" y="130" width="28" height="30" rx="5" class="c4"/>
+  <rect x="678" y="130" width="28" height="30" rx="5" class="c4"/>
+  <text x="730" y="150" class="t">构建 14 个，重启 14 个</text>
+  <text x="14" y="204" class="b">只改报表的 YAML</text>
+  <rect x="210" y="184" width="28" height="30" rx="5" class="c2"/>
+  <rect x="246" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="282" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="318" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="354" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="390" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="426" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="462" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="498" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="534" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="570" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="606" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="642" y="184" width="28" height="30" rx="5" class="inner"/>
+  <rect x="678" y="184" width="28" height="30" rx="5" class="inner"/>
+  <text x="730" y="204" class="t">不构建，只重启报表</text>
+</svg>
+</div>
+<p class="cap">图 13　每个小方块是一个服务：黄色的重新构建、重启，紫色的只重启。例子里的 6 个，是现在用到 KMS 客户端库的服务</p>
+<ul>
+  <li><b>改底座会动到全部</b>，这是统一的代价。所以底座要小、要稳，改它的检查也最严。</li>
+  <li><b>多出来的磁盘不多</b>：14 个镜像共用同一个基础层，每个只多出自己的那一点。</li>
+  <li><b>每个镜像带一张成分清单</b>：哪天爆出某个第三方库的漏洞，几分钟就能查出谁用了。严重的漏洞过不了检查；暂时没有修复的，写明理由和到期日才能放行。</li>
+</ul>
+<h3>用什么</h3>
+<table>
+  <tr><th>环节</th><th>用什么</th><th>为什么</th></tr>
+  <tr><td>构建</td><td>GitHub Actions</td><td>检查已经在它上面跑，机器不用自己养</td></tr>
+  <tr><td>放镜像</td><td>GitHub 的镜像仓库（GHCR）</td><td>和代码在一处，用同一套权限</td></tr>
+  <tr><td>扫漏洞、成分清单</td><td>Trivy</td><td>一个工具两件事都做</td></tr>
+  <tr><td>签名</td><td>cosign</td><td>不用自己保管签名的私钥</td></tr>
+  <tr><td>部署模板</td><td>Helm</td><td>K8s 上最通行的写法，自带退回上一版</td></tr>
+</table>
+<h3>部署模板</h3>
+<p>14 个服务共用一份部署模板：探针、权限、内存上限、机密怎么挂，写一次。每个服务只填自己不同的几项。例外是 API 网关：它在宿主机上，仍由自己的脚本装。</p>
+<p>一次只改报表的发布，每一步见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">发布时序图</a>。</p>
+
+
+<h2 id="s11">11. 检查与工程规范：只许变好</h2>
+<p>老问题太多，不可能停下来一次改完；但不拦着，只会越来越多。办法是「棘轮」：只能往一个方向转。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 216" width="100%" role="img" aria-label="只许变好">
+  <rect x="14" y="16" width="330" height="184" rx="8" class="c1"/>
+  <text x="179.0" y="57" text-anchor="middle" class="b">今天：先数清楚</text>
+  <text x="179.0" y="79" text-anchor="middle" class="s">类型错误：每个包各有多少</text>
+  <text x="179.0" y="101" text-anchor="middle" class="s">没写明返回类型的接口有多少</text>
+  <text x="179.0" y="123" text-anchor="middle" class="s">测试覆盖率是多少</text>
+  <text x="179.0" y="145" text-anchor="middle" class="s"></text>
+  <text x="179.0" y="167" text-anchor="middle" class="s">记进仓库，这就是基线</text>
+  <rect x="376" y="16" width="330" height="184" rx="8" class="c2"/>
+  <text x="541.0" y="57" text-anchor="middle" class="b">每次合并：比一比</text>
+  <text x="541.0" y="79" text-anchor="middle" class="s">比基线多　→　不让合</text>
+  <text x="541.0" y="101" text-anchor="middle" class="s">一样多　→　可以</text>
+  <text x="541.0" y="123" text-anchor="middle" class="s">变少了　→　把新的数记下来</text>
+  <text x="541.0" y="145" text-anchor="middle" class="s"></text>
+  <text x="541.0" y="167" text-anchor="middle" class="s">新写的代码从第一天就是干净的</text>
+  <rect x="738" y="16" width="328" height="184" rx="8" class="c3"/>
+  <text x="902.0" y="57" text-anchor="middle" class="b">慢慢清</text>
+  <text x="902.0" y="79" text-anchor="middle" class="s">公共库先清到零</text>
+  <text x="902.0" y="101" text-anchor="middle" class="s">（大家都靠它，收益最大）</text>
+  <text x="902.0" y="123" text-anchor="middle" class="s">然后一个服务一个服务清</text>
+  <text x="902.0" y="145" text-anchor="middle" class="s"></text>
+  <text x="902.0" y="167" text-anchor="middle" class="s">清完一个，它就不再有基线</text>
+  <path class="ln" d="M344 108H372" marker-end="url(#ar)"/>
+  <path class="ln" d="M706 108H734" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 14　类型、返回类型、覆盖率三样都这么管。变少了不记下来也不让合：不记，下一个人又能加回去</p>
+<h3>合并前查什么</h3>
+<table>
+  <tr><th>查什么</th><th>拦住什么</th></tr>
+  <tr><td>类型、格式、分层</td><td>调用的参数对不上；底座反过来依赖业务</td></tr>
+  <tr><td>启动配置和部署清单</td><td>配置写错名、少写；容器忘了设内存上限；账号挂错了服务</td></tr>
+  <tr><td>接口说明和前端类型</td><td>删了别人在用的字段；忘了重新生成</td></tr>
+  <tr><td>密钥扫描（gitleaks，查全部历史）</td><td>不小心把口令提交上来，后来又删掉的也算</td></tr>
+  <tr><td>公共代码的规矩</td><td>又自己写一份编号生成、自己读环境变量、自己配日志、自己连数据库</td></tr>
+  <tr><td>测试、覆盖率</td><td>改坏了；新代码没有测试</td></tr>
+</table>
+<p>快的几项（格式、密钥）可以在本机提交时就跑，几秒钟，要的人自己打开；全部的在流水线上跑。本机可以跳过，流水线不能。</p>
+<h3>几条约定</h3>
+<ul>
+  <li><b>目录一个样</b>：每个服务的目录结构、说明文件的章节都相同，换一个服务不用重新找。说明文件必须写清：干什么的、怎么在本机跑、配置在哪、出事先看哪里。</li>
+  <li><b>版本号是日期加提交号</b>：后端服务只有一个线上版本，日志、指标、镜像上看到的是同一个值。</li>
+  <li><b>要装到用户那边的才用「大.中.小」版本号并写变更记录</b>：手机 App、本机连接器。用户那边新旧并存，要知道能不能一起用。</li>
+</ul>
+
+
+<h2 id="s12">12. 小机器怎么跑</h2>
+<p>线上只有一台机器：4 核、16 GB，可用内存约 6.7 GB。所以可观测性平台分三档：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 232" width="100%" role="img" aria-label="三档">
+  <rect x="14" y="16" width="338" height="150" rx="8" class="inner"/>
+  <text x="183" y="42" text-anchor="middle" class="b">不装</text>
+  <text x="183" y="72" text-anchor="middle" class="s">日志用 K8s 自带的看</text>
+  <text x="183" y="94" text-anchor="middle" class="s">没有告警</text>
+  <text x="183" y="116" text-anchor="middle" class="s">本机开发、演示</text>
+  <text x="183" y="150" text-anchor="middle" class="s">不占资源</text>
+  <rect x="371" y="16" width="338" height="150" rx="8" class="c2"/>
+  <text x="540" y="42" text-anchor="middle" class="b">精简（现在这台机器）</text>
+  <text x="540" y="72" text-anchor="middle" class="s">指标、日志、看板、告警</text>
+  <text x="540" y="94" text-anchor="middle" class="s">不装追踪库</text>
+  <text x="540" y="116" text-anchor="middle" class="s">请求号照样能查日志</text>
+  <text x="540" y="150" text-anchor="middle" class="s">内存 1.5 GB，磁盘 5 GB 封顶</text>
+  <rect x="728" y="16" width="338" height="150" rx="8" class="c3"/>
+  <text x="897" y="42" text-anchor="middle" class="b">完整（多台机器）</text>
+  <text x="897" y="72" text-anchor="middle" class="s">加上追踪库</text>
+  <text x="897" y="94" text-anchor="middle" class="s">留得更久</text>
+  <text x="897" y="116" text-anchor="middle" class="s">每样东西有备份</text>
+  <text x="897" y="150" text-anchor="middle" class="s">按机器数另算</text>
+  <rect x="14" y="186" width="1052" height="34" rx="8" class="inner"/>
+  <text x="540" y="208" text-anchor="middle" class="s">三档之间换，只改部署时的一个选项；服务的代码和镜像完全一样</text>
+</svg>
+</div>
+<p class="cap">图 15　服务不知道自己在哪一档</p>
+<h3>精简档的账怎么算</h3>
+<table>
+  <tr><th>东西</th><th>内存上限</th><th>磁盘上限</th></tr>
+  <tr><td>采集器</td><td>200 MB</td><td>—</td></tr>
+  <tr><td>指标库（15 天）</td><td>500 MB</td><td>2 GB</td></tr>
+  <tr><td>日志库（7 天）</td><td>400 MB</td><td>3 GB</td></tr>
+  <tr><td>看板和告警</td><td>400 MB</td><td>很少</td></tr>
+  <tr><td><b>合计</b></td><td><b>1.5 GB</b></td><td><b>5 GB</b></td></tr>
+</table>
+<p>装上以后，可用内存从约 6.7 GB 变成约 5.2 GB。磁盘能抵回来：不在服务器上构建，构建缓存和旧镜像就不再占地方。每样都设了上限，满了删最旧的，不会挤到业务。</p>
+
+
+<h2 id="s13">13. 涉及的系统</h2>
+<table>
+  <tr><th>谁</th><th>要做什么</th></tr>
+  <tr><td>14 个后端服务</td><td>启动改用服务底座；换自己的账号；接口写明返回类型；错误改成统一格式</td></tr>
+  <tr><td>公共库</td><td>多两个：最底下的小包和服务底座。应用配置多「初始值」和日志级别；生命周期由底座调用；Redis 库每次新建连接时现读口令</td></tr>
+  <tr><td>API 网关</td><td>生成请求号时一并写好追踪头；自己回的错误也用统一格式；导出指标</td></tr>
+  <tr><td>PostgreSQL、Redis、对象存储、向量库</td><td>多一个「建账号、管权限、换口令」的任务；服务不再拿管理员口令</td></tr>
+  <tr><td>七个前端</td><td>类型改成生成的；错误提示带上可复制的编号；镜像也在云上构建</td></tr>
+  <tr><td>检查流水线</td><td>多出构建、扫描、签名、导出接口说明和几项「只许变好」的检查</td></tr>
+  <tr><td>线上服务器</td><td>不再构建；装精简档的可观测性平台</td></tr>
+</table>
+<p>全部的图从这里进：<a href="../../../c4-model/infra-platform/design-service-foundation.html" target="_blank" rel="noopener">服务底座总入口</a>。多副本、数据库高可用见 <a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a>。</p>
+
+</main>
+</body>
+</html>

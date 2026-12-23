@@ -3,8 +3,8 @@
 # 每一步都能重复做。
 #
 #   deploy/local/warehouse.sh up      建桶、Secret，部署 StarRocks（不等它起来）
-#   deploy/local/warehouse.sh init    等 StarRocks 起来 → 登记计算节点、建库和平台账号 → 给每个业务库建
-#                                     只读账号、登记到数据平台。加了计算节点（改 replicas）之后也跑它
+#   deploy/local/warehouse.sh init    等 StarRocks 起来 → 登记计算节点、建库和平台账号 → 给每个业务库的
+#                                     只读账号设口令、登记到数据平台。加了计算节点（改 replicas）之后也跑它
 #
 # 要改的（环境变量或 .env）：
 #   ATLAS_WAREHOUSE_FE_MEMORY  入口节点内存上限，默认 2Gi（Java 堆取它的六成）
@@ -170,18 +170,11 @@ print(next((s["status"] for s in json.loads(sys.argv[1]) if s["code"] == sys.arg
 }
 
 source_account() {  # $1 编码 $2 库名
+  # 账号和它能看什么由账号任务建好（14-accounts.yaml：只读 export 这个 schema），这里只设口令、登记给数据平台
   local role="export_$1" password
   password="$(openssl rand -hex 24)"
-  # ★ 默认权限：导出视图每次迁移都撤掉重建，重建后不用再授权。它只管 atlas 这个用户以后建的
-  ${ATLAS_PG_EXEC:-docker exec -i atlas-pg} psql -U atlas -d "$2" -v ON_ERROR_STOP=1 -q <<SQL
-SELECT 'CREATE ROLE ${role}' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') \gexec
-ALTER ROLE ${role} LOGIN PASSWORD '${password}' CONNECTION LIMIT 20 NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
-ALTER ROLE ${role} SET default_transaction_read_only = on;
-GRANT CONNECT ON DATABASE $2 TO ${role};
-GRANT USAGE ON SCHEMA export TO ${role};
-GRANT SELECT ON ALL TABLES IN SCHEMA export TO ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA export GRANT SELECT ON TABLES TO ${role};
-SQL
+  ${ATLAS_PG_EXEC:-docker exec -i atlas-pg} psql -U atlas -d "$2" -v ON_ERROR_STOP=1 -q \
+    <<<"ALTER ROLE ${role} LOGIN PASSWORD '${password}';"
   printf '[{"code":"%s","host":"%s","port":%s,"database":"%s","account":"%s","password":"%s"}]' \
     "$1" "${ATLAS_PG_ADDR%:*}" "${ATLAS_PG_ADDR##*:}" "$2" "$role" "$password" | "${DP[@]}" sources register
 }

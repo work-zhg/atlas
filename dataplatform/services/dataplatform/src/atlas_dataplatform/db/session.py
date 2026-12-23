@@ -8,25 +8,20 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from atlas_servicekit import Sessions, make_engine, make_sessions
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..settings import get_settings
 
 __all__ = ["Sessions", "get_engine", "get_sessionmaker"]
 
-Sessions = async_sessionmaker[AsyncSession]
-
 
 @lru_cache
 def get_engine() -> AsyncEngine:
-    return create_async_engine(get_settings().database_url, pool_pre_ping=True)
+    settings = get_settings()
+    return make_engine(settings, settings.database_url)
 
 
 @lru_cache
 def get_sessionmaker() -> Sessions:
-    return async_sessionmaker(get_engine(), expire_on_commit=False)
+    return make_sessions(get_engine())

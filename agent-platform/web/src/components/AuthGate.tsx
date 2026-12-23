@@ -4,6 +4,7 @@
  * 登录守卫：GET /v1/me 401 → 整页跳到用户中心登录页（带回跳地址，doc/identity-propagation-design.html §4）。
  * 后端不可达时给出明确的错误和重试，而不是一直转圈。
  */
+import { errorText } from "@atlas/ui";
 import { Button, Result, Spin } from "antd";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -31,7 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <Result
         status="warning"
         title="暂时连不上 Atlas 服务"
-        subTitle={(error as Error).message}
+        subTitle={errorText(error)}
         extra={
           <Button type="primary" loading={isFetching} onClick={() => void refetch()}>
             重试

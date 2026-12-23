@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>服务底座设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 12px; fill: #444; } svg .s { font-size: 11px; fill: #666; } svg .b { font-weight: 700; fill: #222; } svg .h { font-weight: 700; fill: #d9480f; }
+  svg .k { fill: #fff; stroke: #1168bd; stroke-width: 1.5; } svg .g { fill: #f6f6f6; stroke: #bbb; stroke-width: 1.2; } svg .o { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.5; }
+  svg .y { fill: #eef7ee; stroke: #2f9e44; stroke-width: 1.5; } svg .f { fill: none; stroke: #1168bd; stroke-width: 1.3; stroke-dasharray: 6 4; }
+  svg .ln { fill: none; stroke: #555; stroke-width: 1.5; } svg .ld { fill: none; stroke: #999; stroke-width: 1.4; stroke-dasharray: 5 4; } svg .lr { fill: none; stroke: #d9480f; stroke-width: 1.8; }
+  p.cap { color: #888; font-size: 13px; } .fig { max-width: 1180px; } tr.hl td { background: #fff6f0; }
+</style>
+</head>
+<body>
+<main>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
+<h1>服务底座设计：14 个服务，一套规矩</h1>
+<p>平台有 14 个后端服务。业务各不相同，但「怎么当一个服务」是一样的：怎么读配置、怎么起停、怎么记日志、出错怎么回、用什么账号连库、怎么打包上线。这里把这些事统一成一套。方案和取舍见 <a href="../../agent-platform/doc/design/service-foundation-design.html" target="_blank" rel="noopener">服务底座方案设计</a>；这一页讲清原理，再带你去看每一张图。</p>
+
+
+<h2>先打个比方</h2>
+<p>把平台想成一个有十四家分店的连锁店。每家店卖的东西不一样，但有一本共同的开店标准：</p>
+<table>
+  <tr><th>开店标准</th><th>对应到平台</th><th>不这么做会怎样</th></tr>
+  <tr><td>开门前照登记表逐项检查，少一样不开门</td><td>启动配置：一份 YAML，写错就不让启动</td><td>带着错的配置营业，等客人投诉才发现</td></tr>
+  <tr><td>每笔生意记流水，写上客单号；客人去别家店也用同一个号</td><td>日志和请求号</td><td>客人说「刚才不对」，查不到是哪一笔</td></tr>
+  <tr><td>店里装温度计、烟感，不对就响</td><td>指标和告警</td><td>着火了，第一个知道的是客人</td></tr>
+  <tr><td>每家店只有自己库房的钥匙</td><td>每个服务自己的数据库账号</td><td>丢一把钥匙，十四个库房都能进</td></tr>
+  <tr><td>每家店有自己的电闸，一家跳闸不影响别家</td><td>容器的内存上限</td><td>一家用电太多，整条街停电</td></tr>
+  <tr><td>总厂按配方打包、贴批号，店里只收货</td><td>云上构建镜像，服务器只拉不建</td><td>在店里现做，占地方、耽误营业</td></tr>
+</table>
+
+<h2>先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>意思</th><th>例子</th></tr>
+  <tr><td>进程、容器、Pod</td><td>进程是正在跑的程序；容器是给它的一间隔开的屋子；Pod 是 K8s 里管容器的最小单位</td><td>报表服务跑两个 Pod，坏一个还有一个</td></tr>
+  <tr><td>YAML</td><td>一种人能直接读写的配置文件，一行一项，能写注释</td><td><code>port: 8130</code></td></tr>
+  <tr><td>Secret</td><td>K8s 里专门放机密的地方，能挂成容器里的一个文件</td><td>数据库口令</td></tr>
+  <tr><td>请求号</td><td>一次用户操作的编号。API 网关生成，32 个字符</td><td>7f3a…c21e</td></tr>
+  <tr><td>指标</td><td>隔一会儿看一次的数，能画成线</td><td>每分钟 120 个请求，3 个出错</td></tr>
+  <tr><td>追踪</td><td>一次请求经过了哪些服务，每一段多久</td><td>网关 5 毫秒 → 报表 400 毫秒 → 用户中心 380 毫秒</td></tr>
+  <tr><td>探针</td><td>K8s 定时敲门：还活着吗、能接请求吗</td><td>一分钟没人应，重启它</td></tr>
+  <tr><td>镜像、标签</td><td>镜像是打好包的程序，标签是它的批号</td><td><code>atlas-report:a91c…</code></td></tr>
+  <tr><td>内容指纹</td><td>把一堆文件算成一串字符：内容一样，指纹就一样；改一个字，指纹就变</td><td>用它当镜像的标签，就知道谁变了</td></tr>
+</table>
+
+<h2>全貌</h2>
+<div class="fig">
+<svg viewBox="0 0 1180 410" width="100%" role="img" aria-label="全貌">
+  <rect x="20" y="20" width="760" height="110" rx="8" class="f"/>
+  <text x="34" y="42" class="h">跑起来以后</text>
+  <rect x="40" y="56" width="150" height="56" rx="8" class="g"/>
+  <text x="115.0" y="88" text-anchor="middle" class="b">浏览器</text>
+  <rect x="250" y="56" width="150" height="56" rx="8" class="g"/>
+  <text x="325.0" y="78" text-anchor="middle" class="b">API 网关</text>
+  <text x="325.0" y="98" text-anchor="middle" class="s">发请求号</text>
+  <rect x="460" y="56" width="300" height="56" rx="8" class="k"/>
+  <text x="610.0" y="78" text-anchor="middle" class="b">14 个服务</text>
+  <text x="610.0" y="98" text-anchor="middle" class="s">业务代码 + 同一个服务底座</text>
+  <path class="ln" d="M190 84H244" marker-end="url(#ar)"/>
+  <path class="ln" d="M400 84H454" marker-end="url(#ar)"/>
+  <text x="427" y="76" text-anchor="middle" class="s">编号</text>
+  <rect x="460" y="176" width="140" height="64" rx="8" class="g"/>
+  <text x="530.0" y="202" text-anchor="middle" class="b">数据库、Redis</text>
+  <text x="530.0" y="222" text-anchor="middle" class="s">各用各的账号</text>
+  <rect x="620" y="176" width="140" height="64" rx="8" class="o"/>
+  <text x="690.0" y="202" text-anchor="middle" class="b">可观测性平台</text>
+  <text x="690.0" y="222" text-anchor="middle" class="s">日志、指标、追踪</text>
+  <path class="ln" d="M530 112V170" marker-end="url(#ar)"/>
+  <path class="ln" d="M690 112V170" marker-end="url(#ar)"/>
+  <rect x="840" y="176" width="130" height="64" rx="8" class="o"/>
+  <text x="905.0" y="212" text-anchor="middle" class="b">告警</text>
+  <rect x="1020" y="176" width="140" height="64" rx="8" class="g"/>
+  <text x="1090.0" y="202" text-anchor="middle" class="b">平台运维</text>
+  <text x="1090.0" y="222" text-anchor="middle" class="s">先于用户知道</text>
+  <path class="ln" d="M760 208H834" marker-end="url(#ar)"/>
+  <path class="ln" d="M970 208H1014" marker-end="url(#ar)"/>
+  <rect x="20" y="280" width="1140" height="110" rx="8" class="f"/>
+  <text x="34" y="302" class="h">怎么上去</text>
+  <rect x="40" y="316" width="180" height="56" rx="8" class="g"/>
+  <text x="130.0" y="338" text-anchor="middle" class="b">合并进主干</text>
+  <text x="130.0" y="358" text-anchor="middle" class="s">检查全过才行</text>
+  <rect x="270" y="316" width="180" height="56" rx="8" class="y"/>
+  <text x="360.0" y="338" text-anchor="middle" class="b">云上构建</text>
+  <text x="360.0" y="358" text-anchor="middle" class="s">只构建指纹变了的</text>
+  <rect x="500" y="316" width="180" height="56" rx="8" class="y"/>
+  <text x="590.0" y="338" text-anchor="middle" class="b">镜像仓库</text>
+  <text x="590.0" y="358" text-anchor="middle" class="s">每个服务一个镜像</text>
+  <rect x="730" y="316" width="180" height="56" rx="8" class="y"/>
+  <text x="820.0" y="338" text-anchor="middle" class="b">部署命令</text>
+  <text x="820.0" y="358" text-anchor="middle" class="s">人来执行；只换变了的</text>
+  <path class="ln" d="M220 344H264" marker-end="url(#ar)"/>
+  <path class="ln" d="M450 344H494" marker-end="url(#ar)"/>
+  <path class="ln" d="M680 344H724" marker-end="url(#ar)"/>
+  <path class="lr" d="M800 316V84H766" marker-end="url(#ar)"/>
+  <text x="812" y="150" class="s">换新的</text>
+  <rect x="960" y="316" width="180" height="56" rx="8" class="o"/>
+  <text x="1050.0" y="338" text-anchor="middle" class="b">账号管理</text>
+  <text x="1050.0" y="358" text-anchor="middle" class="s">建账号、授权、换口令</text>
+  <path class="ln" d="M910 344H954" marker-end="url(#ar)"/>
+  <path class="ld" d="M1050 316V262H530V246" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 1　蓝框是服务和底座；橙色是新加的运行设施；绿色是上线的流水线。下面每条原理讲其中一段。</p>
+
+<h2>原理 1　写错了，就不让起</h2>
+<p>最难查的错，是「起来了，但用的不是你写的值」。比如把 <code>database_url</code> 写成 <code>databse_url</code>：程序不认识这个词，跳过它，用默认值照常启动，直到某天发现数据写到了别的库。</p>
+<p>所以规矩反过来：不认识的词当场报错，该写没写也报错，说清楚是哪个文件哪一项，然后退出。发布时旧的副本还在，用户没有感觉。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 210" width="100%" role="img" aria-label="写错了会怎样">
+  <text x="20" y="56" class="b">放过去</text>
+  <text x="20" y="156" class="b">拦下来</text>
+  <rect x="110" y="24" width="190" height="56" rx="8" class="g"/>
+  <text x="205.0" y="56" text-anchor="middle" class="b">databse_url 写错了</text>
+  <rect x="340" y="24" width="190" height="56" rx="8" class="g"/>
+  <text x="435.0" y="46" text-anchor="middle" class="b">跳过，用默认值</text>
+  <text x="435.0" y="66" text-anchor="middle" class="s">没人知道</text>
+  <rect x="570" y="24" width="190" height="56" rx="8" class="g"/>
+  <text x="665.0" y="46" text-anchor="middle" class="b">照常启动</text>
+  <text x="665.0" y="66" text-anchor="middle" class="s">看着一切正常</text>
+  <rect x="800" y="24" width="190" height="56" rx="8" class="o"/>
+  <text x="895.0" y="46" text-anchor="middle" class="b">几天后发现</text>
+  <text x="895.0" y="66" text-anchor="middle" class="s">数据在别的库里</text>
+  <rect x="110" y="124" width="190" height="56" rx="8" class="g"/>
+  <text x="205.0" y="156" text-anchor="middle" class="b">databse_url 写错了</text>
+  <rect x="340" y="124" width="190" height="56" rx="8" class="k"/>
+  <text x="435.0" y="146" text-anchor="middle" class="b">读配置时发现</text>
+  <text x="435.0" y="166" text-anchor="middle" class="s">是不是 database_url？</text>
+  <rect x="570" y="124" width="190" height="56" rx="8" class="k"/>
+  <text x="665.0" y="146" text-anchor="middle" class="b">不启动</text>
+  <text x="665.0" y="166" text-anchor="middle" class="s">旧副本照常服务</text>
+  <rect x="800" y="124" width="190" height="56" rx="8" class="y"/>
+  <text x="895.0" y="146" text-anchor="middle" class="b">一分钟后改好</text>
+  <text x="895.0" y="166" text-anchor="middle" class="s">重新发布</text>
+  <path class="ln" d="M300 52H334" marker-end="url(#ar)"/>
+  <path class="ln" d="M300 152H334" marker-end="url(#ar)"/>
+  <path class="ln" d="M530 52H564" marker-end="url(#ar)"/>
+  <path class="ln" d="M530 152H564" marker-end="url(#ar)"/>
+  <path class="ln" d="M760 52H794" marker-end="url(#ar)"/>
+  <path class="ln" d="M760 152H794" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 2　同一个错，两种结局。合并前流水线也会查一遍，多数错到不了这一步。</p>
+<p>看细节：<a href="servicekit/code-servicekit-config.html" target="_blank" rel="noopener">启动配置 · 代码图</a>、<a href="dynamic/dynamic-boot.html" target="_blank" rel="noopener">一个服务从启动到就绪</a>。</p>
+
+<h2>原理 2　一个编号，走到哪带到哪</h2>
+<p>一次点击，可能经过网关、报表、用户中心三个地方，每个地方都有自己的日志，一秒钟上百行。靠时间去对，对不准。</p>
+<p>办法是进门时发一个号，每一行日志都写上它，调别人时也把它带过去。用户看到的报错上也有这个号，复制给运维，一搜就全出来了。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 240" width="100%" role="img" aria-label="编号怎么走">
+  <rect x="20" y="24" width="190" height="60" rx="8" class="g"/>
+  <text x="115.0" y="58" text-anchor="middle" class="b">李娜点开看板</text>
+  <rect x="280" y="24" width="190" height="60" rx="8" class="g"/>
+  <text x="375.0" y="48" text-anchor="middle" class="b">API 网关</text>
+  <text x="375.0" y="68" text-anchor="middle" class="s">发号 7f3a…</text>
+  <rect x="540" y="24" width="190" height="60" rx="8" class="k"/>
+  <text x="635.0" y="48" text-anchor="middle" class="b">报表</text>
+  <text x="635.0" y="68" text-anchor="middle" class="s">每行日志写上 7f3a…</text>
+  <rect x="800" y="24" width="190" height="60" rx="8" class="k"/>
+  <text x="895.0" y="48" text-anchor="middle" class="b">用户中心</text>
+  <text x="895.0" y="68" text-anchor="middle" class="s">重启中，连不上</text>
+  <path class="ln" d="M210 54H274" marker-end="url(#ar)"/>
+  <path class="ln" d="M470 54H534" marker-end="url(#ar)"/>
+  <path class="lr" d="M730 54H794" marker-end="url(#ar)"/>
+  <text x="502" y="46" text-anchor="middle" class="s">7f3a…</text>
+  <text x="762" y="46" text-anchor="middle" class="s">7f3a…</text>
+  <rect x="280" y="150" width="450" height="70" rx="8" class="y"/>
+  <text x="505.0" y="180" text-anchor="middle" class="b">搜 7f3a…</text>
+  <text x="505.0" y="198" text-anchor="middle" class="s">网关：转给报表　·　报表：连不上用户中心，重试一次，回 503</text>
+  <path class="ln" d="M375 84V144" marker-end="url(#ar)"/>
+  <path class="ln" d="M635 84V144" marker-end="url(#ar)"/>
+  <rect x="20" y="150" width="190" height="70" rx="8" class="o"/>
+  <text x="115.0" y="170" text-anchor="middle" class="b">李娜看到</text>
+  <text x="115.0" y="189" text-anchor="middle" class="s">系统忙不过来了</text>
+  <text x="115.0" y="208" text-anchor="middle" class="s">编号 7f3a…</text>
+  <path class="ld" d="M280 185H216" marker-end="url(#ar)"/>
+  <text x="248" y="176" text-anchor="middle" class="s">同一个号</text>
+  <text x="800" y="180" class="s">用户中心没收到这次请求，</text>
+  <text x="800" y="198" class="s">自己的日志里没有，这也是线索</text>
+</svg>
+</div>
+<p class="cap">图 3　李娜只看到「系统忙不过来了」，不会看到是哪个内部服务；运维凭同一个号看到全部。</p>
+<p>看细节：<a href="dynamic/dynamic-request.html" target="_blank" rel="noopener">一个请求出错，编号怎么走到底</a>、<a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测 · 代码图</a>、<a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约 · 代码图</a>。</p>
+
+<h2>原理 3　机器盯着，坏了先叫人</h2>
+<p>指标库每 15 秒去每个副本取一次数。取得到，就画成线；取不到，本身就是一个信号：它可能挂了。告警规则每 30 秒算一遍，连着不对一段时间才叫人，免得抖一下就半夜响铃。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 220" width="100%" role="img" aria-label="从坏到有人知道">
+  <path class="ln" d="M40 60H1150" marker-end="url(#ar)"/>
+  <rect x="60" y="86" width="220" height="52" rx="8" class="o"/>
+  <text x="170.0" y="106" text-anchor="middle" class="b">0 秒</text>
+  <text x="170.0" y="126" text-anchor="middle" class="s">用户中心的副本全挂了</text>
+  <path class="ln" d="M80 54V80" marker-end="url(#ar)"/>
+  <rect x="300" y="86" width="220" height="52" rx="8" class="g"/>
+  <text x="410.0" y="106" text-anchor="middle" class="b">15 秒</text>
+  <text x="410.0" y="126" text-anchor="middle" class="s">取不到数，记一笔</text>
+  <path class="ln" d="M320 54V80" marker-end="url(#ar)"/>
+  <rect x="560" y="86" width="220" height="52" rx="8" class="o"/>
+  <text x="670.0" y="106" text-anchor="middle" class="b">2 分钟</text>
+  <text x="670.0" y="126" text-anchor="middle" class="s">一直取不到，告警成立</text>
+  <path class="ln" d="M580 54V80" marker-end="url(#ar)"/>
+  <rect x="820" y="86" width="220" height="52" rx="8" class="y"/>
+  <text x="930.0" y="106" text-anchor="middle" class="b">约 2 分半</text>
+  <text x="930.0" y="126" text-anchor="middle" class="s">运维的群里收到消息</text>
+  <path class="ln" d="M840 54V80" marker-end="url(#ar)"/>
+  <rect x="60" y="164" width="980" height="40" rx="8" class="g"/>
+  <text x="550" y="188" text-anchor="middle">报表、Atlas 也会跟着报错，但只发用户中心这一条：规则里写了谁靠谁</text>
+</svg>
+</div>
+<p class="cap">图 4　「2 分钟」是这一条告警的门槛，每条不同，都写在代码仓库里。</p>
+<p>看细节：<a href="observability/container.html" target="_blank" rel="noopener">可观测性平台 · 容器图</a>、<a href="dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>。</p>
+
+<h2>原理 4　每个服务只有自己的钥匙</h2>
+<p>数据库里，每个服务用自己的账号登录，只进得了自己的库；平时用的账号只能读写数据，不能改表。这样报表就算有漏洞，也碰不到 KMS 的密钥、删不掉任何一张表。</p>
+<p>口令要能随时换。只有一个账号时，换口令那一刻，还拿着旧口令的副本就登录不了。所以准备两个账号轮着用：先给闲着的那个换好新口令，再让服务慢慢挪过去，最后停掉旧的。谁能碰什么写在一份清单里，账号、口令都由一个任务照着建，没有人经手口令。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 230" width="100%" role="img" aria-label="换口令">
+  <text x="20" y="56" class="b">账号 a</text>
+  <text x="20" y="116" class="b">账号 b</text>
+  <rect x="100" y="32" width="560" height="40" rx="8" class="y"/>
+  <text x="380.0" y="56" text-anchor="middle" class="b">服务在用 a</text>
+  <rect x="660" y="32" width="260" height="40" rx="8" class="g"/>
+  <text x="790.0" y="56" text-anchor="middle" class="b">旧连接用完就收掉</text>
+  <rect x="920" y="32" width="230" height="40" rx="8" class="o"/>
+  <text x="1035.0" y="56" text-anchor="middle" class="b">停用</text>
+  <rect x="100" y="92" width="230" height="40" rx="8" class="g"/>
+  <text x="215.0" y="116" text-anchor="middle" class="b">闲着</text>
+  <rect x="330" y="92" width="230" height="40" rx="8" class="k"/>
+  <text x="445.0" y="116" text-anchor="middle" class="b">换新口令，先试登录</text>
+  <rect x="560" y="92" width="590" height="40" rx="8" class="y"/>
+  <text x="855.0" y="116" text-anchor="middle" class="b">新连接都用 b</text>
+  <path class="ln" d="M100 160H1150" marker-end="url(#ar)"/>
+  <text x="1150" y="180" text-anchor="end" class="s">时间</text>
+  <text x="330" y="200" class="s">① 改 b 的口令</text>
+  <text x="560" y="200" class="s">② Secret 指向 b</text>
+  <text x="920" y="200" class="s">③ a 上没有连接了，停用</text>
+  <path class="ld" d="M330 136V186"/>
+  <path class="ld" d="M560 136V186"/>
+  <path class="ld" d="M920 136V186"/>
+</svg>
+</div>
+<p class="cap">图 5　任何时刻，至少有一个账号能登录，所以不用停服务。下一次换，就是从 b 换回 a。</p>
+<p>看细节：<a href="dynamic/dynamic-rotate-password.html" target="_blank" rel="noopener">换数据库口令，不停服务</a>、<a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理 · 代码图</a>、<a href="servicekit/code-servicekit-data.html" target="_blank" rel="noopener">数据访问 · 代码图</a>。</p>
+
+<h2>原理 5　改谁，动谁</h2>
+<p>每个服务一个镜像，标签是内容指纹：把这个服务用到的文件全算进去。部署时，拿主干上算出来的指纹，和正在跑的比：一样的不动，不一样的才换。</p>
+<p>所以改报表，只有报表重启；改了大家都用的服务底座，14 个都会换。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 250" width="100%" role="img" aria-label="比指纹">
+  <text x="200" y="30" text-anchor="middle" class="b">正在跑的</text>
+  <text x="480" y="30" text-anchor="middle" class="b">主干上算出来的</text>
+  <text x="800" y="30" text-anchor="middle" class="b">怎么办</text>
+  <text x="20" y="70" class="b">报表</text>
+  <rect x="100" y="46" width="200" height="38" rx="8" class="g"/>
+  <text x="200.0" y="69" text-anchor="middle" class="b">77e0…</text>
+  <rect x="380" y="46" width="200" height="38" rx="8" class="o"/>
+  <text x="480.0" y="69" text-anchor="middle" class="b">a91c…</text>
+  <rect x="660" y="46" width="280" height="38" rx="8" class="y"/>
+  <text x="800.0" y="69" text-anchor="middle" class="b">拉新镜像，换</text>
+  <path class="ln" d="M300 65H374" marker-end="url(#ar)"/>
+  <path class="ln" d="M580 65H654" marker-end="url(#ar)"/>
+  <text x="20" y="120" class="b">Atlas</text>
+  <rect x="100" y="96" width="200" height="38" rx="8" class="g"/>
+  <text x="200.0" y="119" text-anchor="middle" class="b">c3d8…</text>
+  <rect x="380" y="96" width="200" height="38" rx="8" class="g"/>
+  <text x="480.0" y="119" text-anchor="middle" class="b">c3d8…</text>
+  <rect x="660" y="96" width="280" height="38" rx="8" class="g"/>
+  <text x="800.0" y="119" text-anchor="middle" class="b">一样，不动</text>
+  <path class="ld" d="M300 115H374" marker-end="url(#ar)"/>
+  <path class="ld" d="M580 115H654" marker-end="url(#ar)"/>
+  <text x="20" y="170" class="b">KMS</text>
+  <rect x="100" y="146" width="200" height="38" rx="8" class="g"/>
+  <text x="200.0" y="169" text-anchor="middle" class="b">51fa…</text>
+  <rect x="380" y="146" width="200" height="38" rx="8" class="g"/>
+  <text x="480.0" y="169" text-anchor="middle" class="b">51fa…</text>
+  <rect x="660" y="146" width="280" height="38" rx="8" class="g"/>
+  <text x="800.0" y="169" text-anchor="middle" class="b">一样，不动</text>
+  <path class="ld" d="M300 165H374" marker-end="url(#ar)"/>
+  <path class="ld" d="M580 165H654" marker-end="url(#ar)"/>
+  <rect x="100" y="204" width="840" height="34" rx="8" class="g"/>
+  <text x="520" y="226" text-anchor="middle">新的 5 分钟没就绪：自动退回 77e0…，发告警。别的服务自始至终没动过</text>
+</svg>
+</div>
+<p class="cap">图 6　指纹是举例。镜像在云上构建好了，服务器只管拉，不再占用它的 CPU 和磁盘。</p>
+<p>看细节：<a href="delivery/container.html" target="_blank" rel="noopener">交付流水线 · 容器图</a>、<a href="dynamic/dynamic-release.html" target="_blank" rel="noopener">一次改动从合并到上线</a>、<a href="deployment-server.html" target="_blank" rel="noopener">单台服务器的目标部署</a>。</p>
+
+<h2>原理 6　老问题只许变少</h2>
+<p>类型检查一开，一共 641 个错误；没写明返回什么的接口有 400 个。停下来全改完不现实；放着不管又会越来越多。</p>
+<p>所以先数一遍，把数字存进仓库，叫基线，一个包一个数。以后每次合并都再数一次：多一个就不让合；少了要把新的数记下来，不记也不让合，不然下一个人又能加回去。测试覆盖率也这么管。新的包没有基线，从第一天就一个都不许有。</p>
+
+<h2>每个问题，方案是什么，看哪张图</h2>
+<table>
+  <tr><th>问题</th><th>方案</th><th>看哪里</th></tr>
+  <tr><td>没有统一的启动配置，写错不报</td><td>每个服务一份 YAML，不认识的项就拒绝启动；清单、机密的挂法合并前一起查</td><td><a href="servicekit/code-servicekit-config.html" target="_blank" rel="noopener">启动配置</a></td></tr>
+  <tr><td>参数散在代码、清单、环境变量里</td><td>四类东西各有一个地方：启动配置、机密、系统参数、KMS</td><td><a href="code-appconfig.html" target="_blank" rel="noopener">应用配置</a></td></tr>
+  <tr><td>14 个服务各写一遍启动、停机</td><td>登记自己 + 统一的启动顺序</td><td><a href="servicekit/code-servicekit-app.html" target="_blank" rel="noopener">应用装配</a></td></tr>
+  <tr><td>所有服务共用数据库超级账号</td><td>每库：属主、迁移、运行 a/b、抽数；由账号任务照清单建</td><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td></tr>
+  <tr><td>Redis 没有口令，键没有统一前缀</td><td>每服务一个账号，只能碰清单里写的键</td><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td></tr>
+  <tr><td>容器用管理员身份，没有内存上限，缺存活探针</td><td>普通用户、只读文件系统、内存分四档、一分钟不应答才重启</td><td><a href="deployment-server.html" target="_blank" rel="noopener">目标部署</a></td></tr>
+  <tr><td>没有指标和告警</td><td>每个服务自动导出；单机装精简档</td><td><a href="observability/container.html" target="_blank" rel="noopener">可观测性平台</a></td></tr>
+  <tr><td>日志没有时间、没有请求号</td><td>JSON 一行一条，请求号就是追踪号</td><td><a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测</a></td></tr>
+  <tr><td>网关发了请求号，后面没人接</td><td>网关同时写追踪头，底座接住、往下带</td><td><a href="../apigateway/code-proxy.html" target="_blank" rel="noopener">API 网关 · 转发</a></td></tr>
+  <tr><td>追踪只覆盖三个服务</td><td>底座统一开，所有服务都有</td><td><a href="dynamic/dynamic-request.html" target="_blank" rel="noopener">请求时序</a></td></tr>
+  <tr><td>4 种错误格式</td><td>一种：错误码、说明、细节、请求号；换的时候新旧字段一起给</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
+  <tr><td>接口没写明返回类型，前端手抄</td><td>必须写明；导出接口说明，生成前端类型</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
+  <tr><td>没有类型检查、覆盖率、密钥扫描</td><td>基线，只许变好</td><td><a href="delivery/container.html" target="_blank" rel="noopener">交付流水线</a></td></tr>
+  <tr><td>在生产机器上构建，14 个服务一个镜像</td><td>云上构建，一个服务一个镜像，按指纹发布</td><td><a href="dynamic/dynamic-release.html" target="_blank" rel="noopener">发布时序</a></td></tr>
+  <tr><td>同一段代码抄十几份</td><td>编号、时间、会话等收进最底层的小包和底座</td><td><a href="servicekit/code-servicekit.html" target="_blank" rel="noopener">服务底座总览</a></td></tr>
+  <tr><td>版本号、说明文件、目录不统一</td><td>版本 = 日期 + 提交号；目录和说明文件有模板，由检查守着</td><td><a href="../../agent-platform/doc/design/service-foundation-design.html#s11" target="_blank" rel="noopener">方案第 11 节</a></td></tr>
+</table>
+
+<h2>画图时补的</h2>
+<p>方案里没写到这么细，下面这些是画图时定的，待确认。</p>
+<table>
+  <tr><th>决策</th><th>理由</th><th>在哪张图</th></tr>
+  <tr><td>底座做成库，不做成边车</td><td>要统一的大多在进程里面，边车看不到；小机器也多不起一倍的进程</td><td><a href="servicekit/code-servicekit.html" target="_blank" rel="noopener">总览</a></td></tr>
+  <tr><td>底座不认识租户、运营接口、Redis</td><td>不是每个服务都有，由服务自己交进来</td><td><a href="servicekit/code-servicekit.html" target="_blank" rel="noopener">总览</a></td></tr>
+  <tr><td>指标开在单独的端口</td><td>业务端口会被网关转出去，免得有一天把指标开给外网</td><td><a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测</a></td></tr>
+  <tr><td>错误字段不用国际标准 RFC 9457 的名字</td><td>七个服务和网关已经在用现在的名字，换了信息一样多</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
+  <tr><td>下游的错误不原样传给用户</td><td>报表调 KMS 被拒，是报表没配好，不是用户没权限</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
+  <tr><td>模型网关的月分区由库里的函数来建</td><td>为一个月一次的事给它建表的权限，等于没有限制</td><td><a href="../modelgateway/code-calls.html" target="_blank" rel="noopener">模型网关 · 调用记录</a></td></tr>
+  <tr><td>连接最多活 30 分钟</td><td>换口令时旧连接能自然收完</td><td><a href="dynamic/dynamic-rotate-password.html" target="_blank" rel="noopener">换口令</a></td></tr>
+</table>
+
+<h2>还没验证、还没定的</h2>
+<table>
+  <tr><th>事情</th><th>现在的情况</th></tr>
+  <tr><td>告警发到哪</td><td>平台现在没有邮件或群机器人的通道，图上写的是「渠道待定」</td></tr>
+  <tr><td>精简档 1.5 GB 够不够</td><td>是按各组件的上限定的，没在线上装过</td></tr>
+  <tr><td>内存上限</td><td>按空闲时和装载模型时的实测定的，没有线上高峰的数据；装上指标跑一周再调</td></tr>
+  <tr><td>Langfuse 的数据库账号</td><td>它还在用管理员账号，没有单独的</td></tr>
+  <tr><td>对象存储、向量库的账号</td><td>还没分，和可观测性平台一起放第二期</td></tr>
+  <tr><td>Redis 的键改名</td><td>以前的键有几种写法，清单里照样放行。统一成一种前缀时，新旧副本看到的不是同一批键。要选：短暂停机，还是先双读一版</td></tr>
+</table>
+
+<h2>图索引</h2>
+<h3>服务底座（代码图）</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="servicekit/code-servicekit.html" target="_blank" rel="noopener">总览</a></td><td>五个领域谁依赖谁，和其他公共库怎么分</td></tr>
+  <tr><td><a href="servicekit/code-servicekit-config.html" target="_blank" rel="noopener">启动配置</a></td><td>原理 1：读哪些文件、怎么查错</td></tr>
+  <tr><td><a href="servicekit/code-servicekit-app.html" target="_blank" rel="noopener">应用装配</a></td><td>怎么登记自己、启动的顺序、命令行</td></tr>
+  <tr><td><a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测</a></td><td>原理 2：编号、日志、指标、追踪、对外调用</td></tr>
+  <tr><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td><td>错误怎么翻译、接口说明怎么导出</td></tr>
+  <tr><td><a href="servicekit/code-servicekit-data.html" target="_blank" rel="noopener">数据访问</a></td><td>原理 4：连接池、事务、现读口令</td></tr>
+</table>
+<h3>账号管理（代码图）</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td><td>原理 4：照清单建账号、换口令、收回公用账号</td></tr>
+</table>
+<h3>平台设施</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="observability/container.html" target="_blank" rel="noopener">可观测性平台</a></td><td>原理 3：采集器、三种库、看板、告警</td></tr>
+  <tr><td><a href="delivery/container.html" target="_blank" rel="noopener">交付流水线</a></td><td>原理 5：检查、构建、镜像仓库、部署、账号管理</td></tr>
+  <tr><td><a href="deployment-server.html" target="_blank" rel="noopener">单台服务器（目标）</a></td><td>各东西放在哪、挂什么机密、给多少内存</td></tr>
+</table>
+<h3>时序图</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="dynamic/dynamic-boot.html" target="_blank" rel="noopener">一个服务从启动到就绪</a></td><td>16 步，带真的报错样子</td></tr>
+  <tr><td><a href="dynamic/dynamic-request.html" target="_blank" rel="noopener">一个请求出错</a></td><td>17 步，李娜打开看板，用户中心连不上</td></tr>
+  <tr><td><a href="dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a></td><td>用户中心挂了，运维怎么一步步找到</td></tr>
+  <tr><td><a href="dynamic/dynamic-rotate-password.html" target="_blank" rel="noopener">换数据库口令</a></td><td>a 换到 b，服务不停</td></tr>
+  <tr><td><a href="dynamic/dynamic-release.html" target="_blank" rel="noopener">一次改动从合并到上线</a></td><td>只发报表，其余 13 个不动</td></tr>
+</table>
+<h3>跟着改了的图：公共库和网关</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="code-lifecycle.html" target="_blank" rel="noopener">启动与停机</a></td><td>现在由底座调用；存活探针怎么定</td></tr>
+  <tr><td><a href="code-appconfig.html" target="_blank" rel="noopener">应用配置</a></td><td>和启动配置怎么分工、初始值、日志级别</td></tr>
+  <tr><td><a href="code-jobs.html" target="_blank" rel="noopener">定时任务</a></td><td>在哪种进程里跑</td></tr>
+  <tr><td><a href="code-redis.html" target="_blank" rel="noopener">Redis 中间件</a></td><td>账号口令现读、每个服务一个账号</td></tr>
+  <tr><td><a href="design-redis.html" target="_blank" rel="noopener">Redis 中间件设计</a></td><td>同上，原理</td></tr>
+  <tr><td><a href="../apigateway/code-proxy.html" target="_blank" rel="noopener">API 网关 · 转发</a></td><td>写追踪头、导出指标</td></tr>
+  <tr><td><a href="../apigateway/component-gateway.html" target="_blank" rel="noopener">API 网关 · 组件</a></td><td>同上</td></tr>
+  <tr><td><a href="../modelgateway/code-calls.html" target="_blank" rel="noopener">模型网关 · 调用记录</a></td><td>月分区由库里的函数建</td></tr>
+</table>
+<h3>跟着改了的图：各系统的容器图</h3>
+<p>都改了三处：用自己的账号连库、连 Redis；镜像各是各的；注明这些由服务底座统一。<a href="../agent/container.html" target="_blank" rel="noopener">Atlas</a>、<a href="../coderepo/container.html" target="_blank" rel="noopener">代码仓库</a>、<a href="../dataplatform/container.html" target="_blank" rel="noopener">数据平台</a>、<a href="../kms/container.html" target="_blank" rel="noopener">KMS</a>、<a href="../knowledge/container.html" target="_blank" rel="noopener">知识库</a>、<a href="../mcpgateway/container.html" target="_blank" rel="noopener">MCP 网关</a>、<a href="../memory/container.html" target="_blank" rel="noopener">记忆</a>、<a href="../modelgateway/container.html" target="_blank" rel="noopener">模型网关</a>、<a href="../opscenter/container.html" target="_blank" rel="noopener">运营中心</a>、<a href="../report/container.html" target="_blank" rel="noopener">报表平台</a>、<a href="../skill/container.html" target="_blank" rel="noopener">技能</a>、<a href="../teamflow/container.html" target="_blank" rel="noopener">TeamFlow</a>。</p>
+<p>设备网关画在 Atlas 的容器图里；用户中心还没有 C4 图。</p>
+</main>
+</body>
+</html>

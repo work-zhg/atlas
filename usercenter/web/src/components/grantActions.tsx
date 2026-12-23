@@ -1,10 +1,11 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Modal } from "antd";
 import { useState } from "react";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { GrantRow } from "@/lib/types";
 
 import { SubjectPicker, toSubjects, type SubjectValue } from "./common";

@@ -20,9 +20,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound, TFError
 from .atlas import AtlasWorkspaces
 from .models import FlowSpace, SpaceStatus

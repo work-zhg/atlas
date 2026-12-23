@@ -7,14 +7,14 @@
  * ★ 企业添加的是「使用权」（引用），上游和密钥留在平台；运营中心只看到企业从市场添加了哪些、
  *   在不在用、上限，看不到企业自己登记的模型，也不放调用统计。
  */
-import { DataTable, RowActions } from "@atlas/ui";
+import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, InputNumber, Modal, Space, Tag } from "antd";
 import { useState } from "react";
 
 import { INTERFACE_LABEL } from "@atlas/model-params-ui";
 
-import { OBSERVER_TIP, errorText } from "@/components/common";
+import { OBSERVER_TIP } from "@/components/common";
 import { sys } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import type { MarketCaps, MarketLimit, MarketModel, MarketStatus } from "@/lib/types";

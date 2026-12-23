@@ -12,7 +12,7 @@
  *
  * ★ 修改下一轮对话起生效；原文不回显。
  */
-import { CountFilter, EmptyState, ListToolbar, PageHead } from "@atlas/ui";
+import { copyText, CountFilter, EmptyState, errorText, ListToolbar, PageHead } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Skeleton, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -29,7 +29,6 @@ import {
   useCredentials,
   useRepoAccounts,
 } from "@/api/credentials";
-import { copyText } from "@atlas/chat-ui/src/lib/clipboard";
 
 import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
@@ -69,7 +68,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
           type="error"
           showIcon
           message="凭据没有取到"
-          description={listQ.error.message}
+          description={errorText(listQ.error)}
           action={<Button size="small" onClick={() => void listQ.refetch()}>重试</Button>}
         />
       </PageFrame>
@@ -111,7 +110,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
       { id: c.id, enabled: !c.enabled },
       {
         onSuccess: (x) => message.success(x.enabled ? "已启用" : "已停用，智能体暂时不会用它"),
-        onError: (e) => message.error(e.message),
+        onError: (e) => message.error(errorText(e)),
       },
     );
 
@@ -144,7 +143,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                   : "已更换，记得把新公钥加到网站上",
               );
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           });
       },
     };
@@ -218,7 +217,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
               onToggle={() => toggle(c)}
               menu={more(c)}
               onTrust={(site) => setDialog({ kind: "trust", c, site })}
-              onRetry={(rid) => actions.retry.mutate({ id: c.id, rid }, { onError: (e) => message.error(e.message) })}
+              onRetry={(rid) => actions.retry.mutate({ id: c.id, rid }, { onError: (e) => message.error(errorText(e)) })}
             />
           ))}
         </div>
@@ -232,7 +231,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
           onChange={(v) =>
             actions.setUseShared.mutate(v, {
               onSuccess: () => message.success(v ? "已使用共享凭据" : "这个数字员工不再使用共享凭据"),
-              onError: (e) => message.error(e.message),
+              onError: (e) => message.error(errorText(e)),
             })
           }
         />
@@ -275,7 +274,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                 setDialog(null);
                 message.success("已删除");
               },
-              onError: (e) => message.error(e.message),
+              onError: (e) => message.error(errorText(e)),
             })
           }
         />
@@ -291,7 +290,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                 setDialog(null);
                 message.success("已信任新身份，智能体恢复访问");
               },
-              onError: (e) => message.error(e.message),
+              onError: (e) => message.error(errorText(e)),
             })
           }
         />
@@ -315,7 +314,7 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
                       : `已创建 @${r.account.username}，公钥登记失败：${r.registration.error ?? ""}（在密钥上重试）`,
                   );
                 },
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               },
             )
           }

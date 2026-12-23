@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 import httpx
+from atlas_base import outbound_headers
 
 from .errors import KmsError, KmsErrorKind
 
@@ -88,11 +89,8 @@ class HttpKmsApi:
         passed = dict(self._identity() or {}) if self._identity else {}
         # 透传的只有身份；调用方永远是本进程自己
         return {
-            **{
-                k: v
-                for k, v in passed.items()
-                if k.lower() in ("x-tenant-id", "x-uid", "x-request-id")
-            },
+            **{k: v for k, v in passed.items() if k.lower() in ("x-tenant-id", "x-uid")},
+            **outbound_headers(),  # 请求号：KMS 的审计、日志和发起的那次请求对得上
             "X-Caller-App": self.caller,
         }
 

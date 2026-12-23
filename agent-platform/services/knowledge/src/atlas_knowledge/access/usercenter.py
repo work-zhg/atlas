@@ -30,6 +30,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
@@ -139,9 +140,7 @@ class UserCenterGateway:
         data_level_ttl_s: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=10.0, trust_env=False, transport=transport
-        )
+        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
         self._snapshots = _Cache()
         self._ttl = snapshot_ttl_s
         #: 数据权限（某人对某库的级别、某人可读哪些库）：检索每次都要问，人一多用户中心扛不住

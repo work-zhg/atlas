@@ -15,13 +15,16 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Record<string, unknown>;
+  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
+  readonly requestId: string;
 
-  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}, requestId = "") {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -125,7 +128,13 @@ async function toError(res: Response): Promise<ApiError> {
     err?.message ||
     `请求失败（${res.status}）`;
   const code = (typeof p.code === "string" && p.code) || err?.kind || `HTTP_${res.status}`;
-  return new ApiError(res.status, code, message, (p.details as Record<string, unknown>) ?? {});
+  return new ApiError(
+    res.status,
+    code,
+    message,
+    (p.details as Record<string, unknown>) ?? {},
+    typeof p.request_id === "string" ? p.request_id : "",
+  );
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {

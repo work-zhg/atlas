@@ -1,7 +1,7 @@
 """本机 CLI · 整条链路（agent-platform/doc/design/device-cli-design.html §3 · §4 · §5）。
 
 Agent 服务的 CliRuntime（设备会话 DeviceSessions 作 CliHost）→ 真的设备网关（uvicorn、Redis 15）
-→ 真的连接器 → 真的 bridge 进程 → 假适配器。设备、会话归属读 atlas_test 库。
+→ 真的连接器 → 真的 bridge 进程 → 假适配器。设备、会话归属在内存里的假数据库。
 
 跑一轮、本机拒绝的原因原样回到网页、电脑不在线、被委派时按规则定目录、能力登记、读本机文件。
 """

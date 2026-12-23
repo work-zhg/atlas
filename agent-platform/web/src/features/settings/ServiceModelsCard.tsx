@@ -9,7 +9,7 @@
  *   建 Key、分配模型要模型管理员的权限；没有的话只能看。
  * ★ 没配的功能会降级（标题用问题截断、补记下次再做、判断器转人工），不影响对话。
  */
-import { RowActions } from "@atlas/ui";
+import { errorText, RowActions } from "@atlas/ui";
 import { App as AntdApp, Card, Modal, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
@@ -69,7 +69,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
       message.success(`「${row.name}」改用 ${model}`);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -119,7 +119,7 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
       onOk: () =>
         clear.mutateAsync(row.purpose).then(
           () => message.success("已清除"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 

@@ -88,7 +88,11 @@ class Report:
         redis_rt: RedisRuntime | None = None
         if redis is None and settings.redis_url:
             redis_rt = RedisRuntime(
-                RedisConfig(url=settings.redis_url, service=settings.redis_service)
+                RedisConfig(
+                    url=settings.redis_url,
+                    service=settings.redis_service,
+                    login=settings.redis_login,
+                )
             )
             redis = redis_rt.commands
         guard = AddressGuard(resolver, platform_networks=settings.platform_networks)

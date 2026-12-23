@@ -26,11 +26,11 @@ from atlas_agent.browser.view import (
     ViewTarget,
 )
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.ids import uuid7
 from atlas_agent.main import create_app
 from atlas_agent.sandbox.base.execution.channels import ChannelUnavailable
 from atlas_agent.sandbox.base.lifecycle.runtime import SandboxGone
 from atlas_agent.sandbox.provisioning.model import SandboxRef
+from atlas_base import uuid7
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from httpx import ASGITransport

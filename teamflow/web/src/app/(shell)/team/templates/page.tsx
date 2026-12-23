@@ -1,7 +1,7 @@
 "use client";
 
 /** 团队 · 流程模板：归团队；从流程市场拷贝或空白新建，项目绑定后才能发起。只有团队管理员能看 */
-import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
+import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Tag } from "antd";
 import Link from "next/link";
@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Empty, Icon, Loading, Page } from "@/components/ui";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useTemplates } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";

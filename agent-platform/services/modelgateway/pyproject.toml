@@ -24,6 +24,8 @@ dependencies = [
   "atlas-jobs",
   "atlas-notices",
   # 多租户：数据按当前租户自动过滤；运营接口（开通、停用、清除租户）
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-tenancy",
   "atlas-opsapi",

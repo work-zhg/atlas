@@ -37,10 +37,12 @@ def setup(endpoint: str | None = None, service_name: str = "atlas-mcpgateway") -
     global _configured
     if _configured:
         return True
+    # 读环境变量：OpenTelemetry 规定的名字，导出组件自己也读它们
+    env = os.environ
     if not (
         endpoint
-        or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
-        or os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+        or env.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+        or env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
     ):
         return False
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -48,9 +50,7 @@ def setup(endpoint: str | None = None, service_name: str = "atlas-mcpgateway") -
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    resource = Resource.create(
-        {"service.name": os.environ.get("OTEL_SERVICE_NAME") or service_name}
-    )
+    resource = Resource.create({"service.name": env.get("OTEL_SERVICE_NAME") or service_name})
     exporter = (
         OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")
         if endpoint

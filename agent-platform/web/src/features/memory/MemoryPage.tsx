@@ -13,6 +13,7 @@
 import {
   CountFilter,
   DataTable,
+  errorText,
   ListToolbar,
   PAGE_SIZE,
   RowActions,
@@ -82,7 +83,7 @@ export function MemoryPage() {
       onOk: () =>
         purgeAll.mutateAsync(undefined).then(
           () => message.success("已清除全部记忆"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
   const confirmDeleteTopic = (t: MemoryTopic) =>
@@ -93,7 +94,7 @@ export function MemoryPage() {
       onOk: () =>
         deleteTopic.mutateAsync(t.code).then(
           () => message.success("已删除主题"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 
@@ -113,7 +114,7 @@ export function MemoryPage() {
                   setPaused
                     .mutateAsync(!on)
                     .then(() => message.success(on ? "已恢复记住新内容" : "已暂停：不会再记住新内容"))
-                    .catch((e: Error) => message.error(e.message))
+                    .catch((e: Error) => message.error(errorText(e)))
                 }
               />
             </span>
@@ -132,7 +133,7 @@ export function MemoryPage() {
         />
       )}
       {topicsQ.error && !disabled && (
-        <Alert type="error" showIcon message="加载失败" description={topicsQ.error.message} />
+        <Alert type="error" showIcon message="加载失败" description={errorText(topicsQ.error)} />
       )}
       {topicsQ.isPending && <Skeleton active paragraph={{ rows: 6 }} />}
       {paused && (
@@ -346,7 +347,7 @@ function EntriesPanel({
   const threadsQ = useSourceThreads(threadIds);
 
   function act(p: Promise<unknown>, ok: string) {
-    return p.then(() => message.success(ok)).catch((e: Error) => message.error(e.message));
+    return p.then(() => message.success(ok)).catch((e: Error) => message.error(errorText(e)));
   }
   const confirmPurge = (e: MemoryEntry) =>
     modal.confirm({

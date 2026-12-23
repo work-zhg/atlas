@@ -15,11 +15,12 @@ AllocationPolicy        给没绑定的业务挑沙箱：共享键相同、没�
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from ...ids import uuid7
+from atlas_base import utcnow, uuid7
+
 from ..base.lifecycle.spec import CreateSpec
 
 __all__ = [
@@ -97,14 +98,10 @@ class SandboxStatus(StrEnum):
         return self in (SandboxStatus.CREATING, SandboxStatus.READY)
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass
 class SandboxBinding:
     biz: BizRef
-    bound_at: datetime = field(default_factory=_now)
+    bound_at: datetime = field(default_factory=utcnow)
     #: 沙箱内的槽位号：同一个沙箱里的业务各不相同，从 0 起取最小的空位。CLI Agent 按它分端口
     slot: int = 0
 
@@ -131,7 +128,7 @@ class UserSandbox:
     image: str
     status: SandboxStatus = SandboxStatus.CREATING
     bindings: list[SandboxBinding] = field(default_factory=list)
-    created_at: datetime = field(default_factory=_now)
+    created_at: datetime = field(default_factory=utcnow)
     ready_at: datetime | None = None
     #: 共享键：相同的业务可以共用这个沙箱；None = 独占
     share_key: str | None = None
@@ -171,7 +168,7 @@ class UserSandbox:
     def mark_ready(self, at: datetime | None = None) -> None:
         if self.status is SandboxStatus.RETIRING:
             raise SandboxRetiring(f"沙箱 {self.sandbox_uuid} 正在退役")
-        self.status, self.ready_at = SandboxStatus.READY, at or _now()
+        self.status, self.ready_at = SandboxStatus.READY, at or utcnow()
 
     def mark_retiring(self) -> None:
         self.status = SandboxStatus.RETIRING

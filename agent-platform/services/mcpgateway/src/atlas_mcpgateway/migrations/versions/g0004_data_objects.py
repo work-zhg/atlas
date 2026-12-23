@@ -17,7 +17,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from atlas_mcpgateway.db.types import uuid7
+from atlas_base import uuid7
 
 revision: str = "g0004"
 down_revision: str | Sequence[str] | None = "g0003"

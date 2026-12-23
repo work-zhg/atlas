@@ -16,13 +16,14 @@ from .context import SystemReason, TenantScope, TenantViolation
 from .helpers import TENANT_HEADER, TenantNaming, TenantSweep, tenant_headers
 from .model import TenantOwned
 from .purge import PurgeReport, TenantDataPurge
-from .web import parse_tenant, tenant_dependency
+from .web import TenantIsolation, parse_tenant, tenant_dependency, tenant_log_fields
 
 __all__ = [
     "TENANT_HEADER",
     "PurgeReport",
     "SystemReason",
     "TenantDataPurge",
+    "TenantIsolation",
     "TenantNaming",
     "TenantOwned",
     "TenantScope",
@@ -31,4 +32,5 @@ __all__ = [
     "parse_tenant",
     "tenant_dependency",
     "tenant_headers",
+    "tenant_log_fields",
 ]

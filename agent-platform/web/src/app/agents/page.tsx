@@ -6,7 +6,7 @@
  * ★ 已归档的不混在列表里，从「已归档」进；类型不做筛选维度（Claude Code 驱动的只在卡片上打个标签）。
  * ★ 创建是弹窗：名称 + 从哪个模板开始，建好直接进编辑页。
  */
-import { CardGrid, CountFilter, EmptyState, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { CardGrid, CountFilter, EmptyState, errorText, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
@@ -58,7 +58,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
         model &&
         createAgent.mutate(createBody(picked, name.trim() || picked.name, model, where), {
           onSuccess: (a) => router.push(`/agents/${a.id}`),
-          onError: (e) => message.error(e.message),
+          onError: (e) => message.error(errorText(e)),
         })
       }
     >

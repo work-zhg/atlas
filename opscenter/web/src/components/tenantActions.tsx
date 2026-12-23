@@ -10,12 +10,12 @@
  *   系统租户（运营人员靠它登录运营中心）不能停用、关闭。
  * ★ 自助注册的企业不补发临时密码：首个管理员的密码是他自己设的，补发会替掉它。
  */
-import { type RowAction } from "@atlas/ui";
+import { errorText, type RowAction } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, OWNER_TIP, OnceBox, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, OWNER_TIP, OnceBox } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import type { Tenant } from "@/lib/types";

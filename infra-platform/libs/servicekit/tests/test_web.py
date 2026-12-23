@@ -1,0 +1,256 @@
+"""应用最外层：请求号、访问日志、指标、错误翻译。"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import pytest
+from atlas_base import SYSTEM_BUSY, AppError, current_context
+from atlas_servicekit import ErrorKind, Failure, install, internal_client, legacy_detail
+from atlas_servicekit.http import observed_transport
+from fastapi import APIRouter, FastAPI, HTTPException, WebSocket
+from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
+from pydantic import BaseModel
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+RID = "0123456789abcdef0123456789abcdef"
+
+
+class Taken(AppError):
+    status_code = 409
+
+    def __init__(self, name: str) -> None:
+        super().__init__("NAME_TAKEN", "已经有同名的，换个名字", name=name)
+
+
+class Upstream(AppError):
+    status_code = 502
+
+    def __init__(self) -> None:
+        super().__init__("UPSTREAM", "用户中心返回 HTTP 500：NullPointer", host="10.0.0.1")
+
+
+class Queueing(AppError):
+    status_code = 503
+    public = True
+    retry_after_s = 3
+
+    def __init__(self) -> None:
+        super().__init__("QUERY_QUEUED", "这个库正忙，几秒后再试")
+
+
+class Body(BaseModel):
+    count: int
+
+
+def build(**options: Any) -> TestClient:
+    app = FastAPI()
+    router = APIRouter(prefix="/v1/boards")
+
+    @router.get("/{board}")
+    async def board(board: str) -> dict[str, str]:
+        here = current_context()
+        return {"board": board, "seen": here.request_id if here else ""}
+
+    @router.post("")
+    async def create(body: Body) -> Body:
+        return body
+
+    app.include_router(router)
+
+    @app.get("/raise/{what}")
+    async def fail(what: str) -> None:
+        raise {
+            "taken": lambda: Taken("周报"),
+            "upstream": Upstream,
+            "queueing": Queueing,
+            "bug": lambda: RuntimeError("密码是 hunter2"),
+            "pool": lambda: PoolTimeout("QueuePool limit"),
+            "down": lambda: httpx.ConnectError("refused"),
+            "http": lambda: HTTPException(404, "没有这个连接"),
+            "http-dict": lambda: HTTPException(409, {"reason": "locked"}),
+            "http-502": lambda: HTTPException(502, "connect to 10.0.0.1 failed"),
+        }[what]()
+
+    @app.get("/stream")
+    async def stream(broken: bool = False) -> StreamingResponse:
+        async def body() -> AsyncIterator[bytes]:
+            yield b"data: 1\n\n"
+            if broken:
+                raise RuntimeError("断了")
+
+        return StreamingResponse(body(), media_type="text/event-stream")
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {}
+
+    @app.websocket("/ws/{token}")
+    async def ws(socket: WebSocket, token: str) -> None:
+        await socket.accept()
+        here = current_context()
+        await socket.send_text(here.request_id if here else "")
+        await socket.close()
+
+    install(app, **options)
+    return TestClient(app)
+
+
+def count(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+def test_the_request_id_is_kept_and_visible_inside() -> None:
+    r = build().get("/v1/boards/b1", headers={"X-Request-Id": RID})
+    assert r.headers["x-request-id"] == RID and r.json()["seen"] == RID
+
+
+def test_a_malformed_request_id_is_replaced() -> None:
+    r = build().get("/v1/boards/b1", headers={"X-Request-Id": "abc\\n {forged: 1}"})
+    got = r.headers["x-request-id"]
+    assert len(got) == 32 and r.json()["seen"] == got
+
+
+def test_named_errors_keep_their_own_words() -> None:
+    r = build().get("/raise/taken", headers={"X-Request-Id": RID})
+    assert r.status_code == 409
+    assert r.json() == {
+        "code": "NAME_TAKEN",
+        "message": "已经有同名的，换个名字",
+        "details": {"name": "周报"},
+        "request_id": RID,
+    }
+
+
+@pytest.mark.parametrize("what", ["upstream", "bug", "pool", "down", "http-502"])
+def test_what_users_cannot_fix_only_says_busy(what: str, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        r = build().get(f"/raise/{what}")
+    body = r.json()
+    assert r.status_code >= 500 and body["message"] == SYSTEM_BUSY and body["details"] == {}
+    assert "10.0.0.1" not in r.text and "hunter2" not in r.text
+    assert any(rec.levelno >= logging.WARNING for rec in caplog.records), "原文要进日志"
+
+
+def test_the_status_says_whether_retrying_helps() -> None:
+    client = build()
+    assert client.get("/raise/bug").status_code == 500
+    pool = client.get("/raise/pool")
+    assert (pool.status_code, pool.json()["code"]) == (503, "DB_BUSY")
+    assert pool.headers["retry-after"] == "2"
+    assert client.get("/raise/down").json()["code"] == "DEPENDENCY_UNAVAILABLE"
+    # 说的是用户该怎么办的 5xx：原话给用户
+    queueing = client.get("/raise/queueing")
+    assert queueing.json()["message"] == "这个库正忙，几秒后再试"
+    assert queueing.headers["retry-after"] == "3"
+
+
+def test_validation_does_not_echo_the_input() -> None:
+    r = build().post("/v1/boards", json={"count": "hunter2"})
+    assert r.status_code == 422 and r.json()["code"] == "VALIDATION_FAILED"
+    assert r.json()["details"]["errors"][0]["loc"] == ["body", "count"]
+    assert "hunter2" not in r.text
+
+
+def test_plain_http_exceptions_keep_detail_too() -> None:
+    client = build()
+    body = client.get("/raise/http").json()
+    assert (body["code"], body["message"], body["detail"]) == ("NOT_FOUND", *["没有这个连接"] * 2)
+    body = client.get("/raise/http-dict").json()
+    assert body["detail"] == {"reason": "locked"} and body["details"] == {"reason": "locked"}
+    unknown = client.get("/nowhere").json()
+    assert unknown["message"] == "没有这个地址" and unknown["detail"] == "Not Found"
+
+
+def test_legacy_fields_come_along_during_the_transition() -> None:
+    client = build(legacy=legacy_detail)
+    body = client.get("/raise/taken").json()
+    assert body["detail"] == body["message"] and body["context"] == body["details"]
+    assert client.post("/v1/boards", json={}).json()["detail"][0]["loc"] == ["body", "count"]
+
+    def kinds(failure: Failure) -> dict[str, Any]:
+        return {"error": {"kind": failure.code.lower()}} if failure.kind is ErrorKind.APP else {}
+
+    assert build(legacy=kinds).get("/raise/taken").json()["error"] == {"kind": "name_taken"}
+
+
+def test_metrics_use_the_route_template_not_the_path() -> None:
+    client = build()
+    ok = {"method": "GET", "route": "/v1/boards/{board}", "status": "200"}
+    before = count("http_requests_total", **ok)
+    client.get("/v1/boards/a")
+    client.get("/v1/boards/b")
+    assert count("http_requests_total", **ok) == before + 2
+    lost = {"method": "GET", "route": "(没有这个地址)", "status": "404"}
+    before = count("http_requests_total", **lost)
+    client.get("/wp-admin/1")
+    client.get("/wp-admin/2")
+    assert count("http_requests_total", **lost) == before + 2
+    assert count("http_requests_in_progress") == 0
+
+
+def test_streams_are_counted_but_not_timed() -> None:
+    client = build()
+    timed = {"method": "GET", "route": "/stream"}
+    seen = count("http_requests_total", **timed, status="200")
+    assert client.get("/stream").text == "data: 1\n\n"
+    assert count("http_requests_total", **timed, status="200") == seen + 1
+    assert count("http_request_duration_seconds_count", **timed) == 0
+
+
+def test_a_failure_halfway_through_the_response_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with pytest.raises(RuntimeError, match="断了"):
+        build().get("/stream?broken=true")
+    assert any("发到一半" in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+def test_one_access_line_per_request_without_the_real_path(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = build()
+    with caplog.at_level(logging.INFO, logger="atlas.access"):
+        client.get("/v1/boards/secret-token?key=hunter2")
+        client.get("/healthz")
+        with client.websocket_connect("/ws/secret-token", headers={"X-Request-Id": RID}) as ws:
+            assert ws.receive_text() == RID
+    lines = [r.getMessage() for r in caplog.records if r.name == "atlas.access"]
+    assert lines == ["GET /v1/boards/{board} → 200", "WEBSOCKET /ws/{token} 断开"]
+
+
+async def test_internal_calls_carry_the_request_id_and_external_ones_do_not() -> None:
+    from atlas_base import RequestContext, entering
+
+    seen: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("x-request-id"))
+        return httpx.Response(503 if "busy" in request.url.path else 200)
+
+    transport = httpx.MockTransport(answer)
+    failed = {"target": "uc-test", "outcome": "server_error"}
+    before = count("http_client_requests_total", **failed)
+    with entering(RequestContext(RID)):
+        async with internal_client("uc-test", "http://uc/", transport=transport) as client:
+            await client.get("/v1/x")
+            await client.get("/busy")
+        outside = httpx.AsyncClient(transport=observed_transport("vendor-test", transport))
+        await outside.get("http://vendor/v1")
+        await outside.aclose()
+    assert seen == [RID, RID, None]
+    assert count("http_client_requests_total", **failed) == before + 1
+    assert count("http_client_requests_total", target="vendor-test", outcome="ok") >= 1
+
+
+async def test_unreachable_is_its_own_outcome() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    async with internal_client("down-test", transport=httpx.MockTransport(refuse)) as client:
+        with pytest.raises(httpx.ConnectError):
+            await client.get("http://down/")
+    assert count("http_client_requests_total", target="down-test", outcome="unreachable") >= 1

@@ -15,9 +15,9 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
 from .models import AuditAction, AuditEvent, AuditFilter, Outcome
 from .repository import AuditRepository
 from .usage import UsageStats

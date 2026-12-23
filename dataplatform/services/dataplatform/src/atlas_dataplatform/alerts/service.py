@@ -6,12 +6,12 @@ import logging
 from datetime import date
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.session import Sessions
-from ..db.types import utcnow, uuid7
 from .model import Alert, AlertKind
 
 __all__ = ["Alerts"]

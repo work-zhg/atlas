@@ -67,12 +67,15 @@ server {
 }
 {% endfor %}
 
-# ── 本机监控与运维：/readyz（一把公钥都没有时 503）、/bans（查看、解封）。只听本机
+# ── 本机监控与运维：/readyz（一把公钥都没有时 503）、/metrics、/bans（查看、解封）。只听本机
 server {
   listen {{ s.admin_listen }};
   access_log off;
-  # 不查封禁表（本机运维要能解封）
+  # 不查封禁表（本机运维要能解封），也不算进指标
   rewrite_by_lua_block {
+    return
+  }
+  log_by_lua_block {
     return
   }
   location = /healthz {
@@ -81,6 +84,11 @@ server {
   location = /readyz {
     content_by_lua_block {
       require("atlas_gw.admin").readyz()
+    }
+  }
+  location = /metrics {
+    content_by_lua_block {
+      require("atlas_gw.admin").metrics()
     }
   }
   location = /bans {

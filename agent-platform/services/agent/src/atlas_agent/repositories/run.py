@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.messages import KIND_CHAT
 from sqlalchemy import case, func, select
@@ -47,10 +48,6 @@ class LeaseLost(RuntimeError):
     def __init__(self, run_id: UUID) -> None:
         super().__init__(f"run {run_id} 的租约已不在本实例")
         self.run_id = run_id
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def _held_by(owner: str | None) -> tuple[Any, ...]:
@@ -381,7 +378,7 @@ class RunRepository:
             auth_uid=auth_uid or created_by,
             auth_subject=auth_subject,
             status="queued",
-            queued_at=_utcnow(),
+            queued_at=utcnow(),
             approval_mode=approval_mode,
         )
         if run_id is not None:

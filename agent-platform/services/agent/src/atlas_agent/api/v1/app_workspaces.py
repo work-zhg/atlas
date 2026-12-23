@@ -166,7 +166,7 @@ async def download(
         body, size = await asyncio.to_thread(files.open, path)
     except PathEscape as exc:
         raise AppError(str(exc), path=path) from exc
-    except Exception as exc:  # NoSuchKey 等
+    except FileNotFoundError as exc:
         raise NotFound(f"空间里没有文件 {path}", path=path) from exc
     name = path.rstrip("/").rsplit("/", 1)[-1] or "file"
     return StreamingResponse(

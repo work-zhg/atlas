@@ -1,16 +1,16 @@
 """知识库服务的入口。
 
-python -m atlas_knowledge serve [--workers N]
-                                     起 HTTP 服务（默认 :8050，N 个进程）
+python -m atlas_knowledge serve      起 HTTP 服务（默认 :8050）
 python -m atlas_knowledge worker     起 Celery worker（队列 dataset、dataset_bulk）
 python -m atlas_knowledge migrate    升级知识库库到最新
 python -m atlas_knowledge sync-doc-ok
                                      修数据：按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）
 python -m atlas_knowledge backfill-keywords
                                      修数据：给老的 point 补上加权重排的关键词（只补缺的，可重跑）
-python -m atlas_knowledge params list | params seed 文件.json
-                                     系统参数（settings.py 的 param 字段和其余系统参数）：列出声明；
-                                     部署时写初始值（只写还没覆盖的，运营改过的不动）
+python -m atlas_knowledge params | config | openapi    见 atlas_servicekit/service.py
+
+★ 一个容器一个 HTTP 进程：检索吞吐卡在事件循环上时加副本，不在一个容器里开多个进程（指标、停机、
+  内存上限都按进程才算得清）。各副本各跑一份定时任务，任务本身按多副本设计（jobs.py）。
 """
 
 from __future__ import annotations
@@ -20,13 +20,15 @@ import asyncio
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
+from atlas_servicekit import Service
+from atlas_tenancy import tenant_log_fields
 
-from .logs import configure_logging
+from .ops.capacity import CONFIG_KEYS
 from .settings import get_settings
 
 logger = logging.getLogger("atlas_knowledge")
@@ -36,54 +38,49 @@ SCHEMA = ServiceSchema(
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
-
-def _port() -> int:
-    """★ 不用 ATLAS_KNOWLEDGE_PORT：Service 名叫 atlas-knowledge 时 kubelet 会注入同名遗留变量。"""
-    raw = os.environ.get("ATLAS_KB_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8050
-
-
-def serve(workers: int = 1) -> None:
-    """workers > 1：多进程（uvicorn 要按导入路径加载应用）。
-
-    ★ 单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15：查整个知识集约 9.5 rps 到顶，
-      整机还有一半 CPU）。各进程各跑一份定时任务，任务本身按多副本设计（jobs.py）。
-    """
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(
-        "atlas_knowledge.api.app:app_factory",
-        factory=True,
-        host=os.environ.get("ATLAS_KB_HOST", "0.0.0.0"),
-        port=_port(),
-        workers=workers,
-        timeout_keep_alive=get_settings().http_keep_alive_s,
-    )
+service = Service(
+    "knowledge",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
 
-def worker(concurrency: int | None, queues: str) -> None:
+@service.server(options=lambda s: {"timeout_keep_alive": s.http_keep_alive_s})
+def serve() -> Any:
+    from .api.app import create_app
+
+    return create_app(cors_origins=get_settings().cors_origins)
+
+
+def _worker_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--concurrency", type=int, default=None)
+    parser.add_argument("--queues", default="dataset,dataset_bulk")
+
+
+@service.command("worker", help="Celery worker：入库、重建索引", args=_worker_args, resident=True)
+def worker(args: argparse.Namespace) -> None:
     import multiprocessing
 
     # ★ 子进程不是 fork 出来的（macOS 默认 spawn；Python 3.14 起 Linux 默认 forkserver）时，
     #   Celery 的 fast_trace 优化没有初始化，任务一进来就 "not enough values to unpack"。
     #   这个变量让子进程按「重新执行过」的路径初始化。
     if multiprocessing.get_start_method() != "fork":
+        # 读环境变量：名字是 Celery（billiard）定的，只能这样告诉它
         os.environ.setdefault("FORKED_BY_MULTIPROCESSING", "1")
 
-    SCHEMA.require_current(get_settings().database_url)
     from .tasks.celery_app import celery_app
 
-    argv = ["worker", "--pool=prefork", f"--queues={queues}", "--loglevel=INFO"]
-    if concurrency:
-        argv.append(f"--concurrency={concurrency}")
+    argv = ["worker", "--pool=prefork", f"--queues={args.queues}", "--loglevel=INFO"]
+    if args.concurrency:
+        argv.append(f"--concurrency={args.concurrency}")
     celery_app.worker_main(argv)
 
 
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
-
-
-def sync_doc_ok() -> None:
+@service.command("sync-doc-ok", help="按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）")
+def sync_doc_ok(_: argparse.Namespace) -> None:
     """修数据（document/doc_ok_sync.py）：按库里的文档状态重写向量库的 doc_ok。"""
     from .db.session import get_sessionmaker
     from .document.doc_ok_sync import sync_doc_ok as sync
@@ -99,7 +96,8 @@ def sync_doc_ok() -> None:
     logger.info("已按库里的文档状态重写 %d 个知识库的 doc_ok", asyncio.run(run()))
 
 
-def backfill_keywords() -> None:
+@service.command("backfill-keywords", help="给老的 point 补上加权重排的关键词（可重跑）")
+def backfill_keywords(_: argparse.Namespace) -> None:
     """修数据（index/keyword_backfill.py）：给老的 point 补上加权重排的关键词。"""
     from .db.session import get_sessionmaker
     from .index.keyword_backfill import backfill_keywords as backfill
@@ -115,55 +113,5 @@ def backfill_keywords() -> None:
     logger.info("已给 %d 个知识库的 point 补上加权重排关键词", asyncio.run(run()))
 
 
-def params(action: str, file: str | None) -> int:
-    from atlas_appconfig import params_command
-
-    from .ops.capacity import CONFIG_KEYS
-    from .settings import KnowledgeSettings
-
-    return params_command(
-        action,
-        settings_cls=KnowledgeSettings,
-        database_url=get_settings().database_url,
-        keys=CONFIG_KEYS,
-        file=file,
-    )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m atlas_knowledge")
-    sub = parser.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("serve")
-    s.add_argument("--workers", type=int, default=1, help="HTTP 进程数")
-    sub.add_parser("migrate")
-    w = sub.add_parser("worker")
-    w.add_argument("--concurrency", type=int, default=None)
-    w.add_argument("--queues", default="dataset,dataset_bulk")
-    sub.add_parser("sync-doc-ok", help="按库里的文档状态重写向量库的 doc_ok（去掉审核后跑一次）")
-    sub.add_parser("backfill-keywords", help="给老的 point 补上加权重排的关键词（可重跑）")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-    args = parser.parse_args()
-    if args.command not in ("migrate", "params"):
-        # 进程起来就用掉的系统参数（日志级别、HTTP 空闲连接……）先读一次库里的值
-        from atlas_appconfig import preload
-
-        preload(get_settings(), get_settings().database_url)
-    configure_logging()
-    if args.command == "params":
-        raise SystemExit(params(args.action, args.file))
-    if args.command == "serve":
-        serve(args.workers)
-    elif args.command == "migrate":
-        migrate()
-    elif args.command == "worker":
-        worker(args.concurrency, args.queues)
-    elif args.command == "sync-doc-ok":
-        sync_doc_ok()
-    elif args.command == "backfill-keywords":
-        backfill_keywords()
-
-
 if __name__ == "__main__":
-    main()
+    raise SystemExit(service.main())

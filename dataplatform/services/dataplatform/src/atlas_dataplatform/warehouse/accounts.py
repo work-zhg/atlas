@@ -7,14 +7,15 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from atlas_kmsclient import KmsClient, KmsError
+from atlas_servicekit import UUIDType
 from sqlalchemy import Text, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 from ..db.session import Sessions
-from ..db.types import UUIDType, utcnow, uuid7
 from .model import WarehouseError, WarehouseErrorKind, WarehouseRole
 
 __all__ = ["AccountStore", "Accounts", "FixedAccounts", "WarehouseAccount"]

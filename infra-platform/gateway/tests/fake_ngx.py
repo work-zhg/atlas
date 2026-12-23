@@ -216,6 +216,14 @@ class LuaWorker:
         headers = {k.decode().lower(): _text(v) for k, v in self._ngx[b"header"].items()}
         return int(self._ngx[b"status"]) or self._exited, headers, b"".join(self._said)
 
+    def log_phase(self, code: str, status: int, headers: Mapping[str, str]) -> None:
+        """响应发完之后的那一段：看得到最后的状态码和响应头。"""
+        self._ngx[b"header"] = self._table(
+            {k.replace("-", "_"): v.encode() for k, v in headers.items()}
+        )
+        self._ngx[b"status"] = status
+        self.run(code)
+
     # ── ngx.*
 
     def _make_ngx(self, shared: Mapping[str, SharedDict]) -> Any:
@@ -240,6 +248,7 @@ class LuaWorker:
                 "http_time": lambda t: formatdate(t, usegmt=True).encode(),
                 "log": log,
                 "say": lambda text: self._said.append(text + b"\n"),
+                "print": lambda text: self._said.append(text),
                 "exit": exit_,
                 "timer": self._table({"at": at}),
                 "worker": self._table({"id": lambda: 0}),
@@ -256,6 +265,7 @@ class LuaWorker:
                 "incr": d.incr,
                 "delete": d.delete,
                 "get_keys": lambda _self, _max: self._to_lua(d.keys()),
+                "free_space": lambda _self: 4096,
             }
         )
 

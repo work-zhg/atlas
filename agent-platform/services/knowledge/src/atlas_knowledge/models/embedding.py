@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from typing import Any, Protocol
 
 import numpy as np
@@ -61,6 +62,14 @@ def _to_list(vec: Any) -> list[float]:
     return [float(x) for x in np.asarray(vec, dtype=np.float32).tolist()]
 
 
+def _open_local(factory: Callable[..., Any], model: str, cache_dir: str | None, **kw: Any) -> Any:
+    """本地模型先用镜像里预装的（在只读目录里，不联网），没有再下载到 cache_dir。"""
+    try:
+        return factory(model_name=model, local_files_only=True, **kw)
+    except ValueError:  # fastembed 找不到模型时抛的就是它
+        return factory(model_name=model, cache_dir=cache_dir, **kw)
+
+
 class FastEmbedModel:
     provider = "fastembed"
 
@@ -69,7 +78,7 @@ class FastEmbedModel:
         from fastembed import TextEmbedding
 
         self.model = model
-        self._impl = TextEmbedding(model_name=model, cache_dir=cache_dir, threads=threads)
+        self._impl = _open_local(TextEmbedding, model, cache_dir, threads=threads)
         self.dim = len(next(iter(self._impl.embed(["dim"]))))
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -84,7 +93,7 @@ class FastEmbedReranker:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
         self.model = model
-        self._impl = TextCrossEncoder(model_name=model, cache_dir=cache_dir)
+        self._impl = _open_local(TextCrossEncoder, model, cache_dir)
 
     def rerank(self, query: str, texts: list[str]) -> list[float]:
         # 交叉编码输出 logit，sigmoid 归一到 0~1，才能和分数阈值比较

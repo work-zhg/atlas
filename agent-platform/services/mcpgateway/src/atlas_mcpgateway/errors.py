@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from atlas_base import AppError
+
 __all__ = [
     "Conflict",
     "Forbidden",
@@ -17,15 +21,13 @@ __all__ = [
 ]
 
 
-class GatewayError(Exception):
-    status_code = 400
+class GatewayError(AppError):
+    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+
     default_code = "INVALID"
 
-    def __init__(self, message: str, *, code: str | None = None, **context: object) -> None:
-        super().__init__(message)
-        self.message = message
-        self.code = code or self.default_code
-        self.context = context
+    def __init__(self, message: str, *, code: str | None = None, **details: Any) -> None:
+        super().__init__(code or self.default_code, message, **details)
 
 
 class Invalid(GatewayError):

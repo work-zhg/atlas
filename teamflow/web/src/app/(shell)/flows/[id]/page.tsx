@@ -8,6 +8,7 @@
  * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手（开始引导在流程图上面）。
  * ★ 详情放在流程图下面、占满整行：流程可能很长，流程图要整行的宽度。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Upload } from "antd";
 import Link from "next/link";
@@ -18,7 +19,7 @@ import { FlowGraph, type NodeState } from "@/components/FlowGraph";
 import { FlowHeader } from "@/components/FlowHeader";
 import { FormCard, useProcessForm } from "@/components/FormCard";
 import { AgentChip, FileChip, Icon, LoadError, Loading, Page, StepNo, Who } from "@/components/ui";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { MATERIALS_DIR, NODE_STATUS, STAGE } from "@/lib/format";
 import { useFlow, useUpload } from "@/lib/flow";
 import { useSpace, useTodos } from "@/lib/queries";

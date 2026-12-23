@@ -16,12 +16,12 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING, Protocol
 
+from atlas_base import utcnow
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db.models import EnhanceCacheEntry
-from ..db.types import utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

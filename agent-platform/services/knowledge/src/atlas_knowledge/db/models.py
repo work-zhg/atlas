@@ -15,6 +15,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
+from atlas_servicekit import JSONType, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import (
     BigInteger,
@@ -30,8 +32,6 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from .types import JSONType, UTCDateTime, UUIDType, utcnow
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",

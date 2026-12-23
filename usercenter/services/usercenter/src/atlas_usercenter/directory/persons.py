@@ -9,12 +9,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import ACCOUNT_RE, EMAIL_RE, PHONE_RE, Page, require_text
 from ..db.models import Credential, Dept, User
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, mask_email, mask_phone, record
 from ..kernel.tenancy import current_tenant

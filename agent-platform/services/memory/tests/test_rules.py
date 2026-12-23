@@ -60,7 +60,7 @@ def test_split_plan_rejects_stale_version_taken_code_and_partial_coverage() -> N
         good.check(t, [1, 2], {"甲"})
     with pytest.raises(Invalid) as e:
         good.check(t, [1, 2, 3], set())
-    assert (e.value.code, e.value.context["missing"]) == ("SPLIT_COVERAGE", [3])
+    assert (e.value.code, e.value.details["missing"]) == ("SPLIT_COVERAGE", [3])
 
 
 def test_undo_only_while_the_write_is_still_the_current_state() -> None:

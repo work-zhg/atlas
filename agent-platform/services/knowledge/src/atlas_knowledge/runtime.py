@@ -207,7 +207,9 @@ def build_runtime(
         return _platform_runtime(settings, qdrant, dispatcher)
     # 没接模型平台（本机开发）：只有镜像里的本地模型；没有对话模型，增强和查询理解降级为不做。
     # ★ 远程模型一律经模型平台，本服务不持有供应商 Key
-    redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
+    redis_rt = RedisRuntime(
+        RedisConfig(url=settings.redis_url, service="knowledge", login=settings.redis_login)
+    )
     return Runtime(
         settings=settings,
         registry=ModelHub(cache_dir=settings.model_cache_dir, threads=settings.embed_threads),
@@ -246,7 +248,9 @@ def _platform_runtime(
             "auth": PlatformKeyAuth(keys, client),
         }
 
-    redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
+    redis_rt = RedisRuntime(
+        RedisConfig(url=settings.redis_url, service="knowledge", login=settings.redis_login)
+    )
     return Runtime(
         settings=settings,
         registry=ModelHub(

@@ -1,2 +1,2 @@
 # 数据库（各服务一个库）
-database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_dataplatform"
+database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_dataplatform"

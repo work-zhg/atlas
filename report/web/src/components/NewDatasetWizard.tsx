@@ -4,7 +4,7 @@
  * 新建数据集（报表管理员）：① 选分析库和表 ② 按库里的类型和注释预填的字段，勾上的数值字段建成 SUM 指标
  * ③ 名称、说明、谁能看（默认私有：口径确认没问题再公开；私有的在用户中心登记，授权在用户中心做）。
  */
-import { DataTable, SearchInput } from "@atlas/ui";
+import { DataTable, errorText, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps } from "antd";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import { useConnections, useTables } from "@/lib/hooks";
 import type { ColumnInfo, Dataset, Visibility } from "@/lib/types";
 
-import { FieldType, errorText } from "./common";
+import { FieldType } from "./common";
 
 export function NewDatasetWizard({
   open,

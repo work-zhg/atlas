@@ -11,28 +11,20 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, param
+from atlas_appconfig import param
+from atlas_servicekit import ServiceSettings
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["GatewaySettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录。装进镜像后找不到，退回 parents[3]。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-class GatewaySettings(AppSettings):
+class GatewaySettings(ServiceSettings):
     config_name = "devicegw"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_DEVICEGW_",
-        env_file=_repo_root() / ".env",
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_DEVICEGW_")
+
+    http_port: int = 8095
 
     # ══════════════════════════════════════════ 部署配置
 
@@ -47,8 +39,6 @@ class GatewaySettings(AppSettings):
     internal_token: str = ""
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
-
-    http_port: int = 8095
 
     # ══════════════════════════════════════════ 系统参数（应用配置）
 
@@ -111,6 +101,7 @@ class GatewaySettings(AppSettings):
     def own_url(self) -> str:
         if self.instance_url:
             return self.instance_url.rstrip("/")
+        # 读环境变量：Pod 自己的地址每次启动都不同，由 K8s 填进来，写不进配置文件
         ip = os.environ.get("POD_IP", "127.0.0.1")
         return f"http://{ip}:{self.http_port}"
 

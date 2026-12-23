@@ -107,11 +107,15 @@
         0.1
       ],
       "source": "templates/proxy/common.conf（替代 common-headers.inc）",
-      "responsibility": "所有档位都 include：Host 改写成内部域名（内部 Ingress 按它分流，由 atlas-routes.conf 的 location 写）；原来的外部域名放进 X-Forwarded-Host，X-Forwarded-Proto 写 https——后端生成对外地址（如预览链接）时用这两个，不能用 Host；X-Real-IP、X-Forwarded-For（只写 $remote_addr，不接外部带来的链）、X-Request-Id = $request_id；traceparent 原样带过去。",
+      "responsibility": "所有档位都 include：Host 改写成内部域名（内部 Ingress 按它分流，由 atlas-routes.conf 的 location 写）；原来的外部域名放进 X-Forwarded-Host，X-Forwarded-Proto 写 https——后端生成对外地址（如预览链接）时用这两个，不能用 Host；X-Real-IP、X-Forwarded-For（只写 $remote_addr，不接外部带来的链）、X-Request-Id = $request_id；traceparent 由网关写成同一个编号，外面带来的不认——编号和追踪号是同一个，见 ../infra-platform/dynamic/dynamic-request.html。",
       "attributes": [
         [
           "-",
           "proxy_http_version 1.1 · proxy_set_header X-Request-Id $request_id"
+        ],
+        [
+          "-",
+          "traceparent 00-$request_id-<前 16 位>-01"
         ]
       ]
     },
@@ -165,11 +169,34 @@
         3.0
       ],
       "source": "nginx.conf 的 log_format gw_json / gw_json_nopath + logrotate（gateway.sh install）",
-      "responsibility": "每个请求一行 JSON，写到 /var/log/atlas-gateway/access.log（logrotate 每天切，USR1 重开文件）：request_id、站点、路由 id、uid、租户、令牌来源、状态码、上游地址与耗时。不记 Authorization、Cookie；路径里带令牌的路由（预览站点）只记路由 id，不记完整路径。",
+      "responsibility": "每个请求一行 JSON，写到 /var/log/atlas-gateway/access.log（logrotate 每天切，USR1 重开文件）：request_id、站点、路由 id、uid、租户、令牌来源、状态码、上游地址与耗时。不记 Authorization、Cookie；路径里带令牌的路由（预览站点）只记路由 id，不记完整路径。由节点上的采集器收进日志库，和各服务的日志按同一个编号连起来。",
       "attributes": [
         [
           "-",
           "$request_id · $gw_route · $gw_uid · $gw_tenant · $status · $upstream_response_time"
+        ]
+      ]
+    },
+    {
+      "id": "metrics",
+      "kind": "class",
+      "name": "GatewayMetrics",
+      "stereotype": "基础设施",
+      "at": [
+        0.0,
+        3.0
+      ],
+      "responsibility": "网关自己的指标：每条路由、每种状态码的次数和耗时，上游连不上的次数，封禁的 IP 数，公钥环是否就绪，证书还剩几天。单独一个只读端口，只听节点内网地址，云防火墙不放行；和能解封 IP 的本机运维端口分开。",
+      "attributes": [
+        [
+          "-",
+          "标签：route · status · upstream"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "GET /metrics（节点内网地址）"
         ]
       ]
     }
@@ -210,6 +237,12 @@
       "to": "log",
       "type": "uses",
       "description": "log 阶段写一行"
+    },
+    {
+      "from": "loc",
+      "to": "metrics",
+      "type": "uses",
+      "description": "log 阶段记一笔"
     }
   ],
   "capabilities": [

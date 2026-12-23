@@ -4,12 +4,12 @@
  * 接入的系统：有哪些系统、能力随版本定（atlas_opscenter/systems.py），地址在「系统参数 › 运营中心」里改。
  * 运营中心用各自的运营密钥签名调它们的运营接口；能力决定这个系统出现在哪些页面。
  */
-import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
+import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { App, Button, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ErrorBox, SystemIcon, errorText } from "@/components/common";
+import { ErrorBox, SystemIcon } from "@/components/common";
 import { api } from "@/lib/api";
 import { TENANT_MODULE, useAccess, useSystems } from "@/lib/session";
 

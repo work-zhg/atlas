@@ -13,12 +13,12 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy import CursorResult, and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ..db.session import Sessions
-from ..db.types import utcnow, uuid7
 from ..errors import Conflict, NotFound
 from .model import (
     ACTIVE,

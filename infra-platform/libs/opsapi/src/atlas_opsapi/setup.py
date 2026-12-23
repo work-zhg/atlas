@@ -27,7 +27,7 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 import sqlalchemy as sa
-from atlas_appconfig.db import uuid7
+from atlas_base import uuid7
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .db import setup_table

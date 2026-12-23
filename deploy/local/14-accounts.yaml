@@ -1,0 +1,101 @@
+# 账号任务（infra-platform/accounts）：照清单 deploy/local/config/accounts.yaml 给每个服务建数据库、账号和 Redis 账号，
+# 口令随机生成，写进各服务自己的 Secret（atlas-db-<服务>、atlas-db-<服务>-migrate、atlas-redis-<服务>）。
+#
+# 三种时候跑：
+#   · 每次部署：apply.sh 在起服务之前跑 apply，现状和清单不一样就改回来
+#   · 每季度：下面的定时任务，全部换一遍口令，不停服务
+#   · 手动：deploy/local/accounts.sh check | rotate <服务> | seal（说明见 infra-platform/accounts/README.md）
+#
+# ★ 只有它拿着数据库、Redis 的管理员口令（Secret atlas-accounts，apply.sh 建）。
+# ★ 它能写的 Secret 逐个点名：同一个命名空间里还有 KMS 根密钥，它读不到。
+#   清单里加了服务，这里也要加，漏了 make config-check 会报。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: atlas-accounts
+  namespace: atlas-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atlas-accounts
+  namespace: atlas-system
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, update]
+    resourceNames: [
+      atlas-db-usercenter, atlas-db-usercenter-migrate, atlas-db-agent, atlas-db-agent-migrate, atlas-redis-agent,
+      atlas-db-skill, atlas-db-skill-migrate, atlas-db-knowledge, atlas-db-knowledge-migrate,
+      atlas-redis-knowledge, atlas-db-memory, atlas-db-memory-migrate, atlas-db-mcpgateway,
+      atlas-db-mcpgateway-migrate, atlas-db-modelgateway, atlas-db-modelgateway-migrate, atlas-redis-modelgateway,
+      atlas-db-devicegw, atlas-db-devicegw-migrate, atlas-redis-devicegw, atlas-db-teamflow,
+      atlas-db-teamflow-migrate, atlas-redis-teamflow, atlas-db-opscenter, atlas-db-opscenter-migrate,
+      atlas-db-kms, atlas-db-kms-migrate, atlas-db-coderepo, atlas-db-coderepo-migrate, atlas-db-report,
+      atlas-db-report-migrate, atlas-redis-report, atlas-db-dataplatform, atlas-db-dataplatform-migrate
+    ]
+  # 「建」没法按名字限制（K8s 的规矩）：能建新的，但读不了、改不了上面没点名的
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atlas-accounts
+  namespace: atlas-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atlas-accounts
+subjects:
+  - kind: ServiceAccount
+    name: atlas-accounts
+    namespace: atlas-system
+---
+# accounts.sh 手动跑、部署时跑，用的也是这份模板（kubectl create job --from），只是命令不同
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: atlas-accounts
+  namespace: atlas-system
+spec:
+  # 每季度第一个月 2 号凌晨 4 点
+  schedule: "0 4 2 1,4,7,10 *"
+  timeZone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      # 不自动重试：换口令断在哪一步都不影响服务，看过原因再重跑
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: atlas-accounts}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          serviceAccountName: atlas-accounts
+          securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: accounts
+              image: atlas-app:dev
+              imagePullPolicy: IfNotPresent
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              terminationMessagePolicy: FallbackToLogsOnError
+              command: ["python", "-m", "atlas_accounts"]
+              args: ["rotate", "--all"]
+              volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: tmp, mountPath: /tmp}]
+              resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 256Mi}}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+            - name: config
+              projected:
+                sources:
+                  - configMap: {name: atlas-config-accounts, items: [{key: accounts.yaml, path: accounts.yaml}]}
+                  - secret:
+                      name: atlas-accounts
+                      items:
+                        - {key: database_admin_password, path: accounts.secrets/database_admin_password}
+                        - {key: redis_admin_password, path: accounts.secrets/redis_admin_password}

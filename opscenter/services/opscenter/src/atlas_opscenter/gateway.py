@@ -22,6 +22,7 @@ from uuid import UUID
 
 import httpx
 from atlas_opsapi import OperatorStamp, sign
+from atlas_servicekit import internal_client
 
 from .order import SystemOrder
 from .settings import OpsSettings
@@ -197,8 +198,8 @@ class OpsClient:
     ) -> None:
         self.registry = registry
         self._signer = RequestSigner({k: v.encode() for k, v in settings.system_keys.items()})
-        self._http = httpx.AsyncClient(
-            timeout=settings.call_timeout_s, transport=transport, trust_env=False
+        self._http = internal_client(
+            "systems", timeout=settings.call_timeout_s, transport=transport
         )
 
     async def aclose(self) -> None:

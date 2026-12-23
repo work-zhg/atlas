@@ -1,5 +1,5 @@
 # 数据库（各服务一个库）
-database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas"
+database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas"
 # Redis。按用途拆到别的实例时加 redis_events_url（事件流、会话锁）、redis_notices_url（跨副本通知），
 # ★ 要先停掉全部副本再切（redisx.py）
 redis_url: "redis://__HOST_IP__:6380/0"

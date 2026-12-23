@@ -8,6 +8,7 @@
  *   下一层的子目录名，标出 git 仓库），或手动输入。都必须在本机允许的目录里，最终由电脑上的连接器判。
  * ★ 建对话时定下，之后不能换：CLI 的会话记录在那台电脑上，换电脑或目录就接不上之前的上下文。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, Dropdown, Input, Modal, Spin } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -148,7 +149,7 @@ export function DevicePickers({
               ...(projectsQ.isPending
                 ? [{ key: "loading", disabled: true, label: "正在列电脑上的项目…" }]
                 : projectsQ.error
-                  ? [{ key: "error", disabled: true, label: projectsQ.error.message }]
+                  ? [{ key: "error", disabled: true, label: errorText(projectsQ.error) }]
                   : (projectsQ.data?.roots ?? []).map((r) => ({
                       key: `root:${r.root}`,
                       type: "group" as const,

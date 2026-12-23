@@ -14,23 +14,21 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from atlas_appconfig import LiveParams
 from atlas_jobs import JobRoutes, JobScheduler
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_redis import RedisConfig, RedisRuntime
-from atlas_tenancy import TenantScope, TenantViolation
+from atlas_servicekit import ServiceParams, install, watch_jobs
+from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import Depends, FastAPI, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from ..access import AccessControl, PeopleDirectory, Principal
 from ..agentplatform import AgentPlatform
 from ..collab.atlas import AtlasSessions
 from ..collab.dispatcher import InstructionDispatcher
 from ..db.session import get_sessionmaker
-from ..errors import Forbidden, TFError
+from ..errors import Forbidden
 from ..inbox.channels import NotifyChannel
 from ..inbox.notifier import Notifier
 from ..jobs import DispatchSweep, Notify
@@ -63,7 +61,9 @@ def create_app(
     redis: RedisRuntime | None = None
     if notices is None:
         if settings.redis_url:
-            redis = RedisRuntime(RedisConfig(url=settings.redis_url, service="teamflow"))
+            redis = RedisRuntime(
+                RedisConfig(url=settings.redis_url, service="teamflow", login=settings.redis_login)
+            )
             notices = Notices(redis.notices)
         else:
             notices = Notices.local()
@@ -85,13 +85,14 @@ def create_app(
             DispatchSweep(dispatcher), scope="instance", every=settings.dispatch_sweep_seconds
         )
     jobs.register(Notify(notifier), scope="instance", every=settings.notify_seconds)
+    watch_jobs(jobs)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；之后跟着运营中心的修改刷新
         config = teamflow_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         with TenantScope.isolated():
             notices.start()
@@ -131,29 +132,6 @@ def create_app(
         )
     app.add_middleware(IdentityScopeMiddleware)
 
-    @app.exception_handler(TFError)
-    async def _tf_error(_: Request, exc: TFError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(TenantViolation)
-    async def _tenant(_: Request, exc: TenantViolation) -> JSONResponse:
-        log.error("租户上下文错误：%s", exc)
-        return JSONResponse(status_code=500, content={"code": "INTERNAL", "message": "内部错误"})
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": exc.errors()},
-            },
-        )
-
     drain.mount(app)
 
     for r in (mgmt.router, flow.router, node_chat.router):
@@ -161,6 +139,10 @@ def create_app(
     _mount_jobs(app, jobs)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     mount_ops(app, key, jobs)
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
+    # 每个请求从「没有租户」开始
+    app.add_middleware(TenantIsolation)
     return app
 
 

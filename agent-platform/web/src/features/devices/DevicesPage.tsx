@@ -10,7 +10,7 @@
  *   第一台配对的自动成为默认设备：被委派、调试预览、新建对话时预选它。
  * ★ 吊销立即生效：电脑断开、令牌作废，在这台电脑上进行中的对话中断。
  */
-import { CardGrid, EmptyState, ItemCard, PageHead, RowActions } from "@atlas/ui";
+import { CardGrid, EmptyState, errorText, ItemCard, PageHead, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
@@ -56,7 +56,7 @@ export function DevicesPage() {
         actions.revoke.mutateAsync(d.id).then(
           () => message.success("已吊销"),
           (e: Error) => {
-            message.error(e.message);
+            message.error(errorText(e));
           },
         ),
     });
@@ -76,7 +76,7 @@ export function DevicesPage() {
       }
     >
       {devicesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
-      {devicesQ.error && <Alert type="error" showIcon message={devicesQ.error.message} />}
+      {devicesQ.error && <Alert type="error" showIcon message={errorText(devicesQ.error)} />}
       {devicesQ.data && devices.length === 0 && (
         <EmptyState
           action={
@@ -97,7 +97,7 @@ export function DevicesPage() {
             onDefault={() =>
               actions.setDefault.mutate(d.id, {
                 onSuccess: () => message.success(`「${d.name}」已设为默认设备`),
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               })
             }
             onRevoke={() => revoke(d)}
@@ -118,7 +118,7 @@ export function DevicesPage() {
           renaming &&
           actions.rename.mutate(
             { id: renaming.id, name: renaming.name.trim() },
-            { onSuccess: () => setRenaming(null), onError: (e) => message.error(e.message) },
+            { onSuccess: () => setRenaming(null), onError: (e) => message.error(errorText(e)) },
           )
         }
       >
@@ -300,7 +300,7 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
           <li>
             在电脑上运行下面的命令配对，然后运行 <code>atlas-connect run</code> 连上平台：
             {start.isPending && <Skeleton active paragraph={{ rows: 1 }} />}
-            {start.error && <Alert type="error" showIcon message={start.error.message} style={{ marginTop: 8 }} />}
+            {start.error && <Alert type="error" showIcon message={errorText(start.error)} style={{ marginTop: 8 }} />}
             {code && (
               <>
                 <Typography.Paragraph

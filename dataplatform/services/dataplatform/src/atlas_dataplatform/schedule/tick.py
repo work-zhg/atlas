@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 
-from ..db.types import utcnow
 from ..release import FreshnessBoard
 from .deadline import DeadlineWatch
 from .service import ScheduleService

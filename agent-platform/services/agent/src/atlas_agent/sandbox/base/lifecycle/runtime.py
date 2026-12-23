@@ -39,6 +39,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_kmsclient import KmsClient, KmsError
 from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import TenantNaming, parse_tenant
@@ -112,10 +113,6 @@ class SandboxRuntime(Protocol):
     async def access(self, sandbox_uuid: UUID) -> SandboxAccess: ...
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _new_token() -> SecretStr:
     return SecretStr(secrets.token_urlsafe(24))
 
@@ -131,7 +128,7 @@ class OpenSandboxRuntime:
         settle_timeout_s: float = 200.0,
         settle_poll_s: float = 1.0,
         reconcile_grace_s: float = 600.0,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utcnow,
         kms: KmsClient | None = None,
     ) -> None:
         """kms：不给就用进程里那一份（kms.get_kms）。"""

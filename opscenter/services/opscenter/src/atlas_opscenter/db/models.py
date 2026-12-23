@@ -14,6 +14,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
+from atlas_servicekit import JSONType, UTCDateTime, UUIDType
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -27,8 +29,6 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from .types import JSONType, UTCDateTime, UUIDType, utcnow
 
 __all__ = [
     "AuditEntry",

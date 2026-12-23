@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as

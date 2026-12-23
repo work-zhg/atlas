@@ -11,6 +11,7 @@
  * ★ 浏览器（c4-model/agent/browser/design-browser.html）：会话的浏览器在跑时头部多一个「浏览器」，
  *   在新标签打开只看的实时画面（边看对话边看它操作，不打乱智能体）；要操作走接管卡片。
  */
+import { errorText } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal } from "antd";
 import { useRouter } from "next/navigation";
@@ -85,7 +86,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         del.mutateAsync(threadId).then(
           () => router.push("/"),
           (e: Error) => {
-            message.error(`没有删除成功：${e.message}`);
+            message.error(errorText(e, "没有删除成功："));
           },
         ),
     });
@@ -195,7 +196,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         onOk={() =>
           rename.mutate((renaming ?? "").trim() || (thread?.title ?? ""), {
             onSuccess: () => setRenaming(null),
-            onError: (e) => message.error(`没有保存成功：${e.message}`),
+            onError: (e) => message.error(errorText(e, "没有保存成功：")),
           })
         }
       >

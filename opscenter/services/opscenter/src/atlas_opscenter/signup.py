@@ -32,13 +32,13 @@ from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .access import TENANT_MODULE
 from .audit import AuditLog, Who
 from .db.models import SignupRecord, SignupSettingsRow, StepStatus
-from .db.types import utcnow
 from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
 from .gateway_api import OpsGateway

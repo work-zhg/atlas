@@ -12,25 +12,17 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import AfterValidator, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from .access.catalog import ReportCatalog
 
 __all__ = ["ReportSettings", "get_settings"]
-
-
-def _repo_root() -> Path:
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
 
 
 def _known_timezone(value: str) -> str:
@@ -42,14 +34,13 @@ def _known_timezone(value: str) -> str:
     return value
 
 
-class ReportSettings(AppSettings):
+class ReportSettings(ServiceSettings):
     config_name = "report"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_REPORT_", env_file=_REPO_ENV, extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_REPORT_")
 
-    # ══════════════════════════════════════════ 部署配置
+    # ══════════════════════════════════════════ 部署配置（监听、日志、连库账号见 ServiceSettings）
 
+    http_port: int = 8130
     #: 元数据库：分析库连接、数据集、看板。分析库里的业务数据不复制进来
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_report"
     #: 取数结果缓存、查询合并、同时查询槽位、表结构缓存

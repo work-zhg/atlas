@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 from atlas_opsapi import sign
+from atlas_servicekit import internal_client
 from pydantic import SecretStr
 
 from ..errors import Unavailable
@@ -49,8 +50,8 @@ class ReportConnections:
         key: SecretStr | None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=httpx.Timeout(30, connect=5), transport=transport
+        self._http = internal_client(
+            "report", base_url, timeout=httpx.Timeout(30, connect=5), transport=transport
         )
         self._provider = provider
         self._key = key

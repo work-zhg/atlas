@@ -137,7 +137,7 @@ export function Loading() {
   );
 }
 
-export function Message({ text, children }: { text: string; children?: React.ReactNode }) {
+export function Message({ text, children }: { text: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className={styles.center}>
       <Empty description={text} image={Empty.PRESENTED_IMAGE_SIMPLE}>

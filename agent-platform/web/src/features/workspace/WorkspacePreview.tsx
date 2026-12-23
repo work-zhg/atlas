@@ -6,6 +6,7 @@
  * ★ 渲染沿用对话里的预览页（features/files/renderers）：内容经预览站点读取，令牌的根是整个
  *   工作空间（POST /v1/workspace/preview），所以 HTML 引用的同目录 CSS、JS、图片照样能加载。
  */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
 
@@ -81,7 +82,7 @@ export function WorkspacePreview({
   }, [onClose, onStep, canPrev, canNext]);
 
   const download = () =>
-    downloadWorkspaceFile(file.path).catch((e: Error) => message.error(e.message));
+    downloadWorkspaceFile(file.path).catch((e: Error) => message.error(errorText(e)));
   const downloadButton = (
     <Button icon={<Icon name="download" size={14} />} onClick={() => void download()}>
       下载
@@ -90,7 +91,7 @@ export function WorkspacePreview({
   const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
 
   const body = (() => {
-    if (session.error) return <Message text={`无法打开预览：${(session.error as Error).message}`} />;
+    if (session.error) return <Message text={errorText(session.error, "无法打开预览：")} />;
     if (!url) return <Loading />;
     switch (kind) {
       case "empty":
@@ -111,7 +112,7 @@ export function WorkspacePreview({
     if (textQ.error) {
       return (
         <div style={{ padding: "var(--s-5)" }}>
-          <Alert type="error" showIcon message="读取失败" description={(textQ.error as Error).message} />
+          <Alert type="error" showIcon message="读取失败" description={errorText(textQ.error)} />
         </div>
       );
     }

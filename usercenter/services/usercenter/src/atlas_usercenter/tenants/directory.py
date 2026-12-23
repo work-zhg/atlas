@@ -14,12 +14,12 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
 from ..db.models import Tenant
-from ..db.types import utcnow
 from ..errors import Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope

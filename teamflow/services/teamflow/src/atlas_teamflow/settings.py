@@ -10,27 +10,20 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, param
+from atlas_appconfig import param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["TFSettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录；装进镜像后找不到就退回 parents[3]。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
-class TFSettings(AppSettings):
+class TFSettings(ServiceSettings):
     config_name = "teamflow"
-    model_config = SettingsConfigDict(env_prefix="ATLAS_TF_", env_file=_REPO_ENV, extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ATLAS_TF_")
+
+    http_port: int = 8040
 
     # ══════════════════════════════════════════ 部署配置
 

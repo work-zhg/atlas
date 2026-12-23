@@ -6,11 +6,12 @@ from datetime import date
 from enum import StrEnum
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UUIDType
 from sqlalchemy import Date, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UUIDType, uuid7
 
 __all__ = ["Alert", "AlertKind"]
 

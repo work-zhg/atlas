@@ -1,6 +1,7 @@
 "use client";
 
 /** 默认智能体：首页输入框默认用它（租户设置 tenant.default_agent，改要 settings:manage）。 */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Card, Modal, Select, Space } from "antd";
 import Link from "next/link";
 import { useState } from "react";
@@ -37,7 +38,7 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
         try {
           onClose(await seedGeneralAgent(picked, !!mg?.can_manage));
         } catch (e) {
-          message.error((e as Error).message);
+          message.error(errorText(e));
         } finally {
           setBusy(false);
         }
@@ -90,7 +91,7 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
             onChange={(id?: string) =>
               setDefault.mutate(id ?? null, {
                 onSuccess: () => message.success(id ? "已设为默认智能体" : "已取消默认智能体"),
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               })
             }
             options={(agentsQ.data?.data ?? []).map((a) => ({

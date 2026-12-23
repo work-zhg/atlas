@@ -5,12 +5,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
-from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from atlas_servicekit import ServiceParams, install, legacy_detail, watch_jobs
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 from starlette.types import Receive, Scope, Send
 
 from ..access.identity import IdentityHeadersMiddleware
@@ -18,7 +18,6 @@ from ..access.key_access import AccessCache
 from ..access.usercenter import UserCenter, UserCenterGateway
 from ..db.models import ApiKey, Base, McpAudit, McpDataObject, McpService, McpTool
 from ..db.session import get_sessionmaker
-from ..errors import GatewayError
 from ..invocation import trace
 from ..invocation.service import ToolInvocation
 from ..kms import kms_client
@@ -57,7 +56,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         # 看得到；读库里的值，之后跟着运营中心的修改刷新
         config = gateway_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         owned: UserCenterGateway | None = None
         if uc is None:
@@ -88,6 +87,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
             jobs.register(KmsRewrap(kms), scope="instance", every=settings.kms_rewrap_interval_s)
         await endpoint.start()
         jobs.start()
+        watch_jobs(jobs)
         try:
             async with drain.running():
                 yield
@@ -107,17 +107,6 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     # 身份请求头透传：管理接口里调用户中心都带上（access/identity.py）
     app.add_middleware(IdentityHeadersMiddleware)
 
-    @app.exception_handler(GatewayError)
-    async def _error(_: Request, exc: GatewayError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "detail": exc.message,
-                "code": exc.code,
-                **({"context": exc.context} if exc.context else {}),
-            },
-        )
-
     drain.mount(app)
 
     route: Any = _McpRoute()
@@ -127,6 +116,10 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(internal.router)
     _mount_ops(app, jobs)
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=legacy_detail)
+    # 每个请求从「没有租户」开始：管理接口由 verified_tenant 进入，数据面按 Key 进入
+    app.add_middleware(TenantIsolation)
     return app
 
 

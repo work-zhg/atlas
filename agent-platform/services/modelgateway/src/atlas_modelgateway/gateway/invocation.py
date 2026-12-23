@@ -26,9 +26,9 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_tenancy import TenantScope
 
-from ..db.types import uuid7
 from ..shared.kernel import (
     Entry,
     ErrorCategory,

@@ -3,7 +3,7 @@
 /**
  * 权限 › 岗位：岗位 = 一组默认角色。把岗位授给人或部门，拿到岗位的人自动拥有它的默认角色。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, Input, Modal, Space, Tag } from "antd";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import { useState } from "react";
 import { GrantToModal } from "@/components/grantActions";
 import { RoleChecks, usePositions } from "@/components/grantPickers";
 import { Icon } from "@/components/Icon";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import type { PositionRow } from "@/lib/types";
 

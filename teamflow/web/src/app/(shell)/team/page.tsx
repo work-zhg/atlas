@@ -10,6 +10,7 @@
 import {
   CardGrid,
   DataTable,
+  errorText,
   ItemCard,
   LOCAL_PAGING,
   PageHead,
@@ -22,7 +23,7 @@ import { App, Button, Modal, Select, Spin, Tag } from "antd";
 import { useState } from "react";
 
 import { AgentChip, Avatar, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
-import { api, ATLAS_UI_BASE, errorText } from "@/lib/api";
+import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
 import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";

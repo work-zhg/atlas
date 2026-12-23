@@ -30,7 +30,6 @@ from uuid import UUID
 import pytest
 from atlas_agent.config import get_settings
 from atlas_agent.credentials.delivery import TurnCredentials
-from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox import session_pod as pod_mod
 from atlas_agent.sandbox.base.execution.values import HomeSecrets, SandboxEnv, SecretFile
@@ -40,6 +39,7 @@ from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.sandbox.provisioning.model import BizRef, BizType, QuotaExceeded
 from atlas_agent.sandbox.provisioning.service import SandboxUnavailableError
 from atlas_agent.sandbox.session_pod import BridgeLauncher, CliModel, PodRequest, SessionPods
+from atlas_base import uuid7
 from atlas_bridge.config import BridgeConfig
 from atlas_engine.contracts.spec import CliSpec, SandboxSpec
 from pydantic import SecretStr

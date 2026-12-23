@@ -3,8 +3,7 @@
 python -m atlas_dataplatform serve       目录、调度、企业发布库、运维接口（默认 :8140）
 python -m atlas_dataplatform worker      执行器：领任务、起同步 Pod、发加工 SQL（探针也在 :8140）
 python -m atlas_dataplatform migrate     升级元数据库（本服务的表，和运营接口库、应用配置库的表）
-python -m atlas_dataplatform params list | params seed 文件.json
-                                         系统参数：列出声明；部署时写初始值（只写还没覆盖的）
+python -m atlas_dataplatform params | config | openapi    见 atlas_servicekit/service.py
 python -m atlas_dataplatform bootstrap [--compute-node 主机名:9050 …] [--rotate]
                                          装好 StarRocks、加了计算节点之后跑：登记计算节点；第一次
                                          再建库、三个平台账号、只读角色。root 密码从标准输入读；
@@ -23,51 +22,49 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import logging
-import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
+from atlas_servicekit import Service
+from atlas_tenancy import tenant_log_fields
 
+from .params import CONFIG_KEYS
 from .settings import PlatformSettings, get_settings
 
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
-    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
+    embedded=(
+        atlas_appconfig.SCHEMA,
+        atlas_opsapi.SCHEMA,
+    ),
 )
 
+service = Service(
+    "dataplatform",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
-def _port() -> int:
-    """★ 不用 ATLAS_DATAPLATFORM_PORT：Service 名 atlas-dataplatform 会让 kubelet 注入同名变量。"""
-    raw = os.environ.get("ATLAS_DATAPLATFORM_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8140
 
-
-def _host() -> str:
-    return os.environ.get("ATLAS_DATAPLATFORM_HOST", "0.0.0.0")
-
-
-def serve() -> None:
+@service.server()
+def serve() -> Any:
     from .api.app import create_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(create_app(), host=_host(), port=_port())
+    return create_app()
 
 
-def worker() -> None:
+@service.server("worker", help="执行器：领任务、起同步 Pod、发加工 SQL")
+def worker() -> Any:
     from .api.worker import create_worker_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(create_worker_app(), host=_host(), port=_port())
-
-
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
+    return create_worker_app()
 
 
 async def _bootstrap(
@@ -119,55 +116,32 @@ async def _register(settings: PlatformSettings, items: list[dict[str, object]]) 
         await dp.aclose()
 
 
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    # 执行器每几秒问一次 Pod 的状态，逐条打出来会把正事淹掉
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    parser = argparse.ArgumentParser(prog="python -m atlas_dataplatform")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("worker")
-    sub.add_parser("migrate")
-    boot = sub.add_parser("bootstrap", help="初始化分析库；root 密码从标准输入读")
-    boot.add_argument("--compute-node", action="append", default=[], metavar="主机名:心跳端口")
-    boot.add_argument("--rotate", action="store_true", help="初始化过了也换一遍平台账号的密码")
-    src = sub.add_parser("sources", help="业务库；register 的内容从标准输入读（JSON 数组）")
-    src.add_argument("action", choices=["list", "register"])
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-    args = parser.parse_args(argv)
-    settings = get_settings()
-    if args.command == "migrate":
-        migrate()
-        return 0
-    if args.command == "params":
-        from .params import CONFIG_KEYS
+def _bootstrap_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--compute-node", action="append", default=[], metavar="主机名:心跳端口")
+    p.add_argument("--rotate", action="store_true", help="初始化过了也换一遍平台账号的密码")
 
-        return atlas_appconfig.params_command(
-            args.action,
-            settings_cls=PlatformSettings,
-            database_url=settings.database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    # 其余的都要用库里的系统参数：先读一次
-    atlas_appconfig.preload(settings, settings.database_url)
-    if args.command == "bootstrap":
-        password = sys.stdin.readline().strip()
-        if not password:
-            parser.error("root 密码从标准输入读，现在是空的")
-        asyncio.run(_bootstrap(settings, password, args.compute_node, args.rotate))
-    elif args.command == "sources" and args.action == "list":
-        asyncio.run(_list_sources(settings))
-    elif args.command == "sources":
-        asyncio.run(_register(settings, json.load(sys.stdin)))
-    elif args.command == "serve":
-        serve()
-    else:
-        worker()
+
+@service.command("bootstrap", help="初始化分析库；root 密码从标准输入读", args=_bootstrap_args)
+def bootstrap_command(args: argparse.Namespace) -> int:
+    password = sys.stdin.readline().strip()
+    if not password:
+        print("✗ root 密码从标准输入读，现在是空的", file=sys.stderr)
+        return 2
+    asyncio.run(_bootstrap(get_settings(), password, args.compute_node, args.rotate))
     return 0
 
 
+@service.command(
+    "sources",
+    help="业务库；register 的内容从标准输入读（JSON 数组）",
+    args=lambda p: p.add_argument("action", choices=["list", "register"]),
+)
+def sources_command(args: argparse.Namespace) -> None:
+    if args.action == "list":
+        asyncio.run(_list_sources(get_settings()))
+    else:
+        asyncio.run(_register(get_settings(), json.load(sys.stdin)))
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

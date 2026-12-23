@@ -1,7 +1,7 @@
 "use client";
 
 /** 看板里的左侧栏：快速切换看板（收藏在前，其余按分组），可以收起；新建看板的弹窗也在这里。 */
-import { SearchInput, useDebounced } from "@atlas/ui";
+import { errorText, SearchInput, useDebounced } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, AutoComplete, Button, Form, Input, Modal, Tooltip } from "antd";
 import Link from "next/link";
@@ -12,7 +12,6 @@ import { api } from "@/lib/api";
 import { useDashboardFeed, useDashboards, useDashboardSummary } from "@/lib/hooks";
 import type { Dashboard, DashboardBrief } from "@/lib/types";
 
-import { errorText } from "./common";
 import { Icon } from "./Icon";
 
 export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {

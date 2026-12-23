@@ -9,13 +9,13 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
 from ..db.models import App, DataType, Menu, Operation, Role, RoleMenu, RoleOperation
 from ..errors import Conflict
-from ..ids import uuid7
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..states import CatalogSource, MenuType

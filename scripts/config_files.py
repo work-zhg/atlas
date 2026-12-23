@@ -19,6 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from atlas_appconfig import (
@@ -36,6 +37,11 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "config"
 MANIFESTS = ROOT / "deploy/local"
 MOUNT = "/etc/atlas-config"
+MIGRATE_MOUNT = "/etc/atlas-migrate"
+METRICS_PORT = 9464
+#: 清单里只许有这两个环境变量，其余一律写进配置文件：
+#: Pod 自己的地址（K8s 填）；补老数据用的企业编号（各服务的迁移脚本共用一个名字，补完就没用了）
+ENV_ALLOWED = {"POD_IP", "TENANT_BACKFILL_UUID"}
 
 #: 服务 → 设置类所在的模块
 SERVICES = {
@@ -53,6 +59,7 @@ SERVICES = {
     "coderepo": "atlas_coderepo.settings",
     "report": "atlas_report.settings",
     "dataplatform": "atlas_dataplatform.settings",
+    "accounts": "atlas_accounts.settings",
 }
 
 #: 没有默认值的字段在模板里给的本机开发的值
@@ -79,7 +86,16 @@ def is_secret(key: str, info: FieldInfo) -> bool:
 
 
 def comments(cls: type[AppSettings]) -> dict[str, list[str]]:
-    """字段 → 它上方的 #: 注释。"""
+    """字段 → 它上方的 #: 注释。继承来的字段（服务底座的 ServiceSettings）看声明它的那个类；
+    子类只改默认值、没重写注释的，沿用上级的。"""
+    out: dict[str, list[str]] = {}
+    for klass in reversed(cls.__mro__):
+        if issubclass(klass, AppSettings):
+            out.update({k: v for k, v in _own_comments(klass).items() if v})
+    return out
+
+
+def _own_comments(cls: type[AppSettings]) -> dict[str, list[str]]:
     source, _ = inspect.getsourcelines(cls)
     text = inspect.cleandoc("\n" + "".join(source))
     lines = text.splitlines()
@@ -168,6 +184,8 @@ def _rendered(path: Path) -> str:
 def check_deployment() -> list[str]:
     problems: list[str] = []
     used: set[str] = set()
+    pods: list[tuple[str, dict[str, Any]]] = []
+    role: dict[str, Any] = {}
     for manifest in sorted(MANIFESTS.glob("[0-9]*.yaml")):
         text = manifest.read_text(encoding="utf-8")
         try:
@@ -176,25 +194,153 @@ def check_deployment() -> list[str]:
             problems.append(f"{manifest.name}：{exc}")
             continue
         for doc in docs:
-            if doc["kind"] == "Deployment":
-                problems += _check_pod(manifest.name, doc, used)
+            if pod := _pod_spec(doc):
+                problems += _check_pod(manifest.name, doc, pod, used)
+                pods.append((f"{manifest.name} 的 {doc['metadata']['name']}", pod))
+            if doc["kind"] == "Role" and doc["metadata"]["name"] == "atlas-accounts":
+                role = doc
     have = {p.name for p in (MANIFESTS / "config").glob("*.yaml")}
     problems += [f"deploy/local/config/{n} 没有清单在用" for n in sorted(have - used)]
+    return problems + _check_accounts(pods, role)
+
+
+def _pod_spec(doc: dict[str, Any]) -> dict[str, Any] | None:
+    spec = doc.get("spec", {})
+    if doc["kind"] == "CronJob":
+        spec = spec["jobTemplate"]["spec"]
+    elif doc["kind"] not in ("Deployment", "Job"):
+        return None
+    pod: dict[str, Any] = spec["template"]["spec"]
+    return pod
+
+
+def _check_accounts(pods: list[tuple[str, dict[str, Any]]], role: dict[str, Any]) -> list[str]:
+    """账号清单（accounts.yaml）和各处对得上：服务都有账号、挂的是自己的、账号任务写得了 Secret。"""
+    listed = settings_class("accounts").model_validate(
+        yaml.load(_rendered(MANIFESTS / "config/accounts.yaml"), _Strict)
+    )
+    services = getattr(listed, "services")  # noqa: B009  AppSettings 上没有这一项
+    problems = [
+        f"accounts.yaml 里没有 {name}" for name in SERVICES if name not in {*services, "accounts"}
+    ]
+    secrets: set[str] = set()
+    for name, account in services.items():
+        config = yaml.load(_rendered(MANIFESTS / f"config/{name}.yaml"), _Strict) or {}
+        url = urlsplit(config.get("database_url", ""))  # 漏写了由 _check_pod 报
+        if url.username:
+            problems.append(f"config/{name}.yaml：database_url 里不写账号，账号由账号任务给")
+        if url.path and url.path != f"/{account.database}":
+            problems.append(
+                f"{name} 的库：config 里是 {url.path[1:]}，账号清单是 {account.database}"
+            )
+        if ("redis_url" in config) != (account.redis is not None):
+            problems.append(f"{name} 用不用 Redis：config/{name}.yaml 和账号清单说的不一样")
+        logins = {"database": f"atlas-db-{name}"}
+        if account.redis is not None:
+            logins["redis"] = f"atlas-redis-{name}"
+        migrate = f"atlas-db-{name}-migrate"
+        secrets |= {*logins.values(), migrate}
+        for where, pod in pods:
+            if config_name(pod) == name:
+                problems += _check_logins(where, pod, name, logins, migrate)
+    granted = {n for r in role.get("rules", []) for n in r.get("resourceNames", [])}
+    problems += [f"14-accounts.yaml：Role 里少了 {n}" for n in sorted(secrets - granted)]
+    problems += [f"14-accounts.yaml：Role 里多了 {n}" for n in sorted(granted - secrets)]
     return problems
 
 
-def _check_pod(manifest: str, doc: dict[str, Any], used: set[str]) -> list[str]:
+def _check_logins(
+    where: str, pod: dict[str, Any], name: str, logins: dict[str, str], migrate: str
+) -> list[str]:
+    problems = []
+    mounted = {
+        (item["path"], source["secret"]["name"], item["key"])
+        for source in _config_sources(pod)
+        if "secret" in source
+        for item in source["secret"]["items"]
+    }
+    migrates = [c for c in _all_containers(pod) if "migrate" in c.get("command", [])]
+    only_migrates = len(migrates) == len(_all_containers(pod))  # 单独的迁移任务，不用运行账号
+    if not only_migrates:
+        for what, secret in logins.items():
+            for key, field in (("username", f"{what}_user"), ("password", f"{what}_password")):
+                if (f"{name}.secrets/{field}", secret, key) not in mounted:
+                    problems.append(f"{where}：没有从 {secret} 挂 {field}")
+    volume = {v["name"] for v in pod["volumes"] if v.get("secret", {}).get("secretName") == migrate}
+    for c in _all_containers(pod):
+        has = any(
+            m["name"] in volume and m["mountPath"] == MIGRATE_MOUNT for m in c["volumeMounts"]
+        )
+        if has != (c in migrates):
+            problems.append(f"{where}：迁移账号 {migrate} 只能给迁移的容器挂（{c['name']}）")
+    return problems
+
+
+def _all_containers(pod: dict[str, Any]) -> list[dict[str, Any]]:
+    return [*pod.get("initContainers", []), *pod["containers"]]
+
+
+def _config_sources(pod: dict[str, Any]) -> list[dict[str, Any]]:
+    volume = next((v for v in pod.get("volumes", []) if v["name"] == "config"), {})
+    sources: list[dict[str, Any]] = volume.get("projected", {}).get("sources", [])
+    return sources
+
+
+def config_name(pod: dict[str, Any]) -> str | None:
+    """这个 Pod 用的是哪个服务的配置。"""
+    maps = [s["configMap"]["name"] for s in _config_sources(pod) if "configMap" in s]
+    return maps[0].removeprefix("atlas-config-") if maps else None
+
+
+def _check_limits(where: str, spec: dict[str, Any]) -> list[str]:
+    """最小权限和用量上限：普通用户、不能提权、根目录只读、内存有上限、卡死会被重启。
+    前两项漏了 K8s 会拒绝（00-namespaces.yaml），后面几项它不管，只能在这里查。"""
+    problems = []
+    pod = spec.get("securityContext", {})
+    if not (pod.get("runAsNonRoot") and pod.get("runAsUser") and pod.get("seccompProfile")):
+        problems.append(f"{where}：没有写成普通用户（securityContext）")
+    if "serviceAccountName" not in spec and spec.get("automountServiceAccountToken") is not False:
+        problems.append(f"{where}：用不到 K8s 接口，要写 automountServiceAccountToken: false")
+    for c in [*spec.get("initContainers", []), *spec["containers"]]:
+        security = c.get("securityContext", {})
+        wants = {
+            "不能提权": security.get("allowPrivilegeEscalation") is False,
+            "根目录只读": security.get("readOnlyRootFilesystem") is True,
+            "去掉全部特权": security.get("capabilities") == {"drop": ["ALL"]},
+            "内存上限": "memory" in c.get("resources", {}).get("limits", {}),
+            "单独的 /tmp": "/tmp" in {m["mountPath"] for m in c.get("volumeMounts", [])},
+        }
+        if "readinessProbe" in c:
+            wants["存活探针"] = "livenessProbe" in c
+        problems += [f"{where}：容器 {c['name']} 缺「{k}」" for k, ok in wants.items() if not ok]
+    return problems
+
+
+def _check_pod(
+    manifest: str, doc: dict[str, Any], spec: dict[str, Any], used: set[str]
+) -> list[str]:
     where = f"{manifest} 的 {doc['metadata']['name']}"
-    spec = doc["spec"]["template"]["spec"]
-    containers = [*spec.get("initContainers", []), *spec["containers"]]
-    ours = [c for c in containers if c["image"] == "atlas-app:dev"]
+    ours = [c for c in _all_containers(spec) if c["image"] == "atlas-app:dev"]
+    limits = _check_limits(where, spec) if doc["metadata"]["namespace"] == "atlas-system" else []
     if not ours:
-        return []
-    problems = [
+        return limits
+    problems = limits + [
         f"{where}：容器 {c['name']} 没有挂 {MOUNT}"
         for c in ours
         if MOUNT not in {m["mountPath"] for m in c.get("volumeMounts", [])}
     ]
+    for c in ours:
+        extra = sorted({e["name"] for e in c.get("env", [])} - ENV_ALLOWED)
+        if extra or "envFrom" in c:
+            problems.append(
+                f"{where}：容器 {c['name']} 用了环境变量 {'、'.join(extra) or 'envFrom'}，"
+                "配置写进 deploy/local/config/，机密挂成文件"
+            )
+    # 跑完就退出的任务没有指标端口
+    if doc["kind"] == "Deployment" and METRICS_PORT not in {
+        p["containerPort"] for c in spec["containers"] for p in c.get("ports", [])
+    }:
+        problems.append(f"{where}：没有写指标端口 {METRICS_PORT}")
     volume = next((v for v in spec.get("volumes", []) if v["name"] == "config"), None)
     if volume is None:
         return [*problems, f"{where}：没有 config 卷"]

@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from ...errors import Conflict, Invalid, NotFound, NotSupported, Unavailable
+from ...errors import Conflict, InstanceFailed, Invalid, NotFound, NotSupported
 from ..host import InviteState
 from ..kinds import Capability, HostKind
 from ..model import Health
@@ -91,17 +91,17 @@ class HttpHost:
         except httpx.HTTPError as exc:
             reason = f"{type(exc).__name__}：{exc}"[:300]
             await self._report(Health.UNREACHABLE, reason)
-            raise Unavailable("INSTANCE_UNREACHABLE", f"{title} 连不上：{reason}") from exc
+            raise InstanceFailed("INSTANCE_UNREACHABLE", f"{title} 连不上：{reason}") from exc
         if self._rate_limited(r):
-            raise Unavailable("INSTANCE_RATE_LIMITED", f"{title} 限流了，请稍后再试")
+            raise InstanceFailed("INSTANCE_RATE_LIMITED", f"{title} 限流了，请稍后再试")
         if r.status_code >= 500:
             reason = f"{title} 返回 {r.status_code}"
             await self._report(Health.UNREACHABLE, reason)
-            raise Unavailable("INSTANCE_UNREACHABLE", f"{reason}，请稍后再试")
+            raise InstanceFailed("INSTANCE_UNREACHABLE", f"{reason}，请稍后再试")
         if r.status_code == 401 or (r.status_code == 403 and forbidden_is_token):
             reason = f"{r.status_code}：{error_text(r)}"[:300]
             await self._report(Health.UNAUTHORIZED, reason)
-            raise Unavailable(
+            raise InstanceFailed(
                 "INSTANCE_UNAUTHORIZED",
                 f"{title} 拒绝了本系统的令牌（{reason}）：请实例管理员更新令牌",
             )

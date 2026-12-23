@@ -17,11 +17,19 @@ spec:
     metadata:
       labels: {app: atlas-coderepo-web}
     spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
       enableServiceLinks: false
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
       containers:
         - name: web
           image: atlas-frontends:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
           command: ["node", "/app/coderepo/coderepo/web/server.js"]
           env:
             - {name: PORT, value: "3500"}
@@ -29,8 +37,10 @@ spec:
           readinessProbe:
             httpGet: {path: /coderepo-ui, port: 3500}
             periodSeconds: 5
+          livenessProbe: {tcpSocket: {port: 3500}, initialDelaySeconds: 30, periodSeconds: 10, failureThreshold: 6}
           resources:
             requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 384Mi}
 ---
 apiVersion: v1
 kind: Service

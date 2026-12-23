@@ -14,13 +14,13 @@ from uuid import UUID, uuid4
 
 from atlas_agent.db.models import SandboxInstance, SandboxTemplate
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.ids import uuid7
 from atlas_agent.sandbox.base.lifecycle.runtime import OpenSandboxRuntime
 from atlas_agent.sandbox.base.lifecycle.server import LifecycleServer
 from atlas_agent.sandbox.base.lifecycle.spec import CreateSpec, Labels, Resources
 from atlas_agent.sandbox.base.network.policy import NetworkPolicy
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.native import WorkspaceRef
+from atlas_base import uuid7
 from pydantic import SecretStr
 from sqlalchemy import delete
 

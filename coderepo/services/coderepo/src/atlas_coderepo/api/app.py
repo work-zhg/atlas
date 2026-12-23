@@ -11,19 +11,15 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 import httpx
-from atlas_appconfig import LiveParams
 from atlas_kmsclient import KmsClient
 from atlas_lifecycle import Drain
-from atlas_tenancy import TenantScope
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from atlas_servicekit import ServiceParams, install
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from ..errors import CodeRepoError
 from ..params import coderepo_config
 from ..settings import CodeRepoSettings, get_settings
 from ..wiring import CodeRepo
@@ -52,7 +48,7 @@ def create_app(
         # 之后跟着运营中心的修改刷新（多数要重启才生效：客户端在 create_app 里就建好了）
         config = coderepo_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         try:
             async with drain.running():
@@ -72,44 +68,13 @@ def create_app(
             allow_headers=["*"],
         )
 
-    @app.exception_handler(CodeRepoError)
-    async def _error(_: Request, exc: CodeRepoError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # ★ 不回显输入：请求体里可能有令牌、私钥
-        errors = [
-            {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()
-        ]
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": errors},
-            },
-        )
-
     drain.mount(app)
 
     app.include_router(admin.router)
     app.include_router(internal.router)
     mount_ops(app)
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
     # 每个请求从「没有租户」开始，由操作人依赖进入
-    app.add_middleware(_TenantIsolation)
+    app.add_middleware(TenantIsolation)
     return app
-
-
-class _TenantIsolation:
-    """纯 ASGI：每个请求一个干净的租户上下文。"""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        with TenantScope.isolated():
-            await self.app(scope, receive, send)

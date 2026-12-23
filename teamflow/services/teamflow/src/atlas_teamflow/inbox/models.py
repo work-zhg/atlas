@@ -9,12 +9,13 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+from atlas_base import utcnow
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import BigInteger, Boolean, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
-from ..db.types import UTCDateTime, UUIDType, utcnow
 
 __all__ = ["CHANNELS", "ChannelBinding", "Notification", "NotifyCursor", "TeamChannel"]
 

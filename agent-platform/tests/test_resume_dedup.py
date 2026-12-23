@@ -145,7 +145,7 @@ async def test_resubmit_keeps_strong_ref_to_new_task() -> None:
     release = asyncio.Event()
 
     async def guarded(
-        run_id: object, slot: object, tenant: object, takeover: object = None
+        run_id: object, slot: object, tenant: object, takeover: object = None, by: str = ""
     ) -> None:
         await release.wait()
 

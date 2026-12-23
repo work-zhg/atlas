@@ -1,12 +1,12 @@
 /// <reference path="../novnc.d.ts" />
 "use client";
 
+import { copyText, errorText } from "@atlas/ui";
 import { Button } from "antd";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useBrowserClipboard, useBrowserViewUrl } from "../api/browser";
 import { useAtlasClient } from "../client";
-import { copyText } from "../lib/clipboard";
 import styles from "./chat.module.css";
 
 interface Props {
@@ -58,9 +58,9 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
   const [state, setState] = useState<ViewState>({ phase: "connecting" });
   const [attempt, setAttempt] = useState(0);
   const [full, setFull] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReactNode>(null);
 
-  const notify = useCallback((text: string) => setNotice(text), []);
+  const notify = useCallback((text: ReactNode) => setNotice(text), []);
   useEffect(() => {
     if (!notice) return undefined;
     const t = window.setTimeout(() => setNotice(null), 3000);
@@ -187,7 +187,7 @@ function useRemoteKeys(
   rfb: RefObject<Remote | null>,
   enabled: boolean,
   threadId: string,
-  notify: (text: string) => void,
+  notify: (text: ReactNode) => void,
 ) {
   const clipboard = useBrowserClipboard(threadId);
   useEffect(() => {
@@ -203,7 +203,7 @@ function useRemoteKeys(
       try {
         text = await clipboard.read();
       } catch (err) {
-        notify(`没复制出来：${messageOf(err)}`);
+        notify(errorText(err, "没复制出来："));
         return;
       }
       if (!text) return;
@@ -268,7 +268,7 @@ function useRemoteKeys(
         pressPaste();
         return;
       }
-      clipboard.write(text).then(pressPaste, (err: unknown) => notify(`没粘贴进去：${messageOf(err)}`));
+      clipboard.write(text).then(pressPaste, (err: unknown) => notify(errorText(err, "没粘贴进去：")));
     };
     // 切走窗口时收不到 ⌘ 的抬起：别让沙箱里的 Ctrl 一直按着
     const onBlur = () => {
@@ -293,10 +293,6 @@ function useRemoteKeys(
 
 const isMeta = (code: string) => code === "MetaLeft" || code === "MetaRight";
 const isControl = (code: string) => code === "ControlLeft" || code === "ControlRight";
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 function closeText(e: CloseEvent): string {
   if (e.reason) return e.reason;

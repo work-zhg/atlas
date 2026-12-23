@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Credential, Tenant, User
-from ..db.types import utcnow
 from ..directory.credentials import CredentialRefused, CredentialService
 from ..errors import Forbidden, Unauthorized
 from ..kernel.audit import Actor

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deployment View</title>
+<title>部署图：API 网关 - 日本服务器（atlas.techstz.com）</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "部署图：API 网关 - 日本服务器（atlas.techstz.com）",
-  "description": "按 2026-11-26 切换后的实际部署画（deploy/server、deploy/local 清单与 kubectl 核对）：单台 GCP 虚拟机上的单节点 K8s，每个 Deployment 1 个副本，集群内明文 HTTP。只画 API 网关和它转发到的服务；atlas-infra（PostgreSQL、Redis、MinIO、Qdrant、OTel Collector）、OpenSandbox、会话 Pod、记忆服务（不对外）没画。没装 Langfuse、gitea，透传站点不渲染。",
+  "description": "按 2026-11-26 切换后的实际部署画（deploy/server、deploy/local 清单与 kubectl 核对）：单台 GCP 虚拟机上的单节点 K8s，每个 Deployment 1 个副本，集群内明文 HTTP。只画 API 网关和它转发到的服务；atlas-infra（PostgreSQL、Redis、MinIO、Qdrant、OTel Collector）、OpenSandbox、会话 Pod、记忆服务（不对外）没画。没装 Langfuse、gitea，透传站点不渲染。服务底座上线、镜像改由云上构建以后的目标部署见 ../infra-platform/deployment-server.html",
   "environment": "日本服务器",
   "nodes": [
     {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：模型平台</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：模型平台",
-  "description": "管理平台与模型网关同仓分进程部署，共用只读的供应商方言包（provider）与共享基础层（shared），控制面与数据面解耦（由 import-linter 契约强制守护）。同一镜像内置 python -m atlas_modelgateway 运维子命令（migrate 迁移、account/model/client-key 管理、smoke 冒烟），部署时由 initContainer 执行迁移，不单列常驻容器。",
+  "description": "管理平台与模型网关同仓分进程部署，共用只读的供应商方言包（provider）与共享基础层（shared），控制面与数据面解耦（由 import-linter 契约强制守护）。同一镜像内置 python -m atlas_modelgateway 运维子命令（migrate 迁移、account/model/client-key 管理、smoke 冒烟），部署时由 initContainer 执行迁移，不单列常驻容器。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "模型平台",
   "elements": [
     {
@@ -213,14 +213,14 @@
     {
       "from": "server",
       "to": "db",
-      "description": "读写配置表、审计日志，查询调用记录并维护月分区",
-      "technology": "SQL/TCP（asyncpg）"
+      "description": "读写配置表、审计日志，查询调用记录，调数据库函数建、删月分区",
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",
       "to": "redis",
       "description": "递增租户/Key 版本、广播即时驱逐、巡检锁与清除异常",
-      "technology": "Redis 协议 + Pub/Sub",
+      "technology": "Redis 协议 + Pub/Sub，本服务账号",
       "labelAt": 0.38
     },
     {
@@ -234,14 +234,14 @@
       "from": "gateway",
       "to": "db",
       "description": "按租户只读加载配置、懒回填月花费、批量追加调用记录",
-      "technology": "SQL/TCP（asyncpg）",
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）",
       "labelAt": 0.62
     },
     {
       "from": "gateway",
       "to": "redis",
       "description": "读写冷却/异常、RPM 与月花费，订阅并轮询租户配置版本",
-      "technology": "Redis 协议 + Lua + Pub/Sub"
+      "technology": "Redis 协议 + Lua + Pub/Sub，本服务账号"
     },
     {
       "from": "gateway",

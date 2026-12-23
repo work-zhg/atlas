@@ -5,7 +5,7 @@
  * （运营中心「新企业的 MCP 服务」也用），这里转出去；只有 Atlas 用的（发现结果的挑选、详情里的连接信息）
  * 写在这里。
  */
-import { DataTable } from "@atlas/ui";
+import { DataTable, errorText } from "@atlas/ui";
 import { EffectTag, STREAM_LABEL, TLS_LABEL, type GwKind, str } from "@atlas/mcp-forms-ui";
 import { Alert, Tag } from "antd";
 
@@ -143,5 +143,5 @@ export function DiscoveredTable({
 
 export function DiscoverError({ error }: { error: Error | null }) {
   if (!error) return null;
-  return <Alert type="error" showIcon style={{ marginTop: 8 }} message="发现失败" description={error.message} />;
+  return <Alert type="error" showIcon style={{ marginTop: 8 }} message="发现失败" description={errorText(error)} />;
 }

@@ -15,7 +15,8 @@ metadata:
   name: atlas-knowledge
   namespace: atlas-system
 spec:
-  replicas: 1
+  # 一个容器一个进程，要多几个进程就多几个副本。2 个：单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
+  replicas: 2
   selector:
     matchLabels: {app: atlas-knowledge}
   template:
@@ -24,27 +25,54 @@ spec:
       # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
       annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
       initContainers:
         - name: migrate
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_knowledge", "migrate"]
           env:
             # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
             - name: TENANT_BACKFILL_UUID
               valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: migrate-login, mountPath: /etc/atlas-migrate, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 3584Mi}}
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 3584Mi}}
       volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        # 迁移账号：只有它能建表、改表，只给迁移的容器挂
+        - {name: migrate-login, secret: {secretName: atlas-db-knowledge-migrate}}
+        # 镜像里没预装的本地模型（重排约 1GB）下载到这里
+        - {name: models, emptyDir: {sizeLimit: 3Gi}}
         # 部署配置：deploy/local/config/knowledge.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
         - name: config
           projected:
             sources:
               - configMap: {name: atlas-config-knowledge, items: [{key: knowledge.yaml, path: knowledge.yaml}]}
+              # 数据库、Redis 的运行账号：账号任务建好写进来（14-accounts.yaml），换口令时文件跟着变，不用重启
+              - secret:
+                  name: atlas-db-knowledge
+                  items:
+                    - {key: username, path: knowledge.secrets/database_user}
+                    - {key: password, path: knowledge.secrets/database_password}
+              - secret:
+                  name: atlas-redis-knowledge
+                  items:
+                    - {key: username, path: knowledge.secrets/redis_user}
+                    - {key: password, path: knowledge.secrets/redis_password}
               - secret:
                   name: atlas-ops-keys
                   items:
@@ -60,21 +88,29 @@ spec:
         - name: api
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
-          # 2 个进程：单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
-          command: ["python", "-m", "atlas_knowledge", "serve", "--workers", "2"]
-          ports: [{containerPort: 8050, name: http}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
+          command: ["python", "-m", "atlas_knowledge", "serve"]
+          ports: [{containerPort: 8050, name: http}, {containerPort: 9464, name: metrics}]
           env:
             # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
             - name: TENANT_BACKFILL_UUID
               valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: tmp, mountPath: /tmp}, {name: models, mountPath: /var/cache/atlas-models}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8050}
             periodSeconds: 3
+          # 启动慢（同时起很多 Pod）最多等 5 分钟；起来以后连续 1 分钟没应答才算卡死、重启它。
+          # ★ 存活只问进程能不能应答，不查库：库一抖就重启所有服务只会更糟
+          startupProbe: {httpGet: {path: /healthz, port: 8050}, periodSeconds: 5, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: 8050}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
           resources:
-            # 查询向量在 api 进程里算：bge-small-zh 每个进程常驻约 300MB。
+            # 查询向量在 api 进程里算：bge-small-zh 每个副本常驻约 300MB。
+            # 上限按「用本地重排模型」给：那个模型约 1GB，装载时实测峰值 2.7GB
             # ★ CPU requests 比 worker 高：整机忙的时候按 requests 分 CPU，在线检索优先于入库
-            requests: {cpu: 400m, memory: 1Gi}
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {memory: 3584Mi}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -91,19 +127,40 @@ spec:
       # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
       annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
       # 和 api 一样先写系统参数的初始值：worker 起来时就要读到模型平台的地址（只写还没设过的，可以重复跑）
       initContainers:
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1536Mi}}
       volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        # 镜像里没预装的本地模型（重排约 1GB）下载到这里
+        - {name: models, emptyDir: {sizeLimit: 3Gi}}
         # 部署配置：deploy/local/config/knowledge.yaml、knowledge-worker.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
         - name: config
           projected:
             sources:
               - configMap: {name: atlas-config-knowledge, items: [{key: knowledge.yaml, path: knowledge.yaml}, {key: knowledge-worker.yaml, path: knowledge-worker.yaml}]}
+              # 数据库、Redis 的运行账号：账号任务建好写进来（14-accounts.yaml），换口令时文件跟着变，不用重启
+              - secret:
+                  name: atlas-db-knowledge
+                  items:
+                    - {key: username, path: knowledge.secrets/database_user}
+                    - {key: password, path: knowledge.secrets/database_password}
+              - secret:
+                  name: atlas-redis-knowledge
+                  items:
+                    - {key: username, path: knowledge.secrets/redis_user}
+                    - {key: password, path: knowledge.secrets/redis_password}
               - secret:
                   name: atlas-oss-creds
                   items:
@@ -115,13 +172,17 @@ spec:
         - name: worker
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           # 解析与本地向量化是 CPU 活：并发 2，按机器调
           command: ["python", "-m", "atlas_knowledge", "worker", "--concurrency", "2"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          ports: [{containerPort: 9464, name: metrics}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: tmp, mountPath: /tmp}, {name: models, mountPath: /var/cache/atlas-models}]
           resources:
             requests: {cpu: 200m, memory: 1Gi}
             # ★ 大批量入库原先吃满整机（4 核里 3.4 核），在线检索和对话都被拖慢（多知识集压测 2026-12-15）
-            limits: {cpu: "2"}
+            limits: {memory: 1536Mi, cpu: "2"}
 ---
 apiVersion: v1
 kind: Service

@@ -2,22 +2,21 @@
 
 python -m atlas_report serve       起 HTTP 服务（默认 :8130）
 python -m atlas_report migrate     升级元数据库（本服务的表，再加运营接口库、应用配置库的迁移）
-python -m atlas_report params list | params seed 文件.json
-                                   系统参数：列出声明；部署时写初始值（只写还没覆盖的）
+python -m atlas_report params | config | openapi    见 atlas_servicekit/service.py
 """
 
 from __future__ import annotations
 
-import argparse
-import logging
-import os
 from pathlib import Path
+from typing import Any
 
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
+from atlas_servicekit import Service
+from atlas_tenancy import tenant_log_fields
 
+from .params import CONFIG_KEYS
 from .settings import get_settings
 
 SCHEMA = ServiceSchema(
@@ -25,58 +24,22 @@ SCHEMA = ServiceSchema(
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
+service = Service(
+    "report",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
-def _port() -> int:
-    """★ 不用 ATLAS_REPORT_PORT：Service 名 atlas-report 会让 kubelet 注入同名遗留变量。"""
-    raw = os.environ.get("ATLAS_REPORT_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8130
 
-
-def serve() -> None:
+@service.server()
+def serve() -> Any:
     from .api.app import create_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(create_app(), host=os.environ.get("ATLAS_REPORT_HOST", "0.0.0.0"), port=_port())
-
-
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    parser = argparse.ArgumentParser(prog="python -m atlas_report")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("migrate")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-    args = parser.parse_args(argv)
-    if args.command == "params":
-        from atlas_appconfig import params_command
-
-        from .params import CONFIG_KEYS
-        from .settings import ReportSettings
-
-        return params_command(
-            args.action,
-            settings_cls=ReportSettings,
-            database_url=get_settings().database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    if args.command == "serve":
-        # create_app 里就建好的客户端要用库里的系统参数：先读一次
-        from atlas_appconfig import preload
-
-        preload(get_settings(), get_settings().database_url)
-        serve()
-    else:
-        migrate()
-    return 0
+    return create_app()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

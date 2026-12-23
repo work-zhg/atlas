@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,15 +12,16 @@ from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from atlas_appconfig import AppConfig
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, JobScheduler, NoParams
 from atlas_kmsclient import KmsClient
+from atlas_kube import KubeNamespace
 
 from .alerts import Alerts
 from .calendar import BizCalendar
 from .catalog import CatalogService, SourceReader, TaskKind, load_topics
 from .db.session import Sessions, get_sessionmaker
-from .db.types import utcnow
-from .execution import KubeClient, SweepJob, SyncExecutor, SyncPods, TransformExecutor, Worker
+from .execution import SweepJob, SyncExecutor, SyncPods, TransformExecutor, Worker
 from .execution.kube import PodTemplate
 from .execution.spec import SinkAddress
 from .outlet import ClosedTenants, OutletService, OutletSync, ReaderRegistry, ReportConnections
@@ -202,11 +202,11 @@ class DataPlatform:
 
     # ───────────────────────────── 执行器
 
-    def _pods(self, kube: KubeClient) -> SyncPods:
+    def _pods(self, kube: KubeNamespace) -> SyncPods:
         s = self.settings
         return SyncPods(kube, lambda: PodTemplate(s.sync_image, s.sync_memory_mb))
 
-    def register_worker_jobs(self, kube: KubeClient) -> None:
+    def register_worker_jobs(self, kube: KubeNamespace) -> None:
         self.jobs.register(
             SweepJob(
                 Retention(self.sessions, self.warehouse, self.catalog, in_use=self._staging_in_use),
@@ -219,12 +219,12 @@ class DataPlatform:
             jitter=300,
         )
 
-    def worker(self, kube: KubeClient, *, poll_s: float = 5.0) -> Worker:
+    def worker(self, kube: KubeNamespace, *, poll_s: float = 5.0) -> Worker:
         s = self.settings
         return Worker(
             self.sessions,
             # Pod 名：运维页面上看得出是谁在跑
-            name=os.environ.get("HOSTNAME") or socket.gethostname(),
+            name=socket.gethostname(),
             slots=s.worker_slots,
             catalog=self.catalog,
             queue=self.queue,

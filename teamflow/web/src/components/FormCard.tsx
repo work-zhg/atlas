@@ -11,11 +11,12 @@
  *   「不能清空」等真有人清空时由后端的违规说明告诉他。
  * ★ 数字员工也能改（MCP 工具，执行人在对话里确认）：改完有实时事件，这里跟着刷新。
  */
+import { errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
-import { useState, type MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { emptyValue, sameValue, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
 import type { FormFieldView, FormView, ProcessDetail } from "@/lib/types";
@@ -50,7 +51,7 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
   const members = useMemberOptions(p.team_id);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<unknown>(null);
-  const [err, setErr] = useState<string>();
+  const [err, setErr] = useState<ReactNode>();
   const [busy, setBusy] = useState(false);
   const fields = view.data?.fields ?? [];
   if (!fields.length) return null;
@@ -143,7 +144,7 @@ export function StepForm({ process: p, node }: { process: ProcessDetail; node: s
   const view = useProcessForm(p.id, node);
   const members = useMemberOptions(p.team_id);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
-  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [errs, setErrs] = useState<Record<string, ReactNode>>({});
   const v = view.data;
   if (!v?.stage) return null;
   const required = v.fields.filter((f) => v.stage!.required.includes(f.key));

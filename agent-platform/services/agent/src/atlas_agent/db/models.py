@@ -5,7 +5,7 @@
      所以这里就是全部的持久化 schema，没有另一半藏在 LangGraph 自建表里。
   2. message 表永远保留完整原文；上下文压缩只改写重建时的输入（文档 §7.4）。
 
-**列类型一律走 db/types.py**，不直接引 `sqlalchemy.dialects.postgresql` ——
+**列类型一律用 atlas_servicekit 的**，不直接引 `sqlalchemy.dialects.postgresql` ——
 schema 定义里出现厂商名，整张表就和那一家焊死了。
 
 **不建外键**（迁移 0013 起）：引用完整性与级联删除由代码逻辑负责，表上只保留
@@ -24,6 +24,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import JSONType, JSONTypeNullable, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from pydantic import SecretStr
 from sqlalchemy import (
@@ -44,10 +46,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..domain.workspace_layout import WORKSPACE_DIR_MAX, app_space_prefix
-from ..ids import uuid7
 from ..sandbox.base.lifecycle.state import SandboxState
 from .base import Base, TimestampMixin
-from .types import JSONType, JSONTypeNullable, UTCDateTime, UUIDType
 
 
 def _pk() -> Mapped[int]:

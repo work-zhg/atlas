@@ -1,0 +1,20 @@
+[project]
+name = "atlas-accounts"
+version = "0.1.0"
+description = "账号管理 —— 照清单给每个服务建库、建数据库和 Redis 账号、授权、换口令，写进各自的 Secret。部署时跑的一次性任务。"
+requires-python = ">=3.13"
+dependencies = [
+  "atlas-appconfig",
+  "atlas-kube",
+  "asyncpg>=0.30",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "redis>=5.2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_accounts"]

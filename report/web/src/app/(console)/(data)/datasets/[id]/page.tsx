@@ -4,14 +4,14 @@
  * 数据集详情：头部（名称、谁能看、字段已变、来源）、表结构变了的提示，下面五个页签。
  * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。
  */
-import { PageHead, RowActions, useDebounced } from "@atlas/ui";
+import { errorText, PageHead, RowActions, useDebounced } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Empty, Input, Modal, Result, Select, Spin, Tabs } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorBox, errorText } from "@/components/common";
+import { ErrorBox } from "@/components/common";
 import { AccessTab, FieldsTab, MetricsTab, PreviewTab, UsageTab } from "@/components/DatasetTabs";
 import { Icon } from "@/components/Icon";
 import { api, ApiError } from "@/lib/api";

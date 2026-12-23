@@ -114,7 +114,7 @@ async def test_close_and_purge(world: World) -> None:
     # 隔天再清一遍：关闭时正在跑的可能又换上来几行
     wh.live["ods_model_call", "p20261222"].append({"tenant_uuid": str(A)})
     job = OutletSync(dp.outlets, world.clock)
-    from atlas_dataplatform.db.types import utcnow
+    from atlas_base import utcnow
 
     world.clock.now = utcnow()
     await job.execute(None, None)  # type: ignore[arg-type]

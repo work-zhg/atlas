@@ -187,6 +187,8 @@ for name in "${NAMES[@]}"; do
     # 浏览器镜像建在本机已经构建好的 amd64 基础镜像上
     BASE_ARGS=()
     case "$name" in
+      # 写进镜像的 /etc/atlas-release：日志、指标里的版本就是它
+      app) BASE_ARGS=(--build-arg "BUILD_VERSION=${TAG}-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)") ;;
       sandbox-browser) BASE_ARGS=(--build-arg "BASE=$(spec sandbox | cut -d'|' -f1)") ;;
       cli-browser)     BASE_ARGS=(--build-arg "BASE=$(spec bridge | cut -d'|' -f1)") ;;
     esac

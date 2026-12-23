@@ -17,12 +17,12 @@ import logging
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import AccessControl, Caller, Visibility
 from ..connections import ConnectionService, DbError, DbErrorKind, label_from_comment
-from ..db.types import uuid7
-from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..errors import Conflict, Invalid, NotFound, SourceUnreachable
 from .expr import ExprError, MetricExpr
 from .model import (
     Dataset,
@@ -126,9 +126,7 @@ class DatasetService:
         try:
             columns = await self.connections.describe_conn(conn, req.table, fresh=True)
         except DbError as exc:
-            raise Unavailable(
-                "CONNECTION_UNREACHABLE", f"分析库「{conn.name}」{exc.message}"
-            ) from exc
+            raise SourceUnreachable(conn.name, exc.message) from exc
         if not columns:
             raise NotFound("TABLE_NOT_FOUND", f"分析库「{conn.name}」里没有表 {req.table}")
         name = (req.name or "").strip() or req.table
@@ -388,9 +386,7 @@ class DatasetService:
         try:
             columns = await self.connections.describe_conn(conn, ds.table_name, fresh=True)
         except DbError as exc:
-            raise Unavailable(
-                "CONNECTION_UNREACHABLE", f"分析库「{conn.name}」{exc.message}"
-            ) from exc
+            raise SourceUnreachable(conn.name, exc.message) from exc
         col = next((c for c in columns if c.name == column), None)
         if col is None:
             raise NotFound("COLUMN_NOT_FOUND", f"分析库里没有列 {column}")

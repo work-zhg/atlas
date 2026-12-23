@@ -34,7 +34,6 @@ from atlas_agent.browser.plan import (
 from atlas_agent.config import get_settings
 from atlas_agent.db.models import SandboxAccountRow, SandboxBindingRow, UserSandboxRow
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.base.execution.values import CommandStatus, LogChunk
 from atlas_agent.sandbox.base.lifecycle.spec import CreateSpec
@@ -47,6 +46,7 @@ from atlas_agent.sandbox.provisioning.model import (
     Sharing,
 )
 from atlas_agent.sandbox.provisioning.service import SandboxProvisioning
+from atlas_base import uuid7
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.spec import (
     AgentSpec,

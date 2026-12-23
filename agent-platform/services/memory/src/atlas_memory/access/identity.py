@@ -20,8 +20,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
-from atlas_tenancy import TenantScope
-
 from ..settings import get_settings
 
 __all__ = ["Caller", "IdentityRelay", "outbound_headers"]
@@ -78,9 +76,7 @@ class IdentityRelay:
         }
         token = _outbound.set(got or None)
         try:
-            # 每个请求从「没有租户」开始，由 authz.verified_tenant 进入
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
         finally:
             _outbound.reset(token)
 

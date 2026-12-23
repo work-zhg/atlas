@@ -4,10 +4,10 @@
  * kms-ui：登录统一在用户中心。没登录（401，刷新也不行）→ 整页跳统一登录页；
  * 不是系统租户里有「密钥」权限的人（403 NOT_KMS_ADMIN）→ 说明怎么开通。
  */
+import { errorText } from "@atlas/ui";
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
-import { errorText } from "@/components/common";
 import { Shell } from "@/components/Shell";
 import { ApiError, loginUrl, logout } from "@/lib/api";
 import { useMe } from "@/lib/session";

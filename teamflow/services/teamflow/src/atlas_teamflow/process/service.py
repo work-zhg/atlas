@@ -24,11 +24,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
-from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..projects.service import ProjectService, RoleTable
 from ..space.service import FlowSpaces, SpacePath

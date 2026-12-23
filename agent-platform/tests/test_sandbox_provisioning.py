@@ -30,7 +30,6 @@ from atlas_agent.db.models import (
     UserSandboxRow,
 )
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.repositories.sandbox_account import SandboxAccountRepository
 from atlas_agent.runtime_config import RuntimeConfig
@@ -50,6 +49,7 @@ from atlas_agent.sandbox.provisioning.service import (
     SandboxProvisioning,
     SandboxUnavailableError,
 )
+from atlas_base import uuid7
 from atlas_redis import KeySpace, RedisClient, SharedSlots
 from sqlalchemy import delete, select
 

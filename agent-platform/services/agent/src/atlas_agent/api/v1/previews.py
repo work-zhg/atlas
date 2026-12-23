@@ -15,7 +15,6 @@ doc/detail/file-preview.html §06 / §07。
 from __future__ import annotations
 
 import asyncio
-import logging
 import mimetypes
 import posixpath
 import re
@@ -196,20 +195,3 @@ async def _serve_device(
         media_type=_content_type(path),
         headers=headers,
     )
-
-
-class _MaskPreviewTokens(logging.Filter):
-    """访问日志里的预览令牌只留前 6 位 —— 完整令牌就是一份读凭据。"""
-
-    _pattern = re.compile(r"(/v1/previews/[A-Za-z0-9_-]{6})[A-Za-z0-9_-]+")
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple) and record.args:
-            record.args = tuple(
-                self._pattern.sub(r"\1…", a) if isinstance(a, str) else a for a in record.args
-            )
-        return True
-
-
-def install_log_mask() -> None:
-    logging.getLogger("uvicorn.access").addFilter(_MaskPreviewTokens())

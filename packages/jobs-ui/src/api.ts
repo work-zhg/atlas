@@ -83,18 +83,28 @@ export interface JobsClient {
 
 export class JobsError extends Error {
   readonly status: number;
+  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
+  readonly requestId: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, requestId = "") {
     super(message);
     this.name = "JobsError";
     this.status = status;
+    this.requestId = requestId;
   }
 }
 
 async function toError(res: Response): Promise<JobsError> {
   let message = `${res.status} ${res.statusText}`;
+  let requestId = "";
   try {
-    const body = (await res.json()) as { detail?: unknown; message?: unknown; error?: { message?: unknown } };
+    const body = (await res.json()) as {
+      detail?: unknown;
+      message?: unknown;
+      error?: { message?: unknown };
+      request_id?: string;
+    };
+    requestId = body.request_id ?? "";
     // 各宿主的错误体：FastAPI / 知识库 / 网关 {detail}；TeamFlow {code, message}；Atlas {error: {message}}
     if (typeof body.detail === "string") message = body.detail;
     else if (typeof body.message === "string") message = body.message;
@@ -104,7 +114,7 @@ async function toError(res: Response): Promise<JobsError> {
   }
   // 5xx：服务端的故障用户处理不了，不给原文
   if (res.status >= 500) message = "系统忙不过来了，请稍后再试";
-  return new JobsError(res.status, message);
+  return new JobsError(res.status, message, requestId);
 }
 
 export async function listJobs(client: JobsClient): Promise<JobsOut> {

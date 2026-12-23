@@ -6,87 +6,23 @@ Secret 里，挂在 Pod 名下，Pod 一删它跟着没。
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
-import httpx
+from atlas_kube import KubeError, KubeNamespace
 
 from .spec import SyncJobSpec
 
-__all__ = ["KubeClient", "KubeError", "PodPhase", "PodStatus", "PodTemplate", "SyncPods"]
+__all__ = ["PodPhase", "PodStatus", "PodTemplate", "SyncPods"]
 
-_SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 _LABELS = {"app": "atlas-sync"}
 _CONFIG_DIR = "/etc/atlas-sync"
 _CONFIG_FILE = "job.json"
 _LOG_LINES = 60
 #: 镜像里跑 SeaTunnel 的用户（docker/seatunnel/Dockerfile）
 _USER = 10001
-
-
-class KubeError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(f"Kubernetes {status}：{message}")
-        self.status = status
-
-
-class KubeClient:
-    """只有这里用到的几个动作。在集群里用 Pod 自己的服务账号。"""
-
-    def __init__(
-        self,
-        namespace: str,
-        *,
-        base_url: str | None = None,
-        token: Callable[[], str] | None = None,
-        verify: str | bool = True,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        self.namespace = namespace
-        self._token = token
-        self._http = httpx.AsyncClient(
-            base_url=base_url or "https://kubernetes.default.svc",
-            verify=verify,
-            timeout=httpx.Timeout(30, connect=5),
-            transport=transport,
-        )
-
-    @classmethod
-    def in_cluster(cls, namespace: str) -> KubeClient:
-        host = os.environ["KUBERNETES_SERVICE_HOST"]
-        port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
-        return cls(
-            namespace,
-            base_url=f"https://{host}:{port}",
-            # 令牌会轮换：每次现读
-            token=lambda: (_SA / "token").read_text().strip(),
-            verify=str(_SA / "ca.crt"),
-        )
-
-    async def aclose(self) -> None:
-        await self._http.aclose()
-
-    async def call(
-        self, method: str, path: str, *, body: dict[str, Any] | None = None, **params: str
-    ) -> httpx.Response:
-        headers = {"Authorization": f"Bearer {self._token()}"} if self._token else {}
-        try:
-            response = await self._http.request(
-                method,
-                f"/api/v1/namespaces/{self.namespace}/{path}",
-                json=body,
-                params=params,
-                headers=headers,
-            )
-        except httpx.HTTPError as exc:
-            raise KubeError(0, f"连不上：{exc}") from exc
-        if response.is_error:
-            raise KubeError(response.status_code, response.text[:300])
-        return response
 
 
 class PodPhase(StrEnum):
@@ -120,7 +56,7 @@ class PodTemplate:
 
 
 class SyncPods:
-    def __init__(self, kube: KubeClient, template: Callable[[], PodTemplate]) -> None:
+    def __init__(self, kube: KubeNamespace, template: Callable[[], PodTemplate]) -> None:
         """template：每次现取，运营中心改了镜像、内存，下一个 Pod 就生效。"""
         self._kube = kube
         self._template = template

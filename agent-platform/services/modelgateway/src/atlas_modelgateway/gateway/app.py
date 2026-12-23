@@ -36,11 +36,11 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_appconfig import LiveParams
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_redis import RedisConfig, RedisRuntime
-from atlas_tenancy import TenantScope
+from atlas_servicekit import Failure, ServiceParams, install
+from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
@@ -253,15 +253,9 @@ class LazyStream(Response):
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
-class _Isolated:
-    """每个请求从「没有租户」开始。"""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        with TenantScope.isolated():
-            await self.app(scope, receive, send)
+def _protocol_error(failure: Failure) -> dict[str, Any]:
+    """没料到的错误（库连不上、代码出错）：也带上 error，照着模型协议解析的客户端读得到。"""
+    return {"type": "error", "error": {"type": "api_error", "message": failure.message}}
 
 
 def create_gateway_app(
@@ -278,18 +272,22 @@ def create_gateway_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned_redis = None
         redis_rt: RedisRuntime | None = None
-        live: LiveParams | None = None
+        live: ServiceParams | None = None
         rt = runtime
         if rt is None:
             # 系统参数（settings.py 的 param 字段）：读库里的值，之后跟着运营中心的修改刷新
             #   （key 由管理平台登记）
-            live = LiveParams(settings, platform_config())
+            live = ServiceParams(settings, platform_config())
             await live.start()
             if settings.redis_url:
                 if redis_factory is not None:
                     owned_redis = redis_factory(settings.redis_url)
                 else:
-                    redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw"))
+                    redis_rt = RedisRuntime(
+                        RedisConfig(
+                            url=settings.redis_url, service="modelgw", login=settings.redis_login
+                        )
+                    )
                     owned_redis = redis_rt.commands
             rt = build_runtime(settings, redis=owned_redis)
             if redis_rt is not None:
@@ -317,7 +315,6 @@ def create_gateway_app(
                     await owned_redis.aclose()
 
     app = FastAPI(title="Model Gateway", version="1.0.0", lifespan=lifespan)
-    app.add_middleware(_Isolated)
 
     async def _body(request: Request) -> dict[str, Any]:
         try:
@@ -420,6 +417,10 @@ def create_gateway_app(
 
     drain.mount(app)
 
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=_protocol_error)
+    # 每个请求从「没有租户」开始
+    app.add_middleware(TenantIsolation)
     return app
 
 

@@ -4,21 +4,18 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_appconfig import ConfigRoutes, ConfigScope
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from atlas_servicekit import ServiceParams, install
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import exc as sa_exc
 
-from ..errors import UCError
 from ..params import uc_config
 from ..settings import get_settings
 from . import apps, auth, open, ops, org, perm, users
 
-__all__ = ["create_app", "create_app_from_settings"]
+__all__ = ["create_app"]
 
 logger = logging.getLogger("atlas_usercenter")
 
@@ -33,7 +30,7 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         # 之后跟着运营中心的修改刷新
         config = uc_config()
         await config.register()
-        live = LiveParams(get_settings(), config)
+        live = ServiceParams(get_settings(), config)
         await live.start()
         try:
             async with drain.running():
@@ -49,35 +46,6 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
-        )
-
-    @app.exception_handler(UCError)
-    async def _uc_error(_: Request, exc: UCError) -> JSONResponse:
-        # 统一错误格式：{code, message, details}（总体设计 §10）
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(sa_exc.TimeoutError)
-    async def _db_busy(_: Request, exc: sa_exc.TimeoutError) -> JSONResponse:
-        """数据库连接池占满、等不到连接：503 + Retry-After（可重试），不是 500。"""
-        logger.warning("数据库连接池占满：%s", exc)
-        return JSONResponse(
-            status_code=503,
-            headers={"Retry-After": "2"},
-            content={"code": "DB_BUSY", "message": "系统忙不过来了，请稍后重试", "details": {}},
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": exc.errors()},
-            },
         )
 
     drain.mount(app)
@@ -101,9 +69,6 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             prefix="/ops/v1/configs",
         ).router
     )
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
     return app
-
-
-def create_app_from_settings() -> FastAPI:
-    """uvicorn 按导入串加载的工厂（多进程时每个进程各建一个）。"""
-    return create_app(cors_origins=get_settings().cors_origins)

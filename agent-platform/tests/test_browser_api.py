@@ -28,9 +28,9 @@ from atlas_agent.browser.login import KeyRing, LoginVault, Site, StateBundle, St
 from atlas_agent.db.models import AgentVersion, Approval, Run, Thread
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.deps import get_approval_service
-from atlas_agent.ids import uuid7
 from atlas_agent.main import create_app
 from atlas_agent.sandbox.provisioning.model import SandboxRef
+from atlas_base import uuid7
 from httpx import ASGITransport
 from pydantic import SecretStr
 from sqlalchemy import select, update

@@ -9,7 +9,7 @@
  * ★ 地址栏记当前目录和预览的文件（?dir=…&file=…）：刷新、分享链接都回到同一个位置。
  * ★ 点开头的是对话的内部记录（.atlas）：默认隐藏，打开后只读。
  */
-import { DataTable, EmptyState, PageHead, SearchInput } from "@atlas/ui";
+import { copyText, DataTable, EmptyState, errorText, PageHead, SearchInput } from "@atlas/ui";
 import {
   App as AntdApp,
   Alert,
@@ -43,7 +43,6 @@ import { Icon, type IconName } from "@/components/Icon";
 import { formatBytes } from "@/features/files/format";
 import { extOf } from "@/features/files/previewKind";
 import { relativeTime } from "@/lib/format";
-import { copyText } from "@atlas/chat-ui/src/lib/clipboard";
 
 import { filesFromDrop, useUploads, type PickedFile } from "./uploads";
 import { WorkspacePreview } from "./WorkspacePreview";
@@ -165,7 +164,7 @@ export function WorkspacePage() {
   const newChat = (path: string) => router.push(`/?dir=${encodeURIComponent(path)}`);
   const download = (row: Row) =>
     (row.kind === "dir" ? downloadWorkspaceZip(row.path) : downloadWorkspaceFile(row.path)).catch((e: Error) =>
-      message.error(e.message),
+      message.error(errorText(e)),
     );
   const copyPath = async (path: string) => {
     if (await copyText(path)) message.success(`已复制 ${path}`);
@@ -370,7 +369,7 @@ export function WorkspacePage() {
   if (searching) {
     content = <SearchResults q={q} result={search} onOpenDir={(p) => (setQ(""), go(p))} onOpenFile={(p) => (setQ(""), go(parentOf(p), p))} />;
   } else if (listing.error) {
-    content = <Alert type="error" showIcon message="读取失败" description={(listing.error as Error).message} />;
+    content = <Alert type="error" showIcon message="读取失败" description={errorText(listing.error)} />;
   } else if (listing.isPending) {
     content = <Skeleton active />;
   } else if (!rows.length) {
@@ -532,7 +531,7 @@ function SearchResults({
   onOpenFile: (path: string) => void;
 }) {
   if (result.isPending) return <Skeleton active />;
-  if (result.error) return <Alert type="error" showIcon message="搜索失败" description={(result.error as Error).message} />;
+  if (result.error) return <Alert type="error" showIcon message="搜索失败" description={errorText(result.error)} />;
   const data = result.data!;
   const rows: Row[] = [
     ...data.dirs.map((d) => ({ key: `d:${d.path}`, kind: "dir" as const, name: d.name, path: d.path, size: 0 })),
@@ -618,7 +617,7 @@ function NameModal({
       await onSubmit(name);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -699,7 +698,7 @@ function DeleteModal({ rows, onClose, onDone }: { rows: Row[]; onClose: () => vo
       onDone();
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   };
   return (

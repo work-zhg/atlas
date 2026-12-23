@@ -9,11 +9,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Credential, User
-from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid, UCError, Unauthorized
 from ..kernel.audit import Actor, record
 from ..security import hash_password, verify_password

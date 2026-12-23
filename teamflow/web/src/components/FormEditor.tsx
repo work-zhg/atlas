@@ -6,6 +6,7 @@
  * ★ 表单 = 字段 + 规则。字段只管取值；哪一步必填、哪一步能改都在「规则」里按阶段配，步骤页签不配表单。
  * ★ 和步骤一起自动保存进草稿、一起发布；问题由后端校验（「检查」），点问题跳到对应字段。
  */
+import { errorText } from "@atlas/ui";
 import { Button, Checkbox, Input, InputNumber, Popconfirm, Segmented, Select } from "antd";
 import { useEffect, useState } from "react";
 
@@ -162,7 +163,7 @@ export function FormEditor({
                 onClick={() => e.form_field && onSel(e.form_field)}
               >
                 <Icon name={e.level === "error" ? "alert" : "warn"} size={14} />
-                <div className="sm">{e.message}</div>
+                <div className="sm">{errorText(e)}</div>
               </div>
             ))}
           </div>

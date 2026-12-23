@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { Alert, Button, Checkbox, Input, Radio, Tag } from "antd";
 import { useState } from "react";
 
@@ -139,7 +140,7 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
             showIcon
             style={{ marginTop: 12 }}
             message="提交失败"
-            description={decide.error.message}
+            description={errorText(decide.error)}
           />
         )}
       </div>

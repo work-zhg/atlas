@@ -25,6 +25,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER, TenantScope, parse_tenant
 from fastapi import Depends, Request
 
@@ -89,9 +90,7 @@ class IdentityHeadersMiddleware:
         }
         token = _outbound.set(got or None)
         try:
-            # 每个请求从「没有租户」开始：管理接口、内部接口由 verified_tenant 进入
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
         finally:
             _outbound.reset(token)
 
@@ -147,7 +146,7 @@ async def _snapshot(settings: GatewaySettings, auth_uid: str, tenant: UUID) -> _
     if hit is not None:
         return hit
     try:
-        async with httpx.AsyncClient(timeout=5.0, trust_env=False, transport=_transport) as client:
+        async with internal_client("usercenter", timeout=5.0, transport=_transport) as client:
             r = await client.get(
                 f"{settings.uc_base_url.rstrip('/')}/open/v1/users/{auth_uid}/authz",
                 headers={**outbound_headers(), TENANT_HEADER: str(tenant)},

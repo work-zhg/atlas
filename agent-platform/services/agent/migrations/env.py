@@ -19,8 +19,10 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# URL 只有一个来源：Settings。避免 alembic.ini 与 .env 两处配置漂移。
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# 迁移时由 ServiceSchema 给（带着迁移用的账号）；直接跑 alembic 时用 Settings 里的。
+# alembic.ini 里不写
+if not config.get_main_option("sqlalchemy.url"):
+    config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
 
 def run_migrations_offline() -> None:

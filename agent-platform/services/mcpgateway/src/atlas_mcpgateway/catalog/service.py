@@ -26,13 +26,13 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import AuditLog
 from ..db.models import McpService, McpTool
-from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid
 from ..params import DISCOVERY_TIMEOUT_S, gateway_config
 from ..settings import GatewaySettings

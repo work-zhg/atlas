@@ -41,6 +41,7 @@ def _row(conn: Connection, key: str, tenant: UUID) -> Any:
 
 def carry_over(conn: Connection) -> int:
     """→ 搬了几条。"""
+    # 读环境变量：只在补老数据的那一次迁移时给，和各服务的迁移脚本用同一个名字
     backfill = os.environ.get("TENANT_BACKFILL_UUID", "").strip()
     moved = 0
     for old, new, kind, to_tenant in MOVES:

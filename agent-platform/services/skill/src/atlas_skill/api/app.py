@@ -4,23 +4,27 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from atlas_appconfig import LiveParams
 from atlas_lifecycle import Drain
-from atlas_tenancy import TenantScope
-from fastapi import FastAPI, Request
+from atlas_servicekit import Failure, ServiceParams, install, legacy_detail
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from ..access.control import AccessControl
 from ..access.usercenter import UserCenterGateway
 from ..check.package import ScanBlocked
-from ..errors import SkillError
 from ..params import skill_config
 from ..settings import get_settings
 from . import admin, internal
 from .ops import mount_ops
 
 __all__ = ["create_app"]
+
+
+def _legacy(failure: Failure) -> dict[str, Any]:
+    """过渡期的旧字段：包检查没过的，layer、hits 原来在最外层。"""
+    blocked = failure.details if failure.code == ScanBlocked.default_code else {}
+    return {**legacy_detail(failure), **blocked}
 
 
 def create_app(
@@ -44,7 +48,7 @@ def create_app(
         # 之后跟着运营中心的修改刷新
         config = skill_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         try:
             async with drain.running():
@@ -67,39 +71,14 @@ def create_app(
             allow_headers=["*"],
         )
 
-    @app.exception_handler(SkillError)
-    async def _skill_error(_: Request, exc: SkillError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"detail": exc.message, **({"context": exc.detail} if exc.detail else {})},
-        )
-
-    @app.exception_handler(ScanBlocked)
-    async def _blocked(_: Request, exc: ScanBlocked) -> JSONResponse:
-        # ★ 400 而不是 422：包本身不合格，不是请求格式错。命中项原样给出，
-        #   上传者据此改包，不必去翻服务端日志。
-        return JSONResponse(
-            status_code=400,
-            content={"detail": str(exc), "layer": exc.layer, "hits": exc.hits},
-        )
-
     drain.mount(app)
 
     app.include_router(internal.router)
     app.include_router(admin.router)
     # 运营接口：技能市场，租户的停用、恢复、删除
     mount_ops(app)
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=_legacy)
     # 每个请求从「没有租户」开始，由 deps.verified_tenant 进入
-    app.add_middleware(_TenantIsolation)
+    app.add_middleware(TenantIsolation)
     return app
-
-
-class _TenantIsolation:
-    """纯 ASGI：每个请求一个干净的租户上下文。"""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        with TenantScope.isolated():
-            await self.app(scope, receive, send)
