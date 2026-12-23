@@ -9,6 +9,8 @@
 # ★ Agent 服务的测试会清表：DATABASE_URL 要指向 …/atlas_test（conftest 会拦开发库）；
 #   其余服务的测试各自连写死的 *_test 库。
 # ★ 一个目录失败不停，跑完再汇总，退出码非零。
+# ★ 在 GitHub Actions 里，失败的用例名另写成 annotation：完整日志要有仓库权限才看得到，annotation 在运行页面和
+#   check-runs 接口上直接能看。一个目录一条（一步最多显示 10 条）。
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -23,11 +25,24 @@ with open("pyproject.toml", "rb") as f:
 ')
 [ "${#dirs[@]}" -gt 0 ] || { echo "pyproject.toml 里没有 testpaths" >&2; exit 2; }
 
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+annotate() {  # $1 目录：把日志里失败的用例写成一条 annotation（换行写成 %0A，% 本身要转义）
+  local text
+  text="$(grep -E '^(FAILED|ERROR) ' "$log" | head -20 | cut -c1-400)"
+  [ -n "$text" ] || text="$(tail -5 "$log")"
+  text="${text//'%'/%25}"
+  echo "::error title=$1::${text//$'\n'/%0A}"
+}
+
 failed=()
 for dir in "${dirs[@]}"; do
   echo "::group::${dir}"
-  if ! uv run pytest -q "$dir" "$@"; then
+  # pipefail 开着：管道的结果就是 pytest 的
+  if ! uv run pytest -q "$dir" "$@" 2>&1 | tee "$log"; then
     failed+=("$dir")
+    [ -z "${GITHUB_ACTIONS:-}" ] || annotate "$dir"
   fi
   echo "::endgroup::"
 done
