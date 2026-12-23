@@ -252,10 +252,6 @@
         [
           "+",
           "needs_retest(patch) -> bool"
-        ],
-        [
-          "+",
-          "editable() -> bool     # 只有 OWN 能改"
         ]
       ]
     },
@@ -273,10 +269,6 @@
         [
           "+",
           "get · list · save(CAS) · delete"
-        ],
-        [
-          "+",
-          "lock_for_delete(conn_uuid)"
         ]
       ]
     },
@@ -297,7 +289,7 @@
         ],
         [
           "+",
-          "TestReport: ok · version · tables · writable · failure"
+          "TestReport: ok"
         ]
       ]
     },
@@ -318,7 +310,7 @@
         ],
         [
           "-",
-          "denied(ip) -> bool"
+          "policy"
         ]
       ]
     },
@@ -336,10 +328,6 @@
         [
           "+",
           "acquire(conn_uuid, limit, wait) -> Slot"
-        ],
-        [
-          "+",
-          "release(slot)"
         ]
       ]
     },
@@ -395,7 +383,7 @@
         ],
         [
           "+",
-          "time_bucket(col, grain) · param(i) · quote(name)"
+          "writer() -> SqlWriter"
         ]
       ]
     },

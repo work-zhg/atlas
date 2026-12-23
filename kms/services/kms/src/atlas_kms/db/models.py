@@ -10,10 +10,10 @@
 
 from __future__ import annotations
 
-from ..access.grants import Grant
-from ..audit.log import AuditEvent
+from ..access.models import Grant
+from ..audit.models import AuditEvent
 from ..keys.model import Key, KeyVersion
-from ..material.vault import KeyMaterial
+from ..material.models import KeyMaterial
 from .base import Base
 
 __all__ = ["AuditEvent", "Base", "Grant", "Key", "KeyMaterial", "KeyVersion"]

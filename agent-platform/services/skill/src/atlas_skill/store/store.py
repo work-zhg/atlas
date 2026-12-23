@@ -16,24 +16,31 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from .layout import draft_prefix, legacy_prefix, market_prefix, published_prefix
+from .layout import StorageLayout
 from .objects import SkillStorage
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SkillStore"]
+__all__ = ["CopyVerification", "SkillStore"]
 
 
-def _copy_verified(objects: SkillStorage, src: str, dst: str, expected: int) -> int:
-    residue = objects.list_keys(dst)
-    if residue:
-        logger.warning("清理 %s 下上次失败的残留：%d 个对象", dst, len(residue))
-        objects.delete_tree(dst)
-    copied = objects.copy_tree(src, dst)
-    if copied != expected:
-        objects.delete_tree(dst)
-        raise RuntimeError(f"拷贝到 {dst} 的对象数 {copied} ≠ 包内文件数 {expected}")
-    return copied
+class CopyVerification:
+    """拷贝前后各核一次：不会发布一个缺文件的版本。"""
+
+    def __init__(self, objects: SkillStorage) -> None:
+        self._objects = objects
+
+    def before(self, dst: str) -> None:
+        """目标前缀非空、库里却没有这个版本：上次失败的残留，先清掉。"""
+        residue = self._objects.list_keys(dst)
+        if residue:
+            logger.warning("清理 %s 下上次失败的残留：%d 个对象", dst, len(residue))
+            self._objects.delete_tree(dst)
+
+    def after(self, dst: str, copied: int, expected: int) -> None:
+        if copied != expected:
+            self._objects.delete_tree(dst)
+            raise RuntimeError(f"拷贝到 {dst} 的对象数 {copied} ≠ 包内文件数 {expected}")
 
 
 class SkillStore:
@@ -41,22 +48,27 @@ class SkillStore:
         self.objects = objects
 
     async def put_draft(self, upload_id: str, files: dict[str, bytes]) -> str:
-        prefix = draft_prefix(upload_id)
+        prefix = StorageLayout.draft(upload_id)
         await asyncio.to_thread(self.objects.put_tree, prefix, files)
         return prefix
 
     async def publish(self, src: str, slug: str, version: int, file_count: int) -> str:
         """拷到当前租户的发布区并核对。→ 发布区前缀。"""
-        dst = published_prefix(slug, version)
-        await asyncio.to_thread(_copy_verified, self.objects, src, dst, file_count)
+        dst = StorageLayout.published(slug, version)
+        verify = CopyVerification(self.objects)
+
+        def _copy() -> None:
+            verify.before(dst)
+            verify.after(dst, self.objects.copy_tree(src, dst), file_count)
+
+        await asyncio.to_thread(_copy)
         return dst
 
     async def put_market(self, slug: str, version: int, files: dict[str, bytes]) -> str:
-        prefix = market_prefix(slug, version)
+        prefix = StorageLayout.market(slug, version)
 
         def _put() -> None:
-            if self.objects.list_keys(prefix):  # 上次发布失败的残留
-                self.objects.delete_tree(prefix)
+            CopyVerification(self.objects).before(prefix)
             self.objects.put_tree(prefix, files)
 
         await asyncio.to_thread(_put)
@@ -77,5 +89,5 @@ class SkillStore:
 
     async def read_legacy(self, slug: str, version: int) -> tuple[str, dict[str, bytes]]:
         """多租户之前桶根 _skills/ 下的包（登记已有技能）。→ (前缀, 文件)。"""
-        prefix = legacy_prefix(slug, version)
+        prefix = StorageLayout.legacy(slug, version)
         return prefix, await self.read_tree(prefix)

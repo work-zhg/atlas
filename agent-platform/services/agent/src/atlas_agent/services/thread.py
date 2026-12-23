@@ -2,39 +2,32 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
-import binascii
 import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from atlas_engine.contracts import SandboxUnavailable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..app_workspaces import AppWorkspaces
 from ..auth.agent_access import AgentAccess
 from ..auth.principal import Principal
+from ..auth.subject import AuthSubjectPolicy
 from ..auth.uc import UCClient
 from ..browser.component import BrowserComponent
 from ..config import Settings
-from ..db.models import Agent, AgentVersion, Device, Message, Thread
+from ..db.models import Agent, AgentVersion, Device, Thread
 from ..db.session import fetch_one, get_sessionmaker
 from ..device.gateway import DeviceGateway, GatewayUnavailable
 from ..device.sessions import DeviceSessions, PlacementPolicy
 from ..domain.workspace_layout import InvalidWorkspaceDir, normalize_workspace_dir
 from ..errors import (
-    AppError,
     BadCursor,
+    BadRequest,
     Conflict,
-    DependencyUnavailable,
-    Forbidden,
     NotFound,
 )
 from ..pagination import InvalidCursor, decode_cursor, encode_cursor
-from ..providers.filesystem import PathEscape, WorkspaceListing, WorkspaceRouting, make_workspace
-from ..providers.filesystem.skill_copy import resolve_skills, seed_session_skills
 from ..redisx import shared_redis
 from ..repositories.agent import AgentRepository
 from ..repositories.device import DeviceRepository
@@ -42,84 +35,24 @@ from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..sandbox.component import SandboxComponent
-from ..sandbox.exec import PollingPolicy, SandboxNotRunning, SandboxProfileDenied, exec_in_running
 from ..sandbox.native import WorkspaceRef
 from ..schemas.agent import AgentSpecIn
 from ..schemas.device import ThreadDeviceOut
 from ..schemas.thread import (
     MessageListOut,
-    MessageOut,
-    SandboxExecIn,
-    SandboxExecOut,
     ThreadApprovalOut,
     ThreadCreate,
     ThreadListOut,
     ThreadModelOut,
     ThreadOut,
     ThreadUpdate,
-    WorkspaceFilesOut,
 )
-from ..skills import skill_directory
-from .run import workspace_owner
+from .agent_events import AgentArchived
+from .skill_seeder import SkillSeeder
+from .transcript import TranscriptView
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
-
     from ..memory import MemoryRuntime
-
-
-def _fold_assistant_turns(rows: list[Message]) -> list[MessageOut]:
-    """把同一个 run 里的多条助手消息折成一条 —— 对外仍是「一轮一条」。
-
-    ★ 为什么需要这一层投影。message 表存的是**执行的事实**：模型在一轮里
-      说几次话就是几条 assistant 消息（每次调工具前一段），中间还夹着工具
-      结果。那是模型侧需要的形状（domain/messages.py）。
-
-      而前端的 MessageStream 假定「一轮一条助手消息，content 里的多个 text
-      block 是分段」—— 末段当结论正常显示，前面的段弱化成过程性发言。不折
-      的话，每条消息各自只有一段，于是每一段都被当成结论，过程性发言的弱化
-      全部失效（视觉上是一堆并列的、带头像和时间戳的气泡）。
-
-    ★ 顺便丢掉 tool_use block。前端的 blocksOf 只认 text，本来就会忽略它 ——
-      这里显式滤掉是为了不把执行细节送到网线上（一次 write_file 的 input 可能
-      是整个文件内容）。
-
-    ★ 分页边界切开一轮时，那一轮会显示成两条。罕见（limit 默认 50）且无害，
-      不值得为它引入跨页的状态。
-    """
-    ordered = list(reversed(rows))  # 入参是倒序（最新在前），折叠按时间正序做
-    folded: list[MessageOut] = []
-    for row in ordered:
-        blocks = [
-            block
-            for block in (row.content if isinstance(row.content, list) else [])
-            if isinstance(block, dict) and block.get("type") != "tool_use"
-        ]
-        previous = folded[-1] if folded else None
-        mergeable = (
-            previous is not None
-            and row.role == "assistant"
-            and previous.role == "assistant"
-            # run_id 为 None 的历史消息不参与折叠：没有它就无法判断「同一轮」，
-            # 而按相邻就折会把两轮的回答粘在一起。
-            and row.run_uuid is not None
-            and previous.run_id == row.run_uuid
-        )
-        if mergeable and previous is not None:
-            folded[-1] = previous.model_copy(update={"content": [*previous.content, *blocks]})
-            continue
-        folded.append(
-            MessageOut(
-                id=row.message_uuid,
-                thread_id=row.thread_uuid,
-                run_id=row.run_uuid,
-                role=row.role,  # type: ignore[arg-type]
-                content=blocks,
-                created_at=row.created_at,
-            )
-        )
-    folded.reverse()  # 还原成倒序，契约不变
-    return folded
 
 
 def _to_out(
@@ -219,19 +152,6 @@ def _parse_cursor(cursor: str | None):
 logger = logging.getLogger(__name__)
 
 
-class BadRequest(AppError):
-    status_code = 400
-    kind = "bad_request"
-
-
-class SandboxNotRunningError(Conflict):
-    kind = "sandbox_not_running"
-
-
-#: 直接执行时随命令写进沙箱的文件合计上限（与工作区上传一致）
-SANDBOX_EXEC_FILES_MAX = 10 * 1024 * 1024
-
-
 class ThreadService:
     def __init__(
         self,
@@ -248,6 +168,10 @@ class ThreadService:
         self._agents = AgentRepository(session)
         #: 谁能用这个 Agent（AtlasAgent 数据权限）。没接用户中心时不限制
         self._access = AgentAccess(uc)
+
+    async def on_agent_archived(self, event: AgentArchived) -> int:
+        """订阅智能体的归档事件：它的会话一起归档。"""
+        return await self._repo.archive_of_agent(event.agent_uuid)
 
     # ------------------------------------------------------------------ 读
 
@@ -360,7 +284,7 @@ class ThreadService:
         next_cursor = (
             encode_cursor(rows[-1].created_at, rows[-1].message_uuid) if has_more and rows else None
         )
-        return MessageListOut(data=_fold_assistant_turns(rows), next_cursor=next_cursor)
+        return MessageListOut(data=TranscriptView.fold(rows), next_cursor=next_cursor)
 
     # ------------------------------------------------------------------ 写
 
@@ -391,7 +315,7 @@ class ThreadService:
         # 调用方可以显式指定（评测的跨会话记忆用例要打开）
         memory = payload.memory or ("off" if principal.app else "on")
         # 文件主体：以人为权限是创建人，以数字员工为权限是数字员工（建时定、不改）
-        owner = workspace_owner(agent, user_id)
+        owner = AuthSubjectPolicy.workspace_owner(agent, user_id)
         # 应用工作空间：只有登记它的应用能指定、只给以数字员工为权限的智能体
         app_workspace = None
         if payload.app_workspace is not None:
@@ -426,7 +350,8 @@ class ThreadService:
         await self._session.refresh(thread)
         if not on_device:
             # 本机 CLI 不投送技能：CLI 用电脑上本人的配置（本机 CLI 方案 §1.3）
-            await self._seed_skills(version, thread=thread)
+            spec = AgentSpecIn.model_validate(version.spec)
+            await SkillSeeder(self._settings).seed(thread, [r.to_engine() for r in spec.skills])
         if memory == "on" and self._memory is not None:
             # 建会话时登记本会话用到的记忆实例（§4.1）。失败不阻塞会话：本会话暂时不用记忆，
             # 下一个 Run 开始时再登记
@@ -457,56 +382,14 @@ class ThreadService:
             device=None if preview else payload.device_id,
             project_dir=None if preview else payload.project_dir,
         )
-        thread.device_uuid = placement.device_uuid
-        thread.device_project_dir = placement.project_dir
+        thread.place_on(placement.device_uuid, placement.project_dir)
         await self._session.flush()
         return True
-
-    async def _seed_skills(self, version: AgentVersion, *, thread: Thread) -> None:
-        """把 agent 引用的技能拷进本会话的 skills 前缀。
-
-        ★ 时机是**会话创建**，不是首次 run：用户对「新建会话」的延迟容忍度
-          更高，而首轮对话的等待是最刺眼的。
-
-        ★ 失败不吞。少拷几个文件就默默开始的话，表现是模型「照技能说的做了
-          但脚本不存在」—— 比明确报错难查得多。异常冒泡会让整个请求事务
-          回滚，于是**会话根本不会建出来**，而不是建出一个技能残缺的会话。
-
-        没配对象存储时 make_workspace 返回 None —— 那是「没有文件能力」这个
-        产品决定的一部分，技能一并不投送（模型那边文件工具也一个都不注册）。
-        """
-        spec = AgentSpecIn.model_validate(version.spec)
-        if not spec.skills:
-            return
-        thread_id = thread.thread_uuid
-        fs = make_workspace(
-            self._settings,
-            thread.owner_uuid,
-            thread_id,
-            thread.workspace_dir,
-            space=thread.space_prefix,
-        )
-        if fs is None:
-            logger.info("未配置对象存储，跳过技能投送 thread=%s", thread_id)
-            return
-        # ★ 拷贝只需要 (slug, version)；描述在每轮装配时取（那里才渲染给模型）。
-        #   这里只过滤已下架的 —— 建会话不该因为拉描述而多一次失败点。
-        metas, skipped = await resolve_skills(
-            [s.to_engine() for s in spec.skills],
-            skill_directory(self._settings),
-            with_descriptions=False,
-        )
-        await seed_session_skills(fs, metas)
-        if skipped:
-            logger.warning("会话 %s 跳过了已下架的技能：%s", thread_id, skipped)
-        logger.info("会话 %s 投送了 %d 个技能", thread_id, len(metas))
 
     async def update(self, thread_id: UUID, payload: ThreadUpdate) -> ThreadOut:
         thread, agent = await self._require(thread_id)
         if payload.title is not None:
-            thread.title = payload.title
-            # ★ 用户改过的标题永不被自动生成覆盖（决策 5）
-            thread.title_source = "manual"
+            thread.rename(payload.title)
         if payload.status is not None:
             thread.status = payload.status
         await self._session.flush()
@@ -543,106 +426,7 @@ class ThreadService:
             # 原生沙箱按会话树的根绑定：删的是根会话时它才有沙箱
             await sandbox.native.release(WorkspaceRef.of_thread(thread))
 
-    # ------------------------------------------------------------------ 工作区文件
-
-    async def list_files(self, thread_id: UUID) -> WorkspaceFilesOut:
-        """列工作区的真实内容，而不是靠 file.written 事件拼 —— acp 子智能体的 CLI
-        在 Pod 里直接写挂载的工作区，平台侧没有任何事件。"""
-        listing = await self._listing(thread_id)
-        if listing is None:
-            return WorkspaceFilesOut(configured=False, data=[])
-        files, truncated = await asyncio.to_thread(listing.list)
-        return WorkspaceFilesOut(configured=True, data=files, truncated=truncated)  # type: ignore[arg-type]
-
-    async def open_file(self, thread_id: UUID, path: str) -> tuple[Any, int]:
-        listing = await self._listing(thread_id)
-        if listing is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
-        try:
-            return await asyncio.to_thread(listing.open, path)
-        except PathEscape as exc:
-            raise BadRequest(str(exc), path=path) from exc
-        except Exception as exc:  # NoSuchKey 等
-            raise NotFound(f"工作区里没有文件 {path}", path=path) from exc
-
-    async def put_file(self, thread_id: UUID, path: str, data: bytes) -> int:
-        """用户上传：和模型的写走同一个选路 —— 沙箱在跑时经沙箱写，只有一个写入方。"""
-        redis = shared_redis() if self._settings.sandbox_enabled else None
-        listing = await self._listing(thread_id, redis=redis)
-        if listing is None:
-            raise NotFound("没有配置对象存储，这个部署没有文件能力")
-        try:
-            return await listing.put(path, data)
-        except PathEscape as exc:
-            raise BadRequest(str(exc), path=path) from exc
-        except OSError as exc:  # 沙箱在跑却不响应：不悄悄改写对象存储
-            raise DependencyUnavailable(str(exc), thread_id=str(thread_id)) from exc
-
     # ------------------------------------------------------------------ 沙箱
-
-    async def exec_in_sandbox(self, thread_id: UUID, payload: SandboxExecIn) -> SandboxExecOut:
-        """在会话正在运行的**评测档**沙箱里执行一条命令，等它结束（评测原地校验）。
-
-        不新建沙箱、只认评测档：见 sandbox/exec 的 exec_in_running。
-        """
-        thread, _ = await self._require(thread_id)
-        if not self._settings.sandbox_enabled:
-            raise SandboxNotRunningError("这个部署没有开启沙箱")
-        files: list[tuple[str, bytes]] = []
-        for f in payload.files:
-            try:
-                files.append((f.path, base64.b64decode(f.content_b64, validate=True)))
-            except binascii.Error as exc:
-                raise BadRequest("content_b64 不是合法的 base64", path=f.path) from exc
-        if sum(len(data) for _, data in files) > SANDBOX_EXEC_FILES_MAX:
-            raise BadRequest(f"文件合计超过 {SANDBOX_EXEC_FILES_MAX // 1024 // 1024} MB")
-        settings = self._settings
-        try:
-            logger.info("会话 %s 在评测档沙箱里直接执行命令", thread_id)
-            sandbox = SandboxComponent.build(settings, shared_redis())
-            result = await exec_in_running(
-                sandbox.native,
-                sandbox.exec,
-                sandbox.ledger,
-                WorkspaceRef.of_thread(thread),
-                command=payload.command,
-                profile="bench",
-                cwd=payload.cwd,
-                timeout=payload.timeout_s,
-                files=files,
-                output_limit=settings.sandbox_output_limit_bytes,
-                polling=PollingPolicy(settings.sandbox_poll_min_s, settings.sandbox_poll_max_s),
-            )
-        except SandboxNotRunning as exc:
-            raise SandboxNotRunningError(str(exc), thread_id=str(thread_id)) from exc
-        except SandboxProfileDenied as exc:
-            raise Forbidden(str(exc), thread_id=str(thread_id)) from exc
-        except SandboxUnavailable as exc:
-            # 执行途中沙箱没了 / 连不上：校验没做成，不是校验没通过
-            raise DependencyUnavailable(str(exc), thread_id=str(thread_id)) from exc
-        return SandboxExecOut(
-            exit_code=result.exit_code, output=result.output, truncated=result.truncated
-        )
-
-    async def _listing(
-        self, thread_id: UUID, *, redis: aioredis.Redis | None = None
-    ) -> WorkspaceListing | None:
-        """redis：要按沙箱选路时给（上传）；列举、打开直连对象存储，不用给。"""
-        thread, _ = await self._require(thread_id)
-        fs = make_workspace(
-            self._settings,
-            thread.owner_uuid,
-            thread.thread_uuid,
-            # ★ 子会话的工作目录与根会话相同（建子会话时复制的）
-            thread.workspace_dir,
-            routing=self._routing(thread, redis) if redis is not None else None,
-            space=thread.space_prefix,
-        )
-        return None if fs is None else WorkspaceListing(fs)
-
-    def _routing(self, thread: Thread, redis: aioredis.Redis) -> WorkspaceRouting:
-        sandbox = SandboxComponent.build(self._settings, redis)
-        return WorkspaceRouting(sandbox.native, sandbox.exec, WorkspaceRef.of_thread(thread))
 
     # ------------------------------------------------------------------ 内部
 

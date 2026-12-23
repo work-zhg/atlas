@@ -11,7 +11,7 @@
   调用次数不随个数增长。
 
 以 Atlas 应用的身份调（知识库是 Atlas 的数据，数据编码登记在它名下）：内网免令牌，请求头写
-X-Caller-App: atlas，并透传本次调用的身份请求头（auth.outbound_headers）。
+X-Caller-App: atlas，并透传本次调用的身份请求头（auth.IdentityRelay）。
 
 错误只有一套口径（原来三类调用分在三个模块，各自映射，规则不完全一致）：
     不可达、5xx、意外的 401 / 403            Unavailable（503）—— 一律不放行
@@ -33,7 +33,7 @@ import httpx
 from atlas_tenancy import TENANT_HEADER
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
-from .auth import outbound_headers
+from .auth import IdentityRelay
 from .perms import DATA_CODE, Grant
 
 __all__ = ["UserCenterGateway"]
@@ -163,7 +163,7 @@ class UserCenterGateway:
     ) -> Any:
         try:
             r = await self._http.request(
-                method, path, headers={**outbound_headers(), **(headers or {})}, **kw
+                method, path, headers={**IdentityRelay.outbound_headers(), **(headers or {})}, **kw
             )
         except httpx.HTTPError as exc:
             logger.warning("用户中心不可达：%s %s：%s", method, path, exc)
@@ -217,7 +217,7 @@ class UserCenterGateway:
 
     def _tenant(self) -> str | None:
         """缓存键里的租户：跟着出站请求头去用户中心的那个。"""
-        return outbound_headers().get(TENANT_HEADER)
+        return IdentityRelay.outbound_headers().get(TENANT_HEADER)
 
     async def levels(self, user_id: str, dataset_ids: Collection[str]) -> dict[str, str]:
         tenant = self._tenant()

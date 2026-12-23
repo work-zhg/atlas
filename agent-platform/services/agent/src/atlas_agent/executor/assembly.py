@@ -5,7 +5,7 @@
 CapabilityAssembly 只编排、不实现。顺序固定：模型先于一切（with_models）→ 展开知识集
 （with_knowledge）→ 段内共享的资源（记忆、沙箱供给器、工作区）→ 按固定顺序问三个能力领域
 要本段的东西 —— 工具面（tool_surface.py）、挂起与人机协作（collaboration.py）、上下文管理
-（context_manager.py）—— 交给 build.py::build_graph 建图（纯函数，中间件按槽位排）。新增一种
+（context_manager.py）—— 交给 GraphBuilder 建图（纯函数，中间件按槽位排）。新增一种
 能力只改对应领域，不改这里。
 
 它由组合根（executor/compose.py）构造，不认识执行器；委派只拿到入队这一个回调。
@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
-from atlas_agent.providers.knowledge import resolve_knowledge
+from atlas_agent.providers.knowledge import KnowledgeService
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.native import WorkspaceRef
 
@@ -40,22 +40,16 @@ from ..browser.component import BrowserComponent, refresh_in_background
 from ..browser.login import BrowserNotConfigured
 from ..browser.plan import BrowserPlan
 from ..config import Settings
+from ..domain.model_builder import ModelBuilder
+from ..domain.run_executor import DispatchRun
 from ..providers.filesystem import WorkspaceRouting, make_workspace
-from ..providers.llm.model_platform import (
-    admit_models,
-    agent_key,
-    for_session,
-    key_endpoint,
-    sees_images,
-    with_platform_model,
-)
 from ..runtime_config import RuntimeConfig
+from ..services.model_access import ModelResolver
 from ..services.title import TitleService
 from ..stream.relay import EventRelay
-from .base import DispatchRun
 from .collaboration import Collaboration
 from .context_manager import ContextManager
-from .run_models import ModelBuilder, RunModels, models_of
+from .run_models import RunModels, models_of
 from .tool_surface import ToolSurface
 
 if TYPE_CHECKING:
@@ -143,6 +137,7 @@ class CapabilityAssembly:
             segment,
             run_id=run_id,
             redis=redis,
+            relay=relay,
             sandbox=sandbox,
             workspace=workspace,
             memory=memory,
@@ -227,16 +222,14 @@ class CapabilityAssembly:
         ★ 与权限类型无关：同一个智能体对所有使用者能用的模型相同。
         ★ SubAgent 的模型只换调用方式：它们在自己的 Run 开始时检查（内联的沿用同一个智能体的 Key）。
         """
-        s = self._settings
         spec = segment.spec
         needed = [spec.model.model]
         if spec.compaction.enabled:
             cfg = spec.compaction
             needed.append(resolve_summarizer_model(cfg.summarizer_model, spec.model.model))
-        key = await agent_key(s, segment.thread.agent_uuid, spec.name)
-        admit_models(key, needed)
-        assert key.key is not None
-        main = with_platform_model(spec.model)
+        resolver = ModelResolver(self._settings)
+        key, gateway = await resolver.resolve(segment.thread.agent_uuid, spec.name, needed)
+        main = resolver.via_gateway(spec.model)
         # ★ 最大输出不超过模型的上限：对话里换了模型时，智能体配置的值是按原来的模型设的，
         #   超了供应商会拒绝整轮
         entry = key.get(main.model)
@@ -255,12 +248,12 @@ class CapabilityAssembly:
             spec,
             model=main,
             subagents=tuple(
-                dataclasses.replace(sub, model=with_platform_model(sub.model))
+                dataclasses.replace(sub, model=resolver.via_gateway(sub.model))
                 for sub in spec.subagents
             ),
         )
         # 主模型、看截图、压缩摘要都用这个端点：带上会话头（网关的调用记录、线路粘滞按它）
-        endpoint = for_session(key_endpoint(s, key.key), segment.thread_id)
+        endpoint = gateway.for_session(segment.thread_id)
         models = RunModels(endpoint, {m.name: m for m in key.models})
         return dataclasses.replace(segment, spec=spec, models=models)
 
@@ -281,7 +274,7 @@ class CapabilityAssembly:
         if plan is None:
             return segment
         # 模型能看图再带上 computer use 技能（模型平台登记时标注）
-        vision = await sees_images(self._settings, spec.model.model)
+        vision = await ModelResolver(self._settings).sees_images(spec.model.model)
         spec = dataclasses.replace(
             spec,
             sandbox=plan.sandbox(spec.sandbox),
@@ -304,7 +297,7 @@ class CapabilityAssembly:
         ★ 用不了的知识集、知识库服务不可用，经 notices 告诉用户（knowledge.skipped），
           这一轮照常进行。
         """
-        resolution = await resolve_knowledge(self._settings, segment.spec.knowledge)
+        resolution = await KnowledgeService(self._settings).resolve(segment.spec.knowledge)
         if notices is not None:
             notices.extend(resolution.notices())
         if resolution.turn is None:

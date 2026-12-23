@@ -1,7 +1,7 @@
 """文档（同 Dify DocumentService）：上传、分段预览、状态操作、删除。
 
 ★ 入库任务在**事务提交之后**才投递：否则 worker 可能比提交更早读库，读不到文档。
-★ 一个文档一个任务（runtime.Dispatcher）。
+★ 一个文档一个任务（runtime.IngestionQueue）。
 """
 
 from __future__ import annotations
@@ -12,34 +12,34 @@ import logging
 import mimetypes
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
-from ..access.permission import DatasetAccess, visibility
+from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetDeleted
+from ..dataset.metadata import MetadataSchema
 from ..db.models import (
     UNFINISHED,
-    ChildChunk,
     Dataset,
     Document,
     IndexingStatus,
     ProcessRule,
-    Segment,
 )
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
-from ..index.loader import sync_doc_payloads
-from ..index.versions import stores
-from ..parse import SUPPORTED_EXTENSIONS, parse
+from ..index.loader import VectorIndex
+from ..index.versions import WriteTargets
+from ..parse import SUPPORTED_EXTENSIONS, ParserRouter
 from ..parse.extractor import extension_of
 from ..runtime import Runtime
 from ..segment import index_processor
+from ..segment.repository import SegmentRepository
 from .limits import MB, UploadLimits
-from .runner import pause_documents, pause_key, supersede
+from .repository import DocumentRepository
+from .runner import IngestionGuard, Supersession
 
 __all__ = ["DocumentService", "UploadFile", "on_dataset_deleted", "version_key"]
 
@@ -49,17 +49,27 @@ logger = logging.getLogger(__name__)
 _DELETED_PAUSE_S = 3600
 
 
+def _when(raw: Any, label: str) -> datetime | None:
+    if raw in (None, ""):
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise Invalid(f"{label} 格式不对，应为 ISO 8601 时间") from exc
+    if dt.tzinfo is None:
+        raise Invalid(f"{label} 须带时区")
+    return dt
+
+
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删库：删这个库的文档行，再删它的文件目录（原文件、DocIR、图片）。
 
     ★ 文件放在最后：前面哪一步失败整个事务回滚时文件还在。删文件失败只记日志，残留不影响结果。
     """
     ds = ev.dataset
-    docs = (
-        await session.scalars(select(Document.uuid).where(Document.dataset_uuid == ds.uuid))
-    ).all()
-    await pause_documents(rt.redis, docs, ttl_s=_DELETED_PAUSE_S)
-    await session.execute(delete(Document).where(Document.dataset_uuid == ds.uuid))
+    repo = DocumentRepository(session)
+    await IngestionGuard.pause(rt.redis, await repo.ids(ds.uuid), ttl_s=_DELETED_PAUSE_S)
+    await repo.purge(ds.uuid)
     prefix = f"{ds.storage_prefix}/"
     try:
         await asyncio.to_thread(rt.storage.delete_prefixes, [prefix])
@@ -97,15 +107,13 @@ class DocumentService:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
+        self._repo = DocumentRepository(session)
+        self._segments = SegmentRepository(session)
 
     # ------------------------------------------------------------------ 查询
 
     async def get(self, access: DatasetAccess, document_uuid: UUID) -> Document:
-        doc = await self._s.scalar(
-            select(Document).where(
-                Document.uuid == document_uuid, Document.dataset_uuid == access.ds.uuid
-            )
-        )
+        doc = (await self._repo.in_dataset(access.ds.uuid, [document_uuid])).get(document_uuid)
         if doc is None:
             raise NotFound("文档不存在")
         return doc
@@ -119,7 +127,7 @@ class DocumentService:
         keyword: str | None = None,
         status: str | None = None,
     ) -> tuple[list[Document], int]:
-        conds: list[Any] = [Document.dataset_uuid == access.ds.uuid]
+        conds: list[Any] = []
         if keyword:
             conds.append(Document.name.ilike(f"%{keyword.strip()}%"))
         if status == "available":
@@ -130,17 +138,7 @@ class DocumentService:
             conds.append(Document.archived.is_(True))
         elif status:
             conds.append(Document.indexing_status == status)
-        total = int(
-            await self._s.scalar(select(func.count()).select_from(Document).where(*conds)) or 0
-        )
-        rows = await self._s.scalars(
-            select(Document)
-            .where(*conds)
-            .order_by(Document.position.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
-        )
-        return list(rows.all()), total
+        return await self._repo.page(access.ds.uuid, conds, page=page, limit=limit)
 
     async def search(
         self, p: Principal, keyword: str, *, page: int = 1, limit: int = 20
@@ -153,54 +151,18 @@ class DocumentService:
         if not kw:
             return [], 0
         like = "%" + re.sub(r"([\\%_])", r"\\\1", kw) + "%"
-        conds = [
-            (await visibility(self._rt.perms, p)).clause,
-            Document.is_current.is_(True),
-            Document.name.ilike(like, escape="\\"),
-        ]
-        base = select(Document, Dataset).join(Dataset, Dataset.uuid == Document.dataset_uuid)
-        total = int(
-            await self._s.scalar(
-                select(func.count())
-                .select_from(Document)
-                .join(Dataset, Dataset.uuid == Document.dataset_uuid)
-                .where(*conds)
-            )
-            or 0
-        )
-        rows = await self._s.execute(
-            base.where(*conds)
-            .order_by(Document.created_at.desc(), Document.id.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
-        )
-        return [(d, ds) for d, ds in rows.all()], total
+        visible = (await self._rt.access.visible(p)).clause
+        return await self._repo.search(visible, like, page=page, limit=limit)
 
     async def segment_counts(self, document_uuids: list[UUID]) -> dict[UUID, tuple[int, int]]:
         """文档 → (分段总数, 已完成数)。"""
-        if not document_uuids:
-            return {}
-        rows = await self._s.execute(
-            select(
-                Segment.document_uuid,
-                func.count(Segment.id),
-                func.count(Segment.id).filter(Segment.status == "completed"),
-            )
-            .where(Segment.document_uuid.in_(document_uuids))
-            .group_by(Segment.document_uuid)
-        )
-        return {u: (int(t), int(c)) for u, t, c in rows.all()}
+        return await self._repo.segment_counts(document_uuids)
 
     async def batch(self, access: DatasetAccess, batch: str) -> list[Document]:
-        rows = await self._s.scalars(
-            select(Document)
-            .where(Document.dataset_uuid == access.ds.uuid, Document.batch == batch)
-            .order_by(Document.position)
-        )
-        return list(rows.all())
+        return await self._repo.batch(access.ds.uuid, batch)
 
     async def process_rule(self, rule_uuid: UUID) -> ProcessRule | None:
-        return await self._s.scalar(select(ProcessRule).where(ProcessRule.uuid == rule_uuid))
+        return await self._segments.rule(rule_uuid)
 
     # ------------------------------------------------------------------ 预览
 
@@ -221,7 +183,7 @@ class DocumentService:
     ) -> tuple[str, dict[str, Any]]:
         process_rule = process_rule or {}
         default_mode = "hierarchical" if doc_form == "hierarchical_model" else "automatic"
-        return index_processor.normalize_process_rule(
+        return index_processor.Chunker.normalize_rule(
             str(process_rule.get("mode") or default_mode),
             process_rule.get("rules"),
             doc_form=doc_form,
@@ -235,7 +197,9 @@ class DocumentService:
         limits = await UploadLimits.load(self._rt.config)
         self._check_file(f, limits)
         _, rules = self._rule(doc_form, process_rule, limits)
-        ir = await asyncio.to_thread(parse, f.filename, f.data, rules.get("parser") or "auto")
+        ir = await asyncio.to_thread(
+            ParserRouter.parse, f.filename, f.data, rules.get("parser") or "auto"
+        )
         embed = None
         if (rules.get("structure") or {}).get("semantic_split"):
             # 预览不属于某个知识库：语义分段用默认向量模型（与入库时可能略有差异）
@@ -244,7 +208,7 @@ class DocumentService:
             )
             embed = model.embed_documents
         nodes = await asyncio.to_thread(
-            index_processor.transform_ir,
+            index_processor.Chunker.transform,
             ir,
             doc_form=doc_form,
             rules=rules,
@@ -269,6 +233,29 @@ class DocumentService:
             "rules": rules,
         }
 
+    # ------------------------------------------------------------------ 元数据、版本与时效
+
+    async def set_attributes(
+        self, access: DatasetAccess, doc: Document, body: dict[str, Any]
+    ) -> Document:
+        """元数据、生效区间、是否当前版本。只按文档更新 payload，不重新向量化。"""
+        access.require_write()
+        if "metadata" in body:
+            doc.doc_metadata = await MetadataSchema(self._s).normalize(
+                access.ds.uuid, body["metadata"]
+            )
+        if "valid_from" in body:
+            doc.valid_from = _when(body["valid_from"], "valid_from")
+        if "valid_to" in body:
+            doc.valid_to = _when(body["valid_to"], "valid_to")
+        if doc.valid_from and doc.valid_to and doc.valid_from >= doc.valid_to:
+            raise Invalid("生效时间须早于失效时间")
+        if "is_current" in body:
+            doc.is_current = bool(body["is_current"])
+        await self._s.flush()
+        await VectorIndex(self._s, self._rt).sync_documents(access.ds, [doc])
+        return doc
+
     # ------------------------------------------------------------------ 上传
 
     async def upload(
@@ -282,36 +269,24 @@ class DocumentService:
     ) -> tuple[str, list[Document]]:
         """attrs：文档属性（metadata / valid_from / valid_to / supersedes），
         批内各文档相同。"""
-        from ..dataset.metadata import MetadataService, _when
-
         access.require_write()
         ds = access.ds
         if not files:
             raise Invalid("请选择要上传的文件")
         attrs = attrs or {}
-        meta_svc = MetadataService(self._s, self._rt)
-        doc_metadata = await meta_svc.normalize_metadata(access, attrs.get("metadata"))
+        doc_metadata = await MetadataSchema(self._s).normalize(ds.uuid, attrs.get("metadata"))
         valid_from = _when(attrs.get("valid_from"), "valid_from")
         valid_to = _when(attrs.get("valid_to"), "valid_to")
         old: Document | None = None
         if attrs.get("supersedes"):
             if len(files) != 1:
                 raise Invalid("上传新版本时一次只能传一个文件")
-            old = await self._s.scalar(
-                select(Document).where(
-                    Document.uuid == UUID(str(attrs["supersedes"])),
-                    Document.dataset_uuid == ds.uuid,
-                )
-            )
+            old_uuid = UUID(str(attrs["supersedes"]))
+            old = (await self._repo.in_dataset(ds.uuid, [old_uuid])).get(old_uuid)
             if old is None:
                 raise NotFound("要替换的旧版本文档不存在")
         doc_form = doc_form or ds.doc_form
-        count = int(
-            await self._s.scalar(
-                select(func.count()).select_from(Document).where(Document.dataset_uuid == ds.uuid)
-            )
-            or 0
-        )
+        count = await self._repo.count(ds.uuid)
         if doc_form != ds.doc_form and count:
             raise Invalid("同一知识库内的文档须使用相同的分段结构")
         limits = await UploadLimits.load(self._rt.config)
@@ -337,18 +312,10 @@ class DocumentService:
         if doc_form != ds.doc_form:  # 空库第一次上传，定下分段结构
             ds.doc_form = doc_form
         rule = ProcessRule(dataset_uuid=ds.uuid, mode=mode, rules=rules, created_by=access.p.uid)
-        self._s.add(rule)
-        await self._s.flush()
+        await self._segments.add_rule(rule)
         ds.latest_process_rule_uuid = rule.uuid
 
-        max_pos = int(
-            await self._s.scalar(
-                select(func.coalesce(func.max(Document.position), 0)).where(
-                    Document.dataset_uuid == ds.uuid
-                )
-            )
-            or 0
-        )
+        max_pos = await self._repo.last_position(ds.uuid)
         batch = uuid4().hex
         docs: list[Document] = []
         for i, (doc_uuid, f, ext, key, mime) in enumerate(staged, start=1):
@@ -378,8 +345,8 @@ class DocumentService:
             )
             if old is not None:
                 doc.join_version(old)
-            self._s.add(doc)
             docs.append(doc)
+        self._repo.add_all(docs)
         await self._s.commit()
         bulk = len(docs) > self._rt.settings.ingest_bulk_threshold
         for d in docs:
@@ -396,17 +363,7 @@ class DocumentService:
         hashes = {d.content_hash for d in docs if d.content_hash}
         if not hashes:
             return []
-        rows = (
-            await self._s.execute(
-                select(Document.uuid, Document.name, Document.content_hash, Document.position)
-                .where(
-                    Document.dataset_uuid == ds_uuid,
-                    Document.content_hash.in_(hashes),
-                    Document.is_current.is_(True),
-                )
-                .order_by(Document.position)
-            )
-        ).all()
+        rows = await self._repo.same_content(ds_uuid, hashes)
         out = []
         for d in docs:
             same = [
@@ -434,13 +391,8 @@ class DocumentService:
                 mine[key[0]] = (d, key[1])
         if not mine:
             return []
-        rows = await self._s.execute(
-            select(Document.uuid, Document.name).where(
-                Document.dataset_uuid == ds_uuid, Document.is_current.is_(True)
-            )
-        )
         older: dict[str, list[dict[str, str]]] = {}
-        for uuid, name in rows.all():
+        for uuid, name in await self._repo.current_names(ds_uuid):
             key = version_key(name)
             if key is not None and key[0] in mine and key[1] < mine[key[0]][1]:
                 older.setdefault(key[0], []).append({"id": str(uuid), "name": name})
@@ -462,12 +414,7 @@ class DocumentService:
         named = [*pairs, *(o for olds in pairs.values() for o in olds)]
         if not all(pairs.values()) or len(named) != len(set(named)):
             raise Invalid("请选择要被取代的旧版本：不能是它自己，一份旧文档只能被一份新文档取代")
-        rows = await self._s.scalars(
-            select(Document).where(
-                Document.uuid.in_(named), Document.dataset_uuid == access.ds.uuid
-            )
-        )
-        docs = {d.uuid: d for d in rows}
+        docs = await self._repo.in_dataset(access.ds.uuid, named)
         if len(docs) != len(named):
             raise NotFound("文档不存在，可能刚被删除")
 
@@ -487,16 +434,14 @@ class DocumentService:
                     (o.doc_metadata for o in olds if o.doc_metadata is not None), None
                 )
         if merged:
-            await self._s.execute(
-                update(Document)
-                .where(Document.version_group.in_(merged))
-                .values(version_group=case(merged, value=Document.version_group))
-            )
+            await self._repo.merge_groups(merged)
         await self._s.flush()
 
         done = [docs[u] for u in pairs if docs[u].indexing_status == IndexingStatus.COMPLETED]
-        retired = await supersede(self._s, done)
-        await sync_doc_payloads(self._s, self._rt, access.ds, [*retired, *(docs[u] for u in pairs)])
+        retired = await Supersession.supersede(self._s, done)
+        await VectorIndex(self._s, self._rt).sync_documents(
+            access.ds, [*retired, *(docs[u] for u in pairs)]
+        )
         by_group: dict[UUID | None, list[Document]] = {}
         for old in retired:
             by_group.setdefault(old.version_group, []).append(old)
@@ -536,21 +481,16 @@ class DocumentService:
         access.require_write()
         if doc.indexing_status not in UNFINISHED:
             raise Conflict("只有入库中的文档可以暂停")
-        await self._rt.redis.set(pause_key(doc.uuid), "1")
-        doc.paused_by = access.p.uid
-        doc.paused_at = utcnow()
-        if doc.indexing_status == IndexingStatus.WAITING:
-            doc.indexing_status = IndexingStatus.PAUSED
+        await self._rt.redis.set(IngestionGuard.pause_key(doc.uuid), "1")
+        doc.pause(access.p.uid)
         return doc
 
     async def resume(self, access: DatasetAccess, doc: Document) -> Document:
         access.require_write()
         if doc.indexing_status not in (IndexingStatus.PAUSED, *UNFINISHED):
             raise Conflict("只有已暂停的文档可以恢复")
-        await self._rt.redis.delete(pause_key(doc.uuid))
-        doc.indexing_status = IndexingStatus.WAITING
-        doc.paused_at = None
-        doc.paused_by = None
+        await self._rt.redis.delete(IngestionGuard.pause_key(doc.uuid))
+        doc.requeue()
         await self._s.commit()
         self._rt.dispatcher.indexing(str(doc.uuid))
         return doc
@@ -560,10 +500,9 @@ class DocumentService:
         for doc in docs:
             if doc.indexing_status != IndexingStatus.ERROR:
                 raise Conflict(f"文档「{doc.name}」不是失败状态，不需要重试")
-        await self._rt.redis.delete(*(pause_key(doc.uuid) for doc in docs))
+        await self._rt.redis.delete(*(IngestionGuard.pause_key(doc.uuid) for doc in docs))
         for doc in docs:
-            doc.indexing_status = IndexingStatus.WAITING
-            doc.error = None
+            doc.requeue()
         await self._s.commit()
         for d in docs:
             self._rt.dispatcher.indexing(str(d.uuid))
@@ -583,7 +522,7 @@ class DocumentService:
             else:
                 raise Invalid(f"未知操作：{action}")
         await self._s.flush()
-        await sync_doc_payloads(self._s, self._rt, access.ds, docs)
+        await VectorIndex(self._s, self._rt).sync_documents(access.ds, docs)
 
     async def rename(self, access: DatasetAccess, doc: Document, name: str) -> Document:
         access.require_write()
@@ -600,13 +539,12 @@ class DocumentService:
         """
         access.require_write()
         ids = [doc.uuid for doc in docs]
-        await pause_documents(self._rt.redis, ids, ttl_s=_DELETED_PAUSE_S)
+        await IngestionGuard.pause(self._rt.redis, ids, ttl_s=_DELETED_PAUSE_S)
         # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-        for store in await stores(self._s, self._rt, access.ds):
+        for store in await WriteTargets.stores(self._s, self._rt, access.ds):
             await store.delete_by_documents([str(u) for u in ids])
-        await self._s.execute(delete(ChildChunk).where(ChildChunk.document_uuid.in_(ids)))
-        await self._s.execute(delete(Segment).where(Segment.document_uuid.in_(ids)))
-        await self._s.execute(delete(Document).where(Document.uuid.in_(ids)))
+        await self._segments.delete_of_documents(ids)
+        await self._repo.delete(ids)
         prefixes = [f"{access.ds.storage_prefix}/{u}/" for u in ids]
         try:
             await asyncio.to_thread(self._rt.storage.delete_prefixes, prefixes)
@@ -616,13 +554,7 @@ class DocumentService:
     async def many(self, access: DatasetAccess, document_uuids: list[UUID]) -> list[Document]:
         if not document_uuids:
             raise Invalid("请选择文档")
-        rows = (
-            await self._s.scalars(
-                select(Document).where(
-                    Document.dataset_uuid == access.ds.uuid, Document.uuid.in_(document_uuids)
-                )
-            )
-        ).all()
+        rows = await self._repo.in_dataset(access.ds.uuid, document_uuids)
         if len(rows) != len(set(document_uuids)):
             raise NotFound("部分文档不存在")
-        return list(rows)
+        return list(rows.values())

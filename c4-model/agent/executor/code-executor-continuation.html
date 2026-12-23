@@ -52,11 +52,11 @@
         ],
         [
           "+",
-          "recover(run_uuid, reason) -> TraceEvent（run.resumed）"
+          "takeover（run.resumed）"
         ],
         [
           "+",
-          "settle_cancelled(run_uuid)"
+          "cancellation"
         ]
       ],
       "at": [
@@ -73,7 +73,7 @@
       "methods": [
         [
           "+",
-          "settled(run) -> bool"
+          "settled(session, run) -> bool"
         ]
       ],
       "at": [
@@ -90,7 +90,7 @@
       "methods": [
         [
           "+",
-          "recover(run, reason) -> TraceEvent"
+          "recover(session, run, thread, relay, reason) -> Recovery（run.resumed 和要重放的调用）"
         ]
       ],
       "at": [
@@ -128,7 +128,7 @@
         ],
         [
           "+",
-          "unfinished_children(run_uuid) -> list[run_uuid]"
+          "unfinished_children_of(run_ids) -> list[UUID]"
         ]
       ],
       "at": [

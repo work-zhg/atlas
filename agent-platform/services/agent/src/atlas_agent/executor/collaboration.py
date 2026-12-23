@@ -25,15 +25,11 @@ from atlas_agent.executor.segment_data import Segment
 from ..approval import RunApprovalGate
 from ..config import Settings
 from ..db.models import Thread
-from ..providers.filesystem import make_workspace
-from ..providers.filesystem.skill_copy import resolve_skills, seed_session_skills
-from ..providers.llm.model_platform import for_session
+from ..domain.model_builder import ModelBuilder
+from ..domain.run_executor import DispatchRun
 from ..repositories.run import RunRepository
-from ..services.service_models import resolve_service_model, service_model_configured
-from ..skills import skill_directory
+from ..services.model_access import ModelResolver
 from ..stream.relay import EventRelay
-from .base import DispatchRun
-from .run_models import ModelBuilder
 
 if TYPE_CHECKING:
     pass
@@ -103,30 +99,7 @@ class Collaboration:
             parent_thread=segment.thread,
             parent_spec=segment.spec,
             agent_version_id=segment.agent_version_id,
-            seed_skills=self._seed_subagent_skills,
         )
-
-    async def _seed_subagent_skills(self, thread: Thread, sub: Any) -> None:
-        """把子智能体的技能拷进**它自己的** skills 前缀。
-
-        用的是子会话的 thread_id —— workspace 参数在这里无关紧要（只写 skills），
-        但仍按真实形态构造，免得将来有人在这里顺手读工作区时拿到错的根。
-        """
-        if not sub.skills:
-            return
-        fs = make_workspace(
-            self._settings,
-            thread.owner_uuid,
-            thread.thread_uuid,
-            thread.workspace_dir,
-            space=thread.space_prefix,
-        )
-        if fs is None:
-            return
-        metas, _skipped = await resolve_skills(
-            sub.skills, skill_directory(self._settings), with_descriptions=False
-        )
-        await seed_session_skills(fs, metas)
 
     def _auto_judge(self, segment: Segment) -> JudgePort | None:
         """自动模式的判断器的端口（engine 据此装 kernel/middleware/auto_judge.py）。智能体不允许
@@ -145,9 +118,9 @@ class Collaboration:
         thread = segment.thread
 
         async def setup() -> JudgeSetup | None:
-            found = await resolve_service_model(settings, "approval_judge")
+            found = await ModelResolver(settings).for_purpose("approval_judge")
             if found is None:
-                if not await service_model_configured("approval_judge"):
+                if not await ModelResolver.purpose_configured("approval_judge"):
                     return None
                 raise CapabilityUnavailable("自动模式判断器的模型现在用不了（原因见日志）")
             model = build_model(
@@ -158,7 +131,7 @@ class Collaboration:
                 ),
                 base_url=found.endpoint.base_url,
                 api_key=found.endpoint.api_key,
-                headers=for_session(found.endpoint, thread.thread_uuid).headers,
+                headers=found.endpoint.for_session(thread.thread_uuid).headers,
             )
             async with sessionmaker() as session:
                 instructions = await _judge_instructions(RunRepository(session), thread)

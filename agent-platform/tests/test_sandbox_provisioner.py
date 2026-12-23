@@ -145,9 +145,9 @@ async def test_idle_sandboxes_are_released(fake: FakeOpenSandbox, redis: Any) ->
     c = component(fake, redis, sandbox_idle_ttl_s=60.0)
     ws = new_workspace()
     ref = await c.native.ensure(ws, SandboxSpec())
-    assert await c.native.reap_idle() == 0  # 刚用过
+    assert await c.native.reaper.reap() == 0  # 刚用过
     await _age(redis, ref.sandbox_uuid, 120)
-    assert await c.native.reap_idle() == 1
+    assert await c.native.reaper.reap() == 1
     assert fake.deleted == [fake.created[0].id]
     assert await c.native.current(ws) is None
     history = await c.runtime.history(ref.sandbox_uuid)
@@ -163,13 +163,13 @@ async def test_a_running_command_blocks_idle_reaping(fake: FakeOpenSandbox, redi
     await ActivityLedger(redis).started(ref.sandbox_uuid, "cmd-left-behind")
     await _age(redis, ref.sandbox_uuid, 120)
 
-    assert await c.native.reap_idle() == 0
+    assert await c.native.reaper.reap() == 0
     assert fake.deleted == []
     assert await ActivityLedger(redis).running(ref.sandbox_uuid) == {cmd_id}  # 残留的那条被划掉
 
     fake.restart_execd(fake.created[0].id)  # 命令没了
     await _age(redis, ref.sandbox_uuid, 120)
-    assert await c.native.reap_idle() == 1
+    assert await c.native.reaper.reap() == 1
     assert fake.deleted == [fake.created[0].id]
 
 

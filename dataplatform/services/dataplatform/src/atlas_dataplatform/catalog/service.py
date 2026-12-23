@@ -20,7 +20,7 @@ from ..db.types import uuid7
 from ..errors import Invalid, NotFound, Unavailable
 from ..warehouse import Span, Zone
 from .definitions import SNAPSHOT_THIN_AFTER_DAYS, Topics, TransformFile
-from .graph import CatalogProblem, TaskGraph, TaskInfo
+from .graph import CatalogProblem, TaskDef, TaskGraph
 from .inspector import SqlInspector
 from .model import (
     Column,
@@ -33,7 +33,7 @@ from .model import (
     Topic,
 )
 from .policy import ColumnPolicy, SchemaChange
-from .reader import SourceError, SourceReader, SourceSpec, SourceView
+from .reader import ExportManifest, SourceError, SourceReader, SourceSpec
 from .repository import CatalogRepository
 
 __all__ = ["CatalogService", "RefreshNote"]
@@ -146,7 +146,7 @@ class CatalogService:
         return notes
 
     async def _apply(
-        self, repo: CatalogRepository, source: DataSource, views: list[SourceView]
+        self, repo: CatalogRepository, source: DataSource, views: list[ExportManifest]
     ) -> list[RefreshNote]:
         notes = []
         known = await repo.tables([_ods_name(v.view) for v in views])
@@ -187,7 +187,7 @@ class CatalogService:
             RefreshNote(source.code, None, f"清单里没有 {c} 了，停止同步") for c in gone
         ]
 
-    async def schema_change(self, task: TaskInfo, source: SourceSpec) -> SchemaChange:
+    async def schema_change(self, task: TaskDef, source: SourceSpec) -> SchemaChange:
         """同步开跑前再比一次：视图现在的列放不放得进我们这张表。"""
         assert task.export_view is not None
         views = {v.view: v for v in await self.reader.manifest(source)}
@@ -274,7 +274,7 @@ def _table_of(f: TransformFile) -> TableInfo:
     )
 
 
-def _ods_table(view: SourceView, known: TableInfo | None) -> tuple[TableInfo, SchemaChange]:
+def _ods_table(view: ExportManifest, known: TableInfo | None) -> tuple[TableInfo, SchemaChange]:
     """清单里的一张视图 → 原始层的一张表。已有的列只加不减：少了的留着，同步时会停下来说清楚。"""
     old = [c for c in known.columns if c != BIZ_DATE] if known else list(view.columns)
     change = ColumnPolicy.judge(old, view.columns)

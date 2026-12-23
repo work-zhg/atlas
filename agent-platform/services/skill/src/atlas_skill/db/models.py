@@ -36,6 +36,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..errors import Conflict, Invalid
+from ..versions.report import ScanReport
+from ..versions.status import VersionStatus
 from .types import JSONType, UTCDateTime, UUIDType, utcnow, uuid7
 
 NAMING_CONVENTION = {
@@ -55,9 +57,9 @@ NAMING_CONVENTION = {
 #:
 #: ★ 没有 draft / scanning：扫描是同步做完的（≤ 20MB 的正则扫描，毫秒级），
 #:   多一个中间态只会多一种「进程重启后卡在半路」的情况。
-SKILL_STATUSES = ("pending_review", "rejected", "published", "disabled", "revoked")
+SKILL_STATUSES = tuple(s.value for s in VersionStatus)
 #: 运行时看得见的状态。草稿态（pending_review / rejected）结构性地拿不到。
-RUNTIME_VISIBLE = ("published", "disabled", "revoked")
+RUNTIME_VISIBLE = tuple(s.value for s in VersionStatus.runtime_visible())
 #: 技能的来源（值对象 SkillSource）。builtin 只剩多租户之前登记的（adopt）；market = 从技能
 #: 市场拷来的（版本号与市场一致，不能在租户里上传新版本）
 SKILL_SOURCES = ("builtin", "tenant", "imported", "market")
@@ -163,32 +165,32 @@ class SkillVersion(TenantOwned, _Row, Base):
     def runtime_visible(self) -> bool:
         return self.status in RUNTIME_VISIBLE
 
+    @property
+    def report(self) -> ScanReport:
+        return ScanReport.from_json(self.scan_result)
+
+    @report.setter
+    def report(self, value: ScanReport) -> None:
+        self.scan_result = value.as_json()
+
     def review(self, reviewer: str, note: str, *, approve: bool) -> None:
         """记下审查结论（通过的还要经发布流水线才变成 published）。"""
         now = utcnow()
         self.reviewed_by, self.reviewed_at, self.review_note = reviewer, now, note
-        self.scan_result = {
-            **self.scan_result,
-            "review": {
-                "result": "pass" if approve else "reject",
-                "by": reviewer,
-                "at": now.isoformat(),
-                "note": note,
-            },
-        }
+        self.report = self.report.reviewed("pass" if approve else "reject", reviewer, now, note)
         if not approve:
-            self.status = "rejected"
+            self.status = VersionStatus.REJECTED
 
     def publish_as(self, version: int, storage_key: str, *, actor: str) -> None:
-        self.version, self.status, self.storage_key = version, "published", storage_key
+        self.version, self.status, self.storage_key = version, VersionStatus.PUBLISHED, storage_key
         self.published_by, self.published_at = actor, utcnow()
 
     def change_status(self, action: str, reason: str | None) -> None:
         """停用 / 启用 / 紧急下架。★ revoked 不可撤销：要恢复只能发新版本。"""
         transitions = {
-            "disable": (("published",), "disabled"),
-            "enable": (("disabled",), "published"),
-            "revoke": (("published", "disabled"), "revoked"),
+            "disable": ((VersionStatus.PUBLISHED,), VersionStatus.DISABLED),
+            "enable": ((VersionStatus.DISABLED,), VersionStatus.PUBLISHED),
+            "revoke": ((VersionStatus.PUBLISHED, VersionStatus.DISABLED), VersionStatus.REVOKED),
         }
         if action not in transitions:
             raise Invalid(f"未知操作 {action!r}")

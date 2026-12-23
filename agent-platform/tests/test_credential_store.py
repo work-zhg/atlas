@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from atlas_agent.cli.translate.acp_v1 import AcpV1Translator
+from atlas_agent.cli.translate.acp_v1 import CliUpdateTranslator
 from atlas_agent.config import get_settings
 from atlas_agent.credentials.delivery import CredentialDelivery, UsageLog
 from atlas_agent.credentials.delivery.mask import REDACTED, SecretMask
@@ -621,7 +621,7 @@ async def test_tool_governor_redacts_tool_results() -> None:
 
 def test_cli_translator_redacts_tool_output() -> None:
     mask, line = _mask()
-    translator = AcpV1Translator(redact=mask.redact)
+    translator = CliUpdateTranslator(redact=mask.redact)
     update = {
         "update": {
             "sessionUpdate": "tool_call_update",

@@ -9,7 +9,7 @@
     公有 / 私有  公有的谁都能选；私有的授权给人或部门后才能选（授权在用户中心：数据编码 Model，
                 数据标识 = 模型名）
 
-★ 改完按租户递增配置版本号（notify.mark）；公有改私有、删除、停用会影响 Key 的有效模型，由调用方
+★ 改完按租户递增配置版本号（ConfigNotifier）；公有改私有、删除、停用会影响 Key 的有效模型，由调用方
   （接口层）接着重算受影响的 Key。
 """
 
@@ -25,9 +25,10 @@ from uuid import UUID
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import audit, notify
+from .audit import AuditLog
 from .db.models import GwAccount, GwModel, GwRoute
 from .errors import Conflict, Invalid, NotFound
+from .notify import ConfigNotifier
 from .perms import Grant, Permissions
 from .provider import PROVIDERS
 from .shared.kernel import ModelCaps, Price
@@ -86,7 +87,7 @@ class ModelRegistry:
         return {m.name: m for m in await self.rows()}
 
     async def catalog(self) -> dict[str, Any]:
-        """本企业能用的全部模型：自己登记的（GwModel）加上从模型市场添加的（market.MarketView）。
+        """本企业能用的全部模型：自己登记的（GwModel）加上从模型市场添加的（market.Adoption）。
 
         两种对外的样子一样（名字、类型、可见范围、启用、能力、价格）：Key 能选什么、有效模型、
         内部目录都按它判断。名字全平台唯一，不会撞。"""
@@ -144,8 +145,10 @@ class ModelRegistry:
         await self.perms.register(row.name, row.display_name, actor)
         if grants:
             await self.perms.grant(row.name, actor, list(grants))
-        audit.record(self.session, actor=actor, action="model.create", target=f"model:{row.name}")
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        AuditLog.record(
+            self.session, actor=actor, action="model.create", target=f"model:{row.name}"
+        )
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
         return row
 
     async def update(self, row: GwModel, data: ModelInput, *, actor: str) -> bool:
@@ -166,29 +169,33 @@ class ModelRegistry:
         await self._set_routes(row, data.routes, accounts)
         if renamed:
             await self.perms.rename(row.name, row.display_name)
-        audit.record(self.session, actor=actor, action="model.update", target=f"model:{row.name}")
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        AuditLog.record(
+            self.session, actor=actor, action="model.update", target=f"model:{row.name}"
+        )
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
         return affects_keys
 
     async def set_enabled(self, row: GwModel, enabled: bool, *, actor: str) -> None:
         row.enabled = enabled
         row.updated_by = actor
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="model.enable" if enabled else "model.disable",
             target=f"model:{row.name}",
         )
-        notify.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=row.tenant_uuid, tenant_changed=True)
 
     async def delete(self, row: GwModel, *, actor: str) -> None:
         tenant_uuid = row.tenant_uuid
         await self.session.execute(delete(GwRoute).where(GwRoute.model_uuid == row.uuid))
-        audit.record(self.session, actor=actor, action="model.delete", target=f"model:{row.name}")
+        AuditLog.record(
+            self.session, actor=actor, action="model.delete", target=f"model:{row.name}"
+        )
         await self.session.delete(row)
         await self.session.flush()
         await self.perms.remove(row.name)
-        notify.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
 
     # ── 线路 ───────────────────────────────────────────────────────────
 

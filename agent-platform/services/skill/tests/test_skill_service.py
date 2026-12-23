@@ -10,7 +10,7 @@ from atlas_skill.check.package import RawPackage
 from atlas_skill.db.models import SkillVersion
 from atlas_skill.db.session import get_sessionmaker
 from atlas_skill.errors import Conflict, Forbidden, Invalid, NotFound
-from atlas_skill.store.layout import legacy_prefix, published_prefix
+from atlas_skill.store.layout import StorageLayout
 from atlas_skill.versions.service import SkillService
 from skill_testkit import TEST_TENANT, skill_files
 
@@ -43,7 +43,7 @@ async def test_builtin_upload_is_refused(svc: SkillService) -> None:
 async def test_published_package_lives_under_tenant(svc: SkillService, storage) -> None:  # type: ignore[no-untyped-def]
     row = await _release(svc, _pkg())
     assert (row.status, row.version) == ("published", 1)
-    assert row.storage_key == published_prefix("demo", 1) == f"{TEST_TENANT}/_skills/demo/1/"
+    assert row.storage_key == StorageLayout.published("demo", 1) == f"{TEST_TENANT}/_skills/demo/1/"
     assert storage.list_keys(f"{TEST_TENANT}/_skills/demo/1/") == [
         f"{TEST_TENANT}/_skills/demo/1/SKILL.md"
     ]
@@ -143,15 +143,15 @@ async def test_catalog_hides_unreleased_and_latest_is_published_only(svc: SkillS
 
 
 async def test_publish_clears_residue_from_failed_attempt(svc: SkillService, storage) -> None:  # type: ignore[no-untyped-def]
-    storage.put_tree(published_prefix("demo", 1), {"stale.md": b"left over"})
+    storage.put_tree(StorageLayout.published("demo", 1), {"stale.md": b"left over"})
     await _release(svc, _pkg())
     expected = [f"{TEST_TENANT}/_skills/demo/1/SKILL.md"]
-    assert storage.list_keys(published_prefix("demo", 1)) == expected
+    assert storage.list_keys(StorageLayout.published("demo", 1)) == expected
 
 
 async def test_adopt_existing_package(svc: SkillService, storage) -> None:  # type: ignore[no-untyped-def]
     """多租户之前放在桶根 _skills/ 的包：原地登记进当前租户，对象不动。"""
-    storage.put_tree(legacy_prefix("legacy", 3), skill_files(name="legacy") | {"a.py": b"x"})
+    storage.put_tree(StorageLayout.legacy("legacy", 3), skill_files(name="legacy") | {"a.py": b"x"})
     row = await svc.adopt("legacy", 3, actor="ops")
     assert (row.status, row.version, row.has_scripts, row.file_count) == ("published", 3, True, 2)
     assert row.storage_key == "_skills/legacy/3/"
@@ -162,7 +162,7 @@ async def test_adopt_existing_package(svc: SkillService, storage) -> None:  # ty
 
 
 async def test_adopt_rejects_name_mismatch(svc: SkillService, storage) -> None:  # type: ignore[no-untyped-def]
-    storage.put_tree(legacy_prefix("dir-name", 1), skill_files(name="other-name"))
+    storage.put_tree(StorageLayout.legacy("dir-name", 1), skill_files(name="other-name"))
     with pytest.raises(Invalid, match="不一致"):
         await svc.adopt("dir-name", 1, actor="ops")
 

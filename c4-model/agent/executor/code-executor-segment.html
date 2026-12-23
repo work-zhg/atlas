@@ -117,6 +117,10 @@
         [
           "+",
           "hold_end(event) · release_end()"
+        ],
+        [
+          "+",
+          "archived()（归档已落库，清空攒着的）"
         ]
       ],
       "at": [
@@ -133,11 +137,11 @@
       "methods": [
         [
           "+",
-          "add(update)"
+          "extend(messages)"
         ],
         [
           "+",
-          "checkpoint_rows() · pending_mode · pending_state"
+          "checkpoint_rows()"
         ]
       ],
       "at": [
@@ -154,7 +158,15 @@
       "methods": [
         [
           "+",
-          "checkpoint(run_uuid, transcript, events)（LeaseLost）"
+          "observe(event)（记下变了的审批模式、待办）"
+        ],
+        [
+          "+",
+          "checkpoint(rows, events)（LeaseLost）"
+        ],
+        [
+          "+",
+          "save_changes(session)"
         ]
       ],
       "at": [
@@ -171,15 +183,15 @@
       "methods": [
         [
           "+",
-          "archive(events)"
+          "archive_events(events, *, thread_id)"
         ],
         [
           "+",
-          "archived(thread_uuid, seqs) -> set[int]"
+          "archived_events(run_id, *, after_seq) -> list[RunEvent]"
         ],
         [
           "+",
-          "floor(thread_uuid) -> int"
+          "thread_seq_floor(thread_id) -> int"
         ]
       ],
       "at": [
@@ -225,7 +237,7 @@
         ],
         [
           "+",
-          "advance(run_uuid, seq, owner)"
+          "checkpoint(run_id, *, owner, last_seq)"
         ],
         [
           "+",
@@ -240,7 +252,7 @@
     {
       "id": "record",
       "kind": "class",
-      "name": "RunRecord",
+      "name": "Run",
       "stereotype": "聚合根",
       "responsibility": "一个 run 的执行记录：状态、租约、挂起现场、审批模式、序号水位、用量。状态只有 queued → running → suspended / succeeded / failed / cancelled / interrupted。「等人」不再是一个状态：挂起时在等审批或提问，看 waiting_on 里的原因；CLI 在线等权限（进程还在跑），看 awaiting_user。",
       "attributes": [
@@ -261,16 +273,7 @@
           "lease: Lease · last_seq · usage"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "mark_running() · suspend(waiting_on)"
-        ],
-        [
-          "+",
-          "finish(status, usage, error)"
-        ]
-      ],
+      "methods": null,
       "at": [
         3.75,
         4.5

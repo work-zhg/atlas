@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -26,9 +26,10 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from ..audit import AuditLog
 from ..check.package import Limits, RawPackage
-from ..check.scanner import content_scan, parse, similarity_scan
+from ..check.scanner import LayerResult
+from ..check.service import PackageCheck
 from ..db.models import Skill, SkillVersion
 from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Invalid, NotFound
@@ -43,6 +44,8 @@ from ..schemas import (
 from ..settings import SkillSettings
 from ..store.objects import SkillStorage
 from ..store.store import SkillStore
+from ..versions.report import ScanReport
+from ..versions.status import VersionStatus
 from .pipeline import PublishPipeline
 from .policy import ReviewPolicy
 from .repository import SkillRepository
@@ -119,7 +122,7 @@ class SkillService:
         第 1 层（归档）已在读包时做完；这里做第 2、3 层与描述冲突检查。
         """
         self.policy.check_source(source, origin_url)
-        parsed = parse(pkg, description_max=self.settings.skill_description_max_chars)
+        parsed = PackageCheck.parse(pkg, description_max=self.settings.skill_description_max_chars)
         skill = await self.repo.lock_skill(parsed.slug)
         if skill is None:
             skill = Skill(
@@ -148,7 +151,7 @@ class SkillService:
             skill=skill,
             skill_uuid=skill.uuid,
             version=None,
-            status="pending_review",
+            status=VersionStatus.PENDING_REVIEW,
             description=parsed.description,
             frontmatter=parsed.frontmatter,
             storage_key=prefix,
@@ -157,22 +160,18 @@ class SkillService:
             file_count=len(parsed.files),
             has_scripts=parsed.has_scripts,
             files=parsed.files,
-            scan_result={
-                "archive": {"result": "pass", "hits": []},
-                "structure": {"result": "pass", "hits": []},
-                "content": content_scan(pkg),
-                "similarity": similarity_scan(
+            scan_result=ScanReport.of(
+                PackageCheck.content_scan(pkg),
+                PackageCheck.similarity_scan(
                     parsed.description, others, threshold=self.settings.skill_similarity_warn
                 ),
-                "review": None,
-                "history": [],
-            },
+            ).as_json(),
             uploaded_by=actor,
         )
         self.session.add(row)
         # 部分唯一索引兜底：同一技能同时只能有一个待审查的上传
         await self._flush(f"技能 {parsed.slug} 已有一个待审查的上传，先处理它")
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="skill.upload",
@@ -194,12 +193,12 @@ class SkillService:
         self, upload_id: UUID, *, reviewer: str, approve: bool, note: str
     ) -> SkillVersion:
         row = await self.repo.by_upload(upload_id, lock=True)
-        if row.status != "pending_review":
+        if row.status != VersionStatus.PENDING_REVIEW:
             raise Conflict(f"该上传当前状态是 {row.status}，不在待审查中")
         self.policy.check_reviewer(reviewer, row.uploaded_by)
         draft = row.storage_key
         row.review(reviewer, note, approve=approve)
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=reviewer,
             action="skill.approve" if approve else "skill.reject",
@@ -221,7 +220,7 @@ class SkillService:
         """停用 / 启用 / 紧急下架。"""
         row = await self.repo.version(slug, version, lock=True)
         row.change_status(action, reason)
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action=f"skill.{action}",
@@ -248,7 +247,7 @@ class SkillService:
         if not files:
             raise NotFound(f"源仓库里没有 {prefix}")
         pkg = RawPackage(files=files)
-        parsed = parse(pkg, description_max=self.settings.skill_description_max_chars)
+        parsed = PackageCheck.parse(pkg, description_max=self.settings.skill_description_max_chars)
         if parsed.slug != slug:
             raise Invalid(f"SKILL.md 里的 name 是 {parsed.slug!r}，与目录名 {slug!r} 不一致")
         skill = await self.repo.lock_skill(slug)
@@ -260,7 +259,7 @@ class SkillService:
             skill=skill,
             skill_uuid=skill.uuid,
             version=version,
-            status="published",
+            status=VersionStatus.PUBLISHED,
             description=parsed.description,
             frontmatter=parsed.frontmatter,
             storage_key=prefix,
@@ -269,14 +268,9 @@ class SkillService:
             file_count=len(parsed.files),
             has_scripts=parsed.has_scripts,
             files=parsed.files,
-            scan_result={
-                "archive": {"result": "pass", "hits": []},
-                "structure": {"result": "pass", "hits": []},
-                "content": content_scan(pkg),
-                "similarity": {"result": "pass", "hits": []},
-                "review": {"result": "adopted", "by": actor, "at": now.isoformat()},
-                "history": [],
-            },
+            scan_result=ScanReport.of(PackageCheck.content_scan(pkg), LayerResult())
+            .reviewed("adopted", actor, now)
+            .as_json(),
             uploaded_by=actor,
             reviewed_by=actor,
             reviewed_at=now,
@@ -285,7 +279,7 @@ class SkillService:
             published_at=now,
         )
         self.session.add(row)
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="skill.adopt",
@@ -325,7 +319,7 @@ class SkillService:
                 skill=skill,
                 skill_uuid=skill.uuid,
                 version=pkg.version,
-                status="published",
+                status=VersionStatus.PUBLISHED,
                 description=pkg.description,
                 frontmatter=pkg.frontmatter,
                 storage_key=dst,
@@ -334,7 +328,7 @@ class SkillService:
                 file_count=pkg.file_count,
                 has_scripts=pkg.has_scripts,
                 files=pkg.files,
-                scan_result={**pkg.scan_result, "history": []},
+                scan_result=replace(ScanReport.from_json(pkg.scan_result), history=()).as_json(),
                 uploaded_by=actor,
                 reviewed_by=pkg.published_by,
                 reviewed_at=pkg.published_at,
@@ -343,7 +337,7 @@ class SkillService:
                 published_at=utcnow(),
             )
         )
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="skill.install",
@@ -362,20 +356,18 @@ class SkillService:
     async def rescan(self, slug: str, version: int, *, actor: str) -> SkillVersion:
         """规则升级后重扫存量版本：结果只追加到 history，不改版本内容。"""
         row = await self.repo.released(slug, version)
-        result = content_scan(RawPackage(files=await self.store.read_tree(row.storage_key)))
-        history = [
-            *row.scan_result.get("history", []),
-            {"at": utcnow().isoformat(), "by": actor, "content": result},
-        ]
-        row.scan_result = {**row.scan_result, "history": history}
-        audit.record(
+        result = PackageCheck.content_scan(
+            RawPackage(files=await self.store.read_tree(row.storage_key))
+        )
+        row.report = row.report.rescanned(result, actor, utcnow())
+        AuditLog.record(
             self.session,
             actor=actor,
             action="skill.rescan",
             target_kind="skill",
             target_id=slug,
             version=version,
-            result=result["result"],
+            result=result.result,
         )
         await self.session.flush()
         return row
@@ -389,7 +381,9 @@ class SkillService:
             versions = sorted(by_skill.get(skill.uuid, []), key=lambda v: v.version or 0)
             if not versions:
                 continue  # 只有待审查 / 被拒的上传 —— 运行时不该知道它存在
-            latest = next((v for v in reversed(versions) if v.status == "published"), None)
+            latest = next(
+                (v for v in reversed(versions) if v.status == VersionStatus.PUBLISHED), None
+            )
             items.append(
                 SkillCatalogItem(
                     slug=skill.slug,
@@ -442,7 +436,7 @@ class SkillService:
             raise NotFound(f"包里没有文件 {path}")
         if meta["size"] > FILE_VIEW_MAX_BYTES:
             raise Invalid(f"文件 {meta['size']} 字节，超过在线查看上限")
-        if row.status == "rejected":
+        if row.status == VersionStatus.REJECTED:
             raise NotFound("被拒的上传已删除包内容")
         try:
             return await self.store.read(row.storage_key, path)
@@ -501,7 +495,7 @@ def _admin_out(row: SkillVersion) -> SkillVersionAdminOut:
 
 
 def _detail_out(skill: Skill, rows: list[SkillVersion]) -> SkillDetailOut:
-    published = [r.version for r in rows if r.status == "published" and r.version]
+    published = [r.version for r in rows if r.status == VersionStatus.PUBLISHED and r.version]
     return SkillDetailOut(
         slug=skill.slug,
         source=skill.source,  # type: ignore[arg-type]

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from ..access import AdminPrincipal, Operation
 from ..audit import AuditEvent
+from ..audit.usage import UsageStats
 from ..keys import Key, RotationPolicy, VersionState
 
 
@@ -55,10 +56,7 @@ def key_detail(
     key: Key,
     *,
     summary: dict[str, Any],
-    last_read: dict[int, datetime],
-    denied_since: dict[int, int],
-    last_call: dict[str, datetime],
-    by_caller: dict[str, dict[str, Any]],
+    usage: UsageStats,
     rotation_days: int,
 ) -> dict[str, Any]:
     callers: dict[str, list[str]] = summary["callers"]
@@ -73,9 +71,9 @@ def key_detail(
                 "state_changed_at": iso(v.state_changed_at),
                 "destroy_after": iso(v.destroy_after),
                 "destroyed_at": iso(v.destroyed_at),
-                "last_read": iso(last_read.get(v.version)),
+                "last_read": iso(usage.last_read.get(v.version)),
                 # 停用（待销毁）以来被拒几次：被拒过就说明还有人在用
-                "denied_since_disabled": denied_since.get(v.version, 0),
+                "denied_since_disabled": usage.denied_since.get(v.version, 0),
             }
             for v in key.versions
         ],
@@ -83,9 +81,9 @@ def key_detail(
             {
                 "caller": c,
                 "ops": ops,
-                "last_call": iso(last_call.get(c)),
+                "last_call": iso(usage.last_call.get(c)),
                 "last24h": {
-                    k: by_caller.get(c, {}).get(k, 0)
+                    k: usage.by_caller.get(c, {}).get(k, 0)
                     for k in ("encrypt", "decrypt", "rewrap", "data_key", "denied", "failed")
                 },
             }
@@ -99,8 +97,7 @@ def key_detail(
                 "last": iso(s["last"]),
                 "action": s["denied_action"],
             }
-            for c, s in sorted(by_caller.items())
-            if s["not_granted"] and c not in callers
+            for c, s in usage.denied_callers(callers)
         ],
     }
 

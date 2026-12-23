@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
-from ..db.types import JSONType, UTCDateTime, UUIDType
+from ..db.types import JSONType, UTCDateTime, UUIDType, utcnow
 from .status import NodeStatus, ProcessStatus, ReviewStatus, check_in
 
 __all__ = [
@@ -88,6 +88,11 @@ class ProcessNode(TenantOwned, Keys, Base):
         CheckConstraint(check_in("status", NodeStatus), name="status_enum"),
     )
 
+    def lock_agent(self, agent: tuple[Any, str, UUID | None] | None) -> None:
+        """锁定执行的数字员工（角色表里的一项）；团队没有可用的就先空着，投递时再补锁。"""
+        self.atlas_agent_id = agent[1] if agent else None
+        self.agent_uid = agent[2] if agent else None
+
 
 class Submission(TenantOwned, Keys, Stamped, Base):
     """一次提交：第几轮、从流程空间选了哪些文件。只记路径，不存内容、不做版本。"""
@@ -130,6 +135,9 @@ class ReviewRound(TenantOwned, Keys, Stamped, Base):
         CheckConstraint("stage IN ('exit','admit')", name="stage_enum"),
         CheckConstraint(check_in("status", ReviewStatus), name="status_enum"),
     )
+
+    def close(self, status: ReviewStatus) -> None:
+        self.status, self.closed_at = status, utcnow()
 
 
 class Vote(TenantOwned, Keys, Stamped, Base):

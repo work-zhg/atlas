@@ -47,7 +47,7 @@ from . import wiring
 from .access.usercenter import UserCenterGateway
 from .catalog.provision import add_service
 from .catalog.service import ServiceCatalog
-from .db.models import McpApiKey, McpPlatformService, McpService
+from .db.models import ApiKey, McpPlatformService, McpService
 from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError
 from .kms import CLIENT_KEY, UPSTREAM_KEY, kms_client, seal
@@ -205,19 +205,17 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
     async def fetch_keys() -> list[tuple[UUID, UUID]]:
         async with sessionmaker() as session:
             rows = await session.execute(
-                select(McpApiKey.uuid, McpApiKey.tenant_uuid).where(
-                    McpApiKey.key_type == "client",
-                    McpApiKey.secret_kms.is_(None),
-                    McpApiKey.secret.is_not(None),
+                select(ApiKey.uuid, ApiKey.tenant_uuid).where(
+                    ApiKey.key_type == "client",
+                    ApiKey.secret_kms.is_(None),
+                    ApiKey.secret.is_not(None),
                 )
             )
             return list(rows)
 
     async def move_key(uuid: UUID) -> None:
         async with sessionmaker() as session:
-            key = await session.scalar(
-                select(McpApiKey).where(McpApiKey.uuid == uuid).with_for_update()
-            )
+            key = await session.scalar(select(ApiKey).where(ApiKey.uuid == uuid).with_for_update())
             if key is None or key.secret_kms or not key.secret:
                 return
             key.secret_kms = await seal(kms, CLIENT_KEY, key.secret)

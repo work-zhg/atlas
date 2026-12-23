@@ -7,22 +7,18 @@ from typing import Any
 
 import pytest
 from atlas_knowledge.errors import Invalid
-from atlas_knowledge.index.keyword import bm25_document, bm25_query, tokenize
+from atlas_knowledge.index.keyword import Bm25Encoder, tokenize
 from atlas_knowledge.parse.extractor import extract
 from atlas_knowledge.ragdoc import Document
 from atlas_knowledge.retrieval.rerank import reorder
 from atlas_knowledge.segment.cleaner import clean
-from atlas_knowledge.segment.index_processor import (
-    AUTOMATIC_RULES,
-    normalize_process_rule,
-    transform,
-)
-from atlas_knowledge.segment.splitter import FixedRecursiveCharacterTextSplitter
+from atlas_knowledge.segment.index_processor import AUTOMATIC_RULES, Chunker
+from atlas_knowledge.segment.splitter import RecursiveSplitter
 
 
 def test_splitter_respects_size_and_overlap() -> None:
     text = "。".join(f"第{i}句话讲的是知识库的分段规则" for i in range(200))
-    sp = FixedRecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=20, fixed_separator="\n")
+    sp = RecursiveSplitter(chunk_size=100, chunk_overlap=20, fixed_separator="\n")
     chunks = sp.split_text(text)
     assert len(chunks) > 10
     assert all(len(c) <= 100 for c in chunks)
@@ -31,15 +27,13 @@ def test_splitter_respects_size_and_overlap() -> None:
 
 
 def test_splitter_fixed_separator_first() -> None:
-    sp = FixedRecursiveCharacterTextSplitter(chunk_size=500, fixed_separator="\\n\\n")
+    sp = RecursiveSplitter(chunk_size=500, fixed_separator="\\n\\n")
     assert sp.split_text("甲段\n\n乙段\n\n丙段") == ["甲段", "乙段", "丙段"]
 
 
 def test_splitter_literal_separator_not_regex() -> None:
     # ". " 不能被当成正则「任意字符 + 空格」
-    sp = FixedRecursiveCharacterTextSplitter(
-        chunk_size=12, fixed_separator="", separators=[". ", ""]
-    )
+    sp = RecursiveSplitter(chunk_size=12, fixed_separator="", separators=[". ", ""])
     out = sp.split_text("ab cd ef gh. ij kl mn op")
     assert out[0].startswith("ab cd ef gh")
 
@@ -61,16 +55,16 @@ def test_cleaner_rules() -> None:
 
 
 def test_normalize_rules() -> None:
-    mode, rules = normalize_process_rule("automatic", None, doc_form="text_model", max_length=4000)
+    mode, rules = Chunker.normalize_rule("automatic", None, doc_form="text_model", max_length=4000)
     assert mode == "automatic" and rules == AUTOMATIC_RULES
     with pytest.raises(Invalid):
-        normalize_process_rule(
+        Chunker.normalize_rule(
             "custom",
             {"segmentation": {"separator": "\n", "max_tokens": 10}},
             doc_form="text_model",
             max_length=4000,
         )
-    _, h = normalize_process_rule(
+    _, h = Chunker.normalize_rule(
         "hierarchical", {"parent_mode": "full_doc"}, doc_form="hierarchical_model", max_length=4000
     )
     assert h["parent_mode"] == "full_doc" and "segmentation" not in h
@@ -78,7 +72,7 @@ def test_normalize_rules() -> None:
 
 def test_parent_child_transform() -> None:
     body = "\n\n".join("\n".join(f"第{p}段第{c}行内容" * 3 for c in range(5)) for p in range(3))
-    _, rules = normalize_process_rule(
+    _, rules = Chunker.normalize_rule(
         "hierarchical",
         {
             "parent_mode": "paragraph",
@@ -88,14 +82,14 @@ def test_parent_child_transform() -> None:
         doc_form="hierarchical_model",
         max_length=4000,
     )
-    parents = transform([Document(body)], doc_form="hierarchical_model", rules=rules)
+    parents = Chunker.transform_text([Document(body)], doc_form="hierarchical_model", rules=rules)
     assert len(parents) == 3
     assert all(p.children and len(p.children) == 5 for p in parents)
 
-    _, full = normalize_process_rule(
+    _, full = Chunker.normalize_rule(
         "hierarchical", {"parent_mode": "full_doc"}, doc_form="hierarchical_model", max_length=4000
     )
-    (only,) = transform([Document(body)], doc_form="hierarchical_model", rules=full)
+    (only,) = Chunker.transform_text([Document(body)], doc_form="hierarchical_model", rules=full)
     assert only.children and len(only.children) >= 3
 
 
@@ -140,9 +134,9 @@ def test_extractors() -> None:
 
 def test_bm25_tokens() -> None:
     assert "退款" in tokenize("如何申请退款？")
-    idx, val = bm25_document("退款 退款 发票")
+    idx, val = Bm25Encoder.document("退款 退款 发票")
     assert len(idx) == 2 and max(val) > min(val)
-    q_idx, q_val = bm25_query("退款的流程")
+    q_idx, q_val = Bm25Encoder.query("退款的流程")
     assert q_val == [1.0] * len(q_idx)
 
 
@@ -153,12 +147,12 @@ def test_reorder() -> None:
 async def test_collection_created_by_another_worker_meanwhile() -> None:
     """新库的头两篇同时入库：查的时候还没有 collection，建的时候别的进程刚建好 → 当作已存在
     （原先 409，那篇文档入库失败；多人验证 2026-12-14 #4）。"""
-    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from atlas_knowledge.index.vdb.qdrant import QdrantStore
     from qdrant_client import AsyncQdrantClient
 
     client = AsyncQdrantClient(location=":memory:")
-    assert await QdrantVector(client, "kb_race").create(8) is True
-    late = QdrantVector(client, "kb_race")
+    assert await QdrantStore(client, "kb_race").create(8) is True
+    late = QdrantStore(client, "kb_race")
     seen_absent = False
 
     async def stale_exists(name: str) -> bool:
@@ -171,7 +165,7 @@ async def test_collection_created_by_another_worker_meanwhile() -> None:
     client.collection_exists = stale_exists  # type: ignore[method-assign]
     assert await late.create(8) is False
     with pytest.raises(RuntimeError):  # 建失败且确实没有 collection：照常抛
-        await QdrantVector(_Broken(), "kb_none").create(8)
+        await QdrantStore(_Broken(), "kb_none").create(8)
     await client.close()
 
 
@@ -205,10 +199,10 @@ def test_breaker_opens_after_consecutive_failures_and_cools_down() -> None:
 
 async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> None:
     """建议门槛是系统参数（模型名 → 门槛）：换模型、重新校准不用发版（Demo 式代码排查 #3）。"""
-    from atlas_knowledge.retrieval.pipeline import (
+    from atlas_knowledge.dataset.retrieval_config import (
         HYBRID_THRESHOLDS,
         SEMANTIC_THRESHOLDS,
-        new_dataset_retrieval_config,
+        RetrievalConfig,
         suggested_thresholds,
     )
 
@@ -221,23 +215,23 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
 
     builtin = Config()
     bge = await suggested_thresholds(builtin, "BAAI/bge-small-zh-v1.5")
-    cfg = new_dataset_retrieval_config(None, suggested=bge)
+    cfg = RetrievalConfig.for_new_dataset(None, suggested=bge)
     assert cfg["search_method"] == "hybrid_search" and cfg["reranking_enable"]
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.42)
-    cfg = new_dataset_retrieval_config({"search_method": "semantic_search"}, suggested=bge)
+    cfg = RetrievalConfig.for_new_dataset({"search_method": "semantic_search"}, suggested=bge)
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.55)
     # 调用方给了门槛开关：按调用方的
-    cfg = new_dataset_retrieval_config({"score_threshold_enabled": False}, suggested=bge)
+    cfg = RetrievalConfig.for_new_dataset({"score_threshold_enabled": False}, suggested=bge)
     assert cfg["score_threshold_enabled"] is False
     # 没校准过的模型、只校准了语义的模型（混合不开）、关键词检索：不开门槛
-    other = new_dataset_retrieval_config(
+    other = RetrievalConfig.for_new_dataset(
         None, suggested=await suggested_thresholds(builtin, "fake-embedding")
     )
     assert other["search_method"] == "hybrid_search" and not other["score_threshold_enabled"]
     q4b = await suggested_thresholds(builtin, "qwen3-embedding-4b")
     assert q4b == {"semantic_search": 0.5}
-    assert not new_dataset_retrieval_config(None, suggested=q4b)["score_threshold_enabled"]
-    ft = new_dataset_retrieval_config({"search_method": "full_text_search"}, suggested=bge)
+    assert not RetrievalConfig.for_new_dataset(None, suggested=q4b)["score_threshold_enabled"]
+    ft = RetrievalConfig.for_new_dataset({"search_method": "full_text_search"}, suggested=bge)
     assert not ft["score_threshold_enabled"]
     # 运营登记了新模型的校准结果：马上生效
     ops = Config(
@@ -253,7 +247,7 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
 
 
 def test_markdown_frontmatter_and_html_comments() -> None:
-    from atlas_knowledge.parse import parse
+    from atlas_knowledge.parse import ParserRouter
 
     md = (
         "---\n"
@@ -266,7 +260,7 @@ def test_markdown_frontmatter_and_html_comments() -> None:
         "```html\n<!-- 代码里的注释留着 -->\n```\n"
         "<!-- @include: @article-footer.snippet.md -->\n"
     )
-    ir = parse("java-thread-pool-summary.md", md.encode())
+    ir = ParserRouter.parse("java-thread-pool-summary.md", md.encode())
     text = ir.blocks[0].text
     assert ir.meta["title"] == "Java 线程池详解"
     assert text.startswith("讲线程池的参数和原理。"), "description 作正文第一段"
@@ -274,7 +268,7 @@ def test_markdown_frontmatter_and_html_comments() -> None:
     assert "@include" not in text and "池化技术很常见。" in text
     assert "<!-- 代码里的注释留着 -->" in text
     # 没有 frontmatter、或者只是正文里的分隔线：原样
-    plain = parse("a.md", "正文\n\n---\n\n不是 frontmatter\n---\n".encode())
+    plain = ParserRouter.parse("a.md", "正文\n\n---\n\n不是 frontmatter\n---\n".encode())
     assert "title" not in plain.meta and plain.blocks[0].text.startswith("正文")
 
 
@@ -303,27 +297,27 @@ class _FakeQdrant:
 
 async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() -> None:
     import httpx
-    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from atlas_knowledge.index.vdb.qdrant import QdrantStore
     from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
     known: set[str] = set()
     client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("连接断开"))])
-    store = QdrantVector(client, "kb_a", known)  # type: ignore[arg-type]
+    store = QdrantStore(client, "kb_a", known)  # type: ignore[arg-type]
     hits = await store.search_by_vector([0.1], top_k=4, with_vectors=False)
     assert [h.id for h in hits] == ["p1"] and len(client.queries) == 2, "读断后重试一次"
     assert client.queries[0]["with_vectors"] is False
-    await QdrantVector(client, "kb_a", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+    await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
     assert client.exists_calls == 1, "确认存在过就不再问"
 
     # 连续两次读断：抛出（应用层回 503）
     client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("x"))] * 2)
     with pytest.raises(ResponseHandlingException):
-        await QdrantVector(client, "kb_b", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+        await QdrantStore(client, "kb_b", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
 
     # 别的进程删了 collection：404 当空结果，并从缓存里去掉
     gone = UnexpectedResponse(404, "Not Found", b"{}", httpx.Headers())
     client = _FakeQdrant([gone])
-    assert await QdrantVector(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
+    assert await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
     assert "kb_a" not in known
 
 

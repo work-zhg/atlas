@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "ModelsRouter",
       "stereotype": "对外接口",
-      "source": "现状散在 api/admin.py 与 api/internal.py（待合入 api/models.py）",
+      "source": "api/models.py（旧路径 /internal/models 过渡期由 api/internal.py 转发）",
       "at": [
         1.75,
         0.25
@@ -87,7 +87,7 @@
       "methods": [
         [
           "+",
-          "rows() · by_names() · callable_names() -> set[str]"
+          "rows() · by_names()"
         ],
         [
           "+",
@@ -108,11 +108,11 @@
         -0.3,
         2.35
       ],
-      "responsibility": "创建或更新模型的入参：模型名、显示名、类型（chat / embedding / rerank）、公有或私有、启停状态、能力承诺、价格与线路列表。",
+      "responsibility": "创建或更新模型的入参：模型名、显示名、公有或私有、启停状态、能力承诺（含支持哪些接口：对话 / 向量 / 重排）、价格与线路列表。",
       "attributes": [
         [
           "+",
-          "name · display_name · kind · visibility · enabled"
+          "name · display_name · visibility · enabled"
         ],
         [
           "+",
@@ -150,7 +150,7 @@
       "attributes": [
         [
           "+",
-          "uuid · tenant_uuid · name · kind · enabled"
+          "uuid · tenant_uuid · name · enabled"
         ],
         [
           "+",
@@ -385,12 +385,6 @@
           "description": "界面展示名称"
         },
         {
-          "name": "kind",
-          "type": "String(16)",
-          "default": "'chat'",
-          "description": "chat / embedding / rerank"
-        },
-        {
           "name": "enabled",
           "type": "Boolean",
           "default": "true",
@@ -399,7 +393,7 @@
         {
           "name": "caps",
           "type": "JSONType",
-          "description": "承诺能力 ModelCaps"
+          "description": "承诺能力 ModelCaps；其中 interfaces 是支持的接口（对话 / 向量 / 重排），没有单独的类型列"
         },
         {
           "name": "price",

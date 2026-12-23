@@ -15,7 +15,7 @@ from atlas_skill.check.package import RawPackage
 from atlas_skill.db.session import get_sessionmaker
 from atlas_skill.errors import Conflict
 from atlas_skill.market.service import MarketService
-from atlas_skill.store.layout import legacy_prefix
+from atlas_skill.store.layout import StorageLayout
 from atlas_skill.versions.service import SkillService
 from atlas_tenancy import TenantScope
 from conftest import BLOCKED_TENANTS
@@ -245,7 +245,7 @@ async def test_purge_deletes_only_this_tenants_rows_and_objects(
     await _release(TEST_TENANT, _pkg(), storage, settings)
     await _release(OTHER_TENANT, _pkg(), storage, settings)
     # 多租户之前发布、登记到 TEST_TENANT 的包（在桶根）
-    storage.put_tree(legacy_prefix("legacy", 1), skill_files(name="legacy"))
+    storage.put_tree(StorageLayout.legacy("legacy", 1), skill_files(name="legacy"))
     async with get_sessionmaker()() as s:
         await SkillService(s, storage, settings).adopt("legacy", 1, actor="ops")
         await s.commit()

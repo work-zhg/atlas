@@ -208,7 +208,11 @@
       "methods": [
         [
           "+",
-          "check(query, conditions, def) -> [问题]"
+          "check(query, conditions, def) -> 过 | QueryFailure"
+        ],
+        [
+          "+",
+          "allowed_grains(def, 字段)"
         ]
       ]
     },
@@ -225,11 +229,11 @@
       "methods": [
         [
           "+",
-          "compile(def, query, conditions, dialect)"
+          "compile(def, query, conditions, dialect) -> Compiled"
         ],
         [
           "+",
-          "  -> (sql, params)"
+          "metric_sql(语法树)"
         ]
       ]
     },
@@ -246,15 +250,11 @@
       "methods": [
         [
           "+",
-          "key(tenant, def, query, conditions)"
-        ],
-        [
-          "+",
           "get(key) · put(key, result, ttl=300)"
         ],
         [
           "+",
-          "single_flight(key) -> 我来查 | 等结果"
+          "get_or_run(tenant, dataset, version, key_payload, run, *, ttl_s, wait_s, refresh, dump, load) -> tuple[T, bool]"
         ]
       ]
     },
@@ -267,7 +267,7 @@
         4.3,
         2.65
       ],
-      "responsibility": "指标卡和去年同期或上一段时间比：把时间条件往前挪 12 个月或挪一个同样长的区间，再取一次；金额、数量显示百分比，比率显示百分点；对比期没数据就说明，不给一个误导的数。",
+      "responsibility": "指标卡和去年同期或上一段时间比：把时间条件往前挪 12 个月或挪一个同样长的区间，再取一次；没有完整的时间范围就说明原因，不给一个误导的数。差多少由前端算：金额、数量显示百分比，比率显示百分点。",
       "attributes": [
         [
           "+",
@@ -277,11 +277,7 @@
       "methods": [
         [
           "+",
-          "shifted(conditions) -> conditions"
-        ],
-        [
-          "+",
-          "delta(cur, prev, data_type)"
+          "shifted(conditions, def) -> (conditions, 不能比的原因)"
         ]
       ]
     },

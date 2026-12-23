@@ -31,7 +31,7 @@ from ..shared.kernel import ErrorCategory, GatewayError, Interface, key_digest
 from .config import ConfigSnapshot, KeyEntry, ModelEntry
 from .market_limit import Lease, MarketLimiter
 
-__all__ = ["Admission", "Grant", "QuotaGuard", "SpendLoader", "key_digest"]
+__all__ = ["Admission", "Grant", "QuotaGuard", "SpendBackfill", "SpendLoader", "key_digest"]
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,69 @@ class Grant:
         return self.key.tenant_uuid
 
 
+class SpendBackfill:
+    """月花费懒重建：Redis 里没有这把 Key 本月的数（新月份、Redis 清空、主从切换）时，从调用记录汇总
+    出来，用 SET NX 写回去。"""
+
+    def __init__(
+        self,
+        loader: SpendLoader,
+        redis: Any | None,
+        spent: dict[tuple[UUID, str], Decimal],
+        backfilled: set[tuple[UUID, str]],
+    ) -> None:
+        """spent、backfilled 和 QuotaGuard 是同一份：进程内最后看到的数、已经确认过基数的。"""
+        self._loader = loader
+        self._redis = redis
+        self._spent = spent
+        self._backfilled = backfilled
+        self._inflight: dict[tuple[UUID, str], asyncio.Future[Decimal]] = {}
+
+    async def load_month_spend(
+        self,
+        slot: tuple[UUID, str],
+        tenant_uuid: UUID,
+        month_start: datetime,
+        *,
+        redis_key: str | None,
+    ) -> Decimal:
+        """这把 Key 这个自然月花了多少；同一把同时只查一次，查不到就用进程内知道的。"""
+        existing = self._inflight.get(slot)
+        if existing is not None:
+            return await asyncio.shield(existing)
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[Decimal] = loop.create_future()
+        self._inflight[slot] = fut
+        try:
+            with TenantScope.isolated():
+                loaded = await self._loader(tenant_uuid, slot[0], month_start)
+            value = max(loaded, self._spent.get(slot, Decimal(0)))
+            self._spent[slot] = value
+            self._backfilled.add(slot)
+            if redis_key is not None and self._redis is not None and hasattr(self._redis, "set"):
+                try:
+                    ok = await self._redis.set(redis_key, str(value), nx=True, ex=_SPEND_TTL_S)
+                    if not ok:
+                        raw = await self._redis.get(redis_key)
+                        if raw is not None:
+                            cur = Decimal(raw.decode() if isinstance(raw, bytes) else str(raw))
+                            self._spent[slot] = value = max(cur, value)
+                except Exception:
+                    logger.warning("回填当月花费到网关状态失败", exc_info=True)
+            if not fut.done():
+                fut.set_result(value)
+            return value
+        except Exception:
+            logger.warning("从平台库重建当月花费失败，暂按内存已知值判断", exc_info=True)
+            fallback = self._spent.get(slot, Decimal(0))
+            if not fut.done():
+                fut.set_result(fallback)
+            return fallback
+        finally:
+            if self._inflight.get(slot) is fut:
+                self._inflight.pop(slot, None)
+
+
 class QuotaGuard:
     """每分钟请求数（固定一分钟窗口）和本月花费。
 
@@ -70,10 +133,13 @@ class QuotaGuard:
     ) -> None:
         self._redis = redis
         self._prefix = prefix
-        self._spend_loader = spend_loader
         self._spent: dict[tuple[UUID, str], Decimal] = {}
         self._backfilled: set[tuple[UUID, str]] = set()
-        self._inflight_spend: dict[tuple[UUID, str], asyncio.Future[Decimal]] = {}
+        self._backfill = (
+            SpendBackfill(spend_loader, redis, self._spent, self._backfilled)
+            if spend_loader is not None
+            else None
+        )
         if quota is not None:
             self._quota: AtomicQuota | None = quota
         elif isinstance(redis, RedisClient):
@@ -157,61 +223,17 @@ class QuotaGuard:
                 self._backfilled.add(slot)
                 return value
             # Redis 里没有该键（新月份、新 Key 或 Redis 重启）：有回源器时从调用记录懒重建一次
-            if self._spend_loader is not None and tenant_uuid is not None:
-                return await self._backfill_spend(slot, tenant_uuid, month_start, redis_key=name)
+            if self._backfill is not None and tenant_uuid is not None:
+                return await self._backfill.load_month_spend(
+                    slot, tenant_uuid, month_start, redis_key=name
+                )
             self._spent[slot] = Decimal(0)
             return Decimal(0)
-        if (
-            slot not in self._backfilled
-            and self._spend_loader is not None
-            and tenant_uuid is not None
-        ):
-            return await self._backfill_spend(slot, tenant_uuid, month_start, redis_key=None)
+        if slot not in self._backfilled and self._backfill is not None and tenant_uuid is not None:
+            return await self._backfill.load_month_spend(
+                slot, tenant_uuid, month_start, redis_key=None
+            )
         return self._spent.get(slot, Decimal(0))
-
-    async def _backfill_spend(
-        self,
-        slot: tuple[UUID, str],
-        tenant_uuid: UUID,
-        month_start: datetime,
-        *,
-        redis_key: str | None,
-    ) -> Decimal:
-        existing = self._inflight_spend.get(slot)
-        if existing is not None:
-            return await asyncio.shield(existing)
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future[Decimal] = loop.create_future()
-        self._inflight_spend[slot] = fut
-        try:
-            assert self._spend_loader is not None
-            with TenantScope.isolated():
-                loaded = await self._spend_loader(tenant_uuid, slot[0], month_start)
-            value = max(loaded, self._spent.get(slot, Decimal(0)))
-            self._spent[slot] = value
-            self._backfilled.add(slot)
-            if redis_key is not None and self._redis is not None and hasattr(self._redis, "set"):
-                try:
-                    ok = await self._redis.set(redis_key, str(value), nx=True, ex=_SPEND_TTL_S)
-                    if not ok:
-                        raw = await self._redis.get(redis_key)
-                        if raw is not None:
-                            cur = Decimal(raw.decode() if isinstance(raw, bytes) else str(raw))
-                            self._spent[slot] = value = max(cur, value)
-                except Exception:
-                    logger.warning("回填当月花费到网关状态失败", exc_info=True)
-            if not fut.done():
-                fut.set_result(value)
-            return value
-        except Exception:
-            logger.warning("从平台库重建当月花费失败，暂按内存已知值判断", exc_info=True)
-            fallback = self._spent.get(slot, Decimal(0))
-            if not fut.done():
-                fut.set_result(fallback)
-            return fallback
-        finally:
-            if self._inflight_spend.get(slot) is fut:
-                self._inflight_spend.pop(slot, None)
 
     async def charge(self, key: UUID, cost: Decimal, *, tenant_uuid: UUID | None = None) -> None:
         if cost <= 0:
@@ -228,11 +250,13 @@ class QuotaGuard:
                     ttl_s=_SPEND_TTL_S,
                     key_pattern="modelgw:spend:*",
                 )
-                if self._spend_loader is not None and tenant_uuid is not None:
+                if self._backfill is not None and tenant_uuid is not None:
                     res = await add(only_existing=True)
                     if res.missing:
                         # 新月份的第一笔，或 Redis 里的数丢了（主从切换、清空）：先补上已经花的
-                        await self._backfill_spend(slot, tenant_uuid, month_start, redis_key=name)
+                        await self._backfill.load_month_spend(
+                            slot, tenant_uuid, month_start, redis_key=name
+                        )
                         res = await add()
                 else:
                     res = await add()
@@ -240,7 +264,7 @@ class QuotaGuard:
                 self._spent[slot] = known if res.total is None else res.total
                 return
             # 若本进程还未确认过 Redis 里的基数且配了回源器，先确保不会在 0 上盲加覆盖掉月初已花金额
-            if slot not in self._backfilled and self._spend_loader is not None and tenant_uuid:
+            if slot not in self._backfilled and self._backfill is not None and tenant_uuid:
                 await self.spent(key, tenant_uuid=tenant_uuid)
             self._spent[slot] = self._spent.get(slot, Decimal(0)) + cost
             self._backfilled.add(slot)
@@ -250,7 +274,7 @@ class QuotaGuard:
             except Exception:
                 logger.warning("网关状态不可用，这次花费只记在本实例", exc_info=True)
             return
-        if slot not in self._backfilled and self._spend_loader is not None and tenant_uuid:
+        if slot not in self._backfilled and self._backfill is not None and tenant_uuid:
             await self.spent(key, tenant_uuid=tenant_uuid)
         self._spent[slot] = self._spent.get(slot, Decimal(0)) + cost
         self._backfilled.add(slot)

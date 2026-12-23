@@ -122,23 +122,28 @@
     {
       "id": "conv",
       "kind": "class",
-      "name": "MessageConverters",
+      "name": "Converter",
       "stereotype": "策略",
       "at": [
         1.9,
         2.0
       ],
-      "responsibility": "以 Anthropic 格式为中心的转换器集合（convert.py · convert_google.py）：实现 Anthropic ↔ OpenAI 及 Anthropic → Google Gemini（含 base64 PDF 转 inlineData）的请求与响应互转。",
+      "responsibility": "以 Anthropic 格式为中心的转换器，一种上游格式一个实现：OpenAI、Google Gemini（含 base64 PDF 转 inlineData）。请求转过去、回答转回来，流式的交给 StreamTranscoder。",
       "methods": [
         [
           "+",
-          "anthropic_to_openai · openai_to_anthropic"
+          "request(body, plan) -> (payload, dropped)"
         ],
         [
           "+",
-          "anthropic_to_google · google_to_anthropic"
+          "response(data) -> Anthropic 格式的回答"
+        ],
+        [
+          "+",
+          "transcoder() -> StreamTranscoder"
         ]
-      ]
+      ],
+      "source": "gateway/format/convert.py（AnthropicToOpenAI）· convert_google.py（AnthropicToGoogle）"
     },
     {
       "id": "trans",

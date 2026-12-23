@@ -37,16 +37,16 @@ from ..access.identity import use_outbound
 from ..access.key_access import AccessCache, KeyAccess
 from ..access.usercenter import UserCenter
 from ..catalog.repository import AnyService, AnyTool, ServiceRepository
-from ..db.models import McpApiKey
+from ..db.models import ApiKey
 from ..errors import Unavailable
 from ..keys.service import ApiKeys
 from ..upstream import InvalidArguments, UpstreamError, UpstreamUnavailable
 from ..upstream.gateway import UpstreamGateway
-from . import trace
-from .arguments import check_arguments
+from .arguments import ArgumentCheck
 from .grant import GrantInvalid, IdentityGrant
 from .grant import verify as verify_grant
 from .rejection import Reason, Rejection
+from .trace import CallTrace
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ class Caller:
     """认过的一次调用：服务、Key、这把 Key 在私有服务上的权限（公开服务为 None = 全部工具）。"""
 
     service: AnyService
-    key: McpApiKey
+    key: ApiKey
     access: KeyAccess | None
     user_uid: str | None
     audit: dict[str, str] = field(default_factory=dict)
@@ -136,7 +136,7 @@ class ToolInvocation:
         user_uid: str | None,
         audit: Mapping[str, str] | None = None,
         grant: str | None = None,
-        key: McpApiKey | None = None,
+        key: ApiKey | None = None,
     ) -> Caller:
         """①–③：先认 Key（它说明了是哪个租户），带了身份凭据就验签，再在这个租户里找服务
         （没有再找平台服务）、判权。不过就抛 Rejection。
@@ -174,14 +174,14 @@ class ToolInvocation:
                 raise Rejection(Reason.SERVICE_NOT_FOUND, f"MCP 服务 {service} 不存在")
             if svc.status != "enabled":
                 raise Rejection(Reason.SERVICE_DISABLED, f"MCP 服务 {service} 已被停用")
-            trace.mark(service=service, key_uid=str(key.subject_uid), key_type=key.key_type)
+            CallTrace.mark(service=service, key_uid=str(key.subject_uid), key_type=key.key_type)
             access: KeyAccess | None = None
             if svc.visibility == "private":
                 access = await self._access(key, service)
         holder = str(key.user_uuid) if key.key_type == "user" else (user_uid or None)
         return Caller(svc, key, access, holder, dict(audit or {}), identity)
 
-    async def _access(self, key: McpApiKey, service: str) -> KeyAccess:
+    async def _access(self, key: ApiKey, service: str) -> KeyAccess:
         """授权领域的判权缓存（Authorization.access_of 背后的那一份）：不查库，不占连接。"""
         # ★ 调用户中心判权时 X-Auth-Uid = Key 的主体：数据面没有别的身份可透传
         subject = str(key.subject_uid)
@@ -222,7 +222,7 @@ class ToolInvocation:
     ) -> dict[str, Any]:
         """⑤：→ MCP 线上格式的 CallToolResult；拒绝抛 Rejection。工具自己失败是 isError 的结果。"""
         svc = caller.service
-        trace.mark(tool=name)
+        CallTrace.mark(tool=name)
         tool = next((t for t in await self._callable_tools(svc) if t.name == name), None)
         if tool is None:
             raise Rejection(
@@ -235,7 +235,7 @@ class ToolInvocation:
                 tool=name,
                 key_uid=str(caller.key.subject_uid),
             )
-        problem = check_arguments(tool.input_schema, arguments)
+        problem = ArgumentCheck.check(tool.input_schema, arguments)
         if problem is not None:
             raise Rejection(Reason.INVALID_PARAMS, problem, tool=name)
         try:
@@ -259,5 +259,5 @@ class ToolInvocation:
                 f"MCP 服务 {svc.name} 暂时不可用，请稍后重试",
                 tool=name,
             ) from exc
-        trace.mark(outcome="tool_error" if result.get("isError") else "ok")
+        CallTrace.mark(outcome="tool_error" if result.get("isError") else "ok")
         return result

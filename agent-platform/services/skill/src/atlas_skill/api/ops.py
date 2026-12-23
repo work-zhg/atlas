@@ -36,7 +36,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from ..check.package import ScanBlocked, load_zip
+from ..check.package import ScanBlocked
+from ..check.service import PackageCheck
 from ..db.models import Base, Skill, SkillAudit, SkillVersion
 from ..db.session import get_sessionmaker
 from ..errors import Invalid
@@ -85,7 +86,7 @@ async def publish(op: Operator, request: Request, service: MarketServiceDep) -> 
     data = await file.read(limits.max_bytes + 1)
     if len(data) > limits.max_bytes:
         raise ScanBlocked("archive", [f"上传的 zip 超过 {limits.max_bytes} 字节"])
-    row = await service.publish(load_zip(data, limits), actor=op.who)
+    row = await service.publish(PackageCheck.load_zip(data, limits), actor=op.who)
     await service.session.commit()
     return MarketVersionOut.model_validate(row, from_attributes=True)
 

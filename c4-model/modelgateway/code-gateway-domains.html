@@ -33,7 +33,7 @@
   "description": "模型网关数据面的七个内部领域与两个跨进程只读共享包（供应商、共享基础层）的职责与单向依赖关系；入口组件映射见 component-gateway.html。",
   "component": "模型网关",
   "package": "atlas_modelgateway.gateway（数据面 · 领域总览）",
-  "overview": "模型网关按职责划分为调用编排、准入、能力与参数、线路、格式、计量、配置快照七个数据面领域，并与管理平台共用只读的供应商（atlas_modelgateway.provider）和共享基础层（atlas_modelgateway.shared）。\n\n一次调用由 Invocation 编排：先请 FormatGateway 按入口读写器提取共同摘要 RequestSummary，再经 Admission 认 Key 与模型、CapabilityGate 核验承诺能力、FormatGateway 过滤协议可达线路；确认请求合法且可达后才由 Admission 查自然月与 5h/24h 滑动窗口费用预算并原子扣减 RPM。随后按会话或权重由 RouteSelector 选路、CapabilityGate 生成 ParamPlan、FormatGateway 直通或跨格式转发（底层经共享基础层的防重绑定客户端连接供应商），提交点前失败自动冷却切换，结束后由 Metering 计费并批量落库、Admission 异步累加当月花费与当前 5 分钟滑动窗口桶。只有 Admission 读取 ConfigSnapshot，领域间仅传递不可变值对象。",
+  "overview": "模型网关按职责划分为调用编排、准入、能力与参数、线路、格式、计量、配置快照七个数据面领域，并与管理平台共用只读的供应商（atlas_modelgateway.provider）和共享基础层（atlas_modelgateway.shared）。\n\n一次调用由 Invocation 编排：先请 FormatGateway 按入口读写器提取共同摘要 RequestSummary，再经 Admission 认 Key 与模型、CapabilityGate 核验承诺能力、FormatGateway 过滤协议可达线路；确认请求合法且可达后才由 Admission 查自然月预算并原子扣减 RPM。随后按会话或权重由 RouteSelector 选路、CapabilityGate 生成 ParamPlan、FormatGateway 直通或跨格式转发（底层经共享基础层的防重绑定客户端连接供应商），提交点前失败自动冷却切换，结束后由 Metering 计费并批量落库、Admission 异步累加当月花费。只有 Admission 读取 ConfigSnapshot，领域间仅传递不可变值对象。",
   "elements": [
     {
       "id": "inv",
@@ -54,11 +54,11 @@
       "methods": [
         [
           "+",
-          "chat(entry, secret, headers, body, *, universal) -> Answer"
+          "call(entry, interface, secret, body, headers) -> Answer"
         ],
         [
           "+",
-          "count_tokens · embed · rerank"
+          "count_tokens"
         ]
       ]
     },
@@ -117,7 +117,7 @@
         2.3,
         2.1
       ],
-      "responsibility": "【准入】唯一读配置快照的领域：两阶段分离静态认 Key/模型（admit_static）与月预算、5h/24h 滑动窗口费用（5 分钟分桶）及 RPM 扣减（admit_quota），Redis 丢失时懒回填月/24h 花费。详见 code-gateway-admission.html。",
+      "responsibility": "【准入】唯一读配置快照的领域：两阶段分离静态认 Key/模型（admit_static）与月预算及 RPM 扣减（admit_quota），Redis 丢失时懒回填月花费。详见 code-gateway-admission.html。",
       "attributes": [
         [
           "",
@@ -127,7 +127,7 @@
       "methods": [
         [
           "+",
-          "admit_static · admit_quota · models_of · settle"
+          "admit(secret, model, interface, *, consume_rpm) -> Grant · models_of · settle"
         ]
       ]
     },
@@ -219,14 +219,14 @@
       "methods": [
         [
           "+",
-          "key_by_digest · tenant · model · apply_invalidation"
+          "key_by_digest · tenant · model · forget()"
         ]
       ]
     },
     {
       "id": "shared",
       "kind": "class",
-      "name": "SharedFoundation",
+      "name": "共享基础层",
       "stereotype": "共享包",
       "at": [
         2.85,

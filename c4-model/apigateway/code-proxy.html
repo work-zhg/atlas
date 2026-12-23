@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：API 网关 - 网关服务 - 流式转发",
-  "description": "目标领域模型。全部是 Nginx 原生配置（templates/proxy/*.conf），由路由表按档位渲染：写可信身份头和内部域名 Host，按档位处理 SSE、WebSocket、大文件和流式大报文；所有请求都发给同一个上游——集群里的内部 Ingress，它按 Host 转给对应服务；改配置、换证书用 reload，旧 worker 排空长连接；这一块不写 Lua",
+  "description": "目标领域模型。全部是 Nginx 原生配置（templates/proxy/*.conf），由路由表按档位渲染：写可信身份头和内部域名 Host，按档位处理 SSE、WebSocket、大文件和流式大报文；所有请求都发给同一个上游——集群里的内部 Ingress，它按 Host 转给对应服务；改配置、换证书用 reload，旧 worker 排空长连接；这一块不写 Lua。图上一个框就是一个配置文件或其中一段，不是类",
   "component": "流式转发",
   "package": "Nginx 配置（templates/proxy/*.conf · routes.conf 的 upstream 与 location）",
   "overview": "流式转发把通过了边界和认证的请求交给内网服务。Atlas 有大量长连接——几十分钟的 SSE 对话事件流、noVNC 和本机设备的 WebSocket 隧道、带截图的大上下文模型请求——这些是 Nginx 最成熟的部分，全部用原生指令完成，不写 Lua。\n\n每条路由选一个转发档位（routes.yaml 里写），渲染成 location 里的 include：默认、SSE、WebSocket、大文件、流式大报文五种。AUTH 路由额外 include 身份头配置：用访问阶段写好的 $gw_uid、$gw_tenant 写 X-Uid、X-Tenant-Id，固定写 X-Caller-App: gateway，清空 X-Auth-Uid，并去掉原来的 Authorization 和 Cookie；其他模式不写身份头（外部带来的早在 server 级清掉了）。\n\n它不判断能不能转（路由表、访问阶段编排），也不改上游的响应：上游自己的 4xx / 5xx 原样回去，只有连不上、超时由网关返回 502 / 504。",
@@ -38,7 +38,7 @@
     {
       "id": "loc",
       "kind": "class",
-      "name": "RouteLocation",
+      "name": "atlas-routes.conf · location",
       "stereotype": "应用服务",
       "at": [
         1.8,
@@ -78,7 +78,7 @@
     {
       "id": "ident",
       "kind": "class",
-      "name": "IdentityHeaders",
+      "name": "proxy/identity.conf",
       "stereotype": "领域服务",
       "at": [
         0.0,
@@ -100,14 +100,14 @@
     {
       "id": "common",
       "kind": "class",
-      "name": "ForwardHeaders",
+      "name": "proxy/common.conf",
       "stereotype": "领域服务",
       "at": [
         1.8,
         0.1
       ],
       "source": "templates/proxy/common.conf（替代 common-headers.inc）",
-      "responsibility": "所有档位都 include：Host 改写成内部域名（内部 Ingress 按它分流，由 RouteLocation 写）；原来的外部域名放进 X-Forwarded-Host，X-Forwarded-Proto 写 https——后端生成对外地址（如预览链接）时用这两个，不能用 Host；X-Real-IP、X-Forwarded-For（只写 $remote_addr，不接外部带来的链）、X-Request-Id = $request_id；traceparent 原样带过去。",
+      "responsibility": "所有档位都 include：Host 改写成内部域名（内部 Ingress 按它分流，由 atlas-routes.conf 的 location 写）；原来的外部域名放进 X-Forwarded-Host，X-Forwarded-Proto 写 https——后端生成对外地址（如预览链接）时用这两个，不能用 Host；X-Real-IP、X-Forwarded-For（只写 $remote_addr，不接外部带来的链）、X-Request-Id = $request_id；traceparent 原样带过去。",
       "attributes": [
         [
           "-",
@@ -118,7 +118,7 @@
     {
       "id": "pool",
       "kind": "class",
-      "name": "InternalIngressUpstream",
+      "name": "nginx.conf · upstream internal_ingress",
       "stereotype": "基础设施",
       "at": [
         3.6,
@@ -136,7 +136,7 @@
     {
       "id": "drain",
       "kind": "class",
-      "name": "ReloadDrain",
+      "name": "nginx.conf · worker_shutdown_timeout",
       "stereotype": "基础设施",
       "at": [
         3.6,
@@ -158,7 +158,7 @@
     {
       "id": "log",
       "kind": "class",
-      "name": "AccessLog",
+      "name": "nginx.conf · log_format gw_json",
       "stereotype": "基础设施",
       "at": [
         3.6,
@@ -215,7 +215,7 @@
   "capabilities": [
     {
       "name": "可信身份转发",
-      "entry": "RouteLocation + IdentityHeaders",
+      "entry": "atlas-routes.conf 的 location + proxy/identity.conf",
       "callers": "每个 AUTH 路由",
       "description": "下游收到的身份只可能是网关写的：外部的在 server 级清掉，这里只用访问阶段写好的变量；原 JWT 不往下传"
     },
@@ -227,7 +227,7 @@
     },
     {
       "name": "改配置、换证书不断流",
-      "entry": "ReloadDrain",
+      "entry": "worker_shutdown_timeout",
       "callers": "gateway.sh、certbot 的 deploy hook（systemctl reload）",
       "description": "新 worker 接新连接，旧 worker 做完手上的请求；长连接最多拖 30 秒后断开，前端带游标重连"
     }

@@ -1,6 +1,6 @@
 """代码仓库的设置（环境变量前缀 ATLAS_CODEREPO_），分三类（atlas_appconfig/live.py）：
 
-部署配置   运维管的、和安全有关的：连自己的库、运营接口的密钥。来自环境变量 / K8s Secret
+部署配置   运维管的、和安全有关的：连自己的库、运营接口的密钥。来自配置文件 / K8s Secret
 代码里定的 在用户中心、KMS 里登记的编码（数据编码、密钥编码），跟着代码改
 系统参数   其余（param 字段）：用户中心、KMS 的地址，超时、缓存时间……值在应用配置里，运营中心
            「系统参数」改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/coderepo.json
@@ -27,6 +27,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class CodeRepoSettings(AppSettings):
+    config_name = "coderepo"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_CODEREPO_", env_file=_REPO_ENV, extra="ignore"
     )

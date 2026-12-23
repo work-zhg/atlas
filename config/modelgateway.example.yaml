@@ -1,0 +1,27 @@
+# modelgateway 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/modelgateway.yaml 再改。集群：改 deploy/local/config/modelgateway.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 平台库：同一 PG 实例上的独立 database
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_modelgateway"
+
+# 几个网关实例共用的状态（线路冷却、账号异常、计数、花费、配置版本号）。空 = 只记在进程里
+# redis_url:
+
+# 允许的内网网段：上游确实在内网时（自部署 vLLM）加进来；默认内网地址一律不连。
+# ★ 防 SSRF 的安全边界，所以是部署配置
+# upstream_allow_cidrs: []
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# 旧的本地信封加密主密钥（逗号分隔）。改交 KMS 以后只用来读旧列（迁移期间、kms-migrate），
+# 下个版本删旧列时一起去掉
+# secret_keys:
+
+# 海外供应商的出网代理（账号的出网方式选「经出网代理」时用）
+# egress_proxy:
+
+# 运营接口的签名密钥（运营中心给）。空 = 运营接口一律 403
+# ops_api_key:

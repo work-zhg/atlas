@@ -9,7 +9,14 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["Document", "text_hash"]
+__all__ = ["PATH_SEP", "Document", "path_text", "text_hash"]
+
+#: 标题路径写成一行时的分隔符
+PATH_SEP = " > "
+
+
+def path_text(path: list[str] | None) -> str:
+    return PATH_SEP.join(path or [])
 
 
 def text_hash(text: str) -> str:

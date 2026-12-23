@@ -1,0 +1,20 @@
+# teamflow 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/teamflow.yaml 再改。集群：改 deploy/local/config/teamflow.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# TeamFlow 库：同一 PG 实例上的独立 database
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_teamflow"
+
+# cors_origins: ["http://localhost:3200", "http://127.0.0.1:3200"]
+
+# redis_url:
+
+# API 进程内是否跑投递器（收唤醒、扫描）。多实例下开着也安全（节点会话行锁）。
+# 按 Deployment 分，所以是部署配置
+# embedded_worker: true
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# ops_api_key:

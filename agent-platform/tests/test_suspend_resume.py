@@ -820,7 +820,7 @@ async def test_children_finishing_together_resume_the_parent_once(
 
 
 async def test_settling_a_cancel_happens_once_and_never_on_a_claimed_run(client_factory) -> None:
-    """★ 挂起中被取消的 run 由 settle_cancelled 收尾（没有进程在跑）。取消请求和续跑可能同时到：
+    """★ 挂起中被取消的 run 由 CancelSettlement 收尾（没有进程在跑）。取消请求和续跑可能同时到：
 
     · 同时收两次尾 → 只落一次终态、只发一条 run.cancelled
     · run 已被领走（running，有进程在跑）→ 不碰它：那个进程看到取消位会自己收尾，这里再写一次
@@ -851,7 +851,9 @@ async def test_settling_a_cancel_happens_once_and_never_on_a_claimed_run(client_
     first = await start_run(client, thread_id, "第一轮")
     await wait_status(client, first, TERMINAL)
     await set_status(first, "suspended")
-    await asyncio.gather(settle.settle_cancelled(UUID(first)), settle.settle_cancelled(UUID(first)))
+    await asyncio.gather(
+        settle.cancellation.settle(UUID(first)), settle.cancellation.settle(UUID(first))
+    )
     assert await status_of(first) == "cancelled"
     cancelled = [e for e in await events_of(first) if e.type == "run.cancelled"]
     assert len(cancelled) == 1
@@ -860,7 +862,7 @@ async def test_settling_a_cancel_happens_once_and_never_on_a_claimed_run(client_
     second = await start_run(client, thread_id, "第二轮")
     await wait_status(client, second, TERMINAL)
     await set_status(second, "running")
-    await settle.settle_cancelled(UUID(second))
+    await settle.cancellation.settle(UUID(second))
     assert await status_of(second) == "running"
     assert not [e for e in await events_of(second) if e.type == "run.cancelled"]
     await set_status(second, "succeeded")  # 别让清库前的兜底任务去接管它

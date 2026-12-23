@@ -1,0 +1,17 @@
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"
+# 缓存、暂停标记、锁，和 Celery 任务队列。任务队列要单独放就加 celery_broker_url（先等队列排空）
+redis_url: "redis://__HOST_IP__:6380/3"
+# 向量库
+qdrant_url: "http://__HOST_IP__:6333"
+# 对象存储（S3 兼容）。密钥在 Secret atlas-oss-creds
+oss_endpoint: "http://__HOST_IP__:9000"
+oss_bucket: "atlas-dev"
+oss_addressing_style: "path"
+oss_region: "us-east-1"
+cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+# 遥测发给 OTel Collector
+otel_enabled: true
+otel_endpoint: "http://__HOST_IP__:4318"
+# ★ 不设 model_cache_dir：它对向量模型同样生效，设了就不用镜像里预装的 bge-small-zh、改去 HuggingFace
+#   重新下载（Pod 里没有代理，会卡住）。重排模型（约 1GB）首次使用时下载，Pod 重建后要重新下载

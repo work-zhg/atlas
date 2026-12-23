@@ -136,6 +136,10 @@
         [
           "#",
           "purge_order = PurgeOrder"
+        ],
+        [
+          "+",
+          "purge_order = PURGE_ORDER  # 子表在前：子块 → 分段 → 检索记录 → 字段 → 索引版本 → 文档 → 规则 → 库 → 集 → 增强缓存 → 份额；向量缓存不归租户，不删"
         ]
       ],
       "methods": [
@@ -150,36 +154,6 @@
       ]
     },
     {
-      "id": "order",
-      "kind": "class",
-      "name": "PurgeOrder",
-      "stereotype": "策略",
-      "at": [
-        0.3,
-        2.1
-      ],
-      "source": "ops/lifecycle.py PURGE_ORDER",
-      "responsibility": "删数据库行的顺序，子表在前：子块、分段、检索记录（按库、整次）、元数据字段、索引版本、文档、处理规则、知识库、知识集、增强缓存、存储份额。交给运营接口库，由它用租户隔离库的 TenantDataPurge 分批删。向量缓存不归租户，不删。",
-      "attributes": [
-        [
-          "+",
-          "kb_child_chunk → kb_segment → kb_query_log → kb_retrieval"
-        ],
-        [
-          "+",
-          "→ kb_metadata_field → kb_index_version → kb_document"
-        ],
-        [
-          "+",
-          "→ kb_process_rule → kb_dataset → kb_knowledge_set → kb_enhance_cache"
-        ],
-        [
-          "+",
-          "→ kb_tenant_capacity"
-        ]
-      ]
-    },
-    {
       "id": "capops",
       "kind": "class",
       "name": "CapacityOps",
@@ -188,7 +162,7 @@
         3.6,
         0.45
       ],
-      "source": "api/ops.py 的容量路由",
+      "source": "api/ops.py",
       "responsibility": "容量契约在知识库的实现，接口形状和 Atlas 的一样（运营中心按同一套契约调）：全平台的知识库文件用量、默认份额和单独定过份额的租户、一个租户的份额和用量。用运营接口库的 ops_dependency 挂在 /ops/v1，先验签名。份额 null = 不限。",
       "methods": [
         [
@@ -290,7 +264,7 @@
     {
       "id": "files",
       "kind": "class",
-      "name": "FileStore",
+      "name": "FileStorage",
       "external": true,
       "source": "文档与入库领域",
       "methods": [
@@ -326,11 +300,6 @@
       "to": "routes",
       "description": "挂进 /ops/v1，先验签名",
       "labelAt": 0.3
-    },
-    {
-      "from": "lifecycle",
-      "to": "order",
-      "description": "删除顺序"
     },
     {
       "from": "lifecycle",

@@ -23,15 +23,17 @@ from typing import Any
 from uuid import UUID
 
 from atlas_opsapi import SetupContext, SetupItem, SetupOutcome
-from atlas_tenancy import SystemReason, TenantScope
-from sqlalchemy import delete, func, select
+from atlas_tenancy import TenantScope
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import audit, notify
 from .accounts import AccountInput, AccountService, probe_interface
-from .db.models import GwApiKey, GwMarketAdoption, GwMarketModel, GwModel
+from .audit import AuditLog
+from .db.models import GwApiKey, GwMarketAdoption, GwMarketModel
 from .errors import Conflict, Invalid, NotFound
 from .kms import KmsSecret, ModelSecrets
+from .market_repository import MarketRepository
+from .notify import ConfigNotifier
 from .perms import Permissions
 from .registry import MODEL_NAME_PATTERN, check_caps, default_style
 from .shared.kernel import (
@@ -46,12 +48,12 @@ from .shared.kernel import (
 from .styles import StyleService
 
 __all__ = [
-    "DefaultModelsItem",
+    "Adoption",
+    "DefaultAdoption",
     "MarketInput",
-    "MarketLimit",
     "MarketNames",
     "MarketService",
-    "MarketView",
+    "TenantLimit",
     "market_account",
 ]
 
@@ -61,7 +63,7 @@ STATUS_TEXT = {"listed": "上架中", "delisted": "已下架", "disabled": "已�
 
 
 @dataclass(frozen=True)
-class MarketLimit:
+class TenantLimit:
     """给一个企业的上限：每分钟最多几次、同时最多几个请求；None = 不限。"""
 
     rpm: int | None = None
@@ -69,7 +71,7 @@ class MarketLimit:
 
 
 @dataclass(frozen=True)
-class MarketView:
+class Adoption:
     """企业添加的一个市场模型，投影成和企业自己的模型一样的样子（只读）：Key、授权、模型列表、
     内部目录都按它的名字、能力、可见范围、启用来判断。"""
 
@@ -114,9 +116,9 @@ class MarketView:
         """本企业没停用，市场也没停用。下架的照常用。"""
         return self.adoption.enabled and self.market.status != "disabled"
 
-    def limit(self) -> MarketLimit:
+    def limit(self) -> TenantLimit:
         a, m = self.adoption, self.market
-        return MarketLimit(
+        return TenantLimit(
             rpm=a.rpm_override if a.rpm_override is not None else m.rpm,
             concurrency=(
                 a.concurrency_override if a.concurrency_override is not None else m.concurrency
@@ -148,20 +150,16 @@ class MarketNames:
     """模型名全平台唯一：市场模型和任何企业自己登记的模型都不能重名。"""
 
     def __init__(self, session: AsyncSession) -> None:
-        self.session = session
+        self.repo = MarketRepository(session)
 
     async def market(self, name: str) -> GwMarketModel | None:
-        return await self.session.scalar(select(GwMarketModel).where(GwMarketModel.name == name))
+        return await self.repo.by_name(name)
 
     async def check_market_name(self, name: str) -> None:
         """上架前：市场里没有、也没有任何企业登记了同名的模型。"""
         if await self.market(name) is not None:
             raise Conflict(f"模型市场里已经有 {name} 了")
-        with TenantScope.system(SystemReason.OPS):
-            taken = await self.session.scalar(
-                select(func.count()).select_from(GwModel).where(GwModel.name == name)
-            )
-        if taken:
+        if await self.repo.used_by_tenants(name):
             raise Conflict(f"有企业自己登记了叫 {name} 的模型：模型名全平台唯一，换一个名字")
 
     async def check_tenant_name(self, name: str) -> None:
@@ -190,7 +188,7 @@ class MarketInput:
     egress: str = "direct"
     first_content_timeout_s: int | None = None
     default_adopt: bool = False
-    limit: MarketLimit = field(default_factory=MarketLimit)
+    limit: TenantLimit = field(default_factory=TenantLimit)
 
 
 class MarketService:
@@ -207,55 +205,39 @@ class MarketService:
         self.secrets = secrets
         self.accounts = accounts
         self.names = MarketNames(session)
+        self.repo = MarketRepository(session)
 
     # ── 查 ─────────────────────────────────────────────────────────────
 
     async def models(self, *, statuses: Sequence[str] | None = None) -> list[GwMarketModel]:
-        stmt = select(GwMarketModel).order_by(GwMarketModel.created_at)
-        if statuses:
-            stmt = stmt.where(GwMarketModel.status.in_(list(statuses)))
-        return list(await self.session.scalars(stmt))
+        return await self.repo.models(statuses=statuses)
 
     async def model(self, uuid: UUID) -> GwMarketModel:
-        row = await self.session.scalar(select(GwMarketModel).where(GwMarketModel.uuid == uuid))
+        row = await self.repo.model(uuid)
         if row is None:
             raise NotFound("市场里没有这个模型")
         return row
 
     async def adoptions(self) -> list[GwMarketAdoption]:
         """当前租户的添加记录（在租户上下文里调）。"""
-        return list(
-            await self.session.scalars(
-                select(GwMarketAdoption).order_by(GwMarketAdoption.created_at)
-            )
-        )
+        return await self.repo.adoptions()
 
-    async def views(self) -> list[MarketView]:
+    async def views(self) -> list[Adoption]:
         """当前租户添加的市场模型（投影）。"""
         adoptions = await self.adoptions()
         if not adoptions:
             return []
         ids = [a.market_model_uuid for a in adoptions]
-        models = {
-            m.uuid: m
-            for m in await self.session.scalars(
-                select(GwMarketModel).where(GwMarketModel.uuid.in_(ids))
-            )
-        }
+        models = {m.uuid: m for m in await self.repo.models(uuids=ids)}
         return [
-            MarketView(models[a.market_model_uuid], a)
+            Adoption(models[a.market_model_uuid], a)
             for a in adoptions
             if a.market_model_uuid in models
         ]
 
     async def adopters(self, model_uuid: UUID) -> list[GwMarketAdoption]:
         """添加了这个市场模型的全部企业（运营接口用，跨租户）。"""
-        with TenantScope.system(SystemReason.OPS):
-            return list(
-                await self.session.scalars(
-                    select(GwMarketAdoption).where(GwMarketAdoption.market_model_uuid == model_uuid)
-                )
-            )
+        return await self.repo.adopters(model_uuid)
 
     # ── 企业侧（在租户上下文里）─────────────────────────────────────────
 
@@ -268,18 +250,16 @@ class MarketService:
         actor: str,
     ) -> GwMarketAdoption:
         model = await self.model(model_uuid)
-        if model.status != "listed":
+        if not model.adoptable:
             raise Conflict(
                 f"{model.display_name or model.name} {STATUS_TEXT[model.status]}，不能添加"
             )
         if visibility not in ("public", "private"):
             raise Invalid("谁能选只能是全员可选或授权后可选")
-        found = await self.session.scalar(
-            select(GwMarketAdoption).where(GwMarketAdoption.market_model_uuid == model_uuid)
-        )
+        found = await self.repo.adoption(model_uuid=model_uuid)
         if found is not None:
             raise Conflict("本企业已经添加过这个模型了")
-        if await self.session.scalar(select(GwModel.id).where(GwModel.name == model.name)):
+        if model.name in await self.repo.own_names():
             raise Conflict(f"本企业已经有叫 {model.name} 的模型了：先把自己那个改掉或删掉")
         (row,) = await self._add([model], visibility=visibility, source=source, actor=actor)
         if visibility == "private" and self.perms is not None:
@@ -300,10 +280,9 @@ class MarketService:
             )
             for m in models
         ]
-        self.session.add_all(rows)
-        await self.session.flush()
+        await self.repo.add_adoptions(rows)
         for m in models:
-            audit.record(
+            AuditLog.record(
                 self.session,
                 actor=actor,
                 action="market.adopt",
@@ -314,9 +293,7 @@ class MarketService:
         return rows
 
     async def adoption(self, uuid: UUID) -> tuple[GwMarketAdoption, GwMarketModel]:
-        row = await self.session.scalar(
-            select(GwMarketAdoption).where(GwMarketAdoption.uuid == uuid)
-        )
+        row = await self.repo.adoption(uuid=uuid)
         if row is None:
             raise NotFound("本企业没有添加这个模型")
         model = await self.model(row.market_model_uuid)
@@ -339,7 +316,7 @@ class MarketService:
             row.visibility = visibility
         if enabled is not None:
             row.enabled = enabled
-        audit.record(
+        AuditLog.record(
             self.session,
             actor=actor,
             action="market.adoption.update",
@@ -362,13 +339,13 @@ class MarketService:
                 logger.warning(
                     "删 %s 的数据对象失败（授权后可选时才有）", model.name, exc_info=True
                 )
-        audit.record(self.session, actor=actor, action=action, target=f"model:{model.name}")
+        AuditLog.record(self.session, actor=actor, action=action, target=f"model:{model.name}")
         self._changed_in_tenant(model.name)
 
     async def adopt_defaults(self, *, source: str, actor: str) -> list[GwMarketModel]:
         """添加全部上架中、且「开通时默认添加」的市场模型（已经添加过、和本企业模型重名的跳过）。"""
         done = {a.market_model_uuid for a in await self.adoptions()}
-        own = set(await self.session.scalars(select(GwModel.name)))
+        own = await self.repo.own_names()
         added = []
         for m in await self.models(statuses=("listed",)):
             if not m.default_adopt or m.uuid in done:
@@ -382,7 +359,7 @@ class MarketService:
 
     def _changed_in_tenant(self, name: str) -> None:
         """本企业的配置变了；勾选了这个模型的 Key 重算有效模型（下一步由调用方做）。"""
-        notify.mark(self.session, tenant_changed=True)
+        ConfigNotifier.mark(self.session, tenant_changed=True)
         self.session.info.setdefault("market_keys", set()).add(name)
 
     # ── 运营侧（平台范围）──────────────────────────────────────────────
@@ -407,8 +384,7 @@ class MarketService:
         self._apply(row, data, endpoints)
         if data.secret:
             await self._set_secret(row, data.secret)
-        self.session.add(row)
-        await self.session.flush()
+        await self.repo.add_model(row)
         _platform_log(actor, "market.create", name)
         return row
 
@@ -441,8 +417,7 @@ class MarketService:
         row = await self.model(uuid)
         if status not in STATUS_TEXT:
             raise Invalid("状态只能是上架中、已下架、已停用")
-        row.status = status
-        row.delist_reason = (reason.strip()[:200] or None) if status == "delisted" else None
+        row.mark(status, reason)
         row.updated_by = actor
         _platform_log(actor, f"market.{status}", row.name, reason=reason)
         await self._changed_for_adopters(row)
@@ -458,7 +433,7 @@ class MarketService:
     async def offer(self, uuid: UUID, tenants: Sequence[UUID], *, actor: str) -> int:
         """提供给已有企业：逐个进入企业添加（全员可选）；已经添加过、名字撞了的跳过。→ 加了几个。"""
         model = await self.model(uuid)
-        if model.status != "listed":
+        if not model.adoptable:
             raise Conflict(f"{model.name} {STATUS_TEXT[model.status]}，不能提供给企业")
         added = 0
         # 逐个：每个企业进入自己的租户上下文、各自一个保存点，一家撞名不影响别家
@@ -472,18 +447,18 @@ class MarketService:
                     logger.info("提供 %s 给企业 %s 跳过：%s", model.name, tenant, exc.message)
         return added
 
-    async def tenant_views(self, tenant: UUID) -> list[MarketView]:
+    async def tenant_views(self, tenant: UUID) -> list[Adoption]:
         with TenantScope.enter(tenant):
             return await self.views()
 
     async def set_limit(
-        self, tenant: UUID, adoption: UUID, limit: MarketLimit, *, actor: str
-    ) -> MarketView:
+        self, tenant: UUID, adoption: UUID, limit: TenantLimit, *, actor: str
+    ) -> Adoption:
         _check_limit(limit)
         with TenantScope.enter(tenant):
             row, model = await self.adoption(adoption)
             row.rpm_override, row.concurrency_override = limit.rpm, limit.concurrency
-            audit.record(
+            AuditLog.record(
                 self.session,
                 actor=actor,
                 action="market.limit",
@@ -491,10 +466,10 @@ class MarketService:
                 rpm=limit.rpm,
                 concurrency=limit.concurrency,
             )
-            notify.mark(self.session, tenant=tenant, tenant_changed=True)
+            ConfigNotifier.mark(self.session, tenant=tenant, tenant_changed=True)
             # 在这个企业的上下文里写下去：审计是这个企业的数据
             await self.session.flush()
-            return MarketView(model, row)
+            return Adoption(model, row)
 
     async def revoke(self, tenant: UUID, adoption: UUID, *, actor: str) -> None:
         with TenantScope.enter(tenant):
@@ -593,7 +568,7 @@ class MarketService:
     async def _changed_for_adopters(self, row: GwMarketModel) -> None:
         """市场模型改了：递增所有添加了它的企业的配置版本（网关重新加载这些企业）。"""
         for a in await self.adopters(row.uuid):
-            notify.mark(self.session, tenant=a.tenant_uuid, tenant_changed=True)
+            ConfigNotifier.mark(self.session, tenant=a.tenant_uuid, tenant_changed=True)
 
 
 def _platform_log(actor: str, action: str, target: str, **detail: Any) -> None:
@@ -601,7 +576,7 @@ def _platform_log(actor: str, action: str, target: str, **detail: Any) -> None:
     logger.info("模型市场：%s %s（%s）%s", action, target, actor, detail or "")
 
 
-def _check_limit(limit: MarketLimit) -> None:
+def _check_limit(limit: TenantLimit) -> None:
     for v in (limit.rpm, limit.concurrency):
         if v is not None and v < 1:
             raise Invalid("上限至少是 1（不限就留空）")
@@ -622,7 +597,7 @@ async def keys_to_refresh(session: AsyncSession) -> list[GwApiKey]:
 # ───────────────────────────── 初始化项「默认模型」
 
 
-class DefaultModelsItem(SetupItem):
+class DefaultAdoption(SetupItem):
     """新企业开通时添加模型市场里标了「开通时默认添加」的模型（全员可选）。"""
 
     code = "default_models"
@@ -637,7 +612,7 @@ class DefaultModelsItem(SetupItem):
             svc = MarketService(session)
             added = await svc.adopt_defaults(source="OPEN_DEFAULT", actor="运营中心（开通租户）")
             await session.commit()
-            await notify.flush(session)
+            await ConfigNotifier.flush(session)
         if not added:
             # 已经全部添加过也算：初始化记录里会记下这一项（重做时回「做过」）
             done = await _adopted_defaults(self._sessions)
@@ -655,7 +630,4 @@ async def _adopted_defaults(sessions: Any) -> list[str]:
 
 async def delete_adoptions_of(session: AsyncSession, model_uuid: UUID) -> None:
     """测试、命令行用：删掉一个市场模型的全部添加记录（跨租户）。"""
-    with TenantScope.system(SystemReason.OPS):
-        await session.execute(
-            delete(GwMarketAdoption).where(GwMarketAdoption.market_model_uuid == model_uuid)
-        )
+    await MarketRepository(session).delete_adoptions_of(model_uuid)

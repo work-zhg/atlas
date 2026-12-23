@@ -284,6 +284,15 @@ class ThreadRepository:
         await self._session.refresh(thread)
         return thread
 
+    async def archive_of_agent(self, agent_id: UUID) -> int:
+        """智能体归档了：它的会话保留、置为 archived（文档 §11.1）。返回几个。"""
+        stmt = (
+            update(Thread)
+            .where(Thread.agent_uuid == agent_id, Thread.status != "archived")
+            .values(status="archived")
+        )
+        return int((await self._session.execute(stmt)).rowcount or 0)
+
     # ------------------------------------------------------------------ 子会话
 
     async def find_subagent(self, parent_thread_id: UUID, name: str) -> Thread | None:

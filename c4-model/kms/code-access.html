@@ -78,14 +78,6 @@
         [
           "+",
           "admin(headers) -> AdminPrincipal"
-        ],
-        [
-          "+",
-          "require(p, level, key_uuid=None)"
-        ],
-        [
-          "+",
-          "require_audit(p)"
         ]
       ]
     },
@@ -110,7 +102,7 @@
         ],
         [
           "+",
-          "by_key(key_uuid) · by_caller(caller)"
+          "by_key(key_uuid) · callers() -> list[str]"
         ]
       ]
     },
@@ -186,7 +178,7 @@
       "methods": [
         [
           "+",
-          "has_grant(key_uuid, caller, op)"
+          "granted_on(key_uuids, caller, operation) -> set[UUID]"
         ],
         [
           "+",
@@ -245,12 +237,7 @@
           "OWNER > WRITE > READ > NONE"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "effective(single, all) -> AdminLevel"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "cache",

@@ -50,7 +50,7 @@ from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, current_identity, use_identity
-from ..providers.llm.model_platform import agent_key, client_key, platform_catalog
+from ..providers.llm.model_platform import ModelPlatformClient
 from ..providers.mcp import GatewayRejected, make_mcp_catalog, provision_service
 from ..redisx import shared_notices, shared_redis
 from ..repositories.agent import AgentRepository
@@ -87,10 +87,10 @@ __all__ = [
     "ModelChooser",
     "SeedResult",
     "ServiceModelItem",
+    "SetupContentOps",
     "SetupStore",
     "SkillsItem",
     "TemplateStore",
-    "router",
 ]
 
 logger = logging.getLogger(__name__)
@@ -464,7 +464,7 @@ class ModelChooser:
     async def pick(self, preference: Sequence[str]) -> str | None:
         usable = [
             m.name
-            for m in await platform_catalog(self._settings)
+            for m in await ModelPlatformClient(self._settings).current_catalog()
             if m.chat and m.visibility == "public"
         ]
         return next((p for p in preference if p in usable), usable[0] if usable else None)
@@ -612,11 +612,11 @@ class GeneralAgentSeeder:
         if root is None:
             logger.warning("没找到企业的根部门，通用助手 %s 没共享给全公司", agent_id)
             return False
-        for grant in await service.grants(agent_id):
+        for grant in await service.sharing.grants(agent_id):
             subject = grant.get("subject") or {}
             if subject.get("type") == "DEPT" and str(subject.get("id")) == str(root["id"]):
                 return True
-        await service.add_grants(
+        await service.sharing.grant(
             agent_id,
             AgentGrantCreate(
                 level="READ", subjects=[GrantSubject(type="dept", id=str(root["id"]))]
@@ -633,7 +633,9 @@ class GeneralAgentSeeder:
             if agent is None:
                 return False
             model = str(agent[1].spec.get("model", {}).get("model", ""))
-            return (await agent_key(self._settings, agent_id, name)).allows(model)
+            return (await ModelPlatformClient(self._settings).agent_key(agent_id, name)).allows(
+                model
+            )
         except Exception:  # 只是给页面的提示，不挡住
             logger.warning("查通用助手 %s 的模型 Key 失败", agent_id, exc_info=True)
             return False
@@ -708,8 +710,7 @@ class ServiceModelItem(SetupItem):
             model = await self._chooser.pick((await self._store.get()).model_preference)
             if model is None:
                 return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
-            key = await client_key(
-                self._settings,
+            key = await ModelPlatformClient(self._settings).current_key(
                 SERVICE_CLIENT_TYPE,
                 SERVICE_CLIENT_CODE,
                 ensure_name=SERVICE_CLIENT_NAME,
@@ -805,7 +806,10 @@ class McpServicesItem(SetupItem):
 
 # ───────────────────────────── 运营接口：新租户初始化的配置
 
-router = APIRouter(tags=["ops"])
+#: 开通时装哪些技能、登记哪些 MCP 服务
+SetupContentOps = APIRouter(tags=["ops"])
+#: 通用助手的配置
+GeneralAgentTemplateOps = APIRouter(prefix="/tenant-setup/general-agent", tags=["ops"])
 
 
 async def _operator(request: Request) -> OperatorStamp:
@@ -829,12 +833,12 @@ def _setup_store(request: Request) -> SetupStore:
 Store = Annotated[SetupStore, Depends(_setup_store)]
 
 
-@router.get("/tenant-setup/skills", response_model=SkillsIn)
+@SetupContentOps.get("/tenant-setup/skills", response_model=SkillsIn)
 async def get_skills(_: Operator, store: Store) -> SkillsIn:
     return SkillsIn(skills=await store.skills())
 
 
-@router.put("/tenant-setup/skills", response_model=SkillsIn)
+@SetupContentOps.put("/tenant-setup/skills", response_model=SkillsIn)
 async def put_skills(body: SkillsIn, stamp: Operator, store: Store) -> SkillsIn:
     """改了只影响以后开通的企业。市场里有没有不核对：开通时装不上的写进结果。"""
     try:
@@ -854,12 +858,12 @@ class McpServicesIn(BaseModel):
     services: list[McpServiceSpec] = Field(default_factory=list, max_length=20)
 
 
-@router.get("/tenant-setup/mcp-services", response_model=McpServicesOut)
+@SetupContentOps.get("/tenant-setup/mcp-services", response_model=McpServicesOut)
 async def get_mcp_services(_: Operator, store: Store) -> McpServicesOut:
     return McpServicesOut(services=[s.masked() for s in await store.mcp_services()])
 
 
-@router.put("/tenant-setup/mcp-services", response_model=McpServicesOut)
+@SetupContentOps.put("/tenant-setup/mcp-services", response_model=McpServicesOut)
 async def put_mcp_services(body: McpServicesIn, stamp: Operator, store: Store) -> McpServicesOut:
     """改了只影响以后开通的企业；已经登记进企业的是企业自己的，不跟着变。"""
     try:
@@ -890,7 +894,7 @@ class TemplateIn(BaseModel):
     template: GeneralAgentTemplate | None
 
 
-@router.get("/tenant-setup/general-agent", response_model=TemplateOut)
+@GeneralAgentTemplateOps.get("", response_model=TemplateOut)
 async def get_template(_: Operator, seeder: Seeder) -> TemplateOut:
     return TemplateOut(
         template=await seeder.store.get(),
@@ -904,7 +908,7 @@ async def get_template(_: Operator, seeder: Seeder) -> TemplateOut:
     )
 
 
-@router.put("/tenant-setup/general-agent", response_model=TemplateOut)
+@GeneralAgentTemplateOps.put("", response_model=TemplateOut)
 async def put_template(body: TemplateIn, stamp: Operator, seeder: Seeder) -> TemplateOut:
     """改了只影响以后建的通用助手；已经建好的是企业自己的，不跟着变。"""
     if body.template is not None:

@@ -10,19 +10,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Instruction
-from ..db.session import fetch_one
+from ..repositories.instruction import TENANT, USER, InstructionRepository
 
 __all__ = ["MAX_CHARS", "TENANT", "USER", "InstructionService", "owner_of"]
 
-TENANT = "tenant"
-USER = "user"
 #: 每层的字符上限（约 4k tokens）
 MAX_CHARS = 10_000
 
@@ -34,32 +30,16 @@ def owner_of(scope: str, uid: UUID) -> str:
 
 class InstructionService:
     def __init__(self, session: AsyncSession) -> None:
-        self.session = session
+        self.repo = InstructionRepository(session)
 
     async def get(self, scope: str, owner: str) -> Instruction | None:
-        return await fetch_one(
-            self.session, Instruction, Instruction.scope == scope, Instruction.owner_id == owner
-        )
+        return await self.repo.get(scope, owner)
 
     async def put(self, scope: str, owner: str, content: str, *, actor: UUID) -> Instruction:
         """整段覆盖（不提交，由调用方提交）。"""
-        row = await self.get(scope, owner)
-        if row is None:
-            row = Instruction(scope=scope, owner_id=owner)
-            self.session.add(row)
-        row.content = content
-        row.updated_by_uuid = actor
-        row.updated_at = datetime.now(UTC)
-        await self.session.flush()
-        return row
+        return await self.repo.upsert(scope, owner, content, actor=actor)
 
     async def for_user(self, user_id: UUID | str) -> tuple[str, str]:
         """运行时：(租户指令, 该用户的个人指令)，没有的为空串。"""
-        rows = await self.session.scalars(
-            select(Instruction).where(
-                ((Instruction.scope == TENANT) & (Instruction.owner_id == ""))
-                | ((Instruction.scope == USER) & (Instruction.owner_id == str(user_id)))
-            )
-        )
-        got = {r.scope: r.content for r in rows}
+        got = await self.repo.for_user(user_id)
         return got.get(TENANT, ""), got.get(USER, "")

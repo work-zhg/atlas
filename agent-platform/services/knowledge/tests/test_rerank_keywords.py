@@ -11,7 +11,7 @@ from atlas_knowledge.db.models import Dataset
 from atlas_knowledge.db.session import get_sessionmaker
 from atlas_knowledge.index.keyword import KEYWORDS_PAYLOAD, rerank_keywords
 from atlas_knowledge.index.keyword_backfill import backfill_keywords
-from atlas_knowledge.index.versions import stores
+from atlas_knowledge.index.versions import WriteTargets
 from atlas_knowledge.retrieval import rerank
 from atlas_tenancy import TenantScope
 from qdrant_client import models
@@ -38,7 +38,7 @@ async def _stores(rt: Any, ds_id: str) -> list[Any]:
     async with get_sessionmaker()() as s:
         row = await s.scalar(select(Dataset).where(Dataset.uuid == UUID(ds_id)))
         assert row is not None
-        return await stores(s, rt, row)
+        return await WriteTargets.stores(s, rt, row)
 
 
 async def _hybrid(client: Any, ds_id: str) -> list[dict[str, Any]]:

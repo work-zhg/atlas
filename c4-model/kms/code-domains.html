@@ -71,11 +71,7 @@
       "methods": [
         [
           "+",
-          "caller · authorize · admin · require · require_audit"
-        ],
-        [
-          "+",
-          "grant · revoke"
+          "caller · authorize · admin"
         ]
       ]
     },
@@ -98,7 +94,7 @@
       "methods": [
         [
           "+",
-          "record · query · usage · last_used · purge"
+          "record · query · usage · purge"
         ]
       ]
     },
@@ -179,7 +175,7 @@
         ],
         [
           "+",
-          "rotate_due · destroy_due"
+          "rotate_if_due(key_uuid, now) -> tuple[Key, int, KeyVersion] | None · destroy_if_due(key_uuid, n, now) -> Key | None"
         ]
       ]
     },
@@ -202,7 +198,7 @@
       "methods": [
         [
           "+",
-          "by_code · by_uuid · save"
+          "by_code · by_uuid"
         ]
       ]
     },

@@ -61,19 +61,15 @@
         0.85
       ],
       "stereotype": "应用服务",
-      "responsibility": "控制连接的入口。pair：请设备网关兑换配对码、保存令牌。run：连上、保持、断了退避重连。shutdown：请本机会话停掉所有 bridge，再关连接。",
+      "responsibility": "保持一条 ControlLink：连上、断了退避重连（不设上限），被网关拒绝才停。state：connecting · online · backoff · stopped。配对（pair）是单独的一步：用配对码换设备令牌、保存。",
       "methods": [
-        [
-          "+",
-          "pair(server_url, code)"
-        ],
         [
           "+",
           "run()"
         ],
         [
           "+",
-          "shutdown()"
+          "stop()"
         ]
       ]
     },
@@ -128,25 +124,21 @@
         2.75
       ],
       "stereotype": "聚合根",
-      "responsibility": "和设备网关的那条连接。连上时先发报告；收到开通道的帧就交给 ChannelRouter；连接断了，上面的通道全部关闭（bridge 不受影响，照常运行，等重连后再接上）。",
+      "responsibility": "和设备网关的一条连接。连上时先发报告；收到开通道的帧就交给 ChannelRouter；连接断了，上面的通道全部关闭（bridge 不受影响，照常运行，等重连后再接上）。遵守电脑上的代理和证书设置（WebSocket 库自己读系统代理）：公司网络常常只能经代理出网。",
       "attributes": [
         [
           "+",
-          "state: CONNECTING | ONLINE | BACKOFF | REJECTED"
-        ],
-        [
-          "+",
-          "channels: channel_id → Channel"
+          "cred · report · router"
         ]
       ],
       "methods": [
         [
           "+",
-          "connect() · close()"
+          "run(on_online) -> 关闭码（重连也没用的抛 Fatal）"
         ],
         [
-          "-",
-          "_on_frame(frame)"
+          "+",
+          "close()"
         ]
       ]
     },
@@ -164,10 +156,6 @@
         [
           "+",
           "next_delay() · reset()"
-        ],
-        [
-          "+",
-          "should_stop(close) -> bool"
         ]
       ]
     },
@@ -184,28 +172,7 @@
       "methods": [
         [
           "+",
-          "build() -> DeviceReport"
-        ]
-      ]
-    },
-    {
-      "id": "net",
-      "kind": "class",
-      "name": "NetworkSettings",
-      "at": [
-        3.4,
-        4.6
-      ],
-      "stereotype": "值对象",
-      "responsibility": "遵守电脑上的代理和证书设置：公司网络常常只能经代理出网。",
-      "attributes": [
-        [
-          "+",
-          "proxy（HTTPS_PROXY / 系统代理）"
-        ],
-        [
-          "+",
-          "ca_bundle"
+          "build() -> 报告"
         ]
       ]
     },
@@ -222,7 +189,7 @@
       "methods": [
         [
           "+",
-          "route(channel, header)"
+          "route(channel)（按 channel.kind）"
         ]
       ]
     },
@@ -332,12 +299,6 @@
       "type": "uses",
       "description": "断了多久再连",
       "labelAt": 0.4
-    },
-    {
-      "from": "link",
-      "to": "net",
-      "type": "uses",
-      "description": "代理与证书"
     },
     {
       "from": "svc",

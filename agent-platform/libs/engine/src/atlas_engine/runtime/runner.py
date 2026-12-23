@@ -56,10 +56,10 @@ from atlas_engine.contracts.messages import StoredLike
 from atlas_engine.contracts.spec import AgentSpec
 from atlas_engine.kernel.context.recovery import is_output_truncated
 from atlas_engine.kernel.middleware.subagents import SUBAGENT_TOOL, task_brief
-from atlas_engine.runtime.failures import model_call_failure
+from atlas_engine.runtime.failures import GatewayFailureExplainer
 from atlas_engine.runtime.messages import Transcript, history_messages
 from atlas_engine.runtime.skill_events import SkillLoadTracker
-from atlas_engine.runtime.tool_registry import unsupported_tools
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from atlas_engine.runtime.translator import (
     extract_text,
     extract_thinking,
@@ -257,398 +257,415 @@ def _started_data(spec: AgentSpec, approval_mode: str | None = None) -> dict[str
         "approval_mode": approval_mode or spec.approval.default_mode,
     }
     # 请求了但本期未接的工具要报出来，不能静默忽略（§13.2）
-    if missing := unsupported_tools(spec):
+    if missing := TOOL_REGISTRY.unsupported(spec):
         started["unsupported_tools"] = missing
     return started
 
 
-def failed_before_start(
-    spec: AgentSpec,
-    *,
-    run_id: UUID,
-    kind: str,
-    message: str,
-    details: dict[str, Any] | None = None,
-    clock: Callable[[], datetime] | None = None,
-    start_seq: int = 0,
-    base_depth: int = 0,
-) -> list[TraceEvent]:
-    """图还没装出来就失败了（装配期）—— 照样产出 run.started → run.failed。
+class TurnDriver:
+    """驱动一张装好的图跑一段，把节点更新翻成 TraceEvent 流。
 
-    ★ 此前装配异常直接冒泡到执行器兜底：run 落成「执行器内部错误」，
-      **一个事件都不发**。SSE 上既无开始也无结束，前端只能干等；而
-      「MCP server 上不存在工具 X」这种能直接指出病根的信息只留在服务端日志里。
-
-    ★ 用与 run() 同样的 EventFactory 规则编号（start_seq 接着数），所以 seq
-      契约不破；run.started 的 data 与正常路径同形，前端不用区分这是哪条路。
+    ★ 永不向调用方抛异常，失败也是事件；每步查一次取消。
     """
-    events = EventFactory(run_id, clock or _utcnow, start_seq=start_seq, base_depth=base_depth)
-    return [
-        events.make(EventType.RUN_STARTED, _started_data(spec)),
-        events.make(
-            EventType.RUN_FAILED,
-            {"error_kind": kind, "message": message, "retryable": False, **(details or {})},
-        ),
-    ]
 
+    def __init__(
+        self,
+        run_id: UUID,
+        *,
+        clock: Callable[[], datetime] | None = None,
+        cancel_poll_s: float = 1.0,
+    ) -> None:
+        """cancel_poll_s：等下一帧时多久查一次取消位（工具跑着时没有新帧，见 _CancelWatch）。"""
+        self._run_id = run_id
+        self._clock = clock or _utcnow
+        self._cancel_poll_s = cancel_poll_s
 
-async def run(
-    segment: SegmentInput,
-    *,
-    run_id: UUID,
-    graph: Any,
-    cancel: CancelToken | None = None,
-    clock: Callable[[], datetime] | None = None,
-    titler: Titler | None = None,
-    transcript: Transcript | None = None,
-    notices: Sequence[tuple[EventType, dict[str, Any]]] = (),
-    cancel_poll_s: float = 1.0,
-) -> AsyncIterator[TraceEvent]:
-    """驱动一张**已装配好的图**跑一段，产出 TraceEvent 流（TurnDriver）。
-
-    ★ 图由调用方装配（runtime/assemble.py::build_graph）—— runner 只管
-      执行循环与事件推导。这一段要跑什么都在 segment 里（SegmentInput：
-      输入、历史、续跑、序号起点、委派深度、挂起现场、审批模式、
-      跨段 state），这里只剩 runner 自己消费的注入点：
-
-    cancel / clock / titler  取消信号、时钟、标题生成器（测试可注入）
-    cancel_poll_s  等下一帧时多久查一次取消位（工具跑着时没有新帧，见 _CancelWatch）
-
-    transcript: 收集本轮**实际产生**的消息（模型的 tool_use、工具的结果）。
-        调用方要落库这些消息时传进来；不传就不收集，零开销。见
-        runtime/messages.py::Transcript。
-
-    notices: 装配期发现、要让用户看见的情况（技能被下架跳过、MCP 工具定义变了）。
-        紧跟 run.started 产出 —— 装配发生在事件工厂之前，由这里统一编号才能
-        保住 seq 无空洞（契约规则 2）。
-
-    spec 在这里只读 run.started 的元信息 —— 调用方必须保证 graph 与 spec 出自同一份配置
-    （assemble.py 是唯一装配点）。步数、token 上限都在图里（kernel/middleware/limits.py）。
-
-    ★ segment 里几个字段在这里的语义：
-      start_seq     事件序号的起点。同一个 run 分多段执行时，第二段必须接着第一段往下数
-                    —— 前端靠 seq 去重与补齐（契约规则 2）
-      resume        本次是续跑，输入已在 history 里，不要再 append
-      base_depth    委派树里的深度（主 run 0，子 run 1），叠加到所有事件的 depth 上
-      waiting_on / decisions  续跑时交回图的挂起现场（contracts/suspension.py）
-      approval_mode 本段开始时的审批模式；计划获批时图内会改它，经 agent.mode 事件落库
-      run_state     上一段落库的图 state（如 todos），原样作为图的输入交回
-    """
-    spec = segment.spec
-    input_content = segment.input_content
-    history = history_messages(segment.history, summary=segment.summary)
-    start_seq, resume = segment.start_seq, segment.resume
-    base_depth = segment.base_depth
-    waiting_on, decisions = segment.waiting_on, segment.decisions
-    approval_mode, run_state = segment.approval_mode, segment.run_state
-    spec.validate()
-
-    cancel = cancel or _NeverCancelled()
-    transcript = transcript if transcript is not None else Transcript()
-    tick = clock or _utcnow
-    events = EventFactory(run_id, tick, start_seq=start_seq, base_depth=base_depth)
-
-    yield events.make(EventType.RUN_STARTED, _started_data(spec, approval_mode))
-    for kind, data in notices:
-        yield events.make(kind, data)
-
-    answer = Answer()
-    # 思考按次分块（每次模型调用一块）；call 记这次模型调用从什么时候开始、是哪一次 ——
-    # 没有思考正文（加密 / 省略）时用时从调用开始算
-    thinking = Thinking()
-    call: _ModelCall = _ModelCall(started=tick())
-
-    def sealed() -> list[TraceEvent]:
-        """还没封口的思考封口（正文、工具、收尾之前都要先封：前端据此停表）。"""
-        return [events.make(kind, data) for kind, data in thinking.seal(tick())]
-
-    usage: dict[str, int] = {}
-    thinking_seen = False
-    refused = False
-    # 历史里已有真实结果的 tool_call。续跑时 kernel 会把并行批里已完成的兄弟调用原样返回
-    # （不重跑，见 SuspensionMiddleware.wrap_tool_call），它们会再出现在 updates 里 ——
-    # 不能再发一次 tool.completed，更不能再落一行库（否则下次续跑同一调用有两份结果）。
-    # ★ 这一段里新拿到真实结果的调用也加进来（见下面 updates 分支）：同一个调用的结果
-    #   若在后续帧里再出现一次，就是重复，不再发事件、不再落库
-    settled = {m.tool_call_id for m in history if isinstance(m, ToolMessage)}
-    # 历史里已经发起过的调用（含参数解析失败的）：它们的 started 在之前的 run / 段里报过。
-    # 中间件整段写回历史时（补丁给悬空调用补结果、压缩）它们会原样再出现在 updates 里，
-    # 不能再报一遍 —— 112 上会话 e3ced303 的第 2 个 run 就因此多出两个委派框。
-    # ★ 本段每报一条 started 也记进来（_from_updates 就地更新）：压缩在 run 中途
-    #   改写历史时，本段早先的调用同样会再出现
-    announced = {
-        str(call["id"])
-        for m in history
-        if isinstance(m, AIMessage)
-        for call in (*m.tool_calls, *m.invalid_tool_calls)
-        if call.get("id")
-    }
-    # 被放弃的调用：历史里发起了、没有结果、本段也不在等（不在 waiting_on 里）。
-    # SuspensionMiddleware 在图入口给它们补的「已取消」是给模型看的占位，不是本段的工具结果
-    abandoned = announced - settled - set(waiting_on or {})
-    # MCP 工具的模型侧名 → (server, 线上名)：tool.started 据此标来源
-    mcp = mcp_calls(spec.tool_names)
-    # 「模型读了某个技能的 SKILL.md」→ skill.loaded（技能 / MCP 设计 §7.4）
-    skills = SkillLoadTracker(spec.skills)
-    # 图最终的 waiting_on —— 非空说明图是因为挂起才跳出的（取自 values 流的最后一帧）
-    waits: WaitingOn = {}
-    watch = _CancelWatch(cancel, cancel_poll_s)
-    watch.start()
-
-    try:
-        # ★ 一轮没有时间上限：在干活就不中断。单次模型调用（model_timeout_s）与
-        #   单次工具调用（如 mcp_call_timeout_s）各有超时，不会无限挂住；
-        #   结束只由完成、出错、用户取消、步数与 token 上限（图里的 RunBudgetMiddleware）决定。
-        # ★ subgraphs=True：子智能体的内部步骤会以带命名空间的形式流出来。
-        #   命名空间深度就是 agent 深度 —— 主 agent 是 ()，子智能体是
-        #   ('tools:<id>',)。这是 TraceEvent.depth 的唯一来源。
-        stream = graph.astream(
-            _graph_input(
-                history,
-                input_content,
-                resume=resume,
-                waiting_on=waiting_on,
-                decisions=decisions,
-                approval_mode=approval_mode,
-                run_id=run_id,
-                run_state=run_state,
-            ),
-            # custom 是审批中间件把「需要确认」送出来的通道 ——
-            # 它在图内部执行，够不到 runner 的事件工厂（§12.2）。
-            # values 只为取最终的 waiting_on：挂起时它要与消息一起落库。
-            stream_mode=["updates", "messages", "custom", "values"],
-            subgraphs=True,
+    def _events(self, segment: SegmentInput) -> EventFactory:
+        return EventFactory(
+            self._run_id,
+            self._clock,
+            start_seq=segment.start_seq,
+            base_depth=segment.base_depth,
         )
-        loop = asyncio.get_running_loop()
-        next_check = 0.0
-        async for ns, mode, chunk in watch.frames(stream):
-            # ★ 两帧之间查取消位，按时间节流：流式输出时一个 token 就是一帧，逐帧查等于每个
-            #   token 多一次 Redis 往返。等帧期间（工具在跑、模型在想）由 _CancelWatch 每
-            #   cancel_poll_s 盯着；看门狗已经发过取消的（被图吞掉了）不用再问 Redis
-            now = loop.time()
-            if watch.fired or now >= next_check:
-                next_check = now + _FRAME_CANCEL_CHECK_S
-                cancelled = watch.fired or await cancel.is_cancelled()
-            else:
-                cancelled = False
-            if cancelled:
-                watch.claim()  # 盯取消位的那边发过取消、被图吞掉了：收回，别留给后面的 await
-                for event in sealed():
-                    yield event
-                if usage:  # 取消前已经花掉的也要入账（见下面失败分支的说明）
-                    yield events.make(EventType.USAGE_UPDATED, dict(usage))
-                yield events.make(
-                    EventType.RUN_CANCELLED,
-                    {"partial_text_len": len(answer.text)},
-                )
-                return
 
-            # ★ **局部**深度：图内子图的命名空间层数，与这个 run 在委派树
-            #   里的位置无关。后者是 base_depth，由 EventFactory 叠加。
-            #
-            #   两者必须分开：委派模式下图内不编译子图，所以 local_depth
-            #   恒为 0 —— 而子 run 的事件要带 depth=1。混用的话下面那些
-            #   `local_depth == 0` 的判据会把子 run 的正文全部丢掉，症状是
-            #   「子智能体状态 succeeded、模型确实被调用、内容凭空消失」。
-            local_depth = len(ns)
+    def failed_before_start(
+        self,
+        segment: SegmentInput,
+        *,
+        kind: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> list[TraceEvent]:
+        """图还没装出来就失败了（装配期）—— 照样产出 run.started → run.failed。
 
-            if mode == "messages":
-                msg = chunk[0] if isinstance(chunk, tuple) else chunk
-                if local_depth == 0 and isinstance(msg, AIMessageChunk):
-                    call.observe(msg.id, tick)
-                for event in _from_messages(
-                    chunk, events, answer, local_depth, thinking=thinking, now=tick(), call=call
-                ):
-                    yield event
-                if isinstance(msg, AIMessageChunk):
-                    # §13.1 model_refused：不是故障，重试无用，
-                    # 把模型自己的说明原样展示给用户
-                    meta = getattr(msg, "response_metadata", None) or {}
-                    if meta.get("stop_reason") in REFUSAL_STOP_REASONS:
-                        refused = True
-                    thinking_seen = thinking_seen or has_thinking(msg.content)
-                    # ★ 累加而非覆盖：一轮对话里模型被调用多次（每次工具
-                    #   往返一次），子智能体还会再调。覆盖的话只剩最后一次，
-                    #   token 上限形同虚设，账面也对不上。
-                    _accumulate(usage, normalize_usage(msg.usage_metadata))
-            elif mode == "updates":
-                fresh: list[BaseMessage] = []
-                if local_depth == 0:
-                    # 节点有了结果 = 这次模型调用结束了（工具调用、工具结果之前先给思考封口）；
-                    # 下一次模型调用从这之后开始
+        ★ 此前装配异常直接冒泡到执行器兜底：run 落成「执行器内部错误」，
+          **一个事件都不发**。SSE 上既无开始也无结束，前端只能干等；而
+          「MCP server 上不存在工具 X」这种能直接指出病根的信息只留在服务端日志里。
+
+        ★ 用与 run() 同样的 EventFactory 规则编号（segment.start_seq 接着数），所以 seq
+          契约不破；run.started 的 data 与正常路径同形，前端不用区分这是哪条路。
+        """
+        events = self._events(segment)
+        return [
+            events.make(EventType.RUN_STARTED, _started_data(segment.spec)),
+            events.make(
+                EventType.RUN_FAILED,
+                {"error_kind": kind, "message": message, "retryable": False, **(details or {})},
+            ),
+        ]
+
+    async def run(
+        self,
+        graph: Any,
+        segment: SegmentInput,
+        *,
+        cancel: CancelToken | None = None,
+        titler: Titler | None = None,
+        transcript: Transcript | None = None,
+        notices: Sequence[tuple[EventType, dict[str, Any]]] = (),
+    ) -> AsyncIterator[TraceEvent]:
+        """驱动一张**已装配好的图**跑一段，产出 TraceEvent 流。
+
+        ★ 图由调用方装配（runtime/assemble.py 的 GraphBuilder）—— runner 只管
+          执行循环与事件推导。这一段要跑什么都在 segment 里（SegmentInput：
+          输入、历史、续跑、序号起点、委派深度、挂起现场、审批模式、
+          跨段 state），这里只剩 runner 自己消费的注入点：
+
+        cancel / titler  取消信号、标题生成器（时钟、多久查一次取消位在构造时给）
+
+        transcript: 收集本轮**实际产生**的消息（模型的 tool_use、工具的结果）。
+            调用方要落库这些消息时传进来；不传就不收集，零开销。见
+            runtime/messages.py::Transcript。
+
+        notices: 装配期发现、要让用户看见的情况（技能被下架跳过、MCP 工具定义变了）。
+            紧跟 run.started 产出 —— 装配发生在事件工厂之前，由这里统一编号才能
+            保住 seq 无空洞（契约规则 2）。
+
+        spec 在这里只读 run.started 的元信息 —— 调用方必须保证 graph 与 spec 出自同一份配置
+        （assemble.py 是唯一装配点）。步数、token 上限都在图里（kernel/middleware/limits.py）。
+
+        ★ segment 里几个字段在这里的语义：
+          start_seq     事件序号的起点。同一个 run 分多段执行时，第二段必须接着第一段往下数
+                        —— 前端靠 seq 去重与补齐（契约规则 2）
+          resume        本次是续跑，输入已在 history 里，不要再 append
+          base_depth    委派树里的深度（主 run 0，子 run 1），叠加到所有事件的 depth 上
+          waiting_on / decisions  续跑时交回图的挂起现场（contracts/suspension.py）
+          approval_mode 本段开始时的审批模式；计划获批时图内会改它，经 agent.mode 事件落库
+          run_state     上一段落库的图 state（如 todos），原样作为图的输入交回
+        """
+        spec = segment.spec
+        input_content = segment.input_content
+        history = history_messages(segment.history, summary=segment.summary)
+        resume, run_id = segment.resume, self._run_id
+        waiting_on, decisions = segment.waiting_on, segment.decisions
+        approval_mode, run_state = segment.approval_mode, segment.run_state
+        spec.validate()
+
+        cancel = cancel or _NeverCancelled()
+        transcript = transcript if transcript is not None else Transcript()
+        tick = self._clock
+        events = self._events(segment)
+
+        yield events.make(EventType.RUN_STARTED, _started_data(spec, approval_mode))
+        for kind, data in notices:
+            yield events.make(kind, data)
+
+        answer = Answer()
+        # 思考按次分块（每次模型调用一块）；call 记这次模型调用从什么时候开始、是哪一次 ——
+        # 没有思考正文（加密 / 省略）时用时从调用开始算
+        thinking = Thinking()
+        call: _ModelCall = _ModelCall(started=tick())
+
+        def sealed() -> list[TraceEvent]:
+            """还没封口的思考封口（正文、工具、收尾之前都要先封：前端据此停表）。"""
+            return [events.make(kind, data) for kind, data in thinking.seal(tick())]
+
+        usage: dict[str, int] = {}
+        thinking_seen = False
+        refused = False
+        # 历史里已有真实结果的 tool_call。续跑时 kernel 会把并行批里已完成的兄弟调用原样返回
+        # （不重跑，见 SuspensionMiddleware.wrap_tool_call），它们会再出现在 updates 里 ——
+        # 不能再发一次 tool.completed，更不能再落一行库（否则下次续跑同一调用有两份结果）。
+        # ★ 这一段里新拿到真实结果的调用也加进来（见下面 updates 分支）：同一个调用的结果
+        #   若在后续帧里再出现一次，就是重复，不再发事件、不再落库
+        settled = {m.tool_call_id for m in history if isinstance(m, ToolMessage)}
+        # 历史里已经发起过的调用（含参数解析失败的）：它们的 started 在之前的 run / 段里报过。
+        # 中间件整段写回历史时（补丁给悬空调用补结果、压缩）它们会原样再出现在 updates 里，
+        # 不能再报一遍 —— 112 上会话 e3ced303 的第 2 个 run 就因此多出两个委派框。
+        # ★ 本段每报一条 started 也记进来（_from_updates 就地更新）：压缩在 run 中途
+        #   改写历史时，本段早先的调用同样会再出现
+        announced = {
+            str(call["id"])
+            for m in history
+            if isinstance(m, AIMessage)
+            for call in (*m.tool_calls, *m.invalid_tool_calls)
+            if call.get("id")
+        }
+        # 被放弃的调用：历史里发起了、没有结果、本段也不在等（不在 waiting_on 里）。
+        # SuspensionMiddleware 在图入口给它们补的「已取消」是给模型看的占位，不是本段的工具结果
+        abandoned = announced - settled - set(waiting_on or {})
+        # MCP 工具的模型侧名 → (server, 线上名)：tool.started 据此标来源
+        mcp = mcp_calls(spec.tool_names)
+        # 「模型读了某个技能的 SKILL.md」→ skill.loaded（技能 / MCP 设计 §7.4）
+        skills = SkillLoadTracker(spec.skills)
+        # 图最终的 waiting_on —— 非空说明图是因为挂起才跳出的（取自 values 流的最后一帧）
+        waits: WaitingOn = {}
+        watch = _CancelWatch(cancel, self._cancel_poll_s)
+        watch.start()
+
+        try:
+            # ★ 一轮没有时间上限：在干活就不中断。单次模型调用（model_timeout_s）与
+            #   单次工具调用（如 mcp_call_timeout_s）各有超时，不会无限挂住；
+            #   结束只由完成、出错、用户取消、步数与 token 上限（图里的 RunBudgetMiddleware）决定。
+            # ★ subgraphs=True：子智能体的内部步骤会以带命名空间的形式流出来。
+            #   命名空间深度就是 agent 深度 —— 主 agent 是 ()，子智能体是
+            #   ('tools:<id>',)。这是 TraceEvent.depth 的唯一来源。
+            stream = graph.astream(
+                _graph_input(
+                    history,
+                    input_content,
+                    resume=resume,
+                    waiting_on=waiting_on,
+                    decisions=decisions,
+                    approval_mode=approval_mode,
+                    run_id=run_id,
+                    run_state=run_state,
+                ),
+                # custom 是审批中间件把「需要确认」送出来的通道 ——
+                # 它在图内部执行，够不到 runner 的事件工厂（§12.2）。
+                # values 只为取最终的 waiting_on：挂起时它要与消息一起落库。
+                stream_mode=["updates", "messages", "custom", "values"],
+                subgraphs=True,
+            )
+            loop = asyncio.get_running_loop()
+            next_check = 0.0
+            async for ns, mode, chunk in watch.frames(stream):
+                # ★ 两帧之间查取消位，按时间节流：流式输出时一个 token 就是一帧，逐帧查等于每个
+                #   token 多一次 Redis 往返。等帧期间（工具在跑、模型在想）由 _CancelWatch 每
+                #   cancel_poll_s 盯着；看门狗已经发过取消的（被图吞掉了）不用再问 Redis
+                now = loop.time()
+                if watch.fired or now >= next_check:
+                    next_check = now + _FRAME_CANCEL_CHECK_S
+                    cancelled = watch.fired or await cancel.is_cancelled()
+                else:
+                    cancelled = False
+                if cancelled:
+                    watch.claim()  # 盯取消位的那边发过取消、被图吞掉了：收回，别留给后面的 await
                     for event in sealed():
                         yield event
-                    call.restart(tick())
-                    fresh = [
-                        m
-                        for m in _transcript_messages(chunk)
-                        if not (isinstance(m, ToolMessage) and m.tool_call_id in settled)
-                    ]
-                    transcript.extend(fresh)
-                for event in _from_updates(
-                    chunk,
-                    events,
-                    local_depth,
-                    answer,
-                    settled,
-                    announced=announced,
-                    abandoned=abandoned,
-                    mcp=mcp,
-                ):
-                    yield event
-                    for kind, data in skills.observe(event.type, event.data):
-                        yield events.make(kind, data, local_depth)
-                # 防线：ToolNode 可能把同一批结果交出不止一次（续跑跳 tools 时，已完成的
-                # 调用原样返回）。记一份就够，后面再出现的同一调用一律当重复跳过
-                settled.update(m.tool_call_id for m in fresh if isinstance(m, ToolMessage))
-            elif mode == "values" and local_depth == 0 and isinstance(chunk, dict):
-                waits = dict(chunk.get("waiting_on") or {})
-            elif mode == "custom" and isinstance(chunk, dict):
-                kind = chunk.get("kind")
-                if kind == "usage.delta":
-                    # ★ 复合工具内部的模型调用不经过主图，不自报的话
-                    #   usage 与 max_total_tokens 对它们全盲
-                    #   （docs/research-loop.md §3）。不是事件，只入账。
-                    _accumulate(
-                        usage,
-                        {k: v for k, v in chunk.items() if isinstance(v, int)},
+                    if usage:  # 取消前已经花掉的也要入账（见下面失败分支的说明）
+                        yield events.make(EventType.USAGE_UPDATED, dict(usage))
+                    yield events.make(
+                        EventType.RUN_CANCELLED,
+                        {"partial_text_len": len(answer.text)},
                     )
-                elif kind in _CUSTOM_EVENTS:
-                    payload = {k: v for k, v in chunk.items() if k != "kind"}
-                    yield events.make(_CUSTOM_EVENTS[kind], payload, local_depth)
+                    return
 
-    except asyncio.CancelledError:
-        if not watch.claim():  # 不是取消位触发的（交接、租约丢失、停机）：照常往上抛
-            raise
+                # ★ **局部**深度：图内子图的命名空间层数，与这个 run 在委派树
+                #   里的位置无关。后者是 base_depth，由 EventFactory 叠加。
+                #
+                #   两者必须分开：委派模式下图内不编译子图，所以 local_depth
+                #   恒为 0 —— 而子 run 的事件要带 depth=1。混用的话下面那些
+                #   `local_depth == 0` 的判据会把子 run 的正文全部丢掉，症状是
+                #   「子智能体状态 succeeded、模型确实被调用、内容凭空消失」。
+                local_depth = len(ns)
+
+                if mode == "messages":
+                    msg = chunk[0] if isinstance(chunk, tuple) else chunk
+                    if local_depth == 0 and isinstance(msg, AIMessageChunk):
+                        call.observe(msg.id, tick)
+                    for event in _from_messages(
+                        chunk, events, answer, local_depth, thinking=thinking, now=tick(), call=call
+                    ):
+                        yield event
+                    if isinstance(msg, AIMessageChunk):
+                        # §13.1 model_refused：不是故障，重试无用，
+                        # 把模型自己的说明原样展示给用户
+                        meta = getattr(msg, "response_metadata", None) or {}
+                        if meta.get("stop_reason") in REFUSAL_STOP_REASONS:
+                            refused = True
+                        thinking_seen = thinking_seen or has_thinking(msg.content)
+                        # ★ 累加而非覆盖：一轮对话里模型被调用多次（每次工具
+                        #   往返一次），子智能体还会再调。覆盖的话只剩最后一次，
+                        #   token 上限形同虚设，账面也对不上。
+                        _accumulate(usage, normalize_usage(msg.usage_metadata))
+                elif mode == "updates":
+                    fresh: list[BaseMessage] = []
+                    if local_depth == 0:
+                        # 节点有了结果 = 这次模型调用结束了（工具调用、工具结果之前先给思考封口）；
+                        # 下一次模型调用从这之后开始
+                        for event in sealed():
+                            yield event
+                        call.restart(tick())
+                        fresh = [
+                            m
+                            for m in _transcript_messages(chunk)
+                            if not (isinstance(m, ToolMessage) and m.tool_call_id in settled)
+                        ]
+                        transcript.extend(fresh)
+                    for event in _from_updates(
+                        chunk,
+                        events,
+                        local_depth,
+                        answer,
+                        settled,
+                        announced=announced,
+                        abandoned=abandoned,
+                        mcp=mcp,
+                    ):
+                        yield event
+                        for kind, data in skills.observe(event.type, event.data):
+                            yield events.make(kind, data, local_depth)
+                    # 防线：ToolNode 可能把同一批结果交出不止一次（续跑跳 tools 时，已完成的
+                    # 调用原样返回）。记一份就够，后面再出现的同一调用一律当重复跳过
+                    settled.update(m.tool_call_id for m in fresh if isinstance(m, ToolMessage))
+                elif mode == "values" and local_depth == 0 and isinstance(chunk, dict):
+                    waits = dict(chunk.get("waiting_on") or {})
+                elif mode == "custom" and isinstance(chunk, dict):
+                    kind = chunk.get("kind")
+                    if kind == "usage.delta":
+                        # ★ 复合工具内部的模型调用不经过主图，不自报的话
+                        #   usage 与 max_total_tokens 对它们全盲
+                        #   （docs/research-loop.md §3）。不是事件，只入账。
+                        _accumulate(
+                            usage,
+                            {k: v for k, v in chunk.items() if isinstance(v, int)},
+                        )
+                    elif kind in _CUSTOM_EVENTS:
+                        payload = {k: v for k, v in chunk.items() if k != "kind"}
+                        yield events.make(_CUSTOM_EVENTS[kind], payload, local_depth)
+
+        except asyncio.CancelledError:
+            if not watch.claim():  # 不是取消位触发的（交接、租约丢失、停机）：照常往上抛
+                raise
+            for event in sealed():
+                yield event
+            if usage:
+                yield events.make(EventType.USAGE_UPDATED, dict(usage))
+            yield events.make(EventType.RUN_CANCELLED, {"partial_text_len": len(answer.text)})
+            return
+        except EngineError as exc:
+            # ★ 失败前已经花掉的 token 也要入账：inprocess 只从 usage.updated 取用量，
+            #   不发的话失败 run 记成 0 —— 成本、max_total_tokens 的跨段累计都会偏低
+            #   （2026-10-13 评测 atlas-eng/long-read：上下文溢出失败的 run total_tokens=0）
+            for event in sealed():
+                yield event
+            if usage:
+                yield events.make(EventType.USAGE_UPDATED, dict(usage))
+            yield events.make(
+                EventType.RUN_FAILED,
+                {
+                    "error_kind": exc.kind,
+                    "message": exc.message,
+                    "retryable": exc.retryable,
+                    **exc.details,
+                },
+            )
+            return
+        except Exception as exc:  # 上游 / 网关异常
+            # §13.1：按状态码分类，而不是一律归成 model_unavailable ——
+            # 用户看到限流会以为服务挂了，两者的处置完全不同。
+            # 模型网关的拒绝先按它给的原因说清楚：找人授权，还是稍后重发（模型管理方案 §7.3）
+            classified = GatewayFailureExplainer.explain(exc) or classify(exc)
+            # ★ 给用户的说法是归好类的（不带原文）；原文只进日志，排查时按 run_id 找
+            logger.warning(
+                "run %s 模型调用失败（%s，%s）：%s",
+                run_id,
+                spec.model.model,
+                classified.kind,
+                str(exc)[:2000],
+            )
+            for event in sealed():
+                yield event
+            if usage:
+                yield events.make(EventType.USAGE_UPDATED, dict(usage))
+            yield events.make(
+                EventType.RUN_FAILED,
+                {
+                    "error_kind": classified.kind,
+                    "message": classified.message,
+                    "retryable": classified.retryable,
+                    **classified.details,
+                },
+            )
+            return
+        finally:
+            watch.stop()
+
         for event in sealed():
             yield event
         if usage:
+            usage["thinking_occurred"] = thinking_seen  # type: ignore[assignment]
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
-        yield events.make(EventType.RUN_CANCELLED, {"partial_text_len": len(answer.text)})
-        return
-    except EngineError as exc:
-        # ★ 失败前已经花掉的 token 也要入账：inprocess 只从 usage.updated 取用量，
-        #   不发的话失败 run 记成 0 —— 成本、max_total_tokens 的跨段累计都会偏低
-        #   （2026-10-13 评测 atlas-eng/long-read：上下文溢出失败的 run total_tokens=0）
-        for event in sealed():
-            yield event
-        if usage:
-            yield events.make(EventType.USAGE_UPDATED, dict(usage))
-        yield events.make(
-            EventType.RUN_FAILED,
-            {
-                "error_kind": exc.kind,
-                "message": exc.message,
-                "retryable": exc.retryable,
-                **exc.details,
-            },
-        )
-        return
-    except Exception as exc:  # 上游 / 网关异常
-        # §13.1：按状态码分类，而不是一律归成 model_unavailable ——
-        # 用户看到限流会以为服务挂了，两者的处置完全不同。
-        # 模型网关的拒绝先按它给的原因说清楚：找人授权，还是稍后重发（模型管理方案 §7.3）
-        classified = model_call_failure(exc) or classify(exc)
-        # ★ 给用户的说法是归好类的（不带原文）；原文只进日志，排查时按 run_id 找
-        logger.warning(
-            "run %s 模型调用失败（%s，%s）：%s",
-            run_id,
-            spec.model.model,
-            classified.kind,
-            str(exc)[:2000],
-        )
-        for event in sealed():
-            yield event
-        if usage:
-            yield events.make(EventType.USAGE_UPDATED, dict(usage))
-        yield events.make(
-            EventType.RUN_FAILED,
-            {
-                "error_kind": classified.kind,
-                "message": classified.message,
-                "retryable": classified.retryable,
-                **classified.details,
-            },
-        )
-        return
-    finally:
-        watch.stop()
 
-    for event in sealed():
-        yield event
-    if usage:
-        usage["thinking_occurred"] = thinking_seen  # type: ignore[assignment]
-        yield events.make(EventType.USAGE_UPDATED, dict(usage))
+        yield events.make(EventType.MESSAGE_COMPLETED, {"content": answer.content()})
 
-    yield events.make(EventType.MESSAGE_COMPLETED, {"content": answer.content()})
+        # ★ 图跳出是因为还有东西在等 → 这一段到此为止，run 没结束。
+        #
+        # ★ 事件里是数组（前端的 SuspensionWait[]），落库时 server 按 tool_call_id 还原成
+        #   state 的形状（inprocess._persist）。
+        if waits:
+            yield events.make(
+                EventType.RUN_SUSPENDED,
+                {
+                    "waiting_on": [{"tool_call_id": cid, **wait} for cid, wait in waits.items()],
+                    "partial_text_len": len(answer.text),
+                },
+            )
+            return
 
-    # ★ 图跳出是因为还有东西在等 → 这一段到此为止，run 没结束。
-    #
-    # ★ 事件里是数组（前端的 SuspensionWait[]），落库时 server 按 tool_call_id 还原成
-    #   state 的形状（inprocess._persist）。
-    if waits:
-        yield events.make(
-            EventType.RUN_SUSPENDED,
-            {
-                "waiting_on": [{"tool_call_id": cid, **wait} for cid, wait in waits.items()],
-                "partial_text_len": len(answer.text),
-            },
-        )
-        return
+        # 下面几处要的是**全文**，不是分段：拒答说明、标题素材、字数统计，
+        # 三者都与「模型说了几轮」无关。
+        text = answer.text
 
-    # 下面几处要的是**全文**，不是分段：拒答说明、标题素材、字数统计，
-    # 三者都与「模型说了几轮」无关。
-    text = answer.text
+        if failed := self._verdict(spec, transcript, text, refused=refused):
+            yield events.make(EventType.RUN_FAILED, failed)
+            return
 
-    if refused:
-        yield events.make(
-            EventType.RUN_FAILED,
-            {
+        # ★ 这里不再查 token 上限：图里每次调模型之前查（RunBudgetMiddleware）。走到这里说明模型已经
+        #   答完了，返回后再判只会把做完的一轮改判失败（会话 01a1f830）。
+        total = usage.get("total_tokens", 0)
+
+        # §8.1：标题并入 run 的收尾阶段。SSE 在 run.finished 后就关闭了，
+        # 异步生成的标题送不出去，所以必须在这之前发完。
+        if titler is not None and (title_data := await _generate_title(titler, text)):
+            yield events.make(EventType.TITLE_GENERATED, title_data)
+
+        yield events.make(EventType.RUN_FINISHED, {"total_tokens": total, "text_len": len(text)})
+
+    def _verdict(
+        self, spec: AgentSpec, transcript: Transcript, text: str, *, refused: bool
+    ) -> dict[str, Any] | None:
+        """图正常跑完了，但这一段算不算成功：拒答、没写完、什么都没产出都是失败。None = 成功。"""
+        if refused:
+            return {
                 "error_kind": ModelRefused.kind,
                 "message": text or "模型拒绝作答",
                 "retryable": False,
-            },
-        )
-        return
+            }
 
-    # 最后一次回复被输出上限截断、没调工具：没写完（上下文中间件已经调高上限重试过一次）
-    last = next((m for m in reversed(transcript.messages) if isinstance(m, AIMessage)), None)
-    if last is not None and is_output_truncated(last) and not last.tool_calls:
-        logger.warning("run %s 模型（%s）的回复写到输出上限被截断", run_id, spec.model.model)
-        yield events.make(
-            EventType.RUN_FAILED,
-            {
+        # 最后一次回复被输出上限截断、没调工具：没写完（上下文中间件已经调高上限重试过一次）
+        last = next((m for m in reversed(transcript.messages) if isinstance(m, AIMessage)), None)
+        if last is not None and is_output_truncated(last) and not last.tool_calls:
+            logger.warning(
+                "run %s 模型（%s）的回复写到输出上限被截断", self._run_id, spec.model.model
+            )
+            return {
                 "error_kind": ModelOutputTruncated.kind,
                 "message": "回复超过了模型一次能写的长度，没写完。可以让它分几步做"
                 "（大段内容分几个文件写），或者换一个输出上限更大的模型",
                 "retryable": ModelOutputTruncated.retryable,
-            },
-        )
-        return
+            }
 
-    # 这一段什么也没产出（没有正文、没调工具、没拿到工具结果）：模型异常结束，不能记成成功
-    if not text and not _acted(transcript):
-        logger.warning("run %s 模型（%s）这一轮没有任何输出", run_id, spec.model.model)
-        yield events.make(
-            EventType.RUN_FAILED,
-            {
+        # 这一段什么也没产出（没有正文、没调工具、没拿到工具结果）：模型异常结束，不能记成成功
+        if not text and not _acted(transcript):
+            logger.warning("run %s 模型（%s）这一轮没有任何输出", self._run_id, spec.model.model)
+            return {
                 "error_kind": ModelEmptyResponse.kind,
                 "message": "模型这次没有给出回复，请重试，或者换一个模型",
                 "retryable": ModelEmptyResponse.retryable,
-            },
-        )
-        return
-
-    # ★ 这里不再查 token 上限：图里每次调模型之前查（RunBudgetMiddleware）。走到这里说明模型已经
-    #   答完了，返回后再判只会把做完的一轮改判失败（会话 01a1f830）。
-    total = usage.get("total_tokens", 0)
-
-    # §8.1：标题并入 run 的收尾阶段。SSE 在 run.finished 后就关闭了，
-    # 异步生成的标题送不出去，所以必须在这之前发完。
-    if titler is not None and (title_data := await _generate_title(titler, text)):
-        yield events.make(EventType.TITLE_GENERATED, title_data)
-
-    yield events.make(EventType.RUN_FINISHED, {"total_tokens": total, "text_len": len(text)})
+            }
+        return None
 
 
 def _acted(transcript: Transcript) -> bool:

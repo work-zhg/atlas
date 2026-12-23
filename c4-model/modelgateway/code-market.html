@@ -74,7 +74,7 @@
       "kind": "class",
       "name": "MarketRouter",
       "stereotype": "对外接口",
-      "source": "无：新增",
+      "source": "api/market.py",
       "at": [
         0.3,
         0.25
@@ -100,7 +100,7 @@
       "kind": "class",
       "name": "MarketOpsRoutes",
       "stereotype": "对外接口",
-      "source": "无：新增（/ops/v1 下，运营中心经系统代理转发、运营密钥签名）",
+      "source": "api/market.py（/ops/v1 下，运营中心经系统代理转发、运营密钥签名）",
       "at": [
         3.9,
         0.25
@@ -126,24 +126,24 @@
       "kind": "class",
       "name": "MarketService",
       "stereotype": "应用服务",
-      "source": "无：新增",
+      "source": "market.py",
       "at": [
         2.1,
         1.95
       ],
-      "responsibility": "领域的唯一入口：企业侧和运营侧的用例都在这里。每次写都记审计，并递增版本让网关重载：市场模型变了递增市场版本，某企业的添加记录变了递增这个企业的版本。",
+      "responsibility": "领域的唯一入口：企业侧和运营侧的用例都在这里。每次写都记审计，并递增版本让网关重载：市场模型变了递增所有添加了它的企业的版本，某企业的添加记录变了只递增这个企业的。",
       "methods": [
         [
           "+",
-          "list_for_tenant() · adopt(model, visibility) · update_adoption(id, …) · remove(id)"
+          "tenant_views(tenant) -> list[Adoption] · adopt(model, visibility) · update_adoption(id, …) · remove(id)"
         ],
         [
           "+",
-          "list_model(spec) · revise(id, changes) · delist(id, reason) · relist · disable · enable · delete"
+          "models(*, statuses) -> list[GwMarketModel] · update(uuid, data, *, actor) -> GwMarketModel · set_status(uuid, status, *, reason, actor) -> GwMarketModel · delete"
         ],
         [
           "+",
-          "offer(id, tenants | ALL) · adoptions_of(tenant) · set_limit(tenant, id, limit) · revoke(tenant, id)"
+          "offer(id, tenants | ALL) · adoptions() -> list[GwMarketAdoption] · set_limit(tenant, id, limit) · revoke(tenant, id)"
         ]
       ]
     },
@@ -152,7 +152,7 @@
       "kind": "class",
       "name": "MarketNames",
       "stereotype": "策略",
-      "source": "无：新增",
+      "source": "market.py",
       "at": [
         -0.6,
         1.95
@@ -174,29 +174,25 @@
       "kind": "class",
       "name": "DefaultAdoption",
       "stereotype": "领域服务",
-      "source": "无：新增",
+      "source": "market.py",
       "at": [
         4.9,
         1.95
       ],
-      "responsibility": "模型平台的初始化项「默认模型」（default_models，默认开）：开通企业时（模型平台的租户「创建」按开关执行）添加全部上架中、且「开通时默认添加」的市场模型，全员可选；一个都没有就跳过。运营人员「提供给已有企业」也走它。已经添加过的跳过，重做不出错。",
+      "responsibility": "模型平台的初始化项「默认模型」（default_models，默认开）：开通企业时（模型平台的租户「创建」按开关执行）添加全部上架中、且「开通时默认添加」的市场模型，全员可选；一个都没有就跳过。已经添加过的跳过，重做不出错。",
       "methods": [
         [
           "+",
-          "run(ctx)  # 初始化项 default_models"
-        ],
-        [
-          "+",
-          "offer(model, tenants) -> int"
+          "run(ctx) -> SetupOutcome  # 初始化项 default_models"
         ]
       ]
     },
     {
       "id": "model",
       "kind": "class",
-      "name": "MarketModel",
+      "name": "GwMarketModel",
       "stereotype": "聚合根",
-      "source": "无：新增",
+      "source": "db/models.py GwMarketModel",
       "at": [
         0.6,
         3.6
@@ -205,25 +201,37 @@
       "attributes": [
         [
           "+",
-          "name（全平台唯一）· display_name · kind · caps · price"
+          "name（全平台唯一）· display_name · caps · price"
         ],
         [
           "+",
-          "status · delist_reason · default_adopt"
+          "status：listed · delisted · disabled"
         ],
         [
           "+",
-          "upstream: Upstream · limit: TenantLimit"
+          "delist_reason · default_adopt"
+        ],
+        [
+          "+",
+          "rpm · concurrency（每个企业的默认上限）"
+        ],
+        [
+          "+",
+          "上游：provider · endpoints · upstream_model · egress"
+        ],
+        [
+          "+",
+          "secret_kms · secret_tail（KMS 密文、末 4 位）"
         ]
       ],
       "methods": [
         [
           "+",
-          "delist(reason) · relist() · disable() · enable()"
+          "adoptable -> bool（上架中才能添加）"
         ],
         [
           "+",
-          "adoptable -> bool  # 上架中才能添加"
+          "mark(status, reason)（上架、下架、停用）"
         ]
       ]
     },
@@ -232,7 +240,7 @@
       "kind": "class",
       "name": "Adoption",
       "stereotype": "聚合根",
-      "source": "无：新增",
+      "source": "market.py；存成 GwMarketAdoption（db/models.py）",
       "at": [
         3.6,
         3.6
@@ -255,33 +263,11 @@
       "methods": [
         [
           "+",
-          "usable(model) -> bool  # 本企业没停用，市场也没停用"
+          "enabled -> bool  # 本企业没停用，市场也没停用"
         ],
         [
           "+",
-          "limit(model) -> TenantLimit"
-        ]
-      ]
-    },
-    {
-      "id": "upstream",
-      "kind": "class",
-      "name": "Upstream",
-      "stereotype": "值对象",
-      "source": "无：新增",
-      "at": [
-        -0.3,
-        5.3
-      ],
-      "responsibility": "上游：供应商（决定接口格式）、各格式的地址、上游的模型名、出网方式、密钥。密钥交 KMS 加密，界面只显示末 4 位。一个市场模型一条上游。",
-      "attributes": [
-        [
-          "+",
-          "provider · endpoints · upstream_model · egress"
-        ],
-        [
-          "-",
-          "secret_kms · secret_tail"
+          "limit() -> TenantLimit  # 单独调过的优先"
         ]
       ]
     },
@@ -290,7 +276,7 @@
       "kind": "class",
       "name": "TenantLimit",
       "stereotype": "值对象",
-      "source": "无：新增",
+      "source": "market.py",
       "at": [
         4.5,
         5.3
@@ -308,7 +294,7 @@
       "kind": "class",
       "name": "MarketRepository",
       "stereotype": "仓储",
-      "source": "无：新增",
+      "source": "market_repository.py",
       "at": [
         2.1,
         5.3
@@ -428,12 +414,6 @@
     },
     {
       "from": "svc",
-      "to": "defaults",
-      "type": "uses",
-      "description": "提供给已有企业"
-    },
-    {
-      "from": "svc",
       "to": "model",
       "type": "association",
       "description": "上架、改、下架、停用"
@@ -449,12 +429,6 @@
       "to": "adoption",
       "type": "uses",
       "description": "creates"
-    },
-    {
-      "from": "model",
-      "to": "upstream",
-      "type": "composition",
-      "description": "上游"
     },
     {
       "from": "model",
@@ -590,7 +564,7 @@
   "tables": [
     {
       "name": "gw_market_model",
-      "description": "对应聚合根 MarketModel（含值对象 Upstream、默认的 TenantLimit）；平台级，不带租户",
+      "description": "对应聚合根 GwMarketModel（含上游、默认的 TenantLimit）；平台级，不带租户",
       "at": [
         0,
         0
@@ -621,18 +595,13 @@
           "type": "String(100)"
         },
         {
-          "name": "kind",
-          "type": "String(16)",
-          "description": "chat / embedding / rerank"
-        },
-        {
           "name": "description",
           "type": "Text"
         },
         {
           "name": "caps",
           "type": "JSONType",
-          "description": "对企业承诺的能力（同 gw_model.caps）"
+          "description": "对企业承诺的能力（同 gw_model.caps，含支持的接口 interfaces）"
         },
         {
           "name": "price",

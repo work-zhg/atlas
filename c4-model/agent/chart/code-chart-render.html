@@ -95,6 +95,25 @@
       "at": [
         -1.5,
         2.1
+      ],
+      "source": "charts/render.py",
+      "methods": [
+        [
+          "+",
+          "kind(request) -> ChartKind"
+        ],
+        [
+          "+",
+          "options(kind, request) -> 标题"
+        ],
+        [
+          "+",
+          "fields(kind, request)"
+        ],
+        [
+          "+",
+          "first_category(issues)"
+        ]
       ]
     },
     {
@@ -106,6 +125,17 @@
       "at": [
         0.3,
         2.1
+      ],
+      "source": "charts/render.py",
+      "methods": [
+        [
+          "+",
+          "check(kind, request, data)"
+        ],
+        [
+          "+",
+          "refs(kind, request) -> [(路径, 列名, 要什么)]"
+        ]
       ]
     },
     {
@@ -117,6 +147,13 @@
       "at": [
         3.0,
         2.1
+      ],
+      "source": "charts/render.py",
+      "methods": [
+        [
+          "+",
+          "apply(kind, config, rows, fields) -> 提醒"
+        ]
       ]
     },
     {
@@ -166,6 +203,13 @@
       "at": [
         4.3,
         5.6
+      ],
+      "source": "charts/render.py",
+      "methods": [
+        [
+          "+",
+          "check(size)"
+        ]
       ]
     },
     {
@@ -188,6 +232,17 @@
       "at": [
         1.6,
         5.6
+      ],
+      "source": "charts/render.py",
+      "methods": [
+        [
+          "+",
+          "rendered(…) -> str"
+        ],
+        [
+          "+",
+          "rejected(issues) -> str"
+        ]
       ]
     },
     {

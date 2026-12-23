@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.types import utcnow, uuid7
 from ..warehouse import Span
 from .definitions import TopicDef
-from .graph import TaskInfo
+from .graph import TaskDef
 from .model import (
     Column,
     DataSource,
@@ -221,7 +221,7 @@ class CatalogRepository:
         if edges:
             await self.session.execute(insert(TaskUpstream), edges)
 
-    async def tasks(self) -> list[TaskInfo]:
+    async def tasks(self) -> list[TaskDef]:
         rows = list(await self.session.scalars(select(Task).where(Task.enabled)))
         tables = {t.table_uuid: t for t in (await self.tables()).values()}
         ups: dict[UUID, set[UUID]] = {}
@@ -229,7 +229,7 @@ class CatalogRepository:
             ups.setdefault(e.task_uuid, set()).add(e.upstream_task_uuid)
         codes = {t.code for t in rows}
         return [
-            TaskInfo(
+            TaskDef(
                 task_uuid=t.task_uuid,
                 code=t.code,
                 kind=TaskKind(t.kind),

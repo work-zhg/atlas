@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "CallsRouter",
       "stereotype": "对外接口",
-      "source": "现状在 api/admin.py（待拆至 api/calls.py）",
+      "source": "api/calls.py",
       "at": [
         1.3,
         0.25
@@ -83,19 +83,15 @@
         1.3,
         1.9
       ],
-      "responsibility": "调用记录只读查询服务：强制附带 started_at 时间边界以命中 PostgreSQL 月度分区裁剪，游标分页读取明细并聚合计算调用量、失败数、四项 token 与总费用，同时支持批量统计 Key 的月度及近 5h/24h 滑动窗口花费。",
+      "responsibility": "调用记录只读查询服务：强制附带 started_at 时间边界以命中 PostgreSQL 月度分区裁剪，游标分页读取明细并聚合计算调用量、失败数、四项 token 与总费用，同时支持批量统计 Key 的月度花费。",
       "methods": [
         [
           "+",
-          "list_calls(filter) -> CallsPage"
+          "page(f, *, limit, before) -> list[GwModelCall]"
         ],
         [
           "+",
-          "call_summary(by, since, until, *, key_uuids?) -> CallSummaryOut"
-        ],
-        [
-          "+",
-          "window_spent(key_uuids, *, now) -> dict[UUID, (spent_5h, spent_24h)]"
+          "summary(f, *, by) -> list[dict[str, Any]]"
         ]
       ]
     },
@@ -167,9 +163,10 @@
       "methods": [
         [
           "+",
-          "run() -> list[dropped_partitions]"
+          "execute(ctx, params)  # 每天一次"
         ]
-      ]
+      ],
+      "source": "jobs.py"
     },
     {
       "id": "pk",

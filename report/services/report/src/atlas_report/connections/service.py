@@ -30,7 +30,6 @@ from ..params import Params
 from .dialects import ColumnInfo, DbError, TableInfo
 from .model import (
     DEFAULT_PORT,
-    RETEST_FIELDS,
     Connection,
     ConnectionSpec,
     ConnSource,
@@ -240,27 +239,14 @@ class ConnectionService:
         if draft.name.strip() != conn.name:
             await self._unique_name(draft.name)
         spec = draft.spec()
-        changed = {
-            "kind": spec.kind.value != conn.kind,
-            "host": spec.host != conn.host,
-            "port": spec.port != conn.port,
-            "database_name": spec.database != conn.database_name,
-            "schema_name": spec.schema != conn.schema_name,
-            "ssl_mode": spec.ssl_mode.value != conn.ssl_mode,
-            "account": spec.account != conn.account,
-        }
         report: TestReport | None = None
-        if draft.password is not None or any(changed[k] for k in RETEST_FIELDS):
+        if draft.password is not None or conn.needs_retest(spec):
             report = await self.test_saved(conn_uuid, draft)
             if not report.ok:
                 raise Invalid("CONNECTION_TEST_FAILED", report.message, report=report.view())
         system = await self._params()
         limits = draft.limits(system)
-        conn.name = draft.name.strip()
-        conn.description = (draft.description or "").strip() or None
-        conn.kind, conn.host, conn.port = spec.kind.value, spec.host, spec.port
-        conn.database_name, conn.schema_name = spec.database, spec.schema
-        conn.ssl_mode, conn.account = spec.ssl_mode.value, spec.account
+        conn.revise(name=draft.name, description=draft.description, spec=spec)
         conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
         if draft.password is not None:
             conn.password_kms = await self._encrypt(draft.password)
@@ -301,11 +287,7 @@ class ConnectionService:
                 source=ConnSource.PROVIDED.value, provider=provider, created_by=provider
             )
             self.repo.add(conn)
-        conn.name = draft.name.strip()
-        conn.description = (draft.description or "").strip() or None
-        conn.kind, conn.host, conn.port = spec.kind.value, spec.host, spec.port
-        conn.database_name, conn.schema_name = spec.database, spec.schema
-        conn.ssl_mode, conn.account = spec.ssl_mode.value, spec.account
+        conn.revise(name=draft.name, description=draft.description, spec=spec)
         conn.password_kms = await self._encrypt(draft.password)
         conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
         self._mark(conn, report)
@@ -323,8 +305,7 @@ class ConnectionService:
         conn = await self.repo.by_provider(provider)
         if conn is None or conn.revoked:
             return
-        conn.password_kms = None
-        conn.status, conn.status_reason = ConnStatus.REVOKED.value, "平台停用了这个分析库"
+        conn.revoke()
         await self.repo.save()
         await self.runner.drop(conn.conn_uuid)
 

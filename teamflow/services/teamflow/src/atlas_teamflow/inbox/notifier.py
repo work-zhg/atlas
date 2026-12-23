@@ -13,26 +13,20 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from uuid import UUID
 
 from atlas_tenancy import SystemReason, TenantScope
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..db.types import utcnow
-from ..ids import uuid7
-from ..process.models import Process, ProcessEvent, ProcessNode
+from ..process.models import Process, ProcessEvent
 from .channels import NotifyChannel
-from .models import ChannelBinding, Notification, NotifyCursor, TeamChannel
+from .models import ChannelBinding
+from .repository import InboxRepository, Notice
 
 __all__ = ["Notifier", "describe"]
 
 log = logging.getLogger("atlas_teamflow.inbox")
 CURSOR = "notifier"
-#: 一条 INSERT 最多写几行（PostgreSQL 一条语句最多 32767 个参数，一行 9 个）
-SAVE_ROWS = 1000
 
 
 def describe(ev: ProcessEvent, proc: Process, node: str) -> tuple[str, str] | None:
@@ -55,19 +49,6 @@ def describe(ev: ProcessEvent, proc: Process, node: str) -> tuple[str, str] | No
     return None
 
 
-@dataclass(frozen=True)
-class Notice:
-    """给一个人的一条站内通知。"""
-
-    tenant_uuid: UUID
-    uid: UUID
-    process_uuid: UUID
-    team_uuid: UUID
-    event_id: int
-    text: str
-    link: str
-
-
 class Notifier:
     def __init__(
         self,
@@ -84,32 +65,16 @@ class Notifier:
         """处理一批；返回这批处理了几条事件。"""
         with TenantScope.system(SystemReason.SWEEP):
             async with self._sessions()() as s:
-                await s.execute(
-                    insert(NotifyCursor)
-                    .values(name=CURSOR, last_event_id=0)
-                    .on_conflict_do_nothing()
-                )
-                await s.commit()
-                cursor = await s.scalar(
-                    select(NotifyCursor)
-                    .where(NotifyCursor.name == CURSOR)
-                    .with_for_update(skip_locked=True)
-                )
+                repo = InboxRepository(s)
+                cursor = await repo.lock_cursor(CURSOR)
                 if cursor is None:
                     return 0
-                events = list(
-                    await s.scalars(
-                        select(ProcessEvent)
-                        .where(ProcessEvent.id > cursor.last_event_id)
-                        .order_by(ProcessEvent.id)
-                        .limit(self.batch)
-                    )
-                )
+                events = await repo.events_after(cursor.last_event_id, self.batch)
                 if not events:
                     return 0
-                notices = await self._notices(s, events)
-                await self._save(s, notices)
-                accounts = await self._accounts(s, notices)
+                notices = await self._notices(repo, events)
+                await repo.add_notifications(notices)
+                accounts = await self._accounts(repo, notices)
                 cursor.last_event_id = events[-1].id
                 await s.commit()
         # 推送是外部调用：提交、还了数据库连接之后再做
@@ -121,18 +86,11 @@ class Notifier:
                 log.warning("推送到 %s 失败：%s", channel, exc)
         return len(events)
 
-    async def _notices(self, s: AsyncSession, events: Sequence[ProcessEvent]) -> list[Notice]:
+    async def _notices(self, repo: InboxRepository, events: Sequence[ProcessEvent]) -> list[Notice]:
         """这批事件要给谁发什么。同一个人、同一条流程有几条的，只留最新的。"""
         ids = {e.process_uuid for e in events}
-        procs = {p.uuid: p for p in await s.scalars(select(Process).where(Process.uuid.in_(ids)))}
-        names = {
-            (process, node): name
-            for process, node, name in await s.execute(
-                select(ProcessNode.process_uuid, ProcessNode.node_id, ProcessNode.name).where(
-                    ProcessNode.process_uuid.in_(ids)
-                )
-            )
-        }
+        procs = await repo.processes(ids)
+        names = await repo.node_names(ids)
         out: dict[tuple[UUID, UUID], Notice] = {}
         for ev in events:
             proc = procs.get(ev.process_uuid)
@@ -153,64 +111,19 @@ class Notifier:
                 )
         return list(out.values())
 
-    async def _save(self, s: AsyncSession, notices: Sequence[Notice]) -> None:
-        """★ 一条语句写 SAVE_ROWS 个人的，只有收件人特别多的一批才会分几条。"""
-        for i in range(0, len(notices), SAVE_ROWS):
-            await self._upsert(s, notices[i : i + SAVE_ROWS])
-
-    async def _upsert(self, s: AsyncSession, notices: Sequence[Notice]) -> None:
-        now = utcnow()
-        stmt = insert(Notification).values(
-            [
-                {
-                    "uuid": uuid7(),
-                    "tenant_uuid": n.tenant_uuid,
-                    "uid": n.uid,
-                    "process_uuid": n.process_uuid,
-                    "text": n.text,
-                    "link": n.link,
-                    "event_id": n.event_id,
-                    "created_at": now,
-                    "updated_at": now,
-                }
-                for n in notices
-            ]
-        )
-        # 有了就改成这次的状态、重新标未读（只认更新的事件：重放不会倒回旧状态）
-        await s.execute(
-            stmt.on_conflict_do_update(
-                constraint="uq_tf_notification_process",
-                set_={
-                    "text": stmt.excluded.text,
-                    "link": stmt.excluded.link,
-                    "event_id": stmt.excluded.event_id,
-                    "updated_at": stmt.excluded.updated_at,
-                    "read_at": None,
-                },
-                where=Notification.__table__.c.event_id < stmt.excluded.event_id,
-            )
-        )
-
     async def _accounts(
-        self, s: AsyncSession, notices: Sequence[Notice]
+        self, repo: InboxRepository, notices: Sequence[Notice]
     ) -> list[tuple[str, str, Notice]]:
         """要推到哪些账号：团队开了的渠道 ∩ 这个人绑了的 → [(渠道, 账号, 通知)]。"""
         if not self.channels or not notices:
             return []
-        teams = await s.scalars(
-            select(TeamChannel).where(TeamChannel.team_uuid.in_({n.team_uuid for n in notices}))
-        )
+        teams = await repo.channels({n.team_uuid for n in notices})
         enabled = {
             t.team_uuid: {c for c, on in (("wecom", t.wecom), ("dingtalk", t.dingtalk)) if on}
-            for t in teams
+            for t in teams.values()
         }
         bound: dict[UUID, list[ChannelBinding]] = {}
-        for b in await s.scalars(
-            select(ChannelBinding).where(
-                ChannelBinding.uid.in_({n.uid for n in notices}),
-                ChannelBinding.channel.in_(self.channels),
-            )
-        ):
+        for b in await repo.bindings({n.uid for n in notices}, self.channels):
             bound.setdefault(b.uid, []).append(b)
         return [
             (b.channel, b.account, n)

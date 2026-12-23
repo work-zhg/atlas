@@ -33,7 +33,7 @@
   "description": "一次调用的数据面编排：两阶段准入顺序、提交点守卫、跨尝试首字总超时、提交后空闲保活与统一错误映射；领域总览见 code-gateway-domains.html。",
   "component": "调用编排",
   "package": "atlas_modelgateway.gateway.invocation",
-  "overview": "调用编排只负责数据面步骤的先后顺序与流式生命周期，业务判断全部委托给各领域。\n\n对话请求进来后：1）FormatGateway 读出共同信息 RequestSummary；2）Admission.admit_static 认 Key 与模型启用态；3）CapabilityGate.check 校验模型承诺能力，FormatGateway.routes_for 过滤出协议可达（且兼容二进制 PDF 等特殊块）的线路；4）确认本地完全可服务后，Admission.admit_quota 校验月度预算与 5h/24h 滑动窗口费用软上限，并经 Redis Lua 脚本原子扣减 RPM；5）进入选路重试循环，受单次首字超时与跨尝试总首字超时（total_first_content_s）双重约束：提交点前失败自动上报冷却并切换下一条线路；第一段内容到达即提交放行，后续透传期间若遇超大工具参数慢生成，按 keepalive_s 周期发送 SSE 注释保活防反代断连；结束后交由 Metering 计费入队并由 Admission 异步累加当月花费与当前 5 分钟窗口桶。",
+  "overview": "调用编排只负责数据面步骤的先后顺序与流式生命周期，业务判断全部委托给各领域。\n\n对话请求进来后：1）FormatGateway 读出共同信息 RequestSummary；2）Admission.admit_static 认 Key 与模型启用态；3）CapabilityGate.check 校验模型承诺能力，FormatGateway.routes_for 过滤出协议可达（且兼容二进制 PDF 等特殊块）的线路；4）确认本地完全可服务后，Admission.admit_quota 校验月度预算（软上限），并经 Redis Lua 脚本原子扣减 RPM；5）进入选路重试循环，受单次首字超时与跨尝试总首字超时（total_first_content_s）双重约束：提交点前失败自动上报冷却并切换下一条线路；第一段内容到达即提交放行，后续透传期间若遇超大工具参数慢生成，按 keepalive_s 周期发送 SSE 注释保活防反代断连；结束后交由 Metering 计费入队并由 Admission 异步累加当月花费。",
   "elements": [
     {
       "id": "entry",
@@ -71,15 +71,11 @@
       "methods": [
         [
           "+",
-          "chat(entry, secret, headers, body, *, universal=False) -> Answer"
+          "call(entry, interface, secret, body, headers) -> Answer"
         ],
         [
           "+",
           "count_tokens(entry, secret, headers, body) -> dict"
-        ],
-        [
-          "+",
-          "embed(secret, body) · rerank(secret, body) -> Answer"
         ]
       ]
     },
@@ -113,17 +109,22 @@
         1.55,
         2.25
       ],
-      "responsibility": "流式提交点守卫与背压透传（Invocation._stream）：提交前暂存 message_start 等非内容帧并按周期发 `: keepalive`；受单次与跨尝试总首字截止时间保护；收到首段正文/思考/工具调用即确立提交点，提交后空闲等待时继续发送 `: keepalive` 保活直至结束或中断。",
+      "responsibility": "流式提交点守卫与背压透传：提交前暂存 message_start 等非内容帧并按周期发 `: keepalive`；受单次与跨尝试总首字截止时间保护；收到首段正文/思考/工具调用即确立提交点，提交后空闲等待时继续发送 `: keepalive` 保活直至结束或中断。",
       "methods": [
         [
           "+",
-          "_wait_before_commit(call, deadline) -> list[bytes]"
+          "wait_before_commit(timeout_s) -> AsyncIterator[bytes]  # 只会写出保活注释"
         ],
         [
           "+",
-          "_pump_after_commit(call, idle_s, keepalive_s) -> AsyncIterator[bytes]"
+          "pump_after_commit() -> AsyncIterator[bytes]"
+        ],
+        [
+          "+",
+          "failure · error  # 提交前失败 / 提交后中断"
         ]
-      ]
+      ],
+      "source": "gateway/invocation.py"
     },
     {
       "id": "ans",
@@ -159,7 +160,7 @@
       "methods": [
         [
           "+",
-          "from_attempts(attempts, retry_after_s?) -> GatewayError"
+          "from_failures(call, *, routes_exist, cooling_retry_after_s) -> GatewayError"
         ],
         [
           "+",

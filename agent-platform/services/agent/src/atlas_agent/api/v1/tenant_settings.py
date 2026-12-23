@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated
 from uuid import UUID
 
@@ -27,15 +28,15 @@ from pydantic import BaseModel, Field
 from ...auth.authz import require
 from ...auth.dependency import current_principal
 from ...auth.principal import Principal
-from ...capacity import CapacityService
 from ...deps import SessionDep
+from ...services.tenant_settings import TenantSettings
 
-__all__ = ["SETTINGS_MANAGE", "router", "tenant_config_router"]
+__all__ = ["SETTINGS_MANAGE", "TenantSettingsRoutes", "tenant_config_router"]
 
 #: 租户管理员的操作码：改本租户的设置（租户管理员角色带它）
 SETTINGS_MANAGE = "settings:manage"
 
-router = APIRouter(prefix="/tenant-settings", tags=["tenant-settings"])
+TenantSettingsRoutes = APIRouter(prefix="/tenant-settings", tags=["tenant-settings"])
 
 
 class QuotaOut(BaseModel):
@@ -69,24 +70,18 @@ class TenantSettingsOut(BaseModel):
     can_manage: bool
 
 
-@router.get("", response_model=TenantSettingsOut)
+@TenantSettingsRoutes.get("", response_model=TenantSettingsOut)
 async def view(
     request: Request,
     session: SessionDep,
     principal: Annotated[Principal, Depends(current_principal)],
 ) -> TenantSettingsOut:
-    config = request.app.state.runtime_config
-    capacity: CapacityService = request.app.state.capacity
-    raw = await config.default_agent()
-    try:
-        default_agent: UUID | None = UUID(raw)
-    except ValueError:
-        default_agent = None
-    runs, sandboxes, storage = await config.per_person()
-    usage = await capacity.usage(session)
+    settings: TenantSettings = request.app.state.tenant_settings
+    seen = await settings.view(session)
+    usage = seen.usage
     return TenantSettingsOut(
-        default_agent=default_agent,
-        per_person=PerPersonOut(running_runs=runs, sandboxes=sandboxes, storage_bytes=storage),
+        default_agent=seen.default_agent,
+        per_person=PerPersonOut(**asdict(seen.per_person)),
         quota=QuotaOut(
             running_runs=usage.quota.running_runs,
             sandboxes=usage.quota.sandboxes,
@@ -117,7 +112,7 @@ class GeneralAgentOut(BaseModel):
     model_ready: bool
 
 
-@router.post("/general-agent", response_model=GeneralAgentOut)
+@TenantSettingsRoutes.post("/general-agent", response_model=GeneralAgentOut)
 async def seed_general_agent(
     body: GeneralAgentIn,
     request: Request,

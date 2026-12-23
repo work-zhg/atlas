@@ -61,7 +61,7 @@
         ],
         [
           "+",
-          "hit_counts(segment_uuids) · on_dataset_deleted(dataset_uuid)"
+          "hit_counts(segment_uuids)"
         ]
       ]
     },
@@ -74,7 +74,7 @@
         -1.0,
         1.95
       ],
-      "source": "retrieval/query.py understand / QueryPlan",
+      "source": "retrieval/query.py",
       "responsibility": "检索前的阶段 ⓪：一次结构化输出的 LLM 调用，只问需要的任务——有历史且问题含指代时改写、按库开关出多个表述和 HyDE、拆复合问题、从问题里抽取元数据过滤、绑定的库多时路由。结果按问题、历史、任务、字段、库哈希缓存在 Redis。调用失败、超时、输出不合法都退回原问题检索，不让检索失败。",
       "attributes": [
         [
@@ -102,12 +102,16 @@
         0.5,
         1.95
       ],
-      "source": "retrieval/filters.py scope_filter / compile_filter / validate_filter",
+      "source": "retrieval/filters.py",
       "responsibility": "检索范围 → 向量库过滤：版本（默认只要当前版本；as_of 按时间点，include_superseded 连历史版本）、生效区间、业务元数据表达式（and / or / 叶子）。版本由服务端强制附加，和调用方的过滤、抽取的条件无关；抽取的条件只能收窄。多库时叶子引用了某库没定义的字段，在该库视为不限。",
       "methods": [
         [
           "+",
-          "compile(as_of, filter, extracted, fields) -> Filter"
+          "of(scope, fields) -> Filter  # 版本、时效 + 业务条件"
+        ],
+        [
+          "+",
+          "validate(expr, fields) · compile(expr, fields)"
         ]
       ]
     },
@@ -120,12 +124,16 @@
         1.65,
         3.55
       ],
-      "source": "retrieval/pipeline.py RetrievalService._recall / _recall_many",
-      "responsibility": "一个库、一个表述的召回：语义（查询向量 → 稠密检索）、全文（问题文本 → BM25 检索，由 Milvus 分词）或混合（两路分别检索、并发，按主键去重后必须重排）。几个库、几个表述一起召回：查询向量按向量模型一次算完，向量库检索并发，正文一次取回，再各库按自己的设置重排。",
+      "source": "retrieval/recall.py；几个库 × 几个表述的并发在 RetrievalService._recall_many",
+      "responsibility": "一个库、一个表述的召回：语义（查询向量 → 稠密检索）、全文（问题用 jieba 分词 → BM25 稀疏检索）或混合（两路分别检索、并发，按 point 去重后必须重排）。几个库、几个表述一起召回：查询向量按向量模型一次算完，向量库检索并发，正文一次取回，再各库按自己的设置重排。",
       "methods": [
         [
           "+",
-          "recall(dataset, variants, cfg, filter) -> list[Hit]"
+          "recall(ds, query, cfg, rec, …) -> (list[Hit], 查询向量)"
+        ],
+        [
+          "+",
+          "query_vectors(lanes, rec) · contents(hits) · documents(hits, contents)"
         ]
       ]
     },
@@ -138,16 +146,16 @@
         2.45,
         1.95
       ],
-      "source": "retrieval/pipeline.rrf / _rerank / _threshold；retrieval/rerank.py",
+      "source": "retrieval/ranking.py；retrieval/rerank.py",
       "responsibility": "多个表述、多个子问题的结果按倒数排名融合（RRF）；重排可选交叉编码模型（sigmoid 归一到 0~1）或加权（向量相似度 × 权重 + 候选集合内的 TF-IDF 关键词相似度 × 权重）；最后按分数阈值、top_k 截断。多库合并：同一个向量模型、单个表述、不重排时按原始分数排；向量模型不同（分数尺度不同）或多个表述时按名次（RRF）；开了重排就统一重排（加权重排要求各库同一个向量模型）。",
       "methods": [
         [
           "+",
-          "fuse(lists) -> list[Hit]"
+          "fuse(lists, *, key) -> list  # RRF"
         ],
         [
           "+",
-          "rerank(query, hits, cfg) · threshold(hits, cfg)"
+          "rerank(cfg, query, docs, qvec, rec) · threshold(cfg, docs, rec)"
         ]
       ]
     },
@@ -160,12 +168,12 @@
         3.95,
         1.95
       ],
-      "source": "retrieval/pipeline.py RetrievalService._assemble / _mmr / _per_document / _merge_adjacent / _point_contents",
-      "responsibility": "把命中的 entity 变成给模型的分段：重排后先按 MMR 调整顺序（相关性减去与已选结果的最大相似度，近似重复的往后排，不删候选）；子块命中回到父分段（分段分数取命中子块的最高分），附上命中的子块；每份文档最多几段；相邻分段合并；最后按 top_k 截断。正文、标题路径、引用定位从分段领域取。",
+      "source": "retrieval/assemble.py",
+      "responsibility": "把命中的 point 变成给模型的分段：重排后先按 MMR 调整顺序（相关性减去与已选结果的最大相似度，近似重复的往后排，不删候选）；子块命中回到父分段（分段分数取命中子块的最高分），附上命中的子块；每份文档最多几段；相邻分段合并；最后按 top_k 截断。正文、标题路径、引用定位从分段领域取。",
       "methods": [
         [
           "+",
-          "assemble(hits, cfg) -> list[RetrievedSegment]"
+          "assemble(datasets, docs, cfg, rec, *, query) -> list[RetrievedSegment]"
         ]
       ]
     },
@@ -200,16 +208,16 @@
         4.75,
         3.55
       ],
-      "source": "retrieval/service.py KnowledgeRetrieval._traced 的落库部分 / queries / get / hit_counts",
+      "source": "retrieval/log.py",
       "responsibility": "读写 kb_retrieval（一次检索一条，可能跨多个库）、kb_query_log（每库一条，指回它）。分段的命中次数从这里汇总（kb_retrieval.results 里出现过几次），不再每次检索去改分段表。",
       "methods": [
         [
           "+",
-          "add(retrieval, query_logs)"
+          "record(retrieval, per_dataset)"
         ],
         [
           "+",
-          "get · page(dataset) · hit_counts(segment_uuids)"
+          "get · queries(dataset_uuid, *, page, limit) -> list[QueryLog] · hit_counts(segment_uuids)"
         ],
         [
           "+",
@@ -454,12 +462,12 @@
       "reason": "它是锦上添花：LLM 超时、限流、输出不合法时，用原问题检索总比检索失败好；只问需要的任务，一个都不需要就不调用。"
     },
     {
-      "decision": "混合检索两路放在同一个 entity 上、必须重排",
+      "decision": "混合检索两路放在同一个 point 上、必须重排",
       "reason": "稠密和 BM25 的分数不可比，去重后必须统一重排；多个表述、子问题之间用 RRF，只看名次，不受分数尺度影响。"
     },
     {
-      "decision": "两路分别检索，不用 Milvus 的 hybrid_search",
-      "reason": "融合和重排要跨表述、子问题、多个库在服务端统一做，漏斗还要记每一路的候选；hybrid_search 只返回它融合后的结果。"
+      "decision": "两路分别检索，不用 Qdrant 自带的混合查询",
+      "reason": "融合和重排要跨表述、子问题、多个库在服务端统一做，漏斗还要记每一路的候选；它只返回融合后的结果。"
     },
     {
       "decision": "漏斗只存 id、分数、名次",
@@ -530,7 +538,7 @@
         {
           "name": "stages",
           "type": "jsonb",
-          "description": "[{name, dataset_uuid, elapsed_ms, attrs, items: [{entity, segment, kind, score}]}]"
+          "description": "[{name, dataset_uuid, elapsed_ms, attrs, items: [{point, segment, kind, score}]}]"
         },
         {
           "name": "results",

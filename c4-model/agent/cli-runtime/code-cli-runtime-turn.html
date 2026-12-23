@@ -45,10 +45,6 @@
         [
           "+",
           "run_turn(segment, *, run_id, relay) -> AsyncIterator[TraceEvent]"
-        ],
-        [
-          "-",
-          "_forward_cancel(link, turn)"
         ]
       ],
       "at": [
@@ -169,13 +165,18 @@
       "methods": [
         [
           "+",
-          "terminal_events(answer, failed_tools) -> list[EventIntent]"
+          "of(wire) -> TurnOutcome"
+        ],
+        [
+          "+",
+          "terminal_events(translator, timeout) -> list[EventIntent]"
         ]
       ],
       "at": [
         1.6,
         2.6
-      ]
+      ],
+      "source": "cli/outcome.py"
     },
     {
       "id": "agentRt",

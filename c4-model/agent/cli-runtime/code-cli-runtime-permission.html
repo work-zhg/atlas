@@ -61,7 +61,7 @@
       "kind": "class",
       "name": "PermissionAsk",
       "stereotype": "值对象",
-      "responsibility": "一次权限请求：属于哪一轮、哪个工具调用（标题、类别、原始参数）、CLI 给出的选项，以及 bridge 给的等待期限（默认不限）。",
+      "responsibility": "一次权限请求：属于哪一轮、哪个工具调用（标题、类别、原始参数）、CLI 给出的选项。等待期限由 bridge 自己掐，到点它发撤回。",
       "attributes": [
         [
           "+",
@@ -70,16 +70,13 @@
         [
           "+",
           "options: allow_once · allow_always · reject_once · reject_always"
-        ],
-        [
-          "+",
-          "expires_in_s: int | None"
         ]
       ],
       "at": [
         -0.6,
         0.75
-      ]
+      ],
+      "source": "cli/permission.py"
     },
     {
       "id": "answer",
@@ -107,13 +104,14 @@
       "methods": [
         [
           "+",
-          "pick(state, options) -> PermissionAnswer"
+          "pick(state, ask) -> PermissionAnswer"
         ]
       ],
       "at": [
         1.6,
         2.6
-      ]
+      ],
+      "source": "cli/permission.py"
     },
     {
       "id": "denial",
@@ -124,30 +122,32 @@
       "methods": [
         [
           "+",
-          "report(tool_call, outcome) -> EventIntent"
+          "report(ask, state) -> EventIntent"
         ]
       ],
       "at": [
         3.85,
         0.75
-      ]
+      ],
+      "source": "cli/permission.py"
     },
     {
       "id": "waiter",
       "kind": "class",
       "name": "DecisionWaiter",
       "stereotype": "领域服务",
-      "responsibility": "等用户的决定：等审批那边的唤醒，低频检查兜底；bridge 撤回就停。自己不设期限，bridge 给了期限才按它。等待期间把 run 标成 awaiting_user：run 还在跑（CLI 和 bridge 都在等），但界面要显示「需要你处理」。",
+      "responsibility": "等用户的决定：等审批那边的唤醒，低频检查兜底；bridge 撤回就停。自己不设期限。等待期间 run 标成 awaiting_user（由 PermissionDesk 按「还有没有待决的」重算）：run 还在跑，但界面要显示「需要你处理」。",
       "methods": [
         [
           "+",
-          "wait(approval_uuid, withdrawn) -> state"
+          "wait(approval_id, withdrawn) -> state | withdrawn"
         ]
       ],
       "at": [
         3.85,
         2.6
-      ]
+      ],
+      "source": "cli/permission.py"
     },
     {
       "id": "port",

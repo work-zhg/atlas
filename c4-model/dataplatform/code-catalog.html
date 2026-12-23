@@ -110,11 +110,11 @@
         ],
         [
           "+",
-          "tasks() -> TaskGraph"
+          "graph() -> TaskGraph"
         ],
         [
           "+",
-          "task(code) · table(code)"
+          "definition(code) -> TransformFile · tables() -> dict[str, TableInfo]"
         ]
       ],
       "responsibility": "目录的唯一入口。开批次前先刷新清单；启动时把代码仓库里的加工定义同步进库（全集群一次，靠数据库锁）。"
@@ -162,10 +162,6 @@
         ],
         [
           "+",
-          "columns(source, view) -> list[Column]"
-        ],
-        [
-          "+",
           "count(source, view, 业务日期) -> int"
         ]
       ],
@@ -198,12 +194,7 @@
           "status · checked_at"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "mark(ok | unreachable)"
-        ]
-      ],
+      "methods": null,
       "responsibility": "一个业务库的登记：地址、只读账号、密码密文。由平台登记，地址不接受企业填写。"
     },
     {
@@ -266,12 +257,7 @@
           "retention"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "apply(columns) -> SchemaChange"
-        ]
-      ],
+      "methods": null,
       "responsibility": "分析库里的一张表：在哪一层、有哪些列和中文说明、发不发布给企业、留多久。说明会一路带到报表平台。"
     },
     {
@@ -398,7 +384,7 @@
       "methods": [
         [
           "+",
-          "graph() · save(table, task)"
+          "save_table(table) -> UUID"
         ],
         [
           "+",

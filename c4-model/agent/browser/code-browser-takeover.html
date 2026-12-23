@@ -103,10 +103,6 @@
       "methods": [
         [
           "+",
-          "may_request(run) -> bool"
-        ],
-        [
-          "+",
           "may_handle(takeover, principal) -> bool"
         ]
       ]
@@ -124,10 +120,6 @@
       "methods": [
         [
           "+",
-          "request_online(run, call_id, ask) -> str  # CLI"
-        ],
-        [
-          "+",
           "open(principal, approval_id)"
         ],
         [
@@ -137,10 +129,6 @@
         [
           "+",
           "decline(principal, approval_id, note)"
-        ],
-        [
-          "+",
-          "on_expired(approval_id)"
         ]
       ]
     },
@@ -216,10 +204,6 @@
         [
           "+",
           "pending() -> bool"
-        ],
-        [
-          "+",
-          "subject() -> 沙箱主体（人或数字员工）"
         ]
       ]
     },
@@ -236,7 +220,7 @@
       "methods": [
         [
           "+",
-          "text(decision, note) -> str"
+          "of(outcome) -> (text, is_error)"
         ]
       ]
     },

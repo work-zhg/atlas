@@ -39,15 +39,11 @@ class ThreadContextRepository:
 
     async def save_summary(self, thread_id: UUID, *, summary: str, upto: datetime) -> None:
         """压缩成功：摘要覆盖到 upto，次数加一，熔断计数清零。"""
-        row = await self._row(thread_id)
-        row.summary, row.summary_upto = summary, upto
-        row.compact_count = (row.compact_count or 0) + 1
-        row.failure_count = 0
+        (await self._row(thread_id)).record_compaction(summary, upto)
 
     async def record_failure(self, thread_id: UUID, failures: int) -> None:
         """自动压缩连续失败了几次（熔断用）。"""
-        row = await self._row(thread_id)
-        row.failure_count = failures
+        (await self._row(thread_id)).record_failure(failures)
 
     async def _row(self, thread_id: UUID) -> ThreadContext:
         row = await self.get(thread_id)

@@ -5,6 +5,7 @@
     FileRelay      读本机文件的请求变成文件流：首帧是响应头，之后是内容块
     BrowserRelay   本机浏览器的固定请求（开、关接管窗口，剪贴板，状态）：开一路浏览器通道，一问一答
     ViewRelay      看本机浏览器的画面：开一路画面流，和 Agent 服务的 WebSocket 原样对转
+    Pipe           两边对转帧，不解析内容
     ClosePolicy    关闭原因对照，只写这一处
     LaunchResolver 把登记里的启动参数变成连接器能直接用的（补上网关地址和会话令牌）
 
@@ -21,6 +22,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from atlas_devicelink import (
@@ -36,12 +38,24 @@ from atlas_devicelink import (
 )
 from fastapi import WebSocket
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
+from .binding import SessionBinding
 from .capability import SessionRegistry
 from .link import LinkServer, fit_reason
 
-__all__ = ["BrowserRelay", "ClosePolicy", "FileRelay", "HostRelay", "LaunchResolver", "ViewRelay"]
+__all__ = [
+    "BrowserRelay",
+    "ClosePolicy",
+    "FileHead",
+    "FileRelay",
+    "FileRequest",
+    "HostRelay",
+    "LaunchResolver",
+    "Pipe",
+    "ViewRelay",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -74,15 +88,15 @@ class LaunchResolver:
     def __init__(self, registry: SessionRegistry) -> None:
         self._registry = registry
 
-    def resolve(self, binding: dict[str, Any]) -> dict[str, Any]:
+    def resolve(self, binding: SessionBinding) -> dict[str, Any]:
         """登记里的启动参数 → 开会话流时交给连接器的头。模型接入补上网关地址和会话令牌。"""
-        launch = {k: v for k, v in binding["launch"].items() if k != "model"}
-        launch["thread"] = binding["thread"]
-        model = binding["launch"].get("model")
+        launch = {k: v for k, v in binding.launch.items() if k != "model"}
+        launch["thread"] = binding.thread
+        model = binding.launch.get("model")
         if model:
             launch["model_env"] = {
                 "base_url": self._registry.endpoint(model["upstream"]),
-                "token": binding["token"],
+                "token": binding.token.value,
                 "model": model["model"],
                 "small_model": model.get("small_model") or model["model"],
                 "prompt_cache": bool(model.get("prompt_cache", True)),
@@ -113,7 +127,7 @@ class HostRelay:
         if binding is None:
             await ws.close(INTERNAL_ERROR, "会话没有登记")
             return
-        link = self._links.local(binding["device"])
+        link = self._links.local(binding.device)
         if link is None:
             await ws.close(GOING_AWAY, "设备不在本实例")
             return
@@ -122,57 +136,93 @@ class HostRelay:
         except ConnectionError:
             await ws.close(GOING_AWAY, "和设备的连接断了")
             return
-        await _pipe(ws, channel)
+        await Pipe().run(ws, channel)
 
 
-async def _pipe(
-    ws: WebSocket,
-    channel: Channel,
-    to_server: Callable[[int | None, str], tuple[int, str]] = ClosePolicy.to_server,
-) -> None:
-    """两边各一个任务对转，不解析内容；任何一端结束就按对照表关另一端。"""
+class Pipe:
+    """两边各一个任务对转，不解析内容；任何一端结束就按关闭原因对照关另一端。
 
-    async def from_server() -> None:
-        while True:
-            try:
-                msg = await ws.receive()
-            except (WebSocketDisconnect, RuntimeError):
-                return
-            if msg["type"] == "websocket.disconnect":
-                return
-            payload = msg.get("text")
-            payload = payload if payload is not None else msg.get("bytes")
-            if payload is None:
-                continue
-            try:
-                await channel.send(payload)
-            except ChannelClosed:
-                return
+    ★ 断开不取消对端正在做的事：一轮在电脑上照常进行。
+    """
 
-    async def from_device() -> None:
-        async for item in channel:
-            if isinstance(item, str):
-                await ws.send_text(item)
-            else:
-                await ws.send_bytes(item)
+    def __init__(
+        self, to_server: Callable[[int | None, str], tuple[int, str]] = ClosePolicy.to_server
+    ) -> None:
+        self._to_server = to_server
 
-    server_task = asyncio.create_task(from_server())
-    device_task = asyncio.create_task(from_device())
-    try:
-        done, _ = await asyncio.wait(
-            {server_task, device_task}, return_when=asyncio.FIRST_COMPLETED
+    async def run(self, ws: WebSocket, channel: Channel) -> None:
+        async def from_server() -> None:
+            while True:
+                try:
+                    msg = await ws.receive()
+                except (WebSocketDisconnect, RuntimeError):
+                    return
+                if msg["type"] == "websocket.disconnect":
+                    return
+                payload = msg.get("text")
+                payload = payload if payload is not None else msg.get("bytes")
+                if payload is None:
+                    continue
+                try:
+                    await channel.send(payload)
+                except ChannelClosed:
+                    return
+
+        async def from_device() -> None:
+            async for item in channel:
+                if isinstance(item, str):
+                    await ws.send_text(item)
+                else:
+                    await ws.send_bytes(item)
+
+        server_task = asyncio.create_task(from_server())
+        device_task = asyncio.create_task(from_device())
+        try:
+            done, _ = await asyncio.wait(
+                {server_task, device_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            for task in (server_task, device_task):
+                task.cancel()
+            await asyncio.gather(server_task, device_task, return_exceptions=True)
+        if server_task in done:
+            # Agent 服务那边关了：断开不取消电脑上正在做的事，这一轮照常进行
+            await channel.close(NORMAL, "Agent 服务断开")
+            return
+        code, reason = self._to_server(channel.close_code, channel.close_reason)
+        with contextlib.suppress(Exception):
+            await ws.close(code, fit_reason(reason))
+
+
+class FileRequest(BaseModel):
+    """文件流的开流头：要做什么、在哪个项目目录、读哪个文件。路径能不能读由连接器判。"""
+
+    op: str = Field(pattern="^(changes|list|roots|fetch)$")
+    project_dir: str = ""
+    path: str = ""
+    byte_range: str | None = None
+    if_none_match: str | None = None
+
+
+@dataclass(frozen=True)
+class FileHead:
+    """文件流的首帧，语义和 HTTP 响应头一样。"""
+
+    status: int
+    headers: dict[str, str]
+    #: 列改动、列目录的结果
+    body: Any = None
+    message: str = ""
+
+    @classmethod
+    def parse(cls, first: str | bytes) -> FileHead:
+        raw = json.loads(first)
+        return cls(
+            status=int(raw.get("status", 500)),
+            headers={k: str(v) for k, v in (raw.get("headers") or {}).items()},
+            body=raw.get("body"),
+            message=raw.get("message", ""),
         )
-    finally:
-        for task in (server_task, device_task):
-            task.cancel()
-        await asyncio.gather(server_task, device_task, return_exceptions=True)
-    if server_task in done:
-        # Agent 服务那边关了：断开不取消电脑上正在做的事，这一轮照常进行
-        await channel.close(NORMAL, "Agent 服务断开")
-        return
-    code, reason = to_server(channel.close_code, channel.close_reason)
-    with contextlib.suppress(Exception):
-        await ws.close(code, fit_reason(reason))
 
 
 class FileRelay:
@@ -181,12 +231,12 @@ class FileRelay:
     def __init__(self, links: LinkServer) -> None:
         self._links = links
 
-    async def request(self, device: str, body: dict[str, Any]) -> Response:
+    async def request(self, device: str, body: FileRequest) -> Response:
         link = self._links.local(device)
         if link is None:
             return _offline()
         try:
-            channel = await link.open_channel(FILE, body)
+            channel = await link.open_channel(FILE, body.model_dump())
             first = await asyncio.wait_for(channel.receive(), FILE_HEAD_TIMEOUT_S)
         except (ConnectionError, TimeoutError):
             return _offline()
@@ -202,16 +252,14 @@ class FileRelay:
                 },
                 status_code=502,
             )
-        head = json.loads(first)
-        status = int(head.get("status", 500))
-        if body.get("op") != "fetch":
+        head = FileHead.parse(first)
+        if body.op != "fetch":
             await channel.close()
-            return JSONResponse(head.get("body"), status_code=status)
-        headers = {k: str(v) for k, v in (head.get("headers") or {}).items()}
-        if status not in (200, 206):
+            return JSONResponse(head.body, status_code=head.status)
+        if head.status not in (200, 206):
             await channel.close()
-            return Response(content=head.get("message", ""), status_code=status, headers=headers)
-        return StreamingResponse(_chunks(channel), status_code=status, headers=headers)
+            return Response(content=head.message, status_code=head.status, headers=head.headers)
+        return StreamingResponse(_chunks(channel), status_code=head.status, headers=head.headers)
 
 
 async def _chunks(channel: Channel) -> AsyncIterator[bytes]:
@@ -283,7 +331,7 @@ class ViewRelay:
         except ConnectionError:
             await ws.close(GOING_AWAY, "和电脑的连接断了")
             return
-        await _pipe(ws, channel, _view_close)
+        await Pipe(_view_close).run(ws, channel)
 
 
 def _view_close(code: int | None, reason: str) -> tuple[int, str]:

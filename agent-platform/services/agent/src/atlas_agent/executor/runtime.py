@@ -30,9 +30,8 @@ from uuid import UUID
 import anyio
 from atlas_engine.contracts import EngineError, InvalidSpec
 from atlas_engine.contracts.events import EventType
-from atlas_engine.runtime.assemble import assemble
-from atlas_engine.runtime.runner import failed_before_start
-from atlas_engine.runtime.runner import run as engine_run
+from atlas_engine.runtime.assemble import GraphBuilder
+from atlas_engine.runtime.runner import TurnDriver
 
 from ..errors import CapabilityUnavailable
 from ..stream.relay import RedisCancelToken
@@ -113,6 +112,7 @@ class NativeRuntime:
     ) -> AsyncIterator[TraceEvent]:
         # server 只收集能力端口（IO）；engine 先装配（assemble）、再驱动（runner）——
         # cancel / titler 是 runner 自己的注入点。
+        driver = TurnDriver(run_id)
         notices: list[tuple[EventType, dict[str, Any]]] = []
         # ★ 本 Run 段结束（完成、挂起、取消、被接管、装配失败）时收尾：MCP 会话在段内复用，
         #   这里关掉（MCP 方案设计 §6.3）。恢复后的下一段重新建立，不跨段、不跨进程
@@ -134,27 +134,23 @@ class NativeRuntime:
                     notices=notices,
                     closers=closers,
                 )
-                graph = assemble(segment.spec, caps)
+                graph = GraphBuilder.build(segment.spec, caps)
             except Exception as exc:
                 # ★ 装配失败也要有 run.started → run.failed，否则 SSE 上一个事件都
-                #   没有，用户只能干等（见 failed_before_start）。CancelledError 是
+                #   没有，用户只能干等（见 TurnDriver.failed_before_start）。CancelledError 是
                 #   BaseException，不在这里 —— 取消照常穿透。
                 kind, message, details = _classify_assembly_error(exc)
-                for event in failed_before_start(
-                    segment.spec,
-                    run_id=run_id,
+                for event in driver.failed_before_start(
+                    segment,
                     kind=kind,
                     message=message,
                     details=details,
-                    start_seq=segment.start_seq,
-                    base_depth=segment.base_depth,
                 ):
                     yield event
                 return
-            async for event in engine_run(
+            async for event in driver.run(
+                graph,
                 segment,
-                run_id=run_id,
-                graph=graph,
                 cancel=RedisCancelToken(relay, run_id),
                 titler=titler,
                 transcript=transcript,

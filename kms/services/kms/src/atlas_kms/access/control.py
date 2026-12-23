@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection
 from typing import Any
 from uuid import UUID
@@ -17,11 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Forbidden, Unauthorized
 from .admin import AdminPrincipal, AuthzCache
-from .grants import GATEWAY, OP_TEXT, GrantService, Operation
+from .grants import GATEWAY, OP_TEXT, CallerCode, GrantService, Operation
 
 __all__ = ["AccessControl", "CallerDenied"]
-
-_CALLER = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 
 
 class CallerDenied(Exception):
@@ -39,7 +36,7 @@ class AccessControl:
         self._authz = authz
 
     @staticmethod
-    def caller(headers: Any) -> str:
+    def caller(headers: Any) -> CallerCode:
         raw = (headers.get("x-caller-app") or "").strip()
         if not raw:
             raise CallerDenied(
@@ -51,9 +48,9 @@ class AccessControl:
             raise CallerDenied(
                 Forbidden("GATEWAY_CANNOT_CRYPT", "经 API 网关来的请求不能加解密"), "gateway"
             )
-        if not _CALLER.match(raw):
+        if not CallerCode.well_formed(raw):
             raise CallerDenied(Forbidden("INVALID_CALLER", "调用方编码格式不对"), "invalid_caller")
-        return raw
+        return CallerCode(raw)
 
     async def granted(self, caller: str, key_uuids: Collection[UUID], op: Operation) -> set[UUID]:
         return await self.grants.granted_on(key_uuids, caller, op)

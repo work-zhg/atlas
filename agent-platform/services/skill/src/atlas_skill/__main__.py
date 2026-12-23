@@ -38,13 +38,15 @@ from atlas_lifecycle import ServiceSchema
 from atlas_lifecycle import serve as run_server
 from atlas_tenancy import TenantScope
 
-from .check.package import ScanBlocked, load_dir, load_zip
+from .check.package import ScanBlocked
+from .check.service import PackageCheck
 from .db.session import get_engine, get_sessionmaker
 from .errors import SkillError
 from .market.service import MarketService
 from .settings import get_settings
 from .store.objects import make_storage
 from .versions.service import SkillService, limits_of
+from .versions.status import VersionStatus
 
 logger = logging.getLogger("atlas_skill")
 
@@ -116,8 +118,8 @@ def _print_version(row: Any) -> None:
 def _load(path: Path) -> Any:
     limits = limits_of(get_settings())
     if path.is_dir():
-        return load_dir(path, limits)
-    return load_zip(path.read_bytes(), limits)
+        return PackageCheck.load_dir(path, limits)
+    return PackageCheck.load_zip(path.read_bytes(), limits)
 
 
 def skill_command(args: argparse.Namespace) -> int:
@@ -166,7 +168,7 @@ def _skill_command(args: argparse.Namespace) -> int:
 
         async def _publish(svc: SkillService) -> Any:
             row = await svc.ingest(pkg, source=args.source, actor=actor, origin_url=args.origin_url)
-            if row.status == "pending_review" and args.reviewed_by:
+            if row.status == VersionStatus.PENDING_REVIEW and args.reviewed_by:
                 # 命令行的审查 = 代码评审里的那位 reviewer 签字（设计 §6.1）
                 row = await svc.review(
                     row.uuid,
@@ -178,7 +180,7 @@ def _skill_command(args: argparse.Namespace) -> int:
 
         row = asyncio.run(_with_service(_publish))
         _print_version(row)
-        if row.status == "pending_review":
+        if row.status == VersionStatus.PENDING_REVIEW:
             print(
                 "\n待本租户的审核人审查。审查后执行：\n"
                 f"  python -m atlas_skill skill --tenant {args.tenant} approve {row.uuid}"

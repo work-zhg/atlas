@@ -16,14 +16,14 @@ from typing import Any
 from uuid import UUID
 
 from atlas_tenancy import TenantScope
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import structure
 from ..audit import record
 from ..errors import Conflict, Invalid, NotFound
 from ..market.service import MarketService
-from .models import FlowTemplate, TemplateDraft, TemplateVersion
+from ..structure import FlowStructure
+from .models import FlowTemplate, TemplateDraft, TemplateOrigin, TemplateVersion
+from .repository import TemplateRepository
 
 __all__ = ["TemplateService"]
 
@@ -31,23 +31,17 @@ __all__ = ["TemplateService"]
 class TemplateService:
     def __init__(self, session: AsyncSession, market: MarketService) -> None:
         self.session = session
+        self.repo = TemplateRepository(session)
         self.market = market
 
     async def get(self, template_uuid: UUID) -> FlowTemplate:
-        t = await self.session.scalar(
-            select(FlowTemplate).where(FlowTemplate.uuid == template_uuid)
-        )
+        t = await self.repo.get(template_uuid)
         if t is None:
             raise NotFound("TEMPLATE_NOT_FOUND", "流程模板不存在")
         return t
 
     async def get_many(self, template_uuids: Collection[UUID]) -> dict[UUID, FlowTemplate]:
-        if not template_uuids:
-            return {}
-        rows = await self.session.scalars(
-            select(FlowTemplate).where(FlowTemplate.uuid.in_(template_uuids))
-        )
-        return {t.uuid: t for t in rows}
+        return await self.repo.get_many(template_uuids)
 
     async def of_team(
         self, team_uuid: UUID, *, include_archived: bool = False
@@ -56,21 +50,12 @@ class TemplateService:
 
         ★ 不分页：是人一个个编排出来的，几个到几十个；绑定项目时要在全部里选。
         """
-        stmt = (
-            select(FlowTemplate)
-            .where(FlowTemplate.team_uuid == team_uuid)
-            .order_by(FlowTemplate.id)
-        )
-        if not include_archived:
-            stmt = stmt.where(FlowTemplate.status == "active")
-        return list(await self.session.scalars(stmt))
+        return await self.repo.of_team(team_uuid, include_archived=include_archived)
 
     async def _free_name(self, name: str) -> str:
         """租户内不重名：同名时加「（2）」「（3）」…"""
         base, n, candidate = name[:58], 1, name
-        while await self.session.scalar(
-            select(FlowTemplate.uuid).where(FlowTemplate.name == candidate)
-        ):
+        while await self.repo.by_name(candidate):
             n += 1
             candidate = f"{base}（{n}）"
         return candidate
@@ -79,10 +64,7 @@ class TemplateService:
         name = (name or "").strip()
         if not name or len(name) > 64:
             raise Invalid("VALIDATION_FAILED", "模板名称必填，最多 64 个字")
-        stmt = select(FlowTemplate.uuid).where(FlowTemplate.name == name)
-        if exclude:
-            stmt = stmt.where(FlowTemplate.uuid != exclude)
-        if await self.session.scalar(stmt):
+        if await self.repo.by_name(name, exclude=exclude):
             raise Conflict("NAME_CONFLICT", "模板名称已存在")
         return name
 
@@ -95,10 +77,10 @@ class TemplateService:
             created_by=actor,
             updated_by=actor,
         )
-        self.session.add(t)
+        self.repo.add(t)
         await self.session.flush()
-        self.session.add(
-            TemplateDraft(template_uuid=t.uuid, structure=structure.new_structure(), editor=actor)
+        self.repo.add(
+            TemplateDraft(template_uuid=t.uuid, structure=FlowStructure.blank().raw, editor=actor)
         )
         record(self.session, actor, "template.create", "flow_template", t.uuid, t.name)
         await self.session.flush()
@@ -113,14 +95,13 @@ class TemplateService:
             team_uuid=team_uuid,
             name=await self._free_name(pkg.name),
             description=pkg.description or None,
-            origin_market_uuid=pkg.template_uuid,
-            origin_market_version=pkg.version,
+            origin=TemplateOrigin(pkg.template_uuid, pkg.version),
             created_by=actor,
             updated_by=actor,
         )
-        self.session.add(t)
+        self.repo.add(t)
         await self.session.flush()
-        self.session.add(TemplateDraft(template_uuid=t.uuid, structure=pkg.structure, editor=actor))
+        self.repo.add(TemplateDraft(template_uuid=t.uuid, structure=pkg.structure, editor=actor))
         await self.market.record_copy(
             pkg, tenant=TenantScope.require(), team=team_uuid, actor=actor
         )
@@ -158,12 +139,7 @@ class TemplateService:
     # ───────────────────────────── 编排
 
     async def drafts(self, template_uuids: Collection[UUID]) -> dict[UUID, TemplateDraft]:
-        if not template_uuids:
-            return {}
-        rows = await self.session.scalars(
-            select(TemplateDraft).where(TemplateDraft.template_uuid.in_(template_uuids))
-        )
-        return {d.template_uuid: d for d in rows}
+        return await self.repo.drafts(template_uuids)
 
     async def draft(self, template_uuid: UUID) -> TemplateDraft:
         d = (await self.drafts([template_uuid])).get(template_uuid)
@@ -178,8 +154,8 @@ class TemplateService:
         d = await self.draft(template_uuid)
         if rev != d.rev:
             raise Conflict("DRAFT_CONFLICT", "草稿已被别人改过，请刷新后再改")
-        s = structure.normalize(raw)
-        ids = structure.node_ids(s)
+        s = FlowStructure.normalized(raw).raw
+        ids = FlowStructure(s).node_ids()
         if len(ids) != len(set(ids)):
             raise Invalid("STRUCTURE_INVALID", "节点 id 重复")
         d.structure = s
@@ -189,20 +165,18 @@ class TemplateService:
         return d
 
     async def validate(self, template_uuid: UUID) -> tuple[list[Any], list[Any]]:
-        return structure.validate((await self.draft(template_uuid)).structure)
+        return FlowStructure((await self.draft(template_uuid)).structure).validate()
 
     async def publish(
         self, template_uuid: UUID, note: str | None, *, actor: UUID
     ) -> TemplateVersion:
         t = await self.get(template_uuid)
         d = await self.draft(template_uuid)
-        errors, _ = structure.validate(d.structure)
+        errors, _ = FlowStructure(d.structure).validate()
         if errors:
             raise Invalid("TEMPLATE_INVALID", "模板还有错误，不能发布", errors=errors)
         # 锁模板行：两个人同时发布时版本号不撞
-        await self.session.execute(
-            select(FlowTemplate.id).where(FlowTemplate.uuid == t.uuid).with_for_update()
-        )
+        await self.repo.lock(t.uuid)
         t.latest_version_no += 1
         v = TemplateVersion(
             template_uuid=t.uuid,
@@ -211,7 +185,7 @@ class TemplateService:
             note=(note or "").strip()[:500] or None,
             published_by=actor,
         )
-        self.session.add(v)
+        self.repo.add(v)
         d.base_version_no = t.latest_version_no
         record(
             self.session,
@@ -231,17 +205,7 @@ class TemplateService:
         self, template_uuids: Collection[UUID]
     ) -> dict[UUID, TemplateVersion]:
         """{模板: 最新发布版}；没发布过的不在里面。"""
-        if not template_uuids:
-            return {}
-        rows = await self.session.scalars(
-            select(TemplateVersion)
-            .join(FlowTemplate, FlowTemplate.uuid == TemplateVersion.template_uuid)
-            .where(
-                FlowTemplate.uuid.in_(template_uuids),
-                TemplateVersion.version_no == FlowTemplate.latest_version_no,
-            )
-        )
-        return {v.template_uuid: v for v in rows}
+        return await self.repo.latest_published(template_uuids)
 
     async def latest_published(self, template_uuid: UUID) -> TemplateVersion | None:
         return (await self.latest_published_many([template_uuid])).get(template_uuid)
@@ -249,12 +213,7 @@ class TemplateService:
     async def versions_by_uuid(
         self, version_uuids: Collection[UUID]
     ) -> dict[UUID, TemplateVersion]:
-        if not version_uuids:
-            return {}
-        rows = await self.session.scalars(
-            select(TemplateVersion).where(TemplateVersion.uuid.in_(version_uuids))
-        )
-        return {v.uuid: v for v in rows}
+        return await self.repo.versions_by_uuid(version_uuids)
 
     async def version(self, version_uuid: UUID) -> TemplateVersion:
         v = (await self.versions_by_uuid([version_uuid])).get(version_uuid)
@@ -263,10 +222,4 @@ class TemplateService:
         return v
 
     async def versions(self, template_uuid: UUID) -> list[TemplateVersion]:
-        return list(
-            await self.session.scalars(
-                select(TemplateVersion)
-                .where(TemplateVersion.template_uuid == template_uuid)
-                .order_by(TemplateVersion.version_no.desc())
-            )
-        )
+        return await self.repo.versions(template_uuid)

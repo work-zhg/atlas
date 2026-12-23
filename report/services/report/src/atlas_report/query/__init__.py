@@ -4,8 +4,8 @@
 """
 
 from .cache import ResultCache, jsonable
-from .compare import shifted
-from .compiler import Compiled, compile_query, metric_sql
+from .compare import ComparePeriod
+from .compiler import Compiled, SqlCompiler
 from .model import (
     Compare,
     Condition,
@@ -18,10 +18,11 @@ from .model import (
     StructuredQuery,
 )
 from .service import QueryService, TrialResult
-from .validator import allowed_grains
+from .validator import QueryValidator
 
 __all__ = [
     "Compare",
+    "ComparePeriod",
     "Compiled",
     "Condition",
     "DimRef",
@@ -29,14 +30,12 @@ __all__ = [
     "QueryFailure",
     "QueryResult",
     "QueryService",
+    "QueryValidator",
     "ResultCache",
     "ResultColumn",
     "Sort",
+    "SqlCompiler",
     "StructuredQuery",
     "TrialResult",
-    "allowed_grains",
-    "compile_query",
     "jsonable",
-    "metric_sql",
-    "shifted",
 ]

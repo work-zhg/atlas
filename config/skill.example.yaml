@@ -1,0 +1,31 @@
+# skill 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/skill.yaml 再改。集群：改 deploy/local/config/skill.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 技能库。★ 与运行时库是同一实例上的**另一个 database**，互不访问（设计 §15）。
+# ★ 用 localhost 而不是 127.0.0.1：本机 5433 上可能还有一个 brew 起的 Postgres
+#   只监听 127.0.0.1，localhost 会先解析到 ::1，落在 docker 的 atlas-pg 上 ——
+#   与运行时 .env 的 DATABASE_URL 同一个库实例。
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_skill"
+
+# oss_endpoint:
+
+# oss_bucket:
+
+# oss_addressing_style: "auto"
+
+# oss_region: "us-east-1"
+
+# BFF 上线前管理页由浏览器直连（设计 §13.3）
+# cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# oss_access_key_id:
+
+# oss_access_key_secret:
+
+# 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+# ops_api_key:

@@ -1,14 +1,13 @@
 """MCP 网关的设置（环境变量前缀 ATLAS_MCPGW_），分两类（atlas_appconfig/live.py）：
 
     部署配置   运维管的、和安全有关的：连自己的库、运营接口和身份凭据的密钥、允许连的内网网段
-               （防 SSRF）。来自环境变量 / K8s Secret
+               （防 SSRF）。来自配置文件 / K8s Secret
     系统参数   其余全部（param 字段，和 params.py 里的 key 一起）：用户中心、KMS 的地址，缓存时间，
                客户端类型……值在应用配置里，运营中心「系统参数」改，几秒内生效（标了「重启生效」的
                要等重启）。★ 不从环境变量读；部署时的初始值见 deploy/local/params/mcpgateway.json
 
 ★ 上游的凭据不在这里：是服务上的密钥，在管理端登记、交 KMS 加密存。
-★ Trace 用 OpenTelemetry 的标准环境变量（OTEL_EXPORTER_OTLP_ENDPOINT、OTEL_SERVICE_NAME、
-  OTEL_TRACES_SAMPLER …），不在这里另起名字（invocation/trace.py）。
+★ Trace 发到 otel_endpoint；没配时仍认 OpenTelemetry 的标准环境变量（invocation/trace.py）。
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class GatewaySettings(AppSettings):
+    config_name = "mcpgateway"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_MCPGW_",
         env_file=_REPO_ENV,
@@ -53,6 +53,8 @@ class GatewaySettings(AppSettings):
     #: 验 Atlas 签发的身份凭据（X-Identity-Grant）用的密钥，和 Atlas 的 MCP_IDENTITY_GRANT_SECRET
     #: 一致。空 = 不认身份凭据：带了的一律拒绝（grant_invalid），没带的照旧按 Key 的主体
     identity_grant_secret: SecretStr | None = None
+    #: OTel Collector 的地址（OTLP/HTTP，如 http://host:4318）；空 = 不导出 Trace
+    otel_endpoint: str | None = None
 
     # ══════════════════════════════════════════ 系统参数（应用配置）
     #   ★ 发现超时、工具定义重拉间隔、立即刷新最小间隔在 params.py

@@ -8,8 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,19 +20,10 @@ from .checks import Check, CheckContext, CheckReport, default_checks
 from .model import CheckRecord, Filled, Release
 from .repository import ReleaseRepository
 
-__all__ = ["ReleaseService", "Released"]
+__all__ = ["ReleaseService"]
 
 #: 波动和前几天比
 RECENT_DAYS = 7
-FRESHNESS_TABLE = "data_freshness"
-
-
-@dataclass(frozen=True)
-class Released:
-    """一个主题更新到哪天。"""
-
-    biz_date: date | None
-    released_at: datetime | None
 
 
 class ReleaseService:
@@ -43,8 +33,6 @@ class ReleaseService:
         self._sessions = sessions
         self._warehouse = warehouse
         self._checks = tuple(checks) if checks is not None else default_checks()
-        #: 表 → 上次写进「数据更新情况」的内容。只为少写几遍：重启后每张多写一次，内容一样
-        self._shown: dict[str, tuple[date, datetime]] = {}
 
     # ───────────────────────────── 开块、检查、换上
 
@@ -130,54 +118,6 @@ class ReleaseService:
     async def rows_of(self, table: TableInfo, biz_date: date) -> int:
         """已经换上去的那一天有多少行。"""
         return await self._warehouse.rows(Slice(table.spec(), biz_date))
-
-    # ───────────────────────────── 数据更新情况
-
-    async def refresh_freshness(self, topic_tables: Sequence[TableInfo]) -> date | None:
-        """主题的几张表都换完了，才更新各企业看得到的「数据更新情况」。返回更新到哪天。
-
-        调度每几秒调一次：执行器换完表就挂了也不会漏。没变化就不写。
-        """
-        ids = [t.table_uuid for t in topic_tables]
-        async with self._sessions() as s:
-            repo = ReleaseRepository(s)
-            latest = await repo.latest_complete(ids)
-            releases = await repo.on(ids, latest) if latest else {}
-        if latest is None:
-            return None
-        now = {
-            t.code: (latest, releases[t.table_uuid].released_at)
-            for t in topic_tables
-            if t.published
-        }
-        if all(self._shown.get(code) == value for code, value in now.items()):
-            return latest
-        await self._warehouse.upsert(
-            FRESHNESS_TABLE,
-            ("table_name", "table_title", "biz_date", "released_at"),
-            [
-                (
-                    t.code,
-                    t.title,
-                    latest.isoformat(),
-                    f"{releases[t.table_uuid].released_at:%Y-%m-%d %H:%M:%S}",
-                )
-                for t in topic_tables
-                if t.published
-            ],
-        )
-        self._shown |= now
-        return latest
-
-    async def freshness(self, topic_tables: Sequence[TableInfo]) -> Released:
-        ids = [t.table_uuid for t in topic_tables]
-        async with self._sessions() as s:
-            repo = ReleaseRepository(s)
-            latest = await repo.latest_complete(ids)
-            if latest is None:
-                return Released(None, None)
-            releases = await repo.on(ids, latest)
-        return Released(latest, max(r.released_at for r in releases.values()))
 
     # ───────────────────────────── 发布过没有
 

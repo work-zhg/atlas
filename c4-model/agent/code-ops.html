@@ -132,14 +132,14 @@
       "methods": [
         [
           "+",
-          "next(tenant_uuid, budget) -> PurgeReport"
+          "next(budget) -> PurgeReport"
         ]
       ],
       "at": [
         -1.5,
         3.2
       ],
-      "source": "ops/lifecycle.py AtlasTenantLifecycle.delete_external（没有单独拆出来）",
+      "source": "ops/lifecycle.py",
       "stereotype": "策略",
       "responsibility": "删除数据库之外的东西，固定顺序：① 退役这个租户的全部沙箱和会话 Pod ② 删对象存储里这个租户的人的全部文件（每批最多 budget 个）。前一步做完才做下一步；预算用完就返回「还有剩」。本机设备的令牌随设备行一起删（数据库最后删）就吊销了。数据库里的行是找到这些东西的线索，所以最后删。"
     },

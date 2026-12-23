@@ -14,23 +14,29 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Text, cast, delete, distinct, func, select, true
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
-from ..access.permission import DatasetAccess, dataset_accesses, load_datasets, readable_ids
+from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetDeleted
-from ..dataset.metadata import fields_of
-from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, Segment
+from ..dataset.fields import FieldDef
+from ..dataset.metadata import MetadataSchema
+from ..dataset.repository import DatasetRepository
+from ..dataset.retrieval_config import RetrievalConfig
+from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval
 from ..db.models import Document as DocRow
 from ..db.types import utcnow
 from ..errors import Invalid, NotFound
-from ..index import versions
+from ..index.index_versions import IndexVersions
 from ..runtime import Runtime
+from ..segment.repository import SegmentRepository
 from ..telemetry import SPAN_KIND, current_trace_id, set_content, tracer
-from .filters import FieldDef, Scope, scope_filter, validate_filter
-from .pipeline import RetrievalService, RetrievedSegment, normalize_retrieval_config
-from .query import QueryPlan, understand
+from .assemble import RetrievedSegment
+from .filters import RetrievalScope, Scope
+from .log import RetrievalLog
+from .pipeline import RetrievalService
+from .query import QueryPlan, QueryUnderstanding
 from .recorder import RetrievalRecorder
 
 __all__ = ["KnowledgeRetrieval", "RetrieveResult", "on_dataset_deleted"]
@@ -51,16 +57,7 @@ def _query(text: str) -> str:
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删库：删它的检索记录（每库一条）；整次检索记录只查了这一个库的一起删，跨库的留着。"""
-    ds_uuid = ev.dataset.uuid
-    mine = select(QueryLog.retrieval_uuid).where(
-        QueryLog.dataset_uuid == ds_uuid, QueryLog.retrieval_uuid.is_not(None)
-    )
-    await session.execute(
-        delete(Retrieval)
-        .where(Retrieval.uuid.in_(mine), Retrieval.dataset_uuids == [str(ds_uuid)])
-        .execution_options(synchronize_session=False)
-    )
-    await session.execute(delete(QueryLog).where(QueryLog.dataset_uuid == ds_uuid))
+    await RetrievalLog(session).purge(ev.dataset.uuid)
 
 
 class _VersionView:
@@ -123,6 +120,7 @@ class KnowledgeRetrieval:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
+        self._log = RetrievalLog(session)
         self._settings = rt.settings
         self._svc = RetrievalService(
             session,
@@ -166,16 +164,16 @@ class KnowledgeRetrieval:
             set_content(span, input=query)
             started = time.monotonic()
             if single:
-                eff = normalize_retrieval_config(
+                eff = RetrievalConfig.normalize(
                     cfg if cfg is not None else datasets[0].retrieval_config
                 )
             else:
-                eff = normalize_retrieval_config(cfg or {})
-            fields = await fields_of(self._s, [d.uuid for d in datasets])
+                eff = RetrievalConfig.normalize(cfg or {})
+            fields = await MetadataSchema(self._s).fields([d.uuid for d in datasets])
             union: dict[str, FieldDef] = {}
             for fs in fields.values():
                 union.update(fs)
-            user_filter = validate_filter(opts.filter, union)
+            user_filter = RetrievalScope.validate(opts.filter, union)
             await self._svc.release()  # 接下来查询理解（模型）、查询向量、向量库
 
             all_datasets = datasets
@@ -186,7 +184,7 @@ class KnowledgeRetrieval:
                 if plan.datasets:
                     datasets = [d for d in datasets if str(d.uuid) in plan.datasets] or datasets
                 conditions = {
-                    str(d.uuid): scope_filter(
+                    str(d.uuid): RetrievalScope.of(
                         Scope(
                             as_of=opts.as_of,
                             include_superseded=opts.include_superseded,
@@ -258,7 +256,7 @@ class KnowledgeRetrieval:
             )
             trace_id = current_trace_id()
 
-        self._s.add(
+        self._log.record(
             Retrieval(
                 uuid=rid,
                 dataset_uuids=[str(d.uuid) for d in datasets],
@@ -278,21 +276,20 @@ class KnowledgeRetrieval:
                 results=[{"segment": r.segment_uuid, "score": round(r.score, 6)} for r in records],
                 trace_id=trace_id,
                 latency_ms=elapsed,
-            )
-        )
-        for ds in datasets:
-            n = sum(1 for h in records if h.dataset_uuid == str(ds.uuid))
-            self._s.add(
+            ),
+            [
                 QueryLog(
                     dataset_uuid=ds.uuid,
                     query=query[:_MAX_QUERY],
                     source=source,
                     source_ref=source_ref,
-                    hits=n,
+                    hits=sum(1 for h in records if h.dataset_uuid == str(ds.uuid)),
                     created_by=actor,
                     retrieval_uuid=rid,
                 )
-            )
+                for ds in datasets
+            ],
+        )
         return RetrieveResult(
             records,
             str(rid),
@@ -315,7 +312,7 @@ class KnowledgeRetrieval:
     ) -> QueryPlan:
         """阶段 ⓪：查询理解。不需要（或没配 LLM）时直接返回原问题，不进漏斗。"""
         with rec.stage("query_understanding", span_kind="CHAIN") as st:
-            plan = await understand(
+            plan = await QueryUnderstanding.understand(
                 query,
                 cfg=cfg,
                 llm=self._rt.query_llm or self._rt.llm,
@@ -349,7 +346,7 @@ class KnowledgeRetrieval:
             if version.status not in ("ready", "retired", "building"):
                 raise Invalid(f"版本状态为 {version.status}，不能用于检索")
         else:
-            version = await versions.active_version(self._s, access.ds.uuid)
+            version = await IndexVersions.active(self._s, access.ds.uuid)
         ds: Any = _VersionView(access.ds, version)
         res = await self._traced(
             [ds],
@@ -388,28 +385,21 @@ class KnowledgeRetrieval:
         datasets: list[Dataset] = []
         skipped: list[str] = []
         if p is not None:
-            accesses = await load_datasets(self._s, self._rt.perms, dataset_uuids, p)
+            accesses = await self._rt.access.datasets(self._s, dataset_uuids, p)
             datasets = [a.ds for a in accesses]
         else:
             wanted = list(dict.fromkeys(dataset_uuids))
-            rows = {
-                d.uuid: d
-                for d in (
-                    await self._s.scalars(select(Dataset).where(Dataset.uuid.in_(wanted)))
-                ).all()
-            }
+            rows = await DatasetRepository(self._s).many(wanted)
             subject = auth_uid or actor
             public = {u for u, d in rows.items() if d.visibility == "public"}
-            ok = await readable_ids(
-                self._rt.perms, subject, [u for u in wanted if u in rows], public
-            )
+            ok = await self._rt.access.readable(subject, [u for u in wanted if u in rows], public)
             datasets = [rows[u] for u in wanted if u in ok]
             skipped = [str(u) for u in wanted if u not in ok]
             if not datasets or subject is None:
                 return RetrieveResult(
                     records=[], retrieval_id="", trace_id=None, elapsed_ms=0, skipped=skipped
                 )
-        actives = await versions.active_versions(self._s, [d.uuid for d in datasets])
+        actives = await IndexVersions.active_of(self._s, [d.uuid for d in datasets])
         res = await self._traced(
             [_VersionView(d, actives[d.uuid]) for d in datasets],
             query,
@@ -424,38 +414,14 @@ class KnowledgeRetrieval:
         return res
 
     async def queries(self, access: DatasetAccess, *, page: int, limit: int) -> list[QueryLog]:
-        rows = await self._s.scalars(
-            select(QueryLog)
-            .where(QueryLog.dataset_uuid == access.ds.uuid)
-            .order_by(QueryLog.id.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
-        )
-        return list(rows.all())
+        return await self._log.queries(access.ds.uuid, page=page, limit=limit)
 
     async def hit_counts(self, dataset_uuid: UUID, segment_uuids: list[UUID]) -> dict[str, int]:
         """分段被检索命中（进了最终结果）几次：从检索记录汇总，不在分段上计数。
 
-        ★ 经 kb_query_log 找这个库命中过的检索（按库有索引，hits = 0 的跳过），再数结果里的分段。
-          重新入库、编辑分段都不清零；检索过程记录（k0003）之前的命中不计。
+        ★ 重新入库、编辑分段都不清零；检索过程记录（k0003）之前的命中不计。
         """
-        if not segment_uuids:
-            return {}
-        hit = func.jsonb_array_elements(Retrieval.results).table_valued("value").alias("hit")
-        seg = hit.c.value.op("->>")("segment")
-        rows = await self._s.execute(
-            select(seg, func.count())
-            .select_from(QueryLog)
-            .join(Retrieval, Retrieval.uuid == QueryLog.retrieval_uuid)
-            .join(hit, true())
-            .where(
-                QueryLog.dataset_uuid == dataset_uuid,
-                QueryLog.hits > 0,
-                seg.in_([str(u) for u in segment_uuids]),
-            )
-            .group_by(seg)
-        )
-        return {str(k): int(n) for k, n in rows.all()}
+        return await self._log.hit_counts(dataset_uuid, segment_uuids)
 
     async def citations(self, doc: DocRow, *, days: int) -> int:
         """文档被引用几次：它的分段进了最终结果的检索有几次（一次检索命中它几段也算一次）。
@@ -463,34 +429,16 @@ class KnowledgeRetrieval:
         ★ 召回测试不算：那是管理员在调试，不是有人在用。days > 0 时只数最近这几天的
           （检索记录也只留这么久，retention.retrieval_log_days）。
         """
-        hit = func.jsonb_array_elements(Retrieval.results).table_valued("value").alias("hit")
-        seg = hit.c.value.op("->>")("segment")
-        own = select(cast(Segment.uuid, Text)).where(Segment.document_uuid == doc.uuid)
-        stmt = (
-            select(func.count(distinct(Retrieval.id)))
-            .select_from(QueryLog)
-            .join(Retrieval, Retrieval.uuid == QueryLog.retrieval_uuid)
-            .join(hit, true())
-            .where(
-                QueryLog.dataset_uuid == doc.dataset_uuid,
-                QueryLog.hits > 0,
-                QueryLog.source != "hit_testing",
-                seg.in_(own),
-            )
-        )
-        if days > 0:
-            stmt = stmt.where(QueryLog.created_at >= utcnow() - timedelta(days=days))
-        return int(await self._s.scalar(stmt) or 0)
+        since = utcnow() - timedelta(days=days) if days > 0 else None
+        return await self._log.citations(doc.dataset_uuid, doc.uuid, since=since)
 
     async def get(self, p: Principal, retrieval_id: UUID) -> Retrieval:
         """检索记录：须能读其中每个库（跨库检索的记录，少一个库的权限也不给看）。"""
-        row = await self._s.scalar(select(Retrieval).where(Retrieval.uuid == retrieval_id))
+        row = await self._log.get(retrieval_id)
         if row is None:
             raise NotFound("检索记录不存在")
         # 已删的库不在结果里：剩下的库能读就给看
-        left = await dataset_accesses(
-            self._s, self._rt.perms, [UUID(u) for u in row.dataset_uuids], p
-        )
+        left = await self._rt.access.accesses(self._s, [UUID(u) for u in row.dataset_uuids], p)
         if not all(a.can_read for a in left.values()):  # 库还在但读不了
             raise NotFound("知识库不存在")
         if not left and row.created_by != p.uid:
@@ -506,10 +454,7 @@ class KnowledgeRetrieval:
                 if it.get("segment"):
                     seg_ids.setdefault(it["segment"])
         uuids = [UUID(s) for s in list(seg_ids)[:_FUNNEL_MAX]]
-        segs = {
-            str(s.uuid): s
-            for s in (await self._s.scalars(select(Segment).where(Segment.uuid.in_(uuids)))).all()
-        }
+        segs = {str(s.uuid): s for s in (await SegmentRepository(self._s).many(uuids)).values()}
         doc_names = dict(
             (
                 await self._s.execute(
@@ -519,15 +464,8 @@ class KnowledgeRetrieval:
                 )
             ).all()
         )
-        ds_names = dict(
-            (
-                await self._s.execute(
-                    select(Dataset.uuid, Dataset.name).where(
-                        Dataset.uuid.in_([UUID(u) for u in row.dataset_uuids])
-                    )
-                )
-            ).all()
-        )
+        found = await DatasetRepository(self._s).many([UUID(u) for u in row.dataset_uuids])
+        ds_names = {u: d.name for u, d in found.items()}
 
         # 每个环节里，分段的最好名次 / 分数 / 命中的 point 数（父子分段时一个分段可能有多个子块）。
         # 新记录每个分段一条、带 rank / points；旧记录逐个 point 存，按位置算

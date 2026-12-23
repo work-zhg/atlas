@@ -22,17 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..connections.model import Connection
 from ..dashboards.model import BoardFilter, Chart, Dashboard, DashboardStar
-from ..datasets.model import Dataset, DatasetField, DatasetMetric
+from ..datasets.model import Dataset, DatasetField, Metric
 from ..db.base import Base
+from ..db.redis_keys import RedisKeys
 
-__all__ = ["ReportTenantLifecycle", "tenant_prefix"]
+__all__ = ["ReportTenantLifecycle"]
 
 logger = logging.getLogger(__name__)
-
-
-def tenant_prefix(service: str, tenant_uuid: UUID) -> str:
-    """一个企业在 Redis 里全部键的前缀（atlas_redis 的 KeySpace：atlas:{服务}:t:{企业}:…）。"""
-    return f"atlas:{service}:t:{tenant_uuid}:"
 
 
 class ReportTenantLifecycle(TenantLifecycle):
@@ -42,7 +38,7 @@ class ReportTenantLifecycle(TenantLifecycle):
         BoardFilter,
         Chart,
         Dashboard,
-        DatasetMetric,
+        Metric,
         DatasetField,
         Dataset,
         Connection,
@@ -57,7 +53,7 @@ class ReportTenantLifecycle(TenantLifecycle):
     ) -> None:
         super().__init__(sessions, base=Base)
         self._redis = redis
-        self._service = service
+        self._keys = RedisKeys(service)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         return None
@@ -67,7 +63,7 @@ class ReportTenantLifecycle(TenantLifecycle):
         report = PurgeReport()
         if self._redis is None:
             return report
-        match = tenant_prefix(self._service, tenant_uuid) + "*"
+        match = self._keys.tenant_prefix(tenant_uuid) + "*"
         batch: list[str] = []
         gone = 0
         async for key in self._redis.scan_iter(match=match, count=500):
@@ -87,4 +83,4 @@ class ReportTenantLifecycle(TenantLifecycle):
 
     async def _delete(self, keys: list[str]) -> int:
         assert self._redis is not None
-        return int(await self._redis.delete(*keys, key_pattern=f"atlas:{self._service}:t:*") or 0)
+        return int(await self._redis.delete(*keys, key_pattern=self._keys.pattern) or 0)

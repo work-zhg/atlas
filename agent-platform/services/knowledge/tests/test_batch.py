@@ -218,7 +218,7 @@ async def test_deleting_a_dataset_keeps_retrievals_shared_with_others(client: An
 
 
 async def test_stalled_documents_are_the_ones_nobody_holds(client: Any, rt: Any) -> None:
-    from atlas_knowledge.document.runner import recover_stalled
+    from atlas_knowledge.document.runner import StallSweeper
     from atlas_tenancy import TenantScope
     from sqlalchemy import update
 
@@ -229,4 +229,4 @@ async def test_stalled_documents_are_the_ones_nobody_holds(client: Any, rt: Any)
         await s.commit()
     await rt.redis.set(f"kb:doc:{ids[0]}:indexing", "someone", ex=60)
     with TenantScope.isolated():
-        assert set(await recover_stalled(rt, get_sessionmaker())) == set(ids[1:])
+        assert set(await StallSweeper(rt, get_sessionmaker()).recover()) == set(ids[1:])

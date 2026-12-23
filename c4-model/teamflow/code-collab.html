@@ -215,7 +215,7 @@
       "methods": [
         [
           "+",
-          "wake(node)"
+          "follow(notices)"
         ],
         [
           "+",
@@ -240,15 +240,15 @@
       "methods": [
         [
           "+",
-          "create_thread(agent_id, *, app_workspace, title, as_uid) -> thread"
+          "create_thread(agent_id, app_workspace, title) -> thread"
         ],
         [
           "+",
-          "send(thread, content, *, as_uid, idem) -> run_id"
+          "send(thread, content, idem) -> run_id | RunBusy"
         ],
         [
           "+",
-          "cancel(run)"
+          "cancel(run_id)"
         ]
       ]
     },
@@ -265,7 +265,7 @@
       "methods": [
         [
           "+",
-          "session(node) · by_thread(thread) · add · save"
+          "session(node) · by_thread(thread) · add"
         ],
         [
           "+",

@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from ..alerts import AlertKind, Alerts
-from ..catalog import CatalogService, TaskGraph, TaskInfo, TaskKind
+from ..catalog import CatalogService, TaskDef, TaskGraph, TaskKind
 from ..db.session import Sessions
 from ..release import CheckReport, Filled, ReleaseService
 from ..runs import FailureKind, Lease, LeaseLost, RunQueue
@@ -149,7 +149,7 @@ class Worker:
                 logger.exception("%s 没做成", lease.tag)
             await self._failed(lease, task, failure)
 
-    async def _attempt(self, lease: Lease, task: TaskInfo, graph: TaskGraph) -> None:
+    async def _attempt(self, lease: Lease, task: TaskDef, graph: TaskGraph) -> None:
         if await self._finish_publish(lease, task):
             return
         executor = self._executors[task.kind]
@@ -189,7 +189,7 @@ class Worker:
                 batch_uuid=lease.batch_uuid,
             )
 
-    async def _finish_publish(self, lease: Lease, task: TaskInfo) -> bool:
+    async def _finish_publish(self, lease: Lease, task: TaskDef) -> bool:
         """上一次检查已经过了、正在换上去的时候断的：临时块还在就接着换，不在就是换好了。"""
         prior = lease.prior
         if prior is None or not prior.publishing or not prior.staging:
@@ -202,7 +202,7 @@ class Worker:
         return True
 
     async def _check(
-        self, lease: Lease, task: TaskInfo, graph: TaskGraph, staging: Staging, filled: Filled
+        self, lease: Lease, task: TaskDef, graph: TaskGraph, staging: Staging, filled: Filled
     ) -> tuple[CheckReport, int]:
         totals = []
         if task.kind is TaskKind.TRANSFORM:
@@ -223,7 +223,7 @@ class Worker:
         )
 
     async def _finish(
-        self, lease: Lease, task: TaskInfo, read: int | None, rows: int, borrowed: object
+        self, lease: Lease, task: TaskDef, read: int | None, rows: int, borrowed: object
     ) -> None:
         """「运行成功」和「这一天是哪次运行的结果」在同一个事务里记。"""
         async with self._sessions() as s, s.begin():
@@ -238,7 +238,7 @@ class Worker:
             )
         logger.info("%s %s 发布了，%s 行", task.code, lease.biz_date, rows)
 
-    async def _failed(self, lease: Lease, task: TaskInfo | None, failure: TaskFailure) -> None:
+    async def _failed(self, lease: Lease, task: TaskDef | None, failure: TaskFailure) -> None:
         copied = task is not None and self._executors[task.kind].copies
         try:
             again = await self._queue.fail(lease, failure.kind, failure.message, copied=copied)

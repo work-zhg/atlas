@@ -46,9 +46,9 @@ __all__ = [
     "AGENT_CLIENT",
     "AgentAccess",
     "GatewayCatalog",
-    "GatewayClient",
     "GatewayRejected",
     "GatewayUnavailable",
+    "McpGatewayClient",
     "agent_access",
     "delete_agent_key",
     "forget_access",
@@ -116,7 +116,7 @@ class AgentAccess:
         )
 
 
-class GatewayClient:
+class McpGatewayClient:
     """网关的内部接口（/internal/*）。内网免令牌，身份请求头随出站身份透传。"""
 
     #: 测试替换用（生产为 None，走真实网络）
@@ -143,7 +143,7 @@ class GatewayClient:
         GatewayRejected（内容不对，不是暂时性的问题）。"""
         try:
             async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=GatewayClient.transport
+                timeout=self._timeout, trust_env=False, transport=McpGatewayClient.transport
             ) as http:
                 r = await http.request(
                     method, f"{self.base_url}{path}", headers=outbound_headers(), **kw
@@ -253,7 +253,7 @@ def snapshot_of(meta: Mapping[str, Any]) -> ServerSnapshot:
 class GatewayCatalog:
     """McpCatalog 的网关实现：定义来自网关的元数据，装配时只读缓存、不连网。"""
 
-    client: GatewayClient
+    client: McpGatewayClient
     metadata: list[dict[str, Any]]
     _by_name: dict[str, dict[str, Any]] = field(init=False)
 
@@ -338,7 +338,7 @@ class _MetadataCache:
             self._rows.pop(tenant, None)
 
     async def get(
-        self, client: GatewayClient, ttl_s: float, redis: aioredis.Redis | None
+        self, client: McpGatewayClient, ttl_s: float, redis: aioredis.Redis | None
     ) -> list[dict[str, Any]]:
         tenant = _tenant_of_call()
         row = self._rows.get(tenant)
@@ -405,7 +405,7 @@ def reset_gateway_cache() -> None:
 async def gateway_catalog(
     base_url: str, *, ttl_s: float, redis: aioredis.Redis | None
 ) -> GatewayCatalog:
-    client = GatewayClient(base_url)
+    client = McpGatewayClient(base_url)
     return GatewayCatalog(client, await _metadata.get(client, ttl_s, redis))
 
 
@@ -419,7 +419,7 @@ async def agent_access(
     code = str(agent_id)
     if (hit := _access.get(code)) is not MISS:
         return hit
-    client = GatewayClient(base_url)
+    client = McpGatewayClient(base_url)
     try:
         found = await client.client_key(code)
         if found is None:
@@ -462,7 +462,7 @@ async def provision_service(settings: Settings, spec: Mapping[str, Any], owner: 
     登记了就清掉这个租户的元数据缓存：紧接着建的智能体要能选上它。网关连不上抛 GatewayUnavailable；
     内容不对抛 GatewayRejected。
     """
-    created = await GatewayClient(_gateway_url(settings)).provision(spec, owner)
+    created = await McpGatewayClient(_gateway_url(settings)).provision(spec, owner)
     _metadata.forget(_tenant_of_call())
     return created
 
@@ -479,7 +479,9 @@ async def register_agent_key(
     if not settings.mcp_gateway_url:
         return
     try:
-        await GatewayClient(settings.mcp_gateway_url).ensure_client_key(str(agent_id), name, owner)
+        await McpGatewayClient(settings.mcp_gateway_url).ensure_client_key(
+            str(agent_id), name, owner
+        )
     except GatewayUnavailable as exc:
         logger.warning("建智能体 %s 时没能在 MCP 网关申请 Key（之后补申请）：%s", agent_id, exc)
 
@@ -489,7 +491,7 @@ async def rename_agent_key(settings: Settings, agent_id: UUID | str, name: str) 
     if not settings.mcp_gateway_url:
         return
     try:
-        await GatewayClient(settings.mcp_gateway_url).rename_client_key(str(agent_id), name)
+        await McpGatewayClient(settings.mcp_gateway_url).rename_client_key(str(agent_id), name)
     except GatewayUnavailable as exc:
         logger.info("同步智能体 Key 的名字失败（不影响使用）：%s", exc)
 
@@ -501,7 +503,7 @@ async def delete_agent_key(settings: Settings, agent_id: UUID | str) -> None:
     forget_access(agent_id)
     _last.pop(str(agent_id))
     try:
-        await GatewayClient(settings.mcp_gateway_url).delete_client_key(str(agent_id))
+        await McpGatewayClient(settings.mcp_gateway_url).delete_client_key(str(agent_id))
     except GatewayUnavailable as exc:
         logger.warning(
             "删除智能体 %s 的 MCP Key 失败（请在 MCP 网关页面上删除）：%s", agent_id, exc

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import RUNTIME_VISIBLE, Skill, SkillVersion
 from ..errors import NotFound
+from ..versions.status import VersionStatus
 
 __all__ = ["SkillRepository"]
 
@@ -84,7 +85,8 @@ class SkillRepository:
     async def pending_of(self, skill: Skill) -> UUID | None:
         return await self.session.scalar(
             select(SkillVersion.uuid).where(
-                SkillVersion.skill_uuid == skill.uuid, SkillVersion.status == "pending_review"
+                SkillVersion.skill_uuid == skill.uuid,
+                SkillVersion.status == VersionStatus.PENDING_REVIEW,
             )
         )
 
@@ -135,14 +137,16 @@ class SkillRepository:
 
     async def revoked(self) -> list[SkillVersion]:
         return list(
-            await self.session.scalars(select(SkillVersion).where(SkillVersion.status == "revoked"))
+            await self.session.scalars(
+                select(SkillVersion).where(SkillVersion.status == VersionStatus.REVOKED)
+            )
         )
 
     async def published_descriptions(self, except_skill: Skill | None) -> dict[str, str]:
         """其它技能已发布的最新描述（描述冲突检查用）。"""
         stmt = (
             select(SkillVersion)
-            .where(SkillVersion.status == "published")
+            .where(SkillVersion.status == VersionStatus.PUBLISHED)
             .order_by(SkillVersion.version)
         )
         if except_skill is not None:

@@ -37,10 +37,10 @@ from ..db.session import get_session
 from ..keys import KeyService
 from ..market import (
     STATUS_TEXT,
+    Adoption,
     MarketInput,
-    MarketLimit,
     MarketService,
-    MarketView,
+    TenantLimit,
     keys_to_refresh,
 )
 from ..registry import ModelRegistry
@@ -49,9 +49,9 @@ from .deps import KeysDep, PermsDep, SessionDep
 from .schemas import CapsIO, PriceIO, ProbeOut, ProbeStepOut, ProviderOut
 from .views import caps_from_io, caps_io, provider_out
 
-__all__ = ["ops_router", "router"]
+__all__ = ["MarketOpsRoutes", "MarketRouter"]
 
-router = APIRouter(prefix="/api/v1/market", tags=["market"])
+MarketRouter = APIRouter(prefix="/api/v1/market", tags=["market"])
 
 
 # ───────────────────────────── 视图
@@ -121,7 +121,7 @@ def _price_io(raw: dict[str, Any]) -> PriceIO:
 
 
 def _adoption_out(a: GwMarketAdoption, m: GwMarketModel) -> AdoptionOut:
-    view = MarketView(m, a)
+    view = Adoption(m, a)
     limit = view.limit()
     return AdoptionOut(
         id=a.uuid,
@@ -189,7 +189,7 @@ async def _refresh_keys(session: AsyncSession, keys: Any) -> None:
     await keys.refresh_after(await keys_to_refresh(session))
 
 
-@router.get("/models", response_model=list[MarketModelOut])
+@MarketRouter.get("/models", response_model=list[MarketModelOut])
 async def market_models(_: OperatorDep, session: SessionDep) -> list[MarketModelOut]:
     svc = MarketService(session)
     adopted = {a.market_model_uuid: a for a in await svc.adoptions()}
@@ -201,7 +201,7 @@ async def market_models(_: OperatorDep, session: SessionDep) -> list[MarketModel
     return out
 
 
-@router.post("/adoptions", response_model=MarketModelOut, status_code=201)
+@MarketRouter.post("/adoptions", response_model=MarketModelOut, status_code=201)
 async def adopt(
     body: AdoptIn, operator: ManagerDep, session: SessionDep, perms: PermsDep, keys: KeysDep
 ) -> MarketModelOut:
@@ -211,7 +211,7 @@ async def adopt(
     return _model_out(await svc.model(row.market_model_uuid), row)
 
 
-@router.patch("/adoptions/{adoption_id}", response_model=MarketModelOut)
+@MarketRouter.patch("/adoptions/{adoption_id}", response_model=MarketModelOut)
 async def update_adoption(
     adoption_id: UUID,
     body: AdoptionPatch,
@@ -228,7 +228,7 @@ async def update_adoption(
     return _model_out(await svc.model(row.market_model_uuid), row)
 
 
-@router.delete("/adoptions/{adoption_id}")
+@MarketRouter.delete("/adoptions/{adoption_id}")
 async def remove_adoption(
     adoption_id: UUID, operator: ManagerDep, session: SessionDep, perms: PermsDep, keys: KeysDep
 ) -> dict[str, bool]:
@@ -261,6 +261,48 @@ class MarketModelIn(BaseModel):
     limit: LimitIO = Field(default_factory=LimitIO)
 
 
+class MarketModelPatch(BaseModel):
+    """编辑：只改传了的字段。名字不能改；secret 传空串 = 清掉。"""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+    caps: CapsIO | None = None
+    price: PriceIO | None = None
+    provider: str | None = Field(default=None, min_length=1, max_length=64)
+    endpoints: dict[str, str] | None = None
+    upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
+    secret: str | None = None
+    egress: Literal["direct", "proxy"] | None = None
+    #: 传 null = 用默认的超时
+    first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
+    param_style: str | None = Field(default=None, max_length=64)
+    default_adopt: bool | None = None
+    limit: LimitIO | None = None
+
+    def onto(self, m: GwMarketModel) -> MarketModelIn:
+        """现在的配置 + 传了的字段 → 完整的一份，和上架走同样的校验。"""
+        now = {
+            "display_name": m.display_name or m.name,
+            "description": m.description,
+            "price": _price_io(m.price),
+            "provider": m.provider,
+            "endpoints": dict(m.endpoints or {}),
+            "upstream_model": m.upstream_model,
+            "egress": m.egress,
+            "first_content_timeout_s": m.first_content_timeout_s,
+            "param_style": m.param_style,
+            "default_adopt": m.default_adopt,
+            "limit": LimitIO(rpm=m.rpm, concurrency=m.concurrency),
+        }
+        sent = {k: getattr(self, k) for k in self.model_fields_set}
+        if "caps" not in sent:
+            sent["caps"] = caps_io(ModelCaps.from_json(m.caps))
+        keep_null = ("first_content_timeout_s", "caps")
+        return MarketModelIn(
+            **now | {k: v for k, v in sent.items() if v is not None or k in keep_null}
+        )
+
+
 class DelistIn(BaseModel):
     reason: str = Field(default="", max_length=200)
 
@@ -288,7 +330,7 @@ def _input(body: MarketModelIn) -> MarketInput:
         egress=body.egress,
         first_content_timeout_s=body.first_content_timeout_s,
         default_adopt=body.default_adopt,
-        limit=MarketLimit(body.limit.rpm, body.limit.concurrency),
+        limit=TenantLimit(body.limit.rpm, body.limit.concurrency),
     )
 
 
@@ -320,137 +362,151 @@ async def _ops_stamp(request: Request) -> OperatorStamp:
 Stamp = Annotated[OperatorStamp, Depends(_ops_stamp)]
 
 
-def ops_router() -> APIRouter:
-    """运营侧：挂在 /ops/v1 下，每个请求先验运营签名。"""
-    r = APIRouter(prefix="/ops/v1/market", tags=["ops-market"])
+class MarketOpsRoutes:
+    """运营侧（/ops/v1/market）：运营中心经系统代理调，先验运营签名。"""
 
-    @r.get("/providers", response_model=list[ProviderOut])
-    async def providers(_: Stamp, request: Request) -> Any:
-        return [provider_out(s) for s in request.app.state.catalog.providers()]
+    @staticmethod
+    def router() -> APIRouter:
+        """运营侧：挂在 /ops/v1 下，每个请求先验运营签名。"""
+        r = APIRouter(prefix="/ops/v1/market", tags=["ops-market"])
 
-    @r.get("/models", response_model=list[OpsMarketModelOut])
-    async def list_models(_: Stamp, request: Request, session: PlatformSession) -> Any:
-        return [_ops_out(m) for m in await _service(request, session).models()]
+        @r.get("/providers", response_model=list[ProviderOut])
+        async def providers(_: Stamp, request: Request) -> Any:
+            return [provider_out(s) for s in request.app.state.catalog.providers()]
 
-    @r.post("/models", response_model=OpsMarketModelOut, status_code=201)
-    async def create_model(
-        body: MarketModelIn, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        row = await _service(request, session).create(body.name, _input(body), actor=stamp.who)
-        return _ops_out(row)
+        @r.get("/models", response_model=list[OpsMarketModelOut])
+        async def list_models(_: Stamp, request: Request, session: PlatformSession) -> Any:
+            return [_ops_out(m) for m in await _service(request, session).models()]
 
-    @r.post("/models/probe", response_model=ProbeOut)
-    async def probe_draft(
-        body: MarketModelIn, _: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        client = request.app.state.probe_client
-        return _probe_out(await _service(request, session).probe_draft(_input(body), client))
+        @r.post("/models", response_model=OpsMarketModelOut, status_code=201)
+        async def create_model(
+            body: MarketModelIn, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            row = await _service(request, session).create(body.name, _input(body), actor=stamp.who)
+            return _ops_out(row)
 
-    @r.get("/models/{model_id}", response_model=OpsMarketModelOut)
-    async def get_model(
-        model_id: UUID, _: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        return _ops_out(await _service(request, session).model(model_id))
+        @r.post("/models/probe", response_model=ProbeOut)
+        async def probe_draft(
+            body: MarketModelIn, _: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            client = request.app.state.probe_client
+            return _probe_out(await _service(request, session).probe_draft(_input(body), client))
 
-    @r.put("/models/{model_id}", response_model=OpsMarketModelOut)
-    async def update_model(
-        model_id: UUID,
-        body: MarketModelIn,
-        stamp: Stamp,
-        request: Request,
-        session: PlatformSession,
-    ) -> Any:
-        row = await _service(request, session).update(model_id, _input(body), actor=stamp.who)
-        return _ops_out(row)
+        @r.get("/models/{model_id}", response_model=OpsMarketModelOut)
+        async def get_model(
+            model_id: UUID, _: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            return _ops_out(await _service(request, session).model(model_id))
 
-    @r.delete("/models/{model_id}")
-    async def delete_model(
-        model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> dict[str, bool]:
-        await _service(request, session).delete(model_id, actor=stamp.who)
-        return {"deleted": True}
+        @r.patch("/models/{model_id}", response_model=OpsMarketModelOut)
+        async def update_model(
+            model_id: UUID,
+            body: MarketModelPatch,
+            stamp: Stamp,
+            request: Request,
+            session: PlatformSession,
+        ) -> Any:
+            svc = _service(request, session)
+            data = _input(body.onto(await svc.model(model_id)))
+            row = await svc.update(model_id, data, actor=stamp.who)
+            return _ops_out(row)
 
-    @r.post("/models/{model_id}/probe", response_model=ProbeOut)
-    async def probe(model_id: UUID, _: Stamp, request: Request, session: PlatformSession) -> Any:
-        svc = _service(request, session)
-        row = await svc.model(model_id)
-        return _probe_out(await svc.probe(row, request.app.state.probe_client))
+        @r.delete("/models/{model_id}")
+        async def delete_model(
+            model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> dict[str, bool]:
+            await _service(request, session).delete(model_id, actor=stamp.who)
+            return {"deleted": True}
 
-    async def _status(
-        model_id: UUID,
-        status: str,
-        stamp: Any,
-        request: Request,
-        session: AsyncSession,
-        reason: str = "",
-    ) -> OpsMarketModelOut:
-        row = await _service(request, session).set_status(
-            model_id, status, reason=reason, actor=stamp.who
-        )
-        return _ops_out(row)
+        @r.post("/models/{model_id}/probe", response_model=ProbeOut)
+        async def probe(
+            model_id: UUID, _: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            svc = _service(request, session)
+            row = await svc.model(model_id)
+            return _probe_out(await svc.probe(row, request.app.state.probe_client))
 
-    @r.post("/models/{model_id}/delist", response_model=OpsMarketModelOut)
-    async def delist(
-        model_id: UUID, body: DelistIn, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        return await _status(model_id, "delisted", stamp, request, session, body.reason)
+        async def _status(
+            model_id: UUID,
+            status: str,
+            stamp: Any,
+            request: Request,
+            session: AsyncSession,
+            reason: str = "",
+        ) -> OpsMarketModelOut:
+            row = await _service(request, session).set_status(
+                model_id, status, reason=reason, actor=stamp.who
+            )
+            return _ops_out(row)
 
-    @r.post("/models/{model_id}/relist", response_model=OpsMarketModelOut)
-    async def relist(
-        model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        return await _status(model_id, "listed", stamp, request, session)
+        @r.post("/models/{model_id}/delist", response_model=OpsMarketModelOut)
+        async def delist(
+            model_id: UUID, body: DelistIn, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            return await _status(model_id, "delisted", stamp, request, session, body.reason)
 
-    @r.post("/models/{model_id}/disable", response_model=OpsMarketModelOut)
-    async def disable(
-        model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        return await _status(model_id, "disabled", stamp, request, session)
+        @r.post("/models/{model_id}/relist", response_model=OpsMarketModelOut)
+        async def relist(
+            model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            return await _status(model_id, "listed", stamp, request, session)
 
-    @r.post("/models/{model_id}/enable", response_model=OpsMarketModelOut)
-    async def enable(
-        model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        return await _status(model_id, "listed", stamp, request, session)
+        @r.post("/models/{model_id}/disable", response_model=OpsMarketModelOut)
+        async def disable(
+            model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            return await _status(model_id, "disabled", stamp, request, session)
 
-    @r.post("/models/{model_id}/offer")
-    async def offer(
-        model_id: UUID, body: OfferIn, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> dict[str, int]:
-        added = await _service(request, session).offer(model_id, body.tenants, actor=stamp.who)
-        return {"added": added, "skipped": len(set(body.tenants)) - added}
+        @r.post("/models/{model_id}/enable", response_model=OpsMarketModelOut)
+        async def enable(
+            model_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            return await _status(model_id, "listed", stamp, request, session)
 
-    @r.get("/tenants/{tenant_id}/adoptions", response_model=list[MarketModelOut])
-    async def tenant_adoptions(
-        tenant_id: UUID, _: Stamp, request: Request, session: PlatformSession
-    ) -> Any:
-        views = await _service(request, session).tenant_views(tenant_id)
-        return [_model_out(v.market, v.adoption) for v in views]
+        @r.post("/models/{model_id}/offer")
+        async def offer(
+            model_id: UUID, body: OfferIn, stamp: Stamp, request: Request, session: PlatformSession
+        ) -> dict[str, int]:
+            added = await _service(request, session).offer(model_id, body.tenants, actor=stamp.who)
+            return {"added": added, "skipped": len(set(body.tenants)) - added}
 
-    @r.patch("/tenants/{tenant_id}/adoptions/{adoption_id}", response_model=MarketModelOut)
-    async def set_limit(
-        tenant_id: UUID,
-        adoption_id: UUID,
-        body: LimitIO,
-        stamp: Stamp,
-        request: Request,
-        session: PlatformSession,
-    ) -> Any:
-        view = await _service(request, session).set_limit(
-            tenant_id, adoption_id, MarketLimit(body.rpm, body.concurrency), actor=stamp.who
-        )
-        return _model_out(view.market, view.adoption)
+        @r.get("/tenants/{tenant_id}/adoptions", response_model=list[MarketModelOut])
+        async def tenant_adoptions(
+            tenant_id: UUID, _: Stamp, request: Request, session: PlatformSession
+        ) -> Any:
+            views = await _service(request, session).tenant_views(tenant_id)
+            return [_model_out(v.market, v.adoption) for v in views]
 
-    @r.delete("/tenants/{tenant_id}/adoptions/{adoption_id}")
-    async def revoke(
-        tenant_id: UUID, adoption_id: UUID, stamp: Stamp, request: Request, session: PlatformSession
-    ) -> dict[str, bool]:
-        await _service(request, session).revoke(tenant_id, adoption_id, actor=stamp.who)
-        # 这个企业勾选了它的 Key 马上重算有效模型（不等定时任务）
-        st = request.app.state
-        with TenantScope.enter(tenant_id):
-            keys = KeyService(session, ModelRegistry(session, st.perms), st.subjects, st.secrets)
-            await keys.refresh_after(await keys_to_refresh(session))
-        return {"revoked": True}
+        @r.patch("/tenants/{tenant_id}/adoptions/{adoption_id}", response_model=MarketModelOut)
+        async def set_limit(
+            tenant_id: UUID,
+            adoption_id: UUID,
+            body: LimitIO,
+            stamp: Stamp,
+            request: Request,
+            session: PlatformSession,
+        ) -> Any:
+            view = await _service(request, session).set_limit(
+                tenant_id, adoption_id, TenantLimit(body.rpm, body.concurrency), actor=stamp.who
+            )
+            return _model_out(view.market, view.adoption)
 
-    return r
+        @r.delete("/tenants/{tenant_id}/adoptions/{adoption_id}")
+        async def revoke(
+            tenant_id: UUID,
+            adoption_id: UUID,
+            stamp: Stamp,
+            request: Request,
+            session: PlatformSession,
+        ) -> dict[str, bool]:
+            await _service(request, session).revoke(tenant_id, adoption_id, actor=stamp.who)
+            # 这个企业勾选了它的 Key 马上重算有效模型（不等定时任务）
+            st = request.app.state
+            with TenantScope.enter(tenant_id):
+                keys = KeyService(
+                    session, ModelRegistry(session, st.perms), st.subjects, st.secrets
+                )
+                await keys.refresh_after(await keys_to_refresh(session))
+            return {"revoked": True}
+
+        return r

@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import kms as atlas_kms
 from ...auth.principal import Principal
-from ...db.models import Credential, CredentialEvent, CredentialOwnerSetting
+from ...db.models import Credential, CredentialEvent, OwnerSetting
 from ...errors import Conflict, DependencyUnavailable
 from ...ids import uuid7
 from ..kinds import CredentialKind, CredentialKinds, Current, Draft, InvalidCredential, Validated
@@ -237,11 +237,9 @@ class CredentialService:
         row.name = v.name
         row.public = {**(row.public or {}), **v.public}
         if v.secret is not None:
-            row.sealed = await self._seal(v.secret)
-            row.version += 1
+            row.replace_secret(await self._seal(v.secret))
         elif v.clear_secret and row.sealed is not None:
-            row.sealed = None
-            row.version += 1
+            row.replace_secret(None)
         self._record(row, "updated", principal.uid)
         try:
             await self._repo.flush()
@@ -254,7 +252,7 @@ class CredentialService:
     ) -> Credential:
         row = await self._row(principal, credential_uuid, lock=True)
         if row.enabled != on:
-            row.enabled = on
+            row.enable() if on else row.disable()
             self._record(row, "enabled" if on else "disabled", principal.uid)
             await self._repo.flush()
         return row
@@ -267,9 +265,10 @@ class CredentialService:
             raise Conflict("只有平台生成的 SSH 密钥能更换")
         key = self._kinds.generate_ssh((), str(public.get("comment") or f"Atlas · {row.name}"))
         assert key.secret is not None
-        row.sealed = await self._seal(key.secret)
-        row.public = {**public, **{k: key.public[k] for k in ("fingerprint", "public_key")}}
-        row.version += 1
+        row.replace_secret(
+            await self._seal(key.secret),
+            {**public, **{k: key.public[k] for k in ("fingerprint", "public_key")}},
+        )
         self._record(row, "rotated", principal.uid)
         await self._repo.flush()
         if self._events is not None:
@@ -296,7 +295,7 @@ class CredentialService:
         await self.require(principal, owner)
         row = await self._repo.setting(owner, lock=True)
         if row is None:
-            row = CredentialOwnerSetting(owner_kind=owner.kind.value, owner_uuid=owner.uuid)
+            row = OwnerSetting(owner_kind=owner.kind.value, owner_uuid=owner.uuid)
             self._repo.add(row)
         row.use_shared = on
         await self._repo.flush()

@@ -20,13 +20,13 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..agentplatform import AgentPlatform
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound, TFError
-from .models import FlowSpace
+from .atlas import AtlasWorkspaces
+from .models import FlowSpace, SpaceStatus
+from .repository import SpaceRepository
 
 __all__ = ["FlowSpaces", "SpacePath"]
 
@@ -63,12 +63,13 @@ class SpaceEntry:
 
 
 class FlowSpaces:
-    def __init__(self, session: AsyncSession, atlas: AgentPlatform) -> None:
+    def __init__(self, session: AsyncSession, atlas: AtlasWorkspaces) -> None:
         self.session = session
+        self.repo = SpaceRepository(session)
         self.atlas = atlas
 
     async def get(self, space_uuid: UUID) -> FlowSpace:
-        s = await self.session.scalar(select(FlowSpace).where(FlowSpace.uuid == space_uuid))
+        s = await self.repo.get(space_uuid)
         if s is None:
             raise NotFound("SPACE_NOT_FOUND", "流程空间不存在")
         return s
@@ -79,15 +80,19 @@ class FlowSpaces:
         """先登记并提交，再向 Agent 平台申请。提交会把调用方这之前的写一起提交：调用方要在这之前
         只做读（发起流程时就是这样）。"""
         space = FlowSpace(title=title[:100], created_by=actor)
-        self.session.add(space)
+        self.repo.add(space)
         await self.session.commit()
         try:
-            await self.atlas.open_workspace(space.uuid, space.title)
+            await self.atlas.open(space.uuid, space.title)
         except TFError:
-            space.status, space.released_at, space.release_reason = "released", utcnow(), "failed"
+            space.status, space.released_at, space.release_reason = (
+                SpaceStatus.RELEASED,
+                utcnow(),
+                "failed",
+            )
             await self.session.commit()
             raise
-        space.status, space.applied_at = "active", utcnow()
+        space.status, space.applied_at = SpaceStatus.ACTIVE, utcnow()
         await self.session.flush()
         return space
 
@@ -97,34 +102,30 @@ class FlowSpaces:
 
     async def seal(self, space_uuid: UUID) -> None:
         s = await self.get(space_uuid)
-        if s.status == "active":
-            s.status = "readonly"
+        if s.status == SpaceStatus.ACTIVE:
+            s.status = SpaceStatus.READONLY
 
     async def release_tenant(self, budget: int) -> int:
         """删租户时调（在这个租户的上下文里）：到 Agent 平台一起释放，标已释放。
         返回这次释放了几个。"""
-        rows = list(
-            await self.session.scalars(
-                select(FlowSpace).where(FlowSpace.status != "released").limit(budget)
-            )
-        )
-        await self.atlas.release_workspaces([s.uuid for s in rows])
+        rows = await self.repo.of_tenant(budget)
+        await self.atlas.release([s.uuid for s in rows])
         for s in rows:
-            s.status, s.released_at, s.release_reason = "released", utcnow(), "tenant"
+            s.status, s.released_at, s.release_reason = SpaceStatus.RELEASED, utcnow(), "tenant"
         await self.session.flush()
         return len(rows)
 
     # ───────────────────────────── 文件
 
     def _readable(self, s: FlowSpace) -> None:
-        if s.status not in ("active", "readonly"):
+        if not SpaceStatus(s.status).readable:
             raise Conflict("SPACE_UNAVAILABLE", "流程空间已释放")
 
     async def list(self, space_uuid: UUID, dir: str = "") -> dict[str, Any]:
         s = await self.get(space_uuid)
         self._readable(s)
         d = SpacePath.of(dir, allow_root=True)
-        got = await self.atlas.list_files(s.uuid, d)
+        got = await self.atlas.list(s.uuid, d)
         entries: list[SpaceEntry] = []
         for x in got.get("dirs") or []:
             p = str(x.get("path") or "").strip("/")
@@ -150,16 +151,16 @@ class FlowSpaces:
     async def read(self, space_uuid: UUID, path: str) -> tuple[int, AsyncIterator[bytes]]:
         s = await self.get(space_uuid)
         self._readable(s)
-        return await self.atlas.download(s.uuid, SpacePath.of(path))
+        return await self.atlas.read(s.uuid, SpacePath.of(path))
 
     async def upload(self, space_uuid: UUID, path: str, data: bytes) -> dict[str, Any]:
         s = await self.get(space_uuid)
         if not s.can_write():
             raise Conflict("SPACE_READONLY", "流程已经结束，流程空间只读")
-        return await self.atlas.put_file(s.uuid, SpacePath.of(path), data)
+        return await self.atlas.write(s.uuid, SpacePath.of(path), data)
 
     async def exists(self, space_uuid: UUID, paths: list[str]) -> list[str]:
         """→ 不存在的路径。"""
         s = await self.get(space_uuid)
         self._readable(s)
-        return await self.atlas.stat_files(s.uuid, [SpacePath.of(p) for p in paths])
+        return await self.atlas.missing(s.uuid, [SpacePath.of(p) for p in paths])

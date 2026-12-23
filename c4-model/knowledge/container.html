@@ -119,7 +119,7 @@
       "shape": "queue",
       "technology": "Redis 7（3 号库）",
       "name": "Redis",
-      "description": "入库任务队列、入库锁、暂停标记，查询向量和查询理解的缓存。",
+      "description": "入库任务队列、入库锁、暂停标记，查询向量和查询理解的缓存。任务队列可以单独放一个实例。",
       "at": [
         1.3,
         2.85
@@ -129,9 +129,9 @@
       "id": "vdb",
       "kind": "container",
       "shape": "database",
-      "technology": "Milvus 2.6",
+      "technology": "Qdrant",
       "name": "向量库",
-      "description": "每个知识库的每个索引版本一个 collection：稠密向量、BM25 稀疏向量（Milvus 内置的 BM25 生成）和文档级标量字段。",
+      "description": "每个知识库的每个索引版本一个 collection：稠密向量、BM25 稀疏向量和文档级 payload。",
       "at": [
         1.3,
         3.85
@@ -219,7 +219,7 @@
       "from": "api",
       "to": "vdb",
       "description": "检索，改文档级字段，删向量",
-      "technology": "gRPC（pymilvus）"
+      "technology": "HTTP（Qdrant REST）"
     },
     {
       "from": "worker",
@@ -242,8 +242,8 @@
     {
       "from": "worker",
       "to": "vdb",
-      "description": "写向量和标量字段",
-      "technology": "gRPC（pymilvus）"
+      "description": "写向量和 payload",
+      "technology": "HTTP（Qdrant REST）"
     },
     {
       "from": "worker",

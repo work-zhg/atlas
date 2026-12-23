@@ -13,15 +13,13 @@ from typing import Any
 
 import numpy as np
 from opentelemetry import trace
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import EmbeddingCache
 from ..models.embedding import EmbeddingModel
 from ..ragdoc import text_hash
+from .repository import IndexRepository
 
-__all__ = ["CacheEmbedding"]
+__all__ = ["CachedEmbedder"]
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +57,7 @@ def _unpack_text(raw: str | bytes) -> list[float]:
     return _unpack(base64.b64decode(raw))
 
 
-class CacheEmbedding:
+class CachedEmbedder:
     """带缓存的向量化。文档向量落库（重建索引时复用），查询向量放 Redis（短期）。"""
 
     def __init__(self, model: EmbeddingModel, *, redis: Any = None, query_ttl_s: int = 600) -> None:
@@ -74,18 +72,13 @@ class CacheEmbedding:
     async def embed_documents(
         self, session: AsyncSession, texts: list[str], *, batch: int = 32
     ) -> list[list[float]]:
+        repo = IndexRepository(session)
         hashes = [text_hash(t) for t in texts]
         found: dict[str, list[float]] = {}
         unique = list(dict.fromkeys(hashes))
         for i in range(0, len(unique), 500):
-            rows = await session.execute(
-                select(EmbeddingCache.text_hash, EmbeddingCache.embedding).where(
-                    EmbeddingCache.provider == self._model.provider,
-                    EmbeddingCache.model == self._model.model,
-                    EmbeddingCache.text_hash.in_(unique[i : i + 500]),
-                )
-            )
-            found.update({h: _unpack(raw) for h, raw in rows.all()})
+            raws = await repo.cached(self._model.provider, self._model.model, unique[i : i + 500])
+            found.update({h: _unpack(raw) for h, raw in raws.items()})
 
         missing = [
             (h, t) for h, t in dict(zip(hashes, texts, strict=True)).items() if h not in found
@@ -97,20 +90,8 @@ class CacheEmbedding:
             tokens += used
             for (h, _), vec in zip(part, vectors, strict=True):
                 found[h] = vec
-            await session.execute(
-                pg_insert(EmbeddingCache)
-                .values(
-                    [
-                        {
-                            "provider": self._model.provider,
-                            "model": self._model.model,
-                            "text_hash": h,
-                            "embedding": _pack(found[h]),
-                        }
-                        for h, _ in part
-                    ]
-                )
-                .on_conflict_do_nothing(index_elements=["provider", "model", "text_hash"])
+            await repo.put_cache(
+                self._model.provider, self._model.model, {h: _pack(found[h]) for h, _ in part}
             )
         _record_usage(tokens, cached=len(unique) - len(missing))
         return [found[h] for h in hashes]

@@ -2,7 +2,7 @@
 
 from .admin import AdminLevel, AdminPrincipal, AuthzCache, UserCenterGateway
 from .control import AccessControl, CallerDenied
-from .grants import GATEWAY, OP_TEXT, Grant, GrantService, Operation, parse_caller_code
+from .grants import GATEWAY, OP_TEXT, CallerCode, Grant, GrantService, Operation
 
 __all__ = [
     "GATEWAY",
@@ -11,10 +11,10 @@ __all__ = [
     "AdminLevel",
     "AdminPrincipal",
     "AuthzCache",
+    "CallerCode",
     "CallerDenied",
     "Grant",
     "GrantService",
     "Operation",
     "UserCenterGateway",
-    "parse_caller_code",
 ]

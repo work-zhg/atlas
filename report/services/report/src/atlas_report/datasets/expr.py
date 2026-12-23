@@ -173,39 +173,67 @@ def _lex(src: str) -> list[_Tok]:
 # ── 语法
 
 
-class _Parser:
-    def __init__(self, src: str, fields: Sequence[FieldLike]) -> None:
-        self.toks = _lex(src)
-        self.k = 0
+class ExprRules:
+    """表达式的规矩：保证它永远是「一组行聚合出来的一个数」。
+
+    边解析边核对，错误才指得到具体位置；语法（括号、运算符）归解析器，这里只管能不能这么用。
+    """
+
+    def __init__(self, fields: Sequence[FieldLike]) -> None:
         self.fields = list(fields)
         self.by_code = {f.code: f for f in self.fields}
         self.by_label = {f.label: f for f in self.fields}
-        self.in_agg: str | None = None
-        self.n_agg = 0
-        self.cols: list[str] = []
-        self.warns: list[str] = []
 
-    def peek(self, ahead: int = 0) -> _Tok:
-        return self.toks[min(self.k + ahead, len(self.toks) - 1)]
-
-    def take(self, t: str | None = None) -> _Tok:
-        x = self.peek()
-        if t and x.t != t:
-            msg = "少了右括号「)」" if t == ")" else f"这里应该是「{t}」"
-            raise ExprError(msg, x.pos)
-        self.k += 1
-        return x
-
-    def field(self, name: str) -> FieldLike | None:
-        return self.by_code.get(name) or self.by_label.get(name)
-
-    def col(self, x: _Tok) -> Col:
-        f = self.field(x.v)
+    def field(self, x: _Tok) -> FieldLike:
+        """只认本数据集的字段，写编码、写显示名都行。"""
+        f = self.by_code.get(x.v) or self.by_label.get(x.v)
         if f is None:
             raise ExprError(f"数据集里没有字段「{x.v}」", x.pos)
-        if f.code not in self.cols:
-            self.cols.append(f.code)
-        return Col(f.code)
+        return f
+
+    def inside_function(self, x: _Tok, in_agg: str | None) -> None:
+        """字段必须写在函数里。"""
+        f = self.by_code.get(x.v) or self.by_label.get(x.v)
+        if f is None:
+            msg = (
+                f"数据集里没有字段「{x.v}」"
+                if x.t == "fld"
+                else f"不认识「{x.v}」：不是函数，也不是这个数据集的字段"
+            )
+            raise ExprError(msg, x.pos)
+        if not in_agg:
+            example = f"COUNT(DISTINCT [{f.label}])" if f.kind != "number" else f"SUM([{f.label}])"
+            raise ExprError(
+                f"[{f.label}] 要放进函数里，比如 {example}：指标是一组行聚合出来的一个数", x.pos
+            )
+
+    def function(self, x: _Tok, in_agg: str | None) -> None:
+        """只有这五个函数，不能嵌套。"""
+        fn = x.v.upper()
+        if fn not in AGG_FNS:
+            raise ExprError(f"不支持函数「{x.v}」，能用：{'、'.join(AGG_FNS)}", x.pos)
+        if in_agg:
+            raise ExprError(f"函数里不能再套函数（{in_agg}(…) 里出现了 {fn}）", x.pos)
+
+    def aggregated(self, count: int) -> None:
+        if not count:
+            raise ExprError("至少要有一个函数，比如 SUM([销售额])", 0)
+
+    def empty(self, fn: str, pos: int) -> ExprError:
+        first = next((f.label for f in self.fields if f.kind == "number"), "字段")
+        return ExprError(f"{fn}( ) 里要写字段，比如 {fn}([{first}])", pos)
+
+    def check(self, fn: str, arg: Node, pos: int) -> list[str]:
+        """函数的参数：SUM / AVG / MIN / MAX 只收数值；平均、相加比率只提醒，不拦。"""
+        if fn != "COUNT":
+            self.numeric(arg, fn, pos)
+        if fn not in ("AVG", "SUM") or not _has_div(arg):
+            return []
+        verb = "平均" if fn == "AVG" else "相加"
+        return [
+            f"{fn}( … / … ) 会先算出每一行的比率再{verb}，卖得多的行和卖得少的行一样重。"
+            "比率一般写成 SUM([分子]) / SUM([分母])。"
+        ]
 
     def numeric(self, node: Node | None, fn: str, pos: int) -> None:
         if node is None:
@@ -225,14 +253,41 @@ class _Parser:
         elif isinstance(node, Neg):
             self.numeric(node.e, fn, pos)
 
+
+class _Parser:
+    def __init__(self, src: str, fields: Sequence[FieldLike]) -> None:
+        self.toks = _lex(src)
+        self.k = 0
+        self.rules = ExprRules(fields)
+        self.in_agg: str | None = None
+        self.n_agg = 0
+        self.cols: list[str] = []
+        self.warns: list[str] = []
+
+    def peek(self, ahead: int = 0) -> _Tok:
+        return self.toks[min(self.k + ahead, len(self.toks) - 1)]
+
+    def take(self, t: str | None = None) -> _Tok:
+        x = self.peek()
+        if t and x.t != t:
+            msg = "少了右括号「)」" if t == ")" else f"这里应该是「{t}」"
+            raise ExprError(msg, x.pos)
+        self.k += 1
+        return x
+
+    def col(self, x: _Tok) -> Col:
+        f = self.rules.field(x)
+        if f.code not in self.cols:
+            self.cols.append(f.code)
+        return Col(f.code)
+
     def parse(self) -> Node:
         ast = self.expr()
         x = self.peek()
         if x.t != "end":
             shown = x.v if x.t in ("id", "num", "fld") else x.t
             raise ExprError(f"「{shown}」前面少了运算符（+ − × ÷）", x.pos)
-        if not self.n_agg:
-            raise ExprError("至少要有一个函数，比如 SUM([销售额])", 0)
+        self.rules.aggregated(self.n_agg)
         return ast
 
     def expr(self) -> Node:
@@ -273,32 +328,14 @@ class _Parser:
                 raise ExprError("DISTINCT 只能写在 COUNT( ) 里", x.pos)
             if x.t == "id" and upper in AGG_FNS:
                 raise ExprError(f"{upper} 后面要跟括号，比如 {upper}([字段])", x.pos)
-            f = self.field(x.v)
-            if f is None:
-                msg = (
-                    f"数据集里没有字段「{x.v}」"
-                    if x.t == "fld"
-                    else f"不认识「{x.v}」：不是函数，也不是这个数据集的字段"
-                )
-                raise ExprError(msg, x.pos)
-            if not self.in_agg:
-                example = (
-                    f"COUNT(DISTINCT [{f.label}])" if f.kind != "number" else f"SUM([{f.label}])"
-                )
-                raise ExprError(
-                    f"[{f.label}] 要放进函数里，比如 {example}：指标是一组行聚合出来的一个数",
-                    x.pos,
-                )
+            self.rules.inside_function(x, self.in_agg)
             self.take()
             return self.col(x)
         raise ExprError("表达式没写完" if x.t == "end" else f"这里不该是「{x.t}」", x.pos)
 
     def agg(self, x: _Tok) -> Node:
         fn = x.v.upper()
-        if fn not in AGG_FNS:
-            raise ExprError(f"不支持函数「{x.v}」，能用：{'、'.join(AGG_FNS)}", x.pos)
-        if self.in_agg:
-            raise ExprError(f"函数里不能再套函数（{self.in_agg}(…) 里出现了 {fn}）", x.pos)
+        self.rules.function(x, self.in_agg)
         self.take()
         self.take("(")
         self.n_agg += 1
@@ -316,20 +353,12 @@ class _Parser:
             self.take(")")
             return Agg("COUNTD", c)
         if self.peek().t == ")":
-            first = next((f.label for f in self.fields if f.kind == "number"), "字段")
-            raise ExprError(f"{fn}( ) 里要写字段，比如 {fn}([{first}])", self.peek().pos)
+            raise self.rules.empty(fn, self.peek().pos)
         self.in_agg = fn
         arg = self.expr()
         self.in_agg = None
         self.take(")")
-        if fn != "COUNT":
-            self.numeric(arg, fn, x.pos)
-        if fn in ("AVG", "SUM") and _has_div(arg):
-            verb = "平均" if fn == "AVG" else "相加"
-            self.warns.append(
-                f"{fn}( … / … ) 会先算出每一行的比率再{verb}，卖得多的行和卖得少的行一样重。"
-                "比率一般写成 SUM([分子]) / SUM([分母])。"
-            )
+        self.warns += self.rules.check(fn, arg, x.pos)
         return Agg(fn, arg)
 
 

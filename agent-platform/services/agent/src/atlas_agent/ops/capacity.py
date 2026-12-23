@@ -12,22 +12,20 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-import sqlalchemy as sa
 from atlas_opsapi import OperatorStamp
 from atlas_tenancy import SystemReason, TenantScope
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from ..capacity import CapacityService, Quota, Used
-from ..db.models import Run, StorageUsageRow, TenantCapacityRow, UserSandboxRow
 from ..db.session import get_sessionmaker
 from ..deps import SettingsDep
 
-router = APIRouter(tags=["ops"])
+CapacityOps = APIRouter(tags=["ops"])
 
 _MB = 1024 * 1024
 
@@ -110,33 +108,15 @@ def _quota_out(q: Quota) -> QuotaOut:
     )
 
 
-@router.get("/capacity", response_model=CapacityOut)
-async def capacity(_: Operator, settings: SettingsDep) -> CapacityOut:
-    now = datetime.now(UTC)
+@CapacityOps.get("/capacity", response_model=CapacityOut)
+async def capacity(_: Operator, settings: SettingsDep, cap: Capacity) -> CapacityOut:
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
-            runs = await session.scalar(
-                sa.select(sa.func.count(Run.id)).where(
-                    Run.status == "running", Run.owner.isnot(None), Run.lease_until > now
-                )
-            )
-            sandboxes = await session.scalar(
-                sa.select(sa.func.count(UserSandboxRow.id)).where(
-                    UserSandboxRow.status.in_(("creating", "ready"))
-                )
-            )
-            storage = await session.scalar(
-                sa.select(sa.func.coalesce(sa.func.sum(StorageUsageRow.bytes), 0))
-            )
-    return CapacityOut(
-        runs_per_instance=settings.max_concurrent_runs,
-        usage=UsageOut(
-            running_runs=runs or 0, sandboxes=sandboxes or 0, storage_bytes=int(storage or 0)
-        ),
-    )
+            used = await cap.used_in_all(session)
+    return CapacityOut(runs_per_instance=settings.max_concurrent_runs, usage=_usage_out(used))
 
 
-@router.get("/quotas", response_model=QuotasOut)
+@CapacityOps.get("/quotas", response_model=QuotasOut)
 async def quotas(
     _: Operator,
     request: Request,
@@ -150,21 +130,11 @@ async def quotas(
     )
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
-            own = TenantCapacityRow.is_default.is_(False)
-            total = await session.scalar(sa.select(sa.func.count(TenantCapacityRow.id)).where(own))
-            rows = list(
-                await session.scalars(
-                    sa.select(TenantCapacityRow)
-                    .where(own)
-                    .order_by(TenantCapacityRow.updated_at.desc(), TenantCapacityRow.id)
-                    .limit(limit)
-                    .offset(offset)
-                )
-            )
+            rows, total = await capacity.customized(session, limit=limit, offset=offset)
             used = await capacity.used_of(session, [r.tenant_uuid for r in rows])
     return QuotasOut(
         default=default,
-        total=total or 0,
+        total=total,
         tenants=[
             TenantQuotaOut(
                 tenant_uuid=r.tenant_uuid,
@@ -181,7 +151,7 @@ async def quotas(
     )
 
 
-@router.put("/quotas/default", response_model=QuotaOut)
+@CapacityOps.put("/quotas/default", response_model=QuotaOut)
 async def set_default(body: QuotaIn, op: Operator, request: Request) -> QuotaOut:
     """默认份额是三个系统参数：经应用配置库改（有版本和修订历史）。"""
     config = request.app.state.runtime_config
@@ -206,7 +176,7 @@ async def set_default(body: QuotaIn, op: Operator, request: Request) -> QuotaOut
     )
 
 
-@router.put("/quotas/{tenant_uuid}", response_model=TenantUsageOut)
+@CapacityOps.put("/quotas/{tenant_uuid}", response_model=TenantUsageOut)
 async def set_quota(
     tenant_uuid: UUID, body: TenantQuotaIn, op: Operator, capacity: Capacity
 ) -> TenantUsageOut:
@@ -220,7 +190,7 @@ async def set_quota(
         return await _usage(capacity)
 
 
-@router.get("/usage/{tenant_uuid}", response_model=TenantUsageOut)
+@CapacityOps.get("/usage/{tenant_uuid}", response_model=TenantUsageOut)
 async def usage(tenant_uuid: UUID, _: Operator, capacity: Capacity) -> TenantUsageOut:
     with TenantScope.enter(tenant_uuid):
         return await _usage(capacity)

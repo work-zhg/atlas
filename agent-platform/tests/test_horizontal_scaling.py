@@ -22,8 +22,7 @@ from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.executor.continuation import (
     DanglingCallPolicy,
-    _discarded_chars,
-    _discarded_thinking,
+    TakeoverRecovery,
 )
 from atlas_agent.executor.scheduling import RunWorker
 from atlas_agent.main import create_app
@@ -153,8 +152,8 @@ def test_discarded_chars_counts_only_text_after_the_last_checkpointed_event() ->
         f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
         f.make(EventType.MESSAGE_DELTA, {"text": "话"}),
     ]
-    assert _discarded_chars(events, 0) == 3
-    assert _discarded_chars(events[:2], 0) == 0
+    assert TakeoverRecovery.discarded_chars(events, 0) == 3
+    assert TakeoverRecovery.discarded_chars(events[:2], 0) == 0
 
 
 def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() -> None:
@@ -168,9 +167,9 @@ def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() 
         f.make(EventType.THINKING_COMPLETED, {"block": 1, "duration_ms": 10}),
         f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
     ]
-    assert _discarded_thinking(events, 0) == 1
-    assert _discarded_chars(events, 0) == 2  # 思考结束不算落了库：后面的正文照样丢
-    assert _discarded_thinking(events[:3], 0) == 0
+    assert TakeoverRecovery.discarded_thinking(events, 0) == 1
+    assert TakeoverRecovery.discarded_chars(events, 0) == 2  # 思考结束不算落了库：后面的正文照样丢
+    assert TakeoverRecovery.discarded_thinking(events[:3], 0) == 0
 
 
 def _call(call_id: str) -> dict[str, Any]:
@@ -427,8 +426,8 @@ async def test_takeover_replays_a_resumable_tool_with_the_same_call(
     from atlas_engine.runtime import tool_registry
 
     monkeypatch.setattr(
-        tool_registry,
-        "BUILTIN_TOOLS",
+        tool_registry.TOOL_REGISTRY,
+        "_tools",
         tuple(
             dataclasses.replace(t, resumable=True) if t.name == "write_todos" else t
             for t in tool_registry.BUILTIN_TOOLS

@@ -266,6 +266,42 @@ class NativeSandboxKind:
             await asyncio.sleep(0.5)
 
 
+class IdleReaper:
+    """原生沙箱的闲置回收：只释放自己的业务，沙箱没有别的业务了才由通用供给退役。"""
+
+    def __init__(
+        self,
+        provisioning: SandboxProvisioning,
+        exec: SandboxExec,
+        idle_ttl_s: float | Callable[[], float],
+    ) -> None:
+        self._prov = provisioning
+        self._exec = exec
+        # 给函数就每次现读：闲置回收时长是系统参数（sandbox.idle_ttl_s），改了不用重启
+        self._idle_ttl = idle_ttl_s if callable(idle_ttl_s) else (lambda: idle_ttl_s)
+
+    async def reap(self) -> int:
+        """没有命令在跑、且闲置超过时限：经通用供给释放这个工作区（reason=idle）。
+
+        ★ 命令是不是真的还在跑，由基座执行逐个向 execd 确认；问不到就当它还在跑。
+        """
+        now = datetime.now(UTC)
+        released = 0
+        # 逐个：各个沙箱各自的 execd，问完马上决定要不要释放
+        for biz, ref in await self._prov.serving(BizType.NATIVE):
+            try:
+                activity = await self._exec.activity(ref.sandbox_uuid)
+            except Exception:
+                logger.warning("查沙箱 %s 的活动失败，这次不回收", ref.sandbox_uuid, exc_info=True)
+                continue
+            if activity.busy() or activity.idle_for(now) < self._idle_ttl():
+                continue
+            logger.info("工作区 %s 的沙箱 %s 闲置，释放", biz.biz_id, ref.sandbox_uuid)
+            await self._prov.release(biz, reason="idle")
+            released += 1
+        return released
+
+
 class NativeSandboxService:
     """原生沙箱的入口。闲置回收、删除级联、孤儿回收都只释放自己的业务，沙箱退不退役由通用供给决定。"""
 
@@ -277,9 +313,7 @@ class NativeSandboxService:
         idle_ttl_s: float | Callable[[], float],
     ) -> None:
         self._prov = provisioning
-        self._exec = exec
-        # 给函数就每次现读：闲置回收时长是系统参数（sandbox.idle_ttl_s），改了不用重启
-        self._idle_ttl = idle_ttl_s if callable(idle_ttl_s) else (lambda: idle_ttl_s)
+        self.reaper = IdleReaper(provisioning, exec, idle_ttl_s)
 
     async def ensure(self, ws: WorkspaceRef, spec: SandboxSpec) -> SandboxRef:
         """已有的原样复用：改了镜像或档位，要等闲置回收后才按新配置建。"""
@@ -303,27 +337,6 @@ class NativeSandboxService:
         if described is None:
             return None
         return _TEMPLATES.get(described.template_code, "strict")
-
-    async def reap_idle(self) -> int:
-        """没有命令在跑、且闲置超过时限：经通用供给释放这个工作区（reason=idle）。
-
-        ★ 命令是不是真的还在跑，由基座执行逐个向 execd 确认；问不到就当它还在跑。
-        """
-        now = datetime.now(UTC)
-        released = 0
-        # 逐个：各个沙箱各自的 execd，问完马上决定要不要释放
-        for biz, ref in await self._prov.serving(BizType.NATIVE):
-            try:
-                activity = await self._exec.activity(ref.sandbox_uuid)
-            except Exception:
-                logger.warning("查沙箱 %s 的活动失败，这次不回收", ref.sandbox_uuid, exc_info=True)
-                continue
-            if activity.busy() or activity.idle_for(now) < self._idle_ttl():
-                continue
-            logger.info("工作区 %s 的沙箱 %s 闲置，释放", biz.biz_id, ref.sandbox_uuid)
-            await self._prov.release(biz, reason="idle")
-            released += 1
-        return released
 
     async def release(self, ws: WorkspaceRef) -> None:
         """会话删除级联（reason=release）。失败只记日志。"""

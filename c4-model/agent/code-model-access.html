@@ -78,46 +78,44 @@
       "methods": [
         [
           "+",
-          "resolve(agent, models, *, session_id) -> RunModels"
+          "resolve(agent_id, name, models) -> (ClientKey, ModelEndpoint)"
         ],
         [
           "+",
-          "cli_model(agent, *, session_id) -> CliModel"
+          "for_purpose(purpose) -> ResolvedModel | None"
         ],
         [
           "+",
-          "for_purpose(purpose) -> ServiceModel | None"
+          "sees_images(model) -> bool"
         ]
       ],
       "at": [
         1.5,
         0.65
-      ]
+      ],
+      "source": "services/model_access.py"
     },
     {
       "id": "mgmt",
       "kind": "class",
       "name": "ModelManagement",
       "stereotype": "应用服务",
-      "responsibility": "管理面入口：建智能体时在模型平台幂等补建客户端 Key（尽力而为，不阻塞保存），改名时同步名称；给智能体编辑器提供模型下拉选项与状态提示；管理租户级系统功能模型绑定。",
+      "responsibility": "管理面：建智能体时在模型平台幂等补建客户端 Key（尽力而为，不阻塞保存），改名时同步名称；给智能体编辑器、保存时的校验列出能选的模型：Key 分配了模型就只有它们，还没分配就是平台上登记的全部。",
       "methods": [
         [
           "+",
-          "register_agent(agent) · rename_agent(agent)"
+          "register_agent(agent_id, name) · rename_agent(agent_id, name)"
         ],
         [
           "+",
-          "options(agent | None) -> ModelOptions"
-        ],
-        [
-          "+",
-          "service_models() · set_service_model(...) · clear_service_model(...)"
+          "options(agent_id | None, name) -> ModelChoices（models · key · assigned）"
         ]
       ],
       "at": [
         4.9,
         0.65
-      ]
+      ],
+      "source": "services/model_access.py"
     },
     {
       "id": "admission",
@@ -134,23 +132,24 @@
       "at": [
         1.5,
         2.5
-      ]
+      ],
+      "source": "providers/llm/model_platform.py"
     },
     {
       "id": "platform",
       "kind": "class",
       "name": "ModelPlatformClient",
       "stereotype": "防腐层",
-      "source": "model_platform.py（现状路由仍为 /internal/client-keys 与 /internal/models）",
+      "source": "providers/llm/model_platform.py",
       "responsibility": "自研模型平台客户端：携带租户上下文与受信任应用头 X-Caller-App: atlas 调用模型平台的 API Key 接口（补建、读凭据、改名）与模型目录接口；平台短暂抖动时按（租户, 类型, 编码）沿用进程内上次快照，最终由模型网关兜底鉴权。",
       "methods": [
         [
           "+",
-          "ensure / get / rename (/api/v1/keys/clients)"
+          "ensure / get / rename（/api/v1/keys/clients）· catalog（/api/v1/models）"
         ],
         [
           "+",
-          "catalog (/api/v1/models)"
+          "current_key / agent_key / current_catalog（平台抖动时沿用上次）"
         ]
       ],
       "at": [
@@ -173,12 +172,13 @@
       "at": [
         5.0,
         2.5
-      ]
+      ],
+      "source": "repositories/service_model.py"
     },
     {
       "id": "binding",
       "kind": "class",
-      "name": "ServiceModelBinding",
+      "name": "ServiceModel",
       "stereotype": "实体",
       "responsibility": "租户内单项系统功能的模型绑定实体：指向本租户在模型平台上预建好的客户端 Key（如 Service:title）及其中的一个模型。",
       "attributes": [
@@ -194,7 +194,8 @@
       "at": [
         6.7,
         2.5
-      ]
+      ],
+      "source": "db/models.py"
     },
     {
       "id": "runmodels",
@@ -221,7 +222,8 @@
       "at": [
         -0.2,
         2.5
-      ]
+      ],
+      "source": "executor/run_models.py · providers/llm/model_platform.py"
     },
     {
       "id": "key",
@@ -248,7 +250,8 @@
       "at": [
         1.5,
         4.35
-      ]
+      ],
+      "source": "providers/llm/model_platform.py"
     },
     {
       "id": "profile",
@@ -269,40 +272,65 @@
       "at": [
         -0.2,
         4.35
-      ]
+      ],
+      "source": "providers/llm/model_platform.py"
     },
     {
       "id": "catalog",
       "kind": "class",
-      "name": "CapabilityCatalog",
+      "name": "ModelCatalogRepository",
       "stereotype": "仓储",
       "responsibility": "Agent 服务内置的兜底规格表 model_catalog（不接模型平台的本机单测开发模式或平台未填窗口时用于计算上下文压缩阈值）。",
       "methods": [
         [
           "+",
-          "get_limits(model_name) -> (context_window, max_output)"
+          "limits(model) -> (context_window, max_output) | None"
         ]
       ],
       "at": [
         3.25,
         4.35
-      ]
+      ],
+      "source": "repositories/model_catalog.py"
     },
     {
       "id": "failure",
       "kind": "class",
       "name": "GatewayFailureExplainer",
       "stereotype": "策略",
-      "responsibility": "将自研模型网关返回的标准错误类别（auth_invalid、model_forbidden、quota_exceeded、beyond_capability、model_busy、no_route）翻译成面向终端用户的清晰提示。",
+      "responsibility": "模型网关的错误类别（key_invalid、model_forbidden、key_limit、no_route、model_busy）→ 给用户看的说明：Key 换了就重发，模型被移出 Key、到了限额就找管理员，线路都不行就换模型，正忙就稍后再试。认不出来的交给引擎按状态码分类。",
       "methods": [
         [
           "+",
-          "explain(status, error_body) -> str | None"
+          "explain(exc) -> EngineError | None"
         ]
       ],
       "at": [
         -1.9,
         2.5
+      ],
+      "source": "agent-platform/libs/engine · runtime/failures.py"
+    },
+    {
+      "id": "svcmodels",
+      "kind": "class",
+      "name": "ServiceModelService",
+      "stereotype": "应用服务",
+      "source": "services/service_models.py",
+      "responsibility": "管理本租户的系统功能（会话标题、记忆补记、自动模式判断器）用哪把 Key 的哪个模型：列出（带现在能不能用、为什么）、设置、清除。设置时要求平台上已有这把 Key 并分配了这个模型，配错当场报；提交后通知各副本。",
+      "methods": [
+        [
+          "+",
+          "list() -> list[ServiceModelView]"
+        ],
+        [
+          "+",
+          "set / set_many(purposes, client_type, client_code, model) · clear(purpose)"
+        ]
+      ],
+      "at": [
+        6.7,
+        0.65
       ]
     }
   ],
@@ -351,7 +379,7 @@
       "description": "补建、改名、列目录"
     },
     {
-      "from": "mgmt",
+      "from": "svcmodels",
       "to": "bindings",
       "type": "uses",
       "description": "管理租户功能模型"
@@ -400,6 +428,12 @@
       "type": "uses",
       "description": "兜底上下文窗口",
       "labelAt": 0.68
+    },
+    {
+      "from": "svcmodels",
+      "to": "platform",
+      "type": "uses",
+      "description": "设置时核对 Key 和模型"
     }
   ],
   "capabilities": [

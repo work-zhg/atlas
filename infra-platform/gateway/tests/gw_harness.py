@@ -20,9 +20,9 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from atlas_gateway.model import load
-from atlas_gateway.render import render
-from atlas_gateway.rules import check
+from atlas_gateway.model import RouteTable
+from atlas_gateway.render import ConfigRenderer
+from atlas_gateway.rules import SafetyRules
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -185,7 +185,7 @@ class Gateway:
         for host in (ATLAS, LANGFUSE):
             self_signed(certs, host)
         (acme / ".well-known" / "acme-challenge" / "tok-123").write_text("acme-proof")
-        table = load(
+        table = RouteTable.load(
             ROUTES,
             {
                 "ATLAS_PUBLIC_HOST": ATLAS,
@@ -204,9 +204,9 @@ class Gateway:
                 **env,
             },
         )
-        problems = check(table, cert_root=certs)
+        problems = SafetyRules(table, cert_root=certs).check()
         assert not problems, problems
-        render(table, out, install_dir="/etc/openresty/atlas")
+        ConfigRenderer(table).render(out, install_dir="/etc/openresty/atlas")
 
     def start(self) -> None:
         certs = self.root / "certs"

@@ -11,7 +11,7 @@ from typing import Any
 
 from ..connections import ColumnInfo
 
-__all__ = ["SchemaDiff", "diff", "snapshot_of"]
+__all__ = ["SchemaDiff", "SchemaSnapshot"]
 
 
 @dataclass(frozen=True)
@@ -26,18 +26,28 @@ class SchemaDiff:
         return bool(self.missing or self.added)
 
 
-def snapshot_of(columns: Sequence[ColumnInfo]) -> list[dict[str, Any]]:
-    return [{"name": c.name, "db_type": c.db_type, "comment": c.comment} for c in columns]
+@dataclass(frozen=True)
+class SchemaSnapshot:
+    """某一时刻的表结构：[{name, db_type, comment}]，原样存进 rp_dataset.schema_snapshot。"""
 
+    columns: list[dict[str, Any]]
 
-def diff(
-    current: Sequence[ColumnInfo], field_codes: Iterable[str], ignored: Iterable[str]
-) -> SchemaDiff:
-    now = [c.name for c in current]
-    have = set(now)
-    codes = list(field_codes)
-    known = set(codes) | set(ignored)
-    return SchemaDiff(
-        missing=[c for c in codes if c not in have],
-        added=[c for c in now if c not in known],
-    )
+    @classmethod
+    def of(cls, columns: Sequence[ColumnInfo]) -> SchemaSnapshot:
+        return cls([{"name": c.name, "db_type": c.db_type, "comment": c.comment} for c in columns])
+
+    def with_column(self, column: ColumnInfo) -> SchemaSnapshot:
+        """记下一列（已经有就换成新的）。"""
+        rest = [c for c in self.columns if c.get("name") != column.name]
+        return SchemaSnapshot([*rest, *SchemaSnapshot.of([column]).columns])
+
+    def diff(self, field_codes: Iterable[str], ignored: Iterable[str]) -> SchemaDiff:
+        """库里现在的这份，和数据集在用的字段比；忽略过的列不再提示。"""
+        now = [c["name"] for c in self.columns]
+        have = set(now)
+        codes = list(field_codes)
+        known = set(codes) | set(ignored)
+        return SchemaDiff(
+            missing=[c for c in codes if c not in have],
+            added=[c for c in now if c not in known],
+        )

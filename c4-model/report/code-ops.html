@@ -187,11 +187,15 @@
         0.3,
         1.6
       ],
-      "responsibility": "报表平台对运营中心的企业契约：创建什么都不做；删除时先清 Redis 里本企业的键，再交给基类按 purge_order 分批删行。没有初始化项。",
+      "responsibility": "报表平台对运营中心的企业契约：创建什么都不做；删除时先清 Redis 里本企业的键，再交给基类按 purge_order 分批删行。没有初始化项。删除顺序写在 purge_order：先删引用别人的，再删被引用的，每张表都继承 TenantOwned。",
       "attributes": [
         [
           "+",
           "setup_items = ()"
+        ],
+        [
+          "+",
+          "purge_order = 收藏 → 筛选器 → 图 → 看板 → 指标 → 字段 → 数据集 → 连接"
         ]
       ],
       "methods": [
@@ -210,35 +214,6 @@
         [
           "+",
           "purge_order -> PurgeOrder"
-        ]
-      ]
-    },
-    {
-      "id": "order",
-      "kind": "class",
-      "name": "PurgeOrder",
-      "stereotype": "值对象",
-      "at": [
-        -0.6,
-        3.3
-      ],
-      "responsibility": "本企业八张表的删除顺序：先删引用别人的，再删被引用的。每张表都继承 TenantOwned。",
-      "attributes": [
-        [
-          "",
-          "rp_dashboard_star → rp_filter → rp_chart"
-        ],
-        [
-          "",
-          "→ rp_dashboard → rp_dataset_metric"
-        ],
-        [
-          "",
-          "→ rp_dataset_field → rp_dataset"
-        ],
-        [
-          "",
-          "→ rp_connection"
         ]
       ]
     },
@@ -267,6 +242,10 @@
         ]
       ],
       "methods": [
+        [
+          "+",
+          "results · flights · slots  # 三种键"
+        ],
         [
           "+",
           "tenant_prefix(tenant_uuid) -> str"
@@ -378,16 +357,11 @@
     },
     {
       "from": "life",
-      "to": "order",
-      "description": "删除顺序"
-    },
-    {
-      "from": "life",
       "to": "keys",
       "description": "按前缀清"
     },
     {
-      "from": "order",
+      "from": "life",
       "to": "owned",
       "description": "表都继承"
     },

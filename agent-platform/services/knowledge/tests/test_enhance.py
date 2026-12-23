@@ -5,14 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from atlas_knowledge.dataset.enhancements import normalize_enhancements
 from atlas_knowledge.parse.docir import Block, DocIR
 from atlas_knowledge.segment import index_processor as ip
-from atlas_knowledge.segment.enhance import (
-    apply_llm_context,
-    enhance,
-    normalize_enhancements,
-    tables_of,
-)
+from atlas_knowledge.segment.enhance import Enhancer
 from conftest import FakeEmbedding, run_indexing
 
 ALICE = {"X-Uid": "alice"}
@@ -43,7 +39,7 @@ class FakeChat:
 
 def _rules(**structure: Any) -> dict[str, Any]:
     raw = {"parent_mode": "structure", "structure": structure}
-    return ip.normalize_process_rule(
+    return ip.Chunker.normalize_rule(
         "hierarchical", raw, doc_form="hierarchical_model", max_length=4000
     )[1]
 
@@ -65,12 +61,12 @@ def _two_topics() -> DocIR:
 
 def test_semantic_split_cuts_at_topic_change() -> None:
     embed = FakeEmbedding().embed_documents
-    plain = ip.transform_ir(
+    plain = ip.Chunker.transform(
         _two_topics(), doc_form="hierarchical_model", rules=_rules(max_length=300), embed=embed
     )
     assert any("年假" in n.page_content and "报销" in n.page_content for n in plain)
 
-    semantic = ip.transform_ir(
+    semantic = ip.Chunker.transform(
         _two_topics(),
         doc_form="hierarchical_model",
         rules=_rules(max_length=300, semantic_split=True),
@@ -102,7 +98,7 @@ def test_l1_context_has_doc_title_and_path() -> None:
         ],
         meta={"source": "员工手册.pdf"},
     )
-    (node,) = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules())
+    (node,) = ip.Chunker.transform(ir, doc_form="hierarchical_model", rules=_rules())
     assert node.metadata["context"].startswith("员工手册\n第二章 假期")
     assert all(c.metadata["context"].startswith("员工手册") for c in node.children)
 
@@ -117,13 +113,17 @@ async def test_enhance_contextual_and_table_summary() -> None:
             Block(type="table", table={"rows": _leave_rows(2), "header_rows": 1}),
         ]
     )
-    nodes = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules(), doc_title="手册")
+    nodes = ip.Chunker.transform(
+        ir, doc_form="hierarchical_model", rules=_rules(), doc_title="手册"
+    )
     llm = FakeChat()
     cfg = normalize_enhancements(
         {"contextual": True, "table_summary": True, "table_summary_min_rows": 4}
     )
-    stats = await enhance(nodes, full_text=ir.plain_text(), tables=tables_of(ir), cfg=cfg, llm=llm)
-    apply_llm_context(nodes)
+    stats = await Enhancer.enhance(
+        nodes, full_text=ir.plain_text(), tables=Enhancer.tables(ir), cfg=cfg, llm=llm
+    )
+    Enhancer.apply_context(nodes)
     assert stats == {"contextual": 1, "table_summaries": 1, "failed": 0}
     node = nodes[0]
     assert node.metadata["context"].endswith("本段出自员工手册的假期章节")
@@ -135,10 +135,10 @@ async def test_enhance_contextual_and_table_summary() -> None:
 
 async def test_enhance_degrades_without_or_with_failing_llm() -> None:
     ir = DocIR(blocks=[Block(type="heading", text="A", level=1), Block(type="paragraph", text="x")])
-    nodes = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules())
+    nodes = ip.Chunker.transform(ir, doc_form="hierarchical_model", rules=_rules())
     cfg = normalize_enhancements({"contextual": True})
-    assert (await enhance(nodes, full_text="x", cfg=cfg, llm=None))["contextual"] == 0
-    stats = await enhance(nodes, full_text="x", cfg=cfg, llm=FakeChat(fail=True))
+    assert (await Enhancer.enhance(nodes, full_text="x", cfg=cfg, llm=None))["contextual"] == 0
+    stats = await Enhancer.enhance(nodes, full_text="x", cfg=cfg, llm=FakeChat(fail=True))
     assert stats["failed"] == 1 and "llm_context" not in nodes[0].metadata
 
 
@@ -173,10 +173,17 @@ async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) ->
     cache = DbEnhanceCache(get_sessionmaker())
 
     async def run() -> tuple[FakeChat, dict[str, int]]:
-        nodes = ip.transform_ir(ir, doc_form="hierarchical_model", rules=_rules(), doc_title="手册")
+        nodes = ip.Chunker.transform(
+            ir, doc_form="hierarchical_model", rules=_rules(), doc_title="手册"
+        )
         llm = FakeChat()
-        stats = await enhance(
-            nodes, full_text=ir.plain_text(), tables=tables_of(ir), cfg=cfg, llm=llm, cache=cache
+        stats = await Enhancer.enhance(
+            nodes,
+            full_text=ir.plain_text(),
+            tables=Enhancer.tables(ir),
+            cfg=cfg,
+            llm=llm,
+            cache=cache,
         )
         return llm, stats
 

@@ -52,7 +52,7 @@
         ],
         [
           "+",
-          "get · list(owner, cursor) · messages(thread_uuid, cursor)"
+          "get · list(owner, cursor) · list_messages(thread_id, *, cursor, limit) -> MessageListOut"
         ],
         [
           "+",
@@ -107,7 +107,7 @@
         ],
         [
           "+",
-          "workspace_owner · stream_owner -> 根会话"
+          "sandbox_thread_id -> UUID · stream_thread_id -> UUID"
         ]
       ],
       "at": [
@@ -204,11 +204,11 @@
         ],
         [
           "+",
-          "add_message · append(messages) · history(thread)"
+          "add_message · add_messages(*, thread_id, messages, run_id) -> int · list_messages(thread_id, *, cursor, limit) -> builtins.list[Message]"
         ],
         [
           "+",
-          "find_subagent · archive_subagent · delete_tree"
+          "find_subagent · archive_subagent · tree_ids(thread) -> list[UUID]"
         ]
       ],
       "at": [

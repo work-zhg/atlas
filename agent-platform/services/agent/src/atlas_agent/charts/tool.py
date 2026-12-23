@@ -31,7 +31,7 @@ from .catalog import FIELD_KEYS, ChartCatalog
 from .data import WorkspaceReader
 from .render import ChartRejected, ChartRendered, ChartRequest, ChartService, ChartSnapshot
 
-__all__ = ["ChartContext", "ChartTool", "PlatformToolResult", "chart_artifact", "parse_request"]
+__all__ = ["ChartArtifact", "ChartContext", "ChartTool", "PlatformToolResult", "RenderChartArgs"]
 
 logger = logging.getLogger(__name__)
 
@@ -65,32 +65,40 @@ class PlatformToolResult:
         return {"content": self.text, "isError": self.is_error}
 
 
-def chart_artifact(snapshot: ChartSnapshot) -> dict[str, Any]:
-    """给界面的那份（ChartArtifact）：原生、CLI 的形状逐字段一致。"""
-    return {"chart": snapshot.to_json()}
+class ChartArtifact:
+    """给界面的那份。"""
+
+    @staticmethod
+    def of(snapshot: ChartSnapshot) -> dict[str, Any]:
+        """原生、CLI 的形状逐字段一致。"""
+        return {"chart": snapshot.to_json()}
 
 
 def _given(value: Any) -> bool:
     return value is not None and value != ""
 
 
-def parse_request(arguments: Mapping[str, Any]) -> ChartRequest:
-    """工具参数（RenderChartArgs）→ 出图单。不核对：形状不对由出图按顺序检查、说明。"""
-    extras = {str(k): v for k, v in arguments.items() if k not in _ARGS}
-    options: Any = arguments.get("options")
-    if options is None:
-        options = {}
-    if extras and isinstance(options, Mapping):
-        options = {**extras, **options}
-    return ChartRequest(
-        kind=arguments.get("type"),
-        title=arguments.get("title"),
-        data=arguments.get("data"),
-        data_file=arguments.get("data_file") if _given(arguments.get("data_file")) else None,
-        fields={k: arguments[k] for k in FIELD_KEYS if _given(arguments.get(k))},
-        children=arguments.get("children"),
-        options=options,
-    )
+class RenderChartArgs:
+    """工具参数（JSON Schema 由目录生成）。"""
+
+    @staticmethod
+    def parse(arguments: Mapping[str, Any]) -> ChartRequest:
+        """→ 出图单。不核对：形状不对由出图按顺序检查、说明。"""
+        extras = {str(k): v for k, v in arguments.items() if k not in _ARGS}
+        options: Any = arguments.get("options")
+        if options is None:
+            options = {}
+        if extras and isinstance(options, Mapping):
+            options = {**extras, **options}
+        return ChartRequest(
+            kind=arguments.get("type"),
+            title=arguments.get("title"),
+            data=arguments.get("data"),
+            data_file=arguments.get("data_file") if _given(arguments.get("data_file")) else None,
+            fields={k: arguments[k] for k in FIELD_KEYS if _given(arguments.get(k))},
+            children=arguments.get("children"),
+            options=options,
+        )
 
 
 class ChartTool:
@@ -111,7 +119,7 @@ class ChartTool:
             outcome = await self._render(arguments, ctx)
             if isinstance(outcome, ChartRendered):
                 return ToolResult(
-                    content=outcome.receipt, artifact=chart_artifact(outcome.snapshot)
+                    content=outcome.receipt, artifact=ChartArtifact.of(outcome.snapshot)
                 )
             return ToolResult(content=outcome.receipt, is_error=True)
 
@@ -141,14 +149,14 @@ class ChartTool:
         outcome = await self._render(arguments, ctx)
         if isinstance(outcome, ChartRendered):
             return PlatformToolResult(
-                outcome.receipt, is_error=False, artifact=chart_artifact(outcome.snapshot)
+                outcome.receipt, is_error=False, artifact=ChartArtifact.of(outcome.snapshot)
             )
         return PlatformToolResult(outcome.receipt, is_error=True)
 
     async def _render(
         self, arguments: Mapping[str, Any], ctx: ChartContext
     ) -> ChartRendered | ChartRejected:
-        outcome = await self._service.render(parse_request(arguments), ctx.files)
+        outcome = await self._service.render(RenderChartArgs.parse(arguments), ctx.files)
         if isinstance(outcome, ChartRendered):
             snap = outcome.snapshot
             logger.info(

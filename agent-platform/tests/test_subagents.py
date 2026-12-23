@@ -34,7 +34,7 @@ from uuid import UUID
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec, SubAgentSpec
-from atlas_engine.runtime.tool_registry import unsupported_tools
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from langchain_core.messages import AIMessageChunk
 from langchain_core.tools import StructuredTool
 
@@ -198,8 +198,8 @@ def test_subagents_without_spawner_is_a_loud_error() -> None:
 
 def test_task_reported_unsupported_when_no_subagents_configured() -> None:
     """勾了 task 却没配子智能体 = 等于没开，必须报出来。"""
-    assert unsupported_tools(_spec(subagents=())) == ["task"]
-    assert unsupported_tools(_spec()) == []
+    assert TOOL_REGISTRY.unsupported(_spec(subagents=())) == ["task"]
+    assert TOOL_REGISTRY.unsupported(_spec()) == []
 
 
 # ---------------------------------------------------------------- 标题生成

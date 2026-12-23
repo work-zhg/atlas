@@ -29,7 +29,7 @@ from ...deps import RedisDep, SettingsDep
 from ...device.files import DeviceFileError, DeviceFiles, DeviceTarget
 from ...device.gateway import DeviceGateway, GatewayUnavailable
 from ...providers.filesystem import PathEscape
-from ...services.preview import PreviewService
+from ...services.preview import PreviewTokens
 
 router = APIRouter(prefix="/previews", tags=["previews"])
 
@@ -109,7 +109,7 @@ async def serve_preview(
     redis: RedisDep,
     settings: SettingsDep,
 ) -> Response:
-    listing = await PreviewService(redis, settings).resolve(token)
+    listing = await PreviewTokens(redis, settings).resolve(token)
     if listing is None:
         return _message(410, "预览已过期，请回到平台重新打开。", settings)
 

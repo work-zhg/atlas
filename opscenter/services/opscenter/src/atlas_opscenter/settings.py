@@ -44,6 +44,7 @@ def _address(code: str, name: str, port: int | None) -> str:
 
 
 class OpsSettings(AppSettings):
+    config_name = "opscenter"
     model_config = SettingsConfigDict(env_prefix="ATLAS_OPS_", env_file=_REPO_ENV, extra="ignore")
 
     # ══════════════════════════════════════════ 部署配置

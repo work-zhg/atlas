@@ -110,7 +110,7 @@
         ],
         [
           "+",
-          "already_published(staging) -> bool"
+          "get(table, biz_date) -> Release | None"
         ],
         [
           "+",
@@ -118,7 +118,7 @@
         ],
         [
           "+",
-          "released(table, 业务日期) · freshness(主题)"
+          "unreleased(tables, first, last) -> list[tuple[TableInfo, date]] · latest_dates(tables) -> dict[UUID, date]"
         ]
       ],
       "responsibility": "本领域的唯一入口。publish 只收检查全过的报告，没有「先换上再说」的口子。"
@@ -194,12 +194,7 @@
           "borrowed_from?: 日期"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "freshness_row()"
-        ]
-      ],
+      "methods": null,
       "responsibility": "「这张表的这一天，现在是哪次运行的结果」。重跑后覆盖成新的一次。快照是借来的，记下借的是哪一天。"
     },
     {
@@ -259,6 +254,10 @@
         [
           "+",
           "refresh(主题)"
+        ],
+        [
+          "+",
+          "latest(主题) -> Released"
         ]
       ],
       "responsibility": "主题的几张表全部换完，才更新「数据更新情况」那张表；各企业发布库里都有它的视图，报表上能看到数据到哪一天。"
@@ -342,7 +341,7 @@
         ],
         [
           "+",
-          "released(table, 业务日期)"
+          "released_on(table_uuids, first, last) -> set[tuple[UUID, date]]"
         ]
       ],
       "responsibility": "读写 dp_release、dp_check_result。"

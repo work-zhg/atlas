@@ -46,17 +46,13 @@
         [
           "+",
           "resolve(headers) -> OpsPrincipal"
-        ],
-        [
-          "+",
-          "me(principal) -> list[(OpsModule, Level)]"
         ]
       ],
       "at": [
         0,
         0
       ],
-      "source": "无：替代 accounts.py 的会话解析（current_operator）"
+      "source": "access.py"
     },
     {
       "id": "snap",
@@ -72,14 +68,14 @@
         ],
         [
           "+",
-          "type_level(user_uuid, tenant_uuid, data_code) -> Level"
+          "type_levels(user_uuid, tenant_uuid, [data_code]) -> {data_code: Level}"
         ]
       ],
       "at": [
         0,
         -1.9
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "principal",
@@ -114,7 +110,7 @@
         0,
         2.5
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "grants",
@@ -135,14 +131,14 @@
         ],
         [
           "+",
-          "visible() -> list[OpsModule]"
+          "visible(modules) -> list[OpsModule]"
         ]
       ],
       "at": [
         0,
         4.75
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "level",
@@ -173,7 +169,7 @@
         2.5,
         4.75
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "policy",
@@ -196,7 +192,7 @@
         2.5,
         2.5
       ],
-      "source": "无：替代 accounts.py 的 ActionPolicy（运营管理员 / 观察员）"
+      "source": "access.py"
     },
     {
       "id": "module",
@@ -223,7 +219,7 @@
         2.5,
         0
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "catalog",
@@ -250,7 +246,7 @@
         2.5,
         -1.9
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "sync",
@@ -262,14 +258,14 @@
       "methods": [
         [
           "+",
-          "sync()"
+          "execute(ctx, params)"
         ]
       ],
       "at": [
         5.0,
         -1.9
       ],
-      "source": "无：新建"
+      "source": "access.py"
     },
     {
       "id": "ucapi",

@@ -16,7 +16,7 @@ from starlette.types import Receive, Scope, Send
 from ..access.identity import IdentityHeadersMiddleware
 from ..access.key_access import AccessCache
 from ..access.usercenter import UserCenter, UserCenterGateway
-from ..db.models import Base, McpApiKey, McpAudit, McpDataObject, McpService, McpTool
+from ..db.models import ApiKey, Base, McpAudit, McpDataObject, McpService, McpTool
 from ..db.session import get_sessionmaker
 from ..errors import GatewayError
 from ..invocation import trace
@@ -45,7 +45,7 @@ class _McpRoute:
 def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     """uc 可注入 —— 测试用内存实现；不注入则按设置连用户中心。"""
     settings = get_settings()
-    trace.setup()
+    trace.setup(settings.otel_endpoint)
     # 定时任务（刷新工具定义）：lifespan 里注册、启动；运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
     # 就绪探针、停机摘流
@@ -134,7 +134,7 @@ class McpGatewayTenantLifecycle(TenantLifecycle):
     """MCP 网关的租户接入。新租户不用准备什么（服务、Key 都由租户自己建，平台服务所有租户可见）；
     删除只有数据库里的行，用户中心里登记的服务、Key 的主体随租户在用户中心里一起删。"""
 
-    purge_order = (McpAudit, McpDataObject, McpTool, McpApiKey, McpService)
+    purge_order = (McpAudit, McpDataObject, McpTool, ApiKey, McpService)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         return None

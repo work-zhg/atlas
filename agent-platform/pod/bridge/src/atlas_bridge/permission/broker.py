@@ -35,14 +35,7 @@ from pydantic import ValidationError
 from ..clock import Clock, Timer
 from ..upstream.ports import UpstreamOutbox
 
-__all__ = [
-    "AskScope",
-    "PermissionBroker",
-    "cancelled_result",
-    "expires_in",
-    "reject_result",
-    "tool_error",
-]
+__all__ = ["AnswerPolicy", "AskScope", "ExpiryPolicy", "PermissionBroker", "tool_error"]
 
 logger = logging.getLogger(__name__)
 
@@ -68,26 +61,71 @@ class AskScope(Protocol):
         ...
 
 
-def expires_in(wait_s: float | None, deadline_left: float | None) -> float | None:
-    """询问的期限（ExpiryPolicy）：两项都不限就不限 —— 审批只由人决定。"""
-    bounds = [v for v in (wait_s, deadline_left) if v is not None]
-    return min(bounds) if bounds else None
+class ExpiryPolicy:
+    """询问的期限。默认两项都不限：审批只由人决定，一直等到答复，或这一轮被取消、结束。"""
+
+    @staticmethod
+    def expires_in(wait_s: float | None, deadline_left: float | None) -> float | None:
+        bounds = [v for v in (wait_s, deadline_left) if v is not None]
+        return min(bounds) if bounds else None
+
+    @staticmethod
+    def own_timer(wait_s: float | None, deadline_left: float | None) -> float | None:
+        """这次询问自己要不要计时。截止先到就不设：截止触发取消，询问随之回 cancelled（§6.3）。"""
+        if wait_s is not None and (deadline_left is None or wait_s < deadline_left):
+            return wait_s
+        return None
 
 
-def cancelled_result() -> dict[str, Any]:
-    """这一轮被取消时对所有挂起询问的答复（ACP 的取消义务，Bridge 设计 §6.4 ②）。"""
-    return {"outcome": {"outcome": "cancelled"}}
+class AnswerPolicy:
+    """server 的答复 → ACP 的结果。
 
+    ★ 只有「采用 server 选的、而且 agent 确实给出过的选项」一条路径能产生允许；server 回了错误、
+      答复形状不对、选了不存在的选项，一律按拒绝处理。
+    """
 
-def selected_result(option_id: str) -> dict[str, Any]:
-    return {"outcome": {"outcome": "selected", "optionId": option_id}}
+    @classmethod
+    def from_server(cls, result: Any, error: Any, request: Any) -> dict[str, Any]:
+        if error is not None:
+            logger.warning("server 对权限询问回了错误，按拒绝处理：%s", error)
+            return cls.reject(request)
+        try:
+            answer = PermissionAnswer.model_validate(result)
+        except ValidationError:
+            logger.warning("权限询问的答复形状不对，按拒绝处理")
+            return cls.reject(request)
+        if answer.option_id is None:
+            return cls.reject(request)
+        if all(o["optionId"] != answer.option_id for o in cls._options(request)):
+            logger.warning("server 选了不存在的选项 %r，按拒绝处理", answer.option_id)
+            return cls.reject(request)
+        return cls._selected(answer.option_id)
 
+    @classmethod
+    def reject(cls, request: Any) -> dict[str, Any]:
+        """选 agent 给出的 ``reject_once``；没有则 ``reject_always``；都没有则回 cancelled。"""
+        options = cls._options(request)
+        for kind in ("reject_once", "reject_always"):
+            for option in options:
+                if option.get("kind") == kind:
+                    return cls._selected(option["optionId"])
+        return cls.cancelled()
 
-def _options(request: Any) -> list[dict[str, Any]]:
-    options = request.get("options") if isinstance(request, dict) else None
-    if not isinstance(options, list):
-        return []
-    return [o for o in options if isinstance(o, dict) and isinstance(o.get("optionId"), str)]
+    @staticmethod
+    def cancelled() -> dict[str, Any]:
+        """这一轮被取消时对所有挂起询问的答复（ACP 的取消义务，Bridge 设计 §6.4 ②）。"""
+        return {"outcome": {"outcome": "cancelled"}}
+
+    @staticmethod
+    def _selected(option_id: str) -> dict[str, Any]:
+        return {"outcome": {"outcome": "selected", "optionId": option_id}}
+
+    @staticmethod
+    def _options(request: Any) -> list[dict[str, Any]]:
+        options = request.get("options") if isinstance(request, dict) else None
+        if not isinstance(options, list):
+            return []
+        return [o for o in options if isinstance(o, dict) and isinstance(o.get("optionId"), str)]
 
 
 def tool_error(text: str) -> dict[str, Any]:
@@ -97,16 +135,6 @@ def tool_error(text: str) -> dict[str, Any]:
 
 #: 这一轮被取消或已结束：平台工具的调用就此作罢
 TOOL_TURN_ENDED = "这一轮已经结束，平台工具没有结果（用户没有处理）。"
-
-
-def reject_result(request: Any) -> dict[str, Any]:
-    """拒绝：选 agent 给出的 ``reject_once``；没有则 ``reject_always``；都没有则回 cancelled。"""
-    options = _options(request)
-    for kind in ("reject_once", "reject_always"):
-        for option in options:
-            if option.get("kind") == kind:
-                return selected_result(option["optionId"])
-    return cancelled_result()
 
 
 @dataclass(eq=False)
@@ -139,12 +167,12 @@ class PermissionBroker:
         """agent 的 session/request_permission → 返回 ACP 的 RequestPermissionResponse。"""
         if scope is None:
             # 没有进行中的一轮（v2 的后台活动）：没有人会看到这次询问
-            return reject_result(request)
+            return AnswerPolicy.reject(request)
         if not scope.accepting():
-            return cancelled_result()  # §6.4 ④：取消期间的新询问直接回 cancelled，不上报
+            return AnswerPolicy.cancelled()  # §6.4 ④：取消期间的新询问直接回 cancelled，不上报
         if self.pending(scope.turn_id) >= self._max_pending:
             logger.warning("挂起的权限询问超过 %d 个，直接拒绝", self._max_pending)
-            return reject_result(request)
+            return AnswerPolicy.reject(request)
 
         loop = asyncio.get_running_loop()
         ask = Ask(next(self._ids), scope, request, loop.create_future())
@@ -152,11 +180,10 @@ class PermissionBroker:
 
         # ★ 默认两者都是 None：审批只由人决定，一直等到答复（或这一轮被取消、结束）
         wait_s, deadline_left = scope.wait_bound()
-        expires = expires_in(wait_s, deadline_left)
-        if wait_s is not None and (deadline_left is None or wait_s < deadline_left):
-            # 截止先到时不设询问计时：截止触发取消，询问随之回 cancelled（§6.3）
+        expires = ExpiryPolicy.expires_in(wait_s, deadline_left)
+        if (own := ExpiryPolicy.own_timer(wait_s, deadline_left)) is not None:
             ask.timer = Timer(self._clock, lambda: self._expire(ask), name=f"ask-{ask.ask_id}")
-            ask.timer.start(wait_s)
+            ask.timer.start(own)
 
         scope.on_pending(self.pending(scope.turn_id))  # → awaiting_permission
         expires_at = None if expires is None else datetime.now(UTC) + timedelta(seconds=expires)
@@ -217,20 +244,7 @@ class PermissionBroker:
     def _translate(self, ask: Ask, result: Any, error: Any) -> dict[str, Any]:
         if ask.kind == "tool":
             return self._tool_result(ask, result, error)
-        if error is not None:
-            logger.warning("server 对询问 %d 回了错误，按拒绝处理：%s", ask.ask_id, error)
-            return reject_result(ask.request)
-        try:
-            answer = PermissionAnswer.model_validate(result)
-        except ValidationError:
-            logger.warning("询问 %d 的答复形状不对，按拒绝处理", ask.ask_id)
-            return reject_result(ask.request)
-        if answer.option_id is None:
-            return reject_result(ask.request)
-        if all(o["optionId"] != answer.option_id for o in _options(ask.request)):
-            logger.warning("server 选了不存在的选项 %r，按拒绝处理", answer.option_id)
-            return reject_result(ask.request)
-        return selected_result(answer.option_id)
+        return AnswerPolicy.from_server(result, error, ask.request)
 
     @staticmethod
     def _tool_result(ask: Ask, result: Any, error: Any) -> dict[str, Any]:
@@ -252,12 +266,12 @@ class PermissionBroker:
         不再通知 Turn 挂起数的变化 —— 它正在取消或结束，不会回到 running。
         """
         for ask in [a for a in self.asks.values() if a.scope.turn_id == turn_id]:
-            ended = tool_error(TOOL_TURN_ENDED) if ask.kind == "tool" else cancelled_result()
+            ended = tool_error(TOOL_TURN_ENDED) if ask.kind == "tool" else AnswerPolicy.cancelled()
             self._settle(ask, ended, withdraw="turn_ended", notify_turn=False)
 
     def _expire(self, ask: Ask) -> None:
         """到期未答复：给 agent 选拒绝，向 server 撤回，轮次回到 running（§6.3）。"""
-        self._settle(ask, reject_result(ask.request), withdraw="expired")
+        self._settle(ask, AnswerPolicy.reject(ask.request), withdraw="expired")
 
     def _settle(
         self,

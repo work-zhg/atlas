@@ -103,7 +103,7 @@
       "methods": [
         [
           "+",
-          "get · put((slug, version), content)"
+          "get(tenant, (slug, version)) · put(tenant, content)"
         ]
       ],
       "at": [
@@ -119,13 +119,19 @@
       "responsibility": "可变状态的缓存（状态、下架清单、最新版）：默认 60 秒过期，下架要在一分钟内生效；拉不到时继续用上一次的结果，并等一个周期再试，不每次调用都去撞。",
       "attributes": [
         [
-          "-",
-          "catalog · fetched_at · ttl_s = 60"
+          "+",
+          "ttl_s = 60"
         ]
       ],
       "at": [
         0.6,
         4.45
+      ],
+      "methods": [
+        [
+          "+",
+          "catalog() · forget()（按租户各一份）"
+        ]
       ]
     },
     {

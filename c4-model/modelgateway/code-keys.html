@@ -33,7 +33,7 @@
   "description": "目标模型：API Key 功能组件（内聚统一的 /api/v1/keys* 路由与 KeyService），统一管理个人 Key 与客户端 Key 生命周期；领域总览见 code-domains.html。",
   "component": "API Key",
   "package": "atlas_modelgateway.keys",
-  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并读取解密后的客户端 Key 明文与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget）、每分钟请求数（rpm）和有效期外，新增 5 小时与 24 小时滑动窗口费用上限（budget_5h、budget_24h，按元计量，与 monthly_budget 统一按模型对内单价折算）。管理员为个人 Key 设定的窗口上限同步记录在 admin_budget_caps 中作为硬上限：员工可设置更低的自限值或在不高于管理员硬上限的范围内调整，但不可调高或清除；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
+  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并读取解密后的客户端 Key 明文与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget，按元计量，按模型对内单价折算）、每分钟请求数（rpm）和有效期。个人 Key 的限额本人和管理员都能改；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
   "elements": [
     {
       "id": "callers",
@@ -57,20 +57,20 @@
       "kind": "class",
       "name": "KeysRouter",
       "stereotype": "对外接口",
-      "source": "现状散在 api/admin.py 与 api/internal.py（待收口至 api/keys.py）",
+      "source": "api/keys.py（旧路径 /internal/client-keys 过渡期由 api/internal.py 转发）",
       "at": [
         0.85,
         0.25
       ],
-      "responsibility": "统一的 API Key 功能路由：按 Principal 控制权限与字段可见性——管理端列表/详情一律脱敏末 4 位并聚合展示 spent_month / spent_5h / spent_24h 及管理员硬上限；仅通过 require_caller_app 白名单校验的所属内部应用可调 credential 端点取客户端 Key 明文。",
+      "responsibility": "统一的 API Key 功能路由：按 Principal 控制权限与字段可见性——管理端列表/详情一律脱敏末 4 位并聚合展示 spent_month；仅通过 require_caller_app 白名单校验的所属内部应用可调 credential 端点取客户端 Key 明文。",
       "methods": [
         [
           "+",
-          "GET|POST|PUT|DELETE /api/v1/keys/me（员工个人 Key，受硬上限约束）"
+          "GET|POST|PUT|DELETE /api/v1/keys/me（员工个人 Key）"
         ],
         [
           "+",
-          "GET|PUT|POST|DELETE /api/v1/keys（管理员分配模型与硬上限，脱敏）"
+          "GET|PUT|POST|DELETE /api/v1/keys（管理员分配模型与限额，脱敏）"
         ],
         [
           "+",
@@ -87,7 +87,7 @@
         2.25,
         1.95
       ],
-      "responsibility": "API Key 应用服务：创建个人与客户端 Key、更新勾选模型与限额（校验 budget_5h <= budget_24h 及个人 Key 不超 admin_budget_caps 硬上限）、旋转密钥（客户端 Key 保留 10 分钟 prev_digest 宽限期）、启停与删除；按「勾选 ∩ 可选范围」重算 effective_models。",
+      "responsibility": "API Key 应用服务：创建个人与客户端 Key、更新勾选模型与限额、旋转密钥（客户端 Key 保留 10 分钟 prev_digest 宽限期）、启停与删除；按「勾选 ∩ 可选范围」重算 effective_models。",
       "methods": [
         [
           "+",
@@ -95,11 +95,11 @@
         ],
         [
           "+",
-          "update_key(*, limits, by_admin) · rotate · block · unblock · delete"
+          "update(key, *, label, models, limits, actor) -> str | None · reset(key, *, actor) -> str · block · unblock · delete"
         ],
         [
           "+",
-          "refresh_for_model(name) · refresh_user_keys() -> int"
+          "refresh_after(keys, *, fresh) -> int · refresh(keys, *, fresh) -> int"
         ]
       ]
     },
@@ -108,16 +108,15 @@
       "kind": "class",
       "name": "KeyLimits",
       "stereotype": "值对象",
-      "source": "目标设计新增 budget_5h · budget_24h（现状仅 monthly_budget · rpm · expires_at）",
       "at": [
         -0.25,
         2.55
       ],
-      "responsibility": "一把 Key 的费用与速率配额：月度软上限 monthly_budget、5h/24h 滑动窗口费用上限 budget_5h / budget_24h（元，满足 budget_5h <= budget_24h）、每分钟请求数 rpm 与有效期 expires_at。",
+      "responsibility": "一把 Key 的费用与速率配额：月度软上限 monthly_budget（元）、每分钟请求数 rpm 与有效期 expires_at。",
       "attributes": [
         [
           "+",
-          "monthly_budget · budget_5h · budget_24h"
+          "monthly_budget"
         ],
         [
           "+",
@@ -151,7 +150,7 @@
         1.35,
         3.85
       ],
-      "responsibility": "gw_api_key 聚合根：保存原勾选 models 与算好的 effective_models（网关唯一放行依据）、月与 5h/24h 窗口费用上限、个人 Key 的管理员硬上限 admin_budget_caps，以及摘要与客户端加密密文。",
+      "responsibility": "gw_api_key 聚合根：保存原勾选 models 与算好的 effective_models（网关唯一放行依据）、月预算等限额，以及摘要与客户端加密密文。",
       "attributes": [
         [
           "+",
@@ -159,7 +158,7 @@
         ],
         [
           "+",
-          "monthly_budget · budget_5h · budget_24h · admin_budget_caps"
+          "monthly_budget"
         ],
         [
           "-",
@@ -333,16 +332,16 @@
   ],
   "capabilities": [
     {
-      "name": "个人 Key 自助管理（受管理员硬上限约束）",
+      "name": "个人 Key 自助管理",
       "entry": "/api/v1/keys/me -> KeyService",
       "callers": "员工",
-      "description": "一人多把按 label 区分工具，仅存摘要，明文仅创建或重置时返回一次；可查看实时 5h/24h/月度花费，自设窗口上限不得超过管理员硬上限且不可清除已设硬上限"
+      "description": "一人多把按 label 区分工具，仅存摘要，明文仅创建或重置时返回一次；可查看本月花费，自设月预算、RPM 和有效期"
     },
     {
-      "name": "全租户 Key 分配与硬上限管控（脱敏）",
+      "name": "全租户 Key 分配与限额管控（脱敏）",
       "entry": "/api/v1/keys -> KeyService",
       "callers": "模型管理员",
-      "description": "分配客户端 Key 模型，为任意 Key 设定月预算、5h/24h 滑动窗口费用硬上限与 RPM，停用/启用或重置，永不向浏览器返回客户端 Key 明文"
+      "description": "分配客户端 Key 模型，为任意 Key 设定月预算与 RPM，停用/启用或重置，永不向浏览器返回客户端 Key 明文"
     },
     {
       "name": "所属应用客户端 Key 补建与读凭据",
@@ -359,10 +358,6 @@
     {
       "decision": "个人 Key 只存摘要，客户端 Key 信封加密 + 10 分钟重置宽限期",
       "reason": "既防止拖库泄露凭据，又保证管理员旋转客户端 Key 时正在运行的对话在 10 分钟宽限期内平滑过渡不断流。"
-    },
-    {
-      "decision": "5h / 24h 窗口用量统一按费用（元）计量，并独立保存管理员硬上限 admin_budget_caps",
-      "reason": "按费用与现有 monthly_budget 统一口径，跨不同单价模型（快模型 vs 旗舰推理模型）按模型统一价折算最公平；单独保存管理员设定的硬上限快照后，员工既可为自己设更严的自限值并自由微调，又绝无法把管理员下发的窗口上限调高或清空，同时网关热路径只需读取生效后的 budget_5h / budget_24h。"
     }
   ],
   "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；每张表均含 created_at、updated_at（UTC timestamptz）。",
@@ -478,24 +473,6 @@
           "type": "Numeric(18,4)",
           "nullable": true,
           "description": "自然月费用软上限（元）"
-        },
-        {
-          "name": "budget_5h",
-          "type": "Numeric(18,4)",
-          "nullable": true,
-          "description": "【目标设计】5 小时滑动窗口费用上限（元，软上限）"
-        },
-        {
-          "name": "budget_24h",
-          "type": "Numeric(18,4)",
-          "nullable": true,
-          "description": "【目标设计】24 小时滑动窗口费用上限（元，软上限，须 >= budget_5h）"
-        },
-        {
-          "name": "admin_budget_caps",
-          "type": "JSONType",
-          "default": "'{}'",
-          "description": "【目标设计】管理员为个人 Key 设定的窗口硬上限（如 {\"5h\":\"50\",\"24h\":\"150\"}），本人不可调高或清除"
         },
         {
           "name": "rpm",

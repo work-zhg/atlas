@@ -1,6 +1,6 @@
 """记忆服务的设置（环境变量前缀 ATLAS_MEMORY_），分两类（atlas_appconfig/live.py）：
 
-部署配置   运维管的、和安全有关的：连自己的库、运营接口的密钥。来自环境变量 / K8s Secret
+部署配置   运维管的、和安全有关的：连自己的库、运营接口的密钥。来自配置文件 / K8s Secret
 系统参数   其余（param 字段）：用户中心的地址、缓存时间、输入上限。值在应用配置里，运营中心
            「系统参数」改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/memory.json
 """
@@ -27,6 +27,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class MemorySettings(AppSettings):
+    config_name = "memory"
     model_config = SettingsConfigDict(
         env_prefix="ATLAS_MEMORY_",
         env_file=_REPO_ENV,

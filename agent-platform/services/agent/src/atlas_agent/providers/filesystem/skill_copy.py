@@ -45,8 +45,8 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "COMPLETE_MARKER",
     "SkillMeta",
+    "SkillResolver",
     "SkillUnavailable",
-    "resolve_skills",
     "seed_session_skills",
     "skill_dir",
     "skill_refs_for",
@@ -81,62 +81,73 @@ class SkillMeta:
     storage_key: str | None = None
 
 
-async def resolve_skills(
-    refs: Sequence[Any], directory: Any, *, with_descriptions: bool = True
-) -> tuple[list[SkillMeta], list[dict[str, Any]]]:
-    """spec 里钉死的技能引用（SkillRefSpec）→ (要装的元数据, 被跳过的说明)。
+class SkillResolver:
+    """spec 里钉死的技能引用 → 这一次要用的技能（c4-model/agent/tools/code-tools-skills.html）。"""
 
-    ★ 已紧急下架的版本跳过（设计 §7.3）：下架是为了止损，不是让 agent 不可用，
-      所以不让会话 / run 失败；跳过的清单交给调用方变成 skill.skipped 事件。
-    ★ description 的权威来源是**技能应用**，不是会话副本里的 frontmatter ——
-      技能进了会话就能被 execute 改，而 description 是模型的**路由依据**
-      （决定要不要展开正文）。让它始终来自那份经过审查的版本。
-    ★ 没接技能应用（directory.configured=False）时退回接入前的行为：照 spec
-      投送，描述以 slug 兜底。
-    ★ with_descriptions=False 只是不要描述；版本照样要查 —— 拷贝要用它的 storage_key
-      （多租户以后源仓库在租户目录下）。版本内容永久缓存，只有第一次用到时才问技能应用；
-      全部技能一次问完，不逐个问。
-    ★ 下架清单拉不到时**放行**（打 warning）：拿不到「哪些被下架了」不该让所有
-      带技能的会话一起失败 —— 下架晚生效一会儿是可以接受的代价。
+    def __init__(self, directory: Any) -> None:
+        self._directory = directory
 
-    主 agent（会话创建、每轮装配）与子智能体（委派时建子会话）共用这一个入口 ——
-    分叉过一次：主 agent 的技能一度根本没被投送，而子智能体的投了。
-    """
-    if not refs:
-        return [], []
-    try:
-        revoked = await directory.revoked()
-    except CapabilityUnavailable:
-        logger.warning("拉不到技能下架清单，本次不做下架过滤", exc_info=True)
-        revoked = frozenset()
+    async def resolve(
+        self, refs: Sequence[Any], *, with_descriptions: bool = True
+    ) -> tuple[list[SkillMeta], list[dict[str, Any]]]:
+        """spec 里钉死的技能引用（SkillRefSpec）→ (要装的元数据, 被跳过的说明)。
 
-    skipped = [
-        {"slug": r.slug, "version": r.version, "reason": "revoked"}
-        for r in refs
-        if (r.slug, r.version) in revoked
-    ]
-    wanted = [r for r in refs if (r.slug, r.version) not in revoked]
-    known = (
-        await directory.get_many([(r.slug, r.version) for r in wanted])
-        if wanted and directory.configured
-        else {}
-    )
-    metas: list[SkillMeta] = []
-    for ref in wanted:
-        description, storage_key = ref.slug, None
-        if directory.configured:
-            found = known.get((ref.slug, ref.version))
-            if found is None:
-                raise SkillUnavailable(f"技能 {ref.slug}@v{ref.version} 在技能目录里不存在或未发布")
-            storage_key = found.storage_key
-            if with_descriptions:
-                description = found.description
-        metas.append(
-            SkillMeta(
-                slug=ref.slug, version=ref.version, description=description, storage_key=storage_key
-            )
+        ★ 已紧急下架的版本跳过（设计 §7.3）：下架是为了止损，不是让 agent 不可用，
+          所以不让会话 / run 失败；跳过的清单交给调用方变成 skill.skipped 事件。
+        ★ description 的权威来源是**技能应用**，不是会话副本里的 frontmatter ——
+          技能进了会话就能被 execute 改，而 description 是模型的**路由依据**
+          （决定要不要展开正文）。让它始终来自那份经过审查的版本。
+        ★ 没接技能应用（directory.configured=False）时退回接入前的行为：照 spec
+          投送，描述以 slug 兜底。
+        ★ with_descriptions=False 只是不要描述；版本照样要查 —— 拷贝要用它的 storage_key
+          （多租户以后源仓库在租户目录下）。版本内容永久缓存，只有第一次用到时才问技能应用；
+          全部技能一次问完，不逐个问。
+        ★ 下架清单拉不到时**放行**（打 warning）：拿不到「哪些被下架了」不该让所有
+          带技能的会话一起失败 —— 下架晚生效一会儿是可以接受的代价。
+
+        主 agent（会话创建、每轮装配）与子智能体（委派时建子会话）共用这一个入口 ——
+        分叉过一次：主 agent 的技能一度根本没被投送，而子智能体的投了。
+        """
+        if not refs:
+            return [], []
+        try:
+            revoked = await self._directory.revoked()
+        except CapabilityUnavailable:
+            logger.warning("拉不到技能下架清单，本次不做下架过滤", exc_info=True)
+            revoked = frozenset()
+
+        skipped = [
+            {"slug": r.slug, "version": r.version, "reason": "revoked"}
+            for r in refs
+            if (r.slug, r.version) in revoked
+        ]
+        wanted = [r for r in refs if (r.slug, r.version) not in revoked]
+        known = (
+            await self._directory.get_many([(r.slug, r.version) for r in wanted])
+            if wanted and self._directory.configured
+            else {}
         )
-    return metas, skipped
+        metas: list[SkillMeta] = []
+        for ref in wanted:
+            description, storage_key = ref.slug, None
+            if self._directory.configured:
+                found = known.get((ref.slug, ref.version))
+                if found is None:
+                    raise SkillUnavailable(
+                        f"技能 {ref.slug}@v{ref.version} 在技能目录里不存在或未发布"
+                    )
+                storage_key = found.storage_key
+                if with_descriptions:
+                    description = found.description
+            metas.append(
+                SkillMeta(
+                    slug=ref.slug,
+                    version=ref.version,
+                    description=description,
+                    storage_key=storage_key,
+                )
+            )
+        return metas, skipped
 
 
 def skill_dir(slug: str, version: int | str) -> str:

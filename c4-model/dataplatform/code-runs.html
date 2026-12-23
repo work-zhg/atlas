@@ -117,7 +117,7 @@
           "finish(lease, rows) · fail(lease, error)"
         ]
       ],
-      "responsibility": "运行的唯一入口。放行、领取都是一条 SQL 处理一批，不逐条循环。"
+      "responsibility": "运行的唯一入口。放行、领取都是一条 SQL 处理一批，不逐条循环。直接读写 dp_run、dp_run_upstream、dp_run_attempt；领取用 FOR UPDATE SKIP LOCKED：两个执行器同时来领，各拿各的，不会互相等。写结果都核对尝试号。"
     },
     {
       "id": "run",
@@ -150,20 +150,7 @@
           "failure: FailureKind?"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "claim(worker) -> Lease"
-        ],
-        [
-          "+",
-          "begin_publish(lease)"
-        ],
-        [
-          "+",
-          "succeed · fail(error, policy)"
-        ]
-      ],
+      "methods": null,
       "responsibility": "一个任务在一个批次里的一次运行。状态只能按规定的方向走。PUBLISHING 单独一档：接手的人看到它，就知道要先查「换上去了没有」。"
     },
     {
@@ -185,12 +172,7 @@
           "owner · until"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "still_mine() -> bool"
-        ]
-      ],
+      "methods": null,
       "responsibility": "「这条现在归我」的凭证。尝试号是关键：过期后被别人领走，尝试号就变了，旧的凭证自动失效。"
     },
     {
@@ -275,27 +257,6 @@
         ]
       ],
       "responsibility": "失败的种类，决定重不重试，也决定运维页面上怎么说。"
-    },
-    {
-      "id": "repo",
-      "kind": "class",
-      "name": "RunRepository",
-      "at": [
-        0.6,
-        4.4
-      ],
-      "stereotype": "仓储",
-      "methods": [
-        [
-          "+",
-          "claim_batch(worker, n)"
-        ],
-        [
-          "+",
-          "cas(run, attempt_no, …) -> bool"
-        ]
-      ],
-      "responsibility": "读写 dp_run、dp_run_upstream、dp_run_attempt。领取用 FOR UPDATE SKIP LOCKED：两个执行器同时来领，各拿各的，不会互相等。"
     }
   ],
   "relationships": [
@@ -343,12 +304,12 @@
       "description": "按种类"
     },
     {
-      "from": "repo",
+      "from": "queue",
       "to": "att",
       "description": "存取"
     },
     {
-      "from": "repo",
+      "from": "queue",
       "to": "lease",
       "description": "核对尝试号"
     }

@@ -40,8 +40,13 @@
       "kind": "class",
       "name": "TenantScope",
       "stereotype": "应用服务",
-      "responsibility": "租户上下文的唯一入口。enter 进入某个租户：之后这个协程（以及它派生的子任务）里的查询、写入、对下游的调用都属于这个租户。system 显式进入系统范围（不过滤），必须给出原因，只允许两类：巡检取待办、运营接口。可以嵌套，退出时恢复外层。",
-      "attributes": [],
+      "responsibility": "租户上下文的唯一入口。enter 进入某个租户：之后这个协程（以及它派生的子任务）里的查询、写入、对下游的调用都属于这个租户。system 显式进入系统范围（不过滤），必须给出原因，只允许两类：巡检取待办、运营接口。可以嵌套，退出时恢复外层。当前租户放在 contextvar 里，同一个协程里开的每个数据库会话、发的每个下游请求都看得到；asyncio 子任务创建时自动继承。",
+      "attributes": [
+        [
+          "-",
+          "_scope: ContextVar[UUID | SystemReason | None]"
+        ]
+      ],
       "methods": [
         [
           "+",
@@ -105,25 +110,6 @@
       "at": [
         -0.6,
         0
-      ],
-      "source": "无：新建"
-    },
-    {
-      "id": "ctx",
-      "kind": "class",
-      "name": "TenantContext",
-      "stereotype": "值对象",
-      "responsibility": "当前租户放在 contextvar 里：一处设定，同一个协程里开的每个数据库会话、发的每个下游请求都看得到；asyncio 子任务创建时自动继承。取值是租户 uuid，或「系统范围」。",
-      "attributes": [
-        [
-          "-",
-          "_var: ContextVar[UUID | SystemReason | None]"
-        ]
-      ],
-      "methods": [],
-      "at": [
-        1.5,
-        2.0
       ],
       "source": "无：新建"
     },
@@ -279,18 +265,18 @@
     {
       "id": "mig",
       "kind": "class",
-      "name": "TenantMigration",
-      "stereotype": "工厂",
-      "responsibility": "给已有业务表加租户的迁移步骤：加可空列 → 回填为原来的平台租户 → 改非空 → 建以 tenant_uuid 打头的索引 → 唯一约束改成带租户的复合唯一。各服务的 Alembic 迁移调用它。",
+      "name": "迁移步骤",
+      "stereotype": "函数",
+      "responsibility": "给已有业务表加租户的迁移步骤：加可空列 → 回填为原来的平台租户 → 改非空 → 建以 tenant_uuid 打头的索引 → 唯一约束改成带租户的复合唯一。各服务的 Alembic 迁移调用它。历史迁移脚本直接引用这几个函数，所以不包成类。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "add_tenant(op, table, backfill: UUID)"
+          "add_tenant(op, table, backfill: UUID) · drop_tenant"
         ],
         [
           "+",
-          "scope_unique(op, table, old, columns)"
+          "scope_unique(op, table, old, columns) · unscope_unique"
         ]
       ],
       "at": [
@@ -329,14 +315,8 @@
       "description": "系统范围要给原因"
     },
     {
-      "from": "scope",
-      "to": "ctx",
-      "type": "uses",
-      "description": "设定、恢复"
-    },
-    {
       "from": "filter",
-      "to": "ctx",
+      "to": "scope",
       "type": "uses",
       "description": "读当前租户"
     },
@@ -360,13 +340,13 @@
     },
     {
       "from": "out",
-      "to": "ctx",
+      "to": "scope",
       "type": "uses",
       "description": "读当前租户"
     },
     {
       "from": "naming",
-      "to": "ctx",
+      "to": "scope",
       "type": "uses",
       "description": "读当前租户"
     },
@@ -384,7 +364,7 @@
     },
     {
       "from": "purge",
-      "to": "ctx",
+      "to": "scope",
       "type": "uses",
       "description": "要求在 OPS 系统范围里",
       "labelAt": 0.35

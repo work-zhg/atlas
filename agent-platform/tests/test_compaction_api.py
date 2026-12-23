@@ -6,16 +6,21 @@ engine 侧（何时压、从哪切）见 test_compaction_wiring.py。
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import httpx
 import pytest
+from atlas_agent.api.v1.threads import _relay
 from atlas_agent.config import get_settings
 from atlas_agent.db.models import Thread
 from atlas_agent.db.session import get_sessionmaker
+from atlas_agent.errors import ThreadLocked
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.main import create_app
 from atlas_agent.repositories.run import RunRepository
 from atlas_agent.repositories.thread_context import ThreadContextRepository
 from atlas_agent.services.compaction import make_persist_hook, thread_summarizer
+from atlas_agent.services.thread_serial import ThreadSerial
 from httpx import ASGITransport
 from sqlalchemy import select
 
@@ -204,3 +209,26 @@ async def test_summarizer_uses_injected_builder_and_endpoint() -> None:
 
     assert result == "这是摘要正文"
     assert seen == [("claude-haiku-4-5", "http://gw/universal", "sk-agent")]
+
+
+@pytest.mark.usefixtures("clean_db")
+async def test_manual_compaction_occupies_the_thread(client: httpx.AsyncClient) -> None:
+    """★ 手动压缩期间会话被占住：这时发消息回 409；压缩完立刻放开，锁不留着。
+
+    两边同时写同一个会话：压缩按旧历史算出的边界会盖住新 run 写进去的消息。
+    """
+    tid = UUID(await _thread_with_messages(client, rounds=1))
+    message = {"content": [{"type": "text", "text": "压缩期间发的"}]}
+
+    async with get_sessionmaker()() as session:
+        serial = ThreadSerial(RunRepository(session), _relay(get_settings()), lease_s=30)
+        async with serial.hold(tid):
+            busy = await client.post(f"/v1/threads/{tid}/runs", json=message)
+            assert busy.status_code == 409, busy.text
+            with pytest.raises(ThreadLocked):  # 两次压缩也不能同时做
+                async with serial.hold(tid):
+                    pass
+
+    sent = await client.post(f"/v1/threads/{tid}/runs", json=message)
+    assert sent.status_code < 300, sent.text
+    await wait_for_status(client, sent.json()["run_id"])

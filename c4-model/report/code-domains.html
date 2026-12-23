@@ -71,7 +71,7 @@
       "methods": [
         [
           "+",
-          "create · put_chart · put_filter · publish · copy"
+          "create · put_chart · save(caller, dashboard_uuid, doc, *, expected_version) -> Dashboard · publish · copy"
         ],
         [
           "+",
@@ -79,7 +79,7 @@
         ],
         [
           "+",
-          "usage(dataset) · export"
+          "usage(dataset)"
         ]
       ]
     },
@@ -328,7 +328,7 @@
         ],
         [
           "+",
-          "time_bucket · param · quote · columns"
+          "writer() -> SqlWriter · columns"
         ]
       ]
     },

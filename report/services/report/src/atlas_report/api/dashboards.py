@@ -37,7 +37,7 @@ from ..dashboards import (
     DashboardDoc,
     DashboardFilter,
     DashboardView,
-    export_workbook,
+    DataExport,
 )
 from .deps import CallerDep, ReportDep, SessionDep
 from .views import chart_view, dashboard_view, definition_view
@@ -272,8 +272,8 @@ async def star(
 async def export(
     dashboard_uuid: UUID, body: ExportIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> Response:
-    name, data = await export_workbook(
-        c, rp.dashboards(session), rp.query(session), dashboard_uuid, body.filters, rp.today()
+    name, data = await DataExport(rp.dashboards(session), rp.query(session)).workbook(
+        c, dashboard_uuid, body.filters, rp.today()
     )
     return Response(
         content=data,

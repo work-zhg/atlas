@@ -166,7 +166,6 @@ def main(argv: list[str] | None = None) -> int:
         from .config import get_settings
         from .db.models import Agent
         from .db.session import get_engine, get_sessionmaker
-        from .providers.llm.model_platform import agent_key
 
         async def _register() -> int:
             settings = get_settings()
@@ -178,7 +177,9 @@ def main(argv: list[str] | None = None) -> int:
                 await get_engine().dispose()
             # 逐个：命令行里登记，一个智能体一把 Key；重跑只补没登记的
             for agent in rows:
-                key = await agent_key(settings, agent.agent_uuid, agent.name)
+                from .providers.llm.model_platform import ModelPlatformClient
+
+                key = await ModelPlatformClient(settings).agent_key(agent.agent_uuid, agent.name)
                 print(f"{agent.agent_uuid}\t{key.status}\t{agent.name}")
             return 0
 

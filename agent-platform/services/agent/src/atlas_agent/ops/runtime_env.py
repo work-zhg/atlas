@@ -36,7 +36,7 @@ from ..sandbox.base.lifecycle.templates import (
     TemplateRejected,
 )
 
-router = APIRouter(prefix="/sandbox-templates", tags=["ops"])
+RuntimeEnvOps = APIRouter(prefix="/sandbox-templates", tags=["ops"])
 
 
 async def _operator(request: Request) -> OperatorStamp:
@@ -127,14 +127,14 @@ async def _call[T](coro: Any) -> T:
         raise DependencyUnavailable(f"发布失败：{exc}") from exc
 
 
-@router.get("", response_model=list[TemplateOut])
+@RuntimeEnvOps.get("", response_model=list[TemplateOut])
 async def list_templates(
     session: SessionDep, _: Operator, publisher: Publisher
 ) -> list[TemplateOut]:
     return [_out(t) for t in await SandboxTemplates(session, publisher).list()]
 
 
-@router.get("/{code}", response_model=TemplateDetailOut)
+@RuntimeEnvOps.get("/{code}", response_model=TemplateDetailOut)
 async def get_template(
     code: str, session: SessionDep, _: Operator, publisher: Publisher
 ) -> TemplateDetailOut:
@@ -147,7 +147,7 @@ async def get_template(
     return _detail(template, drifted)
 
 
-@router.post("", response_model=TemplateDetailOut, status_code=201)
+@RuntimeEnvOps.post("", response_model=TemplateDetailOut, status_code=201)
 async def create_template(
     body: TemplateIn, session: SessionDep, op: Operator, publisher: Publisher
 ) -> TemplateDetailOut:
@@ -161,7 +161,7 @@ async def create_template(
     return _detail(template, None)
 
 
-@router.put("/{code}", response_model=TemplateDetailOut)
+@RuntimeEnvOps.put("/{code}", response_model=TemplateDetailOut)
 async def revise_template(
     code: str, body: RevisionIn, session: SessionDep, op: Operator, publisher: Publisher
 ) -> TemplateDetailOut:
@@ -173,7 +173,7 @@ async def revise_template(
     return _detail(template, None)
 
 
-@router.post("/{code}/publish", response_model=TemplateDetailOut)
+@RuntimeEnvOps.post("/{code}/publish", response_model=TemplateDetailOut)
 async def publish_template(
     code: str, session: SessionDep, op: Operator, publisher: Publisher
 ) -> TemplateDetailOut:

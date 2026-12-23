@@ -814,7 +814,7 @@ async def test_vector_store_unavailable_is_503(
 ) -> None:
     """向量库读失败（已重试一次）：503 + Retry-After，不是 500。"""
     import httpx
-    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from atlas_knowledge.index.vdb.qdrant import QdrantStore
     from qdrant_client.http.exceptions import ResponseHandlingException
 
     ds = await _dataset(client)
@@ -823,7 +823,7 @@ async def test_vector_store_unavailable_is_503(
     async def broken(self: Any, **kw: Any) -> Any:
         raise ResponseHandlingException(httpx.ReadError("连接断开"))
 
-    monkeypatch.setattr(QdrantVector, "_query", broken)
+    monkeypatch.setattr(QdrantStore, "_query", broken)
     r = await client.post(
         f"/v1/datasets/{ds['id']}/hit-testing", json={"query": "退款"}, headers=ALICE
     )

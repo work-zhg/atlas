@@ -128,10 +128,6 @@
         ],
         [
           "+",
-          "readable(caller) -> GrantSnapshot"
-        ],
-        [
-          "+",
           "register(dataset_uuid, name, owner_uid)  # 变成私有时"
         ],
         [
@@ -271,11 +267,11 @@
         ],
         [
           "+",
-          "put_object(type, id, name, owner)"
+          "register(tenant, operator, dataset_uuid, name, owner)"
         ],
         [
           "+",
-          "delete_object(type, id)"
+          "unregister(tenant, dataset_uuid)"
         ],
         [
           "+",

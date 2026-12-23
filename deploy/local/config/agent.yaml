@@ -1,0 +1,22 @@
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas"
+# Redis。按用途拆到别的实例时加 redis_events_url（事件流、会话锁）、redis_notices_url（跨副本通知），
+# ★ 要先停掉全部副本再切（redisx.py）
+redis_url: "redis://__HOST_IP__:6380/0"
+# 数据库连接池（常驻 + 忙时多开）。各服务的池加起来要小于 PostgreSQL 的 max_connections（300）
+db_pool_size: 30
+db_max_overflow: 50
+# 对象存储（S3 兼容）。密钥在 Secret atlas-server-creds
+oss_endpoint: "http://__HOST_IP__:9000"
+oss_bucket: "atlas-dev"
+oss_addressing_style: "path"
+oss_region: "us-east-1"
+# 技能版本的磁盘缓存，丢了只是重新拉一次
+skill_cache_dir: "/tmp/atlas-skill"
+# 遥测发给 OTel Collector
+otel_enabled: true
+otel_endpoint: "http://__HOST_IP__:4318"
+# 文件预览页要能嵌进这些站点
+cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000", "__PUBLIC_ORIGIN__", "http://127.0.0.1:8080"]
+# 文件预览的对外地址 + /atlas。★ 不配时按请求生成，HTTPS 站点会读到 http 地址、被浏览器拦掉
+preview_base_url: "__PUBLIC_ORIGIN__/atlas"

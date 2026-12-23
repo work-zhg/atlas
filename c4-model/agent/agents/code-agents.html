@@ -33,14 +33,14 @@
   "description": "目标模型，只画期望的样子、不对照现状。智能体管理的两个领域，每个只画对外入口和关键元素；领域内部见 code-agents-config.html、code-agents-identity.html。",
   "component": "智能体管理",
   "package": "智能体管理（目标模型 · 领域总览）",
-  "overview": "智能体管理管智能体本身：智能体配置领域管配置和版本（保存即新版本、引用钉死、只校验新增、编辑器可选项），身份与共享领域管它在平台外的存在（用户中心的数字员工和数据对象、模型平台和 MCP 网关的 Key、共享授权）以及「这一轮按谁的权限判」。会话管理组件来取智能体和当前版本、判权限主体，并订阅归档事件。\n\n图上每个元素第一行写着它属于哪个领域。",
+  "overview": "智能体管理管智能体本身：智能体配置领域管配置和版本（草稿自动保存、发布出新版本、引用钉死、只校验新增、编辑器可选项），身份与共享领域管它在平台外的存在（用户中心的数字员工和数据对象、模型平台和 MCP 网关的 Key、共享授权）以及「这一轮按谁的权限判」。会话管理组件来取智能体和当前版本、判权限主体，并订阅归档事件。\n\n图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
       "id": "svc",
       "kind": "class",
       "name": "AgentService",
       "stereotype": "应用服务",
-      "responsibility": "【智能体配置】智能体和配置版本：保存即新版本，引用钉死、新增的查范围、引擎校验；建、改名、改状态后交给身份与共享登记。详见 code-agents-config.html。",
+      "responsibility": "【智能体配置】智能体和配置版本：草稿自动保存、发布出新版本，引用钉死、新增的查范围、引擎校验；建、改名、改状态后交给身份与共享登记。详见 code-agents-config.html。",
       "attributes": [
         [
           "",
@@ -50,7 +50,7 @@
       "methods": [
         [
           "+",
-          "create · update · set_status · archive · get"
+          "create · update · set_status · get"
         ]
       ],
       "at": [
@@ -73,7 +73,7 @@
       "methods": [
         [
           "+",
-          "models · tools · knowledge · skills"
+          "list_models(*, agent_id, agent_name) -> ModelListResponse · list_tools(*, mcp_agent) -> ToolListResponse · list_knowledge(subject) -> KnowledgeListResponse"
         ]
       ],
       "at": [
@@ -96,7 +96,7 @@
       "methods": [
         [
           "+",
-          "options · admit · pin"
+          "admit"
         ]
       ],
       "at": [
@@ -136,7 +136,7 @@
       "methods": [
         [
           "+",
-          "on_created · on_renamed · ensure_keys"
+          "on_created · on_renamed · ensure_digital_employee(agent, owner) -> UUID | None"
         ]
       ],
       "at": [
@@ -310,7 +310,7 @@
       "name": "管智能体",
       "entry": "AgentService.create · update · set_status · set_auth_subject · archive",
       "callers": "HTTP 接口（编辑器、所有者）",
-      "description": "保存即新版本；引用钉死、新增的查范围、引擎校验；归档时它的会话一起归档"
+      "description": "草稿自动保存、发布出新版本；引用钉死、新增的查范围、引擎校验；归档时它的会话一起归档"
     },
     {
       "name": "取智能体和当前版本",
@@ -340,7 +340,7 @@
   "decisions": [
     {
       "decision": "两个领域：配置在上，身份与共享在下",
-      "reason": "配置版本是智能体本身的事，数字员工、数据对象、两把 Key、共享授权是它在平台外的存在，和版本无关。配置调身份做登记；身份只认 AgentRef 这几个值，不依赖配置的类型，依赖是单向的。"
+      "reason": "配置版本是智能体本身的事，数字员工、数据对象、两把 Key、共享授权是它在平台外的存在，和版本无关。配置调身份做登记；身份只认智能体这一行（Agent），不认配置版本，依赖是单向的。"
     },
     {
       "decision": "不认识会话：归档发领域事件",

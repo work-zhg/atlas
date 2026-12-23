@@ -9,6 +9,8 @@
   gateway.py    网关的内部接口：元数据（GatewayCatalog）、智能体的 Key 能用什么（AgentAccess）
   catalog.py    目录的形状：工具定义、服务快照、目录协议
   config.py     网关上的一个服务、连它的 MCP 客户端
+  toolset.py    原生、CLI 的入口：这一段能用哪些 MCP 工具 / 服务
+  admission.py  三道闸门：Key 的授权、工具停用、定义变化
   native.py     native agent 的装配与调用链（FastMCP client）
   session.py    一个 Run 段的会话复用、Key、「用不了」的记忆
   arguments.py  调用前的参数校验
@@ -33,7 +35,8 @@ from .gateway import (
 )
 from .native import CallContext, MissingTool, NativeMcpTools
 from .review import ReviewIndex, review_status
-from .session import KeyAuth, McpSessions
+from .session import KeyAuth, SegmentSessions
+from .toolset import McpToolset
 
 __all__ = [
     "MCP_PREFIX",
@@ -45,12 +48,13 @@ __all__ = [
     "KeyAuth",
     "McpCatalog",
     "McpServerConfig",
-    "McpSessions",
     "McpToolDef",
+    "McpToolset",
     "McpUnavailable",
     "MissingTool",
     "NativeMcpTools",
     "ReviewIndex",
+    "SegmentSessions",
     "ServerSnapshot",
     "make_mcp_catalog",
     "mcp_agent_access",

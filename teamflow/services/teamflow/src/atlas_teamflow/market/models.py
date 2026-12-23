@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -14,11 +15,33 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Audited, Base, Keys, Stamped
 from ..db.types import JSONType, UTCDateTime, UUIDType, utcnow
+from ..errors import Invalid
 
-__all__ = ["CATEGORIES", "MarketCopy", "MarketTemplate", "MarketVersion"]
+__all__ = ["Category", "MarketCopy", "MarketTemplate", "MarketVersion"]
+
 
 #: 分类：左侧二级菜单按它分
-CATEGORIES = {"rd": "软件研发", "content": "内容", "legal": "法务与合规", "data": "数据分析"}
+class Category(StrEnum):
+    """市场的分类，左侧二级菜单按它分。"""
+
+    label: str
+
+    def __new__(cls, code: str, label: str) -> Category:
+        self = str.__new__(cls, code)
+        self._value_, self.label = code, label
+        return self
+
+    RD = "rd", "软件研发"
+    CONTENT = "content", "内容"
+    LEGAL = "legal", "法务与合规"
+    DATA = "data", "数据分析"
+
+    @classmethod
+    def parse(cls, value: str) -> Category:
+        try:
+            return cls(value)  # type: ignore[call-arg]
+        except ValueError:
+            raise Invalid("VALIDATION_FAILED", "分类不认识") from None
 
 
 class MarketTemplate(Keys, Audited, Base):

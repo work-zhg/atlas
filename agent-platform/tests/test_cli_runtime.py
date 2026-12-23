@@ -225,7 +225,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Callable[..., Awaitable[Env]]]:
         task = asyncio.create_task(app.run())
         await asyncio.wait_for(app.started.wait(), 5)
         for _ in range(200):
-            if app.host.phase.value != "booting":
+            if app.host.session.phase.value != "booting":
                 break
             await asyncio.sleep(0.02)
         apps.append((app, task))
@@ -265,7 +265,7 @@ async def test_a_full_turn(env: Any) -> None:
     assert last(events).data["stop_reason"] == "end_turn"
     assert last(events).data["text_len"] == len("第 1 段第 2 段")
     # 会话身份当场落下：下一轮的恢复全靠它
-    assert e.sessions.remembered == [(e.thread.thread_uuid, e.app.host.agent_session_id)]
+    assert e.sessions.remembered == [(e.thread.thread_uuid, e.app.host.session.agent_session_id)]
 
 
 async def test_second_run_on_the_same_pod(env: Any) -> None:
@@ -386,7 +386,7 @@ async def test_open_sends_only_the_idle_thresholds(env: Any) -> None:
     e.settings.cli_prompt_idle_timeout_s = 77.0
     e.settings.cli_tool_idle_timeout_s = 777.0
     await e.run()
-    limits = e.app.host.limits
+    limits = e.app.host.session.defaults
     assert (limits.idle_s, limits.tool_idle_s) == (77.0, 777.0)
     assert limits.deadline_s is None
     assert limits.permission_wait_s is None
@@ -491,7 +491,7 @@ async def test_cancel_during_an_outage_ends_the_run_as_cancelled(env: Any) -> No
     e = await env(Script(on_prompt="silent"))
 
     async def outage_then_cancel() -> None:
-        while e.app.host.turn is None:
+        while e.app.host.session.turn is None:
             await asyncio.sleep(0.02)
         e.pods.fail = RuntimeError("cluster 暂时不可用")
         await e.app.server.close_current(1011, "test: outage")
@@ -519,7 +519,7 @@ async def test_bridge_restarted_mid_turn_is_bridge_lost(
     monkeypatch.setattr(cli_runtime_mod, "CliSession", capture)
 
     async def restart_then_disconnect() -> None:
-        while not made or not made[0].bridge_instance or e.app.host.turn is None:
+        while not made or not made[0].bridge_instance or e.app.host.session.turn is None:
             await asyncio.sleep(0.02)
         # 模拟：这一轮记得的是重启前的实例
         made[0].bridge_instance = "b-before-restart"

@@ -47,11 +47,11 @@
         ],
         [
           "+",
-          "PUT /v1/tenant-settings/default-agent"
+          "POST /v1/tenant-settings/general-agent（一键创建通用助手）"
         ],
         [
           "+",
-          "PUT /v1/instructions/tenant"
+          "PUT /v1/agents/default · /v1/instructions/tenant"
         ],
         [
           "+",
@@ -62,7 +62,7 @@
         1.2,
         0
       ],
-      "source": "无：新建（现在是 /v1/agents/default、/v1/instructions/platform、/v1/configs，按 config:manage、model:manage 判）",
+      "source": "api/v1/tenant_settings.py · api/v1/instructions.py",
       "stereotype": "对外接口",
       "responsibility": "租户管理员的「租户设置」页：默认智能体（含一键创建通用助手：服务端按运营维护的配置建，和开通初始化同一个建法）、租户指令、每人上限，以及只读的本租户份额和用量；系统功能用哪个模型在模型接入组件。改要操作码 settings:manage（租户管理员角色带它），看要登录。每人上限、默认智能体这几个设置项直接挂应用配置库的租户设置接口（scope=TENANT）。"
     },
@@ -85,7 +85,7 @@
         3.5,
         0
       ],
-      "source": "无：新建",
+      "source": "api/v1/tenant_settings.py",
       "stereotype": "策略",
       "responsibility": "应用配置库租户设置接口的守卫：看要登录，改要 settings:manage；租户取当前请求的租户（TenantScope），不从请求参数里取。"
     },
@@ -115,24 +115,24 @@
       "methods": [
         [
           "+",
-          "view(tenant_uuid) -> SettingsView"
+          "view(session) -> SettingsView"
         ],
         [
           "+",
-          "set_default_agent(tenant_uuid, agent_uuid | None, by)"
+          "default_agent() -> UUID | None"
         ],
         [
           "+",
-          "set_limits(tenant_uuid, limits, by)"
+          "set_default_agent(agents, agent_uuid | None, *, by)"
         ]
       ],
       "at": [
         1.2,
         2.2
       ],
-      "source": "无：新建（默认智能体现在是平台级的 platform.default_agent）",
+      "source": "services/tenant_settings.py",
       "stereotype": "应用服务",
-      "responsibility": "一个租户的设置，都存在应用配置库的租户设置里，没改过就用系统值：默认智能体（首页输入框默认用哪个）、每人上限（同时运行的 run、沙箱、存储）。设默认智能体时检查它在本租户、已启用；设每人上限时检查不超过本租户的份额。"
+      "responsibility": "当前租户的设置，都存在应用配置库的租户设置里，没改过就用系统值：默认智能体（首页输入框默认用哪个）、每人上限（同时运行的 run、沙箱、存储）。设默认智能体时检查它在本租户、已启用。每人上限直接经应用配置库的租户设置接口改，这里只读；高于本租户份额不报错：准入先判租户份额，多出来的那部分用不上。"
     },
     {
       "id": "instr",
@@ -171,12 +171,7 @@
           "content · updated_by · updated_at"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "replace(content, *, by)"
-        ]
-      ],
+      "methods": null,
       "at": [
         -0.4,
         4.4

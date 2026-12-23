@@ -9,7 +9,7 @@ from atlas_agent.approval.service import ApprovalService
 from atlas_agent.db.models import Approval, Message, Run, Thread
 from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.domain.workspace_layout import DEFAULT_WORKSPACE_DIR
-from atlas_agent.services.subagent import subagent_results
+from atlas_agent.services.subagent import SubAgentResult
 from sqlalchemy import event
 
 
@@ -68,9 +68,9 @@ async def test_subagent_conclusions_are_read_together() -> None:
             tokens = [str(r.run_uuid) for r in runs]
             lost = str(uuid.uuid4())
             with _Statements() as few:
-                await subagent_results(session, tokens[:1])
+                await SubAgentResult.of(session, tokens[:1])
             with _Statements() as many:
-                out = await subagent_results(session, [*tokens, lost, "不是编号"])
+                out = await SubAgentResult.of(session, [*tokens, lost, "不是编号"])
             assert len(many) == len(few)
             assert out[tokens[0]].startswith("结论 0")
             assert "以 failed 结束：断了" in out[tokens[1]] and "结论 1" in out[tokens[1]]

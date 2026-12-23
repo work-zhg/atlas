@@ -97,11 +97,11 @@
         ],
         [
           "+",
-          "detail · list(project) · trace(process, filter)"
+          "get(process_uuid, *, lock) -> Process · page(project_uuid, *, uid, waiting, status, q, template_uuid, mine, limit, offset) -> tuple[list[Process], int]"
         ],
         [
           "+",
-          "open_reviews_for(uid) · events_after(event_id)"
+          "open_reviews_for(uid)"
         ],
         [
           "+",
@@ -122,7 +122,7 @@
       "methods": [
         [
           "+",
-          "lock(process) -> Process"
+          "get(process_uuid, *, lock) -> Process"
         ],
         [
           "+",

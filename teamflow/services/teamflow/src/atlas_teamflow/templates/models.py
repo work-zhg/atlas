@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -13,7 +14,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Audited, Base, Keys, Stamped
 from ..db.types import JSONType, UTCDateTime, UUIDType, utcnow
 
-__all__ = ["FlowTemplate", "TemplateDraft", "TemplateVersion"]
+__all__ = ["FlowTemplate", "TemplateDraft", "TemplateOrigin", "TemplateVersion"]
+
+
+@dataclass(frozen=True)
+class TemplateOrigin:
+    """只用来显示来源，不跟着市场变。"""
+
+    market_template_uuid: UUID
+    market_version: int
 
 
 class FlowTemplate(TenantOwned, Keys, Audited, Base):
@@ -36,6 +45,18 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
         UniqueConstraint("tenant_uuid", "name", name="uq_tf_flow_template_name"),
         CheckConstraint("status IN ('active','archived')", name="status_enum"),
     )
+
+    @property
+    def origin(self) -> TemplateOrigin | None:
+        """拷自流程市场的哪个模板、哪一版；自己建的没有。"""
+        if self.origin_market_uuid is None:
+            return None
+        return TemplateOrigin(self.origin_market_uuid, self.origin_market_version or 0)
+
+    @origin.setter
+    def origin(self, value: TemplateOrigin) -> None:
+        self.origin_market_uuid = value.market_template_uuid
+        self.origin_market_version = value.market_version
 
 
 class TemplateDraft(TenantOwned, Keys, Base):

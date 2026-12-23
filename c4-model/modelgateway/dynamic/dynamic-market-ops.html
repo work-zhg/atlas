@@ -144,16 +144,16 @@
     {
       "from": "market",
       "to": "redis",
-      "description": "递增市场版本、Pub/Sub 通知",
+      "description": "递增添加了它的各企业的版本、Pub/Sub 通知",
       "technology": "Redis 协议"
     },
     {
       "from": "redis",
       "to": "gateway",
-      "description": "市场版本前进：整份重载市场配置",
+      "description": "这些企业的版本前进：后台重载",
       "technology": "Redis Pub/Sub",
       "details": {
-        "note": "只重载市场这一份（全部市场模型，数量少），不惊动各企业的配置；企业无感知。"
+        "note": "只重载添加了它的企业，下次有调用时才加载；没添加的不受影响，企业无感知。"
       }
     },
     {
@@ -182,7 +182,7 @@
     {
       "from": "market",
       "to": "redis",
-      "description": "递增市场版本",
+      "description": "递增添加了它的各企业的版本",
       "technology": "Redis 协议",
       "details": {
         "note": "所有添加了它的企业马上不能用：调用报 403「模型已停用」，Key 里保留它；恢复后马上可用。只是不想给新企业，用「下架」：已添加的照常用。"

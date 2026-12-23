@@ -25,7 +25,7 @@ from atlas_engine.kernel.middleware.takeover import (
     LOGIN_NOT_SAVED,
     NO_GATE,
     REQUEST_TAKEOVER,
-    takeover_result,
+    TakeoverResult,
 )
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
@@ -217,6 +217,6 @@ async def test_declined_and_expired() -> None:
 
 
 def test_result_text_for_gate_failure_is_an_error() -> None:
-    text, error = takeover_result({"status": "failed"})
+    text, error = TakeoverResult.of({"status": "failed"})
     assert error and "故障" in text
-    assert takeover_result("approved") == (HANDED_BACK, False)
+    assert TakeoverResult.of("approved") == (HANDED_BACK, False)

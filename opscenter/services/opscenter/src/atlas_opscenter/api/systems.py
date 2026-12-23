@@ -22,8 +22,8 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response
 
-from ..access import required_level
-from ..audit import record
+from ..access import AccessPolicy, required_level
+from ..audit import AuditLog
 from ..errors import Forbidden, Invalid, NotFound, Upstream
 from ..gateway import CallFailed, proxy_allowed, sent_as_is, stamp_of
 from ..tenants import TenantOps
@@ -74,7 +74,7 @@ async def proxy(
     if not proxy_allowed(entry, method, sub):
         raise Forbidden("NOT_ALLOWED", f"{entry.name} 的 {method} {sub} 不能从这里调")
     module = catalog.for_proxy(entry, sub)
-    p.require(module, required_level(entry, method, sub))
+    AccessPolicy.require(p, module, required_level(entry, method, sub))
     write = method != "GET"
     body = await request.body()
     content_type = request.headers.get("content-type")
@@ -92,7 +92,7 @@ async def proxy(
     except CallFailed as exc:
         raise Upstream("UPSTREAM_UNAVAILABLE", exc.message) from exc
     if write:
-        record(
+        AuditLog.record(
             session,
             p.who,
             f"system.{method.lower()}",

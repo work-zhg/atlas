@@ -7,7 +7,7 @@ from typing import Any
 from ..access import Caller
 from ..connections import KIND_TEXT, Connection, DbKind
 from ..dashboards import Chart, Dashboard
-from ..datasets import Dataset, DatasetDef, MetricExpr
+from ..datasets import Dataset, DatasetDef
 from ..datasets.expr import ExprError
 
 __all__ = [
@@ -83,7 +83,7 @@ def dataset_view(
     metrics = []
     for m in d.metrics:
         try:
-            expr = MetricExpr.parse(m.expr, d.fields)
+            expr = m.expr(d.fields)
             display, error, cols, warnings = (
                 expr.display(labels),
                 None,
@@ -91,13 +91,13 @@ def dataset_view(
                 list(expr.warnings),
             )
         except ExprError as exc:
-            display, error, cols, warnings = m.expr, exc.message, [], []
+            display, error, cols, warnings = m.expr_text, exc.message, [], []
         metrics.append(
             {
                 "metric_uuid": str(m.metric_uuid),
                 "name": m.name,
                 "data_type": m.data_type,
-                "expr": m.expr,
+                "expr": m.expr_text,
                 "display": display,
                 "description": m.description,
                 "cols": cols,

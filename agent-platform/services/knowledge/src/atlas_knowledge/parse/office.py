@@ -14,7 +14,7 @@ from typing import Any
 
 from .docir import Block, DocIR
 
-__all__ = ["parse_docx", "parse_pptx"]
+__all__ = ["OfficeParser"]
 
 _HEADING_STYLE = re.compile(r"^(?:Heading|标题)\s*(\d)", re.I)
 _LIST_STYLE = re.compile(r"List|列表", re.I)
@@ -43,53 +43,140 @@ def _image_mime(content_type: str | None) -> str:
 # ───────────────────────────────────────────── DOCX
 
 
-def parse_docx(data: bytes, filename: str = "") -> DocIR:
-    import docx
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
+class OfficeParser:
+    """Word 和 PPT：按标题样式、占位符认结构，表格、内嵌图片各成一块。"""
 
-    document = docx.Document(io.BytesIO(data))
-    ir = DocIR(meta={"parser": "docx"})
-    rels = document.part.related_parts
-    n_img = n_table = n_head = 0
+    @staticmethod
+    def docx(data: bytes, filename: str = "") -> DocIR:
+        import docx
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
 
-    for child in document.element.body.iterchildren():
-        tag = child.tag.rsplit("}", 1)[-1]
-        if tag == "p":
-            para = Paragraph(child, document)
-            text = para.text.strip()
-            style = (para.style.name or "") if para.style is not None else ""
-            if text:
-                if m := _HEADING_STYLE.match(style):
-                    ir.blocks.append(Block(type="heading", text=text, level=int(m.group(1))))
-                    n_head += 1
-                elif style == "Title":
-                    ir.blocks.append(Block(type="heading", text=text, level=1))
-                    n_head += 1
-                elif _LIST_STYLE.search(style) or child.find(".//{*}numPr") is not None:
-                    ir.blocks.append(Block(type="list_item", text=text))
-                else:
-                    ir.blocks.append(Block(type="paragraph", text=text))
-            for blip in child.iter(_BLIP):
-                rid = blip.get(_R_EMBED)
-                part = rels.get(rid) if rid else None
-                blob = getattr(part, "blob", None)
-                if not blob or _too_small(blob):
+        document = docx.Document(io.BytesIO(data))
+        ir = DocIR(meta={"parser": "docx"})
+        rels = document.part.related_parts
+        n_img = n_table = n_head = 0
+
+        for child in document.element.body.iterchildren():
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                para = Paragraph(child, document)
+                text = para.text.strip()
+                style = (para.style.name or "") if para.style is not None else ""
+                if text:
+                    if m := _HEADING_STYLE.match(style):
+                        ir.blocks.append(Block(type="heading", text=text, level=int(m.group(1))))
+                        n_head += 1
+                    elif style == "Title":
+                        ir.blocks.append(Block(type="heading", text=text, level=1))
+                        n_head += 1
+                    elif _LIST_STYLE.search(style) or child.find(".//{*}numPr") is not None:
+                        ir.blocks.append(Block(type="list_item", text=text))
+                    else:
+                        ir.blocks.append(Block(type="paragraph", text=text))
+                for blip in child.iter(_BLIP):
+                    rid = blip.get(_R_EMBED)
+                    part = rels.get(rid) if rid else None
+                    blob = getattr(part, "blob", None)
+                    if not blob or _too_small(blob):
+                        continue
+                    n_img += 1
+                    image_id = f"img{n_img}"
+                    ir.images[image_id] = (blob, _image_mime(getattr(part, "content_type", None)))
+                    ir.blocks.append(Block(type="image", attrs={"image_id": image_id}))
+            elif tag == "tbl":
+                table = Table(child, document)
+                rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+                rows = [r for r in rows if any(r)]
+                if rows:
+                    n_table += 1
+                    ir.blocks.append(Block(type="table", table={"rows": rows, "header_rows": 1}))
+        _attach_captions(ir.blocks)
+        ir.report = {"headings": n_head, "tables": n_table, "images": n_img}
+        return ir
+
+    @staticmethod
+    def pptx(data: bytes, filename: str = "") -> DocIR:
+        from pptx import Presentation
+        from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
+
+        prs = Presentation(io.BytesIO(data))
+        ir = DocIR(meta={"parser": "pptx", "page_count": len(prs.slides)})
+        n_img = n_table = 0
+        emu_w = int(prs.slide_width or 1)
+
+        for page, slide in enumerate(prs.slides, start=1):
+            title_shape = None
+            for sh in slide.placeholders:
+                if sh.placeholder_format.type in (
+                    PP_PLACEHOLDER.TITLE,
+                    PP_PLACEHOLDER.CENTER_TITLE,
+                ):
+                    title_shape = sh
+                    break
+            title = title_shape.text_frame.text.strip() if title_shape is not None else ""
+            ir.blocks.append(
+                Block(type="heading", text=title or f"第 {page} 页", level=1, page=page)
+            )
+
+            def walk(shapes: Any) -> list[Any]:
+                out = []
+                for sh in shapes:
+                    if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+                        out.extend(walk(sh.shapes))
+                    else:
+                        out.append(sh)
+                return out
+
+            for sh in sorted(walk(slide.shapes), key=_shape_order):
+                if title_shape is not None and sh.shape_id == title_shape.shape_id:
                     continue
-                n_img += 1
-                image_id = f"img{n_img}"
-                ir.images[image_id] = (blob, _image_mime(getattr(part, "content_type", None)))
-                ir.blocks.append(Block(type="image", attrs={"image_id": image_id}))
-        elif tag == "tbl":
-            table = Table(child, document)
-            rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
-            rows = [r for r in rows if any(r)]
-            if rows:
-                n_table += 1
-                ir.blocks.append(Block(type="table", table={"rows": rows, "header_rows": 1}))
-    _attach_captions(ir.blocks)
-    ir.report = {"headings": n_head, "tables": n_table, "images": n_img}
-    return ir
+                bbox = _emu_bbox(sh, emu_w)
+                if sh.has_text_frame:
+                    for para in sh.text_frame.paragraphs:
+                        text = "".join(r.text for r in para.runs).strip()
+                        if not text:
+                            continue
+                        is_list = para.level > 0 or para._p.find(".//{*}buChar") is not None
+                        ir.blocks.append(
+                            Block(
+                                type="list_item" if is_list else "paragraph",
+                                text=text,
+                                page=page,
+                                bbox=bbox,
+                                attrs={"indent": para.level} if para.level else {},
+                            )
+                        )
+                elif getattr(sh, "has_table", False) and sh.has_table:
+                    rows = [[c.text.strip() for c in r.cells] for r in sh.table.rows]
+                    rows = [r for r in rows if any(r)]
+                    if rows:
+                        n_table += 1
+                        ir.blocks.append(
+                            Block(
+                                type="table",
+                                table={"rows": rows, "header_rows": 1},
+                                page=page,
+                                bbox=bbox,
+                            )
+                        )
+                elif sh.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                    blob = sh.image.blob
+                    if _too_small(blob):
+                        continue
+                    n_img += 1
+                    image_id = f"img{n_img}"
+                    ir.images[image_id] = (blob, _image_mime(sh.image.content_type))
+                    ir.blocks.append(
+                        Block(type="image", page=page, bbox=bbox, attrs={"image_id": image_id})
+                    )
+            if slide.has_notes_slide:
+                notes = slide.notes_slide.notes_text_frame.text.strip()
+                if notes:
+                    ir.blocks.append(Block(type="paragraph", text=f"备注：{notes}", page=page))
+        _attach_captions(ir.blocks)
+        ir.report = {"pages": len(prs.slides), "tables": n_table, "images": n_img}
+        return ir
 
 
 _CAPTION = re.compile(r"^(?:图|表|Figure|Fig\.|Table)\s*[\d一二三四五六七八九十]+[-.\d]*", re.I)
@@ -119,84 +206,6 @@ def _attach_captions(blocks: list[Block]) -> None:
 
 def _shape_order(shape: Any) -> tuple[int, int]:
     return (int(shape.top or 0), int(shape.left or 0))
-
-
-def parse_pptx(data: bytes, filename: str = "") -> DocIR:
-    from pptx import Presentation
-    from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
-
-    prs = Presentation(io.BytesIO(data))
-    ir = DocIR(meta={"parser": "pptx", "page_count": len(prs.slides)})
-    n_img = n_table = 0
-    emu_w = int(prs.slide_width or 1)
-
-    for page, slide in enumerate(prs.slides, start=1):
-        title_shape = None
-        for sh in slide.placeholders:
-            if sh.placeholder_format.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE):
-                title_shape = sh
-                break
-        title = title_shape.text_frame.text.strip() if title_shape is not None else ""
-        ir.blocks.append(Block(type="heading", text=title or f"第 {page} 页", level=1, page=page))
-
-        def walk(shapes: Any) -> list[Any]:
-            out = []
-            for sh in shapes:
-                if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
-                    out.extend(walk(sh.shapes))
-                else:
-                    out.append(sh)
-            return out
-
-        for sh in sorted(walk(slide.shapes), key=_shape_order):
-            if title_shape is not None and sh.shape_id == title_shape.shape_id:
-                continue
-            bbox = _emu_bbox(sh, emu_w)
-            if sh.has_text_frame:
-                for para in sh.text_frame.paragraphs:
-                    text = "".join(r.text for r in para.runs).strip()
-                    if not text:
-                        continue
-                    is_list = para.level > 0 or para._p.find(".//{*}buChar") is not None
-                    ir.blocks.append(
-                        Block(
-                            type="list_item" if is_list else "paragraph",
-                            text=text,
-                            page=page,
-                            bbox=bbox,
-                            attrs={"indent": para.level} if para.level else {},
-                        )
-                    )
-            elif getattr(sh, "has_table", False) and sh.has_table:
-                rows = [[c.text.strip() for c in r.cells] for r in sh.table.rows]
-                rows = [r for r in rows if any(r)]
-                if rows:
-                    n_table += 1
-                    ir.blocks.append(
-                        Block(
-                            type="table",
-                            table={"rows": rows, "header_rows": 1},
-                            page=page,
-                            bbox=bbox,
-                        )
-                    )
-            elif sh.shape_type == MSO_SHAPE_TYPE.PICTURE:
-                blob = sh.image.blob
-                if _too_small(blob):
-                    continue
-                n_img += 1
-                image_id = f"img{n_img}"
-                ir.images[image_id] = (blob, _image_mime(sh.image.content_type))
-                ir.blocks.append(
-                    Block(type="image", page=page, bbox=bbox, attrs={"image_id": image_id})
-                )
-        if slide.has_notes_slide:
-            notes = slide.notes_slide.notes_text_frame.text.strip()
-            if notes:
-                ir.blocks.append(Block(type="paragraph", text=f"备注：{notes}", page=page))
-    _attach_captions(ir.blocks)
-    ir.report = {"pages": len(prs.slides), "tables": n_table, "images": n_img}
-    return ir
 
 
 def _emu_bbox(shape: Any, slide_width: int) -> list[float] | None:

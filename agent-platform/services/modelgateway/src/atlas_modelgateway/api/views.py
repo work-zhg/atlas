@@ -276,7 +276,7 @@ def market_model_out(
     grants: list[GrantOut] | None = None,
     keys: int = 0,
 ) -> ModelOut:
-    """从模型市场添加的模型（market.MarketView），和本企业登记的模型放在同一张表里。没有线路：
+    """从模型市场添加的模型（market.Adoption），和本企业登记的模型放在同一张表里。没有线路：
     上游在平台，企业看不到。"""
     limit = view.limit()
     return ModelOut(
@@ -364,7 +364,7 @@ def key_out(
 
 
 def internal_model_out(row: Any, provider: str = "", status: str = "available") -> InternalModelOut:
-    """row：本企业登记的模型（GwModel），或从模型市场添加的（market.MarketView）。"""
+    """row：本企业登记的模型（GwModel），或从模型市场添加的（market.Adoption）。"""
     caps = ModelCaps.from_json(row.caps)
     return InternalModelOut(
         name=row.name,

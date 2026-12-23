@@ -89,7 +89,7 @@
       "methods": [
         [
           "+",
-          "settle(result, *, withdraw)（只一次）"
+          "settled（只一次）"
         ]
       ],
       "at": [
@@ -132,6 +132,10 @@
         [
           "+",
           "expires_in(wait_s, deadline_left) -> float | None"
+        ],
+        [
+          "+",
+          "own_timer(wait_s, deadline_left) -> float | None"
         ]
       ],
       "at": [
@@ -148,7 +152,7 @@
       "methods": [
         [
           "+",
-          "from_server(answer, request) -> AcpResult"
+          "from_server(result, error, request) -> AcpResult"
         ],
         [
           "+",

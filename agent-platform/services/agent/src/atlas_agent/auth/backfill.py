@@ -23,8 +23,8 @@ from sqlalchemy import select
 from ..db.models import Agent
 from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, use_identity
+from ..services.agent_registrar import AgentRegistrar
 from .catalog import AGENT_DATA
-from .digital import AgentIdentity
 from .uc import UCClient, UCError
 
 __all__ = ["backfill_agent_identity"]
@@ -61,12 +61,12 @@ async def _backfill_owner(
     uc: UCClient, owner: UUID, agents: Sequence[Agent], *, dry_run: bool
 ) -> tuple[int, int]:
     """一个负责人的智能体 → (补建了几个数字员工，登记了几个)。"""
-    identity = AgentIdentity(uc)
+    registrar = AgentRegistrar(uc)
     missing = [a for a in agents if a.digital_employee_uid is None]
     if not dry_run:
         # 逐个：一次性的补登记命令，用户中心一次建一个数字员工
         for agent in missing:
-            await identity.ensure_digital_employee(agent, owner=owner)
+            await registrar.ensure_digital_employee(agent, owner=owner)
     acls = await uc.data_acls(AGENT_DATA, [str(a.agent_uuid) for a in agents])
     fresh = [a for a in agents if not acls[str(a.agent_uuid)]]
     if fresh and not dry_run:

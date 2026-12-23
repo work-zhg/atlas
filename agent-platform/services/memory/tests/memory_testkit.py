@@ -66,10 +66,10 @@ async def add_scope(
     check_permission: bool = False,
     description: str = "",
 ) -> None:
-    from atlas_memory.scopes import ScopeService
+    from atlas_memory.instance.registry import InstanceRegistry
 
     async with get_sessionmaker()() as session:
-        await ScopeService(session).create(
+        await InstanceRegistry(session).define_scope(
             code=code,
             description=description,
             key_fields=key_fields,

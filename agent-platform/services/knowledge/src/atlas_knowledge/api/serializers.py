@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from ..dataset.enhancements import normalize_enhancements
 from ..db.models import (
     ChildChunk,
     Dataset,
@@ -15,7 +16,6 @@ from ..db.models import (
     QueryLog,
     Segment,
 )
-from ..segment.enhance import normalize_enhancements
 
 __all__ = ["child_out", "dataset_out", "document_out", "query_out", "rule_out", "segment_out"]
 

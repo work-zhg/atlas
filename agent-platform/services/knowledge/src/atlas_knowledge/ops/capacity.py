@@ -24,6 +24,7 @@ from atlas_tenancy import TenantScope
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..dataset.retrieval_config import HYBRID_THRESHOLDS, SEMANTIC_THRESHOLDS
 from ..db.models import Document, TenantCapacity
 from ..document.limits import (
     CONTEXTUAL_DOC_CHARS,
@@ -34,7 +35,6 @@ from ..document.limits import (
 )
 from ..errors import Conflict
 from ..models.embedding import DEFAULT_EMBEDDING_MODEL
-from ..retrieval.pipeline import HYBRID_THRESHOLDS, SEMANTIC_THRESHOLDS
 from ..retrieval.retention import RETRIEVAL_LOG_DAYS
 from ..settings import KnowledgeSettings
 
@@ -110,6 +110,25 @@ class KnowledgeCapacity:
             .group_by(Document.tenant_uuid)
         )
         return {t: int(n or 0) for t, n in rows}
+
+    @staticmethod
+    async def total_used(session: AsyncSession) -> int:
+        """全部租户一共用了多少；调用方在系统范围里。"""
+        return int(await session.scalar(select(func.sum(Document.file_size))) or 0)
+
+    @staticmethod
+    async def custom_quotas(
+        session: AsyncSession, *, limit: int, offset: int
+    ) -> tuple[list[TenantCapacity], int]:
+        """单独定过份额的租户，最近改的在前 → (这一页, 总数)；调用方在系统范围里。"""
+        total = await session.scalar(select(func.count(TenantCapacity.id)))
+        rows = await session.scalars(
+            select(TenantCapacity)
+            .order_by(TenantCapacity.updated_at.desc(), TenantCapacity.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
 
     async def check(self, session: AsyncSession, incoming: int) -> None:
         u = await self.usage(session)

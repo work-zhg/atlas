@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -252,15 +252,6 @@ class AgentRepository:
         )
         return int((await self._session.execute(stmt)).scalar_one()) + 1
 
-    async def archive_threads_of(self, agent_id: UUID) -> int:
-        """删除 agent 时关联会话保留但置 archived（文档 §11.1）。"""
-        stmt = (
-            update(Thread)
-            .where(Thread.agent_uuid == agent_id, Thread.status != "archived")
-            .values(status="archived")
-        )
-        return int((await self._session.execute(stmt)).rowcount or 0)
-
     async def soft_delete(self, agent: Agent) -> None:
         """★ 归档而非物理删除。
 
@@ -270,7 +261,8 @@ class AgentRepository:
           2. agent_version 随 agent 级联删除，而 run.agent_version_id 正是靠它
              解释"这条历史会话当时用的哪份配置"（§5.4）。删掉 agent 等于把 §5.4
              要保住的东西亲手毁掉。
-        所以 DELETE 的语义落为归档：agent 置 archived，其会话一并归档。
+        所以 DELETE 的语义落为归档：agent 置 archived，
+        会话由会话领域跟着归档（AgentArchived 事件）。
         """
         agent.status = "archived"
         agent.updated_at = func.now()

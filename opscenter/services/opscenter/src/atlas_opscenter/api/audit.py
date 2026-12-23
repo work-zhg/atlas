@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from ..audit import AuditFilter, search
+from ..audit import AuditFilter, AuditLog
 from .deps import AuditorDep, SessionDep
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
@@ -25,7 +25,9 @@ async def list_audit(
     before: datetime | None = None,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
-    rows = await search(session, AuditFilter(action, module, tenant, operator, before, limit))
+    rows = await AuditLog.search(
+        session, AuditFilter(action, module, tenant, operator, before, limit)
+    )
     return [
         {
             "id": str(r.audit_uuid),

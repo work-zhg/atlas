@@ -26,6 +26,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-devicegw}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # 停机时连接器的长连接会被断开，各自随机等一会儿再重连（落到别的副本）；默认宽限期够用
       initContainers:
@@ -34,15 +36,26 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_devicegw", "migrate"]
-          env: &devicegw-db
-            - {name: ATLAS_DEVICEGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_devicegw"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_devicegw", "params", "seed", "/etc/atlas/params.json"]
-          env: *devicegw-db
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/devicegw.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-devicegw, items: [{key: devicegw.yaml, path: devicegw.yaml}]}
+              - secret:
+                  name: atlas-devicegw
+                  items:
+                    - {key: internal_token, path: devicegw.secrets/internal_token}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: devicegw, path: devicegw.secrets/ops_api_key}
         - name: params
           configMap: {name: atlas-params-devicegw}
       containers:
@@ -52,15 +65,9 @@ spec:
           command: ["python", "-m", "atlas_devicegw", "serve"]
           ports: [{containerPort: 8095, name: http}]
           env:
-            - {name: ATLAS_DEVICEGW_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_devicegw"}
-            - {name: ATLAS_DEVICEGW_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            - name: ATLAS_DEVICEGW_INTERNAL_TOKEN
-              valueFrom: {secretKeyRef: {name: atlas-devicegw, key: internal_token}}
-            # 运营接口（/ops/v1）的签名密钥：运营中心（48-opscenter.yaml）改系统参数时核对（apply.sh 建 atlas-ops-keys）
-            - name: ATLAS_DEVICEGW_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: devicegw}}
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8095}
             periodSeconds: 5

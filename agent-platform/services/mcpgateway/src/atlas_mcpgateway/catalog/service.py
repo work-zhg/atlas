@@ -30,7 +30,7 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from ..audit import AuditLog
 from ..db.models import McpService, McpTool
 from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid
@@ -41,6 +41,7 @@ from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
 from ..upstream.credentials import UpstreamCredential
 from ..upstream.gateway import UpstreamGateway
+from ..upstream.kinds import ServiceKind
 from ..upstream.mcp import TRANSPORTS
 from ..upstream.spec import Discovered, UpstreamSpec
 from .definitions import (
@@ -77,17 +78,18 @@ def _http_url(value: Any, label: str, *, required: bool = True) -> str:
 
 def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     """接口给的连接 → 存库的形状；不合规抛 Invalid。"""
-    if kind == "mcp":
+    kind = ServiceKind.parse(kind)
+    if kind == ServiceKind.MCP:
         transport = str(raw.get("transport") or "streamable")
         if transport not in TRANSPORTS:
             raise Invalid("传输只能是 streamable（Streamable HTTP）或 sse（旧版协议）")
         return {"url": _http_url(raw.get("url"), "MCP Server 地址"), "transport": transport}
-    if kind == "rest":
+    if kind == ServiceKind.REST:
         return {
             "base_url": _http_url(raw.get("base_url"), "Base URL"),
             "spec_url": _http_url(raw.get("spec_url"), "OpenAPI 地址", required=False),
         }
-    if kind == "grpc":
+    if kind == ServiceKind.GRPC:
         address = str(raw.get("address") or "").strip()
         if not _ADDRESS.match(address):
             raise Invalid("gRPC 地址写成 host:port")
@@ -98,7 +100,7 @@ def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
         if discovery not in _DISCOVERY:
             raise Invalid("方法发现只能是 reflection（服务端反射）或 descriptor（上传描述文件）")
         return {"address": address, "tls": tls, "discovery": discovery, "services": []}
-    raise Invalid(f"不支持的服务类型 {kind}")
+    raise AssertionError(kind)
 
 
 def _defined(
@@ -195,7 +197,7 @@ class ServiceCatalog:
         cred = UpstreamCredential.validate(
             kind, credential, secret or sealed, previous=previous.credential if previous else None
         )
-        if kind == "grpc" and conn["discovery"] == "descriptor" and descriptor is None:
+        if kind == ServiceKind.GRPC and conn["discovery"] == "descriptor" and descriptor is None:
             if previous is not None and previous.descriptor is not None:
                 descriptor = previous.descriptor
             else:
@@ -251,7 +253,7 @@ class ServiceCatalog:
                 code="SERVICE_EXISTS",
             )
         if self.platform:
-            if kind == "mcp":
+            if kind == ServiceKind.MCP:
                 raise Invalid("平台服务只能是 REST、gRPC 转换（工具在登记时定好，不从上游拉）")
             visibility = "public"
         if visibility not in ("public", "private"):
@@ -267,7 +269,7 @@ class ServiceCatalog:
             service=name,
         )
         tools = self._pick(name, preview, selected)
-        if kind == "grpc":
+        if kind == ServiceKind.GRPC:
             conn["services"] = preview.found.services
         row = self.repo.service_model(
             name=name,
@@ -290,7 +292,7 @@ class ServiceCatalog:
         for t in tools:
             t.service_uuid = row.uuid
             self.session.add(t)
-        if kind == "mcp":
+        if kind == ServiceKind.MCP:
             row.fetched_at = utcnow()
             row.content_hash = content_hash(t.digest for t in tools)
         await self.session.flush()
@@ -328,14 +330,14 @@ class ServiceCatalog:
         if self.platform:
             logger.info("平台服务 %s：%s（%s）%s", target, action, actor, detail)
             return
-        audit.record(self.session, actor=actor, action=action, target=target, **detail)
+        AuditLog.record(self.session, actor=actor, action=action, target=target, **detail)
 
     def _pick(self, service: str, preview: Preview, selected: Sequence[str]) -> list[McpTool]:
         found = preview.found
-        if found.kind == "mcp":
+        if found.kind == ServiceKind.MCP:
             return [tool_from(d, self.repo.tool_model) for d in preview.definitions]
         wanted = list(dict.fromkeys(selected))
-        if found.kind == "rest":
+        if found.kind == ServiceKind.REST:
             by_key = {o.key: o for o in found.operations}
             ops = [by_key.get(k) for k in wanted]
             missing = [k for k, o in zip(wanted, ops, strict=True) if o is None]
@@ -404,11 +406,11 @@ class ServiceCatalog:
                 row.kind, conn, UpstreamCredential.of(row.credential, None), platform=self.platform
             )
         )
-        if row.kind == "grpc":
+        if row.kind == ServiceKind.GRPC:
             conn["services"] = row.connection.get("services") or []
         row.connection, row.pass_identity, row.updated_by = conn, pass_identity, actor
         self._audit(actor=actor, action="service.connection", target=name, connection=conn)
-        if row.kind == "mcp":
+        if row.kind == ServiceKind.MCP:
             await self.refresh(row)
         return row
 
@@ -470,7 +472,7 @@ class ServiceCatalog:
         gRPC 同时换成新的描述（已有工具的映射按类型名引用，新描述里没了的类型调用时会报错）。
         """
         row = await self._editable(name)
-        if row.kind == "mcp":
+        if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具从上游拉取，用「立即刷新」")
         preview = await self.preview_of(row, descriptor=descriptor)
         existing = {t.name for t in await self.repo.tools(row, include_removed=True)}
@@ -478,7 +480,7 @@ class ServiceCatalog:
         for t in tools:
             t.service_uuid = row.uuid
             self.session.add(t)
-        if row.kind == "grpc":
+        if row.kind == ServiceKind.GRPC:
             row.descriptor = preview.found.descriptor
             row.connection = {**row.connection, "services": preview.found.services}
         await self.session.flush()
@@ -509,7 +511,7 @@ class ServiceCatalog:
     ) -> Sequence[McpTool]:
         """REST：手工添加接口（管理页面一次一个；登记文件里可以有好几个）。"""
         row = await self._editable(name)
-        if row.kind != "rest":
+        if row.kind != ServiceKind.REST:
             raise Invalid("只有 REST 转换的服务能手工添加接口")
         taken = {t.name for t in await self.repo.tools(row, include_removed=True)}
         rows = []
@@ -544,7 +546,7 @@ class ServiceCatalog:
         """REST / gRPC：改描述、副作用（REST 还能改映射）。工具名不能改：它是智能体配置里的
         引用、用户中心里工具级授权的数据标识。"""
         row = await self._editable(name)
-        if row.kind == "mcp":
+        if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具定义来自上游，不能在网关里改")
         tool = await self.repo.tool(row, tool_name)
         if effect is not None and effect not in ("read", "write", "destructive"):
@@ -553,7 +555,7 @@ class ServiceCatalog:
             raise Invalid("描述不能为空")
         new_desc = description.strip() if description is not None else tool.description
         new_effect = effect or tool.effect
-        if row.kind == "rest":
+        if row.kind == ServiceKind.REST:
             new_mapping = rest_up.validate(
                 {**(tool.mapping or {}), **mapping} if mapping is not None else tool.mapping or {}
             )
@@ -582,7 +584,7 @@ class ServiceCatalog:
     async def delete_tool(self, name: str, tool_name: str, *, actor: str) -> None:
         """REST / gRPC：删掉一个工具；发 tools_removed（授权删掉用户中心里它的对象和授权）。"""
         row = await self._editable(name)
-        if row.kind == "mcp":
+        if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具来自上游，不能删除，可以停用")
         tool = await self.repo.tool(row, tool_name)
         await self.session.delete(tool)

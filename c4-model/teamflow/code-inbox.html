@@ -144,7 +144,7 @@
         ],
         [
           "-",
-          "deliver(event, uid)"
+          "batch"
         ]
       ]
     },
@@ -228,7 +228,7 @@
         2.4,
         3.9
       ],
-      "responsibility": "企业微信应用消息。",
+      "responsibility": "企业微信应用消息。★ 还没有实现（issue/design/D22）：现在只有站内通知。",
       "methods": [
         [
           "+",
@@ -244,7 +244,7 @@
         3.7,
         3.9
       ],
-      "responsibility": "钉钉工作通知。",
+      "responsibility": "钉钉工作通知。★ 还没有实现（issue/design/D22）：现在只有站内通知。",
       "methods": [
         [
           "+",
@@ -261,7 +261,7 @@
         0.25
       ],
       "stereotype": "领域服务",
-      "responsibility": "定时任务，每天一次：给打开了邮件汇总的团队的成员，列出他没处理的待办，发一封邮件。",
+      "responsibility": "定时任务，每天一次：给打开了邮件汇总的团队的成员，列出他没处理的待办，发一封邮件。★ 还没有实现（issue/design/D22）：现在只有站内通知。",
       "methods": [
         [
           "+",
@@ -282,11 +282,11 @@
       "methods": [
         [
           "+",
-          "lock_cursor() · advance(cursor)"
+          "lock_cursor()"
         ],
         [
           "+",
-          "add_notification（冲突忽略）"
+          "add_notifications(notices)（冲突忽略）"
         ],
         [
           "+",

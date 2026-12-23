@@ -41,7 +41,7 @@ from atlas_agent.credentials.kinds import (
     PrivateKeyRejected,
     normalize_path,
 )
-from atlas_agent.credentials.sites.builtin import BUILTIN_SITES, builtin_host_keys
+from atlas_agent.credentials.sites.builtin import BuiltinSites
 from atlas_agent.credentials.sites.values import HostKeys, Site, SshEndpoint
 from atlas_agent.credentials.store.values import OpenCredential
 from atlas_agent.ids import uuid7
@@ -66,8 +66,10 @@ from pydantic import SecretStr
 from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox
 
 KINDS = CredentialKinds()
-GITHUB = BUILTIN_SITES["github"]
-GITLAB = BUILTIN_SITES["gitlab"]
+GITHUB = BuiltinSites.get("github")
+assert GITHUB is not None
+GITLAB = BuiltinSites.get("gitlab")
+assert GITLAB is not None
 
 
 def _custom(text: str) -> Site:
@@ -371,7 +373,7 @@ def test_ssh_layout_one_block_per_endpoint_and_skips_untrusted_hosts() -> None:
     a = _opened("ssh", "a", ["ssh:github.com:22", "ssh:git.corp:2222"], _key())
     b = _opened("ssh", "b", ["ssh:old.corp:22"], _key())
     github = SshEndpoint("github.com")
-    known = {github: builtin_host_keys(github), corp: _host_keys(corp)}  # old.corp 身份变了
+    known = {github: BuiltinSites.host_keys(github), corp: _host_keys(corp)}  # old.corp 身份变了
     files, include = SshHomeLayout.build([a, b], known)  # type: ignore[arg-type]
     names = {f.name for f in files}
     assert names == {"config", "known_hosts", f"key-{a.credential.credential_uuid.hex}"}
@@ -557,7 +559,7 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     monkeypatch.setattr(cls, "_browser", plan)
     monkeypatch.setattr(cls, "_credentials", credentials)
     monkeypatch.setattr(cls, "_model", nothing)
-    monkeypatch.setattr(caps_mod, "sees_images", nothing)
+    monkeypatch.setattr(caps_mod.ModelResolver, "sees_images", nothing)
     monkeypatch.setattr(caps_mod, "browser_hint", lambda *_a, **_k: "## 浏览器")
     assembly = cls(get_settings(), None)  # type: ignore[arg-type]
     segment = SimpleNamespace(spec=SimpleNamespace(model=SimpleNamespace(model="m"), tool_names=()))

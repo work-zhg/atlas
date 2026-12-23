@@ -318,41 +318,31 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
         visibility="private",
     )
     # Agent：建时默认分配全部公有模型，马上能用
-    r = await client.post(
-        "/internal/client-keys",
-        headers=as_app(),
-        json={"client_type": "Agent", "client_code": "agent-1", "name": "编程助手"},
+    r = await client.put(
+        "/api/v1/keys/clients/Agent/agent-1", headers=as_app(), json={"name": "编程助手"}
     )
     body = r.json()
     assert body["status"] == "active" and [m["name"] for m in body["models"]] == ["m1"]
     assert body["models"][0]["interfaces"] == ["chat"] and body["models"][0]["params"] == []
-    secret = body["key"]
+    assert body["key"] is None  # 原文只有 credential 给
+    secret = (
+        await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
+    ).json()["key"]
+    assert secret
     # 再取一次是同一把（原文加密存，取得回来）
-    r = await client.get(
-        "/internal/client-keys",
-        headers=as_app(),
-        params={"client_type": "Agent", "client_code": "agent-1"},
-    )
+    r = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert r.json()["key"] == secret
     # Service 也默认带公有对话模型（新企业初始化配系统功能模型）
-    r = await client.post(
-        "/internal/client-keys",
-        headers=as_app(),
-        json={"client_type": "Service", "client_code": "session-title"},
-    )
+    r = await client.put("/api/v1/keys/clients/Service/session-title", headers=as_app(), json={})
     assert r.json()["status"] == "active" and [m["name"] for m in r.json()["models"]] == ["m1"]
     # 别的应用不能操作；缺租户 401
     assert (
-        await client.post(
-            "/internal/client-keys",
-            headers=as_app("kb"),
-            json={"client_type": "Agent", "client_code": "x"},
-        )
+        await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app("kb"))
     ).status_code == 403
     assert (
-        await client.get("/internal/models", headers={"X-Caller-App": "atlas"})
+        await client.get("/api/v1/models", headers={"X-Caller-App": "atlas"})
     ).status_code == 401
-    models = (await client.get("/internal/models", headers=as_app())).json()["models"]
+    models = (await client.get("/api/v1/models", headers=as_app())).json()
     assert {m["name"] for m in models} == {"m1", "m2"} and models[0]["provider"] == "deepseek"
     assert {m["status"] for m in models} == {"available"}
     # 账号异常（如余额用完）：线路都不能用 → 目录和 Key 里都标不可用，应用据此置灰
@@ -360,13 +350,9 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
 
     health = client._transport.app.state.health  # type: ignore[attr-defined]
     await health.mark(UUID(a["id"]), AccountIssue.NO_BALANCE)
-    models = (await client.get("/internal/models", headers=as_app())).json()["models"]
+    models = (await client.get("/api/v1/models", headers=as_app())).json()
     assert {m["status"] for m in models} == {"unavailable"}
-    r = await client.get(
-        "/internal/client-keys",
-        headers=as_app(),
-        params={"client_type": "Agent", "client_code": "agent-1"},
-    )
+    r = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert [m["status"] for m in r.json()["models"]] == ["unavailable"]
     await health.clear(UUID(a["id"]))
     # 管理员重置客户端 Key：旧的再保留一会儿
@@ -378,12 +364,51 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
         if k["client_code"] == "agent-1"
     ]
     await client.post(f"/api/v1/keys/{key['id']}/reset", headers=A)
-    r = await client.get(
-        "/internal/client-keys",
-        headers=as_app(),
-        params={"client_type": "Agent", "client_code": "agent-1"},
-    )
+    r = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert r.json()["key"] != secret
+
+
+async def test_only_the_owning_app_reaches_client_keys(client: httpx.AsyncClient) -> None:
+    a = await _account(client)
+    await _model(client, "m1", [{"account_id": a["id"]}], visibility="public")
+    url = "/api/v1/keys/clients/Agent/agent-1"
+    assert (await client.put(url, headers=as_app(), json={"name": "助手"})).status_code == 200
+    # 经外网网关来的（X-Caller-App 被改写成 gateway），管理员也不行
+    for who in (as_app("gateway"), {**A, "X-Caller-App": "gateway"}, A):
+        assert (await client.get(f"{url}/credential", headers=who)).status_code == 403
+        assert (await client.put(url, headers=who, json={})).status_code == 403
+        assert (await client.patch(url, headers=who, json={"name": "x"})).status_code == 403
+        assert (await client.delete(url, headers=who)).status_code == 403
+    # 目录同理：经网关的按人给，没写人的 401
+    r = await client.get("/api/v1/models", headers={**A, "X-Caller-App": "gateway"})
+    assert "routes" in r.json()[0]
+    r = await client.get("/api/v1/models", headers=as_app("gateway"))
+    assert r.status_code == 401
+    # 改名、删除；没有的
+    r = await client.patch(url, headers=as_app(), json={"name": "新名字"})
+    assert (r.json()["name"], r.json()["key"]) == ("新名字", None)
+    assert (await client.delete(url, headers=as_app())).json() == {"deleted": True}
+    assert (await client.delete(url, headers=as_app())).json() == {"deleted": False}
+    assert (await client.get(f"{url}/credential", headers=as_app())).status_code == 404
+    r = await client.put("/api/v1/keys/clients/Nope/x", headers=as_app(), json={})
+    assert (r.status_code, r.json()["code"]) == (404, "CLIENT_TYPE_UNKNOWN")
+
+
+async def test_old_internal_paths_still_work_during_upgrade(client: httpx.AsyncClient) -> None:
+    a = await _account(client)
+    await _model(client, "m1", [{"account_id": a["id"]}], visibility="public")
+    slot = {"client_type": "Agent", "client_code": "old"}
+    old = "/internal/client-keys"
+    made = (await client.post(old, headers=as_app(), json={**slot, "name": "旧"})).json()
+    new = await client.get("/api/v1/keys/clients/Agent/old/credential", headers=as_app())
+    assert made["key"] and new.json() == made
+    assert (await client.get(old, headers=as_app(), params=slot)).json() == made
+    r = await client.patch(old, headers=as_app(), json={**slot, "name": "改"})
+    assert (r.json()["name"], r.json()["key"]) == ("改", made["key"])
+    assert (await client.get(old, headers=as_app("kb"), params=slot)).status_code == 403
+    models = (await client.get("/internal/models", headers=as_app())).json()["models"]
+    assert models == (await client.get("/api/v1/models", headers=as_app())).json()
+    assert (await client.delete(old, headers=as_app(), params=slot)).json() == {"deleted": True}
 
 
 async def test_tenants_are_isolated(client: httpx.AsyncClient) -> None:

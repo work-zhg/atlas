@@ -180,12 +180,12 @@
     {
       "from": "orch",
       "to": "adm",
-      "description": "admit_quota(grant)：通过本地校验后再查月/5h/24h 预算并扣 RPM"
+      "description": "admit_quota(grant)：通过本地校验后再查月预算并扣 RPM"
     },
     {
       "from": "adm",
       "to": "redis",
-      "description": "读月花费 + Lua 校验 5h/24h 滑动窗口桶 + Lua 原子递增 RPM",
+      "description": "读月花费 + Lua 原子递增 RPM",
       "technology": "Redis GET + EVAL"
     },
     {
@@ -246,7 +246,7 @@
     {
       "from": "met",
       "to": "db",
-      "description": "后台批量追加写入 gw_model_call（同时准入异步累加月花费与当前 5 分钟窗口桶）",
+      "description": "后台批量追加写入 gw_model_call（同时准入异步累加月花费）",
       "technology": "SQL/TCP（INSERT gw_model_call）"
     }
   ]

@@ -81,7 +81,7 @@
       "methods": [
         [
           "+",
-          "read(entries, limits) -> RawPackage"
+          "read_zip(data, limits) · read_dir(path, limits) -> RawPackage"
         ]
       ]
     },
@@ -130,6 +130,10 @@
       ],
       "responsibility": "和其它已发布技能的描述比相似度（字符 3-gram 的 Jaccard，中英文都适用、不引分词依赖），超过 0.8 记警告：两个描述太像，模型就分不清该用哪个。",
       "methods": [
+        [
+          "+",
+          "score(a, b) -> 0~1"
+        ],
         [
           "+",
           "scan(description, others, threshold) -> LayerResult"

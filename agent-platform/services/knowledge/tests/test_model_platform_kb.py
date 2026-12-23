@@ -20,7 +20,7 @@ from atlas_knowledge.models.model_platform import (
     ServiceKeys,
     parse_client,
 )
-from atlas_knowledge.models.remote_models import OpenAICompatibleEmbedding
+from atlas_knowledge.models.remote_models import RemoteEmbedding
 from atlas_knowledge.settings import KnowledgeSettings
 from conftest import TEST_TENANT, ops_request
 from sqlalchemy import delete, select
@@ -30,7 +30,7 @@ EMBEDDING = ("Service", "knowledge-embedding")
 
 
 class FakePlatform:
-    """平台的内部接口 GET /internal/client-keys：类型 + 编码 → 状态、原文、可用模型。"""
+    """平台的接口 GET /api/v1/keys/clients/{类型}/{编码}/credential → 状态、原文、可用模型。"""
 
     def __init__(self) -> None:
         self.keys: dict[tuple[str, str], dict[str, Any]] = {}
@@ -60,7 +60,9 @@ class FakePlatform:
         assert request.headers["x-tenant-id"] == TEST_TENANT
         if self.down:
             return httpx.Response(503)
-        slot = (request.url.params["client_type"], request.url.params["client_code"])
+        kind, code, last = request.url.path.removeprefix("/api/v1/keys/clients/").split("/")
+        assert last == "credential"
+        slot = (kind, code)
         if slot not in self.keys:
             return httpx.Response(404, json={"detail": "not found"})
         return httpx.Response(200, json=self.keys[slot])
@@ -219,7 +221,7 @@ def test_remote_embedding_uses_the_service_key_and_survives_a_reset(
 ) -> None:
     platform.assign(EMBEDDING, ["emb-a"], "sk-old")
     litellm = FakeLiteLLM("sk-old")
-    emb = OpenAICompatibleEmbedding(
+    emb = RemoteEmbedding(
         "emb-a",
         base_url="http://litellm:4000/v1",
         transport=httpx.MockTransport(litellm.handle),
@@ -269,7 +271,7 @@ async def test_meta_lists_the_models_of_the_service_keys(
     assert [m["provider"] for m in meta["rerank_models"]] == ["fastembed"]
 
 
-class RemoteEmbedding:
+class PlatformEmbedding:
     """模型平台上的向量模型（只看建库选了谁）。"""
 
     provider = "openai_compatible"
@@ -294,7 +296,7 @@ async def _embedding_of(client: Any, name: str, body: dict[str, Any]) -> tuple[s
 
 @pytest.mark.asyncio
 async def test_new_datasets_default_to_the_system_param_model(rt: Any, client: Any) -> None:
-    rt.registry.register_embedding(RemoteEmbedding())
+    rt.registry.register_embedding(PlatformEmbedding())
     await client._transport.app.state.capacity.config.register()
     path = f"/ops/v1/configs/{DEFAULT_EMBEDDING_MODEL.name}"
     try:

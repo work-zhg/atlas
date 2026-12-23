@@ -5,33 +5,6 @@
 """
 
 from . import form
-from .flow import (
-    Issue,
-    ancestors,
-    deps,
-    descendants,
-    downstreams,
-    exec_roles,
-    new_structure,
-    node_ids,
-    normalize,
-    review_roles,
-    roots,
-    validate,
-)
+from .flow import FlowStructure, Issue
 
-__all__ = [
-    "Issue",
-    "ancestors",
-    "deps",
-    "descendants",
-    "downstreams",
-    "exec_roles",
-    "form",
-    "new_structure",
-    "node_ids",
-    "normalize",
-    "review_roles",
-    "roots",
-    "validate",
-]
+__all__ = ["FlowStructure", "Issue", "form"]

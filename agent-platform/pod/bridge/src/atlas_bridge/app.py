@@ -167,6 +167,6 @@ class BridgeApp:
         limit = self.config.outbox_full_limit_s
         while True:
             await asyncio.sleep(1.0)
-            if self.outbox.full_for() > limit:
+            if self.outbox.capacity.full_for() > limit:
                 logger.warning("发送缓冲持续满超过 %gs，断开上游连接", limit)
                 await self.server.close_current(CloseCode.INTERNAL_ERROR, "outbox full")

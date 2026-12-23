@@ -15,7 +15,7 @@ _middleware_for 的 if 链、server/services/meta.py 手写的目录条目。
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -78,21 +78,6 @@ FS_TOOL_NAMES: tuple[str, ...] = (
 )
 
 
-def filesystem_tools_for(tool_names: frozenset[str] | set[str]) -> list[str]:
-    """装配（assemble.build_graph）交给文件中间件的工具白名单。
-
-    未勾 filesystem 时传空表：kernel 不装 FilesystemMiddleware，模型看不到任何文件工具。
-    （它以前是恒装的脚手架 —— 大结果外置挂在上面；外置已归上下文管理。）
-
-    ★ 取代了原来的 filesystem_allowlist(tool_names, sandbox=)。那个函数既管
-      白名单又管 execute，还藏着一条隐式联动：**勾了 bash 就自动获得全部
-      文件工具**（理由是「bash 写的文件 read_file 要能读到」）。拆分后
-      execute 归 SandboxMiddleware，两者各勾各的：只勾 Shell 时模型只有 execute，
-      不会被偷偷补上文件工具。
-    """
-    return list(FS_TOOL_NAMES) if FILESYSTEM_TOOL in tool_names else []
-
-
 @dataclass(frozen=True)
 class StepView:
     """对话里怎么给人看一次工具调用：图标（前端图标名）、动作、从参数里取哪个字段当对象
@@ -109,9 +94,9 @@ class ToolDef:
 
     implemented: 本期是否接入 —— 目录里的 available 列。
     middleware:  装配进 agent 图的中间件工厂；None 表示该工具不经中间件
-                 提供（task 由 assemble.build_graph 按 spec.subagents 装）。
+                 提供（task 由 GraphBuilder 按 spec.subagents 装）。
     requires:    spec 层面的额外前提。不满足时该工具视同未接入，
-                 会出现在 unsupported_tools() 里 —— §13.2 不允许
+                 会出现在 unsupported() 里 —— §13.2 不允许
                  「勾了却静默不生效」。
     model_tool_names:
                  该注册项在**模型侧**实际出现的工具名。多数情况与 name 相同，
@@ -198,7 +183,7 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
         },
         implemented=True,
         # middleware=None：文件工具由 kernel 的 FilesystemMiddleware 提供（要注入工作区），
-        # 本表只决定白名单 —— 见 filesystem_tools_for 与 build_graph。
+        # 本表只决定白名单 —— 见 filesystem_tools 与 GraphBuilder。
     ),
     ToolDef(
         name=TODO_TOOL,
@@ -275,8 +260,6 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
     ),
 )
 
-_BY_NAME: dict[str, ToolDef] = {t.name: t for t in BUILTIN_TOOLS}
-
 #: 不在上表、由 server 交进来的平台工具（知识库检索、工具检索、看截图）在对话里怎么显示
 _SERVER_TOOL_STEPS: dict[str, StepView] = {
     "knowledge_search": StepView("book", "查找知识库", ("query",)),
@@ -286,87 +269,111 @@ _SERVER_TOOL_STEPS: dict[str, StepView] = {
 }
 
 
-def uses_workspace(tool_names: Iterable[str]) -> bool:
-    """勾的内置工具里有没有会读写工作目录的。"""
-    picked = set(tool_names)
-    return any(t.uses_workspace and t.name in picked for t in BUILTIN_TOOLS)
+class ToolRegistry:
+    """内置工具的唯一来源：目录、中间件装配、可用性、副作用类别、能不能接上，都从这张表派生。"""
+
+    def __init__(self, tools: Sequence[ToolDef] = BUILTIN_TOOLS) -> None:
+        self._tools = tuple(tools)
+
+    def catalog(self) -> tuple[ToolDef, ...]:
+        """全部内置工具（/v1/tools 的目录）。"""
+        return self._tools
+
+    def filesystem_tools(self, tool_names: Collection[str]) -> list[str]:
+        """装配（GraphBuilder）交给文件中间件的工具白名单。
+
+        未勾 filesystem 时传空表：kernel 不装 FilesystemMiddleware，模型看不到任何文件工具。
+        （它以前是恒装的脚手架 —— 大结果外置挂在上面；外置已归上下文管理。）
+
+        ★ 取代了原来的 filesystem_allowlist(tool_names, sandbox=)。那个函数既管
+          白名单又管 execute，还藏着一条隐式联动：**勾了 bash 就自动获得全部
+          文件工具**（理由是「bash 写的文件 read_file 要能读到」）。拆分后
+          execute 归 SandboxMiddleware，两者各勾各的：只勾 Shell 时模型只有 execute，
+          不会被偷偷补上文件工具。
+        """
+        return list(FS_TOOL_NAMES) if FILESYSTEM_TOOL in tool_names else []
+
+    def uses_workspace(self, tool_names: Iterable[str]) -> bool:
+        """勾的内置工具里有没有会读写工作目录的。"""
+        picked = set(tool_names)
+        return any(t.uses_workspace and t.name in picked for t in self._tools)
+
+    def step_views(self) -> dict[str, StepView]:
+        """平台自己的工具（模型侧名）→ 对话里怎么显示。
+        前端按它把工具调用说成人话（/v1/tools/steps）；
+        不在里面的（MCP、CLI 自己的工具）前端原样显示。"""
+        out = dict(_SERVER_TOOL_STEPS)
+        for tool in self._tools:
+            out.update(tool.steps)
+        return out
+
+    def effects(self, extra_tools: Iterable[Any] = ()) -> dict[str, ToolEffect]:
+        """模型可能调用的工具名 → 副作用类别。审批模式按它判定。
+
+        内置工具取注册表的声明；其余工具（MCP、知识库检索等）按 MCP 的约定看 metadata 里的
+        readOnlyHint —— MCP 工具的注解由 providers/mcp/native.py 放进 metadata，平台自己造的只读工具
+        也照此声明。
+        没声明只读的一律 EXTERNAL（最保守）；不在这张表里的工具，中间件同样按 EXTERNAL 处理。
+        """
+        out: dict[str, ToolEffect] = {}
+        for tool in self._tools:
+            out.update(tool.effects)
+        for tool in extra_tools:
+            metadata = getattr(tool, "metadata", None) or {}
+            read_only = metadata.get("readOnlyHint") is True
+            out.setdefault(tool.name, ToolEffect.READ if read_only else ToolEffect.EXTERNAL)
+        return out
+
+    def read_only(self, specs: Iterable[ToolSpec] = ()) -> frozenset[str]:
+        """server 交来的工具（MCP、知识库检索等）里声明了只读的：结果清掉后再调一次就能拿回来。
+
+        ★ 和 effects 同一个判据（MCP 的 readOnlyHint），只是这里看的是转成框架工具之前的 ToolSpec。
+        """
+        return frozenset(s.name for s in specs if s.annotations.get("readOnlyHint") is True)
+
+    def irreversible(self) -> frozenset[str]:
+        """不可逆的模型侧工具名（自动模式下不直接放行）。"""
+        return frozenset().union(*(t.irreversible for t in self._tools))
+
+    def middlewares(self, tool_names: Collection[str]) -> list[Any]:
+        """按 spec.tool_names 装配中间件。未知名字在这里忽略 ——
+        报告职责在 unsupported()，装配职责在这里，不重复。"""
+        out: list[Any] = []
+        for tool in self._tools:
+            if tool.name in tool_names and tool.middleware is not None:
+                out.append(tool.middleware())
+        return out
+
+    def resumable(self, tool_name: str) -> bool:
+        """接管时这个工具（模型侧名）能不能用同一个调用接上。外部工具（MCP 等）一律不能。"""
+        return any(tool_name in t.model_names() for t in self._tools if t.resumable)
+
+    def reminders(self, tool_names: Collection[str]) -> list[Any]:
+        """勾选的内置工具给出的提醒来源（ReminderSource），交给上下文管理。"""
+        return [
+            t.reminder() for t in self._tools if t.name in tool_names and t.reminder is not None
+        ]
+
+    def unsupported(self, spec: AgentSpec) -> list[str]:
+        """spec 里请求了但实际不生效的工具。
+
+        调用方应当把它报出来而不是静默忽略（§13.2）：
+          · 未知名字 / 本期未接入（implemented=False）
+          · requires 前提不满足（如 task 没配子智能体）
+          · mcp:* 放行 —— 可用性由 server 侧判定，解析不到时自会报错
+        """
+        by_name = {t.name: t for t in self._tools}
+        out: list[str] = []
+        for name in spec.tool_names:
+            if name.startswith(MCP_PREFIX):
+                continue
+            tool = by_name.get(name)
+            unavailable = tool is None or not tool.implemented
+            unmet = tool is not None and tool.requires is not None and not tool.requires(spec)
+            if unavailable or unmet:
+                out.append(name)
+        return sorted(out)
 
 
-def step_views() -> dict[str, StepView]:
-    """平台自己的工具（模型侧名）→ 对话里怎么显示。前端按它把工具调用说成人话（/v1/tools/steps）；
-    不在里面的（MCP、CLI 自己的工具）前端原样显示。"""
-    out = dict(_SERVER_TOOL_STEPS)
-    for tool in BUILTIN_TOOLS:
-        out.update(tool.steps)
-    return out
-
-
-def tool_effects(extra_tools: Iterable[Any] = ()) -> dict[str, ToolEffect]:
-    """模型可能调用的工具名 → 副作用类别。审批模式按它判定。
-
-    内置工具取注册表的声明；其余工具（MCP、知识库检索等）按 MCP 的约定看 metadata 里的
-    readOnlyHint —— MCP 工具的注解由 providers/mcp/native.py 放进 metadata，平台自己造的只读工具
-    也照此声明。
-    没声明只读的一律 EXTERNAL（最保守）；不在这张表里的工具，中间件同样按 EXTERNAL 处理。
-    """
-    out: dict[str, ToolEffect] = {}
-    for tool in BUILTIN_TOOLS:
-        out.update(tool.effects)
-    for tool in extra_tools:
-        metadata = getattr(tool, "metadata", None) or {}
-        read_only = metadata.get("readOnlyHint") is True
-        out.setdefault(tool.name, ToolEffect.READ if read_only else ToolEffect.EXTERNAL)
-    return out
-
-
-def read_only_tools(specs: Iterable[ToolSpec] = ()) -> frozenset[str]:
-    """server 交来的工具（MCP、知识库检索等）里声明了只读的：结果清掉后再调一次就能拿回来。
-
-    ★ 和 tool_effects 同一个判据（MCP 的 readOnlyHint），只是这里看的是转成框架工具之前的 ToolSpec。
-    """
-    return frozenset(s.name for s in specs if s.annotations.get("readOnlyHint") is True)
-
-
-def irreversible_tools() -> frozenset[str]:
-    """不可逆的模型侧工具名（自动模式下不直接放行）。"""
-    return frozenset().union(*(t.irreversible for t in BUILTIN_TOOLS))
-
-
-def middleware_for(tool_names: frozenset[str] | set[str]) -> list[Any]:
-    """按 spec.tool_names 装配中间件。未知名字在这里忽略 ——
-    报告职责在 unsupported_tools()，装配职责在这里，不重复。"""
-    out: list[Any] = []
-    for tool in BUILTIN_TOOLS:
-        if tool.name in tool_names and tool.middleware is not None:
-            out.append(tool.middleware())
-    return out
-
-
-def resumable(tool_name: str) -> bool:
-    """接管时这个工具（模型侧名）能不能用同一个调用接上。外部工具（MCP 等）一律不能。"""
-    return any(tool_name in t.model_names() for t in BUILTIN_TOOLS if t.resumable)
-
-
-def reminders_for(tool_names: frozenset[str] | set[str]) -> list[Any]:
-    """勾选的内置工具给出的提醒来源（ReminderSource），交给上下文管理。"""
-    return [t.reminder() for t in BUILTIN_TOOLS if t.name in tool_names and t.reminder is not None]
-
-
-def unsupported_tools(spec: AgentSpec) -> list[str]:
-    """spec 里请求了但实际不生效的工具。
-
-    调用方应当把它报出来而不是静默忽略（§13.2）：
-      · 未知名字 / 本期未接入（implemented=False）
-      · requires 前提不满足（如 task 没配子智能体）
-      · mcp:* 放行 —— 可用性由 server 侧判定，解析不到时自会报错
-    """
-    out: list[str] = []
-    for name in spec.tool_names:
-        if name.startswith(MCP_PREFIX):
-            continue
-        tool = _BY_NAME.get(name)
-        unavailable = tool is None or not tool.implemented
-        unmet = tool is not None and tool.requires is not None and not tool.requires(spec)
-        if unavailable or unmet:
-            out.append(name)
-    return sorted(out)
+#: 进程里用的那一份
+TOOL_REGISTRY = ToolRegistry()

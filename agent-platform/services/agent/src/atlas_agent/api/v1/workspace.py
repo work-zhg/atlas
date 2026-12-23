@@ -31,7 +31,7 @@ from ...schemas.workspace import (
     WorkspaceRefsOut,
     WorkspaceSearchOut,
 )
-from ...services.preview import PreviewService
+from ...services.preview import PreviewTokens
 from ...services.workspace import UploadTooLarge, WorkspaceService
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
@@ -194,7 +194,7 @@ async def create_preview(
     request: Request, redis: RedisDep, settings: SettingsDep, principal: PrincipalDep
 ) -> PreviewSessionOut:
     """签发预览令牌，根是这个人的全部文件。站点在 GET /v1/previews/{token}/… 下。"""
-    service = PreviewService(redis, settings)
+    service = PreviewTokens(redis, settings)
     token, expires_at = await service.issue_files(principal.uid)
     return PreviewSessionOut(
         base_url=service.base_url(token, request_base=str(request.base_url)),

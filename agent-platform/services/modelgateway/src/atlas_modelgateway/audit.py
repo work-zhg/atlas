@@ -8,8 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import GwAudit
 
-__all__ = ["record"]
+__all__ = ["AuditLog"]
 
 
-def record(session: AsyncSession, *, actor: str, action: str, target: str, **detail: Any) -> None:
-    session.add(GwAudit(actor=actor, action=action, target=target, detail=detail))
+class AuditLog:
+    """只追加；调用方在**同一个 session** 里记，随业务写入一起提交。"""
+
+    @staticmethod
+    def record(
+        session: AsyncSession, *, actor: str, action: str, target: str, **detail: Any
+    ) -> None:
+        session.add(GwAudit(actor=actor, action=action, target=target, detail=detail))

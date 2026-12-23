@@ -9,7 +9,7 @@ import asyncio
 from typing import Any
 
 import pytest
-from atlas_bridge.permission.broker import reject_result
+from atlas_bridge.permission.broker import AnswerPolicy
 from atlas_bridge.testing.fake_agent import Script
 from atlas_bridge.testing.harness import SessionHarness, until
 from atlas_host import TurnLimits
@@ -99,16 +99,16 @@ def test_reject_result_prefers_reject_once_then_reject_always_then_cancelled() -
     def opts(*kinds: str) -> dict[str, Any]:
         return {"options": [{"optionId": k, "kind": k} for k in kinds]}
 
-    assert reject_result(opts("allow_once", "reject_always", "reject_once"))["outcome"] == {
+    assert AnswerPolicy.reject(opts("allow_once", "reject_always", "reject_once"))["outcome"] == {
         "outcome": "selected",
         "optionId": "reject_once",
     }
-    assert reject_result(opts("reject_always"))["outcome"]["optionId"] == "reject_always"
+    assert AnswerPolicy.reject(opts("reject_always"))["outcome"]["optionId"] == "reject_always"
     # agent 没提供任何拒绝选项：只能回 cancelled，绝不选 allow
-    assert reject_result(opts("allow_once", "allow_always")) == {
+    assert AnswerPolicy.reject(opts("allow_once", "allow_always")) == {
         "outcome": {"outcome": "cancelled"}
     }
-    assert reject_result("garbage") == {"outcome": {"outcome": "cancelled"}}
+    assert AnswerPolicy.reject("garbage") == {"outcome": {"outcome": "cancelled"}}
 
 
 # ═══════════════════════════════════ 计时 ═══════════════════════════════════

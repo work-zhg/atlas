@@ -11,10 +11,11 @@
 
 服务设置里的业务参数用 param() 声明、交给 LiveParams（live.py）：不读环境变量，改了几秒内生效。
 
-不管的事：连自己的库、密钥这类部署配置仍放环境变量 / K8s Secret；值是明文，不能存机密；
+不管的事：连自己的库、密钥这类部署配置放配置文件（config_file.py）；值是明文，不能存机密；
 没有按用户的配置。
 """
 
+from .config_file import ConfigFileError, config_dir, local_only_default, read_config
 from .key import ConfigKey, ConfigScope
 from .live import (
     AppSettings,
@@ -22,6 +23,7 @@ from .live import (
     ParamSpec,
     bootstrap_only,
     code_default,
+    deploy_fields,
     param,
     param_keys,
     params_command,
@@ -39,6 +41,7 @@ __all__ = [
     "AppConfig",
     "AppSettings",
     "ConfigEntry",
+    "ConfigFileError",
     "ConfigGuard",
     "ConfigItem",
     "ConfigKey",
@@ -57,11 +60,15 @@ __all__ = [
     "VersionConflict",
     "bootstrap_only",
     "code_default",
+    "config_dir",
+    "deploy_fields",
     "downgrade",
+    "local_only_default",
     "param",
     "param_keys",
     "params_command",
     "params_of",
     "preload",
+    "read_config",
     "upgrade",
 ]

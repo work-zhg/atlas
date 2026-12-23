@@ -65,11 +65,11 @@
       "methods": [
         [
           "+",
-          "issue(thread) -> (token, expires_at)"
+          "issue(threads, thread) · issue_files(owner) · issue_device(target)"
         ],
         [
           "+",
-          "resolve(token) -> WorkspaceListing | None"
+          "resolve(token) -> WorkspaceListing | DeviceTarget | None"
         ]
       ],
       "at": [
@@ -82,20 +82,26 @@
       "kind": "class",
       "name": "PreviewToken",
       "stereotype": "值对象",
-      "responsibility": "一张预览令牌：随机串，以及它能打开哪个工作区——工作区按会话创建人和根会话分，取的是会话的创建人，不是当前请求的人。",
+      "responsibility": "一张预览令牌能打开哪个工作区（令牌本身是随机串，这是它在 Redis 里对应的内容）。工作区按会话的文件主体和工作目录定，不是当前请求的人。",
       "attributes": [
         [
           "+",
-          "token · thread_uuid"
+          "thread_id · owner_id"
         ],
         [
           "+",
-          "owner_uuid · workspace_thread_uuid · ttl"
+          "workspace_dir · space"
         ]
       ],
       "at": [
         3.85,
         2.6
+      ],
+      "methods": [
+        [
+          "+",
+          "open(settings) -> WorkspaceListing"
+        ]
       ]
     },
     {
@@ -103,7 +109,7 @@
       "kind": "class",
       "name": "ContextPanel",
       "stereotype": "应用服务",
-      "responsibility": "会话的上下文状态和手动压缩。状态：最近一次模型调用的上下文构成与用量、摘要覆盖到哪、自动压缩是否熔断。手动压缩：把摘要之后的全部历史并入新摘要，可以附「重点保留什么」，下一轮生效；压缩期间占住会话，和 run 互斥——现在只查一下有没有在跑的 run，查完到写回之间新提交的一轮会和它互相覆盖摘要。摘要模型按智能体配置、经模型接入取 Key。",
+      "responsibility": "会话的上下文状态和手动压缩。状态：最近一次模型调用的上下文构成与用量、摘要覆盖到哪、自动压缩是否熔断。手动压缩：把摘要之后的全部历史并入新摘要，可以附「重点保留什么」，下一轮生效；压缩期间占住会话，和 run 互斥。摘要模型按智能体配置、经模型接入取 Key。",
       "methods": [
         [
           "+",

@@ -121,14 +121,12 @@ async def test_ops_lists_a_model_and_a_tenant_adopts_it(platform: httpx.AsyncCli
     assert "qwen4-35b-a3b" not in {x["name"] for x in await _list(c, ADMIN, OTHER_TENANT)}
 
     # 应用的新客户端 Key 默认带上全部公有对话模型（包括市场模型）；内部目录带可见范围和来源
-    r = await c.post(
-        "/internal/client-keys",
-        json={"client_type": "Agent", "client_code": "agent-1", "name": "通用助手"},
-        headers=as_app(),
+    r = await c.put(
+        "/api/v1/keys/clients/Agent/agent-1", json={"name": "通用助手"}, headers=as_app()
     )
     assert r.status_code == 200, r.text
     assert [x["name"] for x in r.json()["models"]] == ["qwen4-35b-a3b"]
-    catalog = (await c.get("/internal/models", headers=as_app())).json()["models"]
+    catalog = (await c.get("/api/v1/models", headers=as_app())).json()
     [entry] = [x for x in catalog if x["name"] == "qwen4-35b-a3b"]
     assert (entry["visibility"], entry["source"], entry["supports_vision"]) == (
         "public",
@@ -156,13 +154,7 @@ async def test_ops_lists_a_model_and_a_tenant_adopts_it(platform: httpx.AsyncCli
     # 移除：各 Key 里它不再生效
     r = await c.delete(f"/api/v1/market/adoptions/{adoption['id']}", headers=as_user(ADMIN))
     assert r.status_code == 200
-    key = (
-        await c.get(
-            "/internal/client-keys",
-            params={"client_type": "Agent", "client_code": "agent-1"},
-            headers=as_app(),
-        )
-    ).json()
+    key = (await c.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())).json()
     assert key["status"] == "no_models"
 
 
@@ -237,13 +229,8 @@ async def test_calls_go_to_the_market_upstream_and_follow_its_status(
     c = platform
     m = (await ops(c, "POST", "/ops/v1/market/models", _model(default_adopt=True))).json()
     await ops(c, "PUT", f"/ops/v1/tenants/{TENANT}", {"setup": {"default_models": True}})
-    key = (
-        await c.post(
-            "/internal/client-keys",
-            json={"client_type": "Agent", "client_code": "a1", "name": "通用助手"},
-            headers=as_app(),
-        )
-    ).json()
+    await c.put("/api/v1/keys/clients/Agent/a1", json={"name": "通用助手"}, headers=as_app())
+    key = (await c.get("/api/v1/keys/clients/Agent/a1/credential", headers=as_app())).json()
     secret = key["key"]
 
     settings = get_settings()
@@ -328,10 +315,15 @@ async def test_market_model_issue_is_cleared_by_update_probe_and_patrol(
     async def abnormal() -> bool:
         return mid in await health.abnormal_accounts()
 
-    # 运营换了密钥
+    # 运营换了密钥：只传这一项，别的不变
     await health.mark(mid, AccountIssue.AUTH_FAILED, "HTTP 401")
-    r = await ops(c, "PUT", f"/ops/v1/market/models/{m['id']}", _model(secret="sk-new-5678"))
+    r = await ops(c, "PATCH", f"/ops/v1/market/models/{m['id']}", {"secret": "sk-new-5678"})
     assert r.status_code == 200, r.text
+    after = r.json()
+    assert after["upstream"]["secret_masked"] == "…5678"
+    for field in ("name", "display_name", "caps", "price", "limit", "default_adopt"):
+        assert after[field] == m[field]
+    assert after["upstream"]["endpoints"] == m["upstream"]["endpoints"]
     assert not await abnormal()
 
     # 测试连接成功

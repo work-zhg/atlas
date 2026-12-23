@@ -182,6 +182,10 @@
         [
           "+",
           "effective(single, all) -> TeamLevel"
+        ],
+        [
+          "+",
+          "at_least(need) -> bool"
         ]
       ]
     },
@@ -211,7 +215,7 @@
         1.7
       ],
       "stereotype": "仓储",
-      "responsibility": "进程内缓存：授权快照按（人，租户）存 30 秒；收到「团队级别变了」的广播就把这个团队的级别作废。",
+      "responsibility": "进程内缓存：授权快照按（人，租户）、团队级别按（人，租户，团队），各存 30 秒，过期了才问用户中心；收到「团队级别变了」的广播就把这个团队的级别作废，可能漏了通知就全清。",
       "attributes": [
         [
           "-",
@@ -225,24 +229,36 @@
         ],
         [
           "+",
-          "drop_team(team_uuid)"
+          "team_level(uid, tenant, team_uuid) -> TeamLevel"
+        ],
+        [
+          "+",
+          "drop_team(team_uuid) · follow(notices)"
         ]
       ]
     },
     {
       "id": "gw",
       "kind": "class",
-      "name": "UserCenterGateway",
+      "name": "UserCenter",
       "at": [
         4.9,
         1.7
       ],
       "stereotype": "防腐层",
-      "responsibility": "调用户中心开放接口取授权快照；透传身份请求头，X-Caller-App 写 teamflow。",
+      "responsibility": "用户中心开放接口的客户端：授权快照、用户、数据权限的级别都从这里取；透传身份请求头，X-Caller-App 写 teamflow。",
       "methods": [
         [
           "+",
-          "snapshot(uid, tenant) -> AuthzSnapshot"
+          "authz(uid) · users_by_id(uids) · tenants()"
+        ],
+        [
+          "+",
+          "data_level(code, id, uid) · type_levels(codes, uid)"
+        ],
+        [
+          "+",
+          "accessible(code, uid, level)"
         ]
       ]
     },
@@ -255,15 +271,15 @@
         3.3
       ],
       "stereotype": "值对象",
-      "responsibility": "用户中心给的一个人在一个租户里的授权：操作码、是否系统租户、「团队」编码的单条和全部级别、「流程市场」编码的级别。租户停用后这里全是无权限。",
+      "responsibility": "用户中心给的一个人在一个租户里的授权：操作码、菜单、是否系统租户、「全部团队」级别、「流程市场」级别。单个团队的级别不在这里：团队可能很多，用到哪个再问哪个，另外缓存。租户停用后这里全是无权限。",
       "attributes": [
         [
           "+",
-          "operations · system_tenant"
+          "operations · menus · system_tenant"
         ],
         [
           "+",
-          "team: {team_uuid: TeamLevel} · team_all"
+          "team_all: TeamLevel  # 「全部团队」"
         ],
         [
           "+",

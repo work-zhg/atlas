@@ -17,7 +17,8 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy import select
 
 from ..access.control import AUDIT_VIEW, SKILL_REVIEW, SKILL_UPLOAD, Principal
-from ..check.package import ScanBlocked, load_zip
+from ..check.package import ScanBlocked
+from ..check.service import PackageCheck
 from ..db.models import SkillAudit
 from ..schemas import (
     AuditOut,
@@ -118,7 +119,7 @@ async def upload_skill(
     data = await file.read(limits.max_bytes + 1)
     if len(data) > limits.max_bytes:
         raise ScanBlocked("archive", [f"上传的 zip 超过 {limits.max_bytes} 字节"])
-    pkg = load_zip(data, limits)
+    pkg = PackageCheck.load_zip(data, limits)
     row = await service.ingest(pkg, source=source, actor=principal.user, origin_url=origin_url)
     await service.commit()
     return _admin_out(row)

@@ -65,15 +65,11 @@
         ],
         [
           "+",
-          "grants(access) · share(access, grants) · update_grant · revoke_grant"
+          "grants(access) · add_grants(access, grants) · update_grant · revoke_grant"
         ],
         [
           "+",
-          "define_field(access, field) · drop_field(access, name)"
-        ],
-        [
-          "+",
-          "settings_of(dataset_uuid) -> Dataset · cards(datasets)"
+          "create_field(access, body) -> MetadataField · delete_field(access, name)"
         ]
       ]
     },
@@ -86,7 +82,7 @@
         -0.8,
         3.5
       ],
-      "source": "dataset/datasets.py DatasetService._preset / _members",
+      "source": "dataset/datasets.py",
       "responsibility": "建私有库时的共享预设 → 用户中心的初始授权：OWNER 给按谁判的那个人（auth-uid）；指定成员 = 只读或读写。只在新建时用，之后的共享以用户中心为准。公有不靠授权：可见性记在库上（旧调用方的「全员可见」就是公有）。",
       "attributes": [
         [
@@ -146,20 +142,7 @@
           "storage_prefix  # 文件目录"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "rename(name) · configure(retrieval, enhancements)"
-        ],
-        [
-          "+",
-          "change_doc_form(form, *, has_documents)"
-        ],
-        [
-          "+",
-          "move_to(set) · set_visibility(v)"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "schema",
@@ -170,7 +153,7 @@
         2.75,
         1.95
       ],
-      "source": "dataset/metadata.py fields_of / normalize_metadata；retrieval/filters.normalize_value",
+      "source": "dataset/metadata.py",
       "responsibility": "库的元数据字段表：按库取字段定义（多库检索取并集），按字段类型校验、规范化文档或分段的元数据值（日期转 ISO、枚举查可选值、多值转列表）。文档、检索、向量索引都从这里取字段。",
       "methods": [
         [
@@ -193,7 +176,7 @@
         0.3
       ],
       "source": "dataset/events.py DatasetEvents；订阅关系登记在 wiring.py",
-      "responsibility": "知识库的生命周期事件，在同一个事务里同步分发给订阅方：建库后向量索引登记第 1 个索引版本；删库后文档与入库、分段、向量索引、检索各自删掉自己的数据；加字段后向量索引给每个 collection 的 meta 建这个字段的路径索引。",
+      "responsibility": "知识库的生命周期事件，在同一个事务里同步分发给订阅方：建库后向量索引登记第 1 个索引版本；删库后文档与入库、分段、向量索引、检索各自删掉自己的数据；加字段后向量索引给每个 collection 的 meta 建这个字段的 payload 索引。",
       "attributes": [
         [
           "+",
@@ -218,7 +201,7 @@
         0.3,
         3.5
       ],
-      "source": "retrieval/pipeline.normalize_retrieval_config",
+      "source": "dataset/retrieval_config.py（就是能存进库的 JSON，dict 的子类）",
       "responsibility": "库的默认检索设置；召回测试和智能体可以按次覆盖。规范化时补默认值、钳住取值范围。",
       "attributes": [
         [
@@ -246,6 +229,10 @@
         [
           "+",
           "normalize(raw) -> RetrievalConfig"
+        ],
+        [
+          "+",
+          "for_new_dataset(raw, suggested) -> RetrievalConfig（没给检索方式默认混合）"
         ]
       ]
     },
@@ -274,12 +261,7 @@
           "llm_extract: bool"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "normalize(value) -> Any"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "repo",
@@ -290,12 +272,12 @@
         1.95,
         4.85
       ],
-      "source": "DatasetService、KnowledgeSetService 和 MetadataService 里的查询",
+      "source": "dataset/repository.py",
       "responsibility": "读写 kb_knowledge_set、kb_dataset、kb_metadata_field。列表按访问控制给的可见条件过滤；都按当前租户自动过滤。",
       "methods": [
         [
           "+",
-          "get(uuid) · list(visible, *, set, keyword, page)"
+          "get(uuid)"
         ],
         [
           "+",
@@ -459,16 +441,7 @@
           "top_k: 1..20"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "manages(principal, type_level) -> bool"
-        ],
-        [
-          "+",
-          "rename · describe · set_top_k · set_maintainers"
-        ]
-      ]
+      "methods": null
     }
   ],
   "relationships": [
@@ -640,7 +613,7 @@
       "name": "元数据字段",
       "entry": "define_field · drop_field · MetadataSchema.fields / normalize",
       "callers": "管理接口；文档与入库、检索、向量索引",
-      "description": "加字段后向量索引给每个 collection 的 meta 建路径索引；文档和检索按字段校验值、编译过滤"
+      "description": "加字段后向量索引给每个 collection 的 meta.* 建 payload 索引；文档和检索按字段校验值、编译过滤"
     }
   ],
   "decisions": [
@@ -666,7 +639,7 @@
     },
     {
       "decision": "元数据字段归知识库，值归文档",
-      "reason": "字段是库的 schema（类型、可选值、能不能被查询理解抽取），多份文档共用；值随文档变，改值只改向量库里的标量字段、不重新向量化。"
+      "reason": "字段是库的 schema（类型、可选值、能不能被查询理解抽取），多份文档共用；值随文档变，改值只改向量库里的 payload、不重新向量化。"
     },
     {
       "decision": "知识集只是分组，不改变权限",

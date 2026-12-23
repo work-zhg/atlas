@@ -17,10 +17,8 @@ from typing import Any
 from uuid import UUID
 
 from atlas_notices import Notices
-from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..agentplatform import AgentPlatform
 from ..db.types import utcnow
 from ..errors import Conflict, Invalid
 from ..notices import NODE_PENDING
@@ -29,8 +27,10 @@ from ..process.models import ProcessNode
 from ..process.port import WorkOrder
 from ..process.service import ProcessService
 from ..process.status import NodeStatus, ProcessStatus
-from .brief import render, render_handback
+from .atlas import AtlasSessions
+from .brief import BriefRenderer
 from .models import Instruction, NodeSession
+from .repository import SessionRepository
 
 __all__ = ["NodeCollab"]
 
@@ -42,22 +42,18 @@ class NodeCollab:
         self,
         session: AsyncSession,
         process: ProcessService,
-        atlas: AgentPlatform,
+        atlas: AtlasSessions,
         notices: Notices,
     ) -> None:
         self.session = session
+        self.repo = SessionRepository(session)
         self.process = process
         self.atlas = atlas
         self.notices = notices
 
     async def sessions_of(self, node_uuids: Collection[UUID]) -> dict[UUID, NodeSession]:
         """{节点: 它的会话}；还没开工过的不在里面。"""
-        if not node_uuids:
-            return {}
-        rows = await self.session.scalars(
-            select(NodeSession).where(NodeSession.node_uuid.in_(node_uuids))
-        )
-        return {ns.node_uuid: ns for ns in rows}
+        return await self.repo.of_nodes(node_uuids)
 
     async def session_of(self, node_uuid: UUID) -> NodeSession | None:
         return (await self.sessions_of([node_uuid])).get(node_uuid)
@@ -66,9 +62,7 @@ class NodeCollab:
         """按 Agent 平台的会话号找节点（数字员工调表单工具时，MCP 网关转来 X-Thread-Id）。"""
         if not thread_id:
             return None
-        return await self.session.scalar(
-            select(NodeSession).where(NodeSession.atlas_thread_id == thread_id)
-        )
+        return await self.repo.by_thread(thread_id)
 
     async def _ensure(self, nodes: Sequence[ProcessNode]) -> dict[UUID, NodeSession]:
         """这些节点的会话，没有的建一行（真正的会话在投递时才向 Agent 平台要）。"""
@@ -81,7 +75,7 @@ class NodeCollab:
                     process_uuid=node.process_uuid,
                     atlas_agent_id=node.atlas_agent_id,
                 )
-                self.session.add(ns)
+                self.repo.add(ns)
             elif ns.atlas_agent_id is None and node.atlas_agent_id:
                 ns.atlas_agent_id = node.atlas_agent_id
         await self.session.flush()
@@ -91,14 +85,7 @@ class NodeCollab:
         """排着的指令取消；最后开的 run 提交后由投递器取消。"""
         if not sessions:
             return
-        await self.session.execute(
-            update(Instruction)
-            .where(
-                Instruction.session_uuid.in_([ns.uuid for ns in sessions]),
-                Instruction.status == "queued",
-            )
-            .values(status="cancelled")
-        )
+        await self.repo.cancel_queued([ns.uuid for ns in sessions])
         for ns in sessions:
             if ns.last_run_id:
                 ns.cancel_pending = True
@@ -111,12 +98,12 @@ class NodeCollab:
         for node, order in orders:
             ns = sessions[node.uuid]
             ns.state, ns.taken_by = "active", None
-            self.session.add(
+            self.repo.add(
                 Instruction(
                     session_uuid=ns.uuid,
                     kind="kickoff" if order.round <= 1 else "revise",
                     round=order.round,
-                    text=render(order),
+                    text=BriefRenderer.render(order),
                     note=order.feedback,
                 )
             )
@@ -171,15 +158,11 @@ class NodeCollab:
             raise Conflict("NODE_TAKEN_OVER", "节点已被接管，交还后才能发消息")
         if ns.state != "active":
             raise Conflict("NODE_FROZEN", "节点在评审中，不能发消息")
-        existing = await self.session.scalar(
-            select(Instruction).where(
-                Instruction.session_uuid == ns.uuid, Instruction.uuid == _idem_uuid(idem)
-            )
-        )
+        existing = await self.repo.instruction(ns.uuid, _idem_uuid(idem))
         if existing and existing.atlas_run_id:
             return existing.atlas_run_id
         with acting_as(author):
-            run_id = await self.atlas.create_run(ns.atlas_thread_id, content, idempotency_key=idem)
+            run_id = await self.atlas.send(ns.atlas_thread_id, content, idem=idem)
         ins = Instruction(
             uuid=_idem_uuid(idem),
             session_uuid=ns.uuid,
@@ -191,7 +174,7 @@ class NodeCollab:
             atlas_run_id=run_id,
             sent_at=utcnow(),
         )
-        self.session.add(ins)
+        self.repo.add(ins)
         ns.last_run_id = run_id
         await self.process.record(
             proc.uuid, "message.sent", node.node_id, actor=author, run=run_id, text=text[:200]
@@ -221,13 +204,13 @@ class NodeCollab:
         if ns is None or ns.state != "taken_over":
             raise Conflict("NOT_TAKEN_OVER", "节点没有被接管")
         ns.state, ns.taken_by = "active", None
-        self.session.add(
+        self.repo.add(
             Instruction(
                 session_uuid=ns.uuid,
                 kind="handback",
                 round=node.round,
                 author=actor,
-                text=render_handback(node.name, note or ""),
+                text=BriefRenderer.render_handback(node.name, note or ""),
             )
         )
         self.notices.after_commit(self.session, NODE_PENDING, node.uuid)
@@ -240,13 +223,7 @@ class NodeCollab:
         ns = await self.session_of(node_uuid)
         if ns is None:
             return []
-        return list(
-            await self.session.scalars(
-                select(Instruction)
-                .where(Instruction.session_uuid == ns.uuid)
-                .order_by(Instruction.id)
-            )
-        )
+        return await self.repo.instructions(ns.uuid)
 
 
 def _idem_uuid(idem: str) -> UUID:

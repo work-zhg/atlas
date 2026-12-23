@@ -18,7 +18,7 @@ from ..datasets import DatasetDef, FieldKind
 from ..query import Condition
 from .model import BoardFilter, FilterKind
 
-__all__ = ["Binding", "bind", "time_range"]
+__all__ = ["Binding", "FilterBinding", "time_range"]
 
 #: 时间筛选的常用范围（按月 / 按日）
 MONTH_PRESETS = {
@@ -107,63 +107,73 @@ class Binding:
     skipped: list[dict[str, str]] = field(default_factory=list)
 
 
-def bind(
-    filters: list[BoardFilter],
-    values: dict[str, Any],
-    chart_key: str | None,
-    defn: DatasetDef,
-    today: date,
-) -> Binding:
-    """chart_key：已保存的图的 chart_uuid（逐张改的关联按它查）；编辑器里没保存的新图为空，
-    按自动关联。"""
-    out = Binding()
-    for f in filters:
-        fid = str(f.filter_uuid)
-        value = values.get(fid, (f.props or {}).get("default"))
-        linked = chart_key is not None and chart_key in (f.links or {})
-        target = (f.links or {}).get(chart_key) if linked else None
-        if linked and target is None:
-            out.skipped.append(
-                {"filter": fid, "title": f.title, "reason": "这张图没有关联这个筛选器"}
-            )
-            continue
-        if f.kind == FilterKind.TIME.value:
-            grain = (f.props or {}).get("grain", "month")
-            code = target or defn.time_field
-            if code is None or code not in defn.fields:
+class FilterBinding:
+    """看板当前的筛选值 → 一张图的条件；没关联上的写明原因。"""
+
+    @staticmethod
+    def bind(
+        filters: list[BoardFilter],
+        values: dict[str, Any],
+        chart_key: str | None,
+        defn: DatasetDef,
+        today: date,
+    ) -> Binding:
+        """chart_key：已保存的图的 chart_uuid（逐张改的关联按它查）；编辑器里没保存的新图为空，
+        按自动关联。"""
+        out = Binding()
+        for f in filters:
+            fid = str(f.filter_uuid)
+            value = values.get(fid, (f.props or {}).get("default"))
+            linked = chart_key is not None and chart_key in (f.links or {})
+            target = (f.links or {}).get(chart_key) if linked else None
+            if linked and target is None:
                 out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": "数据集没有时间字段"}
+                    {"filter": fid, "title": f.title, "reason": "这张图没有关联这个筛选器"}
                 )
                 continue
-            if not linked and defn.time_grain and defn.time_grain != grain:
-                text = "日" if defn.time_grain == "day" else "月"
-                out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": f"数据是按{text}更新的，粒度对不上"}
-                )
-                continue
-            rng = time_range(grain, value, today)
-            if rng is not None:
-                out.conditions.append(
-                    Condition(
-                        field=code,
-                        op="range",
-                        values=[rng[0].isoformat(), rng[1].isoformat()],
-                        source="board",
+            if f.kind == FilterKind.TIME.value:
+                grain = (f.props or {}).get("grain", "month")
+                code = target or defn.time_field
+                if code is None or code not in defn.fields:
+                    out.skipped.append(
+                        {"filter": fid, "title": f.title, "reason": "数据集没有时间字段"}
                     )
+                    continue
+                if not linked and defn.time_grain and defn.time_grain != grain:
+                    text = "日" if defn.time_grain == "day" else "月"
+                    out.skipped.append(
+                        {
+                            "filter": fid,
+                            "title": f.title,
+                            "reason": f"数据是按{text}更新的，粒度对不上",
+                        }
+                    )
+                    continue
+                rng = time_range(grain, value, today)
+                if rng is not None:
+                    out.conditions.append(
+                        Condition(
+                            field=code,
+                            op="range",
+                            values=[rng[0].isoformat(), rng[1].isoformat()],
+                            source="board",
+                        )
+                    )
+                continue
+            code = target or f.field_code
+            fd = defn.fields.get(code or "")
+            if fd is None or fd.kind == FieldKind.NUMBER.value:
+                out.skipped.append(
+                    {"filter": fid, "title": f.title, "reason": f"数据集没有「{f.title}」这个字段"}
                 )
-            continue
-        code = target or f.field_code
-        fd = defn.fields.get(code or "")
-        if fd is None or fd.kind == FieldKind.NUMBER.value:
-            out.skipped.append(
-                {"filter": fid, "title": f.title, "reason": f"数据集没有「{f.title}」这个字段"}
+                continue
+            picked = (
+                [v for v in (value or []) if v is not None]
+                if isinstance(value, list)
+                else ([value] if value not in (None, "") else [])
             )
-            continue
-        picked = (
-            [v for v in (value or []) if v is not None]
-            if isinstance(value, list)
-            else ([value] if value not in (None, "") else [])
-        )
-        if picked:
-            out.conditions.append(Condition(field=fd.code, op="in", values=picked, source="board"))
-    return out
+            if picked:
+                out.conditions.append(
+                    Condition(field=fd.code, op="in", values=picked, source="board")
+                )
+        return out

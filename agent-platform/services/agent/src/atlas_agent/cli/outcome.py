@@ -7,29 +7,17 @@ bridge 回报的一轮结果：完成、取消（用户要求、静默到点、P
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from atlas_engine.contracts.events import EventType
 from atlas_host import HostErrorCode
 from atlas_jsonrpc import RpcFault
 
-from .translate.acp_v1 import (
-    AcpV1Translator,
-    EventIntent,
-    model_of,
-    translate_crash,
-    translate_stop,
-    usage_of,
-)
+from .translate.acp_v1 import CliUpdateTranslator, EventIntent, StopMapping
 
-__all__ = [
-    "TurnAbort",
-    "failed",
-    "fault_intent",
-    "note_failed_tool",
-    "silent_failure_message",
-    "terminal_events",
-]
+__all__ = ["TurnAbort", "TurnOutcome", "failed", "fault_intent"]
 
 #: 没有上报用量时的 usage.updated（token 照样要记账，只是记为 0）
 _ZERO_USAGE = {
@@ -67,94 +55,95 @@ def fault_intent(fault: RpcFault) -> EventIntent:
     return failed("runtime_unreachable", f"bridge 拒绝了请求（{fault.code} {cause}）")
 
 
-def terminal_events(
-    outcome: dict[str, Any],
-    translator: AcpV1Translator,
-    failed_tools: dict[str, str],
-    timeout: float,
-) -> list[EventIntent]:
-    """turn.state(ended) 的 outcome → 终止事件意图。还没封口的思考先封口（前端据此停表）。"""
-    sealed = translator.finish_thinking()
-    return [*sealed, *_terminal_events(outcome, translator, failed_tools, timeout)]
-
-
-def _terminal_events(
-    outcome: dict[str, Any],
-    translator: AcpV1Translator,
-    failed_tools: dict[str, str],
-    timeout: float,
-) -> list[EventIntent]:
-    answer = translator.answer
-    response = outcome.get("response")
-    usage: dict[str, Any] | None = usage_of(response)
-    if usage is not None and (model := model_of(response)):
-        # 遥测据此给这一轮的总用量计价（RunTrace 的 ACP 合成 Generation）；执行器只取整数字段
-        usage = {**usage, "model": model}
-    kind = outcome.get("kind")
-    if kind == "completed":
-        out: list[EventIntent] = [(EventType.MESSAGE_COMPLETED, {"content": answer.content()})]
-        # 「工具被挡下且一个字没说」不是成功收尾：CLI 报 end_turn 只表示它讲完了，不表示做成了。
-        # 报成成功的话，父智能体拿到一句含糊的「没有产出」，会去排查一个不存在的问题
-        if not answer.text.strip() and failed_tools:
-            out.append((EventType.USAGE_UPDATED, usage or dict(_ZERO_USAGE)))
-            out.append(failed("subagent_silent", silent_failure_message(failed_tools)))
-            return out
-        for event_kind, data in translate_stop(
-            str(outcome.get("stopReason")), usage or dict(_ZERO_USAGE)
-        ):
-            if event_kind is EventType.RUN_FINISHED:
-                data = {**data, "text_len": len(answer.text)}
-            out.append((event_kind, data))
-        return out
-    if kind == "cancelled":
-        out = [(EventType.MESSAGE_COMPLETED, {"content": answer.content()})]
-        cause = outcome.get("cause")
-        if cause == "requested":
-            return [*out, *translate_stop("cancelled", usage)]
-        if usage is not None:
-            # ★ usage 是 dict（usage_of 的返回值），不是 pydantic 模型 —— 原先调 .model_dump()，
-            #   一轮因静默 / 断线 / 关闭被取消且带用量时会直接抛 AttributeError
-            out.append((EventType.USAGE_UPDATED, dict(usage)))
-        if cause == "deadline":
-            return [*out, failed("run_timeout", f"acp 一轮超过 {timeout:.0f}s，已取消")]
-        if cause == "idle":
-            return [*out, failed("agent_stalled", "agent 长时间没有任何进展，已取消这一轮")]
-        return [*out, failed("runtime_interrupted", f"这一轮被中断（{cause}）")]
-    # failed
-    cause = outcome.get("cause")
-    error = outcome.get("error") or {}
-    if cause == "agent_error":
-        acp = error.get("acp") or {}
-        message = str(acp.get("message") or error.get("detail") or "agent 返回了错误")
-        return [failed("agent_error", f"CLI 报错：{message}")]
-    if cause == "cancel_unanswered":
-        return translate_crash("取消后 CLI 没有响应，已被终止并重启")
-    if cause == "mode_unavailable":
-        detail = str(error.get("detail") or "")
-        message = f"CLI 无法切换到要求的权限模式，这一轮没有执行。{detail}"
-        return [failed("mode_unavailable", message)]
-    if cause == "session_ended":
-        return translate_crash(f"会话已被 bridge 结束（{outcome.get('detail')}）")
-    return translate_crash()
-
-
-def note_failed_tool(acc: dict[str, str], data: dict[str, Any]) -> None:
-    """把一条 tool.failed 记进「这一轮失败了哪些工具」。键是 call_id。
-
-    ★ 按 call_id 收而不是往列表里 append：同一次失败会来**两条** tool.failed ——
-      平台挡下时自己发的那条（带名字和原因），和 CLI 随后发的终态 update（不带名字）。
-      当成两次失败的后果是错误消息里多出一个占位符：真机上出现过
-      「……没有给出任何结论：Write /workspace/x.txt、?」。
-    ★ 后到的那条不带名字，不能让它把先到的名字覆盖成空。
+@dataclass(frozen=True)
+class TurnOutcome:
+    """bridge 回报的一轮结果（turn.state(ended) 的 outcome）：完成、取消（cause）、失败（cause、
+    error）。
     """
-    call_id = str(data.get("call_id") or "")
-    name = str(data.get("name") or "")
-    if name or call_id not in acc:
-        acc[call_id] = name or acc.get(call_id, "")
 
+    kind: str
+    cause: str | None = None
+    stop_reason: str = ""
+    #: CLI 的 prompt 响应原文：里面有用量和实际用的模型
+    response: Any = None
+    error: Mapping[str, Any] = field(default_factory=dict)
+    detail: str = ""
 
-def silent_failure_message(failed_tools: dict[str, str]) -> str:
-    """「工具被挡下且一个字没说」的错误文本。只列有名字的，不编占位符。"""
-    named = list(dict.fromkeys(name for name in failed_tools.values() if name))
-    detail = "：" + "、".join(named) if named else "。"
-    return f"子智能体的工具调用被挡下且没有给出任何结论{detail}"
+    @classmethod
+    def of(cls, wire: Mapping[str, Any]) -> TurnOutcome:
+        return cls(
+            kind=str(wire.get("kind") or ""),
+            cause=wire.get("cause"),
+            stop_reason=str(wire.get("stopReason")),
+            response=wire.get("response"),
+            error=wire.get("error") or {},
+            detail=str(wire.get("detail")),
+        )
+
+    @classmethod
+    def user_cancelled(cls) -> TurnOutcome:
+        return cls("cancelled", cause="requested")
+
+    @classmethod
+    def session_ended(cls, cause: str) -> TurnOutcome:
+        return cls("failed", cause="session_ended", detail=cause)
+
+    def terminal_events(self, translator: CliUpdateTranslator, timeout: float) -> list[EventIntent]:
+        """→ 终止事件意图。还没封口的思考先封口（前端据此停表）。"""
+        sealed = translator.finish_thinking()
+        if self.kind == "completed":
+            return [*sealed, *self._completed(translator)]
+        if self.kind == "cancelled":
+            return [*sealed, *self._cancelled(translator, timeout)]
+        return [*sealed, *self._failed(translator)]
+
+    def _usage(self) -> dict[str, Any] | None:
+        usage: dict[str, Any] | None = StopMapping.usage(self.response)
+        if usage is not None and (model := StopMapping.model(self.response)):
+            # 遥测据此给这一轮的总用量计价（RunTrace 的 ACP 合成 Generation）；执行器只取整数字段
+            usage = {**usage, "model": model}
+        return usage
+
+    def _completed(self, translator: CliUpdateTranslator) -> list[EventIntent]:
+        answer = translator.answer
+        usage = self._usage() or dict(_ZERO_USAGE)
+        said: EventIntent = (EventType.MESSAGE_COMPLETED, {"content": answer.content()})
+        if answer.silenced:
+            # 「工具被挡下且一个字没说」报成成功的话，父智能体拿到一句含糊的「没有产出」，会去排查
+            # 一个不存在的问题
+            return [
+                said,
+                (EventType.USAGE_UPDATED, usage),
+                failed("subagent_silent", answer.silent_message()),
+            ]
+        return [said, *translator.stop(self.stop_reason, usage)]
+
+    def _cancelled(self, translator: CliUpdateTranslator, timeout: float) -> list[EventIntent]:
+        usage = self._usage()
+        out: list[EventIntent] = [
+            (EventType.MESSAGE_COMPLETED, {"content": translator.answer.content()})
+        ]
+        if self.cause == "requested":
+            return [*out, *translator.stop("cancelled", usage)]
+        if usage is not None:
+            out.append((EventType.USAGE_UPDATED, dict(usage)))
+        if self.cause == "deadline":
+            return [*out, failed("run_timeout", f"acp 一轮超过 {timeout:.0f}s，已取消")]
+        if self.cause == "idle":
+            return [*out, failed("agent_stalled", "agent 长时间没有任何进展，已取消这一轮")]
+        return [*out, failed("runtime_interrupted", f"这一轮被中断（{self.cause}）")]
+
+    def _failed(self, translator: CliUpdateTranslator) -> list[EventIntent]:
+        if self.cause == "agent_error":
+            acp = self.error.get("acp") or {}
+            message = str(acp.get("message") or self.error.get("detail") or "agent 返回了错误")
+            return [failed("agent_error", f"CLI 报错：{message}")]
+        if self.cause == "cancel_unanswered":
+            return translator.crash("取消后 CLI 没有响应，已被终止并重启")
+        if self.cause == "mode_unavailable":
+            detail = str(self.error.get("detail") or "")
+            message = f"CLI 无法切换到要求的权限模式，这一轮没有执行。{detail}"
+            return [failed("mode_unavailable", message)]
+        if self.cause == "session_ended":
+            return translator.crash(f"会话已被 bridge 结束（{self.detail}）")
+        return translator.crash()

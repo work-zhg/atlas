@@ -44,6 +44,7 @@ from atlas_devicelink import Channel, ChannelClosed
 
 from .audit import AuditLog
 from .config import LocalPolicy, Paths, Rejection
+from .launch import SessionOpen
 
 __all__ = [
     "BROWSER_ENV_NAMES",
@@ -53,6 +54,8 @@ __all__ = [
     "ComponentProbe",
     "DaemonLauncher",
     "IdleReaper",
+    "ViewRequest",
+    "ViewSplicer",
 ]
 
 logger = logging.getLogger(__name__)
@@ -364,6 +367,73 @@ class IdleReaper:
         return await self.launcher.stop()
 
 
+@dataclass(frozen=True)
+class ViewRequest:
+    """画面流的开流头：只有会话和对话（屏幕按对话分块），没有地址和端口 —— 平台借画面流连不到
+    电脑上的其他程序。"""
+
+    thread: str
+    #: 对话（根会话）
+    screen: str
+
+    @classmethod
+    def of(cls, head: dict[str, Any]) -> ViewRequest:
+        return cls(str(head.get("thread") or ""), str(head.get("screen") or ""))
+
+
+class ViewSplicer:
+    """一条画面流：问守护这个对话在第几块，接到那一块的画面服务，两边原样转发，不解析、不记录；
+    任一端断开就关另一端并带原因。连着画面算浏览器在用（告诉 IdleReaper）。"""
+
+    def __init__(
+        self, daemon: DaemonCommand, root: Path, reaper: IdleReaper, audit: AuditLog
+    ) -> None:
+        self._daemon = daemon
+        self._root = root
+        self._reaper = reaper
+        self._audit = audit
+
+    async def splice(self, channel: Channel, request: ViewRequest) -> None:
+        try:
+            slot = await self._daemon.slot_of(request.screen) if request.screen else None
+        except BrowserFailed:
+            slot = None
+        if slot is None:
+            await channel.close(VIEW_NO_SCREEN, "这个对话还没用过浏览器")
+            return
+        try:
+            reader, writer = await asyncio.open_unix_connection(
+                str(self._root / f"vnc-{slot}.sock")
+            )
+        except OSError:
+            await channel.close(VIEW_LOST, "画面服务连不上")
+            return
+        self._reaper.views += 1
+        self._audit.record("看画面", f"{request.thread}（第 {slot} 块）")
+
+        async def up() -> None:
+            async for message in channel:
+                writer.write(message if isinstance(message, bytes) else message.encode())
+                await writer.drain()
+
+        async def down() -> None:
+            while chunk := await reader.read(64 * 1024):
+                await channel.send(chunk)
+
+        tasks = [asyncio.create_task(up()), asyncio.create_task(down())]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            writer.close()
+            self._reaper.views -= 1
+            self._reaper.touch()
+        if tasks[1] in done and not channel.closed:
+            await channel.close(VIEW_LOST, "画面服务断了")
+
+
 # ═══════════════════════════════════ 入口 ═══════════════════════════════════
 
 
@@ -380,14 +450,13 @@ class BrowserDesk:
     def report(self) -> dict[str, Any]:
         return self.probe.report()
 
-    def cli_env(self, launch: dict[str, Any]) -> dict[str, str]:
+    def cli_env(self, launch: SessionOpen) -> dict[str, str]:
         """开会话：智能体开了浏览器（启动参数带 browser）、这台电脑装了组件，就给 CLI 加上浏览器的
         环境。会话名 = 会话 id，对话 = 根会话 id（子智能体的窗口和父会话在同一块屏幕上）。"""
-        spec = launch.get("browser")
-        if not isinstance(spec, dict) or self.probe.missing():
+        spec = launch.browser
+        if spec is None or self.probe.missing():
             return {}
-        thread = str(launch.get("thread") or "")
-        session = str(spec.get("session") or thread)
+        session = str(spec.get("session") or launch.thread)
         return self.env.cli_env(session, str(spec.get("screen") or session))
 
     # ------------------------------------------------------------------ 本机的 browser 命令
@@ -488,7 +557,7 @@ class BrowserDesk:
 
     async def on_view(self, channel: Channel) -> None:
         """一条画面流：本机允许、浏览器在跑、这个对话有那一块，才接到那一块的画面服务。"""
-        screen = str(channel.head.get("screen") or "")
+        request = ViewRequest.of(channel.head)
         try:
             if (rejection := self._policy.check("view")) is not None:
                 await channel.close(VIEW_REFUSED, rejection.message[:100])
@@ -497,50 +566,10 @@ class BrowserDesk:
             if not self.launcher.running:
                 await channel.close(VIEW_NO_SCREEN, "浏览器没在运行")
                 return
-            try:
-                slot = await self._daemon.slot_of(screen) if screen else None
-            except BrowserFailed:
-                slot = None
-            if slot is None:
-                await channel.close(VIEW_NO_SCREEN, "这个对话还没用过浏览器")
-                return
-            await self._splice(channel, slot)
+            splicer = ViewSplicer(self._daemon, self.env.root, self.reaper, self._audit)
+            await splicer.splice(channel, request)
         except ChannelClosed:
             return
-
-    async def _splice(self, channel: Channel, slot: int) -> None:
-        """ViewSplicer：两边原样转发，不解析、不记录。连着画面算浏览器在用。"""
-        try:
-            reader, writer = await asyncio.open_unix_connection(
-                str(self.env.root / f"vnc-{slot}.sock")
-            )
-        except OSError:
-            await channel.close(VIEW_LOST, "画面服务连不上")
-            return
-        self.reaper.views += 1
-        self._audit.record("看画面", f"{channel.head.get('thread')}（第 {slot} 块）")
-
-        async def up() -> None:
-            async for message in channel:
-                writer.write(message if isinstance(message, bytes) else message.encode())
-                await writer.drain()
-
-        async def down() -> None:
-            while chunk := await reader.read(64 * 1024):
-                await channel.send(chunk)
-
-        tasks = [asyncio.create_task(up()), asyncio.create_task(down())]
-        try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            writer.close()
-            self.reaper.views -= 1
-            self.reaper.touch()
-        if tasks[1] in done and not channel.closed:
-            await channel.close(VIEW_LOST, "画面服务断了")
 
     # ------------------------------------------------------------------ 闲置、退出
 

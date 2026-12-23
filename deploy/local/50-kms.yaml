@@ -28,6 +28,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-kms}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # ★ 不碰 K8s：默认 SA，也不挂它的令牌。Service 名 atlas-kms 会注入 ATLAS_KMS_PORT 等遗留变量，
       #   撞 ATLAS_KMS_ 前缀（端口改用 ATLAS_KMS_HTTP_PORT 也是因为这个）：关掉
@@ -39,28 +41,20 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_kms", "migrate"]
-          env:
-            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_kms", "params", "seed", "/etc/atlas/params.json"]
-          env:
-            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       containers:
         - name: kms
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_kms", "serve"]
           ports: [{containerPort: 8110, name: http}]
-          env:
-            - {name: ATLAS_KMS_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"}
-            - {name: ATLAS_KMS_ROOT_KEYS_FILE, value: /var/run/kms/root-keys}
-            - {name: ATLAS_KMS_ROOT_KEYS_SOURCE, value: "K8s Secret atlas-kms-root"}
-            # 前端与后端同源（都经 API 网关），不需要 CORS
-            - {name: ATLAS_KMS_CORS_ORIGINS, value: "[]"}
           volumeMounts:
+            - {name: config, mountPath: /etc/atlas-config, readOnly: true}
             - {name: root-keys, mountPath: /var/run/kms, readOnly: true}
           readinessProbe:
             httpGet: {path: /readyz, port: 8110}
@@ -68,6 +62,11 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 128Mi}
       volumes:
+        # 部署配置：deploy/local/config/kms.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-kms, items: [{key: kms.yaml, path: kms.yaml}]}
         - name: root-keys
           secret:
             secretName: atlas-kms-root

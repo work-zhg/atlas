@@ -24,16 +24,16 @@ from uuid import UUID
 
 from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope, TenantSweep
-from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..agentplatform import AgentPlatform, RunBusy
+from ..agentplatform import RunBusy
 from ..db.types import utcnow
 from ..errors import TFError
 from ..notices import NODE_PENDING
 from ..outbound import acting_as
 from ..process.service import ProcessService
-from .models import Instruction, NodeSession
+from .atlas import AtlasSessions
+from .repository import SessionRepository
 
 __all__ = ["InstructionDispatcher"]
 
@@ -47,7 +47,7 @@ class InstructionDispatcher:
     def __init__(
         self,
         sessions: Callable[[], async_sessionmaker[AsyncSession]],
-        atlas: AgentPlatform,
+        atlas: AtlasSessions,
         process_of: Callable[[AsyncSession], ProcessService],
     ) -> None:
         self._sessions = sessions
@@ -93,15 +93,7 @@ class InstructionDispatcher:
 
         async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sessions()() as s:
-                queued = exists().where(
-                    Instruction.session_uuid == NodeSession.uuid, Instruction.status == "queued"
-                )
-                rows = await s.execute(
-                    select(NodeSession.node_uuid, NodeSession.tenant_uuid).where(
-                        or_(NodeSession.cancel_pending.is_(True), queued)
-                    )
-                )
-                return [(n, t) for n, t in rows.all()]
+                return await SessionRepository(s).pending_sessions()
 
         return await TenantSweep.each(fetch, self.deliver)
 
@@ -110,11 +102,8 @@ class InstructionDispatcher:
     async def deliver(self, node_uuid: UUID) -> bool:
         """在当前租户里投递一个节点。返回这次是否做了事（取消或开了 run）。"""
         async with self._sessions()() as s:
-            ns = await s.scalar(
-                select(NodeSession)
-                .where(NodeSession.node_uuid == node_uuid)
-                .with_for_update(skip_locked=True)
-            )
+            repo = SessionRepository(s)
+            ns = await repo.lock(node_uuid, skip_locked=True)
             if ns is None:
                 return False  # 别的副本正在投，或者没有会话
             process = self._process_of(s)
@@ -124,7 +113,7 @@ class InstructionDispatcher:
                 if ns.last_run_id:
                     try:
                         with acting_as(ctx.started_by):
-                            await self.atlas.cancel_run(ns.last_run_id)
+                            await self.atlas.cancel(ns.last_run_id)
                     except TFError as exc:
                         log.warning(
                             "取消节点 %s 的 run %s 失败，等扫描重试：%s",
@@ -137,19 +126,12 @@ class InstructionDispatcher:
                 ns.cancel_pending = False
                 did = True
                 await s.commit()
-                ns = await s.scalar(
-                    select(NodeSession).where(NodeSession.node_uuid == node_uuid).with_for_update()
-                )
+                ns = await repo.lock(node_uuid)
                 assert ns is not None
             if ns.state != "active":
                 await s.commit()
                 return did
-            ins = await s.scalar(
-                select(Instruction)
-                .where(Instruction.session_uuid == ns.uuid, Instruction.status == "queued")
-                .order_by(Instruction.id)
-                .limit(1)
-            )
+            ins = await repo.next_queued(ns.uuid)
             if ins is None:
                 await s.commit()
                 return did
@@ -172,17 +154,13 @@ class InstructionDispatcher:
                         )
                     ns.atlas_agent_id = agent
                     await s.commit()
-                    ns = await s.scalar(
-                        select(NodeSession)
-                        .where(NodeSession.node_uuid == node_uuid)
-                        .with_for_update()
-                    )
+                    ns = await repo.lock(node_uuid)
                     assert ns is not None and ns.atlas_thread_id is not None
                 with acting_as(ins.author or ctx.started_by):
-                    run_id = await self.atlas.create_run(
+                    run_id = await self.atlas.send(
                         ns.atlas_thread_id,
                         [{"type": "text", "text": ins.text}],
-                        idempotency_key=str(ins.uuid),
+                        idem=str(ins.uuid),
                     )
             except RunBusy:
                 ins.last_error = "会话里还有没结束的 run，稍后再投"

@@ -80,11 +80,15 @@
       "kind": "class",
       "name": "SubAgentAdmission",
       "stereotype": "策略",
-      "responsibility": "两个上限：全平台同时在跑的子 run 数，和这棵 run 树累计派出的子 run 数（含子智能体再派出去的；层数不设上限，按父 run 数的话「A 派 A 再派 A」永远撞不上）。锁住根 run 行再计数，并在同一个事务里建子 run 行，同批并发的派活不会一起通过——现在是先数再建，是软上限。",
+      "responsibility": "两个上限：同一租户同时在跑的子 run 数，和这棵 run 树累计派出的子 run 数（含子智能体再派出去的；层数不设上限，按父 run 数的话「A 派 A 再派 A」永远撞不上）。准入锁里再数一次，过了才找 / 建子会话、建子 run 行，同批并发的派活不会一起通过，被拒的也不留下空会话。",
       "methods": [
         [
           "+",
-          "admit(root_run) -> 子 run 行（同一事务）"
+          "check(root_run)（先查一遍，早点拒）"
+        ],
+        [
+          "+",
+          "admit(root_run)（准入锁里再数，过了才进来建）"
         ]
       ],
       "at": [
@@ -101,7 +105,7 @@
       "methods": [
         [
           "+",
-          "resolve(parent_thread, sub, *, fresh) -> Thread"
+          "resolve(sub, *, fresh) -> thread_uuid"
         ]
       ],
       "at": [
@@ -118,7 +122,7 @@
       "attributes": [
         [
           "+",
-          "parent_run · root_run · depth"
+          "parent_run_id · root_run_id · depth"
         ],
         [
           "+",
@@ -126,12 +130,18 @@
         ],
         [
           "+",
-          "approval_mode · agent_version"
+          "approval_mode · agent_version_id"
         ]
       ],
       "at": [
         3.85,
         2.6
+      ],
+      "methods": [
+        [
+          "+",
+          "of(session, parent_run_id, …) -> ChildRun"
+        ]
       ]
     },
     {
@@ -143,7 +153,7 @@
       "methods": [
         [
           "+",
-          "of(sub_run_uuid) -> str"
+          "of(session, sub_run_ids) -> {sub_run_id: str}（一次取完）"
         ]
       ],
       "at": [
@@ -205,7 +215,7 @@
     {
       "id": "ledger",
       "kind": "class",
-      "name": "RunLedger",
+      "name": "RunRepository",
       "external": true,
       "source": "会话管理 · 对话领域",
       "methods": [

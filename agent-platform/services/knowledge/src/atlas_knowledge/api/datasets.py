@@ -19,16 +19,14 @@ from pydantic import BaseModel, Field
 from ..access.auth import verified_tenant
 from ..access.perms import Grant
 from ..dataset.datasets import DatasetService
-from ..dataset.metadata import MetadataService
+from ..dataset.fields import BUILTIN_FIELDS
+from ..dataset.retrieval_config import DEFAULT_RETRIEVAL_CONFIG
 from ..document.documents import DocumentService, UploadFile
 from ..document.limits import UploadLimits
 from ..errors import Invalid, NotFound
-from ..index import versions
-from ..index.index_versions import IndexVersionService
+from ..index.index_versions import IndexVersions
 from ..models.model_platform import parse_client
 from ..parse import SUPPORTED_EXTENSIONS
-from ..retrieval.filters import BUILTIN_FIELDS
-from ..retrieval.pipeline import DEFAULT_RETRIEVAL_CONFIG
 from ..retrieval.retention import RETRIEVAL_LOG_DAYS
 from ..retrieval.service import KnowledgeRetrieval
 from ..segment.index_processor import (
@@ -167,7 +165,7 @@ async def list_datasets(
     svc = DatasetService(session, rt)
     rows, total = await svc.list(p, page=page, limit=limit, keyword=keyword, set_uuid=set_id)
     stats = await svc.stats([d.uuid for d in rows])
-    actives = await versions.active_versions(session, [d.uuid for d in rows])
+    actives = await IndexVersions.active_of(session, [d.uuid for d in rows])
     vis = svc.last_visibility
     return {
         "data": [
@@ -191,7 +189,7 @@ async def create_dataset(
 ) -> dict[str, Any]:
     svc = DatasetService(session, rt)
     ds = await svc.create(p, body.model_dump(exclude_unset=True))
-    active = await versions.active_version(session, ds.uuid)
+    active = await IndexVersions.active(session, ds.uuid)
     return dataset_out(ds, active, level="OWNER", can_write=True, can_admin=True)
 
 
@@ -204,7 +202,7 @@ async def get_dataset(
     stats = await svc.stats([dataset_id])
     return dataset_out(
         access.ds,
-        await versions.active_version(session, dataset_id),
+        await IndexVersions.active(session, dataset_id),
         stats=stats.get(dataset_id),
         level=access.level,
         can_write=access.can_write,
@@ -219,9 +217,12 @@ async def update_dataset(
     svc = DatasetService(session, rt)
     access = await svc.access(dataset_id, p)
     ds = await svc.update(access, body.model_dump(exclude_unset=True))
+    await IndexVersions(session, rt).change_model(
+        access, provider=body.embedding_provider, model=body.embedding_model
+    )
     return dataset_out(
         ds,
-        await versions.active_version(session, ds.uuid),
+        await IndexVersions.active(session, ds.uuid),
         level=access.level,
         can_write=access.can_write,
         can_admin=access.is_admin,
@@ -307,7 +308,7 @@ async def list_index_versions(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> dict[str, Any]:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    rows = await IndexVersionService(session, rt).list(access.ds)
+    rows = await IndexVersions(session, rt).list(access.ds)
     return {"data": [index_version_out(v) for v in rows]}
 
 
@@ -316,7 +317,7 @@ async def create_index_version(
     dataset_id: UUID, body: IndexVersionBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> dict[str, Any]:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    v = await IndexVersionService(session, rt).create(
+    v = await IndexVersions(session, rt).create(
         access,
         provider=body.embedding_provider,
         model=body.embedding_model,
@@ -330,7 +331,7 @@ async def activate_index_version(
     dataset_id: UUID, version_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> dict[str, Any]:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    svc = IndexVersionService(session, rt)
+    svc = IndexVersions(session, rt)
     v = await svc.activate(access, await svc.get(access.ds, version_id))
     return index_version_out(v)
 
@@ -340,7 +341,7 @@ async def delete_index_version(
     dataset_id: UUID, version_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> None:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    svc = IndexVersionService(session, rt)
+    svc = IndexVersions(session, rt)
     await svc.delete(access, await svc.get(access.ds, version_id))
 
 
@@ -361,7 +362,7 @@ async def list_metadata_fields(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> dict[str, Any]:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    rows = await MetadataService(session, rt).list_fields(access)
+    rows = await DatasetService(session, rt).list_fields(access)
     builtin = [
         {
             "name": f.name,
@@ -382,7 +383,7 @@ async def create_metadata_field(
     dataset_id: UUID, body: MetadataFieldBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> dict[str, Any]:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    row = await MetadataService(session, rt).create_field(access, body.model_dump())
+    row = await DatasetService(session, rt).create_field(access, body.model_dump())
     return metadata_field_out(row)
 
 
@@ -391,7 +392,7 @@ async def delete_metadata_field(
     dataset_id: UUID, name: str, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> None:
     access = await DatasetService(session, rt).access(dataset_id, p)
-    await MetadataService(session, rt).delete_field(access, name)
+    await DatasetService(session, rt).delete_field(access, name)
 
 
 # ───────────────────────────────────────────── 文档
@@ -646,7 +647,7 @@ async def rename_document(
         doc = await svc.rename(access, doc, body.name)
     attrs = body.model_dump(exclude_unset=True, exclude={"name"})
     if attrs:
-        doc = await MetadataService(session, rt).update_document(access, doc, attrs)
+        doc = await svc.set_attributes(access, doc, attrs)
     return document_out(doc)
 
 

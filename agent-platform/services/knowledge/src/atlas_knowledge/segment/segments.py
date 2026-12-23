@@ -10,25 +10,23 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetDeleted
-from ..db.models import ChildChunk, Document, IndexingStatus, ProcessRule, Segment
+from ..dataset.metadata import MetadataSchema
+from ..dataset.repository import DatasetRepository
+from ..db.models import ChildChunk, Document, IndexingStatus, Segment
 from ..errors import Conflict, Invalid, NotFound
-from ..index.loader import (
-    index_segments,
-    point_ids_of,
-    remove_segments,
-    sync_segment_meta,
-)
-from ..index.vdb import BaseVector
-from ..index.versions import stores
+from ..index.loader import VectorIndex
+from ..index.vdb import VectorStore
+from ..index.versions import WriteTargets
+from ..ragdoc import path_text
 from ..runtime import Runtime
 from .index_processor import HIERARCHICAL_DEFAULT_RULES
-from .splitter import FixedRecursiveCharacterTextSplitter
-from .structure import Parent, StructureOptions, child_texts, parse_sections, path_text
+from .repository import SegmentRepository
+from .splitter import RecursiveSplitter
+from .structure import Parent, StructureChunker, StructureOptions
 
 __all__ = ["SegmentService", "on_dataset_deleted"]
 
@@ -38,23 +36,21 @@ _UNSET = object()
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
     """删库：删这个库的子块、分段和处理规则（向量由向量索引删 collection）。"""
-    for model in (ChildChunk, Segment, ProcessRule):
-        await session.execute(delete(model).where(model.dataset_uuid == ev.dataset.uuid))  # type: ignore[attr-defined]
+    await SegmentRepository(session).purge(ev.dataset.uuid)
 
 
 class SegmentService:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
+        self._repo = SegmentRepository(session)
 
     def _require_indexed(self, doc: Document) -> None:
         if doc.indexing_status != IndexingStatus.COMPLETED:
             raise Conflict("文档入库完成后才能编辑分段")
 
     async def get(self, doc: Document, segment_uuid: UUID) -> Segment:
-        seg = await self._s.scalar(
-            select(Segment).where(Segment.uuid == segment_uuid, Segment.document_uuid == doc.uuid)
-        )
+        seg = await self._repo.get(doc.uuid, segment_uuid)
         if seg is None:
             raise NotFound("分段不存在")
         return seg
@@ -68,44 +64,17 @@ class SegmentService:
         keyword: str | None = None,
         enabled: bool | None = None,
     ) -> tuple[list[Segment], int, dict[str, list[ChildChunk]]]:
-        conds: list[Any] = [Segment.document_uuid == doc.uuid]
-        if keyword:
-            like = f"%{keyword.strip()}%"
-            conds.append(Segment.content.ilike(like))
-        if enabled is not None:
-            conds.append(Segment.enabled.is_(enabled))
-        total = int(
-            await self._s.scalar(select(func.count()).select_from(Segment).where(*conds)) or 0
-        )
-        segs = list(
-            (
-                await self._s.scalars(
-                    select(Segment)
-                    .where(*conds)
-                    .order_by(Segment.position)
-                    .offset((page - 1) * limit)
-                    .limit(limit)
-                )
-            ).all()
+        segs, total = await self._repo.by_document(
+            doc.uuid, keyword=keyword, enabled=enabled, page=page, limit=limit
         )
         children: dict[str, list[ChildChunk]] = {}
         if doc.doc_form == "hierarchical_model" and segs:
-            rows = await self._s.scalars(
-                select(ChildChunk)
-                .where(ChildChunk.segment_uuid.in_([s.uuid for s in segs]))
-                .order_by(ChildChunk.position)
-            )
-            for c in rows.all():
-                children.setdefault(str(c.segment_uuid), []).append(c)
+            found = await self._repo.children([s.uuid for s in segs])
+            children = {str(u): cs for u, cs in found.items()}
         return segs, total, children
 
     async def children(self, seg: Segment) -> list[ChildChunk]:
-        rows = await self._s.scalars(
-            select(ChildChunk)
-            .where(ChildChunk.segment_uuid == seg.uuid)
-            .order_by(ChildChunk.position)
-        )
-        return list(rows.all())
+        return (await self._repo.children([seg.uuid])).get(seg.uuid, [])
 
     # ------------------------------------------------------------------ 分段
 
@@ -115,9 +84,7 @@ class SegmentService:
         按标题分段（parent_mode=structure）的文档：父块正文按结构单元重切，前缀用父块的标题路径；
         其余按子块分隔符切，没有前缀。
         """
-        rule = await self._s.scalar(
-            select(ProcessRule).where(ProcessRule.uuid == doc.process_rule_uuid)
-        )
+        rule = await self._repo.rule(doc.process_rule_uuid)
         rules = rule.rules if rule else HIERARCHICAL_DEFAULT_RULES
         sub = (
             rules.get("subchunk_segmentation")
@@ -125,7 +92,7 @@ class SegmentService:
         )
         if rules.get("parent_mode") == "structure":
             # 层级上限 0：正文里的标题都当作单元；开头那行就是本小节的标题，不单独成子块
-            units = [u for sec in parse_sections(seg.content, 0) for u in sec.units]
+            units = [u for sec in StructureChunker.sections(seg.content, 0) for u in sec.units]
             if units and units[0].kind == "heading":
                 units = units[1:]
             path = list(seg.title_path or [])
@@ -133,8 +100,8 @@ class SegmentService:
                 path=path, content=seg.content, units=units, unit_paths=[path] * len(units)
             )
             opts = StructureOptions(child_max_length=sub["max_tokens"])
-            return [(text, ctx or None) for text, ctx in child_texts(parent, opts)]
-        splitter = FixedRecursiveCharacterTextSplitter(
+            return [(text, ctx or None) for text, ctx in StructureChunker.children(parent, opts)]
+        splitter = RecursiveSplitter(
             chunk_size=sub["max_tokens"],
             chunk_overlap=sub["chunk_overlap"],
             fixed_separator=sub["separator"],
@@ -146,9 +113,10 @@ class SegmentService:
         # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
         for store in await self._stores(doc):
             await store.delete_by_ids(ids)
-        await self._s.execute(delete(ChildChunk).where(ChildChunk.segment_uuid == seg.uuid))
-        for pos, (text, context) in enumerate(await self._child_pieces(doc, seg), start=1):
-            self._s.add(
+        pieces = await self._child_pieces(doc, seg)
+        await self._repo.replace_children(
+            seg.uuid,
+            [
                 ChildChunk(
                     dataset_uuid=seg.dataset_uuid,
                     document_uuid=doc.uuid,
@@ -159,15 +127,14 @@ class SegmentService:
                     word_count=len(text),
                     created_by=actor,
                 )
-            )
-        await self._s.flush()
+                for pos, (text, context) in enumerate(pieces, start=1)
+            ],
+        )
 
-    async def _stores(self, doc: Document) -> list[BaseVector]:
-        from ..db.models import Dataset
-
-        ds = await self._s.scalar(select(Dataset).where(Dataset.uuid == doc.dataset_uuid))
+    async def _stores(self, doc: Document) -> list[VectorStore]:
+        ds = await DatasetRepository(self._s).get(doc.dataset_uuid)
         assert ds is not None
-        return await stores(self._s, self._rt, ds)
+        return await WriteTargets.stores(self._s, self._rt, ds)
 
     async def create(self, access: DatasetAccess, doc: Document, content: str) -> Segment:
         access.require_write()
@@ -175,14 +142,7 @@ class SegmentService:
         content = content.strip()
         if not content:
             raise Invalid("分段内容不能为空")
-        pos = int(
-            await self._s.scalar(
-                select(func.coalesce(func.max(Segment.position), 0)).where(
-                    Segment.document_uuid == doc.uuid
-                )
-            )
-            or 0
-        )
+        pos = await self._repo.last_position(doc.uuid)
         seg = Segment(
             dataset_uuid=doc.dataset_uuid,
             document_uuid=doc.uuid,
@@ -192,11 +152,10 @@ class SegmentService:
             status="indexing",
             created_by=access.p.uid,
         )
-        self._s.add(seg)
-        await self._s.flush()
+        await self._repo.add(seg)
         if doc.doc_form == "hierarchical_model":
             await self._rebuild_children(doc, seg, access.p.uid)
-        await index_segments(self._s, self._rt, access.ds, doc, [seg])
+        await VectorIndex(self._s, self._rt).index_segments(access.ds, doc, [seg])
         doc.word_count += seg.word_count
         return seg
 
@@ -214,12 +173,10 @@ class SegmentService:
         access.require_write()
         self._require_indexed(doc)
         if metadata is not _UNSET:
-            from ..dataset.metadata import MetadataService
-
-            seg.meta = await MetadataService(self._s, self._rt).normalize_metadata(access, metadata)
+            seg.meta = await MetadataSchema(self._s).normalize(access.ds.uuid, metadata)
             seg.updated_by = access.p.uid
             await self._s.flush()
-            await sync_segment_meta(self._s, self._rt, access.ds, doc, seg)
+            await VectorIndex(self._s, self._rt).sync_segment_meta(access.ds, doc, seg)
         if content is not None and content.strip() != seg.content:
             content = content.strip()
             if not content:
@@ -230,13 +187,13 @@ class SegmentService:
             seg.updated_by = access.p.uid
             if doc.doc_form == "hierarchical_model":
                 await self._rebuild_children(doc, seg, access.p.uid)
-            await index_segments(self._s, self._rt, access.ds, doc, [seg])
+            await VectorIndex(self._s, self._rt).index_segments(access.ds, doc, [seg])
         if enabled is not None and enabled != seg.enabled:
             seg.enabled = enabled
             seg.updated_by = access.p.uid
-            ids = await point_ids_of(self._s, [seg])
+            ids = await VectorIndex(self._s, self._rt).point_ids([seg])
             # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-            for store in await stores(self._s, self._rt, access.ds):
+            for store in await WriteTargets.stores(self._s, self._rt, access.ds):
                 await store.set_enabled(ids, enabled)
         await self._s.flush()
         return seg
@@ -244,7 +201,7 @@ class SegmentService:
     async def delete(self, access: DatasetAccess, doc: Document, seg: Segment) -> None:
         access.require_write()
         doc.word_count = max(0, doc.word_count - seg.word_count)
-        await remove_segments(self._s, self._rt, access.ds, [seg])
+        await VectorIndex(self._s, self._rt).remove_segments(access.ds, [seg])
         await self._s.flush()
 
     # ------------------------------------------------------------------ 子块
@@ -255,7 +212,7 @@ class SegmentService:
 
     async def _reindex_children(self, access: DatasetAccess, doc: Document, seg: Segment) -> None:
         await self._s.flush()
-        await index_segments(self._s, self._rt, access.ds, doc, [seg])
+        await VectorIndex(self._s, self._rt).index_segments(access.ds, doc, [seg])
 
     async def add_child(
         self, access: DatasetAccess, doc: Document, seg: Segment, content: str
@@ -266,14 +223,7 @@ class SegmentService:
         content = content.strip()
         if not content:
             raise Invalid("子块内容不能为空")
-        pos = int(
-            await self._s.scalar(
-                select(func.coalesce(func.max(ChildChunk.position), 0)).where(
-                    ChildChunk.segment_uuid == seg.uuid
-                )
-            )
-            or 0
-        )
+        pos = await self._repo.last_child_position(seg.uuid)
         child = ChildChunk(
             dataset_uuid=seg.dataset_uuid,
             document_uuid=doc.uuid,
@@ -285,16 +235,12 @@ class SegmentService:
             type="customized",
             created_by=access.p.uid,
         )
-        self._s.add(child)
+        await self._repo.add(child)
         await self._reindex_children(access, doc, seg)
         return child
 
     async def _child(self, seg: Segment, child_uuid: UUID) -> ChildChunk:
-        child = await self._s.scalar(
-            select(ChildChunk).where(
-                ChildChunk.uuid == child_uuid, ChildChunk.segment_uuid == seg.uuid
-            )
-        )
+        child = await self._repo.child(seg.uuid, child_uuid)
         if child is None:
             raise NotFound("子块不存在")
         return child
@@ -322,7 +268,6 @@ class SegmentService:
         child = await self._child(seg, child_uuid)
         if child.index_node_id:
             # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-            for store in await stores(self._s, self._rt, access.ds):
+            for store in await WriteTargets.stores(self._s, self._rt, access.ds):
                 await store.delete_by_ids([child.index_node_id])
-        await self._s.delete(child)
-        await self._s.flush()
+        await self._repo.delete_child(child)

@@ -27,7 +27,9 @@ from decimal import Decimal
 from typing import Any, TypeVar
 from uuid import UUID
 
-from atlas_redis import FAIL_OPEN_FALLBACK, KeySpace, RedisClient
+from atlas_redis import FAIL_OPEN_FALLBACK, RedisClient
+
+from ..db.redis_keys import RedisKeys
 
 __all__ = ["ResultCache", "digest", "jsonable"]
 
@@ -64,8 +66,8 @@ def digest(payload: Any) -> str:
 class ResultCache:
     def __init__(self, redis: RedisClient | None, *, service: str) -> None:
         self._redis = redis.with_policy(fail_open=True) if redis is not None else None
-        self._keys = KeySpace(service, "q")
-        self._locks = KeySpace(service, "qf")
+        keys = RedisKeys(service)
+        self._keys, self._locks = keys.results, keys.flights
         self._inflight: dict[str, asyncio.Future[Any]] = {}
 
     async def get_or_run(

@@ -76,7 +76,7 @@
       <tr><td>上游</td><td>市场模型背后真正干活的推理服务：地址、密钥、接口格式。只在运营中心看得到。</td><td><code>http://qwen-infer.internal:18080</code>，Anthropic 格式。</td></tr>
       <tr><td>开通时默认添加</td><td>市场模型上的开关：打开后，以后每开通一个企业都自动添加它。已经开通的企业用「提供给已有企业」。</td><td>Qwen4 打开了；BGE-M3 没打开。</td></tr>
       <tr><td>企业的上限</td><td>每个企业用一个市场模型的上限：每分钟最多几次、同时最多几个请求。默认值在市场模型上，运营人员可以给单个企业单独调。</td><td>默认每分钟 20 次、同时 2 个；北辰制造单独调成每分钟 60 次、同时 4 个。</td></tr>
-      <tr><td>市场版本 / 企业版本</td><td>网关用来判断「配置变了要重载」的两个版本号：市场模型变了递增市场版本，某企业的添加记录变了递增这个企业的版本。</td><td>换 Qwen4 的上游 → 市场版本 +1；星河科技移除 Qwen4 → 星河科技的版本 +1。</td></tr>
+      <tr><td>企业版本</td><td>网关用来判断「配置变了要重载」的版本号，一个企业一个：某企业的添加记录变了递增这个企业的；市场模型变了递增所有添加了它的企业的。</td><td>换 Qwen4 的上游 → 添加了 Qwen4 的企业各 +1；星河科技移除 Qwen4 → 星河科技的版本 +1。</td></tr>
     </tbody>
   </table>
 
@@ -170,19 +170,19 @@
     <text class="t-key" x="20" y="214">为什么要③：所有企业共用一份推理算力，自助注册又对外开放；不按企业限，一个企业跑批量任务就能让所有企业排队。</text>
   </svg>
 
-  <h2>原理 4　改了怎么生效：市场版本和企业版本分开</h2>
-  <p>网关把配置缓存在内存里，靠版本号判断要不要重载。市场模型数量少，网关整份缓存一份「市场配置」；每个企业的配置里只多记它添加了哪些。两类改动各递增各的版本：</p>
-  <svg width="1240" viewBox="0 0 1240 250" role="img" aria-label="市场版本和企业版本">
+  <h2>原理 4　改了怎么生效：递增添加了它的企业的版本</h2>
+  <p>网关把配置缓存在内存里，靠版本号判断要不要重载。企业的配置里包含它添加的市场模型。所以只有一种版本号——企业版本，两类改动的区别是递增几个企业的：</p>
+  <svg width="1240" viewBox="0 0 1240 250" role="img" aria-label="市场模型变了和添加记录变了">
     <rect class="band-b" x="20" y="30" width="560" height="180" rx="6"/>
     <text class="t-head" x="36" y="58" style="fill:#d9480f">市场模型变了（运营人员）</text>
     <text class="t-lab" x="36" y="88">换上游、改能力或默认上限、下架、停用</text>
     <text class="t-lab" x="36" y="117">管理平台保存</text>
     <path class="e-hot" d="M130 112 H200" marker-end="url(#h)"/>
-    <text class="t-hot" x="210" y="117">市场版本 +1</text>
-    <path class="e-hot" d="M300 112 H370" marker-end="url(#h)"/>
-    <text class="t-lab" x="380" y="117">各网关整份重载市场配置</text>
-    <text class="t-lab" x="36" y="160">只重载市场那一份（几个模型），所有企业马上生效，</text>
-    <text class="t-lab" x="36" y="182">不用把几百个企业的配置挨个重拉一遍</text>
+    <text class="t-hot" x="210" y="117">添加了它的企业各 +1</text>
+    <path class="e-hot" d="M362 112 H392" marker-end="url(#h)"/>
+    <text class="t-lab" x="400" y="117">各网关重拉这些企业</text>
+    <text class="t-lab" x="36" y="160">没添加它的企业不重拉；添加了的在下次调用时才加载，</text>
+    <text class="t-lab" x="36" y="182">不会一下子把几百个企业都重拉一遍</text>
     <rect class="band-a" x="660" y="30" width="560" height="180" rx="6"/>
     <text class="t-head" x="676" y="58">某个企业的添加记录变了</text>
     <text class="t-lab" x="676" y="88">添加、移除、改谁能选、本企业停用、撤回、调上限</text>
@@ -218,7 +218,7 @@
       <tr><td>没有版本，换代 = 上架新的 + 下架旧的</td><td>模型没有内容要拷贝，改能力、换上游本来就该全量生效；换成别的模型时名字不同，企业要把智能体换过去，不能悄悄替换。</td><td><a href="dynamic/dynamic-market-ops.html">运营管理</a></td></tr>
       <tr><td>模型名全平台唯一</td><td>模型名就是调用时传的名字，也是用户中心里的数据标识；唯一后网关按名字查到的永远只有一个。</td><td><a href="dynamic/dynamic-market-adopt.html">企业添加</a></td></tr>
       <tr><td>上限按企业：默认值在模型上，覆盖值在添加记录上；在费用检查之后、扣 Key 次数之前判</td><td>共用算力不能被一个企业占满；被上限挡下的请求不白扣 Key 的次数。</td><td><a href="code-gateway-admission.html">准入</a>、<a href="dynamic/dynamic-market-call.html">调用</a></td></tr>
-      <tr><td>市场版本与企业版本分开递增</td><td>市场模型变了只重载市场那一份，不惊动所有企业；企业改添加记录只影响自己。</td><td><a href="code-gateway-config.html">配置快照</a></td></tr>
+      <tr><td>只递增添加了它的企业的版本</td><td>市场模型变了，只有添加了它的企业重载；企业改添加记录只影响自己。不另设市场版本：少一份缓存、少一次版本比较。</td><td><a href="code-gateway-config.html">配置快照</a></td></tr>
       <tr><td>开通时默认添加，走模型平台的租户「创建」</td><td>运营开通、自助注册是同一步，不用分开处理；参数和技能市场的「装默认技能」一样由运营中心带过去。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
       <tr><td>开通时只添加模型，不替企业建智能体</td><td>智能体是企业自己的东西，共享给谁、设不设默认由企业管理员定；新企业引导里一键建通用助手，模型默认选市场里的 Qwen4。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
       <tr><td>市场里不放统计</td><td>调用照常记在企业名下（对账、排查用），市场和模型页面不展示添加数、调用量。</td><td><a href="code-market.html">模型市场</a></td></tr>
@@ -230,11 +230,11 @@
   <table>
     <thead><tr><th style="width: 30%">图</th><th>内容</th></tr></thead>
     <tbody>
-      <tr><td class="n"><a href="code-market.html">代码图 · 管理平台 · 模型市场</a></td><td>MarketRouter、MarketOpsRoutes、MarketService、MarketModel、Adoption、DefaultAdoption、MarketNames，表 gw_market_model（平台级）、gw_market_adoption（租户表）。</td></tr>
+      <tr><td class="n"><a href="code-market.html">代码图 · 管理平台 · 模型市场</a></td><td>MarketRouter、MarketOpsRoutes、MarketService、GwMarketModel、Adoption、DefaultAdoption、MarketNames，表 gw_market_model（平台级）、gw_market_adoption（租户表）。</td></tr>
       <tr><td class="n"><a href="dynamic/dynamic-market-adopt.html">动态图 · 企业从市场添加并分配给智能体</a></td><td>浏览、添加（查重名、授权后可选时登记数据对象）、递增企业版本、给通用助手的 Key 分配。</td></tr>
       <tr><td class="n"><a href="dynamic/dynamic-market-call.html">动态图 · 调用市场模型</a></td><td>按名字先找企业自己的、再找添加的；企业的上限（429 MARKET_MODEL_BUSY）；走市场上游；结束释放并发格。</td></tr>
       <tr><td class="n"><a href="dynamic/dynamic-market-open.html">动态图 · 开通时添加默认的模型</a></td><td>运营中心推进开通步骤 → 模型平台创建时添加默认的 → 注册人进 Atlas，引导第一步已完成 → 一键建通用助手。</td></tr>
-      <tr><td class="n"><a href="dynamic/dynamic-market-ops.html">动态图 · 换上游、停用、撤回</a></td><td>三件事的影响面：市场版本、企业版本、Key 的有效模型。</td></tr>
+      <tr><td class="n"><a href="dynamic/dynamic-market-ops.html">动态图 · 换上游、停用、撤回</a></td><td>三件事的影响面：哪些企业的版本、Key 的有效模型。</td></tr>
     </tbody>
   </table>
   <h3>修改</h3>
@@ -243,7 +243,7 @@
     <tbody>
       <tr><td class="n"><a href="component-server.html">组件图 · 管理平台</a></td><td>新组件「模型市场」；运营中心、模型管理员连到它；平台库、网关状态的说明带上市场。</td></tr>
       <tr><td class="n"><a href="code-domains.html">代码图 · 管理平台 · 领域总览</a></td><td>五个领域变六个，加模型市场。</td></tr>
-      <tr><td class="n"><a href="code-gateway-config.html">代码图 · 模型网关 · 配置快照</a></td><td>新增 MarketConfig（全部市场模型，按市场版本整份替换）；租户配置多记添加记录；按名字先找企业自己的、再找添加的市场模型。</td></tr>
+      <tr><td class="n"><a href="code-gateway-config.html">代码图 · 模型网关 · 配置快照</a></td><td>租户配置里包含本企业添加的市场模型（origin = market，带按企业的上限）。</td></tr>
       <tr><td class="n"><a href="code-gateway-admission.html">代码图 · 模型网关 · 准入</a></td><td>新增 MarketLimiter：按企业、按市场模型的每分钟次数和并发数，费用之后、Key 的 RPM 之前判，结束时释放。</td></tr>
       <tr><td class="n"><a href="../opscenter/code-gateway.html">代码图 · 运营中心 · 系统接入</a></td><td>能力加 MODEL_MARKET（只经系统代理）；对外能力加「模型市场的运营」。</td></tr>
       <tr><td class="n"><a href="../opscenter/code-tenants.html">代码图 · 运营中心 · 租户</a></td><td>开通请求加「添加模型市场里默认的模型」，开通时并进模型平台的创建参数。</td></tr>

@@ -1,4 +1,4 @@
-"""调用记录分区维护：模型网关（启动与每日建下月分区）与管理平台（CallRetention 删过期分区）共用。"""
+"""调用记录分区维护：模型网关（启动与每日建下月分区）与管理平台（CallRetentionJob）共用。"""
 
 from __future__ import annotations
 

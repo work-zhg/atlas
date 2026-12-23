@@ -17,7 +17,7 @@ from atlas_report.connections import (
     SslMode,
     UnsafeAddress,
 )
-from atlas_report.dashboards import BoardFilter, bind, time_range
+from atlas_report.dashboards import BoardFilter, FilterBinding, time_range
 from atlas_report.datasets import (
     DatasetDef,
     ExprError,
@@ -28,12 +28,12 @@ from atlas_report.datasets import (
 )
 from atlas_report.query import (
     Compare,
+    ComparePeriod,
     Condition,
     DimRef,
     Sort,
+    SqlCompiler,
     StructuredQuery,
-    compile_query,
-    shifted,
 )
 
 
@@ -171,7 +171,7 @@ def _query(defn: DatasetDef) -> tuple[StructuredQuery, list[Condition]]:
 def test_postgres_sql() -> None:
     defn = _defn()
     q, conds = _query(defn)
-    c = compile_query(defn, q, conds, PostgresDialect(), _spec(DbKind.POSTGRESQL), limit=100)
+    c = SqlCompiler.compile(defn, q, conds, PostgresDialect(), _spec(DbKind.POSTGRESQL), limit=100)
     assert c.sql == (
         'SELECT to_char("stat_month", \'YYYY-"Q"Q\') AS "d0", "region" AS "d1", '
         '(CAST(SUM("gross_profit") AS DOUBLE PRECISION) / NULLIF(SUM("amount"), 0)) AS "m0"\n'
@@ -189,7 +189,7 @@ def test_doris_sql_escapes_percent_and_uses_driver_params() -> None:
     defn = _defn()
     q, conds = _query(defn)
     q = q.model_copy(update={"dims": [DimRef(field="stat_month", grain="month")]})
-    c = compile_query(defn, q, conds, DorisDialect(), _spec(DbKind.DORIS), limit=100)
+    c = SqlCompiler.compile(defn, q, conds, DorisDialect(), _spec(DbKind.DORIS), limit=100)
     assert "DATE_FORMAT(`stat_month`, '%%Y-%%m') AS `d0`" in c.sql
     assert "FROM `dws_sales_m`" in c.sql
     assert "`region` IN (%s, %s)" in c.sql
@@ -243,7 +243,7 @@ def test_time_presets() -> None:
 def test_bind_auto_and_skips() -> None:
     defn = _defn()
     t, reg, ch = _filters()
-    b = bind(
+    b = FilterBinding.bind(
         [t, reg, ch],
         {str(t.filter_uuid): "ytd", str(reg.filter_uuid): ["华东"], str(ch.filter_uuid): ["电商"]},
         None,
@@ -261,7 +261,7 @@ def test_bind_grain_mismatch_and_links() -> None:
     t.props = {"grain": "day"}
     chart = str(uuid4())
     reg.links = {chart: None}
-    b = bind(
+    b = FilterBinding.bind(
         [t, reg],
         {str(t.filter_uuid): "l7", str(reg.filter_uuid): ["华东"]},
         chart,
@@ -275,11 +275,11 @@ def test_bind_grain_mismatch_and_links() -> None:
 def test_shifted_yoy_and_pop() -> None:
     defn = _defn()
     conds = [Condition(field="stat_month", op="range", values=["2026-01-01", "2026-12-01"])]
-    yoy, _ = shifted(conds, defn, Compare.YOY)
+    yoy, _ = ComparePeriod(Compare.YOY).shifted(conds, defn)
     assert yoy is not None and yoy[0].values == ["2025-01-01", "2025-12-01"]
-    pop, _ = shifted(conds, defn, Compare.POP)
+    pop, _ = ComparePeriod(Compare.POP).shifted(conds, defn)
     assert pop is not None and pop[0].values == ["2025-02-01", "2026-01-01"]
-    none, note = shifted([], defn, Compare.YOY)
+    none, note = ComparePeriod(Compare.YOY).shifted([], defn)
     assert none is None and note == "没有时间范围，不能比"
 
 

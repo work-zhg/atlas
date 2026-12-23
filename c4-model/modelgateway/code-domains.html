@@ -40,12 +40,12 @@
       "kind": "class",
       "name": "KeysRouter · KeyService",
       "stereotype": "应用服务",
-      "source": "keys.py + api/admin.py + api/internal.py（待收口至 api/keys.py）",
+      "source": "keys.py + api/keys.py",
       "at": [
         1.45,
         0.25
       ],
-      "responsibility": "【API Key】/api/v1/keys*：个人 Key（仅存摘要）与客户端 Key（密文存储 + 重置宽限期）统一接口与服务；管理月预算、5h/24h 滑动窗口费用限额与管理员硬上限，按调用主体控制权限与脱敏，预计算 effective_models 落库。详见 code-keys.html。",
+      "responsibility": "【API Key】/api/v1/keys*：个人 Key（仅存摘要）与客户端 Key（密文存储 + 重置宽限期）统一接口与服务；管理月预算、RPM 与有效期，按调用主体控制权限与脱敏，预计算 effective_models 落库。详见 code-keys.html。",
       "attributes": [
         [
           "",
@@ -55,15 +55,15 @@
       "methods": [
         [
           "+",
-          "create_user_key · ensure_client · client_credential"
+          "create_user_key · ensure_client · reveal(key) -> str | None"
         ],
         [
           "+",
-          "update_key · rotate · block · unblock · delete"
+          "update(key, *, label, models, limits, actor) -> str | None · reset(key, *, actor) -> str · block · unblock · delete"
         ],
         [
           "+",
-          "refresh_for_model · refresh_user_keys"
+          "refresh_after(keys, *, fresh) -> int · refresh(keys, *, fresh) -> int"
         ]
       ]
     },
@@ -72,7 +72,7 @@
       "kind": "class",
       "name": "PrincipalGuard · SubjectsCache · UCPermissions",
       "stereotype": "应用服务",
-      "source": "auth.py · perms.py · api/admin.py",
+      "source": "auth.py · perms.py",
       "at": [
         -0.55,
         2.1
@@ -87,11 +87,11 @@
       "methods": [
         [
           "+",
-          "usable(uid, *, fresh) · subject(uid, *, fresh)"
+          "usable(uid, *, fresh) · info(subject, *, fresh) -> SubjectInfo | None"
         ],
         [
           "+",
-          "register_model · grant · revoke · forget"
+          "register(model, display_name, owner) · grant · revoke · forget"
         ]
       ]
     },
@@ -100,7 +100,7 @@
       "kind": "class",
       "name": "ModelsRouter · ModelRegistry",
       "stereotype": "应用服务",
-      "source": "registry.py + api/admin.py + api/internal.py（待收口至 api/models.py）",
+      "source": "registry.py + api/models.py",
       "at": [
         2.25,
         2.1
@@ -115,11 +115,11 @@
       "methods": [
         [
           "+",
-          "list_models · callable_names · get"
+          "rows() -> list[GwModel] · by_names() -> dict[str, GwModel] · get"
         ],
         [
           "+",
-          "create · update · replace_routes · delete"
+          "create · update · routes(model_uuids) -> dict[UUID, list[GwRoute]] · delete"
         ]
       ]
     },
@@ -128,7 +128,7 @@
       "kind": "class",
       "name": "AccountsRouter · AccountService",
       "stereotype": "应用服务",
-      "source": "accounts.py + api/admin.py（待拆至 api/accounts.py）",
+      "source": "accounts.py + api/accounts.py",
       "at": [
         4.35,
         2.1
@@ -143,11 +143,11 @@
       "methods": [
         [
           "+",
-          "create · update · delete · test_draft"
+          "create · update · delete"
         ],
         [
           "+",
-          "probe · check_accounts"
+          "probe"
         ]
       ]
     },
@@ -156,7 +156,7 @@
       "kind": "class",
       "name": "CallsRouter · CallLog",
       "stereotype": "应用服务",
-      "source": "calls.py + api/admin.py（待拆至 api/calls.py）",
+      "source": "calls.py + api/calls.py",
       "at": [
         6.3,
         2.1
@@ -171,7 +171,7 @@
       "methods": [
         [
           "+",
-          "list_calls(filter) · call_summary(window)"
+          "page(f, *, limit, before) -> list[GwModelCall] · summary(f, *, by) -> list[dict[str, Any]]"
         ]
       ]
     },
@@ -228,7 +228,7 @@
     {
       "id": "shared",
       "kind": "class",
-      "name": "SharedFoundation",
+      "name": "共享基础层",
       "stereotype": "共享包",
       "at": [
         2.85,
@@ -276,16 +276,16 @@
       "kind": "class",
       "name": "MarketRouter · MarketService",
       "stereotype": "应用服务",
-      "source": "无：新增",
+      "source": "market.py + api/market.py",
       "at": [
         6.3,
         0.25
       ],
-      "responsibility": "模型市场：平台上架给企业的模型（平台级，不带租户）和各企业的添加记录；名字全平台唯一，按企业的默认上限在模型上、覆盖值在添加记录上。写操作同样经 ConfigNotifier 标记版本（市场模型变了标记市场版本，添加记录变了标记租户版本）、记 AuditLog。",
+      "responsibility": "模型市场：平台上架给企业的模型（平台级，不带租户）和各企业的添加记录；名字全平台唯一，按企业的默认上限在模型上、覆盖值在添加记录上。写操作同样经 ConfigNotifier 标记版本（市场模型变了标记所有添加了它的企业，添加记录变了标记本企业）、记 AuditLog。",
       "methods": [
         [
           "+",
-          "list_for_tenant · adopt · remove · revise · delist · disable · offer · revoke"
+          "tenant_views(tenant) -> list[Adoption] · adopt · remove · update(uuid, data, *, actor) -> GwMarketModel · set_status(uuid, status, *, reason, actor) -> GwMarketModel · offer · revoke"
         ]
       ]
     }

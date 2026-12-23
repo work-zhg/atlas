@@ -23,7 +23,7 @@ from ..connections import ConnectionSpec, Dialect, SqlWriter
 from ..datasets import Agg, Bin, Col, DatasetDef, FieldKind, MetricExpr, Neg, Node, Num
 from .model import Condition, ResultColumn, StructuredQuery
 
-__all__ = ["Compiled", "compile_query", "metric_sql"]
+__all__ = ["Compiled", "SqlCompiler"]
 
 
 @dataclass(frozen=True)
@@ -33,27 +33,6 @@ class Compiled:
     columns: list[ResultColumn]
     #: 结果里前多少列是要给出去的（后面是排序用的辅助列）
     width: int
-
-
-def metric_sql(node: Node | None, w: SqlWriter) -> str:
-    if node is None:
-        return "*"
-    if isinstance(node, Num):
-        return str(int(node.v)) if node.v.is_integer() else repr(node.v)
-    if isinstance(node, Col):
-        return w.quote(node.code)
-    if isinstance(node, Neg):
-        return f"(-{metric_sql(node.e, w)})"
-    if isinstance(node, Bin):
-        left, right = metric_sql(node.l, w), metric_sql(node.r, w)
-        if node.op == "/":
-            return f"({w.to_float(left)} / NULLIF({right}, 0))"
-        return f"({left} {node.op} {right})"
-    if isinstance(node, Agg):
-        if node.fn == "COUNTD":
-            return f"COUNT(DISTINCT {metric_sql(node.arg, w)})"
-        return f"{node.fn}({metric_sql(node.arg, w)})"
-    raise TypeError(f"不认识的语法树节点 {node!r}")
 
 
 def coerce(db_type: str, value: Any) -> Any:
@@ -87,83 +66,110 @@ def _iso(value: Any) -> date | None:
     return date.fromisoformat(str(value)[:10])
 
 
-def compile_query(
-    defn: DatasetDef,
-    q: StructuredQuery,
-    conditions: Sequence[Condition],
-    dialect: Dialect,
-    spec: ConnectionSpec,
-    *,
-    limit: int,
-    extra_metrics: Sequence[tuple[str, MetricExpr]] = (),
-) -> Compiled:
-    """extra_metrics：指标试算时还没保存的表达式（名字, 语法树）。"""
-    w = dialect.writer()
-    select: list[str] = []
-    order_cols: list[str] = []
-    columns: list[ResultColumn] = []
-    dim_order: list[str] = []
-    default_grain = defn.time_grain or "month"
-    for i, d in enumerate(q.dims):
-        f = defn.fields[d.field]
-        col = w.quote(f.code)
-        if f.kind == FieldKind.TIME.value:
-            expr = w.time_bucket(col, d.grain or default_grain)
-            kind = "time"
-        else:
-            expr, kind = col, "dim"
-        select.append(f"{expr} AS {w.quote(f'd{i}')}")
-        columns.append(ResultColumn(key=f"d{i}", kind=kind, label=f.label, field=f.code))
-        if f.order_by:
-            order_cols.append(f"MIN({w.quote(f.order_by)}) AS {w.quote(f'o{i}')}")
-            dim_order.append(f"o{i}")
-        else:
-            dim_order.append(str(i + 1))
-    metric_exprs: list[tuple[str, UUID | None, str, MetricExpr]] = []
-    for m in q.metrics:
-        md = defn.metrics[m]
-        assert md.expr is not None
-        metric_exprs.append((md.name, m, md.data_type, md.expr))
-    for name, expr in extra_metrics:
-        metric_exprs.append((name, None, "decimal", expr))
-    for j, (name, uuid, data_type, expr) in enumerate(metric_exprs):
-        select.append(f"{metric_sql(expr.ast, w)} AS {w.quote(f'm{j}')}")
-        columns.append(
-            ResultColumn(key=f"m{j}", kind="metric", label=name, metric=uuid, data_type=data_type)
-        )
-    sql = [
-        f"SELECT {', '.join(select + order_cols)}",
-        f"FROM {dialect.table_ref(spec, defn.table)}",
-    ]
+class SqlCompiler:
+    """结构化查询 → 一条参数化的 SQL。"""
 
-    where: list[str] = []
-    for c in [*q.filters, *conditions]:
-        f = defn.fields[c.field]
-        col = w.quote(f.code)
-        if c.op == "range":
-            start = _iso(c.values[0] if c.values else None)
-            end = _iso(c.values[1] if len(c.values) > 1 else None)
-            if start is not None:
-                where.append(f"{col} >= {w.date_param(start)}")
-            if end is not None:
-                where.append(f"{col} < {w.date_param(end)}")
-            continue
-        values = [coerce(f.db_type, v) for v in c.values if v is not None]
-        if not values:
-            continue
-        cond = w.in_values(col, values)
-        where.append(cond if c.op == "in" else f"NOT ({cond})")
-    if where:
-        sql.append("WHERE " + " AND ".join(where))
-    if q.dims:
-        sql.append("GROUP BY " + ", ".join(str(i + 1) for i in range(len(q.dims))))
-    order: list[str] = []
-    if q.sort is not None:
-        idx = int(q.sort.by[1:])
-        target = dim_order[idx] if q.sort.by[0] == "d" else str(len(q.dims) + idx + 1)
-        order.append(f"{target} {q.sort.dir.upper()}")
-    order += [o for o in dim_order if f"{o} ASC" not in order and f"{o} DESC" not in order]
-    if order:
-        sql.append("ORDER BY " + ", ".join(order))
-    sql.append(f"LIMIT {int(limit) + 1}")
-    return Compiled(sql="\n".join(sql), params=w.params, columns=columns, width=len(select))
+    @staticmethod
+    def metric_sql(node: Node | None, w: SqlWriter) -> str:
+        if node is None:
+            return "*"
+        if isinstance(node, Num):
+            return str(int(node.v)) if node.v.is_integer() else repr(node.v)
+        if isinstance(node, Col):
+            return w.quote(node.code)
+        if isinstance(node, Neg):
+            return f"(-{SqlCompiler.metric_sql(node.e, w)})"
+        if isinstance(node, Bin):
+            left, right = SqlCompiler.metric_sql(node.l, w), SqlCompiler.metric_sql(node.r, w)
+            if node.op == "/":
+                return f"({w.to_float(left)} / NULLIF({right}, 0))"
+            return f"({left} {node.op} {right})"
+        if isinstance(node, Agg):
+            if node.fn == "COUNTD":
+                return f"COUNT(DISTINCT {SqlCompiler.metric_sql(node.arg, w)})"
+            return f"{node.fn}({SqlCompiler.metric_sql(node.arg, w)})"
+        raise TypeError(f"不认识的语法树节点 {node!r}")
+
+    @staticmethod
+    def compile(
+        defn: DatasetDef,
+        q: StructuredQuery,
+        conditions: Sequence[Condition],
+        dialect: Dialect,
+        spec: ConnectionSpec,
+        *,
+        limit: int,
+        extra_metrics: Sequence[tuple[str, MetricExpr]] = (),
+    ) -> Compiled:
+        """extra_metrics：指标试算时还没保存的表达式（名字, 语法树）。"""
+        w = dialect.writer()
+        select: list[str] = []
+        order_cols: list[str] = []
+        columns: list[ResultColumn] = []
+        dim_order: list[str] = []
+        default_grain = defn.time_grain or "month"
+        for i, d in enumerate(q.dims):
+            f = defn.fields[d.field]
+            col = w.quote(f.code)
+            if f.kind == FieldKind.TIME.value:
+                expr = w.time_bucket(col, d.grain or default_grain)
+                kind = "time"
+            else:
+                expr, kind = col, "dim"
+            select.append(f"{expr} AS {w.quote(f'd{i}')}")
+            columns.append(ResultColumn(key=f"d{i}", kind=kind, label=f.label, field=f.code))
+            if f.order_by:
+                order_cols.append(f"MIN({w.quote(f.order_by)}) AS {w.quote(f'o{i}')}")
+                dim_order.append(f"o{i}")
+            else:
+                dim_order.append(str(i + 1))
+        metric_exprs: list[tuple[str, UUID | None, str, MetricExpr]] = []
+        for m in q.metrics:
+            md = defn.metrics[m]
+            assert md.expr is not None
+            metric_exprs.append((md.name, m, md.data_type, md.expr))
+        for name, expr in extra_metrics:
+            metric_exprs.append((name, None, "decimal", expr))
+        for j, (name, uuid, data_type, expr) in enumerate(metric_exprs):
+            select.append(f"{SqlCompiler.metric_sql(expr.ast, w)} AS {w.quote(f'm{j}')}")
+            columns.append(
+                ResultColumn(
+                    key=f"m{j}", kind="metric", label=name, metric=uuid, data_type=data_type
+                )
+            )
+        sql = [
+            f"SELECT {', '.join(select + order_cols)}",
+            f"FROM {dialect.table_ref(spec, defn.table)}",
+        ]
+
+        where: list[str] = []
+        for c in [*q.filters, *conditions]:
+            f = defn.fields[c.field]
+            col = w.quote(f.code)
+            if c.op == "range":
+                start = _iso(c.values[0] if c.values else None)
+                end = _iso(c.values[1] if len(c.values) > 1 else None)
+                if start is not None:
+                    where.append(f"{col} >= {w.date_param(start)}")
+                if end is not None:
+                    where.append(f"{col} < {w.date_param(end)}")
+                continue
+            values = [coerce(f.db_type, v) for v in c.values if v is not None]
+            if not values:
+                continue
+            cond = w.in_values(col, values)
+            where.append(cond if c.op == "in" else f"NOT ({cond})")
+        if where:
+            sql.append("WHERE " + " AND ".join(where))
+        if q.dims:
+            sql.append("GROUP BY " + ", ".join(str(i + 1) for i in range(len(q.dims))))
+        order: list[str] = []
+        if q.sort is not None:
+            idx = int(q.sort.by[1:])
+            target = dim_order[idx] if q.sort.by[0] == "d" else str(len(q.dims) + idx + 1)
+            order.append(f"{target} {q.sort.dir.upper()}")
+        order += [o for o in dim_order if f"{o} ASC" not in order and f"{o} DESC" not in order]
+        if order:
+            sql.append("ORDER BY " + ", ".join(order))
+        sql.append(f"LIMIT {int(limit) + 1}")
+        return Compiled(sql="\n".join(sql), params=w.params, columns=columns, width=len(select))

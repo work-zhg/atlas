@@ -19,9 +19,9 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import notify
 from .db.models import GwMarketModel, GwParamStyle, GwRoute
 from .errors import Conflict, Invalid, NotFound
+from .notify import ConfigNotifier
 from .shared.params import ParamStyle, style_problems
 
 __all__ = ["STYLE_CODE_PATTERN", "StyleInput", "StyleService"]
@@ -125,4 +125,4 @@ class StyleService:
 def _changed(session: AsyncSession, actor: str, action: str, code: str) -> None:
     """写法是平台级的：不进各租户的操作日志（运营中心那边有运营审计），只记日志；全平台重新加载。"""
     logger.info("参数写法：%s %s（%s）", action, code, actor)
-    notify.mark(session, tenant_changed=True)
+    ConfigNotifier.mark(session, tenant_changed=True)

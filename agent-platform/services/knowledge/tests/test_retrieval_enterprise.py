@@ -9,14 +9,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from atlas_knowledge.dataset.fields import BUILTIN_FIELDS, FieldDef
 from atlas_knowledge.errors import Invalid
-from atlas_knowledge.retrieval.filters import (
-    BUILTIN_FIELDS,
-    FieldDef,
-    compile_filter,
-    validate_filter,
-)
-from atlas_knowledge.retrieval.pipeline import rrf
+from atlas_knowledge.retrieval.filters import RetrievalScope
+from atlas_knowledge.retrieval.ranking import Ranking
 from conftest import run_indexing
 
 ALICE = {"X-Uid": "alice"}
@@ -88,7 +84,7 @@ def _docs(res: dict[str, Any]) -> set[str]:
 
 def test_filter_validation_and_compile() -> None:
     fields = {**BUILTIN_FIELDS, "year": FieldDef("year", "number")}
-    assert validate_filter({"field": "year", "op": "gte", "value": "2026"}, fields) == {
+    assert RetrievalScope.validate({"field": "year", "op": "gte", "value": "2026"}, fields) == {
         "field": "year",
         "op": "range",
         "value": {"gte": 2026.0},
@@ -100,14 +96,14 @@ def test_filter_validation_and_compile() -> None:
         {"or": []},
     ):
         with pytest.raises(Invalid):
-            validate_filter(bad, fields)
+            RetrievalScope.validate(bad, fields)
     # 多库：某库没定义的字段在该库视为不限（and 里去掉；or 里整个 or 不限）
-    expr = validate_filter(
+    expr = RetrievalScope.validate(
         {"or": [{"field": "year", "op": "eq", "value": 1}, {"field": "doc_type", "value": "pdf"}]},
         fields,
     )
-    assert compile_filter(expr, dict(BUILTIN_FIELDS)) is None
-    assert compile_filter(expr, fields) is not None
+    assert RetrievalScope.compile(expr, dict(BUILTIN_FIELDS)) is None
+    assert RetrievalScope.compile(expr, fields) is not None
 
 
 def test_rrf_writes_the_fused_score_back_onto_hits() -> None:
@@ -116,14 +112,14 @@ def test_rrf_writes_the_fused_score_back_onto_hits() -> None:
 
     semantic = [Hit("a", 0.91, {}), Hit("b", 0.80, {})]
     full_text = [Hit("b", 12.5, {}), Hit("a", 3.0, {})]
-    out = rrf([semantic, full_text], key=lambda h: h.id)
+    out = Ranking.fuse([semantic, full_text], key=lambda h: h.id)
     # 两路各排一次第一、一次第二：融合分相同，而且是 RRF 的量纲（远小于 1），不是 12.5 这样的 BM25
     assert {h.id for h in out} == {"a", "b"}
     assert out[0].score == out[1].score < 1
 
 
 def test_rrf_rewards_items_ranked_high_in_many_lists() -> None:
-    out = rrf([["a", "b", "c"], ["b", "c", "a"], ["b", "d"]], key=lambda x: x)
+    out = Ranking.fuse([["a", "b", "c"], ["b", "c", "a"], ["b", "d"]], key=lambda x: x)
     assert out[0] == "b" and set(out) == {"a", "b", "c", "d"}
 
 
@@ -467,7 +463,7 @@ async def test_parallel_recall_embeds_the_query_once(client: Any, rt: Any) -> No
 async def test_many_variants_over_many_libraries_recall_together(client: Any, rt: Any) -> None:
     """多个表述 × 多个库：查询向量一次算完，正文一次查回，不随库数和表述数增长。"""
     from atlas_knowledge.index import embed_cache
-    from atlas_knowledge.retrieval import pipeline
+    from atlas_knowledge.retrieval import recall
 
     cfg = {**SEMANTIC, "multi_query": True}
     ids = []
@@ -478,7 +474,7 @@ async def test_many_variants_over_many_libraries_recall_together(client: Any, rt
     rt.llm = ScriptedChat({"queries": ["午饭时间（合并）", "食堂营业时间（合并）"]})
     embeds: list[list[str]] = []
     contents: list[int] = []
-    real_embed, real_texts = embed_cache.CacheEmbedding.embed_queries, pipeline.point_texts
+    real_embed, real_texts = embed_cache.CachedEmbedder.embed_queries, recall.point_texts
 
     async def embed(self: Any, texts: Any) -> Any:
         embeds.append(list(texts))
@@ -489,8 +485,8 @@ async def test_many_variants_over_many_libraries_recall_together(client: Any, rt
         return await real_texts(session, hits)
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(embed_cache.CacheEmbedding, "embed_queries", embed)
-        mp.setattr(pipeline, "point_texts", texts_of)
+        mp.setattr(embed_cache.CachedEmbedder, "embed_queries", embed)
+        mp.setattr(recall, "point_texts", texts_of)
         r = await client.post(
             "/v1/retrieve",
             json={
@@ -507,7 +503,7 @@ async def test_many_variants_over_many_libraries_recall_together(client: Any, rt
 
 
 async def test_embed_queries_caches_each_text(rt: Any) -> None:
-    from atlas_knowledge.index.embed_cache import CacheEmbedding
+    from atlas_knowledge.index.embed_cache import CachedEmbedder
 
     calls: list[str] = []
 
@@ -518,7 +514,7 @@ async def test_embed_queries_caches_each_text(rt: Any) -> None:
             calls.append(text)
             return [float(len(text)), 1.0]
 
-    embedder = CacheEmbedding(Model(), redis=rt.redis)  # type: ignore[arg-type]
+    embedder = CachedEmbedder(Model(), redis=rt.redis)  # type: ignore[arg-type]
     assert await embedder.embed_query("一") == [1.0, 1.0]
     assert await embedder.embed_queries(["一", "二二", "二二"]) == {
         "一": [1.0, 1.0],

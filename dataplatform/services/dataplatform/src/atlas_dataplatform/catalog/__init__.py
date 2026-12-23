@@ -5,11 +5,11 @@
 """
 
 from .definitions import TotalRule, TransformFile, load_topics
-from .graph import CatalogProblem, TaskGraph, TaskInfo
+from .graph import CatalogProblem, TaskDef, TaskGraph
 from .inspector import SqlInspector, Violation
 from .model import Column, Layer, ReadMode, SourceStatus, TableInfo, TaskKind
 from .policy import ColumnPolicy, SchemaChange
-from .reader import SourceError, SourceReader, SourceSpec, SourceView
+from .reader import ExportManifest, SourceError, SourceReader, SourceSpec
 from .service import CatalogService
 
 __all__ = [
@@ -17,6 +17,7 @@ __all__ = [
     "CatalogService",
     "Column",
     "ColumnPolicy",
+    "ExportManifest",
     "Layer",
     "ReadMode",
     "SchemaChange",
@@ -24,11 +25,10 @@ __all__ = [
     "SourceReader",
     "SourceSpec",
     "SourceStatus",
-    "SourceView",
     "SqlInspector",
     "TableInfo",
+    "TaskDef",
     "TaskGraph",
-    "TaskInfo",
     "TaskKind",
     "TotalRule",
     "TransformFile",

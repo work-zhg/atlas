@@ -1,4 +1,4 @@
-"""向量库抽象（同 Dify core/rag/datasource/vdb/vector_base.py 的 BaseVector）。
+"""向量库抽象（同 Dify core/rag/datasource/vdb/vector_base.py 的 VectorStore）。
 
 一个实例对应一个知识库的 collection。上层（入库、检索）只认这个接口，换向量库不动上层。
 
@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["BaseVector", "Hit", "VectorPoint"]
+__all__ = ["Hit", "VectorPoint", "VectorStore"]
 
 
 @dataclass
@@ -40,7 +40,7 @@ class Hit:
     vector: list[float] | None = None
 
 
-class BaseVector(ABC):
+class VectorStore(ABC):
     def __init__(self, collection: str) -> None:
         self.collection = collection
 

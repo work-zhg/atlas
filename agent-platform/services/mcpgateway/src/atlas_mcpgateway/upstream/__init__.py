@@ -27,6 +27,7 @@ __all__ = [
     "DiscoveryFailed",
     "InvalidArguments",
     "UpstreamError",
+    "UpstreamFailure",
     "UpstreamUnavailable",
     "describe_error",
     "root_causes",
@@ -35,11 +36,16 @@ __all__ = [
 ]
 
 
-class UpstreamUnavailable(Exception):
+class UpstreamFailure(Exception):
+    """调上游没成功。分开报：调用方据此知道请求有没有转发、能不能安全重试。工具自己执行失败
+    不在这里（是 isError 的结果，原样返回）。"""
+
+
+class UpstreamUnavailable(UpstreamFailure):
     """上游连不上（或在给出结果之前断开）：请求没有被执行，或者不知道有没有被执行。"""
 
 
-class UpstreamError(Exception):
+class UpstreamError(UpstreamFailure):
     """上游 MCP Server 回了 JSON-RPC 错误（不是工具执行失败，工具失败是 isError 的结果）。"""
 
     def __init__(self, code: int, message: str, data: Any = None) -> None:
@@ -47,11 +53,11 @@ class UpstreamError(Exception):
         self.code, self.message, self.data = code, message, data
 
 
-class DiscoveryFailed(Exception):
+class DiscoveryFailed(UpstreamFailure):
     """拉取 / 解析接口定义失败：给管理员看的原因。"""
 
 
-class InvalidArguments(Exception):
+class InvalidArguments(UpstreamFailure):
     """参数转不成上游的请求（gRPC：字段不存在、类型不对）。请求没有发出去。"""
 
 

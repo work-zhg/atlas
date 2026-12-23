@@ -19,6 +19,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -243,6 +244,116 @@ def _outcome(failure: UpstreamFailure) -> str:
     return "timeout" if failure.timeout else failure.kind.value
 
 
+class StreamCommitPump:
+    """流式回答的提交点：第一段正文、思考或工具调用出现之前，一个字节的内容都不写出去——这时失败还能换
+    线路；之后读一段写一段，不能再换。两边空等时都定期发 `: keepalive`。"""
+
+    def __init__(self, call: Call, upstream: UpstreamCall, timeouts: Timeouts) -> None:
+        self._call = call
+        self._pieces = upstream.pieces().__aiter__()
+        self._t = timeouts
+        #: 提交前压着的段（message_start 等），提交时一起写出
+        self._held: list[bytes] = []
+        #: 提交前失败了：由调用方决定换不换线路
+        self.failure: UpstreamFailure | None = None
+        #: 提交后断了：只能在流里发错误事件
+        self.error: GatewayError | None = None
+
+    async def wait_before_commit(self, timeout_s: float) -> AsyncIterator[bytes]:
+        """等到第一段内容，或者 failure。只会写出保活注释。"""
+        deadline = time.monotonic() + timeout_s
+        while self.failure is None:
+            task = asyncio.ensure_future(self._pieces.__anext__())
+            try:
+                while not task.done():
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        self.failure = UpstreamFailure(
+                            FailureKind.OVERLOADED, "等不到第一段内容（超时）", timeout=True
+                        )
+                        break
+                    done, _ = await asyncio.wait({task}, timeout=min(self._t.keepalive_s, left))
+                    if not done:
+                        yield KEEPALIVE
+            finally:
+                if not task.done():
+                    task.cancel()
+            if self.failure is not None:
+                break
+            try:
+                piece: Piece = task.result()
+            except StopAsyncIteration:
+                self.failure = UpstreamFailure(FailureKind.OVERLOADED, "上游没给任何内容就结束了")
+                break
+            except UpstreamError as exc:
+                self.failure = exc.failure
+                break
+            except Exception as exc:
+                self.failure = UpstreamFailure(
+                    FailureKind.OVERLOADED, f"读上游的回答时出错：{exc!r}"
+                )
+                break
+            if piece.info.failure is not None:
+                self.failure = piece.info.failure
+                break
+            self._absorb(piece)
+            if piece.data:
+                self._held.append(piece.data)
+            if piece.info.is_content:
+                break
+
+    async def pump_after_commit(self) -> AsyncIterator[bytes]:
+        """压着的先写出，再把剩下的逐段透传；断了看 error。"""
+        for data in self._held:
+            yield data
+        while True:
+            idle_deadline = time.monotonic() + self._t.idle_s
+            task = asyncio.ensure_future(self._pieces.__anext__())
+            timed_out = False
+            try:
+                while not task.done():
+                    left = idle_deadline - time.monotonic()
+                    if left <= 0:
+                        timed_out = True
+                        break
+                    done, _ = await asyncio.wait({task}, timeout=min(self._t.keepalive_s, left))
+                    if not done:
+                        yield KEEPALIVE
+            finally:
+                if not task.done():
+                    task.cancel()
+            if timed_out:
+                self.error = ErrorMapper.interrupted(
+                    f"两段之间超过 {self._t.idle_s:.0f} 秒没有新内容"
+                )
+                break
+            try:
+                piece = task.result()
+            except StopAsyncIteration:
+                break
+            except Exception as exc:
+                self.error = ErrorMapper.interrupted(f"读上游的回答时出错：{exc!r}")
+                break
+            self._absorb(piece)
+            if piece.info.failure is not None:
+                self.error = ErrorMapper.interrupted(piece.info.failure.message)
+                if piece.data:  # 上游的错误事件本身已经是入口格式，原样转出
+                    yield piece.data
+                    self.error.detail += "（已转给调用方）"
+                    self._call.error, self._call.status = self.error, "interrupted"
+                    self.error = None
+                break
+            if piece.data:
+                yield piece.data
+
+    def _absorb(self, piece: Piece) -> None:
+        call = self._call
+        if piece.info.usage is not None:
+            call.usage = call.usage.merge(piece.info.usage)
+        if piece.info.is_content and piece.data:
+            call.output_chars += max(len(piece.data) - 60, 1)
+
+
 class Invocation:
     def __init__(
         self,
@@ -406,109 +517,27 @@ class Invocation:
                     break
 
                 # ── 提交点之前：压住不含内容的段，等第一段内容；定期发保活注释
-                pieces = upstream.pieces().__aiter__()
-                held: list[bytes] = []
-                failure: UpstreamFailure | None = None
-                deadline = time.monotonic() + attempt_timeout
-                while failure is None:
-                    task = asyncio.ensure_future(pieces.__anext__())
-                    try:
-                        while not task.done():
-                            left = deadline - time.monotonic()
-                            if left <= 0:
-                                failure = UpstreamFailure(
-                                    FailureKind.OVERLOADED, "等不到第一段内容（超时）", timeout=True
-                                )
-                                break
-                            done, _ = await asyncio.wait(
-                                {task}, timeout=min(self.t.keepalive_s, left)
-                            )
-                            if not done:
-                                sent = True
-                                yield KEEPALIVE
-                    finally:
-                        if not task.done():
-                            task.cancel()
-                    if failure is not None:
-                        break
-                    try:
-                        piece: Piece = task.result()
-                    except StopAsyncIteration:
-                        failure = UpstreamFailure(
-                            FailureKind.OVERLOADED, "上游没给任何内容就结束了"
-                        )
-                        break
-                    except UpstreamError as exc:
-                        failure = exc.failure
-                        break
-                    except Exception as exc:
-                        failure = UpstreamFailure(
-                            FailureKind.OVERLOADED, f"读上游的回答时出错：{exc!r}"
-                        )
-                        break
-                    if piece.info.failure is not None:
-                        failure = piece.info.failure
-                        break
-                    self._absorb(call, piece)
-                    if piece.data:
-                        held.append(piece.data)
-                    if piece.info.is_content:
-                        break
-                if failure is not None:
+                pump = StreamCommitPump(call, upstream, self.t)
+                async with aclosing(pump.wait_before_commit(attempt_timeout)) as waiting:
+                    async for data in waiting:
+                        sent = True
+                        yield data
+                if pump.failure is not None:
                     await upstream.aclose()
                     upstream = None
-                    if await self._failed(attempt, failure):
+                    if await self._failed(attempt, pump.failure):
                         continue
-                    error = ErrorMapper.bad_request(failure)
+                    error = ErrorMapper.bad_request(pump.failure)
                     break
 
                 # ── 提交：压着的连同第一段一起写出，之后读一段写一段（长间隔期间持续发保活注释）
                 call.commit(attempt)
                 attempt.outcome = "ok"
                 sent = True
-                for data in held:
-                    yield data
-                while True:
-                    idle_deadline = time.monotonic() + self.t.idle_s
-                    task = asyncio.ensure_future(pieces.__anext__())
-                    timed_out = False
-                    try:
-                        while not task.done():
-                            left = idle_deadline - time.monotonic()
-                            if left <= 0:
-                                timed_out = True
-                                break
-                            done, _ = await asyncio.wait(
-                                {task}, timeout=min(self.t.keepalive_s, left)
-                            )
-                            if not done:
-                                yield KEEPALIVE
-                    finally:
-                        if not task.done():
-                            task.cancel()
-                    if timed_out:
-                        error = ErrorMapper.interrupted(
-                            f"两段之间超过 {self.t.idle_s:.0f} 秒没有新内容"
-                        )
-                        break
-                    try:
-                        piece = task.result()
-                    except StopAsyncIteration:
-                        break
-                    except Exception as exc:
-                        error = ErrorMapper.interrupted(f"读上游的回答时出错：{exc!r}")
-                        break
-                    self._absorb(call, piece)
-                    if piece.info.failure is not None:
-                        error = ErrorMapper.interrupted(piece.info.failure.message)
-                        if piece.data:  # 上游的错误事件本身已经是入口格式，原样转出
-                            yield piece.data
-                            error.detail += "（已转给调用方）"
-                            call.error, call.status = error, "interrupted"
-                            error = None
-                        break
-                    if piece.data:
-                        yield piece.data
+                async with aclosing(pump.pump_after_commit()) as passing:
+                    async for data in passing:
+                        yield data
+                error = pump.error
                 break
 
             if error is not None:
@@ -605,13 +634,6 @@ class Invocation:
             "换下一条" if verdict.switch else "不换",
         )
         return verdict.switch
-
-    @staticmethod
-    def _absorb(call: Call, piece: Piece) -> None:
-        if piece.info.usage is not None:
-            call.usage = call.usage.merge(piece.info.usage)
-        if piece.info.is_content and piece.data:
-            call.output_chars += max(len(piece.data) - 60, 1)
 
     def _finish(self, call: Call, error: GatewayError | None = None) -> None:
         """记用量、累加花费、写调用记录。不 await 数据库：记录进队列，花费在后台加。"""

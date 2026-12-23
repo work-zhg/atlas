@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
@@ -17,6 +16,7 @@ from ..catalog import CatalogService
 from ..db.session import Sessions
 from ..errors import Conflict
 from ..warehouse import ReaderLimits, Warehouse
+from .credential import OutletCredential
 from .model import OutletStatus, account_name, database_name
 from .readers import ReaderConnection, ReaderRegistry
 from .repository import ClosedTenants, OutletRepository
@@ -76,16 +76,23 @@ class OutletService:
                 async with self._sessions() as s, s.begin():
                     await OutletRepository(s).begin(tenant_uuid)
                 views = await self._views()
-                database, account = database_name(tenant_uuid), account_name(tenant_uuid)
+                database = database_name(tenant_uuid)
                 # ★ 每次都换新密码：数据平台不留密码，重做时拿不出旧的
-                password = secrets.token_urlsafe(24)
+                reader = OutletCredential.generate(tenant_uuid)
                 await self._apply(views, tenant_uuid)
                 target = self._address()
-                await self._warehouse.upsert_reader(account, password, database, target.limits)
+                await self._warehouse.upsert_reader(
+                    reader.account, reader.password, database, target.limits
+                )
                 connection_uuid = await self._registry.register(
                     tenant_uuid,
                     ReaderConnection(
-                        CONNECTION_NAME, target.host, target.port, database, account, password
+                        CONNECTION_NAME,
+                        target.host,
+                        target.port,
+                        database,
+                        reader.account,
+                        reader.password,
                     ),
                 )
                 async with self._sessions() as s, s.begin():

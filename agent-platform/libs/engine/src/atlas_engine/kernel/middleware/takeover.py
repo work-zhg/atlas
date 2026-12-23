@@ -6,7 +6,7 @@
 （或「不处理」）后续跑，结果从 state.decisions 取出，换成工具结果交给模型 —— 同一轮继续。不设超时。
 
     TakeoverAsk         模型的请求：给人看的一句话、要打开的地址（只能是 http(s)）
-    takeover_result     决定 → 给模型的工具结果。原生和 CLI 共用这一份（CLI 经 runtime 转出）
+    TakeoverResult     决定 → 给模型的工具结果。原生和 CLI 共用这一份（CLI 经 runtime 转出）
     TakeoverMiddleware  提供 request_takeover：登记、挂起，续跑时把结果交给模型
 
 ★ 参数里没有会话和窗口：它们由平台带上，模型指定不了别人的会话。
@@ -37,7 +37,7 @@ __all__ = [
     "TAKEOVER_DESCRIPTION",
     "TakeoverAsk",
     "TakeoverMiddleware",
-    "takeover_result",
+    "TakeoverResult",
 ]
 
 TAKEOVER_DESCRIPTION = """请用户接管浏览器：遇到要用户本人操作的页面（登录、短信验证码、图形验证码、扫码、支付确认）时调用。调用后这一轮会暂停（可能等很久），用户在对话里的实时画面中自己操作，完成后点「交还」，你会收到结果并接着做。
@@ -95,29 +95,33 @@ class TakeoverAsk(BaseModel):
         return cls.model_validate(dict(args or {}))
 
 
-def takeover_result(outcome: Mapping[str, Any] | str) -> tuple[str, bool]:
-    """决定 → (给模型的工具结果, 是不是错误)。原生和 CLI 共用。
+class TakeoverResult:
+    """决定 → 给模型的工具结果。原生和 CLI 共用一份。"""
 
-    outcome 是审批的结果（ApprovalOutcome）：status，加上人写的说明（feedback）、登录态存没存下来（login）。
-    """
-    if isinstance(outcome, str):
-        outcome = {"status": outcome}
-    status = outcome.get("status")
-    note = str(outcome.get("feedback") or "").strip()
-    if status == "approved":
-        parts = [HANDED_BACK]
-        if note:
-            parts.append(f"用户的说明：「{note}」")
-        login = outcome.get("login")
-        if isinstance(login, Mapping) and login.get("saved") is False:
-            parts.append(LOGIN_NOT_SAVED)
-        return "\n".join(parts), False
-    if status == "rejected":
-        return DECLINED.format(why=f"，原因：「{note}」" if note else ""), False
-    if status == "expired":
-        return EXPIRED, True
-    # failed 或认不出的值：门禁故障。★ 不能当成 pending 再登记一次（来回跳到 GraphRecursionError）
-    return GATE_FAILED, True
+    @staticmethod
+    def of(outcome: Mapping[str, Any] | str) -> tuple[str, bool]:
+        """决定 → (给模型的工具结果, 是不是错误)。原生和 CLI 共用。
+
+        outcome 是审批的结果（ApprovalOutcome）：status，加上人写的说明（feedback）、登录态存没存下来（login）。
+        """
+        if isinstance(outcome, str):
+            outcome = {"status": outcome}
+        status = outcome.get("status")
+        note = str(outcome.get("feedback") or "").strip()
+        if status == "approved":
+            parts = [HANDED_BACK]
+            if note:
+                parts.append(f"用户的说明：「{note}」")
+            login = outcome.get("login")
+            if isinstance(login, Mapping) and login.get("saved") is False:
+                parts.append(LOGIN_NOT_SAVED)
+            return "\n".join(parts), False
+        if status == "rejected":
+            return DECLINED.format(why=f"，原因：「{note}」" if note else ""), False
+        if status == "expired":
+            return EXPIRED, True
+        # failed 或认不出的值：门禁故障。★ 不能当成 pending 再登记一次（来回跳到 GraphRecursionError）
+        return GATE_FAILED, True
 
 
 def _request_takeover_tool() -> BaseTool:
@@ -222,7 +226,7 @@ class TakeoverMiddleware(AgentMiddleware):
 
         if isinstance(outcome, str):
             outcome = {"status": outcome}
-        text, error = takeover_result(outcome)
+        text, error = TakeoverResult.of(outcome)
         event: dict[str, Any] = {
             "kind": "takeover.settled",
             "approval_id": approval_id,

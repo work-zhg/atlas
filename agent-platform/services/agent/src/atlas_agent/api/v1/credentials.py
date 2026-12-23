@@ -50,7 +50,7 @@ from ...credentials.store.access import OwnerAccess
 from ...credentials.store.repository import CredentialRepository
 from ...credentials.store.service import CredentialService, stored_sites
 from ...credentials.store.values import CredentialInput, CredentialOwner, OwnerKind
-from ...db.models import Agent, Credential, CredentialRepoKey
+from ...db.models import Agent, Credential, KeyRegistration
 from ...db.session import SessionDep, fetch_one
 from ...errors import Conflict, InvalidReference, NotFound
 from ...schemas.credential import (
@@ -127,7 +127,7 @@ def _ref(owner: CredentialOwner) -> str:
 # ───────────────────────────── 出参
 
 
-def registration_out(r: CredentialRepoKey) -> CredentialRegistrationOut:
+def registration_out(r: KeyRegistration) -> CredentialRegistrationOut:
     return CredentialRegistrationOut(
         id=r.registration_uuid,
         instance_id=r.instance_id,

@@ -17,18 +17,16 @@ import httpx
 import pytest
 from atlas_agent.providers.llm.model_platform import (
     ClientKey,
+    ModelAdmission,
     ModelNotAllowed,
     ModelPlatformClient,
     ModelPlatformUnavailable,
     PlatformModel,
-    admit_models,
-    agent_key,
-    client_key,
     reset_model_platform_cache,
 )
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, ModelSpec
-from atlas_engine.runtime.failures import model_call_failure
+from atlas_engine.runtime.failures import GatewayFailureExplainer
 
 from tests.fakes import raising_model
 from tests.graphs import run_agent
@@ -95,7 +93,7 @@ async def test_key_blocked_or_reset_mid_run_tells_the_user_to_resend() -> None:
 def test_key_limit_is_refused() -> None:
     """Key 的预算或每分钟次数到了上限：换模型没用（同一把 Key），找管理员。"""
     exc = _gateway_refusal(anthropic.RateLimitError, 429, "key_limit", "本月的预算已经用完")
-    found = model_call_failure(exc)
+    found = GatewayFailureExplainer.explain(exc)
     assert found is not None and found.kind == "model_not_allowed"
     assert "限额" in found.message
 
@@ -103,7 +101,7 @@ def test_key_limit_is_refused() -> None:
 def test_no_route_suggests_another_model_without_provider_details() -> None:
     """模型的线路都用不了（供应商余额不足、凭据失效）：提示换模型，不露供应商的原文。"""
     exc = _gateway_refusal(anthropic.APIStatusError, 503, "no_route", "这个模型暂时用不了")
-    found = model_call_failure(exc)
+    found = GatewayFailureExplainer.explain(exc)
     assert found is not None and found.kind == "model_rate_limited"
     assert "换一个模型" in found.message
 
@@ -111,7 +109,7 @@ def test_no_route_suggests_another_model_without_provider_details() -> None:
 def test_model_busy_is_not_reported_as_quota_used_up() -> None:
     """线路都在限流冷却里：说模型正忙、稍后再试，不说「额度用完」（qwen4 一次断连后的误报）。"""
     exc = _gateway_refusal(anthropic.RateLimitError, 429, "model_busy", "全部可用线路都在冷却中")
-    found = model_call_failure(exc)
+    found = GatewayFailureExplainer.explain(exc)
     assert found is not None and found.kind == "model_rate_limited" and found.retryable
     assert "正忙" in found.message and "额度" not in found.message
 
@@ -133,9 +131,9 @@ def test_platform_outage_at_run_start_only_says_busy() -> None:
 
 def test_other_failures_are_left_to_engine_classify() -> None:
     """上游出错：交给 engine 的 classify 按状态码分。"""
-    assert model_call_failure(RuntimeError("boom")) is None
+    assert GatewayFailureExplainer.explain(RuntimeError("boom")) is None
     upstream = _gateway_refusal(anthropic.APIStatusError, 503, "upstream_error", "上游出错")
-    assert model_call_failure(upstream) is None
+    assert GatewayFailureExplainer.explain(upstream) is None
 
 
 # ───────────────────────────── 客户端 Key
@@ -190,11 +188,11 @@ def platform() -> Iterator[dict[str, Any]]:
 
 async def test_agent_key_is_created_pending_when_missing(platform: dict[str, Any]) -> None:
     """平台接入前建的智能体：第一次取时补建，「待分配」。"""
-    key = await agent_key(_SETTINGS, AGENT, "代码评审助手")  # type: ignore[arg-type]
+    key = await ModelPlatformClient(_SETTINGS).agent_key(AGENT, "代码评审助手")  # type: ignore[arg-type]
     assert key.status == "pending_models" and key.name == "代码评审助手"
     assert [c[0] for c in platform["calls"]] == ["GET", "POST"]
     with pytest.raises(ModelNotAllowed, match="还没有分配模型"):
-        admit_models(key, ["m1"])
+        ModelAdmission.admit_models(key, ["m1"])
 
 
 async def test_platform_down_reuses_the_last_key(platform: dict[str, Any]) -> None:
@@ -206,13 +204,13 @@ async def test_platform_down_reuses_the_last_key(platform: dict[str, Any]) -> No
         "key": "sk-1",
         "models": [{"name": "m1", "display_name": "M1", "provider": "deepseek"}],
     }
-    first = await agent_key(_SETTINGS, AGENT, "代码评审助手")  # type: ignore[arg-type]
+    first = await ModelPlatformClient(_SETTINGS).agent_key(AGENT, "代码评审助手")  # type: ignore[arg-type]
     platform["down"] = True
-    again = await agent_key(_SETTINGS, AGENT, "代码评审助手")  # type: ignore[arg-type]
+    again = await ModelPlatformClient(_SETTINGS).agent_key(AGENT, "代码评审助手")  # type: ignore[arg-type]
     assert again == first and again.key == "sk-1"
     # 从没取到过的：报暂时不可用
     with pytest.raises(ModelPlatformUnavailable):
-        await client_key(_SETTINGS, "Service", "session-title")  # type: ignore[arg-type]
+        await ModelPlatformClient(_SETTINGS).current_key("Service", "session-title")  # type: ignore[arg-type]
 
 
 def test_admit_models_names_the_missing_models() -> None:
@@ -224,9 +222,9 @@ def test_admit_models_names_the_missing_models() -> None:
         key="sk-1",
         models=(PlatformModel(name="m1", display_name="M1", provider="deepseek"),),
     )
-    admit_models(key, ["m1"])
+    ModelAdmission.admit_models(key, ["m1"])
     with pytest.raises(ModelNotAllowed, match="没有分配模型 m2"):
-        admit_models(key, ["m1", "m2"])
+        ModelAdmission.admit_models(key, ["m1", "m2"])
     blocked = ClientKey(client_type="Agent", client_code=AGENT, name="x", status="blocked")
     with pytest.raises(ModelNotAllowed, match="已被停用"):
-        admit_models(blocked, ["m1"])
+        ModelAdmission.admit_models(blocked, ["m1"])

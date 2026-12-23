@@ -33,6 +33,7 @@ __all__ = [
     "ChannelStalled",
     "Mux",
     "Priority",
+    "SendScheduler",
     "Transport",
 ]
 
@@ -193,6 +194,32 @@ class Channel:
         self._credit_changed.set()
 
 
+class SendScheduler:
+    """发送顺序：控制帧最先，会话流其次，画面流再次，文件流最后；同一档按先来后到。"""
+
+    def __init__(self) -> None:
+        self._queue: asyncio.PriorityQueue[tuple[int, int, str | bytes, asyncio.Future[None]]] = (
+            asyncio.PriorityQueue()
+        )
+        self._seq = itertools.count()
+
+    def put(self, message: str | bytes, priority: Priority) -> asyncio.Future[None]:
+        """排队。→ 发出去（或连接断了）时有结果的 future。"""
+        sent: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._queue.put_nowait((int(priority), next(self._seq), message, sent))
+        return sent
+
+    async def next(self) -> tuple[str | bytes, asyncio.Future[None]]:
+        _, _, message, sent = await self._queue.get()
+        return message, sent
+
+    def fail_all(self, message: str) -> None:
+        while not self._queue.empty():
+            *_, sent = self._queue.get_nowait()
+            if not sent.done():
+                sent.set_exception(ConnectionError(message))
+
+
 class Mux:
     """一条连接上的多路复用。run() 跑读循环和发送循环，连接断了就返回，上面的通道全部关闭。
 
@@ -215,10 +242,7 @@ class Mux:
         self._stall_s = stall_s
         self._ids = itertools.count(1 if opener else 2, 2)
         self._channels: dict[int, Channel] = {}
-        self._queue: asyncio.PriorityQueue[tuple[int, int, str | bytes, asyncio.Future[None]]] = (
-            asyncio.PriorityQueue()
-        )
-        self._seq = itertools.count()
+        self._outgoing = SendScheduler()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._done = asyncio.Event()
         #: 连接断开时给每路的关闭原因（调用方可以改，比如被新连接取代）
@@ -251,7 +275,7 @@ class Mux:
             sender.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sender
-            self._fail_pending()
+            self._outgoing.fail_all("连接已断开")
             for channel in list(self._channels.values()):
                 channel._mark_closed(self.lost_code, self.lost_reason)
             for task in list(self._tasks):
@@ -276,13 +300,11 @@ class Mux:
     async def _send(self, message: str | bytes, priority: Priority) -> None:
         if self._done.is_set():
             raise ConnectionError("连接已断开")
-        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._queue.put_nowait((int(priority), next(self._seq), message, future))
-        await future
+        await self._outgoing.put(message, priority)
 
     async def _send_loop(self) -> None:
         while True:
-            _, _, message, future = await self._queue.get()
+            message, future = await self._outgoing.next()
             try:
                 await self._transport.send(message)
             except Exception as exc:  # 连接断了：等读循环收尾
@@ -291,12 +313,6 @@ class Mux:
                 continue
             if not future.done():
                 future.set_result(None)
-
-    def _fail_pending(self) -> None:
-        while not self._queue.empty():
-            *_, future = self._queue.get_nowait()
-            if not future.done():
-                future.set_exception(ConnectionError("连接已断开"))
 
     async def _read_loop(self) -> None:
         while True:

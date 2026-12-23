@@ -44,7 +44,7 @@
         -0.6,
         0
       ],
-      "source": "无：新增",
+      "source": "signup.py",
       "responsibility": "注册页提交的全部内容。密码只在这个对象里，交给租户领域后就不再出现：不进注册记录、开通操作、审计和日志。",
       "attributes": [
         [
@@ -83,7 +83,7 @@
         1.2,
         0
       ],
-      "source": "无：新增（注册页的四个接口挂在网关不验 JWT 的路由上；运营人员的三个照常经「权限与审计」）",
+      "source": "signup.py",
       "responsibility": "领域的唯一入口。给注册页：是否开放、查企业代码、提交注册、凭回执查结果；提交时依次过开关、IP 限频、每天封顶、企业代码，按注册方案生成开通请求交给租户领域，再记一条注册记录。给运营人员：看、改注册设置（改的时候记审计），看注册记录。",
       "attributes": [],
       "methods": [
@@ -222,7 +222,7 @@
         0.55,
         1.75
       ],
-      "source": "无：新增",
+      "source": "signup.py",
       "responsibility": "按来源 IP 限频、按全平台每天封顶：查企业代码按 IP 每分钟计，提交按 IP 每小时计，每天的个数数今天开通的注册记录。超了就拒绝，告诉注册页多久以后再来。",
       "attributes": [],
       "methods": [
@@ -232,7 +232,7 @@
         ],
         [
           "+",
-          "room_today(limits, now) -> int"
+          "used_today() -> int"
         ]
       ]
     },
@@ -245,7 +245,7 @@
         2.75,
         1.75
       ],
-      "source": "无：新增",
+      "source": "db/models.py",
       "responsibility": "一次自助注册：注册了哪个企业、首个管理员的账号、从哪个 IP、对应哪次开通操作。状态不存，按开通操作的进度算出。回执只存摘要，原文只交给提交的那个页面一次。",
       "attributes": [
         [
@@ -281,16 +281,7 @@
           "receipt_hash: str"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "start(result, form, ip) -> (SignupRecord, receipt)"
-        ],
-        [
-          "+",
-          "status(op) -> SignupStatus"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "plan",
@@ -301,7 +292,7 @@
         -1.85,
         3.55
       ],
-      "source": "无：新增",
+      "source": "signup.py",
       "responsibility": "新企业的标准配置：开通哪些应用、是否全员可用、人员名额、有效期、各系统的创建参数（份额）、初始化开关（默认模型、默认技能、通用助手、系统功能模型……只存改过默认的项，以后新加的项按它的默认）。和注册表单合成开通请求：企业和首个管理员来自表单，其余全部来自方案，到期时间 = 现在 + 有效期。",
       "attributes": [
         [
@@ -345,7 +336,7 @@
         -0.65,
         3.55
       ],
-      "source": "无：新增（格式规则和用户中心的 TENANT_CODE_RE 一致）",
+      "source": "signup.py",
       "responsibility": "企业代码在本地先查两样：格式（小写字母开头，小写字母、数字和 -，2–32 位）和保留名单（系统租户的代码、platform、admin、api 和各应用的名字等，运营人员可以加）。有没有被占用要问用户中心，不在这里。",
       "attributes": [
         [
@@ -369,7 +360,7 @@
         0.55,
         3.55
       ],
-      "source": "无：新增",
+      "source": "signup.py",
       "responsibility": "限频和封顶的数字，默认：同一 IP 每分钟查 20 次企业代码、每小时提交 3 次，全平台每天 50 个。",
       "attributes": [
         [
@@ -396,7 +387,7 @@
         1.8,
         3.55
       ],
-      "source": "无：新增",
+      "source": "signup_repository.py",
       "responsibility": "读写 ops_signup_settings、ops_signup_record、ops_signup_counter 三张表。计数按时间窗 upsert 一行，在开通之前单独提交。",
       "attributes": [],
       "methods": [
@@ -439,7 +430,7 @@
         3.0,
         3.55
       ],
-      "source": "无：新增",
+      "source": "signup.py",
       "responsibility": "注册的状态，按开通操作算：第一步没做完是开通中，第一步做完是可以进入，全部做完是已完成，开通操作作废就是作废。",
       "attributes": [
         [

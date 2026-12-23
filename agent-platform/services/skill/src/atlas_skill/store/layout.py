@@ -16,10 +16,7 @@ __all__ = [
     "DRAFTS_PREFIX",
     "MARKET_PREFIX",
     "PUBLISHED_PREFIX",
-    "draft_prefix",
-    "legacy_prefix",
-    "market_prefix",
-    "published_prefix",
+    "StorageLayout",
 ]
 
 PUBLISHED_PREFIX = "_skills"
@@ -27,20 +24,24 @@ DRAFTS_PREFIX = "_skills_drafts"
 MARKET_PREFIX = "_market/skills"
 
 
-def published_prefix(slug: str, version: int) -> str:
-    """当前租户里一个已发布版本的目录。"""
-    return TenantNaming.object_prefix(PUBLISHED_PREFIX, slug, str(version)) + "/"
+class StorageLayout:
+    """每个目录都以 / 结尾，直接当前缀用。"""
 
+    @staticmethod
+    def published(slug: str, version: int) -> str:
+        """当前租户里一个已发布版本的目录。"""
+        return TenantNaming.object_prefix(PUBLISHED_PREFIX, slug, str(version)) + "/"
 
-def draft_prefix(upload_id: str) -> str:
-    """当前租户里一个待审查上传的目录。"""
-    return TenantNaming.object_prefix(DRAFTS_PREFIX, upload_id) + "/"
+    @staticmethod
+    def draft(upload_id: str) -> str:
+        """当前租户里一个待审查上传的目录。"""
+        return TenantNaming.object_prefix(DRAFTS_PREFIX, upload_id) + "/"
 
+    @staticmethod
+    def market(slug: str, version: int) -> str:
+        return f"{MARKET_PREFIX}/{slug}/{version}/"
 
-def market_prefix(slug: str, version: int) -> str:
-    return f"{MARKET_PREFIX}/{slug}/{version}/"
-
-
-def legacy_prefix(slug: str, version: int) -> str:
-    """多租户之前的已发布目录（登记已有技能 adopt 用）。"""
-    return f"{PUBLISHED_PREFIX}/{slug}/{version}/"
+    @staticmethod
+    def legacy(slug: str, version: int) -> str:
+        """多租户之前的已发布目录（登记已有技能 adopt 用）。"""
+        return f"{PUBLISHED_PREFIX}/{slug}/{version}/"

@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..capacity import CapacityService
 from ..config import Settings
+from ..domain.model_builder import ModelBuilder
 from ..instance import instance_id
 from ..runtime_config import RuntimeConfig
 from .assembly import CapabilityAssembly
 from .continuation import Continuation
-from .run_models import ModelBuilder, default_model_builder
+from .run_models import default_model_builder
 from .runtime import NativeRuntime
 from .scheduling import RunWorker
 from .segment import RuntimeRegistry, SegmentExecution

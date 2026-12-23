@@ -1,0 +1,7 @@
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"
+redis_url: "redis://__HOST_IP__:6380/0"
+# 前端与后端同源（都经 API 网关），不需要 CORS
+cors_origins: []
+# 平台自己的网段（apply.sh 探测）：报表的分析库不能落在里面
+platform_networks: __PLATFORM_NETWORKS__

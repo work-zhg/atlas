@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -25,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Invalid, NotFound, Unavailable
 from .adapters import github_org
+from .credential import HostCredential
 from .factory import HostFactory
 from .host import CodeHost, HostInfo
 from .kinds import HostKind, HumanUsernameRule
@@ -167,11 +167,7 @@ class InstanceRegistry:
             name=(spec.name or "").strip() or _default_name(spec.kind, base_url),
             base_url=base_url,
             ssh_endpoint=info.ssh_endpoint,
-            credential_kms=await self._seal(spec.secret),
-            credential_hint=_hint(spec, info),
-            credential_expires_at=_expires(info),
-            github_app_id=spec.github_app_id,
-            github_installation_id=spec.github_installation_id,
+            credential=await self._credential(spec, info),
             human_username_rule=spec.human_username_rule.value,
             agent_prefix=_prefix(spec.agent_prefix),
             agent_mail_domain=spec.agent_mail_domain.strip().lstrip("@"),
@@ -213,10 +209,7 @@ class InstanceRegistry:
         )
         info = await self.test_spec(spec)
         _require_usable(info)
-        instance.credential_kms = await self._seal(spec.secret)
-        instance.credential_hint = _hint(spec, info)
-        instance.credential_expires_at = _expires(info)
-        instance.github_installation_id = spec.github_installation_id
+        instance.credential = await self._credential(spec, info)
         instance.ssh_endpoint = info.ssh_endpoint or instance.ssh_endpoint
         instance.health = Health.OK.value
         instance.health_reason = None
@@ -231,6 +224,16 @@ class InstanceRegistry:
             await handler(self.session, event)
         await self.repo.delete(instance)
         logger.info("断开实例 %s（%s）", instance.name, instance.base_url)
+
+    async def _credential(self, spec: ConnectSpec, info: HostInfo) -> HostCredential:
+        github = spec.kind is HostKind.GITHUB
+        return HostCredential.of(
+            info,
+            secret=spec.secret,
+            sealed=await self._seal(spec.secret),
+            github_app_id=spec.github_app_id if github else None,
+            github_installation_id=spec.github_installation_id if github else None,
+        )
 
     async def _seal(self, secret: str) -> str:
         try:
@@ -248,18 +251,6 @@ def _require_usable(info: HostInfo) -> None:
             "这个令牌接不进来：" + "；".join(info.problems),
             problems=info.problems,
         )
-
-
-def _hint(spec: ConnectSpec, info: HostInfo) -> str:
-    if spec.kind is HostKind.GITHUB:
-        return f"{info.holder} · 安装 {spec.github_installation_id}"
-    return f"{info.holder} ••••{spec.secret[-4:]}"
-
-
-def _expires(info: HostInfo) -> datetime | None:
-    if info.expires_at is None:
-        return None
-    return datetime(info.expires_at.year, info.expires_at.month, info.expires_at.day, tzinfo=UTC)
 
 
 def _prefix(raw: str) -> str:

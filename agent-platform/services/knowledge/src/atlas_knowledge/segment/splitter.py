@@ -1,6 +1,6 @@
 """分段器（参考 Dify core/rag/splitter/，其基类源自 LangChain 的 RecursiveCharacterTextSplitter）。
 
-FixedRecursiveCharacterTextSplitter：
+RecursiveSplitter：
   1. 先按用户分隔符切（自动模式为 "\\n"）
   2. 超过 chunk_size 的块按 ["\\n\\n", "\\n", "。", ". ", " ", ""] 依次递归细分
   3. 相邻小块合并到 chunk_size 以内，按 chunk_overlap 重叠
@@ -18,7 +18,7 @@ import logging
 import re
 from collections.abc import Callable
 
-__all__ = ["DEFAULT_SEPARATORS", "FixedRecursiveCharacterTextSplitter", "unescape_separator"]
+__all__ = ["DEFAULT_SEPARATORS", "RecursiveSplitter", "unescape_separator"]
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ def _lengths(texts: list[str]) -> list[int]:
     return [len(t) for t in texts]
 
 
-class FixedRecursiveCharacterTextSplitter:
+class RecursiveSplitter:
     def __init__(
         self,
         *,

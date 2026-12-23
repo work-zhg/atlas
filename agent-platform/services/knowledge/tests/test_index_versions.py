@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_knowledge.db.models import Segment
-from atlas_knowledge.models.remote_models import OpenAICompatibleEmbedding, RemoteReranker
+from atlas_knowledge.models.remote_models import RemoteEmbedding, RemoteReranker
 from conftest import FakeEmbedding, run_indexing, run_rebuilds
 
 ALICE = {"X-Uid": "alice"}
@@ -43,9 +43,7 @@ def test_openai_compatible_embedding_batches_retries_and_counts_tokens() -> None
         ]
         return httpx.Response(200, json={"data": data, "usage": {"total_tokens": 7}})
 
-    m = OpenAICompatibleEmbedding(
-        "bge-m3", base_url="http://gw/v1", transport=httpx.MockTransport(handler)
-    )
+    m = RemoteEmbedding("bge-m3", base_url="http://gw/v1", transport=httpx.MockTransport(handler))
     assert m.dim == 3 and m.provider == "openai_compatible"
     import atlas_knowledge.models.remote_models as rm
 
@@ -194,7 +192,7 @@ async def test_changing_embedding_model_rebuilds_then_switches(client: Any, rt: 
 async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -> None:
     """竞态：重建读到分段并写完向量之后，分段被删（删除时新 collection 里还没有这些 point）。
     重建收尾时清掉新 collection 里库中已不存在的 point。"""
-    from atlas_knowledge.index import loader
+    from atlas_knowledge.index.loader import VectorIndex
     from sqlalchemy import delete
 
     rt.registry.register_embedding(FakeEmbedding2())
@@ -204,14 +202,14 @@ async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -
     await client.post(
         f"{base}/index-versions", json={"embedding_model": "fake-embedding-2"}, headers=ALICE
     )
-    real = loader.index_segments
+    real = VectorIndex.index_segments
 
-    async def write_then_lose(s: Any, *args: Any, **kwargs: Any) -> int:
-        n = await real(s, *args, **kwargs)
-        await s.execute(delete(Segment))
+    async def write_then_lose(self: Any, *args: Any, **kwargs: Any) -> int:
+        n = await real(self, *args, **kwargs)
+        await self._s.execute(delete(Segment))
         return n
 
-    monkeypatch.setattr(loader, "index_segments", write_then_lose)
+    monkeypatch.setattr(VectorIndex, "index_segments", write_then_lose)
     await run_rebuilds(rt)
     got = (await client.get(f"{base}/index-versions", headers=ALICE)).json()["data"][0]
     assert got["status"] == "ready" and got["progress"]["orphans_removed"] == 1
@@ -246,15 +244,15 @@ async def test_completion_resyncs_doc_fields_changed_mid_ingest(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """入库中途改了文档元数据（改字段时那一批还没写进向量库）：完成时按文档再同步一次，不留旧值。"""
-    import atlas_knowledge.document.runner as runner_mod
     from atlas_knowledge.db.models import Document
     from atlas_knowledge.db.session import get_sessionmaker
+    from atlas_knowledge.index.loader import VectorIndex
     from sqlalchemy import select
 
-    original = runner_mod.index_segments
+    original = VectorIndex.index_segments
 
-    async def write_then_change_meta(session: Any, rt_: Any, ds: Any, doc: Any, segs: Any) -> int:
-        n = await original(session, rt_, ds, doc, segs)  # 这一批带着旧元数据写进去
+    async def write_then_change_meta(self: Any, ds: Any, doc: Any, segs: Any) -> int:
+        n = await original(self, ds, doc, segs)  # 这一批带着旧元数据写进去
         async with get_sessionmaker()() as s:  # 同时另一个请求改了元数据
             row = await s.scalar(select(Document).where(Document.uuid == doc.uuid))
             assert row is not None
@@ -262,7 +260,7 @@ async def test_completion_resyncs_doc_fields_changed_mid_ingest(
             await s.commit()
         return n
 
-    monkeypatch.setattr(runner_mod, "index_segments", write_then_change_meta)
+    monkeypatch.setattr(VectorIndex, "index_segments", write_then_change_meta)
     ds = await _dataset(client)
     await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
     store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}")
@@ -310,8 +308,7 @@ async def test_rebuild_resumes_after_the_worker_dies(
     import asyncio
 
     from atlas_knowledge.db.session import get_sessionmaker
-    from atlas_knowledge.index import versions as versions_mod
-    from atlas_knowledge.index.versions import recover_rebuilds
+    from atlas_knowledge.index.rebuild import Rebuilder
 
     rt.registry.register_embedding(FakeEmbedding2())
     ds = await _dataset(client)
@@ -319,30 +316,30 @@ async def test_rebuild_resumes_after_the_worker_dies(
         await _upload(client, rt, ds["id"], text, f"{i}.txt")
     v2 = await _new_version(client, ds["id"])
 
-    real = versions_mod._rewrite
+    real = Rebuilder._rewrite
     rewritten: list[str] = []
 
     async def die_on_second(*args: Any, **kwargs: Any) -> int:
         if len(rewritten) == 1:
             raise asyncio.CancelledError  # 进程被杀：不是普通异常，不会把版本标成失败
-        rewritten.append(str(args[3]))
+        rewritten.append(str(args[2]))
         return await real(*args, **kwargs)
 
-    monkeypatch.setattr(versions_mod, "_rewrite", die_on_second)
+    monkeypatch.setattr(Rebuilder, "_rewrite", die_on_second)
     with pytest.raises(asyncio.CancelledError):
         await run_rebuilds(rt)
     got = await _version(client, ds["id"], v2["id"])
     assert got["status"] == "building" and got["progress"]["documents"] == 1
 
-    monkeypatch.setattr(versions_mod, "_rewrite", real)
-    assert await recover_rebuilds(rt, get_sessionmaker()) == [v2["id"]]
+    monkeypatch.setattr(Rebuilder, "_rewrite", real)
+    assert await Rebuilder(rt, get_sessionmaker()).recover() == [v2["id"]]
     await run_rebuilds(rt)
     got = await _version(client, ds["id"], v2["id"])
     assert got["status"] == "ready" and got["progress"]["documents"] == 3
     v2_store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}_v2")
     assert len(await v2_store.point_ids()) == 3
     # 没有 building 的版本，巡检什么都不投
-    assert await recover_rebuilds(rt, get_sessionmaker()) == []
+    assert await Rebuilder(rt, get_sessionmaker()).recover() == []
 
 
 async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
@@ -350,7 +347,7 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
 ) -> None:
     """版本建立这一刻还在写向量的文档，前几批没进新 collection：重建等它停下再整篇补写。"""
     from atlas_knowledge.db.session import get_sessionmaker
-    from atlas_knowledge.index.versions import recover_rebuilds
+    from atlas_knowledge.index.rebuild import Rebuilder
 
     rt.registry.register_embedding(FakeEmbedding2())
     ds = await _dataset(client)
@@ -371,7 +368,7 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
     assert len(await v2_store.point_ids()) == 2
 
     await _set_status(late["id"], "completed")
-    assert await recover_rebuilds(rt, get_sessionmaker()) == [v2["id"]]
+    assert await Rebuilder(rt, get_sessionmaker()).recover() == [v2["id"]]
     await run_rebuilds(rt)
     got = await _version(client, ds["id"], v2["id"])
     assert got["status"] == "ready" and got["progress"]["early"] == []
@@ -382,16 +379,16 @@ async def test_new_collections_get_every_metadata_field_index(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """字段在第一次入库之前定义、或重建出新版本：collection 建的时候就带上全部字段的索引。"""
-    from atlas_knowledge.index.vdb.qdrant import QdrantVector
+    from atlas_knowledge.index.vdb.qdrant import QdrantStore
 
     made: list[tuple[str, str]] = []
-    real = QdrantVector.ensure_index
+    real = QdrantStore.ensure_index
 
-    async def spy(self: QdrantVector, key: str, kind: str) -> None:
+    async def spy(self: QdrantStore, key: str, kind: str) -> None:
         made.append((self.collection, key))
         await real(self, key, kind)
 
-    monkeypatch.setattr(QdrantVector, "ensure_index", spy)
+    monkeypatch.setattr(QdrantStore, "ensure_index", spy)
     rt.registry.register_embedding(FakeEmbedding2())
     ds = await _dataset(client)
     r = await client.post(

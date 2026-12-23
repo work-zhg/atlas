@@ -43,6 +43,7 @@ from .runtime_config import RuntimeConfig
 from .sandbox.base.lifecycle.templates import template_publisher
 from .sandbox.component import SandboxComponent
 from .services.service_models import follow_changes as follow_service_models
+from .services.tenant_settings import TenantSettings
 from .stream.gate import StreamGate, StreamsBusy
 from .telemetry import setup_telemetry, shutdown_telemetry
 
@@ -217,6 +218,7 @@ def create_app() -> FastAPI:
     # 只给运营中心（运营接口）；lifespan 里登记 key
     app.state.runtime_config = RuntimeConfig(settings, get_sessionmaker())
     app.state.capacity = CapacityService(app.state.runtime_config)
+    app.state.tenant_settings = TenantSettings(app.state.runtime_config, app.state.capacity)
     app.include_router(tenant_config_router(app.state.runtime_config.config))
     # 定时任务（兜底、续租）：lifespan 里注册任务并启动；只读的管理接口在运营接口里
     app.state.jobs = JobScheduler(instance=instance_id())  # 和 run 租约的 owner 一致

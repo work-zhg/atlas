@@ -1,0 +1,7 @@
+# 数据库（各服务一个库）
+database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_kms"
+# 根密钥文件：Secret atlas-kms-root 挂进来的
+root_keys_file: "/var/run/kms/root-keys"
+root_keys_source: "K8s Secret atlas-kms-root"
+# 前端与后端同源（都经 API 网关），不需要 CORS
+cors_origins: []

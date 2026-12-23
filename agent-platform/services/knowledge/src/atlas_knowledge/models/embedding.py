@@ -3,7 +3,7 @@
     EmbeddingModel   同步接口（CPU 推理），由调用方放线程里跑
     FastEmbedModel   fastembed 本地 ONNX（开发与小规模）
     远程提供方        openai_compatible 向量、cohere_compatible / tei 重排（remote_models.py）
-    带缓存的向量化    CacheEmbedding（index/embed_cache.py）
+    带缓存的向量化    CachedEmbedder（index/embed_cache.py）
 
 ★ 模型对象进程级缓存：加载一次要几百毫秒到几秒，且占内存。
 """
@@ -24,7 +24,7 @@ __all__ = [
     "DEFAULT_EMBEDDING_MODEL",
     "EmbeddingModel",
     "FastEmbedModel",
-    "ModelRegistry",
+    "ModelHub",
     "Reranker",
 ]
 
@@ -92,7 +92,7 @@ class FastEmbedReranker:
         return [float(x) for x in 1.0 / (1.0 + np.exp(-scores))]
 
 
-class ModelRegistry:
+class ModelHub:
     """按 (provider, model) 取模型；测试注入假实现。"""
 
     def __init__(
@@ -125,9 +125,9 @@ class ModelRegistry:
             if provider == "fastembed":
                 impl = FastEmbedModel(model, self._cache_dir, self._threads)
             elif provider == "openai_compatible":
-                from .remote_models import OpenAICompatibleEmbedding
+                from .remote_models import RemoteEmbedding
 
-                impl = OpenAICompatibleEmbedding(
+                impl = RemoteEmbedding(
                     model,
                     breaker=self._breaker("embedding", provider, model),
                     **self._remote_cfg("embedding"),

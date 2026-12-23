@@ -58,6 +58,10 @@ jobs:
       - name: Conventions
         run: uv run python scripts/check_conventions.py
 
+      # 配置模板和代码一致；deploy/local 的配置文件、机密挂载没有写错或漏掉
+      - name: Config files
+        run: uv run python scripts/config_files.py check
+
       - name: Migrate
         run: uv run python -m atlas_agent migrate
 

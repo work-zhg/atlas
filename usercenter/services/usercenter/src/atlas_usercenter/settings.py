@@ -1,7 +1,7 @@
 """用户中心的设置，分三类（atlas_appconfig/live.py）：
 
 部署配置   运维管的、和安全有关的：连自己的库及连接池、进程数、HTTPS（Cookie Secure）、签名私钥和
-           另外发布的公钥、运营接口的密钥、API 网关上的前缀。来自环境变量 / K8s Secret
+           另外发布的公钥、运营接口的密钥、API 网关上的前缀。来自配置文件 / K8s Secret
 代码里定的 访问令牌的 iss / aud：API 网关按它们验签，两边一起改
 系统参数   其余（param 字段）：密码规则、登录锁定、令牌有效期……值在应用配置里，运营中心「系统参数」
            改，几秒内生效。★ 不从环境变量读
@@ -33,6 +33,7 @@ _REPO_ENV = _repo_root() / ".env"
 
 
 class UCSettings(AppSettings):
+    config_name = "usercenter"
     model_config = SettingsConfigDict(env_prefix="ATLAS_UC_", env_file=_REPO_ENV, extra="ignore")
 
     # ══════════════════════════════════════════ 部署配置

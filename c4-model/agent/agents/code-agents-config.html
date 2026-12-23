@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 智能体管理 - 智能体配置",
-  "description": "目标领域模型，只画期望的样子、不对照现状。智能体的配置与版本：保存即新版本、引用钉死、只校验新增、编辑器可选项。",
+  "description": "目标领域模型，只画期望的样子、不对照现状。智能体的配置与版本：草稿自动保存、发布出新版本、引用钉死、只校验新增、编辑器可选项。",
   "component": "智能体管理",
   "package": "智能体管理 · 智能体配置（目标模型）",
   "overview": "智能体配置管智能体本身和它的配置版本。保存配置即产生一份不可变的新版本，run 记的是版本，历史永远可复现。保存时 spec 里的外部引用（技能、MCP 工具、模型、知识库）全部钉死，新增的引用要在可选范围里；四种引用的范围由 ReferenceScope 给出，编辑器列可选项和保存时校验问的是同一个接口。引擎的配置校验也在保存时跑，错误不留到运行时。\n\n它不管智能体在平台外的登记和共享（身份与共享管），也不管会话；归档时只发出 AgentArchived，由会话领域把它的会话一起归档。",
@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "AgentService",
       "stereotype": "应用服务",
-      "responsibility": "智能体的增删改查。保存即产生新版本：改配置从不原地改，写一条新版本并切换当前版本；只改名字、描述、头像不出新版本。保存前依次：引用全部钉死、新增的引用查可用范围、引擎校验配置（模型参数这类错误在点保存时就拒，不等到某次 run）。建、改名、改状态之后交给身份与共享做外部登记；切到「以 Agent 为权限」时没有数字员工就让它补建。删除是归档：发出 AgentArchived，会话那边把它的会话一起归档；历史 run 仍能指回版本。",
+      "responsibility": "智能体的增删改查。编辑器自动保存只写草稿，不产生版本、不做校验；发布时才写一条新版本并切换当前版本，已有版本从不原地改；只改名字、描述、头像不出新版本。发布前依次：引用全部钉死、新增的引用查可用范围、引擎校验配置（模型参数这类错误在发布时就拒，不等到某次 run）。建、改名、改状态之后交给身份与共享做外部登记；切到「以 Agent 为权限」时没有数字员工就让它补建。删除是归档：发出 AgentArchived，会话那边把它的会话一起归档；历史 run 仍能指回版本。",
       "methods": [
         [
           "+",
@@ -52,11 +52,7 @@
         ],
         [
           "+",
-          "archive(agent_uuid)"
-        ],
-        [
-          "+",
-          "get · list(visible) · versions(agent_uuid)"
+          "get · list(visible) · list_versions(agent_id) -> AgentVersionListOut"
         ]
       ],
       "at": [
@@ -84,16 +80,7 @@
           "auth_subject: user | agent · digital_employee_uid"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "new_version(spec, by) -> AgentVersion"
-        ],
-        [
-          "+",
-          "set_status(status) · archive()"
-        ]
-      ],
+      "methods": null,
       "at": [
         1.6,
         2.6
@@ -129,7 +116,11 @@
       "methods": [
         [
           "+",
-          "settle(spec, previous, *, agent, subject) -> AgentSpec"
+          "settle(spec, previous, target) -> AgentSpec"
+        ],
+        [
+          "+",
+          "pin(spec, *, previous) -> AgentSpec（只钉死：试跑草稿）"
         ]
       ],
       "at": [
@@ -142,19 +133,11 @@
       "kind": "interface",
       "name": "ReferenceScope",
       "stereotype": "扩展点",
-      "responsibility": "一种引用的可选范围。编辑器列可选项、保存时校验新增、钉死引用，问的是同一个接口，编辑器里能选的和保存时放行的不会不一致。",
+      "responsibility": "一种引用的可选范围：只判新增的，沿用上一版本的不重判。编辑器列可选项（EditorOptions）和它问的是同一个来源（网关的 Key、模型平台的 Key、知识库），编辑器里能选的和保存时放行的不会不一致。钉死只有技能（版本）和 MCP 工具（指纹）要做，由各自的类提供。",
       "methods": [
         [
           "+",
-          "options(agent, subject) -> list[Option]"
-        ],
-        [
-          "+",
-          "admit(added, agent, subject)（不在范围里就拒）"
-        ],
-        [
-          "+",
-          "pin(refs) -> refs"
+          "admit(spec, previous, target)（不在范围里就拒）"
         ]
       ],
       "at": [
@@ -171,7 +154,11 @@
       "methods": [
         [
           "+",
-          "models · tools · knowledge · skills(agent, subject)"
+          "list_models(agent) · list_tools(agent)"
+        ],
+        [
+          "+",
+          "list_knowledge(subject)"
         ]
       ],
       "at": [
@@ -192,7 +179,7 @@
         ],
         [
           "+",
-          "add(agent, version) · add_version(agent, version)"
+          "create(*, slug, name, description, avatar_key, spec, created_by, auth_subject) -> tuple[Agent, AgentVersion] · add_version(agent, version)"
         ]
       ],
       "at": [
@@ -226,7 +213,7 @@
       "methods": [
         [
           "+",
-          "options · admit · pin（钉版本）"
+          "load(refs) · pin(refs, …)（钉版本；已下架、已停用、超预算就拒）"
         ]
       ],
       "at": [
@@ -243,7 +230,11 @@
       "methods": [
         [
           "+",
-          "options · admit · pin（记指纹）"
+          "admit(spec, previous, target)"
+        ],
+        [
+          "+",
+          "load() · pin(tools, catalog)（记指纹）"
         ]
       ],
       "at": [
@@ -260,7 +251,7 @@
       "methods": [
         [
           "+",
-          "options · admit"
+          "admit(spec, previous, target)"
         ]
       ],
       "at": [
@@ -277,7 +268,7 @@
       "methods": [
         [
           "+",
-          "options · admit"
+          "admit"
         ]
       ],
       "at": [
@@ -311,7 +302,7 @@
       "methods": [
         [
           "+",
-          "on_created · on_renamed · on_status_changed(AgentRef)"
+          "on_created · on_renamed · on_status_changed(agent)"
         ]
       ],
       "at": [
@@ -373,7 +364,7 @@
       "from": "options",
       "to": "scope",
       "type": "uses",
-      "description": "可选项",
+      "description": "同一个来源",
       "labelAt": 0.75
     },
     {
@@ -401,9 +392,10 @@
       "description": "订阅"
     },
     {
-      "from": "skills",
-      "to": "scope",
-      "type": "implements"
+      "from": "guard",
+      "to": "skills",
+      "type": "uses",
+      "description": "钉死、判能不能新增"
     },
     {
       "from": "mcp",
@@ -449,7 +441,7 @@
   ],
   "decisions": [
     {
-      "decision": "保存即新版本，版本不可变",
+      "decision": "草稿只存不出版本，发布才出新版本；版本不可变",
       "reason": "run 要能指回当时用的那份配置，复盘、评测对比才有意义。原地改的话，昨天那一轮为什么那样回答就再也说不清了。"
     },
     {

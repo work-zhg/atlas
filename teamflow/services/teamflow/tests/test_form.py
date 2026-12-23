@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from atlas_teamflow import structure
+from atlas_teamflow.structure import FlowStructure
 from atlas_teamflow.structure.form import START, FormEvent, FormSpec, Stage
 from kit import World, ok, setup_project
 from kit import structure as base_structure
@@ -53,7 +53,7 @@ def with_form() -> dict[str, Any]:
 
 def test_form_rules_validate_and_normalize() -> None:
     s = with_form()
-    errors, warnings = structure.validate(structure.normalize(s))
+    errors, warnings = FlowStructure(FlowStructure.normalized(s).raw).validate()
     assert errors == []
     # PRD 必填……没有；这里只有「PRD 没配准入」的提醒
     assert [w["node"] for w in warnings] == ["prd"]
@@ -65,7 +65,7 @@ def test_form_rules_validate_and_normalize() -> None:
         {"type": "visible", "stage": "start", "fields": ["note"]},  # 不认识的规则类型
         {"type": "required", "stage": "start", "fields": ["doc"]},  # 同阶段同类型两条
     ]
-    msgs = [e["message"] for e in structure.validate(structure.normalize(bad))[0]]
+    msgs = [e["message"] for e in FlowStructure(FlowStructure.normalized(bad).raw).validate()[0]]
     assert any("名称「需求编号」重复" in m for m in msgs)
     assert any("类型「money」不认识" in m for m in msgs)
     assert any("类型「visible」不认识" in m for m in msgs)
@@ -76,7 +76,7 @@ def test_form_rules_validate_and_normalize() -> None:
     gone = copy.deepcopy(s)
     gone["flow"] = gone["flow"][:1] + gone["flow"][2:]  # 去掉 prd
     gone["form"]["fields"] = [f for f in gone["form"]["fields"] if f["key"] != "due"]
-    n = structure.normalize(gone)["form"]
+    n = FlowStructure.normalized(gone).raw["form"]
     assert [(r["type"], r.get("node")) for r in n["rules"]] == [
         ("required", None),
         ("required", "clarify"),

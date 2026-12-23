@@ -115,11 +115,11 @@
         ],
         [
           "+",
-          "put_filter · put_layout · put_style"
+          "save(caller, dashboard_uuid, doc, *, expected_version) -> Dashboard"
         ],
         [
           "+",
-          "publish · unpublish · copy(d, actor) · star"
+          "publish · copy(d, actor) · star"
         ],
         [
           "+",
@@ -136,10 +136,6 @@
         [
           "+",
           "usage_page(dataset, offset, limit) -> 一页 + 总数"
-        ],
-        [
-          "+",
-          "export(d, values, caller) -> xlsx"
         ]
       ]
     },
@@ -183,10 +179,6 @@
         [
           "+",
           "editable_by(caller) -> bool"
-        ],
-        [
-          "+",
-          "copy_for(actor) -> Dashboard"
         ]
       ]
     },
@@ -203,7 +195,7 @@
       "methods": [
         [
           "+",
-          "get · save(CAS) · delete"
+          "get · flush() · delete"
         ],
         [
           "+",
@@ -232,7 +224,7 @@
       "methods": [
         [
           "+",
-          "bind(filters, values, chart, fields) -> [Condition]"
+          "bind(filters, values, 图, 数据集定义, 今天) -> Binding"
         ]
       ]
     },
@@ -249,7 +241,7 @@
       "methods": [
         [
           "+",
-          "workbook(d, values, caller) -> bytes"
+          "workbook(caller, 看板, values, 今天) -> (文件名, bytes)"
         ]
       ]
     },
@@ -262,7 +254,7 @@
         -0.4,
         5.6
       ],
-      "responsibility": "看板上的一张图：取什么数 + 怎么画 + 在看板上的位置和大小。只属于这个看板。",
+      "responsibility": "看板上的一张图：取什么数 + 怎么画 + 在看板上的位置和大小。只属于这个看板。view 由前端按它画，服务端只核对图表形式是认得的（ChartDoc）。",
       "attributes": [
         [
           "+",
@@ -274,48 +266,15 @@
         ],
         [
           "+",
-          "view: ChartView"
+          "view（怎么画，JSON）：type 图表形式 · slots 每个位置放哪个维度或指标 · options 显示选项 · metric_props 指标在这张图里的名字和格式 · legend"
         ],
         [
           "+",
-          "position · width(1–12 栏) · height"
+          "position · width（1–12 栏）· height"
         ],
         [
           "+",
-          "card_style  # 覆盖看板样式"
-        ]
-      ]
-    },
-    {
-      "id": "view",
-      "kind": "class",
-      "name": "ChartView",
-      "stereotype": "值对象",
-      "at": [
-        -0.4,
-        7.7
-      ],
-      "responsibility": "怎么画：形式、每个位置放哪个维度或指标、显示选项、每个指标在这张图里的名字和格式（不设就按数据类型的默认格式）、图例位置。",
-      "attributes": [
-        [
-          "+",
-          "type: Line · Area · Column · Bar · Pie · Scatter"
-        ],
-        [
-          "+",
-          "  · DualAxes · Funnel · Radar · Heatmap · Kpi · Table"
-        ],
-        [
-          "+",
-          "slots: {xField, yField, seriesField…}"
-        ],
-        [
-          "+",
-          "options: stack · compare · spark · up_bad · legend"
-        ],
-        [
-          "+",
-          "metric_props: {metric_uuid: 名字、格式}"
+          "card_style（覆盖看板样式）"
         ]
       ]
     },
@@ -426,12 +385,6 @@
       "type": "composition",
       "description": "筛选器",
       "multiplicity": "0..*"
-    },
-    {
-      "from": "chart",
-      "to": "view",
-      "type": "composition",
-      "description": "怎么画"
     },
     {
       "from": "chart",

@@ -27,6 +27,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-report}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # ★ 不碰 K8s。Service 名 atlas-report 会注入 ATLAS_REPORT_PORT 等遗留变量，撞 ATLAS_REPORT_ 前缀：关掉
       enableServiceLinks: false
@@ -37,16 +39,26 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_report", "migrate"]
-          env:
-            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_report", "params", "seed", "/etc/atlas/params.json"]
-          env:
-            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/report.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-report, items: [{key: report.yaml, path: report.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: report, path: report.secrets/ops_api_key}
+              - secret:
+                  name: atlas-report-providers
+                  items:
+                    - {key: provider_keys, path: report.secrets/provider_keys}
         - name: params
           configMap: {name: atlas-params-report}
       containers:
@@ -55,18 +67,7 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_report", "serve"]
           ports: [{containerPort: 8130, name: http}]
-          env:
-            - {name: ATLAS_REPORT_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_report"}
-            - {name: ATLAS_REPORT_REDIS_URL, value: "redis://__HOST_IP__:6380/0"}
-            # 前端与后端同源（都经 API 网关），不需要 CORS
-            - {name: ATLAS_REPORT_CORS_ORIGINS, value: "[]"}
-            # 平台自己的网段（Pod、Service 网段、节点和宿主地址）：分析库不能落在里面。apply.sh 从集群探测
-            - {name: ATLAS_REPORT_PLATFORM_NETWORKS, value: '__PLATFORM_NETWORKS__'}
-            - name: ATLAS_REPORT_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: report}}
-            # 替企业登记连接的平台系统和各自的签名密钥（JSON）。现在只有数据平台：它把企业的发布库登记进来
-            - name: ATLAS_REPORT_PROVIDER_KEYS
-              valueFrom: {secretKeyRef: {name: atlas-report-providers, key: provider_keys}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8130}
             periodSeconds: 5

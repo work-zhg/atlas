@@ -2,15 +2,9 @@
 
 from __future__ import annotations
 
-from atlas_knowledge.ragdoc import Document
-from atlas_knowledge.segment.index_processor import normalize_process_rule, transform
-from atlas_knowledge.segment.structure import (
-    StructureOptions,
-    build_parents,
-    child_texts,
-    parse_sections,
-    path_text,
-)
+from atlas_knowledge.ragdoc import Document, path_text
+from atlas_knowledge.segment.index_processor import Chunker
+from atlas_knowledge.segment.structure import StructureChunker, StructureOptions
 
 RESUME = """# 张三
 
@@ -55,11 +49,13 @@ RESUME = """# 张三
 
 def _parents(text: str, **kw: int):  # type: ignore[no-untyped-def]
     opts = StructureOptions(**kw)
-    return build_parents(parse_sections(text, opts.max_heading_level), opts), opts
+    return StructureChunker.parents(
+        StructureChunker.sections(text, opts.max_heading_level), opts
+    ), opts
 
 
 def test_sections_follow_headings() -> None:
-    secs = parse_sections(RESUME, 3)
+    secs = StructureChunker.sections(RESUME, 3)
     paths = [path_text(s.path) for s in secs]
     # 只有标题的「项目经验」不单独成小节；它的标题留在下级的路径里
     assert "张三 > 项目经验" not in paths
@@ -103,7 +99,7 @@ def test_short_siblings_merge_but_not_across_parents() -> None:
 def test_children_and_context() -> None:
     parents, opts = _parents(RESUME, min_length=0)
     skills = next(p for p in parents if p.path[-1] == "专业技能")
-    kids = child_texts(skills, opts)
+    kids = StructureChunker.children(skills, opts)
     # 表格每行一个子块，原文只有这一行；表头在前缀里
     assert [k for k, _ in kids] == [
         "| 后端 | Java、Spring Boot、Python |",
@@ -111,7 +107,7 @@ def test_children_and_context() -> None:
     ]
     assert all(ctx == "张三 > 专业技能\n| 方向 | 技能 |" for _, ctx in kids)
     adv = next(p for p in parents if p.path[-1] == "个人优势")
-    kids = child_texts(adv, opts)
+    kids = StructureChunker.children(adv, opts)
     # 单独一行的「**核心能力**」太短，并进下一个单元
     assert kids[0][0].startswith("**核心能力**\n- 从 0 到 1")
     assert all(ctx == "张三 > 个人优势" for _, ctx in kids)
@@ -123,7 +119,7 @@ def test_chinese_numbering_headings() -> None:
         "第一条 目的\n\n为规范差旅报销制定本制度。\n\n"
         "第二章 报销标准\n\n第二条 住宿\n\n一线城市每晚不超过 600 元。\n"
     )
-    secs = parse_sections(text, 3)
+    secs = StructureChunker.sections(text, 3)
     assert ["第二章 报销标准", "第二条 住宿"] in [s.path for s in secs]
 
 
@@ -143,26 +139,26 @@ def test_articles_are_headings_with_inline_body() -> None:
 
     只有一个 # 书名时 Markdown 标题级数不够，中文编号接在它之下。
     """
-    secs = parse_sections(LAW, 3)
+    secs = StructureChunker.sections(LAW, 3)
     assert [s.path[1:] for s in secs] == [
         ["第一章　总则", "第一条"],
         ["第二章　劳动合同的订立", "第十九条【试用期】"],
         # 短、不以句末标点结尾：带条旨的标题，整行是标题
         ["第二章　劳动合同的订立", "第二十条　适用范围"],
     ]
-    parents = build_parents(secs, StructureOptions())
+    parents = StructureChunker.parents(secs, StructureOptions())
     art = parents[1]
     assert art.content == (
         "第十九条【试用期】劳动合同期限三个月以上不满一年的，试用期不得超过一个月。\n"
         "同一用人单位与同一劳动者只能约定一次试用期。"
     )
-    kids = child_texts(art, StructureOptions(child_min_length=0))
+    kids = StructureChunker.children(art, StructureOptions(child_min_length=0))
     assert [k for k, _ in kids] == [
         "劳动合同期限三个月以上不满一年的，试用期不得超过一个月。\n"
         "同一用人单位与同一劳动者只能约定一次试用期。",
     ]
     assert kids[0][1].endswith("第二章　劳动合同的订立 > 第十九条【试用期】")
-    kids = child_texts(art, StructureOptions(child_min_length=0, child_max_length=30))
+    kids = StructureChunker.children(art, StructureOptions(child_min_length=0, child_max_length=30))
     assert [k for k, _ in kids] == [
         "劳动合同期限三个月以上不满一年的，试用期不得超过一个月。",
         "同一用人单位与同一劳动者只能约定一次试用期。",
@@ -174,7 +170,7 @@ def test_article_reference_in_body_is_not_a_heading() -> None:
         "第一条 目的\n\n为规范报销制定本制度。\n\n"
         "第二条 住宿\n\n第一条规定的标准每年调整一次，由财务部发布。\n"
     )
-    secs = parse_sections(text, 3)
+    secs = StructureChunker.sections(text, 3)
     assert [s.path for s in secs] == [["第一条 目的"], ["第二条 住宿"]]
 
 
@@ -187,24 +183,24 @@ def test_no_headings_falls_back_to_paragraphs() -> None:
 
 def test_code_block_kept_whole() -> None:
     text = "## 示例\n\n```python\n# 不是标题\ndef f():\n    return 1\n```\n"
-    secs = parse_sections(text, 3)
+    secs = StructureChunker.sections(text, 3)
     assert [s.path for s in secs] == [["示例"]]
     assert secs[0].units[0].kind == "code" and "# 不是标题" in secs[0].units[0].text
 
 
 def test_transform_structure_modes() -> None:
-    _, rules = normalize_process_rule(
+    _, rules = Chunker.normalize_rule(
         "hierarchical", None, doc_form="hierarchical_model", max_length=4000
     )
     assert rules["parent_mode"] == "structure"  # 父子分段默认按标题
-    parents = transform([Document(RESUME)], doc_form="hierarchical_model", rules=rules)
+    parents = Chunker.transform_text([Document(RESUME)], doc_form="hierarchical_model", rules=rules)
     p = next(p for p in parents if p.metadata["title_path"][-1] == "二、资信平台｜技术经理")
     assert p.children and p.children[0].metadata["context"].endswith("二、资信平台｜技术经理")
 
-    _, text_rules = normalize_process_rule(
+    _, text_rules = Chunker.normalize_rule(
         "structure", {"structure": {"max_length": 800}}, doc_form="text_model", max_length=4000
     )
-    segs = transform([Document(RESUME)], doc_form="text_model", rules=text_rules)
+    segs = Chunker.transform_text([Document(RESUME)], doc_form="text_model", rules=text_rules)
     assert all(s.children is None for s in segs)
     # 通用分段默认合并 200 字以下的同级短小节：标题行留在正文里，路径取共同上级
     skills = next(s for s in segs if "## 专业技能" in s.page_content)
@@ -218,7 +214,7 @@ def test_children_pack_units_and_long_code_by_lines() -> None:
     code = "```java\n" + "\n".join(f"int v{i} = compute({i});" for i in range(40)) + "\n```"
     text = "## 线程池\n\n" + "\n\n".join([para] * 6) + "\n\n" + code + "\n"
     parents, opts = _parents(text, min_length=0)
-    kids = [k for p in parents for k, _ in child_texts(p, opts)]
+    kids = [k for p in parents for k, _ in StructureChunker.children(p, opts)]
     assert kids[0] == "\n".join([para] * 6), "6 个短段落装进一个子块"
     code_kids = kids[1:]
     assert 3 <= len(code_kids) <= 5, [len(k) for k in code_kids]

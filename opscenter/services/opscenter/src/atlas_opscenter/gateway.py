@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -31,6 +31,7 @@ __all__ = [
     "Capability",
     "OpsClient",
     "OpsReply",
+    "RequestSigner",
     "SystemEntry",
     "SystemRegistry",
     "owner_only",
@@ -165,6 +166,25 @@ class CallFailed(Exception):
         self.details = details or {}
 
 
+class RequestSigner:
+    """用这个系统的运营密钥给请求签名：方法、路径、时间戳、请求体摘要、运营人员。一个系统一把密钥；
+    验签的那边用的是同一份实现（atlas_opsapi.signature）。"""
+
+    def __init__(self, keys: Mapping[str, bytes]) -> None:
+        self._keys = keys
+
+    def sign(
+        self, system: str, method: str, url: httpx.URL, body: bytes, stamp: OperatorStamp
+    ) -> dict[str, str]:
+        key = self._keys.get(system)
+        if not key:
+            raise CallFailed(system, "没有配置这个系统的运营密钥", retryable=False)
+        # ★ 签服务端验的那个：OpsGuard 验的是解码后的路径（request.url.path）加原样的查询串。
+        #   签编码后的 raw_path 的话，路径里有中文、空格时两边对不上，一律 401
+        signed = url.path + (f"?{url.query.decode()}" if url.query else "")
+        return sign(key, method, signed, body, stamp=stamp)
+
+
 class OpsClient:
     """调各系统的运营接口。一个进程一个，按系统复用连接。"""
 
@@ -176,7 +196,7 @@ class OpsClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.registry = registry
-        self._keys = {k: v.encode() for k, v in settings.system_keys.items()}
+        self._signer = RequestSigner({k: v.encode() for k, v in settings.system_keys.items()})
         self._http = httpx.AsyncClient(
             timeout=settings.call_timeout_s, transport=transport, trust_env=False
         )
@@ -201,18 +221,12 @@ class OpsClient:
             raise CallFailed(system, "没有登记这个系统", retryable=False)
         if not entry.deployed:
             raise CallFailed(system, "这套环境没有部署这个系统", retryable=False)
-        key = self._keys.get(system)
-        if not key:
-            raise CallFailed(system, "没有配置这个系统的运营密钥", retryable=False)
         if not sent_as_is(path):
             # 会被 httpx 改写，签名发出去的就不是调用方给的那个路径了
             raise CallFailed(system, "路径里不能有点段、? 或 #", retryable=False)
         url = httpx.URL(f"{entry.base_url}{PREFIX}{path}", params=params)
-        # 运营头（操作人、幂等键）随签名一起签，见 atlas_opsapi.signature
-        # ★ 签服务端验的那个：OpsGuard 验的是解码后的路径（request.url.path）加原样的查询串。
-        #   签编码后的 raw_path 的话，路径里有中文、空格时两边对不上，一律 401
-        signed = url.path + (f"?{url.query.decode()}" if url.query else "")
-        headers = sign(key, method, signed, body, stamp=stamp)
+        # 运营头（操作人、幂等键）随签名一起签
+        headers = self._signer.sign(system, method, url, body, stamp)
         if body and content_type:
             headers["Content-Type"] = content_type
         try:

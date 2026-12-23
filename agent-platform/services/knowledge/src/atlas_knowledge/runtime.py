@@ -12,11 +12,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from atlas_redis import RedisConfig, RedisRuntime
 
+from .access.permission import AccessControl
 from .access.perms import DataPermissions
 from .access.usercenter import UserCenterGateway
 from .document.storage import FileStorage, make_storage
 from .index.vdb import VectorFactory
-from .models.embedding import ModelRegistry
+from .models.embedding import ModelHub
 from .models.llm import Breaker, ChatModel
 from .models.model_platform import PlatformChats, PlatformKeyAuth, ServiceKeys, parse_client
 from .settings import KnowledgeSettings
@@ -28,12 +29,12 @@ if TYPE_CHECKING:
     from .ops.capacity import KnowledgeCapacity
     from .segment.enhance_cache import EnhanceCache
 
-__all__ = ["Dispatcher", "Runtime", "build_runtime"]
+__all__ = ["IngestionQueue", "Runtime", "build_runtime"]
 
 logger = logging.getLogger(__name__)
 
 
-class Dispatcher(Protocol):
+class IngestionQueue(Protocol):
     """异步任务投递。生产是 Celery；测试记下来或内联执行。
 
     ★ 入库一个文档一条消息：分散到各个 worker，Pod 被杀时只有正在跑的那一个停在中间状态
@@ -46,7 +47,7 @@ class Dispatcher(Protocol):
     def rebuild_index(self, version_uuid: str) -> None: ...
 
 
-class CeleryDispatcher:
+class CeleryIngestionQueue:
     def indexing(self, document_uuid: str, *, bulk: bool = False) -> None:
         from .tasks.celery_app import BULK_QUEUE, DEFAULT_QUEUE
         from .tasks.indexing import indexing_task
@@ -63,10 +64,10 @@ class CeleryDispatcher:
 @dataclass
 class Runtime:
     settings: KnowledgeSettings
-    registry: ModelRegistry
+    registry: ModelHub
     vectors: VectorFactory
     redis: Any
-    dispatcher: Dispatcher
+    dispatcher: IngestionQueue
     storage_factory: Callable[[], FileStorage] | None = None
     _storage: FileStorage | None = field(default=None, repr=False)
     #: 经模型平台时的对话模型：按当前的系统参数取（改了模型几秒内生效）。None = 没接平台
@@ -156,6 +157,11 @@ class Runtime:
         return self.user_center_gateway
 
     @property
+    def access(self) -> AccessControl:
+        """库级权限的入口。"""
+        return AccessControl(self.perms)
+
+    @property
     def perms(self) -> DataPermissions:
         if self.data_permissions is None:
             self.data_permissions = self.user_center
@@ -187,7 +193,9 @@ class Runtime:
             await self.user_center_gateway.aclose()
 
 
-def build_runtime(settings: KnowledgeSettings, *, dispatcher: Dispatcher | None = None) -> Runtime:
+def build_runtime(
+    settings: KnowledgeSettings, *, dispatcher: IngestionQueue | None = None
+) -> Runtime:
     from qdrant_client import AsyncQdrantClient
 
     qdrant = AsyncQdrantClient(
@@ -202,16 +210,16 @@ def build_runtime(settings: KnowledgeSettings, *, dispatcher: Dispatcher | None 
     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
     return Runtime(
         settings=settings,
-        registry=ModelRegistry(cache_dir=settings.model_cache_dir, threads=settings.embed_threads),
+        registry=ModelHub(cache_dir=settings.model_cache_dir, threads=settings.embed_threads),
         vectors=VectorFactory(qdrant),
         redis=redis_rt.commands,
-        dispatcher=dispatcher or CeleryDispatcher(),
+        dispatcher=dispatcher or CeleryIngestionQueue(),
         redis_runtime=redis_rt,
     )
 
 
 def _platform_runtime(
-    settings: KnowledgeSettings, qdrant: Any, dispatcher: Dispatcher | None
+    settings: KnowledgeSettings, qdrant: Any, dispatcher: IngestionQueue | None
 ) -> Runtime:
     """经模型平台（agent-platform/doc/design/model-gateway-design.html）：各用途带着平台上
     事先建好的服务级客户端 Key 调模型网关的 OpenAI 格式入口。不持有供应商 Key。
@@ -241,7 +249,7 @@ def _platform_runtime(
     redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="knowledge"))
     return Runtime(
         settings=settings,
-        registry=ModelRegistry(
+        registry=ModelHub(
             cache_dir=settings.model_cache_dir,
             threads=settings.embed_threads,
             remote={
@@ -251,7 +259,7 @@ def _platform_runtime(
         ),
         vectors=VectorFactory(qdrant),
         redis=redis_rt.commands,
-        dispatcher=dispatcher or CeleryDispatcher(),
+        dispatcher=dispatcher or CeleryIngestionQueue(),
         chats=PlatformChats(gateway, keys, settings),
         service_keys=keys,
         redis_runtime=redis_rt,

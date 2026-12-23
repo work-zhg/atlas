@@ -99,10 +99,6 @@
         [
           "+",
           "ensure(table)"
-        ],
-        [
-          "+",
-          "add_column(table, column)"
         ]
       ],
       "responsibility": "建表、加列。只加不删：删列、改类型一律新建一张表。原始库用同步账号，加工库用加工账号，各管各的。"
@@ -119,7 +115,7 @@
       "methods": [
         [
           "+",
-          "submit(sql, label, staging)"
+          "insert(staging, select, label)"
         ],
         [
           "+",
@@ -144,7 +140,7 @@
       "methods": [
         [
           "+",
-          "add_temp · replace · drop"
+          "add_temp · replace · drop_dates(table, dates)"
         ],
         [
           "+",
@@ -152,7 +148,7 @@
         ],
         [
           "+",
-          "count · sum · duplicates"
+          "rows(piece) -> int · total(piece, column) -> Decimal · duplicates"
         ]
       ],
       "responsibility": "临时块和日期块。检查用的数行、加总、查重也在这里。原始库用同步账号，加工库用加工账号。"
@@ -195,16 +191,7 @@
         2.6
       ],
       "stereotype": "适配器",
-      "methods": [
-        [
-          "-",
-          "session(role) -> 连接"
-        ],
-        [
-          "-",
-          "run(sql, params)"
-        ]
-      ],
+      "methods": null,
       "responsibility": "四个接口的唯一实现，走 MySQL 协议连 StarRocks 的入口节点。标识符和值都由程序生成、校验，不拼外面来的文字。"
     },
     {
@@ -219,18 +206,10 @@
       "methods": [
         [
           "+",
-          "model(table) -> 允许重复 | 按主键覆盖"
-        ],
-        [
-          "+",
-          "partition_by: 业务日期"
-        ],
-        [
-          "+",
-          "sort_by: 企业编号打头"
+          "create_sql(table) -> 建表语句"
         ]
       ],
-      "responsibility": "表怎么摆：按业务日期分块，块里按企业编号排好序，查一个企业时跳过别家的行。分桶交给 StarRocks 自动定，免得一个大企业把一个桶撑得特别大。"
+      "responsibility": "表怎么摆：按业务日期分块，块里按企业编号排好序，查一个企业时跳过别家的行。分桶交给 StarRocks 自动定，免得一个大企业把一个桶撑得特别大。一律允许重复：按主键合并的话，同步写重的行会被悄悄合成一行，发布前就查不出来了。"
     },
     {
       "id": "role",

@@ -21,7 +21,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..access import LEVEL_RANK, Action
+from ..access import Action, ActionPolicy, TeamLevel
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
 from ..notices import PROCESS_CHANGED
@@ -61,12 +61,12 @@ _STREAM_PAGE = 500
 async def me(p: PrincipalDep, access: AccessDep) -> dict[str, Any]:
     return {
         "id": str(p.uid),
-        "name": p.name,
+        "name": p.snapshot.name,
         "tenant_id": str(p.tenant),
-        "operations": sorted(p.operations),
-        "menus": list(p.menus),
-        "system_tenant": p.system_tenant,
-        "all_teams_level": p.team_all,
+        "operations": sorted(p.snapshot.operations),
+        "menus": list(p.snapshot.menus),
+        "system_tenant": p.snapshot.system_tenant,
+        "all_teams_level": p.snapshot.team_all,
         "market": access.market_level(p).value,
     }
 
@@ -207,10 +207,9 @@ async def get_process(
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     s = await svc.process.structure_of(proc)
     table = await svc.process.roles(proc)
-    can_run = (
-        p.has(Action.PROCESS_RUN.operation)
-        and LEVEL_RANK[await access.team_level(p, proc.team_uuid)] >= LEVEL_RANK["WRITE"]
-    )
+    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
+        await access.team_level(p, proc.team_uuid)
+    ).at_least(TeamLevel.WRITE)
     rows = (await svc.process.nodes_of([proc.uuid]))[proc.uuid]
     ids = [n.uuid for n in rows]
     sessions = await svc.collab.sessions_of(ids)
@@ -250,7 +249,7 @@ async def get_process(
         and proc.status == "running"
         and (
             proc.started_by == p.uid
-            or LEVEL_RANK[await access.team_level(p, proc.team_uuid)] >= LEVEL_RANK["OWNER"]
+            or (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
         ),
     }
 
@@ -262,10 +261,9 @@ async def get_node(
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     n = await svc.process.node(proc, node_id)
     executors = await svc.process.executors(proc, n)
-    can_run = (
-        p.has(Action.PROCESS_RUN.operation)
-        and LEVEL_RANK[await access.team_level(p, proc.team_uuid)] >= LEVEL_RANK["WRITE"]
-    )
+    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
+        await access.team_level(p, proc.team_uuid)
+    ).at_least(TeamLevel.WRITE)
     ns = await svc.collab.session_of(n.uuid)
     executor = p.uid in executors and can_run
     return {
@@ -390,7 +388,7 @@ async def terminate(
     process_id: UUID, body: TerminateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> dict[str, Any]:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_RUN)
-    owner = LEVEL_RANK[await access.team_level(p, proc.team_uuid)] >= LEVEL_RANK["OWNER"]
+    owner = (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
     return process_out(
         await svc.process.terminate(process_id, body.reason, actor=p.uid, is_owner=owner)
     )

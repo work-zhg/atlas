@@ -23,12 +23,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from ..audit import AuditLog
 from ..catalog.repository import ServiceRepository
 from ..db.models import McpService
 from ..errors import Conflict, Forbidden, Invalid, Unauthorized
@@ -39,6 +40,7 @@ from .usercenter import DATA_SERVER, DATA_TOOL, AclEntry, NewObject, UserCenter,
 __all__ = [
     "MCP_MANAGE",
     "Authorization",
+    "GrantScope",
     "Operator",
     "ScopeChange",
     "ServerGrants",
@@ -80,12 +82,27 @@ class Operator:
         return self.can_manage or self.owns_all or bool(self.owned)
 
 
+class GrantScope(StrEnum):
+    """一个主体在一个服务上只有一种范围。公开服务不需要授权。"""
+
+    ALL = "all"  # 服务级：全部工具，以后新增的也算
+    TOOLS = "tools"  # 只有指定的几个工具
+    NONE = "none"  # 没有（收回）
+
+    @classmethod
+    def parse(cls, value: str) -> GrantScope:
+        try:
+            return cls(value)
+        except ValueError:
+            raise Invalid("范围只能是 all（全部工具）、tools（指定工具）或 none（收回）") from None
+
+
 @dataclass(frozen=True)
 class SubjectScope:
     """一个主体在一个服务上的范围：all = 服务级；tools = 只有 tools 里这几个。"""
 
     subject: str
-    scope: str
+    scope: GrantScope
     tools: tuple[str, ...] = ()
 
 
@@ -94,16 +111,14 @@ class ScopeChange:
     """把一个主体在 service 上的范围改成 scope（all / tools / none）。"""
 
     service: McpService
-    scope: str
+    scope: GrantScope
     tools: tuple[str, ...] = ()
 
     def checked(self, existing: Collection[str]) -> ScopeChange:
         """existing：服务现在有的工具。→ 去掉重复、多余的工具；不合规抛 Invalid。"""
-        if self.scope not in ("all", "tools", "none"):
-            raise Invalid("范围只能是 all（全部工具）、tools（指定工具）或 none（收回）")
-        if self.service.visibility == "public" and self.scope != "none":
+        if self.service.visibility == "public" and self.scope is not GrantScope.NONE:
             raise Invalid("公开服务不需要授权：任何有效的 Key 都能用全部工具")
-        if self.scope != "tools":
+        if self.scope is not GrantScope.TOOLS:
             return replace(self, tools=())
         wanted = tuple(dict.fromkeys(self.tools))
         unknown = [n for n in wanted if n not in existing]
@@ -179,8 +194,8 @@ class Authorization:
     async def grants_of(self, svc: McpService) -> ServerGrants:
         """一个服务的所有者，以及授给了哪些主体（服务级、工具级）。"""
         acl = (await self._uc.acl(DATA_SERVER, [svc.name]))[svc.name]
-        scopes: dict[str, tuple[str, list[str]]] = {
-            e.subject_id: ("all", []) for e in acl if e.level == "READ"
+        scopes: dict[str, tuple[GrantScope, list[str]]] = {
+            e.subject_id: (GrantScope.ALL, []) for e in acl if e.level == "READ"
         }
         tools = [o.data_id for o in await self._objects.tools_of([svc.uuid])]
         for data_id, rows in (await self._uc.acl(DATA_TOOL, tools)).items():
@@ -188,8 +203,8 @@ class Authorization:
             for e in rows:
                 if e.level != "READ":
                     continue
-                scope, names = scopes.setdefault(e.subject_id, ("tools", []))
-                if scope == "tools":
+                scope, names = scopes.setdefault(e.subject_id, (GrantScope.TOOLS, []))
+                if scope is GrantScope.TOOLS:
                     names.append(tool)
         return ServerGrants(
             _owners(acl),
@@ -222,7 +237,7 @@ class Authorization:
         for c in changes:
             name = c.service.name
             on_server = mine(servers[name])
-            if c.scope != "all":
+            if c.scope is not GrantScope.ALL:
                 revoked += [e.id for e in on_server]
             elif not on_server:
                 to_servers.append(name)
@@ -254,12 +269,12 @@ class Authorization:
             )
         self._cache.forget(subject)
         for c in changes:
-            audit.record(
+            AuditLog.record(
                 self._s,
                 actor=operator,
                 action="grant.set",
                 target=f"{c.service.name}:{subject}",
-                scope=c.scope,
+                scope=c.scope.value,
                 tools=list(c.tools),
             )
 
@@ -283,13 +298,13 @@ class Authorization:
         for data_code, acl in ((DATA_SERVER, servers), (DATA_TOOL, tools)):
             missing = [i for i, rows in acl.items() if not _owned_by(rows, user)]
             await self._uc.grant(data_code, missing, operator, level="OWNER", users=[user])
-        audit.record(self._s, actor=operator, action="owner.add", target=svc.name, user=user)
+        AuditLog.record(self._s, actor=operator, action="owner.add", target=svc.name, user=user)
 
     async def remove_owner(self, svc: McpService, user: str, *, operator: str) -> None:
         servers, tools = await self._acl_with_tools(svc)
         rows = [e for acl in (servers, tools) for r in acl.values() for e in _owned_by(r, user)]
         await self._uc.revoke([e.id for e in rows], operator)
-        audit.record(self._s, actor=operator, action="owner.remove", target=svc.name, user=user)
+        AuditLog.record(self._s, actor=operator, action="owner.remove", target=svc.name, user=user)
 
     async def _acl_with_tools(
         self, svc: McpService

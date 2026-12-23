@@ -15,16 +15,12 @@ from uuid import UUID
 
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
-from atlas_engine.contracts.spec import resolve_summarizer_model
-from atlas_engine.runtime.tool_registry import uses_workspace
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, Visibility, can_see
-from ..auth.catalog import AGENT_DATA
-from ..auth.digital import AgentIdentity
 from ..auth.principal import LEVEL_RANK
-from ..auth.uc import UCError
 from ..browser.plan import check_browser
 from ..config import get_settings
 from ..credentials.repo import RepoAccounts, make_client
@@ -34,33 +30,17 @@ from ..db.models import Agent, AgentVersion, AppUser
 from ..db.session import fetch_one
 from ..errors import (
     BadCursor,
-    CapabilityUnavailable,
-    DependencyUnavailable,
     DraftConflict,
-    Forbidden,
-    InvalidReference,
     NotFound,
     SlugTaken,
 )
 from ..pagination import InvalidCursor, decode_cursor, encode_cursor
-from ..providers.knowledge import KnowledgeUnavailable, readable_sets_as
-from ..providers.llm.model_platform import (
-    ModelPlatformUnavailable,
-    agent_key,
-    platform_catalog,
-    register_agent,
-    rename_agent,
-)
-from ..providers.mcp import make_mcp_catalog, mcp_agent_access
-from ..providers.mcp.gateway import delete_agent_key, register_agent_key, rename_agent_key
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
     AgentBriefOut,
     AgentCreate,
     AgentDetailOut,
     AgentEditorOut,
-    AgentGrantCreate,
-    AgentGrantPatch,
     AgentIdentityOut,
     AgentListOut,
     AgentOut,
@@ -68,10 +48,12 @@ from ..schemas.agent import (
     AgentUpdate,
     AgentVersionListOut,
     AgentVersionOut,
-    DigitalEmployeeOut,
-    KnowledgeAccessOut,
 )
-from .spec_refs import resolve_spec_refs
+from .agent_events import AgentArchived, AgentArchivedListener
+from .agent_identity import IdentityView
+from .agent_registrar import AgentRegistrar
+from .agent_sharing import AgentSharing
+from .spec_refs import ReferenceGuard, ReferenceTarget
 
 if TYPE_CHECKING:
     import redis.asyncio as aioredis
@@ -133,7 +115,8 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
         created_at=agent.created_at,
         updated_at=agent.updated_at,
         has_draft=agent.draft_spec is not None,
-        uses_workspace=(spec.get("kind") == "cli") or uses_workspace(str(t) for t in tools),
+        uses_workspace=(spec.get("kind") == "cli")
+        or TOOL_REGISTRY.uses_workspace(str(t) for t in tools),
     )
 
 
@@ -164,7 +147,20 @@ class AgentService:
         #: 用户中心（数字员工、AtlasAgent 数据权限）。None = 不经接口的内部调用，没有这些
         self._uc = uc
         self.access = AgentAccess(uc)
-        self._identity = AgentIdentity(uc)
+        self._registrar = AgentRegistrar(uc, settings)
+        self.sharing = AgentSharing(session, uc)
+        self._identity_view = IdentityView(uc, settings)
+        self._on_archived: AgentArchivedListener | None = None
+
+    def subscribe(self, listener: AgentArchivedListener) -> None:
+        """智能体归档时通知谁（会话领域）。在组合根接上（deps.get_agent_service）。"""
+        self._on_archived = listener
+
+    def _archived_listener(self) -> AgentArchivedListener:
+        # ★ 没接就报错，不悄悄跳过：智能体归档了、会话还开着，要很久才会被发现
+        if self._on_archived is None:
+            raise RuntimeError("归档智能体要先 subscribe 会话领域（AgentArchivedListener）")
+        return self._on_archived
 
     # ------------------------------------------------------------------ 读
 
@@ -259,48 +255,6 @@ class AgentService:
             out.append(item)
         return out
 
-    async def share_use(
-        self,
-        agent_ids: builtins.list[UUID],
-        user_ids: builtins.list[UUID],
-        *,
-        principal: Principal,
-    ) -> int:
-        """让这些人都能用这些智能体（READ）→ 补了几条授权。要补授权的智能体得是我的（OWNER），
-        有一个不是就都不授。
-
-        ★ 已经有授权的人跳过：用户中心对已有的行是改级别，直接授会把 Owner 降成「使用」。
-        """
-        uc = self._uc_or_conflict()
-        wanted = list(dict.fromkeys(agent_ids))
-        found = await self._repo.get_many(wanted)
-        levels = await self.access.levels(principal, [a for a, _ in found.values()])
-        for agent_id in wanted:
-            row = found.get(agent_id)
-            if row is None or not can_see(row[0], levels[agent_id]):
-                raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
-        acls = await uc.data_acls(AGENT_DATA, [str(i) for i in wanted])
-        grants: dict[str, builtins.list[dict[str, Any]]] = {}
-        for agent_id in wanted:
-            rows = acls[str(agent_id)]
-            have = {str(r["subject"]["id"]) for r in rows if r["subject"]["type"] == "USER"}
-            todo = [u for u in dict.fromkeys(map(str, user_ids)) if u not in have]
-            if not todo:
-                continue
-            if LEVEL_RANK[levels[agent_id]] < LEVEL_RANK["OWNER"]:
-                name = found[agent_id][0].name
-                raise Forbidden(f"只有「{name}」的所有者可以把它共享给别人")
-            grants[str(agent_id)] = [
-                {"permission": "READ", "subject_type": "USER", "subject_id": u} for u in todo
-            ]
-        await uc.data_grant_many(
-            AGENT_DATA,
-            grants,
-            names={str(i): found[i][0].name for i in wanted},
-            operator_id=principal.auth_uid,
-        )
-        return sum(len(rows) for rows in grants.values())
-
     async def agent(self, agent_id: UUID) -> Agent:
         return (await self._require(agent_id))[0]
 
@@ -329,15 +283,11 @@ class AgentService:
             raise SlugTaken(f"标识 {payload.slug!r} 已被占用", slug=payload.slug)
 
         if payload.auth_subject == "agent":
-            self._identity.require()
+            self._registrar.require()
         _check_device_subject(payload.spec, payload.auth_subject)
-        spec = await self._resolve(payload.spec, previous=None)
-        if principal is not None:
-            # 以 Agent 为权限：数字员工随创建才建出来，还没有任何授权（subject=None）
-            subject = principal.auth_uid if payload.auth_subject == "user" else None
-            await self._check_knowledge(spec, previous=None, subject=subject)
-        await self._check_mcp(spec, previous=None, agent=None)
-        await self._check_models(spec, previous=None, agent=None)
+        spec = await self._settle(
+            payload.spec, None, ReferenceTarget.creating(payload.auth_subject, principal)
+        )
         # ★ 在这里就跑 engine 的校验：opus-5 传 temperature 之类的错误
         #   在点保存时被拒，而不是等到某次 run（§3 D3）
         self._validate(spec, slug=payload.slug, name=payload.name)
@@ -351,16 +301,8 @@ class AgentService:
             created_by=user_id,
             auth_subject=payload.auth_subject,
         )
-        # 数字员工 + 登记数据对象（创建者 = OWNER）。失败抛 503，整个创建随请求事务回滚
-        await self._identity.ensure_digital_employee(agent, owner=user_id)
-        await self._identity.register(agent, owner=user_id)
+        await self._registrar.on_created(agent, owner=user_id)
         await self._session.flush()
-        # 模型管理平台上的客户端 Key（「待分配」，管理员分配模型后才能运行）。尽力而为：
-        # 平台暂时不可用不挡住建智能体，编辑器、Run 开始时会补建
-        if self._settings is not None:
-            await register_agent(self._settings, agent.agent_uuid, agent.name)
-            # MCP 网关上的 Key（只能调公开服务，私有服务要所有者给它分配）。同样尽力而为
-            await register_agent_key(self._settings, agent.agent_uuid, agent.name, owner=user_id)
         await self._session.refresh(agent)  # updated_at 是 onupdate：flush 后要重新读
         out = AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
         out.my_level, out.mine = "OWNER", True
@@ -390,12 +332,9 @@ class AgentService:
             previous = AgentSpecIn.model_validate(current.spec)
             _check_placement_kept(payload.spec, previous)
             _check_device_subject(payload.spec, agent.auth_subject)
-            spec = await self._resolve(payload.spec, previous=previous)
-            if principal is not None:
-                subject = agent.digital_employee_uid if agent.acts_as_itself else principal.auth_uid
-                await self._check_knowledge(spec, previous=previous, subject=subject)
-            await self._check_mcp(spec, previous=previous, agent=agent)
-            await self._check_models(spec, previous=previous, agent=agent)
+            spec = await self._settle(
+                payload.spec, previous, ReferenceTarget.saving(agent, principal)
+            )
             self._validate(spec, slug=agent.slug, name=agent.name)
             version = await self._repo.add_version(
                 agent=agent, spec=spec.model_dump(mode="json"), created_by=user_id, note=note
@@ -404,10 +343,7 @@ class AgentService:
             # 只改了元信息也要刷新 updated_at，列表页按它排序
             await self._session.flush()
         if renamed:
-            await self._identity.renamed(agent)
-            if self._settings is not None:
-                await rename_agent(self._settings, agent.agent_uuid, agent.name)
-                await rename_agent_key(self._settings, agent.agent_uuid, agent.name)
+            await self._registrar.on_renamed(agent)
 
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
@@ -530,7 +466,9 @@ class AgentService:
         if agent.draft_spec is None:
             return current.agent_version_uuid
         previous = AgentSpecIn.model_validate(current.spec)
-        spec = await self._resolve(AgentSpecIn.model_validate(agent.draft_spec), previous=previous)
+        spec = self._with_cli_defaults(AgentSpecIn.model_validate(agent.draft_spec))
+        if self._settings is not None:
+            spec = await ReferenceGuard(self._settings, self._redis).pin(spec, previous=previous)
         self._validate(spec, slug=agent.slug, name=agent.name)
         version = await self._repo.preview_version(
             agent=agent, spec=spec.model_dump(mode="json"), created_by=user_id
@@ -541,7 +479,7 @@ class AgentService:
         agent, version = await self._require(agent_id)
         before, agent.status = agent.status, status
         await self._session.flush()
-        await self._identity.status_changed(agent, before=before)
+        await self._registrar.on_status_changed(agent, before=before)
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
@@ -552,7 +490,9 @@ class AgentService:
         """
         agent, _ = await self._require(agent_id)
         before = agent.status
-        archived = await self._repo.archive_threads_of(agent.agent_uuid)
+        archived = await self._archived_listener().on_agent_archived(
+            AgentArchived(agent.agent_uuid, archived_by=actor)
+        )
         if agent.digital_employee_uid is not None:
             who = actor or agent.created_by_uuid
             # 凭据库逐条删、发 CredentialRemoved：登记到代码仓库账号的公钥跟着删（连不上标
@@ -561,9 +501,7 @@ class AgentService:
             store.subscribe(RepoAccounts(self._session, make_client(get_settings()), store))
             await store.purge_owner(CredentialOwner.employee(agent), who)
         await self._repo.soft_delete(agent)
-        await self._identity.status_changed(agent, before=before)
-        if self._settings is not None:
-            await delete_agent_key(self._settings, agent.agent_uuid)
+        await self._registrar.on_status_changed(agent, before=before)
         return {"archived": True, "archived_threads": archived}
 
     # ------------------------------------------------------------------ 权限类型与身份
@@ -578,8 +516,8 @@ class AgentService:
         if agent.draft_spec is not None:
             _check_device_subject(AgentSpecIn.model_validate(agent.draft_spec), auth_subject)
         if auth_subject == "agent":
-            self._identity.require()
-            await self._identity.ensure_digital_employee(agent, owner=agent.created_by_uuid)
+            self._registrar.require()
+            await self._registrar.ensure_digital_employee(agent, owner=agent.created_by_uuid)
         if agent.auth_subject != auth_subject:
             logger.info(
                 "agent=%s 权限类型 %s → %s（操作人 %s）",
@@ -593,102 +531,6 @@ class AgentService:
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
-    async def identity(self, agent_id: UUID) -> AgentIdentityOut:
-        """「身份」页签：数字员工、权限类型；以 Agent 为权限时列出所选知识集数字员工能不能用。"""
-        agent, version = await self._require(agent_id)
-        out = AgentIdentityOut(auth_subject=agent.auth_subject)  # type: ignore[arg-type]
-        if agent.digital_employee_uid is not None:
-            de: dict[str, Any] = {"id": agent.digital_employee_uid}
-            if self._uc is not None:
-                try:
-                    info = await self._uc.digital_employee(agent.digital_employee_uid)
-                    de |= {k: info.get(k) for k in ("account", "name", "status", "owner_id")}
-                except UCError as exc:
-                    if exc.status_code != 404:
-                        raise
-                    out.notices.append("用户中心里找不到这个数字员工（可能被删除），请联系管理员")
-            out.digital_employee = DigitalEmployeeOut(**de)
-        elif agent.acts_as_itself:
-            out.notices.append("还没有数字员工：依赖授权的工具都不可用，请联系管理员回填")
-        set_ids = AgentSpecIn.model_validate(version.spec).knowledge.selected_set_ids()
-        out.knowledge = [KnowledgeAccessOut(id=d) for d in set_ids]
-        if agent.acts_as_itself and agent.digital_employee_uid is not None and set_ids:
-            try:
-                readable = await self._readable_sets_as(agent.digital_employee_uid, set_ids)
-            except KnowledgeUnavailable:
-                readable = None
-            if readable is not None:
-                names = {d["id"]: d.get("name") for d in readable}
-                out.knowledge = [
-                    KnowledgeAccessOut(id=d, name=names.get(d), readable=d in names)
-                    for d in set_ids
-                ]
-                if any(k.readable is False for k in out.knowledge):
-                    out.notices.append(
-                        "数字员工用不了部分知识集（里面没有它能读的库，或已删除）："
-                        "运行时这些知识集不可用，请库的所有者共享给它"
-                    )
-        return out
-
-    async def _readable_sets_as(
-        self, auth_uid: UUID, set_ids: builtins.list[str]
-    ) -> builtins.list[dict] | None:
-        """权限主体能用哪些知识集。没接知识库 → None；知识库不可用抛 KnowledgeUnavailable。"""
-        if self._settings is None:
-            return None
-        return await readable_sets_as(self._settings, auth_uid, set_ids)
-
-    # ------------------------------------------------------------------ 共享（AtlasAgent）
-
-    def _uc_or_conflict(self) -> UCClient:
-        from ..errors import Conflict
-
-        if self._uc is None:
-            raise Conflict("未接入用户中心，不能共享")
-        return self._uc
-
-    async def grants(self, agent_id: UUID) -> builtins.list[dict[str, Any]]:
-        agent = await self.agent(agent_id)
-        if self._uc is None:
-            return []
-        return await self._uc.data_acl(AGENT_DATA, str(agent.agent_uuid))
-
-    async def add_grants(self, agent_id: UUID, body: AgentGrantCreate, *, operator: UUID) -> None:
-        agent = await self.agent(agent_id)
-        uc = self._uc_or_conflict()
-        await uc.data_grant(
-            AGENT_DATA,
-            str(agent.agent_uuid),
-            [
-                {
-                    "permission": body.level,
-                    "subject_type": s.type.upper(),
-                    "subject_id": s.id,
-                    "include_sub": body.include_sub and s.type == "dept",
-                }
-                for s in body.subjects
-            ],
-            data_name=agent.name,
-            operator_id=operator,
-        )
-
-    async def _own_acl(self, agent_id: UUID, acl_id: str) -> None:
-        """授权行必须属于这个 Agent —— 用户中心只校验它属于本应用的数据编码。"""
-        if acl_id not in {str(a["id"]) for a in await self.grants(agent_id)}:
-            raise NotFound("授权不存在")
-
-    async def update_grant(
-        self, agent_id: UUID, acl_id: str, body: AgentGrantPatch, *, operator: UUID
-    ) -> None:
-        uc = self._uc_or_conflict()
-        await self._own_acl(agent_id, acl_id)
-        await uc.data_acl_update(acl_id, operator, level=body.level, include_sub=body.include_sub)
-
-    async def revoke_grant(self, agent_id: UUID, acl_id: str, *, operator: UUID) -> None:
-        uc = self._uc_or_conflict()
-        await self._own_acl(agent_id, acl_id)
-        await uc.data_acl_delete(acl_id, operator)
-
     # ------------------------------------------------------------------ 内部
 
     def _validate(self, spec: AgentSpecIn, *, slug: str, name: str) -> None:
@@ -698,11 +540,8 @@ class AgentService:
         if self._settings is not None:
             check_browser(engine_spec, self._settings)
 
-    async def _resolve(self, spec: AgentSpecIn, *, previous: AgentSpecIn | None) -> AgentSpecIn:
-        """钉死技能版本、记录 MCP 工具指纹（技能 / MCP 设计 §11）。
-
-        界面上新建的 CLI 智能体只给 cli_type：镜像、适配器用部署配置里的默认值。
-        """
+    def _with_cli_defaults(self, spec: AgentSpecIn) -> AgentSpecIn:
+        """界面上新建的 CLI 智能体只给 cli_type：镜像、适配器用部署配置里的默认值。"""
         if self._settings is None:
             return spec
         cli = spec.cli
@@ -720,136 +559,26 @@ class AgentService:
                     )
                 }
             )
-        return await resolve_spec_refs(
-            spec, settings=self._settings, redis=self._redis, previous=previous
-        )
+        return spec
 
-    async def _check_knowledge(
-        self, spec: AgentSpecIn, *, previous: AgentSpecIn | None, subject: UUID | None
-    ) -> None:
-        """新选的知识集，权限主体必须用得了 —— 其中至少有一个库能读（同 MCP，MCP 方案设计 §5.4）。
-
-        ★ 选了不是授权：运行时知识库按这一轮的 X-Auth-Uid 再判一次，用不了的知识集跳过并提示。
-          这里先挡住「选了也用不了」的知识集。
-        ★ 只查**新增**的：沿用旧版本已选的不重新判 —— 授权被收回以后，连改提示词都
-          保存不了就太过了；运行时会跳过并提示。「使用者能读的全部」不用查。
-        ★ 主体：以人为权限 = 保存的人；以 Agent 为权限 = 它的数字员工（subject=None：
-          还没有数字员工，新选的一律拒绝）。
-        """
+    async def _settle(
+        self, spec: AgentSpecIn, previous: AgentSpecIn | None, target: ReferenceTarget
+    ) -> AgentSpecIn:
+        """补上 CLI 的默认值，钉死外部引用，新增的查可用范围。没给 settings（内部调用）不处理。"""
         if self._settings is None:
-            return
-        before = set(previous.knowledge.selected_set_ids()) if previous else set()
-        added = [d for d in spec.knowledge.selected_set_ids() if d not in before]
-        if not added:
-            return
-        if subject is None:
-            raise InvalidReference(
-                "以 Agent 为权限的 Agent 要先保存（建出数字员工），"
-                "把知识库共享给数字员工后再选知识集",
-                set_ids=",".join(added),
-            )
-        try:
-            readable = await self._readable_sets_as(subject, added)
-        except KnowledgeUnavailable as exc:
-            raise DependencyUnavailable(str(exc)) from exc
-        if readable is None:
-            raise InvalidReference("服务端未接入知识库服务，不能选知识集")
-        ok = {d["id"] for d in readable}
-        missing = [d for d in added if d not in ok]
-        if missing:
-            raise InvalidReference(
-                "权限主体用不了这些知识集（不存在，或里面没有能读的知识库），请库的所有者共享后再选",
-                set_ids=",".join(missing),
-            )
+            return spec
+        guard = ReferenceGuard(self._settings, self._redis)
+        return await guard.settle(self._with_cli_defaults(spec), previous, target)
 
-    async def _check_mcp(
-        self, spec: AgentSpecIn, *, previous: AgentSpecIn | None, agent: Agent | None
-    ) -> None:
-        """新加的 MCP 工具，这个智能体的 Key 要能用：公开服务的，或授给这把 Key 的。
-
-        ★ 只校验**新加**的：旧版本已经选了的不重判 —— 授权被收回以后，连改提示词都
-          保存不了就太过了；运行时会跳过并提示。
-        ★ 新建的智能体还没有 Key：只能选公开服务。保存后在 MCP 网关给它的 Key 分配私有服务。
-        ★ 与智能体的权限类型无关：Key 跟着智能体走。
-        """
-        if self._settings is None or not self._settings.mcp_gateway_url:
-            return
-        added = sorted(_mcp_tools(spec) - (_mcp_tools(previous) if previous else set()))
-        if not added:
-            return
-        try:
-            if agent is None:
-                allowed = (await make_mcp_catalog(self._settings, self._redis)).public_access()
-            else:
-                found = await mcp_agent_access(
-                    self._settings, agent.agent_uuid, name=agent.name, owner=agent.created_by_uuid
-                )
-                allowed = dict(found.servers)
-        except CapabilityUnavailable as exc:
-            raise DependencyUnavailable(f"MCP 网关暂时不可用，无法保存：{exc}") from exc
-        denied = [f"{s}__{t}" for s, t in added if t not in allowed.get(s, frozenset())]
-        if denied:
-            where = (
-                "新建的智能体只能选公开的 MCP 服务（保存后在 MCP 网关给它的 Key 分配私有服务）"
-                if agent is None
-                else "这个智能体的 MCP Key 没有被授权使用这些工具"
-            )
-            raise InvalidReference(
-                f"{where}：{', '.join(denied)}，请联系服务所有者或 MCP 管理员",
-                tools=",".join(denied),
-            )
-
-    async def _check_models(
-        self, spec: AgentSpecIn, *, previous: AgentSpecIn | None, agent: Agent | None
-    ) -> None:
-        """新选的或换了的模型（模型管理方案设计 7.2）：智能体的客户端 Key 已经
-        分配了模型 → 新选的要在它的可用模型里；还没分配（新建、待分配、停用）→ 新选的要是平台上
-        登记了的模型（分配之前它不能运行，Run 开始时会说清楚）。
-
-        ★ 只校验**新选**的：旧版本已经选着的不重判 —— 模型被移出 Key 以后，连改提示词都保存不了
-          就太过了；运行时会明确报出来。
-        """
-        if self._settings is None:
-            return
-        added = sorted(_models_of(spec) - (_models_of(previous) if previous else set()))
-        if not added:
-            return
-        try:
-            key = await agent_key(self._settings, agent.agent_uuid, agent.name) if agent else None
-            if key is not None and key.status == "active":
-                allowed = {m.name for m in key.models}
-                where = "这个智能体的模型 Key 里"
-            else:
-                allowed = {m.name for m in await platform_catalog(self._settings)}
-                where = "模型管理平台上"
-        except ModelPlatformUnavailable as exc:
-            raise DependencyUnavailable(f"模型管理平台暂时不可用，无法保存：{exc}") from exc
-        denied = [m for m in added if m not in allowed]
-        if denied:
-            raise InvalidReference(
-                f"{where}没有模型：{', '.join(denied)}，请换一个，或联系模型管理员",
-                models=",".join(denied),
-            )
+    async def identity(self, agent_id: UUID) -> AgentIdentityOut:
+        """「身份」页签。"""
+        return await self._identity_view.of(*await self._require(agent_id))
 
     async def _require(self, agent_id: UUID) -> tuple[Agent, AgentVersion]:
         found = await self._repo.get(agent_id)
         if found is None:
             raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
         return found
-
-
-def _models_of(spec: AgentSpecIn) -> set[str]:
-    """spec 用到的对话模型：主模型、压缩模型（配了的话）、子智能体的模型（沿用父 Run 的主体）。"""
-    names = {spec.model.model, *(sub.model.model for sub in spec.subagents)}
-    if spec.compaction.enabled and spec.compaction.summarizer_model:
-        names.add(resolve_summarizer_model(spec.compaction.summarizer_model, spec.model.model))
-    return names
-
-
-def _mcp_tools(spec: AgentSpecIn) -> set[tuple[str, str]]:
-    """spec（含子智能体）引用的 MCP 工具：(服务, 线上名)。子智能体用同一把 Key。"""
-    names = [*spec.tool_names, *(t for sub in spec.subagents for t in sub.tool_names)]
-    return {p for name in names if (p := parse_tool_id(str(name))) is not None}
 
 
 __all__ = ["AgentService", "AgentSpecIn"]

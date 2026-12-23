@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "CliUpdateTranslator",
       "stereotype": "应用服务",
-      "responsibility": "server 里唯一理解 CLI 内容的地方，一轮一个。bridge 把 CLI 的内容更新原样转过来，这里直接读原始 JSON，翻成平台事件的「意图」(类型 + data)；结束原因和用量翻成终止事件，CLI 进程崩溃翻成可重试的失败。形状不对不抛，产出为空。",
+      "responsibility": "server 里唯一理解 CLI 内容的地方，一轮一个。bridge 把 CLI 的内容更新原样转过来，这里直接读原始 JSON，翻成平台事件的「意图」(类型 + data)；结束原因和用量翻成终止事件，CLI 进程崩溃翻成可重试的失败。形状不对不抛，产出为空。现在只有 ACP v1 一套规则：bridge 握手时协商出别的版本就直接报错，到不了这里；以后要支持新版本，加一套 translate/acp_vN.py，再按协商结果挑。",
       "methods": [
         [
           "+",
@@ -64,24 +64,8 @@
           "-",
           "_mask: SecretMask（本轮下发的私钥）"
         ]
-      ]
-    },
-    {
-      "id": "registry",
-      "kind": "class",
-      "name": "TranslatorRegistry",
-      "stereotype": "工厂",
-      "responsibility": "按开会话时协商出的内容协议版本挑翻译规则（现在只有 ACP v1）。CLI 适配器升级协议，只加一套规则，不改别处。",
-      "methods": [
-        [
-          "+",
-          "for_negotiation(negotiation, mask) -> CliUpdateTranslator"
-        ]
       ],
-      "at": [
-        1.6,
-        -0.95
-      ]
+      "source": "cli/translate/acp_v1.py"
     },
     {
       "id": "updates",
@@ -116,7 +100,8 @@
       "at": [
         -0.6,
         2.6
-      ]
+      ],
+      "source": "cli/translate/acp_v1.py"
     },
     {
       "id": "stops",
@@ -131,13 +116,18 @@
         ],
         [
           "+",
-          "crash(info) -> EventIntent（retryable）"
+          "crash(detail) -> list[EventIntent]（retryable）"
+        ],
+        [
+          "+",
+          "usage(response) · model(response)"
         ]
       ],
       "at": [
         1.6,
         2.6
-      ]
+      ],
+      "source": "cli/translate/acp_v1.py"
     },
     {
       "id": "answer",
@@ -158,6 +148,17 @@
       "at": [
         3.8,
         2.6
+      ],
+      "source": "cli/translate/acp_v1.py",
+      "methods": [
+        [
+          "+",
+          "note_failed(data)"
+        ],
+        [
+          "+",
+          "silent_message() -> str"
+        ]
       ]
     },
     {
@@ -169,18 +170,19 @@
       "methods": [
         [
           "+",
-          "category(update) -> str | None"
+          "category(output) -> str | None"
         ]
       ],
       "at": [
         -0.6,
         4.45
-      ]
+      ],
+      "source": "cli/translate/acp_v1.py"
     },
     {
       "id": "skills",
       "kind": "class",
-      "name": "SkillLoadObserver",
+      "name": "SkillLoadTracker",
       "stereotype": "策略",
       "responsibility": "CLI 读了 /skills/<slug>/SKILL.md 就产出 skill.loaded，和原生运行时同一份规则，前端的技能卡片两边一样。",
       "methods": [
@@ -192,7 +194,8 @@
       "at": [
         3.8,
         4.45
-      ]
+      ],
+      "source": "agent-platform/libs/engine · runtime/skill_events.py"
     },
     {
       "id": "intent",
@@ -273,12 +276,6 @@
       "to": "translator",
       "type": "uses",
       "description": "每条内容更新"
-    },
-    {
-      "from": "registry",
-      "to": "translator",
-      "type": "uses",
-      "description": "creates（按协议版本）"
     },
     {
       "from": "translator",

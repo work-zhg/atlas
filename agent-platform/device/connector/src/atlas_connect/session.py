@@ -3,7 +3,7 @@
     SessionHost       设备网关开的会话流：核对本机策略 → 解析项目目录 → 确保 bridge → 接上
     ProjectDir        项目目录：展开 ~、解析符号链接，必须在允许的目录里
     BridgeSupervisor  按会话管 bridge：在跑就复用，不在就拉起（python -m atlas_bridge），闲置停掉
-    splice            把会话流接到 bridge：原样对转，只看一眼 turn.start 的权限模式
+    Splice            把会话流接到 bridge：原样对转，只看一眼 turn.start 的权限模式
 
 ★ bridge 就是会话 Pod 里的那个程序：计时、取消、CLI 重启、断线补发都由它处理。
 ★ bridge 只监听本机回环，令牌每次拉起随机生成：别的电脑连不到，本机别的程序没有令牌也接不上。
@@ -35,8 +35,9 @@ from websockets.exceptions import ConnectionClosed
 
 from .audit import AuditLog
 from .config import BASE_ENV, LocalPolicy, Paths, Rejection
+from .launch import SessionOpen
 
-__all__ = ["BridgeSupervisor", "ProjectDir", "Rejected", "SessionHost"]
+__all__ = ["BridgeSupervisor", "ProjectDir", "Rejected", "SessionHost", "Splice"]
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ class BridgeStartFailed(Exception):
 
 
 #: 开会话的启动参数 → 额外交给 CLI 的环境变量（本机浏览器）
-ExtraEnv = Callable[[dict[str, Any]], dict[str, str]]
+ExtraEnv = Callable[[SessionOpen], dict[str, str]]
 
 
 class BridgeSupervisor:
@@ -156,8 +157,8 @@ class BridgeSupervisor:
         bridge = self._bridges.get(thread)
         return bridge if bridge is not None and bridge.alive() else None
 
-    async def ensure(self, launch: dict[str, Any], project: Path) -> BridgeProcess:
-        thread = str(launch["thread"])
+    async def ensure(self, launch: SessionOpen, project: Path) -> BridgeProcess:
+        thread = launch.thread
         async with self._locks.setdefault(thread, asyncio.Lock()):
             bridge = self.get(thread)
             if bridge is not None:
@@ -166,8 +167,8 @@ class BridgeSupervisor:
             self._bridges[thread] = bridge
             return bridge
 
-    async def _launch(self, launch: dict[str, Any], project: Path) -> BridgeProcess:
-        thread, cli_type = str(launch["thread"]), str(launch["cli_type"])
+    async def _launch(self, launch: SessionOpen, project: Path) -> BridgeProcess:
+        thread, cli_type = launch.thread, launch.cli_type
         command = self._policy.clis[cli_type].command
         self._paths.ensure()
         token = secrets.token_urlsafe(32)
@@ -176,7 +177,7 @@ class BridgeSupervisor:
         with os.fdopen(fd, "w") as f:
             f.write(token)
         port = _free_port()
-        agent_env, allow = _agent_env(launch.get("model_env"), self._policy)
+        agent_env, allow = _agent_env(launch.model_env, self._policy)
         if self._extra_env is not None:
             agent_env |= self._extra_env(launch)
         env = {k: v for k, v in os.environ.items() if k in allow}
@@ -341,70 +342,6 @@ async def _await_ready(bridge: BridgeProcess) -> None:
         await asyncio.sleep(0.3)
 
 
-async def splice(channel: Channel, bridge: BridgeProcess, policy: LocalPolicy) -> None:
-    """把会话流接到 bridge：原样对转，只看一眼 turn.start 的权限模式；任何一端结束就关另一端。"""
-    try:
-        ws = await connect(
-            f"ws://127.0.0.1:{bridge.port}/host",
-            additional_headers={
-                "Authorization": f"Bearer {bridge.token}",
-                "X-Session-Id": bridge.thread,
-            },
-            subprotocols=[SUBPROTOCOL],  # type: ignore[list-item]
-            compression=None,
-            max_size=MAX_MESSAGE_BYTES,
-            ping_interval=None,
-            proxy=None,
-        )
-    except Exception as exc:
-        await channel.close(INTERNAL_ERROR, f"接不上本机的 bridge：{exc}")
-        return
-    bridge.splices += 1
-    rejected: list[Rejection] = []
-
-    async def from_platform() -> None:
-        async for message in channel:
-            if isinstance(message, str) and (r := _mode_check(message, policy)) is not None:
-                rejected.append(r)
-                return
-            bridge.last_active = time.monotonic()
-            await ws.send(message)
-
-    async def from_bridge() -> None:
-        with contextlib.suppress(ConnectionClosed):
-            async for message in ws:
-                bridge.last_active = time.monotonic()
-                await channel.send(message)
-
-    up, down = asyncio.create_task(from_platform()), asyncio.create_task(from_bridge())
-    try:
-        done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for task in (up, down):
-            task.cancel()
-        await asyncio.gather(up, down, return_exceptions=True)
-        bridge.splices -= 1
-        bridge.last_active = time.monotonic()
-    if rejected:
-        await ws.close()
-        await reject(channel, rejected[0].reason, rejected[0].message)
-        return
-    if up in done:
-        # 平台那边断了：bridge 照常运行，等下一条会话流接上（attach、补发）
-        await ws.close()
-        return
-    await _close_like_bridge(channel, ws)
-
-
-async def _close_like_bridge(channel: Channel, ws: ClientConnection) -> None:
-    code = ws.close_code
-    reason = ws.close_reason or ""
-    if code in (SESSION_GONE, SUPERSEDED, NORMAL):
-        await channel.close(code, reason)
-    else:
-        await channel.close(INTERNAL_ERROR, reason or "本机的 bridge 断开了")
-
-
 async def reject(channel: Channel, reason: str, message: str) -> None:
     """本机拒绝：先把完整原因作为一条通知发给 Agent 服务，再以 4403 关闭。
 
@@ -420,17 +357,86 @@ async def reject(channel: Channel, reason: str, message: str) -> None:
     await channel.close(DEVICE_REJECTED, message[:1000])
 
 
-def _mode_check(message: str, policy: LocalPolicy) -> Rejection | None:
-    """只看 turn.start：本机的权限模式上限优先。其余消息不解读。"""
-    try:
-        obj = json.loads(message)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(obj, dict) or obj.get("method") != "turn.start":
-        return None
-    params = obj.get("params") or {}
-    mode = params.get("mode") if isinstance(params, dict) else None
-    return policy.mode_rejection(mode if isinstance(mode, str) else None)
+class Splice:
+    """把会话流接到 bridge：按 bridge 的规矩握手（令牌、会话头、子协议），之后两边原样对转，只看一眼
+    turn.start 的权限模式；任何一端关了，关闭原因原样传给另一端。"""
+
+    def __init__(self, policy: LocalPolicy) -> None:
+        self._policy = policy
+
+    async def run(self, channel: Channel, bridge: BridgeProcess) -> None:
+        try:
+            ws = await connect(
+                f"ws://127.0.0.1:{bridge.port}/host",
+                additional_headers={
+                    "Authorization": f"Bearer {bridge.token}",
+                    "X-Session-Id": bridge.thread,
+                },
+                subprotocols=[SUBPROTOCOL],  # type: ignore[list-item]
+                compression=None,
+                max_size=MAX_MESSAGE_BYTES,
+                ping_interval=None,
+                proxy=None,
+            )
+        except Exception as exc:
+            await channel.close(INTERNAL_ERROR, f"接不上本机的 bridge：{exc}")
+            return
+        bridge.splices += 1
+        rejected: list[Rejection] = []
+
+        async def from_platform() -> None:
+            async for message in channel:
+                if isinstance(message, str) and (r := self._mode_check(message)) is not None:
+                    rejected.append(r)
+                    return
+                bridge.last_active = time.monotonic()
+                await ws.send(message)
+
+        async def from_bridge() -> None:
+            with contextlib.suppress(ConnectionClosed):
+                async for message in ws:
+                    bridge.last_active = time.monotonic()
+                    await channel.send(message)
+
+        up, down = asyncio.create_task(from_platform()), asyncio.create_task(from_bridge())
+        try:
+            done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (up, down):
+                task.cancel()
+            await asyncio.gather(up, down, return_exceptions=True)
+            bridge.splices -= 1
+            bridge.last_active = time.monotonic()
+        if rejected:
+            await ws.close()
+            await reject(channel, rejected[0].reason, rejected[0].message)
+            return
+        if up in done:
+            # 平台那边断了：bridge 照常运行，等下一条会话流接上（attach、补发）
+            await ws.close()
+            return
+        await self._close_like_bridge(channel, ws)
+
+    @staticmethod
+    async def _close_like_bridge(channel: Channel, ws: ClientConnection) -> None:
+        code = ws.close_code
+        reason = ws.close_reason or ""
+        if code in (SESSION_GONE, SUPERSEDED, NORMAL):
+            await channel.close(code, reason)
+        else:
+            await channel.close(INTERNAL_ERROR, reason or "本机的 bridge 断开了")
+
+    def _mode_check(self, message: str) -> Rejection | None:
+        """只看 turn.start：本机的权限模式上限优先。其余消息不解读。"""
+        try:
+            obj = json.loads(message)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(obj, dict) or obj.get("method") != "turn.start":
+            return None
+        params = obj.get("params") or {}
+        mode = params.get("mode") if isinstance(params, dict) else None
+        return self._policy.mode_rejection(mode if isinstance(mode, str) else None)
 
 
 class SessionHost:
@@ -447,8 +453,8 @@ class SessionHost:
         self.bridges = BridgeSupervisor(policy, paths, extra_env=extra_env)
 
     async def on_session(self, channel: Channel) -> None:
-        launch = channel.head
-        thread = str(launch.get("thread") or "")
+        launch = SessionOpen.of(channel.head)
+        thread = launch.thread
         try:
             existing = self.bridges.get(thread)
             if existing is None:
@@ -456,21 +462,21 @@ class SessionHost:
                 if rejection is not None:
                     raise Rejected.of(rejection)
                 project = ProjectDir.resolve(
-                    str(launch.get("project_dir") or ""),
+                    launch.project_dir,
                     self._policy,
-                    create=bool(launch.get("create_dir")),
+                    create=launch.create_dir,
                 )
                 try:
                     bridge = await self.bridges.ensure(launch, project)
                 except BridgeStartFailed as exc:
-                    cli = self._policy.clis[str(launch["cli_type"])]
+                    cli = self._policy.clis[launch.cli_type]
                     hint = (
                         f"。检查：atlas-connect doctor；安装：{cli.install}" if cli.install else ""
                     )
                     raise Rejected(
-                        "cli_failed", f"{launch['cli_type']} 在这台电脑上起不来{hint}\n{exc}"
+                        "cli_failed", f"{launch.cli_type} 在这台电脑上起不来{hint}\n{exc}"
                     ) from exc
-                self._audit.record("开会话", f"{thread}  {launch.get('cli_type')}  {project}")
+                self._audit.record("开会话", f"{thread}  {launch.cli_type}  {project}")
             else:
                 bridge = existing
         except Rejected as exc:
@@ -478,7 +484,7 @@ class SessionHost:
             await reject(channel, exc.reason, exc.message)
             return
         with contextlib.suppress(ChannelClosed):
-            await splice(channel, bridge, self._policy)
+            await Splice(self._policy).run(channel, bridge)
 
     def list(self) -> list[dict[str, Any]]:
         return [

@@ -136,7 +136,7 @@
       "methods": [
         [
           "+",
-          "check(connector_version)"
+          "check(connector_version) -> 拒绝原因 | None"
         ]
       ]
     },
@@ -157,7 +157,7 @@
         ],
         [
           "+",
-          "report: DeviceReport"
+          "report"
         ],
         [
           "+",
@@ -171,11 +171,7 @@
         ],
         [
           "+",
-          "close(code, reason)"
-        ],
-        [
-          "-",
-          "_dispatch(frame)"
+          "supersede()"
         ]
       ]
     },
@@ -188,11 +184,15 @@
         4.6
       ],
       "stereotype": "策略",
-      "responsibility": "约 25 秒一次心跳，连续 3 次没回应就判定断开；每次心跳顺带给在线表续期。电脑睡眠、换网络时靠它及时发现。",
+      "responsibility": "给在线表续期：登记丢了补写；这台设备已经在别的实例上有了更新的连接，就关掉这一条。电脑睡眠、换网络由 WebSocket 自带的 ping 发现（连接器 20 秒一次、20 秒没回应算断），连接一断心跳随之停。",
       "methods": [
         [
           "+",
-          "tick() · on_pong()"
+          "run()"
+        ],
+        [
+          "+",
+          "tick() -> bool（假：已被取代、关掉了）"
         ]
       ]
     },
@@ -244,7 +244,7 @@
       "methods": [
         [
           "+",
-          "put(presence) · touch(device)"
+          "put(presence) · keep(presence) -> bool"
         ],
         [
           "+",
@@ -269,40 +269,15 @@
       "attributes": [
         [
           "+",
-          "device_uuid · owner_uuid"
+          "device · owner · name"
         ],
         [
           "+",
-          "instance（本实例的内部地址）· connected_at"
+          "instance（本实例的内部地址）· link · connected_at"
         ],
         [
           "+",
-          "report: DeviceReport"
-        ]
-      ]
-    },
-    {
-      "id": "report",
-      "kind": "class",
-      "name": "DeviceReport",
-      "at": [
-        4.15,
-        4.6
-      ],
-      "stereotype": "值对象",
-      "responsibility": "连接器连上时的报告：系统、版本、装了哪些 CLI、本机允许的目录、浏览器组件。新建会话时列可选设备、提示可选目录都用它。",
-      "attributes": [
-        [
-          "+",
-          "os · connector_version"
-        ],
-        [
-          "+",
-          "clis: cli_type → 版本"
-        ],
-        [
-          "+",
-          "allowed_roots"
+          "report（系统、版本、装了哪些 CLI、允许的目录、浏览器组件；网关不解读，原样给 Agent 服务）"
         ]
       ]
     },
@@ -336,11 +311,19 @@
         6.35
       ],
       "stereotype": "策略",
-      "responsibility": "发送顺序：会话流先走，画面流其次（有人看画面时才有），文件流按 64 KB 一块轮转，大文件不会让对话卡住；心跳和控制帧插在最前面。",
+      "responsibility": "发送顺序：控制帧（含浏览器请求）最先，会话流其次，画面流再次，文件流最后，同一档先来先发；文件内容按 64 KB 一块穿插着发，大文件不会让对话卡住。在两边共用的 atlas_devicelink 里。",
       "methods": [
         [
           "+",
-          "next() -> Frame"
+          "put(message, priority) -> Future"
+        ],
+        [
+          "+",
+          "next() -> (message, Future)"
+        ],
+        [
+          "+",
+          "fail_all(reason)"
         ]
       ]
     }
@@ -391,12 +374,6 @@
       "description": "creates"
     },
     {
-      "from": "presence",
-      "to": "report",
-      "type": "aggregation",
-      "description": "报告"
-    },
-    {
       "from": "link",
       "to": "channel",
       "type": "composition",
@@ -411,7 +388,7 @@
     },
     {
       "from": "link",
-      "to": "report",
+      "to": "presence",
       "type": "association",
       "description": "连上时的报告",
       "labelAt": 0.4

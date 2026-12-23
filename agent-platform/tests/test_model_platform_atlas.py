@@ -70,10 +70,11 @@ class FakePlatform:
     def handle(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         self.calls.append((request.method, request.url.path, body))
-        if request.url.path == "/internal/models":
-            return httpx.Response(200, json={"models": CATALOG})
-        if request.method in ("POST", "PATCH"):
-            slot = (body["client_type"], body["client_code"])
+        if request.url.path == "/api/v1/models":
+            return httpx.Response(200, json=CATALOG)
+        kind, code, *rest = request.url.path.removeprefix("/api/v1/keys/clients/").split("/")
+        slot = (kind, code)
+        if request.method in ("PUT", "PATCH"):
             key = self.keys.setdefault(
                 slot,
                 {
@@ -85,8 +86,8 @@ class FakePlatform:
                 },
             )
             key["name"] = body["name"]
-            return httpx.Response(200, json=key)
-        slot = (request.url.params["client_type"], request.url.params["client_code"])
+            return httpx.Response(200, json={**key, "key": None})
+        assert rest == ["credential"]
         if slot not in self.keys:
             return httpx.Response(404, json={"detail": "not found"})
         return httpx.Response(200, json=self.keys[slot])

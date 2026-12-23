@@ -29,6 +29,7 @@ mcp_api_key；授权 mcp_data_object；管理审计 mcp_audit 是共享内核。
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, ClassVar
 from uuid import UUID
 
@@ -47,7 +48,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from ..keys import secret as key_secret
+from ..keys.owner import KeyOwner
+from ..keys.secret import KeySecret
 from ..upstream.credentials import UpstreamCredential
 from ..upstream.spec import ToolBinding, UpstreamSpec
 from .types import JSONType, UTCDateTime, UUIDType, utcnow, uuid7
@@ -67,10 +69,16 @@ SERVICE_STATUSES = ("enabled", "disabled")
 EFFECTS = ("read", "write", "destructive")
 TOOL_STATUSES = ("active", "disabled")
 KEY_TYPES = ("user", "client")
-KEY_STATUSES = ("active", "blocked")
 #: 用户中心里的数据编码：只表达语义，不带应用名
 DATA_SERVER = "McpServer"
 DATA_TOOL = "McpTool"
+
+
+class KeyStatus(StrEnum):
+    """停用后网关拒绝这把 Key 的所有调用，授权保留，启用后恢复。"""
+
+    ACTIVE = "active"
+    BLOCKED = "blocked"
 
 
 class Base(DeclarativeBase):
@@ -218,7 +226,7 @@ class McpPlatformTool(_ToolColumns, _Row, Base):
     __table_args__ = _TOOL_CHECKS
 
 
-class McpApiKey(TenantOwned, _Row, Base):
+class ApiKey(TenantOwned, _Row, Base):
     """一把 API Key。
 
     用户 Key：一人一把（user_uuid 唯一），本人申请，给外部客户端用。
@@ -242,7 +250,7 @@ class McpApiKey(TenantOwned, _Row, Base):
     #: 展示用：用户 Key 是持有人姓名，智能体 Key 是智能体名称（随改名同步）
     name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     subject_uid: Mapped[UUID] = mapped_column(UUIDType, unique=True, nullable=False)
-    #: 原文的摘要（keys.secret.digest）：数据面只按它认 Key
+    #: 原文的摘要（KeySecret.digest）：数据面只按它认 Key
     secret_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     #: 原文末 4 位（页面显示 mk-…末 4 位）
     secret_tail: Mapped[str] = mapped_column(String(8), default="", nullable=False)
@@ -255,29 +263,43 @@ class McpApiKey(TenantOwned, _Row, Base):
     #: 最近一次生成原文的时间（申请、重置）
     rotated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
 
+    @classmethod
+    def of(cls, owner: KeyOwner, name: str) -> ApiKey:
+        """一把新 Key，还没有原文（rotate 生成）、没有主体。"""
+        return cls(
+            uuid=uuid7(),
+            key_type=owner.key_type,
+            user_uuid=owner.user_uuid,
+            client_type=owner.client_type,
+            client_code=owner.client_code,
+            name=name[:200],
+        )
+
+    @property
+    def owner(self) -> KeyOwner:
+        return KeyOwner(self.key_type, self.user_uuid, self.client_type, self.client_code)
+
     @property
     def target(self) -> str:
-        """归属（KeyOwner）：审计里的标识。"""
-        if self.key_type == "user":
-            return f"key:user:{self.user_uuid}"
-        return f"key:client:{self.client_type}:{self.client_code}"
+        """审计里的标识。"""
+        return self.owner.target()
 
     def rotate(self) -> str:
         """生成新原文（申请、重置）：存摘要和末 4 位，旧原文立即失效，主体和授权不变。→ 新原文。
 
         智能体 Key 的原文由 ApiKeys 交 KMS 加密后写进 secret_kms。
         """
-        secret = key_secret.generate()
-        self.secret_digest, self.secret_tail = key_secret.digest(secret), secret[-4:]
+        secret = KeySecret.generate()
+        self.secret_digest, self.secret_tail = secret.digest, secret.tail
         self.secret = self.secret_kms = None
         self.rotated_at = utcnow()
-        return secret
+        return secret.text
 
     def block(self) -> None:
-        self.status = "blocked"
+        self.status = KeyStatus.BLOCKED.value
 
     def unblock(self) -> None:
-        self.status = "active"
+        self.status = KeyStatus.ACTIVE.value
 
     __table_args__ = (
         CheckConstraint("key_type IN ('user','client')", name="key_type"),

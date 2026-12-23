@@ -44,7 +44,7 @@
         1.5,
         0.3
       ],
-      "source": "MemoryStore.catalog / load_topic / create_topic / update_topic / delete_topic / write / move / split / list_entries / entry_detail",
+      "source": "content/service.py",
       "responsibility": "主题和条目的全部入口，实例接口按请求调用，写操作拿到的都是已锁住的实例。目标主题已拆分或删除时报 TOPIC_GONE，带上拆成了哪些和当前主题目录，客户端据此重选；不存在报 TOPIC_NOT_FOUND，也带目录。每次改动经修订日志记一条修订，返回受影响主题改前、改后的版本号。",
       "methods": [
         [
@@ -94,7 +94,7 @@
         -0.85,
         1.75
       ],
-      "source": "store.WriteRequest；MemoryStore.write 开头的校验",
+      "source": "content/values.py",
       "responsibility": "一次写入 = 删除若干 + 至多新增一条。content 为空表示只遗忘；时间必须带时区；单条内容不超过 4000 字符（防一次写进整篇文档，不是主题大小上限），一次最多删 50 条，出处不超过 2 KB。",
       "attributes": [
         [
@@ -128,7 +128,7 @@
         0.25,
         1.75
       ],
-      "source": "store.SplitGroup；MemoryStore.split 前半的校验",
+      "source": "content/values.py",
       "responsibility": "客户端给的拆分方案。原主题的版本号和 expected_version 不一致就拒绝（VERSION_MISMATCH）；至少两组、每组至少一条、编码不重复且不撞别的有效主题、正好覆盖原主题的全部有效条目（SPLIT_COVERAGE，带缺的和多出来的编号）。子主题可以沿用原编码。",
       "attributes": [
         [
@@ -156,7 +156,7 @@
         2.8,
         1.75
       ],
-      "source": "MemoryStore._touch / _recount",
+      "source": "content/versioning.py",
       "responsibility": "一次操作从实例计数器取一个新值，写给所有受影响的主题，按需重算有效条目数和字符数；返回每个主题改前、改后的版本号，客户端据此判断本地内容是否最新。",
       "methods": [
         [
@@ -174,7 +174,7 @@
         4.0,
         1.75
       ],
-      "source": "无：现在 MemoryStore 直接建 Revision 行、查幂等键",
+      "source": "content/journal.py",
       "responsibility": "本领域要的修订日志：每次改动（写入、移动、拆分）记一条，写入带结果副本；同一幂等键再来时取回第一次的结果。由修订历史领域实现，本领域不认识修订表。",
       "methods": [
         [
@@ -196,12 +196,12 @@
         0.4,
         3.05
       ],
-      "source": "MemoryStore._current / _component",
+      "source": "content/supersession.py",
       "responsibility": "沿取代关系走。current 找一条条目「现在的样子」：还有效就是它，被取代就沿后继找到有效的，被遗忘就返回那次遗忘的时间；component 找前驱、后继连起来的全部条目，条目详情和彻底删除用。两者都防环。",
       "methods": [
         [
           "+",
-          "current(inst, entry) -> Entry | Forgotten"
+          "currents(inst, numbers) -> dict[int, Entry | Forgotten]"
         ],
         [
           "+",
@@ -218,7 +218,7 @@
         2.65,
         3.05
       ],
-      "source": "MemoryStore.write 里判定 heads / skipped / conflicts 的循环",
+      "source": "content/latest_wins.py",
       "responsibility": "时间晚的为准。要删的条目现状晚于本次写入，或那次遗忘晚于本次写入，本次作废（discarded，带冲突的条目）；否则删现状那条；已被更早遗忘的只做新增（skipped）。时间相同按后到的为准。两次互相没看到对方、都只新增的写入，两条都留下，由下次写这个主题的客户端清理。",
       "methods": [
         [
@@ -236,7 +236,7 @@
         1.5,
         4.35
       ],
-      "source": "MemoryStore._active_topic / _latest_topic / _topics_of / _entry，list_entries 里的查询",
+      "source": "content/repository.py",
       "responsibility": "读写 mem_topic、mem_entry。条目浏览按状态、主题、来源、出处（JSONB 包含）、关键词过滤，按编号倒序分页。",
       "methods": [
         [
@@ -270,7 +270,7 @@
         0.75,
         5.75
       ],
-      "source": "db.models.Topic；store.check_topic_code",
+      "source": "db/models.py",
       "responsibility": "实例里的一个主题。编码在有效主题之间唯一；描述说明收什么、不收什么；扩展属性由客户端定义、原样保存（Atlas 用 resident 标常驻）。大小只报告、不限制。拆分、删除后行保留：写入的目标刚被拆掉时，要能告诉客户端拆成了哪些。",
       "attributes": [
         [
@@ -318,7 +318,7 @@
         2.3,
         5.75
       ],
-      "source": "db.models.Entry",
+      "source": "db/models.py",
       "responsibility": "一条条目：内容、编号、客户端时间、来源、出处。删除只改状态，并记下是哪次修订、什么时间删的、被哪条取代（为空 = 被遗忘），留在修订历史里，可以撤销、恢复；只有彻底删除才真删。",
       "attributes": [
         [

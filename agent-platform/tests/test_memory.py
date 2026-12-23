@@ -31,7 +31,7 @@ from atlas_agent.db.models import MemoryBackfill, MemoryUserSetting, Message, Th
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.memory import Backfiller, MemoryClient, MemoryRuntime
 from atlas_engine.contracts import ToolEffect
-from atlas_engine.runtime.tool_registry import MEMORY_TOOL, tool_effects
+from atlas_engine.runtime.tool_registry import MEMORY_TOOL, TOOL_REGISTRY
 from sqlalchemy import delete, select, text
 
 from tests.fakes import bind_service_model, unbind_service_model
@@ -502,7 +502,7 @@ async def test_reregisters_after_instance_purged(rt: MemoryRuntime, owners: list
 
 def test_memory_tools_skip_approval() -> None:
     """记忆的写入不走审批（当场可见、可撤销）：按 PLAN 归类。"""
-    effects = tool_effects()
+    effects = TOOL_REGISTRY.effects()
     assert effects["save_memory"] is ToolEffect.PLAN
     assert effects["forget_memory"] is ToolEffect.PLAN
     assert effects["load_memory"] is ToolEffect.READ

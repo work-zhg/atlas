@@ -6,7 +6,7 @@
 #   接口按功能分（管理接口、检索接口，都在 /v1）；不开 MCP 端点：CLI 智能体经 MCP 网关上的
 #   平台服务调检索接口（deploy/server/mcp-knowledge.yaml）。
 # ★ 浏览器经 API 网关 /knowledge 访问，Service 只需 ClusterIP。
-# ★ 环境变量只放运维管的、和安全有关的（连库、Redis、向量库、对象存储、密钥）。用户中心、模型平台的地址、
+# ★ 部署配置（连库、Redis、向量库、对象存储）在 deploy/local/config/knowledge.yaml，密钥由 Secret 挂成文件。用户中心、模型平台的地址、
 #   入库增强用哪个模型这些是系统参数：初始值在 deploy/local/params/knowledge.json（apply.sh 建 ConfigMap
 #   atlas-params-knowledge，initContainer params 只写库里还没设过的），以后在运营中心「系统参数」改。
 apiVersion: apps/v1
@@ -21,46 +21,39 @@ spec:
   template:
     metadata:
       labels: {app: atlas-knowledge}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       initContainers:
         - name: migrate
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_knowledge", "migrate"]
-          env: &kb-env
-            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
-            # 运营接口（/ops/v1）的签名密钥：运营中心（48-opscenter.yaml）调用时核对（apply.sh 建 atlas-ops-keys）
-            - name: ATLAS_KB_OPS_API_KEY
-              valueFrom: {secretKeyRef: {name: atlas-ops-keys, key: knowledge}}
+          env:
             # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
             - name: TENANT_BACKFILL_UUID
               valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
-            - {name: ATLAS_KB_REDIS_URL, value: "redis://__HOST_IP__:6380/3"}
-            - {name: ATLAS_KB_QDRANT_URL, value: "http://__HOST_IP__:6333"}
-            - {name: ATLAS_KB_OSS_ENDPOINT, value: "http://__HOST_IP__:9000"}
-            - {name: ATLAS_KB_OSS_BUCKET, value: atlas-dev}
-            - {name: ATLAS_KB_OSS_ADDRESSING_STYLE, value: path}
-            - {name: ATLAS_KB_OSS_REGION, value: us-east-1}
-            - {name: ATLAS_KB_CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000"]'}
-            # 遥测：与 atlas-server 同一个 Collector（Jaeger 那路会删正文，Langfuse 那路保留）
-            - {name: ATLAS_KB_OTEL_ENABLED, value: "true"}
-            - {name: ATLAS_KB_OTEL_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            # ★ 不设 ATLAS_KB_MODEL_CACHE_DIR：它对向量模型同样生效，设了就不用镜像里预装的
-            #   bge-small-zh、改去 HuggingFace 重新下载（Pod 里没有代理，会卡住）。
-            #   重排模型（约 1GB）首次使用时下载到默认目录，Pod 重建后要重新下载。
-            - {name: MEM0_TELEMETRY, value: "False"}
-            - name: ATLAS_KB_OSS_ACCESS_KEY_ID
-              valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_id}}
-            - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
-              valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
-          env:
-            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/knowledge.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-knowledge, items: [{key: knowledge.yaml, path: knowledge.yaml}]}
+              - secret:
+                  name: atlas-ops-keys
+                  items:
+                    - {key: knowledge, path: knowledge.secrets/ops_api_key}
+              - secret:
+                  name: atlas-oss-creds
+                  items:
+                    - {key: oss_access_key_id, path: knowledge.secrets/oss_access_key_id}
+                    - {key: oss_access_key_secret, path: knowledge.secrets/oss_access_key_secret}
         - name: params
           configMap: {name: atlas-params-knowledge}
       containers:
@@ -70,7 +63,11 @@ spec:
           # 2 个进程：单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
           command: ["python", "-m", "atlas_knowledge", "serve", "--workers", "2"]
           ports: [{containerPort: 8050, name: http}]
-          env: *kb-env
+          env:
+            # 多租户迁移把已有数据归到原平台租户（apply.sh 按 .env 的 TENANT_BACKFILL_UUID 建；只有迁移读它）
+            - name: TENANT_BACKFILL_UUID
+              valueFrom: {configMapKeyRef: {name: atlas-tenancy, key: backfill_uuid, optional: true}}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8050}
             periodSeconds: 3
@@ -91,6 +88,8 @@ spec:
   template:
     metadata:
       labels: {app: atlas-knowledge-worker}
+      # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
+      annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
       # 和 api 一样先写系统参数的初始值：worker 起来时就要读到模型平台的地址（只写还没设过的，可以重复跑）
       initContainers:
@@ -98,10 +97,18 @@ spec:
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "atlas_knowledge", "params", "seed", "/etc/atlas/params.json"]
-          env:
-            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
-          volumeMounts: [{name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
       volumes:
+        # 部署配置：deploy/local/config/knowledge.yaml、knowledge-worker.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
+        - name: config
+          projected:
+            sources:
+              - configMap: {name: atlas-config-knowledge, items: [{key: knowledge.yaml, path: knowledge.yaml}, {key: knowledge-worker.yaml, path: knowledge-worker.yaml}]}
+              - secret:
+                  name: atlas-oss-creds
+                  items:
+                    - {key: oss_access_key_id, path: knowledge.secrets/oss_access_key_id}
+                    - {key: oss_access_key_secret, path: knowledge.secrets/oss_access_key_secret}
         - name: params
           configMap: {name: atlas-params-knowledge}
       containers:
@@ -110,29 +117,7 @@ spec:
           imagePullPolicy: IfNotPresent
           # 解析与本地向量化是 CPU 活：并发 2，按机器调
           command: ["python", "-m", "atlas_knowledge", "worker", "--concurrency", "2"]
-          # ★ YAML 锚点不跨 --- 文档：worker 这份要完整写出，改 api 的环境变量时同步改这里
-          env:
-            - {name: ATLAS_KB_DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_knowledge"}
-            - {name: ATLAS_KB_REDIS_URL, value: "redis://__HOST_IP__:6380/3"}
-            - {name: ATLAS_KB_QDRANT_URL, value: "http://__HOST_IP__:6333"}
-            - {name: ATLAS_KB_OSS_ENDPOINT, value: "http://__HOST_IP__:9000"}
-            - {name: ATLAS_KB_OSS_BUCKET, value: atlas-dev}
-            - {name: ATLAS_KB_OSS_ADDRESSING_STYLE, value: path}
-            - {name: ATLAS_KB_OSS_REGION, value: us-east-1}
-            - {name: ATLAS_KB_CORS_ORIGINS, value: '["http://localhost:3000","http://127.0.0.1:3000"]'}
-            # 遥测：与 atlas-server 同一个 Collector（Jaeger 那路会删正文，Langfuse 那路保留）
-            - {name: ATLAS_KB_OTEL_ENABLED, value: "true"}
-            - {name: ATLAS_KB_OTEL_ENDPOINT, value: "http://__HOST_IP__:4318"}
-            # ★ 不设 ATLAS_KB_MODEL_CACHE_DIR：它对向量模型同样生效，设了就不用镜像里预装的
-            #   bge-small-zh、改去 HuggingFace 重新下载（Pod 里没有代理，会卡住）。
-            #   重排模型（约 1GB）首次使用时下载到默认目录，Pod 重建后要重新下载。
-            - {name: MEM0_TELEMETRY, value: "False"}
-            - name: ATLAS_KB_OSS_ACCESS_KEY_ID
-              valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_id}}
-            - name: ATLAS_KB_OSS_ACCESS_KEY_SECRET
-              valueFrom: {secretKeyRef: {name: atlas-oss-creds, key: oss_access_key_secret}}
-            # 入库并行（2 篇文档 × 几组）时每次向量化只用 1 个线程，总量由下面的 CPU limit 封顶
-            - {name: ATLAS_KB_EMBED_THREADS, value: "1"}
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
           resources:
             requests: {cpu: 200m, memory: 1Gi}
             # ★ 大批量入库原先吃满整机（4 核里 3.4 核），在线检索和对话都被拖慢（多知识集压测 2026-12-15）

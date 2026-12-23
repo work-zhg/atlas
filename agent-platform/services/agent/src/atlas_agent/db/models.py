@@ -261,7 +261,7 @@ class Thread(TenantOwned, Base, TimestampMixin):
     workspace_dir: Mapped[str] = mapped_column(String(WORKSPACE_DIR_MAX), nullable=False)
     #: 文件主体（迁移 0050，sandbox/design-workspace-subject.html）：会话的文件归谁、沙箱记在
     #: 谁名下。以人为权限是创建人，以数字员工为权限是数字员工（AuthSubjectPolicy，即
-    #: services/run.py 的 workspace_owner）；建会话时定、不改（改了权限类型只影响新会话），
+    #: auth/subject.py 的 workspace_owner）；建会话时定、不改（改了权限类型只影响新会话），
     #: 子会话照搬根会话的。workspace_dir 相对它的 files/
     owner_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, default=_creator)
     #: 文件主体的种类：user | agent。agent = 以数字员工为权限：一棵会话树一个沙箱；对这个数字员工有
@@ -311,6 +311,18 @@ class Thread(TenantOwned, Base, TimestampMixin):
           doc/detail/suspension.html §06）。
         """
         return self.root_thread_uuid or self.thread_uuid
+
+    def rename(self, title: str) -> None:
+        """用户改名。★ 改过的标题永不被自动生成覆盖（决策 5）。"""
+        self.title, self.title_source = title, "manual"
+
+    def remember_mode(self, mode: str) -> None:
+        """记住用户选的审批模式，作用于之后的消息。"""
+        self.approval_mode = mode
+
+    def place_on(self, device_uuid: UUID, project_dir: str) -> None:
+        """定下在哪台电脑、哪个目录跑，之后不换。"""
+        self.device_uuid, self.device_project_dir = device_uuid, project_dir
 
     __table_args__ = (
         UniqueConstraint("thread_uuid", name="uk_thread_uuid"),
@@ -366,6 +378,27 @@ class Device(TenantOwned, Base):
     #: 最近一次建立控制连接的时间
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def make_default(self) -> None:
+        self.is_default = True
+
+    def clear_default(self) -> None:
+        self.is_default = False
+
+    def seen(self, report: dict[str, Any], at: datetime) -> None:
+        """连上来了：记下时间和它报的信息。"""
+        self.last_seen_at = at
+        self.describe(report)
+
+    def describe(self, report: dict[str, Any]) -> None:
+        """它报的系统、连接器版本。"""
+        if report.get("os"):
+            self.os = str(report["os"])[:64]
+        if report.get("connector_version"):
+            self.connector_version = str(report["connector_version"])[:32]
+
+    def revoke(self, at: datetime) -> None:
+        self.status, self.revoked_at = "revoked", at
 
     __table_args__ = (
         UniqueConstraint("device_uuid", name="uk_device_uuid"),
@@ -744,6 +777,16 @@ class ThreadContext(TenantOwned, Base, TimestampMixin):
     compact_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     #: 自动压缩连续失败次数（熔断用，上下文管理设计 §7）；压缩成功清零
     failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+    def record_compaction(self, summary: str, upto: datetime) -> None:
+        """压缩成功：摘要覆盖到 upto，次数加一，熔断计数清零。"""
+        self.summary, self.summary_upto = summary, upto
+        self.compact_count = (self.compact_count or 0) + 1
+        self.failure_count = 0
+
+    def record_failure(self, failures: int) -> None:
+        """自动压缩连续失败了几次（熔断由引擎按它判）。"""
+        self.failure_count = failures
 
     __table_args__ = (
         #: 一个会话一行
@@ -1402,6 +1445,19 @@ class Credential(TenantOwned, Base, TimestampMixin):
     )
     created_by_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
+    def replace_secret(self, sealed: str | None, public: dict[str, Any] | None = None) -> None:
+        """换机密（或清掉）：版本加一，下一轮起下发新的。"""
+        self.sealed = sealed
+        if public is not None:
+            self.public = public
+        self.version += 1
+
+    def enable(self) -> None:
+        self.enabled = True
+
+    def disable(self) -> None:
+        self.enabled = False
+
     __table_args__ = (
         UniqueConstraint("credential_uuid", name="uk_credential_uuid"),
         Index("ix_credential_owner", "owner_kind", "owner_uuid"),
@@ -1431,8 +1487,8 @@ class CredentialSlot(TenantOwned, Base, TimestampMixin):
     )
 
 
-class CredentialOwnerSetting(TenantOwned, Base, TimestampMixin):
-    """主体设置（实体 OwnerSetting，迁移 0054）：数字员工的「使用共享凭据」，没有这一行 = 开。"""
+class OwnerSetting(TenantOwned, Base, TimestampMixin):
+    """主体设置（迁移 0054）：数字员工的「使用共享凭据」，没有这一行 = 开。"""
 
     __tablename__ = "credential_owner_setting"
 
@@ -1475,8 +1531,8 @@ class CredentialEvent(TenantOwned, Base, TimestampMixin):
     )
 
 
-class CredentialHostTrust(TenantOwned, Base, TimestampMixin):
-    """一个租户里，一台非内置 SSH 主机记住的主机公钥（网站领域的聚合根 HostTrust，迁移 0054）。
+class HostTrust(TenantOwned, Base, TimestampMixin):
+    """一个租户里，一台非内置 SSH 主机记住的主机公钥（网站领域的聚合根，迁移 0054）。
 
     c4-model/agent/credentials/code-credentials-sites.html。第一次在这个租户里用到时连过去取一次、
     记住（ssh 的「第一次连接就信任」），每天复查；取到的不一样就标 changed，新取到的放 pending_keys
@@ -1504,6 +1560,23 @@ class CredentialHostTrust(TenantOwned, Base, TimestampMixin):
         CheckConstraint("state IN ('trusted','changed')", name="state_enum"),
     )
 
+    @property
+    def trusted(self) -> bool:
+        return self.state == "trusted"
+
+    def unchanged(self, at: datetime) -> None:
+        """复查取到的还是原来那几把（也可能是变过又变回来了，比如换回了原来的机器）。"""
+        self.checked_at, self.state, self.pending_keys = at, "trusted", None
+
+    def changed(self, new_keys: str, at: datetime) -> None:
+        """身份变了：记着新取到的，等人确认；期间暂停它的 SSH。"""
+        self.checked_at, self.state, self.pending_keys = at, "changed", new_keys
+
+    def accept(self, keys: str, fingerprints: list[str], by: UUID, at: datetime) -> None:
+        """人确认是重装、迁移：改用新的。"""
+        self.keys, self.fingerprints, self.accepted_by_uuid = keys, fingerprints, by
+        self.unchanged(at)
+
 
 class CredentialUsage(TenantOwned, Base, TimestampMixin):
     """使用记录：一条凭据的一个版本被哪个根会话拿到过（下发领域，迁移 0054）。
@@ -1529,8 +1602,8 @@ class CredentialUsage(TenantOwned, Base, TimestampMixin):
     )
 
 
-class CredentialRepoKey(TenantOwned, Base, TimestampMixin):
-    """一把 SSH 密钥在一个代码仓库实例上的登记（KeyRegistration，迁移 0053）。
+class KeyRegistration(TenantOwned, Base, TimestampMixin):
+    """一把 SSH 密钥在一个代码仓库实例上的登记（代码仓库账号领域的聚合根，迁移 0053）。
 
     凭据 · 代码仓库账号领域（c4-model/agent/credentials/code-credentials-repo.html）。coderepo 不记
     登记：公钥加到实例账号上以后，实例返回的公钥 id 由这里记着；密钥删了、换了，按它去删实例上的
@@ -1572,3 +1645,13 @@ class CredentialRepoKey(TenantOwned, Base, TimestampMixin):
         Index("ix_credential_repo_key_state", "state"),
         CheckConstraint("state IN ('registered','failed','delete_pending')", name="state_enum"),
     )
+
+    def registered(self, remote_key_id: str) -> None:
+        self.state, self.error, self.remote_key_id = "registered", None, remote_key_id
+
+    def failed(self, reason: str) -> None:
+        self.state, self.error = "failed", reason[:256]
+
+    def delete_pending(self, reason: str) -> None:
+        """实例上还没删掉：留着这一行，维护任务每小时再删一次。"""
+        self.state, self.error = "delete_pending", reason[:256]

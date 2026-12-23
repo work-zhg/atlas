@@ -3,15 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
+from atlas_agent import redisx
 from atlas_agent.caching import MISS
+from atlas_agent.config import get_settings
 from atlas_agent.notices import SERVICE_MODEL_CHANGED
-from atlas_agent.services import service_models
-from atlas_agent.stream.relay import EventRelay
+from atlas_agent.redisx import RedisComponent
+from atlas_agent.repositories import service_model as service_models
+from atlas_agent.stream.relay import (
+    EventRelay,
+    cancel_key,
+    thread_lock_key,
+    thread_seq_key,
+    thread_stream_key,
+)
 from atlas_engine.contracts.events import EventType, TraceEvent
 from atlas_notices import Notices
 from atlas_redis import LocalBroker, RedisClient
@@ -140,6 +152,90 @@ async def _until(ok: Callable[[], bool]) -> None:
     async with asyncio.timeout(2):
         while not ok():
             await asyncio.sleep(0.005)
+
+
+async def test_each_purpose_can_live_on_its_own_instance() -> None:
+    """REDIS_EVENTS_URL、REDIS_NOTICES_URL 各配各的：事件只写进事件那一份，别的一条不沾。"""
+    base = get_settings()
+    events_url, notices_url = (_other_db(base.redis_url, n) for n in (14, 12))
+    split = base.model_copy(
+        update={"redis_events_url": events_url, "redis_notices_url": notices_url}
+    )
+    component = RedisComponent(split)
+    thread_id, run_id = uuid4(), uuid4()
+    keys = [
+        thread_stream_key(thread_id),
+        thread_seq_key(thread_id),
+        thread_lock_key(thread_id),
+        cancel_key(run_id),
+    ]
+    try:
+        relay = EventRelay(component.events)
+        await relay.publish(_make_event(run_id, 1), thread_id=thread_id)
+        assert await relay.acquire_thread_lock(thread_id, owner=run_id, ttl_s=60)
+        await relay.request_cancel(run_id)
+        # 阻塞读走的是同一个实例
+        tail = EventRelay(component.event_streams).tail_thread(thread_id, after_seq=0, block_ms=50)
+        first = await anext(tail)
+        assert first is not None and first.run_id == run_id
+        assert await component.events.exists(*keys) == 4
+        assert await component.commands.exists(*keys) == 0
+
+        got = asyncio.Event()
+
+        async def changed(_: Any) -> None:
+            got.set()
+
+        component.notices.on(SERVICE_MODEL_CHANGED, changed)
+        component.notices.start()
+        plain = RedisComponent(base)  # 还连着旧实例的副本：收不到，所以要一起切
+        try:
+            await asyncio.sleep(0.3)
+            got.clear()
+            with TenantScope.enter(uuid4()):
+                await plain.notices.send(SERVICE_MODEL_CHANGED, "title")
+                await asyncio.sleep(0.3)
+                assert not got.is_set()
+                await component.notices.send(SERVICE_MODEL_CHANGED, "title")
+            await asyncio.wait_for(got.wait(), 5)
+        finally:
+            await plain.aclose()
+    finally:
+        await component.events.delete(*keys)
+        await component.aclose()
+
+
+async def test_purposes_share_one_pool_when_not_split() -> None:
+    component = RedisComponent(get_settings().model_copy(update={"redis_events_url": ""}))
+    try:
+        assert component.events is component.commands
+        assert component.event_streams is component.runtime.blocking
+    finally:
+        await component.aclose()
+
+
+def test_only_the_event_relay_gets_the_events_instance() -> None:
+    """事件那一份只用来建 EventRelay；建 EventRelay 也只用那一份（RunService 的由 deps 传入）。"""
+    root = Path(redisx.__file__).parent
+    misuse = []
+    for path in root.rglob("*.py"):
+        if path.name in ("redisx.py", "relay.py"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        misuse += [
+            f"{path.relative_to(root)}: {arg}"
+            for arg in re.findall(r"EventRelay\(([\w.]+(?:\(\))?)", text)
+            if arg not in ("shared_events_redis()", "redis", "streams")
+        ]
+        if "shared_events_redis()" in text.replace("EventRelay(shared_events_redis()", ""):
+            misuse.append(f"{path.relative_to(root)}: 直接用了事件那一份")
+        if "EventRelay(redis" in text and path.name != "run.py":
+            misuse.append(f"{path.relative_to(root)}: EventRelay(redis)")
+    assert misuse == []
+
+
+def _other_db(url: str, db: int) -> str:
+    return urlunsplit(urlsplit(url)._replace(path=f"/{db}"))
 
 
 async def test_service_model_change_on_another_replica_takes_effect_here() -> None:

@@ -55,10 +55,6 @@
         [
           "+",
           "aread · asearch · awrite · aedit · adelete · adelete_many(…)"
-        ],
-        [
-          "-",
-          "_on(path, *, writes) -> (FileStore, FilePath)"
         ]
       ],
       "at": [
@@ -103,12 +99,7 @@
           "root: workspace | skills"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "abs() -> /data/… 或 /space/…（沙箱里的路径）"
-        ]
-      ],
+      "methods": null,
       "at": [
         4.85,
         0.75
@@ -150,11 +141,7 @@
       "methods": [
         [
           "+",
-          "pick(path) -> FileStore"
-        ],
-        [
-          "+",
-          "fallback(path, error) -> FileStore（确认沙箱不在才回落）"
+          "run(fn, *, refuse) -> T"
         ]
       ],
       "at": [
@@ -175,7 +162,7 @@
         ],
         [
           "+",
-          "remove(paths) · list(prefix, *, recursive)"
+          "remove(paths) · pages(prefix, *, recursive) -> Iterator[Page]"
         ]
       ],
       "at": [
@@ -254,11 +241,7 @@
         ],
         [
           "+",
-          "mounts() -> [({主体}/, /data), ({应用}/{空间}/, /space)?]"
-        ],
-        [
-          "+",
-          "workspace() · archive() · skill(slug) -> 路径"
+          "workspace() · skill(slug) -> 路径"
         ]
       ],
       "at": [

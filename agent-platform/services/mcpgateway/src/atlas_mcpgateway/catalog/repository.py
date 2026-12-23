@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import McpPlatformService, McpPlatformTool, McpService, McpTool
 from ..errors import NotFound
+from ..upstream.kinds import ServiceKind
 
 __all__ = ["AnyService", "AnyTool", "ServiceRepository"]
 
@@ -139,7 +140,7 @@ class ServiceRepository:
         result = await self.session.execute(
             update(McpService)
             .where(
-                McpService.kind == "mcp",
+                McpService.kind == ServiceKind.MCP,
                 McpService.status == "enabled",
                 or_(McpService.fetched_at.is_(None), McpService.fetched_at < due),
                 or_(McpService.refresh_claimed_at.is_(None), McpService.refresh_claimed_at < lease),

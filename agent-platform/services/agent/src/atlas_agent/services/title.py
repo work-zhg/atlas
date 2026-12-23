@@ -12,16 +12,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from atlas_engine.contracts.spec import ModelSpec
 from atlas_engine.runtime.models import complete
 
 from ..config import Settings
-from .service_models import resolve_service_model
-
-if TYPE_CHECKING:
-    from ..executor.run_models import ModelBuilder
+from ..domain.model_builder import ModelBuilder
+from ..services.model_access import ModelResolver
 
 logger = logging.getLogger(__name__)
 
@@ -122,9 +120,9 @@ class TitleService:
     async def _ask_model(self, question: str, answer: str) -> str:
         # ★ 不跟随 agent 配置：用大模型生成 20 字标题是纯浪费，effort 在这里也毫无意义。
         #   按 Atlas 库里的平台服务模型配置（service_model「会话标题」）取 Key 和模型。
-        found = await resolve_service_model(self._settings, "title")
+        found = await ModelResolver(self._settings).for_purpose("title")
         if found is None:
-            # 没配置、Key 不可用：原因 resolve_service_model 已经记了日志；这里不再打堆栈，直接降级
+            # 没配置、Key 不可用：原因 ModelResolver 已经记了日志；这里不再打堆栈，直接降级
             return ""
         chat = self._build_model(
             ModelSpec(

@@ -1,0 +1,25 @@
+# mcpgateway 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/mcpgateway.yaml 再改。集群：改 deploy/local/config/mcpgateway.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 网关库：同一 PG 实例上的独立 database
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_mcpgateway"
+
+# 允许连的内部网段（CIDR）。上游地址由租户填写，默认不许指向回环、私有网段、链路本地等
+# 内部地址（upstream/guard.py）；私有化部署里上游确实在内网的，把网段加在这里。
+# ★ 防 SSRF 的安全边界，所以是部署配置
+# upstream_allow_cidrs: []
+
+# OTel Collector 的地址（OTLP/HTTP，如 http://host:4318）；空 = 不导出 Trace
+# otel_endpoint:
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+# ops_api_key:
+
+# 验 Atlas 签发的身份凭据（X-Identity-Grant）用的密钥，和 Atlas 的 MCP_IDENTITY_GRANT_SECRET
+# 一致。空 = 不认身份凭据：带了的一律拒绝（grant_invalid），没带的照旧按 Key 的主体
+# identity_grant_secret:

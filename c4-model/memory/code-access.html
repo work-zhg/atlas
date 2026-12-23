@@ -44,7 +44,7 @@
         1.8,
         0.3
       ],
-      "source": "api/deps.access、Access.locked；instances.list_instances 里的过滤；MemoryStore.register；purge_instance 路由里的 perms.cleanup；auth.require_operator",
+      "source": "access/control.py",
       "responsibility": "实例接口、作用域接口的权限入口。open 按作用域编码 + 关联主键定位实例、按需加锁，作用域开了数据权限时校验调用用户的级别；visible 只列出调用用户至少能读的实例；register 代为在用户中心登记首个 Owner，幂等；release 在彻底删除实例前清掉这条数据的全部授权；require_operator 校验作用域管理的操作码。",
       "methods": [
         [
@@ -62,10 +62,6 @@
         [
           "+",
           "release(grant)"
-        ],
-        [
-          "+",
-          "require_operator(caller) -> Operator"
         ]
       ]
     },
@@ -78,7 +74,7 @@
         -0.45,
         0.3
       ],
-      "source": "auth.Caller / caller_of",
+      "source": "access/identity.py",
       "responsibility": "请求头里的调用用户：谁在用、按谁的权限判。只回答「这个人能不能访问」，访问哪个实例永远由接口参数给出（作用域编码 + 关联主键）。caller_app 只做追溯，不做应用级访问控制。",
       "attributes": [
         [
@@ -110,7 +106,7 @@
         0.2,
         1.8
       ],
-      "source": "api/deps.Access",
+      "source": "access/control.py",
       "responsibility": "一次访问的结果：定位到的作用域、关联主键、实例（还没建为 None）、调用用户和级别，交给主题与条目、修订历史；写操作拿到的是已锁住的实例。",
       "attributes": [
         [
@@ -132,7 +128,7 @@
         1.25,
         1.8
       ],
-      "source": "api/deps.check_level",
+      "source": "access/control.py",
       "responsibility": "开关关闭的作用域不校验；开了时没带 X-Uid 报 401，实例没登记报 NOT_REGISTERED（客户端登记后重试），级别不够报 NO_PERMISSION。按 auth_uid 查。",
       "methods": [
         [
@@ -150,12 +146,12 @@
         3.3,
         1.8
       ],
-      "source": "auth._operations / _Cache",
+      "source": "access/authz.py",
       "responsibility": "用户中心 /open/v1/users/{uid}/authz 的授权快照，取操作码；30 秒缓存，只缓存成功的结果；账号停用或不存在报 401，用户中心不可达报 503。",
       "methods": [
         [
           "+",
-          "operations(auth_uid) -> frozenset[str]"
+          "of(settings, auth_uid, tenant) -> dict[str, Any]"
         ]
       ]
     },
@@ -168,7 +164,7 @@
         0.45,
         3.2
       ],
-      "source": "perms.LEVEL_RANK",
+      "source": "access/permissions.py",
       "responsibility": "数据权限级别，按顺序比较。只读：目录、加载、浏览条目和修订；读写：写入、新建和修改主题、拆分、移动、撤销、恢复；Owner：彻底删除。登记不校验。",
       "attributes": [
         [
@@ -186,7 +182,7 @@
         2.2,
         3.2
       ],
-      "source": "perms.DataPermissions（测试注入内存实现）",
+      "source": "access/permissions.py",
       "responsibility": "用户中心数据权限的抽象：作用域 = 一个数据编码，实例 = 这个编码下的一条数据，数据标识是实例 uuid。",
       "methods": [
         [
@@ -216,18 +212,9 @@
         4.05,
         3.2
       ],
-      "source": "auth.IdentityHeadersMiddleware / outbound_headers",
+      "source": "access/identity.py",
       "responsibility": "把入站的 X-Uid、X-Auth-Uid、X-Tenant-Id 设为本请求的出站身份，调用户中心时原样带上（透传，不重算），X-Caller-App 换成本服务的应用编码 memory。纯 ASGI 中间件，请求结束时还原。",
-      "methods": [
-        [
-          "+",
-          "bind(asgi_scope)  # 每个请求一次"
-        ],
-        [
-          "+",
-          "outbound_headers() -> dict"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "cache",
@@ -238,7 +225,7 @@
         1.35,
         4.6
       ],
-      "source": "perms.CachedPermissions",
+      "source": "access/permissions.py",
       "responsibility": "level 结果缓存 30 秒，只缓存级别高于 NONE 的：刚登记的实例不会被缓存里的「没有权限」挡住；授权收回最多滞后 30 秒。cleanup 时清掉这条数据的缓存。",
       "methods": [
         [
@@ -256,7 +243,7 @@
         3.05,
         4.6
       ],
-      "source": "perms.UCDataPermissions",
+      "source": "access/permissions.py",
       "responsibility": "用户中心开放接口 /open/v1/data-permissions（check、accessible、batch、DELETE）。404 当作没有权限；登记时 OWNER_REQUIRED 当作早已登记（第一次的 Owner 生效）；其他失败和不可达一律 503，不放行。accessible 分页取全。",
       "methods": [
         [

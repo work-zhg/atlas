@@ -21,6 +21,7 @@ from ..errors import Invalid, TooSoon
 from ..params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, REFRESH_INTERVAL_S, gateway_config
 from ..upstream import DiscoveryFailed
 from ..upstream.gateway import UpstreamGateway
+from ..upstream.kinds import ServiceKind
 from .definitions import ToolDefinition, content_hash, normalize
 from .repository import ServiceRepository
 
@@ -63,7 +64,7 @@ class DefinitionSync:
 
     async def refresh(self, row: McpService, *, manual: bool = False) -> list[str]:
         """从上游拉一次完整的工具列表，存库。→ 这次上游没了的工具。失败保留旧定义、记下原因。"""
-        if row.kind != "mcp":
+        if row.kind != ServiceKind.MCP:
             raise Invalid("只有 MCP 代理的服务从上游拉取工具定义")
         config = gateway_config()
         if manual and row.fetched_at is not None:

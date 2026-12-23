@@ -16,6 +16,7 @@ SRC = Path(__file__).resolve().parents[1] / "services" / "agent" / "src" / "atla
 
 #: 允许用 Model.__table__ 拼 Core 语句的文件（都是批量 upsert），必须显式写 tenant_uuid
 CORE_ALLOWED = {
+    "repositories/carried_state.py",
     "repositories/run_record.py",
     "repositories/skill_usage.py",
     "browser/login.py",

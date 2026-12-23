@@ -1,9 +1,11 @@
 """一个 Run 段的 MCP 状态（MCP 方案设计 §6.3、§6.7）：会话复用、主体 Key、「用不了」的记忆。
 
-    McpSessions.hold     同一个 Run 段对同一个服务复用一个会话：第一次调用时建（握手 + SDK 补拉一次
+    SegmentSessions.hold     同一个 Run 段对同一个服务复用一个会话：第一次调用时建（握手 + SDK
+        补拉一次
                          工具列表），之后每次调用只发 1 个请求。N 次调用从 4N 个请求降到 N + 3
-    McpSessions.aclose   Run 段结束（完成、挂起、取消、被接管）时关闭；恢复后重新建立，不跨进程迁移
-    McpSessions.reset    会话失效（服务重启、会话过期）：关掉，下次调用重建（§6.7 ⑧）
+    SegmentSessions.aclose   Run 段结束（完成、挂起、取消、被接管）时关闭；恢复后重新建立，
+        不跨进程迁移
+    SegmentSessions.reset    会话失效（服务重启、会话过期）：关掉，下次调用重建（§6.7 ⑧）
     KeyAuth              主体 Key 放在传输层：模型看不到、改不了；每个请求现取，Key 被网关拒绝后
                          换成新取的值，已打开的会话不用重建（§6.7 ④）
     block / blocked      ⑤ ⑥ 和 ② 的结论在本 Run 段内记住：之后对同一个服务 / 工具的调用直接交回
@@ -27,7 +29,7 @@ import httpx2
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KeyAuth", "McpSessions"]
+__all__ = ["KeyAuth", "SegmentSessions"]
 
 
 class KeyAuth(httpx2.Auth):
@@ -45,7 +47,7 @@ class KeyAuth(httpx2.Auth):
 KeyFetcher = Callable[[], Awaitable[str | None]]
 
 
-class McpSessions:
+class SegmentSessions:
     def __init__(self, *, auth: KeyAuth | None = None, fetch_key: KeyFetcher | None = None) -> None:
         self.auth = auth
         self._fetch_key = fetch_key

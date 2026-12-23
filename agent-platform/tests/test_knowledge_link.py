@@ -20,12 +20,12 @@ from atlas_agent.providers import knowledge as knowledge_mod
 from atlas_agent.providers.knowledge import (
     KnowledgeBase,
     KnowledgeClient,
+    KnowledgeService,
+    KnowledgeTools,
     KnowledgeUnavailable,
     ResolvedSet,
     TurnKnowledge,
     base_labels,
-    make_knowledge_tools,
-    resolve_knowledge,
     set_labels,
 )
 from atlas_agent.schemas.agent import AgentSpecIn
@@ -179,7 +179,9 @@ async def test_resolve_filters_by_permission(monkeypatch: pytest.MonkeyPatch) ->
     employee = uuid4()
     use_identity(CallIdentity(uid=uuid4(), auth_uid=employee))
     try:
-        got = await resolve_knowledge(_Settings(), KnowledgeSpec(set_ids=("s-fin", "gone", "s-hr")))
+        got = await KnowledgeService(_Settings()).resolve(
+            KnowledgeSpec(set_ids=("s-fin", "gone", "s-hr"))
+        )
         notices = got.notices()
     finally:
         use_identity(None)
@@ -194,7 +196,7 @@ async def test_resolve_filters_by_permission(monkeypatch: pytest.MonkeyPatch) ->
     assert data["subject"] == str(employee) and "数字员工" in data["message"]
 
     # 使用者能读的全部：问全部，按知识库给的顺序，不提示
-    got = await resolve_knowledge(_Settings(), KnowledgeSpec(scope="all_readable"))
+    got = await KnowledgeService(_Settings()).resolve(KnowledgeSpec(scope="all_readable"))
     assert seen[-1]["body"]["set_ids"] is None
     assert got.turn is not None and [s.name for s in got.turn.sets] == ["人事制度", "财务"]
     assert got.skipped == []
@@ -214,13 +216,15 @@ async def test_resolve_when_service_missing_or_down(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(knowledge_mod, "make_knowledge_client", lambda _s: None)
     # 选了知识集却没接知识库服务：明确失败
     with pytest.raises(KnowledgeUnavailable):
-        await resolve_knowledge(_Settings(), KnowledgeSpec(set_ids=("s-hr",)))
+        await KnowledgeService(_Settings()).resolve(KnowledgeSpec(set_ids=("s-hr",)))
     # 只有「全部」：本来就可以是空的
-    assert (await resolve_knowledge(_Settings(), KnowledgeSpec(scope="all_readable"))).turn is None
+    assert (
+        await KnowledgeService(_Settings()).resolve(KnowledgeSpec(scope="all_readable"))
+    ).turn is None
 
     # 知识库服务不可用：提示用户，这一轮照常进行、不用知识库
     _patch_client(monkeypatch, _client([], status=503))
-    got = await resolve_knowledge(_Settings(), KnowledgeSpec(set_ids=("s-hr",)))
+    got = await KnowledgeService(_Settings()).resolve(KnowledgeSpec(set_ids=("s-hr",)))
     assert got.turn is None and "暂时不可用" in got.notices()[0][1]["message"]
 
 
@@ -279,7 +283,7 @@ def test_catalog() -> None:
 async def test_tools_list_and_search() -> None:
     seen: list[dict[str, Any]] = []
     turn = TurnKnowledge((HR, FIN))
-    tools = {t.name: t for t in make_knowledge_tools(_client(seen), turn, source_ref="thread:x")}
+    tools = {t.name: t for t in KnowledgeTools(_client(seen), turn, source_ref="thread:x").specs()}
     assert set(tools) == {"knowledge_list", "knowledge_search"}
     list_tool, search = tools["knowledge_list"], tools["knowledge_search"]
     # ★ 参数里只有名称，没有库 id；知识集是枚举
@@ -325,14 +329,16 @@ async def test_tools_list_and_search() -> None:
     assert "不能为空" in await search.call(query=" ", knowledge_set="人事制度")
     assert len(seen) == n
 
-    broken = make_knowledge_tools(_client([], status=500), turn, source_ref="x")[1]
+    broken = KnowledgeTools(_client([], status=500), turn, source_ref="x").specs()[1]
     assert "暂时不可用" in await broken.call(query="退款", knowledge_set="人事制度")
 
 
 async def test_single_set_has_no_set_param_and_reports_skipped() -> None:
     """只有一个知识集时去掉 knowledge_set 参数；知识库跳过的库在结果里说明（§3.2）。"""
     turn = TurnKnowledge((HR,))
-    list_tool, search = make_knowledge_tools(_client([], skipped=["manual"]), turn, source_ref="x")
+    list_tool, search = KnowledgeTools(
+        _client([], skipped=["manual"]), turn, source_ref="x"
+    ).specs()
     assert "knowledge_set" not in list_tool.parameters["properties"]
     assert search.parameters["required"] == ["query"]
     text = await search.call(query="退款")
@@ -395,7 +401,7 @@ async def test_native_turn_sees_catalog_and_uses_both_tools() -> None:
             run_id=uuid4(),
             input_content="出差住宿能报多少",
             knowledge=turn.catalog(),
-            extra_tools=make_knowledge_tools(_client(seen), turn, source_ref="x"),
+            extra_tools=KnowledgeTools(_client(seen), turn, source_ref="x").specs(),
         )
     ]
     system = model.seen[0][0]
@@ -422,7 +428,7 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
     from types import SimpleNamespace
     from uuid import UUID
 
-    from atlas_agent.cli import capabilities as caps_mod
+    from atlas_agent.cli import tool_handoff as caps_mod
     from atlas_agent.config import get_settings
     from atlas_agent.providers.knowledge import Resolution
     from atlas_agent.providers.mcp.gateway import AgentAccess
@@ -444,7 +450,7 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
     async def access(*_a: Any, **_k: Any) -> AgentAccess:
         return AgentAccess(subject="key-subject", key="agent-key")
 
-    monkeypatch.setattr(caps_mod, "resolve_knowledge", resolved)
+    monkeypatch.setattr(caps_mod.KnowledgeService, "resolve", resolved)
     monkeypatch.setattr(caps_mod, "mcp_agent_access", access)
     thread, owner, uid, auth_uid = uuid4(), uuid4(), uuid4(), uuid4()
     segment = SimpleNamespace(
@@ -455,8 +461,8 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
     use_identity(CallIdentity(uid=uid, auth_uid=auth_uid))
     try:
         with TenantScope.enter(UUID(TEST_TENANT)):
-            assembly = caps_mod.CliCapabilityAssembly(settings, None)  # type: ignore[arg-type]
-            servers, notices, catalog = await assembly._mcp_servers(segment, None)  # type: ignore[arg-type]
+            handoff = caps_mod.CliToolHandoff(settings)  # type: ignore[arg-type]
+            servers, notices, catalog = await handoff.mcp_servers(segment, None)  # type: ignore[arg-type]
     finally:
         use_identity(None)
 
@@ -478,11 +484,11 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
 async def test_agent_save_checks_new_sets(monkeypatch: pytest.MonkeyPatch) -> None:
     """新选的知识集按权限主体校验（同 MCP）：以人为权限 = 保存的人；以 Agent 为权限 = 数字员工。"""
     from atlas_agent.errors import InvalidReference
-    from atlas_agent.services import agent as agent_mod
+    from atlas_agent.services.spec_refs import KnowledgeScope, ReferenceTarget
 
     seen: list[dict[str, Any]] = []
     _patch_client(monkeypatch, _client(seen, sets=[{**SETS[0], "id": "s-ok"}]))
-    svc = agent_mod.AgentService(session=None, settings=object())  # type: ignore[arg-type]
+    scope = KnowledgeScope(object())  # type: ignore[arg-type]
     editor, employee = uuid4(), uuid4()
 
     def spec(*ids: str, everyone: bool = False) -> AgentSpecIn:
@@ -491,25 +497,25 @@ async def test_agent_save_checks_new_sets(monkeypatch: pytest.MonkeyPatch) -> No
 
     use_identity(CallIdentity(uid=editor, auth_uid=editor))
     try:
-        await svc._check_knowledge(spec("s-ok"), previous=None, subject=editor)
+        await scope.admit(spec("s-ok"), None, ReferenceTarget(None, editor))
         assert seen[-1]["body"]["set_ids"] == ["s-ok"]
         assert seen[-1]["headers"]["x-auth-uid"] == str(editor)
         with pytest.raises(InvalidReference):
-            await svc._check_knowledge(spec("s-ok", "s-secret"), previous=None, subject=editor)
+            await scope.admit(spec("s-ok", "s-secret"), None, ReferenceTarget(None, editor))
         # 以 Agent 为权限：按数字员工判，谁在用仍是编辑者
-        await svc._check_knowledge(spec("s-ok"), previous=None, subject=employee)
+        await scope.admit(spec("s-ok"), None, ReferenceTarget(None, employee))
         assert seen[-1]["headers"]["x-auth-uid"] == str(employee)
         assert seen[-1]["headers"]["x-uid"] == str(editor)
         # 还没有数字员工：新选的一律拒绝，不问知识库
         seen.clear()
         with pytest.raises(InvalidReference):
-            await svc._check_knowledge(spec("s-ok"), previous=None, subject=None)
+            await scope.admit(spec("s-ok"), None, ReferenceTarget(None, None))
         # 沿用旧版本（旧格式快照：库 id 就是知识集 id）已选的不重新判；「全部」不用校验
         legacy = AgentSpecIn.model_validate(
             {"model": {"model": "m"}, "knowledge": {"dataset_ids": ["s-secret"]}}
         )
-        await svc._check_knowledge(spec("s-secret"), previous=legacy, subject=editor)
-        await svc._check_knowledge(spec(everyone=True), previous=None, subject=editor)
+        await scope.admit(spec("s-secret"), legacy, ReferenceTarget(None, editor))
+        await scope.admit(spec(everyone=True), None, ReferenceTarget(None, editor))
         assert seen == []
     finally:
         use_identity(None)
@@ -552,7 +558,7 @@ async def test_editor_lists_by_auth_subject(monkeypatch: pytest.MonkeyPatch) -> 
 
     seen: list[dict[str, Any]] = []
     _patch_client(monkeypatch, _client(seen))
-    svc = meta_mod.MetaService(session=None, redis=None, settings=object())  # type: ignore[arg-type]
+    svc = meta_mod.EditorOptions(session=None, redis=None, settings=object())  # type: ignore[arg-type]
     employee = uuid4()
 
     out = await svc.list_knowledge(meta_mod.McpSubject(kind="agent", uid=employee))

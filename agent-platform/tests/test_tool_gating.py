@@ -22,6 +22,7 @@ from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
 from langchain_core.messages import AIMessageChunk
 
+from tests.graphs import build_graph
 from tests.graphs import run_agent as run
 
 from .fakes import TurnModel, tool_call_chunk
@@ -192,10 +193,10 @@ def test_bash_alone_is_supported() -> None:
     部署是否开启沙箱不在这里判：没开时装配期明确报错（SandboxNotEnabled），
     见 test_sandbox_provider。
     """
-    from atlas_engine.runtime.tool_registry import unsupported_tools
+    from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 
-    assert unsupported_tools(_spec(("bash",))) == []
-    assert unsupported_tools(_spec(("bash", "filesystem"))) == []
+    assert TOOL_REGISTRY.unsupported(_spec(("bash",))) == []
+    assert TOOL_REGISTRY.unsupported(_spec(("bash", "filesystem"))) == []
 
 
 def test_filesystem_and_sandbox_middlewares_are_independent() -> None:
@@ -298,7 +299,7 @@ def test_file_middleware_installed_only_with_file_tools(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(assemble, "FilesystemMiddleware", spy)
-    assemble.build_graph(
+    build_graph(
         _spec(("filesystem",) if tools else ()),
         TurnModel(scripts=[]),
         filesystem=MemoryFilesystem(),

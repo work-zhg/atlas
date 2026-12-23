@@ -22,7 +22,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 #: 禁区段：路径里出现「/段/」就 404（各系统的内网接口、运营接口、用户中心的开放接口）
-FORBIDDEN_SEGMENTS = ("internal", "ops", "open")
+FORBIDDEN_SEGMENTS = ("internal", "ops", "open", "keys/clients")
 
 
 class Kind(StrEnum):
@@ -218,6 +218,63 @@ class RouteTable:
     services: tuple[Service, ...]
     redirects: tuple[Redirect, ...] = ()
 
+    @classmethod
+    def load(cls, path: str | Path, env: dict[str, str] | None = None) -> RouteTable:
+        """读 routes.yaml；${VAR} 从 env 取（默认是进程的环境变量）。写错了抛 ConfigError。"""
+        env = dict(os.environ) if env is None else env
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ConfigError("routes.yaml 顶层应该是映射")
+        missing: set[str] = set()
+        raw = _substitute(raw, env, missing)
+        if missing:
+            raise ConfigError(f"缺环境变量：{', '.join(sorted(missing))}")
+
+        gw = raw.get("gateway") or {}
+        scalar = {
+            "internal_ingress",
+            "internal_suffix",
+            "root_redirect",
+            "cert_dir",
+            "acme_root",
+            "log_dir",
+            "admin_listen",
+            "https_port",
+            "http_port",
+        }
+        extra = set(gw) - scalar - {"jwt", "jwks", "ban"}
+        if extra:
+            raise ConfigError(f"gateway 有不认识的字段：{sorted(extra)}")
+        # 环境变量给了空值 = 用默认
+        plain = {k: gw[k] for k in scalar if gw.get(k) not in (None, "")}
+        if "internal_ingress" not in plain:
+            raise ConfigError("gateway.internal_ingress 必填（内部 Ingress 的 IP:端口）")
+        for port in ("https_port", "http_port"):
+            if port in plain:
+                plain[port] = int(plain[port])
+        settings = Settings(
+            **plain,
+            jwt=_section(gw, "jwt", JwtSettings),
+            jwks=_section(gw, "jwks", JwksSettings),
+            ban=_section(gw, "ban", BanSettings),
+        )
+
+        sites = []
+        for s in raw.get("sites") or []:
+            if not s.get("host"):
+                continue  # 可选站点：环境变量没给域名就不渲染
+            try:
+                sites.append(
+                    Site(host=str(s["host"]).lower(), kind=SiteKind(s["kind"]), name=s.get("name"))
+                )
+            except (KeyError, ValueError) as exc:
+                raise ConfigError(f"站点写错了：{s}") from exc
+        services = tuple(_service(s) for s in raw.get("services") or [])
+        redirects = tuple(
+            Redirect(source=str(r["from"]), target=str(r["to"])) for r in raw.get("redirects") or []
+        )
+        return cls(settings=settings, sites=tuple(sites), services=services, redirects=redirects)
+
     def routes(self) -> list[Route]:
         return [r for s in self.services for r in s.routes]
 
@@ -331,59 +388,3 @@ def _service(raw: dict[str, Any]) -> Service:
     return Service(
         name=name, kind=kind, routes=routes, legacy_names=tuple(raw.get("legacy_names") or ())
     )
-
-
-def load(path: str | Path, env: dict[str, str] | None = None) -> RouteTable:
-    env = dict(os.environ) if env is None else env
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ConfigError("routes.yaml 顶层应该是映射")
-    missing: set[str] = set()
-    raw = _substitute(raw, env, missing)
-    if missing:
-        raise ConfigError(f"缺环境变量：{', '.join(sorted(missing))}")
-
-    gw = raw.get("gateway") or {}
-    scalar = {
-        "internal_ingress",
-        "internal_suffix",
-        "root_redirect",
-        "cert_dir",
-        "acme_root",
-        "log_dir",
-        "admin_listen",
-        "https_port",
-        "http_port",
-    }
-    extra = set(gw) - scalar - {"jwt", "jwks", "ban"}
-    if extra:
-        raise ConfigError(f"gateway 有不认识的字段：{sorted(extra)}")
-    # 环境变量给了空值 = 用默认
-    plain = {k: gw[k] for k in scalar if gw.get(k) not in (None, "")}
-    if "internal_ingress" not in plain:
-        raise ConfigError("gateway.internal_ingress 必填（内部 Ingress 的 IP:端口）")
-    for port in ("https_port", "http_port"):
-        if port in plain:
-            plain[port] = int(plain[port])
-    settings = Settings(
-        **plain,
-        jwt=_section(gw, "jwt", JwtSettings),
-        jwks=_section(gw, "jwks", JwksSettings),
-        ban=_section(gw, "ban", BanSettings),
-    )
-
-    sites = []
-    for s in raw.get("sites") or []:
-        if not s.get("host"):
-            continue  # 可选站点：环境变量没给域名就不渲染
-        try:
-            sites.append(
-                Site(host=str(s["host"]).lower(), kind=SiteKind(s["kind"]), name=s.get("name"))
-            )
-        except (KeyError, ValueError) as exc:
-            raise ConfigError(f"站点写错了：{s}") from exc
-    services = tuple(_service(s) for s in raw.get("services") or [])
-    redirects = tuple(
-        Redirect(source=str(r["from"]), target=str(r["to"])) for r in raw.get("redirects") or []
-    )
-    return RouteTable(settings=settings, sites=tuple(sites), services=services, redirects=redirects)

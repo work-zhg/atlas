@@ -89,12 +89,10 @@ async def test_secrets_are_sealed_by_kms(client: httpx.AsyncClient) -> None:
         },
     )
     assert r.status_code == 201, r.text
+    r = await client.put("/api/v1/keys/clients/Agent/agent-1", headers=as_app(), json={})
+    assert r.status_code == 200 and r.json()["key"] is None
     created = (
-        await client.post(
-            "/internal/client-keys",
-            headers=as_app(),
-            json={"client_type": "Agent", "client_code": "agent-1"},
-        )
+        await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     ).json()
     assert created["status"] == "active"
 
@@ -106,11 +104,7 @@ async def test_secrets_are_sealed_by_kms(client: httpx.AsyncClient) -> None:
     assert key.secret_kms and key.secret_kms.startswith(f"kms:v1:{CLIENT_KEY}:")
     assert key.secret is None
     # 应用再来取，经 KMS 解出同一把
-    again = await client.get(
-        "/internal/client-keys",
-        headers=as_app(),
-        params={"client_type": "Agent", "client_code": "agent-1"},
-    )
+    again = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert again.json()["key"] == created["key"]
 
 

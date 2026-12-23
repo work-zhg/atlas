@@ -34,7 +34,7 @@ class Snapshot:
     tenant: UUID | None
 
 
-class _SnapshotCache:
+class AuthzSnapshotCache:
     """(auth-uid, 租户) → (过期时刻, 快照)。只缓存成功结果。"""
 
     def __init__(self, ttl_s: float) -> None:
@@ -71,7 +71,7 @@ class UserCenterGateway:
             base_url=base_url.rstrip("/"), timeout=5.0, trust_env=False, transport=transport
         )
         self._app_code = app_code
-        self._snapshots = _SnapshotCache(snapshot_ttl_s)
+        self._snapshots = AuthzSnapshotCache(snapshot_ttl_s)
 
     async def aclose(self) -> None:
         await self._http.aclose()

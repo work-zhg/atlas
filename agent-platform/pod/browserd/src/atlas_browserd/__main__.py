@@ -73,120 +73,6 @@ def _with_windows(work: Callable[[Any], Awaitable[dict[str, Any]]]) -> dict[str,
     return asyncio.run(run())
 
 
-def _serve(args: argparse.Namespace, paths: Paths) -> int:
-    from .supervisor import Supervisor, make_spec
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    paths.ensure()
-    return Supervisor(make_spec(paths)).serve()
-
-
-def _stop(args: argparse.Namespace, paths: Paths) -> int:
-    from .supervisor import stop_running
-
-    _emit({"stopped": stop_running(paths)})
-    return 0
-
-
-def _status(args: argparse.Namespace, paths: Paths) -> int:
-    from .supervisor import ready, wait
-
-    marker = wait(paths, args.wait) if args.wait else ready(paths)
-    if marker is None:
-        _emit({"ready": False, "error": "浏览器没有就绪（Chromium 没起来，日志在 daemon.log）"})
-        return 1
-    _emit({"ready": True})
-    return 0
-
-
-def _state(args: argparse.Namespace, paths: Paths) -> int:
-    from .state import StateIO
-
-    if args.action == "import":
-        path = Path(args.file)
-        try:
-            bundle = json.loads(path.read_text())
-        finally:
-            path.unlink(missing_ok=True)  # 登录态不在本地盘上多留
-        _emit(_with_cdp(lambda cdp: StateIO(cdp).import_(bundle)))
-        return 0
-    if args.action == "export":
-        sites, origins = _csv(args.sites), _csv(args.origins)
-        state = _with_cdp(lambda cdp: StateIO(cdp).export(sites, origins))
-        _write(args.out, state)
-        _emit({"out": args.out, "cookies": len(state["cookies"])})
-        return 0
-    _emit(_with_cdp(lambda cdp: StateIO(cdp).forget(args.site)))
-    return 0
-
-
-def _takeover(args: argparse.Namespace, paths: Paths) -> int:
-    from .windows import TakeoverWindows
-
-    paths.ensure()
-    if args.action == "open":
-        _emit(
-            _with_windows(lambda w: TakeoverWindows(w, paths).open(args.id, args.url, args.screen))
-        )
-        return 0
-    if not args.out:
-        # 电脑上：登录留在 profile 里，只关窗口
-        _emit(_with_windows(lambda w: TakeoverWindows(w, paths).close(args.id)))
-        return 0
-    from .cdp import CdpSession
-    from .rawcdp import browser_session
-
-    async def close() -> dict[str, Any]:
-        async with browser_session() as windows:
-            return await TakeoverWindows(windows, paths).close(args.id, state=CdpSession(windows))
-
-    result = asyncio.run(close())
-    _write(args.out, result)
-    _emit({"out": args.out, "domains": result["domains"]})
-    return 0
-
-
-def _clipboard(args: argparse.Namespace, paths: Paths) -> int:
-    from .clipboard import read_text, write_text
-
-    if args.action == "set":
-        path = Path(args.file)
-        try:
-            text = path.read_text(encoding="utf-8")
-        finally:
-            path.unlink(missing_ok=True)  # 粘贴的可能是密码：不在本地盘上多留
-        write_text(text)
-        _emit({"chars": len(text)})
-        return 0
-    text = read_text()
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    _emit({"out": args.out, "chars": len(text)})
-    return 0
-
-
-def _screen(args: argparse.Namespace, paths: Paths) -> int:
-    from .screens import ScreenTable
-
-    slot = ScreenTable(paths).find(args.key)
-    _emit({"slot": slot.index if slot else None, "token": slot.token if slot else None})
-    return 0
-
-
-def _windows(args: argparse.Namespace, paths: Paths) -> int:
-    from .supervisor import wait
-    from .windows import PopupKeeper
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if wait(paths, 60) is None:  # Chromium 还没起来：退出，守护过一会儿再拉起
-        return 1
-    _emit(_with_windows(lambda windows: PopupKeeper(windows).run()))
-    return 0
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="atlas-browserd", description="Atlas 浏览器守护")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -221,22 +107,140 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-_COMMANDS: dict[str, Callable[[argparse.Namespace, Paths], int]] = {
-    "serve": _serve,
-    "stop": _stop,
-    "status": _status,
-    "state": _state,
-    "takeover": _takeover,
-    "clipboard": _clipboard,
-    "screen": _screen,
-    "windows": _windows,
-}
+class PlatformCommands:
+    """平台用的命令行：每条都是一次性的进程，做完就退出（serve 是守护本身）。"""
+
+    def __init__(self, paths: Paths) -> None:
+        self._paths = paths
+
+    def run(self, args: argparse.Namespace) -> int:
+        handlers: dict[str, Callable[[argparse.Namespace], int]] = {
+            "serve": self.serve,
+            "stop": self.stop,
+            "status": self.status,
+            "state": self.state,
+            "takeover": self.takeover,
+            "clipboard": self.clipboard,
+            "screen": self.screen,
+            "windows": self.windows,
+        }
+        return handlers[args.command](args)
+
+    def serve(self, args: argparse.Namespace) -> int:
+        from .supervisor import Supervisor, make_spec
+
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        self._paths.ensure()
+        return Supervisor(make_spec(self._paths)).serve()
+
+    def stop(self, args: argparse.Namespace) -> int:
+        from .supervisor import stop_running
+
+        _emit({"stopped": stop_running(self._paths)})
+        return 0
+
+    def status(self, args: argparse.Namespace) -> int:
+        from .supervisor import ready, wait
+
+        marker = wait(self._paths, args.wait) if args.wait else ready(self._paths)
+        if marker is None:
+            _emit({"ready": False, "error": "浏览器没有就绪（Chromium 没起来，日志在 daemon.log）"})
+            return 1
+        _emit({"ready": True})
+        return 0
+
+    def state(self, args: argparse.Namespace) -> int:
+        from .state import StateIO
+
+        if args.action == "import":
+            path = Path(args.file)
+            try:
+                bundle = json.loads(path.read_text())
+            finally:
+                path.unlink(missing_ok=True)  # 登录态不在本地盘上多留
+            _emit(_with_cdp(lambda cdp: StateIO(cdp).import_(bundle)))
+            return 0
+        if args.action == "export":
+            sites, origins = _csv(args.sites), _csv(args.origins)
+            state = _with_cdp(lambda cdp: StateIO(cdp).export(sites, origins))
+            _write(args.out, state)
+            _emit({"out": args.out, "cookies": len(state["cookies"])})
+            return 0
+        _emit(_with_cdp(lambda cdp: StateIO(cdp).forget(args.site)))
+        return 0
+
+    def takeover(self, args: argparse.Namespace) -> int:
+        from .windows import TakeoverWindows
+
+        self._paths.ensure()
+        if args.action == "open":
+            _emit(
+                _with_windows(
+                    lambda w: TakeoverWindows(w, self._paths).open(args.id, args.url, args.screen)
+                )
+            )
+            return 0
+        if not args.out:
+            # 电脑上：登录留在 profile 里，只关窗口
+            _emit(_with_windows(lambda w: TakeoverWindows(w, self._paths).close(args.id)))
+            return 0
+        from .cdp import CdpSession
+        from .rawcdp import browser_session
+
+        async def close() -> dict[str, Any]:
+            async with browser_session() as windows:
+                return await TakeoverWindows(windows, self._paths).close(
+                    args.id, state=CdpSession(windows)
+                )
+
+        result = asyncio.run(close())
+        _write(args.out, result)
+        _emit({"out": args.out, "domains": result["domains"]})
+        return 0
+
+    def clipboard(self, args: argparse.Namespace) -> int:
+        from .clipboard import Clipboard
+
+        if args.action == "set":
+            path = Path(args.file)
+            try:
+                text = path.read_text(encoding="utf-8")
+            finally:
+                path.unlink(missing_ok=True)  # 粘贴的可能是密码：不在本地盘上多留
+            Clipboard.set(text)
+            _emit({"chars": len(text)})
+            return 0
+        text = Clipboard.get()
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        _emit({"out": args.out, "chars": len(text)})
+        return 0
+
+    def screen(self, args: argparse.Namespace) -> int:
+        from .screens import ScreenTable
+
+        slot = ScreenTable(self._paths).find(args.key)
+        _emit({"slot": slot.index if slot else None, "token": slot.token if slot else None})
+        return 0
+
+    def windows(self, args: argparse.Namespace) -> int:
+        from .supervisor import wait
+        from .windows import PopupKeeper
+
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        if wait(self._paths, 60) is None:  # Chromium 还没起来：退出，守护过一会儿再拉起
+            return 1
+        _emit(_with_windows(lambda windows: PopupKeeper(windows).run()))
+        return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        return _COMMANDS[args.command](args, Paths())
+        return PlatformCommands(Paths()).run(args)
     except Exception as exc:  # 一次性命令：原因给 Atlas（再转给人）
         _emit({"error": f"{type(exc).__name__}: {exc}"})
         return 1

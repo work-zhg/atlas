@@ -161,8 +161,8 @@ def test_clipboard_moves_text_through_files_and_removes_the_pasted_one(
     from atlas_browserd import clipboard
 
     board: dict[str, str] = {}
-    monkeypatch.setattr(clipboard, "write_text", lambda text: board.update(text=text))
-    monkeypatch.setattr(clipboard, "read_text", lambda: board.get("text", ""))
+    monkeypatch.setattr(clipboard.Clipboard, "set", lambda text: board.update(text=text))
+    monkeypatch.setattr(clipboard.Clipboard, "get", lambda: board.get("text", ""))
 
     pasted = tmp_path / "in.txt"
     pasted.write_text("验证码 4096", encoding="utf-8")

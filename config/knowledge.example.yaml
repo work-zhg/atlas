@@ -1,0 +1,74 @@
+# knowledge 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/knowledge.yaml 再改。集群：改 deploy/local/config/knowledge.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# 知识库库。与运行时、配置服务同一实例上的另一个 database。
+# 【必填】
+database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_knowledge"
+
+# 每个进程的数据库连接池：常驻 db_pool_size 个，忙时再多开 db_max_overflow 个；都占满时新请求
+# 最多等 db_pool_timeout_s，等不到回 503。各服务的池加起来要小于 PostgreSQL 的 max_connections
+# db_pool_size: 20
+
+# db_max_overflow: 20
+
+# db_pool_timeout_s: 30.0
+
+# Redis：查询向量缓存、暂停标记、锁，和（没单独配时）Celery 的任务队列
+# 【必填】
+redis_url: "redis://localhost:6380/3"
+
+# 任务队列放到别的 Redis 实例；不配就用 redis_url。★ 切换前先等队列排空：旧队列里的任务
+# 不会搬过去（入库中的文档由巡检重新投递，还在排队的不会）。API 和 worker 要一起切
+# celery_broker_url:
+
+# 向量库。与记忆共用一个 Qdrant 实例，collection 分开（kb_ 前缀）。
+# 【必填】
+qdrant_url: "http://127.0.0.1:6333"
+
+# oss_endpoint:
+
+# oss_bucket:
+
+# oss_addressing_style: "auto"
+
+# oss_region: "us-east-1"
+
+# 桶内前缀
+# oss_prefix: "_knowledge"
+
+# cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+# fastembed 模型目录。None = fastembed 默认（<tmp>/fastembed_cache，镜像预装的位置）
+# model_cache_dir:
+
+# 本地向量模型（ONNX）每次推理用几个线程。None = 机器的核数。worker 的入库是并行的
+# （几篇文档 × 几组），每次推理都用满全部核会把整机吃满、拖慢在线检索，部署时给 worker 设小。
+# ★ 跟着各 Deployment 的 CPU 规格走、api 和 worker 不一样，所以是部署配置
+# embed_threads:
+
+# 关闭时零副作用：不装 TracerProvider，埋点退化成官方保证的 no-op
+# otel_enabled: false
+
+# otel_endpoint: "http://127.0.0.1:4318"
+
+# otel_service_name: "atlas-knowledge"
+
+# 内容采集档位：off = 只记 id / 分数 / 排名；io = 加查询与最终结果正文；
+# full = 再加各环节候选的正文。正文只写进 langfuse.observation.input/output
+# （Collector 给 Jaeger 的那一路会删掉），默认 off
+# otel_capture_content: "off"
+
+# otel_content_max_chars: 32768
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# qdrant_api_key:
+
+# oss_access_key_id:
+
+# oss_access_key_secret:
+
+# 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+# ops_api_key:

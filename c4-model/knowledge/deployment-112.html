@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "部署图：知识库服务 - 192.168.0.112",
-  "description": "按 11-04 的实际部署画（deploy/local/35-knowledge.yaml、deploy/server/deploy.sh 和 kubectl 核对）：接口和 worker 各 1 个副本，镜像 atlas-app:20261031-003410，迁移到 k0007，库里 2 个知识库、201 份文档。和容器图的差别：向量库还是 Qdrant；对话模型经模型平台取服务级 Key（Service:knowledge-chat），knowledge-embedding、-rerank 两把 Key 还没分配，向量和重排用镜像里的本地 fastembed 模型，不调远程；还没有多租户（迁移 k0009 之前）。Service 只有 ClusterIP；入库巡检跑在接口进程里；遥测发往 atlas-infra 的 OTel Collector，图中未画。集群内全是明文 HTTP",
+  "description": "按 11-04 的实际部署画（deploy/local/35-knowledge.yaml、deploy/server/deploy.sh 和 kubectl 核对）：接口和 worker 各 1 个副本，镜像 atlas-app:20261031-003410，迁移到 k0007，库里 2 个知识库、201 份文档。和容器图的差别：对话模型经模型平台取服务级 Key（Service:knowledge-chat），knowledge-embedding、-rerank 两把 Key 还没分配，向量和重排用镜像里的本地 fastembed 模型，不调远程；还没有多租户（迁移 k0009 之前）。Service 只有 ClusterIP；入库巡检跑在接口进程里；遥测发往 atlas-infra 的 OTel Collector，图中未画。集群内全是明文 HTTP",
   "environment": "192.168.0.112",
   "nodes": [
     {

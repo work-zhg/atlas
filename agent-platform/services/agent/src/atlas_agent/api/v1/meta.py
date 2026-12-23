@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Any, Literal
 from uuid import UUID
 
-from atlas_engine.runtime.tool_registry import step_views
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from fastapi import APIRouter
 
 from ...auth.authz import PrincipalDep
-from ...deps import AgentServiceDep, MetaServiceDep
+from ...deps import AgentServiceDep, EditorOptionsDep
 from ...schemas.meta import (
     KnowledgeListResponse,
     ModelListResponse,
@@ -22,7 +22,7 @@ router = APIRouter(tags=["meta"])
 
 @router.get("/models", response_model=ModelListResponse)
 async def list_models(
-    service: MetaServiceDep,
+    service: EditorOptionsDep,
     principal: PrincipalDep,
     agents: AgentServiceDep,
     agent_id: UUID | None = None,
@@ -52,7 +52,7 @@ async def _subject(
 
 @router.get("/tools", response_model=ToolListResponse)
 async def list_tools(
-    service: MetaServiceDep,
+    service: EditorOptionsDep,
     principal: PrincipalDep,
     agents: AgentServiceDep,
     agent_id: UUID | None = None,
@@ -79,14 +79,14 @@ async def tool_steps(_: PrincipalDep) -> ToolStepsResponse:
     return ToolStepsResponse(
         steps={
             name: ToolStepOut(icon=v.icon, label=v.label, target=list(v.target))
-            for name, v in step_views().items()
+            for name, v in TOOL_REGISTRY.step_views().items()
         }
     )
 
 
 @router.get("/knowledge-sets", response_model=KnowledgeListResponse)
 async def list_knowledge_sets(
-    service: MetaServiceDep,
+    service: EditorOptionsDep,
     principal: PrincipalDep,
     agents: AgentServiceDep,
     agent_id: UUID | None = None,

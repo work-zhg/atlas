@@ -67,7 +67,7 @@ class SubAgent(TypedDict):
 
     system_prompt: NotRequired[str]
     """子智能体的提示词。kernel **不使用** —— 它在子 run 里生效。
-    调用方（server 的 build_graph）顺手传了它，留作调试时一眼可见。"""
+    调用方（GraphBuilder）顺手传了它，留作调试时一眼可见。"""
 
     session_mode: NotRequired[Literal["persistent", "ephemeral"]]
     """会话模式，缺省 persistent。只用来写工具描述：两种模式的「记不记得」与
@@ -195,7 +195,7 @@ class SubAgentMiddleware(AgentMiddleware[Any, ContextT, ResponseT]):
       「起子 run → 挂起 → 被叫醒 → 填结论」这同一件事。
 
     spawner 是**必填**的：kernel 没有图内执行的回落路径。没有 spawner 却配了
-    SubAgent，正确的失败点在装配时（server 的 build_graph 先以 InvalidSpec 拦下；
+    SubAgent，正确的失败点在装配时（GraphBuilder 先以 InvalidSpec 拦下；
     这里的 ValueError 是 kernel 直用时的兜底）。
     """
 

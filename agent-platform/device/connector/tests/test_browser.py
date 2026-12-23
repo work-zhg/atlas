@@ -15,6 +15,7 @@ import pytest
 from atlas_connect.audit import AuditLog
 from atlas_connect.browser import BrowserDesk, IdleReaper
 from atlas_connect.config import BrowserSettings, LocalPolicy, Paths
+from atlas_connect.launch import SessionOpen
 from atlas_devicelink import BROWSER, VIEW, Mux
 from cn_kit import linked, policy
 
@@ -92,15 +93,20 @@ def test_report_says_installed_running_and_remote_view(tmp_path: Path) -> None:
 
 def test_cli_env_only_for_sessions_that_use_the_browser(tmp_path: Path) -> None:
     d = desk(tmp_path)
-    assert d.cli_env({"thread": "t1"}) == {}
-    env = d.cli_env({"thread": "t1", "browser": {"session": "t1", "screen": "root-1"}})
+    assert d.cli_env(SessionOpen.of({"thread": "t1"})) == {}
+    env = d.cli_env(
+        SessionOpen.of({"thread": "t1", "browser": {"session": "t1", "screen": "root-1"}})
+    )
     assert env["ATLAS_BROWSER_SESSION"] == "t1" and env["ATLAS_BROWSER_SCREEN"] == "root-1"
     assert env["ATLAS_CONNECT_SOCKET"] == str(tmp_path / ".atlas" / "run" / "connect.sock")
     assert env["ATLAS_BROWSER_DIR"] == str(tmp_path / ".atlas" / "browser")
     assert env["ATLAS_BROWSER_VNC_UNIX"] == "1"
     assert env["PATH"].startswith(str(tmp_path / ".atlas" / "bin"))
     # 没装组件：不给（browser 命令不在，模型看到的是「没有这个命令」）
-    assert desk(tmp_path, missing=["Xvfb"]).cli_env({"thread": "t1", "browser": {}}) == {}
+    assert (
+        desk(tmp_path, missing=["Xvfb"]).cli_env(SessionOpen.of({"thread": "t1", "browser": {}}))
+        == {}
+    )
 
 
 async def test_idle_reaper_waits_for_commands_views_and_takeovers() -> None:

@@ -147,9 +147,7 @@ async def test_model_usage_from_source_to_report(real: World) -> None:
     await real.drive()
     failed = {c: r.error for c, r in (await real.runs()).items() if r.status != "succeeded"}
     assert failed == {}
-    assert (
-        await dp.releases.refresh_freshness((await dp.schedule.topic_tables())["model_usage"]) == D
-    )
+    assert await dp.freshness.refresh((await dp.schedule.topic_tables())["model_usage"]) == D
 
     mine, other = await _as_reader(real, A), await _as_reader(real, B)
     c = real.registry.connections[A]

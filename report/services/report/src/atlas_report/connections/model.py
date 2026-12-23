@@ -101,12 +101,6 @@ class QueryLimits:
         )
 
 
-#: 改了这些要重新测试
-RETEST_FIELDS = frozenset(
-    {"kind", "host", "port", "database_name", "schema_name", "ssl_mode", "account"}
-)
-
-
 class Connection(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_connection"
     __table_args__ = (
@@ -171,3 +165,20 @@ class Connection(TenantOwned, Timestamps, Base):
 
     def limits(self) -> QueryLimits:
         return QueryLimits(self.timeout_s, self.max_concurrent)
+
+    def revise(self, *, name: str, description: str | None, spec: ConnectionSpec) -> None:
+        """改名称、地址、账号。密码另外换。"""
+        self.name = name.strip()
+        self.description = (description or "").strip() or None
+        self.kind, self.host, self.port = spec.kind.value, spec.host, spec.port
+        self.database_name, self.schema_name = spec.database, spec.schema
+        self.ssl_mode, self.account = spec.ssl_mode.value, spec.account
+
+    def needs_retest(self, spec: ConnectionSpec) -> bool:
+        """连到哪、用哪个账号变了，要重新测过才能存。"""
+        return spec != self.spec()
+
+    def revoke(self) -> None:
+        """平台撤销：清掉密码，立刻取不到数。"""
+        self.password_kms = None
+        self.status, self.status_reason = ConnStatus.REVOKED.value, "平台停用了这个分析库"
