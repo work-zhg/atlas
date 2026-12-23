@@ -5,7 +5,8 @@
  *   小数     过万用万、过亿用亿：3.58 亿、7,037 万、5,931
  *   百分比   存的是 0.29 这样的小数 → 29.2%
  *
- * short = 坐标轴刻度：小数最多 1 位，大数自动换成万 / 亿。
+ * short = 坐标轴刻度、图上的数字：小数最多 1 位，大数自动换成万 / 亿（整数换了单位也留 1 位：1.2 亿、
+ * 1 亿，都取整的话相邻刻度会变成同一个数）。
  */
 import type { DataType, MetricProps, NumberFormat } from "./types";
 
@@ -48,7 +49,7 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
   const x = ud ? n / ud[0] : n;
   // 自动单位：大数少留小数（7,037 万、5,931、3.58 亿）
   if (f.unit === "auto") dec = Math.min(dec, Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : dec);
-  if (short) dec = Math.min(dec, ud ? 1 : 0);
+  if (short) dec = ud && Math.abs(x) < 1000 ? 1 : Math.min(dec, 1);
   return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? ` ${ud[1]}` : ""}${suf}`;
 }
 

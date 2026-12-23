@@ -144,23 +144,42 @@ export function missingSlot(type: ChartType, slots: SlotValues): string | null {
 
 // ── 结果 → 图表库的配置
 
-/** 颜色跟着取值走：同一个取值在所有图里同一个颜色，筛掉别的取值也不会变色 */
-export function colorOf(value: unknown): string {
-  const s = String(value);
+/** 饼图里并起来的那一块：不占分类颜色，用中性的浅灰 */
+const OTHER_TEXT = "其他";
+const OTHER_COLOR = palette.borderControl;
+
+function hashOf(s: string): number {
   let h = 0;
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return CATEGORY[h % CATEGORY.length]!;
+  return h;
 }
 
-function colorScale(values: unknown[]) {
+/**
+ * 颜色跟着取值走：同样这几个取值，在哪张图里、排第几都是同样的颜色。两个取值算到同一个颜色时，
+ * 后一个（按名字排）往后挪到没人用的，10 个以内不重复。
+ */
+export function colorScale(values: unknown[]): { domain: string[]; range: string[] } {
   const domain = [...new Set(values.map((v) => String(v)))];
-  return { domain, range: domain.map(colorOf) };
+  const used = new Set<number>();
+  const color = new Map<string, string>([[OTHER_TEXT, OTHER_COLOR]]);
+  for (const v of domain.filter((d) => d !== OTHER_TEXT).sort()) {
+    let i = hashOf(v) % CATEGORY.length;
+    if (used.size < CATEGORY.length) while (used.has(i)) i = (i + 1) % CATEGORY.length;
+    used.add(i);
+    color.set(v, CATEGORY[i]!);
+  }
+  return { domain, range: domain.map((v) => color.get(v)!) };
 }
 
 type Row = Record<string, string | number | null>;
 
+/** 维度没有值的那一组也要有个名字，不然图上写的是 null */
+export const EMPTY_TEXT = "（空）";
+
 function rowsOf(result: QueryResult): Row[] {
-  return result.rows.map((r) => Object.fromEntries(result.columns.map((c, i) => [c.key, r[i] ?? null])));
+  return result.rows.map((r) =>
+    Object.fromEntries(result.columns.map((c, i) => [c.key, r[i] ?? (c.kind === "metric" ? null : EMPTY_TEXT)])),
+  );
 }
 
 /**
@@ -218,7 +237,8 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         axis: { y: { labelFormatter: axisFmt, title: false }, x: { title: false, labelAutoRotate: false, labelAutoHide: true } },
         tooltip: tip,
         legend: colorField ? legend : false,
-        marginRight: 16,
+        // 折线、面积的最后一个点贴着右边，日期要多留半个标签的位置
+        marginRight: type === "Column" ? 16 : 36,
         ...(type === "Line" ? { point: { sizeField: 2 } } : {}),
       };
     }
@@ -232,7 +252,9 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
           y: { labelFormatter: fmt(m0!, true), title: false, labelAutoRotate: false, labelAutoHide: true },
           x: { title: false },
         },
-        label: { text: m0, formatter: fmt(m0!, true), position: "right" },
+        // 数字写在条的外面：条短的时候写在里面会压住分类名
+        label: { text: m0, formatter: fmt(m0!, true), position: "right", style: { textAlign: "start", dx: 4 } },
+        marginRight: 48,
         tooltip: tooltip(m0!),
         legend: false,
       };
@@ -241,7 +263,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
       const sorted = [...data].sort((a, b) => Number(b[m0!] ?? 0) - Number(a[m0!] ?? 0));
       if (sorted.length > 6) {
         const rest = sorted.slice(5).reduce((s, r) => s + Number(r[m0!] ?? 0), 0);
-        data = [...sorted.slice(0, 5), { [d0!]: "其他", [m0!]: rest }];
+        data = [...sorted.slice(0, 5), { [d0!]: OTHER_TEXT, [m0!]: rest }];
       }
       return {
         data,
@@ -327,7 +349,8 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         tooltip: tooltip(m0!),
         legend: d1 ? legend : false,
       };
-    case "Heatmap":
+    case "Heatmap": {
+      const top = Math.max(...data.map((r) => Number(r[m0!] ?? 0)));
       return {
         data,
         xField: d0,
@@ -335,11 +358,18 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         colorField: m0,
         mark: "cell",
         style: { inset: 0.5 },
-        scale: { color: { range: ["#EEF0FF", CATEGORY[0], "#1E1B4B"] } },
-        label: { text: (r: Row) => fmt(m0!, true)(r[m0!]), style: { fontSize: 11 } },
+        // ★ type 要写明：不写时图表库会把数值当分类，每个数一种颜色，深浅就不代表大小了
+        scale: { color: { type: "linear", range: ["#EEF0FF", CATEGORY[0]] } },
+        label: {
+          text: (r: Row) => fmt(m0!, true)(r[m0!]),
+          style: { fontSize: 11, fillOpacity: 1, fill: (r: Row) => (Number(r[m0!] ?? 0) > top / 2 ? palette.bgBase : palette.text) },
+        },
         tooltip: { items: [{ channel: "color", valueFormatter: fmt(m0!) }] },
-        legend: {},
+        // 每一格都写着数，不用再放一条色带图例
+        legend: false,
+        axis: { x: { title: false }, y: { title: false, labelAutoHide: false } },
       };
+    }
     default:
       return null;
   }

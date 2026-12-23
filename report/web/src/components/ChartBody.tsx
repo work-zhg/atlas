@@ -10,7 +10,7 @@ import { DataTable, LOCAL_PAGING } from "@atlas/ui";
 import {  } from "antd";
 import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 
-import { plotConfig } from "@/lib/charts";
+import { EMPTY_TEXT, plotConfig } from "@/lib/charts";
 import { formatValue, metricLook } from "@/lib/format";
 import type { ChartViewSpec, QueryResult } from "@/lib/types";
 
@@ -202,7 +202,7 @@ function TableView({ view, result, height }: { view: ChartViewSpec; result: Quer
         render: (_: unknown, r: { row: unknown[] }) => {
           const v = r.row[idx];
           const look = looks[idx];
-          return look ? formatValue(v, look.fmt) : v === null || v === undefined ? "" : String(v);
+          return look ? formatValue(v, look.fmt) : v === null || v === undefined ? EMPTY_TEXT : String(v);
         },
       }))}
     />
