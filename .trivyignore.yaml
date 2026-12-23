@@ -1,0 +1,12 @@
+# 明知道有、暂时放行的漏洞。构建流水线扫到「严重」的，或者「高危」而且已经有修好的版本的，镜像就发不出去
+# （scripts/images.py publish）；确实碰不到我们、又还没有修好的版本，才写在这里。
+#
+# ★ 每一条都要写明为什么碰不到（statement）和到期日（expired_at，最多三个月）：到期就不再放行，回来重新看一遍。
+# ★ 有修好的版本就升级，不写在这里：Python 的 uv lock --upgrade-package <包>，前端的 pnpm update -r <包>。
+vulnerabilities:
+  - id: CVE-2026-60002
+    statement: 服务器在连接中途换主机密钥时，ssh 客户端用到已释放的内存。智能体服务只用 ssh-keyscan 取一次公钥就断开，不会走到重新交换密钥那一步。
+    expired_at: 2027-03-20
+  - id: CVE-2026-120506
+    statement: orjson 序列化层层嵌套的数组时越界写内存。它是跟着 langsmith、langgraph-sdk 装进来的，只有上报到 LangSmith、连远程 LangGraph 时才会用到，这两样我们都不用。
+    expired_at: 2027-03-20
