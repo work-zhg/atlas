@@ -79,16 +79,7 @@ class ScheduleService:
         biz_date = due if last is None else date.fromordinal(last.toordinal() + 1)
         if biz_date > due:
             return None
-        notes = await self._catalog.refresh_sources()
-        # 逐个：清单里真有变化才有，平时是空的
-        for n in notes:
-            where = f"{n.source} 的 {n.view}" if n.view else n.source
-            await self._alerts.add(
-                AlertKind.SOURCE,
-                f"{where}：{n.message}",
-                dedupe_key=f"{biz_date}:{n.source}:{n.view}:{n.message}",
-                biz_date=biz_date,
-            )
+        await self._refresh_sources(biz_date)
         graph = await self._catalog.graph()
         if not len(graph):
             self._log_not_yet("目录里还没有任务")
@@ -108,6 +99,19 @@ class ScheduleService:
             )
         logger.info("开了 %s 的批次，%s 个任务", biz_date, len(graph))
         return biz_date
+
+    async def _refresh_sources(self, biz_date: date) -> None:
+        """开批次、重跑之前都重新读一遍业务库的导出清单：业务库发版加了列，这边马上跟上。"""
+        notes = await self._catalog.refresh_sources()
+        # 逐个：清单里真有变化才有，平时是空的
+        for n in notes:
+            where = f"{n.source} 的 {n.view}" if n.view else n.source
+            await self._alerts.add(
+                AlertKind.SOURCE,
+                f"{where}：{n.message}",
+                dedupe_key=f"{biz_date}:{n.source}:{n.view}:{n.message}",
+                biz_date=biz_date,
+            )
 
     def _log_not_yet(self, reason: str) -> None:
         """每 5 秒看一次，原因变了才打日志。"""
@@ -194,12 +198,20 @@ class ScheduleService:
 
     async def _open_backfills(self) -> None:
         async with self._sessions() as s:
-            backfills = await BatchRepository(s).running_backfills()
-        if not backfills:
-            return
+            repo = BatchRepository(s)
+            running = await repo.running_backfills()
+            if not running:
+                return
+            busy = await repo.unfinished_backfills([b.backfill_uuid for b in running])
+        ready = [b for b in running if b.backfill_uuid not in busy]
+        if not ready:
+            return  # 上一天还在跑或者停住了
+        opening = [b.next_date for b in ready if b.next_date is not None]
+        if opening:
+            await self._refresh_sources(min(opening))
         graph = await self._catalog.graph()
         # 逐个：正在补的几次，每次各自往前走一天
-        for b in backfills:
+        for b in ready:
             await self._next_day(b.backfill_uuid, graph)
 
     async def _next_day(self, backfill_uuid: UUID, graph: TaskGraph) -> None:
@@ -423,6 +435,8 @@ class ScheduleService:
                 await repo.reopen(batch_uuid)
 
     async def rerun(self, run_uuid: UUID, *, with_downstream: bool) -> None:
+        run, _ = await self._queue.get(run_uuid)
+        await self._refresh_sources(run.biz_date)
         async with self._sessions() as s, s.begin():
             batch_uuid = await self._queue.reset(s, run_uuid, with_downstream=with_downstream)
             await BatchRepository(s).reopen(batch_uuid)

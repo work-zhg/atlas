@@ -492,3 +492,35 @@ async def test_sweep(world: World) -> None:
     assert expired(agents, days, D) == [date(2026, 7, 30)], "90 天以前每月留最后一天"
     whole = await world.table("dim_thread")
     assert expired(whole, days, D) == []
+
+
+async def test_new_source_column_reaches_backfills_and_reruns(world: World) -> None:
+    """业务库当天发版加了列：不等明天的批次，补数据和重跑就用上。"""
+    from dataclasses import replace
+
+    from atlas_dataexport import ExportColumn
+    from business import VIEWS
+
+    async def add(*names: str) -> None:
+        call = next(v for v in VIEWS if v.name == "model_call")
+        extra = tuple(ExportColumn(n, n, expr="model") for n in names)
+        more = replace(call, columns=call.columns + extra)
+        await world.business.publish(tuple(more if v is call else v for v in VIEWS))
+
+    async def columns() -> set[str]:
+        return {c.name for c in (await world.table("ods_model_call")).columns}
+
+    await _ready(world)
+    await world.drive()
+    await add("region")
+    await _backfill(world, D, D, "ods_model_call")
+    await world.drive()
+    assert "region" in await columns()
+    assert [r["region"] for r in world.warehouse.day("ods_model_call", D)] == ["qwen"]
+
+    run = (await world.runs())["ods_model_call"]
+    await add("region", "channel")
+    await world.dp.schedule.rerun(run.run_uuid, with_downstream=False)
+    await world.drive()
+    assert "channel" in await columns()
+    assert [r["channel"] for r in world.warehouse.day("ods_model_call", D)] == ["qwen"]

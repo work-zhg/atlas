@@ -177,6 +177,18 @@ class BatchRepository:
         )
         return [*rows]
 
+    async def unfinished_backfills(self, backfill_uuids: Sequence[UUID]) -> set[UUID]:
+        """其中哪几次有还没跑完的一天（在跑、停住了）。"""
+        rows = await self.session.scalars(
+            select(Batch.backfill_uuid)
+            .where(
+                Batch.backfill_uuid.in_(backfill_uuids),
+                Batch.status != BatchStatus.DONE.value,
+            )
+            .distinct()
+        )
+        return {u for u in rows if u is not None}
+
     async def step(self, backfill: Backfill) -> None:
         """这一天开好了，往后走一天；到头了 next_date 置空。"""
         assert backfill.next_date is not None
