@@ -4,13 +4,13 @@
  * 流程页的头：标题、状态、谁什么时候发起，三个标签（概览 · 文件 · 记录）和「终止流程」。
  * 三个标签各是一个地址（/flows/{id}、/space、/trace），刷新、分享都停在原处。
  */
-import { PageHead, RowActions } from "@atlas/ui";
+import { errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useProject } from "@/lib/queries";
 import type { ProcessDetail } from "@/lib/types";

@@ -12,6 +12,7 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  errorText,
   ItemCard,
   ListToolbar,
   PageHead,
@@ -171,7 +172,7 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           showIcon
           style={{ marginBottom: 16 }}
           message="暂时连不上技能服务"
-          description={skillsQ.error.message}
+          description={errorText(skillsQ.error)}
         />
       )}
       {runtimeQ.error && (
@@ -180,7 +181,7 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           showIcon
           style={{ marginBottom: 16 }}
           message="暂时看不到技能的使用情况"
-          description={(runtimeQ.error as ApiError).message}
+          description={errorText(runtimeQ.error)}
         />
       )}
       {runtimeQ.data && !runtimeQ.data.directory_configured && (
@@ -338,7 +339,7 @@ function SkillDetail({ row }: { row: Row }) {
         try {
           await onOk(text.trim());
         } catch (err) {
-          message.error(err instanceof ApiError ? err.message : String(err));
+          message.error(errorText(err));
           throw err;
         }
       },
@@ -457,7 +458,7 @@ function SkillDetail({ row }: { row: Row }) {
         ) : fileQ.isPending && fileQ.fetchStatus !== "idle" ? (
           <Skeleton active paragraph={{ rows: 3 }} />
         ) : fileQ.error ? (
-          <span className={styles.muted}>{fileQ.error.message}</span>
+          <span className={styles.muted}>{errorText(fileQ.error)}</span>
         ) : fileQ.data !== undefined ? (
           <pre className={styles.code}>{fileQ.data}</pre>
         ) : null}
@@ -632,7 +633,7 @@ function UploadModal({
                 ))}
               </ul>
             ) : (
-              err.message
+              errorText(err)
             )
           }
         />

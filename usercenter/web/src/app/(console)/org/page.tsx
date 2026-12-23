@@ -1,6 +1,6 @@
 "use client";
 
-import { DataTable, PAGE_SIZE, PageHead, RowActions, useDebounced, usePaging } from "@atlas/ui";
+import { DataTable, errorText, PAGE_SIZE, PageHead, RowActions, useDebounced, usePaging } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Select, Space, Switch, Tag, Tree, TreeSelect } from "antd";
 import { useRouter } from "next/navigation";
@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { buildDeptTree, PersonAvatar, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/components/common";
 import { Icon } from "@/components/Icon";
 import { UserForm } from "@/components/UserForm";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import type { DeptDetail, DeptNode, Page, User } from "@/lib/types";
 

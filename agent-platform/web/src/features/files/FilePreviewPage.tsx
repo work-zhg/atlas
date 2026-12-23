@@ -10,6 +10,7 @@
  * ★ 本机 CLI 会话（thread.device）：文件在使用者的电脑上，元信息取所在目录那一层（经设备网关现读），
  *   版本按大小和修改时间算；页面标出设备和「只读」。
  */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -115,7 +116,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     try {
       await downloadThreadFile(threadId, path);
     } catch (err) {
-      message.error((err as Error).message);
+      message.error(errorText(err));
     } finally {
       setDownloading(false);
     }
@@ -142,13 +143,13 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
           text={
             noRoute
               ? "后端不支持文件预览（接口 404），请确认 server 已更新到包含预览功能的版本"
-              : `无法打开预览：${session.error.message}`
+              : errorText(session.error, "无法打开预览：")
           }
         />
       );
     }
     if (threadQ.isPending) return <Loading />;
-    if (device && dirQ.error) return <Message text={dirQ.error.message} />;
+    if (device && dirQ.error) return <Message text={errorText(dirQ.error)} />;
     if (!device && filesQ.data && !filesQ.data.configured) {
       return <Message text="这个部署没有配置对象存储，会话没有文件能力" />;
     }
@@ -178,7 +179,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     if (textQ.error) {
       return (
         <div style={{ padding: "var(--s-5)" }}>
-          <Alert type="error" showIcon message="读取失败" description={textQ.error.message} />
+          <Alert type="error" showIcon message="读取失败" description={errorText(textQ.error)} />
         </div>
       );
     }

@@ -10,6 +10,7 @@
  *   （产品走查 2026-12-17 #6）。选了才显示目录名。
  * ★ 建对话时定下，之后不能换（它是沙箱里的 cwd）。不能选根目录、隐藏目录（后端也校验）。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, Dropdown, Modal, Spin } from "antd";
 import { useState } from "react";
 
@@ -62,7 +63,7 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
             top.isPending
               ? { key: ".loading", disabled: true, label: "正在列工作空间里的目录…" }
               : top.error
-                ? { key: ".error", disabled: true, label: top.error.message }
+                ? { key: ".error", disabled: true, label: errorText(top.error) }
                 : {
                     key: GROUP,
                     type: "group" as const,
@@ -151,7 +152,7 @@ function DirBrowser({
         {q.isPending ? (
           <Spin size="small" style={{ margin: 16 }} />
         ) : q.error ? (
-          <Alert type="error" showIcon message={q.error.message} />
+          <Alert type="error" showIcon message={errorText(q.error)} />
         ) : q.data.dirs.length ? (
           q.data.dirs.map((f) => (
             <button key={f.path} type="button" className={styles.pickRow} onClick={() => setDir(f.path)}>

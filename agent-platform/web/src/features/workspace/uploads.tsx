@@ -6,8 +6,9 @@
  * ★ 一个一个传：上传经 server 中转，并发多了只会互相抢带宽、占 server 内存。
  * ★ 同名按目标目录现有的文件判断：涉及的目录一次问完（文件夹上传会涉及好几层）。
  */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Modal } from "antd";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import { fetchFilesIn, uploadWorkspaceFile } from "@/api/workspace";
 import { Icon } from "@/components/Icon";
@@ -29,7 +30,7 @@ interface Item {
   size: number;
   state: "up" | "done" | "fail" | "skip";
   pct: number;
-  error?: string;
+  error?: ReactNode;
   replaced?: boolean;
 }
 
@@ -68,7 +69,7 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
         taken = new Set(await fetchFilesIn([...dirs]));
       } catch (e) {
         // ★ 不知道有没有同名就不传：直接传会悄悄覆盖
-        message.error((e as Error).message);
+        message.error(errorText(e));
         return;
       }
       setCollapsed(false);
@@ -126,7 +127,7 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
             await uploadWorkspaceFile(q.path, q.file, (pct) => patch(q.id, { pct }));
             patch(q.id, { state: "done", pct: 1 });
           } catch (e) {
-            patch(q.id, { state: "fail", error: (e as Error).message });
+            patch(q.id, { state: "fail", error: errorText(e) });
           }
         }
       } finally {

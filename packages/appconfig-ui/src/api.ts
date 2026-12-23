@@ -65,11 +65,14 @@ export interface AppConfigClient {
 
 export class AppConfigError extends Error {
   readonly status: number;
+  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
+  readonly requestId: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, requestId = "") {
     super(message);
     this.name = "AppConfigError";
     this.status = status;
+    this.requestId = requestId;
   }
 
   /** 别人先改了（期望版本对不上） */
@@ -80,8 +83,15 @@ export class AppConfigError extends Error {
 
 async function toError(res: Response): Promise<AppConfigError> {
   let message = `${res.status} ${res.statusText}`;
+  let requestId = "";
   try {
-    const body = (await res.json()) as { detail?: unknown; message?: unknown; error?: { message?: unknown } };
+    const body = (await res.json()) as {
+      detail?: unknown;
+      message?: unknown;
+      error?: { message?: unknown };
+      request_id?: string;
+    };
+    requestId = body.request_id ?? "";
     if (typeof body.detail === "string") {
       // atlas_appconfig 自己的错误：HTTPException(404 / 409 / 422, 人话)
       message = body.detail;
@@ -100,7 +110,7 @@ async function toError(res: Response): Promise<AppConfigError> {
   }
   // 5xx：服务端的故障用户处理不了，不给原文
   if (res.status >= 500) message = "系统忙不过来了，请稍后再试";
-  return new AppConfigError(res.status, message);
+  return new AppConfigError(res.status, message, requestId);
 }
 
 async function call<T>(client: AppConfigClient, method: string, path: string, body?: unknown): Promise<T> {

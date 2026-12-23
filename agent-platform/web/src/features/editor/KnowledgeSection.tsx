@@ -11,6 +11,7 @@
  *   以 Agent 为权限是它的数字员工。用不了的知识集不列出、跳过并提示（同 MCP）。
  * ★ 能选的知识集 = 权限主体能用的（Atlas /v1/knowledge-sets）；保存时服务端再校验一次新选的。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, Button, Checkbox, Input, Modal, Radio, Space, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
@@ -113,7 +114,7 @@ export function KnowledgeSection({
         选这个智能体能查哪些知识集。每个知识集的介绍由它的维护人在 <Link href="/knowledge">知识集</Link>{" "}
         里写，模型据此判断什么时候查。
       </p>
-      {sets.error && <Alert type="warning" showIcon message={`读取知识集失败：${(sets.error as Error).message}`} />}
+      {sets.error && <Alert type="warning" showIcon message={errorText(sets.error, "读取知识集失败：")} />}
       {subject?.notes.map((n) => (
         <div key={n} style={{ marginBottom: 6, fontSize: 12, color: "var(--fg-2)" }}>
           ⚠ {n}

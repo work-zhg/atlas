@@ -10,7 +10,7 @@
  * 两个入口：服务详情的「授权」（一个服务、多把 Key）；API Key 的「分配权限」（一把 Key、多个服务）。
  * 网关判权按 Key 缓存 30 秒：新授、收回最长 30 秒生效。
  */
-import { DataTable, RowActions } from "@atlas/ui";
+import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Checkbox, Empty, Modal, Radio, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
@@ -91,7 +91,7 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
   const g = grantsQ.data;
   const pub = s.visibility === "public";
 
-  if (grantsQ.error) return <Alert type="error" showIcon message={grantsQ.error.message} />;
+  if (grantsQ.error) return <Alert type="error" showIcon message={errorText(grantsQ.error)} />;
   if (!g) return <Skeleton active paragraph={{ rows: 4 }} />;
 
   const revoke = (x: GwKeyGrant) =>
@@ -100,7 +100,7 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
       okText: "收回",
       okButtonProps: { danger: true },
       content: `收回「${x.key.name || x.key.client_code}」对「${s.display_name}」的权限？最长 30 秒后，带这把 Key 的调用开始被拒绝（forbidden）。`,
-      onOk: () => actions.revoke.mutateAsync(x.key.id).then(() => message.success("已收回授权"), (e: Error) => message.error(e.message)),
+      onOk: () => actions.revoke.mutateAsync(x.key.id).then(() => message.success("已收回授权"), (e: Error) => message.error(errorText(e))),
     });
   const removeOwner = (userId: string, name: string) =>
     modal.confirm({
@@ -108,7 +108,7 @@ export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
       okText: "移除",
       okButtonProps: { danger: true },
       content: `移除 ${name} 的负责人权限？已经分配给 Key 的权限不受影响。`,
-      onOk: () => actions.removeOwner.mutateAsync(userId).then(() => message.success("已移除"), (e: Error) => message.error(e.message)),
+      onOk: () => actions.removeOwner.mutateAsync(userId).then(() => message.success("已移除"), (e: Error) => message.error(errorText(e))),
     });
 
   return (
@@ -229,7 +229,7 @@ function KeyGrantModal({
               message.success("已授权，最长 30 秒生效");
               onClose();
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           },
         )
       }
@@ -285,7 +285,7 @@ function OwnerModal({ service: s, owners, onClose }: { service: GwServiceDetail;
             message.success("已添加负责人");
             onClose();
           },
-          onError: (e) => message.error(e.message),
+          onError: (e) => message.error(errorText(e)),
         })
       }
     >
@@ -361,7 +361,7 @@ export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
           message.success(`已更新 ${changed.length} 个服务的权限，最长 30 秒生效`);
           onClose();
         },
-        onError: (e) => message.error(e.message),
+        onError: (e) => message.error(errorText(e)),
       },
     );
   };
@@ -383,7 +383,7 @@ export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
         message={`公开服务不用分配，任何有效的 Key 都能调用：${pubs.map((s) => s.display_name).join("、") || "（没有）"}。`}
       />
       {(servicesQ.isPending || currentQ.isPending) && <Skeleton active paragraph={{ rows: 4 }} />}
-      {currentQ.error && <Alert type="error" showIcon message={`取不到这把 Key 现在的权限：${currentQ.error.message}`} />}
+      {currentQ.error && <Alert type="error" showIcon message={errorText(currentQ.error, "取不到这把 Key 现在的权限：")} />}
       {currentQ.data && !priv.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有私有服务" />}
       {currentQ.data &&
         priv.map((s) => {

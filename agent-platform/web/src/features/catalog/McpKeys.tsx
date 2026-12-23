@@ -32,6 +32,7 @@ import { PageFrame } from "@/components/PageFrame";
 import {
   DataTable,
   EmptyState,
+  errorText,
   ListToolbar,
   PAGE_SIZE,
   PageHead,
@@ -123,7 +124,7 @@ function UserKeys({ me }: { me: GwMe }) {
   const services = usable(servicesQ.data ?? []);
 
   const show = (title: string) => (k: GwKeySecret) => setSecret({ title, value: k.secret });
-  const fail = (e: Error) => message.error(e.message);
+  const fail = (e: Error) => message.error(errorText(e));
   const apply = () =>
     modal.confirm({
       title: "申请用户 Key",
@@ -177,7 +178,7 @@ function UserKeys({ me }: { me: GwMe }) {
         )
       }
     >
-      {myQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={myQ.error.message} />}
+      {myQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(myQ.error)} />}
       <DataTable<GwKey>
         rowKey="id"
         loading={myQ.isPending || (me.can_manage && allQ.isPending)}
@@ -313,7 +314,7 @@ function AgentKeys() {
   const [assigning, setAssigning] = useState<GwKey>();
   const [creating, setCreating] = useState(false);
   const title = (k: GwKey) => k.name || k.client_code || "";
-  const fail = (e: Error) => message.error(e.message);
+  const fail = (e: Error) => message.error(errorText(e));
 
   const reset = (k: GwKey) =>
     modal.confirm({
@@ -453,7 +454,7 @@ function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreat
               message.success(`已为「${agent.name}」申请 Key`);
               onCreated(k);
             },
-            onError: (e) => message.error(e.message),
+            onError: (e) => message.error(errorText(e)),
           },
         )
       }

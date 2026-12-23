@@ -8,6 +8,7 @@
  * 附件各占多少），并可以手动压缩（可附「重点保留什么」）。
  */
 import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
+import { errorText } from "@atlas/ui";
 import {
   Alert,
   App,
@@ -78,7 +79,7 @@ export function ContextMeter({
       setOpen(false);
       setFocus("");
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 

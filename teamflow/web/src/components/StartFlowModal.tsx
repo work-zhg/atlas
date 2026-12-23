@@ -8,13 +8,14 @@
  * ★ 表单只摆发起必填的字段，其余收在「展开其他字段」里（发起阶段有可改规则时只列能填的）；
  *   文件字段不出现：发起时流程里还没有文件。按字段名称传，值用接口写法。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { canEdit, defaultInput, emptyValue, formOf, isRequired, START, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
 import { summary } from "@/lib/structure";

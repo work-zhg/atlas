@@ -39,13 +39,19 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
     cache: "no-store",
   });
   if (!res.ok) {
-    let p: { code?: string; message?: string; details?: Record<string, unknown> } = {};
+    let p: { code?: string; message?: string; details?: Record<string, unknown>; request_id?: string } = {};
     try {
       p = await res.json();
     } catch {
       /* 非 JSON 错误体（网关 404 等） */
     }
-    throw new ApiError(res.status, p.code ?? `HTTP_${res.status}`, p.message ?? "注册服务暂时不可用，请稍后再试", p.details);
+    throw new ApiError(
+      res.status,
+      p.code ?? `HTTP_${res.status}`,
+      p.message ?? "注册服务暂时不可用，请稍后再试",
+      p.details,
+      p.request_id,
+    );
   }
   return (await res.json()) as T;
 }

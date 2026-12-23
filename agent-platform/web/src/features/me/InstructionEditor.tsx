@@ -4,6 +4,7 @@
  * 每一轮对话都会带给智能体的指令（doc/context-management-design.html §10）。
  * 个人的在「个性化」里，租户的在「租户设置」里（影响本租户所有人）。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, App, Button, Input } from "antd";
 import { useEffect, useState } from "react";
 
@@ -26,7 +27,7 @@ export function InstructionEditor({
     if (q.data) setText(q.data.content);
   }, [q.data]);
 
-  if (q.error) return <Alert type="error" showIcon message={`读取失败：${(q.error as Error).message}`} />;
+  if (q.error) return <Alert type="error" showIcon message={errorText(q.error, "读取失败：")} />;
   return (
     <>
       <Input.TextArea
@@ -48,7 +49,7 @@ export function InstructionEditor({
             save
               .mutateAsync(text)
               .then(() => message.success("已保存，下一轮对话生效"))
-              .catch((e: Error) => message.error(e.message))
+              .catch((e: Error) => message.error(errorText(e)))
           }
         >
           保存

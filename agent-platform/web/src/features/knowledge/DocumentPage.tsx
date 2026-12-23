@@ -1,7 +1,16 @@
 "use client";
 
 /** 文档详情：分段列表（搜索、启停、编辑、新增、删除；父子模式展示子块）与处理信息。 */
-import { EmptyState, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import {
+  EmptyState,
+  errorText,
+  ListToolbar,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import {
   Alert,
   App,
@@ -69,7 +78,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
       const next = out.documents[0];
       if (next) router.push(`/knowledge/${datasetId}/documents/${next.id}`);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     } finally {
       setReplacing(false);
     }
@@ -81,7 +90,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
       if (ok) message.success(ok);
       return true;
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
       return false;
     }
   }
@@ -95,7 +104,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
       onOk: () => run(() => kbApi.deleteSegment(datasetId, documentId, s.id), "已删除"),
     });
 
-  if (doc.error) return <Alert type="error" showIcon message={(doc.error as Error).message} style={{ margin: 24 }} />;
+  if (doc.error) return <Alert type="error" showIcon message={errorText(doc.error)} style={{ margin: 24 }} />;
   const d = doc.data;
 
   return (
@@ -112,7 +121,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
                   {d?.data_source_type === "upload_file" && (
                     <Button
                       icon={<Icon name="download" size={14} />}
-                      onClick={() => void downloadOriginal(datasetId, documentId, d.data_source_info.filename ?? d.name).catch((e: Error) => message.error(e.message))}
+                      onClick={() => void downloadOriginal(datasetId, documentId, d.data_source_info.filename ?? d.name).catch((e: Error) => message.error(errorText(e)))}
                     >
                       下载原文件
                     </Button>
@@ -157,7 +166,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
           />
         )}
         {segs.error ? (
-          <Alert type="error" showIcon message="分段没有取到" description={segs.error.message} />
+          <Alert type="error" showIcon message="分段没有取到" description={errorText(segs.error)} />
         ) : segs.isPending ? (
           <Skeleton active paragraph={{ rows: 6 }} />
         ) : !segs.data.data.length ? (

@@ -6,7 +6,7 @@
  * ★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的公有 / 私有；这里只列我能读的库。
  * ★ 检索设置分两半：每次带回几段归知识集（维护人定），检索方式和门槛归各个库（库的所有者定）。
  */
-import { DataTable, PageHead } from "@atlas/ui";
+import { DataTable, errorText, PageHead } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -57,7 +57,7 @@ export function SetPage({ setId }: { setId: string }) {
   const [tab, setTab] = useState("datasets");
   const [creating, setCreating] = useState(false);
 
-  if (error) return <Alert type="error" showIcon message={(error as Error).message} style={{ margin: 24 }} />;
+  if (error) return <Alert type="error" showIcon message={errorText(error)} style={{ margin: 24 }} />;
   if (!set) return null;
   const rows = datasets.data?.data ?? [];
   return (
@@ -179,7 +179,7 @@ function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
     try {
       setResult(await hit.mutateAsync(undefined));
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -269,7 +269,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
       await save.mutateAsync(v);
       message.success("已保存");
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -282,7 +282,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
       onOk: () =>
         del.mutateAsync(undefined).then(
           () => router.replace("/knowledge"),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 
@@ -408,7 +408,7 @@ function CreateDatasetModal({ set, onClose }: { set: KnowledgeSet; onClose: () =
       onClose();
       router.push(`/knowledge/${ds.id}?upload=1`);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 

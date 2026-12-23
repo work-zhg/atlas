@@ -1,9 +1,9 @@
 /**
- * 请求核心：访问令牌过期（401）先单飞刷新、重放一次；刷新不了就把 401 交给调用方。
+ * 请求核心：访问令牌过期（401）先单飞刷新、重放一次；刷新不了就把 401 交给调用方。错误带着请求编号。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, request } from "./http";
+import { ApiError, request, toApiError } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -36,5 +36,17 @@ describe("request", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(request({ apiBase: "http://atlas.test" }, "/v1/me")).rejects.toBeInstanceOf(ApiError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("toApiError", () => {
+  it("带上这次请求的编号；5xx 只说系统忙，原文不给", async () => {
+    const id = "7f3a9c2e5b1d4f60a8c7e2d19b04c21e";
+    const body = { error: { kind: "internal", message: "connect to 10.0.0.3 refused" }, request_id: id };
+    const failed = await toApiError(new Response(JSON.stringify(body), { status: 503 }));
+    expect(failed).toMatchObject({ status: 503, requestId: id });
+    expect(failed.message).not.toContain("10.0.0.3");
+    // 没拿到 JSON（中间某一层自己回的页面）：没有编号，也不能抛
+    expect((await toApiError(new Response("<html>", { status: 502 }))).requestId).toBe("");
   });
 });

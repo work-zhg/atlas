@@ -11,7 +11,7 @@
  * ★ 存的是结构化定义，不是 SQL；只能用自己能看的数据集（服务端再核对一次）。
  * ★ 换形式时放不下的字段先收着，换回来时自动放回去。
  */
-import { useDebounced } from "@atlas/ui";
+import { errorText, useDebounced } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, InputNumber, Result, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { cardStyle, titleStyle } from "@/components/ChartCard";
-import { FailureView, FieldType, errorText } from "@/components/common";
+import { FailureView, FieldType } from "@/components/common";
 import { useFieldValues } from "@/components/FilterBar";
 import { Icon, type IconName } from "@/components/Icon";
 import { MetricFormats } from "@/components/MetricFormat";

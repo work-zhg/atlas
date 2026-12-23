@@ -5,7 +5,7 @@
  * 排查「为什么没检索到 / 为什么排在后面」—— 是没召回、重排后被截断，还是被分数阈值滤掉。
  * 有链路 id 时可以跳到 Jaeger 看各环节耗时（地址模板来自服务端设置）。
  */
-import { DataTable } from "@atlas/ui";
+import { DataTable, errorText } from "@atlas/ui";
 import { Alert, Empty, Spin, Tag, Tooltip, Typography } from "antd";
 
 import { relativeTime } from "@/lib/format";
@@ -38,7 +38,7 @@ const STATUS: Record<FunnelStatus, { label: string; color: string; hint: string 
 export function RetrievalFunnel({ id }: { id: string }) {
   const { data, isLoading, error } = useRetrieval(id);
   if (isLoading) return <Spin style={{ display: "block", marginTop: 40 }} />;
-  if (error) return <Alert type="error" message={(error as Error).message} />;
+  if (error) return <Alert type="error" message={errorText(error)} />;
   if (!data) return null;
 
   const stages = data.stages;

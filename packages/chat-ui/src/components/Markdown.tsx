@@ -1,12 +1,12 @@
 "use client";
 
+import { copyText } from "@atlas/ui";
 import { type ComponentProps, isValidElement, type ReactNode, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
-import { copyText } from "../lib/clipboard";
 import { Icon } from "./Icon";
 import styles from "./markdown.module.css";
 

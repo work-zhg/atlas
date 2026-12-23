@@ -52,6 +52,7 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  errorText,
   ListToolbar,
   PAGE_SIZE,
   PageHead,
@@ -180,7 +181,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
       onOk: () =>
         act.mutateAsync({ id: k.id, action: "reset" }).then(
           (r) => setSecret({ title: "已重置", key: r }),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
   const block = (k: MgKey) =>
@@ -190,7 +191,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
       okButtonProps: { danger: true },
       content: "停用后用这把 Key 的调用都会失败，可以随时启用。",
       onOk: () =>
-        act.mutateAsync({ id: k.id, action: "block" }).then(() => message.success("已停用"), (e: Error) => message.error(e.message)),
+        act.mutateAsync({ id: k.id, action: "block" }).then(() => message.success("已停用"), (e: Error) => message.error(errorText(e))),
     });
   const del = (k: MgKey) =>
     modal.confirm({
@@ -198,7 +199,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
       okText: "删除",
       okButtonProps: { danger: true },
       content: `删除 ${k.label || k.masked || "这把 Key"}，不可恢复。只是临时不用，请选「停用」。`,
-      onOk: () => remove.mutateAsync(k.id).then(() => message.success("已删除"), (e: Error) => message.error(e.message)),
+      onOk: () => remove.mutateAsync(k.id).then(() => message.success("已删除"), (e: Error) => message.error(errorText(e))),
     });
 
   return (
@@ -250,7 +251,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
                         onClick: () =>
                           act.mutate(
                             { id: k.id, action: "unblock" },
-                            { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) },
+                            { onSuccess: () => message.success("已启用"), onError: (e) => message.error(errorText(e)) },
                           ),
                       }
                     : { key: "block", label: "停用", danger: true, onClick: () => block(k) },
@@ -281,7 +282,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
                       message.success("已保存，Key 本身不变");
                       setEditing(undefined);
                     },
-                    onError: (e) => message.error(e.message),
+                    onError: (e) => message.error(errorText(e)),
                   },
                 )
               : create.mutate(body as MgKeyIn, {
@@ -289,7 +290,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
                     setEditing(undefined);
                     setSecret({ title: "已新建 Key", key: r });
                   },
-                  onError: (e) => message.error(e.message),
+                  onError: (e) => message.error(errorText(e)),
                 })
           }
         />
@@ -370,7 +371,7 @@ function AllKeys() {
       title: "重置客户端 Key",
       okText: "重置",
       content: `为「${title(k)}」生成新 Key。使用方会自动换用新的，旧 Key 还能用 10 分钟（给正在跑的调用留时间）。`,
-      onOk: () => reset.mutateAsync(k.id).then(() => message.success("已重置"), (e: Error) => message.error(e.message)),
+      onOk: () => reset.mutateAsync(k.id).then(() => message.success("已重置"), (e: Error) => message.error(errorText(e))),
     });
   const del = (k: MgKey) =>
     modal.confirm({
@@ -380,7 +381,7 @@ function AllKeys() {
       content: `删除「${title(k)}」，不可恢复。${
         k.client_type === "Agent" ? "这个智能体之后不能运行。" : k.key_type === "user" ? "持有人要重新新建。" : "引用它的平台功能会停止。"
       }只是临时不让用，请选「停用」。`,
-      onOk: () => remove.mutateAsync(k.id).then(() => message.success("已删除"), (e: Error) => message.error(e.message)),
+      onOk: () => remove.mutateAsync(k.id).then(() => message.success("已删除"), (e: Error) => message.error(errorText(e))),
     });
 
   return (
@@ -478,7 +479,7 @@ function AllKeys() {
                     key: "unblock",
                     label: "启用",
                     onClick: () =>
-                      unblock.mutate(k.id, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) }),
+                      unblock.mutate(k.id, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(errorText(e)) }),
                   },
                   k.status === "active" && { key: "block", label: "停用", danger: true, onClick: () => setBlocking(k) },
                   { key: "delete", label: "删除", danger: true, onClick: () => del(k) },
@@ -507,7 +508,7 @@ function AllKeys() {
                   message.success("已保存");
                   setEditing(undefined);
                 },
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               },
             )
           }
@@ -527,7 +528,7 @@ function AllKeys() {
                   message.success("已停用");
                   setBlocking(undefined);
                 },
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               },
             )
           }
@@ -549,7 +550,7 @@ function AllKeys() {
                   setType("client");
                   setEditing(k);
                 },
-                onError: (e) => message.error(e.message),
+                onError: (e) => message.error(errorText(e)),
               },
             )
           }

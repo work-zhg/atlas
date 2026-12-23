@@ -10,9 +10,9 @@
  *
  * ★ 密钥加密保存，只显示末四位；修改时留空 = 不改。
  */
-import { DataTable, EmptyState, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, EmptyState, errorText, PageHead, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   MG_HEALTH,
@@ -55,7 +55,7 @@ function Accounts() {
   const providersQ = useMgProviders();
   const { toggle, remove, test } = useMgAccountActions();
   const [form, setForm] = useState<{ account?: MgAccount }>();
-  const [probe, setProbe] = useState<{ account: MgAccount; result?: MgProbe; error?: string }>();
+  const [probe, setProbe] = useState<{ account: MgAccount; result?: MgProbe; error?: ReactNode }>();
   const accounts = accountsQ.data ?? [];
   const providers = providersQ.data ?? [];
   const bad = accounts.filter((a) => a.enabled && (a.status === "abnormal" || a.low_balance));
@@ -64,7 +64,7 @@ function Accounts() {
     setProbe({ account: a });
     test.mutate(
       { id: a.id },
-      { onSuccess: (result) => setProbe({ account: a, result }), onError: (e) => setProbe({ account: a, error: e.message }) },
+      { onSuccess: (result) => setProbe({ account: a, result }), onError: (e) => setProbe({ account: a, error: errorText(e) }) },
     );
   };
   const confirmDelete = (a: MgAccount) =>
@@ -75,17 +75,17 @@ function Accounts() {
           okText: "删除",
           okButtonProps: { danger: true },
           content: "删除后密钥一起删掉，不可恢复。",
-          onOk: () => remove.mutateAsync(a.id).then(() => message.success("已删除"), (e: Error) => message.error(e.message)),
+          onOk: () => remove.mutateAsync(a.id).then(() => message.success("已删除"), (e: Error) => message.error(errorText(e))),
         });
   const setEnabled = (a: MgAccount, enabled: boolean) =>
     enabled
-      ? toggle.mutate({ id: a.id, enabled }, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(e.message) })
+      ? toggle.mutate({ id: a.id, enabled }, { onSuccess: () => message.success("已启用"), onError: (e) => message.error(errorText(e)) })
       : modal.confirm({
           title: `停用账号 ${a.name}`,
           okText: "停用",
           content: `${a.routes} 条线路不再用它；只有这一条线路的模型会调用失败。`,
           onOk: () =>
-            toggle.mutateAsync({ id: a.id, enabled }).then(() => message.success("已停用"), (e: Error) => message.error(e.message)),
+            toggle.mutateAsync({ id: a.id, enabled }).then(() => message.success("已停用"), (e: Error) => message.error(errorText(e))),
         });
 
   return (
@@ -266,7 +266,7 @@ function AccountFormModal({ account: a, providers, onClose }: { account?: MgAcco
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm<AccountValues>();
   const { save, test, testDraft } = useMgAccountActions();
-  const [probe, setProbe] = useState<{ result?: MgProbe; error?: string }>();
+  const [probe, setProbe] = useState<{ result?: MgProbe; error?: ReactNode }>();
   const providerCode = Form.useWatch("provider", form) ?? a?.provider;
   const provider = providers.find((p) => p.code === providerCode);
   const isNew = !a;
@@ -296,7 +296,7 @@ function AccountFormModal({ account: a, providers, onClose }: { account?: MgAcco
   const runTest = async () => {
     const v = await form.validateFields();
     const upstream = v.upstream_model?.trim() || undefined;
-    const done = { onSuccess: (result: MgProbe) => setProbe({ result }), onError: (e: Error) => setProbe({ error: e.message }) };
+    const done = { onSuccess: (result: MgProbe) => setProbe({ result }), onError: (e: Error) => setProbe({ error: errorText(e) }) };
     setProbe({});
     if (a && !v.secret?.trim()) test.mutate({ id: a.id, upstream_model: upstream }, done);
     else testDraft.mutate({ ...body(v), upstream_model: upstream }, done);
@@ -311,7 +311,7 @@ function AccountFormModal({ account: a, providers, onClose }: { account?: MgAcco
           message.success(isNew ? `已登记 ${v.name.trim()}` : "已保存");
           onClose();
         },
-        onError: (e) => message.error(e.message),
+        onError: (e) => message.error(errorText(e)),
       },
     );
   };

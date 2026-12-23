@@ -13,6 +13,7 @@
  *   准入评审：审上一步交的文件 → 同意，开始这一步 / 退回上一步（上一步重做）。退回必须写意见，意见就是下一轮的要求。
  * ★ 文件点了都在新标签页打开。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Empty as AntEmpty, Button, Checkbox, Input, Select, Skeleton, Upload } from "antd";
 import Link from "next/link";
@@ -20,7 +21,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import styles from "@atlas/chat-ui/src/chat/chat.module.css";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { emptyValue } from "@/lib/form";
 import { ago, base, dt, NODE_STATUS, RULE, size, STAGE } from "@/lib/format";
 import { useUpload } from "@/lib/flow";

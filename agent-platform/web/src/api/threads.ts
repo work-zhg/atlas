@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { apiUrl, authHeaders, http, toApiError } from "@/lib/http";
+import { ApiError, apiUrl, authHeaders, http, toApiError } from "@/lib/http";
 import { qk } from "./keys";
 import type {
   Message,
@@ -172,7 +172,8 @@ export async function uploadThreadFile(threadId: string, file: File): Promise<st
   });
   if (!res.ok) {
     // 错误信封的解包（含 5xx 一律「系统忙」）与其余接口同一套
-    throw new Error(`「${file.name}」上传失败：${(await toApiError(res)).message}`);
+    const e = await toApiError(res);
+    throw new ApiError(e.status, e.kind, `「${file.name}」上传失败：${e.message}`, e.details, e.requestId);
   }
   return ((await res.json()) as { path: string }).path;
 }

@@ -8,7 +8,7 @@
  * ★ 只有平台保管的（沙箱浏览器）：本机 CLI 智能体用的是你电脑上的浏览器，登录留在那台电脑上，
  *   不上传、不在这里（design-browser-device.html）。
  */
-import { DataTable, RowActions } from "@atlas/ui";
+import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Tag } from "antd";
 
 import { type BrowserLogin, useBrowserLogins, useForgetLogin } from "@atlas/chat-ui/src/api/browser";
@@ -33,7 +33,7 @@ export function BrowserLogins() {
       onOk: () =>
         forget.mutateAsync(row.site).then(
           () => message.success(`已删除 ${row.site} 的登录`),
-          (e: Error) => message.error(`没有删除成功：${e.message}`),
+          (e: Error) => message.error(errorText(e, "没有删除成功：")),
         ),
     });
 

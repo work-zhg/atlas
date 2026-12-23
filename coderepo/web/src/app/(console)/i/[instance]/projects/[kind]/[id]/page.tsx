@@ -7,7 +7,7 @@
  * 继承和共享来的要到对应的群组上改。能管成员的：实例读写的人，或在项目上是维护者（管理员）以上的人，
  * 授出的角色不高于自己。对不上平台成员的账号单列。
  */
-import { DataTable, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
+import { DataTable, errorText, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
@@ -47,7 +47,7 @@ export default function ProjectMembersView() {
       await reload();
       message.success("已改角色");
     },
-    onError: (e) => message.error((e as Error).message),
+    onError: (e) => message.error(errorText(e)),
   });
   const remove = useMutation({
     mutationFn: (m: MemberRow) => api.delete<void>(`${base}/${m.remote_user_id}`),
@@ -55,7 +55,7 @@ export default function ProjectMembersView() {
       await reload();
       message.success("已移除");
     },
-    onError: (e) => message.error((e as Error).message),
+    onError: (e) => message.error(errorText(e)),
   });
   const link = useMutation({
     mutationFn: ({ m, uid }: { m: MemberRow; uid: string }) =>

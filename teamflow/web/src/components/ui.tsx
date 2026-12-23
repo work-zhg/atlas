@@ -1,13 +1,14 @@
 "use client";
 
 /** 各页共用的小件：页面外框、状态、人和数字员工、文件、加载与出错。 */
+import { errorText } from "@atlas/ui";
 import { Button, Result, Spin } from "antd";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Icon, type IconName } from "@atlas/chat-ui/src/components/Icon";
 
-import { ApiError, errorText } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { base, NODE_STATUS, PROCESS_STATUS } from "@/lib/format";
 import { useNames } from "@/lib/queries";
 import type { NodeStatus, ProcessStatus } from "@/lib/types";
@@ -143,7 +144,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry?: () => 
     <Result
       status="warning"
       title={status >= 500 || !status ? "服务暂时不可用" : "加载失败"}
-      subTitle={status >= 500 || !status ? "后端没有响应，请稍后重试" : errorText(error)}
+      subTitle={status ? errorText(error) : "后端没有响应，请稍后重试"}
       extra={onRetry && <Button onClick={onRetry}>重试</Button>}
       style={{ marginTop: 60 }}
     />

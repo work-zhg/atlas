@@ -2,20 +2,14 @@
 
 /** coderepo-ui 各页共用的小件：错误、头像、成员单元格、实例标志、提示。样子对着原型
  *  agent-platform/doc/prototype/coderepo.html。 */
+import { errorText } from "@atlas/ui";
 import { Alert, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
-import { ApiError } from "@/lib/api";
 import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
-  if (e instanceof Error) return e.message;
-  return String(e);
-}
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;

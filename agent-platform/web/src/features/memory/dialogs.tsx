@@ -5,6 +5,7 @@
  *
  * ★ 添加、更正的来源都记为「用户亲自」：会话后补记不能改动这类记忆（§6.3）。
  */
+import { errorText } from "@atlas/ui";
 import { App, Form, Input, Modal, Radio, Select, Switch } from "antd";
 import { useEffect, useState } from "react";
 
@@ -53,7 +54,7 @@ export function AddEntryModal({
       message.success(`已记住 #${r.number}`);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -130,7 +131,7 @@ export function CorrectEntryModal({
       message.success(`已更正：#${entry.number} 由 #${r.number} 取代`);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -180,7 +181,7 @@ export function MoveEntriesModal({
       message.success(`已移到「${target}」`);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -219,7 +220,7 @@ export function TopicEditModal({ topic, onClose }: { topic: MemoryTopic | null; 
       message.success("已保存，下一轮对话生效");
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 

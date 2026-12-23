@@ -5,7 +5,9 @@
  * 规范就是这里的组件：页面不直接用 antd 的 Table，不自己写卡片网格和页头（scripts/check_conventions.py 守着）。
  * 样式变量：layout.tsx 里引入 "@atlas/ui/src/theme/tokens.css"。
  */
+export { copyText } from "./clipboard";
 export { CardGrid, EmptyState, ItemCard, type ItemCardProps } from "./card";
+export { errorText, reportId } from "./error";
 export { CountFilter, ListToolbar, PageHead, type PageHeadProps, SearchInput } from "./head";
 export { LOCAL_PAGING, PAGE_SIZE, useDebounced, usePaging } from "./hooks";
 export { DataTable, type DataTableProps, type RowAction, RowActions } from "./table";

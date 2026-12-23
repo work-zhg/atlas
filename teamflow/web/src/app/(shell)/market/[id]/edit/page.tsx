@@ -1,6 +1,7 @@
 "use client";
 
 /** 流程市场模板的编排（运营管理员）：草稿存在模板行上，发布出新版本（第一次发布即上架） */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
@@ -9,7 +10,7 @@ import { useState } from "react";
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { Icon, LoadError, Loading } from "@/components/ui";
-import { api, ApiError, errorText } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useMarketTemplate } from "@/lib/queries";
 import type { Issue, MarketCategory, MarketTemplate, Structure } from "@/lib/types";
 

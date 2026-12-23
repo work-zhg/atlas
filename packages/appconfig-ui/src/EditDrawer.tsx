@@ -7,6 +7,7 @@
  *   别人的改动覆盖掉。版本对不上（409）时不覆盖：取最新的一版给人看，由人决定「用最新值重新编辑」。
  * ★ 恢复默认 = 值写成 null，以后跟着代码里的默认值走；同样记一个新版本。
  */
+import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, Flex, Input, Tag, Typography, theme } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
@@ -51,7 +52,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
   const [note, setNote] = useState("");
   /** 409 之后取到的最新一版 */
   const [latest, setLatest] = useState<ConfigOut | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const result = useMemo(() => readDraft(type, draft), [type, draft]);
   const changed = result.ok && !sameValue(result.value, base.effective);
 
@@ -66,14 +67,14 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
     },
     onError: async (e) => {
       if (!(e instanceof AppConfigError && e.conflict)) {
-        setError(e.message);
+        setError(errorText(e));
         return;
       }
       try {
         setLatest(await api.get(base.key));
         setError(null);
       } catch (again) {
-        setError((again as Error).message);
+        setError(errorText(again));
       }
     },
   });

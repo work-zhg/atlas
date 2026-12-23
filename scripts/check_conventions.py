@@ -15,9 +15,17 @@ Python（各服务和共享库的源码，不含测试、迁移、demo）
     循环的是固定几项（range、字面量、全大写的常量）、分批（_batches）、或循环里只是本地的事
     （to_thread、sleep、关连接）时不用写。
 
+服务（services/*/src，同样不含测试、迁移）里，底座已经有的不再自己写一份
+    编号用 atlas_base 的 uuid7
+    日志由 atlas_servicekit 配；数据库连接用它的 make_engine
+    配置写进 Settings 类，不直接读环境变量。确实只能读的（别人规定好的名字、只给一条命令用），写明：
+
+        # 读环境变量：OpenTelemetry 规定的名字
+
 前端（各应用的 src，不含共享包）
     列表表格用 @atlas/ui 的 DataTable，不直接用 antd 的 Table
     搜索框用 @atlas/ui 的 SearchInput，不直接用 Input.Search
+    报错用 @atlas/ui 的 errorText，不直接显示 error.message：服务端出错时要带上能复制的编号
     主题只有 @atlas/ui 一份，应用里不再放 theme 目录
     确认操作用 modal.confirm；Popconfirm 只留给「编辑器里删还没保存的内容」，写明「未保存：…」
 """
@@ -34,6 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 REASON = re.compile(r"逐个[：:]\s*\S")
+ENV_REASON = re.compile(r"读环境变量[：:]\s*\S")
 
 _SKIP_PY = re.compile(
     r"(^|/)(tests|migrations|versions_sql|testing|demo|bench)/|(^|/)conftest\.py$|^scripts/"
@@ -131,33 +140,87 @@ def _loops(tree: ast.AST) -> Iterator[tuple[int, int, str, str]]:
     yield from visit(tree, 1)
 
 
-def _explained(lines: list[str], start: int, loop: int) -> bool:
-    """语句开头到循环那一行之间，或者语句上面紧挨着的注释里，写了「逐个：」。"""
-    if any(REASON.search(line) for line in lines[start - 1 : loop]):
+def _explained(lines: list[str], start: int, end: int, reason: re.Pattern[str] = REASON) -> bool:
+    """语句开头到出问题的那一行之间，或者语句上面紧挨着的注释里，写了理由。"""
+    if any(reason.search(line) for line in lines[start - 1 : end]):
         return True
     n = start - 2
     while n >= 0 and lines[n].lstrip().startswith("#"):
-        if REASON.search(lines[n]):
+        if reason.search(lines[n]):
             return True
         n -= 1
     return False
 
 
+# ───────────────────────────── Python：底座已经有的，服务里不再写一份
+
+
+_SERVICE_SRC = re.compile(r"(^|/)services/[^/]+/src/")
+_SHARED_CALLS = {
+    "basicConfig": "日志由 atlas_servicekit 配，服务里不自己配",
+    "dictConfig": "日志由 atlas_servicekit 配，服务里不自己配",
+    "create_async_engine": "数据库连接用 atlas_servicekit 的 make_engine",
+}
+_READS_ENV = "配置写进 Settings 类，不直接读环境变量；只能读的写明「# 读环境变量：理由」"
+
+
+def _reads_env(node: ast.AST) -> bool:
+    names = {"environ", "getenv"}
+    if isinstance(node, ast.ImportFrom):
+        return node.module == "os" and bool({a.name for a in node.names} & names)
+    if not isinstance(node, ast.Attribute) or node.attr not in names:
+        return False
+    return isinstance(node.value, ast.Name) and node.value.id == "os"
+
+
+def _rewritten(tree: ast.AST) -> Iterator[tuple[int, int, str]]:
+    """（语句第一行，出问题的那一行，为什么不行）"""
+
+    def visit(node: ast.AST, start: int) -> Iterator[tuple[int, int, str]]:
+        if isinstance(node, ast.stmt):
+            start = node.lineno
+        why = None
+        if isinstance(node, ast.FunctionDef) and node.name.lstrip("_") == "uuid7":
+            why = "编号用 atlas_base 的 uuid7"
+        elif isinstance(node, ast.Call):
+            why = _SHARED_CALLS.get(_callee(node))
+        elif _reads_env(node):
+            why = _READS_ENV
+        if why:
+            yield start, getattr(node, "lineno", start), why
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child, start)
+
+    yield from visit(tree, 1)
+
+
 def check_python(path: str, source: str) -> list[str]:
     if _SKIP_PY.search(path):
         return []
-    lines = source.split("\n")
-    return [
+    lines, tree = source.split("\n"), ast.parse(source)
+    out = [
         f"{path}:{loop}: 循环里逐个调用 {calls}（遍历 {it}）：合并成批量，或写明「# 逐个：理由」"
-        for start, loop, it, calls in _loops(ast.parse(source))
+        for start, loop, it, calls in _loops(tree)
         if not _explained(lines, start, loop)
     ]
+    if _SERVICE_SRC.search(path):
+        out += [
+            f"{path}:{line}: {why}"
+            for start, line, why in _rewritten(tree)
+            if why is not _READS_ENV or not _explained(lines, start, line, ENV_REASON)
+        ]
+    return out
 
 
 # ───────────────────────────── 前端
 
 
 _APP_SRC = re.compile(r"(^|/)web/src/")
+#: 把报错的原话直接放到界面上：提示、属性、标签里、模板字符串里
+_RAW_ERROR = re.compile(
+    r"message\.error\([^;\n]*\b(?:e|err|\w*[eE]rror)(?: as \w+\))?\??\.message\b"
+    r"|\{\(?[\w.?]*[eE]rror(?: as \w+\))?\??\.message\}"
+)
 _ANTD_IMPORT = re.compile(r"import\s*\{([^}]*)\}\s*from\s*['\"]antd['\"]", re.S)
 
 
@@ -178,6 +241,8 @@ def check_web(path: str, source: str) -> list[str]:
             report(m.start(), "列表表格用 @atlas/ui 的 DataTable，不直接用 antd 的 Table")
     for m in re.finditer(r"<Input\.Search\b", source):
         report(m.start(), "搜索框用 @atlas/ui 的 SearchInput")
+    for m in _RAW_ERROR.finditer(source):
+        report(m.start(), "报错用 @atlas/ui 的 errorText，不直接显示 error.message")
     lines = source.split("\n")
     for m in re.finditer(r"<Popconfirm\b", source):
         n = source.count("\n", 0, m.start())

@@ -7,7 +7,7 @@
  *   身份      数字员工、所配知识库它能不能读（§6.1）—— 能用这个智能体的人都能看
  *   共享      谁能用 / 改它：用户中心数据权限 AtlasAgent（§8.1），所有者维护
  */
-import { DataTable } from "@atlas/ui";
+import { DataTable, errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Descriptions, Radio, Select, Space, Switch, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
@@ -84,7 +84,7 @@ export function AuthSubjectSwitch({ detail }: { detail: AgentDetail }) {
           await setSubject.mutateAsync(next);
           message.success("已切换权限类型");
         } catch (e) {
-          message.error((e as Error).message);
+          message.error(errorText(e));
         }
       },
     });
@@ -198,7 +198,7 @@ export function SharingPanel({ detail }: { detail: AgentDetail }) {
       await qc.invalidateQueries({ queryKey: ["agents", "grants", detail.id] });
       message.success(ok);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   };
 

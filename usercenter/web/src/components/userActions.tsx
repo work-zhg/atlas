@@ -1,9 +1,10 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Input } from "antd";
 
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 
 import { showOnce, useLoginInfo } from "./common";

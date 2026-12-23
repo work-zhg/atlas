@@ -7,6 +7,7 @@
  * ★ 文件不做版本管理：永远是当前内容。文本最多读 2 MB。
  * ★ HTML 只显示源码，不渲染（数字员工写的东西一律当不可信内容）。
  */
+import { errorText } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Spin } from "antd";
 import { useEffect, useState } from "react";
@@ -60,7 +61,7 @@ export function FileViewer({ processId, path }: { processId: string; path: strin
   });
   if (kind === "other") return <div className="pcard sm muted">这种文件不能直接预览，点右上角「下载」</div>;
   if (q.isPending) return <Spin style={{ display: "block", margin: "80px auto" }} />;
-  if (q.error) return <div className="pcard sm muted">{(q.error as Error).message}</div>;
+  if (q.error) return <div className="pcard sm muted">{errorText(q.error)}</div>;
   const buf = q.data;
   if (kind === "image" || kind === "pdf") return <Binary buf={buf} path={path} kind={kind} />;
   const cut = buf.byteLength > LIMIT;

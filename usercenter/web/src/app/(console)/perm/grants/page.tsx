@@ -5,7 +5,7 @@
  * 继承来的授权写明来自哪个部门，点击跳过去；只能在来源处撤销。
  * ?subject=dept:<id> | user:<id> 直接定位（组织架构、人员详情的「授权」按钮带）。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Tree } from "antd";
 import Link from "next/link";
@@ -23,7 +23,7 @@ import {
 import { useGrantMutations } from "@/components/grantActions";
 import { CheckOption, RoleChecks, usePositions } from "@/components/grantPickers";
 import { Icon } from "@/components/Icon";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import type { GrantRow, User } from "@/lib/types";

@@ -5,6 +5,7 @@
  *
  * ★ 每人上限高于份额不报错：准入先判租户份额，多出来的那部分用不上 —— 这里只提示，不拦。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, Card, Progress, Skeleton, Tooltip } from "antd";
 import Link from "next/link";
 
@@ -70,7 +71,7 @@ export function CapacityCard() {
           </div>
         </div>
       </div>
-      {q.error && <Alert type="error" showIcon message={`读取失败：${(q.error as Error).message}`} />}
+      {q.error && <Alert type="error" showIcon message={errorText(q.error, "读取失败：")} />}
       {q.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
       {data && (
         <>

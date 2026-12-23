@@ -1,7 +1,7 @@
 "use client";
 
 /** 流程市场 · 模板详情：流程图、步骤说明、角色；运营管理员上下架、编辑，团队管理员拷贝到团队 */
-import { PageHead } from "@atlas/ui";
+import { errorText, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { useState } from "react";
 import { FlowGraph } from "@/components/FlowGraph";
 import { FieldIcon } from "@/components/FormFields";
 import { Icon, LoadError, Loading, Page } from "@/components/ui";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { FIELD_TYPES, formOf, requiredSummary } from "@/lib/form";
 import { MARKET_STATUS, RULE } from "@/lib/format";
 import { useMarketTemplate, useTemplates } from "@/lib/queries";

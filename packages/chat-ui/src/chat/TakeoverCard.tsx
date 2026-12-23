@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@atlas/ui";
 import { Alert, Button, Input, Tag } from "antd";
 import { useState } from "react";
 
@@ -160,7 +161,7 @@ export function TakeoverCard({ approval, waiting, settled }: Props) {
             showIcon
             style={{ marginTop: 12 }}
             message={open.error ? "打不开接管" : "提交失败"}
-            description={error.message}
+            description={errorText(error)}
           />
         )}
       </div>

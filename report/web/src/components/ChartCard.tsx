@@ -6,6 +6,7 @@
  * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟。
  * ★ 指标卡要迷你趋势时再发一个 spark 请求（第一个指标按时间）。
  */
+import { errorText } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
@@ -187,8 +188,8 @@ function Body({
  * 取数失败给用户看的话：按错误类型说中文，不露浏览器的原始报错（「Failed to fetch」）——
  * 产品走查 2026-12-17 #18。接口回了错误的（ApiError）用接口给的中文说明。
  */
-function fetchErrorText(error: unknown): string {
-  if (error instanceof ApiError) return error.status >= 500 ? "报表服务忙不过来了，请稍后重试" : error.message;
+function fetchErrorText(error: unknown): ReactNode {
+  if (error instanceof ApiError) return errorText(error);
   // 没拿到响应：断网、网关超时、服务没起来
   return "连不上报表服务，请检查网络后重试";
 }

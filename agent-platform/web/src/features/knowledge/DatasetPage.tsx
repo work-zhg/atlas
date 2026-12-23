@@ -4,7 +4,16 @@
  * 知识库详情：文档 / 召回测试 / 设置（doc/atlas-rag-design.html §13）。知识库属于一个知识集。
  * 上传抽屉：选文件 → 分段规则（预览）→ 提交后后台入库，列表轮询进度；也用它对单个文档重新分段。
  */
-import { DataTable, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import {
+  DataTable,
+  errorText,
+  ListToolbar,
+  PageHead,
+  RowActions,
+  SearchInput,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import {
   Alert,
   App,
@@ -78,7 +87,7 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
-  if (error) return <Alert type="error" showIcon message={(error as Error).message} style={{ margin: 24 }} />;
+  if (error) return <Alert type="error" showIcon message={errorText(error)} style={{ margin: 24 }} />;
   if (!ds) return null;
   const setName = set.data?.name ?? "知识集";
   return (
@@ -150,7 +159,7 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
       await act.mutateAsync(fn);
       if (ok) message.success(ok);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -351,7 +360,7 @@ function UploadDrawer({
     try {
       setPreview(await kbApi.estimate(form));
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -401,7 +410,7 @@ function UploadDrawer({
           await supersede.mutateAsync(hints);
           message.success("已设为新版本");
         } catch (e) {
-          message.error((e as Error).message);
+          message.error(errorText(e));
         }
       },
     });
@@ -428,7 +437,7 @@ function UploadDrawer({
       setPreview(undefined);
       onClose();
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -693,7 +702,7 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
       setView("records");
       setResult(await hit.mutateAsync(undefined));
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -925,7 +934,7 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       await save.mutateAsync(body);
       message.success("已保存");
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 
@@ -938,7 +947,7 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       onOk: () =>
         del.mutateAsync(undefined).then(
           () => router.replace(`/knowledge/sets/${ds.set_id}`),
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 

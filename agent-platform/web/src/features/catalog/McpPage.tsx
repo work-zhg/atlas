@@ -5,7 +5,7 @@
  *
  * ★ 公开服务谁都能用；私有服务要有人给你的 Key 授权（可以细到工具）。管理员能接入新服务。
  */
-import { CardGrid, CountFilter, EmptyState, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { CardGrid, CountFilter, EmptyState, errorText, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
@@ -47,7 +47,7 @@ export function GwGate({ children }: { children: (me: GwMe) => ReactNode }) {
   if (meQ.error) {
     return (
       <PageFrame>
-        <Alert type="error" showIcon message="暂时连不上 MCP 服务" description={meQ.error.message} />
+        <Alert type="error" showIcon message="暂时连不上 MCP 服务" description={errorText(meQ.error)} />
       </PageFrame>
     );
   }
@@ -132,7 +132,7 @@ function ServicesList({ me }: { me: GwMe }) {
         </>
       }
     >
-      {servicesQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={servicesQ.error.message} />}
+      {servicesQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(servicesQ.error)} />}
       {servicesQ.isPending ? (
         <Skeleton active paragraph={{ rows: 6 }} />
       ) : rows.length === 0 ? (
@@ -282,7 +282,7 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
           message.success(`已接入「${d.display_name}」，${d.tools.length} 个工具`);
           onCreated(d.name);
         },
-        onError: (e) => message.error(e.message),
+        onError: (e) => message.error(errorText(e)),
       },
     );
   };

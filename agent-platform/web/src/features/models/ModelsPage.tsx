@@ -7,7 +7,7 @@
  * ★ 从模型市场添加的模型也在这里（来源「模型市场」）：没有线路，能力、价格改不了；
  *   管理员能改谁能选、授权、在本企业停用、移除。
  */
-import { CountFilter, DataTable, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
+import { CountFilter, DataTable, errorText, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Drawer, Segmented, Skeleton, Tabs, Tag } from "antd";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
@@ -37,7 +37,7 @@ export function MgGate({ children }: { children: (me: MgMe) => ReactNode }) {
   if (meQ.error) {
     return (
       <PageFrame>
-        <Alert type="error" showIcon message="暂时连不上模型服务" description={meQ.error.message} />
+        <Alert type="error" showIcon message="暂时连不上模型服务" description={errorText(meQ.error)} />
       </PageFrame>
     );
   }
@@ -108,13 +108,13 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
             message.success(`已删除 ${m.name}${r.keys_updated ? `，更新了 ${r.keys_updated} 把 Key` : ""}`);
             setDetail(undefined);
           },
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
   const setEnabled = (m: MgModel, enabled: boolean) =>
     toggle.mutate(
       { id: m.id, enabled },
-      { onSuccess: () => message.success(enabled ? "已启用" : "已停用"), onError: (e) => message.error(e.message) },
+      { onSuccess: () => message.success(enabled ? "已启用" : "已停用"), onError: (e) => message.error(errorText(e)) },
     );
 
   const removeFromTenant = (m: MgModel, adoption: string) =>
@@ -129,13 +129,13 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
             message.success(`已移除 ${m.display_name}`);
             setDetail(undefined);
           },
-          (e: Error) => message.error(e.message),
+          (e: Error) => message.error(errorText(e)),
         ),
     });
 
   /** 从模型市场添加的：线路、能力、价格归平台，这里只管谁能选、在本企业停用、移除 */
   const marketOps = (m: MgModel, { adoption_id: id, adoption_enabled: enabled }: NonNullable<MgModel["market"]>): RowActionItem[] => {
-    const done = (text: string) => ({ onSuccess: () => message.success(text), onError: (e: Error) => message.error(e.message) });
+    const done = (text: string) => ({ onSuccess: () => message.success(text), onError: (e: Error) => message.error(errorText(e)) });
     const open = m.visibility === "public";
     return [
       !open && { key: "grant", label: "授权", primary: true, onClick: () => setGranting(m.id) },

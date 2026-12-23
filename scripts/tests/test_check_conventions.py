@@ -87,6 +87,73 @@ def test_web_rules() -> None:
     assert conventions.check("packages/ui/src/DataTable.tsx", bad) == []
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "onError: (e) => message.error(e.message),",
+        "message.error((err as Error).message);",
+        "message.error(`没有保存成功：${e.message}`);",
+        "<Alert message={q.error.message} />",
+        "<Alert description={(error as Error).message} />",
+        "<p>{filesQ.error?.message}</p>",
+    ],
+)
+def test_errors_are_shown_with_the_shared_component(line: str) -> None:
+    (found,) = conventions.check(TSX, line)
+    assert "errorText" in found
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "message.error(errorText(e));",
+        '<Alert message={errorText(q.error, "读取失败：")} />',
+        "setErr(`应用不了：${e.message}`);",
+        "<div>{issue.message}</div>",
+    ],
+)
+def test_other_messages_are_fine(line: str) -> None:
+    assert conventions.check(TSX, line) == []
+
+
 def test_the_repository_is_clean() -> None:
     done = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout
+
+
+SERVICE = "x/services/x/src/atlas_x/app.py"
+
+
+@pytest.mark.parametrize(
+    ("source", "why"),
+    [
+        ("def uuid7():\n    pass", "atlas_base"),
+        ("def _uuid7():\n    pass", "atlas_base"),
+        ("import logging\nlogging.basicConfig(level=1)", "日志"),
+        ("def f():\n    dictConfig({})", "日志"),
+        ("engine = create_async_engine(url)", "make_engine"),
+        ('import os\nx = os.environ.get("A")', "Settings"),
+        ('import os\nx = os.getenv("A")', "Settings"),
+        ("from os import environ", "Settings"),
+        ('# 就要读\nx = os.environ["A"]', "Settings"),
+    ],
+)
+def test_services_use_the_shared_code(source: str, why: str) -> None:
+    (found,) = conventions.check(SERVICE, source)
+    assert why in found
+
+
+@pytest.mark.parametrize(
+    ("path", "source"),
+    [
+        (SERVICE, '# 读环境变量：别人规定的名字\nx = os.environ["A"]'),
+        (SERVICE, "from atlas_base import uuid7\nx = uuid7()"),
+        (SERVICE, "from os import path"),
+        # 公共库自己要写这些；迁移、测试不管
+        ("infra-platform/libs/x/src/atlas_x/db.py", "create_async_engine(url)"),
+        ("x/services/x/src/atlas_x/migrations/env.py", "create_async_engine(url)"),
+        ("x/services/x/tests/conftest.py", 'import os\nos.environ["A"] = "1"'),
+    ],
+)
+def test_other_places_may_write_their_own(path: str, source: str) -> None:
+    assert conventions.check(path, source) == []

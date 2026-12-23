@@ -4,7 +4,7 @@
  * 流程市场：产品自带的流程模板，不属于任何租户（同技能市场）。运营管理员（系统租户 · 流程市场读写）
  * 新建、编辑、发布、上下架；租户的团队管理员只能拷贝到自己的团队再改。
  */
-import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
+import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
 import Link from "next/link";
@@ -13,7 +13,7 @@ import { useState } from "react";
 
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
 import { Empty, Icon, Loading, Page } from "@/components/ui";
-import { api, errorText } from "@/lib/api";
+import { api } from "@/lib/api";
 import { MARKET_STATUS } from "@/lib/format";
 import { useMarket, useTemplates } from "@/lib/queries";
 import { summary } from "@/lib/structure";

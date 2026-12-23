@@ -2,20 +2,14 @@
 
 /** 运营中心各页共用的小件：方形图标、头像、状态标签、用量条、只显示一次的凭据。
  *  样子与 Atlas、用户中心同一套（agent-platform/doc/prototype/opscenter.html）。 */
+import { errorText } from "@atlas/ui";
 import { Alert, Button, Tag, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
-import { ApiError } from "@/lib/api";
 import { KIND_LABEL, bytes, limit } from "@/lib/format";
 import type { Tenant } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
-  if (e instanceof Error) return e.message;
-  return String(e);
-}
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;

@@ -16,13 +16,16 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Record<string, unknown>;
+  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
+  readonly requestId: string;
 
-  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}, requestId = "") {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -71,14 +74,14 @@ async function send(make: () => Promise<Response>): Promise<Response> {
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  let payload: { code?: string; message?: string; details?: Record<string, unknown> } = {};
+  let payload: { code?: string; message?: string; details?: Record<string, unknown>; request_id?: string } = {};
   try {
     payload = await res.json();
   } catch {
     /* 非 JSON 错误体（网关的 413 之类） */
   }
-  const message = res.status === 413 ? "文件太大，传不上去" : (payload.message ?? res.statusText);
-  return new ApiError(res.status, payload.code ?? `HTTP_${res.status}`, message, payload.details);
+  const message = res.status === 413 ? "文件太大，传不上去" : (payload.message ?? `请求失败（${res.status}）`);
+  return new ApiError(res.status, payload.code ?? `HTTP_${res.status}`, message, payload.details, payload.request_id);
 }
 
 async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
@@ -117,8 +120,4 @@ export async function putFile<T>(path: string, file: Blob, query?: Query): Promi
   );
   if (!res.ok) throw await toError(res);
   return (await res.json()) as T;
-}
-
-export function errorText(e: unknown): string {
-  return e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
 }

@@ -18,6 +18,7 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  errorText,
   ItemCard,
   ListToolbar,
   PageHead,
@@ -114,7 +115,7 @@ export function KnowledgeListPage() {
       }
     >
       {uploadPick && <UploadTargetModal sets={data?.data ?? []} onClose={() => setUploadPick(false)} />}
-      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={(error as Error).message} />}
+      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(error)} />}
       {isPending ? (
         <Skeleton active />
       ) : list.length === 0 && docs.length === 0 ? (
@@ -217,7 +218,7 @@ function CreateSetModal({ open, onClose }: { open: boolean; onClose: () => void 
       onClose();
       router.push(`/knowledge/sets/${s.id}`);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   }
 

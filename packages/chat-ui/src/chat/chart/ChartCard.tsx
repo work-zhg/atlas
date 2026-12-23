@@ -10,13 +10,12 @@
  *   快照里，永远看得到。
  * ★ 卡片只读：想改让模型重画一张。分享页（只读对话）只保留查看数据和下载图片。
  */
-import { DataTable } from "@atlas/ui";
+import { copyText, DataTable } from "@atlas/ui";
 import { App as AntdApp, Button, Modal, Tooltip } from "antd";
 import { Component, memo, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import { Icon } from "../../components/Icon";
 import { cannotDraw, chartLabel, chartTable, chartTitle, chartTsv } from "../../lib/chart";
-import { copyText } from "../../lib/clipboard";
 import type { ChartSnapshot } from "../../lib/events";
 import styles from "../chat.module.css";
 import { useConversationReadOnly } from "../readOnly";

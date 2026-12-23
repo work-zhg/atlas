@@ -4,6 +4,7 @@ import { Button, Dropdown, Empty, Table, type TableProps } from "antd";
 import type { AnyObject } from "antd/es/_util/type";
 import type { MouseEvent, ReactNode } from "react";
 
+import { errorText } from "./error";
 import { MoreGlyph } from "./glyphs";
 import styles from "./ui.module.css";
 
@@ -77,15 +78,13 @@ export function DataTable<T extends AnyObject>({
   return (
     <>
       <div className={styles.stale} role="alert">
-        刷新失败，下面是之前取到的：{reason(error)}
+        刷新失败，下面是之前取到的：{errorText(error)}
         {onRetry && <a onClick={onRetry}>重试</a>}
       </div>
       {body}
     </>
   );
 }
-
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function Blank({ children }: { children: ReactNode }) {
   return (
@@ -98,7 +97,7 @@ function Blank({ children }: { children: ReactNode }) {
 function Failed({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
     <div className={styles.empty} role="alert">
-      <div>没有取到数据：{reason(error)}</div>
+      <div>没有取到数据：{errorText(error)}</div>
       {onRetry && (
         <Button size="small" style={{ marginTop: 10 }} onClick={onRetry}>
           重试

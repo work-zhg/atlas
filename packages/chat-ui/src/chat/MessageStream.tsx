@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText, errorText } from "@atlas/ui";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
 import { useEffect, useRef, type ReactNode } from "react";
 
@@ -7,7 +8,6 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
-import { copyText } from "../lib/clipboard";
 import { relativeTime } from "../lib/format";
 import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
 import { APPROVAL_MODE_LABEL, type AgentModeData, type ApprovalMode } from "../lib/events";
@@ -389,7 +389,7 @@ function AssistantTurnBody({
           showIcon
           style={{ marginTop: "var(--s-3)" }}
           message="这一轮没有完成"
-          description={state.error.message}
+          description={errorText(state.error)}
         />
       )}
       {state.status === "cancelled" && (
@@ -605,7 +605,7 @@ export function MessageStream({
               message="这一轮没有完成"
               description={
                 <>
-                  {live.error.message}
+                  {errorText(live.error)}
                   {failureHint && <div style={{ marginTop: 4, color: "var(--fg-3)" }}>{failureHint}</div>}
                 </>
               }
@@ -632,7 +632,7 @@ export function MessageStream({
             showIcon
             icon={<Icon name="warn" size={16} />}
             message="事件流连接失败"
-            description={streamError.message}
+            description={errorText(streamError)}
           />
         </div>
       )}

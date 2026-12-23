@@ -18,7 +18,7 @@ import { Icon } from "@/components/Icon";
 import styles from "@/components/shell/shell.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { relativeTime } from "@/lib/format";
-import { useDebounced } from "@atlas/ui";
+import { errorText, useDebounced } from "@atlas/ui";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;
@@ -67,7 +67,7 @@ function RenameModal({ thread, onClose }: { thread: Thread; onClose: () => void 
       onOk={() =>
         rename.mutate(title.trim() || thread.title, {
           onSuccess: onClose,
-          onError: (e) => message.error(`没有保存成功：${e.message}`),
+          onError: (e) => message.error(errorText(e, "没有保存成功：")),
         })
       }
     >
@@ -113,7 +113,7 @@ export function ThreadHistory() {
             if (pathname === `/chat/${t.id}`) router.push("/");
           },
           (e: Error) => {
-            message.error(`没有删除成功：${e.message}`);
+            message.error(errorText(e, "没有删除成功："));
           },
         ),
     });

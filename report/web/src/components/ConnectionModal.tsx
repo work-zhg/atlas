@@ -4,6 +4,7 @@
  * 添加 / 修改分析库（报表管理员）：先选类型，再填地址、库、账号；测试连接通过才能保存（服务端再测一次）。
  * 密码交给 KMS 加密保存，不回显；改的时候不填 = 不改。账号能写数据时提醒换只读账号，不拦。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Input, InputNumber, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
@@ -12,7 +13,6 @@ import { ApiError, api } from "@/lib/api";
 import { useConnectionKinds } from "@/lib/hooks";
 import type { Connection, DbKind, TestReport } from "@/lib/types";
 
-import { errorText } from "./common";
 import { Icon } from "./Icon";
 
 interface Form {

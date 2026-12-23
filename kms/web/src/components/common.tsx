@@ -2,20 +2,14 @@
 
 /** kms-ui 各页共用的小件：错误、方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
  *  样子对着原型 agent-platform/doc/prototype/kms.html。 */
+import { errorText } from "@atlas/ui";
 import { Alert, Input, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
-import { ApiError } from "@/lib/api";
 import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
 
 import { Icon, type IconName } from "./Icon";
-
-export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
-  if (e instanceof Error) return e.message;
-  return String(e);
-}
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;

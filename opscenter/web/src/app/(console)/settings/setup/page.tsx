@@ -12,14 +12,14 @@
  *   开通时 Atlas 按配置装技能、在 MCP 网关替企业登记服务，再建通用助手带上它们；装不上、登记不上的
  *   写进初始化结果，不卡住开通。
  */
-import { DataTable, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { KindTag } from "@atlas/mcp-forms-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Form, Input, Select, Space, Switch, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, SystemIcon, errorText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, SystemIcon } from "@/components/common";
 import { type SetupItem, useSetupItems } from "@/components/setup";
 import { sys } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";

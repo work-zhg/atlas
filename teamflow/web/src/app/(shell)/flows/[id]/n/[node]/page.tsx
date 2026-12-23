@@ -11,6 +11,7 @@
  * ★ 只有负责人、步骤在进行中才能下指令；其余时候对话只读（卡片也只读）。
  * ★ 页面上不再有「暂停数字员工」（后端叫接管）的入口；已经被接管的步骤仍显示谁暂停了，负责人可以让它继续。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Drawer, Input } from "antd";
 import Link from "next/link";
@@ -21,7 +22,7 @@ import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type 
 
 import { Decide, Delivered, History, Submit, Workspace, type PanelProps } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
-import { api, ApiError, errorText } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
 import { useNode } from "@/lib/queries";

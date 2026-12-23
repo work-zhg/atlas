@@ -7,6 +7,7 @@
  *   接口地址与身份头由外层 <AtlasClientProvider> 注入；嵌入方差异只经 props 表达
  *   （只读、头部右侧的按钮、流状态回调），不在这里写任何嵌入方的业务。
  */
+import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -161,7 +162,7 @@ export function ThreadConversation({
         ? { label: "等待子智能体", color: "processing" }
         : { label: "运行中", color: "success" };
 
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<ReactNode>(null);
   const handleSend = useCallback(
     async (text: string, files: File[] = []) => {
       await beforeSend?.();
@@ -171,7 +172,7 @@ export function ThreadConversation({
       try {
         paths = uploadFile ? await Promise.all(files.map((f) => uploadFile(f))) : [];
       } catch (e) {
-        setUploadError((e as Error).message);
+        setUploadError(errorText(e));
         throw e;
       }
       // ★ 不 reset 流：那会把会话流的游标一起归零。上一轮的轨迹由新一轮的 run.started 清掉。
@@ -323,7 +324,7 @@ export function ThreadConversation({
 
       {sendMessage.isError && (
         <div style={{ maxWidth: 820, margin: "0 auto var(--s-3)", padding: "0 var(--s-6)", width: "100%" }}>
-          <Alert type="error" showIcon message="发送失败" description={sendMessage.error.message} closable />
+          <Alert type="error" showIcon message="发送失败" description={errorText(sendMessage.error)} closable />
         </div>
       )}
 

@@ -13,6 +13,7 @@
  * ★ 工作目录常是几个对话共用的：默认只列「这次对话」开始之后新建或改过的，整个目录放第二个页签；
  *   缓存目录、隐藏文件默认不列（产品走查 2026-12-17 #3）。
  */
+import { errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Drawer, Empty, Segmented, Skeleton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -137,7 +138,7 @@ export function FilesDrawer({
     try {
       await downloadThreadFile(threadId, path);
     } catch (err) {
-      message.error((err as Error).message);
+      message.error(errorText(err));
     } finally {
       setBusy(undefined);
     }
@@ -152,7 +153,7 @@ export function FilesDrawer({
       message.success(`已上传 ${picked.length} 个文件`);
       void refetch();
     } catch (err) {
-      message.error((err as Error).message);
+      message.error(errorText(err));
     } finally {
       setUploading(false);
     }
@@ -302,7 +303,7 @@ export function FilesDrawer({
         )}
         {filesQ.isPending && <Skeleton active paragraph={{ rows: 4 }} />}
         {filesQ.error && (
-          <p style={{ color: "var(--danger)", fontSize: 12.5 }}>加载失败：{filesQ.error.message}</p>
+          <p style={{ color: "var(--danger)", fontSize: 12.5 }}>加载失败：{errorText(filesQ.error)}</p>
         )}
         {filesQ.data && !filesQ.data.configured && (
           <Empty

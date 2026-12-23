@@ -7,7 +7,7 @@
  * 也可以共享给数字员工（某个智能体的身份，doc/digital-employee-design.html §6）：
  * 以 Agent 为权限的智能体按它检索 —— 共享给它 = 共享给这个智能体的所有使用者，所以选到时强提示。
  */
-import { DataTable } from "@atlas/ui";
+import { DataTable, errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Radio, Select, Space, Tag, TreeSelect, Typography } from "antd";
 import { useMemo, useState } from "react";
@@ -59,7 +59,7 @@ export function SharingTab({ ds }: { ds: Dataset }) {
       await qc.invalidateQueries({ queryKey: ["kb", "grants", ds.id] });
       message.success(ok);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error(errorText(e));
     }
   };
 

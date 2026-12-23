@@ -9,7 +9,7 @@
  *
  * 页面标题、导航由宿主自己画；这里只管面板本身。
  */
-import { DataTable, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
+import { DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, Button, type TableColumnType, Typography } from "antd";
 import { useMemo, useState } from "react";
 
@@ -101,7 +101,7 @@ export function JobsPanel({ endpoint, headers, refresh }: JobsPanelProps) {
       </div>
 
       {q.error ? (
-        <Alert type="error" showIcon message="读取定时任务失败" description={q.error.message} />
+        <Alert type="error" showIcon message="读取定时任务失败" description={errorText(q.error)} />
       ) : (
         <DataTable<JobRow>
           rowKey="type"

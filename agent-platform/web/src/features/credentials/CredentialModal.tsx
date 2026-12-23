@@ -13,8 +13,9 @@
  * ★ 原文不回显：编辑时不填 = 不改。网站取自 /v1/credential-sites，「其他地址」现填（SSH 的第一次用时
  *   服务端连过去记住主机公钥，连不上当场报错）。
  */
+import { errorText } from "@atlas/ui";
 import { Alert, Button, Input, Modal, Segmented, Switch, Typography } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type Credential,
@@ -53,7 +54,7 @@ type KeyState =
   | { st: "checking" }
   | { st: "ok"; info: SshInspect }
   | { st: "locked" }
-  | { st: "bad"; message: string };
+  | { st: "bad"; message: ReactNode };
 
 /** 用户刚填的其他地址（还没保存过，接口里没有）。hostPort：「主机」或「主机:端口」 */
 function customSite(hostPort: string, host: string): CredentialSite {
@@ -112,7 +113,7 @@ export function CredentialModal(props: CredentialModalProps) {
   const [value, setValue] = useState(editing && editing.kind === "env" && !editing.secret ? editing.value ?? "" : "");
   const [note, setNote] = useState(editing?.note ?? "");
   const [register, setRegister] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
 
   // ── 网站
   const allSites = useMemo(() => {
@@ -177,7 +178,7 @@ export function CredentialModal(props: CredentialModalProps) {
           },
           onError: (e) => {
             if (e instanceof ApiError && e.kind === "private_key_passphrase_required") setKeyState({ st: "locked" });
-            else setKeyState({ st: "bad", message: e.message });
+            else setKeyState({ st: "bad", message: errorText(e) });
           },
         },
       );
@@ -282,7 +283,7 @@ export function CredentialModal(props: CredentialModalProps) {
       }
       onSaved(saved);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }
 

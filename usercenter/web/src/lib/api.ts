@@ -12,13 +12,16 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Record<string, unknown>;
+  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
+  readonly requestId: string;
 
-  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}, requestId = "") {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -86,13 +89,13 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   let res = await send();
   if (res.status === 401 && !NO_REFRESH.has(path) && (await refreshSession())) res = await send();
   if (!res.ok) {
-    let payload: { code?: string; message?: string; details?: Record<string, unknown> } = {};
+    let payload: { code?: string; message?: string; details?: Record<string, unknown>; request_id?: string } = {};
     try {
       payload = await res.json();
     } catch {
       /* 非 JSON 错误体 */
     }
-    throw new ApiError(res.status, payload.code ?? `HTTP_${res.status}`, payload.message ?? res.statusText, payload.details);
+    throw new ApiError(res.status, payload.code ?? `HTTP_${res.status}`, payload.message ?? `请求失败（${res.status}）`, payload.details, payload.request_id);
   }
   return (await res.json()) as T;
 }
@@ -104,7 +107,3 @@ export const api = {
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
   del: <T,>(path: string, query?: Query) => request<T>("DELETE", path, undefined, query),
 };
-
-export function errorText(e: unknown): string {
-  return e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e);
-}
