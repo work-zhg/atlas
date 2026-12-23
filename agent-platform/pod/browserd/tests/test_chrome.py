@@ -11,6 +11,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -45,25 +46,30 @@ def _free_port() -> int:
 def chrome(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
     port = _free_port()
     profile = tmp_path_factory.mktemp("profile")
-    proc = subprocess.Popen(
-        [
-            str(CHROME),
-            "--headless=new",
-            f"--remote-debugging-port={port}",
-            "--remote-debugging-address=127.0.0.1",
-            f"--user-data-dir={profile}",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "about:blank",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    log = tmp_path_factory.mktemp("log") / "chrome.log"
+    with log.open("wb") as err:
+        proc = subprocess.Popen(
+            [
+                str(CHROME),
+                "--headless=new",
+                f"--remote-debugging-port={port}",
+                "--remote-debugging-address=127.0.0.1",
+                f"--user-data-dir={profile}",
+                # 和 Pod 里一样：Linux 容器、CI 机器上没有可用的用户命名空间，Chromium 的沙盒起不来
+                *(["--no-sandbox"] if sys.platform == "linux" else []),
+                "--no-first-run",
+                "--no-default-browser-check",
+                "about:blank",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=err,
+        )
     deadline = time.monotonic() + 20
     from atlas_browserd.supervisor import cdp_version
 
     while cdp_version(port) is None:
-        assert time.monotonic() < deadline, "Chrome 没起来"
+        up = proc.poll() is None and time.monotonic() < deadline
+        assert up, f"Chrome 没起来：{log.read_text(errors='replace')[-1500:]}"
         time.sleep(0.2)
     yield port
     proc.terminate()
