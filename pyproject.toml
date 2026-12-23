@@ -8,6 +8,12 @@ dependencies = ["atlas-acp", "atlas-agent", "atlas-appconfig", "atlas-base", "at
 # Workspace root is a container, not an installable package.
 [tool.uv]
 package = false
+# 别的包限制得比需要的紧，自己放开的
+override-dependencies = [
+  # fastembed 0.8.0 写的是 <13，但它只在图片模型里用到 pillow（我们只用文本模型）；
+  # 12.x 打开恶意图片会越界写内存，13 修了，知识库要解析用户上传的图片
+  "pillow>=13",
+]
 
 [tool.uv.workspace]
 members = [

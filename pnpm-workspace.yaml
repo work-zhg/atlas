@@ -17,3 +17,7 @@ allowBuilds:
   esbuild: true
   # next/image 生产图片优化的依赖
   sharp: true
+
+# next 把 postcss 钉在 8.4.31，它有漏洞，8.5.18 修了
+overrides:
+  next>postcss: ^8.5.18
