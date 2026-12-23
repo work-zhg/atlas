@@ -118,7 +118,11 @@ class Env:
             "source_app": None,
             "agent_uuid": uuid4(),
         }
-        return SimpleNamespace(**{**values, **kw})
+        thread = SimpleNamespace(**{**values, **kw})
+        thread.place_on = lambda device, folder: thread.__dict__.update(
+            device_uuid=device, device_project_dir=folder
+        )
+        return thread
 
     async def run(self, thread: Any, cli: CliSpec) -> list[TraceEvent]:
         spec = SimpleNamespace(

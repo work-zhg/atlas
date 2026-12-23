@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import logging
 
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 
 from .audit import AuditAction, AuditLog, RequestMeta
 from .audit.retention import RetentionPolicy
-from .db.types import utcnow
 from .wiring import Kms
 
 __all__ = ["AuditPurgeJob", "KeyRotationJob", "VersionDestroyJob"]

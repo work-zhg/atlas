@@ -1,0 +1,32 @@
+# accounts 的部署配置模板。由 scripts/config_files.py 按代码生成，不要手改。
+# 本机开发：复制成 config/accounts.yaml 再改。集群：改 deploy/local/config/accounts.yaml。
+# 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
+# 不在这里的是系统参数，在运营中心改。
+
+# PostgreSQL 的地址，带管理员账号的名字（不带口令），库随便指一个
+# 【必填】
+database_url: "postgresql://atlas@localhost:5433/postgres"
+
+# Redis 的地址，不带库号
+# 【必填】
+redis_url: "redis://localhost:6380"
+
+# 各服务的 Secret 写在哪个命名空间
+# secret_namespace: "atlas-system"
+
+# 不归这里管、但也不许服务账号连的库。★ PostgreSQL 里新建的库默认谁都能连
+# closed_databases: ["postgres"]
+
+# 服务 → 它的账号
+# services: {}
+
+# ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# 管理员口令
+# database_admin_password:
+
+# 还没换成上面那个口令时（刚装好）用的
+# database_initial_password: "atlas"
+
+# Redis 管理员（atlas-admin）的口令，第一次跑时按它建
+# redis_admin_password:

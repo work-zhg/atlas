@@ -18,12 +18,12 @@ from typing import Any
 import httpcore
 import httpx
 import pytest
+from atlas_base import uuid7
 from atlas_kmsclient import KmsClient
 from atlas_modelgateway.accounts import AccountInput, AccountService
 from atlas_modelgateway.crypto import SecretCipher
 from atlas_modelgateway.db.models import GwApiKey, GwModelCall
 from atlas_modelgateway.db.session import get_sessionmaker
-from atlas_modelgateway.db.types import uuid7
 from atlas_modelgateway.gateway.app import build_runtime, create_gateway_app
 from atlas_modelgateway.gateway.config import ConfigSnapshot
 from atlas_modelgateway.gateway.format.codecs import AnthropicCodec, OutContext
@@ -796,3 +796,23 @@ async def test_account_probe_handles_no_list_models_and_embedding_routes() -> No
                 assert "/openai/embeddings" in paths
     finally:
         await client.aclose()
+
+
+async def test_partitions_are_made_ahead_and_the_current_month_is_never_dropped() -> None:
+    from datetime import UTC, datetime
+
+    from atlas_modelgateway.shared.partitions import PartitionKeeper
+
+    sm = get_sessionmaker()
+    keeper = PartitionKeeper(sm)
+    now = datetime.now(UTC)
+    old = datetime(2020, 11, 30, 23, tzinfo=UTC)
+    await keeper.ensure(old)  # 2020 年 11、12 月
+    await keeper.ensure(now)
+    await keeper.ensure(now)  # 有了就跳过
+    dropped = await keeper.drop_before(datetime(2020, 12, 15, tzinfo=UTC))
+    assert dropped == ["gw_model_call_202011"], "截止时间所在的月份还有没到期的，整块留着"
+    # 截止时间写错了（写成将来）：本月和以后的照样删不掉
+    dropped = await keeper.drop_before(datetime(2999, 1, 1, tzinfo=UTC))
+    assert "gw_model_call_202012" in dropped
+    assert not [name for name in dropped if name >= f"gw_model_call_{now:%Y%m}"]

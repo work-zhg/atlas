@@ -1,23 +1,21 @@
-"""server 侧领域错误 → HTTP 状态码。
-
-统一错误体（文档 §11）：{"error": {"kind", "message", "details"}}
-engine 的 EngineError 由 main.py 另有一条处理链路。
+"""server 侧领域错误 → HTTP 状态码。怎么翻译成响应见 atlas_servicekit.errors；接口错误体在过渡期
+还带着原来的 {"error": {"kind", "message", "details"}}（api/errors.py），kind 是小写的 code。
 """
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from atlas_engine.contracts import SYSTEM_BUSY
+from atlas_base import SYSTEM_BUSY
+from atlas_base import AppError as BaseAppError
 
 
-class AppError(Exception):
+class AppError(BaseAppError):
     status_code: int = 400
     kind: str = "bad_request"
 
     def __init__(self, message: str, **details: Any) -> None:
-        super().__init__(message)
-        self.message = message
+        super().__init__(self.kind.upper(), message)
         self.details = details
 
 

@@ -10,12 +10,13 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 
 __all__ = ["ClosedTenant", "Outlet", "OutletStatus", "account_name", "database_name"]
 

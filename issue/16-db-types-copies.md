@@ -22,3 +22,7 @@
 新建叶子库 `atlas_dbtypes`，新服务直接用，老服务顺手迁移。或者明确记录为有意取舍。
 
 **成本**：小。每个服务改 import，不涉及数据。
+
+## 处理（2026-12-23，已修）
+
+编号、当前时间收到 `atlas_base`，列类型和连接池收到 `atlas_servicekit`，各服务自己的那份已删；`scripts/check_conventions.py` 会查有没有再写一份。

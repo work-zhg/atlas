@@ -15,9 +15,10 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
+from atlas_base import utcnow
 from atlas_engine.contracts.events import Answer, EventType, Thinking
 from atlas_engine.runtime.translator import preview_args
 
@@ -307,10 +308,6 @@ class StopMapping:
 # ═══════════════════════════════════ 一轮的状态 ═══════════════════════════════════
 
 
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
 class AnswerBuffer(Answer):
     """这一轮的回答正文累积，以及本轮失败了哪些工具：用来判断「工具被挡下、CLI 一个字没说」。"""
 
@@ -357,7 +354,7 @@ class CliUpdateTranslator:
         self,
         redact: Callable[[str], str] | None = None,
         platform: PlatformToolResults | None = None,
-        clock: Callable[[], datetime] = _utcnow,
+        clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self.answer = AnswerBuffer()
         #: 思考按次分块、带用时（与 native 同形：delta 带 block，结束给 thinking.completed）

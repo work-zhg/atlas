@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +32,6 @@ from ..check.package import Limits, RawPackage
 from ..check.scanner import LayerResult
 from ..check.service import PackageCheck
 from ..db.models import Skill, SkillVersion
-from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Invalid, NotFound
 from ..schemas import (
     RevokedSkill,

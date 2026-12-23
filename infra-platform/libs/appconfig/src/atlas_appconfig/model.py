@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from .db import uuid7
+from atlas_base import utcnow, uuid7
+
 from .key import ConfigScope
 from .types import ValueType
 
@@ -25,10 +26,6 @@ class VersionConflict(RuntimeError):
         self.name, self.expected, self.current = name, expected, current
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass
 class ConfigRevision:
     """一条配置的一个版本，只追加。回滚就是把旧版本的值再写成一个新版本。"""
@@ -38,7 +35,7 @@ class ConfigRevision:
     value: Any | None
     note: str
     changed_by: str
-    created_at: datetime = field(default_factory=_now)
+    created_at: datetime = field(default_factory=utcnow)
     uuid: UUID = field(default_factory=uuid7)
 
 
@@ -58,8 +55,8 @@ class ConfigItem:
     version: int = 1
     description: str = ""
     updated_by: str = SYSTEM
-    updated_at: datetime = field(default_factory=_now)
-    created_at: datetime = field(default_factory=_now)
+    updated_at: datetime = field(default_factory=utcnow)
+    created_at: datetime = field(default_factory=utcnow)
     uuid: UUID = field(default_factory=uuid7)
 
     @classmethod
@@ -95,7 +92,7 @@ class ConfigItem:
             checked,
             self.version + 1,
             by,
-            _now(),
+            utcnow(),
         )
         return ConfigRevision(self.uuid, self.version, checked, note, by, self.updated_at)
 

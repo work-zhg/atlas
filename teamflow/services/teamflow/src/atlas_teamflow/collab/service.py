@@ -16,10 +16,10 @@ from collections.abc import Collection, Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid
 from ..notices import NODE_PENDING
 from ..outbound import acting_as

@@ -225,6 +225,9 @@ kubectl -n atlas-system exec deploy/atlas-usercenter -- python -m atlas_usercent
 ```bash
 make lint          # ruff
 make arch          # 依赖方向（import-linter）
+make hooks         # 提交前自动查格式和密钥（每个克隆跑一次就行）
+make types routes  # 类型错误、没写明返回什么的接口：不许比 scripts/ratchet.json 里记的多
+make test COV=--cov && make coverage   # 测试覆盖率：同样不许变低
 make web-check     # 前端类型检查
 make web-gen       # 从运行中的 Agent 服务重新生成前端的 API 类型（结果要提交）
 make smoke         # 部署后的冒烟（会真实调用模型）
@@ -241,7 +244,7 @@ uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各�
 ```
 
 > ⚠️ Agent 服务的测试会清空所连数据库里的数据，千万别指向开发库。
-> 一次跑全部测试目录（`make test` / `make check`）现在会在收集阶段失败：几个服务的 `conftest.py` 同名，互相顶掉。
+> 跑全部用 `make test`（一个目录一个进程）。别直接 `pytest` 不带目录：几个服务的 `conftest.py` 同名，会互相顶掉。
 
 ---
 

@@ -7,14 +7,13 @@
 """
 
 from .executor import Progress, TaskExecutor, TaskFailure, Work
-from .kube import KubeClient, SyncPods
+from .kube import SyncPods
 from .sweep import SweepJob
 from .sync import SyncExecutor
 from .transform import TransformExecutor
 from .worker import Worker
 
 __all__ = [
-    "KubeClient",
     "Progress",
     "SweepJob",
     "SyncExecutor",

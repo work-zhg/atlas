@@ -119,7 +119,7 @@ async def _handle(
         caller_code=(request.headers.get("x-caller-app") or "").strip()[:64] or None,
         actor_uid=uuid_header(request, "x-uid"),
         tenant_uuid=uuid_header(request, "x-tenant-id"),
-        request_id=request_id(request),
+        request_id=request_id(),
         instance=kms.settings.instance,
     )
     async with kms.sessions() as session:

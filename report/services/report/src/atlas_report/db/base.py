@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from atlas_base import utcnow
+from atlas_servicekit import UTCDateTime
 from sqlalchemy import BigInteger, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from .types import UTCDateTime, utcnow
 
 __all__ = ["Base", "Timestamps", "pk"]
 

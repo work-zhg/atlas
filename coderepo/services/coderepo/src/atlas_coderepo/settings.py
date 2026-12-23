@@ -9,28 +9,20 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["CodeRepoSettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
-class CodeRepoSettings(AppSettings):
+class CodeRepoSettings(ServiceSettings):
     config_name = "coderepo"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_CODEREPO_", env_file=_REPO_ENV, extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_CODEREPO_")
+
+    http_port: int = 8120
 
     # ══════════════════════════════════════════ 部署配置
 

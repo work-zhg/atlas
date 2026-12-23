@@ -65,13 +65,13 @@ class _Preloaded(Exception):
 def test_cli_commands_read_params_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """命令行（kms-migrate、service-model……）和 serve 一样先读库里的系统参数，否则 KMS、模型平台的
     地址都是代码默认值 127.0.0.1（12-20 部署时 kms-migrate 就这样连不上 KMS）。params 自己不读。"""
-    import atlas_appconfig
     from atlas_agent.__main__ import main
+    from atlas_servicekit import service
 
     def preload(*_: Any) -> None:
         raise _Preloaded
 
-    monkeypatch.setattr(atlas_appconfig, "preload", preload)
+    monkeypatch.setattr(service, "preload", preload)
     with pytest.raises(_Preloaded):
         main(["kms-migrate"])
     with pytest.raises(_Preloaded):

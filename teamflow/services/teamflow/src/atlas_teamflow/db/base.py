@@ -11,11 +11,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import BigInteger, Identity, Integer, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from ..ids import uuid7
-from .types import UTCDateTime, UUIDType, utcnow
 
 __all__ = ["Audited", "Base", "Keys", "Stamped"]
 

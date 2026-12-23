@@ -35,6 +35,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_opsapi import OperatorStamp
 from sqlalchemy.exc import IntegrityError
@@ -43,7 +44,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .access import TENANT_MODULE
 from .audit import AuditLog, Who
 from .db.models import OperationStep, StepAction, StepStatus, TenantOperation
-from .db.types import utcnow
 from .errors import Conflict, Invalid, NotFound, OpsError, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemRegistry, stamp_of
 from .gateway_api import OpsGateway, UserCenterOpsApi

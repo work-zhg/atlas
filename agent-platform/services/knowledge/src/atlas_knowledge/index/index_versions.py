@@ -16,12 +16,12 @@ import asyncio
 from collections.abc import Sequence
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.permission import DatasetAccess
 from ..dataset.events import DatasetCreated, DatasetDeleted, MetadataFieldDefined
 from ..db.models import Dataset, IndexVersion
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..runtime import Runtime
 from .repository import IndexRepository

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
 
-from atlas_dataplatform.db.types import utcnow
+from atlas_base import utcnow
 from atlas_dataplatform.execution.sync import pick_snapshot
 from atlas_dataplatform.runs import RunStatus, TaskRun
 from atlas_dataplatform.schedule import BackfillPlan

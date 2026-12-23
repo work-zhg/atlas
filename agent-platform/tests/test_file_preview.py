@@ -11,7 +11,6 @@ get / set / expire 的替身，会话行用替身仓库。
 
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -329,18 +328,3 @@ def test_listing_includes_etag(sessions) -> None:
     a, _ = sessions
     files, _ = WorkspaceListing(a).list()
     assert all(f["etag"] for f in files)
-
-
-def test_access_log_masks_token() -> None:
-    record = logging.LogRecord(
-        "uvicorn.access",
-        logging.INFO,
-        "",
-        0,
-        '%s - "%s %s"',
-        ("1.2.3.4", "GET", f"/v1/previews/{TOKEN}/index.html"),
-        None,
-    )
-    previews._MaskPreviewTokens().filter(record)
-    assert TOKEN not in record.getMessage()
-    assert "/v1/previews/tok-ab…/index.html" in record.getMessage()

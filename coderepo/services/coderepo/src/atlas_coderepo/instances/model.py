@@ -16,12 +16,13 @@ from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import BigInteger, CheckConstraint, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 from .credential import HostCredential
 from .kinds import Capability, HostKind, HumanUsernameRule
 

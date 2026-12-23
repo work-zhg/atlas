@@ -22,10 +22,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
 from atlas_tenancy import TenantScope
 from sqlalchemy import delete, func, select, update
@@ -78,10 +79,6 @@ class BrowserUnavailable(RuntimeError):
     """
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def screen_of(thread: Thread) -> str:
     """这个会话的窗口在屏幕的哪一块：按对话（根会话）分。"""
     return str(thread.sandbox_thread_id)
@@ -125,7 +122,7 @@ class HostRegistry:
             "sandbox_uuid": ref.sandbox_uuid,
             "user_uuid": user,
             "kind": kind,
-            "started_at": _now(),
+            "started_at": utcnow(),
             "tenant_uuid": TenantScope.require(),
         }
         table = BrowserHostRow.__table__
@@ -215,7 +212,7 @@ class BrowserAddon:
         registry: HostRegistry,
         keys: ViewKey,
         *,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._daemon = daemon
         self._vault = vault

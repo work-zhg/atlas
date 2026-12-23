@@ -7,8 +7,9 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from atlas_base import uuid7
+
 from ..db.models import MemoryInstance
-from ..db.types import uuid7
 from .values import WriteResult
 
 __all__ = ["ChangeJournal", "ChangeRecord"]

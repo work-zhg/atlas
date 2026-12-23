@@ -284,9 +284,9 @@ async def test_funnel_stores_one_item_per_segment(client: Any, rt: Any) -> None:
 async def test_retrieval_log_retention(client: Any, rt: Any) -> None:
     from datetime import timedelta
 
+    from atlas_base import utcnow
     from atlas_knowledge.db.models import QueryLog, Retrieval
     from atlas_knowledge.db.session import get_sessionmaker
-    from atlas_knowledge.db.types import utcnow
     from atlas_knowledge.retrieval.retention import cleanup
     from atlas_tenancy import SystemReason, TenantScope
     from sqlalchemy import func, select, update

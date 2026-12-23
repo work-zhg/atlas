@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
+from atlas_kube import KubeError
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -27,7 +28,6 @@ from pydantic import BaseModel, Field
 from ..db.models import SandboxTemplate
 from ..deps import SessionDep
 from ..errors import AppError, Conflict, DependencyUnavailable, NotFound
-from ..sandbox.base.lifecycle.kube import KubeError
 from ..sandbox.base.lifecycle.templates import (
     SandboxTemplates,
     TemplateConflict,

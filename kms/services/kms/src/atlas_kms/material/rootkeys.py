@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 from typing import Protocol
 
+from atlas_base import AppError
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -35,8 +36,13 @@ __all__ = [
 _ROOT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,15}$")
 
 
-class RootKeyringError(RuntimeError):
-    pass
+class RootKeyringError(AppError):
+    """根密钥文件读不到、格式不对，或者里面没有要用的那一把。要运维处理。"""
+
+    status_code = 500
+
+    def __init__(self, message: str) -> None:
+        super().__init__("ROOT_KEYRING", message)
 
 
 class RootKey:

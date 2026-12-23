@@ -10,13 +10,13 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, mask_email, mask_phone, record
 from ..common import ACCOUNT_RE, EMAIL_RE, PHONE_RE, Page, display_status, require_text
 from ..db.models import Credential, Dept, LoginLog, Session, User
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..security import check_policy, hash_password, temp_password, verify_password
 from ..settings import UCSettings

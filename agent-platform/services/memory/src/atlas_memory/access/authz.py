@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER, TenantScope, parse_tenant
 from fastapi import Depends, Request
 
@@ -55,9 +56,7 @@ class AuthzSnapshots:
         if hit is not None:
             return hit
         try:
-            async with httpx.AsyncClient(
-                timeout=5.0, trust_env=False, transport=_transport
-            ) as client:
+            async with internal_client("usercenter", timeout=5.0, transport=_transport) as client:
                 r = await client.get(
                     f"{settings.uc_base_url.rstrip('/')}/open/v1/users/{auth_uid}/authz",
                     headers={**outbound_headers(), TENANT_HEADER: str(tenant)},

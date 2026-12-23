@@ -16,9 +16,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
 from ..errors import Unavailable
 from .models import KeyMaterial, WrappedMaterial
 from .repository import MaterialRepository

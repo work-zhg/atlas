@@ -3,12 +3,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from atlas_servicekit import Sessions, make_engine, make_sessions, transaction
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from ..settings import get_settings
 
@@ -18,9 +14,9 @@ __all__ = ["get_engine", "get_session", "get_sessionmaker"]
 @lru_cache
 def get_engine() -> AsyncEngine:
     settings = get_settings()
-    return create_async_engine(
+    return make_engine(
+        settings,
         settings.database_url,
-        pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout_s,
@@ -28,16 +24,11 @@ def get_engine() -> AsyncEngine:
 
 
 @lru_cache
-def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(get_engine(), expire_on_commit=False)
+def get_sessionmaker() -> Sessions:
+    return make_sessions(get_engine())
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
     """FastAPI 依赖：一个请求一个事务，异常回滚。"""
-    async with get_sessionmaker()() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
+    async with transaction(get_sessionmaker()) as session:
+        yield session

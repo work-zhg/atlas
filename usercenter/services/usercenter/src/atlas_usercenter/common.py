@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from atlas_base import utcnow
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Credential, User
-from .db.types import utcnow
 from .errors import Invalid
 from .states import Status
 

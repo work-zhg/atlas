@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from atlas_tenancy import TenantScope
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -12,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import MemoryInstance, Scope
 from ..db.queries import json_contains
-from ..db.types import utcnow, uuid7
 from .key import ScopeKey
 
 __all__ = ["InstanceRepository", "ScopeRepository"]

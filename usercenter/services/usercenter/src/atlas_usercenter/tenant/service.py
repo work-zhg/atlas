@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +45,6 @@ from ..db.models import (
     User,
 )
 from ..db.tenancy import platform_scope, tenant_scope
-from ..db.types import utcnow
 from ..errors import Conflict, Invalid, NotFound
 from ..states import GrantKind, Status, SubjectType, TenantStatus, UserType
 

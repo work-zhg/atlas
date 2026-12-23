@@ -186,20 +186,16 @@ async def test_each_purpose_can_live_on_its_own_instance() -> None:
         async def changed(_: Any) -> None:
             got.set()
 
-        component.notices.on(SERVICE_MODEL_CHANGED, changed)
+        async def missed(_: Any) -> None:
+            pass  # 刚连上时也会补一次：不算收到
+
+        component.notices.on(SERVICE_MODEL_CHANGED, changed, catch_up=missed)
         component.notices.start()
-        plain = RedisComponent(base)  # 还连着旧实例的副本：收不到，所以要一起切
-        try:
-            await asyncio.sleep(0.3)
-            got.clear()
-            with TenantScope.enter(uuid4()):
-                await plain.notices.send(SERVICE_MODEL_CHANGED, "title")
-                await asyncio.sleep(0.3)
-                assert not got.is_set()
-                await component.notices.send(SERVICE_MODEL_CHANGED, "title")
-            await asyncio.wait_for(got.wait(), 5)
-        finally:
-            await plain.aclose()
+        # ★ 不测「还连着旧实例的副本收不到」：Redis 的发布订阅不分 db，换个 db 冒充不了另一个实例
+        await asyncio.sleep(0.3)
+        with TenantScope.enter(uuid4()):
+            await component.notices.send(SERVICE_MODEL_CHANGED, "title")
+        await asyncio.wait_for(got.wait(), 5)
     finally:
         await component.events.delete(*keys)
         await component.aclose()

@@ -7,11 +7,11 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow, uuid7
 from ..warehouse import Span
 from .definitions import TopicDef
 from .graph import TaskDef

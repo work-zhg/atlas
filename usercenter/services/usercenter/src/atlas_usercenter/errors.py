@@ -1,20 +1,14 @@
-"""领域错误。API 层统一翻译为 `{code, message, details}`（总体设计 §10）。"""
+"""领域错误。API 层统一翻译为 `{code, message, details, request_id}`（总体设计 §10）。"""
 
 from __future__ import annotations
 
-from typing import Any
+from atlas_base import AppError
 
 __all__ = ["Conflict", "Forbidden", "Invalid", "NotFound", "UCError", "Unauthorized"]
 
 
-class UCError(Exception):
-    status_code = 400
-
-    def __init__(self, code: str, message: str, **details: Any) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details = details
+class UCError(AppError):
+    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
 
 
 class Invalid(UCError):

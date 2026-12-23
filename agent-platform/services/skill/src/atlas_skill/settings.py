@@ -13,38 +13,25 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
-from atlas_appconfig import AppSettings, param
+from atlas_appconfig import param
+from atlas_servicekit import ServiceSettings
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["SkillSettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录 —— 目录层级调整后不用改。
-    装进镜像（site-packages）后找不到，退回原来的 parents[3]，行为不变。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
 def _alias(*names: str) -> AliasChoices:
     return AliasChoices(*names)
 
 
-class SkillSettings(AppSettings):
+class SkillSettings(ServiceSettings):
     config_name = "skill"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_SKILL_",
-        env_file=_REPO_ENV,
-        extra="ignore",
-        populate_by_name=True,
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_SKILL_", populate_by_name=True)
+
+    http_port: int = 8020
 
     # ══════════════════════════════════════════ 部署配置
 

@@ -231,6 +231,7 @@
     <tbody>
       <tr><td>纯基础设施叶子包</td><td><code>atlas_redis</code> 只依赖 <code>redis</code>、<code>opentelemetry-api</code>（可选）与 <code>atlas_redislock</code>，<b>不依赖任何业务服务包</b>，也<b>不依赖 <code>atlas_tenancy</code></b>（保持与 <code>atlas_appconfig</code> / <code>atlas_jobs</code> 一致的独立性；租户标识由宿主在构键时经 <code>KeySpace.tenant(uid)</code> 显式传入或注册 getter 回调）。</td></tr>
       <tr><td>单向依赖与防绕过</td><td>所有业务服务只经 <code>atlas_redis</code> 构造和使用 Redis；Phase 3 迁完后在 <code>pyproject.toml</code> 新增 <code>import-linter</code> 规则：禁止业务服务直接调用 <code>redis.asyncio.from_url</code>（除 Celery 配置 URL 外）。</td></tr>
+      <tr><td>每个服务一个账号</td><td>每个服务用自己的 Redis 账号，只被允许碰账号清单里写的键和频道（新的键一律 <code>atlas:服务名:</code> 开头），禁用危险命令；口令在 K8s Secret 里，每次建连接时现读，换口令不用重启。前缀写错会被 Redis 当场拒绝，不只靠客户端自觉。整体做法见 <a href="design-service-foundation.html" target="_blank" rel="noopener">服务底座与交付的总入口</a>。</td></tr>
       <tr><td>测试友好</td><td>内置 <code>IsolatedPrefix</code>（每个用例随机前缀 + 结束自动清理）与内存替身，单测可脱离 Redis 或安全共用同一测试实例不互相污染。</td></tr>
     </tbody>
   </table>

@@ -7,13 +7,14 @@ from datetime import datetime, time
 from enum import StrEnum
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_dataexport import ReadMode, column_comment
+from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import Boolean, Index, Integer, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 from ..warehouse import ColumnSpec, Span, TableSpec, Zone
 
 __all__ = [

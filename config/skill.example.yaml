@@ -3,6 +3,18 @@
 # 注释掉的项 = 用这里写的默认值；标「必填」的，集群里不写服务起不来。
 # 不在这里的是系统参数，在运营中心改。
 
+# 监听的地址和端口
+# http_host: "0.0.0.0"
+
+# http_port: 8020
+
+# 指标（/metrics）单独一个端口，不经 API 网关：和业务端口放一起，总有一天会被转到外网。
+# 0 = 不开。本机同时起几个服务时会撞：后起的打一行警告，照常服务
+# metrics_port: 9464
+
+# 日志的格式：json 一件事一行，给采集器收；text 给人看；auto 输出到终端用 text，否则用 json
+# log_format: "auto"
+
 # 技能库。★ 与运行时库是同一实例上的**另一个 database**，互不访问（设计 §15）。
 # ★ 用 localhost 而不是 127.0.0.1：本机 5433 上可能还有一个 brew 起的 Postgres
 #   只监听 127.0.0.1，localhost 会先解析到 ::1，落在 docker 的 atlas-pg 上 ——
@@ -22,6 +34,17 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_skill"
 # cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 # ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
+
+# 连库的账号和口令。集群里由账号管理（atlas_accounts）写进 Secret、挂成文件，每次新建连接时
+# 现读（换口令不用重启）；空 = 用 database_url 里写的（本机开发、测试）
+# database_user:
+
+# database_password:
+
+# 连 Redis 的账号和口令，同上。不用 Redis 的服务不配
+# redis_user:
+
+# redis_password:
 
 # oss_access_key_id:
 

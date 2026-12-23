@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+from atlas_base import utcnow
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Audited, Base, Keys, Stamped
-from ..db.types import UTCDateTime, UUIDType, utcnow
 
 __all__ = ["DigitalEmployee", "Team"]
 

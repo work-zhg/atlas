@@ -27,10 +27,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_appconfig import ConfigRoutes, ConfigScope
+from atlas_base import current_context
 from atlas_lifecycle import Drain
 from atlas_opsapi.guard import OpsGuard
 from atlas_redis import RedisConfig, RedisRuntime
+from atlas_servicekit import Failure, ServiceParams, install, internal_client, legacy_http
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -91,6 +93,14 @@ class BrowserIn(BaseModel):
     text: str | None = None
 
 
+def _legacy(failure: Failure) -> dict[str, Any]:
+    """过渡期的旧字段：连接器读 error.kind、error.message；直接抛的 HTTPException 另带 detail。"""
+    return {
+        **legacy_http(failure),
+        "error": {"kind": failure.code.lower(), "message": failure.message},
+    }
+
+
 def create_app(
     settings: GatewaySettings | None = None,
     *,
@@ -112,21 +122,23 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
         # 之后跟着运营中心的修改刷新
-        live: LiveParams | None = None
+        live: ServiceParams | None = None
         if live_params:
             await config.register()
-            live = LiveParams(settings, config)
+            live = ServiceParams(settings, config)
             await live.start()
         app.state.live = live
         redis_rt: RedisRuntime | None = None
         if redis is None:
-            redis_rt = RedisRuntime(RedisConfig(url=settings.redis_url, service="devicegw"))
+            redis_rt = RedisRuntime(
+                RedisConfig(url=settings.redis_url, service="devicegw", login=settings.redis_login)
+            )
             r: Any = redis_rt.commands
             scripts = redis_rt.scripts
         else:
             r = redis
             scripts = None
-        agent_client = httpx.AsyncClient(timeout=10.0, transport=agent_transport, trust_env=False)
+        agent_client = internal_client("agent", timeout=10.0, transport=agent_transport)
         proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(None, connect=settings.proxy_connect_timeout_s),
             transport=proxy_transport,
@@ -264,8 +276,21 @@ def create_app(
         ).router
     )
 
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=_legacy)
     return app
 
 
 def _error(status: int, kind: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"kind": kind, "message": message}}, status_code=status)
+    here = current_context()
+    return JSONResponse(
+        {
+            "code": kind.upper(),
+            "message": message,
+            "details": {},
+            "request_id": here.request_id if here else "",
+            # 过渡期的旧字段：连接器在读
+            "error": {"kind": kind, "message": message},
+        },
+        status_code=status,
+    )

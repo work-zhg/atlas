@@ -450,7 +450,7 @@ async def authz(user_id: UUID, app: OpenReadAppDep, session: SessionDep) -> dict
     """★ 租户停用、到期时照常回答：can_access=false，角色、操作码、菜单都为空（无权限）。"""
     u = await _user(session, user_id)
     snap = await authz_snapshot(session, u, app)
-    from ..db.types import utcnow
+    from atlas_base import utcnow
 
     return {
         # tenant_id：各应用以它为准建立租户上下文，并核对请求头里的 X-Tenant-Id

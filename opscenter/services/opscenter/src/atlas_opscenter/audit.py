@@ -11,11 +11,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import AuditEntry
-from .db.types import utcnow
 
 __all__ = ["AuditFilter", "AuditLog", "AuditRepository", "Who"]
 

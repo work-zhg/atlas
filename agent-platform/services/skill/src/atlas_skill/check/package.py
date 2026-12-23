@@ -13,6 +13,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..errors import Invalid
+
 __all__ = ["ArchiveGuard", "Limits", "RawPackage", "ScanBlocked"]
 
 #: 打包工具顺手塞进来的东西，静默丢掉 —— 拒绝它们只会让上传者困惑
@@ -38,13 +40,21 @@ class Limits:
     max_file_bytes: int
 
 
-class ScanBlocked(ValueError):
-    """有 blocker 级命中：上传直接被拒，不生成任何记录。"""
+class ScanBlocked(Invalid):
+    """有 blocker 级命中：上传直接被拒，不生成任何记录。
+
+    ★ 400 而不是 422：包本身不合格，不是请求格式错。命中项原样给出，上传者据此改包，不必去翻
+      服务端日志。
+    """
+
+    default_code = "SCAN_BLOCKED"
 
     def __init__(self, layer: str, hits: list[str]) -> None:
+        super().__init__(
+            f"{layer} 检查未通过：" + "；".join(hits[:10]), layer=layer, hits=list(hits)
+        )
         self.layer = layer
         self.hits = hits
-        super().__init__(f"{layer} 检查未通过：" + "；".join(hits[:10]))
 
 
 @dataclass

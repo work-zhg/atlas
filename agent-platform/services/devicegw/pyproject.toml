@@ -20,6 +20,8 @@ dependencies = [
   "atlas-devicelink",
   "atlas-redis",
   # 系统参数（param 字段）：运营中心改，不读环境变量；运营接口只用它的签名校验（OpsGuard）
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-appconfig",
   "atlas-opsapi",

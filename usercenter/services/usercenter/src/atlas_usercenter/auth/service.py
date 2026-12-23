@@ -16,13 +16,13 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import Actor, record
 from ..db.models import Credential, LoginLog, Session, Tenant, User
 from ..db.tenancy import current_tenant, platform_scope, set_tenant
-from ..db.types import utcnow
 from ..errors import Forbidden, Unauthorized
 from ..security import hash_token, new_token, verify_password
 from ..settings import UCSettings

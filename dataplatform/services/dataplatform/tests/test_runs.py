@@ -8,8 +8,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from atlas_base import utcnow
 from atlas_dataplatform.db.session import Sessions
-from atlas_dataplatform.db.types import utcnow
 from atlas_dataplatform.runs import (
     FailureKind,
     Lease,

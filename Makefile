@@ -1,4 +1,4 @@
-.PHONY: up down sync lint types arch conventions test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: up down sync hooks config config-check lint types routes coverage secrets arch conventions test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
         ops-migrate ops-serve ops-bootstrap ops-web-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
@@ -10,7 +10,14 @@ up:      ; docker compose up -d
 down:    ; docker compose down
 sync:    ; uv sync --all-packages
 lint:    ; uv run ruff check . && uv run ruff format --check .
-types:   ; uv run mypy agent-platform/libs/engine/src agent-platform/services/agent/src
+# 提交前自动查格式和密钥（几秒）。只改这个仓库的 git 设置，要的人自己跑一次
+hooks:   ; git config core.hooksPath scripts/hooks
+# 只许变好的三样（记在 scripts/ratchet.json）：类型错误、没写明返回什么的接口、测试覆盖率（要先 make test COV=--cov）
+types:   ; uv run python scripts/ratchet.py check types
+routes:  ; uv run python scripts/ratchet.py check routes
+coverage: ; uv run python scripts/ratchet.py check coverage
+# 密钥扫描，查全部历史（brew install gitleaks）；误报的处理见 .gitleaksignore 开头
+secrets: ; gitleaks git --redact --no-banner --verbose .
 arch:    ; uv run lint-imports
 # 项目约定：循环里不逐个调接口 / 操作库，前端列表用共享组件（规则见脚本开头）
 conventions: ; uv run python scripts/check_conventions.py
@@ -18,10 +25,10 @@ conventions: ; uv run python scripts/check_conventions.py
 config:      ; uv run python scripts/config_files.py write
 config-check: ; uv run python scripts/config_files.py check
 # 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）；Agent 的测试要 DATABASE_URL=…/atlas_test
-test:    ; scripts/test-all.sh
+test:    ; scripts/test-all.sh $(COV)
 # 应用配置库（atlas_appconfig）的表跟在 Atlas 自己的迁移后面，版本表单独一张
 migrate: ; uv run python -m atlas_agent migrate
-serve:   ; uv run uvicorn atlas_agent.main:app --reload --port 8000
+serve:   ; uv run watchfiles "python -m atlas_agent serve" agent-platform/services/agent/src agent-platform/libs infra-platform/libs
 # 技能应用（技能包的上传、审查、发布）。库是同一 PG 上的 atlas_skill（make up 会建）。
 #   用户中心里是独立应用「技能」：操作码、角色由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）
 skill-migrate: ; uv run python -m atlas_skill migrate
@@ -55,7 +62,7 @@ ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
 # 用户中心（独立系统，prototype/usercenter/docs/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
 #   首次：make uc-migrate && make uc-bootstrap ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com COMPANY=星海科技
 uc-migrate:   ; uv run python -m atlas_usercenter migrate
-uc-serve:     ; uv run uvicorn atlas_usercenter.api.app:create_app --factory --reload --port 8030
+uc-serve:     ; uv run watchfiles "python -m atlas_usercenter serve" usercenter/services/usercenter/src
 uc-bootstrap: ; uv run python -m atlas_usercenter bootstrap --company "$(COMPANY)" --account "$(ACCOUNT)" --name "$(NAME)" --email "$(EMAIL)"
 uc-web-install: ; pnpm install
 uc-web-dev:     ; cd usercenter/web && pnpm dev
@@ -65,14 +72,14 @@ uc-dev:
 # AI TeamFlow（独立系统，prototype/teamflow/docs/）。库是同一 PG 上的 atlas_teamflow（make up 会建）。
 #   首次：make tf-migrate；应用目录由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）
 tf-migrate:     ; uv run python -m atlas_teamflow migrate
-tf-serve:       ; uv run uvicorn atlas_teamflow.api.app:create_app --factory --reload --port 8040
+tf-serve:       ; uv run watchfiles "python -m atlas_teamflow serve" teamflow/services/teamflow/src
 tf-worker:      ; uv run python -m atlas_teamflow worker   # 多实例：独立的 Agent 监督器，可起多个
 tf-web-install: ; pnpm install   # 前端 workspace（根 pnpm-workspace.yaml），与 Atlas 前端共用依赖
 tf-web-dev:     ; cd teamflow/web && pnpm dev
 tf-dev:
 	@echo "TeamFlow 后端 → http://127.0.0.1:8040   前端 → http://127.0.0.1:3200"
 	@$(MAKE) -j2 tf-serve tf-web-dev
-check: lint arch conventions test
+check: lint arch conventions config-check types routes test
 # 部署并滚动重启后的冒烟（Agent 评测 L0，只看硬门槛；会真实调用模型）
 smoke: ; deploy/local/smoke.sh
 # L1 回归：跑一轮 agent-baseline 并与基线（var/bench/baselines/agent-l1）配对比较

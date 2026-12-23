@@ -87,7 +87,6 @@ class IdentityScopeMiddleware:
         token = _current.set(None)
         try:
             # 租户上下文同理：同一个任务里跑多个请求（测试的 ASGITransport）时不能串
-            with TenantScope.isolated():
-                await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
         finally:
             _current.reset(token)

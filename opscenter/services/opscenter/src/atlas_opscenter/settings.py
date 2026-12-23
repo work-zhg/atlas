@@ -11,21 +11,13 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, param
+from atlas_appconfig import param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["OpsSettings", "get_settings"]
-
-
-def _repo_root() -> Path:
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
 
 
 def _address(code: str, name: str, port: int | None) -> str:
@@ -43,9 +35,9 @@ def _address(code: str, name: str, port: int | None) -> str:
     )
 
 
-class OpsSettings(AppSettings):
+class OpsSettings(ServiceSettings):
     config_name = "opscenter"
-    model_config = SettingsConfigDict(env_prefix="ATLAS_OPS_", env_file=_REPO_ENV, extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ATLAS_OPS_")
 
     # ══════════════════════════════════════════ 部署配置
 

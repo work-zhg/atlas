@@ -32,10 +32,13 @@ kind: Pod
 metadata: {name: opensandbox-probe, namespace: atlas-system}
 spec:
   restartPolicy: Never
+  # 命名空间按 restricted 校验（00-namespaces.yaml）
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: probe
       image: ${IMAGE}
       imagePullPolicy: Never
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
       command: ${ARGS}
       env:
         - {name: DATABASE_URL, value: "postgresql+asyncpg://atlas:atlas@${HOST_IP}:5433/atlas_server_test"}

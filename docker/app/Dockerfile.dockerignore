@@ -16,6 +16,10 @@
 !infra-platform/libs/redislock/
 !infra-platform/libs/redis/
 !infra-platform/libs/lifecycle/
+!infra-platform/libs/base/
+!infra-platform/libs/servicekit/
+!infra-platform/libs/kube/
+!infra-platform/accounts/
 !infra-platform/libs/appconfig/
 !infra-platform/libs/jobs/
 !infra-platform/libs/notices/

@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -41,7 +42,6 @@ from ..db.models import (
     IndexingStatus,
     Segment,
 )
-from ..db.types import utcnow
 from ..index.index_versions import IndexVersions
 from ..index.loader import VectorIndex
 from ..index.versions import WriteTargets

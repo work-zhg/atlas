@@ -5,20 +5,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings, repo_root
 from pydantic import AfterValidator, Field, SecretStr, field_validator
-from pydantic_settings import SettingsConfigDict
-
-
-# .env 在仓库根，但 alembic 是从 server/ 目录运行的 —— 相对路径会读不到。
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录 —— 目录层级调整后不用改。
-    装进镜像（site-packages）后找不到，退回原来的 parents[3]，行为不变。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ROOT = _repo_root()
 
 
 def _known_timezone(value: str) -> str:
@@ -30,7 +19,7 @@ def _known_timezone(value: str) -> str:
     return value
 
 
-class Settings(AppSettings):
+class Settings(ServiceSettings):
     """Atlas 服务端的设置，分两类（atlas_appconfig/live.py）：
 
         部署配置   运维管的、和安全有关的：连自己的库和 Redis（含口令）及连接池、各种密钥和令牌、
@@ -43,7 +32,8 @@ class Settings(AppSettings):
     """
 
     config_name = "agent"
-    model_config = SettingsConfigDict(env_file=_REPO_ROOT / ".env", extra="ignore")
+
+    http_port: int = 8000
 
     # ══════════════════════════════════════════ 部署配置
 
@@ -117,7 +107,7 @@ class Settings(AppSettings):
     oss_region: str = "us-east-1"
 
     #: 技能版本内容的磁盘缓存（容器里的目录）。进程重启不该让全部会话重新拉配置。
-    skill_cache_dir: Path = _REPO_ROOT / "var" / "cache" / "skill"
+    skill_cache_dir: Path = (repo_root() or Path("/tmp")) / "var" / "cache" / "skill"
 
     # 遥测（可观测性设计 §02）：只往 Collector 发，不直连任何后端；Collector 是唯一的收口点，
     # 也是唯一该做脱敏的地方。默认关：opentelemetry-api 没装 SDK 时是 no-op。

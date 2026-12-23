@@ -17,9 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from atlas_base import utcnow
+
 from ..access import InstanceLevel, MemberDirectory
 from ..accounts import AccountService
-from ..db.types import utcnow
 from ..errors import Conflict, Forbidden, Invalid
 from ..instances import (
     Capability,

@@ -13,20 +13,15 @@ from __future__ import annotations
 
 from datetime import time
 from functools import lru_cache
-from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import AfterValidator, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["PlatformSettings", "get_settings"]
-
-
-def _repo_root() -> Path:
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
 
 
 def _known_timezone(value: str) -> str:
@@ -43,11 +38,11 @@ def _clock(value: str) -> str:
     return value
 
 
-class PlatformSettings(AppSettings):
+class PlatformSettings(ServiceSettings):
     config_name = "dataplatform"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_DATAPLATFORM_", env_file=_repo_root() / ".env", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_DATAPLATFORM_")
+
+    http_port: int = 8140
 
     # ══════════════════════════════════════════ 部署配置
 

@@ -9,17 +9,15 @@
   PG 和 MySQL 上都要把系统值当成一个值，NULL 做不到（PG 的 NULLS NOT DISTINCT MySQL 没有）。
   这个约定只在仓储读写时出现，代码里一律用 ConfigItem.tenant_uuid is None 表示系统值。
 
-★ 库不依赖宿主：UUID、时间、JSON 列在这里各写一份（与本仓各服务同一约定：PG 上 JSONB、UUID 原生，
-  MySQL 上 JSON、CHAR(32)；时间进出都是 aware 的 UTC）。
+★ 列类型在这里定义，服务底座（atlas_servicekit.db）直接用：PG 上 JSONB、UUID 原生，MySQL 上 JSON、
+  CHAR(32)；时间进出都是 aware 的 UTC。
 """
 
 from __future__ import annotations
 
-import os
-import time
-import uuid
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -34,20 +32,7 @@ __all__ = [
     "config_table",
     "metadata",
     "revision_table",
-    "uuid7",
 ]
-
-
-def uuid7() -> uuid.UUID:
-    """UUIDv7：48 位毫秒时间戳 + 版本 7 + 74 位随机数（Python 3.13 的 uuid 模块还没有）。"""
-    ms = time.time_ns() // 1_000_000
-    rand = int.from_bytes(os.urandom(10), "big")
-    value = (ms & ((1 << 48) - 1)) << 80
-    value |= 0x7 << 76
-    value |= ((rand >> 62) & 0xFFF) << 64
-    value |= 0b10 << 62
-    value |= rand & ((1 << 62) - 1)
-    return uuid.UUID(int=value)
 
 
 UUIDType = sa.Uuid(as_uuid=True)
@@ -84,7 +69,7 @@ class UTCDateTime(TypeDecorator[datetime]):
 
 
 #: 系统值那一行的 tenant_uuid（见模块说明）
-SYSTEM_ROW = uuid.UUID(int=0)
+SYSTEM_ROW = UUID(int=0)
 
 metadata = sa.MetaData()
 

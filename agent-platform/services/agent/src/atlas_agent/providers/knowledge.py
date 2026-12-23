@@ -36,6 +36,7 @@ import httpx
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import KnowledgeSpec
 from atlas_engine.contracts.tools import ToolSpec
+from atlas_servicekit import internal_client
 from opentelemetry import propagate
 from opentelemetry.trace import SpanKind
 
@@ -115,8 +116,8 @@ class KnowledgeClient:
         # ★ 带上 traceparent：知识库那边的检索 span（召回、重排、阈值…）挂到这次 run 的链路下
         propagate.inject(headers)
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=self._transport
+            async with internal_client(
+                "knowledge", timeout=self._timeout, transport=self._transport
             ) as client:
                 r = await client.post(f"{self.base_url}{path}", json=body, headers=headers)
         except httpx.HTTPError as exc:

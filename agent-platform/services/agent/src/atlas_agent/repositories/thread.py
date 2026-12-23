@@ -5,6 +5,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_engine.contracts.messages import KIND_CHAT, StoredMessage
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Agent, Message, Run, Thread
 from ..db.session import fetch_one
 from ..domain.workspace_layout import DEFAULT_WORKSPACE_DIR
-from ..ids import uuid7
 
 
 def _escape_like(text: str) -> str:

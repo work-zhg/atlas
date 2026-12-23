@@ -13,32 +13,20 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, param
+from atlas_appconfig import param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["GatewaySettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录。装进镜像后找不到，退回 parents[3]。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
-class GatewaySettings(AppSettings):
+class GatewaySettings(ServiceSettings):
     config_name = "mcpgateway"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_MCPGW_",
-        env_file=_REPO_ENV,
-        extra="ignore",
-        populate_by_name=True,
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_MCPGW_", populate_by_name=True)
+
+    http_port: int = 8070
 
     # ══════════════════════════════════════════ 部署配置
 

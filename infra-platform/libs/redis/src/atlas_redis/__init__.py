@@ -45,7 +45,7 @@ from .notices import (
 )
 from .pubsub import PubSubHub
 from .quota import AtomicQuota, QuotaResult, SpendResult
-from .runtime import RedisRuntime
+from .runtime import FreshLogin, RedisRuntime
 from .scripts import ScriptHandle, ScriptRegistry
 from .slots import SharedSlots, Slot, SlotsFull
 from .stream import StreamChannel, StreamRecord
@@ -61,6 +61,7 @@ __all__ = [
     "CommandContext",
     "CommandForbidden",
     "DistributedLock",
+    "FreshLogin",
     "GuardMiddleware",
     "KeySpace",
     "LocalBroker",

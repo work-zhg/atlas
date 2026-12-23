@@ -21,10 +21,10 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Member, MemberDirectory
-from ..db.types import utcnow
 from ..errors import CodeRepoError, Conflict, Invalid, NotFound, NotSupported, Unavailable
 from ..instances import (
     Capability,

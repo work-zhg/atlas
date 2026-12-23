@@ -8,8 +8,10 @@ from __future__ import annotations
 import asyncio
 import threading
 from datetime import UTC, datetime
+from typing import ClassVar
 
 import pytest
+from atlas_base import current_context
 from atlas_jobs import InstanceMetrics, InstanceReport, Job, JobContext, JobScheduler, NoParams
 from pydantic import BaseModel
 
@@ -304,3 +306,37 @@ async def test_board_must_be_attached_before_start() -> None:
     with pytest.raises(RuntimeError, match="已经启动"):
         jobs.share(Board())
     await jobs.stop()
+
+
+async def test_each_round_has_its_own_request_id() -> None:
+    """一轮里打的日志、调别的服务的记录按编号连起来；同步任务在线程里也认得出。"""
+    seen: list[tuple[str, str]] = []
+
+    def note() -> None:
+        here = current_context()
+        assert here is not None
+        seen.append((here.request_id, here.task))
+
+    class InLoop(Job):
+        type: ClassVar[str] = "demo.async"
+
+        async def execute(self, ctx: JobContext, params: NoParams) -> None:
+            note()
+
+    class InThread(Job):
+        type: ClassVar[str] = "demo.sync"
+
+        def execute(self, ctx: JobContext, params: NoParams) -> None:
+            note()
+
+    jobs = JobScheduler()
+    jobs.register(InLoop(), scope="instance", every=0.01)
+    jobs.register(InThread(), scope="instance", every=0.01)
+    jobs.start()
+    try:
+        await asyncio.sleep(0.2)
+    finally:
+        await jobs.stop()
+    assert {task for _, task in seen} == {"job:demo.async", "job:demo.sync"}
+    assert len({rid for rid, _ in seen}) == len(seen) > 2
+    assert all(m.last_success_at is not None for m in jobs.metrics() or [])

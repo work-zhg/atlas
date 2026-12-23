@@ -6,13 +6,14 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
+
 from ..content.journal import ChangeRecord
 from ..content.repository import ContentRepository
 from ..content.supersession import SupersessionChain
 from ..content.values import TopicChange, check_origin
 from ..content.versioning import TopicVersioning
 from ..db.models import Entry, MemoryInstance, Revision, Topic
-from ..db.types import utcnow
 from ..errors import Conflict
 from ..instance.registry import InstanceRegistry
 from .log import RevisionFilter, RevisionLog

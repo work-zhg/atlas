@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_base import uuid7
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +18,6 @@ from ..audit import Actor, record
 from ..common import UNSET, Page, advisory_lock, require_text
 from ..db.models import DataAcl, Dept, Grant, User
 from ..errors import Conflict, Invalid, NotFound
-from ..ids import uuid7
 from ..states import Status
 
 __all__ = ["MAX_DEPTH", "OrgService"]

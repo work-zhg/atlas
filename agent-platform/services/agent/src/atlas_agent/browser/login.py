@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_tenancy import TenantScope
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -36,7 +37,6 @@ from sqlalchemy import delete, func, select
 
 from ..db.models import BrowserLogin
 from ..errors import CapabilityUnavailable
-from ..ids import uuid7
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

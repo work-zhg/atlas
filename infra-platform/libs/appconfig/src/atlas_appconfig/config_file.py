@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import types
 import typing
@@ -89,7 +90,7 @@ def read_config(
             continue
         if not isinstance(loaded, dict):
             raise ConfigFileError(f"{path} 要写成「字段名: 值」")
-        problems = [_unknown(str(k), params) for k in loaded if k not in fields]
+        problems = [_unknown(str(k), fields, params) for k in loaded if k not in fields]
         if problems:
             raise ConfigFileError(f"{path}：{'；'.join(problems)}")
         values.update({k: v for k, v in loaded.items() if v is not None})
@@ -100,7 +101,7 @@ def read_config(
             if path.name.startswith(".") or not path.is_file():  # K8s 挂载的 ..data 之类
                 continue
             if path.name not in fields:
-                raise ConfigFileError(f"{path}：{_unknown(path.name, params)}")
+                raise ConfigFileError(f"{path}：{_unknown(path.name, fields, params)}")
             text = path.read_text(encoding="utf-8").strip()
             if _is_text(fields[path.name].annotation):
                 values[path.name] = text
@@ -113,10 +114,11 @@ def read_config(
     return values
 
 
-def _unknown(key: str, params: Mapping[str, str]) -> str:
+def _unknown(key: str, fields: Mapping[str, FieldInfo], params: Mapping[str, str]) -> str:
     if key in params:
         return f"{key} 是系统参数（{params[key]}），在运营中心改，不写在这里"
-    return f"没有 {key} 这一项"
+    near = difflib.get_close_matches(key, fields, n=1)
+    return f"没有 {key} 这一项" + (f"，是不是 {near[0]}？" if near else "")
 
 
 class ConfigFileSource(PydanticBaseSettingsSource):

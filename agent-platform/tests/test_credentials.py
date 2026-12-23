@@ -44,7 +44,6 @@ from atlas_agent.credentials.kinds import (
 from atlas_agent.credentials.sites.builtin import BuiltinSites
 from atlas_agent.credentials.sites.values import HostKeys, Site, SshEndpoint
 from atlas_agent.credentials.store.values import OpenCredential
-from atlas_agent.ids import uuid7
 from atlas_agent.sandbox.base.execution.execd import (
     UnwritableEnvValue,
     env_file_body,
@@ -59,6 +58,7 @@ from atlas_agent.sandbox.base.network.egress import (
 )
 from atlas_agent.sandbox.base.network.policy import NetworkPolicy
 from atlas_agent.sandbox.base.network.vault import CredentialBinding, vault_body
+from atlas_base import uuid7
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from pydantic import SecretStr
@@ -555,7 +555,7 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
         return None
 
     cls = caps_mod.CliCapabilityAssembly
-    monkeypatch.setattr(cls, "_mcp_servers", servers)
+    monkeypatch.setattr(caps_mod.CliToolHandoff, "mcp_servers", servers)
     monkeypatch.setattr(cls, "_browser", plan)
     monkeypatch.setattr(cls, "_credentials", credentials)
     monkeypatch.setattr(cls, "_model", nothing)

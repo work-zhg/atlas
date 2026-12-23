@@ -7,11 +7,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 
 __all__ = ["CheckRecord", "Filled", "Release"]
 

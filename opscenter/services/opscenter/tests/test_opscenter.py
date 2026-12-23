@@ -419,8 +419,8 @@ async def test_steps_planned_before_the_upgrade_still_finish(world: World) -> No
     """升级前排好、还没做完的步骤（停用时挂起各系统、关闭时 purge）照新契约做完。"""
     from uuid import uuid4
 
+    from atlas_base import utcnow
     from atlas_opscenter.db.models import TenantOperation
-    from atlas_opscenter.db.types import utcnow
 
     c = await admin_console(world.ops)
     tid = (await _open(c))["tenant"]["id"]

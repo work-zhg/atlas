@@ -12,14 +12,14 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from atlas_redis import RedisConfig, RedisRuntime
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from atlas_servicekit import ServiceParams, install, legacy_detail, watch_jobs
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 
 from ..auth import IdentityHeadersMiddleware
 from ..db.models import (
@@ -33,7 +33,6 @@ from ..db.models import (
     GwRoute,
 )
 from ..db.session import get_sessionmaker
-from ..errors import GatewayError
 from ..jobs import AccountCheck, CallRetentionJob, KeyRefresh, KmsRewrap
 from ..kms import ModelSecrets
 from ..market import DefaultAdoption
@@ -69,7 +68,7 @@ def create_app(
         # 读库里的值，之后跟着运营中心的修改刷新
         config = platform_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         owned_perms: UCPermissions | None = None
         if perms is None:
@@ -83,7 +82,9 @@ def create_app(
                 state = owned_redis = redis_factory(settings.redis_url)
             else:
                 redis_rt = RedisRuntime(
-                    RedisConfig(url=settings.redis_url, service="modelgw-admin")
+                    RedisConfig(
+                        url=settings.redis_url, service="modelgw-admin", login=settings.redis_login
+                    )
                 )
                 state = redis_rt.commands
         app.state.redis_rt = redis_rt
@@ -127,6 +128,7 @@ def create_app(
                 every=settings.kms_rewrap_interval_s,
             )
         jobs.start()
+        watch_jobs(jobs)
         try:
             async with drain.running():
                 yield
@@ -151,19 +153,8 @@ def create_app(
     app.state.guard = AddressGuard(settings.upstream_allow_cidrs)
     if perms is not None:
         _wire_perms(app, perms)
-    # 身份请求头透传 + 每个请求从「没有租户」开始（auth.py）
+    # 身份请求头透传（auth.py）
     app.add_middleware(IdentityHeadersMiddleware)
-
-    @app.exception_handler(GatewayError)
-    async def _error(_: Request, exc: GatewayError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "detail": exc.message,
-                "code": exc.code,
-                **({"context": exc.context} if exc.context else {}),
-            },
-        )
 
     drain.mount(app)
 
@@ -174,6 +165,10 @@ def create_app(
     app.include_router(internal.router)
     app.include_router(market.MarketRouter)
     _mount_ops(app, jobs)
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=legacy_detail)
+    # 每个请求从「没有租户」开始：管理接口、内部接口由 verified_tenant 进入
+    app.add_middleware(TenantIsolation)
     return app
 
 

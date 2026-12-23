@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER, parse_tenant
 
 from ..db.models import DATA_SERVER, DATA_TOOL
@@ -213,9 +214,7 @@ class UserCenterGateway:
         snapshot_ttl_s: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=10.0, trust_env=False, transport=transport
-        )
+        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
         self._snapshots = _SnapshotCache(snapshot_ttl_s)
 
     async def aclose(self) -> None:

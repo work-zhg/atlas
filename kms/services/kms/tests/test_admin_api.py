@@ -162,7 +162,7 @@ async def test_audit_query_and_usage(env: Env) -> None:
     )
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
     for _ in range(3):
-        await env.decrypt("llm", ct, **{"X-Request-Id": "r-abc123"})
+        await env.decrypt("llm", ct, **{"X-Request-Id": "abc123" + "0" * 26})
     await env.decrypt("bench", ct)
 
     r = await env.http.get("/v1/audit", headers=env.as_(env.reader))

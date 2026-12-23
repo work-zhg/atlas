@@ -7,6 +7,7 @@ error_body），平台的内部接口用 MockTransport 顶替。
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -156,23 +157,21 @@ def platform() -> Iterator[dict[str, Any]]:
             raise httpx.ConnectError("down", request=request)
         state["calls"].append((request.method, request.url.path))
         assert request.headers.get("x-caller-app"), "内部接口要带 X-Caller-App"
-        if request.method == "POST":
-            import json
-
-            body = json.loads(request.content)
+        # /api/v1/keys/clients/{类型}/{编码}[/credential]
+        client_type, code = request.url.path.split("/clients/")[1].split("/")[:2]
+        if request.method == "PUT":
             key = state["keys"].setdefault(
-                body["client_code"],
+                code,
                 {
-                    "client_type": body["client_type"],
-                    "client_code": body["client_code"],
-                    "name": body["name"],
+                    "client_type": client_type,
+                    "client_code": code,
+                    "name": json.loads(request.content)["name"],
                     "status": "pending_models",
                     "key": None,
                     "models": [],
                 },
             )
             return httpx.Response(200, json=key)
-        code = request.url.params.get("client_code")
         if code not in state["keys"]:
             return httpx.Response(404, json={"detail": "not found"})
         return httpx.Response(200, json=state["keys"][code])
@@ -190,7 +189,7 @@ async def test_agent_key_is_created_pending_when_missing(platform: dict[str, Any
     """平台接入前建的智能体：第一次取时补建，「待分配」。"""
     key = await ModelPlatformClient(_SETTINGS).agent_key(AGENT, "代码评审助手")  # type: ignore[arg-type]
     assert key.status == "pending_models" and key.name == "代码评审助手"
-    assert [c[0] for c in platform["calls"]] == ["GET", "POST"]
+    assert [c[0] for c in platform["calls"]] == ["GET", "PUT", "GET"]
     with pytest.raises(ModelNotAllowed, match="还没有分配模型"):
         ModelAdmission.admit_models(key, ["m1"])
 

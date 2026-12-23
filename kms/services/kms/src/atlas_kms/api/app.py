@@ -11,15 +11,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from atlas_appconfig import LiveParams
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from atlas_servicekit import ServiceParams, install, watch_jobs
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from ..errors import KmsError
 from ..jobs import AuditPurgeJob, KeyRotationJob, VersionDestroyJob
 from ..material import RootKeyring
 from ..params import kms_config
@@ -51,7 +48,7 @@ def create_app(
         # 系统参数（params.py）：没有的 key 登记一行，管理台才看得到；读库里的值，
         # 之后跟着管理台的修改刷新
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         if background:
             jobs.register(
@@ -67,6 +64,7 @@ def create_app(
                 AuditPurgeJob(kms), scope="instance", every=settings.purge_interval_s, jitter=60
             )
             jobs.start()
+            watch_jobs(jobs)
         try:
             async with drain.running():
                 yield
@@ -88,32 +86,12 @@ def create_app(
             allow_headers=["*"],
         )
 
-    @app.exception_handler(KmsError)
-    async def _error(_: Request, exc: KmsError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # ★ 不回显输入：请求体里可能有明文
-        errors = [
-            {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()
-        ]
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": errors},
-            },
-        )
-
     # 带上当前根密钥编号：滚动重启换根时看得出各副本加载的是哪一把
     drain.mount(app, detail=lambda: {"root": kms.keyring.current().root_id})
 
     for r in (crypto.router, me.router, keys.router, audit.router, root.router):
         app.include_router(r)
     app.include_router(config_router(config, kms.authz))
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
     return app

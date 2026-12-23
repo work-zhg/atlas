@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from atlas_lifecycle import EmbeddedSchema, SchemaBehind, ServiceSchema
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 TEST_DB = "atlas_lifecycle_test"
@@ -140,7 +140,9 @@ def test_replicas_migrating_at_the_same_time_run_it_once(schema: ServiceSchema) 
 def test_what_runs_after_the_tables_is_inside_the_lock(schema: ServiceSchema) -> None:
     held: list[Any] = []
 
-    async def after() -> None:
+    async def after(engine: AsyncEngine) -> None:
+        async with engine.connect() as conn:  # 迁移用的那个账号：表都建好了
+            assert await conn.scalar(text("SELECT version_num FROM lib_version")) == "e1"
         held.append(
             await _sql(URL, "SELECT pg_try_advisory_lock(hashtextextended('atlas:migrate', 0))")
         )

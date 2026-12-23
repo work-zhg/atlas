@@ -10,9 +10,9 @@ import json
 from datetime import timedelta
 
 import jwt
+from atlas_base import utcnow
 from atlas_usercenter.db.models import Session
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.db.types import utcnow
 from atlas_usercenter.security import hash_token, new_token
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from sqlalchemy import select, update

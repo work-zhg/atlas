@@ -1,6 +1,6 @@
 """KMS 的设置（环境变量前缀 ATLAS_KMS_），分三类（atlas_appconfig/live.py）：
 
-部署配置   运维管的、和安全有关的：连自己的库、根密钥文件的位置、本副本的名字。
+部署配置   运维管的、和安全有关的：连自己的库、根密钥文件的位置。
            来自配置文件 / K8s Secret
 代码里定的 在用户中心登记的编码（数据编码、看审计的操作码），跟着代码改
 系统参数   其余（param 字段）：用户中心的地址、轮换周期、销毁等待天数、审计保留期……值在应用配置里，
@@ -14,29 +14,22 @@
 
 from __future__ import annotations
 
-import os
 import socket
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["KmsSettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
-class KmsSettings(AppSettings):
+class KmsSettings(ServiceSettings):
     config_name = "kms"
-    model_config = SettingsConfigDict(env_prefix="ATLAS_KMS_", env_file=_REPO_ENV, extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ATLAS_KMS_")
+
+    http_port: int = 8110
 
     # ══════════════════════════════════════════ 部署配置
 
@@ -48,8 +41,6 @@ class KmsSettings(AppSettings):
     root_keys_file: str = "/var/run/kms/root-keys"
     #: 给页面看的来源说明
     root_keys_source: str = "K8s Secret atlas-kms-root"
-    #: 审计里记「哪个副本处理的」：K8s 里是 Pod 名
-    instance: str = os.environ.get("HOSTNAME") or socket.gethostname()
 
     # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
 
@@ -133,6 +124,11 @@ class KmsSettings(AppSettings):
         gt=0,
         description="多久（秒）清一次保留期之外的审计记录",
     )
+
+    @property
+    def instance(self) -> str:
+        """审计里记「哪个副本处理的」：K8s 里是 Pod 名。"""
+        return socket.gethostname()
 
 
 @lru_cache

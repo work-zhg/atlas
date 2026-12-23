@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +27,6 @@ from ..dataset.repository import DatasetRepository
 from ..dataset.retrieval_config import RetrievalConfig
 from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval
 from ..db.models import Document as DocRow
-from ..db.types import utcnow
 from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
 from ..runtime import Runtime

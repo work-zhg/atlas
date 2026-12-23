@@ -26,6 +26,8 @@ spec:
       # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
       annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       # ★ 只为发布沙箱模板碰 K8s（改造计划 B2）：ServiceAccount atlas-server 的 Role 用 resourceNames
       #   只开到 opensandbox-*-template 这几个 ConfigMap 和对应的 Deployment（本文件末尾）。
       #   沙箱本身仍由 OpenSandbox 建，server 不碰 Pod。
@@ -40,14 +42,30 @@ spec:
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_agent", "params", "seed", "/etc/atlas/params.json"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1536Mi}}
       volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
         # 部署配置：deploy/local/config/agent.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
         - name: config
           projected:
             sources:
               - configMap: {name: atlas-config-agent, items: [{key: agent.yaml, path: agent.yaml}]}
+              # 数据库、Redis 的运行账号：账号任务建好写进来（14-accounts.yaml），换口令时文件跟着变，不用重启
+              - secret:
+                  name: atlas-db-agent
+                  items:
+                    - {key: username, path: agent.secrets/database_user}
+                    - {key: password, path: agent.secrets/database_password}
+              - secret:
+                  name: atlas-redis-agent
+                  items:
+                    - {key: username, path: agent.secrets/redis_user}
+                    - {key: password, path: agent.secrets/redis_password}
               - secret:
                   name: atlas-ops-keys
                   items:
@@ -92,14 +110,22 @@ spec:
         - name: server
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
-          ports: [{containerPort: 8000, name: http}]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
+          ports: [{containerPort: 8000, name: http}, {containerPort: 9464, name: metrics}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: tmp, mountPath: /tmp}]
           # ★ /readyz 在停机交接期间返回 503，负载均衡据此摘流量
           readinessProbe:
             httpGet: {path: /readyz, port: 8000}
             periodSeconds: 3
+          # 启动慢（同时起很多 Pod）最多等 5 分钟；起来以后连续 1 分钟没应答才算卡死、重启它。
+          # ★ 存活只问进程能不能应答，不查库：库一抖就重启所有服务只会更糟
+          startupProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 5, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1536Mi}
 ---
 # ★ ClusterIP（内网身份传递 §4）：身份在请求头里、内网免令牌，所以只能经网关对外 ——
 #   宿主直连 localhost:8000 就是绕过网关的后门。评测 / 运维用 kubectl port-forward

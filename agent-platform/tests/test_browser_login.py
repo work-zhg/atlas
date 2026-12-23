@@ -30,7 +30,7 @@ from atlas_agent.browser.login import (
     StateCipher,
 )
 from atlas_agent.db.session import get_engine, get_sessionmaker
-from atlas_agent.ids import uuid7
+from atlas_base import uuid7
 from cryptography.exceptions import InvalidTag
 from pydantic import SecretStr
 from sqlalchemy import event

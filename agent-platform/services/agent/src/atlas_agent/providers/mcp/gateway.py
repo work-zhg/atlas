@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
@@ -142,8 +143,8 @@ class McpGatewayClient:
         """→ 响应体。missing_ok：404 返回 None（客户端 Key 还没有）；rejected：4xx 抛
         GatewayRejected（内容不对，不是暂时性的问题）。"""
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=McpGatewayClient.transport
+            async with internal_client(
+                "mcpgateway", timeout=self._timeout, transport=McpGatewayClient.transport
             ) as http:
                 r = await http.request(
                     method, f"{self.base_url}{path}", headers=outbound_headers(), **kw

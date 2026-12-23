@@ -151,9 +151,9 @@ async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) ->
     from datetime import timedelta
     from uuid import UUID
 
+    from atlas_base import utcnow
     from atlas_knowledge.db.models import EnhanceCacheEntry
     from atlas_knowledge.db.session import get_sessionmaker
-    from atlas_knowledge.db.types import utcnow
     from atlas_knowledge.ops.lifecycle import PURGE_ORDER
     from atlas_knowledge.segment.enhance_cache import RETENTION, DbEnhanceCache, cleanup
     from atlas_tenancy import SystemReason, TenantDataPurge, TenantScope

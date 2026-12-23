@@ -2,8 +2,7 @@
 
     python -m atlas_skill serve                       起 HTTP 服务（默认 :8020）
     python -m atlas_skill migrate                     升级技能库到最新（含运营接口、应用配置的表）
-    python -m atlas_skill params list | params seed 文件.json
-                                                      系统参数：列出声明；部署时写初始值
+    python -m atlas_skill params | config | openapi    见 atlas_servicekit/service.py
     python -m atlas_skill skill --tenant <租户 uuid> publish <目录|zip>   上传到这个租户（待审查）
     python -m atlas_skill skill --tenant <租户 uuid> approve|reject <upload_id> --note …
     python -m atlas_skill skill --tenant <租户 uuid> disable|enable|revoke|rescan <slug> <version>
@@ -24,8 +23,6 @@ import argparse
 import asyncio
 import getpass
 import json
-import logging
-import os
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -35,59 +32,88 @@ from uuid import UUID
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
-from atlas_tenancy import TenantScope
+from atlas_servicekit import Service
+from atlas_tenancy import TenantScope, tenant_log_fields
 
 from .check.package import ScanBlocked
 from .check.service import PackageCheck
 from .db.session import get_engine, get_sessionmaker
-from .errors import SkillError
 from .market.service import MarketService
+from .params import CONFIG_KEYS
 from .settings import get_settings
 from .store.objects import make_storage
 from .versions.service import SkillService, limits_of
 from .versions.status import VersionStatus
-
-logger = logging.getLogger("atlas_skill")
 
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
+service = Service(
+    "skill",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
-# ───────────────────────────────────────────── serve / migrate
 
-
-def _port() -> int:
-    """★ 不用 ATLAS_SKILL_PORT：Service 名叫 atlas-skill 时，kubelet 会注入
-    ATLAS_SKILL_PORT=tcp://… 这种遗留变量（cluster 服务踩过同一个坑）。"""
-    raw = os.environ.get("ATLAS_SKILL_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8020
-
-
-def serve() -> None:
+@service.server()
+def serve() -> Any:
     from .api.app import create_app
 
-    settings = get_settings()
-    SCHEMA.require_current(settings.database_url)
-    run_server(
-        create_app(cors_origins=settings.cors_origins),
-        host=os.environ.get("ATLAS_SKILL_HOST", "0.0.0.0"),
-        port=_port(),
-    )
+    return create_app(cors_origins=get_settings().cors_origins)
 
 
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
+# ───────────────────────────────────────────── 参数
 
 
-# ───────────────────────────────────────────── skill
+def _actor_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--actor", help="操作人（默认当前系统用户）")
+
+
+def _skill_args(parser: argparse.ArgumentParser) -> None:
+    _actor_arg(parser)
+    parser.add_argument("--tenant", required=True, help="技能所属租户的 uuid")
+    skill = parser.add_subparsers(dest="action", required=True)
+    publish = skill.add_parser("publish")
+    publish.add_argument("path")
+    publish.add_argument("--source", default="tenant", choices=["tenant", "imported"])
+    publish.add_argument("--origin-url")
+    publish.add_argument("--reviewed-by", help="含脚本时必须：审查人（不能是自己）")
+    publish.add_argument("--note")
+    for name in ("approve", "reject"):
+        p = skill.add_parser(name)
+        p.add_argument("upload_id")
+        p.add_argument("--reviewer")
+        p.add_argument("--note", required=True)
+    for name in ("disable", "enable", "revoke", "adopt", "rescan"):
+        p = skill.add_parser(name)
+        p.add_argument("slug")
+        p.add_argument("version", type=int)
+        if name in ("disable", "enable", "revoke"):
+            p.add_argument("--reason", required=name == "revoke")
+    skill.add_parser("list")
+
+
+def _market_args(parser: argparse.ArgumentParser) -> None:
+    _actor_arg(parser)
+    market_sub = parser.add_subparsers(dest="action", required=True)
+    mpub = market_sub.add_parser("publish", help="发布一个版本到技能市场")
+    mpub.add_argument("path")
+    market_sub.add_parser("list")
+    minst = market_sub.add_parser("install", help="给租户装")
+    minst.add_argument("--tenant", required=True, help="租户 uuid")
+    minst.add_argument("skills", nargs="+", help="slug 或 slug@版本")
+
+
+# ───────────────────────────────────────────── skill / market
 
 
 def _actor(args: argparse.Namespace) -> str:
-    return args.actor or os.environ.get("ATLAS_SKILL_ACTOR") or getpass.getuser()
+    return args.actor or getpass.getuser()
 
 
 async def _with_service(fn: Callable[[SkillService], Awaitable[Any]]) -> Any:
@@ -122,9 +148,20 @@ def _load(path: Path) -> Any:
     return PackageCheck.load_zip(path.read_bytes(), limits)
 
 
+def _blocked(exc: ScanBlocked) -> int:
+    print(f"✗ {exc.message}", file=sys.stderr)
+    for hit in exc.hits:
+        print(f"  - {hit}", file=sys.stderr)
+    return 2
+
+
+@service.command("skill", help="一个租户的技能", args=_skill_args)
 def skill_command(args: argparse.Namespace) -> int:
     with TenantScope.enter(UUID(args.tenant)):
-        return _skill_command(args)
+        try:
+            return _skill_command(args)
+        except ScanBlocked as exc:
+            return _blocked(exc)
 
 
 async def _with_market(fn: Callable[[MarketService], Awaitable[Any]]) -> Any:
@@ -139,7 +176,15 @@ async def _with_market(fn: Callable[[MarketService], Awaitable[Any]]) -> Any:
         await get_engine().dispose()
 
 
+@service.command("market", help="技能市场（产品自带的技能，不属于任何租户）", args=_market_args)
 def market_command(args: argparse.Namespace) -> int:
+    try:
+        return _market_command(args)
+    except ScanBlocked as exc:
+        return _blocked(exc)
+
+
+def _market_command(args: argparse.Namespace) -> int:
     actor = _actor(args)
     if args.action == "publish":
         pkg = _load(Path(args.path))
@@ -240,94 +285,5 @@ def _skill_command(args: argparse.Namespace) -> int:
     raise AssertionError(args.action)
 
 
-# ───────────────────────────────────────────── argparse
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m atlas_skill")
-    parser.add_argument("--actor", help="操作人（默认当前系统用户）")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("migrate")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-
-    skill_cmd = sub.add_parser("skill")
-    skill_cmd.add_argument("--tenant", required=True, help="技能所属租户的 uuid")
-    skill = skill_cmd.add_subparsers(dest="action", required=True)
-    publish = skill.add_parser("publish")
-    publish.add_argument("path")
-    publish.add_argument("--source", default="tenant", choices=["tenant", "imported"])
-    publish.add_argument("--origin-url")
-    publish.add_argument("--reviewed-by", help="含脚本时必须：审查人（不能是自己）")
-    publish.add_argument("--note")
-    for name in ("approve", "reject"):
-        p = skill.add_parser(name)
-        p.add_argument("upload_id")
-        p.add_argument("--reviewer")
-        p.add_argument("--note", required=True)
-    for name in ("disable", "enable", "revoke", "adopt", "rescan"):
-        p = skill.add_parser(name)
-        p.add_argument("slug")
-        p.add_argument("version", type=int)
-        if name in ("disable", "enable", "revoke"):
-            p.add_argument("--reason", required=name == "revoke")
-    skill.add_parser("list")
-
-    market = sub.add_parser("market", help="技能市场（产品自带的技能，不属于任何租户）")
-    market_sub = market.add_subparsers(dest="action", required=True)
-    mpub = market_sub.add_parser("publish", help="发布一个版本到技能市场")
-    mpub.add_argument("path")
-    market_sub.add_parser("list")
-    minst = market_sub.add_parser("install", help="给租户装")
-    minst.add_argument("--tenant", required=True, help="租户 uuid")
-    minst.add_argument("skills", nargs="+", help="slug 或 slug@版本")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    args = _parser().parse_args(argv)
-    if args.command == "params":
-        from atlas_appconfig import params_command
-
-        from .params import CONFIG_KEYS
-        from .settings import SkillSettings
-
-        return params_command(
-            args.action,
-            settings_cls=SkillSettings,
-            database_url=get_settings().database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    if args.command != "migrate":
-        # 系统参数（用户中心的地址、技能包上限……）先读一次库里的值：命令行发布技能也按它们判
-        from atlas_appconfig import preload
-
-        preload(get_settings(), get_settings().database_url)
-    try:
-        if args.command == "serve":
-            serve()
-            return 0
-        if args.command == "migrate":
-            migrate()
-            return 0
-        if args.command == "skill":
-            return skill_command(args)
-        if args.command == "market":
-            return market_command(args)
-    except ScanBlocked as exc:
-        print(f"✗ {exc.layer} 检查未通过：", file=sys.stderr)
-        for hit in exc.hits:
-            print(f"  - {hit}", file=sys.stderr)
-        return 2
-    except SkillError as exc:
-        print(f"✗ {exc.message}", file=sys.stderr)
-        return 1
-    raise AssertionError(args.command)
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

@@ -1,6 +1,6 @@
 """迁移脚本用的跨方言构件。
 
-与 `db/types.py` 的分工：那边给 ORM 模型用，这边给 Alembic 用。
+与 atlas_servicekit 里列类型的分工：那边给 ORM 模型用，这边给 Alembic 用。
 两边必须给出**同一套物理类型**，否则 `alembic upgrade` 建出来的表
 和 `compare_type` 认为的模型不一致，每次 autogenerate 都会生成一堆假迁移。
 
@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+from atlas_servicekit import UTCDateTime
 from sqlalchemy.dialects import postgresql
-
-from .types import UTCDateTime
 
 #: 与模型里的 UUIDType 同一物理类型：PG 原生 uuid，MySQL CHAR(32)。
 UUID_COL = sa.Uuid(as_uuid=True)

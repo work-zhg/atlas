@@ -17,6 +17,8 @@ from enum import StrEnum
 from typing import Any, ClassVar
 from uuid import UUID
 
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import Index, Integer, SmallInteger, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -24,7 +26,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..access import Caller
 from ..db.base import Base, Timestamps, pk
-from ..db.types import UTCDateTime, UUIDType, uuid7
 
 __all__ = [
     "CHART_TYPES",

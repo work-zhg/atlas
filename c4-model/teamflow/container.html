@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：AI TeamFlow</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：AI TeamFlow",
-  "description": "目标模型。TeamFlow 服务一个镜像，可起多个副本：接口和后台工作（节点协作、扫描、通知）在同一个进程里，多副本靠数据库行锁 + Redis 唤醒协调。浏览器的请求经 API 网关验访问 JWT，网关把用户和租户写进请求头。产出物不存在 TeamFlow：都在 Agent 平台的流程空间里。整体设计见 design-teamflow.html",
+  "description": "目标模型。TeamFlow 服务一个镜像，可起多个副本：接口和后台工作（节点协作、扫描、通知）在同一个进程里，多副本靠数据库行锁 + Redis 唤醒协调。浏览器的请求经 API 网关验访问 JWT，网关把用户和租户写进请求头。产出物不存在 TeamFlow：都在 Agent 平台的流程空间里。整体设计见 design-teamflow.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "AI TeamFlow",
   "elements": [
     {
@@ -195,13 +195,13 @@
       "from": "server",
       "to": "db",
       "description": "读写；推进流程时锁流程行",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",
       "to": "redis",
       "description": "唤醒、发布和订阅实时事件",
-      "technology": "Redis 协议"
+      "technology": "Redis 协议（本服务账号）"
     },
     {
       "from": "server",

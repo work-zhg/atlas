@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
+from atlas_kube import KubeError
+
 from ..calendar import BizCalendar
 from ..catalog import CatalogService, ReadMode, SourceSpec, TaskDef
 from ..catalog.reader import scope
@@ -20,7 +22,7 @@ from ..release import Filled, ReleaseService
 from ..runs import FailureKind, PriorAttempt, RunQueue
 from ..warehouse import Slice, Warehouse, WarehouseAccount
 from .executor import TaskFailure, Work
-from .kube import KubeError, PodPhase, PodStatus, SyncPods
+from .kube import PodPhase, PodStatus, SyncPods
 from .spec import SinkAddress, SyncJobSpec
 from .transform import StatementRunner
 

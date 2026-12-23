@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
+from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, pk
-from ..db.types import UTCDateTime, UUIDType, utcnow
 
 __all__ = ["Grant"]
 

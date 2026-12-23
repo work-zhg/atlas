@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deployment View</title>
+<title>部署图：Agent 平台 - 日本服务器（atlas.techstz.com）</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "部署图：Agent 平台 - 日本服务器（atlas.techstz.com）",
-  "description": "按 2026-11-26 的实际部署画（deploy/server、deploy/local 清单与 kubectl 核对）：单台 GCP 虚拟机上的单节点 K8s，atlas-system 里每个 Deployment 1 个副本，集群内明文 HTTP；对外只有宿主机上的 API 网关。没画：atlas-infra 的 Qdrant、OTel Collector（不装 Jaeger / Langfuse），会话用了 git 凭据时会话 Pod 多的 egress 边车，设备网关替本机 CLI 换凭据后转给模型平台、MCP 网关的那两条线。",
+  "description": "按 2026-11-26 的实际部署画（deploy/server、deploy/local 清单与 kubectl 核对）：单台 GCP 虚拟机上的单节点 K8s，atlas-system 里每个 Deployment 1 个副本，集群内明文 HTTP；对外只有宿主机上的 API 网关。没画：atlas-infra 的 Qdrant、OTel Collector（不装 Jaeger / Langfuse），会话用了 git 凭据时会话 Pod 多的 egress 边车，设备网关替本机 CLI 换凭据后转给模型平台、MCP 网关的那两条线。服务底座上线、镜像改由云上构建以后的目标部署见 ../infra-platform/deployment-server.html",
   "environment": "日本服务器",
   "nodes": [
     {

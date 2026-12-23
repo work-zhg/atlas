@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：基础设施平台 - 公共库 - Redis 中间件</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -90,12 +90,15 @@
       "name": "RedisConfig",
       "visibility": "+",
       "stereotype": "值对象",
-      "source": "无：新建（统一各服务分散的 redis_url 与池参数）",
-      "responsibility": "声明服务名、三类池上限与独立超时（短命令 2s、阻塞读无上限 + 心跳）、大 Key 告警与拦截阈值、慢命令阈值、危险命令黑名单等配置；提供 from_env(service) 标准工厂。",
+      "responsibility": "声明服务名、三类池上限与独立超时（短命令 2s、阻塞读无上限 + 心跳）、大 Key 告警与拦截阈值、慢命令阈值、危险命令黑名单等配置；地址来自各服务的启动配置，里面不写口令。账号、口令由宿主交一个取的函数进来，每次建连接时现读，换口令不用重启。",
       "attributes": [
         [
           "+",
-          "url: str / service: str"
+          "url / service: str"
+        ],
+        [
+          "+",
+          "login: () -> (账号, 口令)?"
         ],
         [
           "+",
@@ -113,7 +116,7 @@
       "methods": [
         [
           "+",
-          "from_env(service: str) -> RedisConfig"
+          "from_env(service)  # 命令行、评测用"
         ]
       ],
       "at": [
@@ -128,7 +131,7 @@
       "visibility": "+",
       "stereotype": "值对象",
       "source": "无：新建（统一各服务杂乱的 key 前缀）",
-      "responsibility": "强类型键构造器：生成 atlas:{service}:{scope}:{domain}:{id} 格式的键，强制带服务前缀，支持 tenant(uid) 租户隔离与 {hash_tag} 槽位锚定（提前兼容 Redis Cluster 多键 Lua），并输出脱敏后的 key_pattern 供指标打标。",
+      "responsibility": "强类型键构造器：生成 atlas:{service}:{scope}:{domain}:{id} 格式的键，强制带服务前缀，支持 tenant(uid) 租户隔离与 {hash_tag} 槽位锚定（提前兼容 Redis Cluster 多键 Lua），并输出脱敏后的 key_pattern 供指标打标。前缀不只是约定：每个服务一个 Redis 账号，只被允许碰账号清单里写的键和频道，写错前缀当场被 Redis 拒绝。",
       "attributes": [
         [
           "+",
@@ -239,7 +242,7 @@
       "visibility": "+",
       "stereotype": "策略",
       "source": "无：新建",
-      "responsibility": "统一可观测：记录 OTel Span（db.system=redis）、命令延迟直方图与错误计数、超阈值慢命令日志；仅输出脱敏后的 key_pattern，绝不记录敏感 value。",
+      "responsibility": "统一可观测：把 Redis 命令记成追踪里的一段（db.system=redis），耗时和错误数交给宿主注入的指标接口（服务底座的 Metrics；本库不依赖底座），超过阈值的写一行慢命令日志；仅输出脱敏后的 key_pattern，绝不记录敏感 value。",
       "attributes": [
         [
           "-",
@@ -652,6 +655,10 @@
     {
       "decision": "不提供通用的缓存封装",
       "reason": "原来的 CoalescedCache 没有一个使用方：各处缓存的加载方式、失效粒度都不一样，真正共用的只有「别的副本改了要清掉」，那正是跨副本通知做的事。"
+    },
+    {
+      "decision": "每个服务一个 Redis 账号，只能碰清单里写的键，禁用危险命令",
+      "reason": "只在客户端约定前缀，一个服务写错就能覆盖、清掉别家的数据；GuardMiddleware 也只管得住用了这个库的代码。账号由 Redis 自己拦，两层各挡一种。账号怎么建见 accounts/code-accounts.html。"
     }
   ]
 }

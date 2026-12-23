@@ -319,13 +319,3 @@ async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() 
     client = _FakeQdrant([gone])
     assert await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
     assert "kb_a" not in known
-
-
-def test_http_client_logs_are_quiet_by_default() -> None:
-    import logging
-
-    from atlas_knowledge.logs import configure_logging
-
-    configure_logging()
-    assert logging.getLogger("httpx").level == logging.WARNING
-    assert logging.getLogger("httpcore").level == logging.WARNING

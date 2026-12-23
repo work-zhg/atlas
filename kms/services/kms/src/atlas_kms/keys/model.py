@@ -21,11 +21,12 @@ from enum import StrEnum
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
+from atlas_base import utcnow
+from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db.base import Base, pk
-from ..db.types import UTCDateTime, UUIDType, utcnow
 from ..errors import Conflict, Invalid
 
 __all__ = [

@@ -3,9 +3,7 @@
     python -m atlas_modelgateway serve                     管理平台（默认 :8090）
     python -m atlas_modelgateway gateway                   模型网关（默认 :8091）
     python -m atlas_modelgateway migrate                   升级平台库（含运营接口、应用配置的表）
-    python -m atlas_modelgateway params list | params seed 文件.json
-                                     系统参数（settings.py 的 param 字段）：列出声明；部署时写初始值
-                                     （只写还没覆盖的，运营改过的不动）
+    python -m atlas_modelgateway params | config | openapi    见 atlas_servicekit/service.py
 
   下面的命令都在一个租户里做（--tenant 租户 uuid），操作人用 --actor（uid）或 --actor-account：
     account list | account add --name 公司账号 --provider deepseek --secret-env DEEPSEEK_API_KEY \
@@ -39,9 +37,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import logging
 import os
-import sys
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from pathlib import Path
@@ -51,8 +47,8 @@ from uuid import UUID
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
-from atlas_tenancy import TenantScope, TenantSweep
+from atlas_servicekit import Service
+from atlas_tenancy import TenantScope, TenantSweep, tenant_log_fields
 from sqlalchemy import select
 
 from .accounts import AccountInput, AccountService
@@ -63,6 +59,7 @@ from .errors import GatewayError, Invalid, NotFound
 from .keys import KeyService
 from .kms import ModelSecrets
 from .notify import ConfigNotifier
+from .params import CONFIG_KEYS
 from .perms import SubjectsCache, UCPermissions
 from .provider import ProviderCatalog
 from .registry import ModelInput, ModelRegistry, RouteInput
@@ -77,50 +74,117 @@ SCHEMA = ServiceSchema(
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
-
-def _port() -> int:
-    """★ 不用 ATLAS_MODELGATEWAY_PORT：Service 名叫 atlas-modelgateway 时 kubelet 会注入
-    ATLAS_MODELGATEWAY_PORT=tcp://… 这种遗留变量（atlas-config 踩过同一个坑）。"""
-    raw = os.environ.get("ATLAS_MODELGW_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8090
-
-
-def _preload() -> None:
-    """进程起来就用掉的系统参数（服务地址、连接池、定时任务的间隔……）先读一次库里的值。"""
-    from atlas_appconfig import preload
-
-    preload(get_settings(), get_settings().database_url)
+service = Service(
+    "modelgateway",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
 
-def serve() -> None:
+@service.server(help="管理平台")
+def serve() -> Any:
     from .api.app import create_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(create_app(), host=os.environ.get("ATLAS_MODELGW_HOST", "0.0.0.0"), port=_port())
+    return create_app()
 
 
-def _gateway_port() -> int:
-    raw = os.environ.get("ATLAS_MODELGW_GATEWAY_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8091
-
-
-def gateway() -> None:
-    """模型网关：所有模型调用的入口（和管理平台分开部署）。库由管理平台迁移，这里只检查。"""
+@service.server(
+    "gateway",
+    help="模型网关：所有模型调用的入口（和管理平台分开部署）",
+    port=lambda s: s.gateway_port,
+    options=lambda s: {"graceful_s": s.drain_timeout_s},
+)
+def gateway() -> Any:
+    """库由管理平台迁移，这里只检查。"""
     from .gateway.app import create_gateway_app
 
-    settings = get_settings()
-    SCHEMA.require_current(settings.database_url)
-    run_server(
-        create_gateway_app(),
-        host=os.environ.get("ATLAS_MODELGW_HOST", "0.0.0.0"),
-        port=_gateway_port(),
-        graceful_s=settings.drain_timeout_s,
+    return create_gateway_app()
+
+
+# ───────────────────────────────────────────── 参数
+
+
+def _actor_args(p: argparse.ArgumentParser) -> None:
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--actor", help="操作人（用户中心 uid）")
+    group.add_argument("--actor-account", help="操作人的用户中心账号")
+
+
+def _account_args(parser: argparse.ArgumentParser) -> None:
+    account = parser.add_subparsers(dest="action", required=True)
+    for action in ("list", "add"):
+        p = account.add_parser(action)
+        p.add_argument("--tenant", required=True)
+    add = account.choices["add"]
+    add.add_argument("--name", required=True)
+    add.add_argument("--provider", required=True)
+    add.add_argument(
+        "--endpoint",
+        action="append",
+        default=[],
+        help="格式=地址，可以给多个；不给用供应商默认地址",
     )
+    add.add_argument("--secret-env", default="", help="密钥所在的环境变量（不在命令行里写原文）")
+    add.add_argument("--egress", choices=["direct", "proxy"], default=None)
+    _actor_args(add)
 
 
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
+def _model_args(parser: argparse.ArgumentParser) -> None:
+    model = parser.add_subparsers(dest="action", required=True)
+    for action in ("list", "add"):
+        p = model.add_parser(action)
+        p.add_argument("--tenant", required=True)
+    madd = model.choices["add"]
+    madd.add_argument("name", help="模型名（调用时传的 model）")
+    madd.add_argument(
+        "--route", action="append", required=True, help="账号名[:上游模型[:优先级[:权重]]]"
+    )
+    madd.add_argument("--display-name", default="")
+    madd.add_argument("--visibility", choices=["public", "private"], default="private")
+    madd.add_argument(
+        "--interface",
+        action="append",
+        choices=["chat", "embedding", "rerank"],
+        help="支持的接口（可以给多次）；不给 = 对话",
+    )
+    madd.add_argument("--params", default="", help="登记的参数（JSON 数组，ParamSpec 的格式）")
+    madd.add_argument("--price", default="", help="输入,缓存命中,输出（元 / 百万 token）")
+    _actor_args(madd)
+
+
+def _client_key_args(parser: argparse.ArgumentParser) -> None:
+    ck = parser.add_subparsers(dest="action", required=True)
+    ensure = ck.add_parser("ensure", help="建一把客户端 Key（已有就沿用），可以同时分配模型")
+    ensure.add_argument("--tenant", required=True)
+    ensure.add_argument("--type", required=True, help="客户端类型（Agent、Service …）")
+    ensure.add_argument("--code", required=True, help="客户端编码")
+    ensure.add_argument("--name", default="", help="展示用的名字")
+    ensure.add_argument("--models", default="", help="分配的模型，逗号分隔")
+    ensure.add_argument("--if-pending", action="store_true", help="已经分配过模型的不覆盖")
+    _actor_args(ensure)
+
+
+def _market_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--tenant", required=True)
+    parser.add_argument("model", help="模型名")
+    parser.add_argument("--display-name", default="")
+    parser.add_argument("--default-adopt", action="store_true", help="开通时默认添加")
+    parser.add_argument("--rpm", type=int, default=None, help="每个企业每分钟最多几次")
+    parser.add_argument("--concurrency", type=int, default=None, help="每个企业同时最多几个")
+
+
+def _smoke_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--tenant", required=True)
+    parser.add_argument("--client", required=True, help="客户端类型:编码，如 Service:session-title")
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--url", default="http://127.0.0.1:8091", help="模型网关地址")
+    parser.add_argument("--timeout", type=float, default=600.0)
+
+
+# ───────────────────────────────────────────── 命令
 
 
 class _Tools:
@@ -179,12 +243,14 @@ class _Tools:
 def _secret_from_env(name: str) -> str:
     if not name:
         return ""
+    # 读环境变量：供应商的 Key 只给这条命令用一次，写在命令行上会留在历史里
     value = os.environ.get(name, "").strip()
     if not value:
         raise Invalid(f"环境变量 {name} 是空的")
     return value
 
 
+@service.command("account", help="供应商账号", args=_account_args)
 def account_command(args: argparse.Namespace) -> int:
     tools = _Tools()
 
@@ -235,6 +301,7 @@ def _routes(registry_accounts: dict[str, Any], specs: list[str]) -> list[RouteIn
     return out
 
 
+@service.command("model", help="模型", args=_model_args)
 def model_command(args: argparse.Namespace) -> int:
     tools = _Tools()
 
@@ -283,6 +350,7 @@ def model_command(args: argparse.Namespace) -> int:
     return 0
 
 
+@service.command("client-key", help="客户端 Key", args=_client_key_args)
 def client_key_command(args: argparse.Namespace) -> int:
     tools = _Tools()
 
@@ -304,6 +372,7 @@ def client_key_command(args: argparse.Namespace) -> int:
     return 0
 
 
+@service.command("encrypt-secrets", help="客户端 Key 的原文加密存，用户 Key 的原文删掉")
 def encrypt_secrets_command(_: argparse.Namespace) -> int:
     tools = _Tools()
     cipher = tools.secrets.legacy
@@ -390,6 +459,7 @@ async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
     }
 
 
+@service.command("kms-migrate", help="账号密钥、客户端 Key 原文从旧列搬到 KMS（可重复跑）")
 def kms_migrate_command(_: argparse.Namespace) -> int:
     tools = _Tools()
     settings = get_settings()
@@ -400,7 +470,11 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
 
         # 网关看 Redis 里的配置版本号：搬完账号要递增它
         redis_rt = (
-            RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw-cli"))
+            RedisRuntime(
+                RedisConfig(
+                    url=settings.redis_url, service="modelgw-cli", login=settings.redis_login
+                )
+            )
             if settings.redis_url
             else None
         )
@@ -419,6 +493,7 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
     return int(asyncio.run(tools.run(None, run)))
 
 
+@service.command("refresh-keys", help="重算全部用户 Key 的有效模型")
 def refresh_keys_command(_: argparse.Namespace) -> int:
     tools = _Tools()
 
@@ -433,6 +508,7 @@ def refresh_keys_command(_: argparse.Namespace) -> int:
     return 0
 
 
+@service.command("market-from-own", help="把企业自己的模型转成同名的市场模型", args=_market_args)
 def market_from_own_command(args: argparse.Namespace) -> int:
     """企业自己的模型 → 同名的市场模型 + 这个企业的「转来」添加（MIGRATED）。
 
@@ -453,7 +529,11 @@ def market_from_own_command(args: argparse.Namespace) -> int:
         from atlas_redis import RedisConfig, RedisRuntime
 
         redis_rt = (
-            RedisRuntime(RedisConfig(url=settings.redis_url, service="modelgw-cli"))
+            RedisRuntime(
+                RedisConfig(
+                    url=settings.redis_url, service="modelgw-cli", login=settings.redis_login
+                )
+            )
             if settings.redis_url
             else None
         )
@@ -514,6 +594,7 @@ def market_from_own_command(args: argparse.Namespace) -> int:
     return 0
 
 
+@service.command("smoke", help="用一把客户端 Key 经网关调一次模型", args=_smoke_args)
 def smoke_command(args: argparse.Namespace) -> int:
     """部署后确认通路：Key 认得、模型有线路、上游回得了话。不打印 Key 原文。"""
     import httpx
@@ -552,133 +633,5 @@ def smoke_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def _actor_args(p: argparse.ArgumentParser) -> None:
-    group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--actor", help="操作人（用户中心 uid）")
-    group.add_argument("--actor-account", help="操作人的用户中心账号")
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m atlas_modelgateway")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("gateway", help="模型网关：所有模型调用的入口")
-    sub.add_parser("migrate")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-    sub.add_parser("encrypt-secrets", help="客户端 Key 的原文加密存，用户 Key 的原文删掉")
-    sub.add_parser("kms-migrate", help="账号密钥、客户端 Key 原文从旧列搬到 KMS（可重复跑）")
-    sub.add_parser("refresh-keys", help="重算全部用户 Key 的有效模型")
-
-    account = sub.add_parser("account").add_subparsers(dest="action", required=True)
-    for action in ("list", "add"):
-        p = account.add_parser(action)
-        p.add_argument("--tenant", required=True)
-    add = account.choices["add"]
-    add.add_argument("--name", required=True)
-    add.add_argument("--provider", required=True)
-    add.add_argument(
-        "--endpoint",
-        action="append",
-        default=[],
-        help="格式=地址，可以给多个；不给用供应商默认地址",
-    )
-    add.add_argument("--secret-env", default="", help="密钥所在的环境变量（不在命令行里写原文）")
-    add.add_argument("--egress", choices=["direct", "proxy"], default=None)
-    _actor_args(add)
-
-    model = sub.add_parser("model").add_subparsers(dest="action", required=True)
-    for action in ("list", "add"):
-        p = model.add_parser(action)
-        p.add_argument("--tenant", required=True)
-    madd = model.choices["add"]
-    madd.add_argument("name", help="模型名（调用时传的 model）")
-    madd.add_argument(
-        "--route", action="append", required=True, help="账号名[:上游模型[:优先级[:权重]]]"
-    )
-    madd.add_argument("--display-name", default="")
-    madd.add_argument("--visibility", choices=["public", "private"], default="private")
-    madd.add_argument(
-        "--interface",
-        action="append",
-        choices=["chat", "embedding", "rerank"],
-        help="支持的接口（可以给多次）；不给 = 对话",
-    )
-    madd.add_argument("--params", default="", help="登记的参数（JSON 数组，ParamSpec 的格式）")
-    madd.add_argument("--price", default="", help="输入,缓存命中,输出（元 / 百万 token）")
-    _actor_args(madd)
-
-    ck = sub.add_parser("client-key").add_subparsers(dest="action", required=True)
-    ensure = ck.add_parser("ensure", help="建一把客户端 Key（已有就沿用），可以同时分配模型")
-    ensure.add_argument("--tenant", required=True)
-    ensure.add_argument("--type", required=True, help="客户端类型（Agent、Service …）")
-    ensure.add_argument("--code", required=True, help="客户端编码")
-    ensure.add_argument("--name", default="", help="展示用的名字")
-    ensure.add_argument("--models", default="", help="分配的模型，逗号分隔")
-    ensure.add_argument("--if-pending", action="store_true", help="已经分配过模型的不覆盖")
-    _actor_args(ensure)
-
-    mfo = sub.add_parser("market-from-own", help="把企业自己的模型转成同名的市场模型")
-    mfo.add_argument("--tenant", required=True)
-    mfo.add_argument("model", help="模型名")
-    mfo.add_argument("--display-name", default="")
-    mfo.add_argument("--default-adopt", action="store_true", help="开通时默认添加")
-    mfo.add_argument("--rpm", type=int, default=None, help="每个企业每分钟最多几次")
-    mfo.add_argument("--concurrency", type=int, default=None, help="每个企业同时最多几个")
-
-    smoke = sub.add_parser("smoke", help="用一把客户端 Key 经网关调一次模型")
-    smoke.add_argument("--tenant", required=True)
-    smoke.add_argument("--client", required=True, help="客户端类型:编码，如 Service:session-title")
-    smoke.add_argument("--model", required=True)
-    smoke.add_argument("--url", default="http://127.0.0.1:8091", help="模型网关地址")
-    smoke.add_argument("--timeout", type=float, default=600.0)
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    args = _parser().parse_args(argv)
-    commands: dict[str, Callable[[argparse.Namespace], int]] = {
-        "account": account_command,
-        "model": model_command,
-        "client-key": client_key_command,
-        "encrypt-secrets": encrypt_secrets_command,
-        "kms-migrate": kms_migrate_command,
-        "refresh-keys": refresh_keys_command,
-        "market-from-own": market_from_own_command,
-        "smoke": smoke_command,
-    }
-    if args.command == "params":
-        from atlas_appconfig import params_command
-
-        from .params import CONFIG_KEYS
-        from .settings import GatewaySettings
-
-        return params_command(
-            args.action,
-            settings_cls=GatewaySettings,
-            database_url=get_settings().database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    if args.command != "migrate":
-        _preload()
-    try:
-        if args.command == "serve":
-            serve()
-            return 0
-        if args.command == "gateway":
-            gateway()
-            return 0
-        if args.command == "migrate":
-            migrate()
-            return 0
-        return commands[args.command](args)
-    except GatewayError as exc:
-        print(f"✗ {exc.message}", file=sys.stderr)
-        return 1
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

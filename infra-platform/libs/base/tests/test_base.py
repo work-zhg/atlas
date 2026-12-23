@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import asyncio
+import time
+
+from atlas_base import (
+    RequestContext,
+    background,
+    current_context,
+    entering,
+    new_request_id,
+    outbound_headers,
+    parse_request_id,
+    utcnow,
+    uuid7,
+)
+
+
+def test_uuid7_is_ordered_by_time():
+    first = uuid7()
+    time.sleep(0.002)
+    second = uuid7()
+    assert first.version == second.version == 7
+    assert first < second
+
+
+def test_utcnow_is_aware():
+    assert utcnow().utcoffset().total_seconds() == 0
+
+
+def test_request_id_format():
+    rid = new_request_id()
+    assert parse_request_id(rid) == rid
+    assert parse_request_id(rid.upper()) == rid  # 大小写都认，统一成小写
+    for bad in (None, "", "r-1234", rid + "0", "x" * 32, rid[:-1] + "\n", "a" * 5000):
+        assert parse_request_id(bad) is None
+
+
+def test_outbound_headers_follow_the_context():
+    assert outbound_headers() == {}
+    with entering(RequestContext("a" * 32)):
+        assert outbound_headers() == {"X-Request-Id": "a" * 32}
+    assert current_context() is None
+
+
+def test_background_gets_its_own_id_and_remembers_the_cause():
+    with entering(RequestContext("a" * 32)), background("job:sweep") as ctx:
+        assert ctx.request_id != "a" * 32
+        assert (ctx.caused_by, ctx.task) == ("a" * 32, "job:sweep")
+    with background("queue", caused_by="b" * 32) as ctx:
+        assert ctx.caused_by == "b" * 32
+
+
+async def test_contexts_do_not_leak_between_tasks():
+    seen: dict[str, str] = {}
+
+    async def one(name: str) -> None:
+        with entering(RequestContext(name * 32)):
+            await asyncio.sleep(0.001)
+            ctx = current_context()
+            assert ctx is not None
+            seen[name] = ctx.request_id
+
+    await asyncio.gather(*(one(c) for c in "abc"))
+    assert seen == {c: c * 32 for c in "abc"}

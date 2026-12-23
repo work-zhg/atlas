@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 提交前的快检查（几秒）：这次要提交的 Python 文件格式对不对，有没有把密钥写进去。
+#
+# 打开：  make hooks        关掉：  git config --unset core.hooksPath
+#
+# ★ 只看暂存区里的内容，不改文件、不动暂存区。同一个文件只暂存了一半也查得对。
+# ★ 完整的检查在流水线上（.github/workflows/ci.yml）。这里可以用 git commit --no-verify 跳过，那边不能。
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+files=()
+while IFS= read -r -d '' file; do
+  files+=("$file")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.py')
+
+failed=0
+
+ruff=.venv/bin/ruff
+if [ "${#files[@]}" -gt 0 ] && [ ! -x "$ruff" ]; then
+  echo "没有 ${ruff}，跳过格式检查：先跑 make sync" >&2
+elif [ "${#files[@]}" -gt 0 ]; then
+  for file in "${files[@]}"; do
+    git show ":$file" | "$ruff" format --check --quiet --stdin-filename "$file" - && continue
+    echo "格式不对：${file}（跑 $ruff format \"$file\" 再暂存）" >&2
+    failed=1
+  done
+fi
+
+if ! command -v gitleaks >/dev/null; then
+  echo "没装 gitleaks，跳过密钥检查（流水线上会查）：brew install gitleaks" >&2
+elif ! gitleaks git --staged --redact --no-banner --no-color --log-level warn --verbose .; then
+  echo "暂存的内容里像是有密钥（见上）。真密钥：删掉，已经给过别人的要换；假值：那一行末尾写 gitleaks:allow" >&2
+  failed=1
+fi
+
+exit "$failed"

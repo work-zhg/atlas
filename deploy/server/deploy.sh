@@ -3,7 +3,7 @@
 #
 #   deploy/server/deploy.sh          全部
 #   deploy/server/deploy.sh infra    只部署依赖服务（第 1 步；应用镜像还没导入时可以先做）
-#   deploy/server/deploy.sh app      只更新应用（改了代码之后）：server 迁移 → 后端 → 前端 → 登记，
+#   deploy/server/deploy.sh app      只更新应用（改了代码之后）：后端（含库迁移）→ 前端 → 登记，
 #                                    跳过依赖服务、OpenSandbox、超级管理员初始化
 #
 # 前置（都在本机；第 0 步逐项检查，缺什么一次列全，在改动任何东西之前退出）：
@@ -26,7 +26,7 @@
 #   · API 网关已装在服务器上（deploy/server/gateway.sh install、cert）；从 Traefik 对外换过来的第一次走
 #     deploy/server/apigateway-cutover.sh
 #
-# 步骤：前置检查 → 依赖服务（10-infra）→ OpenSandbox（opensandbox.sh）→ server 迁移 → 后端（apply.sh）
+# 步骤：前置检查 → 依赖服务（10-infra）→ OpenSandbox（opensandbox.sh）→ 后端（apply.sh：账号 → 迁移 → 各服务）
 #   → 前端（frontends.sh）→ API 网关重新渲染（在服务器上跑时）→ 用户中心首个超级管理员、系统租户（只第一次）
 #
 # ★ 复用 deploy/local 的清单与脚本：依赖服务的地址经 ATLAS_*_ADDR 换成集群内的服务名（apply.sh 的 render）。
@@ -84,6 +84,11 @@ if [ "$TARGET" = local ] || ssh -o BatchMode=yes -o ConnectTimeout=5 "$TARGET" t
        "SELECT 1 FROM pg_database WHERE datname='atlas_config'" 2>/dev/null | grep -q 1; then
     missing+=("库 atlas_config 还在：先跑 deploy/server/skill-cutover.sh（配置服务改为技能应用的一次性切换）")
   fi
+  # 各服务的 Redis 账号存在 users.acl 里：没配这个文件，Redis 一重启账号就全没了，服务都连不上
+  if [ "$MODE" = app ] && ! kubectl -n atlas-infra get statefulset redis \
+       -o jsonpath='{.spec.template.spec.containers[0].args}' 2>/dev/null | grep -q aclfile; then
+    missing+=("Redis 还没配账号文件：先跑一次 deploy/server/deploy.sh infra（会重启 Redis 几秒钟）")
+  fi
   if [ "$MODE" != infra ]; then
     out="$(ATLAS_SERVER="$TARGET" ATLAS_OBSERVABILITY="$OBSERVABILITY" \
       ATLAS_DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}" deploy/server/images.sh check 2>&1)" \
@@ -121,6 +126,14 @@ keep_or_new() {  # 已有就沿用，否则生成；$4 = 生成命令
   echo "$v"
 }
 
+langfuse_database_url() {  # 公用账号收回以后，管理员的口令在 Secret atlas-accounts 里
+  local password=atlas
+  if [ "$(kubectl -n atlas-system get secret atlas-accounts -o jsonpath='{.metadata.labels.sealed}' 2>/dev/null)" = true ]; then
+    password="$(secret_value atlas-system atlas-accounts database_admin_password)"
+  fi
+  echo "postgresql://atlas:${password}@postgres:5432/langfuse"
+}
+
 # ── 1. 依赖服务 ─────────────────────────────────────────────────────
 if [ "$MODE" != app ]; then
 kubectl apply -f deploy/local/00-namespaces.yaml
@@ -146,7 +159,7 @@ kubectl -n atlas-infra create secret generic langfuse \
   --dry-run=client -o yaml | kubectl apply -f -
 # web 与 worker 的环境里要用到的那部分（envFrom）
 kubectl -n atlas-infra create secret generic langfuse-runtime \
-  --from-literal=DATABASE_URL="postgresql://atlas:atlas@postgres:5432/langfuse" \
+  --from-literal=DATABASE_URL="$(langfuse_database_url)" \
   --from-literal=SALT="$LF_SALT" --from-literal=ENCRYPTION_KEY="$LF_ENC" \
   --from-literal=CLICKHOUSE_PASSWORD="$CH_PW" --from-literal=REDIS_AUTH="$LF_REDIS_PW" \
   --from-literal=NEXTAUTH_URL="${PUBLIC_SCHEME}://${LANGFUSE_HOST}" --from-literal=NEXTAUTH_SECRET="$LF_NEXTAUTH" \
@@ -172,15 +185,6 @@ for sts in postgres redis minio qdrant; do
 done
 kubectl -n atlas-infra wait --for=condition=complete job/minio-init --timeout=300s
 fi
-# 首次部署之后才加的库：10-infra 的 init SQL 只在数据目录为空时执行，已部署的服务器在这里补建
-# （幂等；app 模式也跑 —— 新服务的库要在它的 Deployment 迁移之前就有）
-for db in atlas_memory atlas_mcpgateway atlas_modelgateway atlas_opscenter atlas_kms atlas_coderepo atlas_report \
-          atlas_devicegw atlas_dataplatform; do
-  if ! kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -tAc \
-       "SELECT 1 FROM pg_database WHERE datname='${db}'" | grep -q 1; then
-    kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -c "CREATE DATABASE ${db}"
-  fi
-done
 [ "$MODE" != infra ] || exit 0
 
 # ── 2. OpenSandbox（CSI 驱动 + 存储 + 控制器 + 两个 lifecycle server）─────────
@@ -194,23 +198,21 @@ OPENSANDBOX_SRC="$OPENSANDBOX_SRC" ATLAS_HOST_IP="$SERVER_IP" ATLAS_OSS_ADDR="mi
   deploy/local/opensandbox.sh
 fi
 
-# ── 3. server 的库迁移（server 自己启动时不迁移，只检查版本够不够新）──────────
-kubectl -n atlas-system delete pod atlas-migrate --ignore-not-found --wait=true >/dev/null
-kubectl -n atlas-system run atlas-migrate --image="$APP_IMAGE" --image-pull-policy=Never \
-  --restart=Never --attach --rm --quiet \
-  --env="DATABASE_URL=postgresql+asyncpg://atlas:atlas@postgres.${INFRA}:5432/atlas" \
-  --env="REDIS_URL=redis://redis.${INFRA}:6379/0" \
-  --env="TENANT_BACKFILL_UUID=${TENANT_BACKFILL_UUID:-}" \
-  -- python -m atlas_agent migrate
-
-# ── 4. 后端与前端 ───────────────────────────────────────────────────
+# ── 3. 后端与前端 ───────────────────────────────────────────────────
 ATLAS_HOST_IP="$SERVER_IP" \
 ATLAS_PG_ADDR="postgres.${INFRA}:5432" ATLAS_REDIS_ADDR="redis.${INFRA}:6379" \
 ATLAS_OSS_ADDR="minio.${INFRA}:9000" ATLAS_QDRANT_ADDR="qdrant.${INFRA}:6333" \
 ATLAS_OTEL_ADDR="otel-collector.${INFRA}:4318" \
 ATLAS_PG_EXEC="kubectl -n atlas-infra exec -i statefulset/postgres --" \
-ATLAS_PUBLIC_ORIGIN="${PUBLIC_SCHEME}://${PUBLIC_HOST}" ATLAS_APP_IMAGE="$APP_IMAGE" \
+ATLAS_PUBLIC_ORIGIN="${PUBLIC_SCHEME}://${PUBLIC_HOST}" ATLAS_APP_IMAGE="$APP_IMAGE" ATLAS_SEAL=on \
   deploy/local/apply.sh
+# 第一次收回公用账号以后，数据库管理员的口令变了：Langfuse（用管理员账号连自己的库）换上新的再重启
+if kubectl -n atlas-infra get deploy/langfuse-web >/dev/null 2>&1 \
+   && [ "$(secret_value atlas-infra langfuse-runtime DATABASE_URL)" != "$(langfuse_database_url)" ]; then
+  kubectl -n atlas-infra patch secret langfuse-runtime --type=merge \
+    -p "{\"stringData\":{\"DATABASE_URL\":\"$(langfuse_database_url)\"}}"
+  kubectl -n atlas-infra rollout restart deploy/langfuse-web deploy/langfuse-worker
+fi
 # LiteLLM 已退役（apply.sh 删了它的 Deployment）：它的库也删掉。FORCE 断开残留连接（幂等）
 kubectl -n atlas-infra exec statefulset/postgres -- psql -U atlas -d atlas -qc \
   "DROP DATABASE IF EXISTS atlas_litellm WITH (FORCE)"
@@ -229,7 +231,7 @@ else
   echo "★ routes.yaml 有改动时，在服务器的仓库里以 root 跑 deploy/server/gateway.sh"
 fi
 
-# ── 5. 用户中心的首个超级管理员（只在还没有任何用户时）────────────────────
+# ── 4. 用户中心的首个超级管理员（只在还没有任何用户时）────────────────────
 if [ "$MODE" = app ]; then
   :
 elif kubectl -n atlas-system exec deploy/atlas-usercenter -- python -m atlas_usercenter bootstrap \

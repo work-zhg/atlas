@@ -6,12 +6,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
+from atlas_servicekit import UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Audited, Base, Keys, Stamped
-from ..db.types import UUIDType
 
 __all__ = ["Project", "ProjectRole", "RoleAssignment", "TemplateBinding"]
 

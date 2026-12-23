@@ -19,6 +19,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TenantScope
 
 from ..errors import CapabilityUnavailable
@@ -184,8 +185,8 @@ class MemoryClient:
         params: dict[str, Any] | None = None,
     ) -> Any:
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=self._transport
+            async with internal_client(
+                "memory", timeout=self._timeout, transport=self._transport
             ) as client:
                 r = await client.request(
                     method,

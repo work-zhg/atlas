@@ -1,0 +1,54 @@
+# 账号清单（infra-platform/accounts）：每个服务在数据库、Redis 里能碰什么。部署时照它建账号、授权，
+# 口令随机生成、写进各服务自己的 Secret。新加一个服务，就在 services 下加一段。
+database_url: "postgresql://atlas@__HOST_IP__:5433/postgres"
+redis_url: "redis://__HOST_IP__:6380"
+# 不归这里管、也不许服务账号连的库
+closed_databases: ["postgres", "langfuse"]
+
+# connections：每个运行账号最多几个连接 =（连接池 + 忙时多开）×（副本 + 滚动更新时多出来的 1 个），往上取整。
+#   一个服务漏连接，只会用完它自己的，不会把别人挤到连不上。PostgreSQL 一共 300 个
+# export：有导出视图给数据平台读，另建一个只读的抽数账号 export_<名字>
+# redis.keys / channels：能碰的键和频道。★ 新的键一律 atlas:<服务>: 开头；其余几种写法是以前留下的
+services:
+  usercenter: {database: atlas_usercenter, connections: 90, export: usercenter}
+  agent:
+    database: atlas
+    connections: 120
+    export: atlas
+    redis:
+      keys: ["atlas:*", "thread:*", "run:*", "idem:*"]
+      channels: ["atlas:agent:*"]
+  skill: {database: atlas_skill, connections: 40}
+  knowledge:
+    database: atlas_knowledge
+    connections: 120
+    redis:
+      # 后几样是任务队列 Celery 的：队列名、待确认的任务、绑定关系、控制消息
+      keys: ["atlas:knowledge:*", "kb:*", "dataset*", "unacked*", "_kombu.*", "celery*", "*.reply.celery.pidbox*"]
+      # 后两个也是 Celery 的（3 是 knowledge.yaml 里 redis_url 的库号）。它按模式订阅，这里要一字不差
+      channels: ["atlas:knowledge:*", "/3.celery.pidbox", "/3.celeryev/worker.*"]
+  memory: {database: atlas_memory, connections: 40}
+  mcpgateway: {database: atlas_mcpgateway, connections: 40}
+  modelgateway:
+    database: atlas_modelgateway
+    connections: 80
+    export: modelgateway
+    redis:
+      keys: ["atlas:modelgw:*", "modelgw:*"]
+      channels: ["atlas:modelgw:*"]
+  devicegw:
+    database: atlas_devicegw
+    connections: 20
+    redis: {keys: ["atlas:devicegw:*", "devicegw:*"], channels: ["atlas:devicegw:*"]}
+  teamflow:
+    database: atlas_teamflow
+    connections: 40
+    redis: {keys: ["atlas:teamflow:*"], channels: ["atlas:teamflow:*"]}
+  opscenter: {database: atlas_opscenter, connections: 40}
+  kms: {database: atlas_kms, connections: 60}
+  coderepo: {database: atlas_coderepo, connections: 60}
+  report:
+    database: atlas_report
+    connections: 60
+    redis: {keys: ["atlas:report:*"], channels: ["atlas:report:*"]}
+  dataplatform: {database: atlas_dataplatform, connections: 60}

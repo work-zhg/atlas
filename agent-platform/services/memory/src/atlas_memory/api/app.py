@@ -5,17 +5,16 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
-from atlas_appconfig import LiveParams
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from atlas_servicekit import ServiceParams, install, legacy_detail
+from atlas_tenancy import TenantIsolation
+from fastapi import FastAPI
 
 from ..access.identity import IdentityRelay
 from ..access.permissions import CachedPermissions, DataPermissions, UCDataPermissions
 from ..db.models import Base, Entry, MemoryInstance, Revision, Topic
 from ..db.session import get_sessionmaker
-from ..errors import MemoryServiceError
 from ..params import memory_config
 from ..settings import get_settings
 from . import instances, scopes
@@ -35,7 +34,7 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
         settings = get_settings()
         config = memory_config()
         await config.register()
-        live = LiveParams(settings, config)
+        live = ServiceParams(settings, config)
         await live.start()
         owned: UCDataPermissions | None = None
         if perms is None:
@@ -56,22 +55,15 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
     # 身份请求头透传：本请求里调用户中心都带上（access/identity.py）
     app.add_middleware(IdentityRelay)
 
-    @app.exception_handler(MemoryServiceError)
-    async def _error(_: Request, exc: MemoryServiceError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "detail": exc.message,
-                "code": exc.code,
-                **({"context": exc.context} if exc.context else {}),
-            },
-        )
-
     drain.mount(app)
 
     app.include_router(scopes.router)
     app.include_router(instances.router)
     _mount_ops(app)
+    # 请求号、访问日志、指标、错误翻译
+    install(app, legacy=legacy_detail)
+    # 每个请求从「没有租户」开始，由 authz.verified_tenant 进入
+    app.add_middleware(TenantIsolation)
     return app
 
 

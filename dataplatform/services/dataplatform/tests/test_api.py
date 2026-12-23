@@ -134,9 +134,9 @@ async def test_backfill(ops: Ops, world: World) -> None:
 async def test_service_and_worker_start_and_stop(world: World) -> None:
     """整个应用起停一遍：装载定义、注册定时任务、执行器领活、停机交接。"""
     from atlas_dataplatform.api.worker import create_worker_app
-    from atlas_dataplatform.execution import KubeClient
+    from atlas_kube import KubeApi
 
-    kube = KubeClient("atlas-sync", token=lambda: "t", transport=world.kube.transport())
+    kube = KubeApi(token=lambda: "t", transport=world.kube.transport()).namespace("atlas-sync")
     app = create_worker_app(settings=world.dp.settings, platform=world.dp, kube=kube)
     async with (
         app.router.lifespan_context(app),

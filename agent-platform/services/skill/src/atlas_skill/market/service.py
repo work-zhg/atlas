@@ -23,13 +23,13 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from atlas_base import utcnow, uuid7
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..check.package import RawPackage
 from ..check.service import PackageCheck
 from ..db.models import MarketSkill, MarketSkillVersion
-from ..db.types import utcnow, uuid7
 from ..errors import Conflict, Invalid, NotFound
 from ..schemas import (
     MarketInstalled,

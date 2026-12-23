@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 import pytest
 from atlas_redis import CommandForbidden, RedisConfig, RedisRuntime
+from redis.asyncio import Redis
 
 
 class _LockFakeRaw:
@@ -94,3 +96,33 @@ def test_real_pool_timeouts_are_physically_isolated() -> None:
     assert blk_pool.max_connections == 120
     assert cmd_pool.connection_kwargs["socket_timeout"] == 2.0
     assert blk_pool.connection_kwargs["socket_timeout"] is None
+
+
+async def test_every_new_connection_asks_for_the_current_password() -> None:
+    """换口令不用重启：旧连接接着用，新建的连接用新口令。"""
+    admin = Redis.from_url("redis://localhost:6380/15")
+    name = f"login-test-{secrets.token_hex(4)}"
+    current = [(name, "p1")]
+    config = RedisConfig(url="redis://localhost:6380/15", service="demo", login=lambda: current[0])
+    runtime = RedisRuntime(config, enable_otel=False)
+    who = ("ACL", "WHOAMI")
+    try:
+        await admin.execute_command("ACL", "SETUSER", name, "on", "+@all", "allkeys", ">p1", ">p2")
+        assert await runtime.commands.raw.execute_command(*who) == name
+        await admin.execute_command("ACL", "SETUSER", name, "<p1")
+        current[0] = (name, "p2")
+        await runtime.commands.raw.connection_pool.disconnect()
+        assert await runtime.commands.raw.execute_command(*who) == name
+        assert await runtime.blocking.raw.execute_command(*who) == name
+    finally:
+        await runtime.commands.raw.aclose()
+        await runtime.blocking.raw.aclose()
+        await admin.execute_command("ACL", "DELUSER", name)
+        await admin.aclose()
+
+
+def test_without_an_account_the_address_is_used_as_is() -> None:
+    config = RedisConfig(url="redis://u:p@localhost:6380/15", service="demo", login=lambda: None)
+    pool = RedisRuntime(config, enable_otel=False).commands.raw.connection_pool
+    assert pool.connection_kwargs["username"] == "u"
+    assert "credential_provider" not in pool.connection_kwargs

@@ -17,6 +17,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 from atlas_redislock import RedisLock
+from redis.credentials import CredentialProvider
 
 from .client import RedisClient
 from .config import RedisConfig
@@ -34,7 +35,24 @@ from .quota import AtomicQuota
 from .scripts import ScriptRegistry
 from .stream import StreamChannel
 
-__all__ = ["RedisRuntime"]
+__all__ = ["FreshLogin", "RedisRuntime"]
+
+
+class FreshLogin(CredentialProvider):
+    """redis-py 每次新建连接都来问一次账号和口令。"""
+
+    def __init__(self, login: Callable[[], tuple[str, str] | None]) -> None:
+        self._login = login
+
+    def get_credentials(self) -> tuple[str, str] | tuple[()]:
+        return self._login() or ()
+
+
+def _login_options(config: RedisConfig) -> dict[str, Any]:
+    # ★ 现在没有账号（本机开发）就不传：传了会盖掉 url 里写的
+    if config.login is None or config.login() is None:
+        return {}
+    return {"credential_provider": FreshLogin(config.login)}
 
 
 def _build_client(
@@ -48,6 +66,7 @@ def _build_client(
         socket_timeout=socket_timeout,
         socket_connect_timeout=config.command_connect_timeout_s,
         health_check_interval=config.health_check_interval_s,
+        **_login_options(config),
     )
     return aioredis.Redis(connection_pool=pool)
 
@@ -137,6 +156,7 @@ class RedisRuntime:
                     socket_timeout=None,
                     socket_connect_timeout=config.command_connect_timeout_s,
                     health_check_interval=config.health_check_interval_s,
+                    **_login_options(config),
                 )
             return self._pubsub_raw.pubsub()
 

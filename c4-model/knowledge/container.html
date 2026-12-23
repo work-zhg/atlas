@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：知识库服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：知识库服务",
-  "description": "范围是 agent-platform/services/knowledge。知识库接口和入库 worker 是同一个包、同一个镜像（atlas-app），分别以 serve、worker 子命令运行；迁移以 initContainer 跑 migrate；遥测经 OTLP 发往 Collector，图中未画",
+  "description": "范围是 agent-platform/services/knowledge。知识库接口和入库 worker 是同一个包、同一个镜像（atlas-knowledge），分别以 serve、worker 子命令运行；迁移以 initContainer 跑 migrate（迁移账号）；遥测经 OTLP 发往 Collector，图中未画。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "知识库服务",
   "elements": [
     {
@@ -117,7 +117,7 @@
       "id": "redis",
       "kind": "container",
       "shape": "queue",
-      "technology": "Redis 7（3 号库）",
+      "technology": "Redis 7",
       "name": "Redis",
       "description": "入库任务队列、入库锁、暂停标记，查询向量和查询理解的缓存。任务队列可以单独放一个实例。",
       "at": [
@@ -207,13 +207,13 @@
       "from": "api",
       "to": "db",
       "description": "读写",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "api",
       "to": "redis",
       "description": "投递入库任务，设暂停标记，读写缓存",
-      "technology": "Redis 协议"
+      "technology": "Redis 协议（本服务账号）"
     },
     {
       "from": "api",
@@ -231,13 +231,13 @@
       "from": "worker",
       "to": "db",
       "description": "读写文档状态、分段",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "worker",
       "to": "redis",
       "description": "取任务，持入库锁，看暂停标记",
-      "technology": "Redis 协议"
+      "technology": "Redis 协议（本服务账号）"
     },
     {
       "from": "worker",

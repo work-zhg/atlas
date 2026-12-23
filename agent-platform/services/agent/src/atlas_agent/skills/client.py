@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ..errors import CapabilityUnavailable
 from ..outbound import outbound_headers
@@ -48,9 +49,8 @@ class SkillClient:
 
     async def _request(self, method: str, path: str, **kw: Any) -> Any:
         try:
-            # ★ trust_env=False：技能应用在内网，绝不该经开发机的代理绕一圈
-            async with httpx.AsyncClient(
-                timeout=_TIMEOUT, trust_env=False, transport=self._transport
+            async with internal_client(
+                "skill", timeout=_TIMEOUT, transport=self._transport
             ) as client:
                 resp = await client.request(method, f"{self._base}{path}", headers=_headers(), **kw)
         except httpx.HTTPError as exc:

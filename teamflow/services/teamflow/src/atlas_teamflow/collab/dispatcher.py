@@ -22,12 +22,12 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..agentplatform import RunBusy
-from ..db.types import utcnow
 from ..errors import TFError
 from ..notices import NODE_PENDING
 from ..outbound import acting_as

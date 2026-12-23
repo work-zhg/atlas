@@ -114,17 +114,17 @@ def _uc_finds_everyone(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture
 async def memory_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
-    from atlas_memory import auth as memory_auth
+    from atlas_memory.access import authz as memory_authz
     from atlas_memory.api.app import create_app as create_memory_app
     from atlas_memory.db.session import get_engine
     from atlas_memory.db.session import get_sessionmaker as memory_sessions
-    from atlas_memory.scopes import ScopeService
+    from atlas_memory.instance.registry import InstanceRegistry
 
     async with memory_sessions()() as session:
         await session.execute(
             text("TRUNCATE mem_scope, mem_instance, mem_topic, mem_entry, mem_revision")
         )
-        await ScopeService(session).create(
+        await InstanceRegistry(session).define_scope(
             code="user",
             description="用户",
             key_fields=["uid"],
@@ -133,8 +133,8 @@ async def memory_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
             actor="test",
         )
         await session.commit()
-    monkeypatch.setattr(memory_auth, "_transport", httpx.MockTransport(_uc_finds_everyone))
-    monkeypatch.setattr(memory_auth, "_cache", memory_auth._Cache())
+    monkeypatch.setattr(memory_authz, "_transport", httpx.MockTransport(_uc_finds_everyone))
+    monkeypatch.setattr(memory_authz, "_snapshots", memory_authz.AuthzSnapshots())
     app = create_memory_app(perms=OwnerOnly())
     yield app
     await get_engine().dispose()

@@ -16,6 +16,9 @@
 #
 # ★ 凭据从仓库根的 .env 读，建成 K8s Secret —— 不进任何 YAML，
 #   因为 YAML 会进 git。
+#
+# ★ 每个服务用自己的数据库、Redis 账号（14-accounts.yaml），由账号任务建，不用配。ATLAS_SEAL=on 时，全部服务
+#   起来以后再收回公用账号（accounts.sh seal）：服务器部署打开；本机不打开，测试和 make serve 还要用 atlas/atlas。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -24,6 +27,8 @@ cd "$(dirname "$0")/../.."
 set -a; . ./.env; set +a
 DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}"
 case "$DATAPLATFORM" in on|off) ;; *) echo "ATLAS_DATAPLATFORM 只能是 on 或 off"; exit 1 ;; esac
+SEAL="${ATLAS_SEAL:-off}"
+case "$SEAL" in on|off) ;; *) echo "ATLAS_SEAL 只能是 on 或 off"; exit 1 ;; esac
 
 kubectl apply -f deploy/local/00-namespaces.yaml
 
@@ -135,6 +140,15 @@ if ! kubectl -n atlas-system get secret atlas-kms-root >/dev/null 2>&1; then
   kubectl -n atlas-system create secret generic atlas-kms-root \
     --from-literal=root_keys="r1=$(openssl rand -base64 32)"
   echo "已生成 KMS 根密钥 r1（Secret atlas-kms-root）：现在就离线备份一份"
+fi
+
+# 数据库、Redis 的管理员口令：只给账号任务用。
+# ★ 同上，只在 Secret 不存在时生成，存在就绝不碰：收回公用账号以后，库里的管理员口令就是它。
+#   真丢了：进数据库的 Pod 用 psql -U atlas 改（在 Pod 里连不要口令）；Redis 删掉 /data/users.acl 再重启
+if ! kubectl -n atlas-system get secret atlas-accounts >/dev/null 2>&1; then
+  kubectl -n atlas-system create secret generic atlas-accounts \
+    --from-literal=database_admin_password="$(openssl rand -hex 24)" \
+    --from-literal=redis_admin_password="$(openssl rand -hex 24)"
 fi
 
 # 设备网关的内部令牌（atlas-server 连会话流、调 /internal 时带上）：沿用集群里已有的，没有才新生成
@@ -268,6 +282,10 @@ if [ "$DATAPLATFORM" = on ]; then
   ATLAS_HOST_IP="$HOST_IP" ATLAS_OSS_ADDR="$OSS_ADDR" deploy/local/warehouse.sh up
 fi
 
+# 账号任务最先跑：每个服务的库、账号、口令都由它建好，后面的 Pod 才有得挂
+deploy_app 14-accounts.yaml accounts
+deploy/local/accounts.sh apply
+
 # 用户中心先起：server / knowledge / TeamFlow 都依赖它
 deploy_app 15-usercenter.yaml usercenter
 kubectl -n atlas-system rollout status deploy/atlas-usercenter --timeout=180s
@@ -282,6 +300,10 @@ deploy_app 25-skill.yaml skill
 deploy_app 36-memory.yaml memory
 deploy_app 37-mcpgateway.yaml mcpgateway
 deploy_app 38-modelgateway.yaml modelgateway
+# server 的库先迁移好再换（为什么单独跑，见 29-server-migrate.yaml）。任务改不了，先删掉上一次的
+kubectl -n atlas-system delete job atlas-server-migrate --ignore-not-found --wait=true
+deploy_app 29-server-migrate.yaml agent
+deploy/local/wait_job.sh atlas-server-migrate 1800
 deploy_app 30-server.yaml agent
 deploy_app 32-devicegw.yaml devicegw
 deploy_app 35-knowledge.yaml knowledge
@@ -317,6 +339,8 @@ kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \
 kubectl -n atlas-system exec deploy/atlas-mcpgateway -c mcpgateway -- \
   python -m atlas_mcpgateway kms-migrate
 kubectl -n atlas-system exec deploy/atlas-server -c server -- python -m atlas_agent kms-migrate
+# 全部服务都换成自己的账号了：收回公用账号。★ 之后退回用公用账号的旧版本，要先跑 accounts.sh seal --undo
+[ "$SEAL" = off ] || deploy/local/accounts.sh seal
 # 配置服务改为技能应用（atlas-skill）之后的遗留：旧 Deployment / Service 与改名前的 Secret。
 # ★ 放在最后：知识库的新 Pod 已经改用 atlas-oss-creds，删旧 Secret 不会挡住它们启动。
 #   服务器上第一次切换走 deploy/server/skill-cutover.sh（先停旧服务、改库名、搬持久指令）

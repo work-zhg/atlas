@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from .errors import Forbidden, Invalid, NotFound, TFError, Unauthorized, Upstream
 from .outbound import outbound_headers
@@ -39,9 +40,7 @@ def _batches[T](items: Sequence[T]) -> Iterator[Sequence[T]]:
 
 class UserCenter:
     def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url, timeout=10.0, transport=transport, trust_env=False
-        )
+        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
 
     async def aclose(self) -> None:
         await self._http.aclose()

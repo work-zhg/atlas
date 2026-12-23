@@ -13,28 +13,20 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["UCSettings", "get_settings"]
 
 
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录 —— 目录层级调整后不用改。
-    装进镜像（site-packages）后找不到，退回原来的 parents[3]，行为不变。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
-
-
-class UCSettings(AppSettings):
+class UCSettings(ServiceSettings):
     config_name = "usercenter"
-    model_config = SettingsConfigDict(env_prefix="ATLAS_UC_", env_file=_REPO_ENV, extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ATLAS_UC_")
+
+    http_port: int = 8030
 
     # ══════════════════════════════════════════ 部署配置
 
@@ -46,8 +38,6 @@ class UCSettings(AppSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_pool_timeout_s: float = 30.0
-    #: HTTP 进程数。★ 大于 1 时必须配 jwt_signing_key：没配时每个进程各生成一把签名私钥，互相不认
-    workers: int = 1
     #: 管理台前端（dev 时 Next 经 rewrites 代理同源访问，CORS 只给直连调试用）
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3100", "http://127.0.0.1:3100"]

@@ -23,10 +23,8 @@ import pytest
 from atlas_agent.config import get_settings
 from atlas_agent.db.models import SandboxEvent, SandboxInstance, SandboxTemplate
 from atlas_agent.db.session import get_sessionmaker
-from atlas_agent.ids import uuid7
 from atlas_agent.kms import SANDBOX_TOKEN_KEY, migrate_sandbox_tokens, rewrap_sandbox_tokens
 from atlas_agent.redisx import make_redis
-from atlas_agent.sandbox.base.lifecycle.kube import KubeApi
 from atlas_agent.sandbox.base.lifecycle.runtime import (
     OpenSandboxRuntime,
     SandboxGone,
@@ -44,7 +42,9 @@ from atlas_agent.sandbox.base.lifecycle.templates import (
     TemplateRejected,
 )
 from atlas_agent.sandbox.base.network.policy import NetworkPolicy, policy_json
+from atlas_base import uuid7
 from atlas_kmsclient import KmsClient
+from atlas_kube import KubeApi
 from atlas_tenancy import SystemReason, TenantScope
 from pydantic import SecretStr
 from sqlalchemy import delete, select, update
@@ -269,7 +269,7 @@ async def test_kube_publisher_writes_the_configmap_and_rolls_the_server() -> Non
             },
         )
 
-    api = KubeApi("https://k8s", "tok", transport=httpx.MockTransport(handle))
+    api = KubeApi("https://k8s", token=lambda: "tok", transport=httpx.MockTransport(handle))
     publisher = KubeTemplatePublisher(api, poll_s=0.01)
     template = SandboxTemplate(code="sbx-strict", server="sbx", yaml=GOOD)
     await publisher.publish(template)

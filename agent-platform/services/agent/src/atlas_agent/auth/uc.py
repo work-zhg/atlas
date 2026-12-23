@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ..config import Settings
 from ..errors import AppError
@@ -37,8 +38,7 @@ class UCError(AppError):
 
     def __init__(self, kind: str, message: str, status_code: int = 502) -> None:
         super().__init__(message)
-        self.kind = kind
-        self.message = message
+        self.kind, self.code = kind, kind.upper()
         self.status_code = status_code
 
 
@@ -47,9 +47,8 @@ class UCClient:
         self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
         self.settings = settings
-        # 用户中心在内网 / 本机：不走代理
-        self._http = httpx.AsyncClient(
-            base_url=settings.uc_base_url, timeout=10.0, transport=transport, trust_env=False
+        self._http = internal_client(
+            "usercenter", settings.uc_base_url, timeout=10.0, transport=transport
         )
 
     async def aclose(self) -> None:

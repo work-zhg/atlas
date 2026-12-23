@@ -6,31 +6,25 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from atlas_appconfig import LiveParams, preload
-from atlas_engine.contracts import SYSTEM_BUSY, EngineError
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
-from atlas_tenancy import TenantScope
+from atlas_servicekit import ServiceParams, watch_jobs
+from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import exc as sa_exc
-from starlette.requests import Request
 
+from .api.errors import install_errors
 from .api.internal import router as internal_router
 from .api.v1 import router as v1_router
-from .api.v1.previews import install_log_mask
 from .api.v1.tenant_settings import tenant_config_router
 from .auth.uc import UCClient
 from .browser.component import BrowserComponent
 from .capacity import CapacityService
 from .cli.runtime import CliRuntime
 from .config import get_settings
-from .db.schema import SCHEMA
 from .db.session import get_sessionmaker
-from .device.gateway import DeviceGateway, GatewayUnavailable
+from .device.gateway import DeviceGateway
 from .device.sessions import DeviceSessions
-from .errors import AppError, CapabilityUnavailable
 from .executor.compose import build_executor, register_jobs
 from .instance import instance_id
 from .maintainer import Maintainer
@@ -44,10 +38,9 @@ from .sandbox.base.lifecycle.templates import template_publisher
 from .sandbox.component import SandboxComponent
 from .services.service_models import follow_changes as follow_service_models
 from .services.tenant_settings import TenantSettings
-from .stream.gate import StreamGate, StreamsBusy
+from .stream.gate import StreamGate
 from .telemetry import setup_telemetry, shutdown_telemetry
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -74,8 +67,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     executes = settings.server_role != "api"
     logger.info("atlas-server 启动：角色=%s 实例=%s", settings.server_role, instance_id())
-    # 库比代码旧就不启动（自己不迁移）：旧副本继续服务，而不是新副本带着错误接流量
-    await SCHEMA.check(settings.database_url)
     # ★ 遥测要在任何 span 产生之前装好。装不上不拦着进程起（它是旁路），
     #   但会把失败喊出来 —— 否则就成了「以为在采集其实没有」。
     setup_telemetry(settings)
@@ -83,7 +74,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     #   要改类型就换 key 名（滚动发布时新旧两版同时读同一行）
     await app.state.runtime_config.config.register()
     # 系统参数（config.py 的 param 字段）：读一次库里的值，之后每隔几秒看一眼有没有改过
-    live_params = LiveParams(settings, app.state.runtime_config.config)
+    live_params = ServiceParams(settings, app.state.runtime_config.config)
     await live_params.start()
     # CLI 智能体的执行环境：沙箱组件的会话 Pod（c4-model/agent/sandbox/
     # code-sandbox-session-pod.html），由 OpenSandbox 的 opensandbox-cli 建。
@@ -125,6 +116,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     jobs: JobScheduler = app.state.jobs
     register_jobs(jobs, executor, settings)
     jobs.start()
+    watch_jobs(jobs)
 
     # ★ 停机交接：信号到达即开始（atlas_lifecycle 的 Drain），lifespan 的收尾只是等它做完
     gate: StreamGate = app.state.stream_gate
@@ -183,8 +175,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    # ★ 先读一次系统参数：下面建的用户中心客户端、SSE 闸门要用上库里的值（重启生效的那些）
-    preload(get_settings(), get_settings().database_url)
+    """★ 系统参数已经读过一次（python -m atlas_agent serve 在调这里之前读）：下面建的用户中心
+    客户端、SSE 闸门用的就是库里的值（重启生效的那些）。"""
     app = FastAPI(title="Atlas", version="0.1.0", lifespan=lifespan)
     # 用户中心客户端（权限设计 §4）：每个请求按 X-Auth-Uid 取授权快照；内网免令牌，不需要应用凭据。
     # ★ 建在这里而不是 lifespan：app 一建出来鉴权就可用（lifespan 结束时关闭）
@@ -209,7 +201,6 @@ def create_app() -> FastAPI:
     )
     # 每个请求一个干净的出站身份（主体解析时设置，见 outbound.py）
     app.add_middleware(IdentityScopeMiddleware)
-    install_log_mask()
 
     app.include_router(v1_router)
     # 集群内接口（设备网关核对设备令牌）。API 网关挡掉 /internal/
@@ -234,100 +225,10 @@ def create_app() -> FastAPI:
     #   construct app 也要能用。
     app.state.stream_gate = StreamGate(settings.sse_max_connections)
 
-    @app.exception_handler(StreamsBusy)
-    async def streams_busy_handler(_: Request, exc: StreamsBusy) -> JSONResponse:
-        """503 + Retry-After。★ 明确拒绝，不排队等一个可能几小时才释放的槽位。"""
-        return JSONResponse(
-            status_code=503,
-            headers={"Retry-After": "5"},
-            content={"error": {"kind": "streams_busy", "message": str(exc), "details": {}}},
-        )
-
-    @app.exception_handler(sa_exc.TimeoutError)
-    async def db_pool_busy_handler(_: Request, exc: sa_exc.TimeoutError) -> JSONResponse:
-        """数据库连接池占满、等不到连接：503 + Retry-After（可重试），不是 500。"""
-        logger.warning("数据库连接池占满：%s", exc)
-        return JSONResponse(
-            status_code=503,
-            headers={"Retry-After": "2"},
-            content={
-                "error": {"kind": "db_busy", "message": "系统忙不过来了，请稍后重试", "details": {}}
-            },
-        )
-
-    @app.exception_handler(EngineError)
-    async def engine_error_handler(_: Request, exc: EngineError) -> JSONResponse:
-        """统一错误体（文档 §11）：{"error": {kind, message, details}}。
-
-        engine 的 InvalidSpec 在这里变成 400 —— 编辑器点保存时就能看到
-        "opus-5 不接受 temperature"，而不是等到某次 run 才炸（§3 D3）。
-        """
-        status = 503 if exc.retryable else 400
-        return JSONResponse(
-            status_code=status,
-            content={
-                "error": {
-                    "kind": exc.kind,
-                    "message": exc.message,
-                    "details": {k: str(v) for k, v in exc.details.items()},
-                }
-            },
-        )
-
-    @app.exception_handler(CapabilityUnavailable)
-    async def capability_handler(request: Request, exc: CapabilityUnavailable) -> JSONResponse:
-        """请求里用到的依赖服务连不上（模型平台、MCP 网关、知识库……）：503 可重试，一行日志。
-
-        ★ 原先落到 500，每次都打一屏堆栈：运营中心重试开通初始化时，日志里大半是它刷的
-          （多人验证 2026-12-14「顺带看到的」）。
-        ★ 不是依赖故障的（system_fault 为假，配置、授权一类）照旧 500 并记堆栈：这里只收依赖故障。
-        """
-        if not exc.system_fault:
-            logger.error("%s %s 失败", request.method, request.url.path, exc_info=exc)
-            return JSONResponse(
-                status_code=500,
-                content={"error": {"kind": exc.kind, "message": SYSTEM_BUSY, "details": {}}},
-            )
-        logger.warning("%s %s：依赖的服务不可用：%s", request.method, request.url.path, exc)
-        return JSONResponse(
-            status_code=503,
-            headers={"Retry-After": "5"},
-            content={"error": {"kind": exc.kind, "message": exc.user_message, "details": {}}},
-        )
-
-    @app.exception_handler(GatewayUnavailable)
-    async def device_gateway_handler(_: Request, exc: GatewayUnavailable) -> JSONResponse:
-        """设备网关连不上：用户处理不了，原文只进日志。"""
-        logger.warning("设备网关不可用：%s", exc)
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": {
-                    "kind": "device_gateway_unavailable",
-                    "message": "设备网关暂时不可用，稍后再试",
-                    "details": {},
-                }
-            },
-        )
-
-    @app.exception_handler(AppError)
-    async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "error": {
-                    "kind": exc.kind,
-                    "message": exc.message,
-                    "details": {k: str(v) for k, v in exc.details.items()},
-                }
-            },
-        )
-
     # 就绪探针、停机摘流：停机交接期间 /readyz 回 503，负载均衡摘掉本实例（横向扩展设计 §3.1）
     app.state.drain = drain = Drain()
     drain.mount(app)
-
+    install_errors(app)
+    # 每个请求从「没有租户」开始，由主体解析进入
+    app.add_middleware(TenantIsolation)
     return app
-
-
-app = create_app()

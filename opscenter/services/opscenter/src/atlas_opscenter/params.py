@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 from atlas_appconfig import AppConfig, param_keys
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from atlas_servicekit import make_engine, make_sessions
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .settings import OpsSettings
 
@@ -19,10 +20,8 @@ CONFIG_KEYS = param_keys(OpsSettings)
 
 def params_engine(settings: OpsSettings) -> AsyncEngine:
     """系统参数用的连接：每个实例几秒看一眼有没有改过、运营人员偶尔来改，池给小一点。"""
-    return create_async_engine(
-        settings.database_url, pool_pre_ping=True, pool_size=2, max_overflow=2
-    )
+    return make_engine(settings, settings.database_url, pool_size=2, max_overflow=2)
 
 
 def ops_config(engine: AsyncEngine) -> AppConfig:
-    return AppConfig(async_sessionmaker(engine, expire_on_commit=False), CONFIG_KEYS)
+    return AppConfig(make_sessions(engine), CONFIG_KEYS)

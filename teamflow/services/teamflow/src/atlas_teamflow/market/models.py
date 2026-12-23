@@ -10,11 +10,12 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
+from atlas_servicekit import JSONType, UTCDateTime, UUIDType
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Audited, Base, Keys, Stamped
-from ..db.types import JSONType, UTCDateTime, UUIDType, utcnow
 from ..errors import Invalid
 
 __all__ = ["Category", "MarketCopy", "MarketTemplate", "MarketVersion"]

@@ -828,7 +828,7 @@ async def test_vector_store_unavailable_is_503(
         f"/v1/datasets/{ds['id']}/hit-testing", json={"query": "退款"}, headers=ALICE
     )
     assert r.status_code == 503 and r.headers["Retry-After"] == "2"
-    assert r.json()["detail"] == "系统忙不过来了，请稍后重试"
+    assert r.json()["detail"] == "系统忙不过来了，请稍后再试"
 
 
 async def test_markdown_title_goes_into_the_vector_prefix(client: Any, rt: Any) -> None:

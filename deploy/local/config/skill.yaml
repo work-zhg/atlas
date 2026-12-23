@@ -1,5 +1,5 @@
 # 数据库（各服务一个库）
-database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_skill"
+database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_skill"
 # 对象存储（S3 兼容）。密钥在 Secret atlas-oss-creds
 oss_endpoint: "http://__HOST_IP__:9000"
 oss_bucket: "atlas-dev"

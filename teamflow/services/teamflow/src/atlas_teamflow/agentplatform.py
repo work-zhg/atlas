@@ -21,6 +21,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, TFError, Upstream
 from .outbound import outbound_headers
@@ -66,9 +67,7 @@ def _error(r: httpx.Response) -> TFError:
 
 class AgentPlatform:
     def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url, timeout=15.0, transport=transport, trust_env=False
-        )
+        self._http = internal_client("agent", base_url, timeout=15.0, transport=transport)
 
     async def aclose(self) -> None:
         await self._http.aclose()

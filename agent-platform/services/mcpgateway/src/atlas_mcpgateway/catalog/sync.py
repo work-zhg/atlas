@@ -15,8 +15,9 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
+
 from ..db.models import McpService, McpTool
-from ..db.types import utcnow
 from ..errors import Invalid, TooSoon
 from ..params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, REFRESH_INTERVAL_S, gateway_config
 from ..upstream import DiscoveryFailed

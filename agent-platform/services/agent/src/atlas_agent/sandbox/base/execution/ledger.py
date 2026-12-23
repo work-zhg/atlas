@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from atlas_base import utcnow
+
 if TYPE_CHECKING:
     import redis.asyncio as aioredis
 
@@ -71,19 +73,15 @@ class ActivityLedger:
         return {m.decode() if isinstance(m, bytes) else str(m) for m in members}
 
     async def touch(self, sandbox_uuid: UUID) -> None:
-        await self._r.set(self._active(sandbox_uuid), _now().timestamp(), ex=TTL_S)
+        await self._r.set(self._active(sandbox_uuid), utcnow().timestamp(), ex=TTL_S)
 
     async def last_active(self, sandbox_uuid: UUID) -> datetime:
         key = self._active(sandbox_uuid)
         # 没有记录时从这一刻开始计时（NX：不覆盖别人刚写的）
-        await self._r.set(key, _now().timestamp(), ex=TTL_S, nx=True)
+        await self._r.set(key, utcnow().timestamp(), ex=TTL_S, nx=True)
         raw = await self._r.get(key)
         await self._r.expire(key, TTL_S)
         try:
             return datetime.fromtimestamp(float(raw), UTC)
         except (TypeError, ValueError):
-            return _now()
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
+            return utcnow()

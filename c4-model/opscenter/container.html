@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：运营中心",
-  "description": "运营人员用用户中心的账号统一登录，请求和其他系统一样经 API 网关验 JWT；运营服务按用户中心里的授权判断能进哪些模块。注册人在统一登录里的注册页提交注册，这一组接口是运营服务里唯一不用登录的。沙箱模板、份额、系统参数等数据留在各业务系统里，运营库只存运营审计、租户操作的进度和自助注册的设置与记录。整体设计见 design-opscenter.html、design-tenant-isolation.html、design-tenant-signup.html",
+  "description": "运营人员用用户中心的账号统一登录，请求和其他系统一样经 API 网关验 JWT；运营服务按用户中心里的授权判断能进哪些模块。注册人在统一登录里的注册页提交注册，这一组接口是运营服务里唯一不用登录的。沙箱模板、份额、系统参数等数据留在各业务系统里，运营库只存运营审计、租户操作的进度和自助注册的设置与记录。整体设计见 design-opscenter.html、design-tenant-isolation.html、design-tenant-signup.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "运营中心",
   "elements": [
     {
@@ -194,7 +194,7 @@
       "from": "server",
       "to": "db",
       "description": "读写审计、租户操作进度、注册设置和注册记录",
-      "technology": "SQL/TCP"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",

@@ -1,4 +1,4 @@
-"""错误。接口统一翻译为 `{code, message, details}`（和用户中心、KMS 同一种格式）。
+"""错误。接口统一翻译为 `{code, message, details, request_id}`（和用户中心、KMS 同一种格式）。
 
 实例那边的失败（适配器抛出）：
     INSTANCE_UNAUTHORIZED   令牌失效、权限不够（401、403）：实例标成「令牌失效」，不重试（503）
@@ -11,10 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlas_base import AppError
+
 __all__ = [
     "CodeRepoError",
     "Conflict",
     "Forbidden",
+    "InstanceFailed",
     "Invalid",
     "NotFound",
     "NotSupported",
@@ -23,14 +26,8 @@ __all__ = [
 ]
 
 
-class CodeRepoError(Exception):
-    status_code = 400
-
-    def __init__(self, code: str, message: str, **details: Any) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details = details
+class CodeRepoError(AppError):
+    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
 
 
 class Invalid(CodeRepoError):
@@ -61,6 +58,12 @@ class NotSupported(Conflict):
 
 
 class Unavailable(CodeRepoError):
-    """依赖不可用：用户中心、KMS、代码托管实例连不上。"""
+    """平台自己的依赖不可用：用户中心、KMS 连不上。用户处理不了，只说系统忙，原文进日志。"""
 
     status_code = 503
+
+
+class InstanceFailed(Unavailable):
+    """企业自己的代码托管实例出了问题：地址、令牌是企业管的，原因要告诉他。"""
+
+    public = True

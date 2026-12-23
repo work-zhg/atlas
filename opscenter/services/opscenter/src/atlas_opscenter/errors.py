@@ -1,8 +1,8 @@
-"""领域错误。API 层统一翻译为 `{code, message, details}`（和用户中心同一种格式）。"""
+"""领域错误。API 层统一翻译为 `{code, message, details, request_id}`（和用户中心同一种格式）。"""
 
 from __future__ import annotations
 
-from typing import Any
+from atlas_base import AppError
 
 __all__ = [
     "Conflict",
@@ -16,14 +16,8 @@ __all__ = [
 ]
 
 
-class OpsError(Exception):
-    status_code = 400
-
-    def __init__(self, code: str, message: str, **details: Any) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.details = details
+class OpsError(AppError):
+    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
 
 
 class Invalid(OpsError):
@@ -53,6 +47,10 @@ class TooMany(OpsError):
 
 
 class Upstream(OpsError):
-    """业务系统调不通（连不上、超时、5xx）。"""
+    """业务系统调不通（连不上、超时、5xx）。
+
+    ★ 原因照实说：看的人是运营人员，哪个系统坏了正是他要知道的。
+    """
 
     status_code = 502
+    public = True

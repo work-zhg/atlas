@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：技能应用</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：技能应用",
-  "description": "范围是 agent-platform/services/skill。技能服务和运维命令行是同一个包、同一个镜像（atlas-app），分别以 serve 和 migrate / skill / market 子命令运行。技能、版本和审计都归租户，技能市场不属于任何租户。技能包存储是对象存储桶里的几个前缀（和 Atlas 的会话工作区同一个桶）；Atlas 建会话时直接从发布区拷包，不经技能服务。不用 Redis",
+  "description": "范围是 agent-platform/services/skill。技能服务和运维命令行是同一个包、同一个镜像（atlas-skill），分别以 serve 和 migrate / skill / market 子命令运行。技能、版本和审计都归租户，技能市场不属于任何租户。技能包存储是对象存储桶里的几个前缀（和 Atlas 的会话工作区同一个桶）；Atlas 建会话时直接从发布区拷包，不经技能服务。不用 Redis。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "技能应用",
   "elements": [
     {
@@ -164,7 +164,7 @@
       "from": "server",
       "to": "db",
       "description": "读写；发布时锁技能行",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",
@@ -182,7 +182,7 @@
       "from": "cli",
       "to": "db",
       "description": "迁移；发布、审查、登记",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，迁移账号）"
     },
     {
       "from": "cli",

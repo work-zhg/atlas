@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from atlas_base import background, current_context
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -310,6 +311,9 @@ class RunWorker:
         if old is not None and not old.settled and old.task and not old.task.done():
             old.stop_lost()
 
+        # 是哪次请求引起的：新上下文里看不到，和租户一样显式带过去
+        here = current_context()
+        caused_by = (here.caused_by or here.request_id) if here else ""
         # 停机中抢到的（关准入之前已经在抢）：领到就交回去
         slot = ExecutionSlot(drain=self.drainer.started, tenant=tenant)
         # ★ 必须给一个**全新的** contextvars.Context。
@@ -321,7 +325,7 @@ class RunWorker:
         #   assistant 消息是空的。症状极具迷惑性：子 run 状态 succeeded、模型确实被调用、
         #   只是内容凭空消失。
         slot.task = asyncio.create_task(
-            self._guarded(run_id, slot, tenant, takeover),
+            self._guarded(run_id, slot, tenant, takeover, caused_by),
             name=f"run:{run_id}",
             context=contextvars.Context(),
         )
@@ -338,9 +342,15 @@ class RunWorker:
         slot.task.add_done_callback(_forget)
 
     async def _guarded(
-        self, run_id: UUID, slot: ExecutionSlot, tenant: UUID, takeover: str | None = None
+        self,
+        run_id: UUID,
+        slot: ExecutionSlot,
+        tenant: UUID,
+        takeover: str | None = None,
+        caused_by: str = "",
     ) -> None:
-        with TenantScope.enter(tenant):
+        # 一个 run 一个编号：它做的每一行日志、每一次对内网服务的调用都带着
+        with TenantScope.enter(tenant), background(f"run:{run_id}", caused_by=caused_by):
             await self._guarded_in_tenant(run_id, slot, takeover)
 
     async def _guarded_in_tenant(

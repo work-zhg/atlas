@@ -8,12 +8,13 @@ from typing import Any
 
 from atlas_dataplatform.catalog import TableInfo
 from atlas_dataplatform.db.session import Sessions
-from atlas_dataplatform.execution import KubeClient, Worker
+from atlas_dataplatform.execution import Worker
 from atlas_dataplatform.runs import RunStatus, TaskRun
 from atlas_dataplatform.settings import PlatformSettings
 from atlas_dataplatform.warehouse import WarehouseAccount, WarehouseRole
 from atlas_dataplatform.wiring import DataPlatform
 from atlas_kmsclient import KmsClient, LocalKms
+from atlas_kube import KubeApi
 from business import Business
 from fakes import Clock, FakeKube, FakeRegistry, FakeWarehouse, beijing
 
@@ -58,7 +59,7 @@ class World:
 
     def worker(self, slots: int = 20) -> Worker:
         self.dp.settings.worker_slots = slots
-        kube = KubeClient("atlas-sync", token=lambda: "t", transport=self.kube.transport())
+        kube = KubeApi(token=lambda: "t", transport=self.kube.transport()).namespace("atlas-sync")
         return self.dp.worker(kube, poll_s=0.01)
 
     async def table(self, code: str) -> TableInfo:

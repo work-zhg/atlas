@@ -21,6 +21,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 
 from ...errors import AppError, DependencyUnavailable
 from ...outbound import outbound_headers
@@ -103,8 +104,8 @@ class CodeRepoClient:
         self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None
     ) -> Any:
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, trust_env=False, transport=self._transport
+            async with internal_client(
+                "coderepo", timeout=self._timeout, transport=self._transport
             ) as client:
                 r = await client.request(
                     method,

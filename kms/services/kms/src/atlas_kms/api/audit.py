@@ -9,10 +9,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+from atlas_base import utcnow
 from fastapi import APIRouter, Query
 
 from ..audit import AuditFilter, AuditLog
-from ..db.types import utcnow
 from .deps import AdminDep, SessionDep
 from .views import audit_view, parse_uuid
 

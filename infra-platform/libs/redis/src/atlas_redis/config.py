@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 __all__ = ["RedisConfig"]
@@ -33,6 +34,9 @@ class RedisConfig:
 
     url: str
     service: str
+    #: 每次新建连接时问一次「现在用哪个账号」→ (账号, 口令)；None = 用 url 里写的。
+    #: ★ 不在启动时记住：口令换了以后，记住的那个就连不上了
+    login: Callable[[], tuple[str, str] | None] | None = None
 
     # 1) 短命令池（commands）：严格短超时，追求高复用与快失败
     command_max_connections: int = 100

@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from ..db.types import utcnow
+from atlas_base import utcnow
+
 from ..projects.service import RoleTable
 from ..space.service import FlowSpaces
 from ..structure import FlowStructure

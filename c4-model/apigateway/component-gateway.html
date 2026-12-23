@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Component View</title>
+<title>组件图：API 网关 - 网关服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -76,7 +76,7 @@
       "kind": "component",
       "technology": "Nginx server 级指令",
       "name": "入口与边界防护",
-      "description": "只对 Atlas 站点：$remote_addr 就是客户端 IP（网关是第一跳，不信任何 X-Forwarded-For）、生成请求 id；原始请求行里有双编码、反斜杠、控制字符的直接 400；规范化后的路径含 /internal/、/ops/、/open/ 段的一律 404；网关自己产生的错误统一成 JSON。",
+      "description": "只对 Atlas 站点：$remote_addr 就是客户端 IP（网关是第一跳，不信任何 X-Forwarded-For）、生成请求编号；原始请求行里有双编码、反斜杠、控制字符的直接 400；规范化后的路径含 /internal/、/ops/、/open/ 段的一律 404；网关自己产生的错误统一成 JSON。",
       "at": [
         0.95,
         1.0
@@ -142,7 +142,7 @@
       "kind": "component",
       "technology": "Nginx proxy_pass + 转发档位 + Host 改写",
       "name": "流式转发",
-      "description": "按档位转发：默认、SSE、WebSocket、大文件、流式大报文；api 去掉 /<名> 前缀、ui 原样；Host 写 <名>.internal.techstz.com，统一发给内部 Ingress；只在 auth 路由写 X-Uid、X-Tenant-Id、X-Caller-App 并去掉原 JWT；reload 时旧 worker 等在途请求，最长 30 秒。",
+      "description": "按档位转发：默认、SSE、WebSocket、大文件、流式大报文；api 去掉 /<名> 前缀、ui 原样；Host 写 <名>.internal.techstz.com，统一发给内部 Ingress；只在 auth 路由写 X-Uid、X-Tenant-Id、X-Caller-App 并去掉原 JWT；所有路由都带上请求编号（兼作追踪号，外面带来的不认），记一行访问日志、一笔指标；reload 时旧 worker 等在途请求，最长 30 秒。",
       "at": [
         2.5,
         2.35

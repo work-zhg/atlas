@@ -5,14 +5,10 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Annotated, Any
 
+from atlas_servicekit import Sessions, make_engine, make_sessions, transaction
 from fastapi import Depends
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from ..config import get_settings
 
@@ -43,9 +39,9 @@ def json_dumps(value: Any) -> str:
 @lru_cache
 def get_engine() -> AsyncEngine:
     settings = get_settings()
-    return create_async_engine(
+    return make_engine(
+        settings,
         settings.database_url,
-        pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout_s,
@@ -54,19 +50,14 @@ def get_engine() -> AsyncEngine:
 
 
 @lru_cache
-def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(get_engine(), expire_on_commit=False)
+def get_sessionmaker() -> Sessions:
+    return make_sessions(get_engine())
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
     """FastAPI dependency. 一个请求一个 session，异常时回滚。"""
-    async with get_sessionmaker()() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
+    async with transaction(get_sessionmaker()) as session:
+        yield session
 
 
 #: 请求的数据库会话。★ 一律用它，不要另写 Depends(get_session)。

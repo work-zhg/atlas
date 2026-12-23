@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import background
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
 
@@ -111,7 +112,8 @@ class Maintainer:
                 await redis.set(INSTANCE_PREFIX + self._me, "1", px=self._lease_ms)
                 await self._elect(redis)
                 if self._leader:
-                    await self._run_due(redis)
+                    with background("maintainer"):  # 每一轮一个编号
+                        await self._run_due(redis)
             except asyncio.CancelledError:
                 raise
             except Exception:

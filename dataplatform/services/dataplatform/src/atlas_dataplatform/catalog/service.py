@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_kmsclient import KmsClient, KmsError
 
 from ..db.session import Sessions
-from ..db.types import uuid7
 from ..errors import Invalid, NotFound, Unavailable
 from ..warehouse import Span, Zone
 from .definitions import SNAPSHOT_THIN_AFTER_DAYS, Topics, TransformFile

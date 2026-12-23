@@ -173,8 +173,9 @@ async def test_402_marks_account_abnormal(gw, upstream: FakeUpstream) -> None:
         r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
         assert r.status_code == 200
     assert len(upstream.hits("a.test")) == 1
-    issues = await runtime.health.abnormal_accounts()
-    assert issues[s.accounts["a.test"]].issue.value == "no_balance"
+    account = s.accounts["a.test"]
+    _, issues = await runtime.health.lookup([], [account])
+    assert issues[account].issue.value == "no_balance"
 
 
 async def test_all_routes_rate_limited(gw, upstream: FakeUpstream) -> None:

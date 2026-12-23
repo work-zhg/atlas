@@ -4,18 +4,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from atlas_appconfig import ConfigRoutes, ConfigScope, LiveParams
+from atlas_appconfig import ConfigRoutes, ConfigScope
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
 from atlas_opsapi.guard import OpsGuard
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
+from atlas_servicekit import ServiceParams, install, watch_jobs
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from ..access import AuthzSnapshotClient, CatalogSync, ModuleCatalog, PrincipalResolver
 from ..db.session import get_sessionmaker
-from ..errors import OpsError
 from ..gateway import OpsClient, SystemRegistry
 from ..params import ops_config, params_engine
 from ..settings import OpsSettings, get_settings
@@ -53,11 +51,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        live: LiveParams | None = None
+        live: ServiceParams | None = None
         if background:
             # 系统参数：没有的 key 登记一行，「系统参数」页才看得到；之后跟着修改刷新
             await config.register()
-            live = LiveParams(settings, config)
+            live = ServiceParams(settings, config)
             await live.start()
             sessions = get_sessionmaker()
             jobs.register(
@@ -75,6 +73,7 @@ def create_app(
                 every=settings.catalog_sync_s,
             )
             jobs.start()
+            watch_jobs(jobs)
         try:
             async with drain.running():
                 yield
@@ -102,26 +101,6 @@ def create_app(
             allow_headers=["*"],
         )
 
-    @app.exception_handler(OpsError)
-    async def _error(_: Request, exc: OpsError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": exc.message, "details": exc.details},
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # ★ 不回原样的输入：注册接口的请求体里有密码
-        errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
-        return JSONResponse(
-            status_code=422,
-            content={
-                "code": "VALIDATION_FAILED",
-                "message": "请求参数不正确",
-                "details": {"errors": errors},
-            },
-        )
-
     drain.mount(app)
 
     for r in (
@@ -144,4 +123,6 @@ def create_app(
             prefix="/ops/v1/configs",
         ).router
     )
+    # 请求号、访问日志、指标、错误翻译
+    install(app)
     return app

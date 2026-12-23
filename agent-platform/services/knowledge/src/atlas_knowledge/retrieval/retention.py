@@ -11,12 +11,12 @@ from __future__ import annotations
 from datetime import timedelta
 
 from atlas_appconfig import ConfigKey
+from atlas_base import utcnow
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..db.models import QueryLog, Retrieval
-from ..db.types import utcnow
 
 __all__ = ["RETRIEVAL_LOG_DAYS", "cleanup"]
 

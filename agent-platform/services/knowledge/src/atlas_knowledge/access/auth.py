@@ -116,8 +116,7 @@ class IdentityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        # 每个请求从「没有租户」开始：由 verified_tenant 核对后进入
-        with IdentityRelay.bind(scope), TenantScope.isolated():
+        with IdentityRelay.bind(scope):
             await self.app(scope, receive, send)
 
 

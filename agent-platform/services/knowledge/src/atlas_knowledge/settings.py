@@ -13,24 +13,14 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
-from atlas_appconfig import AppSettings, code_default, param
+from atlas_appconfig import code_default, param
+from atlas_servicekit import ServiceSettings
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["KnowledgeSettings", "get_settings"]
-
-
-def _repo_root() -> Path:
-    """仓库根：往上第一个有 uv.lock 的目录 —— 目录层级调整后不用改。
-    装进镜像（site-packages）后找不到，退回原来的 parents[3]，行为不变。"""
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / "uv.lock").is_file()), here.parents[3])
-
-
-_REPO_ENV = _repo_root() / ".env"
 
 
 def _alias(*names: str) -> AliasChoices:
@@ -41,14 +31,11 @@ def _alias(*names: str) -> AliasChoices:
 _CLIENT = r"^([^:\s]+:[^:\s]+)?$"
 
 
-class KnowledgeSettings(AppSettings):
+class KnowledgeSettings(ServiceSettings):
     config_name = "knowledge"
-    model_config = SettingsConfigDict(
-        env_prefix="ATLAS_KB_",
-        env_file=_REPO_ENV,
-        extra="ignore",
-        populate_by_name=True,
-    )
+    model_config = SettingsConfigDict(env_prefix="ATLAS_KB_", populate_by_name=True)
+
+    http_port: int = 8050
 
     # ══════════════════════════════════════════ 部署配置
 
@@ -100,7 +87,8 @@ class KnowledgeSettings(AppSettings):
     )
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
-    #: fastembed 模型目录。None = fastembed 默认（<tmp>/fastembed_cache，镜像预装的位置）
+    #: 镜像里没预装的本地模型（如重排模型，约 1GB）下载到哪里，要可写。None = fastembed 的默认目录。
+    #: 预装的模型不受它影响，总是先用镜像里的
     model_cache_dir: str | None = None
     #: 本地向量模型（ONNX）每次推理用几个线程。None = 机器的核数。worker 的入库是并行的
     #: （几篇文档 × 几组），每次推理都用满全部核会把整机吃满、拖慢在线检索，部署时给 worker 设小。
@@ -170,15 +158,6 @@ class KnowledgeSettings(AppSettings):
         description=(
             "空闲的入站连接保持多久（秒）。要比前面代理的后端空闲连接时间（集群内 Traefik 默认"
             " 90 秒）长，否则代理复用到刚被关掉的连接就是 502"
-        ),
-    )
-    http_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = param(
-        "WARNING",
-        name="http.log_level",
-        restart=True,
-        description=(
-            "出站请求（httpx）的日志级别。INFO 时每个出站请求一行，压测几分钟就把容器日志"
-            "轮转掉，报错的堆栈跟着丢了"
         ),
     )
 

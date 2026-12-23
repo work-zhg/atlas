@@ -28,7 +28,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from alembic import op
 from atlas_agent.db.migration_types import JSON_COL, TS_COL, UUID_COL, now_default
-from atlas_agent.ids import uuid7
+from atlas_base import uuid7
 
 revision: str = "0035_sandbox_base"
 down_revision: str | Sequence[str] | None = "0034_approval_execution_modes"

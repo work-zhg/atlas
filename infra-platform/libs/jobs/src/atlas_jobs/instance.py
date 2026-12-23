@@ -18,7 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from .job import JobContext
+from atlas_base import background
+
+from .job import Job, JobContext
 from .registry import InstanceJob
 
 logger = logging.getLogger(__name__)
@@ -44,6 +46,8 @@ class InstanceMetrics:
     last_finished_at: datetime | None = None
     last_duration_s: float | None = None
     last_error: str | None = None
+    #: 上次成功是什么时候：监控按它判断「很久没成功过了」
+    last_success_at: datetime | None = None
 
 
 class InstanceRunner:
@@ -110,13 +114,26 @@ class InstanceRunner:
         metrics.last_started_at = fired_at
         metrics.running, metrics.next_fire_at = True, None
         ctx = JobContext(job_name=job.type, fired_at=fired_at)
+        # 每一轮领一个编号：这一轮打的日志、调别的服务的记录，按它能连起来
+        with background(f"job:{job.type}"):
+            try:
+                await self._execute(job, ctx, metrics)
+            finally:
+                metrics.running = False
+                metrics.runs += 1
+                metrics.last_finished_at = datetime.now(UTC)
+                metrics.last_duration_s = time.monotonic() - started
+
+    async def _execute(self, job: Job, ctx: JobContext, metrics: InstanceMetrics) -> None:
         try:
             params = job.Params()
             if inspect.iscoroutinefunction(job.execute):
                 await job.execute(ctx, params)  # type: ignore[misc]
             else:
+                # ★ 线程池不会自己带上当前的上下文（请求号）
+                here = contextvars.copy_context()
                 await asyncio.get_running_loop().run_in_executor(
-                    self._pool, job.execute, ctx, params
+                    self._pool, here.run, job.execute, ctx, params
                 )
         except asyncio.CancelledError:
             raise
@@ -128,8 +145,4 @@ class InstanceRunner:
         else:
             metrics.consecutive_failures = 0
             metrics.last_error = None
-        finally:
-            metrics.running = False
-            metrics.runs += 1
-            metrics.last_finished_at = datetime.now(UTC)
-            metrics.last_duration_s = time.monotonic() - started
+            metrics.last_success_at = datetime.now(UTC)

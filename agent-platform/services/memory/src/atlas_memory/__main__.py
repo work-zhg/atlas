@@ -2,11 +2,10 @@
 
     python -m atlas_memory serve                     起 HTTP 服务（默认 :8060）
     python -m atlas_memory migrate                   升级记忆库到最新（含运营接口、应用配置的表）
-    python -m atlas_memory params list | params seed 文件.json
-                                     系统参数：列出声明；部署时写初始值（只写还没覆盖的）
+    python -m atlas_memory params | config | openapi    见 atlas_servicekit/service.py
     python -m atlas_memory scope list
     python -m atlas_memory scope add <编码> --key uid [--key project] [--description …]
-                                     [--check-permission] [--data-code …] [--if-missing]
+                                     [--check-permission] [--data-code …] [--if-missing] [--actor …]
     python -m atlas_memory scope set <编码> [--description …]
                                      [--check-permission | --no-check-permission]
 
@@ -22,9 +21,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
-import logging
-import os
-import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -32,11 +28,12 @@ from typing import Any
 import atlas_appconfig
 import atlas_opsapi
 from atlas_lifecycle import ServiceSchema
-from atlas_lifecycle import serve as run_server
+from atlas_servicekit import Service
+from atlas_tenancy import tenant_log_fields
 
 from .db.session import get_engine, get_sessionmaker
-from .errors import MemoryServiceError
 from .instance.registry import InstanceRegistry, scope_view
+from .params import CONFIG_KEYS
 from .settings import get_settings
 
 SCHEMA = ServiceSchema(
@@ -44,24 +41,39 @@ SCHEMA = ServiceSchema(
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
+service = Service(
+    "memory",
+    settings=get_settings,
+    schema=SCHEMA,
+    keys=lambda: CONFIG_KEYS,
+    log_fields=tenant_log_fields,
+)
+migrate = service.migrate
 
-def _port() -> int:
-    """★ 不用 ATLAS_MEMORY_PORT：Service 名叫 atlas-memory 时 kubelet 会注入
-    ATLAS_MEMORY_PORT=tcp://… 这种遗留变量（atlas-config 踩过同一个坑）。"""
-    raw = os.environ.get("ATLAS_MEMORY_HTTP_PORT", "").strip()
-    return int(raw) if raw.isdigit() else 8060
 
-
-def serve() -> None:
+@service.server()
+def serve() -> Any:
     from .api.app import create_app
 
-    SCHEMA.require_current(get_settings().database_url)
-    run_server(create_app(), host=os.environ.get("ATLAS_MEMORY_HOST", "0.0.0.0"), port=_port())
+    return create_app()
 
 
-def migrate(revision: str = "head") -> None:
-    """本服务的表，和嵌在同一个库里的公共库的表（运营接口、应用配置）。"""
-    SCHEMA.migrate(get_settings().database_url, revision)
+def _scope_args(parser: argparse.ArgumentParser) -> None:
+    scope = parser.add_subparsers(dest="action", required=True)
+    scope.add_parser("list")
+    add = scope.add_parser("add")
+    add.add_argument("code")
+    add.add_argument("--key", action="append", required=True, help="关联主键字段，可重复，有序")
+    add.add_argument("--description")
+    add.add_argument("--check-permission", action="store_true")
+    add.add_argument("--data-code")
+    add.add_argument("--if-missing", action="store_true", help="已存在就什么也不做（部署用）")
+    add.add_argument("--actor", help="操作人（默认当前系统用户）")
+    upd = scope.add_parser("set")
+    upd.add_argument("code")
+    upd.add_argument("--description")
+    upd.add_argument("--check-permission", action=argparse.BooleanOptionalAction, default=None)
+    upd.add_argument("--data-code")
 
 
 async def _with_scopes(fn: Callable[[InstanceRegistry], Awaitable[Any]]) -> Any:
@@ -81,6 +93,7 @@ def _print_scope(view: dict[str, Any]) -> None:
     )
 
 
+@service.command("scope", help="作用域", args=_scope_args)
 def scope_command(args: argparse.Namespace) -> int:
     if args.action == "list":
         rows = asyncio.run(_with_scopes(lambda svc: _views(svc)))
@@ -133,68 +146,5 @@ async def _views(svc: InstanceRegistry) -> list[dict[str, Any]]:
     return [scope_view(s) for s in await svc.scopes()]
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m atlas_memory")
-    parser.add_argument("--actor", help="操作人（默认当前系统用户）")
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve")
-    sub.add_parser("migrate")
-    pr = sub.add_parser("params", help="系统参数：list 列出声明；seed 写部署时的初始值")
-    pr.add_argument("action", choices=["list", "seed"])
-    pr.add_argument("file", nargs="?", help="seed 的初始值文件（JSON {key: 值}；- 表示标准输入）")
-
-    scope = sub.add_parser("scope").add_subparsers(dest="action", required=True)
-    scope.add_parser("list")
-    add = scope.add_parser("add")
-    add.add_argument("code")
-    add.add_argument("--key", action="append", required=True, help="关联主键字段，可重复，有序")
-    add.add_argument("--description")
-    add.add_argument("--check-permission", action="store_true")
-    add.add_argument("--data-code")
-    add.add_argument("--if-missing", action="store_true", help="已存在就什么也不做（部署用）")
-    upd = scope.add_parser("set")
-    upd.add_argument("code")
-    upd.add_argument("--description")
-    upd.add_argument("--check-permission", action=argparse.BooleanOptionalAction, default=None)
-    upd.add_argument("--data-code")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    args = _parser().parse_args(argv)
-    if args.command == "params":
-        from atlas_appconfig import params_command
-
-        from .params import CONFIG_KEYS
-        from .settings import MemorySettings
-
-        return params_command(
-            args.action,
-            settings_cls=MemorySettings,
-            database_url=get_settings().database_url,
-            keys=CONFIG_KEYS,
-            file=args.file,
-        )
-    if args.command == "serve":
-        # 系统参数（用户中心的地址……）先读一次库里的值
-        from atlas_appconfig import preload
-
-        preload(get_settings(), get_settings().database_url)
-    try:
-        if args.command == "serve":
-            serve()
-            return 0
-        if args.command == "migrate":
-            migrate()
-            return 0
-        if args.command == "scope":
-            return scope_command(args)
-    except MemoryServiceError as exc:
-        print(f"✗ {exc.message}", file=sys.stderr)
-        return 1
-    raise AssertionError(args.command)
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(service.main())

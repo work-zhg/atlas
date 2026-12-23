@@ -21,6 +21,7 @@ import logging
 from collections.abc import Sequence
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
@@ -30,7 +31,6 @@ from ... import kms as atlas_kms
 from ...auth.principal import Principal
 from ...db.models import Credential, CredentialEvent, OwnerSetting
 from ...errors import Conflict, DependencyUnavailable
-from ...ids import uuid7
 from ..kinds import CredentialKind, CredentialKinds, Current, Draft, InvalidCredential, Validated
 from ..sites.service import SiteCatalog
 from ..sites.values import Site, SiteRef

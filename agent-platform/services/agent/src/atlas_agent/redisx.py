@@ -24,7 +24,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 from atlas_notices import Notices
-from atlas_redis import RedisClient, RedisConfig, RedisRuntime, ScriptRegistry
+from atlas_redis import FreshLogin, RedisClient, RedisConfig, RedisRuntime, ScriptRegistry
 
 from .config import Settings, get_settings
 
@@ -43,7 +43,10 @@ def make_redis(settings: Settings) -> aioredis.Redis:
     只给低频、或者要独占一条连接的地方（退役沙箱、浏览器画面这类）。
     高频的用 RedisComponent（底层为 atlas_redis.RedisRuntime）的共享连接池。
     """
-    return aioredis.from_url(settings.redis_url, **_CONNECTION)
+    login: dict[str, Any] = {}
+    if settings.redis_login() is not None:
+        login["credential_provider"] = FreshLogin(settings.redis_login)
+    return aioredis.from_url(settings.redis_url, **_CONNECTION, **login)
 
 
 class RedisComponent:
@@ -66,6 +69,7 @@ class RedisComponent:
                     RedisConfig(
                         url=url,
                         service="agent",
+                        login=settings.redis_login,
                         command_max_connections=settings.redis_max_connections,
                         blocking_max_connections=settings.sse_max_connections + 16,
                         pool_wait_timeout_s=settings.redis_pool_timeout_s,

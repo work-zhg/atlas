@@ -18,14 +18,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 from uuid import UUID
 
+from atlas_base import utcnow
 from atlas_kmsclient import KmsClient, KmsError
 from pydantic import SecretStr
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.types import utcnow
-from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from ..errors import Conflict, Forbidden, Invalid, NotFound, SourceUnreachable, Unavailable
 from ..params import Params
 from .dialects import ColumnInfo, DbError, TableInfo
 from .model import (
@@ -131,9 +131,7 @@ class ConnectionService:
                 conn, lambda d, s: d.tables(s, conn.spec()), system=system, cache_key="tables"
             )
         except DbError as exc:
-            raise Unavailable(
-                "CONNECTION_UNREACHABLE", f"分析库「{conn.name}」{exc.message}"
-            ) from exc
+            raise SourceUnreachable(conn.name, exc.message) from exc
 
     async def describe(
         self, conn_uuid: UUID, table: str, *, fresh: bool = False, lock: str | None = None

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from functools import partial
 from uuid import UUID
@@ -13,13 +14,15 @@ from uuid import UUID
 import httpx
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 
-from ..errors import Invalid, Unavailable
+from ..errors import InstanceFailed, Invalid, Unavailable
 from .adapters import GiteaHost, GitHubHost, GitHubTokenCache, GitLabHost
 from .host import CodeHost
 from .kinds import HostKind
 from .model import Health, Instance
 
 __all__ = ["HealthSink", "HostFactory"]
+
+logger = logging.getLogger(__name__)
 
 #: 把连接状态写回 cr_instance（独立事务）
 HealthSink = Callable[[UUID, Health, str | None], Awaitable[None]]
@@ -52,7 +55,10 @@ class HostFactory:
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
                 raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，请稍后重试") from exc
-            raise Unavailable("KMS_REJECTED", f"解不开这个实例的凭据：{exc.message}") from exc
+            logger.warning("解不开实例的凭据：%s", exc.message)
+            raise InstanceFailed(
+                "KMS_REJECTED", "解不开这个实例的凭据，请实例管理员重新填一次令牌"
+            ) from exc
         sink = self.health_sink
         return self.build_raw(
             instance.host_kind,

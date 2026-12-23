@@ -7,7 +7,8 @@
 #   写的就是这些名字，原样可用。
 # ★ 只开 ClusterIP：局域网访问不到这些依赖；对外只有宿主机上的 API 网关（deploy/server/gateway.sh）。
 # ★ 数据卷用 local-path-retain：误删 PVC 时数据还在节点的 /opt/local-path-provisioner 下。
-# ★ 凭据：PG 沿用 atlas/atlas（应用清单里写死的连接串，且 PG 只在集群内可达）；MinIO 的口令 = .env 的 OSS_*；
+# ★ 凭据：PG 装好时的管理员是 atlas/atlas；各服务用自己的账号（账号任务建），全部换过去以后管理员改成随机口令、
+#   不带账号连 Redis 的只许 PING（deploy/local/accounts.sh seal，deploy.sh 每次都做）；MinIO 的口令 = .env 的 OSS_*；
 #   Langfuse 的密钥由 deploy.sh 随机生成（Secret langfuse；不装 Langfuse 也建，collector 的环境变量引用它）。
 # ★ 4 核的机器：requests 都压得很低，limits 留出突发余量。
 apiVersion: v1
@@ -20,21 +21,8 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: postgres-init, namespace: atlas-infra}
 data:
-  # 只在数据目录为空时执行（首次部署）。与 compose 的 *-init-db 同一组库
+  # 只在数据目录为空时执行（首次部署）。各服务的库由账号任务建（deploy/local/14-accounts.yaml）
   10-databases.sql: |
-    CREATE DATABASE atlas_skill;
-    CREATE DATABASE atlas_knowledge;
-    CREATE DATABASE atlas_memory;
-    CREATE DATABASE atlas_mcpgateway;
-    CREATE DATABASE atlas_modelgateway;
-    CREATE DATABASE atlas_opscenter;
-    CREATE DATABASE atlas_kms;
-    CREATE DATABASE atlas_coderepo;
-    CREATE DATABASE atlas_report;
-    CREATE DATABASE atlas_dataplatform;
-    CREATE DATABASE atlas_usercenter;
-    CREATE DATABASE atlas_teamflow;
-    CREATE DATABASE atlas_devicegw;
     CREATE DATABASE langfuse;
 ---
 apiVersion: apps/v1
@@ -97,7 +85,9 @@ spec:
       containers:
         - name: redis
           image: docker.io/library/redis:7-alpine
-          args: ["redis-server", "--appendonly", "yes"]
+          # 账号存在 users.acl 里，重启后还在。★ 指定了这个文件，它不存在 Redis 就起不来，所以先建一个空的
+          command: ["/bin/sh", "-c"]
+          args: ["touch /data/users.acl && exec docker-entrypoint.sh redis-server --appendonly yes --aclfile /data/users.acl"]
           ports: [{containerPort: 6379}]
           readinessProbe:
             exec: {command: ["redis-cli", "ping"]}

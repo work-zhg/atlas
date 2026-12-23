@@ -22,8 +22,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-
-from atlas_skill.db.types import uuid7
+from atlas_base import uuid7
 
 revision: str = "c0006_row_keys"
 down_revision: str | Sequence[str] | None = "c0005_tenant_market"

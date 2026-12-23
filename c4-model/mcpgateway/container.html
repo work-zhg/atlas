@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Container View</title>
+<title>容器图：MCP 网关</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：MCP 网关",
-  "description": "范围是 agent-platform/services/mcpgateway。服务、工具、Key 都归租户；网关服务和运维命令行是同一个包、同一个镜像（atlas-app），分别以 serve 和 migrate / service 子命令运行；不用 Redis：数据面无状态，判权结果按 Key 在进程内缓存 30 秒，多副本靠数据库行锁和租约协调；运维命令行登记、刷新服务时也会连上游发现工具，Trace 经 OTLP 发往 Collector，图中未画",
+  "description": "范围是 agent-platform/services/mcpgateway。服务、工具、Key 都归租户；网关服务和运维命令行是同一个包、同一个镜像（atlas-mcpgateway），分别以 serve 和 migrate / service 子命令运行；不用 Redis：数据面无状态，判权结果按 Key 在进程内缓存 30 秒，多副本靠数据库行锁和租约协调；运维命令行登记、刷新服务时也会连上游发现工具，Trace 经 OTLP 发往 Collector，图中未画。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "MCP 网关",
   "elements": [
     {
@@ -180,7 +180,7 @@
       "from": "server",
       "to": "db",
       "description": "读写；刷新时锁服务行、写租约",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，运行账号，只读写）"
     },
     {
       "from": "server",
@@ -192,7 +192,7 @@
       "from": "cli",
       "to": "db",
       "description": "迁移表结构，按文件登记服务",
-      "technology": "SQL/TCP（asyncpg）"
+      "technology": "SQL/TCP（asyncpg，迁移账号）"
     },
     {
       "from": "cli",

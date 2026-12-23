@@ -21,12 +21,12 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+from atlas_base import utcnow
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from ..access import AdminLevel, AdminPrincipal, GrantService, Operation
 from ..audit import AuditAction, AuditLog
-from ..db.types import utcnow
 from ..errors import Invalid, NotFound
 from ..keys import Key
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta

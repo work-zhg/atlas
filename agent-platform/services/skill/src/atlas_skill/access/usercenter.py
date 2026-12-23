@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER, parse_tenant
 
 from ..errors import Forbidden, Unauthorized, Unavailable
@@ -67,9 +68,7 @@ class UserCenterGateway:
         snapshot_ttl_s: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=5.0, trust_env=False, transport=transport
-        )
+        self._http = internal_client("usercenter", base_url, timeout=5.0, transport=transport)
         self._app_code = app_code
         self._snapshots = AuthzSnapshotCache(snapshot_ttl_s)
 

@@ -313,7 +313,8 @@ async def test_market_model_issue_is_cleared_by_update_probe_and_patrol(
     upstream.on("qwen.test", anthropic_json("好"))
 
     async def abnormal() -> bool:
-        return mid in await health.abnormal_accounts()
+        _, issues = await health.lookup([], [mid])
+        return mid in issues
 
     # 运营换了密钥：只传这一项，别的不变
     await health.mark(mid, AccountIssue.AUTH_FAILED, "HTTP 401")

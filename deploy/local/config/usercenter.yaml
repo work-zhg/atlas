@@ -1,5 +1,4 @@
 # 数据库（各服务一个库）
-database_url: "postgresql+asyncpg://atlas:atlas@__HOST_IP__:5433/atlas_usercenter"
+database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_usercenter"
 # 对外是 HTTPS 时登录 Cookie 加 Secure（apply.sh 按对外地址判断）
 cookie_secure: __PUBLIC_HTTPS__
-workers: 2

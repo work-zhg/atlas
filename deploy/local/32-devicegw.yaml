@@ -29,25 +29,50 @@ spec:
       # 配置改了就滚动重启（apply.sh 换成配置内容的摘要）
       annotations: {atlas/config: "__CONFIG_SHA__"}
     spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
       # 停机时连接器的长连接会被断开，各自随机等一会儿再重连（落到别的副本）；默认宽限期够用
       initContainers:
         # 先建 / 升级应用配置的表，再写系统参数的初始值
         - name: migrate
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_devicegw", "migrate"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: migrate-login, mountPath: /etc/atlas-migrate, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
         - name: params
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_devicegw", "params", "seed", "/etc/atlas/params.json"]
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: params, mountPath: /etc/atlas, readOnly: true}, {name: tmp, mountPath: /tmp}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
       volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+        # 迁移账号：只有它能建表、改表，只给迁移的容器挂
+        - {name: migrate-login, secret: {secretName: atlas-db-devicegw-migrate}}
         # 部署配置：deploy/local/config/devicegw.yaml（apply.sh 建 ConfigMap），机密由各 Secret 挂成文件
         - name: config
           projected:
             sources:
               - configMap: {name: atlas-config-devicegw, items: [{key: devicegw.yaml, path: devicegw.yaml}]}
+              # 数据库、Redis 的运行账号：账号任务建好写进来（14-accounts.yaml），换口令时文件跟着变，不用重启
+              - secret:
+                  name: atlas-db-devicegw
+                  items:
+                    - {key: username, path: devicegw.secrets/database_user}
+                    - {key: password, path: devicegw.secrets/database_password}
+              - secret:
+                  name: atlas-redis-devicegw
+                  items:
+                    - {key: username, path: devicegw.secrets/redis_user}
+                    - {key: password, path: devicegw.secrets/redis_password}
               - secret:
                   name: atlas-devicegw
                   items:
@@ -62,17 +87,25 @@ spec:
         - name: devicegw
           image: atlas-app:dev
           imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
           command: ["python", "-m", "atlas_devicegw", "serve"]
-          ports: [{containerPort: 8095, name: http}]
+          ports: [{containerPort: 8095, name: http}, {containerPort: 9464, name: metrics}]
           env:
             - name: POD_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
-          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}]
+          volumeMounts: [{name: config, mountPath: /etc/atlas-config, readOnly: true}, {name: tmp, mountPath: /tmp}]
           readinessProbe:
             httpGet: {path: /readyz, port: 8095}
             periodSeconds: 5
+          # 启动慢（同时起很多 Pod）最多等 5 分钟；起来以后连续 1 分钟没应答才算卡死、重启它。
+          # ★ 存活只问进程能不能应答，不查库：库一抖就重启所有服务只会更糟
+          startupProbe: {httpGet: {path: /healthz, port: 8095}, periodSeconds: 5, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: 8095}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
           resources:
             requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 384Mi}
 ---
 apiVersion: v1
 kind: Service

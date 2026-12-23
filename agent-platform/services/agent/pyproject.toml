@@ -6,6 +6,8 @@ requires-python = ">=3.13"
 dependencies = [
   "atlas-acp",
   # 运行期可改的业务参数（配额、镜像白名单）：runtime_config.py
+  "atlas-base",
+  "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-appconfig",
   # 给数据平台的导出视图（exports.py）：迁移时建、测试时查
@@ -18,6 +20,8 @@ dependencies = [
   "atlas-jsonrpc",
   # 沙箱令牌交 KMS 加解密（atlas_agent/kms.py）
   "atlas-kmsclient",
+  # 发布沙箱模板时调 K8s 接口
+  "atlas-kube",
   "atlas-netguard",
   "atlas-opsapi",
   # 统一 Redis 客户端中间件（三池舱壁隔离、拦截链、单连接 PubSub、事件流与脚本注册）
