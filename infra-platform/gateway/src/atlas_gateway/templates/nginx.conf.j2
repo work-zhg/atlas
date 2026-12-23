@@ -32,15 +32,21 @@ http {
     '"rt":$request_time,"upstream":"$upstream_addr","urt":"$upstream_response_time"}';
   access_log {{ s.log_dir }}/access.log gw_json;
 
-  # ── Lua：只做 JWT 验签、CSRF 和登录失败封禁（atlas_gw.*）
+  # ── Lua：只做 JWT 验签、CSRF、登录失败封禁和记指标（atlas_gw.*）
   lua_package_path "{{ install_dir }}/lua/?.lua;;";
   lua_shared_dict gw_jwks 1m;
   lua_shared_dict gw_ban 16m;
+  lua_shared_dict gw_metrics 4m;
   init_by_lua_block {
     require("atlas_gw.config").init("{{ install_dir }}/gateway.json")
   }
   init_worker_by_lua_block {
     require("atlas_gw.keyring").start()
+  }
+
+  # ── 指标：每个请求记一笔。★ 自己写了 log_by_lua 的 location 不继承这一条，要在那里一起调
+  log_by_lua_block {
+    require("atlas_gw.metrics").record()
   }
 
   # ── 所有站点：进 location 之前清掉外部带来的内网身份头和运营接口的签名头（逐个列出，不用通配符）

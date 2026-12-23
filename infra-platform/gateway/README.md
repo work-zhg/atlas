@@ -9,7 +9,7 @@ Debian 13 的 apt 拒收。
 
 - **routes.yaml** 是站点和对外服务的唯一来源：每个对外的后端或前端只登记名字、种类、子路径、认证模式和转发档位，不写地址。
 - **render**（`python -m atlas_gateway`）按硬规则校验后渲染成 Nginx 配置；违反任何一条就不生成。
-- **Lua**（`src/atlas_gateway/lua/atlas_gw/`）只做三件事：本地验 Ed25519 访问 JWT、校 CSRF、封登录失败太多的 IP。转发、SSE、WebSocket、大文件、证书都是 Nginx 原生指令。
+- **Lua**（`src/atlas_gateway/lua/atlas_gw/`）只做四件事：本地验 Ed25519 访问 JWT、校 CSRF、封登录失败太多的 IP、记指标。转发、SSE、WebSocket、大文件、证书都是 Nginx 原生指令。
 
 ## 外部路径怎么对到服务
 
@@ -43,6 +43,7 @@ uv run pytest -q infra-platform/gateway/tests
 | 地址 | 用途 |
 |---|---|
 | `GET /readyz` | 公钥环是否就绪（一把公钥都没有时 503，auth 路由也回 503 KEYS_UNAVAILABLE） |
+| `GET /metrics` | 指标（Prometheus 格式）：每条路由的请求数、状态码、耗时，转发给各服务的结果，连接数，公钥情况。名字和各服务的一样 |
 | `GET /bans` | 登录失败封禁表；`shared` 是几台网关共用的那份的情况：`off` 没配 / `ok` / `down` 用不了，只列了本机的 |
 | `DELETE /bans/<ip>` | 提前解封 |
 
