@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from atlas_usercenter.db.models import DataAcl, DataObject, DataType, Dept, User
 from atlas_usercenter.db.session import get_engine, get_sessionmaker
-from atlas_usercenter.db.tenancy import set_tenant
+from atlas_usercenter.kernel.tenancy import set_tenant
 from sqlalchemy import event, select
 from uc_testkit import Client, OpsClient, admin_client, make_app, make_dept, make_user, root_id
 
@@ -239,7 +239,7 @@ async def test_batch_writes_all_or_nothing() -> None:
 async def _seed(owner: str, n: int, code: str, *, start: int = 0) -> None:
     """直接写库造 n 条数据（每条一名 Owner + 一个部门授权）：经接口造太慢。"""
     async with get_sessionmaker()() as s:
-        from atlas_usercenter.db.tenancy import platform_scope
+        from atlas_usercenter.kernel.tenancy import platform_scope
 
         with platform_scope(s):
             user = (await s.scalars(select(User).where(User.uuid == UUID(owner)))).one()

@@ -20,7 +20,9 @@ import asyncio
 import logging
 import os
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import atlas_appconfig
 from atlas_lifecycle import ServiceSchema
@@ -29,6 +31,10 @@ from atlas_lifecycle import serve as run_server
 from .db.session import get_engine, get_sessionmaker
 from .errors import UCError
 from .settings import get_settings
+
+if TYPE_CHECKING:
+    from .provisioning.service import Opened, TenantProvisioning
+    from .provisioning.spec import AdminSpec
 
 logger = logging.getLogger("atlas_usercenter")
 
@@ -64,7 +70,7 @@ def serve() -> None:
 
 def migrate(revision: str = "head") -> None:
     """本服务的表、嵌在同一个库里的应用配置的表，再把内置的应用同步进库。"""
-    from .builtin import sync_builtin
+    from .catalog.sync import sync_builtin
 
     async def sync() -> None:
         try:
@@ -77,50 +83,41 @@ def migrate(revision: str = "head") -> None:
     SCHEMA.migrate(get_settings().database_url, revision, after=sync)
 
 
-def bootstrap(args: argparse.Namespace) -> int:
-    from .bootstrap import bootstrap as run
+def _provision(
+    run: Callable[[TenantProvisioning], Awaitable[Opened]],
+) -> tuple[str, str | None]:
+    """在一个事务里建租户 → (首个超级管理员的账号, 临时密码)。"""
+    from .kernel.audit import Actor
+    from .provisioning.service import TenantProvisioning
 
-    async def _go() -> tuple[str, str]:
+    async def _go() -> tuple[str, str | None]:
         try:
             async with get_sessionmaker()() as session:
-                result = await run(
-                    session,
-                    company=args.company,
-                    account=args.account,
-                    name=args.name,
-                    email=args.email,
-                )
+                opened = await run(TenantProvisioning(session, Actor.system(), get_settings()))
+                result = opened.admin.account, opened.temp_password
                 await session.commit()
                 return result
         finally:
             await get_engine().dispose()
 
-    account, temp = asyncio.run(_go())
+    return asyncio.run(_go())
+
+
+def _admin(args: argparse.Namespace) -> AdminSpec:
+    from .provisioning.spec import AdminSpec
+
+    return AdminSpec(account=args.account, name=args.name, email=args.email)
+
+
+def bootstrap(args: argparse.Namespace) -> int:
+    account, temp = _provision(lambda p: p.open_first(args.company, _admin(args)))
     print(f"已创建根部门「{args.company}」与超级管理员 {account}")
     print(f"临时密码（只显示这一次，首次登录须修改）：{temp}")
     return 0
 
 
 def bootstrap_system(args: argparse.Namespace) -> int:
-    from .bootstrap import bootstrap_system as run
-
-    async def _go() -> tuple[str, str]:
-        try:
-            async with get_sessionmaker()() as session:
-                result = await run(
-                    session,
-                    code=args.code,
-                    company=args.company,
-                    account=args.account,
-                    name=args.name,
-                    email=args.email,
-                )
-                await session.commit()
-                return result
-        finally:
-            await get_engine().dispose()
-
-    account, temp = asyncio.run(_go())
+    account, temp = _provision(lambda p: p.open_system(args.code, args.company, _admin(args)))
     print(f"已创建系统租户 {args.code}「{args.company}」与超级管理员 {account}")
     print(f"临时密码（只显示这一次，首次登录须修改）：{temp}")
     print("下一步：运营中心启动后会给系统租户开通自己；在用户中心里给运营人员授运营模块")

@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from atlas_usercenter.db.models import Grant
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.db.tenancy import platform_scope
+from atlas_usercenter.kernel.tenancy import platform_scope
 from sqlalchemy import func, select
 from uc_testkit import STRONG, Client, OpsClient, make_tenant
 

@@ -13,9 +13,8 @@ import jwt
 from atlas_usercenter.db.models import Session
 from atlas_usercenter.db.session import get_sessionmaker
 from atlas_usercenter.db.types import utcnow
-from atlas_usercenter.security import hash_token, new_token
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import select, update
+from sqlalchemy import update
 from uc_testkit import STRONG, Client, OpsClient, admin_client, make_tenant, make_user, root_id
 
 
@@ -179,47 +178,14 @@ async def test_password_change_keeps_this_login_only() -> None:
         await x.close()
 
 
-async def test_old_gateway_verify_accepts_jwt() -> None:
+async def test_old_ways_in_are_gone() -> None:
+    """旧网关的校验接口、升级前的会话 Cookie、App Key 换令牌都已经删掉。"""
     c = await admin_client()
-    r = await c.get("/api/v1/auth/verify")
-    assert r.status_code == 204 and r.headers["x-uid"]
-    write = {"X-Original-Method": "POST"}
-    assert (await c.http.get("/api/v1/auth/verify", headers=write)).status_code == 403
-    r = await c.http.get(
-        "/api/v1/auth/verify", headers={**write, "X-UC-CSRF": c.http.cookies.get("uc_csrf")}
-    )
-    assert r.status_code == 204
-    bearer = Client()
-    token = c.http.cookies.get("uc_access")
-    r = await bearer.http.get(
-        "/api/v1/auth/verify", headers={"Authorization": f"Bearer {token}", **write}
-    )
-    assert r.status_code == 204  # Bearer 不校 CSRF
-    await c.close()
-    await bearer.close()
-
-
-async def test_legacy_session_cookie_still_works() -> None:
-    c = await admin_client()
-    me = (await c.get("/api/v1/auth/me")).json()
-    raw = new_token()
-    async with get_sessionmaker()() as s:
-        s.add(
-            Session(
-                token_hash=hash_token(raw),
-                user_uuid=me["user"]["id"],
-                expires_at=utcnow() + timedelta(hours=1),
-            )
-        )
-        await s.commit()
+    assert (await c.get("/api/v1/auth/verify")).status_code == 404
+    assert (await c.post("/open/v1/auth/token", {})).status_code == 404
     old = Client()
-    old.http.cookies.set("uc_session", raw)
-    assert (await old.get("/api/v1/auth/me")).status_code == 200
-    assert (await old.get("/api/v1/auth/verify")).status_code == 204
-    # 登出把旧会话也作废
-    await old.post("/api/v1/auth/logout")
-    async with get_sessionmaker()() as s:
-        assert await s.scalar(select(Session).where(Session.token_hash == hash_token(raw))) is None
+    old.http.cookies.set("uc_session", c.http.cookies["uc_refresh"])
+    assert (await old.get("/api/v1/auth/me")).status_code == 401
     await c.close()
     await old.close()
 

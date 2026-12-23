@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from atlas_usercenter.bootstrap import bootstrap_system
 from atlas_usercenter.db.models import TenantApp
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.db.tenancy import tenant_scope
 from atlas_usercenter.errors import Conflict
+from atlas_usercenter.kernel.audit import Actor
+from atlas_usercenter.kernel.tenancy import tenant_scope
+from atlas_usercenter.provisioning.service import TenantProvisioning
+from atlas_usercenter.provisioning.spec import AdminSpec
+from atlas_usercenter.settings import get_settings
 from uc_testkit import Client, OpsClient, make_tenant
 
 OPSCENTER = {
@@ -23,17 +26,20 @@ OPSCENTER = {
 }
 
 
-async def _system_tenant() -> tuple[str, Client]:
+async def _open_system(code: str, company: str, admin: AdminSpec) -> str:
     async with get_sessionmaker()() as s:
-        _account, temp = await bootstrap_system(
-            s,
-            code="platform",
-            company="平台运营",
-            account="ops",
-            name="运营负责人",
-            email="o@p.com",
+        opened = await TenantProvisioning(s, Actor.system(), get_settings()).open_system(
+            code, company, admin
         )
         await s.commit()
+    assert opened.temp_password
+    return opened.temp_password
+
+
+async def _system_tenant() -> tuple[str, Client]:
+    temp = await _open_system(
+        "platform", "平台运营", AdminSpec(account="ops", name="运营负责人", email="o@p.com")
+    )
     boss = Client()
     await boss.login_and_activate("ops", temp, tenant="platform")
     return temp, boss
@@ -41,14 +47,11 @@ async def _system_tenant() -> tuple[str, Client]:
 
 async def test_only_one_system_tenant() -> None:
     await _system_tenant()
-    async with get_sessionmaker()() as s:
-        try:
-            await bootstrap_system(
-                s, code="platform2", company="x", account="a", name="a", email="a@a.com"
-            )
-            raise AssertionError("应该拒绝")
-        except Conflict as exc:
-            assert exc.code == "SYSTEM_TENANT_EXISTS"
+    try:
+        await _open_system("platform2", "x", AdminSpec(account="a", name="a", email="a@a.com"))
+        raise AssertionError("应该拒绝")
+    except Conflict as exc:
+        assert exc.code == "SYSTEM_TENANT_EXISTS"
 
 
 async def test_system_tenant_cannot_be_blocked_deleted_or_expire() -> None:

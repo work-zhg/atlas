@@ -7,12 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
-from sqlalchemy import select
 
+from .. import assembly
+from ..authz.effective import EffectivePermissions
 from ..common import UNSET, Page
-from ..db.models import Credential
-from ..org.service import OrgService
-from ..perm.views import roles_and_positions
+from ..dataperm.read import DataPermissions
+from ..directory.people import People
 from .deps import Principal, SessionDep, require
 from .views import user_view
 
@@ -40,21 +40,21 @@ class MoveInBody(BaseModel):
 
 @router.get("/tree")
 async def tree(session: SessionDep, p: Principal = require("org:view")) -> list[dict[str, Any]]:
-    return await OrgService(session, p.actor).tree()
+    return await assembly.org(session, p.actor).tree()
 
 
 @router.get("/{dept_id}")
 async def detail(
     dept_id: UUID, session: SessionDep, p: Principal = require("org:view")
 ) -> dict[str, Any]:
-    return await OrgService(session, p.actor).detail(dept_id)
+    return await assembly.org(session, p.actor).detail(dept_id)
 
 
 @router.post("", status_code=201)
 async def create(
     body: DeptCreate, session: SessionDep, p: Principal = require("org:manage")
 ) -> dict[str, Any]:
-    svc = OrgService(session, p.actor)
+    svc = assembly.org(session, p.actor)
     d = await svc.create(body.parent_id, body.name)
     return await svc.detail(d.uuid)
 
@@ -64,7 +64,7 @@ async def update(
     dept_id: UUID, body: DeptUpdate, session: SessionDep, p: Principal = require("org:manage")
 ) -> dict[str, Any]:
     data = body.model_dump(exclude_unset=True)
-    svc = OrgService(session, p.actor)
+    svc = assembly.org(session, p.actor)
     await svc.update(
         dept_id,
         name=data.get("name"),
@@ -82,14 +82,18 @@ async def move(
     dry_run: bool = False,
     p: Principal = require("org:manage"),
 ) -> dict[str, Any]:
-    return await OrgService(session, p.actor).move(dept_id, body.parent_id, dry_run=dry_run)
+    return await assembly.org(session, p.actor).move(dept_id, body.parent_id, dry_run=dry_run)
 
 
 @router.delete("/{dept_id}")
 async def delete(
     dept_id: UUID, session: SessionDep, dry_run: bool = False, p: Principal = require("org:manage")
 ) -> dict[str, Any]:
-    return await OrgService(session, p.actor).delete(dept_id, dry_run=dry_run)
+    impact = {
+        "grants": await EffectivePermissions(session).dept_grants(dept_id),
+        "data_acls": await DataPermissions(session).dept_grants(dept_id),
+    }
+    return await assembly.org(session, p.actor).delete(dept_id, impact, dry_run=dry_run)
 
 
 @router.get("/{dept_id}/members")
@@ -102,20 +106,11 @@ async def members(
     size: int = Query(50, ge=1, le=200),
     p: Principal = require("org:view"),
 ) -> dict[str, Any]:
-    res = await OrgService(session, p.actor).members(
+    res = await assembly.org(session, p.actor).members(
         dept_id, include_sub=include_sub, q=q, page=Page(page, size)
     )
-    creds = (
-        {
-            c.user_uuid: c
-            for c in await session.scalars(
-                select(Credential).where(Credential.user_uuid.in_([u.uuid for u in res["items"]]))
-            )
-        }
-        if res["items"]
-        else {}
-    )
-    extras = await roles_and_positions(session, res["items"])
+    creds = await People(session).credentials([u.uuid for u in res["items"]])
+    extras = await EffectivePermissions(session).titles(res["items"])
     items = [
         user_view(
             u,
@@ -136,4 +131,4 @@ async def move_in(
     dry_run: bool = False,
     p: Principal = require("org:manage"),
 ) -> dict[str, Any]:
-    return await OrgService(session, p.actor).move_in(dept_id, body.user_ids, dry_run=dry_run)
+    return await assembly.org(session, p.actor).move_in(dept_id, body.user_ids, dry_run=dry_run)

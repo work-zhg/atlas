@@ -107,7 +107,7 @@ class KeyRing:
         )
 
     def verify(self, token: str) -> AccessClaims:
-        """用户中心自己的接口验访问令牌（经网关透传的 /auth/*、旧网关的 verify）。"""
+        """用户中心自己的接口验访问令牌（经网关透传的 /auth/*）。"""
         try:
             kid = jwt.get_unverified_header(token).get("kid")
             pub = self._public.get(kid) if isinstance(kid, str) else None
