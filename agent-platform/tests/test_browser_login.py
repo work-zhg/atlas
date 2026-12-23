@@ -175,7 +175,7 @@ class _Clock:
 
 
 @pytest.fixture
-async def vault(clean_db: None) -> AsyncIterator[tuple[LoginVault, _Clock]]:
+async def vault() -> AsyncIterator[tuple[LoginVault, _Clock]]:
     clock = _Clock()
     yield LoginVault(get_sessionmaker(), StateCipher(KeyRing({1: _key()})), clock=clock), clock
 

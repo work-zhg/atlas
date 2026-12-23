@@ -9,30 +9,18 @@ jobs:
   check:
     runs-on: ubuntu-latest
 
+    # 只给「Migrate」那一步用：迁移里的 SQL 要在真的 PostgreSQL 上跑过才算数。单元测试不连它
     services:
       postgres:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: atlas
           POSTGRES_PASSWORD: atlas
-          # ★ Agent 服务的测试会清表，conftest 只认库名以 _test 结尾的库；
-          #   其余服务的测试自己建各自的 *_test 库
           POSTGRES_DB: atlas_test
         ports: ["5433:5432"]
         options: >-
           --health-cmd "pg_isready -U atlas -d atlas_test"
           --health-interval 3s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ["6380:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 3s --health-timeout 3s --health-retries 20
-
-    env:
-      DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test
-      REDIS_URL: redis://localhost:6380/15
-      DEFAULT_USER_ID: 00000000-0000-0000-0000-000000000001
 
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +51,9 @@ jobs:
         run: uv run python scripts/config_files.py check
 
       - name: Migrate
+        env:
+          DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test
+          REDIS_URL: redis://localhost:6380/15 # 设置里必填，迁移不连
         run: uv run python -m atlas_agent migrate
 
       # ★ 按目录逐个跑：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉

@@ -104,7 +104,7 @@ class Listener:
 
 
 @pytest.fixture
-async def env(clean_db: None) -> Any:
+async def env() -> Any:
     key = SecretStr(base64.b64encode(b"k" * 32).decode())
     browser = SimpleNamespace(
         hosts=FakeHosts(),

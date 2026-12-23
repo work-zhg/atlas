@@ -254,8 +254,7 @@ def allow_judge() -> ReplyModel:
 async def bind_service_model(purpose: str, model: str) -> None:
     """平台服务模型配置：这项用途用客户端 Key Service:{purpose} 的 model（平台替身里 Key 都可用）。
 
-    ★ 写在当前租户里（测试默认在测试租户）；clean_db 会删掉，没用 clean_db 的用
-      unbind_service_model 清掉。
+    ★ 写在当前租户里（测试默认在测试租户）。
     """
     from atlas_agent.config import get_settings
     from atlas_agent.db.session import get_sessionmaker

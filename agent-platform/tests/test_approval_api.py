@@ -108,7 +108,6 @@ async def _wait_suspended(client: httpx.AsyncClient, run_id: str) -> dict[str, A
     raise AssertionError(f"run 没有挂起：{run}")
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_run_waits_suspended_on_the_approval(client: httpx.AsyncClient) -> None:
     """★ 执行器真的停在那里等 —— 而不是继续往下跑。等人是挂起，不是 awaiting_user。"""
     run_id, _ = await _start_guarded_run(client)
@@ -119,7 +118,6 @@ async def test_run_waits_suspended_on_the_approval(client: httpx.AsyncClient) ->
     assert (await client.get(f"/v1/runs/{run_id}")).json()["status"] == "suspended"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_approve_resumes_the_run(client: httpx.AsyncClient) -> None:
     """★ 整条链路的接缝：HTTP 决策 → Redis → 阻塞中的执行器被唤醒。"""
     run_id, approval_id = await _start_guarded_run(client)
@@ -135,7 +133,6 @@ async def test_approve_resumes_the_run(client: httpx.AsyncClient) -> None:
     assert thread["approval"]["mode"] == "auto"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_approving_a_plan_requires_an_allowed_execution_mode(
     client: httpx.AsyncClient,
 ) -> None:
@@ -147,7 +144,6 @@ async def test_approving_a_plan_requires_an_allowed_execution_mode(
     assert (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"], "被错误地消费了"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_the_allowed_modes_are_the_ones_registered_with_the_plan(
     client: httpx.AsyncClient,
 ) -> None:
@@ -174,7 +170,6 @@ async def test_the_allowed_modes_are_the_ones_registered_with_the_plan(
     await wait_for_status(client, run_id)
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_mode_outside_the_allowed_range_is_refused(client: httpx.AsyncClient) -> None:
     """发消息时选的模式必须在智能体允许的范围里；选过的模式会话会记住。"""
     spec = {**GUARDED_SPEC, "approval": {"default_mode": "auto", "allowed_modes": ["auto"]}}
@@ -191,7 +186,6 @@ async def test_a_mode_outside_the_allowed_range_is_refused(client: httpx.AsyncCl
     assert detail["approval"] == {"mode": "auto", "default_mode": "auto", "allowed_modes": ["auto"]}
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_reject_lets_the_run_finish(client: httpx.AsyncClient) -> None:
     """§12.2：拒绝不终止 run。"""
     run_id, approval_id = await _start_guarded_run(client)
@@ -201,7 +195,6 @@ async def test_reject_lets_the_run_finish(client: httpx.AsyncClient) -> None:
     assert run["status"] == "succeeded", "拒绝把整轮弄失败了"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_second_decision_conflicts(client: httpx.AsyncClient) -> None:
     """★ 多标签页 / 重复点击：只有第一次决策生效。"""
     run_id, approval_id = await _start_guarded_run(client)
@@ -216,7 +209,6 @@ async def test_second_decision_conflicts(client: httpx.AsyncClient) -> None:
     await wait_for_status(client, run_id)
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_an_approval_survives_a_process_restart(client: httpx.AsyncClient) -> None:
     """★ S7 的立身之本：等审批的 run 挂起在**数据库**里，不在进程里。
 
@@ -257,7 +249,6 @@ async def test_an_approval_survives_a_process_restart(client: httpx.AsyncClient)
     assert final["status"] == "succeeded", final
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_pending_approval_does_not_resume_early(client: httpx.AsyncClient) -> None:
     """★ 没决策就不能续跑 —— 否则死循环。
 
@@ -276,7 +267,6 @@ async def test_a_pending_approval_does_not_resume_early(client: httpx.AsyncClien
     assert run["status"] == "suspended", run
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_an_old_approval_never_expires(client: httpx.AsyncClient) -> None:
     """★ 审批只由人决定：等多久都不替用户按拒绝处理（原先一天后由扫描判死）。"""
     from datetime import UTC, datetime, timedelta
@@ -316,7 +306,6 @@ async def test_an_old_approval_never_expires(client: httpx.AsyncClient) -> None:
     assert again.status_code == 202, again.text
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_an_online_wait_is_not_mistaken_for_a_suspension(
     client: httpx.AsyncClient,
 ) -> None:
@@ -354,7 +343,6 @@ async def test_an_online_wait_is_not_mistaken_for_a_suspension(
     assert run["status"] == "running" and run["awaiting_user"] is True, run
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_cli_approvals_mark_the_run_awaiting_user(
     client: httpx.AsyncClient, redis: aioredis.Redis
 ) -> None:
@@ -391,7 +379,6 @@ async def test_cli_approvals_mark_the_run_awaiting_user(
     assert (await client.get(f"/v1/runs/{run_id}")).json()["awaiting_user"] is False
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_very_long_tool_name_still_registers(
     client: httpx.AsyncClient, redis: aioredis.Redis
 ) -> None:
@@ -431,7 +418,6 @@ async def test_a_very_long_tool_name_still_registers(
         assert row.tool_name.startswith("`cat /workspace/file-0.txt")
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_cancelling_a_suspended_run_expires_its_approvals(client: httpx.AsyncClient) -> None:
     """★ run 进入终态时还挂着的审批一律作废（c4-model/agent/code-approval.html）：
     取消之后刷新页面，待决端点不再列出它，弹窗不会回来；事后再点也是冲突，不会续跑。"""

@@ -1,15 +1,22 @@
-"""业务库：六张导出视图，形状和真的业务系统一样（表是简化的）。"""
+"""业务库的替身：六张导出视图，形状和真的业务系统一样（表是简化的），数据放在内存里。
+
+★ 不连数据库：Business.connect 代替 asyncpg.connect，只认 SourceReader 发的三种语句；select() 代替
+  SeaTunnel 去读，认的是 SyncJobSpec 生成的查询。没见过的写法抛 NotImplementedError。
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
+import asyncpg
+from atlas_dataexport import SCHEMA, ExportView, OnMissing, ReadMode, column_comment
 from atlas_dataexport import ExportColumn as C
-from atlas_dataexport import ExportView, OnMissing, ReadMode, publish
 from atlas_dataplatform.catalog import SourceSpec
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 TENANT = C("tenant_uuid", "企业编号")
 
@@ -57,70 +64,157 @@ VIEWS = (
     ),
 )  # fmt: skip
 
-_DDL = """
-DROP SCHEMA IF EXISTS export CASCADE;
-DROP TABLE IF EXISTS model_call, api_key, thread, agent, person, dept;
-CREATE TABLE model_call (
-  tenant_uuid uuid, call_uuid uuid, started_at timestamptz, key_uuid uuid, session_key text,
-  model varchar(128), status text, error_category text, first_content_ms int, duration_ms int,
-  input_tokens int, cache_write_tokens int, cache_hit_tokens int, output_tokens int,
-  cost numeric(18, 6));
-CREATE TABLE api_key (tenant_uuid uuid, key_uuid uuid, user_uuid uuid, client_type text,
-  client_code text, secret text);
-CREATE TABLE thread (tenant_uuid uuid, thread_uuid uuid, created_by_uuid uuid, title text);
-CREATE TABLE agent (tenant_uuid uuid, agent_uuid uuid, agent_name text);
-CREATE TABLE person (tenant_uuid uuid, user_uuid uuid, user_name text, user_type text,
-  dept_uuid uuid, phone text);
-CREATE TABLE dept (tenant_uuid uuid, dept_uuid uuid, dept_name text);
-"""
+type Row = dict[str, Any]
+
+#: 表 → 列 → PostgreSQL 的类型
+_UUID, _TEXT, _INT = "uuid", "text", "integer"
+TABLES: dict[str, dict[str, str]] = {
+    "model_call": {
+        "tenant_uuid": _UUID, "call_uuid": _UUID, "started_at": "timestamp with time zone",
+        "key_uuid": _UUID, "session_key": _TEXT, "model": "character varying(128)",
+        "status": _TEXT, "error_category": _TEXT, "first_content_ms": _INT, "duration_ms": _INT,
+        "input_tokens": _INT, "cache_write_tokens": _INT, "cache_hit_tokens": _INT,
+        "output_tokens": _INT, "cost": "numeric(18,6)",
+    },
+    "api_key": {
+        "tenant_uuid": _UUID, "key_uuid": _UUID, "user_uuid": _UUID, "client_type": _TEXT,
+        "client_code": _TEXT, "secret": _TEXT,
+    },
+    "thread": {
+        "tenant_uuid": _UUID, "thread_uuid": _UUID, "created_by_uuid": _UUID, "title": _TEXT,
+    },
+    "agent": {"tenant_uuid": _UUID, "agent_uuid": _UUID, "agent_name": _TEXT},
+    "person": {
+        "tenant_uuid": _UUID, "user_uuid": _UUID, "user_name": _TEXT, "user_type": _TEXT,
+        "dept_uuid": _UUID, "phone": _TEXT,
+    },
+    "dept": {"tenant_uuid": _UUID, "dept_uuid": _UUID, "dept_name": _TEXT},
+}  # fmt: skip
 ACCOUNT, PASSWORD = "atlas_export_test", "reader-pw-1"
+
+_QUERY = re.compile(rf'SELECT (?P<cols>.+) FROM {SCHEMA}\."(?P<view>\w+)" WHERE (?P<where>.+)')
+_DAY = re.compile(r"""^"(\w+)" >= '([^']+)' AND "(\w+)" < '([^']+)'(?: AND )?""")
+_CLOSED = re.compile(r"^\(tenant_uuid IS NULL OR tenant_uuid NOT IN \(([^()]+)\)\)$")
+_AS = re.compile(r'^(?P<expr>.+) AS "(?P<name>\w+)"$')
 
 
 class Business:
-    """一个业务库：建表、开导出视图、造数据。"""
+    """一个业务库：表、导出视图、造数据。"""
 
-    def __init__(self, engine: AsyncEngine) -> None:
-        self.engine = engine
-        url = engine.url
+    def __init__(self) -> None:
+        self.tables: dict[str, list[Row]] = {name: [] for name in TABLES}
+        self.views: dict[str, ExportView] = {}
         self.spec = SourceSpec(
-            "modelgateway",
-            url.host or "localhost",
-            url.port or 5432,
-            url.database or "",
-            ACCOUNT,
-            PASSWORD,
+            "modelgateway", "business.test", 5432, "modelgateway", ACCOUNT, PASSWORD
         )
+        self.publish(VIEWS)
 
-    async def execute(self, sql: str, *rows: dict[str, Any]) -> None:
-        async with self.engine.begin() as conn:
-            await conn.execute(text(sql), list(rows) or None)
+    def publish(self, views: tuple[ExportView, ...]) -> None:
+        self.views = {v.name: v for v in views}
 
-    async def reset(self) -> None:
-        async with self.engine.begin() as conn:
-            # 逐个：asyncpg 一次只收一条语句
-            for sql in filter(str.strip, _DDL.split(";")):
-                await conn.exec_driver_sql(sql)
-            await conn.exec_driver_sql(
-                f"DO $$ BEGIN CREATE ROLE {ACCOUNT} LOGIN PASSWORD '{PASSWORD}'; "
-                "EXCEPTION WHEN duplicate_object THEN NULL; END $$"
-            )
-        await self.publish(VIEWS)
+    def add(self, table: str, **values: Any) -> None:
+        unknown = values.keys() - TABLES[table].keys()
+        assert not unknown, f"{table} 没有列 {unknown}"
+        self.tables[table].append(dict.fromkeys(TABLES[table]) | values)
 
-    async def publish(self, views: tuple[ExportView, ...]) -> None:
-        async with self.engine.begin() as conn:
-            await conn.run_sync(publish, views)
-            await conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA export TO {ACCOUNT}")
-            await conn.exec_driver_sql(f"GRANT SELECT ON ALL TABLES IN SCHEMA export TO {ACCOUNT}")
-
-    async def call(self, at: datetime, **values: Any) -> None:
+    def call(self, at: datetime, **values: Any) -> None:
         row = {
-            "tenant_uuid": None, "call_uuid": None, "key_uuid": None, "session_key": None,
-            "model": "qwen", "status": "ok", "error_category": None, "first_content_ms": 100,
-            "duration_ms": 1000, "input_tokens": 10, "cache_write_tokens": 0,
-            "cache_hit_tokens": 0, "output_tokens": 5, "cost": 0,
+            "model": "qwen", "status": "ok", "first_content_ms": 100, "duration_ms": 1000,
+            "input_tokens": 10, "cache_write_tokens": 0, "cache_hit_tokens": 0,
+            "output_tokens": 5, "cost": 0,
         } | values  # fmt: skip
-        names = ", ".join(row)
-        marks = ", ".join(f":{n}" for n in row)
-        await self.execute(
-            f"INSERT INTO model_call (started_at, {names}) VALUES (:at, {marks})", {"at": at} | row
-        )
+        row["cost"] = Decimal(str(row["cost"]))
+        self.add("model_call", started_at=at, **row)
+
+    async def connect(self, **kw: Any) -> _Connection:
+        if (kw["user"], kw["password"]) != (ACCOUNT, PASSWORD):
+            raise asyncpg.InvalidPasswordError(f"password authentication failed for {kw['user']}")
+        assert kw["server_settings"] == {"default_transaction_read_only": "on"}
+        return _Connection(self)
+
+    def select(self, sql: str) -> list[Row]:
+        """照同步配置里的查询读一张导出视图。"""
+        m = _QUERY.fullmatch(sql)
+        if m is None:
+            raise NotImplementedError(sql)
+        view = self.views.get(m["view"])
+        if view is None:
+            raise asyncpg.UndefinedTableError(f'relation "{SCHEMA}.{m["view"]}" does not exist')
+        keep = _where(m["where"])
+        rows = [r for r in map(_exported(view), self.tables[view.source]) if keep(r)]
+        if m["cols"] == "COUNT(*)":
+            return [{"count": len(rows)}]
+        cols = [_AS.fullmatch(c) for c in m["cols"].split(", ")]
+        return [{c["name"]: _value(c["expr"], r) for c in cols if c} for r in rows]
+
+
+def _exported(view: ExportView) -> Callable[[Row], Row]:
+    def value(expr: str, row: Row) -> Any:
+        literal = re.fullmatch(r"'(.*)'::text", expr)
+        return literal[1] if literal else row[expr]
+
+    return lambda row: {c.name: value(c.expr or c.name, row) for c in view.columns}
+
+
+def _where(sql: str) -> Callable[[Row], bool]:
+    tests: list[Callable[[Row], bool]] = []
+    if day := _DAY.match(sql):
+        column, start, same, end = day.groups()
+        assert column == same
+        first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        tests.append(lambda r: first <= r[column] < last)
+        sql = sql[day.end() :]
+    if closed := _CLOSED.match(sql):
+        gone = {UUID(t.strip(" '")) for t in closed[1].split(",")}
+        # 和 SQL 一样：没有企业编号的留着
+        tests.append(lambda r: r["tenant_uuid"] is None or r["tenant_uuid"] not in gone)
+    elif sql not in ("", "TRUE"):
+        raise NotImplementedError(sql)
+    return lambda r: all(t(r) for t in tests)
+
+
+def _value(expr: str, row: Row) -> Any:
+    if m := re.fullmatch(r"DATE '(.+)'", expr):
+        return date.fromisoformat(m[1])
+    if m := re.fullmatch(r'\("(\w+)"::timestamptz AT TIME ZONE \'UTC\'\)', expr):
+        at = row[m[1]]
+        return at and at.astimezone(UTC).replace(tzinfo=None)
+    if m := re.fullmatch(r'"(\w+)"(::text)?', expr):
+        value = row[m[1]]
+        return str(value) if m[2] and value is not None else value
+    raise NotImplementedError(expr)
+
+
+class _Connection:
+    def __init__(self, business: Business) -> None:
+        self._b = business
+
+    async def fetch(self, sql: str, *params: Any) -> list[Row]:
+        views = sorted(self._b.views.values(), key=lambda v: v.name)
+        if sql == f"SELECT * FROM {SCHEMA}.manifest ORDER BY view_name":
+            return [
+                {
+                    "view_name": v.name, "title": v.title, "description": v.description,
+                    "primary_key": ",".join(v.primary_key), "read_mode": v.read_mode.value,
+                    "time_column": v.time_column, "on_missing": v.on_missing.value,
+                }
+                for v in views
+            ]  # fmt: skip
+        if "FROM pg_class c" in sql:
+            assert params == (SCHEMA,)
+            return [
+                {
+                    "view": v.name,
+                    "name": c.name,
+                    "type": TABLES[v.source].get(c.expr or c.name, "text"),
+                    "comment": column_comment(c.title, c.unit),
+                }
+                for v in views
+                for c in v.columns
+            ]
+        raise NotImplementedError(sql)
+
+    async def fetchval(self, sql: str, *, timeout: float) -> int:
+        return self._b.select(sql)[0]["count"]
+
+    async def close(self, timeout: float) -> None: ...

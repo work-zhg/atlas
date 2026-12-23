@@ -33,8 +33,6 @@ from tests.fake_uc import AS_USER
 
 from .fakes import text_model
 
-pytestmark = pytest.mark.usefixtures("clean_db")
-
 
 def make_app(*, chunks: list[str] | None = None):
     app = create_app()
@@ -302,7 +300,7 @@ async def test_resume_with_last_event_id_skips_delivered_events(client) -> None:
     assert all(e.thread_seq > cut for e in resumed), [e.thread_seq for e in resumed]
 
 
-async def test_first_connect_is_capped(clean_db: None) -> None:
+async def test_first_connect_is_capped() -> None:
     """★ 首连只回放最近 N 条 —— 否则打开老会话会把前端灌死。
 
     这是 thread 流相对 run 流**新增**的风险：run 流天然只有一轮的量，而一条

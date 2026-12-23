@@ -12,12 +12,15 @@
 from __future__ import annotations
 
 import base64
-import subprocess
+import os
+import struct
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import bcrypt
 import httpx
 import pytest
 from atlas_agent.credentials.delivery.layouts import (
@@ -61,6 +64,7 @@ from atlas_agent.sandbox.base.network.policy import NetworkPolicy
 from atlas_agent.sandbox.base.network.vault import CredentialBinding, vault_body
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pydantic import SecretStr
 
 from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox
@@ -137,20 +141,41 @@ def test_passphrase_protected_keys_need_the_passphrase_once() -> None:
     ).decode(errors="replace")
 
 
-@pytest.mark.skipif(not Path("/usr/bin/ssh-keygen").exists(), reason="没有 ssh-keygen")
-def test_comment_is_read_even_from_a_passphrase_protected_key(tmp_path: Path) -> None:
-    """ssh-keygen 生成的（带口令、aes256-ctr）：备注也是加密的，解开后读出来当名称。"""
-    path = tmp_path / "id"
-    subprocess.run(
-        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "pw", "-C", "zhou@work-pc", "-f", str(path)],
-        check=True,
-    )
-    parsed = OpenSshPrivateKey.parse(path.read_text(), SecretStr("pw"))
+def _sealed_with_comment(password: bytes, comment: bytes) -> str:
+    """和 ssh-keygen -N 口令 -C 备注 生成的一个格式（bcrypt、aes256-ctr）。每次现生成一把。
+
+    cryptography 写出来的私钥备注总是空的，所以在它写的明文格式上填好备注再加密。
+    """
+
+    def field(data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + data
+
+    key = ed25519.Ed25519PrivateKey.generate()
+    head, *_, tail = _openssh(key).splitlines()
+    raw = serialization.Encoding.Raw
+    public = key.public_key().public_bytes(raw, serialization.PublicFormat.Raw)
+    seed = key.private_bytes(raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    kind = field(b"ssh-ed25519")
+    section = b"\1\2\3\4" * 2 + kind + field(public) + field(seed + public) + field(comment)
+    section += bytes(range(1, 1 + -len(section) % 16))
+    salt, rounds = os.urandom(16), 16
+    material = bcrypt.kdf(password, salt, 48, rounds, ignore_few_rounds=True)
+    sealer = Cipher(algorithms.AES(material[:32]), modes.CTR(material[32:])).encryptor()
+    blob = b"openssh-key-v1\0" + field(b"aes256-ctr") + field(b"bcrypt")
+    blob += field(field(salt) + struct.pack(">I", rounds)) + struct.pack(">I", 1)
+    blob += field(kind + field(public)) + field(sealer.update(section) + sealer.finalize())
+    return "\n".join([head, *textwrap.wrap(base64.b64encode(blob).decode(), 70), tail, ""])
+
+
+def test_comment_is_read_even_from_a_passphrase_protected_key() -> None:
+    """ssh-keygen 生成的带口令的私钥：备注也是加密的，解开后读出来当名称。"""
+    text = _sealed_with_comment(b"pw", b"zhou@work-pc")
+    parsed = OpenSshPrivateKey.parse(text, SecretStr("pw"))
     assert parsed.comment == "zhou@work-pc"
     assert parsed.public_key.endswith(" zhou@work-pc")
     v = KINDS.validate(
         CredentialKind.SSH,
-        Draft(sites=(GITHUB,), secret=SecretStr(path.read_text()), passphrase=SecretStr("pw")),
+        Draft(sites=(GITHUB,), secret=SecretStr(text), passphrase=SecretStr("pw")),
     )
     assert v.name == "zhou@work-pc" and v.public["source"] == "import"
 
@@ -555,13 +580,13 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
         return None
 
     cls = caps_mod.CliCapabilityAssembly
-    monkeypatch.setattr(cls, "_mcp_servers", servers)
     monkeypatch.setattr(cls, "_browser", plan)
     monkeypatch.setattr(cls, "_credentials", credentials)
     monkeypatch.setattr(cls, "_model", nothing)
     monkeypatch.setattr(caps_mod.ModelResolver, "sees_images", nothing)
     monkeypatch.setattr(caps_mod, "browser_hint", lambda *_a, **_k: "## 浏览器")
     assembly = cls(get_settings(), None)  # type: ignore[arg-type]
+    monkeypatch.setattr(assembly._handoff, "mcp_servers", servers)
     segment = SimpleNamespace(spec=SimpleNamespace(model=SimpleNamespace(model="m"), tool_names=()))
 
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]

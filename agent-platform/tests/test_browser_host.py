@@ -371,7 +371,7 @@ class _FakeDaemon:
 
 
 @pytest.fixture
-async def addon(clean_db: None) -> tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry]:
+async def addon() -> tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry]:
     key = SecretStr(base64.b64encode(b"k" * 32).decode())
     vault = LoginVault(get_sessionmaker(), StateCipher(KeyRing({1: key})))
     registry = HostRegistry(get_sessionmaker())

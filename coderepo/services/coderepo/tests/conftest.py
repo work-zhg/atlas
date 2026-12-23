@@ -1,13 +1,12 @@
 """代码仓库测试夹具。
 
-★ 独立的测试库 atlas_coderepo_test（不碰开发库），每个用例前清空。
+★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
 ★ 用户中心、GitLab 是进程内的替身（fakes.py）；KMS 是客户端库的 LocalKms，不连真服务，
   也不会读到 .env 里的地址。
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -20,12 +19,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519 as ed
 from fakes import FakeGitLab, FakeUserCenter, Hosts, Person, seed_company
 from fastapi import FastAPI
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DB = "atlas_coderepo_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
 OPS_KEY = "ops-test-key"
 
 LOCAL_KMS = LocalKms()
@@ -41,24 +37,12 @@ def _database() -> Iterator[None]:
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            if not await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-            ):
-                await conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_coderepo.__main__ import migrate
     from atlas_coderepo.settings import get_settings
 
     get_settings.cache_clear()
     # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
     get_settings().uc_base_url = "http://uc"
     get_settings().kms_url = "http://kms.invalid"
-    migrate()
     try:
         yield
     finally:
@@ -78,9 +62,6 @@ async def _clean() -> AsyncIterator[None]:
     assert get_settings().database_url.endswith("/" + TEST_DB)
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
-    async with get_sessionmaker()() as s:
-        await s.execute(text("TRUNCATE cr_account, cr_instance"))
-        await s.commit()
     yield
     await get_engine().dispose()
 

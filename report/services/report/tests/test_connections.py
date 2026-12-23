@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import mock_pg
 from conftest import DW_DB, LOCAL_KMS, RO_PASSWORD, Env
-from sqlalchemy import text
 
 
 async def test_add_tests_first_and_keeps_only_ciphertext(env: Env) -> None:
@@ -12,10 +12,7 @@ async def test_add_tests_first_and_keeps_only_ciphertext(env: Env) -> None:
     assert conn["writable"] is False
     assert conn["status"] == "ok"
     assert "password" not in conn and "password_kms" not in conn
-    from atlas_report.db.session import get_sessionmaker
-
-    async with get_sessionmaker()() as s:
-        stored = await s.scalar(text("SELECT password_kms FROM rp_connection"))
+    stored = mock_pg.rows("rp_connection")[0]["password_kms"]
     assert stored.startswith("kms:v1:report.connection-password:")
     assert RO_PASSWORD not in stored
     assert ("encrypt", "report.connection-password") in LOCAL_KMS.calls
@@ -26,7 +23,7 @@ async def test_test_reports_tables_and_writable_account(env: Env) -> None:
         "name": "超级账号",
         "kind": "postgresql",
         "host": "dw.test",
-        "port": 5433,
+        "port": 5432,
         "database": DW_DB,
         "schema": "publish",
         "account": "atlas",
@@ -69,7 +66,7 @@ async def test_wrong_password_fails(env: Env) -> None:
         "name": "错密码",
         "kind": "postgresql",
         "host": "dw.test",
-        "port": 5433,
+        "port": 5432,
         "database": DW_DB,
         "account": "report_ro",
         "password": "nope",
@@ -100,7 +97,7 @@ async def test_update_needs_retest_and_version(env: Env) -> None:
         "name": "经营分析库（只读副本）",
         "kind": "postgresql",
         "host": "dw.test",
-        "port": 5433,
+        "port": 5432,
         "database": DW_DB,
         "schema": "publish",
         "account": "report_ro",

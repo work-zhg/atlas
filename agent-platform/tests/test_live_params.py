@@ -30,7 +30,6 @@ def test_every_param_has_a_grouped_name_and_a_description() -> None:
         assert "." in spec.name and spec.description, spec.field
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_changed_param_reaches_the_running_process() -> None:
     settings = Settings()  # type: ignore[call-arg]
     runtime = RuntimeConfig(settings, get_sessionmaker())

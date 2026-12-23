@@ -350,20 +350,15 @@ async def test_market_model_issue_is_cleared_by_update_probe_and_patrol(
     assert not await abnormal()
 
 
-# ───────────────────────────── 按企业限流（真 Redis）
+# ───────────────────────────── 按企业限流
 
 
 @pytest.fixture
 async def redis() -> AsyncIterator[Any]:
     import redis.asyncio as aioredis
 
-    client = aioredis.Redis.from_url("redis://localhost:6380/14")
-    try:
-        await client.ping()
-    except Exception:
-        pytest.skip("本机 Redis（6380）没开")
+    client = aioredis.Redis.from_url("redis://unit-test.invalid:6379/14")
     yield client
-    await client.flushdb()
     await client.aclose()
 
 

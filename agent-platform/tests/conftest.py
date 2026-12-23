@@ -49,29 +49,32 @@ _OBJECT_STORAGE_KEYS = (
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _only_on_a_test_database() -> None:
-    """★ 库名不以 _test 结尾就一条都不跑。
+def _seed() -> None:
+    """迁移写进去的种子数据（模型目录、沙箱模板）：每个用例开始时库里就有。"""
+    import asyncio
 
-    这里的夹具会清表（clean_db 删掉全部会话、智能体、run……），而 DATABASE_URL 默认从 .env 读 ——
-    那是开发库。靠「记得在命令行带上测试库」不够，开发库因此被清过不止一次。
-    """
-    from sqlalchemy.engine import make_url
+    import mock_pg
 
-    name = make_url(get_settings().database_url).database or ""
-    if not name.endswith("_test"):
-        pytest.exit(
-            f"Agent 服务的测试会清表，必须连独立的测试库（库名以 _test 结尾），现在是 {name!r}。"
-            "用环境变量 DATABASE_URL 指过去，例如 …/atlas_test",
-            returncode=2,
-        )
+    from tests.db_seed import plant
+
+    async def _plant() -> None:
+        async with get_sessionmaker()() as session:
+            await plant(session)
+        await get_engine().dispose()
+
+    mock_pg.reset()
+    asyncio.run(_plant())
+    get_engine.cache_clear()
+    get_sessionmaker.cache_clear()
+    mock_pg.keep_as_seed()
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _localhost_is_never_proxied() -> Iterator[None]:
     """★ 测试里的一切连接都直连，不经开发机的代理。
 
-    被测对象全在 127.0.0.1 上：bridge 的 WebSocket、假 adapter、本地
-    Postgres / Redis。经代理出去一趟没有任何意义，而**代理会把它们全弄挂**。
+    被测对象全在 127.0.0.1 上：bridge 的 WebSocket、假 adapter。
+    经代理出去一趟没有任何意义，而**代理会把它们全弄挂**。
 
     坑在于代理设置可以完全不在环境变量里。`urllib.request.getproxies()` 是
 
@@ -124,9 +127,7 @@ def _object_storage_is_not_inherited_from_the_developer(tmp_path_factory) -> Ite
     CI 上没有 .env，所以它只在开发机上挂，或者更糟：只在开发机上悄悄地
     对着真桶跑绿。
 
-    对策是按键过滤，而不是整个关掉 env_file：DB 与 Redis 的地址仍得从
-    .env 来。要对着真 GCS 跑的用例显式传 `_env_file` 自己读回来
-    （见 tests/test_oss_gcs.py）。
+    对策是按键过滤，而不是整个关掉 env_file：其余的键照常读。
     """
     filtered = tmp_path_factory.mktemp("env") / "env-without-object-storage"
     source = REPO_ROOT / ".env"
@@ -238,68 +239,3 @@ async def _reset_db_singletons() -> AsyncIterator[None]:
     get_sessionmaker.cache_clear()
     await get_redis_component().aclose()
     get_redis_component.cache_clear()
-
-
-#: 测试会写的表，按删除顺序。model_catalog 这类迁移种子不在里面。
-_TEST_DATA_TABLES = (
-    "run_event",
-    "run_state",
-    "run_file",
-    "approval",
-    "message",
-    "run",
-    "thread_memory",
-    "thread_context",
-    "cli_session",
-    "memory_backfill",
-    "skill_usage_daily",
-    # 沙箱基座：实例登记和生命周期日志（模板是迁移种子，保留）
-    "sandbox_instance",
-    "sandbox_event",
-    # 沙箱通用供给：按人的账户、名下的沙箱、绑定
-    "sandbox_binding",
-    "user_sandbox",
-    "sandbox_account",
-    # 本机 CLI：配对的设备
-    "device",
-    # 沙箱浏览器：登录态、浏览器宿主
-    "browser_login",
-    "browser_host",
-    # 凭据：SSH 密钥、操作记录、下发记录（一个主体一台主机一把，留下来会挡住后面的测试）
-    "credential_repo_key",
-    "credential_usage",
-    "credential_event",
-    "credential_slot",
-    "credential_owner_setting",
-    "credential_host_trust",
-    "credential",
-    # 容量：租户份额、每人存储用量（份额留下来会挡住后面的测试）
-    "tenant_capacity",
-    "storage_usage",
-    # 平台服务用哪个模型（判断器、会话标题）：留下来会让后面的测试去调别的模型
-    "service_model",
-    "thread",
-    "agent_version",
-    "agent",
-)
-
-
-@pytest.fixture
-async def clean_db() -> AsyncIterator[None]:
-    """清掉测试造的数据，保留迁移种子（model_catalog 等）。
-
-    ★ 表间不建外键，删会话不会级联带走 run、消息和事件，所以逐张表删。
-      留下的 run 会串到别的测试里：卡在 running 的子 run 占着全局的
-      子智能体并发名额，后面派子智能体的测试全被准入拦下。
-    """
-    from sqlalchemy import text
-
-    async def _wipe() -> None:
-        async with get_sessionmaker()() as session:
-            for table in _TEST_DATA_TABLES:
-                await session.execute(text(f"DELETE FROM {table}"))
-            await session.commit()
-
-    await _wipe()
-    yield
-    await _wipe()

@@ -97,6 +97,5 @@ python -m atlas_report migrate   # Pod 的 initContainer 也会跑
 
 ```bash
 uv run pytest -q report/services/report/tests
-# 独立测试库 atlas_report_test（元数据）、atlas_report_dw_test（当分析库用，只读账号 report_ro），自动建；
-# Redis 用本机 6380 的 13 号库、键前缀 atlas:report-test:；假用户中心、LocalKms
+# 都是单元测试：数据库、Redis 是内存里的假的，分析库是 tests/fake_dw.py；假用户中心、LocalKms
 ```

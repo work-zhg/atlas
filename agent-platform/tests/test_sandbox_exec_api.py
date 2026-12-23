@@ -22,7 +22,6 @@ async def client() -> httpx.AsyncClient:
         yield c
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_sandbox_config_round_trips_and_exec_never_creates_a_sandbox(
     client: httpx.AsyncClient,
 ) -> None:
@@ -42,7 +41,6 @@ async def test_sandbox_config_round_trips_and_exec_never_creates_a_sandbox(
     assert res.json()["error"]["kind"] == "sandbox_not_running"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_acp_agent_rejects_a_sandbox_config(client: httpx.AsyncClient) -> None:
     res = await client.post(
         "/v1/agents",

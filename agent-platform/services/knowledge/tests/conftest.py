@@ -1,7 +1,6 @@
 """知识库服务测试的夹具。
 
-★ 独立测试库 atlas_knowledge_test，不碰开发库（运行时那边的 clean_db 清掉过开发数据）。
-★ Redis 用 12 号库，只清 kb: 前缀的键；Qdrant 用 qdrant-client 的内存模式；
+★ 数据库、Redis 是内存里的假的（unit_env），每个用例从空的开始；Qdrant 用 qdrant-client 的内存模式；
   向量模型用确定性的假实现（字符 bigram 哈希），不下载模型；对象存储用内存字典。
 ★ 投递器只记录要入库的文档；测试显式调 run_indexing() 跑 runner —— 与 worker 执行的是同一段代码。
 ★ 多租户：每个用例默认在 TEST_TENANT 里（_in_test_tenant）；HTTP 请求由应用自己按请求头进入租户，
@@ -10,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os
@@ -24,33 +22,15 @@ import pytest
 from atlas_knowledge.db.session import get_engine, get_sessionmaker
 from atlas_knowledge.settings import get_settings
 from atlas_tenancy import TenantScope
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DB = "atlas_knowledge_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
-TEST_REDIS = "redis://localhost:6380/12"
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
+TEST_REDIS = "redis://unit-test.invalid:6379/12"
 #: 没指定租户的都在这个租户里
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
 #: 运营接口的签名密钥
 OPS_KEY = "test-ops-key"
-_TABLES = (
-    "kb_knowledge_set",
-    "kb_dataset",
-    "kb_process_rule",
-    "kb_document",
-    "kb_segment",
-    "kb_child_chunk",
-    "kb_embedding_cache",
-    "kb_query_log",
-    "kb_retrieval",
-    "kb_index_version",
-    "kb_metadata_field",
-    "kb_tenant_capacity",
-    "kb_enhance_cache",
-)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -59,7 +39,7 @@ def _test_env() -> Iterator[None]:
         "ATLAS_KB_DATABASE_URL": TEST_URL,
         "ATLAS_KB_REDIS_URL": TEST_REDIS,
         "ATLAS_KB_OPS_API_KEY": OPS_KEY,
-        # 测试库里有多租户之前留下的行时，迁移 k0009 把它们归到测试租户
+        # 迁移 k0009 把多租户之前的行归到哪个租户
         "TENANT_BACKFILL_UUID": TEST_TENANT,
     }
     saved = {k: os.environ.get(k) for k in overrides}
@@ -68,20 +48,6 @@ def _test_env() -> Iterator[None]:
     # 入库巡检不在后台跑：用例显式调 StallSweeper（系统参数不读环境变量，直接改设置）
     get_settings().ingest_sweep_interval_s = 0
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            exists = await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-            )
-            if not exists:
-                await conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_knowledge.__main__ import migrate
-
-    migrate()
     try:
         yield
     finally:
@@ -336,10 +302,6 @@ async def rt() -> AsyncIterator[Any]:
     from atlas_knowledge.runtime import Runtime
     from atlas_redis import RedisConfig, RedisRuntime
     from qdrant_client import AsyncQdrantClient
-
-    async with get_sessionmaker()() as session:
-        await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
-        await session.commit()
 
     # 和生产一样经公共库的客户端：它没有的命令，测试里也用不了
     redis_runtime = RedisRuntime(RedisConfig(url=TEST_REDIS, service="knowledge"))

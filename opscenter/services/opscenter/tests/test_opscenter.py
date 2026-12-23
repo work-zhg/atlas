@@ -19,6 +19,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import mock_pg
 import pytest
 from atlas_opscenter.db.models import AuditEntry, OperationStep, TenantOperation
 from atlas_opscenter.db.session import get_sessionmaker
@@ -80,7 +81,7 @@ async def test_without_gateway_identity_is_401_and_other_tenants_are_403(world: 
     # 普通租户（default）的人：用户中心的快照是不可访问（运营中心只能开给系统租户）
     from atlas_usercenter.db.models import Tenant
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
-    from atlas_usercenter.db.tenancy import platform_scope
+    from atlas_usercenter.kernel.tenancy import platform_scope
 
     async with uc_sessions()() as s:
         with platform_scope(s):
@@ -689,9 +690,8 @@ def test_data_platform_is_registered_after_report() -> None:
     from atlas_opscenter.gateway import Capability, proxy_allowed
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
-    from conftest import OPS_URL
 
-    settings = OpsSettings(database_url=OPS_URL)
+    settings = OpsSettings(database_url=mock_pg.URL)
     registry = system_registry(settings)
     entry = registry.get("dataplatform")
     assert entry is not None and entry.has(Capability.DATA_PIPELINE)
@@ -717,9 +717,8 @@ def test_registry_comes_from_code_and_addresses_from_params() -> None:
     运营中心自己走本机回环（Demo 式代码排查 2026-12-17 #10）。"""
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import SYSTEMS, system_registry
-    from conftest import OPS_URL
 
-    settings = OpsSettings(database_url=OPS_URL, http_port=8199)
+    settings = OpsSettings(database_url=mock_pg.URL, http_port=8199)
     registry = system_registry(settings)
     assert [e.code for e in registry.all()] == [s.code for s in SYSTEMS]
     me, atlas = registry.get("opscenter"), registry.get("atlas")

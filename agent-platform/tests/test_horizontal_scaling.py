@@ -179,7 +179,6 @@ def _call(call_id: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------- 租约（库）
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_take_renew_fence_and_takeover() -> None:
     run_id = await _bare_queued_run()
     lease = 30.0
@@ -222,7 +221,6 @@ async def test_take_renew_fence_and_takeover() -> None:
         assert run is not None and run.owner == "C" and run.takeovers == 2
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_two_instances_taking_the_same_run_only_one_wins() -> None:
     """几个实例同时按 run 号抢同一个 run：只有一个抢得到（SKIP LOCKED，不排队等）。"""
     run_id = await _bare_queued_run()
@@ -238,7 +236,6 @@ async def test_two_instances_taking_the_same_run_only_one_wins() -> None:
     assert sum(r is not None for r in results) == 1, results
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_candidates_skip_fresh_queued_and_page_by_id() -> None:
     """兜底候选：刚排队的不碰（请求那条路正在抢），排队久了的、租约过期的、交出来的才算。"""
     fresh = await _bare_queued_run(queued_at=datetime.now(UTC))
@@ -322,7 +319,6 @@ def _executor(made: list[RunWorker], name: str, builder: Any, **overrides: Any) 
     return ex
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
     executors: list[RunWorker],
 ) -> None:
@@ -366,7 +362,6 @@ async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
     assert len(seqs) == len(set(seqs)), "接管后 run 内序号重号"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_takeover_marks_a_tool_that_was_running_as_unknown(
     executors: list[RunWorker],
 ) -> None:
@@ -412,7 +407,6 @@ async def test_takeover_marks_a_tool_that_was_running_as_unknown(
     assert "未知" in str(tool_results[0].content) and tool_results[0].status == "error"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_takeover_replays_a_resumable_tool_with_the_same_call(
     executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -487,7 +481,6 @@ async def test_takeover_replays_a_resumable_tool_with_the_same_call(
     assert len(stored) == 1 and not stored[0].get("is_error"), stored
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_drain_hands_the_run_to_another_instance(
     executors: list[RunWorker],
 ) -> None:
@@ -520,7 +513,6 @@ async def test_drain_hands_the_run_to_another_instance(
     assert resumed and resumed[0].data["reason"] == "handoff"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_lost_lease_stops_local_execution_without_touching_the_run(
     executors: list[RunWorker],
 ) -> None:
@@ -547,7 +539,6 @@ async def test_lost_lease_stops_local_execution_without_touching_the_run(
 # --------------------------------------------------------------------------- 派发与兜底
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
     executors: list[RunWorker],
 ) -> None:
@@ -578,7 +569,6 @@ async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
     assert run.owner == "instance-c" and run.takeovers == 0
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_recovery_stops_taking_when_the_instance_is_full(
     executors: list[RunWorker],
 ) -> None:
@@ -593,7 +583,6 @@ async def test_recovery_stops_taking_when_the_instance_is_full(
     assert sum(r.status == "queued" for r in states) == 2
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_draining_instance_takes_nothing(executors: list[RunWorker]) -> None:
     """停机中关了准入：派发留在库里，兜底任务也不抢。"""
     a = _executor(

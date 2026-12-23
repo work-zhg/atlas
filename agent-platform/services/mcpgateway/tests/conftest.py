@@ -1,6 +1,6 @@
 """MCP 网关测试的夹具。
 
-★ 独立测试库 atlas_mcpgateway_test，不碰开发库。
+★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
 ★ 用户中心是替身：数据权限、Key 的主体用内存实现（FakePermissions），
   授权快照用 httpx.MockTransport。
 ★ 上游是替身（fake_upstreams.py）：MCP、REST 在后台线程里起 uvicorn，gRPC 起 grpc 服务；
@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -22,24 +21,12 @@ import pytest
 from atlas_kmsclient import KmsClient, LocalKms
 from fake_upstreams import FakeGrpc, FakeMcp, FakeRest, http_upstreams, serve_in_thread
 from gateway_testkit import OPS_KEY, TEST_TENANT, USERS_ELSEWHERE, FakePermissions
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 #: 进程内的 KMS：材料全程共用，明文缓存每个 KmsClient 一份
 LOCAL_KMS = LocalKms()
 
 TEST_DB = "atlas_mcpgateway_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
-_TABLES = (
-    "mcp_service",
-    "mcp_tool",
-    "mcp_api_key",
-    "mcp_audit",
-    "mcp_data_object",
-    "mcp_platform_service",
-    "mcp_platform_tool",
-)
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
 
 # 本机的服务不走代理：开着 HTTP(S)_PROXY 时，httpx2（FastMCP）会把发往 127.0.0.1 的请求也送进代理
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(
@@ -92,21 +79,6 @@ def _environment() -> Iterator[str]:
         settings.kms_url = "http://kms.invalid"
         settings.kms_rewrap_interval_s = 0
 
-        async def _ensure() -> None:
-            engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-            async with engine.connect() as conn:
-                exists = await conn.scalar(
-                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-                )
-                if not exists:
-                    await conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-            await engine.dispose()
-
-        asyncio.run(_ensure())
-        from atlas_mcpgateway.__main__ import migrate
-
-        migrate()
-        asyncio.run(_test_params())
         try:
             yield base
         finally:
@@ -121,7 +93,6 @@ def _environment() -> Iterator[str]:
 
 async def _test_params() -> None:
     """系统参数（params.py）：立即刷新不限间隔、发现超时短一点。"""
-    from atlas_mcpgateway.db.session import get_engine, get_sessionmaker
     from atlas_mcpgateway.params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, gateway_config
 
     config = gateway_config()
@@ -130,9 +101,6 @@ async def _test_params() -> None:
         entry = await config.entry(key.name)
         if entry.effective != value:
             await config.set(key.name, value, expected_version=entry.item.version, by="test")
-    await get_engine().dispose()
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()
 
 
 @pytest.fixture
@@ -144,9 +112,7 @@ def upstream_base(_environment: str) -> str:
 async def _clean_tables() -> AsyncIterator[None]:
     from atlas_mcpgateway.db.session import get_engine, get_sessionmaker
 
-    async with get_sessionmaker()() as session:
-        await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
-        await session.commit()
+    await _test_params()
     yield
     # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建
     await get_engine().dispose()

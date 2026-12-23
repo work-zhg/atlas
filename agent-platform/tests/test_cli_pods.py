@@ -64,7 +64,7 @@ def fake(tmp_path: Path) -> Iterator[FakeOpenSandbox]:
 
 
 @pytest.fixture
-async def redis(clean_db: None) -> AsyncIterator[Any]:
+async def redis() -> AsyncIterator[Any]:
     client = make_redis(get_settings())
     yield client
     await client.aclose()

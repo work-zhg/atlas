@@ -1,7 +1,6 @@
 """运行时对技能 / MCP 的消费（doc/skill-mcp-backend-design.html §7–§11）。
 
-★ 不用 clean_db：开发库与测试共用，clean_db 会清掉开发者的 agent。这里需要
-  写库的用例都在一个**最后回滚**的事务里做。
+需要写库的用例都在一个**最后回滚**的事务里做。
 """
 
 from __future__ import annotations
@@ -272,11 +271,10 @@ async def test_first_fetch_failure_and_not_found() -> None:
 
 @pytest.fixture
 async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
-    """真实的技能应用 app（测试库 + moto 桶）—— 两边对 schemas 的理解必须一致。"""
+    """真实的技能应用 app（内存库 + moto 桶）—— 两边对 schemas 的理解必须一致。"""
     import os
 
     import boto3
-    from atlas_skill import __main__ as skill_main
     from atlas_skill.access.usercenter import UserCenterGateway
     from atlas_skill.api.app import create_app
     from atlas_skill.db.session import get_engine as skill_engine
@@ -284,8 +282,6 @@ async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
     from atlas_skill.settings import get_settings as skill_settings
     from atlas_skill.store.objects import S3SkillStorage
     from moto import mock_aws
-    from sqlalchemy import text
-    from sqlalchemy.ext.asyncio import create_async_engine
 
     # 技能应用没有免鉴权模式：授权快照接替身（能上传、审核技能即可；人在请求头写的租户里）
     def snapshot(req: httpx.Request) -> httpx.Response:
@@ -294,27 +290,9 @@ async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
         return httpx.Response(200, json={"can_access": True, "permissions": ops, "user": user})
 
     uc = UserCenterGateway("http://uc.invalid", transport=httpx.MockTransport(snapshot))
-    test_db = "atlas_skill_test"
     saved = os.environ.get("ATLAS_SKILL_DATABASE_URL")
-    os.environ["ATLAS_SKILL_DATABASE_URL"] = (
-        f"postgresql+asyncpg://atlas:atlas@localhost:5433/{test_db}"
-    )
+    os.environ["ATLAS_SKILL_DATABASE_URL"] = "postgresql+asyncpg://unit-test.invalid/atlas_skill"
     skill_settings.cache_clear()
-    admin = create_async_engine(
-        "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres", isolation_level="AUTOCOMMIT"
-    )
-    async with admin.connect() as conn:
-        if not await conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": test_db}
-        ):
-            await conn.execute(text(f"CREATE DATABASE {test_db}"))
-    await admin.dispose()
-    import asyncio
-
-    await asyncio.to_thread(skill_main.migrate)
-    async with skill_sessions()() as session:
-        await session.execute(text("TRUNCATE skill, skill_version, skill_audit"))
-        await session.commit()
     try:
         with mock_aws():
             client = boto3.client("s3", region_name="us-east-1")

@@ -91,6 +91,10 @@ dev = [
   "ruff>=0.8",
   "httpx>=0.27",
   "moto>=5.0",
+  # 单元测试的假 Redis（infra-platform/testing/unit_env.py）；lua 带来的 LuaJIT 也用来跑网关的 Lua 模块
+  "fakeredis[lua]>=2.30",
+  # 数据平台、报表的测试：在内存里算转换 SQL
+  "sqlglot>=26",
   "datamodel-code-generator>=0.34",
   # 知识库解析测试：生成带版面（双栏、页眉页脚、表格、图片）的 PDF 样本
   "reportlab>=4.0",
@@ -149,6 +153,15 @@ name = "记忆服务的领域分层"
 type = "layers"
 containers = ["atlas_memory"]
 layers = ["api", "access | revision", "content", "instance", "db"]
+
+[[tool.importlinter.contracts]]
+# 用户中心的领域（c4-model/usercenter/code-domains.html）：依赖只往一个方向。
+# 反过来要用的（作废会话、超级管理员保护）由 directory/ports.py 写要求，assembly 接上实现。
+# 表模型和租户过滤互相要用（建会话时注册过滤），放在同一层。
+name = "用户中心的领域分层"
+type = "layers"
+containers = ["atlas_usercenter"]
+layers = ["api", "access | provisioning", "assembly", "auth | authz | dataperm", "catalog | directory", "tenants", "kernel : db"]
 
 [[tool.importlinter.contracts]]
 # 知识库的领域依赖（c4-model/knowledge/）：知识库只发事件，不认识订阅方。
@@ -647,8 +660,10 @@ exclude = ["agent-platform/libs/engine/src/atlas_engine/kernel/**"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# 各服务测试共用的工具：mock_pg（假的 PG 驱动，单元测试不连数据库）
+pythonpath = ["infra-platform/testing"]
 testpaths = ["scripts/tests", "agent-platform/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/lifecycle/tests", "infra-platform/libs/notices/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/netguard/tests", "infra-platform/libs/dataexport/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests", "dataplatform/services/dataplatform/tests"]
-addopts = "-ra"
+addopts = "-ra -p unit_env"
 
 [tool.mypy]
 python_version = "3.13"

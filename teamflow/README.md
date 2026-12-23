@@ -50,7 +50,7 @@ make tf-worker                          # 独立 worker，可起多个
 
 不配 `ATLAS_TF_REDIS_URL` 时退回单进程内存实现。关闭内嵌监督器却不配 Redis、或不给 Gitee 管理令牌时拒绝启动。
 
-测试：`uv run pytest teamflow/tests`（独立测试库 `atlas_teamflow_test`；用户中心、Atlas、产物仓库、Gitee OAuth 都用内存实现 `tests/tf_fakes.py`（模拟 Agent 按 git 步骤提交）；Gitee 客户端用模拟传输；多实例用例用本机 Redis 与随机频道前缀，Redis 不可用时跳过）。★ conftest 会覆盖 `.env` 里的 Gitee / Redis 配置，测试不碰真实外部服务。
+测试：`uv run pytest teamflow/tests`（数据库、Redis 是内存里的假的；用户中心、Atlas、产物仓库、Gitee OAuth 都用内存实现 `tests/tf_fakes.py`（模拟 Agent 按 git 步骤提交）；Gitee 客户端用模拟传输；多实例用例共用同一份假 Redis）。★ conftest 会覆盖 `.env` 里的 Gitee / Redis 配置，测试不碰真实外部服务。
 
 ## 结构
 

@@ -1,4 +1,4 @@
-"""模型网关测试的替身和造数：假供应商（httpx.MockTransport）、往测试库里登记账号、模型、线路、Key。"""
+"""模型网关测试的替身和造数：假供应商（httpx.MockTransport）、往（内存）库里登记账号、模型、线路、Key。"""
 
 from __future__ import annotations
 

@@ -89,7 +89,7 @@ async def test_quota_guard_uses_atomic_lua_and_fail_open_with_redis_client() -> 
 
 async def test_the_month_total_survives_a_redis_wipe() -> None:
     """★ Redis 清空后先来的是一笔扣费（在途的调用做完了）：先从调用记录补回基数，预算不会清零。"""
-    runtime = RedisRuntime(RedisConfig(url="redis://localhost:6380/15", service="modelgw"))
+    runtime = RedisRuntime(RedisConfig(url="redis://unit-test.invalid:6379/15", service="modelgw"))
     recorded = Decimal("8")  # 调用记录里这个月已经花的
     loads = 0
 

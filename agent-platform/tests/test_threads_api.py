@@ -58,7 +58,7 @@ async def seed_messages(thread_id: str, n: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_create_thread(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_create_thread(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     r = await client.post("/v1/threads", json={"agent_id": aid})
     assert r.status_code == 201, r.text
@@ -69,7 +69,7 @@ async def test_create_thread(client: httpx.AsyncClient, clean_db: None) -> None:
     assert body["message_count"] == 0
 
 
-async def test_created_thread_is_committed_before_the_response_is_sent(clean_db: None) -> None:
+async def test_created_thread_is_committed_before_the_response_is_sent() -> None:
     """写后立读：客户端拿到 201 时会话已经提交，紧接着发消息不会报「会话不存在」。
 
     ★ 在测试里连发两个请求复现不了：ASGITransport 要等整个 ASGI 调用结束（含依赖的收尾）
@@ -98,7 +98,7 @@ async def test_created_thread_is_committed_before_the_response_is_sent(clean_db:
 
 
 async def test_tool_output_with_nul_is_stored_with_a_replacement_character(
-    client: httpx.AsyncClient, clean_db: None
+    client: httpx.AsyncClient,
 ) -> None:
     """命令输出里带二进制（NUL）：PG 的 jsonb 收不下，以前整条写不进去、整轮失败。"""
     aid = await make_agent(client)
@@ -121,23 +121,19 @@ async def test_tool_output_with_nul_is_stored_with_a_replacement_character(
     assert content[0]["content"] == output.replace("\x00", "\ufffd")
 
 
-async def test_create_thread_with_title_marks_manual(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_create_thread_with_title_marks_manual(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     r = await client.post("/v1/threads", json={"agent_id": aid, "title": "我起的标题"})
     assert r.json()["title_source"] == "manual"
 
 
-async def test_create_thread_with_unknown_agent_404(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_create_thread_with_unknown_agent_404(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/threads", json={"agent_id": "00000000-0000-0000-0000-0000000000ff"})
     assert r.status_code == 404
     assert r.json()["error"]["kind"] == "not_found"
 
 
-async def test_get_and_list_threads(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_get_and_list_threads(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
 
@@ -147,7 +143,7 @@ async def test_get_and_list_threads(client: httpx.AsyncClient, clean_db: None) -
     assert listed["next_cursor"] is None
 
 
-async def test_batch_returns_own_threads_only(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_batch_returns_own_threads_only(client: httpx.AsyncClient) -> None:
     """记忆页的出处：一次取标题；别人的、已删除的不在里面。"""
     aid = await make_agent(client)
     mine = [
@@ -167,9 +163,7 @@ async def test_batch_returns_own_threads_only(client: httpx.AsyncClient, clean_d
     assert (await client.post("/v1/threads/batch", json={"ids": []})).json() == {"data": []}
 
 
-async def test_search_threads_by_title_and_content(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_search_threads_by_title_and_content(client: httpx.AsyncClient) -> None:
     """搜索走后端：标题、对话内容都能搜到，不受已加载的条数限制（产品走查 2026-12-17 #2）。"""
     aid = await make_agent(client)
     by_title = (
@@ -204,7 +198,7 @@ async def test_search_threads_by_title_and_content(
 # ---------------------------------------------------------------------------
 
 
-async def test_rename_sets_title_source_manual(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_rename_sets_title_source_manual(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     assert (await client.get(f"/v1/threads/{tid}")).json()["title_source"] == "pending"
@@ -215,7 +209,7 @@ async def test_rename_sets_title_source_manual(client: httpx.AsyncClient, clean_
     assert r.json()["title_source"] == "manual"
 
 
-async def test_archive_thread(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_archive_thread(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     r = await client.patch(f"/v1/threads/{tid}", json={"status": "archived"})
@@ -225,7 +219,7 @@ async def test_archive_thread(client: httpx.AsyncClient, clean_db: None) -> None
     assert active["data"] == []
 
 
-async def test_delete_thread(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_delete_thread(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     assert (await client.delete(f"/v1/threads/{tid}")).status_code == 204
@@ -237,7 +231,7 @@ async def test_delete_thread(client: httpx.AsyncClient, clean_db: None) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_messages_are_newest_first(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_messages_are_newest_first(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     await seed_messages(tid, 5)
@@ -248,9 +242,7 @@ async def test_messages_are_newest_first(client: httpx.AsyncClient, clean_db: No
     assert body["next_cursor"] is None
 
 
-async def test_message_cursor_pagination_has_no_gaps_or_dupes(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_message_cursor_pagination_has_no_gaps_or_dupes(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     await seed_messages(tid, 12)
@@ -272,7 +264,7 @@ async def test_message_cursor_pagination_has_no_gaps_or_dupes(
     assert len(set(seen)) == 12  # 无重复
 
 
-async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     r = await client.get(f"/v1/threads/{tid}/messages", params={"cursor": "!!!not-base64"})
@@ -280,6 +272,6 @@ async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient, clean_db: No
     assert r.json()["error"]["kind"] == "invalid_cursor"
 
 
-async def test_messages_of_missing_thread_404(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_messages_of_missing_thread_404(client: httpx.AsyncClient) -> None:
     r = await client.get("/v1/threads/00000000-0000-0000-0000-0000000000ff/messages")
     assert r.status_code == 404

@@ -1,7 +1,7 @@
 """Atlas 经自研 MCP 网关调 MCP：按智能体的 Key 判权（MCP 网关原型）。
 
-MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在进程里（它自己的测试库
-atlas_mcpgateway_test），用户中心换成内存替身；上游 MCP 服务是后台线程里的替身。
+MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在进程里（用它自己的内存库），
+用户中心换成内存替身；上游 MCP 服务是后台线程里的替身。
 Atlas 的内部接口调用、MCP 客户端（FastMCP / httpx2）都经 ASGITransport 连到这个网关。
 
 ## 这组测试真正在守什么

@@ -26,7 +26,7 @@ import redis.asyncio as aioredis
 import uvicorn
 from atlas_agent.cli.capabilities import CliCapabilities, CliCapabilityAssembly
 from atlas_agent.cli.runtime import CliRuntime
-from atlas_agent.db.models import Device
+from atlas_agent.db.models import Device, Thread
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.device.files import DeviceFileError, DeviceFiles, DeviceTarget, FileTooLarge
 from atlas_agent.device.gateway import DeviceGateway, SessionGrant
@@ -45,7 +45,7 @@ from atlas_engine.contracts.events import TraceEvent
 from atlas_engine.contracts.spec import CliSpec, KnowledgeSpec
 from pydantic import SecretStr
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 OWNER = UUID("0193f1a0-0000-7000-8000-0000000000aa")
 DEVICE = UUID("0193f1a0-0000-7000-8000-0000000000d1")
 #: 配对过、但没连上的另一台电脑
@@ -118,7 +118,7 @@ class Env:
             "source_app": None,
             "agent_uuid": uuid4(),
         }
-        return SimpleNamespace(**{**values, **kw})
+        return Thread(**{**values, **kw})
 
     async def run(self, thread: Any, cli: CliSpec) -> list[TraceEvent]:
         spec = SimpleNamespace(
@@ -246,7 +246,7 @@ async def running(tmp_path: Path, **policy_kw: Any) -> AsyncIterator[Env]:
 
 
 @pytest.fixture
-async def devices(clean_db: None) -> AsyncIterator[None]:
+async def devices() -> AsyncIterator[None]:
     async with get_sessionmaker()() as session:
         session.add(
             Device(device_uuid=DEVICE, owner_uuid=OWNER, name="MacBook", token_hash="a" * 64)

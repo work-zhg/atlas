@@ -46,7 +46,7 @@ OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
 
 
 async def _reset(app: FastAPI) -> None:
-    """测试库是共用的：Atlas 自己的 key 改过就删掉（各租户的行一起），下一次登记从默认值重来。"""
+    """Atlas 自己的 key 改过就删掉（各租户的行一起），下一次登记从默认值重来。"""
     names = list(app.state.runtime_config.config.keys)
     async with get_sessionmaker()() as session:
         ids = sa.select(config_table.c.config_uuid).where(config_table.c.key.in_(names))
@@ -58,7 +58,7 @@ async def _reset(app: FastAPI) -> None:
 
 
 @pytest.fixture
-async def app(clean_db: None, ops_key: str) -> AsyncIterator[FastAPI]:
+async def app(ops_key: str) -> AsyncIterator[FastAPI]:
     app = create_app()
     await _reset(app)
     await app.state.runtime_config.config.register()  # lifespan 里做的那一步
@@ -89,7 +89,7 @@ def fake(tmp_path: Path) -> Iterator[FakeOpenSandbox]:
 
 
 @pytest.fixture
-async def redis(clean_db: None) -> AsyncIterator[Any]:
+async def redis() -> AsyncIterator[Any]:
     client = make_redis(get_settings())
     yield client
     await client.aclose()

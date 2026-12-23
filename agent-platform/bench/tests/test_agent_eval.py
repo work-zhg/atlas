@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -17,16 +15,10 @@ from atlas_bench.agent.schema import AgentExperimentConfig, Task, TrialResult, V
 from atlas_bench.agent.tasks import load_suite
 from atlas_bench.agent.trajectory import metrics_from_trace
 from atlas_bench.agent.verify import verify_workspace
+from fake_docker import FakeDocker
 
 #: 评测身份（内网身份传递 §12）：用户中心的评测用户 + X-Caller-App: bench
 BENCH_HEADERS = {"X-Uid": "00000000-0000-0000-0000-0000000000be", "X-Caller-App": "bench"}
-
-
-def _docker_ok() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    r = subprocess.run(["docker", "image", "inspect", "python:3.12-slim"], capture_output=True)
-    return r.returncode == 0
 
 
 def test_demo_suite_loads() -> None:
@@ -42,7 +34,6 @@ def test_demo_suite_loads() -> None:
         assert not any(p.startswith(("verifier/", "solution/")) for p in t.files)
 
 
-@pytest.mark.skipif(not _docker_ok(), reason="需要 docker 与 python:3.12-slim 镜像")
 @pytest.mark.parametrize(
     "task",
     [
@@ -54,7 +45,7 @@ def test_demo_suite_loads() -> None:
     ],
     ids=lambda t: t.id,
 )
-def test_verifier_rejects_initial_and_accepts_solution(task: Task) -> None:
+def test_verifier_rejects_initial_and_accepts_solution(task: Task, docker: FakeDocker) -> None:
     """初始状态校验不过（题目有意义），参考答案校验通过（校验脚本没写错）。
 
     标了 no-output 的题没有产物（run 预期失败、或就是不该改工作区）：初始状态本身就该通过，

@@ -3,7 +3,6 @@
 会话归属隔离、业务应用建的会话（source_app）、请求头身份（按 auth-uid 取用户中心授权快照）。
 
 ★ 用户中心用 httpx.MockTransport 模拟，不碰真实服务。
-★ 只在独立测试库上跑（DATABASE_URL 指向测试库）；用到的数据都带随机后缀。
 """
 
 from __future__ import annotations
@@ -70,7 +69,7 @@ async def _agent(c: httpx.AsyncClient, *, enable: bool = False) -> str:
 # ───────────────────────────── 会话按使用者（X-Uid）隔离
 
 
-async def test_threads_are_isolated_by_owner(clean_db: None) -> None:
+async def test_threads_are_isolated_by_owner() -> None:
     app = _app()
     alice, bob = str(uuid.uuid4()), str(uuid.uuid4())
     async with _client(app, alice) as a, _client(app, bob) as b:
@@ -93,7 +92,7 @@ async def test_threads_are_isolated_by_owner(clean_db: None) -> None:
 # ───────────────────────────── 业务应用建的会话（内网身份传递 §7.3）
 
 
-async def test_business_app_threads(clean_db: None) -> None:
+async def test_business_app_threads() -> None:
     """TeamFlow 建的会话：归 X-Uid 的人；同一应用来访时信任它已授权（团队其他执行人也能经它
     看、能发指令）；从网关来能看、能停（前端直连平台），开新一轮、改名要回到 TeamFlow；别的应用
     看不到。"""
@@ -140,7 +139,7 @@ async def test_business_app_threads(clean_db: None) -> None:
         assert run is not None and str(run.created_by_uuid) == wang and str(run.auth_uid) == wang
 
 
-async def test_run_records_auth_uid(clean_db: None) -> None:
+async def test_run_records_auth_uid() -> None:
     """run 记下「按谁判」（X-Auth-Uid，缺省 = X-Uid）：执行时一切出站调用都带它。"""
     from atlas_agent.db.models import Run
     from atlas_agent.db.session import get_sessionmaker
@@ -157,7 +156,7 @@ async def test_run_records_auth_uid(clean_db: None) -> None:
         assert run is not None and str(run.created_by_uuid) == me and str(run.auth_uid) == de
 
 
-async def test_thread_delete_removes_dependent_rows(clean_db: None) -> None:
+async def test_thread_delete_removes_dependent_rows() -> None:
     """0013 去掉外键后没有级联：删会话要把整棵子会话树和挂在上面的行一起删掉，不留孤儿。
 
     ★ 还有一轮在排队或在跑时 409（执行器的下一个检查点会把消息写回已删的会话）；挂起中的当场
@@ -246,7 +245,7 @@ async def uc_app() -> AsyncIterator[tuple[Any, FakeUC]]:
     await app.state.uc.aclose()
 
 
-async def test_uc_identity_headers_and_me(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_uc_identity_headers_and_me(uc_app: tuple[Any, FakeUC]) -> None:
     app, fake = uc_app
     zhang = fake.add("zhang", ["chat:use", "agent:create"])
     outsider = fake.add("outsider", ["chat:use"], can_access=False)
@@ -277,13 +276,13 @@ async def test_uc_identity_headers_and_me(uc_app: tuple[Any, FakeUC], clean_db: 
         }
         # 透传身份：用户中心收到的是这次请求的 uid 与租户
         assert fake.seen[-1] == {"x-uid": zhang, "x-auth-uid": zhang, "x-tenant-id": tenant}
-        # 写请求不再要 CSRF 头（网关 + 用户中心 /auth/verify 统一校验）
+        # 写请求不再要 CSRF 头（网关统一校验）
         aid = await _agent(c)
         t = (await c.post("/v1/threads", json={"agent_id": aid})).json()
         assert t["memory"] == "on"
 
 
-async def test_uc_operations_follow_auth_uid(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_uc_operations_follow_auth_uid(uc_app: tuple[Any, FakeUC]) -> None:
     """操作码按 X-Auth-Uid 判（内网身份传递 §6）；用户中心收回访问权 → 快照过期后 403。"""
     app, fake = uc_app
     builder = fake.add("builder", ["chat:use", "agent:create"])
@@ -311,7 +310,7 @@ async def test_uc_operations_follow_auth_uid(uc_app: tuple[Any, FakeUC], clean_d
         assert (await m.get("/v1/me")).status_code == 403
 
 
-async def test_new_user_first_requests_at_once(clean_db: None) -> None:
+async def test_new_user_first_requests_at_once() -> None:
     """新员工第一次打开首页同时发好几个请求：都成功，用户中心的资料只取一次，投影只有一行
     （原先各自先查后插，撞唯一约束 uk_app_user_uuid 回 500）。"""
     from atlas_agent.db.models import AppUser
@@ -357,7 +356,7 @@ async def _run_identity(run_id: str) -> tuple[str | None, str | None, str | None
         return str(run.created_by_uuid), str(run.auth_uid), run.auth_subject
 
 
-async def test_agent_sharing_gates_use(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_agent_sharing_gates_use(uc_app: tuple[Any, FakeUC]) -> None:
     """人 → Agent（§8.1）：建 Agent 登记创建者 = OWNER；没共享的人看不到、用不了；
     共享 READ 后能用不能改；收回后已有会话也发不了消息。"""
     app, fake = uc_app
@@ -398,7 +397,7 @@ async def test_agent_sharing_gates_use(uc_app: tuple[Any, FakeUC], clean_db: Non
         assert r.status_code == 403
 
 
-async def test_agents_batch(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_agents_batch(uc_app: tuple[Any, FakeUC]) -> None:
     """按 id 批量取卡片：看不到的、不存在的不给；查用户中心的次数不随个数增长。"""
     app, fake = uc_app
     owner = fake.add("owner", ["chat:use", "agent:create"])
@@ -425,7 +424,7 @@ async def test_agents_batch(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
         assert (await m.post("/v1/agents/batch", json=too_many)).status_code == 422
 
 
-async def test_agents_share_use(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_agents_share_use(uc_app: tuple[Any, FakeUC]) -> None:
     """一批智能体共享给一批人：只补没授权的（不会把 Owner 降级）；有一个不是我的就都不授。"""
     app, fake = uc_app
     owner = fake.add("owner", ["chat:use", "agent:create"])
@@ -463,7 +462,7 @@ async def test_agents_share_use(uc_app: tuple[Any, FakeUC], clean_db: None) -> N
         assert (await share([not_mine])).json() == {"granted": 0}
 
 
-async def test_auth_subject_decides_auth_uid(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_auth_subject_decides_auth_uid(uc_app: tuple[Any, FakeUC]) -> None:
     """权限类型（§7.1）：以人为权限 X-Auth-Uid = 使用者；以 Agent 为权限 = 数字员工，
     谁来用都一样。两种都建数字员工。"""
     app, fake = uc_app
@@ -518,7 +517,7 @@ async def test_auth_subject_decides_auth_uid(uc_app: tuple[Any, FakeUC], clean_d
         assert await _run_identity(await run_as(m, as_agent)) == (member, member, "user")
 
 
-async def test_digital_employee_follows_agent(uc_app: tuple[Any, FakeUC], clean_db: None) -> None:
+async def test_digital_employee_follows_agent(uc_app: tuple[Any, FakeUC]) -> None:
     """改名同步、归档停用、恢复启用（§5.2）。"""
     app, fake = uc_app
     owner = fake.add("owner", ["chat:use", "agent:create"])
@@ -533,7 +532,7 @@ async def test_digital_employee_follows_agent(uc_app: tuple[Any, FakeUC], clean_
         assert r.status_code == 200 and fake.digital[de]["status"] == "active"
 
 
-async def test_backfill_existing_agents(clean_db: None) -> None:
+async def test_backfill_existing_agents() -> None:
     """存量回填（§12）：补数字员工；创建者 = OWNER，已启用的根部门含下级 READ（保持人人可用）；
     已登记的不动；可重复执行。"""
     from atlas_agent.auth.backfill import backfill_agent_identity

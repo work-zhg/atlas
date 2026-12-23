@@ -25,7 +25,7 @@ from atlas_redis import (
     Signal,
 )
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 TENANT, OTHER = uuid.uuid4(), uuid.uuid4()
 
 
@@ -69,6 +69,33 @@ async def until(ok: Callable[[], bool], timeout: float = 5.0) -> None:
             await asyncio.sleep(0.01)
 
 
+class _Line:
+    """一个副本的订阅连接。drop 之后，这条连接下一次读就断；再建的是好的。"""
+
+    def __init__(self, raw: aioredis.Redis) -> None:
+        self._raw = raw
+        self._live: list[asyncio.Event] = []
+
+    def pubsub(self) -> Any:
+        ps = self._raw.pubsub()
+        read, cut = ps.get_message, asyncio.Event()
+
+        async def get_message(**kw: Any) -> Any:
+            if cut.is_set():
+                raise aioredis.ConnectionError("Connection closed by server.")
+            return await read(**kw)
+
+        ps.get_message = get_message
+        self._live.append(cut)
+        return ps
+
+    async def drop(self) -> None:
+        assert self._live
+        for cut in self._live:
+            cut.set()
+        self._live.clear()
+
+
 @pytest.fixture(params=["local", "redis"])
 async def replicas(request: pytest.FixtureRequest) -> AsyncIterator[tuple[Replica, Replica]]:
     if request.param == "local":
@@ -89,30 +116,21 @@ async def replicas(request: pytest.FixtureRequest) -> AsyncIterator[tuple[Replic
         await b.bus.stop()
         return
 
-    admin = aioredis.from_url(REDIS_URL, decode_responses=True)
     runtimes, out = [], []
     for _ in range(2):
-        name = f"noticetest-{uuid.uuid4().hex[:8]}"
-        raw = aioredis.from_url(REDIS_URL, client_name=name, socket_timeout=None)
+        raw = aioredis.from_url(REDIS_URL, socket_timeout=None)
+        line = _Line(raw)
         rt = RedisRuntime(
             RedisConfig(url=REDIS_URL, service="noticetest", pubsub_backoff_min_s=0.05),
-            _pubsub_factory=raw.pubsub,
+            _pubsub_factory=line.pubsub,
         )
 
-        async def drop(name: str = name) -> None:
-            # 只断这一条，不碰同一个 Redis 上别人的连接
-            mine = [c for c in await admin.client_list() if c["name"] == name]
-            assert mine
-            for c in mine:
-                await admin.client_kill_filter(_id=c["id"])
-
         runtimes.append((rt, raw))
-        out.append(Replica(rt.notices, drop))
+        out.append(Replica(rt.notices, line.drop))
     yield out[0], out[1]
     for rt, raw in runtimes:
         await rt.aclose()
         await raw.aclose()
-    await admin.aclose()
 
 
 async def test_other_replica_and_self_both_receive(replicas: tuple[Replica, Replica]) -> None:

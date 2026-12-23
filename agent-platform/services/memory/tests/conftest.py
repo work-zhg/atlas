@@ -1,12 +1,11 @@
 """记忆服务测试的夹具。
 
-★ 独立测试库 atlas_memory_test，不碰开发库（运行时那边的 clean_db 清掉过开发数据）。
+★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
 ★ 用户中心是替身：数据权限用内存实现（FakePermissions），授权快照用 httpx.MockTransport。
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 
@@ -15,19 +14,9 @@ import pytest
 from atlas_memory.db.session import get_engine, get_sessionmaker
 from atlas_memory.settings import get_settings
 from memory_testkit import BLOCKED_TENANTS, TEST_TENANT, USERS_ELSEWHERE, FakePermissions
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DB = "atlas_memory_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
-_TABLES = (
-    "mem_scope",
-    "mem_instance",
-    "mem_topic",
-    "mem_entry",
-    "mem_revision",
-)
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
 OPS_KEY = "test-ops-key"
 
 
@@ -37,20 +26,6 @@ def _test_database() -> Iterator[None]:
     os.environ["ATLAS_MEMORY_DATABASE_URL"] = TEST_URL
     get_settings.cache_clear()
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            exists = await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-            )
-            if not exists:
-                await conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_memory.__main__ import migrate
-
-    migrate()
     try:
         yield
     finally:
@@ -63,9 +38,6 @@ def _test_database() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 async def _clean_tables() -> AsyncIterator[None]:
-    async with get_sessionmaker()() as session:
-        await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
-        await session.commit()
     yield
     # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建
     await get_engine().dispose()

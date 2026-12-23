@@ -29,8 +29,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.fake_uc import TEST_TENANT
 
-pytestmark = pytest.mark.usefixtures("clean_db")
-
 OTHER_TENANT = UUID("00000000-0000-0000-0000-00000000000b")
 
 

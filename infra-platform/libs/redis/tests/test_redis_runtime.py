@@ -40,7 +40,7 @@ class _LockFakeRaw:
 
 async def test_runtime_wires_bulkhead_pools_and_distributed_lock() -> None:
     cfg = RedisConfig(
-        url="redis://localhost:6380/15",
+        url="redis://unit-test.invalid:6379/15",
         service="agent",
         command_socket_timeout_s=1.5,
         command_max_connections=64,
@@ -79,7 +79,7 @@ async def test_runtime_wires_bulkhead_pools_and_distributed_lock() -> None:
 def test_real_pool_timeouts_are_physically_isolated() -> None:
     """验证真实构造的两个 BlockingConnectionPool 超时与容量参数严格隔离。"""
     cfg = RedisConfig(
-        url="redis://127.0.0.1:6380/15",
+        url="redis://unit-test.invalid:6379/15",
         service="modelgw",
         command_socket_timeout_s=2.0,
         command_max_connections=50,

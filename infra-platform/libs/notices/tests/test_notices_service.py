@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
 
+import mock_pg
 import pytest
 from atlas_notices import (
     CatchUpReason,
@@ -26,7 +27,6 @@ PLATFORM = Notice(
     "t", "platform", NoticeKind.INVALIDATE, NoticeScope.PLATFORM, "开关", fallback_s=30
 )
 TENANT = uuid.uuid4()
-DATABASE_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
 
 
 class Other:
@@ -62,7 +62,7 @@ async def world() -> AsyncIterator[tuple[Notices, Other]]:
 
 @pytest.fixture
 async def session() -> AsyncIterator[AsyncSession]:
-    engine = create_async_engine(DATABASE_URL)
+    engine = create_async_engine(mock_pg.URL)
     async with AsyncSession(engine) as s:
         yield s
     await engine.dispose()

@@ -174,7 +174,7 @@ def test_empty_skills_list_means_no_middleware() -> None:
 # ──────────────────────────────────────────────── 接线：谁在什么时候投送
 
 
-async def test_creating_a_thread_seeds_the_agents_skills(clean_db) -> None:
+async def test_creating_a_thread_seeds_the_agents_skills() -> None:
     """★ 会话创建就把 agent 的技能投进去 —— 不是等首次 run。
 
     这条曾经是空的：主 agent 的技能根本没被投送，而 RunHooks 里的
@@ -231,7 +231,7 @@ async def test_creating_a_thread_seeds_the_agents_skills(clean_db) -> None:
         assert not any(k.startswith(f"{user_id}/{out.id}/") for k in keys)
 
 
-async def test_thread_creation_without_object_storage_is_not_an_error(clean_db) -> None:
+async def test_thread_creation_without_object_storage_is_not_an_error() -> None:
     """没配对象存储时不投送、也不报错。
 
     「没配 bucket = 没有文件能力」是个完整的产品决定：模型那边文件工具

@@ -67,7 +67,6 @@ async def _thread_with_messages(client: httpx.AsyncClient, rounds: int) -> str:
     return tid
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_summary_is_reused_not_recomputed(client: httpx.AsyncClient) -> None:
     """★ §7.4 的核心：摘要存下来后，下一轮不再重算。
 
@@ -97,7 +96,6 @@ async def test_summary_is_reused_not_recomputed(client: httpx.AsyncClient) -> No
         assert len(after) == len(all_messages) - 3, "边界之前的消息没有被排除"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_message_table_is_never_touched(client: httpx.AsyncClient) -> None:
     """★ §7.4 两套存储：模型视角被压缩，**用户视角完整保留**。
 
@@ -120,7 +118,6 @@ async def test_message_table_is_never_touched(client: httpx.AsyncClient) -> None
     assert after[-1]["content"] == before[-1]["content"]
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_compact_count_accumulates(client: httpx.AsyncClient) -> None:
     """§7.4：compact_count 累加，供监控与 UI 提示用。"""
     tid = await _thread_with_messages(client, rounds=2)
@@ -138,7 +135,6 @@ async def test_compact_count_accumulates(client: httpx.AsyncClient) -> None:
         assert context.summary == "二", "后一次摘要应覆盖前一次"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_kept_turns_are_not_hidden_behind_the_boundary(client: httpx.AsyncClient) -> None:
     """★ 自动压缩保留最近几个回合不进摘要：下一轮载入的历史里必须还有它们。
 
@@ -162,7 +158,6 @@ async def test_kept_turns_are_not_hidden_behind_the_boundary(client: httpx.Async
     assert [r.message_uuid for r in after] == [r.message_uuid for r in rows[rows.index(kept) :]]
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_no_boundary_no_summary(client: httpx.AsyncClient) -> None:
     """保留区起点不是库里的消息（或前面没有消息）：不存摘要，下一轮再压，不存猜出来的边界。"""
     from uuid import uuid4
@@ -179,7 +174,6 @@ async def test_no_boundary_no_summary(client: httpx.AsyncClient) -> None:
         assert await ThreadContextRepository(session).get(tid) is None
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_persist_failure_does_not_raise() -> None:
     """摘要没存住只是下轮重压一次，不该让本轮 run 失败。"""
     from uuid import uuid4
@@ -211,7 +205,6 @@ async def test_summarizer_uses_injected_builder_and_endpoint() -> None:
     assert seen == [("claude-haiku-4-5", "http://gw/universal", "sk-agent")]
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_manual_compaction_occupies_the_thread(client: httpx.AsyncClient) -> None:
     """★ 手动压缩期间会话被占住：这时发消息回 409；压缩完立刻放开，锁不留着。
 

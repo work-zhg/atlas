@@ -136,7 +136,7 @@ async def test_missing_upstream_table_fails_only_its_downstream(world: World) ->
     # 平时每天在跑；某天业务服务升级，少交了一张表
     await world.dp.schedule.open_daily(beijing("2026-12-22 02:00"))
     await world.drive()
-    await world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
+    world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
     await world.dp.schedule.open_daily(world.clock())
     runs = await world.runs()
     assert "ods_agent" not in runs
@@ -263,7 +263,7 @@ async def test_cancel_backfill(world: World) -> None:
 
 async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
     s = world.dp.schedule
-    await world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=T1, call_uuid=uuid4())
+    world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=T1, call_uuid=uuid4())
     await s.open_daily(world.clock())
     await s.advance()
     first = (await s.batches(kind=None, offset=0, limit=1))[0][0].batch_uuid
@@ -272,7 +272,7 @@ async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
     world.warehouse.live["ods_model_call", "p20261222"] = [{"tenant_uuid": str(T1)}]
     assert await s.recount() == [], "第二天还没开，不急着对"
     # 跨零点很久的一次调用，这时才写进业务库
-    await world.business.call(beijing("2026-12-22 23:59"), tenant_uuid=T1, call_uuid=uuid4())
+    world.business.call(beijing("2026-12-22 23:59"), tenant_uuid=T1, call_uuid=uuid4())
     await s.open_daily(beijing("2026-12-24 02:00"))
     assert await s.recount() == [D]
     assert await s.recount() == [], "对过了"
@@ -286,7 +286,7 @@ async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
 async def test_recount_ignores_closed_tenants_and_shrinking(world: World) -> None:
     s = world.dp.schedule
     gone = uuid4()
-    await world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=gone, call_uuid=uuid4())
+    world.business.call(beijing("2026-12-22 10:00"), tenant_uuid=gone, call_uuid=uuid4())
     await world.dp.closed.add(gone)
     await s.open_daily(world.clock())
     first = (await s.batches(kind=None, offset=0, limit=1))[0][0].batch_uuid

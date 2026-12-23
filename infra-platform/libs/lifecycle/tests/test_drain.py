@@ -10,6 +10,7 @@ import sys
 import textwrap
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -122,26 +123,18 @@ def test_keeps_serving_after_it_stops_being_ready(start: Callable[[float], Repli
 def test_streams_end_and_running_requests_finish(start: Callable[[float], Replica]) -> None:
     r = start(0.3)
     with (
+        ThreadPoolExecutor(1) as pool,
         httpx.Client(base_url=r.url, timeout=10, trust_env=False) as c,
         c.stream("GET", "/events") as events,
     ):
         frames = events.iter_bytes()
         next(frames)
-        work = subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                f"import httpx; print(httpx.get('{r.url}/work?seconds=1',"
-                "timeout=10, trust_env=False).json())",
-            ],
-            stdout=subprocess.PIPE,
-            text=True,
-        )
+        work = pool.submit(httpx.get, f"{r.url}/work?seconds=1", timeout=10, trust_env=False)
         time.sleep(0.6)  # 等它发出去
         r.term()
         for _ in frames:  # 事件流自己结束，不用等到强制断开
             pass
-    assert "True" in work.communicate(timeout=10)[0]
+    assert work.result(timeout=10).json() == {"done": True}
     assert "CLOSED" in r.output()
 
 

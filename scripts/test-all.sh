@@ -6,8 +6,7 @@
 # ★ 为什么不一次跑完：各服务的测试目录都叫 tests、没有 __init__.py，conftest.py 和同名的测试文件
 #   （test_api.py、test_tenancy.py、test_jobs_api.py ……）在一个进程里会互相顶掉，收集阶段就报错。
 #   分进程跑，每个目录只看得到自己的 conftest。
-# ★ Agent 服务的测试会清表：DATABASE_URL 要指向 …/atlas_test（conftest 会拦开发库）；
-#   其余服务的测试各自连写死的 *_test 库。
+# ★ 都是单元测试：数据库、Redis 换成内存里的假的，连外部服务一律拒绝（infra-platform/testing/unit_env.py）。
 # ★ 一个目录失败不停，跑完再汇总，退出码非零。
 # ★ 在 GitHub Actions 里，失败的用例名另写成 annotation：完整日志要有仓库权限才看得到，annotation 在运行页面和
 #   check-runs 接口上直接能看。一个目录一条（一步最多显示 10 条）。

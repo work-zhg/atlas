@@ -1,135 +1,97 @@
-"""Workspace 对着**真对象存储**（这里是 GCS 的 S3 兼容 XML API）。
+"""make_workspace 装出来的工作区：客户端怎么配，路径落到桶里哪个前缀。
 
-没配就整体跳过 —— 与 tests/test_cluster_k8s.py 同款门控。要跑的话在仓库根
-.env 里配好：
-
-    OSS_ENDPOINT=https://storage.googleapis.com
-    OSS_BUCKET=<你的桶>
-    OSS_ACCESS_KEY_ID=<HMAC key>
-    OSS_ACCESS_KEY_SECRET=<HMAC secret>
-    OSS_REGION=auto
-    OSS_ADDRESSING_STYLE=path
-
-## 为什么这组测试不可省
-
-其余用例跑在 moto 上，覆盖的是**主体逻辑**（前缀路由、分页、逃逸吸收）。
-但 moto 是个宽容的模拟器：它不校验签名、不实现 delimiter 的全部语义、
-对多余的请求头照单全收。第一次对着真桶写文件就抓到一个它掩盖的 bug ——
-
-    botocore >= 1.36 默认给 PutObject 带上 CRC32 校验和头，而 GCS 的 XML API
-    不认这套流程，签名对不上，报的却是 **SignatureDoesNotMatch**。
-    错误指向凭据而不是指向真因，排查会先去翻 key —— 而 key 是好的。
-
-这和上一轮 InMemoryBackend 掩盖三个 K8s bug 是同一件事：模拟器测的是
-「我以为的协议」，真服务测的是「协议本身」。
-
-## 隔离
-
-每条用例用自己的 thread id 前缀，结束时连 workspace 带 skills 一起删。
-共用一个桶是安全的 —— 前缀天然就是命名空间。
+不连对象存储：桶是 moto 的内存 S3，发给 GCS / OSS 的请求在发出去之前截下来看。
+moto 不校验签名、也不完整实现 delimiter 的语义，「真的 GCS / OSS 收不收」这里证明不了。
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import io
+from collections.abc import Callable, Iterator
+from typing import Any
 from uuid import uuid4
 
+import boto3
 import pytest
 from atlas_agent.config import Settings
-from atlas_agent.providers.filesystem import PathEscape, make_workspace
+from atlas_agent.providers.filesystem import PathEscape, make_s3_client, make_workspace
+from botocore.awsrequest import AWSResponse
+from moto import mock_aws
 
-from .conftest import REPO_ROOT
-
-
-def _real_settings() -> Settings | None:
-    """显式把仓库根 .env 读回来。
-
-    ★ 全局夹具特意把对象存储那几个键从测试可见的 env 里摘掉了（见 conftest），
-      所以这里必须显式选择进来 —— 「对着真桶跑」是一个 opt-in，不该是默认。
-    """
-    env = REPO_ROOT / ".env"
-    if not Path(env).exists():
-        return None
-    try:
-        settings = Settings(_env_file=env)
-    except Exception:
-        return None
-    if not (settings.workspace_configured and settings.oss_endpoint):
-        return None
-    return settings
-
-
-_SETTINGS = _real_settings()
-
-pytestmark = pytest.mark.skipif(
-    _SETTINGS is None,
-    reason="未配置真对象存储（.env 缺 OSS_ENDPOINT / OSS_BUCKET / HMAC 凭据）",
-)
-
-
-@pytest.fixture
-def workspaces():
-    """按 thread id 造工作区的工厂，结束时把造过的全部清干净。
-
-    共用一个真桶，所以清理不能漏 —— 残留会跨用例累积，表现是列举类断言
-    随机多出几个 key。
-    """
-    created = []
-
-    def _make(thread_id: str, *, workspace_dir: str | None = None):
-        workspace = make_workspace(
-            _SETTINGS,
-            "test-user",
-            thread_id,
-            workspace_dir or f"test/{thread_id}",
-            skills=[_SKILL],
-        )
-        assert workspace is not None
-        created.append(workspace)
-        return workspace
-
-    try:
-        yield _make
-    finally:
-        for workspace in created:
-            # ★ 两次 delete：技能在这个人的 skills/ 下，不在工作区里
-            workspace.delete(f"{_SKILL_DIR}/", recursive=True)
-            workspace.delete("", recursive=True)
-
-
+BUCKET = "atlas-make-workspace"
 #: 用例里用的技能版本（绑在每个工作区上）
-_SKILL = (f"gcs-test-{uuid4().hex[:8]}", 1)
+_SKILL = ("demo-skill", 1)
 _SKILL_DIR = f"/data/skills/{_SKILL[0]}/{_SKILL[1]}"
 
 
+class _Empty(io.BytesIO):
+    """空的响应正文。"""
+
+    def stream(self) -> Iterator[bytes]:
+        yield b""
+
+
 @pytest.fixture
-def fs(workspaces):
-    """真桶上的一个独立会话前缀。"""
+def workspaces() -> Iterator[Callable[..., Any]]:
+    """按 thread id 造工作区的工厂，共用一个空桶。"""
+    settings = Settings(_env_file=None, oss_bucket=BUCKET)
+
+    def _make(thread_id: str, *, workspace_dir: str | None = None) -> Any:
+        workspace = make_workspace(
+            settings, "test-user", thread_id, workspace_dir or f"test/{thread_id}", skills=[_SKILL]
+        )
+        assert workspace is not None
+        return workspace
+
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket=BUCKET)
+        yield _make
+
+
+@pytest.fixture
+def fs(workspaces: Callable[..., Any]) -> Any:
     return workspaces(f"test-{uuid4()}")
 
 
-def _keys_under(workspace, prefix: str) -> list[str]:
+def _keys_under(workspace: Any, prefix: str) -> list[str]:
     return sorted(workspace.search(prefix).keys)
 
 
-# ──────────────────────────────────────────────── 被 moto 掩盖的那个 bug
+# ──────────────────────────────────────────────── 发给 GCS / OSS 的请求
 
 
-def test_writing_a_file_actually_succeeds(fs) -> None:
+def test_uploads_carry_no_checksum_headers() -> None:
     """★ 回归钉：PutObject 不带 boto3 默认的校验和头。
 
     带了的话 GCS 回 SignatureDoesNotMatch —— 整个文件能力一条都用不了，
-    而错误信息会把人引去查凭据。moto 不校验签名，所以只有这条能发现它。
+    而错误信息会把人引去查凭据。
     """
-    assert fs.write("notes/a.md", "hello").error is None
-    assert fs.read("notes/a.md").file_data["content"] == "hello"
+    settings = Settings(
+        _env_file=None,
+        oss_endpoint="https://storage.test",
+        oss_bucket=BUCKET,
+        oss_access_key_id="id",
+        oss_access_key_secret="secret",
+        oss_region="auto",
+        oss_addressing_style="path",
+    )
+    client = make_s3_client(settings)
+    sent: list[Any] = []
+
+    def intercept(request: Any, **_: Any) -> AWSResponse:
+        sent.append(request)
+        return AWSResponse(request.url, 200, {}, _Empty())
+
+    client.meta.events.register("before-send.s3.PutObject", intercept)
+    client.put_object(Bucket=BUCKET, Key="notes/a.md", Body=b"hello")
+
+    (request,) = sent
+    assert request.url == f"https://storage.test/{BUCKET}/notes/a.md"
+    assert [h for h in request.headers if "checksum" in h.lower()] == []
 
 
-def test_the_client_disables_default_checksums(fs) -> None:
-    """把原因钉在配置上，而不只是钉在症状上。
-
-    上一条挂了只知道"写不进去"；这条直接指出是哪个开关被改回了默认。
-    """
+def test_the_client_disables_default_checksums(fs: Any) -> None:
+    """把原因钉在配置上，而不只是钉在症状上：哪个开关被改回了默认，一眼看得出来。"""
     config = fs._s3.meta.config
     assert config.request_checksum_calculation == "when_required"
     assert config.response_checksum_validation == "when_required"
@@ -182,13 +144,13 @@ def test_a_subagent_shares_the_parents_workspace_and_the_persons_skills(workspac
     assert child.read(f"{_SKILL_DIR}/SKILL.md").file_data["content"] == "父改的技能"
 
 
-# ──────────────────────────────────────────────── 真服务的 delimiter 语义
+# ──────────────────────────────────────────────── 目录感
 
 
 def test_common_prefixes_are_real_directories(fs) -> None:
     """★ search 的目录感是用 delimiter **模拟**出来的。
 
-    GCS 与 moto 在这里未必逐字一致，而它直接决定模型看到的"目录树"。
+    它直接决定模型看到的"目录树"。
     """
     fs.write("reports/q3.md", "a")
     fs.write("reports/q4.md", "b")
@@ -224,10 +186,7 @@ def test_reading_pages_through_a_large_file(fs) -> None:
 
 
 def test_edit_is_a_real_read_modify_write(fs) -> None:
-    """edit 在对象存储上没有原子替换可用 —— 它是读回来、改、再整体写。
-
-    真桶上确认这条链路完整：中间任何一步的编码/校验和问题都会在这里现形。
-    """
+    """edit 在对象存储上没有原子替换可用 —— 它是读回来、改、再整体写。"""
     fs.write("cfg.yaml", "mode: draft\nowner: draft-team\n")
 
     result = fs.edit("cfg.yaml", "draft", "published", replace_all=True)

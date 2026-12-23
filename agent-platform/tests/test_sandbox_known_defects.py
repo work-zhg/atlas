@@ -68,7 +68,7 @@ def ws() -> WorkspaceRef:
 
 
 @pytest.fixture
-async def redis(clean_db: None) -> AsyncIterator[Any]:
+async def redis() -> AsyncIterator[Any]:
     client = make_redis(get_settings())
     yield client
     await client.aclose()
@@ -294,7 +294,6 @@ async def _start_long_command(executor: RunWorker, fake: FakeOpenSandbox) -> tup
     return run_id, cmd
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_d1_handoff_does_not_interrupt_the_running_command(
     executors: list[RunWorker],  # noqa: F811
     sandboxed: FakeOpenSandbox,
@@ -306,7 +305,6 @@ async def test_d1_handoff_does_not_interrupt_the_running_command(
     assert cmd.proc.poll() is None, "交接把沙箱里正在跑的命令杀掉了（接手的实例只能读到被杀的结果）"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_d2_lost_lease_does_not_interrupt_the_running_command(
     executors: list[RunWorker],  # noqa: F811
     sandboxed: FakeOpenSandbox,
@@ -326,7 +324,6 @@ async def test_d2_lost_lease_does_not_interrupt_the_running_command(
     assert cmd.proc.poll() is None, "租约丢失后把接管者正在跟随的命令杀掉了"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_d9_cancel_reaches_the_running_command(
     executors: list[RunWorker],  # noqa: F811
     sandboxed: FakeOpenSandbox,

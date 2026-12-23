@@ -30,8 +30,6 @@ from httpx import ASGITransport
 from tests.fake_uc import FakeUC
 from tests.ops_env import ops_call
 
-pytestmark = pytest.mark.usefixtures("clean_db")
-
 
 @pytest.fixture
 def tenant() -> UUID:

@@ -16,7 +16,7 @@ from atlas_opsapi import sign
 from fastapi import FastAPI
 from websockets.asyncio.client import ClientConnection, connect
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 DEVICE = "0193f1a0-0000-7000-8000-000000000001"
 OWNER = "0193f1a0-0000-7000-8000-0000000000aa"
 GOOD_TOKEN = "dev_good"

@@ -199,7 +199,7 @@ def coderepo(monkeypatch: pytest.MonkeyPatch, fake_user_center: FakeUC) -> Itera
 
 
 @pytest.fixture
-async def app(clean_db: None) -> AsyncIterator[Any]:
+async def app() -> AsyncIterator[Any]:
     yield create_app()
 
 

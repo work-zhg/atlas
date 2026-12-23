@@ -30,7 +30,7 @@ from atlas_devicegw.app import create_app
 from atlas_devicegw.settings import GatewaySettings
 from cn_kit import fake_agent
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 DEVICE = "0193f1a0-0000-7000-8000-0000000000d1"
 OWNER = "0193f1a0-0000-7000-8000-0000000000aa"
 THREAD = "0193f1a0-0000-7000-8000-000000000020"

@@ -1,15 +1,14 @@
-"""给数据平台的导出视图：声明的视图和列都在库里，会话标题、智能体配置没放进去。"""
+"""给数据平台的导出视图：声明的来源表和列模型上都有，会话标题、智能体配置没放进去。"""
 
 from __future__ import annotations
 
-from atlas_agent.db.session import get_engine
+import export_views
+from atlas_agent.db.models import Base
 from atlas_agent.exports import EXPORTS
-from atlas_dataexport import check
 
 
-async def test_views_match_the_declaration() -> None:
-    async with get_engine().connect() as conn:
-        assert await conn.run_sync(check, EXPORTS) == []
+def test_views_match_the_declaration() -> None:
+    assert export_views.problems(EXPORTS, Base.metadata) == []
 
 
 def test_no_content_exported() -> None:

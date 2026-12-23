@@ -240,7 +240,7 @@ def test_purge_deletes_only_the_old_layout(s3: Any) -> None:
     assert left == sorted(keep)
 
 
-# ──────────────────────────────────────────────── 接口（moto 内存桶 + 测试库）
+# ──────────────────────────────────────────────── 接口（moto 内存桶 + 内存库）
 
 
 @pytest.fixture
@@ -256,7 +256,7 @@ def oss(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
 
 @pytest.fixture
 def limits(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """运行期配置换成可改的值，不写测试库里的配置表。"""
+    """运行期配置换成可改的值，不写库里的配置表。"""
     current = {"upload_max": 10 * 1024 * 1024, "quota": 0}
 
     async def fake(self: RuntimeConfig) -> WorkspaceLimits:
@@ -267,9 +267,7 @@ def limits(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 
 
 @pytest.fixture
-async def client(
-    oss: Any, limits: dict[str, int], clean_db: None
-) -> AsyncIterator[httpx.AsyncClient]:
+async def client(oss: Any, limits: dict[str, int]) -> AsyncIterator[httpx.AsyncClient]:
     transport = ASGITransport(app=create_app())
     async with httpx.AsyncClient(transport=transport, base_url="http://t", headers=AS_USER) as c:
         yield c

@@ -150,7 +150,7 @@ def test_quota_is_configured_per_subject_kind() -> None:
         QuotaPolicy(3).admit(account, Subject.AGENT)  # 没另配就和人一样
 
 
-# ──────────────────────────────────────────────── 接口（moto 内存桶 + 测试库）
+# ──────────────────────────────────────────────── 接口（moto 内存桶 + 内存库）
 
 
 class _NoopExecutor:
@@ -181,7 +181,7 @@ def limits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-async def app(oss: Any, limits: None, clean_db: None) -> AsyncIterator[Any]:
+async def app(oss: Any, limits: None) -> AsyncIterator[Any]:
     app = create_app()
     app.state.executor = _NoopExecutor()
     yield app

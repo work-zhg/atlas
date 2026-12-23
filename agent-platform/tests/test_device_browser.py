@@ -49,7 +49,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 OWNER = UUID("0193f1a0-0000-7000-8000-0000000000aa")
 DEVICE = UUID("0193f1a0-0000-7000-8000-0000000000b1")
 ASLEEP = UUID("0193f1a0-0000-7000-8000-0000000000b2")
@@ -202,7 +202,7 @@ async def _clear(r: aioredis.Redis) -> None:
 
 
 @pytest.fixture
-async def devices(clean_db: None) -> AsyncIterator[None]:
+async def devices() -> AsyncIterator[None]:
     async with get_sessionmaker()() as session:
         session.add(Device(device_uuid=DEVICE, owner_uuid=OWNER, name="VPS", token_hash="c" * 64))
         session.add(

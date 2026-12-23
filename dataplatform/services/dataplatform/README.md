@@ -92,6 +92,8 @@ python -m atlas_dataplatform sources register        # 业务库的地址和只�
 uv run pytest -q dataplatform/services/dataplatform/tests
 ```
 
-- 元数据库、业务库用本机 PostgreSQL 上单独的测试库，自动建。几组同时跑时各给一个 `ATLAS_TEST_SLOT`。
-- 标了 `starrocks` 的用例连真的 StarRocks，连不上就跳过；怎么起一套见 `tests/conftest.py`。
-- `test_seatunnel.py` 真的跑一次同步镜像：没有镜像、没有 StarRocks 时跳过。
+都是单元测试，不用起 PostgreSQL、StarRocks、SeaTunnel：
+
+- 元数据库、业务库是内存里的（`infra-platform/testing/`、`tests/business.py`）。
+- 转换 SQL 由 sqlglot 在内存里真的算一遍（`tests/compute.py`）；发给 StarRocks 的其他语句、给 SeaTunnel 的配置只核对内容。
+- 语句在真的 StarRocks 上能不能执行、同步镜像能不能跑，测不到，上线前在测试环境里看。

@@ -103,6 +103,6 @@ kms = KmsClient(LocalKms())  # 测试：不连 KMS
 ## 测试
 
 ```bash
-uv run pytest -q kms/services/kms/tests          # 独立测试库 atlas_kms_test（自动建），假用户中心
+uv run pytest -q kms/services/kms/tests          # 数据库是内存里的假的；假用户中心
 uv run pytest -q infra-platform/libs/kmsclient/tests
 ```
