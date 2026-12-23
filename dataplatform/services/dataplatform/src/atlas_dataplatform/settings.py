@@ -101,12 +101,13 @@ class PlatformSettings(AppSettings):
         description="每个计算节点给报表留几个专用的核：加工再重也占不走，报表闲着时借给加工。"
         "要比计算节点的核数少至少一个（8 核的机器可以留 4 个）；0 = 不专用，按权重分",
     )
-    report_cpu_weight: int = param(
-        8,
-        name="warehouse.report_cpu_weight",
+    pipeline_cpu_percent: int = param(
+        25,
+        name="warehouse.pipeline_cpu_percent",
         ge=1,
-        description="没有专用的核时，报表查询的算力权重（加工是 1 份）：两边都忙时按它分，"
-        "一边闲着时另一边可以全用",
+        le=100,
+        description="没有专用的核时，加工的算力权重是报表的百分之几：两边都忙时按它分"
+        "（25 = 报表 4 份、加工 1 份），一边闲着时另一边可以全用",
     )
     report_query_mem_mb: int = param(
         1024,

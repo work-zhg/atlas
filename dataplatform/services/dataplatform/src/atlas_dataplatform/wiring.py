@@ -56,8 +56,8 @@ class WarehouseSettingsJob(Job):
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         s = self._settings
         await self._groups.ensure(
-            cores=s.report_cores,
-            cpu_weight=s.report_cpu_weight,
+            report_cores=s.report_cores,
+            pipeline_percent=s.pipeline_cpu_percent,
             query_mem_mb=s.report_query_mem_mb,
             query_cpu_s=s.report_query_cpu_s,
         )

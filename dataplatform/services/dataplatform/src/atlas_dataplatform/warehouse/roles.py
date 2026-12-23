@@ -26,6 +26,7 @@ __all__ = ["READER_ROLE", "ResourceGroups", "bootstrap", "join_nodes", "new_pass
 #: 全部企业只读账号共有的角色：只用来归到报表资源组，本身没有任何权限
 READER_ROLE = "report_reader"
 REPORT_GROUP = "rg_report"
+PIPELINE_GROUP = "rg_pipeline"
 FRESHNESS_TABLE = "data_freshness"
 
 ACCOUNT_NAMES = {
@@ -41,35 +42,48 @@ def new_password() -> str:
 
 
 class ResourceGroups:
-    """报表和加工用同一批计算节点，靠资源组分，报表单条查询有上限。计算节点核多时给报表
-    留几个专用的核，加工再重也占不走，报表闲着时借给加工；核少时按权重分。
-    定时对一遍（wiring.WarehouseSettingsJob）：运营中心改了上限、入口节点重启过，几分钟内就对上。"""
+    """报表和加工用同一批计算节点，各一个资源组，报表单条查询有上限。计算节点核多时给报表留几个
+    专用的核，加工再重也占不走，报表闲着时借给加工；核少时按权重分，两边都忙时报表拿大头。
+    定时对一遍（wiring.WarehouseSettingsJob）：运营中心改了上限、入口节点重启过，几分钟内就对上。
+
+    ★ 权重写百分比（占节点核数的几成），不写绝对值：绝对值不许超过核数，换台小机器就建不出来。
+    ★ 加工要有自己的组：没归组的查询用自带的默认组，权重是满的，报表就拿不到大头。"""
 
     def __init__(self, client: WarehouseClient) -> None:
         self._db = client
 
     async def ensure(
-        self, *, cores: int, cpu_weight: int, query_mem_mb: int, query_cpu_s: int
+        self, *, report_cores: int, pipeline_percent: int, query_mem_mb: int, query_cpu_s: int
     ) -> None:
-        """cores：报表专用几个核，要比计算节点的核数少至少一个；0 = 不专用，按 cpu_weight 分。"""
-        limits = ", ".join(
-            f"'{k}' = '{int(v)}'"
-            for k, v in {
-                # 两样只能有一样不是 0
-                "cpu_weight": 0 if cores else cpu_weight,
-                "exclusive_cpu_cores": cores,
-                "big_query_mem_limit": query_mem_mb * 1024 * 1024,
-                "big_query_cpu_second_limit": query_cpu_s,
-            }.items()
+        """report_cores：报表专用几个核，要比计算节点的核数少至少一个；0 = 不专用，按权重分：
+        报表 100，加工 pipeline_percent。"""
+        report = _properties(
+            # 两样只能有一样不是 0
+            cpu_weight_percent=0 if report_cores else 100,
+            exclusive_cpu_cores=report_cores,
+            big_query_mem_limit=query_mem_mb * 1024 * 1024,
+            big_query_cpu_second_limit=query_cpu_s,
+        )
+        pipeline = _properties(cpu_weight_percent=pipeline_percent)
+        members = ", ".join(
+            f"(user = '{ACCOUNT_NAMES[role]}')"
+            for role in (WarehouseRole.SYNC, WarehouseRole.TRANSFORM)
         )
         await self._db.execute(
             WarehouseRole.ADMIN,
             f"CREATE RESOURCE GROUP IF NOT EXISTS `{REPORT_GROUP}` TO (role = '{READER_ROLE}') "
-            f"WITH ({limits}, 'mem_limit' = '80%')",
-            f"ALTER RESOURCE GROUP `{REPORT_GROUP}` WITH ({limits})",
+            f"WITH ({report}, 'mem_limit' = '80%')",
+            f"ALTER RESOURCE GROUP `{REPORT_GROUP}` WITH ({report})",
+            f"CREATE RESOURCE GROUP IF NOT EXISTS `{PIPELINE_GROUP}` TO {members} "
+            f"WITH ({pipeline}, 'mem_limit' = '100%')",
+            f"ALTER RESOURCE GROUP `{PIPELINE_GROUP}` WITH ({pipeline})",
             # 入口节点重启会回到配置文件里的值，每次再设一遍
             "ADMIN SET FRONTEND CONFIG ('enable_sql_blacklist' = 'true')",
         )
+
+
+def _properties(**values: int) -> str:
+    return ", ".join(f"'{k}' = '{int(v)}'" for k, v in values.items())
 
 
 def _grants(role: WarehouseRole) -> list[str]:

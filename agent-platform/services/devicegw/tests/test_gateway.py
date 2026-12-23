@@ -133,8 +133,8 @@ async def test_old_connector_or_bad_token_is_refused(
 
 async def test_new_connection_supersedes_the_old_one(gateway: Gateway) -> None:
     async with fake_connector(gateway, never) as (old_ws, _, _), fake_connector(gateway, never):
-        with pytest.raises(ConnectionClosed):
-            await asyncio.wait_for(old_ws.recv(), 2)
+        # 不能再 recv：fake_connector 里的多路复用已经在收了，同时收两次会报错
+        await asyncio.wait_for(old_ws.wait_closed(), 2)
         assert old_ws.close_code == 4409
 
 

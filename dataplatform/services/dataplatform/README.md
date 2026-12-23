@@ -71,6 +71,7 @@
 | `worker.stall_after_s` | 1800 | 多久没有新写入的行就判为卡住、停掉重来。行数还在涨就不停 |
 | `sync.memory_mb` | 1024 | 一个同步 Pod 的内存 |
 | `warehouse.report_cores` | 0 | 每个计算节点给报表留几个专用的核。0 = 不专用，按权重分；8 核以上的机器建议留一半 |
+| `warehouse.pipeline_cpu_percent` | 25 | 没有专用的核时，加工的算力权重是报表的百分之几 |
 | `warehouse.report_query_mem_mb` | 1024 | 一条报表查询最多用多少内存，超了只停这一条 |
 
 ## 运维命令（`kubectl -n atlas-system exec -i deploy/atlas-dataplatform -- …`）

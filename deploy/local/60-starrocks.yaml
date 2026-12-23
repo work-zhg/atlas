@@ -64,8 +64,10 @@ data:
     starlet_port = 9070
     # 占容器内存上限的比例
     mem_limit = 80%
-    # 本地缓存：满了自己淘汰旧的，不会把磁盘写满
+    # 本地缓存：最多这么大，满了淘汰旧的。
+    # ★ 关掉「按磁盘剩余自动调整」：开着的话，给小了（不到 10 GB）会悄悄把缓存整个关掉，磁盘空时又会涨过上限
     datacache_disk_size = __WAREHOUSE_CACHE_SIZE__
+    enable_datacache_disk_auto_adjust = false
 ---
 # 入口节点之间、以及它自己认自己用的名字（每个 Pod 一个）
 apiVersion: v1

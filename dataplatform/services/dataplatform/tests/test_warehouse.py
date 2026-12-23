@@ -218,6 +218,24 @@ async def _exists(client: WarehouseClient) -> bool:
     )
 
 
+async def test_report_queries_outweigh_the_pipeline(client: WarehouseClient) -> None:
+    groups = ResourceGroups(client)
+
+    async def weights() -> dict[str, int]:
+        rows = await client.query(WarehouseRole.ADMIN, "SHOW RESOURCE GROUPS ALL")
+        return {str(r["name"]): int(str(r["cpu_weight_percent"] or 0)) for r in rows}
+
+    # 权重、专用的核来回换都行
+    # 逐个：同一个资源组先后改几次
+    for cores in (0, 1, 0):
+        await groups.ensure(
+            report_cores=cores, pipeline_percent=25, query_mem_mb=512, query_cpu_s=30
+        )
+        got = await weights()
+        assert got["rg_pipeline"] == 25
+        assert got["rg_report"] == (0 if cores else 100)
+
+
 async def test_isolation(warehouse: StarRocksWarehouse, client: WarehouseClient) -> None:
     from uuid import uuid4
 
@@ -235,12 +253,9 @@ async def test_isolation(warehouse: StarRocksWarehouse, client: WarehouseClient)
         await warehouse.replace_views(db, [view])
         await warehouse.replace_views(db, [view])
         await warehouse.upsert_reader(account, f"pw-{account}", db, ReaderLimits(5))
-    # 权重、专用的核来回换都行
-    # 逐个：同一个资源组先后改几次
-    for cores in (0, 1, 0):
-        await ResourceGroups(client).ensure(
-            cores=cores, cpu_weight=4, query_mem_mb=512, query_cpu_s=30
-        )
+    await ResourceGroups(client).ensure(
+        report_cores=0, pipeline_percent=25, query_mem_mb=512, query_cpu_s=30
+    )
 
     mine = _reader("rpt_ta", "pw-rpt_ta")
     role = WarehouseRole.TRANSFORM
