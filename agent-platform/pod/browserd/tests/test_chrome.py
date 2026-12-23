@@ -141,7 +141,7 @@ async def test_takeover_window_reports_the_sites_logged_into(
     assert closed["domains"] == ["login.bank.test"]
     assert any(c["name"] == "session" for c in closed["state"]["cookies"])
     assert not (paths.takeovers / "t-1.json").exists()
-    assert await windows.page(opened["target"]) is None  # type: ignore[attr-defined]
+    assert await _gone(windows, opened["target"])
 
 
 async def test_device_takeover_only_closes_the_window(windows: object, tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ async def test_device_takeover_only_closes_the_window(windows: object, tmp_path:
     takeover = TakeoverWindows(windows, paths)  # type: ignore[arg-type]
     opened = await takeover.open("t-2", "about:blank#login", screen="thread-a")
     assert await takeover.close("t-2") == {"closed": True}
-    assert await windows.page(opened["target"]) is None  # type: ignore[attr-defined]
+    assert await _gone(windows, opened["target"])
     assert await takeover.close("t-2") == {"closed": False}
 
 
@@ -197,6 +197,16 @@ def site() -> Iterator[str]:
     server.shutdown()
 
 
+async def _gone(windows: object, target: str) -> bool:
+    """窗口关掉了没有，最多等 5 秒：Chromium 收到关窗口的命令就回话，窗口稍后才真的没了。"""
+    deadline = time.monotonic() + 5
+    while await windows.page(target) is not None:  # type: ignore[attr-defined]
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.05)
+    return True
+
+
 async def _until(windows: object, target: str, field: str, want: object) -> object:
     """等页面的某个字段（title、attached）变成 want，最多 5 秒；返回最后看到的值。"""
     deadline = time.monotonic() + 5
@@ -225,7 +235,11 @@ async def test_exporting_state_leaves_open_pages_alone(
         {"origin": site, "localStorage": [{"name": "token", "value": "t-open"}]}
     ]
     pages = await windows.pages()  # type: ignore[attr-defined]
-    assert [p["targetId"] for p in pages if str(p["url"]).startswith(site)] == [target]
+    ours = [str(p["targetId"]) for p in pages if str(p["url"]).startswith(site)]
+    assert target in ours
+    # 逐个：临时页面最多一个
+    for other in ours:
+        assert other == target or await _gone(windows, other)
     assert await _until(windows, target, "attached", True) is False
 
     # 对照：经 Playwright 连一下，同一个页面马上被附着 —— 上面的 False 不是判据失灵
