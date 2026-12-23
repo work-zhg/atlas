@@ -377,6 +377,25 @@ class ErrorCategory(StrEnum):
     UPSTREAM_TIMEOUT = "upstream_timeout"
     INTERRUPTED = "interrupted"
 
+    @property
+    def title(self) -> str:
+        """给人看的名字（报表里的「失败原因」）。"""
+        return _TITLES[self]
+
+
+_TITLES = {
+    ErrorCategory.KEY_INVALID: "Key 无效",
+    ErrorCategory.MODEL_FORBIDDEN: "没有这个模型的权限",
+    ErrorCategory.BEYOND_CAPABILITY: "超出模型能力",
+    ErrorCategory.FORMAT_UNSUPPORTED: "模型不支持这种格式",
+    ErrorCategory.BAD_REQUEST: "请求有误",
+    ErrorCategory.KEY_LIMIT: "Key 用到上限",
+    ErrorCategory.MODEL_BUSY: "模型正忙（限流）",
+    ErrorCategory.NO_ROUTE: "没有可用线路",
+    ErrorCategory.UPSTREAM_ERROR: "供应商出错",
+    ErrorCategory.UPSTREAM_TIMEOUT: "供应商超时",
+    ErrorCategory.INTERRUPTED: "中途断开",
+}
 
 _STATUS = {
     ErrorCategory.KEY_INVALID: 401,

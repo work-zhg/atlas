@@ -19,7 +19,8 @@ VIEWS = (
         (
             TENANT, C("call_uuid", "调用编号"), C("started_at", "开始时间"),
             C("key_uuid", "密钥编号"), C("session_key", "会话编号"), C("model", "模型"),
-            C("status", "结果"), C("error_category", "出错原因"),
+            C("status", "结果"), C("error_category", "失败原因代码"),
+            C("error_name", "失败原因", expr="error_category"),
             C("first_content_ms", "首字耗时", "毫秒"), C("duration_ms", "总耗时", "毫秒"),
             C("input_tokens", "输入 token", "个"), C("cache_write_tokens", "写入缓存", "个"),
             C("cache_hit_tokens", "命中缓存", "个"), C("output_tokens", "输出 token", "个"),

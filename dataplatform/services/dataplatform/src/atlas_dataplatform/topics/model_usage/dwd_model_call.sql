@@ -24,7 +24,8 @@ columns:
   - dept_name          | STRING        | 部门
   - thread_uuid        | STRING        | 会话编号
   - status             | STRING        | 结果
-  - error_category     | STRING        | 出错原因
+  - error_category     | STRING        | 失败原因代码
+  - error_name         | STRING        | 失败原因
   - call_count         | BIGINT        | 调用次数（次）
   - success_count      | BIGINT        | 成功次数（次）
   - input_tokens       | BIGINT        | 输入 token（个）
@@ -54,6 +55,7 @@ SELECT
   c.session_key AS thread_uuid,
   c.status,
   c.error_category,
+  c.error_name,
   1 AS call_count,
   IF(c.status = 'ok', 1, 0) AS success_count,
   c.input_tokens,

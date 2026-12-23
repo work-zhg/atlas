@@ -10,7 +10,16 @@ from __future__ import annotations
 from atlas_dataexport import ExportColumn as C
 from atlas_dataexport import ExportView, OnMissing, ReadMode
 
+from .shared.kernel import ErrorCategory
+
 __all__ = ["EXPORTS"]
+
+#: 类别 → 中文名；没登记过名字的原样给代码
+_ERROR_NAME = (
+    "CASE error_category "
+    + " ".join(f"WHEN '{c.value}' THEN '{c.title}'" for c in ErrorCategory)
+    + " ELSE error_category END"
+)
 
 EXPORTS = (
     ExportView(
@@ -26,7 +35,8 @@ EXPORTS = (
             C("session_key", "会话编号"),
             C("model", "模型"),
             C("status", "结果"),
-            C("error_category", "出错原因"),
+            C("error_category", "失败原因代码"),
+            C("error_name", "失败原因", expr=_ERROR_NAME),
             C("first_content_ms", "首字耗时", "毫秒"),
             C("duration_ms", "总耗时", "毫秒"),
             C("input_tokens", "输入 token", "个"),
