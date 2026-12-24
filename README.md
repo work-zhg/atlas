@@ -256,10 +256,10 @@ kubectl -n atlas-system exec deploy/atlas-usercenter -- python -m atlas_usercent
 make lint          # ruff
 make arch          # 依赖方向（import-linter）
 make hooks         # 提交前自动查格式和密钥（每个克隆跑一次就行）
-make types routes  # 类型错误、没写明返回什么的接口：不许比 scripts/ratchet.json 里记的多
+make types         # 类型检查（mypy）
+make api-types     # 改了接口以后重新生成前端用的类型（结果要提交；api-types-check 只查不改）
 make test COV=--cov && make coverage   # 测试覆盖率：同样不许变低
 make web-check     # 前端类型检查
-make web-gen       # 从运行中的 Agent 服务重新生成前端的 API 类型（结果要提交）
 make smoke         # 部署后的冒烟（会真实调用模型）
 make regress       # Agent 评测 L1 回归，和基线比较
 ```

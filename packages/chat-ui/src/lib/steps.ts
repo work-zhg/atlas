@@ -5,6 +5,7 @@
  *   这里不再写一份。MCP 工具按 tool.started 里的来源显示「调用 服务 · 工具」；其余（CLI 子智能体
  *   的工具名本来就是 CLI 给的标题，如「Write hello.py」）原样显示，不去猜它们是什么动作。
  */
+import type { ToolStepsResponse } from "@atlas/api-types/agent";
 import { type IconName } from "@atlas/ui";
 import type { ToolCall } from "./run-reducer";
 
@@ -17,7 +18,7 @@ export interface StepView {
 }
 
 /** 模型侧工具名 → 图标、动作、从参数里取对象的字段（按顺序取第一个有值的） */
-export type StepVocab = Record<string, { icon: string; label: string; target: string[] }>;
+export type StepVocab = ToolStepsResponse["steps"];
 
 /** CLI 里平台工具的名字（bridge 本机 MCP 上的服务 atlas）：去掉前缀后和原生同名 */
 const PLATFORM_PREFIX = "mcp__atlas__";

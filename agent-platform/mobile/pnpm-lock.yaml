@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@atlas/api-types':
+        specifier: link:../../packages/api-types
+        version: link:../../packages/api-types
       '@atlas/chat-ui':
         specifier: link:../../packages/chat-ui
         version: link:../../packages/chat-ui

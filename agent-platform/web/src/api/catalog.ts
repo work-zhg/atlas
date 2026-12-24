@@ -8,18 +8,11 @@ import { useQuery } from "@tanstack/react-query";
 
 import { http } from "@/lib/http";
 import { qk } from "./keys";
-import type {
-  McpServerDetail,
-  McpServerListOut,
-  SkillListOut,
-  SkillReference,
-  SkillUsageOut,
-} from "./types";
 
 export function useSkillCatalog() {
   return useQuery({
     queryKey: qk.catalog.skills,
-    queryFn: () => http.get<SkillListOut>("/v1/skills"),
+    queryFn: () => http.get("/v1/skills"),
     staleTime: 30_000,
   });
 }
@@ -27,7 +20,7 @@ export function useSkillCatalog() {
 export function useSkillReferences(slug: string | undefined) {
   return useQuery({
     queryKey: qk.catalog.skillRefs(slug ?? ""),
-    queryFn: () => http.get<{ data: SkillReference[] }>(`/v1/skills/${slug}/references`),
+    queryFn: () => http.get(`/v1/skills/${slug}/references`),
     enabled: !!slug,
   });
 }
@@ -35,7 +28,7 @@ export function useSkillReferences(slug: string | undefined) {
 export function useSkillUsage(days = 7) {
   return useQuery({
     queryKey: qk.catalog.skillUsage(days),
-    queryFn: () => http.get<SkillUsageOut>("/v1/skills/usage", { days }),
+    queryFn: () => http.get("/v1/skills/usage", { days }),
     staleTime: 60_000,
   });
 }
@@ -43,7 +36,7 @@ export function useSkillUsage(days = 7) {
 export function useMcpServers() {
   return useQuery({
     queryKey: qk.catalog.mcp,
-    queryFn: () => http.get<McpServerListOut>("/v1/mcp/servers"),
+    queryFn: () => http.get("/v1/mcp/servers"),
     staleTime: 30_000,
   });
 }
@@ -51,7 +44,7 @@ export function useMcpServers() {
 export function useMcpServer(name: string | undefined) {
   return useQuery({
     queryKey: qk.catalog.mcpServer(name ?? ""),
-    queryFn: () => http.get<McpServerDetail>(`/v1/mcp/servers/${name}`),
+    queryFn: () => http.get(`/v1/mcp/servers/${name}`),
     enabled: !!name,
   });
 }

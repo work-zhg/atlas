@@ -34,7 +34,7 @@ import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 
 import {
-  type KbDocument,
+  type KbDocumentDetail,
   type Segment,
   STATUS_LABEL,
   downloadOriginal,
@@ -294,7 +294,7 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
 }
 
 /** 分段参数（排查问题时看）：规则、标题层级、父块 / 子块大小、入库耗时 */
-function SegmentRule({ d }: { d: KbDocument }) {
+function SegmentRule({ d }: { d: KbDocumentDetail }) {
   const rules = d.process_rule?.rules;
   return (
     <Descriptions column={1} size="small">

@@ -10,7 +10,7 @@ export function useToolSteps(): StepVocab {
   const http = useAtlasHttp();
   const q = useQuery({
     queryKey: ["tools", "steps"],
-    queryFn: async () => (await http.get<{ steps: StepVocab }>("/v1/tools/steps")).steps,
+    queryFn: async () => (await http.get("/v1/tools/steps")).steps,
     // 随平台版本变：一次会话里不会变
     staleTime: Infinity,
   });

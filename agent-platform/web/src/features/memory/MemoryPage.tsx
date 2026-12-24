@@ -29,6 +29,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   type EntryQuery,
   SOURCE_LABEL,
+  sourceLabel,
   isMemoryDisabled,
   memoryApi,
   useMemoryEntries,
@@ -436,7 +437,7 @@ function EntriesPanel({
               const gone = !t && threadsQ.isSuccess && !threadsQ.isPlaceholderData;
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
-                  <Tag color={SOURCE_COLOR[e.source]}>{SOURCE_LABEL[e.source] ?? e.source}</Tag>
+                  <Tag color={e.source ? SOURCE_COLOR[e.source] : undefined}>{sourceLabel(e.source)}</Tag>
                   {id &&
                     (gone ? (
                       <span style={{ color: "var(--fg-3)", fontSize: 12 }}>会话已删除</span>

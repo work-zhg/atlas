@@ -85,7 +85,8 @@ class DemoSettings(ServiceSettings):
 | 9 | [deploy/images.yaml](../../deploy/images.yaml) | `services` 加一行 `demo: {}` | 不构建镜像 |
 | 10 | [docker-compose.yml](../../docker-compose.yml) | 本机建库的那一段（照 `atlas-report-initdb`） | 本机没有库 |
 | 11 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | 要经 API 网关对外的路径，一般只有 `/v1/`；`/ops/v1` 不登记 | 页面调不到 |
-| 12 | [ratchet.json](../../scripts/ratchet.json) | `coverage` 里记下 `atlas_demo` 的覆盖率（以 CI 上打印的数为准）；类型错误、没写返回类型的接口从 0 算起，不用记 | 以后覆盖率掉了没人知道 |
+| 12 | [ratchet.json](../../scripts/ratchet.json) | 记下 `atlas_demo` 的覆盖率（以 CI 上打印的数为准） | 以后覆盖率掉了没人知道 |
+| 13 | [packages/api-types/](../../packages/api-types/README.md) | 跑 `make api-types` 生成 `demo.d.ts` | CI 不过，前端没有类型可用 |
 
 用到下面这些再加：
 

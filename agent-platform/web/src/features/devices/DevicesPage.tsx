@@ -137,20 +137,8 @@ function DeviceCard({
   onRevoke: () => void;
 }) {
   const online = d.status === "online";
-  const policy = d.policy as {
-    allowed_roots?: string[];
-    max_mode?: string;
-    max_sessions?: number;
-    remote_files?: boolean;
-  };
-  const clis = Object.entries(d.clis ?? {});
-  // 本机浏览器（design-browser-device.html）：连接器上线时报告的
-  const browser = (d.browser ?? {}) as {
-    installed?: boolean;
-    version?: string | null;
-    running?: boolean;
-    remote_view?: boolean;
-  };
+  const { policy, browser } = d;
+  const clis = Object.entries(d.clis);
   return (
     <ItemCard
       icon={

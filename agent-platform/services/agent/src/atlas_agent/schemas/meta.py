@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from ..providers.llm.model_platform import ParamType
+from ..providers.llm.model_platform import ParamType, ParamValue
 from ..providers.mcp.review import ReviewStatus
 
 
@@ -18,13 +18,13 @@ class ModelParamInfo(BaseModel):
     description: str = ""
     #: 厂商私有的能力：只有这个模型认，换了模型就不带
     custom: bool = False
-    choices: list[Any] | None = None
+    choices: list[ParamValue] | None = None
     #: 枚举每个取值给人看的说法（通用参数才有）
     choice_labels: dict[str, str] | None = None
     minimum: float | None = None
     maximum: float | None = None
     #: 不填时模型平台补的值（没有 = 用厂商自己的默认）
-    default: Any = None
+    default: ParamValue | None = None
 
 
 class ModelInfo(BaseModel):

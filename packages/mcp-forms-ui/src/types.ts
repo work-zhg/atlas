@@ -56,6 +56,7 @@ export interface GwRestParam {
 }
 
 // 工具的映射：网关按服务的种类存，接口说明里只说是个对象。MCP 服务的工具没有映射
+// ★ REST 的用 type 不用 interface：要能直接当「对象」传给接口
 
 /** gRPC：哪个方法；接入时由网关从服务定义里读出来，不在界面上改 */
 export interface GwGrpcMapping {
@@ -66,14 +67,14 @@ export interface GwGrpcMapping {
 }
 
 /** REST：restMappingOf 补齐缺的 */
-export interface GwRestMapping {
+export type GwRestMapping = {
   method: string;
   path: string;
   params: GwRestParam[];
   /** JSONPath，只取响应里的这部分；空 = 整个响应体 */
   pick: string;
   limit_kb: number;
-}
+};
 
 export const STREAM_LABEL: Record<GrpcStream, string> = {
   unary: "一元",

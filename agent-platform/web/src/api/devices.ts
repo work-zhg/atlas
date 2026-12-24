@@ -8,56 +8,32 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { components } from "@atlas/chat-ui/src/api/schema";
+import type { ProjectList } from "@atlas/api-types/agent";
 import { http } from "@/lib/http";
 
-type S = components["schemas"];
-export type Device = S["DeviceOut"];
-export type DeviceChoice = S["DeviceChoiceOut"];
-export type PairingCode = S["PairingCodeOut"];
-export type ThreadDevice = S["ThreadDeviceOut"];
+export type {
+  ChangeList as DeviceChanges,
+  DeviceChoiceOut as DeviceChoice,
+  DeviceOut as Device,
+  DirPage as DeviceDirPage,
+  PairingCodeOut as PairingCode,
+  ThreadDeviceOut as ThreadDevice,
+} from "@atlas/api-types/agent";
 
 /** 选已有项目：每个允许目录下一层的子目录名 */
-export interface ProjectRoots {
-  roots: {
-    root: string;
-    exists: boolean;
-    entries: { name: string; path: string; is_repo: boolean }[];
-    truncated: boolean;
-  }[];
-}
-
-/** 本机文件 · 改动（git 仓库里还没提交的） */
-export interface DeviceChanges {
-  is_repo: boolean;
-  entries: {
-    path: string;
-    /** A 新增 · M 修改 · D 删除 · R 改名 */
-    status: "A" | "M" | "D" | "R";
-    size?: number;
-    modified_at?: number;
-    version?: string;
-  }[];
-}
-
-/** 本机文件 · 一层目录 */
-export interface DeviceDirPage {
-  entries: { name: string; is_dir: boolean; size?: number; modified_at: number; version?: string }[];
-  truncated: boolean;
-}
-
+export type ProjectRoots = ProjectList;
 const KEY = ["devices"] as const;
 
 export function useDevices(opts: { pairing?: boolean } = {}) {
   return useQuery({
     queryKey: [...KEY, "list"],
-    queryFn: () => http.get<{ data: Device[] }>("/v1/devices"),
+    queryFn: () => http.get("/v1/devices"),
     refetchInterval: opts.pairing ? 3_000 : 15_000,
   });
 }
 
 export function useStartPairing() {
-  return useMutation({ mutationFn: () => http.post<PairingCode>("/v1/devices/pairing") });
+  return useMutation({ mutationFn: () => http.post("/v1/devices/pairing") });
 }
 
 export function useDeviceActions() {
@@ -66,15 +42,15 @@ export function useDeviceActions() {
   return {
     rename: useMutation({
       mutationFn: ({ id, name }: { id: string; name: string }) =>
-        http.patch<Device>(`/v1/devices/${id}`, { name }),
+        http.patch(`/v1/devices/${id}`, { name }),
       onSuccess: done,
     }),
     setDefault: useMutation({
-      mutationFn: (id: string) => http.post<Device>(`/v1/devices/${id}/default`),
+      mutationFn: (id: string) => http.post(`/v1/devices/${id}/default`),
       onSuccess: done,
     }),
     revoke: useMutation({
-      mutationFn: (id: string) => http.del<void>(`/v1/devices/${id}`),
+      mutationFn: (id: string) => http.del(`/v1/devices/${id}`),
       onSuccess: done,
     }),
   };
@@ -84,7 +60,7 @@ export function useDeviceActions() {
 export function useDeviceChoices(cliType: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "choices", cliType ?? ""],
-    queryFn: () => http.get<DeviceChoice[]>("/v1/devices/choices", { cli_type: cliType }),
+    queryFn: () => http.get("/v1/devices/choices", { cli_type: cliType }),
     enabled: Boolean(cliType),
     refetchInterval: 15_000,
   });
@@ -93,7 +69,7 @@ export function useDeviceChoices(cliType: string | undefined) {
 export function useDeviceProjects(deviceId: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: [...KEY, "projects", deviceId ?? ""],
-    queryFn: () => http.get<ProjectRoots>(`/v1/devices/${deviceId}/projects`),
+    queryFn: () => http.get(`/v1/devices/${deviceId}/projects`),
     enabled: Boolean(deviceId) && enabled,
     retry: false,
   });
@@ -103,7 +79,7 @@ export function useDeviceProjects(deviceId: string | undefined, enabled: boolean
 export function useDeviceChanges(threadId: string, enabled: boolean, running: boolean) {
   return useQuery({
     queryKey: ["threads", "device-changes", threadId],
-    queryFn: () => http.get<DeviceChanges>(`/v1/threads/${threadId}/device-files/changes`),
+    queryFn: () => http.get(`/v1/threads/${threadId}/device-files/changes`),
     enabled,
     retry: false,
     refetchInterval: running ? 10_000 : false,
@@ -114,7 +90,7 @@ export function useDeviceChanges(threadId: string, enabled: boolean, running: bo
 export function useDeviceDir(threadId: string, path: string, enabled: boolean) {
   return useQuery({
     queryKey: ["threads", "device-dir", threadId, path],
-    queryFn: () => http.get<DeviceDirPage>(`/v1/threads/${threadId}/device-files/list`, { path }),
+    queryFn: () => http.get(`/v1/threads/${threadId}/device-files/list`, { path }),
     enabled,
     retry: false,
   });

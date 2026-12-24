@@ -5,28 +5,14 @@
  * 会话的上下文用量与构成、手动压缩；持久指令（个人 / 租户）。
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
 
 import { http } from "@/lib/http";
-
-export interface ThreadContextStatus {
-  usage: ContextUsageData | null;
-  usage_at: string | null;
-  summary: {
-    present: boolean;
-    chars: number;
-    upto: string | null;
-    compact_count: number;
-  };
-  compaction_failures: number;
-  compaction_disabled: boolean;
-}
 
 export function useThreadContext(threadId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: ["thread-context", threadId],
     queryFn: () =>
-      http.get<ThreadContextStatus>(`/v1/threads/${threadId}/context`),
+      http.get(`/v1/threads/${threadId}/context`),
     enabled: Boolean(threadId) && enabled,
     staleTime: 10_000,
   });
@@ -36,28 +22,19 @@ export function useCompactThread(threadId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (focus: string) =>
-      http.post<{
-        summary: string;
-        messages_summarized: number;
-        model: string;
-      }>(`/v1/threads/${threadId}/compact`, { focus }),
+      http.post(`/v1/threads/${threadId}/compact`, { focus }),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["thread-context", threadId] }),
   });
 }
 
-export interface InstructionOut {
-  scope: "user" | "tenant";
-  content: string;
-  updated_at: string | null;
-  updated_by: string | null;
-  max_chars: number;
-}
+/** 一处的内容取不到时页面还要接着用：两个地址分开写 */
+const INSTRUCTION = { me: "/v1/instructions/me", tenant: "/v1/instructions/tenant" } as const;
 
 export function useInstruction(scope: "me" | "tenant") {
   return useQuery({
     queryKey: ["instruction", scope],
-    queryFn: () => http.get<InstructionOut>(`/v1/instructions/${scope}`),
+    queryFn: () => http.get(INSTRUCTION[scope]),
     retry: 1,
   });
 }
@@ -66,7 +43,7 @@ export function useSaveInstruction(scope: "me" | "tenant") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (content: string) =>
-      http.put<InstructionOut>(`/v1/instructions/${scope}`, { content }),
+      http.put(INSTRUCTION[scope], { content }),
     onSuccess: (data) => qc.setQueryData(["instruction", scope], data),
   });
 }

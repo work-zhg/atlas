@@ -63,6 +63,8 @@ class ModelPlatformUnavailable(CapabilityUnavailable):
 # ───────────────────────────── 平台给的数据
 
 
+#: 一个模型参数的值
+type ParamValue = str | int | float | bool
 type ParamType = Literal["enum", "int", "float", "bool", "string"]
 
 

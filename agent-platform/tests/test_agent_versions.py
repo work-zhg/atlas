@@ -70,7 +70,7 @@ async def test_every_version_is_reached_page_by_page() -> None:
 async def test_a_full_last_page_has_no_next() -> None:
     """正好取完时不给游标：给了前端会多一个点了没反应的「加载更多」。"""
     assert (await _service(2).list_versions(_AGENT, limit=2)).next_cursor is None
-    assert (await _service(3).list_versions(_AGENT, limit=2)).next_cursor == "2"
+    assert (await _service(3).list_versions(_AGENT, limit=2)).next_cursor == 2
     assert (await _service(0).list_versions(_AGENT, limit=2)).data == []
 
 
@@ -102,8 +102,8 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 async def test_the_list_leaves_out_the_spec(client: httpx.AsyncClient) -> None:
     body = (await client.get(f"/v1/agents/{_AGENT}/versions", params={"limit": 2})).json()
     assert [sorted(v) for v in body["data"]] == [["created_at", "id", "note", "version"]] * 2
-    assert body["next_cursor"] == "2"
-    rest = await client.get(f"/v1/agents/{_AGENT}/versions", params={"cursor": "2"})
+    assert body["next_cursor"] == 2
+    rest = await client.get(f"/v1/agents/{_AGENT}/versions", params={"cursor": body["next_cursor"]})
     assert [v["version"] for v in rest.json()["data"]] == [1]
 
 

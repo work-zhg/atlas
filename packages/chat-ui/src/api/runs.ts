@@ -2,11 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { AnyTraceEvent, ApprovalMode } from "../lib/events";
+import type { ApprovalMode } from "../lib/events";
 import { useAtlasHttp } from "../client";
 import { applyEvents, initialRunState, type RunState } from "../lib/run-reducer";
 import { qk } from "./keys";
-import type { PendingApprovalList, Run, RunAccepted } from "./types";
+import type { ApprovalDecision, RunAccepted } from "./types";
 
 export interface SendMessageInput {
   threadId: string;
@@ -32,7 +32,7 @@ export function useSendMessage(submitRun?: SubmitRun) {
     mutationFn: (input: SendMessageInput) => {
       if (submitRun) return submitRun(input);
       const { threadId, content, idempotencyKey, approvalMode, model } = input;
-      return http.post<RunAccepted>(
+      return http.post(
         `/v1/threads/${threadId}/runs`,
         {
           content,
@@ -58,7 +58,7 @@ export function useRun(runId: string | undefined, enabled = true) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.runs.detail(runId ?? ""),
-    queryFn: () => http.get<Run>(`/v1/runs/${runId}`),
+    queryFn: () => http.get(`/v1/runs/${runId}`),
     enabled: Boolean(runId) && enabled,
   });
 }
@@ -75,7 +75,7 @@ export function useRunTrace(runId: string | undefined, enabled = true) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.runs.trace(runId ?? ""),
-    queryFn: () => http.get<{ data: AnyTraceEvent[] }>(`/v1/runs/${runId}/trace`),
+    queryFn: () => http.get(`/v1/runs/${runId}/trace`),
     select: (res): RunState => applyEvents(initialRunState, res.data),
     enabled: Boolean(runId) && enabled,
     staleTime: Infinity,
@@ -95,7 +95,7 @@ export function useApprovalStillPending(runId: string | undefined, approvalId: s
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.runs.approvals(runId ?? "", approvalId ?? ""),
-    queryFn: () => http.get<PendingApprovalList>(`/v1/runs/${runId}/approvals`),
+    queryFn: () => http.get(`/v1/runs/${runId}/approvals`),
     select: (list) => list.data.some((a) => a.id === approvalId),
     enabled: Boolean(runId && approvalId),
     staleTime: 0,
@@ -105,13 +105,13 @@ export function useApprovalStillPending(runId: string | undefined, approvalId: s
 export interface DecideApprovalInput {
   runId: string;
   approvalId: string;
-  decision: "approved" | "rejected";
+  decision: ApprovalDecision["decision"];
   /** 批准计划时必填：用户选的执行模式（须在智能体允许的范围里，否则 400） */
-  approvalMode?: Exclude<ApprovalMode, "plan">;
+  approvalMode?: NonNullable<ApprovalDecision["approval_mode"]>;
   /** 拒绝原因 / 计划的修改意见，作为工具结果交给智能体 */
   feedback?: string;
   /** 问题（kind=question）的答案，与问题一一对应；某题两项都空 = 跳过，交给智能体定 */
-  answers?: { selected: string[]; other: string | null }[];
+  answers?: NonNullable<ApprovalDecision["answers"]>;
 }
 
 /** 提交人工确认：工具调用、规划模式提交的计划，或回答智能体的问题。409 = 已被别处决策过。 */
@@ -127,7 +127,7 @@ export function useDecideApproval() {
       feedback,
       answers,
     }: DecideApprovalInput) =>
-      http.post<{ decision: string }>(`/v1/runs/${runId}/approvals/${approvalId}`, {
+      http.post(`/v1/runs/${runId}/approvals/${approvalId}`, {
         decision,
         ...(approvalMode ? { approval_mode: approvalMode } : {}),
         ...(feedback ? { feedback } : {}),
@@ -144,7 +144,7 @@ export function useCancelRun() {
   const qc = useQueryClient();
   const http = useAtlasHttp();
   return useMutation({
-    mutationFn: (runId: string) => http.post<Run>(`/v1/runs/${runId}/cancel`),
+    mutationFn: (runId: string) => http.post(`/v1/runs/${runId}/cancel`),
     onSuccess: (run) => {
       qc.setQueryData(qk.runs.detail(run.id), run);
     },

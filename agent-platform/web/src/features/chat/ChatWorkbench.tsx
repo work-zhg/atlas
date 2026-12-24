@@ -20,7 +20,6 @@ import { useCallback, useState } from "react";
 import { type ThreadDevice, deviceStatusText, useDeviceChanges } from "@/api/devices";
 import { qk } from "@/api/keys";
 import { uploadThreadFile, useDeleteThread, useRenameThread, useThread } from "@/api/threads";
-import type { Thread } from "@/api/types";
 import { BASE_PATH, http } from "@/lib/http";
 import { BackfillNotice } from "@/features/memory/BackfillNotice";
 import { useBrowserStatus } from "@atlas/chat-ui/src/api/browser";
@@ -59,7 +58,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   // 本机会话：电脑在不在线跟着变（重新连上后自动恢复，不用刷新）
   useQuery({
     queryKey: qk.threads.detail(threadId),
-    queryFn: () => http.get<Thread>(`/v1/threads/${threadId}`),
+    queryFn: () => http.get(`/v1/threads/${threadId}`),
     enabled: Boolean(device),
     refetchInterval: 15_000,
   });

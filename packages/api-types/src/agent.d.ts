@@ -6453,7 +6453,7 @@ export interface components {
         };
         AgentVersionListOut: {
             data: components["schemas"]["AgentVersionOut"][];
-            next_cursor: string | null;
+            next_cursor: number | null;
         };
         /** @description 历史版本列表里的一条：不带配置，看某一版的配置用 AgentVersionDetailOut。 */
         AgentVersionOut: {
@@ -6898,19 +6898,19 @@ export interface components {
             };
             /** @description 电脑上定的策略（只能在电脑上改）。旧连接器报告的项少一些。 */
             policy: {
-                allowed_roots: string[];
-                max_mode: string;
-                max_sessions: number;
-                remote_files: boolean;
-                deny: string[];
+                allowed_roots?: string[];
+                max_mode?: string;
+                max_sessions?: number;
+                remote_files?: boolean;
+                deny?: string[];
             };
             /** @description 电脑上的浏览器能力。 */
             browser: {
-                installed: boolean;
-                version: string | null;
-                missing: string[];
-                running: boolean;
-                remote_view: boolean;
+                installed?: boolean;
+                version?: string | null;
+                missing?: string[];
+                running?: boolean;
+                remote_view?: boolean;
             };
         };
         DeviceRenameIn: {
@@ -7497,20 +7497,20 @@ export interface components {
             label: string;
             description: string;
             custom: boolean;
-            choices: unknown[] | null;
+            choices: components["schemas"]["ParamValue"][] | null;
             choice_labels: {
                 [key: string]: string;
             } | null;
             minimum: number | null;
             maximum: number | null;
-            default: unknown;
+            default: components["schemas"]["ParamValue"] | null;
         };
         ModelSpecIn: {
             model: string;
             /** @enum {string} */
             provider: "anthropic" | "openai";
             params: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["ParamValue"];
             };
             max_output_tokens: number;
             prompt_cache: boolean;
@@ -7520,7 +7520,7 @@ export interface components {
             /** @enum {string} */
             provider?: "anthropic" | "openai";
             params?: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["ParamValue"];
             };
             max_output_tokens?: number;
             prompt_cache?: boolean;
@@ -7546,6 +7546,7 @@ export interface components {
         };
         /** @enum {string} */
         ParamType: "enum" | "int" | "float" | "bool" | "string";
+        ParamValue: string | number | boolean;
         /** @description 挂起中的确认。刷新页面后前端靠它把弹窗恢复出来。 */
         PendingApproval: {
             /** Format: uuid */
@@ -8527,6 +8528,7 @@ export type OwnQuotaOut = components['schemas']['OwnQuotaOut'];
 export type OwnerSettingIn = components['schemas']['OwnerSettingIn'];
 export type PairingCodeOut = components['schemas']['PairingCodeOut'];
 export type ParamType = components['schemas']['ParamType'];
+export type ParamValue = components['schemas']['ParamValue'];
 export type PendingApproval = components['schemas']['PendingApproval'];
 export type PendingApprovalList = components['schemas']['PendingApprovalList'];
 export type PerPersonOut = components['schemas']['PerPersonOut'];

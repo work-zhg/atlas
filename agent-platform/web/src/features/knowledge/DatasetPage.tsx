@@ -47,7 +47,9 @@ import { useMe } from "@/lib/session";
 import {
   type Dataset,
   type DuplicateHint,
+  type DocumentFilter,
   type KbDocument,
+  type ProcessRuleIn,
   type ProcessRules,
   type RetrievalConfig,
   type StructureRule,
@@ -146,7 +148,7 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
   const { message, modal } = App.useApp();
   const [typed, setTyped] = useState("");
   const keyword = useDebounced(typed.trim(), 300) || undefined;
-  const [status, setStatus] = useState<string>();
+  const [status, setStatus] = useState<DocumentFilter>();
   const { page, pagination } = usePaging(`${keyword}|${status}`);
   // 重新分段的那份文档
   const [redo, setRedo] = useState<KbDocument>();
@@ -333,7 +335,7 @@ function UploadDrawer({
   const supersede = useKbMutation((hints: VersionHint[]) =>
     kbApi.supersede(ds.id, hints.map((h) => ({ document_id: h.document_id, older: h.older.map((o) => o.id) }))),
   );
-  const resegment = useKbMutation((rule: unknown) => kbApi.resegment(ds.id, redo!.id, rule));
+  const resegment = useKbMutation((rule: ProcessRuleIn) => kbApi.resegment(ds.id, redo!.id, rule));
   const hierarchical = ds.doc_form === "hierarchical_model";
   // 自定义的起点：父子分段用默认规则；通用分段用分隔符切
   const effective: ProcessRules | undefined =
@@ -345,7 +347,7 @@ function UploadDrawer({
           segmentation: { separator: "\n\n", max_tokens: 800, chunk_overlap: 50 },
         });
 
-  function processRule() {
+  function processRule(): ProcessRuleIn {
     if (mode === "automatic") return { mode: hierarchical ? "hierarchical" : "automatic" };
     return { mode: hierarchical ? "hierarchical" : "custom", rules: effective };
   }

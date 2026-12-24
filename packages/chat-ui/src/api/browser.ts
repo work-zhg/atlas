@@ -15,26 +15,7 @@ import { useMemo } from "react";
 import { useAtlasClient, useAtlasHttp } from "../client";
 import { qk } from "./keys";
 
-export interface TakeoverLogin {
-  saved: boolean;
-  sites: string[];
-}
-
-export interface TakeoverResult {
-  approval_id: string;
-  run_id: string;
-  thread_id: string;
-  status: "opened" | "approved" | "rejected";
-  login?: TakeoverLogin | null;
-}
-
-export interface BrowserLogin {
-  site: string;
-  captured_at: string;
-  captured_from?: string | null;
-  expires_at?: string | null;
-  expired: boolean;
-}
+export type { BrowserLoginOut as BrowserLogin, TakeoverLoginOut as TakeoverLogin } from "@atlas/api-types/agent";
 
 interface TakeoverInput {
   runId: string;
@@ -48,7 +29,7 @@ export function useOpenTakeover() {
   const http = useAtlasHttp();
   return useMutation({
     mutationFn: ({ runId, approvalId }: TakeoverInput) =>
-      http.post<TakeoverResult>(`/v1/runs/${runId}/takeovers/${approvalId}/open`),
+      http.post(`/v1/runs/${runId}/takeovers/${approvalId}/open`),
     // 浏览器可能是这时才建的：对话头部的「浏览器」跟着出来
     onSuccess: (r) => void qc.invalidateQueries({ queryKey: qk.browser.status(r.thread_id) }),
   });
@@ -59,7 +40,7 @@ function useDecideTakeover(action: "hand-back" | "decline") {
   const http = useAtlasHttp();
   return useMutation({
     mutationFn: ({ runId, approvalId, note }: TakeoverInput) =>
-      http.post<TakeoverResult>(`/v1/runs/${runId}/takeovers/${approvalId}/${action}`, {
+      http.post(`/v1/runs/${runId}/takeovers/${approvalId}/${action}`, {
         note: note?.trim() || null,
       }),
     onSuccess: (_d, vars) => {
@@ -87,7 +68,7 @@ export function useBrowserStatus(threadId: string | undefined, enabled = true, r
     queryKey: qk.browser.status(threadId ?? ""),
     queryFn: async () => {
       try {
-        return await http.get<{ running: boolean }>(`/v1/threads/${threadId}/browser`);
+        return await http.get(`/v1/threads/${threadId}/browser`);
       } catch {
         return { running: false };
       }
@@ -105,10 +86,10 @@ export function useBrowserStatus(threadId: string | undefined, enabled = true, r
 export function useBrowserClipboard(threadId: string) {
   const http = useAtlasHttp();
   return useMemo(() => {
-    const path = `/v1/threads/${threadId}/browser/clipboard`;
+    const path = `/v1/threads/${threadId}/browser/clipboard` as const;
     return {
-      write: (text: string) => http.put<void>(path, { text }),
-      read: async () => (await http.get<{ text: string }>(path)).text,
+      write: (text: string) => http.put(path, { text }),
+      read: async () => (await http.get(path)).text,
     };
   }, [http, threadId]);
 }
@@ -117,7 +98,7 @@ export function useBrowserLogins() {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.browser.logins,
-    queryFn: () => http.get<{ items: BrowserLogin[] }>("/v1/browser/logins"),
+    queryFn: () => http.get("/v1/browser/logins"),
     select: (r) => r.items,
   });
 }
@@ -126,7 +107,7 @@ export function useForgetLogin() {
   const qc = useQueryClient();
   const http = useAtlasHttp();
   return useMutation({
-    mutationFn: (site: string) => http.del<void>(`/v1/browser/logins/${encodeURIComponent(site)}`),
+    mutationFn: (site: string) => http.del(`/v1/browser/logins/${encodeURIComponent(site)}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.browser.logins }),
   });
 }

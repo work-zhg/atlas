@@ -43,6 +43,8 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from ..providers.llm.model_platform import ParamValue
+
 AgentStatus = Literal["draft", "enabled", "archived"]
 #: 权限类型（数字员工设计 §7.1）：user = 以人为权限，agent = 以 Agent 为权限
 AuthSubject = Literal["user", "agent"]
@@ -67,7 +69,7 @@ class ModelSpecIn(BaseModel):
     provider: Literal["anthropic", "openai"] = "anthropic"
     #: 模型参数（key-value）：通用参数（thinking、effort、temperature……）和模型平台上登记的
     #: 定制参数。只存用户设过的；能传哪些 key、没设的补什么，由模型平台的登记决定
-    params: dict[str, Any] = Field(default_factory=dict, max_length=50)
+    params: dict[str, ParamValue] = Field(default_factory=dict, max_length=50)
     max_output_tokens: int = Field(default=16_384, gt=0)
     prompt_cache: bool = True
 
@@ -90,10 +92,12 @@ class ModelSpecIn(BaseModel):
         out["params"] = params
         return out
 
-    @field_validator("params")
+    @field_validator("params", mode="before")
     @classmethod
-    def _plain_values(cls, value: dict[str, Any]) -> dict[str, Any]:
-        # 值只能是标量（数字、文字、真假）：参数写成厂商字段时原样放进请求
+    def _plain_values(cls, value: Any) -> Any:
+        # 空的 = 没设。值只能是标量（数字、文字、真假）：参数写成厂商字段时原样放进请求
+        if not isinstance(value, dict):
+            return value
         kept = {k: v for k, v in value.items() if v is not None}
         for key, item in kept.items():
             if not isinstance(item, str | int | float | bool) or len(key) > 64:
@@ -645,4 +649,5 @@ class AgentShareUseOut(BaseModel):
 
 class AgentVersionListOut(BaseModel):
     data: list[AgentVersionOut]
-    next_cursor: str | None = None
+    #: 这一页最早的版本号
+    next_cursor: int | None = None

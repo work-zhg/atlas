@@ -7,7 +7,7 @@
 import { errorText } from "@atlas/ui";
 import { Drawer, Empty, Skeleton, Tag, Timeline } from "antd";
 
-import { SOURCE_LABEL, useMemoryEntry } from "@/api/memories";
+import { sourceLabel, useMemoryEntry } from "@/api/memories";
 import type { MemoryEntry } from "@/api/types";
 
 import { localDateTime } from "./time";
@@ -33,7 +33,7 @@ export function EntryHistoryDrawer({ number, onClose }: { number: number | null;
                 <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
                   <span style={{ fontFamily: "var(--mono)", color: "var(--fg-3)" }}>#{e.number}</span>
                   {stateTag(e)}
-                  <Tag>{SOURCE_LABEL[e.source] ?? e.source}</Tag>
+                  <Tag>{sourceLabel(e.source)}</Tag>
                 </div>
                 <div style={{ lineHeight: 1.6, fontWeight: e.number === number ? 600 : 400 }}>{e.content}</div>
                 <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 2 }}>

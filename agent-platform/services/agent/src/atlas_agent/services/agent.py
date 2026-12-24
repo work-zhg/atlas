@@ -275,7 +275,7 @@ class AgentService:
                 )
                 for v in rows
             ],
-            next_cursor=str(rows[-1].version) if more else None,
+            next_cursor=rows[-1].version if more else None,
         )
 
     async def get_version(self, agent_id: UUID, version: int) -> AgentVersionDetailOut:

@@ -1434,7 +1434,7 @@ function SubagentPicker({
     try {
       const src = await qc.fetchQuery({
         queryKey: qk.agents.detail(id),
-        queryFn: () => http.get<AgentDetail>(`/v1/agents/${id}`),
+        queryFn: () => http.get(`/v1/agents/${id}`),
       });
       const s = src.spec as unknown as ResolvedSpec;
       onChange([
@@ -1447,7 +1447,8 @@ function SubagentPicker({
           tool_names: s.tool_names ?? [],
           session_mode: "persistent",
           kind: s.kind ?? "native",
-          ...(s.kind === "cli" && s.cli ? { cli: s.cli } : {}),
+          cli: s.kind === "cli" ? s.cli : null,
+          compaction: null,
           source_agent_id: src.id,
           skills: s.skills ?? [],
           mcp_tool_digests: {},

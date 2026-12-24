@@ -1,8 +1,14 @@
 /**
  * 请求的唯一出口：Atlas 自己和它直连的几个服务各在哪。
- * 登录、CSRF、令牌过期重放、错误转成 ApiError 都在 @atlas/web-core。
+ * 登录、CSRF、令牌过期重放、错误转成 ApiError 都在 @atlas/web-core；返回值、请求体的类型按路径从
+ * 后端的接口说明推出来（@atlas/api-types），调用处不用写。
  */
-import { makeHttp, webClient } from "@atlas/web-core";
+import type { paths as Agent } from "@atlas/api-types/agent";
+import type { paths as Knowledge } from "@atlas/api-types/knowledge";
+import type { paths as McpGateway } from "@atlas/api-types/mcpgateway";
+import type { paths as ModelGateway } from "@atlas/api-types/modelgateway";
+import type { paths as Skill } from "@atlas/api-types/skill";
+import { typedHttp, webClient } from "@atlas/web-core";
 
 /** 部署子路径（与 next.config 的 basePath 一致）。原生 <a href> / window.open 不会自动加，要手动拼。 */
 export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -33,12 +39,12 @@ export const MODEL_GATEWAY_API_BASE =
 /** 注入给对话组件（AtlasClientProvider） */
 export const atlasClient = webClient(API_BASE);
 
-export const http = makeHttp(atlasClient);
+export const http = typedHttp<Agent>(atlasClient);
 /** 技能应用（atlas-skill） */
-export const skillHttp = makeHttp(webClient(SKILL_API_BASE));
+export const skillHttp = typedHttp<Skill>(webClient(SKILL_API_BASE));
 /** 知识库服务（atlas-knowledge） */
-export const knowledgeHttp = makeHttp(webClient(KNOWLEDGE_API_BASE));
+export const knowledgeHttp = typedHttp<Knowledge>(webClient(KNOWLEDGE_API_BASE));
 /** MCP 网关的管理端接口 */
-export const mcpGatewayHttp = makeHttp(webClient(MCP_GATEWAY_API_BASE));
+export const mcpGatewayHttp = typedHttp<McpGateway>(webClient(MCP_GATEWAY_API_BASE));
 /** 模型平台的管理端接口 */
-export const modelGatewayHttp = makeHttp(webClient(MODEL_GATEWAY_API_BASE));
+export const modelGatewayHttp = typedHttp<ModelGateway>(webClient(MODEL_GATEWAY_API_BASE));

@@ -59,10 +59,22 @@ def export(names: list[str]) -> dict[str, Schema]:
 
 #: 返回里有默认值的字段一定会有，请求里可以不给：pydantic 默认两边都写成「可能没有」。
 #: 载入服务之前打开它自己的开关（模型建好时就定了，之后改没用），返回里就写成必有。
+#: ★ 这个开关把 TypedDict 里声明了「可能没有」（NotRequired、total=False）的也算成必有：那几个
+#:   真的可能没有，要按声明的来，所以单独改回去。
 _OPENAPI = """
 import runpy, sys
 from pydantic import BaseModel
+from pydantic.json_schema import GenerateJsonSchema
+
 BaseModel.model_config["json_schema_serialization_defaults_required"] = True
+by_switch = GenerateJsonSchema.field_is_required
+
+def field_is_required(self, field, total):
+    if field["type"] == "typed-dict-field":
+        return field.get("required", total)
+    return by_switch(self, field, total)
+
+GenerateJsonSchema.field_is_required = field_is_required
 service, sys.argv = sys.argv[1], ["", "openapi"]
 runpy.run_module(service, run_name="__main__")
 """

@@ -9,7 +9,7 @@
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Modal, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -52,7 +52,7 @@ export function Conversation({ threadId }: { threadId: string }) {
   // 本机会话：电脑在不在线跟着变（重新连上后自动恢复，不用刷新）
   useQuery({
     queryKey: qk.threads.detail(threadId),
-    queryFn: () => http.get<Thread>(`/v1/threads/${threadId}`),
+    queryFn: () => http.get(`/v1/threads/${threadId}`),
     enabled: Boolean(device),
     refetchInterval: 15_000,
   });

@@ -26,7 +26,6 @@ import {
 } from "antd";
 import { type GwGrpcMapping, RestMappingFields, annotationsOf, previewSchema, restMappingOf } from "@atlas/mcp-forms-ui";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { useMcpServer } from "@/api/catalog";
@@ -76,7 +75,6 @@ import { ServiceGrants } from "./McpGrants";
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
-  const router = useRouter();
   const { modal, message } = AntdApp.useApp();
   const detailQ = useGwService(name);
   const actions = useGwServiceActions(name);

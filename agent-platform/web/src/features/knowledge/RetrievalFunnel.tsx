@@ -100,7 +100,7 @@ export function RetrievalFunnel({ id }: { id: string }) {
               <div style={{ color: "var(--fg-3)" }}>{st.dataset_name}</div>
             )}
             <div style={{ color: "var(--fg-3)", fontWeight: "normal" }}>
-              {st.count} 个 · {Math.round(st.elapsed_ms)}ms
+              {st.count} 个{st.elapsed_ms !== null && ` · ${Math.round(st.elapsed_ms)}ms`}
             </div>
           </div>
         </Tooltip>
