@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from ..common import display_status, iso
+from atlas_base import iso
+
+from ..common import person_status
 from ..db.models import App, Credential, DataType, LoginLog, Menu, Operation, Role, User
 from ..directory.people import UserBrief
+from ..states import CatalogSource, ManagerSource, MenuType, PersonStatus, Status, UserType
 
 __all__ = [
     "app_view",
@@ -19,14 +22,14 @@ __all__ = [
 
 
 class ManagerOut(UserBrief):
-    """直属上级。source：own_dept = 本部门负责人；ancestor = 上级部门负责人。"""
+    """直属上级。"""
 
-    source: str | None
+    source: ManagerSource | None
 
 
 class UserOut(TypedDict):
     id: str
-    user_type: str
+    user_type: UserType
     account: str
     name: str
     email: str | None
@@ -34,10 +37,10 @@ class UserOut(TypedDict):
     dept_id: str | None
     external_ref: str | None
     description: str | None
-    status: str
+    status: PersonStatus
     must_change_password: bool
     last_login_at: str | None
-    created_at: str | None
+    created_at: str
     disabled_reason: str | None
     version: int
 
@@ -45,7 +48,7 @@ class UserOut(TypedDict):
 def user_view(u: User, cred: Credential | None) -> UserOut:
     return {
         "id": str(u.uuid),
-        "user_type": u.user_type,
+        "user_type": UserType(u.user_type),
         "account": u.account,
         "name": u.name,
         "email": u.email,
@@ -53,7 +56,7 @@ def user_view(u: User, cred: Credential | None) -> UserOut:
         "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
         "external_ref": u.external_ref,
         "description": u.description,
-        "status": display_status(u, cred),
+        "status": person_status(u, cred),
         "must_change_password": bool(
             cred and cred.must_change_password and u.activated_at is not None
         ),
@@ -65,7 +68,7 @@ def user_view(u: User, cred: Credential | None) -> UserOut:
 
 
 class LoginLogOut(TypedDict):
-    time: str | None
+    time: str
     ip: str | None
     ok: bool
     reason: str | None
@@ -91,12 +94,12 @@ class AppOut(TypedDict):
     description: str | None
     app_key: str | None
     secret_tail: str | None
-    status: str
+    status: Status
     is_builtin: bool
     system_only: bool
     home_url: str | None
     tenant_admin_role_id: str | None
-    created_at: str | None
+    created_at: str
     version: int
 
 
@@ -109,7 +112,7 @@ def app_view(a: App) -> AppOut:
         "description": a.description,
         "app_key": a.app_key,
         "secret_tail": a.secret_tail,
-        "status": a.status,
+        "status": Status(a.status),
         "is_builtin": a.is_builtin,
         "system_only": a.system_only,
         "home_url": a.home_url,
@@ -125,7 +128,7 @@ class OperationOut(TypedDict):
     module: str
     code: str
     name: str
-    source: str
+    source: CatalogSource
 
 
 def op_view(o: Operation) -> OperationOut:
@@ -134,35 +137,35 @@ def op_view(o: Operation) -> OperationOut:
         "module": o.module,
         "code": o.code,
         "name": o.name,
-        "source": o.source,
+        "source": CatalogSource(o.source),
     }
 
 
 class MenuOut(TypedDict):
     id: str
     parent_id: str | None
-    type: str
+    type: MenuType
     code: str
     name: str
     icon: str | None
     path: str | None
     is_public: bool
     sort: int
-    source: str
+    source: CatalogSource
 
 
 def menu_view(m: Menu) -> MenuOut:
     return {
         "id": str(m.uuid),
         "parent_id": str(m.parent_uuid) if m.parent_uuid else None,
-        "type": m.type,
+        "type": MenuType(m.type),
         "code": m.code,
         "name": m.name,
         "icon": m.icon,
         "path": m.path,
         "is_public": m.is_public,
         "sort": m.sort,
-        "source": m.source,
+        "source": CatalogSource(m.source),
     }
 
 

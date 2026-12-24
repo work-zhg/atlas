@@ -4,7 +4,7 @@ tf_process_event。"""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -21,17 +21,24 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
+from ..structure import ReviewRule
 from .status import NodeStatus, ProcessStatus, ReviewStatus, check_in
 
 __all__ = [
     "NODE_STATUSES",
+    "Decision",
     "Process",
     "ProcessEvent",
     "ProcessNode",
     "ReviewRound",
+    "ReviewStage",
     "Submission",
     "Vote",
 ]
+
+#: 准出 / 准入
+type ReviewStage = Literal["exit", "admit"]
+type Decision = Literal["approve", "reject"]
 
 #: 节点的七种状态（定义在 status.py；保留这个名字给旧引用）
 NODE_STATUSES = tuple(NodeStatus)
@@ -118,12 +125,10 @@ class ReviewRound(TenantOwned, Keys, Stamped, Base):
     node_uuid: Mapped[UUID] = mapped_column(
         ForeignKey("tf_process_node.uuid", ondelete="CASCADE"), nullable=False, index=True
     )
-    #: exit / admit
-    stage: Mapped[str] = mapped_column(String(8), nullable=False)
+    stage: Mapped[ReviewStage] = mapped_column(String(8), nullable=False)
     round: Mapped[int] = mapped_column(Integer, nullable=False)
     roles: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
-    #: any / all
-    rule: Mapped[str] = mapped_column(String(4), nullable=False)
+    rule: Mapped[ReviewRule] = mapped_column(String(4), nullable=False)
     #: 开评审时锁定的评审人（uid 字符串）
     reviewers: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
     #: 审的提交（submission uuid 字符串）
@@ -148,8 +153,7 @@ class Vote(TenantOwned, Keys, Stamped, Base):
         ForeignKey("tf_review_round.uuid", ondelete="CASCADE"), nullable=False
     )
     reviewer: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: approve / reject
-    decision: Mapped[str] = mapped_column(String(8), nullable=False)
+    decision: Mapped[Decision] = mapped_column(String(8), nullable=False)
     comment: Mapped[str | None] = mapped_column(Text)
     #: 打回到哪个祖先节点（node_id）
     return_to: Mapped[str | None] = mapped_column(String(32))

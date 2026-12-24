@@ -18,6 +18,7 @@ import httpx
 from atlas_ucclient import (
     DeptInfo,
     Fault,
+    Level,
     UserCenterClient,
     UserCenterFault,
     UserDetail,
@@ -27,7 +28,6 @@ from atlas_ucclient import (
 
 from ..errors import CodeRepoError, Forbidden, NotFound, Unauthorized, Unavailable
 from .actor import AuthSnapshot
-from .levels import InstanceLevel
 
 __all__ = ["UserCenterGateway"]
 
@@ -80,7 +80,7 @@ class UserCenterGateway:
         if got.tenant != tenant:
             raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
         all_level, by_instance = (
-            await self._levels(client, uid) if got.can_access else (InstanceLevel.NONE, {})
+            await self._levels(client, uid) if got.can_access else (Level.NONE, {})
         )
         return AuthSnapshot(
             name=got.name,
@@ -90,18 +90,16 @@ class UserCenterGateway:
             by_instance=by_instance,
         )
 
-    async def _levels(
-        self, client: UserCenterClient, uid: str
-    ) -> tuple[InstanceLevel, dict[UUID, InstanceLevel]]:
+    async def _levels(self, client: UserCenterClient, uid: str) -> tuple[Level, dict[UUID, Level]]:
         """一次取齐：编码级授权（「全部实例」）+ 授给单个实例的。"""
         found = await client.accessible_by(self.data_code, uid)
-        levels: dict[UUID, InstanceLevel] = {}
+        levels: dict[UUID, Level] = {}
         for data_id, level in found.items.items():
             try:
-                levels[UUID(data_id)] = InstanceLevel.parse(level)
+                levels[UUID(data_id)] = Level.of(level)
             except ValueError:
                 logger.warning("「代码仓库实例」里有不是实例编号的数据：%s", data_id)
-        return InstanceLevel.parse(found.type_level), levels
+        return Level.of(found.type_level), levels
 
     # ── 成员目录
 

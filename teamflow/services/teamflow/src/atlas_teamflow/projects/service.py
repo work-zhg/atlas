@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,17 +32,21 @@ from ..templates.service import TemplateService
 from .models import Project, ProjectRole, RoleAssignment, TemplateBinding
 from .repository import ProjectRepository
 
-__all__ = ["BoundTemplate", "ProjectService", "Readiness", "RoleTable"]
+__all__ = ["BoundTemplate", "MissingWhat", "ProjectService", "Readiness", "RoleTable"]
 
 log = logging.getLogger("atlas_teamflow.projects")
+
+
+#: 没有人 / 没有数字员工 / 模板还没发布过
+type MissingWhat = Literal["no_member", "no_agent", "not_published"]
 
 
 @dataclass(frozen=True)
 class Readiness:
     """按最新发布版算的配齐情况。"""
 
-    #: [(角色键, 缺什么：no_member / no_agent)]；没发布过的是 [("", "not_published")]
-    missing: list[tuple[str, str]] = field(default_factory=list)
+    #: [(角色键, 缺什么)]；没发布过的是 [("", "not_published")]
+    missing: list[tuple[str, MissingWhat]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -79,7 +83,7 @@ class ReadinessRule:
 
     @staticmethod
     def missing(structure: FlowStructure, table: RoleTable) -> Readiness:
-        out: list[tuple[str, str]] = []
+        out: list[tuple[str, MissingWhat]] = []
         exec_roles = structure.exec_roles()
         for key in dict.fromkeys([*exec_roles, *structure.review_roles()]):
             if not table.members.get(key):

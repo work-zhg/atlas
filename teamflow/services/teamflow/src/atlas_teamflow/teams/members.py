@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any, TypedDict
 from uuid import UUID
 
-from atlas_ucclient import Grant
+from atlas_ucclient import Grant, GrantLevel, SubjectType
 
 from ..errors import Invalid, NotFound
 from ..usercenter import TEAM_CODE, UserCenter
@@ -25,12 +25,12 @@ LEVELS = ("OWNER", "WRITE", "READ")
 class TeamMember:
     uid: UUID
     name: str
-    account: str | None
-    level: str
+    account: str
+    level: GrantLevel
 
 
 class GrantSubject(TypedDict):
-    type: str
+    type: SubjectType
     id: str
     name: str
 
@@ -40,14 +40,14 @@ class GrantOut(TypedDict):
 
     id: str
     subject: GrantSubject
-    permission: str
+    permission: GrantLevel
     include_sub: bool
 
 
 class PersonOut(TypedDict):
     id: str
     name: str
-    account: str | None
+    account: str
 
 
 def _grant(level: str, subject: dict[str, Any]) -> Grant:
@@ -68,9 +68,7 @@ class TeamMembers:
         out = []
         for h in await self.uc.holders(TEAM_CODE, team_uuid, min_level):
             u = h["user"]
-            out.append(
-                TeamMember(UUID(u["id"]), u.get("name") or "", u.get("account"), h["permission"])
-            )
+            out.append(TeamMember(UUID(u["id"]), u["name"], u["account"], h["permission"]))
         return out
 
     async def grants(self, team_uuid: UUID) -> list[GrantOut]:
@@ -83,7 +81,7 @@ class TeamMembers:
                     "name": g["subject"]["name"],
                 },
                 "permission": g["permission"],
-                "include_sub": bool(g.get("include_sub")),
+                "include_sub": g["include_sub"],
             }
             for g in await self.uc.acl(TEAM_CODE, team_uuid)
         ]
@@ -132,6 +130,6 @@ class TeamMembers:
 
     async def people(self, q: str | None) -> list[PersonOut]:
         return [
-            {"id": u["id"], "name": u["name"], "account": u.get("account")}
+            {"id": u["id"], "name": u["name"], "account": u["account"]}
             for u in await self.uc.search_users(q)
         ]

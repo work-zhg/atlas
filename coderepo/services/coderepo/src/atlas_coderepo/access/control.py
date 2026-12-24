@@ -3,6 +3,9 @@
     认调用方    人经 API 网关来（X-Caller-App = gateway）走管理接口；Agent 平台（atlas）走内部接口；
                内部接口只收 atlas，人经网关来的请求调不到
     实例级别    「代码仓库实例」数据权限：单个实例和全部实例取高的；不够就 403
+               只读   看成员、账号和项目
+               读写   管账号、公钥和所有项目的成员；接入新实例要「全部实例」读写
+               Owner  还能换令牌、改设置、断开
     替主体操作  本人；数字员工的所有者（向成员目录核对 owner_uid）；对这个实例读写 —— 三者满足其一
 
 ★ 项目维护者能不能管某个项目的成员不在这里判（要用账号和项目角色）：这里只给出实例级别，
@@ -19,11 +22,11 @@ from enum import StrEnum
 from uuid import UUID
 
 from atlas_tenancy import parse_tenant
+from atlas_ucclient import Level
 
 from ..errors import Forbidden, Unauthorized
 from .actor import Actor, AuthSnapshot, Via
 from .directory import MemberDirectory
-from .levels import LEVEL_TEXT, InstanceLevel
 from .usercenter import UserCenterGateway
 
 __all__ = ["AccessControl", "Basis", "SubjectGuard"]
@@ -77,21 +80,21 @@ class AccessControl:
         return snap
 
     @staticmethod
-    def require(actor: Actor, instance_uuid: UUID, need: InstanceLevel, *, what: str = "") -> None:
+    def require(actor: Actor, instance_uuid: UUID, need: Level, *, what: str = "") -> None:
         if actor.level(instance_uuid) < need:
             raise Forbidden(
                 "INSTANCE_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要这个实例的「{LEVEL_TEXT[need]}」权限",
+                f"{what or '这个操作'}要这个实例的「{need.text}」权限",
                 need=need.name,
                 scope="instance",
             )
 
     @staticmethod
-    def require_all(actor: Actor, need: InstanceLevel, *, what: str = "") -> None:
+    def require_all(actor: Actor, need: Level, *, what: str = "") -> None:
         if actor.all_level < need:
             raise Forbidden(
                 "INSTANCE_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要「全部实例」的「{LEVEL_TEXT[need]}」权限",
+                f"{what or '这个操作'}要「全部实例」的「{need.text}」权限",
                 need=need.name,
                 scope="all",
             )
@@ -135,6 +138,6 @@ class SubjectGuard:
         subject = await self._directory.member(subject_uid)
         if subject is not None and subject.is_digital and subject.owner_uid == actor.uid:
             return Basis.OWNER
-        if instance_uuid is not None and actor.level(instance_uuid) >= InstanceLevel.WRITE:
+        if instance_uuid is not None and actor.level(instance_uuid) >= Level.WRITE:
             return Basis.INSTANCE_WRITE
         return None

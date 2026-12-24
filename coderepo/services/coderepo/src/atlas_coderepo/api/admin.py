@@ -46,7 +46,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
-from ..access import Actor, InstanceLevel, Member, MemberKind
+from ..access import Actor, Level, Member, MemberKind
 from ..access.control import AccessControl
 from ..accounts import LinkState
 from ..errors import CodeRepoError, NotFound
@@ -117,8 +117,8 @@ async def me(actor: AdminActorDep) -> MeOut:
     return MeOut(
         uid=actor.uid,
         name=actor.name,
-        all_level=actor.all_level.name,
-        can_connect=actor.all_level >= InstanceLevel.WRITE,
+        all_level=actor.all_level.code,
+        can_connect=actor.all_level >= Level.WRITE,
     )
 
 
@@ -171,7 +171,7 @@ def _spec(body: TestIn) -> ConnectSpec:
 async def test_new(
     body: TestIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> HostInfoOut:
-    require_all(actor, InstanceLevel.WRITE, what="接入实例")
+    require_all(actor, Level.WRITE, what="接入实例")
     return HostInfoOut.of(await cr.registry(session).test_spec(_spec(body)))
 
 
@@ -179,7 +179,7 @@ async def test_new(
 async def connect(
     body: ConnectIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> InstanceOut:
-    require_all(actor, InstanceLevel.WRITE, what="接入实例")
+    require_all(actor, Level.WRITE, what="接入实例")
     inst = await cr.registry(session).connect(_spec(body), actor.uid)
     # 登记成用户中心的数据对象、接入的人是 Owner：之后才能按单个实例授权。
     # 失败就整个不接入（请求回滚）
@@ -202,7 +202,7 @@ async def get_instance(
 async def patch_instance(
     instance_uuid: UUID, body: PatchIn, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> InstanceOut:
-    require(actor, instance_uuid, InstanceLevel.OWNER, what="改实例设置")
+    require(actor, instance_uuid, Level.OWNER, what="改实例设置")
     registry = cr.registry(session)
     inst = await registry.get(instance_uuid)
     renamed = body.name is not None and body.name.strip() != inst.name
@@ -220,7 +220,7 @@ async def replace_credential(
     cr: CodeRepoDep,
     session: SessionDep,
 ) -> HostInfoOut:
-    require(actor, instance_uuid, InstanceLevel.OWNER, what="换令牌")
+    require(actor, instance_uuid, Level.OWNER, what="换令牌")
     registry = cr.registry(session)
     inst = await registry.get(instance_uuid)
     info = await registry.replace_credential(
@@ -233,7 +233,7 @@ async def replace_credential(
 async def test_instance(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> HostInfoOut:
-    require(actor, instance_uuid, InstanceLevel.READ, what="测试连接")
+    require(actor, instance_uuid, Level.READ, what="测试连接")
     registry = cr.registry(session)
     return HostInfoOut.of(await registry.test(await registry.get(instance_uuid)))
 
@@ -242,7 +242,7 @@ async def test_instance(
 async def disconnect(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> Response:
-    require(actor, instance_uuid, InstanceLevel.OWNER, what="断开实例")
+    require(actor, instance_uuid, Level.OWNER, what="断开实例")
     registry = cr.registry(session)
     await registry.disconnect(await registry.get(instance_uuid))
     await session.commit()
@@ -418,7 +418,7 @@ async def members(
 
     成员目录按租户缓存着（见 MemberDirectory），筛选、分页在内存里做。
     """
-    require(actor, instance_uuid, InstanceLevel.READ, what="看成员")
+    require(actor, instance_uuid, Level.READ, what="看成员")
     await _instance(cr, session, instance_uuid)
     accounts = {a.subject_uid: a for a in await cr.accounts(session).of_instance(instance_uuid)}
     people = {m.uid: m for m in await cr.directory.members()}
@@ -464,7 +464,7 @@ async def members(
 async def member_detail(
     instance_uuid: UUID, uid: str, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> MemberDetailOut:
-    require(actor, instance_uuid, InstanceLevel.READ, what="看成员")
+    require(actor, instance_uuid, Level.READ, what="看成员")
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     m = await cr.directory.member(uid)
@@ -495,7 +495,7 @@ async def member_detail(
 async def _write_instance(
     cr: CodeRepo, session: SessionDep, actor: Actor, instance_uuid: UUID, what: str
 ) -> Instance:
-    require(actor, instance_uuid, InstanceLevel.WRITE, what=what)
+    require(actor, instance_uuid, Level.WRITE, what=what)
     return await _instance(cr, session, instance_uuid)
 
 
@@ -602,7 +602,7 @@ async def remove_key(
 async def candidates(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
 ) -> list[CandidateOut]:
-    require(actor, instance_uuid, InstanceLevel.READ, what="看邮箱匹配")
+    require(actor, instance_uuid, Level.READ, what="看邮箱匹配")
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     pairs = await accounts.candidates(inst)
@@ -639,7 +639,7 @@ async def unmatched(
     q: Annotated[str | None, Query(max_length=100, description="用户名或邮箱里有这几个字")] = None,
     cursor: Annotated[int, Query(ge=1, description="上一页的 next_cursor")] = 1,
 ) -> UnmatchedPageOut:
-    require(actor, instance_uuid, InstanceLevel.READ, what="看对不上的账号")
+    require(actor, instance_uuid, Level.READ, what="看对不上的账号")
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
     found = await accounts.unmatched(inst, q=(q or "").strip() or None, page=cursor)
@@ -687,7 +687,7 @@ async def offboard(
 ) -> list[BlockResultOut]:
     """按对应关系找出他在每台实例上的账号逐个停用；只停我有读写的实例，其余如实标「跳过」。"""
     results = await cr.accounts(session).block_all(
-        uid, lambda inst: actor.level(inst.instance_uuid) >= InstanceLevel.WRITE
+        uid, lambda inst: actor.level(inst.instance_uuid) >= Level.WRITE
     )
     logger.info(
         "%s 为 %s 做离职处理：%s", actor.uid, uid, [(r.instance_name, r.outcome) for r in results]

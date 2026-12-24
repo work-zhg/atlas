@@ -21,7 +21,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
-from ..access import Basis, InstanceLevel
+from ..access import Basis, Level
+from ..accounts import LinkState
 from ..errors import CodeRepoError, Forbidden
 from ..instances import Capability, Instance
 from .deps import CodeRepoDep, InternalActorDep, SessionDep
@@ -75,7 +76,7 @@ async def accounts_of(
         inst = instances.get(acc.instance_uuid)
         if inst is None:
             continue
-        if basis is None and actor.level(inst.instance_uuid) < InstanceLevel.WRITE:
+        if basis is None and actor.level(inst.instance_uuid) < Level.WRITE:
             continue
         refreshed = await service.refresh_invite(inst, acc)
         if refreshed is None:
@@ -92,7 +93,7 @@ async def accounts_of(
                 instance_id=inst.instance_uuid,
                 instance_name=inst.name,
                 username=refreshed.username,
-                state=refreshed.state,
+                state=LinkState(refreshed.state),
                 created_by_platform=refreshed.created_by_platform,
                 external=external,
             )
@@ -134,7 +135,7 @@ async def create_account(
         instance_id=inst.instance_uuid,
         instance_name=inst.name,
         username=acc.username,
-        state=acc.state,
+        state=LinkState(acc.state),
         created_by_platform=True,
         external=bool(member and member.is_digital),
     )

@@ -30,6 +30,7 @@ from uuid import UUID
 from atlas_redis import FAIL_OPEN_FALLBACK, RedisClient
 
 from ..db.redis_keys import RedisKeys
+from .model import Scalar
 
 __all__ = ["ResultCache", "digest", "jsonable"]
 
@@ -43,7 +44,7 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def jsonable(v: Any) -> Any:
+def jsonable(v: Any) -> Scalar:
     """库里取回来的值 → JSON 能放的值（金额 Decimal 变小数，日期变 ISO 文本）。"""
     if v is None or isinstance(v, bool | int | str):
         return v

@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header
@@ -42,6 +42,11 @@ async def _executor(svc: Any, access: Any, p: Any, process_id: UUID, node_id: st
         raise Forbidden("NOT_EXECUTOR", "只有这个节点的执行人可以做这件事")
 
 
+class MessageSentOut(TypedDict):
+    #: 数字员工为它开的那次运行
+    run_id: str
+
+
 @router.post("/processes/{process_id}/nodes/{node_id}/messages", status_code=202)
 async def send_message(
     process_id: UUID,
@@ -51,7 +56,7 @@ async def send_message(
     access: AccessDep,
     svc: ServicesDep,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-) -> dict[str, str]:
+) -> MessageSentOut:
     await _executor(svc, access, p, process_id, node_id)
     key = body.idempotency_key or idempotency_key or str(uuid4())
     run_id = await svc.collab.send_human(process_id, node_id, body.content, author=p.uid, idem=key)

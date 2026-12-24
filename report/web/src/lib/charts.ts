@@ -6,7 +6,7 @@
 import { palette } from "@atlas/ui";
 
 import { formatValue, metricLook } from "./format";
-import type { ChartType, ChartViewSpec, QueryResult, StructuredQuery } from "./types";
+import type { ChartType, ChartViewSpec, QueryResult } from "./types";
 
 /**
  * 图表配色：主色打头，相邻两色色相拉开。和 Atlas 对话里的图表卡片同一组颜色，只是把绿色挪到第 6 位
@@ -108,7 +108,7 @@ export const TYPE_INFO = Object.fromEntries(CHART_TYPES.map((t) => [t.type, t]))
 /** 位置 → 放了什么（维度是字段编码，指标是 metric_uuid）。按位置先后从取数定义里分出来 */
 export type SlotValues = Record<string, string[]>;
 
-export function slotsOf(type: ChartType, q: Pick<StructuredQuery, "dims" | "metrics">): SlotValues {
+export function slotsOf(type: ChartType, q: { dims: { field: string }[]; metrics: string[] }): SlotValues {
   const out: SlotValues = {};
   const dims = q.dims.map((d) => d.field);
   const metrics = [...q.metrics];
@@ -171,7 +171,7 @@ export function colorScale(values: unknown[]): { domain: string[]; range: string
   return { domain, range: domain.map((v) => color.get(v)!) };
 }
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, QueryResult["rows"][number][number]>;
 
 /** 维度没有值的那一组也要有个名字，不然图上写的是 null */
 export const EMPTY_TEXT = "（空）";

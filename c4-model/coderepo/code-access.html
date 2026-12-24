@@ -114,9 +114,9 @@
     {
       "id": "lvl",
       "kind": "enum",
-      "name": "InstanceLevel",
+      "name": "Level",
       "stereotype": "值对象",
-      "responsibility": "对一个实例的有效级别 = max(单个实例, 全部实例)。",
+      "responsibility": "公共库 atlas_ucclient 里的，各业务系统判数据权限用同一个。对一个实例的有效级别 = max(单个实例, 全部实例)。",
       "at": [
         2.2,
         0.75
@@ -141,17 +141,17 @@
       "attributes": [
         [
           "+",
-          "all_level: InstanceLevel"
+          "all_level: Level"
         ],
         [
           "+",
-          "by_instance: {instance_uuid: InstanceLevel}"
+          "by_instance: {instance_uuid: Level}"
         ]
       ],
       "methods": [
         [
           "+",
-          "level(instance_uuid) -> InstanceLevel"
+          "level(instance_uuid) -> Level"
         ]
       ]
     },

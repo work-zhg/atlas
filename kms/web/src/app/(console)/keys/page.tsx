@@ -16,14 +16,14 @@ import { NewKeyDrawer } from "@/components/NewKeyDrawer";
 import { api } from "@/lib/api";
 import { date, daysUntil, fmtN } from "@/lib/format";
 import { guard, levelOf, useMe } from "@/lib/session";
-import type { KeyList, KeySummary } from "@/lib/types";
+import type { KeySummary } from "@/lib/types";
 
 export default function KeysPage() {
   const router = useRouter();
   const { data: me } = useMe();
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const list = useQuery({ queryKey: ["keys"], queryFn: () => api.get<KeyList>("/keys"), refetchInterval: 60_000 });
+  const list = useQuery({ queryKey: ["keys"], queryFn: () => api.get("/keys"), refetchInterval: 60_000 });
   const keys = list.data?.items ?? [];
 
   const shown = useMemo(() => {

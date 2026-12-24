@@ -19,7 +19,7 @@ from ..common import UNSET, Page, advisory_lock, require_text
 from ..db.models import Dept, User
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
-from ..states import Status
+from ..states import ManagerSource, Status
 from .leader_rule import LeaderRule
 from .people import UserBrief, user_brief
 from .ports import AccessGuard
@@ -226,8 +226,8 @@ class OrgService:
 
     # ───────────────────────────── 直属上级
 
-    async def manager_of(self, user: User) -> tuple[User | None, str | None]:
-        """返回 (直属上级, 来源 own_dept | ancestor)。根部门负责人、数字员工没有直属上级。"""
+    async def manager_of(self, user: User) -> tuple[User | None, ManagerSource | None]:
+        """返回 (直属上级, 是怎么定的)。根部门负责人、数字员工没有直属上级。"""
         if user.dept_uuid is None:
             return None, None
         ids = path_uuids((await self.get(user.dept_uuid)).path)
@@ -250,7 +250,7 @@ class OrgService:
             leader = leaders.get(leader_uuid)
             if leader is None or leader.status == Status.DISABLED:
                 continue
-            return leader, "own_dept" if i == 0 else "ancestor"
+            return leader, ManagerSource.OWN_DEPT if i == 0 else ManagerSource.ANCESTOR
         return None, None
 
     # ───────────────────────────── 写操作

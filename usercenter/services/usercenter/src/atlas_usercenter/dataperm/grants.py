@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..common import GrantedOut
 from ..db.models import App, DataAcl, DataObject, DataType, User
 from ..errors import Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor, record
@@ -84,7 +85,7 @@ class DataGrants:
         level: Any,
         subjects: Sequence[Subject],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         obj = await self.owners.lock_one(obj_uuid)
         await self.owners.check(self._person(by), obj)
         lv = Level.parse(level)

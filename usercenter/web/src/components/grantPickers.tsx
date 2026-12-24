@@ -6,10 +6,9 @@ import type { ReactNode } from "react";
 
 import { AppIcon } from "@/components/common";
 import { api } from "@/lib/api";
-import type { AppInfo, PositionRow, Role } from "@/lib/types";
 
 export function usePositions(enabled = true) {
-  return useQuery({ queryKey: ["positions"], queryFn: () => api.get<PositionRow[]>("/positions"), enabled });
+  return useQuery({ queryKey: ["positions"], queryFn: () => api.get("/positions"), enabled });
 }
 
 /** 所有应用的角色（按应用分组）。需要 app:manage 或 role:view。 */
@@ -17,7 +16,7 @@ export function useAllRoles(enabled = true) {
   return useQuery({
     queryKey: ["roles", "all"],
     enabled,
-    queryFn: () => api.get<{ app: AppInfo; roles: Role[] }[]>("/roles"),
+    queryFn: () => api.get("/roles"),
   });
 }
 

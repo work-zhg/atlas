@@ -12,7 +12,6 @@ import { useState } from "react";
 
 import { api } from "@/lib/api";
 import { KEY_RE } from "@/lib/format";
-import type { KeyDetail } from "@/lib/types";
 
 import { CallersMatrix, cleanMatrix, type Matrix } from "./CallersMatrix";
 import { ErrorBox, Hint } from "./common";
@@ -46,7 +45,7 @@ export function NewKeyDrawer({
   const ready = !!c && !codeProblem && Object.values(callers).some((ops) => ops.length);
 
   const create = useMutation({
-    mutationFn: () => api.post<KeyDetail>("/keys", { code: c, purpose: purpose.trim(), callers: cleanMatrix(callers) }),
+    mutationFn: () => api.post("/keys", { code: c, purpose: purpose.trim(), callers: cleanMatrix(callers) }),
     onSuccess: (k) => {
       void qc.invalidateQueries({ queryKey: ["keys"] });
       // 建的人成了这把密钥的 Owner：重新取一次自己的级别

@@ -12,7 +12,6 @@ import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useTemplates } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Template } from "@/lib/types";
 
 export default function TemplatesPage() {
   const { team, loading } = useCurrentTeam();
@@ -37,7 +36,7 @@ export default function TemplatesPage() {
 
   const create = async () => {
     try {
-      const t = await api.post<Template>(`/teams/${team.id}/templates`, { name: name.trim() });
+      const t = await api.post(`/teams/${team.id}/templates`, { name: name.trim() });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "templates"] });
       router.push(`/team/templates/${t.id}`);
     } catch (e) {

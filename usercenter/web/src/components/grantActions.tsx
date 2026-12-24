@@ -60,7 +60,7 @@ export function GrantToModal({ kind, target, onClose }: { kind: "role" | "positi
     const subjects = toSubjects(value);
     if (!subjects.length) return message.warning("请选择组织或用户");
     try {
-      const r = await api.post<{ added: number; updated: number }>("/grants", { kind, target_ids: [target.id], subjects, include_sub: value.includeSub });
+      const r = await api.post("/grants", { kind, target_ids: [target.id], subjects, include_sub: value.includeSub });
       actions.refresh();
       message.success(`新增 ${r.added} 条授权${r.updated ? `，更新 ${r.updated} 条范围` : ""}`);
       onClose();

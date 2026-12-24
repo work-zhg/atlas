@@ -35,7 +35,7 @@ import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/com
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api } from "@/lib/api";
 import { useDashboard, useDashboardSummary, useTimePresets } from "@/lib/hooks";
-import type { BoardFilter, BoardStyle, CardStyle, Chart, Dashboard } from "@/lib/types";
+import { asDashboard, type BoardFilter, type BoardStyle, type CardStyle, type Chart, type Dashboard } from "@/lib/types";
 
 interface Draft {
   name: string;
@@ -102,7 +102,7 @@ export default function EditDashboardPage() {
   const save = async (): Promise<Dashboard | null> => {
     setSaving(true);
     try {
-      let saved = await api.put<Dashboard>(`/dashboards/${board.dashboard_uuid}`, {
+      let saved = await api.put(`/dashboards/${board.dashboard_uuid}`, {
         name: draft.name,
         group: draft.group || null,
         description: draft.description || null,
@@ -127,15 +127,15 @@ export default function EditDashboardPage() {
         version: board.version,
       });
       if (draft.published !== (saved.status === "published")) {
-        saved = await api.post<Dashboard>(`/dashboards/${board.dashboard_uuid}/publish`, {
+        saved = await api.post(`/dashboards/${board.dashboard_uuid}/publish`, {
           published: draft.published,
           version: saved.version,
         });
       }
-      qc.setQueryData(["dashboard", board.dashboard_uuid], saved);
+      qc.setQueryData(["dashboard", board.dashboard_uuid], asDashboard(saved));
       await qc.invalidateQueries({ queryKey: ["dashboards"] });
       setDirty(false);
-      return saved;
+      return asDashboard(saved);
     } catch (e) {
       if (e instanceof ApiError && e.code === "VERSION_CONFLICT") {
         message.error("这个看板刚被别人改过：刷新后再改（你这次的改动没存上）");
@@ -559,7 +559,7 @@ function FilterProps({
   const setProps = (patch: Partial<BoardFilter["props"]>) => onChange({ props: { ...p, ...patch } });
   const grain = p.grain ?? "month";
   const list = presets?.[grain] ?? [];
-  const options = (vals?.values ?? []).map(String);
+  const options = (vals?.ok ? vals.values : []).map(String);
   return (
     <Props title="筛选器设置">
       <div className="rp-props">

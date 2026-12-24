@@ -24,7 +24,7 @@ import { CheckOption, RoleChecks, usePositions } from "@/components/grantPickers
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
-import type { GrantRow, User } from "@/lib/types";
+import type { GrantRow } from "@/lib/types";
 
 type Subject = { type: "user" | "dept"; id: string };
 
@@ -116,12 +116,12 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
   const [adding, setAdding] = useState<null | "role" | "position">(null);
   const data = useQuery({
     queryKey: ["subject-grants", subject.type, subject.id],
-    queryFn: () => api.get<{ own: GrantRow[]; inherited: GrantRow[] }>(`/subjects/${subject.type}/${subject.id}/grants`),
+    queryFn: () => api.get(`/subjects/${subject.type}/${subject.id}/grants`),
   });
   const depts = useDirectoryDepts();
   const user = useQuery({
     queryKey: ["user", subject.id],
-    queryFn: () => api.get<User>(`/users/${subject.id}`),
+    queryFn: () => api.get(`/users/${subject.id}`),
     enabled: subject.type === "user" && can("user:view"),
   });
   const dept = depts.data?.find((d) => d.id === subject.id);
@@ -301,7 +301,7 @@ function GrantItemsModal({
   async function ok() {
     if (!ids.length) return message.warning(`请选择要授予的${kind === "role" ? "角色" : "岗位"}`);
     try {
-      const r = await api.post<{ added: number; updated: number }>("/grants", { kind, target_ids: ids, subjects: [subject], include_sub: includeSub });
+      const r = await api.post("/grants", { kind, target_ids: ids, subjects: [subject], include_sub: includeSub });
       onDone();
       message.success(`已授予 ${r.added} 项；应用刷新授权后生效`);
       onClose();

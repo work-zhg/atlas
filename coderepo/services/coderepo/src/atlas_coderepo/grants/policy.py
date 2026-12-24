@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..access import InstanceLevel
+from ..access import Level
 from ..accounts import Account, LinkState
 from ..errors import Forbidden, Invalid
 from ..instances import CodeHost, ProjectRef
@@ -26,7 +26,7 @@ class ActorRef:
     """入口传进来的操作人：uid 和他对这个实例的级别（由身份与权限算好）。"""
 
     uid: str
-    instance_level: InstanceLevel
+    instance_level: Level
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ class ManagePolicy:
         account: Account | None,
         roles: RoleSet,
     ) -> ManageDecision:
-        if actor.instance_level >= InstanceLevel.WRITE:
+        if actor.instance_level >= Level.WRITE:
             return ManageDecision(True, True, roles.top().key, None)
         my_role = None
         if account is not None and account.link_state is LinkState.LINKED:
@@ -75,7 +75,7 @@ class ManagePolicy:
             my_role = mine.role if mine else None
         can_manage = my_role is not None and roles.can_manage(my_role)
         return ManageDecision(
-            can_view=actor.instance_level >= InstanceLevel.READ or my_role is not None,
+            can_view=actor.instance_level >= Level.READ or my_role is not None,
             can_manage=can_manage,
             max_role=my_role if can_manage else None,
             my_role=my_role,

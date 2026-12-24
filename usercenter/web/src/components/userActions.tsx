@@ -20,7 +20,7 @@ export function useUserActions() {
     message.success(text);
   };
   const run = useMutation({
-    mutationFn: ({ path, body }: { path: string; body?: unknown }) => api.post(path, body),
+    mutationFn: (call: () => Promise<unknown>) => call(),
     onError: (e) => message.error(errorText(e)),
   });
   return {
@@ -37,20 +37,23 @@ export function useUserActions() {
         ),
         okText: "停用",
         okButtonProps: { danger: true },
-        onOk: () => run.mutateAsync({ path: `/users/${u.id}/disable`, body: { reason } }).then(() => done(`已停用 ${u.name}`)),
+        onOk: () => run.mutateAsync(() => api.post(`/users/${u.id}/disable`, { reason })).then(() => done(`已停用 ${u.name}`)),
       });
     },
-    enable: (u: User) => run.mutateAsync({ path: `/users/${u.id}/enable` }).then(() => done(`已启用 ${u.name}`)),
-    unlock: (u: User) => run.mutateAsync({ path: `/users/${u.id}/unlock` }).then(() => done(`已解锁 ${u.name}`)),
+    enable: (u: User) => run.mutateAsync(() => api.post(`/users/${u.id}/enable`)).then(() => done(`已启用 ${u.name}`)),
+    unlock: (u: User) => run.mutateAsync(() => api.post(`/users/${u.id}/unlock`)).then(() => done(`已解锁 ${u.name}`)),
     reset(u: User) {
       modal.confirm({
         title: `重置密码 · ${u.name}`,
         content: "将生成新的临时密码，原密码立即失效、用户中心的登录会话被注销；用户下次登录必须修改密码。",
         okText: "重置",
         onOk: async () => {
-          const r = await run.mutateAsync({ path: `/users/${u.id}/reset-password` });
+          let password = "";
+          await run.mutateAsync(async () => {
+            password = (await api.post(`/users/${u.id}/reset-password`)).temp_password;
+          });
           qc.invalidateQueries({ queryKey: ["user"] });
-          showOnce(modal, `密码已重置 · ${u.name}`, loginInfo(u.account, (r as { temp_password: string }).temp_password), "临时密码只显示这一次，请通过安全渠道发给本人；下次登录时会要求改密。");
+          showOnce(modal, `密码已重置 · ${u.name}`, loginInfo(u.account, password), "临时密码只显示这一次，请通过安全渠道发给本人；下次登录时会要求改密。");
         },
       });
     },

@@ -13,7 +13,7 @@ import { TemplateEditor } from "@/components/TemplateEditor";
 import { Icon, LoadError, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useMarketTemplate } from "@/lib/queries";
-import type { Issue, MarketCategory, MarketTemplate, Structure } from "@/lib/types";
+import type { MarketCategory, MarketTemplate, Structure } from "@/lib/types";
 
 const BLANK: Structure = {
   roles: {},
@@ -33,7 +33,7 @@ export default function MarketEditor() {
   if (t.draft === undefined) return <LoadError error={new ApiError(403, "FORBIDDEN", "只有运营管理员能编辑流程市场的模板")} />;
 
   const save = async (structure: Structure) => {
-    const r = await api.put<MarketTemplate & { errors: Issue[]; warnings: Issue[] }>(`/market/${id}/draft`, { structure });
+    const r = await api.put(`/market/${id}/draft`, { structure });
     return { errors: r.errors, warnings: r.warnings };
   };
   const publish = async (note: string) => {

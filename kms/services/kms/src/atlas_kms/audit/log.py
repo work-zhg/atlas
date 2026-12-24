@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import AuditAction, AuditEvent, AuditFilter, Outcome
 from .repository import AuditRepository
-from .usage import UsageStats
+from .usage import UsageCounts, UsageStats, usage_counts
 
 __all__ = [
     "AuditAction",
@@ -53,10 +53,6 @@ class DayUsage(TypedDict):
     decrypt: int
     rewrap: int
     data_key: int
-
-
-def _empty_counts() -> dict[str, int]:
-    return {"encrypt": 0, "decrypt": 0, "rewrap": 0, "data_key": 0, "denied": 0, "failed": 0}
 
 
 class AuditLog:
@@ -110,17 +106,15 @@ class AuditLog:
 
     # ── 用量（现算）
 
-    async def counts(self, key_uuids: list[UUID], since: datetime) -> dict[UUID, dict[str, int]]:
+    async def counts(self, key_uuids: list[UUID], since: datetime) -> dict[UUID, UsageCounts]:
         """每把密钥：成功的加密、解密、换新、数据密钥次数，被拒、失败次数。"""
         rows = await self.repo.counts(key_uuids, since)
-        out = {k: _empty_counts() for k in key_uuids}
+        found: dict[UUID, dict[str, int]] = {k: {} for k in key_uuids}
         for key_uuid, action, outcome, n in rows:
-            c = out[key_uuid]
-            if outcome == Outcome.OK.value:
-                c[action] += int(n)
-            else:
-                c[outcome] += int(n)
-        return out
+            c = found[key_uuid]
+            what = action if outcome == Outcome.OK.value else outcome
+            c[what] = c.get(what, 0) + int(n)
+        return {k: usage_counts(c) for k, c in found.items()}
 
     async def usage(
         self, key_uuid: UUID, *, since: datetime, disabled_at: dict[int, datetime]
@@ -151,7 +145,7 @@ class AuditLog:
         out: dict[str, dict[str, Any]] = {}
         for caller, action, outcome, reason, n, last in rows:
             c = out.setdefault(
-                caller, {**_empty_counts(), "last": None, "not_granted": 0, "denied_action": None}
+                caller, {**usage_counts({}), "last": None, "not_granted": 0, "denied_action": None}
             )
             if outcome == Outcome.OK.value:
                 c[action] += int(n)

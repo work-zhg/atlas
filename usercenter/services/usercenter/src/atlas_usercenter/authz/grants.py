@@ -8,11 +8,12 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.builtin import uc_app_uuid
-from ..common import Page
+from ..common import GrantedOut, Page
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..directory.subjects import SubjectResolver, path_uuids
 from ..errors import Invalid, NotFound
@@ -38,13 +39,12 @@ class GrantTarget(TypedDict):
 
 
 class GrantSubject(TypedDict):
-    #: user | dept
-    type: str
+    type: SubjectType
     id: str
     name: str
     #: 下面两项只有人才有
     account: NotRequired[str]
-    status: NotRequired[str]
+    status: NotRequired[Status]
     #: 只有部门才有：从根部门到它的名字
     path: NotRequired[list[str]]
 
@@ -53,8 +53,7 @@ class GrantOut(TypedDict):
     """一条角色授权、岗位授权。"""
 
     id: str
-    #: role | position
-    kind: str
+    kind: GrantKind
     target: GrantTarget
     subject: GrantSubject
     include_sub: bool
@@ -68,7 +67,7 @@ class RoleHolderUser(TypedDict):
     id: str
     name: str
     account: str
-    status: str
+    status: Status
 
 
 class RoleHolderOut(TypedDict):
@@ -183,28 +182,33 @@ class GrantService:
             if g.subject_type == SubjectType.USER:
                 u = users[g.user_uuid]  # type: ignore[index]
                 subject = {
-                    "type": "user",
+                    "type": SubjectType.USER,
                     "id": str(u.uuid),
                     "name": u.name,
                     "account": u.account,
-                    "status": u.status,
+                    "status": Status(u.status),
                 }
                 covered = 1
             else:
                 d = depts[g.dept_uuid]  # type: ignore[index]
                 names = [depts[x].name for x in path_uuids(d.path) if x in depts]
-                subject = {"type": "dept", "id": str(d.uuid), "name": d.name, "path": names}
+                subject = {
+                    "type": SubjectType.DEPT,
+                    "id": str(d.uuid),
+                    "name": d.name,
+                    "path": names,
+                }
                 covered = (with_sub if g.include_sub else exact).get(d.uuid, 0)
             out.append(
                 {
                     "id": str(g.uuid),
-                    "kind": g.kind,
+                    "kind": GrantKind(g.kind),
                     "target": target,
                     "subject": subject,
                     "include_sub": g.include_sub,
                     "covered": covered,
                     "granted_by": actors.get(g.granted_by) if g.granted_by else None,
-                    "granted_at": g.granted_at.isoformat(),
+                    "granted_at": iso(g.granted_at),
                 }
             )
         return out
@@ -363,7 +367,7 @@ class GrantService:
         target_uuids: builtins.list[UUID],
         subjects: builtins.list[tuple[str, UUID]],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         if kind not in ("role", "position"):
             raise Invalid("VALIDATION_FAILED", "授权内容只能是 role 或 position")
         if not target_uuids or not subjects:
@@ -567,7 +571,7 @@ class GrantService:
                         "id": str(u.uuid),
                         "name": u.name,
                         "account": u.account,
-                        "status": u.status,
+                        "status": Status(u.status),
                     },
                     "dept": depts[u.dept_uuid].name if u.dept_uuid else "数字员工",
                     "sources": sorted(set(sources)),

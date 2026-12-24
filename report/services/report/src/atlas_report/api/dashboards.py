@@ -156,8 +156,17 @@ class DashboardGroup(TypedDict):
     dashboards: int
 
 
+class ViewCounts(TypedDict):
+    """列表页四个分类各有几个看板（DashboardView）。"""
+
+    all: int
+    starred: int
+    mine: int
+    draft: int
+
+
 class DashboardSummaryOut(TypedDict):
-    counts: dict[DashboardView, int]
+    counts: ViewCounts
     groups: list[DashboardGroup]
 
 
@@ -165,7 +174,15 @@ class DashboardSummaryOut(TypedDict):
 @router.get("/dashboards/summary")
 async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> DashboardSummaryOut:
     s = await rp.dashboards(session).summary(c)
-    return {"counts": s.counts, "groups": [{"name": g, "dashboards": n} for g, n in s.groups]}
+    return {
+        "counts": {
+            "all": s.counts[DashboardView.ALL],
+            "starred": s.counts[DashboardView.STARRED],
+            "mine": s.counts[DashboardView.MINE],
+            "draft": s.counts[DashboardView.DRAFT],
+        },
+        "groups": [{"name": g, "dashboards": n} for g, n in s.groups],
+    }
 
 
 @router.post("/dashboards", status_code=201)

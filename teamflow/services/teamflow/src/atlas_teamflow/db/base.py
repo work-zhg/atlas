@@ -9,6 +9,7 @@ xxx_uuid，对外（接口、链接）一律用 uuid。
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
@@ -16,7 +17,10 @@ from atlas_servicekit import UTCDateTime, UUIDType
 from sqlalchemy import BigInteger, Identity, Integer, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-__all__ = ["Audited", "Base", "Keys", "Stamped"]
+__all__ = ["ArchiveStatus", "Audited", "Base", "Keys", "Stamped"]
+
+#: 团队、项目、模板：在用 / 归档了（列表里不显示，数据都在）
+type ArchiveStatus = Literal["active", "archived"]
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",

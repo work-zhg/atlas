@@ -15,7 +15,6 @@ import { useAllRoles } from "@/components/grantPickers";
 import { RoleDetail, RoleForm } from "@/components/roles";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import type { AppInfo } from "@/lib/types";
 
 export default function RolesPage() {
   return (
@@ -36,7 +35,7 @@ function RolesInner() {
   const [form, setForm] = useState<{ open: boolean; mode?: "new" | "edit" | "copy" }>({ open: false });
   const all = useAllRoles();
   // 新建角色时选应用：全部应用（还没有角色的也要能选）
-  const apps = useQuery({ queryKey: ["apps"], queryFn: () => api.get<AppInfo[]>("/apps") });
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => api.get("/apps") });
   const groups = (all.data ?? []).filter((g) => !appFilter || g.app.id === appFilter);
   const roles = groups.flatMap((g) => g.roles.map((role) => ({ role, app: g.app })));
   const current = roles.find((x) => x.role.id === sel) ?? roles[0];

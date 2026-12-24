@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
@@ -17,13 +16,15 @@ from ..authz.grants import (
     SubjectGrantsOut,
 )
 from ..authz.positions import PositionOut, PositionService
-from ..common import Page
+from ..common import GrantedOut, Page
 from ..dataperm.authority import GrantAuthority
 from ..dataperm.grants import DataGrants
+from ..dataperm.level import GrantLevel
 from ..dataperm.read import DataDetailOut, DataHolderPageOut, DataPageOut, DataPermissions
 from ..dataperm.type_grants import TypeGrants, TypeGrantsOut
 from ..dataperm.views import AclOut
 from ..errors import Forbidden
+from ..states import GrantKind, SubjectType
 from .deps import Principal, PrincipalDep, SessionDep, require
 
 router = APIRouter(prefix="/api/v1", tags=["perm"])
@@ -34,12 +35,12 @@ def _by(p: Principal) -> GrantAuthority:
 
 
 class SubjectRef(BaseModel):
-    type: Literal["user", "dept"]
+    type: SubjectType
     id: UUID
 
 
 class GrantCreate(BaseModel):
-    kind: Literal["role", "position"]
+    kind: GrantKind
     target_ids: list[UUID]
     subjects: list[SubjectRef]
     include_sub: bool = True
@@ -62,13 +63,13 @@ class PositionUpdate(BaseModel):
 
 
 class AclCreate(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"]
+    level: GrantLevel
     subjects: list[SubjectRef]
     include_sub: bool = True
 
 
 class AclPatch(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"] | None = None
+    level: GrantLevel | None = None
     include_sub: bool | None = None
 
 
@@ -100,7 +101,7 @@ async def subject_grants(
 @router.post("/grants", status_code=201)
 async def add_grants(
     body: GrantCreate, session: SessionDep, p: Principal = require("grant:manage")
-) -> dict[str, int]:
+) -> GrantedOut:
     return await GrantService(session, p.actor).add(
         body.kind, body.target_ids, [(s.type, s.id) for s in body.subjects], body.include_sub
     )
@@ -229,7 +230,7 @@ async def data_holders(
 @router.post("/data/{data_id}/acl", status_code=201)
 async def add_acl(
     data_id: UUID, body: AclCreate, session: SessionDep, p: PrincipalDep
-) -> dict[str, int]:
+) -> GrantedOut:
     return await DataGrants(session, p.actor).add(
         _by(p), data_id, body.level, [(s.type, s.id) for s in body.subjects], body.include_sub
     )
@@ -270,7 +271,7 @@ async def all_type_acl(session: SessionDep, p: PrincipalDep) -> dict[str, list[A
 @router.post("/data-types/{type_id}/acl", status_code=201)
 async def add_type_acl(
     type_id: UUID, body: AclCreate, session: SessionDep, p: PrincipalDep
-) -> dict[str, int]:
+) -> GrantedOut:
     return await TypeGrants(session, p.actor).add(
         _by(p),
         type_id,

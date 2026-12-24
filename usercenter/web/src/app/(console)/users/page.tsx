@@ -28,13 +28,7 @@ import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan, useMe } from "@/lib/session";
-import type { User } from "@/lib/types";
-
-interface UserList {
-  total: number;
-  counts: Record<string, number>;
-  items: User[];
-}
+import type { Person, PersonCounts } from "@/lib/types";
 
 export default function UsersPage() {
   const can = useCan();
@@ -45,16 +39,15 @@ export default function UsersPage() {
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed.trim(), 300);
   const { page, pagination } = usePaging(`${status} ${dept} ${q}`);
-  const [form, setForm] = useState<{ open: boolean; user?: User | null }>({ open: false });
+  const [form, setForm] = useState<{ open: boolean; user?: Person | null }>({ open: false });
   const actions = useUserActions();
   const list = useQuery({
     queryKey: ["users", status, dept, q, page],
-    queryFn: () => api.get<UserList>("/users", { status, dept_id: dept, q, page, size: PAGE_SIZE }),
+    queryFn: () => api.get("/users", { status, dept_id: dept, q, page, size: PAGE_SIZE }),
   });
-  const counts = list.data?.counts ?? {};
-  const tab = (key: string, label: string) => ({ value: key, label, count: counts[key] ?? 0 });
+  const tab = (key: keyof PersonCounts, label: string) => ({ value: key, label, count: list.data?.counts[key] ?? 0 });
 
-  const items = (u: User): (RowAction | false)[] => [
+  const items = (u: Person): (RowAction | false)[] => [
     can("user:edit") && { key: "edit", label: "编辑", primary: true, onClick: () => setForm({ open: true, user: u }) },
     can("grant:view") && { key: "grant", icon: <Icon name="shield" size={14} />, label: "授权", onClick: () => router.push(`/perm/grants?subject=user:${u.id}`) },
     can("user:reset_pwd") && u.status !== "disabled" && { key: "reset", icon: <Icon name="key" size={14} />, label: "重置密码", onClick: () => actions.reset(u) },
@@ -95,7 +88,7 @@ export default function UsersPage() {
           <DeptSelect value={dept} onChange={(v) => setDept(v as string | undefined)} placeholder="全部部门" />
         </div>
       </ListToolbar>
-      <DataTable<User>
+      <DataTable<Person>
         rowKey="id"
         loading={list.isLoading}
         error={list.error}

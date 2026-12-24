@@ -73,7 +73,7 @@
         ],
         [
           "+",
-          "team_level(p, team_uuid) -> TeamLevel"
+          "team_level(p, team_uuid) -> Level"
         ],
         [
           "+",
@@ -137,7 +137,7 @@
       "methods": [
         [
           "+",
-          "rule(action) -> (operation, TeamLevel | None)"
+          "rule(action) -> (operation, Level | None)"
         ]
       ]
     },
@@ -165,29 +165,20 @@
     {
       "id": "level",
       "kind": "enum",
-      "name": "TeamLevel",
+      "name": "Level",
       "at": [
         -1.0,
         3.3
       ],
       "stereotype": "值对象",
-      "responsibility": "团队级别：有效级别 = 单条授权和「全部团队」编码级授权里高的那个，所以「管本租户全部团队」只要授一次「全部团队 · Owner」。",
+      "responsibility": "公共库 atlas_ucclient 里的，各业务系统判数据权限用同一个。有效级别 = 单条授权和「全部团队」编码级授权里高的那个，所以「管本租户全部团队」只要授一次「全部团队 · Owner」。",
       "attributes": [
         [
           "",
           "OWNER > WRITE > READ > NONE"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "effective(single, all) -> TeamLevel"
-        ],
-        [
-          "+",
-          "at_least(need) -> bool"
-        ]
-      ]
+      "methods": null
     },
     {
       "id": "market",
@@ -229,7 +220,7 @@
         ],
         [
           "+",
-          "team_level(uid, tenant, team_uuid) -> TeamLevel"
+          "team_level(uid, tenant, team_uuid) -> Level"
         ],
         [
           "+",
@@ -279,11 +270,11 @@
         ],
         [
           "+",
-          "team_all: TeamLevel  # 「全部团队」"
+          "team_all: Level  # 「全部团队」"
         ],
         [
           "+",
-          "market: TeamLevel"
+          "market: Level"
         ]
       ]
     },

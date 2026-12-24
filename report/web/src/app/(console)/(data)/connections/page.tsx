@@ -26,7 +26,7 @@ import { ErrorBox } from "@/components/common";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { api } from "@/lib/api";
 import { useConnections, useMe, useTables } from "@/lib/hooks";
-import type { ColumnInfo, Connection, TableInfo, TestReport } from "@/lib/types";
+import type { Connection, TableInfo } from "@/lib/types";
 
 const STATUS: Record<Connection["status"], [string, string]> = {
   ok: ["连接正常", "var(--success)"],
@@ -48,7 +48,7 @@ function Status({ c }: { c: Connection }) {
 function Columns({ conn, table }: { conn: string; table: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["columns", conn, table],
-    queryFn: () => api.get<{ columns: ColumnInfo[] }>(`/connections/${conn}/tables/${encodeURIComponent(table)}`),
+    queryFn: () => api.get(`/connections/${conn}/tables/${encodeURIComponent(table)}`),
   });
   if (isLoading) return <Spin size="small" />;
   if (error) return <ErrorBox error={error} />;
@@ -102,7 +102,7 @@ function ConnectionsPage() {
   const test = async (c: Connection) => {
     setTesting(true);
     try {
-      const r = await api.post<TestReport>(`/connections/${c.conn_uuid}/test`);
+      const r = await api.post(`/connections/${c.conn_uuid}/test`);
       if (r.ok) message.success(`连接成功 · ${r.version}`);
       else message.error(r.message);
       await qc.invalidateQueries({ queryKey: ["connections"] });

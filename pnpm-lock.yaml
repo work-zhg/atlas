@@ -98,6 +98,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
@@ -144,6 +147,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/appconfig-ui':
         specifier: workspace:*
         version: link:../../packages/appconfig-ui
@@ -239,6 +245,15 @@ importers:
       '@types/react-dom':
         specifier: ^19.0.0
         version: 19.3.0(@types/react@19.3.0)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.7.2
+
+  packages/api-types:
+    devDependencies:
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.7.2)
       typescript:
         specifier: ^5.7.0
         version: 5.7.2
@@ -452,6 +467,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
@@ -507,6 +525,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/chat-ui':
         specifier: workspace:*
         version: link:../../packages/chat-ui
@@ -565,6 +586,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui

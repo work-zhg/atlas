@@ -3,19 +3,19 @@
 不依赖别的领域；账号领域读成员目录，入口用 AccessControl、SubjectGuard。
 """
 
+from atlas_ucclient import Level
+
 from .actor import Actor, AuthSnapshot, Via
 from .control import AccessControl, Basis, SubjectGuard
 from .directory import Member, MemberDirectory, MemberKind
-from .levels import LEVEL_TEXT, InstanceLevel
 from .usercenter import UserCenterGateway
 
 __all__ = [
-    "LEVEL_TEXT",
     "AccessControl",
     "Actor",
     "AuthSnapshot",
     "Basis",
-    "InstanceLevel",
+    "Level",
     "Member",
     "MemberDirectory",
     "MemberKind",

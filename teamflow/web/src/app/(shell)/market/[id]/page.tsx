@@ -17,7 +17,7 @@ import { MARKET_STATUS, RULE } from "@/lib/format";
 import { useMarketTemplate, useTemplates } from "@/lib/queries";
 import { nodeIds, roleDuties, roleNames } from "@/lib/structure";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { FormStage, Structure, Template } from "@/lib/types";
+import type { FormStage, Structure } from "@/lib/types";
 
 export default function MarketDetail() {
   const { id } = useParams<{ id: string }>();
@@ -44,7 +44,7 @@ export default function MarketDetail() {
     if (!team) return;
     setBusy(true);
     try {
-      const tpl = await api.post<Template>(`/teams/${team.id}/templates`, { market_template_id: t.id });
+      const tpl = await api.post(`/teams/${team.id}/templates`, { market_template_id: t.id });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "templates"] });
       message.success(`已拷贝为「${tpl.name}」的草稿`);
       router.push(`/team/templates/${tpl.id}`);

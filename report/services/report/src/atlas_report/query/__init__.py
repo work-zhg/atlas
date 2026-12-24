@@ -15,6 +15,7 @@ from .model import (
     QueryFailureOut,
     QueryResult,
     ResultColumn,
+    Scalar,
     Sort,
     StructuredQuery,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "QueryValidator",
     "ResultCache",
     "ResultColumn",
+    "Scalar",
     "Sort",
     "SqlCompiler",
     "StructuredQuery",

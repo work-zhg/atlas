@@ -35,7 +35,7 @@ class TestReportOut(TypedDict):
     version: str | None
     tables: int | None
     writable: bool | None
-    failure: str | None
+    failure: TestFailure | None
     message: str
 
 
@@ -55,7 +55,7 @@ class TestReport:
             "version": self.version,
             "tables": self.tables,
             "writable": self.writable,
-            "failure": self.failure.value if self.failure else None,
+            "failure": self.failure,
             "message": self.message,
         }
 

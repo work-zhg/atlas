@@ -111,7 +111,7 @@ export function useLoginInfo(): (account: string, temp: string) => [string, stri
   const { data: me } = useMe();
   const tenantRequired = useQuery({
     queryKey: ["tenant-required"],
-    queryFn: () => api.get<{ required: boolean }>("/auth/tenant-required"),
+    queryFn: () => api.get("/auth/tenant-required"),
     staleTime: 300_000,
   });
   return (account, temp) => [
@@ -150,7 +150,7 @@ export function buildDeptTree<T extends FlatDept>(rows: T[], label?: (d: T) => R
 }
 
 export function useDirectoryDepts() {
-  return useQuery({ queryKey: ["directory", "depts"], queryFn: () => api.get<FlatDept[]>("/directory/depts") });
+  return useQuery({ queryKey: ["directory", "depts"], queryFn: () => api.get("/directory/depts") });
 }
 
 export function DeptSelect({
@@ -181,14 +181,6 @@ export function DeptSelect({
   );
 }
 
-interface DirUser {
-  id: string;
-  name: string;
-  account: string;
-  dept: string | null;
-  user_type?: "human" | "digital";
-}
-
 /**
  * 选人。digital：连数字员工一起，单独一组（授权时可以选到 Agent 的身份；它们不在组织树里，
  * 数字员工设计 §3.4）。
@@ -208,7 +200,7 @@ export function UserSelect({
   const q = useDebounced(typed.trim(), 300);
   const { data = [], isFetching } = useQuery({
     queryKey: ["directory", "users", q, digital ? "digital" : "human"],
-    queryFn: () => api.get<DirUser[]>("/directory/users", { q, limit: 30, digital: digital ? "true" : undefined }),
+    queryFn: () => api.get("/directory/users", { q, limit: 30, digital }),
   });
   const people = data.filter((u) => u.user_type !== "digital");
   const agents = data.filter((u) => u.user_type === "digital");

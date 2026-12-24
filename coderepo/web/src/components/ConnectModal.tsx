@@ -10,7 +10,7 @@ import { Alert, App, Button, Form, Input, InputNumber, Modal, Radio, Select, Spa
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
-import type { HostInfo, HostKind, Instance } from "@/lib/types";
+import type { HostInfo, HostKind } from "@/lib/types";
 
 import { Hint, KindLogo } from "./common";
 
@@ -124,7 +124,7 @@ export function ConnectModal({
   const test = useMutation({
     mutationFn: async () => {
       const v = await form.validateFields(["kind", "base_url", "secret", "github_app_id", "github_installation_id"]);
-      return api.post<HostInfo>("/instances/test", credentials(v as Values));
+      return api.post("/instances/test", credentials(v as Values));
     },
     onSuccess: setInfo,
     onError: () => setInfo(null),
@@ -133,7 +133,7 @@ export function ConnectModal({
   const connect = useMutation({
     mutationFn: async () => {
       const v = await form.validateFields();
-      return api.post<Instance>("/instances", {
+      return api.post("/instances", {
         ...credentials(v),
         name: v.name ?? "",
         human_username_rule: v.human_username_rule,

@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AppIcon } from "@/components/common";
 import { api, authApi } from "@/lib/api";
-import type { AppInfo, Me } from "@/lib/types";
+import type { Me } from "@/lib/types";
 
 import { accessOf, itemOf, platformHome, visibleItems, visiblePlatforms } from "./nav";
 import styles from "./shell.module.css";
@@ -123,7 +123,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
 /** 应用切换：我能访问、且登记了入口地址的应用；用户中心自己放第一个 */
 function AppSwitcher() {
   const [open, setOpen] = useState(false);
-  const { data = [] } = useQuery({ queryKey: ["me", "apps"], queryFn: () => api.get<AppInfo[]>("/me/apps"), enabled: open, staleTime: 60_000 });
+  const { data = [] } = useQuery({ queryKey: ["me", "apps"], queryFn: () => api.get("/me/apps"), enabled: open, staleTime: 60_000 });
   const apps = data.filter((a) => a.home_url);
   return (
     <Popover

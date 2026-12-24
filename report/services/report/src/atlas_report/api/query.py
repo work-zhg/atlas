@@ -31,6 +31,7 @@ from ..query import (
     QueryFailure,
     QueryFailureOut,
     QueryResult,
+    Scalar,
     StructuredQuery,
     TrialError,
     TrialValue,
@@ -90,7 +91,7 @@ class ChartDataOut(TypedDict):
 
 class ValuesOut(TypedDict):
     ok: Literal[True]
-    values: list[Any]
+    values: list[Scalar]
     truncated: bool
 
 
@@ -102,7 +103,7 @@ class PreviewColumn(TypedDict):
 class PreviewOut(TypedDict):
     ok: Literal[True]
     columns: list[PreviewColumn]
-    rows: list[list[Any]]
+    rows: list[list[Scalar]]
 
 
 @router.post("/query")
@@ -169,7 +170,7 @@ async def values(
         result = await rp.query(session).run(c, q, [])
     except QueryFailure as exc:
         return {"ok": False, "failure": exc.view()}
-    vals = [r[0] for r in result.rows if r and r[0] is not None]
+    vals: list[Scalar] = [r[0] for r in result.rows if r and r[0] is not None]
     if body.q:
         vals = [v for v in vals if body.q.strip().lower() in str(v).lower()]
     return {"ok": True, "values": vals, "truncated": result.truncated}
@@ -201,12 +202,12 @@ async def preview(
     except Busy:
         return {
             "ok": False,
-            "failure": {"code": "BUSY", "message": "排队中，稍后再试", "details": {}},
+            "failure": {"code": FailureCode.BUSY, "message": "排队中，稍后再试", "details": {}},
         }
     except DbError as exc:
         return {
             "ok": False,
-            "failure": {"code": "UNREACHABLE", "message": exc.message, "details": {}},
+            "failure": {"code": FailureCode.UNREACHABLE, "message": exc.message, "details": {}},
         }
     return {
         "ok": True,

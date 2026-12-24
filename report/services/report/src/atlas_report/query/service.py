@@ -31,7 +31,15 @@ from ..connections import (
     DbError,
     DbErrorKind,
 )
-from ..datasets import DatasetDef, DatasetService, ExprError, MetricExpr, TimeGrain, suggest_type
+from ..datasets import (
+    DatasetDef,
+    DatasetService,
+    DataType,
+    ExprError,
+    MetricExpr,
+    TimeGrain,
+    suggest_type,
+)
 from ..params import Params
 from .cache import ResultCache, jsonable
 from .compare import ComparePeriod
@@ -43,6 +51,7 @@ from .model import (
     FailureCode,
     QueryFailure,
     QueryResult,
+    Scalar,
     StructuredQuery,
 )
 from .validator import QueryValidator
@@ -67,9 +76,10 @@ class TrialValue(TypedDict):
     """试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。"""
 
     ok: Literal[True]
-    value: Any
-    groups: list[list[Any]]
-    suggested_type: str
+    value: Scalar
+    #: [维度的值, 指标的值]
+    groups: list[list[Scalar]]
+    suggested_type: DataType
     warnings: list[str]
     expr: str
     display: str
@@ -282,7 +292,7 @@ class QueryService:
         )
         total = await self._execute(conn, defn, compiled, 1, system)
         value = total.rows[0][0] if total.rows else None
-        groups: list[list[Any]] = []
+        groups: list[list[Scalar]] = []
         if by:
             f = defn.fields.get(by)
             if f is None or f.kind == "number" or by in defn.missing:
@@ -305,7 +315,7 @@ class QueryService:
             ok=True,
             value=value,
             groups=groups,
-            suggested_type=suggest_type(expr, number, list(defn.fields.values())),
+            suggested_type=DataType(suggest_type(expr, number, list(defn.fields.values()))),
             warnings=list(expr.warnings),
             expr=expr.text(),
             display=expr.display({c: f.label for c, f in defn.fields.items()}),

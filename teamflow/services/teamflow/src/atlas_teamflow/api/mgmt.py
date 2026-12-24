@@ -5,15 +5,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypedDict
+from typing import Any, TypedDict
 from uuid import UUID
 
+from atlas_ucclient import GrantLevel, Level, SubjectType
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ..access import Action, MarketLevel
 from ..errors import Conflict
-from ..structure import FlowStructure
+from ..market.models import Category
+from ..projects.service import MissingWhat
+from ..structure import FlowStructure, StructureOut, structure_out
 from ..structure.form import Issue
 from ..teams.members import GrantOut
 from ..templates.models import TemplateDraft, TemplateVersion
@@ -42,10 +45,10 @@ router = APIRouter(prefix="/api/v1", tags=["mgmt"])
 
 
 class Subject(BaseModel):
-    type: Literal["USER", "DEPT"] = "USER"
+    type: SubjectType = "USER"
     id: str
     include_sub: bool = False
-    level: Literal["OWNER", "WRITE", "READ"] = "WRITE"
+    level: GrantLevel = "WRITE"
 
 
 class TeamIn(BaseModel):
@@ -66,11 +69,11 @@ class ArchiveIn(BaseModel):
 
 class MembersIn(BaseModel):
     subjects: list[Subject]
-    level: Literal["OWNER", "WRITE", "READ"] = "WRITE"
+    level: GrantLevel = "WRITE"
 
 
 class LevelIn(BaseModel):
-    level: Literal["OWNER", "WRITE", "READ"]
+    level: GrantLevel
 
 
 class AgentIn(BaseModel):
@@ -113,7 +116,7 @@ async def create_team(
     t = await svc.teams.create(
         body.name, body.description, [m.model_dump() for m in body.members], actor=p.uid
     )
-    return team_out(t, "OWNER")
+    return team_out(t, Level.OWNER)
 
 
 @router.get("/teams/{team_id}")
@@ -144,8 +147,8 @@ async def archive_team(
 class TeamMemberOut(TypedDict):
     id: str
     name: str
-    account: str | None
-    level: str
+    account: str
+    level: GrantLevel
 
 
 class TeamMembersOut(TypedDict):
@@ -264,10 +267,18 @@ async def remove_agent(
     return {"ok": True}
 
 
+class TeamChannelsOut(TypedDict):
+    """团队的通知往哪些渠道发。"""
+
+    wecom: bool
+    dingtalk: bool
+    email_digest: bool
+
+
 @router.get("/teams/{team_id}/channels")
 async def team_channels(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, bool]:
+) -> TeamChannelsOut:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     c = await svc.inbox.team_channels(team_id)
     return {"wecom": c.wecom, "dingtalk": c.dingtalk, "email_digest": c.email_digest}
@@ -276,7 +287,7 @@ async def team_channels(
 @router.put("/teams/{team_id}/channels")
 async def set_team_channels(
     team_id: UUID, body: ChannelsIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, bool]:
+) -> TeamChannelsOut:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     c = await svc.inbox.set_team_channels(
         team_id, wecom=body.wecom, dingtalk=body.dingtalk, email_digest=body.email_digest
@@ -394,7 +405,7 @@ async def update_template(
 
 
 class DraftSavedOut(TypedDict):
-    structure: dict[str, Any]
+    structure: StructureOut
     rev: int
     errors: list[Issue]
     warnings: list[Issue]
@@ -407,7 +418,12 @@ async def save_draft(
     await access.require(p, Action.FLOW_CONFIG, await _template_team(svc, template_id))
     d = await svc.templates.save_draft(template_id, body.structure, rev=body.rev, actor=p.uid)
     errors, warnings = await svc.templates.validate(template_id)
-    return {"structure": d.structure, "rev": d.rev, "errors": errors, "warnings": warnings}
+    return {
+        "structure": structure_out(d.structure),
+        "rev": d.rev,
+        "errors": errors,
+        "warnings": warnings,
+    }
 
 
 class ValidationOut(TypedDict):
@@ -441,7 +457,7 @@ async def publish_template(
 class TemplateVersionOut(TypedDict):
     id: str
     version_no: int
-    structure: dict[str, Any]
+    structure: StructureOut
     note: str | None
 
 
@@ -455,7 +471,7 @@ async def get_version(
             return {
                 "id": str(v.uuid),
                 "version_no": v.version_no,
-                "structure": v.structure,
+                "structure": structure_out(v.structure),
                 "note": v.note,
             }
     raise Conflict("VERSION_NOT_FOUND", "没有这个版本")
@@ -466,13 +482,13 @@ async def get_version(
 
 class MarketIn(BaseModel):
     name: str
-    category: Literal["rd", "content", "legal", "data"]
+    category: Category
 
 
 class MarketDraftIn(BaseModel):
     structure: dict[str, Any] | None = None
     name: str | None = None
-    category: Literal["rd", "content", "legal", "data"] | None = None
+    category: Category | None = None
     description: str | None = None
     who: str | None = None
     icon: str | None = None
@@ -623,8 +639,7 @@ class RoleAssignmentOut(TypedDict):
 
 class MissingRole(TypedDict):
     role: str
-    #: no_member / no_agent / not_published
-    what: str
+    what: MissingWhat
 
 
 class BindingOut(TypedDict):
@@ -633,7 +648,7 @@ class BindingOut(TypedDict):
     template: TemplateOut
     version_no: int
     #: 最新发布版的结构（没发布过为空）：步骤概要、发起表单都从它来，不用再逐个模板取版本
-    structure: dict[str, Any] | None
+    structure: StructureOut | None
     roles_of_template: dict[str, str]
     exec_roles: list[str]
     assignments: dict[str, RoleAssignmentOut]
@@ -667,7 +682,7 @@ async def get_project(
             {
                 "template": template_out(b.template),
                 "version_no": v.version_no if v else 0,
-                "structure": v.structure if v else None,
+                "structure": structure_out(v.structure) if v else None,
                 "roles_of_template": (v.structure.get("roles") if v else {}) or {},
                 "exec_roles": FlowStructure(v.structure).exec_roles() if v else [],
                 "assignments": roles,

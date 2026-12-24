@@ -11,24 +11,28 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_tenancy import TenantScope
+from atlas_ucclient import Level, LevelName
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..access import AccessControl, Action, ActionPolicy, NameOut, Principal, TeamLevel
+from ..access import AccessControl, Action, ActionPolicy, MarketLevel, NameOut, Principal
 from ..agentplatform import UploadedOut
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
 from ..notices import PROCESS_CHANGED
 from ..params import MB, UPLOAD_MAX_MB, teamflow_config
 from ..process.form_values import FormOut
-from ..process.models import Process, ProcessNode
+from ..process.models import Decision, Process, ProcessNode, ReviewStage
+from ..process.status import NodeStatus, ProcessStatus
+from ..structure import StructureOut, structure_out
 from ..teams.members import PersonOut
 from .deps import (
     AccessDep,
@@ -76,8 +80,8 @@ class MeOut(TypedDict):
     tenant_id: str
     operations: list[str]
     system_tenant: bool
-    all_teams_level: TeamLevel
-    market: str
+    all_teams_level: LevelName
+    market: MarketLevel
 
 
 @router.get("/me")
@@ -88,8 +92,8 @@ async def me(p: PrincipalDep, access: AccessDep) -> MeOut:
         "tenant_id": str(p.tenant),
         "operations": sorted(p.snapshot.operations),
         "system_tenant": p.snapshot.system_tenant,
-        "all_teams_level": p.snapshot.team_all,
-        "market": access.market_level(p).value,
+        "all_teams_level": p.snapshot.team_all.code,
+        "market": access.market_level(p),
     }
 
 
@@ -131,7 +135,7 @@ class SubmitIn(BaseModel):
 
 
 class VoteIn(BaseModel):
-    decision: Literal["approve", "reject"]
+    decision: Decision
     comment: str | None = None
     return_to: str | None = None
 
@@ -142,14 +146,13 @@ class TerminateIn(BaseModel):
 
 class WaitingStep(TypedDict):
     node_id: str
-    #: admit 准入 / exit 准出
-    kind: str
+    kind: ReviewStage
 
 
 class StepBrief(TypedDict):
     id: str
     name: str
-    status: str
+    status: NodeStatus
     round: int
     #: 这一步现在谁负责；数字员工开工后是锁定的那个，之前是角色当前分配的
     executors: list[str]
@@ -217,7 +220,7 @@ async def list_processes(
                     {
                         "id": n.node_id,
                         "name": n.name,
-                        "status": n.status,
+                        "status": NodeStatus(n.status),
                         "round": n.round,
                         "executors": [str(u) for u in table.members.get(n.exec_role, [])],
                         "atlas_agent_id": n.atlas_agent_id
@@ -226,7 +229,7 @@ async def list_processes(
                     for n in nodes_of[proc.uuid]
                 ],
                 "todos": todos.get(proc.uuid, []),
-                "updated_at": at.isoformat() if (at := touched.get(proc.uuid)) else None,
+                "updated_at": iso(touched.get(proc.uuid)),
             }
         )
     return {"data": out, "total": total}
@@ -253,7 +256,7 @@ async def _process(
 
 
 class OpenReviewOut(TypedDict):
-    stage: str
+    stage: ReviewStage
     reviewers: list[str]
     i_can_vote: bool
 
@@ -267,7 +270,7 @@ class ProcessNodeOut(NodeOut):
 
 
 class ProcessDetailOut(ProcessOut):
-    structure: dict[str, Any]
+    structure: StructureOut
     nodes: list[ProcessNodeOut]
     roles: dict[str, list[str]]
     can_run: bool
@@ -281,9 +284,10 @@ async def get_process(
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     s = await svc.process.structure_of(proc)
     table = await svc.process.roles(proc)
-    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
-        await access.team_level(p, proc.team_uuid)
-    ).at_least(TeamLevel.WRITE)
+    can_run = (
+        p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0])
+        and (await access.team_level(p, proc.team_uuid)) >= Level.WRITE
+    )
     rows = (await svc.process.nodes_of([proc.uuid]))[proc.uuid]
     ids = [n.uuid for n in rows]
     sessions = await svc.collab.sessions_of(ids)
@@ -315,15 +319,14 @@ async def get_process(
         )
     return {
         **process_out(proc),
-        "structure": s,
+        "structure": structure_out(s),
         "nodes": nodes,
         "roles": {k: [str(u) for u in v] for k, v in table.members.items()},
         "can_run": can_run,
         "can_terminate": can_run
-        and proc.status == "running"
+        and proc.status == ProcessStatus.RUNNING
         and (
-            proc.started_by == p.uid
-            or (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
+            proc.started_by == p.uid or (await access.team_level(p, proc.team_uuid)) >= Level.OWNER
         ),
     }
 
@@ -345,9 +348,10 @@ async def get_node(
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     n = await svc.process.node(proc, node_id)
     executors = await svc.process.executors(proc, n)
-    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
-        await access.team_level(p, proc.team_uuid)
-    ).at_least(TeamLevel.WRITE)
+    can_run = (
+        p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0])
+        and (await access.team_level(p, proc.team_uuid)) >= Level.WRITE
+    )
     ns = await svc.collab.session_of(n.uuid)
     executor = p.uid in executors and can_run
     return {
@@ -477,7 +481,7 @@ async def terminate(
     process_id: UUID, body: TerminateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> ProcessOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_RUN)
-    owner = (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
+    owner = (await access.team_level(p, proc.team_uuid)) >= Level.OWNER
     return process_out(
         await svc.process.terminate(process_id, body.reason, actor=p.uid, is_owner=owner)
     )
@@ -651,7 +655,7 @@ class BindIn(BaseModel):
 
 
 class TodoOut(TypedDict):
-    kind: str
+    kind: ReviewStage
     process_id: str
     process_code: str
     process_title: str
@@ -674,7 +678,7 @@ async def todos(p: PrincipalDep, svc: ServicesDep, project_id: UUID | None = Non
             "team_id": str(t.team_uuid),
             "node_id": t.node_id,
             "node_name": t.node_name,
-            "since": t.since.isoformat(),
+            "since": iso(t.since),
         }
         for t in await svc.inbox.todos(p.uid, project_uuid=project_id)
     ]

@@ -19,7 +19,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { emptyValue, sameValue, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
-import type { FormFieldView, FormView, ProcessDetail } from "@/lib/types";
+import type { FormFieldView, ProcessDetail } from "@/lib/types";
 
 import { FieldInput, FieldText, isTyping, type MemberOption } from "./FormFields";
 import { Icon } from "./ui";
@@ -27,13 +27,13 @@ import { Icon } from "./ui";
 export function useProcessForm(processId: string, node?: string) {
   return useQuery({
     queryKey: ["process", processId, "form", node ?? ""],
-    queryFn: () => api.get<FormView>(`/processes/${processId}/form`, node ? { node } : undefined),
+    queryFn: () => api.get(`/processes/${processId}/form`, node ? { node } : undefined),
   });
 }
 
 function useMemberOptions(teamId: string): MemberOption[] {
   const members = useTeamMembers(teamId);
-  return (members.data?.members ?? []).filter((m) => m.account).map((m) => ({ account: m.account, name: m.name }));
+  return (members.data?.members ?? []).map((m) => ({ account: m.account, name: m.name }));
 }
 
 /** 这一步要填的字段、其中还空着的（步骤页的提示条、提交评审都用） */

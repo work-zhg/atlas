@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Annotated, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,15 +29,14 @@ from ..catalog.enablement import AppEnablement
 from ..catalog.roles import RoleService
 from ..catalog.spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
 from ..catalog.sync import CatalogSync
-from ..common import iso
 from ..dataperm.objects import DataObjects
 from ..db.models import Tenant
 from ..directory.lookup import active_counts
 from ..kernel.tenancy import platform_scope, set_catalog
 from ..provisioning.service import TenantProvisioning
 from ..provisioning.spec import AdminSpec, TenantSpec
-from ..states import Status
-from ..tenants.directory import TenantDirectory, TenantState, find_by_code
+from ..states import MenuType, Status, TenantStatus
+from ..tenants.directory import TenantCounts, TenantDirectory, TenantState, find_by_code
 from .apps import IdsBody, RoleCreate, RoleUpdate
 from .deps import OpsDep, SessionDep, SettingsDep
 from .views import (
@@ -138,7 +138,7 @@ class OpUpdate(BaseModel):
 
 
 class MenuCreate(BaseModel):
-    type: str
+    type: MenuType
     code: str
     name: str
     icon: str | None = None
@@ -173,13 +173,13 @@ class TenantOut(TypedDict):
     id: str
     code: str
     name: str
-    status: str
+    status: TenantStatus
     #: 没停用、没到期
     usable: bool
     max_users: int | None
     expires_at: str | None
     is_system: bool
-    created_at: str | None
+    created_at: str
     version: int
     #: 首个管理员
     admin_id: str | None
@@ -190,10 +190,10 @@ def tenant_view(t: Tenant) -> TenantOut:
         "id": str(t.uuid),
         "code": t.code,
         "name": t.name,
-        "status": t.status,
+        "status": TenantStatus(t.status),
         "usable": t.usable(),
         "max_users": t.max_users,
-        "expires_at": iso(t.expires_at) if t.expires_at else None,
+        "expires_at": iso(t.expires_at),
         "is_system": t.is_system,
         "created_at": iso(t.created_at),
         "version": t.version,
@@ -220,7 +220,7 @@ async def list_tenants(session: SessionDep, actor: OpsDep) -> list[TenantRow]:
 class TenantPageOut(TypedDict):
     data: list[TenantRow]
     total: int
-    counts: dict[str, int]
+    counts: TenantCounts
 
 
 @router.get("/tenants/search")
@@ -377,7 +377,7 @@ class AppBriefOut(TypedDict):
     name: str
     code: str | None
     icon: str | None
-    status: str
+    status: Status
 
 
 class TenantAppSwitchOut(TypedDict):
@@ -397,7 +397,7 @@ async def tenant_apps(
                 "name": a.name,
                 "code": a.code,
                 "icon": a.icon,
-                "status": a.status,
+                "status": Status(a.status),
             },
             "enabled": bool(ta and ta.status == Status.ACTIVE),
             "enabled_at": iso(ta.enabled_at) if ta else None,

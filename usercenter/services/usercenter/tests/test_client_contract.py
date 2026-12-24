@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from typing import Any, get_args, get_origin, get_type_hints, is_typeddict
+from enum import StrEnum
+from typing import Any, Literal, TypeAliasType, get_args, get_origin, get_type_hints, is_typeddict
 
 import atlas_ucclient as client
 import pytest
@@ -25,7 +26,13 @@ PAIRS = [
 
 
 def _shape(tp: Any) -> Any:
-    """类型 → 能比较的样子：TypedDict 展开成 {字段: (类型, 必有)}，不看类名。"""
+    """类型 → 能比较的样子：TypedDict 展开成 {字段: (类型, 必有)}，取值范围展开成取值，不看名字。"""
+    if isinstance(tp, TypeAliasType):
+        return _shape(tp.__value__)
+    if get_origin(tp) is Literal:
+        return sorted(get_args(tp))
+    if isinstance(tp, type) and issubclass(tp, StrEnum):
+        return sorted(v.value for v in tp)
     if is_typeddict(tp):
         hints = get_type_hints(tp)
         return {k: (_shape(v), k in tp.__required_keys__) for k, v in hints.items()}

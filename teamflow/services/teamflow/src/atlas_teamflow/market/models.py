@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -18,7 +18,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Audited, Base, Keys, Stamped
 from ..errors import Invalid
 
-__all__ = ["Category", "MarketCopy", "MarketTemplate", "MarketVersion"]
+__all__ = ["Category", "MarketCopy", "MarketStatus", "MarketTemplate", "MarketVersion"]
+
+#: 还没发布过 / 上架着 / 下架了
+type MarketStatus = Literal["draft", "listed", "unlisted"]
 
 
 #: 分类：左侧二级菜单按它分
@@ -57,7 +60,7 @@ class MarketTemplate(Keys, Audited, Base):
     who: Mapped[str | None] = mapped_column(String(100))
     icon: Mapped[str | None] = mapped_column(String(16))
     color: Mapped[str | None] = mapped_column(String(16))
-    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+    status: Mapped[MarketStatus] = mapped_column(String(16), default="draft", nullable=False)
     draft: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     #: 0 = 还没发布过
     latest_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

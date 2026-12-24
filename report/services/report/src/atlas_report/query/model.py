@@ -13,6 +13,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from ..datasets import DataType
+
 __all__ = [
     "Compare",
     "Condition",
@@ -22,11 +24,13 @@ __all__ = [
     "QueryFailureOut",
     "QueryResult",
     "ResultColumn",
+    "Scalar",
     "Sort",
     "StructuredQuery",
 ]
 
 Grain = Literal["day", "week", "month", "quarter", "year"]
+#: 结果里的一格、条件里的一个值
 Scalar = str | int | float | bool | None
 
 
@@ -73,24 +77,23 @@ class Compare(StrEnum):
 
 class ResultColumn(BaseModel):
     key: str
-    #: dim / time / metric
-    kind: str
+    kind: Literal["dim", "time", "metric"]
     label: str
     field: str | None = None
     metric: UUID | None = None
-    data_type: str | None = None
+    data_type: DataType | None = None
 
 
 class QueryResult(BaseModel):
     columns: list[ResultColumn]
-    rows: list[list[Any]]
+    rows: list[list[Scalar]]
     #: 超过行数上限：只给了前面的
     truncated: bool = False
     limit: int
     cached: bool = False
     fetched_at: str
     #: 指标卡的对比期（同样的列）；对比期没数据时 rows 为空，note 写原因
-    compare_rows: list[list[Any]] | None = None
+    compare_rows: list[list[Scalar]] | None = None
     compare_note: str | None = None
 
 
@@ -110,7 +113,7 @@ class FailureCode(StrEnum):
 
 
 class QueryFailureOut(TypedDict):
-    code: str
+    code: FailureCode
     message: str
     details: dict[str, Any]
 
@@ -125,4 +128,4 @@ class QueryFailure(Exception):
         self.details = details
 
     def view(self) -> QueryFailureOut:
-        return {"code": self.code.value, "message": self.message, "details": self.details}
+        return {"code": self.code, "message": self.message, "details": self.details}

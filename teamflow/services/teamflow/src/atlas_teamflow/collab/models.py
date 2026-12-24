@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from atlas_servicekit import UTCDateTime, UUIDType
@@ -12,7 +13,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Keys, Stamped
 
-__all__ = ["Instruction", "NodeSession"]
+__all__ = ["Instruction", "InstructionKind", "InstructionStatus", "NodeSession", "SessionState"]
+
+#: 数字员工在做 / 人接管了 / 提交了在等评审 / 流程终止了
+type SessionState = Literal["active", "taken_over", "frozen", "stopped"]
+#: 开工 / 按退回意见改 / 人说的 / 人接管后交还
+type InstructionKind = Literal["kickoff", "revise", "human", "handback"]
+type InstructionStatus = Literal["queued", "sent", "cancelled"]
 
 
 class NodeSession(TenantOwned, Keys, Stamped, Base):
@@ -29,8 +36,7 @@ class NodeSession(TenantOwned, Keys, Stamped, Base):
     last_run_id: Mapped[str | None] = mapped_column(String(64))
     #: 提交后要取消 last_run_id，取消成功清掉
     cancel_pending: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    #: active / taken_over / frozen / stopped
-    state: Mapped[str] = mapped_column(String(12), default="active", nullable=False)
+    state: Mapped[SessionState] = mapped_column(String(12), default="active", nullable=False)
     taken_by: Mapped[UUID | None] = mapped_column(UUIDType)
 
     __table_args__ = (
@@ -48,16 +54,14 @@ class Instruction(TenantOwned, Keys, Stamped, Base):
     session_uuid: Mapped[UUID] = mapped_column(
         ForeignKey("tf_node_session.uuid", ondelete="CASCADE"), nullable=False
     )
-    #: kickoff / revise / human / handback
-    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    kind: Mapped[InstructionKind] = mapped_column(String(10), nullable=False)
     round: Mapped[int] = mapped_column(Integer, nullable=False)
     #: 人发的、交还的；系统指令为空
     author: Mapped[UUID | None] = mapped_column(UUIDType)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     #: 人写的那句话：revise 的退回意见（页面上只给人看它，不看拼好的整段 text）
     note: Mapped[str | None] = mapped_column(Text)
-    #: queued / sent / cancelled
-    status: Mapped[str] = mapped_column(String(10), default="queued", nullable=False)
+    status: Mapped[InstructionStatus] = mapped_column(String(10), default="queued", nullable=False)
     atlas_run_id: Mapped[str | None] = mapped_column(String(64))
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     #: 投递失败的最近一条原因（排着重试时给人看）

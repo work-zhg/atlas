@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import builtins
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -20,22 +20,32 @@ from ..db.models import Credential, Dept, User
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, mask_email, mask_phone, record
 from ..kernel.tenancy import current_tenant
-from ..states import Status, UserType
+from ..states import PersonStatus, Status, UserType
 from ..tenants.directory import get_tenant
 from .credentials import CredentialService
 from .leader_rule import LeaderRule
 from .lookup import get_person, human
 from .ports import AccessGuard, SessionRevoker
 
-__all__ = ["PersonPage", "PersonService"]
+__all__ = ["PersonCounts", "PersonPage", "PersonService"]
+
+
+class PersonCounts(TypedDict):
+    """每种状态有几个人：状态筛选后面的数字，不随选中的状态变。"""
+
+    all: int
+    active: int
+    pending: int
+    locked: int
+    disabled: int
 
 
 @dataclass(frozen=True)
 class PersonPage:
-    """一页人。counts：{状态: 个数}，all 是全部。"""
+    """一页人。"""
 
     total: int
-    counts: dict[str, int]
+    counts: PersonCounts
     rows: list[tuple[User, Credential | None]]
 
 
@@ -62,10 +72,13 @@ class PersonService:
     def _status_expr(self):
         now = utcnow()
         return case(
-            (User.status == Status.DISABLED, "disabled"),
-            (Credential.locked_until > now, "locked"),
-            (and_(User.activated_at.is_(None), User.user_type == UserType.HUMAN), "pending"),
-            else_="active",
+            (User.status == Status.DISABLED, PersonStatus.DISABLED),
+            (Credential.locked_until > now, PersonStatus.LOCKED),
+            (
+                and_(User.activated_at.is_(None), User.user_type == UserType.HUMAN),
+                PersonStatus.PENDING,
+            ),
+            else_=PersonStatus.ACTIVE,
         )
 
     async def list(
@@ -103,8 +116,14 @@ class PersonService:
         by_status = await self.session.execute(
             select(sub.c.display_status, func.count()).group_by(sub.c.display_status)
         )
-        counts: dict[str, int] = dict(by_status.tuples().all())
-        counts["all"] = sum(counts.values())
+        found: dict[str, int] = dict(by_status.tuples().all())
+        counts: PersonCounts = {
+            "all": sum(found.values()),
+            "active": found.get(PersonStatus.ACTIVE, 0),
+            "pending": found.get(PersonStatus.PENDING, 0),
+            "locked": found.get(PersonStatus.LOCKED, 0),
+            "disabled": found.get(PersonStatus.DISABLED, 0),
+        }
         if status and status != "all":
             base = base.where(st == status)
         total = await self.session.scalar(select(func.count()).select_from(base.subquery()))

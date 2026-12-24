@@ -19,18 +19,7 @@ import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan, useMe } from "@/lib/session";
-import type { AppInfo, GrantRow, Level, LoginLog, MenuNode, Page, User } from "@/lib/types";
-
-interface Effective {
-  roles: { id: string; name: string; code: string; app: string; sources: string[] }[];
-  apps: { app: AppInfo; can_access: boolean; roles: string[]; permissions: string[]; menus: MenuNode[] }[];
-  grants: { own: GrantRow[]; inherited: GrantRow[] };
-}
-
-/** 能访问的数据（分页）；types 是整类授权（某类数据的全部），不展开成一条条 */
-interface UserData extends Page<{ id: string; data_code: string; data_name: string; level: Level }> {
-  types: { data_code: string; name: string; level: Level }[];
-}
+import type { Effective, LoginLog, MenuNode } from "@/lib/types";
 
 function menuNames(nodes: MenuNode[]): string[] {
   return nodes.flatMap((n) => (n.children ? menuNames(n.children) : [n.name]));
@@ -42,19 +31,19 @@ export default function UserDetailPage() {
   const { data: me } = useMe();
   const actions = useUserActions();
   const [edit, setEdit] = useState(false);
-  const user = useQuery({ queryKey: ["user", id], queryFn: () => api.get<User>(`/users/${id}`) });
+  const user = useQuery({ queryKey: ["user", id], queryFn: () => api.get(`/users/${id}`) });
   const digital = user.data?.user_type === "digital";
   const { page: logPage, pagination: logPaging } = usePaging(id);
   const logs = useQuery({
     queryKey: ["user", id, "logs", logPage],
-    queryFn: () => api.get<Page<LoginLog>>(`/users/${id}/login-logs`, { page: logPage, size: PAGE_SIZE }),
+    queryFn: () => api.get(`/users/${id}/login-logs`, { page: logPage, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
     enabled: user.data !== undefined && !digital,
   });
-  const apps = useQuery({ queryKey: ["user", id, "apps"], queryFn: () => api.get<AppInfo[]>(`/users/${id}/apps`) });
+  const apps = useQuery({ queryKey: ["user", id, "apps"], queryFn: () => api.get(`/users/${id}/apps`) });
   const eff = useQuery({
     queryKey: ["user", id, "effective"],
-    queryFn: () => api.get<Effective>(`/users/${id}/effective`),
+    queryFn: () => api.get(`/users/${id}/effective`),
     enabled: can("grant:view"),
   });
   const u = user.data;
@@ -296,7 +285,7 @@ function UserDataCard({ id }: { id: string }) {
   const [page, setPage] = useState(1);
   const q = useQuery({
     queryKey: ["user", id, "data", page],
-    queryFn: () => api.get<UserData>(`/users/${id}/data`, { page, size: PAGE_SIZE }),
+    queryFn: () => api.get(`/users/${id}/data`, { page, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   if (!q.data) return <Card size="small" title="数据权限" loading={q.isLoading} />;

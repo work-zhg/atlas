@@ -3,16 +3,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 
 import { api } from "./api";
-import type { CapabilityKey, Instance, Me } from "./types";
+import type { CapabilityKey, Instance } from "./types";
 
 /** 当前的人（网关写的身份 + 用户中心里的授权）。401 = 没登录；403 APP_FORBIDDEN = 没开通代码仓库。 */
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), retry: false, staleTime: 30_000 });
+  return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
 
 /** 全部实例和我对各自的级别（顶栏实例切换器）。 */
 export function useInstances() {
-  return useQuery({ queryKey: ["instances"], queryFn: () => api.get<Instance[]>("/instances"), staleTime: 30_000 });
+  return useQuery({ queryKey: ["instances"], queryFn: () => api.get("/instances"), staleTime: 30_000 });
 }
 
 /** 路由里的当前实例：/i/{实例}/… */

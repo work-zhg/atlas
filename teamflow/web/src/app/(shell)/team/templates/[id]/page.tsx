@@ -11,7 +11,7 @@ import { Icon, LoadError, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useTemplate } from "@/lib/queries";
 import { useFollowTeam } from "@/lib/team";
-import type { Issue, Structure } from "@/lib/types";
+import type { Structure } from "@/lib/types";
 
 export default function TeamTemplateEditor() {
   const { id } = useParams<{ id: string }>();
@@ -29,7 +29,7 @@ export default function TeamTemplateEditor() {
   if (rev.current === null) rev.current = draft.rev;
 
   const save = async (structure: Structure) => {
-    const r = await api.put<{ rev: number; errors: Issue[]; warnings: Issue[] }>(`/templates/${id}/draft`, { structure, rev: rev.current });
+    const r = await api.put(`/templates/${id}/draft`, { structure, rev: rev.current ?? draft.rev });
     rev.current = r.rev;
     return r;
   };

@@ -7,7 +7,7 @@ from .control import (
     PeopleDirectory,
     Principal,
 )
-from .policy import Action, ActionPolicy, TeamLevel
+from .policy import Action, ActionPolicy
 
 __all__ = [
     "AccessControl",
@@ -17,5 +17,4 @@ __all__ = [
     "NameOut",
     "PeopleDirectory",
     "Principal",
-    "TeamLevel",
 ]

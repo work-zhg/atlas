@@ -2,12 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 
-__all__ = ["UsageStats"]
+__all__ = ["UsageCounts", "UsageStats"]
+
+
+class UsageCounts(TypedDict):
+    """一段时间里：各操作成功几次，被拒、失败几次。"""
+
+    encrypt: int
+    decrypt: int
+    rewrap: int
+    data_key: int
+    denied: int
+    failed: int
+
+
+def usage_counts(stats: Mapping[str, Any]) -> UsageCounts:
+    """没有的算 0。"""
+    return {
+        "encrypt": stats.get("encrypt", 0),
+        "decrypt": stats.get("decrypt", 0),
+        "rewrap": stats.get("rewrap", 0),
+        "data_key": stats.get("data_key", 0),
+        "denied": stats.get("denied", 0),
+        "failed": stats.get("failed", 0),
+    }
 
 
 @dataclass(frozen=True)

@@ -33,7 +33,7 @@ from ..connections import (
     label_from_comment,
 )
 from ..connections.tester import TestReportOut
-from ..datasets import Dataset, kind_of
+from ..datasets import Dataset, FieldKind, kind_of
 from .deps import ManagerDep, ReportDep, SessionDep
 from .views import ConnectionOut, connection_view
 
@@ -231,7 +231,7 @@ class TableColumn(TypedDict):
     db_type: str
     comment: str
     label: str
-    kind: str
+    kind: FieldKind
 
 
 class TableColumnsOut(TypedDict):
@@ -252,7 +252,7 @@ async def columns(
                 "db_type": c.db_type,
                 "comment": c.comment,
                 "label": label_from_comment(c.comment, c.name),
-                "kind": kind_of(c.db_type).value,
+                "kind": kind_of(c.db_type),
             }
             for c in cols
         ],

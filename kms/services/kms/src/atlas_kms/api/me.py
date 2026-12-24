@@ -15,7 +15,8 @@ router = APIRouter(prefix="/v1", tags=["me"])
 
 class MeOut(AdminOut):
     rotation_days: int
-    destroy_days: list[int]
+    #: 计划销毁可以选几天：最少、最多
+    destroy_days: tuple[int, int]
     max_plaintext: int
 
 
@@ -24,6 +25,6 @@ async def me(p: AdminDep, kms: KmsDep) -> MeOut:
     return {
         **me_view(p),
         "rotation_days": kms.settings.rotation_days,
-        "destroy_days": [kms.settings.destroy_min_days, kms.settings.destroy_max_days],
+        "destroy_days": (kms.settings.destroy_min_days, kms.settings.destroy_max_days),
         "max_plaintext": kms.settings.max_plaintext,
     }

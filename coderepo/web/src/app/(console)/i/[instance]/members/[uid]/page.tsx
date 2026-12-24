@@ -18,7 +18,7 @@ import { ErrorBox, Tip } from "@/components/common";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE, fmtTime } from "@/lib/format";
 import { can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
-import type { Account, BlockResult, Key, MemberDetail } from "@/lib/types";
+import type { Key } from "@/lib/types";
 import { useUnmatched } from "@/lib/unmatched";
 
 type Dialog = "create" | "link" | "invite" | "key" | null;
@@ -27,7 +27,7 @@ export default function MemberDetailView() {
   const { uid } = useParams<{ uid: string }>();
   const { instance } = useCurrentInstance();
   const iid = instance?.instance_uuid;
-  const base = `/instances/${iid}/members/${uid}`;
+  const base = `/instances/${iid}/members/${uid}` as const;
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -38,7 +38,7 @@ export default function MemberDetailView() {
   const key = ["member", iid, uid];
   const { data, error, isFetching } = useQuery({
     queryKey: key,
-    queryFn: () => api.get<MemberDetail>(base),
+    queryFn: () => api.get(base),
     enabled: !!iid && atLeast(instance?.level, "READ"),
   });
   const [typed, setTyped] = useState("");
@@ -60,34 +60,34 @@ export default function MemberDetailView() {
   };
 
   const create = useMutation({
-    mutationFn: () => api.post<Account>(`${base}/account`, { username: text.trim() || null }),
+    mutationFn: () => api.post(`${base}/account`, { username: text.trim() || null }),
     onSuccess: done("已创建账号"),
   });
   const link = useMutation({
-    mutationFn: () => api.post<Account>(`${base}/account/link`, { remote_user_id: remoteId }),
+    mutationFn: () => api.post(`${base}/account/link`, { remote_user_id: remoteId! }),
     onSuccess: done("已关联"),
   });
   const invite = useMutation({
-    mutationFn: () => api.post<Account>(`${base}/account/invite`, { username: text.trim() }),
+    mutationFn: () => api.post(`${base}/account/invite`, { username: text.trim() }),
     onSuccess: done("已发出邀请"),
   });
-  const unlink = useMutation({ mutationFn: () => api.del<void>(`${base}/account`), onSuccess: done("已解除关联") });
+  const unlink = useMutation({ mutationFn: () => api.del(`${base}/account`), onSuccess: done("已解除关联") });
   const block = useMutation({
-    mutationFn: () => api.post<void>(`${base}/account/block`),
+    mutationFn: () => api.post(`${base}/account/block`),
     onSuccess: done("已在实例上停用"),
     onError: (e) => message.error(errorText(e)),
   });
   const addKey = useMutation({
-    mutationFn: () => api.post<Key>(`${base}/keys`, { public_key: text, title: title.trim() || null }),
+    mutationFn: () => api.post(`${base}/keys`, { public_key: text, title: title.trim() || null }),
     onSuccess: done("已添加公钥"),
   });
   const removeKey = useMutation({
-    mutationFn: (k: Key) => api.del<void>(`${base}/keys/${k.id}`),
+    mutationFn: (k: Key) => api.del(`${base}/keys/${k.id}`),
     onSuccess: done("已从实例删除"),
     onError: (e) => message.error(errorText(e)),
   });
   const offboard = useMutation({
-    mutationFn: () => api.post<BlockResult[]>(`/members/${uid}/offboard`),
+    mutationFn: () => api.post(`/members/${uid}/offboard`),
     onSuccess: async (results) => {
       await reload();
       modal.info({

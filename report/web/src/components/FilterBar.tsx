@@ -39,9 +39,9 @@ export function useFieldValues(dataset: string | null, field: string | null) {
   return useQuery({
     queryKey: ["values", dataset, field],
     queryFn: () =>
-      api.post<{ ok: boolean; values?: string[]; failure?: { message: string } }>("/query/values", {
-        dataset,
-        field,
+      api.post("/query/values", {
+        dataset: dataset!,
+        field: field!,
       }),
     enabled: !!dataset && !!field,
     staleTime: 300_000,
@@ -207,7 +207,7 @@ function DimPanel({
   const { data, isLoading } = useFieldValues(source, filter.field_code);
   const [q, setQ] = useState("");
   const all = useMemo(() => {
-    const vals = (data?.values ?? []).map(String);
+    const vals = (data?.ok ? data.values : []).map(String);
     return filter.props.options?.length ? vals.filter((v) => filter.props.options!.includes(v)) : vals;
   }, [data, filter.props.options]);
   const shown = all.filter((v) => !q || v.toLowerCase().includes(q.toLowerCase()));
@@ -220,6 +220,7 @@ function DimPanel({
       <Input size="small" placeholder="搜取值" allowClear value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ maxHeight: 260, overflow: "auto", margin: "8px 0" }}>
         {isLoading && <Spin size="small" />}
+        {data && !data.ok && <div className="rp-sm rp-warn-text">{data.failure.message}</div>}
         {single ? (
           <Radio.Group
             value={picked[0] ?? "__all"}

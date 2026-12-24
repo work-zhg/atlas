@@ -24,7 +24,7 @@ from collections.abc import Sequence
 from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
-from atlas_base import utcnow
+from atlas_base import iso, utcnow
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
@@ -32,9 +32,10 @@ from .. import assembly
 from ..authz.effective import AuthzOut, EffectivePermissions
 from ..catalog.apps import AppCatalog
 from ..catalog.enablement import AppEnablement
-from ..common import Page, iso
+from ..common import Page
 from ..dataperm.authority import GrantAuthority
 from ..dataperm.grants import DataGrants, GrantsWrittenOut, GrantWrittenOut, ObjectGrants
+from ..dataperm.level import GrantLevel, LevelName
 from ..dataperm.read import (
     AccessibleDataOut,
     AccessiblePageOut,
@@ -43,13 +44,14 @@ from ..dataperm.read import (
     LevelOut,
 )
 from ..dataperm.subjects import Subject
-from ..dataperm.views import AclOut
+from ..dataperm.views import AclOut, AclSubjectType
 from ..db.models import App, User
 from ..directory.digital import DigitalEmployeeOut, digital_view
 from ..directory.lookup import get_person
 from ..directory.people import People
 from ..errors import Invalid, NotFound
 from ..kernel.audit import Actor
+from ..states import ManagerSource, Status, TenantStatus, UserType
 from .deps import CallerDep, ReadCallerDep, SessionDep
 
 router = APIRouter(prefix="/open/v1", tags=["open"])
@@ -60,12 +62,11 @@ BATCH_MAX = 500
 type Uuids = Annotated[list[UUID], Field(max_length=BATCH_MAX)]
 type DataIds = Annotated[list[str], Field(max_length=BATCH_MAX)]
 type DataCodes = Annotated[list[str], Field(max_length=50)]
-type Level = Literal["READ", "WRITE", "OWNER"]
 
 
 class GrantItem(BaseModel):
-    permission: Literal["READ", "WRITE", "OWNER"]
-    subject_type: Literal["USER", "DEPT"]
+    permission: GrantLevel
+    subject_type: AclSubjectType
     subject_id: UUID | None = None
     subject_account: str | None = None
     include_sub: bool = False
@@ -119,7 +120,7 @@ class TypeBatch(BaseModel):
 class AccessibleBatch(BaseModel):
     data_codes: DataCodes
     user_ids: Uuids
-    min: Level = "READ"
+    min: GrantLevel = "READ"
 
 
 class AclBatch(BaseModel):
@@ -127,9 +128,9 @@ class AclBatch(BaseModel):
     data_ids: DataIds
 
 
-class AclPatch(BaseModel):
+class OpenAclPatch(BaseModel):
     operator_id: UUID
-    permission: Literal["READ", "WRITE", "OWNER"] | None = None
+    permission: GrantLevel | None = None
     include_sub: bool | None = None
 
 
@@ -148,8 +149,8 @@ class DataWrite(BaseModel):
     data_code: str
     data_id: str
     data_name: str | None = None
-    permission: Literal["READ", "WRITE", "OWNER"]
-    subject_type: Literal["USER", "DEPT"]
+    permission: GrantLevel
+    subject_type: AclSubjectType
     subject_id: UUID | None = None
     subject_account: str | None = None
     include_sub: bool = False
@@ -158,11 +159,11 @@ class DataWrite(BaseModel):
 
 class OpenUserOut(TypedDict):
     id: str
-    user_type: str
+    user_type: UserType
     account: str
     name: str
     email: str | None
-    status: str
+    status: Status
     dept_id: str | None
     owner_id: str | None
 
@@ -170,11 +171,11 @@ class OpenUserOut(TypedDict):
 def _user_brief(u: User) -> OpenUserOut:
     return {
         "id": str(u.uuid),
-        "user_type": u.user_type,
+        "user_type": UserType(u.user_type),
         "account": u.account,
         "name": u.name,
         "email": u.email,
-        "status": u.status,
+        "status": Status(u.status),
         "dept_id": str(u.dept_uuid) if u.dept_uuid else None,
         "owner_id": str(u.owner_uuid) if u.owner_uuid else None,
     }
@@ -198,17 +199,17 @@ class OpenUserManager(TypedDict):
     id: str
     name: str
     account: str
-    source: str | None
+    source: ManagerSource | None
 
 
 class OpenUserInfoOut(TypedDict):
     id: str
     tenant_id: str
-    user_type: str
+    user_type: UserType
     account: str
     name: str
     email: str | None
-    status: str
+    status: Status
     dept: OpenUserDept | None
     owner_id: str | None
     source_app: str | None
@@ -224,11 +225,11 @@ async def _user_info(session: SessionDep, u: User) -> OpenUserInfoOut:
     return {
         "id": str(u.uuid),
         "tenant_id": str(u.tenant_uuid),
-        "user_type": u.user_type,
+        "user_type": UserType(u.user_type),
         "account": u.account,
         "name": u.name,
         "email": u.email,
-        "status": u.status,
+        "status": Status(u.status),
         # 数字员工不进组织树：没有部门、没有直属上级
         "dept": {
             "id": str(dept.uuid),
@@ -254,7 +255,7 @@ class OpenTenantOut(TypedDict):
     id: str
     code: str
     name: str
-    status: str
+    status: TenantStatus
     is_system: bool
 
 
@@ -270,7 +271,7 @@ async def tenants(caller: CallerDep, session: SessionDep) -> list[OpenTenantOut]
             "id": str(t.uuid),
             "code": t.code,
             "name": t.name,
-            "status": t.status,
+            "status": TenantStatus(t.status),
             # 系统租户（运营团队所在的）：业务系统据此判「运营管理员」这类只在系统租户里成立的权限
             "is_system": t.is_system,
         }
@@ -445,13 +446,13 @@ class OpenAuthzUser(TypedDict):
     id: str
     account: str
     name: str
-    status: str
+    status: Status
     tenant_id: str
 
 
 class OpenAuthzOut(AuthzOut):
     user: OpenAuthzUser
-    computed_at: str | None
+    computed_at: str
 
 
 @router.get("/users/{user_id}/authz")
@@ -465,7 +466,7 @@ async def authz(user_id: UUID, caller: ReadCallerDep, session: SessionDep) -> Op
             "id": str(u.uuid),
             "account": u.account,
             "name": u.name,
-            "status": u.status,
+            "status": Status(u.status),
             "tenant_id": str(u.tenant_uuid),
         },
         **snap.to_dict(),
@@ -601,7 +602,7 @@ async def data_acl(
 
 @router.patch("/data-permissions/acl/{acl_id}")
 async def data_acl_patch(
-    acl_id: UUID, body: AclPatch, caller: CallerDep, session: SessionDep
+    acl_id: UUID, body: OpenAclPatch, caller: CallerDep, session: SessionDep
 ) -> dict[str, bool]:
     await DataGrants(session, caller.actor()).change(
         GrantAuthority.of_app(caller.app, await get_person(session, body.operator_id)),
@@ -628,7 +629,7 @@ async def data_holders(
     data_id: str,
     caller: CallerDep,
     session: SessionDep,
-    min: str = "READ",
+    min: GrantLevel = "READ",
 ) -> list[HolderOut]:
     return await DataPermissions(session).app_holders(
         caller.app, data_code=data_code, data_id=data_id, min_level=min
@@ -662,12 +663,17 @@ async def data_check(
     )
 
 
+class LevelsOut(TypedDict):
+    #: {数据 id 或数据编码: 级别}
+    levels: dict[str, LevelName]
+
+
 @router.post("/data-permissions/check/batch")
 async def data_check_batch(
     body: CheckBatch,
     caller: ReadCallerDep,
     session: SessionDep,
-) -> dict[str, dict[str, str]]:
+) -> LevelsOut:
     """一个人对多条数据的有效级别 → {levels: {data_id: 级别}}。"""
     if caller.blocked:
         return {"levels": dict.fromkeys(body.data_ids, "NONE")}
@@ -685,7 +691,7 @@ async def data_type_level_batch(
     body: TypeBatch,
     caller: ReadCallerDep,
     session: SessionDep,
-) -> dict[str, dict[str, str]]:
+) -> LevelsOut:
     """一个人在多个编码上的整类级别 → {levels: {编码: 级别}}。还没登记的编码是 NONE。"""
     if caller.blocked:
         return {"levels": dict.fromkeys(body.data_codes, "NONE")}
@@ -744,7 +750,7 @@ async def data_accessible(
     user_id: UUID,
     caller: ReadCallerDep,
     session: SessionDep,
-    min: str = "READ",
+    min: GrantLevel = "READ",
     scope: Literal["all", "data"] = "all",
     page: int = Query(1, ge=1),
     size: int = Query(100, ge=1, le=500),

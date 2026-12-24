@@ -13,6 +13,8 @@ from typing import Any, TypedDict
 from ..errors import Invalid
 from ..structure.form import (
     START,
+    AtNode,
+    AtStart,
     FieldOut,
     FieldSpec,
     FormEvent,
@@ -20,9 +22,9 @@ from ..structure.form import (
     Progress,
     RuleOut,
     Stage,
-    StageOut,
     Violation,
     empty,
+    rule_json,
 )
 from .models import ProcessNode
 from .status import NodeStatus
@@ -56,11 +58,22 @@ class FormFieldOut(FieldOut):
     text: str | None
 
 
-class FormStageOut(StageOut):
+class StageFields(TypedDict):
     """这个阶段要填和能改的字段（标识）；editable 为空 = 不限。"""
 
     required: list[str]
     editable: list[str] | None
+
+
+class StartFormStage(AtStart, StageFields):
+    pass
+
+
+class NodeFormStage(AtNode, StageFields):
+    pass
+
+
+type FormStageOut = StartFormStage | NodeFormStage
 
 
 class FormOut(TypedDict):
@@ -98,10 +111,7 @@ class FormView:
 
         return {
             "fields": [one(f) for f in self.spec.fields],
-            "rules": [
-                {"type": r.type, **r.stage.json(), "fields": list(r.fields)}
-                for r in self.spec.rules
-            ],
+            "rules": [rule_json(r) for r in self.spec.rules],
             "missing": self.missing,
             "locked": self.locked,
             "stage": self._at(self.stage) if self.stage is not None else None,
@@ -109,11 +119,13 @@ class FormView:
 
     def _at(self, stage: Stage) -> FormStageOut:
         editable = self.spec.editable_at(stage)
-        return {
-            **stage.json(),
+        fields: StageFields = {
             "required": [f.key for f in self.spec.required_at(stage)],
             "editable": None if editable is None else [f.key for f in editable],
         }
+        if stage.kind == "start":
+            return {"stage": "start", **fields}
+        return {"stage": "node", "node": stage.node or "", **fields}
 
 
 def raise_violations(bad: list[Violation]) -> None:

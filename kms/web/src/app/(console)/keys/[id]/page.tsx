@@ -21,7 +21,7 @@ import { VersionsTab, type VersionAction } from "@/components/key/VersionsTab";
 import { api } from "@/lib/api";
 import { date, daysSince, fmtN } from "@/lib/format";
 import { guard, levelOf, useMe } from "@/lib/session";
-import type { AuditPage, KeyDetail, KeyList, VersionRow } from "@/lib/types";
+import type { KeyDetail, VersionRow } from "@/lib/types";
 
 type Dialog =
   | { kind: "rotate" }
@@ -53,7 +53,7 @@ function KeyDetailView() {
   const [days, setDays] = useState(30);
   const [purpose, setPurpose] = useState("");
 
-  const q = useQuery({ queryKey: ["key", id], queryFn: () => api.get<KeyDetail>(`/keys/${id}`) });
+  const q = useQuery({ queryKey: ["key", id], queryFn: () => api.get(`/keys/${id}`) });
   const k = q.data;
   const level = levelOf(me, id);
 
@@ -62,7 +62,7 @@ function KeyDetailView() {
       if (d.kind === "rotate") return api.post(`/keys/${id}/rotate`);
       if (d.kind === "edit") return api.patch(`/keys/${id}`, { purpose: purpose.trim() });
       if (d.kind === "disableKey") return api.post(`/keys/${id}/disable`, { confirm });
-      const base = `/keys/${id}/versions/${d.v.version}`;
+      const base = `/keys/${id}/versions/${d.v.version}` as const;
       if (d.action === "disable") return api.post(`${base}/disable`);
       if (d.action === "enable") return api.post(`${base}/enable`);
       if (d.action === "destroy") return api.post(`${base}/schedule-destroy`, { days, confirm });
@@ -87,7 +87,7 @@ function KeyDetailView() {
   });
 
   const enableKey = useMutation({
-    mutationFn: () => api.post<KeyDetail>(`/keys/${id}/enable`),
+    mutationFn: () => api.post(`/keys/${id}/enable`),
     onSuccess: (detail) => {
       qc.setQueryData(["key", id], detail);
       void qc.invalidateQueries({ queryKey: ["keys"] });
@@ -220,10 +220,10 @@ function KeyAudit({ k, canAudit }: { k: KeyDetail; canAudit: boolean }) {
   const { page, pagination } = usePaging(k.id);
   const q = useQuery({
     queryKey: ["key-audit", k.id, page],
-    queryFn: () => api.get<AuditPage>("/audit", { key_id: k.id, page, size: PAGE_SIZE }),
+    queryFn: () => api.get("/audit", { key_id: k.id, page, size: PAGE_SIZE }),
     enabled: canAudit,
   });
-  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get<KeyList>("/keys"), enabled: canAudit });
+  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get("/keys"), enabled: canAudit });
   if (!canAudit) return <AuditLocked />;
   return (
     <>

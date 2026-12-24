@@ -28,7 +28,7 @@ import {
   updateNode,
 } from "@/lib/structure";
 import { dropNodeRules, formOf } from "@/lib/form";
-import type { Issue, Rule, Structure } from "@/lib/types";
+import type { Issue, ReviewRule, Structure } from "@/lib/types";
 
 import { FlowGraph } from "./FlowGraph";
 import { FormEditor } from "./FormEditor";
@@ -386,14 +386,14 @@ function Inspector({
   );
 }
 
-function RuleSeg({ value, onChange }: { value: Rule; onChange: (r: Rule) => void }) {
+function RuleSeg({ value, onChange }: { value: ReviewRule; onChange: (r: ReviewRule) => void }) {
   return (
     <div className="row" style={{ marginTop: 8 }}>
       <span className="sm muted">通过规则</span>
       <Segmented
         size="small"
         value={value}
-        onChange={(v) => onChange(v as Rule)}
+        onChange={(v) => onChange(v as ReviewRule)}
         options={[
           { value: "any", label: "任一人同意" },
           { value: "all", label: "全部同意" },

@@ -40,7 +40,7 @@ export default function LoginPage() {
   const needTenant = useQuery({
     queryKey: ["tenant-required"],
     // tenant：单租户时是那家企业（只给名称），多租户时为空
-    queryFn: () => api.get<{ required: boolean; tenant: { name: string } | null }>("/auth/tenant-required"),
+    queryFn: () => api.get("/auth/tenant-required"),
   });
   // 运营中心关着注册（或连不上）时不显示入口
   const signup = useQuery({ queryKey: ["signup-status"], queryFn: signupApi.status, staleTime: 60_000 });
@@ -60,9 +60,9 @@ export default function LoginPage() {
     setErr(undefined);
     const code = needTenant.data?.required ? (tenant?.code ?? values.tenant?.trim().toLowerCase()) : undefined;
     try {
-      const r = await authApi.post<{ must_change_password: boolean }>("/auth/login", { account: values.account, password: values.password, tenant: code });
+      const r = await authApi.post("/auth/login", { account: values.account, password: values.password, tenant: code });
       qc.removeQueries({ queryKey: ["me"] });
-      const who = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/auth/me") });
+      const who = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.get("/auth/me") });
       if (code) rememberTenant(code, who.tenant.name);
       if (r.must_change_password) setStep({ me: who, old: values.password });
       else done();

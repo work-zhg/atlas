@@ -22,7 +22,7 @@ import { api } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Project, Team } from "@/lib/types";
+import type { Team } from "@/lib/types";
 
 import styles from "./shell.module.css";
 
@@ -437,7 +437,7 @@ export function NewTeamModal({ onClose, onCreated }: { onClose: () => void; onCr
   const ok = async () => {
     setBusy(true);
     try {
-      const t = await api.post<Team>("/teams", { name: name.trim(), description: desc.trim() || null });
+      const t = await api.post("/teams", { name: name.trim(), description: desc.trim() || null });
       await qc.invalidateQueries({ queryKey: ["teams"] });
       onCreated(t);
       onClose();
@@ -479,7 +479,7 @@ export function NewProjectModal({ team, onClose }: { team: Team; onClose: () => 
   const ok = async () => {
     setBusy(true);
     try {
-      const p = await api.post<Project>(`/teams/${team.id}/projects`, { name: name.trim(), description: desc.trim() || null });
+      const p = await api.post(`/teams/${team.id}/projects`, { name: name.trim(), description: desc.trim() || null });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "projects"] });
       onClose();
       router.push(`/projects/${p.id}/config`);

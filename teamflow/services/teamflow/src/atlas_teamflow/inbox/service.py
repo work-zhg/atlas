@@ -16,6 +16,7 @@ from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Invalid
+from ..process.models import ReviewStage
 from ..process.service import ProcessService
 from .models import CHANNELS, ChannelBinding, Notification, TeamChannel
 from .repository import InboxRepository
@@ -25,8 +26,7 @@ __all__ = ["InboxService", "NotificationPage", "Todo"]
 
 @dataclass(frozen=True)
 class Todo:
-    #: admit / exit
-    kind: str
+    kind: ReviewStage
     process_uuid: UUID
     process_no: int
     process_title: str

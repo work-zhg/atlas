@@ -20,14 +20,14 @@ import { buildDeptTree, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/
 import { UserForm } from "@/components/UserForm";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import type { DeptDetail, DeptNode, Page, User } from "@/lib/types";
+import type { DeptDetail, DeptMember, DeptNode } from "@/lib/types";
 
 export default function OrgPage() {
   const can = useCan();
   const router = useRouter();
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
-  const tree = useQuery({ queryKey: ["org", "tree"], queryFn: () => api.get<DeptNode[]>("/depts/tree") });
+  const tree = useQuery({ queryKey: ["org", "tree"], queryFn: () => api.get("/depts/tree") });
   const [sel, setSel] = useState<string>();
   const [includeSub, setIncludeSub] = useState(true);
   const [q, setQ] = useState("");
@@ -39,13 +39,13 @@ export default function OrgPage() {
 
   const detail = useQuery({
     queryKey: ["org", "dept", current],
-    queryFn: () => api.get<DeptDetail>(`/depts/${current}`),
+    queryFn: () => api.get(`/depts/${current}`),
     enabled: !!current,
   });
   const { page, pagination } = usePaging(`${current} ${includeSub}`);
   const members = useQuery({
     queryKey: ["org", "members", current, includeSub, page],
-    queryFn: () => api.get<Page<User>>(`/depts/${current}/members`, { include_sub: includeSub, page, size: PAGE_SIZE }),
+    queryFn: () => api.get(`/depts/${current}/members`, { include_sub: includeSub, page, size: PAGE_SIZE }),
     enabled: !!current,
     placeholderData: keepPreviousData,
   });
@@ -92,7 +92,7 @@ export default function OrgPage() {
   async function remove() {
     if (!detail.data) return;
     try {
-      const impact = await api.del<{ grants: number; data_acls: number }>(`/depts/${detail.data.id}`, { dry_run: true });
+      const impact = await api.del(`/depts/${detail.data.id}`, { dry_run: true });
       modal.confirm({
         title: `删除部门 · ${detail.data.name}`,
         content: (
@@ -247,7 +247,7 @@ export default function OrgPage() {
               </Space>
             }
           >
-            <DataTable<User>
+            <DataTable<DeptMember>
               inset
               rowKey="id"
               loading={members.isLoading}
@@ -259,7 +259,7 @@ export default function OrgPage() {
               onOpen={(u) => router.push(`/users/${u.id}`)}
               columns={[
                 { title: "成员", render: (_, u) => <PersonCell name={u.name} account={u.account} extra={u.is_leader && <Tag color="purple">负责人</Tag>} /> },
-                ...(includeSub ? [{ title: "部门", render: (_: unknown, u: User) => <span className="uc-nw">{deptName.get(u.dept_id ?? "")}</span> }] : []),
+                ...(includeSub ? [{ title: "部门", render: (_: unknown, u: DeptMember) => <span className="uc-nw">{deptName.get(u.dept_id ?? "")}</span> }] : []),
                 { title: "岗位", render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
                 { title: "状态", render: (_, u) => <StatusTag status={u.status} /> },
                 {
@@ -310,7 +310,7 @@ function DeptForm({
   const leaderKw = useDebounced(leaderQ.trim(), 300);
   const candidates = useQuery({
     queryKey: ["org", "members", dept.id, "leader", leaderKw],
-    queryFn: () => api.get<Page<User>>(`/depts/${dept.id}/members`, { include_sub: true, q: leaderKw, size: LEADER_CANDIDATES }),
+    queryFn: () => api.get(`/depts/${dept.id}/members`, { include_sub: true, q: leaderKw, size: LEADER_CANDIDATES }),
     enabled: editing,
     placeholderData: keepPreviousData,
   });
@@ -331,7 +331,7 @@ function DeptForm({
   async function submit(v: { name: string; parent_id?: string; leader_id?: string | null }) {
     try {
       if (!editing) {
-        const r = await api.post<DeptDetail>("/depts", { parent_id: dept.id, name: v.name });
+        const r = await api.post("/depts", { parent_id: dept.id, name: v.name });
         qc.invalidateQueries({ queryKey: ["org"] });
         message.success(`已新建部门「${v.name}」`);
         onCreated(r.id);
@@ -339,12 +339,9 @@ function DeptForm({
         return;
       }
       await api.patch(`/depts/${dept.id}`, { name: v.name, leader_id: v.leader_id ?? null, version: dept.version });
-      if (dept.parent_id && v.parent_id && v.parent_id !== dept.parent_id) {
-        const pre = await api.post<{ dept_count: number; member_count: number; leaders_to_clear: string[]; path_after: string }>(
-          `/depts/${dept.id}/move`,
-          { parent_id: v.parent_id },
-          { query: { dry_run: true } },
-        );
+      const target = v.parent_id;
+      if (dept.parent_id && target && target !== dept.parent_id) {
+        const pre = await api.post(`/depts/${dept.id}/move`, { parent_id: target }, { query: { dry_run: true } });
         await new Promise<void>((resolve, reject) =>
           modal.confirm({
             title: "移动部门",
@@ -360,7 +357,7 @@ function DeptForm({
               </div>
             ),
             onOk: async () => {
-              await api.post(`/depts/${dept.id}/move`, { parent_id: v.parent_id });
+              await api.post(`/depts/${dept.id}/move`, { parent_id: target });
               resolve();
             },
             onCancel: () => reject(new Error("已取消移动")),
@@ -420,7 +417,7 @@ function MoveInModal({ dept, onClose }: { dept: DeptDetail; onClose: () => void 
   async function ok() {
     if (!ids.length) return message.warning("请选择成员");
     try {
-      const r = await api.post<{ moved: number; leaders_to_clear: string[] }>(`/depts/${dept.id}/members/move-in`, { user_ids: ids });
+      const r = await api.post(`/depts/${dept.id}/members/move-in`, { user_ids: ids });
       qc.invalidateQueries({ queryKey: ["org"] });
       qc.invalidateQueries({ queryKey: ["users"] });
       if (r.leaders_to_clear.length) message.warning(`已调入 ${r.moved} 人；已清空「${r.leaders_to_clear.join("」「")}」的负责人`);

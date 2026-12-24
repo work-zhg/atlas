@@ -1,7 +1,6 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
-import type { RemoteUser } from "./types";
 
 /**
  * 实例上还没有对应的账号，现从代码平台一页页取。
@@ -12,7 +11,7 @@ export function useUnmatched(iid: string | undefined, q: string, enabled: boolea
     queryKey: ["unmatched", iid, q],
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) =>
-      api.get<{ items: RemoteUser[]; next_cursor: number | null }>(`/instances/${iid}/unmatched`, {
+      api.get(`/instances/${iid}/unmatched`, {
         q: q || undefined,
         cursor: pageParam,
       }),

@@ -15,7 +15,9 @@ __all__ = [
     "ActorType",
     "CatalogSource",
     "GrantKind",
+    "ManagerSource",
     "MenuType",
+    "PersonStatus",
     "Status",
     "SubjectType",
     "TenantStatus",
@@ -37,10 +39,27 @@ class Status(StrEnum):
     DISABLED = "disabled"
 
 
+class PersonStatus(StrEnum):
+    """页面上显示的人的状态：由启停、登录锁定、激活推出来的，不存库（见 common.person_status）。"""
+
+    ACTIVE = "active"
+    #: 还没登录过
+    PENDING = "pending"
+    LOCKED = "locked"
+    DISABLED = "disabled"
+
+
 class UserType(StrEnum):
     HUMAN = "human"
     #: 数字员工：没有部门，挂在所有者和来源应用下
     DIGITAL = "digital"
+
+
+class ManagerSource(StrEnum):
+    """直属上级是怎么定的：本部门负责人，或往上找到的第一个上级部门负责人。"""
+
+    OWN_DEPT = "own_dept"
+    ANCESTOR = "ancestor"
 
 
 class MenuType(StrEnum):

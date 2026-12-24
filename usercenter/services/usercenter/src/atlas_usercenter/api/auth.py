@@ -34,6 +34,7 @@ from ..directory.password_policy import PasswordPolicy
 from ..directory.people import People, user_brief
 from ..errors import UCError
 from ..kernel.tenancy import platform_scope
+from ..states import UserType
 from ..tenants.directory import sole_tenant
 from .deps import PrincipalDep, SessionDep, SettingsDep
 from .views import AppOut, LoginLogOut, ManagerOut, UserOut, app_view, login_log_view, user_view
@@ -367,7 +368,7 @@ class DirectoryUserOut(TypedDict):
     name: str
     account: str
     dept: str | None
-    user_type: str
+    user_type: UserType
 
 
 @router.get("/directory/users")
@@ -388,7 +389,7 @@ async def directory_users(
             "name": u.name,
             "account": u.account,
             "dept": d,
-            "user_type": u.user_type,
+            "user_type": UserType(u.user_type),
         }
         for u, d in await People(session).pick(q, digital=digital, limit=limit)
     ]

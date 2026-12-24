@@ -314,7 +314,7 @@ class ImpactChart(TypedDict):
     dashboard_uuid: str
     dashboard_name: str
     owner_name: str
-    status: str
+    status: Status
 
 
 class ImpactOut(TypedDict):
@@ -343,7 +343,7 @@ async def impact(
                 "dashboard_uuid": str(u.dashboard_uuid),
                 "dashboard_name": u.dashboard_name,
                 "owner_name": owners.get(u.owner_uid, u.owner_uid),
-                "status": u.status,
+                "status": Status(u.status),
             }
             for u in usage
         ],
@@ -400,7 +400,7 @@ class UsageRow(TypedDict):
     dashboard_uuid: str | None
     dashboard_name: str
     owner_name: str
-    status: str
+    status: Status
 
 
 @router.get("/datasets/{dataset_uuid}/usage")
@@ -427,7 +427,7 @@ async def usage(
             "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
             "dashboard_name": u.dashboard_name if seen else "别人的草稿",
             "owner_name": owners.get(u.owner_uid, u.owner_uid),
-            "status": u.status,
+            "status": Status(u.status),
         }
 
     return {"items": [view(u) for u in rows], "total": total}

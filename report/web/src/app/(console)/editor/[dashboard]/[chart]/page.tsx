@@ -38,7 +38,6 @@ import type {
   Dataset,
   Grain,
   MetricProps,
-  QueryOut,
   StructuredQuery,
 } from "@/lib/types";
 
@@ -174,7 +173,7 @@ export default function ChartEditorPage() {
   const preview = useQuery({
     queryKey: ["preview", params.dashboard, params.chart, JSON.stringify(query), JSON.stringify(draft?.options.compare ?? null), defaults],
     queryFn: () =>
-      api.post<QueryOut>("/query", {
+      api.post("/query", {
         query,
         dashboard: params.dashboard,
         chart: isNew ? null : params.chart,
@@ -186,7 +185,7 @@ export default function ChartEditorPage() {
   const spark = useQuery({
     queryKey: ["preview-spark", params.dashboard, JSON.stringify(query), defaults],
     queryFn: () =>
-      api.post<QueryOut>("/query", { query, dashboard: params.dashboard, filters: defaults, variant: "spark" }),
+      api.post("/query", { query, dashboard: params.dashboard, filters: defaults, variant: "spark" }),
     enabled: !!query && !missing && draft?.type === "Kpi" && !!draft.options.spark,
   });
 
@@ -225,7 +224,7 @@ export default function ChartEditorPage() {
   })();
 
   const save = async () => {
-    if (!query || missing) {
+    if (!query || !viewSpec || missing) {
       message.warning(missing ?? "先选数据集");
       return;
     }
@@ -539,7 +538,7 @@ function SlotsColumn({
         style={{ width: "100%" }}
         placeholder="＋ 添加筛选…"
         value={null}
-        onChange={(code: string) => set({ filters: [...draft.filters, { field: code, op: "in", values: [] }] })}
+        onChange={(code: string) => set({ filters: [...draft.filters, { field: code, op: "in", values: [], source: "chart" }] })}
         options={dimOptions.filter((o) => ds?.fields.find((f) => f.code === o.value)?.kind === "dimension")}
       />
       <div className="rp-sec-title">排序与条数</div>
@@ -608,7 +607,7 @@ function ChartFilter({
         placeholder="选取值"
         value={cond.values as string[]}
         onChange={(v) => onChange({ ...cond, values: v })}
-        options={(data?.values ?? []).map((v) => ({ value: v, label: String(v) }))}
+        options={(data?.ok ? data.values : []).map((v) => ({ value: v, label: String(v) }))}
         maxTagCount="responsive"
       />
     </div>

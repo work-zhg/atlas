@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 
 from atlas_base import utcnow
 from sqlalchemy import text
@@ -13,17 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Credential, User
 from .errors import Invalid
-from .states import Status
+from .states import PersonStatus, Status
 
 __all__ = [
     "ACCOUNT_RE",
     "EMAIL_RE",
     "PHONE_RE",
     "UNSET",
+    "GrantedOut",
     "Page",
     "advisory_lock",
-    "display_status",
-    "iso",
+    "person_status",
     "require_text",
 ]
 
@@ -57,8 +56,11 @@ class Page:
         return min(max(self.size, 1), self.max_size)
 
 
-def iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
+class GrantedOut(TypedDict):
+    """加授权的结果：新加了几条、改了几条已有的。"""
+
+    added: int
+    updated: int
 
 
 def require_text(value: str | None, field: str, label: str, max_len: int) -> str:
@@ -70,15 +72,15 @@ def require_text(value: str | None, field: str, label: str, max_len: int) -> str
     return v
 
 
-def display_status(user: User, cred: Credential | None) -> str:
+def person_status(user: User, cred: Credential | None) -> PersonStatus:
     """展示状态按优先级推导（用户设计 §07）：停用 > 锁定 > 未激活 > 正常。"""
     if user.status == Status.DISABLED:
-        return "disabled"
+        return PersonStatus.DISABLED
     if cred is not None and cred.locked_until is not None and cred.locked_until > utcnow():
-        return "locked"
+        return PersonStatus.LOCKED
     if user.activated_at is None and not user.is_digital:  # 数字员工不登录，没有激活这一步
-        return "pending"
-    return "active"
+        return PersonStatus.PENDING
+    return PersonStatus.ACTIVE
 
 
 async def advisory_lock(session: AsyncSession, key: str) -> None:

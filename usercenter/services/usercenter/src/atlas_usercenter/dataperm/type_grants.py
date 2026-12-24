@@ -10,13 +10,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..common import GrantedOut
 from ..db.models import App, DataType, DataTypeAcl, User
 from ..directory.subjects import SubjectResolver
 from ..errors import Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..states import SubjectType, UserType
 from .authority import GrantAuthority
-from .level import Level, level_name
+from .level import Level, LevelName, level_name
 from .levels import Levels
 from .subjects import Subject, check_subjects, on_subjects
 from .views import AclOut, GrantSourceOut, acl_views, sources
@@ -33,7 +34,7 @@ class DataTypeRef(TypedDict):
 
 class TypeGrantsOut(TypedDict):
     data_type: DataTypeRef
-    my_level: str
+    my_level: LevelName
     my_sources: list[GrantSourceOut]
     can_manage: bool
     acl: list[AclOut]
@@ -109,7 +110,7 @@ class TypeGrants:
         level: Any,
         subjects: Sequence[Subject],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         dt = await self._type(dt_uuid)
         await self._require_manager(by, dt)
         lv = Level.parse(level)

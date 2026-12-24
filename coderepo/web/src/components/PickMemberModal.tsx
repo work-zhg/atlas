@@ -13,7 +13,7 @@ import type { Subject } from "@/lib/types";
 function useDirectory(q: string) {
   return useQuery({
     queryKey: ["directory", q],
-    queryFn: () => api.get<Subject[]>("/directory", { q }),
+    queryFn: () => api.get("/directory", { q }),
     staleTime: 60_000,
   });
 }

@@ -19,6 +19,7 @@ from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
+from ..db.base import ArchiveStatus
 from ..errors import Conflict, Invalid, NotFound
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
@@ -133,7 +134,7 @@ class TeamService:
 
     async def archive(self, team_uuid: UUID, archived: bool, *, actor: UUID) -> Team:
         t = await self.get(team_uuid)
-        status = "archived" if archived else "active"
+        status: ArchiveStatus = "archived" if archived else "active"
         if t.status != status:
             t.status = status
             t.version += 1

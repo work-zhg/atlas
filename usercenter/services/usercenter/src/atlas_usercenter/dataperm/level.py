@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import IntEnum
-from typing import Any
+from typing import Any, Literal, cast
 
 from ..errors import Invalid
 
-__all__ = ["Level", "highest", "level_name"]
+__all__ = ["GrantLevel", "Level", "LevelName", "grant_level", "highest", "level_name"]
+
+#: 授权能授的级别
+type GrantLevel = Literal["READ", "WRITE", "OWNER"]
+#: 有效级别：没有权限是 NONE
+type LevelName = Literal["NONE", "READ", "WRITE", "OWNER"]
 
 
 class Level(IntEnum):
@@ -36,6 +41,11 @@ def highest(hits: Iterable[Any]) -> int:
     return max((a.level for a in hits), default=0)
 
 
-def level_name(level: int | None) -> str:
-    """给接口的写法；没有权限是 NONE。"""
-    return Level(level).name if level else "NONE"
+def grant_level(level: int) -> GrantLevel:
+    """一条授权的级别在接口里的写法。"""
+    return cast(GrantLevel, Level(level).name)
+
+
+def level_name(level: int | None) -> LevelName:
+    """有效级别在接口里的写法；没有权限是 NONE。"""
+    return grant_level(level) if level else "NONE"

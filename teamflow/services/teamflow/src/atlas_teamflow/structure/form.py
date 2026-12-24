@@ -27,13 +27,16 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, ClassVar, Literal, NotRequired, Protocol, TypedDict, cast
+from typing import Any, ClassVar, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
 __all__ = [
     "FIELD_TYPES",
     "START",
+    "AtNode",
+    "AtStart",
     "FieldOut",
     "FieldSpec",
+    "FormDef",
     "FormEvent",
     "FormSpec",
     "Issue",
@@ -45,10 +48,11 @@ __all__ = [
     "empty",
     "new_form",
     "normalize",
+    "rule_json",
 ]
 
 #: 十种字段类型
-FIELD_TYPES = (
+type FieldType = Literal[
     "text",
     "textarea",
     "number",
@@ -59,7 +63,8 @@ FIELD_TYPES = (
     "member",
     "url",
     "file",
-)
+]
+FIELD_TYPES: tuple[str, ...] = get_args(FieldType.__value__)
 #: 类型专有设置和它们的缺省值
 TYPE_PROPS: dict[str, dict[str, Any]] = {
     "text": {"max_length": 100},
@@ -76,10 +81,14 @@ FIELDS_MAX = 100
 YES, NO = "是", "否"
 
 
+type IssueLevel = Literal["error", "warn"]
+
+
 class Issue(TypedDict):
     """发布校验查出的一个问题。"""
 
-    level: str
+    #: error 挡发布；warn 只提示
+    level: IssueLevel
     message: str
     node: str | None
     #: 结构里哪一项；表单的问题是 "form"，form_field 是字段标识
@@ -92,7 +101,7 @@ class FieldOut(TypedDict):
 
     key: str
     label: str
-    type: str
+    type: FieldType
     help: NotRequired[str]
     default: NotRequired[Any]
     max_length: NotRequired[int]
@@ -104,16 +113,44 @@ class FieldOut(TypedDict):
     multiple: NotRequired[bool]
 
 
-class StageOut(TypedDict):
-    """{"stage": "start"} 或 {"stage": "node", "node": "n2"}。"""
+class AtStart(TypedDict):
+    """发起这个阶段。"""
 
-    stage: Literal["start", "node"]
-    node: NotRequired[str]
+    stage: Literal["start"]
 
 
-class RuleOut(StageOut):
+class AtNode(TypedDict):
+    """某个节点这个阶段。"""
+
+    stage: Literal["node"]
+    node: str
+
+
+type StageOut = AtStart | AtNode
+
+
+class RuleBody(TypedDict):
     type: str
     fields: list[str]
+
+
+class StartRuleOut(AtStart, RuleBody):
+    pass
+
+
+class NodeRuleOut(AtNode, RuleBody):
+    pass
+
+
+#: 一条规则：在哪个阶段、什么规则、管哪些字段
+type RuleOut = StartRuleOut | NodeRuleOut
+
+
+class FormDef(TypedDict):
+    """表单定义：字段 + 规则。"""
+
+    fields: list[FieldOut]
+    rules: list[RuleOut]
 
 
 def empty(v: Any) -> bool:
@@ -384,6 +421,14 @@ class Violation:
 # ───────────────────────────── 规则（按 type 扩展）
 
 
+def rule_json(rule: RequiredRule | EditableRule) -> RuleOut:
+    """一条规则在接口里的形状。"""
+    fields = list(rule.fields)
+    if rule.stage.kind == "start":
+        return {"stage": "start", "type": rule.type, "fields": fields}
+    return {"stage": "node", "node": rule.stage.node or "", "type": rule.type, "fields": fields}
+
+
 class FormRule(Protocol):
     type: ClassVar[str]
     stage: Stage
@@ -507,7 +552,7 @@ def _stage_label(stage: Stage) -> str:
     return "发起" if stage.kind == "start" else str(stage.node)
 
 
-def _issue(level: str, message: str, form_field: str | None = None) -> Issue:
+def _issue(level: IssueLevel, message: str, form_field: str | None = None) -> Issue:
     return {
         "level": level,
         "message": message,

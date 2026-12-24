@@ -19,13 +19,13 @@ import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
 import { fmtDate, projectUrl, roleOf, roleText, sourceText } from "@/lib/format";
 import { can, guard, useCurrentInstance } from "@/lib/session";
-import type { MemberRow, MembersPage } from "@/lib/types";
+import type { MemberRow } from "@/lib/types";
 
 export default function ProjectMembersView() {
   const { kind, id } = useParams<{ kind: "projects" | "groups"; id: string }>();
   const { instance } = useCurrentInstance();
   const iid = instance?.instance_uuid;
-  const base = `/instances/${iid}/${kind}/${id}/members`;
+  const base = `/instances/${iid}/${kind}/${id}/members` as const;
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const [adding, setAdding] = useState(false);
@@ -34,14 +34,14 @@ export default function ProjectMembersView() {
   const key = ["project-members", iid, kind, id];
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: key,
-    queryFn: () => api.get<MembersPage>(base),
+    queryFn: () => api.get(base),
     enabled: !!iid,
   });
   const reload = () => qc.invalidateQueries({ queryKey: key });
 
   const change = useMutation({
     mutationFn: ({ m, role }: { m: MemberRow; role: string }) =>
-      api.patch<void>(`${base}/${m.remote_user_id}`, { role, expires_on: m.expires_on }),
+      api.patch(`${base}/${m.remote_user_id}`, { role, expires_on: m.expires_on }),
     onSuccess: async () => {
       await reload();
       message.success("已改角色");
@@ -49,7 +49,7 @@ export default function ProjectMembersView() {
     onError: (e) => message.error(errorText(e)),
   });
   const remove = useMutation({
-    mutationFn: (m: MemberRow) => api.del<void>(`${base}/${m.remote_user_id}`),
+    mutationFn: (m: MemberRow) => api.del(`${base}/${m.remote_user_id}`),
     onSuccess: async () => {
       await reload();
       message.success("已移除");
@@ -58,7 +58,7 @@ export default function ProjectMembersView() {
   });
   const link = useMutation({
     mutationFn: ({ m, uid }: { m: MemberRow; uid: string }) =>
-      api.post<void>(`/instances/${iid}/unmatched/${m.remote_user_id}/link`, { subject_uid: uid }),
+      api.post(`/instances/${iid}/unmatched/${m.remote_user_id}/link`, { subject_uid: uid }),
     onSuccess: async () => {
       setLinking(null);
       await reload();
@@ -246,7 +246,8 @@ export default function ProjectMembersView() {
         <AddMembersModal
           open={adding}
           instance={instance}
-          base={base}
+          kind={kind}
+          id={id}
           roles={grantable}
           existing={new Set(data.members.map((m) => m.subject?.uid).filter((x): x is string => !!x))}
           onClose={() => setAdding(false)}

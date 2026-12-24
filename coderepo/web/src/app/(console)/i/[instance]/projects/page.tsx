@@ -14,7 +14,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { roleOf } from "@/lib/format";
 import { useCurrentInstance } from "@/lib/session";
-import type { Project, ProjectKind, ProjectsPage } from "@/lib/types";
+import type { Project, ProjectKind } from "@/lib/types";
 
 /** 一页多少个由后端定（代码托管实例的接口一次最多 50） */
 const PROJECTS_PAGE = 50;
@@ -30,7 +30,7 @@ export default function ProjectsPageView() {
 
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["projects", iid, kind, search, page],
-    queryFn: () => api.get<ProjectsPage>(`/instances/${iid}/projects`, { kind, q: search, page }),
+    queryFn: () => api.get(`/instances/${iid}/projects`, { kind, q: search, page }),
     enabled: !!iid,
   });
 

@@ -16,11 +16,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ..connections import ConnectionSpec, Dialect, SqlWriter
-from ..datasets import Agg, Bin, Col, DatasetDef, FieldKind, MetricExpr, Neg, Node, Num
+from ..datasets import Agg, Bin, Col, DatasetDef, DataType, FieldKind, MetricExpr, Neg, Node, Num
 from .model import Condition, ResultColumn, StructuredQuery
 
 __all__ = ["Compiled", "SqlCompiler"]
@@ -111,7 +111,8 @@ class SqlCompiler:
         for i, d in enumerate(q.dims):
             f = defn.fields[d.field]
             col = w.quote(f.code)
-            if f.kind == FieldKind.TIME.value:
+            kind: Literal["dim", "time"]
+            if f.kind == FieldKind.TIME:
                 value = w.time_bucket(col, d.grain or default_grain)
                 kind = "time"
             else:
@@ -123,13 +124,13 @@ class SqlCompiler:
                 dim_order.append(f"o{i}")
             else:
                 dim_order.append(str(i + 1))
-        metric_exprs: list[tuple[str, UUID | None, str, MetricExpr]] = []
+        metric_exprs: list[tuple[str, UUID | None, DataType, MetricExpr]] = []
         for m in q.metrics:
             md = defn.metrics[m]
             assert md.expr is not None
             metric_exprs.append((md.name, m, md.data_type, md.expr))
         for name, expr in extra_metrics:
-            metric_exprs.append((name, None, "decimal", expr))
+            metric_exprs.append((name, None, DataType.DECIMAL, expr))
         for j, (name, uuid, data_type, expr) in enumerate(metric_exprs):
             select.append(f"{SqlCompiler.metric_sql(expr.ast, w)} AS {w.quote(f'm{j}')}")
             columns.append(

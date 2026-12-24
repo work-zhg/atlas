@@ -23,15 +23,74 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast, get_args
+
+from pydantic import SkipValidation
 
 from . import form as _form
-from .form import Issue
+from .form import FormDef, Issue
 
-__all__ = ["FlowStructure", "Issue"]
+__all__ = ["FlowStructure", "Issue", "ReviewRule", "StructureOut", "structure_out"]
 
-RULES = ("any", "all")
+#: 评审怎么算过：any 一人同意即过，all 全部同意
+type ReviewRule = Literal["any", "all"]
+RULES: tuple[str, ...] = get_args(ReviewRule.__value__)
 NAME_MAX = 32
+
+
+class NodeStep(TypedDict):
+    type: Literal["node"]
+    id: str
+
+
+class Track(TypedDict):
+    nodes: list[str]
+
+
+class ParallelStep(TypedDict):
+    type: Literal["parallel"]
+    tracks: list[Track]
+
+
+type Step = NodeStep | ParallelStep
+
+
+class ReviewSpec(TypedDict):
+    """一次评审：哪些角色审、怎么算过。"""
+
+    roles: list[str]
+    rule: ReviewRule
+
+
+class NodeSpec(TypedDict):
+    name: str
+    instructions: str
+    exec_role: str
+    #: 准入：没有上游的节点不配
+    admit: ReviewSpec | None
+    #: 准出
+    exit: ReviewSpec
+
+
+class Structure(TypedDict):
+    """一份流程结构，形状见文件开头。"""
+
+    roles: dict[str, str]
+    flow: list[Step]
+    nodes: dict[str, NodeSpec]
+    #: 加表单之前发布的版本没有
+    form: NotRequired[FormDef]
+
+
+#: 接口里给的流程结构。
+#: ★ 只声明形状、不核对：草稿可以没写完（步骤、规则还没填对），照样要能打开、能存，
+#:   问题由 validate 说
+type StructureOut = Annotated[Structure, SkipValidation]
+
+
+def structure_out(raw: dict[str, Any]) -> Structure:
+    """存库的结构 → 接口的形状：存的时候已经规范化过（FlowStructure.normalized）。"""
+    return cast("Structure", raw)
 
 
 def _flow_ids(flow: list[dict[str, Any]]) -> list[str]:

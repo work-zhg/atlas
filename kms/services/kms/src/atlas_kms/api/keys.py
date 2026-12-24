@@ -25,13 +25,13 @@ from atlas_base import utcnow
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from ..access import AdminLevel, AdminPrincipal, GrantService, Operation
+from ..access import AdminPrincipal, GrantService, Level, Operation
 from ..audit import AuditAction, AuditLog
 from ..audit.log import DayUsage
 from ..errors import Invalid, NotFound
 from ..keys import Key
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta
-from .views import KeyDetailOut, KeySummaryOut, key_detail, key_summary, ops_view
+from .views import KeyDetailOut, KeySummaryOut, key_detail, key_summary
 
 router = APIRouter(prefix="/v1/keys", tags=["keys"])
 
@@ -105,13 +105,14 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
 
 class KeysOut(TypedDict):
     items: list[KeySummaryOut]
-    callers: list[Any]
+    #: 出现过的全部调用方
+    callers: list[str]
     rotation_days: int
 
 
 @router.get("")
 async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
-    keys = [k for k in await kms.keys(session).all() if p.level(k.key_uuid) >= AdminLevel.READ]
+    keys = [k for k in await kms.keys(session).all() if p.level(k.key_uuid) >= Level.READ]
     ids = [k.key_uuid for k in keys]
     audit = AuditLog(session)
     grants = await GrantService(session).by_keys(ids)
@@ -139,7 +140,7 @@ async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
 async def create_key(
     body: KeyCreate, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(AdminLevel.WRITE, what="建密钥")
+    p.require(Level.WRITE, what="建密钥")
     callers = {c: ops for c, ops in body.callers.items() if ops}
     if not callers:
         raise Invalid("NO_CALLERS", "至少写一个调用方：不在密钥上的调用方来加解密，一律 403")
@@ -152,7 +153,7 @@ async def create_key(
         key_uuid=key.key_uuid,
         key_code=key.code,
         version=1,
-        params={"purpose": key.purpose, "callers": {c: ops_view(o) for c, o in added.items()}},
+        params={"purpose": key.purpose, "callers": added},
         at=now,
     )
     # 在用户中心登记成数据对象，建的人是 Owner：之后才能按单把密钥授权。失败就整个不建
@@ -163,7 +164,7 @@ async def create_key(
 
 @router.get("/{key_uuid}")
 async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep) -> KeyDetailOut:
-    p.require(AdminLevel.READ, key_uuid, what="看这把密钥")
+    p.require(Level.READ, key_uuid, what="看这把密钥")
     return await _detail(kms, session, p, await _load(kms, session, key_uuid))
 
 
@@ -171,7 +172,7 @@ async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep)
 async def patch_key(
     key_uuid: UUID, body: KeyPatch, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(AdminLevel.WRITE, key_uuid, what="改用途说明")
+    p.require(Level.WRITE, key_uuid, what="改用途说明")
     old = (await _load(kms, session, key_uuid)).purpose
     key = await kms.lifecycle(session).set_purpose(key_uuid, body.purpose)
     AuditLog(session).record(
@@ -188,7 +189,7 @@ async def patch_key(
 async def rotate_key(
     key_uuid: UUID, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(AdminLevel.WRITE, key_uuid, what="轮换")
+    p.require(Level.WRITE, key_uuid, what="轮换")
     now = utcnow()
     key, old, new = await kms.lifecycle(session).rotate(key_uuid, now)
     AuditLog(session).record(
@@ -212,7 +213,7 @@ async def _set_status(
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(AdminLevel.OWNER, key_uuid, what="停用、恢复整把密钥")
+    p.require(Level.OWNER, key_uuid, what="停用、恢复整把密钥")
     current = await _load(kms, session, key_uuid)
     if not enabled and body.confirm.strip() != current.code:
         raise Invalid("CONFIRM_MISMATCH", "输入的编码和这把密钥对不上")
@@ -250,7 +251,7 @@ async def put_callers(
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(AdminLevel.WRITE, key_uuid, what="改调用方")
+    p.require(Level.WRITE, key_uuid, what="改调用方")
     key = await _load(kms, session, key_uuid)
     added, removed = await GrantService(session).replace(key.key_uuid, body.callers, p.uid)
     audit = AuditLog(session)
@@ -261,7 +262,7 @@ async def put_callers(
             AuditAction.REVOKE,
             key_uuid=key.key_uuid,
             key_code=key.code,
-            params={"caller": caller, "ops": ops_view(ops)},
+            params={"caller": caller, "ops": ops},
         )
     for caller, ops in added.items():
         audit.record(
@@ -269,7 +270,7 @@ async def put_callers(
             AuditAction.GRANT,
             key_uuid=key.key_uuid,
             key_code=key.code,
-            params={"caller": caller, "ops": ops_view(ops)},
+            params={"caller": caller, "ops": ops},
         )
     return await _detail(kms, session, p, key)
 
@@ -278,7 +279,7 @@ async def _version_op(
     key_uuid: UUID,
     n: int,
     action: AuditAction,
-    need: AdminLevel,
+    need: Level,
     request: Request,
     p: AdminPrincipal,
     kms: KmsDep,
@@ -318,7 +319,7 @@ async def disable_version(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
     return await _version_op(
-        key_uuid, n, AuditAction.VERSION_DISABLE, AdminLevel.WRITE, request, p, kms, session
+        key_uuid, n, AuditAction.VERSION_DISABLE, Level.WRITE, request, p, kms, session
     )
 
 
@@ -327,7 +328,7 @@ async def enable_version(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
     return await _version_op(
-        key_uuid, n, AuditAction.VERSION_ENABLE, AdminLevel.WRITE, request, p, kms, session
+        key_uuid, n, AuditAction.VERSION_ENABLE, Level.WRITE, request, p, kms, session
     )
 
 
@@ -341,7 +342,7 @@ async def schedule_destroy(
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(AdminLevel.OWNER, key_uuid, what="计划销毁")
+    p.require(Level.OWNER, key_uuid, what="计划销毁")
     key = await _load(kms, session, key_uuid)
     if body.confirm.strip() != key.code:
         raise Invalid("CONFIRM_MISMATCH", "输入的编码和这把密钥对不上")
@@ -349,7 +350,7 @@ async def schedule_destroy(
         key_uuid,
         n,
         AuditAction.SCHEDULE_DESTROY,
-        AdminLevel.OWNER,
+        Level.OWNER,
         request,
         p,
         kms,
@@ -363,7 +364,7 @@ async def cancel_destroy(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
     return await _version_op(
-        key_uuid, n, AuditAction.CANCEL_DESTROY, AdminLevel.OWNER, request, p, kms, session
+        key_uuid, n, AuditAction.CANCEL_DESTROY, Level.OWNER, request, p, kms, session
     )
 
 
@@ -380,7 +381,7 @@ async def usage(
     session: SessionDep,
     days: int = Query(14, ge=1, le=90),
 ) -> UsageOut:
-    p.require(AdminLevel.READ, key_uuid, what="看用量")
+    p.require(Level.READ, key_uuid, what="看用量")
     key = await _load(kms, session, key_uuid)
     audit = AuditLog(session)
     now = utcnow()

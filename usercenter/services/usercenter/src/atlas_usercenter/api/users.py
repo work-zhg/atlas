@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
@@ -14,11 +15,12 @@ from ..authz.effective import AuthzOut, EffectivePermissions
 from ..authz.grants import GrantService, SubjectGrantsOut
 from ..catalog.apps import AppCatalog
 from ..catalog.enablement import AppEnablement
-from ..common import Page, iso
+from ..common import Page
 from ..dataperm.read import DataPermissions, UserDataOut
 from ..db.models import User
 from ..directory.lookup import get_person
 from ..directory.people import People, UserBrief, user_brief
+from ..directory.persons import PersonCounts
 from ..kernel.audit import Actor
 from .deps import Principal, SessionDep, SettingsDep, require
 from .views import AppOut, LoginLogOut, ManagerOut, UserOut, app_view, login_log_view, user_view
@@ -98,7 +100,7 @@ class PersonDetailOut(PersonOut):
 
 class PersonPageOut(TypedDict):
     total: int
-    counts: dict[str, int]
+    counts: PersonCounts
     items: list[PersonOut]
 
 

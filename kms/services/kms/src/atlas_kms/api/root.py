@@ -13,7 +13,7 @@ from typing import TypedDict
 
 from fastapi import APIRouter, Request
 
-from ..access import AdminLevel
+from ..access import Level
 from ..audit import AuditAction, AuditLog
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta
 
@@ -53,7 +53,7 @@ async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> RootStat
             {"id": u.root_id, "current": u.current, "materials": u.materials, "missing": u.missing}
             for u in usage
         ],
-        "can_rewrap": p.level() >= AdminLevel.OWNER,
+        "can_rewrap": p.level() >= Level.OWNER,
     }
 
 
@@ -67,7 +67,7 @@ class RewrapRootOut(TypedDict):
 async def rewrap_root(
     request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> RewrapRootOut:
-    p.require(AdminLevel.OWNER, what="换根")
+    p.require(Level.OWNER, what="换根")
     vault = kms.vault(session)
     total = 0
     for _ in range(_MAX_BATCHES):

@@ -24,7 +24,7 @@ class UserBrief(TypedDict):
     id: str
     name: str
     account: str
-    status: str
+    status: Status
 
 
 @overload
@@ -34,7 +34,7 @@ def user_brief(u: User | None) -> UserBrief | None: ...
 def user_brief(u: User | None) -> UserBrief | None:
     if u is None:
         return None
-    return {"id": str(u.uuid), "name": u.name, "account": u.account, "status": u.status}
+    return {"id": str(u.uuid), "name": u.name, "account": u.account, "status": Status(u.status)}
 
 
 class People:
