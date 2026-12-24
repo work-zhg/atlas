@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 人接管登录（CLI 智能体）",
-  "description": "目标模型。CLI 智能体（Claude Code）在会话 Pod 的浏览器里遇到登录：经 bridge 本机 MCP 的平台工具请人接管，CLI 运行时在线等（run 标为等人处理，不设超时）；打开画面、登录同原生（dynamic-browser-takeover.html 第 4–12 步），只是浏览器在会话 Pod 里。平台工具通道与 CLI 记忆（dynamic-cli-memory.html）是同一条。整体设计见 ../browser/design-browser.html",
+  "description": "CLI 智能体（Claude Code）在会话 Pod 的浏览器里遇到登录：经 bridge 本机 MCP 的平台工具请人接管，CLI 运行时先在线等（run 标为等人处理），满两分钟就挂起、交还后接回同一轮，不设超时；打开画面、登录同原生（dynamic-browser-takeover.html 第 4–12 步），只是浏览器在会话 Pod 里。平台工具通道与 CLI 记忆（dynamic-cli-memory.html）是同一条。整体设计见 ../browser/design-browser.html",
   "boundaries": [
     {
       "id": "platform",

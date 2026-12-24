@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：MCP 网关 - 网关服务",
-  "description": "目标模型。组件按领域拆：工具调用、服务目录、上游接入、API Key、授权五个领域，前面是五个入口（领域之间的类级依赖见 code-domains.html）。各领域读写自己的表（都带租户，按当前租户自动过滤），图中不画网关库；运营接口删租户时按序分批删各领域的表，图中未画；管理审计是共享内核，服务目录、API Key、授权的管理动作都记进去，图中未画；Trace 发往 OTel Collector，图中未画。代码按领域分包：access/、catalog/、invocation/、keys/、upstream/，api/ 是入口，wiring.py 是组合根",
+  "description": "组件按领域拆：工具调用、服务目录、上游接入、API Key、授权五个领域，前面是五个入口（领域之间的类级依赖见 code-domains.html）。各领域读写自己的表（都带租户，按当前租户自动过滤），图中不画网关库；运营接口删租户时按序分批删各领域的表，图中未画；管理审计是共享内核，服务目录、API Key、授权的管理动作都记进去，图中未画；Trace 发往 OTel Collector，图中未画。代码按领域分包：access/、catalog/、invocation/、keys/、upstream/，api/ 是入口，wiring.py 是组合根",
   "system": "MCP 网关",
   "container": "网关服务",
   "elements": [
@@ -213,6 +213,17 @@
         0.25,
         5.1
       ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41",
+      "description": "平台统一的钥匙柜：替各应用加密、解密要取回原文的机密，按「密钥 × 调用方 × 操作」授权并记审计；密文仍存在应用自己的库里。",
+      "at": [
+        2.2,
+        6.4
+      ]
     }
   ],
   "relationships": [
@@ -348,6 +359,18 @@
       "from": "ops",
       "to": "maint",
       "description": "系统任务的运行情况"
+    },
+    {
+      "from": "upstream",
+      "to": "kms",
+      "description": "加密上游凭据，调上游时解密",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "keys",
+      "to": "kms",
+      "description": "加密、解密智能体 Key 原文",
+      "technology": "JSON/HTTP"
     }
   ]
 }

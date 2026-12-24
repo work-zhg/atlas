@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 浏览器守护 - computer use",
-  "description": "目标领域模型，只画期望的样子、不对照现状。browser 命令里 computer use 的那一半：截本对话那一块屏幕、按坐标点击拖动滚动、粘贴输入、按键、全选复制、键盘打开网址，全程不经过调试接口；开会话窗口、接管窗口改用只管窗口的调试命令。电脑和沙箱里是同一套。守护的其余部分见 code-browser-daemon.html，整体设计见 design-browser-device.html。",
+  "description": "browser 命令里 computer use 的那一半：截本对话那一块屏幕、按坐标点击拖动滚动、粘贴输入、按键、全选复制、键盘打开网址，全程不经过调试接口；开会话窗口、接管窗口改用只管窗口的调试命令。电脑和沙箱里是同一套。守护的其余部分见 code-browser-daemon.html，整体设计见 design-browser-device.html。",
   "component": "浏览器守护（atlas-browserd）",
-  "package": "atlas_browserd.screen（目标模型）",
-  "overview": "computer use 让模型像人一样操作浏览器：看截图，说出坐标，由系统层面的键盘鼠标去做。网页收到的是普通的键盘鼠标事件，分不出是人还是程序；没有程序连着调试接口，会检测自动化的网站（如 zhipin）认不出来。快照那一半仍是 Playwright CLI（code-browser-daemon.html），它一连上，整个浏览器就会被这类网站认出，直到浏览器重新拉起。\n\n一切都限定在这个对话那一块屏幕里：截图只截这一块，缩到 1280 宽交给模型；模型报的是截图上的坐标，CoordinateMap 换算回屏幕坐标，超出这一块就拒绝，点不到别的对话的窗口。\n\n一台电脑（一个沙箱）只有一套键盘焦点和剪贴板，几个对话同时操作会互相抢，所以键鼠动作经 InputQueue 排队，一次只执行一个会话的一个动作，执行前先把这个会话的窗口置前。文字输入先放进剪贴板再粘贴（逐键模拟输不了中文）；读文字是全选、复制、从剪贴板取整页纯文本。\n\n开会话窗口、接管窗口、挪窗口都走 WindowOps：只用浏览器级的调试命令（Target、Browser 域），不附着页面、不开 Runtime。现在守护临时连一下 Playwright 去做这些事，那一下也会给所有页面打开 Runtime。",
+  "package": "atlas_browserd.screen",
+  "overview": "computer use 让模型像人一样操作浏览器：看截图，说出坐标，由系统层面的键盘鼠标去做。网页收到的是普通的键盘鼠标事件，分不出是人还是程序；没有程序连着调试接口，会检测自动化的网站（如 zhipin）认不出来。快照那一半仍是 Playwright CLI（code-browser-daemon.html），它一连上，整个浏览器就会被这类网站认出，直到浏览器重新拉起。\n\n一切都限定在这个对话那一块屏幕里：截图只截这一块，缩到 1280 宽交给模型；模型报的是截图上的坐标，CoordinateMap 换算回屏幕坐标，超出这一块就拒绝，点不到别的对话的窗口。\n\n一台电脑（一个沙箱）只有一套键盘焦点和剪贴板，几个对话同时操作会互相抢，所以键鼠动作经 InputQueue 排队，一次只执行一个会话的一个动作，执行前先把这个会话的窗口置前。文字输入先放进剪贴板再粘贴（逐键模拟输不了中文）；读文字是全选、复制、从剪贴板取整页纯文本。\n\n开会话窗口、接管窗口、挪窗口都走 WindowOps：只用浏览器级的调试命令（Target、Browser 域），不附着页面、不开 Runtime。哪怕只是临时连一下 Playwright 去做这些事，也会给所有页面打开 Runtime，被检测自动化的网站当场认出来。",
   "elements": [
     {
       "id": "cmd",

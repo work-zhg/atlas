@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：密钥管理服务（KMS）- KMS 服务",
-  "description": "目标模型。组件按领域拆：访问控制、加解密、密钥与版本、密钥材料、审计，前面是三个入口和定时任务。各领域读写自己的表（PostgreSQL 库 atlas_kms），图中不画数据库。依赖只往一个方向：入口 → 访问控制、加解密、审计；加解密 → 密钥与版本 → 密钥材料（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、crypto/、keys/、material/、audit/，api/ 是入口。整体设计见 design-kms.html",
+  "description": "组件按领域拆：访问控制、加解密、密钥与版本、密钥材料、审计，前面是三个入口和定时任务。各领域读写自己的表（PostgreSQL 库 atlas_kms），图中不画数据库。依赖只往一个方向：入口 → 访问控制、加解密、审计；加解密 → 密钥与版本 → 密钥材料（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、crypto/、keys/、material/、audit/，api/ 是入口。整体设计见 design-kms.html",
   "system": "密钥管理服务（KMS）",
   "container": "KMS 服务",
   "elements": [

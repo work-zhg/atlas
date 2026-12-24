@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - 权限询问",
-  "description": "目标领域模型，只画期望的样子、不对照现状。CLI 的权限请求 → permission.ask → 答复或撤回；绝不自动批准，永远有回应。",
+  "description": "CLI 的权限请求 → permission.ask → 答复或撤回；绝不自动批准，永远有回应。",
   "component": "bridge",
-  "package": "bridge · 权限询问（目标模型）",
+  "package": "bridge · 权限询问",
   "overview": "CLI 按自己的权限模式决定哪些动作要问；要问时它向 bridge 发 session/request_permission，然后一直等。权限询问把请求原样作为 permission.ask 送给 server，由 CLI 运行时的权限转发变成平台审批、弹窗给用户；用户的决定回来后，这里只采用 CLI 给出的选项，其余一律按拒绝，再交回 CLI。这一轮被取消或结束时，挂起的询问全部回「已取消」并向 server 撤回；默认不设期限，server 给了等待上限才在到期时按拒绝。\n\n它不决定什么时候该问（CLI 的权限模式决定），不决定批不批（用户决定），也不理解请求的内容；它只保证两件事：绝不自动批准，CLI 的请求永远有回应。",
   "elements": [
     {
@@ -365,7 +365,7 @@
     },
     {
       "decision": "不认识 Turn，只认 AskScope",
-      "reason": "现在 PermissionBroker 直接读 Turn 的状态和时限、回调 Turn，Turn 又经持有者让它收尾，两边互相依赖。只依赖一个四项的接口，依赖就是单向的，也不用为测试权限造一个完整的轮次。"
+      "reason": "权限询问要读一轮的状态和时限，一轮结束时又要让询问收尾；两边都拿着对方就成了互相依赖。只依赖一个四项的接口，依赖就是单向的，也不用为测试权限造一个完整的轮次。"
     }
   ]
 }

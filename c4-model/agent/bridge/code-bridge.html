@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - 领域总览",
-  "description": "目标模型，只画期望的样子、不对照现状。bridge 的五个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-bridge-*.html。",
+  "description": "bridge 的五个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-bridge-*.html。",
   "component": "bridge",
-  "package": "bridge（目标模型 · 领域总览）",
+  "package": "bridge（领域总览）",
   "overview": "bridge 是会话 Pod 的主进程（OpenSandbox 的 execd 作 1 号进程拉起它），把 Pod 里的外部 CLI 智能体接成平台的执行后端：对上经 WebSocket 讲 atlas.host.v1，和 Agent 服务的 CLI 运行时配对；对下把 CLI 适配器作为子进程拉起，经 stdio 讲 ACP。一个 bridge 只服务一个会话。它分五个领域：CLI 会话是核心，管会话的状态机和 CLI 失联后的恢复；一轮管一次 prompt 的计时和取消；权限询问把 CLI 的权限请求转给 server、保证不自动批准；上游通道保证发往 server 的消息按序到达、断线可补；CLI 进程管子进程和 ACP 握手。\n\nPod 里还有 bridge 之外的东西，不在这张图里：工作区、技能、CLI 的 HOME 经 s3fs 挂载，凭据由 egress 的 Credential Vault 注入，这些由沙箱组件的会话 Pod 领域在建 Pod 时准备。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
@@ -257,7 +257,11 @@
       "methods": [
         [
           "+",
-          "session/new · load_session(session_id, cwd, mcp_servers, *, timeout, system_prompt_append) · resume_session(session_id, cwd, mcp_servers, *, timeout, system_prompt_append) · start_prompt(session_id, prompt, *, trace) -> asyncio.Future[Any] · cancel"
+          "new · load_session · resume_session"
+        ],
+        [
+          "+",
+          "start_prompt · cancel"
         ]
       ],
       "at": [
@@ -458,7 +462,7 @@
   "decisions": [
     {
       "decision": "五个领域：两条通道在下，会话、一轮、权限在中间；两条通道都不认识会话",
-      "reason": "bridge 夹在 server 和 CLI 之间。上游通道只管「消息按序到达、断线可补」，CLI 进程只管「有一个握手完成的 CLI」，二者分别经 SessionCommands 和 CliEvents 把输入交给会话，会话、一轮、权限只依赖 UpstreamOutbox 和 CliPort / AcpClient。现在 HostSession 一个类 618 行，上游层直接拿着它，权限和一轮互相引用，agent 层和 session 层各写了一份同样的回调接口。"
+      "reason": "bridge 夹在 server 和 CLI 之间。上游通道只管「消息按序到达、断线可补」，CLI 进程只管「有一个握手完成的 CLI」，二者分别经 SessionCommands 和 CliEvents 把输入交给会话，会话、一轮、权限只依赖 UpstreamOutbox 和 CliPort / AcpClient。每个领域只知道自己要用的那个接口，换传输、换 CLI、单测其中一个都不牵连别的。"
     },
     {
       "decision": "bridge 和 CLI 在同一个 Pod 里，计时、取消、CLI 重启都在这里",
@@ -478,7 +482,7 @@
     },
     {
       "decision": "会话结束就退出进程，SIGTERM 先排空再退出",
-      "reason": "Pod 的重启策略是 Never：进程退出 Pod 就进终态，下一轮确保 Pod 时通用供给退役它、重建一个，CLI 从持久化的 HOME 接着跑。现在会话结束后进程留着、/readyz 仍回 200，下一轮连上就被 4410 关掉，闲置回收之前每轮都失败；SIGTERM 时直接退出，server 要等 attach 得到 bridge_restarted 才知道这一轮没了。"
+      "reason": "Pod 的重启策略是 Never：进程退出 Pod 就进终态，下一轮确保 Pod 时通用供给退役它、重建一个，CLI 从持久化的 HOME 接着跑。进程要是留着，/readyz 仍回 200，下一轮连上却被 4410 关掉，闲置回收之前每轮都会失败。收到 SIGTERM 先告诉 server 这一轮结束了再退出，server 不用等到重新连上才发现。"
     }
   ]
 }

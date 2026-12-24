@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：API 网关",
-  "description": "目标模型：API 网关是服务器上唯一对外的入口，跑在 K8s 外面（宿主机上的 OpenResty 进程）。它终结 TLS、按域名分站点；Atlas 站点按路径第一段路由（/mcp/… 是 mcp 的接口，/mcp-ui/… 是 mcp 的页面），上游一律经集群里的内部 Ingress（集群内的 Traefik，见容器图），按名字拼出内部域名（<名>.internal.techstz.com、<名>-ui.internal.techstz.com）写进 Host。证书由 certbot 向 Let's Encrypt 申请和续期；网关不连 Redis，请求路径上不调用户中心",
+  "description": "API 网关是服务器上唯一对外的入口，跑在 K8s 外面（宿主机上的 OpenResty 进程）。它终结 TLS、按域名分站点；Atlas 站点按路径第一段路由（/mcp/… 是 mcp 的接口，/mcp-ui/… 是 mcp 的页面），上游一律经集群里的内部 Ingress（集群内的 Traefik，见容器图），按名字拼出内部域名（<名>.internal.techstz.com、<名>-ui.internal.techstz.com）写进 Host。证书由 certbot 向 Let's Encrypt 申请和续期；业务请求在网关里不连 Redis、不调用户中心",
   "elements": [
     {
       "id": "webUser",
@@ -85,7 +85,7 @@
       "kind": "system",
       "name": "用户中心",
       "color": "#bf101d",
-      "description": "用户、组织、租户与权限的唯一事实源：账号密码认证，持 Ed25519 私钥签发短期访问 JWT 与长期刷新令牌（刷新令牌存在它自己的 Redis 里），对外提供验签公钥集（JWKS）。",
+      "description": "用户、组织、租户与权限的唯一事实源：账号密码认证，持 Ed25519 私钥签发短期访问 JWT 与长期刷新令牌（刷新令牌只存哈希，在它自己的库里），对外提供验签公钥集（JWKS）。",
       "at": [
         -2.0,
         2.6

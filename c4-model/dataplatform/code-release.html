@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 检查与发布",
-  "description": "目标领域模型，只画期望的样子。对不上账的不换上去；换就整天一起换。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "对不上账的不换上去；换就整天一起换。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "检查与发布",
   "package": "atlas_dataplatform.release",
   "overview": "数据先写进临时块，读的人看不到。检查全过了，才用临时块整个换掉那一天，一瞬间完成；不过就丢掉临时块，读的人看到的还是上一版。\n\n举例：「12-22 调用记录」源头数出来 1,204 行，临时块里也是 1,204 行，主键没有重复，每行都有企业编号，换上。要是临时块里有 1,260 行，说明同步中途重试写重了：行数对账和主键检查都不过，丢掉，换一个新的临时块重来。\n\n检查分两种。拦下的：行数、主键、企业编号、总额、说明，任何一项不过就不换。提醒的：波动，今天比前 7 天平均少一半以上或多一倍以上，可能是真的业务变化，照常换上，通知人看一眼。",

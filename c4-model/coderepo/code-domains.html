@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：代码仓库（coderepo）- 代码仓库服务 - 领域总览",
-  "description": "目标模型，只画期望的样子。五个领域，只画对外入口和扩展点，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html；整体设计见 design-coderepo.html",
+  "description": "五个领域，只画对外入口和扩展点，看依赖方向；入口组件怎么调各领域见 component-server.html，领域内部见各自的 code-*.html；整体设计见 design-coderepo.html",
   "component": "领域总览",
   "package": "atlas_coderepo",
   "overview": "代码仓库服务分成五个领域。身份与权限回答「这个人是谁、对这个实例有什么级别、能不能替某个主体操作」，全部来自用户中心。实例管接入了哪些代码托管、每类能做什么、怎么连上它。账号管实例账号和平台成员的对应。公钥把公钥加到实例账号上、删掉、列出来。项目权限管项目、成员角色和谁能管成员。\n\n库里只有两样东西：实例（cr_instance）和账号对应（cr_account）。项目、成员、角色、公钥、实例上有哪些账号，都由各领域经适配器每次从实例现取现写，不存、不同步、也不缓存；需要逐个项目调接口的跨项目汇总这一期不做。\n\n依赖只往一个方向：入口 → 项目权限、公钥 → 账号 → 实例、身份与权限。身份与权限、实例不依赖别的领域；实例断开时发出 InstanceDisconnected，由账号领域删掉对应关系。对各托管平台的适配器是唯一的扩展点：CodeHost 定义账号、公钥、项目成员三组操作，GitLab、GitHub、Gitea 各一个实现。图上每个元素第一行写着它属于哪个领域。",

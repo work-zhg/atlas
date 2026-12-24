@@ -18,6 +18,7 @@ Python（各服务和共享库的源码，不含测试、迁移、demo）
 服务（services/*/src，同样不含测试、迁移）里，底座已经有的不再自己写一份
     编号用 atlas_base 的 uuid7
     日志由 atlas_servicekit 配；数据库连接用它的 make_engine
+    请求的数据库会话写 Depends(get_session, scope="function")：在响应发出之前提交
     配置写进 Settings 类，不直接读环境变量。确实只能读的（别人规定好的名字、只给一条命令用），写明：
 
         # 读环境变量：OpenTelemetry 规定的名字
@@ -164,6 +165,22 @@ _SHARED_CALLS = {
 _READS_ENV = "配置写进 Settings 类，不直接读环境变量；只能读的写明「# 读环境变量：理由」"
 
 
+_LATE_COMMIT = (
+    'Depends(get_session) 要写 scope="function"：不写的话响应发出之后才提交，'
+    "提交失败时对方已经收到成功"
+)
+
+
+def _commits_late(call: ast.Call) -> bool:
+    if _callee(call) != "Depends" or not call.args:
+        return False
+    dep = call.args[0]
+    name = (
+        dep.id if isinstance(dep, ast.Name) else dep.attr if isinstance(dep, ast.Attribute) else ""
+    )
+    return name == "get_session" and not any(k.arg == "scope" for k in call.keywords)
+
+
 def _reads_env(node: ast.AST) -> bool:
     names = {"environ", "getenv"}
     if isinstance(node, ast.ImportFrom):
@@ -183,7 +200,7 @@ def _rewritten(tree: ast.AST) -> Iterator[tuple[int, int, str]]:
         if isinstance(node, ast.FunctionDef) and node.name.lstrip("_") == "uuid7":
             why = "编号用 atlas_base 的 uuid7"
         elif isinstance(node, ast.Call):
-            why = _SHARED_CALLS.get(_callee(node))
+            why = _LATE_COMMIT if _commits_late(node) else _SHARED_CALLS.get(_callee(node))
         elif _reads_env(node):
             why = _READS_ENV
         if why:

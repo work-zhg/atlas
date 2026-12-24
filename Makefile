@@ -1,8 +1,8 @@
 .PHONY: up down sync hooks config config-check lint types routes coverage secrets arch conventions test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
-        ops-migrate ops-serve ops-bootstrap ops-web-dev \
+        ops-migrate ops-serve ops-web-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
-        tf-migrate tf-serve tf-worker tf-web-install tf-web-dev tf-dev \
+        tf-migrate tf-serve tf-web-install tf-web-dev tf-dev \
         web-install web-dev web-build web-check web-gen dev
 
 # ---------- 后端 ----------
@@ -56,12 +56,11 @@ modelgw-migrate: ; uv run python -m atlas_modelgateway migrate
 modelgw-serve:   ; uv run python -m atlas_modelgateway serve
 modelgw-gateway: ; uv run python -m atlas_modelgateway gateway
 # 运营中心（c4-model/opscenter/）。库是同一 PG 上的 atlas_opscenter（make up 会建）。
-#   首次：make ops-migrate && make ops-bootstrap ACCOUNT=ops NAME=运营管理员；前端 make ops-web-dev（:3300）
+#   首次：make ops-migrate；运营人员在用户中心建（python -m atlas_usercenter bootstrap-system）；前端 make ops-web-dev（:3300）
 ops-migrate:   ; uv run python -m atlas_opscenter migrate
 ops-serve:     ; uv run python -m atlas_opscenter serve
-ops-bootstrap: ; uv run python -m atlas_opscenter bootstrap --account "$(ACCOUNT)" --name "$(NAME)"
 ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
-# 用户中心（独立系统，prototype/usercenter/docs/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
+# 用户中心（设计见 c4-model/usercenter/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
 #   首次：make uc-migrate && make uc-bootstrap ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com COMPANY=星海科技
 uc-migrate:   ; uv run python -m atlas_usercenter migrate
 uc-serve:     ; uv run watchfiles "python -m atlas_usercenter serve" usercenter/services/usercenter/src
@@ -71,11 +70,10 @@ uc-web-dev:     ; cd usercenter/web && pnpm dev
 uc-dev:
 	@echo "用户中心后端 → http://127.0.0.1:8030   前端 → http://127.0.0.1:3100"
 	@$(MAKE) -j2 uc-serve uc-web-dev
-# AI TeamFlow（独立系统，prototype/teamflow/docs/）。库是同一 PG 上的 atlas_teamflow（make up 会建）。
+# AI TeamFlow（设计见 c4-model/teamflow/）。库是同一 PG 上的 atlas_teamflow（make up 会建）。
 #   首次：make tf-migrate；应用目录由运营人员在运营中心录入应用目录（见各服务 README「用户中心登记」）
 tf-migrate:     ; uv run python -m atlas_teamflow migrate
 tf-serve:       ; uv run watchfiles "python -m atlas_teamflow serve" teamflow/services/teamflow/src
-tf-worker:      ; uv run python -m atlas_teamflow worker   # 多实例：独立的 Agent 监督器，可起多个
 tf-web-install: ; pnpm install   # 前端 workspace（根 pnpm-workspace.yaml），与 Atlas 前端共用依赖
 tf-web-dev:     ; cd teamflow/web && pnpm dev
 tf-dev:

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：运营中心 - 自助注册新企业",
-  "description": "目标模型。来访者在统一登录页注册一个新企业：填表时查企业代码；提交后按注册方案开通，发起人是「自助注册」，第一步在用户中心建企业和首个管理员（用注册人自己设的密码）；注册页随即用这个密码登录。各系统的创建在后台做，图中只画 Atlas，知识库、技能等一样。整体设计见 ../design-tenant-signup.html；开通的完整步骤见 dynamic-tenant-open.html",
+  "description": "来访者在统一登录页注册一个新企业：填表时查企业代码；提交后按注册方案开通，发起人是「自助注册」，第一步在用户中心建企业和首个管理员（用注册人自己设的密码）；注册页随即用这个密码登录。各系统的创建在后台做，图中只画 Atlas，知识库、技能等一样。整体设计见 ../design-tenant-signup.html；开通的完整步骤见 dynamic-tenant-open.html",
   "boundaries": [
     {
       "id": "ops",
@@ -215,7 +215,7 @@
       "to": "tenants",
       "description": "按注册方案开通，发起人是「自助注册」",
       "details": {
-        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\"account\": \"zhangsan\", \"name\": \"张三\", \"password\": \"********\"},\n  \"apps\": [\"atlas\", \"teamflow\"],\n  \"apps_for_everyone\": true,\n  \"max_users\": 5,\n  \"expires_at\": \"2026-12-30T08:00:00Z\",\n  \"params\": {\n    \"atlas\": {\"running_runs\": 2, \"sandboxes\": 2, \"storage_bytes\": 2147483648},\n    \"knowledge\": {\"storage_bytes\": 1073741824},\n    \"skill\": {\"install_defaults\": true}\n  },\n  \"initiator\": \"SIGNUP\"\n}",
+        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\"account\": \"zhangsan\", \"name\": \"张三\", \"password\": \"********\"},\n  \"apps\": [\"atlas\", \"teamflow\"],\n  \"apps_for_everyone\": true,\n  \"max_users\": 5,\n  \"expires_at\": \"2026-12-30T08:00:00Z\",\n  \"params\": {\n    \"atlas\": {\"running_runs\": 2, \"sandboxes\": 2, \"storage_bytes\": 2147483648},\n    \"knowledge\": {\"storage_bytes\": 1073741824}\n  },\n  \"setup\": {\n    \"modelgateway\": {\"default_models\": true},\n    \"atlas\": {\"skills\": true, \"mcp_services\": true, \"general_agent\": true, \"service_models\": true}\n  },\n  \"initiator\": \"SIGNUP\"\n}",
         "note": "SignupPlan.open_request：企业和首个管理员来自表单，其余全部来自注册方案，到期时间 = 现在 + 有效期（30 天）。"
       }
     },
@@ -305,7 +305,7 @@
       "to": "gateway",
       "description": "后台任务推进下一步：各系统创建",
       "details": {
-        "note": "OperationSweeper，和运营人员开通一样（见 dynamic-tenant-open.html）。注册人不用等它：在这之前各系统按默认份额服务，默认技能晚一点出现。"
+        "note": "OperationSweeper，和运营人员开通一样（见 dynamic-tenant-open.html）。注册人不用等它：在这之前各系统按默认份额服务，通用助手、技能晚一点出现。"
       }
     },
     {

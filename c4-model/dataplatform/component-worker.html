@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：数据平台 - 执行器",
-  "description": "目标模型，第一期。每个副本同时跑几条任务；领任务靠数据库行锁，不选主。同步和加工是两种做法，前后两段（领任务、检查与发布）完全一样，以后加新的任务种类只加一个做法。任务运行、分析库访问和数据平台服务用的是同一份代码。同步也要找密钥管理服务解密业务库账号的密码，图上只画分析库访问这一条。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "第一期。每个副本同时跑几条任务；领任务靠数据库行锁，不选主。同步和加工是两种做法，前后两段（领任务、检查与发布）完全一样，以后加新的任务种类只加一个做法。任务运行、分析库访问和数据平台服务用的是同一份代码。同步也要找密钥管理服务解密业务库账号的密码，图上只画分析库访问这一条。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "system": "数据平台",
   "container": "执行器",
   "elements": [

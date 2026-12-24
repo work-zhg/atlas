@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：API 网关 - 网关服务 - 访问阶段、JWT 认证与登录失败封禁",
-  "description": "目标领域模型。Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，热路径不连 Redis、不调用户中心。登录接口回 401 时按「IP + 账号」和 IP 两级计数，满了只封登录：登录路由进 location 后先查封禁表，已登录的请求不拦。网关的请求期逻辑是 Lua 模块、不是类：图上一个框就是一个模块，名字和文件名一致",
+  "description": "Lua 模块 atlas_gw.*，在 OpenResty 的 access 阶段运行：按路由的认证模式验 JWT（Web 的 Cookie uc_access 与手机的 Bearer 统一，15 分钟 Ed25519 访问令牌，内含 sub=uid、tid=租户、mcp）、Cookie 载体的写请求校 CSRF，最后把身份写进 Nginx 变量交给转发。验签用共享内存里的公钥，业务请求不连 Redis、不调用户中心。登录接口回 401 时按「IP + 账号」和 IP 两级计数，满了只封登录：登录路由进 location 后先查封禁表，已登录的请求不拦。网关的请求期逻辑是 Lua 模块、不是类：图上一个框就是一个模块，名字和文件名一致",
   "component": "访问阶段编排 · JWT 认证器 · 公钥环 · 登录失败封禁",
   "package": "atlas_gw（access · auth · csrf · jwt · keyring · ban）",
-  "overview": "这一块回答三件事：这个 IP 有没有被封（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 atlas_gw.errors 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给「这个 IP 上的这个账号」和「这个 IP」各记一次；10 分钟内同一 IP 上同一账号满 10 次，只封这个 IP 上这个账号的登录（403 LOGIN_BLOCKED）；同一 IP 满 100 次（换着账号试）才封这个 IP 的登录（403 IP_BLOCKED），都是 30 分钟。查：只在登录路由的 access 阶段查封禁表——已登录的人手里有令牌，封他们挡不住撞库，公司共用出口 IP 时还会让整个办公室掉线（多人验证 2026-12-14 #5）。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程。计数和封禁表都在共享内存，网关每台机器一个实例，计数就是准的，不用 Redis。",
+  "overview": "这一块回答三件事：这次登录要不要先拦下（登录失败封禁），这个请求能不能进来（认证），进来的是谁（uid、租户）。\n\n每条 AUTH 路由，生成的 location 里都有一行 access_by_lua，调 access.run(路由 id)。它依次做：取令牌（先 Bearer、再 Cookie uc_access）——Cookie 载体的写请求先校 Origin 和双提交 CSRF，再本地验签；最后把 uid、租户写进 $gw_uid、$gw_tenant。任何一步不通过都由 atlas_gw.errors 返回 JSON 并结束请求，不会走到转发。\n\n验签完全在本地：JWT 头里的 kid 指明用哪把公钥，公钥由公钥环从用户中心的 JWKS 定时拉来、放在所有 worker 共享的内存里。用户中心持有私钥，网关永远只有公钥。本领域不判操作码、数据权限（下游服务问用户中心），也不处理租户停用：停用后下游取授权快照就是无权限，刷新令牌时用户中心也会拒绝。\n\n登录失败封禁和认证是两条独立的线。记：路由表里标了 login 的路由（Web 登录、手机令牌登录）在 log 阶段看状态码，回 401（账号或密码错）就给「这个 IP 上的这个账号」和「这个 IP」各记一次；10 分钟内同一 IP 上同一账号满 10 次，只封这个 IP 上这个账号的登录（403 LOGIN_BLOCKED）；同一 IP 满 100 次（换着账号试）才封这个 IP 的登录（403 IP_BLOCKED），都是 30 分钟。查：只在登录路由的 access 阶段查封禁表——已登录的人手里有令牌，封他们挡不住撞库，公司共用出口 IP 时还会让整个办公室掉线。只数登录接口的 401——访问令牌过期的 401 是前端触发刷新的正常流程。只有一台网关时，计数和封禁放在共享内存里就是准的；开了几台就放到 Redis 合计，Redis 用不了的那段时间各台退回本机计数。",
   "elements": [
     {
       "id": "access",
@@ -44,7 +44,7 @@
         1.8,
         0.15
       ],
-      "source": "lua/atlas_gw/access.lua（替代 auth_request /_auth 子请求）",
+      "source": "atlas_gateway/lua/atlas_gw/access.lua",
       "responsibility": "access 阶段的唯一入口：按路由 id 读改密前能否使用（渲染进来的路由属性）；认证 → 写 $gw_uid、$gw_tenant。mcp 为真且路由不允许改密前使用 → 403 PASSWORD_CHANGE_REQUIRED。",
       "methods": [
         [
@@ -80,7 +80,7 @@
         -0.2,
         3.1
       ],
-      "source": "lua/atlas_gw/csrf.lua（替代用户中心 verify 里的双提交检查，并补上 Origin 校验）",
+      "source": "atlas_gateway/lua/atlas_gw/csrf.lua",
       "responsibility": "Origin（没有时看 Sec-Fetch-Site）必须是本站；Cookie uc_csrf 与请求头 X-UC-CSRF 必须相同，等长逐字节比较（耗时不随相同前缀变化）。不通过 → 403 CSRF_FAILED。",
       "methods": [
         [
@@ -241,7 +241,7 @@
       "from": "ban",
       "to": "errors",
       "type": "uses",
-      "description": "被封时 403 IP_BLOCKED"
+      "description": "被封时 403"
     }
   ],
   "capabilities": [
@@ -264,7 +264,7 @@
       "description": "一把公钥都没有时 auth 路由返回 503 KEYS_UNAVAILABLE，页面和透传站点照常；监控据 /readyz 告警"
     },
     {
-      "name": "登录失败封 IP",
+      "name": "登录失败封禁",
       "entry": "atlas_gw.ban.record() · atlas_gw.ban.check()",
       "callers": "login 路由的 log_by_lua、access_by_lua",
       "description": "登录接口 10 分钟内：同一 IP 上同一账号回 10 次 401 → 这个账号在这个 IP 上 30 分钟不能登录（403 LOGIN_BLOCKED）；同一 IP 回 100 次 → 这个 IP 30 分钟不能登录（403 IP_BLOCKED）。已登录的请求不拦，别的 401 不数"
@@ -306,15 +306,15 @@
       "reason": "网关不在 K8s 里，没有就绪探针替它摘流。宿主机重启时网关常比 K8s 里的用户中心先起来：读缓存文件就能马上验签，不会把已登录的人全判成 401；真的一把都没有时明确返回 503，而不是 401 让前端以为要重新登录。"
     },
     {
-      "decision": "登录失败按 IP 封禁，只数登录接口的 401；这一期不做限流",
-      "reason": "撞库、密码喷洒每个账号只试一两次，绕得过用户中心的账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。访问令牌过期的 401 不数：前端靠它触发刷新，是正常流程，几百人共用一个出口 IP 时一小时就上千次。代价：换 IP 的攻击（代理池）挡不住。同一出口 IP 里有人反复输错只封他自己的账号；IP 级阈值放宽到 100 作兜底，而且只拦登录、不拦已登录的请求——原先封整个 IP 的所有请求，一个配错密码的脚本就能让全公司掉线半小时（多人验证 2026-12-14 #5）。"
+      "decision": "登录失败按「IP + 账号」和 IP 两级封禁，只拦登录、只数登录接口的 401；这一期不做限流",
+      "reason": "撞库、密码喷洒每个账号只试一两次，绕得过用户中心的账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。访问令牌过期的 401 不数：前端靠它触发刷新，是正常流程，几百人共用一个出口 IP 时一小时就上千次。代价：换 IP 的攻击（代理池）挡不住。同一出口 IP 里有人反复输错只封他自己的账号；IP 级阈值放宽到 100 作兜底，而且只拦登录、不拦已登录的请求——要是封整个 IP 的所有请求，一个配错密码的脚本就能让全公司掉线半小时。"
     },
     {
       "decision": "计数在 log 阶段记；单台放共享内存，多台合计放 Redis",
       "reason": "一台时共享内存里的计数就是准的，少一个依赖。开两台以上就要合计，否则阈值被放大。log 阶段在响应发出之后，不拖慢登录；只有登录接口会碰 Redis，别的请求一概不碰。Redis 用不了时退回本机计数：封禁是保护，不能因为它坏了谁也登录不了。封禁表 reload 不丢；restart 会清空共享内存那份，封禁本来就是 30 分钟的临时措施，可以接受。"
     },
     {
-      "decision": "被封返回 403 IP_BLOCKED，不用 429",
+      "decision": "被封返回 403（IP_BLOCKED / LOGIN_BLOCKED），不用 429",
       "reason": "前端把 429 当「模型忙，换个模型」提示；403 带明确的 code 和剩余分钟数，登录页能直接把原因告诉用户。"
     },
     {

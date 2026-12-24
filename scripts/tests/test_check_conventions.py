@@ -136,6 +136,7 @@ SERVICE = "x/services/x/src/atlas_x/app.py"
         ('import os\nx = os.getenv("A")', "Settings"),
         ("from os import environ", "Settings"),
         ('# 就要读\nx = os.environ["A"]', "Settings"),
+        ("S = Annotated[AsyncSession, Depends(get_session)]", "响应发出之后才提交"),
     ],
 )
 def test_services_use_the_shared_code(source: str, why: str) -> None:
@@ -149,6 +150,8 @@ def test_services_use_the_shared_code(source: str, why: str) -> None:
         (SERVICE, '# 读环境变量：别人规定的名字\nx = os.environ["A"]'),
         (SERVICE, "from atlas_base import uuid7\nx = uuid7()"),
         (SERVICE, "from os import path"),
+        (SERVICE, 'S = Depends(get_session, scope="function")'),
+        (SERVICE, "S = Depends(get_principal)"),
         # 公共库自己要写这些；迁移、测试不管
         ("infra-platform/libs/x/src/atlas_x/db.py", "create_async_engine(url)"),
         ("x/services/x/src/atlas_x/migrations/env.py", "create_async_engine(url)"),

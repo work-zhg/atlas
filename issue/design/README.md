@@ -47,24 +47,24 @@
 |---|---|---|---|
 | [D01](D01-knowledge-milvus-vs-qdrant.md) | 高 | 设计未实现 | 知识库：图上是 Milvus 2.6，代码和部署都是 Qdrant（**已处理**） |
 | [D02](D02-key-window-budget.md) | 高 | 设计未实现 | API Key 的 5 小时 / 24 小时滚动额度和管理员硬上限，代码里没有（**已处理**） |
-| [D03](D03-agent-draft-publish.md) | 高 | 文档过期 | 智能体已有「草稿 → 发布」，图和 README 仍是「保存即新版本」 |
-| [D04](D04-login-ban-rules.md) | 高 | 文档过期 | 登录失败封禁的规则已经改了，多数图还是旧规则 |
-| [D05](D05-secrets-kms.md) | 高 | 文档过期 | 机密已改交 KMS 加密，模型平台和 MCP 网关的图没有更新 |
-| [D06](D06-readme-architecture.md) | 高 | 文档过期 | 根 README 的架构说明停在 API 网关和新产品上线之前 |
-| [D07](D07-teamflow-readme-gitee.md) | 高 | 文档过期 | TeamFlow README 描述的是已经删掉的 Gitee 方案 |
-| [D08](D08-tenant-default-skills.md) | 中 | 文档过期 | 新企业的「默认技能」已改由 Atlas 安装，图上仍由技能应用负责 |
+| [D03](D03-agent-draft-publish.md) | 高 | 文档过期 | 智能体已有「草稿 → 发布」，图和 README 仍是「保存即新版本」（已修）|
+| [D04](D04-login-ban-rules.md) | 高 | 文档过期 | 登录失败封禁的规则已经改了，多数图还是旧规则（已修）|
+| [D05](D05-secrets-kms.md) | 高 | 文档过期 | 机密已改交 KMS 加密，模型平台和 MCP 网关的图没有更新（已修）|
+| [D06](D06-readme-architecture.md) | 高 | 文档过期 | 根 README 的架构说明停在 API 网关和新产品上线之前（已修）|
+| [D07](D07-teamflow-readme-gitee.md) | 高 | 文档过期 | TeamFlow README 描述的是已经删掉的 Gitee 方案（已修）|
+| [D08](D08-tenant-default-skills.md) | 中 | 文档过期 | 新企业的「默认技能」已改由 Atlas 安装，图上仍由技能应用负责（已修）|
 | [D09](D09-modelgateway-api-shape.md) | 中 | 设计未实现 | 模型平台的接口拆分和 Key 接口没有按图实现（**已处理**） |
-| [D10](D10-memory-scope-admin.md) | 中 | 文档过期 | 记忆服务的作用域管理已移到运营接口，图上还是旧接口和旧命令 |
-| [D11](D11-tenant-settings-and-capacity.md) | 中 | 两边都有 | 租户设置和容量的图与代码对不上（**部分处理**） |
-| [D12](D12-target-models-look-current.md) | 中 | 文档规范 | 代码图大多是「目标模型」，和代码的差距没有标出来 |
+| [D10](D10-memory-scope-admin.md) | 中 | 文档过期 | 记忆服务的作用域管理已移到运营接口，图上还是旧接口和旧命令（已修）|
+| [D11](D11-tenant-settings-and-capacity.md) | 中 | 两边都有 | 租户设置和容量的图与代码对不上（**部分处理**）（已修）|
+| [D12](D12-target-models-look-current.md) | 中 | 文档规范 | 代码图大多是「目标模型」，和代码的差距没有标出来（已修）|
 | [D13](D13-missing-diagrams.md) | 中 | 文档缺失 | 用户中心没有 C4 图，还有 12 张业务表没有画（已修）|
-| [D14](D14-deployment-112-stale.md) | 低 | 文档过期 | 112 环境的部署图停在 11 月初 |
+| [D14](D14-deployment-112-stale.md) | 低 | 文档过期 | 112 环境的部署图停在 11 月初（已修）|
 | [D15](D15-column-level-drift.md) | 低 | 文档过期 | 其他表的列有零散出入（已修）|
-| [D16](D16-design-doc-status.md) | 低 | 文档过期 | 设计稿的「状态」没有更新 |
+| [D16](D16-design-doc-status.md) | 低 | 文档过期 | 设计稿的「状态」没有更新（已修）|
 | [D17](D17-kms-caller-trust.md) | 高 | 设计不合理 | KMS 只凭请求头认调用方，接受这个风险的前提不成立 |
-| [D18](D18-cli-approval-holds-quota.md) | 中 | 设计不合理 | CLI 任务等人审批时一直占着并发份额，而且没有期限 |
+| [D18](D18-cli-approval-holds-quota.md) | 中 | 设计不合理 | CLI 任务等人审批时一直占着并发份额，而且没有期限（已修）|
 | [D19](D19-personal-key-budget.md) | 中 | 设计不合理 | 管理员给个人 Key 设的月预算，员工自己就能改掉（已修）|
-| [D20](D20-skill-revoke-fail-open.md) | 低 | 设计不合理 | 拿不到技能下架清单时直接放行，也没有补救 |
+| [D20](D20-skill-revoke-fail-open.md) | 低 | 设计不合理 | 拿不到技能下架清单时直接放行，也没有补救（已修）|
 | [D21](D21-cluster-jobs-missing.md) | 中 | 目标未实现 | 定时任务库只做了「实例任务」，「集群任务」没有实现（**以后做**） |
 | [D22](D22-teamflow-notify-channels.md) | 中 | 目标未实现 | TeamFlow 的企业微信、钉钉、邮件汇总只有扩展点，没有实现（**以后做**） |
 | [D23](D23-memory-single-store.md) | 中 | 结构未实现 | 记忆服务没有按图拆分，几乎全部逻辑在一个 MemoryStore 里（**已处理**） |

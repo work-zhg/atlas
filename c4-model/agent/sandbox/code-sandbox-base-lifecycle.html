@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 基座 · 生命周期",
-  "description": "目标领域模型。沙箱基座的底层：管理沙箱模板，把 OpenSandbox 的 lifecycle server 包成 SandboxRuntime，在数据库登记沙箱实例；对外只用 sandbox_uuid，令牌不出基座。领域总览见 code-sandbox.html",
+  "description": "沙箱基座的底层：管理沙箱模板，把 OpenSandbox 的 lifecycle server 包成 SandboxRuntime，在数据库登记沙箱实例；对外只用 sandbox_uuid，令牌不出基座。领域总览见 code-sandbox.html",
   "component": "沙箱",
-  "package": "沙箱 · 基座 · 生命周期（目标模型）",
+  "package": "沙箱 · 基座 · 生命周期",
   "overview": "生命周期是沙箱基座的底层，管两样东西。一是沙箱模板：每个模板有 code、说明、版本和 BatchSandbox 模板 yaml，决定 Pod 的安全形态（UID、根只读、能力、可写目录），发布时写到它绑定的 lifecycle server 上。二是沙箱实例：按模板 code 在 OpenSandbox 上建、查、删沙箱，等过渡态落定，解析端口地址，并把实例登记在数据库里，连同它的模板版本和访问令牌。对外只用 Atlas 自己的 sandbox_uuid，令牌不出基座：基座内的沙箱内执行经 access 拿到 execd 的地址和令牌，网络与凭据经 EgressLocator 拿到 egress 的地址，上层只传 sandbox_uuid；唯一出基座的是会话 Pod 连 bridge 用的服务令牌。它不知道人、业务（工作区、会话）和配额，这些归通用供给。每次登记、建好、状态变化、暂停恢复、删除都追加一条生命周期事件，实例删了日志还在，用来回答「什么时候建的、什么时候因为什么被回收」。",
   "elements": [
     {
@@ -40,7 +40,7 @@
       "kind": "interface",
       "name": "SandboxRuntime",
       "stereotype": "对外接口",
-      "source": "无：Provisioner 直接调 LifecycleClient / SandboxServers",
+      "source": "sandbox/base/lifecycle/runtime.py",
       "responsibility": "沙箱实例的入口：建、查、等落定、解析端点、删（必须带原因）、查生命周期、对账，以及暂停恢复。对外只用 sandbox_uuid、不交出 execd 令牌；access 只给基座内的沙箱内执行用。",
       "methods": [
         [
@@ -98,7 +98,7 @@
       "kind": "class",
       "name": "SandboxTemplates",
       "stereotype": "应用服务",
-      "source": "无：模板是 deploy/local/opensandbox/*-template.yaml，由 opensandbox.sh 建成 ConfigMap",
+      "source": "sandbox/base/lifecycle/templates.py",
       "responsibility": "模板管理的入口：新建、修订、发布、查询。提交前经 TemplatePolicy 校验；修订只改数据库、版本加一，发布后才对新建的沙箱生效。",
       "methods": [
         [
@@ -128,7 +128,7 @@
       "kind": "class",
       "name": "TemplatePolicy",
       "stereotype": "策略",
-      "source": "无",
+      "source": "sandbox/base/lifecycle/templates.py",
       "responsibility": "模板的准入规则。模板决定 Pod 的 securityContext，能改模板就能建特权 Pod，所以发布前强制检查：拒绝特权、宿主命名空间和宿主目录，要求 seccomp 和名为 sandbox 的主容器；模板里多写的容器会被 OpenSandbox 覆盖，也一并拒绝。",
       "attributes": [
         [
@@ -156,7 +156,7 @@
       "kind": "class",
       "name": "SandboxTemplate",
       "stereotype": "聚合根",
-      "source": "无：三份 *-template.yaml 和 *-values.yaml 里的 batchsandbox_template_file",
+      "source": "db/models.py",
       "responsibility": "一种 Pod 安全形态：code、说明、版本和 BatchSandbox 模板 yaml，绑定一个 lifecycle server。version 是数据库里的最新修订，published 是 server 上正在生效的版本；建沙箱时记下的是 published。",
       "attributes": [
         [
@@ -208,7 +208,7 @@
       "kind": "class",
       "name": "TemplatePublisher",
       "stereotype": "防腐层",
-      "source": "deploy/local/opensandbox.sh 的 install_server",
+      "source": "sandbox/base/lifecycle/templates.py",
       "responsibility": "把模板发布到它绑定的 lifecycle server：写 ConfigMap opensandbox-{server}-template，改 Deployment 上的模板哈希注解触发滚动重启，等新 Pod 就绪；也能读回 server 上生效的哈希，查出被手工改过的模板。K8s 权限用 resourceNames 只开到这几个 ConfigMap 和 Deployment。",
       "attributes": [
         [
@@ -236,7 +236,7 @@
       "kind": "class",
       "name": "TemplateRepository",
       "stereotype": "仓储",
-      "source": "无",
+      "source": "repositories/sandbox.py",
       "responsibility": "模板存在 sandbox_template 表里，按 code 取。只存每个模板的当前内容，不留历史版本；另存已发布内容的 sha，用来查 server 上的模板有没有被手工改过。",
       "methods": [
         [
@@ -258,7 +258,7 @@
       "kind": "class",
       "name": "CreateSpec",
       "stereotype": "值对象",
-      "source": "sandbox_spec()、acp_spec() 返回的 dict；通用供给图里的 CreateSpec 移到这里",
+      "source": "sandbox/base/lifecycle/spec.py",
       "responsibility": "建一个沙箱需要的全部信息，和 OpenSandbox 的请求格式无关。template 是模板 code，选的是 Pod 形态而不是 server；机密环境变量和普通的分开放；service_token_env 声明沙箱里对外服务（bridge）的令牌变量，基座给它另生成一个令牌；network 必填。没有 TTL 字段：一律不过期。",
       "attributes": [
         [
@@ -308,7 +308,7 @@
       "kind": "class",
       "name": "Labels",
       "stereotype": "值对象",
-      "source": "sandbox_spec()、acp_spec() 里的 metadata 和 list() 的过滤条件",
+      "source": "sandbox/base/lifecycle/spec.py",
       "responsibility": "写进沙箱的标签，只写不查：库里不存，按人、按业务查归通用供给。OpenSandbox 把它直接变成 K8s label，所以构造时就按 label 规则校验；统一加 atlas. 前缀、atlas.managed=true，建沙箱时再加 atlas.sandbox=<sandbox_uuid>，对账靠它把沙箱和登记对上。",
       "attributes": [
         [
@@ -336,7 +336,7 @@
       "kind": "class",
       "name": "SandboxInstance",
       "stereotype": "聚合根",
-      "source": "无类：OpenSandbox 返回的 dict 加 Redis 里的令牌",
+      "source": "db/models.py",
       "responsibility": "一个沙箱实例的登记：Atlas 的 uuid、OpenSandbox 的 id、建它的模板和版本、标签、最近一次观测到的状态和两个令牌。令牌是私有字段，只经 access / service_token 取；状态以 OpenSandbox 为准，用前刷新。观测到的状态和上次不同，observe 就产生一条 state_changed 事件。",
       "attributes": [
         [
@@ -392,7 +392,7 @@
       "kind": "enum",
       "name": "SandboxState",
       "stereotype": "值对象",
-      "source": "provision 的 _USABLE、_SETTLING、_LEAVING 和 _state()",
+      "source": "sandbox/base/lifecycle/state.py",
       "responsibility": "OpenSandbox 报的状态分成六组；分组规则只在这里写一份，通用供给据此决定等待、可用还是删掉；配额按通用供给自己的状态算，不看它。",
       "attributes": [
         [
@@ -436,7 +436,7 @@
       "kind": "class",
       "name": "SandboxInstanceRepository",
       "stereotype": "仓储",
-      "source": "Provisioner 的 Redis 令牌键 atlas:{kind}:token:{id}；SandboxServers 的跨 server 列表",
+      "source": "repositories/sandbox.py",
       "responsibility": "沙箱实例存在 sandbox_instance 表里（令牌一起存）。按 uuid 取、列出全部（对账）、按 OpenSandbox 的 id 反查；删沙箱时整行删除。标签不进库。",
       "methods": [
         [
@@ -466,7 +466,7 @@
       "kind": "class",
       "name": "OpenSandboxRuntime",
       "stereotype": "防腐层",
-      "source": "SandboxServers、lifecycle_clients()、Provisioner 的建沙箱与存令牌、_discard、_wait_settled",
+      "source": "sandbox/base/lifecycle/runtime.py",
       "responsibility": "SandboxRuntime 的 OpenSandbox 实现。建：按 spec.template 找到绑定的 server 和已发布版本，生成 uuid 和令牌，先登记、再带标签建、再回填 OpenSandbox 的 id；建失败就删掉登记和半成品。查：读登记，再向它的 server 刷新状态。对账：只在 OpenSandbox 上有的删掉，只在库里有的按标签找回或删掉登记。每次登记、建好、状态变化、删除都追加一条生命周期事件，和实例的变化在同一个事务里提交。也替网络领域找到 egress 的地址。",
       "attributes": [
         [
@@ -494,7 +494,7 @@
       "kind": "class",
       "name": "LifecycleServer",
       "stereotype": "防腐层",
-      "source": "LifecycleClient、sandbox_spec() / acp_spec() 的格式部分、_state()、_parse_time()",
+      "source": "sandbox/base/lifecycle/server.py",
       "responsibility": "一个 lifecycle server 的 HTTP 客户端和翻译：CreateSpec → 创建请求体（secret_env 和令牌并进 env、timeout 写 null、PVC 不自动建），返回的 JSON → 状态和 id；404 在查询里翻成「不在」、在删除里算成功；列表自动翻页。",
       "attributes": [
         [
@@ -705,71 +705,61 @@
       "name": "管理模板",
       "entry": "SandboxTemplates.create · revise · get · list",
       "callers": "平台管理员（管理接口）",
-      "description": "提交前经 TemplatePolicy 校验；revise 版本加一，只改数据库，不立即生效",
-      "source": "无（手改 yaml 再跑 opensandbox.sh）"
+      "description": "提交前经 TemplatePolicy 校验；revise 版本加一，只改数据库，不立即生效"
     },
     {
       "name": "发布模板",
       "entry": "SandboxTemplates.publish(code)",
       "callers": "平台管理员",
-      "description": "写 ConfigMap、滚动重启绑定的 lifecycle server，就绪后记下 published。之后新建的沙箱用新版本，已有的沙箱不变",
-      "source": "opensandbox.sh 的 install_server"
+      "description": "写 ConfigMap、滚动重启绑定的 lifecycle server，就绪后记下 published。之后新建的沙箱用新版本，已有的沙箱不变"
     },
     {
       "name": "建沙箱",
       "entry": "launch(sandbox_uuid, spec)",
       "callers": "通用供给",
-      "description": "uuid 由调用方生成，同一个 uuid 再调一次返回已有实例、不再建；按 spec.template 找到 server 和已发布版本；生成 execd 令牌（声明了 service_token_env 时再生成服务令牌）；先登记，再带 atlas.sandbox 标签建，再回填 OpenSandbox 的 id。返回时里面的服务未必在监听（就绪由业务类型的种类判断）",
-      "source": "Provisioner._provision 的创建与存令牌、SandboxServers.create"
+      "description": "uuid 由调用方生成，同一个 uuid 再调一次返回已有实例、不再建；按 spec.template 找到 server 和已发布版本；生成 execd 令牌（声明了 service_token_env 时再生成服务令牌）；先登记，再带 atlas.sandbox 标签建，再回填 OpenSandbox 的 id。返回时里面的服务未必在监听（就绪由业务类型的种类判断）"
     },
     {
       "name": "按 uuid 查",
       "entry": "get(sandbox_uuid)",
       "callers": "通用供给（确认沙箱已不在、对账）",
-      "description": "读登记，再向它的 server 刷新状态；不在返回 None",
-      "source": "SandboxServers.get"
+      "description": "读登记，再向它的 server 刷新状态；不在返回 None"
     },
     {
       "name": "列出实例",
       "entry": "list()",
       "callers": "通用供给（对账：找出没有登记的实例）",
-      "description": "列出全部登记的实例，逐个刷新状态",
-      "source": "SandboxServers.list、Provisioner._admit_quota 的循环"
+      "description": "列出全部登记的实例，逐个刷新状态"
     },
     {
       "name": "等过渡态落定",
       "entry": "await_settled(sandbox_uuid)",
       "callers": "通用供给（建好之后、接着建 CREATING 的沙箱时）",
-      "description": "轮询到状态离开过渡态，或沙箱已不在",
-      "source": "Provisioner._wait_settled"
+      "description": "轮询到状态离开过渡态，或沙箱已不在"
     },
     {
       "name": "解析端点",
       "entry": "endpoint(sandbox_uuid, port)",
       "callers": "会话 Pod（bridge 端口）",
-      "description": "地址加访问时必须带的请求头，不含令牌",
-      "source": "LifecycleClient.endpoint · endpoint_with_headers"
+      "description": "地址加访问时必须带的请求头，不含令牌"
     },
     {
       "name": "取服务令牌",
       "entry": "service_token(sandbox_uuid)",
       "callers": "CLI 运行时（HostClient 连 bridge）",
-      "description": "只给建沙箱时声明了 service_token_env 的沙箱；和 execd 令牌不是同一个",
-      "source": "现在 bridge 令牌兼作 execd 令牌，随 SandboxEndpoint 返回"
+      "description": "只给建沙箱时声明了 service_token_env 的沙箱；和 execd 令牌不是同一个"
     },
     {
       "name": "删沙箱",
       "entry": "destroy(sandbox_uuid, *, reason)",
       "callers": "通用供给",
-      "description": "原因必填：idle（闲置回收）、release（会话删除）、orphan（孤儿回收）、manual（管理员退役）、broken（坏的）。先删 OpenSandbox 上的，再删登记并记一条 destroyed；幂等",
-      "source": "Provisioner._discard"
+      "description": "原因必填：idle（闲置回收）、release（会话删除）、orphan（孤儿回收）、manual（管理员退役）、broken（坏的）。先删 OpenSandbox 上的，再删登记并记一条 destroyed；幂等"
     },
     {
       "name": "对账",
       "entry": "reconcile()",
       "callers": "维护任务",
-      "description": "OpenSandbox 上有、登记里没有的删掉；登记里有、OpenSandbox 上没有的删登记；没回填 id 的按 atlas.sandbox 标签找回；每处理一个记一条 reconciled",
-      "source": "无"
+      "description": "OpenSandbox 上有、登记里没有的删掉；登记里有、OpenSandbox 上没有的删登记；没回填 id 的按 atlas.sandbox 标签找回；每处理一个记一条 reconciled"
     },
     {
       "name": "查生命周期",
@@ -787,22 +777,19 @@
       "name": "暂停 / 恢复",
       "entry": "pause · resume(sandbox_uuid)",
       "callers": "无（未接入，要产品决策）",
-      "description": "id 不变。BatchSandbox 默认只保留根文件系统，进程、内存和 Credential Vault 都不保留",
-      "source": "无"
+      "description": "id 不变。BatchSandbox 默认只保留根文件系统，进程、内存和 Credential Vault 都不保留"
     },
     {
       "name": "取访问信息（基座内部）",
       "entry": "access(sandbox_uuid)",
       "callers": "沙箱内执行",
-      "description": "execd 的地址和令牌。执行 shell、读写文件因此只要 sandbox_uuid",
-      "source": "SandboxEndpoint 随路由表到处传"
+      "description": "execd 的地址和令牌。执行 shell、读写文件因此只要 sandbox_uuid"
     },
     {
       "name": "定位 egress（实现网络领域的扩展点）",
       "entry": "EgressLocator.locate(sandbox_uuid)",
       "callers": "网络与凭据",
-      "description": "解析 egress 端口（18080）的地址和鉴权头",
-      "source": "AcpProvisioner._bind_git 里的 endpoint_with_headers"
+      "description": "解析 egress 端口（18080）的地址和鉴权头"
     }
   ],
   "decisions": [
@@ -812,7 +799,7 @@
     },
     {
       "decision": "模板进数据库，按 code 管理",
-      "reason": "现在三份模板是部署目录里的 yaml，应用代码却暗中依赖其中的卷和路径（HOME=/home/agent、/tmp、模型 Secret 的挂载点），两边没有显式约定，改模板的影响看不见。进库后有 code、说明和版本，沙箱记下自己是哪个模板的哪个版本建的。"
+      "reason": "应用代码依赖模板里的卷和路径（HOME=/home/agent、/tmp、挂载点）。模板要是散在部署目录的 yaml 里，两边没有显式约定，改模板的影响看不见。进库后有 code、说明和版本，沙箱记下自己是哪个模板的哪个版本建的。"
     },
     {
       "decision": "一个模板绑定一个 lifecycle server；发布 = 写 ConfigMap + 滚动重启",
@@ -832,7 +819,7 @@
     },
     {
       "decision": "沙箱实例登记在数据库，状态仍以 OpenSandbox 为准",
-      "reason": "令牌只能 Atlas 自己存（查询接口不返回环境变量），现在存在 Redis，丢了所有沙箱都连不上；记下模板后，按 uuid 查能直接找到它的 server，不必逐个 server 问、列表也不用合并去重。这推翻了现状「不建表，避免两处真相」的约定，所以库里只存身份、模板版本和令牌，状态只是最近一次观测，用前向 OpenSandbox 刷新；两边不一致的由对账收敛。"
+      "reason": "令牌只能 Atlas 自己存（OpenSandbox 的查询接口不返回环境变量），放在缓存里丢了，所有沙箱都连不上；记下模板后，按 uuid 查能直接找到它的 server，不必逐个 server 问、列表也不用合并去重。两处都有记录就可能对不上，所以库里只存身份、模板版本和令牌，状态只是最近一次观测，用前向 OpenSandbox 刷新；两边不一致的由对账收敛。"
     },
     {
       "decision": "对外用 Atlas 自己的 sandbox_uuid，由调用方生成；先登记再创建，同一 uuid 幂等",
@@ -840,15 +827,15 @@
     },
     {
       "decision": "标签只写进 OpenSandbox，不在库里存",
-      "reason": "标签的用处是：在 K8s 和 OpenSandbox 里看得出沙箱是谁的；对账时按 atlas.sandbox 找回没回填 id 的实例（向 OpenSandbox 按标签查）。按人、按业务查归通用供给的登记。以前为「按标签复用、按标签算配额」建的标签表和 find(selector) 已经没有调用方，删掉，免得基座和供给两处都记归属。"
+      "reason": "标签的用处是：在 K8s 和 OpenSandbox 里看得出沙箱是谁的；对账时按 atlas.sandbox 找回没回填 id 的实例（向 OpenSandbox 按标签查）。按人、按业务查归通用供给的登记。标签再存一份，基座和供给就两处都在记归属。"
     },
     {
       "decision": "令牌不出基座，执行只要 sandbox_uuid",
-      "reason": "现在 SandboxEndpoint 带着令牌经过路由表（Redis）、工作区、命令执行，到处都能直接调 execd。令牌收进 SandboxInstance 的私有字段，只有基座内的沙箱内执行经 access 拿到，上层只传 sandbox_uuid。"
+      "reason": "拿到令牌就能直接调 execd、在沙箱里做任何事，经过的地方越少越好。令牌是 SandboxInstance 的私有字段，只有基座内的沙箱内执行经 access 拿到，上层只传 sandbox_uuid。"
     },
     {
       "decision": "bridge 令牌和 execd 令牌分开",
-      "reason": "CLI 运行时连会话 Pod 的 bridge 必须带令牌，这个令牌一定要出基座；现在它兼作 execd 令牌，拿到它就能在 Pod 里执行任意命令。分开后出基座的只有 bridge 令牌（Pod 里的 CLI 两个都读得到，这一点不变）。"
+      "reason": "CLI 运行时连会话 Pod 的 bridge 必须带令牌，这个令牌一定要出基座；它要是兼作 execd 令牌，拿到它就能在 Pod 里执行任意命令。分开后出基座的只有 bridge 令牌（Pod 里的 CLI 两个都读得到，这一点不变）。"
     },
     {
       "decision": "创建规格类型化，标签构造时校验",
@@ -856,11 +843,11 @@
     },
     {
       "decision": "机密环境变量单独放",
-      "reason": "OpenSandbox 1.1.1 的创建接口只收明文 env，令牌和模型 Key 会明文写进 BatchSandbox 和 Pod spec。CreateSpec 先把 secret_env 分出来，现在由 LifecycleServer 并进 env；等 OpenSandbox 支持引用 Secret，只改这一处。"
+      "reason": "OpenSandbox 1.1.1 的创建接口只收明文 env，令牌和模型 Key 会明文写进 BatchSandbox 和 Pod spec。CreateSpec 把 secret_env 分出来，由 LifecycleServer 并进 env；等 OpenSandbox 支持引用 Secret，只改这一处。"
     },
     {
       "decision": "状态分组只写一份；不认识的状态既不用也不删",
-      "reason": "创建接口把 Allocated 改写成 Running 返回，GET 和列表却原样给 Allocated，两者都算可用。规范要求客户端容忍新增的状态值；现在的代码把不认识的状态当坏的删，接入暂停后 Paused 就会被误删。"
+      "reason": "创建接口把 Allocated 改写成 Running 返回，GET 和列表却原样给 Allocated，两者都算可用。规范要求客户端容忍新增的状态值；把不认识的当坏的删，OpenSandbox 哪天加了新状态，正常的沙箱就会被误删。"
     },
     {
       "decision": "不用 TTL；只等状态落定，不判服务就绪",

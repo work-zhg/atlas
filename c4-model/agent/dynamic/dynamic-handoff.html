@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 发版时的交接",
-  "description": "目标模型。滚动发布替换实例 A，它手上有一个原生智能体的 run 在跑：A 收到 SIGTERM 后关准入（它的兜底任务看到停机中也不再抢），等 run 走到安全点、清掉租约，再停定时任务库、退出；实例 B 的兜底任务最多 10 秒内扫到它、抢到锁，接着跑。不丢工作，也不用等租约过期。CLI 智能体的 run 不等安全点：A 直接断开，B 抢到后 attach 回 Pod 里一直在跑的那一轮。崩溃时的接管走同一个兜底任务，只是要等租约过期（见 dynamic-takeover.html）。Redis 经事件中继组件访问，图中省略这一跳。整体设计见 executor/design-run-dispatch.html",
+  "description": "滚动发布替换实例 A，它手上有一个原生智能体的 run 在跑：A 收到 SIGTERM 后关准入（它的兜底任务看到停机中也不再抢），等 run 走到安全点、清掉租约，再停定时任务库、退出；实例 B 的兜底任务最多 10 秒内扫到它、抢到锁，接着跑。不丢工作，也不用等租约过期。CLI 智能体的 run 不等安全点：A 直接断开，B 抢到后 attach 回 Pod 里一直在跑的那一轮。崩溃时的接管走同一个兜底任务，只是要等租约过期（见 dynamic-takeover.html）。Redis 经事件中继组件访问，图中省略这一跳。整体设计见 executor/design-run-dispatch.html",
   "boundaries": [
     {
       "id": "platform",

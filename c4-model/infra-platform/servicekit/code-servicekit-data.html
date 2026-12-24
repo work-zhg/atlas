@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 服务底座 - 数据访问",
-  "description": "目标领域模型。连接池、事务、换口令。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "连接池、事务、换口令。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "数据访问",
   "package": "atlas_servicekit.db · atlas_base",
   "overview": "数据访问让服务拿到一个「能用的会话」，别的都不用管：连接从哪来、口令换了怎么办、什么时候提交、出错归哪一类。\n\n先提交、再回响应。FastAPI 的依赖默认在响应发出之后才收尾，提交写在那里，前端收到「成功」后马上再查，可能查不到刚写的；提交失败了用户也不知道。所以事务在处理函数返回之后、响应发出之前提交，提交失败这次请求就是失败。\n\n每次建新连接，都现读一次账号和口令文件。换口令时启用闲着的那个账号、把 Secret 指过去，新连接自然用新账号，旧连接最长用 30 分钟就自己收掉，整个过程不用重启。每个连接都写着自己是哪个服务的哪个副本，换口令时一眼看出谁还没换过来。\n\n运行用的账号只能读写数据，不能建表改表。表由迁移账号建，归一个不能登录的属主。运行中真的需要建的东西（模型网关的月分区），由迁移时建好的一个数据库函数来做，运行账号只能调那个函数。",
@@ -213,7 +213,7 @@
         2.1
       ],
       "stereotype": "策略",
-      "source": "atlas_redis",
+      "source": "atlas_redis/runtime.py",
       "methods": [
         [
           "+",

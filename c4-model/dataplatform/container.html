@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：数据平台",
-  "description": "目标模型，第一期。三个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离：入口节点接请求，计算节点干活，数据在对象存储里只存一份），加工和报表用资源组分开算力。服务只管定义和调度，执行器只指挥，数据由同步 Pod 搬、由 StarRocks 自己算。所有接口只在集群内，不经 API 网关。关闭企业时，服务还会用管理账号删原始库、加工库里它的行，图上不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "第一期。三个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离：入口节点接请求，计算节点干活，数据在对象存储里只存一份），加工和报表用资源组分开算力。服务只管定义和调度，执行器只指挥，数据由同步 Pod 搬、由 StarRocks 自己算。所有接口只在集群内，不经 API 网关。关闭企业时，服务还会用管理账号删原始库、加工库里它的行，图上不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "数据平台",
   "elements": [
     {

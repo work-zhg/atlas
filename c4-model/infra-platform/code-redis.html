@@ -41,7 +41,7 @@
       "name": "RedisRuntime",
       "visibility": "+",
       "stereotype": "应用服务",
-      "source": "atlas_agent/redisx.py::RedisComponent（收编并推广至全仓）",
+      "source": "atlas_redis/runtime.py",
       "responsibility": "进程级唯一入口与生命周期管理。按工作负载维护三类隔离连接（commands 短命令池、blocking 阻塞读池、一条订阅连接）；提供 FastAPI lifespan 启停、ping 就绪探针、连接池水位快照，以及各高阶原语的工厂方法。",
       "attributes": [
         [
@@ -130,7 +130,7 @@
       "name": "KeySpace",
       "visibility": "+",
       "stereotype": "值对象",
-      "source": "无：新建（统一各服务杂乱的 key 前缀）",
+      "source": "atlas_redis/keyspace.py",
       "responsibility": "强类型键构造器：生成 atlas:{service}:{scope}:{domain}:{id} 格式的键，强制带服务前缀，支持 tenant(uid) 租户隔离与 {hash_tag} 槽位锚定（提前兼容 Redis Cluster 多键 Lua），并输出脱敏后的 key_pattern 供指标打标。前缀不只是约定：每个服务一个 Redis 账号，只被允许碰账号清单里写的键和频道，写错前缀当场被 Redis 拒绝。",
       "attributes": [
         [
@@ -159,7 +159,7 @@
       "name": "RedisClient",
       "visibility": "+",
       "stereotype": "领域服务",
-      "source": "无：新建（封装 redis.asyncio.Redis）",
+      "source": "atlas_redis/client.py",
       "responsibility": "受拦截器链保护的命令执行器。把单命令、Pipeline 与脚本执行打包为 CommandContext，按序穿过已装配的 RedisMiddleware 链再下发连接池；支持 with_policy(fail_open=True) 派生软状态容灾视图。",
       "attributes": [
         [
@@ -196,7 +196,7 @@
       "name": "RedisMiddleware",
       "visibility": "+",
       "stereotype": "扩展点",
-      "source": "无：新建（参考 go-redis Hook 链）",
+      "source": "atlas_redis/middleware.py",
       "responsibility": "中间件拦截协议。每个中间件接收 CommandContext 与下游回调 call_next，可在命令前后注入校验、计时、Span、重试或熔断逻辑，业务代码零感知。",
       "attributes": [],
       "methods": [
@@ -216,7 +216,7 @@
       "name": "GuardMiddleware",
       "visibility": "+",
       "stereotype": "策略",
-      "source": "无：新建",
+      "source": "atlas_redis/middleware.py",
       "responsibility": "执行前护栏：拦截 KEYS / FLUSHDB / FLUSHALL / MONITOR 等危险命令；统计写入字节数，超告警阈值记大 Key 告警日志、超硬上限直接拒绝。",
       "attributes": [
         [
@@ -241,7 +241,7 @@
       "name": "TelemetryMiddleware",
       "visibility": "+",
       "stereotype": "策略",
-      "source": "无：新建",
+      "source": "atlas_redis/middleware.py",
       "responsibility": "统一可观测：把 Redis 命令记成追踪里的一段（db.system=redis），耗时和错误数交给宿主注入的指标接口（服务底座的 Metrics；本库不依赖底座），超过阈值的写一行慢命令日志；仅输出脱敏后的 key_pattern，绝不记录敏感 value。",
       "attributes": [
         [
@@ -266,7 +266,7 @@
       "name": "ResilienceMiddleware",
       "visibility": "+",
       "stereotype": "策略",
-      "source": "无：新建",
+      "source": "atlas_redis/middleware.py",
       "responsibility": "故障韧性：仅对幂等读命令在连接瞬断时做 1 次快速重试（写命令绝不盲目重试）；内置轻量熔断器，熔断开启时对 fail_open=True 请求 0ms 短路降级、对 fail_open=False 立刻抛 RedisUnavailable。",
       "attributes": [
         [
@@ -291,7 +291,7 @@
       "name": "ScriptRegistry",
       "visibility": "+",
       "stereotype": "领域服务",
-      "source": "收编 relay.py / devicegw/store.py / bus.py 的散落 eval",
+      "source": "atlas_redis/scripts.py",
       "responsibility": "Lua 脚本注册中心。统一缓存脚本名到 SHA1 映射，执行优先走 EVALSHA 减少带宽开销，遇到 NOSCRIPT 自动回退 EVAL 重灌并缓存。",
       "attributes": [
         [
@@ -320,7 +320,7 @@
       "name": "AtomicQuota",
       "visibility": "+",
       "stereotype": "领域服务",
-      "source": "modelgateway/gateway/admission.py::QuotaGuard",
+      "source": "atlas_redis/quota.py",
       "responsibility": "原子限流与额度累加原语。通过单条 Lua 脚本原子完成 INCR + 首次设 EXPIRE 或浮点花费累加，消除非原子过期泄漏；默认采用 fail_open=True 容灾。only_existing=True 时键不在就不加、返回 missing：Redis 清空后不能从 0 重新累计，要由调用方从自己的记录里补上基数再加。",
       "attributes": [],
       "methods": [
@@ -344,7 +344,7 @@
       "name": "StreamChannel",
       "visibility": "+",
       "stereotype": "领域服务",
-      "source": "atlas_agent/stream/relay.py::EventRelay",
+      "source": "atlas_redis/stream.py",
       "responsibility": "标准化有序事件流原语。提供 Lua 原子分配序号与发布（EVALSHA + pipeline/同槽脚本）；tail(after_seq) 先 XREVRANGE COUNT 1 快跳流尾、再分页 XRANGE 回放并跳过单条损坏帧。",
       "attributes": [
         [
@@ -573,50 +573,43 @@
       "name": "统一生命周期与连接池隔离",
       "entry": "RedisRuntime(config).lifespan()",
       "callers": "所有使用 Redis 的业务服务（FastAPI lifespan）",
-      "description": "进程级创建并管理 commands / blocking / pubsub 三路隔离连接，退出时先停 PubSub 再安全关池，暴露 ping() 与 pool_stats()。",
-      "source": "atlas_agent/redisx.py（仅 Agent 有）"
+      "description": "进程级创建并管理 commands / blocking / pubsub 三路隔离连接，退出时先停 PubSub 再安全关池，暴露 ping() 与 pool_stats()。"
     },
     {
       "name": "受护栏保护的命令与脚本执行",
       "entry": "runtime.commands / runtime.scripts.run(name, keys, args)",
       "callers": "各服务 Repository、Gateway、Coordinator",
-      "description": "命令经 Guard → Telemetry → Resilience 中间件链执行；Lua 脚本自动走 EVALSHA + NOSCRIPT 回退。",
-      "source": "各服务散落的 aioredis.from_url 与 eval"
+      "description": "命令经 Guard → Telemetry → Resilience 中间件链执行；Lua 脚本自动走 EVALSHA + NOSCRIPT 回退。"
     },
     {
       "name": "强类型键空间构造",
       "entry": "KeySpace(service, domain).key(*parts, tenant, hash_tag)",
       "callers": "各服务与高阶原语",
-      "description": "强制带服务前缀与可选租户/槽位标签，避免多服务共享 Redis 时键冲突并提前兼容 Cluster。",
-      "source": "无：新建"
+      "description": "强制带服务前缀与可选租户/槽位标签，避免多服务共享 Redis 时键冲突并提前兼容 Cluster。"
     },
     {
       "name": "跨副本通知",
       "entry": "runtime.notices.publish / on / watch / wait_for",
       "callers": "atlas_notices（业务代码经它用：提交后再发、处理时进入企业）；模型网关网关进程直接用",
-      "description": "一个进程只占 1 条订阅连接；登记时必须给兜底时间和补一次的办法，订阅好、重连、积压溢出都补一次。",
-      "source": "agent/approval/channel.py、teamflow/coord.py（已删）"
+      "description": "一个进程只占 1 条订阅连接；登记时必须给兜底时间和补一次的办法，订阅好、重连、积压溢出都补一次。"
     },
     {
       "name": "有序事件流发布与快跳回放",
       "entry": "StreamChannel.publish / tail(stream_id, after_seq, block_ms)",
       "callers": "Agent SSE 事件中继",
-      "description": "先 XREVRANGE COUNT 1 快判流尾跳过全流扫描，按页 XRANGE 回放并容错单条坏帧，阻塞读独占 blocking 池。",
-      "source": "atlas_agent/stream/relay.py::EventRelay"
+      "description": "先 XREVRANGE COUNT 1 快判流尾跳过全流扫描，按页 XRANGE 回放并容错单条坏帧，阻塞读独占 blocking 池。"
     },
     {
       "name": "原子限流与额度累加",
       "entry": "AtomicQuota.allow / add_spend",
       "callers": "模型网关准入（限流、预算）",
-      "description": "Lua 原子计数杜绝无过期键泄漏；键丢了能被认出来，由调用方补上基数。",
-      "source": "modelgateway/gateway/admission.py"
+      "description": "Lua 原子计数杜绝无过期键泄漏；键丢了能被认出来，由调用方补上基数。"
     },
     {
       "name": "全部副本共用的并发名额",
       "entry": "async with await SharedSlots.acquire(…)",
       "callers": "报表（每个数据连接的查询数）、Atlas（沙箱冷启动数）",
-      "description": "名额带租约、自动续期；进程崩了自己放出来；Redis 不可用时放行。",
-      "source": "各进程自己的 asyncio.Semaphore"
+      "description": "名额带租约、自动续期；进程崩了自己放出来；Redis 不可用时放行。"
     }
   ],
   "decisions": [
@@ -654,7 +647,7 @@
     },
     {
       "decision": "不提供通用的缓存封装",
-      "reason": "原来的 CoalescedCache 没有一个使用方：各处缓存的加载方式、失效粒度都不一样，真正共用的只有「别的副本改了要清掉」，那正是跨副本通知做的事。"
+      "reason": "各处缓存的加载方式、失效粒度都不一样，真正共用的只有「别的副本改了要清掉」，那正是跨副本通知做的事。"
     },
     {
       "decision": "每个服务一个 Redis 账号，只能碰清单里写的键，禁用危险命令",

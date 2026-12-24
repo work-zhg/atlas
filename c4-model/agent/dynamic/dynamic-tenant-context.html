@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 一次请求和一个 run 怎么带上租户",
-  "description": "目标模型。员工发一条消息，智能体检索知识库：请求进来时由用户中心核对租户，之后每次读写自动按租户过滤；后台的 run 从会话上取租户，调下游时带上它。租户隔离是共享库（../../infra-platform/code-tenancy.html），打包在 Agent 服务里，组件图里作为横切部分没画。提交、派发的其余细节同 dynamic-run.html。整体设计见 ../../opscenter/design-tenant-isolation.html",
+  "description": "员工发一条消息，智能体检索知识库：请求进来时由用户中心核对租户，之后每次读写自动按租户过滤；后台的 run 从会话上取租户，调下游时带上它。租户隔离是共享库（../../infra-platform/code-tenancy.html），打包在 Agent 服务里，组件图里作为横切部分没画。提交、派发的其余细节同 dynamic-run.html。整体设计见 ../../opscenter/design-tenant-isolation.html",
   "boundaries": [
     {
       "id": "platform",

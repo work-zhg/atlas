@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：记忆服务 - 登记实例归属",
-  "description": "目标模型（现在登记写在 MemoryStore.register 里，由它调用户中心）。Atlas 建会话时登记会话所属用户的「用户」作用域实例：记忆服务锁住实例，代为在用户中心写第一个 Owner，之后这个实例才能按数据权限读写",
+  "description": "Atlas 建会话时登记会话所属用户的「用户」作用域实例：记忆服务锁住实例，代为在用户中心写第一个 Owner，之后这个实例才能按数据权限读写",
   "boundaries": [
     {
       "id": "mem",
@@ -146,7 +146,7 @@
       "description": "写第一个 Owner",
       "technology": "JSON/HTTP（POST /open/v1/data-permissions/batch）",
       "details": {
-        "note": "用户中心只允许数据编码的所属应用登记，所以由记忆服务代为登记，客户端做不到。数据编码要管理员先跑一次 register-uc（deploy/server/register.sh）；在那之前用户中心会拒绝，记忆服务报 503，Atlas 当作「记忆暂时不可用」，对话照常。",
+        "note": "用户中心只允许数据编码的所属应用登记，所以由记忆服务代为登记，客户端做不到。数据编码要先在运营中心录到记忆服务的应用下；没录之前用户中心会拒绝，记忆服务报 503，Atlas 当作「记忆暂时不可用」，对话照常。",
         "items": [
           [
             "data_code",
@@ -198,7 +198,7 @@
       "description": "COMMIT，释放实例锁",
       "technology": "SQL/TCP",
       "details": {
-        "note": "目标模型在响应发出前提交。现在 get_session 在 yield 之后 commit，FastAPI 0.121+ 的 yield 依赖默认 scope=\"request\"，commit 在响应发出之后才执行：提交失败时客户端已经收到成功的响应，紧接着的读也可能读不到（未修）。"
+        "note": "在响应发出前提交：客户端收到成功时，实例行和登记标记已经落库。"
       }
     },
     {

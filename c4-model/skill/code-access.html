@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：技能应用 - 技能服务 - 访问控制",
-  "description": "目标领域模型，只画期望的样子。调用身份、租户和操作码；授权在用户中心，本领域没有自己的表，领域总览见 code-domains.html",
+  "description": "调用身份、租户和操作码；授权在用户中心，本领域没有自己的表，领域总览见 code-domains.html",
   "component": "访问控制",
   "package": "atlas_skill.access",
   "overview": "访问控制回答「这个人能不能用技能应用、能做哪类事」：身份来自 nginx 写的请求头，操作码来自用户中心的授权快照。三个操作码 skill:upload、skill:review、audit:view 登记在「技能」应用名下，预置成技能作者、技能管理员两个角色。\n\n它只给入口用，领域不依赖它；四眼原则这类和具体某个上传有关的规则在技能版本。",
@@ -78,7 +78,7 @@
     {
       "id": "cache",
       "kind": "class",
-      "name": "AuthzSnapshotCache",
+      "name": "Snapshots",
       "stereotype": "领域服务",
       "at": [
         1.6,
@@ -88,9 +88,10 @@
       "methods": [
         [
           "+",
-          "get · put((auth_uid, 租户), Snapshot)"
+          "of(client, auth_uid, 租户) -> AuthzSnapshot"
         ]
-      ]
+      ],
+      "source": "atlas_ucclient/snapshots.py"
     },
     {
       "id": "uc",

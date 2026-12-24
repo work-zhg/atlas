@@ -122,7 +122,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 派子智能体",
-  "description": "目标模型。原生智能体调 task 把一件事交给子智能体：父 run 不等，派完就挂起；子 run 在子会话上跑完后叫醒父 run，续跑时把结论交回。子 run 在父 run 所在的实例上起（那里没空槽就留给兜底任务），父 run 在最后一个结束的子 run 所在的实例上续；子智能体可以再派子智能体，这条路一层层叠上去。Redis 经事件中继组件访问，图中省略这一跳",
+  "description": "原生智能体调 task 把一件事交给子智能体：父 run 不等，派完就挂起；子 run 在子会话上跑完后叫醒父 run，续跑时把结论交回。子 run 在父 run 所在的实例上起（那里没空槽就留给兜底任务），父 run 在最后一个结束的子 run 所在的实例上续；子智能体可以再派子智能体，这条路一层层叠上去。Redis 经事件中继组件访问，图中省略这一跳",
   "boundaries": [
     {
       "id": "platform",
@@ -197,7 +197,7 @@
       "description": "找或建子会话：持久的按（父会话, 名字）复用，一次性的新建",
       "technology": "SQL/TCP",
       "details": {
-        "note": "子会话挂在派出它的那一层下面；工作区（/{user}/{根会话}/workspace）和事件流归根会话；技能按子会话自己的智能体投送，放在这个人共用的 /{user}/skills/{slug}/{版本}，缺了才拷。"
+        "note": "子会话挂在派出它的那一层下面；工作目录（根会话建的时候定下的那个）和事件流归根会话；技能按子会话自己的智能体投送，放在这个人共用的 /{user}/skills/{slug}/{版本}，缺了才拷。"
       }
     },
     {
@@ -634,9 +634,9 @@
 
     <h2>工作区与沙箱原理：一个人一个沙箱，父子、多会话共用</h2>
     <p style="padding:10px 14px;border-left:3px solid #d9480f;background:#fff6f0">下面讲的是<b>以人为权限</b>的智能体。以数字员工为权限的智能体文件归数字员工（<code>{数字员工}/</code>，所有用它的人共用），一个会话（连同子孙会话）一个沙箱，工作目录还可以是业务应用给的应用工作空间（挂到 <code>/space</code>），见 <a href="../sandbox/design-workspace-subject.html" target="_blank" rel="noopener">按权限主体分的工作空间与沙箱</a>。</p>
-    <p>一句话：对象存储<b>按人分前缀</b>：根会话一个 <code>workspace</code>，这个人所有会话共用一份 <code>skills</code> 和一份 <code>home/.claude</code>；<b>沙箱按人要</b>，整个 <code>/{user}/</code> 挂到 <code>/data</code>，这个人的新会话随时加入，不用改 Pod。父、子、孙智能体都以根会话的 <code>workspace</code> 为 cwd，技能从共用的目录里取各自智能体绑定的那几个版本；CLI 智能体也在同一个沙箱里跑，会话记录写进 <code>/data/home/.claude</code>，沙箱重建后接着原来的会话。下面的场景：用户 <code>u</code> 的根会话 <code>P</code>（原生智能体）派子会话 <code>C</code>，<code>C</code> 再派孙会话 <code>G</code>；<code>u</code> 同时开着另一个根会话 <code>Q</code>，是 CLI 智能体（Claude Code）。<code>{user}</code> 是会话的创建人。</p>
+    <p>一句话：对象存储<b>按人分前缀</b>：他的文件都在 <code>files/</code> 下，每个会话在里面有一个工作目录（建会话时选，没选就是 <code>files/workspace</code>），所有会话共用一份 <code>skills</code> 和一份 <code>home/.claude</code>；<b>沙箱按人要</b>，整个 <code>/{user}/</code> 挂到 <code>/data</code>，这个人的新会话随时加入，不用改 Pod。父、子、孙智能体都以根会话的工作目录为 cwd，技能从共用的目录里取各自智能体绑定的那几个版本；CLI 智能体也在同一个沙箱里跑，会话记录写进 <code>/data/home/.claude</code>，沙箱重建后接着原来的会话。下面的场景：用户 <code>u</code> 的根会话 <code>P</code>（原生智能体，工作目录选了 <code>q3-report</code>）派子会话 <code>C</code>，<code>C</code> 再派孙会话 <code>G</code>；<code>u</code> 同时开着另一个根会话 <code>Q</code>，是 CLI 智能体（Claude Code），工作目录选了 <code>website</code>。<code>{user}</code> 是会话的创建人。</p>
 
-    <h3>图 1　对象存储：按人分前缀，根会话一个 workspace，一个人一份 skills 和 .claude</h3>
+    <h3>图 1　对象存储：按人分前缀，一个会话一个工作目录，一个人一份 skills 和 .claude</h3>
     <svg width="1240" viewBox="0 0 1240 576" role="img" aria-label="对象存储的布局">
       <text class="t-key mid" x="150" y="40">会话</text>
       <text class="t-key" x="360" y="40">对象存储 · 桶里的路径</text>
@@ -653,15 +653,15 @@
       <path class="sep-d" d="M414 309 H432"/>
       <path class="sep-d" d="M414 260 V339 H432"/>
       <path class="sep-d" d="M386 397 H404"/>
-      <path class="sep-d" d="M414 408 V427 H432"/>
+      <path class="sep-d" d="M386 427 H404"/>
       <path class="sep-d" d="M386 82 V485 H404"/>
       <path class="sep-d" d="M414 496 V515 H432"/>
       <text class="t-mono b" x="380" y="76">/{user}/</text>
       <text class="t-lab" x="800" y="76">一个人一个前缀：沙箱把它整个挂到 /data</text>
-      <text class="t-mono" x="408" y="106">{P}/</text>
-      <text class="t-lab" x="800" y="106">只有根会话有目录，里面只有 workspace</text>
-      <text class="t-mono b" x="436" y="136">workspace/</text>
-      <text class="t-blue b" x="800" y="136">P、C、G 共用的工作区：三个智能体的 cwd</text>
+      <text class="t-mono" x="408" y="106">files/</text>
+      <text class="t-lab" x="800" y="106">他的文件：工作空间页面看到的就是这棵目录树</text>
+      <text class="t-mono b" x="436" y="136">q3-report/</text>
+      <text class="t-blue b" x="800" y="136">P 的工作目录：P、C、G 三个智能体的 cwd</text>
       <text class="t-mono" x="464" y="166">report.md  data/raw.csv  data/clean.csv</text>
       <text class="t-lab" x="800" y="166">谁写的，大家都看得见</text>
       <text class="t-mono" x="464" y="196">.atlas/{P}/  .atlas/{C}/  .atlas/{G}/</text>
@@ -674,9 +674,10 @@
       <text class="t-lab" x="800" y="314">Q 的智能体绑的是新版：和旧版并排放，互不覆盖</text>
       <text class="t-mono" x="436" y="344">xlsx/2.0.0/</text>
       <text class="t-lab" x="800" y="344">G 的智能体绑的</text>
-      <text class="t-mono" x="408" y="402">{Q}/</text>
-      <text class="t-mono b" x="436" y="432">workspace/</text>
-      <text class="t-lab" x="800" y="432">Q 的工作区：Claude Code 的 cwd</text>
+      <text class="t-mono b" x="408" y="402">files/website/</text>
+      <text class="t-lab" x="800" y="402">Q 的工作目录：Claude Code 的 cwd</text>
+      <text class="t-mono" x="408" y="432">files/workspace/</text>
+      <text class="t-lab" x="800" y="432">建会话时没选工作目录的都用它</text>
       <text class="t-mono" x="408" y="490">home/</text>
       <text class="t-lab" x="800" y="490">一个人一份，不属于任何会话</text>
       <text class="t-mono b" x="436" y="520">.claude/</text>
@@ -711,9 +712,9 @@
       <g class="badge"><circle cx="430" cy="500" r="10"/><text x="430" y="504">5</text></g>
     </svg>
     <ol>
-      <li><span class="n">1</span>桶里按人分前缀。会话目录下只有 <code>workspace</code>，目录名就是会话 id：<code>/{user}/{会话}/workspace</code>。技能和 CLI 的会话记录不按会话分，一个人一份。</li>
-      <li><span class="n">2</span>工作区只有根会话有。子、孙会话不建 <code>workspace</code>，读写根会话的（取 <code>root_thread_uuid</code>，不是父会话，所以 G 也落到 P）。委派常常就是「帮我处理这批文件」，产物要互相看得见。</li>
-      <li><span class="n">3</span>压缩归档、外置的大结果放进所用工作区下的隐藏目录 <code>.atlas/{本会话}/</code>：跟着工作区走，各会话分开。文件工具列目录、搜索时默认跳过它，模型不会被它们淹没。</li>
+      <li><span class="n">1</span>桶里按人分前缀。<code>files/</code> 下是普通的目录树，会话的工作目录是其中一个文件夹，建会话时定下、之后不变；几个会话可以选同一个。技能和 CLI 的会话记录不按会话分，一个人一份。</li>
+      <li><span class="n">2</span>工作目录跟着根会话。子、孙会话不另定目录，读写根会话的（取 <code>root_thread_uuid</code>，不是父会话，所以 G 也落到 P）。委派常常就是「帮我处理这批文件」，产物要互相看得见。</li>
+      <li><span class="n">3</span>压缩归档、外置的大结果放进所用工作目录下的隐藏目录 <code>.atlas/{本会话}/</code>：跟着工作目录走，各会话分开。文件工具列目录、搜索时默认跳过它，模型不会被它们淹没。</li>
       <li><span class="n">4</span>技能一个人一个目录 <code>/{user}/skills</code>，所有会话共用，按技能、版本分子目录 <code>{slug}/{版本}/</code>。会话创建时按智能体绑定的版本逐个看，缺了才从源仓库 <code>_skills/{slug}/{版本}/</code> 拷进来，已经有就直接用；同一技能的不同版本并排放，绑不同版本的智能体互不覆盖。每个会话的提示词只列出自己智能体绑定的技能和路径，目录里别的技能不会出现。</li>
       <li><span class="n">5</span><code>home/.claude</code> 一个人一份，不属于任何会话：放 CLI 智能体的会话记录和配置，沙箱重建后据此恢复（图 3）。别的 CLI 同理，放 <code>home/</code> 下自己的目录。</li>
     </ol>
@@ -733,11 +734,11 @@
       <text class="t-sub" x="480.0" y="118.0">按会话起 shell，命令带本会话的 cwd</text>
       <path class="e" d="M290 102 H348" marker-end="url(#pr-a)"/>
       <text class="t-key" x="640" y="82">P 的命令</text>
-      <text class="t-blue" x="720" y="82">cwd = /data/{P}/workspace</text>
+      <text class="t-blue" x="720" y="82">cwd = /data/files/q3-report</text>
       <text class="t-key" x="640" y="106">C 的命令</text>
-      <text class="t-blue" x="720" y="106">cwd = /data/{P}/workspace</text>
+      <text class="t-blue" x="720" y="106">cwd = /data/files/q3-report</text>
       <text class="t-key" x="640" y="130">G 的命令</text>
-      <text class="t-blue" x="720" y="130">cwd = /data/{P}/workspace</text>
+      <text class="t-blue" x="720" y="130">cwd = /data/files/q3-report</text>
       <text class="t-lab" x="960" y="106">技能：/data/skills/{slug}/{版本}</text>
       <rect class="node" x="350" y="230" width="240" height="64" rx="4"/>
       <text class="t-name" x="470.0" y="258.0">bridge · 会话 Q</text>
@@ -745,7 +746,7 @@
       <path class="e" d="M290 262 H348" marker-end="url(#pr-a)"/>
       <rect class="node" x="650" y="230" width="260" height="64" rx="4"/>
       <text class="t-name" x="780.0" y="258.0">Claude Code（Q）</text>
-      <text class="t-sub" x="780.0" y="278.0">cwd = /data/{Q}/workspace</text>
+      <text class="t-sub" x="780.0" y="278.0">cwd = /data/files/website</text>
       <path class="e" d="M590 262 H648" marker-end="url(#pr-a)"/>
       <text class="t-lab" x="960" y="256">再开一个 CLI 会话：</text>
       <text class="t-lab" x="960" y="276">再起一对 bridge + CLI</text>
@@ -758,7 +759,7 @@
       <path class="e-hot" d="M448 480 H700 V501 H770" marker-end="url(#pr-h)"/>
       <rect class="band-a" x="760" y="390" width="440" height="140" rx="4"/>
       <text class="t-head" x="776" y="414">/data ← s3fs 挂 {user}/ · 读写 · 唯一的挂载</text>
-      <text class="t-mono" x="776" y="440">/data/{P}/workspace  /data/{Q}/workspace</text>
+      <text class="t-mono" x="776" y="440">/data/files/q3-report  /data/files/website</text>
       <text class="t-mono" x="776" y="462">/data/skills/pdf/1.2.0  …/pdf/1.3.0</text>
       <text class="t-mono" x="776" y="484">/data/skills/xlsx/2.0.0</text>
       <text class="t-mono hot b" x="776" y="506">/data/home/.claude</text>
@@ -780,8 +781,8 @@
     <ol>
       <li><span class="n">1</span>沙箱按人要，键是（人，模板）。u 的会话第一次执行命令时找这个人的沙箱，没有就建；建在锁里，同一时刻只建一个。一个人默认只用一个模板（镜像同时装好 CLI），所以就是一个沙箱。</li>
       <li><span class="n">2</span>只有一个读写挂载：s3fs 把 <code>{user}/</code> 整个挂到 <code>/data</code>。Pod 的卷在创建时就定死了，挂父前缀是会话后加入也能看到自己目录的唯一办法：新会话的目录一建好，Pod 里就看得见。</li>
-      <li><span class="n">3</span>每条命令带上本会话的 cwd：P、C、G 都是 <code>/data/{P}/workspace</code>；技能在 <code>/data/skills/{slug}/{版本}</code>，提示词里给的就是这个路径。文件工具和 Shell 用同一套路径（沙箱里的真实路径），模型看到的路径只有一种。</li>
-      <li><span class="n">4</span>CLI 会话 Q 在同一个 Pod 里起自己的 bridge 和 Claude Code，cwd 是 <code>/data/{Q}/workspace</code>。再开一个 CLI 会话就再起一对，端口按会话分配。</li>
+      <li><span class="n">3</span>每条命令带上本会话的 cwd：P、C、G 都是 <code>/data/files/q3-report</code>；技能在 <code>/data/skills/{slug}/{版本}</code>，提示词里给的就是这个路径。文件工具和 Shell 用同一套路径（沙箱里的真实路径），模型看到的路径只有一种。</li>
+      <li><span class="n">4</span>CLI 会话 Q 在同一个 Pod 里起自己的 bridge 和 Claude Code，cwd 是 <code>/data/files/website</code>。再开一个 CLI 会话就再起一对，端口按会话分配。</li>
       <li><span class="n">5</span>本地盘是 emptyDir：HOME、<code>/repos</code>、装的包都在这里，快，但沙箱重建后清空。只把 <code>~/.claude</code> 指到 <code>/data/home/.claude</code>（软链，或设 <code>CLAUDE_CONFIG_DIR</code>）。整个 HOME 放 s3fs 上，装包、缓存都会很慢。</li>
     </ol>
 
@@ -800,12 +801,12 @@
       <text class="t-sub" x="290.0" y="118.0">一个会话一行</text>
       <rect class="node" x="110" y="190" width="360" height="56" rx="4"/>
       <text class="t-name" x="290.0" y="214.0">bridge → Claude Code：session/new</text>
-      <text class="t-sub" x="290.0" y="234.0">cwd = /data/{Q}/workspace，拿到 sid</text>
+      <text class="t-sub" x="290.0" y="234.0">cwd = /data/files/website，拿到 sid</text>
       <path class="e" d="M290 190 V132" marker-end="url(#pr-a)"/>
       <text class="t-lab" x="300" y="166">报给平台，记下 sid</text>
       <rect class="node" x="110" y="276" width="360" height="56" rx="4"/>
       <text class="t-name" x="290.0" y="300.0">边对话边追加会话记录</text>
-      <text class="t-sub" x="290.0" y="320.0">~/.claude/projects/-data-{Q}-workspace/sid.jsonl</text>
+      <text class="t-sub" x="290.0" y="320.0">~/.claude/projects/-data-files-website/sid.jsonl</text>
       <path class="e" d="M290 246 V274" marker-end="url(#pr-a)"/>
       <path class="e-hot" d="M290 332 V378" marker-end="url(#pr-h)"/>
       <rect class="gap" x="530" y="190" width="320" height="142" rx="4"/>
@@ -826,8 +827,8 @@
       <path class="e" d="M1055 246 V274" marker-end="url(#pr-a)"/>
       <path class="e-hot" d="M1055 378 V334" marker-end="url(#pr-h)"/>
       <rect class="band-b" x="110" y="380" width="1110" height="56" rx="4"/>
-      <text class="t-mono mid b" x="665" y="404">{user}/home/.claude/projects/-data-{Q}-workspace/sid.jsonl</text>
-      <text class="t-hot mid" x="665" y="426">沙箱没了它还在：路径里只有会话 id 和固定的挂载点，重建前后一样</text>
+      <text class="t-mono mid b" x="665" y="404">{user}/home/.claude/projects/-data-files-website/sid.jsonl</text>
+      <text class="t-hot mid" x="665" y="426">沙箱没了它还在：路径里只有工作目录和固定的挂载点，重建前后一样</text>
       <g class="badge"><circle cx="110" cy="190" r="10"/><text x="110" y="194">1</text></g>
       <g class="badge"><circle cx="110" cy="276" r="10"/><text x="110" y="280">2</text></g>
       <g class="badge"><circle cx="530" cy="190" r="10"/><text x="530" y="194">3</text></g>
@@ -839,7 +840,7 @@
       <li><span class="n">2</span>Claude Code 边对话边把会话记录追加到 <code>~/.claude/projects/&lt;cwd 编码&gt;/&lt;sid&gt;.jsonl</code>，目录名是把 cwd 里的 <code>/</code> 换成 <code>-</code>。<code>~/.claude</code> 在 <code>/data</code> 上，记录落进对象存储。</li>
       <li><span class="n">3</span>沙箱被回收（闲置、节点故障、换镜像），本地盘清空；<code>/data</code> 下的东西都在，平台记下的 sid 也在。</li>
       <li><span class="n">4</span>下一轮来时新建沙箱，bridge 按 CLI 的能力位选 <code>session/load</code> 或 <code>session/resume</code>，带上记下的 sid。Claude Code 用同一个 cwd 找到同一个目录，读回记录，上下文还在。恢复失败才新建会话，并如实报告 <code>resumed=false</code>。</li>
-      <li><span class="n">5</span>前提是 cwd 重建前后一样：路径里只有会话 id 和固定的挂载点 <code>/data</code>，不含 Pod 名、不含随机目录。CLI 子会话的 cwd 是根会话的 workspace，记录落进同一个 projects 目录，按 sid 分文件。</li>
+      <li><span class="n">5</span>前提是 cwd 重建前后一样：路径里只有工作目录和固定的挂载点 <code>/data</code>，不含 Pod 名、不含随机目录。CLI 子会话的 cwd 是根会话的工作目录，记录落进同一个 projects 目录，按 sid 分文件。</li>
     </ol>
 
     <h3>图 4　只有一个写入方：这个人的沙箱在跑时，文件读写都经它</h3>
@@ -859,7 +860,7 @@
       <text class="t-hot b" x="546" y="100">是</text>
       <rect class="node" x="570" y="40" width="300" height="60" rx="4"/>
       <text class="t-name hot" x="720.0" y="66.0">经 execd 读写</text>
-      <text class="t-sub" x="720.0" y="86.0">路径原样传：/data/{P}/workspace/…</text>
+      <text class="t-sub" x="720.0" y="86.0">路径原样传：/data/files/q3-report/…</text>
       <path class="e-hot" d="M870 70 H918" marker-end="url(#pr-h)"/>
       <rect class="node" x="920" y="40" width="300" height="60" rx="4"/>
       <text class="t-name" x="1070.0" y="66.0">沙箱 Pod · s3fs 挂载</text>
@@ -895,13 +896,13 @@
       <thead><tr><th>做法</th><th>为什么</th></tr></thead>
       <tbody>
         <tr><td>整个 <code>/{user}/</code> 挂一个点</td><td>Pod 的卷在创建时就定死了。按会话挂 subPath，后加入的会话（子会话、这个人新开的会话）挂不上自己的目录。挂父前缀，新目录一建好就看得见。</td></tr>
-        <tr><td>子、孙会话用根会话的 workspace</td><td>委派常常就是处理同一批文件，产物要互相看得见。子会话另建 workspace 的话，父会话还得再把结果拷一遍。</td></tr>
+        <tr><td>子、孙会话用根会话的工作目录</td><td>委派常常就是处理同一批文件，产物要互相看得见。子会话另用一个目录的话，父会话还得再把结果拷一遍。</td></tr>
         <tr><td>技能一个人一份，按技能、版本分子目录</td><td>同一版技能只拷一次，新会话、子会话大多不用再拷；沙箱里也只有一个技能目录。不同智能体可能绑同一技能的不同版本，按版本分开才不会互相覆盖。</td></tr>
         <tr><td>提示词只列本智能体绑定的技能</td><td>共用目录里有这个人所有智能体的技能；技能清单本来就来自智能体的配置（先有清单、再有文件），不扫描目录，所以别的技能不会混进来。</td></tr>
-        <tr><td>压缩归档、外置结果放进 workspace 下的 <code>.atlas/{会话}/</code></td><td>会话目录只有 <code>workspace</code>，不用再多一个系统区；归档跟着工作区走，删根会话时子孙会话的归档一起清掉。</td></tr>
+        <tr><td>压缩归档、外置结果放进工作目录下的 <code>.atlas/{会话}/</code></td><td>不用再多一个系统区；归档跟着工作目录走，删根会话时子孙会话的归档一起清掉。</td></tr>
         <tr><td>HOME 放本地盘，只把 <code>.claude</code> 放 <code>/data</code></td><td>HOME 里多是可以再生的缓存和装的包，放 s3fs 上很慢，重建后重装就行；要跨重建留下的只有 CLI 的会话记录和配置。</td></tr>
         <tr><td><code>.claude</code> 一个人一份，不按会话分</td><td>会话记录本来就按 sid 分文件，放一起不冲突；登录状态、设置也只需要一份。</td></tr>
-        <tr><td>路径里只用会话 id 和固定挂载点</td><td>CLI 按 cwd 找会话目录，cwd 一变，旧记录就找不到了。</td></tr>
+        <tr><td>工作目录建会话时定下，之后不变</td><td>CLI 按 cwd 找会话目录，cwd 一变，旧记录就找不到了。</td></tr>
         <tr><td>文件工具和 Shell 用同一套路径</td><td>挂父前缀之后 Shell 看到的是 <code>/data/…</code>，文件工具跟着用，模型不用在两套路径之间换算。</td></tr>
       </tbody>
     </table>

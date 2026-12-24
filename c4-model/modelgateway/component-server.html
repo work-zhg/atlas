@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：模型平台 - 管理平台",
-  "description": "目标模型：按业务功能垂直划分组件（不再按调用方拆「管理接口 / 内部接口」），每个功能组件内聚自身的 HTTP 路由与领域服务；调用主体鉴别（员工登录态、管理员 model:manage、内部受信任应用 X-Caller-App、运营签名）与字段脱敏由横切鉴权守卫统一负责。操作审计（audit.py）与配置变更通知（notify.py）由写路径统一调用。",
+  "description": "按业务功能垂直划分组件（不再按调用方拆「管理接口 / 内部接口」），每个功能组件内聚自身的 HTTP 路由与领域服务；调用主体鉴别（员工登录态、管理员 model:manage、内部受信任应用 X-Caller-App、运营签名）与字段脱敏由横切鉴权守卫统一负责。操作审计（audit.py）与配置变更通知（notify.py）由写路径统一调用。",
   "system": "模型平台",
   "container": "管理平台",
   "elements": [
@@ -142,7 +142,7 @@
       "kind": "component",
       "technology": "FastAPI Router + AccountService",
       "name": "供应商账号",
-      "description": "/api/v1/providers、/api/v1/accounts：供应商账号 CRUD、密钥信封加密、草稿与实存账号按真实线路模型类型探测、余额刷新与异常恢复。",
+      "description": "/api/v1/providers、/api/v1/accounts：供应商账号 CRUD、密钥交 KMS 加密后落库、草稿与实存账号按真实线路模型类型探测、余额刷新与异常恢复。",
       "at": [
         4.15,
         2.85
@@ -240,6 +240,17 @@
       "at": [
         -0.45,
         1.45
+      ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41",
+      "description": "平台统一的钥匙柜：替各应用加密、解密要取回原文的机密，按「密钥 × 调用方 × 操作」授权并记审计；密文仍存在应用自己的库里。",
+      "at": [
+        7.7,
+        2.2
       ]
     }
   ],
@@ -486,6 +497,18 @@
       "description": "上架、下架、停用、按企业调上限与撤回；开通时添加默认的",
       "technology": "JSON/HTTP（HMAC）",
       "labelAt": 0.45
+    },
+    {
+      "from": "accounts",
+      "to": "kms",
+      "description": "加密、解密供应商密钥",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "keys",
+      "to": "kms",
+      "description": "加密、解密客户端 Key",
+      "technology": "JSON/HTTP"
     }
   ]
 }

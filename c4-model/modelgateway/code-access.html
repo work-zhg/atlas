@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - 授权",
-  "description": "目标模型：入站调用主体统一鉴别（员工、管理员、受信任应用）与私有模型数据权限管理；授权数据存于用户中心，本组件无自建表。",
+  "description": "入站调用主体统一鉴别（员工、管理员、受信任应用）与私有模型数据权限管理；授权数据存于用户中心，本组件无自建表。",
   "component": "授权",
   "package": "atlas_modelgateway.auth · perms",
   "overview": "授权组件承担两项职责：一是作为全平台的横切身份守卫（PrincipalGuard），把人的身份（X-Uid / X-Auth-Uid）和集群内受信任应用的身份（X-Caller-App）统一解析为调用主体 Principal，供各功能路由按需声明权限依赖——这正是管理平台能够按业务功能划分接口、而不必按调用方拆「管理接口 / 内部接口」的基础；二是通过 GrantsRouter（/api/v1/models/{id}/grants）与 UCPermissions 对接用户中心，管理私有模型的用户/部门授权及员工可用范围缓存。",

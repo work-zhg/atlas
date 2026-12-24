@@ -33,7 +33,8 @@ __all__ = [
     "WriteGrant",
 ]
 
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+#: scope="function"：请求事务在响应发出之前提交（不然调用方拿到 200 时库里可能还没写）
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def get_perms(request: Request) -> DataPermissions:

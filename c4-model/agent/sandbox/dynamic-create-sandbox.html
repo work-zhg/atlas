@@ -21,43 +21,209 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 创建沙箱",
-  "description": "原生智能体第一次执行命令、工作区还没有沙箱时，沙箱组件按需创建；建好后接着提交命令，见 dynamic-sandbox-exec.html。未画：等锁的退避重试、看门狗续锁、复用已有沙箱和清理坏沙箱的分支、创建失败时删除半成品",
+  "description": "原生智能体第一次执行命令、这个人还没有能用的沙箱时，沙箱组件按需创建；建好后接着提交命令，见 dynamic-sandbox-exec.html，OpenSandbox 里面怎么建见 dynamic-sandbox-provision.html。分配、配额、状态的规则在 code-sandbox-provisioning.html，登记和令牌在 code-sandbox-base-lifecycle.html。未画：等锁的退避重试、复用已有沙箱和退役坏沙箱的分支、创建失败时删除半成品",
   "boundaries": [
-    { "id": "platform", "name": "Agent 平台", "type": "Software System" },
-    { "id": "server", "name": "Agent 服务", "type": "Container: Python / FastAPI", "in": "platform" }
+    {
+      "id": "platform",
+      "name": "Agent 平台",
+      "type": "Software System"
+    },
+    {
+      "id": "server",
+      "name": "Agent 服务",
+      "type": "Container: Python / FastAPI",
+      "in": "platform"
+    }
   ],
   "participants": [
-    { "id": "native", "kind": "component", "technology": "atlas_engine 内核 / LangGraph", "in": "server",
-      "name": "原生运行时" },
-    { "id": "sandboxes", "kind": "component", "technology": "OpenSandbox / execd 客户端（httpx）", "in": "server",
-      "name": "沙箱" },
-    { "id": "redis", "kind": "container", "technology": "Redis 7", "in": "platform",
-      "name": "Redis" },
-    { "id": "shell", "kind": "container", "technology": "K8s Pod：沙箱镜像 + execd", "in": "platform",
-      "name": "Shell 沙箱" },
-    { "id": "workspace", "kind": "container", "technology": "S3 兼容对象存储（MinIO）", "in": "platform",
-      "name": "会话工作区" },
-    { "id": "opensandbox", "kind": "system", "color": "#5b6770",
-      "name": "OpenSandbox" }
+    {
+      "id": "native",
+      "kind": "component",
+      "technology": "atlas_engine 内核 / LangGraph",
+      "in": "server",
+      "name": "原生运行时"
+    },
+    {
+      "id": "sandboxes",
+      "kind": "component",
+      "technology": "OpenSandbox / execd 客户端（httpx）",
+      "in": "server",
+      "name": "沙箱"
+    },
+    {
+      "id": "db",
+      "kind": "container",
+      "technology": "PostgreSQL 16",
+      "in": "platform",
+      "name": "数据库"
+    },
+    {
+      "id": "redis",
+      "kind": "container",
+      "technology": "Redis 7",
+      "in": "platform",
+      "name": "Redis"
+    },
+    {
+      "id": "shell",
+      "kind": "container",
+      "technology": "K8s Pod：沙箱镜像 + execd",
+      "in": "platform",
+      "name": "Shell 沙箱"
+    },
+    {
+      "id": "workspace",
+      "kind": "container",
+      "technology": "S3 兼容对象存储（MinIO）",
+      "in": "platform",
+      "name": "工作空间"
+    },
+    {
+      "id": "opensandbox",
+      "kind": "system",
+      "color": "#5b6770",
+      "name": "OpenSandbox"
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "color": "#8411bd",
+      "name": "密钥管理服务"
+    }
   ],
   "messages": [
-    { "from": "native", "to": "sandboxes", "description": "第一次执行命令（aexecute）" },
-    { "from": "sandboxes", "to": "redis", "description": "查路由表（GET atlas:sbx:route:{ws}），没有", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "redis", "description": "加创建锁（SET NX PX atlas:sbx:ensure:{ws}，TTL 30 秒）", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "redis", "description": "锁内再查一次路由表：并发的另一次创建可能刚建好", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "在各档 server 上按 metadata 列出工作区的沙箱，没有可复用的", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "sandboxes", "description": "校验镜像在本档允许的前缀内" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "数用户已有的沙箱和会话 Pod（各 server 合计），未超配额", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "创建沙箱（POST /v1/sandboxes）：镜像、新生成的 execd 令牌、资源限额、metadata、挂载", "technology": "JSON/HTTP" },
-    { "from": "opensandbox", "to": "shell", "description": "合并 BatchSandbox 模板，在 atlas-sbx 命名空间建 Pod", "technology": "K8s API" },
-    { "from": "shell", "to": "workspace", "description": "挂载整桶 PVC 的 {user}/{ws}/workspace 和 skills 前缀", "technology": "S3 CSI（s3fs）" },
-    { "from": "opensandbox", "to": "sandboxes", "description": "Pod 进入 Running 后返回沙箱 id", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "redis", "description": "保存令牌（SET atlas:sbx:token:{id}）：OpenSandbox 不回传 env", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "opensandbox", "description": "解析 execd 端点（GET /v1/sandboxes/{id}/endpoints/44772）", "technology": "JSON/HTTP" },
-    { "from": "sandboxes", "to": "shell", "description": "轮询 GET /ping，直到 execd 在监听", "technology": "HTTP（execd）" },
-    { "from": "sandboxes", "to": "redis", "description": "写路由表和最近活动：此后工作区的读写也走沙箱", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "redis", "description": "释放创建锁（Lua 校验 owner 后删除）", "technology": "Redis 协议" },
-    { "from": "sandboxes", "to": "sandboxes", "description": "拿到端点，接着后台提交命令" }
+    {
+      "from": "native",
+      "to": "sandboxes",
+      "description": "第一次执行命令"
+    },
+    {
+      "from": "sandboxes",
+      "to": "db",
+      "description": "读这个人的沙箱账户：会话没绑沙箱，名下也没有能共用的",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "以人为权限时，同一个人、同一种模板和镜像的会话共用一个沙箱；有就直接绑上去，不走后面的步骤。以数字员工为权限的不共用，总是建新的。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "sandboxes",
+      "description": "校验镜像在允许的范围里；数这个人和整个企业的沙箱，没到上限",
+      "details": {
+        "note": "两道上限：每个主体能同时有几个（部署配置），整个企业的份额（运营中心给的）。超了就告诉用户，不排队。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "db",
+      "description": "登记一个新沙箱（状态 CREATING）并绑上这个会话，按版本号保存",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "两个会话同时要：后保存的那个版本号对不上，重读账户再判，这次就能看到前一个刚登记的，和它共用。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "按沙箱编号加创建锁",
+      "technology": "Redis 协议",
+      "details": {
+        "note": "OpenSandbox 不能由调用方指定 id，同一个沙箱并发地「没查到 → 建」会建出两个，所以同时只让一个去建。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "kms",
+      "description": "新生成的 execd 令牌，请它加密",
+      "technology": "JSON/HTTP",
+      "details": {
+        "note": "有令牌就能在沙箱里执行任意命令，库里只存密文。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "db",
+      "description": "登记实例：用的是哪个模板的哪个版本、令牌密文",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "先登记再去建：建到一半进程没了，对账时按登记找得到它。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "按标签找有没有上次建了一半的：没有",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "创建沙箱（POST /v1/sandboxes）：镜像、令牌、资源限额、标签、挂载、出站策略",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "opensandbox",
+      "to": "shell",
+      "description": "合并 BatchSandbox 模板，在 atlas-sbx 命名空间建 Pod",
+      "technology": "K8s API"
+    },
+    {
+      "from": "shell",
+      "to": "workspace",
+      "description": "把这个人的整个前缀 {user}/ 挂到 /data",
+      "technology": "S3 CSI（s3fs）",
+      "details": {
+        "note": "挂整个前缀而不是某个会话的目录：Pod 的卷建的时候就定死了，这个人以后开的会话也要在这个沙箱里看得到自己的文件。"
+      }
+    },
+    {
+      "from": "opensandbox",
+      "to": "sandboxes",
+      "description": "Pod 进入 Running 后返回沙箱 id",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "db",
+      "description": "回填 OpenSandbox 的 id，记一条「建好了」",
+      "technology": "SQL/TCP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "redis",
+      "description": "释放创建锁",
+      "technology": "Redis 协议",
+      "details": {
+        "note": "脚本里先核对锁还是自己的再删。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "opensandbox",
+      "description": "问 execd 的地址（GET /v1/sandboxes/{id}/endpoints/44772）",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "sandboxes",
+      "to": "shell",
+      "description": "轮询 GET /ping，直到 execd 在监听",
+      "technology": "HTTP（execd）"
+    },
+    {
+      "from": "sandboxes",
+      "to": "db",
+      "description": "标成 READY",
+      "technology": "SQL/TCP",
+      "details": {
+        "note": "只有 READY 的才交给会话；从这一刻起，这个人的文件读写也都经沙箱，只有一个写入方。"
+      }
+    },
+    {
+      "from": "sandboxes",
+      "to": "sandboxes",
+      "description": "接着提交命令"
+    }
   ]
 }
 </script>

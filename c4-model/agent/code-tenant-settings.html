@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 租户设置",
-  "description": "目标模型，只画期望的样子、不对照现状。原来的「平台管理」：没有平台租户以后，平台指令、默认智能体变成每个租户自己的设置；影响所有租户的系统参数移到运营接口。整体设计见 ../opscenter/design-tenant-isolation.html",
+  "description": "每个租户自己的设置：租户指令、默认智能体。影响所有租户的系统参数不在这里，在运营接口。整体设计见 ../opscenter/design-tenant-isolation.html",
   "component": "租户设置",
-  "package": "租户设置（目标模型）",
+  "package": "租户设置",
   "overview": "租户设置是租户管理员在 Atlas 里管自己租户的地方：默认智能体（首页输入框默认用哪个）、租户指令（本租户所有对话每轮都带的规则）、每人上限（在运营中心给的份额以内分给每个人），以及只读地看本租户的份额和用量。系统功能（会话标题、自动模式判断器、记忆补记）用哪个模型也是租户设置，在模型接入组件里。\n\n持久指令分租户和个人两层，一层一份、整段覆盖，原生运行时每轮开始时来取，改了从下一轮生效。默认智能体和每人上限不另建表，存在应用配置库的租户设置里：没改过的租户用运营中心定的系统值。影响所有租户的系统参数（可用镜像、上传的硬上限等）不在这里，归运营中心经运营接口改。",
   "elements": [
     {
@@ -195,7 +195,7 @@
         -2.2,
         4.4
       ],
-      "source": "services/instruction.py",
+      "source": "repositories/instruction.py",
       "stereotype": "仓储",
       "responsibility": "instruction 表（租户表，按租户自动过滤）。运行时一次查出租户和这个人的两行。"
     },
@@ -416,7 +416,7 @@
       "reason": "它本来就是「这次调用用哪把 Key、哪个模型」，和智能体取 Key 是同一件事；模型属于租户，所以绑定也按租户。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护。instruction 继承 TenantOwned（租户隔离库），按租户自动过滤。默认智能体、每人上限存在应用配置库的 app_config 里（租户行），不在这里画。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；instruction 没有 uuid 逻辑主键：别处不引用它，一层一份，由（企业、层、归属的人）唯一约束定下是哪一行。表间不建外键约束，引用由代码维护。instruction 继承 TenantOwned（租户隔离库），按租户自动过滤。默认智能体、每人上限存在应用配置库的 app_config 里（租户行），不在这里画。",
   "tables": [
     {
       "name": "instruction",

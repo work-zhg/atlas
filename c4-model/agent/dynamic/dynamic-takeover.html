@@ -72,7 +72,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 实例崩溃后的接管",
-  "description": "目标模型。实例 A 正在跑一个原生智能体的 run，刚发出一条 execute 还没拿到结果就崩溃了：租约不再续，30 秒内过期；实例 B 的兜底任务扫到它、抢到锁，接着跑，最多重做一轮。停机交接（reason=handoff）也由兜底任务接走，只是不用等过期，见 dynamic-handoff.html。CLI 智能体的 run 接管时不收拾工具调用（工具在 Pod 里），CLI 运行时读 cli_session 的 bridge 实例号和确认点 attach 回去，从确认点之后补发，那一轮在 Pod 里一直在跑；bridge 重启过就以 bridge_lost 结束这一轮（见 CLI 运行时的上游连接代码图）。Redis 经事件中继组件访问，图中省略这一跳",
+  "description": "实例 A 正在跑一个原生智能体的 run，刚发出一条 execute 还没拿到结果就崩溃了：租约不再续，30 秒内过期；实例 B 的兜底任务扫到它、抢到锁，接着跑，最多重做一轮。停机交接（reason=handoff）也由兜底任务接走，只是不用等过期，见 dynamic-handoff.html。CLI 智能体的 run 接管时不收拾工具调用（工具在 Pod 里），CLI 运行时读 cli_session 的 bridge 实例号和确认点 attach 回去，从确认点之后补发，那一轮在 Pod 里一直在跑；bridge 重启过就以 bridge_lost 结束这一轮（见 CLI 运行时的上游连接代码图）。Redis 经事件中继组件访问，图中省略这一跳",
   "boundaries": [
     {
       "id": "platform",

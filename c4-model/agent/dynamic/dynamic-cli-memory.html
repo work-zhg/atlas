@@ -74,7 +74,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - CLI 智能体的记忆",
-  "description": "目标设计，现在的代码里 CLI 智能体不加载、不写入记忆。用户隔了 40 分钟回到会话，说「以后前端项目都用 bun」：常驻块重建、变了，以新系统提示词恢复 CLI 会话；CLI 经 bridge 的本机 MCP 调 save_memory，调用回到 server，由和原生同一份的记忆组件执行。提交、派发同 dynamic-run.html，权限请求同 dynamic-cli-run.html",
+  "description": "还没有实现：CLI 智能体不加载、不写入记忆，下面是做的时候的流程。用户隔了 40 分钟回到会话，说「以后前端项目都用 bun」：常驻块重建、变了，以新系统提示词恢复 CLI 会话；CLI 经 bridge 的本机 MCP 调 save_memory，调用回到 server，由和原生同一份的记忆组件执行。提交、派发同 dynamic-run.html，权限请求同 dynamic-cli-run.html",
   "boundaries": [
     {
       "id": "platform",
@@ -234,7 +234,7 @@
       "technology": "ACP v1 / stdio",
       "details": {
         "note": "claude-agent-acp 0.85.1 按会话指纹判断：systemPrompt、mcpServers 变了就重建 Claude Code 进程，从会话记录（~/.claude/projects/…/sid.jsonl）恢复上下文。三个记忆工具列进 _meta.claudeCode.options.allowedTools，调用时不弹权限请求，和原生一样写入不审批，换来的是当场可见、可撤销。恢复成功后 server 把新哈希写回 cli_session。",
-        "example": "{\"sessionId\": \"<CLI 会话 id>\", \"cwd\": \"/data/<会话>/workspace\", \"mcpServers\": […],\n \"_meta\": {\"systemPrompt\": {\"append\": \"<memory>…\"},\n           \"claudeCode\": {\"options\": {\"allowedTools\": [\"mcp__atlas__load_memory\", \"mcp__atlas__save_memory\", \"mcp__atlas__forget_memory\"]}}}}"
+        "example": "{\"sessionId\": \"<CLI 会话 id>\", \"cwd\": \"/data/files/workspace\", \"mcpServers\": […],\n \"_meta\": {\"systemPrompt\": {\"append\": \"<memory>…\"},\n           \"claudeCode\": {\"options\": {\"allowedTools\": [\"mcp__atlas__load_memory\", \"mcp__atlas__save_memory\", \"mcp__atlas__forget_memory\"]}}}}"
       }
     },
     {
@@ -357,8 +357,8 @@
       </defs>
     </svg>
 
-    <h2>CLI 智能体接入记忆的原理（目标设计）</h2>
-    <p>一句话：记忆的语义全留在 server，CLI 只多拿到两样东西。<b>一是系统提示词里追加的常驻块</b>：开会话、恢复会话时经 ACP 的 <code>_meta.systemPrompt.append</code> 交给适配器，常驻块变了就以新提示词恢复 CLI 会话。<b>二是三个 MCP 工具</b>：由 bridge 在 Pod 里开的本机 MCP 提供，调用经 atlas.host.v1 回到 server，由和原生同一份的 MemoryTurn 执行。快照、版本表、写前必看、幂等、卡片和撤销都不用为 CLI 再写一遍；Pod 里也没有记忆服务的地址和令牌。CLI 自带的记忆（<code>~/.claude</code> 里的 CLAUDE.md 和自动记忆）不关，和 Atlas 记忆并存。下面五张图，场景同上面的时序图：用户隔了 40 分钟回到会话，期间在别的会话里改过「沟通偏好」（23 → 24），这一轮 CLI 用 save_memory 取代 <code>#12</code>。橙色是这次实际走的路，灰色虚线是没走的分支。现在的代码里这些都还没有，要做的改动列在最后。</p>
+    <h2>CLI 智能体接入记忆的原理（还没有实现）</h2>
+    <p>一句话：记忆的语义全留在 server，CLI 只多拿到两样东西。<b>一是系统提示词里追加的常驻块</b>：开会话、恢复会话时经 ACP 的 <code>_meta.systemPrompt.append</code> 交给适配器，常驻块变了就以新提示词恢复 CLI 会话。<b>二是三个 MCP 工具</b>：由 bridge 在 Pod 里开的本机 MCP 提供，调用经 atlas.host.v1 回到 server，由和原生同一份的 MemoryTurn 执行。快照、版本表、写前必看、幂等、卡片和撤销都不用为 CLI 再写一遍；Pod 里也没有记忆服务的地址和令牌。CLI 自带的记忆（<code>~/.claude</code> 里的 CLAUDE.md 和自动记忆）不关，和 Atlas 记忆并存。下面五张图，场景同上面的时序图：用户隔了 40 分钟回到会话，期间在别的会话里改过「沟通偏好」（23 → 24），这一轮 CLI 用 save_memory 取代 <code>#12</code>。橙色是这次实际走的路，灰色虚线是没走的分支。这些都还没有实现，要做的改动列在最后。</p>
 
     <h3>图 1　CLI 拿到记忆的路：常驻块、工具，加上照旧的补记</h3>
     <svg width="1240" viewBox="0 0 1240 450" role="img" aria-label="CLI 拿到记忆的路">

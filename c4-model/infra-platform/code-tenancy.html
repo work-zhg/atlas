@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 租户隔离",
-  "description": "目标模型（新库 infra-platform/libs/tenancy）。各业务服务共用：数据访问层按当前租户自动过滤，漏写条件不会串数据，而是报错。规则和用户中心现有的一样。整体设计见 ../opscenter/design-tenant-isolation.html",
+  "description": "代码在 infra-platform/libs/tenancy。各业务服务共用：数据访问层按当前租户自动过滤，漏写条件不会串数据，而是报错。规则和用户中心现有的一样。整体设计见 ../opscenter/design-tenant-isolation.html",
   "component": "租户隔离",
-  "package": "atlas_tenancy（目标模型）",
+  "package": "atlas_tenancy",
   "overview": "租户隔离是一个嵌入式库，把用户中心已经在用的那套规则搬到每个业务服务（Atlas、知识库、技能、MCP 网关、模型平台、记忆服务、设备网关）：业务表继承 TenantOwned 多一列租户；查询、ORM 更新和删除自动加「租户 = 当前租户」，新行自动填当前租户，写别的租户的行直接拒绝；没有租户上下文就碰租户表，直接报错，而不是返回全部租户的数据。\n\n租户上下文由 TenantScope 设定，放在 contextvar 里：请求进来时由宿主服务的身份解析向用户中心核对过之后进入；后台任务从它处理的数据上取租户再进入；巡检这类跨租户任务先在系统范围里只取待办和租户，再逐条进入。出站请求头、对象存储前缀、网关路由名、集群标签都从同一个上下文生成。它不管租户从哪来、对不对（宿主服务向用户中心核对），也不管运营接口（见运营接口库）。另外提供两件和租户有关的苦活：按表依赖分批删除一个租户的数据，以及给已有表加租户的迁移步骤。",
   "elements": [
     {
@@ -69,7 +69,7 @@
         1.5,
         0
       ],
-      "source": "无：新建（用户中心 db/tenancy.py 的 set_tenant / tenant_scope / platform_scope 是同一套规则）"
+      "source": "atlas_tenancy/context.py"
     },
     {
       "id": "reason",
@@ -92,7 +92,7 @@
         3.6,
         0
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/context.py"
     },
     {
       "id": "req",
@@ -111,7 +111,7 @@
         -0.6,
         0
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/web.py"
     },
     {
       "id": "owned",
@@ -153,7 +153,7 @@
         1.5,
         4.1
       ],
-      "source": "无：新建（用户中心 db/tenancy.py 的 _filter_by_tenant / _fill_tenant）"
+      "source": "atlas_tenancy/filter.py"
     },
     {
       "id": "viol",
@@ -176,7 +176,7 @@
         3.6,
         4.6
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/context.py"
     },
     {
       "id": "out",
@@ -195,7 +195,7 @@
         3.6,
         1.6
       ],
-      "source": "各服务 outbound.py / auth.py 里的 outbound_headers（租户部分）"
+      "source": "atlas_tenancy/helpers.py"
     },
     {
       "id": "sweep",
@@ -214,7 +214,7 @@
         -0.6,
         2.0
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/helpers.py"
     },
     {
       "id": "naming",
@@ -241,7 +241,7 @@
         3.6,
         3.0
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/helpers.py"
     },
     {
       "id": "purge",
@@ -260,7 +260,7 @@
         3.6,
         6.2
       ],
-      "source": "无：新建"
+      "source": "atlas_tenancy/purge.py"
     },
     {
       "id": "mig",

@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 浏览器 - 设备宿主",
-  "description": "目标领域模型，只画期望的样子、不对照现状。本机 CLI 智能体的浏览器在使用者自己的电脑上：确保、开关接管窗口、看画面都经设备网关请连接器做；登录态留在电脑上，不导入、不导出。领域总览见 code-browser.html，宿主的扩展点见 code-browser-host.html，整体设计见 design-browser-device.html。",
+  "description": "本机 CLI 智能体的浏览器在使用者自己的电脑上：确保、开关接管窗口、看画面都经设备网关请连接器做；登录态留在电脑上，不导入、不导出。领域总览见 code-browser.html，宿主的扩展点见 code-browser-host.html，整体设计见 design-browser-device.html。",
   "component": "浏览器",
-  "package": "atlas_agent.browser.device（目标模型）",
+  "package": "atlas_agent.browser.device",
   "overview": "浏览器宿主（BrowserHost）是「浏览器跑在哪里」的扩展点：原生智能体在工作区的沙箱，CLI 智能体在会话的 Pod，本机 CLI 智能体在使用者自己的电脑上——DeviceBrowserHost 是第三个实现（扩展点本身见 code-browser-host.html）。接管和画面只认扩展点，审批、卡片、转发都不用为它改。\n\n平台够不到电脑，所以它的每个动作都变成经设备网关请连接器做一件固定的事：确保（只核对电脑在线、装了浏览器组件、本机允许查看画面，拉起是连接器自己的事）、在对话那一块开接管窗口、关接管窗口、给画面开一路画面流。请求走控制连接里的控制帧和画面流，设备网关只转发。\n\n和沙箱宿主有三处不同：没有附加件，登录态不导入也不导出（留在电脑的 profile 里），所以交还时不比较 cookie、不存登录态；画面不经沙箱的画面通道，经设备网关；画面不要口令——画面服务只听电脑的 127.0.0.1，谁能看由 server 核对本人、设备网关核对设备，两处已经做完。",
   "elements": [
     {

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 图表 - 取数",
-  "description": "目标模型。把出图单里的数据读成带列类型的 ChartData：直接给的行，或会话工作区里的 CSV / JSON。领域总览见 code-chart.html，整体设计见 design-chart.html",
+  "description": "把出图单里的数据读成带列类型的 ChartData：直接给的行，或会话工作区里的 CSV / JSON。领域总览见 code-chart.html，整体设计见 design-chart.html",
   "component": "图表",
   "package": "atlas_agent.charts.data",
   "overview": "取数回答「这张图的数据是什么」。数据有两种给法，二选一：直接给若干行（适合几十行以内、已经在模型上下文里的查询结果或用户贴的表格，上限 1,000 行）；或者给会话工作区里一个 CSV / JSON 文件的路径（适合数据多、或本来就是 Shell 汇总出来的，上限 5,000 行、2 MB）。第二种存在的原因是 token：模型每写一行都要花输出 token 还一直占着上下文，1,000 行大约三四万 token。\n\n路径和文件工具一样按会话的工作目录解析，CLI 写法的 /data/… 也认，不能跳出这个会话能读的范围；文件经工作区组件读（会话的沙箱就绪时经沙箱，否则直连对象存储）。本机 CLI 写在用户电脑上的文件平台读不到，这时没有文件读取器，只能直接给。读出来的数据由出图定格进快照，之后文件改了、删了，图都不变。\n\n它不检查列是不是图要的（出图领域），也不做汇总、过滤——数据太多就按上限退回，让模型先在沙箱里汇总。",
@@ -114,7 +114,7 @@
       "stereotype": "领域服务",
       "responsibility": "UTF-8（带 BOM 也认），第一行是列名，逗号分隔；空单元格读成空值。不做类型转换，交给 ColumnTypes。",
       "at": [
-        1.0,
+        0.45,
         3.9
       ],
       "source": "charts/data.py",

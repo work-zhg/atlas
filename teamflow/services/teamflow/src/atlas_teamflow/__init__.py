@@ -1,1 +1,1 @@
-"""AI TeamFlow（设计文档见 prototype/teamflow/docs/）。"""
+"""AI TeamFlow（设计见 c4-model/teamflow/design-teamflow.html）。"""

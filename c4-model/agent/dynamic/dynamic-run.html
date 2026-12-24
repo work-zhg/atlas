@@ -96,7 +96,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 一个 Run",
-  "description": "目标模型。原生智能体的一轮：从打开会话订阅事件流、发一条消息，到 run.finished 推回控制台。Redis 经事件中继组件访问，图中省略这一跳；上下文装配（指令、记忆、技能）、取消检查、审批挂起未画，挂起见原生运行时和审批的代码图",
+  "description": "原生智能体的一轮：从打开会话订阅事件流、发一条消息，到 run.finished 推回控制台。Redis 经事件中继组件访问，图中省略这一跳；上下文装配（指令、记忆、技能）、取消检查、审批挂起未画，挂起见原生运行时和审批的代码图",
   "boundaries": [
     {
       "id": "platform",
@@ -197,7 +197,7 @@
       "description": "打开会话时订阅会话事件流",
       "technology": "SSE",
       "details": {
-        "note": "ThreadStream.open。观看名额在构造响应之前占，满了直接回 503（现在是在生成器里查，超限时已经回了 200 只能断流）。先读数据库里的归档段补到游标，读完立刻还连接，之后只读 Redis。一个会话一条流，含子孙 run 的事件。",
+        "note": "ThreadStream.open。观看名额在构造响应之前占，满了直接回 503。先读数据库里的归档段补到游标，读完立刻还连接，之后只读 Redis。一个会话一条流，含子孙 run 的事件。",
         "items": [
           [
             "请求",

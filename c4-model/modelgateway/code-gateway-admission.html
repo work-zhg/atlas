@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 模型网关 - 准入",
-  "description": "目标模型：两阶段准入（静态认 Key 与动态配额分离）、月度软预算、Lua 原子 RPM 计数，以及 Redis 丢失后的单飞懒回填；领域总览见 code-gateway-domains.html。",
+  "description": "两阶段准入（静态认 Key 与动态配额分离）、月度软预算、Lua 原子 RPM 计数，以及 Redis 丢失后的单飞懒回填；领域总览见 code-gateway-domains.html。",
   "component": "准入",
   "package": "atlas_modelgateway.gateway.admission",
   "overview": "准入领域把守网关大门，回答「谁在调、能不能用这个模型、预算和速率配额够不够」。\n\n为防止本地参数错误或能力不匹配白白消耗用户的 RPM 配额，准入拆成两步：admit_static 只读内存配置快照，按 SHA-256 摘要定位 Key（支持旋转后 10 分钟内的 prev_digest 宽限期），校验启用状态、有效期、模型是否在 effective_models 中且类型匹配；待调用编排完成能力与格式可达检查后，admit_quota 先检查自然月预算（monthly_budget），放行后最后经 Redis Lua 原子递增每分钟请求数（rpm）。\n\n本月已花的费用存在 Redis。Redis 重启等原因导致花费键缺失时，SpendBackfill 按 Key 单飞查询平台库 gw_model_call 的当月汇总，并用 SET NX 写回 Redis。\n\n市场模型（code-market.html）还要过一道按企业的上限：每分钟最多几次、同时最多几个请求（默认值在市场模型上，运营人员可以给单个企业单独调）。MarketLimiter 在 admit_quota 里排在费用检查之后、扣 Key 的 RPM 之前：一条 Lua 原子完成「这一分钟计一次 + 占一个并发格」，超了直接 429 MARKET_MODEL_BUSY（「平台模型繁忙，请稍后再试，或登记自己的模型」），不排队、也不扣 Key 的 RPM。调用结束（成功、失败、客户端断开）在 settle 里释放并发格；并发格带过期时间，网关进程崩了也会自己释放。所有企业共用一份推理算力，这一道就是为了不让一个企业占满。",

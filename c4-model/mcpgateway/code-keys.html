@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - API Key",
-  "description": "目标领域模型，只画期望的样子。用户 Key、智能体 Key 的生命周期和认 Key；领域总览见 code-domains.html",
+  "description": "用户 Key、智能体 Key 的生命周期和认 Key；领域总览见 code-domains.html",
   "component": "API Key",
   "package": "atlas_mcpgateway.keys",
   "overview": "调用网关的一律带 API Key。用户 Key 由本人申请，给 Claude Code、Cursor 这类外部客户端用；智能体 Key 由应用（Atlas 新建智能体时）申请，原生智能体和会话 Pod 里的 CLI 都用它。每把 Key 在用户中心有一个权限主体，授权授给这个主体，所以 Key 能用什么和谁拿着它无关。\n\n它不判断 Key 能用哪些服务（授权），也不管调用（工具调用每个请求来认一次 Key）。",
@@ -433,8 +433,8 @@
       "reason": "停用、重置要立即生效；一次按唯一索引的查询，代价可以接受。判权（问用户中心）才缓存。"
     },
     {
-      "decision": "原文存库",
-      "reason": "Atlas 要拿原文去调网关，智能体 Key 只能由网关保管；用户 Key 也只在申请、重置时把原文返回一次。加密等安全问题后续统一设计。"
+      "decision": "智能体 Key 的原文交 KMS 加密后存库，用户 Key 只存摘要",
+      "reason": "Atlas 要拿原文去调网关，智能体 Key 只能由网关保管，所以存密文、来取时才向 KMS 解密；用户 Key 只在申请、重置时把原文返回一次，之后谁也取不回来，忘了就重置。数据面认 Key 只看摘要，不用 KMS：KMS 用不了时照常调工具，只是不能新建、重置和取 Key。"
     },
     {
       "decision": "依赖授权，不直接调用户中心",
@@ -509,7 +509,7 @@
           "type": "varchar(80)",
           "key": "UK",
           "nullable": true,
-          "description": "Key 原文，mk- 开头"
+          "description": "没搬到 KMS 之前的原文；搬完就是空的"
         },
         {
           "name": "status",

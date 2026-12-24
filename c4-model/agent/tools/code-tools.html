@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 工具接入 - 领域总览",
-  "description": "目标模型，只画期望的样子、不对照现状。工具接入的三个领域和两个组合入口，每个只画对外入口和关键元素；外部服务和领域内部见各自的 code-tools-*.html。",
+  "description": "工具接入的三个领域和两个组合入口，每个只画对外入口和关键元素；外部服务和领域内部见各自的 code-tools-*.html。",
   "component": "工具接入",
-  "package": "工具接入（目标模型 · 领域总览）",
+  "package": "工具接入（领域总览）",
   "overview": "工具接入把三种外部能力接到运行时：经 MCP 网关的外部工具、智能体绑定的知识库、技能应用发布的技能。原生智能体每段装配时经 ToolCatalog 一次拿到 MCP 工具和知识库的两个工具（knowledge_list、knowledge_search），知识集目录写进系统提示词；CLI 智能体开会话时经 CliToolHandoff 拿到要下发的 MCP 服务；技能由 SkillResolver 决定这一次用哪些。智能体管理在编辑器和保存时也问这里，能选的和运行时能用的出自同一个来源。\n\n它不决定问不问人（原生运行时按工具的只读注解判）、不登记智能体的 Key（智能体管理）、不拷贝技能包（会话管理）。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
@@ -426,7 +426,7 @@
     },
     {
       "decision": "两个运行时各有一个组合入口",
-      "reason": "现在原生智能体的 MCP 工具、知识库工具在 Run 执行器的 assembly 里拼，CLI 的 MCP 和知识库下发在 CLI 运行时里拼，同样的规则写了两遍。收成 ToolCatalog 和 CliToolHandoff 后，运行时只调一个入口，闸门、令牌、提示都在这里。"
+      "reason": "原生智能体直接拿到工具，CLI 拿到的是一份连接配置，形式不同，闸门、令牌、提示却是同一套。收成 ToolCatalog 和 CliToolHandoff 后，运行时只调一个入口，规则都在这里。"
     },
     {
       "decision": "外部依赖暂时不可用，跳过并提示，不让对话停摆",

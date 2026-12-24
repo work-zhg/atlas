@@ -345,7 +345,7 @@ forbidden_modules = [
   "langgraph",
 ]
 
-# 用户中心是独立系统（prototype/usercenter/docs/system-design.html §05）：它不认识 atlas 的
+# 用户中心是独立系统（c4-model/usercenter/）：它不认识 atlas 的
 # 任何包，atlas 的任何包也不认识它 —— Atlas 将来只通过 /open/v1 开放接口使用它。
 [[tool.importlinter.contracts]]
 name = "atlas_usercenter 不认识 atlas 其它包"
@@ -375,7 +375,7 @@ source_modules = [
 ]
 forbidden_modules = ["atlas_usercenter"]
 
-# AI TeamFlow 也是独立系统（prototype/teamflow/docs/system-design.html）：人员与权限只走用户中心
+# AI TeamFlow 也是独立系统（c4-model/teamflow/）：人员与权限只走用户中心
 # 开放接口，Agent 只走 Atlas 的 HTTP 接口 —— 与 atlas 其它包（含用户中心）互不 import。
 [[tool.importlinter.contracts]]
 name = "atlas_teamflow 不认识 atlas 其它包"

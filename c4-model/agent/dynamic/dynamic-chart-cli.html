@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - CLI 智能体画一张图",
-  "description": "目标模型。CLI 智能体（Claude Code，会话 Pod）经 bridge 本机 MCP 的平台工具 render_chart 画图：调用回到 Agent 服务，用和原生同一个出图服务；回给 CLI 的只有回执文字，图表由 CLI 运行时按调用 id 补到这次调用的 tool.completed 上，控制台看到的和原生一样。本机 CLI（连接器拉起的 bridge）同一条路，只是没有数据文件。平台工具通道同 dynamic-browser-takeover-cli.html；整体设计见 ../chart/design-chart.html",
+  "description": "CLI 智能体（Claude Code，会话 Pod）经 bridge 本机 MCP 的平台工具 render_chart 画图：调用回到 Agent 服务，用和原生同一个出图服务；回给 CLI 的只有回执文字，图表由 CLI 运行时按调用 id 补到这次调用的 tool.completed 上，控制台看到的和原生一样。本机 CLI（连接器拉起的 bridge）同一条路，只是没有数据文件。平台工具通道同 dynamic-browser-takeover-cli.html；整体设计见 ../chart/design-chart.html",
   "boundaries": [
     {
       "id": "ap",

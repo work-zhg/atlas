@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：AI TeamFlow - TeamFlow 服务 - 流程空间",
-  "description": "目标领域模型，只画期望的样子。每条流程一个流程空间：向 Atlas 申请应用工作空间 teamflow/{空间编号}/、转只读、释放，按团队权限代理文件读写；领域总览见 code-domains.html",
+  "description": "每条流程一个流程空间：向 Atlas 申请应用工作空间 teamflow/{空间编号}/、转只读、释放，按团队权限代理文件读写；领域总览见 code-domains.html",
   "component": "流程空间",
   "package": "atlas_teamflow.space",
   "overview": "流程空间是一条流程的共享目录：这条流程所有节点的数字员工会话都把它当工作目录，上游写的文件下游直接读，不拷贝；人可以往里上传资料、代码副本。它是 Agent 平台的应用工作空间，目录 teamflow/{空间编号}/，不属于任何人或数字员工，归 TeamFlow 这个应用和租户；TeamFlow 按团队权限代理对它的读写。\n\n发起流程时先申请空间：TeamFlow 自己生成空间编号、先登记，再拿这个编号向 Atlas 申请（同一个编号重复申请得到同一个），拿到后流程运行才建流程；申请失败就不发起；申请成功但建流程失败的空间不回收，删租户时一起释放。节点协作建会话时把编号作为工作目录交给 Atlas，数字员工类型的会话一个会话一个沙箱，建时把它挂到 /space。流程完成或终止后空间转只读保留；关闭租户时释放本租户的全部空间。文件的内容和历史都不在 TeamFlow：没有快照，也没有版本。",

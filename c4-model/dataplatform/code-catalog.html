@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 目录",
-  "description": "目标领域模型，只画期望的样子。有哪些表、每张怎么来、谁是谁的上游。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "有哪些表、每张怎么来、谁是谁的上游。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "目录",
   "package": "atlas_dataplatform.catalog",
   "overview": "目录是全平台的「菜单」。菜单有两个来处。一个是业务系统的导出清单：清单里每写一张导出视图，目录就自动有一张原始层的表和一个同步任务，不用人配。另一个是代码仓库里的加工 SQL：一个文件产出一张表，只写一条 SELECT，平台从 SQL 里读出它用了哪些表，那些表的任务就是它的上游，也不用人连线。\n\n举例：dwd_model_call.sql 里写着 FROM ods_model_call LEFT JOIN dim_thread …，目录就知道「调用明细」要等「调用记录同步」和「会话维度」都成功。\n\n目录还守着一条隔离规则：加工 SQL 里每个关联都要带上企业编号相等，每个分组都要包含企业编号，漏了就不收。这一步放在代码合并之前（测试里跑）和服务启动时各查一次，因为中间层里所有企业的数据是混在一起的，关联写错一处，就可能把乙的人名带进甲的数据，后面的视图拦不住。\n\n目录不管什么时候跑，也不碰数据。",

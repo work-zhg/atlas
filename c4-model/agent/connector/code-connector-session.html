@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 连接器 - 本机会话",
-  "description": "目标领域模型，只画期望的样子、不对照现状。按本机策略核对开会话的请求，在项目目录里拉起 bridge，把会话流接过去。组件图见 ../component-connector.html，整体设计见 ../device/design-device-cli.html。",
+  "description": "按本机策略核对开会话的请求，在项目目录里拉起 bridge，把会话流接过去。组件图见 ../component-connector.html，整体设计见 ../device/design-device-cli.html。",
   "component": "本机会话",
-  "package": "atlas_connect.session（目标模型）",
+  "package": "atlas_connect.session",
   "overview": "本机会话决定「平台要在这台电脑上开一个会话，行不行、怎么开」。设备网关开一条会话流，头里带着启动参数：会话、CLI 类型、项目目录、权限模式、模型接入。这里先按本机策略逐项核对：项目目录在允许的范围内（展开 ~、解析符号链接后再判）、这种 CLI 本机配置过、权限模式不超过上限、同时运行的会话数没超。有一项不满足就拒绝，以「不可重连」关闭会话流并带上原因，原路回到网页。\n\n核对通过后，确保这个会话的 bridge 在跑：在跑就复用，不在就在项目目录里拉起——启动命令按 CLI 类型用本机配置的，平台给不了；环境变量按白名单，再加上模型接入。bridge 只监听本机回环、令牌每次拉起随机生成。然后把会话流接到 bridge，两边的消息原样对转。bridge 就是会话 Pod 里的那个程序：计时、取消、CLI 重启、断线补发都由它处理。\n\n闲置一段时间的 bridge 停掉；退出连接器时全部停掉。每次开会话、拒绝、结束都记进本机日志。",
   "elements": [
     {

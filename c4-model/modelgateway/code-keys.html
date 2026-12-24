@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - API Key",
-  "description": "目标模型：API Key 功能组件（内聚统一的 /api/v1/keys* 路由与 KeyService），统一管理个人 Key 与客户端 Key 生命周期；领域总览见 code-domains.html。",
+  "description": "API Key 功能组件（内聚统一的 /api/v1/keys* 路由与 KeyService），统一管理个人 Key 与客户端 Key 生命周期；领域总览见 code-domains.html。",
   "component": "API Key",
   "package": "atlas_modelgateway.keys",
-  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并读取解密后的客户端 Key 明文与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget，按元计量，按模型对内单价折算）、每分钟请求数（rpm）和有效期。个人 Key 上，管理员定的是上限，本人只能在上限以内改自己的限额，不填就跟着上限走；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
+  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并取客户端 Key 原文（向 KMS 解密）与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget，按元计量，按模型对内单价折算）、每分钟请求数（rpm）和有效期。个人 Key 上，管理员定的是上限，本人只能在上限以内改自己的限额，不填就跟着上限走；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
   "elements": [
     {
       "id": "callers",
@@ -164,7 +164,7 @@
         1.35,
         3.85
       ],
-      "responsibility": "gw_api_key 聚合根：保存原勾选 models 与算好的 effective_models（网关唯一放行依据）、月预算等限额，以及摘要与客户端加密密文。",
+      "responsibility": "gw_api_key 聚合根：保存原勾选 models 与算好的 effective_models（网关唯一放行依据）、月预算等限额，以及摘要与客户端 Key 的 KMS 密文。",
       "attributes": [
         [
           "+",
@@ -176,7 +176,7 @@
         ],
         [
           "-",
-          "secret（仅 client 密文）· secret_digest · prev_digest"
+          "secret_kms（仅客户端 Key）· secret_digest · prev_digest"
         ]
       ]
     },
@@ -200,19 +200,24 @@
     {
       "id": "cipher",
       "kind": "class",
-      "name": "SecretCipher",
+      "name": "ModelSecrets · KmsSecret",
       "stereotype": "防腐层",
       "at": [
         4.35,
         3.85
       ],
-      "responsibility": "对客户端 Key 的明文做信封加密存储与读取解密；个人 Key 不存密文或明文，仅存 SHA-256 摘要。",
+      "responsibility": "客户端 Key 的原文交 KMS 用密钥 model.client-key 加密，库里只存密文；所属应用来取时才解。个人 Key 不存原文，只存 SHA-256 摘要。认 Key 只看摘要，不用 KMS，所以 KMS 用不了不影响调用，只影响新建、重置和取 Key（503）。",
       "methods": [
         [
           "+",
-          "encrypt(secret) · decrypt(cipher)"
+          "seal_client_key(secret) -> 密文"
+        ],
+        [
+          "+",
+          "client_key(row) -> 原文"
         ]
-      ]
+      ],
+      "source": "kms.py"
     },
     {
       "id": "reg",
@@ -370,7 +375,7 @@
       "reason": "消除过去管理端与内部接口两处重复定义客户端 Key 创建/删除逻辑的问题；「管理端不回明文、所属应用可取明文」通过主体权限与子资源端点隔离即可安全实现。"
     },
     {
-      "decision": "个人 Key 只存摘要，客户端 Key 信封加密 + 10 分钟重置宽限期",
+      "decision": "个人 Key 只存摘要，客户端 Key 存 KMS 密文 + 10 分钟重置宽限期",
       "reason": "既防止拖库泄露凭据，又保证管理员旋转客户端 Key 时正在运行的对话在 10 分钟宽限期内平滑过渡不断流。"
     },
     {
@@ -461,7 +466,7 @@
           "name": "secret",
           "type": "text",
           "nullable": true,
-          "description": "客户端 Key 加密密文（个人 Key 为空）"
+          "description": "没搬到 KMS 之前的客户端 Key 密文；搬完就是空的"
         },
         {
           "name": "secret_digest",

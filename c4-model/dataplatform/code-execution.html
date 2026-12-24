@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 执行",
-  "description": "目标领域模型，只画期望的样子。把一条任务从头带到尾：同步起 Pod，加工发 SQL。只在执行器进程里跑。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "把一条任务从头带到尾：同步起 Pod，加工发 SQL。只在执行器进程里跑。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "执行",
   "package": "atlas_dataplatform.execution",
   "overview": "执行器只指挥，不搬数据。每条任务都走同样的四步：开临时块 → 把数据算进去 → 检查 → 换上去。只有第二步因任务而异，所以把它做成扩展点 TaskExecutor，现在有两种做法。\n\n同步：按导出清单生成一份 SeaTunnel 配置，起一个 Pod，读业务库里那一天的行，直接写进原始库的临时块，跑完就删。Pod 里只有这一次要用的账号。\n\n加工：把代码仓库里那条 SELECT 填上业务日期，前面加上「写进这个临时块」，发给 StarRocks 自己算，数据一行都不经过执行器。\n\n为什么挂了容易接手：执行器手里没有数据，只有「Pod 叫什么、语句标签是什么」，这两样在干活之前就记进了运行表。接手的人照着名字去找：Pod 还在跑，就接着等它；SQL 还在算，就先停掉它，自己换一个临时块重算。",

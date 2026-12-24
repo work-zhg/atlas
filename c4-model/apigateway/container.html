@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：API 网关",
-  "description": "目标模型：三个容器都在宿主机上、不在 K8s 里。网关服务（OpenResty，systemd 管）占 80 / 443；所有上游请求都发给集群里的内部 Ingress（固定 ClusterIP），按路径第一段拼内部域名写进 Host：/mcp/… → mcp.internal.techstz.com，/mcp-ui/… → mcp-ui.internal.techstz.com。路由表与配置生成器在部署时把 routes.yaml 渲染成配置文件，openresty -t 通过才 reload；certbot 续期证书后也 reload。访问日志写宿主机文件，未画",
+  "description": "三个容器都在宿主机上、不在 K8s 里。网关服务（OpenResty，systemd 管）占 80 / 443；所有上游请求都发给集群里的内部 Ingress（固定 ClusterIP），按路径第一段拼内部域名写进 Host：/mcp/… → mcp.internal.techstz.com，/mcp-ui/… → mcp-ui.internal.techstz.com。路由表与配置生成器在部署时把 routes.yaml 渲染成配置文件，openresty -t 通过才 reload；certbot 续期证书后也 reload。访问日志写宿主机文件，未画",
   "system": "API 网关",
   "elements": [
     {

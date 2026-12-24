@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 图表 - 工具交付",
-  "description": "目标模型。把图表工具交给两种运行时：原生拿 ToolSpec，CLI 拿 bridge 本机 MCP 上的平台工具；调用都落到出图服务。领域总览见 code-chart.html，整体设计见 design-chart.html",
+  "description": "把图表工具交给两种运行时：原生拿 ToolSpec，CLI 拿 bridge 本机 MCP 上的平台工具；调用都落到出图服务。领域总览见 code-chart.html，整体设计见 design-chart.html",
   "component": "图表",
   "package": "atlas_agent.charts.tool",
   "overview": "工具交付回答「模型怎么调到图表工具、结果怎么回去」。智能体勾了「图表」（工具目录里的内置工具 chart，模型侧名 render_chart）时，两种运行时各从这里拿一份：原生运行时的工具面每段装配时拿 ToolSpec；CLI 运行时开会话时拿平台工具定义，由 bridge 在本机 MCP 上提供给 CLI（CLI 里叫 mcp__atlas__render_chart，和请人接管浏览器 request_takeover 是同一条通道），CLI 调用时 bridge 发 tool.call 回到 server，CLI 运行时再交给这里。两份的说明和参数定义相同，都由目录生成。\n\n结果分两份：给模型的回执文字，和给界面的图表（{chart: 快照}）。原生直接用工具结果里现成的 artifact——它只进事件、不进模型上下文，记忆的「已记住 #131」也是这么显示的。CLI 的结果要经 CLI 走一圈，所以图表不放进回给 CLI 的结果，只交给 CLI 运行时，由它按调用 id 补到这次调用的 tool.completed 上（code-cli-runtime-translate.html 的 PlatformToolResults）。\n\n画图不改任何东西：工具目录里的副作用类别是「不改东西」，任何审批模式（包括规划）都直接放行；子智能体也能勾。",

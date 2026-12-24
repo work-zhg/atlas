@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：密钥管理服务（KMS）- 转发模型调用时解密，缓存与 KMS 故障",
-  "description": "目标模型。模型网关每次转发都要供应商 Key：第一次经客户端库请 KMS 解密并缓存 5 分钟，之后直接用缓存；缓存到期时 KMS 正好不可用，继续用旧值并告警。参与者见 component-server.html；整体设计见 design-kms.html",
+  "description": "模型网关每次转发都要供应商 Key：第一次经客户端库请 KMS 解密并缓存 5 分钟，之后直接用缓存；缓存到期时 KMS 正好不可用，继续用旧值并告警。参与者见 component-server.html；整体设计见 design-kms.html",
   "boundaries": [
     {
       "id": "mp",

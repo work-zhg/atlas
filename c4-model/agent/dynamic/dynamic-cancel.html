@@ -74,7 +74,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 取消",
-  "description": "目标模型。父 run 正在跑，它派出的子 run 挂起中等审批，用户点「停止」：在跑的由运行时看到取消标记后自己收尾，挂起中的没有进程在跑，由执行器当场收尾；子孙 run 逐层级联。CLI 智能体的 run：CLI 运行时看到取消标记后向 bridge 发 turn.cancel，取消流程在 Pod 里走（见 bridge 的「一轮」代码图）。Redis 经事件中继组件访问，图中省略这一跳",
+  "description": "父 run 正在跑，它派出的子 run 挂起中等审批，用户点「停止」：在跑的由运行时看到取消标记后自己收尾，挂起中的没有进程在跑，由执行器当场收尾；子孙 run 逐层级联。CLI 智能体的 run：CLI 运行时看到取消标记后向 bridge 发 turn.cancel，取消流程在 Pod 里走（见 bridge 的「一轮」代码图）。Redis 经事件中继组件访问，图中省略这一跳",
   "boundaries": [
     {
       "id": "platform",

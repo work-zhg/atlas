@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 图表 - 出图",
-  "description": "目标模型。检查出图单、取数、补默认值、定格成一张图，并给模型写回执。领域总览见 code-chart.html，整体设计见 design-chart.html",
+  "description": "检查出图单、取数、补默认值、定格成一张图，并给模型写回执。领域总览见 code-chart.html，整体设计见 design-chart.html",
   "component": "图表",
   "package": "atlas_agent.charts.render",
   "overview": "出图回答「这张单子能不能画、画出来是什么」。工具交付把模型的参数解析成 ChartRequest 交过来；出图按固定顺序检查：图表类型 → 白名单（目录）→ 数据（取数）→ 上限 → 必填字段 → 映射的列在数据里、类型说得通。遇到第一类错误就停，这一类的问题一次说全，例如「yField 是 sales，但数据里没有这一列（有 month、region、amount）」。\n\n通过后补默认值（数据点多加缩略轴、饼图类别多给提醒），把数据和配置合成一份完整的 ant-design-charts 配置，定格成 ChartSnapshot：之后数据文件变了，这张图都不变。整张图序列化后不超过 256 KB，超了按「先汇总」退回——图表随事件保存，太大会拖慢会话打开（之前事件里存截图 base64 就吃过这个亏）。\n\n成功、失败都给一份回执文字交给模型：成功说画了什么、多少行、用户已经看到图、不用在回答里逐条列数据；失败说哪里不对、怎么改、改好再调。整份配置不回给模型。它不知道调用来自原生还是 CLI（工具交付管），也不管界面怎么画。",

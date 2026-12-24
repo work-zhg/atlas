@@ -133,7 +133,7 @@
       "shape": "database",
       "technology": "PostgreSQL 16",
       "name": "平台库",
-      "description": "存租户的供应商账号（信封加密密钥）、模型与线路、API Key（个人 Key 仅存摘要，客户端 Key 加密存储）、操作审计及按月分区的调用记录表 gw_model_call。",
+      "description": "存租户的供应商账号（密钥是 KMS 密文）、模型与线路、API Key（个人 Key 只存摘要，客户端 Key 存 KMS 密文）、操作审计及按月分区的调用记录表 gw_model_call。库里没有明文密钥。",
       "at": [
         0.85,
         3.25
@@ -148,6 +148,17 @@
       "description": "多实例共享状态：线路冷却与半开探测锁、账号异常标记、RPM 原子计数、Key 当月花费、按租户隔离的配置版本号及 Key 即时驱逐广播。丢失后可降级并从平台库懒重建。",
       "at": [
         2.95,
+        3.25
+      ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41",
+      "description": "平台统一的钥匙柜：替各应用加密、解密要取回原文的机密，按「密钥 × 调用方 × 操作」授权并记审计；密文仍存在应用自己的库里。",
+      "at": [
+        -1.25,
         3.25
       ]
     }
@@ -248,6 +259,19 @@
       "to": "provider",
       "description": "转发模型请求，IP 绑定防 DNS 重绑定或经出网代理",
       "technology": "HTTPS + SSE"
+    },
+    {
+      "from": "server",
+      "to": "kms",
+      "description": "加密供应商密钥和客户端 Key；测试连接、应用取 Key 时解密；轮换后换新密文",
+      "technology": "JSON/HTTP（X-Caller-App: model-gateway）"
+    },
+    {
+      "from": "gateway",
+      "to": "kms",
+      "description": "转发前解密供应商密钥，明文在内存里留 5 分钟",
+      "technology": "JSON/HTTP（X-Caller-App: llm）",
+      "labelAt": 0.7
     }
   ]
 }

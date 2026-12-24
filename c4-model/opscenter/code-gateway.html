@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：运营中心 - 运营服务 - 系统接入",
-  "description": "目标领域模型，每个元素下方的「现状」是现在承担它的代码。运营中心和各业务系统之间唯一的通道：系统登记、运营接口契约、调用方凭据。整体设计见 design-tenant-isolation.html",
+  "description": "运营中心和各业务系统之间唯一的通道：系统登记、运营接口契约、调用方凭据。整体设计见 design-tenant-isolation.html",
   "component": "系统接入",
   "package": "atlas_opscenter.gateway",
   "overview": "系统接入是运营中心碰各业务系统的唯一通道，分两半。一半是契约：运营中心能对一个系统做什么，按能力分成五组接口——租户生命周期（创建、删除，每个存租户数据的系统必选；地址和要实现的类由运营接口库定好）、用户中心专有的租户与应用目录、容量（份额和用量）、系统设置（系统参数、系统任务）、运行环境（沙箱模板）。各业务系统在自己那一侧实现这些契约，运营中心也只能做这些事：契约里没有任何读租户内容的方法，「运营中心看不到租户内容」是靠这一点保证的，而不是靠权限挡。契约里也没有停用、恢复：业务系统不知道租户状态，停用只在用户中心挡住。\n\n另一半是运营中心这一侧的客户端：系统登记（有哪些系统、地址、声明了哪几组能力、对应的运营模块）、按系统建客户端、每次调用带上运营人员和幂等键并用该系统的运营密钥签名、把失败归成「可重试」和「被拒绝」两类。租户、应用目录、系统模块、权限与审计几个组件都经它调各系统，自己不直接发 HTTP。",
@@ -122,7 +122,7 @@
         -1.25,
         0
       ],
-      "source": "删除接口的返回 {deleted, remaining}（atlas_tenancy.PurgeReport）"
+      "source": "atlas_tenancy/purge.py"
     },
     {
       "id": "gw",
@@ -211,7 +211,7 @@
         1.75,
         4.6
       ],
-      "source": "gateway.py，实现在运营接口库 atlas_opsapi.sign（和业务系统验签的是同一份）"
+      "source": "gateway.py"
     },
     {
       "id": "stamp",
@@ -242,7 +242,7 @@
         3.1,
         4.6
       ],
-      "source": "gateway.py stamp_of → atlas_opsapi.OperatorStamp"
+      "source": "atlas_opsapi/stamp.py"
     },
     {
       "id": "err",
@@ -370,7 +370,7 @@
         1.6,
         6.3
       ],
-      "source": "gateway.py Capability（LIFECYCLE、USER_CENTER、CAPACITY、SETTINGS、JOBS、RUNTIME_ENV、SKILL_MARKET、MEMORY_SCOPES）；MODEL_MARKET、DATA_PIPELINE 无：新增"
+      "source": "gateway.py"
     }
   ],
   "relationships": [

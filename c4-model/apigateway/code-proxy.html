@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：API 网关 - 网关服务 - 流式转发",
-  "description": "目标领域模型。全部是 Nginx 原生配置（templates/proxy/*.conf），由路由表按档位渲染：写可信身份头和内部域名 Host，按档位处理 SSE、WebSocket、大文件和流式大报文；所有请求都发给同一个上游——集群里的内部 Ingress，它按 Host 转给对应服务；改配置、换证书用 reload，旧 worker 排空长连接；这一块不写 Lua。图上一个框就是一个配置文件或其中一段，不是类",
+  "description": "全部是 Nginx 原生配置（templates/proxy/*.conf），由路由表按档位渲染：写可信身份头和内部域名 Host，按档位处理 SSE、WebSocket、大文件和流式大报文；所有请求都发给同一个上游——集群里的内部 Ingress，它按 Host 转给对应服务；改配置、换证书用 reload，旧 worker 排空长连接；这一块不写 Lua。图上一个框就是一个配置文件或其中一段，不是类",
   "component": "流式转发",
   "package": "Nginx 配置（templates/proxy/*.conf · routes.conf 的 upstream 与 location）",
   "overview": "流式转发把通过了边界和认证的请求交给内网服务。Atlas 有大量长连接——几十分钟的 SSE 对话事件流、noVNC 和本机设备的 WebSocket 隧道、带截图的大上下文模型请求——这些是 Nginx 最成熟的部分，全部用原生指令完成，不写 Lua。\n\n每条路由选一个转发档位（routes.yaml 里写），渲染成 location 里的 include：默认、SSE、WebSocket、大文件、流式大报文五种。AUTH 路由额外 include 身份头配置：用访问阶段写好的 $gw_uid、$gw_tenant 写 X-Uid、X-Tenant-Id，固定写 X-Caller-App: gateway，清空 X-Auth-Uid，并去掉原来的 Authorization 和 Cookie；其他模式不写身份头（外部带来的早在 server 级清掉了）。\n\n它不判断能不能转（路由表、访问阶段编排），也不改上游的响应：上游自己的 4xx / 5xx 原样回去，只有连不上、超时由网关返回 502 / 504。",
@@ -38,7 +38,7 @@
     {
       "id": "loc",
       "kind": "class",
-      "name": "atlas-routes.conf · location",
+      "name": "atlas-routes.conf · 每条路由的 location",
       "stereotype": "应用服务",
       "at": [
         1.8,
@@ -66,7 +66,7 @@
         1.8,
         3.0
       ],
-      "source": "templates/proxy/*.conf（替代各 location 里手写的缓冲、超时、请求体上限）",
+      "source": "atlas_gateway/model.py",
       "responsibility": "DEFAULT：缓冲开、请求体 20MB、读超时 300 秒（两次读之间的空闲；有的接口要调外部服务，60 秒会误切）。SSE：proxy_buffering off、proxy_cache off、读超时 1 小时。WEBSOCKET：带 Upgrade / Connection、读超时 1 小时，只给声明了的路由。UPLOAD：请求体 64MB、proxy_request_buffering off（边收边转，不先落盘）。STREAM：UPLOAD + SSE（模型网关的大上下文流式调用）。",
       "attributes": [
         [
@@ -84,7 +84,7 @@
         0.0,
         0.1
       ],
-      "source": "templates/proxy/identity.conf（替代 identity.inc）",
+      "source": "atlas_gateway/templates/proxy/identity.conf",
       "responsibility": "只在 AUTH 路由 include：X-Uid = $gw_uid、X-Tenant-Id = $gw_tenant、X-Caller-App = gateway、X-Auth-Uid 置空；Authorization、Cookie 置空（下游只认身份头，不让令牌进业务日志）。",
       "attributes": [
         [
@@ -106,7 +106,7 @@
         1.8,
         0.1
       ],
-      "source": "templates/proxy/common.conf（替代 common-headers.inc）",
+      "source": "atlas_gateway/templates/proxy/common.conf",
       "responsibility": "所有档位都 include：Host 改写成内部域名（内部 Ingress 按它分流，由 atlas-routes.conf 的 location 写）；原来的外部域名放进 X-Forwarded-Host，X-Forwarded-Proto 写 https——后端生成对外地址（如预览链接）时用这两个，不能用 Host；X-Real-IP、X-Forwarded-For（只写 $remote_addr，不接外部带来的链）、X-Request-Id = $request_id；traceparent 由网关写成同一个编号，外面带来的不认——编号和追踪号是同一个，见 ../infra-platform/dynamic/dynamic-request.html。",
       "attributes": [
         [
@@ -140,7 +140,7 @@
     {
       "id": "drain",
       "kind": "class",
-      "name": "nginx.conf · worker_shutdown_timeout",
+      "name": "nginx.conf · 平滑退出",
       "stereotype": "基础设施",
       "at": [
         3.6,
@@ -180,13 +180,13 @@
     {
       "id": "metrics",
       "kind": "class",
-      "name": "GatewayMetrics",
+      "name": "atlas_gw.metrics",
       "stereotype": "基础设施",
       "at": [
         0.0,
         3.0
       ],
-      "responsibility": "网关自己的指标：每条路由、每种状态码的次数和耗时，上游连不上的次数，封禁的 IP 数，公钥环是否就绪，证书还剩几天。单独一个只读端口，只听节点内网地址，云防火墙不放行；和能解封 IP 的本机运维端口分开。",
+      "responsibility": "网关自己的指标：每条路由、每种状态码的次数和耗时，上游连不上的次数，封禁的 IP 数，公钥环是否就绪，证书还剩几天。名字和档位跟各服务的一样，同一个看板能一起看。只在本机运维端口上取，外面连不到。",
       "attributes": [
         [
           "-",
@@ -196,9 +196,14 @@
       "methods": [
         [
           "+",
-          "GET /metrics（节点内网地址）"
+          "record()  # 每个请求一笔（log 阶段）"
+        ],
+        [
+          "+",
+          "GET /metrics（本机运维端口）"
         ]
-      ]
+      ],
+      "source": "atlas_gateway/lua/atlas_gw/metrics.lua"
     }
   ],
   "relationships": [

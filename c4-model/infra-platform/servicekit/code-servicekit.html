@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 服务底座",
-  "description": "目标领域模型。每个领域只画对外入口和扩展点。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "每个领域只画对外入口和扩展点。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "服务底座",
   "package": "atlas_servicekit · atlas_base",
   "overview": "服务底座是 14 个后端服务共用的一个库：从读启动配置，到打日志、报错、连库、停机，凡是「每个服务都一样」的事都在这里做一次。服务自己只写三样：一份配置类（要哪些配置和系统参数）、一份登记（叫什么、库怎么升级、有哪些命令）、自己的接口和业务代码。\n\n它分五个领域。启动配置读 YAML 和机密文件，查错，拼成一份只读的配置。应用装配提供统一的命令行，并按固定顺序把进程搭起来。观测给每个请求和每件后台的活一个编号，日志、指标、追踪、对外调用都带着它。接口契约规定错误长什么样，并导出接口说明给前端生成类型。数据访问管连接池、事务和换口令。\n\n再往下是 atlas_base：编号、时间、错误基类、请求上下文这些没有任何依赖的小东西。它单独成包，因为应用配置、定时任务这些公共库也要用，而底座又依赖它们，放在一起就绕成圈了。\n\n依赖只往下：服务 → 服务底座 → 启动与停机、应用配置 → atlas_base。底座不认识租户隔离、运营接口、Redis、langchain：要用的服务自己接进来，不用的服务（设备网关没有租户表）就不会被带上。",

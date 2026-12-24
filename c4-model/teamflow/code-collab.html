@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：AI TeamFlow - TeamFlow 服务 - 节点协作",
-  "description": "目标领域模型，只画期望的样子。一个节点一个 Atlas 会话：开 run 都经这里（系统指令排队、提交后投递，人发的消息当场开），记 run 号；停下就取消最后开的 run；接管与交还、评审期间冻结；不跟随会话事件。领域总览见 code-domains.html；和 Agent 平台怎么配合见 dynamic/dynamic-agent-session.html",
+  "description": "一个节点一个 Atlas 会话：开 run 都经这里（系统指令排队、提交后投递，人发的消息当场开），记 run 号；停下就取消最后开的 run；接管与交还、评审期间冻结；不跟随会话事件。领域总览见 code-domains.html；和 Agent 平台怎么配合见 dynamic/dynamic-agent-session.html",
   "component": "节点协作",
   "package": "atlas_teamflow.collab",
   "overview": "节点协作把「节点」和 Atlas 的会话对上：一个节点一个会话，挂这条流程的流程空间，跨轮次复用（驳回后在同一个会话里接着改，上下文连续）。流程运行经 NodeWork 说「开工、冻结、停下」，节点协作把开工变成排队的指令；事务提交后，投递器按节点给 Atlas 开 run，记下 run 号。停下就取消这个节点最后开的 run。\n\n节点页的对话是 Atlas 的对话组件，直连 Atlas：看对话、回答提问和审批、接管浏览器、停止都不经 TeamFlow，Atlas 按数字员工的数据权限判。只有开新 run 经这里：对话框里发的消息由节点对话接口核对后当场开 run，和系统指令一样记进指令表。TeamFlow 不跟随会话事件，不知道数字员工在跑、在等人还是跑完了；在等人时，节点页对话里的卡片就是提醒。人也可以主动接管：数字员工停下，人直接改流程空间里的文件，交还时把说明作为下一条指令发回去。",

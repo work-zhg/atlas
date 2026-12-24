@@ -26,9 +26,9 @@
     {
       "id": "admin",
       "kind": "person",
-      "tag": "管理员",
-      "name": "记忆服务管理员",
-      "description": "配置作用域：编码、关联主键的字段、是否校验数据权限；把作用域的数据编码登记到用户中心。",
+      "tag": "运维人员",
+      "name": "运维人员",
+      "description": "部署时用命令行配作用域：编码、关联主键的字段、是否校验数据权限；在运营中心把作用域的数据编码录到记忆服务的应用下。",
       "at": [
         0,
         0
@@ -64,13 +64,23 @@
         1.2,
         1.1
       ]
+    },
+    {
+      "id": "ops",
+      "kind": "system",
+      "name": "运营中心",
+      "description": "管平台本身的独立系统：给记忆服务的作用域改描述、开关数据权限，录应用的数据编码；看不到记忆的内容。",
+      "at": [
+        1.2,
+        0
+      ]
     }
   ],
   "relationships": [
     {
       "from": "admin",
       "to": "memory",
-      "description": "配置作用域"
+      "description": "部署时配作用域"
     },
     {
       "from": "agent",
@@ -80,7 +90,12 @@
     {
       "from": "memory",
       "to": "usercenter",
-      "description": "校验数据权限，代为登记实例的 Owner，登记应用和数据编码"
+      "description": "校验数据权限，代为登记实例的 Owner"
+    },
+    {
+      "from": "ops",
+      "to": "memory",
+      "description": "新建、修改作用域（只认运营中心的签名）"
     }
   ]
 }

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：代码仓库（coderepo）- 为数字员工建 GitLab 账号并登记公钥",
-  "description": "目标模型。周景行在 Agent 平台的凭据管理里给他的数字员工「代码审查助手」创建公司 GitLab 账号：Agent 平台生成密钥对，私钥交 KMS 加密存在自己的库里；经 coderepo 内部接口先建外部用户、记下对应，再把公钥加到这个账号，GitLab 返回的公钥 id 由 Agent 平台记在那条 SSH 凭据上。coderepo 自己向用户中心核对周景行是不是这个数字员工的所有者。参与者见 component-server.html；整体设计见 design-coderepo.html",
+  "description": "周景行在 Agent 平台的凭据管理里给他的数字员工「代码审查助手」创建公司 GitLab 账号：Agent 平台生成密钥对，私钥交 KMS 加密存在自己的库里；经 coderepo 内部接口先建外部用户、记下对应，再把公钥加到这个账号，GitLab 返回的公钥 id 由 Agent 平台记在那条 SSH 凭据上。coderepo 自己向用户中心核对周景行是不是这个数字员工的所有者。参与者见 component-server.html；整体设计见 design-coderepo.html",
   "boundaries": [
     {
       "id": "ap",

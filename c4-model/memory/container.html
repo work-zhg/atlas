@@ -21,15 +21,15 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：记忆服务",
-  "description": "范围是 agent-platform/services/memory。记忆接口和运维命令行是同一个包、同一个镜像（atlas-memory），分别以 serve 和 migrate / scope / register-uc 子命令运行；不用 Redis，实例锁是数据库行锁。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "范围是 agent-platform/services/memory。记忆接口和运维命令行是同一个包、同一个镜像（atlas-memory），分别以 serve 和 migrate / scope 子命令运行；不用 Redis，实例锁是数据库行锁。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "记忆服务",
   "elements": [
     {
       "id": "admin",
       "kind": "person",
-      "tag": "管理员",
-      "name": "记忆服务管理员",
-      "description": "配置作用域：编码、关联主键的字段、是否校验数据权限；把作用域的数据编码登记到用户中心。",
+      "tag": "运维人员",
+      "name": "运维人员",
+      "description": "部署时用命令行配作用域：编码、关联主键的字段、是否校验数据权限；在运营中心把作用域的数据编码录到记忆服务的应用下。",
       "at": [
         1.85,
         0
@@ -61,7 +61,7 @@
       "shape": "server",
       "technology": "Python / argparse",
       "name": "运维命令行",
-      "description": "迁移记忆库、配置作用域、把应用和数据编码登记到用户中心；部署时作为 initContainer 运行。",
+      "description": "迁移记忆库、配置作用域（已有的不动）；部署时作为 initContainer 运行。",
       "at": [
         1.85,
         1.3
@@ -90,19 +90,29 @@
         0.6,
         2.5
       ]
+    },
+    {
+      "id": "ops",
+      "kind": "system",
+      "name": "运营中心",
+      "description": "管平台本身的独立系统：给记忆服务的作用域改描述、开关数据权限，录应用的数据编码；看不到记忆的内容。",
+      "at": [
+        -0.65,
+        0
+      ]
     }
   ],
   "relationships": [
     {
       "from": "admin",
       "to": "cli",
-      "description": "配置作用域，登记到用户中心"
+      "description": "部署时配作用域"
     },
     {
-      "from": "admin",
+      "from": "ops",
       "to": "api",
-      "description": "经管理接口配置作用域",
-      "technology": "JSON/HTTP（集群内，网关不转发）"
+      "description": "新建、修改作用域",
+      "technology": "JSON/HTTP（运营接口，签名）"
     },
     {
       "from": "agent",
@@ -119,7 +129,7 @@
     {
       "from": "api",
       "to": "usercenter",
-      "description": "校验数据权限，登记、清理实例授权，读取操作码",
+      "description": "校验数据权限，登记、清理实例授权",
       "technology": "JSON/HTTP（开放接口）"
     },
     {
@@ -127,12 +137,6 @@
       "to": "db",
       "description": "迁移表结构，读写作用域",
       "technology": "SQL/TCP（asyncpg，迁移账号）"
-    },
-    {
-      "from": "cli",
-      "to": "usercenter",
-      "description": "登记应用、操作码、角色和数据编码",
-      "technology": "JSON/HTTP（管理 API，管理员账号登录）"
     }
   ]
 }

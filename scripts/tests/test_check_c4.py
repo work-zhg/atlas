@@ -65,3 +65,55 @@ def test_reports_type_and_nullability() -> None:
 def test_reports_indexes_the_code_does_not_have() -> None:
     index = {"name": "uk_note_title", "columns": ["title"], "unique": True}
     assert found(COLUMNS, [index]) == ["图上的索引 uk_note_title（title），代码里没有"]
+
+
+CODE = check_c4.Sources(
+    {
+        "notes/src/notes/service.py": {"notes", "service", "NoteService", "archive"},
+        "notes/web/src/lib/client.ts": {"client", "request"},
+    }
+)
+
+
+def element(name: str, source: str | None = None) -> list[str]:
+    return list(check_c4.element_problems({"name": name, "source": source}, CODE))
+
+
+def test_element_is_found_by_name_and_source() -> None:
+    assert element("NoteService", "notes/service.py") == []
+    assert element("NoteService · request") == []
+
+
+def test_chinese_names_are_not_code() -> None:
+    assert element("业务代码", "各服务") == []
+
+
+def test_reports_a_class_the_code_does_not_have() -> None:
+    assert element("NoteArchiver") == [
+        "NoteArchiver 代码里没有：改成代码里的名字；还没做的 source 写「还没有实现…」"
+    ]
+
+
+def test_planned_mark_goes_away_once_built() -> None:
+    assert element("NoteArchiver", "还没有实现（D21）") == []
+    assert element("NoteService", "还没有实现（D21）") == [
+        "NoteService 代码里已经有了，去掉「还没有实现」"
+    ]
+
+
+def test_source_names_the_file_that_defines_it() -> None:
+    assert element("NoteService", "应用服务") == ["NoteService 的 source 没写在哪个文件：应用服务"]
+    assert element("NoteService", "notes/old.py") == [
+        "NoteService 的 source 写的 notes/old.py 不在了"
+    ]
+    assert element("NoteService", "lib/client.ts") == [
+        "NoteService 不在 source 写的 lib/client.ts 里"
+    ]
+
+
+def test_names_defined_in_python_and_typescript() -> None:
+    python = "class A:\n    async def run(self): ...\nLIMIT: int = 3\ntype Row = dict\n"
+    assert {"A", "run", "LIMIT", "Row", "db.rows"} <= check_c4._names_in("x/db/rows.py", python)
+    assert {"Card", "useCard"} <= check_c4._names_in(
+        "web/card.tsx", "export interface Card {}\nexport function useCard() {}\n"
+    )

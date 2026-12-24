@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：运营中心 - 开通时各系统初始化",
-  "description": "目标模型。来访者自助注册「星河科技」，注册方案里四个初始化项都开着。用户中心建好企业后，运营中心按依赖顺序调各系统的「创建」，带上初始化开关和企业基本信息：模型平台加默认模型 → 技能装默认技能 → Atlas 建通用助手、配系统功能模型（Atlas 内部见 ../../agent/dynamic/dynamic-tenant-setup-atlas.html）。知识库、MCP 网关、记忆、TeamFlow、代码仓库没有初始化项，照常创建，图中省略。第一步怎么建企业见 dynamic-tenant-signup.html；整体设计见 ../design-tenant-setup.html",
+  "description": "来访者自助注册「星河科技」，注册方案里的初始化项都开着。用户中心建好企业后，运营中心按依赖顺序调各系统的「创建」，带上初始化开关和企业基本信息：先是技能应用、模型平台（加默认模型），再是 Atlas：按自己的配置去技能应用装技能，登记 MCP 服务，建通用助手，配系统功能模型（Atlas 内部见 ../../agent/dynamic/dynamic-tenant-setup-atlas.html）。知识库、MCP 网关、记忆、TeamFlow、代码仓库、报表没有初始化项，照常创建，图中省略。第一步怎么建企业见 dynamic-tenant-signup.html；整体设计见 ../design-tenant-setup.html",
   "boundaries": [
     {
       "id": "ops",
@@ -110,15 +110,15 @@
           [
             "开关",
             "注册方案只存改过默认的；补全成每一项都写明，存进操作参数",
-            "模型平台 default_models、技能 default_skills、Atlas general_agent / service_models：全开"
+            "模型平台 default_models、Atlas skills / mcp_services / general_agent / service_models：全开"
           ],
           [
             "先后",
-            "SystemOrder：登记里 atlas.after = [modelgateway]",
+            "SystemOrder：登记里 atlas.after = [modelgateway, skill, mcpgateway]",
             "用户中心 → 知识库 → 技能 → MCP → 模型平台 → Atlas → 记忆 → TeamFlow → 代码仓库"
           ]
         ],
-        "note": "原来按登记顺序 Atlas 排在模型平台前面；按依赖挪到模型平台之后，其余保持登记顺序。"
+        "note": "按登记顺序 Atlas 排在前面；它要用默认模型，还要往技能应用、MCP 网关里装东西，所以挪到这三个后面，其余保持登记顺序。"
       }
     },
     {
@@ -144,6 +144,18 @@
     },
     {
       "from": "gateway",
+      "to": "skill",
+      "description": "技能应用创建（没有初始化项）",
+      "technology": "JSON/HTTP（运营接口，签名）"
+    },
+    {
+      "from": "skill",
+      "to": "gateway",
+      "description": "已创建",
+      "technology": "JSON/HTTP（运营接口，签名）"
+    },
+    {
+      "from": "gateway",
       "to": "model",
       "description": "模型平台创建：PUT /ops/v1/tenants/{星河科技}",
       "technology": "JSON/HTTP（运营接口，签名）",
@@ -163,34 +175,49 @@
     },
     {
       "from": "gateway",
-      "to": "skill",
-      "description": "技能创建（setup: default_skills）",
-      "technology": "JSON/HTTP（运营接口，签名）"
-    },
-    {
-      "from": "skill",
-      "to": "gateway",
-      "description": "默认技能：做了（2 个）",
-      "technology": "JSON/HTTP（运营接口，签名）"
-    },
-    {
-      "from": "gateway",
       "to": "agent",
-      "description": "Atlas 创建（份额 + general_agent、service_models + 基本信息）",
+      "description": "Atlas 创建（份额 + 四个初始化项的开关 + 基本信息）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "example": "{\n  \"params\": {\n    \"running_runs\": 5,\n    \"sandboxes\": 5\n  },\n  \"setup\": {\n    \"general_agent\": true,\n    \"service_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\",\n    \"apps\": [\n      \"atlas\"\n    ]\n  }\n}",
+        "example": "{\n  \"params\": {\n    \"running_runs\": 5,\n    \"sandboxes\": 5\n  },\n  \"setup\": {\n    \"skills\": true,\n    \"mcp_services\": true,\n    \"general_agent\": true,\n    \"service_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\",\n    \"apps\": [\n      \"atlas\"\n    ]\n  }\n}",
         "note": "Atlas 内部怎么建通用助手见 ../../agent/dynamic/dynamic-tenant-setup-atlas.html。"
       }
     },
     {
       "from": "agent",
+      "to": "skill",
+      "description": "按配置从技能市场装进星河科技",
+      "technology": "JSON/HTTP（内部接口）",
+      "details": {
+        "items": [
+          [
+            "请求",
+            "技能应用的内部接口",
+            "POST /internal/market/install"
+          ],
+          [
+            "清单",
+            "Atlas 的配置 setup.skills",
+            "{\"skills\": [\"browser\", \"browser-computer-use\"]}"
+          ]
+        ],
+        "note": "先装技能、登记 MCP 服务，再建通用助手，它才带得上。一个装不上不影响别的，写进结果；技能应用连不上是暂时性的问题，这一步失败，等重试。"
+      }
+    },
+    {
+      "from": "skill",
+      "to": "agent",
+      "description": "装上 2 个，没有装不上的",
+      "technology": "JSON/HTTP（内部接口）"
+    },
+    {
+      "from": "agent",
       "to": "gateway",
-      "description": "通用助手：做了；系统功能模型：做了",
+      "description": "技能、MCP 服务、通用助手、系统功能模型：每一项做了什么",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "example": "{\"setup\": [{\"item\": \"general_agent\", \"status\": \"DONE\", \"note\": \"qwen4-35b-a3b\"}, {\"item\": \"service_models\", \"status\": \"DONE\", \"note\": \"qwen4-35b-a3b\"}]}",
-        "note": "假如市场里没有默认模型：模型平台回「默认模型：跳过（市场里没有开通时默认添加的模型）」，Atlas 两项都回「跳过（没有可用的对话模型）」。都不是失败：这一步照常完成，张三进 Atlas 看到的是新企业引导。"
+        "example": "{\n  \"setup\": [\n    {\"item\": \"skills\", \"status\": \"DONE\", \"note\": \"browser v3、browser-computer-use v2\"},\n    {\"item\": \"mcp_services\", \"status\": \"SKIPPED\", \"note\": \"没有配置要登记的 MCP 服务\"},\n    {\"item\": \"general_agent\", \"status\": \"DONE\", \"note\": \"qwen4-35b-a3b\"},\n    {\"item\": \"service_models\", \"status\": \"DONE\", \"note\": \"qwen4-35b-a3b\"}\n  ]\n}",
+        "note": "假如市场里没有默认模型：模型平台回「默认模型：跳过（市场里没有开通时默认添加的模型）」，Atlas 的通用助手、系统功能模型都回「跳过（没有可用的对话模型）」。都不是失败：这一步照常完成，张三进 Atlas 看到的是新企业引导。"
       }
     },
     {

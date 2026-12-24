@@ -30,17 +30,17 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - CLI 运行时 - 权限转发",
-  "description": "目标领域模型，只画期望的样子、不对照现状。CLI 的权限请求 → 平台审批 → 答复或撤回；和原生运行时共用审批表和弹窗。",
+  "description": "CLI 的权限请求 → 平台审批 → 答复或撤回；和原生运行时共用审批表和弹窗。",
   "component": "CLI 运行时",
-  "package": "CLI 运行时 · 权限转发（目标模型）",
-  "overview": "CLI 智能体要执行有副作用的动作时，会按它自己的权限模式向 bridge 要权限；bridge 把请求经上游连接转给 server。权限转发把它变成一件平台审批：登记进和原生运行时同一张审批表、发 approval.required 让前端弹窗、等用户决定，再从 CLI 给出的选项里选一个答复（批准只选「允许一次」）。被拒的原因作为 tool.failed 送进事件流；bridge 撤回请求时作废审批。\n\n这是在线等待：CLI 进程和 bridge 都在等，run 仍是 running，只标上 awaiting_user。它不决定什么时候该问（CLI 的权限模式决定），也不管审批怎么存、怎么唤醒（审批组件管）。",
+  "package": "CLI 运行时 · 权限转发",
+  "overview": "CLI 智能体要执行有副作用的动作时，会按它自己的权限模式向 bridge 要权限；bridge 把请求经上游连接转给 server。权限转发把它变成一件平台审批：登记进和原生运行时同一张审批表、发 approval.required 让前端弹窗、等用户决定，再从 CLI 给出的选项里选一个答复（批准只选「允许一次」）。被拒的原因作为 tool.failed 送进事件流；bridge 撤回请求时作废审批。\n\n刚开始是在线等：CLI 进程和 bridge 都在等，run 仍是 running，只标上 awaiting_user。两分钟没人处理、CLI 也没有别的动静，这一轮就挂起，让出执行槽和并发份额；CLI 和 bridge 在 Pod 里照常等着，有了结果换一段接回去，bridge 补发同一个询问，直接拿到结果接着跑。用户电脑上的 CLI 一直在线等：连接器会停掉太久没人接的 bridge。它不决定什么时候该问（CLI 的权限模式决定），也不管审批怎么存、怎么唤醒（审批组件管）。",
   "elements": [
     {
       "id": "desk",
       "kind": "class",
       "name": "PermissionDesk",
       "stereotype": "应用服务",
-      "responsibility": "CLI 要执行有副作用的动作时，bridge 发来权限请求；这里把它变成平台审批：登记事项 → 发 approval.required → 等用户决定 → 选一个选项答复。不属于本轮的请求（上一轮遗留的）直接拒绝，没人会看到它。bridge 撤回请求（到期按拒绝、或这一轮已结束）时作废审批，前端的弹窗随之消失。",
+      "responsibility": "CLI 要执行有副作用的动作时，bridge 发来权限请求；这里把它变成平台审批：登记事项 → 发 approval.required → 等用户决定 → 选一个选项答复。不属于本轮的请求（上一轮遗留的）直接拒绝，没人会看到它。bridge 撤回请求（到期按拒绝、或这一轮已结束）时作废审批，前端的弹窗随之消失。等得久了由一轮的编排来问 waits()，把这一轮挂起；没有工具调用 id 的询问不能挂起，换一段接回来对不上。",
       "methods": [
         [
           "+",
@@ -49,6 +49,10 @@
         [
           "+",
           "withdraw(params)"
+        ],
+        [
+          "+",
+          "waits() -> 正在等人决定的事（现在还不能挂起就是空的）"
         ]
       ],
       "at": [
@@ -136,7 +140,7 @@
       "kind": "class",
       "name": "DecisionWaiter",
       "stereotype": "领域服务",
-      "responsibility": "等用户的决定：等审批那边的唤醒，低频检查兜底；bridge 撤回就停。自己不设期限。等待期间 run 标成 awaiting_user（由 PermissionDesk 按「还有没有待决的」重算）：run 还在跑，但界面要显示「需要你处理」。",
+      "responsibility": "等用户的决定：等审批那边的唤醒，低频检查兜底；bridge 撤回就停。自己不设期限，等多久由一轮的编排定（满两分钟就挂起）。在线等的时候 run 标成 awaiting_user（由 PermissionDesk 按「还有没有待决的」重算），界面据此显示「需要你处理」。",
       "methods": [
         [
           "+",
@@ -334,7 +338,7 @@
     },
     {
       "decision": "审批 id 由 (run, toolCallId) 派生，和原生一致",
-      "reason": "原来每次现生成一个 id，理由是 toolCallId 是任意字符串、放不进 uuid 列。用 uuid5 从任意字符串派生就行（A2 已改）；派生之后，bridge 补发同一个请求、接管后重新询问时都落到同一行，不会弹出两个窗口。"
+      "reason": "toolCallId 是 CLI 给的任意字符串，放不进 uuid 列，用 uuid5 从它派生就行。同一个请求派生出来的 id 总是一样：bridge 补发、接管后重新询问时都落到同一行，不会弹出两个窗口。"
     },
     {
       "decision": "先登记，再发 approval.required",
@@ -350,11 +354,11 @@
     },
     {
       "decision": "等决定靠唤醒，低频检查兜底；不设期限",
-      "reason": "现在每秒查一次库，等一天就是八万多次查询。审批那边做了决定会发唤醒，这里等唤醒即可，偶尔检查一次防止唤醒丢失。审批只由人决定，这里不替用户按拒绝处理；bridge 给了期限才按它。"
+      "reason": "每秒查一次库的话，等一天就是八万多次查询。审批那边做了决定会发唤醒，这里等唤醒即可，偶尔检查一次防止唤醒丢失。审批只由人决定，这里不替用户按拒绝处理；bridge 给了期限才按它。"
     },
     {
-      "decision": "在线等待期间，run 标 awaiting_user，状态仍是 running",
-      "reason": "CLI 的权限请求是在线等：进程在跑、bridge 在等，run 不能挂起，也不能被当成可以续跑的挂起态。用一个显式属性让界面显示「需要你处理」，不再挪用状态值（Run 执行器的状态机里已去掉 awaiting_approval）。"
+      "decision": "先在线等两分钟，再挂起",
+      "reason": "多数审批人就在屏幕前，几秒就点了：在线等不用断开、重新排队。人不在时，一直在线等就占着执行槽和租户的并发份额，几个没人理的弹窗能让整个企业的 run 都排队。所以满两分钟就和原生一样挂起。挂起要等得住：会话 Pod 里的 bridge 会一直等，用户电脑上的不会，所以本机 CLI 不挂起。在线等的两分钟里 run 是 running + awaiting_user，不能当成可以续跑的挂起态。"
     },
     {
       "decision": "什么时候问由 CLI 自己的权限模式决定，这里不再判断",

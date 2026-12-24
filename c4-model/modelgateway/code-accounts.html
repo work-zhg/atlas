@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - 供应商账号",
-  "description": "目标模型：供应商账号功能组件（内聚 /api/v1/accounts 路由与 AccountService），负责凭据加密存储、防重绑定连通性探测与余额巡检；领域总览见 code-domains.html。",
+  "description": "供应商账号功能组件（内聚 /api/v1/accounts 路由与 AccountService），负责凭据交 KMS 加密后存储、防重绑定连通性探测与余额巡检；领域总览见 code-domains.html。",
   "component": "供应商账号",
   "package": "atlas_modelgateway.accounts",
-  "overview": "供应商账号组件管理租户对接上游模型接口的凭据（gw_account）并直接提供 /api/v1/providers 与 /api/v1/accounts* 功能接口。同一家供应商可登记多个账号（如主账号与备用账号），密钥经 SecretCipher 信封加密后落库，HTTP 响应一律只展示末 4 位。\n\n保存前草稿测试与后台巡检（AccountCheck）复用网关同款的 UpstreamClient 与 AddressGuard（直连单次解析并绑定公网 IP 防 DNS 重绑定，代理做静态内网域名/IP 拦截）。对于不支持模型列表的供应商，自动选取该账号已配线路的真实上游模型与操作类型（对话 / 向量 / 重排）发最小请求验证。",
+  "overview": "供应商账号组件管理租户对接上游模型接口的凭据（gw_account）并直接提供 /api/v1/providers 与 /api/v1/accounts* 功能接口。同一家供应商可登记多个账号（如主账号与备用账号），密钥交 KMS 加密，库里只存密文，HTTP 响应一律只展示末 4 位。\n\n保存前草稿测试与后台巡检（AccountCheck）复用网关同款的 UpstreamClient 与 AddressGuard（直连单次解析并绑定公网 IP 防 DNS 重绑定，代理做静态内网域名/IP 拦截）。对于不支持模型列表的供应商，自动选取该账号已配线路的真实上游模型与操作类型（对话 / 向量 / 重排）发最小请求验证。",
   "elements": [
     {
       "id": "callers",
@@ -127,19 +127,24 @@
     {
       "id": "cipher",
       "kind": "class",
-      "name": "SecretCipher",
+      "name": "ModelSecrets · KmsSecret",
       "stereotype": "防腐层",
       "at": [
         0.55,
         3.85
       ],
-      "responsibility": "基于主密钥列表（首把加密、全部可解，支持平滑轮换）对供应商 API Key 做认证加密，数据库不存明文凭据。",
+      "responsibility": "供应商密钥只经它加密、解密：保存时交 KMS 用密钥 model.account 加密，返回的密文落库；测试连接、查余额要发请求的那一刻才解（KmsSecret），明文在内存里留 5 分钟，KMS 用不了时用旧值。KMS 加密不了就回 503，不会退回存明文。",
       "methods": [
         [
           "+",
-          "encrypt(plaintext) · decrypt(ciphertext)"
+          "seal_account(secret) -> 密文"
+        ],
+        [
+          "+",
+          "account(row) -> KmsSecret  # reveal() 时才解"
         ]
-      ]
+      ],
+      "source": "kms.py"
     },
     {
       "id": "row",
@@ -150,7 +155,7 @@
         2.25,
         3.85
       ],
-      "responsibility": "持久化在 gw_account 表中的供应商账号实体：保存加密密文 secret_cipher、末 4 位 secret_tail，以及最近查到的余额、检查时间与失败原因。",
+      "responsibility": "gw_account 里的供应商账号：密钥的 KMS 密文 secret_kms、末 4 位 secret_tail，以及最近查到的余额、检查时间与失败原因。",
       "attributes": [
         [
           "+",
@@ -158,7 +163,7 @@
         ],
         [
           "-",
-          "secret_cipher · secret_tail"
+          "secret_kms · secret_tail"
         ],
         [
           "+",
@@ -340,7 +345,7 @@
       "name": "账号 CRUD 与密钥轮换",
       "entry": "/api/v1/accounts -> AccountService.create / update / delete",
       "callers": "模型管理员、运维命令行",
-      "description": "加密密钥落库，存在关联线路时拒绝删除，提交后只递增本租户配置版本号"
+      "description": "密钥加密后落库，存在关联线路时拒绝删除，提交后只递增本租户配置版本号"
     },
     {
       "name": "异常账号自动巡检",
@@ -411,7 +416,7 @@
           "name": "secret_cipher",
           "type": "text",
           "nullable": true,
-          "description": "SecretCipher 加密后的密钥密文"
+          "description": "没搬到 KMS 之前的本地密文；搬完就是空的"
         },
         {
           "name": "secret_tail",

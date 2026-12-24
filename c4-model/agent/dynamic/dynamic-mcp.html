@@ -74,7 +74,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 原生智能体调用 MCP 工具",
-  "description": "按现在的代码画（MCP 的部分归工具接入组件）。智能体勾了 mcp:serpapi:google_search，模型在一段里调用两次：装配时只读缓存、不连 MCP 服务；第一次调用时建会话，第二次复用；段结束关会话。提交、派发同 dynamic-run.html；网关内部见 mcpgateway/dynamic/dynamic-call-tool.html",
+  "description": "MCP 的部分归工具接入组件。智能体勾了 mcp:serpapi:google_search，模型在一段里调用两次：装配时只读缓存、不连 MCP 服务；第一次调用时建会话，第二次复用；段结束关会话。提交、派发同 dynamic-run.html；网关内部见 mcpgateway/dynamic/dynamic-call-tool.html",
   "boundaries": [
     {
       "id": "platform",
@@ -342,7 +342,7 @@
     </svg>
 
     <h2>MCP 原理（Agent 一侧）</h2>
-    <p>一句话：Atlas <b>只连 MCP 网关、只做远程</b>。服务和工具定义从网关读，调用经网关、带这个智能体的 Key，上游凭据只在网关。原生智能体每段装配时只读缓存、过三道闸门，<b>不连 MCP 服务</b>；第一次调用时才建会话，同一段里同一个服务复用一个会话，段结束就关。每次调用都经过一层护栏：参数校验、超时、按网关给的原因分类失败、能先修复的重试一次、结论在本段记住。失败转成给模型的工具结果，不让整轮失败。CLI 智能体的 MCP 客户端在 Pod 里，Atlas 只在开会话时交给它服务级的网关地址和 Key。下面五张图，场景同上面的时序图：原生智能体勾了 <code>mcp:serpapi:google_search</code>，在这一段里调了两次。橙色是这次实际走的路，灰色虚线是没走的分支。讲的是现在的代码，和代码图（目标模型）不一样的地方列在最后。</p>
+    <p>一句话：Atlas <b>只连 MCP 网关、只做远程</b>。服务和工具定义从网关读，调用经网关、带这个智能体的 Key，上游凭据只在网关。原生智能体每段装配时只读缓存、过三道闸门，<b>不连 MCP 服务</b>；第一次调用时才建会话，同一段里同一个服务复用一个会话，段结束就关。每次调用都经过一层护栏：参数校验、超时、按网关给的原因分类失败、能先修复的重试一次、结论在本段记住。失败转成给模型的工具结果，不让整轮失败。CLI 智能体的 MCP 客户端在 Pod 里，Atlas 只在开会话时交给它服务级的网关地址和 Key。下面五张图，场景同上面的时序图：原生智能体勾了 <code>mcp:serpapi:google_search</code>，在这一段里调了两次。橙色是这次实际走的路，灰色虚线是没走的分支。各个类见 <a href="../tools/code-tools-mcp.html" target="_blank" rel="noopener">code-tools-mcp.html</a>。</p>
 
     <h3>图 1　只连网关：原生和 CLI 两条路，Key 和凭据在哪</h3>
     <svg width="1240" viewBox="0 0 1240 450" role="img" aria-label="只连网关：原生和 CLI 两条路">
@@ -723,16 +723,6 @@
       </tbody>
     </table>
 
-    <h3>现在的代码和代码图（目标模型）的差别</h3>
-    <table>
-      <thead><tr><th>代码图（tools/code-tools-mcp.html）</th><th>现在的代码</th></tr></thead>
-      <tbody>
-        <tr><td>装配收进 McpToolset，原生和 CLI 各调一个入口</td><td>原生的装配在 <code>executor/tool_surface.py</code>（取目录、取 Key、建 McpSessions、Key 重取）和 <code>providers/mcp/native.py</code>；CLI 的下发在 CLI 运行时和 <code>providers/mcp/acp.py</code>（refactor/track-a 上已改名 <code>providers/mcp/cli.py</code>）。</td></tr>
-        <tr><td>闸门只有一份（McpAdmission），CLI 也过闸门二：一个工具被拦，整个服务不下发</td><td>服务级闸门写了两份（<code>_admitted</code>、<code>_skip_reason</code>，注释里写着「与 Native 同一套规则」）；CLI 只判服务授权和指纹，工具级的授权、停用交给网关。</td></tr>
-        <tr><td>去掉复核</td><td><code>review.py</code> 还在；网关的 review_required 恒为假，闸门三里的复核判断走不到。</td></tr>
-        <tr><td>护栏是 GuardedCall + FailurePolicy</td><td>同样的逻辑在 <code>native.py</code> 的 <code>_guarded</code>、<code>_classify</code>、<code>_gateway_failure</code> 里，行为一致，只是还没拆成类。</td></tr>
-      </tbody>
-    </table>
   </section>
 </main>
 

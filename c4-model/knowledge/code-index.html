@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：知识库服务 - 入库 worker / 知识库接口 - 向量索引",
-  "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。向量化、BM25、向量库（Qdrant）读写和 payload 同步，索引版本的重建与切换",
+  "description": "向量化、BM25、向量库（Qdrant）读写和 payload 同步，索引版本的重建与切换",
   "component": "向量索引",
   "package": "atlas_knowledge.index",
   "overview": "向量索引管向量库（Qdrant）里的一切：把分段和子块写成 point（稠密向量带缓存；BM25 稀疏向量用 jieba 分词，在客户端算），文档级字段变了只改 payload，检索时按库的 active 版本查询。换向量模型通过索引版本完成：新版本在后台重建，构建期间入库双写，构建完成后原子切换，旧版本保留用于回滚。\n\n它不决定写哪些分段（文档与入库、分段），不判断检索范围（检索给过滤条件），也不持有模型的 Key（模型接入）。",
@@ -266,7 +266,7 @@
         6.05,
         3.65
       ],
-      "source": "db.models.IndexVersion",
+      "source": "db/models.py",
       "responsibility": "一个库的一个向量索引版本：向量模型、维度、collection 名。每个库恰好一个 active 版本，知识库本身不再存模型和 collection。",
       "attributes": [
         [
@@ -700,7 +700,7 @@
             "dataset_uuid"
           ],
           "unique": true,
-          "description": "部分唯一索引 WHERE status = 'active'（目标模型新增）"
+          "description": "部分唯一索引 WHERE status = 'active'"
         }
       ]
     },

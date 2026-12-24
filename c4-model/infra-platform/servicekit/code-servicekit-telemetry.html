@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 服务底座 - 观测",
-  "description": "目标领域模型。编号、日志、指标、追踪、对外调用。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "编号、日志、指标、追踪、对外调用。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "观测",
   "package": "atlas_servicekit.logs · web · metrics · http",
   "overview": "出了问题要能回答三个问题：现在好不好（指标）、哪一次出的错（日志）、慢在哪一段（追踪）。三样东西靠一个编号串起来。\n\n编号由 API 网关生成，32 位十六进制，正好也是追踪号的格式，所以请求号和追踪号就是同一个。它随请求头传给每个服务，写进每一行日志、错误响应和下一跳的请求头。用户报上来一个编号，就能搜到这次请求在所有服务里的日志。格式不对的编号当没有，重新生成一个，免得别人往里塞东西。\n\n后台的活不是由请求直接触发的：定时任务、队列里的活、跑几十分钟的智能体任务。它们自己领一个新编号，同时记下「是哪个请求引起的」。\n\n日志是一行一个 JSON，写到标准输出。底座只负责写对格式，不管存哪。指标由 Prometheus 定时来取，放在单独的端口上，这个端口不登记到网关；开不了就打一行警告，照常服务。",
@@ -310,7 +310,8 @@
           "span(名字)"
         ]
       ],
-      "responsibility": "接口、对外调用、SQL、Redis 自动成段，业务只补有意义的几段。段里不放请求体、提示词、SQL 的参数值。由系统参数开关，几秒生效，平时关着。"
+      "responsibility": "接口、对外调用、SQL、Redis 自动成段，业务只补有意义的几段。段里不放请求体、提示词、SQL 的参数值。由系统参数开关，几秒生效，平时关着。",
+      "source": "还没有实现（和监控告警一起做；Agent 服务自己有一份 telemetry）"
     }
   ],
   "relationships": [

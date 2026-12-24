@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：Agent 平台 - Shell 沙箱（浏览器镜像）",
-  "description": "目标模型。开了浏览器能力的原生智能体用浏览器沙箱镜像；CLI 智能体的浏览器 CLI 镜像里是同一套进程，另有 bridge 和 CLI 适配器（见 component-session-pod.html）。各部分是同一个 Pod 里的进程，不在一个进程里，按部署单元画在一起，为了看清谁和谁说话、登录态在谁手里。守护内部见 browser/code-browser-daemon.html，整体设计见 browser/design-browser.html",
+  "description": "开了浏览器能力的原生智能体用浏览器沙箱镜像；CLI 智能体的浏览器 CLI 镜像里是同一套进程，另有 bridge 和 CLI 适配器（见 component-session-pod.html）。各部分是同一个 Pod 里的进程，不在一个进程里，按部署单元画在一起，为了看清谁和谁说话、登录态在谁手里。守护内部见 browser/code-browser-daemon.html，整体设计见 browser/design-browser.html",
   "system": "Agent 平台",
   "container": "Shell 沙箱",
   "elements": [
@@ -120,7 +120,7 @@
       "shape": "bucket",
       "technology": "S3 兼容对象存储（MinIO）",
       "name": "会话工作区",
-      "description": "每个会话的文件，以 /workspace 挂进沙箱和会话 Pod。",
+      "description": "主体（人或数字员工）的文件：工作目录、技能、CLI 的会话记录；整个前缀挂到沙箱和会话 Pod 的 /data。",
       "at": [
         -1.15,
         2.35

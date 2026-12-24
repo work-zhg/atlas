@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 调度",
-  "description": "目标领域模型，只画期望的样子。决定哪一天的哪些任务现在能跑。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "决定哪一天的哪些任务现在能跑。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "调度",
   "package": "atlas_dataplatform.schedule",
   "overview": "调度只有一条规则：一个任务，要等它的全部上游在同一个批次里都成功了，才放行。批次用业务日期命名，12-23 凌晨开的是「12-22 这一批」，说的是哪一天的事，不是哪一天跑的。\n\n开批次的时候，把当时的任务图整个抄下来：每个任务建一条运行，状态是「等上游」，并记下它等的是哪几条运行。之后代码发版改了上下游，也不影响已经开了的批次。\n\n推进靠扫描：服务的每个副本每 5 秒看一眼，用一条 SQL 把「上游都成功了」的运行从「等上游」改成「排队」。改成功的那个副本算数，别的副本改不到，所以不用选主。\n\n补数据没有另一套流程，就是给过去的日期开批次，一天一个、挨个跑，优先级排在每天的批次后面。",

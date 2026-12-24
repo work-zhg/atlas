@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 开通时建通用助手、配系统功能模型",
-  "description": "目标模型。运营中心开通「星河科技」时调 Atlas 的「创建」，带着两个初始化项的开关和首个管理员张三。Atlas 以张三的名义按运营维护的配置建通用助手（用模型平台刚加进来的 Qwen4 35B-A3B）、启用、共享全公司、设为首页默认，再把系统功能用的模型配好；每一项做完记进初始化记录。企业引导里的「一键创建通用助手」走同一个 GeneralAgentSeeder（第 6–12 步，模型由管理员在弹窗里选）。领域见 ../code-tenant-setup.html，整体设计见 ../../opscenter/design-tenant-setup.html",
+  "description": "运营中心开通「星河科技」时调 Atlas 的「创建」，带着四个初始化项的开关和首个管理员张三。技能、MCP 服务两项先做：按配置请技能应用、MCP 网关装好（图中省略，见 ../../opscenter/dynamic/dynamic-tenant-setup.html）。之后Atlas 以张三的名义按运营维护的配置建通用助手（用模型平台刚加进来的 Qwen4 35B-A3B）、启用、共享全公司、设为首页默认，再把系统功能用的模型配好；每一项做完记进初始化记录。企业引导里的「一键创建通用助手」走同一个 GeneralAgentSeeder（第 6–12 步，模型由管理员在弹窗里选）。领域见 ../code-tenant-setup.html，整体设计见 ../../opscenter/design-tenant-setup.html",
   "boundaries": [
     {
       "id": "ap",
@@ -114,13 +114,13 @@
       "description": "PUT /ops/v1/tenants/{星河科技}（份额 + 初始化开关 + 基本信息）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "note": "运营接口库验签名、进入这个租户的上下文；先调 create 记份额（同原来），再由 SetupRunner 按开关逐项执行初始化项。"
+        "note": "运营接口库验签名、进入这个租户的上下文；先调 create 记份额，再由 SetupRunner 按开关逐项执行初始化项。"
       }
     },
     {
       "from": "ops",
       "to": "db",
-      "description": "初始化记录：general_agent、service_models 都没做过",
+      "description": "初始化记录：四项都没做过",
       "technology": "SQL/TCP",
       "details": {
         "note": "app_tenant_setup（运营接口库的表，建在 Atlas 的库里）。做过的项直接回「做过」。"
@@ -139,7 +139,7 @@
       "to": "llm",
       "description": "选模型：本企业的模型目录",
       "details": {
-        "note": "ModelChooser 按配置里的偏好（qwen4-35b-a3b）取第一个可用的；偏好的都没有，取任意一个全员可选的对话模型；一个都没有就跳过两项。"
+        "note": "ModelChooser 按配置里的偏好（qwen4-35b-a3b）取第一个可用的；偏好的都没有，取任意一个全员可选的对话模型；一个都没有就跳过通用助手和系统功能模型两项。"
       }
     },
     {
@@ -228,7 +228,7 @@
     {
       "from": "ops",
       "to": "opscenter",
-      "description": "200：两项都做了",
+      "description": "200：四项的结果",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
         "note": "中途用户中心连不上（第 11 步）：这一步回 503，运营中心退避重试；重来时 general_agent 还没记进初始化记录，Seeder 找到已建好的 general，只补共享和设默认。"

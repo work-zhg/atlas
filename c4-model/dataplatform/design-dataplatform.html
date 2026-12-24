@@ -33,7 +33,7 @@
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
 <h1>数据平台设计：每天把业务数据搬进分析库，对上账，再按企业分开</h1>
 <p class="lead">一句话：<b>数据平台每天凌晨从业务系统的导出视图读走前一天的数据，在 StarRocks 里一层层整理成主题表，检查通过才整天换上去，再给每个企业开一个只读的出口，登记到报表平台。它归平台方管，企业的人只用报表平台。</b></p>
-<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则和分期见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；报表平台的图见 <a href="../report/design-report.html" target="_blank" rel="noopener">design-report.html</a>。这里画的都是<b>第一期的目标模型</b>，还没有代码；表名、类名是画图时起的。</p>
+<p>这一页是 C4 图的总入口，讲各部分怎么配合。业务上的规则和分期见 <a href="../../agent-platform/doc/design/data-platform-design.html" target="_blank" rel="noopener">概要设计 data-platform-design.html</a>；报表平台的图见 <a href="../report/design-report.html" target="_blank" rel="noopener">design-report.html</a>。这里画的是<b>第一期</b>，都已经实现；类名、表名和代码里的一样。</p>
 
 <h2>先认识几个词</h2>
 <table>

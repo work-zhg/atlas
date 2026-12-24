@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - CLI 运行时 - 领域总览",
-  "description": "目标模型，只画期望的样子、不对照现状。CLI 运行时（原名 ACP 运行时）的四个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-cli-runtime-*.html。",
+  "description": "CLI 运行时（原名 ACP 运行时）的四个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-cli-runtime-*.html。",
   "component": "CLI 运行时",
-  "package": "CLI 运行时（目标模型 · 领域总览）",
+  "package": "CLI 运行时（领域总览）",
   "overview": "CLI 运行时让外部 CLI 智能体（如 Claude Code）跑一轮——CLI 在会话 Pod 里还是在用户电脑上，由运行位置（CliHost）的实现决定，对 Run 执行器来说它和原生运行时是同一个接口。它分四个领域。一轮的编排在上：解析交给 CLI 的能力、交给运行位置确保 bridge 在跑、接上会话、开一轮、把通知分给下面三个领域、产出终止事件。上游连接管 server 到 bridge 的会话接续，保证断线、接管之后事件流完整不重复；权限转发把 CLI 的权限请求变成平台审批；内容翻译把 CLI 的内容翻成和原生运行时同形的事件。\n\n轮次的计时、取消、CLI 崩溃重启都在 bridge（Pod 里或用户电脑上），不在这里。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {
@@ -107,7 +107,7 @@
       "kind": "class",
       "name": "PermissionDesk",
       "stereotype": "应用服务",
-      "responsibility": "【权限转发】CLI 的权限请求 → 平台审批（同一张表、同一个弹窗）→ 答复「允许一次」或拒绝；在线等待期间 run 标 awaiting_user。详见 code-cli-runtime-permission.html。",
+      "responsibility": "【权限转发】CLI 的权限请求 → 平台审批（同一张表、同一个弹窗）→ 答复「允许一次」或拒绝；在线等的时候 run 标 awaiting_user，满两分钟没人处理就挂起（本机 CLI 除外）。详见 code-cli-runtime-permission.html。",
       "attributes": [
         [
           "",
@@ -425,7 +425,7 @@
   "decisions": [
     {
       "decision": "四个领域：编排在上，连接、权限、翻译在下，三者互不依赖",
-      "reason": "现在 HostRuntime 一个类 943 行，连接管理、权限、翻译、能力解析揉在一起。拆开后连接只管「事件流完整、不重复」，权限只管「请求变审批」，翻译只管「内容变事件」，编排只剩顺序。"
+      "reason": "连接只管「事件流完整、不重复」，权限只管「请求变审批」，翻译只管「内容变事件」，编排只剩顺序。三者互不认识，换一种 CLI 只加翻译，换一种传输只动连接。"
     },
     {
       "decision": "对 Run 执行器来说，CLI 运行时和原生运行时是同一个接口",

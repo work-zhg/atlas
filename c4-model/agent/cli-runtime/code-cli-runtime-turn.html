@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - CLI 运行时 - 一轮的编排",
-  "description": "目标领域模型，只画期望的样子、不对照现状。让 CLI 智能体跑一轮（会话 Pod 里或用户电脑上）：解析能力、按运行位置确保 bridge 在跑、接上会话、开一轮、收通知、终止事件。",
+  "description": "让 CLI 智能体跑一轮（会话 Pod 里或用户电脑上）：解析能力、按运行位置确保 bridge 在跑、接上会话、开一轮、收通知、终止事件。",
   "component": "CLI 运行时",
-  "package": "CLI 运行时 · 一轮的编排（目标模型）",
+  "package": "CLI 运行时 · 一轮的编排",
   "overview": "一轮的编排回答「CLI 智能体怎么跑一轮」。它和原生运行时实现同一个 AgentRuntime 接口：Run 执行器给它一段，它产出事件流，最后一条是终止事件。先解析交给 CLI 的能力（MCP、模型、凭据、时限、权限模式），交给运行位置（CliHost：会话 Pod 或用户设备）确保 bridge 在跑、换回能连的地址和 CLI 看到的能力，经上游连接接上会话、开一轮；之后收 bridge 的通知：内容交给翻译、权限请求交给权限转发、用户取消转成 turn.cancel；一轮结束时把结果翻成终止事件。\n\n轮次的计时、取消流程、CLI 崩溃重启都在 bridge 里，这里只提要求、解读结果。它不落库、不发布、不管锁（Run 执行器管），也不管 bridge 在哪、怎么拉起（运行位置的实现管：会话 Pod 领域、设备组件的设备会话领域）。",
   "elements": [
     {
@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "CliRuntime",
       "stereotype": "应用服务",
-      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器、render_chart → 图表），界面结果留给翻译补上、取消转成 turn.cancel → 按结果产出终止事件。和原生运行时一样，不落库、不发布、不管锁。",
+      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器、render_chart → 图表），界面结果留给翻译补上、取消转成 turn.cancel → 按结果产出终止事件。等人满两分钟、CLI 没有别的动静，而且运行位置允许，就以 run.suspended 结束这一段；有结果后的下一段接回同一轮，不再发 turn.start。和原生运行时一样，不落库、不发布、不管锁。",
       "methods": [
         [
           "+",
@@ -306,7 +306,7 @@
         0.75
       ],
       "stereotype": "扩展点",
-      "responsibility": "CLI 的运行位置。确保这个会话的 bridge 在跑，交回 HostAccess：上游连接连哪个地址、带什么令牌（Pod 里的 bridge，或设备网关上的会话），以及 session.open 时下发给 CLI 的能力。会话 Pod 原样交回能力（凭据写进 Credential Vault）；用户设备把真实凭据登记到设备网关，交回网关地址和会话令牌。电脑不在线时抛 DeviceOffline，这里翻成「你的电脑不在线」的失败。",
+      "responsibility": "CLI 的运行位置。确保这个会话的 bridge 在跑，交回 HostAccess：上游连接连哪个地址、带什么令牌（Pod 里的 bridge，或设备网关上的会话），session.open 时下发给 CLI 的能力，以及平台断开后 CLI 能不能一直等着（outlives_link：会话 Pod 能，用户电脑不能，决定等人时能不能挂起）。会话 Pod 原样交回能力（凭据写进 Credential Vault）；用户设备把真实凭据登记到设备网关，交回网关地址和会话令牌。电脑不在线时抛 DeviceOffline，这里翻成「你的电脑不在线」的失败。",
       "methods": [
         [
           "+",
@@ -450,12 +450,16 @@
       "reason": "CLI 在干活就不中断，审批只由人决定，断线只是通道断了、这一轮在 Pod 里照常进行。一轮只在 CLI 自己结束或报错、进程死了、静默检测判定卡死、用户取消、bridge 重启或 Pod 没了时结束。"
     },
     {
+      "decision": "等人满两分钟就挂起，由编排决定，不由审批决定",
+      "reason": "要不要挂起得同时看三件事：有没有在等人、CLI 有没有别的动静（它可能同时开着几个工具）、运行位置等不等得住。只有编排三件都知道。挂起时先把已收到的内容确认给 bridge、写进消息，下一段从那里接着收。"
+    },
+    {
       "decision": "能力解析失败，在开始前就报 run.failed",
       "reason": "MCP 网关、模型网关、凭据任何一项不可用，CLI 跑起来也会在中途失败，而且错误藏在 CLI 的输出里；在开始前报出来，用户能直接看到是哪一项。"
     },
     {
-      "decision": "HostRuntime 按领域拆成编排、上游连接、权限转发、内容翻译",
-      "reason": "现在 HostRuntime 一个类 943 行：能力解析、确保 Pod、连接管理、attach / open、开一轮、通知分发、权限、技能观测、失败工具统计、确认与进度、重连、取消都在里面。拆开后编排只剩顺序。"
+      "decision": "一轮分成编排、上游连接、权限转发、内容翻译四部分",
+      "reason": "一轮里要确保 Pod、连上 bridge、分发通知、转发权限、翻译内容、断线重连、取消。这些变化的原因各不相同：换传输只动连接，换协议版本只动翻译。各归一个领域后，编排只剩顺序。"
     },
     {
       "decision": "平台审批模式和 CLI 权限模式的对照只写一处",

@@ -301,7 +301,7 @@
     <text class="t-sub" x="160" y="90">一句话 + 地址</text>
     <rect class="node" x="230" y="152" width="150" height="56" rx="4"/>
     <text class="t-name" x="305" y="176">登记、停下</text>
-    <text class="t-sub" x="305" y="196">原生挂起 / CLI 在线等</text>
+    <text class="t-sub" x="305" y="196">原生挂起 / CLI 等两分钟再挂起</text>
     <rect class="node" x="380" y="258" width="140" height="56" rx="4"/>
     <text class="t-name" x="450" y="282">看到卡片</text>
     <text class="t-sub" x="450" y="302">点「打开」</text>
@@ -337,7 +337,7 @@
   </svg>
   <ol class="steps">
     <li><span class="n">1</span>模型调 <code>request_takeover</code>，参数只有给人看的一句话和要打开的地址。参数里没有会话和窗口，这些由平台带上，模型指定不了别人的会话。</li>
-    <li><span class="n">2</span>平台登记一件「接管」事项，对话里出现接管卡片。原生智能体的这一段随即挂起，不占进程；CLI 智能体停在这次工具调用里在线等，和它的权限请求一样。</li>
+    <li><span class="n">2</span>平台登记一件「接管」事项，对话里出现接管卡片。原生智能体的这一段随即挂起，不占进程；CLI 智能体停在这次工具调用里，先在线等，满两分钟也挂起，和它的权限请求一样。</li>
     <li><span class="n">3</span>人点「打开」：平台先确认他是沙箱的主人，再确保浏览器在——沙箱被闲置回收了就重建并导入登录态；然后让守护记下此刻的 cookie（「接管前的样子」），开一个接管窗口打开模型给的地址，同时把实时画面接到卡片上（原理 6）。</li>
     <li><span class="n">4</span>人在画面里输账号、密码、短信码。这些输入从人的键盘经画面直达浏览器窗口，不进模型的上下文，也不进日志。</li>
     <li><span class="n">5</span>人点「交还」：平台让守护关掉接管窗口、比较接管前后的 cookie，找出这次登录的站点（原理 5 的算例），把这些站点的登录态加密存好，<b>然后</b>才记下决定、唤醒 run。先存再唤醒：续跑可能落在一个新沙箱上，存好了才导得进去。</li>
@@ -349,7 +349,7 @@
       <tr><td>怎么请求</td><td>引擎里的 <code>request_takeover</code> 工具，经审批登记</td><td>bridge 本机 MCP 上的平台工具 <code>request_takeover</code>，转给平台登记（和 CLI 记忆的平台工具是同一条通道）</td></tr>
       <tr><td>等的时候</td><td>这一段挂起，进程空出来；等多久都行</td><td>run 仍在跑、标为等人处理；会话的 Pod 和 CLI 进程一直在</td></tr>
       <tr><td>浏览器在哪</td><td>工作区的沙箱；被回收了，「打开」时重建</td><td>会话的 Pod；接管时 run 在跑，Pod 不会被回收</td></tr>
-      <tr><td>交还之后</td><td>放回排队、抢锁续跑，按决定换成工具结果</td><td>在线等待返回，结果文字经 bridge 交回 CLI</td></tr>
+      <tr><td>交还之后</td><td>放回排队、抢锁续跑，按决定换成工具结果</td><td>在线等待返回；已经挂起的排队、接回同一轮。结果文字经 bridge 交回 CLI</td></tr>
     </tbody>
   </table>
 

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：模型平台 - 智能体获取客户端 Key 并调用模型网关",
-  "description": "目标模型（按业务功能统一接口）：Agent 平台与模型管理员调用同一个「API Key」功能组件完成客户端 Key 的幂等补建、模型分配与明文凭据读取（靠主体鉴权区分权限），随后直连自研模型网关。",
+  "description": "按业务功能统一接口：Agent 平台与模型管理员调用同一个「API Key」功能组件完成客户端 Key 的幂等补建、模型分配与明文凭据读取（靠主体鉴权区分权限），随后直连自研模型网关。",
   "boundaries": [
     {
       "id": "mpsys",
@@ -109,6 +109,12 @@
       "in": "mpsys"
     },
     {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41"
+    },
+    {
       "id": "provider",
       "kind": "system",
       "name": "模型供应商",
@@ -122,7 +128,7 @@
       "description": "PUT /api/v1/keys/clients/Agent/{agent_id}（幂等补建智能体 Key）",
       "technology": "JSON/HTTP（X-Caller-App: atlas）",
       "details": {
-        "note": "由 PrincipalGuard 校验 X-Caller-App 属于 Agent 类型白名单。旧路径 /internal/client-keys 在各服务升级期间仍可用，之后删除。",
+        "note": "由 PrincipalGuard 校验 X-Caller-App 属于 Agent 类型白名单。",
         "example": "{\"name\": \"合同审查助手\"}"
       }
     },
@@ -133,8 +139,14 @@
     },
     {
       "from": "keys",
+      "to": "kms",
+      "description": "生成 Key，用密钥 model.client-key 加密原文",
+      "technology": "JSON/HTTP（X-Caller-App: model-gateway）"
+    },
+    {
+      "from": "keys",
       "to": "db",
-      "description": "INSERT gw_api_key（生成加密原文与 secret_digest）",
+      "description": "INSERT gw_api_key（原文的 KMS 密文、secret_digest）",
       "technology": "SQL/TCP"
     },
     {
@@ -182,8 +194,14 @@
     },
     {
       "from": "keys",
+      "to": "kms",
+      "description": "校验所属应用通过，解密 Key 原文",
+      "technology": "JSON/HTTP"
+    },
+    {
+      "from": "keys",
       "to": "agent",
-      "description": "校验所属应用通过，解密返回明文 key 与可用模型规格",
+      "description": "返回 Key 原文与可用模型规格",
       "technology": "JSON/HTTP"
     },
     {

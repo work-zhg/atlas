@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 控制台 - 对话界面 - 图表卡片",
-  "description": "目标模型。控制台（和分享页）怎么把 tool.completed 里的图表画成卡片：单独成项、按需加载 @ant-design/charts、画不出来切数据表。后端见 code-chart.html，整体设计见 design-chart.html",
+  "description": "控制台（和分享页）怎么把 tool.completed 里的图表画成卡片：单独成项、按需加载 @ant-design/charts、画不出来切数据表。后端见 code-chart.html，整体设计见 design-chart.html",
   "component": "控制台 · 对话界面",
   "package": "@atlas/chat-ui（packages/chat-ui/src/chart）",
   "overview": "图表卡片回答「用户在对话里看到什么」。事件流照旧：tool.completed 到了，run-reducer 把 artifact 浅合并进这次工具调用（ToolCall）。时间线编排时，带 artifact.chart 的调用不收进「已完成 N 个步骤」，单独成一项，出现在调用的位置——模型通常先画图再写结论，用户看到的顺序就是「图 → 结论」。退回的调用没有图表，照常留在步骤里，显示「画图（没成功）」。\n\n卡片第一次出现时才下载图表库（@ant-design/charts 单独一个 chunk），对话页打开不受影响；按快照里的图表类型选组件（Line、Column……），把快照里的配置原样摊开，再加上界面统一定的宽度自适应、高度、主题——所有图一个样。前端再挡一层：组件名不在 10 种里、或目录版本不认识，就不画、直接切到数据表。库加载失败、渲染出错时同样切到数据表并说明原因：数据永远看得到。\n\n卡片上有查看数据（表格，可复制）、下载图片（PNG）、复制配置（标准 ant-design-charts 配置）、放大。刷新、分享页、子智能体卡片都从同一份事件历史重建，看到的是定格时的数据。手机 App 第一期不画图，只在步骤里显示「画了一张图《……》，在网页端查看」。",

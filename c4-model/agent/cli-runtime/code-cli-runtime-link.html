@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - CLI 运行时 - 上游连接",
-  "description": "目标领域模型，只画期望的样子、不对照现状。server 到 bridge 的会话接续：attach / open、按序号去重和确认、断线重连补发、换实例接管。",
+  "description": "server 到 bridge 的会话接续：attach / open、按序号去重和确认、断线重连补发、换实例接管。",
   "component": "CLI 运行时",
-  "package": "CLI 运行时 · 上游连接（目标模型）",
+  "package": "CLI 运行时 · 上游连接",
   "overview": "上游连接负责 server 和会话 Pod 里的 bridge 之间那条连接，讲上游协议 atlas.host.v1。它要保证的只有一件事：不管断线、server 换实例接管，还是 bridge 补发和已收到的重叠，事件流都完整、不重复。做法是：bridge 发来的每条消息都带会话内连续的序号，server 按序号去重、定期确认；断线或接管后，认识这个 bridge 就 attach，从确认点之后补发；bridge 重启过就让这一轮失败，下一轮 open 恢复。\n\n接续信息（CLI 的会话 id、bridge 实例、确认点）按会话存在 cli_session 表里。它运送 CLI 的内容但不理解它（内容翻译管），也不决定权限请求怎么答（权限转发管）。",
   "elements": [
     {
@@ -329,7 +329,7 @@
     },
     {
       "decision": "接续信息按会话落一张表（cli_session），不放进程内存，也不放 run 表",
-      "reason": "原来一半在进程内存（认识哪个 bridge、最后的序号），一半写在 run 行上（acp_bridge_instance、acp_acked_seq）。序号其实是会话级的（跨连接、跨轮连续），进程内存在换实例接管时就没了，写在 run 上又让执行记录带着运行时私有的字段。收成一张会话级的表，接管的实例也能读到（A2 已改）。"
+      "reason": "接续信息是会话级的：认识哪个 bridge、收到第几条，跨连接、跨轮一直连续。放在进程内存里，换实例接管时就没了；写在 run 行上，每一轮要从上一轮抄过来，执行记录还带着只有这种运行时才用的字段。一个会话一行，接管的实例也能读到。"
     },
     {
       "decision": "bridge 重启过，就让这一轮以 bridge_lost 失败，下一轮 open 恢复",
@@ -384,7 +384,7 @@
           "name": "agent_session_id",
           "type": "varchar(128)",
           "nullable": true,
-          "description": "CLI 自己的会话 id，open 时交给 bridge 恢复对话（原来存在 thread.external_session_id）"
+          "description": "CLI 自己的会话 id，open 时交给 bridge 恢复对话"
         },
         {
           "name": "bridge_instance",
@@ -396,7 +396,7 @@
           "name": "acked_seq",
           "type": "integer",
           "default": "0",
-          "description": "已确认到的会话内序号；attach 时从这之后补发（原来存在 run.acp_acked_seq）"
+          "description": "已确认到的会话内序号；attach 时从这之后补发"
         },
         {
           "name": "created_at",

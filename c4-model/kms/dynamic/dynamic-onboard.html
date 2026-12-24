@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：密钥管理服务（KMS）- 新应用接入与旧数据迁移",
-  "description": "目标模型。MCP 网关把上游服务凭据从明文改为 KMS 加密：密钥管理员建一把密钥、写上调用方 mcp-gateway（KMS 不用改、也不用先登记调用方）；MCP 网关新版本先读新列、新列为空才读旧列，部署时跑迁移命令逐行加密写进新列，迁移命令一直是 0 条以后下个版本删旧列。参与者见 component-server.html；整体设计见 design-kms.html",
+  "description": "MCP 网关把上游服务凭据从明文改为 KMS 加密：密钥管理员建一把密钥、写上调用方 mcp-gateway（KMS 不用改、也不用先登记调用方）；MCP 网关新版本先读新列、新列为空才读旧列，部署时跑迁移命令逐行加密写进新列，迁移命令一直是 0 条以后下个版本删旧列。参与者见 component-server.html；整体设计见 design-kms.html",
   "boundaries": [
     {
       "id": "kmsb",

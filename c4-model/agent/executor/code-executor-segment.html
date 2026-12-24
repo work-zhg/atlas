@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - Run 执行器 - 一段的执行与落库",
-  "description": "目标领域模型，只画期望的样子、不对照现状。跑一段并留下记录：还原 Segment、选运行时、事件编号与发布、检查点、收尾。",
+  "description": "跑一段并留下记录：还原 Segment、选运行时、事件编号与发布、检查点、收尾。",
   "component": "Run 执行器",
-  "package": "Run 执行器 · 一段的执行与落库（目标模型）",
+  "package": "Run 执行器 · 一段的执行与落库",
   "overview": "一段的执行与落库负责「领到之后怎么跑、跑完留下什么」。它从库里还原这一段（Segment），按智能体类型选运行时，把运行时产出的事件逐个盖序号、发布到事件中继、攒着归档；每个工具轮次落一次检查点（消息、事件、序号、变了的审批模式和待办，一个事务，第一条写校验租约）；段结束时按结果收尾：终态、挂起或交接。收尾事件先落库再发布，前端看到它时库里已经是对应状态。\n\n它不管 run 由哪个实例跑（派发与租约管），也不管挂起后何时续、接管时怎么收拾现场（续跑、接管与取消管），更不管一段在运行时内部怎么跑（原生 / CLI 运行时管）。",
   "elements": [
     {
@@ -254,7 +254,7 @@
       "kind": "class",
       "name": "Run",
       "stereotype": "聚合根",
-      "responsibility": "一个 run 的执行记录：状态、租约、挂起现场、审批模式、序号水位、用量。状态只有 queued → running → suspended / succeeded / failed / cancelled / interrupted。「等人」不再是一个状态：挂起时在等审批或提问，看 waiting_on 里的原因；CLI 在线等权限（进程还在跑），看 awaiting_user。",
+      "responsibility": "一个 run 的执行记录：状态、租约、挂起现场、审批模式、序号水位、用量。状态只有 queued → running → suspended / succeeded / failed / cancelled / interrupted。「等人」不再是一个状态：挂起时在等审批或提问，看 waiting_on 里的原因；CLI 刚开始在线等权限（进程还在跑），看 awaiting_user，等满两分钟也挂起。",
       "attributes": [
         [
           "+",
@@ -464,7 +464,7 @@
   "decisions": [
     {
       "decision": "一段的执行拆成编排、事件流水线、检查点、收尾",
-      "reason": "原来 _execute 一个方法约 400 行：载入、身份、会话锁、选运行时、序号、发布、检查点、审批模式和待办落库、安全点交接、收尾、挂起后的竞态补救全在里面，改其中一处要读懂全部。A1 已拆成载入、执行、落库几段，但 SegmentExecution.run 仍有 260 多行，按本图继续拆到编排只剩顺序、每一步能单独测。"
+      "reason": "一段要载入、换身份、占会话锁、选运行时、编序号、发布事件、存检查点、落审批模式和待办、在安全点交接、收尾，还要补救挂起后的竞态。写在一起的话改其中一处要读懂全部；分开后编排只剩顺序，每一步能单独测。"
     },
     {
       "decision": "收尾事件先落库再发布，序号先盖",
@@ -483,20 +483,20 @@
       "reason": "段与段之间只靠消息、挂起现场和显式登记的 state 交接，接管的实例按同一份数据重建，不依赖上一个进程的内存。"
     },
     {
-      "decision": "状态机去掉 awaiting_approval，「等人」改成显式属性",
-      "reason": "原来 awaiting_approval 一个状态两种意思：原生运行时的审批挂起（没有进程在跑），和 CLI 运行时在线等权限响应（进程还在跑）。续跑判据只能靠「有没有等待项」去猜，猜错了就会把在跑的 CLI 再执行一遍。改成：挂起就是 suspended，等什么看 waiting_on 的原因；CLI 在线等权限是 running + awaiting_user（A2 已改）。"
+      "decision": "「等人」是显式属性，不是一个单独的状态",
+      "reason": "「等人」有两种：原生运行时挂起，没有进程在跑；CLI 运行时在线等权限响应，进程还在跑。用一个状态表示，续跑时只能靠「有没有等待项」去猜，猜错了就会把在跑的 CLI 再执行一遍。分开写：挂起就是 suspended，等什么看 waiting_on 的原因；CLI 在线等权限是 running + awaiting_user。"
     },
     {
       "decision": "运行时私有的进度不进 run 表",
       "reason": "acp_bridge_instance、acp_acked_seq 只有 CLI 运行时读写（换实例接管时据此连回 bridge、补发事件），放进 CLI 运行时自己的表；run 表只放与运行时类型无关的执行记录。"
     },
     {
-      "decision": "RunRepository 按领域拆",
-      "reason": "原来一个 RunRepository 有约 30 个方法：执行要的、归档要的、事件回放要的、会话列表要的、子智能体准入要的都在里面。拆成调度的 RunQueue、本领域的 RunRecordRepository 和 EventArchive、续跑的查询；界面的读查询归会话管理组件（A1 已拆）。"
+      "decision": "run 表的读写按领域分成几个仓储",
+      "reason": "执行、归档、事件回放、会话列表、子智能体准入都要读写 run 表，要的却是完全不同的东西。放进一个仓储，谁改都会碰到别人。拆成调度的 RunQueue、本领域的 RunRecordRepository 和 EventArchive、续跑的查询；界面的读查询归会话管理组件。"
     },
     {
       "decision": "会话锁跟随租约",
-      "reason": "会话串行锁的 TTL 等于租约时长、和租约一起续；接管时原来的锁多半已经过期，重新占上。挂起和交接时不放锁，run 还没完。"
+      "reason": "会话串行锁的 TTL 等于租约时长、和租约一起续；接管时上一个实例的锁多半已经过期，重新占上。挂起和交接时不放锁，run 还没完。"
     },
     {
       "decision": "载入不到会话或版本就判失败收掉",

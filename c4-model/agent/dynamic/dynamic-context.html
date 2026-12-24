@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - 上下文管理",
-  "description": "目标模型。一个很长的会话里的一轮：历史里已有一份摘要；这一轮有个工具结果太大被外置，随后占用超过压缩档，自动压缩一次。上下文管理是原生运行时里的一个领域（见它的代码图）；工具怎么执行、事件怎么发布、取消检查都没画",
+  "description": "一个很长的会话里的一轮：历史里已有一份摘要；这一轮有个工具结果太大被外置，随后占用超过压缩档，自动压缩一次。上下文管理是原生运行时里的一个领域（见它的代码图）；工具怎么执行、事件怎么发布、取消检查都没画",
   "boundaries": [
     {
       "id": "platform",
@@ -237,7 +237,7 @@
           [
             "写到哪",
             "ResultOffloader",
-            "/data/{根会话}/workspace/.atlas/{会话}/large_tool_results/{调用 id}"
+            "/data/files/{工作目录}/.atlas/{会话}/large_tool_results/{调用 id}"
           ]
         ]
       }

@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：记忆服务 - 记忆接口 - 访问控制",
-  "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。调用身份、数据权限、登记归属和作用域管理的操作码；本领域没有自己的表，授权都在用户中心",
+  "description": "调用身份、数据权限和登记归属；本领域没有自己的表，授权都在用户中心",
   "component": "访问控制",
-  "package": "atlas_memory.access（目标模型）",
-  "overview": "访问控制管「这个人能不能访问这个实例」。调用用户来自请求头（X-Uid、X-Auth-Uid），访问哪个实例来自接口参数；作用域打开数据权限开关后，它在用户中心对应一个数据编码，每个实例是其下一条数据，读、写、彻底删除分别要只读、读写、Owner 级别。实例的第一个 Owner 由本服务代为登记；作用域的新建、修改按授权快照里的操作码校验。调用户中心时原样透传本次请求的身份请求头。\n\n它不定位实例的存储细节（作用域与实例），不管实例里的内容（主题与条目、修订历史），也不做应用级访问控制。",
+  "package": "atlas_memory.access",
+  "overview": "访问控制管「这个人能不能访问这个实例」。调用用户来自请求头（X-Uid、X-Auth-Uid），访问哪个实例来自接口参数；作用域打开数据权限开关后，它在用户中心对应一个数据编码，每个实例是其下一条数据，读、写、彻底删除分别要只读、读写、Owner 级别。实例的第一个 Owner 由本服务代为登记。作用域的新建、修改不经过这里：它们是运营接口，只认运营中心的签名。调用户中心时原样透传本次请求的身份请求头。\n\n它不定位实例的存储细节（作用域与实例），不管实例里的内容（主题与条目、修订历史），也不做应用级访问控制。",
   "elements": [
     {
       "id": "ac",
@@ -45,7 +45,7 @@
         0.3
       ],
       "source": "access/control.py",
-      "responsibility": "实例接口、作用域接口的权限入口。open 按作用域编码 + 关联主键定位实例、按需加锁，作用域开了数据权限时校验调用用户的级别；visible 只列出调用用户至少能读的实例；register 代为在用户中心登记首个 Owner，幂等；release 在彻底删除实例前清掉这条数据的全部授权；require_operator 校验作用域管理的操作码。",
+      "responsibility": "实例接口的权限入口。open 按作用域编码 + 关联主键定位实例、按需加锁，作用域开了数据权限时校验调用用户的级别；visible 只列出调用用户至少能读的实例；register 代为在用户中心登记首个 Owner，幂等；release 在彻底删除实例前清掉这条数据的全部授权。",
       "methods": [
         [
           "+",
@@ -140,18 +140,22 @@
     {
       "id": "authz",
       "kind": "class",
-      "name": "AuthzSnapshots",
+      "name": "Authz",
       "stereotype": "防腐层",
       "at": [
         3.3,
         1.8
       ],
       "source": "access/authz.py",
-      "responsibility": "用户中心 /open/v1/users/{uid}/authz 的授权快照，取操作码；30 秒缓存，只缓存成功的结果；账号停用或不存在报 401，用户中心不可达报 503。",
+      "responsibility": "用户中心 /open/v1/users/{uid}/authz 的授权快照，30 秒缓存，只缓存成功的结果。数据接口的入口用它核对：这个人确实在请求头写的企业里、能用这个应用；账号停用或不存在报 401，用户中心不可达报 503。",
       "methods": [
         [
           "+",
-          "of(settings, auth_uid, tenant) -> dict[str, Any]"
+          "of(auth_uid, tenant) -> AuthzSnapshot"
+        ],
+        [
+          "+",
+          "verified_tenant(request) -> tenant  # 核对后进入这个企业"
         ]
       ]
     },
@@ -164,7 +168,7 @@
         0.45,
         3.2
       ],
-      "source": "access/permissions.py",
+      "source": "atlas_ucclient/models.py",
       "responsibility": "数据权限级别，按顺序比较。只读：目录、加载、浏览条目和修订；读写：写入、新建和修改主题、拆分、移动、撤销、恢复；Owner：彻底删除。登记不校验。",
       "attributes": [
         [
@@ -270,23 +274,6 @@
       ]
     },
     {
-      "id": "scopeRoutes",
-      "kind": "class",
-      "name": "ScopeRoutes",
-      "external": true,
-      "source": "作用域接口组件",
-      "methods": [
-        [
-          "+",
-          "POST、PATCH /v1/admin/scopes"
-        ]
-      ],
-      "at": [
-        2.1,
-        -1.3
-      ]
-    },
-    {
       "id": "registry",
       "kind": "class",
       "name": "InstanceRegistry",
@@ -309,11 +296,6 @@
       "from": "instRoutes",
       "to": "ac",
       "description": "定位、校验、登记、清理"
-    },
-    {
-      "from": "scopeRoutes",
-      "to": "ac",
-      "description": "校验 memory_scope:manage"
     },
     {
       "from": "ac",
@@ -407,12 +389,6 @@
       "entry": "release(grant)",
       "callers": "实例接口（彻底删除实例前）",
       "description": "删掉用户中心里这条数据的全部授权；失败就整体不删，稍后重试"
-    },
-    {
-      "name": "校验操作码",
-      "entry": "require_operator(caller)",
-      "callers": "作用域接口（新建、修改作用域）",
-      "description": "要有 memory_scope:manage（角色 MEMORY_ADMIN，register-uc 登记）"
     }
   ],
   "decisions": [
@@ -441,8 +417,8 @@
       "reason": "每次读写多一次用户中心查询，一轮对话里会查好几次；缓存「没有权限」会让刚登记的实例在 TTL 内一直被拒。代价是授权收回最多滞后 30 秒。"
     },
     {
-      "decision": "作用域管理用操作码，不用数据权限",
-      "reason": "配作用域是一种操作，不针对某条数据；角色和数据权限分领域。用户中心的操作码只认「资源:动作」，所以是 memory_scope:manage。"
+      "decision": "作用域由平台管，企业里谁都改不了",
+      "reason": "作用域是产品自带的定义，所有企业共用一份：一家企业改了字段或关掉数据权限，别的企业跟着变。所以新建、修改是运营接口，只认运营中心的签名，不设企业里能拿到的操作码。"
     },
     {
       "decision": "不做应用级访问控制",

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 图表 - 目录",
-  "description": "目标模型。第一期 10 种图的白名单、必填字段和默认值；工具说明和参数定义也从这里生成。领域总览见 code-chart.html，整体设计见 design-chart.html",
+  "description": "第一期 10 种图的白名单、必填字段和默认值；工具说明和参数定义也从这里生成。领域总览见 code-chart.html，整体设计见 design-chart.html",
   "component": "图表",
   "package": "atlas_agent.charts.catalog",
   "overview": "目录回答「能画哪些图、每种图允许写什么」。每种图一条 ChartKind：组件名（和 @ant-design/charts 的组件同名，如 Line）、中文名和适用场景、要哪些字段（xField、yField、colorField、angleField……哪些必填、要数值还是文字）、允许的显示选项（白名单树），以及默认值。出图按它检查模型交来的配置，工具交付按它生成给模型的工具说明和参数定义——同一份来源，模型看到的「能用什么」和平台放行的永远一致。\n\n白名单只放行清单里的配置项，嵌套的也一样；清单外的一律退回并说明原因，不静默丢弃（静默丢弃会让模型以为画成了）。有两类专门的提示：永远禁止的（远程取数 data.type = fetch、会加载网址的标记、自定义子图），说清楚为什么；旧版 G2Plot 的写法（lineStyle、meta 等），告诉模型现在怎么写。目录跟 @ant-design/charts 的版本绑定，版本号写进每张图的快照，界面据此判断能不能画。\n\n它不读数据（取数领域）、不决定检查的顺序和报错方式（出图领域）。",

@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 设备网关 - 设备连接",
-  "description": "目标领域模型，只画期望的样子、不对照现状。连接器的控制连接：建连核对、心跳、在线表，一条连接上多路复用会话流和文件流。组件图见 ../component-devicegw.html，整体设计见 ../device/design-device-cli.html。",
+  "description": "连接器的控制连接：建连核对、心跳、在线表，一条连接上多路复用会话流和文件流。组件图见 ../component-devicegw.html，整体设计见 ../device/design-device-cli.html。",
   "component": "设备连接",
-  "package": "atlas_devicegw.link（目标模型）",
+  "package": "atlas_devicegw.link",
   "overview": "设备连接管连接器连进来的那条长连接。连接由电脑主动发起：连接器带着设备令牌连上公网入口，这里先看连接器版本，再请 Agent 服务核对令牌，通过后在本实例上登记这条连接，并把「这台设备在线、连在哪个实例、报告了什么」写进在线表。之后约 25 秒一次心跳，心跳同时给在线表续期；连续几次收不到就判定断开。\n\n一台设备只有一条连接，里面按通道分出会话流（每个会话一条）和文件流（读文件时临时开）。每条通道有自己的发送窗口和缓冲上限；发送时会话流先走，文件内容分块穿插着发。某一路长时间堵住只关这一路，其余照常。\n\n它不知道通道里装的是什么（会话与文件转发管），也不保存设备是谁的（每次都问 Agent 服务）。",
   "elements": [
     {

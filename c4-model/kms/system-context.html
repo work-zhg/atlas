@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：密钥管理服务（KMS）",
-  "description": "目标模型：KMS 是平台统一的钥匙柜。各应用把要取回原文的机密交给它加密，密文仍存在应用自己的库里；用的时候再请它解密。调用方按请求头 X-Caller-App 认、不单独登记，授权写在密钥上（密钥 × 调用方 × 操作）；KMS 不认识应用，接新应用不用改 KMS；管理员是用户中心系统租户里有「密钥」数据权限的人，经 API 网关打开 kms-ui。整体设计见 design-kms.html",
+  "description": "KMS 是平台统一的钥匙柜。各应用把要取回原文的机密交给它加密，密文仍存在应用自己的库里；用的时候再请它解密。调用方按请求头 X-Caller-App 认、不单独登记，授权写在密钥上（密钥 × 调用方 × 操作）；KMS 不认识应用，接新应用不用改 KMS；管理员是用户中心系统租户里有「密钥」数据权限的人，经 API 网关打开 kms-ui。整体设计见 design-kms.html",
   "elements": [
     {
       "id": "admin",

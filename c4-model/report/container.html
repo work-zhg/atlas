@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：报表平台",
-  "description": "目标模型：report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本，表结构核对是每个副本都跑的实例任务（atlas_jobs），按行抢活、不选主。分析库里的业务数据不复制进元数据库；缓存丢了只会多查一次分析库。服务的网络策略放行集群外的地址，平台自己的网段里只通平台分析库这一个。整体设计见 design-report.html，方案见 report-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "report-ui 和接口经 API 网关（/report-ui/、/report/v1），登录由网关统一验；运营接口 /ops/v1 只在集群内。报表服务无状态、可加副本，表结构核对是每个副本都跑的实例任务（atlas_jobs），按行抢活、不选主。分析库里的业务数据不复制进元数据库；缓存丢了只会多查一次分析库。服务的网络策略放行集群外的地址，平台自己的网段里只通平台分析库这一个。整体设计见 design-report.html，方案见 report-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "报表平台",
   "elements": [
     {

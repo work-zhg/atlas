@@ -219,7 +219,7 @@
       <tr><td>模型名全平台唯一</td><td>模型名就是调用时传的名字，也是用户中心里的数据标识；唯一后网关按名字查到的永远只有一个。</td><td><a href="dynamic/dynamic-market-adopt.html">企业添加</a></td></tr>
       <tr><td>上限按企业：默认值在模型上，覆盖值在添加记录上；在费用检查之后、扣 Key 次数之前判</td><td>共用算力不能被一个企业占满；被上限挡下的请求不白扣 Key 的次数。</td><td><a href="code-gateway-admission.html">准入</a>、<a href="dynamic/dynamic-market-call.html">调用</a></td></tr>
       <tr><td>只递增添加了它的企业的版本</td><td>市场模型变了，只有添加了它的企业重载；企业改添加记录只影响自己。不另设市场版本：少一份缓存、少一次版本比较。</td><td><a href="code-gateway-config.html">配置快照</a></td></tr>
-      <tr><td>开通时默认添加，走模型平台的租户「创建」</td><td>运营开通、自助注册是同一步，不用分开处理；参数和技能市场的「装默认技能」一样由运营中心带过去。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
+      <tr><td>开通时默认添加，走模型平台的租户「创建」</td><td>运营开通、自助注册是同一步，不用分开处理；开关和别的初始化项一样由运营中心带过去。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
       <tr><td>开通时只添加模型，不替企业建智能体</td><td>智能体是企业自己的东西，共享给谁、设不设默认由企业管理员定；新企业引导里一键建通用助手，模型默认选市场里的 Qwen4。</td><td><a href="dynamic/dynamic-market-open.html">开通时默认添加</a></td></tr>
       <tr><td>市场里不放统计</td><td>调用照常记在企业名下（对账、排查用），市场和模型页面不展示添加数、调用量。</td><td><a href="code-market.html">模型市场</a></td></tr>
     </tbody>

@@ -1,49 +1,31 @@
-# 用户中心（atlas-usercenter）
+# 用户中心
 
-用户、组织与权限的唯一数据源，也是统一登录的地方：API 网关对各应用接口做 `auth_request` → `/api/v1/auth/verify`，把 `X-Uid`、`X-Tenant-Id` 写进请求头。接入的内部系统（AI TeamFlow、Atlas 等）在**服务端**调用开放接口 `/open/v1` 获取用户、部门与本应用的授权 —— 内网免令牌，应用身份 = 请求头 `X-Caller-App`（应用编码），租户 = `X-Tenant-Id`（缺省按 `X-Uid` 推）。见 doc/identity-propagation-design.html。SSO 以后用 Keycloak，只换 verify 背后的校验。
+用户、组织、租户与权限的唯一数据源，也是所有应用统一登录的地方。
 
-设计文档：`prototype/usercenter/docs/`（总体设计 `system-design.html` 与四个模块的详细设计）。
+- **登录**：员工按企业代码、账号、密码登录，用户中心发一枚 15 分钟的访问令牌（JWT）和一枚 14 天的刷新令牌。API 网关用公钥在本地验访问令牌，
+  通过后把 `X-Uid`、`X-Tenant-Id` 写进请求头，不用每个请求都来问用户中心。
+- **权限**：分两种。操作码管「能不能做这类事」，经角色授给人、部门、岗位；数据权限管「对哪一条数据」，级别是只读、读写、Owner。
+  各应用在服务端调开放接口取一个人的授权快照，在自己那边判。
+- **租户**：一个企业一个租户，开通、停用、关闭由运营中心发起。每个数据库会话同一时刻只属于一个企业，漏写条件会报错，不会串到别家。
 
-## 运行
+**设计**：[`c4-model/usercenter/`](../c4-model/usercenter/)，从 `component-server.html` 看起，登录和判权限的过程在 `dynamic/`。
+
+## 组成
+
+| 部分 | 目录 | 说明 |
+|---|---|---|
+| 后端 | [`services/usercenter/`](services/usercenter/README.md) · `atlas_usercenter` | 登录、组织、人员、应用目录、授权；四组接口（登录、管理、开放、运营）见它的 README |
+| 前端 | `web/`（Next.js） | 登录页、自助注册、组织、人员、授权、个人中心 |
+
+其他应用接入：用 Python 的话直接用 [`atlas_ucclient`](../infra-platform/libs/ucclient)，它带好了身份头、错误分类、分批和 30 秒的授权快照缓存。
+
+## 本机开发
 
 ```bash
-make up                       # PG / Redis 等（会建 atlas_usercenter 库）
-make uc-migrate               # 迁移 + 同步内置应用（用户中心自身的操作 / 菜单 / 内置角色）
+make up                       # 依赖服务，会建 atlas_usercenter 库
+make uc-migrate               # 升级库，同步内置应用（用户中心自己的操作、菜单、内置角色）
 make uc-bootstrap COMPANY=星海科技 ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com
-                              # 首次部署：根部门 + 首个超级管理员（临时密码只输出这一次）
-make uc-web-install           # 前端依赖
-make uc-dev                   # 后端 :8030 + 前端 :3100（/api 由 Next 反向代理到后端）
+                              # 第一次：根部门和首个超级管理员（临时密码只输出这一次）
+make web-install
+make uc-dev                   # 后端 :8030 + 前端 :3100（/api 由 Next 转发到后端）
 ```
-
-测试：`uv run pytest usercenter/tests`（独立测试库 `atlas_usercenter_test`，不碰开发库）。
-
-## 结构
-
-```
-usercenter/
-  src/atlas_usercenter/
-    db/            表模型（自增 id + uuid 逻辑主键，外键引用 uuid）
-    migrations/    alembic
-    builtin.py     内置应用：用户中心自身的操作、菜单、内置角色（每次 migrate 幂等同步）
-    org/           组织：部门树、负责人约束与自动清空、直属上级计算
-    user/          用户：账号、状态、临时密码、个人中心
-    auth/          管理台登录与会话（只服务于用户中心自身）
-    app/           应用接入：应用、凭据、可访问范围、操作、菜单、角色、数据编码、接口令牌
-    perm/          权限：有效权限计算、超级管理员保护、角色授权、岗位、数据授权
-    api/           管理 API（/api/v1）与开放接口（/open/v1）
-  tests/           按模块的 HTTP 级测试
-  web/             管理台前端（Next.js + antd）
-```
-
-边界：`atlas_usercenter` 不 import atlas 的任何包，atlas 的任何包也不 import 它（根 pyproject 的 import-linter 契约）。
-
-## 与设计文档的偏差（首版）
-
-| 项 | 设计 | 实现 | 原因 |
-| --- | --- | --- | --- |
-| 会话、接口令牌 | Redis | PG（`uc_session`、`uc_app_token`，只存 SHA-256） | 少一个依赖；规模足够 |
-| 有效权限缓存 | 按「用户 + 授权版本号」缓存 | 不缓存，每次按索引计算 | 数万用户规模查询足够快；计算入口只有 `perm/effective.py`，需要时再加 |
-| 选人 / 选部门 | — | 新增 `/api/v1/directory/users`、`/directory/depts`，登录即可用 | 数据授权的 Owner（普通用户）也要能选人、选组织 |
-| 外键 | — | 建外键（引用 uuid） | 本仓运行时库的约定是不建外键；用户中心按其详细设计建外键，库独立，不影响运行时 |
-
-未实现（P1 及以后）：Webhook 变更通知、Secret 平滑轮换、元数据上报、operator 之外的应用内分享界面、安全策略与审计日志的页面、Keycloak。

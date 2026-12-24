@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：API 网关 - 畸形路径、内部端点与身份头的边界防护",
-  "description": "目标模型（组件按 component-gateway.html 拆）。server 级指令在匹配 location 之前对所有请求生效：畸形路径 400、禁区段 404、外部身份头一律清掉；没登记的路径落默认 location 404。数据面子网关（self_auth）和预览站点（public）不进 access 阶段，直接按档位转发",
+  "description": "组件按 component-gateway.html 拆。server 级指令在匹配 location 之前对所有请求生效：畸形路径 400、禁区段 404、外部身份头一律清掉；没登记的路径落默认 location 404。数据面子网关（self_auth）和预览站点（public）不进 access 阶段，直接按档位转发",
   "boundaries": [
     {
       "id": "apigw",

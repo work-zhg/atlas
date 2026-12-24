@@ -61,14 +61,14 @@
   </svg>
 
   <h1>API 网关设计：跑在 K8s 外面的 OpenResty，按服务名经内部 Ingress 找服务</h1>
-  <p class="lead">一句话：<b>服务器上只留一个对外入口——宿主机上由 systemd 管的 OpenResty，直接占 80 / 443，替代 Traefik。它终结 TLS、按域名分站点；Atlas 站点用 Nginx 原生指令做路由和转发，只在三件事上写 Lua：本地验 JWT、校 CSRF、封登录失败太多的 IP。这一期不做限流。外部路径的第一段就是内部域名的第一段：<code>/mcp/…</code> 是 mcp 的接口（发往 mcp.internal.techstz.com），<code>/mcp-ui/…</code> 是 mcp 的页面（发往 mcp-ui.internal.techstz.com），网关把域名写进 Host、发给集群里的内部 Ingress。路由表只登记名字和规则、不写地址，部署时校验后渲染成配置文件、reload 生效；网关不连 Redis，请求路径上不调用户中心。</b></p>
-  <p>这份设计回答七个问题：一个请求在网关里依次经过哪几步；不问用户中心怎么知道「你是谁」；网关在 K8s 外面，怎么按服务名找到里面的服务；对外暴露哪些站点和路径由谁决定；证书谁来续；改配置时长连接怎么办；有人反复试密码时怎么封 IP。它接手两样东西：服务器上 Traefik 的对外职责（80 / 443、TLS、证书、按域名分流；Traefik 留在集群里只做内部 Ingress），以及 atlas-frontends Pod 里的静态 Nginx（<code>auth_request</code> 到用户中心校验会话）。前端的名字一律带 -ui；前端仍在一个 Deployment 里，一个 Service 挂多条 Ingress。JWT 的签发、刷新令牌和公钥集由用户中心提供。</p>
+  <p class="lead">一句话：<b>服务器上只留一个对外入口——宿主机上由 systemd 管的 OpenResty，直接占 80 / 443，替代 Traefik。它终结 TLS、按域名分站点；Atlas 站点用 Nginx 原生指令做路由和转发，只在三件事上写 Lua：本地验 JWT、校 CSRF、拦登录失败太多的来源。这一期不做限流。外部路径的第一段就是内部域名的第一段：<code>/mcp/…</code> 是 mcp 的接口（发往 mcp.internal.techstz.com），<code>/mcp-ui/…</code> 是 mcp 的页面（发往 mcp-ui.internal.techstz.com），网关把域名写进 Host、发给集群里的内部 Ingress。路由表只登记名字和规则、不写地址，部署时校验后渲染成配置文件、reload 生效；业务请求在网关里不连 Redis、不调用户中心。</b></p>
+  <p>这份设计回答七个问题：一个请求在网关里依次经过哪几步；不问用户中心怎么知道「你是谁」；网关在 K8s 外面，怎么按服务名找到里面的服务；对外暴露哪些站点和路径由谁决定；证书谁来续；改配置时长连接怎么办；有人反复试密码时怎么拦。它接手两样东西：服务器上 Traefik 的对外职责（80 / 443、TLS、证书、按域名分流；Traefik 留在集群里只做内部 Ingress），以及 atlas-frontends Pod 里的静态 Nginx（<code>auth_request</code> 到用户中心校验会话）。前端的名字一律带 -ui；前端仍在一个 Deployment 里，一个 Service 挂多条 Ingress。JWT 的签发、刷新令牌和公钥集由用户中心提供。</p>
 
   <h2>先认识几个词</h2>
   <table>
     <thead><tr><th style="width: 13%">词</th><th style="width: 47%">意思</th><th>例子</th></tr></thead>
     <tbody>
-      <tr><td>OpenResty</td><td>打包好的 Nginx，加上 LuaJIT 和一组 Lua 库。原来的 Nginx 配置照样能用，另外可以在处理请求的某个阶段插一段 Lua。</td><td>本设计在三处插 Lua：auth 路由的 access 阶段（决定放不放行）验 JWT、校 CSRF；每个请求进 location 后查封禁表；登录接口的 log 阶段记失败。其余都是普通 Nginx。</td></tr>
+      <tr><td>OpenResty</td><td>打包好的 Nginx，加上 LuaJIT 和一组 Lua 库。原来的 Nginx 配置照样能用，另外可以在处理请求的某个阶段插一段 Lua。</td><td>本设计在三处插 Lua：auth 路由的 access 阶段（决定放不放行）验 JWT、校 CSRF；登录接口转发前查封禁表；登录接口的 log 阶段记失败。其余都是普通 Nginx。</td></tr>
       <tr><td>站点</td><td>一个对外域名。Atlas 站点走完整规则；Langfuse、gitea 是透传站点：它们有自己的登录，网关只清身份头就转发。</td><td>atlas.techstz.com 是 Atlas 站点，运营中心也挂在这里（/opscenter-ui/、/opscenter/）；langfuse.techstz.com 是透传站点。</td></tr>
       <tr><td>location</td><td>Nginx 里「哪些路径怎么处理」的一段配置。缓冲、请求体上限、超时、WebSocket 升级都写在这一级。</td><td><code>/atlas/</code> 开头的请求转给 Agent 服务（atlas），用默认档位。</td></tr>
       <tr><td>访问 JWT</td><td>用户中心用私钥签的一小段文字，15 分钟有效，写着你是谁、属于哪个租户。谁都能用公钥验它是不是用户中心签的、有没有被改过，但只有用户中心能签。</td><td>浏览器的 Cookie uc_access 里就是它；手机放在 Authorization: Bearer 里。</td></tr>
@@ -78,7 +78,7 @@
       <tr><td>内部 Ingress</td><td>集群里的 Traefik，只在集群内：按请求的 Host 把它转给对应服务的 Service。每个服务的 Ingress 规则写在它自己的部署清单里。网关只连它一个地址（固定的 ClusterIP，宿主机经 kube-proxy 直达）。</td><td>Host 是 mcp.internal.techstz.com的请求被转给 Service mcp。</td></tr>
       <tr><td>认证模式、档位</td><td>认证模式：auth 验 JWT 并写身份头；passthrough 原样转给用户中心（登录、刷新）；self_auth 凭证由后面的子网关自己认；public 不验。转发档位说清怎么转（默认、SSE、WebSocket、大文件、流式大报文）。</td><td>atlas 的后端路由 /atlas/：auth 模式、默认转发档位。</td></tr>
       <tr><td>reload</td><td>让 Nginx 换用新配置而不断服务：起新 worker 接新连接，旧 worker 做完手上的请求再退出。</td><td>改了路由或续了证书都 reload。</td></tr>
-      <tr><td>登录失败封禁</td><td>登录接口回 401（账号或密码错）时，网关给这个 IP 记一次；10 分钟内满 20 次，就把这个 IP 封 30 分钟，期间它的所有请求都返回 403。只数登录接口的 401。</td><td>同一个 IP 10:00 起连续登录失败，10:03:40 第 20 次 → 封到 10:33:40。</td></tr>
+      <tr><td>登录失败封禁</td><td>登录接口回 401（账号或密码错）时，网关给「这个 IP 上的这个账号」和「这个 IP」各记一次。10 分钟内账号那级满 10 次、IP 那级满 100 次，就封 30 分钟，期间不能登录；已经登录的人不受影响。只数登录接口的 401。</td><td>李四的脚本配错了密码，10:00 起每 20 秒登录一次，10:03:00 第 10 次失败 → 李四在公司网络上 10:33:00 前不能登录，张三照常。</td></tr>
     </tbody>
   </table>
 
@@ -137,7 +137,7 @@
   <ol class="steps">
     <li><span class="n">1</span>浏览器连到服务器的 443。网关按 SNI 和 Host 找到 Atlas 站点，用 certbot 续好的证书终结 TLS；不认识的域名在握手时就拒绝。所有站点都先清掉外部带来的 X-Uid、X-Tenant-Id、X-Auth-Uid、X-Caller-App 和运营接口的签名头——就算张三装的浏览器插件伪造了，也传不到后面。如果是 Langfuse、gitea 的域名，到这里就直接转给它们。网关是第一跳，<code>$remote_addr</code> 就是张三电脑的 IP。</li>
     <li><span class="n">2</span>Atlas 站点在匹配路由之前再过一道边界：原始请求行里有双编码、反斜杠、控制字符就 400；路径里有 <code>/internal/</code>、<code>/ops/</code>、<code>/open/</code> 段就 404。这两条写在 server 级，对以后新加的路由也生效。</li>
-    <li><span class="n">3</span>路径第一段是 atlas，命中服务 atlas 的后端路由：auth 模式、默认转发档位。路由表里没登记的路径落到最后一条默认路由，404。进了 location 先查一次封禁表（所有站点都查，原理 7）：张三的 IP 没被封，往下走；被封的 IP 在这里就返回 403。</li>
+    <li><span class="n">3</span>路径第一段是 atlas，命中服务 atlas 的后端路由：auth 模式、默认转发档位。路由表里没登记的路径落到最后一条默认路由，404。登录失败封禁（原理 7）只管登录接口，这个请求不查。</li>
     <li><span class="n">4</span>只有 auth 路由进 Lua：从 Cookie 取访问 JWT，写请求先校 CSRF，再本地验签，得到 uid = 张三、租户 = 星河科技，写进 Nginx 变量。任何一步不通过，就返回 JSON 错误并结束，不会转发。passthrough、self_auth、public 路由不进这一步，直接转发。</li>
     <li><span class="n">5</span>转发：写 X-Uid、X-Tenant-Id、X-Caller-App: gateway，去掉 Cookie；去掉路径里的 /atlas，Host 写 atlas.internal.techstz.com，发给内部 Ingress（原理 3），它再转给 Agent 服务的 <code>/v1/threads/42/runs</code>。Agent 服务照旧拿这两个头去用户中心取授权快照，它不知道入口换了。</li>
   </ol>
@@ -374,53 +374,64 @@
     <li><span class="n">4</span>前端 SSE 断开后立刻重连，带着已经收到的最后一条序号；新连接落到新 worker，后端从下一条接着推，一条不丢。WebSocket 画面断了前端重新打开。只有升级 OpenResty 本身要 restart（中断约 1 秒），放在低峰做；systemd 设了 Restart=always，进程意外退出会被拉起来。</li>
   </ol>
 
-  <h2>原理 7　有人反复试密码时，怎么封 IP</h2>
-  <p>例子：攻击者在 203.0.113.7 上拿一个常用密码，轮着试 200 个账号。同时，张三在公司里正常用 Atlas。</p>
-  <svg width="1240" viewBox="0 0 1240 330" role="img" aria-label="登录失败计数与封禁">
+  <h2>原理 7　有人反复试密码时，怎么拦</h2>
+  <p>两个例子：李四在公司里跑的一个脚本配错了密码，一直在重试登录；攻击者在 203.0.113.7 上拿一个常用密码，轮着试 200 个账号。同时，张三和李四在同一个办公室、同一个出口 IP，正常用 Atlas。</p>
+  <svg width="1240" viewBox="0 0 1240 390" role="img" aria-label="登录失败计数与封禁">
     <rect class="node-hot" x="20" y="40" width="330" height="56" rx="4"/>
     <text class="t-lab mid" x="185" y="63">POST /uc/api/v1/auth/login</text>
     <text class="t-hot mid" x="185" y="84">登录接口 · 上游回 401（账号或密码错）</text>
-    <rect class="node" x="20" y="120" width="330" height="56" rx="4"/>
-    <text class="t-lab mid" x="185" y="143">POST /uc/api/v1/auth/login</text>
-    <text class="t-sub" x="185" y="164">登录接口 · 回 200（登录成功）</text>
-    <rect class="node" x="20" y="200" width="330" height="56" rx="4"/>
-    <text class="t-lab mid" x="185" y="223">GET /atlas/v1/threads/42/events</text>
-    <text class="t-sub" x="185" y="244">业务接口 · 401 TOKEN_EXPIRED（令牌过期）</text>
-    <rect class="node-hot" x="430" y="40" width="330" height="56" rx="4"/>
-    <text class="t-name" x="595" y="63">这个 IP 的失败计数</text>
-    <text class="t-sub" x="595" y="84">log 阶段 +1，从第一次失败起 10 分钟有效</text>
-    <path class="e-hot" d="M350 68 H428" marker-end="url(#h)"/>
-    <path class="e-mute" d="M350 148 H428" marker-end="url(#m)"/>
-    <text class="t-mute" x="438" y="152">不计数；登录成功也不清零</text>
-    <path class="e-mute" d="M350 228 H428" marker-end="url(#m)"/>
-    <text class="t-mute" x="438" y="232">不计数：前端拿它去刷新，是正常流程</text>
-    <rect class="node-hot" x="840" y="40" width="380" height="56" rx="4"/>
-    <text class="t-name" x="1030" y="63">封这个 IP 30 分钟</text>
-    <text class="t-sub" x="1030" y="84">到期自动解封；本机端口可提前解封</text>
-    <path class="e-hot" d="M760 68 H838" marker-end="url(#h)"/>
-    <text class="t-hot mid" x="799" y="60">满 20 次</text>
-    <rect class="gap" x="840" y="130" width="380" height="40" rx="4"/>
-    <text class="t-hot mid" x="1030" y="155">这个 IP 的所有请求（所有站点）→ 403 IP_BLOCKED</text>
-    <path class="e-hot" d="M1030 96 V128" marker-end="url(#h)"/>
-    <rect class="cell" x="840" y="200" width="380" height="56" rx="4"/>
-    <text class="t-lab mid" x="1030" y="223">白名单网段（如公司出口 IP、监控探针）</text>
-    <text class="t-lab mid" x="1030" y="244">不计数、不封</text>
-    <rect class="band-a" x="20" y="280" width="1200" height="36" rx="4"/>
-    <text class="t-lab" x="36" y="303">计数和封禁表都放在网关的共享内存里：所有 worker 共用，reload 不丢；网关每台机器一个实例，计数就是准的，不用 Redis</text>
+    <rect class="node" x="20" y="160" width="330" height="56" rx="4"/>
+    <text class="t-lab mid" x="185" y="183">POST /uc/api/v1/auth/login</text>
+    <text class="t-sub" x="185" y="204">登录接口 · 回 200（登录成功）</text>
+    <rect class="node" x="20" y="232" width="330" height="56" rx="4"/>
+    <text class="t-lab mid" x="185" y="255">GET /atlas/v1/threads/42/events</text>
+    <text class="t-sub" x="185" y="276">业务接口 · 401 TOKEN_EXPIRED（令牌过期）</text>
+    <rect class="node-hot" x="430" y="24" width="330" height="56" rx="4"/>
+    <text class="t-name" x="595" y="47">这个 IP 上的这个账号</text>
+    <text class="t-sub" x="595" y="68">log 阶段 +1，从第一次失败起 10 分钟有效</text>
+    <rect class="node-hot" x="430" y="96" width="330" height="56" rx="4"/>
+    <text class="t-name" x="595" y="119">这个 IP</text>
+    <text class="t-sub" x="595" y="140">同一次失败也 +1，不管是哪个账号</text>
+    <path class="e-hot" d="M350 68 H390 V52 H428" marker-end="url(#h)"/>
+    <path class="e-hot" d="M350 68 H390 V124 H428" marker-end="url(#h)"/>
+    <path class="e-mute" d="M350 188 H428" marker-end="url(#m)"/>
+    <text class="t-mute" x="438" y="192">不计数；登录成功也不清零</text>
+    <path class="e-mute" d="M350 260 H428" marker-end="url(#m)"/>
+    <text class="t-mute" x="438" y="264">不计数：前端拿它去刷新，是正常流程</text>
+    <rect class="node-hot" x="850" y="24" width="370" height="56" rx="4"/>
+    <text class="t-name" x="1035" y="47">这个账号在这个 IP 上 30 分钟不能登录</text>
+    <text class="t-hot mid" x="1035" y="68">登录 → 403 LOGIN_BLOCKED</text>
+    <rect class="node-hot" x="850" y="96" width="370" height="56" rx="4"/>
+    <text class="t-name" x="1035" y="119">这个 IP 30 分钟不能登录</text>
+    <text class="t-hot mid" x="1035" y="140">登录 → 403 IP_BLOCKED</text>
+    <path class="e-hot" d="M760 52 H848" marker-end="url(#h)"/>
+    <text class="t-hot mid" x="804" y="44">满 10 次</text>
+    <path class="e-hot" d="M760 124 H848" marker-end="url(#h)"/>
+    <text class="t-hot mid" x="804" y="116">满 100 次</text>
+    <rect class="cell" x="850" y="172" width="370" height="40" rx="4"/>
+    <text class="t-lab mid" x="1035" y="197">已经登录的人：不查封禁，照常使用</text>
+    <rect class="cell" x="850" y="232" width="370" height="56" rx="4"/>
+    <text class="t-lab mid" x="1035" y="255">白名单网段（如公司出口 IP、监控探针）</text>
+    <text class="t-lab mid" x="1035" y="276">不计数、不封</text>
+    <rect class="band-a" x="20" y="320" width="1200" height="54" rx="4"/>
+    <text class="t-lab" x="36" y="343">只有一台网关：计数和封禁放在它的共享内存里，所有 worker 共用，reload 不丢，数出来就是准的</text>
+    <text class="t-lab" x="36" y="363">开了几台网关：放到 Redis 合起来数；Redis 用不了的那段时间，每台退回自己的共享内存数，不会因此谁也登录不了</text>
     <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
-    <g class="badge"><circle cx="430" cy="40" r="10"/><text x="430" y="44">2</text></g>
-    <g class="badge"><circle cx="840" cy="40" r="10"/><text x="840" y="44">3</text></g>
-    <g class="badge"><circle cx="840" cy="130" r="10"/><text x="840" y="134">4</text></g>
-    <g class="badge"><circle cx="20" cy="200" r="10"/><text x="20" y="204">5</text></g>
-    <g class="badge"><circle cx="840" cy="200" r="10"/><text x="840" y="204">6</text></g>
+    <g class="badge"><circle cx="430" cy="24" r="10"/><text x="430" y="28">2</text></g>
+    <g class="badge"><circle cx="430" cy="96" r="10"/><text x="430" y="100">3</text></g>
+    <g class="badge"><circle cx="850" cy="172" r="10"/><text x="850" y="176">4</text></g>
+    <g class="badge"><circle cx="20" cy="232" r="10"/><text x="20" y="236">5</text></g>
+    <g class="badge"><circle cx="850" cy="232" r="10"/><text x="850" y="236">6</text></g>
+    <g class="badge"><circle cx="20" cy="320" r="10"/><text x="20" y="324">7</text></g>
   </svg>
   <ol class="steps">
-    <li><span class="n">1</span>路由表里有两条标了「登录接口」：Web 登录 <code>/uc/api/v1/auth/login</code> 和手机令牌登录 <code>/uc/api/v1/auth/token</code>。账号或密码不对时，用户中心一律回 401：账号不存在、密码错误都是 401，触发账号锁定的那一次也是。网关在 log 阶段看状态码，这时响应已经发给浏览器了，不拖慢登录。是 401，就给这个 IP 记一次。</li>
-    <li><span class="n">2</span>计数从这个 IP 第一次失败算起，10 分钟后自动清掉。算例：攻击者每个账号只试一次，用户中心的账号锁定（同一账号错 5 次）一个都碰不到。10:00:00 开始试，10:03:40 第 20 次失败。登录成功不清零计数，否则攻击者夹一次正确的登录就能从头再来。</li>
-    <li><span class="n">3</span>满 20 次就封，封到 10:33:40，同时清掉计数，并打一行告警日志（IP、次数、到期时间）。30 分钟后自动解封。误封时，运维在服务器上通过本机端口 127.0.0.1:8081 查看封禁表、提前解封。</li>
-    <li><span class="n">4</span>封禁期间，这个 IP 的每个请求进 location 后都先查一次封禁表（读一次共享内存，微秒级）。命中就返回 403 IP_BLOCKED，消息里写「还剩 N 分钟」。不用 429，是因为前端把 429 当成「模型忙，换个模型」。</li>
-    <li><span class="n">5</span>别的 401 一律不数。张三的访问令牌 15 分钟过期，业务接口回 401 TOKEN_EXPIRED，前端靠它去刷新，这是正常流程。公司几百人共用一个出口 IP 时，这种 401 一小时就有上千次，数进去整个公司都会被封。刷新接口回的 401 也不数。</li>
-    <li><span class="n">6</span>白名单网段（公司出口 IP、监控探针）不计数也不封。阈值 20 次比账号锁定的 5 次宽，也是为了同一出口 IP 后面有人偶尔输错时，不至于连累别人。这一招只挡单个 IP 的反复尝试，攻击者不停换 IP 就挡不住。</li>
+    <li><span class="n">1</span>路由表里有两条标了「登录接口」：Web 登录 <code>/uc/api/v1/auth/login</code> 和手机令牌登录 <code>/uc/api/v1/auth/token</code>。账号或密码不对时，用户中心一律回 401：账号不存在、密码错误都是 401，触发账号锁定的那一次也是。网关在 log 阶段看状态码，这时响应已经发给浏览器了，不拖慢登录。是 401，就按请求里的企业代码和账号各记一次。</li>
+    <li><span class="n">2</span>第一级数「这个 IP 上的这个账号」，满 10 次封 30 分钟。算例：李四的脚本 10:00:00 起每 20 秒试一次，10:03:00 第 10 次失败，封到 10:33:00。期间李四在公司网络上登录会看到「这个账号登录失败的次数太多」；他用手机流量还能登录，同办公室的张三也照常登录。</li>
+    <li><span class="n">3</span>第二级数「这个 IP」，不管是哪个账号，满 100 次封 30 分钟。算例：攻击者每个账号只试一次，用户中心的账号锁定（同一账号错 5 次）和第一级都碰不到；每秒试一个，100 秒后这个 IP 就不能再登录了。阈值高得多，是因为公司几百人共用一个出口 IP，偶尔输错的人不能连累大家。</li>
+    <li><span class="n">4</span>封禁只在登录接口上查，命中返回 403，消息里写约几分钟后再试。已经登录的人手里有令牌，封他们挡不住试密码，只会让整个办公室一起掉线。不用 429，是因为前端把 429 当成「模型忙，换个模型」。</li>
+    <li><span class="n">5</span>别的 401 一律不数。张三的访问令牌 15 分钟过期，业务接口回 401 TOKEN_EXPIRED，前端靠它去刷新，这是正常流程，几百人一小时就有上千次。刷新接口回的 401 也不数。登录成功不清零计数，否则攻击者夹一次正确的登录就能从头再来。</li>
+    <li><span class="n">6</span>白名单网段（公司出口 IP、监控探针）不计数也不封。每次封禁都打一行告警日志；误封时，运维在服务器上通过本机端口 127.0.0.1:8081 查看封禁表、提前解封。攻击者不停换 IP 时这一招挡不住，靠用户中心的账号锁定兜底。</li>
+    <li><span class="n">7</span>开几台网关时要合起来数：各数各的，攻击者就能在每台上各试一遍。只有登录接口会碰 Redis，业务请求不碰。</li>
   </ol>
 
   <h2>和现在的入口比</h2>
@@ -437,7 +448,7 @@
       <tr><td>内部端点</td><td>每个服务手写两条 <code>return 404</code>，漏写就暴露。</td><td>server 级禁区段 + 默认拒绝 + 渲染时断言，三道。</td></tr>
       <tr><td>身份头</td><td>靠每个 location include 清头的配置，漏 include 就透传。</td><td>所有站点统一清，任何路由都拿不到外部的值。</td></tr>
       <tr><td>限流</td><td>没有。</td><td>这一期也不做。</td></tr>
-      <tr><td>防撞库</td><td>只有用户中心的账号锁定（同一账号错 5 次）。</td><td>账号锁定照旧；网关再按 IP 数登录失败，10 分钟 20 次就封 30 分钟。</td></tr>
+      <tr><td>防撞库</td><td>只有用户中心的账号锁定（同一账号错 5 次）。</td><td>账号锁定照旧；网关再数登录失败，10 分钟内同一 IP 上同一账号 10 次、同一 IP 100 次，就封 30 分钟登录。</td></tr>
       <tr><td>真实 IP</td><td>经 Traefik 转一手，要从 X-Forwarded-For 里取。</td><td>网关就是第一跳，<code>$remote_addr</code> 就是客户端 IP；转给后端时照样写 X-Forwarded-For。</td></tr>
     </tbody>
   </table>
@@ -459,8 +470,8 @@
       <tr><td>公钥放共享内存并落盘；一把都没有时返回 503</td><td>没有 K8s 就绪探针替网关摘流；宿主机重启时网关常比用户中心先起来，读缓存文件就能马上验签。</td><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段、JWT 认证与登录失败封禁</a></td></tr>
       <tr><td>证书交给 certbot，续期后 reload</td><td>Nginx 本身不会申请证书；certbot 是最常用的现成工具，网关只需在 80 端口提供验证文件。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
       <tr><td>改配置、换证书用 reload</td><td>单实例没法轮流换；reload 是 Nginx 自带的无损切换，长连接最多拖 30 秒，前端带游标重连。升级 OpenResty 本身才 restart。</td><td><a href="code-proxy.html" target="_blank" rel="noopener">流式转发</a></td></tr>
-      <tr><td>这一期不做限流</td><td>先把入口、认证和路由做稳。代价：单个用户或租户的失控脚本能打满共享的控制面；登录防撞库靠下一条的按 IP 封禁。以后要做时，在 access 阶段加一个 Lua 模块、路由表加档位即可，现有结构不用动。</td><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段、JWT 认证与登录失败封禁</a></td></tr>
-      <tr><td>登录失败按 IP 封禁：只数登录接口的 401，10 分钟 20 次封 30 分钟</td><td>撞库、密码喷洒每个账号只试一两次，绕得过账号锁定；按 IP 数，就挡得住单个 IP 的反复尝试。令牌过期的 401 是正常刷新流程，公司共用出口 IP，数进去会把整个办公室封掉，所以只数登录接口的。计数放共享内存、在 log 阶段记：单实例计数准确，不连 Redis，也不拖慢登录。被封返回 403，因为前端把 429 当「换个模型」。代价：换 IP 的攻击挡不住；同一出口 IP 里有人反复输错会连累别人，靠宽阈值、白名单和手动解封兜底；restart 会清空封禁表。</td><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段、JWT 认证与登录失败封禁</a></td></tr>
+      <tr><td>这一期不做限流</td><td>先把入口、认证和路由做稳。代价：单个用户或租户的失控脚本能打满共享的控制面；登录防撞库靠下一条的登录失败封禁。以后要做时，在 access 阶段加一个 Lua 模块、路由表加档位即可，现有结构不用动。</td><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段、JWT 认证与登录失败封禁</a></td></tr>
+      <tr><td>登录失败分两级封：同一 IP 上同一账号 10 次、同一 IP 100 次，各封 30 分钟，只拦登录</td><td>撞库、密码喷洒每个账号只试一两次，绕得过账号锁定；按 IP 数就挡得住单个 IP 的反复尝试。同一个人反复输错只封他自己的账号，不连累同一出口 IP 的人。令牌过期的 401 是正常刷新流程，数进去会把整个办公室封掉，所以只数登录接口的。在 log 阶段记，不拖慢登录。被封返回 403，因为前端把 429 当「换个模型」。代价：换 IP 的攻击挡不住；放在共享内存时，restart 会清空封禁表。</td><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段、JWT 认证与登录失败封禁</a></td></tr>
       <tr><td>一组和实现无关的安全回归测试</td><td>伪造身份头、编码变形的内部路径、SSE 缓冲、未登录这些行为写成测试，CI 里对着真网关跑；以后换实现，用同一组测试验收。</td><td><a href="dynamic/dynamic-routing-security.html" target="_blank" rel="noopener">边界防护时序</a></td></tr>
     </tbody>
   </table>
@@ -480,7 +491,7 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="dynamic/dynamic-web-jwt.html" target="_blank" rel="noopener">Web 登录与无感刷新</a></td><td>原理 1、2、7 的完整交互：先查封禁表；登录走 passthrough 直接转给用户中心，回 401 时给这个 IP 记一次失败；业务请求校 CSRF、本地验签；过期后单飞刷新。</td></tr>
+      <tr><td><a href="dynamic/dynamic-web-jwt.html" target="_blank" rel="noopener">Web 登录与无感刷新</a></td><td>原理 1、2、7 的完整交互：登录前先查封禁；走 passthrough 直接转给用户中心，回 401 时记一次失败；业务请求校 CSRF、本地验签；过期后单飞刷新。</td></tr>
       <tr><td><a href="dynamic/dynamic-mobile-jwt.html" target="_blank" rel="noopener">手机登录与刷新令牌轮换</a></td><td>同一个认证器，载体换成 Bearer、不校 CSRF；令牌用 JSON 返回。</td></tr>
       <tr><td><a href="dynamic/dynamic-routing-security.html" target="_blank" rel="noopener">边界防护</a></td><td>原理 4：畸形路径 400、禁区段 404、没登记 404；数据面子网关和预览站点不进 access 阶段。</td></tr>
       <tr><td><a href="dynamic/dynamic-streaming-ws.html" target="_blank" rel="noopener">SSE、WebSocket 与 reload</a></td><td>原理 6：建连时验一次；SSE、WEBSOCKET 档位；reload 时旧 worker 排空、前端带游标续传。</td></tr>
@@ -491,7 +502,7 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="code-routing.html" target="_blank" rel="noopener">站点、路由表与边界防护</a></td><td>原理 3、4、5 的实现：Site、Route、硬规则 SafetyRules、ConfigRenderer、Settings.internal_host（按名字拼内部域名）、sites.conf（证书、跳转、拒绝未知域名）；边界检查、清身份头、默认拒绝；统一错误。</td></tr>
-      <tr><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段与 JWT 认证</a></td><td>原理 2、7 的实现：access.run、取令牌、CSRF、验签、Claims、公钥环（定时器、共享内存、缓存文件、没有公钥时 503）；登录失败封禁（log 阶段计数、每个请求查封禁表、403 IP_BLOCKED、阈值与白名单、本机端口解封）。</td></tr>
+      <tr><td><a href="code-auth.html" target="_blank" rel="noopener">访问阶段与 JWT 认证</a></td><td>原理 2、7 的实现：access.run、取令牌、CSRF、验签、Claims、公钥环（定时器、共享内存、缓存文件、没有公钥时 503）；登录失败封禁（登录接口先查、log 阶段计数、两级阈值、几台网关用 Redis 合计、白名单、本机端口解封）。</td></tr>
       <tr><td><a href="code-proxy.html" target="_blank" rel="noopener">流式转发</a></td><td>原理 6 的实现：五个转发档位、身份头与 Host 改写、唯一的上游（内部 Ingress）、reload 排空、访问日志；全是 Nginx 配置。</td></tr>
     </tbody>
   </table>

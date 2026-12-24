@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：API 网关 - 手机登录、Bearer JWT 本地验签与刷新令牌轮换",
-  "description": "目标模型（组件按 component-gateway.html 拆）。手机与 Web 用同一套 Ed25519 访问 JWT 和同一个 Lua 认证器，只是载体不同：令牌登录接口用 JSON 返回双令牌、App 存安全存储，业务请求带 Authorization: Bearer（不校 CSRF）；过期后单飞刷新并轮换刷新令牌",
+  "description": "组件按 component-gateway.html 拆。手机与 Web 用同一套 Ed25519 访问 JWT 和同一个 Lua 认证器，只是载体不同：令牌登录接口用 JSON 返回双令牌、App 存安全存储，业务请求带 Authorization: Bearer（不校 CSRF）；过期后单飞刷新并轮换刷新令牌",
   "boundaries": [
     {
       "id": "apigw",
@@ -119,7 +119,7 @@
       "id": "jwtAuth",
       "kind": "component",
       "name": "JWT 认证器",
-      "technology": "Lua + lua-resty-openssl",
+      "technology": "Lua（atlas_gw.jwt，LuaJIT FFI 调 OpenSSL）",
       "in": "gwB"
     },
     {
@@ -136,10 +136,10 @@
       "color": "#bf101d"
     },
     {
-      "id": "ucRedis",
+      "id": "ucDb",
       "kind": "container",
-      "name": "刷新令牌库（用户中心）",
-      "technology": "Redis 7",
+      "name": "用户中心库",
+      "technology": "PostgreSQL 16",
       "shape": "database"
     },
     {
@@ -156,7 +156,7 @@
       "description": "提交企业代码、账号与密码申请双令牌",
       "technology": "JSON/HTTPS（POST /uc/api/v1/auth/token）",
       "details": {
-        "note": "手机专用的令牌登录接口，和 Web 登录共用签发逻辑，只是用 JSON 返回令牌、不写 Cookie；走服务 uc 的 /uc/api/v1/auth/token（passthrough，标了 login：回 401 时网关给这个 IP 记一次失败，和 Web 登录一样）。",
+        "note": "手机专用的令牌登录接口，和 Web 登录共用签发逻辑，只是用 JSON 返回令牌、不写 Cookie；走服务 uc 的 /uc/api/v1/auth/token（passthrough，标了 login：和 Web 登录一样先查封禁、回 401 记失败）。",
         "items": [
           [
             "tenant / account / password",
@@ -169,7 +169,7 @@
     {
       "from": "edge",
       "to": "proxy",
-      "description": "passthrough 路由：不进 access 阶段，不验 JWT、不写身份头，直接转发"
+      "description": "没被封，passthrough 路由：不验 JWT、不写身份头，直接转发"
     },
     {
       "from": "proxy",
@@ -179,21 +179,26 @@
     },
     {
       "from": "usercenter",
-      "to": "ucRedis",
-      "description": "保存长期 Refresh Token 哈希（TTL 14 天）",
-      "technology": "RESP/TCP（HSET gw:rt:<sha256> + EXPIRE 1209600）",
+      "to": "ucDb",
+      "description": "存一行会话（14 天刷新令牌的哈希）",
+      "technology": "SQL/TCP（INSERT uc_session）",
       "details": {
-        "note": "只存 Refresh Token 的 SHA-256 哈希，不存 Access JWT；abs_exp 固定为签发时刻 + 14 天，后续轮换沿用此绝对上限。",
+        "note": "一次登录是 uc_session 里的一行，只存刷新令牌的 SHA-256；访问 JWT 无状态、不入库。有效期从登录起算 14 天，之后每次轮换都不延长。",
         "items": [
           [
-            "Redis Key",
+            "token_hash",
             "SHA-256(refresh_token)",
-            "gw:rt:4b7e…c920"
+            "9f2c…a81d"
           ],
           [
-            "Fields",
-            "uid · tenant_id · abs_exp",
-            "<user_uuid> / <tenant_uuid> / +14d"
+            "user_uuid · tenant_uuid",
+            "谁、哪个企业",
+            "<user_uuid> / <tenant_uuid>"
+          ],
+          [
+            "expires_at",
+            "登录时刻 + 14 天",
+            "2026-12-15 10:00"
           ]
         ]
       }
@@ -204,7 +209,7 @@
       "description": "用 Ed25519 私钥签发 15 分钟 Access JWT 并连同 Refresh Token 返回",
       "technology": "JSON/HTTPS（经网关透传，App 存 SecureStore）",
       "details": {
-        "note": "Access JWT Payload 与 Web 完全一致（含 sub=uid、tid=租户、mcp）；App 将双令牌存入 SecureStore，彻底告别从 Set-Cookie 正则抠 uc_csrf。",
+        "note": "访问 JWT 的载荷和 Web 完全一样（sub=uid、tid=租户、mcp）；App 把两个令牌存进系统的安全存储。",
         "example": "{\n  \"access_token\": \"eyJhbGciOiJFZERTQSIsImtpZCI6ImstMjAyNi0xMSJ9.eyJpc3MiOiJhdGxhcy11c2VyY2VudGVyIiwiYXVkIjoiYXRsYXMtZ2F0ZXdheSIsInN1YiI6IjNmOGEtLi4uIiwidGlkIjoiN2QxYi0uLi4iLCJtY3AiOmZhbHNlLCJleHAiOjE3OTUwMDA5MDB9....\",\n  \"expires_in\": 900,\n  \"refresh_token\": \"rt_9xK2...\",\n  \"refresh_expires_in\": 1209600,\n  \"must_change_password\": false\n}"
       }
     },
@@ -273,11 +278,28 @@
     },
     {
       "from": "usercenter",
-      "to": "ucRedis",
-      "description": "原子核验并轮换旧 Refresh Token，复核 PG 用户与租户仍有效后写入新 RT",
-      "technology": "RESP/TCP（Lua 原子消费旧 gw:rt:<old> + 写新 gw:rt:<new>）",
+      "to": "ucDb",
+      "description": "核对刷新令牌、账号和企业仍有效，换成新令牌",
+      "technology": "SQL/TCP（SELECT + UPDATE uc_session）",
       "details": {
-        "note": "若员工已被停用或租户已停用/到期，用户中心在刷新环节查 PG 立刻拒绝（401），不发新令牌。旧 RT 留 30 秒宽限缓存防弱网重传误伤。"
+        "note": "每次刷新都换一个新令牌。刚换下来的旧令牌 30 秒内还能用（两个标签页同时刷新、弱网重传）；过了 30 秒还有人拿旧的来，说明令牌被人拿走了：整个会话删掉，401 REFRESH_REUSED，两边都要重新登录。账号停用、企业停用或到期也在这里拒绝。",
+        "items": [
+          [
+            "prev_token_hash",
+            "刚换下来的那个",
+            "9f2c…a81d"
+          ],
+          [
+            "token_hash",
+            "新的那个",
+            "51be…07c4"
+          ],
+          [
+            "rotated_at",
+            "换的时刻，算 30 秒宽限用",
+            "10:15:02"
+          ]
+        ]
       }
     },
     {
@@ -289,7 +311,7 @@
     {
       "from": "mobileUser",
       "to": "usercenter",
-      "description": "主动退出登录：提交 refresh_token 吊销（用户中心删 Redis gw:rt:<sha256>）",
+      "description": "主动退出登录：提交 refresh_token，用户中心删掉这一行会话",
       "technology": "JSON/HTTPS（POST /uc/api/v1/auth/token/revoke）"
     }
   ]

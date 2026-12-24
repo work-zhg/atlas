@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：知识库服务 - 知识库接口",
-  "description": "目标模型。各组件读写自己的表（PostgreSQL，除向量缓存外都带租户，按当前租户自动过滤），图中不画数据库；查询向量、查询理解的 Redis 缓存未画。分段预览也会调解析（同 worker 里的解析组件），图中未画。运营接口删租户数据时还会分批删各领域的表（运营接口库），图中未画。入口按功能分成管理和检索两个，不按调用方分：浏览器经网关、Atlas、MCP 网关调的是同一套 /v1，身份一律取请求头。代码按组件分包（access/、dataset/、document/、index/、models/、ops/、parse/、retrieval/、segment/），api/ 是 HTTP 接入层；各组件的代码图见 code-*.html",
+  "description": "各组件读写自己的表（PostgreSQL，除向量缓存外都带租户，按当前租户自动过滤），图中不画数据库；查询向量、查询理解的 Redis 缓存未画。分段预览也会调解析（同 worker 里的解析组件），图中未画。运营接口删租户数据时还会分批删各领域的表（运营接口库），图中未画。入口按功能分成管理和检索两个，不按调用方分：浏览器经网关、Atlas、MCP 网关调的是同一套 /v1，身份一律取请求头。代码按组件分包（access/、dataset/、document/、index/、models/、ops/、parse/、retrieval/、segment/），api/ 是 HTTP 接入层；各组件的代码图见 code-*.html",
   "system": "知识库服务",
   "container": "知识库接口",
   "elements": [

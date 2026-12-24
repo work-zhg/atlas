@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - 领域总览",
-  "description": "目标模型：按业务功能垂直划分五个领域（每个领域内聚自身的 HTTP 路由与应用服务，不再按调用方拆「管理接口 / 内部接口」），辅以跨领域基础设施与两个只读共享包。",
+  "description": "按业务功能垂直划分五个领域（每个领域内聚自身的 HTTP 路由与应用服务，不再按调用方拆「管理接口 / 内部接口」），辅以跨领域基础设施与两个只读共享包。",
   "component": "管理平台",
   "package": "atlas_modelgateway（管理平台 · 领域总览）",
   "overview": "管理平台按业务功能垂直划分为六个领域：供应商账号（api/accounts · AccountService）管理上游凭据与连通性/余额探测；模型与线路（api/models · ModelRegistry）管理对外模型名、能力承诺、价格、多账号线路与统一模型目录查询；授权（api/grants · PrincipalGuard · UCPermissions · SubjectsCache）统一鉴别入站调用主体（员工、管理员、受信任应用）并对接用户中心管理私有模型数据权限；API Key（api/keys · KeyService）统一管理个人 Key 与客户端 Key 的生命周期并预计算有效模型列表 effective_models；调用记录查询（api/calls · CallLog）提供调用明细与账单聚合；模型市场（api/market · MarketService，code-market.html）管平台上架给企业的模型和各企业的添加记录：上游只在市场模型上，企业添加的是引用。\n\n所有配置变更在同一事务内记录操作审计（AuditLog）并打标 ConfigNotifier，事务提交后按租户或 Key 递增版本号、经跨副本通知告诉全部网关实例哪些企业的配置变了、哪些 Key 摘要作废了。控制面与数据面仅通过只读共享包（provider 与 shared）共享规则与协议，严禁反向导入 gateway。",
@@ -45,7 +45,7 @@
         1.45,
         0.25
       ],
-      "responsibility": "【API Key】/api/v1/keys*：个人 Key（仅存摘要）与客户端 Key（密文存储 + 重置宽限期）统一接口与服务；管理月预算、RPM 与有效期，按调用主体控制权限与脱敏，预计算 effective_models 落库。详见 code-keys.html。",
+      "responsibility": "【API Key】/api/v1/keys*：个人 Key（仅存摘要）与客户端 Key（存 KMS 密文 + 重置宽限期）统一接口与服务；管理月预算、RPM 与有效期，按调用主体控制权限与脱敏，预计算 effective_models 落库。详见 code-keys.html。",
       "attributes": [
         [
           "",
@@ -133,7 +133,7 @@
         4.35,
         2.1
       ],
-      "responsibility": "【供应商账号】/api/v1/accounts*：租户上游账号管理、密钥信封加密、草稿测试与按已配线路真实类型（对话/向量/重排）探测、余额刷新与异常恢复。详见 code-accounts.html。",
+      "responsibility": "【供应商账号】/api/v1/accounts*：租户上游账号管理、密钥交 KMS 加密、草稿测试与按已配线路真实类型（对话/向量/重排）探测、余额刷新与异常恢复。详见 code-accounts.html。",
       "attributes": [
         [
           "",
@@ -408,7 +408,7 @@
       "name": "供应商账号接口与巡检",
       "entry": "/api/v1/accounts · AccountService",
       "callers": "模型管理员、定时巡检（AccountCheck）、运维命令行",
-      "description": "账号加密落库、草稿与实存账号连通性探测、余额刷新、恢复后解除网关异常标记"
+      "description": "账号密钥交 KMS 加密后落库、草稿与实存账号连通性探测、余额刷新、恢复后解除网关异常标记"
     },
     {
       "name": "模型与多账号线路接口",

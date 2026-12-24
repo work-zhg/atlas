@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "AI TeamFlow —— 面向团队协作的 AI 工作流平台：数字员工按团队的流程干活。"
 requires-python = ">=3.13"
 
-# ★ 独立系统（prototype/teamflow/docs/system-design.html）：自己的库与进程。
+# ★ 独立系统（c4-model/teamflow/）：自己的库与进程。
 #   人员、角色、操作码、菜单、团队数据权限都来自用户中心开放接口；Agent 来自 Atlas 的 HTTP 接口。
 #   与 atlas 其它包（含 atlas_usercenter）互不 import —— 由根 pyproject 的 import-linter 守着。
 dependencies = [

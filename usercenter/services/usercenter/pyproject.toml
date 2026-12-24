@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "用户中心 —— 用户、组织与权限的唯一数据源；接入应用通过开放接口获取。"
 requires-python = ">=3.13"
 
-# ★ 独立服务（prototype/usercenter/docs/system-design.html §05）：自己的库、自己的迁移、
+# ★ 独立服务（c4-model/usercenter/）：自己的库、自己的迁移、
 #   自己的进程。与 atlas 其它包互不 import —— 两个方向都由根 pyproject 的
 #   import-linter 守着；Atlas 将来只通过 /open/v1 开放接口使用它。
 dependencies = [

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - 授权",
-  "description": "目标领域模型，只画期望的样子。Key 能用什么、给 Key 授权、所有者、管理员操作码和权限主体；授权本身都在用户中心，领域总览见 code-domains.html",
+  "description": "Key 能用什么、给 Key 授权、所有者、管理员操作码和权限主体；授权本身都在用户中心，领域总览见 code-domains.html",
   "component": "授权",
   "package": "atlas_mcpgateway.access",
   "overview": "授权就是用户中心的数据权限，两个数据编码属于网关这个应用：McpServer 一个服务一条，只读授给 Key 的主体 = 全部工具（含以后新增的），Owner 授给人 = 所有者，能给 Key 分配这个服务；McpTool 一个工具一条，只读授给主体 = 只能用这个工具。公开服务不判权，任何有效的 Key 都能用。管理员靠操作码 mcp:manage，再加上用户中心里「全部 MCP 服务 / 全部 MCP 工具 · 所有者」的编码级授权，才能给不是自己的服务授权。\n\n它是网关里唯一认识用户中心的地方：判权、授权、所有者、管理端操作码，以及 Key 的权限主体（数字员工）都经它。它不认识 Key（只认主体 uid），也不决定服务和工具有哪些（服务目录），只跟着目录事件改用户中心里的数据对象。",

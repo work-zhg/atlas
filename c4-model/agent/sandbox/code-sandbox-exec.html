@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 命令执行",
-  "description": "目标领域模型，只画期望的样子、不对照现状。建立在沙箱基座之上（code-sandbox-base-*.html）。在工作区的沙箱里后台执行命令：重放不重跑、断线接上、卡死和取消时中断，失败一律转成 SandboxUnavailable。",
+  "description": "建立在沙箱基座之上（code-sandbox-base-*.html）。在工作区的沙箱里后台执行命令：重放不重跑、断线接上、卡死和取消时中断，失败一律转成 SandboxUnavailable。",
   "component": "沙箱",
-  "package": "沙箱 · 命令执行（目标模型）",
+  "package": "沙箱 · 命令执行",
   "overview": "命令执行实现引擎的 SandboxProtocol：确保工作区的沙箱，在里面后台执行一条命令，跟随到退出，交回输出和退出码。同一个工具调用重放时接上原来的命令、不重跑；连接断了用同一个 sandbox_uuid 接着读；沙箱换了或重启过就报错、不重跑；卡死或被取消时中断命令。它只拿 sandbox_uuid，地址和令牌都在基座里。调用方是原生运行时的 Shell 工具，以及评测在 Agent 现场里的原地校验。",
   "elements": [
     {
@@ -426,7 +426,7 @@
     },
     {
       "decision": "沙箱换了，在结果前提示「环境已重建」",
-      "reason": "/workspace 里的文件还在，但装的软件、HOME、后台进程都没了；不告诉模型，它会按原来的环境继续做，接连出错。"
+      "reason": "/data 里的文件还在，但装的软件、HOME、后台进程都没了；不告诉模型，它会按原来的环境继续做，接连出错。"
     },
     {
       "decision": "直接执行不新建沙箱，只认评测档",

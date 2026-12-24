@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：API 网关 - SSE 流式对话、WebSocket 代理与优雅停机",
-  "description": "目标模型（组件按 component-gateway.html 拆）。两类长连接——会话实时事件流（SSE 档位）与浏览器实时画面（WEBSOCKET 档位）——都只在建连时由 Lua 本地验一次 JWT；转发、升级和排空全是 Nginx 原生指令：改配置或换证书时 reload，旧 worker 做完手上的请求、30 秒后关掉剩下的长连接，前端带游标重连到新 worker",
+  "description": "组件按 component-gateway.html 拆。两类长连接——会话实时事件流（SSE 档位）与浏览器实时画面（WEBSOCKET 档位）——都只在建连时由 Lua 本地验一次 JWT；转发、升级和排空全是 Nginx 原生指令：改配置或换证书时 reload，旧 worker 做完手上的请求、30 秒后关掉剩下的长连接，前端带游标重连到新 worker",
   "boundaries": [
     {
       "id": "apigw",
@@ -119,7 +119,7 @@
       "id": "jwtAuth",
       "kind": "component",
       "name": "JWT 认证器",
-      "technology": "Lua + lua-resty-openssl",
+      "technology": "Lua（atlas_gw.jwt，LuaJIT FFI 调 OpenSSL）",
       "in": "gwB"
     },
     {

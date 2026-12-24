@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：技能应用 - 技能服务",
-  "description": "目标模型。组件按领域拆：技能版本、包检查、技能仓库、访问控制、技能市场五个领域，前面是三个入口（领域之间的类级依赖见 code-domains.html）。技能版本、技能市场读写技能库（技能和审计都带租户，按当前租户自动过滤），图中不画；运营接口删租户时分批删表，图中未画；审计是共享内核，技能版本的写操作都记进去，管理接口按 audit:view 查看，图中未画。运维命令行调的是同一套领域代码。代码按领域分包：access/、check/、store/、versions/、market/，api/ 是入口",
+  "description": "组件按领域拆：技能版本、包检查、技能仓库、访问控制、技能市场五个领域，前面是三个入口（领域之间的类级依赖见 code-domains.html）。技能版本、技能市场读写技能库（技能和审计都带租户，按当前租户自动过滤），图中不画；运营接口删租户时分批删表，图中未画；审计是共享内核，技能版本的写操作都记进去，管理接口按 audit:view 查看，图中未画。运维命令行调的是同一套领域代码。代码按领域分包：access/、check/、store/、versions/、market/，api/ 是入口",
   "system": "技能应用",
   "container": "技能服务",
   "elements": [
@@ -99,7 +99,7 @@
       "kind": "component",
       "name": "内部接口",
       "technology": "FastAPI Router",
-      "description": "/internal：本租户的技能目录、某个技能的版本、某个版本、下架清单；只返回已发布、停用、下架的，nginx 不转发。",
+      "description": "/internal：本租户的技能目录、某个技能的版本、某个版本、下架清单，以及开通企业时按 Atlas 给的清单从市场装技能；只返回已发布、停用、下架的，nginx 不转发。",
       "at": [
         2.9,
         1.3
@@ -165,7 +165,7 @@
       "kind": "component",
       "name": "运营接口",
       "technology": "FastAPI Router + 运营接口库",
-      "description": "/ops/v1：技能市场的发布、默认安装、下架；租户的创建（开通时从市场装默认技能）、删除（先删对象再分批删行）；只给运营中心，先验签名。不知道租户状态，停用、恢复不经这里。",
+      "description": "/ops/v1：技能市场的发布、下架；租户的创建、删除（先删对象再分批删行）；只给运营中心，先验签名。不知道租户状态，停用、恢复不经这里。",
       "at": [
         4.3,
         1.3
@@ -176,7 +176,7 @@
       "kind": "component",
       "name": "技能市场",
       "technology": "SQLAlchemy 异步",
-      "description": "产品自带的技能，不属于任何租户：发布即生效、默认安装、下架；租户拷一个版本进来，交给技能版本装成本租户的技能。",
+      "description": "产品自带的技能，不属于任何租户：发布即生效、下架；租户拷一个版本进来，交给技能版本装成本租户的技能。",
       "at": [
         3.45,
         2.6
@@ -199,7 +199,7 @@
     {
       "from": "agent",
       "to": "internal",
-      "description": "目录、版本、下架清单",
+      "description": "目录、版本、下架清单；开通企业时按清单装技能",
       "technology": "JSON/HTTP"
     },
     {
@@ -242,13 +242,13 @@
     {
       "from": "opscenter",
       "to": "ops",
-      "description": "市场发布；开通时创建（装默认技能）、关闭时删除租户",
+      "description": "市场发布；开通时创建、关闭时删除租户",
       "technology": "JSON/HTTP（运营接口，签名）"
     },
     {
       "from": "ops",
       "to": "market",
-      "description": "发布、下架；开通时装默认"
+      "description": "发布、下架"
     },
     {
       "from": "mgmt",
@@ -270,6 +270,11 @@
       "from": "market",
       "to": "store",
       "description": "写市场"
+    },
+    {
+      "from": "internal",
+      "to": "market",
+      "description": "按清单装"
     }
   ]
 }

@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：报表平台 - 报表服务",
-  "description": "目标模型。组件按领域拆：身份与权限、分析库、数据集、看板、取数；前面是按功能分的三个接口（管理、取数，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由分析库、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 分析库；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "组件按领域拆：身份与权限、分析库、数据集、看板、取数；前面是按功能分的三个接口（管理、取数，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由分析库、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 分析库；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。整体设计见 design-report.html，方案见 report-design.html",
   "system": "报表平台",
   "container": "报表服务",
   "elements": [

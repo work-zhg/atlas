@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - 一轮",
-  "description": "目标领域模型，只画期望的样子、不对照现状。一轮的状态、计时与取消流程；结束只宣告一次。",
+  "description": "一轮的状态、计时与取消流程；结束只宣告一次。",
   "component": "bridge",
-  "package": "bridge · 一轮（目标模型）",
+  "package": "bridge · 一轮",
   "overview": "一轮领域管 CLI 跑一轮的全过程：发出 session/prompt 开始，CLI 的响应结束。期间它看 CLI 的内容更新判断有没有进展，管四个计时器（截止、静默、取消宽限、断线重连窗口），按 CLI 协议的义务执行取消，最后把结果连同统计作为 turn.state(ended) 送出，而且只送一次。server 在 CLI 运行时里只提要求（时限、取消）、解读结果；计时和取消放在 bridge，是因为 server 断线、重启、换实例时，这一轮在 Pod 里照常进行，计时也不能跟着断。\n\n它不管这一轮要不要开（CLI 会话管），不管权限询问怎么问、怎么答（权限询问管），也不理解内容更新，只读判断进展需要的三个字段。",
   "elements": [
     {
@@ -410,7 +410,7 @@
     },
     {
       "decision": "一轮实现权限询问的 AskScope，而不是让权限询问直接拿着 Turn",
-      "reason": "现在 PermissionBroker 直接读 Turn 的状态、时限并回调它，Turn 又经持有者让 PermissionBroker 收尾，两边互相依赖。权限询问只需要四样东西：轮次 id、还收不收询问、最多等多久、挂起数变了通知谁。"
+      "reason": "一轮结束时要让权限询问收尾，权限询问要是也直接拿着 Turn，两边就互相依赖。它其实只需要四样东西：轮次 id、还收不收询问、最多等多久、挂起数变了通知谁。"
     }
   ]
 }

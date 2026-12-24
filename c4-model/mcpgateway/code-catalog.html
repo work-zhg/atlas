@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：MCP 网关 - 网关服务 - 服务目录",
-  "description": "目标领域模型，只画期望的样子。服务和工具的登记、修改、停用，MCP 代理的定义同步；领域总览见 code-domains.html",
+  "description": "服务和工具的登记、修改、停用，MCP 代理的定义同步；领域总览见 code-domains.html",
   "component": "服务目录",
   "package": "atlas_mcpgateway.catalog",
   "overview": "服务目录管「网关上有哪些服务、每个服务有哪些工具、工具长什么样」。三种服务的工具来源不同：MCP 代理从上游拉，全部登记、定期刷新；REST、gRPC 转换由管理员从 OpenAPI、反射结果里挑，或者手工定义。每个工具有定义指纹，Atlas 据此提示定义变化；名字不合规、参数定义不是对象的工具标成不可用。平台自己的服务（例如知识库）登记成平台服务：部署时登记一次，所有租户都能用。\n\n它不管谁能用（授权），不连上游（上游接入，目录只把连接、凭据和映射作为值对象交过去），也不处理调用（工具调用只读目录）。登记、改名、删工具时发目录事件，用户中心里的数据对象由授权去改。",
@@ -624,7 +624,7 @@
           "name": "credential_secret",
           "type": "text",
           "nullable": true,
-          "description": "上游凭据里保密的值；不回显，接口只给末 4 位"
+          "description": "没搬到 KMS 之前的上游凭据；搬完就是空的"
         },
         {
           "name": "descriptor",
@@ -899,7 +899,7 @@
           "name": "credential_secret",
           "type": "text",
           "nullable": true,
-          "description": "上游凭据里保密的值；不回显，接口只给末 4 位"
+          "description": "没搬到 KMS 之前的上游凭据；搬完就是空的"
         },
         {
           "name": "descriptor",

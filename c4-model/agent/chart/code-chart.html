@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 图表 - 领域总览",
-  "description": "目标模型，只画期望的样子。图表组件的四个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-chart-*.html，控制台怎么画见 code-chart-card.html，整体设计见 design-chart.html",
+  "description": "图表组件的四个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-chart-*.html，控制台怎么画见 code-chart-card.html，整体设计见 design-chart.html",
   "component": "图表",
   "package": "atlas_agent.charts",
   "overview": "图表组件给智能体提供内置工具「图表」（模型侧 render_chart）：模型交一张「出图单」——图表类型、数据（直接给若干行，或会话工作区里一个 CSV / JSON 的路径）、哪一列画在哪（字段名沿用 ant-design-charts：xField、yField、colorField、angleField），以及少量显示选项；平台检查、取数、补默认值，定格成一份完整的 ant-design-charts 配置交给界面，给模型只回一句话。\n\n它分四个领域。工具交付在上：给原生运行时一个 ToolSpec，给 CLI 运行时一个平台工具（经 bridge 的本机 MCP），两边调用都落到同一个出图服务。出图负责检查、定格和回执；目录是第一期 10 种图的白名单、必填字段和默认值，跟 @ant-design/charts 的版本绑定，工具说明和参数定义也从它生成；取数读直接给的行或工作区里的数据文件。依赖只往一个方向：工具交付 → 出图 → 目录、取数 → 工作区组件。\n\n组件没有自己的表：图表随这次调用的 tool.completed 事件保存（artifact.chart），刷新、分享都从事件来。它不管问不问人（画图不改东西，任何审批模式都放行），也不管界面怎么画（控制台的图表卡片）。",

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - 调用记录查询",
-  "description": "目标模型：调用记录查询功能组件（内聚 /api/v1/calls 路由与 CallLog），提供调用明细分页查询与费用汇总；gw_model_call 表结构见 code-gateway-metering.html。",
+  "description": "调用记录查询功能组件（内聚 /api/v1/calls 路由与 CallLog），提供调用明细分页查询与费用汇总；gw_model_call 表结构见 code-gateway-metering.html。",
   "component": "调用记录查询",
   "package": "atlas_modelgateway.calls",
   "overview": "调用记录由模型网关异步批量追加写入按月分区表 gw_model_call，调用记录查询组件负责只读查询并对外暴露 /api/v1/calls* 功能接口（CQRS 读写分离）。\n\nCallsRouter 按调用主体的角色约束查询范围：模型管理员可传 scope=all 查看本租户全部调用明细与按模型/Key/天的汇总账单；普通员工固定收敛在本人的个人 Key 集合内，查看自己的调用历史与当月花费。定时任务 CallRetention 每日持锁预建下月分区并整表 DROP 超期历史分区。",

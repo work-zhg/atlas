@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 基座 · 网络与凭据",
-  "description": "目标领域模型。沙箱基座：出站策略、Credential Vault 和 MITM CA 信任；egress 的地址由生命周期领域提供。领域总览见 code-sandbox.html",
+  "description": "沙箱基座：出站策略、Credential Vault 和 MITM CA 信任；egress 的地址由生命周期领域提供。领域总览见 code-sandbox.html",
   "component": "沙箱",
-  "package": "沙箱 · 基座 · 网络与凭据（目标模型）",
+  "package": "沙箱 · 基座 · 网络与凭据",
   "overview": "网络与凭据管沙箱的出站：建沙箱时声明出站策略，运行期往沙箱的 Credential Vault 写凭据、改策略，并告诉调用方沙箱里的工具要怎样信任 MITM CA。凭据只存在 egress sidecar 的内存里，沙箱里的进程看不到，由 egress 在出站途中注入。它不决定这一轮注入哪些凭据（凭据组件的下发领域按主体算好、排成 CredentialBinding），也不决定某种沙箱该放行什么（种类决定）；它只保证策略的语义明确、凭据写得进去。调用方是两种沙箱的种类（构造策略）和会话 Pod（写凭据）；生命周期在建沙箱时翻译策略，并实现 EgressLocator。",
   "elements": [
     {
@@ -40,7 +40,7 @@
       "kind": "interface",
       "name": "EgressControl",
       "stereotype": "对外接口",
-      "source": "AcpProvisioner._bind_git",
+      "source": "sandbox/base/network/egress.py",
       "responsibility": "运行期管一个沙箱的出站：往 Credential Vault 写凭据、改出站策略。都直接调沙箱的 egress sidecar，不经过 lifecycle server。",
       "methods": [
         [
@@ -62,7 +62,7 @@
       "kind": "class",
       "name": "NetworkPolicy",
       "stereotype": "值对象",
-      "source": "acp_spec() 里的 networkPolicy 和 credentialProxy；原生沙箱没有",
+      "source": "sandbox/base/network/policy.py",
       "responsibility": "一个沙箱的出站策略：默认动作、规则，以及是否开凭据注入。只能从 deny_all / allow_all 起步，默认动作总是显式的；建沙箱时随 CreateSpec 交给生命周期，运行期经 EgressControl 修改。",
       "attributes": [
         [
@@ -106,7 +106,7 @@
       "kind": "class",
       "name": "EgressRule",
       "stereotype": "值对象",
-      "source": "无",
+      "source": "sandbox/base/network/policy.py",
       "responsibility": "一条规则：按域名、通配域名、IP 或 CIDR 放行或拒绝。默认放行时，域名拒绝只在 DNS 层生效，直连 IP 绕得过去，真要拦就写 IP / CIDR。",
       "attributes": [
         [
@@ -128,7 +128,7 @@
       "kind": "class",
       "name": "MitmTrust",
       "stereotype": "值对象",
-      "source": "acp.py 的 MERGED_CA、_CA_ENV 和 _git_env 里的两项",
+      "source": "sandbox/base/network/policy.py",
       "responsibility": "开了凭据注入，egress 就拦截全部 HTTPS，沙箱里的工具都要信任 MITM CA。bootstrap 导出的三个变量要原样传给 CLI；git 不认 SSL_CERT_FILE，要另给 GIT_SSL_CAINFO。",
       "attributes": [
         [
@@ -156,7 +156,7 @@
       "kind": "class",
       "name": "CredentialBinding",
       "stereotype": "值对象",
-      "source": "AcpProvisioner._bind_git 里拼的 credentials / bindings；凭据来自 config.GitProfile",
+      "source": "sandbox/base/network/vault.py",
       "responsibility": "一份凭据和它适用的主机：请求发往这些主机时，egress 按 auth 指定的方式注入。凭据值只出现在这里和写入请求里，egress 的读接口不返回它。",
       "attributes": [
         [
@@ -196,7 +196,7 @@
       "kind": "class",
       "name": "OpenSandboxEgress",
       "stereotype": "防腐层",
-      "source": "AcpProvisioner._bind_git",
+      "source": "sandbox/base/network/egress.py",
       "responsibility": "EgressControl 的 OpenSandbox 实现：经 EgressLocator 拿到 egress 的地址和鉴权头，调 /credential-vault 和 /policy；egress 还没监听时重试到它回话；每次写入整份覆盖，空列表等于清空。",
       "attributes": [
         [
@@ -224,7 +224,7 @@
       "kind": "interface",
       "name": "EgressLocator",
       "stereotype": "扩展点",
-      "source": "AcpProvisioner._bind_git 里的 lifecycle.endpoint_with_headers(…, 18080)",
+      "source": "sandbox/base/network/egress.py",
       "responsibility": "找到沙箱里 egress 的地址和访问它要带的鉴权头。由生命周期领域实现，网络领域因此不依赖生命周期。",
       "methods": [
         [
@@ -242,7 +242,7 @@
       "kind": "function",
       "name": "policy_json",
       "stereotype": "防腐层",
-      "source": "acp_spec() 里写 networkPolicy、credentialProxy 的两行",
+      "source": "sandbox/base/network/policy.py",
       "responsibility": "把 NetworkPolicy 翻成 OpenSandbox 的 networkPolicy 和 credentialProxy 请求体，建沙箱和运行期修改共用这一处。总是写出 defaultAction：缺省时 sidecar 按全拒绝处理。",
       "methods": [
         [
@@ -379,36 +379,31 @@
       "name": "声明出站策略",
       "entry": "NetworkPolicy.deny_all() · allow_all() · allowing · denying · with_credentials",
       "callers": "两种沙箱的种类（构造 CreateSpec）",
-      "description": "建沙箱时随 CreateSpec 交给生命周期，由 policy_json 翻成请求体",
-      "source": "acp_spec() 的 networkPolicy、credentialProxy"
+      "description": "建沙箱时随 CreateSpec 交给生命周期，由 policy_json 翻成请求体"
     },
     {
       "name": "写入凭据",
       "entry": "EgressControl.bind(sandbox_uuid, bindings)",
       "callers": "会话 Pod（CliPodKind.attach）、命令执行（原生，每轮第一次用沙箱时）：每轮整份重写",
-      "description": "整份覆盖 Credential Vault 里的绑定，空列表等于清空；egress 还没监听时重试到它回话",
-      "source": "AcpProvisioner._bind_git"
+      "description": "整份覆盖 Credential Vault 里的绑定，空列表等于清空；egress 还没监听时重试到它回话"
     },
     {
       "name": "运行期改策略",
       "entry": "EgressControl.update_policy(sandbox_uuid, policy)",
       "callers": "无（未接入）",
-      "description": "egress 整表重建 nft 规则，DNS 学到的放行 IP 会清空，已建立的连接不断",
-      "source": "无"
+      "description": "egress 整表重建 nft 规则，DNS 学到的放行 IP 会清空，已建立的连接不断"
     },
     {
       "name": "信任 MITM CA",
       "entry": "NetworkPolicy.trust() → MitmTrust.env() · inherited",
       "callers": "会话 Pod（CliPodKind.build）",
-      "description": "给出 git、curl 要的 CA 变量，以及要放进 CLI 环境白名单的三个变量",
-      "source": "acp.py 的 MERGED_CA、_CA_ENV、_git_env"
+      "description": "给出 git、curl 要的 CA 变量，以及要放进 CLI 环境白名单的三个变量"
     },
     {
       "name": "翻译出站策略",
       "entry": "policy_json(policy)",
       "callers": "生命周期（LifecycleServer 建沙箱时）",
-      "description": "NetworkPolicy → networkPolicy + credentialProxy 请求体",
-      "source": "acp_spec() 里的两行"
+      "description": "NetworkPolicy → networkPolicy + credentialProxy 请求体"
     }
   ],
   "decisions": [
@@ -418,7 +413,7 @@
     },
     {
       "decision": "每个沙箱都带出站策略（CreateSpec.network 必填）",
-      "reason": "原生沙箱现在没配 egress，部署里也没有 K8s NetworkPolicy，沙箱能直连集群里的任何服务。K8s 上 egress sidecar 只在创建时随策略加进 Pod，事后补不上，所以在创建规格上强制。集群网段的拒绝写进 egress 镜像的 deny.always（优先级高于逐沙箱的策略，每分钟热加载），种类只写自己要放行的。代价是每个沙箱多一个 sidecar，execd 就绪要晚约 1 秒。"
+      "reason": "不带策略的沙箱能直连集群里的任何服务。K8s 上 egress sidecar 只在创建时随策略加进 Pod，事后补不上，所以在创建规格上强制。集群网段的拒绝写进 egress 镜像的 deny.always（优先级高于逐沙箱的策略，每分钟热加载），种类只写自己要放行的。代价是每个沙箱多一个 sidecar，execd 就绪要晚约 1 秒。"
     },
     {
       "decision": "默认放行时，要拦的目标写成 IP / CIDR",
@@ -430,7 +425,7 @@
     },
     {
       "decision": "MITM CA 的信任收在一处",
-      "reason": "开了凭据注入后 egress 会拦截全部 HTTPS（P0-3 实测），CLI 及其子进程都要信任 CA；git 不认 SSL_CERT_FILE（Debian 的 libcurl 在编译期写死了 CA 路径），要另给 GIT_SSL_CAINFO。这些现在散在 acp_spec 和 _git_env 里，每新增一个工具都得回去翻；收进 MitmTrust 后只看一处。"
+      "reason": "开了凭据注入后 egress 会拦截全部 HTTPS（P0-3 实测），CLI 及其子进程都要信任 CA；git 不认 SSL_CERT_FILE（Debian 的 libcurl 在编译期写死了 CA 路径），要另给 GIT_SSL_CAINFO。这些都写在 MitmTrust 里，新增一个工具只看一处。"
     },
     {
       "decision": "写凭据前等 egress 监听；每次整份覆盖",

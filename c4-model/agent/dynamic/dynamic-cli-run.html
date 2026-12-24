@@ -78,7 +78,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - CLI 智能体跑一轮",
-  "description": "目标模型。Run 已提交并被接手（同 dynamic-run.html 的 1–9 步），这一轮交给会话 Pod 里的 CLI 智能体，中间有一次权限请求。会话 Pod 还没有组件图：bridge 对应 bridge/ 下的代码图，CLI 适配器是 bridge 拉起的 Node 子进程；CLI 调模型、调 MCP 直接走模型平台和 MCP 网关，图中未画；事件由执行器落库后发布，同原生",
+  "description": "Run 已提交并被接手（同 dynamic-run.html 的 1–9 步），这一轮交给会话 Pod 里的 CLI 智能体，中间有一次权限请求。会话 Pod 还没有组件图：bridge 对应 bridge/ 下的代码图，CLI 适配器是 bridge 拉起的 Node 子进程；CLI 调模型、调 MCP 直接走模型平台和 MCP 网关，图中未画；事件由执行器落库后发布，同原生",
   "boundaries": [
     {
       "id": "platform",
@@ -280,7 +280,8 @@
             "仍是 running",
             "awaiting_user = true（进程在跑，不是挂起）"
           ]
-        ]
+        ],
+        "note": "两分钟没人处理、CLI 也没有别的动静，这一轮就挂起，让出执行槽和并发份额；CLI 和 bridge 在 Pod 里照常等着。用户决定之后重新排队，新的一段接回同一轮，bridge 补发同一个询问，直接拿到结果，从答复那一步接着走。"
       }
     },
     {

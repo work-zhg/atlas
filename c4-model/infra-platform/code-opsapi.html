@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 运营接口",
-  "description": "目标模型（infra-platform/libs/opsapi），每个元素下方的「现状」是现在承担它的代码。各业务系统接入运营中心的中间件：定好接口地址和要实现的类 TenantLifecycle（创建、删除），以及新租户初始化项的写法和执行，只认运营中心。业务系统不存租户状态。契约见 ../opscenter/code-gateway.html，整体设计见 ../opscenter/design-tenant-isolation.html；新租户初始化的整体设计见 ../opscenter/design-tenant-setup.html",
+  "description": "代码在 infra-platform/libs/opsapi。各业务系统接入运营中心的中间件：定好接口地址和要实现的类 TenantLifecycle（创建、删除），以及新租户初始化项的写法和执行，只认运营中心。业务系统不存租户状态。契约见 ../opscenter/code-gateway.html，整体设计见 ../opscenter/design-tenant-isolation.html；新租户初始化的整体设计见 ../opscenter/design-tenant-setup.html",
   "component": "运营接口",
-  "package": "atlas_opsapi（目标模型）",
-  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额、技能装默认技能），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。新租户初始化也在这里：宿主把「新企业在我这里要准备的东西」写成几个初始化项（SetupItem：叫什么、做什么、默认开不开），挂在 TenantLifecycle 上。创建时本库的 SetupRunner 按运营中心带来的开关逐项执行，每项的结果是做了、跳过（前提不满足，附原因）或做过；做了的记进初始化记录，重做、补做时据此不再做。初始化项清单由本库对运营中心开放，运营中心汇总给运营人员看、勾选。\n\n本库有两张表：初始化记录 app_tenant_setup，它是租户数据，关闭租户时随宿主的表一起删；任务状态板 app_job_report，一个实例一行，是运行状态、不属于任何租户。迁移链：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表；0003 建 app_tenant_setup；0004 建 app_job_report。",
+  "package": "atlas_opsapi",
+  "overview": "运营接口库是业务系统接入运营中心的中间件，业务服务引用它来实现运营中心要求的契约（../opscenter/code-gateway.html）。它把所有系统都一样的部分做掉：接口地址统一挂在 /ops/v1、网关不转发；每个请求验运营中心的签名和时间窗，解析出运营人员；系统参数、系统任务两组直接复用应用配置库和定时任务库的管理接口，只是换上本库的守卫。\n\n租户这一块，它定好两个接口地址——创建租户、删除租户——和一个要实现的类 TenantLifecycle。新接入一个存租户数据的系统，只写两段逻辑：create（新租户在本系统要先准备什么，例如知识库记存储份额），以及删除时数据库之外还要删什么（delete_external）；再给出本系统租户表的删除顺序（purge_order），数据库里的行由基类交给租户隔离库按顺序分批删。停用、恢复不在这里：业务系统不知道租户状态，租户停用、到期、删除后，用户中心对这个租户的人一律返回无权限。新租户初始化也在这里：宿主把「新企业在我这里要准备的东西」写成几个初始化项（SetupItem：叫什么、做什么、默认开不开），挂在 TenantLifecycle 上。创建时本库的 SetupRunner 按运营中心带来的开关逐项执行，每项的结果是做了、跳过（前提不满足，附原因）或做过；做了的记进初始化记录，重做、补做时据此不再做。初始化项清单由本库对运营中心开放，运营中心汇总给运营人员看、勾选。\n\n本库有两张表：初始化记录 app_tenant_setup，它是租户数据，关闭租户时随宿主的表一起删；任务状态板 app_job_report，一个实例一行，是运行状态、不属于任何租户。迁移链：0002 删掉存量库里 0001 建的本地租户状态、运营请求两张表；0003 建 app_tenant_setup；0004 建 app_job_report。",
   "elements": [
     {
       "id": "routes",
@@ -218,7 +218,7 @@
       "kind": "class",
       "name": "各系统的 TenantLifecycle",
       "external": true,
-      "source": "Atlas（通用助手、系统功能模型）、模型平台（默认模型）、技能（默认技能）、知识库、MCP 网关、记忆服务、TeamFlow、代码仓库",
+      "source": "Atlas（技能、MCP 服务、通用助手、系统功能模型）、模型平台（默认模型）、技能、知识库、MCP 网关、记忆服务、TeamFlow、代码仓库",
       "methods": [
         [
           "+",
@@ -310,7 +310,7 @@
         4.2,
         4.0
       ],
-      "source": "（新增）setup.py SetupRunner"
+      "source": "atlas_opsapi/setup.py"
     },
     {
       "id": "ctx",
@@ -332,7 +332,7 @@
         5.8,
         4.0
       ],
-      "source": "（新增）setup.py SetupContext"
+      "source": "atlas_opsapi/setup.py"
     },
     {
       "id": "outcome",
@@ -350,7 +350,7 @@
         5.8,
         5.8
       ],
-      "source": "（新增）setup.py SetupOutcome"
+      "source": "atlas_opsapi/setup.py"
     },
     {
       "id": "ledger",
@@ -372,7 +372,7 @@
         4.2,
         5.8
       ],
-      "source": "（新增）setup.py SetupLedger · 表 app_tenant_setup"
+      "source": "atlas_opsapi/setup.py"
     },
     {
       "id": "board",

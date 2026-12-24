@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - CLI 会话",
-  "description": "目标领域模型，只画期望的样子、不对照现状。一个 bridge 托管的那一个 CLI 会话：状态机、打开与恢复、CLI 失联后的重启、权限模式、排空。",
+  "description": "一个 bridge 托管的那一个 CLI 会话：状态机、打开与恢复、CLI 失联后的重启、权限模式、排空。",
   "component": "bridge",
-  "package": "bridge · CLI 会话（目标模型）",
+  "package": "bridge · CLI 会话",
   "overview": "CLI 会话是 bridge 的核心：一个 bridge 只托管一个 CLI 会话，server 的指令（经上游通道）和 CLI 的输出（经 CLI 进程）都从 SessionHost 进来。它管会话的状态机：预热 CLI、按 CLI 的能力新建或恢复会话、开一轮（不排队、同一 turnId 幂等、先设权限模式）、把 CLI 的内容更新标好来源原样送出、CLI 失联时重启并以同一个会话 id 恢复、SIGTERM 时排空；会话结束就退出进程，让 Pod 进入终态。\n\n一轮里的计时和取消流程归一轮领域，权限请求怎么问、怎么答归权限询问领域，消息怎么保证到达归上游通道，进程怎么拉起、终止归 CLI 进程；这里只决定什么时候做、在什么状态下做。",
   "elements": [
     {
@@ -445,8 +445,8 @@
       "reason": "会话 Pod 按会话分配，HOME、工作区、凭据都按会话准备；一个进程服务多个会话，CLI 的状态目录和权限就混在一起了。重复 open 回 already_open 并带上实例号，server 改用 attach 接上。"
     },
     {
-      "decision": "HostSession 拆成入口、会话状态、CLI 看护、权限模式",
-      "reason": "现在一个类 618 行：状态机、打开与恢复、权限模式、重启恢复、重连窗口、权限路由、内容分拣都在里面。拆开后入口只管指令和转换，CLI 怎么保活归 CliKeeper，模式的三处规则（每轮设、恢复后重设、跟踪变化）归 ModeGuard；重连窗口是一轮的计时，移到一轮领域。"
+      "decision": "会话分成入口、会话状态、CLI 看护、权限模式四部分",
+      "reason": "状态机、打开与恢复、权限模式、CLI 重启都要改会话的状态，写在一个类里改一处就得读懂全部。拆开后入口只管指令和转换，CLI 怎么保活归 CliKeeper，模式的三处规则（每轮设、恢复后重设、跟踪变化）归 ModeGuard；重连窗口是一轮的计时，归一轮领域。"
     },
     {
       "decision": "状态只在事件循环里改，不加锁",
@@ -466,7 +466,7 @@
     },
     {
       "decision": "会话结束（不论原因）就退出 bridge 进程",
-      "reason": "Pod 的重启策略是 Never，进程退出 Pod 就进终态，下一轮确保 Pod 时通用供给退役它、重建一个，CLI 从 HOME 接着跑。现在会话结束后进程留着、/readyz 仍回 200，下一轮连上就被 4410 关掉，闲置回收之前每一轮都失败。"
+      "reason": "Pod 的重启策略是 Never，进程退出 Pod 就进终态，下一轮确保 Pod 时通用供给退役它、重建一个，CLI 从 HOME 接着跑。进程要是留着，/readyz 仍回 200，平台以为能用，下一轮连上却被 4410 关掉，闲置回收之前每一轮都会失败。"
     },
     {
       "decision": "SIGTERM 时先排空，不直接退出",

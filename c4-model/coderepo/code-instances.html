@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：代码仓库（coderepo）- 代码仓库服务 - 实例",
-  "description": "目标领域模型，只画期望的样子。接入哪些代码托管实例、每类实例能做什么、怎么连上它；对各托管平台的适配器是唯一的扩展点；领域总览见 code-domains.html，整体设计见 design-coderepo.html",
+  "description": "接入哪些代码托管实例、每类实例能做什么、怎么连上它；对各托管平台的适配器是唯一的扩展点；领域总览见 code-domains.html，整体设计见 design-coderepo.html",
   "component": "实例",
   "package": "atlas_coderepo.instances",
   "overview": "一个实例就是一台代码托管服务：公司自建的 GitLab、Gitea，或者一个 GitHub 组织。本系统里的一切都挂在实例下面：账号、公钥登记、项目都属于某个实例，界面上也是先选实例再看。\n\n各托管平台的管理接口差别很大：GitLab、Gitea 的管理员令牌能建用户、给任何用户加公钥；GitHub 不能用接口建用户，也不能给别人加公钥，只能邀请已有账号加入组织；权限到期只有 GitLab 有。所以每类实例先声明自己能做什么（Capabilities），其他领域和界面都先问 can() 再做，做不了的如实说明，不假装统一。\n\n怎么跟实例说话由适配器负责：CodeHost 定义账号、公钥、项目成员三组操作，GitLabHost、GitHubHost、GiteaHost 各自实现。别的领域只认 CodeHost，不知道对面是哪种平台；以后接 Gitee 企业版只加一个实现。连实例用的管理员令牌（GitHub 是组织安装的 App 的私钥）只以 KMS 密文存库，用的时候经客户端库解开。\n\n项目、成员、公钥都不在本系统存，每次从实例现取，所以实例连不上时这台实例的页面就什么也看不到。任何一次调用遇到 401、403 就把实例标成「令牌失效」，每个页面顶部提示，直到管理员换了令牌。",

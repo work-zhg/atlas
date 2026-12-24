@@ -74,7 +74,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：记忆服务 - 保存一条记忆",
-  "description": "目标模型（组件按组件图拆，现在作用域与实例、主题与条目、修订历史都在 store.py 的 MemoryStore 里）。模型在对话里调 save_memory：Atlas 以会话所属用户写入用户作用域，取代旧条目；和现在代码不同的地方写在消息说明里",
+  "description": "组件按组件图拆。模型在对话里调 save_memory：Atlas 以会话所属用户写入用户作用域，取代旧条目",
   "boundaries": [
     {
       "id": "mem",
@@ -303,7 +303,7 @@
       "description": "COMMIT，释放实例锁",
       "technology": "SQL/TCP",
       "details": {
-        "note": "目标模型在响应发出前提交。现在 get_session 在 yield 之后 commit，FastAPI 0.121+ 的 yield 依赖默认 scope=\"request\"，commit 在响应发出之后才执行：提交失败时客户端已经收到成功的响应，紧接着的读也可能读不到（未修）。"
+        "note": "在响应发出前提交：客户端收到成功时，这次写入已经落库，紧接着的读一定读得到。"
       }
     },
     {

@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：模型平台 - 登记供应商账号与私有模型",
-  "description": "目标模型（按业务功能组件交互）：模型管理员直接调用「供应商账号」测试并保存加密账号，再调用「模型与线路」登记私有模型、联动「授权」在用户中心授研发部使用权，最后只递增本租户配置版本。",
+  "description": "按业务功能组件交互：模型管理员直接调用「供应商账号」测试并保存加密账号，再调用「模型与线路」登记私有模型、联动「授权」在用户中心授研发部使用权，最后只递增本租户配置版本。",
   "boundaries": [
     {
       "id": "mpsys",
@@ -103,6 +103,12 @@
       "in": "mpsys"
     },
     {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41"
+    },
+    {
       "id": "usercenter",
       "kind": "system",
       "name": "用户中心",
@@ -150,8 +156,17 @@
     {
       "from": "admin",
       "to": "accounts",
-      "description": "保存账号：POST /api/v1/accounts（SecretCipher 信封加密密钥）",
+      "description": "保存账号：POST /api/v1/accounts",
       "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "accounts",
+      "to": "kms",
+      "description": "用密钥 model.account 加密供应商密钥，拿回密文",
+      "technology": "JSON/HTTP（X-Caller-App: model-gateway）",
+      "details": {
+        "note": "KMS 用不了就回 503，提示稍后再保存；不会把明文先存进库里。"
+      }
     },
     {
       "from": "accounts",

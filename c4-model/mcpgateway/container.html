@@ -111,7 +111,7 @@
       "shape": "database",
       "technology": "PostgreSQL 16",
       "name": "网关库",
-      "description": "服务、工具、API Key、在用户中心登记过的数据对象和管理审计（mcp_* 表）；上游凭据和 Key 原文也在这里；表都带租户，按当前租户自动过滤。",
+      "description": "服务、工具、API Key、在用户中心登记过的数据对象和管理审计（mcp_* 表）；上游凭据和智能体 Key 原文只存 KMS 密文，用户 Key 只存摘要；表都带租户，按当前租户自动过滤。",
       "at": [
         1.1,
         2.45
@@ -137,6 +137,17 @@
       "at": [
         3.9,
         0
+      ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41",
+      "description": "平台统一的钥匙柜：替各应用加密、解密要取回原文的机密，按「密钥 × 调用方 × 操作」授权并记审计；密文仍存在应用自己的库里。",
+      "at": [
+        2.2,
+        3.6
       ]
     }
   ],
@@ -205,6 +216,13 @@
       "to": "server",
       "description": "停用、恢复、删除租户，系统任务",
       "technology": "JSON/HTTP（运营接口，签名）"
+    },
+    {
+      "from": "server",
+      "to": "kms",
+      "description": "保存上游凭据、智能体 Key 时加密，用的那一刻解密",
+      "technology": "JSON/HTTP（X-Caller-App: mcp-gateway）",
+      "labelAt": 0.6
     }
   ]
 }

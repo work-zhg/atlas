@@ -132,7 +132,7 @@
         1.5,
         3.75
       ],
-      "responsibility": "模型与上游账号的内存只读对象：AccountRef 持有在加载阶段一次性解密好的上游密钥、各格式地址与出网模式。市场模型也投影成 ModelEntry（origin = market），线路指向市场模型的上游，并带上这个企业生效的上限。",
+      "responsibility": "模型与上游账号的内存只读对象：AccountRef 持有上游密钥的 KMS 密文（发请求时才解）、各格式地址与出网模式。市场模型也投影成 ModelEntry（origin = market），线路指向市场模型的上游，并带上这个企业生效的上限。",
       "attributes": [
         [
           "+",
@@ -151,19 +151,24 @@
     {
       "id": "cipher",
       "kind": "class",
-      "name": "SecretCipher",
+      "name": "ModelSecrets · KmsSecret",
       "stereotype": "防腐层",
       "at": [
         3.5,
         2.05
       ],
-      "responsibility": "在加载租户快照时用主密钥解密 gw_account.secret_cipher，调用热路径上不再重复执行密码学运算。",
+      "responsibility": "快照里只放供应商密钥的 KMS 密文；转发请求的那一刻才经它解密，明文在内存里留 5 分钟，KMS 用不了时用旧值。所以在 KMS 上停用密钥版本、去掉调用方，最多晚 5 分钟生效，不用等配置变化。",
       "methods": [
         [
           "+",
-          "decrypt(ciphertext) -> str"
+          "account(row) -> KmsSecret"
+        ],
+        [
+          "+",
+          "KmsSecret.reveal() -> 明文"
         ]
-      ]
+      ],
+      "source": "kms.py"
     },
     {
       "id": "watch",
@@ -255,7 +260,7 @@
       "from": "snap",
       "to": "cipher",
       "type": "uses",
-      "description": "加载时解密账号凭据"
+      "description": "包住账号密钥的密文"
     }
   ],
   "capabilities": [

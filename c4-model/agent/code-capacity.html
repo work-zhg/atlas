@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 容量",
-  "description": "目标模型；三个准入点、份额和两张表已实现（capacity.py、ops/capacity.py），类的拆分还没按图做。共用设施按租户分份额：运营中心定租户份额，租户管理员在份额内定每人上限；run、沙箱精确不超，存储是软上限。整体设计见 ../opscenter/design-tenant-isolation.html",
+  "description": "三个准入点、份额和两张表已实现（capacity.py、ops/capacity.py），类的拆分还没按图做。共用设施按租户分份额：运营中心定租户份额，租户管理员在份额内定每人上限；run、沙箱精确不超，存储是软上限。整体设计见 ../opscenter/design-tenant-isolation.html",
   "component": "容量",
-  "package": "容量（目标模型）",
+  "package": "容量",
   "overview": "共用设施分三层管：总容量是部署了多少执行能力和集群资源（执行器每个实例的并发槽位、集群的资源配额，不在这里）；租户份额由运营中心经运营接口定；每人上限是租户设置，由租户管理员在份额以内定。本组件管后两层，回答三个问题：这个租户、这个人还能不能再开一个 run、再开一个沙箱、再存这么多字节。\n\n准入点在调用方：执行器认领 run 时、沙箱供给登记新沙箱时、工作区上传前，各自来问。run 被拒不算失败，留在队列里，兜底任务稍后再试；沙箱和上传被拒直接告诉用户哪一层满了。用量从各自的数据里数（持有租约的 run、没退役的沙箱），不另存计数；只有存储例外，按目录统计较慢，结果记在 storage_usage 里：上传前要判租户份额时、打开工作空间时，按目录实际大小现算并记下，不做定时重算。模型用量不归这里管：模型走租户自己的供应商账号，花的是租户自己的钱。",
   "elements": [
     {
@@ -256,7 +256,7 @@
       ],
       "source": "repositories/capacity.py",
       "stereotype": "领域服务",
-      "responsibility": "数用量，不另存计数：在跑的 run = 本租户持有租约的 run（挂起、排队的不算）；沙箱 = 本租户登记了、还没退役的沙箱；存储 = storage_usage 里的数。在调用方的事务里数，和锁在同一个事务。"
+      "responsibility": "数用量，不另存计数：在跑的 run = 本租户持有租约的 run（挂起、排队的不算；CLI 智能体等人满两分钟也会挂起，本机 CLI 除外）；沙箱 = 本租户登记了、还没退役的沙箱；存储 = storage_usage 里的数。在调用方的事务里数，和锁在同一个事务。"
     },
     {
       "id": "quota",
@@ -493,7 +493,7 @@
       "name": "run 准入",
       "entry": "limits() → admit_run(session, tenant_uuid, user_uuid, limits)",
       "callers": "Run 执行器（RunWorker.try_take，认领 run 的事务里）",
-      "description": "满了 run 留在队列里，界面显示「排队中：本租户（或你）同时运行的任务已满」；挂起、排队的 run 不占份额"
+      "description": "满了 run 留在队列里，界面显示「排队中：本租户（或你）同时运行的任务已满」；挂起、排队的 run 不占份额，所以等人审批的 run 不会把份额占满"
     },
     {
       "name": "沙箱准入",

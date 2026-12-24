@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 基座 · 沙箱内执行",
-  "description": "目标领域模型。沙箱基座：把沙箱里的 execd 包成 SandboxExec 和 FileSession，并按沙箱记活动；调用方只传 sandbox_uuid，令牌不出基座。领域总览见 code-sandbox.html",
+  "description": "沙箱基座：把沙箱里的 execd 包成 SandboxExec 和 FileSession，并按沙箱记活动；调用方只传 sandbox_uuid，令牌不出基座。领域总览见 code-sandbox.html",
   "component": "沙箱",
-  "package": "沙箱 · 基座 · 沙箱内执行（目标模型）",
+  "package": "沙箱 · 基座 · 沙箱内执行",
   "overview": "沙箱内执行包住沙箱里的 execd：探测就绪、后台提交命令、按游标读增量输出、查状态、中断、取资源使用，以及读写沙箱里的文件。调用方只传 sandbox_uuid：execd 的地址和令牌由这里经生命周期的 access 取得，并在进程内缓存，令牌不出基座。\n\n它还按沙箱记活动：经它提交的命令记进账本，跑完的划掉；提交命令、命令结束、打开文件各算一次活动（命令在跑时本来就算忙，读输出不再另记）。调用方用 activity 问「有没有命令在跑、闲了多久」，不用自己记；账本里残留的命令由这里逐个向 execd 确认。闲多久算闲置、闲了怎么办，由调用方决定。\n\n它不管重放、重连次数、卡死判定这些执行策略，那些在命令执行领域。execd 的协议细节——后台模式、SSE 里的 init 事件、游标其实是字节偏移、不认识的命令有 404 和 400 两种回法、没有「列出命令」的接口、CPU 指标的统计口径——都在这里翻译。调用方是命令执行（跑命令）、原生沙箱（就绪探测、闲置判断）和工作区（读写文件）。",
   "elements": [
     {
@@ -40,7 +40,7 @@
       "kind": "interface",
       "name": "SandboxExec",
       "stereotype": "对外接口",
-      "source": "无：ExecdClient / ExecdFiles 在 sandbox.py、provision.py、oss.py 里拿 SandboxEndpoint 的地址和令牌各自 new",
+      "source": "sandbox/base/execution/ports.py",
       "responsibility": "沙箱内执行的入口：探测 execd 是否就绪，提交、跟随、中断后台命令，取资源使用，打开文件会话，并回答这个沙箱有没有命令在跑、闲了多久。参数里只有 sandbox_uuid，没有地址和令牌；沙箱已不在时抛 SandboxGone。",
       "attributes": [
         [
@@ -100,7 +100,7 @@
       "kind": "interface",
       "name": "FileSession",
       "stereotype": "对外接口",
-      "source": "execd.ExecdFiles 的方法",
+      "source": "sandbox/base/execution/ports.py",
       "responsibility": "一次文件操作会话（同步，复用一个连接池）：查大小、下载、上传、递归列出、删除。路径是沙箱里的绝对路径；不存在时返回 None 或空列表，不抛异常。",
       "methods": [
         [
@@ -138,7 +138,7 @@
       "kind": "class",
       "name": "CommandSpec",
       "stereotype": "值对象",
-      "source": "ExecdClient.start 的参数",
+      "source": "sandbox/base/execution/values.py",
       "responsibility": "要执行的命令：shell 命令行、工作目录、超时。超时为 None 表示不限时。",
       "attributes": [
         [
@@ -164,7 +164,7 @@
       "kind": "class",
       "name": "LogChunk",
       "stereotype": "值对象",
-      "source": "ExecdClient.logs 返回的 (bytes, int)",
+      "source": "sandbox/base/execution/values.py",
       "responsibility": "一段增量输出和下次接着读的游标。游标原样来自 execd 的响应头，调用方只保存、回传，不做运算。",
       "attributes": [
         [
@@ -186,7 +186,7 @@
       "kind": "class",
       "name": "CommandStatus",
       "stereotype": "值对象",
-      "source": "ExecdClient.status 返回的 dict",
+      "source": "sandbox/base/execution/values.py",
       "responsibility": "命令现在的状态：是否在跑、退出码、启动错误。有错误但没有退出码，说明命令根本没启动起来。",
       "attributes": [
         [
@@ -218,7 +218,7 @@
       "kind": "class",
       "name": "ResourceUsage",
       "stereotype": "值对象",
-      "source": "ExecdClient.cpu_pct 返回的 float",
+      "source": "sandbox/base/execution/values.py",
       "responsibility": "沙箱的 CPU 使用率，带统计口径：sandbox 是沙箱自己的 cgroup，node 是整个节点。口径按部署的 OpenSandbox 版本和是否设了资源上限给出。",
       "attributes": [
         [
@@ -246,7 +246,7 @@
       "kind": "class",
       "name": "ExecdChannel",
       "stereotype": "防腐层",
-      "source": "execd.ExecdClient、provision.SandboxProvisioner._ready 里的 /ping",
+      "source": "sandbox/base/execution/execd.py",
       "responsibility": "SandboxExec 的 execd 实现。按 sandbox_uuid 经生命周期的 access 取 execd 的地址和令牌，进程内缓存，连不上就作废重取；取不到抛 SandboxGone。POST /command 带 background，读 SSE 到 init 事件拿到命令 id，init 之前断开翻成 SubmitUnknown；状态 404、日志 400 都翻成 CommandGone；按配置的口径包装 /metrics。活动也在这里记：拿到命令 id 后记进账本，查到命令已结束或 CommandGone 时划掉并记一次活动，打开文件时记一次活动；activity 时把账本里的命令逐个查 status 确认。",
       "attributes": [
         [
@@ -290,7 +290,7 @@
       "kind": "class",
       "name": "ExecdFileSession",
       "stereotype": "防腐层",
-      "source": "execd.ExecdFiles",
+      "source": "sandbox/base/execution/execd.py",
       "responsibility": "FileSession 的 execd 实现：由 ExecdChannel 带着解析好的地址和令牌创建，调 /files/info、/files/download、/files/upload（metadata 加文件两段）、/files/search（pattern **，只留文件）、DELETE /files；404 翻成不存在。",
       "attributes": [
         [
@@ -331,7 +331,7 @@
       "kind": "class",
       "name": "SandboxActivity",
       "stereotype": "值对象",
-      "source": "无：现在是 SandboxProvisioner._still_running 加 SandboxRoutes.idle_for",
+      "source": "sandbox/base/execution/values.py",
       "responsibility": "一个沙箱此刻的活动：确认过仍在跑的命令，和最近一次活动的时间。有命令在跑就算忙；闲了多久从最近一次活动算起。",
       "attributes": [
         [
@@ -363,7 +363,7 @@
       "kind": "class",
       "name": "ActivityLedger",
       "stereotype": "仓储",
-      "source": "SandboxRoutes 的 atlas:sbx:running: / atlas:sbx:active: 键（现在按工作区记，由原生沙箱写）",
+      "source": "sandbox/base/execution/ledger.py",
       "responsibility": "每个沙箱的运行中命令集合和最近活动时间，存在 Redis，按 sandbox_uuid 分键，多个副本共用。键在每次写入和确认时续期（7 天）：沙箱删了就没人再写，键自然过期，不用谁来清。划掉残留记录不算活动；没有活动记录时（刚建、或 Redis 丢了），从第一次查询时开始计时，只会让回收变晚。",
       "methods": [
         [
@@ -502,57 +502,49 @@
       "name": "探测就绪",
       "entry": "ping(sandbox_uuid)",
       "callers": "原生沙箱（NativeSandboxKind.ready）",
-      "description": "/ping 回话就算就绪。沙箱刚建好时 execd 可能还没起来",
-      "source": "SandboxProvisioner._ready"
+      "description": "/ping 回话就算就绪。沙箱刚建好时 execd 可能还没起来"
     },
     {
       "name": "提交后台命令",
       "entry": "start(sandbox_uuid, cmd)",
       "callers": "命令执行",
-      "description": "读到 init 事件就返回命令 id，此后命令和连接无关；init 之前断开抛 SubmitUnknown（命令可能已经开始）",
-      "source": "ExecdClient.start"
+      "description": "读到 init 事件就返回命令 id，此后命令和连接无关；init 之前断开抛 SubmitUnknown（命令可能已经开始）"
     },
     {
       "name": "读增量输出",
       "entry": "read(sandbox_uuid, cmd_id, cursor)",
       "callers": "命令执行",
-      "description": "游标之后的输出和下一个游标；命令完成后输出保留 24 小时",
-      "source": "ExecdClient.logs"
+      "description": "游标之后的输出和下一个游标；命令完成后输出保留 24 小时"
     },
     {
       "name": "查命令状态",
       "entry": "status(sandbox_uuid, cmd_id)",
       "callers": "命令执行",
-      "description": "是否在跑、退出码、启动错误；execd 不认识这个 id 时抛 CommandGone",
-      "source": "ExecdClient.status"
+      "description": "是否在跑、退出码、启动错误；execd 不认识这个 id 时抛 CommandGone"
     },
     {
       "name": "中断命令",
       "entry": "interrupt(sandbox_uuid, cmd_id)",
       "callers": "命令执行（卡死、取消）",
-      "description": "execd 先 SIGTERM 整个进程组，宽限后 SIGKILL",
-      "source": "ExecdClient.interrupt"
+      "description": "execd 先 SIGTERM 整个进程组，宽限后 SIGKILL"
     },
     {
       "name": "取资源使用",
       "entry": "usage(sandbox_uuid)",
       "callers": "命令执行（卡死判定）",
-      "description": "CPU 使用率和统计口径；取不到返回 None",
-      "source": "ExecdClient.cpu_pct"
+      "description": "CPU 使用率和统计口径；取不到返回 None"
     },
     {
       "name": "查活动",
       "entry": "activity(sandbox_uuid)",
       "callers": "原生沙箱（闲置回收）",
-      "description": "账本里的命令逐个向 execd 确认：跑完的、execd 不认识的划掉（不算活动），问不到就当它还在跑；返回仍在跑的命令和最近活动时间。活动不用调用方记，提交命令、命令结束、打开文件都会自动记一次",
-      "source": "SandboxProvisioner._still_running、SandboxRoutes.idle_for"
+      "description": "账本里的命令逐个向 execd 确认：跑完的、execd 不认识的划掉（不算活动），问不到就当它还在跑；返回仍在跑的命令和最近活动时间。活动不用调用方记，提交命令、命令结束、打开文件都会自动记一次"
     },
     {
       "name": "读写沙箱文件",
       "entry": "open_files(sandbox_uuid) → FileSession",
       "callers": "工作区（沙箱在跑时）、命令执行（直接执行前写文件）",
-      "description": "open_files 是异步的（要取地址和令牌），返回的会话是同步的；upload 返回时文件已经 close，写穿式挂载下已经落盘",
-      "source": "ExecdFiles"
+      "description": "open_files 是异步的（要取地址和令牌），返回的会话是同步的；upload 返回时文件已经 close，写穿式挂载下已经落盘"
     },
     {
       "name": "写私密文件",
@@ -574,7 +566,7 @@
     },
     {
       "decision": "调用方只传 sandbox_uuid，地址和令牌在这里取",
-      "reason": "现在 SandboxEndpoint 带着令牌在路由表（Redis）、工作区、命令执行之间传，谁拿到都能直接调 execd。改成只传 sandbox_uuid 后，令牌只在 ExecdChannel 和生命周期之间流转，都在基座里。"
+      "reason": "地址和令牌要是随着调用传来传去，路由表、工作区、命令执行里谁拿到都能直接调 execd。只传 sandbox_uuid，令牌只在 ExecdChannel 和生命周期之间流转，都在基座里。"
     },
     {
       "decision": "地址和令牌在进程内缓存，连不上就作废重取",
@@ -606,7 +598,7 @@
     },
     {
       "decision": "活动记在沙箱内执行，按沙箱记",
-      "reason": "命令和沙箱里的文件读写都要经过这里，在唯一的入口记，调用方不用记得去记，也漏不掉（现在要靠命令执行和工作区回头通知原生沙箱）。按 sandbox_uuid 记：沙箱重建后 uuid 变了，自然是一本新账；以后共享沙箱，也是按沙箱判断闲不闲。"
+      "reason": "命令和沙箱里的文件读写都要经过这里，在唯一的入口记，调用方不用记得去记，也漏不掉。按 sandbox_uuid 记：沙箱重建后 uuid 变了，自然是一本新账；以后共享沙箱，也是按沙箱判断闲不闲。"
     },
     {
       "decision": "运行中的命令自己记账，查询时逐个确认",

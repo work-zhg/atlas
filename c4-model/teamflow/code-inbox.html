@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：AI TeamFlow - TeamFlow 服务 - 待办与通知",
-  "description": "目标领域模型，只画期望的样子。「等你」现算；按流程事件生成通知、推到团队开的渠道；邮件每天汇总；领域总览见 code-domains.html",
+  "description": "「等你」现算；按流程事件生成通知、推到团队开的渠道；邮件每天汇总；领域总览见 code-domains.html",
   "component": "待办与通知",
   "package": "atlas_teamflow.inbox",
   "overview": "待办与通知回答「现在有什么事在等我」：评审名单里有我、我还没表态的评审。项目流程列表的「等你」列、左侧项目旁的红点都来自这里。待办不存，每次按流程运行的评审现算。数字员工的提问、审批、浏览器接管不进「等你」：它们在节点页的对话里以卡片出现，TeamFlow 不跟随会话事件。\n\n通知按流程事件生成：通知器按事件 id 往后读新事件，事件里写明了该告诉谁，写站内通知，再推到团队打开的渠道（企业微信、钉钉）上这个人绑定的账号；邮件每天汇总一次没处理的待办。团队的通知设置和个人的渠道绑定也归这里。",
@@ -234,7 +234,8 @@
           "+",
           "send(account, message)"
         ]
-      ]
+      ],
+      "source": "还没有实现（issue/design/D22）"
     },
     {
       "id": "ding",
@@ -250,7 +251,8 @@
           "+",
           "send(account, message)"
         ]
-      ]
+      ],
+      "source": "还没有实现（issue/design/D22）"
     },
     {
       "id": "digest",
@@ -267,7 +269,8 @@
           "+",
           "run()"
         ]
-      ]
+      ],
+      "source": "还没有实现（issue/design/D22）"
     },
     {
       "id": "repo",

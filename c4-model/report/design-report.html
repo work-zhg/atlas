@@ -64,7 +64,7 @@
   
   <h1>报表平台设计：只读地从分析库取数，口径和权限只放在数据集上</h1>
   <p class="lead">一句话：<b>报表平台是一个只读的展示系统。平台自己的数据由平台登记好连接，企业直接用；企业自己的库按类型添加（PostgreSQL、Doris、StarRocks）。报表平台只登记连接、只读取数，不知道库里的数据是谁写的；管理员把一张表定义成数据集（字段含义、指标表达式、公开或私有），业务人员在数据集上选维度和指标拼图表、排看板。看板和图表不单独授权，每张图出不出数只看数据集：公开的本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，每个企业的分析库、数据集、看板完全隔开。</b></p>
-  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>。这里画的都是<b>目标模型</b>：报表平台还没有代码。</p>
+  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>。图上的都已经实现，类名、表名和代码里的一样。</p>
 
   <h2>先认识几个词</h2>
   <table>

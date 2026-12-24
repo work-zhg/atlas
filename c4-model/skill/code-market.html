@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：技能应用 - 技能服务 - 技能市场",
-  "description": "目标领域模型，只画期望的样子。产品自带的技能：运营中心发布、标默认安装、下架，租户拷贝安装；领域总览见 code-domains.html",
+  "description": "产品自带的技能：运营中心发布、下架，租户拷贝安装；领域总览见 code-domains.html",
   "component": "技能市场",
   "package": "atlas_skill.market",
-  "overview": "技能市场放产品自带的技能（浏览器、computer use……），不属于任何租户。运营中心经运营接口上传一个版本，发布即生效（运营中心就是审核人），版本号在市场里递增；标了「默认安装」的，开通租户时拷最新的已发布版本进去。租户里的技能审核人也能在管理页上看市场、装某个版本。\n\n它只管市场自己的两张表。装进租户的那一步交给技能版本：拷到本租户的发布区、登记成来源 market 的已发布版本，之后审计、停用都在租户里。包的读取和检查用包检查，对象的读写用技能仓库。",
+  "overview": "技能市场放产品自带的技能（浏览器、computer use……），不属于任何租户。运营中心经运营接口上传一个版本，发布即生效（运营中心就是审核人），版本号在市场里递增；新企业装哪些不在这里定：Atlas 开通企业时按自己的配置列出要装的，调内部接口来装。租户里的技能审核人也能在管理页上看市场、装某个版本。\n\n它只管市场自己的两张表。装进租户的那一步交给技能版本：拷到本租户的发布区、登记成来源 market 的已发布版本，之后审计、停用都在租户里。包的读取和检查用包检查，对象的读写用技能仓库。",
   "elements": [
     {
       "id": "svc",
@@ -44,11 +44,11 @@
         1.6,
         0.35
       ],
-      "responsibility": "技能市场的唯一入口。市场侧：上传一个版本直接发布（内容扫描照做、结果记下）、改默认安装、下架、列全部。租户侧（在租户的上下文里调）：市场里还能装的、本租户已经装了哪些版本；把一个版本装进本租户（幂等）、按 slug@版本 装一批（空 = 装全部默认安装的）。",
+      "responsibility": "技能市场的唯一入口。市场侧：上传一个版本直接发布（内容扫描照做、结果记下）、下架、列全部。租户侧（在租户的上下文里调）：市场里还能装的、本租户已经装了哪些版本；把一个版本装进本租户（幂等）、按清单装一批，装不上的逐个说明原因、不影响别的。",
       "methods": [
         [
           "+",
-          "publish(pkg, *, actor, install_by_default) -> MarketSkillVersion"
+          "publish(pkg, *, actor) -> MarketSkillVersion"
         ],
         [
           "+",
@@ -65,6 +65,10 @@
         [
           "+",
           "install_many(refs, *, actor)"
+        ],
+        [
+          "+",
+          "install_listed(refs, *, actor) -> 装上的、没装上的原因"
         ]
       ]
     },
@@ -77,11 +81,11 @@
         0.1,
         2.15
       ],
-      "responsibility": "市场里的一个技能：slug 全局唯一（市场不分租户）；标了默认安装的，开通租户时由初始化项「默认技能」装最新的已发布版本。",
+      "responsibility": "市场里的一个技能：slug 全局唯一（市场不分租户）。",
       "attributes": [
         [
           "+",
-          "slug（全局唯一）· install_by_default · created_by"
+          "slug（全局唯一）· created_by"
         ]
       ]
     },
@@ -112,15 +116,21 @@
     },
     {
       "id": "ref",
-      "kind": "class",
-      "name": "SkillRef",
+      "kind": "function",
+      "name": "parse_ref",
       "stereotype": "值对象",
       "at": [
         3.3,
         3.75
       ],
       "responsibility": "给租户装时的写法：slug 或 slug@版本；缺版本 = 最新的已发布版本。",
-      "methods": null
+      "methods": [
+        [
+          "+",
+          "parse_ref('slug' | 'slug@版本') -> (slug, 版本 | None)"
+        ]
+      ],
+      "source": "market/service.py"
     },
     {
       "id": "ops",
@@ -135,11 +145,11 @@
       "methods": [
         [
           "+",
-          "发布、改默认、下架"
+          "发布、下架"
         ],
         [
           "+",
-          "创建租户（TenantLifecycle.create）：装默认技能"
+          "创建租户（TenantLifecycle.create）：给了 skills 就装这些"
         ]
       ]
     },
@@ -214,13 +224,30 @@
           "put_market(slug, version, files)"
         ]
       ]
+    },
+    {
+      "id": "inner",
+      "kind": "class",
+      "name": "内部接口",
+      "external": true,
+      "source": "入口组件",
+      "at": [
+        4.6,
+        -1.15
+      ],
+      "methods": [
+        [
+          "+",
+          "Atlas 按清单装技能"
+        ]
+      ]
     }
   ],
   "relationships": [
     {
       "from": "ops",
       "to": "svc",
-      "description": "发布、下架；开通时装默认"
+      "description": "发布、下架；补建时装"
     },
     {
       "from": "mgmt",
@@ -230,7 +257,7 @@
     {
       "from": "svc",
       "to": "mskill",
-      "description": "creates、改默认"
+      "description": "creates"
     },
     {
       "from": "svc",
@@ -263,18 +290,23 @@
       "from": "svc",
       "to": "store",
       "description": "写市场"
+    },
+    {
+      "from": "inner",
+      "to": "svc",
+      "description": "新企业要装的"
     }
   ],
   "capabilities": [
     {
       "name": "发布到市场",
-      "entry": "publish(pkg, *, actor, install_by_default)",
+      "entry": "publish(pkg, *, actor)",
       "callers": "运营接口、运维命令行（market publish）",
       "description": "包检查第 1、2 层不过直接拒；内容和市场里已有的某版完全相同就拒；版本号 = 最大 + 1；写到 _market/skills/，发布即生效"
     },
     {
-      "name": "默认安装、下架",
-      "entry": "set_default · revoke",
+      "name": "下架",
+      "entry": "revoke",
       "callers": "运营接口",
       "description": "下架必须写原因：不能再装，已经装进租户的不动"
     },
@@ -286,8 +318,8 @@
     },
     {
       "name": "装进租户",
-      "entry": "install · install_many",
-      "callers": "管理接口（skill:review）、运营接口的创建租户（初始化项「默认技能」：开通、补做初始化时装默认的；补建时参数 skills）、运维命令行",
+      "entry": "install · install_many · install_listed",
+      "callers": "管理接口（skill:review）；内部接口（Atlas 开通企业时按它的配置装）；运营接口的创建租户（补建时给了 skills 才装）；运维命令行",
       "description": "已下架的不能装；交给技能版本拷进本租户、登记成来源 market 的已发布版本；装过就不重复装"
     }
   ],
@@ -313,8 +345,8 @@
       "reason": "租户自己已有同名、来源不是 market 的技能时安装报冲突，不覆盖租户自己的技能。"
     },
     {
-      "decision": "默认安装在开通租户时做",
-      "reason": "运营中心开通租户的第三步调运营接口装全部默认安装的；系统参数指向的版本租户没装会让运行失败，所以开通时就装好。"
+      "decision": "新企业装哪些技能不在市场里标，由 Atlas 按它的配置来要",
+      "reason": "「新企业有什么」要一处说清：技能、MCP 服务、通用助手都写在 Atlas 的配置里，技能市场只管把清单上的装好。一个装不上不影响别的，逐个说明原因。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。人员字段存用户中心用户 id 的字符串。市场的两张表不归租户（没有 tenant_uuid）。",

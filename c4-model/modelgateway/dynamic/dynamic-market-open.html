@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：模型平台 - 开通企业时添加模型市场里默认的模型",
-  "description": "目标模型。运营人员开通、来访者自助注册走同一个开通流程：用户中心建好企业后，运营中心在后台依次调各系统的「创建」；模型平台的「创建」按初始化开关执行初始化项「默认模型」：添加全部上架中、且「开通时默认添加」的市场模型。之后 Atlas 的初始化项用它建好通用助手（../../agent/dynamic/dynamic-tenant-setup-atlas.html）。注册人进 Atlas 时已经有能用的模型和通用助手。整体设计见 ../design-model-market.html；开通流程见 ../../opscenter/dynamic/dynamic-tenant-open.html；新租户初始化见 ../../opscenter/design-tenant-setup.html",
+  "description": "运营人员开通、来访者自助注册走同一个开通流程：用户中心建好企业后，运营中心在后台依次调各系统的「创建」；模型平台的「创建」按初始化开关执行初始化项「默认模型」：添加全部上架中、且「开通时默认添加」的市场模型。之后 Atlas 的初始化项用它建好通用助手（../../agent/dynamic/dynamic-tenant-setup-atlas.html）。注册人进 Atlas 时已经有能用的模型和通用助手。整体设计见 ../design-model-market.html；开通流程见 ../../opscenter/dynamic/dynamic-tenant-open.html；新租户初始化见 ../../opscenter/design-tenant-setup.html",
   "boundaries": [
     {
       "id": "mpsys",
@@ -127,7 +127,7 @@
       "technology": "JSON/HTTP（运营接口，签名，幂等键）",
       "details": {
         "example": "{\"setup\": {\"default_models\": true}, \"basics\": {\"admin_uuid\": \"<张三>\", \"apps\": [\"atlas\"]}}",
-        "note": "初始化开关来自开通单或注册方案的「初始化」一段（默认开）；和技能的「默认技能」、Atlas 的「通用助手」是同一套机制。模型平台在 Atlas 之前做：系统登记里 Atlas 依赖模型平台。"
+        "note": "初始化开关来自开通单或注册方案的「初始化」一段（默认开）；和 Atlas 的「技能」「通用助手」是同一套机制。模型平台在 Atlas 之前做：系统登记里 Atlas 依赖模型平台。"
       }
     },
     {

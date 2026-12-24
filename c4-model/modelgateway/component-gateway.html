@@ -229,6 +229,17 @@
         4.85,
         7.75
       ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理 KMS",
+      "color": "#6d4c41",
+      "description": "平台统一的钥匙柜：替各应用加密、解密要取回原文的机密，按「密钥 × 调用方 × 操作」授权并记审计；密文仍存在应用自己的库里。",
+      "at": [
+        7.0,
+        3.75
+      ]
     }
   ],
   "relationships": [
@@ -391,6 +402,12 @@
       "description": "绑定校验后 IP 直连或经出网代理转发",
       "technology": "HTTPS + SSE",
       "labelAt": 0.65
+    },
+    {
+      "from": "format",
+      "to": "kms",
+      "description": "转发前解密供应商密钥（内存里留 5 分钟）",
+      "technology": "JSON/HTTP"
     }
   ]
 }

@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - CLI 进程",
-  "description": "目标领域模型，只画期望的样子、不对照现状。CLI 子进程的拉起、握手、退出监视与重启节制，以及 ACP 客户端。",
+  "description": "CLI 子进程的拉起、握手、退出监视与重启节制，以及 ACP 客户端。",
   "component": "bridge",
-  "package": "bridge · CLI 进程（目标模型）",
+  "package": "bridge · CLI 进程",
   "overview": "CLI 进程是 bridge 面向 CLI 的那一侧，和上游通道一上一下。它把 CLI 适配器（Node 进程，如 claude-agent-acp，内含 Claude Code）作为子进程拉起，经 stdin / stdout 说 ACP v1：握手、开关会话、发 prompt、取消、设模式；CLI 的内容更新、权限请求和意外退出经 CliEvents 交给 CLI 会话。它还管进程本身：白名单环境、指定用户、整组终止、退出只报一次、重启有节制。\n\n它不知道会话和轮次：进程重启后恢复哪个会话由 CLI 会话决定，一轮的时限由一轮领域管；也不理解内容更新，原始 JSON 原样交出。",
   "elements": [
     {
@@ -129,7 +129,7 @@
       "attributes": [
         [
           "+",
-          "argv · cwd = /workspace"
+          "argv · cwd = 会话的工作目录"
         ],
         [
           "+",
@@ -204,7 +204,7 @@
       "kind": "interface",
       "name": "CliEvents",
       "stereotype": "扩展点",
-      "responsibility": "CLI 的输出交给谁，由 CLI 会话领域实现：内容更新、权限请求（必须返回结果）、意外退出。只此一个定义（现在 agent 层和 session 层各写了一份结构相同的接口）。",
+      "responsibility": "CLI 的输出交给谁，由 CLI 会话领域实现：内容更新、权限请求（必须返回结果）、意外退出。只此一个定义，agent 层和 session 层用同一个。",
       "methods": [
         [
           "+",

@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：API 网关 - 网关服务",
-  "description": "目标模型：按 OpenResty 处理一个请求的阶段拆成 8 个组件。TLS 与站点、入口与边界防护、白名单路由表、流式转发是 Nginx 配置（由路由表生成）；访问阶段编排、JWT 认证器、公钥环、登录失败封禁是 Lua 模块（atlas_gw.*）。网关是宿主机上的进程，所有上游都发给集群里的内部 Ingress（固定 ClusterIP），按服务名拼内部域名写进 Host；热路径只花 CPU，不连 Redis、不调用户中心。详图见 code-*.html",
+  "description": "按 OpenResty 处理一个请求的阶段拆成 8 个组件。TLS 与站点、入口与边界防护、白名单路由表、流式转发是 Nginx 配置（由路由表生成）；访问阶段编排、JWT 认证器、公钥环、登录失败封禁是 Lua 模块（atlas_gw.*）。网关是宿主机上的进程，所有上游都发给集群里的内部 Ingress（固定 ClusterIP），按服务名拼内部域名写进 Host；热路径只花 CPU，不连 Redis、不调用户中心（只有登录接口在开了几台网关时用 Redis 合计失败次数）。详图见 code-*.html",
   "system": "API 网关",
   "container": "网关服务",
   "elements": [
@@ -129,9 +129,9 @@
     {
       "id": "ipBan",
       "kind": "component",
-      "technology": "Lua（atlas_gw.ban，rewrite_by_lua + log_by_lua）",
+      "technology": "Lua（atlas_gw.ban，登录路由的 access_by_lua + log_by_lua）",
       "name": "登录失败封禁",
-      "description": "每个请求（所有站点）进 location 后先查这个 IP 是否被封，被封 → 403 IP_BLOCKED。登录接口（路由表里标了 login）回 401 时，在 log 阶段给这个 IP 记一次失败；10 分钟内满 20 次封 30 分钟。别的 401 不数（令牌过期是正常刷新）。计数和封禁表在共享内存，reload 不丢；白名单网段不计不封；本机 127.0.0.1:8081 可查看、解封。",
+      "description": "只管登录接口（路由表里标了 login 的）。进来先查封禁：这个 IP 被封 → 403 IP_BLOCKED；这个账号在这个 IP 上被封 → 403 LOGIN_BLOCKED。回 401 时在 log 阶段记失败：10 分钟内同一 IP 上同一账号满 10 次、同一 IP 满 100 次，各封 30 分钟。已登录的请求不拦，别的 401 不数。计数放共享内存；开了几台网关时放 Redis 合计。白名单网段不计不封；本机 127.0.0.1:8081 可查看、解封。",
       "at": [
         -0.45,
         2.35
@@ -234,14 +234,9 @@
       "technology": "JSON/HTTP"
     },
     {
-      "from": "tls",
-      "to": "ipBan",
-      "description": "每个请求先查封禁表（所有站点）"
-    },
-    {
       "from": "routes",
       "to": "ipBan",
-      "description": "登录接口的 location：log 阶段回 401 记一次失败"
+      "description": "登录接口：转发前查封禁，回 401 记一次失败"
     }
   ]
 }

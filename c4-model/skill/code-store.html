@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：技能应用 - 技能服务 - 技能仓库",
-  "description": "目标领域模型，只画期望的样子。技能包在对象存储里的布局、写草稿、发布拷贝和核对；本领域没有自己的表，领域总览见 code-domains.html",
+  "description": "技能包在对象存储里的布局、写草稿、发布拷贝和核对；本领域没有自己的表，领域总览见 code-domains.html",
   "component": "技能仓库",
   "package": "atlas_skill.store",
   "overview": "技能仓库管技能包放在哪、怎么搬。上传的包先进草稿区，审查通过后拷到发布区成为不可变的版本，草稿随后删掉。发布区的布局同时是给运行时的契约：Atlas 建会话时直接从这里把包拷进会话。\n\n它不决定什么时候发布、版本号是几（技能版本），也不检查包的内容（包检查）。",
@@ -139,22 +139,19 @@
     },
     {
       "id": "conf",
-      "kind": "class",
-      "name": "StoreConfig",
-      "stereotype": "值对象",
+      "kind": "function",
+      "name": "make_storage",
+      "stereotype": "工厂",
       "at": [
         1.65,
         3.25
       ],
-      "responsibility": "对象存储的地址、桶和凭据。正式环境本服务单独一组凭据，能写 _skills/ 和 _skills_drafts/；运行时那组只读 _skills/。没配就不工作，不回落本地目录。",
-      "attributes": [
+      "responsibility": "按对象存储的地址、桶和凭据建 S3SkillStorage。正式环境本服务单独一组凭据，能写 _skills/ 和 _skills_drafts/；运行时那组只读 _skills/。没配就不工作，不回落本地目录。",
+      "source": "store/objects.py",
+      "methods": [
         [
           "+",
-          "endpoint · bucket · region · addressing_style"
-        ],
-        [
-          "-",
-          "access_key_id · access_key_secret"
+          "make_storage(settings) -> S3SkillStorage"
         ]
       ]
     },
@@ -287,7 +284,7 @@
     },
     {
       "decision": "草稿、发布区可以和会话工作区共用一个桶",
-      "reason": "按前缀隔开就够；112 上就是 atlas-dev 一个桶。分桶的话，权限可以按桶给，更干净。"
+      "reason": "按前缀隔开就够，一个桶放得下。分桶的话，权限可以按桶给，更干净。"
     },
     {
       "decision": "第一层目录是租户，删租户只删自己的子目录",

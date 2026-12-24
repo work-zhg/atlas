@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：模型平台 - 管理平台 - 模型与线路",
-  "description": "目标模型：模型与线路功能组件（内聚统一的 /api/v1/models 路由与 ModelRegistry），消除管理端与内部应用的重复模型目录接口；领域总览见 code-domains.html。",
+  "description": "模型与线路功能组件（内聚统一的 /api/v1/models 路由与 ModelRegistry），消除管理端与内部应用的重复模型目录接口；领域总览见 code-domains.html。",
   "component": "模型与线路",
   "package": "atlas_modelgateway.registry",
   "overview": "模型与线路组件管理租户对外暴露的模型、能力承诺、统一单价与多账号优先级/权重线路，并通过单一的 /api/v1/models* 功能接口对外服务。\n\n模型目录查询 GET /api/v1/models 不再按调用方拆成两套接口，而是根据入站调用主体返回对应投影：模型管理员看到全部模型、线路与冷却状态；普通员工看到自己可选的公有及已获授权私有模型；受信任内部应用（携带 X-Caller-App）看到本租户全部已启用可调用的模型与能力规格。保存时校验登记的能力：至少一个接口、参数登记合法、定制参数只用于这个模型线路上的账号。每条线路选一种参数写法（不选按账号供应商的默认写法）；线路做不做得到登记的能力由管理员负责。",

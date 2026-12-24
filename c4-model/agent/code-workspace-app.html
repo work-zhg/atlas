@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 工作区 - 应用工作空间",
-  "description": "目标领域模型，只画期望的样子。业务应用（现在是 AI TeamFlow）向平台要的目录：按应用给的编号登记、挂给以数字员工为权限的会话、经文件接口读写、释放；文件读写见 code-workspace.html，整体设计见 sandbox/design-workspace-subject.html",
+  "description": "业务应用（现在是 AI TeamFlow）向平台要的目录：按应用给的编号登记、挂给以数字员工为权限的会话、经文件接口读写、释放；文件读写见 code-workspace.html，整体设计见 sandbox/design-workspace-subject.html",
   "component": "工作区",
   "package": "atlas_agent.app_workspaces",
   "overview": "应用工作空间是业务应用为自己的一件事向 Agent 平台要的一块目录，不属于任何人或数字员工。TeamFlow 每条流程一个，叫流程空间：几个节点由不同的数字员工执行，都在这一个目录里读写。应用按自己生成的编号申请（同一个编号重复申请得到同一个），平台登记它属于哪个应用、哪个租户，目录是 {应用}/{编号}/。\n\n建会话时，应用可以把它指定为会话的工作目录：只限以数字员工为权限的智能体，会话的沙箱建时把它挂到 /space。应用还经文件接口列、读、写、查它里面的文件（直连对象存储），用完释放：删目录、标已释放。谁能看、谁能传归应用判（TeamFlow 按团队权限）；平台只认调用方是不是这个应用、租户对不对得上。",

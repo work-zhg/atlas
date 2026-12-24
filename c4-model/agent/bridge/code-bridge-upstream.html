@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 会话 Pod - bridge - 上游通道",
-  "description": "目标领域模型，只画期望的样子、不对照现状。bridge 一侧的 atlas.host.v1：握手、单连接、指令分派、带序号的发送与补发、有界缓冲。",
+  "description": "bridge 一侧的 atlas.host.v1：握手、单连接、指令分派、带序号的发送与补发、有界缓冲。",
   "component": "bridge",
-  "package": "bridge · 上游通道（目标模型）",
+  "package": "bridge · 上游通道",
   "overview": "上游通道是 bridge 面向 server 的那一侧，和 CLI 运行时的上游连接领域是一对。它保证两件事：server 的指令送到 CLI 会话、错误码统一；bridge 发出的消息按会话内连续的序号到达 server，断线、server 换实例接管、补发和已收到的重叠，都不丢、不乱序。做法是所有发往 server 的消息都经 Outbox：分配序号、保留到确认、新连接 attach 后从确认点之后补发；缓冲有界，连接在时背压，断开时淘汰最老的内容更新并如实记下缺口。\n\n它不认识会话的状态机，只经 SessionCommands 运送指令、问现状；也不理解 CLI 的内容，内容更新原样装在 agent.update 里。",
   "elements": [
     {
@@ -399,7 +399,7 @@
   "decisions": [
     {
       "decision": "通道不认识会话：只依赖 SessionCommands，会话那边只依赖 UpstreamOutbox",
-      "reason": "现在 UpstreamServer、UpstreamConnection、dispatch 直接拿着 HostSession，attach 的补发计划又由 HostSession 去问 Outbox，两边互相伸手。通道只管「消息按序到达、断线可补」，会话只管状态；依赖单向，换一种传输或单测会话都不牵连对方。"
+      "reason": "断线重连时，通道要按会话的进度补发，会话要往通道里写消息；直接拿着对方就互相伸手。通道只管「消息按序到达、断线可补」，会话只管状态；依赖单向，换一种传输或单测会话都不牵连对方。"
     },
     {
       "decision": "bridge 发的每条消息都带会话内连续的序号，保留到 server 确认",

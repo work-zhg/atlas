@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 沙箱 - 会话 Pod",
-  "description": "目标领域模型，只画期望的样子、不对照现状。建立在沙箱基座之上（code-sandbox-base-*.html）。外部 CLI 智能体的会话 Pod：按会话要 Pod，Pod 归会话的文件主体、由通用供给管理；以人为权限的按人共用 Pod、每个会话一个槽位，以数字员工为权限的一棵会话树（会话和它派出的子孙会话）一个 Pod；凭据由凭据组件授权后传入、经 Credential Vault 注入，SSH 私钥等私密文件每轮写进 HOME，交给运行时的是 bridge 服务令牌。整体设计见 design-workspace-subject.html",
+  "description": "建立在沙箱基座之上（code-sandbox-base-*.html）。外部 CLI 智能体的会话 Pod：按会话要 Pod，Pod 归会话的文件主体、由通用供给管理；以人为权限的按人共用 Pod、每个会话一个槽位，以数字员工为权限的一棵会话树（会话和它派出的子孙会话）一个 Pod；凭据由凭据组件授权后传入、经 Credential Vault 注入，SSH 私钥等私密文件每轮写进 HOME，交给运行时的是 bridge 服务令牌。整体设计见 design-workspace-subject.html",
   "component": "沙箱",
-  "package": "沙箱 · 会话 Pod（目标模型）",
+  "package": "沙箱 · 会话 Pod",
   "overview": "会话 Pod 是外部 CLI 智能体（经 bridge 接入）的运行环境。它按会话要 Pod：换算成通用供给的业务时，业务类型是 CLI_AGENT，业务 id 是这个会话的 uuid，主体是会话记下的文件主体；Pod 本身归主体，由通用供给管理。\n\n以人为权限：这个人的 CLI 会话共用一个 Pod，每个会话占一个槽位、起自己的 bridge（端口 8900 + 槽位）；Pod 挂整个 {人}/ 到 /data，规格里没有会话信息，bridge 起来时才带上会话和工作目录。以数字员工为权限：一棵会话树一个 Pod（共享键带上根会话），挂 {数字员工}/ 到 /data，工作目录是应用工作空间时另挂到 /space。CLI 的 HOME 记录在 {主体}/home/.claude，Pod 重建后 CLI 能接着上次的会话。\n\nCLI 镜像、模型接入和凭据都由调用方准备好、作为参数传进来：镜像和模型来自这一轮的 Agent 版本快照，凭据由凭据组件的下发领域按「以谁的身份运行」排好（TurnCredentials）；它不判断谁能用哪份凭据。令牌、账号密码经 Credential Vault 注入，不进 Pod；私密文件（HomeSecrets）和环境变量（SandboxEnv）每轮起 bridge 前写进沙箱。交给 CLI 运行时的是 bridge 的地址和服务令牌，不是 execd 令牌。调用方是 CLI 运行时（每轮一次）、会话管理 · 会话（删除级联）和维护任务。",
   "elements": [
     {

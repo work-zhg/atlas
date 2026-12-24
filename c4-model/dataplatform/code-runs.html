@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 任务运行",
-  "description": "目标领域模型，只画期望的样子。一次运行的一生：等上游、排队、被领走、成功或失败，以及执行器挂了怎么接手。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "一次运行的一生：等上游、排队、被领走、成功或失败，以及执行器挂了怎么接手。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "任务运行",
   "package": "atlas_dataplatform.runs",
   "overview": "运行表同时就是任务队列：调度把一条运行从「等上游」改成「排队」，执行器从「排队」里领。不另外用消息队列，因为「能不能跑」「谁在跑」「跑到哪了」本来就要存进数据库，两处各存一份反而会对不上。\n\n领取带租约：执行器领走一条，在上面写自己的名字和到期时间（60 秒），干活期间每 20 秒续一次。执行器挂了，没人续，60 秒后别的执行器就能领走。每领一次，尝试号加一。续租、换表、记结果都要带着尝试号，对不上就说明这条已经被别人接走了，自己的结果作废。\n\n举例：执行器甲领走「12-22 调用明细」，尝试号 1，算到一半机器重启。60 秒后执行器乙领走，尝试号变成 2，先停掉甲留在 StarRocks 里的那条 SQL，再重新算。甲要是又活过来，拿着尝试号 1 去换表，会被拒绝。",

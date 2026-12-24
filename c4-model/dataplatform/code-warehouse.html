@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 分析库访问",
-  "description": "目标领域模型，只画期望的样子。给 StarRocks 发语句的唯一入口。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "给 StarRocks 发语句的唯一入口。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "分析库访问",
   "package": "atlas_dataplatform.warehouse",
   "overview": "别的领域说「给这张表开一个 12-22 的临时块」「把它换上去」，这里翻译成 StarRocks 的语句。换版本、换写法只改这里。\n\n接口按用途分成四个，因为用的人不同、权限也不同：建表改列、写入、换块、企业出口。每个接口固定用一个账号：同步账号只管原始库；加工账号能读原始库、管加工库；管理账号能建库、建账号，只在开通和关闭企业时用，不参与每天的运行。\n\n表怎么建也在这里定：每张表都按业务日期一天一块，都带企业编号。按天追加和每天快照的表允许重复行，查重在发布前做；按更新时间合并的表按主键覆盖，先写一张允许重复的落地表，查过再并进去。",

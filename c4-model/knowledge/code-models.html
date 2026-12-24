@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：知识库服务 - 知识库接口 / 入库 worker - 模型接入",
-  "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。本地 / 远程向量与重排模型、对话模型；经模型平台取服务级 Key，带着它调模型网关",
+  "description": "本地 / 远程向量与重排模型、对话模型；经模型平台取服务级 Key，带着它调模型网关",
   "component": "模型接入",
   "package": "atlas_knowledge.models",
   "overview": "模型接入给其他领域提供三类模型：向量（入库、检索、语义分段）、重排（检索）、对话（入库增强、查询理解）。本地的 fastembed 模型打在镜像里；远程模型一律经模型平台——按用途向管理平台取这个租户的服务级客户端 Key，带着它调模型网关的 OpenAI 格式入口，Key 失效就重取。远程调用统一退避重试。\n\n它不缓存向量（向量索引的 CachedEmbedder），不决定什么时候调模型、失败怎么降级（各调用方），也不管模型和 Key 的发放（模型平台）。",
@@ -66,7 +66,7 @@
         0.3,
         1.9
       ],
-      "source": "models/embedding.EmbeddingModel",
+      "source": "models/embedding.py",
       "responsibility": "同步接口（CPU 推理或 HTTP），调用方放线程里跑；维度第一次加载时探测，和索引版本记录的不一致直接报错。",
       "attributes": [
         [
@@ -90,7 +90,7 @@
         2.1,
         1.9
       ],
-      "source": "models/embedding.Reranker",
+      "source": "models/embedding.py",
       "responsibility": "交叉编码打分，同步接口。",
       "methods": [
         [
@@ -108,7 +108,7 @@
         3.4,
         1.9
       ],
-      "source": "models/llm.ChatModel",
+      "source": "models/llm.py",
       "responsibility": "一次「消息进、文本出」的调用（上下文补全、表格摘要、查询理解都只要这个）。失败自己按退避重试，仍失败就抛，由调用方决定降级。",
       "attributes": [
         [
@@ -132,7 +132,7 @@
         -0.65,
         3.5
       ],
-      "source": "models/embedding.FastEmbedModel / FastEmbedReranker",
+      "source": "models/embedding.py",
       "responsibility": "fastembed 本地 ONNX 向量和重排模型（默认 bge-small-zh），模型文件打进镜像，不依赖外网和 Key；开发和小规模用，也是平台不可用时检索仍能工作的底线。",
       "methods": [
         [
@@ -168,7 +168,7 @@
         2.45,
         3.5
       ],
-      "source": "models/remote_models.RemoteReranker",
+      "source": "models/remote_models.py",
       "responsibility": "cohere_compatible：POST /rerank {model, query, documents} → [{index, relevance_score}]（Cohere、Jina、SiliconFlow、Xinference）；tei：POST /rerank {query, texts} → [{index, score}]。",
       "methods": [
         [
@@ -186,7 +186,7 @@
         4.35,
         3.5
       ],
-      "source": "models/model_platform.PlatformChat",
+      "source": "models/model_platform.py",
       "responsibility": "带着服务级客户端 Key 调模型网关的 chat/completions。Key 请求时才取（短缓存），回 401 就重新取一次再试。",
       "methods": [
         [
@@ -228,7 +228,7 @@
         2.45,
         5.1
       ],
-      "source": "models/model_platform.PlatformKeyAuth",
+      "source": "models/model_platform.py",
       "responsibility": "httpx 的认证流程：每个请求带上最新的 Key，模型网关回 401 就重新取一次 Key 再发一次。",
       "methods": [
         [
@@ -246,7 +246,7 @@
         6.3,
         3.5
       ],
-      "source": "models/model_platform.ServiceKeys",
+      "source": "models/model_platform.py",
       "responsibility": "按「类型:编码」从模型平台的管理平台取服务级客户端 Key 和它的可用模型：带当前租户（X-Tenant-Id），按（租户, 客户端）缓存 60 秒；平台不可用时沿用上次取到的，从没取到过的这项能力暂时不可用；平台上没有这把 Key（404）当作不可用而不是故障。取 Key 是同步的，对话在事件循环里经 to_thread 取，平台卡住也不冻住事件循环。",
       "methods": [
         [

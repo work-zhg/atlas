@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：知识库服务 - CLI 智能体经 MCP 网关检索",
-  "description": "目标模型（组件按组件图拆）。CLI 智能体（Claude Code 等）跑在会话 Pod 里，经 MCP 网关调知识库：知识库作为平台服务登记在网关上（REST 转换），网关认 Key、验身份凭据后，写好身份请求头调知识库的检索接口；知识库不区分请求来自网关还是 Atlas，一律按请求头里的 auth-uid 判权限。列库工具（list → 能检索的知识集和库）走同样的网关和检索接口，图中省略",
+  "description": "组件按组件图拆。CLI 智能体（Claude Code 等）跑在会话 Pod 里，经 MCP 网关调知识库：知识库作为平台服务登记在网关上（REST 转换），网关认 Key、验身份凭据后，写好身份请求头调知识库的检索接口；知识库不区分请求来自网关还是 Atlas，一律按请求头里的 auth-uid 判权限。列库工具（list → 能检索的知识集和库）走同样的网关和检索接口，图中省略",
   "boundaries": [
     {
       "id": "kb",

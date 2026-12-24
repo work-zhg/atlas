@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 浏览器 - 领域总览",
-  "description": "目标模型，只画期望的样子、不对照现状。Agent 服务里的「浏览器」组件分四个领域，每个只画对外入口和依赖倒置点，看依赖方向；领域内部见各自的 code-browser-*.html，沙箱里的守护见 code-browser-daemon.html，整体设计见 design-browser.html；本机浏览器见 design-browser-device.html。",
+  "description": "Agent 服务里的「浏览器」组件分四个领域，每个只画对外入口和依赖倒置点，看依赖方向；领域内部见各自的 code-browser-*.html，沙箱里的守护见 code-browser-daemon.html，整体设计见 design-browser.html；本机浏览器见 design-browser-device.html。",
   "component": "浏览器",
-  "package": "浏览器（目标模型 · 领域总览）",
+  "package": "浏览器（领域总览）",
   "overview": "浏览器组件让开了浏览器能力的智能体在沙箱里用一个常驻的 Chromium 浏览网页，遇到登录交给人接管，并保管这个人的登录态。四个领域：宿主（浏览器在哪个沙箱里、怎么拉起、怎么给它发命令）、接管（等人在浏览器里操作完的事项）、画面（把沙箱里的屏幕转到控制台）、登录态（按人、按站点加密保管）。\n\n依赖只有一个方向：接管 → 宿主、登录态；画面 → 宿主；宿主 → 登录态。沙箱组件不认识浏览器：通用供给在沙箱建好后、退役前回调登记的附加件，宿主领域实现它。元素职责开头的【】写着它属于哪个领域。",
   "elements": [
     {
@@ -395,7 +395,7 @@
       "name": "人接管",
       "entry": "TakeoverDesk · 引擎的 TakeoverMiddleware",
       "callers": "HTTP 接口、原生运行时、CLI 运行时",
-      "description": "审批的第四种；原生挂起、CLI 在线等，都不设超时；交还时先存登录态再唤醒"
+      "description": "审批的第四种；原生当场挂起、CLI 等两分钟后挂起，都不设超时；交还时先存登录态再唤醒"
     },
     {
       "name": "实时画面",

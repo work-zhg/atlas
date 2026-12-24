@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：密钥管理服务（KMS）- 客户端库 atlas_kmsclient",
-  "description": "目标领域模型，只画期望的样子。应用接 KMS 用的库（infra-platform/libs/kmsclient）：加密、解密、换新、大数据封装、明文缓存和测试用的本地实现；整体设计见 design-kms.html",
+  "description": "应用接 KMS 用的库（infra-platform/libs/kmsclient）：加密、解密、换新、大数据封装、明文缓存和测试用的本地实现；整体设计见 design-kms.html",
   "component": "客户端库",
   "package": "atlas_kmsclient",
   "overview": "应用不直接拼 HTTP 请求，而是引用这个库。存之前 encrypt(密钥编码, 明文) 得到一行密文存进自己的表；用之前 decrypt(密文) 拿回明文。解密结果是 SecretStr，打印、日志、repr 里都是 ***，要用时显式取值。不带加密上下文。\n\n库在进程内存里缓存解密结果 5 分钟：同一条密文 5 分钟内只问一次 KMS。到期后再用就重新解密；KMS 不可用时继续用旧值并打告警，已经用过的机密不受 KMS 故障影响，从没解过的那次调用失败。超过 32 KB 的数据用 seal / open：向 KMS 要一把一次性数据密钥，在本地加密，存「数据密钥的密文 + 数据密文」。请求头 X-Caller-App 取应用已有的出站身份（应用编码），需要分开授权的进程可以单独配。测试里用 LocalKms：同样的格式和行为，进程内随机密钥，不连网络。",

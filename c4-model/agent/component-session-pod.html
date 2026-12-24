@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：Agent 平台 - 会话 Pod",
-  "description": "目标模型。会话 Pod 在容器图上是一个 container，这里把它打开：各部分是同一 Pod 里的进程和边车容器，不在同一个进程里（严格说不是 C4 的 component），按部署单元画在一起，是为了看清 Pod 里谁和谁说话、凭据和令牌在谁手里。bridge 内部见 bridge/code-bridge.html",
+  "description": "会话 Pod 在容器图上是一个 container，这里把它打开：各部分是同一 Pod 里的进程和边车容器，不在同一个进程里（严格说不是 C4 的 component），按部署单元画在一起，是为了看清 Pod 里谁和谁说话、凭据和令牌在谁手里。bridge 内部见 bridge/code-bridge.html",
   "system": "Agent 平台",
   "container": "会话 Pod",
   "elements": [
@@ -85,7 +85,7 @@
       "shape": "bucket",
       "technology": "S3 兼容对象存储（MinIO）",
       "name": "会话工作区",
-      "description": "每个会话的文件，以 /workspace 挂进沙箱和会话 Pod。",
+      "description": "主体（人或数字员工）的文件：工作目录、技能、CLI 的会话记录；整个前缀挂到沙箱和会话 Pod 的 /data。",
       "at": [
         0.4,
         4.4
@@ -195,7 +195,7 @@
     {
       "from": "adapter",
       "to": "workspace",
-      "description": "读写 /workspace 和 HOME，读 /skills",
+      "description": "读写 /data（工作目录、技能）和 HOME",
       "technology": "s3fs（CSI 挂载）"
     }
   ]

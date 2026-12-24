@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：代码仓库（coderepo）- 代码仓库服务",
-  "description": "目标模型。组件按领域拆：身份与权限、实例、账号、公钥、项目权限，前面是三个接口；运维命令（migrate）不画。库 atlas_coderepo 里只有实例和账号对应两张表（图中不画数据库），项目、成员、公钥都由各领域经实例组件现取现写，没有定时任务、不缓存。依赖只往一个方向：入口 → 项目权限、公钥 → 账号 → 实例、身份与权限（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、instances/、accounts/、keys/、grants/，api/ 是入口。整体设计见 design-coderepo.html",
+  "description": "组件按领域拆：身份与权限、实例、账号、公钥、项目权限，前面是三个接口；运维命令（migrate）不画。库 atlas_coderepo 里只有实例和账号对应两张表（图中不画数据库），项目、成员、公钥都由各领域经实例组件现取现写，没有定时任务、不缓存。依赖只往一个方向：入口 → 项目权限、公钥 → 账号 → 实例、身份与权限（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、instances/、accounts/、keys/、grants/，api/ 是入口。整体设计见 design-coderepo.html",
   "system": "代码仓库（coderepo）",
   "container": "代码仓库服务",
   "elements": [

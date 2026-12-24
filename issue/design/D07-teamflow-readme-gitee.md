@@ -1,4 +1,6 @@
-# D07 · TeamFlow README 描述的是已经删掉的 Gitee 方案
+# D07 · TeamFlow README 描述的是已经删掉的 Gitee 方案（已修）
+
+> **已修**：teamflow/README.md、usercenter/README.md 重写，补 usercenter 服务 README；Makefile 里已经不存在的 tf-worker、ops-bootstrap 去掉。
 
 **严重程度**：高　**类型**：文档过期
 

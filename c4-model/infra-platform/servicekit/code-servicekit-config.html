@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 服务底座 - 启动配置",
-  "description": "目标领域模型。读 YAML 和机密，查错，拼成一份只读的配置。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "读 YAML 和机密，查错，拼成一份只读的配置。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "启动配置",
   "package": "atlas_servicekit.settings · atlas_appconfig.config_file",
   "overview": "启动配置回答一个问题：这个进程起来之前，必须先知道什么。只有这几样：自己的库、Redis、对象存储在哪，听哪个端口，连接池多大，日志和追踪往哪发。连上库以后才需要的（别的服务的地址、超时、上限、开关）是系统参数，在运营中心改，不在这里。两种都写在同一个配置类里，系统参数用 param() 标出来。\n\n每个服务一份 YAML，写全它自己要的。跑成两种进程的服务可以多带一小份，只写不同的几项。机密不写在 YAML 里：K8s 把 Secret 挂成文件，一个文件一个值，文件名就是配置项的名字。\n\n读完立刻查：多了不认识的项、把系统参数写进来了、少了必填的、类型不对，都说清楚是哪个文件哪一项，然后退出。滚动发布时新副本起不来，旧副本照常服务，所以写错配置只会让这次发布失败，不会让服务带着错的值跑。\n\n数据库和 Redis 的账号口令例外：不在启动时记住，每次新建连接现读文件，所以换口令不用重启。\n\n同一份检查也在流水线里跑：合并之前把每个服务的 YAML、部署清单、机密的挂法一起过一遍，不连库、不需要机密。",

@@ -80,7 +80,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：Agent 平台 - OpenSandbox 建出沙箱 Pod",
-  "description": "展开「创建沙箱」第 8–11 步。OpenSandbox 一侧依据 release-1.1.1 源码、deploy/local 清单和 112 上的实况；Atlas 传的参数按目标设计：一个人一个沙箱，整个 {user}/ 挂到 /data。未画调度器、拉镜像、egress 和镜像拉取凭据（原生沙箱不用）。OpenSandbox、Kubernetes 的内部组成不在静态图里",
+  "description": "展开「创建沙箱」第 9–12 步。OpenSandbox 一侧依据 release-1.1.1 源码、deploy/local 清单和部署上看到的；场景是以人为权限的智能体：一个人一个沙箱，整个 {user}/ 挂到 /data。未画调度器、拉镜像、egress 和镜像拉取凭据（原生沙箱不用）。OpenSandbox、Kubernetes 的内部组成不在静态图里",
   "boundaries": [
     {
       "id": "server",
@@ -421,8 +421,8 @@
           ],
           [
             "endpoint",
-            "本机部署是宿主 LAN IP；112 上 deploy/server/deploy.sh 传 ATLAS_OSS_ADDR",
-            "本机 http://192.168.x.x:9000；112 上 http://minio.atlas-infra:9000"
+            "本机部署是宿主的内网 IP；服务器上由 deploy/server/deploy.sh 传 ATLAS_OSS_ADDR",
+            "本机 http://192.168.x.x:9000；服务器上 http://minio.atlas-infra:9000"
           ]
         ]
       }

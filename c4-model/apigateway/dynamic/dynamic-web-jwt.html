@@ -79,7 +79,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：API 网关 - Web 登录、Cookie 载 JWT 本地验签与无感刷新",
-  "description": "目标模型（组件按 component-gateway.html 拆）。Web 用 15 分钟 Ed25519 访问 JWT（内含 sub=uid、tid=租户）+ 14 天刷新令牌，都放 HttpOnly Cookie；登录、刷新走 passthrough 路由直接转给用户中心；业务请求在 OpenResty 的 access 阶段由 Lua 校 CSRF、本地验签，不连 Redis、不调用户中心；到期由前端单飞刷新；登录接口回 401 时网关按 IP 记失败，太多就封这个 IP",
+  "description": "组件按 component-gateway.html 拆。Web 用 15 分钟 Ed25519 访问 JWT（内含 sub=uid、tid=租户）+ 14 天刷新令牌，都放 HttpOnly Cookie；登录、刷新走 passthrough 路由直接转给用户中心；业务请求在 OpenResty 的 access 阶段由 Lua 校 CSRF、本地验签，不连 Redis、不调用户中心；到期由前端单飞刷新；登录接口回 401 时网关给「这个 IP 上的这个账号」和「这个 IP」各记一次失败，太多就暂时不让登录，已登录的请求不受影响",
   "boundaries": [
     {
       "id": "apigw",
@@ -112,7 +112,7 @@
       "id": "ipBan",
       "kind": "component",
       "name": "登录失败封禁",
-      "technology": "Lua（rewrite_by_lua + log_by_lua）",
+      "technology": "Lua（登录路由的 access_by_lua + log_by_lua）",
       "in": "gwB"
     },
     {
@@ -126,7 +126,7 @@
       "id": "jwtAuth",
       "kind": "component",
       "name": "JWT 认证器",
-      "technology": "Lua + lua-resty-openssl",
+      "technology": "Lua（atlas_gw.jwt，LuaJIT FFI 调 OpenSSL）",
       "in": "gwB"
     },
     {
@@ -143,10 +143,10 @@
       "color": "#bf101d"
     },
     {
-      "id": "ucRedis",
+      "id": "ucDb",
       "kind": "container",
-      "name": "刷新令牌库（用户中心）",
-      "technology": "Redis 7",
+      "name": "用户中心库",
+      "technology": "PostgreSQL 16",
       "shape": "database"
     },
     {
@@ -176,15 +176,15 @@
     {
       "from": "edge",
       "to": "ipBan",
-      "description": "进 location 先查封禁表：这个 IP 没被封，放行",
+      "description": "登录路由先查封禁表：这个 IP、这个 IP 上的这个账号都没被封，放行",
       "details": {
-        "note": "所有站点、所有请求都查一次共享内存；被封的 IP 在这里就返回 403 IP_BLOCKED，消息里写还剩几分钟。"
+        "note": "只有登录接口查，已登录的请求不查。这个 IP 被封 → 403 IP_BLOCKED；只是这个账号在这个 IP 上被封 → 403 LOGIN_BLOCKED；消息里写约几分钟后再试。"
       }
     },
     {
       "from": "edge",
       "to": "proxy",
-      "description": "passthrough 路由：不进 access 阶段，不验 JWT、不写身份头，直接转发"
+      "description": "passthrough 路由：不验 JWT、不写身份头，直接转发"
     },
     {
       "from": "proxy",
@@ -194,21 +194,26 @@
     },
     {
       "from": "usercenter",
-      "to": "ucRedis",
-      "description": "校 Argon2 密码通过后写入 14 天 Refresh Token 哈希",
-      "technology": "RESP/TCP（HSET gw:rt:<sha256> + EXPIRE 1209600）",
+      "to": "ucDb",
+      "description": "校验 Argon2 密码通过后，存一行会话（14 天刷新令牌的哈希）",
+      "technology": "SQL/TCP（INSERT uc_session）",
       "details": {
-        "note": "不再存 Web Session 表，只存 Refresh Token 的 SHA-256 哈希；Access JWT 无状态不入库。",
+        "note": "一次登录是 uc_session 里的一行，只存刷新令牌的 SHA-256；访问 JWT 无状态、不入库。有效期从登录起算 14 天，之后每次轮换都不延长。",
         "items": [
           [
-            "Redis Key",
+            "token_hash",
             "SHA-256(refresh_token)",
-            "gw:rt:9f2c…a81d"
+            "9f2c…a81d"
           ],
           [
-            "Fields",
-            "uid · tenant_id · abs_exp",
-            "<user_uuid> / <tenant_uuid> / +14d"
+            "user_uuid · tenant_uuid",
+            "谁、哪个企业",
+            "<user_uuid> / <tenant_uuid>"
+          ],
+          [
+            "expires_at",
+            "登录时刻 + 14 天",
+            "2026-12-15 10:00"
           ]
         ]
       }
@@ -242,9 +247,9 @@
     {
       "from": "proxy",
       "to": "ipBan",
-      "description": "log 阶段：登录接口这次回 200，不记；回 401（账号或密码错）就给这个 IP 记一次失败",
+      "description": "log 阶段：登录接口这次回 200，不记；回 401（账号或密码错）就记一次失败",
       "details": {
-        "note": "10 分钟内满 20 次就封这个 IP 30 分钟；登录成功也不清零。别的 401（比如下面的令牌过期、刷新失败）不数。"
+        "note": "10 分钟内，同一 IP 上同一账号满 10 次 → 这个账号在这个 IP 上 30 分钟不能登录；同一 IP 满 100 次（换着账号试）→ 这个 IP 30 分钟不能登录。登录成功也不清零。别的 401（比如下面的令牌过期、刷新失败）不数。"
       }
     },
     {
@@ -338,9 +343,29 @@
     },
     {
       "from": "usercenter",
-      "to": "ucRedis",
-      "description": "原子核验并轮换旧 Refresh Token，复核 PG 用户与租户仍有效后写入新 RT",
-      "technology": "RESP/TCP（Lua 原子消费旧 gw:rt:<old> + 写新 gw:rt:<new>）"
+      "to": "ucDb",
+      "description": "核对刷新令牌、账号和企业仍有效，换成新令牌",
+      "technology": "SQL/TCP（SELECT + UPDATE uc_session）",
+      "details": {
+        "note": "每次刷新都换一个新令牌。刚换下来的旧令牌 30 秒内还能用（两个标签页同时刷新、弱网重传）；过了 30 秒还有人拿旧的来，说明令牌被人拿走了：整个会话删掉，401 REFRESH_REUSED，两边都要重新登录。账号停用、企业停用或到期也在这里拒绝。",
+        "items": [
+          [
+            "prev_token_hash",
+            "刚换下来的那个",
+            "9f2c…a81d"
+          ],
+          [
+            "token_hash",
+            "新的那个",
+            "51be…07c4"
+          ],
+          [
+            "rotated_at",
+            "换的时刻，算 30 秒宽限用",
+            "10:15:02"
+          ]
+        ]
+      }
     },
     {
       "from": "usercenter",
@@ -351,7 +376,7 @@
     {
       "from": "webUser",
       "to": "usercenter",
-      "description": "主动登出：经网关透传，用户中心删 Redis gw:rt:<sha256> 并置空全部三个 Cookie",
+      "description": "主动登出：经网关透传，用户中心删掉这一行会话并置空全部三个 Cookie",
       "technology": "JSON/HTTPS（POST /uc/api/v1/auth/logout）"
     }
   ]

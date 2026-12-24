@@ -30,9 +30,9 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 连接器 - 领域总览",
-  "description": "目标模型，只画期望的样子、不对照现状。连接器的三个组件各是一个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-connector-*.html，组件图见 ../component-connector.html，整体设计见 ../device/design-device-cli.html。",
+  "description": "连接器的三个组件各是一个领域，每个只画对外入口和关键元素，看依赖方向；领域内部见各自的 code-connector-*.html，组件图见 ../component-connector.html，整体设计见 ../device/design-device-cli.html。",
   "component": "连接器",
-  "package": "atlas_connect（目标模型 · 领域总览）",
+  "package": "atlas_connect（领域总览）",
   "overview": "连接器是平台在用户电脑上的唯一落脚点，分三个领域。控制连接在上：配对、保管设备令牌、主动连上设备网关并保持，按通道把会话流交给本机会话、文件流交给本机文件。本机会话：按本机策略核对开会话的请求，在项目目录里拉起 bridge、把会话流接过去；本机策略也在这里，电脑主人写、平台改不了。本机文件：在本机把关路径之后只读地列目录、列改动、读文件。\n\n依赖只朝下：连接 → 会话、连接 → 文件、文件 → 会话（用本机策略和本机日志）。命令行是电脑主人的入口：配对、启动、查看和结束会话、看日志、自检。图上每个元素第一行写着它属于哪个领域。",
   "elements": [
     {

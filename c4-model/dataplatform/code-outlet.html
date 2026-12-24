@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：数据平台 - 企业发布库",
-  "description": "目标领域模型，只画期望的样子。每个企业一个出口：一个库、一组视图、一个只读账号。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "每个企业一个出口：一个库、一组视图、一个只读账号。领域总览见 code-domains.html，整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "component": "企业发布库",
   "package": "atlas_dataplatform.outlet",
   "overview": "中间层里所有企业的数据是混在一起的，到这里才分开。每个企业一个发布库，里面只有视图，视图里把企业编号写死：企业甲的「模型用量日汇总」就是「从总表里取企业编号 = 甲的行」。每个企业一个只读账号，只授权自己这个库。\n\n所以就算报表平台把库名填错，或者有人拿到了甲的账号，也读不到乙的数据：账号没有乙的库的权限，也没有总表的权限，由 StarRocks 拦，不靠程序自觉。\n\n账号密码由平台生成，直接交给报表平台登记成「平台提供的连接」，数据平台自己不留，企业也看不到、改不了。报表平台里企业自己添加的连接，仍然一律不许连平台内网。这样不用为了连 StarRocks 给所有企业开口子。\n\n「创建」重复调多少次结果都一样：库在就不建，视图照最新的定义重放一遍，密码重新生成一个再登记一次。",
@@ -333,7 +333,7 @@
       "kind": "interface",
       "name": "WarehouseOutlets",
       "at": [
-        1.6,
+        2.6,
         6.1
       ],
       "source": "分析库访问领域",

@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：基础设施平台 - 公共库 - 服务底座 - 应用装配",
-  "description": "目标领域模型。一个进程怎么搭起来，命令行长什么样。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "一个进程怎么搭起来，命令行长什么样。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "应用装配",
   "package": "atlas_servicekit.service · params",
   "overview": "应用装配解决「顺序」问题。常驻进程的启动顺序只写在一处：读配置、开日志、查库的版本、读系统参数、开指标端口、建应用、收请求。顺序错了就会出怪事：日志没开就报错，没人看得到；库还没升级就开始接请求。前面任何一步不对，都说清楚原因然后退出，不带着错误的配置起来。\n\n每个服务登记自己：叫什么、配置类、库的迁移、有哪些系统参数，再登记命令。升级库、看配置、写系统参数的初始值、导出接口说明，这几条每个服务都有，不用自己写。大多数服务只有一种常驻进程（接口）；知识库还有入库 worker，模型平台还有模型网关，数据平台还有执行器。跑哪一种写在启动命令里，用同一个镜像。\n\n进程里要先开后关的东西（连接池、Redis、定时任务），由各服务在应用的生命周期里自己开和关，底座不替它们排顺序：每个服务要的东西不一样，写在一处比拆成插件好懂。\n\n一个容器只跑一个进程。要更多算力就加副本：副本能分到别的机器上，内存上限、探针、指标都是按容器算的，一个容器里藏两个进程，这些数就都说不清了。",
@@ -140,7 +140,7 @@
     {
       "id": "cmd",
       "kind": "class",
-      "name": "Command",
+      "name": "_Command",
       "at": [
         3.0,
         0.2
@@ -160,7 +160,8 @@
           "params: 先读系统参数"
         ]
       ],
-      "responsibility": "一条命令。常驻的多做三件事：日志走标准输出、核对库的版本、开指标端口。一次性的命令把结果打在标准输出、日志走标准错误，互不掺杂。"
+      "responsibility": "一条命令。常驻的多做三件事：日志走标准输出、核对库的版本、开指标端口。一次性的命令把结果打在标准输出、日志走标准错误，互不掺杂。",
+      "source": "atlas_servicekit/service.py"
     },
     {
       "id": "fac",

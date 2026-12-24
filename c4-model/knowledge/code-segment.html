@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：知识库服务 - 入库 worker / 知识库接口 - 分段",
-  "description": "目标模型，每个元素下方的「现状」是现在承担它的代码。分段规则、切分、增强和分段编辑；切分与增强跑在 worker，预览和编辑在接口进程",
+  "description": "分段规则、切分、增强和分段编辑；切分与增强跑在 worker，预览和编辑在接口进程",
   "component": "分段",
   "package": "atlas_knowledge.segment",
   "overview": "分段把 DocIR 切成能检索的单元：父块是返回给模型的上下文，子块是检索入口（通用分段里父块自己就是入口）。默认按标题切小节，也可以按分隔符和长度切或整篇一个父块；切完按库开关做上下文补全和大表摘要。分段写库后，人可以在控制台增删改分段和子块，改完同步重写向量。\n\n它不解析文件（解析），不向量化、不碰向量库（向量索引），也不管文档的状态（文档与入库）。",
@@ -122,7 +122,7 @@
         0.5,
         1.95
       ],
-      "source": "db.models.ProcessRule；segment/index_processor.normalize_process_rule",
+      "source": "db/models.py",
       "responsibility": "一次上传用的处理规则，文档引用它；知识库记着最近一次用的，新文档沿用。长度按字符计（字段名 max_tokens 沿用 Dify）。",
       "attributes": [
         [
@@ -226,7 +226,7 @@
         2.55,
         5.0
       ],
-      "source": "db.models.Segment",
+      "source": "db/models.py",
       "responsibility": "一个分段（父子模式下是父块，只有子块进向量库）。正文是原文；标题路径、引用定位（页、框、图片）、向量化前缀单独存，返回给模型时拼在前面。分段级元数据覆盖文档的同名字段。",
       "attributes": [
         [
@@ -261,7 +261,7 @@
         4.2,
         5.0
       ],
-      "source": "db.models.ChildChunk",
+      "source": "db/models.py",
       "responsibility": "父块里的一个检索单元，命中后回到父分段。summary 是大表摘要（通用分段里也单独建 point），customized 是人工加的。",
       "attributes": [
         [
