@@ -72,7 +72,7 @@ NATIVE = {"system_prompt": "p", "model": {"model": AGENT_MODEL}}
 
 
 async def test_picked_model_is_used_and_remembered(
-    client: httpx.AsyncClient, built: list[str], clean_db: None
+    client: httpx.AsyncClient, built: list[str]
 ) -> None:
     thread_id = await _thread(client, NATIVE, "pick-model")
     detail = (await client.get(f"/v1/threads/{thread_id}")).json()
@@ -98,7 +98,7 @@ async def test_picked_model_is_used_and_remembered(
 
 
 async def test_picking_the_agent_model_follows_the_agent_again(
-    client: httpx.AsyncClient, built: list[str], clean_db: None
+    client: httpx.AsyncClient, built: list[str]
 ) -> None:
     thread_id = await _thread(client, NATIVE, "follow-agent")
     await _run(client, thread_id, model=PICKED)
@@ -111,9 +111,7 @@ async def test_picking_the_agent_model_follows_the_agent_again(
     assert detail["model_choice"]["model"] == AGENT_MODEL
 
 
-async def test_cli_agent_cannot_switch_model_in_chat(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_cli_agent_cannot_switch_model_in_chat(client: httpx.AsyncClient) -> None:
     spec = {"kind": "cli", "model": {"model": AGENT_MODEL}, "cli": {"cli_type": "claude-code"}}
     thread_id = await _thread(client, spec, "cli-model")
 

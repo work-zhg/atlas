@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from conftest import run_indexing
+from conftest import run_indexing, version_store
 
 ALICE = {"X-Uid": "alice"}
 BOB = {"X-Uid": "bob"}
@@ -492,13 +492,16 @@ async def test_delete_dataset(client: Any, rt: Any) -> None:
         headers=ALICE,
     )
     assert r.status_code == 200, r.text
-    collection = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}")
-    assert await collection.point_ids()
+    mine = await version_store(rt, ds["id"])
+    theirs = await version_store(rt, other["id"])
+    kept = await theirs.point_ids()
+    assert await mine.point_ids() and kept and mine.collection == theirs.collection
 
     assert (await client.delete(f"/v1/datasets/{ds['id']}", headers=ALICE)).status_code == 204
     assert (await client.get(f"/v1/datasets/{ds['id']}", headers=ALICE)).status_code == 404
     assert not any(k.startswith(f"{ds['id']}") or f"/{ds['id']}/" in k for k in rt.storage.objects)
-    assert await collection.point_ids() == []
+    assert await mine.point_ids() == []
+    assert await theirs.point_ids() == kept, "同一张表里别的库不受影响"
     gone = UUID(ds["id"])
     async with get_sessionmaker()() as s:
         for model in (

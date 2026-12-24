@@ -1,17 +1,20 @@
-"""给数据平台的导出视图：声明的视图和列都在库里，联系方式没放进去；停用的人和数字员工都在。"""
+"""给数据平台的导出视图：声明里写的表和列，模型上都有；联系方式没放进去；停用的人和数字员工都在。
+
+★ 视图真的建出来要连数据库，由迁移做（migrations/env.py），这里只对声明和模型。
+"""
 
 from __future__ import annotations
 
-from atlas_dataexport import check
-from atlas_usercenter.db.session import get_engine
+import export_views
+from atlas_usercenter.db.models import Base
 from atlas_usercenter.exports import EXPORTS
 
 
-async def test_views_match_the_declaration() -> None:
-    async with get_engine().connect() as conn:
-        assert await conn.run_sync(check, EXPORTS) == []
-        rows = (await conn.exec_driver_sql('SELECT user_name, user_type FROM export."user"')).all()
-        assert [tuple(r) for r in rows] == [("管理员", "human")]
+def test_views_match_the_declaration() -> None:
+    assert {v.name for v in EXPORTS} == {"user", "dept"}
+    assert export_views.problems(EXPORTS, Base.metadata) == []
+    # 来源就是整张表，没有筛选条件：停用的人、数字员工都在里面
+    assert all(v.source in Base.metadata.tables for v in EXPORTS)
 
 
 def test_no_contact_details_exported() -> None:

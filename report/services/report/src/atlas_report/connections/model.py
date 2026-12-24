@@ -19,7 +19,7 @@ from uuid import UUID
 from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
-from sqlalchemy import Index, Integer, String, Text
+from sqlalchemy import CheckConstraint, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
@@ -109,6 +109,16 @@ class Connection(TenantOwned, Timestamps, Base):
         Index("uk_rp_connection_name", "tenant_uuid", "source", "name", unique=True),
         # 一个企业、一个提供方只有一条，重复登记是覆盖；企业自己的 provider 为空，不受限
         Index("uk_rp_connection_provider", "tenant_uuid", "provider", unique=True),
+        CheckConstraint("kind IN ('postgresql','doris','starrocks')", name="kind_enum"),
+        CheckConstraint(
+            "status IN ('ok','unreachable','auth_failed','revoked')", name="status_enum"
+        ),
+        CheckConstraint(
+            "(source = 'own' AND provider IS NULL)"
+            " OR (source = 'provided' AND provider IS NOT NULL)",
+            name="source_enum",
+        ),
+        CheckConstraint("password_kms IS NOT NULL OR status = 'revoked'", name="password"),
     )
 
     id: Mapped[int] = pk()

@@ -27,7 +27,7 @@
     "atlas_skill": 5,
     "atlas_teamflow": 9,
     "atlas_tenancy": 3,
-    "atlas_usercenter": 151
+    "atlas_usercenter": 90
   },
   "routes": {
     "agent": 16,
@@ -43,7 +43,7 @@
     "report": 46,
     "skill": 6,
     "teamflow": 54,
-    "usercenter": 121
+    "usercenter": 120
   },
   "coverage": {
     "atlas_accounts": 76.2,
@@ -84,6 +84,7 @@
     "atlas_skill": 86.7,
     "atlas_teamflow": 87.7,
     "atlas_tenancy": 92.8,
+    "atlas_ucclient": 97.0,
     "atlas_usercenter": 89.6
   }
 }

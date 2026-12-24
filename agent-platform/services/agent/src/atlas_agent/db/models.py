@@ -327,6 +327,8 @@ class Thread(TenantOwned, Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("thread_uuid", name="uk_thread_uuid"),
         Index("ix_thread_list", "status", text("updated_at DESC")),
+        # 一个人最近的会话
+        Index("ix_thread_owner_recent", "created_by_uuid", "updated_at", "thread_uuid"),
         # 工作空间里改名、删目录前查「哪些会话在用它」：按文件主体 + 工作目录前缀
         Index("ix_thread_workspace_dir", "owner_uuid", "workspace_dir"),
         CheckConstraint("owner_kind IN ('user','agent')", name="owner_kind_enum"),
@@ -485,7 +487,7 @@ class Message(TenantOwned, Base):
         UniqueConstraint("message_uuid", name="uk_message_uuid"),
         Index("ix_message_thread", "thread_uuid", "created_at"),
         CheckConstraint("role IN ('user','assistant')", name="role_enum"),
-        CheckConstraint("kind IN ('chat','tool_result')", name="browser_host_kind_enum"),
+        CheckConstraint("kind IN ('chat','tool_result')", name="kind_enum"),
     )
 
 

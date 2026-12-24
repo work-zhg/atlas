@@ -5,30 +5,22 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 from atlas_bench.agent.replay import ReplayConfig, Scenario, load_scenarios, replay_once
 from atlas_bench.settings import REPO_ROOT
+from fake_docker import FakeDocker
 from openai.types.chat import ChatCompletion
 
-_IMAGE = "atlas-sandbox:dev"
+_IMAGE = "sandbox:test"
 _PREFIX = "Error: Sandbox unavailable. "
 #: 平台给模型这些原文的源码（回放场景里写的原文要和它们一字不差）
 _SOURCES = [
     REPO_ROOT / "agent-platform/libs/engine/src/atlas_engine/contracts/messages.py",
     REPO_ROOT / "agent-platform/services/agent/src/atlas_agent/sandbox/exec/__init__.py",
 ]
-
-
-def _docker_ok() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    probe = subprocess.run(["docker", "image", "inspect", _IMAGE], capture_output=True)
-    return probe.returncode == 0
 
 
 def _string_constants(path: Path) -> set[str]:
@@ -61,12 +53,13 @@ def test_platform_texts_in_scenarios_match_the_platform_source() -> None:
             assert any(text == c or text in c for c in constants), f"{sc.id}：{text[:40]}…"
 
 
-# ─────────────────────────────────────────────── 容器里的现场（需要 docker）
+# ─────────────────────────────────────────────── 容器里的现场（docker 是假的，见 fake_docker）
 
 
-@pytest.mark.skipif(not _docker_ok(), reason=f"需要 docker 与 {_IMAGE}")
 @pytest.mark.parametrize("scenario", load_scenarios("sandbox-plan"), ids=lambda s: s.id)
-def test_scenario_prepare_builds_the_moment_of_failure(scenario: Scenario) -> None:
+def test_scenario_prepare_builds_the_moment_of_failure(
+    scenario: Scenario, docker: FakeDocker
+) -> None:
     from atlas_bench.agent.replay import Box
 
     async def go() -> None:
@@ -74,6 +67,9 @@ def test_scenario_prepare_builds_the_moment_of_failure(scenario: Scenario) -> No
         await box.close()
 
     asyncio.run(go())
+    run = docker.commands[0]
+    assert run[:2] == ("run", "-d") and run[run.index("--network") + 1] == "none" and _IMAGE in run
+    assert docker.running == set()
 
 
 def _completion(content: str = "", calls: list[tuple[str, dict[str, Any]]] = ()) -> ChatCompletion:
@@ -108,7 +104,6 @@ class _FakeLlm:
         return self._replies.pop(0)
 
 
-@pytest.mark.skipif(not _docker_ok(), reason=f"需要 docker 与 {_IMAGE}")
 @pytest.mark.parametrize(
     ("variant", "first", "blind"),
     [
@@ -117,7 +112,7 @@ class _FakeLlm:
     ],
 )
 def test_replay_runs_the_model_in_the_container_and_verifies(
-    variant: str, first: str, blind: bool
+    variant: str, first: str, blind: bool, docker: FakeDocker
 ) -> None:
     sc = next(s for s in load_scenarios("sandbox-plan") if s.id.endswith(f"append-{variant}"))
     llm = _FakeLlm([_completion(calls=[("execute", {"command": first})]), _completion("好了")])
@@ -125,3 +120,4 @@ def test_replay_runs_the_model_in_the_container_and_verifies(
     r = asyncio.run(replay_once(llm, cfg, sc, 1))  # type: ignore[arg-type]
     assert r.error is None and r.verified and r.passed, r.verifier_output
     assert r.blind_retry is blind and r.steps == 1 and r.final == "好了"
+    assert docker.running == set()  # 跑完就删

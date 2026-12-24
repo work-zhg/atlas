@@ -4,7 +4,7 @@
 `c4-model/apigateway/design-api-gateway.html`。
 
 OpenResty 跑在固定版本的官方镜像里（`openresty/openresty:1.27.1.2-bookworm-fat`，host 网络，systemd 服务
-`atlas-gateway` 管 `docker run`），和端到端测试是同一个镜像。没用 apt 包：官方 apt 源的签名密钥是 SHA1 绑定的，
+`atlas-gateway` 管 `docker run`），版本固定在那个脚本里。没用 apt 包：官方 apt 源的签名密钥是 SHA1 绑定的，
 Debian 13 的 apt 拒收。
 
 - **routes.yaml** 是站点和对外服务的唯一来源：每个对外的后端或前端只登记名字、种类、子路径、认证模式和转发档位，不写地址。
@@ -32,7 +32,9 @@ uv run python -m atlas_gateway --check --env ATLAS_PUBLIC_HOST=atlas.example.com
 uv run python -m atlas_gateway --out /tmp/gw --allow-missing-certs \
   --env ATLAS_PUBLIC_HOST=atlas.example.com --env GATEWAY_INTERNAL_INGRESS=10.96.0.20:80
 
-# 测试：test_rules.py 不要 Docker；test_e2e_*.py、test_lua_units.py 在 Docker 里起真网关（没有 Docker 自动跳过）
+# 测试：不要 Docker。渲染出来的真配置由 tests/nginx_conf.py 按 Nginx 的规则走，Lua 模块在进程内的 LuaJIT 里跑，
+# OpenResty 的接口、上游、Redis 是假的。TLS 握手、SSE 不缓冲、WebSocket 转发是 Nginx 自己的行为，只核对指令，
+# 换镜像或动这些指令时要在真网关上看一遍
 uv run pytest -q infra-platform/gateway/tests
 ```
 

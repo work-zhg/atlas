@@ -2,7 +2,7 @@
 建智能体时创建客户端 Key、编辑器的模型列表、保存时的校验、Run 开始的检查与端点、平台服务模型。
 
 平台的内部接口用 MockTransport 顶替（FakePlatform）；模型换成记录参数的假模型（看每次调用
-连到哪、带哪把 Key）。★ 用测试库：DATABASE_URL 要指向 atlas_test（见仓库里的测试约定）。
+连到哪、带哪把 Key）。
 """
 
 from __future__ import annotations
@@ -158,7 +158,6 @@ async def _run(client: httpx.AsyncClient, agent_id: str) -> dict[str, Any]:
     return dict(run) | {"thread_id": thread["id"]}
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_creating_an_agent_creates_its_client_key(
     client: httpx.AsyncClient, platform: FakePlatform
 ) -> None:
@@ -171,7 +170,6 @@ async def test_creating_an_agent_creates_its_client_key(
     assert platform.keys[("Agent", agent["id"])]["name"] == "新名字"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_editor_lists_registered_models_until_assigned(
     client: httpx.AsyncClient, platform: FakePlatform
 ) -> None:
@@ -199,7 +197,6 @@ async def test_editor_lists_registered_models_until_assigned(
     assert [(m["model"], m["is_available"]) for m in down["data"]] == [("m1", False)]
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_saving_checks_new_models_against_the_key(
     client: httpx.AsyncClient, platform: FakePlatform
 ) -> None:
@@ -221,7 +218,6 @@ async def test_saving_checks_new_models_against_the_key(
     assert "m2" in outside.text
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_run_waits_for_assignment_then_calls_the_gateway_with_the_agent_key(
     client: httpx.AsyncClient, platform: FakePlatform, calls: list[dict[str, Any]]
 ) -> None:
@@ -239,7 +235,6 @@ async def test_run_waits_for_assignment_then_calls_the_gateway_with_the_agent_ke
     assert main[0]["spec"].provider == "anthropic"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_title_uses_the_configured_service_model(
     client: httpx.AsyncClient, platform: FakePlatform, calls: list[dict[str, Any]]
 ) -> None:

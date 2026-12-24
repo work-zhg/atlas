@@ -1,38 +1,22 @@
-"""用户中心自带的操作码和内置角色。
-
-不连数据库：目录里建库、清表的夹具在这里换成空的。
-"""
+"""用户中心自带的操作码和内置角色。"""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from atlas_usercenter.catalog.builtin import BUILTIN
 
-import pytest
-from atlas_usercenter.builtin import MENUS, OPERATIONS, ROLES
-
-_CODES = {code for _, code, _ in OPERATIONS}
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _test_database() -> Iterator[None]:
-    yield
-
-
-@pytest.fixture(autouse=True)
-def _clean() -> Iterator[None]:
-    yield
+_CODES = {o.code for o in BUILTIN.operations}
 
 
 def _role(code: str) -> set[str]:
-    return next(set(ops) for c, _, _, ops, _ in ROLES if c == code)
+    return next(set(r.operations) for r in BUILTIN.roles if r.code == code)
 
 
 def test_roles_only_use_registered_codes_and_menus() -> None:
-    menus = {code for code, *_ in MENUS}
-    for _, name, _, ops, role_menus in ROLES:
-        assert set(ops) <= _CODES, name
-        assert len(ops) == len(set(ops)), name
-        assert set(role_menus) <= menus, name
+    menus = {m.code for m in BUILTIN.menus}
+    for role in BUILTIN.roles:
+        assert set(role.operations) <= _CODES, role.name
+        assert len(role.operations) == len(set(role.operations)), role.name
+        assert set(role.menus) <= menus, role.name
 
 
 def test_user_admin_cannot_change_roles_or_grant_whole_data_types() -> None:

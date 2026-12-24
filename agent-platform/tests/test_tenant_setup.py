@@ -39,8 +39,6 @@ from tests.fake_model_platform import FakeModelPlatform
 from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER, FakeUC
 from tests.ops_env import ops_call
 
-pytestmark = pytest.mark.usefixtures("clean_db")
-
 QWEN = "qwen4-35b-a3b"
 TEMPLATE = "/ops/v1/tenant-setup/general-agent"
 

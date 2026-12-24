@@ -540,7 +540,7 @@ class DocumentService:
         access.require_write()
         ids = [doc.uuid for doc in docs]
         await IngestionGuard.pause(self._rt.redis, ids, ttl_s=_DELETED_PAUSE_S)
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         for store in await WriteTargets.stores(self._s, self._rt, access.ds):
             await store.delete_by_documents([str(u) for u in ids])
         await self._segments.delete_of_documents(ids)

@@ -45,7 +45,7 @@
         0.3
       ],
       "source": "index/loader.py",
-      "responsibility": "向量库的写入口：分段（通用模式）或子块（父子模式）各一个 point，主键用库里的 uuid——upsert 是覆盖不是追加，入库可以安全重试；写进所有 collection 还在的索引版本（双写）。文档级字段变了只按 document_uuid 改 payload，不重新向量化。读在检索领域（HybridRecall）：按库的 active 版本向量化查询，直接用 VectorStore 查，永远带 enabled = doc_ok = true。",
+      "responsibility": "向量库的写入口：分段（通用模式）或子块（父子模式）各一个 point，主键用库里的 uuid——upsert 是覆盖不是追加，入库可以安全重试；写进所有向量还在的索引版本（双写）。文档级字段变了只按 document_uuid 改 payload，不重新向量化。读在检索领域（HybridRecall）：按库的 active 版本向量化查询，直接用 VectorStore 查，永远带 enabled = doc_ok = true。",
       "methods": [
         [
           "+",
@@ -71,7 +71,7 @@
         0.3
       ],
       "source": "index/index_versions.py",
-      "responsibility": "换向量模型不停服：新建版本（building）→ 后台重建 → 构建完成（ready）后切换；切换是在一个事务里改 active，检索看到的要么是旧版本、要么是新版本。旧版本退役后 collection 保留并继续双写，回滚后数据是全的，直到手动删除。同时只能有一个构建中的版本。重建任务只带版本 id：按版本行进入它的租户。订阅知识库的事件（同文件的 on_dataset_created / on_dataset_deleted / on_field_defined）：建库登记第 1 版，删库删所有 collection，加字段给每个 collection 的 meta.* 建 payload 索引。",
+      "responsibility": "换向量模型不停服：新建版本（building）→ 后台重建 → 构建完成（ready）后切换；切换是在一个事务里改 active，检索看到的要么是旧版本、要么是新版本。旧版本退役后向量保留并继续双写，回滚后数据是全的，直到手动删除。同时只能有一个构建中的版本。重建任务只带版本 id：按版本行进入它的租户。订阅知识库的事件（同文件的 on_dataset_created / on_dataset_deleted / on_field_defined）：建库登记第 1 版，删库删所有版本的向量，加字段给每个版本的 meta.* 建 payload 索引。",
       "methods": [
         [
           "+",
@@ -167,7 +167,7 @@
         1.95
       ],
       "source": "index/versions.py",
-      "responsibility": "写到哪些 collection：active 版本加上其余 collection 还在的版本（构建中、待切换、已退役）。分段内容只有一份，各版本只是向量不同。删除、开关、改字段也同步到这些版本。每一批都重新读一次，构建中途新建的版本从下一批起就写得到。",
+      "responsibility": "写到哪些版本：active 版本加上其余向量还在的版本（构建中、待切换、已退役）。分段内容只有一份，各版本只是向量不同。删除、开关、改字段也同步到这些版本。每一批都重新读一次，构建中途新建的版本从下一批起就写得到。",
       "methods": [
         [
           "+",
@@ -211,7 +211,7 @@
         3.65
       ],
       "source": "index/vdb/base.py",
-      "responsibility": "向量库抽象，一个实例对应一个 collection；上层只认它，换向量库不动上层。",
+      "responsibility": "向量库抽象，一个实例对应一个索引版本的向量（共用表里的一个分区，或它自己的表）；上层只认它，换向量库不动上层。",
       "methods": [
         [
           "+",
@@ -241,7 +241,7 @@
         3.95
       ],
       "source": "index/rebuild.py",
-      "responsibility": "后台重建一个版本：建 collection（基础 payload 索引加库里全部元数据字段的 meta.* 索引）→ 逐文档用新模型重写已完成文档的向量 → 补扫到没有新完成的文档 → 等版本建立前就在写向量的文档都完成后再整篇重写一次 → 删掉库里已不存在的 point。持锁、按文档记进度：进程死了由巡检续跑，不会永远卡在 building。",
+      "responsibility": "后台重建一个版本：表还没有就建（基础 payload 索引加库里全部元数据字段的 meta.* 索引）→ 逐文档用新模型重写已完成文档的向量 → 补扫到没有新完成的文档 → 等版本建立前就在写向量的文档都完成后再整篇重写一次 → 删掉库里已不存在的 point。持锁、按文档记进度：进程死了由巡检续跑，不会永远卡在 building。搬进共用表时模型没变，从原来的版本原样拷向量，不调模型。",
       "methods": [
         [
           "+",
@@ -267,7 +267,7 @@
         3.65
       ],
       "source": "db/models.py",
-      "responsibility": "一个库的一个向量索引版本：向量模型、维度、collection 名。每个库恰好一个 active 版本，知识库本身不再存模型和 collection。",
+      "responsibility": "一个库的一个向量索引版本：向量模型、维度、放在哪张表。每个库恰好一个 active 版本，知识库本身不再存模型和 collection。",
       "attributes": [
         [
           "+",
@@ -299,7 +299,7 @@
         5.25
       ],
       "source": "index/vdb/qdrant.py",
-      "responsibility": "Qdrant 实现：第 1 版的 collection 叫 kb_{库}（uuid 去掉连字符），之后的版本是 kb_{库}_v{版本}。同一个 point 上有 dense 稠密向量（cosine）和 bm25 稀疏向量（IDF modifier）；point id 是分段或子块的 uuid。payload 索引：document_uuid、segment_uuid、enabled、doc_ok、kind、is_current、valid_from、valid_to，元数据字段按定义另建 meta.*。连接断开时查询重试一次，collection 已被删掉按没有结果处理。",
+      "responsibility": "Qdrant 实现：一个企业、一个向量模型共用一张表（kb_t{租户}_{模型}_{摘要}），按 index_version 分区，每个分区自己建索引图；向量压成 8 位整数放内存、原始向量放磁盘。共用之前建的版本用自己的表 kb_{库}[_v{版本}]。同一个 point 上有 dense 稠密向量（cosine）和 bm25 稀疏向量（IDF modifier）；共用表里的 point id 由（索引版本，分段或子块的 uuid）算出，对外仍是分段或子块的 uuid。同时查的几个库，同一张表的合成一次批量请求。payload 索引：document_uuid、segment_uuid、enabled、doc_ok、kind、is_current、valid_from、valid_to，元数据字段按定义另建 meta.*。连接断开时查询重试一次，collection 已被删掉按没有结果处理。",
       "methods": [
         [
           "+",
@@ -460,7 +460,7 @@
     {
       "from": "rebuilder",
       "to": "store",
-      "description": "建 collection、清孤儿"
+      "description": "建表、清孤儿"
     },
     {
       "from": "rebuilder",
@@ -505,7 +505,7 @@
       "name": "删向量、开关",
       "entry": "remove_points · drop_document · set_enabled",
       "callers": "文档与入库、分段",
-      "description": "所有 collection 还在的版本一起改"
+      "description": "所有向量还在的版本一起改"
     },
     {
       "name": "同步文档级字段",
@@ -535,7 +535,7 @@
       "name": "知识库事件",
       "entry": "on_created · on_deleted · on_field_defined",
       "callers": "知识库的 DatasetEvents",
-      "description": "登记第 1 版（collection 第一次写入时才建）、删所有 collection、给每个 collection 的 meta 建这个字段的 payload 索引"
+      "description": "登记第 1 版（共用表第一次写入时才建）、删所有版本的向量、给每个版本的 meta 建这个字段的 payload 索引"
     }
   ],
   "decisions": [
@@ -572,7 +572,7 @@
       "reason": "重建可能要很久，期间检索必须一直可用、新入库的文档也要进新版本。双写加补扫，构建完成时新 collection 是全的；切换只改 active 一处。"
     },
     {
-      "decision": "退役的版本保留 collection、继续双写",
+      "decision": "退役的版本保留向量、继续双写",
       "reason": "新模型效果不好时能立刻切回去，而且回滚后的数据是全的。代价是多一份写入和一份存储，直到手动删除。"
     },
     {
@@ -641,7 +641,13 @@
         {
           "name": "collection_name",
           "type": "varchar(128)",
-          "description": "第 1 版 kb_{库 uuid 去掉连字符}，之后加 _v{版本}"
+          "description": "自己的表：第 1 版 kb_{库 uuid 去掉连字符}，之后加 _v{版本}。放在共用表里的版本不用它"
+        },
+        {
+          "name": "shared_collection",
+          "type": "varchar(128)",
+          "description": "放在哪张共用表里（按本版本的 uuid 分区）；空 = 用自己的表",
+          "nullable": true
         },
         {
           "name": "status",

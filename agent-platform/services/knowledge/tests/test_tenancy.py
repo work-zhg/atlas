@@ -219,10 +219,10 @@ async def test_purge_deletes_only_this_tenants_rows_vectors_and_files(client: An
     # 同一个桶里别的服务的文件（Atlas 的工作空间）
     rt.storage.put(f"{TEST_TENANT}/workspace/a.txt", b"atlas")
     async with get_sessionmaker()() as s:
-        names = set(await s.scalars(select(IndexVersion.collection_name)))
+        names = set(await s.scalars(select(IndexVersion.shared_collection)))
     with TenantScope.enter(UUID(OTHER_TENANT)):
         async with get_sessionmaker()() as s:
-            other_names = set(await s.scalars(select(IndexVersion.collection_name)))
+            other_names = set(await s.scalars(select(IndexVersion.shared_collection)))
 
     r = await _ops(client, "DELETE")
     assert r.status_code == 200, r.text

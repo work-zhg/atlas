@@ -97,9 +97,7 @@ def parse_sse(raw: str) -> list[tuple[int, str]]:
 # ---------------------------------------------------------------------------
 
 
-async def test_create_run_returns_202_immediately(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_create_run_returns_202_immediately(client: httpx.AsyncClient) -> None:
     tid = await setup_thread(client)
     r = await client.post(
         f"/v1/threads/{tid}/runs",
@@ -111,9 +109,7 @@ async def test_create_run_returns_202_immediately(
     await wait_for_status(client, body["run_id"])
 
 
-async def test_run_persists_assistant_message_and_usage(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_run_persists_assistant_message_and_usage(client: httpx.AsyncClient) -> None:
     tid = await setup_thread(client)
     rid = (
         await client.post(
@@ -141,7 +137,7 @@ async def test_run_persists_assistant_message_and_usage(
 # ---------------------------------------------------------------------------
 
 
-async def test_second_run_on_same_thread_conflicts(clean_db: None) -> None:
+async def test_second_run_on_same_thread_conflicts() -> None:
     """同一会话串行：已有运行中的 run 时返回 409（§9）。"""
     transport = ASGITransport(app=make_app(chunks=["a"] * 6, delay=0.15))
     async with httpx.AsyncClient(
@@ -162,7 +158,7 @@ async def test_second_run_on_same_thread_conflicts(clean_db: None) -> None:
         await wait_for_status(client, first.json()["run_id"])
 
 
-async def test_idempotency_key_returns_same_run(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_idempotency_key_returns_same_run(client: httpx.AsyncClient) -> None:
     tid = await setup_thread(client)
     headers = {"Idempotency-Key": "abc-123"}
     body = {"content": [{"type": "text", "text": "hi"}]}
@@ -180,7 +176,7 @@ async def test_idempotency_key_returns_same_run(client: httpx.AsyncClient, clean
     assert len(msgs) == 2  # 只有一轮问答，没被重复提交撑成四条
 
 
-async def test_cancel_marks_run_cancelled(clean_db: None) -> None:
+async def test_cancel_marks_run_cancelled() -> None:
     transport = ASGITransport(app=make_app(chunks=["x"] * 20, delay=0.1))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=AS_USER
@@ -199,7 +195,7 @@ async def test_cancel_marks_run_cancelled(clean_db: None) -> None:
         assert run["status"] == "cancelled"
 
 
-async def test_cancel_finished_run_conflicts(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_cancel_finished_run_conflicts(client: httpx.AsyncClient) -> None:
     tid = await setup_thread(client)
     rid = (
         await client.post(
@@ -211,7 +207,7 @@ async def test_cancel_finished_run_conflicts(client: httpx.AsyncClient, clean_db
     assert r.status_code == 409
 
 
-async def test_run_and_events_404(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_run_and_events_404(client: httpx.AsyncClient) -> None:
     missing = "00000000-0000-0000-0000-0000000000ff"
     assert (await client.get(f"/v1/runs/{missing}")).status_code == 404
     # SSE 路由也必须以 JSON 404 返回，而不是一个空的 200 流。

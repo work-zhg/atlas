@@ -12,32 +12,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
 
+    # 只给「Migrations match models」那一步用：迁移里的 SQL 要在真的 PostgreSQL 上跑过才算数。单元测试不连它
     services:
       postgres:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: atlas
           POSTGRES_PASSWORD: atlas
-          # ★ Agent 服务的测试会清表，conftest 只认库名以 _test 结尾的库；
-          #   其余服务的测试自己建各自的 *_test 库
-          POSTGRES_DB: atlas_test
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U atlas -d atlas_test"
+          --health-cmd "pg_isready -U atlas"
           --health-interval 3s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ["6380:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 3s --health-timeout 3s --health-retries 20
-
-    env:
-      DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test
-      REDIS_URL: redis://localhost:6380/15
-      # 账号任务的测试要一个真的 MinIO：建账号、权限管不管用，内存里的假桶测不出来
-      MINIO_TEST_URL: http://atlas-test:atlas-test-secret@localhost:9000
-      DEFAULT_USER_ID: 00000000-0000-0000-0000-000000000001
 
     steps:
       - uses: actions/checkout@v4
@@ -90,16 +75,11 @@ jobs:
       - name: Types and routes (only better)
         run: uv run python scripts/ratchet.py check types routes
 
-      - name: Migrate
-        run: uv run python -m atlas_agent migrate
-
-      # services 里的容器不能带启动参数，MinIO 要带。版本和服务器上的是同一个
-      - name: Start MinIO
-        run: |
-          image="$(sed -n 's/^ *image: \(cgr.dev\/chainguard\/minio@sha256:[0-9a-f]*\)$/\1/p' deploy/server/10-infra.yaml)"
-          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=atlas-test \
-            -e MINIO_ROOT_PASSWORD=atlas-test-secret "$image" server /tmp/data
-          curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:9000/minio/health/ready
+      # 每个服务从空库迁移到最新，建出来的表要和代码里的模型一样
+      - name: Migrations match models
+        env:
+          ADMIN_DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/postgres
+        run: uv run python scripts/check_migrations.py
 
       # ★ 按目录逐个跑：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉
       - name: Test

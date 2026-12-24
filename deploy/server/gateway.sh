@@ -11,8 +11,8 @@
 #   deploy/server/gateway.sh unban IP  提前解封一个 IP
 #
 # ★ OpenResty 跑在官方 Docker 镜像里（host 网络，systemd 管 docker run），不用 apt 包：官方 apt 源的签名密钥
-#   是 SHA1 绑定的，Debian 13 的 apt（sqv）从 2026-02-01 起拒收，退到 bookworm 源也一样。镜像固定成端到端测试
-#   用的那个（infra-platform/gateway/tests/gw_harness.py），升级 = 改 GATEWAY_IMAGE、跑测试、再 install。
+#   是 SHA1 绑定的，Debian 13 的 apt（sqv）从 2026-02-01 起拒收，退到 bookworm 源也一样。镜像版本固定，
+#   升级 = 改 GATEWAY_IMAGE、install，再在真网关上看一遍登录、流式回复、WebSocket（单元测试不起 OpenResty）。
 #   reload = 给容器里的 master 发 HUP；停止 = SIGQUIT（等长连接最多 30 秒）。
 #
 # 参数（仓库根 .env，或环境变量）：

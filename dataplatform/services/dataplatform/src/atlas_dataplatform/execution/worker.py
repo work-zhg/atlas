@@ -93,7 +93,10 @@ class Worker:
     async def idle(self) -> None:
         """等手上的都做完（测试用）。"""
         while self._active:
-            await asyncio.gather(*set(self._active), return_exceptions=True)
+            batch = set(self._active)
+            await asyncio.gather(*batch, return_exceptions=True)
+            # 都已经做完时 gather 不让出事件循环，移除任务的回调没机会跑：自己移，免得空转
+            self._active.difference_update(batch)
 
     # ───────────────────────────── 带一条到尾
 

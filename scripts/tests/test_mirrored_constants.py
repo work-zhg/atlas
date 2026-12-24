@@ -12,7 +12,7 @@ from pathlib import Path
 from atlas_agent.api.v1.previews import SANDBOX
 from atlas_agent.credentials.kinds.rules import guess_secret
 from atlas_engine.contracts.tool_names import CHART_TOOL
-from atlas_usercenter.app.service import HOME_URL_RE
+from atlas_usercenter.catalog.codes import HOME_URL_RE
 
 _ROOT = Path(__file__).resolve().parents[2]
 

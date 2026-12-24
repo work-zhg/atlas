@@ -1,6 +1,6 @@
 """Atlas 一侧的记忆（doc/memory-design.html §4–§7）。
 
-记忆服务用真实现：atlas_memory 的 app 经 ASGITransport 跑在进程里（它自己的测试库
+记忆服务用真实现：atlas_memory 的 app 经 ASGITransport 跑在进程里（它自己的库
 atlas_memory_test），数据权限开关打开、用户中心换成只认 Owner 的替身 —— 版本号、作废的写入、
 「调用用户 = 会话所属用户」都按真实规则走。Atlas 这边的状态表在 Atlas 的库里。
 
@@ -15,7 +15,6 @@ atlas_memory_test），数据权限开关打开、用户中心换成只认 Owner
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from collections.abc import AsyncIterator, Iterator
@@ -32,13 +31,12 @@ from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.memory import Backfiller, MemoryClient, MemoryRuntime
 from atlas_engine.contracts import ToolEffect
 from atlas_engine.runtime.tool_registry import MEMORY_TOOL, TOOL_REGISTRY
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from tests.fakes import bind_service_model, unbind_service_model
 
 MEMORY_DB = "atlas_memory_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-MEMORY_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{MEMORY_DB}"
+MEMORY_URL = f"postgresql+asyncpg://unit-test.invalid/{MEMORY_DB}"
 
 
 def at(hour: int, minute: int = 0) -> datetime:
@@ -72,28 +70,12 @@ class OwnerOnly:
 
 @pytest.fixture(scope="module", autouse=True)
 def _memory_database() -> Iterator[None]:
-    """记忆服务的测试库：不存在就建，迁移到最新（同 memory/tests/conftest.py）。"""
+    """记忆服务用自己的库（同 memory/tests/conftest.py）。"""
     saved = os.environ.get("ATLAS_MEMORY_DATABASE_URL")
     os.environ["ATLAS_MEMORY_DATABASE_URL"] = MEMORY_URL
     from atlas_memory.settings import get_settings as memory_settings
-    from sqlalchemy.ext.asyncio import create_async_engine
 
     memory_settings.cache_clear()
-
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            exists = await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": MEMORY_DB}
-            )
-            if not exists:
-                await conn.execute(text(f"CREATE DATABASE {MEMORY_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_memory.__main__ import migrate
-
-    migrate()
     try:
         yield
     finally:
@@ -120,9 +102,6 @@ async def memory_app() -> AsyncIterator[Any]:
     from atlas_memory.instance.registry import InstanceRegistry
 
     async with memory_sessions()() as session:
-        await session.execute(
-            text("TRUNCATE mem_scope, mem_instance, mem_topic, mem_entry, mem_revision")
-        )
         await InstanceRegistry(session).define_scope(
             code="user",
             description="用户",

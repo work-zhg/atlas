@@ -101,7 +101,6 @@ def _answer_seen_by_model(app) -> str:
     return str(results[-1].content)
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_an_answer_resumes_the_run_and_reaches_the_model(
     client: httpx.AsyncClient, app
 ) -> None:
@@ -126,7 +125,6 @@ async def test_an_answer_resumes_the_run_and_reaches_the_model(
     assert answer == "1. 业务场景（你要做哪类工作流？）→ 工单流转"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_answers_that_do_not_fit_are_refused(client: httpx.AsyncClient) -> None:
     """答案和问题对不上：400，问题仍在等（没有被错误地消费）。"""
     run_id, pending = await _start(client)
@@ -138,7 +136,6 @@ async def test_answers_that_do_not_fit_are_refused(client: httpx.AsyncClient) ->
     assert (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"]
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_a_blind_approval_takes_the_recommendations(client: httpx.AsyncClient, app) -> None:
     """不认识问题的调用方（bench、开放接口）照常「批准」：按推荐继续，不卡住（设计 D8）。"""
     run_id, pending = await _start(client)

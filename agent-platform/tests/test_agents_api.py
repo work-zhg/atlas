@@ -52,9 +52,7 @@ def payload(slug: str = "data-analyst", **overrides: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-async def test_create_agent_starts_at_version_1_draft(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_create_agent_starts_at_version_1_draft(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=payload())
     assert r.status_code == 201, r.text
     body = r.json()
@@ -65,9 +63,7 @@ async def test_create_agent_starts_at_version_1_draft(
     assert body["subagent_count"] == 0
 
 
-async def test_spec_defaults_come_from_the_backend(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_spec_defaults_come_from_the_backend(client: httpx.AsyncClient) -> None:
     """默认值只在后端一份（Demo 式代码排查 #1）：读出的 spec 补齐默认值，新建用的模板也由后端给。"""
     r = await client.post("/v1/agents", json=payload(spec={"model": {"model": "claude-opus-5"}}))
     body = r.json()
@@ -90,14 +86,14 @@ async def test_spec_defaults_come_from_the_backend(
     assert templates["general"]["spec"]["knowledge"]["scope"] == "all_readable"
 
 
-async def test_duplicate_slug_conflicts(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_duplicate_slug_conflicts(client: httpx.AsyncClient) -> None:
     await client.post("/v1/agents", json=payload())
     r = await client.post("/v1/agents", json=payload(name="另一个"))
     assert r.status_code == 409
     assert r.json()["code"] == "SLUG_TAKEN"
 
 
-async def test_invalid_slug_rejected(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_invalid_slug_rejected(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=payload(slug="Bad_Slug"))
     assert r.status_code == 422
 
@@ -107,9 +103,7 @@ async def test_invalid_slug_rejected(client: httpx.AsyncClient, clean_db: None) 
 # ---------------------------------------------------------------------------
 
 
-async def test_model_params_are_saved_whatever_the_model(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_model_params_are_saved_whatever_the_model(client: httpx.AsyncClient) -> None:
     """参数按 key-value 保存，不按模型名拦：模型收不收由模型网关按登记的参数整理。"""
     ok = spec(model={"model": "claude-haiku-4-5", "params": {"effort": "low", "temperature": 0.2}})
     r = await client.post("/v1/agents", json=payload(slug="summarizer", spec=ok))
@@ -127,7 +121,7 @@ async def test_model_params_are_saved_whatever_the_model(
     assert r.status_code == 422
 
 
-async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient) -> None:
     sub = {
         "name": "research",
         "description": "d",
@@ -145,7 +139,7 @@ async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient, clea
 # ---------------------------------------------------------------------------
 
 
-async def test_patch_spec_creates_new_version(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_patch_spec_creates_new_version(client: httpx.AsyncClient) -> None:
     created = (await client.post("/v1/agents", json=payload())).json()
     aid = created["id"]
 
@@ -162,9 +156,7 @@ async def test_patch_spec_creates_new_version(client: httpx.AsyncClient, clean_d
     assert old["spec"]["system_prompt"] == "你是一名资深数据分析师。"
 
 
-async def test_patch_metadata_only_does_not_bump_version(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_patch_metadata_only_does_not_bump_version(client: httpx.AsyncClient) -> None:
     created = (await client.post("/v1/agents", json=payload())).json()
     aid = created["id"]
     r = await client.patch(f"/v1/agents/{aid}", json={"name": "新名字"})
@@ -173,9 +165,7 @@ async def test_patch_metadata_only_does_not_bump_version(
     assert r.json()["version"] == 1  # 未改 spec 就不该产生新版本
 
 
-async def test_patch_with_invalid_spec_does_not_create_version(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_patch_with_invalid_spec_does_not_create_version(client: httpx.AsyncClient) -> None:
     created = (await client.post("/v1/agents", json=payload())).json()
     aid = created["id"]
     sub = {"name": "research", "description": "d", "system_prompt": "p", "model": {"model": "m"}}
@@ -190,7 +180,7 @@ async def test_patch_with_invalid_spec_does_not_create_version(
 # ---------------------------------------------------------------------------
 
 
-async def test_list_filters(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_list_filters(client: httpx.AsyncClient) -> None:
     await client.post("/v1/agents", json=payload())
     await client.post(
         "/v1/agents",
@@ -222,16 +212,14 @@ async def test_list_filters(client: httpx.AsyncClient, clean_db: None) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_status_transition(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_status_transition(client: httpx.AsyncClient) -> None:
     aid = (await client.post("/v1/agents", json=payload())).json()["id"]
     r = await client.post(f"/v1/agents/{aid}/status", json={"status": "enabled"})
     assert r.status_code == 200
     assert r.json()["status"] == "enabled"
 
 
-async def test_delete_archives_agent_and_its_threads(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_delete_archives_agent_and_its_threads(client: httpx.AsyncClient) -> None:
     """★ DELETE 是归档而非物理删除。
 
     物理删除会级联毁掉 agent_version，而 run.agent_version_id 正靠它解释历史（§5.4）；
@@ -249,7 +237,7 @@ async def test_delete_archives_agent_and_its_threads(
     assert (await client.get(f"/v1/threads/{tid}")).json()["status"] == "archived"
 
 
-async def test_get_missing_agent_404(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_get_missing_agent_404(client: httpx.AsyncClient) -> None:
     r = await client.get("/v1/agents/00000000-0000-0000-0000-0000000000ff")
     assert r.status_code == 404
     assert r.json()["code"] == "NOT_FOUND"

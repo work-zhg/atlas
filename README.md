@@ -264,17 +264,19 @@ make smoke         # 部署后的冒烟（会真实调用模型）
 make regress       # Agent 评测 L1 回归，和基线比较
 ```
 
-测试**按目录跑，并且用独立的测试库**：
+测试**按目录跑**，都是单元测试：不用起数据库、Redis、Docker，也不联网。
 
 ```bash
-DATABASE_URL='postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test' REDIS_URL='redis://localhost:6380/15' \
-  uv run pytest agent-platform/tests
+uv run pytest agent-platform/tests
 uv run pytest agent-platform/services/knowledge/tests
 uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各自一个目录
 ```
 
-> ⚠️ Agent 服务的测试会清空所连数据库里的数据，千万别指向开发库。
-> 跑全部用 `make test`（一个目录一个进程）。别直接 `pytest` 不带目录：几个服务的 `conftest.py` 同名，会互相顶掉。
+数据库、Redis 换成内存里的假的，对外的连接一律拒绝（`infra-platform/testing/`，根 `pyproject.toml` 的 pytest 配置里启用）。
+假的数据库按 SQLAlchemy 的语句结构算结果，不执行 SQL：并发锁、排序规则、视图、迁移里的 SQL 对不对，单元测试看不出来。
+迁移另有检查：`make migrations-check` 在真的 PostgreSQL 上把每个服务从空库迁移到最新，建出来的表要和代码里的模型一样（CI 也跑）。
+
+> 几个目录不要放进同一条 `pytest`：各服务的 `conftest.py` 同名，会互相顶掉。跑全部用 `make test`，它一个目录一个进程。
 
 ---
 

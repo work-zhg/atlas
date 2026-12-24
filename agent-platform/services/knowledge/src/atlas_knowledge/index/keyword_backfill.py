@@ -50,7 +50,7 @@ async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -
             if ds is None:
                 return
             targets = await WriteTargets.stores(s, rt, ds)
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         missing = {
             i: await store.points_missing(KEYWORDS_PAYLOAD, ["kind"])
             for i, store in enumerate(targets)
@@ -66,7 +66,7 @@ async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -
                 }
             )
             wanted = {h.id for h in batch}
-            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for i, store in enumerate(targets):
                 await store.set_payloads(
                     {

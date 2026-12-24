@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from conftest import Env, dw_execute, reset_dw
+from conftest import Env
+from fake_dw import FakeWarehouse
 
 
 async def test_create_prefills_from_comments_and_registers_private(env: Env) -> None:
@@ -128,48 +129,42 @@ async def test_field_kind_change_cannot_break_metrics(env: Env) -> None:
     assert r.json()["code"] == "METRICS_BROKEN"
 
 
-async def test_schema_drift_marked_then_field_removed(env: Env) -> None:
+async def test_schema_drift_marked_then_field_removed(env: Env, dw: FakeWarehouse) -> None:
     conn = await env.add_dw()
     ds = await env.add_dataset(conn["conn_uuid"])
-    try:
-        await dw_execute("ALTER TABLE publish.dws_sales_m DROP COLUMN discount_amt")
-        await dw_execute("ALTER TABLE publish.dws_sales_m ADD COLUMN coupon_amt numeric(14,2)")
-        await dw_execute("COMMENT ON COLUMN publish.dws_sales_m.coupon_amt IS '优惠券金额（元）'")
-        r = await env.http.post(
-            f"/v1/datasets/{ds['dataset_uuid']}/check", headers=env.as_(env.lina)
-        )
-        detail = r.json()
-        assert detail["schema"]["missing"] == ["discount_amt"]
-        assert detail["schema"]["added"] == ["coupon_amt"]
-        assert detail["drifted"] is True
-        # 影响面：连带删的指标
-        r = await env.http.get(
-            f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt/impact",
-            headers=env.as_(env.lina),
-        )
-        assert [m["name"] for m in r.json()["metrics"]] == ["折扣金额"]
-        r = await env.http.delete(
-            f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt",
-            params={"version": detail["version"]},
-            headers=env.as_(env.lina),
-        )
-        assert r.status_code == 200, r.text
-        after = r.json()
-        assert "discount_amt" not in {f["code"] for f in after["fields"]}
-        assert "折扣金额" not in {m["name"] for m in after["metrics"]}
-        assert after["schema"]["missing"] == []
-        # 新列加入
-        r = await env.http.post(
-            f"/v1/datasets/{ds['dataset_uuid']}/columns/coupon_amt/accept",
-            json={"version": after["version"]},
-            headers=env.as_(env.lina),
-        )
-        assert r.status_code == 200, r.text
-        f = next(x for x in r.json()["fields"] if x["code"] == "coupon_amt")
-        assert f["label"] == "优惠券金额"
-        assert r.json()["schema"]["added"] == []
-    finally:
-        await reset_dw()
+    dw.tables["dws_sales_m"].drop_column("discount_amt")
+    dw.tables["dws_sales_m"].add_column("coupon_amt", "numeric(14,2)", "优惠券金额（元）")
+    r = await env.http.post(f"/v1/datasets/{ds['dataset_uuid']}/check", headers=env.as_(env.lina))
+    detail = r.json()
+    assert detail["schema"]["missing"] == ["discount_amt"]
+    assert detail["schema"]["added"] == ["coupon_amt"]
+    assert detail["drifted"] is True
+    # 影响面：连带删的指标
+    r = await env.http.get(
+        f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt/impact",
+        headers=env.as_(env.lina),
+    )
+    assert [m["name"] for m in r.json()["metrics"]] == ["折扣金额"]
+    r = await env.http.delete(
+        f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt",
+        params={"version": detail["version"]},
+        headers=env.as_(env.lina),
+    )
+    assert r.status_code == 200, r.text
+    after = r.json()
+    assert "discount_amt" not in {f["code"] for f in after["fields"]}
+    assert "折扣金额" not in {m["name"] for m in after["metrics"]}
+    assert after["schema"]["missing"] == []
+    # 新列加入
+    r = await env.http.post(
+        f"/v1/datasets/{ds['dataset_uuid']}/columns/coupon_amt/accept",
+        json={"version": after["version"]},
+        headers=env.as_(env.lina),
+    )
+    assert r.status_code == 200, r.text
+    f = next(x for x in r.json()["fields"] if x["code"] == "coupon_amt")
+    assert f["label"] == "优惠券金额"
+    assert r.json()["schema"]["added"] == []
 
 
 async def test_dataset_in_use_cannot_be_deleted(env: Env) -> None:
@@ -193,7 +188,7 @@ async def test_dataset_in_use_cannot_be_deleted(env: Env) -> None:
     assert r.json()["code"] == "DATASET_IN_USE"
 
 
-async def test_schema_check_job_claims_across_tenants(env: Env) -> None:
+async def test_schema_check_job_claims_across_tenants(env: Env, dw: FakeWarehouse) -> None:
     """定时核对：系统作用域里抢活，逐个进入所属企业核对；核对时间先推后，不会重复抢。"""
     from datetime import UTC, datetime
 
@@ -202,23 +197,20 @@ async def test_schema_check_job_claims_across_tenants(env: Env) -> None:
     conn = await env.add_dw()
     ds = await env.add_dataset(conn["conn_uuid"])
     job = env.rp.schema_job()
-    try:
-        await dw_execute("ALTER TABLE publish.dws_sales_m DROP COLUMN discount_amt")
-        await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
-        detail = (
-            await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-        ).json()
-        assert detail["schema"]["missing"] == ["discount_amt"]
-        assert detail["schema"]["checked_at"] is not None
-        # 刚核对过：下一轮不会再抢到它（库改回来了，标记也不会被清掉，直到下一次到期）
-        await reset_dw()
-        await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
-        detail = (
-            await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
-        ).json()
-        assert detail["schema"]["missing"] == ["discount_amt"]
-    finally:
-        await reset_dw()
+    dw.tables["dws_sales_m"].drop_column("discount_amt")
+    await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
+    detail = (
+        await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
+    ).json()
+    assert detail["schema"]["missing"] == ["discount_amt"]
+    assert detail["schema"]["checked_at"] is not None
+    # 刚核对过：下一轮不会再抢到它（库改回来了，标记也不会被清掉，直到下一次到期）
+    dw.tables["dws_sales_m"].add_column("discount_amt", "numeric(14,2)", "折扣金额（元）")
+    await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
+    detail = (
+        await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.lina))
+    ).json()
+    assert detail["schema"]["missing"] == ["discount_amt"]
 
 
 async def test_list_pages_filters_and_summary(env: Env) -> None:

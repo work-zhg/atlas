@@ -9,17 +9,17 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import mock_pg
 import pytest
 from atlas_opsapi import sign
 from conftest import DW_DB, OPS_KEY, PROVIDER_KEY, RO_PASSWORD, Env
 from fakes import OTHER_TENANT, TENANT
-from sqlalchemy import text
 
 BODY = {
     "kind": "postgresql",
     "name": "平台数据",
     "host": "dw.test",
-    "port": 5433,
+    "port": 5432,
     "database": DW_DB,
     "schema": "publish",
     "account": "report_ro",
@@ -103,10 +103,8 @@ async def test_register_use_and_revoke(inside: Env) -> None:
     assert "已被平台停用" in r.json()["message"]
     (seen,) = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
     assert (seen["status"], seen["datasets"]) == ("revoked", 1)
-    from atlas_report.db.session import get_sessionmaker
 
-    async with get_sessionmaker()() as s:
-        assert await s.scalar(text("SELECT password_kms FROM rp_connection")) is None
+    assert mock_pg.rows("rp_connection")[0]["password_kms"] is None
 
     # 再开通：编号不变，数据集接着能用
     r = await call(env, "PUT", BODY)

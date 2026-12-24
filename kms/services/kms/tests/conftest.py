@@ -1,6 +1,6 @@
 """KMS 测试夹具。
 
-★ 独立的测试库 atlas_kms_test（不碰开发库），每个用例前清空。
+★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
 ★ 根密钥用内存里的（StaticRootKeyring），不读文件。
 ★ 用户中心是假的（进程内 ASGI）：按开放接口的契约回答授权快照、「密钥」数据权限，
   记下登记的数据对象。
@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import os
 from collections.abc import AsyncIterator, Iterator
@@ -21,12 +20,9 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 KMS_DB = "atlas_kms_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-KMS_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{KMS_DB}"
+KMS_URL = f"postgresql+asyncpg://unit-test.invalid/{KMS_DB}"
 
 SYSTEM_TENANT = UUID("00000000-0000-0000-0000-00000000a001")
 OTHER_TENANT = UUID("00000000-0000-0000-0000-00000000b002")
@@ -45,21 +41,9 @@ def _database() -> Iterator[None]:
     saved = os.environ.get("ATLAS_KMS_DATABASE_URL")
     os.environ["ATLAS_KMS_DATABASE_URL"] = KMS_URL
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            if not await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": KMS_DB}
-            ):
-                await conn.execute(text(f"CREATE DATABASE {KMS_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_kms.__main__ import migrate
     from atlas_kms.settings import get_settings
 
     get_settings.cache_clear()
-    migrate()
     try:
         yield
     finally:
@@ -72,16 +56,12 @@ def _database() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 async def _clean() -> AsyncIterator[None]:
-    from atlas_kms.db.models import Base
     from atlas_kms.db.session import get_engine, get_sessionmaker
     from atlas_kms.settings import get_settings
 
     assert get_settings().database_url.endswith("/" + KMS_DB)
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
-    async with get_sessionmaker()() as s:
-        await s.execute(text(f"TRUNCATE {', '.join(t.name for t in Base.metadata.sorted_tables)}"))
-        await s.commit()
     yield
     await get_engine().dispose()
 

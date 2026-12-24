@@ -1,4 +1,4 @@
-.PHONY: up down sync hooks config config-check lint types routes coverage secrets arch conventions test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: up down sync hooks config config-check lint types routes coverage secrets arch conventions migrations-check test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
         ops-migrate ops-serve ops-web-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
@@ -23,10 +23,12 @@ arch:    ; uv run lint-imports
 conventions: ; uv run python scripts/check_conventions.py
 # C4 图里画的表和代码里的模型一致
 c4: ; uv run python scripts/check_c4.py
+# 每个服务从空库迁移到最新，建出来的表和模型比（要先 make up；建临时库，跑完删掉）
+migrations-check: ; ADMIN_DATABASE_URL=postgresql+asyncpg://atlas:atlas@localhost:5433/postgres uv run python scripts/check_migrations.py
 # 配置文件：config 按代码重新生成模板；config-check 查模板有没有过期、部署用的配置写对没有
 config:      ; uv run python scripts/config_files.py write
 config-check: ; uv run python scripts/config_files.py check
-# 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）；Agent 的测试要 DATABASE_URL=…/atlas_test
+# 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）。都是单元测试，不用起数据库、Redis
 test:    ; scripts/test-all.sh $(COV)
 # 应用配置库（atlas_appconfig）的表跟在 Atlas 自己的迁移后面，版本表单独一张
 migrate: ; uv run python -m atlas_agent migrate

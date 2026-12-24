@@ -1,6 +1,6 @@
 """模型管理平台测试的夹具。
 
-★ 独立测试库 atlas_modelgateway_test，不碰开发库。
+★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
 ★ 用户中心是替身：数据权限用内存实现（FakePermissions），授权快照用 httpx.MockTransport。
 ★ 供应商是替身（gw_testkit.FakeUpstream），经 httpx.MockTransport 在进程内应答，不起端口。
 ★ KMS 是客户端库的 LocalKms（进程内）：不连 KMS，也不会读到 .env 里的真地址。
@@ -9,32 +9,19 @@
 
 from __future__ import annotations
 
-import asyncio
+import importlib
 import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
+import mock_pg
 import pytest
 from atlas_kmsclient import KmsClient, LocalKms
 from modelgw_testkit import ADMIN, TENANT, FakePermissions
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DB = "atlas_modelgateway_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
-_TABLES = (
-    "gw_model",
-    "gw_api_key",
-    "gw_audit",
-    "gw_account",
-    "gw_route",
-    "gw_model_call",
-    "gw_market_model",
-    "gw_market_adoption",
-    "app_tenant_setup",
-)
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
 #: 旧列的主密钥（测试专用）：迁移到 KMS 之前的数据用它加密
 SECRET_KEY = "x3Gq2b6P0W9cJmUoq6a7mMb7aT1x0sQhYc8yFv0J3nE="
 #: 进程内的 KMS：材料全程共用（造数和服务解得开同一份密文），明文缓存每个 KmsClient 一份
@@ -67,20 +54,6 @@ def _environment() -> Iterator[None]:
     for name, value in TEST_PARAMS.items():
         setattr(get_settings(), name, value)
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            exists = await conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-            )
-            if not exists:
-                await conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_modelgateway.__main__ import migrate
-
-    migrate()
     try:
         yield
     finally:
@@ -92,14 +65,33 @@ def _environment() -> Iterator[None]:
         get_settings.cache_clear()
 
 
+def _builtin_styles() -> list[tuple[Any, ...]]:
+    module = importlib.import_module("atlas_modelgateway.migrations.versions.m0007_param_registry")
+    return module._BUILTIN
+
+
 @pytest.fixture(autouse=True)
 async def _clean_tables() -> AsyncIterator[None]:
+    from atlas_modelgateway.db.models import GwParamStyle
     from atlas_modelgateway.db.session import get_engine, get_sessionmaker
 
+    # 调用记录的分区由数据库函数建、删（m0008）：这里只当它做了
+    mock_pg.on_sql("gw_call_partitions_ensure(", lambda _params: (["ensure"], [(None,)]))
+    # 内置的参数写法是迁移写进去的
     async with get_sessionmaker()() as session:
-        await session.execute(text(f"TRUNCATE {', '.join(_TABLES)}"))
-        # 参数写法：内置的是迁移写进去的，留着；测试新建的删掉
-        await session.execute(text("DELETE FROM gw_param_style WHERE NOT builtin"))
+        session.add_all(
+            GwParamStyle(
+                code=code,
+                name=name,
+                description=description,
+                base=base,
+                templates=templates,
+                builtin=True,
+                created_by="migration",
+                updated_by="migration",
+            )
+            for code, name, description, base, templates in _builtin_styles()
+        )
         await session.commit()
     yield
     # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建

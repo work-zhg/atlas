@@ -1,7 +1,7 @@
 """Atlas 测 MCP 用的环境：真实的 MCP 网关（进程内）+ 上游 MCP 服务的替身（后台线程）。
 
 MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在测试的 event loop 里（它自己的
-测试库 atlas_mcpgateway_test），用户中心换成内存替身；上游 MCP 服务是后台线程里的替身（只认
+内存库），用户中心换成内存替身；上游 MCP 服务是后台线程里的替身（只认
 网关注入的上游凭据）。Atlas 的内部接口调用（McpGatewayClient）、MCP 客户端（FastMCP / httpx2）
 都经 ASGITransport 连到网关。
 
@@ -15,7 +15,6 @@ MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在测试
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 from collections.abc import AsyncIterator, Iterator
@@ -35,7 +34,6 @@ from atlas_agent.providers.mcp.gateway import (
     reset_gateway_cache,
 )
 from atlas_engine.contracts.events import EventType
-from sqlalchemy import text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services/mcpgateway/tests"))
 from fake_upstreams import (
@@ -74,8 +72,7 @@ __all__ = [
 ]
 
 GATEWAY_DB = "atlas_mcpgateway_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-_GATEWAY_DB_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{GATEWAY_DB}"
+_GATEWAY_DB_URL = f"postgresql+asyncpg://unit-test.invalid/{GATEWAY_DB}"
 GATEWAY = "http://gateway"
 
 ALICE = UUID("00000000-0000-7000-8000-0000000000a1")
@@ -88,10 +85,9 @@ _BASE: dict[str, str] = {}
 
 @pytest.fixture(scope="module")
 def gateway_environment() -> Iterator[str]:
-    """起上游替身、准备网关的测试库与设置。→ 上游替身的地址。"""
+    """起上游替身、准备网关的库与设置。→ 上游替身的地址。"""
     from atlas_mcpgateway.settings import get_settings as gateway_settings
     from fake_upstreams import FakeRest
-    from sqlalchemy.ext.asyncio import create_async_engine
 
     with serve_in_thread(http_upstreams(_UPSTREAM, FakeRest())) as base:
         _BASE["url"] = base
@@ -111,20 +107,6 @@ def gateway_environment() -> Iterator[str]:
         )
         gateway_settings.cache_clear()
 
-        async def _ensure() -> None:
-            engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-            async with engine.connect() as conn:
-                exists = await conn.scalar(
-                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": GATEWAY_DB}
-                )
-                if not exists:
-                    await conn.execute(text(f"CREATE DATABASE {GATEWAY_DB}"))
-            await engine.dispose()
-
-        asyncio.run(_ensure())
-        from atlas_mcpgateway.__main__ import migrate
-
-        migrate()
         try:
             yield base
         finally:
@@ -159,15 +141,6 @@ async def gateway(
 
     # 网关的上游凭据、智能体 Key 原文交 KMS：换成进程内的 LocalKms，不连 KMS
     monkeypatch.setattr(gateway_app, "kms_client", lambda settings: KmsClient(LOCAL_KMS))
-
-    async with get_sessionmaker()() as session:
-        await session.execute(
-            text(
-                "TRUNCATE mcp_service, mcp_tool, mcp_api_key, mcp_audit, mcp_data_object,"
-                " mcp_platform_service, mcp_platform_tool"
-            )
-        )
-        await session.commit()
 
     # 授权快照也由用户中心替身给：ADMIN 有 mcp:manage，人都在请求头写的租户里
     perms = FakePermissions()

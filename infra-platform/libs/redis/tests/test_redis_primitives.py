@@ -127,8 +127,10 @@ async def test_atomic_quota_limits_and_degrades_fail_open() -> None:
 
 
 async def test_spend_is_not_started_over_when_the_total_is_gone() -> None:
-    """★ 累计值丢了（Redis 主从切换、清空）：只加已有的，不能从这一笔重新累起。连真 Redis。"""
-    runtime = RedisRuntime(RedisConfig(url="redis://localhost:6380/15", service="quotatest"))
+    """★ 累计值丢了（Redis 主从切换、清空）：只加已有的，不能从这一笔重新累起。"""
+    runtime = RedisRuntime(
+        RedisConfig(url="redis://unit-test.invalid:6379/15", service="quotatest")
+    )
     key = f"quotatest:{uuid4().hex}"
     try:
         quota = AtomicQuota(commands=runtime.commands, scripts=ScriptRegistry(runtime.commands))

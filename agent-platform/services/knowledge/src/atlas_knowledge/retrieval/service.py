@@ -29,6 +29,7 @@ from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval
 from ..db.models import Document as DocRow
 from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
+from ..index.vdb import place_of
 from ..runtime import Runtime
 from ..segment.repository import SegmentRepository
 from ..telemetry import SPAN_KIND, current_trace_id, set_content, tracer
@@ -61,15 +62,15 @@ async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDele
 
 
 class _VersionView:
-    """知识库加上要查的索引版本（模型与 collection）的只读视图：平时是 active 版本，
-    召回测试可以指定别的版本。知识库本身不存模型和 collection。"""
+    """知识库加上要查的索引版本（模型、向量在哪）的只读视图：平时是 active 版本，
+    召回测试可以指定别的版本。知识库本身不存这些。"""
 
     def __init__(self, ds: Dataset, version: IndexVersion) -> None:
         self._ds = ds
         self.embedding_provider = version.embedding_provider
         self.embedding_model = version.embedding_model
         self.embedding_dim = version.embedding_dim
-        self.collection_name = version.collection_name
+        self.place = place_of(version)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ds, name)

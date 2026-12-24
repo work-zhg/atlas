@@ -1,9 +1,10 @@
 """后台重建一个索引版本（doc/knowledge-enterprise-design.html §6.2）：用新模型为所有已完成的文档重新
-向量化，写进新 collection；完成后（auto_activate 的）直接切换。
+向量化，写进新版本；完成后（auto_activate 的）直接切换。搬进共用表的版本（progress.copy_from）
+模型没变，从原来的版本把向量原样拷过来，不调向量模型。
 
 ★ 构建期间新入库的文档：入库每一批写向量前读一次 WriteTargets，构建中的版本也在里面（双写）。
-  版本建立这一刻就在写向量的文档（建版本时记下的 early）前几批没进新 collection：重建等它们停下
-  （完成、暂停或失败）后再补写，最后删掉新 collection 里库中已不存在的 point。
+  版本建立这一刻就在写向量的文档（建版本时记下的 early）前几批没进新版本：重建等它们停下
+  （完成、暂停或失败）后再补写，最后删掉新版本里库中已不存在的 point。
 ★ 重建持锁、按文档记进度（cursor）：进程死了由巡检（Rebuilder.recover）续跑，不会卡在 building。
 """
 
@@ -17,11 +18,12 @@ from atlas_redislock import LockBusy, LockLost, RedisLock
 from atlas_tenancy import SystemReason, TenantScope, TenantSweep
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..db.models import IN_PROGRESS, IndexingStatus
+from ..db.models import IN_PROGRESS, LIVE_INDEX_STATUSES, IndexingStatus
 from ..runtime import Runtime
 from .index_versions import IndexVersions
 from .loader import VectorIndex
 from .repository import IndexRepository
+from .vdb import VectorStore
 from .versions import Target, WriteTargets
 
 __all__ = ["Rebuilder"]
@@ -30,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 #: 重建锁的 TTL。不是工作时长上限：持有期间看门狗每 TTL/3 续一次，它只决定进程死后锁空悬多久
 REBUILD_LOCK_TTL_S = 60.0
+#: 拷贝向量时一次写多少个点
+_COPY_BATCH = 256
 
 
 class Rebuilder:
@@ -92,7 +96,7 @@ class Rebuilder:
             logger.warning("索引版本 %s 重建中途失去锁，已中断（巡检会续上）", vid)
 
     async def _rebuild(self, vid: UUID) -> None:
-        """① 建 collection（带全部元数据字段的索引）→ ② 按 id 逐个重写已完成的文档，每个文档记一次
+        """① 建表（带全部元数据字段的索引）→ ② 按 id 逐个重写已完成的文档，每个文档记一次
         进度（cursor）→ ③ 版本建立前就在写的文档：还在写就先返回、等巡检；已停下的把写过的补进来
         → ④ 删掉库里已不存在的 point → ready（auto_activate 的直接切换）。
 
@@ -106,6 +110,7 @@ class Rebuilder:
             target = WriteTargets.target(version)
             progress = dict(version.progress or {})
             store = await WriteTargets.ensure(s, self._rt, target, ds_uuid)
+            source = await self._source(s, progress.get("copy_from"))
             await s.commit()
         cursor = int(progress.get("cursor") or 0)
         points = int(progress.get("points") or 0)
@@ -120,21 +125,16 @@ class Rebuilder:
                     break
                 # 逐个：一篇一个事务，写完记一次进度，中断了从这一篇之后续上
                 for doc_id, doc_uuid in batch:
-                    points += await self._rewrite(ds_uuid, doc_uuid, target)
+                    points += await self._rewrite(ds_uuid, doc_uuid, target, source=source)
                     cursor, count = doc_id, count + 1
                     early = [u for u in early if u != str(doc_uuid)]
-                    if (
-                        await self._progress(
-                            vid,
-                            {
-                                "cursor": cursor,
-                                "documents": count,
-                                "points": points,
-                                "early": early,
-                            },
-                        )
-                        != "building"
-                    ):  # 构建中被删掉了
+                    data = {
+                        "cursor": cursor,
+                        "documents": count,
+                        "points": points,
+                        "early": early,
+                    }
+                    if not await self._still_building(vid, data, store):
                         return
             # ③ 版本建立前就在写的文档
             async with self._sm() as s:
@@ -148,11 +148,13 @@ class Rebuilder:
                 if status in IN_PROGRESS:
                     waiting.append(doc_uuid)
                 elif status == IndexingStatus.COMPLETED:  # 在 ② 之后才完成：整篇重写
-                    points += await self._rewrite(ds_uuid, UUID(doc_uuid), target)
+                    points += await self._rewrite(ds_uuid, UUID(doc_uuid), target, source=source)
                 else:  # 暂停、失败、排队中：把已写过向量的分段补进来，剩下的续跑时会双写
-                    points += await self._rewrite(ds_uuid, UUID(doc_uuid), target, done_only=True)
+                    points += await self._rewrite(
+                        ds_uuid, UUID(doc_uuid), target, done_only=True, source=source
+                    )
             early = waiting
-            if await self._progress(vid, {"points": points, "early": early}) != "building":
+            if not await self._still_building(vid, {"points": points, "early": early}, store):
                 return
             if early:
                 logger.info("索引版本 %s 等 %d 个文档写完再收尾", vid, len(early))
@@ -189,14 +191,31 @@ class Rebuilder:
         target: Target,
         *,
         done_only: bool = False,
+        source: VectorStore | None = None,
     ) -> int:
-        """用新版本的模型重写一个文档的向量（只写这个版本）。done_only：只写已写过向量的分段。"""
+        """用新版本的模型重写一个文档的向量（只写这个版本）。done_only：只写已写过向量的分段。
+        source：同一个模型的版本，向量从它那里拷；它缺了的（不该有）照常重算。"""
         async with self._sm() as s:
             ds = await IndexRepository(s).dataset(ds_uuid)
             doc = await IndexRepository(s).document(doc_uuid)
             if ds is None or doc is None:
                 return 0
             segments = list(await IndexRepository(s).segments(doc_uuid, done_only=done_only))
+            if source is not None:
+                wanted = set(await VectorIndex(s, self._rt).point_ids(segments))
+                points = [p for p in await source.points_of(str(doc_uuid)) if p.id in wanted]
+                if len(points) == len(wanted):
+                    store = self._rt.vectors.for_collection(*target.place)
+                    # 分批：一个点带着向量十几 KB，一次请求别太大
+                    for i in range(0, len(points), _COPY_BATCH):
+                        await store.add(points[i : i + _COPY_BATCH])
+                    return len(points)
+                logger.warning(
+                    "文档 %s 在原来的版本里只有 %d / %d 个向量，重新向量化",
+                    doc_uuid,
+                    len(points),
+                    len(wanted),
+                )
             # ★ 只往新版本写，不改分段的状态：done_only 时其余分段还等着入库编排续跑
             statuses = {seg.uuid: seg.status for seg in segments}
             n = await VectorIndex(s, self._rt).index_segments(ds, doc, segments, targets=[target])
@@ -204,6 +223,23 @@ class Rebuilder:
                 seg.status = statuses[seg.uuid]
             await s.commit()
             return n
+
+    async def _source(self, s: AsyncSession, version_uuid: str | None) -> VectorStore | None:
+        """从哪个版本拷向量；中途被删掉了就没有，改为重新向量化。"""
+        if version_uuid is None:
+            return None
+        v = await IndexRepository(s).version(UUID(version_uuid))
+        if v is None or v.status not in LIVE_INDEX_STATUSES:
+            return None
+        return self._rt.vectors.for_version(v)
+
+    async def _still_building(self, vid: UUID, data: dict[str, Any], store: VectorStore) -> bool:
+        """记进度。构建中被删掉了（版本或整个库）就返回 False，并清掉删除之后又写进去的点：
+        共用表不会跟着版本一起删，留下来就没人认得了。"""
+        status = await self._progress(vid, data)
+        if status is None or status == "deleted":
+            await store.delete()
+        return status == "building"
 
     async def _progress(self, vid: UUID, data: dict[str, Any]) -> str | None:
         async with self._sm() as s:

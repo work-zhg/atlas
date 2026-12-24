@@ -4,7 +4,7 @@
 用于全部关联、外键、API。关联字段命名 `xxx_uuid`，外键引用对方表的 `uuid`。
 
 租户（租户设计 §04 · §05）：
-  · 租户表继承 TenantOwned（tenant_uuid 必填），查询自动按当前租户过滤（db/tenancy.py）
+  · 租户表继承 TenantOwned（tenant_uuid 必填），查询自动按当前租户过滤（kernel/tenancy.py）
   · 租户表之间的引用用**复合外键** (tenant_uuid, xxx_uuid) → 对方 (tenant_uuid, uuid)：
     跨租户的引用在数据库层面写不进去
   · 应用、操作、菜单、数据编码是应用目录（运营中心经运营接口维护）；角色两级
@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -37,6 +37,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
+from ..errors import Conflict
 from ..states import CatalogSource, MenuType, Status, TenantStatus, UserType, check_in
 
 NAMING_CONVENTION = {
@@ -101,9 +102,20 @@ class Tenant(Keys, Audited, Base):
 
     __table_args__ = (CheckConstraint(check_in("status", TenantStatus), name="status_enum"),)
 
+    def usable(self) -> bool:
+        """可用：active 且未到期（到期视同 suspended）。"""
+        return self.status == TenantStatus.ACTIVE and (
+            self.expires_at is None or self.expires_at > utcnow()
+        )
+
+    def assert_not_system(self, what: str) -> None:
+        """系统租户不能停用、删除、设到期：运营人员都靠它登录运营中心，停了就把自己锁在门外。"""
+        if self.is_system:
+            raise Conflict("SYSTEM_TENANT", f"系统租户不能{what}：运营人员靠它登录运营中心")
+
 
 class TenantOwned:
-    """租户数据：tenant_uuid 必填；查询自动按当前租户过滤，新行自动填当前租户（db/tenancy.py）。"""
+    """租户数据：tenant_uuid 必填；查询自动按当前租户过滤，新行自动填它（kernel/tenancy.py）。"""
 
     @declared_attr
     def tenant_uuid(cls) -> Mapped[UUID]:
@@ -239,9 +251,9 @@ class Credential(Keys, Base):
 
 
 class Session(Keys, Base):
-    """一次登录 = 一个刷新令牌（auth/service.py）。只存 SHA-256；expires_at 从登录起算，轮换不续期。
+    """一次登录 = 一个刷新令牌（auth/login.py）。只存 SHA-256；expires_at 从登录起算，轮换不续期。
 
-    ★ 放 PG 不放 Redis：停用、重置密码、改密时要按人删掉（user/service.py），PG 里有按人的索引。
+    ★ 放 PG 不放 Redis：停用、重置密码、改密时要按人删掉（auth/sessions.py），PG 里有按人的索引。
     """
 
     __tablename__ = "uc_session"
@@ -256,6 +268,18 @@ class Session(Keys, Base):
     #: 上一个刷新令牌：轮换后宽限期内还能用；过了宽限期再拿来 = 被盗用，整个会话作废
     prev_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    def reused(self, digest: str, now: datetime, grace: timedelta) -> bool:
+        """拿的是轮换前的旧令牌：宽限期内照常换（并发刷新）；过了宽限期 = 被盗用。"""
+        if self.token_hash == digest:
+            return False
+        return self.rotated_at is None or self.rotated_at + grace < now
+
+    def rotate(self, digest: str, now: datetime) -> None:
+        """换上新的刷新令牌。expires_at 不变。"""
+        self.prev_token_hash = self.token_hash
+        self.token_hash = digest
+        self.rotated_at = now
 
 
 class LoginLog(Keys, Base):
@@ -340,24 +364,6 @@ class TenantApp(Keys, TenantOwned, Base):
     )
 
 
-class AppToken(Keys, Base):
-    """开放接口的接口令牌（2 小时）。★ 同 Session：首版放 PG。"""
-
-    __tablename__ = "uc_app_token"
-
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    app_uuid: Mapped[UUID] = mapped_column(
-        ForeignKey("uc_app.uuid", ondelete="CASCADE"), nullable=False, index=True
-    )
-    #: 令牌绑定 (应用, 租户)：开放接口的每个请求都限定在这个租户内（租户设计 §09）。
-    #: ★ 不继承 TenantOwned：解析令牌时还不知道租户，这一列显式读写
-    tenant_uuid: Mapped[UUID] = mapped_column(
-        ForeignKey("uc_tenant.uuid", ondelete="CASCADE"), nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
-
-
 class Operation(Keys, Base):
     __tablename__ = "uc_operation"
 
@@ -402,7 +408,7 @@ class Menu(Keys, Base):
 
 class Role(Keys, Audited, Base):
     """角色两级（租户设计 §04）：tenant_uuid 空 = 应用内置，所有租户可授、只有运营中心能改；
-    非空 = 该租户自定义。查询时只看得到「内置 + 本租户」的（db/tenancy.py）。"""
+    非空 = 该租户自定义。查询时只看得到「内置 + 本租户」的（kernel/tenancy.py）。"""
 
     __tablename__ = "uc_role"
 
@@ -412,6 +418,11 @@ class Role(Keys, Audited, Base):
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str | None] = mapped_column(String(200))
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    @property
+    def shared(self) -> bool:
+        """应用内置：所有租户共用。"""
+        return self.tenant_uuid is None
 
     __table_args__ = (
         Index(

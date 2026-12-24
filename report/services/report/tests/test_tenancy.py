@@ -6,10 +6,10 @@ import json
 from typing import Any
 from uuid import uuid4
 
+import mock_pg
 from atlas_opsapi import OperatorStamp, sign
 from conftest import OPS_KEY, REDIS_SERVICE, Env
 from fakes import OTHER_TENANT, TENANT
-from sqlalchemy import text
 
 
 def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
@@ -92,12 +92,8 @@ async def test_ops_delete_purges_only_this_tenant(env: Env) -> None:
         if not r.json().get("remaining"):
             break
     assert [k async for k in raw.scan_iter(match=f"atlas:{REDIS_SERVICE}:t:{TENANT}:*")] == []
-    from atlas_report.db.session import get_sessionmaker
-
-    async with get_sessionmaker()() as s:
-        rows = (await s.execute(text("SELECT tenant_uuid FROM rp_connection"))).scalars().all()
-        assert rows == [OTHER_TENANT]
-        assert await s.scalar(text("SELECT count(*) FROM rp_dataset")) == 0
+    assert [r["tenant_uuid"] for r in mock_pg.rows("rp_connection")] == [OTHER_TENANT]
+    assert mock_pg.rows("rp_dataset") == []
     # 创建：什么都不用准备
     path = f"/ops/v1/tenants/{uuid4()}"
     r = await env.http.request("PUT", path, **ops_request("PUT", path, {}))

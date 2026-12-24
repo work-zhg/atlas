@@ -157,21 +157,17 @@ def platform() -> Iterator[dict[str, Any]]:
             raise httpx.ConnectError("down", request=request)
         state["calls"].append((request.method, request.url.path))
         assert request.headers.get("x-caller-app"), "内部接口要带 X-Caller-App"
-        # /api/v1/keys/clients/{类型}/{编码}[/credential]
-        client_type, code = request.url.path.split("/clients/")[1].split("/")[:2]
+        client_type, code = request.url.path.removesuffix("/credential").split("/")[-2:]
         if request.method == "PUT":
-            key = state["keys"].setdefault(
-                code,
-                {
-                    "client_type": client_type,
-                    "client_code": code,
-                    "name": json.loads(request.content)["name"],
-                    "status": "pending_models",
-                    "key": None,
-                    "models": [],
-                },
-            )
-            return httpx.Response(200, json=key)
+            key = {
+                "client_type": client_type,
+                "client_code": code,
+                "name": json.loads(request.content)["name"],
+                "status": "pending_models",
+                "key": None,
+                "models": [],
+            }
+            return httpx.Response(200, json=state["keys"].setdefault(code, key))
         if code not in state["keys"]:
             return httpx.Response(404, json={"code": "NOT_FOUND", "message": "not found"})
         return httpx.Response(200, json=state["keys"][code])

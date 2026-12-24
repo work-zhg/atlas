@@ -209,6 +209,7 @@ async def test_pin_blocks_before_any_request_leaves() -> None:
 
 
 def test_pin_fits_httpx2_too() -> None:
-    httpx2 = pytest.importorskip("httpx2")
+    import httpx2
+
     transport = pin(httpx2.AsyncHTTPTransport(), AddressGuard(AddressPolicy.of(public_only=True)))
     assert isinstance(transport._pool._network_backend, PinnedBackend)

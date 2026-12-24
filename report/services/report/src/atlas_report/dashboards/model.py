@@ -20,7 +20,7 @@ from uuid import UUID
 from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
-from sqlalchemy import Index, Integer, SmallInteger, Text
+from sqlalchemy import CheckConstraint, Index, Integer, SmallInteger, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -70,7 +70,10 @@ class FilterKind(StrEnum):
 
 class Dashboard(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_dashboard"
-    __table_args__ = (Index("ix_rp_dashboard_list", "tenant_uuid", "status", "group_name"),)
+    __table_args__ = (
+        Index("ix_rp_dashboard_list", "tenant_uuid", "status", "group_name"),
+        CheckConstraint("status IN ('draft','published')", name="status_enum"),
+    )
 
     id: Mapped[int] = pk()
     dashboard_uuid: Mapped[UUID] = mapped_column(
@@ -126,7 +129,11 @@ class Dashboard(TenantOwned, Timestamps, Base):
 
 class Chart(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_chart"
-    __table_args__ = (Index("ix_rp_chart_dataset", "dataset_uuid"),)
+    __table_args__ = (
+        Index("ix_rp_chart_dataset", "dataset_uuid"),
+        Index("ix_rp_chart_dashboard", "dashboard_uuid"),
+        CheckConstraint("width BETWEEN 1 AND 12", name="width_range"),
+    )
 
     id: Mapped[int] = pk()
     chart_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
@@ -149,6 +156,10 @@ class Chart(TenantOwned, Timestamps, Base):
 
 class BoardFilter(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_filter"
+    __table_args__ = (
+        Index("ix_rp_filter_dashboard", "dashboard_uuid"),
+        CheckConstraint("kind IN ('time','dimension')", name="kind_enum"),
+    )
 
     id: Mapped[int] = pk()
     filter_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)

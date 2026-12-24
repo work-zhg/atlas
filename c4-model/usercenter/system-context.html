@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System Context View</title>
+<title>系统上下文图：用户中心</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,29 +21,35 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：用户中心",
-  "description": "用户中心是平台里「谁、在哪个企业、能做什么」的唯一数据源：各系统不存用户、部门、角色和数据权限，要用时来问。它也是统一登录的地方：验密码、签访问令牌，API 网关拿公钥在本地验签。企业由运营中心开通和停用。",
+  "description": "目标模型。范围是 usercenter/（atlas_usercenter 和它的管理台）。用户中心是人、数字员工、组织、企业（租户）与权限的唯一数据源，也是统一登录的地方；数据按企业隔离，企业的开通与应用目录由运营中心维护。「通知授权和人员变化」现在还没有实现。",
   "elements": [
     {
       "id": "member",
       "kind": "person",
-      "tag": "企业成员",
-      "name": "企业成员",
-      "color": "#297e06",
-      "description": "用企业代码、账号和密码登录一次，就能进所有开通了的应用；在个人中心改资料、改密码、看登录记录。",
+      "name": "企业员工",
+      "description": "有企业账号的人（系统租户里的运营人员也在内）：登录后使用各业务系统，改自己的资料和密码；是某条数据的 Owner 时，给别人授这条数据的权限。",
       "at": [
-        -0.8,
+        0,
         0
       ]
     },
     {
       "id": "admin",
       "kind": "person",
-      "tag": "企业管理员",
       "name": "企业管理员",
-      "color": "#1a849c",
-      "description": "管本企业的部门、人员、岗位、角色和数据权限。只看得到自己企业的。",
+      "description": "本企业的超级管理员、用户管理员和审计员：管部门、人员、岗位、自定义角色和授权，按角色分工，只看得到本企业。",
       "at": [
-        0.8,
+        1,
+        0
+      ]
+    },
+    {
+      "id": "visitor",
+      "kind": "person",
+      "name": "注册人",
+      "description": "还没有企业的来访者：在登录页旁的注册页自助注册新企业，成功后用自己设的密码登录，是这个企业的首个管理员。",
+      "at": [
+        2,
         0
       ]
     },
@@ -52,54 +58,60 @@
       "kind": "system",
       "scope": true,
       "name": "用户中心",
-      "description": "用户、组织与权限的唯一数据源，负责统一登录。按企业隔离；数字员工也在这里登记，和人一样被授权。",
+      "description": "统一登录与权限：管企业、部门、人员和数字员工；登记各应用的功能与角色；回答「这个人在这个应用里能做什么、能动哪些数据」。",
       "at": [
-        0,
-        1.2
+        1,
+        1.3
       ]
     },
     {
-      "id": "gw",
+      "id": "apigw",
       "kind": "system",
       "name": "API 网关",
-      "color": "#666666",
-      "description": "所有访问的入口：定时取用户中心的公钥，在本地验访问令牌，把用户和企业写进请求头转给各系统。",
+      "description": "唯一对外入口：用用户中心的公钥本地验访问令牌，把用户和企业写进请求头再转发；登录、刷新原样转给用户中心。",
       "at": [
-        -1.7,
-        1.2
+        -0.4,
+        1.3
+      ]
+    },
+    {
+      "id": "biz",
+      "kind": "system",
+      "name": "业务系统",
+      "description": "Agent 平台、AI TeamFlow、知识库、技能、MCP 网关、模型平台、记忆、代码仓库、报表平台。都用同一套开放接口，所以合画成一个。",
+      "at": [
+        -0.4,
+        2.6
       ]
     },
     {
       "id": "ops",
       "kind": "system",
       "name": "运营中心",
-      "color": "#8411bd",
-      "description": "平台方用的后台：开通、停用、删除企业，维护应用目录（应用、操作、菜单、内置角色、数据编码）。",
+      "description": "管平台本身：开通、停用、关闭企业，维护应用目录和系统参数；自助注册也由它办理。",
       "at": [
-        1.7,
-        1.2
+        3.0,
+        1.3
       ]
     },
     {
-      "id": "apps",
+      "id": "kms",
       "kind": "system",
-      "name": "业务系统",
-      "color": "#ed8609",
-      "description": "Agent 平台、TeamFlow、知识库、模型平台、MCP 网关、技能应用、代码仓库、报表平台等：不存用户和权限，按请求头里的用户来问。",
+      "name": "密钥管理服务",
+      "description": "平台统一的钥匙柜：替用户中心加密、解密变更通知的签名密钥；它的管理员也由用户中心授权。",
       "at": [
-        -0.8,
-        2.5
+        1,
+        2.8
       ]
     },
     {
       "id": "dp",
       "kind": "system",
       "name": "数据平台",
-      "color": "#0b7285",
-      "description": "每天取一次人员和部门，给报表按人、按部门看用。",
+      "description": "每天把各业务系统的数据搬进分析库：从用户中心只取人员和部门的名字与归属。",
       "at": [
-        0.8,
-        2.5
+        3.0,
+        2.6
       ]
     }
   ],
@@ -107,32 +119,59 @@
     {
       "from": "member",
       "to": "uc",
-      "description": "登录；个人中心"
+      "description": "登录，改资料和密码，给自己拥有的数据授权"
     },
     {
       "from": "admin",
       "to": "uc",
-      "description": "管部门、人员、岗位、角色、数据权限"
+      "description": "管组织、人员、角色和授权"
     },
     {
-      "from": "gw",
+      "from": "visitor",
       "to": "uc",
-      "description": "取验签公钥；转发登录、刷新和管理页面"
+      "description": "注册新企业，用自己设的密码登录"
+    },
+    {
+      "from": "apigw",
+      "to": "uc",
+      "description": "转发登录和管理请求，取验签公钥"
+    },
+    {
+      "from": "biz",
+      "to": "uc",
+      "description": "查一个人的功能权限和数据权限，选人，登记数据的授权，建数字员工"
+    },
+    {
+      "from": "uc",
+      "to": "biz",
+      "description": "通知授权和人员变化"
     },
     {
       "from": "ops",
       "to": "uc",
-      "description": "开通、停用、删除企业；维护应用目录"
+      "description": "开通、停用、删除企业，维护应用目录和系统参数，查运营人员的授权",
+      "labelAt": 0.22
     },
     {
-      "from": "apps",
+      "from": "uc",
+      "to": "ops",
+      "description": "把注册页填的信息提交给",
+      "labelAt": 0.2
+    },
+    {
+      "from": "uc",
+      "to": "kms",
+      "description": "加密、解密通知用的签名密钥"
+    },
+    {
+      "from": "kms",
       "to": "uc",
-      "description": "取一个人的授权快照、查数据权限、写数据授权、查用户和部门"
+      "description": "查管理员的授权"
     },
     {
       "from": "dp",
       "to": "uc",
-      "description": "只读地取人员和部门的导出视图"
+      "description": "每天读取人员和部门的名字与归属"
     }
   ]
 }

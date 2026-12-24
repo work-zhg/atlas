@@ -78,5 +78,5 @@ AI TeamFlow：面向团队协作的 AI 工作流平台。团队把「先做什�
 
 ```bash
 cd teamflow/services/teamflow
-uv run pytest tests        # 独立测试库 atlas_teamflow_test；用户中心、Agent 平台用内存实现（tests/fakes.py）
+uv run pytest tests        # 数据库、Redis 是内存里的假的；用户中心、Agent 平台用内存实现（tests/fakes.py）
 ```

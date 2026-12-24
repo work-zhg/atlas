@@ -35,7 +35,7 @@ class World:
         cls, sessions: Sessions, business: Business, *, registered: bool = True, **overrides: Any
     ) -> World:
         """registered=False：刚装好，业务库还没登记。"""
-        warehouse, registry = FakeWarehouse(), FakeRegistry()
+        warehouse, registry = overrides.pop("warehouse", None) or FakeWarehouse(), FakeRegistry()
         clock = Clock(beijing("2026-12-23 02:00"))
         dp = DataPlatform.build(
             PlatformSettings(),

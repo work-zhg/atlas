@@ -1,12 +1,11 @@
-"""分布式锁的行为测试。用真 Redis：锁的语义全在 Lua 与过期时间里，假实现测不出来。
+"""分布式锁的行为测试。
 
-REDIS_URL 默认是 docker-compose 的本地端口；每个用例一个随机键，结束即删，不碰别的数据。
+Redis 是进程内的假的（unit_env）：锁的 Lua 脚本照样执行，过期时间照样算。
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -15,7 +14,7 @@ import pytest
 import redis.asyncio as aioredis
 from atlas_redislock import LockBusy, LockLost, RedisLock
 
-REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6380/0")
+REDIS_URL = "redis://unit-test.invalid:6379/0"
 
 
 @pytest.fixture

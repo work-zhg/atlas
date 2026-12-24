@@ -14,7 +14,7 @@ from atlas_dataplatform.runs import RunStatus, TaskRun
 from atlas_dataplatform.schedule import BackfillPlan
 from atlas_dataplatform.warehouse import WarehouseError, WarehouseErrorKind
 from fakes import beijing
-from sqlalchemy import text, update
+from sqlalchemy import update
 from world import D, World
 
 T1, USER, DEPT, KEY, AGENT, THREAD = (uuid4() for _ in range(6))
@@ -22,19 +22,14 @@ T1, USER, DEPT, KEY, AGENT, THREAD = (uuid4() for _ in range(6))
 
 async def _seed(world: World) -> None:
     b = world.business
-    t = {"t": T1}
-    await b.execute(
-        "INSERT INTO person VALUES (:t, :u, '小王', 'member', :d, '138')",
-        t | {"u": USER, "d": DEPT},
-    )
-    await b.execute("INSERT INTO dept VALUES (:t, :d, '研发部')", t | {"d": DEPT})
-    await b.execute("INSERT INTO agent VALUES (:t, :a, '通用助手')", t | {"a": AGENT})
-    await b.execute("INSERT INTO thread VALUES (:t, :h, :u, '标题')", t | {"h": THREAD, "u": USER})
-    await b.execute(
-        "INSERT INTO api_key VALUES (:t, :k, NULL, 'Agent', :a, 'sk')",
-        t | {"k": KEY, "a": str(AGENT)},
-    )
-    await b.call(
+    b.add("person", tenant_uuid=T1, user_uuid=USER, user_name="小王", user_type="member",
+          dept_uuid=DEPT, phone="138")  # fmt: skip
+    b.add("dept", tenant_uuid=T1, dept_uuid=DEPT, dept_name="研发部")
+    b.add("agent", tenant_uuid=T1, agent_uuid=AGENT, agent_name="通用助手")
+    b.add("thread", tenant_uuid=T1, thread_uuid=THREAD, created_by_uuid=USER, title="标题")
+    b.add("api_key", tenant_uuid=T1, key_uuid=KEY, client_type="Agent", client_code=str(AGENT),
+          secret="sk")  # fmt: skip
+    b.call(
         beijing("2026-12-22 10:00"), tenant_uuid=T1, call_uuid=uuid4(), key_uuid=KEY,
         session_key=str(THREAD), cost=2,
     )  # fmt: skip
@@ -45,10 +40,8 @@ def _seatunnel(world: World) -> None:
 
     async def run(config: dict[str, Any]) -> str:
         (source,), (sink,) = config["source"], config["sink"]
-        async with world.business.engine.connect() as conn:
-            rows = (await conn.execute(text(source["query"]))).mappings().all()
         name = sink["starrocks.config"]["temporary_partitions"]
-        world.warehouse.load(sink["table"], name, [dict(r) for r in rows])
+        world.warehouse.load(sink["table"], name, world.business.select(source["query"]))
         return "Succeeded"
 
     world.kube.run = run
@@ -248,8 +241,12 @@ async def test_lost_lease_stops_without_cleaning_up(world: World) -> None:
     await first.take()
     while not world.warehouse.labels:
         await asyncio.sleep(0.01)
-    await _expire(world)
-    (lease,) = await world.dp.queue.claim("other", 5)
+    taken: list[Any] = []
+    # 过期和领取之间可能又被续上：领到为止
+    while not taken:
+        await _expire(world)
+        taken = await world.dp.queue.claim("other", 5)
+    (lease,) = taken
     await first.idle()
     world.warehouse.gate = None
     run = (await world.runs())["dim_agent"]
@@ -340,7 +337,7 @@ async def test_missing_column_stops_the_sync(world: World) -> None:
     await _ready(world)
     call = next(v for v in VIEWS if v.name == "model_call")
     less = replace(call, columns=tuple(c for c in call.columns if c.name != "cost"))
-    await world.business.publish(tuple(less if v is call else v for v in VIEWS))
+    world.business.publish(tuple(less if v is call else v for v in VIEWS))
     await world.drive()
     run = (await world.runs())["ods_model_call"]
     assert (run.status, run.failure_kind) == ("failed", "config")
@@ -412,7 +409,7 @@ async def test_past_snapshot_without_any_copy_reads_now(world: World) -> None:
 async def test_backfill_does_not_wipe_what_the_source_already_dropped(world: World) -> None:
     await _ready(world)
     await world.drive()
-    await world.business.execute("DELETE FROM model_call")
+    world.business.tables["model_call"].clear()
     await _backfill(world, D, D, "ods_model_call")
     await world.drive()
     run = (await world.runs())["ods_model_call"]
@@ -423,7 +420,7 @@ async def test_backfill_does_not_wipe_what_the_source_already_dropped(world: Wor
 async def test_closed_tenants_are_left_out(world: World) -> None:
     gone = uuid4()
     await _seed(world)
-    await world.business.call(beijing("2026-12-22 11:00"), tenant_uuid=gone, call_uuid=uuid4())
+    world.business.call(beijing("2026-12-22 11:00"), tenant_uuid=gone, call_uuid=uuid4())
     await world.dp.closed.add(gone)
     _seatunnel(world)
     _transforms(world)
@@ -436,7 +433,7 @@ async def test_closed_tenants_are_left_out(world: World) -> None:
 async def test_rows_without_tenant_are_caught_not_dropped(world: World) -> None:
     await _ready(world)
     await world.dp.closed.add(uuid4())
-    await world.business.call(beijing("2026-12-22 11:00"), call_uuid=uuid4())
+    world.business.call(beijing("2026-12-22 11:00"), call_uuid=uuid4())
     await world.drive()
     run = (await world.runs())["ods_model_call"]
     assert "1 行没有企业编号" in run.error
@@ -505,7 +502,7 @@ async def test_new_source_column_reaches_backfills_and_reruns(world: World) -> N
         call = next(v for v in VIEWS if v.name == "model_call")
         extra = tuple(ExportColumn(n, n, expr="model") for n in names)
         more = replace(call, columns=call.columns + extra)
-        await world.business.publish(tuple(more if v is call else v for v in VIEWS))
+        world.business.publish(tuple(more if v is call else v for v in VIEWS))
 
     async def columns() -> set[str]:
         return {c.name for c in (await world.table("ods_model_call")).columns}

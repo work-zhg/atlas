@@ -76,7 +76,10 @@ class InstructionDispatcher:
     async def drain(self) -> None:
         """等已经排上的投递都跑完（测试、停机用）。"""
         while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            batch = list(self._tasks)
+            await asyncio.gather(*batch, return_exceptions=True)
+            # 都已经做完时 gather 不让出事件循环，移除任务的回调没机会跑：自己移，免得空转
+            self._tasks.difference_update(batch)
 
     async def _deliver_quietly(self, tenant: UUID, node_uuid: UUID) -> None:
         try:

@@ -8,7 +8,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 from atlas_agent import redisx
@@ -157,7 +156,7 @@ async def _until(ok: Callable[[], bool]) -> None:
 async def test_each_purpose_can_live_on_its_own_instance() -> None:
     """REDIS_EVENTS_URL、REDIS_NOTICES_URL 各配各的：事件只写进事件那一份，别的一条不沾。"""
     base = get_settings()
-    events_url, notices_url = (_other_db(base.redis_url, n) for n in (14, 12))
+    events_url, notices_url = (f"redis://{n}.invalid:6379/0" for n in ("events", "notices"))
     split = base.model_copy(
         update={"redis_events_url": events_url, "redis_notices_url": notices_url}
     )
@@ -228,10 +227,6 @@ def test_only_the_event_relay_gets_the_events_instance() -> None:
         if "EventRelay(redis" in text and path.name != "run.py":
             misuse.append(f"{path.relative_to(root)}: EventRelay(redis)")
     assert misuse == []
-
-
-def _other_db(url: str, db: int) -> str:
-    return urlunsplit(urlsplit(url)._replace(path=f"/{db}"))
 
 
 async def test_service_model_change_on_another_replica_takes_effect_here() -> None:

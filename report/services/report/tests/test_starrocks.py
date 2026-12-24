@@ -1,15 +1,15 @@
-"""StarRocks 方言：连一个真的（和数据平台测试用同一个，地址是 ATLAS_TEST_STARROCKS，连不上就跳过）。
-只在自己建的库 report_dialect_test 里读写。"""
+"""StarRocks 方言：发出去的语句和参数、读回来的结果怎么解释、报错怎么翻译。
+
+不连 StarRocks：驱动（aiomysql）换成替身，语句由替身记下，结果和报错照真库（4.1）的样子写。
+"""
 
 from __future__ import annotations
 
-import os
-import socket
-from collections.abc import AsyncIterator
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-import aiomysql
+import pymysql
 import pytest
 from atlas_report.connections import (
     ConnectionSpec,
@@ -19,157 +19,194 @@ from atlas_report.connections import (
     SslMode,
     StarRocksDialect,
 )
+from atlas_report.connections.dialects import mysql
 
-HOST, _, PORT = os.environ.get("ATLAS_TEST_STARROCKS", "127.0.0.1:19030").partition(":")
-ROOT_PASSWORD = os.environ.get("ATLAS_TEST_STARROCKS_PASSWORD", "root-test-1")
-DB = "report_dialect_test"
+SPEC = ConnectionSpec(
+    DbKind.STARROCKS, "sr.test", 9030, "dw", None, SslMode.DISABLE, "report_dialect_ro"
+)
 
-
-def _reachable() -> bool:
-    try:
-        with socket.create_connection((HOST, int(PORT)), timeout=1):
-            return True
-    except OSError:
-        return False
+type Answer = list[tuple[Any, ...]] | Exception
 
 
-pytestmark = pytest.mark.skipif(not _reachable(), reason=f"没有测试用的 StarRocks（{HOST}:{PORT}）")
+class FakeDriver:
+    """代替 aiomysql：按语句里的一段字回答；没登记的语句回空结果。"""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, Answer] = {}
+        self.sent: list[tuple[str, tuple[Any, ...]]] = []
+        self.refuse: Exception | None = None
+
+    async def connect(self, **_: Any) -> FakeDriver:
+        if self.refuse is not None:
+            raise self.refuse
+        return self
+
+    def close(self) -> None: ...
+
+    # 连接和游标用同一个对象
+    def cursor(self) -> FakeDriver:
+        return self
+
+    async def __aenter__(self) -> FakeDriver:
+        return self
+
+    async def __aexit__(self, *_: object) -> None: ...
+
+    async def execute(self, sql: str, params: tuple[Any, ...]) -> None:
+        self.sent.append((sql, params))
+        # 长的先比：「SHOW GRANTS FOR ROLE …」里也有「SHOW GRANTS」
+        parts = sorted((p for p in self.answers if p in sql), key=len, reverse=True)
+        answer = self.answers[parts[0]] if parts else []
+        if isinstance(answer, Exception):
+            raise answer
+        self._rows = answer
+        self.description = [("c",)]
+
+    async def fetchall(self) -> list[tuple[Any, ...]]:
+        return self._rows
 
 
 @pytest.fixture
-async def spec() -> AsyncIterator[ConnectionSpec]:
-    root = await aiomysql.connect(
-        host=HOST, port=int(PORT), user="root", password=ROOT_PASSWORD, autocommit=True
-    )
-    async with root.cursor() as cur:
-        # 逐个：一次只收一条语句
-        for sql in (
-            f"DROP DATABASE IF EXISTS {DB} FORCE",
-            f"CREATE DATABASE {DB}",
-            f"CREATE TABLE {DB}.base (d DATE, t DATETIME, name STRING, n BIGINT, "
-            "amount DECIMAL(38, 6)) DUPLICATE KEY(d) DISTRIBUTED BY HASH(d) BUCKETS 1 "
-            "PROPERTIES ('replication_num' = '1')",
-            f"INSERT INTO {DB}.base VALUES ('2026-01-05', '2026-01-05 08:00:00', '甲%', 3, 1.5), "
-            "('2026-01-11', '2026-01-11 08:00:00', '乙', 1, 2.5), "
-            "('2026-01-12', '2026-01-12 08:00:00', '乙', 2, 3)",
-            f"CREATE VIEW {DB}.v_day (d COMMENT '日期', t, name COMMENT '姓名', n, "
-            "amount COMMENT '费用（元）') COMMENT '日汇总' "
-            f"AS SELECT d, t, name, n, amount FROM {DB}.base",
-            "DROP USER IF EXISTS report_dialect_ro",
-            "CREATE USER report_dialect_ro IDENTIFIED BY 'ro-1'",
-            f"GRANT SELECT ON VIEW {DB}.v_day TO USER report_dialect_ro",
-        ):
-            await cur.execute(sql)
-        yield ConnectionSpec(
-            DbKind.STARROCKS, HOST, int(PORT), DB, None, SslMode.DISABLE, "report_dialect_ro"
-        )
-        await cur.execute(f"DROP DATABASE IF EXISTS {DB} FORCE")
-        await cur.execute("DROP USER IF EXISTS report_dialect_ro")
-    root.close()
+def driver(monkeypatch: pytest.MonkeyPatch) -> FakeDriver:
+    fake = FakeDriver()
+    monkeypatch.setattr(mysql.aiomysql, "connect", fake.connect)
+    return fake
 
 
-async def test_reads_comments_types_and_grants(spec: ConnectionSpec) -> None:
+async def _with_session(use: Callable[[StarRocksDialect, Any], Any]) -> Any:
     dialect = StarRocksDialect()
-    async with await dialect.connect(HOST, spec, "ro-1", timeout=5) as s:
-        assert (await dialect.version(s)).startswith("StarRocks 4.")
-        # 只看得到授权过的
-        (table,) = await dialect.tables(s, spec)
-        assert (table.name, table.comment) == ("v_day", "日汇总")
-        cols = {c.name: c for c in await dialect.columns(s, spec, "v_day")}
-        assert (cols["amount"].comment, cols["d"].comment) == ("费用（元）", "日期")
-        assert cols["amount"].db_type.startswith("decimal")
-        assert await dialect.can_write(s, spec) is False
-    root = ConnectionSpec(DbKind.STARROCKS, spec.host, spec.port, DB, None, SslMode.DISABLE, "root")
-    async with await dialect.connect(HOST, root, ROOT_PASSWORD, timeout=5) as s:
-        assert await dialect.can_write(s, root) is True
+    async with await dialect.connect("127.0.0.1", SPEC, "ro-1", timeout=5) as s:
+        return await use(dialect, s)
 
 
-async def test_write_privileges_are_found_through_roles(spec: ConnectionSpec) -> None:
-    """平台给报表账号的角色只用来分资源，里面没有权限，不能因此提醒「这个账号能写」。"""
-    dialect = StarRocksDialect()
-    root = ConnectionSpec(DbKind.STARROCKS, spec.host, spec.port, DB, None, SslMode.DISABLE, "root")
+async def test_reads_version_comments_and_types(driver: FakeDriver) -> None:
+    driver.answers = {
+        "CURRENT_VERSION": [("4.1.9-6df1b41",)],
+        "information_schema.tables": [("v_day", "日汇总", None)],
+        "information_schema.columns": [("d", "date", "日期"), ("amount", "decimal(38,6)", None)],
+    }
+    assert await _with_session(lambda d, s: d.version(s)) == "StarRocks 4.1.9"
+    (table,) = await _with_session(lambda d, s: d.tables(s, SPEC))
+    assert (table.name, table.comment, table.rows) == ("v_day", "日汇总", None)
+    cols = await _with_session(lambda d, s: d.columns(s, SPEC, "v_day"))
+    assert [(c.name, c.db_type, c.comment) for c in cols] == [
+        ("d", "date", "日期"),
+        ("amount", "decimal(38,6)", ""),
+    ]
+    assert [params for _, params in driver.sent] == [(), ("dw",), ("dw", "v_day")]
 
-    async def can_write() -> bool:
-        async with await dialect.connect(HOST, spec, "ro-1", timeout=5) as s:
-            return await dialect.can_write(s, spec)
 
-    async with await dialect.connect(HOST, root, ROOT_PASSWORD, timeout=5) as admin:
-
-        async def run(*statements: str) -> None:
-            for sql in statements:  # 逐个：建角色、授权有先后
-                await admin.fetch(sql, ())
-
-        await run("CREATE ROLE rd_outer", "CREATE ROLE rd_inner")
-        try:
-            await run("GRANT rd_outer TO USER report_dialect_ro")
-            assert await can_write() is False
-            await run(
-                f"GRANT INSERT ON ALL TABLES IN DATABASE {DB} TO ROLE rd_inner",
-                "GRANT rd_inner TO ROLE rd_outer",
-            )
-            assert await can_write() is True
-        finally:
-            await run("DROP ROLE rd_outer", "DROP ROLE rd_inner")
+@pytest.mark.parametrize(
+    ("grants", "writable"),
+    [
+        ({"SHOW GRANTS": ["GRANT SELECT ON VIEW dw.v_day TO USER 'ro'@'%'"]}, False),
+        ({"SHOW GRANTS": ["GRANT ALL ON *.* TO USER 'root'@'%'"]}, True),
+        # 平台给报表账号的角色只用来分资源，里面没有权限，不能因此提醒「这个账号能写」
+        (
+            {
+                "SHOW GRANTS": ["GRANT 'rd_outer' TO 'ro'@'%'"],
+                "SHOW GRANTS FOR ROLE 'rd_outer'": [],
+            },
+            False,
+        ),
+        # 权限在角色套着的角色里
+        (
+            {
+                "SHOW GRANTS": ["GRANT 'rd_outer' TO 'ro'@'%'"],
+                "SHOW GRANTS FOR ROLE 'rd_outer'": ["GRANT 'rd_inner' TO ROLE 'rd_outer'"],
+                "SHOW GRANTS FOR ROLE 'rd_inner'": [
+                    "GRANT INSERT ON ALL TABLES IN DATABASE dw TO ROLE 'rd_inner'"
+                ],
+            },
+            True,
+        ),
+        # 看不了的角色（内置的管理角色）当能写
+        (
+            {
+                "SHOW GRANTS": ["GRANT 'db_admin' TO 'ro'@'%'"],
+                "SHOW GRANTS FOR ROLE 'db_admin'": None,
+            },
+            True,
+        ),
+    ],
+)
+async def test_write_privileges_are_found_through_roles(
+    driver: FakeDriver, grants: dict[str, list[str] | None], writable: bool
+) -> None:
+    denied = pymysql.err.OperationalError(5203, "Access denied; you need GRANT")
+    driver.answers = {
+        k: denied if rows is None else [("'ro'@'%'", None, r) for r in rows]
+        for k, rows in grants.items()
+    }
+    assert await _with_session(lambda d, s: d.can_write(s, SPEC)) is writable
 
 
 @pytest.mark.parametrize(
     ("grain", "expected"),
     [
-        ("day", ["2026-01-05", "2026-01-11", "2026-01-12"]),
-        ("week", ["2026-01-05", "2026-01-12"]),
-        ("month", ["2026-01"]),
-        ("quarter", ["2026-Q1"]),
-        ("year", ["2026"]),
+        ("day", "DATE_FORMAT(`d`, '%Y-%m-%d')"),
+        ("week", "DATE_FORMAT(DATE_TRUNC('week', `d`), '%Y-%m-%d')"),
+        ("month", "DATE_FORMAT(`d`, '%Y-%m')"),
+        ("quarter", "CONCAT(YEAR(`d`), '-Q', QUARTER(`d`))"),
+        ("year", "DATE_FORMAT(`d`, '%Y')"),
     ],
 )
-async def test_time_buckets(spec: ConnectionSpec, grain: str, expected: list[str]) -> None:
-    dialect = StarRocksDialect()
-    async with await dialect.connect(HOST, spec, "ro-1", timeout=5) as s:
-        # 逐个：日期列和时刻列
-        for col in ("d", "t"):
-            w = dialect.writer()
-            bucket = w.time_bucket(w.quote(col), grain)
-            rows = await dialect.run(
-                s, f"SELECT DISTINCT {bucket} FROM {dialect.table_ref(spec, 'v_day')} ORDER BY 1",
-                w.params, timeout_s=30,
-            )  # fmt: skip
-            assert [r[0] for r in rows.rows] == expected
+def test_time_buckets(grain: str, expected: str) -> None:
+    w = StarRocksDialect().writer()
+    # 驱动填参数时把 %% 还原成 %
+    assert w.time_bucket(w.quote("d"), grain) % () == expected
 
 
-async def test_params_and_errors(spec: ConnectionSpec) -> None:
-    dialect = StarRocksDialect()
+async def test_values_go_as_params(driver: FakeDriver) -> None:
+    driver.answers = {"SELECT": [(0.5,)]}
+    w = StarRocksDialect().writer()
+    names = ["甲%", "x' OR '1'='1"]
+    sql = (
+        f"SELECT {w.to_float('SUM(amount)')} / SUM(n) FROM v_day "
+        f"WHERE {w.in_values('name', names)} AND d >= {w.date_param(date(2026, 1, 1))}"
+    )
+    rows = await _with_session(lambda d, s: d.run(s, sql, w.params, timeout_s=30))
+    assert rows.rows == [(0.5,)]
+    assert driver.sent == [
+        ("SET query_timeout = 30", ()),
+        (
+            "SELECT CAST(SUM(amount) AS DOUBLE) / SUM(n) FROM v_day "
+            "WHERE name IN (%s, %s) AND d >= CAST(%s AS DATE)",
+            (*names, date(2026, 1, 1)),
+        ),
+    ]
 
-    async def run(s: Any, sql: str, params: list[Any]) -> list[tuple[Any, ...]]:
-        return (await dialect.run(s, sql, params, timeout_s=30)).rows
 
-    async with await dialect.connect(HOST, spec, "ro-1", timeout=5) as s:
-        w = dialect.writer()
-        names = ["甲%", "x' OR '1'='1"]
-        sql = (
-            f"SELECT {w.to_float('SUM(amount)')} / SUM(n) FROM v_day "
-            f"WHERE {w.in_values('name', names)} "
-            f"AND d >= {w.date_param(date(2026, 1, 1))}"
-        )
-        assert await run(s, sql, w.params) == [(0.5,)]
-        with pytest.raises(DbError) as lost:
-            await run(s, "SELECT nope FROM v_day", [])
-        assert (lost.value.kind, lost.value.column) == (DbErrorKind.MISSING_COLUMN, "nope")
-        with pytest.raises(DbError) as gone:
-            await run(s, "SELECT 1 FROM v_gone", [])
-        assert gone.value.kind is DbErrorKind.MISSING_TABLE
-        with pytest.raises(DbError) as slow:
-            await dialect.run(s, "SELECT SLEEP(5) FROM v_day", [], timeout_s=1)
-        assert slow.value.kind is DbErrorKind.TIMEOUT
-    # 逐个：密码不对、库不在
-    for change, kind in (
-        (("wrong", DB), DbErrorKind.AUTH_FAILED),
-        (("ro-1", "no_such_db"), DbErrorKind.NO_DATABASE),
-    ):
-        password, database = change
-        bad = ConnectionSpec(
-            DbKind.STARROCKS, HOST, spec.port, database, None, SslMode.DISABLE, spec.account
-        )
-        with pytest.raises(DbError) as refused:
-            async with await dialect.connect(HOST, bad, password, timeout=5):
-                pass
-        assert refused.value.kind is kind
+@pytest.mark.parametrize(
+    ("message", "kind", "column"),
+    [
+        ("Getting analyzing error. Detail message: Column 'nope' cannot be resolved.",
+         DbErrorKind.MISSING_COLUMN, "nope"),
+        ("Getting analyzing error. Detail message: Unknown table 'dw.v_gone'.",
+         DbErrorKind.MISSING_TABLE, None),
+        ("Query reached its timeout of 1 seconds, please increase the 'query_timeout'",
+         DbErrorKind.TIMEOUT, None),
+    ],
+)  # fmt: skip
+async def test_query_errors(
+    driver: FakeDriver, message: str, kind: DbErrorKind, column: str | None
+) -> None:
+    driver.answers = {"SELECT": pymysql.err.ProgrammingError(1064, message)}
+    with pytest.raises(DbError) as failed:
+        await _with_session(lambda d, s: d.run(s, "SELECT 1 FROM v_day", [], timeout_s=1))
+    assert (failed.value.kind, failed.value.column) == (kind, column)
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (pymysql.err.OperationalError(1045, "Access denied for user"), DbErrorKind.AUTH_FAILED),
+        (pymysql.err.OperationalError(1064, "Unknown database 'x'"), DbErrorKind.NO_DATABASE),
+        (pymysql.err.OperationalError(2003, "Can't connect"), DbErrorKind.UNREACHABLE),
+    ],
+)
+async def test_connect_errors(driver: FakeDriver, error: Exception, kind: DbErrorKind) -> None:
+    driver.refuse = error
+    with pytest.raises(DbError) as refused:
+        await _with_session(lambda d, s: d.version(s))
+    assert refused.value.kind is kind

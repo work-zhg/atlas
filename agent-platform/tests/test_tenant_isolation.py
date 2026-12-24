@@ -31,7 +31,7 @@ def _client(app: Any, uid: str, **headers: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=h)
 
 
-async def test_tenants_cannot_see_each_others_agents_and_threads(clean_db: None) -> None:
+async def test_tenants_cannot_see_each_others_agents_and_threads() -> None:
     fake = FakeUC()
     app = create_app()
     app.state.executor = _NoopExecutor()

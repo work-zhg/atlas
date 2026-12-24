@@ -5,7 +5,8 @@ from __future__ import annotations
 import io
 from typing import Any
 
-from conftest import Env, dw_execute, reset_dw
+from conftest import Env
+from fake_dw import FakeWarehouse
 from openpyxl import load_workbook
 
 
@@ -175,32 +176,29 @@ async def test_draft_preview_and_skipped_filters(env: Env) -> None:
     assert {r[0] for r in out["result"]["rows"]} == {"研发中心", "销售部"}
 
 
-async def test_field_changed_does_not_query(env: Env) -> None:
+async def test_field_changed_does_not_query(env: Env, dw: FakeWarehouse) -> None:
     s = await _board(env)
     sales = s["sales"]
-    try:
-        await dw_execute("ALTER TABLE publish.dws_sales_m RENAME COLUMN amount TO amount_tax")
-        # 库里报字段不存在：马上核对表结构，这一次回「字段已变」
-        out = await _q(
-            env,
-            env.lina,
-            query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "销售额")]},
-        )
-        assert out["failure"]["code"] == "FIELD_CHANGED"
-        assert "销售额" in out["failure"]["message"]
-        detail = (
-            await env.http.get(f"/v1/datasets/{sales['dataset_uuid']}", headers=env.as_(env.lina))
-        ).json()
-        assert detail["schema"]["missing"] == ["amount"]
-        # 之后核对就挡下了：用不到失效字段的图照常出图
-        out = await _q(
-            env,
-            env.lina,
-            query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "订单数")]},
-        )
-        assert out["ok"] is True
-    finally:
-        await reset_dw()
+    dw.tables["dws_sales_m"].rename_column("amount", "amount_tax")
+    # 库里报字段不存在：马上核对表结构，这一次回「字段已变」
+    out = await _q(
+        env,
+        env.lina,
+        query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "销售额")]},
+    )
+    assert out["failure"]["code"] == "FIELD_CHANGED"
+    assert "销售额" in out["failure"]["message"]
+    detail = (
+        await env.http.get(f"/v1/datasets/{sales['dataset_uuid']}", headers=env.as_(env.lina))
+    ).json()
+    assert detail["schema"]["missing"] == ["amount"]
+    # 之后核对就挡下了：用不到失效字段的图照常出图
+    out = await _q(
+        env,
+        env.lina,
+        query={"dataset": sales["dataset_uuid"], "metrics": [env.metric(sales, "订单数")]},
+    )
+    assert out["ok"] is True
 
 
 async def test_trial_and_values_and_preview(env: Env) -> None:
@@ -286,7 +284,7 @@ async def test_busy_when_slots_full(env: Env) -> None:
             "name": conn["name"],
             "kind": "postgresql",
             "host": "dw.test",
-            "port": 5433,
+            "port": 5432,
             "database": conn["database"],
             "schema": "publish",
             "account": "report_ro",

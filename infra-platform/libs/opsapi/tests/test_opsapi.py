@@ -1,17 +1,19 @@
 """运营接口库的行为测试（c4-model/infra-platform/code-opsapi.html）。
 
-签名和 OperatorStamp 不连库；创建、删除的整条路连真库：只在库名以 _test 结尾时跑。
+数据库是内存里的假的（unit_env）。
 """
 
 from __future__ import annotations
 
+import importlib
 import json
-import os
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 import httpx
+import mock_alembic
+import mock_pg
 import pytest
 import sqlalchemy as sa
 from atlas_appconfig import AppConfig, ConfigKey
@@ -89,12 +91,7 @@ def test_operator_stamp_survives_headers_with_chinese_name() -> None:
     assert OperatorStamp().who == "运营中心"
 
 
-# ──────────────────────────────────────────────── 整条路（真库）
-
-DB = os.environ.get("DATABASE_URL", "")
-pytestmark_db = pytest.mark.skipif(
-    not DB.endswith("_test"), reason="只在测试库上跑（DATABASE_URL 以 _test 结尾）"
-)
+# ──────────────────────────────────────────────── 整条路
 
 SUFFIX = uuid4().hex[:8]
 
@@ -145,7 +142,7 @@ class Lifecycle(TenantLifecycle):
 
 @pytest.fixture
 async def sessions() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_async_engine(DB)
+    engine = create_async_engine(mock_pg.URL)
     async with engine.begin() as conn:
         await conn.run_sync(upgrade)
         await conn.run_sync(appconfig_upgrade)
@@ -194,7 +191,6 @@ def test_lifecycle_checks_purge_order_against_base() -> None:
         Missing(async_sessionmaker())
 
 
-@pytestmark_db
 async def test_create_runs_in_tenant_and_can_be_redone(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -232,7 +228,6 @@ async def test_create_runs_in_tenant_and_can_be_redone(
         assert (await ops.call("POST", f"{path}/suspend")).status_code in (404, 405)
 
 
-@pytestmark_db
 async def test_delete_external_first_then_rows_in_batches(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -269,7 +264,6 @@ async def test_delete_external_first_then_rows_in_batches(
         assert again["remaining"] is False
 
 
-@pytestmark_db
 async def test_system_params_and_jobs_are_only_for_ops_center(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -347,7 +341,6 @@ class Extra(SetupItem):
         return SetupOutcome.done(self.code)
 
 
-@pytestmark_db
 async def test_setup_items_run_by_switch_and_are_recorded(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -423,23 +416,14 @@ def _client_raising(app: FastAPI) -> httpx.AsyncClient:
     )
 
 
-@pytestmark_db
-async def test_upgrade_drops_the_old_state_tables(
-    sessions: async_sessionmaker[AsyncSession],
-) -> None:
+def test_upgrade_drops_the_old_state_tables() -> None:
     """存量库：0002 删掉 0001 建的两张表。"""
-    async with sessions() as s:
-        names = set(
-            (
-                await s.execute(
-                    sa.text(
-                        "SELECT table_name FROM information_schema.tables "
-                        "WHERE table_name IN ('app_tenant_state', 'app_ops_request')"
-                    )
-                )
-            ).scalars()
-        )
-    assert names == set()
+    versions = "atlas_opsapi.migrations.versions"
+    first = importlib.import_module(f"{versions}.0001_opsapi")
+    second = importlib.import_module(f"{versions}.0002_drop_tenant_state")
+    made = set(mock_alembic.run(first).metadata.tables)
+    dropped = {args[0] for name, args, _ in mock_alembic.run(second).calls if name == "drop_table"}
+    assert made == dropped == {"app_tenant_state", "app_ops_request"}
 
 
 class Tick(Job):
@@ -448,7 +432,6 @@ class Tick(Job):
     async def execute(self, ctx: object, params: object) -> None: ...
 
 
-@pytestmark_db
 async def test_jobs_of_every_instance_are_listed(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:

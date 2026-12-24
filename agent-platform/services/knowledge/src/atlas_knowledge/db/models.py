@@ -323,10 +323,10 @@ class Retrieval(TenantOwned, _Row, Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
-#: 索引版本状态：building 构建中 → ready 可切换 → active 当前 → retired 已退役（collection 保留，
-#: 可回滚）→ deleted（collection 已删）；failed 构建失败
+#: 索引版本状态：building 构建中 → ready 可切换 → active 当前 → retired 已退役（向量保留，
+#: 可回滚）→ deleted（向量已删）；failed 构建失败
 INDEX_VERSION_STATUSES = ("building", "ready", "active", "retired", "deleted", "failed")
-#: collection 还在的版本：写入（双写）、删除、开关都要同步到这些版本
+#: 向量还在的版本：写入（双写）、删除、开关都要同步到这些版本
 LIVE_INDEX_STATUSES = ("building", "ready", "active", "retired")
 
 
@@ -344,7 +344,13 @@ class IndexVersion(TenantOwned, _Row, Base):
     embedding_provider: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
     embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 自己的那张表。放在共用表里的版本也照旧起名，但不会建这张表
     collection_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: 放在哪张共用表里（按本版本的 uuid 分区）；None = 用自己的表，共用之前建的版本
+    #: （doc/design/knowledge-shared-collection-design.html）。
+    #: ★ 不写进 collection_name：退回不认识共用表的旧代码时，它按 collection_name 删库、删版本，
+    #:   会把同企业别的库的向量一起删掉。分成两列，旧代码只会找到一张不存在的表
+    shared_collection: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     #: 构建完成后自动切换
     auto_activate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

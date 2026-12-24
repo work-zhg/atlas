@@ -108,8 +108,11 @@ async def test_ingest_limits_are_system_params(client: Any) -> None:
     """单个文件大小、单库文档数是系统参数：运营中心改了，下一次上传就按新值，不用重新部署。"""
     from atlas_knowledge.document.limits import MAX_DOCUMENTS, UPLOAD_MAX_MB
 
+    config = client._transport.app.state.capacity.config
+
     async def put(key: Any, value: int) -> None:
         path = f"/ops/v1/configs/{key.name}"
+        await config.register()  # 起服务时登记（api/app.py）
         entry = (await _ops(client, "GET", path)).json()
         r = await _ops(client, "PUT", path, {"value": value, "expected_version": entry["version"]})
         assert r.status_code == 200, r.text

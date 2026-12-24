@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Component View</title>
+<title>组件图：用户中心 - 用户中心服务</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -21,85 +21,52 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：用户中心 - 用户中心服务",
-  "description": "四组接口在前，按领域拆的组件在后。各领域读写自己的表（PostgreSQL 库 atlas_usercenter），图中不画数据库；每次写都记一条审计，图中不画连线。每个请求开始时先定下企业，之后的查询自动限定在它里面。代码按领域分包：auth/、org/、user/、app/、perm/、tenant/，api/ 是入口。",
   "system": "用户中心",
   "container": "用户中心服务",
+  "description": "目标模型。入口只认人和转换格式，规则都在领域组件里。每个入口（登录接口除外）都先经调用身份，图中只画开放接口那条；各领域读写自己的表（PostgreSQL），图中不画数据库；为了看得清，还有几条次要的调用没画，全部依赖见 code-domains.html。",
   "elements": [
     {
       "id": "web",
       "kind": "container",
       "shape": "browser",
-      "technology": "Next.js / React",
-      "name": "用户中心前端（uc-ui）",
-      "description": "登录、组织、人员、授权、数据权限、个人中心。",
+      "technology": "Next.js / React（antd）",
+      "name": "用户中心前端",
+      "description": "统一登录页、注册页、改密页；管理台与个人中心。",
       "at": [
-        0.0,
-        -0.1
+        0.45,
+        -0.05
       ]
     },
     {
-      "id": "apps",
-      "kind": "system",
-      "name": "业务系统",
-      "color": "#ed8609",
-      "description": "按请求头里的应用编码认，不另发令牌。",
-      "at": [
-        1.9,
-        -1.45
-      ]
-    },
-    {
-      "id": "ops",
-      "kind": "system",
-      "name": "运营中心",
-      "color": "#8411bd",
-      "description": "请求带签名。",
-      "at": [
-        4.0,
-        -1.45
-      ]
-    },
-    {
-      "id": "gw",
-      "kind": "system",
-      "name": "API 网关",
-      "color": "#666666",
-      "description": "取公钥集，本地验签。",
-      "at": [
-        -1.3,
-        -1.45
-      ]
-    },
-    {
-      "id": "authapi",
+      "id": "login",
       "kind": "component",
       "name": "登录接口",
       "technology": "FastAPI Router",
-      "description": "登录、刷新、登出、改密、个人中心、公钥集。网页的令牌写进 HttpOnly Cookie，手机用 JSON 收发。",
+      "description": "/api/v1/auth：网页登录、刷新、登出（令牌放 Cookie），手机登录（令牌走 JSON），改密，验签公钥集。",
       "at": [
-        -0.6,
+        -0.4,
         1.3
       ]
     },
     {
-      "id": "adminapi",
+      "id": "mgmt",
       "kind": "component",
       "name": "管理接口",
       "technology": "FastAPI Router",
-      "description": "给前端：组织、人员、角色、岗位、授权、数据权限。每个接口声明要的操作码。",
+      "description": "/api/v1：部门、人员、数字员工、角色、岗位、授权、数据权限、个人资料、通讯录。按操作码鉴权。",
       "at": [
-        0.6,
+        1.3,
         1.3
       ]
     },
     {
-      "id": "openapi",
+      "id": "open",
       "kind": "component",
       "name": "开放接口",
       "technology": "FastAPI Router",
-      "description": "给业务系统：授权快照、数据权限的查和写、用户和部门、数字员工。网关不转发，只在集群内。",
+      "description": "/open/v1：授权快照、数据权限的查询与登记、选人、数字员工。只给集群内的应用；一批对象用 /batch。",
       "at": [
-        1.9,
+        2.6,
         1.3
       ]
     },
@@ -108,54 +75,76 @@
       "kind": "component",
       "name": "运营接口",
       "technology": "FastAPI Router + atlas_opsapi",
-      "description": "给运营中心：企业的建、停、恢复、删；应用目录；系统参数。核对签名和 5 分钟时间窗。",
+      "description": "/ops/v1：企业的开通、停用、删除，应用目录，系统参数。只认运营中心的签名。",
       "at": [
-        4.0,
+        3.9,
         1.3
       ]
     },
     {
-      "id": "cli",
+      "id": "auth",
       "kind": "component",
-      "name": "运维命令",
-      "technology": "python -m atlas_usercenter",
-      "description": "migrate 建表并同步内置应用；首次部署建第一个企业和系统企业。",
+      "name": "登录与会话",
+      "technology": "PyJWT（Ed25519）· SQLAlchemy 异步",
+      "description": "核对企业代码、账号、密码；签 15 分钟访问令牌，刷新令牌每次轮换、发现重用就作废会话；登录记录。",
       "at": [
-        5.1,
+        -0.4,
         2.7
       ]
     },
     {
-      "id": "login",
+      "id": "authz",
       "kind": "component",
-      "name": "登录与令牌",
-      "technology": "argon2 + pyjwt（Ed25519）",
-      "description": "按企业代码进企业、验密码、连错锁定；签 15 分钟的访问令牌，管 14 天的刷新令牌和换钥。",
-      "at": [
-        -0.6,
-        2.7
-      ]
-    },
-    {
-      "id": "org",
-      "kind": "component",
-      "name": "组织与人员",
+      "name": "角色授权",
       "technology": "SQLAlchemy 异步",
-      "description": "部门树、负责人、直属上级；人员的建、停、重置密码；数字员工由业务系统建和改。",
+      "description": "岗位、角色授给人或部门；算有效角色和授权快照；至少留一名超级管理员。",
+      "at": [
+        1.5,
+        4.0
+      ]
+    },
+    {
+      "id": "access",
+      "kind": "component",
+      "name": "调用身份",
+      "technology": "FastAPI 依赖",
+      "description": "认出是哪个人、哪个应用还是运营中心，核对企业可用、应用已开通，把请求限定在这个企业里。",
       "at": [
         0.6,
         2.7
       ]
     },
     {
-      "id": "perm",
+      "id": "prov",
       "kind": "component",
-      "name": "角色授权",
+      "name": "租户开通",
       "technology": "SQLAlchemy 异步",
-      "description": "岗位和角色授给人或部门；算一个人在一个应用里的有效角色、操作码和菜单（授权快照）。",
+      "description": "一次建好企业、根部门、首个管理员并开通应用，可重做；补发临时密码；删除企业的全部数据。",
       "at": [
-        1.7,
+        3.9,
         2.7
+      ]
+    },
+    {
+      "id": "dir",
+      "kind": "component",
+      "name": "人员与组织",
+      "technology": "SQLAlchemy 异步 · argon2",
+      "description": "部门树与负责人、人员与凭据、数字员工；解析授权落到哪些人身上。",
+      "at": [
+        0.6,
+        5.3
+      ]
+    },
+    {
+      "id": "tenant",
+      "kind": "component",
+      "name": "租户",
+      "technology": "SQLAlchemy 异步",
+      "description": "企业的状态、到期、人员名额、是不是系统租户；停用与恢复；按代码、按 id 查。",
+      "at": [
+        -0.5,
+        5.3
       ]
     },
     {
@@ -163,144 +152,235 @@
       "kind": "component",
       "name": "数据权限",
       "technology": "SQLAlchemy 异步",
-      "description": "某一条数据、或某类数据的全部，给谁什么级别：只读、读写、Owner。每条数据至少留一名在职的 Owner。",
+      "description": "单条数据和整类数据的只读、读写、Owner；至少留一名 Owner；判权、列可访问的数据、展开持有人。",
       "at": [
-        2.8,
-        2.7
+        2.6,
+        4.0
       ]
     },
     {
-      "id": "app",
+      "id": "catalog",
       "kind": "component",
       "name": "应用目录",
       "technology": "SQLAlchemy 异步",
-      "description": "接入的应用，它的操作码、菜单、数据编码和角色。内置角色所有企业共用，企业也能建自己的角色。",
+      "description": "应用、操作码、菜单、数据编码、角色（内置与企业自定义）；给企业开通应用。",
       "at": [
-        3.4,
-        4.0
+        2.9,
+        5.3
       ]
     },
     {
-      "id": "tenant",
+      "id": "notify",
       "kind": "component",
-      "name": "企业",
-      "technology": "SQLAlchemy 异步",
-      "description": "企业的建、停、恢复、删，名额和到期，开通了哪些应用。建企业时一起建根部门和首个管理员。",
+      "name": "变更通知",
+      "technology": "asyncio 任务 + httpx",
+      "description": "授权、人员变化随业务事务记下，提交后签名投递给登记了地址的应用，失败重试。现在还没有。",
       "at": [
-        4.6,
-        4.0
+        1.7,
+        6.6
       ]
     },
     {
-      "id": "scope",
-      "kind": "component",
-      "name": "企业隔离",
-      "technology": "SQLAlchemy 事件",
-      "description": "一个数据库会话同一时刻只属于一个企业：查询自动加条件，新行自动填上；没定下企业就查，直接报错。",
+      "id": "apigw",
+      "kind": "system",
+      "name": "API 网关",
+      "description": "唯一对外入口：用用户中心的公钥本地验访问令牌，把用户和企业写进请求头再转发；登录、刷新原样转给用户中心。",
       "at": [
-        0.6,
-        4.0
+        -1.8,
+        1.3
+      ]
+    },
+    {
+      "id": "biz",
+      "kind": "system",
+      "name": "业务系统",
+      "description": "Agent 平台、AI TeamFlow、知识库、技能、MCP 网关、模型平台、记忆、代码仓库、报表平台。都用同一套开放接口，所以合画成一个。",
+      "at": [
+        5.2,
+        6.6
+      ]
+    },
+    {
+      "id": "ops",
+      "kind": "system",
+      "name": "运营中心",
+      "description": "管平台本身：开通、停用、关闭企业，维护应用目录和系统参数；自助注册也由它办理。",
+      "at": [
+        5.2,
+        1.3
+      ]
+    },
+    {
+      "id": "kms",
+      "kind": "system",
+      "name": "密钥管理服务",
+      "description": "平台统一的钥匙柜：替用户中心加密、解密变更通知的签名密钥；它的管理员也由用户中心授权。",
+      "at": [
+        -1.8,
+        6.6
       ]
     }
   ],
   "relationships": [
     {
       "from": "web",
-      "to": "authapi",
-      "description": "登录、刷新、个人中心",
+      "to": "login",
+      "description": "登录、刷新、改密",
       "technology": "JSON/HTTPS（经 API 网关）"
     },
     {
       "from": "web",
-      "to": "adminapi",
-      "description": "调管理接口",
+      "to": "mgmt",
+      "description": "管理台和个人中心",
       "technology": "JSON/HTTPS（经 API 网关）"
     },
     {
-      "from": "gw",
-      "to": "authapi",
-      "description": "取公钥集",
-      "technology": "JSON/HTTP"
+      "from": "apigw",
+      "to": "login",
+      "description": "透传登录；取公钥集",
+      "technology": "JSON/HTTP（集群内 Ingress）"
     },
     {
-      "from": "apps",
-      "to": "openapi",
-      "description": "查授权、写授权",
-      "technology": "JSON/HTTP（集群内）"
+      "from": "biz",
+      "to": "open",
+      "description": "查权限、登记授权、选人",
+      "technology": "JSON/HTTP（X-Caller-App）",
+      "labelAt": 0.3
     },
     {
       "from": "ops",
       "to": "opsapi",
       "description": "管企业和应用目录",
-      "technology": "JSON/HTTP（集群内，带签名）"
+      "technology": "JSON/HTTP（签名）"
     },
     {
-      "from": "authapi",
-      "to": "login",
-      "description": "登录、刷新、登出"
+      "from": "login",
+      "to": "auth",
+      "description": "签发、轮换、作废"
     },
     {
-      "from": "adminapi",
-      "to": "org",
-      "description": "管部门和人员"
-    },
-    {
-      "from": "adminapi",
-      "to": "perm",
-      "description": "判操作码；管授权、岗位"
-    },
-    {
-      "from": "adminapi",
-      "to": "data",
-      "description": "管数据权限",
-      "labelAt": 0.22
-    },
-    {
-      "from": "openapi",
-      "to": "perm",
-      "description": "取授权快照"
-    },
-    {
-      "from": "openapi",
-      "to": "data",
-      "description": "判级别、写授权"
-    },
-    {
-      "from": "openapi",
-      "to": "org",
-      "description": "查人、部门；管数字员工",
+      "from": "mgmt",
+      "to": "authz",
+      "description": "授权、岗位",
       "labelAt": 0.3
     },
     {
+      "from": "mgmt",
+      "to": "dir",
+      "description": "部门、人员",
+      "labelAt": 0.62
+    },
+    {
+      "from": "open",
+      "to": "access",
+      "description": "认应用、定企业",
+      "labelAt": 0.4
+    },
+    {
+      "from": "open",
+      "to": "authz",
+      "description": "授权快照",
+      "labelAt": 0.45
+    },
+    {
+      "from": "open",
+      "to": "data",
+      "description": "判权、登记、收回"
+    },
+    {
       "from": "opsapi",
+      "to": "prov",
+      "description": "建、删企业"
+    },
+    {
+      "from": "access",
+      "to": "auth",
+      "description": "验访问令牌"
+    },
+    {
+      "from": "access",
       "to": "tenant",
-      "description": "建、停、恢复、删"
+      "description": "企业可用吗",
+      "labelAt": 0.35
     },
     {
-      "from": "opsapi",
-      "to": "app",
-      "description": "维护应用目录",
-      "labelAt": 0.3
+      "from": "access",
+      "to": "authz",
+      "description": "本人在用户中心的权限"
     },
     {
-      "from": "perm",
-      "to": "app",
-      "description": "角色带哪些操作码和菜单"
+      "from": "auth",
+      "to": "dir",
+      "description": "核对密码",
+      "labelAt": 0.35
+    },
+    {
+      "from": "auth",
+      "to": "tenant",
+      "description": "按代码找企业",
+      "labelAt": 0.5
+    },
+    {
+      "from": "dir",
+      "to": "tenant",
+      "description": "人员名额"
+    },
+    {
+      "from": "authz",
+      "to": "dir",
+      "description": "授权落到谁"
+    },
+    {
+      "from": "authz",
+      "to": "catalog",
+      "description": "角色、是否开通",
+      "labelAt": 0.6
     },
     {
       "from": "data",
-      "to": "app",
-      "description": "数据编码属于哪个应用"
+      "to": "dir",
+      "description": "授权落到谁",
+      "labelAt": 0.7
     },
     {
-      "from": "org",
-      "to": "scope",
-      "description": "限定在当前企业"
+      "from": "data",
+      "to": "catalog",
+      "description": "数据编码"
     },
     {
-      "from": "cli",
-      "to": "tenant",
-      "description": "首次部署建企业"
+      "from": "prov",
+      "to": "authz",
+      "description": "授首个管理员",
+      "labelAt": 0.3
+    },
+    {
+      "from": "prov",
+      "to": "catalog",
+      "description": "开通应用",
+      "labelAt": 0.4
+    },
+    {
+      "from": "authz",
+      "to": "notify",
+      "description": "授权变了",
+      "labelAt": 0.7
+    },
+    {
+      "from": "notify",
+      "to": "catalog",
+      "description": "投递地址"
+    },
+    {
+      "from": "notify",
+      "to": "biz",
+      "description": "投递",
+      "technology": "HTTP Webhook（异步，签名）"
+    },
+    {
+      "from": "notify",
+      "to": "kms",
+      "description": "加密、解密签名密钥",
+      "technology": "JSON/HTTP（集群内）"
     }
   ]
 }

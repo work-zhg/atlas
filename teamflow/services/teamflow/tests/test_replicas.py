@@ -14,7 +14,7 @@ from atlas_redis import LocalBroker, RedisConfig, RedisRuntime
 from kit import World, ok, setup_project
 from test_process import _start
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 
 
 @pytest.fixture(params=["local", "redis"])

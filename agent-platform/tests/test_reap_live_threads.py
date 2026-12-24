@@ -7,13 +7,10 @@
 
 from __future__ import annotations
 
-import pytest
 from atlas_agent.db.models import Agent, AgentVersion
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.repositories.run import RunRepository
 from atlas_agent.repositories.thread import ThreadRepository
-
-pytestmark = pytest.mark.usefixtures("clean_db")
 
 USER = "00000000-0000-0000-0000-000000000001"
 

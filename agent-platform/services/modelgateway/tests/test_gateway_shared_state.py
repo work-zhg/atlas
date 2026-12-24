@@ -1,6 +1,6 @@
 """几个网关实例共用网关状态（Redis）：一个实例撞上限流，别的实例马上知道；花费、配置版本号共用。
 
-用本机 Redis 的 11 号库（别的测试没用它），每个测试前后清空。
+Redis 是进程内的假的（unit_env）。
 """
 
 from __future__ import annotations
@@ -17,19 +17,13 @@ from atlas_modelgateway.gateway.format import AddressGuard
 from atlas_modelgateway.settings import get_settings
 from gw_testkit import TENANT_A, FakeUpstream, RouteSpec, anthropic_json, error, seed
 
-REDIS_URL = "redis://localhost:6380/11"
+REDIS_URL = "redis://unit-test.invalid:6379/11"
 
 
 @pytest.fixture
 async def redis() -> AsyncIterator[aioredis.Redis]:
     client = aioredis.from_url(REDIS_URL)
-    try:
-        await client.ping()
-    except Exception:
-        pytest.skip("本机没有 Redis（localhost:6380）")
-    await client.flushdb()
     yield client
-    await client.flushdb()
     await client.aclose()
 
 

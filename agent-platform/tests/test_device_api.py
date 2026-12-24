@@ -56,9 +56,7 @@ def device_agent(slug: str, **cli: Any) -> dict[str, Any]:
 # ═══════════════════════════════════ 设备登记 ═══════════════════════════════════
 
 
-async def test_pairing_code_is_one_shot_and_token_authenticates(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_pairing_code_is_one_shot_and_token_authenticates(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/devices/pairing")
     code = r.json()["code"]
     assert len(code) == 9 and code[4] == "-"
@@ -87,9 +85,7 @@ async def test_pairing_code_is_one_shot_and_token_authenticates(
     assert d["last_seen_at"] is not None
 
 
-async def test_default_moves_to_the_rest_when_revoked(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_default_moves_to_the_rest_when_revoked(client: httpx.AsyncClient) -> None:
     first = await pair(client)
     second = await pair(client, {**REPORT, "hostname": "Office-PC"})
     r = await client.post(f"/v1/devices/{second['device_uuid']}/default")
@@ -107,9 +103,7 @@ async def test_default_moves_to_the_rest_when_revoked(
     assert r.status_code == 200
 
 
-async def test_only_the_owner_sees_and_manages_a_device(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_only_the_owner_sees_and_manages_a_device(client: httpx.AsyncClient) -> None:
     issued = await pair(client)
     device = issued["device_uuid"]
     r = await client.patch(f"/v1/devices/{device}", json={"name": "x"}, headers=OTHER_USER)
@@ -123,7 +117,7 @@ async def test_only_the_owner_sees_and_manages_a_device(
 # ═══════════════════════════════════ 本机 CLI 智能体 ═══════════════════════════════════
 
 
-async def test_device_agent_save_rules(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_device_agent_save_rules(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=device_agent("dev-img", image="some/image"))
     assert r.status_code == 400 and "不用镜像" in r.text
     r = await client.post("/v1/agents", json=device_agent("dev-nodir", default_project_dir=""))
@@ -142,9 +136,7 @@ async def test_device_agent_save_rules(client: httpx.AsyncClient, clean_db: None
     assert r.status_code == 400 and "运行位置" in r.text
 
 
-async def test_thread_is_placed_on_the_default_device(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_thread_is_placed_on_the_default_device(client: httpx.AsyncClient) -> None:
     agent = (await client.post("/v1/agents", json=device_agent("dev-thread"))).json()
     await client.post(f"/v1/agents/{agent['id']}/status", json={"status": "enabled"})
     r = await client.post("/v1/threads", json={"agent_id": agent["id"]})

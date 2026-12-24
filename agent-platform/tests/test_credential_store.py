@@ -105,7 +105,7 @@ def scanner(monkeypatch: pytest.MonkeyPatch) -> FakeScanner:
 
 
 @pytest.fixture
-async def app(clean_db: None) -> AsyncIterator[Any]:
+async def app() -> AsyncIterator[Any]:
     yield create_app()
 
 
@@ -422,7 +422,7 @@ async def _thread(c: httpx.AsyncClient, *, agent_subject: str = "user") -> Threa
     return thread
 
 
-async def test_usage_is_written_in_one_statement_and_throttled(clean_db: None) -> None:
+async def test_usage_is_written_in_one_statement_and_throttled() -> None:
     """一轮用到的凭据一条语句记完；一小时内再取不更新，过了一小时才更新。"""
     root = uuid4()
     items: list[Any] = [
@@ -529,7 +529,7 @@ def fake_sandbox(tmp_path: Path) -> Iterator[FakeOpenSandbox]:
 
 
 @pytest.fixture
-async def redis(clean_db: None) -> AsyncIterator[Any]:
+async def redis() -> AsyncIterator[Any]:
     client = make_redis(get_settings())
     yield client
     await client.aclose()

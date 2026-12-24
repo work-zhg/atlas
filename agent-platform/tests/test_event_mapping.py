@@ -1,7 +1,7 @@
 """LangGraph updates 流 → TraceEvent 的映射（P4）。
 
 ★ 这里的输入形状**取自对真实 kernel 图的实测**（见提交信息里的探针），
-不是照文档猜的。单测锁住映射，真实工具链路另由 test_live_gateway 兜底。
+不是照文档猜的。单测锁住映射，流式回复到内容块由 test_model_stream 覆盖。
 """
 
 from __future__ import annotations

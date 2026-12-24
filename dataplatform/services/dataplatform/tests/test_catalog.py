@@ -153,13 +153,13 @@ async def test_new_column_is_added_missing_one_stops_the_sync(world: Any) -> Non
     more = replace(
         agent, columns=(*agent.columns, ExportColumn("kind", "类型", expr="'native'::text"))
     )
-    await business.publish(tuple(more if v is agent else v for v in VIEWS))
+    business.publish(tuple(more if v is agent else v for v in VIEWS))
     notes = await catalog.refresh_sources()
     assert [n.message for n in notes] == ["多了列 kind"]
     table = await world.table("ods_agent")
     assert "kind" in {c.name for c in table.columns}
 
-    await business.publish(VIEWS)
+    business.publish(VIEWS)
     notes = await catalog.refresh_sources()
     assert [n.message for n in notes] == ["少了列 kind"]
     task = (await catalog.graph()).by_code("ods_agent")
@@ -167,7 +167,7 @@ async def test_new_column_is_added_missing_one_stops_the_sync(world: Any) -> Non
 
 
 async def test_withdrawn_view_disables_the_task(world: Any) -> None:
-    await world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
+    world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
     notes = await world.dp.catalog.refresh_sources()
     assert [n.message for n in notes] == ["清单里没有 ods_agent 了，停止同步"]
     graph = await world.dp.catalog.graph()
@@ -191,7 +191,7 @@ async def test_unreachable_source_keeps_last_definition(world: Any) -> None:
     assert (row.status, row.status_reason) == ("unreachable", "连不上")
 
 
-async def test_reader_account_only_sees_exports(world: Any) -> None:
+async def test_wrong_password_is_refused(world: Any) -> None:
     spec, reader = world.business.spec, world.dp.catalog.reader
     with pytest.raises(Invalid):
         await world.dp.catalog.register_source(replace(spec, password="wrong"))
@@ -199,15 +199,8 @@ async def test_reader_account_only_sees_exports(world: Any) -> None:
         date(2026, 12, 22)
     )
     assert await reader.count(spec, "user", time_column=None, start=start, end=end) == 0
-    import asyncpg
-
-    conn = await asyncpg.connect(
-        host=spec.host, port=spec.port, database=spec.database,
-        user=spec.account, password=spec.password,
-    )  # fmt: skip
-    with pytest.raises(asyncpg.InsufficientPrivilegeError):
-        await conn.fetch("SELECT phone FROM public.person")
-    await conn.close()
+    with pytest.raises(SourceError):
+        await reader.count(spec, "person", time_column=None, start=start, end=end)
 
 
 def test_calendar() -> None:

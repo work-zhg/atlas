@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from atlas_usercenter.db.models import Base, Grant, Role, Tenant, TenantOwned, User
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.db.tenancy import (
+from atlas_usercenter.kernel.tenancy import (
     MissingTenant,
     catalog_scope,
     platform_scope,
@@ -453,7 +453,7 @@ async def test_count_and_join_only_queries_are_filtered_too() -> None:
 
 
 async def test_database_refuses_cross_tenant_references() -> None:
-    """复合外键：即使绕过服务层，跨租户的引用也写不进去。"""
+    """复合外键：即使绕过服务层，跨租户的引用也写不进去（mock_pg 照模型上声明的外键检查）。"""
     ops = OpsClient()
     _tid, acme = await make_tenant(ops, "acme")
     await acme.close()

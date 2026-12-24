@@ -50,13 +50,13 @@ async def _agent(client: httpx.AsyncClient, slug: str = "general", *, enable: bo
 # ───────────────────────────────────────────── 默认智能体
 
 
-async def test_no_default_agent_is_404(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_no_default_agent_is_404(client: httpx.AsyncClient) -> None:
     await client.put("/v1/agents/default", json={"agent_id": None})
     r = await client.get("/v1/agents/default")
     assert r.status_code == 404
 
 
-async def test_set_then_get_default_agent(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_set_then_get_default_agent(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client)
     r = await client.put("/v1/agents/default", json={"agent_id": agent_id})
     assert r.status_code == 200, r.text
@@ -68,15 +68,13 @@ async def test_set_then_get_default_agent(client: httpx.AsyncClient, clean_db: N
     assert (await client.get("/v1/agents/default")).status_code == 404
 
 
-async def test_only_enabled_agent_can_be_default(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_only_enabled_agent_can_be_default(client: httpx.AsyncClient) -> None:
     draft = await _agent(client, "draft-one", enable=False)
     r = await client.put("/v1/agents/default", json={"agent_id": draft})
     assert r.status_code == 400, r.text
 
 
-async def test_archived_default_falls_back_to_404(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_archived_default_falls_back_to_404(client: httpx.AsyncClient) -> None:
     """默认智能体后来被归档：首页不该再用它（前端退回让用户自己选）。"""
     agent_id = await _agent(client)
     await client.put("/v1/agents/default", json={"agent_id": agent_id})
@@ -103,7 +101,7 @@ async def _thread_with_answer(client: httpx.AsyncClient) -> tuple[str, str, str]
         return thread, str(question.message_uuid), str(answer.message_uuid)
 
 
-async def test_feedback_upsert_list_and_remove(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_feedback_upsert_list_and_remove(client: httpx.AsyncClient) -> None:
     thread, _, answer = await _thread_with_answer(client)
     url = f"/v1/threads/{thread}/messages/{answer}/feedback"
 
@@ -123,9 +121,7 @@ async def test_feedback_upsert_list_and_remove(client: httpx.AsyncClient, clean_
     assert (await client.get(f"/v1/threads/{thread}/feedback")).json()["data"] == []
 
 
-async def test_feedback_only_on_assistant_messages(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_feedback_only_on_assistant_messages(client: httpx.AsyncClient) -> None:
     thread, question, _ = await _thread_with_answer(client)
     r = await client.put(
         f"/v1/threads/{thread}/messages/{question}/feedback", json={"rating": "up"}
@@ -231,7 +227,7 @@ async def run_client() -> httpx.AsyncClient:
         yield c
 
 
-async def test_list_scope_and_my_fields(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_list_scope_and_my_fields(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client, "list-mine")
     thread = await client.post("/v1/threads", json={"agent_id": agent_id})
     assert thread.status_code == 201, thread.text
@@ -247,7 +243,7 @@ async def test_list_scope_and_my_fields(client: httpx.AsyncClient, clean_db: Non
     assert all(a["id"] != agent_id for a in shared)
 
 
-async def test_list_pages_with_cursor(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_list_pages_with_cursor(client: httpx.AsyncClient) -> None:
     """看得到的超过一页时跟着游标取完（原先只有 limit，超出的看不到；多人验证 2026-12-14 #9）。"""
     made = {await _agent(client, f"page-{i}") for i in range(5)}
     seen: list[str] = []
@@ -264,7 +260,7 @@ async def test_list_pages_with_cursor(client: httpx.AsyncClient, clean_db: None)
     assert r.status_code == 400 and r.json()["code"] == "INVALID_CURSOR"
 
 
-async def test_draft_then_publish(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_draft_then_publish(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client, "draft-publish")
     detail = (await client.get(f"/v1/agents/{agent_id}")).json()
     spec = {**detail["spec"], "system_prompt": "改过的提示词"}
@@ -286,16 +282,14 @@ async def test_draft_then_publish(client: httpx.AsyncClient, clean_db: None) -> 
     assert versions[0]["note"] == "换了提示词"
 
 
-async def test_publish_draft_agent_enables_without_new_version(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_publish_draft_agent_enables_without_new_version(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client, "draft-agent", enable=False)
     r = await client.post(f"/v1/agents/{agent_id}/publish", json={})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "enabled" and r.json()["version"] == 1
 
 
-async def test_discard_draft(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_discard_draft(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client, "discard-draft")
     spec = (await client.get(f"/v1/agents/{agent_id}")).json()["spec"]
     await client.put(f"/v1/agents/{agent_id}/draft", json={"spec": {**spec, "system_prompt": "x"}})
@@ -303,9 +297,7 @@ async def test_discard_draft(client: httpx.AsyncClient, clean_db: None) -> None:
     assert (await client.get(f"/v1/agents/{agent_id}")).json()["has_draft"] is False
 
 
-async def test_two_editors_do_not_overwrite_each_other(
-    client: httpx.AsyncClient, clean_db: None
-) -> None:
+async def test_two_editors_do_not_overwrite_each_other(client: httpx.AsyncClient) -> None:
     """两个人同时打开编辑器：后存的带着旧的编辑版本 → 409，说是谁改的；发布出去的是自己看到的那份
     （原先后存的悄悄盖掉先存的，发布了别人的草稿；多人验证 2026-12-14 #8）。"""
     agent_id = await _agent(client, "co-edit")
@@ -344,7 +336,7 @@ async def test_two_editors_do_not_overwrite_each_other(
     await other.aclose()
 
 
-async def test_editor_shows_who_else_is_editing(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_editor_shows_who_else_is_editing(client: httpx.AsyncClient) -> None:
     """两个人开着同一个智能体的编辑器：心跳时各自看到对方；关掉的马上消失（多人验证 #8）。"""
     agent_id = await _agent(client, "presence")
     bob = "00000000-0000-0000-0000-0000000000b2"
@@ -369,7 +361,7 @@ async def test_editor_shows_who_else_is_editing(client: httpx.AsyncClient, clean
 
 
 async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
-    run_client: httpx.AsyncClient, clean_db: None
+    run_client: httpx.AsyncClient,
 ) -> None:
     from atlas_agent.db.models import AgentVersion, Run
     from sqlalchemy import select
@@ -409,7 +401,7 @@ async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
     assert [v["version"] for v in versions] == [1]
 
 
-async def test_cli_agent_gets_default_adapter(client: httpx.AsyncClient, clean_db: None) -> None:
+async def test_cli_agent_gets_default_adapter(client: httpx.AsyncClient) -> None:
     r = await client.post(
         "/v1/agents",
         json={

@@ -14,7 +14,7 @@ from ..errors import ModelUnavailable
 from ..index.embed_cache import CachedEmbedder
 from ..index.keyword import KEYWORDS_PAYLOAD, Bm25Encoder, identifiers
 from ..index.loader import point_texts
-from ..index.vdb import Hit, VectorFactory
+from ..index.vdb import Hit, QueryBatch, VectorFactory
 from ..models.embedding import ModelHub
 from ..ragdoc import Document
 from .ranking import Ranking
@@ -70,6 +70,10 @@ class HybridRecall:
         """
         await self._s.commit()
 
+    def batch(self) -> QueryBatch:
+        """几路一起召回时共用：同一张表里的几个库合成一次请求。"""
+        return self._vectors.batch()
+
     def embedder(self, ds: Dataset) -> CachedEmbedder:
         model = self._registry.embedding(ds.embedding_provider, ds.embedding_model)
         return CachedEmbedder(model, redis=self._redis, query_ttl_s=self._ttl)
@@ -85,6 +89,7 @@ class HybridRecall:
         fuse: bool = False,
         qvec: list[float] | None = None,
         with_vectors: bool = True,
+        batch: QueryBatch | None = None,
         **labels: Any,
     ) -> tuple[list[Hit], list[float] | None]:
         """向量库召回（point 级），返回 (命中, 查询向量)。
@@ -95,10 +100,11 @@ class HybridRecall:
         fuse：多表述召回的一路（不重排）：混合检索两路用 RRF 合并，排名才有意义。
         qvec：调用方已经算好的查询向量（多库并发时同一个模型只算一次）。
         with_vectors：语义命中带不带稠密向量（重排、MMR 才用得上）。
+        batch：和同时召回的别的几路合成批量请求（各路的查法、设置不变）。
         labels：写进各环节记录（表述序号 variant、子问题 branch）。
         """
         dsu = str(ds.uuid)
-        store = self._vectors.for_collection(ds.collection_name)
+        store = self._vectors.for_collection(*ds.place, batch=batch)
         method = cfg["search_method"]
         # ★ 父子分段的命中单位是子块，而 top_k 是按父块算的：同一父块的几个子块会在组装时去重，
         #   只取 top_k 个子块常常凑不满 top_k 个父块。多取一些候选，组装后再截断

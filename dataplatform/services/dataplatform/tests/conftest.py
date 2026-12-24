@@ -1,117 +1,68 @@
 """数据平台测试夹具。
 
-★ 元数据库用独立的测试库 atlas_dataplatform_test，业务库用 atlas_dataplatform_src_test（在里面开导出
-  视图），都在本机 PostgreSQL 上，每个用例前清空；不碰开发库。
-★ KMS 是客户端库的 LocalKms；报表平台、K8s 是进程内的替身（fakes.py）。
-★ 分析库：调度、运行、发布这些用内存替身（fakes.FakeWarehouse）；标了 starrocks 的用例连真的
-  StarRocks，地址是 ATLAS_TEST_STARROCKS（默认 127.0.0.1:19030），连不上就跳过。起一个：
-
-    docker run -d --name dp-test-sr -p 127.0.0.1:19030:9030 -p 127.0.0.1:18030:8030 \\
-      starrocks/allin1-ubuntu:4.1.9
-
-  ★ 只能指向专门给测试用的一套：用例会清空 ods、dw 两个库。
+★ 单元测试，什么外部服务都不连：元数据库是内存里的替身（infra-platform/testing/mock_pg.py，每个用例
+  前清空），业务库是 business.Business，分析库是 fakes.FakeWarehouse，K8s、报表平台也是进程内的
+  替身（fakes.py），KMS 是客户端库的 LocalKms。
+★ 发给 StarRocks、业务库的语句对不对，看语句本身（test_warehouse.py、test_seatunnel.py）；它们在真库
+  上能不能执行、权限拦不拦得住，这里证明不了。
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
-import socket
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any
 
+import mock_pg
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-_BASE = "postgresql+asyncpg://atlas:atlas@localhost:5433"
-#: 几组用例同时跑时各用各的库：ATLAS_TEST_SLOT=2 uv run pytest …
-_SLOT = os.environ.get("ATLAS_TEST_SLOT", "")
-META_URL = f"{_BASE}/atlas_dataplatform{_SLOT}_test"
-SOURCE_DB = f"atlas_dataplatform_src{_SLOT}_test"
-SOURCE_URL = f"{_BASE}/{SOURCE_DB}"
+META_URL = "postgresql+asyncpg://unit-test.invalid/atlas_dataplatform_test"
 OPS_KEY = "ops-test-key"
 READER_KEY = "reader-test-key"
-SR_ROOT_PASSWORD = "root-test-1"
 
 os.environ["ATLAS_DATAPLATFORM_DATABASE_URL"] = META_URL
 os.environ["ATLAS_DATAPLATFORM_OPS_API_KEY"] = OPS_KEY
 os.environ["ATLAS_DATAPLATFORM_READER_KEY"] = READER_KEY
 
 
-def starrocks_address() -> tuple[str, int]:
-    host, _, port = os.environ.get("ATLAS_TEST_STARROCKS", "127.0.0.1:19030").partition(":")
-    return host, int(port or 9030)
-
-
-def _reachable() -> bool:
-    try:
-        with socket.create_connection(starrocks_address(), timeout=1):
-            return True
-    except OSError:
-        return False
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "starrocks: 连真的 StarRocks，连不上就跳过")
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    marked = [i for i in items if i.get_closest_marker("starrocks")]
-    if marked and not _reachable():
-        skip = pytest.mark.skip(reason=f"没有测试用的 StarRocks（{starrocks_address()}）")
-        for item in marked:
-            item.add_marker(skip)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _databases() -> Iterator[None]:
-    async def ensure() -> None:
-        engine = create_async_engine(f"{_BASE}/postgres", isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            for name in (META_URL.rsplit("/", 1)[1], SOURCE_DB):
-                if not await conn.scalar(
-                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}
-                ):
-                    await conn.execute(text(f"CREATE DATABASE {name}"))
-        await engine.dispose()
-
-    asyncio.run(ensure())
-    from atlas_dataplatform.__main__ import migrate
-
-    migrate()
-    yield
+def _downstream(params: dict[str, Any]) -> tuple[list[str], list[tuple[Any, ...]]]:
+    """RunQueue._downstream 的递归查询：一个运行的全部下游。"""
+    links = mock_pg.rows("dp_run_upstream")
+    found: list[Any] = []
+    todo = [params["r"]]
+    while todo:
+        up = todo.pop()
+        new = [r["run_uuid"] for r in links if r["upstream_run_uuid"] == up]
+        new = [u for u in new if u not in found]
+        found += new
+        todo += new
+    return ["run_uuid"], [(u,) for u in found]
 
 
 @pytest.fixture
-async def sessions(_databases: None) -> AsyncIterator[object]:
+async def sessions() -> AsyncIterator[object]:
     """空的元数据库。"""
-    from atlas_dataplatform.db.models import Base
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
+    mock_pg.on_sql("WITH RECURSIVE d(run_uuid)", _downstream)
     engine = create_async_engine(META_URL)
-    names = ", ".join(t.name for t in Base.metadata.sorted_tables)
-    async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY"))
     yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
 
 
 @pytest.fixture
-async def business(_databases: None) -> AsyncIterator[Any]:
+def business(monkeypatch: pytest.MonkeyPatch) -> Any:
     """空的业务库，六张导出视图都开好了。"""
+    from atlas_dataplatform.catalog import reader
     from business import Business
 
-    engine = create_async_engine(SOURCE_URL)
-    b = Business(engine)
-    await b.reset()
-    yield b
-    await engine.dispose()
+    b = Business()
+    monkeypatch.setattr(reader.asyncpg, "connect", b.connect)
+    return b
 
 
 @pytest.fixture
 async def world(sessions: Any, business: Any) -> AsyncIterator[Any]:
-    """装好的数据平台：真的元数据库、真的业务库，分析库、K8s、报表平台是替身。"""
+    """装好的数据平台。"""
     from world import World
 
     w = await World.build(sessions, business)

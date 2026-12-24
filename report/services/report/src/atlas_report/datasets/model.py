@@ -19,7 +19,7 @@ from uuid import UUID
 from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
-from sqlalchemy import Boolean, Index, Integer, Text
+from sqlalchemy import Boolean, CheckConstraint, Index, Integer, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -81,6 +81,8 @@ class Dataset(TenantOwned, Timestamps, Base):
         Index("uk_rp_dataset_name", "tenant_uuid", "name", unique=True),
         Index("ix_rp_dataset_checked", "schema_checked_at"),
         Index("ix_rp_dataset_conn", "conn_uuid"),
+        CheckConstraint("visibility IN ('public','private')", name="visibility_enum"),
+        CheckConstraint("time_grain IS NULL OR time_grain IN ('day','month')", name="grain_enum"),
     )
 
     id: Mapped[int] = pk()
@@ -142,7 +144,10 @@ class Dataset(TenantOwned, Timestamps, Base):
 
 class DatasetField(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_dataset_field"
-    __table_args__ = (Index("uk_rp_dataset_field", "dataset_uuid", "code", unique=True),)
+    __table_args__ = (
+        Index("uk_rp_dataset_field", "dataset_uuid", "code", unique=True),
+        CheckConstraint("kind IN ('time','dimension','number')", name="kind_enum"),
+    )
 
     id: Mapped[int] = pk()
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
@@ -160,7 +165,10 @@ class DatasetField(TenantOwned, Timestamps, Base):
 
 class Metric(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_dataset_metric"
-    __table_args__ = (Index("uk_rp_dataset_metric_name", "dataset_uuid", "name", unique=True),)
+    __table_args__ = (
+        Index("uk_rp_dataset_metric_name", "dataset_uuid", "name", unique=True),
+        CheckConstraint("data_type IN ('integer','decimal','percent')", name="type_enum"),
+    )
 
     id: Mapped[int] = pk()
     #: 图表按它引用指标

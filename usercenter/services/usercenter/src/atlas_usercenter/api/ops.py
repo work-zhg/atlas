@@ -5,7 +5,7 @@
               问企业代码有没有被占用（自助注册填表时用，只回答是或否）
     应用目录   接入应用、凭据、启停；操作码、菜单、数据编码、应用内置角色；给租户开通应用
 
-★ 只认运营中心：每个请求核对签名和时间窗（deps.current_ops）；网关不转发 /ops/*。
+★ 只认运营中心：每个请求核对签名和时间窗（access/resolver.py）；网关不转发 /ops/*。
 ★ 看不到租户内容（租户隔离设计 §3.5）：管租户只碰租户本身；管应用目录的请求整个在
   catalog_scope 里 —— 角色只看得到应用内置的，碰人、授权、数据权限这些租户表直接报错。
   影响面只给数字（几条授权、几个岗位），不给租户里的名字。
@@ -22,12 +22,21 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..app.service import AppService
+from ..authz.effective import EffectivePermissions
+from ..catalog.apps import AppCatalog
+from ..catalog.enablement import AppEnablement
+from ..catalog.roles import RoleService
+from ..catalog.spec import CatalogSpec, DataTypeSpec, OperationSpec, RoleSpec
+from ..catalog.sync import CatalogSync
 from ..common import iso
+from ..dataperm.objects import DataObjects
 from ..db.models import Tenant
-from ..db.tenancy import platform_scope, set_catalog
+from ..directory.lookup import active_counts
+from ..kernel.tenancy import platform_scope, set_catalog
+from ..provisioning.service import TenantProvisioning
+from ..provisioning.spec import AdminSpec, TenantSpec
 from ..states import Status
-from ..tenant.service import TenantService, TenantState, find_by_code, tenant_usable
+from ..tenants.directory import TenantDirectory, TenantState, find_by_code
 from .apps import IdsBody, RoleCreate, RoleUpdate
 from .deps import OpsDep, SessionDep, SettingsDep
 from .views import app_view, data_type_view, menu_view, op_view, role_view
@@ -151,7 +160,7 @@ def tenant_view(t: Tenant, **extra: Any) -> dict[str, Any]:
         "code": t.code,
         "name": t.name,
         "status": t.status,
-        "usable": tenant_usable(t),
+        "usable": t.usable(),
         "max_users": t.max_users,
         "expires_at": iso(t.expires_at) if t.expires_at else None,
         "is_system": t.is_system,
@@ -166,7 +175,11 @@ def tenant_view(t: Tenant, **extra: Any) -> dict[str, Any]:
 @router.get("/tenants")
 async def list_tenants(session: SessionDep, actor: OpsDep) -> list[dict[str, Any]]:
     """全部租户：只给运营中心的后台整批处理（逐个补建、找系统租户）。页面用 /tenants/search。"""
-    return [tenant_view(t, users=n) for t, n in await TenantService(session, actor).list()]
+    users = await active_counts(session)
+    return [
+        tenant_view(t, users=users.get(t.uuid, 0))
+        for t in await TenantDirectory(session, actor).all()
+    ]
 
 
 @router.get("/tenants/search")
@@ -180,11 +193,12 @@ async def search_tenants(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict[str, Any]:
     """一页租户；ids 给了就只在这几个里找（按 id 取名字）。counts 是各筛选的个数。"""
-    rows, total, counts = await TenantService(session, actor).search(
+    rows, total, counts = await TenantDirectory(session, actor).search(
         q=q, state=state, ids=ids, limit=limit, offset=offset
     )
+    users = await active_counts(session, [t.uuid for t in rows])
     return {
-        "data": [tenant_view(t, users=n) for t, n in rows],
+        "data": [tenant_view(t, users=users.get(t.uuid, 0)) for t in rows],
         "total": total,
         "counts": counts,
     }
@@ -193,7 +207,7 @@ async def search_tenants(
 @router.get("/tenants/expired")
 async def expired_tenants(session: SessionDep, actor: OpsDep) -> list[dict[str, Any]]:
     """已过到期时间、但还没停用的租户：运营中心据此发起停用。"""
-    return [tenant_view(t) for t in await TenantService(session, actor).expired()]
+    return [tenant_view(t) for t in await TenantDirectory(session, actor).expired()]
 
 
 @router.post("/tenants", status_code=201)
@@ -209,29 +223,33 @@ async def create_tenant(
     已经建过（同一个 uuid 重做）→ 200；首个管理员还没登录过就重发临时密码，登录过为 null。
     带了首个管理员的密码（自助注册）→ 用它，临时密码为 null；密码不合规 422。
     """
-    admin = body.admin.model_dump(exclude={"password"})
-    if body.admin.password is not None:
-        admin["password"] = body.admin.password.get_secret_value()
-    tenant, admin_user, temp, created = await TenantService(session, actor).create(
-        uuid=body.uuid,
-        code=body.code,
-        name=body.name,
-        admin=admin,
-        max_users=body.max_users,
-        expires_at=body.expires_at,
-        apps=body.apps,
-        settings=settings,
+    password = body.admin.password
+    opened = await TenantProvisioning(session, actor, settings).open(
+        TenantSpec(
+            uuid=body.uuid,
+            code=body.code,
+            name=body.name,
+            admin=AdminSpec(
+                account=body.admin.account,
+                name=body.admin.name,
+                email=body.admin.email,
+                password=password.get_secret_value() if password else None,
+            ),
+            max_users=body.max_users,
+            expires_at=body.expires_at,
+            apps=tuple(body.apps),
+        )
     )
-    if not created:
+    if not opened.created:
         response.status_code = 200
     return {
-        "tenant": tenant_view(tenant),
+        "tenant": tenant_view(opened.tenant),
         "admin": {
-            "id": str(admin_user.uuid),
-            "account": admin_user.account,
-            "name": admin_user.name,
+            "id": str(opened.admin.uuid),
+            "account": opened.admin.account,
+            "name": opened.admin.name,
         },
-        "temp_password": temp,
+        "temp_password": opened.temp_password,
     }
 
 
@@ -244,9 +262,8 @@ async def tenant_code_taken(code: str, session: SessionDep, _actor: OpsDep) -> d
 
 @router.get("/tenants/{tenant_id}")
 async def get_tenant(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> dict[str, Any]:
-    svc = TenantService(session, actor)
-    t = await svc.get(tenant_id)
-    return tenant_view(t, users=(await svc.users([t.uuid])).get(t.uuid, 0))
+    t = await TenantDirectory(session, actor).get(tenant_id)
+    return tenant_view(t, users=(await active_counts(session, [t.uuid])).get(t.uuid, 0))
 
 
 @router.patch("/tenants/{tenant_id}")
@@ -254,24 +271,28 @@ async def update_tenant(
     tenant_id: UUID, body: TenantUpdate, session: SessionDep, actor: OpsDep
 ) -> dict[str, Any]:
     data = body.model_dump(exclude_unset=True)
-    return tenant_view(await TenantService(session, actor).update(tenant_id, data))
+    return tenant_view(await TenantDirectory(session, actor).update(tenant_id, data))
 
 
 @router.post("/tenants/{tenant_id}/block")
-async def block_tenant(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> dict[str, Any]:
+async def block_tenant(
+    tenant_id: UUID, session: SessionDep, settings: SettingsDep, actor: OpsDep
+) -> dict[str, Any]:
     """挡住入口：登录、网关校验、各系统调开放接口都被拒。在跑的后台工作由各系统挂起。"""
-    return tenant_view(await TenantService(session, actor).set_blocked(tenant_id, True))
+    return tenant_view(await TenantProvisioning(session, actor, settings).block(tenant_id))
 
 
 @router.post("/tenants/{tenant_id}/unblock")
 async def unblock_tenant(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> dict[str, Any]:
-    return tenant_view(await TenantService(session, actor).set_blocked(tenant_id, False))
+    return tenant_view(await TenantDirectory(session, actor).unblock(tenant_id))
 
 
 @router.delete("/tenants/{tenant_id}")
-async def delete_tenant(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> dict[str, Any]:
+async def delete_tenant(
+    tenant_id: UUID, session: SessionDep, settings: SettingsDep, actor: OpsDep
+) -> dict[str, Any]:
     """删除租户和它的全部数据。只删已停用的；已经删了也返回成功（幂等）。"""
-    deleted = await TenantService(session, actor).delete(tenant_id)
+    deleted = await TenantProvisioning(session, actor, settings).purge(tenant_id)
     return {"deleted": deleted, "remaining": False}
 
 
@@ -280,7 +301,7 @@ async def reissue_admin_password(
     tenant_id: UUID, session: SessionDep, settings: SettingsDep, actor: OpsDep
 ) -> dict[str, Any]:
     """补发首个管理员的临时密码（旧的作废）。他登录过之后拒绝。"""
-    admin, temp = await TenantService(session, actor).reissue_admin_password(tenant_id, settings)
+    admin, temp = await TenantProvisioning(session, actor, settings).reissue_password(tenant_id)
     return {
         "admin": {"id": str(admin.uuid), "account": admin.account, "name": admin.name},
         "temp_password": temp,
@@ -301,15 +322,20 @@ async def tenant_apps(tenant_id: UUID, session: SessionDep, actor: OpsDep) -> li
             "enabled": bool(ta and ta.status == Status.ACTIVE),
             "enabled_at": iso(ta.enabled_at) if ta else None,
         }
-        for a, ta in await TenantService(session, actor).apps(tenant_id)
+        for a, ta in await AppEnablement(session, actor).of_tenant(tenant_id)
     ]
 
 
 @router.put("/tenants/{tenant_id}/apps/{app_id}")
 async def switch_app(
-    tenant_id: UUID, app_id: UUID, body: AppSwitch, session: SessionDep, actor: OpsDep
+    tenant_id: UUID,
+    app_id: UUID,
+    body: AppSwitch,
+    session: SessionDep,
+    settings: SettingsDep,
+    actor: OpsDep,
 ) -> dict[str, bool]:
-    await TenantService(session, actor).set_app(tenant_id, app_id, body.enabled)
+    await TenantProvisioning(session, actor, settings).switch_app(tenant_id, app_id, body.enabled)
     return {"ok": True}
 
 
@@ -318,8 +344,8 @@ async def switch_app(
 
 @router.get("/apps")
 async def list_apps(session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
-    svc = AppService(session, actor)
-    using = await svc.tenants_using()
+    svc = AppCatalog(session, actor)
+    using = await AppEnablement.on(session).tenants_using()
     apps = await svc.list()
     counts = await svc.counts(a.uuid for a in apps)
     return [app_view(a, **counts[a.uuid], tenants=using.get(a.uuid, 0)) for a in apps]
@@ -328,7 +354,7 @@ async def list_apps(session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
 @router.post("/apps", status_code=201)
 async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
     """接入应用。接入后哪个租户都还没开通，见 PUT /tenants/{id}/apps/{app_id}。"""
-    app, secret = await AppService(session, actor).create(
+    app, secret = await AppCatalog(session, actor).create(
         body.name, body.description, body.icon, body.code, body.home_url, body.system_only
     )
     return {"app": app_view(app), "app_secret": secret}
@@ -336,8 +362,8 @@ async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> dic
 
 @router.get("/apps/{app_id}")
 async def get_app(app_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
-    svc = AppService(session, actor)
-    using = await svc.tenants_using()
+    svc = AppCatalog(session, actor)
+    using = await AppEnablement.on(session).tenants_using()
     return app_view(
         await svc.get(app_id), **await svc.counts_of(app_id), tenants=using.get(app_id, 0)
     )
@@ -349,22 +375,22 @@ async def update_app(
 ) -> dict[str, Any]:
     data = body.model_dump(exclude_unset=True)
     version = data.pop("version", None)
-    return app_view(await AppService(session, actor).update(app_id, data, version))
+    return app_view(await AppCatalog(session, actor).update(app_id, data, version))
 
 
 @router.post("/apps/{app_id}/disable")
 async def disable_app(app_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
-    return app_view(await AppService(session, actor).set_status(app_id, False))
+    return app_view(await AppCatalog(session, actor).set_status(app_id, False))
 
 
 @router.post("/apps/{app_id}/enable")
 async def enable_app(app_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
-    return app_view(await AppService(session, actor).set_status(app_id, True))
+    return app_view(await AppCatalog(session, actor).set_status(app_id, True))
 
 
 @router.post("/apps/{app_id}/rotate-secret")
 async def rotate_secret(app_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
-    app, secret = await AppService(session, actor).rotate_secret(app_id)
+    app, secret = await AppCatalog(session, actor).rotate_secret(app_id)
     return {"app": app_view(app), "app_secret": secret}
 
 
@@ -388,7 +414,7 @@ class CatalogRole(BaseModel):
     operations: list[str] = []
 
 
-class AppCatalog(BaseModel):
+class CatalogIn(BaseModel):
     name: str
     description: str | None = None
     icon: str | None = None
@@ -401,15 +427,28 @@ class AppCatalog(BaseModel):
 
 @router.put("/catalog/apps/{code}")
 async def sync_catalog(
-    code: str, body: AppCatalog, session: CatalogDep, actor: OpsDep
+    code: str, body: CatalogIn, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
     """按编码把一个应用的目录写成声明的样子：没有就建，名字不同就改，没声明的不删。幂等。
 
     运营中心启动时用它同步自己的目录（应用 opscenter、每个模块的数据编码、操作码、内置角色）。
     """
-    svc = AppService(session, actor)
-    app = await svc.sync_catalog({"code": code, **body.model_dump()})
-    return app_view(app, **await svc.counts_of(app.uuid))
+    app = await CatalogSync(session, actor).apply(
+        CatalogSpec(
+            name=body.name,
+            code=code,
+            description=body.description,
+            icon=body.icon,
+            home_url=body.home_url,
+            system_only=body.system_only,
+            operations=tuple(OperationSpec(o.module, o.code, o.name) for o in body.operations),
+            data_types=tuple(DataTypeSpec(d.code, d.name, d.description) for d in body.data_types),
+            roles=tuple(
+                RoleSpec(r.code, r.name, r.description, tuple(r.operations)) for r in body.roles
+            ),
+        )
+    )
+    return app_view(app, **await AppCatalog(session, actor).counts_of(app.uuid))
 
 
 # ───────────────────────────── 应用目录：操作码
@@ -418,7 +457,7 @@ async def sync_catalog(
 @router.get("/apps/{app_id}/operations")
 async def list_ops(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """roles：绑了这个操作码的应用内置角色（租户自定义的角色看不到）。"""
-    svc = AppService(session, actor)
+    svc = AppCatalog(session, actor)
     ops = await svc.operations(app_id)
     roles = await svc.op_roles(o.uuid for o in ops)
     return [op_view(o, roles=roles.get(o.uuid, [])) for o in ops]
@@ -428,7 +467,7 @@ async def list_ops(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dic
 async def create_op(
     app_id: UUID, body: OpCreate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    op = await AppService(session, actor).create_operation(
+    op = await AppCatalog(session, actor).create_operation(
         app_id, body.module, body.code, body.name
     )
     return op_view(op, roles=[])
@@ -438,7 +477,7 @@ async def create_op(
 async def update_op(
     op_id: UUID, body: OpUpdate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    svc = AppService(session, actor)
+    svc = AppCatalog(session, actor)
     return op_view(await svc.update_operation(op_id, body.model_dump(exclude_unset=True)))
 
 
@@ -447,7 +486,7 @@ async def delete_op(
     op_id: UUID, session: CatalogDep, actor: OpsDep, dry_run: bool = False
 ) -> dict[str, Any]:
     """删除后各租户角色上的这个操作码一并去掉；roles 只列应用内置角色。"""
-    return await AppService(session, actor).delete_operation(op_id, dry_run)
+    return await AppCatalog(session, actor).delete_operation(op_id, dry_run)
 
 
 # ───────────────────────────── 应用目录：菜单
@@ -456,7 +495,7 @@ async def delete_op(
 @router.get("/apps/{app_id}/menus")
 async def list_menus(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """role_count：绑了这个菜单的角色数（含各租户自定义的，只有数字）。"""
-    svc = AppService(session, actor)
+    svc = AppCatalog(session, actor)
     counts = await svc.menu_role_counts(app_id)
     return [menu_view(m, role_count=counts.get(m.uuid, 0)) for m in await svc.menus(app_id)]
 
@@ -467,7 +506,7 @@ async def create_menu(
 ) -> dict[str, Any]:
     data = body.model_dump()
     data["parent_uuid"] = data.pop("parent_id")
-    return menu_view(await AppService(session, actor).create_menu(app_id, data), role_count=0)
+    return menu_view(await AppCatalog(session, actor).create_menu(app_id, data), role_count=0)
 
 
 @router.patch("/menus/{menu_id}")
@@ -477,12 +516,12 @@ async def update_menu(
     data = body.model_dump(exclude_unset=True)
     if "parent_id" in data:
         data["parent_uuid"] = data.pop("parent_id")
-    return menu_view(await AppService(session, actor).update_menu(menu_id, data))
+    return menu_view(await AppCatalog(session, actor).update_menu(menu_id, data))
 
 
 @router.post("/menus/{menu_id}/move-up")
 async def move_menu_up(menu_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, bool]:
-    await AppService(session, actor).move_menu_up(menu_id)
+    await AppCatalog(session, actor).move_menu_up(menu_id)
     return {"ok": True}
 
 
@@ -490,7 +529,7 @@ async def move_menu_up(menu_id: UUID, session: CatalogDep, actor: OpsDep) -> dic
 async def delete_menu(
     menu_id: UUID, session: CatalogDep, actor: OpsDep, dry_run: bool = False
 ) -> dict[str, Any]:
-    return await AppService(session, actor).delete_menu(menu_id, dry_run)
+    return await AppCatalog(session, actor).delete_menu(menu_id, dry_run)
 
 
 # ───────────────────────────── 应用目录：数据编码
@@ -499,10 +538,10 @@ async def delete_menu(
 @router.get("/apps/{app_id}/data-types")
 async def list_data_types(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """data_count：所有租户用这个编码登记的数据条数（只有数字）。"""
-    svc = AppService(session, actor)
+    svc = AppCatalog(session, actor)
     types = await svc.data_types(app_id)
     with platform_scope(session):
-        counts = await svc.data_type_counts(d.uuid for d in types)
+        counts = await DataObjects(session).counts_by_type(d.uuid for d in types)
     return [data_type_view(d, data_count=counts.get(d.uuid, 0)) for d in types]
 
 
@@ -510,7 +549,7 @@ async def list_data_types(app_id: UUID, session: CatalogDep, actor: OpsDep) -> l
 async def create_data_type(
     app_id: UUID, body: DataTypeCreate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    dt = await AppService(session, actor).create_data_type(
+    dt = await AppCatalog(session, actor).create_data_type(
         app_id, body.code, body.name, body.description
     )
     return data_type_view(dt, data_count=0)
@@ -520,14 +559,17 @@ async def create_data_type(
 async def update_data_type(
     dt_id: UUID, body: DataTypeUpdate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    svc = AppService(session, actor)
+    svc = AppCatalog(session, actor)
     return data_type_view(await svc.update_data_type(dt_id, body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/data-types/{dt_id}")
 async def delete_data_type(dt_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, bool]:
     """还有任何租户的数据在用这个编码就拒绝。"""
-    await AppService(session, actor).delete_data_type(dt_id)
+    # 数据编码是应用目录里的：要看所有租户都没有用它的数据了
+    with platform_scope(session):
+        in_use = (await DataObjects(session).counts_by_type([dt_id])).get(dt_id, 0)
+    await AppCatalog(session, actor).delete_data_type(dt_id, in_use)
     return {"ok": True}
 
 
@@ -537,9 +579,9 @@ async def delete_data_type(dt_id: UUID, session: CatalogDep, actor: OpsDep) -> d
 @router.get("/apps/{app_id}/roles")
 async def list_roles(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[dict[str, Any]]:
     """应用内置角色（所有租户共用）。租户自定义的角色不在这里。"""
-    svc = AppService(session, actor)
-    roles = await svc.roles([app_id])
-    ops = await svc.roles_ops(r.uuid for r in roles)
+    svc = RoleService(session, actor)
+    roles = await svc.of_apps([app_id])
+    ops = await svc.operations_of(r.uuid for r in roles)
     return [role_view(r, operation_count=len(ops[r.uuid])) for r in roles]
 
 
@@ -547,7 +589,7 @@ async def list_roles(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[d
 async def create_role(
     app_id: UUID, body: RoleCreate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    role = await AppService(session, actor).create_role(
+    role = await RoleService(session, actor).create(
         app_id, body.name, body.code, body.description, body.copy_from
     )
     return role_view(role)
@@ -555,12 +597,12 @@ async def create_role(
 
 @router.get("/roles/{role_id}")
 async def get_role(role_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, Any]:
-    svc = AppService(session, actor)
-    r = await svc.get_role(role_id)
+    svc = RoleService(session, actor)
+    r = await svc.get(role_id)
     return role_view(
         r,
-        operation_ids=[str(x) for x in await svc.role_ops(r.uuid)],
-        menu_ids=[str(x) for x in await svc.role_menus(r.uuid)],
+        operation_ids=[str(x) for x in await svc.operations(r.uuid)],
+        menu_ids=[str(x) for x in await svc.menus(r.uuid)],
     )
 
 
@@ -568,22 +610,22 @@ async def get_role(role_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[st
 async def update_role(
     role_id: UUID, body: RoleUpdate, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    svc = AppService(session, actor)
-    return role_view(await svc.update_role(role_id, body.model_dump(exclude_unset=True)))
+    svc = RoleService(session, actor)
+    return role_view(await svc.update(role_id, body.model_dump(exclude_unset=True)))
 
 
 @router.put("/roles/{role_id}/operations")
 async def set_role_ops(
     role_id: UUID, body: IdsBody, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    return role_view(await AppService(session, actor).set_role_operations(role_id, body.ids))
+    return role_view(await RoleService(session, actor).set_operations(role_id, body.ids))
 
 
 @router.put("/roles/{role_id}/menus")
 async def set_role_menus(
     role_id: UUID, body: IdsBody, session: CatalogDep, actor: OpsDep
 ) -> dict[str, Any]:
-    return role_view(await AppService(session, actor).set_role_menus(role_id, body.ids))
+    return role_view(await RoleService(session, actor).set_menus(role_id, body.ids))
 
 
 @router.delete("/roles/{role_id}")
@@ -591,4 +633,10 @@ async def delete_role(
     role_id: UUID, session: CatalogDep, actor: OpsDep, dry_run: bool = False
 ) -> dict[str, Any]:
     """各租户里这个角色的授权一并删除；影响面只给数字（几条授权、几个岗位）。"""
-    return await AppService(session, actor).delete_role(role_id, dry_run)
+    svc = RoleService(session, actor)
+    role = svc.mutable(await svc.get(role_id))
+    with platform_scope(session):
+        impact: dict[str, Any] = await EffectivePermissions(session).usage_numbers(role)
+    if not dry_run:
+        await svc.delete(role, impact)
+    return impact

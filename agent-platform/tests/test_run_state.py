@@ -153,7 +153,6 @@ async def _stored(run_id: str) -> dict[str, Any]:
         return dict(rows.all())
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_todos_are_stored_and_handed_back_to_the_resumed_segment(client_and_states) -> None:
     client, states = client_and_states
     agent = await client.post("/v1/agents", json={"slug": "planner", "name": "规划", "spec": SPEC})

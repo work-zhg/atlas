@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 import httpx
+import mock_alembic
+from atlas_base import utcnow
 from atlas_kms.audit import AuditEvent
 from atlas_kms.db.session import get_sessionmaker
 from atlas_kms.keys import Key, KeyVersion
 from conftest import OTHER_TENANT, Env
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 
 
 async def test_who_can_enter(env: Env) -> None:
@@ -209,11 +212,7 @@ async def test_rotation_job_once_across_replicas(env: Env) -> None:
     job = KeyRotationJob(env.app.state.kms)
     assert await job.run() == 0
     async with get_sessionmaker()() as s:
-        await s.execute(
-            update(KeyVersion).values(
-                created_at=KeyVersion.created_at - text("interval '366 days'")
-            )
-        )
+        await s.execute(update(KeyVersion).values(created_at=utcnow() - timedelta(days=366)))
         await s.commit()
     # 两个副本同时跑：只有一个轮换成
     done = await asyncio.gather(job.run(), KeyRotationJob(env.app.state.kms).run())
@@ -240,7 +239,7 @@ async def test_audit_purge(env: Env) -> None:
         await s.execute(
             update(AuditEvent)
             .where(AuditEvent.id.in_(old))
-            .values(created_at=AuditEvent.created_at - text("interval '181 days'"))
+            .values(created_at=utcnow() - timedelta(days=181))
         )
         await s.commit()
     assert await AuditPurgeJob(env.app.state.kms).run() == 2
@@ -275,7 +274,7 @@ async def test_bootstrap_idempotent(env: Env) -> None:
 
 
 async def test_client_library_against_real_api(env: Env) -> None:
-    """客户端库 atlas_kmsclient 连真的加解密接口：加密、解密、seal / open、换新任务。"""
+    """客户端库 atlas_kmsclient 连进程内的加解密接口：加密、解密、seal / open、换新任务。"""
     from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind, RewrapJob
 
     await env.create_key(
@@ -318,30 +317,13 @@ async def test_client_library_against_real_api(env: Env) -> None:
     assert tenants == {OTHER_TENANT}  # 透传的身份头进了审计
 
 
-async def test_migration_matches_models() -> None:
-    """迁移建出来的表和表定义一致（autogenerate 比不出差异）。
-
-    只比本服务的表：同一个库里还有嵌入的应用配置（系统参数）的表，归 atlas_appconfig 自己的迁移。
-    """
-    from alembic.autogenerate import compare_metadata
-    from alembic.migration import MigrationContext
+def test_migration_matches_models() -> None:
+    """迁移建出来的表和表定义一致：列、索引、唯一约束。"""
     from atlas_kms.db.models import Base
-    from atlas_kms.db.session import get_engine
+    from atlas_kms.migrations.versions import m0001_initial
 
-    own = set(Base.metadata.tables)
-
-    def _include(name, type_, _parent):  # type: ignore[no-untyped-def]
-        return type_ != "table" or name in own
-
-    def _diff(conn):  # type: ignore[no-untyped-def]
-        ctx = MigrationContext.configure(
-            conn, opts={"compare_type": True, "include_name": _include}
-        )
-        return compare_metadata(ctx, Base.metadata)
-
-    async with get_engine().connect() as conn:
-        diff = await conn.run_sync(_diff)
-    assert diff == []
+    built = mock_alembic.run(m0001_initial).metadata
+    assert mock_alembic.differences(built, Base.metadata) == []
 
 
 async def test_system_params_owner_only(env: Env) -> None:

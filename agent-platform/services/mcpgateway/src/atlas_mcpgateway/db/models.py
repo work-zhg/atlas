@@ -49,6 +49,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.schema import SchemaItem
 
 from ..keys.owner import KeyOwner
 from ..keys.secret import KeySecret
@@ -153,16 +154,19 @@ class _ServiceColumns:
         )
 
 
-_SERVICE_CHECKS = (
-    CheckConstraint("kind IN ('mcp','rest','grpc')", name="kind"),
-    CheckConstraint("visibility IN ('public','private')", name="visibility"),
-    CheckConstraint("status IN ('enabled','disabled')", name="status"),
-)
+def _service_rules(*unique: str) -> tuple[SchemaItem, ...]:
+    """两张服务表一样的约束。★ 每张表各建一份：约束对象只能属于一张表。"""
+    return (
+        UniqueConstraint(*unique),
+        CheckConstraint("kind IN ('mcp','rest','grpc')", name="kind"),
+        CheckConstraint("visibility IN ('public','private')", name="visibility"),
+        CheckConstraint("status IN ('enabled','disabled')", name="status"),
+    )
 
 
 class McpService(TenantOwned, _ServiceColumns, _Row, Base):
     __tablename__ = "mcp_service"
-    __table_args__ = (UniqueConstraint("tenant_uuid", "name"), *_SERVICE_CHECKS)
+    __table_args__ = _service_rules("tenant_uuid", "name")
 
 
 class McpPlatformService(_ServiceColumns, _Row, Base):
@@ -170,7 +174,7 @@ class McpPlatformService(_ServiceColumns, _Row, Base):
 
     __tablename__ = "mcp_platform_service"
     platform: ClassVar[bool] = True
-    __table_args__ = (UniqueConstraint("name"), *_SERVICE_CHECKS)
+    __table_args__ = _service_rules("name")
 
 
 class _ToolColumns:
@@ -210,21 +214,22 @@ class _ToolColumns:
         return ToolBinding(self.name, dict(self.mapping or {}))
 
 
-_TOOL_CHECKS = (
-    UniqueConstraint("service_uuid", "name"),
-    CheckConstraint("effect IN ('read','write','destructive')", name="effect"),
-    CheckConstraint("status IN ('active','disabled')", name="status"),
-)
+def _tool_rules() -> tuple[SchemaItem, ...]:
+    return (
+        UniqueConstraint("service_uuid", "name"),
+        CheckConstraint("effect IN ('read','write','destructive')", name="effect"),
+        CheckConstraint("status IN ('active','disabled')", name="status"),
+    )
 
 
 class McpTool(TenantOwned, _ToolColumns, _Row, Base):
     __tablename__ = "mcp_tool"
-    __table_args__ = _TOOL_CHECKS
+    __table_args__ = _tool_rules()
 
 
 class McpPlatformTool(_ToolColumns, _Row, Base):
     __tablename__ = "mcp_platform_tool"
-    __table_args__ = _TOOL_CHECKS
+    __table_args__ = _tool_rules()
 
 
 class ApiKey(TenantOwned, _Row, Base):

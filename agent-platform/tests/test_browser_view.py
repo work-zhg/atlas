@@ -168,7 +168,6 @@ class Daemon:
         return self.token
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_access_only_for_the_creator_with_a_running_browser() -> None:
     async with httpx.AsyncClient(
         transport=ASGITransport(app=create_app()), base_url="http://test", headers=AS_USER

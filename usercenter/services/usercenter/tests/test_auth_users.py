@@ -46,39 +46,6 @@ async def test_csrf_required_for_writes() -> None:
     await c.close()
 
 
-async def test_gateway_verify() -> None:
-    """网关 auth_request（内网身份传递 §4）：会话 → 204 + X-Uid / X-Tenant-Id；
-    写请求在这里统一校验 CSRF；未登录、须改密 → 401；登出立即失效。"""
-    anon = Client()
-    assert (await anon.get("/api/v1/auth/verify")).status_code == 401
-    await anon.close()
-
-    c = await admin_client()
-    root = await root_id(c)
-    _, temp = await make_user(c, "zhang.ming", root)
-    me = (await c.get("/api/v1/auth/me")).json()
-    r = await c.get("/api/v1/auth/verify")
-    assert r.status_code == 204
-    assert r.headers["x-uid"] == me["user"]["id"]
-    assert r.headers["x-tenant-id"] == me["tenant"]["id"]
-    # 写请求：CSRF 双提交在这里统一校验（网关带上原请求的方法与头）
-    post = {"X-Original-Method": "POST"}
-    r = await c.get("/api/v1/auth/verify", headers=post)
-    assert r.status_code == 403 and r.json()["code"] == "CSRF_FAILED"
-    r = await c.get("/api/v1/auth/verify", headers={**post, "X-UC-CSRF": c.http.cookies["uc_csrf"]})
-    assert r.status_code == 204
-    await c.post("/api/v1/auth/logout")
-    assert (await c.get("/api/v1/auth/verify")).status_code == 401
-    await c.close()
-
-    # 临时密码还没改：不放行到各应用（前端跳回用户中心登录页去改密）
-    u = Client()
-    assert (await u.login("zhang.ming", temp)).json()["must_change_password"] is True
-    r = await u.get("/api/v1/auth/verify")
-    assert r.status_code == 401 and r.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
-    await u.close()
-
-
 async def test_lockout_and_unlock() -> None:
     admin = await admin_client()
     uid, temp = await make_user(admin, "zhang.ming", await root_id(admin))

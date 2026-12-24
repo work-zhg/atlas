@@ -8,13 +8,21 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
+from ..authz.grants import GrantService
+from ..authz.positions import PositionService
 from ..common import Page
+from ..dataperm.authority import GrantAuthority
+from ..dataperm.grants import DataGrants
+from ..dataperm.read import DataPermissions
+from ..dataperm.type_grants import TypeGrants
 from ..errors import Forbidden
-from ..perm.data import DataService
-from ..perm.service import GrantService, PositionService
 from .deps import Principal, PrincipalDep, SessionDep, require
 
 router = APIRouter(prefix="/api/v1", tags=["perm"])
+
+
+def _by(p: Principal) -> GrantAuthority:
+    return GrantAuthority.of_person(p.user, can_grant_types=p.has("data:type_grant"))
 
 
 class SubjectRef(BaseModel):
@@ -78,7 +86,7 @@ async def list_grants(
 async def subject_grants(
     subject_type: str, subject_id: UUID, session: SessionDep, p: Principal = require("grant:view")
 ) -> dict[str, Any]:
-    return await GrantService(session, p.actor).subject_grants(subject_type, subject_id)
+    return await GrantService(session, p.actor).of_subject(subject_type, subject_id)
 
 
 @router.post("/grants", status_code=201)
@@ -181,7 +189,7 @@ async def list_data(
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
 ) -> dict[str, Any]:
-    return await DataService(session, p.actor).list(
+    return await DataPermissions(session).list(
         p.user,
         scope=scope,
         data_code=data_code,
@@ -193,9 +201,7 @@ async def list_data(
 
 @router.get("/data/{data_id}")
 async def data_detail(data_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, Any]:
-    return await DataService(session, p.actor).detail(
-        p.user, data_id, can_view_all=p.has("data:view")
-    )
+    return await DataPermissions(session).detail(p.user, data_id, can_view_all=p.has("data:view"))
 
 
 @router.get("/data/{data_id}/holders")
@@ -207,7 +213,7 @@ async def data_holders(
     size: int = Query(20, ge=1, le=200),
 ) -> dict[str, Any]:
     """实际能访问这条数据的人：按授权算出来的，分页。"""
-    return await DataService(session, p.actor).holders(
+    return await DataPermissions(session).holders(
         p.user, data_id, can_view_all=p.has("data:view"), page=Page(page, size)
     )
 
@@ -216,8 +222,8 @@ async def data_holders(
 async def add_acl(
     data_id: UUID, body: AclCreate, session: SessionDep, p: PrincipalDep
 ) -> dict[str, int]:
-    return await DataService(session, p.actor).add_acl(
-        p.user, data_id, body.level, [(s.type, s.id) for s in body.subjects], body.include_sub
+    return await DataGrants(session, p.actor).add(
+        _by(p), data_id, body.level, [(s.type, s.id) for s in body.subjects], body.include_sub
     )
 
 
@@ -225,15 +231,15 @@ async def add_acl(
 async def patch_acl(
     acl_id: UUID, body: AclPatch, session: SessionDep, p: PrincipalDep
 ) -> dict[str, bool]:
-    await DataService(session, p.actor).update_acl(
-        p.user, acl_id, level=body.level, include_sub=body.include_sub
+    await DataGrants(session, p.actor).change(
+        _by(p), acl_id, level=body.level, include_sub=body.include_sub
     )
     return {"ok": True}
 
 
 @router.delete("/data-acl/{acl_id}")
 async def delete_acl(acl_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, bool]:
-    await DataService(session, p.actor).delete_acl(p.user, acl_id)
+    await DataGrants(session, p.actor).revoke(_by(p), acl_id)
     return {"ok": True}
 
 
@@ -242,28 +248,27 @@ async def delete_acl(acl_id: UUID, session: SessionDep, p: PrincipalDep) -> dict
 
 @router.get("/data-types/{type_id}/acl")
 async def type_acl(type_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, Any]:
-    return await DataService(session, p.actor).type_acl(
-        p.user, type_id, can_view_all=p.has("data:view"), can_grant=p.has("data:type_grant")
+    return await TypeGrants(session, p.actor).of_type(
+        _by(p), type_id, can_view_all=p.has("data:view")
     )
 
 
 @router.get("/data-type-acl")
 async def all_type_acl(session: SessionDep, p: PrincipalDep) -> dict[str, list[dict[str, Any]]]:
     """{编码 id: 授权}：「整类授权」表一次取齐。没有授权的编码不在结果里。"""
-    return await DataService(session, p.actor).type_acls(p.user, can_view_all=p.has("data:view"))
+    return await TypeGrants(session, p.actor).all(p.user, can_view_all=p.has("data:view"))
 
 
 @router.post("/data-types/{type_id}/acl", status_code=201)
 async def add_type_acl(
     type_id: UUID, body: AclCreate, session: SessionDep, p: PrincipalDep
 ) -> dict[str, int]:
-    return await DataService(session, p.actor).add_type_acl(
-        p.user,
+    return await TypeGrants(session, p.actor).add(
+        _by(p),
         type_id,
         body.level,
         [(s.type, s.id) for s in body.subjects],
         body.include_sub,
-        can_grant=p.has("data:type_grant"),
     )
 
 
@@ -271,19 +276,16 @@ async def add_type_acl(
 async def patch_type_acl(
     acl_id: UUID, body: AclPatch, session: SessionDep, p: PrincipalDep
 ) -> dict[str, bool]:
-    await DataService(session, p.actor).update_type_acl(
-        p.user,
+    await TypeGrants(session, p.actor).change(
+        _by(p),
         acl_id,
         level=body.level,
         include_sub=body.include_sub,
-        can_grant=p.has("data:type_grant"),
     )
     return {"ok": True}
 
 
 @router.delete("/data-type-acl/{acl_id}")
 async def delete_type_acl(acl_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, bool]:
-    await DataService(session, p.actor).delete_type_acl(
-        p.user, acl_id, can_grant=p.has("data:type_grant")
-    )
+    await TypeGrants(session, p.actor).remove(_by(p), acl_id)
     return {"ok": True}

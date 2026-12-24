@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any
-from uuid import UUID, uuid4
+import importlib
+from uuid import UUID
 
+import mock_alembic
 import pytest
 from atlas_skill.check.package import RawPackage
 from atlas_skill.db.models import SkillVersion
 from atlas_skill.db.session import get_sessionmaker
 from atlas_skill.versions.service import SkillService
-from conftest import TEST_URL
-from skill_testkit import TEST_TENANT, skill_files
-from sqlalchemy import text
+from skill_testkit import skill_files
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import create_async_engine
 
 
 async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage, settings) -> None:  # type: ignore[no-untyped-def]
@@ -42,92 +39,34 @@ async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage,
             await session.flush()
 
 
-async def test_c0006_backfills_row_keys() -> None:
+def test_c0006_backfills_row_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     """c0005 → c0006：上传 id 原值保留成 uuid，版本按 (租户, slug) 接上技能的 uuid，
-    审计的 at 成 created_at。"""
-    from alembic import command
-    from alembic.config import Config
-    from atlas_skill.__main__ import SCHEMA
-    from atlas_skill.settings import get_settings
+    审计的 at 成 created_at；新列都是先补数据再设非空。"""
+    module = importlib.import_module("atlas_skill.migrations.versions.c0006_row_keys")
+    monkeypatch.setattr(module, "_pk_name", lambda table: f"pk_{table}")
+    op = mock_alembic.run(module, answers={"SELECT ctid::text FROM skill": [{"ctid": "(0,1)"}]})
 
-    cfg = Config()
-    cfg.set_main_option("script_location", str(SCHEMA.scripts))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    tenant, upload, audit_id = UUID(TEST_TENANT), uuid4(), uuid4()
-    await asyncio.to_thread(command.downgrade, cfg, "c0005_tenant_market")
-    engine = create_async_engine(TEST_URL)
-    try:
-        async with engine.begin() as conn:
-            for table in ("skill_audit", "skill_version", "skill", "market_skill_version"):
-                await conn.execute(text(f"DELETE FROM {table}"))
-            await conn.execute(text("DELETE FROM market_skill"))
-            await conn.execute(
-                text(
-                    "INSERT INTO skill (tenant_uuid, slug, source, created_by, created_at)"
-                    " VALUES (:t, 'demo', 'tenant', 'a', now())"
-                ),
-                {"t": tenant},
-            )
-            await conn.execute(
-                text(
-                    "INSERT INTO skill_version (id, tenant_uuid, slug, version, status,"
-                    " description, frontmatter, storage_key, content_hash, size_bytes,"
-                    " file_count, has_scripts,"
-                    " files, scan_result, uploaded_by, created_at, updated_at) VALUES (:u, :t,"
-                    " 'demo', 1, 'published', 'd', '{}', 'k/', 'h', 1, 1, false, '[]', '{}', 'a',"
-                    " now(), now())"
-                ),
-                {"u": upload, "t": tenant},
-            )
-            await conn.execute(
-                text(
-                    "INSERT INTO skill_audit (id, tenant_uuid, at, actor, action, target_kind,"
-                    " target_id, detail) VALUES (:u, :t, now(), 'a', 'skill.upload', 'skill',"
-                    " 'demo', '{}')"
-                ),
-                {"u": audit_id, "t": tenant},
-            )
-            await conn.execute(
-                text(
-                    "INSERT INTO market_skill (slug, install_by_default, created_by, created_at)"
-                    " VALUES ('browser', true, 'ops', now())"
-                )
-            )
-            await conn.execute(
-                text(
-                    "INSERT INTO market_skill_version (id, slug, version, status, description,"
-                    " frontmatter, storage_key, content_hash, size_bytes, file_count, has_scripts,"
-                    " files, scan_result, published_by, published_at, updated_at) VALUES (:u,"
-                    " 'browser', 3, 'published', 'd', '{}', 'm/', 'h', 1, 1, false, '[]', '{}',"
-                    " 'ops', now(), now())"
-                ),
-                {"u": uuid4()},
-            )
-    finally:
-        await engine.dispose()
-        await asyncio.to_thread(command.upgrade, cfg, "head")
-
-    engine = create_async_engine(TEST_URL)
-    try:
-        async with engine.connect() as conn:
-            skill: Any = (await conn.execute(text("SELECT id, uuid FROM skill"))).one()
-            version: Any = (
-                await conn.execute(text("SELECT uuid, skill_uuid, version FROM skill_version"))
-            ).one()
-            audit: Any = (
-                await conn.execute(text("SELECT uuid, created_at FROM skill_audit"))
-            ).one()
-            market: Any = (
-                await conn.execute(
-                    text(
-                        "SELECT s.slug, v.version FROM market_skill_version v"
-                        " JOIN market_skill s ON s.uuid = v.market_skill_uuid"
-                    )
-                )
-            ).one()
-    finally:
-        await engine.dispose()
-    assert skill.id and skill.uuid
-    assert (version.uuid, version.skill_uuid, version.version) == (upload, skill.uuid, 1)
-    assert audit.uuid == audit_id and audit.created_at is not None
-    assert tuple(market) == ("browser", 3)
+    # 技能原来没有 uuid：每一行补一个
+    (_, params) = next(s for s in op.statements if s[0].startswith("UPDATE skill SET uuid"))
+    assert params["k"] == "(0,1)" and isinstance(params["u"], UUID)
+    renamed = {
+        (args[0], args[1]): kw["new_column_name"]
+        for name, args, kw in op.calls
+        if name == "alter_column" and "new_column_name" in kw
+    }
+    assert renamed == {
+        ("skill_version", "id"): "uuid",
+        ("skill_audit", "id"): "uuid",
+        ("skill_audit", "at"): "created_at",
+        ("market_skill_version", "id"): "uuid",
+    }
+    for table, column, source in (
+        ("skill_version", "skill_uuid", "skill"),
+        ("market_skill_version", "market_skill_uuid", "market_skill"),
+    ):
+        steps = op.steps(table)
+        fill = next(i for i, s in enumerate(steps) if f"SET {column} = s.uuid FROM {source} s" in s)
+        assert "s.slug = v.slug" in steps[fill]
+        assert ("s.tenant_uuid = v.tenant_uuid" in steps[fill]) == (table == "skill_version")
+        order = [f"add_column {column}", steps[fill], f"alter_column {column}", "drop_column slug"]
+        assert [s for s in steps if s in order] == order

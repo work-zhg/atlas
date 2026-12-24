@@ -1,16 +1,16 @@
 """租户隔离库的行为测试（c4-model/infra-platform/code-tenancy.html）。
 
-自动过滤用内存 SQLite 的同步会话测：事件挂在 Session 类上，异步会话里包着的也是它。
-分批删除要 AsyncSession，连真库测：只在库名以 _test 结尾时跑（防止误删开发库）。
+不连数据库：表在内存里（infra-platform/testing/mock_pg.py）。自动过滤用同步会话测：事件挂在
+Session 类上，异步会话里包着的也是它。
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from uuid import UUID, uuid4
 
 import httpx
+import mock_pg
 import pytest
 import sqlalchemy as sa
 from atlas_tenancy import (
@@ -26,6 +26,7 @@ from atlas_tenancy import (
 )
 from fastapi import Depends, FastAPI, Request
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.pool import NullPool
 
 A = UUID("00000000-0000-0000-0000-00000000000a")
 B = UUID("00000000-0000-0000-0000-00000000000b")
@@ -58,7 +59,7 @@ class Catalog(Base):
 
 @pytest.fixture
 def session() -> Session:
-    engine = sa.create_engine("sqlite://")
+    engine = sa.create_engine(mock_pg.URL, poolclass=NullPool)
     Base.metadata.create_all(engine)
     s = Session(engine)
     with TenantScope.system(SystemReason.OPS):
@@ -297,12 +298,9 @@ def test_purge_order_must_cover_all_tenant_tables() -> None:
     TenantDataPurge([Thread, Agent], base=Base)
 
 
-# ──────────────────────────────────────────────── 分批删除（真库）
-
-DB = os.environ.get("DATABASE_URL", "")
+# ──────────────────────────────────────────────── 分批删除
 
 
-@pytest.mark.skipif(not DB.endswith("_test"), reason="只在测试库上跑（DATABASE_URL 以 _test 结尾）")
 async def test_purge_deletes_in_batches_and_only_that_tenant() -> None:
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -320,7 +318,7 @@ async def test_purge_deletes_in_batches_and_only_that_tenant() -> None:
         id: Mapped[int] = mapped_column(primary_key=True)
         p_id: Mapped[int]
 
-    engine = create_async_engine(DB)
+    engine = create_async_engine(mock_pg.URL)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(PgBase.metadata.create_all)

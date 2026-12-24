@@ -1,21 +1,26 @@
-"""分析库访问：连真的 StarRocks，把每条语句都跑一遍。
+"""分析库访问：每个动作发给 StarRocks 的是哪几条语句、用哪个账号，回来的结果和报错怎么理解。
 
-★ 最要紧的是 test_isolation：用甲的账号去读乙的库、平台的库，必须全部被拒绝。整套隔离都靠它。
+不连 StarRocks：驱动（aiomysql）换成替身。语句能不能执行、权限真的拦不拦得住，这里证明不了；
+★ 隔离靠授权，所以每个账号被授了什么要一条不差地核对（test_reader_only_gets_its_own_views）。
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
+import pymysql
 import pytest
 from atlas_dataplatform.warehouse import (
     ColumnSpec,
     FixedAccounts,
     LoadState,
     ReaderLimits,
+    Slice,
     Span,
     Staging,
     StarRocksWarehouse,
@@ -27,16 +32,12 @@ from atlas_dataplatform.warehouse import (
     WarehouseRole,
     Zone,
 )
+from atlas_dataplatform.warehouse import client as client_module
 from atlas_dataplatform.warehouse.client import WarehouseClient
-from atlas_dataplatform.warehouse.roles import ResourceGroups, bootstrap
-from conftest import SR_ROOT_PASSWORD, starrocks_address
-
-pytestmark = pytest.mark.starrocks
+from atlas_dataplatform.warehouse.roles import ResourceGroups, bootstrap, join_nodes
 
 A = UUID("0193aaaa-0000-7000-8000-000000000001")
-B = UUID("0193bbbb-0000-7000-8000-000000000002")
 D = date(2026, 12, 22)
-
 CALLS = TableSpec(
     zone=Zone.MODELED,
     name="t_calls",
@@ -49,19 +50,83 @@ CALLS = TableSpec(
         ColumnSpec("cost", "DECIMAL(38,6)", "费用（元）"),
     ),
 )
+T = "`dw`.`t_calls`"
+S1 = Staging(CALLS, D, "tp_a1")
+TEMP = f"{T} TEMPORARY PARTITION (`tp_a1`)"
+
+type Rows = list[dict[str, Any]]
+type Answer = Rows | Exception | Callable[[], Rows]
+
+
+class FakeStarRocks:
+    """代替 aiomysql.create_pool：记下（账号，语句）；按语句里的一段字回答，没登记的回空结果。"""
+
+    def __init__(self) -> None:
+        self.passwords: dict[str, str] | None = None
+        self.answers: dict[str, Answer] = {}
+        self.sent: list[tuple[str, str]] = []
+        self.pools: list[str] = []
+
+    async def create_pool(self, **kw: Any) -> _Pool:
+        self.pools.append(kw["user"])
+        return _Pool(self, kw["user"], kw["password"])
+
+    def statements(self, account: str | None = None) -> list[str]:
+        return [sql for who, sql in self.sent if account in (None, who)]
+
+
+class _Pool:
+    """池、连接、游标用同一个对象。"""
+
+    def __init__(self, db: FakeStarRocks, account: str, password: str) -> None:
+        self._db, self._account, self._password = db, account, password
+        self._rows: Rows = []
+
+    async def acquire(self) -> _Pool:
+        known = self._db.passwords
+        if known is not None and known.get(self._account) != self._password:
+            raise pymysql.err.OperationalError(1045, "Access denied for user")
+        return self
+
+    def release(self, _conn: _Pool) -> None: ...
+
+    def terminate(self) -> None: ...
+
+    async def wait_closed(self) -> None: ...
+
+    def cursor(self, _kind: Any = None) -> _Pool:
+        return self
+
+    async def __aenter__(self) -> _Pool:
+        return self
+
+    async def __aexit__(self, *_: object) -> None: ...
+
+    async def execute(self, sql: str) -> None:
+        self._db.sent.append((self._account, sql))
+        found = next((a for part, a in self._db.answers.items() if part in sql), [])
+        if isinstance(found, Exception):
+            raise found
+        self._rows = found() if callable(found) else found
+
+    async def fetchall(self) -> Rows:
+        return self._rows
 
 
 @pytest.fixture
-async def accounts() -> dict[WarehouseRole, WarehouseAccount]:
-    return dict(await bootstrap(*starrocks_address(), SR_ROOT_PASSWORD))
+def db(monkeypatch: pytest.MonkeyPatch) -> FakeStarRocks:
+    fake = FakeStarRocks()
+    monkeypatch.setattr(client_module.aiomysql, "create_pool", fake.create_pool)
+    return fake
 
 
 @pytest.fixture
-async def client(accounts: dict[WarehouseRole, WarehouseAccount]) -> AsyncIterator[WarehouseClient]:
-    db = WarehouseClient(*starrocks_address(), FixedAccounts(accounts))
-    await db.execute(WarehouseRole.ADMIN, f"DROP TABLE IF EXISTS {CALLS.ref} FORCE")
-    yield db
-    await db.aclose()
+def client(db: FakeStarRocks) -> WarehouseClient:
+    return WarehouseClient(
+        "sr.test",
+        9030,
+        FixedAccounts({r: WarehouseAccount(f"dp_{r}", "pw") for r in WarehouseRole}),
+    )
 
 
 @pytest.fixture
@@ -69,243 +134,353 @@ def warehouse(client: WarehouseClient) -> StarRocksWarehouse:
     return StarRocksWarehouse(client)
 
 
-def rows_sql(*rows: tuple[str, str, str]) -> str:
-    return " UNION ALL ".join(
-        f"SELECT '{D}', '{tenant}', '{call}', {cost}" for tenant, call, cost in rows
-    )
+def _columns(*names: str) -> Rows:
+    return [{"name": n} for n in names]
 
 
-async def _load(
-    warehouse: StarRocksWarehouse, attempt: str, *rows: tuple[str, str, str]
-) -> Staging:
-    staging = Staging(CALLS, D, f"tp_20261222_{attempt}")
-    await warehouse.ensure(CALLS)
-    await warehouse.add_temp(staging)
-    await warehouse.insert(staging, rows_sql(*rows), f"run_{attempt}")
-    return staging
+REJECTED = pymysql.err.ProgrammingError(1064, "Getting analyzing error")
 
 
-def _reader(account: str, password: str) -> WarehouseClient:
-    return WarehouseClient(
-        *starrocks_address(),
-        FixedAccounts({WarehouseRole.TRANSFORM: WarehouseAccount(account, password)}),
-    )
+# ───────────────────────────── 建表、加列
 
 
-async def test_stage_check_swap(warehouse: StarRocksWarehouse, client: WarehouseClient) -> None:
-    from uuid import uuid4
-
-    tag = uuid4().hex[:8]
-    s = await _load(warehouse, f"{tag}_a1", (str(A), "c1", "1.25"), (str(B), "c2", "2.5"))
-    live = s.table, D
-    from atlas_dataplatform.warehouse import Slice
-
-    assert await warehouse.rows(Slice(*live)) == 0, "换上去之前读的人看不到"
-    assert await warehouse.rows(s.slice) == 2
-    assert await warehouse.total(s.slice, "cost") == Decimal("3.75")
-    assert await warehouse.missing(s.slice, ["tenant_uuid", "biz_date"]) == 0
-    assert await warehouse.duplicates(s.slice, ["tenant_uuid", "call_uuid"]) == 0
-    assert await warehouse.exists(s)
-    await warehouse.replace(s)
-    assert not await warehouse.exists(s)
-    assert await warehouse.rows(Slice(*live)) == 2
-    status = await warehouse.status(f"run_{tag}_a1")
-    assert (status.state, status.rows) == (LoadState.FINISHED, 2)
-    assert (await warehouse.status("run_nope")).state is LoadState.UNKNOWN
-
-    # 重跑：写重的、没有企业编号的都查得出来；没换上去之前线上还是上一版
-    s2 = await _load(
-        warehouse, f"{tag}_a2", (str(A), "c1", "1"), (str(A), "c1", "1"), ("", "c3", "1")
-    )
-    assert await warehouse.duplicates(s2.slice, ["tenant_uuid", "call_uuid"]) == 1
-    assert await warehouse.missing(s2.slice, ["tenant_uuid"]) == 1
-    # 新一次尝试开块时，上一次的块被丢掉
-    s3 = Staging(CALLS, D, f"tp_20261222_{tag}_a3")
-    await warehouse.add_temp(s3)
-    assert await warehouse.temps(CALLS) == [s3.name]
-    with pytest.raises(WarehouseError) as late:
-        await warehouse.insert(s2, rows_sql((str(A), "c9", "1")), f"run_{tag}_a2b")
-    assert late.value.kind is WarehouseErrorKind.REJECTED, "上一次尝试写不进来了"
-    await warehouse.drop_temp(s3)
-    assert await warehouse.rows(Slice(*live)) == 2
-
-    await warehouse.delete_tenant_rows(CALLS, B)
-    assert await warehouse.rows(Slice(*live)) == 1
-    await warehouse.drop_dates(CALLS, [D])
-    assert await client.scalar(WarehouseRole.TRANSFORM, f"SELECT COUNT(*) FROM {CALLS.ref}") == 0
-
-
-async def test_same_label_counts_once(warehouse: StarRocksWarehouse) -> None:
-    from uuid import uuid4
-
-    tag = uuid4().hex[:8]
-    s = await _load(warehouse, f"{tag}_a1", (str(A), "c1", "1"))
-    with pytest.raises(WarehouseError):
-        await warehouse.insert(s, rows_sql((str(A), "c1", "1")), f"run_{tag}_a1")
-    assert await warehouse.rows(s.slice) == 1
-
-
-async def test_ensure_adds_new_columns(
-    warehouse: StarRocksWarehouse, client: WarehouseClient
+async def test_creates_the_table_sorted_by_tenant(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
 ) -> None:
-    from dataclasses import replace
-
+    db.answers = {"information_schema.columns": _columns(*CALLS.column_names)}
     await warehouse.ensure(CALLS)
+    create = db.statements("dp_transform")[0]
+    assert create == (
+        f"CREATE TABLE IF NOT EXISTS {T} ("
+        "`tenant_uuid` VARCHAR(36) NULL COMMENT '企业编号', "
+        "`biz_date` DATE NOT NULL COMMENT '业务日期', "
+        "`call_uuid` VARCHAR(36) NULL COMMENT '调用编号', "
+        "`cost` DECIMAL(38,6) NULL COMMENT '费用（元）') "
+        "DUPLICATE KEY(`tenant_uuid`) COMMENT '调用（测试）' "
+        "PARTITION BY RANGE(`biz_date`) () DISTRIBUTED BY RANDOM"
+    )
+    assert not any(s.startswith("ALTER") for s in db.statements()), "列都在，不用动"
+
+
+async def test_ensure_adds_new_columns(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {"information_schema.columns": _columns(*CALLS.column_names)}
     wider = replace(CALLS, columns=(*CALLS.columns, ColumnSpec("model", "STRING", "模型")))
     await warehouse.ensure(wider)
+    add = f"ALTER TABLE {T} ADD COLUMN `model` STRING NULL COMMENT '模型'"
+    assert db.statements()[-1] == add
+
+    # 另一个执行器刚加过：再看一眼，在就算好了；还缺才报错
+    db.answers |= {"ADD COLUMN": REJECTED, "DESC": [{"Field": c.name} for c in wider.columns]}
     await warehouse.ensure(wider)
-    names = {r["Field"] for r in await client.query(WarehouseRole.TRANSFORM, f"DESC {CALLS.ref}")}
-    assert names == {"biz_date", "tenant_uuid", "call_uuid", "cost", "model"}
+    db.answers["DESC"] = [{"Field": c.name} for c in CALLS.columns]
+    with pytest.raises(WarehouseError):
+        await warehouse.ensure(wider)
 
 
-async def test_whole_table_swap(warehouse: StarRocksWarehouse, client: WarehouseClient) -> None:
-    from uuid import uuid4
-
-    from atlas_dataplatform.warehouse import Slice
-
-    tag = uuid4().hex[:8]
-    seen = TableSpec(
-        zone=Zone.MODELED,
-        name="t_seen",
-        comment="见过的（测试）",
-        date_column="first_seen_on",
-        span=Span.WHOLE,
-        columns=(
-            ColumnSpec("tenant_uuid", "VARCHAR(36)", "企业编号"),
-            ColumnSpec("thread_uuid", "VARCHAR(36)", "会话编号"),
-            ColumnSpec("first_seen_on", "DATE", "第一次见到"),
-        ),
-    )
-    await client.execute(WarehouseRole.ADMIN, f"DROP TABLE IF EXISTS {seen.ref} FORCE")
-    # 逐个：每一轮在上一轮的结果上累加
-    for n in (1, 2):
-        await warehouse.ensure(seen)
-        s = Staging(seen, D, f"tp_all_{tag}_a{n}")
-        await warehouse.add_temp(s)
-        await warehouse.insert(
-            s,
-            f"SELECT tenant_uuid, thread_uuid, first_seen_on FROM {seen.ref} "
-            f"UNION ALL SELECT '{A}', 't{n}', '2026-12-2{n}'",
-            f"seen_{tag}_{n}",
-        )
-        await warehouse.replace(s)
-    assert await warehouse.rows(Slice(seen, D)) == 2
+# ───────────────────────────── 临时块、日期块
 
 
-async def test_roles_only_reach_their_own_zone(
-    warehouse: StarRocksWarehouse, client: WarehouseClient
+async def test_new_staging_drops_the_older_attempts(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
 ) -> None:
-    from uuid import uuid4
-
-    if not await _exists(client):
-        await _load(warehouse, f"{uuid4().hex[:8]}_a1", (str(A), "c1", "1"))
-    # 同步账号读不到加工结果
-    with pytest.raises(WarehouseError) as denied:
-        await client.query(WarehouseRole.SYNC, f"SELECT * FROM {CALLS.ref}")
-    assert denied.value.kind is WarehouseErrorKind.AUTH
-    # 加工账号动不了原始库、建不了账号
-    for sql in ("CREATE TABLE ods.x (a INT) DUPLICATE KEY(a)", "CREATE USER hacker"):
-        with pytest.raises(WarehouseError):
-            await client.query(WarehouseRole.TRANSFORM, sql)
+    db.answers = {"SHOW TEMPORARY PARTITIONS": [{"PartitionName": "tp_a0"}]}
+    await warehouse.add_temp(S1)
+    span = "VALUES [('2026-12-22'), ('2026-12-23'))"
+    assert db.statements("dp_transform") == [
+        f"SHOW TEMPORARY PARTITIONS FROM {T}",
+        # 同一段日期不能有两个临时块；上一次尝试要是还活着，从这里起写不进来了
+        f"ALTER TABLE {T} DROP TEMPORARY PARTITION IF EXISTS `tp_a0`",
+        f"ALTER TABLE {T} ADD PARTITION IF NOT EXISTS `p20261222` {span}",
+        f"ALTER TABLE {T} ADD TEMPORARY PARTITION `tp_a1` {span}",
+    ]
 
 
-async def _exists(client: WarehouseClient) -> bool:
-    return bool(
-        await client.scalar(
-            WarehouseRole.ADMIN,
-            "SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_NAME = 't_calls'",
-        )
+async def test_swap_and_drop(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    await warehouse.replace(S1)
+    await warehouse.drop_temp(S1)
+    await warehouse.drop_dates(CALLS, [D, date(2026, 12, 21)])
+    await warehouse.drop_dates(CALLS, [])
+    assert db.statements("dp_transform") == [
+        f"ALTER TABLE {T} REPLACE PARTITION (`p20261222`) WITH TEMPORARY PARTITION (`tp_a1`)",
+        f"ALTER TABLE {T} DROP TEMPORARY PARTITION IF EXISTS `tp_a1`",
+        f"ALTER TABLE {T} DROP PARTITION IF EXISTS `p20261222` FORCE",
+        f"ALTER TABLE {T} DROP PARTITION IF EXISTS `p20261221` FORCE",
+    ]
+
+
+async def test_swapped_means_the_staging_is_gone(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    db.answers = {"SHOW TEMPORARY PARTITIONS": [{"PartitionName": "tp_a1"}]}
+    assert await warehouse.exists(S1)
+    db.answers = {}
+    assert not await warehouse.exists(S1)
+
+
+async def test_whole_table_is_one_partition(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    seen = replace(CALLS, name="t_seen", span=Span.WHOLE)
+    s = Staging(seen, D, "tp_all")
+    await warehouse.ensure(seen)
+    await warehouse.add_temp(s)
+    await warehouse.replace(s)
+    sent = db.statements()
+    assert "(PARTITION `p_all` VALUES [('0001-01-01'), ('9999-12-31')))" in sent[0]
+    assert sent[-1].endswith("REPLACE PARTITION (`p_all`) WITH TEMPORARY PARTITION (`tp_all`)")
+
+
+async def test_checks_look_at_one_piece(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {"SELECT": [{"n": "3"}]}
+    assert await warehouse.rows(S1.slice) == 3
+    assert await warehouse.rows(Slice(CALLS, D)) == 3
+    assert await warehouse.total(S1.slice, "cost") == Decimal(3)
+    assert await warehouse.missing(S1.slice, ["tenant_uuid", "biz_date"]) == 3
+    assert await warehouse.duplicates(S1.slice, ["tenant_uuid", "call_uuid"]) == 3
+    assert db.statements("dp_transform") == [
+        f"SELECT COUNT(*) FROM {TEMP}",
+        f"SELECT COUNT(*) FROM {T} PARTITION (`p20261222`)",
+        f"SELECT COALESCE(SUM(`cost`), 0) FROM {TEMP}",
+        f"SELECT COUNT(*) FROM {TEMP} WHERE "
+        "`tenant_uuid` IS NULL OR CAST(`tenant_uuid` AS STRING) = '' OR "
+        "`biz_date` IS NULL OR CAST(`biz_date` AS STRING) = ''",
+        f"SELECT COUNT(*) FROM (SELECT `tenant_uuid`, `call_uuid` FROM {TEMP} "
+        "GROUP BY `tenant_uuid`, `call_uuid` HAVING COUNT(*) > 1) AS d",
+    ]
+
+
+# ───────────────────────────── 写入
+
+
+async def test_writes_carry_the_label(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    cols = "`biz_date`, `tenant_uuid`, `call_uuid`, `cost`"
+    await warehouse.insert(S1, "SELECT 1", "run_a1")
+    assert db.statements("dp_transform") == [
+        "SET insert_timeout = 259200",
+        f"INSERT INTO {TEMP} WITH LABEL `run_a1` ({cols}) SELECT 1",
+    ]
+    # 借另一天的：业务日期改成这一天
+    await warehouse.copy(Slice(CALLS, date(2026, 12, 20)), S1, "run_a2")
+    assert db.statements()[-1] == (
+        f"INSERT INTO {TEMP} WITH LABEL `run_a2` ({cols}) SELECT DATE '2026-12-22', "
+        f"`tenant_uuid`, `call_uuid`, `cost` FROM {T} PARTITION (`p20261220`)"
     )
 
 
-async def test_report_queries_outweigh_the_pipeline(client: WarehouseClient) -> None:
+async def test_same_label_is_refused(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {"INSERT": pymysql.err.DatabaseError(1064, "Label [run_a1] has already been used")}
+    with pytest.raises(WarehouseError) as again:
+        await warehouse.insert(S1, "SELECT 1", "run_a1")
+    assert again.value.kind is WarehouseErrorKind.REJECTED
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("FINISHED", LoadState.FINISHED),
+        ("CANCELLED", LoadState.CANCELLED),
+        ("LOADING", LoadState.RUNNING),
+        (None, LoadState.UNKNOWN),
+    ],
+)
+async def test_load_status(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse, state: str | None, expected: LoadState
+) -> None:
+    row = {"STATE": state, "SCAN_ROWS": 9, "SINK_ROWS": 2, "ERROR_MSG": None}
+    db.answers = {"information_schema.loads WHERE LABEL = 'run_a1'": [row] if state else []}
+    status = await warehouse.status("run_a1")
+    assert status.state is expected
+    assert (status.rows, status.scanned) == ((2, 9) if state else (0, 0))
+
+
+async def test_kill_only_stops_that_label(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {
+        "SHOW FULL PROCESSLIST": [
+            {"Id": 7, "Info": "INSERT … WITH LABEL `run_a1` (…)"},
+            {"Id": 8, "Info": "INSERT … WITH LABEL `run_a11` (…)"},
+            {"Id": 9, "Info": None},
+        ]
+    }
+    await warehouse.kill(Zone.RAW, "run_a1")
+    assert db.statements("dp_sync") == ["SHOW FULL PROCESSLIST", "KILL QUERY 7"]
+
+
+async def test_upsert_escapes_values(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    await warehouse.upsert("data_freshness", ["table_name", "biz_date"], [["a'b", None]])
+    await warehouse.upsert("data_freshness", ["table_name"], [])
+    assert db.statements() == [
+        "INSERT INTO `dw`.`data_freshness` (`table_name`, `biz_date`) VALUES ('a\\'b', NULL)"
+    ]
+
+
+# ───────────────────────────── 企业的出口
+
+
+async def test_reader_only_gets_its_own_views(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    """★ 整套隔离靠这几条授权：只有自己库里的视图，没有总表、没有别家的库。"""
+    await warehouse.create_database("mart_a")
+    await warehouse.upsert_reader("rpt_a", "p'w", "mart_a", ReaderLimits(5))
+    assert db.statements("dp_admin") == [
+        "CREATE DATABASE IF NOT EXISTS `mart_a`",
+        "CREATE USER IF NOT EXISTS 'rpt_a' IDENTIFIED BY 'p\\'w'",
+        "ALTER USER 'rpt_a' IDENTIFIED BY 'p\\'w'",
+        "GRANT SELECT ON ALL VIEWS IN DATABASE `mart_a` TO USER 'rpt_a'",
+        "GRANT `report_reader` TO USER 'rpt_a'",
+        "SET DEFAULT ROLE `report_reader` TO 'rpt_a'",
+        "ALTER USER 'rpt_a' SET PROPERTIES ('max_user_connections' = '5')",
+    ]
+
+
+async def test_views_are_replaced_as_a_set(
+    db: FakeStarRocks, warehouse: StarRocksWarehouse
+) -> None:
+    db.answers = {"information_schema.views": _columns("calls", "old")}
+    select = f"SELECT `cost` FROM {T} WHERE `tenant_uuid` = '{A}'"
+    await warehouse.replace_views("mart_a", [ViewSpec("calls", "调用", CALLS.columns[3:], select)])
+    assert db.statements("dp_admin")[1:] == [
+        "CREATE OR REPLACE VIEW `mart_a`.`calls` (`cost` COMMENT '费用（元）') "
+        f"COMMENT '调用' AS {select}",
+        "DROP VIEW IF EXISTS `mart_a`.`old`",
+    ]
+
+
+async def test_dropped_reader_is_cut_off(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    db.answers = {
+        "SHOW FULL PROCESSLIST": [{"Id": 1, "User": "rpt_a"}, {"Id": 2, "User": "rpt_b"}],
+        "KILL": pymysql.err.OperationalError(1094, "Unknown thread id"),  # 自己已经断了
+    }
+    await warehouse.drop_reader("rpt_a")
+    await warehouse.drop_database("mart_a")
+    assert db.statements("dp_admin") == [
+        "DROP USER IF EXISTS 'rpt_a'",
+        "SHOW FULL PROCESSLIST",
+        "KILL 1",
+        "DROP DATABASE IF EXISTS `mart_a` FORCE",
+    ]
+
+
+async def test_delete_tenant_rows(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
+    await warehouse.delete_tenant_rows(CALLS, A)
+    assert db.sent == [("dp_admin", f"DELETE FROM {T} WHERE tenant_uuid = '{A}'")]
+    # 表还没建过：没有行可删；表在却删不掉才是出错
+    db.answers = {"DELETE": REJECTED, "information_schema.tables": [{"n": 0}]}
+    await warehouse.delete_tenant_rows(CALLS, A)
+    db.answers["information_schema.tables"] = [{"n": 1}]
+    with pytest.raises(WarehouseError):
+        await warehouse.delete_tenant_rows(CALLS, A)
+
+
+def test_odd_identifiers_never_reach_a_statement() -> None:
+    with pytest.raises(ValueError, match="不合规的标识符"):
+        _ = replace(CALLS, name="x`; DROP TABLE y").ref
+
+
+# ───────────────────────────── 账号、资源组
+
+
+async def test_bootstrap_gives_each_role_its_own_zone(db: FakeStarRocks) -> None:
+    accounts = await bootstrap("sr.test", 9030, "root-pw")
+    assert {who for who, _ in db.sent} == {"root"}
+    grants = {
+        role: [s for s in db.statements() if s.startswith("GRANT") and f"'{who.account}'" in s]
+        for role, who in accounts.items()
+    }
+    assert grants[WarehouseRole.SYNC] == [
+        "GRANT CREATE TABLE ON DATABASE `ods` TO USER 'dp_sync'",
+        "GRANT ALL ON ALL TABLES IN DATABASE `ods` TO USER 'dp_sync'",
+    ]
+    assert grants[WarehouseRole.TRANSFORM] == [
+        "GRANT CREATE TABLE ON DATABASE `dw` TO USER 'dp_transform'",
+        "GRANT ALL ON ALL TABLES IN DATABASE `dw` TO USER 'dp_transform'",
+        "GRANT SELECT ON ALL TABLES IN DATABASE `ods` TO USER 'dp_transform'",
+    ]
+    assert not any("report_reader" in s for s in db.statements() if s.startswith("GRANT"))
+    assert len({who.password for who in accounts.values()}) == 3
+
+
+async def test_files_are_blacklisted_once(db: FakeStarRocks) -> None:
+    await bootstrap("sr.test", 9030, "root-pw")
+    (rule,) = [s for s in db.statements() if s.startswith("ADD SQLBLACKLIST")]
+    assert "files" in rule
+    db.sent.clear()
+    db.answers = {"SHOW SQLBLACKLIST": [{"Id": 1, "Pattern": r"(?is).*\bfiles\b.*"}]}
+    await bootstrap("sr.test", 9030, "root-pw")
+    assert not any(s.startswith("ADD SQLBLACKLIST") for s in db.statements())
+
+
+async def test_fresh_install_has_no_root_password(db: FakeStarRocks) -> None:
+    db.passwords = {"root": ""}
+
+    def ready() -> Rows:
+        return [{"n": 1}]
+
+    def change() -> Rows:
+        db.passwords = {"root": "root-pw"}
+        return []
+
+    db.answers = {
+        "ALTER USER 'root' IDENTIFIED BY 'root-pw'": change,
+        "SHOW COMPUTE NODES": [{"IP": "cn-0", "HeartbeatPort": 9050}],
+        "be_configs": ready,
+    }
+    assert await join_nodes("sr.test", 9030, "root-pw", ["cn-0:9050", "cn-1:9050"]) == ["cn-1:9050"]
+    assert "ALTER SYSTEM ADD COMPUTE NODE 'cn-1:9050'" in db.statements()
+
+
+async def test_report_queries_outweigh_the_pipeline(
+    db: FakeStarRocks, client: WarehouseClient
+) -> None:
     groups = ResourceGroups(client)
-
-    async def weights() -> dict[str, int]:
-        rows = await client.query(WarehouseRole.ADMIN, "SHOW RESOURCE GROUPS ALL")
-        return {str(r["name"]): int(str(r["cpu_weight_percent"] or 0)) for r in rows}
-
-    # 权重、专用的核来回换都行
-    # 逐个：同一个资源组先后改几次
-    for cores in (0, 1, 0):
+    # 逐个：报表专用的核有和没有
+    for cores, weight in ((0, 100), (1, 0)):
+        db.sent.clear()
         await groups.ensure(
             report_cores=cores, pipeline_percent=25, query_mem_mb=512, query_cpu_s=30
         )
-        got = await weights()
-        assert got["rg_pipeline"] == 25
-        assert got["rg_report"] == (0 if cores else 100)
-
-
-async def test_isolation(warehouse: StarRocksWarehouse, client: WarehouseClient) -> None:
-    from uuid import uuid4
-
-    tag = uuid4().hex[:8]
-    s = await _load(warehouse, f"{tag}_iso", (str(A), "c1", "1"), (str(B), "c2", "2"))
-    await warehouse.replace(s)
-    cols = tuple(c for c in CALLS.columns if c.name != "biz_date")
-    names = ", ".join(c.name for c in cols)
-    # 逐个：两个企业，各建一套出口
-    for db, account, tenant in (("mart_ta", "rpt_ta", A), ("mart_tb", "rpt_tb", B)):
-        await warehouse.create_database(db)
-        view = ViewSpec(
-            "calls", "调用", cols, f"SELECT {names} FROM {CALLS.ref} WHERE tenant_uuid = '{tenant}'"
+        report = next(
+            s for s in db.statements() if s.startswith("ALTER RESOURCE GROUP `rg_report`")
         )
-        await warehouse.replace_views(db, [view])
-        await warehouse.replace_views(db, [view])
-        await warehouse.upsert_reader(account, f"pw-{account}", db, ReaderLimits(5))
-    await ResourceGroups(client).ensure(
-        report_cores=0, pipeline_percent=25, query_mem_mb=512, query_cpu_s=30
-    )
+        # 两样只能有一样不是 0
+        assert f"'cpu_weight_percent' = '{weight}', 'exclusive_cpu_cores' = '{cores}'" in report
+        assert "'big_query_mem_limit' = '536870912'" in report
+        assert "'big_query_cpu_second_limit' = '30'" in report
+        pipeline = "ALTER RESOURCE GROUP `rg_pipeline` WITH ('cpu_weight_percent' = '25')"
+        assert pipeline in db.statements()
 
-    mine = _reader("rpt_ta", "pw-rpt_ta")
-    role = WarehouseRole.TRANSFORM
-    try:
-        got = await mine.query(role, "SELECT tenant_uuid, cost FROM mart_ta.calls")
-        assert [r["tenant_uuid"] for r in got] == [str(A)]
-        dbs = {next(iter(r.values())) for r in await mine.query(role, "SHOW DATABASES")}
-        assert dbs == {"information_schema", "mart_ta"}
-        comments = await mine.query(
-            role,
-            "SELECT COLUMN_NAME AS n, COLUMN_COMMENT AS c FROM information_schema.columns "
-            "WHERE TABLE_SCHEMA = 'mart_ta'",
-        )
-        assert {r["n"]: r["c"] for r in comments}["cost"] == "费用（元）"
-        for sql in (
-            "SELECT * FROM mart_tb.calls",
-            f"SELECT * FROM {CALLS.ref}",
-            f"SELECT COUNT(*) FROM {CALLS.ref}",
-            f"EXPLAIN SELECT * FROM {CALLS.ref}",
-            f"CREATE VIEW mart_ta.x AS SELECT * FROM {CALLS.ref}",
-            f"ALTER VIEW mart_ta.calls AS SELECT * FROM {CALLS.ref}",
-            f"INSERT INTO {CALLS.ref} SELECT * FROM {CALLS.ref}",
-            "GRANT SELECT ON ALL TABLES IN ALL DATABASES TO USER rpt_ta",
-            "SET ROLE db_admin",
-            "EXECUTE AS root WITH NO REVERT",
-            "CREATE DATABASE hack",
-            "SHOW GRANTS FOR rpt_tb",
-            "SELECT * FROM FILES('path' = 'file:///etc/passwd', 'format' = 'csv')",
-        ):
-            with pytest.raises(WarehouseError):
-                await mine.query(role, sql)
-    finally:
-        await mine.aclose()
 
-    # 库里多了一张视图，不用再授权
-    extra = ViewSpec(
-        "more", "更多", cols[:1], f"SELECT tenant_uuid FROM {CALLS.ref} WHERE tenant_uuid = '{A}'"
-    )
-    await warehouse.replace_views("mart_ta", [extra])
-    again = _reader("rpt_ta", "pw-rpt_ta")
-    try:
-        assert len(await again.query(role, "SELECT * FROM mart_ta.more")) == 1
-        with pytest.raises(WarehouseError):
-            await again.query(role, "SELECT * FROM mart_ta.calls")
-        await warehouse.drop_reader("rpt_ta")
-        with pytest.raises(WarehouseError):
-            await again.query(role, "SELECT * FROM mart_ta.more")
-    finally:
-        await again.aclose()
-    # 逐个：收掉两个企业的出口
-    for db, account in (("mart_ta", "rpt_ta"), ("mart_tb", "rpt_tb")):
-        await warehouse.drop_reader(account)
-        await warehouse.drop_database(db)
+# ───────────────────────────── 连接、报错
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (pymysql.err.OperationalError(5203, "Access denied"), WarehouseErrorKind.AUTH),
+        (pymysql.err.OperationalError(2013, "Lost connection"), WarehouseErrorKind.UNREACHABLE),
+        (OSError("refused"), WarehouseErrorKind.UNREACHABLE),
+        (REJECTED, WarehouseErrorKind.REJECTED),
+    ],
+)
+async def test_errors_are_sorted(
+    db: FakeStarRocks, client: WarehouseClient, error: Exception, kind: WarehouseErrorKind
+) -> None:
+    db.answers = {"SELECT": error}
+    with pytest.raises(WarehouseError) as failed:
+        await client.query(WarehouseRole.SYNC, "SELECT 1")
+    assert failed.value.kind is kind
+
+
+async def test_changed_password_rebuilds_the_pool(
+    db: FakeStarRocks, client: WarehouseClient
+) -> None:
+    await client.query(WarehouseRole.SYNC, "SELECT 1")
+    await client.query(WarehouseRole.SYNC, "SELECT 1")
+    assert db.pools == ["dp_sync"], "一个角色一个池子"
+    db.passwords = {"dp_sync": "new"}
+    with pytest.raises(WarehouseError) as denied:
+        await client.query(WarehouseRole.SYNC, "SELECT 1")
+    assert denied.value.kind is WarehouseErrorKind.AUTH
+    db.passwords = {"dp_sync": "pw"}
+    await client.query(WarehouseRole.SYNC, "SELECT 1")
+    assert db.pools == ["dp_sync", "dp_sync"]

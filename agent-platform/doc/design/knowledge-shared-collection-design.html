@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识库向量存储：共用 collection 方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .m { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .frame { fill: none; stroke: var(--muted); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .life { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>知识库向量存储：共用 collection</h1>
+<p class="sub">日期：2026-12-20 · 状态：<span class="tag warn">代码已实现，未部署；已有的库还没迁（§10）</span></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">现在怎么存，问题在哪</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">怎么分组：一个企业、一个向量模型一个 collection</a></li>
+  <li><a href="#s4">collection 里面：按索引版本分区</a></li>
+  <li><a href="#s5">检索</a></li>
+  <li><a href="#s6">写入、开关、删除</a></li>
+  <li><a href="#s7">换向量模型、重新分段</a></li>
+  <li><a href="#s8">容量</a></li>
+  <li><a href="#s9">特别大的库</a></li>
+  <li><a href="#s10">已有数据怎么迁</a></li>
+  <li><a href="#s11">怎么判断效果</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>
+  现在每个知识库的每个索引版本各占一个 collection（向量库里的「一张表」）。库一多、换一次向量模型，collection 的数量就翻倍；
+  每个 collection 不管装多少数据都要一份固定开销，日本服务器上 268 个 collection 光固定开销就占了约 270 MiB 内存、800 MB 磁盘。
+</p>
+<p>
+  方案：<b>同一个企业、用同一个向量模型的库，共用一个 collection</b>；collection 里按「索引版本」分区，每个分区自己建索引图，
+  查一个库时只在它那个分区里找。collection 的数量从「库 × 版本」降到「企业 × 向量模型」，和库的多少无关。
+  检索的结果、每个库自己的检索设置、换模型和回滚的做法都不变。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 300" width="100%" role="img" aria-label="现在和方案对比">
+  <text x="20" y="22" class="b">现在：一个库的一个版本 = 一个 collection</text>
+  <g>
+    <rect x="20" y="36" width="470" height="244" rx="6" class="frame"/>
+    <text x="34" y="58" class="s">企业 A</text>
+    <rect x="34" y="68" width="100" height="56" rx="4" class="c1"/><text x="44" y="90">人事制度 v1</text><text x="44" y="110" class="s">bge · 512 维</text>
+    <rect x="146" y="68" width="100" height="56" rx="4" class="c1"/><text x="156" y="90">财务制度 v1</text><text x="156" y="110" class="s">bge · 512 维</text>
+    <rect x="258" y="68" width="100" height="56" rx="4" class="c2"/><text x="268" y="90">财务制度 v2</text><text x="268" y="110" class="s">qwen3 · 2560 维</text>
+    <rect x="370" y="68" width="100" height="56" rx="4" class="c2"/><text x="380" y="90">JavaGuide…</text><text x="380" y="110" class="s">× 60 个库</text>
+    <text x="34" y="150" class="s">企业 B</text>
+    <rect x="34" y="160" width="100" height="56" rx="4" class="c1"/><text x="44" y="182">项目介绍 v1</text><text x="44" y="202" class="s">bge · 512 维</text>
+    <rect x="146" y="160" width="100" height="56" rx="4" class="c1"/><text x="156" y="182">小库 × 139</text><text x="156" y="202" class="s">bge · 512 维</text>
+    <text x="34" y="244" class="s">每个方块都是一个 collection：各自一份内存固定开销、一份写前日志、一套索引</text>
+    <text x="34" y="264" class="s">日本服务器 12-17：268 个</text>
+  </g>
+  <text x="560" y="22" class="b">方案：一个企业、一个向量模型 = 一个 collection</text>
+  <g>
+    <rect x="560" y="36" width="480" height="244" rx="6" class="frame"/>
+    <text x="574" y="58" class="s">企业 A</text>
+    <rect x="574" y="68" width="215" height="90" rx="4" class="c1"/><text x="584" y="88" class="b">A · bge（512 维）</text>
+    <rect x="584" y="98" width="62" height="26" rx="3" class="inner"/><text x="589" y="116" class="s">人事 v1</text>
+    <rect x="652" y="98" width="62" height="26" rx="3" class="inner"/><text x="657" y="116" class="s">财务 v1</text>
+    <rect x="720" y="98" width="60" height="26" rx="3" class="inner"/><text x="725" y="116" class="s">…</text>
+    <text x="584" y="146" class="s">小方块 = 分区（一个索引版本）</text>
+    <rect x="805" y="68" width="215" height="90" rx="4" class="c2"/><text x="815" y="88" class="b">A · qwen3（2560 维）</text>
+    <rect x="815" y="98" width="62" height="26" rx="3" class="inner"/><text x="820" y="116" class="s">财务 v2</text>
+    <rect x="883" y="98" width="62" height="26" rx="3" class="inner"/><text x="888" y="116" class="s">Java × 60</text>
+    <text x="574" y="180" class="s">企业 B</text>
+    <rect x="574" y="190" width="215" height="60" rx="4" class="c1"/><text x="584" y="210" class="b">B · bge（512 维）</text>
+    <text x="584" y="234" class="s">项目介绍、139 个小库都在这里</text>
+    <text x="805" y="214" class="s">collection 的数量和库的多少无关</text>
+    <text x="805" y="234" class="s">日本服务器约 3 个</text>
+  </g>
+</svg>
+</div>
+<p class="cap">图 1 · 现在和方案：方块越少，固定开销越少；库照样各查各的</p>
+
+<h2 id="s1">1. 现在怎么存，问题在哪</h2>
+<p>
+  知识库把每一段文字算成一个向量（一串数字，意思相近的文字向量也相近），存进向量库 Qdrant，检索时拿问题的向量去找最近的段落。
+  现在的规矩是：<b>一个库的一个索引版本，单独一个 collection</b>。换向量模型、重新分段会建一个新版本，也就是新建一个 collection；
+  旧版本留着备回滚。
+</p>
+<p>2026-12-17 在日本服务器上看到的情况（向量库容器内存上限 2 GiB，已经顶到上限）：</p>
+<table>
+  <tr><th>项目</th><th>数量</th><th>说明</th></tr>
+  <tr><td>collection</td><td>268 个</td><td>JavaGuide 60 个库 × 3 套模型（bge、0.6b、4b）、压测企业 139 个小库……</td></tr>
+  <tr><td>每个 collection 的固定开销</td><td>内存约 1 MiB，磁盘约 3 MB 写前日志</td><td>和里面装多少段落无关：空库也要这么多</td></tr>
+  <tr><td>固定开销合计</td><td>内存约 270 MiB，磁盘约 800 MB</td><td>真正的向量（约 7 万段）原始大小约 440 MB</td></tr>
+</table>
+<p>三个问题：</p>
+<ul>
+  <li><b>开销跟着库数走，不跟着数据走。</b>每人一个个人库、一个企业几百个库很正常；1 000 个库光固定开销就要 1 GiB 内存，而它们可能加起来只有几万段。</li>
+  <li><b>换一次模型，数量翻倍。</b>新版本建好、旧版本退役保留，期间两套都在。</li>
+  <li><b>查一个知识集要发很多次请求。</b>知识集里 60 个库就是 60 次独立查询（现在并发发，8 路一起），每次都有网络往返。</li>
+</ul>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>白话</th><th>例子</th></tr>
+  <tr><td>collection</td><td>向量库里的一张表：同一张表里的向量长度必须一样</td><td>「企业 A · bge」这张表里每个向量都是 512 个数</td></tr>
+  <tr><td>点（point）</td><td>表里的一行：一个向量 + 一些附带信息</td><td>一段「请假需要提前一天申请」的向量，附带它属于哪个库、哪篇文档、是否启用</td></tr>
+  <tr><td>附带信息（payload）</td><td>和向量存在一起的字段，查的时候可以按它筛</td><td>只要「库 = 人事制度」「启用 = 是」的点</td></tr>
+  <tr><td>索引图（HNSW）</td><td>为了快速找最近的向量建的「近邻关系网」，像地铁线路图：从任一站出发，沿线换乘很快就能到目的地附近，不用挨个比</td><td>10 万个点里找最像的 10 个，只需比较几百个</td></tr>
+  <tr><td>分区</td><td>同一张表里按某个字段分开，每一份自己建一张索引图</td><td>按「索引版本」分区：人事制度 v1 一张图，财务制度 v1 一张图</td></tr>
+  <tr><td>索引版本</td><td>一个库的一套向量（哪个模型、哪种分段算出来的）。现在每个库恰好一个在用的版本</td><td>财务制度 v1（bge）在用，v2（qwen3）构建中</td></tr>
+  <tr><td>词的稀有度（IDF）</td><td>按关键词检索时，一个词越少见，命中它越说明相关。稀有度按「一张表里有多少段含这个词」算</td><td>「幂等」在 1 000 段里出现 3 次，比出现 600 次的「系统」稀有得多</td></tr>
+</table>
+
+<h2 id="s3">3. 怎么分组：一个企业、一个向量模型一个 collection</h2>
+<p>共用的边界有两条：</p>
+<ul>
+  <li><b>向量模型不同的不能放一起。</b>同一张表里的向量长度必须一样；而且不同模型算出来的向量不在一个「坐标系」里，比远近没有意义。</li>
+  <li><b>企业不同的不放一起。</b>原因有三个：
+    <ul>
+      <li>关键词检索的「词的稀有度」按整张表算。几个企业混在一张表里，A 企业搜一个词得到的分数会受 B 企业文档的影响，
+        反过来也能从分数的变化猜出 B 企业有没有某个罕见的词——这是跨企业的信息泄露，哪怕很弱也不该有。</li>
+      <li>隔离靠表就天然成立：查询只会落到自己企业的表里，不依赖「每次都记得加企业条件」。</li>
+      <li>删企业就是删它的几张表，快、干净。</li>
+    </ul>
+  </li>
+</ul>
+<p>
+  所以一个 collection 对应「一个企业 × 一个向量模型」。一个企业一般就用一两个模型，换模型期间多一个，collection 的数量是企业数的一到三倍。
+</p>
+<div class="callout">
+  稀有度从「按库算」变成「按企业算」，关键词检索的分数会有变化：在小库里常见、在整个企业里少见的词，分量会变重。
+  这和 Elasticsearch 一个索引里放很多文档时的算法一样，影响用同一批评测题对比（<a href="#s11">第 11 节</a>）。
+</div>
+
+<h2 id="s4">4. collection 里面：按索引版本分区</h2>
+<p>
+  共用一张表之后，要保证查人事制度时又快、又不会混进财务制度的段落。做法是<b>按索引版本分区</b>：每个点带上它属于哪个索引版本，
+  这个字段标成「分区字段」，向量库就给每个版本单独建一张索引图，不建整张表的大图。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 250" width="100%" role="img" aria-label="一个 collection 内按版本分区">
+  <rect x="20" y="20" width="700" height="210" rx="6" class="c1"/>
+  <text x="34" y="42" class="b">企业 A · bge（512 维）</text>
+  <text x="34" y="62" class="s">一份存储、一份写前日志、一套设置（量化、原向量放磁盘）</text>
+  <rect x="34" y="76" width="210" height="140" rx="4" class="inner"/>
+  <text x="46" y="96" class="b">分区：人事制度 v1</text>
+  <circle cx="80" cy="140" r="5" class="c3"/><circle cx="120" cy="120" r="5" class="c3"/><circle cx="160" cy="150" r="5" class="c3"/><circle cx="200" cy="125" r="5" class="c3"/><circle cx="130" cy="185" r="5" class="c3"/>
+  <path class="ln" d="M80,140 L120,120 L160,150 L200,125 M120,120 L130,185 L160,150"/>
+  <text x="46" y="208" class="s">自己的索引图</text>
+  <rect x="256" y="76" width="210" height="140" rx="4" class="inner"/>
+  <text x="268" y="96" class="b">分区：财务制度 v1</text>
+  <circle cx="300" cy="150" r="5" class="c4"/><circle cx="340" cy="125" r="5" class="c4"/><circle cx="390" cy="140" r="5" class="c4"/><circle cx="430" cy="170" r="5" class="c4"/><circle cx="350" cy="185" r="5" class="c4"/>
+  <path class="ln" d="M300,150 L340,125 L390,140 L430,170 M340,125 L350,185 L390,140"/>
+  <text x="268" y="208" class="s">自己的索引图</text>
+  <rect x="478" y="76" width="230" height="140" rx="4" class="inner"/>
+  <text x="490" y="96" class="b">分区：其他库的版本…</text>
+  <text x="490" y="130" class="s">每个分区只连自己的点，</text>
+  <text x="490" y="150" class="s">不建整张表的大图</text>
+  <text x="760" y="60" class="b">查「人事制度」</text>
+  <text x="760" y="84" class="s">条件：版本 = 人事制度 v1</text>
+  <text x="760" y="104" class="s">→ 只走人事制度那张图</text>
+  <text x="760" y="124" class="s">速度和现在单独一个 collection 一样</text>
+  <path class="ln" d="M757,132 L732,224 L140,224 L140,221" marker-end="url(#ar)"/>
+  <text x="760" y="170" class="b">为什么按版本、不按库分</text>
+  <text x="760" y="194" class="s">同一个库换分段规则时，新旧两个版本</text>
+  <text x="760" y="212" class="s">用同一个模型，会在同一张表里同时存在</text>
+</svg>
+</div>
+<p class="cap">图 2 · 一张表里按索引版本分区，每个分区自己的索引图</p>
+<p>
+  查询一律带上版本条件（查哪个库，就带它在用的版本）。拼这个条件只在一个地方做，检索、召回测试、删除都经它，
+  不会出现「忘了加条件、查到别的库」。即使哪里漏了，也只会查到同一企业里的别的库；库级的权限在发查询之前已经核过（能读哪些库，只为这些库带版本）。
+</p>
+<p>
+  点的主键也按版本算：由「索引版本 + 分段的 uuid」得出。同一个模型重新分段或重建时，新旧版本在同一张表里，
+  分段又是同一批，直接拿分段 uuid 当主键，新版本会把旧版本的点覆盖掉。换算只在向量库这一层做，上层仍然只认分段 uuid。
+</p>
+
+<h2 id="s5">5. 检索</h2>
+<p>
+  每个库照旧按自己的设置查（按意思找、按关键词找、两者结合；各自的门槛、重排），结果照旧合并。变的只是请求怎么发：
+  <b>同一张表里的多个库合成一次批量请求</b>，一个知识集不管多少个库，按用到的模型发一到两次。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 260" width="100%" role="img" aria-label="多库检索合成批量请求">
+  <rect x="20" y="20" width="170" height="220" rx="6" class="c5"/>
+  <text x="34" y="44" class="b">知识集「研发规范」</text>
+  <text x="34" y="70">5 个库</text>
+  <text x="34" y="94" class="s">3 个用 bge</text>
+  <text x="34" y="114" class="s">2 个用 qwen3</text>
+  <text x="34" y="150" class="s">问题：「接口幂等</text>
+  <text x="34" y="168" class="s">怎么做」</text>
+  <rect x="250" y="30" width="260" height="90" rx="6" class="c1"/>
+  <text x="264" y="54" class="b">一次批量请求 → A · bge</text>
+  <text x="264" y="78" class="s">库 1（版本 v1）按意思找 top 10</text>
+  <text x="264" y="96" class="s">库 2（版本 v3）两者结合 top 10</text>
+  <text x="264" y="114" class="s">库 3（版本 v1）按关键词找 top 10</text>
+  <rect x="250" y="140" width="260" height="90" rx="6" class="c2"/>
+  <text x="264" y="164" class="b">一次批量请求 → A · qwen3</text>
+  <text x="264" y="188" class="s">库 4（版本 v2）按意思找 top 10</text>
+  <text x="264" y="206" class="s">库 5（版本 v2）按意思找 top 10</text>
+  <path class="ln" d="M190,110 L248,80" marker-end="url(#ar)"/>
+  <path class="ln" d="M190,150 L248,180" marker-end="url(#ar)"/>
+  <rect x="570" y="60" width="200" height="140" rx="6" class="c3"/>
+  <text x="584" y="84" class="b">5 份结果</text>
+  <text x="584" y="108" class="s">每个库各自的候选，</text>
+  <text x="584" y="126" class="s">各自过门槛、重排</text>
+  <text x="584" y="150" class="s">（和现在一样）</text>
+  <path class="ln" d="M510,80 L568,110" marker-end="url(#ar)"/>
+  <path class="ln" d="M510,190 L568,160" marker-end="url(#ar)"/>
+  <rect x="830" y="80" width="200" height="100" rx="6" class="c4"/>
+  <text x="844" y="104" class="b">合并</text>
+  <text x="844" y="128" class="s">规则不变：同一重排模型</text>
+  <text x="844" y="146" class="s">按分数，混用按名次</text>
+  <path class="ln" d="M770,130 L828,130" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 3 · 5 个库从 5 次查询变成 2 次批量请求；每个库的查法和结果不变</p>
+<p>
+  也可以把多个库并成一次「在这几个版本里找最像的 10 段」，但那样每个库就不能各用各的检索方式、门槛，还会让内容多的库挤掉别的库——
+  现在合并时专门处理过这个问题（多知识集压测 2026-12-15），所以不这么做。
+</p>
+
+<h2 id="s6">6. 写入、开关、删除</h2>
+<p>和现在一样「同步到这个库所有还在的版本」，只是目标从「每个版本的表」变成「版本所在的表 + 版本条件」：</p>
+<div class="fig">
+<svg viewBox="0 0 1060 220" width="100%" role="img" aria-label="写入开关删除">
+  <rect x="20" y="20" width="230" height="180" rx="6" class="c3"/>
+  <text x="34" y="44" class="b">入库</text>
+  <text x="34" y="70" class="s">一篇文档切好、算好向量</text>
+  <text x="34" y="90" class="s">→ 写进它所在版本的表，</text>
+  <text x="34" y="110" class="s">每个点带上版本</text>
+  <text x="34" y="140" class="s">构建中的版本照旧双写</text>
+  <rect x="280" y="20" width="230" height="180" rx="6" class="c4"/>
+  <text x="294" y="44" class="b">停用文档、停用分段</text>
+  <text x="294" y="70" class="s">按条件改附带信息：</text>
+  <text x="294" y="90" class="s">版本 = v1 且 文档 = X</text>
+  <text x="294" y="110" class="s">→ 启用 = 否</text>
+  <text x="294" y="140" class="s">（现在是整张表里按文档改）</text>
+  <rect x="540" y="20" width="230" height="180" rx="6" class="c5"/>
+  <text x="554" y="44" class="b">删文档、删库、删旧版本</text>
+  <text x="554" y="70" class="s">按条件删点：</text>
+  <text x="554" y="90" class="s">版本 = v1（删库就是删它</text>
+  <text x="554" y="110" class="s">所有版本的点）</text>
+  <text x="554" y="140" class="s">向量库后台整理空间，</text>
+  <text x="554" y="160" class="s">不像删表那样立刻释放</text>
+  <rect x="800" y="20" width="230" height="180" rx="6" class="c2"/>
+  <text x="814" y="44" class="b">删企业</text>
+  <text x="814" y="70" class="s">直接删这个企业的几张表</text>
+  <text x="814" y="100" class="s">最快、最干净：</text>
+  <text x="814" y="120" class="s">企业分表的好处之一</text>
+</svg>
+</div>
+<p class="cap">图 4 · 写、改、删都是「表 + 版本条件」</p>
+<p>
+  删库、删版本从「删一张表」变成「按条件删点」：删得慢一些（几万个点在秒级），而且空间要等向量库后台整理才回收。
+  这两件事本来就在后台做、不挡页面，可以接受。
+</p>
+
+<h2 id="s7">7. 换向量模型、重新分段</h2>
+<p>索引版本的做法完全不变：建新版本 → 后台重算向量（期间新入库的双写）→ 一次切换 → 旧版本退役保留、可以回滚 → 确认后删旧版本。只是新版本落在哪张表变了：</p>
+<div class="fig">
+<svg viewBox="0 0 1060 230" width="100%" role="img" aria-label="换模型时版本在两张表">
+  <rect x="20" y="30" width="300" height="170" rx="6" class="c1"/>
+  <text x="34" y="54" class="b">A · bge</text>
+  <rect x="34" y="70" width="270" height="40" rx="4" class="inner"/><text x="46" y="95">财务制度 v1（在用 → 退役）</text>
+  <rect x="34" y="122" width="270" height="40" rx="4" class="inner"/><text x="46" y="147" class="s">别的库照常</text>
+  <rect x="380" y="30" width="300" height="170" rx="6" class="c2"/>
+  <text x="394" y="54" class="b">A · qwen3</text>
+  <rect x="394" y="70" width="270" height="40" rx="4" class="inner"/><text x="406" y="95">财务制度 v2（构建中 → 在用）</text>
+  <text x="394" y="140" class="s">没有这张表就先建（这个企业第一次用 qwen3）</text>
+  <path class="ln dash" d="M304,90 L392,90" marker-end="url(#ar)"/>
+  <text x="318" y="82" class="s">重算</text>
+  <text x="720" y="60" class="b">换模型：新旧版本在两张表</text>
+  <text x="720" y="84" class="s">切换只是改「在用的是哪个版本」，</text>
+  <text x="720" y="102" class="s">检索按版本找表，一次切过去</text>
+  <text x="720" y="140" class="b">重新分段（同一个模型）</text>
+  <text x="720" y="164" class="s">新旧版本在同一张表的两个分区，</text>
+  <text x="720" y="182" class="s">靠版本条件分开</text>
+</svg>
+</div>
+<p class="cap">图 5 · 换模型和重新分段：版本流程不变，只是落在哪张表</p>
+
+<h2 id="s8">8. 容量</h2>
+<p>
+  共用之后每张表都大了，值得统一开两个省内存的设置：<b>向量压缩成 8 位整数放内存、原始向量放磁盘</b>（先用压缩的粗排，再用原始向量精排前几十个）。
+  按 12-17 日本服务器的数据算：
+</p>
+<table>
+  <tr><th></th><th>现在</th><th>方案</th><th>怎么算的</th></tr>
+  <tr><td>collection 数</td><td>268</td><td>约 3</td><td>默认企业用 bge、qwen3-4b 两张；测试企业一张</td></tr>
+  <tr><td>固定开销（内存）</td><td>约 270 MiB</td><td>约 3 MiB</td><td>每张约 1 MiB</td></tr>
+  <tr><td>写前日志（磁盘）</td><td>约 800 MB</td><td>约 10 MB</td><td>每张约 3 MB</td></tr>
+  <tr><td>向量（内存）</td><td>约 440 MB</td><td>约 110 MB</td><td>512 维 33 372 个 × 2 KB + 2560 维 36 248 个 × 10 KB ≈ 440 MB；压成 8 位整数是四分之一，原始向量去磁盘</td></tr>
+</table>
+<p>
+  同样 2 GiB 的内存上限，能放的段落数从约 15 万（只放 qwen3-4b、默认设置）提到约 55 万（12-17 估算），而且不再受库数影响。
+  压缩对命中率的影响很小（精排用原始向量），一样用评测题确认。
+</p>
+
+<h2 id="s9">9. 特别大的库</h2>
+<p>
+  一个库大到占了整张表的大头（比如单库上百万段），和几百个小库挤在一起，整理、备份都被它拖慢。到那时把它单独挪到自己的一份存储里，
+  小库照旧共用——向量库本身支持「小的共用、大的单独」两层放法。挪的过程用同样的版本切换。
+</p>
+<p>现在最大的库只有几万段，<b>第一期不做</b>，留着这个口子。</p>
+
+<h2 id="s10">10. 已有数据怎么迁</h2>
+<p>
+  借索引版本的切换来迁，<b>不重新算向量</b>：给每个库建一个新版本（同一个模型、放在共用表里），把旧表里的向量和附带信息原样拷过去、带上新版本，
+  建好以后切换，旧版本退役保留一段时间，确认没问题再删旧表。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 240" width="100%" role="img" aria-label="迁移流程">
+  <rect x="20" y="40" width="190" height="150" rx="6" class="c1"/>
+  <text x="34" y="64" class="b">旧表</text>
+  <text x="34" y="88" class="s">人事制度 v1 自己的表</text>
+  <text x="34" y="112" class="s">在用</text>
+  <rect x="270" y="40" width="190" height="150" rx="6" class="c3"/>
+  <text x="284" y="64" class="b">① 拷贝</text>
+  <text x="284" y="88" class="s">向量、附带信息原样拷，</text>
+  <text x="284" y="106" class="s">加上新版本 v2；</text>
+  <text x="284" y="124" class="s">期间新入库的双写</text>
+  <text x="284" y="150" class="s">不调向量模型</text>
+  <rect x="520" y="40" width="190" height="150" rx="6" class="c4"/>
+  <text x="534" y="64" class="b">② 切换</text>
+  <text x="534" y="88" class="s">v2 在用，v1 退役</text>
+  <text x="534" y="112" class="s">检索从这一刻起</text>
+  <text x="534" y="130" class="s">走共用表</text>
+  <rect x="770" y="40" width="250" height="150" rx="6" class="c5"/>
+  <text x="784" y="64" class="b">③ 观察后删旧表</text>
+  <text x="784" y="88" class="s">评测题对比没问题、</text>
+  <text x="784" y="106" class="s">跑满观察期，删 v1 的旧表</text>
+  <text x="784" y="130" class="s">有问题：切回 v1</text>
+  <path class="ln" d="M210,115 L268,115" marker-end="url(#ar)"/>
+  <path class="ln" d="M460,115 L518,115" marker-end="url(#ar)"/>
+  <path class="ln" d="M710,115 L768,115" marker-end="url(#ar)"/>
+  <text x="20" y="222" class="s">日本服务器约 7 万段，拷贝在分钟级；按库逐个做，一个库切换前后检索不中断</text>
+</svg>
+</div>
+<p class="cap">图 6 · 迁移就是一次「同模型、换位置」的版本切换</p>
+<p>分三步上线：</p>
+<ol>
+  <li>新建的库、新建的版本（换模型、重新分段）直接进共用表；已有的不动。</li>
+  <li>后台按库把已有的迁过去，迁完一个切一个。</li>
+  <li>全部迁完、观察期过后，删掉旧表，去掉「一个版本一张表」的那条路。</li>
+</ol>
+<p>对应的操作（在知识库服务的容器里跑，都可以重跑）：</p>
+<ol>
+  <li>部署新版本：数据库迁移只加一列 <code>shared_collection</code>，之后新建的库和版本就进共用表。</li>
+  <li><code>python -m atlas_knowledge share-collections</code>：给每个已有的库建一个同模型的新版本，worker 在后台拷，拷完一个切一个。有问题在索引版本里切回旧版本。</li>
+  <li><code>python -m atlas_knowledge drop-old-collections</code> 先列出可以删的旧表，加 <code>--yes</code> 才真的删。删了就不能切回旧版本。</li>
+</ol>
+<p>
+  版本放在哪张共用表，单独记一列，不写进原来的 <code>collection_name</code>：万一退回旧代码，旧代码按 <code>collection_name</code> 删库、删版本，
+  只会找到一张不存在的表，不会把整个企业的共用表删掉。退回期间，已经在共用表里的库会检索不到内容，换回新代码就恢复。
+</p>
+
+<h2 id="s11">11. 怎么判断效果</h2>
+<table>
+  <tr><th>看什么</th><th>怎么看</th><th>预期</th></tr>
+  <tr><td>内存、磁盘</td><td>向量库容器的内存、数据目录大小，迁移前后各看一次</td><td>固定开销降到个位数 MiB；开压缩后向量内存降到约四分之一</td></tr>
+  <tr><td>命中率</td><td>JavaGuide 139 题（12-15 那套），按意思找、按关键词找、两者结合三种各跑一遍，迁移前后对比首条命中、前 4 命中</td><td>按意思找基本不变；按关键词找因为稀有度按企业算会有小幅变化，看是否在一两题以内</td></tr>
+  <tr><td>延迟</td><td>查一个 60 个库的知识集，并发 1，迁移前后各测一次</td><td>请求次数从 60 降到 1～2，延迟下降</td></tr>
+  <tr><td>隔离</td><td>两个企业各建同名库、同样的文档，互相检索、召回测试</td><td>只看得到自己企业、自己有权限的库</td></tr>
+</table>
+</main>
+</body>
+</html>

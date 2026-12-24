@@ -1,37 +1,35 @@
 """报表平台测试夹具。
 
-★ 独立的测试库 atlas_report_test（元数据库，每个用例前清空）和 atlas_report_dw_test（当分析库用：
-  publish 这个 Schema 里放几张汇总表，只读账号 report_ro）。不碰开发库。
-★ Redis 用本机的（6380），键的服务段是 report-test，每个用例前清掉；不碰开发数据。
+★ 不连任何外部服务：元数据库在内存里（mock_pg），Redis 是进程内的（unit_env），分析库是替身
+  （fake_dw.py：publish 这个 Schema 里放几张汇总表，只读账号 report_ro），每个用例都是新的。
 ★ 用户中心是进程内的替身（fakes.py）；KMS 是客户端库的 LocalKms；地址解析是测试表：
   dw.test → 127.0.0.1（系统参数里放行本机），svc.test → 10.43.0.5（平台网段，拒绝）。
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
+import mock_pg
 import pytest
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_redis import RedisConfig, RedisRuntime
+from fake_dw import FakeWarehouse, Table
 from fakes import TENANT, FakeUserCenter, Person
 from fastapi import FastAPI
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DB = "atlas_report_test"
 DW_DB = "atlas_report_dw_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-TEST_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{TEST_DB}"
-DW_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{DW_DB}"
-REDIS_URL = "redis://localhost:6380/13"
+TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
+DW_URL = f"postgresql+asyncpg://unit-test.invalid/{DW_DB}"
+REDIS_URL = "redis://unit-test.invalid:6379/13"
 REDIS_SERVICE = "report-test"
 OPS_KEY = "ops-test-key"
 #: 数据平台登记连接用的那一把（和运营中心的不是同一把）
@@ -66,87 +64,105 @@ def _months() -> list[date]:
     return out
 
 
-DW_SQL = [
-    "DROP SCHEMA IF EXISTS publish CASCADE",
-    "CREATE SCHEMA publish",
-    """CREATE TABLE publish.dws_sales_m (
-        stat_month date, region varchar(16), channel varchar(16),
-        order_cnt integer, amount numeric(14,2), cost numeric(14,2), gross_profit numeric(14,2),
-        discount_amt numeric(14,2))""",
-    "COMMENT ON TABLE publish.dws_sales_m IS '销售月汇总（大区 × 渠道）'",
-    "COMMENT ON COLUMN publish.dws_sales_m.stat_month IS '统计月份'",
-    "COMMENT ON COLUMN publish.dws_sales_m.region IS '大区'",
-    "COMMENT ON COLUMN publish.dws_sales_m.channel IS '渠道'",
-    "COMMENT ON COLUMN publish.dws_sales_m.order_cnt IS '订单数'",
-    "COMMENT ON COLUMN publish.dws_sales_m.amount IS '销售额（元）'",
-    "COMMENT ON COLUMN publish.dws_sales_m.cost IS '成本（元）'",
-    "COMMENT ON COLUMN publish.dws_sales_m.gross_profit IS '毛利（元）'",
-    "COMMENT ON COLUMN publish.dws_sales_m.discount_amt IS '折扣金额（元）'",
-    """CREATE TABLE publish.dws_hr_cost_m (
-        stat_month date, dept varchar(16), headcount integer, labor_cost numeric(14,2))""",
-    "COMMENT ON TABLE publish.dws_hr_cost_m IS '人力成本月汇总'",
-    "COMMENT ON COLUMN publish.dws_hr_cost_m.stat_month IS '统计月份'",
-    "COMMENT ON COLUMN publish.dws_hr_cost_m.dept IS '部门'",
-    "COMMENT ON COLUMN publish.dws_hr_cost_m.headcount IS '期末人数'",
-    "COMMENT ON COLUMN publish.dws_hr_cost_m.labor_cost IS '人力成本（元）'",
-    """CREATE TABLE publish.dws_production_d (
-        prod_date date, plant varchar(16), output_qty integer, defect_qty integer)""",
-    "COMMENT ON TABLE publish.dws_production_d IS '生产日汇总'",
-    "COMMENT ON COLUMN publish.dws_production_d.prod_date IS '生产日期'",
-    "COMMENT ON COLUMN publish.dws_production_d.plant IS '工厂'",
-    "COMMENT ON COLUMN publish.dws_production_d.output_qty IS '产量'",
-    "COMMENT ON COLUMN publish.dws_production_d.defect_qty IS '不良数'",
-    """CREATE TABLE publish.ads_lead_funnel_m (
-        stat_month date, stage varchar(16), stage_no integer, lead_cnt integer)""",
-    "COMMENT ON COLUMN publish.ads_lead_funnel_m.stage IS '阶段'",
-    "COMMENT ON COLUMN publish.ads_lead_funnel_m.stage_no IS '阶段序号'",
-    "COMMENT ON COLUMN publish.ads_lead_funnel_m.lead_cnt IS '数量'",
-]
+#: 列名里有这几样的：文本、整数、金额
+MONEY = "numeric(14,2)"
 
 
-def _rows_sql() -> list[str]:
-    sales, hr, prod, lead = [], [], [], []
+def _tables() -> dict[str, Table]:
+    sales = Table(
+        "销售月汇总（大区 × 渠道）",
+        [
+            ("stat_month", "date", "统计月份"),
+            ("region", "character varying(16)", "大区"),
+            ("channel", "character varying(16)", "渠道"),
+            ("order_cnt", "integer", "订单数"),
+            ("amount", MONEY, "销售额（元）"),
+            ("cost", MONEY, "成本（元）"),
+            ("gross_profit", MONEY, "毛利（元）"),
+            ("discount_amt", MONEY, "折扣金额（元）"),
+        ],
+    )
+    hr = Table(
+        "人力成本月汇总",
+        [
+            ("stat_month", "date", "统计月份"),
+            ("dept", "character varying(16)", "部门"),
+            ("headcount", "integer", "期末人数"),
+            ("labor_cost", MONEY, "人力成本（元）"),
+        ],
+    )
+    production = Table(
+        "生产日汇总",
+        [
+            ("prod_date", "date", "生产日期"),
+            ("plant", "character varying(16)", "工厂"),
+            ("output_qty", "integer", "产量"),
+            ("defect_qty", "integer", "不良数"),
+        ],
+    )
+    lead = Table(
+        "",
+        [
+            ("stat_month", "date", ""),
+            ("stage", "character varying(16)", "阶段"),
+            ("stage_no", "integer", "阶段序号"),
+            ("lead_cnt", "integer", "数量"),
+        ],
+    )
+
+    def add(table: Table, *values: Any) -> None:
+        row = zip(table.columns, values, strict=True)
+        table.rows.append({c[0]: Decimal(str(v)) if c[1] == MONEY else v for c, v in row})
+
     for i, m in enumerate(_months()):
         for r, rw in REGIONS.items():
             for c, cw in CHANNELS.items():
                 orders = int(100 * rw * cw) + i
                 amount = round(orders * 1000.0, 2)
                 cost = round(amount * 0.7, 2)
-                sales.append(
-                    f"('{m}', '{r}', '{c}', {orders}, {amount}, {cost}, {amount - cost}, 10.00)"
-                )
+                add(sales, m, r, c, orders, amount, cost, round(amount - cost, 2), "10.00")
         for d, (hc, avg) in DEPTS.items():
-            hr.append(f"('{m}', '{d}', {hc + i}, {(hc + i) * avg})")
+            add(hr, m, d, hc + i, (hc + i) * avg)
         for no, (stage, base) in enumerate((("线索", 1000), ("商机", 400), ("签约", 120)), 1):
-            lead.append(f"('{m}', '{stage}', {no}, {base + i})")
+            add(lead, m, stage, no, base + i)
     for day in range(30):
-        d = date(2026, 11, 10).toordinal() + day
+        on = date.fromordinal(date(2026, 11, 10).toordinal() + day)
         for plant, base in (("苏州工厂", 1200), ("成都工厂", 700)):
-            prod.append(f"('{date.fromordinal(d)}', '{plant}', {base + day}, {day % 7})")
-    return [
-        "INSERT INTO publish.dws_sales_m VALUES " + ", ".join(sales),
-        "INSERT INTO publish.dws_hr_cost_m VALUES " + ", ".join(hr),
-        "INSERT INTO publish.dws_production_d VALUES " + ", ".join(prod),
-        "INSERT INTO publish.ads_lead_funnel_m VALUES " + ", ".join(lead),
+            add(production, on, plant, base + day, day % 7)
+    return {
+        "dws_sales_m": sales,
+        "dws_hr_cost_m": hr,
+        "dws_production_d": production,
+        "ads_lead_funnel_m": lead,
+    }
+
+
+@pytest.fixture(autouse=True)
+def dw(monkeypatch: pytest.MonkeyPatch) -> FakeWarehouse:
+    """分析库：只读账号 report_ro，和一个能写的 atlas。"""
+    from atlas_report.connections.dialects import postgres
+
+    fake = FakeWarehouse(DW_DB, {"report_ro": (RO_PASSWORD, False), "atlas": ("atlas", True)})
+    fake.tables = _tables()
+    monkeypatch.setattr(postgres.asyncpg, "connect", fake.connect)
+    monkeypatch.setattr(postgres.asyncpg, "create_pool", fake.create_pool)
+    return fake
+
+
+def _claim_due(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
+    """定时核对抢活的那条 UPDATE（datasets/job.py 的 _CLAIM）：到期的、没核对过的先来，打上时间。"""
+    now = datetime.now(UTC)
+    due = now - timedelta(minutes=params["due"])
+    rows = [
+        r
+        for r in mock_pg.table("rp_dataset", TEST_DB)
+        if r["schema_checked_at"] is None or r["schema_checked_at"] < due
     ]
-
-
-async def reset_dw() -> None:
-    """建（或重建）分析库里的表和数据，只读账号只能读 publish。"""
-    engine = create_async_engine(DW_URL, isolation_level="AUTOCOMMIT")
-    async with engine.connect() as conn:
-        for stmt in DW_SQL + _rows_sql():
-            await conn.execute(text(stmt))
-        await conn.execute(text("GRANT USAGE ON SCHEMA publish TO report_ro"))
-        await conn.execute(text("GRANT SELECT ON ALL TABLES IN SCHEMA publish TO report_ro"))
-    await engine.dispose()
-
-
-async def dw_execute(sql: str) -> None:
-    engine = create_async_engine(DW_URL, isolation_level="AUTOCOMMIT")
-    async with engine.connect() as conn:
-        await conn.execute(text(sql))
-    await engine.dispose()
+    rows.sort(key=lambda r: (r["schema_checked_at"] is not None, r["schema_checked_at"] or now))
+    for r in rows[: params["batch"]]:
+        r["schema_checked_at"] = now
+    names = ["dataset_uuid", "tenant_uuid"]
+    return names, [tuple(r[n] for n in names) for r in rows[: params["batch"]]]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -162,21 +178,6 @@ def _database() -> Iterator[None]:
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
 
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            for name in (TEST_DB, DW_DB):
-                if not await conn.scalar(
-                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}
-                ):
-                    await conn.execute(text(f"CREATE DATABASE {name}"))
-            if not await conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = 'report_ro'")):
-                await conn.execute(text(f"CREATE ROLE report_ro LOGIN PASSWORD '{RO_PASSWORD}'"))
-        await engine.dispose()
-        await reset_dw()
-
-    asyncio.run(_ensure())
-    from atlas_report.__main__ import migrate
     from atlas_report.settings import get_settings
 
     get_settings.cache_clear()
@@ -185,7 +186,6 @@ def _database() -> Iterator[None]:
     settings.uc_base_url = "http://uc"
     settings.kms_url = "http://kms.invalid"
     settings.schema_check_every_s = 0
-    migrate()
     try:
         yield
     finally:
@@ -197,12 +197,6 @@ def _database() -> Iterator[None]:
         get_settings.cache_clear()
 
 
-TABLES = (
-    "rp_dashboard_star, rp_filter, rp_chart, rp_dashboard, rp_dataset_metric, "
-    "rp_dataset_field, rp_dataset, rp_connection"
-)
-
-
 @pytest.fixture(autouse=True)
 async def _clean() -> AsyncIterator[None]:
     from atlas_report.db.session import get_engine, get_sessionmaker
@@ -211,14 +205,7 @@ async def _clean() -> AsyncIterator[None]:
     assert get_settings().database_url.endswith("/" + TEST_DB)
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
-    async with get_sessionmaker()() as s:
-        await s.execute(text(f"TRUNCATE {TABLES}"))
-        await s.commit()
-    rt = RedisRuntime(RedisConfig(url=REDIS_URL, service=REDIS_SERVICE))
-    raw = rt.commands.raw
-    async for key in raw.scan_iter(match=f"atlas:{REDIS_SERVICE}:*", count=500):
-        await raw.delete(key)
-    await rt.aclose()
+    mock_pg.on_sql("UPDATE rp_dataset SET schema_checked_at = now()", _claim_due)
     yield
     await get_engine().dispose()
 
@@ -257,7 +244,7 @@ class Env:
             "name": "经营分析库",
             "kind": "postgresql",
             "host": "dw.test",
-            "port": 5433,
+            "port": 5432,
             "database": DW_DB,
             "schema": "publish",
             "account": "report_ro",

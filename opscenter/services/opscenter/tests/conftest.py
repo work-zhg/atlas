@@ -1,7 +1,7 @@
 """运营中心测试夹具。
 
-★ 运营库用独立的测试库 atlas_opscenter_test；用户中心是真的（进程内的 ASGI 应用，测试库
-  atlas_usercenter_test，和用户中心自己的测试共用），验签名、建租户都走真实契约。
+★ 不连数据库：mock_pg（infra-platform/testing）顶替 asyncpg 这一层，表放在内存里，每个用例前清空。
+★ 用户中心是真的（进程内的 ASGI 应用），验签名、建租户都走真实契约。
 ★ 另有两个假的业务系统 alpha（租户生命周期 + 容量）、beta（租户生命周期）：用 atlas_opsapi 的
   OpsGuard 验签名，记下被调了什么，可以让某一步失败几次、删除分几批。
 ★ 后台任务不起（background=False）：测试里手动 sweeper.tick()，时间也由测试拨。
@@ -10,98 +10,72 @@
 from __future__ import annotations
 
 import asyncio
-import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
 import httpx
+import mock_pg
 import pytest
+from argon2 import PasswordHasher
 from atlas_base import AppError
 from atlas_opsapi import OpsGuard
 from atlas_servicekit import install
 from fastapi import FastAPI, HTTPException, Request
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
-OPS_DB = "atlas_opscenter_test"
-UC_DB = "atlas_usercenter_test"
-_ADMIN_URL = "postgresql+asyncpg://atlas:atlas@localhost:5433/postgres"
-OPS_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{OPS_DB}"
-UC_URL = f"postgresql+asyncpg://atlas:atlas@localhost:5433/{UC_DB}"
 KEYS = {"usercenter": "key-uc", "alpha": "key-alpha", "beta": "key-beta", "opscenter": "key-ops"}
 #: 测试里登记的系统各自的运营模块
 MODULES = {"usercenter": "OpsUserCenter", "alpha": "OpsAlpha", "beta": "OpsBeta"}
 ALL_MODULES = ("OpsTenant", *MODULES.values())
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _databases() -> Iterator[None]:
-    saved = {k: os.environ.get(k) for k in ("ATLAS_OPS_DATABASE_URL", "ATLAS_UC_DATABASE_URL")}
-    os.environ["ATLAS_OPS_DATABASE_URL"] = OPS_URL
-    os.environ["ATLAS_UC_DATABASE_URL"] = UC_URL
-    os.environ["ATLAS_UC_OPS_API_KEY"] = KEYS["usercenter"]
-
-    async def _ensure() -> None:
-        engine = create_async_engine(_ADMIN_URL, isolation_level="AUTOCOMMIT")
-        async with engine.connect() as conn:
-            for db in (OPS_DB, UC_DB):
-                if not await conn.scalar(
-                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": db}
-                ):
-                    await conn.execute(text(f"CREATE DATABASE {db}"))
-        await engine.dispose()
-
-    asyncio.run(_ensure())
-    from atlas_opscenter.__main__ import migrate as ops_migrate
+def _forget() -> None:
+    from atlas_opscenter.db import session as ops_db
     from atlas_opscenter.settings import get_settings as ops_settings
-    from atlas_usercenter.__main__ import migrate as uc_migrate
+    from atlas_usercenter.db import session as uc_db
     from atlas_usercenter.settings import get_settings as uc_settings
 
-    ops_settings.cache_clear()
-    uc_settings.cache_clear()
-    ops_migrate()
-    uc_migrate()
-    try:
-        yield
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        ops_settings.cache_clear()
-        uc_settings.cache_clear()
+    for cached in (
+        ops_settings,
+        ops_db.get_engine,
+        ops_db.get_sessionmaker,
+        uc_settings,
+        uc_db.get_engine,
+        uc_db.get_sessionmaker,
+    ):
+        cached.cache_clear()
 
 
 @pytest.fixture(autouse=True)
-async def _clean() -> AsyncIterator[None]:
-    from atlas_opscenter.db.models import Base as OpsBase
+async def _clean(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     from atlas_opscenter.db.session import get_engine as ops_engine
-    from atlas_opscenter.db.session import get_sessionmaker as ops_sessions
-    from atlas_usercenter.bootstrap import bootstrap
-    from atlas_usercenter.db.models import Base as UcBase
+    from atlas_usercenter import security
     from atlas_usercenter.db.session import get_engine as uc_engine
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
+    from atlas_usercenter.kernel.audit import Actor
+    from atlas_usercenter.provisioning.service import TenantProvisioning
+    from atlas_usercenter.provisioning.spec import AdminSpec
+    from atlas_usercenter.settings import get_settings as uc_settings
 
-    for f in (ops_engine, ops_sessions, uc_engine, uc_sessions):
-        f.cache_clear()
-    async with ops_sessions()() as s:
-        await s.execute(
-            text(f"TRUNCATE {', '.join(t.name for t in OpsBase.metadata.sorted_tables)}")
-        )
-        await s.commit()
+    monkeypatch.setenv("ATLAS_OPS_DATABASE_URL", mock_pg.URL)
+    monkeypatch.setenv("ATLAS_UC_DATABASE_URL", mock_pg.URL)
+    monkeypatch.setenv("ATLAS_UC_OPS_API_KEY", KEYS["usercenter"])
+    # 密码哈希故意做得慢；用例里只要算法对，不要慢
+    monkeypatch.setattr(
+        security, "_hasher", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+    )
+    _forget()
+    mock_pg.reset()
     async with uc_sessions()() as s:
-        await s.execute(
-            text(f"TRUNCATE {', '.join(t.name for t in UcBase.metadata.sorted_tables)} CASCADE")
+        await TenantProvisioning(s, Actor.system(), uc_settings()).open_first(
+            "星海科技", AdminSpec(account="admin", name="管理员", email="a@x.com")
         )
-        await s.commit()
-        await bootstrap(s, company="星海科技", account="admin", name="管理员", email="a@x.com")
         await s.commit()
     yield
     await ops_engine().dispose()
     await uc_engine().dispose()
+    _forget()
 
 
 # ───────────────────────────── 假的业务系统
@@ -229,13 +203,9 @@ async def world() -> AsyncIterator[World]:
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.tenants import OperationSweeper, StepRunner
     from atlas_usercenter.api.app import create_app as uc_app
-    from atlas_usercenter.settings import get_settings as uc_settings
 
-    # 同一个 pytest 进程里用户中心自己的测试也会设它：建应用前再设一次
-    os.environ["ATLAS_UC_OPS_API_KEY"] = KEYS["usercenter"]
-    uc_settings.cache_clear()
     alpha, beta = FakeSystem("alpha"), FakeSystem("beta")
-    settings = OpsSettings(database_url=OPS_URL, system_keys=KEYS, cors_origins=[])
+    settings = OpsSettings(database_url=mock_pg.URL, system_keys=KEYS, cors_origins=[])
 
     def entry(code: str, name: str, host: str, *caps: Capability) -> SystemEntry:
         return SystemEntry(
@@ -287,18 +257,21 @@ class Console:
 
 async def system_tenant() -> tuple[UUID, UUID]:
     """用户中心里的系统租户（platform）和它的首个管理员 → (租户, 管理员)。已经有了就直接返回。"""
-    from atlas_usercenter.bootstrap import bootstrap_system
     from atlas_usercenter.db.models import Tenant, User
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
-    from atlas_usercenter.db.tenancy import platform_scope
+    from atlas_usercenter.kernel.audit import Actor
+    from atlas_usercenter.kernel.tenancy import platform_scope
+    from atlas_usercenter.provisioning.service import TenantProvisioning
+    from atlas_usercenter.provisioning.spec import AdminSpec
+    from atlas_usercenter.settings import get_settings as uc_settings
     from sqlalchemy import select
 
     async with uc_sessions()() as s:
         with platform_scope(s):
             t = await s.scalar(select(Tenant).where(Tenant.is_system.is_(True)))
         if t is None:
-            await bootstrap_system(
-                s, code="platform", company="平台运营", account="ops", name="值班", email="o@p.com"
+            await TenantProvisioning(s, Actor.system(), uc_settings()).open_system(
+                "platform", "平台运营", AdminSpec(account="ops", name="值班", email="o@p.com")
             )
             await s.commit()
             with platform_scope(s):
@@ -310,18 +283,17 @@ async def system_tenant() -> tuple[UUID, UUID]:
 
 async def uc_user(tenant: UUID, account: str) -> UUID:
     """在用户中心的某个租户里建一个人。"""
-    from atlas_usercenter.audit import Actor
+    from atlas_usercenter import assembly
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
-    from atlas_usercenter.db.tenancy import tenant_scope
-    from atlas_usercenter.org.service import OrgService
+    from atlas_usercenter.kernel.audit import Actor
+    from atlas_usercenter.kernel.tenancy import tenant_scope
     from atlas_usercenter.settings import get_settings as uc_settings
-    from atlas_usercenter.user.service import UserService
 
     async with uc_sessions()() as s:
         with tenant_scope(s, tenant):
-            root = await OrgService(s, Actor.system()).root()
+            root = await assembly.org(s, Actor.system()).root()
             assert root is not None
-            user, _temp = await UserService(s, Actor.system(), uc_settings()).create(
+            user, _temp = await assembly.persons(s, Actor.system(), uc_settings()).create(
                 {
                     "name": account,
                     "account": account,
@@ -337,7 +309,7 @@ async def grant(tenant: UUID, user: UUID, levels: dict[str, str], *, auditor: bo
     """在用户中心给人授运营模块（数据编码的「全部」级别），auditor 再授内置角色「运营审计员」。"""
     from atlas_usercenter.db.models import DataType, DataTypeAcl, Grant, Role
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
-    from atlas_usercenter.db.tenancy import platform_scope, tenant_scope
+    from atlas_usercenter.kernel.tenancy import platform_scope, tenant_scope
     from sqlalchemy import select
 
     rank = {"READ": 1, "WRITE": 2, "OWNER": 3}

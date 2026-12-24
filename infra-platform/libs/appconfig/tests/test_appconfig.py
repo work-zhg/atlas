@@ -1,7 +1,7 @@
 """应用配置库的行为测试（支线 C，c4-model/infra-platform/code-appconfig.html）。
 
-用真数据库（DATABASE_URL，PG）：登记的 ON CONFLICT、CAS 的 UPDATE … WHERE version 都在 SQL 里，
-假实现测不出来。每个用例用自己的 key 前缀，结束时删掉。
+不连数据库：表在内存里（infra-platform/testing/mock_pg.py），登记的 ON CONFLICT、CAS 的
+UPDATE … WHERE version 照语句算。每个用例用自己的 key 前缀。
 
 验收：两个人同时改同一个 key，后提交的拿到 409；登记时类型不一致，应用启动失败。
 """
@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import mock_pg
 import pytest
 import sqlalchemy as sa
 from atlas_appconfig import (
@@ -31,14 +31,8 @@ from atlas_appconfig import (
     VersionConflict,
     upgrade,
 )
-from atlas_appconfig.db import config_table, revision_table
 from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas"
-)
-
 
 # ──────────────────────────────────────────────── 类型（不连库）
 
@@ -90,7 +84,7 @@ def test_keys_are_named_and_defaulted_by_code() -> None:
 
 @pytest.fixture
 async def sessions() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_async_engine(DATABASE_URL)
+    engine = create_async_engine(mock_pg.URL)
     async with engine.begin() as conn:
         await conn.run_sync(upgrade)
     yield async_sessionmaker(engine, expire_on_commit=False)
@@ -98,14 +92,8 @@ async def sessions() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
 
 
 @pytest.fixture
-async def prefix(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
-    value = f"t{uuid4().hex[:8]}"
-    yield value
-    async with sessions() as s:
-        ids = sa.select(config_table.c.config_uuid).where(config_table.c.key.like(f"{value}.%"))
-        await s.execute(sa.delete(revision_table).where(revision_table.c.config_uuid.in_(ids)))
-        await s.execute(sa.delete(config_table).where(config_table.c.key.like(f"{value}.%")))
-        await s.commit()
+def prefix() -> str:
+    return f"t{uuid4().hex[:8]}"
 
 
 async def test_register_creates_version_one_and_reads_fall_back_to_the_default(
@@ -224,9 +212,10 @@ async def test_rollback_writes_a_new_version(
 
 async def test_a_database_failure_is_raised_not_hidden_behind_the_default(prefix: str) -> None:
     """退回默认值会让功能开关在数据库故障时悄悄翻转。"""
-    engine = create_async_engine("postgresql+asyncpg://nobody:wrong@127.0.0.1:1/none")
+    engine = create_async_engine("postgresql+asyncpg://unit-test.invalid/broken")
+    mock_pg.down("broken")
     config = AppConfig(async_sessionmaker(engine), [ConfigKey(f"{prefix}.f", bool, default=True)])
-    with pytest.raises(Exception):  # noqa: B017  —— 连不上库的异常类型由驱动决定
+    with pytest.raises(ConnectionRefusedError):
         await config.get(ConfigKey(f"{prefix}.f", bool, default=True))
     await engine.dispose()
 

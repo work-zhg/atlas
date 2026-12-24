@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - Agent 服务 - 鉴权",
-  "description": "这个请求是谁、能不能做。登录和验令牌在 API 网关，权限规则在用户中心，这里负责问和判。用户中心怎么算见 ../usercenter/code-grants.html、../usercenter/code-data.html",
+  "description": "这个请求是谁、能不能做。登录和验令牌在 API 网关，权限规则在用户中心，这里负责问和判。用户中心怎么算见 ../usercenter/code-authz.html、../usercenter/code-dataperm.html",
   "component": "鉴权",
   "package": "atlas_agent.auth",
   "overview": "请求进来时，请求头里已经写好是谁、哪个企业。这里拿着它去用户中心取授权快照（能不能用 Atlas、有哪些操作码），缓存几分钟，同时把当前企业定下来，之后的查询自动限定在它里面。\n\n接着是三种判断。一是操作码：这类事能不能做，缺了回 403。二是智能体的数据权限：只读能用，读写能改，Owner 能启用、归档和分享；状态不同要求也不同，草稿要读写才看得到。三是会话归谁：以人为权限的会话只有创建人看得到；以数字员工为权限的，对这个数字员工有使用权的人都看得到。看不到的一律回 404，不让人知道它存在。\n\n用户的姓名和部门在本地留一份，用来在列表里显示「谁建的」；权限和角色不存，存了就会和用户中心对不上。",

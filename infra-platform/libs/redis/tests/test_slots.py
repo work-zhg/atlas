@@ -1,4 +1,4 @@
-"""全部副本共用的并发名额：每个用例里两份客户端 = 两个副本，连真 Redis。"""
+"""全部副本共用的并发名额：每个用例里两份客户端 = 两个副本，Redis 是进程内的假的。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 from atlas_redis import KeySpace, RedisClient, RedisConfig, RedisRuntime, SharedSlots, SlotsFull
+from unit_env import redis_server
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 KEYS = KeySpace("slottest", "slot")
 
 
@@ -112,7 +113,8 @@ async def test_cancelled_while_waiting_leaves_nothing_behind(
 
 
 async def test_redis_down_does_not_block_the_work(what: str) -> None:
-    down = RedisRuntime(RedisConfig(url="redis://localhost:1/0", service="slottest"))
+    redis_server("down.invalid").connected = False
+    down = RedisRuntime(RedisConfig(url="redis://down.invalid:6379/0", service="slottest"))
     try:
         slots = SharedSlots(down.commands, KEYS)
         async with asyncio.timeout(10):

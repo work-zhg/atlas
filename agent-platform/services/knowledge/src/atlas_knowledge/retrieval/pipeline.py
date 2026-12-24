@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from typing import Any
 from uuid import UUID
@@ -49,7 +50,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 多库检索时同时查几个库（每次请求）
+#: 多库检索时同时查几个还在用自己的表的库（每次请求）。共用表里的合成批量请求，不受它限制
 _RECALL_CONCURRENCY = 8
 
 
@@ -335,10 +336,12 @@ class RetrievalService:
             )
             datasets = [ds for ds in datasets if ds.uuid in left]
         gate = asyncio.Semaphore(_RECALL_CONCURRENCY)
+        batch = self._recaller.batch()
 
         async def recall(lane: Lane) -> tuple[list[Hit], list[float] | None]:
             ds = lane.ds
-            async with gate:
+            shared = ds.place.partition is not None
+            async with contextlib.nullcontext() if shared else gate:
                 return await self._recaller.recall(
                     ds,
                     lane.text,
@@ -348,10 +351,11 @@ class RetrievalService:
                     fuse=many,
                     qvec=qvecs.get((lane.model, lane.text)),
                     with_vectors=need_vectors or _needs_vectors(owns[str(ds.uuid)]),
+                    batch=batch if shared else None,
                     **(labels | {"variant": lane.variant} if many else labels),
                 )
 
-        # 逐个：向量库按 collection 查，几个库没有合成一次的接口；并发有上限
+        # 逐个：同一张共用表里的几路由 batch 合成一次请求；自己一张表的没法合，并发有上限
         found = await asyncio.gather(*(recall(x) for x in lanes))
         contents = await self._recaller.contents([h for hits, _ in found for h in hits])
         by_ds: dict[UUID, list[tuple[list[Document], list[float] | None]]] = {}

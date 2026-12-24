@@ -31,13 +31,20 @@
 
 | 包 | 内容 |
 |---|---|
-| `auth/` | 登录、令牌、连错锁定、会话 |
-| `org/`、`user/` | 部门树、负责人；人员、数字员工 |
-| `app/` | 应用目录：操作码、菜单、数据编码、角色 |
-| `perm/` | 角色授权、数据权限；一个人的有效权限只在 `perm/effective.py` 一处算 |
-| `tenant/` | 企业的建、停、恢复、删，名额，开通了哪些应用 |
+| `kernel/` | 共享内核：租户作用域（漏设企业会报错）、审计 |
+| `tenants/` | 企业的状态、到期、名额 |
+| `directory/` | 部门树、负责人、人员、数字员工、密码；授权落到哪些人 |
+| `catalog/` | 应用目录：操作码、菜单、数据编码、角色，给企业开通哪些应用；用户中心自己的目录在 `builtin.py`，升级库时同步 |
+| `auth/` | 登录、令牌、会话、登录日志 |
+| `authz/` | 角色授权、岗位、超级管理员保护；一个人的有效权限只在 `effective.py` 一处算 |
+| `dataperm/` | 数据权限：单条和整类的授权、Owner 规则、有效级别 |
+| `provisioning/` | 开通企业：建企业、首个管理员、补发临时密码、删企业 |
+| `access/` | 每个请求是谁发的、在哪个企业、能不能做 |
+| `assembly.py` | 把登录、授权接到人员与组织留的扩展点上 |
 | `api/` | 四组接口 |
-| `builtin.py` | 用户中心自己的操作、菜单、内置角色，升级库时同步 |
+
+依赖只往一个方向，由根 pyproject 的 import-linter 契约「用户中心的领域分层」守着：
+api → access、provisioning → assembly → auth、authz、dataperm → catalog、directory → tenants → kernel。
 
 表与表之间建外键（引用 uuid）；除了 TeamFlow，别的服务都不建。
 
@@ -48,5 +55,5 @@
 ## 测试
 
 ```bash
-uv run pytest usercenter/services/usercenter/tests        # 独立测试库 atlas_usercenter_test
+uv run pytest usercenter/services/usercenter/tests        # 不连数据库，表放在内存里
 ```

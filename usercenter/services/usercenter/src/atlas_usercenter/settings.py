@@ -97,15 +97,6 @@ class UCSettings(ServiceSettings):
         5, name="login.lock_after_failures", ge=1, description="连续输错几次密码锁定账号"
     )
     lock_minutes: int = param(15, name="login.lock_minutes", ge=1, description="锁定多少分钟")
-    verify_cache_ttl_s: float = param(
-        5.0,
-        name="login.verify_cache_ttl_s",
-        ge=0,
-        description=(
-            "网关校验（/api/v1/auth/verify，旧网关 auth_request 用）的进程内缓存（秒）："
-            "登出、停用最多滞后这么久"
-        ),
-    )
 
     # ── 登录令牌（c4-model/apigateway/code-auth.html）
     access_minutes: int = param(
@@ -131,11 +122,6 @@ class UCSettings(ServiceSettings):
             "刷新令牌轮换后，旧的还能用多久（秒；两个标签页同时刷新、弱网重传）。"
             "过了这段再用算被盗，整个会话作废"
         ),
-    )
-
-    # ── 开放接口
-    app_token_hours: int = param(
-        2, name="open.app_token_hours", ge=1, description="应用令牌（开放接口）的有效期（小时）"
     )
 
 

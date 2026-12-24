@@ -1,32 +1,22 @@
-"""对象存储的账号：对着真的 MinIO。权限写得对不对，要真的去读、去写、去列才知道。
+"""对象存储的账号：MinIO 是内存里的（fake_minio），照策略判断每个请求许不许。
 
-MINIO_TEST_URL 给地址和管理员账号（http://账号:口令@地址）。云上的检查会起一个；本机没给就跳过：
-    docker run -d -p 127.0.0.1:19000:9000 -e MINIO_ROOT_USER=u -e MINIO_ROOT_PASSWORD=pass-pass \
-        cgr.dev/chainguard/minio server /tmp/data
+权限写得对不对，要真的去读、去写、去列才知道，所以不比策略的文字，比各账号能做什么。
 """
 
 from __future__ import annotations
 
-import os
-import secrets
-from collections.abc import AsyncIterator
-from contextlib import suppress
 from dataclasses import replace
 from io import BytesIO
-from typing import Any
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
+from atlas_accounts import storage
 from atlas_accounts.settings import StorageGrant
 from atlas_accounts.storage import StorageAccounts, pair
 from atlas_accounts.vault import Credential, storage_secret
 from conftest import World
-from minio import Minio
-from minio.error import MinioAdminException, S3Error
-
-MINIO = urlsplit(os.environ.get("MINIO_TEST_URL", ""))
-pytestmark = pytest.mark.skipif(not MINIO.netloc, reason="没给 MINIO_TEST_URL")
+from fake_minio import Client, Server
+from minio.error import S3Error
 
 USER, TENANT = str(uuid4()), str(uuid4())
 FILE, SPACE = f"{USER}/files/a.txt", f"teamflow/{USER}/n.txt"
@@ -34,20 +24,18 @@ SKILL, DOC, OTHER = f"{TENANT}/_skills/x/SKILL.md", f"{TENANT}/_knowledge/d.pdf"
 
 
 class Bucket:
-    """一个随机名字的桶，里面放着各家的文件。"""
+    """一个桶，里面放着各家的文件。"""
 
     def __init__(self) -> None:
-        self.name = f"accounts-{secrets.token_hex(4)}"
-        self.root = Credential(MINIO.username or "", MINIO.password or "")
-        address = f"{MINIO.hostname}:{MINIO.port}"
-        self.accounts = StorageAccounts(f"http://{address}", self.name, self.root)
-        self._address = address
+        self.name = "accounts"
+        self.root = Credential("root", "root-pw")
+        self.server = Server(self.root.username, self.root.password)
+        self.server.buckets[self.name] = dict.fromkeys((FILE, SPACE, SKILL, DOC, OTHER), b"x")
+        self.accounts = StorageAccounts("http://minio.test:9000", self.name, self.root)
         self.admin = self.client(self.root)
 
-    def client(self, login: Credential) -> Minio:
-        return Minio(
-            self._address, access_key=login.username, secret_key=login.password, secure=False
-        )
+    def client(self, login: Credential) -> Client:
+        return self.server.client(login.username, login.password)
 
     def can(self, login: Credential, key: str) -> str:
         """能读、能写、能删：拼成「读写删」。"""
@@ -76,24 +64,10 @@ class Bucket:
 
 
 @pytest.fixture
-async def bucket(world: World) -> AsyncIterator[Bucket]:
+def bucket(monkeypatch: pytest.MonkeyPatch) -> Bucket:
     b = Bucket()
-    b.admin.make_bucket(b.name)
-    for key in (FILE, SPACE, SKILL, DOC, OTHER):
-        b.admin.put_object(b.name, key, BytesIO(b"x"), 1)
-    yield b
-    for item in b.admin.list_objects(b.name, recursive=True):
-        b.admin.remove_object(b.name, str(item.object_name))
-    b.admin.remove_bucket(b.name)
-    for name in (world.a, world.b):
-        for user in pair(name):
-            await _quietly(b, lambda c, user=user: c.user_remove(user))
-        await _quietly(b, lambda c, name=name: c.policy_remove(name))
-
-
-async def _quietly(b: Bucket, call: Any) -> None:
-    with suppress(MinioAdminException):  # 这条用例没建它
-        await b.accounts._run(call)
+    monkeypatch.setattr(storage, "MinioAdmin", b.server.admin)
+    return b
 
 
 def _with_storage(world: World, bucket: Bucket) -> None:

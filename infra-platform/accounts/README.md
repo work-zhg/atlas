@@ -72,4 +72,4 @@ deploy/local/accounts.sh seal --undo        # 放开：退回用公用账号的�
 
 ## 测试
 
-对象存储的测试要一个真的 MinIO，本机没给地址就跳过，云上的检查会起一个。写法见 `tests/test_storage.py` 开头。
+对象存储的测试用内存里的假 MinIO（`tests/fake_minio.py`），照策略判断每个请求许不许；策略在真的 MinIO 里收不收，它管不到。

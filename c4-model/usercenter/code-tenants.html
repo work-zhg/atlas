@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code View</title>
+<title>代码图：用户中心 - 用户中心服务 - 租户</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -29,63 +29,77 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "代码图：用户中心 - 用户中心服务 - 企业与隔离",
-  "description": "企业的建、停、恢复、删，开通哪些应用，以及怎么保证一个企业看不到另一个的数据。运营中心怎么编排开通见 ../opscenter/design-tenant-isolation.html",
-  "component": "企业 · 企业隔离",
-  "package": "atlas_usercenter.tenant · atlas_usercenter.db.tenancy",
-  "overview": "企业是最外面的一层隔离，各企业一律平等。建、停、删都由运营中心经运营接口来做；用户中心这边只管把事情做对，能重复调。\n\n隔离靠数据库会话：一个会话同一时刻只属于一个企业，查询自动加上企业条件，新行自动填上。业务代码不写这个条件，也就不会漏。没定下企业就去查，直接报错，不会返回所有企业的数据。\n\n运营中心管应用目录时，会话进入另一种范围：只看得到所有企业共用的东西，碰到任何企业自己的表都报错。这样平台方按结构就读不到企业里的人和授权。",
+  "title": "代码图：用户中心 - 用户中心服务 - 租户",
+  "description": "每个元素下方的「现状」是承担它的代码（路径相对 atlas_usercenter/）。企业本身的状态；建企业、删企业见 code-provisioning.html；领域总览见 code-domains.html。",
+  "component": "租户",
+  "package": "atlas_usercenter.tenants",
+  "overview": "租户就是一个企业。这个领域只管企业本身：代码、名字、状态、到期时间、人员名额、是不是系统租户。它在最底层，不认识人、部门和应用，所以谁都可以来问「这个企业现在能不能用」。\n\n企业的开通、停用、改名都只能由运营中心发起。停用只做一件事：把状态改成停用。之后登录、刷新、管理接口都会拒绝，业务系统问权限得到的是无权限，不需要通知谁。到期等同停用，不等定时任务：判断可用时直接比时间。系统租户是运营团队所在的企业，不能停用、删除、设到期，否则运营人员会把自己锁在外面。",
   "elements": [
     {
-      "id": "ops",
+      "id": "entry",
       "kind": "class",
       "name": "运营接口",
       "at": [
-        0.6,
-        -1.2
+        0.1,
+        -1.4
       ],
-      "external": true,
       "source": "api/ops.py",
       "methods": [
         [
           "+",
-          "核对签名和时间窗"
-        ],
-        [
-          "+",
-          "建、停、恢复、删；开通应用"
+          "列、改、停用、恢复"
         ]
-      ]
+      ],
+      "external": true
     },
     {
-      "id": "svc",
+      "id": "who",
       "kind": "class",
-      "name": "TenantService",
+      "name": "各领域",
       "at": [
-        0.6,
-        0.2
+        1.9,
+        -1.4
       ],
-      "stereotype": "应用服务",
-      "responsibility": "建企业时在一个事务里建好根部门、首个管理员，并开通应用；按运营中心先定好的编号认重，重做时管理员还没登录过就换发临时密码。停用只挡入口，数据不动；删除把这个企业的数据全部清掉。系统企业不能停、不能删。",
+      "source": "调用身份、登录与会话、人员与组织、租户开通",
       "methods": [
         [
           "+",
-          "create(…) -> (Tenant, 管理员, 临时密码)"
+          "这个企业能不能用、还有没有名额"
+        ]
+      ],
+      "external": true
+    },
+    {
+      "id": "dir",
+      "kind": "class",
+      "name": "TenantDirectory",
+      "at": [
+        1.0,
+        0.1
+      ],
+      "stereotype": "应用服务",
+      "source": "tenants/directory.py",
+      "responsibility": "查企业、改企业、停用和恢复。都在跨企业的作用域里执行，只碰 uc_tenant。人数由入口向人员与组织问，再拼到列表里。",
+      "methods": [
+        [
+          "+",
+          "get(uuid) · by_code(code) · sole() -> Tenant"
         ],
         [
           "+",
-          "set_blocked(uuid, blocked)"
+          "search(q, state, ids, page) · expired()"
         ],
         [
           "+",
-          "delete(uuid) -> 各删了多少"
+          "update(uuid, name, max_users, expires_at)"
         ],
         [
           "+",
-          "set_app(uuid, app, enabled)"
+          "block(uuid) · unblock(uuid)"
         ],
         [
           "+",
-          "reissue_admin_password(uuid)"
+          "quota(uuid) -> int | None"
         ]
       ]
     },
@@ -94,212 +108,167 @@
       "kind": "class",
       "name": "Tenant",
       "at": [
-        -0.8,
-        2.0
+        1.0,
+        1.9
       ],
       "stereotype": "聚合根",
-      "responsibility": "一个企业。企业代码登录时填，不能改；到期了和停用一样进不来。",
+      "source": "db/models.py",
+      "responsibility": "一个企业。可用 = 启用着、并且没到期。系统租户拒绝停用、删除、设到期。",
       "attributes": [
         [
           "+",
-          "code · name · status · expires_at"
+          "code · name · status"
         ],
         [
           "+",
-          "max_users · is_system · admin_uuid"
-        ]
-      ],
-      "methods": []
-    },
-    {
-      "id": "ta",
-      "kind": "class",
-      "name": "TenantApp",
-      "at": [
-        1.0,
-        2.0
-      ],
-      "stereotype": "实体",
-      "responsibility": "企业开通了哪个应用。开通了全员可用，能做什么看授权。",
-      "attributes": [
+          "max_users · expires_at"
+        ],
         [
           "+",
-          "app_uuid · status"
+          "admin_uuid · is_system"
         ]
       ],
-      "methods": []
-    },
-    {
-      "id": "scope",
-      "kind": "class",
-      "name": "tenancy",
-      "at": [
-        3.0,
-        0.2
-      ],
-      "stereotype": "领域服务",
-      "source": "db/tenancy.py",
-      "responsibility": "会话属于哪个企业，和自动过滤。跨企业的操作要显式进入平台范围，管应用目录进目录范围。",
       "methods": [
         [
           "+",
-          "set_tenant(session, tenant)"
+          "usable(now) -> bool"
         ],
         [
           "+",
-          "platform_scope(session)"
+          "block() · unblock()"
         ],
         [
           "+",
-          "catalog_scope(session)"
+          "assert_not_system(action)"
         ]
       ]
     },
     {
-      "id": "missing",
-      "kind": "class",
-      "name": "MissingTenant",
+      "id": "st",
+      "kind": "enum",
+      "name": "TenantStatus",
       "at": [
-        4.6,
-        0.2
+        -0.7,
+        1.9
       ],
-      "stereotype": "异常",
-      "responsibility": "没定下企业就查企业的表。漏了设置的代码，第一次跑测试就会暴露。",
-      "methods": []
-    },
-    {
-      "id": "audit",
-      "kind": "class",
-      "name": "record",
-      "at": [
-        3.0,
-        3.4
-      ],
-      "stereotype": "领域服务",
-      "source": "audit.py",
-      "responsibility": "审计：只追加，和业务写入同一个事务。里面不放密码和密钥，邮箱、手机打码。",
-      "methods": [
+      "stereotype": "值对象",
+      "source": "states.py",
+      "responsibility": "存在库里的状态。closed 只有旧数据里有，现在关闭就是删除。",
+      "attributes": [
         [
-          "+",
-          "record(session, actor, action, target, …)"
+          "",
+          "active"
+        ],
+        [
+          "",
+          "suspended"
+        ],
+        [
+          "",
+          "closed"
         ]
       ]
     },
     {
-      "id": "org",
-      "kind": "class",
-      "name": "OrgService · UserService · AppService",
+      "id": "state",
+      "kind": "enum",
+      "name": "TenantState",
       "at": [
-        -1.6,
-        0.2
+        2.7,
+        1.9
       ],
-      "external": true,
-      "source": "组织与人员、应用目录组件",
-      "methods": [
+      "stereotype": "值对象",
+      "source": "tenants/directory.py",
+      "responsibility": "列表的筛选项，由状态和到期时间算出来，不存。快到期 = 30 天内到期或已经过期。",
+      "attributes": [
         [
-          "+",
-          "建根部门、首个管理员"
+          "",
+          "ALL · ACTIVE · EXPIRING"
         ],
         [
-          "+",
-          "授企业管理员角色"
+          "",
+          "SUSPENDED · CLOSED"
         ]
       ]
     }
   ],
   "relationships": [
     {
-      "from": "ops",
-      "to": "svc",
-      "type": "uses",
+      "from": "entry",
+      "to": "dir",
       "description": "管企业"
     },
     {
-      "from": "svc",
+      "from": "who",
+      "to": "dir",
+      "description": "查企业"
+    },
+    {
+      "from": "dir",
       "to": "t",
-      "type": "uses",
-      "description": "存取"
+      "description": "读写"
     },
     {
-      "from": "svc",
-      "to": "ta",
-      "type": "uses",
-      "description": "开通、关闭"
+      "from": "t",
+      "to": "st",
+      "type": "association",
+      "description": "当前状态"
     },
     {
-      "from": "svc",
-      "to": "org",
-      "type": "uses",
-      "description": "建根部门和管理员"
-    },
-    {
-      "from": "svc",
-      "to": "scope",
-      "type": "uses",
-      "description": "只在建和删时进入这个企业"
-    },
-    {
-      "from": "scope",
-      "to": "missing",
-      "type": "uses",
-      "description": "没定下企业"
-    },
-    {
-      "from": "svc",
-      "to": "audit",
-      "type": "uses",
-      "description": "每次写都记一条"
+      "from": "dir",
+      "to": "state",
+      "description": "按它筛选"
     }
   ],
   "capabilities": [
     {
-      "name": "开通企业",
-      "entry": "TenantService.create",
-      "callers": "运营中心（开通、自助注册）",
-      "description": "返回首个管理员的临时密码；自助注册的用他自己设的密码"
+      "name": "查企业",
+      "entry": "get · by_code · sole",
+      "callers": "调用身份、登录与会话、租户开通",
+      "description": "sole：只有一个企业的部署，登录可以不填企业代码",
+      "source": "get_tenant · find_by_code · sole_tenant"
+    },
+    {
+      "name": "可不可用",
+      "entry": "Tenant.usable(now)",
+      "callers": "调用身份、登录与会话、角色授权",
+      "description": "到期当场算作不可用",
+      "source": "db/models.py Tenant.usable"
     },
     {
       "name": "停用、恢复",
-      "entry": "TenantService.set_blocked",
-      "callers": "运营中心（手工停用，或到期）",
-      "description": "停用后登录、刷新、取授权都拒绝"
+      "entry": "block · unblock",
+      "callers": "运营接口",
+      "description": "可以重复调；只改状态，不动企业里的数据",
+      "source": "TenantDirectory.block、unblock"
     },
     {
-      "name": "删除",
-      "entry": "TenantService.delete",
-      "callers": "运营中心（关闭企业的最后一步）",
-      "description": "只删已停用的；各系统的数据先由它们自己清掉"
-    },
-    {
-      "name": "自动限定企业",
-      "entry": "set_tenant(session, tenant)",
-      "callers": "每个请求开始时",
-      "description": "登录用户所属的企业，或请求头里写的企业"
+      "name": "列企业",
+      "entry": "search · expired",
+      "callers": "运营接口",
+      "description": "分页；带各状态的个数；expired 给运营中心发起到期停用",
+      "source": "TenantDirectory.search、expired"
     }
   ],
   "decisions": [
     {
-      "decision": "隔离做在数据库会话上，不靠每条查询自己写",
-      "reason": "靠人记着加条件，迟早会漏一处，漏了就是把别的企业的数据给出去。做在会话上，漏了是报错。"
+      "decision": "这个领域不依赖任何别的领域",
+      "reason": "现在的 TenantService 既被登录、授权引用，又去引用人员和组织，只能在函数里 import。查状态和建企业分开后，环就没了。"
     },
     {
-      "decision": "企业之间再加一道复合外键",
-      "reason": "万一代码绕过了自动过滤，跨企业的引用在数据库里也写不进去。"
+      "decision": "业务系统不存企业状态",
+      "reason": "停用只改这一处，业务系统下次问权限就是无权限；不会出现有的系统通知到了、有的没有。"
     },
     {
-      "decision": "停用只挡入口",
-      "reason": "停用常常是暂时的，恢复后要原样能用。各系统照常取授权，取到的是空的，自然就拒绝了。"
-    },
-    {
-      "decision": "首个管理员登录过以后，平台方再也拿不到他的密码",
-      "reason": "平台方能开通企业，不等于能进企业看数据。"
+      "decision": "系统租户只能用部署命令建",
+      "reason": "运营接口如果能改 is_system，运营中心就能给任何企业开运营权限。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外；uuid 是逻辑主键（UUIDv7，Python 侧生成），关联和接口都用它，引用列叫 xxx_uuid。这个库的表之间建外键；企业的数据用（企业, 编号）的复合外键，跨企业的引用在数据库里就写不进去。",
+  "schemaNote": "按现有的库（db/models.py）写，目标模型不改这些表。主键约定：id 自增主键只在库内用；uuid（UUIDv7）是逻辑主键，外键和接口都用它，列名 xxx_uuid。租户表都有 tenant_uuid，表间外键带着它一起（tenant_uuid, xxx_uuid），跨企业的引用在库里就写不进去；这一列和审计列（created_at、created_by、updated_at、updated_by、乐观锁 version）不重复列出，只列唯一索引。ER 图只画本领域内的外键。",
   "tables": [
     {
       "name": "uc_tenant",
-      "description": "企业（Tenant）。",
+      "description": "对应聚合根 Tenant",
       "at": [
         0,
         0
@@ -316,25 +285,23 @@
           "name": "uuid",
           "type": "uuid",
           "key": "UK",
-          "default": "uuid7()",
-          "description": "逻辑主键，其他系统引用它"
+          "description": "逻辑主键"
         },
         {
           "name": "code",
           "type": "varchar(32)",
           "key": "UK",
-          "description": "企业代码，登录时填，不能改"
+          "description": "企业代码，登录时填；建好不能改"
         },
         {
           "name": "name",
-          "type": "varchar(64)",
-          "description": "企业名"
+          "type": "varchar(64)"
         },
         {
           "name": "status",
           "type": "varchar(16)",
-          "default": "'active'",
-          "description": "active / suspended / closed"
+          "default": "active",
+          "description": "active | suspended | closed（旧数据）"
         },
         {
           "name": "admin_uuid",
@@ -346,25 +313,36 @@
           "name": "max_users",
           "type": "integer",
           "nullable": true,
-          "description": "在职人员的名额，数字员工不计；空 = 不限"
+          "description": "在职的人的上限，数字员工不算；空 = 不限"
         },
         {
           "name": "expires_at",
           "type": "timestamptz",
           "nullable": true,
-          "description": "到期后和停用一样"
+          "description": "到期后等同停用"
         },
         {
           "name": "is_system",
           "type": "boolean",
           "default": "false",
-          "description": "平台方自己的企业：运营中心只能开给它"
+          "description": "运营团队所在的企业，全平台只有一个"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         },
         {
           "name": "created_by",
           "type": "uuid",
           "nullable": true,
           "description": "建它的人"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         },
         {
           "name": "updated_by",
@@ -377,180 +355,6 @@
           "type": "integer",
           "default": "1",
           "description": "乐观锁：保存时比对，对不上说明别人先改了"
-        },
-        {
-          "name": "created_at",
-          "type": "timestamptz",
-          "default": "now()"
-        },
-        {
-          "name": "updated_at",
-          "type": "timestamptz",
-          "default": "now()",
-          "description": "每次保存时刷新"
-        }
-      ]
-    },
-    {
-      "name": "uc_tenant_app",
-      "description": "企业开通的应用（TenantApp）。",
-      "at": [
-        1.3,
-        0
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
-        },
-        {
-          "name": "uuid",
-          "type": "uuid",
-          "key": "UK",
-          "default": "uuid7()",
-          "description": "逻辑主键"
-        },
-        {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
-        },
-        {
-          "name": "app_uuid",
-          "type": "uuid",
-          "description": "哪个应用"
-        },
-        {
-          "name": "status",
-          "type": "varchar(16)",
-          "default": "'active'",
-          "description": "active / disabled"
-        },
-        {
-          "name": "enabled_by",
-          "type": "uuid",
-          "nullable": true,
-          "description": "谁开的"
-        },
-        {
-          "name": "enabled_at",
-          "type": "timestamptz",
-          "default": "now()",
-          "description": "开通时间"
-        }
-      ],
-      "indexes": [
-        {
-          "name": "uq_uc_tenant_app",
-          "columns": [
-            "tenant_uuid",
-            "app_uuid"
-          ],
-          "unique": true,
-          "description": "一个企业一个应用一行"
-        }
-      ]
-    },
-    {
-      "name": "uc_audit_event",
-      "description": "审计，只追加。",
-      "at": [
-        2.6,
-        0
-      ],
-      "columns": [
-        {
-          "name": "id",
-          "type": "bigint",
-          "key": "PK",
-          "default": "自增",
-          "description": "库内主键"
-        },
-        {
-          "name": "uuid",
-          "type": "uuid",
-          "key": "UK",
-          "default": "uuid7()",
-          "description": "逻辑主键"
-        },
-        {
-          "name": "tenant_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "发生在哪个企业；平台方维护应用目录时为空"
-        },
-        {
-          "name": "occurred_at",
-          "type": "timestamptz",
-          "default": "now()",
-          "description": "发生时间"
-        },
-        {
-          "name": "actor_type",
-          "type": "varchar(8)",
-          "description": "user / app / system / ops"
-        },
-        {
-          "name": "actor_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "操作人或应用"
-        },
-        {
-          "name": "action",
-          "type": "varchar(64)",
-          "description": "动作，如 user.disable"
-        },
-        {
-          "name": "target_type",
-          "type": "varchar(32)",
-          "description": "对象种类"
-        },
-        {
-          "name": "target_uuid",
-          "type": "uuid",
-          "nullable": true,
-          "description": "哪个对象"
-        },
-        {
-          "name": "target_name",
-          "type": "varchar(200)",
-          "nullable": true,
-          "description": "对象当时的名字"
-        },
-        {
-          "name": "detail",
-          "type": "jsonb",
-          "nullable": true,
-          "description": "改了什么"
-        }
-      ],
-      "indexes": [
-        {
-          "name": "ix_uc_audit_event_tenant",
-          "columns": [
-            "tenant_uuid",
-            "occurred_at DESC"
-          ],
-          "description": "看一个企业的"
-        },
-        {
-          "name": "ix_uc_audit_event_time",
-          "columns": [
-            "occurred_at DESC"
-          ],
-          "description": "按时间倒着看"
-        },
-        {
-          "name": "ix_uc_audit_event_target",
-          "columns": [
-            "target_type",
-            "target_uuid"
-          ],
-          "description": "看一个对象的"
         }
       ]
     }

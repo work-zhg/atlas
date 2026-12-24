@@ -6,8 +6,8 @@ from functools import lru_cache
 from atlas_servicekit import Sessions, make_engine, make_sessions, transaction
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from ..kernel import tenancy  # noqa: F401  注册租户自动过滤（do_orm_execute / before_flush）
 from ..settings import get_settings
-from . import tenancy  # noqa: F401  注册租户自动过滤（do_orm_execute / before_flush）
 
 __all__ = ["get_engine", "get_session", "get_sessionmaker"]
 

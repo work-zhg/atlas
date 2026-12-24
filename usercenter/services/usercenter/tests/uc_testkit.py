@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import json as _json
 import os
+from functools import cache
 from typing import Any
 from uuid import uuid4
 
 import httpx
 from atlas_opsapi import OperatorStamp, sign
 from atlas_usercenter.api.app import create_app
+from fastapi import FastAPI
 
 STRONG = "Passw0rd!"
 #: 测试用的运营密钥（conftest 写进 ATLAS_UC_OPS_API_KEY）
 OPS_KEY = "uc-test-ops-key"
+
+
+@cache
+def _app() -> FastAPI:
+    """应用只建一次：建一次要一秒左右，用例之间没有共用的状态（表在内存里，每个用例清空）。"""
+    return create_app()
 
 
 class Client:
@@ -21,7 +29,7 @@ class Client:
 
     def __init__(self) -> None:
         self.http = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app()), base_url="http://uc"
+            transport=httpx.ASGITransport(app=_app()), base_url="http://uc"
         )
 
     async def close(self) -> None:
@@ -78,7 +86,7 @@ class OpsClient:
 
     def __init__(self, key: str = OPS_KEY, operator: str = "小周") -> None:
         self.http = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app()), base_url="http://uc"
+            transport=httpx.ASGITransport(app=_app()), base_url="http://uc"
         )
         self.key = key.encode()
         self.stamp = OperatorStamp(operator_uuid=uuid4(), operator_name=operator)

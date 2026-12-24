@@ -2,7 +2,7 @@
 
 Agent 服务的设备宿主（DeviceBrowserHost）、接管台、画面 → 真的设备网关（uvicorn、Redis 15）→ 真的
 连接器（本机浏览器组件）。电脑上的守护和画面服务换成替身：守护的命令记下来，画面服务是一个本机的
-Unix 套接字。设备归属读 atlas_test 库。
+Unix 套接字。设备归属在内存里的假数据库。
 
 确保只核对（在线、装了组件、本机允许查看画面）· 开关接管窗口经连接器 · 交还不存登录态 ·
 画面经画面流原样转发 · 用不了的原因说清楚 · CLI 的 request_takeover（tool.call）在线等。
@@ -49,7 +49,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-REDIS_URL = "redis://localhost:6380/15"
+REDIS_URL = "redis://unit-test.invalid:6379/15"
 OWNER = UUID("0193f1a0-0000-7000-8000-0000000000aa")
 DEVICE = UUID("0193f1a0-0000-7000-8000-0000000000b1")
 ASLEEP = UUID("0193f1a0-0000-7000-8000-0000000000b2")
@@ -202,7 +202,7 @@ async def _clear(r: aioredis.Redis) -> None:
 
 
 @pytest.fixture
-async def devices(clean_db: None) -> AsyncIterator[None]:
+async def devices() -> AsyncIterator[None]:
     async with get_sessionmaker()() as session:
         session.add(Device(device_uuid=DEVICE, owner_uuid=OWNER, name="VPS", token_hash="c" * 64))
         session.add(

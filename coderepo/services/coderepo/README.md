@@ -89,5 +89,5 @@ python -m atlas_coderepo migrate   # Pod 的 initContainer 也会跑
 ## 测试
 
 ```bash
-uv run pytest -q coderepo/services/coderepo/tests   # 独立测试库 atlas_coderepo_test（自动建），假用户中心、假 GitLab、LocalKms
+uv run pytest -q coderepo/services/coderepo/tests   # 数据库是内存里的假的；假用户中心、假 GitLab、LocalKms
 ```

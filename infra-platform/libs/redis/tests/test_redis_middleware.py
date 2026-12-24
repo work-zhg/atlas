@@ -138,16 +138,18 @@ def test_keyspace_rejects_invalid_segments(bad_kwargs: dict[str, Any]) -> None:
 
 
 def test_config_validation() -> None:
-    cfg = RedisConfig(url="redis://localhost:6380/0", service="modelgw")
+    cfg = RedisConfig(url="redis://unit-test.invalid:6379/0", service="modelgw")
     assert cfg.command_socket_timeout_s == 2.0
     assert cfg.blocking_socket_timeout_s is None
 
     with pytest.raises(ValueError):
         RedisConfig(url="", service="agent")
     with pytest.raises(ValueError):
-        RedisConfig(url="redis://localhost:6380/0", service="Bad Service!")
+        RedisConfig(url="redis://unit-test.invalid:6379/0", service="Bad Service!")
     with pytest.raises(ValueError):
-        RedisConfig(url="redis://localhost:6380/0", service="agent", command_socket_timeout_s=0)
+        RedisConfig(
+            url="redis://unit-test.invalid:6379/0", service="agent", command_socket_timeout_s=0
+        )
 
 
 # ───────────────────────────── GuardMiddleware

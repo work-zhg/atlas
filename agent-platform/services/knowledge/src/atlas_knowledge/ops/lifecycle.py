@@ -3,7 +3,7 @@
 ★ 创建：开通时运营中心给知识库填了存储份额（storage_bytes）就记下；没填不建行，用默认份额
   （系统参数 capacity.default_storage_mb）。能重做：再记一次结果一样。
 ★ 不知道租户状态：停用、恢复只在用户中心；停用后用户中心对这个租户的人回答无权限。
-★ 删除：先删外部资源 —— 向量库里这个租户的 collection、对象存储里这个租户的文件 —— 再分批删
+★ 删除：先删外部资源 —— 向量库里这个租户的表（共用表整张删）、对象存储里这个租户的文件 —— 再分批删
   数据库里的行。对象只删知识库自己的子目录（{租户}/_knowledge/），不删整个 {租户}/：桶和 Atlas
   的工作空间、技能共用。多租户之前建的库在桶根 _knowledge/{库} 下，按库记着的目录逐个删。
   用户中心里这些库的授权随租户在用户中心一起删。
@@ -90,15 +90,17 @@ class KnowledgeTenantLifecycle(TenantLifecycle):
             collections = set(
                 await session.scalars(
                     select(IndexVersion.collection_name).where(
-                        IndexVersion.status.in_(LIVE_INDEX_STATUSES)
+                        IndexVersion.status.in_(LIVE_INDEX_STATUSES),
+                        IndexVersion.shared_collection.is_(None),
                     )
                 )
             )
         # 逐个：向量库没有批量删 collection 的接口
-        for name in sorted(collections):  # 向量库没有批量删 collection 的接口
+        for name in sorted(collections):
             await rt.vectors.for_collection(name).delete()
-        if collections:
-            report.deleted["collection"] = len(collections)
+        dropped = len(collections) + await rt.vectors.drop_shared(tenant_uuid)
+        if dropped:
+            report.deleted["collection"] = dropped
 
         own = TenantNaming.object_prefix(rt.settings.oss_prefix) + "/"
         legacy = [f"{d.storage_prefix}/" for d in datasets if not d.storage_prefix.startswith(own)]

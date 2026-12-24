@@ -1,4 +1,4 @@
-"""技能状态机与发布流水线（真 Postgres 测试库 + moto 桶）。"""
+"""技能状态机与发布流水线（内存库 + moto 桶）。"""
 
 from __future__ import annotations
 

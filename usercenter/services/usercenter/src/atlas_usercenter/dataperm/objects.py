@@ -1,0 +1,84 @@
+"""数据编码、数据对象的查找：应用只碰得到登记在自己名下的编码。"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..db.models import App, DataObject, DataType
+from ..errors import Forbidden, NotFound
+
+__all__ = ["DataObjects"]
+
+
+class DataObjects:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def types_of(self, app: App, data_codes: Iterable[str]) -> dict[str, DataType]:
+        """{编码: 数据编码}；没登记的不在结果里，登记在别的应用名下的报错。"""
+        rows = {
+            t.code: t
+            for t in await self.session.scalars(
+                select(DataType).where(DataType.code.in_(set(data_codes)))
+            )
+        }
+        if any(t.app_uuid != app.uuid for t in rows.values()):
+            raise Forbidden("DATA_TYPE_NOT_OWNED", "数据编码不属于调用方应用")
+        return rows
+
+    async def type_of(self, app: App, data_code: str) -> DataType:
+        dt = (await self.types_of(app, [data_code])).get(data_code)
+        if dt is None:
+            raise NotFound("DATA_TYPE_NOT_FOUND", "数据编码不存在")
+        return dt
+
+    async def many(self, dt: DataType, data_ids: Iterable[str]) -> dict[str, DataObject]:
+        """{data_id: 数据}；还没登记的不在结果里。"""
+        rows = await self.session.scalars(
+            select(DataObject).where(
+                DataObject.data_type_uuid == dt.uuid, DataObject.data_id.in_(set(data_ids))
+            )
+        )
+        return {o.data_id: o for o in rows}
+
+    async def one(self, dt: DataType, data_id: str) -> DataObject | None:
+        return (await self.many(dt, [data_id])).get(data_id)
+
+    async def require(self, app: App, data_code: str, data_id: str) -> DataObject:
+        dt = await self.type_of(app, data_code)
+        obj = await self.one(dt, data_id)
+        if obj is None:
+            raise NotFound("DATA_NOT_FOUND", "数据不存在")
+        return obj
+
+    async def labels(self, objects: Iterable[DataObject]) -> dict[UUID, str]:
+        """审计里显示的名字：编码 · 数据名。"""
+        rows = list(objects)
+        codes = dict(
+            (
+                await self.session.execute(
+                    select(DataType.uuid, DataType.code).where(
+                        DataType.uuid.in_({o.data_type_uuid for o in rows})
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
+        return {o.uuid: f"{codes[o.data_type_uuid]} · {o.data_name or o.data_id}" for o in rows}
+
+    async def label(self, obj: DataObject) -> str:
+        return (await self.labels([obj]))[obj.uuid]
+
+    async def counts_by_type(self, dt_uuids: Iterable[UUID]) -> dict[UUID, int]:
+        """{数据编码: 登记了多少条数据}；没有数据的不在结果里。"""
+        rows = await self.session.execute(
+            select(DataObject.data_type_uuid, func.count())
+            .where(DataObject.data_type_uuid.in_(list(dt_uuids)))
+            .group_by(DataObject.data_type_uuid)
+        )
+        return {dt: int(n) for dt, n in rows}

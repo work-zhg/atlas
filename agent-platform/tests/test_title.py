@@ -62,7 +62,6 @@ async def _run_once(client: httpx.AsyncClient, thread_id: str) -> None:
     await wait_for_status(client, res.json()["run_id"])
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_new_thread_gets_generated_title(client: httpx.AsyncClient) -> None:
     """★ P5 完成标准：新会话自动有标题（平台服务模型配置了「会话标题」）。"""
     await bind_service_model("title", "claude-haiku-4-5")
@@ -79,7 +78,6 @@ async def test_new_thread_gets_generated_title(client: httpx.AsyncClient) -> Non
     assert after["title_source"] == "generated"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_manual_title_is_never_overwritten(client: httpx.AsyncClient) -> None:
     """★ 决策 5 的核心：用户改过的标题被自动生成冲掉是很恼人的 bug。"""
     thread_id = await _thread(client, title="我自己起的名字")
@@ -93,7 +91,6 @@ async def test_manual_title_is_never_overwritten(client: httpx.AsyncClient) -> N
     assert after["title_source"] == "manual"
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_title_generated_only_once(client: httpx.AsyncClient) -> None:
     """已有标题的会话不该每轮都重新生成 —— 既费钱又会来回变。"""
     thread_id = await _thread(client)
@@ -107,7 +104,6 @@ async def test_title_generated_only_once(client: httpx.AsyncClient) -> None:
     assert first == second
 
 
-@pytest.mark.usefixtures("clean_db")
 async def test_failed_turn_leaves_a_placeholder_title() -> None:
     """这一轮失败了、没生成标题：先放问题的开头，列表里不是一排「新对话」；仍是 pending，
     下一轮成功时照常生成正式标题（产品走查 2026-12-17 #2）。"""

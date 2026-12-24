@@ -32,7 +32,7 @@ from atlas_servicekit.logs import apply_levels
 from prometheus_client import REGISTRY
 from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
-from sqlalchemy import text
+from sqlalchemy import Column, Integer, MetaData, Table, event, insert, select
 from sqlalchemy.dialects import mysql, postgresql
 
 RID = "0123456789abcdef0123456789abcdef"
@@ -206,16 +206,19 @@ async def test_new_connections_use_the_current_login(monkeypatch: pytest.MonkeyP
     """换口令不用重启：旧的连接接着用，新建的连接用新口令。"""
     from atlas_servicekit.settings import Login
 
-    settings = DemoSettings()
-    url = "postgresql+asyncpg://nobody:wrong@localhost:5433/atlas_test"
-    login = Login("atlas", SecretStr("atlas"))
-    monkeypatch.setattr(DemoSettings, "database_login", lambda _self: login)
-    engine = make_engine(settings, url)
+    logins = [Login("demo_a", SecretStr("p1"))]
+    monkeypatch.setattr(DemoSettings, "database_login", lambda _self: logins[-1])
+    engine = make_engine(DemoSettings(), DemoSettings().database_url)
+    opened: list[dict[str, Any]] = []
+    event.listen(engine.sync_engine, "do_connect", lambda *a: opened.append(dict(a[3])))
     try:
-        async with engine.connect() as c:
-            assert (await c.execute(text("select current_user"))).scalar() == "atlas"
-            shown = (await c.execute(text("select current_setting('application_name')"))).scalar()
-            assert shown == f"demo@{socket.gethostname()}"[:63], "库里看得到连接是哪个副本的"
+        async with engine.connect():
+            logins.append(Login("demo_b", SecretStr("p2")))
+            async with engine.connect():
+                pass
+        assert [(c["user"], c["password"]) for c in opened] == [("demo_a", "p1"), ("demo_b", "p2")]
+        shown = opened[0]["server_settings"]["application_name"]
+        assert shown == f"demo@{socket.gethostname()}"[:63], "库里看得到连接是哪个副本的"
         limit = REGISTRY.get_sample_value("db_pool_connections_limit")
         assert limit is not None and limit >= 15
     finally:
@@ -223,24 +226,19 @@ async def test_new_connections_use_the_current_login(monkeypatch: pytest.MonkeyP
 
 
 async def test_a_request_is_one_transaction() -> None:
-    engine = make_engine(
-        DemoSettings(), "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_test"
-    )
+    engine = make_engine(DemoSettings(), DemoSettings().database_url)
     sessions = make_sessions(engine)
+    demo = Table("kit_demo", MetaData(), Column("n", Integer))
     try:
-        async with engine.begin() as c:
-            await c.execute(text("drop table if exists kit_demo"))
-            await c.execute(text("create table kit_demo (n int)"))
         with pytest.raises(RuntimeError):
             async with transaction(sessions) as session:
-                await session.execute(text("insert into kit_demo values (1)"))
+                await session.execute(insert(demo).values(n=1))
                 raise RuntimeError
         assert engine.sync_engine.pool.checkedout() == 0, "失败了连接也要马上还回去"  # type: ignore[attr-defined]
         async with transaction(sessions) as session:
-            await session.execute(text("insert into kit_demo values (2)"))
-        async with engine.begin() as c:
-            assert (await c.execute(text("select array_agg(n) from kit_demo"))).scalar() == [2]
-            await c.execute(text("drop table kit_demo"))
+            await session.execute(insert(demo).values(n=2))
+        async with engine.connect() as c:
+            assert (await c.scalars(select(demo.c.n))).all() == [2]
     finally:
         await engine.dispose()
 

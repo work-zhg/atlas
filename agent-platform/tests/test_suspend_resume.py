@@ -38,8 +38,6 @@ from tests.fake_uc import AS_USER
 
 from .fakes import JUDGE_MODEL, TurnModel, allow_judge, bind_allowing_judge, tool_call_chunk
 
-pytestmark = pytest.mark.usefixtures("clean_db")
-
 PARENT_MODEL = "claude-sonnet-5"
 CHILD_MODEL = "claude-haiku-4-5"
 

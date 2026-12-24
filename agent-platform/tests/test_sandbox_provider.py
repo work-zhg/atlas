@@ -2,7 +2,7 @@
 
 见 c4-model/agent/sandbox/code-sandbox-exec.html。整套沙箱组件（基座 → 通用供给 → 原生沙箱 →
 命令执行）对着假 OpenSandbox（tests/opensandbox_fake.py），
-命令真跑在 bash 里；登记在测试库，账本和活动在测试库的 Redis。
+命令真跑在 bash 里；登记、账本、活动在内存里的库和 Redis。
 
 被测的是协议与语义：后台提交、重放不重跑、断线用同一个游标接上、沙箱重启 / 替换、init 前断线、
 卡死（只信沙箱口径的 CPU）、取消、截断、重建提示与错误语义。真集群上的行为由部署后冒烟覆盖。
@@ -41,7 +41,7 @@ def ws() -> WorkspaceRef:
 
 
 @pytest.fixture
-async def redis(clean_db: None) -> AsyncIterator[Any]:
+async def redis() -> AsyncIterator[Any]:
     client = make_redis(get_settings())
     yield client
     await client.aclose()
@@ -55,7 +55,7 @@ def _sandbox(
     settings: dict[str, Any] | None = None,
     **kw: Any,
 ) -> ShellSandbox:
-    """run_id 随工作区唯一：执行账本在共用的测试库里，用例之间不能共用 (run, tool_call)。"""
+    """run_id 随工作区唯一：一个用例里开几个工作区时，执行账本不能共用 (run, tool_call)。"""
     c = component(fake, redis, **(settings or {}))
     kw.setdefault("polling", PollingPolicy(0.02, 0.05))
     kw.setdefault("spec", SandboxSpec())

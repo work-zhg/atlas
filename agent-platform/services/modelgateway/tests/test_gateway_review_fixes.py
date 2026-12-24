@@ -12,11 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import httpcore
 import httpx
+import mock_pg
 import pytest
 from atlas_base import uuid7
 from atlas_kmsclient import KmsClient
@@ -798,21 +800,29 @@ async def test_account_probe_handles_no_list_models_and_embedding_routes() -> No
         await client.aclose()
 
 
-async def test_partitions_are_made_ahead_and_the_current_month_is_never_dropped() -> None:
-    from datetime import UTC, datetime
+async def test_partitions_are_kept_by_the_database_functions() -> None:
+    """建、删分区由数据库函数做（运行账号没有建表的权限），这里只管传对日期。
+
+    函数本身在真的 PostgreSQL 上查：CI 的 scripts/check_migrations.py。
+    """
+    from datetime import UTC, datetime, timedelta, timezone
 
     from atlas_modelgateway.shared.partitions import PartitionKeeper
 
-    sm = get_sessionmaker()
-    keeper = PartitionKeeper(sm)
-    now = datetime.now(UTC)
-    old = datetime(2020, 11, 30, 23, tzinfo=UTC)
-    await keeper.ensure(old)  # 2020 年 11、12 月
-    await keeper.ensure(now)
-    await keeper.ensure(now)  # 有了就跳过
-    dropped = await keeper.drop_before(datetime(2020, 12, 15, tzinfo=UTC))
-    assert dropped == ["gw_model_call_202011"], "截止时间所在的月份还有没到期的，整块留着"
-    # 截止时间写错了（写成将来）：本月和以后的照样删不掉
-    dropped = await keeper.drop_before(datetime(2999, 1, 1, tzinfo=UTC))
-    assert "gw_model_call_202012" in dropped
-    assert not [name for name in dropped if name >= f"gw_model_call_{now:%Y%m}"]
+    asked: list[tuple[str, Any]] = []
+
+    def answer(name: str, *names: str) -> None:
+        def reply(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
+            asked.append((name, params["m"]))
+            return ["name"], [(n,) for n in names]
+
+        mock_pg.on_sql(f"gw_call_partitions_{name}(", reply)
+
+    answer("ensure")
+    answer("drop", "gw_model_call_202011")
+    keeper = PartitionKeeper(get_sessionmaker())
+    # 东八区的 12 月 1 日早上，按 UTC 还是 11 月
+    early = datetime(2020, 12, 1, 7, tzinfo=timezone(timedelta(hours=8)))
+    await keeper.ensure(early)
+    assert await keeper.drop_before(datetime(2020, 12, 15, tzinfo=UTC)) == ["gw_model_call_202011"]
+    assert asked == [("ensure", date(2020, 11, 30)), ("drop", date(2020, 12, 15))]
