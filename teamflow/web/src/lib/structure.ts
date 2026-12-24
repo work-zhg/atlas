@@ -1,5 +1,6 @@
 /**
- * 流程结构的读和改（和后端 atlas_teamflow/structure/flow.py 同一套规则）。
+ * 流程结构的读和改。规则和后端 atlas_teamflow/structure/flow.py 一样：两边都跑
+ * teamflow/testdata/flow-cases.json，改规则先改那里。
  *
  * ★ 依赖不存：一个步骤的每个节点接上一步的全部末端，并行组的轨道内顺序执行。
  * ★ 改结构的函数都返回新对象（不改入参），编排器直接拿去 setState。
@@ -126,19 +127,16 @@ export function appendToTrack(s: Structure, stepIndex: number, track: number): [
   return [out, id];
 }
 
-/** 删一个节点；并行组只剩一条轨道就退回单节点步骤，空轨道去掉 */
+/** 删一个节点；空轨道去掉，并行组只剩一条轨道就拆成顺序步骤 */
 export function removeNode(s: Structure, id: string): Structure {
   const out = clone(s);
   delete out.nodes[id];
-  out.flow = out.flow
-    .map((st): Step | null => {
-      if (st.type === "node") return st.id === id ? null : st;
-      const tracks = st.tracks.map((t) => ({ nodes: t.nodes.filter((n) => n !== id) })).filter((t) => t.nodes.length);
-      if (!tracks.length) return null;
-      if (tracks.length === 1 && tracks[0]!.nodes.length === 1) return { type: "node", id: tracks[0]!.nodes[0]! };
-      return { type: "parallel", tracks };
-    })
-    .filter((x): x is Step => x !== null);
+  out.flow = out.flow.flatMap((st): Step[] => {
+    if (st.type === "node") return st.id === id ? [] : [st];
+    const tracks = st.tracks.map((t) => ({ nodes: t.nodes.filter((n) => n !== id) })).filter((t) => t.nodes.length);
+    if (tracks.length === 1) return tracks[0]!.nodes.map((n) => ({ type: "node", id: n }));
+    return tracks.length ? [{ type: "parallel", tracks }] : [];
+  });
   // 第一个步骤的节点没有上游：不能有准入
   for (const n of heads(out.flow[0] ?? { type: "parallel", tracks: [] })) if (out.nodes[n]) out.nodes[n]!.admit = null;
   return out;

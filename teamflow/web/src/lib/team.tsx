@@ -9,9 +9,9 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { atLeast } from "./format";
+import { can } from "./access";
 import { useMe, useTeam, useTeams } from "./queries";
-import type { Level, Me, Team } from "./types";
+import type { Team } from "./types";
 
 const KEY = "teamflow.team";
 
@@ -53,18 +53,6 @@ export function useFollowTeam(teamId: string | undefined) {
   useEffect(() => {
     if (teamId && active && team && team.id !== teamId) setTeam(teamId);
   }, [teamId, active, team, setTeam]);
-}
-
-/** 能不能做：操作码 ∧ 团队级别（和后端 access/control.py 的 Action 一致） */
-export function can(me: Me | undefined, level: Level | null | undefined) {
-  const ops = new Set(me?.operations ?? []);
-  return {
-    configTeam: ops.has("team:config") && atLeast(level, "OWNER"),
-    configFlow: ops.has("flow:config") && atLeast(level, "OWNER"),
-    run: ops.has("process:run") && atLeast(level, "WRITE"),
-    view: ops.has("process:view") && atLeast(level, "READ"),
-    createTeam: ops.has("team:create"),
-  };
 }
 
 export function useCan() {

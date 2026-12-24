@@ -1,5 +1,6 @@
 /**
- * 流程表单的读和改（和后端 atlas_teamflow/structure/form.py 同一套规则）。
+ * 流程表单的读和改。字段类型、规则类型和后端 atlas_teamflow/structure/form.py 一样：两边都跑
+ * teamflow/testdata/flow-cases.json。
  *
  * ★ 表单 = 字段 + 规则。字段只管取值；哪一步必填、哪一步能改都是规则，按阶段（发起 + 每个节点）写，
  *   规则按 type 扩展。规则只在编排器的「表单」页签里配，「步骤」页签不配表单。
@@ -22,7 +23,7 @@ export const FIELD_TYPES: Record<FieldType, { name: string; icon: string; fit: s
   file: { name: "文件", icon: "file", fit: "流程文件里的文件" },
 };
 
-/** 规则类型：以后加新的就在这里多一项（后端 RULE_TYPES 也要登记） */
+/** 规则类型：以后加新的就在这里多一项（后端 RuleTypes 也要登记） */
 export const RULE_TYPES: Record<string, { name: string; tone: "req" | "edit"; desc: (st: FormStage) => string }> = {
   required: {
     name: "必填",

@@ -8,7 +8,8 @@
     存     库里存文本，字段写编码（gross_profit）；改显示名不影响
     用     每次用时解析成语法树；取数领域只从语法树生成 SQL，写的文字从不原样进查询
 
-和界面上的编辑器（report/web 的 expr.ts）同一套规则、同样的报错文字；服务端为准。
+和界面上的编辑器（report/web 的 expr.ts）同一套规则、同样的报错文字：两边都跑
+report/testdata/expr-cases.json，改规则先改那里。
 """
 
 from __future__ import annotations
@@ -116,6 +117,11 @@ def _is_cjk(ch: str) -> bool:
     return "一" <= ch <= "鿿"
 
 
+def _is_digit(ch: str) -> bool:
+    """中文输入法打出来的全角数字也认；² 这类不认（str.isdigit 会认）。"""
+    return "0" <= ch <= "9" or "０" <= ch <= "９"
+
+
 def _is_ascii_word(ch: str) -> bool:
     return ch.isascii() and (ch.isalnum() or ch == "_")
 
@@ -129,9 +135,9 @@ def _lex(src: str) -> list[_Tok]:
         if ch.isspace():
             i += 1
             continue
-        if ch.isdigit() or ch == ".":
+        if _is_digit(ch) or ch == ".":
             j = i
-            while j < n and (src[j].isdigit() or src[j] == "."):
+            while j < n and (_is_digit(src[j]) or src[j] == "."):
                 j += 1
             text = src[i:j]
             if not _NUM.fullmatch(text):
@@ -162,7 +168,7 @@ def _lex(src: str) -> list[_Tok]:
             continue
         op = _OPS.get(ch, ch)
         if op in "+-*/()":
-            toks.append(_Tok(op, i))
+            toks.append(_Tok(op, i, ch))
             i += 1
             continue
         raise ExprError(f"不认识「{ch}」：只能写 [字段]、数字、函数、+ − × ÷ 和括号", i)
@@ -285,8 +291,7 @@ class _Parser:
         ast = self.expr()
         x = self.peek()
         if x.t != "end":
-            shown = x.v if x.t in ("id", "num", "fld") else x.t
-            raise ExprError(f"「{shown}」前面少了运算符（+ − × ÷）", x.pos)
+            raise ExprError(f"「{x.v}」前面少了运算符（+ − × ÷）", x.pos)
         self.rules.aggregated(self.n_agg)
         return ast
 
@@ -331,7 +336,7 @@ class _Parser:
             self.rules.inside_function(x, self.in_agg)
             self.take()
             return self.col(x)
-        raise ExprError("表达式没写完" if x.t == "end" else f"这里不该是「{x.t}」", x.pos)
+        raise ExprError("表达式没写完" if x.t == "end" else f"这里不该是「{x.v}」", x.pos)
 
     def agg(self, x: _Tok) -> Node:
         fn = x.v.upper()

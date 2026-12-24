@@ -1,0 +1,39 @@
+{
+  "note": "流程结构和表单的规则：服务端 structure/、access/policy.py 和界面 web/src/lib/ 都跑这份用例。改规则先改这里，两边的测试都过才算改完。ancestors 近的在前。",
+  "deps": [
+    {"name": "空流程", "flow": [], "deps": {}, "ancestors": {}},
+    {"name": "一路顺序", "flow": [{"type": "node", "id": "a"}, {"type": "node", "id": "b"}, {"type": "node", "id": "c"}], "deps": {"a": [], "b": ["a"], "c": ["b"]}, "ancestors": {"a": [], "b": ["a"], "c": ["b", "a"]}},
+    {"name": "并行组：每条轨道接上一步，下一步等所有轨道", "flow": [{"type": "node", "id": "a"}, {"type": "parallel", "tracks": [{"nodes": ["b"]}, {"nodes": ["c", "d"]}]}, {"type": "node", "id": "e"}], "deps": {"a": [], "b": ["a"], "c": ["a"], "d": ["c"], "e": ["b", "d"]}, "ancestors": {"a": [], "b": ["a"], "c": ["a"], "d": ["c", "a"], "e": ["b", "d", "a", "c"]}},
+    {"name": "第一步就是并行组：不止一个起点", "flow": [{"type": "parallel", "tracks": [{"nodes": ["a"]}, {"nodes": ["b"]}]}, {"type": "node", "id": "c"}], "deps": {"a": [], "b": [], "c": ["a", "b"]}, "ancestors": {"a": [], "b": [], "c": ["a", "b"]}},
+    {"name": "两个并行组挨着：后一组的每条轨道都等前一组的全部", "flow": [{"type": "parallel", "tracks": [{"nodes": ["a"]}, {"nodes": ["b", "c"]}]}, {"type": "parallel", "tracks": [{"nodes": ["d"]}, {"nodes": ["e"]}]}], "deps": {"a": [], "b": [], "c": ["b"], "d": ["a", "c"], "e": ["a", "c"]}, "ancestors": {"a": [], "b": [], "c": ["b"], "d": ["a", "c", "b"], "e": ["a", "c", "b"]}}
+  ],
+  "remove": [
+    {"name": "单节点步骤直接去掉", "flow": [{"type": "node", "id": "a"}, {"type": "node", "id": "b"}, {"type": "node", "id": "c"}], "id": "b", "after": [{"type": "node", "id": "a"}, {"type": "node", "id": "c"}]},
+    {"name": "轨道空了就没有这条轨道", "flow": [{"type": "parallel", "tracks": [{"nodes": ["a"]}, {"nodes": ["b"]}, {"nodes": ["c"]}]}], "id": "b", "after": [{"type": "parallel", "tracks": [{"nodes": ["a"]}, {"nodes": ["c"]}]}]},
+    {"name": "只剩一条轨道：退回单节点步骤", "flow": [{"type": "node", "id": "a"}, {"type": "parallel", "tracks": [{"nodes": ["b"]}, {"nodes": ["c"]}]}], "id": "c", "after": [{"type": "node", "id": "a"}, {"type": "node", "id": "b"}]},
+    {"name": "只剩一条、里面有几个节点：拆成顺序步骤", "flow": [{"type": "parallel", "tracks": [{"nodes": ["a"]}, {"nodes": ["b", "c"]}]}, {"type": "node", "id": "d"}], "id": "a", "after": [{"type": "node", "id": "b"}, {"type": "node", "id": "c"}, {"type": "node", "id": "d"}]}
+  ],
+  "field_props": {
+    "text": ["max_length"],
+    "textarea": ["max_length"],
+    "number": ["max", "min", "precision", "unit"],
+    "date": [],
+    "select": ["options"],
+    "multiselect": ["options"],
+    "boolean": [],
+    "member": ["multiple"],
+    "url": [],
+    "file": ["multiple"]
+  },
+  "rule_types": [
+    "editable",
+    "required"
+  ],
+  "actions": {
+    "createTeam": ["team:create", null],
+    "configTeam": ["team:config", "OWNER"],
+    "configFlow": ["flow:config", "OWNER"],
+    "run": ["process:run", "WRITE"],
+    "view": ["process:view", "READ"]
+  }
+}

@@ -46,7 +46,7 @@
 | [12](12-unpaged-lists.md) | P2 | `agent-platform/services/agent/src/atlas_agent/repositories/agent.py:99` | 几个会增长的列表一次返回全部，也没有注明理由（已修）|
 | [13](13-metering-tasks-untracked.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/invocation.py:636` | 模型网关的扣费和释放并发格任务没有保存引用（已修）|
 | [14](14-feedback-reason-text.md) | P2 | `packages/chat-ui/src/chat/MessageActions.tsx:17` | 反馈原因直接存中文文案（已修）|
-| [15](15-rules-in-two-languages.md) | P3 | `teamflow/web/src/lib/structure.ts:2` | 同一套业务规则在前后端各实现一遍 |
+| [15](15-rules-in-two-languages.md) | P3 | `teamflow/web/src/lib/structure.ts:2` | 同一套业务规则在前后端各实现一遍（已修）|
 | [16](16-db-types-copies.md) | P3 | `agent-platform/services/mcpgateway/src/atlas_mcpgateway/db/types.py:1` | 数据库列类型和 UUIDv7 在各服务重复实现（已修）|
 | [17](17-kms-default-url.md) | P3 | `coderepo/services/coderepo/src/atlas_coderepo/settings.py:93` | 同一个 KMS 地址参数，各服务的默认值不同（已修）|
 | [18](18-company-server-default.md) | P3 | `agent-platform/mobile/src/lib/session.tsx:30` | 手机端默认服务器写死为公司线上地址（已修）|

@@ -1,6 +1,7 @@
 /**
  * 指标表达式在浏览器里的解析：编辑器边写边核对、着色、给提示。规则和报错文字和服务端
- * （atlas_report/datasets/expr.py）一样；保存时以服务端为准。
+ * （atlas_report/datasets/expr.py）一样：两边都跑 report/testdata/expr-cases.json，改规则先改那里。
+ * 保存时以服务端为准。
  */
 import type { FieldKind } from "./types";
 
@@ -38,6 +39,8 @@ export class ExprError extends Error {
 const OPS: Record<string, string> = { "×": "*", "÷": "/", "（": "(", "）": ")", "−": "-" };
 const isCjk = (ch: string) => ch >= "一" && ch <= "鿿";
 const isWord = (ch: string) => /[A-Za-z0-9_]/.test(ch);
+/** 中文输入法打出来的全角数字也认 */
+const isNum = (ch: string) => /[0-9０-９.]/.test(ch);
 
 export function lex(src: string): Token[] {
   const toks: Token[] = [];
@@ -48,11 +51,11 @@ export function lex(src: string): Token[] {
       i++;
       continue;
     }
-    if (/[0-9.]/.test(ch)) {
+    if (isNum(ch)) {
       let j = i;
-      while (j < src.length && /[0-9.]/.test(src[j]!)) j++;
+      while (j < src.length && isNum(src[j]!)) j++;
       const t = src.slice(i, j);
-      if (!/^(\d+(\.\d+)?|\.\d+)$/.test(t)) throw new ExprError(`数字「${t}」写得不对`, i);
+      if (!/^([0-9０-９]+(\.[0-9０-９]+)?|\.[0-9０-９]+)$/.test(t)) throw new ExprError(`数字「${t}」写得不对`, i);
       toks.push({ t: "num", pos: i, end: j, v: t });
       i = j;
       continue;
@@ -96,12 +99,11 @@ export interface Parsed {
   pos?: number;
   warnings: string[];
   cols: string[];
-  isRatio: boolean;
 }
 
 /** 只核对，不出语法树（SQL 在服务端生成） */
 export function check(src: string, fields: ExprField[]): Parsed {
-  const out: Parsed = { ok: false, warnings: [], cols: [], isRatio: false };
+  const out: Parsed = { ok: false, warnings: [], cols: [] };
   if (!src.trim()) return { ...out, error: "还没写表达式", pos: 0 };
   const byName = (v: string) => fields.find((f) => f.code === v) ?? fields.find((f) => f.label === v);
   try {
@@ -109,7 +111,6 @@ export function check(src: string, fields: ExprField[]): Parsed {
     let k = 0;
     let inAgg: string | null = null;
     let nAgg = 0;
-    let topDiv = false;
     const peek = (a = 0) => toks[Math.min(k + a, toks.length - 1)]!;
     const take = (t?: string) => {
       const x = peek();
@@ -117,7 +118,7 @@ export function check(src: string, fields: ExprField[]): Parsed {
       k++;
       return x;
     };
-    type N = { t: string; kind?: FieldKind; div?: boolean };
+    type N = { t: string; kind?: FieldKind };
     const col = (x: Token): N => {
       const f = byName(x.v);
       if (!f) throw new ExprError(`数据集里没有字段「${x.v}」`, x.pos);
@@ -149,7 +150,7 @@ export function check(src: string, fields: ExprField[]): Parsed {
         const op = take().t;
         unary();
         if (op === "/" && inAgg) divInAgg = true;
-        l = { t: "bin", div: op === "/" };
+        l = { t: "bin" };
       }
       return l;
     };
@@ -229,23 +230,15 @@ export function check(src: string, fields: ExprField[]): Parsed {
         colsInAgg.push({ kind: f.kind, name: f.label });
         return col(x);
       }
-      throw new ExprError(x.t === "end" ? "表达式没写完" : `这里不该是「${x.v || x.t}」`, x.pos);
+      throw new ExprError(x.t === "end" ? "表达式没写完" : `这里不该是「${x.v}」`, x.pos);
     };
-    // 顶层是不是「…/…」：比率推荐百分比
-    const top = toks.filter((t) => t.t === "/" || t.t === "(" || t.t === ")");
-    let depth = 0;
-    for (const t of top) {
-      if (t.t === "(") depth++;
-      else if (t.t === ")") depth--;
-      else if (depth === 0) topDiv = true;
-    }
     expr();
     const x = peek();
     if (x.t !== "end") {
-      throw new ExprError(`「${["id", "num", "fld"].includes(x.t) ? x.v : x.t}」前面少了运算符（+ − × ÷）`, x.pos);
+      throw new ExprError(`「${x.v}」前面少了运算符（+ − × ÷）`, x.pos);
     }
     if (!nAgg) throw new ExprError("至少要有一个函数，比如 SUM([销售额])", 0);
-    return { ...out, ok: true, isRatio: topDiv };
+    return { ...out, ok: true };
   } catch (e) {
     if (e instanceof ExprError) return { ...out, ok: false, error: e.message, pos: e.pos, warnings: [] };
     throw e;
