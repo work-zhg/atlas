@@ -12,6 +12,7 @@
 | [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
 | [@atlas/shell-ui](../../packages/shell-ui/README.md) | 顶栏：切换应用、头像、个人中心地址 |
 | [@atlas/chat-ui](../../packages/chat-ui/README.md) | 对话界面 |
+| [@atlas/ops-ui](../../packages/ops-ui/README.md) | 运营应用的外壳、登录和模块权限、系统参数 / 系统任务 / 份额三个通用页 |
 | [@atlas/appconfig-ui](../../packages/appconfig-ui/README.md)、[@atlas/jobs-ui](../../packages/jobs-ui/README.md) | 系统参数面板、定时任务面板 |
 | [@atlas/model-params-ui](../../packages/model-params-ui/README.md)、[@atlas/mcp-forms-ui](../../packages/mcp-forms-ui/README.md) | 模型参数、MCP 服务的表单 |
 
@@ -76,6 +77,19 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 | [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径和构建时的地址 |
 | [deploy/services/](../../deploy/services/) | `<产品>-web.yaml`：端口和页面前缀 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
+
+## 运营应用
+
+给平台运营人员用的页面，**一个系统一个应用，归这个系统的团队**，和给企业用的页面分开。运营中心（[opscenter/web/](../../opscenter/web/)）只放跨系统的事：租户、自助注册、初始化总览、接入的系统、运营审计。
+
+判断放哪：只调一个系统的运营接口，就放这个系统的应用；要编排几个系统，才放运营中心。
+
+- 位置：`<产品>/ops-web/`；Agent 平台的几个服务在 `agent-platform/ops-web/<系统编码>/`。
+- 编码用 [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 里登记的，站点名 `<编码>-ops-web`、页面 `/<编码>-ops-ui`，运营中心按这个规则跳过去。
+- 接口都经运营服务：`sys("<编码>").get(…)`。权限、签名、审计在那里做，页面不直连自己的后端；要新接口，先在运营服务的 `proxy_rule` 白名单里放行。
+- 跳到别的运营应用用原生 `<a href={opsUrl("<编码>", "/路径")}>`：它们是不同的站点，Next 的 `Link` 会加上自己的前缀。
+
+新建一个：照[知识库的](../../agent-platform/ops-web/knowledge/)抄一份，改 `src/ops.ts`（编码、名称、菜单）和端口，再按上表登记 workspace、镜像、部署、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
 
 ## 提交前
 

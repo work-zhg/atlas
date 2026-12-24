@@ -1,0 +1,4 @@
+# 用户中心运营的页面：只给平台运营人员，接口经运营服务（opscenter）
+site: usercenter-ops-web
+port: 3310
+path: /usercenter-ops-ui

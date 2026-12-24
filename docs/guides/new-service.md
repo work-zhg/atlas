@@ -91,7 +91,7 @@ class DemoSettings(ServiceSettings):
 
 | 用到 | 登记 |
 |---|---|
-| 运营中心（开通企业、改系统参数） | [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 的 `SYSTEMS`、同目录 `settings.py` 的 `demo_url`、[opscenter.json](../../deploy/local/params/opscenter.json) 的地址、[secrets.sh](../../deploy/local/secrets.sh) 的运营密钥 |
+| 运营中心（开通企业、改系统参数） | [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 的 `SYSTEMS`、同目录 `settings.py` 的 `demo_url`、[opscenter.json](../../deploy/local/params/opscenter.json) 的地址、[secrets.sh](../../deploy/local/secrets.sh) 的运营密钥；再给它建一个运营应用，见 [frontend.md](frontend.md) 的「运营应用」 |
 | 用 KMS 加密 | [kms-keys.json](../../deploy/local/kms-keys.json)：密钥编码和调用方 |
 | 用户中心的权限 | 操作码、数据编码由运营人员在运营中心录入；要录什么写进服务 README 的「用户中心登记」 |
 | 给数据平台交数据 | 服务里的 `exports.py`，见[数据平台 README](../../dataplatform/services/dataplatform/README.md) |

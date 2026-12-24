@@ -1,0 +1,4 @@
+# Atlas 运营的页面：只给平台运营人员，接口经运营服务（opscenter）
+site: atlas-ops-web
+port: 3311
+path: /atlas-ops-ui

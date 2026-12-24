@@ -10,8 +10,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Checkbox, Tag } from "antd";
 
-import { SystemIcon } from "@/components/common";
-import { api } from "@/lib/api";
+import { api, SystemIcon } from "@atlas/ops-ui";
 
 export interface SetupItem {
   system: string;

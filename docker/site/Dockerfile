@@ -1,4 +1,4 @@
-# 一个前端站点的镜像。七个站点共用这一份，不同的地方由 scripts/images.py 按 deploy/images.yaml 传进来。
+# 一个前端站点的镜像。所有站点共用这一份，不同的地方由 scripts/images.py 按 deploy/images.yaml 传进来。
 #
 # ★ 构建目录由 scripts/images.py 备好，不是仓库根：scripts/images.py build report-web
 #     manifests/   workspace 的定义、锁文件、这个站点和它用到的共享包的 package.json

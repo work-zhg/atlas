@@ -1,5 +1,5 @@
 # 前端 workspace：一份锁文件、依赖只装一次，同版本只有一个实例 ——
-# 共享包 @atlas/web-core、@atlas/ui、@atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、@atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui 与 Atlas / 用户中心 / TeamFlow / 运营中心 / 密钥管理 / 代码仓库 / 报表平台用的是同一个 React / antd / react-query。
+# 共享包 @atlas/web-core、@atlas/ui、@atlas/chat-ui、@atlas/appconfig-ui、@atlas/jobs-ui、@atlas/shell-ui、@atlas/model-params-ui、@atlas/mcp-forms-ui、@atlas/ops-ui 与 Atlas / 用户中心 / TeamFlow / 运营中心 / 密钥管理 / 代码仓库 / 报表平台用的是同一个 React / antd / react-query。
 # ★ 手机 App（agent-platform/mobile）独立安装，不在此列：RN 要求的 React 版本不一样。
 packages:
   - agent-platform/web
@@ -9,6 +9,13 @@ packages:
   - kms/web
   - coderepo/web
   - report/web
+  # 各系统的运营应用，归各产品
+  - agent-platform/ops-web/*
+  - usercenter/ops-web
+  - teamflow/ops-web
+  - coderepo/ops-web
+  - report/ops-web
+  - dataplatform/ops-web
   - packages/*
 
 # pnpm 11：未决的原生构建许可是硬错误（ERR_PNPM_IGNORED_BUILDS），必须显式表态。

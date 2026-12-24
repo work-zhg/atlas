@@ -11,7 +11,7 @@
 | 业务系统交数据的约定（导出视图、清单）`atlas_dataexport` | `infra-platform/libs/dataexport/` |
 | 各业务系统的导出声明 | 各服务包里的 `exports.py`（模型网关、用户中心、Agent 服务） |
 | 同步镜像（精简的 SeaTunnel） | `docker/seatunnel/` |
-| 页面 | 运营中心的「数据平台」：`opscenter/web/src/app/(console)/data/` |
+| 页面 | 数据平台运营 `/dataplatform-ops-ui`：`dataplatform/ops-web/` |
 | 部署 | `deploy/local/{60-starrocks,62-dataplatform}.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
 
 ## 一天的数据怎么走
@@ -40,7 +40,7 @@
 - 只读一天的数据：`WHERE biz_date = :biz_date`；
 - `publish: true` 的才会给企业看，它必须有 `tenant_uuid` 列。
 
-**口径改了**：改 SQL 发版，然后在运营中心「补数据」把要重算的日期补一遍。
+**口径改了**：改 SQL 发版，然后在数据平台运营「补数据」把要重算的日期补一遍。
 
 ## 接口
 

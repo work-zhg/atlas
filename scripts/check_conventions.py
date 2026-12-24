@@ -232,7 +232,7 @@ def check_python(path: str, source: str) -> list[str]:
 # ───────────────────────────── 前端
 
 
-_APP_SRC = re.compile(r"(^|/)web/src/")
+_APP_SRC = re.compile(r"(^|/)(web|ops-web(/[a-z]+)?|packages/ops-ui)/src/")
 #: 把报错的原话直接放到界面上：提示、属性、标签里、模板字符串里
 _RAW_ERROR = re.compile(
     r"message\.error\([^;\n]*\b(?:e|err|\w*[eE]rror)(?: as \w+\))?\??\.message\b"

@@ -1,19 +1,15 @@
+import { OpsDocument } from "@atlas/ops-ui/src/document";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
-import "@ant-design/v5-patch-for-react-19";
+import { Console } from "@/components/Console";
 
-import { Providers } from "@/lib/providers";
-import "@atlas/ui/src/theme/tokens.css";
-import "./globals.css";
+export const metadata: Metadata = { title: "运营中心", description: "管平台本身：租户、自助注册、接入的系统、运营审计" };
 
-export const metadata: Metadata = { title: "运营中心", description: "管平台本身：租户、应用目录、容量、运行环境" };
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="zh-CN">
-      <body>
-        <Providers>{children}</Providers>
-      </body>
-    </html>
+    <OpsDocument>
+      <Console>{children}</Console>
+    </OpsDocument>
   );
 }

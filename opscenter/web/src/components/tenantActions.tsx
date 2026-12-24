@@ -15,9 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, OWNER_TIP, OnceBox } from "@/components/common";
-import { api } from "@/lib/api";
-import type { Tenant } from "@/lib/types";
+import { api, ErrorBox, OBSERVER_TIP, OnceBox, OWNER_TIP, type Tenant } from "@atlas/ops-ui";
 
 export function useTenantActions(admin: boolean, owner: boolean) {
   const qc = useQueryClient();

@@ -1,5 +1,5 @@
-"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营中心「系统参数 ›
-运营中心」改（经自己的运营接口 /ops/v1/configs），LiveParams 跟着刷新。
+"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营中心自己的
+「系统参数」页改（经自己的运营接口 /ops/v1/configs），LiveParams 跟着刷新。
 
 ★ 应用配置的表和运营库在同一个库里（库自带迁移，版本表单独一张）。
 """
