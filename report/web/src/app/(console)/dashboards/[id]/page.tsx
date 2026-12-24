@@ -6,7 +6,7 @@
  * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
  * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
  */
-import { errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
+import { ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { saveFile } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
@@ -16,7 +16,7 @@ import { useEffect, useState } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { ChartCard, useChartData } from "@/components/ChartCard";
-import { ErrorBox, FailureView } from "@/components/common";
+import { FailureView } from "@/components/common";
 import { FilterBar, defaultValues, type FilterValues } from "@/components/FilterBar";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";

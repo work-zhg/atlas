@@ -1,18 +1,13 @@
 "use client";
 
-/** 各运营应用共用的小件：方形图标、报错、用量条、只显示一次的凭据。
+/** 各运营应用共用的小件：方形图标、用量条、只显示一次的凭据。
  *  样子与 Atlas、用户中心同一套（agent-platform/doc/prototype/opscenter.html）。 */
-import { colorOf, errorText, Icon, type IconName } from "@atlas/ui";
+import { colorOf, Icon, type IconName } from "@atlas/ui";
 import { Alert, Button, Tag, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { bytes, limit } from "./format";
 import type { Quota } from "./types";
-
-export function ErrorBox({ error }: { error: unknown }) {
-  if (!error) return null;
-  return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
-}
 
 /** 方形图标：租户、系统、技能等 */
 export function SquareIcon({ icon, size = 36, color }: { icon: IconName; size?: number; color?: string }) {

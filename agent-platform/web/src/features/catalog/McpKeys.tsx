@@ -171,17 +171,18 @@ function UserKeys({ me }: { me: GwMe }) {
       sub="在 Claude Code、Cursor 这类工具里使用平台上的服务。公开的服务马上能用，需授权的服务由服务负责人或管理员授权"
       action={
         !own &&
-        !myQ.isPending && (
+        myQ.isSuccess && (
           <Button type="primary" icon={<Icon name="plus" size={14} />} loading={mine.apply.isPending} onClick={apply}>
             申请用户 Key
           </Button>
         )
       }
     >
-      {myQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(myQ.error)} />}
       <DataTable<GwKey>
         rowKey="id"
         loading={myQ.isPending || (me.can_manage && allQ.isPending)}
+        error={myQ.error ?? allQ.error}
+        onRetry={() => void Promise.all([myQ.refetch(), me.can_manage && allQ.refetch()])}
         dataSource={rows}
         pagination={me.can_manage && pagination(allQ.data?.total)}
         empty={own || me.can_manage ? "还没有用户 Key" : "你还没有用户 Key，点右上角申请"}

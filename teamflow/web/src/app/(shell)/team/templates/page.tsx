@@ -7,14 +7,14 @@ import { App, Button, Input, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Empty, Icon, Loading, Page } from "@/components/ui";
+import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useTemplates } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
 
 export default function TemplatesPage() {
-  const { team, loading } = useCurrentTeam();
+  const { team, loading, error, retry } = useCurrentTeam();
   const can = useCan();
   const router = useRouter();
   const { message } = App.useApp();
@@ -24,7 +24,8 @@ export default function TemplatesPage() {
   const [name, setName] = useState("");
 
   if (loading) return <Loading />;
-  if (!team) return null;
+  if (error) return <LoadError error={error} onRetry={retry} />;
+  if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
   if (!can.configFlow)
     return (
       <Page>
@@ -63,6 +64,8 @@ export default function TemplatesPage() {
       />
       {list.isPending ? (
         <Loading />
+      ) : list.isLoadingError ? (
+        <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : !rows.length ? (
         <div className="card">
           <Empty icon="list" title="还没有流程模板">从流程市场拷贝一个改改，或者空白新建</Empty>

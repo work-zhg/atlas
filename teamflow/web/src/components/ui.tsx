@@ -119,14 +119,14 @@ export function Loading() {
 export function LoadError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 403 || status === 404)
-    return <Result status="404" title="看不到这个页面" subTitle={errorText(error)} style={{ marginTop: 60 }} />;
+    return <Result status="404" title="看不到这个页面" subTitle={errorText(error)} style={{ margin: "60px auto 0" }} />;
   return (
     <Result
       status="warning"
       title={status >= 500 || !status ? "服务暂时不可用" : "加载失败"}
       subTitle={status ? errorText(error) : "后端没有响应，请稍后重试"}
       extra={onRetry && <Button onClick={onRetry}>重试</Button>}
-      style={{ marginTop: 60 }}
+      style={{ margin: "60px auto 0" }}
     />
   );
 }

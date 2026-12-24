@@ -16,11 +16,13 @@ export function useInstances() {
 }
 
 /** 路由里的当前实例：/i/{实例}/… */
-export function useCurrentInstance(): { id: string | undefined; instance: Instance | undefined; loading: boolean } {
+export function useCurrentInstance() {
   const params = useParams<{ instance?: string }>();
   const id = params?.instance;
-  const { data, isLoading } = useInstances();
-  return { id, instance: data?.find((i) => i.instance_uuid === id), loading: isLoading };
+  const { data, isLoading, isLoadingError, error, refetch } = useInstances();
+  const instance: Instance | undefined = data?.find((i) => i.instance_uuid === id);
+  // error：实例列表没取到，不能当成「没有这个实例」
+  return { id, instance, loading: isLoading, error: isLoadingError ? error : null, retry: () => void refetch() };
 }
 
 export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", WRITE: "读写", OWNER: "Owner" };

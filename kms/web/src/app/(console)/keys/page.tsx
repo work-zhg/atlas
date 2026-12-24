@@ -111,7 +111,7 @@ export default function KeysPage() {
           style={{ marginBottom: 8 }}
           message={
             <>
-              <b>{k.code}</b> 的 v{version} 待销毁，{date(destroy_after)} 到期（还有 {daysUntil(destroy_after)} 天）。到期后用 v{version}
+              <b>{k.code}</b> 的 v{version} 待销毁，{date(destroy_after)} 到期（还有 {daysUntil(destroy_after)} 天）。到期后用 v{version}{" "}
               加密、没换新的数据永远解不开。
               <Link href={`/keys/${k.id}`} style={{ marginLeft: 6 }}>
                 去看看 →

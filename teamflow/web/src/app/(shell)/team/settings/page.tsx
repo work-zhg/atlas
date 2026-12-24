@@ -8,16 +8,17 @@ import { App, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Empty, Icon, Loading, Page } from "@/components/ui";
+import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCan, useCurrentTeam } from "@/lib/team";
 import type { Team } from "@/lib/types";
 
 export default function TeamSettings() {
-  const { team, loading } = useCurrentTeam();
+  const { team, loading, error, retry } = useCurrentTeam();
   const can = useCan();
   if (loading) return <Loading />;
-  if (!team) return null;
+  if (error) return <LoadError error={error} onRetry={retry} />;
+  if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
   if (!can.configTeam)
     return (
       <Page>

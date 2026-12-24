@@ -5,7 +5,7 @@
  * 继承来的授权写明来自哪个部门，点击跳过去；只能在来源处撤销。
  * ?subject=dept:<id> | user:<id> 直接定位（组织架构、人员详情的「授权」按钮带）。
  */
-import { DataTable, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Tree } from "antd";
 import Link from "next/link";
@@ -79,7 +79,9 @@ function BySubject() {
           </div>
           <div className="uc-panel-body">
             {mode === "dept" ? (
-              treeData.length > 0 && (
+              depts.isLoadingError ? (
+                <ErrorBox error={depts.error} onRetry={() => void depts.refetch()} />
+              ) : treeData.length > 0 && (
                 <Tree
                   blockNode
                   treeData={treeData}
@@ -101,9 +103,7 @@ function BySubject() {
         {current ? (
           <SubjectPanel subject={current} onJump={(s) => (setMode(s.type), setSubject(s))} />
         ) : (
-          <Card>
-            <Empty description="先在左边搜一个人" />
-          </Card>
+          <Card>{mode === "user" ? <Empty description="先在左边搜一个人" /> : <Empty description="先在左边选一个部门" />}</Card>
         )}
       </div>
     </>
@@ -151,7 +151,7 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             title: kind === "role" ? "角色" : "岗位",
             render: (_, g) => (
               <>
-                <b className="uc-nw">{g.target.name}</b>
+                <b>{g.target.name}</b>
                 <div className="uc-sub">{kind === "role" ? g.target.app : <span className="uc-mono">{g.target.code}</span>}</div>
               </>
             ),
@@ -160,7 +160,7 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             title: "来源",
             render: (_, g) => (
               <>
-                <span className="uc-nw">
+                <span>
                   {own.includes(g) ? (
                     subject.type === "dept" ? (
                       `本部门 · ${g.include_sub ? "含下级部门" : "仅本部门"}`
@@ -198,7 +198,7 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
                   />
                 )
               ) : (
-                <span className="uc-sub">在来源处管理</span>
+                <span className="uc-sub uc-nw">在来源处管理</span>
               ),
           },
         ]}

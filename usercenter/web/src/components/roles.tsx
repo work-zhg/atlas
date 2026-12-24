@@ -4,7 +4,7 @@
  * 角色（「权限 › 角色」）：角色属于应用，只能包含该应用的操作与菜单。
  * 原来在「应用 › 应用详情 › 角色」页签里，挪到权限下集中管理（应用详情的「操作」页签有入口跳过来）。
  */
-import { DataTable, errorText, Icon, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -121,7 +121,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
     onSuccess: () => (qc.invalidateQueries({ queryKey: ["role", roleId] }), refreshLists(), message.success("已保存；拥有者的权限随之更新")),
     onError: (e) => message.error(errorText(e)),
   });
-  if (!r) return <Card loading />;
+  if (!r) return role.error ? <ErrorBox error={role.error} onRetry={() => void role.refetch()} /> : <Card loading />;
 
   async function remove() {
     const pre = await api.del(`/roles/${roleId}`, { dry_run: true });

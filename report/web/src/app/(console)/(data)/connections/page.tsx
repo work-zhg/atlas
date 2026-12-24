@@ -5,24 +5,13 @@
  * 表能展开看字段，「新建数据集」直接进向导的第二步。
  * 平台提供的连接只能看表、建数据集：没有编辑和删除，也不显示地址和账号。
  */
-import {
-  DataTable,
-  EmptyState,
-  errorText,
-  Icon,
-  ListToolbar,
-  LOCAL_PAGING,
-  PageHead,
-  RowActions,
-  SearchInput,
-} from "@atlas/ui";
+import { DataTable, EmptyState, ErrorBox, errorText, Icon, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Result, Spin, Tooltip } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { ConnectionModal, KindBadge } from "@/components/ConnectionModal";
-import { ErrorBox } from "@/components/common";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { api } from "@/lib/api";
 import { useConnections, useMe, useTables } from "@/lib/hooks";
@@ -78,7 +67,7 @@ export default function Page() {
 
 function ConnectionsPage() {
   const { data: me, isLoading: meLoading } = useMe();
-  const { data: conns = [], isLoading, error } = useConnections(!!me?.manager);
+  const { data: conns = [], isLoading, isLoadingError, error, refetch } = useConnections(!!me?.manager);
   const qc = useQueryClient();
   const router = useRouter();
   const params = useSearchParams();
@@ -142,10 +131,10 @@ function ConnectionsPage() {
           </Button>
         }
       />
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={() => void refetch()} />
       {isLoading ? (
         <Spin />
-      ) : conns.length === 0 ? (
+      ) : isLoadingError ? null : conns.length === 0 ? (
         <div className="rp-panel">
           <EmptyState action={<Button onClick={() => setEditing("new")}>添加分析库</Button>}>
             还没有分析库。填地址和一个只读账号就能接上

@@ -447,6 +447,12 @@ interface TreeProps {
 export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPick, picked, meta }: TreeProps) {
   const q = useSpace(processId, dir);
   if (q.isPending) return depth ? null : <Skeleton active paragraph={{ rows: 4 }} />;
+  if (q.isLoadingError)
+    return (
+      <div className="xs" role="alert" style={{ paddingLeft: indent(depth) + STEP, color: "var(--danger)" }}>
+        没有取到文件：{errorText(q.error)} <a onClick={() => void q.refetch()}>重试</a>
+      </div>
+    );
   const entries = [...(q.data?.entries ?? [])].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
   if (!entries.length) return depth ? null : <AntEmpty description="还没有文件" image={AntEmpty.PRESENTED_IMAGE_SIMPLE} />;
   return (

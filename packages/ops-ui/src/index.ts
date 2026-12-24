@@ -2,7 +2,7 @@
 
 export { api, capacityOps, opsEndpoint, opsOf, UC, uc } from "./api";
 export {
-  AppIcon, CopyAll, ErrorBox, OBSERVER_TIP, OnceBox, OneTimeSecret, OWNER_TIP, QUOTA_LABEL, quotaFields, quotaText, ResultTag, SquareIcon, SystemIcon, UsageBar,
+  AppIcon, CopyAll, OBSERVER_TIP, OnceBox, OneTimeSecret, OWNER_TIP, QUOTA_LABEL, quotaFields, quotaText, ResultTag, SquareIcon, SystemIcon, UsageBar,
 } from "./common";
 export { OperatorGate, ServiceConsole, type OpsApp } from "./console";
 export { bytes, dateTime, GB, limit } from "./format";

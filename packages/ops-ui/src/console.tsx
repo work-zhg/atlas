@@ -5,12 +5,12 @@
  * 没登录（401，刷新也不行）→ 整页跳统一登录页；不是系统租户的人（403 NOT_OPERATOR）→ 说明怎么开通；
  * 没有这个系统的运营模块 → 说明找谁要。只管显示，接口由运营服务再判一次。
  */
+import { ErrorBox } from "@atlas/ui";
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
 import { ApiError, loginUrl, logout } from "@atlas/web-core";
 
-import { ErrorBox } from "./common";
 import { Frame, type NavLink } from "./frame";
 import { opsUrl, OPSCENTER } from "./links";
 import { access, useMe, useSystems } from "./session";
@@ -57,7 +57,7 @@ export function ServiceConsole({ app, side, children }: { app: OpsApp; side?: Re
       {(me, systems) => {
         const system = systems.find((s) => s.code === app.system);
         const back = <a href={opsUrl(OPSCENTER)}>回运营中心</a>;
-        if (!system) return <Result status="404" title={`这套环境没有部署${app.title}`} extra={back} />;
+        if (!system) return <Result status="404" title={`这套环境没有部署「${app.title}」`} extra={back} />;
         if (!access(me, systems).read(system.module))
           return <Result status="403" title={`你没有${app.title}的权限`} subTitle={`请找系统租户的管理员，在用户中心授「${system.name}运营」`} extra={back} />;
         return (

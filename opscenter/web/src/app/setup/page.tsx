@@ -5,8 +5,8 @@
  *
  * ★ 初始化项由各系统定义，这里只读：开通租户、注册方案里逐项勾选做不做；内容在各系统自己的运营应用里改。
  */
-import { ErrorBox, opsUrl, SystemIcon } from "@atlas/ops-ui";
-import { DataTable, PageHead } from "@atlas/ui";
+import { opsUrl, SystemIcon } from "@atlas/ops-ui";
+import { DataTable, ErrorBox, PageHead } from "@atlas/ui";
 import { Alert, Tag } from "antd";
 
 import { useSetupItems } from "@/components/setup";

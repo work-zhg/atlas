@@ -30,11 +30,22 @@ export interface DataTableProps<T extends AnyObject> extends Omit<TableProps<T>,
   inset?: boolean;
 }
 
+/** 没写宽度的列最窄到这里（含左右留白，约四个字）。不设的话，旁边的列内容一长，这一列会被挤成一字一行 */
+const MIN_WIDTH = 88;
+
+/** 浏览器只把 width 当成「最好这么宽」，放不下时照样往下压；同时写成最小宽度才算数 */
+function withMinWidth<T extends AnyObject>(columns: TableProps<T>["columns"]): TableProps<T>["columns"] {
+  return columns?.map((c) =>
+    "children" in c || c.minWidth || !c.title ? c : { ...c, minWidth: typeof c.width === "number" ? c.width : MIN_WIDTH },
+  );
+}
+
 /**
  * 表格：全平台只用这一个，不直接用 antd 的 Table（尺寸、外框、空状态、分页条在这里统一）。
  *
  * ★ 数据会越来越多的列表必须服务端分页：配 usePaging，把 pagination(total) 传进来。
  *   不传就是不分页，只给数量有上限的（几条配置、一条记录的几个版本）。
+ * ★ 内容放不下时在表格里左右滚动，不会把后面的列撑到框外。
  */
 export function DataTable<T extends AnyObject>({
   empty = "暂无数据",
@@ -44,6 +55,7 @@ export function DataTable<T extends AnyObject>({
   onOpen,
   onRow,
   inset,
+  columns,
   pagination = false,
   ...rest
 }: DataTableProps<T>) {
@@ -52,6 +64,7 @@ export function DataTable<T extends AnyObject>({
   const table = (
     <Table<T>
       {...rest}
+      columns={withMinWidth(columns)}
       size={inset ? "small" : "middle"}
       loading={loading}
       pagination={pagination}
@@ -73,7 +86,7 @@ export function DataTable<T extends AnyObject>({
       }
     />
   );
-  const body = inset ? table : <div className={styles.frame}>{table}</div>;
+  const body = <div className={inset ? styles.table : `${styles.table} ${styles.frame}`}>{table}</div>;
   if (error == null || !hasRows) return body;
   return (
     <>

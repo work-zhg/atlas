@@ -1,8 +1,8 @@
 "use client";
 
 /** 企业添加的模型：选一个企业，看它从模型市场添加了哪些，调上限、撤回。运营中心的租户详情带 ?tenant= 链过来。 */
-import { ErrorBox, useAccess, useTenants, useTenantsById } from "@atlas/ops-ui";
-import { ListToolbar, PageHead, useDebounced } from "@atlas/ui";
+import { useAccess, useTenants, useTenantsById } from "@atlas/ops-ui";
+import { ErrorBox, ListToolbar, PageHead, useDebounced } from "@atlas/ui";
 import { Empty, Select } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";

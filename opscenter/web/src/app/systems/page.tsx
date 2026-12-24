@@ -5,12 +5,12 @@
  * 有哪些系统、能力随版本定（atlas_opscenter/systems.py），后端地址在运营中心自己的「系统参数」里改。
  * 运营中心用各自的运营密钥签名调它们的运营接口。
  */
-import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
+import { CardGrid, ErrorBox, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { App, Button, Tag, Tooltip } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { api, ErrorBox, OPSCENTER, opsUrl, SystemIcon, TENANT_MODULE, useAccess, useSystems } from "@atlas/ops-ui";
+import { api, OPSCENTER, opsUrl, SystemIcon, TENANT_MODULE, useAccess, useSystems } from "@atlas/ops-ui";
 
 /** 能力 → 名称：这个系统的运营应用里能管什么 */
 const CAPS: Record<string, string> = {

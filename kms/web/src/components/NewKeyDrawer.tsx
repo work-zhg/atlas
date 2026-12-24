@@ -5,6 +5,7 @@
  * KMS 不认识应用：没有「所属系统」，也不登记调用方；接一个新应用只要建密钥、写上它的编码。
  * 建好同时生成 v1 当主版本；建的人在用户中心成为这把密钥的 Owner。
  */
+import { ErrorBox } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Input, Space } from "antd";
 import { useRouter } from "next/navigation";
@@ -14,7 +15,7 @@ import { api } from "@/lib/api";
 import { KEY_RE } from "@/lib/format";
 
 import { CallersMatrix, cleanMatrix, type Matrix } from "./CallersMatrix";
-import { ErrorBox, Hint } from "./common";
+import { Hint } from "./common";
 
 export function NewKeyDrawer({
   open,

@@ -6,13 +6,13 @@
  * 停用先挡用户中心的入口再停用各系统；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
  * 补做初始化：对已有的企业再做选中的初始化项（做过的回「以前做过」，上次跳过的再试一次）。
  */
-import { DataTable, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Modal, Space, Switch, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { api, AppIcon, capacityOps, dateTime, ErrorBox, OBSERVER_TIP, opsUrl, type Quota, QUOTA_LABEL, quotaFields, QuotaModal, SystemIcon, type SystemInfo, systemName, type Tenant, TENANT_MODULE, uc, type Usage, UsageBar, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
+import { api, AppIcon, capacityOps, dateTime, OBSERVER_TIP, opsUrl, type Quota, QUOTA_LABEL, quotaFields, QuotaModal, SystemIcon, type SystemInfo, systemName, type Tenant, TENANT_MODULE, uc, type Usage, UsageBar, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
 
 import { type SetupSelection, SetupReport, SetupSwitches, useSetupItems } from "@/components/setup";
 import { Expiry, Seats, TenantIcon, TenantTags } from "@/components/tenant";

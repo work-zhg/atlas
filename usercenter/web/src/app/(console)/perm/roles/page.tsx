@@ -4,7 +4,7 @@
  * 权限 › 角色：全部应用的角色集中在这里 —— 左边按应用分组（可筛选应用），右边看 / 改一个角色。
  * ?app=<应用 id> 预先筛好（应用详情「操作」页签跳过来时带）。
  */
-import { Icon, PageHead } from "@atlas/ui";
+import { ErrorBox, Icon, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Empty, Select, Spin, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -104,7 +104,10 @@ function RolesInner() {
             onDeleted={() => setSel(undefined)}
           />
         ) : (
-          <Card>{!all.isLoading && <Empty description="还没有角色：先在应用的「操作」里登记操作，再新建角色" />}</Card>
+          <Card>
+            <ErrorBox error={all.error} onRetry={() => void all.refetch()} />
+            {all.isSuccess && <Empty description="还没有角色：先在应用的「操作」里登记操作，再新建角色" />}
+          </Card>
         )}
       </div>
       {form.open && (

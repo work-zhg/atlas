@@ -10,8 +10,8 @@
  *   写进初始化结果，不卡住开通。
  */
 import { KindTag } from "@atlas/mcp-forms-ui";
-import { ErrorBox, OBSERVER_TIP, SystemIcon, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
-import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { OBSERVER_TIP, SystemIcon, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
+import { DataTable, ErrorBox, errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Form, Input, Select, Space, Switch, Tag, Tooltip } from "antd";
 import { useEffect, useState } from "react";
@@ -326,11 +326,13 @@ function McpServicesCard({ system }: { system: string }) {
       }
       style={{ marginBottom: 16 }}
     >
-      <ErrorBox error={q.error ?? error} />
+      <ErrorBox error={error} />
       <DataTable<McpService>
         rowKey="name"
         inset
         loading={q.isLoading}
+        error={q.error}
+        onRetry={() => void q.refetch()}
         dataSource={services}
         empty="没有配置：新企业的 MCP 网关里是空的"
         columns={[

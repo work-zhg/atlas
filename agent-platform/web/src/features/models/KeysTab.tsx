@@ -174,7 +174,7 @@ function Limits({ k }: { k: MgKey }) {
   return (
     <div>
       {parts.length ? <span>{parts.join(" · ")}</span> : <span className={styles.muted}>不限</span>}
-      {caps && <div className={styles.desc2}>管理员上限：{caps}</div>}
+      {caps && <div className={styles.desc2} style={{ whiteSpace: "normal" }}>管理员上限：{caps}</div>}
     </div>
   );
 }
@@ -240,6 +240,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
         columns={[
           {
             title: "Key",
+            minWidth: 150,
             render: (_, k) => (
               <div>
                 <b>{k.label || "未命名"}</b>
@@ -459,6 +460,7 @@ function AllKeys() {
         columns={[
           {
             title: type === "client" ? "客户端" : "持有人 / 用途",
+            minWidth: 150,
             render: (_, k) =>
               k.key_type === "client" ? (
                 <div>

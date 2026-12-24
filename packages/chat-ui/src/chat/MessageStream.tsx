@@ -374,7 +374,7 @@ function AssistantTurnBody({
           showIcon
           style={{ marginTop: "var(--s-3)" }}
           message="这一轮没有完成"
-          description={errorText(state.error)}
+          description={state.error.message}
         />
       )}
       {state.status === "cancelled" && (
@@ -590,7 +590,7 @@ export function MessageStream({
               message="这一轮没有完成"
               description={
                 <>
-                  {errorText(live.error)}
+                  {live.error.message}
                   {failureHint && <div style={{ marginTop: 4, color: "var(--fg-3)" }}>{failureHint}</div>}
                 </>
               }

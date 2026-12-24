@@ -8,8 +8,8 @@
  *   平台停用时马上不能用。
  * ★ 谁都能看；添加、移除要模型管理员。添加后在「模型」列表里和自己登记的模型放在一起管。
  */
-import { CardGrid, CountFilter, EmptyState, errorText, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
-import { Alert, App as AntdApp, Button, Modal, Radio, Skeleton, Space, Tag } from "antd";
+import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { App as AntdApp, Button, Modal, Radio, Skeleton, Space, Tag } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -71,10 +71,10 @@ function Market({ manage }: { manage: boolean }) {
         </>
       }
     >
-      {marketQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(marketQ.error)} />}
+      <ErrorBox error={marketQ.error} onRetry={() => void marketQ.refetch()} />
       {marketQ.isPending ? (
         <Skeleton active paragraph={{ rows: 6 }} />
-      ) : rows.length === 0 ? (
+      ) : marketQ.isLoadingError ? null : rows.length === 0 ? (
         <EmptyState>{q ? "没有符合条件的模型" : "市场里还没有模型"}</EmptyState>
       ) : (
         <CardGrid>

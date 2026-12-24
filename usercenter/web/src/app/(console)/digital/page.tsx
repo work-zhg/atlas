@@ -74,7 +74,7 @@ export default function DigitalPage() {
               ),
           },
           { title: "来源应用", render: (_, u) => u.source_app?.name ?? "—" },
-          { title: "岗位", render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
+          { title: "岗位", minWidth: 120, render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
           { title: "状态", render: (_, u) => <StatusTag status={u.status} /> },
           {
             title: "",

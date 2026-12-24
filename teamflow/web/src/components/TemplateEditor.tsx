@@ -221,10 +221,10 @@ export function TemplateEditor(p: EditorProps) {
         <div className="inspector">
           {showIssues && issues && (
             <div className="col" style={{ gap: 6, marginBottom: 14 }}>
-              {issues.errors.map((e, i) => (
-                <div key={`e${i}`} className="banner danger" style={{ cursor: e.node || e.field === "form" ? "pointer" : undefined }} onClick={() => goIssue(e)}>
+              {issues.errors.map((issue, i) => (
+                <div key={`e${i}`} className="banner danger" style={{ cursor: issue.node || issue.field === "form" ? "pointer" : undefined }} onClick={() => goIssue(issue)}>
                   <Icon name="alert" size={14} />
-                  <div className="sm">{errorText(e)}</div>
+                  <div className="sm">{issue.message}</div>
                 </div>
               ))}
               {issues.warnings.map((w, i) => (

@@ -31,7 +31,7 @@ import { useCan, useCurrentTeam } from "@/lib/team";
 import type { AgentCard, Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
 
 export default function TeamPage() {
-  const { team, loading } = useCurrentTeam();
+  const { team, loading, error, retry } = useCurrentTeam();
   const can = useCan();
   const agents = useTeamAgents(team?.id);
   const cards = useAgentCards(team?.id).data ?? {};
@@ -39,6 +39,7 @@ export default function TeamPage() {
   const [adding, setAdding] = useState<"member" | "agent" | null>(null);
 
   if (loading) return <Loading />;
+  if (error) return <LoadError error={error} onRetry={retry} />;
   if (!team) return <Page><div className="card"><Empty icon="users" title="你还不在任何团队里" /></div></Page>;
   const adm = can.configTeam;
 

@@ -4,7 +4,7 @@
  * 新建数据集（报表管理员）：① 选分析库和表 ② 按库里的类型和注释预填的字段，勾上的数值字段建成 SUM 指标
  * ③ 名称、说明、谁能看（默认私有：口径确认没问题再公开；私有的在用户中心登记，授权在用户中心做）。
  */
-import { DataTable, errorText, SearchInput } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps } from "antd";
 import { useRouter } from "next/navigation";
@@ -36,7 +36,7 @@ export function NewDatasetWizard({
   conn?: string;
   table?: string;
 }) {
-  const { data: all = [] } = useConnections(open);
+  const { data: all = [], isLoadingError, error: connsError, refetch: refetchConns } = useConnections(open);
   const conns = useMemo(() => all.filter((c) => c.status !== "revoked"), [all]);
   const [step, setStep] = useState(0);
   const [conn, setConn] = useState<string | undefined>(initialConn);
@@ -139,7 +139,9 @@ export function NewDatasetWizard({
     <Modal title="新建数据集" open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
       <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "名称和权限" }]} style={{ marginBottom: 16 }} />
       {step === 0 &&
-        (conns.length === 0 ? (
+        (isLoadingError ? (
+          <ErrorBox error={connsError} onRetry={() => void refetchConns()} />
+        ) : conns.length === 0 ? (
           <Empty description="还没有分析库" />
         ) : (
           <>

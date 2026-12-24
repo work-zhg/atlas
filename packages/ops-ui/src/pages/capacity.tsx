@@ -5,13 +5,13 @@
  * 各系统各管自己的共用设施（Atlas：同时运行的对话、沙箱、工作空间存储；知识库：知识库文件），只有数字。
  * 份额可以多分：总量占满时所有企业按先来后到排队。
  */
-import { DataTable, errorText, Icon, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Tooltip } from "antd";
 import { useState } from "react";
 
 import { capacityOps } from "../api";
-import { ErrorBox, OBSERVER_TIP, QUOTA_LABEL, quotaFields, quotaText, SystemIcon } from "../common";
+import { OBSERVER_TIP, QUOTA_LABEL, quotaFields, quotaText, SystemIcon } from "../common";
 import { dateTime } from "../format";
 import { OPSCENTER, opsUrl } from "../links";
 import { QuotaModal } from "../quota";

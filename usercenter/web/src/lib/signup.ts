@@ -34,8 +34,8 @@ export interface SignupResult {
 }
 
 export const signupApi = {
-  /** 是否开放；开着时带服务条款链接。接口不通时当作没开放 */
-  status: () => http.get<{ enabled: boolean; terms_url: string | null }>("/status").catch(() => ({ enabled: false, terms_url: null })),
+  /** 是否开放；开着时带服务条款链接。取不到时登录页不显示入口，注册页说明没取到（不说「没开放」） */
+  status: () => http.get<{ enabled: boolean; terms_url: string | null }>("/status"),
   checkCode: (code: string) => http.get<{ code: string; available: boolean; reason: string | null }>(`/codes/${encodeURIComponent(code)}`),
   submit: (form: SignupForm) => http.post<SignupResult>("", form),
   result: (receipt: string) => http.post<{ status: SignupStatus; tenant_code: string }>("/result", { receipt }),

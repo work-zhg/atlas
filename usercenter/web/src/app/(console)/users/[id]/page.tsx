@@ -5,7 +5,7 @@
  * 「权限」按应用分组列出有效角色，每个角色写清来源（直接授权、部门继承、岗位带来的）——
  * 直接回答「他为什么能 / 不能用」。
  */
-import { CardGrid, DataTable, Icon, ItemCard, PAGE_SIZE, PageHead, PersonAvatar, usePaging } from "@atlas/ui";
+import { CardGrid, DataTable, ErrorBox, Icon, ItemCard, PAGE_SIZE, PageHead, PersonAvatar, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button, Card, Descriptions, Dropdown, Empty, Pagination, Space, Tabs, Tag } from "antd";
 import type { MenuProps } from "antd";
@@ -47,7 +47,7 @@ export default function UserDetailPage() {
     enabled: can("grant:view"),
   });
   const u = user.data;
-  if (!u) return <Card loading />;
+  if (!u) return user.error ? <ErrorBox error={user.error} onRetry={() => void user.refetch()} /> : <Card loading />;
 
   const more: MenuProps["items"] = [
     can("user:disable") && u.status === "locked" && { key: "unlock", icon: <Icon name="unlock" size={14} />, label: "解锁", onClick: () => void actions.unlock(u) },
@@ -140,7 +140,7 @@ export default function UserDetailPage() {
                 },
                 render: (_, r) => <b>{r.app}</b>,
               },
-              { title: "角色", render: (_, r) => <span className="uc-nw">{r.name}</span> },
+              { title: "角色", render: (_, r) => r.name },
               { title: "来源", render: (_, r) => <span className="uc-muted">{r.sources.join("；")}</span> },
             ]}
           />
