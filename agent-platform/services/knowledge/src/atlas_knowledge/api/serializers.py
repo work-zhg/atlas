@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
-from ..dataset.enhancements import normalize_enhancements
+from ..dataset.enhancements import Enhancements, normalize_enhancements
 from ..db.models import (
     ChildChunk,
     Dataset,
@@ -24,6 +24,30 @@ def _ts(v: datetime | None) -> str | None:
     return v.isoformat() if v else None
 
 
+class DatasetOut(TypedDict):
+    id: str
+    name: str
+    description: str
+    icon: str
+    set_id: str
+    visibility: str
+    owner_id: str
+    embedding_provider: str | None
+    embedding_model: str | None
+    retrieval_config: dict[str, Any]
+    enhancements: Enhancements
+    doc_form: str
+    latest_process_rule_id: str | None
+    created_by: str
+    created_at: str | None
+    updated_at: str | None
+    document_count: int
+    word_count: int
+    can_admin: NotRequired[bool]
+    can_write: NotRequired[bool]
+    my_level: NotRequired[str]
+
+
 def dataset_out(
     ds: Dataset,
     index: IndexVersion | None = None,
@@ -32,10 +56,10 @@ def dataset_out(
     level: str | None = None,
     can_write: bool | None = None,
     can_admin: bool | None = None,
-) -> dict[str, Any]:
+) -> DatasetOut:
     """index：库在用的（active）索引版本，给出向量模型。
     level：当前用户的有效级别（READ / WRITE / OWNER，来自用户中心数据权限）。"""
-    out: dict[str, Any] = {
+    out: DatasetOut = {
         "id": str(ds.uuid),
         "name": ds.name,
         "description": ds.description,
@@ -67,7 +91,40 @@ def dataset_out(
     return out
 
 
-def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> dict[str, Any]:
+class DocumentOut(TypedDict):
+    id: str
+    dataset_id: str
+    batch: str
+    position: int
+    name: str
+    data_source_type: str
+    data_source_info: dict[str, Any]
+    doc_form: str
+    indexing_status: str
+    error: str | None
+    enabled: bool
+    archived: bool
+    available: bool
+    parse_report: dict[str, Any] | None
+    metadata: dict[str, Any]
+    version_group: str | None
+    is_current: bool
+    valid_from: str | None
+    valid_to: str | None
+    word_count: int
+    segment_count: int
+    completed_segments: int
+    indexing_latency: float | None
+    processing_started_at: str | None
+    parsing_completed_at: str | None
+    splitting_completed_at: str | None
+    completed_at: str | None
+    paused_at: str | None
+    created_by: str
+    created_at: str | None
+
+
+def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> DocumentOut:
     total, done = segments or (0, 0)
     return {
         "id": str(doc.uuid),
@@ -107,13 +164,29 @@ def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> d
     }
 
 
-def rule_out(rule: ProcessRule | None) -> dict[str, Any] | None:
+class RuleOut(TypedDict):
+    id: str
+    mode: str
+    rules: dict[str, Any]
+
+
+def rule_out(rule: ProcessRule | None) -> RuleOut | None:
     if rule is None:
         return None
     return {"id": str(rule.uuid), "mode": rule.mode, "rules": rule.rules}
 
 
-def child_out(c: ChildChunk) -> dict[str, Any]:
+class ChildOut(TypedDict):
+    id: str
+    segment_id: str
+    position: int
+    content: str
+    context: str | None
+    word_count: int
+    type: str
+
+
+def child_out(c: ChildChunk) -> ChildOut:
     return {
         "id": str(c.uuid),
         "segment_id": str(c.segment_uuid),
@@ -125,11 +198,32 @@ def child_out(c: ChildChunk) -> dict[str, Any]:
     }
 
 
+class SegmentOut(TypedDict):
+    id: str
+    document_id: str
+    position: int
+    content: str
+    title_path: list[str]
+    source_locator: dict[str, Any] | None
+    context: str | None
+    metadata: dict[str, Any]
+    word_count: int
+    hit_count: int
+    enabled: bool
+    status: str
+    error: str | None
+    created_by: str
+    updated_by: str | None
+    created_at: str | None
+    updated_at: str | None
+    child_chunks: NotRequired[list[ChildOut]]
+
+
 def segment_out(
     seg: Segment, children: list[ChildChunk] | None = None, *, hit_count: int = 0
-) -> dict[str, Any]:
+) -> SegmentOut:
     """hit_count：被检索命中的次数（从检索记录汇总，KnowledgeRetrieval.hit_counts）。"""
-    out: dict[str, Any] = {
+    out: SegmentOut = {
         "id": str(seg.uuid),
         "document_id": str(seg.document_uuid),
         "position": seg.position,
@@ -153,7 +247,24 @@ def segment_out(
     return out
 
 
-def query_out(q: QueryLog) -> dict[str, Any]:
+class QueryOut(TypedDict):
+    id: str
+    query: str
+    source: str
+    source_ref: str | None
+    hits: int
+    retrieval_id: str | None
+    created_by: str
+    created_at: str | None
+
+
+class FoundDocumentOut(DocumentOut):
+    """跨库找到的一份文档：带上它在哪个库。"""
+
+    dataset_name: str
+
+
+def query_out(q: QueryLog) -> QueryOut:
     return {
         "id": str(q.uuid),
         "query": q.query,
@@ -166,7 +277,22 @@ def query_out(q: QueryLog) -> dict[str, Any]:
     }
 
 
-def index_version_out(v: IndexVersion) -> dict[str, Any]:
+class IndexVersionOut(TypedDict):
+    id: str
+    version: int
+    embedding_provider: str
+    embedding_model: str
+    embedding_dim: int
+    status: str
+    auto_activate: bool
+    progress: dict[str, Any] | None
+    error: str | None
+    created_by: str
+    created_at: str | None
+    activated_at: str | None
+
+
+def index_version_out(v: IndexVersion) -> IndexVersionOut:
     return {
         "id": str(v.uuid),
         "version": v.version,
@@ -183,7 +309,19 @@ def index_version_out(v: IndexVersion) -> dict[str, Any]:
     }
 
 
-def metadata_field_out(f: MetadataField) -> dict[str, Any]:
+class MetadataFieldOut(TypedDict):
+    #: 内置字段没有编号
+    id: str | None
+    name: str
+    type: str
+    description: str
+    options: list[str]
+    multi: bool
+    llm_extract: bool
+    builtin: bool
+
+
+def metadata_field_out(f: MetadataField) -> MetadataFieldOut:
     return {
         "id": str(f.uuid),
         "name": f.name,

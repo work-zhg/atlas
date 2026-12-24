@@ -18,7 +18,7 @@ from ..providers.mcp.grant import sign_identity_grant
 from ..providers.mcp.toolset import Notice
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..config import Settings
     from ..executor.segment_data import Segment
@@ -31,7 +31,7 @@ class CliToolHandoff:
         self._settings = settings
 
     async def mcp_servers(
-        self, segment: Segment, redis: aioredis.Redis
+        self, segment: Segment, redis: RedisClient
     ) -> tuple[list[dict[str, Any]], list[Notice], str | None]:
         """→ (MCP 连接配置, 要告诉用户的, 知识集目录)。"""
         spec = segment.spec

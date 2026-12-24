@@ -222,7 +222,7 @@ class AllocationPolicy:
             return None
         open_ = [s for s in account.sandboxes if s.accepts(share_key, capacity)]
         ready = [s for s in open_ if s.status is SandboxStatus.READY]
-        return (ready or open_ or [None])[0]
+        return next(iter(ready or open_), None)
 
 
 @dataclass

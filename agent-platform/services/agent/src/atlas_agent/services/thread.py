@@ -45,6 +45,7 @@ from ..schemas.thread import (
     ThreadListOut,
     ThreadModelOut,
     ThreadOut,
+    ThreadRunState,
     ThreadUpdate,
 )
 from .agent_events import AgentArchived
@@ -88,7 +89,7 @@ def _to_out(
         device=device,
         subagent_thread_count=subagent_thread_count,
         active_run_id=active_run_id,
-        last_run=last_run,
+        last_run=ThreadRunState(**last_run) if last_run is not None else None,
         message_count=thread.message_count,
         compact_count=compact_count,
         latest_state=thread.latest_state,

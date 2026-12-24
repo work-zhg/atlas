@@ -19,7 +19,7 @@ from uuid import UUID
 from atlas_base import utcnow
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
 __all__ = ["ActivityLedger"]
 
@@ -28,7 +28,7 @@ TTL_S = 7 * 24 * 3600
 
 
 class ActivityLedger:
-    def __init__(self, redis: aioredis.Redis, *, prefix: str = "atlas:sandbox") -> None:
+    def __init__(self, redis: RedisClient, *, prefix: str = "atlas:sandbox") -> None:
         self._r = redis
         self._prefix = prefix
 
@@ -40,7 +40,7 @@ class ActivityLedger:
 
     async def started(self, sandbox_uuid: UUID, cmd_id: str) -> None:
         key = self._running(sandbox_uuid)
-        await self._r.sadd(key, cmd_id)  # type: ignore[misc]
+        await self._r.sadd(key, cmd_id)
         await self._r.expire(key, TTL_S)
         await self.touch(sandbox_uuid)
 
@@ -50,12 +50,12 @@ class ActivityLedger:
         ★ 不算活动：命令在跑本来就算忙，结束时 finished 会记一次。
         """
         key = self._running(sandbox_uuid)
-        await self._r.sadd(key, cmd_id)  # type: ignore[misc]
+        await self._r.sadd(key, cmd_id)
         await self._r.expire(key, TTL_S)
 
     async def finished(self, sandbox_uuid: UUID, cmd_id: str) -> None:
         """命令结束：划掉，并算一次活动。"""
-        await self._r.srem(self._running(sandbox_uuid), cmd_id)  # type: ignore[misc]
+        await self._r.srem(self._running(sandbox_uuid), cmd_id)
         await self.touch(sandbox_uuid)
 
     async def drop(self, sandbox_uuid: UUID, cmd_id: str) -> None:
@@ -63,11 +63,11 @@ class ActivityLedger:
 
         ★ 不算活动：否则回收一次就把闲置计时清零了。
         """
-        await self._r.srem(self._running(sandbox_uuid), cmd_id)  # type: ignore[misc]
+        await self._r.srem(self._running(sandbox_uuid), cmd_id)
 
     async def running(self, sandbox_uuid: UUID) -> set[str]:
         key = self._running(sandbox_uuid)
-        members = await self._r.smembers(key)  # type: ignore[misc]
+        members = await self._r.smembers(key)
         if members:
             await self._r.expire(key, TTL_S)
         return {m.decode() if isinstance(m, bytes) else str(m) for m in members}

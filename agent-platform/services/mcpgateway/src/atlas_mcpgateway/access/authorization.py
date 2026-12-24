@@ -24,14 +24,14 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any
 from uuid import UUID
 
+from atlas_ucclient import UserDetail, UserInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import AuditLog
 from ..catalog.repository import ServiceRepository
-from ..db.models import McpService
+from ..db.models import AnyService
 from ..errors import Conflict, Forbidden, Invalid, Unauthorized
 from .key_access import AccessCache, KeyAccess
 from .objects import DataObjectRegistry
@@ -110,7 +110,7 @@ class SubjectScope:
 class ScopeChange:
     """把一个主体在 service 上的范围改成 scope（all / tools / none）。"""
 
-    service: McpService
+    service: AnyService
     scope: GrantScope
     tools: tuple[str, ...] = ()
 
@@ -191,7 +191,7 @@ class Authorization:
 
     # ------------------------------------------------------------------ 查询
 
-    async def grants_of(self, svc: McpService) -> ServerGrants:
+    async def grants_of(self, svc: AnyService) -> ServerGrants:
         """一个服务的所有者，以及授给了哪些主体（服务级、工具级）。"""
         acl = (await self._uc.acl(DATA_SERVER, [svc.name]))[svc.name]
         scopes: dict[str, tuple[GrantScope, list[str]]] = {
@@ -288,7 +288,7 @@ class Authorization:
 
     # ------------------------------------------------------------------ 所有者
 
-    async def add_owner(self, svc: McpService, user: str, *, operator: str) -> None:
+    async def add_owner(self, svc: AnyService, user: str, *, operator: str) -> None:
         info = await self._uc.user(user)
         if info is None or info.get("status") != "active":
             raise Invalid("用户中心里找不到这个用户，或已停用")
@@ -300,14 +300,14 @@ class Authorization:
             await self._uc.grant(data_code, missing, operator, level="OWNER", users=[user])
         AuditLog.record(self._s, actor=operator, action="owner.add", target=svc.name, user=user)
 
-    async def remove_owner(self, svc: McpService, user: str, *, operator: str) -> None:
+    async def remove_owner(self, svc: AnyService, user: str, *, operator: str) -> None:
         servers, tools = await self._acl_with_tools(svc)
         rows = [e for acl in (servers, tools) for r in acl.values() for e in _owned_by(r, user)]
         await self._uc.revoke([e.id for e in rows], operator)
         AuditLog.record(self._s, actor=operator, action="owner.remove", target=svc.name, user=user)
 
     async def _acl_with_tools(
-        self, svc: McpService
+        self, svc: AnyService
     ) -> tuple[dict[str, list[AclEntry]], dict[str, list[AclEntry]]]:
         """服务的 McpServer、它登记过的每个 McpTool 的授权。"""
         tools = [o.data_id for o in await self._objects.tools_of([svc.uuid])]
@@ -326,10 +326,10 @@ class Authorization:
         """停用后用户中心对它一律回「无权限」。"""
         await self._uc.set_subject_active(uid, active)
 
-    async def person(self, uid: str) -> dict[str, Any] | None:
+    async def person(self, uid: str) -> UserDetail | None:
         return await self._uc.user(uid)
 
-    async def search_people(self, q: str) -> list[dict[str, Any]]:
+    async def search_people(self, q: str) -> list[UserInfo]:
         return await self._uc.search_users(q)
 
 

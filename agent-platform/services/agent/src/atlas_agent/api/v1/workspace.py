@@ -129,7 +129,7 @@ async def upload(
     return WorkspacePathOut(path=path.strip("/"), size=size)
 
 
-@router.get("/files/download")
+@router.get("/files/download", response_class=StreamingResponse)
 async def download(
     session: SessionDep,
     settings: SettingsDep,
@@ -149,7 +149,7 @@ async def download(
     )
 
 
-@router.get("/zip")
+@router.get("/zip", response_class=StreamingResponse)
 async def download_zip(
     session: SessionDep, settings: SettingsDep, principal: PrincipalDep, path: PathQ = ""
 ) -> StreamingResponse:

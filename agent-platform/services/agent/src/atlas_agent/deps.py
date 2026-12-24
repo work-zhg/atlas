@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from atlas_notices import Notices
+from atlas_redis import RedisClient
 from fastapi import Depends, Request
 
 from .approval import ApprovalService
@@ -28,12 +28,12 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 CurrentUserDep = Annotated[UUID, Depends(current_user)]
 
 
-def get_redis() -> aioredis.Redis:
+def get_redis() -> RedisClient:
     """共享的短命令客户端（redisx.RedisComponent）。★ 不关：连接池归组件，进程退出时统一关。"""
     return shared_redis()
 
 
-RedisDep = Annotated[aioredis.Redis, Depends(get_redis)]
+RedisDep = Annotated[RedisClient, Depends(get_redis)]
 
 
 def get_notices() -> Notices:

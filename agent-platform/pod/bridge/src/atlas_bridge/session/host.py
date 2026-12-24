@@ -15,7 +15,7 @@ import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from atlas_host import (
     DEFAULT_LIMITS,
@@ -381,12 +381,14 @@ class SessionHost:
         if self.session.phase is Phase.ENDED:
             return
         turn = self.session.turn
+        origin: Literal["replay", "turn", "stray"]
+        turn_id: str | None = None
         if self._keeper.replaying:
-            origin, turn_id = "replay", None
+            origin = "replay"
         elif turn is not None:
             origin, turn_id = "turn", turn.turn_id
         else:
-            origin, turn_id = "stray", None
+            origin = "stray"
         self._outbox.put_notification(
             methods.AGENT_UPDATE,
             lambda seq: AgentUpdateParams(seq=seq, origin=origin, turn_id=turn_id, update=raw),

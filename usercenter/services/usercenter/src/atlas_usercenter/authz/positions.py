@@ -5,7 +5,7 @@ from __future__ import annotations
 import builtins
 import re
 from collections import defaultdict
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -16,13 +16,30 @@ from ..db.models import App, Grant, Position, PositionRole, Role
 from ..directory.subjects import SubjectResolver
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
-from .grants import GrantService
+from .grants import GrantOut, GrantService
 from .super_admin import SuperAdminGuard
 
 __all__ = ["PositionService"]
 
 
 POSITION_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,31}$")
+
+
+class PositionRoleOut(TypedDict):
+    id: str
+    name: str
+    code: str
+    app: str | None
+
+
+class PositionOut(TypedDict):
+    id: str
+    code: str
+    name: str
+    version: int
+    roles: list[PositionRoleOut]
+    grants: list[GrantOut]
+    holders: int
 
 
 class PositionService:
@@ -49,7 +66,7 @@ class PositionService:
             )
         )
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[PositionOut]:
         """全部岗位，带角色、数据授权和有多少人。
 
         不分页：岗位是管理员一个个配的，一个企业几十个；给人选岗位、给岗位排序都要整份。
@@ -166,7 +183,7 @@ class PositionService:
             # 修改默认角色立即影响获得该岗位的所有人 —— 经过超级管理员保护
             async with self.guard.protect():
                 await self.session.execute(
-                    PositionRole.__table__.delete().where(PositionRole.position_uuid == p.uuid)
+                    PositionRole.table().delete().where(PositionRole.position_uuid == p.uuid)
                 )
                 for r in roles:
                     self.session.add(PositionRole(position_uuid=p.uuid, role_uuid=r.uuid))

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 import httpx
@@ -30,9 +30,12 @@ from atlas_ucclient import (
     AuthzSnapshot,
     Fault,
     Grant,
+    GrantInfo,
     Snapshots,
     UserCenterClient,
     UserCenterFault,
+    UserDetail,
+    UserInfo,
 )
 
 from ..db.models import DATA_SERVER, DATA_TOOL
@@ -135,13 +138,13 @@ class UserCenter(Protocol):
         ...
 
     # ── 用户与主体
-    async def user(self, uid: str) -> dict[str, Any] | None: ...
+    async def user(self, uid: str) -> UserDetail | None: ...
 
-    async def search_users(self, q: str) -> list[dict[str, Any]]:
+    async def search_users(self, q: str) -> list[UserInfo]:
         """选人（只有人，不含数字员工）：添加所有者时用。"""
         ...
 
-    async def user_by_account(self, account: str) -> dict[str, Any] | None: ...
+    async def user_by_account(self, account: str) -> UserDetail | None: ...
 
     async def create_subject(self, *, ref: str, name: str, owner: str) -> str:
         """为一把 Key 建用户中心主体（幂等：同一个 ref 返回同一个 uid）。→ uid。"""
@@ -150,14 +153,14 @@ class UserCenter(Protocol):
     async def set_subject_active(self, uid: str, active: bool) -> None: ...
 
 
-def _acl_entry(row: dict[str, Any]) -> AclEntry:
+def _acl_entry(row: GrantInfo) -> AclEntry:
     subject = row["subject"]
     return AclEntry(
-        id=str(row["id"]),
-        level=str(row["permission"]),
-        subject_type=str(subject["type"]),
-        subject_id=str(subject["id"]),
-        subject_name=str(subject.get("name") or ""),
+        id=row["id"],
+        level=row["permission"],
+        subject_type=subject["type"],
+        subject_id=subject["id"],
+        subject_name=subject["name"],
     )
 
 
@@ -269,13 +272,13 @@ class UserCenterGateway:
 
     # ------------------------------------------------------------------ 用户与主体
 
-    async def user(self, uid: str) -> dict[str, Any] | None:
+    async def user(self, uid: str) -> UserDetail | None:
         return await self._client.user(uid)
 
-    async def search_users(self, q: str) -> list[dict[str, Any]]:
+    async def search_users(self, q: str) -> list[UserInfo]:
         return await self._client.search_users(q)
 
-    async def user_by_account(self, account: str) -> dict[str, Any] | None:
+    async def user_by_account(self, account: str) -> UserDetail | None:
         return await self._client.user_by_account(account)
 
     async def create_subject(self, *, ref: str, name: str, owner: str) -> str:

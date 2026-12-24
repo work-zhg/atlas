@@ -408,6 +408,26 @@ class UsableServiceOut(BaseModel):
     tools: list[str]
 
 
+class MeOut(BaseModel):
+    """当前用户在 MCP 页面上能做什么。"""
+
+    uid: str
+    can_manage: bool
+    #: 是所有者的服务名；owns_all 时不逐个列
+    owned_services: list[str]
+    owns_all: bool
+    #: 有没有自己的用户 Key
+    has_key: bool
+    #: 给外部客户端用的地址；没配公网地址为空
+    public_url: str | None
+
+
+class PersonOut(BaseModel):
+    id: str
+    name: str
+    account: str
+
+
 class InternalClientKeyOut(BaseModel):
     client_type: str
     client_code: str

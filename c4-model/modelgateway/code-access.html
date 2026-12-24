@@ -155,15 +155,15 @@
         2.85,
         0.35
       ],
-      "responsibility": "私有模型数据权限与员工状态抽象（挂接 GrantsRouter 处理 /api/v1/models/{id}/grants 与 /holders；单测注入 FakePermissions，生产用 UCPermissions）。",
+      "responsibility": "私有模型数据权限与员工状态抽象（挂接 GrantsRouter 处理 /api/v1/models/{id}/grants；单测注入 FakePermissions，生产用 UCPermissions）。",
       "methods": [
         [
           "+",
-          "usable(subjects) -> dict[str, SubjectModels] · users(user_ids) -> dict[str, dict[str, Any]] · holders(model)"
+          "usable(subjects) -> dict[str, SubjectModels] · users(user_ids) -> dict[str, UserInfo]"
         ],
         [
           "+",
-          "register · grant · revoke · acl(models) -> dict[str, list[dict[str, Any]]] · remove(model)"
+          "register · grant · revoke · acl(models) -> dict[str, list[GrantInfo]] · remove(model)"
         ]
       ]
     },

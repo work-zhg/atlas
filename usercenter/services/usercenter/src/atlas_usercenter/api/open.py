@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -29,16 +29,23 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from .. import assembly
-from ..authz.effective import EffectivePermissions
+from ..authz.effective import AuthzOut, EffectivePermissions
 from ..catalog.apps import AppCatalog
 from ..catalog.enablement import AppEnablement
 from ..common import Page, iso
 from ..dataperm.authority import GrantAuthority
-from ..dataperm.grants import DataGrants, ObjectGrants
-from ..dataperm.read import DataPermissions
+from ..dataperm.grants import DataGrants, GrantsWrittenOut, GrantWrittenOut, ObjectGrants
+from ..dataperm.read import (
+    AccessibleDataOut,
+    AccessiblePageOut,
+    DataPermissions,
+    HolderOut,
+    LevelOut,
+)
 from ..dataperm.subjects import Subject
+from ..dataperm.views import AclOut
 from ..db.models import App, User
-from ..directory.digital import digital_view
+from ..directory.digital import DigitalEmployeeOut, digital_view
 from ..directory.lookup import get_person
 from ..directory.people import People
 from ..errors import Invalid, NotFound
@@ -149,7 +156,18 @@ class DataWrite(BaseModel):
     operator_id: UUID | None = None
 
 
-def _user_brief(u: User) -> dict[str, Any]:
+class OpenUserOut(TypedDict):
+    id: str
+    user_type: str
+    account: str
+    name: str
+    email: str | None
+    status: str
+    dept_id: str | None
+    owner_id: str | None
+
+
+def _user_brief(u: User) -> OpenUserOut:
     return {
         "id": str(u.uuid),
         "user_type": u.user_type,
@@ -171,7 +189,34 @@ async def _source_app(session: SessionDep, u: User) -> App | None:
     )
 
 
-async def _user_info(session: SessionDep, u: User) -> dict[str, Any]:
+class OpenUserDept(TypedDict):
+    id: str
+    path: str
+
+
+class OpenUserManager(TypedDict):
+    id: str
+    name: str
+    account: str
+    source: str | None
+
+
+class OpenUserInfoOut(TypedDict):
+    id: str
+    tenant_id: str
+    user_type: str
+    account: str
+    name: str
+    email: str | None
+    status: str
+    dept: OpenUserDept | None
+    owner_id: str | None
+    source_app: str | None
+    external_ref: str | None
+    manager: OpenUserManager | None
+
+
+async def _user_info(session: SessionDep, u: User) -> OpenUserInfoOut:
     org = assembly.org(session, Actor.system())
     dept = await org.get(u.dept_uuid) if u.dept_uuid else None
     manager, source = await org.manager_of(u)
@@ -205,8 +250,16 @@ async def _user_info(session: SessionDep, u: User) -> dict[str, Any]:
     }
 
 
+class OpenTenantOut(TypedDict):
+    id: str
+    code: str
+    name: str
+    status: str
+    is_system: bool
+
+
 @router.get("/tenants")
-async def tenants(caller: CallerDep, session: SessionDep) -> list[dict[str, Any]]:
+async def tenants(caller: CallerDep, session: SessionDep) -> list[OpenTenantOut]:
     """开通了本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
     is_system 标出系统租户。
 
@@ -226,14 +279,14 @@ async def tenants(caller: CallerDep, session: SessionDep) -> list[dict[str, Any]
 
 
 @router.get("/users/by-account/{account}")
-async def user_by_account(account: str, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def user_by_account(account: str, caller: CallerDep, session: SessionDep) -> OpenUserInfoOut:
     return await _user_info(session, await People(session).by_account(account))
 
 
 @router.post("/users/batch")
 async def users_batch(
     body: UsersBatch, caller: CallerDep, session: SessionDep
-) -> list[dict[str, Any]]:
+) -> list[OpenUserOut]:
     """按 id 取一批人（含已停用的、数字员工）：显示名字用。查不到的不在结果里。
 
     只有基本资料；要部门路径、直属上级的用 GET /users/{id}。
@@ -242,8 +295,13 @@ async def users_batch(
 
 
 @router.get("/users/{user_id}")
-async def user_by_id(user_id: UUID, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def user_by_id(user_id: UUID, caller: CallerDep, session: SessionDep) -> OpenUserInfoOut:
     return await _user_info(session, await get_person(session, user_id))
+
+
+class OpenUserPageOut(TypedDict):
+    total: int
+    items: list[OpenUserOut]
 
 
 @router.get("/users")
@@ -256,7 +314,7 @@ async def list_users(
     types: str = "human",
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
-) -> dict[str, Any]:
+) -> OpenUserPageOut:
     """选人：返回本租户的未停用用户（开通了应用就全员可用）。
 
     types：human（缺省）、digital，逗号分隔 —— 缺省只有人，已接入应用的选人器行为不变，
@@ -292,7 +350,7 @@ class DigitalPatch(BaseModel):
     owner_id: UUID | None = None
 
 
-async def _digital_out(session: SessionDep, u: User) -> dict[str, Any]:
+async def _digital_out(session: SessionDep, u: User) -> DigitalEmployeeOut:
     return digital_view(u, await _source_app(session, u))
 
 
@@ -302,7 +360,7 @@ async def digital_create(
     caller: CallerDep,
     session: SessionDep,
     response: Response,
-) -> dict[str, Any]:
+) -> DigitalEmployeeOut:
     """幂等：(调用应用, external_ref) 已有就返回已有的（200），否则新建（201）。"""
     user, created = await assembly.digital_employees(session, caller.actor()).ensure(
         caller.app,
@@ -316,7 +374,9 @@ async def digital_create(
 
 
 @router.get("/digital-employees")
-async def digital_find(external_ref: str, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def digital_find(
+    external_ref: str, caller: CallerDep, session: SessionDep
+) -> DigitalEmployeeOut:
     """按外部引用查本应用建的数字员工（不确定是否已建成时先查，用于补偿）。"""
     user = await assembly.digital_employees(session, caller.actor()).find(caller.app, external_ref)
     if user is None:
@@ -325,7 +385,7 @@ async def digital_find(external_ref: str, caller: CallerDep, session: SessionDep
 
 
 @router.get("/digital-employees/{user_id}")
-async def digital_get(user_id: UUID, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def digital_get(user_id: UUID, caller: CallerDep, session: SessionDep) -> DigitalEmployeeOut:
     return await _digital_out(
         session, await assembly.digital_employees(session, caller.actor()).get(user_id)
     )
@@ -334,7 +394,7 @@ async def digital_get(user_id: UUID, caller: CallerDep, session: SessionDep) -> 
 @router.patch("/digital-employees/{user_id}")
 async def digital_patch(
     user_id: UUID, body: DigitalPatch, caller: CallerDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DigitalEmployeeOut:
     user = await assembly.digital_employees(session, caller.actor()).update(
         caller.app, user_id, name=body.name, description=body.description, owner_uuid=body.owner_id
     )
@@ -342,7 +402,9 @@ async def digital_patch(
 
 
 @router.post("/digital-employees/{user_id}/disable")
-async def digital_disable(user_id: UUID, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def digital_disable(
+    user_id: UUID, caller: CallerDep, session: SessionDep
+) -> DigitalEmployeeOut:
     user = await assembly.digital_employees(session, caller.actor()).set_status(
         caller.app, user_id, "disabled"
     )
@@ -350,15 +412,24 @@ async def digital_disable(user_id: UUID, caller: CallerDep, session: SessionDep)
 
 
 @router.post("/digital-employees/{user_id}/enable")
-async def digital_enable(user_id: UUID, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def digital_enable(
+    user_id: UUID, caller: CallerDep, session: SessionDep
+) -> DigitalEmployeeOut:
     user = await assembly.digital_employees(session, caller.actor()).set_status(
         caller.app, user_id, "active"
     )
     return await _digital_out(session, user)
 
 
+class OpenDeptOut(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
+    leader_id: str | None
+
+
 @router.get("/depts/tree")
-async def depts(caller: CallerDep, session: SessionDep) -> list[dict[str, Any]]:
+async def depts(caller: CallerDep, session: SessionDep) -> list[OpenDeptOut]:
     return [
         {
             "id": str(d.uuid),
@@ -370,8 +441,21 @@ async def depts(caller: CallerDep, session: SessionDep) -> list[dict[str, Any]]:
     ]
 
 
+class OpenAuthzUser(TypedDict):
+    id: str
+    account: str
+    name: str
+    status: str
+    tenant_id: str
+
+
+class OpenAuthzOut(AuthzOut):
+    user: OpenAuthzUser
+    computed_at: str | None
+
+
 @router.get("/users/{user_id}/authz")
-async def authz(user_id: UUID, caller: ReadCallerDep, session: SessionDep) -> dict[str, Any]:
+async def authz(user_id: UUID, caller: ReadCallerDep, session: SessionDep) -> OpenAuthzOut:
     """★ 租户停用、到期时照常回答：can_access=false，角色、操作码、菜单都为空（无权限）。"""
     u = await get_person(session, user_id)
     snap = await EffectivePermissions(session).snapshot(u, caller.app)
@@ -389,8 +473,13 @@ async def authz(user_id: UUID, caller: ReadCallerDep, session: SessionDep) -> di
     }
 
 
+class PermissionCheckOut(TypedDict):
+    allowed: bool
+    roles: list[str]
+
+
 @router.post("/authz/check")
-async def check(body: CheckBody, caller: ReadCallerDep, session: SessionDep) -> dict[str, Any]:
+async def check(body: CheckBody, caller: ReadCallerDep, session: SessionDep) -> PermissionCheckOut:
     u = await get_person(session, body.user_id)
     snap = await EffectivePermissions(session).snapshot(u, caller.app)
     return {"allowed": body.permission in snap.permissions, "roles": snap.roles}
@@ -425,7 +514,7 @@ async def _grants(
 
 
 @router.post("/data-permissions", status_code=201)
-async def data_write(body: DataWrite, caller: CallerDep, session: SessionDep) -> dict[str, Any]:
+async def data_write(body: DataWrite, caller: CallerDep, session: SessionDep) -> GrantWrittenOut:
     operator = await get_person(session, body.operator_id) if body.operator_id else None
     return await DataGrants(session, caller.actor()).write_one(
         GrantAuthority.of_app(caller.app, operator),
@@ -439,7 +528,7 @@ async def data_write(body: DataWrite, caller: CallerDep, session: SessionDep) ->
 @router.post("/data-permissions/batch", status_code=201)
 async def data_write_batch(
     body: DataBatchWrite, caller: CallerDep, session: SessionDep
-) -> dict[str, Any]:
+) -> GrantWrittenOut:
     """给一条数据一次写入多条授权（如新建团队时写入多名管理员与初始成员）。"""
     operator = await get_person(session, body.operator_id) if body.operator_id else None
     return await DataGrants(session, caller.actor()).write_one(
@@ -454,7 +543,7 @@ async def data_write_batch(
 @router.post("/data-permissions/objects/batch", status_code=201)
 async def data_write_objects(
     body: ObjectsWrite, caller: CallerDep, session: SessionDep
-) -> dict[str, Any]:
+) -> GrantsWrittenOut:
     """给多条数据写授权，在一个事务里：有一条不合规就都不写。规则同 /batch。"""
     operator = await get_person(session, body.operator_id) if body.operator_id else None
     parsed = iter(await _grants(session, [g for o in body.objects for g in o.grants]))
@@ -478,10 +567,13 @@ async def data_delete_objects(
     )
 
 
+class AclBatchOut(TypedDict):
+    #: {数据 id: 授权明细}
+    items: dict[str, list[AclOut]]
+
+
 @router.post("/data-permissions/acl/batch")
-async def data_acl_batch(
-    body: AclBatch, caller: CallerDep, session: SessionDep
-) -> dict[str, dict[str, list[dict[str, Any]]]]:
+async def data_acl_batch(body: AclBatch, caller: CallerDep, session: SessionDep) -> AclBatchOut:
     """多条数据各自的授权 → {items: {data_id: [授权]}}；还没登记的是空列表。"""
     items = await DataPermissions(session).acl_batch(
         caller.app, data_code=body.data_code, data_ids=body.data_ids
@@ -503,7 +595,7 @@ async def data_acl_revoke(
 @router.get("/data-permissions/acl")
 async def data_acl(
     data_code: str, data_id: str, caller: CallerDep, session: SessionDep
-) -> list[dict[str, Any]]:
+) -> list[AclOut]:
     return await DataPermissions(session).acl(caller.app, data_code=data_code, data_id=data_id)
 
 
@@ -537,7 +629,7 @@ async def data_holders(
     caller: CallerDep,
     session: SessionDep,
     min: str = "READ",
-) -> list[dict[str, Any]]:
+) -> list[HolderOut]:
     return await DataPermissions(session).app_holders(
         caller.app, data_code=data_code, data_id=data_id, min_level=min
     )
@@ -552,7 +644,7 @@ async def data_rename(body: DataRename, caller: CallerDep, session: SessionDep) 
 
 
 #: 租户停用、到期时数据权限的查询结果：无权限（业务系统按普通的无权限处理）
-_NO_PERMISSION: dict[str, Any] = {"permission": "NONE", "sources": []}
+_NO_PERMISSION: LevelOut = {"permission": "NONE", "sources": []}
 
 
 @router.get("/data-permissions/check")
@@ -562,7 +654,7 @@ async def data_check(
     user_id: UUID,
     caller: ReadCallerDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> LevelOut:
     if caller.blocked:
         return _NO_PERMISSION
     return await DataPermissions(session).check(
@@ -603,12 +695,17 @@ async def data_type_level_batch(
     return {"levels": levels}
 
 
+class AccessibleBatchOut(TypedDict):
+    #: {用户 id: {编码: 能访问什么}}
+    users: dict[str, dict[str, AccessibleDataOut]]
+
+
 @router.post("/data-permissions/accessible/batch")
 async def data_accessible_batch(
     body: AccessibleBatch,
     caller: ReadCallerDep,
     session: SessionDep,
-) -> dict[str, dict[str, dict[str, Any]]]:
+) -> AccessibleBatchOut:
     """多个人各自能访问哪些数据。
 
     → {users: {用户 id: {编码: {items: {data_id: 级别}, type_permission}}}}
@@ -632,7 +729,7 @@ async def data_type_level(
     user_id: UUID,
     caller: ReadCallerDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> LevelOut:
     """用户对某编码下全部数据的级别（数据编码级授权）。"""
     if caller.blocked:
         return _NO_PERMISSION
@@ -651,7 +748,7 @@ async def data_accessible(
     scope: Literal["all", "data"] = "all",
     page: int = Query(1, ge=1),
     size: int = Query(100, ge=1, le=500),
-) -> dict[str, Any]:
+) -> AccessiblePageOut:
     """scope=data：只看授给单条数据的（「我是成员的」），不含编码级授权。"""
     if caller.blocked:
         return {"items": [], "total": 0, "type_permission": "NONE"}

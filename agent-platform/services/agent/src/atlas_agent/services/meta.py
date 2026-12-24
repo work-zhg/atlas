@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from atlas_engine.runtime.tool_registry import BASH_TOOL, BUILTIN_TOOLS, MEMORY_TOOL
+from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable, PlatformModel
@@ -85,7 +85,7 @@ class EditorOptions:
     def __init__(
         self,
         session: AsyncSession,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         settings: Settings,
     ) -> None:
         self._repo = ModelCatalogRepository(session)

@@ -209,7 +209,7 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
                     McpService.credential_secret.is_not(None),
                 )
             )
-            return list(rows)
+            return list(rows.tuples())
 
     async def fetch_keys() -> list[tuple[UUID, UUID]]:
         async with sessionmaker() as session:
@@ -220,7 +220,7 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
                     ApiKey.secret.is_not(None),
                 )
             )
-            return list(rows)
+            return list(rows.tuples())
 
     async def move_key(uuid: UUID) -> None:
         async with sessionmaker() as session:

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from ..common import display_status, iso
 from ..db.models import App, Credential, DataType, LoginLog, Menu, Operation, Role, User
+from ..directory.people import UserBrief
 
 __all__ = [
     "app_view",
@@ -13,18 +14,35 @@ __all__ = [
     "menu_view",
     "op_view",
     "role_view",
-    "user_brief",
     "user_view",
 ]
 
 
-def user_brief(u: User | None) -> dict[str, Any] | None:
-    if u is None:
-        return None
-    return {"id": str(u.uuid), "name": u.name, "account": u.account, "status": u.status}
+class ManagerOut(UserBrief):
+    """直属上级。source：own_dept = 本部门负责人；ancestor = 上级部门负责人。"""
+
+    source: str | None
 
 
-def user_view(u: User, cred: Credential | None, **extra: Any) -> dict[str, Any]:
+class UserOut(TypedDict):
+    id: str
+    user_type: str
+    account: str
+    name: str
+    email: str | None
+    phone: str | None
+    dept_id: str | None
+    external_ref: str | None
+    description: str | None
+    status: str
+    must_change_password: bool
+    last_login_at: str | None
+    created_at: str | None
+    disabled_reason: str | None
+    version: int
+
+
+def user_view(u: User, cred: Credential | None) -> UserOut:
     return {
         "id": str(u.uuid),
         "user_type": u.user_type,
@@ -43,11 +61,18 @@ def user_view(u: User, cred: Credential | None, **extra: Any) -> dict[str, Any]:
         "created_at": iso(u.created_at),
         "disabled_reason": u.disabled_reason,
         "version": u.version,
-        **extra,
     }
 
 
-def login_log_view(log: LoginLog) -> dict[str, Any]:
+class LoginLogOut(TypedDict):
+    time: str | None
+    ip: str | None
+    ok: bool
+    reason: str | None
+    app: str | None
+
+
+def login_log_view(log: LoginLog) -> LoginLogOut:
     #: app = 经开放接口校验密码时的调用方应用；用户中心统一登录为空
     return {
         "time": iso(log.occurred_at),
@@ -58,7 +83,24 @@ def login_log_view(log: LoginLog) -> dict[str, Any]:
     }
 
 
-def app_view(a: App, **extra: Any) -> dict[str, Any]:
+class AppOut(TypedDict):
+    id: str
+    name: str
+    code: str | None
+    icon: str | None
+    description: str | None
+    app_key: str | None
+    secret_tail: str | None
+    status: str
+    is_builtin: bool
+    system_only: bool
+    home_url: str | None
+    tenant_admin_role_id: str | None
+    created_at: str | None
+    version: int
+
+
+def app_view(a: App) -> AppOut:
     return {
         "id": str(a.uuid),
         "name": a.name,
@@ -75,22 +117,41 @@ def app_view(a: App, **extra: Any) -> dict[str, Any]:
         "tenant_admin_role_id": str(a.tenant_admin_role_uuid) if a.tenant_admin_role_uuid else None,
         "created_at": iso(a.created_at),
         "version": a.version,
-        **extra,
     }
 
 
-def op_view(o: Operation, **extra: Any) -> dict[str, Any]:
+class OperationOut(TypedDict):
+    id: str
+    module: str
+    code: str
+    name: str
+    source: str
+
+
+def op_view(o: Operation) -> OperationOut:
     return {
         "id": str(o.uuid),
         "module": o.module,
         "code": o.code,
         "name": o.name,
         "source": o.source,
-        **extra,
     }
 
 
-def menu_view(m: Menu, **extra: Any) -> dict[str, Any]:
+class MenuOut(TypedDict):
+    id: str
+    parent_id: str | None
+    type: str
+    code: str
+    name: str
+    icon: str | None
+    path: str | None
+    is_public: bool
+    sort: int
+    source: str
+
+
+def menu_view(m: Menu) -> MenuOut:
     return {
         "id": str(m.uuid),
         "parent_id": str(m.parent_uuid) if m.parent_uuid else None,
@@ -102,11 +163,31 @@ def menu_view(m: Menu, **extra: Any) -> dict[str, Any]:
         "is_public": m.is_public,
         "sort": m.sort,
         "source": m.source,
-        **extra,
     }
 
 
-def role_view(r: Role, **extra: Any) -> dict[str, Any]:
+class OperationRow(OperationOut):
+    #: 绑了这个操作码的角色名
+    roles: list[str]
+
+
+class MenuRow(MenuOut):
+    #: 绑了这个菜单的角色有几个
+    role_count: int
+
+
+class RoleOut(TypedDict):
+    id: str
+    app_id: str
+    code: str
+    name: str
+    description: str | None
+    is_builtin: bool
+    shared: bool
+    version: int
+
+
+def role_view(r: Role) -> RoleOut:
     return {
         "id": str(r.uuid),
         "app_id": str(r.app_uuid),
@@ -117,16 +198,32 @@ def role_view(r: Role, **extra: Any) -> dict[str, Any]:
         #: 应用内置（所有租户共用，运营中心维护）；否则是本租户自定义的
         "shared": r.tenant_uuid is None,
         "version": r.version,
-        **extra,
     }
 
 
-def data_type_view(d: DataType, **extra: Any) -> dict[str, Any]:
+class RoleDetailOut(RoleOut):
+    operation_ids: list[str]
+    menu_ids: list[str]
+
+
+class DataTypeOut(TypedDict):
+    id: str
+    app_id: str
+    code: str
+    name: str
+    description: str | None
+
+
+def data_type_view(d: DataType) -> DataTypeOut:
     return {
         "id": str(d.uuid),
         "app_id": str(d.app_uuid),
         "code": d.code,
         "name": d.name,
         "description": d.description,
-        **extra,
     }
+
+
+class DataTypeRow(DataTypeOut):
+    #: 用这个编码登记了多少条数据
+    data_count: int

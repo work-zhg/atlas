@@ -40,7 +40,7 @@ from .session_pod import BridgeLauncher, CliPodKind, SessionPods
 if TYPE_CHECKING:
     from datetime import datetime
 
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from ..config import Settings
@@ -80,7 +80,7 @@ class SandboxComponent:
     def build(
         cls,
         settings: Settings,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         *,
         sessions: async_sessionmaker[AsyncSession] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,

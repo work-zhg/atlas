@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
@@ -45,6 +45,13 @@ AgentStatus = Literal["draft", "enabled", "archived"]
 #: 权限类型（数字员工设计 §7.1）：user = 以人为权限，agent = 以 Agent 为权限
 AuthSubject = Literal["user", "agent"]
 SessionMode = Literal["persistent", "ephemeral"]
+
+
+class AgentArchivedOut(TypedDict):
+    archived: Literal[True]
+    #: 跟着归档了几个会话
+    archived_threads: int
+
 
 SLUG_PATTERN = r"^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
 

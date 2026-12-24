@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .repository import AnyService
+from ..db.models import AnyService
 from .service import NewTool, ServiceCatalog
 
 __all__ = ["add_service"]

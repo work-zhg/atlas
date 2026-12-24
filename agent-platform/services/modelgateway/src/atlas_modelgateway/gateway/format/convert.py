@@ -310,7 +310,7 @@ class _OpenAIToAnthropicStream:
 
     def _start(self, data: Mapping[str, Any]) -> list[SSEEvent]:
         self.started = True
-        message = {
+        message: dict[str, Any] = {
             "id": data.get("id") or f"msg_{uuid.uuid4().hex[:24]}",
             "type": "message",
             "role": "assistant",

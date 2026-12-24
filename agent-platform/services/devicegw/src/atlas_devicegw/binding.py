@@ -10,9 +10,9 @@ import hashlib
 import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 
-__all__ = ["SessionBinding", "SessionGrant", "SessionToken", "Upstream"]
+__all__ = ["SessionBinding", "SessionGrant", "SessionGrantOut", "SessionToken", "Upstream"]
 
 TOKEN_PREFIX = "dst_"
 
@@ -101,6 +101,12 @@ class SessionBinding:
         )
 
 
+class SessionGrantOut(TypedDict):
+    token: str
+    #: 上游编号 → 它在网关上的地址
+    endpoints: dict[str, str]
+
+
 @dataclass(frozen=True)
 class SessionGrant:
     """登记的结果：会话令牌，和每个上游在网关上的地址。"""
@@ -108,5 +114,5 @@ class SessionGrant:
     token: str
     endpoints: Mapping[str, str]
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self) -> SessionGrantOut:
         return {"token": self.token, "endpoints": dict(self.endpoints)}

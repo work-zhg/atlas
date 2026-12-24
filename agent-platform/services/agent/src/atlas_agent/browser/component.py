@@ -87,22 +87,20 @@ class BrowserComponent:
 def refresh_in_background(settings: Settings, thread: Thread) -> None:
     """异步导出这个会话所用浏览器里、这个人存过的站点的最新登录态。不拖慢这一轮，失败只记日志。
 
-    ★ 自己开 Redis、自己装沙箱组件：这一段的资源在段结束后就关了。
+    ★ 自己装沙箱组件：这一段的资源在段结束后就关了。
     """
 
     async def work() -> None:
-        from ..redisx import make_redis
+        from ..redisx import shared_redis
         from ..sandbox.component import SandboxComponent
 
-        redis = make_redis(settings)
         try:
-            browser = BrowserComponent.attach(settings, SandboxComponent.build(settings, redis))
+            sandbox = SandboxComponent.build(settings, shared_redis())
+            browser = BrowserComponent.attach(settings, sandbox)
             if browser is not None:
                 await browser.hosts.refresh(thread)
         except Exception:
             logger.warning("会话 %s 刷新登录态失败", thread.thread_uuid, exc_info=True)
-        finally:
-            await redis.aclose()
 
     task = asyncio.get_running_loop().create_task(work())
     _BACKGROUND.add(task)

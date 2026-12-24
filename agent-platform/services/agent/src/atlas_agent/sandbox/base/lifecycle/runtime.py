@@ -52,7 +52,7 @@ from .server import Endpoint, LifecycleError, LifecycleServer, RemoteSandbox
 from .spec import MANAGED, SANDBOX_LABEL, CreateSpec
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 __all__ = [
@@ -122,7 +122,7 @@ class OpenSandboxRuntime:
         self,
         servers: Mapping[str, LifecycleServer],
         sessions: async_sessionmaker[AsyncSession],
-        redis: aioredis.Redis,
+        redis: RedisClient,
         *,
         launch_wait_s: float = 200.0,
         settle_timeout_s: float = 200.0,

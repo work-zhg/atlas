@@ -12,6 +12,10 @@ from pydantic import BaseModel, Field
 # ── 共用 ────────────────────────────────────────────────────────────────
 
 
+#: degraded = 首选线路不可用，走备用；unavailable = 没有一条线路能用，调用会报错
+ModelStatus = Literal["available", "degraded", "unavailable", "disabled"]
+
+
 class GrantIn(BaseModel):
     subject_type: Literal["user", "dept"]
     subject_id: str = Field(min_length=1, max_length=64)
@@ -25,6 +29,19 @@ class GrantOut(BaseModel):
     subject_name: str = ""
     include_sub: bool = False
     permission: str = "READ"
+
+
+class GrantRevokedOut(BaseModel):
+    #: 收回的授权编号
+    revoked: str
+    #: 有几把 Key 的可用模型跟着变了
+    keys_updated: int
+
+
+class ModelDeletedOut(BaseModel):
+    #: 删掉的模型名
+    deleted: str
+    keys_updated: int
 
 
 class ProviderOut(BaseModel):
@@ -153,9 +170,7 @@ class ParamOut(BaseModel):
 
 class CapsIO(BaseModel):
     #: 支持哪些接口：对话、向量、重排（至少一个）
-    interfaces: list[Literal["chat", "embedding", "rerank"]] = Field(
-        default_factory=lambda: ["chat"], min_length=1
-    )
+    interfaces: list[Literal["chat", "embedding", "rerank"]] = Field(default=["chat"], min_length=1)
     vision: bool = False
     tools: bool = False
     thinking: Literal["none", "optional", "always_on"] = "none"
@@ -453,7 +468,20 @@ class InternalModelOut(BaseModel):
     #: own 本企业登记的 / market 从模型市场添加的
     source: str = "own"
     #: available / degraded（首选不可用，走备用）/ unavailable（没有一条线路能用，调用会报错）
-    status: Literal["available", "degraded", "unavailable", "disabled"] = "available"
+    status: ModelStatus = "available"
+
+
+#: pending_models = 待分配；blocked = 停用；no_models = 分配的模型都不可用了
+ClientKeyStatus = Literal["pending_models", "active", "blocked", "no_models"]
+
+
+class MeOut(BaseModel):
+    """当前用户在模型页面上能做什么。"""
+
+    uid: str
+    can_manage: bool
+    #: 给外部客户端用的地址；没配公网地址为空
+    gateway_url: str | None
 
 
 class InternalClientKeyOut(BaseModel):
@@ -461,7 +489,7 @@ class InternalClientKeyOut(BaseModel):
     client_code: str
     name: str
     #: pending_models = 待分配；active；blocked = 停用；no_models = 分配的模型都不可用了
-    status: Literal["pending_models", "active", "blocked", "no_models"]
+    status: ClientKeyStatus
     #: 原文：只有 active 时给
     key: str | None = None
     models: list[InternalModelOut] = Field(default_factory=list)

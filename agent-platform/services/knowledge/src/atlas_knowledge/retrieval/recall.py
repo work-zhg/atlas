@@ -9,7 +9,6 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Dataset
 from ..errors import ModelUnavailable
 from ..index.embed_cache import CachedEmbedder
 from ..index.keyword import KEYWORDS_PAYLOAD, Bm25Encoder, identifiers
@@ -20,6 +19,7 @@ from ..ragdoc import Document
 from .ranking import Ranking
 from .recorder import RetrievalRecorder
 from .rerank import cosine
+from .target import IndexedDataset
 
 __all__ = ["HybridRecall", "Lane"]
 
@@ -31,7 +31,7 @@ _CHILD_FANOUT = 4
 class Lane:
     """一路召回：一个库、一个表述。"""
 
-    ds: Dataset
+    ds: IndexedDataset
     text: str
     cfg: dict[str, Any]
     variant: int
@@ -74,13 +74,13 @@ class HybridRecall:
         """几路一起召回时共用：同一张表里的几个库合成一次请求。"""
         return self._vectors.batch()
 
-    def embedder(self, ds: Dataset) -> CachedEmbedder:
+    def embedder(self, ds: IndexedDataset) -> CachedEmbedder:
         model = self._registry.embedding(ds.embedding_provider, ds.embedding_model)
         return CachedEmbedder(model, redis=self._redis, query_ttl_s=self._ttl)
 
     async def recall(
         self,
-        ds: Dataset,
+        ds: IndexedDataset,
         query: str,
         cfg: dict[str, Any],
         rec: RetrievalRecorder,
@@ -246,7 +246,7 @@ class HybridRecall:
         dict[tuple[tuple[str, str], str], list[float]], dict[tuple[str, str], ModelUnavailable]
     ]:
         """→（（向量模型，文本）→ 查询向量，不可用的模型 → 原因）。每个模型只调一次。"""
-        wanted: dict[tuple[str, str], tuple[Dataset, dict[str, None]]] = {}
+        wanted: dict[tuple[str, str], tuple[IndexedDataset, dict[str, None]]] = {}
         for lane in lanes:
             if lane.semantic:
                 wanted.setdefault(lane.model, (lane.ds, {}))[1][lane.text] = None

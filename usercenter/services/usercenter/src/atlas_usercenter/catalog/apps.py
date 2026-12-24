@@ -11,7 +11,7 @@ from __future__ import annotations
 import builtins
 from collections import defaultdict
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -49,6 +49,19 @@ __all__ = ["AppCatalog"]
 MENU_MAX_DEPTH = 3
 
 
+class AppCounts(TypedDict):
+    """一个应用的操作、菜单、角色、数据编码各有多少。"""
+
+    operations: int
+    menus: int
+    roles: int
+    data_types: int
+
+
+class RolesAffectedOut(TypedDict):
+    roles: list[str]
+
+
 class AppCatalog:
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
@@ -79,25 +92,31 @@ class AppCatalog:
             stmt = stmt.where(App.status == Status.ACTIVE)
         return list(await self.session.scalars(stmt))
 
-    async def counts(self, app_uuids: Iterable[UUID]) -> dict[UUID, dict[str, int]]:
+    async def counts(self, app_uuids: Iterable[UUID]) -> dict[UUID, AppCounts]:
         """每个应用的操作、菜单、角色、数据编码各有多少。"""
         ids = list(app_uuids)
-        out = {a: {"operations": 0, "menus": 0, "roles": 0, "data_types": 0} for a in ids}
-        for key, model, extra in (
-            ("operations", Operation, ()),
-            ("menus", Menu, (Menu.type == MenuType.MENU,)),
-            ("roles", Role, ()),
-            ("data_types", DataType, ()),
-        ):  # 固定四张表，各查一次
-            for a, n in await self.session.execute(
-                select(model.app_uuid, func.count())
-                .where(model.app_uuid.in_(ids), *extra)
-                .group_by(model.app_uuid)
-            ):
-                out[a][key] = int(n)
-        return out
 
-    async def counts_of(self, app_uuid: UUID) -> dict[str, int]:
+        async def by_app(app_uuid: Any, *where: Any) -> dict[UUID, int]:
+            rows = await self.session.execute(
+                select(app_uuid, func.count()).where(app_uuid.in_(ids), *where).group_by(app_uuid)
+            )
+            return dict(rows.tuples().all())
+
+        operations = await by_app(Operation.app_uuid)
+        menus = await by_app(Menu.app_uuid, Menu.type == MenuType.MENU)
+        roles = await by_app(Role.app_uuid)
+        data_types = await by_app(DataType.app_uuid)
+        return {
+            a: {
+                "operations": operations.get(a, 0),
+                "menus": menus.get(a, 0),
+                "roles": roles.get(a, 0),
+                "data_types": data_types.get(a, 0),
+            }
+            for a in ids
+        }
+
+    async def counts_of(self, app_uuid: UUID) -> AppCounts:
         return (await self.counts([app_uuid]))[app_uuid]
 
     @staticmethod
@@ -156,7 +175,7 @@ class AppCatalog:
         self.mutable(app)
         if version is not None and version != app.version:
             raise Conflict("VERSION_CONFLICT", "该应用已被他人修改，请刷新后重试")
-        changes = {}
+        changes: dict[str, Any] = {}
         if "name" in data:
             name = require_text(data["name"], "name", "应用名称", 50)
             if name != app.name:
@@ -332,7 +351,7 @@ class AppCatalog:
         await self.session.flush()
         return op
 
-    async def delete_operation(self, uuid: UUID, dry_run: bool = False) -> dict[str, Any]:
+    async def delete_operation(self, uuid: UUID, dry_run: bool = False) -> RolesAffectedOut:
         op = await self._op(uuid)
         app = await self.get(op.app_uuid)
         self.mutable(app)
@@ -367,7 +386,7 @@ class AppCatalog:
             .where(Menu.app_uuid == app_uuid)
             .group_by(RoleMenu.menu_uuid)
         )
-        return dict(rows.all())
+        return dict(rows.tuples().all())
 
     async def _menu(self, uuid: UUID) -> Menu:
         m = (await self.session.execute(select(Menu).where(Menu.uuid == uuid))).scalar_one_or_none()
@@ -509,7 +528,7 @@ class AppCatalog:
             siblings[i - 1].sort, menu.sort = menu.sort, siblings[i - 1].sort
         await self.session.flush()
 
-    async def delete_menu(self, uuid: UUID, dry_run: bool = False) -> dict[str, Any]:
+    async def delete_menu(self, uuid: UUID, dry_run: bool = False) -> RolesAffectedOut:
         menu = await self._menu(uuid)
         app = await self.get(menu.app_uuid)
         self.mutable(app)

@@ -33,7 +33,7 @@ from ..services.skill_seeder import SkillSeeder
 from .tool_handoff import CliToolHandoff
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from ..config import Settings
@@ -82,7 +82,7 @@ class CliCapabilityAssembly:
         #: 没有库（单测）= 不下发凭据
         self._delivery = CredentialDelivery(sessionmaker) if sessionmaker is not None else None
 
-    async def resolve(self, segment: Segment, redis: aioredis.Redis) -> CliCapabilities:
+    async def resolve(self, segment: Segment, redis: RedisClient) -> CliCapabilities:
         """解析本轮的能力。不可用抛 CapabilityUnavailable（调用方报 run.failed）。"""
         servers, notices, catalog = await self._handoff.mcp_servers(segment, redis)
         browser = await self._browser(segment)

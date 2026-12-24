@@ -33,7 +33,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..dataset.retrieval_config import RetrievalConfig
-from ..db.models import Dataset
 from ..errors import Invalid
 from ..index.vdb import Hit, VectorFactory
 from ..models.embedding import ModelHub
@@ -43,6 +42,7 @@ from .query import QueryPlan
 from .ranking import Ranking
 from .recall import HybridRecall, Lane
 from .recorder import RetrievalRecorder
+from .target import IndexedDataset
 
 __all__ = [
     "RetrievalService",
@@ -78,7 +78,7 @@ class RetrievalService:
 
     async def retrieve(
         self,
-        ds: Dataset,
+        ds: IndexedDataset,
         query: str,
         cfg: dict[str, Any] | None = None,
         rec: RetrievalRecorder | None = None,
@@ -96,7 +96,7 @@ class RetrievalService:
 
     async def multiple_retrieve(
         self,
-        datasets: list[Dataset],
+        datasets: list[IndexedDataset],
         query: str,
         cfg: dict[str, Any],
         rec: RetrievalRecorder | None = None,
@@ -132,7 +132,7 @@ class RetrievalService:
 
     async def _recall(
         self,
-        ds: Dataset,
+        ds: IndexedDataset,
         variants: list[tuple[str, str | None]],
         query: str,
         cfg: dict[str, Any],
@@ -161,7 +161,7 @@ class RetrievalService:
 
     async def _candidates(
         self,
-        ds: Dataset,
+        ds: IndexedDataset,
         query: str,
         cfg: dict[str, Any],
         rec: RetrievalRecorder,
@@ -192,7 +192,7 @@ class RetrievalService:
 
     async def _scored(
         self,
-        ds: Dataset,
+        ds: IndexedDataset,
         query: str,
         docs: list[Document],
         qvec: list[float] | None,
@@ -212,7 +212,7 @@ class RetrievalService:
 
     async def _multi_recall(
         self,
-        datasets: list[Dataset],
+        datasets: list[IndexedDataset],
         plan: QueryPlan,
         cfg: dict[str, Any],
         rec: RetrievalRecorder,
@@ -291,7 +291,7 @@ class RetrievalService:
 
     async def _recall_many(
         self,
-        datasets: list[Dataset],
+        datasets: list[IndexedDataset],
         variants: list[tuple[str, str | None]],
         query: str,
         owns: dict[str, dict[str, Any]],
@@ -380,7 +380,7 @@ class RetrievalService:
 
     async def _decomposed(
         self,
-        datasets: list[Dataset],
+        datasets: list[IndexedDataset],
         plan: QueryPlan,
         cfg: dict[str, Any],
         rec: RetrievalRecorder,

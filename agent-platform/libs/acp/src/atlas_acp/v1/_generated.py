@@ -1,5 +1,6 @@
 # 由 acp/scripts/generate_v1.py 从官方 ACP schema（schema-v1.23.0，sha256 3c17bd6385d90cf6…）生成。
 # 不要手改：升级 ACP 时更新 acp/schema/v1/ 后重新运行生成脚本。
+# mypy: disable-error-code="valid-type"
 
 from __future__ import annotations
 
@@ -54,16 +55,12 @@ class ReadTextFileRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     path: str = Field(..., description="Absolute path to the file to read.")
     line: conint(ge=0) | None = Field(
         None, description="Line number to start reading from (1-based)."
     )
-    limit: conint(ge=0) | None = Field(
-        None, description="Maximum number of lines to read."
-    )
+    limit: conint(ge=0) | None = Field(None, description="Maximum number of lines to read.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -132,9 +129,7 @@ class TextResourceContents(BaseModel):
         description="MIME type describing the encoded media payload.",
     )
     text: str = Field(..., description="Text payload carried by this content block.")
-    uri: str = Field(
-        ..., description="URI associated with this resource or media payload."
-    )
+    uri: str = Field(..., description="URI associated with this resource or media payload.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -151,17 +146,13 @@ class BlobResourceContents(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    blob: str = Field(
-        ..., description="Base64-encoded bytes for a binary resource payload."
-    )
+    blob: str = Field(..., description="Base64-encoded bytes for a binary resource payload.")
     mime_type: str | None = Field(
         None,
         alias="mimeType",
         description="MIME type describing the encoded media payload.",
     )
-    uri: str = Field(
-        ..., description="URI associated with this resource or media payload."
-    )
+    uri: str = Field(..., description="URI associated with this resource or media payload.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -186,9 +177,7 @@ class Diff(BaseModel):
     old_text: str | None = Field(
         None, alias="oldText", description="The original content (None for new files)."
     )
-    new_text: str = Field(
-        ..., alias="newText", description="The new content after modification."
-    )
+    new_text: str = Field(..., alias="newText", description="The new content after modification.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -235,12 +224,8 @@ class ToolCallLocation(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    path: str = Field(
-        ..., description="The absolute file path being accessed or modified."
-    )
-    line: conint(ge=0) | None = Field(
-        None, description="Optional line number within the file."
-    )
+    path: str = Field(..., description="The absolute file path being accessed or modified.")
+    line: conint(ge=0) | None = Field(None, description="Optional line number within the file.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -271,9 +256,7 @@ class EnvVariable(BaseModel):
         populate_by_name=True,
     )
     name: str = Field(..., description="The name of the environment variable.")
-    value: str = Field(
-        ..., description="The value to set for the environment variable."
-    )
+    value: str = Field(..., description="The value to set for the environment variable.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -290,9 +273,7 @@ class TerminalOutputRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     terminal_id: str = Field(
         ...,
         alias="terminalId",
@@ -314,9 +295,7 @@ class ReleaseTerminalRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     terminal_id: str = Field(
         ..., alias="terminalId", description="The ID of the terminal to release."
     )
@@ -336,9 +315,7 @@ class WaitForTerminalExitRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     terminal_id: str = Field(
         ..., alias="terminalId", description="The ID of the terminal to wait for."
     )
@@ -358,12 +335,8 @@ class KillTerminalRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
-    terminal_id: str = Field(
-        ..., alias="terminalId", description="The ID of the terminal to kill."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
+    terminal_id: str = Field(..., alias="terminalId", description="The ID of the terminal to kill.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -712,9 +685,7 @@ class TitledMultiSelectItems(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    any_of: list[EnumOption] = Field(
-        ..., alias="anyOf", description="Titled enum options."
-    )
+    any_of: list[EnumOption] = Field(..., alias="anyOf", description="Titled enum options.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -784,12 +755,8 @@ class PromptCapabilities(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    image: bool | None = Field(
-        False, description="Agent supports [`ContentBlock::Image`]."
-    )
-    audio: bool | None = Field(
-        False, description="Agent supports [`ContentBlock::Audio`]."
-    )
+    image: bool | None = Field(False, description="Agent supports [`ContentBlock::Image`].")
+    audio: bool | None = Field(False, description="Agent supports [`ContentBlock::Audio`].")
     embedded_context: bool | None = Field(
         False,
         alias="embeddedContext",
@@ -946,12 +913,8 @@ class AuthMethodTerminal(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: str = Field(
-        ..., description="Unique identifier for this authentication method."
-    )
-    name: str = Field(
-        ..., description="Human-readable name of the authentication method."
-    )
+    id: str = Field(..., description="Unique identifier for this authentication method.")
+    name: str = Field(..., description="Human-readable name of the authentication method.")
     description: str | None = Field(
         None,
         description="Optional description providing more details about this authentication method.",
@@ -982,12 +945,8 @@ class AuthMethodAgent(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: str = Field(
-        ..., description="Unique identifier for this authentication method."
-    )
-    name: str = Field(
-        ..., description="Human-readable name of the authentication method."
-    )
+    id: str = Field(..., description="Unique identifier for this authentication method.")
+    name: str = Field(..., description="Human-readable name of the authentication method.")
     description: str | None = Field(
         None,
         description="Optional description providing more details about this authentication method.",
@@ -1076,9 +1035,7 @@ class SessionMode(BaseModel):
         ...,
         description="Stable identifier used to refer to this protocol object in later messages.",
     )
-    name: str = Field(
-        ..., description="Human-readable name shown for this protocol object."
-    )
+    name: str = Field(..., description="Human-readable name shown for this protocol object.")
     description: str | None = Field(
         None,
         description="Optional human-readable details shown with this protocol object.",
@@ -1101,9 +1058,7 @@ class SessionConfigSelectOption(BaseModel):
     )
     value: str = Field(..., description="Unique identifier for this option value.")
     name: str = Field(..., description="Human-readable label for this option value.")
-    description: str | None = Field(
-        None, description="Optional description for this option value."
-    )
+    description: str | None = Field(None, description="Optional description for this option value.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -1136,9 +1091,7 @@ class SessionInfo(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="Unique identifier for the session"
-    )
+    session_id: str = Field(..., alias="sessionId", description="Unique identifier for the session")
     cwd: str = Field(
         ...,
         description="The working directory for this session. Must be an absolute path.",
@@ -1257,9 +1210,7 @@ class UnstructuredCommandInput(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    hint: str = Field(
-        ..., description="A hint to display when the input hasn't been provided yet"
-    )
+    hint: str = Field(..., description="A hint to display when the input hasn't been provided yet")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -1325,9 +1276,7 @@ class Cost(BaseModel):
         populate_by_name=True,
     )
     amount: float = Field(..., description="Total cumulative cost for session.")
-    currency: str = Field(
-        ..., description='ISO 4217 currency code (e.g., "USD", "EUR").'
-    )
+    currency: str = Field(..., description='ISO 4217 currency code (e.g., "USD", "EUR").')
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -1549,9 +1498,7 @@ class McpServerHttp(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    name: str = Field(
-        ..., description="Human-readable name identifying this MCP server."
-    )
+    name: str = Field(..., description="Human-readable name identifying this MCP server.")
     url: str = Field(..., description="URL to the MCP server.")
     headers: list[HttpHeader] = Field(
         ..., description="HTTP headers to set when making requests to the MCP server."
@@ -1572,9 +1519,7 @@ class McpServerSse(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    name: str = Field(
-        ..., description="Human-readable name identifying this MCP server."
-    )
+    name: str = Field(..., description="Human-readable name identifying this MCP server.")
     url: str = Field(..., description="URL to the MCP server.")
     headers: list[HttpHeader] = Field(
         ..., description="HTTP headers to set when making requests to the MCP server."
@@ -1595,13 +1540,9 @@ class McpServerStdio(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    name: str = Field(
-        ..., description="Human-readable name identifying this MCP server."
-    )
+    name: str = Field(..., description="Human-readable name identifying this MCP server.")
     command: str = Field(..., description="Absolute path to the MCP server executable.")
-    args: list[str] = Field(
-        ..., description="Command-line arguments to pass to the MCP server."
-    )
+    args: list[str] = Field(..., description="Command-line arguments to pass to the MCP server.")
     env: list[EnvVariable] = Field(
         ..., description="Environment variables to set when launching the MCP server."
     )
@@ -1649,9 +1590,7 @@ class DeleteSessionRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The ID of the session to delete."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The ID of the session to delete.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -1674,9 +1613,7 @@ class CloseSessionRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The ID of the session to close."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The ID of the session to close.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -2089,9 +2026,7 @@ class WriteTextFileRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     path: str = Field(..., description="Absolute path to the file to write.")
     content: str = Field(..., description="The text content to write to the file.")
     field_meta: dict[str, Any] | None = Field(
@@ -2198,9 +2133,7 @@ class ImageContent(BaseModel):
         alias="mimeType",
         description="MIME type describing the encoded media payload.",
     )
-    uri: str | None = Field(
-        None, description="URI associated with this resource or media payload."
-    )
+    uri: str | None = Field(None, description="URI associated with this resource or media payload.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -2256,18 +2189,12 @@ class ResourceLink(BaseModel):
         alias="mimeType",
         description="MIME type describing the encoded media payload.",
     )
-    name: str = Field(
-        ..., description="Human-readable name shown for this protocol object."
-    )
+    name: str = Field(..., description="Human-readable name shown for this protocol object.")
     size: int | None = Field(
         None, description="Optional size of the linked resource in bytes, if known."
     )
-    title: str | None = Field(
-        None, description="Optional display title for end-user UI."
-    )
-    uri: str = Field(
-        ..., description="URI associated with this resource or media payload."
-    )
+    title: str | None = Field(None, description="Optional display title for end-user UI.")
+    uri: str = Field(..., description="URI associated with this resource or media payload.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -2332,9 +2259,7 @@ class CreateTerminalRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     command: str = Field(..., description="The command to execute.")
     args: list[str] | None = Field(None, description="Array of command arguments.")
     env: list[EnvVariable] | None = Field(
@@ -2390,9 +2315,7 @@ class CreateElicitationRequest22(ElicitationRequestScope):
     url: AnyUrl = Field(..., description="The URL to direct the user to.")
 
 
-class CreateElicitationRequest24(
-    CreateElicitationRequest21, CreateElicitationRequest23
-):
+class CreateElicitationRequest24(CreateElicitationRequest21, CreateElicitationRequest23):
     """
     URL-based elicitation where the client directs the user to a URL.
     """
@@ -2412,9 +2335,7 @@ class CreateElicitationRequest24(
     mode: Literal["url"]
 
 
-class CreateElicitationRequest25(
-    CreateElicitationRequest22, CreateElicitationRequest23
-):
+class CreateElicitationRequest25(CreateElicitationRequest22, CreateElicitationRequest23):
     """
     URL-based elicitation where the client directs the user to a URL.
     """
@@ -2744,9 +2665,7 @@ class ListSessionsResponse(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    sessions: list[SessionInfo] = Field(
-        ..., description="Array of session information objects"
-    )
+    sessions: list[SessionInfo] = Field(..., description="Array of session information objects")
     next_cursor: str | None = Field(
         None,
         alias="nextCursor",
@@ -2879,9 +2798,7 @@ class PlanEntry(BaseModel):
         ...,
         description="The relative importance of this task.\nUsed to indicate which tasks are most critical to the overall goal.",
     )
-    status: PlanEntryStatus = Field(
-        ..., description="Current execution status of this task."
-    )
+    status: PlanEntryStatus = Field(..., description="Current execution status of this task.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -3020,9 +2937,7 @@ class LoadSessionRequest(BaseModel):
         alias="additionalDirectories",
         description="Additional workspace roots to activate for this session. Each path must be absolute.\n\nWhen omitted or empty, no additional roots are activated. When non-empty,\nthis is the complete resulting additional-root list for the loaded\nsession. It may differ from any previously used or reported list as long as\nthe request `cwd` matches the session's `cwd`.",
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The ID of the session to load."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The ID of the session to load.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -3044,9 +2959,7 @@ class ResumeSessionRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The ID of the session to resume."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The ID of the session to resume.")
     cwd: str = Field(
         ...,
         description="The working directory for this session. Must be an absolute path.",
@@ -3077,9 +2990,7 @@ class ClientResponse2(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     error: Error = Field(..., description="Method-specific error data.")
 
 
@@ -3105,9 +3016,7 @@ class TerminalOutputResponse(BaseModel):
         populate_by_name=True,
     )
     output: str = Field(..., description="The terminal output captured so far.")
-    truncated: bool = Field(
-        ..., description="Whether the output was truncated due to byte limits."
-    )
+    truncated: bool = Field(..., description="Whether the output was truncated due to byte limits.")
     exit_status: TerminalExitStatus | None = Field(
         None,
         alias="exitStatus",
@@ -3161,9 +3070,7 @@ class AgentClientProtocol22(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     error: Error = Field(..., description="Method-specific error data.")
 
 
@@ -3191,9 +3098,7 @@ class AgentClientProtocol52(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     error: Error = Field(..., description="Method-specific error data.")
 
 
@@ -3309,9 +3214,9 @@ class Content(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    content: (
-        ContentBlock1 | ContentBlock2 | ContentBlock3 | ContentBlock4 | ContentBlock5
-    ) = Field(..., description="The actual content block.", discriminator="type")
+    content: ContentBlock1 | ContentBlock2 | ContentBlock3 | ContentBlock4 | ContentBlock5 = Field(
+        ..., description="The actual content block.", discriminator="type"
+    )
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -3340,9 +3245,7 @@ class AgentResponse2(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     error: Error = Field(..., description="Method-specific error data.")
 
 
@@ -3434,9 +3337,9 @@ class ContentChunk(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    content: (
-        ContentBlock1 | ContentBlock2 | ContentBlock3 | ContentBlock4 | ContentBlock5
-    ) = Field(..., description="A single item of content", discriminator="type")
+    content: ContentBlock1 | ContentBlock2 | ContentBlock3 | ContentBlock4 | ContentBlock5 = Field(
+        ..., description="A single item of content", discriminator="type"
+    )
     message_id: str | None = Field(
         None,
         alias="messageId",
@@ -3458,9 +3361,7 @@ class AvailableCommand(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    name: str = Field(
-        ..., description="Command name (e.g., `create_plan`, `research_codebase`)."
-    )
+    name: str = Field(..., description="Command name (e.g., `create_plan`, `research_codebase`).")
     description: str = Field(
         ..., description="Human-readable description of what the command does."
     )
@@ -3566,11 +3467,7 @@ class PromptRequest(BaseModel):
     )
     prompt: list[
         Annotated[
-            ContentBlock1
-            | ContentBlock2
-            | ContentBlock3
-            | ContentBlock4
-            | ContentBlock5,
+            ContentBlock1 | ContentBlock2 | ContentBlock3 | ContentBlock4 | ContentBlock5,
             Field(discriminator="type"),
         ]
     ] = Field(
@@ -3614,9 +3511,7 @@ class AgentClientProtocol51(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     result: (
         WriteTextFileResponse
         | ReadTextFileResponse
@@ -3847,11 +3742,7 @@ class LoadSessionResponse(BaseModel):
         description="Initial mode state if supported by the Agent\n\nSee protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/session-modes)",
     )
     config_options: (
-        list[
-            Annotated[
-                SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")
-            ]
-        ]
+        list[Annotated[SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")]]
         | None
     ) = Field(
         None,
@@ -3879,11 +3770,7 @@ class ResumeSessionResponse(BaseModel):
         description="Initial mode state if supported by the Agent\n\nSee protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/session-modes)",
     )
     config_options: (
-        list[
-            Annotated[
-                SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")
-            ]
-        ]
+        list[Annotated[SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")]]
         | None
     ) = Field(
         None,
@@ -3907,9 +3794,7 @@ class SetSessionConfigOptionResponse(BaseModel):
         populate_by_name=True,
     )
     config_options: list[
-        Annotated[
-            SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")
-        ]
+        Annotated[SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")]
     ] = Field(
         ...,
         alias="configOptions",
@@ -3967,9 +3852,7 @@ class SessionUpdate7(AvailableCommandsUpdate):
         extra="allow",
         populate_by_name=True,
     )
-    session_update: Literal["available_commands_update"] = Field(
-        ..., alias="sessionUpdate"
-    )
+    session_update: Literal["available_commands_update"] = Field(..., alias="sessionUpdate")
 
 
 class ToolCall(BaseModel):
@@ -3991,9 +3874,7 @@ class ToolCall(BaseModel):
         alias="toolCallId",
         description="Unique identifier for this tool call within the session.",
     )
-    title: str = Field(
-        ..., description="Human-readable title describing what the tool is doing."
-    )
+    title: str = Field(..., description="Human-readable title describing what the tool is doing.")
     name: str | None = Field(
         None,
         description="Programmatic name of the tool being invoked.\n\nThis field is optional. Omitting it or sending `null` both mean that no\ntool name is available.",
@@ -4041,9 +3922,7 @@ class ConfigOptionUpdate(BaseModel):
         populate_by_name=True,
     )
     config_options: list[
-        Annotated[
-            SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")
-        ]
+        Annotated[SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")]
     ] = Field(
         ...,
         alias="configOptions",
@@ -4107,9 +3986,7 @@ class ClientResponse1(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     result: (
         WriteTextFileResponse
         | ReadTextFileResponse
@@ -4128,9 +4005,7 @@ class ClientResponse1(BaseModel):
 
 
 class ClientResponse(RootModel[ClientResponse1 | ClientResponse2]):
-    root: ClientResponse1 | ClientResponse2 = Field(
-        ..., description="A JSON-RPC response object."
-    )
+    root: ClientResponse1 | ClientResponse2 = Field(..., description="A JSON-RPC response object.")
 
 
 class ToolCallUpdate(BaseModel):
@@ -4151,9 +4026,7 @@ class ToolCallUpdate(BaseModel):
         ..., alias="toolCallId", description="The ID of the tool call being updated."
     )
     kind: ToolKind | None = Field(None, description="Update the tool kind.")
-    status: ToolCallStatus | None = Field(
-        None, description="Update the execution status."
-    )
+    status: ToolCallStatus | None = Field(None, description="Update the execution status.")
     title: str | None = Field(None, description="Update the human-readable title.")
     name: str | None = Field(
         None,
@@ -4171,12 +4044,8 @@ class ToolCallUpdate(BaseModel):
     locations: list[ToolCallLocation] | None = Field(
         None, description="Replace the locations collection."
     )
-    raw_input: Any | None = Field(
-        None, alias="rawInput", description="Update the raw input."
-    )
-    raw_output: Any | None = Field(
-        None, alias="rawOutput", description="Update the raw output."
-    )
+    raw_input: Any | None = Field(None, alias="rawInput", description="Update the raw input.")
+    raw_output: Any | None = Field(None, alias="rawOutput", description="Update the raw output.")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",
@@ -4217,9 +4086,7 @@ class CreateElicitationRequest12(ElicitationRequestScope):
     )
 
 
-class CreateElicitationRequest14(
-    CreateElicitationRequest11, CreateElicitationRequest13
-):
+class CreateElicitationRequest14(CreateElicitationRequest11, CreateElicitationRequest13):
     """
     Form-based elicitation where the client renders a form from the provided schema.
     """
@@ -4239,9 +4106,7 @@ class CreateElicitationRequest14(
     mode: Literal["form"]
 
 
-class CreateElicitationRequest15(
-    CreateElicitationRequest12, CreateElicitationRequest13
-):
+class CreateElicitationRequest15(CreateElicitationRequest12, CreateElicitationRequest13):
     """
     Form-based elicitation where the client renders a form from the provided schema.
     """
@@ -4282,11 +4147,7 @@ class NewSessionResponse(BaseModel):
         description="Initial mode state if supported by the Agent\n\nSee protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/session-modes)",
     )
     config_options: (
-        list[
-            Annotated[
-                SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")
-            ]
-        ]
+        list[Annotated[SessionConfigOption1 | SessionConfigOption2, Field(discriminator="type")]]
         | None
     ) = Field(
         None,
@@ -4385,9 +4246,7 @@ class AgentClientProtocol21(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     result: (
         InitializeResponse
         | AuthenticateResponse
@@ -4433,9 +4292,7 @@ class RequestPermissionRequest(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    session_id: str = Field(
-        ..., alias="sessionId", description="The session ID for this request."
-    )
+    session_id: str = Field(..., alias="sessionId", description="The session ID for this request.")
     tool_call: ToolCallUpdate = Field(
         ...,
         alias="toolCall",
@@ -4460,9 +4317,7 @@ class AgentResponse1(BaseModel):
         extra="allow",
         populate_by_name=True,
     )
-    id: int | str | None = Field(
-        ..., description="The id of the request this response answers."
-    )
+    id: int | str | None = Field(..., description="The id of the request this response answers.")
     result: (
         InitializeResponse
         | AuthenticateResponse
@@ -4481,9 +4336,7 @@ class AgentResponse1(BaseModel):
 
 
 class AgentResponse(RootModel[AgentResponse1 | AgentResponse2]):
-    root: AgentResponse1 | AgentResponse2 = Field(
-        ..., description="A JSON-RPC response object."
-    )
+    root: AgentResponse1 | AgentResponse2 = Field(..., description="A JSON-RPC response object.")
 
 
 class SessionNotification(BaseModel):
@@ -4516,9 +4369,7 @@ class SessionNotification(BaseModel):
         | SessionUpdate9
         | SessionUpdate10
         | SessionUpdate11
-    ) = Field(
-        ..., description="The actual update content.", discriminator="session_update"
-    )
+    ) = Field(..., description="The actual update content.", discriminator="session_update")
     field_meta: dict[str, Any] | None = Field(
         None,
         alias="_meta",

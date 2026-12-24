@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import McpService
+from ..db.models import AnyService
 from ..errors import Conflict
 from .objects import DataObjectRegistry
 from .usercenter import DATA_SERVER, DATA_TOOL, NewObject, UserCenter, tool_data_id
@@ -29,7 +29,7 @@ class CatalogEventHandler:
         self._uc = uc
         self._objects = DataObjectRegistry(session)
 
-    async def service_registered(self, service: McpService, owner: str) -> None:
+    async def service_registered(self, service: AnyService, owner: str) -> None:
         this = NewObject(service.name, service.display_name or service.name, (owner,))
         try:
             await self._uc.register(DATA_SERVER, [this])
@@ -41,10 +41,10 @@ class CatalogEventHandler:
             await self._uc.register(DATA_SERVER, [this])
         await self._objects.add(DATA_SERVER, {service.name: service.uuid})
 
-    async def service_renamed(self, service: McpService) -> None:
+    async def service_renamed(self, service: AnyService) -> None:
         await self._uc.rename(DATA_SERVER, service.name, service.display_name)
 
-    async def tools_removed(self, service: McpService, names: Sequence[str]) -> None:
+    async def tools_removed(self, service: AnyService, names: Sequence[str]) -> None:
         # 只有授过工具级权限的才登记过
         rows = await self._objects.find(DATA_TOOL, [tool_data_id(service.name, n) for n in names])
         if rows:

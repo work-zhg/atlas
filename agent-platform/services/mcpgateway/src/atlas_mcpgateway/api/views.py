@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..access.key_access import KeyAccess
 from ..catalog.definitions import content_hash, model_name, read_only, schema_from_params
 from ..catalog.service import Preview
-from ..db.models import ApiKey, McpService, McpTool
+from ..db.models import AnyService, AnyTool, ApiKey
 from ..keys.secret import KeySecret
 from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
@@ -31,7 +31,7 @@ from .schemas import (
 DISABLED_ISSUE = "MCP 管理员已停用这个工具"
 
 
-def credential_out(svc: McpService) -> CredentialOut:
+def credential_out(svc: AnyService) -> CredentialOut:
     data = dict(svc.credential or {})
     return CredentialOut(
         type=str(data.pop("type", "none")),
@@ -41,7 +41,7 @@ def credential_out(svc: McpService) -> CredentialOut:
 
 
 def my_access(
-    svc: McpService, *, owner: bool, access: KeyAccess | None, has_key: bool
+    svc: AnyService, *, owner: bool, access: KeyAccess | None, has_key: bool
 ) -> MyAccessOut:
     if svc.visibility == "public":
         return MyAccessOut(owner=owner, scope="public")
@@ -55,7 +55,7 @@ def my_access(
     return MyAccessOut(owner=owner, scope="tools" if tools else "none", tools=tools)
 
 
-def service_out(svc: McpService, tools: list[McpTool], my: MyAccessOut | None = None) -> ServiceOut:
+def service_out(svc: AnyService, tools: list[AnyTool], my: MyAccessOut | None = None) -> ServiceOut:
     current = [t for t in tools if t.removed_at is None]
     return ServiceOut(
         name=svc.name,
@@ -80,7 +80,7 @@ def service_out(svc: McpService, tools: list[McpTool], my: MyAccessOut | None = 
     )
 
 
-def tool_out(service: str, t: McpTool) -> ToolOut:
+def tool_out(service: str, t: AnyTool) -> ToolOut:
     return ToolOut(
         name=t.name,
         model_name=model_name(service, t.name),
@@ -98,13 +98,13 @@ def tool_out(service: str, t: McpTool) -> ToolOut:
     )
 
 
-def tool_brief(t: McpTool) -> ToolBriefOut:
+def tool_brief(t: AnyTool) -> ToolBriefOut:
     return ToolBriefOut(name=t.name, description=t.description, effect=t.effect, status=t.status)
 
 
 def service_detail(
-    svc: McpService,
-    tools: list[McpTool],
+    svc: AnyService,
+    tools: list[AnyTool],
     *,
     my: MyAccessOut,
     can_manage: bool,
@@ -187,7 +187,7 @@ def key_grant_out(key: ApiKey, scope: str, tools: list[str]) -> KeyGrantOut:
     return KeyGrantOut(key=key_ref(key), scope=scope, tools=sorted(tools))
 
 
-def scopes_of(access: KeyAccess | None, services: dict[str, McpService]) -> list[ServiceScopeOut]:
+def scopes_of(access: KeyAccess | None, services: dict[str, AnyService]) -> list[ServiceScopeOut]:
     if access is None:
         return []
     out: list[ServiceScopeOut] = []
@@ -223,7 +223,7 @@ def key_out(k: ApiKey, grants: list[ServiceScopeOut] | None = None) -> KeyOut:
     )
 
 
-def metadata_out(svc: McpService, tools: list[McpTool]) -> MetadataServiceOut:
+def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
     current = [t for t in tools if t.removed_at is None]
     out_tools = []
     for t in current:

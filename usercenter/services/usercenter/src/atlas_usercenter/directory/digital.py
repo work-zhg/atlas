@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import secrets
 import string
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -33,7 +33,19 @@ _ALPHABET = string.ascii_lowercase + string.digits
 _NAME_MAX = 32
 
 
-def digital_view(u: User, source_app: App | None = None) -> dict[str, Any]:
+class DigitalEmployeeOut(TypedDict):
+    id: str
+    user_type: str
+    account: str
+    name: str
+    description: str | None
+    owner_id: str | None
+    source_app: str | None
+    external_ref: str | None
+    status: str
+
+
+def digital_view(u: User, source_app: App | None = None) -> DigitalEmployeeOut:
     return {
         "id": str(u.uuid),
         "user_type": u.user_type,

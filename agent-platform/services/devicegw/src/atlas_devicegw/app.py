@@ -24,7 +24,7 @@ from __future__ import annotations
 import hmac
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, TypedDict
 
 import httpx
 from atlas_appconfig import ConfigRoutes, ConfigScope
@@ -36,14 +36,14 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from .binding import Upstream
+from .binding import SessionGrantOut, Upstream
 from .capability import CapabilityProxy, SessionRegistry
 from .errors import CATALOG
 from .link import AuthUnavailable, DeviceAuth, LinkServer
 from .params import gateway_config, params_engine
 from .relay import BrowserRelay, FileRelay, FileRequest, HostRelay, ViewRelay
 from .settings import GatewaySettings, get_settings
-from .store import BindingStore, PresenceTable
+from .store import BindingStore, PresenceRow, PresenceTable
 
 __all__ = ["create_app"]
 
@@ -91,6 +91,28 @@ class BrowserIn(BaseModel):
     takeover: str = ""
     url: str = ""
     text: str | None = None
+
+
+class PairedOut(TypedDict):
+    """配对成功：设备是谁的、叫什么，和设备令牌（原文只给这一次，连接器自己存好）。"""
+
+    device_uuid: str
+    owner_uuid: str
+    tenant_uuid: str
+    name: str
+    token: str
+
+
+class PresenceListOut(TypedDict):
+    #: 不在线的设备不在里面
+    data: list[PresenceRow]
+
+
+class DisconnectedOut(TypedDict):
+    #: 设备连着本实例、已经断开
+    disconnected: bool
+    #: 登记被作废的会话
+    sessions: list[str]
 
 
 def create_app(
@@ -168,7 +190,7 @@ def create_app(
 
     # ------------------------------------------------------------------ 公网
 
-    @app.post("/pair")
+    @app.post("/pair", response_model=PairedOut)
     async def pair(body: PairIn, request: Request) -> Response:
         try:
             issued = await request.app.state.links.pair(body.code.strip().upper(), body.report)
@@ -207,11 +229,11 @@ def create_app(
     internal = [Depends(internal_only)]
 
     @app.post("/internal/presence", dependencies=internal)
-    async def presence(body: PresenceIn, request: Request) -> dict[str, Any]:
+    async def presence(body: PresenceIn, request: Request) -> PresenceListOut:
         found = await request.app.state.links.presence(body.devices)
         return {"data": [p.to_json() for p in found.values()]}
 
-    @app.get("/internal/presence/{device}", dependencies=internal)
+    @app.get("/internal/presence/{device}", dependencies=internal, response_model=PresenceRow)
     async def presence_one(device: str, request: Request) -> Response:
         """上一版 Agent 服务还在用（滚动发布时新旧同时在跑）：下一版删。"""
         found = await request.app.state.links.presence([device])
@@ -220,13 +242,13 @@ def create_app(
         return JSONResponse(found[device].to_json())
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)
-    async def disconnect(device: str, body: DisconnectIn, request: Request) -> dict[str, Any]:
+    async def disconnect(device: str, body: DisconnectIn, request: Request) -> DisconnectedOut:
         sessions = await request.app.state.registry.revoke_device(device)
         dropped = await request.app.state.links.disconnect(device, body.reason)
         return {"disconnected": dropped, "sessions": sessions}
 
     @app.put("/internal/sessions/{thread}", dependencies=internal)
-    async def register(thread: str, body: RegisterIn, request: Request) -> dict[str, Any]:
+    async def register(thread: str, body: RegisterIn, request: Request) -> SessionGrantOut:
         registry: SessionRegistry = request.app.state.registry
         grant = await registry.register(
             thread,
@@ -246,11 +268,11 @@ def create_app(
     async def host(ws: WebSocket, thread: str) -> None:
         await ws.app.state.host.serve(ws, thread)
 
-    @app.post("/internal/files/{device}", dependencies=internal)
+    @app.post("/internal/files/{device}", dependencies=internal, response_class=Response)
     async def files(device: str, body: FileRequest, request: Request) -> Response:
         return await request.app.state.files.request(device, body)
 
-    @app.post("/internal/browser/{device}", dependencies=internal)
+    @app.post("/internal/browser/{device}", dependencies=internal, response_class=Response)
     async def browser(device: str, body: BrowserIn, request: Request) -> Response:
         payload = body.model_dump(exclude_none=True)
         return await request.app.state.browser.request(device, payload)

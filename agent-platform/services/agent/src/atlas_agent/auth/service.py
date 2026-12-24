@@ -14,12 +14,11 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
 from atlas_tenancy import TenantScope, parse_tenant
-from atlas_ucclient import AuthzSnapshot, BatchCache
+from atlas_ucclient import AuthzSnapshot, BatchCache, UserDetail
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,21 +73,21 @@ class AuthService:
 
     # ───────────────────────────── 用户投影
 
-    async def upsert_user(self, info: dict[str, Any]) -> AppUser:
+    async def upsert_user(self, info: UserDetail) -> AppUser:
         """按用户中心资料登记 / 同步投影（id = 用户中心用户 id）。
 
         ★ 另一个实例可能同时在插同一个人：插入放在保存点里，撞了唯一约束就改成更新。
         """
         uid = UUID(str(info["id"]))
-        dept = info.get("dept") or {}
+        dept = info["dept"]
         fields = {
-            "name": info.get("name") or info.get("account") or str(uid),
+            "name": info["name"] or info["account"] or str(uid),
             "external_id": str(uid),
-            "account": info.get("account"),
-            "email": info.get("email"),
-            "dept_id": str(dept["id"]) if dept.get("id") else info.get("dept_id"),
-            "dept_name": dept.get("path"),
-            "status": "active" if info.get("status", "active") == "active" else "disabled",
+            "account": info["account"],
+            "email": info["email"],
+            "dept_id": dept["id"] if dept is not None else None,
+            "dept_name": dept["path"] if dept is not None else None,
+            "status": "active" if info["status"] == "active" else "disabled",
             "updated_at": utcnow(),
             # 快照没命中才来这里，说明他正在用：顺带记上，免得紧接着的请求各自再写一遍
             "last_seen_at": utcnow(),
@@ -142,7 +141,6 @@ class AuthService:
             tenant_id=str(tenant),
             name=user.name if user is not None else "",
             operations=snap.operations,
-            menus=snap.menus,
             data_levels=await self._data_levels(auth_uid),
         )
 

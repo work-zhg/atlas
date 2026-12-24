@@ -62,14 +62,15 @@ async def _view(
     key: ApiKey, keys: ApiKeys, catalog: ServiceCatalog, authz: Authorization
 ) -> InternalClientKeyOut:
     """Key 原文，加上此刻能用的服务和工具：API Key、授权、服务目录三者拼起来。"""
-    base = {
-        "client_type": str(key.client_type),
-        "client_code": str(key.client_code),
-        "name": key.name,
-        "key_uid": key.subject_uid,
-    }
+    out = InternalClientKeyOut(
+        client_type=str(key.client_type),
+        client_code=str(key.client_code),
+        name=key.name,
+        key_uid=key.subject_uid,
+        status=key.status,
+    )
     if key.status != "active":
-        return InternalClientKeyOut(**base, status=key.status)
+        return out
     # ★ 和数据面一样：查 Key 的权限时 X-Auth-Uid = Key 的主体。
     #   用户中心不可用、缓存又过期时抛 Unavailable（503）：Atlas 当作这一轮 MCP 不可用
     subject = str(key.subject_uid)
@@ -86,9 +87,8 @@ async def _view(
             tools = [t for t in tools if granted.allows(svc.name, t)]
         # ★ 工具可以是空的（都被停用了）：服务照样列出，Atlas 据此说「工具不可用」而不是「没授权」
         servers.append(UsableServiceOut(name=svc.name, tools=tools))
-    return InternalClientKeyOut(
-        **base, status="active", key=await keys.reveal(key), servers=servers
-    )
+    out.key, out.servers = await keys.reveal(key), servers
+    return out
 
 
 async def _find(keys: ApiKeys, client_type: str, client_code: str) -> ApiKey:

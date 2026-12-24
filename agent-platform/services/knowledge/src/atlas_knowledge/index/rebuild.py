@@ -141,17 +141,17 @@ class Rebuilder:
                 statuses = await IndexRepository(s).document_statuses([UUID(u) for u in early])
             waiting: list[str] = []
             # 逐个：一篇一个事务重写，和 ② 一样
-            for doc_uuid in early:
-                status = statuses.get(doc_uuid)
+            for pending in early:
+                status = statuses.get(pending)
                 if status is None:  # 已删
                     continue
                 if status in IN_PROGRESS:
-                    waiting.append(doc_uuid)
+                    waiting.append(pending)
                 elif status == IndexingStatus.COMPLETED:  # 在 ② 之后才完成：整篇重写
-                    points += await self._rewrite(ds_uuid, UUID(doc_uuid), target, source=source)
+                    points += await self._rewrite(ds_uuid, UUID(pending), target, source=source)
                 else:  # 暂停、失败、排队中：把已写过向量的分段补进来，剩下的续跑时会双写
                     points += await self._rewrite(
-                        ds_uuid, UUID(doc_uuid), target, done_only=True, source=source
+                        ds_uuid, UUID(pending), target, done_only=True, source=source
                     )
             early = waiting
             if not await self._still_building(vid, {"points": points, "early": early}, store):

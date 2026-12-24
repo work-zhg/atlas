@@ -16,12 +16,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.tool_names import CHART_TOOL
 from atlas_engine.contracts.tools import ToolSpec
 from atlas_engine.runtime.tool_registry import BASH_TOOL, FILESYSTEM_TOOL, TOOL_REGISTRY
 from atlas_engine.runtime.tools import estimate_tokens
+from atlas_redis import RedisClient
 
 from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
 from atlas_agent.errors import CapabilityUnavailable
@@ -93,7 +93,7 @@ class ToolSurface:
         segment: Segment,
         *,
         run_id: UUID,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         relay: EventRelay,
         sandbox: SandboxComponent | None,
         workspace: Any,

@@ -117,7 +117,7 @@ class Parent:
             if u.page is not None and u.page not in pages:
                 pages.append(u.page)
             if u.bbox is not None:
-                box = {"page": u.page, "bbox": u.bbox}
+                box: dict[str, object] = {"page": u.page, "bbox": u.bbox}
                 if not boxes or boxes[-1] != box:
                     boxes.append(box)
             if u.asset and u.asset not in assets:

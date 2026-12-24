@@ -522,8 +522,8 @@ class TurnDriver:
                 elif mode == "values" and local_depth == 0 and isinstance(chunk, dict):
                     waits = dict(chunk.get("waiting_on") or {})
                 elif mode == "custom" and isinstance(chunk, dict):
-                    kind = chunk.get("kind")
-                    if kind == "usage.delta":
+                    custom = chunk.get("kind")
+                    if custom == "usage.delta":
                         # ★ 复合工具内部的模型调用不经过主图，不自报的话
                         #   usage 与 max_total_tokens 对它们全盲
                         #   （docs/research-loop.md §3）。不是事件，只入账。
@@ -531,9 +531,9 @@ class TurnDriver:
                             usage,
                             {k: v for k, v in chunk.items() if isinstance(v, int)},
                         )
-                    elif kind in _CUSTOM_EVENTS:
+                    elif custom in _CUSTOM_EVENTS:
                         payload = {k: v for k, v in chunk.items() if k != "kind"}
-                        yield events.make(_CUSTOM_EVENTS[kind], payload, local_depth)
+                        yield events.make(_CUSTOM_EVENTS[custom], payload, local_depth)
 
         except asyncio.CancelledError:
             if not watch.claim():  # 不是取消位触发的（交接、租约丢失、停机）：照常往上抛

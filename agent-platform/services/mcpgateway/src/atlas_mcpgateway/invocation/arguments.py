@@ -24,7 +24,8 @@ class ArgumentCheck:
     @staticmethod
     def check(schema: Mapping[str, Any], args: Mapping[str, Any]) -> str | None:
         """→ 问题说明，没问题为 None。"""
-        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        found = schema.get("properties")
+        props: Mapping[str, Any] = found if isinstance(found, dict) else {}
         for name in schema.get("required") or []:
             if name not in args or args[name] is None:
                 return f"缺少必填参数 {name}"

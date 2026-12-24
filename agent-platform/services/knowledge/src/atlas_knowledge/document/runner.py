@@ -151,6 +151,8 @@ class Supersession:
             return []
         now = utcnow()
         for old in olds:
+            if old.version_group is None:
+                continue
             doc = newest[old.version_group]
             # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
             doc.valid_from = doc.valid_from or now

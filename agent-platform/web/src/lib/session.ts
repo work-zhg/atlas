@@ -17,7 +17,6 @@ export interface Me {
   email?: string | null;
   dept?: string | null;
   operations: string[];
-  menus: { name: string; path?: string | null; children?: unknown[] }[];
 }
 
 export const ME_KEY = ["me"] as const;

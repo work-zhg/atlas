@@ -87,7 +87,9 @@ class QuestionOption(BaseModel):
 
 class Question(BaseModel):
     question: str = Field(
-        min_length=1, max_length=300, description="完整的问句，以问号结尾（如「你要做哪类工作流？」）"
+        min_length=1,
+        max_length=300,
+        description="完整的问句，以问号结尾（如「你要做哪类工作流？」）",
     )
     header: str = Field(
         min_length=1, max_length=12, description="12 字以内的短标签，卡片上显示（如「业务场景」）"
@@ -140,8 +142,8 @@ def resolve_answers(
             raise ValueError(f"第 {index} 题是单选题：只能选一个选项，或者只填「其他」")
         if other is not None and len(other) > OTHER_MAX_CHARS:
             raise ValueError(f"第 {index} 题「其他」不能超过 {OTHER_MAX_CHARS} 字")
-        by = "skipped" if not selected and other is None else "user"
-        out.append({"selected": selected, "other": other, "by": by})
+        skipped = not selected and other is None
+        out.append({"selected": selected, "other": other, "by": "skipped" if skipped else "user"})
     return out
 
 

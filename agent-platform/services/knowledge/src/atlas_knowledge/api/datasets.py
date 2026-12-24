@@ -8,27 +8,37 @@ import asyncio
 import json
 import logging
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from urllib.parse import quote
 from uuid import UUID
 
+from atlas_ucclient.models import GrantInfo
 from fastapi import APIRouter, Depends, File, Form, Query, Response
 from fastapi import UploadFile as FastUploadFile
 from pydantic import BaseModel, Field
 
 from ..access.auth import verified_tenant
+from ..access.permission import DatasetAccess
 from ..access.perms import Grant
 from ..dataset.datasets import DatasetService
 from ..dataset.fields import BUILTIN_FIELDS
 from ..dataset.retrieval_config import DEFAULT_RETRIEVAL_CONFIG
-from ..document.documents import DocumentService, UploadFile
+from ..db.models import Document
+from ..document.documents import (
+    ChunkEstimate,
+    DocumentService,
+    DuplicateHint,
+    UploadFile,
+    VersionHint,
+)
 from ..document.limits import UploadLimits
 from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
-from ..models.model_platform import parse_client
+from ..models.model_platform import ServiceKeys, parse_client
 from ..parse import SUPPORTED_EXTENSIONS
 from ..retrieval.retention import RETRIEVAL_LOG_DAYS
 from ..retrieval.service import KnowledgeRetrieval
+from ..runtime import Runtime
 from ..segment.index_processor import (
     AUTOMATIC_RULES,
     HIERARCHICAL_DEFAULT_RULES,
@@ -37,6 +47,14 @@ from ..segment.index_processor import (
 from ..segment.segments import SegmentService
 from .deps import PrincipalDep, RuntimeDep, SessionDep
 from .serializers import (
+    ChildOut,
+    DatasetOut,
+    DocumentOut,
+    FoundDocumentOut,
+    IndexVersionOut,
+    MetadataFieldOut,
+    RuleOut,
+    SegmentOut,
     child_out,
     dataset_out,
     document_out,
@@ -57,32 +75,47 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 # ───────────────────────────────────────────── 元信息
 
 
-async def _key_models(rt: Any, spec: str | None) -> list[str]:
+async def _key_models(keys: ServiceKeys, spec: str | None) -> list[str]:
     """服务级客户端 Key 此刻可用的模型；没配、不可用、平台暂时不可用都给空（只列本地模型）。"""
     client = parse_client(spec)
     if client is None:
         return []
     try:
-        found = await asyncio.to_thread(rt.service_keys.get, client)
+        found = await asyncio.to_thread(keys.get, client)
     except Exception:
         logger.warning("模型管理平台不可用，建库时只列本地模型", exc_info=True)
         return []
     return list(found.models) if found.usable else []
 
 
-async def _remote_options(rt: Any) -> tuple[list[str], list[str]]:
+async def _remote_options(rt: Runtime) -> tuple[list[str], list[str]]:
     """可选的远程嵌入、重排模型：embedding_client / rerank_client 这两把服务级客户端 Key 的
     可用模型。没接模型平台就没有远程模型。"""
-    if rt.service_keys is None:
+    keys = rt.service_keys
+    if keys is None:
         return [], []
     return (
-        await _key_models(rt, rt.settings.embedding_client),
-        await _key_models(rt, rt.settings.rerank_client),
+        await _key_models(keys, rt.settings.embedding_client),
+        await _key_models(keys, rt.settings.rerank_client),
     )
 
 
+class KnowledgeMetaOut(TypedDict):
+    supported_extensions: list[str]
+    upload_max_bytes: int
+    max_segmentation_length: int
+    automatic_rules: dict[str, Any]
+    hierarchical_default_rules: dict[str, Any]
+    structure_text_defaults: dict[str, Any]
+    default_retrieval_config: dict[str, Any]
+    embedding_models: list[dict[str, str]]
+    rerank_models: list[dict[str, str]]
+    operations: list[str]
+    trace_url_template: str | None
+
+
 @router.get("/meta")
-async def meta(rt: RuntimeDep, p: PrincipalDep) -> dict[str, Any]:
+async def meta(rt: RuntimeDep, p: PrincipalDep) -> KnowledgeMetaOut:
     embeddings, rerankers = await _remote_options(rt)
     limits = await UploadLimits.load(rt.config)
     # 模型网关的 /v1/rerank 是 Cohere 形状
@@ -145,11 +178,24 @@ class GrantPatch(BaseModel):
     include_sub: bool | None = None
 
 
+class CapacityOut(TypedDict):
+    quota_bytes: int | None
+    used_bytes: int
+    is_default: bool
+
+
 @router.get("/capacity")
-async def capacity(_p: PrincipalDep, s: SessionDep, rt: RuntimeDep) -> dict[str, Any]:
+async def capacity(_p: PrincipalDep, s: SessionDep, rt: RuntimeDep) -> CapacityOut:
     """本租户知识库文件的存储份额和用量（只有数字；租户设置页展示）。quota_bytes null = 不限。"""
     u = await rt.storage_capacity.usage(s)
     return {"quota_bytes": u.quota_bytes, "used_bytes": u.used_bytes, "is_default": u.is_default}
+
+
+class DatasetPageOut(TypedDict):
+    data: list[DatasetOut]
+    total: int
+    page: int
+    limit: int
 
 
 @router.get("/datasets")
@@ -161,7 +207,7 @@ async def list_datasets(
     limit: Limit = 20,
     keyword: str | None = None,
     set_id: UUID | None = None,
-) -> dict[str, Any]:
+) -> DatasetPageOut:
     svc = DatasetService(session, rt)
     rows, total = await svc.list(p, page=page, limit=limit, keyword=keyword, set_uuid=set_id)
     stats = await svc.stats([d.uuid for d in rows])
@@ -186,7 +232,7 @@ async def list_datasets(
 @router.post("/datasets", status_code=201)
 async def create_dataset(
     body: DatasetBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     svc = DatasetService(session, rt)
     ds = await svc.create(p, body.model_dump(exclude_unset=True))
     active = await IndexVersions.active(session, ds.uuid)
@@ -196,7 +242,7 @@ async def create_dataset(
 @router.get("/datasets/{dataset_id}")
 async def get_dataset(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     svc = DatasetService(session, rt)
     access = await svc.access(dataset_id, p)
     stats = await svc.stats([dataset_id])
@@ -213,7 +259,7 @@ async def get_dataset(
 @router.patch("/datasets/{dataset_id}")
 async def update_dataset(
     dataset_id: UUID, body: DatasetBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     svc = DatasetService(session, rt)
     access = await svc.access(dataset_id, p)
     ds = await svc.update(access, body.model_dump(exclude_unset=True))
@@ -240,10 +286,16 @@ async def delete_dataset(
 # ───────────────────────────────────────────── 共享（用户中心数据权限 AtlasKnowledgeBase）
 
 
+class DatasetGrantsOut(TypedDict):
+    data: list[GrantInfo]
+    my_level: str
+    can_manage: bool
+
+
 @router.get("/datasets/{dataset_id}/grants")
 async def list_grants(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DatasetGrantsOut:
     """这个库的共享情况。能看到库的人都能看（与用户中心「数据授权」页同样的可见性）。"""
     svc = DatasetService(session, rt)
     access = await svc.access(dataset_id, p)
@@ -303,10 +355,14 @@ class IndexVersionBody(BaseModel):
     auto_activate: bool = False
 
 
+class IndexVersionsOut(TypedDict):
+    data: list[IndexVersionOut]
+
+
 @router.get("/datasets/{dataset_id}/index-versions")
 async def list_index_versions(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> IndexVersionsOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     rows = await IndexVersions(session, rt).list(access.ds)
     return {"data": [index_version_out(v) for v in rows]}
@@ -315,7 +371,7 @@ async def list_index_versions(
 @router.post("/datasets/{dataset_id}/index-versions", status_code=202)
 async def create_index_version(
     dataset_id: UUID, body: IndexVersionBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> IndexVersionOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     v = await IndexVersions(session, rt).create(
         access,
@@ -329,7 +385,7 @@ async def create_index_version(
 @router.post("/datasets/{dataset_id}/index-versions/{version_id}/activate")
 async def activate_index_version(
     dataset_id: UUID, version_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> IndexVersionOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = IndexVersions(session, rt)
     v = await svc.activate(access, await svc.get(access.ds, version_id))
@@ -357,16 +413,21 @@ class MetadataFieldBody(BaseModel):
     llm_extract: bool = False
 
 
+class MetadataFieldsOut(TypedDict):
+    data: list[MetadataFieldOut]
+
+
 @router.get("/datasets/{dataset_id}/metadata-fields")
 async def list_metadata_fields(
     dataset_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> MetadataFieldsOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     rows = await DatasetService(session, rt).list_fields(access)
-    builtin = [
+    builtin: list[MetadataFieldOut] = [
         {
             "name": f.name,
             "type": f.type,
+            "id": None,
             "description": f.description,
             "options": [],
             "multi": False,
@@ -381,7 +442,7 @@ async def list_metadata_fields(
 @router.post("/datasets/{dataset_id}/metadata-fields", status_code=201)
 async def create_metadata_field(
     dataset_id: UUID, body: MetadataFieldBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> MetadataFieldOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     row = await DatasetService(session, rt).create_field(access, body.model_dump())
     return metadata_field_out(row)
@@ -430,11 +491,18 @@ async def indexing_estimate(
     file: Annotated[FastUploadFile, File()],
     doc_form: Annotated[str, Form()] = "text_model",
     process_rule: Annotated[str | None, Form()] = None,
-) -> dict[str, Any]:
+) -> ChunkEstimate:
     (f,) = await _files([file])
     return await DocumentService(session, rt).estimate(
         f, doc_form=doc_form, process_rule=_json_form(process_rule, "process_rule")
     )
+
+
+class DocumentsUploadedOut(TypedDict):
+    batch: str
+    documents: list[DocumentOut]
+    version_hints: list[VersionHint]
+    duplicate_hints: list[DuplicateHint]
 
 
 @router.post("/datasets/{dataset_id}/documents", status_code=201)
@@ -450,7 +518,7 @@ async def upload_documents(
     valid_from: Annotated[str | None, Form()] = None,
     valid_to: Annotated[str | None, Form()] = None,
     supersedes: Annotated[UUID | None, Form()] = None,
-) -> dict[str, Any]:
+) -> DocumentsUploadedOut:
     """可选：metadata（JSON 对象）、生效区间、
     supersedes（作为哪份文档的新版本）。返回里带两种提示：version_hints（像是库里某份的新版本）、
     duplicate_hints（和库里某份内容完全相同）。"""
@@ -478,6 +546,13 @@ async def upload_documents(
     }
 
 
+class DocumentPageOut(TypedDict):
+    data: list[DocumentOut]
+    total: int
+    page: int
+    limit: int
+
+
 @router.get("/datasets/{dataset_id}/documents")
 async def list_documents(
     dataset_id: UUID,
@@ -488,7 +563,7 @@ async def list_documents(
     limit: Limit = 20,
     keyword: str | None = None,
     status: str | None = None,
-) -> dict[str, Any]:
+) -> DocumentPageOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     rows, total = await svc.list(access, page=page, limit=limit, keyword=keyword, status=status)
@@ -501,6 +576,13 @@ async def list_documents(
     }
 
 
+class FoundDocumentPageOut(TypedDict):
+    data: list[FoundDocumentOut]
+    total: int
+    page: int
+    limit: int
+
+
 @router.get("/documents")
 async def search_documents(
     session: SessionDep,
@@ -509,7 +591,7 @@ async def search_documents(
     keyword: Annotated[str, Query(min_length=1, max_length=255)],
     page: Page = 1,
     limit: Limit = 20,
-) -> dict[str, Any]:
+) -> FoundDocumentPageOut:
     """在我能读的全部库里按文件名找文档：知识库首页的「找文档」（产品走查 2026-12-17 #10）。"""
     svc = DocumentService(session, rt)
     rows, total = await svc.search(p, keyword, page=page, limit=limit)
@@ -525,10 +607,14 @@ async def search_documents(
     }
 
 
+class BatchDocumentsOut(TypedDict):
+    data: list[DocumentOut]
+
+
 @router.get("/datasets/{dataset_id}/batches/{batch}/indexing-status")
 async def batch_status(
     dataset_id: UUID, batch: str, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> BatchDocumentsOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     docs = await svc.batch(access, batch)
@@ -536,26 +622,37 @@ async def batch_status(
     return {"data": [document_out(d, segments=counts.get(d.uuid)) for d in docs]}
 
 
+class DocumentCitations(TypedDict):
+    count: int
+    days: int | None
+
+
+class DocumentDetailOut(DocumentOut):
+    process_rule: RuleOut | None
+    citations: DocumentCitations
+
+
 @router.get("/datasets/{dataset_id}/documents/{document_id}")
 async def get_document(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DocumentDetailOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     doc = await svc.get(access, document_id)
     counts = await svc.segment_counts([doc.uuid])
-    out = document_out(doc, segments=counts.get(doc.uuid))
-    out["process_rule"] = rule_out(await svc.process_rule(doc.process_rule_uuid))
     # 被引用次数只在详情里算（要展开检索记录），列表不带
     days = await rt.config.get(RETRIEVAL_LOG_DAYS)
-    out["citations"] = {
-        "count": await KnowledgeRetrieval(session, rt).citations(doc, days=days),
-        "days": days if days > 0 else None,
+    return {
+        **document_out(doc, segments=counts.get(doc.uuid)),
+        "process_rule": rule_out(await svc.process_rule(doc.process_rule_uuid)),
+        "citations": {
+            "count": await KnowledgeRetrieval(session, rt).citations(doc, days=days),
+            "days": days if days > 0 else None,
+        },
     }
-    return out
 
 
-@router.get("/datasets/{dataset_id}/documents/{document_id}/file")
+@router.get("/datasets/{dataset_id}/documents/{document_id}/file", response_class=Response)
 async def download_document_file(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
 ) -> Response:
@@ -581,10 +678,15 @@ _ASSET_NAME = re.compile(r"^img\d+\.(png|jpg|gif|webp)$")
 _ASSET_MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 
+class DocumentDocirOut(TypedDict):
+    report: dict[str, Any]
+    docir: dict[str, Any]
+
+
 @router.get("/datasets/{dataset_id}/documents/{document_id}/docir")
 async def get_document_docir(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DocumentDocirOut:
     """解析预览（doc/knowledge-enterprise-design.html §4.7）：DocIR 的块序列与解析质量报告。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
     doc = await DocumentService(session, rt).get(access, document_id)
@@ -594,7 +696,7 @@ async def get_document_docir(
     return {"report": doc.parse_report or {}, "docir": json.loads(raw)}
 
 
-@router.get("/datasets/{dataset_id}/documents/{document_id}/assets/{name}")
+@router.get("/datasets/{dataset_id}/documents/{document_id}/assets/{name}", response_class=Response)
 async def get_document_asset(
     dataset_id: UUID,
     document_id: UUID,
@@ -639,7 +741,7 @@ async def rename_document(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> DocumentOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     doc = await svc.get(access, document_id)
@@ -665,6 +767,11 @@ class ResegmentBody(BaseModel):
     process_rule: dict[str, Any] | None = None
 
 
+class ResegmentedOut(TypedDict):
+    batch: str
+    documents: list[DocumentOut]
+
+
 @router.post("/datasets/{dataset_id}/documents/{document_id}/resegment", status_code=201)
 async def resegment_document(
     dataset_id: UUID,
@@ -673,7 +780,7 @@ async def resegment_document(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> ResegmentedOut:
     """用新的分段规则重新处理：入库一个新版本，完成后取代旧的（期间旧分段照常能查）。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
@@ -691,6 +798,15 @@ class SupersedeBody(BaseModel):
     items: list[SupersedePair] = Field(min_length=1, max_length=100)
 
 
+class SupersededRow(TypedDict):
+    document_id: str
+    superseded: list[str]
+
+
+class SupersededOut(TypedDict):
+    items: list[SupersededRow]
+
+
 @router.post("/datasets/{dataset_id}/documents-supersede")
 async def supersede_documents(
     dataset_id: UUID,
@@ -698,7 +814,7 @@ async def supersede_documents(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> SupersededOut:
     """事后把几份文档设为旧文档的新版本（上传时没指定 supersedes 的）：旧版本不再是当前版本，
     默认不参与检索；按时间点检索还能查到。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
@@ -721,7 +837,7 @@ async def _document_action(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> DocumentOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
     doc = await svc.get(access, document_id)
@@ -737,26 +853,31 @@ async def _document_action(
 @router.post("/datasets/{dataset_id}/documents/{document_id}/pause")
 async def pause_document(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DocumentOut:
     return await _document_action("pause", dataset_id, document_id, session, rt, p)
 
 
 @router.post("/datasets/{dataset_id}/documents/{document_id}/resume")
 async def resume_document(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DocumentOut:
     return await _document_action("resume", dataset_id, document_id, session, rt, p)
 
 
 @router.post("/datasets/{dataset_id}/documents/{document_id}/retry")
 async def retry_document(
     dataset_id: UUID, document_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> DocumentOut:
     return await _document_action("retry", dataset_id, document_id, session, rt, p)
 
 
 class DocumentsBody(BaseModel):
     document_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+class DocumentsUpdatedOut(TypedDict):
+    result: str
+    documents: NotRequired[list[DocumentOut]]
 
 
 @router.post("/datasets/{dataset_id}/documents-status/{action}")
@@ -767,7 +888,7 @@ async def documents_status(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> DocumentsUpdatedOut:
     """批量 enable | disable | archive | un_archive | retry | delete。"""
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
@@ -787,10 +908,18 @@ async def documents_status(
 
 async def _doc(
     session: SessionDep, rt: RuntimeDep, p: PrincipalDep, dataset_id: UUID, document_id: UUID
-):
+) -> tuple[DatasetAccess, Document]:
     access = await DatasetService(session, rt).access(dataset_id, p)
     doc = await DocumentService(session, rt).get(access, document_id)
     return access, doc
+
+
+class SegmentPageOut(TypedDict):
+    data: list[SegmentOut]
+    total: int
+    page: int
+    limit: int
+    doc_form: str
 
 
 @router.get("/datasets/{dataset_id}/documents/{document_id}/segments")
@@ -804,7 +933,7 @@ async def list_segments(
     limit: Limit = 20,
     keyword: str | None = None,
     enabled: bool | None = None,
-) -> dict[str, Any]:
+) -> SegmentPageOut:
     _, doc = await _doc(session, rt, p, dataset_id, document_id)
     segs, total, children = await SegmentService(session, rt).list(
         doc, page=page, limit=limit, keyword=keyword, enabled=enabled
@@ -844,7 +973,7 @@ async def create_segment(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> SegmentOut:
     access, doc = await _doc(session, rt, p, dataset_id, document_id)
     svc = SegmentService(session, rt)
     seg = await svc.create(access, doc, body.content or "")
@@ -862,7 +991,7 @@ async def update_segment(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> SegmentOut:
     access, doc = await _doc(session, rt, p, dataset_id, document_id)
     svc = SegmentService(session, rt)
     extra: dict[str, Any] = {}
@@ -916,7 +1045,7 @@ async def add_child(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> ChildOut:
     access, doc = await _doc(session, rt, p, dataset_id, document_id)
     svc = SegmentService(session, rt)
     return child_out(await svc.add_child(access, doc, await svc.get(doc, segment_id), body.content))
@@ -934,7 +1063,7 @@ async def update_child(
     session: SessionDep,
     rt: RuntimeDep,
     p: PrincipalDep,
-) -> dict[str, Any]:
+) -> ChildOut:
     access, doc = await _doc(session, rt, p, dataset_id, document_id)
     svc = SegmentService(session, rt)
     child = await svc.update_child(

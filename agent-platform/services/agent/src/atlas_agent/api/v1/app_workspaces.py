@@ -153,7 +153,7 @@ async def upload(
     return WorkspacePathOut(path=files.rel(path), size=size)
 
 
-@router.get("/{space_uuid}/files/download")
+@router.get("/{space_uuid}/files/download", response_class=StreamingResponse)
 async def download(
     space_uuid: UUID,
     session: SessionDep,

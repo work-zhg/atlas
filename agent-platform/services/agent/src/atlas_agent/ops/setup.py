@@ -538,6 +538,7 @@ class GeneralAgentSeeder:
             agent = await AgentRepository(session).get_by_slug(GENERAL_SLUG)
             created = False
             dropped: tuple[str, ...] = ()
+            status: str
             if agent is None or agent.status == "archived":
                 # 删过的通用助手（归档）占着标识：另起一个标识，不复活企业删掉的那个
                 slug = GENERAL_SLUG if agent is None else f"{GENERAL_SLUG}-{uuid.uuid4().hex[:6]}"

@@ -49,7 +49,8 @@ def generate_models() -> None:
         "--use-schema-description",
         "--use-double-quotes",
         "--disable-timestamp",
-        "--custom-file-header", _header(),
+        # 生成的 conint(ge=0) 用在注解里，mypy 不认，运行时没问题
+        "--custom-file-header", _header('# mypy: disable-error-code="valid-type"\n'),
     ]  # fmt: skip
     subprocess.run(cmd, check=True)
     print(f"已生成 {out.relative_to(ROOT)}")

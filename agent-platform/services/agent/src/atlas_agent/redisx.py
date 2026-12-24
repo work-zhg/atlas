@@ -13,7 +13,7 @@
 
 ★ 每一份底层都是 infra-platform/libs/redis::RedisRuntime，短命令池（2s 超时 + 中间件链）和
   阻塞读池（专供 XREAD BLOCK）分开。
-★ 低频专用连接（退役沙箱清理、浏览器画面等）仍可走 make_redis(settings) 并自行 aclose()。
+★ 要独占一条连接的（会话后补记的选主）走 make_redis(settings)，自行 aclose()。
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ _CONNECTION: dict[str, Any] = {
 def make_redis(settings: Settings) -> aioredis.Redis:
     """一个专用的客户端，用完由调用方 aclose()。
 
-    只给低频、或者要独占一条连接的地方（退役沙箱、浏览器画面这类）。
-    高频的用 RedisComponent（底层为 atlas_redis.RedisRuntime）的共享连接池。
+    只给要独占一条连接的地方。其余用 RedisComponent（底层为 atlas_redis.RedisRuntime）的
+    共享连接池。
     """
     login: dict[str, Any] = {}
     if settings.redis_login() is not None:
@@ -100,12 +100,12 @@ def get_redis_component() -> RedisComponent:
     return RedisComponent(get_settings())
 
 
-def shared_redis() -> Any:
+def shared_redis() -> RedisClient:
     """共享的短命令客户端（RedisComponent.commands），事件中继以外的用途。★ 不要 aclose。"""
     return get_redis_component().commands
 
 
-def shared_events_redis() -> Any:
+def shared_events_redis() -> RedisClient:
     """事件中继的短命令客户端：只用来建 EventRelay。★ 不要 aclose。"""
     return get_redis_component().events
 

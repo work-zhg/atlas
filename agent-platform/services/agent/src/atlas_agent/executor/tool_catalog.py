@@ -18,7 +18,7 @@ from ..providers.mcp import CallContext, McpToolset
 from ..providers.mcp.toolset import Notice
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..config import Settings
     from .segment_data import Segment
@@ -41,7 +41,7 @@ class ToolCatalog:
         self._settings = settings
 
     async def for_segment(
-        self, segment: Segment, *, run_id: UUID, redis: aioredis.Redis
+        self, segment: Segment, *, run_id: UUID, redis: RedisClient
     ) -> SegmentTools:
         ident = current_identity()
         ctx = CallContext(

@@ -1,26 +1,6 @@
 {
-  "types": {
-    "atlas_acp": 14,
-    "atlas_agent": 42,
-    "atlas_bench": 57,
-    "atlas_bridge": 2,
-    "atlas_engine": 7,
-    "atlas_jsonrpc": 2,
-    "atlas_knowledge": 33,
-    "atlas_mcpgateway": 29,
-    "atlas_modelgateway": 39,
-    "atlas_usercenter": 35
-  },
-  "routes": {
-    "agent": 13,
-    "devicegw": 7,
-    "knowledge": 43,
-    "mcpgateway": 2,
-    "modelgateway": 4,
-    "opscenter": 5,
-    "skill": 3,
-    "usercenter": 120
-  },
+  "types": {},
+  "routes": {},
   "coverage": {
     "atlas_accounts": 76.2,
     "atlas_acp": 99.9,

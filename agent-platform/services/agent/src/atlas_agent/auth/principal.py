@@ -30,7 +30,6 @@ class Principal:
     name: str = ""
     #: 角色领域：操作码（能不能做某类事）
     operations: frozenset[str] = field(default_factory=frozenset)
-    menus: tuple[dict, ...] = ()
     #: 数据权限领域：数据编码 → 对该编码下**全部**数据的级别（用户中心的数据编码级授权）。
     #: ★ 与 operations 分开：「管理全部智能体」是数据权限，不经角色表达
     data_levels: Mapping[str, str] = field(default_factory=dict)

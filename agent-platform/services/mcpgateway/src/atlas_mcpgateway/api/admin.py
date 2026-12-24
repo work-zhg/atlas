@@ -63,7 +63,7 @@ from opentelemetry import trace
 from ..access.authorization import Authorization, GrantScope, Operator, ScopeChange
 from ..access.key_access import KeyAccess
 from ..catalog.service import NewTool, ServiceCatalog
-from ..db.models import ApiKey, McpService
+from ..db.models import AnyService, ApiKey
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..invocation.rejection import Rejection
 from ..keys.service import ApiKeys
@@ -94,8 +94,10 @@ from .schemas import (
     KeyPageOut,
     KeyRefOut,
     KeySecretOut,
+    MeOut,
     OwnerIn,
     OwnerOut,
+    PersonOut,
     RediscoverIn,
     ServerGrantsOut,
     ServiceDetailOut,
@@ -177,15 +179,15 @@ class _Viewer:
         access = (await _accesses(authz, [key])).get(key.subject_uid) if key else None
         return cls(operator, key, access)
 
-    def owner(self, svc: McpService) -> bool:
+    def owner(self, svc: AnyService) -> bool:
         return self.operator.can_assign(svc.name)
 
-    def my(self, svc: McpService) -> Any:
+    def my(self, svc: AnyService) -> Any:
         return my_access(
             svc, owner=self.owner(svc), access=self.access, has_key=self.key is not None
         )
 
-    def sees(self, svc: McpService) -> bool:
+    def sees(self, svc: AnyService) -> bool:
         if self.owner(svc):
             return True
         if svc.status != "enabled":
@@ -197,19 +199,17 @@ class _Viewer:
 
 
 @router.get("/me")
-async def me(
-    operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: SettingsDep
-) -> dict[str, Any]:
+async def me(operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: SettingsDep) -> MeOut:
     op = await authz.with_ownership(operator)
     uid = _uid(op)
-    return {
-        "uid": op.uid,
-        "can_manage": op.can_manage,
-        "owned_services": sorted(op.owned or ()),
-        "owns_all": op.owns_all,
-        "has_key": uid is not None and await keys.user_key(uid) is not None,
-        "public_url": settings.public_url.rstrip("/") or None,
-    }
+    return MeOut(
+        uid=op.uid,
+        can_manage=op.can_manage,
+        owned_services=sorted(op.owned or ()),
+        owns_all=op.owns_all,
+        has_key=uid is not None and await keys.user_key(uid) is not None,
+        public_url=settings.public_url.rstrip("/") or None,
+    )
 
 
 # ───────────────────────────── 服务
@@ -640,10 +640,10 @@ async def remove_owner(
 @router.get("/users")
 async def search_users(
     operator: OperatorDep, authz: AuthzDep, q: str = Query(min_length=1, max_length=50)
-) -> list[dict[str, Any]]:
+) -> list[PersonOut]:
     await authz.require_grantor(operator)
     return [
-        {"id": u.get("id"), "name": u.get("name"), "account": u.get("account")}
+        PersonOut(id=u["id"], name=u["name"], account=u["account"])
         for u in await authz.search_people(q)
     ]
 

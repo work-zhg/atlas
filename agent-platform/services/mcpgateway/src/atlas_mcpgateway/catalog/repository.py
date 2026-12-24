@@ -19,15 +19,18 @@ from uuid import UUID
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import McpPlatformService, McpPlatformTool, McpService, McpTool
+from ..db.models import (
+    AnyService,
+    AnyTool,
+    McpPlatformService,
+    McpPlatformTool,
+    McpService,
+    McpTool,
+)
 from ..errors import NotFound
 from ..upstream.kinds import ServiceKind
 
-__all__ = ["AnyService", "AnyTool", "ServiceRepository"]
-
-#: 租户的服务或平台服务（列和行为一样，见 db/models.py 的 _ServiceColumns）
-AnyService = McpService | McpPlatformService
-AnyTool = McpTool | McpPlatformTool
+__all__ = ["ServiceRepository"]
 
 
 class ServiceRepository:

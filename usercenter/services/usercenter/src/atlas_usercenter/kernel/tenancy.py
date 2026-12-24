@@ -122,7 +122,7 @@ def _is_tenant_entity(cls: type) -> bool:
 def _tenant_tables() -> frozenset[str]:
     """全部租户表（含两级的角色表）。模型在导入时就定了，算一次即可。"""
     return frozenset(
-        m.local_table.name for m in Base.registry.mappers if _is_tenant_entity(m.class_)
+        m.class_.table().name for m in Base.registry.mappers if _is_tenant_entity(m.class_)
     )
 
 

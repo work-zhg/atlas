@@ -27,5 +27,5 @@ def test_every_error_category_has_a_readable_name() -> None:
     """报表里直接显示它：新加一种类别没起名字，这里就报错。"""
     column = next(c for v in EXPORTS for c in v.columns if c.name == "error_name")
     names = dict(re.findall(r"WHEN '([^']*)' THEN '([^']*)'", column.expr or ""))
-    assert names == {c.value: c.title for c in ErrorCategory}
+    assert names == {c.value: c.label for c in ErrorCategory}
     assert not set(names) & set(names.values())

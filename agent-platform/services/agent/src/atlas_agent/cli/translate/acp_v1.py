@@ -134,8 +134,8 @@ class UpdateMapping:
             ]
 
         if kind == "tool_call_update":
-            event = _TOOL_TERMINAL.get(_str(update.get("status")))
-            if event is None:
+            ended = _TOOL_TERMINAL.get(_str(update.get("status")))
+            if ended is None:
                 # ★ 中间态里有一类不能丢：参数 / 名字的补全。CLI 在模型**刚开始**输出某个工具
                 #   调用时就发 tool_call（只有「Edit」「Terminal」这样的标题，rawInput 为空），
                 #   参数随后逐字段用 tool_call_update 补上（claude-agent-acp 的 refinement）。
@@ -144,7 +144,7 @@ class UpdateMapping:
                 return [(EventType.TOOL_UPDATED, refined)] if refined else []
             data: dict[str, Any] = {
                 "call_id": _str(update.get("toolCallId")),
-                "status": "error" if event is EventType.TOOL_FAILED else "success",
+                "status": "error" if ended is EventType.TOOL_FAILED else "success",
             }
             # ★ 缺席的字段要**省略**，不能写成空串：tool_call_update 只带变化的字段，而前端的
             #   upsertTool 是浅合并，空串会把 tool_call 时记下的工具名原地抹掉
@@ -159,7 +159,7 @@ class UpdateMapping:
             if output:
                 data["result"] = output
                 data["result_preview"] = output[:_RESULT_PREVIEW]
-                if event is EventType.TOOL_FAILED:
+                if ended is EventType.TOOL_FAILED:
                     # ★ 失败原因要进 error：前端的工具行读的是它，只放在 result
                     #   里就显示「无错误详情」
                     data["error"] = output[:_RESULT_PREVIEW]
@@ -169,11 +169,12 @@ class UpdateMapping:
                         # 要单独呈现（设计 D8-A）
                         data["error_kind"] = "auto_mode_denied"
                         data["denied_reason"] = denied
-            return [(event, data)]
+            return [(ended, data)]
 
         if kind == "plan":
             # 全量快照语义与平台 todos.updated 一致；ACP 的 status 与平台 TodoStatus 同名同义
-            entries = update.get("entries") if isinstance(update.get("entries"), list) else []
+            listed = update.get("entries")
+            entries = listed if isinstance(listed, list) else []
             todos = [
                 {"content": _str(e.get("content")), "status": _str(e.get("status")) or "pending"}
                 for e in entries

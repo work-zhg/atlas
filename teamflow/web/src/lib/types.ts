@@ -10,7 +10,6 @@ export interface Me {
   name: string;
   tenant_id: string;
   operations: string[];
-  menus: unknown[];
   system_tenant: boolean;
   all_teams_level: Level;
   market: MarketLevel;

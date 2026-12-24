@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import builtins
 from collections import defaultdict
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Iterable, Sequence
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -28,6 +28,86 @@ def _on_depts(grants: Sequence[Grant]) -> bool:
     return any(g.dept_uuid is not None for g in grants)
 
 
+class GrantTarget(TypedDict):
+    """授的是什么：角色（带所属应用）或岗位。"""
+
+    id: str
+    name: str
+    code: str
+    app: NotRequired[str | None]
+
+
+class GrantSubject(TypedDict):
+    #: user | dept
+    type: str
+    id: str
+    name: str
+    #: 下面两项只有人才有
+    account: NotRequired[str]
+    status: NotRequired[str]
+    #: 只有部门才有：从根部门到它的名字
+    path: NotRequired[list[str]]
+
+
+class GrantOut(TypedDict):
+    """一条角色授权、岗位授权。"""
+
+    id: str
+    #: role | position
+    kind: str
+    target: GrantTarget
+    subject: GrantSubject
+    include_sub: bool
+    #: 覆盖几个人
+    covered: int
+    granted_by: str | None
+    granted_at: str
+
+
+class RoleHolderUser(TypedDict):
+    id: str
+    name: str
+    account: str
+    status: str
+
+
+class RoleHolderOut(TypedDict):
+    user: RoleHolderUser
+    dept: str
+    #: 从哪来的：直接授权、部门、岗位
+    sources: list[str]
+
+
+class GrantPageOut(TypedDict):
+    total: int
+    items: list[GrantOut]
+
+
+class SubjectGrantsOut(TypedDict):
+    own: list[GrantOut]
+    inherited: list[GrantOut]
+
+
+class GrantRevokedOut(TypedDict):
+    covered: int
+
+
+class RolePositionOut(TypedDict):
+    id: str
+    name: str
+    grants: list[GrantOut]
+
+
+class RoleGrantsOut(TypedDict):
+    grants: list[GrantOut]
+    positions: list[RolePositionOut]
+
+
+class RoleHolderPageOut(TypedDict):
+    items: list[RoleHolderOut]
+    total: int
+
+
 class GrantService:
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
@@ -45,7 +125,7 @@ class GrantService:
 
     # ───────────────────────────── 展示
 
-    async def describe(self, grants: list[Grant]) -> list[dict[str, Any]]:
+    async def describe(self, grants: list[Grant]) -> list[GrantOut]:
         """授权行 → 展示用字典（名称、部门路径、覆盖人数）。"""
         role_ids = {g.role_uuid for g in grants if g.role_uuid}
         pos_ids = {g.position_uuid for g in grants if g.position_uuid}
@@ -85,8 +165,10 @@ class GrantService:
                 select(User).where(User.uuid.in_({g.granted_by for g in grants if g.granted_by}))
             )
         }
-        out = []
+        out: list[GrantOut] = []
         for g in grants:
+            target: GrantTarget
+            subject: GrantSubject
             if g.kind == GrantKind.ROLE:
                 r = roles[g.role_uuid]  # type: ignore[index]
                 target = {
@@ -145,7 +227,7 @@ class GrantService:
 
     async def list(
         self, *, kind: str | None, subject_type: str | None, q: str | None, page: Page
-    ) -> dict[str, Any]:
+    ) -> GrantPageOut:
         stmt = select(Grant)
         if kind in GrantKind:
             stmt = stmt.where(Grant.kind == kind)
@@ -171,9 +253,9 @@ class GrantService:
                 .limit(page.limit)
             )
         )
-        return {"total": total, "items": await self.describe(rows)}
+        return {"total": total or 0, "items": await self.describe(rows)}
 
-    async def of_subject(self, subject_type: str, uuid: UUID) -> dict[str, Any]:
+    async def of_subject(self, subject_type: str, uuid: UUID) -> SubjectGrantsOut:
         """某用户 / 部门的自有授权 + 继承授权（继承的只能在来源处修改）。"""
         if subject_type == SubjectType.USER:
             user = (
@@ -286,11 +368,12 @@ class GrantService:
             raise Invalid("VALIDATION_FAILED", "授权内容只能是 role 或 position")
         if not target_uuids or not subjects:
             raise Invalid("VALIDATION_FAILED", "请选择授权内容与授权对象")
-        model = Role if kind == GrantKind.ROLE else Position
-        targets = {
-            t.uuid: t
-            for t in await self.session.scalars(select(model).where(model.uuid.in_(target_uuids)))
-        }
+        rows: Iterable[Role | Position] = (
+            await self.session.scalars(select(Role).where(Role.uuid.in_(target_uuids)))
+            if kind == GrantKind.ROLE
+            else await self.session.scalars(select(Position).where(Position.uuid.in_(target_uuids)))
+        )
+        targets = {t.uuid: t for t in rows}
         if len(targets) != len(set(target_uuids)):
             raise Invalid("TARGET_NOT_FOUND", "岗位或角色不存在")
         names = await self._check_subjects(kind, list(targets.values()), subjects)
@@ -393,7 +476,7 @@ class GrantService:
         )
         return g
 
-    async def revoke(self, uuid: UUID, *, dry_run: bool = False) -> dict[str, Any]:
+    async def revoke(self, uuid: UUID, *, dry_run: bool = False) -> GrantRevokedOut:
         g = await self.get(uuid)
         info = (await self.describe([g]))[0]
         if dry_run:
@@ -413,7 +496,7 @@ class GrantService:
 
     # ───────────────────────────── 角色视角
 
-    async def role_grants(self, role_uuid: UUID) -> dict[str, Any]:
+    async def role_grants(self, role_uuid: UUID) -> RoleGrantsOut:
         grants = list(await self.session.scalars(select(Grant).where(Grant.role_uuid == role_uuid)))
         positions = list(
             await self.session.scalars(
@@ -450,7 +533,7 @@ class GrantService:
                 out[g.position_uuid].append(g)  # type: ignore[index]
         return out
 
-    async def holders(self, role_uuid: UUID, page: Page) -> dict[str, Any]:
+    async def holders(self, role_uuid: UUID, page: Page) -> RoleHolderPageOut:
         """拥有这个角色的人，分页：角色授给一个大部门时，持有人就是整个部门。"""
         mapping = (await EffectivePermissions(self.session).holders([role_uuid]))[role_uuid]
         users = list(
@@ -466,18 +549,18 @@ class GrantService:
         )
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
         positions = {p.uuid: p.name for p in await self.session.scalars(select(Position))}
-        out = []
+        out: list[RoleHolderOut] = []
         for u in users:
-            sources = []
+            sources: list[str] = []
             for g in mapping[u.uuid]:
-                if g.kind == GrantKind.POSITION:
+                if g.position_uuid is not None:
                     sources.append(f"岗位：{positions.get(g.position_uuid)}")
-                elif g.subject_type == SubjectType.USER:
-                    sources.append("直接授权")
-                else:
+                elif g.dept_uuid is not None:
                     sources.append(
                         f"部门：{depts[g.dept_uuid].name}{'（含下级）' if g.include_sub else ''}"
                     )
+                else:
+                    sources.append("直接授权")
             out.append(
                 {
                     "user": {

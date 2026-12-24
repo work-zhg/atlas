@@ -109,8 +109,8 @@ class PathChooser:
         entry: Entry, route: Route, *, has_documents: bool = False
     ) -> tuple[Format, Callable[[ProviderDialect], Converter] | None] | None:
         endpoints = route.account.endpoints
-        if endpoints.get(entry.format):
-            return entry.format, None
+        if endpoints.get(entry.wire):
+            return entry.wire, None
         if entry.converts:
             for fmt, converter in _CONVERT_TO:
                 if has_documents and fmt is Format.OPENAI:
@@ -210,7 +210,7 @@ class FormatGateway:
         headers: Mapping[str, str],
         interface: Interface,
     ) -> RequestSummary:
-        return self.codec(entry.format).summarize(body, headers, interface)
+        return self.codec(entry.wire).summarize(body, headers, interface)
 
     @staticmethod
     def routes_for(
@@ -225,7 +225,7 @@ class FormatGateway:
         if routes and not usable:
             raise GatewayError(
                 ErrorCategory.FORMAT_UNSUPPORTED,
-                f"模型 {model} 没有 {_LABEL[entry.format]} 格式的线路，这个接口不转换格式；"
+                f"模型 {model} 没有 {_LABEL[entry.wire]} 格式的线路，这个接口不转换格式；"
                 "对话请改用通用接口 /universal/v1/messages（按 Anthropic 格式传，网关按线路转换）",
                 no_retry=True,
             )
@@ -257,7 +257,7 @@ class FormatGateway:
         """发出一次尝试。拿到 2xx 响应头就返回；连不上、超时、错误状态码抛 UpstreamError。"""
         dialect = self.catalog.dialect(route.account.provider)
         path = PathChooser.choose(entry, route, dialect, has_documents=has_documents)
-        codec = self.codec(entry.format)
+        codec = self.codec(entry.wire)
         payload = codec.apply(codec.strip(body), plan)
         dropped: list[str] = []
         if path.converter:
@@ -304,13 +304,13 @@ class FormatGateway:
             model=model,
             stamp=plan.stamp,
             caller_wants_usage=bool((body.get("stream_options") or {}).get("include_usage"))
-            or entry.format is not Format.OPENAI,
+            or entry.wire is not Format.OPENAI,
         )
         return UpstreamCall(
             response,
             codec,
             dialect,
-            entry.format,
+            entry.wire,
             path,
             ctx,
             dropped,
@@ -359,10 +359,10 @@ class FormatGateway:
         return response.json()
 
     def error_body(self, entry: Entry, err: GatewayError) -> bytes:
-        return json.dumps(self.codec(entry.format).error_body(err), ensure_ascii=False).encode()
+        return json.dumps(self.codec(entry.wire).error_body(err), ensure_ascii=False).encode()
 
     def error_event(self, entry: Entry, err: GatewayError) -> bytes:
-        return self.codec(entry.format).error_event(err).encode()
+        return self.codec(entry.wire).error_event(err).encode()
 
 
 async def _account_secret(route: Route) -> str:

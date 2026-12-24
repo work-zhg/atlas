@@ -14,10 +14,10 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
 from uuid import UUID
 
 from atlas_tenancy import TenantScope
+from atlas_ucclient import UserInfo
 
 from .usercenter import UserCenterGateway
 
@@ -73,9 +73,9 @@ class MemberDirectory:
         hit = self._cache.get(tenant)
         if hit and hit.until > time.monotonic():
             return hit
-        depts = {str(d["id"]): str(d.get("name") or "") for d in await self._uc.depts(tenant)}
+        depts = {d["id"]: d["name"] for d in await self._uc.depts(tenant)}
         rows = await self._uc.users(tenant)
-        members = {str(u["id"]): _member(u, depts) for u in rows}
+        members = {u["id"]: _member(u, depts) for u in rows}
         if len(self._cache) > 1000:
             self._cache.clear()
         loaded = _Loaded(time.monotonic() + self._ttl, members, depts)
@@ -108,14 +108,14 @@ class MemberDirectory:
         row = await self._uc.user(uid, TenantScope.require())
         if row is None:
             return None
-        dept = row.get("dept") or {}
+        dept = row["dept"]
         return Member(
             uid=str(row["id"]),
             kind=MemberKind(row.get("user_type") or "human"),
             account=str(row.get("account") or ""),
             name=str(row.get("name") or ""),
             email=row.get("email") or None,
-            dept=str(dept.get("path") or "") or None,
+            dept=dept["path"] if dept else None,
             owner_uid=row.get("owner_id") or None,
             active=row.get("status") == "active",
         )
@@ -128,7 +128,7 @@ class MemberDirectory:
         return None
 
 
-def _member(row: dict[str, Any], depts: dict[str, str]) -> Member:
+def _member(row: UserInfo, depts: dict[str, str]) -> Member:
     dept_id = row.get("dept_id")
     return Member(
         uid=str(row["id"]),

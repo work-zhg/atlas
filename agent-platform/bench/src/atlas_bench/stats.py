@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -37,9 +38,11 @@ def estimate(values: list[float]) -> Estimate:
     return Estimate(float(vals.mean()), float(lo), float(hi), int(vals.size))
 
 
-def paired_diff(a: dict[str, float], b: dict[str, float]) -> tuple[Estimate, bool]:
+def paired_diff(
+    a: Mapping[str, float | None], b: Mapping[str, float | None]
+) -> tuple[Estimate, bool]:
     """同一批题上 b − a 的差值及置信区间；区间不含 0 视为显著。"""
-    keys = [k for k in a if k in b and a[k] is not None and b[k] is not None]
-    est = estimate([b[k] - a[k] for k in keys])
+    pairs = [(a[k], b[k]) for k in a if k in b]
+    est = estimate([y - x for x, y in pairs if x is not None and y is not None])
     significant = est.n > 0 and (est.low > 0 or est.high < 0)
     return est, significant

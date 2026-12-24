@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from ..authz.grants import GrantService
-from ..authz.positions import PositionService
+from ..authz.grants import (
+    GrantPageOut,
+    GrantRevokedOut,
+    GrantService,
+    RoleGrantsOut,
+    RoleHolderPageOut,
+    SubjectGrantsOut,
+)
+from ..authz.positions import PositionOut, PositionService
 from ..common import Page
 from ..dataperm.authority import GrantAuthority
 from ..dataperm.grants import DataGrants
-from ..dataperm.read import DataPermissions
-from ..dataperm.type_grants import TypeGrants
+from ..dataperm.read import DataDetailOut, DataHolderPageOut, DataPageOut, DataPermissions
+from ..dataperm.type_grants import TypeGrants, TypeGrantsOut
+from ..dataperm.views import AclOut
 from ..errors import Forbidden
 from .deps import Principal, PrincipalDep, SessionDep, require
 
@@ -76,7 +84,7 @@ async def list_grants(
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
     p: Principal = require("grant:view"),
-) -> dict[str, Any]:
+) -> GrantPageOut:
     return await GrantService(session, p.actor).list(
         kind=kind, subject_type=subject_type, q=q, page=Page(page, size)
     )
@@ -85,7 +93,7 @@ async def list_grants(
 @router.get("/subjects/{subject_type}/{subject_id}/grants")
 async def subject_grants(
     subject_type: str, subject_id: UUID, session: SessionDep, p: Principal = require("grant:view")
-) -> dict[str, Any]:
+) -> SubjectGrantsOut:
     return await GrantService(session, p.actor).of_subject(subject_type, subject_id)
 
 
@@ -112,14 +120,14 @@ async def revoke_grant(
     session: SessionDep,
     dry_run: bool = False,
     p: Principal = require("grant:manage"),
-) -> dict[str, Any]:
+) -> GrantRevokedOut:
     return await GrantService(session, p.actor).revoke(grant_id, dry_run=dry_run)
 
 
 @router.get("/roles/{role_id}/grants")
 async def role_grants(
     role_id: UUID, session: SessionDep, p: Principal = require("role:view")
-) -> dict[str, Any]:
+) -> RoleGrantsOut:
     return await GrantService(session, p.actor).role_grants(role_id)
 
 
@@ -130,7 +138,7 @@ async def role_holders(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
     p: Principal = require("role:view"),
-) -> dict[str, Any]:
+) -> RoleHolderPageOut:
     return await GrantService(session, p.actor).holders(role_id, Page(page, size))
 
 
@@ -138,7 +146,7 @@ async def role_holders(
 
 
 @router.get("/positions")
-async def list_positions(session: SessionDep, p: PrincipalDep) -> list[dict[str, Any]]:
+async def list_positions(session: SessionDep, p: PrincipalDep) -> list[PositionOut]:
     # 授权弹窗选岗位也需要列表：position:view 或 grant:view 都可以看
     if not (p.has("position:view") or p.has("grant:view")):
         raise Forbidden("PERMISSION_DENIED", "缺少操作权限：position:view")
@@ -188,7 +196,7 @@ async def list_data(
     q: str | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
-) -> dict[str, Any]:
+) -> DataPageOut:
     return await DataPermissions(session).list(
         p.user,
         scope=scope,
@@ -200,7 +208,7 @@ async def list_data(
 
 
 @router.get("/data/{data_id}")
-async def data_detail(data_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, Any]:
+async def data_detail(data_id: UUID, session: SessionDep, p: PrincipalDep) -> DataDetailOut:
     return await DataPermissions(session).detail(p.user, data_id, can_view_all=p.has("data:view"))
 
 
@@ -211,7 +219,7 @@ async def data_holders(
     p: PrincipalDep,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
-) -> dict[str, Any]:
+) -> DataHolderPageOut:
     """实际能访问这条数据的人：按授权算出来的，分页。"""
     return await DataPermissions(session).holders(
         p.user, data_id, can_view_all=p.has("data:view"), page=Page(page, size)
@@ -247,14 +255,14 @@ async def delete_acl(acl_id: UUID, session: SessionDep, p: PrincipalDep) -> dict
 
 
 @router.get("/data-types/{type_id}/acl")
-async def type_acl(type_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, Any]:
+async def type_acl(type_id: UUID, session: SessionDep, p: PrincipalDep) -> TypeGrantsOut:
     return await TypeGrants(session, p.actor).of_type(
         _by(p), type_id, can_view_all=p.has("data:view")
     )
 
 
 @router.get("/data-type-acl")
-async def all_type_acl(session: SessionDep, p: PrincipalDep) -> dict[str, list[dict[str, Any]]]:
+async def all_type_acl(session: SessionDep, p: PrincipalDep) -> dict[str, list[AclOut]]:
     """{编码 id: 授权}：「整类授权」表一次取齐。没有授权的编码不在结果里。"""
     return await TypeGrants(session, p.actor).all(p.user, can_view_all=p.has("data:view"))
 

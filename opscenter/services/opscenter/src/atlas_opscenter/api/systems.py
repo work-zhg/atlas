@@ -58,7 +58,7 @@ async def backfill(
     return await TenantOps(session, client).backfill(system, p.who)
 
 
-@router.api_route("/{system}/proxy/{path:path}", methods=_METHODS)
+@router.api_route("/{system}/proxy/{path:path}", methods=_METHODS, response_class=Response)
 async def proxy(
     system: str,
     path: str,

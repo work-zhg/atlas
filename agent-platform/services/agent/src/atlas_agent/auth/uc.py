@@ -12,7 +12,18 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_ucclient import AuthzSnapshot, Fault, Grant, UserCenterClient, UserCenterFault
+from atlas_ucclient import (
+    AuthzSnapshot,
+    DeptInfo,
+    DigitalEmployeeInfo,
+    Fault,
+    Grant,
+    GrantInfo,
+    UserCenterClient,
+    UserCenterFault,
+    UserDetail,
+    UserInfo,
+)
 
 from ..config import Settings
 from ..errors import AppError
@@ -72,41 +83,41 @@ class UCClient:
         """数据编码级授权 → {编码: 用户对该编码下全部数据的级别}；没登记的编码是 NONE。"""
         return await self._client.type_levels(data_codes, user_id)
 
-    async def user(self, user_id: UUID) -> dict[str, Any] | None:
+    async def user(self, user_id: UUID) -> UserDetail | None:
         """资料；用户中心里没有这个人 → None。"""
         return await self._client.user(user_id)
 
     async def search_users(
         self, q: str | None, *, size: int = 20, digital: bool = False
-    ) -> list[dict[str, Any]]:
-        """选人：本应用可访问范围内、未停用的用户 → [{id, user_type, account, name, dept_id}]。
+    ) -> list[UserInfo]:
+        """选人：本应用可访问范围内、未停用的用户。
 
         digital=True 连数字员工一起（共享知识库给 Agent 时要能选到它）。
         """
         types = "human,digital" if digital else "human"
         return await self._client.search_users(q, size=size, types=types)
 
-    async def depts_tree(self) -> list[dict[str, Any]]:
-        """→ [{id, parent_id, name, leader_id}]（全部部门，按层级排序）"""
+    async def depts_tree(self) -> list[DeptInfo]:
+        """全部部门，按层级排序。"""
         return await self._client.depts()
 
     # ───────────────────────────── 数字员工（数字员工设计 §4）
 
     async def create_digital_employee(
         self, *, external_ref: str, name: str, owner_id: UUID, description: str | None = None
-    ) -> dict[str, Any]:
-        """幂等：同一 external_ref（agent id）重复调用返回同一个 → {id, account, name, status…}"""
+    ) -> DigitalEmployeeInfo:
+        """幂等：同一 external_ref（agent id）重复调用返回同一个。"""
         return await self._client.create_digital_employee(
             external_ref=external_ref, name=name, owner=owner_id, description=description
         )
 
-    async def digital_employee(self, uid: UUID) -> dict[str, Any]:
+    async def digital_employee(self, uid: UUID) -> DigitalEmployeeInfo:
         return await self._client.digital_employee(uid)
 
-    async def update_digital_employee(self, uid: UUID, **fields: Any) -> dict[str, Any]:
+    async def update_digital_employee(self, uid: UUID, **fields: Any) -> DigitalEmployeeInfo:
         return await self._client.update_digital_employee(uid, **fields)
 
-    async def set_digital_employee_enabled(self, uid: UUID, enabled: bool) -> dict[str, Any]:
+    async def set_digital_employee_enabled(self, uid: UUID, enabled: bool) -> DigitalEmployeeInfo:
         return await self._client.set_digital_employee_enabled(uid, enabled)
 
     # ───────────────────────────── 数据权限（AtlasAgent 等，权限设计 §7.2）
@@ -155,11 +166,11 @@ class UCClient:
 
     async def data_acls(
         self, data_code: str, data_ids: Collection[str]
-    ) -> dict[str, list[dict[str, Any]]]:
+    ) -> dict[str, list[GrantInfo]]:
         """→ {数据 id: 授权明细}；还没登记的是 []"""
         return await self._client.acl(data_code, data_ids)
 
-    async def data_acl(self, data_code: str, data_id: str) -> list[dict[str, Any]]:
+    async def data_acl(self, data_code: str, data_id: str) -> list[GrantInfo]:
         return (await self.data_acls(data_code, [data_id]))[data_id]
 
     async def data_acl_update(

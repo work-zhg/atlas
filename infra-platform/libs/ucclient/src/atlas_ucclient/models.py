@@ -5,10 +5,132 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
-__all__ = ["Accessible", "AuthzSnapshot", "Grant", "Level"]
+__all__ = [
+    "Accessible",
+    "AuthzSnapshot",
+    "DeptInfo",
+    "DigitalEmployeeInfo",
+    "Grant",
+    "GrantInfo",
+    "GrantSource",
+    "GrantSubject",
+    "HolderInfo",
+    "HolderUser",
+    "Level",
+    "ManagerInfo",
+    "TenantInfo",
+    "UserDept",
+    "UserDetail",
+    "UserInfo",
+]
+
+# 下面这些 TypedDict 和用户中心开放接口的返回一字不差，由用户中心的 test_client_contract.py 核对
+
+
+class UserInfo(TypedDict):
+    """一个人（含数字员工）的基本资料。"""
+
+    id: str
+    #: human | digital
+    user_type: str
+    account: str
+    name: str
+    email: str | None
+    #: active | disabled
+    status: str
+    #: 数字员工不进组织树，没有部门
+    dept_id: str | None
+    #: 数字员工的负责人
+    owner_id: str | None
+
+
+class UserDept(TypedDict):
+    id: str
+    #: 「一级部门 / 二级部门」，不含根部门
+    path: str
+
+
+class ManagerInfo(TypedDict):
+    id: str
+    name: str
+    account: str
+    #: own_dept = 本部门负责人；ancestor = 上级部门负责人
+    source: str | None
+
+
+class UserDetail(TypedDict):
+    """单个人的资料：比基本资料多部门路径、直属上级、来源应用。"""
+
+    id: str
+    tenant_id: str
+    user_type: str
+    account: str
+    name: str
+    email: str | None
+    status: str
+    dept: UserDept | None
+    owner_id: str | None
+    #: 数字员工是哪个应用建的，和它在那边的编号
+    source_app: str | None
+    external_ref: str | None
+    manager: ManagerInfo | None
+
+
+class DeptInfo(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
+    leader_id: str | None
+
+
+class TenantInfo(TypedDict):
+    id: str
+    code: str
+    name: str
+    status: str
+    #: 系统租户（运营团队所在的）
+    is_system: bool
+
+
+class DigitalEmployeeInfo(TypedDict):
+    id: str
+    user_type: str
+    account: str
+    name: str
+    description: str | None
+    owner_id: str | None
+    source_app: str | None
+    external_ref: str | None
+    status: str
+
+
+class GrantSource(TypedDict):
+    """有效级别从哪来。scope：data = 授给这条数据；data_type = 授给它所属编码下的全部数据。"""
+
+    #: USER | DEPT
+    type: str
+    level: str
+    scope: str
+    #: 下面两项只有部门才有
+    dept: NotRequired[str | None]
+    include_sub: NotRequired[bool]
+
+
+class HolderUser(TypedDict):
+    id: str
+    account: str
+    name: str
+
+
+class HolderInfo(TypedDict):
+    """实际有权限的一个人（部门授权已经展开到人）。"""
+
+    user: HolderUser
+    permission: str
+    sources: list[GrantSource]
 
 
 class Level(IntEnum):
@@ -23,6 +145,31 @@ class Level(IntEnum):
     def of(cls, raw: Any) -> Level:
         """不认识的当作没有权限。"""
         return cls.__members__.get(str(raw or "").upper(), cls.NONE)
+
+
+class GrantSubject(TypedDict):
+    """授给谁：人（含数字员工）或部门。"""
+
+    type: str
+    id: str
+    name: str
+    #: 下面三项只有人才有；user_type 区分数字员工
+    account: NotRequired[str]
+    status: NotRequired[str]
+    user_type: NotRequired[str]
+
+
+class GrantInfo(TypedDict):
+    """一条数据上已有的一条授权。"""
+
+    id: str
+    permission: str
+    subject: GrantSubject
+    #: 授给部门时含不含下级部门
+    include_sub: bool
+    #: api = 业务系统写的；manual = 在用户中心管理台授的
+    source: str
+    granted_at: str
 
 
 @dataclass(frozen=True)

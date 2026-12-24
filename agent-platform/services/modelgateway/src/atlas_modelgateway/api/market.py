@@ -298,8 +298,8 @@ class MarketModelPatch(BaseModel):
         if "caps" not in sent:
             sent["caps"] = caps_io(ModelCaps.from_json(m.caps))
         keep_null = ("first_content_timeout_s", "caps")
-        return MarketModelIn(
-            **now | {k: v for k, v in sent.items() if v is not None or k in keep_null}
+        return MarketModelIn.model_validate(
+            now | {k: v for k, v in sent.items() if v is not None or k in keep_null}
         )
 
 

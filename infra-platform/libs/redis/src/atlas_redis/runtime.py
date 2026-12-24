@@ -227,7 +227,7 @@ class RedisRuntime:
 
     def lock(self, key: str, *, ttl_s: float = 30.0, owner: str | None = None) -> RedisLock:
         """构造分布式锁：复用独立的 atlas_redislock，并让拿锁/续租/释放都经过 commands 拦截链。"""
-        return RedisLock(self.commands, key, ttl_s=ttl_s, owner=owner)  # type: ignore[arg-type]
+        return RedisLock(self.commands, key, ttl_s=ttl_s, owner=owner)
 
     def stream(
         self,

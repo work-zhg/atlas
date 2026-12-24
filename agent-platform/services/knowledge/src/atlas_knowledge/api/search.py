@@ -22,22 +22,22 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from ..access.auth import verified_tenant
-from ..dataset.cards import dataset_cards
+from ..access.auth import Principal, verified_tenant
+from ..dataset.cards import DatasetCard, dataset_cards
 from ..dataset.datasets import DatasetService
 from ..dataset.repository import DatasetRepository
-from ..dataset.sets import KnowledgeSetService
+from ..dataset.sets import KnowledgeSetService, ReadableSet
 from ..errors import Invalid
 from ..index.index_versions import IndexVersions
-from ..retrieval.service import KnowledgeRetrieval, RetrieveOptions
+from ..retrieval.service import FunnelOut, KnowledgeRetrieval, RetrieveOptions, RetrieveResultOut
 from .deps import PrincipalDep, RuntimeDep, SessionDep
-from .serializers import query_out
+from .serializers import QueryOut, query_out
 
 __all__ = ["base_labels", "router"]
 
@@ -50,7 +50,7 @@ Page = Annotated[int, Query(ge=1)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 
 
-def base_labels(cards: list[dict[str, Any]]) -> dict[str, str]:
+def base_labels(cards: list[DatasetCard]) -> dict[str, str]:
     """库在工具里的名称 → 库 id。同一个知识集里重名的，名称后加 id 前 6 位区分。
 
     ★ 规则与 Atlas 原生工具的一致（atlas_agent/providers/knowledge.py::base_labels）：两种智能体
@@ -100,7 +100,7 @@ class RetrieveBody(ScopeBody):
 
 
 async def _by_name(
-    svc: KnowledgeSetService, p: Any, body: RetrieveBody
+    svc: KnowledgeSetService, p: Principal, body: RetrieveBody
 ) -> tuple[list[UUID], dict[str, Any]]:
     """知识集和库的名称 → (库, 检索设置)。在 auth-uid 能用的知识集里核对；对不上的说清楚可选什么
     （MCP 网关把这句话原样交给模型，模型改了再调）。"""
@@ -114,9 +114,10 @@ async def _by_name(
             raise Invalid(f"请指定知识集（knowledge_set），可选：{names}")
         picked = sets[0]
     else:
-        picked = next((s for s in sets if s["name"] == wanted), None)
-        if picked is None:
+        found = next((s for s in sets if s["name"] == wanted), None)
+        if found is None:
             raise Invalid(f"没有知识集「{wanted}」，可选：{names}")
+        picked = found
     named = base_labels(picked["datasets"])
     ids = list(named.values())
     if body.knowledge_bases:
@@ -135,7 +136,7 @@ async def _by_name(
 @router.post("/retrieve")
 async def retrieve(
     body: RetrieveBody, request: Request, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> RetrieveResultOut:
     if body.dataset_ids is not None:
         if body.knowledge_set is not None or body.knowledge_bases:
             raise Invalid("按库（dataset_ids）和按名称（knowledge_set）只能二选一")
@@ -164,10 +165,14 @@ class ReadableSetsBody(BaseModel):
     name: str | None = None
 
 
+class ReadableSetsOut(TypedDict):
+    data: list[ReadableSet]
+
+
 @router.post("/knowledge-sets/readable")
 async def readable_sets(
     body: ReadableSetsBody, p: PrincipalDep, session: SessionDep, rt: RuntimeDep
-) -> dict[str, Any]:
+) -> ReadableSetsOut:
     """auth-uid 能用的知识集（一个能读的库都没有的不返回），每个带上其中能读的库的名片：
     Atlas 编辑智能体时列可选的、运行时展开智能体选的；MCP 网关的列库工具。"""
     sets = await KnowledgeSetService(session, rt).readable(p, body.set_ids)
@@ -181,10 +186,14 @@ class ReadableBody(BaseModel):
     dataset_ids: list[UUID] | None = None
 
 
+class ReadableDatasetsOut(TypedDict):
+    data: list[DatasetCard]
+
+
 @router.post("/datasets/readable")
 async def readable(
     body: ReadableBody, p: PrincipalDep, session: SessionDep, rt: RuntimeDep
-) -> dict[str, Any]:
+) -> ReadableDatasetsOut:
     """auth-uid 能读的库（≥ READ）：名称、介绍、文档数、最近入库时间。"""
     visible = (await rt.access.visible(p)).clause
     rows = await DatasetRepository(session).visible(visible, uuids=body.dataset_ids)
@@ -204,7 +213,7 @@ class HitTestingBody(ScopeBody):
 @router.post("/datasets/{dataset_id}/hit-testing")
 async def hit_testing(
     dataset_id: UUID, body: HitTestingBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> RetrieveResultOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     version = None
     if body.index_version_id is not None:
@@ -212,6 +221,12 @@ async def hit_testing(
     return await KnowledgeRetrieval(session, rt).hit_testing(
         access, body.query, body.retrieval_config, version=version, opts=body.options()
     )
+
+
+class QueryPageOut(TypedDict):
+    data: list[QueryOut]
+    page: int
+    limit: int
 
 
 @router.get("/datasets/{dataset_id}/queries")
@@ -222,7 +237,7 @@ async def list_queries(
     p: PrincipalDep,
     page: Page = 1,
     limit: Limit = 20,
-) -> dict[str, Any]:
+) -> QueryPageOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     rows = await KnowledgeRetrieval(session, rt).queries(access, page=page, limit=limit)
     return {"data": [query_out(q) for q in rows], "page": page, "limit": limit}
@@ -231,7 +246,7 @@ async def list_queries(
 @router.get("/retrievals/{retrieval_id}")
 async def get_retrieval(
     retrieval_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> FunnelOut:
     """一次检索的过程：各环节候选的漏斗（排查「为什么没检索到 / 为什么排在后面」）。"""
     svc = KnowledgeRetrieval(session, rt)
     return await svc.funnel(await svc.get(p, retrieval_id))

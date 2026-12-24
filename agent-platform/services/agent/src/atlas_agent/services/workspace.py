@@ -168,7 +168,8 @@ class WorkspaceService:
         if not rel:
             raise AppError("不能移动工作空间的根目录")
         users = await self._threads.using_workspace(owner, [rel])
-        if users and await asyncio.to_thread(files.is_dir, rel):
+        is_folder = bool(users) and await asyncio.to_thread(files.is_dir, rel)
+        if is_folder:
             names = "、".join(f"「{t.title or '未命名对话'}」" for t, _ in users[:3])
             more = f" 等 {len(users)} 个" if len(users) > 3 else ""
             raise WorkspaceInUse(

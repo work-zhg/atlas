@@ -7,9 +7,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
+from atlas_ucclient import GrantInfo
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from ...auth.agent_access import edit_level
@@ -17,6 +18,7 @@ from ...auth.authz import PrincipalDep, require
 from ...deps import AgentServiceDep, CurrentUserDep, ThreadServiceDep
 from ...errors import NotFound
 from ...schemas.agent import (
+    AgentArchivedOut,
     AgentBatchIn,
     AgentBatchOut,
     AgentCreate,
@@ -306,7 +308,7 @@ async def get_agent_version(
 @router.delete("/{agent_id}")
 async def delete_agent(
     agent_id: UUID, service: AgentServiceDep, principal: PrincipalDep
-) -> dict[str, Any]:
+) -> AgentArchivedOut:
     """归档语义：agent 置 archived、其会话一并归档，数字员工停用。
 
     不是物理删除 —— run.agent_version_id 需要 agent_version 存活才能解释历史会话（§5.4）。
@@ -318,10 +320,16 @@ async def delete_agent(
 # ───────────────────────────── 共享（用户中心数据权限 AtlasAgent，数字员工设计 §8.1）
 
 
+class AgentGrantsOut(TypedDict):
+    data: list[GrantInfo]
+    #: 我对它的级别：READ | WRITE | OWNER
+    my_level: str
+
+
 @router.get("/{agent_id}/grants")
 async def list_grants(
     agent_id: UUID, service: AgentServiceDep, principal: PrincipalDep
-) -> dict[str, Any]:
+) -> AgentGrantsOut:
     """谁能用 / 改这个 Agent。能看到它的人都能看；改要 OWNER（用户中心按 operator 再校验一次）。"""
     level = await service.access.require(principal, await service.agent(agent_id))
     return {"data": await service.sharing.grants(agent_id), "my_level": level}

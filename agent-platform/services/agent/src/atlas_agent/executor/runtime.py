@@ -23,7 +23,7 @@ SSE 回放、孤儿回收全部原样生效，因为它们都挂在 **run 的生
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -37,9 +37,9 @@ from ..errors import CapabilityUnavailable
 from ..stream.relay import RedisCancelToken
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
     from atlas_engine.contracts.events import TraceEvent
     from atlas_engine.runtime.messages import Transcript
+    from atlas_redis import RedisClient
 
     from ..stream.relay import EventRelay
     from .assembly import CapabilityAssembly
@@ -67,10 +67,10 @@ class AgentRuntime(Protocol):
         segment: Segment,
         *,
         run_id: UUID,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         relay: EventRelay,
         transcript: Transcript | None = None,
-    ) -> AsyncIterator[TraceEvent]:
+    ) -> AsyncGenerator[TraceEvent]:
         """redis / relay 是**每 run 新建**的（后台任务不能用请求级连接）。
 
         两类 runtime 都要它们：relay 出取消令牌，redis 供审批门禁 /
@@ -106,10 +106,10 @@ class NativeRuntime:
         segment: Segment,
         *,
         run_id: UUID,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         relay: EventRelay,
         transcript: Transcript | None = None,
-    ) -> AsyncIterator[TraceEvent]:
+    ) -> AsyncGenerator[TraceEvent]:
         # server 只收集能力端口（IO）；engine 先装配（assemble）、再驱动（runner）——
         # cancel / titler 是 runner 自己的注入点。
         driver = TurnDriver(run_id)

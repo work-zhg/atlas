@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -26,7 +27,16 @@ from .leader_rule import LeaderRule
 from .lookup import get_person, human
 from .ports import AccessGuard, SessionRevoker
 
-__all__ = ["PersonService"]
+__all__ = ["PersonPage", "PersonService"]
+
+
+@dataclass(frozen=True)
+class PersonPage:
+    """一页人。counts：{状态: 个数}，all 是全部。"""
+
+    total: int
+    counts: dict[str, int]
+    rows: list[tuple[User, Credential | None]]
 
 
 class PersonService:
@@ -66,7 +76,7 @@ class PersonService:
         q: str | None,
         page: Page,
         user_type: str = "human",
-    ) -> dict[str, Any]:
+    ) -> PersonPage:
         """人和数字员工分开列（数字员工不进组织树，管理台单独一个入口）。"""
         st = self._status_expr().label("display_status")
         base = (
@@ -90,13 +100,10 @@ class PersonService:
                 )
             )
         sub = base.subquery()
-        counts = dict(
-            (
-                await self.session.execute(
-                    select(sub.c.display_status, func.count()).group_by(sub.c.display_status)
-                )
-            ).all()
+        by_status = await self.session.execute(
+            select(sub.c.display_status, func.count()).group_by(sub.c.display_status)
         )
+        counts: dict[str, int] = dict(by_status.tuples().all())
         counts["all"] = sum(counts.values())
         if status and status != "all":
             base = base.where(st == status)
@@ -108,7 +115,7 @@ class PersonService:
                 .limit(page.limit)
             )
         ).all()
-        return {"total": total, "counts": counts, "rows": rows}
+        return PersonPage(total or 0, counts, [(u, cred) for u, cred, _ in rows])
 
     # ───────────────────────────── 校验
 
@@ -236,8 +243,8 @@ class PersonService:
         dept_changed = "dept_uuid" in clean and clean["dept_uuid"] != user.dept_uuid
         if dept_changed:
             new_dept = await self._check_dept(clean["dept_uuid"])
-            old_dept = await self._check_dept(user.dept_uuid)
-            changes["dept"] = [old_dept.name, new_dept.name]
+            old_dept = await self._check_dept(user.dept_uuid) if user.dept_uuid else None
+            changes["dept"] = [old_dept.name if old_dept else None, new_dept.name]
         for key in ("name", "email", "phone"):
             if key in clean and clean[key] != getattr(user, key):
                 old, new = getattr(user, key), clean[key]

@@ -130,7 +130,7 @@ class RetrievalScope:
             return models.FieldCondition(key=key, range=rng)
         if f.type == "number":  # 数字的相等用区间表示（Qdrant 只能精确匹配整数与字符串）
             values = value if op == "in" else [value]
-            conds = [
+            conds: list[models.Condition] = [
                 models.FieldCondition(key=key, range=models.Range(gte=v, lte=v)) for v in values
             ]
             cond: Any = conds[0] if len(conds) == 1 else models.Filter(should=conds)

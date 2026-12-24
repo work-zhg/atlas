@@ -64,7 +64,8 @@ class Entry(StrEnum):
     UNIVERSAL = "universal"
 
     @property
-    def format(self) -> Format:
+    def wire(self) -> Format:
+        """按哪种格式读请求、写回答。"""
         return Format.OPENAI if self is Entry.OPENAI else Format.ANTHROPIC
 
     @property
@@ -378,12 +379,12 @@ class ErrorCategory(StrEnum):
     INTERRUPTED = "interrupted"
 
     @property
-    def title(self) -> str:
+    def label(self) -> str:
         """给人看的名字（报表里的「失败原因」）。"""
-        return _TITLES[self]
+        return _LABELS[self]
 
 
-_TITLES = {
+_LABELS = {
     ErrorCategory.KEY_INVALID: "Key 无效",
     ErrorCategory.MODEL_FORBIDDEN: "没有这个模型的权限",
     ErrorCategory.BEYOND_CAPABILITY: "超出模型能力",

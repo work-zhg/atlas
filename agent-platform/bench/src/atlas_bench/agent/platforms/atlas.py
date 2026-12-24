@@ -513,7 +513,8 @@ class AtlasAgentPlatform:
             # 409：已被处理过或已作废（比如等待期间 run 被取消了）—— 这次决定没有生效
             outcome = "conflict" if exc.status == 409 else "error"
             logger.info("审批 %s 的决定没有生效：%s", data["approval_id"], exc)
-        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        given = data.get("args")
+        args = given if isinstance(given, dict) else {}
         tr.approvals.append(
             {
                 "approval_id": str(data["approval_id"]),

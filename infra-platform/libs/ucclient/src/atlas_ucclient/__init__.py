@@ -11,7 +11,24 @@
 from .cache import BatchCache
 from .client import UserCenterClient, identity_headers
 from .faults import FORWARDED_CODES, Fault, UserCenterFault
-from .models import Accessible, AuthzSnapshot, Grant, Level
+from .models import (
+    Accessible,
+    AuthzSnapshot,
+    DeptInfo,
+    DigitalEmployeeInfo,
+    Grant,
+    GrantInfo,
+    GrantSource,
+    GrantSubject,
+    HolderInfo,
+    HolderUser,
+    Level,
+    ManagerInfo,
+    TenantInfo,
+    UserDept,
+    UserDetail,
+    UserInfo,
+)
 from .snapshots import Snapshots
 
 __all__ = [
@@ -19,11 +36,23 @@ __all__ = [
     "Accessible",
     "AuthzSnapshot",
     "BatchCache",
+    "DeptInfo",
+    "DigitalEmployeeInfo",
     "Fault",
     "Grant",
+    "GrantInfo",
+    "GrantSource",
+    "GrantSubject",
+    "HolderInfo",
+    "HolderUser",
     "Level",
+    "ManagerInfo",
     "Snapshots",
+    "TenantInfo",
     "UserCenterClient",
     "UserCenterFault",
+    "UserDept",
+    "UserDetail",
+    "UserInfo",
     "identity_headers",
 ]

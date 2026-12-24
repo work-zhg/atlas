@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Query, Request
 
@@ -14,13 +14,28 @@ from ...auth.dependency import uc_client
 router = APIRouter(prefix="/directory", tags=["directory"])
 
 
+class DirectoryUserOut(TypedDict):
+    id: str
+    name: str
+    account: str
+    dept_id: str | None
+    #: human | digital
+    user_type: str
+
+
+class DirectoryDeptOut(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
+
+
 @router.get("/users")
 async def users(
     request: Request,
     q: str | None = None,
     limit: int = Query(20, ge=1, le=50),
     digital: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[DirectoryUserOut]:
     """digital=true：连数字员工一起（把知识库共享给某个 Agent 时选它，数字员工设计 §6）。"""
     uc = uc_client(request)
     return [
@@ -36,7 +51,7 @@ async def users(
 
 
 @router.get("/depts")
-async def depts(request: Request) -> list[dict[str, Any]]:
+async def depts(request: Request) -> list[DirectoryDeptOut]:
     uc = uc_client(request)
     return [
         {"id": d["id"], "parent_id": d.get("parent_id"), "name": d["name"]}

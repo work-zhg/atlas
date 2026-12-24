@@ -6,20 +6,30 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TypedDict
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dataset
 from .repository import DatasetRepository
 
-__all__ = ["dataset_cards"]
+__all__ = ["DatasetCard", "dataset_cards"]
 
 
-async def dataset_cards(session: AsyncSession, datasets: Sequence[Dataset]) -> list[dict[str, Any]]:
+class DatasetCard(TypedDict):
+    id: str
+    name: str
+    description: str
+    icon: str
+    #: 检索得到的：入库完成、启用、未归档、当前版本
+    document_count: int
+    updated_at: str | None
+
+
+async def dataset_cards(session: AsyncSession, datasets: Sequence[Dataset]) -> list[DatasetCard]:
     """按传入的顺序。文档数只算检索得到的：入库完成、启用、未归档、当前版本。"""
     stats = await DatasetRepository(session).searchable([d.uuid for d in datasets])
-    out = []
+    out: list[DatasetCard] = []
     for d in datasets:
         count, latest = stats.get(d.uuid, (0, None))
         out.append(

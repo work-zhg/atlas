@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -33,7 +32,7 @@ from ..db import models as m
 from ..db.session import get_sessionmaker
 from ..domain.workspace_layout import WorkspaceLayout
 from ..providers.filesystem import make_s3_client
-from ..redisx import make_redis
+from ..redisx import shared_redis
 from ..sandbox.component import SandboxComponent
 
 if TYPE_CHECKING:
@@ -116,15 +115,10 @@ class TenantPurgePlan:
         return report
 
     async def _retire_sandboxes(self, limit: int | None) -> tuple[int, bool]:
-        redis = make_redis(self._settings)
-        try:
-            sandbox = SandboxComponent.build(self._settings, redis)
-            # 附加件照常接上（退役前导出浏览器登录态的钩子在它上面）
-            BrowserComponent.attach(self._settings, sandbox)
-            return await sandbox.provisioning.retire_tenant(limit=limit)
-        finally:
-            with contextlib.suppress(Exception):
-                await redis.aclose()
+        sandbox = SandboxComponent.build(self._settings, shared_redis())
+        # 附加件照常接上（退役前导出浏览器登录态的钩子在它上面）
+        BrowserComponent.attach(self._settings, sandbox)
+        return await sandbox.provisioning.retire_tenant(limit=limit)
 
     async def _delete_files(self, budget: int) -> tuple[int, bool]:
         """这个租户的人（含数字员工）在对象存储里的全部文件、没释放的应用工作空间，最多删 budget

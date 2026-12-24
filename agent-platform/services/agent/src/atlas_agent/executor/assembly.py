@@ -21,13 +21,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-import redis.asyncio as aioredis
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import resolve_summarizer_model
 from atlas_engine.runtime.assemble import Capabilities
 from atlas_engine.runtime.runner import Titler
 from atlas_engine.runtime.tool_registry import MEMORY_TOOL
 from atlas_engine.runtime.translator import extract_text
+from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
@@ -92,7 +92,7 @@ class CapabilityAssembly:
         segment: Segment,
         *,
         run_id: UUID,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         relay: EventRelay,
         notices: list[tuple[EventType, dict[str, Any]]] | None = None,
         closers: list[Callable[[], Awaitable[None]]] | None = None,

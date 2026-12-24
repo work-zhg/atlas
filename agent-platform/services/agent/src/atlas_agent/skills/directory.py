@@ -430,7 +430,7 @@ class FakeSkillDirectory(_SingleReads):
 # ───────────────────────────────────────────── 进程级单例
 
 _override: SkillDirectory | None = None
-_instances: dict[tuple[str, str, str, float], HttpSkillDirectory] = {}
+_instances: dict[tuple[str, str, float], HttpSkillDirectory] = {}
 
 
 def override_skill_directory(directory: SkillDirectory | None) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,7 +13,42 @@ from ..db.models import DataTypeAcl, Dept, User
 from ..states import SubjectType
 from .level import level_name
 
-__all__ = ["acl_views", "dept_names", "describe", "sources"]
+__all__ = ["AclOut", "GrantSourceOut", "acl_views", "dept_names", "describe", "sources"]
+
+
+class GrantSourceOut(TypedDict):
+    """有效级别从哪来。scope：data = 授给这条数据；data_type = 授给它所属编码下的全部数据。"""
+
+    #: USER | DEPT
+    type: str
+    level: str
+    scope: str
+    #: 下面两项只有部门才有
+    dept: NotRequired[str | None]
+    include_sub: NotRequired[bool]
+
+
+class AclSubjectOut(TypedDict):
+    #: USER | DEPT
+    type: str
+    id: str
+    name: str
+    #: 下面三项只有人才有；user_type 区分数字员工（共享面板据此提示「等于共享给它的所有使用者」）
+    account: NotRequired[str]
+    status: NotRequired[str]
+    user_type: NotRequired[str]
+
+
+class AclOut(TypedDict):
+    """一条授权。"""
+
+    id: str
+    permission: str
+    subject: AclSubjectOut
+    include_sub: bool
+    #: api = 业务系统写的；manual = 在管理台授的
+    source: str
+    granted_at: str
 
 
 async def dept_names(session: AsyncSession, hits: Iterable[Any]) -> dict[UUID, str]:
@@ -24,9 +59,8 @@ async def dept_names(session: AsyncSession, hits: Iterable[Any]) -> dict[UUID, s
     return dict(rows.tuples().all())
 
 
-def describe(hits: Iterable[Any], names: dict[UUID, str]) -> list[dict[str, Any]]:
-    """授权来源。scope：data = 授给这条数据；data_type = 授给它所属编码下的全部数据。"""
-    out = []
+def describe(hits: Iterable[Any], names: dict[UUID, str]) -> list[GrantSourceOut]:
+    out: list[GrantSourceOut] = []
     for a in hits:
         scope = "data_type" if isinstance(a, DataTypeAcl) else "data"
         if a.subject_type == SubjectType.USER:
@@ -44,11 +78,11 @@ def describe(hits: Iterable[Any], names: dict[UUID, str]) -> list[dict[str, Any]
     return out
 
 
-async def sources(session: AsyncSession, hits: Sequence[Any]) -> list[dict[str, Any]]:
+async def sources(session: AsyncSession, hits: Sequence[Any]) -> list[GrantSourceOut]:
     return describe(hits, await dept_names(session, hits))
 
 
-async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[dict[str, Any]]:
+async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[AclOut]:
     users = {
         u.uuid: u
         for u in await session.scalars(
@@ -61,8 +95,9 @@ async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[dict[str
             select(Dept).where(Dept.uuid.in_({a.dept_uuid for a in rows if a.dept_uuid}))
         )
     }
-    out = []
+    out: list[AclOut] = []
     for a in rows:
+        subject: AclSubjectOut
         if a.subject_type == SubjectType.USER:
             u = users[a.user_uuid]
             subject = {
@@ -71,7 +106,6 @@ async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[dict[str
                 "account": u.account,
                 "name": u.name,
                 "status": u.status,
-                # 数字员工（Agent）：共享面板据此标出、提示「等于共享给它的所有使用者」
                 "user_type": u.user_type,
             }
         else:

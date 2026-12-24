@@ -14,7 +14,7 @@ import mimetypes
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,6 +102,41 @@ class UploadFile:
     filename: str
     data: bytes
     content_type: str | None = None
+
+
+class PreviewChunk(TypedDict):
+    content: str
+    word_count: int
+    title_path: list[str]
+    #: 父子分段才有：前几个子块、一共几个
+    child_chunks: NotRequired[list[str]]
+    child_count: NotRequired[int]
+
+
+class DocumentRef(TypedDict):
+    id: str
+    name: str
+
+
+class DuplicateHint(TypedDict):
+    document_id: str
+    document_name: str
+    #: 库里内容完全相同的
+    same_as: list[DocumentRef]
+
+
+class VersionHint(TypedDict):
+    document_id: str
+    document_name: str
+    #: 库里名字只差年份、年份更早的
+    older: list[DocumentRef]
+
+
+class ChunkEstimate(TypedDict):
+    total_segments: int
+    total_words: int
+    preview: list[PreviewChunk]
+    rules: dict[str, Any]
 
 
 class DocumentService:
@@ -195,7 +230,7 @@ class DocumentService:
 
     async def estimate(
         self, f: UploadFile, *, doc_form: str, process_rule: dict[str, Any] | None
-    ) -> dict[str, Any]:
+    ) -> ChunkEstimate:
         """分段预览（同 Dify indexing-estimate）：返回前 10 段与总数。"""
         limits = await UploadLimits.load(self._rt.config)
         self._check_file(f, limits)
@@ -218,9 +253,9 @@ class DocumentService:
             embed=embed,
             doc_title=index_processor.doc_title_of(ir, f.filename),
         )
-        preview = []
+        preview: list[PreviewChunk] = []
         for n in nodes[:10]:
-            item: dict[str, Any] = {
+            item: PreviewChunk = {
                 "content": n.page_content,
                 "word_count": len(n.page_content),
                 "title_path": n.metadata.get("title_path") or [],
@@ -358,9 +393,9 @@ class DocumentService:
 
     async def duplicate_hints(
         self, ds_uuid: UUID, docs: builtins.list[Document]
-    ) -> builtins.list[dict[str, Any]]:
+    ) -> builtins.list[DuplicateHint]:
         """刚传的文档里，内容和库里已有的（含同一批里排在前面的）完全相同的：
-        → [{document_id, document_name, same_as: [{id, name}]}]。不拦，让上传的人决定删不删。
+        不拦，让上传的人决定删不删。
 
         同一份内容两篇都在库里，检索时会白占一个名额（分段与检索评估 2026-12-15：JavaGuide 的
         Async.md 和 async.md）。只比完全相同的文件（原文件的 sha256）。
@@ -369,9 +404,9 @@ class DocumentService:
         if not hashes:
             return []
         rows = await self._repo.same_content(ds_uuid, hashes)
-        out = []
+        out: list[DuplicateHint] = []
         for d in docs:
-            same = [
+            same: list[DocumentRef] = [
                 {"id": str(u), "name": name}
                 for u, name, h, pos in rows
                 if h == d.content_hash and u != d.uuid and pos < d.position
@@ -382,9 +417,9 @@ class DocumentService:
 
     async def version_hints(
         self, ds_uuid: UUID, docs: builtins.list[Document]
-    ) -> builtins.list[dict[str, Any]]:
+    ) -> builtins.list[VersionHint]:
         """刚传的文档里，名字和库里的只差年份、年份更新的（「差旅制度2026版」对「差旅制度2025版」）：
-        → [{document_id, document_name, older: [{id, name}]}]，让上传的人确认是不是新版本。
+        让上传的人确认是不是新版本。
 
         用户按「2025版.docx」这样一份份上传时不会去设「新版本」，旧版一直是当前版本，检索时常排在
         新版前面（多人验证 2026-12-14 #10）。同一批里有同名的几年，只给最新那份提示。
@@ -398,7 +433,7 @@ class DocumentService:
                 mine[key[0]] = (d, key[1])
         if not mine:
             return []
-        older: dict[str, list[dict[str, str]]] = {}
+        older: dict[str, list[DocumentRef]] = {}
         for uuid, name in await self._repo.current_names(ds_uuid):
             key = version_key(name)
             if key is not None and key[0] in mine and key[1] < mine[key[0]][1]:

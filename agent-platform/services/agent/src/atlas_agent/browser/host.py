@@ -23,13 +23,13 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 from uuid import UUID
 
 from atlas_base import utcnow
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
 from atlas_tenancy import TenantScope
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Table, delete, func, select, update
 
 from ..db.models import BrowserHostRow
 from ..sandbox.native import WorkspaceRef
@@ -125,7 +125,7 @@ class HostRegistry:
             "started_at": utcnow(),
             "tenant_uuid": TenantScope.require(),
         }
-        table = BrowserHostRow.__table__
+        table = cast(Table, BrowserHostRow.__table__)
         async with self._sessions() as session:
             dialect = session.bind.dialect.name if session.bind else "postgresql"
             if dialect in ("mysql", "mariadb"):

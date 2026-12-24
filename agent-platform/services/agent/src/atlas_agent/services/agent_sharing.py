@@ -8,10 +8,10 @@ READ 能用，WRITE 能改、能试跑草稿，OWNER 还能删、改权限类型
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from atlas_ucclient import Grant
+from atlas_ucclient import Grant, GrantInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, can_see
@@ -46,7 +46,7 @@ class AgentSharing:
             raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
         return found[0]
 
-    async def grants(self, agent_id: UUID) -> list[dict[str, Any]]:
+    async def grants(self, agent_id: UUID) -> list[GrantInfo]:
         agent = await self._agent(agent_id)
         if self._uc is None:
             return []

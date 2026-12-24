@@ -38,6 +38,7 @@ from ..errors import (
 )
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
+    AgentArchivedOut,
     AgentBriefOut,
     AgentCreate,
     AgentDetailOut,
@@ -58,7 +59,7 @@ from .agent_sharing import AgentSharing
 from .spec_refs import ReferenceGuard, ReferenceTarget
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..auth.principal import Principal
     from ..auth.uc import UCClient
@@ -137,7 +138,7 @@ class AgentService:
         self,
         session: AsyncSession,
         settings: Settings | None = None,
-        redis: aioredis.Redis | None = None,
+        redis: RedisClient | None = None,
         uc: UCClient | None = None,
     ) -> None:
         self._session = session
@@ -497,7 +498,7 @@ class AgentService:
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
-    async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> dict[str, Any]:
+    async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> AgentArchivedOut:
         """归档语义，不是物理删除 —— 理由见 AgentRepository.soft_delete。
 
         数字员工停用，它名下的凭据一并删掉（操作记录保留，c4-model/agent/credentials/）。
@@ -566,20 +567,18 @@ class AgentService:
             return spec
         cli = spec.cli
         # 本机 CLI 没有镜像、适配器命令：启动什么由电脑上的连接器按本机配置定
-        on_pod = cli is not None and cli.placement == "pod"
-        if spec.kind == "cli" and cli is not None and on_pod and not (cli.image and cli.adapter):
-            spec = spec.model_copy(
-                update={
-                    "cli": spec.cli.model_copy(
-                        update={
-                            "image": spec.cli.image or self._settings.cli_default_image,
-                            "adapter": spec.cli.adapter
-                            or self._settings.cli_default_adapters.get(spec.cli.cli_type, ""),
-                        }
-                    )
-                }
-            )
-        return spec
+        if spec.kind != "cli" or cli is None or cli.placement != "pod":
+            return spec
+        if cli.image and cli.adapter:
+            return spec
+        adapters = self._settings.cli_default_adapters
+        filled = cli.model_copy(
+            update={
+                "image": cli.image or self._settings.cli_default_image,
+                "adapter": cli.adapter or adapters.get(cli.cli_type, ""),
+            }
+        )
+        return spec.model_copy(update={"cli": filled})
 
     async def _settle(
         self, spec: AgentSpecIn, previous: AgentSpecIn | None, target: ReferenceTarget

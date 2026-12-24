@@ -7,7 +7,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -20,6 +21,7 @@ from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..states import Status
 from .leader_rule import LeaderRule
+from .people import UserBrief, user_brief
 from .ports import AccessGuard
 from .subjects import path_uuids
 
@@ -33,6 +35,66 @@ def _check_name(name: str | None) -> str:
     if "/" in v:
         raise Invalid("VALIDATION_FAILED", "部门名称不能包含「/」", field="name")
     return v
+
+
+class DeptNodeOut(TypedDict):
+    """组织树上的一个部门。"""
+
+    id: str
+    parent_id: str | None
+    name: str
+    sort: int
+    depth: int
+    leader: UserBrief | None
+    #: 直属、含下级各有几个人
+    direct_count: int
+    total_count: int
+
+
+class DeptImpact(TypedDict):
+    """删部门的影响面：直接授给它的角色授权、数据授权各有几条。"""
+
+    grants: int
+    data_acls: int
+
+
+@dataclass(frozen=True)
+class DeptMembers:
+    """一页部门成员。"""
+
+    total: int
+    users: list[User]
+    leader_uuid: UUID | None
+
+
+class DeptRef(TypedDict):
+    id: str
+    name: str
+
+
+class DeptDetailOut(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
+    path: list[str]
+    depth: int
+    leader: UserBrief | None
+    direct_count: int
+    total_count: int
+    children: list[DeptRef]
+    version: int
+
+
+class DeptMovedOut(TypedDict):
+    dept_count: int
+    member_count: int
+    leaders_to_clear: list[str]
+    path_after: str
+
+
+class MembersMovedOut(TypedDict):
+    moved: int
+    leaders_to_clear: list[str]
 
 
 class OrgService:
@@ -70,22 +132,19 @@ class OrgService:
         }
         return [rows[i] for i in ids if i in rows]
 
-    async def tree(self) -> list[dict[str, Any]]:
+    async def tree(self) -> list[DeptNodeOut]:
         depts = await self.all_depts()
-        direct = dict(
-            (
-                await self.session.execute(
-                    select(User.dept_uuid, func.count()).group_by(User.dept_uuid)
-                )
-            ).all()
+        rows = await self.session.execute(
+            select(User.dept_uuid, func.count()).group_by(User.dept_uuid)
         )
+        direct = dict(rows.tuples().all())
         leaders = {
             u.uuid: u
             for u in await self.session.scalars(
                 select(User).where(User.uuid.in_([d.leader_uuid for d in depts if d.leader_uuid]))
             )
         }
-        out = []
+        out: list[DeptNodeOut] = []
         for d in depts:
             total = sum(
                 n for dd in depts if dd.path.startswith(d.path) for n in [direct.get(dd.uuid, 0)]
@@ -98,14 +157,14 @@ class OrgService:
                     "name": d.name,
                     "sort": d.sort,
                     "depth": d.depth,
-                    "leader": _user_brief(leader),
+                    "leader": user_brief(leader),
                     "direct_count": direct.get(d.uuid, 0),
                     "total_count": total,
                 }
             )
         return out
 
-    async def detail(self, uuid: UUID) -> dict[str, Any]:
+    async def detail(self, uuid: UUID) -> DeptDetailOut:
         d = await self.get(uuid)
         leader = await self._user(d.leader_uuid) if d.leader_uuid else None
         children = list(
@@ -128,9 +187,9 @@ class OrgService:
             "name": d.name,
             "path": await self.path_names(d),
             "depth": d.depth,
-            "leader": _user_brief(leader),
-            "direct_count": direct,
-            "total_count": total,
+            "leader": user_brief(leader),
+            "direct_count": direct or 0,
+            "total_count": total or 0,
             "children": [{"id": str(c.uuid), "name": c.name} for c in children],
             "version": d.version,
         }
@@ -142,7 +201,7 @@ class OrgService:
 
     async def members(
         self, uuid: UUID, *, include_sub: bool, q: str | None, page: Page
-    ) -> dict[str, Any]:
+    ) -> DeptMembers:
         d = await self.get(uuid)
         stmt = select(User)
         if include_sub:
@@ -156,7 +215,7 @@ class OrgService:
         users = list(
             await self.session.scalars(stmt.order_by(User.id).offset(page.offset).limit(page.limit))
         )
-        return {"total": total, "items": users, "leader_uuid": d.leader_uuid}
+        return DeptMembers(total or 0, users, d.leader_uuid)
 
     async def _user(self, uuid: UUID | None) -> User | None:
         if uuid is None:
@@ -274,7 +333,7 @@ class OrgService:
         await self.session.flush()
         return dept
 
-    async def move(self, uuid: UUID, parent_uuid: UUID, *, dry_run: bool = False) -> dict[str, Any]:
+    async def move(self, uuid: UUID, parent_uuid: UUID, *, dry_run: bool = False) -> DeptMovedOut:
         await advisory_lock(self.session, "uc_dept_tree")
         dept = await self.get(uuid)
         if dept.parent_uuid is None:
@@ -282,12 +341,10 @@ class OrgService:
         target = await self.get(parent_uuid)
         if target.path.startswith(dept.path):
             raise Invalid("MOVE_INTO_SUBTREE", "不能移动到自己或自己的下级部门下")
-        height = (
-            await self.session.scalar(
-                select(func.max(Dept.depth)).where(Dept.path.like(dept.path + "%"))
-            )
-            - dept.depth
+        deepest = await self.session.scalar(
+            select(func.max(Dept.depth)).where(Dept.path.like(dept.path + "%"))
         )
+        height = (deepest or dept.depth) - dept.depth
         if target.depth + 1 + height > MAX_DEPTH:
             raise Invalid(
                 "DEPTH_EXCEEDED", f"移动后超过 {MAX_DEPTH} 级（被移动部门有 {height + 1} 层）"
@@ -321,9 +378,9 @@ class OrgService:
             await self.session.refresh(dept)
             cleared = await self.leaders.clear_invalid()
         new_names = await self.path_names(dept)
-        result = {
+        result: DeptMovedOut = {
             "dept_count": dept_count,
-            "member_count": member_count,
+            "member_count": member_count or 0,
             "leaders_to_clear": cleared,
             "path_after": " / ".join(new_names),
         }
@@ -346,9 +403,7 @@ class OrgService:
         )
         return result
 
-    async def delete(
-        self, uuid: UUID, impact: dict[str, Any], *, dry_run: bool = False
-    ) -> dict[str, Any]:
+    async def delete(self, uuid: UUID, impact: DeptImpact, *, dry_run: bool = False) -> DeptImpact:
         """impact：授给这个部门的授权有多少，由入口向角色授权、数据权限问来，写进审计。"""
         await advisory_lock(self.session, "uc_dept_tree")
         dept = await self.get(uuid)
@@ -380,7 +435,7 @@ class OrgService:
 
     async def move_in(
         self, uuid: UUID, user_uuids: list[UUID], *, dry_run: bool = False
-    ) -> dict[str, Any]:
+    ) -> MembersMovedOut:
         dept = await self.get(uuid)
         users = list(await self.session.scalars(select(User).where(User.uuid.in_(user_uuids))))
         if len(users) != len(set(user_uuids)):
@@ -416,9 +471,3 @@ class OrgService:
         else:
             await nested.commit()
         return {"moved": len(users), "leaders_to_clear": cleared}
-
-
-def _user_brief(u: User | None) -> dict[str, Any] | None:
-    if u is None:
-        return None
-    return {"id": str(u.uuid), "name": u.name, "account": u.account, "status": u.status}

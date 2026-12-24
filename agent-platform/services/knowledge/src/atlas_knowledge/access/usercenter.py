@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from typing import Any
 from uuid import UUID
 
 import httpx
@@ -27,6 +26,7 @@ from atlas_ucclient import (
     AuthzSnapshot,
     BatchCache,
     Fault,
+    GrantInfo,
     Snapshots,
     UserCenterClient,
     UserCenterFault,
@@ -91,7 +91,7 @@ class UserCenterGateway:
     async def user_names(self, user_ids: Collection[str]) -> dict[str, str]:
         """→ {用户 id: 姓名}（知识集维护人显示用）；查不到的不在结果里。"""
         found = await self._client.users(user_ids)
-        return {uid: str(u.get("name") or u.get("account") or uid) for uid, u in found.items()}
+        return {uid: u["name"] or u["account"] for uid, u in found.items()}
 
     # ------------------------------------------------------------------ 数据权限（DataPermissions）
 
@@ -135,7 +135,7 @@ class UserCenterGateway:
         finally:
             self._changed()
 
-    async def acl(self, dataset_id: str) -> list[dict[str, Any]]:
+    async def acl(self, dataset_id: str) -> list[GrantInfo]:
         return (await self._client.acl(DATA_CODE, [dataset_id]))[dataset_id]
 
     async def grant(self, dataset_id: str, operator: str, grants: list[Grant]) -> None:

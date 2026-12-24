@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -212,13 +212,13 @@ class LazyStream(Response):
 
     def __init__(
         self,
-        stream: AsyncIterator[bytes],
+        stream: AsyncGenerator[bytes],
         on_error: Callable[[GatewayError], Response],
         headers: dict[str, str],
     ) -> None:
         self._stream = stream
         self._on_error = on_error
-        self._headers = headers
+        self._extra = headers
         self.status_code = 200
         self.background = None
         self.raw_headers = []
@@ -251,7 +251,7 @@ class LazyStream(Response):
             await self._on_error(err)(scope, receive, send)
             return
         headers = [(b"content-type", b"text/event-stream; charset=utf-8")]
-        headers += [(k.encode(), v.encode()) for k, v in self._headers.items()]
+        headers += [(k.encode(), v.encode()) for k, v in self._extra.items()]
         await send({"type": "http.response.start", "status": 200, "headers": headers})
         await send({"type": "http.response.body", "body": first, "more_body": True})
         async for chunk in self._stream:

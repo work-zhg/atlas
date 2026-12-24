@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 from atlas_tenancy import TenantNaming
+from atlas_ucclient import GrantInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -122,7 +123,7 @@ class DatasetService:
 
     # ------------------------------------------------------------------ 共享（用户中心数据权限）
 
-    async def grants(self, access: DatasetAccess) -> builtins.list[dict[str, Any]]:
+    async def grants(self, access: DatasetAccess) -> builtins.list[GrantInfo]:
         return await self._rt.perms.acl(str(access.ds.uuid))
 
     def _operator(self, access: DatasetAccess) -> str:
@@ -239,7 +240,7 @@ class DatasetService:
             ds.retrieval_config = RetrievalConfig.normalize(body["retrieval_config"])
         if "enhancements" in body:
             # 只影响之后入库（或重新入库）的文档
-            ds.enhancements = normalize_enhancements(body["enhancements"])
+            ds.enhancements = {**normalize_enhancements(body["enhancements"])}
         if "doc_form" in body and body["doc_form"] != ds.doc_form:
             if await self._repo.stats([ds.uuid]):
                 raise Invalid("已有文档的知识库不能更改分段结构")

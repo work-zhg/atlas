@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from atlas_ucclient import GrantInfo
+
 from ..accounts import AccountStatus
 from ..db.models import GwAccount, GwApiKey, GwModel, GwModelCall, GwParamStyle, GwRoute
 from ..keys import mask
@@ -28,6 +30,7 @@ from .schemas import (
     KeyOut,
     MarketAdoptionInfo,
     ModelOut,
+    ModelStatus,
     ParamOut,
     ParamSpecIO,
     PriceIO,
@@ -211,7 +214,7 @@ async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> di
     }
 
 
-def model_status(enabled: bool, states: Sequence[str]) -> str:
+def model_status(enabled: bool, states: Sequence[str]) -> ModelStatus:
     """states 按线路优先级排好。没有一条线路是 ok 就是不可用，首选不是 ok 是走备用。"""
     if not enabled:
         return "disabled"
@@ -307,16 +310,16 @@ def market_model_out(
     )
 
 
-def grant_out(raw: dict[str, Any]) -> GrantOut:
-    """用户中心的一条 ACL → 授权行。"""
-    subject = raw.get("subject") or {}
+def grant_out(raw: GrantInfo) -> GrantOut:
+    """用户中心的一条授权 → 授权行。"""
+    subject = raw["subject"]
     return GrantOut(
-        id=str(raw.get("id") or raw.get("acl_id") or ""),
-        subject_type=str(raw.get("subject_type") or subject.get("type") or "").lower(),
-        subject_id=str(raw.get("subject_id") or subject.get("id") or ""),
-        subject_name=str(raw.get("subject_name") or subject.get("name") or ""),
-        include_sub=bool(raw.get("include_sub")),
-        permission=str(raw.get("permission") or raw.get("level") or ""),
+        id=raw["id"],
+        subject_type=subject["type"].lower(),
+        subject_id=subject["id"],
+        subject_name=subject["name"],
+        include_sub=raw["include_sub"],
+        permission=raw["permission"],
     )
 
 
@@ -371,7 +374,9 @@ def key_out(
     )
 
 
-def internal_model_out(row: Any, provider: str = "", status: str = "available") -> InternalModelOut:
+def internal_model_out(
+    row: Any, provider: str = "", status: ModelStatus = "available"
+) -> InternalModelOut:
     """row：本企业登记的模型（GwModel），或从模型市场添加的（market.Adoption）。"""
     caps = ModelCaps.from_json(row.caps)
     return InternalModelOut(

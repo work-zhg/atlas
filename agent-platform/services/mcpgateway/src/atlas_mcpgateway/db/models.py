@@ -232,6 +232,11 @@ class McpPlatformTool(_ToolColumns, _Row, Base):
     __table_args__ = _tool_rules()
 
 
+#: 租户的服务或平台服务；租户服务的工具或平台服务的工具（列和行为一样）
+AnyService = McpService | McpPlatformService
+AnyTool = McpTool | McpPlatformTool
+
+
 class ApiKey(TenantOwned, _Row, Base):
     """一把 API Key。
 

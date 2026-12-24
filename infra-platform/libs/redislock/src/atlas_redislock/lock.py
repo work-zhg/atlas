@@ -33,13 +33,12 @@ import asyncio
 import logging
 import random
 import time
-from collections.abc import Awaitable
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 if TYPE_CHECKING:
-    from redis.asyncio import Redis
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +89,13 @@ class LockLost(LockError):
 class RedisLock:
     """★ 一个实例对应一次持有：不可重入，也不要在并发的任务之间共享同一个实例。
 
-    redis 是 redis.asyncio 客户端，decode_responses 开不开都行。
+    redis 是 redis.asyncio 客户端，或者 atlas_redis 的 RedisClient（用到 set、get、eval）；
+    decode_responses 开不开都行。
     """
 
     def __init__(
         self,
-        redis: Redis,
+        redis: Any,
         key: str,
         *,
         ttl_s: float = 30.0,
@@ -159,8 +159,7 @@ class RedisLock:
         return _Hold(self, wait_s)
 
     async def _eval(self, script: str, *args: str) -> Any:
-        # redis-py 的同步、异步客户端共用一份签名，这里一定是异步的
-        return await cast(Awaitable[Any], self._redis.eval(script, 1, self.key, self.owner, *args))
+        return await self._redis.eval(script, 1, self.key, self.owner, *args)
 
     async def _extend(self, script: str) -> bool:
         sent = time.monotonic()

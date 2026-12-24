@@ -39,7 +39,7 @@ from ..schemas.catalog import (
 from ..skills import SkillServiceUnavailable, skill_directory
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..config import Settings
 
@@ -59,7 +59,7 @@ def _ts(value: float | None) -> datetime | None:
 
 class CatalogService:
     def __init__(
-        self, session: AsyncSession, settings: Settings, redis: aioredis.Redis | None
+        self, session: AsyncSession, settings: Settings, redis: RedisClient | None
     ) -> None:
         self._session = session
         self._settings = settings

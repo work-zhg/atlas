@@ -791,7 +791,7 @@ mypy_path = [
 
 # 没带类型的第三方库
 [[tool.mypy.overrides]]
-module = ["aiomysql.*", "asyncpg.*", "boto3.*", "botocore.*", "celery.*", "datasets.*", "google.*", "grpc.*", "grpc_reflection.*", "jieba.*", "jsonschema.*", "openpyxl.*", "pymysql.*", "pypdfium2.*", "ranx.*", "yaml.*"]
+module = ["aiomysql.*", "asyncpg.*", "boto3.*", "botocore.*", "celery.*", "datasets.*", "google.*", "grpc.*", "grpc_reflection.*", "jieba.*", "jsonschema.*", "langchain_google_genai.*", "openpyxl.*", "pymysql.*", "pypdfium2.*", "ranx.*", "yaml.*"]
 ignore_missing_imports = true
 
 # 覆盖率：scripts/test-all.sh 加 --cov 时收集，按包算（scripts/ratchet.py）
