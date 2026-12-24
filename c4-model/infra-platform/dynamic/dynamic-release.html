@@ -87,7 +87,7 @@
       "id": "deploy",
       "kind": "container",
       "name": "部署命令",
-      "technology": "Shell + Helm",
+      "technology": "Python + Helm",
       "in": "cd",
       "shape": "server"
     },
@@ -129,8 +129,8 @@
           ],
           [
             "安全",
-            "误提交的密钥、依赖里的已知漏洞",
-            "能修的高危漏洞不过"
+            "误提交的密钥",
+            "查全部历史，删掉的提交也算"
           ]
         ]
       }
@@ -187,15 +187,15 @@
     {
       "from": "build",
       "to": "build",
-      "description": "只构建报表，扫描漏洞，附上成分清单和签名",
+      "description": "只构建报表，推上去（先不打标签），扫描，附上成分清单和签名",
       "details": {
-        "note": "基础层（Python 和第三方依赖）没变，直接用仓库里的。"
+        "note": "基础层（Python 和都用到的第三方依赖）没变，直接用仓库里的。严重的漏洞一律不过；高危的，已经有修好的版本就不过。先推再扫，扫的、签的、部署的就是同一份。"
       }
     },
     {
       "from": "build",
       "to": "reg",
-      "description": "推送 atlas-report:a91c…",
+      "description": "都过了，打上标签 atlas-report:a91c…",
       "technology": "OCI/HTTPS"
     },
     {
@@ -244,10 +244,10 @@
     {
       "from": "deploy",
       "to": "k8s",
-      "description": "等 5 分钟内全部就绪，看错误率",
-      "technology": "K8s API、PromQL",
+      "description": "等新副本全部就绪",
+      "technology": "K8s API（Helm）",
       "details": {
-        "note": "不就绪，自动退回上一版的标签和配置。退回也只动报表。"
+        "note": "反复起不来（约一分钟）或者 10 分钟没就绪，说清楚是哪个容器、为什么，然后自动退回上一版的标签和配置。退回也只动报表。"
       }
     },
     {

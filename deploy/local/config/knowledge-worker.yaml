@@ -1,3 +1,3 @@
 # 只给 worker，盖在 knowledge.yaml 上面。
-# 入库并行（2 篇文档 × 几组）时每次向量化只用 1 个线程，总量由 35-knowledge.yaml 的 CPU limit 封顶
+# 入库并行（2 篇文档 × 几组）时每次向量化只用 1 个线程，总量由 deploy/services/knowledge.yaml 的 cpuLimit 封顶
 embed_threads: 1

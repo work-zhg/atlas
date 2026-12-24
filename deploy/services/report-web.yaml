@@ -1,0 +1,4 @@
+# 报表平台的页面
+site: report-web
+port: 3600
+path: /report-ui

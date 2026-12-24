@@ -6,6 +6,8 @@
 模板列出一个服务的全部部署配置：说明取自设置类里字段上方的 #: 注释，
 值是默认值（注释掉的 = 用默认值）。
 部署时改的是 deploy/local/config/（见那里的 README.md）；本机开发把模板复制成 config/<服务>.yaml。
+
+检查的是最后交给 K8s 的样子：用部署命令（scripts/release.py）的同一份算法把模板填好再看。
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import json
 import re
 import sys
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -34,12 +37,23 @@ from pydantic import SecretStr
 from pydantic.fields import FieldInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from release import Deployment, HelmError, Service  # noqa: E402
+
 TEMPLATES = ROOT / "config"
-MANIFESTS = ROOT / "deploy/local"
+DEPLOY = ROOT / "deploy"
+#: 占位换成样例值，只为了能按类型校验
+SAMPLES = {
+    "__HOST_IP__": "example",
+    "__PUBLIC_ORIGIN__": "https://example",
+    "__PUBLIC_HTTPS__": "true",
+    "__PLATFORM_NETWORKS__": '["10.0.0.0/8"]',
+}
 MOUNT = "/etc/atlas-config"
 MIGRATE_MOUNT = "/etc/atlas-migrate"
 METRICS_PORT = 9464
-#: 清单里只许有这两个环境变量，其余一律写进配置文件：
+#: 模板里只许有这两个环境变量，其余一律写进配置文件：
 #: Pod 自己的地址（K8s 填）；补老数据用的企业编号（各服务的迁移脚本共用一个名字，补完就没用了）
 ENV_ALLOWED = {"POD_IP", "TENANT_BACKFILL_UUID"}
 
@@ -174,34 +188,60 @@ def _no_duplicates(loader: _Strict, node: yaml.MappingNode, deep: bool = False) 
 _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates)
 
 
-def _rendered(path: Path) -> str:
-    """apply.sh 会替换的占位换成样例值，只为了能按类型校验。"""
-    samples = {"__PUBLIC_HTTPS__": "true", "__PLATFORM_NETWORKS__": '["10.0.0.0/8"]'}
-    text = path.read_text(encoding="utf-8")
-    return re.sub(r"__[A-Z_]+__", lambda m: samples.get(m[0], "example"), text)
-
-
 def check_deployment() -> list[str]:
-    problems: list[str] = []
-    used: set[str] = set()
-    pods: list[tuple[str, dict[str, Any]]] = []
+    problems = [f"{path.name}：{e}" for path in _hand_written() if (e := _unreadable(path))]
+    if problems:
+        return problems
+    deployment = Deployment(SAMPLES, manifests=DEPLOY)
+    pods: list[tuple[str, str, dict[str, Any]]] = []
     role: dict[str, Any] = {}
-    for manifest in sorted(MANIFESTS.glob("[0-9]*.yaml")):
-        text = manifest.read_text(encoding="utf-8")
+    used: set[str] = set()
+    for service in deployment.services.values():
+        values = deployment.values(service)
+        used |= set(values.get("config", {}))
         try:
-            docs = [d for d in yaml.load_all(text, _Strict) if d]
-        except yaml.YAMLError as exc:
-            problems.append(f"{manifest.name}：{exc}")
+            objects = deployment.render(service, values)
+        except HelmError as exc:
+            problems.append(f"{service.name}：{exc}")
             continue
-        for doc in docs:
+        for doc in objects:
             if pod := _pod_spec(doc):
-                problems += _check_pod(manifest.name, doc, pod, used)
-                pods.append((f"{manifest.name} 的 {doc['metadata']['name']}", pod))
+                where = f"{service.name} 的 {doc['metadata']['name']}"
+                problems += _check_limits(where, pod)
+                if not service.is_site:
+                    problems += _check_pod(where, doc, pod, service, values)
+                    pods.append((where, service.name, pod))
             if doc["kind"] == "Role" and doc["metadata"]["name"] == "atlas-accounts":
                 role = doc
-    have = {p.name for p in (MANIFESTS / "config").glob("*.yaml")}
-    problems += [f"deploy/local/config/{n} 没有清单在用" for n in sorted(have - used)]
-    return problems + _check_accounts(pods, role)
+    have = {p.name for p in (DEPLOY / "local/config").glob("*.yaml")}
+    problems += [f"deploy/local/config/{n} 没有服务在用" for n in sorted(have - used)]
+    seeds = {p.stem for p in (DEPLOY / "local/params").glob("*.json")}
+    problems += [
+        f"deploy/local/params/{n}.json 没有服务在用" for n in sorted(seeds - set(SERVICES))
+    ]
+    return problems + _check_accounts(deployment, pods, role)
+
+
+def _hand_written() -> list[Path]:
+    """手写的那些：每个服务一份的值，和不归模板管的清单。"""
+    return [
+        *sorted((DEPLOY / "services").glob("*.yaml")),
+        *sorted((DEPLOY / "local").glob("*.yaml")),
+    ]
+
+
+def _unreadable(path: Path) -> str | None:
+    try:
+        list(yaml.load_all(path.read_text(encoding="utf-8"), _Strict))
+    except yaml.YAMLError as exc:
+        return str(exc)
+    return None
+
+
+def _config(deployment: Deployment, name: str) -> dict[str, Any]:
+    text = (DEPLOY / f"local/config/{name}.yaml").read_text(encoding="utf-8")
+    config: dict[str, Any] = yaml.load(deployment.fill(text), _Strict) or {}
+    return config
 
 
 def _pod_spec(doc: dict[str, Any]) -> dict[str, Any] | None:
@@ -214,18 +254,18 @@ def _pod_spec(doc: dict[str, Any]) -> dict[str, Any] | None:
     return pod
 
 
-def _check_accounts(pods: list[tuple[str, dict[str, Any]]], role: dict[str, Any]) -> list[str]:
+def _check_accounts(
+    deployment: Deployment, pods: list[tuple[str, str, dict[str, Any]]], role: dict[str, Any]
+) -> list[str]:
     """账号清单（accounts.yaml）和各处对得上：服务都有账号、挂的是自己的、账号任务写得了 Secret。"""
-    listed = settings_class("accounts").model_validate(
-        yaml.load(_rendered(MANIFESTS / "config/accounts.yaml"), _Strict)
-    )
-    services = getattr(listed, "services")  # noqa: B009  AppSettings 上没有这一项
+    listed: Any = settings_class("accounts").model_validate(_config(deployment, "accounts"))
+    services = listed.services
     problems = [
         f"accounts.yaml 里没有 {name}" for name in SERVICES if name not in {*services, "accounts"}
     ]
     secrets: set[str] = set()
     for name, account in services.items():
-        config = yaml.load(_rendered(MANIFESTS / f"config/{name}.yaml"), _Strict) or {}
+        config = _config(deployment, name)
         url = urlsplit(config.get("database_url", ""))  # 漏写了由 _check_pod 报
         if url.username:
             problems.append(f"config/{name}.yaml：database_url 里不写账号，账号由账号任务给")
@@ -235,22 +275,53 @@ def _check_accounts(pods: list[tuple[str, dict[str, Any]]], role: dict[str, Any]
             )
         if ("redis_url" in config) != (account.redis is not None):
             problems.append(f"{name} 用不用 Redis：config/{name}.yaml 和账号清单说的不一样")
-        logins = {"database": f"atlas-db-{name}"}
+        bucket = listed.storage_bucket if account.storage is not None else None
+        if config.get("oss_bucket") != bucket:
+            problems.append(
+                f"{name} 用的桶：config 里是 {config.get('oss_bucket')}，账号清单是 {bucket}"
+            )
+        #: Secret → 账号、口令挂成哪两个文件
+        logins = {f"atlas-db-{name}": ("database_user", "database_password")}
         if account.redis is not None:
-            logins["redis"] = f"atlas-redis-{name}"
+            logins[f"atlas-redis-{name}"] = ("redis_user", "redis_password")
+        if account.storage is not None:
+            logins[f"atlas-oss-{name}"] = ("oss_access_key_id", "oss_access_key_secret")
         migrate = f"atlas-db-{name}-migrate"
-        secrets |= {*logins.values(), migrate}
-        for where, pod in pods:
-            if config_name(pod) == name:
+        secrets |= {*logins, migrate}
+        for where, owner, pod in pods:
+            if owner == name:
                 problems += _check_logins(where, pod, name, logins, migrate)
+    secrets |= {f"atlas-oss-{name}" for name in listed.storage_clients}
+    grants = {n: a.storage for n, a in services.items() if a.storage is not None}
+    problems += _check_storage({**grants, **listed.storage_clients})
     granted = {n for r in role.get("rules", []) for n in r.get("resourceNames", [])}
-    problems += [f"14-accounts.yaml：Role 里少了 {n}" for n in sorted(secrets - granted)]
-    problems += [f"14-accounts.yaml：Role 里多了 {n}" for n in sorted(granted - secrets)]
+    here = "services/accounts.yaml"
+    problems += [f"{here}：能写的 Secret 里少了 {n}" for n in sorted(secrets - granted)]
+    problems += [f"{here}：能写的 Secret 里多了 {n}" for n in sorted(granted - secrets)]
     return problems
 
 
+def _check_storage(grants: dict[str, Any]) -> list[str]:
+    """租户下的目录（{uuid}/_ 开头）只归一家：别家能写的范围盖住它时，要明说只读还是不能碰。"""
+    problems = []
+    for owner, theirs in grants.items():
+        for path in (p for p in theirs.write if p.startswith("{uuid}/_")):
+            for name, mine in grants.items():
+                if name == owner or not _covers(mine.write, path):
+                    continue
+                if not _covers((*mine.read, *mine.deny), path):
+                    problems.append(
+                        f"accounts.yaml：{name} 能写 {owner} 的 {path}，要放进它的 read 或 deny"
+                    )
+    return problems
+
+
+def _covers(patterns: tuple[str, ...], path: str) -> bool:
+    return any(fnmatchcase(path, pattern) for pattern in patterns)
+
+
 def _check_logins(
-    where: str, pod: dict[str, Any], name: str, logins: dict[str, str], migrate: str
+    where: str, pod: dict[str, Any], name: str, logins: dict[str, tuple[str, str]], migrate: str
 ) -> list[str]:
     problems = []
     mounted = {
@@ -259,11 +330,11 @@ def _check_logins(
         if "secret" in source
         for item in source["secret"]["items"]
     }
-    migrates = [c for c in _all_containers(pod) if "migrate" in c.get("command", [])]
+    migrates = [c for c in _all_containers(pod) if c.get("args") == ["migrate"]]
     only_migrates = len(migrates) == len(_all_containers(pod))  # 单独的迁移任务，不用运行账号
     if not only_migrates:
-        for what, secret in logins.items():
-            for key, field in (("username", f"{what}_user"), ("password", f"{what}_password")):
+        for secret, fields in logins.items():
+            for key, field in zip(("username", "password"), fields, strict=True):
                 if (f"{name}.secrets/{field}", secret, key) not in mounted:
                     problems.append(f"{where}：没有从 {secret} 挂 {field}")
     volume = {v["name"] for v in pod["volumes"] if v.get("secret", {}).get("secretName") == migrate}
@@ -284,12 +355,6 @@ def _config_sources(pod: dict[str, Any]) -> list[dict[str, Any]]:
     volume = next((v for v in pod.get("volumes", []) if v["name"] == "config"), {})
     sources: list[dict[str, Any]] = volume.get("projected", {}).get("sources", [])
     return sources
-
-
-def config_name(pod: dict[str, Any]) -> str | None:
-    """这个 Pod 用的是哪个服务的配置。"""
-    maps = [s["configMap"]["name"] for s in _config_sources(pod) if "configMap" in s]
-    return maps[0].removeprefix("atlas-config-") if maps else None
 
 
 def _check_limits(where: str, spec: dict[str, Any]) -> list[str]:
@@ -317,19 +382,12 @@ def _check_limits(where: str, spec: dict[str, Any]) -> list[str]:
 
 
 def _check_pod(
-    manifest: str, doc: dict[str, Any], spec: dict[str, Any], used: set[str]
+    where: str, doc: dict[str, Any], spec: dict[str, Any], service: Service, values: dict[str, Any]
 ) -> list[str]:
-    where = f"{manifest} 的 {doc['metadata']['name']}"
-    ours = [c for c in _all_containers(spec) if c["image"] == "atlas-app:dev"]
-    limits = _check_limits(where, spec) if doc["metadata"]["namespace"] == "atlas-system" else []
-    if not ours:
-        return limits
-    problems = limits + [
-        f"{where}：容器 {c['name']} 没有挂 {MOUNT}"
-        for c in ours
-        if MOUNT not in {m["mountPath"] for m in c.get("volumeMounts", [])}
-    ]
-    for c in ours:
+    problems = []
+    for c in _all_containers(spec):
+        if MOUNT not in {m["mountPath"] for m in c.get("volumeMounts", [])}:
+            problems.append(f"{where}：容器 {c['name']} 没有挂 {MOUNT}")
         extra = sorted({e["name"] for e in c.get("env", [])} - ENV_ALLOWED)
         if extra or "envFrom" in c:
             problems.append(
@@ -341,34 +399,23 @@ def _check_pod(
         p["containerPort"] for c in spec["containers"] for p in c.get("ports", [])
     }:
         problems.append(f"{where}：没有写指标端口 {METRICS_PORT}")
-    volume = next((v for v in spec.get("volumes", []) if v["name"] == "config"), None)
-    if volume is None:
-        return [*problems, f"{where}：没有 config 卷"]
 
-    files: list[str] = []
-    secrets: set[str] = set()
-    for source in volume["projected"]["sources"]:
-        [(_, body)] = source.items()
-        for item in body["items"]:
-            path = item["path"]
-            if ".secrets/" in path:
-                secrets.add(path)
-            else:
-                files.append(path)
-                if item["key"] != path or not (MANIFESTS / "config" / path).is_file():
-                    problems.append(f"{where}：没有配置文件 {path}")
-    used.update(files)
-    name = files[0].removesuffix(".yaml")
+    paths = [item["path"] for s in _config_sources(spec) for b in s.values() for item in b["items"]]
+    secrets = {path for path in paths if ".secrets/" in path}
+    name = service.name
     cls = settings_class(name)
     fields = deploy_fields(cls)
+    params = {s.field: s.name for s in params_of(cls)}
+    unknown = sorted(set(json.loads(values["params"] or "{}")) - set(params.values()))
+    problems += [f"deploy/local/params/{name}.json：没有 {n} 这个系统参数" for n in unknown]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in files:
-            (Path(tmp) / path).write_text(_rendered(MANIFESTS / "config" / path), encoding="utf-8")
+        for path in set(paths) - secrets:
+            (Path(tmp) / path).write_text(values["config"][path], encoding="utf-8")
         try:
-            values = read_config(Path(tmp), name, fields, {s.field: s.name for s in params_of(cls)})
+            settings = read_config(Path(tmp), name, fields, params)
         except ConfigFileError as exc:
             return [*problems, f"{where}：{exc}"]
-    given = set(values)
+    given = set(settings)
     for path in secrets:
         folder, field = path.split("/")
         if folder != f"{name}.secrets" or field not in fields:
@@ -378,10 +425,10 @@ def _check_pod(
         needed = info.is_required() or (local_only_default(info) and field.endswith("_url"))
         if needed and field not in given:
             problems.append(f"{where}：缺必填项 {field}")
-        if is_secret(field, info) and field in values:
+        if is_secret(field, info) and field in settings:
             problems.append(f"{where}：{field} 是机密，不能写在配置文件里")
     try:
-        cls.model_validate({k: v for k, v in _by_alias(cls, values).items()})
+        cls.model_validate({k: v for k, v in _by_alias(cls, settings).items()})
     except ValueError as exc:
         problems.append(f"{where}：{exc}")
     return problems

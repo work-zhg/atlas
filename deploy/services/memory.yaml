@@ -1,0 +1,19 @@
+# 记忆服务：按作用域实例隔离的主题与条目存储。
+#
+# ★ 不用 Redis：实例锁是数据库行锁。
+# ★ 只有 atlas-server 调它（管理界面也经 atlas-server 的 /v1/memories），网关不转发，所以没有 ingress。
+service: memory
+workloads:
+  memory:
+    port: 8060
+    memory: {request: 128Mi, limit: 384Mi}
+    init:
+      - migrate
+      # Atlas 用的「用户」作用域：已存在就不动（作用域归管理员管，不覆盖它的设置）。
+      # ★ 数据编码 MemoryUser 要运营人员在运营中心录入到应用 memory 名下；
+      #   在那之前登记实例会失败，Atlas 当作「记忆暂时不可用」，对话照常
+      - name: scopes
+        args: [scope, add, user, --key, uid, --description, 用户, --check-permission, --if-missing]
+      - params
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: memory}

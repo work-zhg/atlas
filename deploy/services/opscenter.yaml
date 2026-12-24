@@ -1,0 +1,18 @@
+# 运营中心后端（c4-model/opscenter/design-opscenter.html）：运营人员是用户中心里系统租户的人，按模块授权；
+# 只经各系统的运营接口（/ops/v1，HMAC 签名）做事。
+#
+# ★ 有哪些系统、能力在代码里（atlas_opscenter/systems.py）；各系统的地址是运营中心自己的系统参数。
+#   每个系统一把运营密钥在 Secret atlas-ops-keys（secrets.sh 建）：各系统自己的 ops_api_key 取对应的那一项，运营中心取全部。
+# ★ 运营人员：先在用户中心建系统租户（只做一次）——kubectl -n atlas-system exec deploy/atlas-usercenter --
+#   python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 --account … --name … --email …；
+#   运营中心启动后把自己的应用目录同步进用户中心、给系统租户开通（定时补；想马上做：python -m atlas_opscenter
+#   sync-catalog），系统租户的管理员再在用户中心里给人授运营模块（数据编码的「全部」级别）。
+# ★ 可以多副本：推进租户操作按行抢租约，清理计数、同步应用目录重复做无害。
+service: opscenter
+workloads:
+  opscenter:
+    port: 8100
+    ingress: {host: opscenter}
+    memory: {request: 128Mi, limit: 384Mi}
+secrets:
+  system_keys: {secret: atlas-ops-keys, key: system_keys}

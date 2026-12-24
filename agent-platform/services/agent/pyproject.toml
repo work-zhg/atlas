@@ -49,6 +49,7 @@ dependencies = [
   "jsonschema>=4.20",
   # 对象存储走 S3 协议：阿里云 OSS 的 S3 兼容端点、MinIO、AWS S3 同一份
   # 实现。测试用 moto 的内存桶，三种环境的断言等价。
+  "atlas-objectstore",
   "boto3>=1.35",
   # 浏览器登录态（c4-model/agent/browser/code-browser-login.html）：按人、按站点 AES-256-GCM
   # 加密存库；站点 = 可注册域名，按公共后缀表算（包里自带一份表，运行时不联网）

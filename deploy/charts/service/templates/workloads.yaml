@@ -1,0 +1,80 @@
+{{- range $name, $load := .Values.workloads }}
+{{- $pod := include "service.pod" (dict "root" $ "name" $name "load" $load) }}
+{{- if $load.schedule }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}
+spec:
+  schedule: {{ $load.schedule | quote }}
+  timeZone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      # 不自动重试：断在哪一步，看过原因再重跑
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: atlas-{{ $name }}}
+        spec:
+          restartPolicy: Never
+          {{- $pod | nindent 10 }}
+{{- else }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}
+spec:
+  # 一个容器一个进程，要多几个进程就多几个副本（指标、停机、内存上限都按进程算得清）
+  replicas: {{ if hasKey $load "replicas" }}{{ $load.replicas }}{{ else }}1{{ end }}
+  # 退回上一版由 Helm 管，这里只留一份应急
+  revisionHistoryLimit: 1
+  {{- if $load.recreate }}
+  strategy: {type: Recreate, rollingUpdate: null}
+  {{- else }}
+  # 新的就绪一个，才停一个旧的
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  {{- end }}
+  selector:
+    matchLabels: {app: atlas-{{ $name }}}
+  template:
+    metadata:
+      labels: {app: atlas-{{ $name }}}
+      # 配置、系统参数的初始值变了就滚动重启
+      annotations: {atlas/config: {{ printf "%s%s" (toJson $.Values.config) $.Values.params | sha256sum | trunc 16 | quote }}}
+    spec:
+      {{- $pod | nindent 6 }}
+{{- end }}
+{{- if and $load.port (ne $load.listed false) }}
+---
+# 只在集群内：对外都经 API 网关。集群里谁都连得到它，身份由网关写进请求头
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}
+spec:
+  type: ClusterIP
+  selector: {app: atlas-{{ $name }}}
+  ports: [{port: {{ $load.port }}, targetPort: {{ $load.port }}}]
+{{- end }}
+{{- with $load.ingress }}
+---
+# API 网关把 /<名>/… 去掉前缀后发到这里，Host 是网关写的，不进 DNS（infra-platform/gateway/routes.yaml）
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: {{ .host }}.internal.techstz.com
+      http:
+        paths:
+          {{- range .paths | default (list "/") }}
+          - {path: {{ . }}, pathType: Prefix, backend: {service: {name: atlas-{{ $name }}, port: {number: {{ $load.port }}}}}}
+          {{- end }}
+          {{- range .exact }}
+          - {path: {{ . }}, pathType: Exact, backend: {service: {name: atlas-{{ $name }}, port: {number: {{ $load.port }}}}}}
+          {{- end }}
+{{- end }}
+{{- end }}

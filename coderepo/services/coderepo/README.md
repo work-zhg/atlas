@@ -11,7 +11,7 @@
 |---|---|
 | 服务 `atlas_coderepo`（五个领域：access / instances / accounts / keys / grants，入口 api/） | `coderepo/services/coderepo/` |
 | 管理界面 coderepo-ui（Next.js，basePath `/coderepo-ui`） | `coderepo/web/` |
-| 部署 | `deploy/local/52-coderepo.yaml`、`53-coderepo-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+| 部署 | `deploy/services/coderepo.yaml`、`coderepo-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 接口
 
@@ -65,8 +65,8 @@
 
 ## 运营中心、KMS 登记
 
-- 运营中心：系统 `coderepo`，能力 `lifecycle`，模块数据编码 `OpsCodeRepo`（`deploy/local/48-opscenter.yaml`）；
-  运营密钥是 Secret `atlas-ops-keys` 的 `coderepo`（`apply.sh` 建）。
+- 运营中心：系统 `coderepo`，能力 `lifecycle`，模块数据编码 `OpsCodeRepo`（`deploy/local/params/opscenter.json`）；
+  运营密钥是 Secret `atlas-ops-keys` 的 `coderepo`（`secrets.sh` 建）。
 - KMS：密钥 `coderepo.instance-credential`，调用方 `coderepo`（加密、解密、换新），写在 `deploy/local/kms-keys.json`。
 
 ## 接入实例要的令牌

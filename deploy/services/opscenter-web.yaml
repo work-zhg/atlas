@@ -1,0 +1,4 @@
+# 运营中心的页面。运营人员是系统租户里的人，统一登录
+site: opscenter-web
+port: 3300
+path: /opscenter-ui

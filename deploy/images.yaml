@@ -1,0 +1,68 @@
+# 平台自己的镜像（设计：agent-platform/doc/design/service-foundation-design.html 第 10 节）。
+#
+# 每个后端服务、每个前端站点一个镜像，都在 GitHub Actions 上构建（.github/workflows/images.yml）。
+# 标签是内容的指纹：自己的代码 + 依赖的公共库 + 第三方依赖的版本 + 构建写法。算法在 scripts/images.py，
+# 流水线和部署命令用的是同一份；指纹没变就不重新构建，也不重启。
+#
+# ★ 依赖了哪些公共库不用写在这里：从 uv.lock、package.json 里推出来。
+# ★ 加一个服务：在 services 里加一行；包名是 atlas-<名字>，目录从 uv.lock 里查。
+registry: ghcr.io/work-zhg
+
+# 后端：docker/service/Dockerfile，都建在共用的基础层（docker/python/Dockerfile）上。
+#   needs   比别的服务多要的东西（Dockerfile 里同名的那一段）
+#   files   源码包以外、运行时也要的文件
+services:
+  usercenter: {}
+  kms: {}
+  skill: {}
+  memory: {}
+  mcpgateway: {}
+  modelgateway: {}
+  agent:
+    needs: ssh   # 用户第一次用到一台 SSH 主机时，去取它的公钥记住（ssh-keyscan）
+    files: [alembic.ini, migrations]
+  devicegw: {}
+  knowledge:
+    needs: embedding   # 预置默认的向量模型：不预置的话第一次入库要现下 90 MB，受限网络里必然失败
+  teamflow: {}
+  opscenter: {}
+  coderepo: {}
+  report: {}
+  dataplatform: {}
+  accounts: {}   # 账号任务，不是常驻服务
+
+# 前端：docker/site/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
+#   页面 /<名>-ui，接口 /<名>，都经 API 网关（infra-platform/gateway/routes.yaml）。
+sites:
+  web:   # Atlas 的页面
+    path: agent-platform/web
+    env:
+      NEXT_PUBLIC_BASE_PATH: /atlas-ui
+      NEXT_PUBLIC_API_BASE: /atlas
+      NEXT_PUBLIC_SKILL_API_BASE: /skill
+      NEXT_PUBLIC_KNOWLEDGE_API_BASE: /knowledge
+      NEXT_PUBLIC_MCP_GATEWAY_API_BASE: /mcp
+      NEXT_PUBLIC_MODEL_GATEWAY_API_BASE: /model
+  usercenter-web:
+    path: usercenter/web
+    env: {NEXT_PUBLIC_BASE_PATH: /uc-ui, NEXT_PUBLIC_API_BASE: /uc}
+  teamflow-web:
+    path: teamflow/web
+    env:
+      NEXT_PUBLIC_BASE_PATH: /teamflow-ui
+      NEXT_PUBLIC_API_BASE: /teamflow
+      # 节点对话区是共享的 Atlas 对话组件，直连 Atlas 的接口；「在 Agent 平台里编辑」链到 /atlas-ui
+      NEXT_PUBLIC_ATLAS_API_BASE: /atlas
+      NEXT_PUBLIC_ATLAS_UI_BASE: /atlas-ui
+  opscenter-web:   # 名字不能叫 ops：网关对含 /ops/ 段的路径一律 404
+    path: opscenter/web
+    env: {NEXT_PUBLIC_BASE_PATH: /opscenter-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  kms-web:
+    path: kms/web
+    env: {NEXT_PUBLIC_BASE_PATH: /kms-ui, NEXT_PUBLIC_API_BASE: /kms}
+  coderepo-web:
+    path: coderepo/web
+    env: {NEXT_PUBLIC_BASE_PATH: /coderepo-ui, NEXT_PUBLIC_API_BASE: /coderepo}
+  report-web:
+    path: report/web
+    env: {NEXT_PUBLIC_BASE_PATH: /report-ui, NEXT_PUBLIC_API_BASE: /report}

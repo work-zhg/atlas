@@ -1,0 +1,37 @@
+# 知识库：接口 + 入库的 Celery worker，同一个镜像。
+#
+# ★ Redis 用 3 号库作 Celery broker 与缓存；向量库和别的用途共用一个实例（collection 前缀 kb_）。
+# ★ CLI 智能体经 MCP 网关上的平台服务调检索接口（deploy/server/mcp-knowledge.yaml），这里不开 MCP 端点。
+service: knowledge
+redis: true
+storage: true
+workloads:
+  knowledge:
+    container: api
+    replicas: 2   # 单进程时检索吞吐卡在一个事件循环上（多知识集压测 2026-12-15）
+    port: 8050
+    ingress: {host: knowledge}
+    cpu: 200m
+    # 查询向量在这个进程里算：bge-small-zh 每个副本常驻约 300 MB。
+    # 上限按「用本地重排模型」给：那个模型约 1 GB，装载时实测峰值 2.7 GB
+    memory: {request: 512Mi, limit: 3584Mi}
+    tmp: 1Gi
+    # 镜像里没预装的本地模型（重排约 1 GB）下载到这里
+    scratch: &models
+      models: {path: /var/cache/atlas-models, size: 3Gi}
+  knowledge-worker:
+    container: worker
+    args: [worker, --concurrency, "2"]   # 解析与本地向量化是 CPU 活，按机器调
+    overlay: knowledge-worker.yaml
+    init: [params]   # 起来时就要读到模型平台的地址
+    cpu: 200m
+    # ★ 大批量入库原先吃满整机（4 核里 3.4 核），在线检索和对话都被拖慢（多知识集压测 2026-12-15）
+    cpuLimit: "2"
+    memory: {request: 1Gi, limit: 1536Mi}
+    tmp: 1Gi
+    scratch: *models
+    secrets: [qdrant_api_key]
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: knowledge}
+  # 向量库只有它在用，所以就一个口令。向量库那边从什么时候开始认：accounts.sh seal
+  qdrant_api_key: {secret: atlas-qdrant, key: api_key}

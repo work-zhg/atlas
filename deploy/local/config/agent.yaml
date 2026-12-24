@@ -6,7 +6,7 @@ redis_url: "redis://__HOST_IP__:6380/0"
 # 数据库连接池（常驻 + 忙时多开）。各服务的池加起来要小于 PostgreSQL 的 max_connections（300）
 db_pool_size: 30
 db_max_overflow: 50
-# 对象存储（S3 兼容）。密钥在 Secret atlas-server-creds
+# 对象存储（S3 兼容）。账号在 Secret atlas-oss-agent，由账号任务建
 oss_endpoint: "http://__HOST_IP__:9000"
 oss_bucket: "atlas-dev"
 oss_addressing_style: "path"

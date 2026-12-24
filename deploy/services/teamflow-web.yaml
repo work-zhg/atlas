@@ -1,0 +1,5 @@
+# AI TeamFlow 的页面
+site: teamflow-web
+port: 3200
+path: /teamflow-ui
+cpu: 50m

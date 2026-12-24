@@ -1,0 +1,81 @@
+# 构建、扫描、签名、发布镜像：每个服务、每个站点一个（清单在 deploy/images.yaml）。
+#
+# 检查都过了以后由 ci.yml 调用，只在 main 上。标签是内容的指纹，镜像仓库里已经有的就不再构建；
+# 一个镜像的标签最后才打上：有这个标签，就说明它扫过、签过了（步骤见 scripts/images.py 的 publish）。
+#
+# ★ 部署命令只认这个文件在 main 上签的名（scripts/release.py 的 SIGNER）：改文件名要一起改。
+# ★ 除了 GitHub 自己的 checkout，不用别人写好的 Action：它们的标签能被改成偷密钥的版本。工具用 scripts/tool.sh，
+#   固定版本、核对校验值。
+name: Images
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# 一次只跑一个，不打断正在跑的：打断了会留下推了一半的镜像
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+env:
+  # 构建器按摘要固定
+  BUILDKIT: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: read, packages: read}
+    outputs:
+      base: ${{ steps.missing.outputs.base }}
+      rest: ${{ steps.missing.outputs.rest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Tools
+        run: echo "$(dirname "$(scripts/tool.sh uv)")" >> "$GITHUB_PATH"
+      - name: Which images are new
+        id: missing
+        env: {GITHUB_TOKEN: "${{ github.token }}"}
+        run: |
+          uv run --script scripts/images.py missing > missing.json
+          jq -r '.[] | "\(.repository):\(.tag)"' missing.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "base=$(jq -c 'any(.name == "python")' missing.json)" >> "$GITHUB_OUTPUT"
+          echo "rest=$(jq -c '[.[].name] - ["python"]' missing.json)" >> "$GITHUB_OUTPUT"
+
+  # 后端共用的基础层，别的都建在它上面，先发布
+  base:
+    needs: plan
+    if: needs.plan.outputs.base == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: &publish {contents: read, packages: write, id-token: write}
+    env: {IMAGE: python}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Tools
+        run: |
+          echo "$(dirname "$(scripts/tool.sh uv)")" >> "$GITHUB_PATH"
+          docker buildx create --use --driver docker-container --driver-opt "image=$BUILDKIT"
+      - name: Log in to the registry
+        env: {TOKEN: "${{ github.token }}"}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+      - name: Build, scan, sign, publish
+        run: uv run --script scripts/images.py publish "$IMAGE"
+
+  rest:
+    needs: [plan, base]
+    # 基础层没变时 base 是跳过的，这里照样要跑
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.rest != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: *publish
+    strategy:
+      fail-fast: false # 一个没过不耽误别的
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.rest) }}
+    name: ${{ matrix.image }}
+    env: {IMAGE: "${{ matrix.image }}"}
+    steps: *steps

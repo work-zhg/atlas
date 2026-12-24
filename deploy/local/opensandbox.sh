@@ -6,7 +6,7 @@
 #   放行的镜像前缀用 OPENSANDBOX_BENCH_IMAGE_PREFIXES（JSON 数组，默认 ["alexgshaw/"] = Terminal-Bench 2）。
 #
 # 前置：
-#   · make up（宿主的 MinIO）；仓库根 .env 里有 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET
+#   · make up（宿主的 MinIO）；仓库根的 .env。装完要跑 apply.sh，沙箱才有账号挂对象存储
 #   · 镜像 atlas-csi-s3:0.43.7（docker/csi-s3/Dockerfile）、atlas-sandbox:dev（docker/sandbox/Dockerfile）、
 #     atlas-egress:release-1.1.1（原生沙箱的 egress sidecar：deploy/local/egress-rules.sh 生成拒绝集群网段的
 #     deny.always，再 docker build -t atlas-egress:release-1.1.1 docker/egress）
@@ -28,20 +28,10 @@ CHARTS="$OPENSANDBOX_SRC/manifests/charts"
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
 
-# ★ 宿主地址用 LAN IP（同 apply.sh）：CSI 节点插件从 Pod 网络连宿主的 MinIO。
-#   服务器部署时 ATLAS_OSS_ADDR 给集群内 MinIO 的服务名（deploy/server/deploy.sh）
-HOST_IP="${ATLAS_HOST_IP:-$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1)}"
-[ -n "$HOST_IP" ] || { echo "取不到宿主 LAN IP，手动给 ATLAS_HOST_IP="; exit 1; }
-
 kubectl apply -f deploy/local/00-namespaces.yaml
 
 # ── 1. S3 CSI 驱动 + 存储 ────────────────────────────────────────────
-kubectl -n kube-system create secret generic atlas-oss-csi \
-  --from-literal=accessKeyID="${OSS_ACCESS_KEY_ID}" \
-  --from-literal=secretAccessKey="${OSS_ACCESS_KEY_SECRET}" \
-  --from-literal=endpoint="http://${ATLAS_OSS_ADDR:-${HOST_IP}:9000}" \
-  --from-literal=region="${OSS_REGION:-us-east-1}" \
-  --dry-run=client -o yaml | kubectl apply -f -
+# 挂载用的账号（Secret atlas-oss-csi）由 apply.sh 给：账号任务建好以后才有
 kubectl apply -f deploy/local/05-csi-s3.yaml
 kubectl -n kube-system rollout status ds/csi-s3 --timeout=180s
 kubectl apply -f deploy/local/06-sbx-storage.yaml
@@ -95,8 +85,7 @@ if [ "${OPENSANDBOX_BENCH:-0}" = 1 ] \
   BENCH_KEY="$(api_key bench)"
   BENCH_ARGS=(--from-literal=bench_api_key="${BENCH_KEY}")
 fi
-# atlas-server 用同样的 key（30-server.yaml 的 OPENSANDBOX_SBX_API_KEY / OPENSANDBOX_CLI_API_KEY /
-# OPENSANDBOX_BENCH_API_KEY）。★ 不开评测档时 Secret 里就没有 bench_api_key：server 那边是 optional
+# atlas-server 用同样的 key（deploy/services/agent.yaml 的 secrets）。★ 不开评测档时 Secret 里就没有 bench_api_key：server 那边是 optional
 # ★ 空数组要写成 ${a[@]+"${a[@]}"}：macOS 自带的 bash 3.2 在 set -u 下展开空数组会报 unbound
 kubectl -n atlas-system create secret generic atlas-opensandbox \
   --from-literal=sbx_api_key="${SBX_KEY}" --from-literal=cli_api_key="${CLI_KEY}" \

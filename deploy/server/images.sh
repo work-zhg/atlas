@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 构建自建镜像的 amd64 版本，导入服务器节点的 containerd（k8s.io 命名空间）。
+# 构建沙箱、CLI 这几个镜像的 amd64 版本，导入服务器节点的 containerd（k8s.io 命名空间）；第三方镜像也由它拉。
+# 服务和页面的镜像不在这里：在 GitHub Actions 上构建（.github/workflows/images.yml），部署时从仓库拉。
 #
 #   deploy/server/images.sh                 全部构建并导入
-#   deploy/server/images.sh app sandbox     只做这几个（app frontends bridge sandbox csi egress
-#                                           sandbox-browser cli-browser seatunnel）
+#   deploy/server/images.sh bridge sandbox  只做这几个（bridge sandbox csi egress sandbox-browser cli-browser
+#                                           seatunnel）
 #   deploy/server/images.sh sandbox sandbox-browser   浏览器镜像建在默认沙箱 / bridge 镜像之上，
 #                                           基础镜像先建（c4-model/agent/browser/design-browser.html）
 #   deploy/server/images.sh third           第三方镜像：在服务器上用 crane 拉好、导入（kubelet 经国内加速源
@@ -13,9 +14,6 @@
 #                                           images.sh pull $(cat var/bench/agent-tasks/tbench/images.txt)）
 #   SKIP_BUILD=1 deploy/server/images.sh    只导入（已构建）
 #
-# ★ app、frontends 每次构建打一个新标签（构建时刻，如 atlas-app:20261029-153000）：清单里的镜像变了，
-#   apply 就会滚动更新，不用再手动 rollout restart；deploy.sh 默认用服务器上最新的那个标签。
-#   服务器上各留最近 3 个，便于回退（IMAGE_TAG=… 可指定标签）。
 # ★ 本机（Apple Silicon）用 --platform linux/amd64 交叉构建（QEMU），本机打成 *:amd64 之类的单独标签，
 #   导入服务器后再改回清单期望的名字 —— 直接用原名会覆盖本机 Docker Desktop 正在用的 arm64 镜像。
 # ★ 112 没有 docker：经 ssh 把 docker save 的流灌进 ctr import，不在服务器上装构建工具。
@@ -34,8 +32,6 @@ cd "$(dirname "$0")/../.."
 if [ -z "${ATLAS_SERVER:-}" ] && [ -r /etc/kubernetes/admin.conf ]; then ATLAS_SERVER=local; fi
 TARGET="${ATLAS_SERVER:-root@192.168.0.112}"
 on_server() { if [ "$TARGET" = local ]; then bash -c "$1"; else ssh "$TARGET" "$1"; fi; }
-TAG="${IMAGE_TAG:-$(date +%Y%m%d-%H%M%S)}"
-KEEP=3
 if [ "$TARGET" = local ]; then
   PROXY="${BUILD_PROXY-}"
 else
@@ -48,8 +44,6 @@ PROXY_ARGS=()
 # 名字 → 本机 amd64 标签 | 服务器上的名字 | Dockerfile | 构建上下文
 spec() {
   case "$1" in
-    app)       echo "atlas-app:amd64|atlas-app:${TAG}|docker/app/Dockerfile|." ;;
-    frontends) echo "atlas-frontends:amd64|atlas-frontends:${TAG}|docker/frontends/Dockerfile|." ;;
     bridge)    echo "atlas-cli-bridge:0.4.0-amd64|atlas-cli-bridge:0.4.0|docker/bridge/Dockerfile|." ;;
     sandbox)   echo "atlas-sandbox:dev-amd64|atlas-sandbox:dev|docker/sandbox/Dockerfile|docker/sandbox" ;;
     csi)       echo "atlas-csi-s3:0.43.7-amd64|atlas-csi-s3:0.43.7|docker/csi-s3/Dockerfile|docker/csi-s3" ;;
@@ -109,10 +103,6 @@ if [ "${1:-}" = "check" ]; then
   for img in "${FIXED[@]}"; do
     grep -qxF "docker.io/library/$img" <<<"$have" || missing+=("${img}（images.sh ${img%%:*}）")
   done
-  for name in app frontends; do
-    grep -qE "^docker.io/library/atlas-${name}:[0-9]{8}-[0-9]{6}\$" <<<"$have" \
-      || missing+=("atlas-${name}:<构建时刻>（images.sh ${name}）")
-  done
   if [ ${#missing[@]} -gt 0 ]; then
     printf '服务器上缺镜像：\n'; printf '  · %s\n' "${missing[@]}"; exit 1
   fi
@@ -168,7 +158,7 @@ fi
 
 NAMES=("$@")
 if [ ${#NAMES[@]} -eq 0 ]; then
-  NAMES=(app frontends bridge sandbox csi egress)
+  NAMES=(bridge sandbox csi egress)
   [ "$ATLAS_DATAPLATFORM" != on ] || NAMES+=(seatunnel)
 fi
 for name in "${NAMES[@]}"; do
@@ -182,13 +172,9 @@ done
 for name in "${NAMES[@]}"; do
   IFS='|' read -r local_tag remote_tag dockerfile context <<<"$(spec "$name")"
   if [ -z "${SKIP_BUILD:-}" ]; then
-    # 第三方依赖按 uv.lock 固定（docker/app/Dockerfile 先装它，再拷源码）
-    [ "$name" != app ] || docker/app/requirements.sh
     # 浏览器镜像建在本机已经构建好的 amd64 基础镜像上
     BASE_ARGS=()
     case "$name" in
-      # 写进镜像的 /etc/atlas-release：日志、指标里的版本就是它
-      app) BASE_ARGS=(--build-arg "BUILD_VERSION=${TAG}-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)") ;;
       sandbox-browser) BASE_ARGS=(--build-arg "BASE=$(spec sandbox | cut -d'|' -f1)") ;;
       cli-browser)     BASE_ARGS=(--build-arg "BASE=$(spec bridge | cut -d'|' -f1)") ;;
     esac
@@ -199,10 +185,5 @@ for name in "${NAMES[@]}"; do
   echo "── 导入 $remote_tag → $TARGET"
   docker save "$local_tag" | on_server "ctr -n k8s.io images import --platform linux/amd64 -"
   on_server "ctr -n k8s.io images tag --force docker.io/library/${local_tag} docker.io/library/${remote_tag}"
-  if [ "${remote_tag#*:}" = "$TAG" ]; then
-    # 按构建时刻打标签的：只留最近 KEEP 个（正在跑的 Pod 不受影响，containerd 会留着它用的层）
-    on_server "ctr -n k8s.io images ls -q | grep -E '^docker.io/library/${remote_tag%%:*}:[0-9]{8}-[0-9]{6}\$' \
-      | sort | head -n -${KEEP} | xargs -r ctr -n k8s.io images rm >/dev/null"
-  fi
 done
 on_server "crictl images | grep -E 'atlas-' || true"

@@ -1,0 +1,22 @@
+{{- range $name, $load := .Values.workloads }}
+{{- if $load.access }}
+---
+# 能调 K8s 接口的只有写了 access 的进程，权限只开到列出来的那几样
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}
+{{- range $load.access }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ .name }}, namespace: {{ .namespace }}}
+rules: {{- toYaml .rules | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ .name }}, namespace: {{ .namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ .name }}}
+subjects: [{kind: ServiceAccount, name: atlas-{{ $name }}, namespace: {{ $.Release.Namespace }}}]
+{{- end }}
+{{- end }}
+{{- end }}

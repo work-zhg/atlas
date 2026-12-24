@@ -1,0 +1,45 @@
+# 后端服务的部署模板能填什么。每个服务自己的几行在 deploy/services/<服务>.yaml；下面三段由
+# scripts/release.py 填：image（该用的标签）、config（deploy/local/config/）、params（deploy/local/params/）。
+# 写错名字、类型不对，values.schema.json 会拦住。
+
+service: ""        # 服务的名字：report → 包 atlas_report、配置 report.yaml、账号 Secret atlas-db-report
+
+image: {repository: "", tag: "", digest: ""}
+config: {}         # 配置文件：文件名 → 内容。挂在 /etc/atlas-config
+params: ""         # 系统参数的初始值（JSON）；空 = 这个服务没有
+
+database: true     # 用不用数据库：挂运行账号，迁移账号只给迁移的容器
+redis: false       # 用不用 Redis
+storage: false     # 用不用对象存储
+# 迁移在哪里跑：init = 新副本的初始化容器；job = 更新之前单独跑一个任务，做完才动服务
+migrate: init
+
+# 除数据库、Redis、对象存储账号以外的机密：设置项的名字 → 从哪个 Secret（或 ConfigMap）的哪一项来。
+#   ops_api_key: {secret: atlas-ops-keys, key: report}
+#   egress_proxy: {secret: atlas-modelgw-creds, key: egress_proxy, optional: true}
+secrets: {}
+
+# 进程，一个一组副本。名字是 Deployment 的名字（前面加 atlas-）
+workloads: {}
+#   report:
+#     container: report           容器名，默认和进程同名
+#     args: [serve]               python -m atlas_<服务> 后面的参数
+#     replicas: 1
+#     port: 8130                  没有就不建 Service，也没有探针（知识库的 worker）
+#     listed: true                要不要建 Service；没人来连、只有探针用这个端口的写 false
+#     ingress: {host: report}     经 API 网关对外：Host 是 <host>.internal.techstz.com
+#                                 paths：只放这些开头的，默认全部；exact：只放一模一样的
+#     cpu: 50m                    按它分 CPU；整机忙的时候多的优先
+#     cpuLimit: ""
+#     memory: {request: 128Mi, limit: 384Mi}
+#     init: [migrate, params]     起来之前先跑什么；也可以写 {name: …, args: […]}
+#     secrets: [ops_api_key]      只挂上面的这几个；不写 = 全部
+#     overlay: report-worker.yaml 盖在配置上面的另一份，只给它用
+#     recreate: false             先停旧的再起新的；默认新的就绪一个才停一个旧的
+#     grace: 30                   停机最多等几秒
+#     tmp: 128Mi                  /tmp 多大
+#     scratch: {models: {path: /var/cache/atlas-models, size: 3Gi}}      另要的临时目录
+#     files: {root-keys: {secret: atlas-kms-root, key: root_keys, dir: /var/run/kms}}   当文件读的机密
+#     podIp: false                要不要知道自己的地址（环境变量 POD_IP）
+#     schedule: ""                写了就是定时任务，不是常驻进程
+#     access: []                  要调 K8s 接口时：[{name: …, namespace: …, rules: […]}]

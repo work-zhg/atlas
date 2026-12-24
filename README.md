@@ -196,18 +196,16 @@ OTEL_COLLECTOR_CONFIG=collector-langfuse.yaml docker compose --profile langfuse 
 
 ### 2. 在本机 K8s 里跑全套
 
-所有服务都跑在 Pod 里，依赖服务用宿主上 `make up` 起的那些；登录和身份请求头只有经过 nginx 网关才有，所以要用全套才能在浏览器里正常使用。
+所有服务都跑在 Pod 里，依赖服务用宿主上 `make up` 起的那些；登录和身份请求头只有经过 API 网关才有（宿主机上的 OpenResty，`infra-platform/gateway`）。
 
 ```bash
-# 镜像
-docker/app/requirements.sh
-docker build -f docker/app/Dockerfile    -t atlas-app:dev .
+# 镜像：每个服务、每个站点一个（deploy/images.yaml）；没变的不重新构建
+uv run --script scripts/images.py build
 docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .
 
 deploy/local/opensandbox.sh     # OpenSandbox：CSI 驱动、控制器、lifecycle server
-make migrate                    # Agent 服务的库；其余服务在 Pod 的 initContainer 里自己迁移
-deploy/local/apply.sh           # 后端服务。配置在 deploy/local/config/（见那里的 README）；凭据从 .env 建成 K8s Secret
-deploy/local/frontends.sh       # 三个前端 + nginx 网关 → http://localhost:8080
+deploy/local/apply.sh           # 全部服务和页面：只更新变了的，没起来的自动退回；库的迁移也在里面
+                                # 只看要更新什么：apply.sh plan；只更新几个：apply.sh report kms
 ```
 
 第一次还要在用户中心建首个超级管理员；各应用的应用目录（操作码、菜单、数据编码、内置角色）由运营人员在运营中心录入（各服务 README「用户中心登记」，没录之前它们调用户中心会 403）：
@@ -252,16 +250,18 @@ uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各�
 ## 部署到服务器
 
 目标是单节点 K8s（默认 192.168.0.112）。依赖服务（PostgreSQL、Redis、MinIO、Qdrant、OTel Collector、Jaeger、Langfuse）放在 `atlas-infra`，
-平台服务在 `atlas-system`，沙箱和会话 Pod 在 `atlas-sbx`、`atlas-cli`。对外入口在 Traefik 上：`atlas.<IP>.nip.io`（三个产品共用的前端网关）
-和 `langfuse.<IP>.nip.io`。
+平台服务在 `atlas-system`，沙箱和会话 Pod 在 `atlas-sbx`、`atlas-cli`。对外入口是宿主机上的 API 网关（`deploy/server/gateway.sh`）。
 
 ```bash
-deploy/server/images.sh           # 构建 amd64 镜像并导入节点（third = 第三方镜像）；app、frontends 每次构建打新标签
-deploy/server/deploy.sh           # 全部：依赖服务 → OpenSandbox → Agent 服务迁移 → 后端 → 前端 → Ingress → 首个超级管理员 → 登记到用户中心
-deploy/server/deploy.sh app       # 改了代码之后：只更新应用
+deploy/server/images.sh           # 沙箱、CLI 的镜像在这里构建，第三方镜像在这里拉（third）
+deploy/server/deploy.sh           # 全部：依赖服务 → OpenSandbox → 服务和页面 → API 网关 → 首个超级管理员
+deploy/server/deploy.sh app       # 改了代码之后：只更新变了的服务和页面；没起来的自动退回上一版
+deploy/server/deploy.sh plan      # 只看要更新哪些、为什么
 ```
 
-应用清单和本机共用 `deploy/local/*.yaml`，差别只在依赖服务的地址（`apply.sh` 的 `render`）。脚本都是幂等的，重复执行只更新有变化的部分。
+服务和页面的镜像不在服务器上构建：合并进 main、检查都过了，GitHub Actions 只构建内容变了的那几个，扫漏洞、签名、放进镜像仓库
+（清单 `deploy/images.yaml`，算法 `scripts/images.py`）。`deploy.sh` 按当前代码算出该用哪个，核对签名后部署。
+部署写法所有服务共用一份模板（`deploy/charts/`），每个服务只写自己不同的几行（`deploy/services/`）；本机和服务器用的是同一套，差别只在依赖服务的地址。
 
 ---
 

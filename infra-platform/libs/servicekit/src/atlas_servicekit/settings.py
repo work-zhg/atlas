@@ -79,23 +79,27 @@ class ServiceSettings(AppSettings):
         """现在该用哪个账号连库。
 
         ★ 每次都重新读文件：换口令时 Secret 改了，挂载的文件约一分钟内跟着变。"""
-        return self._login("database", self.database_user, self.database_password)
+        return self._login("database_user", "database_password")
 
     def redis_login(self) -> tuple[str, str] | None:
         """现在该用哪个账号连 Redis：交给 atlas_redis 的 RedisConfig.login。同上，每次现读。"""
-        login = self._login("redis", self.redis_user, self.redis_password)
+        return self.login_pair("redis_user", "redis_password")
+
+    def login_pair(self, user_field: str, password_field: str) -> tuple[str, str] | None:
+        """现在该用的账号和口令。两个参数是设置项的名字，也是挂载的文件名。同上，每次现读。"""
+        login = self._login(user_field, password_field)
         return (login.user, login.password.get_secret_value()) if login else None
 
-    def _login(self, what: str, user: SecretStr | None, password: SecretStr | None) -> Login | None:
+    def _login(self, user_field: str, password_field: str) -> Login | None:
         directory = config_dir()
         if directory is not None and self.config_name:
             folder = directory / f"{self.config_name}.secrets"
-            mounted = _mounted_login(folder, f"{what}_user", f"{what}_password")
+            mounted = _mounted_login(folder, user_field, password_field)
             if mounted is not None:
                 return mounted
-        if user and password:
-            return Login(user.get_secret_value(), password)
-        return None
+        user: SecretStr | None = getattr(self, user_field)
+        password: SecretStr | None = getattr(self, password_field)
+        return Login(user.get_secret_value(), password) if user and password else None
 
     def database_dsn(self) -> str:
         """带上账号口令的完整地址：给命令行这种用完就断的连接。

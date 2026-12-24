@@ -1,0 +1,5 @@
+# Atlas 的页面
+site: web
+port: 3000
+path: /atlas-ui
+cpu: 50m

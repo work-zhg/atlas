@@ -26,7 +26,7 @@ class Settings(ServiceSettings):
                    对象存储、本 Pod 的身份和角色、遥测管道、对外域名。来自配置文件 / K8s Secret
         系统参数   其余全部（param 字段）：并发、超时、沙箱规格、各服务的地址……值在应用配置里，
                    运营中心「系统参数」改，几秒内生效（标了「重启生效」的要等重启）。
-                   ★ 不从环境变量读；部署时的初始值见 deploy/local/params/atlas.json
+                   ★ 不从环境变量读；部署时的初始值见 deploy/local/params/agent.json
 
     ★ 连接池为什么是部署配置：应用配置存在这个库里，要先按这里的连接参数连上库才读得到。
     """
@@ -739,6 +739,10 @@ class Settings(ServiceSettings):
     def workspace_configured(self) -> bool:
         """对象存储是否可用。假则整个文件能力关闭。"""
         return bool(self.oss_bucket)
+
+    def oss_login(self) -> tuple[str, str] | None:
+        """现在该用哪个账号读写对象存储。每次现读：换口令不用重启。"""
+        return self.login_pair("oss_access_key_id", "oss_access_key_secret")
 
 
 @lru_cache

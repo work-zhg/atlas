@@ -2,7 +2,7 @@
 # 在一台新机器上搭单节点 K8s（在那台机器上以 root 运行），组合与 112 一致：
 #   containerd（docker 官方源，docker 同时用来在服务器上构建镜像）、kubeadm 1.36、Calico 3.33（tigera-operator，
 #   VXLANCrossSubnet、hostPorts）、local-path（local-path / local-path-retain）、metrics-server、
-#   traefik（只做内部 Ingress，固定 ClusterIP，IngressClass traefik）、helm、uv（images.sh 导出依赖用）。
+#   traefik（只做内部 Ingress，固定 ClusterIP，IngressClass traefik）、helm、uv（跑部署命令用）。
 #
 #   PUBLIC_IP=34.97.143.215 DOMAIN=apijp.techstz.com SMALL_NODE=1 deploy/server/cluster-setup.sh
 #
@@ -151,7 +151,7 @@ old_ip="$(kubectl -n traefik get svc traefik -o jsonpath='{.spec.clusterIP}' 2>/
 helm upgrade --install traefik traefik/traefik --version 42.0.0 -n traefik --create-namespace \
   -f deploy/server/traefik-values.yaml
 
-# ── uv（images.sh app 按 uv.lock 导出依赖：docker/app/requirements.sh）
+# ── uv（跑部署命令：scripts/release.py）
 command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
 # ── 小机器

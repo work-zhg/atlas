@@ -1,0 +1,4 @@
+# 代码仓库的页面
+site: coderepo-web
+port: 3500
+path: /coderepo-ui

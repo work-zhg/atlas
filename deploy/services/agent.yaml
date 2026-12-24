@@ -1,0 +1,47 @@
+# 智能体服务 atlas-server：API + 进程内执行器 + HostRuntime（经会话 Pod 里的 bridge 执行 CLI 智能体）。
+#
+# ★ 要跑在集群里：它连的是会话 Pod 的地址，Docker Desktop 不把 Pod 网段路由到 macOS 宿主。
+# ★ 身份在请求头里、内网免令牌，只能经网关对外；评测 / 运维用 deploy/local/forward.sh。
+service: agent
+redis: true
+storage: true
+migrate: job   # 它是先停旧的再起新的：迁移单独先跑，失败时旧的还在服务
+workloads:
+  server:
+    port: 8000
+    ingress: {host: atlas}
+    cpu: 100m
+    memory: {request: 256Mi, limit: 1536Mi}
+    tmp: 1Gi
+    # ★ 先停旧的再起新的：滚动更新要求新旧同时在，而单节点的内存会被会话 Pod 吃掉。一旦排不下，新 Pod 卡在
+    #   Pending、旧 Pod 还在跑，表现是「部署成功了但代码没更新」
+    recreate: true
+    # 停机交接（横向扩展设计 §6）：原生 run 走到安全点、CLI run 断开，交给别的副本（或重建后的自己）接着跑。
+    # 要盖过 DRAIN_TIMEOUT_S（默认 60 秒）+ 关连接、发完遥测的时间
+    grace: 90
+    # 只为发布沙箱模板碰 K8s：写 ConfigMap opensandbox-<服务>-template、给 Deployment opensandbox-<服务> 打模板的
+    # 摘要触发滚动重启。沙箱本身由 OpenSandbox 建。
+    # ★ 模板决定 Pod 的 securityContext，能改它就能建特权 Pod：权限只开到这几个对象，不给 list / create
+    access:
+      - name: atlas-template-publisher
+        namespace: opensandbox-system
+        rules:
+          - apiGroups: [""]
+            resources: [configmaps]
+            resourceNames: [opensandbox-sbx-template, opensandbox-cli-template, opensandbox-bench-template]
+            verbs: [get, patch]
+          - apiGroups: [apps]
+            resources: [deployments]
+            resourceNames: [opensandbox-sbx, opensandbox-cli, opensandbox-bench]
+            verbs: [get, patch]
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: atlas}
+  opensandbox_sbx_api_key: {secret: atlas-opensandbox, key: sbx_api_key}
+  opensandbox_cli_api_key: {secret: atlas-opensandbox, key: cli_api_key}
+  # 评测用的沙箱、出网代理：没装就没有
+  opensandbox_bench_api_key: {secret: atlas-opensandbox, key: bench_api_key, optional: true}
+  sandbox_bench_proxy: {secret: atlas-sandbox-bench-proxy, key: url, optional: true}
+  mcp_identity_grant_secret: {secret: atlas-mcp-identity-grant, key: secret}
+  device_gateway_token: {secret: atlas-devicegw, key: internal_token}
+  browser_state_keys: {secret: atlas-browser, key: state_keys, optional: true}
+  browser_view_secret: {secret: atlas-browser, key: view_secret, optional: true}

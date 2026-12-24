@@ -1,0 +1,5 @@
+apiVersion: v2
+name: service
+description: 平台的后端服务怎么部署：账号、内存、探针、只读文件系统、配置和机密怎么挂，写一次。每个服务只写不同的几行（deploy/services/）
+type: application
+version: 1.0.0

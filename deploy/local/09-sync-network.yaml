@@ -1,0 +1,28 @@
+# 数据平台同步任务的网络：没有人能连它；它只连得到业务库和分析库。
+# 同步 Pod 由数据平台按次创建，跑在自己的命名空间 atlas-sync 里。装数据平台时由 apply.sh 建。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: atlas-sync, namespace: atlas-sync}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-warehouse}}
+      ports:
+        - {protocol: TCP, port: 9030}
+        - {protocol: TCP, port: 8030}
+        - {protocol: TCP, port: 8040}
+    # 业务库：服务器上在 atlas-infra，本机是宿主上的
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-infra}}
+          podSelector: {matchLabels: {app: postgres}}
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{ipBlock: {cidr: __HOST_IP__/32}}]
+      ports: [{protocol: TCP, port: 5433}]

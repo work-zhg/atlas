@@ -1,0 +1,43 @@
+{{- if eq .Values.migrate "job" }}
+{{- $name := .Values.service }}
+{{- $memory := (first (values .Values.workloads)).memory.limit }}
+# 更新之前单独跑的迁移：做完才动服务，失败了旧的还在服务。
+# ★ 给「先停旧的再起新的」的服务用：迁移放进初始化容器的话，一失败，旧的已经停了、新的起不来。
+# ★ 配置单独带一份：这时新的配置还没放进去，不能拿旧配置迁移。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atlas-{{ $name }}-migrate
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{ $name }}.yaml: {{ required "没有配置文件" (get .Values.config (printf "%s.yaml" $name)) | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: atlas-{{ $name }}-migrate
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app: atlas-{{ $name }}-migrate}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - {{ include "service.migrate" (dict "root" . "memory" $memory) | nindent 10 | trim }}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+        - {name: migrate-login, secret: {secretName: atlas-db-{{ $name }}-migrate}}
+        - {{ include "service.config" (dict "root" . "load" dict "login" false "configMap" (printf "atlas-%s-migrate" $name)) | nindent 10 | trim }}
+{{- end }}

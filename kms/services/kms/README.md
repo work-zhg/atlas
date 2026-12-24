@@ -8,7 +8,7 @@
 | 服务 `atlas_kms`（五个领域：access / crypto / keys / material / audit，入口 api/） | `kms/services/kms/` |
 | 客户端库 `atlas_kmsclient`（应用引用它，不直接拼 HTTP） | `infra-platform/libs/kmsclient/` |
 | 管理界面 kms-ui（Next.js，basePath `/kms-ui`） | `kms/web/` |
-| 部署 | `deploy/local/50-kms.yaml`、`51-kms-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+| 部署 | `deploy/services/kms.yaml`、`kms-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 接口
 

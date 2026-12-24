@@ -1,0 +1,34 @@
+# 数据平台（c4-model/dataplatform/design-dataplatform.html）：每天凌晨把各业务系统导出视图里前一天的数据搬进分析库、
+# 加工成主题表，发布到每个企业自己的发布库；报表平台用平台登记的只读连接读。
+#
+# ★ ATLAS_DATAPLATFORM=on 时才部署；分析库和初始化见 deploy/local/warehouse.sh，同步 Pod 的网络见 09-sync-network.yaml。
+# ★ 没有自己的页面、不经 API 网关：页面是运营中心的「数据平台」模块，经签名的运营接口 /ops/v1 调它。
+# ★ 密码：业务库只读账号、分析库平台账号都交 KMS 加密存在自己的库里；企业只读账号的密码只登记给报表平台，这里不留。
+service: dataplatform
+workloads:
+  # 目录、调度、企业发布库、运维接口
+  dataplatform:
+    port: 8140
+    memory: {request: 160Mi, limit: 384Mi}
+  # 执行器：领任务、起同步 Pod、给分析库发加工 SQL。都可以多副本：靠任务租约，挂了由别的副本接手
+  dataplatform-worker:
+    container: worker
+    args: [worker]
+    port: 8140
+    listed: false   # 没人来连它，端口只给探针用
+    memory: {request: 160Mi, limit: 384Mi}
+    grace: 60
+    secrets: []
+    # 只在 atlas-sync 里：起、看、删 Pod，读它的日志，建一次性 Secret
+    access:
+      - name: atlas-sync-pods
+        namespace: atlas-sync
+        rules:
+          - {apiGroups: [""], resources: [pods], verbs: [create, get, list, delete]}
+          - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+          # 只能建：里面是业务库账号，建完它自己也读不回来。Secret 挂在 Pod 名下，Pod 删了跟着没
+          - {apiGroups: [""], resources: [secrets], verbs: [create]}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: dataplatform}
+  # 往报表平台登记连接时签名用的
+  reader_key: {secret: atlas-report-providers, key: dataplatform}

@@ -1,0 +1,41 @@
+# 模型管理平台 + 模型网关（agent-platform/doc/design/model-gateway-design.html，c4-model/modelgateway）。
+# 同一个包、同一个镜像，两个进程：
+#
+#   管理端 ──登录后──▶ 管理平台 atlas-modelgateway（:8090）  账号、模型与线路、API Key、调用记录
+#   Atlas / 知识库 ──/internal（按客户端类型 + 编码取 Key 和可用模型）──▶ 管理平台
+#   Atlas / Pod 里的 CLI / 外部工具 ──Key──▶ 模型网关 atlas-llmgateway（:8091）──账号密钥──▶ 供应商
+#
+# ★ Redis：几个网关实例共用的线路冷却、账号异常、每分钟次数、当月花费、配置版本号。连不上时网关退回只记在进程里。
+# ★ 账号密钥、客户端 Key 原文交 KMS 加解密（c4-model/kms/design-kms.html 接入 4）。KMS 连不上时网关继续用
+#   5 分钟内解过的，没解过的账号这次调用失败。
+# ★ /internal（给 Atlas、知识库）只在集群内，网关不转发；要带 X-Tenant-Id（应用替自己的租户取 Key）。
+service: modelgateway
+redis: true
+workloads:
+  modelgateway:
+    port: 8090
+    ingress: {host: model}
+    cpu: 100m
+    memory: {request: 160Mi, limit: 384Mi}
+  # 模型网关：调用路径上唯一的一跳。不建表、不迁移（库由管理平台迁移），只读配置、写调用记录。
+  # ★ 无状态，可以多副本：共用状态在 Redis；同一个会话按线路粘在同一家（不靠实例粘连）。
+  llmgateway:
+    container: gateway
+    args: [gateway]
+    port: 8091
+    ingress: {host: llm}
+    cpu: 200m
+    memory: {request: 256Mi, limit: 768Mi}
+    # 起来时就要读到 KMS 的地址；管理平台还没迁移完时它失败重试，正好排在迁移之后
+    init: [params]
+    # 等手上的回答结束，最多系统参数 gateway.drain_timeout_s（默认 120 秒），要比它长
+    grace: 150
+    secrets: [secret_keys, egress_proxy, upstream_allow_cidrs]
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: modelgateway}
+  # 旧的本地信封加密主密钥：只用来读还没搬到 KMS 的旧列（apply.sh 最后跑 kms-migrate）。★ 下个版本删旧列之前不能删它
+  secret_keys: {secret: atlas-modelgw-creds, key: secret_keys}
+  # 海外供应商的出网代理
+  egress_proxy: {secret: atlas-modelgw-creds, key: egress_proxy, optional: true}
+  # 自建模型在内网时放行的网段
+  upstream_allow_cidrs: {configMap: atlas-modelgw-config, key: upstream_allow_cidrs, optional: true}

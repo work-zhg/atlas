@@ -6,7 +6,8 @@
 ★ 迁移拿着一把库级的锁做完：几个副本的初始化容器同时跑 migrate，只有一个在迁移，别的等它做完，
   再看一遍（这时已经是最新，什么都不做）。alembic 自己不加锁，同时跑会重复建表、报错退出。
 ★ 起服务之前只检查、不迁移：库比代码旧就不启动，旧副本继续服务，而不是新副本带着错误接流量。
-  库比代码新照常启动：滚动发布期间旧副本重启、回滚一版，都是这样（表结构「先加后删」，旧代码能跑）。
+★ 库比代码新：迁移什么都不做，服务照常启动。滚动发布期间旧副本重启、退回上一版，都是这样
+  （表结构「先加后删」，旧代码能跑）。
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 #: 迁移锁：PostgreSQL 的 advisory lock 按库分开，各服务的库互不影响，一个名字就够
 _LOCK = "hashtextextended('atlas:migrate', 0)"
+#: 服务自己的迁移用的版本表（alembic 的默认名字）
+_VERSION_TABLE = "alembic_version"
 
 
 class SchemaBehind(RuntimeError):
@@ -96,16 +99,26 @@ class ServiceSchema:
                     cfg = Config()
                     cfg.set_main_option("script_location", str(self.scripts))
                     cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
-                    # ★ 服务的 env.py 自己起事件循环连库，所以放到另一个线程里跑
-                    await asyncio.to_thread(command.upgrade, cfg, revision)
-                if self.embedded:
-                    async with engine.begin() as conn:
-                        for schema in self.embedded:
+                    if await self._ahead(engine, self.scripts, _VERSION_TABLE):
+                        logger.warning("库的表结构比这一版代码新，不迁移（退回了上一版？）")
+                    else:
+                        # ★ 服务的 env.py 自己起事件循环连库，所以放到另一个线程里跑
+                        await asyncio.to_thread(command.upgrade, cfg, revision)
+                # 逐个：公共库的表就两三组，迁移一次才跑一遍；前一组升级完才看下一组
+                for schema in self.embedded:
+                    if not await self._ahead(engine, schema.scripts, schema.version_table):
+                        async with engine.begin() as conn:
                             await conn.run_sync(schema.upgrade)
                 if after is not None:
                     await after(engine)
         finally:
             await engine.dispose()
+
+    @staticmethod
+    async def _ahead(engine: AsyncEngine, scripts: Path, version_table: str) -> bool:
+        async with engine.connect() as conn:
+            current = await conn.run_sync(_current, version_table)
+        return not _known(ScriptDirectory(str(scripts)), current)
 
     # ------------------------------------------------------------------ 检查
 
@@ -125,7 +138,7 @@ class ServiceSchema:
             await engine.dispose()
 
     def _chains(self) -> list[tuple[Path, str]]:
-        own = [(self.scripts, "alembic_version")] if self.scripts is not None else []
+        own = [(self.scripts, _VERSION_TABLE)] if self.scripts is not None else []
         return own + [(e.scripts, e.version_table) for e in self.embedded]
 
 
@@ -135,15 +148,21 @@ def _current(connection: Connection, version_table: str) -> str | None:
     return connection.scalar(text(f'SELECT version_num FROM "{version_table}"'))
 
 
+def _known(directory: ScriptDirectory, current: str | None) -> bool:
+    """这一版代码认不认识库现在的版本；不认识就是库比代码新。"""
+    if current is None:
+        return True
+    try:
+        directory.get_revision(current)
+    except CommandError:
+        return False
+    return True
+
+
 def _require(directory: ScriptDirectory, current: str | None) -> None:
     head = directory.get_current_head()
-    if current == head:
+    if current == head or not _known(directory, current):
         return
-    if current is not None:
-        try:
-            directory.get_revision(current)
-        except CommandError:
-            return  # 这一版代码不认识的版本：库比代码新
     raise SchemaBehind(
         f"库的表结构是 {current or '空的'}，这一版代码要 {head}：先跑 migrate 再启动"
     )

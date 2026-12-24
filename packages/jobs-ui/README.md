@@ -46,7 +46,7 @@ import { JobsPanel } from "@atlas/jobs-ui";
 ## 约定
 
 - 错误体认三种：`{detail}`（FastAPI、知识库、两个网关）、`{code, message}`（TeamFlow）、`{error: {message}}`（Atlas）。
-- 以源码形式被消费：消费方 `next.config` 的 `transpilePackages` 含 `@atlas/jobs-ui`；前端镜像
-  （`docker/frontends/Dockerfile`）安装依赖前要拷它的 `package.json`。
+- 以源码形式被消费：消费方 `next.config` 的 `transpilePackages` 含 `@atlas/jobs-ui`；
+  改了它，用到它的站点会自动重新构建（`scripts/images.py`）。
 - 接口类型手写：改 `routes.py` 的 `JobsOut` / `InstanceJobOut` 时同步改 `api.ts`。
 - 改完跑：`cd packages/jobs-ui && pnpm typecheck`、`pnpm --filter atlas-web check`。

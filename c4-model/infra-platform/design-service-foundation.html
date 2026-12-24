@@ -228,7 +228,7 @@
 <p>看细节：<a href="observability/container.html" target="_blank" rel="noopener">可观测性平台 · 容器图</a>、<a href="dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>。</p>
 
 <h2>原理 4　每个服务只有自己的钥匙</h2>
-<p>数据库里，每个服务用自己的账号登录，只进得了自己的库；平时用的账号只能读写数据，不能改表。这样报表就算有漏洞，也碰不到 KMS 的密钥、删不掉任何一张表。</p>
+<p>数据库里，每个服务用自己的账号登录，只进得了自己的库；平时用的账号只能读写数据，不能改表。这样报表就算有漏洞，也碰不到 KMS 的密钥、删不掉任何一张表。Redis 和对象存储也一样：键和文件按服务分好，各用各的账号，别人的读不到。</p>
 <p>口令要能随时换。只有一个账号时，换口令那一刻，还拿着旧口令的副本就登录不了。所以准备两个账号轮着用：先给闲着的那个换好新口令，再让服务慢慢挪过去，最后停掉旧的。谁能碰什么写在一份清单里，账号、口令都由一个任务照着建，没有人经手口令。</p>
 <div class="fig">
 <svg viewBox="0 0 1180 230" width="100%" role="img" aria-label="换口令">
@@ -295,7 +295,7 @@
   <path class="ld" d="M300 165H374" marker-end="url(#ar)"/>
   <path class="ld" d="M580 165H654" marker-end="url(#ar)"/>
   <rect x="100" y="204" width="840" height="34" rx="8" class="g"/>
-  <text x="520" y="226" text-anchor="middle">新的 5 分钟没就绪：自动退回 77e0…，发告警。别的服务自始至终没动过</text>
+  <text x="520" y="226" text-anchor="middle">新的反复起不来：约一分钟后自动退回 77e0…。别的服务自始至终没动过</text>
 </svg>
 </div>
 <p class="cap">图 6　指纹是举例。镜像在云上构建好了，服务器只管拉，不再占用它的 CPU 和磁盘。</p>
@@ -312,6 +312,7 @@
   <tr><td>参数散在代码、清单、环境变量里</td><td>四类东西各有一个地方：启动配置、机密、系统参数、KMS</td><td><a href="code-appconfig.html" target="_blank" rel="noopener">应用配置</a></td></tr>
   <tr><td>14 个服务各写一遍启动、停机</td><td>登记自己 + 统一的启动顺序</td><td><a href="servicekit/code-servicekit-app.html" target="_blank" rel="noopener">应用装配</a></td></tr>
   <tr><td>所有服务共用数据库超级账号</td><td>每库：属主、迁移、运行 a/b、抽数；由账号任务照清单建</td><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td></tr>
+  <tr><td>对象存储共用管理员账号，向量库没有口令</td><td>每个服务一个对象存储账号，只能碰自己的目录；向量库只认知识库的口令</td><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td></tr>
   <tr><td>Redis 没有口令，键没有统一前缀</td><td>每服务一个账号，只能碰清单里写的键</td><td><a href="accounts/code-accounts.html" target="_blank" rel="noopener">账号管理</a></td></tr>
   <tr><td>容器用管理员身份，没有内存上限，缺存活探针</td><td>普通用户、只读文件系统、内存分四档、一分钟不应答才重启</td><td><a href="deployment-server.html" target="_blank" rel="noopener">目标部署</a></td></tr>
   <tr><td>没有指标和告警</td><td>每个服务自动导出；单机装精简档</td><td><a href="observability/container.html" target="_blank" rel="noopener">可观测性平台</a></td></tr>
@@ -346,7 +347,6 @@
   <tr><td>精简档 1.5 GB 够不够</td><td>是按各组件的上限定的，没在线上装过</td></tr>
   <tr><td>内存上限</td><td>按空闲时和装载模型时的实测定的，没有线上高峰的数据；装上指标跑一周再调</td></tr>
   <tr><td>Langfuse 的数据库账号</td><td>它还在用管理员账号，没有单独的</td></tr>
-  <tr><td>对象存储、向量库的账号</td><td>还没分，和可观测性平台一起放第二期</td></tr>
   <tr><td>Redis 的键改名</td><td>以前的键有几种写法，清单里照样放行。统一成一种前缀时，新旧副本看到的不是同一批键。要选：短暂停机，还是先双读一版</td></tr>
 </table>
 
