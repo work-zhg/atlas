@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from ..access import AdminPrincipal, Operation
@@ -20,6 +20,28 @@ def ops_view(ops: list[Operation]) -> list[str]:
     return [o.value for o in ops]
 
 
+class KeySummaryPendingDestroy(TypedDict):
+    version: int
+    destroy_after: str | None
+
+
+class KeySummaryOut(TypedDict):
+    id: str
+    code: str
+    purpose: str
+    status: str
+    created_at: str | None
+    created_by: str | None
+    primary_version: int
+    primary_created_at: str | None
+    next_rotation: str | None
+    live_versions: int
+    pending_destroy: list[KeySummaryPendingDestroy]
+    callers: dict[str, list[str]]
+    last24h: dict[str, int]
+    level: str
+
+
 def key_summary(
     key: Key,
     *,
@@ -28,7 +50,7 @@ def key_summary(
     callers: dict[str, list[Operation]],
     last24h: dict[str, int],
     created_by: str | None,
-) -> dict[str, Any]:
+) -> KeySummaryOut:
     primary = key.primary()
     return {
         "id": str(key.key_uuid),
@@ -52,14 +74,47 @@ def key_summary(
     }
 
 
+class KeyDetailVersion(TypedDict):
+    version: int
+    state: str
+    created_at: str | None
+    state_changed_at: str | None
+    destroy_after: str | None
+    destroyed_at: str | None
+    last_read: str | None
+    denied_since_disabled: int
+
+
+class KeyDetailCallerStat(TypedDict):
+    caller: str
+    ops: list[str]
+    last_call: str | None
+    last24h: dict[str, int]
+
+
+class KeyDetailDeniedCaller(TypedDict):
+    caller: str
+    count: int
+    last: str | None
+    #: 最近一次想做什么
+    action: str | None
+
+
+class KeyDetailOut(KeySummaryOut):
+    rotation_days: int
+    versions: list[KeyDetailVersion]
+    caller_stats: list[KeyDetailCallerStat]
+    denied_callers: list[KeyDetailDeniedCaller]
+
+
 def key_detail(
     key: Key,
     *,
-    summary: dict[str, Any],
+    summary: KeySummaryOut,
     usage: UsageStats,
     rotation_days: int,
-) -> dict[str, Any]:
-    callers: dict[str, list[str]] = summary["callers"]
+) -> KeyDetailOut:
+    callers = summary["callers"]
     return {
         **summary,
         "rotation_days": rotation_days,
@@ -102,7 +157,26 @@ def key_detail(
     }
 
 
-def audit_view(e: AuditEvent) -> dict[str, Any]:
+class AuditEventOut(TypedDict):
+    id: str
+    at: str | None
+    category: str
+    action: str
+    key_id: str | None
+    key_code: str | None
+    version: int | None
+    caller: str | None
+    actor_id: str | None
+    actor_name: str | None
+    tenant_id: str | None
+    params: dict[str, Any] | None
+    outcome: str
+    reason: str | None
+    request_id: str | None
+    instance: str | None
+
+
+def audit_view(e: AuditEvent) -> AuditEventOut:
     return {
         "id": str(e.event_uuid),
         "at": iso(e.created_at),
@@ -123,7 +197,17 @@ def audit_view(e: AuditEvent) -> dict[str, Any]:
     }
 
 
-def me_view(p: AdminPrincipal) -> dict[str, Any]:
+class AdminOut(TypedDict):
+    id: str
+    name: str
+    account: str
+    tenant_id: str
+    key_all: str
+    key_levels: dict[str, str]
+    can_audit: bool
+
+
+def me_view(p: AdminPrincipal) -> AdminOut:
     return {
         "id": str(p.uid),
         "name": p.name,

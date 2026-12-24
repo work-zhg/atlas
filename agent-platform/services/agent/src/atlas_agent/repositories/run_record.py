@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from atlas_engine.contracts.messages import KIND_CHAT
+from atlas_servicekit import affected
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -104,7 +105,7 @@ class RunRecordRepository:
                 awaiting_user=False,
             )
         )
-        if owner is not None and not result.rowcount:
+        if owner is not None and not affected(result):
             raise LeaseLost(run_id)
 
     async def suspend(
@@ -145,7 +146,7 @@ class RunRecordRepository:
                 lease_until=None,
             )
         )
-        if owner is not None and not result.rowcount:
+        if owner is not None and not affected(result):
             raise LeaseLost(run_id)
 
     async def set_awaiting_user(self, run_id: UUID, *, waiting: bool) -> None:
@@ -164,7 +165,7 @@ class RunRecordRepository:
             .where(Run.run_uuid == run_id, Run.owner == owner, Run.status.in_(_LEASED))
             .values(last_seq=func.greatest(Run.last_seq, last_seq))
         )
-        if not result.rowcount:
+        if not affected(result):
             raise LeaseLost(run_id)
 
     async def touch_thread(self, thread_id: UUID, *, latest_state: dict | None = None) -> None:

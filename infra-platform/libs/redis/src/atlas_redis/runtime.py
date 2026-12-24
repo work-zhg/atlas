@@ -44,8 +44,9 @@ class FreshLogin(CredentialProvider):
     def __init__(self, login: Callable[[], tuple[str, str] | None]) -> None:
         self._login = login
 
-    def get_credentials(self) -> tuple[str, str] | tuple[()]:
-        return self._login() or ()
+    def get_credentials(self) -> tuple[str, str]:
+        # 有账号时才装上它（_login_options）；中途没了就用空的去连，由 Redis 拒绝
+        return self._login() or ("", "")
 
 
 def _login_options(config: RedisConfig) -> dict[str, Any]:

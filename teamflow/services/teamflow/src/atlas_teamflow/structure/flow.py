@@ -26,10 +26,10 @@ from collections import defaultdict
 from typing import Any
 
 from . import form as _form
+from .form import Issue
 
 __all__ = ["FlowStructure", "Issue"]
 
-Issue = dict[str, Any]
 RULES = ("any", "all")
 NAME_MAX = 32
 

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict, cast
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -69,7 +70,7 @@ class RevisionLog:
             return None
         if rev.result is None:
             raise Conflict("这个幂等键对应的写入已被彻底删除", code="IDEMPOTENCY_GONE")
-        return {**rev.result, "replayed": True}
+        return {**cast(WriteResult, rev.result), "replayed": True}
 
     async def get(self, inst: MemoryInstance, revision_uuid: UUID) -> Revision:
         rev = await self._session.scalar(
@@ -102,7 +103,9 @@ class RevisionLog:
         )
         return [*rows.all()], total
 
-    async def mentioning(self, inst: MemoryInstance, numbers: Collection[int]) -> list[Revision]:
+    async def mentioning(
+        self, inst: MemoryInstance, numbers: Collection[int]
+    ) -> builtins.list[Revision]:
         """提到这些编号的修订。修订历史随每次写入增长，不整个读出来。"""
         mentions = [
             condition
@@ -132,7 +135,22 @@ class RevisionLog:
         await self._session.execute(sa.delete(Revision).where(Revision.instance_uuid == inst.uuid))
 
 
-def revision_view(r: Revision) -> dict[str, Any]:
+class RevisionOut(TypedDict):
+    id: str
+    kind: str
+    topic: str | None
+    removed: list[int]
+    added: list[int]
+    occurred_at: str
+    source: str | None
+    origin: dict[str, Any] | None
+    detail: dict[str, Any] | None
+    undoes: str | None
+    undone_by: str | None
+    created_at: str
+
+
+def revision_view(r: Revision) -> RevisionOut:
     return {
         "id": str(r.uuid),
         "kind": r.kind,

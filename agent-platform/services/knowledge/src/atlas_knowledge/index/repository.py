@@ -148,9 +148,9 @@ class IndexRepository:
         out: set[str] = set()
         for model in (Segment, ChildChunk):
             rows = await self._s.scalars(
-                select(model.index_node_id).where(  # type: ignore[attr-defined]
-                    model.dataset_uuid == dataset_uuid,  # type: ignore[attr-defined]
-                    model.index_node_id.is_not(None),  # type: ignore[attr-defined]
+                select(model.index_node_id).where(
+                    model.dataset_uuid == dataset_uuid,
+                    model.index_node_id.is_not(None),
                 )
             )
             out |= {str(x) for x in rows}

@@ -7,12 +7,13 @@ import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from ..db.models import Entry, Topic
 from ..errors import Conflict, Invalid, VersionMismatch
 
 __all__ = [
+    "EntryConflict",
     "EntryFilter",
     "SplitGroup",
     "SplitPlan",
@@ -30,9 +31,6 @@ __all__ = [
 _ATTRS_MAX_BYTES = 4_096
 _ORIGIN_MAX_BYTES = 2_048
 _CONTROL = re.compile(r"[\x00-\x1f]")
-
-#: 一次写入的结果：接口原样返回，也原样存在修订上供幂等重放（ContentService.write 列了各字段）
-type WriteResult = dict[str, Any]
 
 
 def check_topic_code(code: str) -> str:
@@ -147,13 +145,19 @@ class SplitPlan:
             )
 
 
+class TopicChangeOut(TypedDict):
+    topic: str
+    version_before: int
+    version_after: int
+
+
 @dataclass(frozen=True)
 class TopicChange:
     code: str
     version_before: int
     version_after: int
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> TopicChangeOut:
         return {
             "topic": self.code,
             "version_before": self.version_before,
@@ -174,7 +178,20 @@ class EntryFilter:
     offset: int = 0
 
 
-def topic_view(t: Topic) -> dict[str, Any]:
+class TopicOut(TypedDict):
+    code: str
+    description: str
+    attrs: dict[str, Any]
+    status: str
+    version: int
+    entry_count: int
+    char_count: int
+    split_into: list[str] | None
+    created_at: str
+    updated_at: str
+
+
+def topic_view(t: Topic) -> TopicOut:
     return {
         "code": t.code,
         "description": t.description,
@@ -189,7 +206,20 @@ def topic_view(t: Topic) -> dict[str, Any]:
     }
 
 
-def entry_view(e: Entry, topic_code: str | None) -> dict[str, Any]:
+class EntryOut(TypedDict):
+    number: int
+    content: str
+    topic: str | None
+    occurred_at: str
+    source: str
+    origin: dict[str, Any] | None
+    status: str
+    superseded_by: int | None
+    retired_at: str | None
+    created_at: str
+
+
+def entry_view(e: Entry, topic_code: str | None) -> EntryOut:
     return {
         "number": e.number,
         "content": e.content,
@@ -202,3 +232,32 @@ def entry_view(e: Entry, topic_code: str | None) -> dict[str, Any]:
         "retired_at": e.retired_at.isoformat() if e.retired_at else None,
         "created_at": e.created_at.isoformat(),
     }
+
+
+class EntryConflict(TypedDict):
+    """这次写入作废的原因：要删的条目已经有更新的信息。"""
+
+    number: int
+    #: 取代它的那条；None = 它是更晚才被删掉的
+    current: int | None
+    current_at: str
+
+
+class WriteResult(TypedDict):
+    """一次写入的结果：接口原样返回，也原样存在修订上供幂等重放。"""
+
+    outcome: Literal["applied", "discarded"]
+    #: 这次修订的 id（discarded、什么都没变时为 None）
+    revision: str | None
+    added: EntryOut | None
+    #: 实际删除的条目编号（沿取代关系找到的那些）
+    removed: list[int]
+    #: 已被更早地遗忘、因而只做新增的编号
+    skipped: list[int]
+    #: 受影响主题写入前后的版本号
+    changed: list[TopicChangeOut]
+    conflicts: list[EntryConflict]
+    #: 作废的原因
+    reason: NotRequired[Literal["newer"]]
+    #: 这个幂等键以前写过，这是当时的结果
+    replayed: NotRequired[bool]

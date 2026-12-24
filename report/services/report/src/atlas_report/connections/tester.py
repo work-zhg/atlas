@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TypedDict
 
 from .dialects import DbError, DbErrorKind, Dialect
 from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
@@ -30,6 +30,15 @@ class TestFailure(StrEnum):
     FAILED = "failed"
 
 
+class TestReportOut(TypedDict):
+    ok: bool
+    version: str | None
+    tables: int | None
+    writable: bool | None
+    failure: str | None
+    message: str
+
+
 @dataclass(frozen=True)
 class TestReport:
     ok: bool
@@ -40,7 +49,7 @@ class TestReport:
     failure: TestFailure | None = None
     message: str = ""
 
-    def view(self) -> dict[str, Any]:
+    def view(self) -> TestReportOut:
         return {
             "ok": self.ok,
             "version": self.version,

@@ -820,21 +820,21 @@ GeneralAgentTemplateOps = APIRouter(prefix="/tenant-setup/general-agent", tags=[
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]
 
 
 def _seeder(request: Request) -> GeneralAgentSeeder:
-    return request.app.state.general_agent_seeder  # type: ignore[no-any-return]
+    return request.app.state.general_agent_seeder
 
 
 Seeder = Annotated[GeneralAgentSeeder, Depends(_seeder)]
 
 
 def _setup_store(request: Request) -> SetupStore:
-    return request.app.state.setup_store  # type: ignore[no-any-return]
+    return request.app.state.setup_store
 
 
 Store = Annotated[SetupStore, Depends(_setup_store)]

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 from uuid import UUID
 
@@ -48,7 +49,7 @@ class PersonService:
     async def get(self, uuid: UUID) -> User:
         return await get_person(self.session, uuid)
 
-    def _status_expr(self):  # type: ignore[no-untyped-def]
+    def _status_expr(self):
         now = utcnow()
         return case(
             (User.status == Status.DISABLED, "disabled"),
@@ -223,7 +224,7 @@ class PersonService:
 
     async def update(
         self, uuid: UUID, data: dict[str, Any], *, version: int | None = None
-    ) -> tuple[User, list[str]]:
+    ) -> tuple[User, builtins.list[str]]:
         user = human(await self.get(uuid), "数字员工的资料由来源应用维护")
         if version is not None and version != user.version:
             raise Conflict("VERSION_CONFLICT", "该用户已被他人修改，请刷新后重试")

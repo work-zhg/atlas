@@ -40,7 +40,7 @@ RuntimeEnvOps = APIRouter(prefix="/sandbox-templates", tags=["ops"])
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]

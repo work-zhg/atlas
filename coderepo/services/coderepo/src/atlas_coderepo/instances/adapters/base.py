@@ -76,7 +76,7 @@ class HttpHost:
         forbidden_is_token: bool = True,
         auth: dict[str, str] | None = None,
     ) -> httpx.Response:
-        title = self.kind.title
+        title = self.kind.label
         try:
             r = await self._http.request(
                 method,
@@ -121,7 +121,7 @@ class HttpHost:
     async def get_json(self, path: str, **kw: Any) -> Any:
         r = await self.request("GET", path, **kw)
         if r.status_code == 404:
-            raise NotFound("NOT_FOUND_ON_INSTANCE", f"{self.kind.title} 上没有找到：{path}")
+            raise NotFound("NOT_FOUND_ON_INSTANCE", f"{self.kind.label} 上没有找到：{path}")
         if r.status_code >= 400:
             raise self.rejected(r)
         return r.json()
@@ -154,7 +154,7 @@ class HttpHost:
                 yield items
             if len(items) < self.max_per_page:
                 return
-        logger.warning("%s %s 翻到了 %s 页上限，后面的没取", self.kind.title, path, self.max_pages)
+        logger.warning("%s %s 翻到了 %s 页上限，后面的没取", self.kind.label, path, self.max_pages)
 
     async def all_pages(self, path: str, params: dict[str, Any] | None = None) -> list[Any]:
         out: list[Any] = []
@@ -165,7 +165,7 @@ class HttpHost:
     def rejected(self, r: httpx.Response) -> Invalid:
         return Invalid(
             "INSTANCE_REJECTED",
-            f"{self.kind.title} 拒绝了（{r.status_code}）：{error_text(r)}",
+            f"{self.kind.label} 拒绝了（{r.status_code}）：{error_text(r)}",
             status=r.status_code,
         )
 
@@ -175,7 +175,7 @@ class HttpHost:
         return NotSupported(self.kind.cannot_reason(cap), capability=cap.value)
 
     async def invite(self, username: str) -> Any:
-        raise NotSupported(f"{self.kind.title} 能直接建账号，不需要邀请")
+        raise NotSupported(f"{self.kind.label} 能直接建账号，不需要邀请")
 
     async def invite_state(self, user_id: str) -> InviteState:
         return InviteState.ACCEPTED

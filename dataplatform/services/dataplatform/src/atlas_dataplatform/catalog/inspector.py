@@ -41,11 +41,16 @@ class Violation:
         return f"{self.where}：{self.why}"
 
 
-def _is_tenant(node: exp.Expression) -> bool:
-    return isinstance(node, exp.Column) and node.name == TENANT
+def _tenant_of(node: exp.Expr) -> str | None:
+    """是企业编号这一列时，它写在哪张表（别名）名下；不是时 None。"""
+    return node.table if isinstance(node, exp.Column) and node.name == TENANT else None
 
 
-def _short(node: exp.Expression) -> str:
+def _is_tenant(node: exp.Expr) -> bool:
+    return _tenant_of(node) is not None
+
+
+def _short(node: exp.Expr) -> str:
     text = node.sql(_DIALECT)
     return text if len(text) <= 80 else text[:77] + "…"
 
@@ -55,7 +60,7 @@ class SqlInspector:
         self.definition = definition
         statements = [s for s in sqlglot.parse(definition.sql, read=_DIALECT) if s is not None]
         self._many = len(statements) != 1
-        self.tree: exp.Expression = statements[0] if statements else exp.Select()
+        self.tree: exp.Expr = statements[0] if statements else exp.Select()
 
     # ── 用到哪些表
 
@@ -111,10 +116,13 @@ class SqlInspector:
             seen.add(name)
 
     @staticmethod
-    def _links(cond: exp.Expression, joined: str, seen: set[str]) -> bool:
-        if not isinstance(cond, exp.EQ) or not (_is_tenant(cond.left) and _is_tenant(cond.right)):
+    def _links(cond: exp.Expr, joined: str, seen: set[str]) -> bool:
+        if not isinstance(cond, exp.EQ):
             return False
-        sides = {cond.left.table, cond.right.table}
+        left, right = _tenant_of(cond.left), _tenant_of(cond.right)
+        if left is None or right is None:
+            return False
+        sides = {left, right}
         return joined in sides and len(sides) == 2 and bool(sides & seen)
 
     def _groups(self, select: exp.Select, where: str) -> Iterator[Violation]:
@@ -155,13 +163,13 @@ class SqlInspector:
         return tree.sql(_DIALECT)
 
 
-def _all_of(on: exp.Expression) -> list[exp.Expression]:
+def _all_of(on: exp.Expr) -> list[exp.Expr]:
     """必须同时成立的条件：只拆 AND，OR 里的不算。"""
     node = on.unnest()
     return list(node.flatten()) if isinstance(node, exp.And) else [node]
 
 
-def _own(select: exp.Select) -> Iterator[exp.Expression]:
+def _own(select: exp.Select) -> Iterator[exp.Expr]:
     """这个 SELECT 自己的表达式，不含 FROM 里子查询的。"""
     for node in select.walk():
         if node is not select and node.find_ancestor(exp.Select) is select:

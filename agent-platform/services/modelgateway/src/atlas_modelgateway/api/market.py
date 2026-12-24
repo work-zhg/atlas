@@ -356,7 +356,7 @@ def _service(request: Request, session: AsyncSession) -> MarketService:
 
 async def _ops_stamp(request: Request) -> OperatorStamp:
     """先验运营中心的签名（app.state.ops_guard，api/app.py 挂运营接口时放上去）。"""
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Stamp = Annotated[OperatorStamp, Depends(_ops_stamp)]

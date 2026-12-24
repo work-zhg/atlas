@@ -128,7 +128,7 @@ class InstanceRunner:
         try:
             params = job.Params()
             if inspect.iscoroutinefunction(job.execute):
-                await job.execute(ctx, params)  # type: ignore[misc]
+                await job.execute(ctx, params)
             else:
                 # ★ 线程池不会自己带上当前的上下文（请求号）
                 here = contextvars.copy_context()

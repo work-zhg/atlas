@@ -51,7 +51,7 @@ class Run:
         return FlowStructure(self.structure).deps()
 
     def spec(self, node: ProcessNode) -> dict[str, Any]:
-        return self.structure["nodes"][node.node_id]  # type: ignore[no-any-return]
+        return self.structure["nodes"][node.node_id]
 
 
 class Advancer:

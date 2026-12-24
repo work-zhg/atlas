@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import case, func, or_, select, type_coerce
@@ -25,6 +25,14 @@ __all__ = ["NO_BASE", "ProcessRepository"]
 
 #: 流程编号从这里往上数，显示成 F-1001、F-1002…
 NO_BASE = 1000
+
+
+class AgentStats(TypedDict):
+    """一个数字员工在团队里：正在做的节点、完成的节点、平均几轮通过。"""
+
+    working: int
+    passed: int
+    avg_rounds: float | None
 
 
 class ProcessRepository:
@@ -160,7 +168,7 @@ class ProcessRepository:
                 out[project][template] = int(n)
         return out
 
-    async def agent_stats(self, team_uuid: UUID) -> dict[str, dict[str, Any]]:
+    async def agent_stats(self, team_uuid: UUID) -> dict[str, AgentStats]:
         """按数字员工汇总：正在做的节点数、完成的节点数、平均几轮通过。"""
         rows = (
             await self._session.execute(
@@ -169,17 +177,22 @@ class ProcessRepository:
                 .where(Process.team_uuid == team_uuid, ProcessNode.atlas_agent_id.is_not(None))
             )
         ).all()
-        out: dict[str, dict[str, Any]] = {}
+        working: Counter[str] = Counter()
+        rounds: dict[str, list[int]] = {}
         for agent, status, rnd in rows:
-            st = out.setdefault(agent, {"working": 0, "passed": 0, "rounds": 0})
+            passed = rounds.setdefault(agent, [])
             if status in (NodeStatus.WORKING, NodeStatus.EXIT_REVIEW):
-                st["working"] += 1
+                working[agent] += 1
             elif status in (NodeStatus.PASSED, NodeStatus.EXITED):
-                st["passed"] += 1
-                st["rounds"] += rnd
-        for st in out.values():
-            st["avg_rounds"] = round(st.pop("rounds") / st["passed"], 1) if st["passed"] else None
-        return out
+                passed.append(rnd)
+        return {
+            agent: {
+                "working": working[agent],
+                "passed": len(passed),
+                "avg_rounds": round(sum(passed) / len(passed), 1) if passed else None,
+            }
+            for agent, passed in rounds.items()
+        }
 
     # ───────────────────────────── 提交和评审
 

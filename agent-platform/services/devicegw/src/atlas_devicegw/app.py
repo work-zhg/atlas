@@ -248,12 +248,12 @@ def create_app(
 
     @app.post("/internal/files/{device}", dependencies=internal)
     async def files(device: str, body: FileRequest, request: Request) -> Response:
-        return await request.app.state.files.request(device, body)  # type: ignore[no-any-return]
+        return await request.app.state.files.request(device, body)
 
     @app.post("/internal/browser/{device}", dependencies=internal)
     async def browser(device: str, body: BrowserIn, request: Request) -> Response:
         payload = body.model_dump(exclude_none=True)
-        return await request.app.state.browser.request(device, payload)  # type: ignore[no-any-return]
+        return await request.app.state.browser.request(device, payload)
 
     @app.websocket("/internal/view/{device}")
     async def view(ws: WebSocket, device: str, thread: str = "", screen: str = "") -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,7 +29,7 @@ class Job:
 
     type: ClassVar[str]
     description: ClassVar[str] = ""
-    Params: ClassVar[type[BaseModel]] = NoParams
+    Params: ClassVar[builtins.type[BaseModel]] = NoParams
 
     def execute(self, ctx: JobContext, params: Any) -> Awaitable[None] | None:
         raise NotImplementedError

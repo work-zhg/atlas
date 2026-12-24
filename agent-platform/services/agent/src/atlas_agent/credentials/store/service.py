@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from collections.abc import Sequence
 from uuid import UUID
@@ -129,7 +130,7 @@ class CredentialService:
         """不锁行：给只读、登记这类不改凭据本身的操作用。"""
         return await self._row(principal, credential_uuid, lock=False)
 
-    async def slots(self, rows: Sequence[Credential]) -> dict[UUID, list[str]]:
+    async def slots(self, rows: Sequence[Credential]) -> dict[UUID, builtins.list[str]]:
         return await self._repo.slots_of(r.credential_uuid for r in rows)
 
     async def use_shared(self, owner: CredentialOwner) -> bool:
@@ -324,7 +325,7 @@ class CredentialService:
 
     # ------------------------------------------------------------------ 下发
 
-    async def open(self, rows: Sequence[Credential]) -> list[OpenCredential]:
+    async def open(self, rows: Sequence[Credential]) -> builtins.list[OpenCredential]:
         """解密这几条交出，一次请求解完。
 
         ★ 解不开的（KMS 不可用且没有缓存、版本被停用）跳过并记日志：这一轮照常，只是少这一条；

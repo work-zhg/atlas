@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import AuditEvent
@@ -16,7 +17,7 @@ __all__ = ["delete_rows", "purge_tables", "purge_tenant"]
 async def delete_rows(session: AsyncSession, name: str, stmt: Any) -> dict[str, int]:
     """执行一条删除 → {表名: 行数}；没删到的是空字典。"""
     result = await session.execute(stmt)
-    n = int(getattr(result, "rowcount", 0) or 0)
+    n = affected(result)
     return {name: n} if n else {}
 
 

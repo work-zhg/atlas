@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -215,7 +216,7 @@ class GrantService:
 
     async def _check_subjects(
         self, kind: str, targets: Sequence[Any], subjects: Sequence[tuple[str, UUID]]
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """核对授权对象都存在、能授，返回名字（按传进来的次序）。"""
         if any(st not in SubjectType for st, _ in subjects):
             raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
@@ -248,7 +249,7 @@ class GrantService:
         return [users[i].name if st == SubjectType.USER else depts[i] for st, i in subjects]
 
     async def _check_digital_targets(
-        self, kind: str, targets: Sequence[Any], digital: list[str]
+        self, kind: str, targets: Sequence[Any], digital: builtins.list[str]
     ) -> None:
         """用户中心自身（内置应用）的角色不能授给数字员工，经岗位也不行（数字员工设计 §3.1）：
         Agent 不能管理权限体系本身，否则一次提示注入就能改掉所有授权。"""
@@ -277,8 +278,8 @@ class GrantService:
     async def add(
         self,
         kind: str,
-        target_uuids: list[UUID],
-        subjects: list[tuple[str, UUID]],
+        target_uuids: builtins.list[UUID],
+        subjects: builtins.list[tuple[str, UUID]],
         include_sub: bool,
     ) -> dict[str, int]:
         if kind not in ("role", "position"):
@@ -437,7 +438,9 @@ class GrantService:
             ],
         }
 
-    async def of_positions(self, position_uuids: list[UUID]) -> dict[UUID, list[Grant]]:
+    async def of_positions(
+        self, position_uuids: builtins.list[UUID]
+    ) -> dict[UUID, builtins.list[Grant]]:
         """{岗位: 授给它的授权}。"""
         out: dict[UUID, list[Grant]] = {p: [] for p in position_uuids}
         if position_uuids:

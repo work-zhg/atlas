@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import logging
 import re
 from typing import Any, ClassVar
@@ -115,20 +116,20 @@ class DatasetService:
             vis.clause, set_uuid=set_uuid, keyword=keyword, page=page, limit=limit
         )
 
-    async def stats(self, dataset_uuids: list[UUID]) -> dict[UUID, dict[str, int]]:
+    async def stats(self, dataset_uuids: builtins.list[UUID]) -> dict[UUID, dict[str, int]]:
         found = await self._repo.stats(dataset_uuids)
         return {u: {"document_count": c, "word_count": w} for u, (c, w) in found.items()}
 
     # ------------------------------------------------------------------ 共享（用户中心数据权限）
 
-    async def grants(self, access: DatasetAccess) -> list[dict[str, Any]]:
+    async def grants(self, access: DatasetAccess) -> builtins.list[dict[str, Any]]:
         return await self._rt.perms.acl(str(access.ds.uuid))
 
     def _operator(self, access: DatasetAccess) -> str:
         access.require_admin()
         return access.p.auth_uid
 
-    async def add_grants(self, access: DatasetAccess, grants: list[Grant]) -> None:
+    async def add_grants(self, access: DatasetAccess, grants: builtins.list[Grant]) -> None:
         await self._rt.perms.grant(str(access.ds.uuid), self._operator(access), grants)
 
     async def _own_acl(self, access: DatasetAccess, acl_id: str) -> None:
@@ -272,7 +273,7 @@ class DatasetService:
 
     # ------------------------------------------------------------------ 元数据字段
 
-    async def list_fields(self, access: DatasetAccess) -> list[MetadataField]:
+    async def list_fields(self, access: DatasetAccess) -> builtins.list[MetadataField]:
         return await self._repo.fields([access.ds.uuid])
 
     async def create_field(self, access: DatasetAccess, body: dict[str, Any]) -> MetadataField:

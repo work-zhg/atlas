@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -194,7 +195,7 @@ class DataPermissions:
 
     async def _visible(
         self, me: User, obj_uuid: UUID, *, can_view_all: bool
-    ) -> tuple[DataObject, int, list[Any]]:
+    ) -> tuple[DataObject, int, builtins.list[Any]]:
         """这条数据、我的级别、级别从哪来；看不到的抛 403。"""
         obj = (
             await self.session.execute(select(DataObject).where(DataObject.uuid == obj_uuid))
@@ -319,13 +320,13 @@ class DataPermissions:
 
     # ───────────────────────────── 开放接口：只限调用方应用自己的数据编码
 
-    async def acl(self, app: App, *, data_code: str, data_id: str) -> list[dict[str, Any]]:
+    async def acl(self, app: App, *, data_code: str, data_id: str) -> builtins.list[dict[str, Any]]:
         await self.objects.require(app, data_code, data_id)
         return (await self.acl_batch(app, data_code=data_code, data_ids=[data_id]))[data_id]
 
     async def acl_batch(
         self, app: App, *, data_code: str, data_ids: Sequence[str]
-    ) -> dict[str, list[dict[str, Any]]]:
+    ) -> dict[str, builtins.list[dict[str, Any]]]:
         """每条数据的授权明细；还没登记的是空列表。"""
         dt = await self.objects.type_of(app, data_code)
         objects = await self.objects.many(dt, data_ids)
@@ -344,7 +345,7 @@ class DataPermissions:
 
     async def app_holders(
         self, app: App, *, data_code: str, data_id: str, min_level: Any
-    ) -> list[dict[str, Any]]:
+    ) -> builtins.list[dict[str, Any]]:
         """实际拥有者：把部门授权展开为用户，取最高级别；只含未停用用户。"""
         obj = await self.objects.require(app, data_code, data_id)
         lv = Level.parse(min_level or "READ")

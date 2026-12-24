@@ -16,7 +16,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db import SYSTEM_ROW
+from .db import SYSTEM_ROW, affected
 from .db import config_table as C
 from .db import revision_table as R
 from .key import ConfigScope
@@ -138,7 +138,7 @@ class ConfigRepository:
     async def add(self, session: AsyncSession, item: ConfigItem, revision: ConfigRevision) -> bool:
         """租户的值第一次写入：新建一行。已经有了返回 False。"""
         result = await session.execute(_insert_ignoring_conflicts(session, [item]))
-        if getattr(result, "rowcount", 0) != 1:
+        if affected(result) != 1:
             return False
         await self._append(session, [revision])
         return True
@@ -227,7 +227,7 @@ class ConfigRepository:
                 updated_at=item.updated_at,
             )
         )
-        if getattr(result, "rowcount", 0) != 1:
+        if affected(result) != 1:
             current = await self.get(session, item.name, item.tenant_uuid)
             raise VersionConflict(item.name, expected_version, current.version if current else 0)
         await self._append(session, [revision])

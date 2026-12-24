@@ -22,12 +22,13 @@ GET    /v1/time-presets                                  时间筛选的常用�
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller
 from ..dashboards import (
@@ -39,8 +40,17 @@ from ..dashboards import (
     DashboardView,
     DataExport,
 )
+from ..wiring import Report
 from .deps import CallerDep, ReportDep, SessionDep
-from .views import chart_view, dashboard_view, definition_view
+from .views import (
+    ChartOut,
+    DashboardBriefOut,
+    DashboardOut,
+    chart_view,
+    dashboard_detail,
+    dashboard_view,
+    definition_view,
+)
 
 router = APIRouter(prefix="/v1", tags=["看板"])
 
@@ -82,12 +92,27 @@ class ExportIn(BaseModel):
     filters: dict[str, Any] = Field(default_factory=dict)
 
 
+class TimePreset(TypedDict):
+    id: str
+    label: str
+
+
+class TimePresetsOut(TypedDict):
+    month: list[TimePreset]
+    day: list[TimePreset]
+
+
 @router.get("/time-presets")
-async def time_presets(_: CallerDep) -> dict[str, Any]:
+async def time_presets(_: CallerDep) -> TimePresetsOut:
     return {
         "month": [{"id": k, "label": v} for k, v in MONTH_PRESETS.items()],
         "day": [{"id": k, "label": v} for k, v in DAY_PRESETS.items()],
     }
+
+
+class DashboardsOut(TypedDict):
+    items: list[DashboardBriefOut]
+    total: int
 
 
 @router.get("/dashboards")
@@ -102,7 +127,7 @@ async def list_dashboards(
     sort: Literal["group", "updated"] = "group",
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-) -> dict[str, Any]:
+) -> DashboardsOut:
     rows, total = await rp.dashboards(session).page(
         c,
         DashboardFilter(view=view, group=group, q=q, editable=editable),
@@ -126,9 +151,19 @@ async def list_dashboards(
     }
 
 
+class DashboardGroup(TypedDict):
+    name: str
+    dashboards: int
+
+
+class DashboardSummaryOut(TypedDict):
+    counts: dict[DashboardView, int]
+    groups: list[DashboardGroup]
+
+
 # ★ 写在 /dashboards/{dashboard_uuid} 前面，否则 summary 会被当成看板编号
 @router.get("/dashboards/summary")
-async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str, Any]:
+async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> DashboardSummaryOut:
     s = await rp.dashboards(session).summary(c)
     return {"counts": s.counts, "groups": [{"name": g, "dashboards": n} for g, n in s.groups]}
 
@@ -136,42 +171,41 @@ async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str,
 @router.post("/dashboards", status_code=201)
 async def create(
     body: DashboardIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DashboardOut:
     d = await rp.dashboards(session).create(
         c, body.name, group=body.group, description=body.description
     )
-    return dashboard_view(d, c, owner_name=c.name, full=True) | {"datasets": {}}
+    return dashboard_detail(d, c, owner_name=c.name, datasets={})
 
 
-async def _full(rp: Any, c: Caller, session: Any, dashboard_uuid: UUID) -> dict[str, Any]:
+async def _full(rp: Report, c: Caller, session: AsyncSession, dashboard_uuid: UUID) -> DashboardOut:
     service = rp.dashboards(session)
     d = await service.get(c, dashboard_uuid)
     owners = await rp.access.names(c, [d.owner_uid])
-    out = dashboard_view(
+    starred = await service.starred(c, dashboard_uuid)
+    defs = await rp.datasets(session).definitions(list({ch.dataset_uuid for ch in d.charts}))
+    return dashboard_detail(
         d,
         c,
-        starred=await service.starred(c, dashboard_uuid),
+        starred=starred,
         owner_name=owners.get(d.owner_uid),
-        full=True,
+        datasets={
+            str(u): definition_view(defn, c.readable(defn.ref())) for u, defn in defs.items()
+        },
     )
-    defs = await rp.datasets(session).definitions(list({ch.dataset_uuid for ch in d.charts}))
-    out["datasets"] = {
-        str(u): definition_view(defn, c.readable(defn.ref())) for u, defn in defs.items()
-    }
-    return out
 
 
 @router.get("/dashboards/{dashboard_uuid}")
 async def get_dashboard(
     dashboard_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DashboardOut:
     return await _full(rp, c, session, dashboard_uuid)
 
 
 @router.put("/dashboards/{dashboard_uuid}")
 async def save(
     dashboard_uuid: UUID, body: DashboardDocIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DashboardOut:
     doc = DashboardDoc.model_validate(body.model_dump(exclude={"version"}))
     await rp.dashboards(session).save(c, dashboard_uuid, doc, expected_version=body.version)
     return await _full(rp, c, session, dashboard_uuid)
@@ -185,10 +219,15 @@ async def delete(
     return Response(status_code=204)
 
 
+class ChartSavedOut(TypedDict):
+    chart: ChartOut
+    dashboard: DashboardOut
+
+
 @router.post("/dashboards/{dashboard_uuid}/charts", status_code=201)
 async def add_chart(
     dashboard_uuid: UUID, body: ChartIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ChartSavedOut:
     doc = ChartDoc.model_validate(body.model_dump(exclude={"version", "chart_uuid"}))
     chart = await rp.dashboards(session).put_chart(
         c, dashboard_uuid, doc, expected_version=body.version
@@ -204,7 +243,7 @@ async def update_chart(
     c: CallerDep,
     rp: ReportDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> ChartSavedOut:
     doc = ChartDoc.model_validate(body.model_dump(exclude={"version"}) | {"chart_uuid": chart_uuid})
     chart = await rp.dashboards(session).put_chart(
         c, dashboard_uuid, doc, expected_version=body.version
@@ -220,11 +259,16 @@ async def remove_chart(
     rp: ReportDep,
     session: SessionDep,
     version: int = Query(),
-) -> dict[str, Any]:
+) -> DashboardOut:
     await rp.dashboards(session).remove_chart(
         c, dashboard_uuid, chart_uuid, expected_version=version
     )
     return await _full(rp, c, session, dashboard_uuid)
+
+
+class ChartCopiedOut(TypedDict):
+    chart: ChartOut
+    dashboard_uuid: str
 
 
 @router.post("/dashboards/{dashboard_uuid}/charts/{chart_uuid}/copy-to", status_code=201)
@@ -235,7 +279,7 @@ async def copy_chart_to(
     c: CallerDep,
     rp: ReportDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> ChartCopiedOut:
     chart = await rp.dashboards(session).copy_chart_to(
         c, dashboard_uuid, chart_uuid, body.target, expected_version=body.version
     )
@@ -245,7 +289,7 @@ async def copy_chart_to(
 @router.post("/dashboards/{dashboard_uuid}/publish")
 async def publish(
     dashboard_uuid: UUID, body: PublishIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DashboardOut:
     await rp.dashboards(session).publish(
         c, dashboard_uuid, body.published, expected_version=body.version
     )
@@ -255,7 +299,7 @@ async def publish(
 @router.post("/dashboards/{dashboard_uuid}/copy", status_code=201)
 async def copy(
     dashboard_uuid: UUID, body: CopyIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DashboardOut:
     d = await rp.dashboards(session).copy(c, dashboard_uuid, body.name)
     return await _full(rp, c, session, d.dashboard_uuid)
 
@@ -268,7 +312,7 @@ async def star(
     return {"starred": body.on}
 
 
-@router.post("/dashboards/{dashboard_uuid}/export")
+@router.post("/dashboards/{dashboard_uuid}/export", response_class=Response)
 async def export(
     dashboard_uuid: UUID, body: ExportIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> Response:

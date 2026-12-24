@@ -84,7 +84,7 @@ async def score_run(
                     return {
                         "repeat": gen["repeat"],
                         **await scorer.score(questions[qid], gen["text"], contexts),
-                    }  # type: ignore[union-attr]
+                    }
 
             gen_scores: dict[str, list[dict[str, Any]]] = defaultdict(list)
             if scorer is not None:
@@ -120,9 +120,7 @@ async def score_run(
     return summary
 
 
-def _mean_over_repeats(  # type: ignore[no-untyped-def]
-    gens: list[dict[str, Any]], key: str, fn=None
-) -> float | None:
+def _mean_over_repeats(gens: list[dict[str, Any]], key: str, fn=None) -> float | None:
     vals = [fn(g) if fn else g.get(key) for g in gens]
     vals = [v for v in vals if v is not None]
     return float(np.mean(vals)) if vals else None
@@ -134,7 +132,7 @@ def _summarize(per_q: list[dict[str, Any]], rows: dict[str, dict[str, Any]]) -> 
     unanswerable = [p for p in per_q if p["unanswerable"] and p["generations"]]
     gen_all = [p for p in per_q if p["generations"]]
 
-    def est(items: list[dict[str, Any]], getter) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    def est(items: list[dict[str, Any]], getter) -> dict[str, Any]:
         return asdict(estimate([getter(p) for p in items]))
 
     out: dict[str, Any] = {

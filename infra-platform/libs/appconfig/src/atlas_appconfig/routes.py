@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import builtins
 from datetime import datetime
 from typing import Any, Protocol, cast
 from uuid import UUID
@@ -165,7 +166,7 @@ class ConfigRoutes:
         )
         return _out(entry)
 
-    async def revisions(self, key: str, request: Request) -> list[RevisionOut]:
+    async def revisions(self, key: str, request: Request) -> builtins.list[RevisionOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
         return [_rev(r) for r in await _call(self._config.history(key, tenant_uuid=tenant))]

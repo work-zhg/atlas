@@ -787,7 +787,7 @@ async def documents_status(
 
 async def _doc(
     session: SessionDep, rt: RuntimeDep, p: PrincipalDep, dataset_id: UUID, document_id: UUID
-):  # type: ignore[no-untyped-def]
+):
     access = await DatasetService(session, rt).access(dataset_id, p)
     doc = await DocumentService(session, rt).get(access, document_id)
     return access, doc

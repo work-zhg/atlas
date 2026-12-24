@@ -109,10 +109,10 @@ def account_out(
 
 def caps_io(caps: ModelCaps) -> CapsIO:
     return CapsIO(
-        interfaces=sorted(i.value for i in caps.interfaces),  # type: ignore[misc]
+        interfaces=sorted(i.value for i in caps.interfaces),
         vision=caps.vision,
         tools=caps.tools,
-        thinking=caps.thinking.value,  # type: ignore[arg-type]
+        thinking=caps.thinking.value,
         context_window=caps.context_window,
         max_output=caps.max_output,
         params=[ParamSpecIO(**p.to_json()) for p in caps.params],

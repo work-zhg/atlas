@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -166,7 +165,7 @@ class Key(Base):
         order_by="KeyVersion.version.desc()",
     )
 
-    __mapper_args__: ClassVar[dict[str, Any]] = {"version_id_col": row_version}
+    __mapper_args__ = {"version_id_col": row_version}  # noqa: RUF012 —— SQLAlchemy 规定的名字
 
     @property
     def enabled(self) -> bool:

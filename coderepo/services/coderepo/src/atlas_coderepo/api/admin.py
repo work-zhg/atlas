@@ -77,6 +77,7 @@ from .schemas import (
     LinkIn,
     LinkSubjectIn,
     MemberDetailOut,
+    MemberRowOut,
     MembersOut,
     MeOut,
     PairIn,
@@ -300,7 +301,8 @@ async def project_members(
         owner_of[v.remote_user_id] for v in page.members if v.remote_user_id in owner_of
     )
     subjects = await subjects_out(people.values(), cr.directory)
-    matched, unmatched = [], []
+    matched: list[MemberRowOut] = []
+    unmatched: list[MemberRowOut] = []
     for v in page.members:
         subject = subjects.get(owner_of.get(v.remote_user_id, ""))
         (matched if subject else unmatched).append(member_row(v, subject))

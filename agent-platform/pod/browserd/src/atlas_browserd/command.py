@@ -128,7 +128,7 @@ def _ask_connector(path: str, request: dict[str, Any]) -> dict[str, Any]:
     answer = json.loads(raw or b"{}")
     if answer.get("error"):
         raise SystemExit(f"browser：{answer['error']}")
-    return answer  # type: ignore[no-any-return]
+    return answer
 
 
 class SessionWindow:

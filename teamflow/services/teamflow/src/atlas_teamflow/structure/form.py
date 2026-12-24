@@ -27,16 +27,20 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, ClassVar, Literal, Protocol
+from typing import Any, ClassVar, Literal, NotRequired, Protocol, TypedDict, cast
 
 __all__ = [
     "FIELD_TYPES",
     "START",
+    "FieldOut",
     "FieldSpec",
     "FormEvent",
     "FormSpec",
+    "Issue",
+    "RuleOut",
     "RuleTypes",
     "Stage",
+    "StageOut",
     "Violation",
     "empty",
     "new_form",
@@ -71,7 +75,45 @@ LABEL_MAX = 32
 FIELDS_MAX = 100
 YES, NO = "是", "否"
 
-Issue = dict[str, Any]
+
+class Issue(TypedDict):
+    """发布校验查出的一个问题。"""
+
+    level: str
+    message: str
+    node: str | None
+    #: 结构里哪一项；表单的问题是 "form"，form_field 是字段标识
+    field: str | None
+    form_field: NotRequired[str | None]
+
+
+class FieldOut(TypedDict):
+    """一个字段：只写这个类型有的设置（TYPE_PROPS）。"""
+
+    key: str
+    label: str
+    type: str
+    help: NotRequired[str]
+    default: NotRequired[Any]
+    max_length: NotRequired[int]
+    unit: NotRequired[str]
+    min: NotRequired[float | None]
+    max: NotRequired[float | None]
+    precision: NotRequired[int]
+    options: NotRequired[list[str]]
+    multiple: NotRequired[bool]
+
+
+class StageOut(TypedDict):
+    """{"stage": "start"} 或 {"stage": "node", "node": "n2"}。"""
+
+    stage: Literal["start", "node"]
+    node: NotRequired[str]
+
+
+class RuleOut(StageOut):
+    type: str
+    fields: list[str]
 
 
 def empty(v: Any) -> bool:
@@ -132,7 +174,7 @@ class FieldSpec:
             **props,
         )
 
-    def json(self) -> dict[str, Any]:
+    def json(self) -> FieldOut:
         """存库、给接口的形状：只写这个类型有的设置。"""
         out: dict[str, Any] = {"key": self.key, "label": self.label, "type": self.type}
         if self.help:
@@ -142,13 +184,13 @@ class FieldSpec:
             out[prop] = list(v) if prop == "options" else v
         if not empty(self.default):
             out["default"] = self.default
-        return out
+        return cast("FieldOut", out)
 
     def validate(self, nm: str) -> list[Issue]:
         key = self.key
         out: list[Issue] = []
         if self.type in ("select", "multiselect"):
-            opts = self.options or []
+            opts = self.options
             if not opts:
                 out.append(_issue("error", f"{nm}还没有选项", key))
             elif any(not o for o in opts):
@@ -281,8 +323,10 @@ class Stage:
             return cls("node", node)
         return None
 
-    def json(self) -> dict[str, Any]:
-        return {"stage": "start"} if self.kind == "start" else {"stage": "node", "node": self.node}
+    def json(self) -> StageOut:
+        if self.kind == "start":
+            return {"stage": "start"}
+        return {"stage": "node", "node": self.node or ""}
 
     def name(self, node_names: Mapping[str, str]) -> str:
         if self.kind == "start":

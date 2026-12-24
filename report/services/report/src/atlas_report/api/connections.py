@@ -16,12 +16,13 @@ GET    /v1/connections/{conn}/tables/{table}     表的字段（带注释），�
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..connections import (
     DEFAULT_PORT,
@@ -31,14 +32,26 @@ from ..connections import (
     SslMode,
     label_from_comment,
 )
+from ..connections.tester import TestReportOut
 from ..datasets import Dataset, kind_of
 from .deps import ManagerDep, ReportDep, SessionDep
-from .views import connection_view
+from .views import ConnectionOut, connection_view
 
 router = APIRouter(prefix="/v1", tags=["分析库"])
 
+
 #: 界面上列出的类型：后面几种灰着，写「以后加」
-_KINDS = [
+class KindOut(TypedDict):
+    """一种分析库；enabled=False 是还没支持的，界面上灰着。"""
+
+    kind: str
+    name: str
+    port: int
+    enabled: bool
+    note: str
+
+
+_KINDS: list[KindOut] = [
     {
         "kind": DbKind.POSTGRESQL.value,
         "name": KIND_TEXT[DbKind.POSTGRESQL],
@@ -101,7 +114,7 @@ class ConnectionIn(BaseModel):
         )
 
 
-async def _usage(session: Any) -> dict[UUID, int]:
+async def _usage(session: AsyncSession) -> dict[UUID, int]:
     rows = (
         await session.execute(select(Dataset.conn_uuid, func.count()).group_by(Dataset.conn_uuid))
     ).all()
@@ -109,14 +122,14 @@ async def _usage(session: Any) -> dict[UUID, int]:
 
 
 @router.get("/connection-kinds")
-async def kinds(_: ManagerDep) -> list[dict[str, Any]]:
+async def kinds(_: ManagerDep) -> list[KindOut]:
     return _KINDS
 
 
 @router.get("/connections")
 async def list_connections(
     _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> list[dict[str, Any]]:
+) -> list[ConnectionOut]:
     usage = await _usage(session)
     return [
         connection_view(c, usage.get(c.conn_uuid, 0)) for c in await rp.connections(session).list()
@@ -126,15 +139,20 @@ async def list_connections(
 @router.post("/connections/test")
 async def test_draft(
     body: ConnectionIn, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> TestReportOut:
     report = await rp.connections(session).test_draft(body.draft())
     return report.view()
+
+
+class ConnectionSavedOut(TypedDict):
+    connection: ConnectionOut
+    report: TestReportOut
 
 
 @router.post("/connections", status_code=201)
 async def add(
     body: ConnectionIn, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ConnectionSavedOut:
     conn, report = await rp.connections(session).add(body.draft(), c.operator_uid)
     return {"connection": connection_view(conn, 0), "report": report.view()}
 
@@ -142,15 +160,20 @@ async def add(
 @router.get("/connections/{conn_uuid}")
 async def get_connection(
     conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ConnectionOut:
     conn = await rp.connections(session).get(conn_uuid)
     return connection_view(conn, (await _usage(session)).get(conn_uuid, 0))
+
+
+class ConnectionUpdatedOut(TypedDict):
+    connection: ConnectionOut
+    report: TestReportOut | None
 
 
 @router.put("/connections/{conn_uuid}")
 async def update(
     conn_uuid: UUID, body: ConnectionIn, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ConnectionUpdatedOut:
     conn, report = await rp.connections(session).update(
         conn_uuid, body.draft(), expected_version=body.version or 0
     )
@@ -167,7 +190,7 @@ async def test_saved(
     rp: ReportDep,
     session: SessionDep,
     body: ConnectionIn | None = None,
-) -> dict[str, Any]:
+) -> TestReportOut:
     report = await rp.connections(session).test_saved(conn_uuid, body.draft() if body else None)
     return report.view()
 
@@ -178,10 +201,17 @@ async def remove(conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: Session
     return Response(status_code=204)
 
 
+class TableRow(TypedDict):
+    name: str
+    comment: str
+    rows: int | None
+    datasets: list[str]
+
+
 @router.get("/connections/{conn_uuid}/tables")
 async def tables(
     conn_uuid: UUID, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> list[dict[str, Any]]:
+) -> list[TableRow]:
     used = (
         await session.execute(
             select(Dataset.table_name, Dataset.name).where(Dataset.conn_uuid == conn_uuid)
@@ -196,10 +226,23 @@ async def tables(
     ]
 
 
+class TableColumn(TypedDict):
+    name: str
+    db_type: str
+    comment: str
+    label: str
+    kind: str
+
+
+class TableColumnsOut(TypedDict):
+    table: str
+    columns: list[TableColumn]
+
+
 @router.get("/connections/{conn_uuid}/tables/{table}")
 async def columns(
     conn_uuid: UUID, table: str, _: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> TableColumnsOut:
     cols = await rp.connections(session).describe(conn_uuid, table)
     return {
         "table": table,

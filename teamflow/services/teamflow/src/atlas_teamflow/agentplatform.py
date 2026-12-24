@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Sequence
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 import httpx
@@ -58,6 +58,11 @@ def _error(r: httpx.Response) -> TFError:
     if r.status_code == 409:
         return Conflict("ATLAS_CONFLICT", message)
     return Upstream("ATLAS_ERROR", f"Agent 平台返回 {r.status_code}：{message[:200]}")
+
+
+class UploadedOut(TypedDict):
+    path: str
+    size: int
 
 
 class AgentPlatform:
@@ -131,16 +136,15 @@ class AgentPlatform:
         )
         return list(r["missing"])
 
-    async def put_file(self, space_uuid: UUID, path: str, data: bytes) -> dict[str, Any]:
-        return dict(
-            await self._call(
-                "PUT",
-                f"/v1/app-workspaces/{space_uuid}/files",
-                params={"path": path},
-                content=data,
-                headers={"Content-Type": "application/octet-stream"},
-            )
+    async def put_file(self, space_uuid: UUID, path: str, data: bytes) -> UploadedOut:
+        r = await self._call(
+            "PUT",
+            f"/v1/app-workspaces/{space_uuid}/files",
+            params={"path": path},
+            content=data,
+            headers={"Content-Type": "application/octet-stream"},
         )
+        return {"path": r["path"], "size": r["size"]}
 
     async def download(self, space_uuid: UUID, path: str) -> tuple[int, AsyncIterator[bytes]]:
         """→ (大小, 字节流)。流用完自动关连接。"""

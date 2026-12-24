@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import re
 from collections import defaultdict
 from typing import Any
@@ -95,7 +96,7 @@ class PositionService:
             for p in positions
         ]
 
-    async def _check_roles(self, role_uuids: list[UUID]) -> list[Role]:
+    async def _check_roles(self, role_uuids: builtins.list[UUID]) -> builtins.list[Role]:
         roles = (
             list(await self.session.scalars(select(Role).where(Role.uuid.in_(role_uuids))))
             if role_uuids
@@ -105,7 +106,7 @@ class PositionService:
             raise Invalid("TARGET_NOT_FOUND", "角色不存在")
         return roles
 
-    async def create(self, code: str, name: str, role_uuids: list[UUID]) -> Position:
+    async def create(self, code: str, name: str, role_uuids: builtins.list[UUID]) -> Position:
         code = (code or "").strip()
         if not POSITION_CODE_RE.match(code):
             raise Invalid(

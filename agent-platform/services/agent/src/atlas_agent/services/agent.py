@@ -385,7 +385,7 @@ class AgentService:
 
     # ------------------------------------------------------------------ 谁在编辑
 
-    async def editing(self, agent_id: UUID, user_id: UUID) -> list[AgentEditorOut]:
+    async def editing(self, agent_id: UUID, user_id: UUID) -> builtins.list[AgentEditorOut]:
         """编辑器开着时的心跳：记下「我在编辑」，回其他正在编辑的人。
 
         ★ 编辑版本（draft_rev）只能在保存时发现冲突；两个人同时开着编辑器时先互相知道，少白改

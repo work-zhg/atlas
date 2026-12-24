@@ -230,9 +230,9 @@ class EffectivePermissions:
         )
         for uid, hits in (await self.subjects.expand(grants)).items():
             for g in hits:
-                targets = [g.role_uuid] if g.role_uuid else roles_of_position[g.position_uuid]  # type: ignore[index]
+                targets = [g.role_uuid] if g.role_uuid else roles_of_position[g.position_uuid]
                 for rid in targets:
-                    out[rid].setdefault(uid, []).append(g)  # type: ignore[index]
+                    out[rid].setdefault(uid, []).append(g)
         return out
 
     async def usage(self, role: Role) -> dict[str, Any]:

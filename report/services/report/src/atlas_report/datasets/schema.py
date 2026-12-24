@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from ..connections import ColumnInfo
 
@@ -30,7 +29,7 @@ class SchemaDiff:
 class SchemaSnapshot:
     """某一时刻的表结构：[{name, db_type, comment}]，原样存进 rp_dataset.schema_snapshot。"""
 
-    columns: list[dict[str, Any]]
+    columns: list[dict[str, str]]
 
     @classmethod
     def of(cls, columns: Sequence[ColumnInfo]) -> SchemaSnapshot:

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -152,9 +153,9 @@ class ServiceCatalog:
         """本租户的服务（平台目录：全部平台服务）。智能体配置里选服务用它：平台服务另有入口。"""
         return await self.repo.list()  # type: ignore[return-value]
 
-    async def platform_services(self) -> list[AnyService]:
+    async def platform_services(self) -> builtins.list[AnyService]:
         """平台服务：租户的管理员看得到、改不了。"""
-        return await self.repo.platform_services()  # type: ignore[return-value]
+        return await self.repo.platform_services()
 
     async def find(self, name: str) -> McpService | None:
         return await self.repo.find(name)
@@ -165,14 +166,16 @@ class ServiceCatalog:
     async def get_many(self, names: Collection[str]) -> dict[str, McpService]:
         return await self.repo.get_many(names)  # type: ignore[return-value]
 
-    async def tools(self, svc: McpService, *, include_removed: bool = False) -> list[McpTool]:
+    async def tools(
+        self, svc: McpService, *, include_removed: bool = False
+    ) -> builtins.list[McpTool]:
         return await self.repo.tools(svc, include_removed=include_removed)
 
     async def tools_of(
         self, services: Collection[AnyService], *, include_removed: bool = False
-    ) -> dict[UUID, list[McpTool]]:
+    ) -> dict[UUID, builtins.list[McpTool]]:
         """多个服务的工具：{服务 uuid: 工具}。"""
-        return await self.repo.tools_of(services, include_removed=include_removed)  # type: ignore[return-value]
+        return await self.repo.tools_of(services, include_removed=include_removed)
 
     # ------------------------------------------------------------------ 发现（预览）
 
@@ -332,7 +335,9 @@ class ServiceCatalog:
             return
         AuditLog.record(self.session, actor=actor, action=action, target=target, **detail)
 
-    def _pick(self, service: str, preview: Preview, selected: Sequence[str]) -> list[McpTool]:
+    def _pick(
+        self, service: str, preview: Preview, selected: Sequence[str]
+    ) -> builtins.list[McpTool]:
         found = preview.found
         if found.kind == ServiceKind.MCP:
             return [tool_from(d, self.repo.tool_model) for d in preview.definitions]
@@ -448,7 +453,7 @@ class ServiceCatalog:
 
     # ------------------------------------------------------------------ MCP 代理：刷新定义
 
-    async def claim_due(self) -> list[tuple[str, UUID]]:
+    async def claim_due(self) -> builtins.list[tuple[str, UUID]]:
         return await self.sync.claim_due()
 
     async def refresh(self, row: McpService, *, manual: bool = False) -> McpService:
@@ -466,7 +471,7 @@ class ServiceCatalog:
         *,
         descriptor: bytes | None,
         actor: str,
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """重新导入（REST）/ 重新发现（gRPC）后，把挑中的、还没有的工具加进来。→ 加了哪些。
 
         gRPC 同时换成新的描述（已有工具的映射按类型名引用，新描述里没了的类型调用时会报错）。

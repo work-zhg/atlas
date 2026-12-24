@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any, cast
 from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapper
 
 from .context import SystemReason, TenantScope, TenantViolation
 from .model import TenantOwned
@@ -36,10 +38,14 @@ class PurgeReport:
         return self
 
 
+def _table(model: type[TenantOwned]) -> sa.Table:
+    return cast(sa.Table, cast(Mapper[Any], sa.inspect(model)).local_table)
+
+
 class TenantDataPurge:
     def __init__(self, order: Sequence[type[TenantOwned]], *, base: type | None = None) -> None:
         """order：全部租户表的模型类，子表在前。给了 base 就核对 order 没有漏掉任何租户表。"""
-        tables = [sa.inspect(m).local_table for m in order]
+        tables = [_table(m) for m in order]
         if len({t.name for t in tables}) != len(tables):
             raise ValueError("删除顺序里有重复的表")
         if base is not None:
@@ -73,7 +79,7 @@ class TenantDataPurge:
             result = await session.execute(
                 sa.delete(table).where(mine, pk.in_(ids.scalar_subquery()))
             )
-            n = result.rowcount or 0
+            n = cast(sa.CursorResult[Any], result).rowcount
             if n:
                 report.deleted[table.name] = n
                 budget -= n

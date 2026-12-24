@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from atlas_base import utcnow
 
@@ -22,6 +22,7 @@ from .repository import ContentRepository
 from .supersession import SupersessionChain
 from .values import (
     EntryFilter,
+    EntryOut,
     SplitPlan,
     TopicChange,
     WriteRequest,
@@ -35,6 +36,11 @@ from .values import (
 from .versioning import TopicVersioning
 
 __all__ = ["ContentService"]
+
+
+class EntryChainOut(TypedDict):
+    entry: EntryOut
+    chain: list[EntryOut]
 
 
 class ContentService:
@@ -113,15 +119,7 @@ class ContentService:
 
     async def write(self, inst: MemoryInstance, req: WriteRequest) -> WriteResult:
         """一次写入 = 删除若干旧条目 + 至多新增一条，在一个事务里完成。以客户端时间判先后
-        （LatestWins）。返回结果（也原样存在修订上，供幂等重放）：
-
-        outcome    applied | discarded
-        revision   这次修订的 id（discarded / 什么都没变时为 None）
-        added      新增的条目
-        removed    实际删除的条目编号（沿取代关系找到的那些）
-        skipped    已被更早地遗忘、因而只做新增的编号
-        changed    受影响主题写入前后的版本号
-        conflicts  作废时：哪些条目已有更新的信息
+        （LatestWins）。
         """
         if req.idempotency_key:
             replay = await self._journal.replay(inst, req.idempotency_key)
@@ -139,11 +137,11 @@ class ContentService:
 
         verdict = LatestWins.judge(req.occurred_at, await self._chain.currents(inst, req.remove))
         if verdict.conflicts:
-            return _result("discarded", conflicts=verdict.conflicts, reason="newer")
+            return {**_unchanged("discarded"), "conflicts": verdict.conflicts, "reason": "newer"}
         heads = verdict.heads
         if content is None and not heads:
             # 要遗忘的都已被更早地遗忘：什么都不用做
-            return _result("applied", skipped=verdict.skipped)
+            return {**_unchanged("applied"), "skipped": verdict.skipped}
 
         change = ChangeRecord(
             kind="write",
@@ -176,14 +174,15 @@ class ContentService:
             touched.append(target)
         changes = await self._versioning.touch(inst, touched)
 
-        result = _result(
-            "applied",
-            revision=str(change.uuid),
-            added=entry_view(added, target.code) if added and target else None,
-            removed=sorted(heads),
-            skipped=verdict.skipped,
-            changed=[c.as_dict() for c in changes],
-        )
+        result: WriteResult = {
+            "outcome": "applied",
+            "revision": str(change.uuid),
+            "added": entry_view(added, target.code) if added and target else None,
+            "removed": sorted(heads),
+            "skipped": verdict.skipped,
+            "changed": [c.as_dict() for c in changes],
+            "conflicts": [],
+        }
         await self._journal.record(
             inst, replace(change, added=[added.number] if added else [], result=result)
         )
@@ -271,7 +270,7 @@ class ContentService:
     ) -> tuple[list[tuple[Entry, str]], int]:
         return ([], 0) if inst is None else await self._repo.search(inst, want)
 
-    async def detail(self, inst: MemoryInstance | None, number: int) -> dict[str, Any]:
+    async def detail(self, inst: MemoryInstance | None, number: int) -> EntryChainOut:
         """一条条目和它的演变过程（取代链上的全部条目，按编号排）。"""
         if inst is None:
             raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND")
@@ -302,7 +301,7 @@ def _new_topic(
     )
 
 
-def _result(outcome: str, **known: Any) -> WriteResult:
+def _unchanged(outcome: Literal["applied", "discarded"]) -> WriteResult:
     return {
         "outcome": outcome,
         "revision": None,
@@ -311,5 +310,4 @@ def _result(outcome: str, **known: Any) -> WriteResult:
         "skipped": [],
         "changed": [],
         "conflicts": [],
-        **known,
     }

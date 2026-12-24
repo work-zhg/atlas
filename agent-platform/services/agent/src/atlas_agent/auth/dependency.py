@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 __all__ = ["current_principal", "principal_of", "uc_client"]
 
 
-def uc_client(request: HTTPConnection):  # type: ignore[no-untyped-def]
+def uc_client(request: HTTPConnection):
     """进程级用户中心客户端（create_app 里建）。"""
     return request.app.state.uc
 

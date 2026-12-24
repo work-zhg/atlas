@@ -7,6 +7,7 @@ from datetime import date
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
+from atlas_servicekit import affected
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,7 +70,7 @@ class Alerts:
             )
             .on_conflict_do_nothing(index_elements=[Alert.dedupe_key])
         )
-        first = result.rowcount == 1
+        first = affected(result) == 1
         if first:
             logger.warning("数据平台告警 [%s] %s", kind.value, message)
         return first

@@ -26,8 +26,20 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..signup import SignupForm, SignupService
+from ..gateway import OpsClient
+from ..settings import OpsSettings
+from ..signup import (
+    CodeCheckOut,
+    SignedUpOut,
+    SignupForm,
+    SignupRecordOut,
+    SignupResultOut,
+    SignupService,
+    SignupSettingsOut,
+    SignupStatusOut,
+)
 from .deps import ClientDep, SessionDep, SettingsDep, TenantReadDep, TenantWriteDep
 
 public = APIRouter(prefix="/api/v1/signup", tags=["signup"])
@@ -42,7 +54,7 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _service(session: Any, client: Any, settings: Any) -> SignupService:
+def _service(session: AsyncSession, client: OpsClient, settings: OpsSettings) -> SignupService:
     return SignupService(session, client, tz=ZoneInfo(settings.signup_timezone))
 
 
@@ -62,14 +74,14 @@ class ResultIn(BaseModel):
 @public.get("/status")
 async def signup_status(
     session: SessionDep, client: ClientDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> SignupStatusOut:
     return await _service(session, client, settings).status()
 
 
 @public.get("/codes/{code}")
 async def check_code(
     code: str, request: Request, session: SessionDep, client: ClientDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> CodeCheckOut:
     """→ {code, available, reason}：只回答能不能用、为什么不能用。"""
     return await _service(session, client, settings).check_code(code[:64], _client_ip(request))
 
@@ -81,7 +93,7 @@ async def register(
     session: SessionDep,
     client: ClientDep,
     settings: SettingsDep,
-) -> dict[str, Any]:
+) -> SignedUpOut:
     """→ {status, tenant_code, tenant_name, account, receipt}。status = READY / DONE 时用刚填的
     账号密码登录即可；OPENING 时凭回执隔几秒查一次结果。"""
     form = SignupForm(
@@ -98,7 +110,7 @@ async def register(
 @public.post("/result")
 async def signup_result(
     body: ResultIn, session: SessionDep, client: ClientDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> SignupResultOut:
     return await _service(session, client, settings).result(body.receipt)
 
 
@@ -118,7 +130,7 @@ class SettingsIn(BaseModel):
 @router.get("/settings")
 async def get_settings_(
     _: TenantReadDep, session: SessionDep, client: ClientDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> SignupSettingsOut:
     return await _service(session, client, settings).settings()
 
 
@@ -129,7 +141,7 @@ async def put_settings(
     session: SessionDep,
     client: ClientDep,
     settings: SettingsDep,
-) -> dict[str, Any]:
+) -> SignupSettingsOut:
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
     return await _service(session, client, settings).update_settings(changes, body.version, p.who)
 
@@ -143,5 +155,5 @@ async def records(
     ip: str | None = None,
     before: datetime | None = None,
     limit: int = 50,
-) -> list[dict[str, Any]]:
+) -> list[SignupRecordOut]:
     return await _service(session, client, settings).records(ip=ip, before=before, limit=limit)

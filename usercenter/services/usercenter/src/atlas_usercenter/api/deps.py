@@ -47,7 +47,7 @@ async def _person(request: Request, resolver: ResolverDep) -> Principal:
 PrincipalDep = Annotated[Principal, Depends(_person)]
 
 
-def require(*ops: str):  # type: ignore[no-untyped-def]
+def require(*ops: str):
     """要有这些操作码才能调的接口。"""
 
     async def _dep(principal: PrincipalDep) -> Principal:

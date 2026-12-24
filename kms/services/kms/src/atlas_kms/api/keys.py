@@ -18,7 +18,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -27,10 +27,11 @@ from pydantic import BaseModel, Field
 
 from ..access import AdminLevel, AdminPrincipal, GrantService, Operation
 from ..audit import AuditAction, AuditLog
+from ..audit.log import DayUsage
 from ..errors import Invalid, NotFound
 from ..keys import Key
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta
-from .views import key_detail, key_summary, ops_view
+from .views import KeyDetailOut, KeySummaryOut, key_detail, key_summary, ops_view
 
 router = APIRouter(prefix="/v1/keys", tags=["keys"])
 
@@ -70,7 +71,7 @@ async def _load(kms: KmsDep, session: SessionDep, key_uuid: UUID) -> Key:
     return key
 
 
-async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key) -> dict[str, Any]:
+async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key) -> KeyDetailOut:
     audit = AuditLog(session)
     now = utcnow()
     since = now - timedelta(hours=24)
@@ -96,14 +97,20 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
         usage=await audit.usage(
             key.key_uuid,
             since=since,
-            disabled_at=disabled_at,  # type: ignore[arg-type]
+            disabled_at=disabled_at,
         ),
         rotation_days=kms.settings.rotation_days,
     )
 
 
+class KeysOut(TypedDict):
+    items: list[KeySummaryOut]
+    callers: list[Any]
+    rotation_days: int
+
+
 @router.get("")
-async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str, Any]:
+async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
     keys = [k for k in await kms.keys(session).all() if p.level(k.key_uuid) >= AdminLevel.READ]
     ids = [k.key_uuid for k in keys]
     audit = AuditLog(session)
@@ -131,7 +138,7 @@ async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str, 
 @router.post("", status_code=201)
 async def create_key(
     body: KeyCreate, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.WRITE, what="建密钥")
     callers = {c: ops for c, ops in body.callers.items() if ops}
     if not callers:
@@ -155,7 +162,7 @@ async def create_key(
 
 
 @router.get("/{key_uuid}")
-async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str, Any]:
+async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep) -> KeyDetailOut:
     p.require(AdminLevel.READ, key_uuid, what="看这把密钥")
     return await _detail(kms, session, p, await _load(kms, session, key_uuid))
 
@@ -163,7 +170,7 @@ async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep)
 @router.patch("/{key_uuid}")
 async def patch_key(
     key_uuid: UUID, body: KeyPatch, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.WRITE, key_uuid, what="改用途说明")
     old = (await _load(kms, session, key_uuid)).purpose
     key = await kms.lifecycle(session).set_purpose(key_uuid, body.purpose)
@@ -180,7 +187,7 @@ async def patch_key(
 @router.post("/{key_uuid}/rotate")
 async def rotate_key(
     key_uuid: UUID, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.WRITE, key_uuid, what="轮换")
     now = utcnow()
     key, old, new = await kms.lifecycle(session).rotate(key_uuid, now)
@@ -204,7 +211,7 @@ async def _set_status(
     p: AdminPrincipal,
     kms: KmsDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.OWNER, key_uuid, what="停用、恢复整把密钥")
     current = await _load(kms, session, key_uuid)
     if not enabled and body.confirm.strip() != current.code:
@@ -223,14 +230,14 @@ async def _set_status(
 @router.post("/{key_uuid}/disable")
 async def disable_key(
     key_uuid: UUID, body: StatusIn, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     return await _set_status(key_uuid, False, body, request, p, kms, session)
 
 
 @router.post("/{key_uuid}/enable")
 async def enable_key(
     key_uuid: UUID, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     return await _set_status(key_uuid, True, StatusIn(), request, p, kms, session)
 
 
@@ -242,7 +249,7 @@ async def put_callers(
     p: AdminDep,
     kms: KmsDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.WRITE, key_uuid, what="改调用方")
     key = await _load(kms, session, key_uuid)
     added, removed = await GrantService(session).replace(key.key_uuid, body.callers, p.uid)
@@ -278,7 +285,7 @@ async def _version_op(
     session: SessionDep,
     *,
     days: int | None = None,
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(need, key_uuid, what="这个版本操作")
     now = utcnow()
     life = kms.lifecycle(session)
@@ -309,7 +316,7 @@ async def _version_op(
 @router.post("/{key_uuid}/versions/{n}/disable")
 async def disable_version(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     return await _version_op(
         key_uuid, n, AuditAction.VERSION_DISABLE, AdminLevel.WRITE, request, p, kms, session
     )
@@ -318,7 +325,7 @@ async def disable_version(
 @router.post("/{key_uuid}/versions/{n}/enable")
 async def enable_version(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     return await _version_op(
         key_uuid, n, AuditAction.VERSION_ENABLE, AdminLevel.WRITE, request, p, kms, session
     )
@@ -333,7 +340,7 @@ async def schedule_destroy(
     p: AdminDep,
     kms: KmsDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     p.require(AdminLevel.OWNER, key_uuid, what="计划销毁")
     key = await _load(kms, session, key_uuid)
     if body.confirm.strip() != key.code:
@@ -354,10 +361,15 @@ async def schedule_destroy(
 @router.post("/{key_uuid}/versions/{n}/cancel-destroy")
 async def cancel_destroy(
     key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> KeyDetailOut:
     return await _version_op(
         key_uuid, n, AuditAction.CANCEL_DESTROY, AdminLevel.OWNER, request, p, kms, session
     )
+
+
+class UsageOut(TypedDict):
+    key_id: str
+    days: list[DayUsage]
 
 
 @router.get("/{key_uuid}/usage")
@@ -367,7 +379,7 @@ async def usage(
     kms: KmsDep,
     session: SessionDep,
     days: int = Query(14, ge=1, le=90),
-) -> dict[str, Any]:
+) -> UsageOut:
     p.require(AdminLevel.READ, key_uuid, what="看用量")
     key = await _load(kms, session, key_uuid)
     audit = AuditLog(session)

@@ -3,6 +3,7 @@
 from .control import (
     AccessControl,
     MarketLevel,
+    NameOut,
     PeopleDirectory,
     Principal,
 )
@@ -13,6 +14,7 @@ __all__ = [
     "Action",
     "ActionPolicy",
     "MarketLevel",
+    "NameOut",
     "PeopleDirectory",
     "Principal",
     "TeamLevel",

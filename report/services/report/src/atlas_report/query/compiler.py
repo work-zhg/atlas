@@ -112,11 +112,11 @@ class SqlCompiler:
             f = defn.fields[d.field]
             col = w.quote(f.code)
             if f.kind == FieldKind.TIME.value:
-                expr = w.time_bucket(col, d.grain or default_grain)
+                value = w.time_bucket(col, d.grain or default_grain)
                 kind = "time"
             else:
-                expr, kind = col, "dim"
-            select.append(f"{expr} AS {w.quote(f'd{i}')}")
+                value, kind = col, "dim"
+            select.append(f"{value} AS {w.quote(f'd{i}')}")
             columns.append(ResultColumn(key=f"d{i}", kind=kind, label=f.label, field=f.code))
             if f.order_by:
                 order_cols.append(f"MIN({w.quote(f.order_by)}) AS {w.quote(f'o{i}')}")

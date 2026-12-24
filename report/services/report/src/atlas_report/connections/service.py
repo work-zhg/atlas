@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -123,7 +124,7 @@ class ConnectionService:
             raise NotFound("CONNECTION_NOT_FOUND", "分析库不存在或已被删除")
         return conn
 
-    async def tables(self, conn_uuid: UUID) -> list[TableInfo]:
+    async def tables(self, conn_uuid: UUID) -> builtins.list[TableInfo]:
         conn = await self.get(conn_uuid)
         system = await self._params()
         try:
@@ -135,14 +136,14 @@ class ConnectionService:
 
     async def describe(
         self, conn_uuid: UUID, table: str, *, fresh: bool = False, lock: str | None = None
-    ) -> list[ColumnInfo]:
+    ) -> builtins.list[ColumnInfo]:
         """表的字段（带注释）。lock="share"：建数据集时和删除分析库互斥。"""
         conn = await self.get(conn_uuid, lock=lock)
         return await self.describe_conn(conn, table, fresh=fresh)
 
     async def describe_conn(
         self, conn: Connection, table: str, *, fresh: bool = False
-    ) -> list[ColumnInfo]:
+    ) -> builtins.list[ColumnInfo]:
         """抛 DbError：调用方决定连不上时怎么办（核对表结构时连不上不改状态）。"""
         system = await self._params()
         if fresh:
@@ -331,7 +332,7 @@ class ConnectionService:
         """测试结果写回连接：只是一次观测，不动版本号（不让前端手里的版本过期，也不换连接池）。"""
         probe = Connection()
         self._mark(probe, report)
-        values = {
+        values: dict[str, Any] = {
             "status": probe.status,
             "status_reason": probe.status_reason,
             "checked_at": probe.checked_at,

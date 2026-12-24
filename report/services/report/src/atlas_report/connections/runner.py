@@ -117,7 +117,7 @@ class QueryRunner:
         if cache_key is not None:
             hit = self._schema.get((conn.conn_uuid, conn.row_version, cache_key))
             if hit and hit[0] > time.monotonic():
-                return hit[1]  # type: ignore[no-any-return]
+                return hit[1]
         dialect = self.dialect(conn.kind)
         try:
             pool = await self._pool(conn, system)

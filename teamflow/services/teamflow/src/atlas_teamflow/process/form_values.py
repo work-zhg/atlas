@@ -8,17 +8,29 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 
 from ..errors import Invalid
-from ..structure.form import START, FieldSpec, FormEvent, FormSpec, Stage, Violation, empty
+from ..structure.form import (
+    START,
+    FieldOut,
+    FieldSpec,
+    FormEvent,
+    FormSpec,
+    Progress,
+    RuleOut,
+    Stage,
+    StageOut,
+    Violation,
+    empty,
+)
 from .models import ProcessNode
 from .status import NodeStatus
 
 __all__ = ["FormValues", "FormView", "People", "raise_violations"]
 
 #: 节点状态 → 表单规则里的阶段进度：交过 = 准出评审中、待下游准入、已通过
-_PROGRESS = {
+_PROGRESS: dict[str, Progress] = {
     NodeStatus.WORKING: "active",
     NodeStatus.EXIT_REVIEW: "submitted",
     NodeStatus.EXITED: "submitted",
@@ -35,6 +47,33 @@ class People:
     accounts: dict[str, str] = field(default_factory=dict)
 
 
+class FormFieldOut(FieldOut):
+    #: 存的值
+    value: Any
+    #: 改的时候的写法（成员写账号、是否写「是 / 否」）
+    input: Any
+    #: 给人看的
+    text: str | None
+
+
+class FormStageOut(StageOut):
+    """这个阶段要填和能改的字段（标识）；editable 为空 = 不限。"""
+
+    required: list[str]
+    editable: list[str] | None
+
+
+class FormOut(TypedDict):
+    fields: list[FormFieldOut]
+    rules: list[RuleOut]
+    #: 进行中的节点还没填的必填字段：{节点: [字段标识]}
+    missing: dict[str, list[str]]
+    #: 交过的必填字段，能改不能清空：{字段标识: 哪个阶段交过}
+    locked: dict[str, str]
+    #: 带了阶段才有
+    stage: FormStageOut | None
+
+
 @dataclass
 class FormView:
     """读表单、改表单的返回：定义、值（存的、接口写法、给人看的）、进行中的节点还缺什么、
@@ -47,8 +86,8 @@ class FormView:
     locked: dict[str, str]
     stage: Stage | None = None
 
-    def json(self) -> dict[str, Any]:
-        def one(f: FieldSpec) -> dict[str, Any]:
+    def json(self) -> FormOut:
+        def one(f: FieldSpec) -> FormFieldOut:
             v = self.values.get(f.key)
             return {
                 **f.json(),
@@ -57,7 +96,7 @@ class FormView:
                 "text": None if empty(v) else self.spec.text(f, v, self.people.names),
             }
 
-        out: dict[str, Any] = {
+        return {
             "fields": [one(f) for f in self.spec.fields],
             "rules": [
                 {"type": r.type, **r.stage.json(), "fields": list(r.fields)}
@@ -65,16 +104,16 @@ class FormView:
             ],
             "missing": self.missing,
             "locked": self.locked,
-            "stage": None,
+            "stage": self._at(self.stage) if self.stage is not None else None,
         }
-        if self.stage is not None:
-            editable = self.spec.editable_at(self.stage)
-            out["stage"] = {
-                **self.stage.json(),
-                "required": [f.key for f in self.spec.required_at(self.stage)],
-                "editable": None if editable is None else [f.key for f in editable],
-            }
-        return out
+
+    def _at(self, stage: Stage) -> FormStageOut:
+        editable = self.spec.editable_at(stage)
+        return {
+            **stage.json(),
+            "required": [f.key for f in self.spec.required_at(stage)],
+            "editable": None if editable is None else [f.key for f in editable],
+        }
 
 
 def raise_violations(bad: list[Violation]) -> None:
@@ -217,8 +256,8 @@ class FormValues:
         )
 
 
-def _progress(nodes: Mapping[str, ProcessNode]) -> dict[Stage, Any]:
-    out: dict[Stage, Any] = {START: "submitted"}
+def _progress(nodes: Mapping[str, ProcessNode]) -> dict[Stage, Progress]:
+    out: dict[Stage, Progress] = {START: "submitted"}
     for nid, n in nodes.items():
         out[Stage.at(nid)] = _PROGRESS.get(n.status, "pending")
     return out

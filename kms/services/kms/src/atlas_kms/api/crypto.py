@@ -18,7 +18,7 @@ import base64
 import binascii
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -92,23 +92,68 @@ def _public(f: CryptoFailure) -> KmsError:
     return Forbidden(f.code, f.message, **details)
 
 
-Work = Callable[
-    [CryptoService, Key], Awaitable[tuple[dict[str, Any], int | None, dict[str, Any] | None]]
-]
+class EncryptedOut(TypedDict):
+    ciphertext: str
+    key: str
+    version: int
+
+
+class DecryptedOut(TypedDict):
+    #: base64
+    plaintext: str
+    key: str
+    version: int
+
+
+class RewrappedOut(TypedDict):
+    ciphertext: str
+    version: int
+    #: 本来就是主版本加密的：原样还回来，不用存
+    rewrapped: bool
+
+
+class DataKeyOut(TypedDict):
+    #: base64。只在内存里用，用完就丢；存的是 ciphertext
+    plaintext: str
+    ciphertext: str
+    version: int
+
+
+class ItemFault(TypedDict):
+    #: 单条接口这时会回的状态码
+    status: int
+    code: str
+    message: str
+    details: dict[str, Any]
+
+
+class ItemFailedOut(TypedDict):
+    error: ItemFault
+
+
+class BatchOut[T](TypedDict):
+    """和请求里的条目一一对应：每条要么是单条接口的响应，要么是 error。"""
+
+    items: list[T | ItemFailedOut]
+
+
+#: 做完的结果，审计里记的版本和补充说明
+type _Done[T] = tuple[T, int | None, dict[str, Any] | None]
+type Work[T] = Callable[[CryptoService, Key], Awaitable[_Done[T]]]
 
 
 @dataclass(frozen=True)
-class _Item:
+class _Item[T]:
     """请求里的一条：用哪把密钥的哪个版本、做什么。code 为空 = 密文头解不开。"""
 
     code: str | None
     version: int | None
-    work: Work
+    work: Work[T]
 
 
-async def _handle(
-    request: Request, *, op: Operation, action: AuditAction, items: Sequence[_Item]
-) -> list[dict[str, Any] | KmsError]:
+async def _handle[T](
+    request: Request, *, op: Operation, action: AuditAction, items: Sequence[_Item[T]]
+) -> list[T | KmsError]:
     """逐条的结果或失败原因，和 items 一一对应。单条接口就是只有一条的批量（_only）。
 
     ★ 一条没过（没授权、解不开、版本停用）不影响别的；认不出调用方是整个请求被拒。
@@ -144,12 +189,12 @@ async def _handle(
         granted = await access.granted(caller, [k.key_uuid for k in keys.values()], op)
         await kms.vault(session).prefetch(_versions(items, keys, granted))
         crypto = kms.crypto(session)
-        out: list[dict[str, Any] | KmsError] = []
+        out: list[T | KmsError] = []
         # 逐个：密钥、授权、材料上面已经一次取齐，这里只在内存里加解密
         for item in items:
             key = keys.get(item.code) if item.code else None
             used, params, outcome, reason = item.version, None, Outcome.OK, None
-            result: dict[str, Any] | KmsError
+            result: T | KmsError
             try:
                 if item.code is None:
                     raise CryptoFailure(
@@ -185,7 +230,7 @@ async def _handle(
 
 
 def _versions(
-    items: Sequence[_Item], keys: Mapping[str, Key], granted: Collection[UUID]
+    items: Sequence[_Item[Any]], keys: Mapping[str, Key], granted: Collection[UUID]
 ) -> Iterator[tuple[UUID, int]]:
     """这一批会用到哪些版本的材料：密文写的那个版本，和主版本（加密、换新用）。"""
     for item in items:
@@ -198,29 +243,25 @@ def _versions(
             yield key.key_uuid, written.version
 
 
-def _only(results: list[dict[str, Any] | KmsError]) -> dict[str, Any]:
+def _only[T](results: list[T | KmsError]) -> T:
     [result] = results
     if isinstance(result, KmsError):
         raise result from None
     return result
 
 
-def _rows(results: list[dict[str, Any] | KmsError]) -> dict[str, Any]:
-    """批量接口的响应：每条要么是单条接口的响应，要么是 error（连同单条时会回的状态码）。"""
+def _rows[T](results: list[T | KmsError]) -> BatchOut[T]:
+    return {"items": [_failed(r) if isinstance(r, KmsError) else r for r in results]}
+
+
+def _failed(exc: KmsError) -> ItemFailedOut:
     return {
-        "items": [
-            {
-                "error": {
-                    "status": r.status_code,
-                    "code": r.code,
-                    "message": r.message,
-                    "details": r.details,
-                }
-            }
-            if isinstance(r, KmsError)
-            else r
-            for r in results
-        ]
+        "error": {
+            "status": exc.status_code,
+            "code": exc.code,
+            "message": exc.message,
+            "details": exc.details,
+        }
     }
 
 
@@ -240,10 +281,10 @@ def _parse(text: str) -> Ciphertext | None:
         return None
 
 
-def _decrypt(text: str) -> _Item:
+def _decrypt(text: str) -> _Item[DecryptedOut]:
     ct = _parse(text)
 
-    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
+    async def work(c: CryptoService, key: Key) -> _Done[DecryptedOut]:
         assert ct is not None
         plain = await c.decrypt(key, ct)
         return {"plaintext": _b64(plain), "key": key.code, "version": ct.version}, ct.version, None
@@ -251,13 +292,13 @@ def _decrypt(text: str) -> _Item:
     return _Item(ct.code if ct else None, ct.version if ct else None, work)
 
 
-def _rewrap(text: str) -> _Item:
+def _rewrap(text: str) -> _Item[RewrappedOut]:
     ct = _parse(text)
 
-    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
+    async def work(c: CryptoService, key: Key) -> _Done[RewrappedOut]:
         assert ct is not None
         sealed, changed = await c.rewrap(key, ct)
-        out = {
+        out: RewrappedOut = {
             "ciphertext": str(sealed.ciphertext),
             "version": sealed.version,
             "rewrapped": changed,
@@ -268,10 +309,10 @@ def _rewrap(text: str) -> _Item:
     return _Item(ct.code if ct else None, ct.version if ct else None, work)
 
 
-def _encrypt(code: str, text: str) -> _Item:
+def _encrypt(code: str, text: str) -> _Item[EncryptedOut]:
     plain = base64.b64decode(text)
 
-    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
+    async def work(c: CryptoService, key: Key) -> _Done[EncryptedOut]:
         sealed = await c.encrypt(key, plain)
         return (
             {"ciphertext": str(sealed.ciphertext), "key": key.code, "version": sealed.version},
@@ -283,7 +324,7 @@ def _encrypt(code: str, text: str) -> _Item:
 
 
 @router.post("/encrypt")
-async def encrypt(body: EncryptIn, request: Request) -> dict[str, Any]:
+async def encrypt(body: EncryptIn, request: Request) -> EncryptedOut:
     items = [_encrypt(body.key, body.plaintext)]
     return _only(
         await _handle(request, op=Operation.ENCRYPT, action=AuditAction.ENCRYPT, items=items)
@@ -291,7 +332,7 @@ async def encrypt(body: EncryptIn, request: Request) -> dict[str, Any]:
 
 
 @router.post("/encrypt/batch")
-async def encrypt_batch(body: PlaintextsIn, request: Request) -> dict[str, Any]:
+async def encrypt_batch(body: PlaintextsIn, request: Request) -> BatchOut[EncryptedOut]:
     """用同一把密钥加密多条。逐条给结果。"""
     items = [_encrypt(body.key, text) for text in body.plaintexts]
     return _rows(
@@ -300,7 +341,7 @@ async def encrypt_batch(body: PlaintextsIn, request: Request) -> dict[str, Any]:
 
 
 @router.post("/decrypt")
-async def decrypt(body: CiphertextIn, request: Request, response: Response) -> dict[str, Any]:
+async def decrypt(body: CiphertextIn, request: Request, response: Response) -> DecryptedOut:
     response.headers.update(_NO_STORE)
     items = [_decrypt(body.ciphertext)]
     return _only(
@@ -311,7 +352,7 @@ async def decrypt(body: CiphertextIn, request: Request, response: Response) -> d
 @router.post("/decrypt/batch")
 async def decrypt_batch(
     body: CiphertextsIn, request: Request, response: Response
-) -> dict[str, Any]:
+) -> BatchOut[DecryptedOut]:
     """一次解开多条（一个会话要用的全部凭据）。逐条给结果，一条解不开不影响别的。"""
     response.headers.update(_NO_STORE)
     items = [_decrypt(text) for text in body.ciphertexts]
@@ -321,7 +362,7 @@ async def decrypt_batch(
 
 
 @router.post("/rewrap")
-async def rewrap(body: CiphertextIn, request: Request) -> dict[str, Any]:
+async def rewrap(body: CiphertextIn, request: Request) -> RewrappedOut:
     items = [_rewrap(body.ciphertext)]
     return _only(
         await _handle(request, op=Operation.REWRAP, action=AuditAction.REWRAP, items=items)
@@ -329,7 +370,7 @@ async def rewrap(body: CiphertextIn, request: Request) -> dict[str, Any]:
 
 
 @router.post("/rewrap/batch")
-async def rewrap_batch(body: CiphertextsIn, request: Request) -> dict[str, Any]:
+async def rewrap_batch(body: CiphertextsIn, request: Request) -> BatchOut[RewrappedOut]:
     """一次换新多条（轮换以后，应用的维护任务分批换自己表里的密文）。逐条给结果。"""
     items = [_rewrap(text) for text in body.ciphertexts]
     return _rows(
@@ -338,10 +379,10 @@ async def rewrap_batch(body: CiphertextsIn, request: Request) -> dict[str, Any]:
 
 
 @router.post("/data-keys")
-async def data_key(body: DataKeyIn, request: Request, response: Response) -> dict[str, Any]:
+async def data_key(body: DataKeyIn, request: Request, response: Response) -> DataKeyOut:
     response.headers.update(_NO_STORE)
 
-    async def work(c: CryptoService, key: Key):  # type: ignore[no-untyped-def]
+    async def work(c: CryptoService, key: Key) -> _Done[DataKeyOut]:
         dk = await c.data_key(key)
         return (
             {

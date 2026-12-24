@@ -25,8 +25,8 @@ from fastapi import APIRouter, Request, Response
 from ..access import AccessPolicy, required_level
 from ..audit import AuditLog
 from ..errors import Forbidden, Invalid, NotFound, Upstream
-from ..gateway import CallFailed, proxy_rule, sent_as_is, stamp_of
-from ..tenants import TenantOps
+from ..gateway import CallFailed, SystemOut, proxy_rule, sent_as_is, stamp_of
+from ..tenants import BackfillOut, TenantOps
 from .deps import CatalogDep, ClientDep, PrincipalDep, SessionDep, SettingsDep, TenantWriteDep
 
 router = APIRouter(prefix="/api/systems", tags=["systems"])
@@ -34,10 +34,14 @@ router = APIRouter(prefix="/api/systems", tags=["systems"])
 _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
 
+class DeployedSystemOut(SystemOut):
+    key_configured: bool
+
+
 @router.get("")
 async def list_systems(
     _: PrincipalDep, client: ClientDep, settings: SettingsDep
-) -> list[dict[str, Any]]:
+) -> list[DeployedSystemOut]:
     return [
         {**e.view(), "key_configured": bool(settings.system_keys.get(e.code))}
         for e in client.registry.all()
@@ -48,7 +52,7 @@ async def list_systems(
 @router.post("/{system}/backfill", status_code=202)
 async def backfill(
     system: str, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> BackfillOut:
     """新登记的系统：对现有每个租户发起一个「这个系统创建」的操作（创建能重做，补多了也没事）。
     → {started, skipped}：skipped 是还有进行中操作、这次没补的企业代码，之后再补一次。"""
     return await TenantOps(session, client).backfill(system, p.who)

@@ -26,7 +26,7 @@ from ..access import AccessControl, Caller
 from ..datasets import DatasetDef, DatasetService
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..query import Condition, StructuredQuery
-from .binding import Binding, FilterBinding
+from .binding import Binding, FilterBinding, SkippedFilter
 from .docs import ChartDoc, DashboardDoc, FilterDoc
 from .model import BoardFilter, Chart, Dashboard, Status
 from .repository import (
@@ -65,7 +65,7 @@ class Bound:
 
     query: StructuredQuery
     conditions: list[Condition]
-    skipped: list[dict[str, str]]
+    skipped: list[SkippedFilter]
     view: dict[str, Any]
     title: str
 

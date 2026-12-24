@@ -12,12 +12,12 @@ PATCH /ops/v1/scopes/{scope}     改描述、数据权限开关、数据编码�
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, TypedDict
 
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Request
 
-from ..instance.registry import scope_view
+from ..instance.registry import ScopeOut, scope_view
 from .deps import RegistryDep
 from .schemas import ScopeCreate, ScopePatch
 
@@ -25,29 +25,37 @@ router = APIRouter(tags=["scopes"])
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 OperatorDep = Annotated[OperatorStamp, Depends(_operator)]
 
 
+class ScopesOut(TypedDict):
+    data: list[ScopeOut]
+
+
 @router.get("/v1/scopes")
-async def list_scopes(registry: RegistryDep) -> dict[str, Any]:
+async def list_scopes(registry: RegistryDep) -> ScopesOut:
     return {"data": [scope_view(s) for s in await registry.scopes()]}
 
 
 @router.get("/v1/scopes/{scope}")
-async def get_scope(scope: str, registry: RegistryDep) -> dict[str, Any]:
+async def get_scope(scope: str, registry: RegistryDep) -> ScopeOut:
     return scope_view(await registry.scope(scope))
 
 
+class OpsScopesOut(TypedDict):
+    data: list[ScopeOut]
+
+
 @router.get("/ops/v1/scopes")
-async def ops_list_scopes(registry: RegistryDep, _: OperatorDep) -> dict[str, Any]:
+async def ops_list_scopes(registry: RegistryDep, _: OperatorDep) -> OpsScopesOut:
     return {"data": [scope_view(s) for s in await registry.scopes()]}
 
 
 @router.post("/ops/v1/scopes", status_code=201)
-async def create_scope(body: ScopeCreate, registry: RegistryDep, op: OperatorDep) -> dict[str, Any]:
+async def create_scope(body: ScopeCreate, registry: RegistryDep, op: OperatorDep) -> ScopeOut:
     row = await registry.define_scope(
         code=body.code,
         description=body.description,
@@ -62,7 +70,7 @@ async def create_scope(body: ScopeCreate, registry: RegistryDep, op: OperatorDep
 @router.patch("/ops/v1/scopes/{scope}")
 async def update_scope(
     scope: str, body: ScopePatch, registry: RegistryDep, _: OperatorDep
-) -> dict[str, Any]:
+) -> ScopeOut:
     row = await registry.update_scope(
         scope,
         description=body.description,

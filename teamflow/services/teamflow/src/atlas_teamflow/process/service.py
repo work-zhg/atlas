@@ -40,7 +40,7 @@ from .events import EventWriter
 from .form_values import FormValues, FormView, People, raise_violations
 from .models import Process, ProcessEvent, ProcessNode, ReviewRound, Submission, Vote
 from .port import NodeWork
-from .repository import ProcessRepository
+from .repository import AgentStats, ProcessRepository
 from .status import NodeStatus, ProcessStatus, ReviewStatus
 
 __all__ = ["NodeContext", "ProcessService"]
@@ -567,7 +567,7 @@ class ProcessService:
                 await self.session.flush()
         return NodeContext(proc, n)
 
-    async def agent_stats(self, team_uuid: UUID) -> dict[str, dict[str, Any]]:
+    async def agent_stats(self, team_uuid: UUID) -> dict[str, AgentStats]:
         """按数字员工汇总：正在做的节点数、完成的节点数、平均几轮通过。"""
         return await self._repo.agent_stats(team_uuid)
 

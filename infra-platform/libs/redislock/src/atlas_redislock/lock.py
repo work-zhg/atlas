@@ -33,8 +33,9 @@ import asyncio
 import logging
 import random
 import time
+from collections.abc import Awaitable
 from types import TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -141,7 +142,7 @@ class RedisLock:
     async def release(self) -> bool:
         """放锁。只删自己持有的；返回 False 表示锁早已过期或不在自己手里。"""
         self._valid_until = 0.0
-        return bool(await self._redis.eval(_RELEASE, 1, self.key, self.owner))
+        return bool(await self._eval(_RELEASE))
 
     async def owned(self) -> bool:
         value = await self._redis.get(self.key)
@@ -157,9 +158,13 @@ class RedisLock:
         """
         return _Hold(self, wait_s)
 
+    async def _eval(self, script: str, *args: str) -> Any:
+        # redis-py 的同步、异步客户端共用一份签名，这里一定是异步的
+        return await cast(Awaitable[Any], self._redis.eval(script, 1, self.key, self.owner, *args))
+
     async def _extend(self, script: str) -> bool:
         sent = time.monotonic()
-        ok = bool(await self._redis.eval(script, 1, self.key, self.owner, str(self._ttl_ms)))
+        ok = bool(await self._eval(script, str(self._ttl_ms)))
         self._valid_until = sent + self.ttl_s if ok else 0.0
         return ok
 

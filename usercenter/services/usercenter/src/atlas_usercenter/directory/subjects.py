@@ -27,9 +27,7 @@ def path_uuids(path: str | None) -> list[UUID]:
     return [UUID(p) for p in (path or "").strip("/").split("/") if p]
 
 
-def subject_filter(  # type: ignore[no-untyped-def]
-    model: Any, user_uuid: UUID, dept_uuid: UUID | None, ancestors: Iterable[UUID]
-):
+def subject_filter(model: Any, user_uuid: UUID, dept_uuid: UUID | None, ancestors: Iterable[UUID]):
     """角色授权与数据授权共用的命中条件。
 
     ★ 没有部门（数字员工）时只剩「授予本人」：不能写成 dept_uuid == None —— 那是

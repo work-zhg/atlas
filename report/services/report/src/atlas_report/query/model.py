@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ __all__ = [
     "DimRef",
     "FailureCode",
     "QueryFailure",
+    "QueryFailureOut",
     "QueryResult",
     "ResultColumn",
     "Sort",
@@ -108,6 +109,12 @@ class FailureCode(StrEnum):
     FAILED = "FAILED"
 
 
+class QueryFailureOut(TypedDict):
+    code: str
+    message: str
+    details: dict[str, Any]
+
+
 class QueryFailure(Exception):
     """取不到数：不是报错，取数接口回 200 和这个原因，图上说一句话。"""
 
@@ -117,5 +124,5 @@ class QueryFailure(Exception):
         self.message = message
         self.details = details
 
-    def view(self) -> dict[str, Any]:
+    def view(self) -> QueryFailureOut:
         return {"code": self.code.value, "message": self.message, "details": self.details}

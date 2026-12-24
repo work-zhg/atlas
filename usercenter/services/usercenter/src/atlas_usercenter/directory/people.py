@@ -121,7 +121,7 @@ class People:
         }
 
 
-def _matching[T: Select](stmt: T, q: str | None) -> T:  # type: ignore[type-arg]
+def _matching[T: Select](stmt: T, q: str | None) -> T:
     if not q:
         return stmt
     like = f"%{q.strip().lower()}%"

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
 from atlas_opsapi import OperatorStamp
@@ -45,6 +45,149 @@ def _at(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
+class TopicOut(TypedDict):
+    """一个主题：它的表今天该出到哪天、出了没有。"""
+
+    code: str
+    title: str
+    deadline: str
+    biz_date: date | None
+    released_at: str | None
+    behind: bool
+    late: bool
+
+
+class OverviewOut(TypedDict):
+    due: date
+    timezone: str
+    topics: list[TopicOut]
+    latest: BatchOut | None
+
+
+class BatchesOut(TypedDict):
+    data: list[BatchOut]
+    total: int
+
+
+class BatchOut(TypedDict):
+    batch_uuid: UUID
+    biz_date: date
+    kind: str
+    backfill_uuid: UUID | None
+    status: str
+    opened_at: str | None
+    finished_at: str | None
+    total: int
+    succeeded: int
+    failed: int
+
+
+class PipelineBatchOut(BatchOut):
+    runs: list[dict[str, object]]
+
+
+class RunOut(TypedDict):
+    run_uuid: UUID
+    batch_uuid: UUID
+    task: str | None
+    title: str
+    layer: str | None
+    biz_date: date
+    status: str
+    attempt_no: int
+    retry_at: str | None
+    started_at: str | None
+    finished_at: str | None
+    progress_at: str | None
+    failure_kind: str | None
+    error: str | None
+
+
+class PipelineRunCheck(TypedDict):
+    attempt_no: int
+    code: str
+    level: str
+    passed: bool
+    message: str
+
+
+class PipelineRunOut(RunOut):
+    attempts: list[AttemptOut]
+    checks: list[PipelineRunCheck]
+
+
+class AttemptOut(TypedDict):
+    attempt_no: int
+    worker: str
+    outcome: str | None
+    started_at: str | None
+    finished_at: str | None
+    rows_read: int | None
+    rows_written: int | None
+    borrowed_from: date | None
+    error: str | None
+
+
+class TableRow(TypedDict):
+    code: str
+    title: str
+    description: str
+    layer: str
+    published: bool
+    latest: date | None
+    upstreams: list[str]
+
+
+class TablesOut(TypedDict):
+    data: list[TableRow]
+    total: int
+
+
+class SourceRow(TypedDict):
+    source_uuid: UUID
+    code: str
+    status: str
+    reason: str | None
+    checked_at: str | None
+
+
+class SourcesOut(TypedDict):
+    data: list[SourceRow]
+    total: int
+
+
+class AlertRow(TypedDict):
+    alert_uuid: UUID
+    kind: str
+    message: str
+    biz_date: date | None
+    batch_uuid: UUID | None
+    created_at: str | None
+
+
+class AlertsOut(TypedDict):
+    data: list[AlertRow]
+    total: int
+
+
+class BackfillsOut(TypedDict):
+    data: list[BackfillOut]
+    total: int
+
+
+class BackfillOut(TypedDict):
+    backfill_uuid: UUID
+    tasks: list[str]
+    date_from: date
+    date_to: date
+    next_date: date | None
+    with_downstream: bool
+    reason: str
+    operator: str
+    status: str
+    created_at: str | None
+
+
 class PipelineRoutes:
     def __init__(self, platform: DataPlatform, operator: Callable[..., Any]) -> None:
         """operator：验签名的依赖，给出是哪个运营人员。"""
@@ -62,16 +205,14 @@ class PipelineRoutes:
         add("/backfills", self.backfills, methods=["GET"])
         add("/backfills/{backfill_uuid}/cancel", self.cancel, methods=["POST"], status_code=204)
 
-        async def create(
-            body: BackfillIn, stamp: OperatorStamp = Depends(operator)
-        ) -> dict[str, Any]:
+        async def create(body: BackfillIn, stamp: OperatorStamp = Depends(operator)) -> BackfillOut:
             return await self._create_backfill(body, stamp)
 
         add("/backfills", create, methods=["POST"], status_code=201)
 
     # ───────────────────────────── 看
 
-    async def overview(self) -> dict[str, Any]:
+    async def overview(self) -> OverviewOut:
         """每个主题的数据到哪天、几点发布的、该不该着急；最近一个每日批次。"""
         dp = self._dp
         now = dp.clock()
@@ -79,7 +220,7 @@ class PipelineRoutes:
         tables = await dp.schedule.topic_tables()
         batches, _ = await dp.schedule.batches(kind=BatchKind.DAILY, offset=0, limit=1)
         deadlines = await dp.deadlines.of(due)
-        topics = []
+        topics: list[TopicOut] = []
         # 逐个：主题只有几个
         for topic in await dp.catalog.topic_rows():
             released = await dp.freshness.latest(tables.get(topic.code, []))
@@ -105,11 +246,11 @@ class PipelineRoutes:
 
     async def batches(
         self, kind: BatchKind | None = None, limit: Limit = 20, offset: Offset = 0
-    ) -> dict[str, Any]:
+    ) -> BatchesOut:
         rows, total = await self._dp.schedule.batches(kind=kind, offset=offset, limit=limit)
         return {"data": await self._batches_out(rows), "total": total}
 
-    async def _batches_out(self, rows: list[Batch]) -> list[dict[str, Any]]:
+    async def _batches_out(self, rows: list[Batch]) -> list[BatchOut]:
         async with self._dp.sessions() as s:
             standing = await self._dp.queue.standing(s, [b.batch_uuid for b in rows])
         return [
@@ -128,7 +269,7 @@ class PipelineRoutes:
             for b in rows
         ]
 
-    async def batch(self, batch_uuid: UUID) -> dict[str, Any]:
+    async def batch(self, batch_uuid: UUID) -> PipelineBatchOut:
         dp = self._dp
         layers = list(Layer)
         batch = await dp.schedule.batch(batch_uuid)
@@ -139,14 +280,15 @@ class PipelineRoutes:
         order = {uid: (layers.index(t.table.layer), t.code) for uid, t in graph.tasks.items()}
         runs = sorted(runs, key=lambda r: order.get(r.task_uuid, (len(layers), "")))
         (out,) = await self._batches_out([batch])
-        return out | {
+        return {
+            **out,
             "runs": [
-                self._run_out(r, graph) | {"waits_for": waits.get(r.run_uuid, [])} for r in runs
-            ]
+                {**self._run_out(r, graph), "waits_for": waits.get(r.run_uuid, [])} for r in runs
+            ],
         }
 
     @staticmethod
-    def _run_out(run: TaskRun, graph: TaskGraph) -> dict[str, Any]:
+    def _run_out(run: TaskRun, graph: TaskGraph) -> RunOut:
         task = graph.tasks.get(run.task_uuid)
         return {
             "run_uuid": run.run_uuid,
@@ -165,11 +307,12 @@ class PipelineRoutes:
             "error": run.error,
         }
 
-    async def run(self, run_uuid: UUID) -> dict[str, Any]:
+    async def run(self, run_uuid: UUID) -> PipelineRunOut:
         dp = self._dp
         run, attempts = await dp.queue.get(run_uuid)
         checks = await dp.releases.results(run_uuid)
-        return self._run_out(run, await dp.catalog.graph()) | {
+        return {
+            **self._run_out(run, await dp.catalog.graph()),
             "attempts": [self._attempt_out(a) for a in attempts],
             "checks": [
                 {
@@ -184,7 +327,7 @@ class PipelineRoutes:
         }
 
     @staticmethod
-    def _attempt_out(a: RunAttempt) -> dict[str, Any]:
+    def _attempt_out(a: RunAttempt) -> AttemptOut:
         return {
             "attempt_no": a.attempt_no,
             "worker": a.worker,
@@ -197,7 +340,7 @@ class PipelineRoutes:
             "error": a.error,
         }
 
-    async def tables(self) -> dict[str, Any]:
+    async def tables(self) -> TablesOut:
         """有任务产出的全部表：几十张，补数据时要从里面选，一次给全。"""
         graph = await self._dp.catalog.graph()
         tasks = sorted(graph.tasks.values(), key=lambda t: t.code)
@@ -218,7 +361,7 @@ class PipelineRoutes:
             "total": len(tasks),
         }
 
-    async def sources(self) -> dict[str, Any]:
+    async def sources(self) -> SourcesOut:
         """业务库：平台自己的几个系统。★ 不给地址和账号。"""
         rows = await self._dp.catalog.sources()
         return {
@@ -235,7 +378,7 @@ class PipelineRoutes:
             "total": len(rows),
         }
 
-    async def alerts(self, limit: Limit = 20, offset: Offset = 0) -> dict[str, Any]:
+    async def alerts(self, limit: Limit = 20, offset: Offset = 0) -> AlertsOut:
         rows, total = await self._dp.alerts.list(offset=offset, limit=limit)
         return {
             "data": [
@@ -252,13 +395,13 @@ class PipelineRoutes:
             "total": total,
         }
 
-    async def backfills(self, limit: Limit = 20, offset: Offset = 0) -> dict[str, Any]:
+    async def backfills(self, limit: Limit = 20, offset: Offset = 0) -> BackfillsOut:
         rows, total = await self._dp.schedule.backfills(offset=offset, limit=limit)
         graph = await self._dp.catalog.graph()
         return {"data": [self._backfill_out(b, t, graph) for b, t in rows], "total": total}
 
     @staticmethod
-    def _backfill_out(b: Backfill, tasks: Iterable[UUID], graph: TaskGraph) -> dict[str, Any]:
+    def _backfill_out(b: Backfill, tasks: Iterable[UUID], graph: TaskGraph) -> BackfillOut:
         return {
             "backfill_uuid": b.backfill_uuid,
             "tasks": sorted(graph.tasks[t].code for t in tasks if t in graph.tasks),
@@ -277,7 +420,7 @@ class PipelineRoutes:
     async def rerun(self, run_uuid: UUID, body: RerunIn) -> None:
         await self._dp.schedule.rerun(run_uuid, with_downstream=body.with_downstream)
 
-    async def _create_backfill(self, body: BackfillIn, stamp: OperatorStamp) -> dict[str, Any]:
+    async def _create_backfill(self, body: BackfillIn, stamp: OperatorStamp) -> BackfillOut:
         backfill, tasks = await self._dp.schedule.backfill(
             BackfillPlan(
                 tasks=tuple(body.tasks),

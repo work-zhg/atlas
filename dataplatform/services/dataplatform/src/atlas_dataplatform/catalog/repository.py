@@ -58,11 +58,11 @@ class CatalogRepository:
         stmt = insert(DataSource).values(
             source_uuid=uuid7(), created_at=now, updated_at=now, **values
         )
-        stmt = stmt.on_conflict_do_update(
+        upsert = stmt.on_conflict_do_update(
             index_elements=[DataSource.code],
             set_={k: v for k, v in values.items() if k != "code"} | {"updated_at": now},
         ).returning(DataSource.source_uuid)
-        return (await self.session.execute(stmt)).scalar_one()
+        return (await self.session.execute(upsert)).scalar_one()
 
     async def mark_source(self, source_uuid: UUID, status: str, reason: str | None) -> None:
         await self.session.execute(

@@ -188,7 +188,7 @@ class InstanceOut(BaseModel):
         out = cls(
             instance_uuid=i.instance_uuid,
             kind=i.kind,
-            kind_title=i.host_kind.title,
+            kind_title=i.host_kind.label,
             name=i.name,
             base_url=i.base_url,
             ssh_endpoint=i.ssh_endpoint,

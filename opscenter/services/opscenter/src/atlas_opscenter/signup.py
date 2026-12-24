@@ -28,7 +28,7 @@ import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -291,6 +291,55 @@ def _rejected(exc: OpsError) -> OpsError:
     return Invalid("SIGNUP_REJECTED", reason, field=form_field, upstream_code=upstream)
 
 
+class SignupStatusOut(TypedDict):
+    enabled: bool
+    terms_url: str | None
+
+
+class CodeCheckOut(TypedDict):
+    code: str
+    available: bool
+    reason: str | None
+
+
+class SignedUpOut(TypedDict):
+    status: SignupStatus
+    tenant_code: str
+    tenant_name: str
+    account: str
+    receipt: str
+
+
+class SignupResultOut(TypedDict):
+    status: SignupStatus
+    tenant_code: str
+
+
+class SignupSettingsOut(TypedDict):
+    enabled: bool
+    plan: SignupPlan
+    limits: SignupLimits
+    reserved_codes: list[str]
+    #: 内置的保留代码（代码里写的 + 各系统的编码），只读
+    builtin_reserved_codes: list[str]
+    terms_url: str | None
+    version: int
+    updated_by: str | None
+    updated_at: str
+
+
+class SignupRecordOut(TypedDict):
+    id: str
+    created_at: str
+    tenant_id: str
+    tenant_code: str
+    tenant_name: str
+    admin_account: str
+    ip: str
+    operation_id: str
+    status: SignupStatus
+
+
 class SignupService:
     def __init__(self, session: AsyncSession, client: OpsClient, *, tz: ZoneInfo) -> None:
         self.session = session
@@ -329,12 +378,12 @@ class SignupService:
 
     # ── 注册页（不用登录）
 
-    async def status(self) -> dict[str, Any]:
+    async def status(self) -> SignupStatusOut:
         """是否开放；开着时一并给出服务条款链接。"""
         row = await self._row()
         return {"enabled": row.enabled, "terms_url": row.terms_url if row.enabled else None}
 
-    async def check_code(self, code: str, ip: str) -> dict[str, Any]:
+    async def check_code(self, code: str, ip: str) -> CodeCheckOut:
         """企业代码能不能用：同一 IP 每分钟限频；本地查格式和保留名单，再问用户中心有没有被占用。"""
         row = await self._row()
         self._ensure_open(row)
@@ -348,7 +397,7 @@ class SignupService:
             why = "企业代码已被占用，换一个"
         return {"code": code, "available": why is None, "reason": why}
 
-    async def register(self, form: SignupForm, ip: str) -> dict[str, Any]:
+    async def register(self, form: SignupForm, ip: str) -> SignedUpOut:
         """依次过开关、表单、IP 每小时限频、每天封顶、企业代码；再按注册方案开通、记注册记录。"""
         row = await self._row()
         self._ensure_open(row)
@@ -397,7 +446,7 @@ class SignupService:
             "receipt": receipt,
         }
 
-    async def result(self, receipt: str) -> dict[str, Any]:
+    async def result(self, receipt: str) -> SignupResultOut:
         """凭回执查结果（第一步没等到用户中心回答时用）：不含任何密码。"""
         rec = await self.repo.by_receipt(_digest(receipt or ""))
         if rec is None:
@@ -426,16 +475,15 @@ class SignupService:
 
     # ── 运营人员（租户模块）
 
-    async def settings(self) -> dict[str, Any]:
+    async def settings(self) -> SignupSettingsOut:
         return self._settings_view(await self._row())
 
-    def _settings_view(self, row: SignupSettingsRow) -> dict[str, Any]:
+    def _settings_view(self, row: SignupSettingsRow) -> SignupSettingsOut:
         return {
             "enabled": row.enabled,
-            "plan": SignupPlan.parse(row.plan).dump(),
-            "limits": SignupLimits.parse(row.limits).dump(),
+            "plan": SignupPlan.parse(row.plan),
+            "limits": SignupLimits.parse(row.limits),
             "reserved_codes": list(row.reserved_codes or []),
-            #: 内置的保留代码（代码里写的 + 各系统的编码），只读
             "builtin_reserved_codes": sorted(self._builtin_reserved()),
             "terms_url": row.terms_url,
             "version": row.version,
@@ -445,7 +493,7 @@ class SignupService:
 
     async def update_settings(
         self, changes: dict[str, Any], version: int, by: Who
-    ) -> dict[str, Any]:
+    ) -> SignupSettingsOut:
         """改注册设置。按版本号：两个人同时改，后保存的被拒、要先看到别人的改动。只影响以后的注册。"""
         row = await self._row(lock=True)
         if row.version != version:
@@ -528,7 +576,7 @@ class SignupService:
 
     async def records(
         self, *, ip: str | None = None, before: datetime | None = None, limit: int = 50
-    ) -> list[dict[str, Any]]:
+    ) -> list[SignupRecordOut]:
         """注册记录：时间、企业、首个管理员账号、来源 IP、状态。按时间倒序，before 翻页。
 
         ip 按开头匹配：只输前几段就能看同一个网段的。"""

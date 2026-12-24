@@ -595,7 +595,7 @@ class TurnDriver:
         for event in sealed():
             yield event
         if usage:
-            usage["thinking_occurred"] = thinking_seen  # type: ignore[assignment]
+            usage["thinking_occurred"] = thinking_seen
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
 
         yield events.make(EventType.MESSAGE_COMPLETED, {"content": answer.content()})

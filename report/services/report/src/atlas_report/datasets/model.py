@@ -13,7 +13,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -97,7 +96,7 @@ class Dataset(TenantOwned, Timestamps, Base):
     time_field: Mapped[str | None] = mapped_column(Text, nullable=True)
     time_grain: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 建数据集（或加入新列）时记下的表结构：[{name, db_type, comment}]
-    schema_snapshot: Mapped[list[dict[str, Any]]] = mapped_column(
+    schema_snapshot: Mapped[list[dict[str, str]]] = mapped_column(
         JSONB, nullable=False, default=list
     )
     #: 库里找不到的列（字段已变）
@@ -123,7 +122,7 @@ class Dataset(TenantOwned, Timestamps, Base):
         lazy="selectin",
     )
 
-    __mapper_args__: ClassVar[dict[str, Any]] = {
+    __mapper_args__ = {  # noqa: RUF012 —— SQLAlchemy 规定的名字
         "version_id_col": row_version,
         "version_id_generator": False,
     }

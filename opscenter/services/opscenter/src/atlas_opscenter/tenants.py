@@ -32,7 +32,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -46,7 +46,14 @@ from .audit import AuditLog, Who
 from .db.models import OperationStep, StepAction, StepStatus, TenantOperation
 from .errors import Conflict, Invalid, NotFound, OpsError, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemRegistry, stamp_of
-from .gateway_api import OpsGateway, UserCenterOpsApi
+from .gateway_api import (
+    AdminInfo,
+    OpsGateway,
+    TenantAdminPassword,
+    TenantCreated,
+    TenantInfo,
+    UserCenterOpsApi,
+)
 from .operation_repository import OperationRepository
 from .setup import Selection, SetupCatalog, parse_selection
 
@@ -145,7 +152,36 @@ class OperationPlanner:
         raise ValueError(kind)
 
 
-def operation_view(op: TenantOperation, steps: list[OperationStep]) -> dict[str, Any]:
+class StepOut(TypedDict):
+    id: str
+    seq: int
+    system: str
+    action: str
+    status: str
+    attempts: int
+    next_attempt_at: str
+    last_error: str | None
+    rejected: bool
+    result: dict[str, Any] | None
+    finished_at: str | None
+
+
+class OperationOut(TypedDict):
+    id: str
+    tenant_id: str
+    tenant_code: str
+    kind: str
+    status: str
+    initiator: str
+    reason: str | None
+    requested_by: str | None
+    created_at: str
+    finished_at: str | None
+    stuck: bool
+    steps: list[StepOut]
+
+
+def operation_view(op: TenantOperation, steps: list[OperationStep]) -> OperationOut:
     return {
         "id": str(op.operation_uuid),
         "tenant_id": str(op.tenant_uuid),
@@ -276,9 +312,9 @@ class StepRunner:
         params = op.params or {}
         match StepAction(step.action):
             case StepAction.CREATE_TENANT:
-                out = await gateway.user_center(stamp).create_tenant(params["create"])
+                opened = await gateway.user_center(stamp).create_tenant(params["create"])
                 # ★ 临时密码不留：同步那一次已经交给运营人员；重做出来的不管（要的话补发）
-                return True, _admin_result(out)
+                return True, _admin_result(opened)
             case StepAction.CONFIRM_TENANT:
                 # 自助注册：手里没有密码，不能再建，只问这个租户 uuid 建没建成
                 try:
@@ -287,7 +323,7 @@ class StepRunner:
                     if exc.status == 404:
                         raise _Voided("用户中心没有建成这个企业：这次自助注册作废") from exc
                     raise
-                return True, {"confirmed": True, "admin_uuid": got.get("admin_id")}
+                return True, {"confirmed": True, "admin_uuid": got["admin_id"]}
             case StepAction.CREATE:
                 body = {
                     "params": (params.get("params") or {}).get(step.system) or {},
@@ -342,13 +378,13 @@ class StepRunner:
                 "apps": apps,
             }
         got = await OpsGateway(self.client).user_center(stamp).tenant(op.tenant_uuid)
-        return {"admin_uuid": got.get("admin_id"), "apps": apps}
+        return {"admin_uuid": got["admin_id"], "apps": apps}
 
 
-def _admin_result(out: dict[str, Any] | None) -> dict[str, Any]:
+def _admin_result(out: TenantCreated) -> dict[str, Any]:
     """用户中心建企业的结果里留下首个管理员（后面各系统做初始化要用）；不留临时密码。"""
-    admin = (out or {}).get("admin") or {}
-    return {"admin_account": admin.get("account"), "admin_uuid": admin.get("id")}
+    admin = out["admin"]
+    return {"admin_account": admin["account"], "admin_uuid": admin["id"]}
 
 
 def _merge(old: dict[str, Any] | None, new: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -368,6 +404,49 @@ def _merge(old: dict[str, Any] | None, new: dict[str, Any] | None) -> dict[str, 
 
 
 # ───────────────────────────── 入口
+
+
+class OperationBrief(TypedDict):
+    """进行中的操作；stuck：有一步失败了、等着重试。"""
+
+    id: str
+    kind: str
+    stuck: bool
+
+
+class BusyTenantOut(TenantInfo):
+    operation: OperationBrief
+
+
+class TenantDetailOut(TenantInfo):
+    #: 来源：开通它的操作的发起人（OPERATOR | SIGNUP）；不是运营中心开的为空
+    source: str | None
+
+
+class TenantRow(TenantDetailOut):
+    operation: OperationBrief | None
+
+
+class TenantPageOut(TypedDict):
+    data: list[TenantRow]
+    total: int
+    #: 各筛选的个数（全部租户的，不随搜索词变）
+    counts: dict[str, int]
+
+
+class TenantOpenedOut(TypedDict):
+    operation: OperationOut
+    #: 用户中心暂时连不上时为空：后台接着建
+    tenant: TenantInfo | None
+    admin: AdminInfo | None
+    #: ★ 只在这次响应里出现
+    temp_password: str | None
+    message: str | None
+
+
+class BackfillOut(TypedDict):
+    started: int
+    skipped: list[str]
 
 
 class TenantOps:
@@ -395,19 +474,22 @@ class TenantOps:
 
     # ── 查
 
-    async def search(self, who: Who, **params: Any) -> dict[str, Any]:
-        """一页租户（用户中心给），补上来源和进行中的操作。→ {data, total, counts}"""
+    async def search(self, who: Who, **params: Any) -> TenantPageOut:
+        """一页租户（用户中心给），补上来源和进行中的操作。"""
         page = await self._ask(self._directory(who).search(params))
         uuids = [UUID(t["id"]) for t in page["data"]]
         sources = await self._sources(uuids)
         briefs = await self._briefs(uuids)
-        page["data"] = [
-            {**t, "source": sources.get(u), "operation": briefs.get(u)}
-            for u, t in zip(uuids, page["data"], strict=True)
-        ]
-        return page
+        return {
+            "data": [
+                {**t, "source": sources.get(u), "operation": briefs.get(u)}
+                for u, t in zip(uuids, page["data"], strict=True)
+            ],
+            "total": page["total"],
+            "counts": page["counts"],
+        }
 
-    async def in_progress(self, who: Who) -> list[dict[str, Any]]:
+    async def in_progress(self, who: Who) -> list[BusyTenantOut]:
         """有进行中操作的租户（左侧列表，页面每 10 秒问一次）。没有就不用问用户中心。"""
         briefs = await self._briefs()
         if not briefs:
@@ -418,10 +500,10 @@ class TenantOps:
         found = {UUID(t["id"]): t for t in page["data"]}
         return [{**found[u], "operation": op} for u, op in briefs.items() if u in found]
 
-    async def get(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
+    async def get(self, tenant_uuid: UUID, who: Who) -> TenantInfo:
         return await self._ask(self._directory(who).tenant(tenant_uuid))
 
-    async def detail(self, tenant_uuid: UUID, who: Who) -> dict[str, Any]:
+    async def detail(self, tenant_uuid: UUID, who: Who) -> TenantDetailOut:
         t = await self.get(tenant_uuid, who)
         return {**t, "source": (await self._sources([tenant_uuid])).get(tenant_uuid)}
 
@@ -434,12 +516,12 @@ class TenantOps:
         运营中心之前建的）没有。"""
         return await self.repo.openers(tenant_uuids)
 
-    async def operations(self, tenant_uuid: UUID) -> list[dict[str, Any]]:
+    async def operations(self, tenant_uuid: UUID) -> list[OperationOut]:
         ops = await self.repo.of_tenant(tenant_uuid)
         steps = await self.repo.steps_of([op.operation_uuid for op in ops])
         return [operation_view(op, steps[op.operation_uuid]) for op in ops]
 
-    async def running(self) -> list[dict[str, Any]]:
+    async def running(self) -> list[OperationOut]:
         ops = await self._running()
         steps = await self.repo.steps_of([op.operation_uuid for op in ops])
         return [operation_view(op, steps[op.operation_uuid]) for op in ops]
@@ -452,8 +534,8 @@ class TenantOps:
 
     async def _briefs(
         self, tenant_uuids: Sequence[UUID] | None = None
-    ) -> dict[UUID, dict[str, Any]]:
-        """→ {租户: 进行中的操作}。stuck：有一步失败了、等着重试。"""
+    ) -> dict[UUID, OperationBrief]:
+        """→ {租户: 进行中的操作}。"""
         ops = await self._running(tenant_uuids)
         if not ops:
             return {}
@@ -469,11 +551,12 @@ class TenantOps:
 
     # ── 开通
 
-    async def open(self, req: OpenRequest, by: Who) -> dict[str, Any]:
+    async def open(self, req: OpenRequest, by: Who) -> TenantOpenedOut:
         tenant_uuid = uuid4()
+        code = (req.code or "").strip().lower()
         create = {
             "uuid": str(tenant_uuid),
-            "code": (req.code or "").strip().lower(),
+            "code": code,
             "name": req.name,
             "admin": req.admin,
             "max_users": req.max_users,
@@ -484,7 +567,7 @@ class TenantOps:
         setup = await SetupCatalog(self.client).check(req.setup, complete=True)
         params = {"create": create, "params": self._create_params(req), "setup": setup}
         op, steps = await self._start(
-            tenant_uuid, create["code"], "OPEN", by, params, None, initiator=req.initiator
+            tenant_uuid, code, "OPEN", by, params, None, initiator=req.initiator
         )
         first = steps[0]
         stamp = stamp_of(
@@ -563,11 +646,11 @@ class TenantOps:
 
     # ── 补做初始化
 
-    async def setup(self, tenant_uuid: UUID, raw: Any, by: Who) -> dict[str, Any]:
+    async def setup(self, tenant_uuid: UUID, raw: Any, by: Who) -> OperationOut:
         """对一个已有企业补做初始化：只调选中项所在的系统、只带这几项的开关；各系统按自己的初始化
         记录只做没做过的。企业基本信息现问用户中心（没有建企业那一步的结果可取）。"""
         t = await self.get(tenant_uuid, by)
-        if t.get("is_system"):
+        if t["is_system"]:
             raise Conflict("SYSTEM_TENANT", "系统租户不做初始化：它不经开通")
         selection = await SetupCatalog(self.client).check(parse_selection(raw), complete=False)
         selection = {k: v for k, v in selection.items() if any(v.values())}
@@ -575,27 +658,27 @@ class TenantOps:
             raise Invalid("VALIDATION_FAILED", "至少选一项要补做的初始化", field="setup")
         params = {
             "setup": selection,
-            "basics": {"admin_uuid": t.get("admin_id"), "apps": []},
+            "basics": {"admin_uuid": t["admin_id"], "apps": []},
         }
         op, steps = await self._start(tenant_uuid, t["code"], "SETUP", by, params, None)
         return operation_view(op, steps)
 
     # ── 停用、恢复、关闭
 
-    async def suspend(self, tenant_uuid: UUID, reason: str | None, by: Who) -> dict[str, Any]:
+    async def suspend(self, tenant_uuid: UUID, reason: str | None, by: Who) -> OperationOut:
         t = await self.get(tenant_uuid, by)
         _guard_system(t, "停用")
         op, steps = await self._start(tenant_uuid, t["code"], "SUSPEND", by, {}, reason or "停用")
         return operation_view(op, steps)
 
-    async def resume(self, tenant_uuid: UUID, by: Who) -> dict[str, Any]:
+    async def resume(self, tenant_uuid: UUID, by: Who) -> OperationOut:
         t = await self.get(tenant_uuid, by)
         if t["status"] == "active" and not await self._was_suspended(tenant_uuid):
             raise Conflict("TENANT_ACTIVE", "这个租户没有停用")
         op, steps = await self._start(tenant_uuid, t["code"], "RESUME", by, {}, None)
         return operation_view(op, steps)
 
-    async def close(self, tenant_uuid: UUID, confirm_code: str, by: Who) -> dict[str, Any]:
+    async def close(self, tenant_uuid: UUID, confirm_code: str, by: Who) -> OperationOut:
         t = await self.get(tenant_uuid, by)
         _guard_system(t, "关闭")
         if t["status"] != "suspended":
@@ -607,7 +690,7 @@ class TenantOps:
 
     # ── 补建
 
-    async def backfill(self, system: str, by: Who) -> dict[str, Any]:
+    async def backfill(self, system: str, by: Who) -> BackfillOut:
         """新登记的系统：对用户中心里现有的每个租户发起一个只有「这个系统创建」一步的操作。
 
         创建能重做，补多了也没事。还有进行中操作的租户跳过（之后再补一次就行）。
@@ -616,7 +699,7 @@ class TenantOps:
         if entry is None or not entry.has(Capability.LIFECYCLE):
             raise Invalid("VALIDATION_FAILED", f"系统 {system} 不接租户", field="system")
         tenants = await self._ask(self._directory(by).tenants())
-        wanted = {UUID(t["id"]): t["code"] for t in tenants if t.get("status") != "closed"}
+        wanted = {UUID(t["id"]): t["code"] for t in tenants if t["status"] != "closed"}
         started = await self._start_many(wanted, "BACKFILL", by, {"system": system}, None)
         return {
             "started": len(started),
@@ -724,7 +807,7 @@ class TenantOps:
         ]
         return op, steps
 
-    async def retry_now(self, operation_uuid: UUID, by: Who) -> dict[str, Any]:
+    async def retry_now(self, operation_uuid: UUID, by: Who) -> OperationOut:
         op = await self.repo.get(operation_uuid)
         if op is None:
             raise NotFound("OPERATION_NOT_FOUND", "操作不存在")
@@ -744,7 +827,7 @@ class TenantOps:
 
     # ── 不属于某个操作的
 
-    async def update(self, tenant_uuid: UUID, data: dict[str, Any], by: Who) -> dict[str, Any]:
+    async def update(self, tenant_uuid: UUID, data: dict[str, Any], by: Who) -> TenantInfo:
         out = await self._ask(self._directory(by).update_tenant(tenant_uuid, data))
         AuditLog.record(
             self.session,
@@ -756,9 +839,9 @@ class TenantOps:
             detail=data,
             result="OK",
         )
-        return out  # type: ignore[no-any-return]
+        return out
 
-    async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> dict[str, Any]:
+    async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> TenantAdminPassword:
         if (await self._sources([tenant_uuid])).get(tenant_uuid) == Initiator.SIGNUP:
             # 补发会替掉他自己设的密码，还会让运营人员拿到这个企业的管理员（用户中心也会拒绝）
             raise Conflict(
@@ -775,16 +858,16 @@ class TenantOps:
             tenant_uuid=tenant_uuid,
             result="OK",
         )
-        return out  # type: ignore[no-any-return]
+        return out
 
 
 def _running() -> Conflict:
     return Conflict("OPERATION_RUNNING", "这个租户还有进行中的操作，等它做完再来")
 
 
-def _guard_system(t: dict[str, Any], what: str) -> None:
+def _guard_system(t: TenantInfo, what: str) -> None:
     """系统租户不能停用、关闭：运营人员都靠它登录运营中心（用户中心也会拒绝，这里先挡、说清原因）。"""
-    if t.get("is_system"):
+    if t["is_system"]:
         raise Conflict("SYSTEM_TENANT", f"系统租户不能{what}：运营人员靠它登录运营中心")
 
 

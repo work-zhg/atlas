@@ -263,7 +263,8 @@ class DatasetService:
             raise Invalid("EXPR_INVALID", exc.message, pos=exc.pos) from exc
         lost = [c for c in expr.cols if c in (ds.schema_missing or [])]
         if lost:
-            labels = "、".join(f"[{ds.field(c).label if ds.field(c) else c}]" for c in lost)
+            shown = {f.code: f.label for f in ds.fields}
+            labels = "、".join(f"[{shown.get(c, c)}]" for c in lost)
             raise Invalid("FIELD_CHANGED", f"{labels} 在分析库里找不到了，不能用在指标里")
         metric = ds.metric(draft.metric_uuid) if draft.metric_uuid else None
         if draft.metric_uuid and metric is None:

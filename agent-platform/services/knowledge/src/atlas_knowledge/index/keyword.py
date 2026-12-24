@@ -53,7 +53,7 @@ _init_lock = threading.Lock()
 _ready = False
 
 
-def _jieba():  # type: ignore[no-untyped-def]
+def _jieba():
     """首次使用时初始化 jieba（加载词典约 1 秒），并关掉它的日志。"""
     global _ready
     import jieba

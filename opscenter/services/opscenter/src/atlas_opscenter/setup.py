@@ -17,7 +17,7 @@ import logging
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypedDict
 
 from .errors import Invalid
 from .gateway import CallFailed, Capability, OpsClient, stamp_of
@@ -38,6 +38,15 @@ LEGACY_SKILLS_ITEM = ("skill", "default_skills")
 Selection = dict[str, dict[str, bool]]
 
 
+class SetupItemOut(TypedDict):
+    system: str
+    system_name: str
+    code: str
+    name: str
+    description: str
+    default_on: bool
+
+
 @dataclass(frozen=True)
 class SetupItemView:
     system: str
@@ -47,7 +56,7 @@ class SetupItemView:
     description: str
     default_on: bool
 
-    def view(self) -> dict[str, Any]:
+    def view(self) -> SetupItemOut:
         return {
             "system": self.system,
             "system_name": self.system_name,
@@ -160,11 +169,3 @@ class SetupCatalog:
                 merged = {**defaults, **out.get(system, {})}
                 out[system] = merged
         return out
-
-
-def report_of(result: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-    """一步「创建」的结果里各项的结果（没有初始化项的系统为空）。"""
-    if not result:
-        return []
-    items = result.get("setup")
-    return [dict(i) for i in items if isinstance(i, Mapping)] if isinstance(items, list) else []

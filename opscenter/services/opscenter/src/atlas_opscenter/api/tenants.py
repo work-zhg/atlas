@@ -10,14 +10,23 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
+from ..gateway_api import TenantAdminPassword, TenantInfo
 from ..setup import parse_selection
-from ..tenants import OpenRequest, TenantOps
+from ..tenants import (
+    BusyTenantOut,
+    OpenRequest,
+    OperationOut,
+    TenantDetailOut,
+    TenantOpenedOut,
+    TenantOps,
+    TenantPageOut,
+)
 from .deps import ClientDep, SessionDep, TenantOwnerDep, TenantReadDep, TenantWriteDep
 
 router = APIRouter(prefix="/api", tags=["tenants"])
@@ -68,7 +77,7 @@ async def list_tenants(
     ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> dict[str, Any]:
+) -> TenantPageOut:
     """一页租户 → {data, total, counts}；counts 是各筛选的个数（全部租户的，不随搜索词变）。
 
     ids 给了就只要这几个（各系统的页面上只有租户 id，按它取名字）。
@@ -82,7 +91,7 @@ async def list_tenants(
 @router.get("/tenants/in-progress")
 async def tenants_in_progress(
     p: TenantReadDep, session: SessionDep, client: ClientDep
-) -> list[dict[str, Any]]:
+) -> list[BusyTenantOut]:
     """有进行中操作的租户（左侧列表）。"""
     return await TenantOps(session, client).in_progress(p.who)
 
@@ -90,7 +99,7 @@ async def tenants_in_progress(
 @router.post("/tenants", status_code=201)
 async def open_tenant(
     body: OpenIn, response: Response, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> TenantOpenedOut:
     """开通租户。第一步（用户中心建租户和首个管理员）同步跑：临时密码只在这次响应里出现。"""
     req = OpenRequest(
         code=body.code,
@@ -109,10 +118,15 @@ async def open_tenant(
     return out
 
 
+class TenantWithHistoryOut(TypedDict):
+    tenant: TenantDetailOut
+    operations: list[OperationOut]
+
+
 @router.get("/tenants/{tenant_id}")
 async def get_tenant(
     tenant_id: UUID, p: TenantReadDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> TenantWithHistoryOut:
     ops = TenantOps(session, client)
     return {
         "tenant": await ops.detail(tenant_id, p.who),
@@ -123,7 +137,7 @@ async def get_tenant(
 @router.patch("/tenants/{tenant_id}")
 async def update_tenant(
     tenant_id: UUID, body: TenantPatch, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> TenantInfo:
     data = body.model_dump(exclude_unset=True, mode="json")
     return await TenantOps(session, client).update(tenant_id, data, p.who)
 
@@ -131,21 +145,21 @@ async def update_tenant(
 @router.post("/tenants/{tenant_id}/suspend", status_code=202)
 async def suspend_tenant(
     tenant_id: UUID, body: SuspendIn, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> OperationOut:
     return await TenantOps(session, client).suspend(tenant_id, body.reason, p.who)
 
 
 @router.post("/tenants/{tenant_id}/resume", status_code=202)
 async def resume_tenant(
     tenant_id: UUID, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> OperationOut:
     return await TenantOps(session, client).resume(tenant_id, p.who)
 
 
 @router.post("/tenants/{tenant_id}/close", status_code=202)
 async def close_tenant(
     tenant_id: UUID, body: CloseIn, p: TenantOwnerDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> OperationOut:
     """关闭并删除这个租户的全部数据。只能关已停用的，要输入企业代码确认。"""
     return await TenantOps(session, client).close(tenant_id, body.confirm_code, p.who)
 
@@ -153,7 +167,7 @@ async def close_tenant(
 @router.post("/tenants/{tenant_id}/admin-password")
 async def reissue_admin_password(
     tenant_id: UUID, p: TenantOwnerDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> TenantAdminPassword:
     """首个管理员还没登录过时补发临时密码（旧的作废）。只在这次响应里出现。"""
     return await TenantOps(session, client).reissue_admin_password(tenant_id, p.who)
 
@@ -161,7 +175,7 @@ async def reissue_admin_password(
 @router.get("/operations")
 async def running_operations(
     _: TenantReadDep, session: SessionDep, client: ClientDep
-) -> list[dict[str, Any]]:
+) -> list[OperationOut]:
     """进行中的租户操作（首页看哪些卡住了）。"""
     return await TenantOps(session, client).running()
 
@@ -169,6 +183,6 @@ async def running_operations(
 @router.post("/operations/{operation_id}/retry")
 async def retry_operation(
     operation_id: UUID, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> OperationOut:
     """失败的步骤立即重做（不等退避）。"""
     return await TenantOps(session, client).retry_now(operation_id, p.who)

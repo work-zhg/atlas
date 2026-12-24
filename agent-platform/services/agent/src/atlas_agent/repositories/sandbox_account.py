@@ -12,6 +12,7 @@ import builtins
 from datetime import UTC, datetime
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,7 +84,7 @@ class SandboxAccountRepository:
                 )
                 .values(version=account.version + 1, updated_at=now)
             )
-            if getattr(result, "rowcount", 0) != 1:
+            if affected(result) != 1:
                 raise AccountConflict(f"{account.user_uuid} 的账户被别人改过了")
 
         rows = {

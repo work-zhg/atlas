@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import UUID
 
 from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_servicekit import affected
 from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -191,7 +192,7 @@ class MemoryRuntime:
         """
         async with self.sessionmaker() as session:
             result = await session.execute(update(model).where(where).values(**values))
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected(result):
                 await session.commit()
                 return
             session.add(model(**insert))

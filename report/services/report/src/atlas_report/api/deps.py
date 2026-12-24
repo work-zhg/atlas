@@ -24,7 +24,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def _report(request: Request) -> Report:
-    return request.app.state.report  # type: ignore[no-any-return]
+    return request.app.state.report
 
 
 ReportDep = Annotated[Report, Depends(_report)]

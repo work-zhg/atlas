@@ -104,7 +104,7 @@ class McpEndpoint:
 
     @staticmethod
     def _caller(ctx: Any) -> Caller:
-        return ctx.request.state.mcpgw  # type: ignore[no-any-return]
+        return ctx.request.state.mcpgw
 
     async def _list_tools(self, ctx: Any, params: Any) -> mt.ListToolsResult:
         caller = self._caller(ctx)

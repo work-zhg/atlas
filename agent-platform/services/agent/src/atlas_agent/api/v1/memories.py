@@ -22,6 +22,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from atlas_base import utcnow
+from atlas_servicekit import affected
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select, update
 
@@ -79,7 +80,7 @@ def _runtime(request: Request) -> MemoryRuntime:
     memory = getattr(request.app.state, "memory", None)
     if memory is None:
         raise MemoryNotEnabled("记忆功能未接入（MEMORY_BASE_URL 未配置）")
-    return memory  # type: ignore[no-any-return]
+    return memory
 
 
 RuntimeDep = Annotated[MemoryRuntime, Depends(_runtime)]
@@ -453,4 +454,4 @@ async def mark_backfills_seen(
         stmt = stmt.where(MemoryBackfill.memory_backfill_uuid.in_(body.ids))
     result = await session.execute(stmt.values(seen_at=utcnow()))
     await session.commit()
-    return {"updated": int(result.rowcount or 0)}  # type: ignore[attr-defined]
+    return {"updated": affected(result)}

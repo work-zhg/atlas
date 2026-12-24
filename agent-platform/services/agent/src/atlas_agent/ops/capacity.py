@@ -31,14 +31,14 @@ _MB = 1024 * 1024
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]
 
 
 def _capacity(request: Request) -> CapacityService:
-    return request.app.state.capacity  # type: ignore[no-any-return]
+    return request.app.state.capacity
 
 
 Capacity = Annotated[CapacityService, Depends(_capacity)]

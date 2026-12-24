@@ -58,7 +58,7 @@ class UpstreamServer:
     @property
     def port(self) -> int:
         assert self._server is not None
-        return self._server.sockets[0].getsockname()[1]  # type: ignore[no-any-return]
+        return self._server.sockets[0].getsockname()[1]
 
     async def start(self) -> None:
         self._server = await serve(

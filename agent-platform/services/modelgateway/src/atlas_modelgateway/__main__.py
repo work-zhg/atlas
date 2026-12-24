@@ -504,7 +504,7 @@ def refresh_keys_command(_: argparse.Namespace) -> int:
 
         await KeyRefresh(get_sessionmaker(), tools.perms, tools.subjects, tools.secrets).execute(
             None, None
-        )  # type: ignore[arg-type]
+        )
 
     asyncio.run(tools.run(None, run))
     return 0

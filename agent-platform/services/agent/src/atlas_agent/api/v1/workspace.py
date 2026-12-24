@@ -41,7 +41,7 @@ PathQ = Annotated[str, Query(max_length=1024)]
 
 async def workspace_limits(request: Request) -> WorkspaceLimits:
     """运行期配置里的上传上限、存储配额（每次读，改了不用重启）。"""
-    return await request.app.state.runtime_config.workspace_limits()  # type: ignore[no-any-return]
+    return await request.app.state.runtime_config.workspace_limits()
 
 
 def capacity(request: Request) -> CapacityService | None:

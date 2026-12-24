@@ -288,7 +288,7 @@ class CatalogSync(Job):
         app = await uc.upsert_app(APP_CODE, self.spec())
         # 逐个：只有系统租户会往下走，全平台就一个
         for t in await uc.tenants():
-            if not t.get("is_system"):
+            if not t["is_system"]:
                 continue
             apps = await uc.tenant_apps(t["id"])
             if any(a["app"]["id"] == app["id"] and a["enabled"] for a in apps):

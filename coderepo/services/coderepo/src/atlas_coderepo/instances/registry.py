@@ -263,4 +263,4 @@ def _prefix(raw: str) -> str:
 def _default_name(kind: HostKind, base_url: str) -> str:
     if kind is HostKind.GITHUB:
         return f"GitHub · {github_org(base_url)}"
-    return f"{kind.title} · {urlsplit(base_url).hostname}"
+    return f"{kind.label} · {urlsplit(base_url).hostname}"

@@ -91,7 +91,7 @@ def param(
     pydantic 的 Field
     （ge、le 这类约束在保存时一起校验）。
     """
-    extra = {_MARK: {"name": name, "description": description, "restart": restart}}
+    extra: dict[str, Any] = {_MARK: {"name": name, "description": description, "restart": restart}}
     return Field(default, json_schema_extra=extra, **field)
 
 

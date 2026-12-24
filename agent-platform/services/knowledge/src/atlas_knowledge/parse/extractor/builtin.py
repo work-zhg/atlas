@@ -155,7 +155,7 @@ _BLOCK_TAGS = {
 }
 
 
-def _html_inline(node) -> str:  # type: ignore[no-untyped-def]
+def _html_inline(node) -> str:
     from bs4 import NavigableString
 
     if isinstance(node, NavigableString):
@@ -165,7 +165,7 @@ def _html_inline(node) -> str:  # type: ignore[no-untyped-def]
     return "".join(_html_inline(c) for c in node.children)
 
 
-def _html_blocks(node, out: list[str]) -> None:  # type: ignore[no-untyped-def]
+def _html_blocks(node, out: list[str]) -> None:
     """HTML → Markdown 块：保留标题层级、列表、表格、代码块（结构感知分段要用）。"""
     from bs4 import NavigableString
 

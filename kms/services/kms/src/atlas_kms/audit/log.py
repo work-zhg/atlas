@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -44,7 +44,15 @@ class RequestMeta:
     instance: str | None = None
 
 
-_COUNTED = ("encrypt", "decrypt", "rewrap", "data_key")
+class DayUsage(TypedDict):
+    """一天里成功的次数。"""
+
+    #: UTC 日期
+    date: str
+    encrypt: int
+    decrypt: int
+    rewrap: int
+    data_key: int
 
 
 def _empty_counts() -> dict[str, int]:
@@ -161,7 +169,7 @@ class AuditLog:
         rows = await self.repo.last_call(key_uuid)
         return dict((c, t) for c, t in rows)
 
-    async def daily(self, key_uuid: UUID, days: int, now: datetime) -> list[dict[str, Any]]:
+    async def daily(self, key_uuid: UUID, days: int, now: datetime) -> list[DayUsage]:
         """近 N 天每天成功的各操作次数（UTC 日期），没调用的日子也给 0。"""
         start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
         rows = await self.repo.count_by_day(key_uuid, start)
@@ -172,7 +180,15 @@ class AuditLog:
         for i in range(days):
             d = (start + timedelta(days=i)).date().isoformat()
             counts = by_day.get(d, {})
-            out.append({"date": d, **{a: counts.get(a, 0) for a in _COUNTED}})
+            out.append(
+                DayUsage(
+                    date=d,
+                    encrypt=counts.get("encrypt", 0),
+                    decrypt=counts.get("decrypt", 0),
+                    rewrap=counts.get("rewrap", 0),
+                    data_key=counts.get("data_key", 0),
+                )
+            )
         return out
 
     async def creators(self, key_uuids: list[UUID]) -> dict[UUID, str]:

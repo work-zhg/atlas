@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,17 @@ def default_data_code(code: str) -> str:
     return "Memory" + "".join(part.capitalize() for part in code.split("_"))
 
 
-def scope_view(s: Scope) -> dict[str, Any]:
+class ScopeOut(TypedDict):
+    code: str
+    description: str
+    key_fields: list[str]
+    check_permission: bool
+    data_code: str | None
+    created_at: str
+    updated_at: str
+
+
+def scope_view(s: Scope) -> ScopeOut:
     return {
         "code": s.code,
         "description": s.description,

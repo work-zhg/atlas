@@ -376,7 +376,7 @@ class BrowserHosts:
     async def current(self, thread: Thread) -> SandboxRef | None:
         """只取已经在跑的浏览器，不新建：先看会话自己的 Pod，再看工作区的沙箱。"""
         for kind in ("cli", "native"):
-            ref = await self._hosts[kind].current(thread)  # type: ignore[index]
+            ref = await self._hosts[kind].current(thread)
             if ref is not None and await self._registry.get(ref.sandbox_uuid) is not None:
                 return ref
         return None

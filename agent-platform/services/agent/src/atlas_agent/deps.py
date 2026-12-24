@@ -58,7 +58,7 @@ def get_executor(request: Request) -> RunExecutor:
 
     换成 arq worker 时只改这一处（§12.1）。
     """
-    return request.app.state.executor  # type: ignore[no-any-return]
+    return request.app.state.executor
 
 
 ExecutorDep = Annotated[RunExecutor, Depends(get_executor)]
@@ -110,7 +110,7 @@ async def get_thread_files(session: SessionDep, settings: SettingsDep) -> Thread
 ThreadFilesDep = Annotated[ThreadFiles, Depends(get_thread_files)]
 
 
-def _uc(request: Request):  # type: ignore[no-untyped-def]
+def _uc(request: Request):
     """进程级用户中心客户端（create_app 里建）。"""
     return request.app.state.uc
 

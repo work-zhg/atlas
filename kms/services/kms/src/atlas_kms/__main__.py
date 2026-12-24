@@ -46,7 +46,7 @@ def serve() -> Any:
     return create_app()
 
 
-def _kms():  # type: ignore[no-untyped-def]
+def _kms():
     from .wiring import Kms
 
     return Kms.build(get_settings())
@@ -58,7 +58,7 @@ def bootstrap_cmd(path: str) -> int:
     text = sys.stdin.read() if path == "-" else Path(path).read_text()
     manifest = parse_manifest(text)
 
-    async def _go():  # type: ignore[no-untyped-def]
+    async def _go():
         kms = _kms()
         try:
             return await bootstrap(kms, manifest)
@@ -77,7 +77,7 @@ def bootstrap_cmd(path: str) -> int:
 
 
 def root_status() -> int:
-    async def _go():  # type: ignore[no-untyped-def]
+    async def _go():
         kms = _kms()
         try:
             async with kms.sessions() as s:

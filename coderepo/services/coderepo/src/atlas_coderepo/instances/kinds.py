@@ -44,7 +44,7 @@ class HostKind(StrEnum):
     GITEA = "gitea"
 
     @property
-    def title(self) -> str:
+    def label(self) -> str:
         return _TITLE[self]
 
     def capabilities(self) -> frozenset[Capability]:
@@ -55,7 +55,7 @@ class HostKind(StrEnum):
 
     def cannot_reason(self, cap: Capability) -> str:
         """做不到时给界面看的原因。"""
-        return _WHY_NOT.get((self, cap)) or f"{self.title} 不支持「{CAPABILITY_TEXT[cap]}」"
+        return _WHY_NOT.get((self, cap)) or f"{self.label} 不支持「{CAPABILITY_TEXT[cap]}」"
 
 
 class HumanUsernameRule(StrEnum):

@@ -64,7 +64,7 @@ async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[dict[str
     out = []
     for a in rows:
         if a.subject_type == SubjectType.USER:
-            u = users[a.user_uuid]  # type: ignore[index]
+            u = users[a.user_uuid]
             subject = {
                 "type": "USER",
                 "id": str(u.uuid),
@@ -75,7 +75,7 @@ async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[dict[str
                 "user_type": u.user_type,
             }
         else:
-            d = depts[a.dept_uuid]  # type: ignore[index]
+            d = depts[a.dept_uuid]
             subject = {"type": "DEPT", "id": str(d.uuid), "name": d.name}
         out.append(
             {

@@ -4,7 +4,7 @@
 依赖取数（结构化查询是取数领域的值对象；导出逐张图取数）、数据集（筛选按字段编码自动关联）、身份与权限。
 """
 
-from .binding import DAY_PRESETS, MONTH_PRESETS, Binding, FilterBinding, time_range
+from .binding import DAY_PRESETS, MONTH_PRESETS, Binding, FilterBinding, SkippedFilter, time_range
 from .docs import ChartDoc, DashboardDoc, FilterDoc
 from .export import DataExport
 from .model import CHART_TYPES, BoardFilter, Chart, Dashboard, DashboardStar, FilterKind, Status
@@ -40,6 +40,7 @@ __all__ = [
     "FilterBinding",
     "FilterDoc",
     "FilterKind",
+    "SkippedFilter",
     "Status",
     "time_range",
 ]

@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Request
 
@@ -23,8 +23,25 @@ router = APIRouter(prefix="/v1/root", tags=["root"])
 _MAX_BATCHES = 40
 
 
+class RootStatusRoot(TypedDict):
+    id: str
+    current: bool
+    materials: int
+    missing: bool
+
+
+class RootStatusOut(TypedDict):
+    source: str
+    path: str
+    instance: str
+    current: str
+    materials: int
+    roots: list[RootStatusRoot]
+    can_rewrap: bool
+
+
 @router.get("")
-async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str, Any]:
+async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> RootStatusOut:
     usage = await kms.vault(session).root_status()
     return {
         "source": kms.settings.root_keys_source,
@@ -40,10 +57,16 @@ async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str
     }
 
 
+class RewrapRootOut(TypedDict):
+    rewrapped: int
+    current: str
+    remaining: int
+
+
 @router.post("/rewrap")
 async def rewrap_root(
     request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
+) -> RewrapRootOut:
     p.require(AdminLevel.OWNER, what="换根")
     vault = kms.vault(session)
     total = 0

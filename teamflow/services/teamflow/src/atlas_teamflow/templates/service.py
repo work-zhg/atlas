@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..audit import record
 from ..errors import Conflict, Invalid, NotFound
 from ..market.service import MarketService
-from ..structure import FlowStructure
+from ..structure import FlowStructure, Issue
 from .models import FlowTemplate, TemplateDraft, TemplateOrigin, TemplateVersion
 from .repository import TemplateRepository
 
@@ -164,7 +164,7 @@ class TemplateService:
         await self.session.flush()
         return d
 
-    async def validate(self, template_uuid: UUID) -> tuple[list[Any], list[Any]]:
+    async def validate(self, template_uuid: UUID) -> tuple[list[Issue], list[Issue]]:
         return FlowStructure((await self.draft(template_uuid)).structure).validate()
 
     async def publish(

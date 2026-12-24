@@ -172,7 +172,7 @@ def _b64(raw: bytes) -> str:
 
 def _result(r: httpx.Response) -> dict[str, Any]:
     if r.is_success:
-        return r.json()  # type: ignore[no-any-return]
+        return r.json()
     try:
         payload = r.json()
     except ValueError:

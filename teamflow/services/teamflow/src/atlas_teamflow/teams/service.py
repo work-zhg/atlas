@@ -23,7 +23,7 @@ from ..errors import Conflict, Invalid, NotFound
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
-from .members import TeamMember, TeamMembers
+from .members import GrantOut, TeamMember, TeamMembers
 from .models import DigitalEmployee, Team
 from .repository import TeamRepository
 
@@ -159,7 +159,7 @@ class TeamService:
         await self.get(team_uuid)
         return await self.members_acl.holders(team_uuid, min_level)
 
-    async def grants(self, team_uuid: UUID) -> list[dict[str, Any]]:
+    async def grants(self, team_uuid: UUID) -> list[GrantOut]:
         await self.get(team_uuid)
         return await self.members_acl.grants(team_uuid)
 
@@ -199,7 +199,7 @@ class TeamService:
             "team",
             t.uuid,
             t.name,
-            subject=(row.get("subject") or {}).get("name"),
+            subject=row["subject"]["name"],
         )
 
     # ───────────────────────────── 数字员工

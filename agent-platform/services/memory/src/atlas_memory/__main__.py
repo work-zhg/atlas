@@ -32,7 +32,7 @@ from atlas_servicekit import Service
 from atlas_tenancy import tenant_log_fields
 
 from .db.session import get_engine, get_sessionmaker
-from .instance.registry import InstanceRegistry, scope_view
+from .instance.registry import InstanceRegistry, ScopeOut, scope_view
 from .params import CONFIG_KEYS
 from .settings import get_settings
 
@@ -86,7 +86,7 @@ async def _with_scopes(fn: Callable[[InstanceRegistry], Awaitable[Any]]) -> Any:
         await get_engine().dispose()
 
 
-def _print_scope(view: dict[str, Any]) -> None:
+def _print_scope(view: ScopeOut) -> None:
     check = f"数据权限 {view['data_code']}" if view["check_permission"] else "不校验数据权限"
     print(
         f"{view['code']:<16} 字段={','.join(view['key_fields']):<16} {check}  {view['description']}"
@@ -102,7 +102,7 @@ def scope_command(args: argparse.Namespace) -> int:
         return 0
     if args.action == "add":
 
-        async def _add(svc: InstanceRegistry) -> dict[str, Any] | None:
+        async def _add(svc: InstanceRegistry) -> ScopeOut | None:
             if args.if_missing and await svc.find_scope(args.code) is not None:
                 return None  # 已有就不动：作用域归管理员管，部署脚本不覆盖它的设置
             row = await svc.define_scope(
@@ -128,7 +128,7 @@ def scope_command(args: argparse.Namespace) -> int:
         return 0
     if args.action == "set":
 
-        async def _set(svc: InstanceRegistry) -> dict[str, Any]:
+        async def _set(svc: InstanceRegistry) -> ScopeOut:
             row = await svc.update_scope(
                 args.code,
                 description=args.description,
@@ -142,7 +142,7 @@ def scope_command(args: argparse.Namespace) -> int:
     raise AssertionError(args.action)
 
 
-async def _views(svc: InstanceRegistry) -> list[dict[str, Any]]:
+async def _views(svc: InstanceRegistry) -> list[ScopeOut]:
     return [scope_view(s) for s in await svc.scopes()]
 
 

@@ -11,6 +11,7 @@ systems.<编码>.base_url），运营中心「系统参数 › 运营中心」�
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from .gateway import Capability, SystemEntry, SystemRegistry
 from .settings import OpsSettings
@@ -92,7 +93,7 @@ def system_registry(settings: OpsSettings) -> SystemRegistry:
                 s.module_code,
                 s.after,
                 s.optional,
-                address=(lambda code=s.code: settings.url_of(code)),
+                address=partial(settings.url_of, s.code),
             )
             for s in SYSTEMS
         ]

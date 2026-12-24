@@ -6,11 +6,14 @@
 
 每个用例开始前，数据库回到种子数据、Redis 清空。
 
-另外：接口回了没登记的错误码（或状态码和登记的不一样），用例失败。
+另外两样算用例失败：
+    接口回了没登记的错误码，或状态码和登记的不一样
+    接口给的字段，声明的返回类型里没有：框架会悄悄去掉，前端就收不到
 """
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 from collections.abc import Iterator
@@ -91,7 +94,41 @@ def _only_own_ports() -> None:
     socket.socket.connect_ex = guarded_ex  # type: ignore[method-assign]
 
 
+def _lost(given: Any, sent: Any, at: str = "") -> Iterator[str]:
+    """给出去的字典里，有哪些字段没发出去。"""
+    if isinstance(given, dict) and isinstance(sent, dict):
+        for key, value in given.items():
+            where = f"{at}.{key}" if at else str(key)
+            if isinstance(key, str) and key not in sent:
+                yield where
+            elif isinstance(key, str):
+                yield from _lost(value, sent[key], where)
+    elif isinstance(given, list | tuple) and isinstance(sent, list):
+        for a, b in zip(given, sent, strict=False):
+            yield from _lost(a, b, at)
+
+
+def _no_field_is_dropped() -> None:
+    try:
+        from fastapi import routing
+    except ImportError:  # 不提供接口的包
+        return
+    real = routing.serialize_response
+
+    async def serialize(*, response_content: Any, **options: Any) -> Any:
+        out = await real(response_content=response_content, **options)
+        excluded = any(v for k, v in options.items() if k in ("include", "exclude"))
+        if options.get("field") is not None and not excluded:
+            sent = json.loads(out) if isinstance(out, bytes) else out
+            if lost := sorted(set(_lost(response_content, sent))):
+                raise AssertionError(f"返回类型里没有声明这些字段，发不出去：{'、'.join(lost)}")
+        return out
+
+    routing.serialize_response = serialize
+
+
 mock_pg.install()
+_no_field_is_dropped()
 _fake_redis_connections()
 _only_own_ports()
 

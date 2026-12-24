@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -153,7 +154,7 @@ class OperationRepository:
             )
             .values(lease_owner=owner, lease_until=until)
         )
-        return getattr(changed, "rowcount", 0) == 1
+        return affected(changed) == 1
 
     async def update_mine(self, operation_uuid: UUID, owner: str, **values: Any) -> bool:
         """★ 只改还在自己手里的：租约过期后可能已经被别的实例领走。"""
@@ -165,4 +166,4 @@ class OperationRepository:
             )
             .values(**values)
         )
-        return getattr(changed, "rowcount", 0) == 1
+        return affected(changed) == 1

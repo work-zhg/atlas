@@ -16,7 +16,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_notices import CatchUpReason, Notices, Signal
@@ -52,7 +52,6 @@ class AuthzSnapshot:
 
     name: str = ""
     operations: frozenset[str] = frozenset()
-    menus: tuple[Any, ...] = ()
     system_tenant: bool = False
     #: 「全部团队」编码级授权的级别
     team_all: TeamLevel = TeamLevel.NONE
@@ -185,7 +184,6 @@ class AuthzCache:
         return AuthzSnapshot(
             name=got.name,
             operations=got.operations,
-            menus=got.menus,
             system_tenant=system,
             team_all=TeamLevel.parse(levels[TEAM_CODE]),
             market=TeamLevel.parse(levels.get(MARKET_CODE, "NONE")),
@@ -269,6 +267,12 @@ class AccessControl:
             raise Forbidden("MARKET_MAINTAIN_REQUIRED", "只有运营管理员可以维护流程市场")
 
 
+class NameOut(TypedDict):
+    id: str
+    name: str
+    account: str | None
+
+
 class PeopleDirectory:
     """人的名字：流程、评审、成员列表只存 uid，显示时按 uid 向用户中心取，进程内缓存 10 分钟。"""
 
@@ -279,9 +283,9 @@ class PeopleDirectory:
     def remember(self, uid: UUID, name: str, account: str | None = None) -> None:
         self._cache.put(uid, {"id": str(uid), "name": name, "account": account})
 
-    async def names(self, uids: list[UUID]) -> dict[str, dict[str, Any]]:
-        """{uid: {id, name, account}}；没缓存的一次问完，查不到的不在结果里。"""
-        out: dict[str, dict[str, Any]] = {}
+    async def names(self, uids: list[UUID]) -> dict[str, NameOut]:
+        """{uid: 名字、账号}；没缓存的一次问完，查不到的不在结果里。"""
+        out: dict[str, NameOut] = {}
         missing: list[UUID] = []
         for uid in dict.fromkeys(uids):
             hit = self._cache.get(uid)

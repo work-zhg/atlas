@@ -56,7 +56,7 @@ DENIED_NETWORKS = ConfigKey(
         "由部署注入、一律拒绝，不用写在这里；同一 VPC 里的其他平台主机、宿主机的网桥这类加在这里"
     ),
 )
-ALLOWED_NETWORKS = ConfigKey(
+ALLOWED_NETWORKS: ConfigKey[list[str]] = ConfigKey(
     "conn.allowed_networks",
     list[str],
     default=[],

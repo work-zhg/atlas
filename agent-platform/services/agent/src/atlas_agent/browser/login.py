@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from atlas_base import uuid7
+from atlas_servicekit import affected
 from atlas_tenancy import TenantScope
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -401,7 +402,7 @@ class LoginRepository:
         stmt = delete(BrowserLogin).where(
             BrowserLogin.user_uuid == user, BrowserLogin.site == site.name
         )
-        return bool((await self._session.execute(stmt)).rowcount)  # type: ignore[attr-defined]
+        return bool(affected(await self._session.execute(stmt)))
 
 
 # ---------------------------------------------------------------------------- 入口

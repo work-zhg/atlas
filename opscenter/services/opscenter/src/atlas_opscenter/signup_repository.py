@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from atlas_servicekit import affected
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,14 +64,13 @@ class SignupRepository:
 
         ★ 单独提交：后面开通被拒绝、整个请求回滚，这一次照样算上。
         """
-        table = SignupCounter.__table__
         stmt = (
-            insert(table)
+            insert(SignupCounter)
             .values(ip=ip, kind=kind, window_start=window_start, hits=1)
             .on_conflict_do_update(
-                constraint="uk_ops_signup_counter_window", set_={"hits": table.c.hits + 1}
+                constraint="uk_ops_signup_counter_window", set_={"hits": SignupCounter.hits + 1}
             )
-            .returning(table.c.hits)
+            .returning(SignupCounter.hits)
         )
         hits = int((await self._session.execute(stmt)).scalar_one())
         await self._session.commit()
@@ -81,4 +81,4 @@ class SignupRepository:
             delete(SignupCounter).where(SignupCounter.window_start < before)
         )
         await self._session.commit()
-        return int(getattr(result, "rowcount", 0) or 0)
+        return affected(result)

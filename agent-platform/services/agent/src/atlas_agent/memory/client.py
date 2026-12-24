@@ -214,7 +214,7 @@ class MemoryClient:
 
     async def register(self, scope: ScopeRef, *, owner: UUID | str) -> dict[str, Any]:
         """登记实例归属（幂等）。记忆服务去用户中心写第一个 Owner（§3.7）。"""
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST", f"{scope.path}/register", as_user=owner, body={"owner_uid": str(owner)}
         )
 
@@ -282,7 +282,7 @@ class MemoryClient:
             payload["description"] = description
         if attrs is not None:
             payload["attrs"] = attrs
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "PATCH", self._topic_path(scope, code), as_user=as_user, body=payload
         )
 
@@ -298,7 +298,7 @@ class MemoryClient:
         groups: list[dict[str, Any]],
         as_user: UUID | str,
     ) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST",
             f"{self._topic_path(scope, code)}/split",
             as_user=as_user,
@@ -321,7 +321,7 @@ class MemoryClient:
         as_user: UUID | str,
     ) -> dict[str, Any]:
         """一次写入：删除若干 + 至多新增一条（§3.5）。返回记忆服务的结果原样。"""
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST",
             f"{scope.path}/writes",
             as_user=as_user,
@@ -339,7 +339,7 @@ class MemoryClient:
     async def move(
         self, scope: ScopeRef, entries: list[int], to_topic: str, *, as_user: UUID | str
     ) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST",
             f"{scope.path}/moves",
             as_user=as_user,
@@ -374,9 +374,7 @@ class MemoryClient:
         return [MemoryEntry.of(e) for e in data.get("data") or []], int(data.get("total") or 0)
 
     async def entry(self, scope: ScopeRef, number: int, *, as_user: UUID | str) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
-            "GET", f"{scope.path}/entries/{number}", as_user=as_user
-        )
+        return await self._call("GET", f"{scope.path}/entries/{number}", as_user=as_user)
 
     async def restore(
         self,
@@ -388,7 +386,7 @@ class MemoryClient:
         origin: dict[str, Any] | None,
         as_user: UUID | str,
     ) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST",
             f"{scope.path}/entries/{number}/restore",
             as_user=as_user,
@@ -398,9 +396,7 @@ class MemoryClient:
     async def purge_entry(
         self, scope: ScopeRef, number: int, *, as_user: UUID | str
     ) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
-            "DELETE", f"{scope.path}/entries/{number}", as_user=as_user
-        )
+        return await self._call("DELETE", f"{scope.path}/entries/{number}", as_user=as_user)
 
     async def revisions(
         self,
@@ -426,7 +422,7 @@ class MemoryClient:
         origin: dict[str, Any] | None,
         as_user: UUID | str,
     ) -> dict[str, Any]:
-        return await self._call(  # type: ignore[no-any-return]
+        return await self._call(
             "POST",
             f"{scope.path}/revisions/{quote(revision_id, safe='')}/undo",
             as_user=as_user,

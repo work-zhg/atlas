@@ -89,7 +89,7 @@ class WorkspaceService:
         return WorkspaceSearchOut.model_validate(await _call(files.search, q, hidden=hidden))
 
     async def files_in(self, owner: UUID, dirs: list[str]) -> list[str]:
-        return await _call(self._files(owner).files_in, dirs)  # type: ignore[no-any-return]
+        return await _call(self._files(owner).files_in, dirs)
 
     async def refs(self, owner: UUID, paths: list[str]) -> WorkspaceRefsOut:
         files = self._files(owner)

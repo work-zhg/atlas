@@ -39,7 +39,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 def get_perms(request: Request) -> DataPermissions:
     """进程内单例（app 生命周期里建好；测试注入内存实现）。"""
-    return request.app.state.perms  # type: ignore[no-any-return]
+    return request.app.state.perms
 
 
 def get_registry(session: SessionDep) -> InstanceRegistry:

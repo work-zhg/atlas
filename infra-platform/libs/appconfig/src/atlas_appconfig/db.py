@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -29,10 +29,16 @@ __all__ = [
     "JSONType",
     "UTCDateTime",
     "UUIDType",
+    "affected",
     "config_table",
     "metadata",
     "revision_table",
 ]
+
+
+def affected(result: sa.Result[Any]) -> int:
+    """一条 UPDATE / DELETE / INSERT 实际改了几行。"""
+    return cast(sa.CursorResult[Any], result).rowcount
 
 
 UUIDType = sa.Uuid(as_uuid=True)

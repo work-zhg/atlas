@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -93,10 +94,10 @@ class KnowledgeSetService:
     async def _out(
         self,
         rows: Sequence[KnowledgeSet],
-        by_set: dict[UUID, list[Dataset]],
+        by_set: dict[UUID, builtins.list[Dataset]],
         p: Principal,
         vis: Visibility,
-    ) -> list[dict[str, Any]]:
+    ) -> builtins.list[dict[str, Any]]:
         names = await self._rt.user_center.user_names(
             list(dict.fromkeys(u for ks in rows for u in ks.maintainers))
         )
@@ -125,7 +126,9 @@ class KnowledgeSetService:
             )
         return out
 
-    async def readable(self, p: Principal, set_ids: list[UUID] | None) -> list[dict[str, Any]]:
+    async def readable(
+        self, p: Principal, set_ids: builtins.list[UUID] | None
+    ) -> builtins.list[dict[str, Any]]:
         """内部调用（智能体编辑、运行时）：auth-uid 能用的知识集，每个带上其中能读的库。
 
         set_ids = None 是「使用者能读的全部」。一个能读的库都没有的知识集不返回。
