@@ -276,13 +276,6 @@ a.chip:hover { background: var(--hover); color: var(--ink); }
 .to-l + .to-l { margin-top: 4px; }
 .kv dd.to-d { display: block; } .to-d > a, .to-d > .xs { display: inline-block; margin-top: 4px; }
 .to-t { margin-right: 12px; }
-.rc { display: grid; grid-template-columns: minmax(96px, 1fr) repeat(3, 118px) 28px; gap: 10px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
-.rc-n { display: flex; align-items: center; gap: 7px; height: 34px; white-space: nowrap; }
-.rc-n svg { width: 16px; height: 16px; color: var(--ink-3); }
-.rc-f > span { display: block; font-size: 12px; color: var(--ink-3); margin-bottom: 4px; }
-.rc-f .select { width: 100%; }
-.rc .ibtn { margin-bottom: 3px; }
-.rc + .picks { margin-top: 12px; }
 .form-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
 .suf { position: relative; } .suf span { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-size: 13px; }
 .ac-f { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-2); }
@@ -345,8 +338,6 @@ a.chip:hover { background: var(--hover); color: var(--ink); }
 
 /* 新建、修改规则 */
 .page.edit { padding-bottom: 0; display: flex; flex-direction: column; min-height: 100%; }
-.ed-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 16px; align-items: start; flex: 1; padding-bottom: 20px; }
-.ed-r { position: sticky; top: 16px; }
 .ed-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 0 14px; background: var(--bg); border-top: 1px solid var(--line); z-index: 6; }
 textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.65; background: var(--surface-2); }
 .say { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--ink-2); }
@@ -378,32 +369,36 @@ textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 
 @keyframes sp { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 
-/* 通知 */
-.routes tr.last td { background: var(--surface-2); }
-.routes tr.hit td { background: #f3f4ff; }
-.ord { display: inline-block; min-width: 24px; font-weight: 650; color: var(--ink-2); }
-.ibtn[disabled] { opacity: .35; cursor: not-allowed; }
-.try { margin-top: 14px; }
-.try-r { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.try-r > svg { color: var(--primary); }
+/* 一页三块：指标、规则、路由 */
+.blk { overflow: visible; }
+.blk-h { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px solid var(--line-2); }
+.no { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 650; font-size: 13px; background: var(--primary-weak); color: var(--primary-ink); flex: none; }
+.no.ok { background: var(--success-weak); color: var(--success); } .no svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.blk-b { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.blk-l { padding: 16px 18px; min-width: 0; }
+.blk-r { border-left: 1px solid var(--line-2); background: var(--surface-2); min-width: 0; border-radius: 0 0 var(--radius) 0; }
+.pane { overflow-x: auto; } .pane .table { background: transparent; border-radius: 0; } .pane .rows-t td, .pane .rows-t th { padding-left: 12px; padding-right: 8px; } .pane .rows-t tr > :last-child { padding-right: 16px; } .pane .empty { padding: 34px 20px; }
+.pane-h { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 14px; }
+.opt { font-weight: 400; margin-left: 6px; }
+.fl { display: grid; gap: 8px; align-items: center; margin-bottom: 6px; }
+.fl.d { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 92px 26px; } .fl.v { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 92px 26px; }
+.fl > span { font-size: 12px; color: var(--ink-3); margin-bottom: -4px; }
+.fl .mono { font-size: 12.5px; }
+.btn.add { color: var(--primary); padding: 0 8px; margin-left: -8px; }
+.loose { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 9px 12px; border-radius: 8px; font-size: 13px; background: var(--warning-weak); color: #92400e; }
+.rl-c { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+.rl-h { display: grid; grid-template-columns: minmax(0, 1fr) 140px 26px; gap: 8px; align-items: center; }
+.input.code-i { font-family: var(--mono); font-size: 13px; height: 38px; background: var(--surface-2); }
+.input.err { border-color: var(--danger); }
+.toks { display: flex; flex-wrap: wrap; gap: 5px; }
+.tok { display: inline-flex; align-items: center; justify-content: center; height: 24px; min-width: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; background: var(--line-2); color: var(--ink-2); }
+.tok.id { background: var(--primary-weak); color: var(--primary-ink); font-weight: 600; } .tok:hover { box-shadow: inset 0 0 0 1px var(--primary-2); }
+.rd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13.5px; color: var(--ink); }
+.rt-n { display: flex; align-items: center; margin: -3px 0; }
+.rt-r { display: flex; align-items: center; gap: 8px; } .rt-r .k { flex: none; width: 30px; font-size: 13px; color: var(--ink-3); } .rt-r .select, .rt-r .input { flex: 1; min-width: 96px; } .rt-r .select { padding: 0 4px 0 8px; } .rt-r [data-f$=".who"] { flex: 1.15; } .rt-r [data-f$=".lv"] { flex: .5; min-width: 68px; } .rt-r [data-f$=".when"] { flex: 1.2; } .rt-r .eq { color: var(--ink-3); }
+.table.diff td { vertical-align: top; }
 
-/* 日志 */
-.log-bar { margin-bottom: 12px; }
-.search.big { max-width: 720px; }
-.search.big > svg { top: 12px; }
-.search .clr { position: absolute; right: 7px; top: 7px; }
-.search .clr svg { position: static; }
-.ll { border-bottom: 1px solid var(--line-2); }
-.ll-h { display: flex; align-items: center; gap: 12px; padding: 8px 14px; color: var(--ink); font-size: 13.5px; }
-.ll-h:hover { background: var(--surface-2); }
-.ll .t { color: var(--ink-3); }
-.ll .s { width: 84px; flex: none; color: var(--ink-2); white-space: nowrap; }
-.ll .tag { width: 46px; justify-content: center; }
-.ll .m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ll-h > svg { color: var(--ink-4); width: 14px; height: 14px; }
-.ll.on .m { white-space: normal; font-weight: 600; }
-.ll-b { padding: 6px 14px 14px 122px; }
-.ll-b .kv { grid-template-columns: 110px minmax(0, 1fr); gap: 7px 14px; }
+.ibtn[disabled] { opacity: .35; cursor: not-allowed; }
 
 /* 报表平台里的看板 */
 .side-b { width: 208px; }
@@ -433,7 +428,7 @@ textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 
 
 /* 窄屏：告警和告警详情按手机排，别的页能用就行 */
 @media (max-width: 1180px) { .notes { position: fixed; right: 0; top: var(--top-h); bottom: 0; z-index: 65; box-shadow: var(--shadow-lg); } }
-@media (max-width: 1020px) { .ad-grid, .ed-grid, .rd-grid, .bd-grid { grid-template-columns: minmax(0, 1fr); } .ed-r { position: static; } .env { display: none; } .kpi2s { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 1020px) { .ad-grid, .blk-b, .rd-grid, .bd-grid { grid-template-columns: minmax(0, 1fr); } .blk-r { border-left: 0; border-top: 1px solid var(--line-2); } .env { display: none; } .kpi2s { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 720px) {
   .top { padding: 0 10px; gap: 6px; } .brand .bn, .brand .tag, .me-chip .sm, .me-chip > svg, .app-btn, .pnav a > svg { display: none; }
   .btn.sm.note-btn { width: 30px; padding: 0; font-size: 0; gap: 0; } .back span { display: none; } .modal .seg { flex-wrap: wrap; } .me-chip { padding: 0; } .me-chip .tag { display: none; }
@@ -442,9 +437,9 @@ textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 
   .ac-t { flex-wrap: wrap; gap: 6px 9px; } .ac-t .sp { display: none; } .ac-n { font-size: 16.5px; width: 100%; order: 3; } .ac-d { margin-left: auto; }
   .ac-f { flex-wrap: wrap; } .ac-f .sm { width: 100%; } .ac-f .sp { display: none; } .ac-f .btn.sm { flex: 1; height: 36px; }
   .more .btn { flex: 1; height: 38px; }
-  .card { overflow-x: auto; } .ll-b { padding-left: 14px; } .ll-h { flex-wrap: wrap; gap: 4px 10px; } .ll .m { flex: 1 0 100%; white-space: normal; order: 5; } .ll .mono.faint { display: none; }
+  .card { overflow-x: auto; }
   .table td:first-child { min-width: 128px; }
-  .form-2, .form-3 { grid-template-columns: minmax(0, 1fr); } .rc { grid-template-columns: 1fr 1fr 1fr; } .rc-n { grid-column: 1 / 3; } .rc .ibtn { grid-column: 3; grid-row: 1; justify-self: end; } .drawer { width: 100vw; max-width: 100vw; }
+  .form-2, .form-3 { grid-template-columns: minmax(0, 1fr); } .fl { gap: 6px; } .blk-l { padding: 14px; } .rt-r { flex-wrap: wrap; } .drawer { width: 100vw; max-width: 100vw; }
 }
 </style>
 </head>
@@ -566,14 +561,6 @@ function axis(n, step, tickMin, day = false) {
   return { x, ticks };
 }
 
-/* ---------- 企业本月费用：一行一家 ---------- */
-const TENANTS = ['远山制造', '星河科技', '青禾教育', '北辰物流', '澄海医疗', '云杉零售', '白鹿文旅', '松果出行', '蓝鲸能源', '拾光传媒', '南屿食品', '长河地产'];
-const COST_ROWS = (() => {
-  const top = [9640, 8210, 4902, 3377, 2815, 1964, 1204, 960, 731, 512, 388, 240];
-  const rows = top.map((v, i) => ({ who: TENANTS[i], v }));
-  const r = rnd(77); for (let i = 12; i < 42; i++) rows.push({ who: `演示企业 ${pad(i + 1)}`, v: Math.round((42 - i) * 6 * (0.7 + r() * 0.6)) });
-  return rows;
-})();
 /** 本月累计：到第 i 个点花了多少 */
 function cumul(total, seed, n) {
   const r = rnd(hash(seed)); const inc = Array.from({ length: n }, () => 0.35 + r()); const sum = inc.reduce((a, b) => a + b, 0);
@@ -597,10 +584,10 @@ const ALERTS = [
   },
   {
     id: 'a2', kind: 'biz', title: '企业本月模型费用偏高', rule: '企业本月模型费用偏高', ruleId: 'r1', since: '12-21 14:35', dur: '2 天 12 小时',
-    now: '2 家企业超过 8,000 元，最高为远山制造 9,640 元', hit: '远山制造、星河科技',
+    now: '远山制造 / 模型 A：模型费用 9,640 元，调用次数 61,200 次；另有 1 个对象', hit: '远山制造、星河科技',
     to: [['企业管理员', 'now', '已通知这 2 家企业的管理员，不重复'], ['运维群', 'today', '12-23 15:10 已通知，不重复']], next: null,
-    rows: [['远山制造', 9640, '12-21 14:35'], ['星河科技', 8210, '12-23 15:10']],
-    trail: [['12-21 14:35', '远山制造超过 8,000 元，已通知 2 位企业管理员和运维群'], ['12-23 15:10', '星河科技超过 8,000 元，已通知 1 位企业管理员和运维群']],
+    cond: '模型费用 &gt; 8,000 元 且 调用次数 &gt; 50,000 次', rows: [['远山制造 / 模型 A', 9640, 61200, '12-21 14:35'], ['星河科技 / 模型 A', 8210, 52300, '12-23 15:10']],
+    trail: [['12-21 14:35', '远山制造 / 模型 A 触发规则「用量过高」，已通知 2 位企业管理员和运维群'], ['12-23 15:10', '星河科技 / 模型 A 触发规则「用量过高」，已通知 1 位企业管理员和运维群']],
   },
 ];
 
@@ -621,43 +608,83 @@ const HISTORY = [
 /* 静默只针对一条告警：告警 id → { 企业, 原因, 谁, 到几点 } */
 const SIL = {};
 
-/* ---------- 规则 ---------- */
-const SQL1 = `SELECT tenant_uuid, sum(cost) AS cost
-FROM export.model_call
-WHERE started_at >= date_trunc('month', now())
-GROUP BY tenant_uuid`;
-const RULES = [
-  { id: 'r1', name: '企业本月模型费用偏高', src: 'sql', db: 'modelgateway', q: SQL1, every: 5, dir: 'gt', th: 8000, unit: '元', hold: 0,
-    state: 'on', ver: 4, last: ['远山制造', '9,640 元'], ran: '03:20', cost: '0.4 秒', lines: 42, firing: 2, week: 2,
+/* ---------- 告警配置：一条配置 = 指标 + 规则 + 通知路由 ---------- */
+const SQL1 = `SELECT tenant_uuid, model,
+       sum(cost)       AS model_cost,
+       sum(call_count) AS model_calls
+FROM dw.dwd_model_call
+WHERE biz_date >= date_trunc('month', curdate())
+GROUP BY tenant_uuid, model`;
+const TENANT_ADMIN = '企业管理员';
+const R = (who, lv, repeat, when, rule = '*', dim = '', val = '') => ({ rule, dim, val, who, lv, repeat, when });
+const CFGS = [
+  { id: 'r1', name: '企业本月模型费用偏高', src: 'sql', q: SQL1, every: 5,
+    dims: [{ col: 'tenant_uuid', name: '企业', type: 'tenant' }, { col: 'model', name: '模型', type: 'text' }],
+    vals: [{ col: 'model_cost', name: '模型费用', unit: '元' }, { col: 'model_calls', name: '调用次数', unit: '次' }],
+    rules: [{ id: 'A', name: '用量过高', expr: 'model_cost > 8000 and model_calls > 50000', hold: 0 }, { id: 'B', name: '单次成本过高', expr: 'model_cost / model_calls > 0.5', hold: 10 }],
+    routes: [R(TENANT_ADMIN, 'now', 'once', 'day', 'A'), R('c1', 'today', 'once', 'day')],
+    state: 'on', ver: 4, ran: '03:20', cost: '0.4 秒', week: 2,
     versions: [
-      { v: 4, at: '12-20 10:12', by: '周岚', what: '阈值：9,000 元 → 8,000 元' },
-      { v: 3, at: '12-11 16:40', by: '周岚', what: '执行周期：15 分钟 → 5 分钟' },
-      { v: 2, at: '12-10 09:25', by: '陈默', what: '阈值：10,000 元 → 9,000 元' },
+      { v: 4, at: '12-20 10:12', by: '周岚', what: '规则「用量过高」：增加条件 调用次数 > 50,000 次' },
+      { v: 3, at: '12-11 16:40', by: '周岚', what: '指标：增加维度「模型」' },
+      { v: 2, at: '12-10 09:25', by: '陈默', what: '规则「用量过高」：模型费用 > 10,000 元 → > 8,000 元' },
       { v: 1, at: '12-09 17:03', by: '陈默', what: '新建' },
     ] },
-  { id: 'r2', name: '知识库内存偏高', src: 'promql', q: `max by (pod) (\n  container_memory_working_set_bytes{container="knowledge"}\n) / 1024^3`, dir: 'gt', th: 3, unit: 'GB', hold: 10,
-    state: 'on', ver: 2, last: ['knowledge 副本 1', '3.12 GB'], ran: '03:21', lines: 2, firing: 1, week: 5,
-    versions: [{ v: 2, at: '12-16 11:30', by: '陈默', what: '持续时间：5 分钟 → 10 分钟' }, { v: 1, at: '12-15 18:20', by: '陈默', what: '新建' }] },
-  { id: 'r3', name: '企业注册数异常增长', src: 'sql', db: 'usercenter', q: `SELECT count(*) AS n\nFROM export.tenant\nWHERE created_at > now() - interval '1 hour'`, every: 5, dir: 'gt', th: 20, unit: '家', hold: 0,
-    state: 'on', ver: 1, last: ['全平台', '0 家'], ran: '03:20', cost: '0.1 秒', lines: 1, firing: 0, week: 1, versions: [{ v: 1, at: '12-14 15:00', by: '周岚', what: '新建' }] },
-  { id: 'r4', name: '智能体当日费用过高', src: 'sql', db: 'modelgateway', q: `SELECT k.client_code AS agent, sum(c.cost) AS cost\nFROM export.model_call c\nJOIN export.api_key k USING (key_uuid)\nWHERE c.started_at >= date_trunc('day', now())\nGROUP BY k.client_code`, every: 5, dir: 'gt', th: 500, unit: '元', hold: 0,
-    state: 'on', ver: 3, last: ['周报助手', '86 元'], ran: '03:20', bad: '03:20 执行失败：超时（10 秒），沿用 03:15 的数据', lines: 118, firing: 0, week: 0, versions: [{ v: 3, at: '12-19 14:08', by: '周岚', what: '阈值：300 元 → 500 元' }, { v: 2, at: '12-18 10:41', by: '周岚', what: '修改 SQL' }, { v: 1, at: '12-18 10:02', by: '周岚', what: '新建' }] },
-  { id: 'r5', name: '模型调用量中断', src: 'promql', q: `sum(increase(model_calls_total[30m]))`, dir: 'lt', th: 1, unit: '次', hold: 0,
-    state: 'off', ver: 1, last: ['全平台', '14 次'], ran: '—', lines: 1, firing: 0, week: 0, offBy: '周岚于 12-20 停用：夜间无业务流量', versions: [{ v: 1, at: '12-17 20:11', by: '周岚', what: '新建' }] },
-  { id: 'r6', name: '数据平台日任务延迟', src: 'promql', q: `time() - max(job_last_success_seconds{job="mart_daily"})`, dir: 'gt', th: 100000, unit: '秒', hold: 0,
-    state: 'draft', ver: 0, last: null, ran: '—', lines: 0, firing: 0, week: 0, versions: [] },
+  { id: 'r2', name: '知识库内存偏高', src: 'promql', q: `max by (pod) (\n  container_memory_working_set_bytes{container="knowledge"}\n) / 1024^3`, every: 1,
+    dims: [{ col: 'pod', name: '副本', type: 'text' }], vals: [{ col: 'memory_gb', name: '内存使用量', unit: 'GB' }],
+    rules: [{ id: 'A', name: '内存偏高', expr: 'memory_gb > 3', hold: 10 }], routes: [R('c1', 'today', 'daily', 'day')],
+    state: 'on', ver: 2, ran: '03:21', week: 5,
+    versions: [{ v: 2, at: '12-16 11:30', by: '陈默', what: '规则「内存偏高」：持续 5 分钟 → 持续 10 分钟' }, { v: 1, at: '12-15 18:20', by: '陈默', what: '新建' }] },
+  { id: 'r3', name: '企业注册数异常增长', src: 'sql', q: `SELECT count(*) AS new_tenants\nFROM dw.dim_tenant\nWHERE created_at > now() - INTERVAL 1 HOUR`, every: 5,
+    dims: [], vals: [{ col: 'new_tenants', name: '新增企业数', unit: '家' }],
+    rules: [{ id: 'A', name: '注册过快', expr: 'new_tenants > 20', hold: 0 }], routes: [R('c1', 'today', 'daily', 'day')],
+    state: 'on', ver: 1, ran: '03:20', cost: '0.1 秒', week: 1, versions: [{ v: 1, at: '12-14 15:00', by: '周岚', what: '新建' }] },
+  { id: 'r4', name: '智能体当日费用过高', src: 'sql', q: `SELECT agent_name, sum(cost) AS agent_cost\nFROM dw.dwd_model_call\nWHERE biz_date = curdate()\nGROUP BY agent_name`, every: 5,
+    dims: [{ col: 'agent_name', name: '智能体', type: 'text' }], vals: [{ col: 'agent_cost', name: '当日费用', unit: '元' }],
+    rules: [{ id: 'A', name: '费用偏高', expr: 'agent_cost > 500', hold: 0 }, { id: 'B', name: '费用严重超出', expr: 'agent_cost > 2000', hold: 0 }],
+    routes: [R('c1', 'today', 'daily', 'day', 'A'), R('c1', 'now', 'hourly', 'any', 'B')],
+    state: 'on', ver: 3, ran: '03:20', cost: '0.3 秒', bad: '03:20 执行失败：分析库数据延迟 9 分钟，超过上限 5 分钟，沿用 03:15 的结果', week: 0,
+    versions: [{ v: 3, at: '12-19 14:08', by: '周岚', what: '规则：新增「费用严重超出」' }, { v: 2, at: '12-18 10:41', by: '周岚', what: '指标：修改 SQL' }, { v: 1, at: '12-18 10:02', by: '周岚', what: '新建' }] },
+  { id: 'r5', name: '模型调用量中断', src: 'promql', q: 'sum(increase(model_calls_total[30m]))', every: 1,
+    dims: [], vals: [{ col: 'calls_30m', name: '30 分钟调用次数', unit: '次' }],
+    rules: [{ id: 'A', name: '无调用', expr: 'calls_30m < 1', hold: 0 }], routes: [R('c1', 'now', 'hourly', 'any')],
+    state: 'off', ver: 1, ran: '—', week: 0, offBy: '周岚于 12-20 停用：夜间无业务流量', versions: [{ v: 1, at: '12-17 20:11', by: '周岚', what: '新建' }] },
+  { id: 'r6', name: '数据平台日任务延迟', src: 'promql', q: 'time() - max(job_last_success_seconds{job="mart_daily"})', every: 1,
+    dims: [], vals: [{ col: 'delay_seconds', name: '距上次成功', unit: '秒' }],
+    rules: [{ id: 'A', name: '任务延迟', expr: 'delay_seconds > 100000', hold: 0 }], routes: [R('c2', 'now', 'hourly', 'any'), R('c1', 'today', 'daily', 'day')],
+    state: 'draft', ver: 0, ran: '—', week: 0, versions: [] },
 ];
-const ruleOf = (id) => RULES.find((r) => r.id === id);
-const DBS = { modelgateway: '模型平台', agent: '智能体服务', usercenter: '用户中心' };
-const VIEWS = {
-  modelgateway: [['model_call', '模型调用', 'tenant_uuid 企业、started_at 开始时间、model 模型、status 结果、input_tokens / output_tokens、cost 费用（元）'], ['api_key', '调用模型的 Key', 'tenant_uuid 企业、key_uuid、client_type、client_code 智能体或功能编码']],
-  agent: [['run', '智能体任务', 'tenant_uuid 企业、agent_uuid、status 结果、created_at、finished_at'], ['thread', '会话', 'tenant_uuid 企业、agent_uuid、created_at']],
-  usercenter: [['tenant', '企业', 'tenant_uuid、name 名称、created_at 开通时间'], ['user', '用户', 'tenant_uuid 企业、user_uuid、created_at；不含手机号、邮箱']],
+const cfgOf = (id) => CFGS.find((r) => r.id === id);
+/* 分析库里能查的表。列名和数据平台的加工表一致 */
+const TABLES = [
+  ['dwd_model_call', '模型调用明细', 'tenant_uuid 企业、biz_date 业务日期、started_at 开始时间、model 模型、agent_name 智能体、user_name 姓名、dept_name 部门、status 结果、call_count 调用次数、input_tokens、output_tokens、cost 费用（元）'],
+  ['dws_model_usage_day', '模型用量日汇总', 'tenant_uuid 企业、biz_date 业务日期、model 模型、agent_name 智能体、call_count 调用次数、cost 费用（元）'],
+  ['dim_tenant', '企业', 'tenant_uuid 企业、tenant_name 名称、created_at 开通时间'],
+  ['dim_agent', '智能体', 'tenant_uuid 企业、agent_uuid、agent_name 智能体'],
+];
+/* 识别出列以后，名称、类型、单位先按这里填，用户可以改 */
+const KNOWN = {
+  tenant_uuid: { name: '企业', type: 'tenant' }, model: { name: '模型' }, agent_name: { name: '智能体' }, dept_name: { name: '部门' }, status: { name: '结果' }, pod: { name: '副本' }, container: { name: '容器' },
+  model_cost: { name: '模型费用', unit: '元' }, model_calls: { name: '调用次数', unit: '次' }, agent_cost: { name: '当日费用', unit: '元' }, new_tenants: { name: '新增企业数', unit: '家' }, call_count: { name: '调用次数', unit: '次' }, cost: { name: '费用', unit: '元' },
 };
+const isDimCol = (c) => !!KNOWN[c] && KNOWN[c].unit === undefined;
+const DTYPE = [['text', '文本'], ['tenant', '企业']];
 const EVERY = [[1, '1 分钟'], [5, '5 分钟'], [15, '15 分钟'], [60, '1 小时']];
 const HOLD = [[0, '立即触发'], [5, '持续 5 分钟'], [10, '持续 10 分钟'], [30, '持续 30 分钟']];
 const REPEAT = [['hourly', '每小时一次'], ['daily', '每天一次'], ['once', '不重复']];
 const repText = (k) => REPEAT.find(([x]) => x === k)[1];
+
+/* 分析库里的假数：列名 → 值。SQL 里选了哪些列，就按那些列汇总 */
+const USAGE = (() => {
+  const top = [['远山制造', '模型 A', 9640, 61200], ['星河科技', '模型 A', 8210, 52300], ['青禾教育', '模型 B', 8420, 21300], ['远山制造', '模型 B', 3377, 40800], ['北辰物流', '模型 A', 2815, 17600], ['澄海医疗', '模型 A', 1964, 12900], ['星河科技', '模型 B', 1204, 15100], ['云杉零售', '模型 A', 960, 6100], ['白鹿文旅', '模型 A', 731, 4900], ['松果出行', '模型 B', 512, 6700]];
+  const rows = top.map(([t, m, c, n]) => ({ tenant_uuid: t, model: m, model_cost: c, model_calls: n }));
+  const r = rnd(77); for (let i = 10; i < 42; i++) { const c = Math.round((42 - i) * 6 * (0.7 + r() * 0.6)); rows.push({ tenant_uuid: `演示企业 ${pad(i + 1)}`, model: r() > 0.5 ? '模型 A' : '模型 B', model_cost: c, model_calls: Math.round(c * (5 + r() * 5)) }); }
+  return rows;
+})();
+const AGENTS = (() => {
+  const rr = rnd(31); const n = ['周报助手', '合同审查', '客服助手', '招聘助手', '代码评审', '会议纪要', '数据分析', '报销助手'];
+  return Array.from({ length: 118 }, (_, i) => ({ agent_name: n[i] || `演示智能体 ${pad(i + 1)}`, agent_cost: i ? Math.max(0, Math.round(86 * Math.exp(-i / 14) * (0.8 + rr() * 0.2))) : 86 }));
+})();
 
 const BASE = [
   ['now', '平台外网访问异常', '2 个以上探测地区访问失败', '约 2 分钟', '外部探测', 0],
@@ -677,7 +704,7 @@ const BASE = [
   ['today', '文档入库积压', '最早任务排队时长 &gt; 30 分钟', '立即', 'knowledge_ingest_oldest_wait_seconds > 1800', 1],
   ['today', '磁盘使用率超过 75%', '磁盘使用率 &gt; 75%', '立即', 'machine:disk_used:ratio > 0.75', 0],
   ['today', '证书续期失败', '剩余有效期 &lt; 14 天', '立即', 'cert_expires_in_days < 14', 0],
-  ['today', '业务告警链路异常', 'SQL 连续 3 次执行失败，或通知连续 3 次发送失败', '立即', 'sql_metric_consecutive_failures >= 3\n  or notify_consecutive_failures >= 3', 0],
+  ['today', '业务告警链路异常', 'SQL 连续 3 次执行失败（含分析库数据延迟超限），或通知连续 3 次发送失败', '立即', 'sql_metric_consecutive_failures >= 3\n  or notify_consecutive_failures >= 3', 0],
 ].map(([lv, name, cond, hold, q, week, live], i) => ({ id: 'b' + (i + 1), lv, name, cond, hold, q, week, live }));
 /* 基础告警的通知：跟规则一样写在代码仓库里，页面只读 */
 const BASE_TO = [
@@ -692,48 +719,18 @@ const CHANNELS = [
   { id: 'c2', name: '数据组群', type: 'bot', url: 'https://bot.example.com/hook/demo_9f2c…', last: '12-20 09:00 发送成功', ok: true },
   { id: 'c3', name: '邮件（SMTP）', type: 'mail', url: 'alert@example.com', last: '12-23 15:10 发送成功', ok: true },
 ];
-const TENANT_ADMIN = '企业管理员';
-/* 一条策略：哪些规则 → 通知谁。级别、重复通知、时段都跟着接收人走，同一条告警给不同的人可以不一样 */
-let ROUTES = [
-  { id: 'n1', rules: ['r1'], to: [{ who: TENANT_ADMIN, lv: 'now', repeat: 'once', when: 'day' }, { who: 'c1', lv: 'today', repeat: 'once', when: 'day' }] },
-  { id: 'n2', rules: ['r6'], to: [{ who: 'c2', lv: 'now', repeat: 'hourly', when: 'any' }, { who: 'c1', lv: 'today', repeat: 'daily', when: 'day' }] },
-  { id: 'n3', rules: ['r5'], to: [{ who: 'c1', lv: 'now', repeat: 'hourly', when: 'any' }] },
-];
-let DEF = { id: 'def', rules: ['*'], to: [{ who: 'c1', lv: 'today', repeat: 'daily', when: 'day' }] };
 const WHEN = { any: '全天', day: '9:00 – 21:00' };
 const toName = (t) => (t === TENANT_ADMIN ? t : CHANNELS.find((c) => c.id === t)?.name || t);
 const SENDS = [
-  { id: 'm1', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'now', to: '星河科技的管理员', how: '邮件', st: 'ok', n: '1 人', body: ['星河科技本月的模型费用 8,010 元，超过 8,000 元', '达到预算后，模型调用将被拒绝'] },
-  { id: 'm7', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['星河科技 8,010 元，超过阈值 8,000 元'] },
+  { id: 'm1', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'now', to: '星河科技的管理员', how: '邮件', st: 'ok', n: '1 人', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
+  { id: 'm7', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
   { id: 'm2', at: '12-23 09:20', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.05 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM，正在入库的文档需重新处理'] },
   { id: 'm3', at: '12-22 14:02', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.08 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM'] },
   { id: 'm4', at: '12-22 10:15', title: '企业注册数异常增长', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', retry: 2, body: ['1 小时内注册 23 家，超过阈值 20 家'] },
-  { id: 'm5', at: '12-21 14:35', title: '企业本月模型费用偏高', lv: 'now', to: '远山制造的管理员', how: '邮件', st: 'part', n: '2 人中 1 人发送失败', body: ['远山制造本月的模型费用 8,020 元，超过 8,000 元', '达到预算后，模型调用将被拒绝'], err: '1 位收件人的邮件被退回：邮箱地址不存在，请在用户中心核对。' },
+  { id: 'm5', at: '12-21 14:35', title: '企业本月模型费用偏高', lv: 'now', to: '远山制造的管理员', how: '邮件', st: 'part', n: '2 人中 1 人发送失败', body: ['企业 / 模型：远山制造 / 模型 A', '当前值：模型费用 8,020 元，调用次数 50,910 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'], err: '1 位收件人的邮件被退回：邮箱地址不存在，请在用户中心核对。' },
   { id: 'm6', at: '12-20 16:50', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.04 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM'] },
 ];
 const ST = { ok: ['发送成功', 'success', 'check'], retry: ['重试中', 'warning', 'refresh'], part: ['部分失败', 'warning', 'alert'], bad: ['发送失败', 'danger', 'alert'] };
-
-/* ---------- 日志 ---------- */
-const LOGS = (() => {
-  const L = (t, lv, svc, msg, f = {}) => ({ t, lv, svc, msg, f });
-  return [
-    L('03:21:48.120', 'error', 'report', '获取用户信息失败：用户中心连接超时', { request_id: 'r-7f3a21', path: 'GET /report/v1/dashboards', status: 503, duration_ms: 3004, callee: '用户中心' }),
-    L('03:21:48.118', 'warning', 'report', '第 3 次重试失败，放弃重试', { request_id: 'r-7f3a21', callee: '用户中心', attempt: 3 }),
-    L('03:21:47.102', 'warning', 'report', '用户中心无响应，1 秒后重试', { request_id: 'r-7f3a21', callee: '用户中心', attempt: 2 }),
-    L('03:21:45.114', 'info', 'report', '开始处理请求', { request_id: 'r-7f3a21', path: 'GET /report/v1/dashboards', user: '演示用户' }),
-    L('03:21:45.101', 'info', 'gateway', 'GET /report/v1/dashboards → 报表平台', { request_id: 'r-7f3a21', status: 503, duration_ms: 3021 }),
-    L('03:20:31.560', 'error', 'usercenter', '启动失败：数据库认证失败', { db_user: 'uc_app', attempt: 5, pod: '副本 2' }),
-    L('03:20:12.044', 'error', 'usercenter', '启动失败：数据库认证失败', { db_user: 'uc_app', attempt: 5, pod: '副本 1' }),
-    L('03:19:02.310', 'error', 'skill', '获取用户信息失败：用户中心连接超时', { request_id: 'r-7f39c8', path: 'POST /skill/v1/runs', status: 503, callee: '用户中心' }),
-    L('03:17:40.221', 'error', 'report', '获取用户信息失败：用户中心连接超时', { request_id: 'r-7f38e0', path: 'GET /report/v1/datasets', status: 503, callee: '用户中心' }),
-    L('03:15:26.731', 'error', 'usercenter', '启动失败：数据库认证失败', { db_user: 'uc_app', attempt: 5, pod: '副本 2' }),
-    L('03:14:03.904', 'error', 'usercenter', '启动失败：数据库认证失败', { db_user: 'uc_app', attempt: 5, pod: '副本 1' }),
-    L('03:13:58.660', 'warning', 'usercenter', '数据库连接断开：认证失败', { db_user: 'uc_app', pod: '副本 1' }),
-    L('03:13:41.015', 'info', 'usercenter', '登录成功', { request_id: 'r-7f36b2', path: 'POST /usercenter/v1/login', status: 200, duration_ms: 182 }),
-    L('03:12:09.480', 'info', 'usercenter', '登录成功', { request_id: 'r-7f3611', path: 'POST /usercenter/v1/login', status: 200, duration_ms: 164 }),
-  ];
-})();
-const LLV = { error: ['ERROR', 'danger'], warning: ['WARN', 'warning'], info: ['INFO', ''] };
 
 /* ---------- 看板 ---------- */
 /* 名字、内存上限 MB、平时占百分之几、CPU 平时占一核的百分之几 */
@@ -755,10 +752,9 @@ const S = {
   role: 'admin', notes: window.innerWidth > 1180, pop: null, modal: null, drawer: null, toast: null, refocus: null,
   scene: 'fire', tv: {},
   histQ: '', histBy: 'time',
-  ruleKind: 'biz', ruleQ: '', ruleTab: 'data',
+  cfgTab: 'biz', ruleQ: '', ruleTab: 'data',
   f: null, pv: 0, trial: null, trialDemo: 'ok', pubDemo: 'ok', pub: null,
-  notiTab: 'route', routeDirty: false, routes0: null, tryRule: 'r1', sendQ: '', sendSt: 'all',
-  logQ: '', logSvc: 'all', logLv: 'all', logRange: '1h', logOpen: '',
+  sendQ: '', sendSt: 'all',
   boardRange: '24h', boardSvc: 'all', boardTick: 0,
   sil: { id: '', who: [], hours: '1', why: '' },
 };
@@ -768,16 +764,14 @@ const guard = () => (isAdmin() ? '' : 'disabled title="需要「管理员」权�
 
 const NAV = [
   { id: 'alerts', name: '告警', icon: 'bell' },
-  { id: 'rules', name: '规则', icon: 'sliders' },
-  { id: 'notify', name: '通知', icon: 'send' },
-  { id: 'logs', name: '日志', icon: 'scroll' },
+  { id: 'config', name: '告警配置', icon: 'sliders' },
 ];
 function parseRoute() {
   const h = (location.hash || '#/alerts').slice(2).split('/');
   return { p: h[0] || 'alerts', a: h[1] || '', b: h[2] || '' };
 }
 const go = (h) => { S.pop = null; if (location.hash === h) render(); else location.hash = h; };
-window.addEventListener('hashchange', () => { S.pop = null; S.modal = null; S.drawer = null; S.pub = null; const r = parseRoute(); if (r.p !== 'rules' || (r.a !== 'new' && r.b !== 'edit')) { S.f = null; S.trial = null; } S.keepScroll = false; render(); });
+window.addEventListener('hashchange', () => { S.pop = null; S.modal = null; S.drawer = null; S.pub = null; const r = parseRoute(); if (r.p !== 'config' || (r.a !== 'new' && r.b !== 'edit')) { S.f = null; S.trial = null; } S.keepScroll = false; render(); });
 
 /* =====================================================================
  * 骨架
@@ -813,10 +807,8 @@ function render() {
 }
 function page(r) {
   switch (r.p) {
-    case 'alerts': return !r.a ? alertsPage() : r.a === 'history' ? historyPage() : alertDetail(r.a);
-    case 'rules': return r.a === 'new' || r.b === 'edit' ? ruleEdit(r) : r.a ? ruleDetail(r.a) : rulesPage();
-    case 'notify': return notifyPage();
-    case 'logs': return logsPage();
+    case 'alerts': return !r.a ? alertsPage() : r.a === 'history' ? historyPage() : r.a === 'sends' ? sendsPage() : alertDetail(r.a);
+    case 'config': return r.a === 'new' || r.b === 'edit' ? configEdit(r) : r.a ? configDetail(r.a) : configPage();
   }
   return '';
 }
@@ -882,7 +874,7 @@ function xTicks(o, x, W, y) {
 function drawLines(el, o) {
   const W = el.clientWidth; const H = o.h || 200; const n = o.x.length;
   const hi = Math.max(...o.series.flatMap((s) => s.d.filter((v) => v != null)), ...(o.refs || []).map((r) => r.v));
-  const { step, max } = o.max ? { step: o.step || o.max / 4, max: o.max } : niceMax(hi * 1.08);
+  const { step, max } = o.max ? { step: o.step || o.max / 4, max: o.max } : niceMax(hi * 1.08 || 4);
   const { L, T, B, R, y, grid } = frame(o, W, H, o.top, max, step);
   const x = (i) => L + (W - L - R) * (n === 1 ? 0 : i / (n - 1));
   const paths = o.series.map((s, si) => {
@@ -941,13 +933,13 @@ window.addEventListener('resize', () => { clearTimeout(drawCharts.t); drawCharts
  * 告警
  * ===================================================================== */
 const silBtn = (a, cls = 'btn sm') => (SIL[a.id] ? `<button class="${cls}" data-act="endSilence" data-id="${a.id}">${ic('bell')}取消静默</button>` : `<button class="${cls}" data-act="openSilence" data-id="${a.id}">${ic('bellOff')}静默</button>`);
-/** 一条告警下面有几家企业时，可以只静默其中几家 */
+/** 一条告警下面有几个对象时，可以只静默其中几个 */
 const silPart = (a) => { const s = SIL[a.id]; return s && a.rows && s.who.length < a.rows.length ? s.who : null; };
-const silTag = (a) => (SIL[a.id] ? `<span class="tag">${ic('bellOff')}${silPart(a) ? `已静默 ${silPart(a).length} / ${a.rows.length} 家企业` : '已静默'}</span>` : '');
+const silTag = (a) => (SIL[a.id] ? `<span class="tag">${ic('bellOff')}${silPart(a) ? `已静默 ${silPart(a).length} / ${a.rows.length} 个对象` : '已静默'}</span>` : '');
 /** 通知了谁、给这个人的是什么级别 */
 const toTags = (to) => to.map(([w, l]) => `<span class="nw to-t">${w} ${lvTag(l, 'xs')}</span>`).join('');
 function alertHead(cur) {
-  return head('告警') + tabs(cur, [['now', '当前告警', S.scene === 'blind' ? undefined : firing().length, 'href="#/alerts"'], ['history', '历史告警', undefined, 'href="#/alerts/history"']]);
+  return head('告警') + tabs(cur, [['now', '当前告警', S.scene === 'blind' ? undefined : firing().length, 'href="#/alerts"'], ['history', '历史告警', undefined, 'href="#/alerts/history"'], ['sends', '通知记录', undefined, 'href="#/alerts/sends"']]);
 }
 function alertCard(a) {
   const s = SIL[a.id];
@@ -980,7 +972,7 @@ function alertChart(a) {
   }
   if (a.id === 'a2') {
     const n = 140; const ax = axis(n, 240, 4 * 1440, true);
-    return [vhead('ad', '本月累计费用'), chart('ad', { ...ax, h: 230, max: 12000, step: 3000, series: [{ n: '远山制造', d: cumul(9640, 'yuan', n) }, { n: '星河科技', d: cumul(8210, 'xing', n) }], refLeft: true, refs: [{ v: 8000, t: '阈值 8,000 元' }], fmt: (v) => `${fmt(v)} 元`, aria: '2 家企业本月累计费用' })];
+    return [vhead('ad', '本月累计费用'), chart('ad', { ...ax, h: 230, max: 12000, step: 3000, series: [{ n: '远山制造 / 模型 A', d: cumul(9640, 'yuan', n) }, { n: '星河科技 / 模型 A', d: cumul(8210, 'xing', n) }], refLeft: true, refs: [{ v: 8000, t: '用量过高 8,000 元' }], fmt: (v) => `${fmt(v)} 元`, aria: '2 个对象本月累计费用' })];
   }
   const ax = axis(120, 0.5, 10); const w = wave(120, 0, 0.05, 'kb');
   const d = ax.x.map((_, i) => 2.62 + Math.min(1, i / 40) * 0.4 + Math.max(0, i - 40) * 0.0013 + w[i] * 0.6);
@@ -992,16 +984,16 @@ function alertDetail(id) {
   if (!a || S.scene !== 'fire') return `<div class="page">${empty('check', '该告警已恢复', '', '<a class="btn" href="#/alerts/history">查看历史告警</a>')}</div>`;
   const [h, c] = alertChart(a);
   const cost = a.id === 'a2'; const sl = SIL[a.id];
-  const more = `<div class="more">${cost ? `<button class="btn" data-act="toast" data-msg="（原型）打开报表平台「模型用量」，已按企业筛选">${ic('chart')}查看图表</button>` : `<a class="btn" href="#/board/${a.svc}">${ic('chart')}查看图表</a><button class="btn" data-act="toLogs" data-svc="${a.svc}">${ic('scroll')}查看日志</button>`}<span class="xs muted">${cost ? '报表平台「模型用量」，已按企业筛选' : '已带入服务与时间范围'}</span></div>`;
+  const more = `<div class="more">${cost ? `<button class="btn" data-act="toast" data-msg="（原型）打开报表平台「模型用量」，已按企业筛选">${ic('chart')}查看图表</button>` : `<a class="btn" href="#/board/${a.svc}">${ic('chart')}查看图表</a><a class="btn" href="logs.html#svc=${a.svc}" target="_blank" rel="noopener">${ic('scroll')}日志查询 ↗</a>`}<span class="xs muted">${cost ? '报表平台「模型用量」，已按企业筛选' : '已带入服务与时间范围'}</span></div>`;
   return `<div class="page">
     <div class="page-head ad-head"><button class="ibtn" data-go="#/alerts" title="返回">${ic('left')}</button>
       <div class="grow"><div class="row wrap"><h1>${esc(a.title)}</h1>${silTag(a)}</div>
-      <div class="sub">触发时间 ${a.since} · 已持续 ${a.dur} · 告警规则「${a.ruleId ? `<a href="#/rules/${a.ruleId}">${a.rule}</a>` : a.rule}」</div></div>
+      <div class="sub">触发时间 ${a.since} · 已持续 ${a.dur} · ${a.ruleId ? `告警配置「<a href="#/config/${a.ruleId}">${a.rule}</a>」` : `基础告警「${a.rule}」`}</div></div>
       ${silBtn(a, 'btn')}</div>
     <div class="ad-grid">
       <div class="col" style="gap:14px">
-        <div class="card"><dl class="ac-kv big" style="padding:16px"><dt>当前值</dt><dd>${esc(a.now)}</dd><dt>影响范围</dt><dd>${esc(a.hit)}</dd></dl>${more}</div>
-        ${a.rows ? `<div class="card"><div class="card-h"><h3>受影响企业</h3></div><table class="table flat"><thead><tr><th>企业</th><th class="num">本月费用</th><th>触发时间</th></tr></thead><tbody>${a.rows.map(([n, v, t]) => `<tr><td>${n}${silPart(a)?.includes(n) ? ' <span class="tag xs">已静默</span>' : ''}</td><td class="num"><b>${fmt(v)}</b> 元</td><td>${t}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <div class="card"><dl class="ac-kv big" style="padding:16px"><dt>当前值</dt><dd>${esc(a.now)}</dd><dt>影响范围</dt><dd>${esc(a.hit)}</dd>${a.cond ? `<dt>触发条件</dt><dd>${a.cond}</dd>` : ''}</dl>${more}</div>
+        ${a.rows ? `<div class="card"><div class="card-h"><h3>触发对象</h3></div><table class="table flat"><thead><tr><th>企业 / 模型</th><th class="num">模型费用</th><th class="num">调用次数</th><th>触发时间</th></tr></thead><tbody>${a.rows.map(([n, v, c, t]) => `<tr><td>${n}${silPart(a)?.includes(n) ? ' <span class="tag xs">已静默</span>' : ''}</td><td class="num nw"><b>${fmt(v)}</b> 元</td><td class="num nw"><b>${fmt(c)}</b> 次</td><td class="nw">${t}</td></tr>`).join('')}</tbody></table></div>` : ''}
         <div class="card vcard">${h}<div class="vc-b">${c}</div></div>
       </div>
       <div class="col" style="gap:14px">
@@ -1021,7 +1013,7 @@ function historyPage() {
   if (S.histBy === 'rule') {
     const m = {}; list.forEach((h) => { const k = h.title; (m[k] ||= { title: k, n: 0, who: new Set(), last: `${h.d} ${h.t}` }).n++; m[k].who.add(h.who); });
     const rows = Object.values(m).sort((a, b) => b.n - a.n); const max = rows[0]?.n || 1;
-    body = `<table class="table"><thead><tr><th>告警名称</th><th style="width:40%">触发次数</th><th>最近触发</th><th></th></tr></thead><tbody>${rows.map((r) => { const rule = RULES.find((x) => x.name === r.title); return `<tr><td><b>${r.title}</b><div class="xs muted">${[...r.who].join('、')}</div></td><td><div class="hb"><i style="width:${(r.n / max) * 100}%"></i><b>${r.n} 次</b></div></td><td class="nw">${r.last}</td><td class="acts">${rule ? `<a class="btn sm" href="#/rules/${rule.id}">查看规则</a>` : ''}</td></tr>`; }).join('')}</tbody></table>`;
+    body = `<table class="table"><thead><tr><th>告警名称</th><th style="width:40%">触发次数</th><th>最近触发</th><th></th></tr></thead><tbody>${rows.map((r) => { const rule = CFGS.find((x) => x.name === r.title); return `<tr><td><b>${r.title}</b><div class="xs muted">${[...r.who].join('、')}</div></td><td><div class="hb"><i style="width:${(r.n / max) * 100}%"></i><b>${r.n} 次</b></div></td><td class="nw">${r.last}</td><td class="acts">${rule ? `<a class="btn sm" href="#/config/${rule.id}">查看配置</a>` : ''}</td></tr>`; }).join('')}</tbody></table>`;
   } else {
     body = `<div class="card"><table class="table flat"><thead><tr><th>触发时间</th><th>告警名称</th><th>持续时间</th><th>通知</th></tr></thead><tbody>${list.map((h) => `<tr class="click" data-act="drawer" data-id="past" data-i="${HISTORY.indexOf(h)}"><td class="nw">${h.d} ${h.t}</td><td><b>${h.title}</b><div class="xs muted">${h.who}</div></td><td class="nw">${h.dur}</td><td>${h.no ? `<span class="muted">${h.no}</span>` : toTags(h.to)}</td></tr>`).join('')}</tbody></table>${list.length ? pager(list.length) : ''}</div>`;
   }
@@ -1032,249 +1024,369 @@ function historyPage() {
 }
 
 /* =====================================================================
- * 规则
+ * 条件：解析、计算、翻成中文。支持 > >= < <= == !=，+ - * /，and、or、括号
+ * ===================================================================== */
+const CMP = { '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '==': (a, b) => a === b, '!=': (a, b) => a !== b };
+const ARI = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b === 0 ? NaN : a / b) };
+function parseExpr(src, vals) {
+  const toks = [...String(src).matchAll(/>=|<=|==|!=|[><()+\-*/]|\d+(?:\.\d+)?|[A-Za-z_]\w*|\S/g)].map((m) => m[0]);
+  let i = 0; let used = 0;
+  const fail = (t) => { throw new Error(t); };
+  const word = (w) => (toks[i] || '').toLowerCase() === w;
+  const need = (n, t) => (n.t === t ? n : fail(t === 'b' ? 'and、or 两侧都要是完整的条件，例如 a > 1 and b > 2' : '比较的结果不能再参与计算或比较，多个条件请用 and 或 or 连接'));
+  const chain = (next, w) => () => { let l = next(); while (word(w)) { need(l, 'b'); i++; l = { k: w, t: 'b', l, r: need(next(), 'b') }; } return l; };
+  const left = (next, ops) => () => { let l = next(); while (ops.includes(toks[i])) { const op = toks[i++]; l = { k: 'ari', op, t: 'n', l: need(l, 'n'), r: need(next(), 'n') }; } return l; };
+  const atom = () => {
+    const x = toks[i++];
+    if (x === undefined || /^(and|or)$/i.test(x)) fail('条件不完整');
+    if (x === '(') { const e = any(); if (toks[i++] !== ')') fail('缺少右括号'); return { k: 'par', t: e.t, e }; }
+    if (/^\d/.test(x)) return { k: 'num', t: 'n', v: +x };
+    if (x === '-' && /^\d/.test(toks[i] || '')) return { k: 'num', t: 'n', v: -toks[i++] };
+    if (/^[A-Za-z_]/.test(x)) { const v = vals.find((d) => d.col === x); if (!v) fail(`未找到指标「${x}」，请先在指标配置中添加`); used++; return { k: 'id', t: 'n', c: x }; }
+    return fail(x === '=' ? '判断相等请使用 ==' : /[><=!]|[-+*/)]/.test(x) ? `「${x}」的位置不正确` : `无法识别「${x}」`);
+  };
+  const add = left(left(atom, ['*', '/']), ['+', '-']);
+  const cmp = () => { const l = add(); if (!CMP[toks[i]]) return l; const op = toks[i++]; const n = { k: 'cmp', op, t: 'b', l: need(l, 'n'), r: need(add(), 'n') }; if (CMP[toks[i]]) fail('不支持连续比较，请用 and 连接'); return n; };
+  const any = chain(chain(cmp, 'and'), 'or');
+  try {
+    if (!toks.length) fail('请填写触发条件');
+    const ast = any();
+    if (i < toks.length) fail(toks[i] === '=' ? '判断相等请使用 ==' : toks[i] === ')' ? '缺少左括号' : `「${toks[i]}」前缺少运算符，或无法识别`);
+    if (ast.t !== 'b') fail('缺少比较，例如 > 8000');
+    if (!used) fail('条件中至少使用一个指标');
+    return { ast };
+  } catch (e) { return { err: e.message }; }
+}
+function calc(n, row) {
+  switch (n.k) {
+    case 'num': return n.v;
+    case 'id': return row[n.c];
+    case 'par': return calc(n.e, row);
+    case 'ari': return ARI[n.op](calc(n.l, row), calc(n.r, row));
+    case 'and': return calc(n.l, row) && calc(n.r, row);
+    case 'or': return calc(n.l, row) || calc(n.r, row);
+    default: { const a = calc(n.l, row); const b = calc(n.r, row); return Number.isNaN(a) || Number.isNaN(b) ? false : CMP[n.op](a, b); }   // 除数是 0 的不触发
+  }
+}
+const dec = (v) => fmt(+v, +v % 1 ? (Math.round(v * 100) % 10 ? 2 : 1) : 0);
+/** 单位跟着算：元 ÷ 次 = 元/次，同单位相除没有单位 */
+function unitOf(n, vals) {
+  if (n.k === 'id') return vals.find((v) => v.col === n.c)?.unit || '';
+  if (n.k === 'par') return unitOf(n.e, vals);
+  if (n.k !== 'ari') return '';
+  const a = unitOf(n.l, vals); const b = unitOf(n.r, vals);
+  return n.op === '/' ? (a && b ? (a === b ? '' : `${a}/${b}`) : a) : n.op === '*' ? a || b : a;
+}
+function say(n, vals, unit = '') {
+  switch (n.k) {
+    case 'num': return `${dec(n.v)}${unit ? ` ${unit}` : ''}`;
+    case 'id': return vals.find((v) => v.col === n.c)?.name || n.c;
+    case 'par': return `（${say(n.e, vals, unit)}）`;
+    case 'ari': return `${say(n.l, vals)} ${{ '*': '×', '/': '÷' }[n.op] || n.op} ${say(n.r, vals)}`;
+    case 'and': case 'or': return `${say(n.l, vals)} ${n.k === 'and' ? '且' : '或'} ${say(n.r, vals)}`;
+    default: return `${say(n.l, vals, n.l.k === 'num' ? unitOf(n.r, vals) : '')} ${{ '>=': '≥', '<=': '≤', '==': '=', '!=': '≠' }[n.op] || n.op} ${say(n.r, vals, n.r.k === 'num' ? unitOf(n.l, vals) : '')}`;
+  }
+}
+const condText = (r, c) => { const p = parseExpr(r.expr, c.vals); return p.err ? r.expr : say(p.ast, c.vals); };
+const holdText = (h) => HOLD.find(([k]) => +k === +h)[1];
+
+/* =====================================================================
+ * 告警配置：列表
  * ===================================================================== */
 const RSTATE = {
   on: (r) => (r.bad ? `<span class="tag warning" title="${esc(r.bad)}">${ic('alert')}执行失败</span>` : `<span class="tag success">${ic('check')}已启用</span>`),
   off: () => '<span class="tag">已停用</span>', draft: () => '<span class="tag blue">草稿</span>',
 };
-const limText = (r) => `<span class="nw">${r.dir === 'gt' ? '&gt;' : '&lt;'} ${dec(r.th)} ${esc(r.unit)}</span>`;
-const srcText = (r) => (r.src === 'sql' ? `SQL · ${DBS[r.db]}` : 'PromQL');
-function rulesPage() {
-  const q = S.ruleQ.trim();
-  const top = head('规则', S.ruleKind === 'biz' ? `<button class="btn primary" data-go="#/rules/new" ${guard()}>${ic('plus')}新建规则</button>` : '')
-    + `<div class="toolbar">${seg('ruleKind', [['biz', '业务规则', RULES.length], ['base', '基础规则', BASE.length]])}<span class="sp"></span>${searchBox('搜索规则名称', 'ruleQ', 220)}</div>`;
-  if (S.ruleKind === 'base') {
+const isFiring = (c) => c.state === 'on' && firing().some((a) => a.ruleId === c.id);
+const srcText = (c) => (c.src === 'sql' ? 'SQL · StarRocks' : 'PromQL · Prometheus');
+const toOnce = (c) => [...new Set(c.routes.map((t) => toName(t.who)))];
+const seriesOf = (c) => rowsOf(c).length * c.vals.length;
+function configPage() {
+  const T = S.cfgTab; const q = S.ruleQ.trim();
+  const right = { biz: `<button class="btn primary" data-go="#/config/new" ${guard()}>${ic('plus')}新建告警配置</button>`, base: '', chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}新建渠道</button>` }[T];
+  const tab = (k, t, n) => [k, t, n, `data-act="setS" data-k="cfgTab" data-v="${k}"`];
+  const top = head('告警配置', right) + tabs(T, [tab('biz', '业务告警', CFGS.length), tab('base', '基础告警', BASE.length), tab('chan', '通知渠道', CHANNELS.length)]);
+  if (T === 'chan') return `<div class="page">${top}${chanTab()}</div>`;
+  const bar = `<div class="toolbar">${searchBox('搜索名称', 'ruleQ', 220)}${T === 'base' ? '<span class="sm muted">监控平台自身的可用性。在代码仓库中维护、随部署更新，此处只读。</span>' : ''}</div>`;
+  const none = `<div class="card">${empty('search', '暂无匹配结果', '请调整关键词')}</div>`;
+  if (T === 'base') {
     const list = BASE.filter((b) => !q || (b.name + b.cond).includes(q));
-    return `<div class="page">${top}<div class="sm muted" style="margin:-4px 0 12px">监控平台自身的可用性。规则在代码仓库中维护、随部署更新，此处只读。</div>
-      ${list.length ? `<table class="table"><thead><tr><th>规则名称</th><th>触发条件</th><th>持续时间</th><th>近 7 天触发</th></tr></thead><tbody>${list.map((b) => `<tr class="click" data-act="drawer" data-id="base" data-b="${b.id}"><td><b>${b.name}</b></td><td>${b.cond}</td><td class="nw">${b.hold}</td><td class="nw">${b.live && S.scene === 'fire' ? '<span class="tag danger xs">触发中</span>' : b.week ? `${b.week} 次` : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : `<div class="card">${empty('search', '暂无匹配的规则', '请调整关键词')}</div>`}</div>`;
+    return `<div class="page">${top}${bar}${list.length ? `<table class="table"><thead><tr><th>名称</th><th>触发条件</th><th>持续时间</th><th>近 7 天触发</th></tr></thead><tbody>${list.map((b) => `<tr class="click" data-act="drawer" data-id="base" data-b="${b.id}"><td><b>${b.name}</b></td><td>${b.cond}</td><td class="nw">${b.hold}</td><td class="nw">${b.live && S.scene === 'fire' ? '<span class="tag danger xs">触发中</span>' : b.week ? `${b.week} 次` : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : none}</div>`;
   }
-  const list = RULES.filter((r) => !q || r.name.includes(q));
-  return `<div class="page">${top}
-    ${list.length ? `<div class="card"><table class="table flat"><thead><tr><th>规则名称</th><th>数据来源</th><th>触发条件</th><th title="查询结果中最接近阈值的一条">当前值</th><th>近 7 天触发</th><th>状态</th><th></th></tr></thead><tbody>
-      ${list.map((r) => `<tr class="click" data-go="${r.state === 'draft' ? `#/rules/${r.id}/edit` : `#/rules/${r.id}`}">
-        <td><b>${esc(r.name)}</b>${r.bad ? `<div class="xs warn-t">${esc(r.bad)}</div>` : ''}</td><td class="nw sm">${srcText(r)}</td><td class="sm">${limText(r)}</td>
-        <td>${r.last && r.state === 'on' ? `${r.firing && S.scene === 'fire' ? `<b class="bad-t">${r.last[1]}</b>` : r.last[1]}<div class="xs muted">${r.last[0]}</div>` : '<span class="muted">—</span>'}</td>
-        <td class="nw">${r.firing && S.scene === 'fire' ? '<span class="tag danger xs">触发中</span> ' : ''}${r.week ? `${r.week} 次` : '<span class="muted">—</span>'}</td>
-        <td>${RSTATE[r.state](r)}</td><td class="acts"><button class="ibtn sm" data-pop="ruleMenu" data-id="${r.id}" title="更多操作">${ic('more')}</button></td></tr>`).join('')}
-    </tbody></table><div class="pager"><span class="sm muted">共 ${list.length} 条</span><span class="sp"></span><span class="sm muted" title="查询结果的每一行对应 Prometheus 中的一条时间序列">SQL 指标序列数 161 / 3,000</span></div></div>`
-      : `<div class="card">${empty('search', '暂无匹配的规则', '请调整关键词')}</div>`}</div>`;
+  const list = CFGS.filter((r) => !q || r.name.includes(q));
+  const used = CFGS.filter((c) => c.state === 'on' && c.src === 'sql').reduce((a, c) => a + seriesOf(c), 0);
+  return `<div class="page">${top}${bar}
+    ${list.length ? `<div class="card"><table class="table flat"><thead><tr><th>名称</th><th>指标</th><th>告警规则</th><th>通知</th><th>近 7 天触发</th><th>状态</th><th></th></tr></thead><tbody>
+      ${list.map((c) => `<tr class="click" data-go="#/config/${c.id}${c.state === 'draft' ? '/edit' : ''}">
+        <td><b>${esc(c.name)}</b>${c.bad ? `<div class="xs warn-t">${esc(c.bad)}</div>` : ''}</td>
+        <td class="sm">${c.vals.map((v) => esc(v.name)).join('、')}<div class="xs muted">${c.dims.length ? `按${c.dims.map((d) => esc(d.name)).join('、')}` : '不分组'} · ${c.src === 'sql' ? 'SQL' : 'PromQL'}</div></td>
+        <td class="sm">${c.rules.map((r) => `<div>${esc(condText(r, c))}</div>`).join('')}</td>
+        <td class="sm">${toOnce(c).join('、') || '<span class="muted">—</span>'}</td>
+        <td class="nw">${isFiring(c) ? '<span class="tag danger xs">触发中</span> ' : ''}${c.week ? `${c.week} 次` : '<span class="muted">—</span>'}</td>
+        <td>${RSTATE[c.state](c)}</td><td class="acts"><button class="ibtn sm" data-pop="ruleMenu" data-id="${c.id}" title="更多操作">${ic('more')}</button></td></tr>`).join('')}
+    </tbody></table><div class="pager"><span class="sm muted">共 ${list.length} 条</span><span class="sp"></span><span class="sm muted" title="查询结果的行数 × 值的个数，每一条对应 Prometheus 中的一条时间序列">SQL 指标序列数 ${fmt(used)} / 3,000</span></div></div>` : none}</div>`;
 }
 
-/* ---------- 一条规则 ---------- */
-const sentence = (r) => `${r.dir === 'gt' ? '大于' : '小于'} ${dec(r.th)} ${esc(r.unit)}${+r.hold ? `，持续 ${r.hold} 分钟` : ''}`;
-const routeFor = (ruleId) => ROUTES.findIndex((n) => n.rules.includes('*') || n.rules.includes(ruleId));
-/** 这条规则触发以后通知谁：没有命中的走默认策略 */
-function whoGets(ruleId) { const i = routeFor(ruleId); return { i, name: i < 0 ? '默认策略' : `策略 ${i + 1}`, to: (i < 0 ? DEF : ROUTES[i]).to }; }
-const toLine = (t) => `<div class="to-l"><span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span><span class="muted">${repText(t.repeat)}，${WHEN[t.when]}</span></div>`;
-function resultRows(r) {
-  if (r.id === 'r1') return COST_ROWS;
-  if (r.id === 'r2') return [{ who: 'knowledge 副本 1', v: 3.12 }, { who: 'knowledge 副本 2', v: 2.21 }];
-  if (r.id === 'r3') return [{ who: '全平台', v: 0 }];
-  if (r.id === 'r5') return [{ who: '全平台', v: 14 }];
-  const rr = rnd(31); const n = ['周报助手', '合同审查', '客服助手', '招聘助手', '代码评审', '会议纪要', '数据分析', '报销助手'];
-  return Array.from({ length: 118 }, (_, i) => ({ who: n[i] || `演示智能体 ${pad(i + 1)}`, v: Math.max(0, Math.round(86 * Math.exp(-i / 14) * (0.8 + rr() * 0.2))) })).map((x, i) => (i ? x : { ...x, v: 86 }));
+/* ---------- 查询结果 ---------- */
+/** SQL 返回哪些列；PromQL 按哪些标签分组。真实产品里由试运行返回，原型从语句里认 */
+function colsOf(f) {
+  if (f.src === 'promql') return (f.q.match(/by\s*\(([^)]*)\)/i)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const body = f.q.match(/select([\s\S]+?)\bfrom\b/i)?.[1]; if (!body) return [];
+  const parts = []; let deep = 0; let cur = '';
+  for (const ch of body) { if (ch === '(') deep++; if (ch === ')') deep--; if (ch === ',' && !deep) { parts.push(cur); cur = ''; } else cur += ch; }
+  return [...parts, cur].map((p) => p.trim().match(/([A-Za-z_]\w*)$/)?.[1]).filter(Boolean);
 }
-const over = (r, v) => r.th !== '' && r.th != null && (r.dir === 'gt' ? v > +r.th : v < +r.th);
-const dec = (v) => fmt(+v, +v % 1 ? (Math.round(v * 100) % 10 ? 2 : 1) : 0);
-function rowsTable(r, rows, shown = 8, unit = r.unit) {
-  return `<table class="table flat rows-t"><thead><tr><th>${r.id === 'r1' || r.who === 'tenant' ? '企业' : r.id === 'r4' ? '智能体' : '名称'}</th><th class="num">当前值</th><th>状态</th></tr></thead><tbody>${rows.slice(0, shown).map((x) => { const l = over(r, x.v); return `<tr><td>${esc(x.who)}</td><td class="num">${l ? '<b>' : ''}${dec(x.v)}${l ? '</b>' : ''} ${esc(unit)}</td><td>${l ? '<span class="tag danger xs">触发</span>' : '<span class="muted">正常</span>'}</td></tr>`; }).join('')}</tbody></table>`;
+function rowsOf(f) {
+  const cols = colsOf(f);
+  if (f.src === 'promql') {
+    const k = f.vals[0]?.col || 'value';
+    if (!cols.length) return [{ [k]: f.id === 'r5' ? 14 : f.id === 'r6' ? 4920 : 3.12 }];
+    return [3.12, 2.21].map((v, i) => ({ ...Object.fromEntries(cols.map((c) => [c, `knowledge 副本 ${i + 1}`])), [k]: v }));
+  }
+  const src = cols.includes('agent_cost') ? AGENTS : cols.includes('new_tenants') ? [{ new_tenants: 0 }] : USAGE;
+  const keys = cols.filter((c) => (c in src[0] && typeof src[0][c] === 'string') || (!(c in src[0]) && isDimCol(c)));
+  const day = src === USAGE && /biz_date\s*=\s*curdate/i.test(f.q) ? 12 : 1;                   // 「当日」比「本月」小一截
+  const m = new Map();
+  src.forEach((r) => {
+    const id = keys.map((c) => r[c]).join('|'); const o = m.get(id) || Object.fromEntries(keys.map((c) => [c, r[c] ?? '其他'])); m.set(id, o);
+    cols.filter((c) => !keys.includes(c)).forEach((c) => { o[c] = (o[c] || 0) + (typeof r[c] === 'number' ? r[c] : r.model_calls || 1) / day; });
+  });
+  const out = [...m.values()]; out.forEach((o) => Object.keys(o).forEach((c) => { if (typeof o[c] === 'number') o[c] = Math.round(o[c]); }));
+  const by = cols.find((c) => !keys.includes(c)); return by ? out.sort((a, b) => b[by] - a[by]) : out;
 }
-function ruleDetail(id) {
-  const r = ruleOf(id); if (!r) return `<div class="page">${empty('sliders', '规则不存在', '', '<a class="btn" href="#/rules">返回规则列表</a>')}</div>`;
-  const rows = resultRows(r);
-  const w = whoGets(r.id);
-  const T = S.ruleTab;
-  let body;
-  if (T === 'ver') body = `<table class="table"><thead><tr><th>版本</th><th>变更内容</th><th>发布人</th><th>发布时间</th><th></th></tr></thead><tbody>${r.versions.map((v, i) => `<tr><td class="nw"><b>v${v.v}</b> ${i ? '' : '<span class="tag success xs">当前版本</span>'}</td><td>${v.what}</td><td class="nw">${pav(v.by, 22)} ${v.by}</td><td class="nw">${v.at}</td><td class="acts">${i ? `<button class="btn sm" data-act="modal" data-id="revert" data-r="${r.id}" data-v="${v.v}" ${guard()}>${ic('undo')}回滚到此版本</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+const whoOf = (f, row) => (f.dims.length ? f.dims.map((d) => row[d.col] ?? '—').join(' / ') : '全平台');
+const valText = (f, row, v) => `${dec(row[v.col] ?? 0)} ${esc(v.unit)}`;
+/** 每一行触发了哪几条规则 */
+function hitsOf(f, rows = rowsOf(f)) {
+  const asts = f.rules.map((r) => parseExpr(r.expr, f.vals).ast);
+  return rows.map((row) => ({ row, by: f.rules.filter((_, i) => asts[i] && calc(asts[i], row)) }));
+}
+function resultTable(f, rows, n) {
+  return `<table class="table flat rows-t"><thead><tr>${f.dims.map((d) => `<th>${esc(d.name || d.col || '—')}</th>`).join('') || '<th>范围</th>'}${f.vals.map((v) => `<th class="num">${esc(v.name || v.col || '—')}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, n).map((r) => `<tr>${f.dims.map((d) => `<td>${esc(r[d.col] ?? '—')}</td>`).join('') || '<td>全平台</td>'}${f.vals.map((v) => `<td class="num nw">${valText(f, r, v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function hitTable(f, list, n) {
+  return `<table class="table flat rows-t"><thead><tr><th>${f.dims.map((d) => esc(d.name)).join(' / ') || '范围'}</th>${f.vals.map((v) => `<th class="num">${esc(v.name)}</th>`).join('')}<th>状态</th></tr></thead><tbody>${list.slice(0, n).map(({ row, by }) => `<tr><td>${esc(whoOf(f, row))}</td>${f.vals.map((v) => `<td class="num nw">${by.length ? '<b>' : ''}${valText(f, row, v)}${by.length ? '</b>' : ''}</td>`).join('')}<td>${by.map((r) => `<span class="tag danger xs">${esc(r.name)}</span>`).join(' ') || '<span class="muted">正常</span>'}</td></tr>`).join('')}</tbody></table>`;
+}
+const byHit = (l) => [...l].sort((a, b) => b.by.length - a.by.length);
+/** 只有一个比较、右边是数时，图上能画一条阈值线 */
+function lineOf(f) { return f.rules.map((r) => { const a = parseExpr(r.expr, f.vals).ast; return a?.k === 'cmp' && a.l.k === 'id' && a.r.k === 'num' && a.l.c === f.vals[0].col ? { v: a.r.v, t: `${r.name} ${dec(a.r.v)} ${f.vals[0].unit}` } : null; }).filter(Boolean); }
+
+/* =====================================================================
+ * 一条配置：看
+ * ===================================================================== */
+const routeLine = (t, c) => `<div class="to-l"><span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span><span class="muted">${esc(matchText(t, c))}；${repText(t.repeat)}，${WHEN[t.when]}</span></div>`;
+function matchText(t, c) {
+  const r = t.rule === '*' ? '全部规则' : `规则「${c.rules.find((x) => x.id === t.rule)?.name || '未选择'}」`;
+  return t.dim ? `${r}，且${c.dims.find((d) => d.col === t.dim)?.name || t.dim}为 ${t.val || '…'}` : r;
+}
+function configDetail(id) {
+  const c = cfgOf(id); if (!c) return `<div class="page">${empty('sliders', '配置不存在', '', '<a class="btn" href="#/config">返回列表</a>')}</div>`;
+  const T = S.ruleTab; const rows = rowsOf(c); let body;
+  if (T === 'ver') body = `<table class="table"><thead><tr><th>版本</th><th>变更内容</th><th>发布人</th><th>发布时间</th><th></th></tr></thead><tbody>${c.versions.map((v, i) => `<tr><td class="nw"><b>v${v.v}</b> ${i ? '' : '<span class="tag success xs">当前版本</span>'}</td><td>${esc(v.what)}</td><td class="nw">${pav(v.by, 22)} ${v.by}</td><td class="nw">${v.at}</td><td class="acts">${i ? `<button class="btn sm" data-act="modal" data-id="revert" data-r="${c.id}" data-v="${v.v}" ${guard()}>${ic('undo')}回滚到此版本</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
   else if (T === 'hist') {
-    const h = HISTORY.filter((x) => x.title === r.name );
-    const live = firing().find((a) => a.ruleId === r.id);
+    const h = HISTORY.filter((x) => x.title === c.name); const live = firing().find((a) => a.ruleId === c.id);
     body = h.length || live ? `<table class="table"><thead><tr><th>触发时间</th><th>持续时间</th><th>通知</th></tr></thead><tbody>${live ? `<tr class="click" data-go="#/alerts/${live.id}"><td class="nw">${live.since}</td><td><span class="tag danger xs">触发中</span> ${live.dur}</td><td>${toTags(live.to)}</td></tr>` : ''}${h.map((x) => `<tr><td class="nw">${x.d} ${x.t}</td><td>${x.dur}</td><td>${x.no ? `<span class="muted">${x.no}</span>` : toTags(x.to)}</td></tr>`).join('')}</tbody></table>` : `<div class="card">${empty('bell', '暂无触发记录')}</div>`;
   } else {
-    const n = rows.length; const sh = Math.min(8, n);
-    const top = rows[0]; const pr = r.src === 'promql';
+    const list = byHit(hitsOf(c, rows)); const sh = Math.min(8, rows.length); const v = c.vals[0]; const top = rows[0]; const now = top[v.col]; const who = whoOf(c, top);
     const N = 96; const ax = axis(N, 15, 240);
-    const d = r.id === 'r1' ? cumul(1, 'last', N).map((x, i) => 9310 + 330 * x) : r.id === 'r2' ? wave(N, 2.55, 0.22, 'r2d', { every: 38, peak: 0.6 }).map((v, i) => (i > 90 ? 3.02 + (i - 91) * 0.025 : v)) : wave(N, top.v * 0.7, top.v * 0.25, r.id).map((v, i) => (i === N - 1 ? top.v : v));
-    const refs = r.th < Math.max(...d) * 6 ? [{ v: r.th, t: `阈值 ${dec(r.th)} ${r.unit}` }] : [];
-    body = `<div class="rd-grid"><div class="card"><div class="card-h"><h3>最近一次执行结果</h3><span class="sp"></span><span class="sm muted">${r.state === 'on' ? `执行时间 ${r.ran}${r.cost ? `，耗时 ${r.cost}` : ''}` : '规则已停用，不再执行'}</span></div>${rowsTable(r, rows, sh)}${pager(n, sh)}</div>
-      <div class="card vcard">${vhead('rd', `${top.who}，近 24 小时`)}<div class="vc-b">${chart('rd', { ...ax, h: 262, series: [{ n: top.who, d }], refs, fmt: (v) => `${dec(+v.toFixed(2))} ${r.unit}`, aria: `${top.who} 近 24 小时` })}</div></div></div>`;
+    const d = c.id === 'r1' ? cumul(1, 'last', N).map((x) => now - 330 + 330 * x) : c.id === 'r2' ? wave(N, 2.55, 0.22, 'r2d', { every: 38, peak: 0.6 }).map((x, i) => (i > 90 ? 3.02 + (i - 91) * 0.025 : x)) : wave(N, now * 0.7, now * 0.25, c.id).map((x, i) => (i === N - 1 ? now : x));
+    const refs = lineOf(c).filter((l) => l.v < Math.max(...d) * 6);
+    body = `<div class="rd-grid"><div class="card"><div class="card-h"><h3>最近一次执行结果</h3><span class="sp"></span><span class="sm muted">${c.state === 'on' ? `执行时间 ${c.ran}${c.cost ? `，耗时 ${c.cost}` : ''}` : '配置已停用，不再执行'}</span></div>${hitTable(c, list, sh)}${pager(rows.length, sh)}</div>
+      <div class="card vcard">${vhead('rd', `${esc(v.name)}：${esc(who)}，近 24 小时`)}<div class="vc-b">${chart('rd', { ...ax, h: 262, series: [{ n: who, d }], refs, fmt: (x) => `${dec(+x.toFixed(2))} ${v.unit}`, aria: `${v.name} 近 24 小时` })}</div></div></div>`;
   }
+  const tab = (k, t, n) => [k, t, n, `data-act="setS" data-k="ruleTab" data-v="${k}"`];
   return `<div class="page">
-    <div class="page-head" style="align-items:flex-start"><button class="ibtn" data-go="#/rules" title="返回">${ic('left')}</button>
-      <div class="grow"><div class="row wrap"><h1>${esc(r.name)}</h1>${RSTATE[r.state](r)}${r.ver ? `<span class="tag">v${r.ver}</span>` : ''}</div>${r.offBy ? `<div class="sub">${r.offBy}</div>` : ''}</div>
-      ${r.state === 'off' ? `<button class="btn" data-act="ruleOn" data-id="${r.id}" ${guard()}>${ic('power')}启用</button>` : ''}<button class="btn primary" data-go="#/rules/${r.id}/edit" ${guard()}>${ic('pencil')}编辑</button><button class="ibtn" data-pop="ruleMenu" data-id="${r.id}" title="更多操作">${ic('more')}</button></div>
-    ${r.bad ? `<div style="margin-bottom:14px">${alertBox('warning', `${esc(r.bad)}。连续失败 3 次将触发「业务告警链路异常」。`)}</div>` : ''}
+    <div class="page-head" style="align-items:flex-start"><button class="ibtn" data-go="#/config" title="返回">${ic('left')}</button>
+      <div class="grow"><div class="row wrap"><h1>${esc(c.name)}</h1>${RSTATE[c.state](c)}${c.ver ? `<span class="tag">v${c.ver}</span>` : ''}</div>${c.offBy ? `<div class="sub">${c.offBy}</div>` : ''}</div>
+      ${c.state === 'off' ? `<button class="btn" data-act="ruleOn" data-id="${c.id}" ${guard()}>${ic('power')}启用</button>` : ''}<button class="btn primary" data-go="#/config/${c.id}/edit" ${guard()}>${ic('pencil')}编辑</button><button class="ibtn" data-pop="ruleMenu" data-id="${c.id}" title="更多操作">${ic('more')}</button></div>
+    ${c.bad ? `<div style="margin-bottom:14px">${alertBox('warning', `${esc(c.bad)}。连续失败 3 次将触发「业务告警链路异常」。`)}</div>` : ''}
     <div class="card pad" style="margin-bottom:18px"><dl class="kv">
-      <dt>触发条件</dt><dd>${sentence(r)}</dd>
-      <dt>数据来源</dt><dd>${r.src === 'sql' ? `SQL 查询（${DBS[r.db]}），执行周期 ${r.every} 分钟` : 'PromQL 查询（Prometheus）'}<a data-act="drawer" data-id="query" data-r="${r.id}">查看语句</a></dd>
-      <dt>通知</dt><dd class="to-d">${w.to.map(toLine).join('')}<a href="#/notify">${w.name}</a></dd></dl></div>
-    ${tabs(T, [['data', '执行结果', undefined, 'data-act="setS" data-k="ruleTab" data-v="data"'], ['hist', '触发记录', undefined, 'data-act="setS" data-k="ruleTab" data-v="hist"'], ['ver', '版本记录', r.versions.length, 'data-act="setS" data-k="ruleTab" data-v="ver"']])}
+      <dt>指标</dt><dd class="to-d"><div class="to-l"><span>${c.vals.map((v) => `${esc(v.name)}（${esc(v.unit)}）`).join('、')}</span><span class="muted">${c.dims.length ? `按${c.dims.map((x) => esc(x.name)).join('、')}分组` : '不分组'}</span></div><div class="to-l"><span class="muted">${srcText(c)}，每 ${EVERY.find(([k]) => k === +c.every)[1]}执行</span><a data-act="drawer" data-id="query" data-r="${c.id}">查看语句</a></div></dd>
+      <dt>告警规则</dt><dd class="to-d">${c.rules.map((r) => `<div class="to-l"><b>${esc(r.name)}</b><span>${esc(condText(r, c))}</span><span class="muted">${holdText(r.hold)}</span></div>`).join('')}</dd>
+      <dt>通知路由</dt><dd class="to-d">${c.routes.map((t) => routeLine(t, c)).join('')}</dd></dl></div>
+    ${tabs(T, [tab('data', '执行结果'), tab('hist', '触发记录'), tab('ver', '版本记录', c.versions.length)])}
     ${body}</div>`;
 }
 
-/* ---------- 新建、修改：左边写，右边马上看到结果 ---------- */
-function newForm(r) {
-  return r ? { id: r.id, name: r.name, src: r.src, db: r.db || 'modelgateway', q: r.q, every: r.every || 5, dir: r.dir, th: r.th ?? '', unit: r.unit, hold: r.hold, who: r.id === 'r1' ? 'tenant' : 'name' }
-    : { id: '', name: '', src: 'sql', db: 'modelgateway', q: '', every: 5, dir: 'gt', th: '', unit: '元', hold: 0, who: 'tenant' };
-}
-/** 演示控制里的「填一个例子」 */
-const EXAMPLE = { name: '企业当日模型费用偏高', q: SQL1.replace("'month'", "'day'"), th: 600 };
-/** 数字框里打出来的是字，比较有没有改过之前先统一成字 */
-const snap = (f) => JSON.stringify(Object.entries(f).map(([k, v]) => [k, String(v)]));
-function trialRows(f) { return !f.id ? COST_ROWS.map((x) => ({ ...x, v: Math.round(x.v / 12) })) : resultRows(ruleOf(f.id)); }
-/** 过去 7 天的数重算一遍：哪几段超了 */
-function replay(f) {
-  const n = 168; const ax = axis(n, 60, 1440, true);
-  const up = [[82, 0.62], [37, 0.6], [18, 0.68], [5, 0.74], [0, 0.6]];   // 和「以前的」里记的那几次对得上：几小时前、冲多高
-  const d = wave(n, 2.5, 0.16, 'replay').map((v, i) => v + Math.max(0, ...up.map(([h, p]) => p * (1 - Math.abs(n - 1 - h - i) / 3))));
-  d[n - 1] = 3.12;
-  const t = f.th === '' ? NaN : +f.th; const segs = []; let s = -1;
-  d.forEach((v, i) => { const o = f.dir === 'gt' ? v > t : v < t; if (o && s < 0) s = i; if ((!o || i === n - 1) && s >= 0) { segs.push([s, i]); s = -1; } });
-  return { ax, d, segs };
-}
+/* =====================================================================
+ * 一条配置：新建、修改。一页三块：指标 → 规则 → 通知，左边填，右边马上看到结果
+ * ===================================================================== */
+const PICK = ['id', 'name', 'src', 'q', 'every', 'dims', 'vals', 'rules', 'routes'];
+const NEW_TO = () => R('c1', 'today', 'daily', 'day');
+const newForm = (c) => (c ? JSON.parse(JSON.stringify(Object.fromEntries(PICK.map((k) => [k, c[k]])))) : { id: '', name: '', src: 'sql', q: '', every: 5, dims: [], vals: [], rules: [{ id: 'A', name: '规则 1', expr: '', hold: 0 }], routes: [NEW_TO()] });
+/** 演示控制里的「填充示例」 */
+const EXAMPLE = () => ({ name: '企业当日模型费用偏高', q: SQL1.replace(">= date_trunc('month', curdate())", '= curdate()'), dims: JSON.parse(JSON.stringify(CFGS[0].dims)), vals: JSON.parse(JSON.stringify(CFGS[0].vals)), rules: [{ id: 'A', name: '用量过高', expr: 'model_cost > 600 and model_calls > 3000', hold: 0 }], routes: [R(TENANT_ADMIN, 'now', 'once', 'day'), R('c1', 'today', 'daily', 'day', '*', 'tenant_uuid', '远山制造')] });
+/** 输入框里打出来的都是字，比较有没有改过之前先统一成字 */
+const snap = (f) => JSON.stringify(f, (k, v) => (typeof v === 'number' ? String(v) : v));
+const fresh = (f) => { const T = S.trial; return !!T && !T.busy && T.q === f.q && T.src === f.src; };
+const ready = (f) => fresh(f) && !S.trial.err;
+/** 返回了、但还没说是维度还是值的列 */
+const loose = (f) => colsOf(f).filter((c) => ![...f.dims, ...f.vals].some((x) => x.col === c));
+const dupRows = (f) => { const k = rowsOf(f).map((r) => f.dims.map((d) => r[d.col]).join('|')); return k.length - new Set(k).size; };
+const repeats = (a) => new Set(a).size < a.length;
 function problems(f) {
-  const p = []; const T = S.trial;
-  if (!f.name.trim()) p.push('规则名称');
-  if (!f.q.trim()) p.push(f.src === 'sql' ? 'SQL' : 'PromQL');
-  if (!T || T.q !== f.q || T.db !== f.db || T.src !== f.src) p.push('完成试运行');
-  else if (T.err) p.push('试运行通过');
-  if (f.th === '' || Number.isNaN(+f.th)) p.push('阈值');
-  return p;
+  const p1 = []; const p2 = []; const p3 = []; const cols = colsOf(f);
+  if (!f.q.trim()) p1.push(f.src === 'sql' ? 'SQL 语句' : 'PromQL 语句');
+  else if (!fresh(f)) p1.push('试运行'); else if (S.trial.err) p1.push('试运行通过');
+  if (!f.vals.length) p1.push('至少一个值');
+  if ([...f.dims, ...f.vals].some((x) => !x.col || !x.name.trim())) p1.push('维度和值的列、名称');
+  if (repeats([...f.dims, ...f.vals].map((x) => x.col))) p1.push('重复使用的列');
+  if (ready(f) && [...f.dims, ...(f.src === 'sql' ? f.vals : [])].some((x) => x.col && !cols.includes(x.col))) p1.push('查询结果中不存在的列');
+  if (ready(f) && (loose(f).length || dupRows(f))) p1.push('未指定用途的列');
+  if (!f.rules.length) p2.push('至少一条规则');
+  if (f.rules.some((r) => !r.name.trim())) p2.push('规则名称');
+  if (f.rules.some((r) => parseExpr(r.expr, f.vals).err)) p2.push('触发条件');
+  if (!f.routes.length) p3.push('至少一条路由');
+  if (f.routes.some((t) => t.rule !== '*' && !f.rules.some((r) => r.id === t.rule))) p3.push('匹配规则');
+  if (f.routes.some((t) => t.dim && (!t.val.trim() || !f.dims.some((d) => d.col === t.dim)))) p3.push('匹配维度');
+  if (f.routes.some((t) => t.who === TENANT_ADMIN) && !f.dims.some((d) => d.type === 'tenant')) p3.push('「企业」类型的维度');
+  return [f.name.trim() ? [] : ['名称'], p1, p2, p3];
 }
 const TRIAL_ERR = {
-  view: ['无权查询 public.gw_model_call', '仅支持查询已开放的视图。模型平台已开放 export.model_call、export.api_key。'],
-  slow: ['查询超时（10 秒）', '请缩小时间范围，或先按企业聚合。'],
-  rows: ['返回 18,204 行，超过上限 1,000 行', '通常由按用户、按会话分组导致。请改为按企业分组，或使用 HAVING 过滤。'],
+  view: ['无权查询 ods.ods_model_call', '仅支持查询已开放的加工表，点击「可用数据表」查看。'],
+  slow: ['查询超时（10 秒）', '请缩小时间范围，或改用汇总表 dw.dws_model_usage_day。'],
+  rows: ['返回 18,204 行，超过上限 1,000 行', '通常由按用户、按会话分组导致。请减少维度，或使用 HAVING 过滤。'],
+  lag: ['分析库数据延迟 9 分钟，超过上限 5 分钟', '数据同步可能中断。为避免用旧数据误判，暂不执行，恢复后请重试。'],
 };
+const trialBtn = (cls = 'sm') => `<button class="btn ${cls}" data-act="runTrial" ${S.trial?.busy || !S.f.q.trim() ? 'disabled' : ''}>${ic(S.trial ? 'refresh' : 'play')}${S.trial ? '重新试运行' : '试运行'}</button>`;
 function trialPanel(f) {
-  const T = S.trial; const r = f; const stale = T && (T.q !== f.q || T.db !== f.db || T.src !== f.src);
-  const btn = (t, cls = '') => `<button class="btn ${cls}" data-act="runTrial" ${T?.busy ? 'disabled' : ''}>${ic(T ? 'refresh' : 'play')}${t}</button>`;
-  if (!T) return `<div class="card">${empty('play', '试运行后预览查询结果', '试运行不会发送通知', f.q.trim() ? btn('试运行', 'primary') : `<button class="btn primary" disabled>${ic('play')}试运行</button>`)}</div>`;
-  if (T.busy) return `<div class="card">${empty('timer', '执行中…', '超时时间 10 秒')}</div>`;
-  const bar = `<div class="card-h"><h3>${f.src === 'promql' ? '近 7 天回测' : T.at ? `执行结果（${T.at}）` : '试运行结果'}</h3><span class="sp"></span>${btn(T.at ? '试运行' : '重新试运行', 'sm')}</div>`;
-  if (stale) return `<div class="card">${bar}<div class="card-b">${alertBox('warning', '查询语句已修改，请重新试运行。')}</div></div>`;
-  if (T.err) return `<div class="card">${bar}<div class="card-b">${alertBox('danger', `<b>${TRIAL_ERR[T.err][0]}</b><br>${TRIAL_ERR[T.err][1]}`)}</div></div>`;
-  if (f.src === 'promql') {
-    const { ax, d, segs } = replay(f); const long = Math.max(0, ...segs.map(([a, b]) => b - a));
-    const refs = f.th === '' ? [] : [{ v: +f.th, t: `阈值 ${f.th} ${f.unit}` }];
-    return `<div class="card">${bar}<div class="sum ${segs.length > 7 ? 'warn' : ''}">近 7 天将触发 <b>${segs.length}</b> 次${segs.length ? `，最长持续 ${long} 小时` : ''}${segs.length > 7 ? '。触发过于频繁，建议调整阈值' : ''}</div><div class="vc-b" style="padding-top:12px">${chart('tr', { ...ax, h: 220, series: [{ n: 'knowledge 副本 1', d }], refs, over: segs, fmt: (v) => `${v.toFixed(2)} ${f.unit}`, aria: '近 7 天的指标值与阈值' })}</div></div>`;
+  const T = S.trial; const box = (b, btn = true) => `<div class="pane"><div class="pane-h"><b>查询结果</b><span class="sp"></span>${btn ? trialBtn() : ''}</div>${b}</div>`;
+  if (!T) return box(empty('play', '试运行后查看结果', '自动识别返回的列，不会发送通知', trialBtn('primary')), false);
+  if (T.busy) return box(empty('timer', '执行中…', '超时时间 10 秒'));
+  if (!fresh(f)) return box(`<div class="card-b">${alertBox('warning', '查询语句已修改，请重新试运行。')}</div>`);
+  if (T.err) return box(`<div class="card-b">${alertBox('danger', `<b>${TRIAL_ERR[T.err][0]}</b><br>${TRIAL_ERR[T.err][1]}`)}</div>`);
+  if (!f.dims.length && !f.vals.length) return box(`<div class="card-b">${alertBox('plain', '请在左侧添加维度和值。')}</div>`);
+  const rows = rowsOf(f); const sh = Math.min(5, rows.length);
+  return box(`${resultTable(f, rows, sh)}<div class="pager"><span class="sm muted">${rows.length} 行${f.src === 'sql' ? `，耗时 0.4 秒，数据截至 ${NOW.slice(0, 3)}21:40` : ''}，生成 ${rows.length * f.vals.length} 条指标序列</span><span class="sp"></span>${rows.length > sh ? '<a class="sm" data-act="modal" data-id="allRows">查看全部</a>' : ''}</div>`);
+}
+/** 过去 7 天的数重算一遍：哪几段触发 */
+function replay(f) {
+  const n = 168; const ax = axis(n, 60, 1440, true); const up = [[82, 0.62], [37, 0.6], [18, 0.68], [5, 0.74], [0, 0.6]];   // 和历史告警里那几次对得上：几小时前、冲多高
+  const d = wave(n, 2.5, 0.16, 'replay').map((v, i) => v + Math.max(0, ...up.map(([h, p]) => p * (1 - Math.abs(n - 1 - h - i) / 3)))); d[n - 1] = 3.12;
+  const asts = f.rules.map((r) => parseExpr(r.expr, f.vals).ast).filter(Boolean); const segs = []; let s = -1;
+  d.forEach((v, i) => { const o = asts.some((a) => calc(a, { [f.vals[0].col]: v })); if (o && s < 0) s = i; if ((!o || i === n - 1) && s >= 0) { segs.push([s, i]); s = -1; } });
+  return { ax, d, segs };
+}
+function hitPanel(f) {
+  const box = (b) => `<div class="pane"><div class="pane-h"><b>触发预览</b></div>${b}</div>`;
+  if (!ready(f) || !f.vals.length) return box(empty('sliders', '完成试运行后预览', '用当前数据判断哪些对象会触发'));
+  if (f.rules.every((r) => parseExpr(r.expr, f.vals).err)) return box(empty('sliders', '填写触发条件后预览'));
+  if (f.src === 'promql' && f.id !== 'r5' && f.id !== 'r6') {
+    const { ax, d, segs } = replay(f); const v = f.vals[0]; const many = segs.length > 7;
+    return box(`<div class="sum ${many ? 'warn' : ''}">近 7 天将触发 <b>${segs.length}</b> 次${many ? '，过于频繁，建议调整条件' : ''}</div><div class="vc-b" style="padding-top:12px">${chart('tr', { ...ax, h: 200, series: [{ n: 'knowledge 副本 1', d }], refs: lineOf(f), over: segs, fmt: (x) => `${x.toFixed(2)} ${v.unit}`, aria: '近 7 天的指标值与触发区间' })}</div>`);
   }
-  const rows = trialRows(f); const tot = rows.filter((x) => over(r, x.v)).length; const sh = Math.min(6, rows.length);
-  return `<div class="card">${bar}
-    <div class="sum ${tot ? 'warn' : ''}">${tot ? `发布后将立即触发 <b>${tot}</b> 条告警` : '发布后不会立即触发告警'}</div>
-    ${rowsTable(r, rows, sh, f.unit)}<div class="pager"><span class="sm muted">${rows.length} 行，耗时 0.4 秒</span><span class="sp"></span>${rows.length > sh ? `<a class="sm" data-act="modal" data-id="allRows">查看全部</a>` : ''}</div></div>`;
+  const list = byHit(hitsOf(f)); const n = list.filter((x) => x.by.length).length;
+  return box(`<div class="sum ${n ? 'warn' : ''}">${n ? `当前有 <b>${n}</b> 个对象满足条件，发布后将触发告警` : '当前没有对象满足条件'}</div>${hitTable(f, list, 5)}`);
 }
 /** 收到的样子：群里、邮件里同一份内容 */
 function msgCard({ lv, title, lines, foot = true, how = '群机器人' }) {
-  return `<div class="msg"><div class="msg-h">${ic(how === '邮件' ? 'mail' : 'bot')}${how === '邮件' ? '监控告警 · 邮件' : '监控告警 · 机器人'}</div><div class="msg-b"><b>【${LV[lv][0]}】${esc(title)}</b>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${foot && how !== '邮件' ? '<div class="msg-a"><a>详情</a><a>图表</a><a>日志</a><a>静默</a></div>' : ''}</div></div>`;
+  return `<div class="msg"><div class="msg-h">${ic(how === '邮件' ? 'mail' : 'bot')}${how === '邮件' ? '监控告警 · 邮件' : '监控告警 · 机器人'}</div><div class="msg-b"><b>【${LV[lv][0]}】${esc(title)}</b>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${foot && how !== '邮件' ? '<div class="msg-a"><a>详情</a><a>静默</a></div>' : ''}</div></div>`;
 }
-function previewPanel(f) {
-  const T = S.trial; const ok = T && !T.err && !T.busy;
-  const top = ok && f.src === 'sql' ? trialRows(f).find((x) => over(f, x.v)) : null;
-  const g = whoGets(f.id); const t = g.to[S.pv] || g.to[0];
-  return `<div class="card"><div class="card-h"><h3>通知预览</h3><span class="sp"></span>${g.to.length > 1 ? `<div class="seg">${g.to.map((x, i) => `<a class="${x === t ? 'on' : ''}" data-act="pvTo" data-v="${i}">${toName(x.who)}</a>`).join('')}</div>` : `<span class="sm muted">${toName(t.who)}</span>`}</div><div class="card-b">
-    ${msgCard({ how: howOf(t.who), lv: t.lv, title: f.name || '（未填写规则名称）', lines: [`${top ? `${top.who} ${dec(top.v)} ${f.unit}，` : ''}${f.dir === 'gt' ? '超过' : '低于'}阈值 ${f.th === '' ? '…' : dec(+f.th)} ${f.unit}`] })}
-    <div class="sm muted" style="margin-top:10px">${repText(t.repeat)}，${WHEN[t.when]}。命中${g.name}，<a href="#/notify">在通知策略中设置</a></div></div></div>`;
+const routeHits = (f, t) => (ready(f) && f.vals.length ? hitsOf(f).filter(({ row, by }) => by.some((r) => t.rule === '*' || r.id === t.rule) && (!t.dim || row[t.dim] === t.val.trim())) : []);
+function msgPanel(f) {
+  const t = f.routes[S.pv] || f.routes[0]; const box = (b, r = '') => `<div class="pane"><div class="pane-h"><b>通知预览</b><span class="sp"></span>${r}</div>${b}</div>`;
+  if (!t) return box(empty('send', '添加路由后预览'));
+  const hits = routeHits(f, t); const top = hits[0]; const rule = (top ? top.by.find((r) => t.rule === '*' || r.id === t.rule) : f.rules.find((r) => t.rule === '*' || r.id === t.rule)) || { name: '…', expr: '' };
+  const lines = [...(top ? [`${f.dims.length ? `${f.dims.map((d) => d.name).join(' / ')}：` : ''}${whoOf(f, top.row)}`, `当前值：${f.vals.map((v) => `${v.name} ${dec(top.row[v.col] ?? 0)} ${v.unit}`).join('，')}`] : []), `触发条件：${condText(rule, f) || '…'}`];
+  if (hits.length > 1 && t.who !== TENANT_ADMIN) lines.push(`另有 ${hits.length - 1} 个对象同时触发`);
+  return box(`<div class="card-b">${msgCard({ how: howOf(t.who), lv: t.lv, title: `${f.name || '（未填写名称）'}：${rule.name}`, lines })}
+    <div class="sm muted" style="margin-top:10px">${ready(f) ? (hits.length ? `按当前数据，此路由匹配 ${hits.length} 个对象` : '按当前数据，此路由没有匹配的对象') : '完成试运行后显示实际数据'}</div></div>`,
+  f.routes.length > 1 ? `<div class="seg">${f.routes.map((x, i) => `<a class="${x === t ? 'on' : ''}" data-act="pvTo" data-v="${i}">路由 ${i + 1}</a>`).join('')}</div>` : '');
 }
-function ruleEdit(r0) {
-  if (!isAdmin()) return `<div class="page">${empty('lock', '需要「管理员」权限', '当前角色为值班，可查看和静默告警', '<a class="btn" href="#/rules">返回规则列表</a>')}</div>`;
-  const cur = r0.a === 'new' ? null : ruleOf(r0.a);
-  if (!S.f || S.f.id !== (cur?.id || '')) { S.f = newForm(cur); S.f0 = snap(S.f); S.trial = cur?.ver && !cur.bad ? { q: S.f.q, db: S.f.db, src: S.f.src, at: cur.ran === '—' ? '' : cur.ran } : null; }
-  const f = S.f; const bad = problems(f); const same = cur?.ver && S.f0 === snap(f);
-  const inp = (k, w, ph = '', mode = '') => `<input class="input" data-f="${k}" value="${esc(f[k])}" placeholder="${ph}" ${mode ? `inputmode="${mode}"` : ''} style="width:${w}">`;
-  const sel = (k, o) => `<select class="select" data-f="${k}">${o.map(([v, t]) => `<option value="${v}" ${String(f[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+
+/* 表单小件：data-f 是 S.f 里的路径，如 dims.0.name */
+const at = (f, path) => path.split('.').reduce((o, k) => o?.[k], f);
+const fin = (path, ph = '', cls = '') => `<input class="input ${cls}" data-f="${path}" value="${esc(at(S.f, path))}" placeholder="${ph}" aria-label="${ph}">`;
+const fsel = (path, opts, name = '') => { const v = String(at(S.f, path)); return `<select class="select" data-f="${path}" aria-label="${name}">${opts.some(([k]) => String(k) === v) ? '' : `<option value="${esc(v)}" selected>${v && v !== '*' ? `${esc(v)}（不存在）` : '请选择'}</option>`}${opts.map(([k, t]) => `<option value="${esc(k)}" ${String(k) === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; };
+const del = (list, i, off = '') => `<button class="ibtn sm" data-act="rowDel" data-l="${list}" data-i="${i}" title="${off || '移除'}" ${off ? 'disabled' : ''}>${ic('x')}</button>`;
+const adder = (list, t) => `<button class="btn sm ghost add" data-act="rowAdd" data-l="${list}">${ic('plus')}${t}</button>`;
+const block = (n, title, sub, bad, left, right) => `<section class="card blk"><div class="blk-h"><span class="no ${bad.length ? '' : 'ok'}">${n}</span><div class="grow"><h2>${title}</h2><div class="sm muted">${sub}</div></div></div><div class="blk-b"><div class="blk-l">${left}</div><div class="blk-r">${right}</div></div></section>`;
+
+function metricForm(f) {
+  const cols = colsOf(f).map((c) => [c, c]); const sql = f.src === 'sql'; const lo = ready(f) ? loose(f) : []; const dup = ready(f) && !lo.length ? dupRows(f) : 0;
+  const colBox = (p, name) => (sql || p.startsWith('dims') ? (cols.length ? fsel(p, cols, name) : fin(p, sql ? '列名' : '标签名', 'mono')) : fin(p, '例如 memory_gb', 'mono'));
+  return `<div class="form">
+    <div class="form-2"><div><label class="label">数据来源</label><div class="seg">${[['sql', 'SQL'], ['promql', 'PromQL']].map(([k, t]) => `<a class="${f.src === k ? 'on' : ''}" data-act="srcSet" data-v="${k}">${t}</a>`).join('')}</div><div class="help">${sql ? 'StarRocks 分析库：费用、数量等业务数据' : 'Prometheus：内存、请求量等监控指标'}</div></div><div><label class="label">执行周期</label>${fsel('every', EVERY, '执行周期')}</div></div>
+    <div><div class="row" style="margin-bottom:6px"><label class="label" style="margin:0">${sql ? 'SQL 语句' : 'PromQL 语句'}</label><span class="sp"></span>${sql ? '<a class="sm" data-act="drawer" data-id="views">可用数据表</a>' : ''}</div>
+      <textarea class="input code" data-f="q" rows="${sql ? 7 : 4}" spellcheck="false" placeholder="${sql ? 'SELECT tenant_uuid, sum(cost) AS model_cost FROM dw.dwd_model_call …' : 'max by (pod) (…)'}">${esc(f.q)}</textarea></div>
+    ${lo.length ? `<div class="loose">${ic('info')}<span>查询返回了未指定用途的列：</span>${lo.map((c) => `<span class="chip"><b class="mono">${c}</b><a data-act="useCol" data-l="dims" data-v="${c}">设为维度</a>${sql ? `<a data-act="useCol" data-l="vals" data-v="${c}">设为值</a>` : ''}</span>`).join('')}</div>` : ''}
+    ${dup ? alertBox('danger', '同一组维度对应了多行结果，无法区分。请在 SQL 中按维度汇总，或增加维度。') : ''}
+    <div><label class="label">维度 <span class="muted opt">按什么分组，每种组合单独告警；不分组可留空</span></label>
+      ${f.dims.length ? `<div class="fl d"><span>${sql ? '列' : '标签'}</span><span>名称</span><span>类型</span><span></span>${f.dims.map((_, i) => `${colBox(`dims.${i}.col`, '列')}${fin(`dims.${i}.name`, '例如 企业')}${fsel(`dims.${i}.type`, DTYPE, '类型')}${del('dims', i)}`).join('')}</div>` : ''}${adder('dims', '添加维度')}</div>
+    <div><label class="label">值 <span class="muted opt">用于判断的数字，在规则中以${sql ? '列名' : '指标名'}引用</span></label>
+      ${f.vals.length ? `<div class="fl v"><span>${sql ? '列' : '指标名'}</span><span>名称</span><span>单位</span><span></span>${f.vals.map((_, i) => `${colBox(`vals.${i}.col`, '列')}${fin(`vals.${i}.name`, '例如 模型费用')}${fin(`vals.${i}.unit`, '例如 元')}${del('vals', i)}`).join('')}</div>` : ''}${sql || !f.vals.length ? adder('vals', '添加值') : '<div class="help">一条 PromQL 只返回一个值</div>'}</div>
+  </div>`;
+}
+function ruleForm(f) {
+  const ok = ready(f); const hits = ok ? hitsOf(f) : [];
+  return `<div class="form">${f.rules.map((r, i) => {
+    const p = parseExpr(r.expr, f.vals); const n = hits.filter((h) => h.by.includes(r)).length;
+    const put = (t, l = t, m = '') => `<a class="tok ${m}" data-act="put" data-i="${i}" data-v="${esc(t)}">${esc(l)}</a>`;
+    return `<div class="rl-c"><div class="rl-h">${fin(`rules.${i}.name`, '规则名称')}${fsel(`rules.${i}.hold`, HOLD, '持续时间')}${del('rules', i, f.rules.length === 1 ? '至少保留一条规则' : '')}</div>
+      <input class="input code-i ${r.expr.trim() && p.err ? 'err' : ''}" data-f="rules.${i}.expr" value="${esc(r.expr)}" spellcheck="false" placeholder="例如 ${f.vals[0]?.col || 'model_cost'} > 8000" aria-label="触发条件">
+      <div class="toks">${f.vals.filter((v) => v.col).map((v) => put(v.col, v.name || v.col, 'id')).join('')}${['>', '<', 'and', 'or', '+', '-', '*', '/', '(', ')'].map((t) => put(t, { and: 'and 且', or: 'or 或' }[t] || t)).join('')}</div>
+      ${p.err ? `<div class="sm ${r.expr.trim() ? 'bad-t' : 'muted'}">${esc(p.err)}</div>` : `<div class="rd"><span>${esc(say(p.ast, f.vals))}</span>${ok && f.src === 'sql' ? `<span class="tag xs ${n ? 'danger' : ''}">当前 ${n} 个满足</span>` : ''}</div>`}</div>`;
+  }).join('')}<div>${adder('rules', '添加规则')}</div></div>`;
+}
+function routeForm(f) {
+  const who = [...CHANNELS.filter((c) => c.type === 'bot').map((c) => [c.id, c.name]), [TENANT_ADMIN, TENANT_ADMIN]];
+  const rules = [['*', '全部规则'], ...f.rules.map((r) => [r.id, r.name || '（未命名）'])]; const dims = [['', '不限维度'], ...f.dims.filter((d) => d.col).map((d) => [d.col, d.name || d.col])];
+  const noTenant = f.routes.some((t) => t.who === TENANT_ADMIN) && !f.dims.some((d) => d.type === 'tenant');
+  return `<div class="form">${f.routes.map((t, i) => `<div class="rl-c rt"><div class="rt-n"><b>路由 ${i + 1}</b><span class="sp"></span>${del('routes', i, f.routes.length === 1 ? '至少保留一条路由' : '')}</div>
+      <div class="rt-r"><span class="k">匹配</span>${fsel(`routes.${i}.rule`, rules, '匹配规则')}${fsel(`routes.${i}.dim`, dims, '匹配维度')}${t.dim ? `<span class="eq">=</span>${fin(`routes.${i}.val`, '例如 远山制造')}` : ''}</div>
+      <div class="rt-r"><span class="k">通知</span>${fsel(`routes.${i}.who`, who, '接收人')}${fsel(`routes.${i}.lv`, [['now', '严重'], ['today', '警告']], '级别')}${fsel(`routes.${i}.repeat`, REPEAT, '重复通知')}${fsel(`routes.${i}.when`, Object.entries(WHEN), '通知时段')}</div>
+      ${t.lv === 'now' && t.when === 'day' ? '<div class="xs warn-t">夜间触发的严重告警将延迟到 9:00 发送</div>' : ''}</div>`).join('')}
+    <div>${adder('routes', '添加路由')}</div>
+    ${noTenant ? alertBox('danger', '通知企业管理员，需要在指标配置中有一个类型为「企业」的维度。') : f.routes.some((t) => t.who === TENANT_ADMIN) ? '<div class="help">各企业的管理员仅收到自身的告警；未设置管理员的企业由运维群接收。</div>' : ''}
+    <div class="help" style="margin:0">命中多条路由时分别发送。未命中任何路由的告警由运维群接收（警告，每天一次）。</div></div>`;
+}
+function configEdit(r0) {
+  if (!isAdmin()) return `<div class="page">${empty('lock', '需要「管理员」权限', '当前角色为值班，可查看和静默告警', '<a class="btn" href="#/config">返回列表</a>')}</div>`;
+  const cur = r0.a === 'new' ? null : cfgOf(r0.a);
+  if (r0.a !== 'new' && !cur) return configDetail(r0.a);
+  if (!S.f || S.f.id !== (cur?.id || '')) { S.f = newForm(cur); S.f0 = snap(S.f); S.pv = 0; S.trial = cur?.ver && !cur.bad ? { q: cur.q, src: cur.src } : null; }
+  const f = S.f; const [p0, p1, p2, p3] = problems(f); const bad = [...p0, ...p1, ...p2, ...p3]; const same = cur?.ver && S.f0 === snap(f);
   return `<div class="page wide edit">
-    <div class="page-head"><button class="ibtn" data-go="${cur && cur.ver ? `#/rules/${cur.id}` : '#/rules'}" title="返回">${ic('left')}</button><div class="grow"><h1>${cur ? `编辑规则：${esc(cur.name)}` : '新建规则'}</h1></div></div>
-    <div class="ed-grid">
-      <div class="col" style="gap:14px">
-        <div class="card pad form">
-          <div><label class="label">规则名称</label>${inp('name', '100%', '例如：企业本月模型费用偏高')}</div>
-          <div><label class="label">数据来源</label><div class="form-2">
-            <a class="radio-card ${f.src === 'sql' ? 'on' : ''}" data-act="fSet" data-k="src" data-v="sql"><span class="r"></span><span><b>SQL 查询</b><div class="xs muted">业务数据：费用、数量等</div></span></a>
-            <a class="radio-card ${f.src === 'promql' ? 'on' : ''}" data-act="fSet" data-k="src" data-v="promql"><span class="r"></span><span><b>PromQL 查询</b><div class="xs muted">监控指标：内存、请求量等</div></span></a></div></div>
-          ${f.src === 'sql' ? `<div class="form-2"><div><label class="label">数据库</label>${sel('db', Object.entries(DBS))}</div><div><label class="label">执行周期</label>${sel('every', EVERY)}</div></div>
-          <div><div class="row" style="margin-bottom:6px"><label class="label" style="margin:0">SQL 语句</label><span class="sp"></span><a class="sm" data-act="drawer" data-id="views">可用视图</a></div>
-            <textarea class="input code" data-f="q" rows="6" spellcheck="false" placeholder="SELECT tenant_uuid, sum(cost) AS cost FROM export.model_call …">${esc(f.q)}</textarea></div>
-          <div class="form-2"><div><label class="label">分组维度</label>${sel('who', [['tenant', '企业'], ['name', '自定义']])}</div><div><label class="label">单位</label>${inp('unit', '100%')}</div></div>`
-      : `<div><label class="label">PromQL 语句</label><textarea class="input code" data-f="q" rows="5" spellcheck="false">${esc(f.q)}</textarea></div><div class="form-2"><div><label class="label">单位</label>${inp('unit', '100%')}</div></div>`}
-        </div>
-        <div class="card pad form">
-          <div class="form-3"><div><label class="label">触发条件</label>${sel('dir', [['gt', '大于阈值'], ['lt', '小于阈值']])}</div><div><label class="label">阈值</label><div class="suf">${inp('th', '100%', '', 'decimal')}<span>${esc(f.unit)}</span></div></div><div><label class="label">持续时间</label>${sel('hold', HOLD)}</div></div>
-        </div>
-      </div>
-      <div class="col ed-r" style="gap:14px">${trialPanel(f)}${previewPanel(f)}</div>
+    <div class="page-head"><button class="ibtn" data-go="${cur?.ver ? `#/config/${cur.id}` : '#/config'}" title="返回">${ic('left')}</button><div class="grow"><h1>${cur ? '编辑告警配置' : '新建告警配置'}</h1></div></div>
+    <div class="col grow" style="gap:14px;padding-bottom:20px">
+      <div class="card pad"><label class="label">名称</label>${fin('name', '例如：企业本月模型费用偏高')}</div>
+      ${block(1, '指标配置', '查什么数', p1, metricForm(f), trialPanel(f))}
+      ${block(2, '告警规则', '满足什么条件时告警，可添加多条', p2, ruleForm(f), hitPanel(f))}
+      ${block(3, '通知路由', '哪些告警通知谁，可添加多条', p3, routeForm(f), msgPanel(f))}
     </div>
     <div class="ed-bar"><span class="sm ${same || bad.length ? 'muted' : 'ok-t'}">${same ? '无变更' : bad.length ? `待完善：${bad.join('、')}` : `${ic('check')}可以发布`}</span><span class="sp"></span><button class="btn" data-act="saveDraft">保存草稿</button><button class="btn primary" data-act="openPublish" ${same || bad.length ? 'disabled' : ''}>发布</button></div>
   </div>`;
 }
+/** 和线上版本比，三块各变了什么 */
+function changes(cur, f) {
+  const out = []; const dimsT = (c) => c.dims.map((d) => `${d.name}（${d.col}）`).join('、') || '不分组'; const valsT = (c) => c.vals.map((v) => `${v.name}（${v.col}，${v.unit}）`).join('、');
+  const add = (k, a, b) => { if (a !== b) out.push([k, a, b]); };
+  add('名称', cur.name, f.name); if (cur.q !== f.q || cur.src !== f.src) out.push(['指标：查询语句', '原语句', '已修改']);
+  add('指标：执行周期', EVERY.find(([k]) => k === +cur.every)[1], EVERY.find(([k]) => k === +f.every)[1]); add('指标：维度', dimsT(cur), dimsT(f)); add('指标：值', valsT(cur), valsT(f));
+  const rt = (c, r) => (r ? `${condText(r, c)}，${holdText(r.hold)}` : '—');
+  [...new Set([...cur.rules, ...f.rules].map((r) => r.id))].forEach((id) => { const a = cur.rules.find((r) => r.id === id); const b = f.rules.find((r) => r.id === id); add(`规则「${(b || a).name}」`, rt(cur, a) + (a && b && a.name !== b.name ? `（${a.name}）` : ''), rt(f, b)); });
+  const tt = (c, t) => (t ? `${toName(t.who)}，${LV[t.lv][0]}，${matchText(t, c)}，${repText(t.repeat)}，${WHEN[t.when]}` : '—');
+  for (let i = 0; i < Math.max(cur.routes.length, f.routes.length); i++) add(`路由 ${i + 1}`, tt(cur, cur.routes[i]), tt(f, f.routes[i]));
+  return out;
+}
 
 /* =====================================================================
- * 通知
+ * 通知渠道、通知记录
  * ===================================================================== */
-const rulesWord = (n) => (n.rules.includes('*') ? '全部业务规则' : n.rules.map((id) => ruleOf(id)?.name || id).join('、'));
 const howOf = (t) => (t === TENANT_ADMIN || CHANNELS.find((c) => c.id === t)?.type === 'mail' ? '邮件' : '群机器人');
-function notifyPage() {
-  const T = S.notiTab; const right = { route: `<button class="btn primary" data-act="openRoute" data-id="" ${guard()}>${ic('plus')}新建策略</button>`, chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}新建渠道</button>`, send: '' }[T];
-  return `<div class="page">${head('通知', right)}
-    ${tabs(T, [['route', '通知策略', undefined, 'data-act="setS" data-k="notiTab" data-v="route"'], ['chan', '通知渠道', CHANNELS.length, 'data-act="setS" data-k="notiTab" data-v="chan"'], ['send', '发送记录', undefined, 'data-act="setS" data-k="notiTab" data-v="send"']])}
-    ${T === 'route' ? routeTab() : T === 'chan' ? chanTab() : sendTab()}</div>`;
-}
-function routeTab() {
-  const w = whoGets(S.tryRule); const hit = w.i;
-  const cells = (t) => `<td class="nw">${toName(t.who)} <span class="xs muted">${t.how || howOf(t.who)}</span></td><td>${lvTag(t.lv)}</td><td class="nw">${repText(t.repeat)}</td><td class="nw">${WHEN[t.when]}</td>`;
-  /* 一条策略有几个接收人就占几行，前后两格合并 */
-  const block = (n, cls, ord, name, acts) => n.to.map((t, i) => `<tr class="${cls} ${i ? 'sub' : ''}">${i ? '' : `<td class="nw" rowspan="${n.to.length}">${ord}</td><td rowspan="${n.to.length}"><b>${esc(name)}</b></td>`}${cells(t)}${i ? '' : `<td class="acts" rowspan="${n.to.length}">${acts}</td>`}</tr>`).join('');
-  const cols = '<th>接收人</th><th>级别</th><th>重复通知</th><th>通知时段</th>';
-  const baseRow = (t) => { const l = BASE.filter(t.of); return `<tr><td><b>${l.slice(0, 2).map((b) => b.name.replace(/（.*/, '')).join('、')}</b>${l.length > 2 ? ` 等 ${l.length} 条` : ''}</td>${cells(t)}</tr>`; };
-  return `<div class="card"><table class="table flat routes"><thead><tr><th style="width:104px">优先级</th><th>匹配规则</th>${cols}<th></th></tr></thead><tbody>
-    ${ROUTES.map((n, i) => block(n, hit === i ? 'hit' : '', `<span class="ord">${i + 1}</span><button class="ibtn sm" data-act="moveRoute" data-i="${i}" data-d="-1" title="上移" ${i && isAdmin() ? '' : 'disabled'}>${ic('up')}</button><button class="ibtn sm" data-act="moveRoute" data-i="${i}" data-d="1" title="下移" ${i < ROUTES.length - 1 && isAdmin() ? '' : 'disabled'}>${ic('dn')}</button>`, rulesWord(n), `<button class="ibtn sm" data-act="openRoute" data-id="${n.id}" title="编辑" ${guard()}>${ic('pencil')}</button><button class="ibtn sm" data-act="delRoute" data-id="${n.id}" title="删除" ${guard()}>${ic('trash')}</button>`)).join('')}
-    ${block(DEF, `last ${hit < 0 ? 'hit' : ''}`, '<span class="ord">默认</span>', '其他全部业务规则', `<button class="ibtn sm" data-act="openRoute" data-id="def" title="编辑" ${guard()}>${ic('pencil')}</button>`)}
-  </tbody></table>
-  ${S.routeDirty ? `<div class="savebar"><span class="sm">有未保存的更改</span><span class="sp"></span><button class="btn" data-act="resetRoutes">放弃更改</button><button class="btn primary" data-act="saveRoutes">保存</button></div>` : ''}</div>
-  <p class="sm muted" style="margin-top:10px">按优先级从上到下匹配，命中第一条后停止。</p>
-  <div class="card pad try"><h3>策略匹配测试</h3><div class="say" style="margin-top:10px">告警规则 <select class="select" data-input="tryRule" style="width:210px">${RULES.map((r) => `<option value="${r.id}" ${S.tryRule === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
-    <span class="try-r">${ic('arrowRight')}命中${w.name}：${w.to.map((t) => `<span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span>`).join('')}</span></div></div>
-  <h3 style="margin:22px 0 10px">基础告警 <span class="sm muted" style="font-weight:400">由 Alertmanager 直接发送，不经过通知策略；部署时配置，此处只读</span></h3>
-  <table class="table"><thead><tr><th>规则</th>${cols}</tr></thead><tbody>${BASE_TO.map(baseRow).join('')}</tbody></table>`;
-}
+const toLine = (t) => `<div class="to-l"><span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span><span class="muted">${repText(t.repeat)}，${WHEN[t.when]}</span></div>`;
 function chanTab() {
-  const hits = (n, id) => n.to.some((t) => t.who === id || (id === 'c3' && t.who === TENANT_ADMIN));
-  const used = (id) => ROUTES.map((n, i) => (hits(n, id) ? `策略 ${i + 1}` : '')).concat(hits(DEF, id) ? '默认策略' : '', id === 'c1' ? '基础告警' : '').filter(Boolean);
-  return `<table class="table"><thead><tr><th>渠道名称</th><th>地址</th><th>关联策略</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
+  const used = (id) => CFGS.filter((c) => c.routes.some((t) => t.who === id || (id === 'c3' && t.who === TENANT_ADMIN))).length;
+  return `<table class="table"><thead><tr><th>渠道名称</th><th>地址</th><th>使用情况</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
     <td><div class="row">${sq(c.type === 'mail' ? 'mail' : 'bot', c.type === 'mail' ? '#0ea5e9' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${c.type === 'mail' ? '用于通知企业管理员' : '群机器人'}</div></div></div></td>
-    <td>${c.fixed ? '<span class="muted">部署时配置，不可修改</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id).join('、') || '<span class="muted">未使用</span>'}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
+    <td>${c.fixed ? '<span class="muted">部署时配置，不可修改</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
     <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button>${c.fixed ? '' : `<button class="ibtn sm" data-act="modal" data-id="channel" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button>`}</td></tr>`).join('')}</tbody></table>`;
 }
 const stTag = (m) => `<span class="tag ${ST[m.st][1]}">${ic(ST[m.st][2])}${ST[m.st][0]}</span>`;
-function sendTab() {
+function sendsPage() {
   const q = S.sendQ.trim(); const list = SENDS.filter((m) => (!q || (m.title + m.to).includes(q)) && (S.sendSt === 'all' || (S.sendSt === 'bad' ? m.st !== 'ok' : m.st === 'ok')));
-  return `<div class="toolbar">${searchBox('搜索告警名称或接收人', 'sendQ', 220)}${select('sendSt', [['all', '全部状态'], ['ok', '发送成功'], ['bad', '发送失败']], 120)}<span class="chip">${ic('calendar')}近 7 天</span></div>
-    ${list.length ? `<div class="card"><table class="table flat"><thead><tr><th>发送时间</th><th>告警名称</th><th>接收人</th><th>通知方式</th><th>发送状态</th></tr></thead><tbody>${list.map((m) => `<tr class="click" data-act="drawer" data-id="send" data-m="${m.id}"><td class="nw">${m.at}</td><td><b>${m.title}</b></td><td><span class="nw">${m.to} ${lvTag(m.lv, 'xs')}</span></td><td class="nw">${m.how}</td><td>${stTag(m)}${m.n ? ` <span class="xs muted">${m.n}</span>` : ''}${m.retry ? ` <span class="xs muted">第 ${m.retry} 次发送成功</span>` : ''}</td></tr>`).join('')}</tbody></table>${pager(list.length)}</div>` : `<div class="card">${empty('search', '暂无匹配结果', '请调整关键词或筛选条件')}</div>`}`;
-}
-
-/* =====================================================================
- * 日志
- * ===================================================================== */
-function logsPage() {
-  const q = S.logQ.trim();
-  const byId = /^r-/.test(q);
-  const list = LOGS.filter((l) => (!q || l.msg.includes(q) || Object.values(l.f).some((v) => String(v).includes(q))) && (S.logSvc === 'all' || l.svc === S.logSvc) && (S.logLv === 'all' || l.lv === S.logLv || (S.logLv === 'warning' && l.lv === 'error')));
-  const name = (id) => (id === 'gateway' ? 'API 网关' : svcName(id));
-  const ax = axis(30, 2, 10); const filt = S.logSvc !== 'all' || q;
-  const r = rnd(9 + S.logSvc.length); const err = ax.x.map((_, i) => (i >= 26 ? Math.round((filt ? 1 : 14) + r() * (filt ? 2 : 16)) : r() > 0.8 && !filt ? 1 : 0));
-  const oth = ax.x.map((_, i) => (Math.round((filt ? 3 : 60) * (0.7 + r() * 0.6)) * (S.logLv === 'error' ? 0 : 1)));
-  const total = byId ? list.length : err.reduce((a, b) => a + b, 0) + oth.reduce((a, b) => a + b, 0);
-  const has = list.length > 0; if (byId) list.reverse();
-  return `<div class="page wide">${head('日志')}
-    <div class="log-bar"><div class="search big">${ic('search')}<input class="input lg" data-input="logQ" value="${esc(S.logQ)}" placeholder="输入请求 ID 或关键词">${S.logQ ? `<button class="ibtn sm clr" data-act="setS" data-k="logQ" data-v="" title="清空">${ic('x')}</button>` : ''}</div></div>
-    <div class="toolbar">${select('logSvc', [['all', '全部服务'], ['gateway', 'API 网关'], ...SERVICES.map((s) => [s.id, s.name])], 140)}${select('logLv', [['all', '全部级别'], ['warning', 'WARN 及以上'], ['error', 'ERROR']], 120)}${seg('logRange', [['15m', '15 分钟'], ['1h', '1 小时'], ['24h', '24 小时'], ['7d', '7 天']])}<button class="btn" data-act="openRange">${ic('calendar')}自定义时间</button></div>
-    ${has ? `${byId ? '' : `<div class="card vcard" style="margin-bottom:14px">${vhead('lg', `日志量 ${fmt(total)} 条`)}<div class="vc-b">${chart('lg', { ...ax, type: 'bars', h: 104, series: [{ n: 'ERROR', c: '#dc2626', d: err }, { n: '其他', c: '#94a3b8', d: oth }], fmt: (v) => String(v), aria: '每 2 分钟的日志条数' })}</div></div>`}
-    <div class="card logs">${list.map((l, i) => { const k = l.t + i; const on = S.logOpen === k; return `<div class="ll ${l.lv} ${on ? 'on' : ''}"><a class="ll-h" data-act="setS" data-k="logOpen" data-v="${on ? '' : k}"><span class="t mono">${l.t}</span><span class="tag xs ${LLV[l.lv][1]}">${LLV[l.lv][0]}</span><span class="s">${name(l.svc)}</span><span class="m">${esc(l.msg)}</span>${l.f.request_id && !byId ? `<span class="mono faint">${l.f.request_id}</span>` : ''}${ic(on ? 'dn2' : 'right')}</a>
-      ${on ? `<div class="ll-b"><dl class="kv">${Object.entries(l.f).map(([a, v]) => `<dt class="mono">${a}</dt><dd class="mono">${esc(v)}${a === 'request_id' && !byId ? `<button class="btn sm" data-act="logById" data-v="${v}">${ic('search')}按请求 ID 过滤</button>` : ''}</dd>`).join('')}</dl></div>` : ''}</div>`; }).join('')}
-      <div class="pager"><span class="sm muted">${byId ? `请求 ID ${esc(q)}，共 ${list.length} 条，涉及 ${new Set(list.map((l) => l.svc)).size} 个服务` : `按时间倒序，已加载 ${list.length} 条`}</span><span class="sp"></span>${byId ? '' : '<a class="sm" data-act="toast" data-msg="（原型）加载更早的 200 条">加载更多</a>'}</div></div>`
-      : `<div class="card">${empty('search', '未查询到日志', byId ? '日志保留 7 天，请确认请求 ID 与时间范围' : '请调整时间范围或关键词', S.logRange === '7d' ? '' : '<button class="btn" data-act="setS" data-k="logRange" data-v="7d">查询近 7 天</button>')}</div>`}
-  </div>`;
+  return `<div class="page">${alertHead('sends')}<div class="toolbar">${searchBox('搜索告警名称或接收人', 'sendQ', 220)}${select('sendSt', [['all', '全部状态'], ['ok', '发送成功'], ['bad', '发送失败']], 120)}<span class="chip">${ic('calendar')}近 7 天</span></div>
+    ${list.length ? `<div class="card"><table class="table flat"><thead><tr><th>发送时间</th><th>告警名称</th><th>接收人</th><th>通知方式</th><th>发送状态</th></tr></thead><tbody>${list.map((m) => `<tr class="click" data-act="drawer" data-id="send" data-m="${m.id}"><td class="nw">${m.at}</td><td><b>${m.title}</b></td><td><span class="nw">${m.to} ${lvTag(m.lv, 'xs')}</span></td><td class="nw">${m.how}</td><td>${stTag(m)}${m.n ? ` <span class="xs muted">${m.n}</span>` : ''}${m.retry ? ` <span class="xs muted">第 ${m.retry} 次发送成功</span>` : ''}</td></tr>`).join('')}</tbody></table>${pager(list.length)}</div>` : `<div class="card">${empty('search', '暂无匹配结果', '请调整关键词或筛选条件')}</div>`}</div>`;
 }
 
 /* =====================================================================
@@ -1337,13 +1449,13 @@ const DATASETS = {
 function popContent(id) {
   const tid = S.pop.tid; const off = isAdmin() ? '' : 'style="opacity:.5;pointer-events:none"';
   if (id === 'me') return `<div class="ph">${ME.name}（演示：切换角色）</div>
-    <a class="mi ${isAdmin() ? 'on' : ''}" data-act="setS" data-k="role" data-v="admin">${ic(isAdmin() ? 'check' : 'dot')}管理员<span class="sp"></span><span class="xs muted">管理规则与通知</span></a>
+    <a class="mi ${isAdmin() ? 'on' : ''}" data-act="setS" data-k="role" data-v="admin">${ic(isAdmin() ? 'check' : 'dot')}管理员<span class="sp"></span><span class="xs muted">管理告警配置</span></a>
     <a class="mi ${isAdmin() ? '' : 'on'}" data-act="setS" data-k="role" data-v="duty">${ic(isAdmin() ? 'dot' : 'check')}值班<span class="sp"></span><span class="xs muted">查看、静默</span></a>
     <div class="sep"></div><a class="mi" href="#/ia">${ic('map')}原型说明</a><a class="mi" data-act="toast" data-msg="（原型）回到用户中心登录页">${ic('logout')}退出</a>`;
-  if (id === 'apps') return `<div class="ph">切换应用</div><div class="apps-grid">${[['Atlas', 'bot', '#6366f1'], ['用户中心', 'users', '#ef4444'], ['运营中心', 'shield', '#0ea5e9'], ['密钥管理', 'key', '#0f766e'], ['报表平台', 'grid', '#8b5cf6', '#/board'], ['监控告警', 'activity', '#e11d48']].map(([n, i, c, h]) => `<div class="app-tile ${n === '监控告警' ? 'cur' : ''}" ${h ? `data-go="${h}"` : `data-act="toast" data-msg="（原型）打开${n}"`}>${sq(i, c, 34)}${n}</div>`).join('')}</div>`;
+  if (id === 'apps') return `<div class="ph">切换应用</div><div class="apps-grid">${[['Atlas', 'bot', '#6366f1'], ['用户中心', 'users', '#ef4444'], ['运营中心', 'shield', '#0ea5e9'], ['密钥管理', 'key', '#0f766e'], ['报表平台', 'grid', '#8b5cf6', '#/board'], ['监控告警', 'activity', '#e11d48'], ['日志查询', 'scroll', '#0f766e', 'logs.html']].map(([n, i, c, h]) => `<div class="app-tile ${n === '监控告警' ? 'cur' : ''}" ${h === 'logs.html' ? 'data-act="openLogs"' : h ? `data-go="${h}"` : `data-act="toast" data-msg="（原型）打开${n}"`}>${sq(i, c, 34)}${n}</div>`).join('')}</div>`;
   if (id === 'ruleMenu') {
-    const r = ruleOf(tid);
-    return `<a class="mi" data-go="#/rules/${r.id}/edit" ${off}>${ic('pencil')}编辑</a><a class="mi" data-act="copyRule" data-id="${r.id}" ${off}>${ic('copy')}复制</a>
+    const r = cfgOf(tid);
+    return `<a class="mi" data-go="#/config/${r.id}/edit" ${off}>${ic('pencil')}编辑</a><a class="mi" data-act="copyRule" data-id="${r.id}" ${off}>${ic('copy')}复制</a>
       ${r.state === 'on' ? `<a class="mi" data-act="modal" data-id="offRule" data-r="${r.id}" ${off}>${ic('pause')}停用</a>` : r.state === 'off' ? `<a class="mi" data-act="ruleOn" data-id="${r.id}" ${off}>${ic('power')}启用</a>` : ''}
       <div class="sep"></div><a class="mi danger" data-act="modal" data-id="delRule" data-r="${r.id}" ${off}>${ic('trash')}删除</a>`;
   }
@@ -1360,49 +1472,31 @@ function modal() {
       const s = S.sil; const a = ALERTS.find((x) => x.id === s.id);
       return wrap('静默告警', `<div class="form">
         <div><label class="label">告警</label><b>${esc(a.title)}</b></div>
-        ${a.rows ? `<div><label class="label">企业</label><div class="picks">${a.rows.map(([n]) => `<a class="pick ${s.who.includes(n) ? 'on' : ''}" data-act="silWho" data-v="${n}">${n}</a>`).join('')}</div></div>` : ''}
+        ${a.rows ? `<div><label class="label">对象</label><div class="picks">${a.rows.map(([n]) => `<a class="pick ${s.who.includes(n) ? 'on' : ''}" data-act="silWho" data-v="${n}">${n}</a>`).join('')}</div></div>` : ''}
         <div><label class="label">静默时长</label><div class="seg">${[['0.5', '30 分钟'], ['1', '1 小时'], ['4', '4 小时'], ['am', '至 9:00'], ['d', '自定义']].map(([k, t]) => `<a class="${s.hours === k ? 'on' : ''}" data-act="silHours" data-v="${k}">${t}</a>`).join('')}</div>${s.hours === 'd' ? `<div class="row" style="margin-top:8px"><input class="input" style="width:180px" value="12-24 05:00"><span class="sm muted">最长 7 天</span></div>` : ''}</div>
         <div><label class="label">静默原因</label><input class="input" data-sil="why" value="${esc(s.why)}" placeholder="例如：故障处理中"></div>
-        ${alertBox('plain', `仅静默${a.rows ? '所选企业的' : ''}这一条告警，对全部接收人生效，恢复后自动结束。${a.rows ? '其他企业' : '其他告警'}触发时仍会通知。`)}</div>`,
-        `${cancel}<button class="btn primary" data-act="doSilence" ${(!a.rows || s.who.length) && s.why.trim() ? '' : `disabled title="请${a.rows ? '选择企业并' : ''}填写静默原因"`}>静默</button>`);
+        ${alertBox('plain', `仅静默${a.rows ? '所选对象的' : ''}这一条告警，对全部接收人生效，恢复后自动结束。${a.rows ? '其他对象' : '其他告警'}触发时仍会通知。`)}</div>`,
+        `${cancel}<button class="btn primary" data-act="doSilence" ${(!a.rows || s.who.length) && s.why.trim() ? '' : `disabled title="请${a.rows ? '选择对象并' : ''}填写静默原因"`}>静默</button>`);
     }
     case 'publish': {
-      const f = S.f; const cur = f.id ? ruleOf(f.id) : null; const p = S.pub;
+      const f = S.f; const cur = f.id ? cfgOf(f.id) : null; const p = S.pub;
       if (p) {
         const fail = S.pubDemo === 'fail' && p.step >= 2 && p.done;
         return wrap(fail ? '发布失败' : p.step >= 3 ? '发布成功' : '发布中', `<ol class="pub">${PUB.map((t, i) => { const st = fail && i === 2 ? 'fail' : i < p.step || (i === p.step && p.done && !fail) ? 'done' : i === p.step ? 'run' : 'wait'; return `<li class="${st}"><span>${st === 'done' ? ic('check') : st === 'fail' ? ic('x') : st === 'run' ? '<i class="spin"></i>' : ''}</span>${t}</li>`; }).join('')}</ol>
           ${fail ? alertBox('danger', `Prometheus 在 3 分钟内未加载新配置，已自动回滚到${cur?.ver ? ` v${cur.ver}，线上规则不受影响` : '发布前的配置'}。本次修改已保存为草稿。<br>错误信息：配置重新加载失败，无法读取新文件。`) : p.step >= 3 ? alertBox('plain', `v${(cur?.ver || 0) + 1} 已生效，满足触发条件后 1–2 分钟内发送通知。`) : '<p class="sm muted">通常在 1 分钟内完成，关闭窗口不影响发布。</p>'}`,
           p.done && (fail || p.step >= 3) ? (fail ? '<button class="btn primary" data-act="closeModal">返回编辑</button>' : `<button class="btn primary" data-act="pubDone">完成</button>`) : '');
       }
-      const rows = f.src === 'sql' ? trialRows(f).filter((x) => over(f, x.v)) : [];
-      const diff = cur?.ver ? [['规则名称', cur.name, f.name], ['触发条件', sentence({ ...cur, hold: 0 }), sentence({ ...f, hold: 0 })], ['持续时间', HOLD.find(([k]) => +k === +cur.hold)?.[1], HOLD.find(([k]) => +k === +f.hold)?.[1]], [f.src === 'sql' ? 'SQL' : 'PromQL', cur.q === f.q ? '' : '原语句', cur.q === f.q ? '' : '已修改']].filter(([, a, b]) => a !== b) : [];
-      const w = whoGets(f.id);
-      return wrap(cur?.ver ? `发布 v${cur.ver + 1}` : '发布规则', `${cur?.ver ? (diff.length ? `<table class="table diff"><thead><tr><th>变更项</th><th>当前版本</th><th>新版本</th></tr></thead><tbody>${diff.map(([k, a, b]) => `<tr><td>${k}</td><td class="muted">${esc(a)}</td><td><b>${esc(b)}</b></td></tr>`).join('')}</tbody></table>` : alertBox('plain', '与当前版本一致，无变更')) : `<p><b>${esc(f.name)}</b><br><span class="muted">${sentence(f)}</span></p>`}
-        ${rows.length ? `<div style="margin-top:12px">${alertBox('warning', `发布后将立即触发 ${rows.length} 条告警：${rows.slice(0, 3).map((x) => x.who).join('、')}${rows.length > 3 ? ' 等' : ''}`)}</div>` : ''}
-        <div style="margin-top:14px"><div class="label">通知（${w.name}）</div>${w.to.map(toLine).join('')}</div>`, `${cancel}<button class="btn primary" data-act="doPublish">发布</button>`);
+      const n = f.src === 'sql' ? hitsOf(f).filter((x) => x.by.length) : []; const diff = cur?.ver ? changes(cur, f) : [];
+      return wrap(cur?.ver ? `发布 v${cur.ver + 1}` : '发布告警配置', `${cur?.ver ? (diff.length ? `<div class="scroll-t"><table class="table flat diff"><thead><tr><th>变更项</th><th>当前版本</th><th>新版本</th></tr></thead><tbody>${diff.map(([k, a, b]) => `<tr><td class="nw">${esc(k)}</td><td class="muted">${esc(a)}</td><td><b>${esc(b)}</b></td></tr>`).join('')}</tbody></table></div>` : alertBox('plain', '与当前版本一致，无变更')) : `<dl class="kv"><dt>名称</dt><dd><b>${esc(f.name)}</b></dd><dt>告警规则</dt><dd class="to-d">${f.rules.map((r) => `<div>${esc(condText(r, f))}，${holdText(r.hold)}</div>`).join('')}</dd><dt>通知路由</dt><dd class="to-d">${f.routes.map((t) => routeLine(t, f)).join('')}</dd></dl>`}
+        ${n.length ? `<div style="margin-top:12px">${alertBox('warning', `发布后有 ${n.length} 个对象满足条件：${n.slice(0, 3).map((x) => esc(whoOf(f, x.row))).join('、')}${n.length > 3 ? ' 等' : ''}`)}</div>` : ''}`, `${cancel}<button class="btn primary" data-act="doPublish">发布</button>`, true);
     }
-    case 'allRows': { const f = S.f; const rows = trialRows(f); return wrap(`全部 ${rows.length} 行`, `<div class="scroll-t">${rowsTable(f, rows, rows.length, f.unit)}</div>`, '<button class="btn" data-act="closeModal">关闭</button>'); }
-    case 'revert': { const r = ruleOf(m.r); const v = r.versions.find((x) => String(x.v) === m.v); return wrap(`回滚到 v${v.v}`, `<p>将以 v${v.v} 的内容发布新版本 <b>v${r.ver + 1}</b>，历史版本均保留。</p><p class="sm muted" style="margin-top:8px">v${v.v}：${v.what}（${v.by}，${v.at}）</p>`, `${cancel}<button class="btn primary" data-act="doRevert" data-r="${r.id}" data-v="${v.v}">回滚</button>`); }
-    case 'offRule': { const r = ruleOf(m.r); return wrap(`停用「${esc(r.name)}」`, `<p>停用后不再执行该规则，也不再发送通知。${r.firing ? `当前触发中的 ${r.firing} 条告警会同时关闭。` : ''}可随时重新启用。</p>`, `${cancel}<button class="btn primary" data-act="ruleOff" data-id="${r.id}">停用</button>`); }
-    case 'delRule': { const r = ruleOf(m.r); return wrap(`删除「${esc(r.name)}」`, `<p>将删除该规则及其 ${r.versions.length} 个历史版本，且无法恢复。历史告警记录会保留。</p>${r.state === 'on' ? '<p class="sm muted" style="margin-top:8px">如只需暂停通知，请使用「停用」。</p>' : ''}`, `${cancel}<button class="btn danger solid" data-act="doDelRule" data-id="${r.id}">删除</button>`); }
-    case 'route': {
-      const n = S.rf; const def = n.id === 'def'; const tg = (arr, v) => (arr.includes(v) ? 'on' : ''); const has = (id) => n.to.some((t) => t.who === id);
-      const sel = (i, k, o, name) => `<label class="rc-f"><span>${name}</span><select class="select" data-rf="${i}.${k}" aria-label="${name}">${o.map(([v, t]) => `<option value="${v}" ${n.to[i][k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-      const more = [...CHANNELS.filter((c) => c.type === 'bot').map((c) => [c.id, c.name, 'bot']), [TENANT_ADMIN, TENANT_ADMIN, 'mail']].filter(([id]) => !has(id));
-      const late = n.to.filter((t) => t.lv === 'now' && t.when === 'day').map((t) => toName(t.who));
-      return wrap(def ? '编辑默认策略' : n.id ? '编辑策略' : '新建策略', `<div class="form">
-        <div><label class="label">匹配规则</label>${def ? '<span class="muted">其他全部业务规则</span>' : `<div class="picks"><a class="pick ${tg(n.rules, '*')}" data-act="rfRule" data-v="*">全部业务规则</a>${RULES.map((r) => `<a class="pick ${tg(n.rules, r.id)}" data-act="rfRule" data-v="${r.id}">${esc(r.name)}</a>`).join('')}</div>`}</div>
-        <div><label class="label">接收人</label>
-          ${n.to.map((t, i) => `<div class="rc"><b class="rc-n">${ic(howOf(t.who) === '邮件' ? 'mail' : 'bot')}${toName(t.who)}</b>${sel(i, 'lv', [['now', '严重'], ['today', '警告']], '级别')}${sel(i, 'repeat', REPEAT, '重复通知')}${sel(i, 'when', Object.entries(WHEN), '通知时段')}<button class="ibtn sm" data-act="rfDel" data-i="${i}" title="${def && n.to.length === 1 ? '默认策略至少保留一个接收人' : '移除'}" ${def && n.to.length === 1 ? 'disabled' : ''}>${ic('x')}</button></div>`).join('')}
-          ${more.length ? `<div class="picks">${more.map(([id, t]) => `<a class="pick" data-act="rfAdd" data-v="${id}">${ic('plus')}${t}</a>`).join('')}</div>` : ''}
-          ${has(TENANT_ADMIN) ? '<div class="help">各企业仅收到自身的告警；未设置管理员的企业由运维群接收</div>' : ''}
-          ${late.length ? `<div style="margin-top:8px">${alertBox('warning', `${late.join('、')}：夜间触发的严重告警将延迟到 9:00 发送`)}</div>` : ''}</div></div>`,
-        `${cancel}<button class="btn primary" data-act="saveRoute" ${n.rules.length && n.to.length ? '' : 'disabled title="请选择匹配规则和接收人"'}>确定</button>`, true);
-    }
+    case 'allRows': { const f = S.f; const rows = rowsOf(f); return wrap(`全部 ${rows.length} 行`, `<div class="scroll-t">${resultTable(f, rows, rows.length)}</div>`, '<button class="btn" data-act="closeModal">关闭</button>', true); }
+    case 'revert': { const r = cfgOf(m.r); const v = r.versions.find((x) => String(x.v) === m.v); return wrap(`回滚到 v${v.v}`, `<p>将以 v${v.v} 的内容发布新版本 <b>v${r.ver + 1}</b>，历史版本均保留。</p><p class="sm muted" style="margin-top:8px">v${v.v}：${v.what}（${v.by}，${v.at}）</p>`, `${cancel}<button class="btn primary" data-act="doRevert" data-r="${r.id}" data-v="${v.v}">回滚</button>`); }
+    case 'offRule': { const r = cfgOf(m.r); return wrap(`停用「${esc(r.name)}」`, `<p>停用后不再执行查询，也不再发送通知。${isFiring(r) ? '当前触发中的告警会同时关闭。' : ''}可随时重新启用。</p>`, `${cancel}<button class="btn primary" data-act="ruleOff" data-id="${r.id}">停用</button>`); }
+    case 'delRule': { const r = cfgOf(m.r); return wrap(`删除「${esc(r.name)}」`, `<p>将删除该配置及其 ${r.versions.length} 个历史版本，且无法恢复。历史告警记录会保留。</p>${r.state === 'on' ? '<p class="sm muted" style="margin-top:8px">如只需暂停通知，请使用「停用」。</p>' : ''}`, `${cancel}<button class="btn danger solid" data-act="doDelRule" data-id="${r.id}">删除</button>`); }
     case 'channel': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑渠道：${c.name}` : '新建渠道', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：数据组群"></div>
         ${c?.type === 'mail' ? `<div><label class="label">发件地址</label><input class="input mono" value="${esc(c.url)}"></div><div><label class="label">密码</label><input class="input mono" value="" placeholder="已设置，留空则不修改"></div>` : `<div><label class="label">Webhook 地址</label><input class="input mono" value="" placeholder="${c ? '已设置，留空则不修改' : 'https://bot.example.com/hook/…'}"><div class="help">加密存储，保存后不再明文显示</div></div>`}</div>`,
         `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '该渠道')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
-    case 'range': return wrap('自定义时间范围', `<div class="form-2"><div><label class="label">开始时间</label><input class="input" value="12-24 03:12"></div><div><label class="label">结束时间</label><input class="input" value="12-24 03:22"></div></div><div class="help" style="margin-top:10px">日志保留 7 天</div>`, `${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已按所选时间查询">确定</button>`);
   }
   return '';
 }
@@ -1411,16 +1505,16 @@ function drawer() {
   const shell = (title, sub, body, foot = '') => `<div class="drawer-mask" data-act="closeDrawer"></div><div class="drawer" role="dialog"><div class="modal-h"><div class="grow"><h2>${title}</h2>${sub ? `<div class="sm muted" style="margin-top:2px">${sub}</div>` : ''}</div><button class="ibtn" data-act="closeDrawer" title="关闭">${ic('x')}</button></div><div class="drawer-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div>`;
   if (d.id === 'base') {
     const b = BASE.find((x) => x.id === d.b); const ext = b.q === '外部探测';
-    return shell(b.name, '基础规则，在代码仓库中维护', `<dl class="kv"><dt>触发条件</dt><dd>${b.cond}</dd><dt>持续时间</dt><dd>${b.hold}</dd><dt>通知</dt><dd class="to-d">${toLine(BASE_TO.find((t) => t.of(b)))}${ext ? '<span class="xs muted">由外部探测直接发送</span>' : ''}</dd><dt>近 7 天触发</dt><dd>${b.week ? `${b.week} 次` : '无'}</dd></dl>
+    return shell(b.name, '基础告警，在代码仓库中维护', `<dl class="kv"><dt>触发条件</dt><dd>${b.cond}</dd><dt>持续时间</dt><dd>${b.hold}</dd><dt>通知</dt><dd class="to-d">${toLine(BASE_TO.find((t) => t.of(b)))}${ext ? '<span class="xs muted">由外部探测直接发送</span>' : ''}</dd><dt>近 7 天触发</dt><dd>${b.week ? `${b.week} 次` : '无'}</dd></dl>
       ${ext ? '' : `<div class="label" style="margin-top:18px">PromQL</div><pre class="json">${esc(b.q)}</pre>`}`, b.live && S.scene === 'fire' ? `<a class="btn primary" href="#/alerts/${b.live}">查看当前告警</a>` : '');
   }
   if (d.id === 'past') {
-    const h = HISTORY[+d.i]; const r = RULES.find((x) => x.name === h.title); const b = BASE.find((x) => x.name === h.title); const id = SERVICES.find((s) => s.name === h.who)?.id;
-    return shell(h.title, `${h.who} · 触发时间 ${h.d} ${h.t} · 持续 ${h.dur} · 已恢复`, `<dl class="kv"><dt>触发条件</dt><dd>${r ? sentence(r) : b.cond}</dd><dt>通知</dt><dd>${h.no || toTags(h.to)}</dd></dl>`,
-      `${r ? `<a class="btn" href="#/rules/${r.id}">查看规则</a>` : ''}${id ? `<a class="btn" href="#/board/${id}">${ic('chart')}该时段图表</a><button class="btn" data-act="toLogs" data-svc="${id}">${ic('scroll')}该时段日志</button>` : ''}`);
+    const h = HISTORY[+d.i]; const r = CFGS.find((x) => x.name === h.title); const b = BASE.find((x) => x.name === h.title); const id = SERVICES.find((s) => s.name === h.who)?.id;
+    return shell(h.title, `${h.who} · 触发时间 ${h.d} ${h.t} · 持续 ${h.dur} · 已恢复`, `<dl class="kv"><dt>触发条件</dt><dd>${r ? r.rules.map((x) => esc(condText(x, r))).join('；') : b.cond}</dd><dt>通知</dt><dd>${h.no || toTags(h.to)}</dd></dl>`,
+      `${r ? `<a class="btn" href="#/config/${r.id}">查看配置</a>` : ''}${id ? `<a class="btn" href="#/board/${id}">${ic('chart')}该时段图表</a><a class="btn" href="logs.html#svc=${id}" target="_blank" rel="noopener">${ic('scroll')}日志查询 ↗</a>` : ''}`);
   }
-  if (d.id === 'query') { const r = ruleOf(d.r); return shell(r.src === 'sql' ? 'SQL' : 'PromQL', esc(r.name), `<pre class="json">${esc(r.q)}</pre>${r.src === 'sql' ? `<dl class="kv" style="margin-top:16px"><dt>数据库</dt><dd>${DBS[r.db]}</dd><dt>执行周期</dt><dd>${r.every} 分钟</dd><dt>最近执行</dt><dd>${r.ran}${r.cost ? `，返回 ${r.lines} 行，耗时 ${r.cost}` : ''}</dd></dl>` : ''}`); }
-  if (d.id === 'views') { const f = S.f; return shell('可用视图', `${DBS[f.db]}已开放的视图`, `${VIEWS[f.db].map(([n, t, c]) => `<div class="view"><div class="row"><b class="mono">export.${n}</b><span>${t}</span><span class="sp"></span><button class="btn sm" data-act="useView" data-v="${n}">使用</button></div><div class="sm muted">${c}</div></div>`).join('')}<div style="margin-top:14px">${alertBox('plain', '视图不包含对话内容、密钥和手机号。单次查询上限：10 秒、1,000 行。')}</div>`); }
+  if (d.id === 'query') { const r = cfgOf(d.r); return shell(r.src === 'sql' ? 'SQL' : 'PromQL', esc(r.name), `<pre class="json">${esc(r.q)}</pre><dl class="kv" style="margin-top:16px"><dt>数据来源</dt><dd>${srcText(r)}</dd><dt>执行周期</dt><dd>${EVERY.find(([k]) => k === +r.every)[1]}</dd><dt>最近执行</dt><dd>${r.ran}${r.cost ? `，返回 ${rowsOf(r).length} 行，耗时 ${r.cost}` : ''}</dd></dl>`); }
+  if (d.id === 'views') return shell('可用数据表', 'StarRocks 分析库', `${TABLES.map(([n, t, c]) => `<div class="view"><div class="row"><b class="mono">dw.${n}</b><span>${t}</span><span class="sp"></span>${n === 'dwd_model_call' ? '<button class="btn sm" data-act="useView">使用</button>' : ''}</div><div class="sm muted">${c}</div></div>`).join('')}<div style="margin-top:14px">${alertBox('plain', '不包含对话内容、密钥和手机号。单次查询上限：10 秒、1,000 行。')}</div>`);
   if (d.id === 'send') {
     const m = SENDS.find((x) => x.id === d.m);
     return shell(m.title, `${m.at} · ${m.to}`, `<div class="row" style="margin-bottom:14px">${stTag(m)}${lvTag(m.lv)}${m.n ? `<span class="sm muted">${m.n}</span>` : ''}</div>${m.err ? `<div style="margin-bottom:14px">${alertBox('warning', m.err)}</div>` : ''}<div class="label">通知内容</div>${msgCard({ lv: m.lv, title: m.title, lines: m.body, how: m.how })}
@@ -1440,52 +1534,52 @@ function overlays() {
 /* =====================================================================
  * 设计说明（评审用，不是产品界面）
  * ===================================================================== */
-const GLOBAL_NOTES = ['独立系统、独立入口；与密钥管理一致，仅使用顶部一级菜单，不设左侧二级菜单', '仅对平台运维所在的企业开放，其他企业不可见', '两种角色。值班：查看告警、静默单条告警；管理员：另可管理规则与通知。无权限的按钮置灰并说明原因', '值班人员夜间多用手机处理，告警列表和告警详情已适配手机宽度'];
+const GLOBAL_NOTES = ['独立系统、独立入口；与密钥管理一致，仅使用顶部一级菜单，不设左侧二级菜单', '仅两个菜单：「告警」用于处理，「告警配置」用于设置。日志是独立系统，不在本平台内，仅保留跳转链接', '仅对平台运维所在的企业开放，其他企业不可见', '两种角色。值班：查看告警、静默单条告警；管理员：另可管理告警配置。无权限的按钮置灰并说明原因', '值班人员夜间多用手机处理，告警列表和告警详情已适配手机宽度'];
 function notesFor(r) {
   const N = (title, items, be = [], ph = '') => ({ title, items, be, ph });
   if (r.p === 'alerts') {
-    if (!r.a) return N('当前告警', ['值班首页：仅列出待处理告警，按触发时间倒序', '告警本身不分级别；「通知」一行写明通知了谁、对方收到的级别', '同一根因只通知一次，其余显示为「已抑制 N 条关联告警」', '不在通知时段内的，注明发送时间', '静默仅针对单条告警：选择时长并填写原因，恢复或到期后自动结束。按服务、按规则批量静默暂不提供', '服务状态和资源指标在报表平台查看，本页不展示'], ['告警数据来自 Alertmanager；静默按该告警的完整标签（规则、企业等）匹配', '静默期间 Alertmanager 不向平台发送告警，平台需定时读取当前告警，用于补齐历史记录、判断是否恢复', 'Prometheus 连接失败时明确提示无法获取，不显示为「暂无告警」'], '第二期');
-    if (r.a === 'history') return N('历史告警', ['按时间：用于事后复盘', '按触发次数：识别频繁触发的规则，跳转后调整阈值'], ['基础告警由 Alertmanager 直接通知，并同步一份到平台用于历史查询；平台停机期间的记录由 Prometheus 补齐'], '第二期');
-    return N('告警详情', ['通知内容中的「详情」链接到本页，地址固定，可直接转发', '可跳转到图表和日志，并带入服务与时间范围', '「通知」列出每个接收人收到的级别和发送情况', '图表仅展示该规则的指标，用于定位开始时间；其他图表在报表平台查看'], [], '第二期');
+    if (!r.a) return N('当前告警', ['值班首页：仅列出待处理告警，按触发时间倒序', '告警本身不分级别；「通知」一行写明通知了谁、对方收到的级别', '同一根因只通知一次，其余显示为「已抑制 N 条关联告警」', '不在通知时段内的，注明发送时间', '静默仅针对单条告警，可只选其中几个对象：选择时长并填写原因，恢复或到期后自动结束。按服务、按规则批量静默暂不提供', '服务状态和资源指标在报表平台查看，本页不展示'], ['告警数据来自 Alertmanager；静默按该告警的完整标签（规则、各维度）匹配', '静默期间 Alertmanager 不向平台发送告警，平台需定时读取当前告警，用于补齐历史记录、判断是否恢复', 'Prometheus 连接失败时明确提示无法获取，不显示为「暂无告警」'], '第二期');
+    if (r.a === 'history') return N('历史告警', ['按时间：用于事后复盘', '按触发次数：识别频繁触发的告警，跳转后调整条件'], ['基础告警由 Alertmanager 直接通知，并同步一份到平台用于历史查询；平台停机期间的记录由 Prometheus 补齐'], '第二期');
+    if (r.a === 'sends') return N('通知记录', ['用于排查「未收到通知」：发送状态、接收人、重试次数', '仅包含业务告警；基础告警由 Alertmanager 直接发送'], ['先持久化再发送，失败自动重试'], '第二期');
+    return N('告警详情', ['通知内容中的「详情」链接到本页，地址固定，可直接转发', '可跳转到报表平台的图表，以及独立的日志查询系统', '「通知」列出每个接收人收到的级别和发送情况', '图表仅展示该规则的指标，用于定位开始时间；其他图表在报表平台查看'], [], '第二期');
   }
-  if (r.p === 'rules') {
-    if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建规则' : '编辑规则', ['左侧编辑，右侧实时预览；仅修改阈值时无需重新试运行', 'SQL 查询：预览当前会触发的告警数。PromQL 查询：对近 7 天数据回测，预览触发次数', '修改查询语句后原结果失效，需重新试运行才能发布', '分组维度选择「企业」时，显示企业名称，并可通知对应的企业管理员', '规则只定义触发条件，一条规则一个阈值；需要两档时建两条规则', '未完成项在左下角提示', '右下角为通知预览，可切换接收人查看各自收到的内容'], ['试运行使用只读账号，限制 10 秒、1,000 行', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚'], '第二期');
-    if (r.a) return N('规则详情', ['顶部汇总触发条件、数据来源，以及命中的通知策略', '执行结果：展示每个分组的当前值，以及是否触发', '版本记录：回滚会生成新版本，历史版本均保留'], [], '第二期');
-    return N('告警规则', ['业务规则在此管理；基础规则只读，在代码仓库中维护', '「当前值」为最接近阈值的一条，无需进入详情即可判断风险', '单次执行失败时沿用上一次数据并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], ['点击基础规则可查看触发条件、通知和 PromQL'], '第二期');
+  if (r.p === 'config') {
+    if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建告警配置' : '编辑告警配置', ['一条配置在一页内完成：指标配置 → 告警规则 → 通知路由，三块一起发布、一起回滚', '每块左侧填写，右侧立即显示效果：查询结果、会触发哪些对象、收到的通知', '试运行后自动识别返回的列，由用户设为维度或值；未指定用途的列会提示，不能发布', '维度可添加多个，每种组合单独告警；类型选「企业」后显示企业名称，并可通知该企业的管理员', '值可添加多个，各自设置名称和单位；规则用列名引用，也可点击插入', '条件支持 > >= < <= == !=、四则运算、and、or 和括号，下方实时显示中文含义，写错时说明原因', '可添加多条规则，例如不同阈值对应不同级别', '路由按规则和维度取值匹配，可添加多条，命中多条时分别发送；未命中任何路由的由运维群接收'], ['SQL 仅查询 StarRocks 分析库，不访问业务数据库，不影响业务性能', '分析库目前每天凌晨同步一次，5 分钟级告警依赖实时同步（读取数据库日志），需提前到本期；企业维度表 dw.dim_tenant 需新增', '数据延迟超过 5 分钟时按执行失败处理，不用旧数据判断', '使用独立的只读账号和资源组，单次限制 10 秒、1,000 行，避免影响报表查询', '每个值存为一个 Prometheus 指标，维度存为标签；序列数 = 行数 × 值的个数', '条件转换为 PromQL 时按全部维度对齐；除数为 0 时不触发；通知中列出全部值，而不只是条件左侧的值', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚', '企业管理员在发送时从用户中心实时查询，平台不存储名单；邮件不带平台链接'], '第二期；通知企业管理员在第五期');
+    if (r.a) return N('配置详情', ['顶部按指标、规则、路由三块汇总', '执行结果：展示每个对象的全部值，以及触发了哪条规则', '版本记录：回滚会生成新版本，历史版本均保留'], [], '第二期');
+    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 直接通知运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['在此统一维护，通知路由中直接选用', '运维群在部署时配置，页面不可修改', '每个渠道支持「发送测试」', 'Webhook 地址和密码加密存储，保存后不再明文显示'], [], '第二期；邮件渠道在第五期') }[S.cfgTab];
   }
-  if (r.p === 'notify') return { route: N('通知策略', ['级别、重复通知、通知时段按接收人设置：同一条告警，企业管理员收到「严重」，运维群可以是「警告」', '按优先级从上到下匹配，命中即停止；默认策略可编辑、不可删除，确保告警均有接收人', '调整优先级可能影响接收人，可用「策略匹配测试」验证', '修改后需保存才生效'], ['企业管理员在发送时从用户中心实时查询，平台不存储名单', '重复通知按接收人分别计时', '发给企业管理员的邮件不带平台链接：其他企业无法访问本平台'], '第二期；通知企业管理员在第五期'), chan: N('通知渠道', ['运维群在部署时配置，页面不可修改：基础告警不经过平台也能送达', '每个渠道支持「发送测试」', 'Webhook 地址和密码加密存储，保存后不再明文显示'], [], '第二期；邮件渠道在第五期'), send: N('发送记录', ['用于排查「未收到通知」：发送状态、接收人、重试次数', '仅包含业务告警；基础告警由 Alertmanager 直接发送'], ['先持久化再发送，失败自动重试'], '第二期') }[S.notiTab];
-  if (r.p === 'logs') return N('日志查询', ['最常用的方式是按请求 ID 查询，因此搜索框最突出', '按请求 ID 查询时，以时间正序展示请求经过的各个服务', '从告警跳转时自动带入服务', '展开日志可查看全部字段，并可按请求 ID 过滤'], ['日志库无登录功能，仅平台可访问；查询操作记录审计', '保留 7 天或 3 GB'], '第三期');
   if (r.p === 'board') return N('报表平台 · 主机与容器', ['本页属于报表平台，第一期上线，替代 Grafana', '右上：当前内存使用率排行；左上：变化趋势；下方：容器重启记录', '点击排行中的容器，左侧切换为该容器的内存使用量与内存限制', '系统预置看板不可修改，可复制后编辑', '时间范围越大采样间隔越大，内存取区间最大值而非平均值', '图表可切换为表格，并可查看数据来源'], ['报表平台新增 Prometheus 数据源，支持分钟、小时粒度和自动刷新'], '第一期');
   return N('', []);
 }
 function notesPanel(r) {
   const n = notesFor(r); if (!n.items.length) return '';
   const opts = (k, o) => `<div class="opts">${o.map(([v, t]) => `<a class="${S[k] === v ? 'on' : ''}" data-act="demo" data-k="${k}" data-v="${v}">${t}</a>`).join('')}</div>`;
-  const edit = r.p === 'rules' && (r.a === 'new' || r.b === 'edit');
+  const edit = r.p === 'config' && (r.a === 'new' || r.b === 'edit');
   return `<div class="notes"><div class="row"><b style="color:#92400e">${n.title}</b><span class="sp"></span><button class="ibtn sm" data-act="toggleNotes" title="收起">${ic('x')}</button></div>${n.ph ? `<span class="be" style="margin:0">${n.ph}</span>` : ''}
     <div class="demo"><b style="font-size:12px;color:#92400e">演示控制</b>
       <div class="dl">告警状态</div>${opts('scene', [['fire', '有告警'], ['calm', '无告警'], ['blind', 'Prometheus 连接失败']])}
-      ${edit ? `${r.a === 'new' ? '<div class="dl">表单</div><div class="opts"><a data-act="fillExample">填充示例</a></div>' : ''}<div class="dl">试运行结果</div>${opts('trialDemo', [['ok', '成功'], ['view', '无权限'], ['slow', '超时'], ['rows', '行数超限']])}<div class="dl">发布结果</div>${opts('pubDemo', [['ok', '成功'], ['fail', '失败并回滚']])}` : ''}
-      ${r.p === 'logs' ? '<div class="dl">查询示例</div><div class="opts"><a data-act="demoLog" data-v="r-7f3a21">按请求 ID</a><a data-act="demoLog" data-v="r-000000">无结果</a></div>' : ''}
+      ${edit ? `${r.a === 'new' ? '<div class="dl">表单</div><div class="opts"><a data-act="fillExample">填充示例</a></div>' : ''}<div class="dl">试运行结果</div>${opts('trialDemo', [['ok', '成功'], ['view', '无权限'], ['slow', '超时'], ['rows', '行数超限'], ['lag', '数据延迟']])}<div class="dl">发布结果</div>${opts('pubDemo', [['ok', '成功'], ['fail', '失败并回滚']])}` : ''}
       <div class="dl">角色</div>${opts('role', [['admin', '管理员'], ['duty', '值班'], ['none', '无权限']])}
     </div>
     <h4>设计要点</h4><ul>${n.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
     ${n.be.length ? `<h4>后端依赖</h4><ul>${n.be.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
     <h4>全局约定</h4><ul>${GLOBAL_NOTES.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
-    <h4>导航</h4><div class="nav"><a href="#/ia">原型说明</a><a href="#/board">报表平台：主机与容器</a><a href="../design/observability-design.html" target="_blank" rel="noopener">方案设计 ↗</a></div></div>`;
+    <h4>导航</h4><div class="nav"><a href="#/ia">原型说明</a><a href="#/board">报表平台：主机与容器</a><a href="logs.html" target="_blank" rel="noopener">日志查询（独立系统）↗</a><a href="../design/observability-design.html" target="_blank" rel="noopener">方案设计 ↗</a></div></div>`;
 }
 function iaPage() {
   const P = [
-    ['当前告警', '#/alerts', '点击「静默」可静默单条告警；演示控制可切换：有告警、无告警、Prometheus 连接失败'], ['告警详情：用户中心不可用', '#/alerts/a1', '点击「查看日志」，自动带入服务'], ['告警详情：企业本月模型费用偏高', '#/alerts/a2', '一条规则触发 2 家企业，可只静默其中一家；企业管理员收到「严重」，运维群收到「警告」'],
+    ['当前告警', '#/alerts', '点击「静默」可静默单条告警；演示控制可切换：有告警、无告警、Prometheus 连接失败'], ['告警详情：用户中心不可用', '#/alerts/a1', '点击「日志查询」，在新窗口打开独立的日志系统，并带入服务'], ['告警详情：企业本月模型费用偏高', '#/alerts/a2', '一条规则触发 2 个对象（企业 / 模型），可只静默其中一个；企业管理员收到「严重」，运维群收到「警告」'],
     ['历史告警', '#/alerts/history', '可切换「按触发次数」'],
-    ['告警规则', '#/rules', '可切换「基础规则」，共 18 条'], ['规则详情', '#/rules/r1', '执行结果、触发记录、版本记录'], ['编辑规则：SQL 查询', '#/rules/r1/edit', '将阈值 8,000 改为 9,000，预览由 2 条变为 1 条，然后发布'], ['编辑规则：PromQL 查询', '#/rules/r2/edit', '修改阈值，查看近 7 天回测的触发次数'], ['新建规则', '#/rules/new', '演示控制中点击「填充示例」'],
-    ['通知策略', '#/notify', '编辑策略 1：每个接收人单独设置级别、重复通知和通知时段'], ['日志查询', '#/logs', '展开一条日志，点击「按请求 ID 过滤」'], ['报表平台：主机与容器', '#/board', '第一期上线；点击排行中的容器查看详情'],
+    ['通知记录', '#/alerts/sends', '点击一行查看通知内容和发送过程'],
+    ['告警配置', '#/config', '可切换「基础告警」「通知渠道」'], ['配置详情', '#/config/r1', '执行结果、触发记录、版本记录'],
+    ['编辑配置：多维度、多个值', '#/config/r1/edit', '将规则中的 and 改为 or，触发对象由 2 个变为 3 个；删除维度「模型」，查看提示'], ['编辑配置：多条规则、多条路由', '#/config/r4/edit', '两条规则对应不同级别；先试运行，再将 500 改为 50'], ['编辑配置：PromQL', '#/config/r2/edit', '修改条件，查看近 7 天回测的触发次数'], ['新建配置', '#/config/new', '演示控制中点击「填充示例」，然后试运行、发布'],
+    ['报表平台：主机与容器', '#/board', '第一期上线；点击排行中的容器查看详情'],
   ];
   return `<div class="ia"><div class="row"><span class="logo mon">${ic('activity')}</span><h1>监控告警平台 · 原型</h1><span class="sp"></span><a class="btn primary" href="#/alerts">进入原型${ic('right')}</a></div>
-    <p class="muted" style="margin-top:8px">告警、规则、通知、日志属于监控告警平台；监控图表属于报表平台。方案见 <a href="../design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>。</p>
+    <p class="muted" style="margin-top:8px">告警和告警配置属于监控告警平台；监控图表属于报表平台；日志是独立系统，见 <a href="logs.html" target="_blank" rel="noopener">日志查询原型</a>。方案见 <a href="../design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>。</p>
     <h2>功能菜单</h2><table class="table"><thead><tr><th>菜单</th><th>功能</th><th>角色</th><th>上线阶段</th></tr></thead><tbody>
-      <tr><td><b>告警</b></td><td>当前告警（可静默单条）、历史告警</td><td>值班、管理员</td><td>第二期</td></tr><tr><td><b>规则</b></td><td>业务规则的新建、试运行、发布、回滚；基础规则查看</td><td>查看：值班；管理：管理员</td><td>第二期</td></tr>
-      <tr><td><b>通知</b></td><td>通知策略、通知渠道、发送记录</td><td>查看：值班；管理：管理员</td><td>第二期；通知企业管理员第五期</td></tr><tr><td><b>日志</b></td><td>按请求 ID、服务、级别、时间查询日志</td><td>值班、管理员</td><td>第三期</td></tr>
+      <tr><td><b>告警</b></td><td>当前告警（可静默单条）、历史告警、通知记录</td><td>值班、管理员</td><td>第二期</td></tr>
+      <tr><td><b>告警配置</b></td><td>业务告警：指标配置、告警规则、通知路由在同一页设置，支持试运行、发布、回滚；基础告警查看；通知渠道</td><td>查看：值班；管理：管理员</td><td>第二期；通知企业管理员第五期</td></tr>
       <tr><td><b>主机与容器</b><div class="xs muted">报表平台</div></td><td>内存、CPU、磁盘使用率，容器重启记录</td><td>平台运维所在企业</td><td>第一期</td></tr></tbody></table>
     <h2>页面导览</h2><table class="table"><tbody>${P.map(([n, h, d]) => `<tr class="click" data-go="${h}"><td style="width:280px"><a href="${h}">${n}</a></td><td class="muted">${d}</td></tr>`).join('')}</tbody></table>
     <p class="sm muted" style="margin-top:16px">演示数据均为虚构，刷新后重置。演示时间固定为 12-24 03:22。</p></div>`;
@@ -1494,15 +1588,13 @@ function iaPage() {
 /* =====================================================================
  * 交互
  * ===================================================================== */
-const startEdit = (id) => { S.f = null; S.pv = 0; S.trial = null; go(`#/rules/${id}/edit`); };
-const NEW_TO = { lv: 'today', repeat: 'daily', when: 'day' };
+const startEdit = (id) => { S.f = null; S.trial = null; go(`#/config/${id}/edit`); };
 const ACT = {
   toggleNotes: () => { S.notes = !S.notes; },
   toast: (el) => { S.pop = null; toast(el.dataset.msg || '（原型）'); return false; },
   toastClose: (el) => { S.modal = null; S.drawer = null; toast(el.dataset.msg); return false; },
   setS: (el) => { S[el.dataset.k] = el.dataset.v; if (el.closest('.pop')) S.pop = null; },
   demo: (el) => { S[el.dataset.k] = el.dataset.v; if (el.dataset.k === 'trialDemo' && S.trial) S.trial = null; if (el.dataset.k === 'scene') Object.keys(SIL).forEach((k) => delete SIL[k]); },
-  demoLog: (el) => { S.logQ = el.dataset.v; S.logSvc = 'all'; S.logLv = 'all'; S.logOpen = ''; },
   tv: (el) => { S.tv[el.dataset.id] = !S.tv[el.dataset.id]; },
   modal: (el) => { S.pop = null; S.modal = { ...el.dataset }; },
   closeModal: () => { S.modal = null; if (S.pub?.done) S.pub = null; },
@@ -1518,19 +1610,35 @@ const ACT = {
     S.modal = null; toast(`静默已生效，${to} 结束`); return false;
   },
   endSilence: (el) => { delete SIL[el.dataset.id]; toast('静默已取消，告警未恢复将继续通知'); return false; },
-  toLogs: (el) => { S.logQ = ''; S.logSvc = el.dataset.svc || 'all'; S.logLv = 'all'; S.logOpen = ''; go('#/logs'); return false; },
-  logById: (el) => { S.logQ = el.dataset.v; S.logSvc = 'all'; S.logLv = 'all'; S.logOpen = ''; },
-  openRange: () => { S.modal = { id: 'range' }; },
-  /* 规则 */
-  fSet: (el) => { const f = S.f; if (f[el.dataset.k] === el.dataset.v) return; f[el.dataset.k] = el.dataset.v; if (el.dataset.k === 'src') { const o = f.id ? ruleOf(f.id) : null; f.q = o && o.src === f.src ? o.q : f.src === 'promql' ? RULES[1].q : ''; if (f.src === 'promql') { f.unit = 'GB'; f.th = f.th === '' || f.th > 10 ? 3 : f.th; } S.trial = null; } },
-  pvTo: (el) => { S.pv = +el.dataset.v; },
-  fillExample: () => { Object.assign(S.f, EXAMPLE); S.trial = null; },
-  useView: (el) => { S.f.q = `SELECT tenant_uuid, count(*) AS n\nFROM export.${el.dataset.v}\nGROUP BY tenant_uuid`; S.drawer = null; },
-  runTrial: () => {
-    const f = S.f; S.trial = { busy: true, q: f.q, db: f.db, src: f.src };
-    setTimeout(() => { if (!S.f || !S.trial) return; S.trial = { q: f.q, db: f.db, src: f.src, err: S.trialDemo === 'ok' || f.src === 'promql' ? '' : S.trialDemo }; render(); }, 650);
+  openLogs: () => { S.pop = null; window.open('logs.html', '_blank', 'noopener'); },
+  /* 告警配置 */
+  srcSet: (el) => { const f = S.f; const v = el.dataset.v; if (f.src === v) return; const o = f.id ? cfgOf(f.id) : null; const b = o?.src === v ? newForm(o) : v === 'promql' ? newForm(CFGS.find((c) => c.id === 'r2')) : { q: '', dims: [], vals: [], rules: [{ id: 'A', name: '规则 1', expr: '', hold: 0 }] }; Object.assign(f, { src: v, q: b.q, dims: b.dims, vals: b.vals, rules: b.rules, routes: f.routes.map((t) => ({ ...t, rule: '*', dim: '', val: '' })) }); S.trial = null; },
+  rowAdd: (el) => {
+    const f = S.f; const l = el.dataset.l;
+    if (l === 'rules') { const id = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((c) => !f.rules.some((r) => r.id === c)); if (id) f.rules.push({ id, name: `规则 ${f.rules.length + 1}`, expr: '', hold: 0 }); return; }
+    if (l === 'routes') { f.routes.push(NEW_TO()); S.pv = f.routes.length - 1; return; }
+    const left = loose(f); const c = left.find((x) => isDimCol(x) === (l === 'dims')) || left[0] || ''; ACT.addCol(l, c);
   },
-  saveDraft: () => { S.f = null; go('#/rules'); toast('草稿已保存，线上版本不受影响'); return false; },
+  addCol: (l, c) => { const k = KNOWN[c] || {}; S.f[l].push(l === 'dims' ? { col: c, name: k.name || '', type: k.type || 'text' } : { col: c, name: k.name || '', unit: k.unit || '' }); },
+  useCol: (el) => { ACT.addCol(el.dataset.l, el.dataset.v); },
+  rowDel: (el) => {
+    const f = S.f; const l = el.dataset.l; const [x] = f[l].splice(+el.dataset.i, 1); S.pv = 0;
+    if (l === 'dims') f.routes.forEach((t) => { if (t.dim === x.col) { t.dim = ''; t.val = ''; } });
+    if (l === 'rules') f.routes.forEach((t) => { if (t.rule === x.id) t.rule = ''; });          // 不自动改成「全部规则」：会多发，让人重新选
+  },
+  put: (el) => { const r = S.f.rules[+el.dataset.i]; r.expr = `${r.expr.trimEnd()} ${el.dataset.v} `.trimStart(); S.refocus = { sel: `[data-f="rules.${el.dataset.i}.expr"]`, pos: r.expr.length }; },
+  pvTo: (el) => { S.pv = +el.dataset.v; },
+  fillExample: () => { Object.assign(S.f, EXAMPLE(), { src: 'sql', every: 5 }); S.trial = null; },
+  useView: () => { const f = S.f; f.q = SQL1; S.trial = null; S.drawer = null; },
+  runTrial: () => {
+    const f = S.f; S.trial = { busy: true, q: f.q, src: f.src };
+    setTimeout(() => {
+      if (!S.f || !S.trial) return; S.trial = { q: S.trial.q, src: S.trial.src, err: S.trialDemo === 'ok' ? '' : S.trialDemo };
+      if (!S.trial.err && fresh(f) && !f.dims.length && !f.vals.length) colsOf(f).forEach((c) => ACT.addCol(isDimCol(c) ? 'dims' : 'vals', c));   // 第一次试运行：按列名先填好，用户再改
+      render();
+    }, 650);
+  },
+  saveDraft: () => { S.f = null; go('#/config'); toast('草稿已保存，线上版本不受影响'); return false; },
   openPublish: () => { S.pub = null; S.modal = { id: 'publish' }; },
   doPublish: () => {
     S.pub = { step: 0, done: false };
@@ -1542,30 +1650,19 @@ const ACT = {
     setTimeout(tick, 600);
   },
   pubDone: () => {
-    const n = S.f; let r = n.id ? ruleOf(n.id) : null;
-    const num = (v) => (v == null || v === '' ? null : +v);
-    if (!r) { r = { id: 'r' + (RULES.length + 1), versions: [], ver: 0, week: 0, last: ['远山制造', '803 元'], cost: '0.4 秒', ran: NOW, lines: 42 }; RULES.push(r); }
-    const what = !r.ver ? '新建' : r.th !== num(n.th) ? `阈值：${dec(r.th)} ${r.unit} → ${dec(n.th)} ${n.unit}` : +r.hold !== +n.hold ? `持续时间：${r.hold} 分钟 → ${n.hold} 分钟` : '修改规则配置';
-    Object.assign(r, { name: n.name, src: n.src, db: n.db, q: n.q, every: +n.every, dir: n.dir, th: num(n.th), unit: n.unit, hold: +n.hold, state: 'on', bad: '' });
-    r.ver++; r.versions.unshift({ v: r.ver, at: `12-24 ${NOW}`, by: ME.name, what });
-    S.pub = null; S.modal = null; S.f = null; S.trial = null; S.ruleTab = 'ver'; go(`#/rules/${r.id}`); toast(`v${r.ver} 已生效`); return false;
+    const f = newForm(S.f); let c = f.id ? cfgOf(f.id) : null; const old = c?.ver ? changes(c, f) : null;
+    if (!c) { c = { versions: [], ver: 0, week: 0, cost: f.src === 'sql' ? '0.4 秒' : '' }; f.id = 'r' + (CFGS.length + 1); CFGS.push(c); }
+    const what = !old ? '新建' : old.length === 1 && old[0][2] !== '已修改' ? `${old[0][0]}：${old[0][1]} → ${old[0][2]}` : `修改${old.map((x) => x[0]).join('、')}`;
+    Object.assign(c, f, { every: +f.every, rules: f.rules.map((r) => ({ ...r, hold: +r.hold })), state: 'on', bad: '', offBy: '', ran: NOW });
+    c.ver++; c.versions.unshift({ v: c.ver, at: `12-24 ${NOW}`, by: ME.name, what });
+    S.pub = null; S.modal = null; S.f = null; S.trial = null; S.ruleTab = 'ver'; go(`#/config/${c.id}`); toast(`v${c.ver} 已生效`); return false;
   },
-  doRevert: (el) => { const r = ruleOf(el.dataset.r); r.ver++; r.versions.unshift({ v: r.ver, at: `12-24 ${NOW}`, by: ME.name, what: `回滚到 v${el.dataset.v}` }); S.modal = null; toast(`v${r.ver} 已生效`); return false; },
-  ruleOff: (el) => { const r = ruleOf(el.dataset.id); r.state = 'off'; r.offBy = `${ME.name} 刚刚停用`; S.modal = null; toast('已停用'); return false; },
-  ruleOn: (el) => { const r = ruleOf(el.dataset.id); r.state = 'on'; r.offBy = ''; S.pop = null; toast('已启用，1–2 分钟后开始执行'); return false; },
-  copyRule: (el) => { const r = ruleOf(el.dataset.id); const n = { ...r, id: 'r' + (RULES.length + 1), name: r.name + '（复制）', state: 'draft', ver: 0, versions: [], week: 0, firing: 0, bad: '', offBy: '' }; RULES.push(n); startEdit(n.id); return false; },
-  doDelRule: (el) => { RULES.splice(RULES.findIndex((r) => r.id === el.dataset.id), 1); ROUTES = ROUTES.map((n) => ({ ...n, rules: n.rules.filter((x) => x !== el.dataset.id) })).filter((n) => n.rules.length); S.modal = null; go('#/rules'); toast('已删除'); return false; },
+  doRevert: (el) => { const r = cfgOf(el.dataset.r); r.ver++; r.versions.unshift({ v: r.ver, at: `12-24 ${NOW}`, by: ME.name, what: `回滚到 v${el.dataset.v}` }); S.modal = null; toast(`v${r.ver} 已生效`); return false; },
+  ruleOff: (el) => { const r = cfgOf(el.dataset.id); r.state = 'off'; r.offBy = `${ME.name} 刚刚停用`; S.modal = null; toast('已停用'); return false; },
+  ruleOn: (el) => { const r = cfgOf(el.dataset.id); r.state = 'on'; r.offBy = ''; S.pop = null; toast('已启用，1–2 分钟后开始执行'); return false; },
+  copyRule: (el) => { const r = cfgOf(el.dataset.id); const n = { ...JSON.parse(JSON.stringify(r)), id: 'r' + (CFGS.length + 1), name: r.name + '（复制）', state: 'draft', ver: 0, versions: [], week: 0, bad: '', offBy: '' }; CFGS.push(n); startEdit(n.id); return false; },
+  doDelRule: (el) => { CFGS.splice(CFGS.findIndex((r) => r.id === el.dataset.id), 1); S.modal = null; go('#/config'); toast('已删除'); return false; },
   /* 通知 */
-  touch: () => { if (!S.routes0) S.routes0 = JSON.stringify([ROUTES, DEF]); S.routeDirty = true; },
-  moveRoute: (el) => { ACT.touch(); const i = +el.dataset.i; const j = i + +el.dataset.d; [ROUTES[i], ROUTES[j]] = [ROUTES[j], ROUTES[i]]; },
-  delRoute: (el) => { ACT.touch(); ROUTES = ROUTES.filter((n) => n.id !== el.dataset.id); },
-  resetRoutes: () => { [ROUTES, DEF] = JSON.parse(S.routes0); S.routes0 = null; S.routeDirty = false; },
-  saveRoutes: () => { S.routes0 = null; S.routeDirty = false; toast('通知策略已保存并生效'); return false; },
-  openRoute: (el) => { const n = [...ROUTES, DEF].find((x) => x.id === el.dataset.id); S.rf = n ? JSON.parse(JSON.stringify(n)) : { id: '', rules: [], to: [{ ...NEW_TO, who: 'c1' }] }; S.modal = { id: 'route' }; },
-  rfRule: (el) => { const v = el.dataset.v; const n = S.rf; if (v === '*') n.rules = n.rules.includes('*') ? [] : ['*']; else { n.rules = n.rules.filter((x) => x !== '*'); n.rules = n.rules.includes(v) ? n.rules.filter((x) => x !== v) : [...n.rules, v]; } },
-  rfAdd: (el) => { S.rf.to.push({ ...NEW_TO, who: el.dataset.v }); },
-  rfDel: (el) => { S.rf.to.splice(+el.dataset.i, 1); },
-  saveRoute: () => { ACT.touch(); const n = S.rf; if (n.id === 'def') DEF = n; else if (n.id) ROUTES = ROUTES.map((x) => (x.id === n.id ? n : x)); else ROUTES.push({ ...n, id: 'n' + Date.now() }); S.modal = null; },
   testSend: (el) => { toast(`（原型）已向${el.dataset.name}发送测试通知`); return false; },
   boardRefresh: () => { S.boardTick++; toast('已刷新'); return false; },
 };
@@ -1590,9 +1687,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.modal || S.drawer || S.pop)) { S.modal = null; S.drawer = null; S.pop = null; render(); } });
 /* 中文输入法还在选字时不重画，否则拼音会被打断 */
 function onField(e) {
-  const d = e.target.dataset || {}; const at = d.f ? ['f', d.f] : d.sil ? ['sil', d.sil] : d.input ? ['input', d.input] : d.rf ? ['rf', d.rf] : null; if (!at) return;
-  const [k, name] = at; const v = e.target.value; if (k === 'f') S.f[name] = v; else if (k === 'sil') S.sil[name] = v; else if (k === 'rf') { const [i, p] = name.split('.'); S.rf.to[i][p] = v; } else S[name] = v;
-  if (k === 'f' && name === 'db') S.f.q = '';
+  const d = e.target.dataset || {}; const hit = ['f', 'sil', 'input'].find((x) => d[x]); if (!hit) return;
+  const k = hit; const name = d[hit]; const v = e.target.value;
+  if (k === 'f') {
+    const p = name.split('.'); const last = p.pop(); const o = p.reduce((a, x) => a[x], S.f); const was = o[last]; o[last] = v;
+    if (last === 'col') { const n = KNOWN[v] || {}; const w = KNOWN[was] || {}; ['name', 'unit', 'type'].forEach((x) => { if (x in o && (!o[x] || o[x] === w[x])) o[x] = n[x] || (x === 'type' ? 'text' : ''); }); if (p[0] === 'dims') S.f.routes.forEach((t) => { if (t.dim === was) t.dim = v; }); }   // 换了列，没改过的名称跟着换
+    if (last === 'dim') o.val = '';
+  } else if (k === 'sil') S.sil[name] = v; else S[name] = v;
   S.refocus = { sel: `[data-${k}="${name}"]`, pos: e.target.tagName === 'SELECT' ? null : e.target.selectionStart };
   render();
 }
