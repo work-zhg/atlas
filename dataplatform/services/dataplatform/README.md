@@ -12,7 +12,7 @@
 | 各业务系统的导出声明 | 各服务包里的 `exports.py`（模型网关、用户中心、Agent 服务） |
 | 同步镜像（精简的 SeaTunnel） | `docker/seatunnel/` |
 | 页面 | 数据平台运营 `/dataplatform-ops-ui`：`dataplatform/ops-web/` |
-| 部署 | `deploy/services/dataplatform.yaml`、`dataplatform-ops-web.yaml`；分析库 `deploy/local/60-starrocks.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
+| 部署 | `deploy/services/dataplatform.yaml`，页面在 `pages.yaml`；分析库 `deploy/local/60-starrocks.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
 
 ## 在本机跑
 

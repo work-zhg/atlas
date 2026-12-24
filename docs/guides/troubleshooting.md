@@ -2,7 +2,7 @@
 
 所有后端服务通用的几步。某个服务特有的（常见现象、该看哪张表哪个任务）在它自己 README 的「出事先看哪里」。
 
-下面的 `<服务>` 是部署名：Agent 服务是 `server`，模型网关是 `llmgateway`，其余和目录同名。命名空间都是 `atlas-system`。
+下面的 `<服务>` 是部署名：Agent 服务是 `server`，模型网关是 `llmgateway`，其余和目录同名；全部页面在一个 Pod 里，叫 `pages`。命名空间都是 `atlas-system`。
 
 ## 1. 有编号：按编号查到底
 
@@ -11,7 +11,7 @@
 ```bash
 # 所有服务最近两小时的日志里找
 for p in $(kubectl -n atlas-system get pods -o name); do
-  kubectl -n atlas-system logs "$p" --since=2h | grep <编号>
+  kubectl -n atlas-system logs "$p" --all-containers --since=2h | grep <编号>
 done
 ```
 
