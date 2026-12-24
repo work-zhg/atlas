@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：可观测性平台 - 从出错到找到原因",
-  "description": "目标模型。用户中心挂了。没有人报障，告警先到。情节和时间都是举例。整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "目标模型。用户中心挂了。没有人报障，告警先到。情节和时间都是举例。整体设计见 ../design-service-foundation.html，方案见 observability-design.html",
   "boundaries": [
     {
       "id": "obs",
@@ -76,17 +76,17 @@
       "shape": "browser"
     },
     {
-      "id": "loki",
+      "id": "logs",
       "kind": "container",
       "name": "日志库",
-      "technology": "Loki",
+      "technology": "VictoriaLogs",
       "in": "obs",
       "shape": "database"
     },
     {
       "id": "chan",
       "kind": "system",
-      "name": "通知渠道",
+      "name": "群机器人",
       "color": "#5b6770"
     },
     {
@@ -100,7 +100,7 @@
     {
       "from": "prom",
       "to": "svc",
-      "description": "每 15 秒来取一次指标",
+      "description": "每 30 秒来取一次指标",
       "technology": "HTTP（指标端口）",
       "details": {
         "items": [
@@ -154,9 +154,9 @@
     {
       "from": "alert",
       "to": "alert",
-      "description": "合并：用户中心是另外两条的原因，只发一条",
+      "description": "压住连带的：另外两条的起因就是用户中心，只发一条",
       "details": {
-        "note": "「被依赖的服务不见了」会压住「依赖它的服务错误率高」。"
+        "note": "谁靠谁不用手写：每个服务都在数「调了谁、失败几次」。报表失败的调用里九成打给用户中心，起因就写用户中心；它已经在响，就压住，写进它的「影响」。"
       }
     },
     {
@@ -192,12 +192,12 @@
     },
     {
       "from": "graf",
-      "to": "loki",
+      "to": "logs",
       "description": "查用户中心在 03:12 到 03:15 的日志",
-      "technology": "LogQL/HTTP"
+      "technology": "LogsQL/HTTP"
     },
     {
-      "from": "loki",
+      "from": "logs",
       "to": "graf",
       "description": "最后几行：导出全部人员时，一次读进了几万人",
       "technology": "HTTP"

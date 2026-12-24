@@ -197,7 +197,7 @@
   <tr><td>第二期：看得见、发得稳</td><td>每个服务一个镜像，云上构建、扫描、签名；部署模板；自动退回；可观测性平台：收日志和指标、看板、告警；全链路追踪；对象存储和向量库的账号</td><td>坏了几分钟知道；改谁动谁；服务器不再构建</td></tr>
   <tr><td>第三期：契约收紧</td><td>删掉旧的错误字段；错误码集中登记；接口全部声明返回类型，前端类型由后端生成；类型检查清零；工程规范</td><td>前后端不再各写一份；老问题清掉</td></tr>
 </table>
-<p>可观测性平台放在第二期，和「服务器不再构建」一起：它要占 1.5 GB 内存、5 GB 磁盘，正好用构建让出来的。在那之前，日志已经带编号、指标端口已经开着，平台装上就能收。</p>
+<p>可观测性平台放在第二期，和「服务器不再构建」一起：内存上限 1.7 GB，磁盘最多约 8 GB，正好用构建让出来的。在那之前，日志已经带编号、指标端口已经开着，平台装上就能收。</p>
 
 
 <h2 id="s2">2. 先认识几个词</h2>
@@ -462,13 +462,13 @@
   <text x="435.0" y="183" text-anchor="middle" class="s">遮掉像机密的内容</text>
   <text x="435.0" y="203" text-anchor="middle" class="s">日志、追踪分开送</text>
   <rect x="606" y="112" width="210" height="50" rx="8" class="c3"/>
-  <text x="711.0" y="132" text-anchor="middle" class="b">日志库 Loki</text>
+  <text x="711.0" y="132" text-anchor="middle" class="b">日志库 VictoriaLogs</text>
   <text x="711.0" y="150" text-anchor="middle" class="s">留 7 天，最多 3 GB</text>
   <rect x="606" y="176" width="210" height="50" rx="8" class="inner"/>
   <text x="711.0" y="196" text-anchor="middle" class="b">追踪库 Jaeger</text>
-  <text x="711.0" y="214" text-anchor="middle" class="s">完整档才装</text>
+  <text x="711.0" y="214" text-anchor="middle" class="s">平时不开，要查时临时开</text>
   <path class="ln" d="M606 47H268" marker-end="url(#ar)"/>
-  <text x="436" y="39" text-anchor="middle" class="s">每 15 秒来取一次</text>
+  <text x="436" y="39" text-anchor="middle" class="s">每 30 秒来取一次</text>
   <path class="ln" d="M264 169H326" marker-end="url(#ar)"/>
   <path class="ln" d="M540 137H602" marker-end="url(#ar)"/>
   <path class="ln dash" d="M540 201H602" marker-end="url(#ar)"/>
@@ -508,18 +508,8 @@
 </table>
 <p>分类只用「有限几个」的东西，比如接口、状态码、对方服务。<b>企业、用户、编号不放进指标</b>：每多一个取值就多一条线，一千个企业就是一千倍。要按企业看，去日志里搜，或者用报表平台。</p>
 <h3>什么时候叫人</h3>
-<p>原则：<b>每一条告警都要有人去做点什么</b>，否则人会学着不看。先只有这几条：</p>
-<table>
-  <tr><th>情况</th><th>多久算数</th><th>先看哪里</th></tr>
-  <tr><td>一个服务的所有副本都取不到</td><td>2 分钟</td><td>刚发布过吗；起不来的原因在日志里</td></tr>
-  <tr><td>5xx 超过 5%，且每分钟不少于 10 个请求</td><td>5 分钟</td><td>按请求号看日志</td></tr>
-  <tr><td>95% 的请求超过 2 秒（长回答、事件流不算）</td><td>10 分钟</td><td>对外调用和连接池</td></tr>
-  <tr><td>内存到上限的 90%；连接池一直有人在等</td><td>10 分钟</td><td>是漏了，还是该调高</td></tr>
-  <tr><td>磁盘到 75%</td><td>马上</td><td>清旧镜像；到 85% K8s 会自己删镜像</td></tr>
-  <tr><td>后台任务连着失败 3 次；15 分钟内重启 3 次</td><td>马上</td><td>日志</td></tr>
-  <tr><td>证书还有 14 天到期</td><td>每天</td><td>续期任务</td></tr>
-</table>
-<p>一个服务倒了，靠它的服务也会跟着报错。告警里写明依赖关系，只发源头那一条。一次完整的过程见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了，到运维找到原因</a>。</p>
+<p>原则：<b>每一条告警都要有人去做点什么</b>，否则人会学着不看。一共 17 条，分「马上处理」和「今天处理」两级；机器外面还有一个探测，整台机器没了也能响。每一条的条件、怎么存、怎么看、怎么验，见 <a href="observability-design.html" target="_blank" rel="noopener">监控告警方案</a>。</p>
+<p>一个服务倒了，靠它的服务也会跟着报错。只发源头那一条，写明影响了谁。一次完整的过程见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了，到运维找到原因</a>。</p>
 
 
 <h2 id="s7">7. 错误格式与接口类型：前后端说同一种话</h2>
@@ -993,9 +983,9 @@
   <rect x="371" y="16" width="338" height="150" rx="8" class="c2"/>
   <text x="540" y="42" text-anchor="middle" class="b">精简（现在这台机器）</text>
   <text x="540" y="72" text-anchor="middle" class="s">指标、日志、看板、告警</text>
-  <text x="540" y="94" text-anchor="middle" class="s">不装追踪库</text>
+  <text x="540" y="94" text-anchor="middle" class="s">追踪平时不开，要查时临时开</text>
   <text x="540" y="116" text-anchor="middle" class="s">请求号照样能查日志</text>
-  <text x="540" y="150" text-anchor="middle" class="s">内存 1.5 GB，磁盘 5 GB 封顶</text>
+  <text x="540" y="150" text-anchor="middle" class="s">内存 1.7 GB，数据 5.5 GB 封顶</text>
   <rect x="728" y="16" width="338" height="150" rx="8" class="c3"/>
   <text x="897" y="42" text-anchor="middle" class="b">完整（多台机器）</text>
   <text x="897" y="72" text-anchor="middle" class="s">加上追踪库</text>
@@ -1007,16 +997,7 @@
 </svg>
 </div>
 <p class="cap">图 15　服务不知道自己在哪一档</p>
-<h3>精简档的账怎么算</h3>
-<table>
-  <tr><th>东西</th><th>内存上限</th><th>磁盘上限</th></tr>
-  <tr><td>采集器</td><td>200 MB</td><td>—</td></tr>
-  <tr><td>指标库（15 天）</td><td>500 MB</td><td>2 GB</td></tr>
-  <tr><td>日志库（7 天）</td><td>400 MB</td><td>3 GB</td></tr>
-  <tr><td>看板和告警</td><td>400 MB</td><td>很少</td></tr>
-  <tr><td><b>合计</b></td><td><b>1.5 GB</b></td><td><b>5 GB</b></td></tr>
-</table>
-<p>装上以后，可用内存从约 6.7 GB 变成约 5.2 GB。磁盘能抵回来：不在服务器上构建，构建缓存和旧镜像就不再占地方。每样都设了上限，满了删最旧的，不会挤到业务。</p>
+<p>精简档平时用 0.6～0.9 GB 内存，上限 1.7 GB：装上以后，可用内存从约 6.7 GB 变成最少 5 GB。数据最多 5.5 GB，镜像约 2.4 GB，磁盘能抵回来：不在服务器上构建，构建缓存和旧镜像就不再占地方。每样都设了上限，满了删最旧的，不会挤到业务。每一项的账见 <a href="observability-design.html#s11" target="_blank" rel="noopener">监控告警方案</a>。</p>
 
 
 <h2 id="s13">13. 涉及的系统</h2>
@@ -1028,7 +1009,7 @@
   <tr><td>PostgreSQL、Redis、对象存储、向量库</td><td>多一个「建账号、管权限、换口令」的任务；服务不再拿管理员口令</td></tr>
   <tr><td>七个前端</td><td>类型改成生成的；错误提示带上可复制的编号；镜像也在云上构建</td></tr>
   <tr><td>检查流水线</td><td>多出构建、扫描、签名、导出接口说明和几项「只许变好」的检查</td></tr>
-  <tr><td>线上服务器</td><td>不再构建；装精简档的可观测性平台</td></tr>
+  <tr><td>线上服务器</td><td>不再构建；装精简档的可观测性平台；机器外面加一个探测</td></tr>
 </table>
 <p>全部的图从这里进：<a href="../../../c4-model/infra-platform/design-service-foundation.html" target="_blank" rel="noopener">服务底座总入口</a>。多副本、数据库高可用见 <a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a>。</p>
 

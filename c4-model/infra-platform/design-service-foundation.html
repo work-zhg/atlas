@@ -200,7 +200,7 @@
 <p>看细节：<a href="dynamic/dynamic-request.html" target="_blank" rel="noopener">一个请求出错，编号怎么走到底</a>、<a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测 · 代码图</a>、<a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约 · 代码图</a>。</p>
 
 <h2>原理 3　机器盯着，坏了先叫人</h2>
-<p>指标库每 15 秒去每个副本取一次数。取得到，就画成线；取不到，本身就是一个信号：它可能挂了。告警规则每 30 秒算一遍，连着不对一段时间才叫人，免得抖一下就半夜响铃。</p>
+<p>指标库每 30 秒去每个副本取一次数。取得到，就画成线；取不到，本身就是一个信号：它可能挂了。告警规则每 30 秒算一遍，连着不对一段时间才叫人，免得抖一下就半夜响铃。</p>
 <div class="fig">
 <svg viewBox="0 0 1180 220" width="100%" role="img" aria-label="从坏到有人知道">
   <path class="ln" d="M40 60H1150" marker-end="url(#ar)"/>
@@ -209,7 +209,7 @@
   <text x="170.0" y="126" text-anchor="middle" class="s">用户中心的副本全挂了</text>
   <path class="ln" d="M80 54V80" marker-end="url(#ar)"/>
   <rect x="300" y="86" width="220" height="52" rx="8" class="g"/>
-  <text x="410.0" y="106" text-anchor="middle" class="b">15 秒</text>
+  <text x="410.0" y="106" text-anchor="middle" class="b">30 秒</text>
   <text x="410.0" y="126" text-anchor="middle" class="s">取不到数，记一笔</text>
   <path class="ln" d="M320 54V80" marker-end="url(#ar)"/>
   <rect x="560" y="86" width="220" height="52" rx="8" class="o"/>
@@ -217,11 +217,11 @@
   <text x="670.0" y="126" text-anchor="middle" class="s">一直取不到，告警成立</text>
   <path class="ln" d="M580 54V80" marker-end="url(#ar)"/>
   <rect x="820" y="86" width="220" height="52" rx="8" class="y"/>
-  <text x="930.0" y="106" text-anchor="middle" class="b">约 2 分半</text>
+  <text x="930.0" y="106" text-anchor="middle" class="b">约 3 分钟</text>
   <text x="930.0" y="126" text-anchor="middle" class="s">运维的群里收到消息</text>
   <path class="ln" d="M840 54V80" marker-end="url(#ar)"/>
   <rect x="60" y="164" width="980" height="40" rx="8" class="g"/>
-  <text x="550" y="188" text-anchor="middle">报表、Atlas 也会跟着报错，但只发用户中心这一条：规则里写了谁靠谁</text>
+  <text x="550" y="188" text-anchor="middle">报表、Atlas 也会跟着报错，但只发用户中心这一条：它们失败的调用都是打给用户中心的</text>
 </svg>
 </div>
 <p class="cap">图 4　「2 分钟」是这一条告警的门槛，每条不同，都写在代码仓库里。</p>
@@ -343,8 +343,8 @@
 <h2>还没验证、还没定的</h2>
 <table>
   <tr><th>事情</th><th>现在的情况</th></tr>
-  <tr><td>告警发到哪</td><td>平台现在没有邮件或群机器人的通道，图上写的是「渠道待定」</td></tr>
-  <tr><td>精简档 1.5 GB 够不够</td><td>是按各组件的上限定的，没在线上装过</td></tr>
+  <tr><td>告警发到哪</td><td>按群机器人加外部探测的邮件设计，用哪家的群机器人待定</td></tr>
+  <tr><td>精简档 1.7 GB 够不够</td><td>在本机按 2 万条指标、100 万行日志实测过，没在线上装过</td></tr>
   <tr><td>内存上限</td><td>按空闲时和装载模型时的实测定的，没有线上高峰的数据；装上指标跑一周再调</td></tr>
   <tr><td>Langfuse 的数据库账号</td><td>它还在用管理员账号，没有单独的</td></tr>
   <tr><td>Redis 的键改名</td><td>以前的键有几种写法，清单里照样放行。统一成一种前缀时，新旧副本看到的不是同一批键。要选：短暂停机，还是先双读一版</td></tr>
@@ -369,7 +369,7 @@
 <h3>平台设施</h3>
 <table>
   <tr><th>图</th><th>看什么</th></tr>
-  <tr><td><a href="observability/container.html" target="_blank" rel="noopener">可观测性平台</a></td><td>原理 3：采集器、三种库、看板、告警</td></tr>
+  <tr><td><a href="observability/container.html" target="_blank" rel="noopener">可观测性平台</a></td><td>原理 3：采集器、三种库、看板、告警。方案见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a></td></tr>
   <tr><td><a href="delivery/container.html" target="_blank" rel="noopener">交付流水线</a></td><td>原理 5：检查、构建、镜像仓库、部署、账号管理</td></tr>
   <tr><td><a href="deployment-server.html" target="_blank" rel="noopener">单台服务器（目标）</a></td><td>各东西放在哪、挂什么机密、给多少内存</td></tr>
 </table>
