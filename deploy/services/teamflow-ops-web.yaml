@@ -1,4 +1,0 @@
-# AI TeamFlow 运营的页面：只给平台运营人员，接口经运营服务（opscenter）
-site: teamflow-ops-web
-port: 3317
-path: /teamflow-ops-ui

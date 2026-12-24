@@ -1,4 +1,0 @@
-# 数据平台运营的页面：只给平台运营人员，接口经运营服务（opscenter）
-site: dataplatform-ops-web
-port: 3320
-path: /dataplatform-ops-ui

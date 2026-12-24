@@ -25,6 +25,8 @@
 5. **验证**：`make smoke`（会真实调用模型），再把这次改的功能实际走一遍。
 6. 部署中发现问题，修好先进 `main`，再部署一次。
 
+全部页面在一个 Pod 里（`pages`，一个站点一个容器）：改了哪个页面都是 `deploy.sh app pages`，整个 Pod 换一遍，退回也是一起退。
+
 依赖服务（Redis、向量库等）的写法变了，先跑 `deploy/server/deploy.sh infra`，再跑 `app`。
 
 退回上一版：`uv run --script scripts/release.py rollback <服务>`。数据库不往回退，所以迁移必须先加后删（[backend.md](backend.md) 的「表」）。

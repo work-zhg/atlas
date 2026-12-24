@@ -12,6 +12,7 @@
 平时不直接跑它：地址从 deploy/local/apply.sh、deploy/server/deploy.sh 传进来。
 
 ★ 一个服务一个 Helm release：模板是 deploy/charts/，每个服务不同的几行在 deploy/services/。
+  页面例外：全部站点是一个 release（pages），在一个 Pod 里，一个站点一个容器。
 ★ 该用哪个镜像由 scripts/images.py 算，和构建流水线是同一份算法：不用记标签，main 是什么就部署什么。
 ★ --images registry（服务器）：镜像要在仓库里、签名要是我们的流水线签的，按摘要部署。
   --images docker（本机）：用本机构建好的（scripts/images.py build）。
@@ -92,12 +93,13 @@ class Service:
         return f"atlas-{self.name}"
 
     @property
-    def is_site(self) -> bool:
-        return "site" in self.spec
+    def is_pages(self) -> bool:
+        """全部页面那一个：一个 Pod，每个站点一个容器、一个镜像。"""
+        return "sites" in self.spec
 
     @property
     def chart(self) -> str:
-        return "deploy/charts/site" if self.is_site else "deploy/charts/service"
+        return "deploy/charts/pages" if self.is_pages else "deploy/charts/service"
 
     @property
     def wait(self) -> str:
@@ -138,8 +140,10 @@ class Deployment:
         found = {}
         for path in sorted((self.manifests / "services").glob("*.yaml")):
             spec = yaml.safe_load(path.read_text(encoding="utf-8"))
-            if path.stem != spec.get("service", spec.get("site")):
-                raise SystemExit(f"{path.name}：service / site 要和文件名一样")
+            if path.stem != spec["service"]:
+                raise SystemExit(f"{path.name}：service 要和文件名一样")
+            if "sites" in spec:
+                spec["sites"] = {n: s for n, s in spec["sites"].items() if n not in self.without}
             if path.stem not in self.without:
                 found[path.stem] = Service(path.stem, spec)
         return found
@@ -149,26 +153,35 @@ class Deployment:
         placed = {n for s in FIRST for n in s.names}
         rest = [s for s in self.services.values() if s.name not in placed]
         later = (
-            Stage(tuple(s.name for s in rest if not s.is_site)),
-            Stage(tuple(s.name for s in rest if s.is_site)),
+            Stage(tuple(s.name for s in rest if not s.is_pages)),
+            Stage(tuple(s.name for s in rest if s.is_pages)),
         )
         return [*FIRST, *later]
 
-    def image(self, service: Service) -> Image:
-        return self.images.all[service.name]
+    def wanted(self, service: Service) -> list[Image]:
+        """它要用的镜像：一般一个，页面是每个站点一个。"""
+        names = service.spec["sites"] if service.is_pages else [service.name]
+        return [self.images.all[n] for n in names]
 
-    def values(self, service: Service, digest: str = "") -> dict[str, Any]:
-        image = self.image(service)
-        values = dict(service.spec)
-        values["image"] = {
-            "repository": f"{self.images.registry}/{image.repository}",
-            "tag": image.tag,
-            "digest": digest,
+    def values(self, service: Service, digests: dict[str, str] | None = None) -> dict[str, Any]:
+        """digests：镜像的名字 → 摘要；没给的留空（本机构建的没有摘要）。"""
+        images = {
+            i.name: {
+                "repository": f"{self.images.registry}/{i.repository}",
+                "tag": i.tag,
+                "digest": (digests or {}).get(i.name, ""),
+            }
+            for i in self.wanted(service)
         }
-        if not service.is_site:
-            values["config"] = self._config(service)
-            values["params"] = self._params(service)
-        return values
+        if service.is_pages:
+            sites = {n: {**s, "image": images[n]} for n, s in service.spec["sites"].items()}
+            return {**service.spec, "sites": sites}
+        return {
+            **service.spec,
+            "image": images[service.name],
+            "config": self._config(service),
+            "params": self._params(service),
+        }
 
     def _config(self, service: Service) -> dict[str, str]:
         wanted = [f"{service.name}.yaml"]
@@ -202,6 +215,13 @@ class Deployment:
             return _objects(
                 helm("template", service.release, str(self.manifests / service.chart[7:]), file)
             )
+
+
+def _images(values: dict[str, Any], name: str) -> dict[str, dict[str, str]]:
+    """一个 release 的 values 里写了哪些镜像：名字 → {repository, tag, digest}。"""
+    if "sites" in values:
+        return {n: s["image"] for n, s in values["sites"].items()}
+    return {name: values["image"]} if "image" in values else {}
 
 
 # ── Helm ──
@@ -287,17 +307,22 @@ class Cluster:
 
     def _compare(self, service: Service) -> Change:
         installed = self.installed.get(service.release)
-        tag = self.deployment.image(service).tag
+        wanted = self.deployment.wanted(service)
         if installed is None:
-            values = self.deployment.values(service, self._digest(service))
+            values = self.deployment.values(service, {i.name: self._digest(i) for i in wanted})
             return Change(service, values, ["还没装过"], None)
         old = json.loads(helm("get", "values", service.release, "--output", "json")) or {}
-        same = old.get("image", {}).get("tag") == tag
-        digest = old["image"].get("digest", "") if same else self._digest(service)
-        values = self.deployment.values(service, digest)
-        reasons = []
-        if not same:
-            reasons.append(f"镜像 {old.get('image', {}).get('tag', '？')} → {tag}")
+        had = _images(old, service.name)
+        digests, reasons = {}, []
+        for image in wanted:
+            before = had.get(image.name, {})
+            if before.get("tag") == image.tag:
+                digests[image.name] = before.get("digest", "")
+                continue
+            digests[image.name] = self._digest(image)
+            which = f"{image.name} " if service.is_pages else ""
+            reasons.append(f"{which}镜像 {before.get('tag', '？')} → {image.tag}")
+        values = self.deployment.values(service, digests)
         if old.get("config") != values.get("config"):
             reasons.append("配置变了")
         if old.get("params") != values.get("params"):
@@ -310,9 +335,8 @@ class Cluster:
                 reasons.append("部署写法变了")
         return Change(service, values, reasons, installed["status"])
 
-    def _digest(self, service: Service) -> str:
+    def _digest(self, image: Image) -> str:
         """该用的镜像在不在。registry：返回它的摘要，没有就是空；docker：本机的没有摘要。"""
-        image = self.deployment.image(service)
         if self.source == "registry":
             return self._registry.digest(image) or "missing"
         reference = self.deployment.images.reference(image)
@@ -321,7 +345,7 @@ class Cluster:
 
     def verify(self, changes: list[Change]) -> None:
         """要用的镜像都在、签名都对。有一个不对就全停下，什么都还没动。"""
-        images = [c.values["image"] for c in changes]
+        images = [i for c in changes for i in _images(c.values, c.service.name).values()]
         missing = [f"{i['repository']}:{i['tag']}" for i in images if i["digest"] == "missing"]
         if missing:
             where = "镜像仓库" if self.source == "registry" else "本机"
@@ -386,6 +410,14 @@ class Cluster:
             return "\n".join([*why, "第一次用模板装，没有上一版可退：旧的副本还在，看上面的原因"])
         helm("rollback", service.release, str(good), "--wait", "--timeout", service.wait)
         return "\n".join([*why, f"已经退回上一版（第 {good} 次）"])
+
+    def retire_single_pages(self) -> None:
+        """以前一个站点一个 release：合到一个 Pod 以后，新的起来了才删旧的。"""
+        for service in self.deployment.services.values():
+            for site in service.spec.get("sites", {}):
+                if f"atlas-{site}" in self.installed:
+                    helm("uninstall", f"atlas-{site}", "--wait")
+                    print(f"✓ {site} 单独的那个 Pod 已删，页面在 {service.release} 里", flush=True)
 
     def _unstick(self, service: Service) -> None:
         """上一次做到一半被打断（按了 Ctrl-C、断网）：Helm 会一直认为还有人在更新，不让动。"""
@@ -483,9 +515,10 @@ def apply(cluster: Cluster, names: list[str]) -> int:
             results = list(pool.map(cluster.update, moving))
         failed = False
         for change, problem in zip(moving, results, strict=True):
-            tag = change.values["image"]["tag"]
             if problem is None:
-                print(f"✓ {change.service.name} 已更新到 {tag}", flush=True)
+                tags = {i["tag"] for i in _images(change.values, change.service.name).values()}
+                now = tags.pop() if len(tags) == 1 else f"{len(tags)} 个镜像"
+                print(f"✓ {change.service.name} 已更新到 {now}", flush=True)
                 done.append(change.service.name)
             else:
                 failed = True
@@ -496,6 +529,8 @@ def apply(cluster: Cluster, names: list[str]) -> int:
         if stage.then and any(n in changes for n in stage.names):
             stdin = (ROOT / stage.stdin).read_text(encoding="utf-8") if stage.stdin else None
             subprocess.run(stage.then, cwd=ROOT, input=stdin, text=True, check=True)
+    if any(c.service.is_pages for c in changes.values()):
+        cluster.retire_single_pages()
     print(f"更新了 {len(done)} 个，其余 {len(changes) - len(done)} 个没动")
     return 0
 
@@ -507,12 +542,11 @@ def in_use(cluster: Cluster) -> list[str]:
         found = set()
         for revision in json.loads(helm("history", release, "--output", "json"))[-2:]:
             number = str(revision["revision"])
-            image = json.loads(helm("get", "values", release, "--revision", number, "-o", "json"))[
-                "image"
-            ]
-            # 按摘要部署的，节点上存的名字也是按摘要的
-            at = f"@{image['digest']}" if image.get("digest") else f":{image['tag']}"
-            found.add(f"{image['repository']}{at}")
+            values = json.loads(helm("get", "values", release, "--revision", number, "-o", "json"))
+            for image in _images(values, release).values():
+                # 按摘要部署的，节点上存的名字也是按摘要的
+                at = f"@{image['digest']}" if image.get("digest") else f":{image['tag']}"
+                found.add(f"{image['repository']}{at}")
         return found
 
     installed = [r for r in cluster.releases if r in cluster.installed]
@@ -523,7 +557,7 @@ def in_use(cluster: Cluster) -> list[str]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("command", choices=["plan", "apply", "rollback", "in-use"])
-    parser.add_argument("names", nargs="*", help="服务或站点；不写 = 全部")
+    parser.add_argument("names", nargs="*", help="服务；页面写 pages；不写 = 全部")
     parser.add_argument("--images", choices=["registry", "docker"], default="docker")
     parser.add_argument("--without", action="append", default=[], help="这个环境没装的服务")
     parser.add_argument("--replace", action="append", default=[], metavar="占位=值")

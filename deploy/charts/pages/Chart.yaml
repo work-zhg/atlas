@@ -1,0 +1,5 @@
+apiVersion: v2
+name: pages
+description: 平台的全部页面怎么部署：一个 Pod，一个站点一个容器。清单在 deploy/services/pages.yaml
+type: application
+version: 1.0.0

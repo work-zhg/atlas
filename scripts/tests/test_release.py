@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import release  # noqa: E402
+from images import Images  # noqa: E402
 from release import Change, Cluster, Deployment, HelmError, Service  # noqa: E402
 
 SAMPLES = {
@@ -58,16 +59,18 @@ def test_only_the_management_paths_of_kms_are_let_in(
 
 
 def test_one_version_is_put_everywhere(objects: dict[str, list[dict[str, Any]]]) -> None:
-    """一个服务的迁移、初始值、主进程用的是同一个镜像。"""
+    """一个服务的迁移、初始值、主进程用的是同一个镜像。页面是一个站点一个。"""
+    sites = Images(ROOT).spec["sites"]
     for name, made in objects.items():
         text = json.dumps(made)
         images = {part.split('"')[0] for part in text.split('"image": "')[1:]}
-        assert len(images) == 1, name
+        assert len(images) == (len(sites) if name == "pages" else 1), name
 
 
 def test_a_service_that_is_not_installed_is_left_out_everywhere() -> None:
     small = Deployment(SAMPLES, without=frozenset({"dataplatform"}))
-    assert not {"dataplatform", "dataplatform-ops-web"} & set(small.services)
+    assert "dataplatform" not in small.services
+    assert "dataplatform-ops-web" not in small.services["pages"].spec["sites"]
     everything = Deployment(SAMPLES)
     params = {
         d: json.loads(d.values(d.services["opscenter"])["params"]) for d in (small, everything)
@@ -133,7 +136,7 @@ def report(deployment: Deployment) -> Service:
 
 
 def _cluster(deployment: Deployment, monkeypatch: pytest.MonkeyPatch) -> Cluster:
-    monkeypatch.setattr(Cluster, "_digest", lambda self, service: "")
+    monkeypatch.setattr(Cluster, "_digest", lambda self, image: "")
     return Cluster(deployment, "docker")
 
 
@@ -223,8 +226,44 @@ def test_an_update_that_was_cut_off_is_cleared_first(
 def test_nothing_moves_when_an_image_is_missing(
     helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(Cluster, "_digest", lambda self, service: "missing")
+    monkeypatch.setattr(Cluster, "_digest", lambda self, image: "missing")
     cluster = Cluster(deployment, "docker")
     with pytest.raises(SystemExit, match="没有这些镜像"):
         release.apply(cluster, ["report", "kms"])
     assert not any(c.startswith("upgrade") for c in helm.calls)
+
+
+def test_all_pages_share_one_pod(objects: dict[str, list[dict[str, Any]]]) -> None:
+    made = {o["kind"]: o for o in objects["pages"]}
+    assert sorted(made) == ["Deployment", "Ingress", "Service"] and len(objects["pages"]) == 3
+    containers = made["Deployment"]["spec"]["template"]["spec"]["containers"]
+    listening = {c["ports"][0]["containerPort"]: c["startupProbe"] for c in containers}
+    assert {c["name"] for c in containers} == set(Images(ROOT).spec["sites"])
+    assert {p["port"] for p in made["Service"]["spec"]["ports"]} == set(listening)
+    # 每个内部域名都到自己那个容器：探针看的页面前缀和域名是同一个
+    for rule in made["Ingress"]["spec"]["rules"]:
+        port = rule["http"]["paths"][0]["backend"]["service"]["port"]["number"]
+        assert rule["host"] == listening[port]["httpGet"]["path"][1:] + ".internal.techstz.com"
+
+
+def test_only_the_changed_page_is_named(
+    helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = deployment.services["pages"]
+    _install(helm, deployment, pages)
+    helm.installed[pages.release]["sites"]["report-web"]["image"]["tag"] = "0" * 16
+    [change] = _cluster(deployment, monkeypatch).plan(["pages"])
+    assert [r.split(" 镜像")[0] for r in change.reasons] == ["report-web"]
+
+
+@pytest.mark.parametrize("breaks", [False, True])
+def test_the_old_pods_go_only_after_the_new_one_is_up(
+    helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch, breaks: bool
+) -> None:
+    """以前一个站点一个 release：合起来的那个没起来，旧的一个都不能动。"""
+    helm.history["atlas-report-web"] = ["deployed"]
+    helm.breaks = breaks
+    monkeypatch.setattr(Cluster, "verify", lambda self, changes: None)
+    assert release.apply(_cluster(deployment, monkeypatch), ["pages"]) == (1 if breaks else 0)
+    gone = [c for c in helm.calls if c.startswith("uninstall")]
+    assert gone == ([] if breaks else ["uninstall atlas-report-web --wait"])

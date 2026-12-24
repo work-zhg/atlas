@@ -1,4 +1,0 @@
-# 设备网关运营的页面：只给平台运营人员，接口经运营服务（opscenter）
-site: devicegw-ops-web
-port: 3321
-path: /devicegw-ops-ui

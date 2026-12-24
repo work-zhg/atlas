@@ -1,5 +1,0 @@
-apiVersion: v2
-name: site
-description: 平台的前端站点怎么部署。每个站点只写不同的几行（deploy/services/）
-type: application
-version: 1.0.0

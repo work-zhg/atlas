@@ -195,10 +195,10 @@
 <table>
   <tr><th>期</th><th>内容</th><th>做完以后</th></tr>
   <tr><td>第一期：查得到、关得住</td><td>底座和启动配置；日志、请求号、错误格式（新旧一起给），每个服务开出指标；数据库和 Redis 账号；容器权限、内存上限、存活探针；合并前「只许变好」的检查</td><td>写错起不来；凭一个编号查到底；一个服务出事不扩散</td></tr>
-  <tr><td>第二期：看得见、发得稳</td><td>每个服务一个镜像，云上构建、扫描、签名；部署模板；自动退回；可观测性平台：收日志和指标、看板、告警；全链路追踪；对象存储和向量库的账号</td><td>坏了几分钟知道；改谁动谁；服务器不再构建</td></tr>
+  <tr><td>第二期：看得见、发得稳</td><td>每个服务一个镜像，云上构建、扫描、签名；部署模板；自动退回；可观测性平台：收日志和指标、图表、告警；全链路追踪；对象存储和向量库的账号</td><td>坏了几分钟知道；改谁动谁；服务器不再构建</td></tr>
   <tr><td>第三期：契约收紧</td><td>删掉旧的错误字段；错误码集中登记；接口全部声明返回类型，前端类型由后端生成；类型检查清零；工程规范</td><td>前后端不再各写一份；老问题清掉</td></tr>
 </table>
-<p>可观测性平台放在第二期，和「服务器不再构建」一起：内存上限 1.7 GB，磁盘最多约 8 GB，正好用构建让出来的。在那之前，日志已经带编号、指标端口已经开着，平台装上就能收。</p>
+<p>可观测性平台放在第二期，和「服务器不再构建」一起：内存上限约 2 GB，磁盘最多约 7 GB，正好用构建让出来的。在那之前，日志已经带编号、指标端口已经开着，平台装上就能收。</p>
 
 
 <h2 id="s2">2. 先认识几个词</h2>
@@ -474,10 +474,10 @@
   <path class="ln" d="M540 137H602" marker-end="url(#ar)"/>
   <path class="ln dash" d="M540 201H602" marker-end="url(#ar)"/>
   <rect x="880" y="20" width="186" height="206" rx="8" class="c3"/>
-  <text x="973.0" y="94" text-anchor="middle" class="b">看板 Grafana</text>
-  <text x="973.0" y="116" text-anchor="middle" class="s">一个界面看三种</text>
-  <text x="973.0" y="138" text-anchor="middle" class="s">每个服务一张，长得一样</text>
-  <text x="973.0" y="160" text-anchor="middle" class="s">点一条日志跳到追踪</text>
+  <text x="973.0" y="94" text-anchor="middle" class="b">在哪看</text>
+  <text x="973.0" y="116" text-anchor="middle" class="s">曲线：报表平台</text>
+  <text x="973.0" y="138" text-anchor="middle" class="s">告警、日志：监控告警平台</text>
+  <text x="973.0" y="160" text-anchor="middle" class="s">追踪：Jaeger 自己的页面</text>
   <path class="ln" d="M816 40H876" marker-end="url(#ar)"/>
   <path class="ln" d="M816 137H876" marker-end="url(#ar)"/>
   <path class="ln dash" d="M816 201H876" marker-end="url(#ar)"/>
@@ -497,7 +497,7 @@
 </svg>
 </div>
 <p class="cap">图 6　服务只负责说，存在哪、留几天、发给谁，都在外面配</p>
-<p>全部用业界通行的开源组件，格式也是标准的（OpenTelemetry、Prometheus）。以后要换其中一个，或者换成云厂商的，服务的代码不用动。</p>
+<p>收、存、算告警都用业界通行的开源组件，格式也是标准的（OpenTelemetry、Prometheus）。以后要换其中一个，或者换成云厂商的，服务的代码不用动。</p>
 <h3>每个服务自动有的指标</h3>
 <table>
   <tr><th>看什么</th><th>为什么</th></tr>
@@ -509,7 +509,7 @@
 </table>
 <p>分类只用「有限几个」的东西，比如接口、状态码、对方服务。<b>企业、用户、编号不放进指标</b>：每多一个取值就多一条线，一千个企业就是一千倍。要按企业看，去日志里搜，或者用报表平台。</p>
 <h3>什么时候叫人</h3>
-<p>原则：<b>每一条告警都要有人去做点什么</b>，否则人会学着不看。一共 17 条，分「马上处理」和「今天处理」两级；机器外面还有一个探测，整台机器没了也能响。每一条的条件、怎么存、怎么看、怎么验，见 <a href="observability-design.html" target="_blank" rel="noopener">监控告警方案</a>。</p>
+<p>原则：<b>每一条告警都要有人去做点什么</b>，否则人会学着不看。盯平台自己的一共 18 条，分「马上处理」和「今天处理」两级；机器外面还有一个探测，整台机器没了也能响。费用、额度这类业务上的告警，在监控告警平台上写 SQL、设上限、选通知谁。每一条的条件、怎么存、怎么看、怎么验，见 <a href="observability-design.html" target="_blank" rel="noopener">监控告警方案</a>。</p>
 <p>一个服务倒了，靠它的服务也会跟着报错。只发源头那一条，写明影响了谁。一次完整的过程见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了，到运维找到原因</a>。</p>
 
 
@@ -983,10 +983,10 @@
   <text x="183" y="150" text-anchor="middle" class="s">不占资源</text>
   <rect x="371" y="16" width="338" height="150" rx="8" class="c2"/>
   <text x="540" y="42" text-anchor="middle" class="b">精简（现在这台机器）</text>
-  <text x="540" y="72" text-anchor="middle" class="s">指标、日志、看板、告警</text>
+  <text x="540" y="72" text-anchor="middle" class="s">指标、日志、图表、告警</text>
   <text x="540" y="94" text-anchor="middle" class="s">追踪平时不开，要查时临时开</text>
   <text x="540" y="116" text-anchor="middle" class="s">请求号照样能查日志</text>
-  <text x="540" y="150" text-anchor="middle" class="s">内存 1.7 GB，数据 5.5 GB 封顶</text>
+  <text x="540" y="150" text-anchor="middle" class="s">内存 2 GB，数据 5.5 GB 封顶</text>
   <rect x="728" y="16" width="338" height="150" rx="8" class="c3"/>
   <text x="897" y="42" text-anchor="middle" class="b">完整（多台机器）</text>
   <text x="897" y="72" text-anchor="middle" class="s">加上追踪库</text>
@@ -998,7 +998,7 @@
 </svg>
 </div>
 <p class="cap">图 15　服务不知道自己在哪一档</p>
-<p>精简档平时用 0.6～0.9 GB 内存，上限 1.7 GB：装上以后，可用内存从约 6.7 GB 变成最少 5 GB。数据最多 5.5 GB，镜像约 2.4 GB，磁盘能抵回来：不在服务器上构建，构建缓存和旧镜像就不再占地方。每样都设了上限，满了删最旧的，不会挤到业务。每一项的账见 <a href="observability-design.html#s11" target="_blank" rel="noopener">监控告警方案</a>。</p>
+<p>精简档平时用 0.6～0.8 GB 内存，上限约 2 GB：装上以后，可用内存从约 6.7 GB 变成最少 4.7 GB。数据最多 5.5 GB，镜像约 1.6 GB，磁盘能抵回来：不在服务器上构建，构建缓存和旧镜像就不再占地方。每样都设了上限，满了删最旧的，不会挤到业务。每一项的账见 <a href="observability-design.html#s12" target="_blank" rel="noopener">监控告警方案</a>。</p>
 
 
 <h2 id="s13">13. 涉及的系统</h2>

@@ -95,8 +95,8 @@
     {
       "id": "podWeb",
       "kind": "node",
-      "name": "atlas-frontends",
-      "technology": "Deployment：一个 Pod 三个 Next.js（atlas-ui、uc-ui、teamflow-ui）",
+      "name": "atlas-pages",
+      "technology": "Deployment：一个 Pod 装全部页面，一个站点一个 Next.js 容器",
       "in": "nsSystem"
     },
     {
@@ -191,7 +191,7 @@
       "id": "teamflow",
       "kind": "system",
       "name": "AI TeamFlow",
-      "description": "atlas-teamflow：让 AI 智能体作为团队成员参与研发流程的产品（页面在 atlas-frontends 里）。",
+      "description": "atlas-teamflow：让 AI 智能体作为团队成员参与研发流程的产品（页面在 atlas-pages 里）。",
       "at": [
         3.0,
         1.3
@@ -302,7 +302,7 @@
       "id": "ops",
       "kind": "system",
       "name": "运营中心",
-      "description": "atlas-opscenter + atlas-opscenter-web：系统租户的人统一登录，管租户、应用目录、各系统运营模块。",
+      "description": "atlas-opscenter（页面在 atlas-pages 里）：系统租户的人统一登录，管租户、应用目录、各系统运营模块。",
       "color": "#8a6d00",
       "at": [
         0.5,

@@ -1,4 +1,0 @@
-# 技能运营的页面：只给平台运营人员，接口经运营服务（opscenter）
-site: skill-ops-web
-port: 3313
-path: /skill-ops-ui

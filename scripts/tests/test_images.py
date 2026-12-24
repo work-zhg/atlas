@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -79,8 +80,11 @@ def test_only_what_uses_it_moves(
 
 
 def test_every_service_and_site_has_an_image(tags: dict[str, str]) -> None:
-    deployed = {p.stem for p in (ROOT / "deploy/services").glob("*.yaml")}
-    assert deployed == SERVICES | SITES == set(tags) - {"python"}
+    deployed = {p.stem for p in (ROOT / "deploy/services").glob("*.yaml")} - {"pages"}
+    pages = yaml.safe_load((ROOT / "deploy/services/pages.yaml").read_text(encoding="utf-8"))
+    assert deployed == SERVICES
+    assert set(pages["sites"]) == SITES
+    assert set(tags) - {"python"} == SERVICES | SITES
 
 
 @pytest.mark.parametrize("name", ["python", "report", "agent", "report-web"])

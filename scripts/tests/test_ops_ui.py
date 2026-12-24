@@ -36,8 +36,8 @@ def test_it_is_built_deployed_and_routed(system: SystemSpec) -> None:
     site, page = f"{system.code}-ops-web", f"{system.code}-ops-ui"
     env = _yaml("deploy/images.yaml")["sites"][site]["env"]
     assert env == {"NEXT_PUBLIC_BASE_PATH": f"/{page}", "NEXT_PUBLIC_API_BASE": "/opscenter"}
-    deployed = _yaml(f"deploy/services/{site}.yaml")
-    assert (deployed["site"], deployed["path"]) == (site, f"/{page}")
+    deployed = _yaml("deploy/services/pages.yaml")["sites"][site]
+    assert deployed["path"] == f"/{page}"
     routes = {s["name"]: s for s in _yaml("infra-platform/gateway/routes.yaml")["services"]}
     assert routes[page]["kind"] == "ui"
     scripts = json.loads((_folder(system) / "package.json").read_text("utf-8"))["scripts"]
@@ -60,8 +60,8 @@ def test_its_menu_matches_what_the_system_can_do(system: SystemSpec) -> None:
 
 
 def test_ports_do_not_clash() -> None:
-    files = (ROOT / "deploy/services").glob("*-web.yaml")
-    ports = [yaml.safe_load(f.read_text("utf-8"))["port"] for f in files]
+    """全部站点在一个 Pod 里：端口重了，后起的那个容器起不来。"""
+    ports = [s["port"] for s in _yaml("deploy/services/pages.yaml")["sites"].values()]
     assert len(ports) == len(set(ports))
 
 
