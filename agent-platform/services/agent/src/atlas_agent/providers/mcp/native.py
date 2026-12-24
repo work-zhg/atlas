@@ -6,8 +6,9 @@ tools/call，结果转成交给模型的 content blocks。
 
 调用期的逻辑分两处：
 
-  ① 传输层        身份请求头（X-Run-Id / X-Thread-Id / X-Uid / X-Auth-Uid，审计用）；
-                  经 MCP 网关时还有主体 Key（session.KeyAuth）—— 模型看不到也改不了
+  ① 传输层        身份请求头（X-Run-Id / X-Thread-Id / X-Uid / X-Auth-Uid，审计用）、身份凭据
+                  （grant.py，网关据此给上游写按谁判）和主体 Key（session.KeyAuth）——
+                  模型看不到也改不了
   ② 执行函数      本 Run 段记住的「用不了」→ 按参数定义校验参数 → 持有会话（Run 段内复用）
                   → 超时 → 失败转成给模型的工具结果（能修复的自动重试一次）→ 超大文本结果掐头去尾
 
@@ -25,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -39,6 +40,7 @@ from .arguments import argument_problems
 from .catalog import McpCatalog, ServerSnapshot, describe_error, root_causes
 from .config import client_for
 from .gateway import AgentAccess
+from .grant import GRANT_HEADER
 from .review import ReviewIndex
 from .session import SegmentSessions
 
@@ -63,6 +65,9 @@ class CallContext:
     user_id: UUID
     #: 按谁的权限判（X-Auth-Uid）：以 Agent 为权限时是数字员工。None = 同 user_id
     auth_uid: UUID | None = None
+    #: 这一轮的身份凭据（grant.identity_grant）：上面几个网关不信，按谁判以它为准。
+    #: 没配签名密钥时为 None
+    grant: str | None = field(default=None, repr=False)
 
 
 # ---------------------------------------------------------------- 调用期
@@ -89,6 +94,8 @@ def identity_headers(ctx: CallContext) -> dict[str, str]:
     }
     headers |= {old: headers[new] for new, old in LEGACY_IDENTITY_HEADERS.items()}
     headers["X-Atlas-User"] = headers["X-Uid"]
+    if ctx.grant:
+        headers[GRANT_HEADER] = ctx.grant
     return headers
 
 
@@ -201,6 +208,12 @@ class FailurePolicy:
                     f"{self.subject}的 MCP API Key 已失效或已停用，请告知用户联系 MCP "
                     f"管理员。{_NO_RETRY}",
                     retry="key",
+                    remember="run",
+                )
+            case "grant_invalid":
+                # Atlas 和网关的签名密钥不一致：是部署配置的问题，这一段里哪个服务都一样
+                return Failure(
+                    f"MCP 网关不认这一轮的身份凭据，请告知用户联系平台管理员。{_NO_RETRY}",
                     remember="run",
                 )
             case "forbidden":

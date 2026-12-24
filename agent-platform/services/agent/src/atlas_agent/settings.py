@@ -88,7 +88,8 @@ class Settings(ServiceSettings):
 
     #: 身份凭据（X-Identity-Grant）的签名密钥，与 MCP 网关的 ATLAS_MCPGW_IDENTITY_GRANT_SECRET
     #: 一致。
-    #: CLI 会话经网关调服务时带上它，网关验签后给上游写这一轮的 auth-uid。空 = 不签
+    #: 智能体经网关调服务时带上它，网关验签后给上游写这一轮的 auth-uid。空 = 不签：上游只看得到
+    #: 智能体 Key 的主体，按数字员工核对的（TeamFlow 改表单）会拒绝
     mcp_identity_grant_secret: SecretStr | None = None
     #: 调设备网关内部接口、接本机会话的服务令牌（与网关的 ATLAS_DEVICEGW_INTERNAL_TOKEN 一致）
     device_gateway_token: SecretStr | None = None

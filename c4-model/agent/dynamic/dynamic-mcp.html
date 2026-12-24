@@ -156,7 +156,7 @@
           [
             "身份（CallContext）",
             "run、会话、使用者、权限主体；闭包捕获，不进工具参数",
-            "X-Run-Id、X-Thread-Id、X-Uid、X-Auth-Uid"
+            "X-Run-Id、X-Thread-Id、X-Uid、X-Auth-Uid、X-Identity-Grant（签过名的身份凭据）"
           ]
         ]
       }
@@ -256,8 +256,8 @@
           ],
           [
             "身份请求头",
-            "identity_headers(CallContext)，审计用，网关改写成它确认过的身份",
-            "X-Run-Id、X-Thread-Id、X-Uid、X-Auth-Uid"
+            "identity_headers(CallContext)：前四个只作审计；网关验过身份凭据，给上游写它确认过的身份",
+            "X-Run-Id、X-Thread-Id、X-Uid、X-Auth-Uid、X-Identity-Grant（签过名的身份凭据）"
           ]
         ]
       }

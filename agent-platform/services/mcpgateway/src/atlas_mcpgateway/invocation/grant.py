@@ -1,10 +1,10 @@
-"""IdentityGrant：Atlas 打开 CLI 会话时签发的身份凭据（c4-model/mcpgateway/code-invocation.html）。
+"""IdentityGrant：Atlas 签发的身份凭据（c4-model/mcpgateway/code-invocation.html）。
 
     凭据 = base64url(JSON {t: 会话, a: 按谁判, u: 发起人, tenant: 租户})
            + "." + HMAC-SHA256 十六进制（密钥和 Atlas 共享，settings.identity_grant_secret）
 
-CLI 放在请求头 X-Identity-Grant 里带来。网关验签后，给上游写 X-Auth-Uid = 凭据的按谁判、
-X-Uid = 凭据的发起人（invocation.service.CallerIdentity）。
+原生智能体每段装配时签发，CLI 智能体打开会话时签发，都放在请求头 X-Identity-Grant 里。网关验签后，
+给上游写 X-Auth-Uid = 凭据的按谁判、X-Uid = 凭据的发起人（invocation.service.CallerIdentity）。
 
 ★ 为什么要它：会话 Pod 跑的是不可信代码，X-Auth-Uid 它想写什么都行。按谁判取决于智能体的权限类型
   （以 Agent 为权限是数字员工，以人为权限是使用者），只有 Atlas 知道，所以由 Atlas 签进凭据。

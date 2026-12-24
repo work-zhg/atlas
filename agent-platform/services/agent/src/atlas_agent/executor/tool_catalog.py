@@ -15,6 +15,7 @@ from atlas_engine.contracts.tools import ToolSpec
 from ..outbound import current_identity
 from ..providers.knowledge import KnowledgeService
 from ..providers.mcp import CallContext, McpToolset
+from ..providers.mcp.grant import identity_grant
 from ..providers.mcp.toolset import Notice
 
 if TYPE_CHECKING:
@@ -50,6 +51,7 @@ class ToolCatalog:
             user_id=segment.thread.created_by_uuid,
             # 执行器在 run 开始时设好的出站身份（以 Agent 为权限时是数字员工）
             auth_uid=ident.auth_uid if ident else None,
+            grant=identity_grant(self._settings, thread=segment.thread_id),
         )
         tools, notices, closer = await McpToolset(self._settings, redis).tools(
             segment.spec, ctx, agent_id=segment.thread.agent_uuid

@@ -30,7 +30,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 |---|---|
 | 节点在「进行中」，数字员工却一直没动静 | 投递器 `teamflow.dispatch_sweep`：指令发给 Agent 平台没有、对方回了什么（表 `tf_node_instruction`） |
 | `ATLAS_ERROR`、`ATLAS_UNAVAILABLE` | Agent 平台的问题：用同一个编号查 `server` 的日志 |
-| 数字员工说不能改表单 | 它的智能体有没有挂 MCP 服务 `teamflow`；节点是不是在评审中、被接管了 |
+| 数字员工说不能改表单 | 它的智能体有没有挂 MCP 服务 `teamflow`；节点是不是在评审中、被接管了；报 `NOT_NODE_AGENT` 时看 Agent 服务和 MCP 网关有没有配同一个身份凭据密钥（没配的话网关只认得 Key 的主体，认不出数字员工） |
 | 通知没收到 | 定时任务 `teamflow.notify` 上次有没有报错；团队有没有配通知渠道 |
 | 页面不自动更新，刷新才变 | Redis：几个实例靠它互相通知 |
 

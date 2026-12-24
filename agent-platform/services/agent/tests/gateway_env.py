@@ -53,6 +53,7 @@ __all__ = [
     "AGENT",
     "ALICE",
     "GATEWAY",
+    "GRANT_SECRET",
     "MCP_TOKEN",
     "FakeMcp",
     "FakeMcpService",
@@ -74,6 +75,8 @@ __all__ = [
 GATEWAY_DB = "atlas_mcpgateway_test"
 _GATEWAY_DB_URL = f"postgresql+asyncpg://unit-test.invalid/{GATEWAY_DB}"
 GATEWAY = "http://gateway"
+#: Atlas 和网关共享的身份凭据密钥
+GRANT_SECRET = "demo_grant_secret"
 
 ALICE = UUID("00000000-0000-7000-8000-0000000000a1")
 #: 测试里的智能体
@@ -97,6 +100,7 @@ def gateway_environment() -> Iterator[str]:
             "ATLAS_MCPGW_MANUAL_REFRESH_MIN_INTERVAL_S": "0",
             "ATLAS_MCPGW_UC_BASE_URL": "http://uc.invalid",
             "ATLAS_MCPGW_PERM_CACHE_TTL_S": "0",
+            "ATLAS_MCPGW_IDENTITY_GRANT_SECRET": GRANT_SECRET,
             # 上游替身在本机：放开回环（网关默认不许连内部地址）
             "ATLAS_MCPGW_UPSTREAM_ALLOW_CIDRS": '["127.0.0.0/8", "::1/128"]',
         }

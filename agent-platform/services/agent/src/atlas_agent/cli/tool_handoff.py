@@ -8,13 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from atlas_tenancy import TenantScope
-
 from ..errors import CapabilityUnavailable
-from ..outbound import current_identity
 from ..providers.knowledge import KnowledgeService, cli_tool_names
 from ..providers.mcp import GatewayUnavailable, McpToolset, mcp_agent_access
-from ..providers.mcp.grant import sign_identity_grant
+from ..providers.mcp.grant import identity_grant
 from ..providers.mcp.toolset import Notice
 
 if TYPE_CHECKING:
@@ -35,7 +32,7 @@ class CliToolHandoff:
     ) -> tuple[list[dict[str, Any]], list[Notice], str | None]:
         """→ (MCP 连接配置, 要告诉用户的, 知识集目录)。"""
         spec = segment.spec
-        grant = self._identity_grant(segment)
+        grant = identity_grant(self._settings, thread=segment.thread_id)
         user_id = segment.thread.created_by_uuid
         servers, notices = await McpToolset(self._settings, redis).cli_servers(
             spec, agent_id=segment.thread.agent_uuid, user_id=user_id, grant=grant
@@ -51,20 +48,6 @@ class CliToolHandoff:
         list_tool, search_tool = cli_tool_names(self._settings.knowledge_mcp_service)
         catalog = resolution.turn.catalog(list_tool=list_tool, search_tool=search_tool)
         return [*servers, entry], notices, catalog
-
-    def _identity_grant(self, segment: Segment) -> str | None:
-        """这次会话的身份凭据：会话、按谁判（这一轮的 auth-uid）、发起人、租户。没配密钥 = 不签。"""
-        secret = self._settings.mcp_identity_grant_secret
-        ident = current_identity()
-        if secret is None or ident is None:
-            return None
-        return sign_identity_grant(
-            secret.get_secret_value(),
-            thread=segment.thread_id,
-            auth_uid=ident.auth_uid or ident.uid,
-            uid=ident.uid,
-            tenant=TenantScope.require(),
-        )
 
     async def _key(self, segment: Segment) -> str:
         """知识库要用的智能体 Key。网关不可用、Key 停用 = 这一轮用不了知识库，明确失败。"""

@@ -9,24 +9,31 @@ from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from atlas_agent.executor.tool_catalog import ToolCatalog
+from atlas_agent.outbound import CallIdentity, use_identity
 from atlas_agent.providers.mcp import (
     CallContext,
     McpServerConfig,
+    McpToolset,
     MissingTool,
     model_name,
     parse_tool_id,
     tool_id,
 )
-from pydantic import ValidationError
+from atlas_agent.settings import get_settings
+from atlas_tenancy import TenantScope
+from pydantic import SecretStr, ValidationError
 
-from tests.fake_uc import AS_USER, TEST_USER
+from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER
 from tests.gateway_env import (
     GATEWAY,
+    GRANT_SECRET,
     FakeMcp,
     FakeMcpService,
     ToolFailure,
@@ -142,6 +149,63 @@ async def test_identity_headers_reach_the_backend(env: Any) -> None:
     finally:
         await sessions.aclose()
     assert out == f"user={TEST_USER} run={run} auth={key['subject_uid']}"
+
+
+async def _segment_context(
+    monkeypatch: pytest.MonkeyPatch, *, secret: str, employee: UUID
+) -> CallContext:
+    """原生智能体装配一段时交给 MCP 工具的身份（以 Agent 为权限：按数字员工判）。"""
+    seen: list[CallContext] = []
+
+    async def tools(_self: Any, _spec: Any, ctx: CallContext, *, agent_id: UUID) -> Any:
+        seen.append(ctx)
+        return [], [], None
+
+    monkeypatch.setattr(McpToolset, "tools", tools)
+    segment: Any = SimpleNamespace(
+        spec=None,
+        knowledge=None,
+        thread_id=uuid4(),
+        thread=SimpleNamespace(created_by_uuid=UUID(TEST_USER), agent_uuid=uuid4()),
+    )
+    settings = get_settings().model_copy(update={"mcp_identity_grant_secret": SecretStr(secret)})
+    use_identity(CallIdentity(uid=UUID(TEST_USER), auth_uid=employee))
+    try:
+        with TenantScope.enter(UUID(TEST_TENANT)):
+            await ToolCatalog(settings).for_segment(segment, run_id=uuid4(), redis=None)  # type: ignore[arg-type]
+    finally:
+        use_identity(None)
+    return seen[0]
+
+
+async def test_backend_sees_the_digital_employee(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """★ 以 Agent 为权限的原生智能体：上游要看到数字员工，不是 Key 的主体。
+
+    TeamFlow 只许节点锁定的数字员工改表单，看到 Key 的主体就 403。
+    """
+    employee = uuid4()
+    caller = await _segment_context(monkeypatch, secret=GRANT_SECRET, employee=employee)
+    tools, _, sessions = await assemble([tool_id(SRV, "whoami")], call_ctx=caller)
+    try:
+        out = text_of(await call(tools, f"{SRV}__whoami"))
+    finally:
+        await sessions.aclose()
+    assert out == f"user={TEST_USER} run={caller.run_id} auth={employee}"
+    assert caller.grant is not None and caller.grant not in repr(caller)  # 不进日志
+
+
+async def test_grant_signed_with_another_secret_is_not_retried(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """两边的签名密钥配得不一致：说清楚找谁，这一段里不再发请求。"""
+    caller = await _segment_context(monkeypatch, secret="demo_other", employee=uuid4())
+    tools, _, sessions = await assemble([tool_id(SRV, "whoami")], call_ctx=caller)
+    try:
+        out = text_of(await call(tools, f"{SRV}__whoami"))
+        assert "身份凭据" in out and "平台管理员" in out
+        assert sessions.blocked("别的服务", "x") == out
+    finally:
+        await sessions.aclose()
 
 
 async def test_timeout_goes_to_model_not_run(env: Any) -> None:
