@@ -75,7 +75,7 @@ class FakeUserCenter:
     calls: list[tuple[str, str]] = field(default_factory=list)
 
     def add(self, name: str, account: str, **kw: Any) -> Person:
-        uid = kw.pop("uid", None) or f"u-{uuid4().hex[:8]}"
+        uid = kw.pop("uid", None) or str(uuid4())
         p = Person(uid, name, account, **kw)
         self.people[uid] = p
         return p
@@ -106,15 +106,18 @@ class FakeUserCenter:
                 "permissions": [],
             }
 
-        @app.get("/open/v1/data-permissions/accessible")
-        async def accessible(
-            request: Request, data_code: str, user_id: str, scope: str = "all"
-        ) -> Any:
+        @app.post("/open/v1/data-permissions/accessible/batch")
+        async def accessible(request: Request) -> Any:
             _seen(request)
-            assert data_code == DATA_CODE and scope == "all"
-            p = self.people[user_id]
-            items = [{"data_id": k, "permission": v} for k, v in p.instances.items()]
-            return {"items": items, "total": len(items), "type_permission": p.all_level}
+            body = await request.json()
+            assert body["data_codes"] == [DATA_CODE]
+            people = [self.people[u] for u in body["user_ids"]]
+            return {
+                "users": {
+                    p.uid: {DATA_CODE: {"items": p.instances, "type_permission": p.all_level}}
+                    for p in people
+                }
+            }
 
         @app.get("/open/v1/users")
         async def users(
@@ -188,16 +191,17 @@ class FakeUserCenter:
             _seen(request)
             return [{"id": "d-platform", "parent_id": None, "name": "平台部", "leader_id": None}]
 
-        @app.post("/open/v1/data-permissions/batch")
+        @app.post("/open/v1/data-permissions/objects/batch")
         async def register(request: Request) -> Any:
             _seen(request)
             body = await request.json()
             assert body["data_code"] == DATA_CODE
-            owner = body["grants"][0]
+            [obj] = body["objects"]
+            owner = obj["grants"][0]
             assert owner["permission"] == "OWNER"
-            self.registered[body["data_id"]] = (body["data_name"], owner["subject_id"])
-            self.people[owner["subject_id"]].instances[body["data_id"]] = "OWNER"
-            return JSONResponse({"data_object_created": True}, status_code=201)
+            self.registered[obj["data_id"]] = (obj["data_name"], owner["subject_id"])
+            self.people[owner["subject_id"]].instances[obj["data_id"]] = "OWNER"
+            return JSONResponse({}, status_code=201)
 
         @app.patch("/open/v1/data-objects")
         async def rename(request: Request) -> Any:
@@ -207,14 +211,15 @@ class FakeUserCenter:
             self.registered[body["data_id"]] = (body["data_name"], owner)
             return {"ok": True}
 
-        @app.delete("/open/v1/data-permissions")
-        async def drop(request: Request, data_code: str, data_id: str) -> Any:
+        @app.post("/open/v1/data-permissions/objects/delete")
+        async def drop(request: Request) -> Any:
             _seen(request)
-            self.dropped.append(data_id)
-            self.registered.pop(data_id, None)
-            for p in self.people.values():
-                p.instances.pop(data_id, None)
-            return {"deleted": 1}
+            for data_id in (await request.json())["data_ids"]:
+                self.dropped.append(data_id)
+                self.registered.pop(data_id, None)
+                for p in self.people.values():
+                    p.instances.pop(data_id, None)
+            return {"deleted_acls": 1}
 
         return app
 

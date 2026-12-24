@@ -32,6 +32,7 @@ dependencies = [
   "atlas-netguard",
   # 取数结果缓存、查询合并、每个分析库的同时查询槽位
   "atlas-redis",
+  "atlas-ucclient",
 ]
 
 [build-system]

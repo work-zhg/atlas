@@ -173,20 +173,19 @@ class AuthzCache:
 
     async def _snapshot_in_tenant(self, uid: UUID, tenant: UUID) -> AuthzSnapshot:
         got = await self.uc.authz(uid)
-        user = got.get("user") or {}
-        if user.get("status") == "disabled":
+        if got.disabled:
             raise Unauthorized("NOT_LOGGED_IN", "账号已停用")
-        if user.get("tenant_id") and UUID(str(user["tenant_id"])) != tenant:
+        if got.tenant is not None and got.tenant != tenant:
             raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
-        if not got.get("can_access"):
+        if not got.can_access:
             raise Forbidden("NO_ACCESS", "你没有访问 AI TeamFlow 的权限，请联系管理员")
         system = await self.is_system_tenant(tenant)
         # 「流程市场」只在系统租户里取
         levels = await self.uc.type_levels([TEAM_CODE, MARKET_CODE] if system else [TEAM_CODE], uid)
         return AuthzSnapshot(
-            name=str(user.get("name") or ""),
-            operations=frozenset(got.get("permissions") or []),
-            menus=tuple(got.get("menus") or []),
+            name=got.name,
+            operations=got.operations,
+            menus=got.menus,
             system_tenant=system,
             team_all=TeamLevel.parse(levels[TEAM_CODE]),
             market=TeamLevel.parse(levels.get(MARKET_CODE, "NONE")),

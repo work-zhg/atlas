@@ -1,4 +1,6 @@
-# 02 · 用户中心客户端有 9 份实现，错误处理已经不一致
+# 02 · 用户中心客户端有 9 份实现，错误处理已经不一致（已修）
+
+> **已修**：抽成共享库 atlas_ucclient（infra-platform/libs/ucclient，C4 见 c4-model/infra-platform/code-ucclient.html），11 处都换成它；失败只在库里归类一次，「没有开通」的说明统一。
 
 **级别**：P1
 

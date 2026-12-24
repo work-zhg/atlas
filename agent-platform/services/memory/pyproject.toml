@@ -26,6 +26,7 @@ dependencies = [
   "atlas-opsapi",
   # 系统参数（param 字段）：运营中心改，不读环境变量
   "atlas-appconfig",
+  "atlas-ucclient",
 ]
 
 [build-system]

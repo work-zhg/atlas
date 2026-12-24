@@ -78,11 +78,10 @@ def perms() -> FakePermissions:
     return FakePermissions()
 
 
-@pytest.fixture(autouse=True)
-def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def fake_uc() -> httpx.MockTransport:
     """用户中心的授权快照：用户都在请求头写的租户里，除了 users_elsewhere 里登记过的（用户中心
     在请求头的租户里找不到他 → 404）。"""
-    from atlas_memory.access import authz
 
     def handler(request: httpx.Request) -> httpx.Response:
         uid = request.url.path.split("/")[-2]
@@ -99,8 +98,7 @@ def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
             },
         )
 
-    monkeypatch.setattr(authz, "_transport", httpx.MockTransport(handler))
-    monkeypatch.setattr(authz, "_snapshots", authz.AuthzSnapshots())
+    return httpx.MockTransport(handler)
 
 
 @pytest.fixture(autouse=True)
@@ -114,10 +112,12 @@ def _ops_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture
-async def client(perms: FakePermissions) -> AsyncIterator[httpx.AsyncClient]:
+async def client(
+    perms: FakePermissions, fake_uc: httpx.MockTransport
+) -> AsyncIterator[httpx.AsyncClient]:
     from atlas_memory.api.app import create_app
 
-    app = create_app(perms=perms)
+    app = create_app(perms=perms, uc_transport=fake_uc)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://memory",

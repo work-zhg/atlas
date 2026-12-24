@@ -52,6 +52,7 @@ members = [
     "atlas-skill",
     "atlas-teamflow",
     "atlas-tenancy",
+    "atlas-ucclient",
     "atlas-usercenter",
 ]
 overrides = [{ name = "pillow", specifier = ">=13" }]
@@ -467,6 +468,7 @@ dependencies = [
     { name = "atlas-skill" },
     { name = "atlas-teamflow" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "atlas-usercenter" },
 ]
 
@@ -522,6 +524,7 @@ requires-dist = [
     { name = "atlas-skill", editable = "agent-platform/services/skill" },
     { name = "atlas-teamflow", editable = "teamflow/services/teamflow" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "atlas-usercenter", editable = "usercenter/services/usercenter" },
 ]
 
@@ -602,6 +605,7 @@ dependencies = [
     { name = "atlas-servicekit" },
     { name = "atlas-skill" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "bcrypt" },
     { name = "boto3" },
     { name = "cryptography" },
@@ -645,6 +649,7 @@ requires-dist = [
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-skill", editable = "agent-platform/services/skill" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "bcrypt", specifier = ">=4.2" },
     { name = "boto3", specifier = ">=1.35" },
     { name = "cryptography", specifier = ">=44" },
@@ -760,6 +765,7 @@ dependencies = [
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -779,6 +785,7 @@ requires-dist = [
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "cryptography", specifier = ">=44" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
@@ -1001,6 +1008,7 @@ dependencies = [
     { name = "atlas-jobs" },
     { name = "atlas-lifecycle" },
     { name = "atlas-servicekit" },
+    { name = "atlas-ucclient" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -1018,6 +1026,7 @@ requires-dist = [
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "cryptography", specifier = ">=44" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
@@ -1062,6 +1071,7 @@ dependencies = [
     { name = "atlas-redislock" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "beautifulsoup4" },
     { name = "celery", extra = ["redis"] },
     { name = "charset-normalizer" },
@@ -1100,6 +1110,7 @@ requires-dist = [
     { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "celery", extras = ["redis"], specifier = ">=5.4" },
     { name = "charset-normalizer", specifier = ">=3.3" },
@@ -1170,6 +1181,7 @@ dependencies = [
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "fastmcp-slim", extra = ["client"] },
     { name = "grpcio" },
@@ -1199,6 +1211,7 @@ requires-dist = [
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastmcp-slim", extras = ["client"], specifier = ">=4.0.11,<5" },
     { name = "grpcio", specifier = ">=1.70" },
@@ -1228,6 +1241,7 @@ dependencies = [
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic-settings" },
@@ -1245,6 +1259,7 @@ requires-dist = [
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.6" },
@@ -1271,6 +1286,7 @@ dependencies = [
     { name = "atlas-redis" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -1296,6 +1312,7 @@ requires-dist = [
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "cryptography", specifier = ">=43" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
@@ -1377,6 +1394,7 @@ dependencies = [
     { name = "atlas-lifecycle" },
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic-settings" },
@@ -1393,6 +1411,7 @@ requires-dist = [
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.6" },
@@ -1444,6 +1463,7 @@ dependencies = [
     { name = "atlas-redis" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "openpyxl" },
@@ -1467,6 +1487,7 @@ requires-dist = [
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "openpyxl", specifier = ">=3.1" },
@@ -1518,6 +1539,7 @@ dependencies = [
     { name = "atlas-opsapi" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
@@ -1537,6 +1559,7 @@ requires-dist = [
     { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "python-multipart", specifier = ">=0.0.9" },
@@ -1561,6 +1584,7 @@ dependencies = [
     { name = "atlas-redis" },
     { name = "atlas-servicekit" },
     { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic-settings" },
@@ -1583,6 +1607,7 @@ requires-dist = [
     { name = "atlas-redis", editable = "infra-platform/libs/redis" },
     { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.6" },
@@ -1605,6 +1630,21 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+]
+
+[[package]]
+name = "atlas-ucclient"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/ucclient" }
+dependencies = [
+    { name = "atlas-servicekit" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "httpx", specifier = ">=0.27" },
 ]
 
 [[package]]

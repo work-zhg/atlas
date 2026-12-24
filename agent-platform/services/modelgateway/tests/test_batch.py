@@ -13,6 +13,7 @@ from atlas_modelgateway.db.session import get_engine, get_sessionmaker
 from atlas_modelgateway.errors import Unavailable
 from atlas_modelgateway.jobs import KeyRefresh
 from atlas_modelgateway.perms import DATA_CODE, SubjectModels, SubjectsCache, UCPermissions
+from atlas_ucclient import UserCenterClient
 from modelgw_testkit import ADMIN, ALICE, BOB, FakePermissions, as_app, as_user
 from sqlalchemy import event
 
@@ -197,6 +198,9 @@ async def test_cache_loads_only_missing_and_survives_outage() -> None:
         await cache.usable_many(["a", "c"], fresh=True)
 
 
+U1 = "00000000-0000-7000-8000-0000000000a1"
+
+
 async def test_client_speaks_the_batch_api() -> None:
     seen: list[tuple[str, dict[str, Any]]] = []
 
@@ -206,17 +210,20 @@ async def test_client_speaks_the_batch_api() -> None:
         if request.url.path.endswith("/accessible/batch"):
             mine = {"items": {"p1": "READ"}, "type_permission": "NONE"}
             every = {"items": {}, "type_permission": "OWNER"}
-            users = {"u1": {DATA_CODE: mine}, "admin": {DATA_CODE: every}}
+            users = {U1: {DATA_CODE: mine}, "admin": {DATA_CODE: every}}
             return httpx.Response(200, json={"users": users})
         if request.url.path.endswith("/users/batch"):
-            return httpx.Response(200, json=[{"id": "u1", "name": "一", "status": "active"}])
+            return httpx.Response(200, json=[{"id": U1, "name": "一", "status": "active"}])
         return httpx.Response(200, json={"items": {i: [] for i in body["data_ids"]}})
 
-    uc = UCPermissions("http://uc", transport=httpx.MockTransport(handler))
-    found = await uc.usable(["u1", "admin", "gone"])
-    assert found["u1"].allows("p1") and not found["u1"].allows("p2")
+    client = UserCenterClient(
+        "http://uc", app_name="模型平台", transport=httpx.MockTransport(handler)
+    )
+    uc = UCPermissions(client)
+    found = await uc.usable([U1, "admin", "gone"])
+    assert found[U1].allows("p1") and not found[U1].allows("p2")
     assert found["admin"].allows("p2") and not found["gone"].allows("p1")
-    assert await uc.users(["u1", "gone"]) == {"u1": {"id": "u1", "name": "一", "status": "active"}}
+    assert await uc.users([U1, "gone"]) == {U1: {"id": U1, "name": "一", "status": "active"}}
     assert await uc.acl(["p1", "p2"]) == {"p1": [], "p2": []}
     assert [p for p, _ in seen] == [
         "/open/v1/data-permissions/accessible/batch",

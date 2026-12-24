@@ -142,27 +142,30 @@ class FakeUserCenter:
                 "menus": [],
             }
 
-        @app.get("/open/v1/data-permissions/accessible")
-        async def accessible(
-            request: Request, data_code: str, user_id: UUID, scope: str = "all"
-        ) -> Any:
+        @app.post("/open/v1/data-permissions/accessible/batch")
+        async def accessible(request: Request) -> Any:
             _who(request)
-            assert data_code == "KmsKey" and scope == "data"
-            p = self.people[user_id]
-            items = [{"data_id": k, "permission": lv} for k, lv in sorted(p.keys.items())]
-            return {"items": items, "total": len(items), "type_permission": p.key_all}
+            body = await request.json()
+            assert body["data_codes"] == ["KmsKey"]
+            people = [self.people[UUID(u)] for u in body["user_ids"]]
+            return {
+                "users": {
+                    str(p.uid): {"KmsKey": {"items": p.keys, "type_permission": p.key_all}}
+                    for p in people
+                }
+            }
 
-        @app.post("/open/v1/data-permissions/batch")
+        @app.post("/open/v1/data-permissions/objects/batch")
         async def batch(request: Request) -> Any:
             _who(request)
             if self.fail_register:
                 return JSONResponse({"code": "X", "message": "坏了"}, status_code=422)
-            body = await request.json()
-            owner = body["grants"][0]["subject_id"]
-            assert body["grants"][0]["permission"] == "OWNER"
-            self.registered[body["data_id"]] = (body["data_name"], owner)
-            self.people[UUID(owner)].keys[body["data_id"]] = "OWNER"
-            return {"data_object_created": True}
+            [obj] = (await request.json())["objects"]
+            owner = obj["grants"][0]["subject_id"]
+            assert obj["grants"][0]["permission"] == "OWNER"
+            self.registered[obj["data_id"]] = (obj["data_name"], owner)
+            self.people[UUID(owner)].keys[obj["data_id"]] = "OWNER"
+            return {}
 
         return app
 

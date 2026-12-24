@@ -32,6 +32,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from atlas_tenancy import TENANT_HEADER, TenantScope, parse_tenant
+from atlas_ucclient import AuthzSnapshot
 from fastapi import Depends, HTTPException, Request
 
 from ..errors import NotFound, Unavailable
@@ -123,15 +124,13 @@ class IdentityHeadersMiddleware:
 # ───────────────────────────── 授权快照
 
 
-async def _snapshot(request: Request, auth_uid: str, tenant: UUID) -> dict[str, Any]:
+async def _snapshot(request: Request, auth_uid: str, tenant: UUID) -> AuthzSnapshot:
     """在这个租户里向用户中心取这个人的授权快照（usercenter.py，成功结果短缓存）。
 
-    不在这个租户里、停用、不存在 → 401；用户中心不可用 → 503，不放行。
+    不在这个租户里、不存在 → 401；企业没开通 → 403；用户中心不可用 → 503，不放行。
     """
     try:
-        snap: dict[str, Any] = await request.app.state.runtime.user_center.snapshot(
-            auth_uid, tenant
-        )
+        snap: AuthzSnapshot = await request.app.state.runtime.user_center.snapshot(auth_uid, tenant)
     except NotFound as exc:
         raise HTTPException(status_code=401, detail="请先登录") from exc
     except Unavailable as exc:
@@ -154,8 +153,7 @@ async def verified_tenant(request: Request) -> UUID:
         raise HTTPException(status_code=401, detail="请先登录")
     auth_uid = (h.get("x-auth-uid") or "").strip() or uid
     snap = await _snapshot(request, auth_uid, tenant)
-    home = parse_tenant((snap.get("user") or {}).get("tenant_id"))
-    if home is not None and home != tenant:
+    if snap.tenant is not None and snap.tenant != tenant:
         raise HTTPException(status_code=401, detail="请求头里的租户和用户所属的不一致")
     TenantScope.bind(tenant)
     return tenant
@@ -171,10 +169,8 @@ async def current_principal(
     if not uid:
         raise HTTPException(status_code=401, detail="请先登录")
     snap = await _snapshot(request, auth_uid, tenant)
-    user = snap.get("user") or {}
-    if user.get("status") == "disabled":
+    if snap.disabled:
         raise HTTPException(status_code=401, detail="账号已停用")
-    if not snap.get("can_access"):
+    if not snap.can_access:
         raise HTTPException(status_code=403, detail="没有使用 Atlas 的权限")
-    ops = frozenset(snap.get("permissions") or [])
-    return Principal(uid=uid, auth_uid=auth_uid, caller_app=caller, operations=ops)
+    return Principal(uid=uid, auth_uid=auth_uid, caller_app=caller, operations=snap.operations)

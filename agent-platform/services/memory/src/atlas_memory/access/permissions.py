@@ -17,34 +17,14 @@
 
 from __future__ import annotations
 
-import logging
 import time
-from enum import IntEnum
-from typing import Any, Protocol
+from typing import Protocol
 
-import httpx
-from atlas_servicekit import internal_client
+from atlas_ucclient import Level, UserCenterClient
 
-from ..errors import Unavailable
-from .identity import outbound_headers
-
-logger = logging.getLogger(__name__)
+from ..errors import Forbidden
 
 __all__ = ["CachedPermissions", "DataPermissions", "Level", "UCDataPermissions"]
-
-
-class Level(IntEnum):
-    """数据权限级别，按顺序比较。"""
-
-    NONE = 0
-    READ = 1
-    WRITE = 2
-    OWNER = 3
-
-    @classmethod
-    def of(cls, raw: str) -> Level:
-        """用户中心给的级别；不认识的当作没有权限。"""
-        return cls.__members__.get(raw, cls.NONE)
 
 
 class DataPermissions(Protocol):
@@ -68,100 +48,31 @@ class DataPermissions(Protocol):
 
 
 class UCDataPermissions:
-    """用户中心开放接口（/open/v1/data-permissions*）。"""
+    """用户中心里的数据权限（经 usercenter.py 的客户端）。"""
 
-    def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
-
-    async def aclose(self) -> None:
-        await self._http.aclose()
-
-    async def _call(self, method: str, path: str, **kw: Any) -> httpx.Response:
-        try:
-            r = await self._http.request(method, path, headers=outbound_headers(), **kw)
-        except httpx.HTTPError as exc:
-            logger.warning("用户中心不可达：%s", exc)
-            raise Unavailable("用户中心暂不可用，暂时无法校验数据权限") from exc
-        return r
-
-    @staticmethod
-    def _code(r: httpx.Response) -> str:
-        try:
-            return str(r.json().get("code") or "")
-        except ValueError:
-            return ""
-
-    def _fail(self, r: httpx.Response) -> Unavailable:
-        logger.warning("用户中心拒绝了开放接口调用：%s %s", r.status_code, r.text[:200])
-        return Unavailable("用户中心暂不可用，暂时无法校验数据权限")
+    def __init__(self, client: UserCenterClient) -> None:
+        self._client = client
 
     async def level(self, user_id: str, data_code: str, data_id: str) -> str:
-        r = await self._call(
-            "GET",
-            "/open/v1/data-permissions/check",
-            params={"data_code": data_code, "data_id": data_id, "user_id": user_id},
-        )
-        if r.status_code == 404:
-            # 用户中心里没有这个用户（或编码没登记）：没有任何权限
-            return "NONE"
-        if r.status_code != 200:
-            raise self._fail(r)
-        return str(r.json().get("permission") or "NONE")
+        return (await self._client.levels(data_code, [data_id], user_id))[data_id]
 
     async def accessible(
         self, user_id: str, data_code: str, min_level: str = "READ"
     ) -> tuple[set[str], str]:
-        out: set[str] = set()
-        page, type_level = 1, "NONE"
-        while True:
-            r = await self._call(
-                "GET",
-                "/open/v1/data-permissions/accessible",
-                params={
-                    "data_code": data_code,
-                    "user_id": user_id,
-                    "min": min_level,
-                    "page": page,
-                    "size": 500,
-                },
-            )
-            if r.status_code == 404:
-                return set(), "NONE"
-            if r.status_code != 200:
-                raise self._fail(r)
-            body = r.json()
-            type_level = str(body.get("type_permission") or "NONE")
-            items = body.get("items") or []
-            out.update(str(i["data_id"]) for i in items)
-            if len(out) >= int(body.get("total") or 0) or not items:
-                return out, type_level
-            page += 1
+        found = await self._client.accessible_by(data_code, user_id, min_level=min_level)
+        return set(found.items), found.type_level
 
     async def register(self, data_code: str, data_id: str, data_name: str, owner: str) -> bool:
-        r = await self._call(
-            "POST",
-            "/open/v1/data-permissions/batch",
-            json={
-                "data_code": data_code,
-                "data_id": data_id,
-                "data_name": data_name[:100],
-                "grants": [{"permission": "OWNER", "subject_type": "USER", "subject_id": owner}],
-            },
-        )
-        if r.status_code < 300:
-            return True
-        if self._code(r) == "OWNER_REQUIRED":
+        try:
+            await self._client.register(data_code, data_id, data_name, owner)
+        except Forbidden as exc:
+            if exc.code != "OWNER_REQUIRED":
+                raise
             return False  # 已有授权：第一次登记的 Owner 生效
-        raise self._fail(r)
+        return True
 
     async def cleanup(self, data_code: str, data_id: str) -> None:
-        r = await self._call(
-            "DELETE",
-            "/open/v1/data-permissions",
-            params={"data_code": data_code, "data_id": data_id},
-        )
-        if r.status_code >= 300 and r.status_code != 404:
-            raise self._fail(r)
+        await self._client.drop(data_code, [data_id])
 
 
 class CachedPermissions:

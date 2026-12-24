@@ -147,7 +147,7 @@ async def test_a_tenant_without_the_mcp_app_is_forbidden_not_unavailable() -> No
 
     uc = UserCenterGateway("http://uc", transport=httpx.MockTransport(handle))
     try:
-        with pytest.raises(Forbidden, match="没有开通 MCP 网关"):
+        with pytest.raises(Forbidden, match="没有开通「MCP 网关」"):
             await uc.authz(str(uuid4()), uuid4())
     finally:
         await uc.aclose()

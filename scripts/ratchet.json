@@ -20,7 +20,7 @@
     "atlas_mcpgateway": 60,
     "atlas_memory": 3,
     "atlas_modelgateway": 43,
-    "atlas_opscenter": 9,
+    "atlas_opscenter": 8,
     "atlas_redis": 2,
     "atlas_redislock": 2,
     "atlas_report": 21,

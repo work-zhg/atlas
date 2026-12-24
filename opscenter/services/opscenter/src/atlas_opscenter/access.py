@@ -5,8 +5,8 @@
 
     能不能进   用户中心的授权快照（运营中心这个应用标了「仅系统租户」：普通租户的人一律不可访问）
     能做什么   按模块：租户模块，加上每个登记的系统一个模块；每个模块在用户中心里是一个数据编码，
-               系统租户的管理员给人授它的「全部」级别 —— 只读能看，读写能改，
-               Owner 还能做不可恢复的操作
+               系统租户的管理员给人授它的「全部」级别 —— 只读（READ）能看，读写（WRITE）能改，
+               OWNER 还能做不可恢复的操作（关闭租户、补发临时密码、轮换应用凭据、删目录里的东西）
     跨模块的   只有查运营审计，要操作码 ops:audit（内置角色「运营审计员」）
 
 ★ 用户中心的结果按 (用户, 租户) 缓存 authz_cache_s 秒：收回授权、停用账号最长这么久生效。
@@ -20,13 +20,19 @@ import logging
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from enum import IntEnum
 from typing import Any, ClassVar
 from uuid import UUID
 
 import httpx
 from atlas_jobs import Job, JobContext, NoParams
-from atlas_servicekit import internal_client
+from atlas_ucclient import (
+    AuthzSnapshot,
+    Fault,
+    Level,
+    UserCenterClient,
+    UserCenterFault,
+    identity_headers,
+)
 
 from .audit import Who
 from .errors import Forbidden, Unauthorized, Upstream
@@ -56,22 +62,6 @@ APP_CODE = "opscenter"
 TENANT_MODULE = "OpsTenant"
 #: 跨模块的功能：查运营审计
 AUDIT_OP = "ops:audit"
-
-
-class Level(IntEnum):
-    """模块级别，和用户中心数据权限的三级一一对应。"""
-
-    NONE = 0
-    #: 只读：看
-    READ = 1
-    #: 读写：日常变更
-    WRITE = 2
-    #: 再加不可恢复的操作（关闭租户、补发临时密码、轮换应用凭据、删目录里的东西）
-    OWNER = 3
-
-    @classmethod
-    def parse(cls, value: Any) -> Level:
-        return cls.__members__.get(str(value or "NONE").upper(), cls.NONE)
 
 
 @dataclass(frozen=True)
@@ -176,6 +166,17 @@ class AccessPolicy:
             raise Forbidden("PERMISSION_DENIED", f"缺少操作权限：{code}", missing=[code])
 
 
+def _error(fault: UserCenterFault) -> Exception:
+    if fault.kind is Fault.UNAVAILABLE:
+        return Upstream("UC_UNAVAILABLE", "用户中心暂时不可用")
+    # 没开通运营中心、租户不对、人不存在：一律当作「不是运营人员」
+    return _not_operator()
+
+
+def _not_operator() -> Forbidden:
+    return Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
+
+
 class AuthzSnapshotClient:
     """用户中心开放接口的客户端（和 Atlas、知识库同一套：内网请求头，调用方是运营中心这个应用）。"""
 
@@ -187,45 +188,26 @@ class AuthzSnapshotClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         #: 地址每次现取（系统参数改了不用重启）
-        self._address = address
-        self._http = internal_client("usercenter", timeout=timeout, transport=transport)
+        self._client = UserCenterClient(
+            address, app_name="运营中心", to_error=_error, timeout=timeout, transport=transport
+        )
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        await self._client.aclose()
 
-    async def _call(
-        self, method: str, path: str, uid: UUID, tid: UUID, body: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        headers = {"X-Caller-App": APP_CODE, "X-Tenant-Id": str(tid), "X-Uid": str(uid)}
-        try:
-            r = await self._http.request(
-                method, f"{self._address().rstrip('/')}/open/v1{path}", json=body, headers=headers
-            )
-        except httpx.HTTPError as exc:
-            raise Upstream("UC_UNAVAILABLE", "用户中心暂时连不上") from exc
-        if r.status_code >= 500:
-            raise Upstream("UC_UNAVAILABLE", "用户中心暂时不可用")
-        if r.status_code >= 400:
-            # 没开通运营中心、租户不对、人不存在：一律当作「不是运营人员」
-            raise Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
-        return r.json()  # type: ignore[no-any-return]
+    def _as(self, uid: UUID, tid: UUID) -> UserCenterClient:
+        return self._client.acting(identity_headers(APP_CODE, tid, uid))
 
-    async def snapshot(self, uid: UUID, tid: UUID) -> dict[str, Any]:
-        return await self._call("GET", f"/users/{uid}/authz", uid, tid)
+    async def snapshot(self, uid: UUID, tid: UUID) -> AuthzSnapshot:
+        return await self._as(uid, tid).authz(uid)
 
     async def type_levels(
         self, uid: UUID, tid: UUID, data_codes: Collection[str]
     ) -> dict[str, Level]:
         """这个人在每个编码上的「全部」级别，一次问全。还没同步进用户中心的编码（新登记的系统）
         当作没有授权。"""
-        data = await self._call(
-            "POST",
-            "/data-permissions/type/batch",
-            uid,
-            tid,
-            {"data_codes": list(data_codes), "user_id": str(uid)},
-        )
-        return {code: Level.parse(level) for code, level in data["levels"].items()}
+        found = await self._as(uid, tid).type_levels(data_codes, uid)
+        return {code: Level.of(level) for code, level in found.items()}
 
 
 class PrincipalResolver:
@@ -248,16 +230,10 @@ class PrincipalResolver:
         if hit and hit[0] > time.monotonic():
             return hit[1]
         snap = await self.uc.snapshot(uid, tid)
-        if not snap.get("can_access") or snap.get("user", {}).get("tenant_id") != str(tid):
-            raise Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
+        if not snap.can_access or snap.tenant != tid:
+            raise _not_operator()
         levels = await self.uc.type_levels(uid, tid, [m.code for m in self.catalog.all()])
-        p = OpsPrincipal(
-            uid,
-            tid,
-            snap["user"].get("name") or "",
-            ModuleGrants(levels),
-            frozenset(snap.get("permissions") or ()),
-        )
+        p = OpsPrincipal(uid, tid, snap.name, ModuleGrants(levels), snap.operations)
         if len(self._cache) > 5000:
             self._cache.clear()
         self._cache[(uid, tid)] = (time.monotonic() + self.cache_s, p)

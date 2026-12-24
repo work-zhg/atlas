@@ -17,25 +17,22 @@
 
 from __future__ import annotations
 
-import logging
-import time
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 from uuid import UUID
 
-import httpx
-from atlas_servicekit import internal_client
 from atlas_tenancy import TENANT_HEADER, TenantScope, parse_tenant
+from atlas_ucclient import AuthzSnapshot, Snapshots, UserCenterClient
 from fastapi import Depends, Request
 
-from .errors import Forbidden, NotFound, Unauthorized, Unavailable
+from .errors import Forbidden, NotFound, Unauthorized
 from .settings import GatewaySettings, get_settings
-
-logger = logging.getLogger(__name__)
 
 __all__ = [
     "MODEL_MANAGE",
+    "Authz",
     "CallerApp",
     "CallerAppDep",
     "ClientAppDep",
@@ -109,69 +106,30 @@ class Operator:
         return MODEL_MANAGE in self.operations
 
 
-@dataclass(frozen=True)
-class _Snapshot:
-    operations: frozenset[str]
-    #: 用户中心给的用户所属租户
-    tenant: UUID | None
+class Authz:
+    """管理接口的授权快照：在这个租户里向用户中心取，短时缓存。"""
+
+    def __init__(self, client: UserCenterClient, ttl_s: Callable[[], float]) -> None:
+        self._client = client
+        self._snapshots = Snapshots(ttl_s)
+
+    async def of(self, auth_uid: str, tenant: UUID) -> AuthzSnapshot:
+        """不在这个租户里、不存在、停用 → 401；企业没开通模型平台 → 403；用户中心不可用 → 503。"""
+        try:
+            snap = await self._snapshots.of(self._client, auth_uid, tenant)
+        except NotFound as exc:
+            raise Unauthorized("请先登录") from exc
+        if snap.disabled:
+            raise Unauthorized("账号已停用")
+        return snap
 
 
-class _Cache:
-    """(auth-uid, 租户) → (过期时刻, 授权快照)。只缓存成功结果。"""
-
-    def __init__(self) -> None:
-        self._rows: dict[tuple[str, UUID], tuple[float, _Snapshot]] = {}
-
-    def get(self, key: tuple[str, UUID]) -> _Snapshot | None:
-        row = self._rows.get(key)
-        if row is None or row[0] < time.monotonic():
-            self._rows.pop(key, None)
-            return None
-        return row[1]
-
-    def put(self, key: tuple[str, UUID], snap: _Snapshot, ttl: float) -> None:
-        if len(self._rows) > 10_000:
-            self._rows.clear()
-        self._rows[key] = (time.monotonic() + ttl, snap)
+def _authz(request: Request) -> Authz:
+    authz: Authz = request.app.state.authz
+    return authz
 
 
-_cache = _Cache()
-#: 测试替换用（生产为 None，走真实网络）
-_transport: httpx.AsyncBaseTransport | None = None
-
-
-async def _snapshot(settings: GatewaySettings, auth_uid: str, tenant: UUID) -> _Snapshot:
-    """在这个租户里向用户中心取这个人的授权快照；不在这个租户里就是 404 → 401。"""
-    hit = _cache.get((auth_uid, tenant))
-    if hit is not None:
-        return hit
-    try:
-        async with internal_client("usercenter", timeout=5.0, transport=_transport) as client:
-            r = await client.get(
-                f"{settings.uc_base_url.rstrip('/')}/open/v1/users/{auth_uid}/authz",
-                headers={**outbound_headers(), TENANT_HEADER: str(tenant)},
-            )
-    except httpx.HTTPError as exc:
-        logger.warning("取授权快照失败（用户中心不可达）：%s", exc)
-        raise Unavailable("暂时无法校验权限，请稍后重试") from exc
-    if r.status_code in (401, 404):
-        raise Unauthorized("请先登录")
-    if r.status_code != 200:
-        logger.warning("授权快照返回 %s：%s", r.status_code, r.text[:200])
-        raise Unavailable("暂时无法校验权限，请稍后重试")
-    body = r.json()
-    user = body.get("user") or {}
-    if user.get("status") == "disabled":
-        raise Unauthorized("账号已停用")
-    ops = frozenset(body.get("permissions") or []) if body.get("can_access") else frozenset()
-    snap = _Snapshot(ops, parse_tenant(user.get("tenant_id")))
-    _cache.put((auth_uid, tenant), snap, settings.authz_ttl_s)
-    return snap
-
-
-async def verified_tenant(
-    request: Request, settings: Annotated[GatewaySettings, Depends(get_settings)]
-) -> UUID:
+async def verified_tenant(request: Request) -> UUID:
     """管理接口、内部接口的入口：取请求头里的租户，核对后进入它（之后的读写按它自动过滤）。
 
     带了用户的经用户中心核对他在这个租户里；没带的（应用替自己的租户调内部接口）按请求头。
@@ -184,7 +142,7 @@ async def verified_tenant(
     uid = (h.get("x-uid") or "").strip()
     if uid:
         auth_uid = (h.get("x-auth-uid") or "").strip() or uid
-        snap = await _snapshot(settings, auth_uid, tenant)
+        snap = await _authz(request).of(auth_uid, tenant)
         if snap.tenant is not None and snap.tenant != tenant:
             raise Unauthorized("请求头里的租户和用户所属的不一致")
     TenantScope.bind(tenant)
@@ -199,16 +157,14 @@ class PrincipalGuard:
 
     @staticmethod
     async def require_user(
-        request: Request,
-        settings: Annotated[GatewaySettings, Depends(get_settings)],
-        tenant: Annotated[UUID, Depends(verified_tenant)],
+        request: Request, tenant: Annotated[UUID, Depends(verified_tenant)]
     ) -> Operator:
         h = request.headers
         uid = (h.get("x-uid") or "").strip()
         if not uid:
             raise Unauthorized("请先登录")
         auth_uid = (h.get("x-auth-uid") or "").strip() or uid
-        snap = await _snapshot(settings, auth_uid, tenant)
+        snap = await _authz(request).of(auth_uid, tenant)
         return Operator(uid=uid, auth_uid=auth_uid, tenant=tenant, operations=snap.operations)
 
     @staticmethod
@@ -260,7 +216,7 @@ class PrincipalGuard:
         """
         if any(caller in apps for apps in settings.client_type_apps().values()):
             return CallerApp(caller)
-        return await PrincipalGuard.require_user(request, settings, tenant)
+        return await PrincipalGuard.require_user(request, tenant)
 
 
 @dataclass(frozen=True)

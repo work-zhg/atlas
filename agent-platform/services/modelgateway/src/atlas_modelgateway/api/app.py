@@ -21,7 +21,7 @@ from atlas_servicekit import ServiceParams, install, legacy_detail, watch_jobs
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 
-from ..auth import IdentityHeadersMiddleware
+from ..auth import Authz, IdentityHeadersMiddleware, outbound_headers
 from ..db.models import (
     Base,
     GwAccount,
@@ -43,6 +43,7 @@ from ..provider import ProviderCatalog
 from ..settings import get_settings
 from ..shared.health import RouteHealth
 from ..shared.upstream import AddressGuard, UpstreamClient
+from ..usercenter import user_center
 from . import accounts, calls, internal, keys, market, models, styles
 
 __all__ = ["create_app"]
@@ -54,8 +55,10 @@ def create_app(
     redis: Any | None = None,
     probe_transport: httpx.AsyncBaseTransport | None = None,
     redis_factory: Callable[[str], Any] | None = None,
+    uc_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
-    """perms、redis、probe_transport 可注入 —— 测试用内存实现、本机 Redis、假供应商。"""
+    """perms、redis、probe_transport、uc_transport 可注入 —— 测试用内存实现、本机 Redis、假供应商、
+    假用户中心。"""
     settings = get_settings()
     # 定时任务（检查账号、重算有效模型、删旧的调用记录）：运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
@@ -70,10 +73,8 @@ def create_app(
         await config.register()
         live = ServiceParams(settings, config)
         await live.start()
-        owned_perms: UCPermissions | None = None
-        if perms is None:
-            owned_perms = UCPermissions(settings.uc_base_url)
-            _wire_perms(app, owned_perms)
+        if perms is None:  # 在读到系统参数之后：缓存多久取自它们
+            _wire_perms(app, UCPermissions(uc))
         owned_redis = None
         redis_rt: RedisRuntime | None = None
         state = redis
@@ -138,8 +139,7 @@ def create_app(
             await client.aclose()
             await app.state.secrets.aclose()
             ConfigNotifier.connect(None)
-            if owned_perms is not None:
-                await owned_perms.aclose()
+            await uc.aclose()
             if redis_rt is not None:
                 await redis_rt.aclose()
             elif owned_redis is not None:
@@ -151,6 +151,9 @@ def create_app(
     # 账号密钥、客户端 Key 原文交 KMS 加解密；调用方 = 本服务的应用编码（model-gateway）
     app.state.secrets = ModelSecrets.connect(settings, caller=settings.uc_app_code)
     app.state.guard = AddressGuard(settings.upstream_allow_cidrs)
+    # 用户中心的客户端：授权快照、模型的授权共用（构造不连网）
+    uc = user_center(settings, outbound_headers, uc_transport)
+    app.state.authz = Authz(uc, lambda: settings.authz_ttl_s)
     if perms is not None:
         _wire_perms(app, perms)
     # 身份请求头透传（auth.py）

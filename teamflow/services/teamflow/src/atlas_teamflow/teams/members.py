@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from atlas_ucclient import Grant
+
 from ..errors import Invalid, NotFound
 from ..usercenter import TEAM_CODE, UserCenter
 
@@ -27,18 +29,14 @@ class TeamMember:
     level: str
 
 
-def _grant(level: str, subject: dict[str, Any]) -> dict[str, Any]:
+def _grant(level: str, subject: dict[str, Any]) -> Grant:
     if level not in LEVELS:
         raise Invalid("VALIDATION_FAILED", "级别只能是 OWNER、WRITE、READ")
     stype = str(subject.get("type", "USER")).upper()
     if stype not in ("USER", "DEPT"):
         raise Invalid("VALIDATION_FAILED", "成员类型只能是 USER 或 DEPT")
-    return {
-        "permission": level,
-        "subject_type": stype,
-        "subject_id": str(subject["id"]),
-        "include_sub": bool(subject.get("include_sub")) if stype == "DEPT" else False,
-    }
+    include_sub = stype == "DEPT" and bool(subject.get("include_sub"))
+    return Grant(level, stype, str(subject["id"]), include_sub)
 
 
 class TeamMembers:

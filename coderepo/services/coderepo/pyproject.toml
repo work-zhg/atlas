@@ -27,6 +27,7 @@ dependencies = [
   "atlas-appconfig",
   # 实例的管理员令牌（GitHub 是 App 私钥）只以 KMS 密文存库
   "atlas-kmsclient",
+  "atlas-ucclient",
 ]
 
 [build-system]

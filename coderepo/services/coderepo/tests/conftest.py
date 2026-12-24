@@ -174,8 +174,15 @@ async def env() -> AsyncIterator[Env]:
     zhou = uc.add("周景行", "zhou.jx", email="zhou.jx@company.com", uid="u-zhou")
     zhao = uc.add("赵强", "zhaoq", email="zhao.q@company.com", uid="u-zhao")
     chen = uc.add("陈晨", "chen.c", email="chen.c@company.com", uid="u-chen")
-    sun = uc.add("孙磊", "sunlei", email="sun.l@company.com", uid="u-sun")
-    wang = uc.add("王芳", "wangfang", email="wang.fang@company.com", uid="u-wang")
+    sun = uc.add(
+        "孙磊", "sunlei", email="sun.l@company.com", uid="00000000-0000-7000-8000-00000000050e"
+    )
+    wang = uc.add(
+        "王芳",
+        "wangfang",
+        email="wang.fang@company.com",
+        uid="00000000-0000-7000-8000-0000000000a9",
+    )
     bot = uc.add("代码审查助手", "d-review", kind="digital", owner_uid=zhou.uid, uid="d-review")
     app = make_app(uc, hosts)
     async with httpx.AsyncClient(

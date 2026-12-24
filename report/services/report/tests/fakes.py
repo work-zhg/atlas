@@ -120,12 +120,13 @@ class FakeUserCenter:
                 }
             }
 
-        @api.post("/open/v1/data-permissions/batch", status_code=201)
+        @api.post("/open/v1/data-permissions/objects/batch", status_code=201)
         async def batch(request: Request) -> Any:
             body = await request.json()
             assert body["data_code"] == DATA_CODE
-            owner = next(g["subject_id"] for g in body["grants"] if g["permission"] == "OWNER")
-            uc.objects[body["data_id"]] = (body["data_name"], owner, tenant_of(request))
+            [obj] = body["objects"]
+            owner = next(g["subject_id"] for g in obj["grants"] if g["permission"] == "OWNER")
+            uc.objects[obj["data_id"]] = (obj["data_name"], owner, tenant_of(request))
             return {"ok": True}
 
         @api.patch("/open/v1/data-objects")
@@ -135,12 +136,13 @@ class FakeUserCenter:
             uc.objects[body["data_id"]] = (body["data_name"], owner, t)
             return {"ok": True}
 
-        @api.delete("/open/v1/data-permissions")
-        async def drop(data_code: str, data_id: str) -> Any:
-            uc.objects.pop(data_id, None)
-            for p in uc.people.values():
-                p.datasets.discard(data_id)
-            return {"deleted": 1}
+        @api.post("/open/v1/data-permissions/objects/delete")
+        async def drop(request: Request) -> Any:
+            for data_id in (await request.json())["data_ids"]:
+                uc.objects.pop(data_id, None)
+                for p in uc.people.values():
+                    p.datasets.discard(data_id)
+            return {"deleted_acls": 1}
 
         @api.get("/open/v1/data-permissions/holders")
         async def holders(data_code: str, data_id: str) -> Any:

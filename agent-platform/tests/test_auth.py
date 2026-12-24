@@ -306,7 +306,7 @@ async def test_uc_operations_follow_auth_uid(uc_app: tuple[Any, FakeUC], clean_d
         assert r.status_code == 201, r.text
 
     fake.snapshots[member]["can_access"] = False
-    snapshot_cache.drop(uuid.UUID(member))
+    snapshot_cache.clear()
     async with _client(app, member) as m:
         assert (await m.get("/v1/me")).status_code == 403
 

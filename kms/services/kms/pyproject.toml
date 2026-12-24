@@ -24,6 +24,7 @@ dependencies = [
   "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-appconfig",
+  "atlas-ucclient",
 ]
 
 [build-system]

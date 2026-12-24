@@ -52,6 +52,7 @@ dependencies = [
   "atlas-opsapi",
   # 系统参数（如知识库存储的默认份额）：经运营接口 /ops/v1/configs 改
   "atlas-appconfig",
+  "atlas-ucclient",
 ]
 
 [build-system]

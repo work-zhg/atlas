@@ -22,6 +22,7 @@ dependencies = [
   "atlas-opsapi",
   # 后台任务：推进租户操作、到期检查
   "atlas-jobs",
+  "atlas-ucclient",
 ]
 
 [build-system]

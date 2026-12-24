@@ -113,8 +113,7 @@ def _uc_finds_everyone(request: httpx.Request) -> httpx.Response:
 
 
 @pytest.fixture
-async def memory_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
-    from atlas_memory.access import authz as memory_authz
+async def memory_app() -> AsyncIterator[Any]:
     from atlas_memory.api.app import create_app as create_memory_app
     from atlas_memory.db.session import get_engine
     from atlas_memory.db.session import get_sessionmaker as memory_sessions
@@ -133,9 +132,7 @@ async def memory_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
             actor="test",
         )
         await session.commit()
-    monkeypatch.setattr(memory_authz, "_transport", httpx.MockTransport(_uc_finds_everyone))
-    monkeypatch.setattr(memory_authz, "_snapshots", memory_authz.AuthzSnapshots())
-    app = create_memory_app(perms=OwnerOnly())
+    app = create_memory_app(perms=OwnerOnly(), uc_transport=httpx.MockTransport(_uc_finds_everyone))
     yield app
     await get_engine().dispose()
     get_engine.cache_clear()

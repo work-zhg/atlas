@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_ucclient import Grant
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, can_see
@@ -58,12 +59,7 @@ class AgentSharing:
             AGENT_DATA,
             str(agent.agent_uuid),
             [
-                {
-                    "permission": body.level,
-                    "subject_type": s.type.upper(),
-                    "subject_id": s.id,
-                    "include_sub": body.include_sub and s.type == "dept",
-                }
+                Grant(body.level, s.type, s.id, body.include_sub and s.type == "dept")
                 for s in body.subjects
             ],
             data_name=agent.name,
@@ -108,7 +104,7 @@ class AgentSharing:
             if row is None or not can_see(row[0], levels[agent_id]):
                 raise NotFound(f"智能体 {agent_id} 不存在", agent_id=str(agent_id))
         acls = await uc.data_acls(AGENT_DATA, [str(i) for i in wanted])
-        grants: dict[str, list[dict[str, Any]]] = {}
+        grants: dict[str, list[Grant]] = {}
         for agent_id in wanted:
             rows = acls[str(agent_id)]
             have = {str(r["subject"]["id"]) for r in rows if r["subject"]["type"] == "USER"}
@@ -118,9 +114,7 @@ class AgentSharing:
             if LEVEL_RANK[levels[agent_id]] < LEVEL_RANK["OWNER"]:
                 name = found[agent_id][0].name
                 raise Forbidden(f"只有「{name}」的所有者可以把它共享给别人")
-            grants[str(agent_id)] = [
-                {"permission": "READ", "subject_type": "USER", "subject_id": u} for u in todo
-            ]
+            grants[str(agent_id)] = [Grant.user("READ", u) for u in todo]
         await uc.data_grant_many(
             AGENT_DATA,
             grants,

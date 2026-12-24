@@ -20,6 +20,8 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from atlas_ucclient import Grant
+
 from ..auth.catalog import AGENT_DATA
 from ..db.models import Agent
 from ..errors import Conflict
@@ -83,7 +85,7 @@ class AgentRegistrar:
         await self.uc.data_grant(
             AGENT_DATA,
             str(agent.agent_uuid),
-            [{"permission": "OWNER", "subject_type": "USER", "subject_id": str(owner)}],
+            [Grant.user("OWNER", str(owner))],
             data_name=agent.name,
         )
 

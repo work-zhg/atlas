@@ -19,6 +19,7 @@ from atlas_teamflow.agentplatform import RunBusy
 from atlas_teamflow.errors import Forbidden, Invalid, NotFound, TFError
 from atlas_teamflow.outbound import outbound_headers
 from atlas_tenancy import TenantScope
+from atlas_ucclient import AuthzSnapshot, Grant
 
 LEVELS = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 NAMES = {v: k for k, v in LEVELS.items()}
@@ -72,19 +73,13 @@ class FakeUC:
         self.type_grants[(code, str(uid))] = level
 
     # ── 人、租户、快照
-    async def authz(self, uid: UUID) -> dict[str, Any]:
+    async def authz(self, uid: UUID) -> AuthzSnapshot:
         _need_tenant()
         u = self.users.get(str(uid))
         if u is None:
             raise NotFound("USER_NOT_FOUND", "用户不存在")
         ops = sorted(self.ops.get(str(uid), set()))
-        return {
-            "user": dict(u),
-            "can_access": bool(ops),
-            "roles": [],
-            "permissions": ops,
-            "menus": [],
-        }
+        return AuthzSnapshot.of({"user": u, "can_access": bool(ops), "permissions": ops})
 
     async def users_by_id(self, uids: Sequence[UUID]) -> list[dict[str, Any]]:
         _need_tenant()
@@ -135,35 +130,34 @@ class FakeUC:
         code: str,
         data_id: UUID,
         data_name: str,
-        grants: list[dict[str, Any]],
+        grants: list[Grant],
         operator: UUID | None,
-    ) -> dict[str, Any]:
+    ) -> None:
         _need_tenant()
         key = (code, str(data_id))
         rows = self.acls.setdefault(key, [])
         if rows:
             if operator is None or self._level(code, str(data_id), str(operator)) != "OWNER":
                 raise Forbidden("OWNER_REQUIRED", "数据已有授权，修改须带 operator 且其为 Owner")
-        elif not any(g["permission"] == "OWNER" for g in grants):
+        elif not any(g.level == "OWNER" for g in grants):
             raise Invalid("OWNER_REQUIRED", "第一次授权中必须至少有一条 OWNER")
         for g in grants:
-            sid = str(g["subject_id"])
+            sid = g.subject_id
             name = self.users.get(sid, {}).get("name", sid)
             for r in rows:
                 if r["subject"]["id"] == sid:
-                    r["permission"] = g["permission"]
+                    r["permission"] = g.level
                     break
             else:
                 rows.append(
                     {
                         "id": uuid.uuid4().hex,
-                        "subject": {"type": g.get("subject_type", "USER"), "id": sid, "name": name},
-                        "permission": g["permission"],
+                        "subject": {"type": g.subject_type, "id": sid, "name": name},
+                        "permission": g.level,
                         "include_sub": False,
                     }
                 )
-        self.calls.append(("write_grants", (code, str(data_id), [g["subject_id"] for g in grants])))
-        return {"added": len(grants)}
+        self.calls.append(("write_grants", (code, str(data_id), [g.subject_id for g in grants])))
 
     async def acl(self, code: str, data_id: UUID) -> list[dict[str, Any]]:
         _need_tenant()

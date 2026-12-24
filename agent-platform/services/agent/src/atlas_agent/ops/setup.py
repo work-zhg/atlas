@@ -510,7 +510,7 @@ class GeneralAgentSeeder:
 
     async def can_use_atlas(self, uid: UUID) -> bool:
         """这个人在不在 Atlas 的可访问范围里（用户中心的授权快照）。"""
-        return bool((await self._uc.authz(uid)).get("can_access"))
+        return (await self._uc.authz(uid)).can_access
 
     async def current_default(self) -> Agent | None:
         """企业现在的首页默认智能体（指向的已不存在、没启用的不算）。"""

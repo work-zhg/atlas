@@ -122,10 +122,9 @@ def perms() -> FakePermissions:
     return FakePermissions()
 
 
-@pytest.fixture(autouse=True)
-def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def fake_uc() -> httpx.MockTransport:
     """管理接口的授权快照：ADMIN 有 model:manage，其他人没有。"""
-    from atlas_modelgateway import auth
 
     def handler(request: httpx.Request) -> httpx.Response:
         uid = request.url.path.split("/")[-2]
@@ -142,8 +141,7 @@ def _fake_authz(monkeypatch: pytest.MonkeyPatch) -> None:
             },
         )
 
-    monkeypatch.setattr(auth, "_transport", httpx.MockTransport(handler))
-    monkeypatch.setattr(auth, "_cache", auth._Cache())
+    return httpx.MockTransport(handler)
 
 
 @pytest.fixture
@@ -154,10 +152,14 @@ def upstream() -> Any:
 
 
 @pytest.fixture
-async def app(perms: FakePermissions, upstream: Any) -> AsyncIterator[Any]:
+async def app(
+    perms: FakePermissions, upstream: Any, fake_uc: httpx.MockTransport
+) -> AsyncIterator[Any]:
     from atlas_modelgateway.api.app import create_app
 
-    application = create_app(perms=perms, probe_transport=upstream.transport())
+    application = create_app(
+        perms=perms, probe_transport=upstream.transport(), uc_transport=fake_uc
+    )
     application.state.guard = _OpenGuard()
     async with application.router.lifespan_context(application):
         yield application

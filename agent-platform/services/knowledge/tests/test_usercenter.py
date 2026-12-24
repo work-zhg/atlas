@@ -70,7 +70,7 @@ async def test_snapshot_is_scoped_to_the_tenant_and_cached() -> None:
         return httpx.Response(200, json={"can_access": True, "permissions": ["kb:create"]})
 
     gw = _gateway(handler)
-    assert (await gw.snapshot("alice", TENANT))["permissions"] == ["kb:create"]
+    assert (await gw.snapshot("alice", TENANT)).operations == {"kb:create"}
     assert calls[-1].headers["x-tenant-id"] == str(TENANT)
     assert calls[-1].headers["x-caller-app"] == "atlas"
     await gw.snapshot("alice", TENANT)

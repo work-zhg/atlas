@@ -26,7 +26,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_ucclient import Fault, UserCenterClient, UserCenterFault, identity_headers
 
 from ..errors import Forbidden, KmsError, Unauthorized, Unavailable
 
@@ -98,6 +98,22 @@ class AdminPrincipal:
             )
 
 
+def _error(fault: UserCenterFault) -> Exception:
+    match fault.kind:
+        case Fault.UNAVAILABLE:
+            return Unavailable("UC_UNAVAILABLE", fault.message)
+        case Fault.APP_NOT_ENABLED | Fault.NOT_FOUND:
+            # 没开通 kms、租户不对、人不存在：一律当作「不是密钥管理员」
+            return _not_admin()
+    return KmsError("UC_REJECTED", f"用户中心拒绝了请求：{fault.message}")
+
+
+def _not_admin() -> Forbidden:
+    return Forbidden(
+        "NOT_KMS_ADMIN", "你还没有开通密钥管理（只有系统租户里有「密钥」权限的人能用）"
+    )
+
+
 class UserCenterGateway:
     """用户中心开放接口（内网请求头：调用方是 kms 这个应用）。"""
 
@@ -112,114 +128,49 @@ class UserCenterGateway:
     ) -> None:
         self.app_code = app_code
         self.data_code = data_code
-        self._http = internal_client("usercenter", base_url, timeout=timeout, transport=transport)
+        self._client = UserCenterClient(
+            base_url, app_name="密钥管理", to_error=_error, timeout=timeout, transport=transport
+        )
 
     async def aclose(self) -> None:
-        await self._http.aclose()
-
-    def _headers(self, uid: UUID, tid: UUID) -> dict[str, str]:
-        return {"X-Caller-App": self.app_code, "X-Tenant-Id": str(tid), "X-Uid": str(uid)}
-
-    async def _call(
-        self, method: str, path: str, uid: UUID, tid: UUID, **kw: Any
-    ) -> httpx.Response:
-        try:
-            r = await self._http.request(
-                method, f"/open/v1{path}", headers=self._headers(uid, tid), **kw
-            )
-        except httpx.HTTPError as exc:
-            raise Unavailable("UC_UNAVAILABLE", "用户中心暂时连不上") from exc
-        if r.status_code >= 500:
-            raise Unavailable("UC_UNAVAILABLE", "用户中心暂时不可用")
-        return r
+        await self._client.aclose()
 
     async def snapshot(self, uid: UUID, tid: UUID, audit_op: str) -> AdminPrincipal:
-        r = await self._call("GET", f"/users/{uid}/authz", uid, tid)
-        if r.status_code >= 400:
-            # 没开通 kms、租户不对、人不存在：一律当作「不是密钥管理员」
-            raise Forbidden(
-                "NOT_KMS_ADMIN", "你还没有开通密钥管理（只有系统租户里有「密钥」权限的人能用）"
-            )
-        snap = r.json()
-        if not snap.get("can_access") or snap.get("user", {}).get("tenant_id") != str(tid):
-            raise Forbidden(
-                "NOT_KMS_ADMIN", "你还没有开通密钥管理（只有系统租户里有「密钥」权限的人能用）"
-            )
-        key_all, levels = await self._levels(uid, tid)
-        user = snap.get("user") or {}
+        client = self._client.acting(identity_headers(self.app_code, tid, uid))
+        got = await client.authz(uid)
+        if not got.can_access or got.tenant != tid:
+            raise _not_admin()
+        # 一次取齐：编码级授权（「全部密钥」）+ 授给单把密钥的
+        found = await client.accessible_by(self.data_code, uid)
+        levels: dict[UUID, AdminLevel] = {}
+        for data_id, level in found.items.items():
+            try:
+                levels[UUID(data_id)] = AdminLevel.parse(level)
+            except ValueError:
+                logger.warning("「密钥」里有不是密钥编号的数据：%s", data_id)
         return AdminPrincipal(
             uid=uid,
             tenant_uuid=tid,
-            name=user.get("name") or "",
-            account=user.get("account") or "",
-            key_all=key_all,
+            name=got.name,
+            account=got.account,
+            key_all=AdminLevel.parse(found.type_level),
             key_levels=levels,
-            operations=frozenset(snap.get("permissions") or ()),
+            operations=got.operations,
             audit_op=audit_op,
         )
-
-    async def _levels(self, uid: UUID, tid: UUID) -> tuple[AdminLevel, dict[UUID, AdminLevel]]:
-        """一次取齐：编码级授权（「全部密钥」）+ 授给单把密钥的。"""
-        levels: dict[UUID, AdminLevel] = {}
-        key_all = AdminLevel.NONE
-        page = 1
-        while True:
-            r = await self._call(
-                "GET",
-                "/data-permissions/accessible",
-                uid,
-                tid,
-                params={
-                    "data_code": self.data_code,
-                    "user_id": str(uid),
-                    "min": "READ",
-                    "scope": "data",
-                    "page": page,
-                    "size": 500,
-                },
-            )
-            if r.status_code >= 400:
-                # 数据编码还没登记进用户中心：当作没有任何密钥权限
-                logger.warning("取「密钥」数据权限失败（%s）：%s", r.status_code, r.text[:200])
-                return AdminLevel.NONE, {}
-            data = r.json()
-            key_all = AdminLevel.parse(data.get("type_permission"))
-            for item in data.get("items") or []:
-                try:
-                    levels[UUID(item["data_id"])] = AdminLevel.parse(item.get("permission"))
-                except (KeyError, ValueError):
-                    continue
-            if page * 500 >= int(data.get("total") or 0):
-                return key_all, levels
-            page += 1
 
     async def register_key(self, uid: UUID, tid: UUID, key_uuid: UUID, code: str) -> None:
         """在用户中心登记这把密钥（数据对象），建的人是它的 Owner —— 之后才能按单把密钥授权。
         用户中心规定数据的第一条授权必须有 Owner。"""
-        r = await self._call(
-            "POST",
-            "/data-permissions/batch",
-            uid,
-            tid,
-            json={
-                "data_code": self.data_code,
-                "data_id": str(key_uuid),
-                "data_name": code,
-                "grants": [{"permission": "OWNER", "subject_type": "USER", "subject_id": str(uid)}],
-            },
-        )
-        if r.status_code >= 400:
+        client = self._client.acting(identity_headers(self.app_code, tid, uid))
+        try:
+            await client.register(self.data_code, str(key_uuid), code, uid)
+        except Unavailable:
+            raise
+        except KmsError as exc:
             raise KmsError(
-                "UC_REGISTER_FAILED",
-                f"在用户中心登记这把密钥失败（{r.status_code}）：{_message(r)}",
-            )
-
-
-def _message(r: httpx.Response) -> str:
-    try:
-        return str(r.json().get("message") or r.text[:200])
-    except ValueError:
-        return r.text[:200]
+                "UC_REGISTER_FAILED", f"在用户中心登记这把密钥失败：{exc.message}"
+            ) from exc
 
 
 class AuthzCache:

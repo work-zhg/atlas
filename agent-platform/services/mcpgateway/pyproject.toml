@@ -45,6 +45,7 @@ dependencies = [
   # 上游凭据、智能体 Key 原文交 KMS 加解密（kms.py）
   "atlas-kmsclient",
   "atlas-netguard",
+  "atlas-ucclient",
 ]
 
 [build-system]

@@ -14,7 +14,6 @@ from atlas_mcpgateway.access.usercenter import (
     DATA_TOOL,
     AclEntry,
     NewObject,
-    Snapshot,
     key_access_from,
 )
 from atlas_mcpgateway.errors import (
@@ -24,6 +23,7 @@ from atlas_mcpgateway.errors import (
     Unauthorized,
     Unavailable,
 )
+from atlas_ucclient import AuthzSnapshot
 
 #: 测试里的人（用户中心的 uid）
 ADMIN = "00000000-0000-7000-8000-00000000000a"
@@ -160,11 +160,16 @@ class FakePermissions:
             if self._active(s)
         }
 
-    async def authz(self, uid: str, tenant: UUID) -> Snapshot:
+    async def authz(self, uid: str, tenant: UUID) -> AuthzSnapshot:
         home = USERS_ELSEWHERE.get(uid)
         if home is not None and home != str(tenant):
             raise Unauthorized("请先登录")
-        return Snapshot(frozenset({"mcp:manage"} if uid == ADMIN else ()), tenant)
+        return AuthzSnapshot(
+            uid,
+            tenant=tenant,
+            can_access=True,
+            operations=frozenset({"mcp:manage"} if uid == ADMIN else ()),
+        )
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
         return next((u for u in self.users.values() if u["account"] == account), None)

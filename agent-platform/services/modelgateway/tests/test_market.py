@@ -32,12 +32,17 @@ OPS_KEY = "ops-key-for-market-tests"
 
 @pytest.fixture
 async def platform(
-    monkeypatch: pytest.MonkeyPatch, perms: Any, upstream: FakeUpstream
+    monkeypatch: pytest.MonkeyPatch,
+    perms: Any,
+    upstream: FakeUpstream,
+    fake_uc: httpx.MockTransport,
 ) -> AsyncIterator[httpx.AsyncClient]:
     from atlas_modelgateway.api.app import create_app
 
     monkeypatch.setattr(get_settings(), "ops_api_key", SecretStr(OPS_KEY))
-    application = create_app(perms=perms, probe_transport=upstream.transport())
+    application = create_app(
+        perms=perms, probe_transport=upstream.transport(), uc_transport=fake_uc
+    )
     application.state.guard = _OpenGuard()
     async with (
         application.router.lifespan_context(application),

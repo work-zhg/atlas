@@ -5,14 +5,17 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
+import httpx
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from atlas_servicekit import ServiceParams, install, legacy_detail
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 
+from ..access.authz import Authz
 from ..access.identity import IdentityRelay
 from ..access.permissions import CachedPermissions, DataPermissions, UCDataPermissions
+from ..access.usercenter import user_center
 from ..db.models import Base, Entry, MemoryInstance, Revision, Topic
 from ..db.session import get_sessionmaker
 from ..params import memory_config
@@ -22,8 +25,12 @@ from . import instances, scopes
 __all__ = ["create_app"]
 
 
-def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
-    """perms 可注入 —— 测试用内存实现；不注入则按设置连用户中心。"""
+def create_app(
+    *,
+    perms: DataPermissions | None = None,
+    uc_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """perms、uc_transport 可注入 —— 测试用内存实现、假的用户中心；不注入则按设置连用户中心。"""
     # 就绪探针、停机摘流
     drain = Drain()
 
@@ -36,19 +43,19 @@ def create_app(*, perms: DataPermissions | None = None) -> FastAPI:
         await config.register()
         live = ServiceParams(settings, config)
         await live.start()
-        owned: UCDataPermissions | None = None
         if perms is None:
-            owned = UCDataPermissions(settings.uc_base_url)
-            app.state.perms = CachedPermissions(owned, settings.perm_cache_ttl_s)
+            app.state.perms = CachedPermissions(UCDataPermissions(uc), settings.perm_cache_ttl_s)
         try:
             async with drain.running():
                 yield
         finally:
             await live.stop()
-            if owned is not None:
-                await owned.aclose()
+            await uc.aclose()
 
     app = FastAPI(title="Atlas Memory", version="0.1.0", lifespan=lifespan)
+    # 用户中心的客户端：授权快照、数据权限共用（构造不连网）
+    uc = user_center(get_settings(), uc_transport)
+    app.state.authz = Authz(uc, lambda: get_settings().authz_ttl_s)
     if perms is not None:
         # 注入的实现不依赖生命周期（测试用 ASGITransport 时 lifespan 不会跑）
         app.state.perms = perms

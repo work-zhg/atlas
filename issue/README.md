@@ -33,7 +33,7 @@
 | # | 级别 | 主要位置 | 问题 |
 |---|---|---|---|
 | [01](01-storage-error-as-missing.md) | P1 | `agent-platform/services/agent/src/atlas_agent/providers/filesystem/user_files.py:100` | 对象存储出错被当成「文件不存在」，移动文件时会覆盖已有文件（已修）|
-| [02](02-usercenter-client-copies.md) | P1 | `agent-platform/services/agent/src/atlas_agent/auth/uc.py:58` | 用户中心客户端有 9 份实现，错误处理已经不一致 |
+| [02](02-usercenter-client-copies.md) | P1 | `agent-platform/services/agent/src/atlas_agent/auth/uc.py:58` | 用户中心客户端有 9 份实现，错误处理已经不一致（已修）|
 | [03](03-cli-mode-labels.md) | P1 | `packages/chat-ui/src/chat/MessageStream.tsx:260` | CLI 权限模式的名称在不同页面不一样 |
 | [04](04-audit-label-missing.md) | P1 | `opscenter/services/opscenter/src/atlas_opscenter/signup.py:529` | 运营审计缺少「自助注册设置」的名称和分类 |
 | [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数 |

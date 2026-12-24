@@ -14,21 +14,14 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
 from typing import Any, Protocol
+
+from atlas_ucclient import Grant
 
 __all__ = ["DATA_CODE", "LEVEL_RANK", "DataPermissions", "Grant"]
 
 DATA_CODE = "AtlasKnowledgeBase"
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
-
-
-@dataclass(frozen=True)
-class Grant:
-    level: str  # READ | WRITE | OWNER
-    subject_type: str  # user | dept
-    subject_id: str
-    include_sub: bool = False
 
 
 class DataPermissions(Protocol):

@@ -52,7 +52,7 @@ from atlas_tenancy import TenantScope, TenantSweep, tenant_log_fields
 from sqlalchemy import select
 
 from .accounts import AccountInput, AccountService
-from .auth import use_outbound
+from .auth import outbound_headers, use_outbound
 from .db.models import GwAccount, GwApiKey
 from .db.session import get_engine, get_sessionmaker
 from .errors import GatewayError, Invalid, NotFound
@@ -68,6 +68,7 @@ from .shared.health import RouteHealth
 from .shared.kernel import Interface, ModelCaps, Price
 from .shared.params import ParamSpec
 from .shared.upstream import AddressGuard
+from .usercenter import user_center
 
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
@@ -192,7 +193,8 @@ class _Tools:
 
     def __init__(self) -> None:
         s = get_settings()
-        self.perms = UCPermissions(s.uc_base_url)
+        self.uc = user_center(s, outbound_headers)
+        self.perms = UCPermissions(self.uc)
         self.subjects = SubjectsCache(self.perms, 0, 0)
         self.secrets = ModelSecrets.connect(s, caller=s.uc_app_code)
         self.catalog = ProviderCatalog()
@@ -208,7 +210,7 @@ class _Tools:
                     await session.commit()
                     return result
         finally:
-            await self.perms.aclose()
+            await self.uc.aclose()
             await self.secrets.aclose()
             await get_engine().dispose()
 

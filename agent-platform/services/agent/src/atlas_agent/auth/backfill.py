@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
+from atlas_ucclient import Grant
 from sqlalchemy import select
 
 from ..db.models import Agent
@@ -70,13 +71,8 @@ async def _backfill_owner(
     acls = await uc.data_acls(AGENT_DATA, [str(a.agent_uuid) for a in agents])
     fresh = [a for a in agents if not acls[str(a.agent_uuid)]]
     if fresh and not dry_run:
-        mine = {"permission": "OWNER", "subject_type": "USER", "subject_id": str(owner)}
-        everyone = {
-            "permission": "READ",
-            "subject_type": "DEPT",
-            "subject_id": await _root_dept(uc),
-            "include_sub": True,
-        }
+        mine = Grant.user("OWNER", str(owner))
+        everyone = Grant("READ", "dept", await _root_dept(uc), include_sub=True)
         await uc.data_grant_many(
             AGENT_DATA,
             {

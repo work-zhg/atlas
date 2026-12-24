@@ -741,9 +741,6 @@ async def test_blocked_tenants_get_no_permission_and_delete_removes_their_data(
     # 不知道租户状态、只认权限：租户停用后用户中心说这个人没有权限 → 403。
     # 不带用户的内网调用（服务替自己的租户调）不经用户中心，照常 —— 设计接受的代价
     BLOCKED_TENANTS.add(TEST_TENANT)
-    from atlas_memory.access import authz
-
-    authz._snapshots = authz.AuthzSnapshots()
     assert (await client.get(f"{U}/topics", headers=as_user("u1"))).status_code == 403
 
     path = f"/ops/v1/tenants/{TEST_TENANT}"

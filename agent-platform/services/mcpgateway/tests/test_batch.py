@@ -10,7 +10,6 @@ from typing import Any
 import httpx
 import pytest
 from atlas_mcpgateway.access.usercenter import (
-    BATCH_MAX,
     DATA_SERVER,
     DATA_TOOL,
     NewObject,
@@ -222,8 +221,8 @@ async def test_client_asks_in_batches() -> None:
         }
 
     center = _Center(reply)
-    found = await center.uc.key_access([f"u{i}" for i in range(BATCH_MAX)] + ["gone"])
-    assert [len(body["user_ids"]) for _, body in center.seen] == [BATCH_MAX, 1]
+    found = await center.uc.key_access([f"u{i}" for i in range(500)] + ["gone"])
+    assert [len(body["user_ids"]) for _, body in center.seen] == [500, 1]
     assert "gone" not in found and found["u0"].allows("jira", "search")
     assert found["u0"].allows("crm", "x") and not found["u0"].allows("jira", "create")
 

@@ -30,6 +30,7 @@ dependencies = [
   "atlas-opsapi",
   # 系统参数（params.py）
   "atlas-appconfig",
+  "atlas-ucclient",
 ]
 
 [build-system]

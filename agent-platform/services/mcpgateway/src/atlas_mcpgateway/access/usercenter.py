@@ -1,64 +1,55 @@
 """UserCenterGateway：网关里唯一调用户中心的地方（防腐层，c4-model/mcpgateway/code-access.html）。
 
-    数据权限    /open/v1/data-permissions*、/open/v1/data-objects。读写都用批量接口，不逐个调：
-                一页 Key、一个服务的全部工具各一次请求
+    数据权限    一页 Key、一个服务的全部工具各一次请求，不逐个调
                 McpServer 一个服务一条（数据标识 = 服务名）：READ 授给 Key = 全部工具，
                 OWNER 授给人 = 所有者；McpTool 一个工具一条（服务名/工具名）：READ = 只能用这个工具
-    数字员工    /open/v1/digital-employees*：每把 Key 在用户中心的权限主体
-    用户        /open/v1/users*：查人、选人
-    授权快照    /open/v1/users/{id}/authz：管理端的操作码、所属租户（按 auth-uid + 租户缓存）
+    数字员工    每把 Key 在用户中心的权限主体
+    用户        查人、选人
+    授权快照    管理端的操作码、所属租户（按 auth-uid + 租户缓存）
 
 ★ 带上本次请求的身份请求头（access/identity.py）；数据面没有入站身份时用 Key 的主体；
   X-Caller-App 写 mcp-gateway。
-★ 错误只有一份口径（授权快照、数据权限、数字员工、用户都走 _call）：
-      OWNER_REQUIRED、NOT_DATA_OWNER → Forbidden；LAST_DATA_OWNER → Conflict
-      404                             → NotFound（授权快照的 401、404 → Unauthorized）
-      其他 4xx                         → Invalid
+★ 错误只有一套口径：
+      不是 Owner、企业没开通            → Forbidden；去掉最后一个 Owner → Conflict
+      没有这个人 / 这条数据              → NotFound（授权快照里是 Unauthorized）
       不可达、5xx、意外的 401 / 403     → Unavailable（503）—— 一律不放行
+      其他                             → Invalid
 
 两个实现：UserCenterGateway；测试里的内存实现（tests/gateway_testkit.py 的 FakePermissions）。
 """
 
 from __future__ import annotations
 
-import logging
-import time
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
-from atlas_tenancy import TENANT_HEADER, parse_tenant
+from atlas_ucclient import (
+    AuthzSnapshot,
+    Fault,
+    Grant,
+    Snapshots,
+    UserCenterClient,
+    UserCenterFault,
+)
 
 from ..db.models import DATA_SERVER, DATA_TOOL
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized, Unavailable
 from .identity import outbound_headers
 from .key_access import KeyAccess
 
-logger = logging.getLogger(__name__)
-
 __all__ = [
     "DATA_SERVER",
     "DATA_TOOL",
     "AclEntry",
     "NewObject",
-    "Snapshot",
     "UserCenter",
     "UserCenterGateway",
     "key_access_from",
     "tool_data_id",
 ]
-
-#: 用户中心批量接口一次最多这么多个；更多的分批
-BATCH_MAX = 500
-
-
-def _batches[T](items: Collection[T]) -> Iterator[list[T]]:
-    rows = list(items)
-    for i in range(0, len(rows), BATCH_MAX):
-        yield rows[i : i + BATCH_MAX]
 
 
 def tool_data_id(service: str, tool: str) -> str:
@@ -96,14 +87,6 @@ class NewObject:
     readers: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class Snapshot:
-    """授权快照：这个人在这个租户里的操作码，以及用户中心给的所属租户。"""
-
-    operations: frozenset[str]
-    tenant: UUID | None
-
-
 class UserCenter(Protocol):
     # ── 判权
     async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
@@ -116,7 +99,7 @@ class UserCenter(Protocol):
         """这个人是所有者的服务（单独授给他的）；第二项 = 有「全部 MCP 服务 · 所有者」。"""
         ...
 
-    async def authz(self, uid: str, tenant: UUID) -> Snapshot:
+    async def authz(self, uid: str, tenant: UUID) -> AuthzSnapshot:
         """不在这个租户里、停用、不存在 → Unauthorized。"""
         ...
 
@@ -167,10 +150,6 @@ class UserCenter(Protocol):
     async def set_subject_active(self, uid: str, active: bool) -> None: ...
 
 
-def _user_grants(level: str, users: Sequence[str]) -> list[dict[str, str]]:
-    return [{"permission": level, "subject_type": "USER", "subject_id": u} for u in users]
-
-
 def _acl_entry(row: dict[str, Any]) -> AclEntry:
     subject = row["subject"]
     return AclEntry(
@@ -182,28 +161,18 @@ def _acl_entry(row: dict[str, Any]) -> AclEntry:
     )
 
 
-def _unavailable() -> Unavailable:
-    return Unavailable("用户中心暂不可用，请稍后重试", code="AUTHZ_UNAVAILABLE")
+_ERRORS = {
+    Fault.APP_NOT_ENABLED: Forbidden,
+    Fault.NOT_OWNER: Forbidden,
+    Fault.LAST_OWNER: Conflict,
+    Fault.NOT_FOUND: NotFound,
+}
 
 
-class _SnapshotCache:
-    """(auth-uid, 租户) → (过期时刻, 授权快照)。只缓存成功结果。"""
-
-    def __init__(self, ttl_s: float) -> None:
-        self._ttl = ttl_s
-        self._rows: dict[tuple[str, UUID], tuple[float, Snapshot]] = {}
-
-    def get(self, key: tuple[str, UUID]) -> Snapshot | None:
-        row = self._rows.get(key)
-        if row is None or row[0] < time.monotonic():
-            self._rows.pop(key, None)
-            return None
-        return row[1]
-
-    def put(self, key: tuple[str, UUID], snap: Snapshot) -> None:
-        if len(self._rows) > 10_000:
-            self._rows.clear()
-        self._rows[key] = (time.monotonic() + self._ttl, snap)
+def _error(fault: UserCenterFault) -> Exception:
+    if fault.kind is Fault.UNAVAILABLE:
+        return Unavailable(fault.message, code="AUTHZ_UNAVAILABLE")
+    return _ERRORS.get(fault.kind, Invalid)(fault.message, code=fault.code or None)
 
 
 class UserCenterGateway:
@@ -214,166 +183,73 @@ class UserCenterGateway:
         snapshot_ttl_s: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
-        self._snapshots = _SnapshotCache(snapshot_ttl_s)
+        self._client = UserCenterClient(
+            base_url,
+            app_name="MCP 网关",
+            identity=outbound_headers,
+            to_error=_error,
+            transport=transport,
+        )
+        self._snapshots = Snapshots(snapshot_ttl_s)
 
     async def aclose(self) -> None:
-        await self._http.aclose()
-
-    async def _call(
-        self,
-        method: str,
-        path: str,
-        *,
-        headers: dict[str, str] | None = None,
-        not_found: tuple[int, ...] = (404,),
-        **kw: Any,
-    ) -> Any:
-        try:
-            r = await self._http.request(
-                method, path, headers={**outbound_headers(), **(headers or {})}, **kw
-            )
-        except httpx.HTTPError as exc:
-            logger.warning("用户中心不可达：%s %s：%s", method, path, exc)
-            raise _unavailable() from exc
-        if r.status_code < 400:
-            return r.json() if r.content else None
-        body = r.json() if "json" in r.headers.get("content-type", "") else {}
-        code = str(body.get("code", ""))
-        message = str(body.get("message") or "用户中心拒绝了请求")
-        if code in ("OWNER_REQUIRED", "NOT_DATA_OWNER"):
-            raise Forbidden(message, code=code)
-        if code == "LAST_DATA_OWNER":
-            raise Conflict(message, code=code)
-        if code == "APP_NOT_ENABLED":
-            # 这个企业没开通 MCP 网关：是明确的回答，不是用户中心不可用（不重试、不用旧缓存）
-            raise Forbidden("这个企业没有开通 MCP 网关", code=code)
-        if r.status_code in not_found:
-            raise NotFound(message, code=code or "NOT_FOUND")
-        if r.status_code < 500 and r.status_code not in (401, 403):
-            raise Invalid(message, code=code or "INVALID")
-        logger.warning("用户中心拒绝了开放接口调用：%s %s", r.status_code, r.text[:200])
-        raise _unavailable()
+        await self._client.aclose()
 
     # ------------------------------------------------------------------ 判权
 
-    async def _accessible(
-        self, data_codes: Sequence[str], users: Collection[str], min_level: str
-    ) -> dict[str, dict[str, Any]]:
-        """→ {用户: {编码: {items: {数据标识: 级别}, type_permission}}}；没有的用户不在结果里。"""
-        out: dict[str, dict[str, Any]] = {}
-        for ids in _batches(users):
-            try:
-                r = await self._call(
-                    "POST",
-                    "/open/v1/data-permissions/accessible/batch",
-                    json={"data_codes": list(data_codes), "user_ids": ids, "min": min_level},
-                )
-            except NotFound:
-                return {}  # 编码还没登记：没有任何权限
-            out |= r["users"]
-        return out
-
     async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
-        found = await self._accessible((DATA_SERVER, DATA_TOOL), subjects, "READ")
+        found = await self._client.accessible((DATA_SERVER, DATA_TOOL), subjects)
         return {
-            uid: key_access_from(codes[DATA_SERVER]["items"], codes[DATA_TOOL]["items"])
+            uid: key_access_from(codes[DATA_SERVER].items, codes[DATA_TOOL].items)
             for uid, codes in found.items()
         }
 
     async def owned(self, user: str) -> tuple[frozenset[str], bool]:
-        mine = (await self._accessible((DATA_SERVER,), [user], "OWNER")).get(user)
-        if mine is None:
-            return frozenset(), False
-        return frozenset(mine[DATA_SERVER]["items"]), mine[DATA_SERVER][
-            "type_permission"
-        ] == "OWNER"
+        mine = await self._client.accessible_by(DATA_SERVER, user, min_level="OWNER")
+        return frozenset(mine.items), mine.type_level == "OWNER"
 
-    async def authz(self, uid: str, tenant: UUID) -> Snapshot:
-        hit = self._snapshots.get((uid, tenant))
-        if hit is not None:
-            return hit
+    async def authz(self, uid: str, tenant: UUID) -> AuthzSnapshot:
         try:
-            body = await self._call(
-                "GET",
-                f"/open/v1/users/{uid}/authz",
-                headers={TENANT_HEADER: str(tenant)},
-                not_found=(401, 404),
-            )
+            snap = await self._snapshots.of(self._client, uid, tenant)
         except NotFound as exc:
             raise Unauthorized("请先登录") from exc
-        user = body.get("user") or {}
-        if user.get("status") == "disabled":
+        if snap.disabled:
             raise Unauthorized("账号已停用")
-        ops = frozenset(body.get("permissions") or []) if body.get("can_access") else frozenset()
-        snap = Snapshot(ops, parse_tenant(user.get("tenant_id")))
-        self._snapshots.put((uid, tenant), snap)
         return snap
 
     # ------------------------------------------------------------------ 数据对象与授权
 
-    async def _write(
-        self, data_code: str, objects: Sequence[dict[str, Any]], operator: str | None
-    ) -> None:
-        for batch in _batches(objects):
-            await self._call(
-                "POST",
-                "/open/v1/data-permissions/objects/batch",
-                json={"data_code": data_code, "objects": batch, "operator_id": operator},
-            )
-
     async def register(self, data_code: str, objects: Sequence[NewObject]) -> None:
         try:
-            await self._write(
+            await self._client.write(
                 data_code,
-                [
-                    {
-                        "data_id": o.data_id,
-                        "data_name": (o.name or o.data_id)[:100],
-                        "grants": [
-                            *_user_grants("OWNER", o.owners),
-                            *_user_grants("READ", o.readers),
-                        ],
-                    }
+                {
+                    o.data_id: [
+                        *(Grant.user("OWNER", u) for u in o.owners),
+                        *(Grant.user("READ", u) for u in o.readers),
+                    ]
                     for o in objects
-                ],
-                None,
+                },
+                names={o.data_id: o.name or o.data_id for o in objects},
             )
         except Forbidden as exc:
-            # OWNER_REQUIRED：有数据已经有授权
+            if exc.code != "OWNER_REQUIRED":
+                raise
+            # 有数据已经有授权
             raise Conflict(
                 f"用户中心里已经登记过 {data_code} {'、'.join(o.data_id for o in objects)}",
                 code="UC_REGISTERED",
             ) from exc
 
     async def rename(self, data_code: str, data_id: str, name: str) -> None:
-        try:
-            await self._call(
-                "PATCH",
-                "/open/v1/data-objects",
-                json={"data_code": data_code, "data_id": data_id, "data_name": name[:100]},
-            )
-        except NotFound:
-            return
+        await self._client.rename(data_code, data_id, name)
 
     async def drop(self, data_code: str, data_ids: Collection[str]) -> None:
-        for ids in _batches(data_ids):
-            await self._call(
-                "POST",
-                "/open/v1/data-permissions/objects/delete",
-                json={"data_code": data_code, "data_ids": ids},
-            )
+        await self._client.drop(data_code, data_ids)
 
     async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[AclEntry]]:
-        out: dict[str, list[AclEntry]] = {}
-        for ids in _batches(data_ids):
-            r = await self._call(
-                "POST",
-                "/open/v1/data-permissions/acl/batch",
-                json={"data_code": data_code, "data_ids": ids},
-            )
-            out |= {i: [_acl_entry(row) for row in rows] for i, rows in r["items"].items()}
-        return out
+        found = await self._client.acl(data_code, data_ids)
+        return {i: [_acl_entry(row) for row in rows] for i, rows in found.items()}
 
     async def grant(
         self,
@@ -385,56 +261,34 @@ class UserCenterGateway:
         users: Sequence[str],
     ) -> None:
         if users:
-            await self._write(
-                data_code,
-                [{"data_id": i, "grants": _user_grants(level, users)} for i in data_ids],
-                operator,
-            )
+            grants = [Grant.user(level, u) for u in users]
+            await self._client.write(data_code, dict.fromkeys(data_ids, grants), operator=operator)
 
     async def revoke(self, acl_ids: Collection[str], operator: str) -> None:
-        for ids in _batches(acl_ids):
-            await self._call(
-                "POST",
-                "/open/v1/data-permissions/acl/revoke",
-                json={"acl_ids": ids, "operator_id": operator},
-            )
+        await self._client.revoke_many(acl_ids, operator)
 
     # ------------------------------------------------------------------ 用户与主体
 
     async def user(self, uid: str) -> dict[str, Any] | None:
-        try:
-            return dict(await self._call("GET", f"/open/v1/users/{uid}"))
-        except NotFound:
-            return None
+        return await self._client.user(uid)
 
     async def search_users(self, q: str) -> list[dict[str, Any]]:
-        body = await self._call(
-            "GET", "/open/v1/users", params={"q": q, "types": "human", "size": 20}
-        )
-        return list((body or {}).get("items") or [])
+        return await self._client.search_users(q)
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
-        try:
-            return dict(await self._call("GET", f"/open/v1/users/by-account/{account}"))
-        except NotFound:
-            return None
+        return await self._client.user_by_account(account)
 
     async def create_subject(self, *, ref: str, name: str, owner: str) -> str:
-        body = await self._call(
-            "POST",
-            "/open/v1/digital-employees",
-            json={
-                "external_ref": ref,
-                "name": name[:32],
-                "owner_id": owner,
-                "description": "MCP 网关的 API Key（授权授给它）",
-            },
+        created = await self._client.create_digital_employee(
+            external_ref=ref,
+            name=name[:32],
+            owner=owner,
+            description="MCP 网关的 API Key（授权授给它）",
         )
-        return str(body["id"])
+        return str(created["id"])
 
     async def set_subject_active(self, uid: str, active: bool) -> None:
-        action = "enable" if active else "disable"
         try:
-            await self._call("POST", f"/open/v1/digital-employees/{uid}/{action}")
+            await self._client.set_digital_employee_enabled(uid, active)
         except NotFound:
             return

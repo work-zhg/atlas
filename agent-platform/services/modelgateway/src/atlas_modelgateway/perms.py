@@ -18,15 +18,13 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Collection, Iterator
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import httpx
-from atlas_servicekit import internal_client
+from atlas_ucclient import Accessible, Grant, UserCenterClient
 
-from .auth import outbound_headers
-from .errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
+from .errors import Forbidden, Unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -45,22 +43,6 @@ __all__ = [
 #: 数据编码：只表达语义，不带应用名
 DATA_CODE = "Model"
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
-#: 用户中心批量接口一次最多这么多个；更多的分批
-BATCH_MAX = 500
-
-
-def _batches(items: Collection[str]) -> Iterator[list[str]]:
-    rows = list(items)
-    for i in range(0, len(rows), BATCH_MAX):
-        yield rows[i : i + BATCH_MAX]
-
-
-@dataclass(frozen=True)
-class Grant:
-    level: str  # READ | OWNER
-    subject_type: str  # user | dept
-    subject_id: str
-    include_sub: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,159 +99,57 @@ class Permissions(Protocol):
     async def user_by_account(self, account: str) -> dict[str, Any] | None: ...
 
 
-def _unavailable() -> Unavailable:
-    return Unavailable("用户中心暂不可用，暂时无法校验模型的授权", code="AUTHZ_UNAVAILABLE")
-
-
 class UCPermissions:
-    """用户中心开放接口（/open/v1/data-permissions*、/open/v1/users/*）。"""
+    """用户中心里的数据权限和用户（经 usercenter.py 的客户端）。"""
 
-    def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = internal_client("usercenter", base_url, timeout=10.0, transport=transport)
-
-    async def aclose(self) -> None:
-        await self._http.aclose()
-
-    async def _call(self, method: str, path: str, **kw: Any) -> Any:
-        try:
-            r = await self._http.request(method, path, headers=outbound_headers(), **kw)
-        except httpx.HTTPError as exc:
-            logger.warning("用户中心不可达：%s", exc)
-            raise _unavailable() from exc
-        if r.status_code < 400:
-            return r.json() if r.content else None
-        body = r.json() if "json" in r.headers.get("content-type", "") else {}
-        code = str(body.get("code", ""))
-        message = str(body.get("message") or "用户中心拒绝了请求")
-        if code in ("OWNER_REQUIRED", "NOT_DATA_OWNER"):
-            raise Forbidden(message, code=code)
-        if code == "LAST_DATA_OWNER":
-            raise Conflict(message, code=code)
-        if r.status_code == 404:
-            raise NotFound(message, code=code or "NOT_FOUND")
-        if r.status_code < 500 and r.status_code not in (401, 403):
-            raise Invalid(message, code=code or "INVALID")
-        logger.warning("用户中心拒绝了开放接口调用：%s %s", r.status_code, r.text[:200])
-        raise _unavailable()
+    def __init__(self, client: UserCenterClient) -> None:
+        self._client = client
 
     async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]:
-        found: dict[str, dict[str, Any]] = {}
-        for ids in _batches(subjects):
-            try:
-                r = await self._call(
-                    "POST",
-                    "/open/v1/data-permissions/accessible/batch",
-                    json={"data_codes": [DATA_CODE], "user_ids": ids, "min": "READ"},
-                )
-            except NotFound:
-                break  # 编码还没登记：谁都没有权限
-            found |= r["users"]
+        found = await self._client.accessible([DATA_CODE], subjects)
         return {uid: _subject_models(found.get(uid)) for uid in subjects}
 
     async def register(self, model: str, display_name: str, owner: str) -> None:
         try:
-            await self._call(
-                "POST",
-                "/open/v1/data-permissions/batch",
-                json={
-                    "data_code": DATA_CODE,
-                    "data_id": model,
-                    "data_name": (display_name or model)[:100],
-                    "grants": [
-                        {"permission": "OWNER", "subject_type": "USER", "subject_id": owner}
-                    ],
-                },
-            )
-        except Forbidden:
-            # OWNER_REQUIRED：这条数据已经有授权（之前登记过同名模型，又删掉重登）。沿用原来的授权
+            await self._client.register(DATA_CODE, model, display_name or model, owner)
+        except Forbidden as exc:
+            if exc.code != "OWNER_REQUIRED":
+                raise
+            # 这条数据已经有授权（之前登记过同名模型，又删掉重登）。沿用原来的授权
             logger.info("用户中心里已经登记过模型 %s，沿用原来的授权", model)
             await self.rename(model, display_name or model)
 
     async def rename(self, model: str, display_name: str) -> None:
-        await self._call(
-            "PATCH",
-            "/open/v1/data-objects",
-            json={"data_code": DATA_CODE, "data_id": model, "data_name": display_name[:100]},
-        )
+        await self._client.rename(DATA_CODE, model, display_name)
 
     async def remove(self, model: str) -> None:
-        try:
-            await self._call(
-                "DELETE",
-                "/open/v1/data-permissions",
-                params={"data_code": DATA_CODE, "data_id": model},
-            )
-        except NotFound:
-            return
+        await self._client.drop(DATA_CODE, [model])
 
     async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-        out: dict[str, list[dict[str, Any]]] = {}
-        for ids in _batches(models):
-            r = await self._call(
-                "POST",
-                "/open/v1/data-permissions/acl/batch",
-                json={"data_code": DATA_CODE, "data_ids": ids},
-            )
-            out |= r["items"]
-        return out
+        return await self._client.acl(DATA_CODE, models)
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None:
-        await self._call(
-            "POST",
-            "/open/v1/data-permissions/batch",
-            json={
-                "data_code": DATA_CODE,
-                "data_id": model,
-                "operator_id": operator,
-                "grants": [
-                    {
-                        "permission": g.level,
-                        "subject_type": g.subject_type.upper(),
-                        "subject_id": g.subject_id,
-                        "include_sub": g.include_sub,
-                    }
-                    for g in grants
-                ],
-            },
-        )
+        await self._client.write(DATA_CODE, {model: grants}, operator=operator)
 
     async def revoke(self, acl_id: str, operator: str) -> None:
-        await self._call(
-            "DELETE", f"/open/v1/data-permissions/acl/{acl_id}", params={"operator_id": operator}
-        )
+        await self._client.revoke(acl_id, operator)
 
     async def holders(self, model: str) -> list[dict[str, Any]]:
-        try:
-            return list(
-                await self._call(
-                    "GET",
-                    "/open/v1/data-permissions/holders",
-                    params={"data_code": DATA_CODE, "data_id": model, "min": "READ"},
-                )
-            )
-        except NotFound:
-            return []
+        return await self._client.holders(DATA_CODE, model)
 
     async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
-        out: dict[str, dict[str, Any]] = {}
-        for ids in _batches(user_ids):
-            rows = await self._call("POST", "/open/v1/users/batch", json={"ids": ids})
-            out |= {str(u["id"]): u for u in rows}
-        return out
+        return await self._client.users(user_ids)
 
     async def user_by_account(self, account: str) -> dict[str, Any] | None:
-        try:
-            return dict(await self._call("GET", f"/open/v1/users/by-account/{account}"))
-        except NotFound:
-            return None
+        return await self._client.user_by_account(account)
 
 
-def _subject_models(by_code: dict[str, Any] | None) -> SubjectModels:
+def _subject_models(by_code: dict[str, Accessible] | None) -> SubjectModels:
     if by_code is None:
         return SubjectModels(frozenset())
     mine = by_code[DATA_CODE]
-    level = LEVEL_RANK.get(str(mine["type_permission"]), 0)
-    return SubjectModels(frozenset(mine["items"]), level >= LEVEL_RANK["READ"])
+    level = LEVEL_RANK.get(mine.type_level, 0)
+    return SubjectModels(frozenset(mine.items), level >= LEVEL_RANK["READ"])
 
 
 def subject_info(uid: str, user: dict[str, Any] | None) -> SubjectInfo | None:
