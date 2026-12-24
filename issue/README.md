@@ -37,7 +37,7 @@
 | [03](03-cli-mode-labels.md) | P1 | `packages/chat-ui/src/chat/MessageStream.tsx:260` | CLI 权限模式的名称在不同页面不一样（已修）|
 | [04](04-audit-label-missing.md) | P1 | `opscenter/services/opscenter/src/atlas_opscenter/signup.py:529` | 运营审计缺少「自助注册设置」的名称和分类（已修）|
 | [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数（已修）|
-| [06](06-cli-type-hardcoded.md) | P2 | `agent-platform/services/agent/src/atlas_agent/cli/capabilities.py:260` | CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型 |
+| [06](06-cli-type-hardcoded.md) | P2 | `agent-platform/services/agent/src/atlas_agent/cli/capabilities.py:260` | CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型（已修）|
 | [07](07-service-model-codes.md) | P2 | `agent-platform/web/src/features/settings/ServiceModelsCard.tsx:20` | 平台服务用途与客户端 Key 编码的对应关系写在前端（已修）|
 | [08](08-web-foundation-copies.md) | P2 | `coderepo/web/src/lib/api.ts:44` | 各前端应用各有一份请求与登录刷新、图标、级别和配色 |
 | [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入（已修）|

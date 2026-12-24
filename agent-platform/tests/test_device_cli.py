@@ -31,7 +31,7 @@ from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.device.files import DeviceFileError, DeviceFiles, DeviceTarget, FileTooLarge
 from atlas_agent.device.gateway import DeviceGateway, SessionGrant
 from atlas_agent.device.sessions import CapabilityHandover, DevicePlacement, DeviceSessions
-from atlas_agent.sandbox.session_pod import CliModel
+from atlas_agent.domain.cli_adapters import CliModel
 from atlas_bridge.testing.fake_agent import Script
 from atlas_connect.audit import AuditLog
 from atlas_connect.config import CliCommand, LocalPolicy, Paths

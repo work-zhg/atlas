@@ -1,4 +1,6 @@
-# 06 · CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型
+# 06 · CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型（已修）
+
+> **已修**：每种 CLI 登记一个 CliAdapter（配置目录、Key、模型接入各用哪个环境变量），会话 Pod 按类型取；没登记的类型保存智能体时就拒绝。本机连接器 device/connector/session.py 的模型变量目前也只有 Claude Code 一种，接第二种 CLI 时要一起加。
 
 **级别**：P2
 

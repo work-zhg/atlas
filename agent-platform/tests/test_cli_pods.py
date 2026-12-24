@@ -30,6 +30,7 @@ from uuid import UUID
 import pytest
 from atlas_agent.config import get_settings
 from atlas_agent.credentials.delivery import TurnCredentials
+from atlas_agent.domain.cli_adapters import CliModel, UnknownCli
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox import session_pod as pod_mod
 from atlas_agent.sandbox.base.execution.values import HomeSecrets, SandboxEnv, SecretFile
@@ -38,7 +39,7 @@ from atlas_agent.sandbox.base.network.vault import CredentialBinding
 from atlas_agent.sandbox.native import WorkspaceRef
 from atlas_agent.sandbox.provisioning.model import BizRef, BizType, QuotaExceeded
 from atlas_agent.sandbox.provisioning.service import SandboxUnavailableError
-from atlas_agent.sandbox.session_pod import BridgeLauncher, CliModel, PodRequest, SessionPods
+from atlas_agent.sandbox.session_pod import BridgeLauncher, PodRequest, SessionPods
 from atlas_base import uuid7
 from atlas_bridge.config import BridgeConfig
 from atlas_engine.contracts.spec import CliSpec, SandboxSpec
@@ -208,11 +209,10 @@ def test_cli_prompt_caching_follows_the_agent_switch() -> None:
     assert "DISABLE_PROMPT_CACHING" not in env
 
 
-def test_non_claude_cli_gets_no_model_env() -> None:
-    script, env = _bridge(_req(cli=CliSpec(cli_type="codex", adapter="codex-acp", image="img")))
-    assert not any(k.startswith("ANTHROPIC_") for k in env)
-    assert "ANTHROPIC_AUTH_TOKEN" not in env["ATLAS_BRIDGE_AGENT_ENV_ALLOW"]
-    assert "model_api_key" not in script
+def test_a_cli_without_an_adapter_is_not_started() -> None:
+    """没登记的类型：不拿 Claude Code 的变量去启动它，直接说不支持。"""
+    with pytest.raises(UnknownCli, match="codex"):
+        _bridge(_req(cli=CliSpec(cli_type="codex", adapter="codex-acp", image="img")))
 
 
 def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:

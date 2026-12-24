@@ -6,12 +6,12 @@
     /data                  整个 {user}/ 读写挂进来：工作区、技能、CLI 的会话记录都在下面
     bridge（每会话一个）   端口 = cli_bridge_port + 槽位号，cwd = /data/{根会话}/workspace；
                            由 Atlas 经 execd 在后台拉起，会话释放、闲置时 SIGTERM（排空后退出）
-    CLAUDE_CONFIG_DIR      /data/home/.claude：一人一份。Pod 重建后 cwd 不变，
+    CLI 的配置目录         /data/home/.claude：一人一份。Pod 重建后 cwd 不变，
                            CLI 接着原来的会话
     HOME                   /tmp/home：本地盘，快，重建后清空（缓存、装的包）
 
     PodProvider · PodEndpoint   CLI 运行时拿会话 bridge 的唯一接口：ws 地址和服务令牌
-    CliModel · PodRequest       这一轮的模型接入、要 Pod 的会话信息
+    PodRequest                  要 Pod 的会话信息（模型接入见 domain/cli_adapters.py）
     CliPodKind                  会话 Pod 这一种（SandboxKind）：模板 cli；按人共享；一律开凭据
                                 代理（带浏览器的不开），每轮整份覆盖 Credential Vault；就绪看
                                 execd /ping
@@ -46,6 +46,7 @@ from uuid import UUID
 import httpx
 from atlas_host import HEADER_SESSION
 
+from ...domain.cli_adapters import CliModel, cli_adapter
 from ...domain.workspace_layout import DATA_MOUNT, HOME_CLAUDE, SPACE_MOUNT, WorkspaceLayout
 from ..base.execution.ports import SandboxExec
 from ..base.execution.values import ENV_FILE, CommandGone, CommandSpec
@@ -66,7 +67,6 @@ if TYPE_CHECKING:
 __all__ = [
     "CLI_TEMPLATE",
     "BridgeLauncher",
-    "CliModel",
     "CliPodKind",
     "PodEndpoint",
     "PodProvider",
@@ -78,7 +78,7 @@ logger = logging.getLogger(__name__)
 
 CLI_TEMPLATE = "cli"
 #: CLI 的 HOME：本地盘（模板里 /tmp 是 emptyDir），重建后清空。要跨重建留下的只有会话记录和配置，
-#: 它们在 CLAUDE_CONFIG_DIR（/data/home/.claude）
+#: 它们在 CLI 的配置目录（/data/home/.claude）
 LOCAL_HOME = "/tmp/home"
 #: 每个会话的 bridge 的令牌、pid、日志文件放在这里（/tmp 是 emptyDir）
 BRIDGE_DIR = "/tmp/atlas-bridge"
@@ -89,7 +89,7 @@ SERVICE_TOKEN_ENV = "ATLAS_BRIDGE_TOKEN"
 #: ★ 不放进 Pod 的规格：主体 Key 按智能体分，同一个 Pod 里的会话可能用不同的智能体
 MODEL_KEY_ENV = "ATLAS_MODEL_KEY"
 #: bridge 传给 agent 的基础环境变量（白名单；其余的随用途追加）
-_AGENT_ENV_BASE = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TERM", "CLAUDE_CONFIG_DIR")
+_AGENT_ENV_BASE = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TERM")
 
 
 class PodEndpoint(NamedTuple):
@@ -100,23 +100,6 @@ class PodEndpoint(NamedTuple):
 
     url: str
     token: str
-
-
-class CliModel(NamedTuple):
-    """经模型网关时交给 Pod 里 CLI 的模型接入。
-
-    ★ 只有网关地址、主体 Key 和模型名：供应商 Key 不进 Pod。
-    """
-
-    base_url: str
-    key: str
-    model: str
-    #: CLI 做标题这类旁路工作的轻量模型：也要指向主体有权的模型
-    small_model: str
-    #: 只作用量归属参考的请求头（会话级：使用者、Agent）
-    headers: dict[str, str]
-    #: False = 让 CLI 关掉提示词缓存（不发 cache_control）：智能体关了它
-    prompt_cache: bool = True
 
 
 @runtime_checkable
@@ -384,24 +367,11 @@ class BridgeLauncher:
         cli, model, layout = req.cli, req.model, req.layout
         session = str(req.thread_uuid)
         agent_env: dict[str, str] = {}
-        allow = list(_AGENT_ENV_BASE)
+        adapter = cli_adapter(cli.cli_type)
+        allow = [*_AGENT_ENV_BASE, adapter.config_dir_env]
         if model is not None:
-            agent_env["ANTHROPIC_BASE_URL"] = model.base_url
-            agent_env["ANTHROPIC_MODEL"] = model.model
-            agent_env["ANTHROPIC_SMALL_FAST_MODEL"] = model.small_model
-            # ★ 新版 Claude Code 按别名（sonnet / opus / haiku、SubAgent）找模型，不再只看上面两个：
-            #   不指的话它会用内置的模型名，网关目录里没有，被拒（§8.1）
-            agent_env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model.model
-            agent_env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model.model
-            agent_env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model.small_model
-            agent_env["CLAUDE_CODE_SUBAGENT_MODEL"] = model.model
-            if not model.prompt_cache:
-                agent_env["DISABLE_PROMPT_CACHING"] = "1"
-            if model.headers:
-                agent_env["ANTHROPIC_CUSTOM_HEADERS"] = "\n".join(
-                    f"{k}: {v}" for k, v in model.headers.items()
-                )
-            allow.append("ANTHROPIC_AUTH_TOKEN")  # 脚本从 ATLAS_MODEL_KEY 转过来
+            agent_env |= adapter.model_env(model)
+            allow.append(adapter.model_key_env)  # 脚本从 ATLAS_MODEL_KEY 转过来
         trust = MitmTrust() if req.credential_proxy else None
         agent_env.update(_git_env(trust))
         if trust is not None:
@@ -424,12 +394,12 @@ class BridgeLauncher:
             # agent 只拿到白名单里的变量（§8.3）
             "ATLAS_BRIDGE_AGENT_ENV_ALLOW": ",".join(dict.fromkeys(allow)),
             "HOME": LOCAL_HOME,
-            "CLAUDE_CONFIG_DIR": layout.real(HOME_CLAUDE),
+            adapter.config_dir_env: layout.real(HOME_CLAUDE),
             **agent_env,
         }
         q = shlex.quote
         script = (
-            'mkdir -p "$ATLAS_BRIDGE_WORKSPACE" "$CLAUDE_CONFIG_DIR" '
+            f'mkdir -p "$ATLAS_BRIDGE_WORKSPACE" "${adapter.config_dir_env}" '
             f"{LOCAL_HOME} {BRIDGE_DIR} || exit 1; "
             f'umask 077; printf %s "${SERVICE_TOKEN_ENV}" > {q(token_file)}; umask 022; '
         )
@@ -437,7 +407,8 @@ class BridgeLauncher:
         if model is not None:
             # 模型网关的主体 Key（doc/model-design.html §8.1）
             env[MODEL_KEY_ENV] = model.key
-            script += f'ANTHROPIC_AUTH_TOKEN="${MODEL_KEY_ENV}"; export ANTHROPIC_AUTH_TOKEN; '
+            key = adapter.model_key_env
+            script += f'{key}="${MODEL_KEY_ENV}"; export {key}; '
             unset += f" -u {MODEL_KEY_ENV}"
         log = q(f"{BRIDGE_DIR}/{session}.log")
         script += (

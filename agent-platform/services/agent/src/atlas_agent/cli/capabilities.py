@@ -25,8 +25,9 @@ from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
 from ..browser.plan import BrowserPlan, browser_hint
 from ..charts import ChartTool
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
+from ..domain.cli_adapters import CliModel, UnknownCli, cli_adapter
+from ..errors import CapabilityUnavailable
 from ..runtime_config import RuntimeConfig
-from ..sandbox.session_pod import CliModel
 from ..services.model_access import ModelResolver
 from ..services.skill_seeder import SkillSeeder
 from .tool_handoff import CliToolHandoff
@@ -54,7 +55,7 @@ class CliCapabilities:
     system_prompt_append: str | None = None
     #: 解析时要告诉用户的（比如 MCP 网关不可用，这些服务本会话不下发）
     notices: list[tuple[EventType, dict[str, Any]]] = field(default_factory=list)
-    #: 经平台时的模型接入；None = 照旧按部署配置
+    #: 平台的模型接入；None = 本机 CLI 用电脑上自己的登录
     model: CliModel | None = None
     #: 这一轮的凭据（c4-model/agent/credentials/design-credentials.html）：home、env 由会话 Pod
     #: 起 bridge 前写进 Pod，egress 整份覆盖 Credential Vault，mask 给工具输出打码。None = 不下发
@@ -155,11 +156,9 @@ class CliCapabilityAssembly:
     async def _model(self, segment: Segment) -> CliModel | None:
         """Pod 里 CLI 的模型接入（模型管理方案设计 8.1）。
 
-        不是 Claude Code → None（照旧按部署配置）。Key 待分配、停用或模型没分配
-        抛 ModelNotAllowed：本轮不开始。
+        不认识的 CLI 类型、Key 待分配、停用或模型没分配：抛出来，本轮不开始。
 
         下发模型网关地址 + 智能体的客户端 Key + 模型名；Pod 里不再有供应商凭据。
-        ★ Claude Code 只会 Anthropic Messages：线路是别的格式由网关转换，任何已分配的模型都能用。
         ★ CLI 的轻量模型也指向同一个模型：不指的话 CLI 会去找一个它默认的、Key 里未必有的模型。
         ★ 提示词缓存与原生同一条规则（executor/assembly.py 的 _prompt_cache_ttl）：智能体开了
           就让 CLI 发 cache_control。
@@ -169,8 +168,10 @@ class CliCapabilityAssembly:
             return None
         if spec.cli.model_source == "local_login":
             return None  # 本机 CLI 用电脑上自己的登录：不取 Key、不查模型分配
-        if spec.cli.cli_type != "claude-code":
-            return None
+        try:
+            cli_adapter(spec.cli.cli_type)
+        except UnknownCli as exc:  # 保存时会拦；以前存进去的在这里说清楚
+            raise CapabilityUnavailable(str(exc)) from exc
         _, endpoint = await ModelResolver(self._settings).resolve(
             segment.thread.agent_uuid, spec.name, [spec.model.model]
         )

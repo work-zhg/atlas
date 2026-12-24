@@ -229,7 +229,7 @@ class CliSpec:
       运行环境。要换就建新 agent —— 原地改等于篡改存量会话的历史行为。
     """
 
-    cli_type: str  #: "claude-code" / "codex" …
+    cli_type: str  #: 如 "claude-code"：支持哪些由服务端登记
     adapter: str = ""  #: adapter 启动命令（进 Pod 模板）
     image: str = ""  #: Pod 镜像（cli + adapter + bridge 三件套的版本组合）
     #: ★ 默认 auto（2026-10-03 决定），存量 agent 的快照里没有这个字段，也按 auto 运行

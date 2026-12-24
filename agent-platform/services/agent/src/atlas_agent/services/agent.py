@@ -28,6 +28,7 @@ from ..credentials.store.service import CredentialService
 from ..credentials.store.values import CredentialOwner
 from ..db.models import Agent, AgentVersion, AppUser
 from ..db.session import fetch_one
+from ..domain.cli_adapters import UnknownCli, cli_adapter
 from ..errors import (
     BadCursor,
     DraftConflict,
@@ -534,9 +535,15 @@ class AgentService:
     # ------------------------------------------------------------------ 内部
 
     def _validate(self, spec: AgentSpecIn, *, slug: str, name: str) -> None:
-        """engine 的校验，加上浏览器能不能开（要 Shell、不能配自定义镜像……）。"""
+        """engine 的校验，加上 CLI 类型认不认识、浏览器能不能开（要 Shell、不能配自定义镜像……）。"""
         engine_spec = spec.to_engine(slug=slug, name=name)
         engine_spec.validate()
+        for cli in (engine_spec.cli, *(sub.cli for sub in engine_spec.subagents)):
+            if cli is not None:
+                try:
+                    cli_adapter(cli.cli_type)
+                except UnknownCli as exc:
+                    raise InvalidSpec(str(exc)) from exc
         if self._settings is not None:
             check_browser(engine_spec, self._settings)
 
