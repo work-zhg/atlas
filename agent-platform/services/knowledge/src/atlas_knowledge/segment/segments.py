@@ -110,7 +110,7 @@ class SegmentService:
 
     async def _rebuild_children(self, doc: Document, seg: Segment, actor: str) -> None:
         ids = [c.index_node_id for c in await self.children(seg) if c.index_node_id]
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         for store in await self._stores(doc):
             await store.delete_by_ids(ids)
         pieces = await self._child_pieces(doc, seg)
@@ -192,7 +192,7 @@ class SegmentService:
             seg.enabled = enabled
             seg.updated_by = access.p.uid
             ids = await VectorIndex(self._s, self._rt).point_ids([seg])
-            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for store in await WriteTargets.stores(self._s, self._rt, access.ds):
                 await store.set_enabled(ids, enabled)
         await self._s.flush()
@@ -267,7 +267,7 @@ class SegmentService:
         self._require_hierarchical(doc)
         child = await self._child(seg, child_uuid)
         if child.index_node_id:
-            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for store in await WriteTargets.stores(self._s, self._rt, access.ds):
                 await store.delete_by_ids([child.index_node_id])
         await self._repo.delete_child(child)

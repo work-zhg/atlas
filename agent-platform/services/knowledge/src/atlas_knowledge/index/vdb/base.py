@@ -1,6 +1,7 @@
 """向量库抽象（同 Dify core/rag/datasource/vdb/vector_base.py 的 VectorStore）。
 
-一个实例对应一个知识库的 collection。上层（入库、检索）只认这个接口，换向量库不动上层。
+一个实例对应一个索引版本的向量：共用表里它的分区，或者（共用之前建的）它自己的整张表。
+上层（入库、检索）只认这个接口，不用管是哪一种，换向量库也不动上层。
 
 point 的 payload 约定：
     kind           segment | child | summary（检索入口类型，§5.5）
@@ -41,8 +42,14 @@ class Hit:
 
 
 class VectorStore(ABC):
-    def __init__(self, collection: str) -> None:
+    def __init__(self, collection: str, partition: str | None = None) -> None:
         self.collection = collection
+        #: 共用表里的分区（索引版本的 uuid）；None = 整张表都是它的
+        self.partition = partition
+
+    @property
+    def shared(self) -> bool:
+        return self.partition is not None
 
     @abstractmethod
     async def create(self, dim: int) -> bool:
@@ -60,7 +67,7 @@ class VectorStore(ABC):
 
     @abstractmethod
     async def delete(self) -> None:
-        """删整个 collection。"""
+        """删这个版本的全部向量：共用表里只删它的分区，自己的表整张删。"""
 
     @abstractmethod
     async def set_enabled(self, ids: list[str], enabled: bool) -> None: ...
@@ -78,7 +85,11 @@ class VectorStore(ABC):
 
     @abstractmethod
     async def point_ids(self) -> list[str]:
-        """collection 里所有 point 的 id（重建索引后清理孤儿 point 用）。"""
+        """这个版本所有 point 的 id（重建索引后清理孤儿 point 用）。"""
+
+    @abstractmethod
+    async def points_of(self, document_uuid: str) -> list[VectorPoint]:
+        """一份文档的全部 point，带向量和 payload（原样拷到另一个版本用）。"""
 
     @abstractmethod
     async def points_missing(self, key: str, fields: list[str]) -> list[Hit]:

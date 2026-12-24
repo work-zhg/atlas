@@ -48,7 +48,7 @@ async def sync_doc_ok(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> int:
             targets = await WriteTargets.stores(s, rt, ds)
             docs = (await s.scalars(select(Document).where(Document.dataset_uuid == ds.uuid))).all()
             state = {str(doc.uuid): {"doc_ok": doc.available} for doc in docs}
-            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for store in targets:
                 await store.set_doc_payloads(state)
 

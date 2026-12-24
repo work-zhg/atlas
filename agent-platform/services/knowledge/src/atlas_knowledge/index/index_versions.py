@@ -2,12 +2,14 @@
 
     create     新建版本（building）→ 投递后台重建；构建期间入库双写
     activate   原子切换（也用于回滚到保留着的旧版本）
-    delete     删掉非 active 版本的 collection
+    delete     删掉非 active 版本的向量
+    share      同一个模型、换到共用表里（搬已有的库，见 share.py）
 
 ★ 构建完成前，检索一直用旧版本；auto_activate 的版本构建完成后自动切换。
-★ 旧版本退役后 collection 保留并继续双写（回滚后数据是全的），直到手动删除。
-★ 订阅知识库的事件（wiring.py）：建库登记第 1 版、删库删所有 collection、加字段给每个
-  collection 的 meta 建路径索引。
+★ 旧版本退役后向量保留并继续双写（回滚后数据是全的），直到手动删除。
+★ 新建的版本都进共用表：一个企业、一个向量模型一张，按版本分区（vdb/qdrant.py）。
+★ 订阅知识库的事件（wiring.py）：建库登记第 1 版、删库删所有版本的向量、加字段给每个
+  版本的 meta 建路径索引。
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from ..db.models import Dataset, IndexVersion
 from ..errors import Conflict, Invalid, NotFound
 from ..runtime import Runtime
 from .repository import IndexRepository
-from .vdb import collection_name
+from .vdb import collection_name, shared_collection_name
 from .versions import WriteTargets
 
 __all__ = ["IndexVersions", "on_dataset_created", "on_dataset_deleted", "on_field_defined"]
@@ -35,7 +37,7 @@ __all__ = ["IndexVersions", "on_dataset_created", "on_dataset_deleted", "on_fiel
 
 
 async def on_dataset_created(session: AsyncSession, rt: Runtime, ev: DatasetCreated) -> None:
-    """登记第 1 版（建库时选的模型）。collection 在第一次写向量时建。"""
+    """登记第 1 版（建库时选的模型）。共用表在这个企业第一次用这个模型写向量时建。"""
     session.add(
         IndexVersion(
             dataset_uuid=ev.dataset.uuid,
@@ -44,6 +46,9 @@ async def on_dataset_created(session: AsyncSession, rt: Runtime, ev: DatasetCrea
             embedding_model=ev.embedding_model,
             embedding_dim=ev.embedding_dim,
             collection_name=collection_name(ev.dataset.uuid),
+            shared_collection=shared_collection_name(
+                ev.dataset.tenant_uuid, ev.embedding_provider, ev.embedding_model, ev.embedding_dim
+            ),
             status="active",
             activated_at=utcnow(),
             created_by=ev.actor,
@@ -53,18 +58,23 @@ async def on_dataset_created(session: AsyncSession, rt: Runtime, ev: DatasetCrea
 
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
-    """删所有 collection 还在的版本，再删版本行。"""
-    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
-    for v in await WriteTargets.live(session, ev.dataset):
-        await rt.vectors.for_collection(v.collection_name).delete()
-    await IndexRepository(session).purge(ev.dataset.uuid)
+    """删每个版本的向量，再删版本行。
+
+    ★ 构建失败的也要删：版本行没了以后，它留在共用表里的点就再也没人认得，还会影响关键词的稀有度。
+    """
+    repo = IndexRepository(session)
+    # 逐个：一个库最多几个索引版本，各在各的表或分区里
+    for v in await repo.history(ev.dataset.uuid):
+        if v.status != "deleted":
+            await rt.vectors.for_version(v).delete()
+    await repo.purge(ev.dataset.uuid)
 
 
 async def on_field_defined(session: AsyncSession, rt: Runtime, ev: MetadataFieldDefined) -> None:
-    """给每个 collection 还在的版本建这个字段的路径索引（还没建的 collection 建的时候补上）。"""
-    # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+    """给每个向量还在的版本建这个字段的路径索引（表还没有的，建的时候补上）。"""
+    # 逐个：一个库最多两三个索引版本，各在各的表或分区里
     for v in await IndexRepository(session).live(ev.dataset_uuid):
-        await rt.vectors.for_collection(v.collection_name).ensure_index(
+        await rt.vectors.for_version(v).ensure_index(
             f"meta.{ev.field.name}", WriteTargets.index_kind(ev.field)
         )
 
@@ -94,27 +104,59 @@ class IndexVersions:
     ) -> IndexVersion:
         """新建版本并投递重建。调用方不用再提交：这里先提交，worker 才看得到版本。"""
         access.require_admin()
-        ds = access.ds
-        if await self._repo.building(ds.uuid):
+        if await self._repo.building(access.ds.uuid):
             raise Conflict("已有正在构建的索引版本，请等它完成或删除后再建")
         impl = await asyncio.to_thread(self._rt.registry.embedding, provider, model)
+        return await self._build(
+            access.ds, provider, model, impl.dim, auto_activate=auto_activate, by=access.p.uid
+        )
+
+    async def share(self, ds: Dataset) -> IndexVersion | None:
+        """把用着自己的表的库搬进共用表：新建一个同模型的版本，后台把向量原样拷过去（不调向量模型），
+        拷完自动切换；原来的版本退役保留，可以切回去。已经在共用表里、或有版本在构建的返回 None。"""
+        active = await self.active(self._s, ds.uuid)
+        if active.shared_collection or await self._repo.building(ds.uuid):
+            return None
+        return await self._build(
+            ds,
+            active.embedding_provider,
+            active.embedding_model,
+            active.embedding_dim,
+            auto_activate=True,
+            by="system",
+            copy_from=str(active.uuid),
+        )
+
+    async def _build(
+        self,
+        ds: Dataset,
+        provider: str,
+        model: str,
+        dim: int,
+        *,
+        auto_activate: bool,
+        by: str,
+        **progress: str,
+    ) -> IndexVersion:
         number = await self._repo.last_number(ds.uuid) + 1
         v = IndexVersion(
             dataset_uuid=ds.uuid,
             version=number,
             embedding_provider=provider,
             embedding_model=model,
-            embedding_dim=impl.dim,
+            embedding_dim=dim,
             collection_name=f"{collection_name(ds.uuid)}_v{number}",
+            shared_collection=shared_collection_name(ds.tenant_uuid, provider, model, dim),
             status="building",
             auto_activate=auto_activate,
-            # 这一刻就在写向量的文档：前几批没进新 collection，重建等它们停下再补
+            # 这一刻就在写向量的文档：前几批没进新版本，重建等它们停下再补
             progress={
                 "documents": 0,
                 "points": 0,
                 "early": [str(u) for u in await self._repo.early_documents(ds.uuid)],
+                **progress,
             },
-            created_by=access.p.uid,
+            created_by=by,
         )
         await self._repo.add(v)
         await self._s.commit()
@@ -147,7 +189,7 @@ class IndexVersions:
             raise Invalid("不能删除正在使用的版本")
         if v.status == "deleted":
             return
-        await self._rt.vectors.for_collection(v.collection_name).delete()
+        await self._rt.vectors.for_version(v).delete()
         v.delete()
         await self._s.flush()
 
@@ -169,7 +211,7 @@ class IndexVersions:
 
     @staticmethod
     async def switch(session: AsyncSession, ds: Dataset, version: IndexVersion) -> None:
-        """切换（调用方提交事务）。旧的 active 版本退役，collection 保留用于回滚。"""
+        """切换（调用方提交事务）。旧的 active 版本退役，向量保留用于回滚。"""
         if version.status not in ("ready", "retired", "active"):
             raise ValueError(f"版本状态为 {version.status}，不能切换")
         for v in await WriteTargets.live(session, ds):

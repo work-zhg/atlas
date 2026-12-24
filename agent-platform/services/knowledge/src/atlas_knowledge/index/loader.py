@@ -134,14 +134,14 @@ class VectorIndex:
             )
         ).all()
         metas = await self._segment_metas(shared, overridden)
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         for store in await WriteTargets.stores(self._s, self._rt, ds):
             await store.set_doc_payloads({str(u): payload for u, payload in shared.items()})
             await store.set_payloads(metas)
 
     async def sync_segment_meta(self, ds: Dataset, doc: Document, seg: Segment) -> None:
         metas = await self._segment_metas({doc.uuid: PointPayload.document_part(doc)}, [seg])
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         for store in await WriteTargets.stores(self._s, self._rt, ds):
             await store.set_payloads(metas)
 
@@ -194,7 +194,7 @@ class VectorIndex:
             else ([], [])
         )
         written = 0
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection，向量模型也不同
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里，向量模型也不同
         for target in targets if targets is not None else await WriteTargets.of(self._s, ds):
             store = await WriteTargets.ensure(self._s, self._rt, target, ds.uuid)
             if not texts:
@@ -235,7 +235,7 @@ class VectorIndex:
         if not segments:
             return
         ids = await self.point_ids(segments)
-        # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+        # 逐个：一个库最多两三个索引版本，各在各的表或分区里
         for store in await WriteTargets.stores(self._s, self._rt, ds):
             await store.delete_by_ids(ids)
         seg_ids = [s.uuid for s in segments]

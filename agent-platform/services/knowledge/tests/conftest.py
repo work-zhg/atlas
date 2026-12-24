@@ -379,3 +379,18 @@ def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
     if body is not None:
         headers["Content-Type"] = "application/json"
     return {"content": raw, "headers": headers}
+
+
+async def version_store(rt: Any, dataset_id: str, version: int = 1) -> Any:
+    """一个索引版本在向量库里的读写对象（共用表里它的分区，或它自己的表）。"""
+    from atlas_knowledge.db.models import IndexVersion
+    from sqlalchemy import select
+
+    async with get_sessionmaker()() as s:
+        row = await s.scalar(
+            select(IndexVersion).where(
+                IndexVersion.dataset_uuid == UUID(dataset_id), IndexVersion.version == version
+            )
+        )
+        assert row is not None
+        return rt.vectors.for_version(row)

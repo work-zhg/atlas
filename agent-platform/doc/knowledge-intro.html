@@ -160,7 +160,7 @@
 
   <rect x="650" y="20" width="410" height="210" rx="8" class="c4"/>
   <text x="666" y="46" class="b">向量库（Qdrant）</text>
-  <text x="790" y="46" class="s">每个索引版本一个 collection</text>
+  <text x="790" y="46" class="s">企业 × 模型一个 collection</text>
   <rect x="670" y="62" width="180" height="150" rx="5" class="inner"/>
   <text x="760" y="86" text-anchor="middle" class="b">索引版本 v2</text>
   <text x="760" y="104" text-anchor="middle" class="s">向量模型 B · 当前生效</text>
@@ -193,7 +193,7 @@
   <tr><td class="k">父分段 / 子块</td><td>分段把 DocIR 切成父分段和子块：父分段是返回给模型的上下文，子块是检索入口。默认按标题切小节。通用模式下分段自己就是检索入口。</td></tr>
   <tr><td class="k">入库</td><td>从上传到能被检索的过程：解析 → 分段 → 增强 → 写分段 → 分批向量化。每个阶段的状态都看得到，可以暂停、恢复、重试。</td></tr>
   <tr><td class="k">增强</td><td>入库时用对话模型给分段补上下文、给大表写摘要。没配对话模型或开关关着就不做；失败只是少了增强，不影响入库。</td></tr>
-  <tr><td class="k">索引版本</td><td>一个库用某个向量模型建出的一套向量，对应向量库里的一个 collection。换向量模型就是新建一个版本，建好后切换；旧版本保留，用于回滚。</td></tr>
+  <tr><td class="k">索引版本</td><td>一个库用某个向量模型建出的一套向量，对应向量库共用表里的一个分区。换向量模型就是新建一个版本，建好后切换；旧版本保留，用于回滚。</td></tr>
   <tr><td class="k">查询理解</td><td>检索前改写问题、生成多种表述、拆子问题、抽取过滤条件。失败就用原问题检索。</td></tr>
   <tr><td class="k">检索记录</td><td>每次检索的过程：每一环的候选、分数和名次，控制台画成漏斗，用来排查「为什么没检索到」。分段的命中次数也从这里汇总。</td></tr>
 </table>
@@ -274,7 +274,7 @@
   <li><b>入库 worker</b>：Celery，只消费入库队列。负责解析、分段、增强、向量化上传的文档，以及重建索引版本。</li>
   <li><b>PostgreSQL</b>：知识库、文档、分段与子块、索引版本、元数据字段、检索记录和文档向量缓存。</li>
   <li><b>Redis</b>：入库任务队列、入库锁、暂停标记，以及查询向量和查询理解的缓存。</li>
-  <li><b>向量库 Qdrant</b>：每个知识库的每个索引版本一个 collection，里面是稠密向量、BM25 稀疏向量（jieba 分词）和文档级 payload。</li>
+  <li><b>向量库 Qdrant</b>：一个企业、一个向量模型一个 collection，按索引版本分区，里面是稠密向量、BM25 稀疏向量（jieba 分词）和文档级 payload。</li>
   <li><b>对象存储</b>：OSS。存上传的原文件，以及解析出的 DocIR 和图片。</li>
 </ul>
 

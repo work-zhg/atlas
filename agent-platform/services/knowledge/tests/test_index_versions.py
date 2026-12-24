@@ -10,7 +10,7 @@ import httpx
 import pytest
 from atlas_knowledge.db.models import Segment
 from atlas_knowledge.models.remote_models import RemoteEmbedding, RemoteReranker
-from conftest import FakeEmbedding, run_indexing, run_rebuilds
+from conftest import FakeEmbedding, run_indexing, run_rebuilds, version_store
 
 ALICE = {"X-Uid": "alice"}
 CUSTOM = {
@@ -161,14 +161,14 @@ async def test_index_version_rebuild_switch_and_rollback(client: Any, rt: Any) -
     assert r.status_code == 200, r.text
     assert (await _hit(client, ds["id"], "加班谁审批"))[0].startswith("加班")
 
-    # 不能删 active 版本；删掉退役版本后它的 collection 就没了，不再双写
+    # 不能删 active 版本；删掉退役版本后它的向量就没了，不再双写
     assert (
         await client.delete(f"{base}/index-versions/{v1['id']}", headers=ALICE)
     ).status_code == 400
     assert (
         await client.delete(f"{base}/index-versions/{v2['id']}", headers=ALICE)
     ).status_code == 204
-    v2_store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}_v2")
+    v2_store = await version_store(rt, ds["id"], 2)
     assert await v2_store.point_ids() == []
     await _upload(client, rt, ds["id"], "出差住宿标准每晚五百元。", "d.txt")
     assert await v2_store.point_ids() == []
@@ -213,7 +213,7 @@ async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -
     await run_rebuilds(rt)
     got = (await client.get(f"{base}/index-versions", headers=ALICE)).json()["data"][0]
     assert got["status"] == "ready" and got["progress"]["orphans_removed"] == 1
-    v2_store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}_v2")
+    v2_store = await version_store(rt, ds["id"], 2)
     assert await v2_store.point_ids() == []
 
 
@@ -223,7 +223,7 @@ async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -
 async def test_payload_has_doc_fields_and_follows_status(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
-    store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}")
+    store = await version_store(rt, ds["id"])
     hits = await store.search_by_vector(FakeEmbedding().embed_query("请假"), top_k=1)
     payload = hits[0].payload
     assert payload["kind"] == "segment" and "acl" not in payload
@@ -263,7 +263,7 @@ async def test_completion_resyncs_doc_fields_changed_mid_ingest(
     monkeypatch.setattr(VectorIndex, "index_segments", write_then_change_meta)
     ds = await _dataset(client)
     await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
-    store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}")
+    store = await version_store(rt, ds["id"])
     hits = await store.search_by_vector(FakeEmbedding().embed_query("请假"), top_k=1)
     assert hits and hits[0].payload["meta"]["region"] == "华东"
 
@@ -336,7 +336,7 @@ async def test_rebuild_resumes_after_the_worker_dies(
     await run_rebuilds(rt)
     got = await _version(client, ds["id"], v2["id"])
     assert got["status"] == "ready" and got["progress"]["documents"] == 3
-    v2_store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}_v2")
+    v2_store = await version_store(rt, ds["id"], 2)
     assert len(await v2_store.point_ids()) == 3
     # 没有 building 的版本，巡检什么都不投
     assert await Rebuilder(rt, get_sessionmaker()).recover() == []
@@ -364,7 +364,7 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
     got = await _version(client, ds["id"], v2["id"])
     # 暂停的补写了已写过的分段；还在写的要等
     assert got["status"] == "building" and got["progress"]["early"] == [late["id"]]
-    v2_store = rt.vectors.for_collection(f"kb_{ds['id'].replace('-', '')}_v2")
+    v2_store = await version_store(rt, ds["id"], 2)
     assert len(await v2_store.point_ids()) == 2
 
     await _set_status(late["id"], "completed")
@@ -398,8 +398,9 @@ async def test_new_collections_get_every_metadata_field_index(
     )
     assert r.status_code == 201, r.text
     await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
-    v1 = f"kb_{ds['id'].replace('-', '')}"
+    v1 = (await version_store(rt, ds["id"])).collection
     assert (v1, "meta.region") in made
     await _new_version(client, ds["id"])
     await run_rebuilds(rt)
-    assert (f"{v1}_v2", "meta.region") in made
+    v2 = (await version_store(rt, ds["id"], 2)).collection
+    assert v2 != v1 and (v2, "meta.region") in made

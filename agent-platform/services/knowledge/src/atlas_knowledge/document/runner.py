@@ -361,7 +361,7 @@ class IngestionPipeline:
         async with self._sm() as s:
             ds = await DatasetRepository(s).get(doc.dataset_uuid)
             assert ds is not None
-            # 逐个：一个库最多两三个索引版本，每个版本是一个 collection
+            # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for store in await WriteTargets.stores(s, self._rt, ds):
                 await store.delete_by_documents([str(doc.uuid)])
             rows: list[tuple[Segment, list[ChildChunk]]] = []
