@@ -4,8 +4,6 @@
 
     份额   运营中心给某个租户单独定的（kb_tenant_capacity）；没定过的用默认份额
            （系统参数 capacity.default_storage_mb，经应用配置库改，有修订历史）
-本服务的系统参数都在 CONFIG_KEYS 里登记（检索记录的保留天数定义在 retrieval/retention.py，入库上限在
-document/limits.py，设置里 param() 声明的在 settings.py）
     用量   这个租户全部文档的原文件大小之和（kb_document.file_size）
     判断   上传前：已用 + 这次的 > 份额 → 拒绝，并说明是租户份额满了
 
@@ -19,55 +17,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from atlas_appconfig import AppConfig, ConfigKey, param_keys
+from atlas_appconfig import AppConfig
 from atlas_tenancy import TenantScope
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..dataset.retrieval_config import HYBRID_THRESHOLDS, SEMANTIC_THRESHOLDS
 from ..db.models import Document, TenantCapacity
-from ..document.limits import (
-    CONTEXTUAL_DOC_CHARS,
-    LLM_CONCURRENCY,
-    MAX_DOCUMENTS,
-    MAX_SEGMENT_LENGTH,
-    UPLOAD_MAX_MB,
-)
 from ..errors import Conflict
-from ..models.embedding import DEFAULT_EMBEDDING_MODEL
-from ..retrieval.retention import RETRIEVAL_LOG_DAYS
-from ..settings import KnowledgeSettings
+from ..params import CONFIG_KEYS, DEFAULT_STORAGE_MB
 
 __all__ = [
-    "CONFIG_KEYS",
-    "DEFAULT_STORAGE_MB",
     "KnowledgeCapacity",
     "StorageQuotaExceeded",
     "TenantStorage",
 ]
 
 MB = 1024 * 1024
-
-DEFAULT_STORAGE_MB = ConfigKey(
-    "capacity.default_storage_mb",
-    int,
-    default=0,
-    description="没单独定份额的租户：知识库文件的存储（MB，0 = 不限）",
-)
-#: 本服务在应用配置库里登记的全部 key（系统参数，只有运营中心能改）
-CONFIG_KEYS = [
-    DEFAULT_STORAGE_MB,
-    RETRIEVAL_LOG_DAYS,
-    DEFAULT_EMBEDDING_MODEL,
-    SEMANTIC_THRESHOLDS,
-    HYBRID_THRESHOLDS,
-    UPLOAD_MAX_MB,
-    MAX_DOCUMENTS,
-    MAX_SEGMENT_LENGTH,
-    LLM_CONCURRENCY,
-    CONTEXTUAL_DOC_CHARS,
-    *param_keys(KnowledgeSettings),
-]
 
 
 class StorageQuotaExceeded(Conflict):

@@ -36,7 +36,7 @@ def _websocket(settings: GatewaySettings) -> dict[str, Any]:
 
 @service.server(options=_websocket)
 def serve() -> Any:
-    from .app import create_app
+    from .api.app import create_app
 
     return create_app(get_settings())
 

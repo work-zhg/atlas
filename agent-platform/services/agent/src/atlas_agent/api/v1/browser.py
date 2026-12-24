@@ -41,7 +41,6 @@ from ...browser.host import BrowserUnavailable
 from ...browser.login import Site
 from ...browser.takeover import TakeoverDesk
 from ...browser.view import CloseReason, DeviceView, LiveView, ViewAccess, ViewDenied, close
-from ...config import get_settings
 from ...db.models import Thread
 from ...db.session import fetch_one, get_sessionmaker
 from ...deps import ApprovalServiceDep, RedisDep, SessionDep, SettingsDep
@@ -58,6 +57,7 @@ from ...schemas.browser import (
     TakeoverNote,
     TakeoverOut,
 )
+from ...settings import get_settings
 
 logger = logging.getLogger(__name__)
 

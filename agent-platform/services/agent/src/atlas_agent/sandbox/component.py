@@ -9,7 +9,7 @@
   （供给的 by_biz、execd 的地址）跟着各自的生命周期走。
 ★ 通用供给在这里登记两种业务类型（NATIVE、CLI_AGENT）：供给不认识它们，业务领域的服务也不直接调
   自己的种类。
-★ 每人配额、镜像白名单读运行期配置（runtime_config.py），每次分配 / 准入时查库，改了不用重启。
+★ 每人配额、镜像白名单读运行期配置（params.py），每次分配 / 准入时查库，改了不用重启。
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from atlas_redis import KeySpace, RedisClient, SharedSlots
 
 from ..capacity import CapacityService
 from ..db.session import get_sessionmaker
-from ..runtime_config import RuntimeConfig
+from ..params import RuntimeConfig
 from .base.execution.channels import SandboxChannels
 from .base.execution.execd import ExecdChannel
 from .base.execution.ledger import ActivityLedger
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["SandboxComponent", "lifecycle_servers"]
 

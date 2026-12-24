@@ -22,10 +22,10 @@ from uuid import UUID
 from fastapi import Depends, Request
 from starlette.requests import HTTPConnection
 
-from ..config import Settings, get_settings
 from ..db.session import SessionDep
 from ..errors import Unauthorized
 from ..outbound import CallIdentity, use_identity
+from ..settings import Settings, get_settings
 from .principal import Principal
 from .service import AuthService
 

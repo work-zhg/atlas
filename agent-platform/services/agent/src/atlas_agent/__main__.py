@@ -38,9 +38,9 @@ from atlas_appconfig import ConfigKey
 from atlas_servicekit import Service
 from atlas_tenancy import tenant_log_fields
 
-from .config import Settings, get_settings
 from .db.schema import SCHEMA, carry_over_params
 from .db.session import get_engine, get_sessionmaker
+from .settings import Settings, get_settings
 
 #: 停机时最多等手上的请求多久。会话 SSE 由交接逻辑主动关，这里兜的是别的长请求（大文件下载）：
 #: 不设的话 uvicorn 会无限等下去，拖到被 K8s 强杀
@@ -48,7 +48,7 @@ DRAIN_S = 70
 
 
 def _keys(settings: Settings) -> Iterable[ConfigKey[Any]]:
-    from .runtime_config import RuntimeConfig
+    from .params import RuntimeConfig
 
     return RuntimeConfig(settings, None).config.keys.values()  # type: ignore[arg-type]
 
@@ -66,7 +66,7 @@ migrate = service.migrate
 
 @service.server(options=lambda _: {"graceful_s": DRAIN_S})
 def serve() -> Any:
-    from .main import create_app
+    from .api.app import create_app
 
     return create_app()
 
@@ -75,7 +75,7 @@ def serve() -> Any:
 def kms_migrate(_: argparse.Namespace) -> int:
     from .kms import get_kms, migrate_sandbox_tokens
     from .ops.setup import SetupStore
-    from .runtime_config import RuntimeConfig
+    from .params import RuntimeConfig
 
     async def run() -> tuple[int, int, int]:
         kms = get_kms()

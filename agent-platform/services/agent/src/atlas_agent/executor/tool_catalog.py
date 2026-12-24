@@ -20,7 +20,7 @@ from ..providers.mcp.toolset import Notice
 if TYPE_CHECKING:
     from atlas_redis import RedisClient
 
-    from ..config import Settings
+    from ..settings import Settings
     from .segment_data import Segment
 
 __all__ = ["SegmentTools", "ToolCatalog"]

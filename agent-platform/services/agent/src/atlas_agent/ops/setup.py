@@ -75,8 +75,8 @@ if TYPE_CHECKING:
     from atlas_appconfig import AppConfig, ConfigKey
 
     from ..auth.uc import UCClient
-    from ..config import Settings
-    from ..runtime_config import RuntimeConfig, RuntimeKeys
+    from ..params import RuntimeConfig, RuntimeKeys
+    from ..settings import Settings
 
 __all__ = [
     "GENERAL_SLUG",

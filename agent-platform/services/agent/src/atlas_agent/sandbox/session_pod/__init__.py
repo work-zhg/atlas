@@ -60,9 +60,9 @@ from ..provisioning.service import SandboxProvisioning, SandboxUnavailableError
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import CliSpec
 
-    from ...config import Settings
     from ...credentials.delivery import TurnCredentials
     from ...db.models import Thread
+    from ...settings import Settings
 
 __all__ = [
     "CLI_TEMPLATE",

@@ -464,7 +464,7 @@ class RunTrace:
 
 def _environment() -> str | None:
     try:
-        from ..config import get_settings
+        from ..settings import get_settings
 
         return get_settings().otel_environment
     except Exception:

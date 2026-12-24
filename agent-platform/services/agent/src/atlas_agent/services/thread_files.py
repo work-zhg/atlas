@@ -16,7 +16,6 @@ from uuid import UUID
 from atlas_engine.contracts import SandboxUnavailable
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
 from ..db.models import Thread
 from ..errors import BadRequest, Conflict, DependencyUnavailable, Forbidden, NotFound
 from ..providers.filesystem import PathEscape, WorkspaceListing, WorkspaceRouting, make_workspace
@@ -26,6 +25,7 @@ from ..sandbox.component import SandboxComponent
 from ..sandbox.exec import PollingPolicy, SandboxNotRunning, SandboxProfileDenied, exec_in_running
 from ..sandbox.native import WorkspaceRef
 from ..schemas.thread import SandboxExecIn, SandboxExecOut, WorkspaceFilesOut
+from ..settings import Settings
 
 if TYPE_CHECKING:
     from atlas_redis import RedisClient

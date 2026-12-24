@@ -25,9 +25,9 @@ from atlas_ucclient import (
     UserInfo,
 )
 
-from ..config import Settings
 from ..errors import AppError
 from ..outbound import outbound_headers
+from ..settings import Settings
 
 __all__ = ["UCClient", "UCError"]
 

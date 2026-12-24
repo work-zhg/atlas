@@ -19,7 +19,6 @@ from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.subject import AuthSubjectPolicy
-from ..config import Settings
 from ..db.models import Run
 from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, InvalidApprovalMode, InvalidModelChoice, NotFound
@@ -29,6 +28,7 @@ from ..repositories.event_archive import EventArchive
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
 from ..schemas.run import RunAccepted, RunCreate, RunOut, RunTraceOut
+from ..settings import Settings
 from ..stream.relay import EventRelay, event_from_row
 from .thread_serial import ThreadSerial
 

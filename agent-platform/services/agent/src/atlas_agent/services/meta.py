@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable, PlatformModel
 
-from ..config import Settings
 from ..errors import CapabilityUnavailable
 from ..providers.knowledge import KnowledgeService, KnowledgeUnavailable
 from ..providers.mcp import make_mcp_catalog, mcp_agent_access, review_status, tool_id
@@ -36,6 +35,7 @@ from ..schemas.meta import (
     ToolListResponse,
 )
 from ..services.model_access import ModelManagement
+from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

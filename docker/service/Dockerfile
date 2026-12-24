@@ -4,7 +4,6 @@
 # ★ 构建目录由 scripts/images.py 备好，不是仓库根：scripts/images.py build report
 #     requirements.txt   基础层里没有的第三方依赖（带校验值）
 #     packages/          这个服务的包、它依赖的公共库
-#     app/               包以外、运行时也要的文件（多数服务没有）
 # ★ 第三方依赖、代码各一层：只改代码时，服务器只用拉代码那一层。
 ARG BASE
 # 要不要比别的服务多一点东西：下面 with-<名字> 的那几段
@@ -48,7 +47,6 @@ RUN --mount=type=bind,from=build,source=/deps,target=/deps \
 FROM with-${NEEDS}
 USER root
 COPY --from=build /deps /usr/local
-COPY app/ /app/
 COPY --from=build /code /usr/local
 # 依赖装齐了没有、起不起得来，在这里就失败，不等到 Pod 里。
 # 只看有没有漏装；版本由 uv.lock 定，有几个是有意放开的（根目录 pyproject.toml 的 override-dependencies）

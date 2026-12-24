@@ -32,13 +32,13 @@ from atlas_agent.sandbox.native import WorkspaceRef, credential_proxy
 
 from ..browser.host import session_env
 from ..charts import ChartContext, ChartTool
-from ..config import Settings
 from ..providers.filesystem.skill_copy import (
     SkillResolver,
     seed_session_skills,
     skill_dir,
     skill_refs_for,
 )
+from ..settings import Settings
 from ..skills import skill_directory
 from ..stream.relay import EventRelay, RedisCancelToken
 from .tool_catalog import ToolCatalog

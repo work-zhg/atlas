@@ -31,9 +31,9 @@ from atlas_tenancy import TenantSweep
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from .config import get_settings
 from .db.models import Credential, SandboxInstance
 from .outbound import outbound_headers
+from .settings import get_settings
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

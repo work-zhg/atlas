@@ -27,7 +27,7 @@ from ..charts import ChartTool
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
 from ..domain.cli_adapters import CliModel, UnknownCli, cli_adapter
 from ..errors import CapabilityUnavailable
-from ..runtime_config import RuntimeConfig
+from ..params import RuntimeConfig
 from ..services.model_access import ModelResolver
 from ..services.skill_seeder import SkillSeeder
 from .tool_handoff import CliToolHandoff
@@ -36,8 +36,8 @@ if TYPE_CHECKING:
     from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from ..config import Settings
     from ..executor.segment_data import Segment
+    from ..settings import Settings
 
 __all__ = ["CliCapabilities", "CliCapabilityAssembly"]
 

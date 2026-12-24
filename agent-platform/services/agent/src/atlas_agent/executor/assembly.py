@@ -39,13 +39,13 @@ from atlas_agent.sandbox.native import WorkspaceRef
 from ..browser.component import BrowserComponent, refresh_in_background
 from ..browser.login import BrowserNotConfigured
 from ..browser.plan import BrowserPlan
-from ..config import Settings
 from ..domain.model_builder import ModelBuilder
 from ..domain.run_executor import DispatchRun
+from ..params import RuntimeConfig
 from ..providers.filesystem import WorkspaceRouting, make_workspace
-from ..runtime_config import RuntimeConfig
 from ..services.model_access import ModelResolver
 from ..services.title import TitleService
+from ..settings import Settings
 from ..stream.relay import EventRelay
 from .collaboration import Collaboration
 from .context_manager import ContextManager

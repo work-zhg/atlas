@@ -25,7 +25,7 @@ from urllib.parse import urlencode, urlparse
 import httpx
 from atlas_servicekit import internal_client
 
-from ..config import Settings
+from ..settings import Settings
 
 __all__ = [
     "DeviceGateway",

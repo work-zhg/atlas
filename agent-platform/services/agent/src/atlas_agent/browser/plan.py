@@ -29,7 +29,7 @@ from atlas_engine.runtime.tool_registry import BASH_TOOL
 from .login import BrowserNotConfigured
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = [
     "BrowserConfig",

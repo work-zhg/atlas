@@ -12,7 +12,7 @@ import httpx
 import pytest
 import redis.asyncio as aioredis
 import uvicorn
-from atlas_devicegw.app import create_app
+from atlas_devicegw.api.app import create_app
 from atlas_devicegw.settings import GatewaySettings
 from gw_kit import OPS_KEY, REDIS_URL, Gateway, Upstream, agent_api
 

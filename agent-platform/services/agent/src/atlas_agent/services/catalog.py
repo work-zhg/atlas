@@ -44,7 +44,7 @@ from ..skills import SkillServiceUnavailable, skill_directory
 if TYPE_CHECKING:
     from atlas_redis import RedisClient
 
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["CatalogService"]
 

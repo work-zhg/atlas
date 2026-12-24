@@ -257,11 +257,6 @@ class Images:
             for at, path in self._under(directory):
                 if at == "pyproject.toml" or at.startswith("src/"):
                     files[f"packages/{ours_name}/{at}"] = path
-        for extra in spec.get("files", []):
-            source = self._python.directory(package) / extra
-            if (self.root / source).is_file():
-                files[f"app/{extra}"] = self.root / source
-            files |= {f"app/{extra}/{at}": path for at, path in self._under(source)}
         args = {"NEEDS": spec.get("needs", "nothing"), "MODULE": f"atlas_{name}"}
         packages = third_party - self._common
         return Image(name, "docker/service/Dockerfile", files, packages, args, base=base)
@@ -306,7 +301,6 @@ class Images:
         if image.dockerfile.startswith("docker/site/"):
             shutil.copy(self.root / "pnpm-lock.yaml", target / "manifests/pnpm-lock.yaml")
             return
-        (target / "app").mkdir(exist_ok=True)
         (target / "requirements.txt").write_text(self._requirements(image), encoding="utf-8")
 
     def _requirements(self, image: Image) -> str:

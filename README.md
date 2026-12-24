@@ -269,7 +269,7 @@ make regress       # Agent 评测 L1 回归，和基线比较
 测试**按目录跑**，都是单元测试：不用起数据库、Redis、Docker，也不联网。
 
 ```bash
-uv run pytest agent-platform/tests
+uv run pytest agent-platform/services/agent/tests
 uv run pytest agent-platform/services/knowledge/tests
 uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各自一个目录
 ```

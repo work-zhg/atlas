@@ -23,12 +23,12 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
 
-from ...config import Settings
 from ...deps import RedisDep, SettingsDep
 from ...device.files import DeviceFileError, DeviceFiles, DeviceTarget
 from ...device.gateway import DeviceGateway, GatewayUnavailable
 from ...providers.filesystem import PathEscape
 from ...services.preview import PreviewTokens
+from ...settings import Settings
 
 router = APIRouter(prefix="/previews", tags=["previews"])
 

@@ -31,7 +31,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from atlas_agent.executor.segment_data import Segment
 
 from ..approval import ApprovalService
-from ..config import Settings
 from ..db.models import Run, Thread
 from ..redisx import shared_events_redis
 from ..repositories.continuation import ContinuationQueries
@@ -41,6 +40,7 @@ from ..repositories.run_queue import Candidate, RunQueue
 from ..repositories.run_record import RunRecordRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
+from ..settings import Settings
 from ..stream.relay import EventRelay
 
 logger = logging.getLogger(__name__)

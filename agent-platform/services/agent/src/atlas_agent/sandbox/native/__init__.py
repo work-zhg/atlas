@@ -41,7 +41,7 @@ from ..provisioning.model import BizRef, BizType, SandboxRef, Sharing, Subject
 from ..provisioning.service import SandboxProvisioning
 
 if TYPE_CHECKING:
-    from ...config import Settings
+    from ...settings import Settings
 
 __all__ = [
     "BENCH_TEMPLATE",
@@ -133,7 +133,7 @@ class ImagePolicy:
     """镜像准入。★ 任意镜像 = 任意代码以会话身份跑在集群里；评测档是 root，只该跑评测题的镜像。
 
     白名单可以是固定的，也可以每次准入时现取（运行期配置 sandbox.image_allow_prefixes，
-    runtime_config.py）：管理员改了，下一个新建的沙箱就按新的判。平台默认镜像总是放行。
+    params.py）：管理员改了，下一个新建的沙箱就按新的判。平台默认镜像总是放行。
     """
 
     def __init__(

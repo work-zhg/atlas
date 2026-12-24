@@ -87,7 +87,7 @@
 <p>有的故障要卡在毫秒级的时机上（例如「请求已到 execd、账本还没写」），真实部署上打不准，所以用例分四层：</p>
 <table>
   <tr><th>层</th><th>对着什么跑</th><th>适合</th><th>放在哪</th></tr>
-  <tr><td class="id">L1 平台集成测试</td><td>pytest + 假 execd、假 OpenSandbox</td><td>要卡准时机的故障：提交途中、拿到命令 id 与写账本之间、取消落在提交途中</td><td><code>agent-platform/tests</code></td></tr>
+  <tr><td class="id">L1 平台集成测试</td><td>pytest + 假 execd、假 OpenSandbox</td><td>要卡准时机的故障：提交途中、拿到命令 id 与写账本之间、取消落在提交途中</td><td><code>agent-platform/services/agent/tests</code></td></tr>
   <tr><td class="id">L2 端到端</td><td>真实部署 + 真实模型，不注入故障</td><td>执行语义、文件与沙箱协同、生命周期、隔离</td><td>bench 新任务集（建议叫 sandbox-eng），并入 <code>make regress</code></td></tr>
   <tr><td class="id">L3 故障集</td><td>同上，运行中注入故障：删 Pod、暂停进程、断网</td><td>接管、交接、沙箱丢失、断线</td><td>bench 新入口「故障」：串行、只在测试环境</td></tr>
   <tr><td class="id">M 模型反应</td><td>历史回放：对话停在某个工具结果刚回来的时刻，结果换成平台的原文，再调用同一个模型</td><td>「结果未知」之后，模型是先检查再决定，还是盲目重试</td><td>bench 新能力（§4）</td></tr>
@@ -372,7 +372,7 @@
 <h2 id="s5">5. 落地与入口</h2>
 <table>
   <tr><th>层</th><th>放在哪</th><th>怎么跑</th><th>覆盖的用例</th></tr>
-  <tr><td class="id">L1</td><td><code>agent-platform/tests/test_sandbox_known_defects.py</code>（xfail strict：修好后变成 XPASS 报错，提醒转为常规用例）；类别与重建标记补在 <code>test_sandbox_provider.py</code></td><td>pytest（测试库，见 tests/conftest.py）</td><td>D1、D2、D3（两个窗口）、D5；E1 的平台侧</td></tr>
+  <tr><td class="id">L1</td><td><code>agent-platform/services/agent/tests/test_sandbox_known_defects.py</code>（xfail strict：修好后变成 XPASS 报错，提醒转为常规用例）；类别与重建标记补在 <code>test_sandbox_provider.py</code></td><td>pytest（测试库，见 tests/conftest.py）</td><td>D1、D2、D3（两个窗口）、D5；E1 的平台侧</td></tr>
   <tr><td class="id">L2</td><td><code>bench/agent-tasks/sandbox-eng</code> 里不带 chaos、slow 标签的题；实验 <code>experiments/sandbox-eng.yaml</code></td><td><code>python -m atlas_bench agent run …/sandbox-eng.yaml --gate</code></td><td>EXE-01/02/03/04/08/09/10/11/12/13/14、FILE-01/02、LIFE-02、CAN-01/03/04、SEC-01/02/03/04、SBF-04</td></tr>
   <tr><td class="id">长跑</td><td>同一套件里带 slow 标签的题；实验 <code>sandbox-slow.yaml</code></td><td>同上，约 50 分钟</td><td>EXE-05、EXE-06、LIFE-01</td></tr>
   <tr><td class="id">L3</td><td>同一套件里带 chaos 标签的题；实验 <code>sandbox-chaos.yaml</code>（串行；需要 kubectl，暂停进程还要 ssh 到节点）</td><td>只在测试环境跑；故障在每个 trial 结束时恢复，开跑前清掉上次残留的</td><td>TKO-01/03/05/06/07/08/10/11、SBF-01/02/05/06、LIFE-06、FILE-05</td></tr>

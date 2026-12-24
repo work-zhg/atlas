@@ -8,7 +8,6 @@ from atlas_redis import RedisClient
 from fastapi import Depends, Request
 
 from .approval import ApprovalService
-from .config import Settings, get_settings
 from .db.session import SessionDep
 from .domain.run_executor import RunExecutor
 from .identity import current_user
@@ -20,6 +19,7 @@ from .services.run import RunService
 from .services.thread import ThreadService
 from .services.thread_files import ThreadFiles
 from .services.thread_stream import ThreadStream
+from .settings import Settings, get_settings
 from .stream.relay import EventRelay
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]

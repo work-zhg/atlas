@@ -17,7 +17,7 @@ from starlette.concurrency import iterate_in_threadpool
 from ...auth.authz import PrincipalDep
 from ...capacity import CapacityService
 from ...deps import RedisDep, SessionDep, SettingsDep
-from ...runtime_config import WorkspaceLimits
+from ...params import WorkspaceLimits
 from ...schemas.thread import PreviewSessionOut
 from ...schemas.workspace import (
     WorkspaceDirOut,

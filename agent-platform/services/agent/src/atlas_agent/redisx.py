@@ -26,7 +26,7 @@ import redis.asyncio as aioredis
 from atlas_notices import Notices
 from atlas_redis import FreshLogin, RedisClient, RedisConfig, RedisRuntime, ScriptRegistry
 
-from .config import Settings, get_settings
+from .settings import Settings, get_settings
 
 #: 独立专用连接的参数（保持 socket_timeout=None 给长监听与阻塞清理）
 _CONNECTION: dict[str, Any] = {

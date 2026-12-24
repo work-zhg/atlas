@@ -143,7 +143,7 @@ class Runtime:
 
     @property
     def config(self) -> AppConfig:
-        """系统参数（应用配置库；本服务的 key 都登记在 ops/capacity.py 的 CONFIG_KEYS）。"""
+        """系统参数（应用配置库；本服务的 key 都登记在 params.py 的 CONFIG_KEYS）。"""
         return self.storage_capacity.config
 
     @property

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..capacity import CapacityService, TenantUsage, Used
 from ..errors import InvalidReference
-from ..runtime_config import RuntimeConfig
+from ..params import RuntimeConfig
 from .agent import AgentService
 
 __all__ = ["SettingsView", "TenantSettings"]

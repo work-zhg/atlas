@@ -10,7 +10,7 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from ..config import get_settings
+from ..settings import get_settings
 
 #: NUL 的替身：U+FFFD（替换字符），看得出这里原来有个读不出的字符
 _NUL_REPLACEMENT = "\ufffd"

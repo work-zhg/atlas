@@ -43,7 +43,7 @@ _SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
 def level() -> str:
     """当前档位。★ 读不到配置时按 off：遥测是旁路，不能因为它让 run 失败。"""
     try:
-        from ..config import get_settings
+        from ..settings import get_settings
 
         return get_settings().otel_capture_content
     except Exception:
@@ -84,7 +84,7 @@ def render(value: Any, needed: str) -> str | None:
 
 def _max_chars() -> int:
     try:
-        from ..config import get_settings
+        from ..settings import get_settings
 
         return get_settings().otel_content_max_chars
     except Exception:

@@ -33,10 +33,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...auth.principal import Principal
-from ...config import Settings
 from ...db.models import Credential, KeyRegistration
 from ...errors import Conflict, NotFound
 from ...outbound import CallIdentity, use_identity
+from ...settings import Settings
 from ..kinds import CredentialKind, Slot
 from ..sites.values import RepoInstance, Site, SshEndpoint
 from ..store.service import CredentialService

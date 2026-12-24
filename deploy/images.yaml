@@ -10,7 +10,6 @@ registry: ghcr.io/work-zhg
 
 # 后端：docker/service/Dockerfile，都建在共用的基础层（docker/python/Dockerfile）上。
 #   needs   比别的服务多要的东西（Dockerfile 里同名的那一段）
-#   files   源码包以外、运行时也要的文件
 services:
   usercenter: {}
   kms: {}
@@ -20,7 +19,6 @@ services:
   modelgateway: {}
   agent:
     needs: ssh   # 用户第一次用到一台 SSH 主机时，去取它的公钥记住（ssh-keyscan）
-    files: [alembic.ini, migrations]
   devicegw: {}
   knowledge:
     needs: embedding   # 预置默认的向量模型：不预置的话第一次入库要现下 90 MB，受限网络里必然失败

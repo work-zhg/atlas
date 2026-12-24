@@ -11,10 +11,10 @@ from uuid import UUID
 from atlas_engine.contracts.events import TraceEvent
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
 from ..errors import NotFound
 from ..repositories.event_archive import EventArchive
 from ..repositories.thread import ThreadRepository
+from ..settings import Settings
 from ..stream.gate import StreamGate
 from ..stream.relay import EventRelay, event_from_row
 

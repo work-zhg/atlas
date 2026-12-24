@@ -62,8 +62,8 @@ from .render import render_block, render_topic, render_updates, write_guidance
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from ..config import Settings
     from ..db.models import Thread
+    from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

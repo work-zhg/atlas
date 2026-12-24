@@ -60,7 +60,7 @@ ENV_ALLOWED = {"POD_IP", "TENANT_BACKFILL_UUID"}
 
 #: 服务 → 设置类所在的模块
 SERVICES = {
-    "agent": "atlas_agent.config",
+    "agent": "atlas_agent.settings",
     "knowledge": "atlas_knowledge.settings",
     "memory": "atlas_memory.settings",
     "skill": "atlas_skill.settings",

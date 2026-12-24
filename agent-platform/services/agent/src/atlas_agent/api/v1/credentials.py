@@ -39,7 +39,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep
 from ...auth.principal import LEVEL_RANK, Principal
-from ...config import get_settings
 from ...credentials.delivery import UsageLog
 from ...credentials.effective import EffectiveCredentials
 from ...credentials.kinds import CredentialKind, CredentialKinds
@@ -75,6 +74,7 @@ from ...schemas.credential import (
     SshInspectIn,
     SshInspectOut,
 )
+from ...settings import get_settings
 
 router = APIRouter(tags=["credentials"])
 
