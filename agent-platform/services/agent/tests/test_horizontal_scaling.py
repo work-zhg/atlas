@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,6 +30,7 @@ from atlas_agent.repositories.run_queue import RunQueue, Taken, TakeoverReason
 from atlas_agent.repositories.run_record import RunRecordRepository
 from atlas_agent.repositories.thread import ThreadRepository
 from atlas_agent.settings import get_settings
+from atlas_agent.stream.relay import EventRelay
 from atlas_engine.contracts.events import EventFactory, EventType
 from atlas_engine.contracts.messages import StoredMessage, dangling_calls, unknown_results
 from atlas_engine.runtime.messages import Transcript
@@ -534,6 +535,30 @@ async def test_lost_lease_stops_local_execution_without_touching_the_run(
 
     run = await _run(run_id)
     assert run.status == "running" and run.owner == "someone-else", "旧实例碰了已被接管的 run"
+
+
+async def test_lease_renewal_keeps_the_cancel_flag_of_a_running_run(
+    executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """续租那一轮要把取消标记也续上：不接上的话，一个工具跑得久，中途点的停止就过期了。"""
+    a = _executor(
+        executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
+    )
+    renewed: list[UUID] = []
+
+    async def renew(_self: EventRelay, run_ids: Iterable[UUID]) -> None:
+        renewed.extend(run_ids)
+
+    monkeypatch.setattr(EventRelay, "renew_cancels", renew)
+    async with _client(a) as client:
+        run_id = await _start(client)
+        await _until(lambda: _run(run_id), lambda r: r.status == "running")
+        slot = a._slots[run_id]
+        await a.renewer.execute(_ctx(), NoParams())
+        assert run_id in renewed
+        slot.stop_lost()  # 模型一直挂着：掐掉它，不让停机去等
+        assert slot.task is not None
+        await asyncio.wait([slot.task], timeout=5)
 
 
 # --------------------------------------------------------------------------- 派发与兜底

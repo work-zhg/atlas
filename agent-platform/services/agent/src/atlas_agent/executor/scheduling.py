@@ -265,8 +265,8 @@ class RunWorker:
         #
         #   ★ 不等子 run。用户要的是**现在**停下；子 run 已经被级联取消
         #     （RunService.cancel），它自己会收自己的尾。
-        #   ★ 排队中的同样当场收：租户停用、实例满了时它可能排很久，取消位一小时就过期，
-        #     过期后再被领走就照常跑了。
+        #   ★ 排队中的同样当场收：租户停用、实例满了时它可能排很久，而取消位只给在跑的
+        #     run 续期，过期后再被领走就照常跑了。
         #   ★ 不在这里先读状态再判：要不要收由 CancelSettlement 锁住行之后判（lock_unclaimed：
         #     挂起或排队中的才收，已被领走的由在跑的进程看取消位自己收）。这里另判一遍的话，
         #     两份状态列表迟早对不上 —— 原先这里只认挂起，排队中的就漏了
@@ -506,7 +506,7 @@ class LeaseRenewer(Job):
     """续租：定时任务库的实例任务，每个实例一份，每 lease/3 一轮。
 
     一条 SQL 续本实例全部在跑的 run；某个 run 续不上，说明它已被别的实例抢走（本实例卡顿过久），
-    立即停掉它的执行槽。会话锁跟着租约一起续。
+    立即停掉它的执行槽。会话锁、取消标记跟着租约一起续。
 
     ★ 不放进每个 run 自己的流程里续：run 大部分时间在等模型和工具，一个工具可能跑几十分钟，
       那段时间续不上。停机交接期间它要一直跑，所以宿主交接完才停定时任务库。
@@ -548,7 +548,7 @@ class LeaseRenewer(Job):
                 slot.stop_lost()
             elif slot.thread_id is not None:
                 mine[slot.thread_id] = run_id
-        with contextlib.suppress(Exception):  # 会话锁跟随租约（§4.4）
-            await EventRelay(shared_events_redis()).renew_thread_locks(
-                mine, ttl_s=self._settings.run_lease_s
-            )
+        relay = EventRelay(shared_events_redis())
+        with contextlib.suppress(Exception):  # 会话锁跟随租约（§4.4），取消标记也是
+            await relay.renew_thread_locks(mine, ttl_s=self._settings.run_lease_s)
+            await relay.renew_cancels(mine.values())

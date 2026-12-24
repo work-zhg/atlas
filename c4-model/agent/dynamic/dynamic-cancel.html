@@ -357,7 +357,7 @@
       <g class="badge"><circle cx="470" cy="279" r="10"/><text x="470" y="283">3</text></g>
     </svg>
     <ol>
-      <li><span class="n">1</span>执行器写取消位：一个 Redis 键，1 小时过期。重复写没有副作用，所以级联时对在跑的父 run 再写一遍也无妨。</li>
+      <li><span class="n">1</span>执行器写取消位：一个 Redis 键，有效期跟着 run 的租约续，工具跑几小时也还在。重复写没有副作用，所以级联时对在跑的父 run 再写一遍也无妨。</li>
       <li><span class="n">2</span><code>RunService.cancel</code> 写完这个 run，再逐层找还没结束的子孙 run（<code>unfinished_children_of</code>），每个都走一遍同样的流程。父 run 已经结束也要做：页面上的「停止」针对的是父 run，直接回 409 的话，还在跑的子 run 永远停不掉；一个子孙都没有才回 409。</li>
       <li><span class="n">3</span>执行器只在 run <b>挂起中</b>时当场收尾。在跑的交给跑它的那个实例自己看见，那个实例不一定是接到请求的这个；排队中的什么都不做。场景里父 run 走第一条（原生、在跑），子 run 走第三条（挂起中）。</li>
     </ol>

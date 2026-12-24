@@ -19,7 +19,7 @@ A 产出的事件。Redis Stream 同时解决了跨 worker 与断线重连两个
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -338,13 +338,30 @@ class ThreadLock:
 
 
 class CancelFlags:
-    """取消标记：用户点了停止就写上，跑这个 run 的实例每一步查一次；一小时后过期。"""
+    """取消标记：用户点了停止就写上，跑这个 run 的实例每一步查一次。
+
+    ★ 有效期跟着 run 的租约续：一个工具可能跑几小时，中间没有机会查；原先固定一小时过期，等它跑完
+      标记已经没了，这次停止就静悄悄地丢了。run 不在跑了就没人续，没清掉的也会自己过期，不留垃圾。
+    """
+
+    #: 每次续到这么久。只有全部实例都停了、超过这么久才接着跑时，之前点的停止才会丢
+    TTL_S = 86_400
 
     def __init__(self, redis: Any) -> None:
         self._redis = redis
 
     async def request(self, run_id: UUID) -> None:
-        await self._redis.set(cancel_key(run_id), "1", ex=3600)
+        await self._redis.set(cancel_key(run_id), "1", ex=self.TTL_S)
+
+    async def renew(self, run_ids: Iterable[UUID]) -> None:
+        """给在跑的这些 run 续期，一次往返。没点过停止的没有这个键，续了也不会建出来。"""
+        keys = [cancel_key(run_id) for run_id in run_ids]
+        if not keys:
+            return
+        async with self._redis.pipeline(transaction=False) as pipe:
+            for key in keys:
+                pipe.expire(key, self.TTL_S)
+            await pipe.execute()
 
     async def is_set(self, run_id: UUID) -> bool:
         return bool(await self._redis.exists(cancel_key(run_id)))
@@ -426,6 +443,9 @@ class EventRelay:
 
     async def clear_cancel(self, run_id: UUID) -> None:
         await self._cancels.clear(run_id)
+
+    async def renew_cancels(self, run_ids: Iterable[UUID]) -> None:
+        await self._cancels.renew(run_ids)
 
     # ------------------------------------------------------------------ 串行
 

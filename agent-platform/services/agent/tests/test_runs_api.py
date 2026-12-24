@@ -250,6 +250,30 @@ async def test_release_thread_lock_requires_owner() -> None:
         await redis.aclose()
 
 
+async def test_cancel_flag_lives_as_long_as_the_run() -> None:
+    """★ 续租时顺带续：工具跑了几小时，中途点的停止还在。没点过停止的续了也不会变成已取消。"""
+    from uuid import uuid4
+
+    from atlas_agent.redisx import make_redis
+    from atlas_agent.stream.relay import EventRelay, cancel_key
+
+    redis = make_redis(get_settings())
+    relay = EventRelay(redis)
+    stopped, untouched = uuid4(), uuid4()
+    try:
+        await relay.request_cancel(stopped)
+        await redis.expire(cancel_key(stopped), 5)  # 工具跑了很久，快过期了
+        await relay.renew_cancels([stopped, untouched])
+        assert await redis.ttl(cancel_key(stopped)) > 3600
+        assert await relay.is_cancelled(stopped) and not await relay.is_cancelled(untouched)
+        await relay.renew_cancels([])
+        await relay.clear_cancel(stopped)
+        assert not await relay.is_cancelled(stopped)
+    finally:
+        await redis.delete(cancel_key(stopped))
+        await redis.aclose()
+
+
 async def test_renew_thread_locks_in_one_round_trip() -> None:
     """自己的续上、过期的重新占上、别人占着的不动；几个会话一次往返。"""
     from uuid import uuid4
