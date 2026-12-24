@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TypedDict
 
+from atlas_base import iso
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dataset
@@ -39,7 +40,7 @@ async def dataset_cards(session: AsyncSession, datasets: Sequence[Dataset]) -> l
                 "description": d.description,
                 "icon": d.icon,
                 "document_count": count,
-                "updated_at": latest.isoformat() if latest else None,
+                "updated_at": iso(latest),
             }
         )
     return out

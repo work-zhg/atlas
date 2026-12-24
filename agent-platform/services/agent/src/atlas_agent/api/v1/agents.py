@@ -322,8 +322,8 @@ async def delete_agent(
 
 class AgentGrantsOut(TypedDict):
     data: list[GrantInfo]
-    #: 我对它的级别：READ | WRITE | OWNER
-    my_level: str
+    #: 我对它的有效级别
+    my_level: LevelName
 
 
 @router.get("/{agent_id}/grants")
@@ -332,7 +332,7 @@ async def list_grants(
 ) -> AgentGrantsOut:
     """谁能用 / 改这个 Agent。能看到它的人都能看；改要 OWNER（用户中心按 operator 再校验一次）。"""
     level = await service.access.require(principal, await service.agent(agent_id))
-    return {"data": await service.sharing.grants(agent_id), "my_level": level}
+    return {"data": await service.sharing.grants(agent_id), "my_level": Level.of(level).code}
 
 
 @router.post("/{agent_id}/grants", status_code=status.HTTP_201_CREATED)

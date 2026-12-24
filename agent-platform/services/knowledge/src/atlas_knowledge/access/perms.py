@@ -18,10 +18,9 @@ from typing import Protocol
 
 from atlas_ucclient import Grant, GrantInfo
 
-__all__ = ["DATA_CODE", "LEVEL_RANK", "DataPermissions", "Grant"]
+__all__ = ["DATA_CODE", "DataPermissions", "Grant"]
 
 DATA_CODE = "AtlasKnowledgeBase"
-LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
 
 class DataPermissions(Protocol):

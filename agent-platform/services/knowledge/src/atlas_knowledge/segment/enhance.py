@@ -25,7 +25,7 @@ from typing import Any
 
 from ..dataset.enhancements import Enhancements
 from ..models.llm import ChatModel
-from ..parse.docir import DocIR, table_markdown
+from ..parse.docir import DocIR, EnhanceStats, table_markdown
 from ..ragdoc import Document, text_hash
 from .enhance_cache import EnhanceCache
 
@@ -93,13 +93,13 @@ class Enhancer:
         cache: EnhanceCache | None = None,
         doc_chars: int = 30_000,
         concurrency: int = 4,
-    ) -> dict[str, int]:
+    ) -> EnhanceStats:
         """就地增强分段：metadata.llm_context（拼进向量化前缀），表格摘要追加为 summary 子块。
 
         cache：增强结果缓存（重跑入库不用再调模型）；None = 不缓存。
         返回统计（写进解析报告）：生成了多少上下文、多少摘要、失败多少。
         """
-        stats = {"contextual": 0, "table_summaries": 0, "failed": 0}
+        stats: EnhanceStats = {"contextual": 0, "table_summaries": 0, "failed": 0}
         if llm is None or not (cfg["contextual"] or cfg["table_summary"]):
             return stats
         sem = asyncio.Semaphore(max(1, concurrency))
@@ -193,7 +193,7 @@ def _doc_excerpt(full: str, chunk: str, limit: int) -> str:
     return full[start : start + limit]
 
 
-def _context_into(node: Document, stats: dict[str, int]) -> Any:
+def _context_into(node: Document, stats: EnhanceStats) -> Any:
     def use(value: str) -> None:
         node.metadata["llm_context"] = value[:400]
         stats["contextual"] += 1
@@ -201,7 +201,7 @@ def _context_into(node: Document, stats: dict[str, int]) -> Any:
     return use
 
 
-def _summary_into(node: Document, path: str, stats: dict[str, int]) -> Any:
+def _summary_into(node: Document, path: str, stats: EnhanceStats) -> Any:
     def use(value: str) -> None:
         node.children = [
             *(node.children or []),

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跨副本通知组件（Redis 发布订阅）概要设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .m { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .frame { fill: none; stroke: var(--muted); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .life { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>跨副本通知组件（Redis 发布订阅）概要设计</h1>
+<p class="sub">日期：2026-12-21 · 状态：概要设计 · 类和接口见 <a href="../../../c4-model/infra-platform/code-notices.html">代码图</a></p>
+
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">现在的问题</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">三条规矩：写进组件，不靠自觉</a></li>
+  <li><a href="#s4">两种通知：失效和唤醒</a></li>
+  <li><a href="#s5">通知目录：每种通知登记一次</a></li>
+  <li><a href="#s6">发：跟着数据库事务走</a></li>
+  <li><a href="#s7">收：应用只写「收到怎么办」</a></li>
+  <li><a href="#s8">出了故障会怎样</a></li>
+  <li><a href="#s9">授权变更不走通知</a></li>
+  <li><a href="#s10">单副本和测试</a></li>
+  <li><a href="#s11">看得见：指标和告警</a></li>
+  <li><a href="#s12">以后怎么演进</a></li>
+  <li><a href="#s13">各系统怎么用</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>
+  一个系统跑多个副本时，某个副本上发生了变化（配置改了、审批有了结果、流程往前走了一步），别的副本得马上知道。
+  以前 Atlas、模型网关、TeamFlow 各自用 Redis 的发布订阅写了一套，规矩不一样，有的断线后不补、有的只收不发。
+</p>
+<p>
+  方案：在公共库里做<b>一个跨副本通知组件</b>，每个进程一份。应用只回答三件事：<b>发什么</b>、<b>收到了做什么</b>、<b>漏了怎么补</b>；
+  连接、重连、漏收后的补救、兜底回查、事务提交后再发、命名、单副本模式、指标都由组件管。
+  通知只当「提醒」：消息里只说「哪个东西变了」，结果永远去库里或源头取；每种通知都必须有兜底，消息丢了最多晚一个兜底周期生效。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 330" width="100%" role="img" aria-label="组件总览">
+  <rect x="20" y="30" width="300" height="270" rx="6" class="frame"/>
+  <text x="34" y="52" class="b">副本 A（比如 Atlas）</text>
+  <rect x="34" y="66" width="272" height="64" rx="4" class="c3"/>
+  <text x="46" y="88" class="b">业务代码</text>
+  <text x="46" y="108" class="s">改配置、做审批决定、推进流程……</text>
+  <text x="46" y="124" class="s">写库，顺便「登记一条通知」</text>
+  <rect x="34" y="146" width="272" height="140" rx="4" class="c1"/>
+  <text x="46" y="168" class="b">通知组件</text>
+  <text x="46" y="190" class="s">· 事务提交后才发，回滚就不发</text>
+  <text x="46" y="208" class="s">· 一个进程一条订阅连接</text>
+  <text x="46" y="226" class="s">· 断线重连、漏了就「补一次」</text>
+  <text x="46" y="244" class="s">· 兜底回查、单副本模式</text>
+  <text x="46" y="262" class="s">· 命名、指标</text>
+  <rect x="400" y="120" width="250" height="90" rx="6" class="c4"/>
+  <text x="414" y="144" class="b">Redis 发布订阅</text>
+  <text x="414" y="166" class="s">只负责「喊一声」：</text>
+  <text x="414" y="184" class="s">不存、不重发、没确认</text>
+  <path class="ln" d="M306,200 L398,170" marker-end="url(#ar)"/>
+  <text x="318" y="176" class="s">发</text>
+  <rect x="740" y="30" width="300" height="270" rx="6" class="frame"/>
+  <text x="754" y="52" class="b">副本 B、C……（同一系统的其余副本）</text>
+  <rect x="754" y="66" width="272" height="96" rx="4" class="c1"/>
+  <text x="766" y="88" class="b">通知组件</text>
+  <text x="766" y="108" class="s">收到 → 交给登记的处理</text>
+  <text x="766" y="126" class="s">漏了 → 调「补一次」</text>
+  <text x="766" y="144" class="s">太久没动静 → 兜底回查</text>
+  <rect x="754" y="178" width="272" height="108" rx="4" class="c3"/>
+  <text x="766" y="200" class="b">业务代码只写两件事</text>
+  <text x="766" y="222" class="s">收到了：清掉这个企业的缓存 /</text>
+  <text x="766" y="240" class="s">        去库里看审批结果</text>
+  <text x="766" y="262" class="s">漏了：清掉整份缓存 / 回库查一次</text>
+  <path class="ln" d="M650,170 L752,120" marker-end="url(#ar)"/>
+  <text x="668" y="136" class="s">收</text>
+  <rect x="400" y="236" width="250" height="56" rx="6" class="c5"/>
+  <text x="414" y="258" class="b">库（唯一的事实）</text>
+  <text x="414" y="278" class="s">收到通知、补一次，都回这里取</text>
+  <path class="ln dash" d="M752,240 L652,262" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 1 · 应用只管「发什么、收到做什么、漏了怎么补」，其余都在组件里</p>
+
+<h2 id="s1">1. 要解决的问题</h2>
+<p>有这个组件之前，各处是这样写的：</p>
+<table>
+  <tr><th>用法</th><th>当时怎么写的</th><th>缺什么</th></tr>
+  <tr><td>Atlas 在线审批</td><td>公共库的订阅连接 + 自己的等待循环</td><td>还算完整（漏了会回库）；等待循环、兜底间隔是自己写的</td></tr>
+  <tr><td>Atlas 授权失效</td><td>自己开连接订阅</td><td><b>没有任何地方发</b>，收回权限要等缓存过期（5 分钟）；断线重连后也不补</td></tr>
+  <tr><td>模型网关配置失效</td><td>公共库的订阅连接 + 自己的循环</td><td>有版本号兜底；消息格式、频道名自己定</td></tr>
+  <tr><td>TeamFlow 流程推送、唤醒、团队变更</td><td>自己开连接、按前缀订阅、自己重连</td><td>有兜底；重连后不补；没用公共库</td></tr>
+  <tr><td>Atlas 系统功能模型等配置缓存</td><td>没有广播</td><td>多副本后，别的副本最多晚 60 秒</td></tr>
+</table>
+<p>归纳成四个问题：</p>
+<ul>
+  <li><b>每个应用写一遍</b>：订阅循环、认「重连哨兵」、异常隔离、兜底回查，各写各的，好坏不一。</li>
+  <li><b>可靠性靠自觉</b>：「消息只当提醒」「必须有兜底」「漏了要补」这几条规矩，有的地方做到了，有的没有。</li>
+  <li><b>没有统一的名字和格式</b>：频道名、消息内容各定各的，从 Redis 里看不出是谁的、干什么用。</li>
+  <li><b>测试和单副本各自绕</b>：有的传假 Redis，有的写一个「本地版」。</li>
+</ul>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+  <tr><th>词</th><th>白话</th><th>例子</th></tr>
+  <tr><td>副本</td><td>同一个系统同时跑的好几个进程，请求可能落在任何一个上</td><td>Atlas 跑 3 个副本，你的请求这次在 A、下次在 B</td></tr>
+  <tr><td>发布订阅</td><td>小区广播：喊一声，正在听的都听到；没在听的就错过了，广播站不留录音</td><td>副本 A 喊「企业甲的模型配置变了」，B、C 正在听，各自清掉企业甲的那份缓存</td></tr>
+  <tr><td>频道</td><td>广播的「频率」，只有调到这个频率的才听得到</td><td>「模型配置变了」一个频道，「审批有结果」一个频道</td></tr>
+  <tr><td>提醒，不是数据</td><td>广播只说「哪个东西变了」，具体变成什么样去公告栏（库）看</td><td>只喊「审批 123 有结果了」，不喊「批准了」</td></tr>
+  <tr><td>兜底</td><td>万一没听到广播，最晚什么时候也会知道</td><td>缓存 60 秒过期；等审批时每 30 秒自己去库里看一眼</td></tr>
+  <tr><td>补一次</td><td>知道自己可能错过了广播（断线了、忙不过来），就当「全都变了」处理一遍</td><td>清掉整份缓存；把所有在等的审批都回库查一遍</td></tr>
+</table>
+
+<h2 id="s3">3. 三条规矩：写进组件，不靠自觉</h2>
+<p>Redis 发布订阅「喊完不管」：订阅方断线、重启、忙不过来时的消息都会丢，也没有重发。业界在这种场景下照样用它，靠的是下面三条。组件把它们变成<b>不这么做就用不了</b>：</p>
+<table>
+  <tr><th>规矩</th><th>组件怎么保证</th></tr>
+  <tr><td><b>消息只是提醒</b>：只带「哪个东西变了」（编号、所属企业），不带数据本身，不带敏感内容</td><td>登记通知时只能声明这几种字段；收到后应用自己回库或回源头取</td></tr>
+  <tr><td><b>必须有兜底</b>：没收到广播，最晚多久也会知道</td><td>登记时必须写兜底：失效类写「缓存最多留多久」，唤醒类写「多久自己回查一次」。不写不让登记</td></tr>
+  <tr><td><b>漏了就当全变了</b></td><td>断线重连、处理不过来积压溢出时，组件不悄悄丢消息，而是调应用登记的「补一次」</td></tr>
+</table>
+<p>
+  还有一条边界：<b>必须送达、必须处理且只处理一次的事不用它</b>。派发智能体任务、给数字员工投递指令、知识库入库、站内通知，
+  继续用库表租约、行锁、任务队列、事件流。组件只做「让别人早点知道」。
+</p>
+
+<h2 id="s4">4. 两种通知：失效和唤醒</h2>
+<p>现有的和能预见的用法，归成两种：</p>
+<div class="fig">
+<svg viewBox="0 0 1060 300" width="100%" role="img" aria-label="失效和唤醒">
+  <rect x="20" y="20" width="500" height="260" rx="6" class="c1"/>
+  <text x="34" y="44" class="b">失效：有东西变了，各副本清掉自己的缓存</text>
+  <rect x="34" y="60" width="140" height="60" rx="4" class="inner"/><text x="44" y="84">副本 A</text><text x="44" y="104" class="s">改了企业甲的模型</text>
+  <rect x="210" y="60" width="140" height="60" rx="4" class="inner"/><text x="220" y="84">副本 B</text><text x="220" y="104" class="s">清企业甲的缓存</text>
+  <rect x="210" y="132" width="140" height="60" rx="4" class="inner"/><text x="220" y="156">副本 C</text><text x="220" y="176" class="s">清企业甲的缓存</text>
+  <path class="ln" d="M174,90 L208,90" marker-end="url(#ar)"/>
+  <path class="ln" d="M174,100 L208,160" marker-end="url(#ar)"/>
+  <text x="34" y="216" class="s">收到：清掉对应的那几条</text>
+  <text x="34" y="236" class="s">补一次：清掉整份缓存（下次用时重新取）</text>
+  <text x="34" y="256" class="s">兜底：缓存本身的过期时间</text>
+  <text x="370" y="84" class="s">例：网关的 Key</text>
+  <text x="370" y="104" class="s">团队级别</text>
+  <text x="370" y="124" class="s">系统功能模型</text>
+  <text x="370" y="144" class="s">网关的模型配置</text>
+  <rect x="540" y="20" width="500" height="260" rx="6" class="c3"/>
+  <text x="554" y="44" class="b">唤醒：有结果了、有活了，等着的去库里看</text>
+  <rect x="554" y="60" width="150" height="60" rx="4" class="inner"/><text x="564" y="84">副本 A</text><text x="564" y="104" class="s">用户点了「允许」</text>
+  <rect x="740" y="60" width="160" height="60" rx="4" class="inner"/><text x="750" y="84">副本 B</text><text x="750" y="104" class="s">正在等审批 123</text>
+  <rect x="740" y="132" width="160" height="60" rx="4" class="inner"/><text x="750" y="156">库</text><text x="750" y="176" class="s">审批 123：允许</text>
+  <path class="ln" d="M704,90 L738,90" marker-end="url(#ar)"/>
+  <path class="ln dash" d="M820,120 L820,130" marker-end="url(#ar)"/>
+  <text x="910" y="176" class="s">收到后去库里取</text>
+  <text x="554" y="216" class="s">收到：去库里看这一个</text>
+  <text x="554" y="236" class="s">补一次：所有在等的都去库里看一遍</text>
+  <text x="554" y="256" class="s">兜底：每隔一段时间自己去库里看</text>
+  <text x="910" y="84" class="s">例：在线审批</text>
+  <text x="910" y="104" class="s">流程页面推送</text>
+  <text x="910" y="124" class="s">投递唤醒</text>
+</svg>
+</div>
+<p class="cap">图 2 · 两种通知：失效是「清缓存」，唤醒是「去库里看」</p>
+<p>
+  唤醒类还有一种常见写法：某个请求在<b>等</b>某个编号的结果（在线审批、流程页面的实时推送）。组件提供「等这个编号，最多等多久，期间每隔多久自己回库看一眼」，
+  收到广播就提前醒，应用不用自己写等待循环。
+</p>
+
+<h2 id="s5">5. 通知目录：每种通知登记一次</h2>
+<p>每种通知由发它的系统登记一次，写清楚下面几件事；发的一方和收的一方都引用这同一条登记，名字、格式不会对不上：</p>
+<table>
+  <tr><th>登记什么</th><th>说明</th></tr>
+  <tr><td>名字、归哪个系统</td><td>例：Atlas · 审批有结果。频道名由它生成，统一按「平台 · 系统 · 范围 · 名字」排，不会和别的系统撞</td></tr>
+  <tr><td>种类</td><td>失效或唤醒</td></tr>
+  <tr><td>范围</td><td>全平台的，还是某个企业的（消息里带企业编号，收的一方进入这个企业去处理）</td></tr>
+  <tr><td>带什么</td><td>只能是编号类的字段（企业、审批、流程、团队……）</td></tr>
+  <tr><td>兜底</td><td>失效类：缓存最多留多久；唤醒类：多久自己回查一次。必填</td></tr>
+</table>
+<p>现在登记的有：</p>
+<table>
+  <tr><th>系统 · 通知</th><th>种类</th><th>范围</th><th>带什么</th><th>兜底</th></tr>
+  <tr><td>Atlas · 审批有结果</td><td>唤醒</td><td>企业</td><td>审批</td><td>等待的一方 30 秒自己回库</td></tr>
+  <tr><td>Atlas · 系统功能模型改了</td><td>失效</td><td>企业</td><td>用途</td><td>60 秒</td></tr>
+  <tr><td>模型网关 · 配置改了</td><td>失效</td><td>全平台</td><td>企业</td><td>30 秒核对一次版本号</td></tr>
+  <tr><td>模型网关 · Key 改了</td><td>失效</td><td>全平台</td><td>要立刻作废的 Key 摘要</td><td>30 秒核对一次版本号</td></tr>
+  <tr><td>TeamFlow · 流程有新事件</td><td>唤醒</td><td>企业</td><td>流程</td><td>页面 15 秒自己回查</td></tr>
+  <tr><td>TeamFlow · 步骤有活</td><td>唤醒</td><td>企业</td><td>步骤</td><td>投递巡检 15 秒</td></tr>
+  <tr><td>TeamFlow · 团队成员变了</td><td>失效</td><td>企业</td><td>团队</td><td>30 秒</td></tr>
+</table>
+<p>
+  一种通知一个频道，不按编号开频道（不给每个审批、每个流程单开一个）：收到后在进程里按编号交给等它的那一方。
+  频道数量固定、好管，以后换成 Redis 集群也不用按前缀订阅。代价是每个副本都会收到这一类的全部消息，
+  但消息只有几十个字节，按现在的量（每秒最多几百条）可以忽略。
+</p>
+
+<h2 id="s6">6. 发：跟着数据库事务走</h2>
+<p>
+  通知要在<b>事务提交之后</b>才发：如果先发、后提交，别的副本收到提醒去库里查，可能还查不到新数据，以为什么都没变；
+  如果事务回滚了，提醒却已经发出去，就是谎报。组件让业务代码在写库的同时「登记一条要发的通知」，提交成功后统一发出，回滚就丢掉。
+</p>
+<div class="fig">
+<svg viewBox="0 0 1060 210" width="100%" role="img" aria-label="提交后再发">
+  <line x1="60" y1="60" x2="1000" y2="60" class="life"/>
+  <text x="20" y="64" class="s">副本 A</text>
+  <rect x="80" y="44" width="160" height="32" rx="4" class="c3"/><text x="92" y="65">加团队成员（未提交）</text>
+  <rect x="260" y="44" width="170" height="32" rx="4" class="c3"/><text x="272" y="65">登记：团队 7 变了</text>
+  <rect x="450" y="44" width="100" height="32" rx="4" class="c4"/><text x="466" y="65">提交</text>
+  <rect x="570" y="44" width="110" height="32" rx="4" class="c1"/><text x="584" y="65">统一发出</text>
+  <line x1="60" y1="150" x2="1000" y2="150" class="life"/>
+  <text x="20" y="154" class="s">副本 B</text>
+  <path class="ln" d="M625,76 L700,140" marker-end="url(#ar)"/>
+  <rect x="700" y="134" width="270" height="32" rx="4" class="c5"/><text x="712" y="155">清缓存 → 下次用时取到的是新的</text>
+  <text x="80" y="110" class="s">同一个事务里同一个东西改了好几次，只发一次；回滚了就一条都不发</text>
+  <text x="80" y="190" class="s">发不出去（Redis 暂时连不上）不影响这次写库成功，只记一笔；别的副本靠兜底知道</text>
+</svg>
+</div>
+<p class="cap">图 3 · 提交之后才发，回滚不发，发不出去不影响业务</p>
+<p>不在事务里的场景（比如模型网关管理端改完配置），也可以直接发，规矩相同：发不出去不报错，只记一笔。</p>
+
+<h2 id="s7">7. 收：应用只写「收到怎么办」</h2>
+<p>订阅的一方在启动时登记两件事，组件负责其余：</p>
+<ul>
+  <li><b>收到一条怎么办</b>：清这个团队的缓存、唤醒等这个审批的请求……</li>
+  <li><b>可能漏了怎么办</b>（补一次）：清整份缓存、让所有在等的都回库看一遍。</li>
+</ul>
+<p>组件负责的：</p>
+<table>
+  <tr><th>事情</th><th>做法</th></tr>
+  <tr><td>连接</td><td>一个进程只开一条订阅连接，所有通知共用（不挤占平时读写用的连接）</td></tr>
+  <tr><td>断线</td><td>自动重连、重新订阅，然后对每种通知调一次「补一次」</td></tr>
+  <tr><td>忙不过来</td><td>每种通知有一个有上限的待处理队列；满了不悄悄丢最旧的，而是清空队列、调一次「补一次」</td></tr>
+  <tr><td>处理出错</td><td>一个处理出错只记日志，不影响同一条消息的别的处理，也不影响后面的消息</td></tr>
+  <tr><td>企业范围</td><td>按企业的通知，处理时自动进入那个企业的上下文（和请求里一样，查询自动带企业条件）</td></tr>
+  <tr><td>兜底回查</td><td>唤醒类的等待：每隔登记的时间自己回库看一眼，不用应用写循环</td></tr>
+</table>
+
+<h2 id="s8">8. 出了故障会怎样</h2>
+<div class="fig">
+<svg viewBox="0 0 1060 250" width="100%" role="img" aria-label="故障与补救">
+  <line x1="40" y1="70" x2="1020" y2="70" class="life"/>
+  <text x="40" y="50" class="s">副本 B 的订阅连接</text>
+  <rect x="60" y="58" width="220" height="24" rx="4" class="c3"/><text x="72" y="75" class="s">正常收消息</text>
+  <rect x="290" y="58" width="200" height="24" rx="4" class="c5"/><text x="302" y="75" class="s">断了（Redis 切主、网络抖）</text>
+  <rect x="500" y="58" width="150" height="24" rx="4" class="c4"/><text x="512" y="75" class="s">重连、重新订阅</text>
+  <rect x="660" y="58" width="340" height="24" rx="4" class="c3"/><text x="672" y="75" class="s">正常收消息</text>
+  <path class="ln" d="M380,96 L380,120" marker-end="url(#ar)"/>
+  <text x="300" y="140" class="s">这段时间别的副本发的通知：B 收不到</text>
+  <path class="ln" d="M575,96 L575,170" marker-end="url(#ar)"/>
+  <rect x="470" y="172" width="300" height="56" rx="4" class="c1"/>
+  <text x="482" y="194" class="b">组件对每种通知调「补一次」</text>
+  <text x="482" y="214" class="s">清整份缓存 / 在等的都回库看一遍</text>
+  <text x="790" y="194" class="s">如果连重连都还没做到（一直断着）：</text>
+  <text x="790" y="214" class="s">靠兜底，最晚一个兜底周期后也会知道</text>
+</svg>
+</div>
+<p class="cap">图 4 · 漏收不靠运气：重连后补一次，一直断着靠兜底</p>
+<table>
+  <tr><th>故障</th><th>结果</th><th>最多晚多久生效</th></tr>
+  <tr><td>Redis 整个不可用</td><td>发的一方照常写库；收的一方连不上</td><td>兜底时间（比如团队级别缓存的 30 秒）</td></tr>
+  <tr><td>订阅连接断了又连上</td><td>重连后补一次</td><td>重连所需的几秒</td></tr>
+  <tr><td>某个副本处理不过来</td><td>队列满时补一次</td><td>几乎马上</td></tr>
+  <tr><td>副本重启、新副本加入</td><td>从启动到订阅好这一小段可能漏，所以第一次订阅好也补一次</td><td>几乎马上</td></tr>
+  <tr><td>对面没了、这边不知道（半开的连接）</td><td>订阅连接上隔一会儿问一声，连着三次没有回音就当断了重连，然后补一次</td><td>几十秒</td></tr>
+  <tr><td>发的一方刚写完库就挂了，没发出去</td><td>别人收不到这一条</td><td>兜底时间</td></tr>
+</table>
+<p>所以每种通知「最多晚多久生效」就等于它登记的兜底时间；缓存的过期时间、巡检的间隔直接引用这个数，不另写一份。</p>
+
+<h2 id="s9">9. 授权变更不走通知</h2>
+<p>
+  角色、数据权限在用户中心改，Atlas、知识库、TeamFlow、运营中心都缓存着授权快照。看上去正好用得上，但<b>不做</b>：
+  通知只在一个系统的几个副本之间发，不跨系统。
+</p>
+<ul>
+  <li><b>代价大</b>：用户中心现在不连 Redis。为了发一条提醒，让它和每个系统共用一个 Redis，系统之间就多了一条绕过接口的通道。</li>
+  <li><b>好处小</b>：各系统的授权缓存本来就短，靠过期就够——收回权限、停用账号，最晚在下表的时间之后生效。要更快，把对应的参数改小。</li>
+</ul>
+<table>
+  <tr><th>系统</th><th>缓存什么</th><th>最多晚多久</th></tr>
+  <tr><td>Atlas</td><td>授权快照</td><td>300 秒（系统参数，可以改）</td></tr>
+  <tr><td>知识库</td><td>授权快照 · 库级权限</td><td>30 秒 · 10 秒</td></tr>
+  <tr><td>TeamFlow</td><td>授权快照</td><td>30 秒；在 TeamFlow 里改团队成员的，马上</td></tr>
+  <tr><td>运营中心</td><td>模块级别</td><td>30 秒</td></tr>
+</table>
+
+<h2 id="s10">10. 单副本和测试</h2>
+<p>
+  组件有一个<b>进程内版本</b>，规矩和行为完全一样，只是不经过 Redis：单副本部署、本机开发、测试都用它，应用代码不用分两套写，
+  测试也不用传假 Redis。测试里还能模拟「断线」「处理不过来」，检查应用登记的「补一次」是否真的起作用。
+</p>
+
+<h2 id="s11">11. 看得见：指标和告警</h2>
+<table>
+  <tr><th>指标（按通知名）</th><th>用来发现什么</th></tr>
+  <tr><td>发出数、发送失败数</td><td>Redis 有问题、发的一方异常</td></tr>
+  <tr><td>收到数、处理出错数</td><td>某个处理有毛病</td></tr>
+  <tr><td>补一次的次数、原因（重连 / 积压）</td><td>连接不稳、某个副本处理不过来</td></tr>
+  <tr><td>订阅连接断开时长</td><td>告警：断开超过兜底时间，说明这段时间全靠兜底</td></tr>
+</table>
+
+<h2 id="s12">12. 以后怎么演进</h2>
+<ul>
+  <li><b>Redis 换成集群模式</b>：普通发布订阅在集群里会发给所有节点；改用分片版本，一种通知一个频道正好合适。应用不用改。</li>
+  <li><b>某种通知量变得很大</b>，或者开始要求「漏了也得补上那几条」：这一种单独换成事件流（可以从断点续读），登记的写法不变。</li>
+</ul>
+
+<h2 id="s13">13. 各系统怎么用</h2>
+<table>
+  <tr><th>系统</th><th>用在哪</th><th>收到</th><th>补一次</th></tr>
+  <tr><td>Atlas</td><td>在线审批：CLI 正等着用户点「允许」</td><td>回库看这一条审批</td><td>在等的都回库看一遍</td></tr>
+  <tr><td>Atlas</td><td>系统功能用的模型改了（摘要、标题、自动模式的判断）</td><td>清这个企业这个用途的缓存</td><td>清掉整份缓存</td></tr>
+  <tr><td>模型网关</td><td>模型、供应商账号、Key 改了</td><td>重取这个企业的配置；作废这几把 Key</td><td>核对全部企业的版本，清掉 Key 缓存</td></tr>
+  <tr><td>TeamFlow</td><td>流程页面的实时推送</td><td>从库里取新事件，推给开着这条流程的页面</td><td>开着的页面都去库里看一遍</td></tr>
+  <tr><td>TeamFlow</td><td>节点有活了，叫投递的来取</td><td>去锁这个节点，锁到的副本投递</td><td>跑一遍巡检</td></tr>
+  <tr><td>TeamFlow</td><td>团队成员变了</td><td>清这个团队的级别缓存</td><td>清掉整份缓存</td></tr>
+</table>
+<p>
+  其余带缓存的地方不用它：改动不是本系统做的（沙箱账户、MCP 网关的访问权限、模型平台的 Key 和清单），上游变了靠过期。
+</p>
+</main>
+</body>
+</html>

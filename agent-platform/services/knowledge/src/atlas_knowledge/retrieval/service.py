@@ -11,10 +11,10 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict, cast
 from uuid import UUID, uuid4
 
-from atlas_base import utcnow
+from atlas_base import iso, utcnow
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,8 +24,8 @@ from ..dataset.events import DatasetDeleted
 from ..dataset.fields import FieldDef
 from ..dataset.metadata import MetadataSchema
 from ..dataset.repository import DatasetRepository
-from ..dataset.retrieval_config import RetrievalConfig
-from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval
+from ..dataset.retrieval_config import RetrievalConfig, RetrievalSettings, RetrievalSettingsOut
+from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, RetrievalSource
 from ..db.models import Document as DocRow
 from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
@@ -42,6 +42,8 @@ from .target import IndexedDataset
 
 __all__ = ["KnowledgeRetrieval", "RetrieveResult", "on_dataset_deleted"]
 
+#: 检索范围和检索设置存在同一列里，用这个名字分开
+_SCOPE = "_scope"
 _THREAD = re.compile(r"thread:([0-9a-fA-F-]{36})")
 
 _MAX_QUERY = 2000
@@ -100,6 +102,10 @@ class RetrieveResult:
         return out
 
 
+#: 候选分段的结局：进了结果；排名靠后被截断；分数不到门槛；组装时分段已经不在；其他环节掉的
+type FunnelStatus = Literal["selected", "truncated", "below_threshold", "missing", "dropped"]
+
+
 class FunnelCell(TypedDict):
     """一个分段在一个环节里：最好名次、分数、命中了几个 point。"""
 
@@ -121,7 +127,7 @@ class FunnelRow(TypedDict):
     position: int | None
     title_path: list[str]
     content: str
-    status: str
+    status: FunnelStatus
     #: 掉在第几个环节
     dropped_at: int | None
     final_rank: int | None
@@ -156,17 +162,27 @@ class FunnelStage(TypedDict):
     count: int
 
 
+class FunnelScope(TypedDict):
+    """这次检索在什么范围里找：元数据过滤、按哪个时间点、含不含历史版本。"""
+
+    filter: dict[str, Any] | None
+    as_of: str | None
+    include_superseded: bool
+
+
 class FunnelOut(TypedDict):
     id: str
     query: str
-    source: str
+    source: RetrievalSource
     source_ref: str | None
     created_by: str
     created_at: str
     latency_ms: int
     trace_id: str | None
     trace_url: str | None
-    config: dict[str, Any]
+    config: RetrievalSettingsOut
+    #: 早先的检索没有记
+    scope: FunnelScope | None
     datasets: list[FunnelDataset]
     stages: list[FunnelStage]
     rows: list[FunnelRow]
@@ -193,7 +209,7 @@ class KnowledgeRetrieval:
         query: str,
         cfg: dict[str, Any] | None,
         *,
-        source: str,
+        source: RetrievalSource,
         source_ref: str | None,
         actor: str,
         single: bool,
@@ -323,9 +339,9 @@ class KnowledgeRetrieval:
                 created_by=actor,
                 config={
                     **eff,
-                    "_scope": {
+                    _SCOPE: {
                         "filter": user_filter,
-                        "as_of": opts.as_of.isoformat() if opts.as_of else None,
+                        "as_of": iso(opts.as_of),
                         "include_superseded": opts.include_superseded,
                     },
                 },
@@ -423,7 +439,7 @@ class KnowledgeRetrieval:
         query: str,
         retrieval_config: dict[str, Any] | None,
         *,
-        source: str,
+        source: RetrievalSource,
         source_ref: str | None = None,
         actor: str | None = None,
         auth_uid: str | None = None,
@@ -583,6 +599,7 @@ class KnowledgeRetrieval:
                 ),
                 None,
             )
+            status: FunnelStatus
             if final_rank is not None:
                 status = "selected"
             elif dropped_at is None:
@@ -622,11 +639,12 @@ class KnowledgeRetrieval:
             "source": row.source,
             "source_ref": row.source_ref,
             "created_by": row.created_by,
-            "created_at": row.created_at.isoformat(),
+            "created_at": iso(row.created_at),
             "latency_ms": row.latency_ms,
             "trace_id": row.trace_id,
             "trace_url": tpl.replace("{trace_id}", row.trace_id) if tpl and row.trace_id else None,
-            "config": row.config,
+            "config": cast(RetrievalSettings, {k: v for k, v in row.config.items() if k != _SCOPE}),
+            "scope": row.config.get(_SCOPE),
             "datasets": [{"id": u, "name": ds_names.get(UUID(u))} for u in row.dataset_uuids],
             "stages": [
                 {
@@ -649,7 +667,7 @@ class KnowledgeRetrieval:
 #: 并行的召回环节：一个分段只在其中一路出现是正常的，不算「掉」
 _PARALLEL = {"semantic", "full_text"}
 #: 掉在哪个环节 → 状态
-_DROP_STATUS = {
+_DROP_STATUS: dict[str, FunnelStatus] = {
     "threshold": "below_threshold",
     "final": "truncated",
     "assemble": "missing",

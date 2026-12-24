@@ -111,12 +111,15 @@ class FileAccessPolicy:
         return device
 
 
+#: 新增、修改、删除、改名
+type ChangeStatus = Literal["A", "M", "D", "R"]
+
+
 class ChangeEntry(BaseModel):
     """一条改动。删除的（D）只有路径，不能预览。"""
 
     path: str
-    #: A | M | D | R
-    status: str
+    status: ChangeStatus
     size: int | None = None
     modified_at: float | None = None
     version: str | None = None

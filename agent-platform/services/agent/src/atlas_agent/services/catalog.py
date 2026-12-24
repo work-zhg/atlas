@@ -261,8 +261,8 @@ class CatalogService:
                     )
         return out
 
-    async def _mcp_refs(self) -> list[tuple[str, dict[str, Any]]]:
-        out: list[tuple[str, dict[str, Any]]] = []
+    async def _mcp_refs(self) -> list[tuple[str, McpReferenceOut]]:
+        out: list[tuple[str, McpReferenceOut]] = []
         for agent, version in await self._current_specs():
             spec = version.spec or {}
             owners = [(None, spec)] + [
@@ -279,14 +279,14 @@ class CatalogService:
                     out.append(
                         (
                             server,
-                            {
-                                "agent_id": str(agent.agent_uuid),
-                                "agent_slug": agent.slug,
-                                "agent_name": agent.name,
-                                "agent_version": version.version,
-                                "subagent": sub_name,
-                                "tools": sorted(tools),
-                            },
+                            McpReferenceOut(
+                                agent_id=agent.agent_uuid,
+                                agent_slug=agent.slug,
+                                agent_name=agent.name,
+                                agent_version=version.version,
+                                subagent=sub_name,
+                                tools=sorted(tools),
+                            ),
                         )
                     )
         return out

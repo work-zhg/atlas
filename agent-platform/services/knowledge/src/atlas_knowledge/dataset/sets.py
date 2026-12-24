@@ -17,6 +17,8 @@ from collections.abc import Sequence
 from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
+from atlas_base import iso
+from atlas_ucclient import Level
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -33,10 +35,6 @@ MAX_MAINTAINERS = 20
 _TOP_K = (1, 20)
 
 
-def _ts(v: Any) -> str | None:
-    return v.isoformat() if v else None
-
-
 class Maintainer(TypedDict):
     id: str
     name: str
@@ -51,8 +49,8 @@ class KnowledgeSetOut(TypedDict):
     top_k: int
     maintainers: list[Maintainer]
     created_by: str
-    created_at: str | None
-    updated_at: str | None
+    created_at: str
+    updated_at: str
     #: 只算我能读的库
     dataset_count: int
     document_count: int
@@ -79,7 +77,7 @@ class KnowledgeSetService:
 
     @staticmethod
     def _manages(ks: KnowledgeSet, p: Principal, vis: Visibility) -> bool:
-        return p.auth_uid in ks.maintainers or vis.type_level == "OWNER"
+        return p.auth_uid in ks.maintainers or vis.type_level == Level.OWNER
 
     async def _load(self, set_uuid: UUID) -> KnowledgeSet:
         ks = await self._repo.set(set_uuid)
@@ -113,7 +111,7 @@ class KnowledgeSetService:
         rows = [
             ks
             for ks in await self._repo.sets(keyword=keyword)
-            if ks.uuid in by_set or self._manages(ks, p, vis) or vis.type_level != "NONE"
+            if ks.uuid in by_set or self._manages(ks, p, vis) or vis.type_level != Level.NONE
         ]
         return await self._out(rows, by_set, p, vis)
 
@@ -121,7 +119,7 @@ class KnowledgeSetService:
         ks = await self._load(set_uuid)
         vis = await self._rt.access.visible(p)
         datasets = await self._repo.visible(vis.clause, set_uuids=[set_uuid])
-        if not datasets and not self._manages(ks, p, vis) and vis.type_level == "NONE":
+        if not datasets and not self._manages(ks, p, vis) and vis.type_level == Level.NONE:
             raise NotFound("知识集不存在")
         return (await self._out([ks], {ks.uuid: datasets}, p, vis))[0]
 
@@ -150,8 +148,8 @@ class KnowledgeSetService:
                     "top_k": ks.top_k,
                     "maintainers": [{"id": u, "name": names.get(u, u)} for u in ks.maintainers],
                     "created_by": ks.created_by,
-                    "created_at": _ts(ks.created_at),
-                    "updated_at": _ts(ks.updated_at),
+                    "created_at": iso(ks.created_at),
+                    "updated_at": iso(ks.updated_at),
                     "dataset_count": len(mine),
                     "document_count": sum(docs.get(d.uuid, 0) for d in mine),
                     "can_manage": self._manages(ks, p, vis),

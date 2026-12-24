@@ -39,7 +39,7 @@ class ContextSummaryOut(TypedDict):
 
 class ThreadContextOut(TypedDict):
     #: 最近一次模型调用的上下文构成与用量：context.usage 事件的内容，还没调过模型是空
-    usage: dict[str, Any] | None
+    usage: Annotated[ContextUsage, SkipValidation] | None
     usage_at: str | None
     summary: ContextSummaryOut
     compaction_failures: int
@@ -87,7 +87,7 @@ class ContextPanel:
         summary = context.summary if context is not None else None
         upto = context.summary_upto if context is not None else None
         return {
-            "usage": dict(row.data) if row is not None else None,
+            "usage": cast(ContextUsage, row.data) if row is not None else None,
             "usage_at": row.ts.isoformat() if row is not None else None,
             "summary": {
                 "present": bool(summary),

@@ -16,67 +16,61 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
+from atlas_ucclient import Level
 from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Dataset
 from ..errors import Forbidden, NotFound
 from .auth import Principal
-from .perms import LEVEL_RANK, DataPermissions
+from .perms import DataPermissions
 
 __all__ = ["AccessControl", "DatasetAccess", "Visibility"]
 
 
-def _with_public(ds: Dataset, level: str) -> str:
+def _with_public(ds: Dataset, level: Level) -> Level:
     """公有的库：任何主体至少可读。"""
-    if ds.visibility == "public" and LEVEL_RANK.get(level, 0) < LEVEL_RANK["READ"]:
-        return "READ"
-    return level
+    return max(level, Level.READ) if ds.visibility == "public" else level
 
 
 class Visibility:
     """一次查询用户中心，得到列表过滤条件与每个库的级别（列表页要显示「我的权限」）。"""
 
-    def __init__(self, p: Principal, levels: dict[str, str], type_level: str) -> None:
+    def __init__(self, p: Principal, levels: dict[str, Level], type_level: Level) -> None:
         self.p = p
         self._levels = levels
-        self._type = type_level
-
-    @property
-    def type_level(self) -> str:
-        """「全部知识库」授权的级别（OWNER = 知识库管理员，也能管所有知识集）。"""
-        return self._type
+        #: 「全部知识库」授权的级别（OWNER = 知识库管理员，也能管所有知识集）
+        self.type_level = type_level
 
     @property
     def clause(self) -> ColumnElement[bool]:
-        if LEVEL_RANK[self._type] >= LEVEL_RANK["READ"]:
+        if self.type_level >= Level.READ:
             return true()
         readable = [UUID(i) for i in self._levels]
         public = Dataset.visibility == "public"
         return or_(public, Dataset.uuid.in_(readable)) if readable else public
 
-    def level(self, ds: Dataset) -> str:
-        own = self._levels.get(str(ds.uuid), "NONE")
-        return _with_public(ds, own if LEVEL_RANK[own] >= LEVEL_RANK[self._type] else self._type)
+    def level(self, ds: Dataset) -> Level:
+        return _with_public(ds, max(self._levels.get(str(ds.uuid), Level.NONE), self.type_level))
 
 
 class DatasetAccess:
-    def __init__(self, ds: Dataset, p: Principal, level: str) -> None:
+    def __init__(self, ds: Dataset, p: Principal, level: Level) -> None:
         self.ds = ds
         self.p = p
         self.level = level
 
     @property
     def is_admin(self) -> bool:
-        return self.level == "OWNER"
+        return self.level == Level.OWNER
 
     @property
     def can_read(self) -> bool:
-        return LEVEL_RANK[self.level] >= LEVEL_RANK["READ"]
+        return self.level >= Level.READ
 
     @property
     def can_write(self) -> bool:
-        return LEVEL_RANK[self.level] >= LEVEL_RANK["WRITE"]
+        return self.level >= Level.WRITE
 
     def require_write(self) -> None:
         if not self.can_write:
@@ -96,7 +90,7 @@ class AccessControl:
     async def visible(self, p: Principal) -> Visibility:
         """列表：用户中心里可读的库；有「全部知识库」授权则全部。"""
         levels, type_level = await self._perms.accessible(p.auth_uid, "READ")
-        return Visibility(p, levels, type_level)
+        return Visibility(p, {i: Level.of(v) for i, v in levels.items()}, Level.of(type_level))
 
     async def accesses(
         self, session: AsyncSession, dataset_uuids: Collection[UUID], p: Principal
@@ -107,7 +101,10 @@ class AccessControl:
         """
         rows = (await session.scalars(select(Dataset).where(Dataset.uuid.in_(dataset_uuids)))).all()
         levels = await self._perms.levels(p.auth_uid, [str(d.uuid) for d in rows])
-        return {d.uuid: DatasetAccess(d, p, _with_public(d, levels[str(d.uuid)])) for d in rows}
+        return {
+            d.uuid: DatasetAccess(d, p, _with_public(d, Level.of(levels[str(d.uuid)])))
+            for d in rows
+        }
 
     async def datasets(
         self, session: AsyncSession, dataset_uuids: Sequence[UUID], p: Principal
@@ -143,4 +140,4 @@ class AccessControl:
         ok = {d for d in dataset_ids if d in public}
         private = [d for d in dataset_ids if d not in public]
         levels = await self._perms.levels(subject, [str(d) for d in private])
-        return ok | {d for d in private if LEVEL_RANK[levels[str(d)]] >= LEVEL_RANK["READ"]}
+        return ok | {d for d in private if Level.of(levels[str(d)]) >= Level.READ}

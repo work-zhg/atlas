@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -135,6 +135,47 @@ TERMINAL_EVENTS: frozenset[EventType] = frozenset(
 
 #: 「这一段到此为止」的事件。执行器据此收尾，但不把 run 判死。
 SEGMENT_END_EVENTS: frozenset[EventType] = TERMINAL_EVENTS | {EventType.RUN_SUSPENDED}
+
+
+#: 用量按什么算的：模型返回的、估算的、CLI 上报的
+type UsageBasis = Literal["usage", "estimate", "cli"]
+
+
+class ContextThresholds(TypedDict):
+    """到多少 token 清旧的工具结果、压缩、提醒模型。空 = 这一档没开。"""
+
+    clear: int | None
+    compact: int
+    warn: int | None
+
+
+class ContextComposition(TypedDict):
+    """上下文里各部分占多少 token（估算）。"""
+
+    system: int
+    tools: int
+    summary: int
+    conversation: int
+    tool_results: int
+    attachments: int
+
+
+class ContextUsage(TypedDict):
+    """context.usage 事件的内容。CLI 智能体自己管上下文，只有前四项。"""
+
+    tokens: int
+    basis: UsageBasis
+    context_window: int
+    effective_window: int
+    #: 窗口是兜底的估计值：模型平台上这个模型没登记上下文窗口
+    window_assumed: NotRequired[bool]
+    input_tokens: NotRequired[int]
+    output_tokens: NotRequired[int]
+    thresholds: NotRequired[ContextThresholds]
+    composition: NotRequired[ContextComposition]
+    #: 这次随请求附带的提醒
+    attachments: NotRequired[list[str]]
+    compaction_disabled: NotRequired[bool]
 
 
 class TraceEvent(BaseModel):

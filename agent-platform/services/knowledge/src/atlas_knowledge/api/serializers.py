@@ -2,26 +2,43 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, cast
+
+from atlas_base import iso
+from atlas_ucclient import Level, LevelName
+from pydantic import SkipValidation
 
 from ..dataset.enhancements import Enhancements, normalize_enhancements
+from ..dataset.retrieval_config import RetrievalSettings, RetrievalSettingsOut
 from ..db.models import (
     ChildChunk,
+    ChildSource,
     Dataset,
+    DocForm,
     Document,
+    IndexingStatus,
     IndexVersion,
+    IndexVersionStatus,
     MetadataField,
+    MetadataType,
     ProcessRule,
+    ProcessRules,
     QueryLog,
+    RetrievalSource,
+    RuleMode,
     Segment,
+    SegmentStatus,
+    Visibility,
 )
+from ..parse.docir import ParseReport
 
 __all__ = ["child_out", "dataset_out", "document_out", "query_out", "rule_out", "segment_out"]
 
 
-def _ts(v: datetime | None) -> str | None:
-    return v.isoformat() if v else None
+#: 存着的解析报告。不校验：早先存的可能是另一些项
+type ParseReportOut = Annotated[ParseReport, SkipValidation]
+#: 存着的处理规则。不校验：按当时的写法存的
+type ProcessRulesOut = Annotated[ProcessRules, SkipValidation]
 
 
 class DatasetOut(TypedDict):
@@ -30,22 +47,23 @@ class DatasetOut(TypedDict):
     description: str
     icon: str
     set_id: str
-    visibility: str
+    visibility: Visibility
     owner_id: str
     embedding_provider: str | None
     embedding_model: str | None
-    retrieval_config: dict[str, Any]
+    retrieval_config: RetrievalSettingsOut
     enhancements: Enhancements
-    doc_form: str
+    doc_form: DocForm
     latest_process_rule_id: str | None
     created_by: str
-    created_at: str | None
-    updated_at: str | None
+    created_at: str
+    updated_at: str
     document_count: int
     word_count: int
     can_admin: NotRequired[bool]
     can_write: NotRequired[bool]
-    my_level: NotRequired[str]
+    #: 我对这个库的有效级别（公有的库至少 READ）
+    my_level: NotRequired[LevelName]
 
 
 def dataset_out(
@@ -53,12 +71,12 @@ def dataset_out(
     index: IndexVersion | None = None,
     *,
     stats: dict[str, int] | None = None,
-    level: str | None = None,
+    level: Level | None = None,
     can_write: bool | None = None,
     can_admin: bool | None = None,
 ) -> DatasetOut:
     """index：库在用的（active）索引版本，给出向量模型。
-    level：当前用户的有效级别（READ / WRITE / OWNER，来自用户中心数据权限）。"""
+    level：当前用户的有效级别（来自用户中心数据权限）。"""
     out: DatasetOut = {
         "id": str(ds.uuid),
         "name": ds.name,
@@ -70,25 +88,34 @@ def dataset_out(
         "owner_id": ds.owner_id,
         "embedding_provider": index.embedding_provider if index else None,
         "embedding_model": index.embedding_model if index else None,
-        "retrieval_config": ds.retrieval_config,
+        "retrieval_config": cast(RetrievalSettings, ds.retrieval_config),
         "enhancements": normalize_enhancements(ds.enhancements),
         "doc_form": ds.doc_form,
         "latest_process_rule_id": str(ds.latest_process_rule_uuid)
         if ds.latest_process_rule_uuid
         else None,
         "created_by": ds.created_by,
-        "created_at": _ts(ds.created_at),
-        "updated_at": _ts(ds.updated_at),
+        "created_at": iso(ds.created_at),
+        "updated_at": iso(ds.updated_at),
         "document_count": (stats or {}).get("document_count", 0),
         "word_count": (stats or {}).get("word_count", 0),
     }
     if level is not None:
-        out["my_level"] = level
+        out["my_level"] = level.code
     if can_write is not None:
         out["can_write"] = can_write
     if can_admin is not None:
         out["can_admin"] = can_admin
     return out
+
+
+class SourceFile(TypedDict, total=False):
+    """上传的原文件。"""
+
+    filename: str
+    size: int
+    mime: str | None
+    extension: str
 
 
 class DocumentOut(TypedDict):
@@ -97,15 +124,16 @@ class DocumentOut(TypedDict):
     batch: str
     position: int
     name: str
+    #: 眼下只有 upload_file（上传的文件，有原文件可以下载）
     data_source_type: str
-    data_source_info: dict[str, Any]
-    doc_form: str
-    indexing_status: str
+    data_source_info: SourceFile
+    doc_form: DocForm
+    indexing_status: IndexingStatus
     error: str | None
     enabled: bool
     archived: bool
     available: bool
-    parse_report: dict[str, Any] | None
+    parse_report: ParseReportOut | None
     metadata: dict[str, Any]
     version_group: str | None
     is_current: bool
@@ -121,7 +149,7 @@ class DocumentOut(TypedDict):
     completed_at: str | None
     paused_at: str | None
     created_by: str
-    created_at: str | None
+    created_at: str
 
 
 def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> DocumentOut:
@@ -133,41 +161,41 @@ def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> D
         "position": doc.position,
         "name": doc.name,
         "data_source_type": doc.data_source_type,
-        "data_source_info": {
-            k: v
-            for k, v in doc.data_source_info.items()
-            if k in ("filename", "size", "mime", "extension")
-        },
+        # 对象存储里的位置（object_key）不给
+        "data_source_info": cast(
+            SourceFile,
+            {k: v for k, v in doc.data_source_info.items() if k in SourceFile.__annotations__},
+        ),
         "doc_form": doc.doc_form,
         "indexing_status": doc.indexing_status,
         "error": doc.error,
         "enabled": doc.enabled,
         "archived": doc.archived,
         "available": doc.available,
-        "parse_report": doc.parse_report,
+        "parse_report": cast(ParseReport, doc.parse_report) if doc.parse_report else None,
         "metadata": doc.doc_metadata or {},
         "version_group": str(doc.version_group) if doc.version_group else None,
         "is_current": doc.is_current,
-        "valid_from": _ts(doc.valid_from),
-        "valid_to": _ts(doc.valid_to),
+        "valid_from": iso(doc.valid_from),
+        "valid_to": iso(doc.valid_to),
         "word_count": doc.word_count,
         "segment_count": total,
         "completed_segments": done,
         "indexing_latency": doc.indexing_latency,
-        "processing_started_at": _ts(doc.processing_started_at),
-        "parsing_completed_at": _ts(doc.parsing_completed_at),
-        "splitting_completed_at": _ts(doc.splitting_completed_at),
-        "completed_at": _ts(doc.completed_at),
-        "paused_at": _ts(doc.paused_at),
+        "processing_started_at": iso(doc.processing_started_at),
+        "parsing_completed_at": iso(doc.parsing_completed_at),
+        "splitting_completed_at": iso(doc.splitting_completed_at),
+        "completed_at": iso(doc.completed_at),
+        "paused_at": iso(doc.paused_at),
         "created_by": doc.created_by,
-        "created_at": _ts(doc.created_at),
+        "created_at": iso(doc.created_at),
     }
 
 
 class RuleOut(TypedDict):
     id: str
-    mode: str
-    rules: dict[str, Any]
+    mode: RuleMode
+    rules: ProcessRulesOut
 
 
 def rule_out(rule: ProcessRule | None) -> RuleOut | None:
@@ -183,7 +211,8 @@ class ChildOut(TypedDict):
     content: str
     context: str | None
     word_count: int
-    type: str
+    #: 切出来的，还是人手工加、改过的
+    type: ChildSource
 
 
 def child_out(c: ChildChunk) -> ChildOut:
@@ -210,12 +239,12 @@ class SegmentOut(TypedDict):
     word_count: int
     hit_count: int
     enabled: bool
-    status: str
+    status: SegmentStatus
     error: str | None
     created_by: str
     updated_by: str | None
-    created_at: str | None
-    updated_at: str | None
+    created_at: str
+    updated_at: str
     child_chunks: NotRequired[list[ChildOut]]
 
 
@@ -239,8 +268,8 @@ def segment_out(
         "error": seg.error,
         "created_by": seg.created_by,
         "updated_by": seg.updated_by,
-        "created_at": _ts(seg.created_at),
-        "updated_at": _ts(seg.updated_at),
+        "created_at": iso(seg.created_at),
+        "updated_at": iso(seg.updated_at),
     }
     if children is not None:
         out["child_chunks"] = [child_out(c) for c in children]
@@ -250,12 +279,12 @@ def segment_out(
 class QueryOut(TypedDict):
     id: str
     query: str
-    source: str
+    source: RetrievalSource
     source_ref: str | None
     hits: int
     retrieval_id: str | None
     created_by: str
-    created_at: str | None
+    created_at: str
 
 
 class FoundDocumentOut(DocumentOut):
@@ -273,8 +302,20 @@ def query_out(q: QueryLog) -> QueryOut:
         "hits": q.hits,
         "retrieval_id": str(q.retrieval_uuid) if q.retrieval_uuid else None,
         "created_by": q.created_by,
-        "created_at": _ts(q.created_at),
+        "created_at": iso(q.created_at),
     }
+
+
+class IndexProgress(TypedDict, total=False):
+    """索引版本建到哪了。"""
+
+    #: 已经写进去的文档数、向量数
+    documents: int
+    points: int
+    #: 建这个版本时还在入库的文档：等它们停下来补完才算建好
+    early: list[str]
+    #: 收尾时清掉的、文档已经删了的向量数
+    orphans_removed: int
 
 
 class IndexVersionOut(TypedDict):
@@ -283,12 +324,12 @@ class IndexVersionOut(TypedDict):
     embedding_provider: str
     embedding_model: str
     embedding_dim: int
-    status: str
+    status: IndexVersionStatus
     auto_activate: bool
-    progress: dict[str, Any] | None
+    progress: IndexProgress | None
     error: str | None
     created_by: str
-    created_at: str | None
+    created_at: str
     activated_at: str | None
 
 
@@ -301,11 +342,17 @@ def index_version_out(v: IndexVersion) -> IndexVersionOut:
         "embedding_dim": v.embedding_dim,
         "status": v.status,
         "auto_activate": v.auto_activate,
-        "progress": v.progress,
+        # 续跑用的位置（cursor）不给
+        "progress": cast(
+            IndexProgress,
+            {k: n for k, n in v.progress.items() if k in IndexProgress.__annotations__},
+        )
+        if v.progress
+        else None,
         "error": v.error,
         "created_by": v.created_by,
-        "created_at": _ts(v.created_at),
-        "activated_at": _ts(v.activated_at),
+        "created_at": iso(v.created_at),
+        "activated_at": iso(v.activated_at),
     }
 
 
@@ -313,7 +360,7 @@ class MetadataFieldOut(TypedDict):
     #: 内置字段没有编号
     id: str | None
     name: str
-    type: str
+    type: MetadataType
     description: str
     options: list[str]
     multi: bool

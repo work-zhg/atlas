@@ -632,7 +632,7 @@ export interface paths {
                     page?: number;
                     limit?: number;
                     keyword?: string | null;
-                    status?: string | null;
+                    status?: components["schemas"]["DocumentFilter"] | null;
                 };
                 header?: never;
                 path: {
@@ -1185,7 +1185,7 @@ export interface paths {
                 header?: never;
                 path: {
                     dataset_id: string;
-                    action: string;
+                    action: components["schemas"]["StatusAction"] | ("retry" | "delete");
                 };
                 cookie?: never;
             };
@@ -2343,13 +2343,13 @@ export interface components {
         };
         Body_indexing_estimate_v1_datasets_indexing_estimate_post: {
             file: string;
-            doc_form?: string;
+            doc_form?: components["schemas"]["DocForm"];
             process_rule?: string | null;
         };
         Body_upload_documents_v1_datasets__dataset_id__documents_post: {
             files: string[];
             process_rule?: string | null;
-            doc_form?: string | null;
+            doc_form?: components["schemas"]["DocForm"] | null;
             metadata?: string | null;
             valid_from?: string | null;
             valid_to?: string | null;
@@ -2376,15 +2376,15 @@ export interface components {
             content: string;
             context: string | null;
             word_count: number;
-            type: string;
+            type: components["schemas"]["ChildSource"];
         };
+        /** @enum {string} */
+        ChildSource: "automatic" | "customized";
         ChunkEstimate: {
             total_segments: number;
             total_words: number;
             preview: components["schemas"]["PreviewChunk"][];
-            rules: {
-                [key: string]: unknown;
-            };
+            rules: components["schemas"]["ProcessRules"];
         };
         ConfigOut: {
             key: string;
@@ -2418,8 +2418,8 @@ export interface components {
             description?: string | null;
             icon?: string | null;
             set_id?: string | null;
-            visibility?: ("public" | "private") | null;
-            permission?: string | null;
+            visibility?: components["schemas"]["Visibility"] | null;
+            permission?: components["schemas"]["SharingPresetName"] | null;
             members?: unknown[] | null;
             embedding_provider?: string | null;
             embedding_model?: string | null;
@@ -2429,7 +2429,7 @@ export interface components {
             enhancements?: {
                 [key: string]: unknown;
             } | null;
-            doc_form?: string | null;
+            doc_form?: components["schemas"]["DocForm"] | null;
         };
         DatasetCard: {
             id: string;
@@ -2441,7 +2441,7 @@ export interface components {
         };
         DatasetGrantsOut: {
             data: components["schemas"]["GrantInfo"][];
-            my_level: string;
+            my_level: components["schemas"]["LevelName"];
             can_manage: boolean;
         };
         DatasetOut: {
@@ -2450,24 +2450,22 @@ export interface components {
             description: string;
             icon: string;
             set_id: string;
-            visibility: string;
+            visibility: components["schemas"]["Visibility"];
             owner_id: string;
             embedding_provider: string | null;
             embedding_model: string | null;
-            retrieval_config: {
-                [key: string]: unknown;
-            };
+            retrieval_config: components["schemas"]["RetrievalSettingsOut"];
             enhancements: components["schemas"]["Enhancements"];
-            doc_form: string;
+            doc_form: components["schemas"]["DocForm"];
             latest_process_rule_id: string | null;
             created_by: string;
-            created_at: string | null;
-            updated_at: string | null;
+            created_at: string;
+            updated_at: string;
             document_count: number;
             word_count: number;
             can_admin?: boolean;
             can_write?: boolean;
-            my_level?: string;
+            my_level?: components["schemas"]["LevelName"];
         };
         DatasetPageOut: {
             data: components["schemas"]["DatasetOut"][];
@@ -2475,6 +2473,8 @@ export interface components {
             page: number;
             limit: number;
         };
+        /** @enum {string} */
+        DocForm: "text_model" | "hierarchical_model";
         DocumentCitations: {
             count: number;
             days: number | null;
@@ -2486,18 +2486,14 @@ export interface components {
             position: number;
             name: string;
             data_source_type: string;
-            data_source_info: {
-                [key: string]: unknown;
-            };
-            doc_form: string;
-            indexing_status: string;
+            data_source_info: components["schemas"]["SourceFile"];
+            doc_form: components["schemas"]["DocForm"];
+            indexing_status: components["schemas"]["IndexingStatus"];
             error: string | null;
             enabled: boolean;
             archived: boolean;
             available: boolean;
-            parse_report: {
-                [key: string]: unknown;
-            } | null;
+            parse_report: components["schemas"]["ParseReportOut"] | null;
             metadata: {
                 [key: string]: unknown;
             };
@@ -2515,18 +2511,17 @@ export interface components {
             completed_at: string | null;
             paused_at: string | null;
             created_by: string;
-            created_at: string | null;
+            created_at: string;
             process_rule: components["schemas"]["RuleOut"] | null;
             citations: components["schemas"]["DocumentCitations"];
         };
         DocumentDocirOut: {
-            report: {
-                [key: string]: unknown;
-            };
+            report: components["schemas"]["ParseReportOut"];
             docir: {
                 [key: string]: unknown;
             };
         };
+        DocumentFilter: ("available" | "disabled" | "archived") | components["schemas"]["IndexingStatus"];
         DocumentOut: {
             id: string;
             dataset_id: string;
@@ -2534,18 +2529,14 @@ export interface components {
             position: number;
             name: string;
             data_source_type: string;
-            data_source_info: {
-                [key: string]: unknown;
-            };
-            doc_form: string;
-            indexing_status: string;
+            data_source_info: components["schemas"]["SourceFile"];
+            doc_form: components["schemas"]["DocForm"];
+            indexing_status: components["schemas"]["IndexingStatus"];
             error: string | null;
             enabled: boolean;
             archived: boolean;
             available: boolean;
-            parse_report: {
-                [key: string]: unknown;
-            } | null;
+            parse_report: components["schemas"]["ParseReportOut"] | null;
             metadata: {
                 [key: string]: unknown;
             };
@@ -2563,7 +2554,7 @@ export interface components {
             completed_at: string | null;
             paused_at: string | null;
             created_by: string;
-            created_at: string | null;
+            created_at: string;
         };
         DocumentPageOut: {
             data: components["schemas"]["DocumentOut"][];
@@ -2584,7 +2575,8 @@ export interface components {
             document_ids: string[];
         };
         DocumentsUpdatedOut: {
-            result: string;
+            /** @constant */
+            result: "success";
             documents?: components["schemas"]["DocumentOut"][];
         };
         DocumentsUploadedOut: {
@@ -2597,6 +2589,12 @@ export interface components {
             document_id: string;
             document_name: string;
             same_as: components["schemas"]["DocumentRef"][];
+        };
+        /** @description 入库增强做了多少（segment/enhance.py）。 */
+        EnhanceStats: {
+            contextual: number;
+            table_summaries: number;
+            failed: number;
         };
         Enhancements: {
             contextual: boolean;
@@ -2611,18 +2609,14 @@ export interface components {
             position: number;
             name: string;
             data_source_type: string;
-            data_source_info: {
-                [key: string]: unknown;
-            };
-            doc_form: string;
-            indexing_status: string;
+            data_source_info: components["schemas"]["SourceFile"];
+            doc_form: components["schemas"]["DocForm"];
+            indexing_status: components["schemas"]["IndexingStatus"];
             error: string | null;
             enabled: boolean;
             archived: boolean;
             available: boolean;
-            parse_report: {
-                [key: string]: unknown;
-            } | null;
+            parse_report: components["schemas"]["ParseReportOut"] | null;
             metadata: {
                 [key: string]: unknown;
             };
@@ -2640,7 +2634,7 @@ export interface components {
             completed_at: string | null;
             paused_at: string | null;
             created_by: string;
-            created_at: string | null;
+            created_at: string;
             dataset_name: string;
         };
         FoundDocumentPageOut: {
@@ -2662,16 +2656,15 @@ export interface components {
         FunnelOut: {
             id: string;
             query: string;
-            source: string;
+            source: components["schemas"]["RetrievalSource"];
             source_ref: string | null;
             created_by: string;
             created_at: string;
             latency_ms: number;
             trace_id: string | null;
             trace_url: string | null;
-            config: {
-                [key: string]: unknown;
-            };
+            config: components["schemas"]["RetrievalSettingsOut"];
+            scope: components["schemas"]["FunnelScope"] | null;
             datasets: components["schemas"]["FunnelDataset"][];
             stages: components["schemas"]["FunnelStage"][];
             rows: components["schemas"]["FunnelRow"][];
@@ -2688,10 +2681,18 @@ export interface components {
             position: number | null;
             title_path: string[];
             content: string;
-            status: string;
+            status: components["schemas"]["FunnelStatus"];
             dropped_at: number | null;
             final_rank: number | null;
             cells: (components["schemas"]["FunnelCell"] | null)[];
+        };
+        /** @description 这次检索在什么范围里找：元数据过滤、按哪个时间点、含不含历史版本。 */
+        FunnelScope: {
+            filter: {
+                [key: string]: unknown;
+            } | null;
+            as_of: string | null;
+            include_superseded: boolean;
         };
         FunnelStage: {
             name: string;
@@ -2703,10 +2704,11 @@ export interface components {
             };
             count: number;
         };
+        /** @enum {string} */
+        FunnelStatus: "selected" | "truncated" | "below_threshold" | "missing" | "dropped";
         /** @description 共享（用户中心数据权限）：READ 只读 / WRITE 读写 / OWNER 所有者。 */
         GrantBody: {
-            /** @enum {string} */
-            level: "READ" | "WRITE" | "OWNER";
+            level: components["schemas"]["GrantLevel"];
             subjects: components["schemas"]["GrantSubjectInput"][];
             include_sub?: boolean;
         };
@@ -2724,7 +2726,7 @@ export interface components {
         /** @enum {string} */
         GrantOrigin: "api" | "manual";
         GrantPatch: {
-            level?: ("READ" | "WRITE" | "OWNER") | null;
+            level?: components["schemas"]["GrantLevel"] | null;
             include_sub?: boolean | null;
         };
         /** @description 授给谁：人（含数字员工）或部门。 */
@@ -2756,6 +2758,13 @@ export interface components {
             } | null;
             index_version_id?: string | null;
         };
+        /** @description 索引版本建到哪了。 */
+        IndexProgress: {
+            documents?: number;
+            points?: number;
+            early?: string[];
+            orphans_removed?: number;
+        };
         IndexVersionBody: {
             embedding_provider?: string;
             embedding_model: string;
@@ -2767,19 +2776,25 @@ export interface components {
             embedding_provider: string;
             embedding_model: string;
             embedding_dim: number;
-            status: string;
+            status: components["schemas"]["IndexVersionStatus"];
             auto_activate: boolean;
-            progress: {
-                [key: string]: unknown;
-            } | null;
+            progress: components["schemas"]["IndexProgress"] | null;
             error: string | null;
             created_by: string;
-            created_at: string | null;
+            created_at: string;
             activated_at: string | null;
         };
+        /** @enum {string} */
+        IndexVersionStatus: "building" | "ready" | "active" | "retired" | "deleted" | "failed";
         IndexVersionsOut: {
             data: components["schemas"]["IndexVersionOut"][];
         };
+        /**
+         * @description 文档入库状态（同 Dify documents.indexing_status）。只在这里定义一次（Demo 式代码排查 #8）：
+         *     排队 → 解析 → 分段 → 写索引 → 完成；进行中的能暂停，出错的能重试，暂停的能继续（回到排队）。
+         * @enum {string}
+         */
+        IndexingStatus: "waiting" | "parsing" | "splitting" | "indexing" | "completed" | "error" | "paused";
         InstanceJobOut: {
             type: string;
             description: string;
@@ -2821,28 +2836,19 @@ export interface components {
             /** @description 全部实例，含回应这个请求的 */
             instances: components["schemas"]["InstanceOut"][];
         };
+        KeywordSetting: {
+            keyword_weight: number;
+        };
         KnowledgeMetaOut: {
             supported_extensions: string[];
             upload_max_bytes: number;
             max_segmentation_length: number;
-            automatic_rules: {
-                [key: string]: unknown;
-            };
-            hierarchical_default_rules: {
-                [key: string]: unknown;
-            };
-            structure_text_defaults: {
-                [key: string]: unknown;
-            };
-            default_retrieval_config: {
-                [key: string]: unknown;
-            };
-            embedding_models: {
-                [key: string]: string;
-            }[];
-            rerank_models: {
-                [key: string]: string;
-            }[];
+            automatic_rules: components["schemas"]["ProcessRules"];
+            hierarchical_default_rules: components["schemas"]["ProcessRules"];
+            structure_text_defaults: components["schemas"]["StructureRule"];
+            default_retrieval_config: components["schemas"]["RetrievalSettings"];
+            embedding_models: components["schemas"]["ModelOption"][];
+            rerank_models: components["schemas"]["ModelOption"][];
             operations: string[];
             trace_url_template: string | null;
         };
@@ -2854,19 +2860,21 @@ export interface components {
             top_k: number;
             maintainers: components["schemas"]["Maintainer"][];
             created_by: string;
-            created_at: string | null;
-            updated_at: string | null;
+            created_at: string;
+            updated_at: string;
             dataset_count: number;
             document_count: number;
             can_manage: boolean;
         };
+        /** @enum {string} */
+        LevelName: "NONE" | "READ" | "WRITE" | "OWNER";
         Maintainer: {
             id: string;
             name: string;
         };
         MetadataFieldBody: {
             name: string;
-            type?: string;
+            type?: components["schemas"]["MetadataType"];
             description?: string;
             options?: string[] | null;
             multi?: boolean;
@@ -2875,7 +2883,7 @@ export interface components {
         MetadataFieldOut: {
             id: string | null;
             name: string;
-            type: string;
+            type: components["schemas"]["MetadataType"];
             description: string;
             options: string[];
             multi: boolean;
@@ -2885,8 +2893,36 @@ export interface components {
         MetadataFieldsOut: {
             data: components["schemas"]["MetadataFieldOut"][];
         };
+        /** @enum {string} */
+        MetadataType: "string" | "number" | "date" | "enum";
+        /** @description 能选的一个向量模型 / 重排模型。 */
+        ModelOption: {
+            provider: string;
+            model: string;
+        };
+        /** @enum {string} */
+        ParentMode: "structure" | "paragraph" | "full_doc";
+        /** @description 解析质量。各格式给得出的项不同；随文档存成 JSON，控制台标出警告，不卡入库、不卡检索。 */
+        ParseReportOut: {
+            parser?: string;
+            pages?: number;
+            two_column_pages?: number;
+            scanned_pages?: number[];
+            empty_pages?: number[];
+            garbled_ratio?: number;
+            headings?: number;
+            tables?: number;
+            images?: number;
+            header_footer_removed?: string[];
+            warnings?: string[];
+            enhance?: components["schemas"]["EnhanceStats"];
+        };
         PlatformCapacityOut: {
             usage: components["schemas"]["UsageOut"];
+        };
+        PreProcessingRule: {
+            id: string;
+            enabled: boolean;
         };
         PreviewChunk: {
             content: string;
@@ -2895,15 +2931,33 @@ export interface components {
             child_chunks?: string[];
             child_count?: number;
         };
+        /** @description 一份处理规则。有哪几项看分段结构和 mode（segment/index_processor.py）。 */
+        ProcessRules: {
+            pre_processing_rules: components["schemas"]["PreProcessingRule"][];
+            segmentation?: components["schemas"]["SegmentationRule"];
+            structure?: components["schemas"]["StructureRule"];
+            parent_mode?: components["schemas"]["ParentMode"];
+            subchunk_segmentation?: components["schemas"]["SegmentationRule"];
+            parser?: string;
+        };
+        /** @description 一份处理规则。有哪几项看分段结构和 mode（segment/index_processor.py）。 */
+        ProcessRulesOut: {
+            pre_processing_rules: components["schemas"]["PreProcessingRule"][];
+            segmentation?: components["schemas"]["SegmentationRule"];
+            structure?: components["schemas"]["StructureRule"];
+            parent_mode?: components["schemas"]["ParentMode"];
+            subchunk_segmentation?: components["schemas"]["SegmentationRule"];
+            parser?: string;
+        };
         QueryOut: {
             id: string;
             query: string;
-            source: string;
+            source: components["schemas"]["RetrievalSource"];
             source_ref: string | null;
             hits: number;
             retrieval_id: string | null;
             created_by: string;
-            created_at: string | null;
+            created_at: string;
         };
         QueryPageOut: {
             data: components["schemas"]["QueryOut"][];
@@ -2953,6 +3007,16 @@ export interface components {
             valid_to?: string | null;
             is_current?: boolean | null;
         };
+        RerankWeights: {
+            vector_setting: components["schemas"]["VectorSetting"];
+            keyword_setting: components["schemas"]["KeywordSetting"];
+        };
+        /** @enum {string} */
+        RerankingMode: "reranking_model" | "weighted_score";
+        RerankingModel: {
+            provider: string;
+            model: string;
+        };
         ResegmentBody: {
             process_rule?: {
                 [key: string]: unknown;
@@ -2962,6 +3026,50 @@ export interface components {
             batch: string;
             documents: components["schemas"]["DocumentOut"][];
         };
+        /** @description 一份补全了的检索设置。每一项是什么意思见 DEFAULT_RETRIEVAL_CONFIG。 */
+        RetrievalSettings: {
+            search_method: components["schemas"]["SearchMethod"];
+            top_k: number;
+            score_threshold_enabled: boolean;
+            score_threshold: number;
+            reranking_enable: boolean;
+            reranking_mode: components["schemas"]["RerankingMode"];
+            reranking_model: components["schemas"]["RerankingModel"];
+            weights: components["schemas"]["RerankWeights"];
+            multi_query: boolean;
+            adaptive_multi_query_threshold: number;
+            hyde: boolean;
+            decompose: boolean;
+            filter_extraction: boolean;
+            routing_threshold: number;
+            max_per_document: number;
+            mmr_enable: boolean;
+            mmr_lambda: number;
+            merge_adjacent: boolean;
+        };
+        /** @description 一份补全了的检索设置。每一项是什么意思见 DEFAULT_RETRIEVAL_CONFIG。 */
+        RetrievalSettingsOut: {
+            search_method: components["schemas"]["SearchMethod"];
+            top_k: number;
+            score_threshold_enabled: boolean;
+            score_threshold: number;
+            reranking_enable: boolean;
+            reranking_mode: components["schemas"]["RerankingMode"];
+            reranking_model: components["schemas"]["RerankingModel"];
+            weights: components["schemas"]["RerankWeights"];
+            multi_query: boolean;
+            adaptive_multi_query_threshold: number;
+            hyde: boolean;
+            decompose: boolean;
+            filter_extraction: boolean;
+            routing_threshold: number;
+            max_per_document: number;
+            mmr_enable: boolean;
+            mmr_lambda: number;
+            merge_adjacent: boolean;
+        };
+        /** @enum {string} */
+        RetrievalSource: "hit_testing" | "agent" | "api" | "mcp";
         /** @description 按库（dataset_ids）或按名称（knowledge_set、knowledge_bases），二选一。 */
         RetrieveBody: {
             history?: {
@@ -3017,13 +3125,15 @@ export interface components {
             to_version: number;
             expected_version: number;
         };
+        /** @enum {string} */
+        RuleMode: "automatic" | "custom" | "structure" | "hierarchical";
         RuleOut: {
             id: string;
-            mode: string;
-            rules: {
-                [key: string]: unknown;
-            };
+            mode: components["schemas"]["RuleMode"];
+            rules: components["schemas"]["ProcessRulesOut"];
         };
+        /** @enum {string} */
+        SearchMethod: "semantic_search" | "full_text_search" | "hybrid_search";
         SegmentBody: {
             content?: string | null;
             enabled?: boolean | null;
@@ -3047,12 +3157,12 @@ export interface components {
             word_count: number;
             hit_count: number;
             enabled: boolean;
-            status: string;
+            status: components["schemas"]["SegmentStatus"];
             error: string | null;
             created_by: string;
             updated_by: string | null;
-            created_at: string | null;
-            updated_at: string | null;
+            created_at: string;
+            updated_at: string;
             child_chunks?: components["schemas"]["ChildOut"][];
         };
         SegmentPageOut: {
@@ -3060,7 +3170,14 @@ export interface components {
             total: number;
             page: number;
             limit: number;
-            doc_form: string;
+            doc_form: components["schemas"]["DocForm"];
+        };
+        /** @enum {string} */
+        SegmentStatus: "waiting" | "indexing" | "completed" | "error";
+        SegmentationRule: {
+            separator: string;
+            max_tokens: number;
+            chunk_overlap: number;
         };
         SetBody: {
             name?: string | null;
@@ -3090,6 +3207,23 @@ export interface components {
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
+        /** @enum {string} */
+        SharingPresetName: "only_me" | "all_team" | "partial_members";
+        /** @description 上传的原文件。 */
+        SourceFile: {
+            filename?: string;
+            size?: number;
+            mime?: string | null;
+            extension?: string;
+        };
+        /** @enum {string} */
+        StatusAction: "enable" | "disable" | "archive" | "un_archive";
+        StructureRule: {
+            max_heading_level: number;
+            max_length: number;
+            min_length: number;
+            semantic_split?: boolean;
+        };
         /** @enum {string} */
         SubjectType: "USER" | "DEPT";
         SupersedeBody: {
@@ -3144,11 +3278,16 @@ export interface components {
         UserStatus: "active" | "disabled";
         /** @enum {string} */
         UserType: "human" | "digital";
+        VectorSetting: {
+            vector_weight: number;
+        };
         VersionHint: {
             document_id: string;
             document_name: string;
             older: components["schemas"]["DocumentRef"][];
         };
+        /** @enum {string} */
+        Visibility: "public" | "private";
     };
     responses: never;
     parameters: never;
@@ -3163,6 +3302,7 @@ export type CapacityOut = components['schemas']['CapacityOut'];
 export type ChildBody = components['schemas']['ChildBody'];
 export type ChildHit = components['schemas']['ChildHit'];
 export type ChildOut = components['schemas']['ChildOut'];
+export type ChildSource = components['schemas']['ChildSource'];
 export type ChunkEstimate = components['schemas']['ChunkEstimate'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
@@ -3171,9 +3311,11 @@ export type DatasetCard = components['schemas']['DatasetCard'];
 export type DatasetGrantsOut = components['schemas']['DatasetGrantsOut'];
 export type DatasetOut = components['schemas']['DatasetOut'];
 export type DatasetPageOut = components['schemas']['DatasetPageOut'];
+export type DocForm = components['schemas']['DocForm'];
 export type DocumentCitations = components['schemas']['DocumentCitations'];
 export type DocumentDetailOut = components['schemas']['DocumentDetailOut'];
 export type DocumentDocirOut = components['schemas']['DocumentDocirOut'];
+export type DocumentFilter = components['schemas']['DocumentFilter'];
 export type DocumentOut = components['schemas']['DocumentOut'];
 export type DocumentPageOut = components['schemas']['DocumentPageOut'];
 export type DocumentRef = components['schemas']['DocumentRef'];
@@ -3182,6 +3324,7 @@ export type DocumentsBody = components['schemas']['DocumentsBody'];
 export type DocumentsUpdatedOut = components['schemas']['DocumentsUpdatedOut'];
 export type DocumentsUploadedOut = components['schemas']['DocumentsUploadedOut'];
 export type DuplicateHint = components['schemas']['DuplicateHint'];
+export type EnhanceStats = components['schemas']['EnhanceStats'];
 export type Enhancements = components['schemas']['Enhancements'];
 export type FoundDocumentOut = components['schemas']['FoundDocumentOut'];
 export type FoundDocumentPageOut = components['schemas']['FoundDocumentPageOut'];
@@ -3189,7 +3332,9 @@ export type FunnelCell = components['schemas']['FunnelCell'];
 export type FunnelDataset = components['schemas']['FunnelDataset'];
 export type FunnelOut = components['schemas']['FunnelOut'];
 export type FunnelRow = components['schemas']['FunnelRow'];
+export type FunnelScope = components['schemas']['FunnelScope'];
 export type FunnelStage = components['schemas']['FunnelStage'];
+export type FunnelStatus = components['schemas']['FunnelStatus'];
 export type GrantBody = components['schemas']['GrantBody'];
 export type GrantInfo = components['schemas']['GrantInfo'];
 export type GrantLevel = components['schemas']['GrantLevel'];
@@ -3198,20 +3343,32 @@ export type GrantPatch = components['schemas']['GrantPatch'];
 export type GrantSubject = components['schemas']['GrantSubject'];
 export type GrantSubjectInput = components['schemas']['GrantSubjectInput'];
 export type HitTestingBody = components['schemas']['HitTestingBody'];
+export type IndexProgress = components['schemas']['IndexProgress'];
 export type IndexVersionBody = components['schemas']['IndexVersionBody'];
 export type IndexVersionOut = components['schemas']['IndexVersionOut'];
+export type IndexVersionStatus = components['schemas']['IndexVersionStatus'];
 export type IndexVersionsOut = components['schemas']['IndexVersionsOut'];
+export type IndexingStatus = components['schemas']['IndexingStatus'];
 export type InstanceJobOut = components['schemas']['InstanceJobOut'];
 export type InstanceOut = components['schemas']['InstanceOut'];
 export type JobsOut = components['schemas']['JobsOut'];
+export type KeywordSetting = components['schemas']['KeywordSetting'];
 export type KnowledgeMetaOut = components['schemas']['KnowledgeMetaOut'];
 export type KnowledgeSetOut = components['schemas']['KnowledgeSetOut'];
+export type LevelName = components['schemas']['LevelName'];
 export type Maintainer = components['schemas']['Maintainer'];
 export type MetadataFieldBody = components['schemas']['MetadataFieldBody'];
 export type MetadataFieldOut = components['schemas']['MetadataFieldOut'];
 export type MetadataFieldsOut = components['schemas']['MetadataFieldsOut'];
+export type MetadataType = components['schemas']['MetadataType'];
+export type ModelOption = components['schemas']['ModelOption'];
+export type ParentMode = components['schemas']['ParentMode'];
+export type ParseReportOut = components['schemas']['ParseReportOut'];
 export type PlatformCapacityOut = components['schemas']['PlatformCapacityOut'];
+export type PreProcessingRule = components['schemas']['PreProcessingRule'];
 export type PreviewChunk = components['schemas']['PreviewChunk'];
+export type ProcessRules = components['schemas']['ProcessRules'];
+export type ProcessRulesOut = components['schemas']['ProcessRulesOut'];
 export type QueryOut = components['schemas']['QueryOut'];
 export type QueryPageOut = components['schemas']['QueryPageOut'];
 export type QuotaIn = components['schemas']['QuotaIn'];
@@ -3223,22 +3380,36 @@ export type ReadableSet = components['schemas']['ReadableSet'];
 export type ReadableSetsBody = components['schemas']['ReadableSetsBody'];
 export type ReadableSetsOut = components['schemas']['ReadableSetsOut'];
 export type RenameBody = components['schemas']['RenameBody'];
+export type RerankWeights = components['schemas']['RerankWeights'];
+export type RerankingMode = components['schemas']['RerankingMode'];
+export type RerankingModel = components['schemas']['RerankingModel'];
 export type ResegmentBody = components['schemas']['ResegmentBody'];
 export type ResegmentedOut = components['schemas']['ResegmentedOut'];
+export type RetrievalSettings = components['schemas']['RetrievalSettings'];
+export type RetrievalSettingsOut = components['schemas']['RetrievalSettingsOut'];
+export type RetrievalSource = components['schemas']['RetrievalSource'];
 export type RetrieveBody = components['schemas']['RetrieveBody'];
 export type RetrieveResultOut = components['schemas']['RetrieveResultOut'];
 export type RetrievedSegmentOut = components['schemas']['RetrievedSegmentOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
+export type RuleMode = components['schemas']['RuleMode'];
 export type RuleOut = components['schemas']['RuleOut'];
+export type SearchMethod = components['schemas']['SearchMethod'];
 export type SegmentBody = components['schemas']['SegmentBody'];
 export type SegmentOut = components['schemas']['SegmentOut'];
 export type SegmentPageOut = components['schemas']['SegmentPageOut'];
+export type SegmentStatus = components['schemas']['SegmentStatus'];
+export type SegmentationRule = components['schemas']['SegmentationRule'];
 export type SetBody = components['schemas']['SetBody'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetsOut = components['schemas']['SetsOut'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupStatus = components['schemas']['SetupStatus'];
+export type SharingPresetName = components['schemas']['SharingPresetName'];
+export type SourceFile = components['schemas']['SourceFile'];
+export type StatusAction = components['schemas']['StatusAction'];
+export type StructureRule = components['schemas']['StructureRule'];
 export type SubjectType = components['schemas']['SubjectType'];
 export type SupersedeBody = components['schemas']['SupersedeBody'];
 export type SupersedePair = components['schemas']['SupersedePair'];
@@ -3252,6 +3423,8 @@ export type TenantUsageOut = components['schemas']['TenantUsageOut'];
 export type UsageOut = components['schemas']['UsageOut'];
 export type UserStatus = components['schemas']['UserStatus'];
 export type UserType = components['schemas']['UserType'];
+export type VectorSetting = components['schemas']['VectorSetting'];
 export type VersionHint = components['schemas']['VersionHint'];
+export type Visibility = components['schemas']['Visibility'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

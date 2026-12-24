@@ -8,11 +8,11 @@ import asyncio
 import json
 import logging
 import re
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from atlas_ucclient.models import GrantInfo
+from atlas_ucclient import GrantInfo, GrantLevel, Level, LevelName
 from fastapi import APIRouter, Depends, File, Form, Query, Response
 from fastapi import UploadFile as FastUploadFile
 from pydantic import BaseModel, Field
@@ -20,14 +20,23 @@ from pydantic import BaseModel, Field
 from ..access.auth import verified_tenant
 from ..access.permission import DatasetAccess
 from ..access.perms import Grant
-from ..dataset.datasets import DatasetService
+from ..dataset.datasets import DatasetService, SharingPresetName
 from ..dataset.fields import BUILTIN_FIELDS
-from ..dataset.retrieval_config import DEFAULT_RETRIEVAL_CONFIG
-from ..db.models import Document
+from ..dataset.retrieval_config import DEFAULT_RETRIEVAL_CONFIG, RetrievalSettings
+from ..db.models import (
+    DocForm,
+    Document,
+    MetadataType,
+    ProcessRules,
+    StructureRule,
+    Visibility,
+)
 from ..document.documents import (
     ChunkEstimate,
+    DocumentFilter,
     DocumentService,
     DuplicateHint,
+    StatusAction,
     UploadFile,
     VersionHint,
 )
@@ -36,6 +45,7 @@ from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
 from ..models.model_platform import ServiceKeys, parse_client
 from ..parse import SUPPORTED_EXTENSIONS
+from ..parse.docir import ParseReport
 from ..retrieval.retention import RETRIEVAL_LOG_DAYS
 from ..retrieval.service import KnowledgeRetrieval
 from ..runtime import Runtime
@@ -53,6 +63,7 @@ from .serializers import (
     FoundDocumentOut,
     IndexVersionOut,
     MetadataFieldOut,
+    ParseReportOut,
     RuleOut,
     SegmentOut,
     child_out,
@@ -100,16 +111,23 @@ async def _remote_options(rt: Runtime) -> tuple[list[str], list[str]]:
     )
 
 
+class ModelOption(TypedDict):
+    """能选的一个向量模型 / 重排模型。"""
+
+    provider: str
+    model: str
+
+
 class KnowledgeMetaOut(TypedDict):
     supported_extensions: list[str]
     upload_max_bytes: int
     max_segmentation_length: int
-    automatic_rules: dict[str, Any]
-    hierarchical_default_rules: dict[str, Any]
-    structure_text_defaults: dict[str, Any]
-    default_retrieval_config: dict[str, Any]
-    embedding_models: list[dict[str, str]]
-    rerank_models: list[dict[str, str]]
+    automatic_rules: ProcessRules
+    hierarchical_default_rules: ProcessRules
+    structure_text_defaults: StructureRule
+    default_retrieval_config: RetrievalSettings
+    embedding_models: list[ModelOption]
+    rerank_models: list[ModelOption]
     operations: list[str]
     trace_url_template: str | None
 
@@ -130,11 +148,11 @@ async def meta(rt: RuntimeDep, p: PrincipalDep) -> KnowledgeMetaOut:
         "default_retrieval_config": DEFAULT_RETRIEVAL_CONFIG,
         "embedding_models": [
             {"provider": "fastembed", "model": rt.settings.embedding_model},
-            *({"provider": "openai_compatible", "model": m} for m in embeddings),
+            *[ModelOption(provider="openai_compatible", model=m) for m in embeddings],
         ],
         "rerank_models": [
             {"provider": "fastembed", "model": rt.settings.rerank_model},
-            *({"provider": rerank_provider, "model": m} for m in rerankers),
+            *[ModelOption(provider=rerank_provider, model=m) for m in rerankers],
         ],
         "operations": sorted(p.operations & {"kb:create"}),
         "trace_url_template": rt.settings.trace_url_template or None,
@@ -150,14 +168,14 @@ class DatasetBody(BaseModel):
     icon: str | None = None
     #: 所属知识集（新建时必须是它的维护人；改 = 移到别的知识集）
     set_id: UUID | None = None
-    visibility: Literal["public", "private"] | None = None
-    permission: str | None = None
+    visibility: Visibility | None = None
+    permission: SharingPresetName | None = None
     members: list[Any] | None = None
     embedding_provider: str | None = None
     embedding_model: str | None = None
     retrieval_config: dict[str, Any] | None = None
     enhancements: dict[str, Any] | None = None
-    doc_form: str | None = None
+    doc_form: DocForm | None = None
 
 
 class GrantSubject(BaseModel):
@@ -168,13 +186,13 @@ class GrantSubject(BaseModel):
 class GrantBody(BaseModel):
     """共享（用户中心数据权限）：READ 只读 / WRITE 读写 / OWNER 所有者。"""
 
-    level: Literal["READ", "WRITE", "OWNER"]
+    level: GrantLevel
     subjects: list[GrantSubject] = Field(min_length=1)
     include_sub: bool = True
 
 
 class GrantPatch(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"] | None = None
+    level: GrantLevel | None = None
     include_sub: bool | None = None
 
 
@@ -236,7 +254,7 @@ async def create_dataset(
     svc = DatasetService(session, rt)
     ds = await svc.create(p, body.model_dump(exclude_unset=True))
     active = await IndexVersions.active(session, ds.uuid)
-    return dataset_out(ds, active, level="OWNER", can_write=True, can_admin=True)
+    return dataset_out(ds, active, level=Level.OWNER, can_write=True, can_admin=True)
 
 
 @router.get("/datasets/{dataset_id}")
@@ -288,7 +306,7 @@ async def delete_dataset(
 
 class DatasetGrantsOut(TypedDict):
     data: list[GrantInfo]
-    my_level: str
+    my_level: LevelName
     can_manage: bool
 
 
@@ -301,7 +319,7 @@ async def list_grants(
     access = await svc.access(dataset_id, p)
     return {
         "data": await svc.grants(access),
-        "my_level": access.level,
+        "my_level": access.level.code,
         "can_manage": access.is_admin,
     }
 
@@ -406,7 +424,7 @@ async def delete_index_version(
 
 class MetadataFieldBody(BaseModel):
     name: str
-    type: str = "string"
+    type: MetadataType = "string"
     description: str = ""
     options: list[str] | None = None
     multi: bool = False
@@ -489,7 +507,7 @@ async def indexing_estimate(
     rt: RuntimeDep,
     p: PrincipalDep,
     file: Annotated[FastUploadFile, File()],
-    doc_form: Annotated[str, Form()] = "text_model",
+    doc_form: Annotated[DocForm, Form()] = "text_model",
     process_rule: Annotated[str | None, Form()] = None,
 ) -> ChunkEstimate:
     (f,) = await _files([file])
@@ -513,7 +531,7 @@ async def upload_documents(
     p: PrincipalDep,
     files: Annotated[list[FastUploadFile], File()],
     process_rule: Annotated[str | None, Form()] = None,
-    doc_form: Annotated[str | None, Form()] = None,
+    doc_form: Annotated[DocForm | None, Form()] = None,
     metadata: Annotated[str | None, Form()] = None,
     valid_from: Annotated[str | None, Form()] = None,
     valid_to: Annotated[str | None, Form()] = None,
@@ -562,7 +580,7 @@ async def list_documents(
     page: Page = 1,
     limit: Limit = 20,
     keyword: str | None = None,
-    status: str | None = None,
+    status: DocumentFilter | None = None,
 ) -> DocumentPageOut:
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = DocumentService(session, rt)
@@ -679,7 +697,7 @@ _ASSET_MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "web
 
 
 class DocumentDocirOut(TypedDict):
-    report: dict[str, Any]
+    report: ParseReportOut
     docir: dict[str, Any]
 
 
@@ -693,7 +711,7 @@ async def get_document_docir(
     if not doc.docir_key:
         raise NotFound("这份文档还没有解析结果（早于 DocIR 入库，或尚未解析完成）")
     raw = await asyncio.to_thread(rt.storage.get, doc.docir_key)
-    return {"report": doc.parse_report or {}, "docir": json.loads(raw)}
+    return {"report": cast(ParseReport, doc.parse_report or {}), "docir": json.loads(raw)}
 
 
 @router.get("/datasets/{dataset_id}/documents/{document_id}/assets/{name}", response_class=Response)
@@ -831,7 +849,7 @@ async def supersede_documents(
 
 
 async def _document_action(
-    action: str,
+    action: Literal["pause", "resume", "retry"],
     dataset_id: UUID,
     document_id: UUID,
     session: SessionDep,
@@ -876,14 +894,14 @@ class DocumentsBody(BaseModel):
 
 
 class DocumentsUpdatedOut(TypedDict):
-    result: str
+    result: Literal["success"]
     documents: NotRequired[list[DocumentOut]]
 
 
 @router.post("/datasets/{dataset_id}/documents-status/{action}")
 async def documents_status(
     dataset_id: UUID,
-    action: str,
+    action: StatusAction | Literal["retry", "delete"],
     body: DocumentsBody,
     session: SessionDep,
     rt: RuntimeDep,
@@ -919,7 +937,7 @@ class SegmentPageOut(TypedDict):
     total: int
     page: int
     limit: int
-    doc_form: str
+    doc_form: DocForm
 
 
 @router.get("/datasets/{dataset_id}/documents/{document_id}/segments")

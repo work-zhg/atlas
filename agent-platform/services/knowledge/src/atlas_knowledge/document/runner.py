@@ -300,8 +300,13 @@ class IngestionPipeline:
                     concurrency=max(1, concurrency),
                 )
                 Enhancer.apply_context(nodes)
-                for k, v in stats.items():
-                    span.set_attribute(f"knowledge.enhance.{k}", v)
+                span.set_attributes(
+                    {
+                        "knowledge.enhance.contextual": stats["contextual"],
+                        "knowledge.enhance.table_summaries": stats["table_summaries"],
+                        "knowledge.enhance.failed": stats["failed"],
+                    }
+                )
             if any(stats.values()):
                 await self._set(doc_uuid, parse_report={**(ir.report or {}), "enhance": stats})
             with tracer().start_as_current_span("knowledge.ingest.save"):

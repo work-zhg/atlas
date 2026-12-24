@@ -4,11 +4,11 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_engine.contracts import ApprovalMode
+from atlas_engine.contracts.approval import Decision
 from atlas_engine.contracts.events import TraceEvent
+from atlas_engine.contracts.permission import ApprovalKind
 from pydantic import BaseModel, Field
-
-#: 审批模式（doc/native-approval-mode-design.html）
-ApprovalModeIn = Literal["plan", "manual", "auto"]
 
 #: ★ 'suspended' 是**非终态**：这一轮还没结束，只是在等子智能体的结果
 #:   （可能等一小时）。前端应当显示「等待中」而不是把这一轮标成完成 ——
@@ -32,7 +32,7 @@ class RunCreate(BaseModel):
     )
     #: 用户在输入框旁选的审批模式。必须在智能体允许的范围里；会话会记住它，作用于之后的消息。
     #: 不传 = 沿用会话上次的选择（没有就用智能体默认）
-    approval_mode: ApprovalModeIn | None = None
+    approval_mode: ApprovalMode | None = None
     #: 用户在输入框旁选的主模型（智能体能用的模型之一）；会话会记住它，作用于之后的消息。
     #: 选的就是智能体配置的模型 = 恢复跟随智能体。不传 = 沿用会话上次的选择。
     #: CLI 智能体不支持（要换去智能体配置里改）
@@ -67,10 +67,10 @@ class PendingApproval(BaseModel):
     tool_name: str
     args: dict[str, Any]
     #: tool = 工具调用的确认；plan = 规划模式提交的计划；question = 向用户提的问题（args.questions）
-    kind: str = "tool"
+    kind: ApprovalKind = "tool"
     reason: str | None = None
     #: 计划审批：批准时可选的执行模式（登记时记下的范围）；其余为空
-    execution_modes: list[str] | None = None
+    execution_modes: list[ApprovalMode] | None = None
     created_at: datetime
 
 
@@ -81,7 +81,7 @@ class PendingApprovalList(BaseModel):
 class ApprovalOut(BaseModel):
     approval_id: UUID
     run_id: UUID
-    decision: str
+    decision: Decision
 
 
 class RunAccepted(BaseModel):

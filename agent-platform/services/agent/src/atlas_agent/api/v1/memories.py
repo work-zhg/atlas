@@ -43,6 +43,7 @@ from ...schemas.memory import (
     BackfillListOut,
     BackfillOut,
     BackfillSeenIn,
+    BackfillSeenOut,
     EntryCreate,
     EntryDetailOut,
     EntryListOut,
@@ -447,7 +448,7 @@ async def list_backfills(
 @router.post("/backfills/seen")
 async def mark_backfills_seen(
     body: BackfillSeenIn, session: SessionDep, user: CurrentUserDep, _: RuntimeDep
-) -> dict[str, int]:
+) -> BackfillSeenOut:
     stmt = update(MemoryBackfill).where(
         MemoryBackfill.user_uuid == user, MemoryBackfill.seen_at.is_(None)
     )
@@ -455,4 +456,4 @@ async def mark_backfills_seen(
         stmt = stmt.where(MemoryBackfill.memory_backfill_uuid.in_(body.ids))
     result = await session.execute(stmt.values(seen_at=utcnow()))
     await session.commit()
-    return {"updated": affected(result)}
+    return BackfillSeenOut(updated=affected(result))

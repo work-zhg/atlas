@@ -5,13 +5,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from ..providers.mcp.review import ReviewStatus
+
 
 class ModelParamInfo(BaseModel):
     """模型平台上这个模型登记的一个参数：编辑器按它显示要填的项（登记了什么才能填什么）。"""
 
     key: str
-    #: enum / int / float / bool / string
-    type: str
+    type: Literal["enum", "int", "float", "bool", "string"]
     label: str
     description: str = ""
     #: 厂商私有的能力：只有这个模型认，换了模型就不带
@@ -66,7 +67,7 @@ class ModelListResponse(BaseModel):
 
 class ToolInfo(BaseModel):
     name: str
-    kind: str  # builtin | mcp
+    kind: Literal["builtin", "mcp"]
     display_name: str
     description: str
     available: bool
@@ -79,8 +80,8 @@ class ToolInfo(BaseModel):
     server: str | None = None
     #: MCP 工具定义的指纹（保存 agent 时记录，运行时比对 —— 技能 / MCP 设计 §9）
     digest: str | None = None
-    #: MCP：ok | invalid | pending_review | rejected。内置工具为 None
-    review_status: str | None = None
+    #: MCP 工具的审查结果。内置工具为 None
+    review_status: ReviewStatus | None = None
 
 
 class ToolStepOut(BaseModel):
@@ -106,8 +107,8 @@ class McpSubjectOut(BaseModel):
     kind: Literal["user", "agent"] = "agent"
     #: Key 在用户中心的主体。新建、还没保存（还没有 Key）时为空
     uid: UUID | None = None
-    #: 智能体的 Key：active | blocked | none（还没有）
-    key_status: str = "none"
+    #: 智能体的 Key；none = 还没有
+    key_status: Literal["active", "blocked", "none"] = "none"
     #: 已启用、但这把 Key 用不了的服务个数（不列出它们，只显示个数）
     hidden_servers: int = 0
     notes: list[str] = []

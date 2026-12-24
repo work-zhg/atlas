@@ -32,7 +32,8 @@ class InstructionIn(BaseModel):
 
 
 class InstructionOut(BaseModel):
-    scope: str
+    #: 整个企业的，或我自己的
+    scope: Literal[tenant, user]
     content: str
     updated_at: datetime | None = None
     updated_by: UUID | None = None

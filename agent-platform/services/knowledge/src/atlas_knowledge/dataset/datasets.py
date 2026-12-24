@@ -10,7 +10,7 @@ import asyncio
 import builtins
 import logging
 import re
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
 from atlas_tenancy import TenantNaming
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access.auth import Principal
 from ..access.permission import DatasetAccess, Visibility
 from ..access.perms import Grant
-from ..db.models import METADATA_TYPES, VISIBILITIES, Dataset, MetadataField
+from ..db.models import Dataset, MetadataField
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..models.embedding import DEFAULT_EMBEDDING_MODEL
 from ..runtime import Runtime
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 #: 建库时的共享预设（同 Dify DatasetPermissionEnum 的取值）：只在新建时用来写用户中心的初始授权，
 #: 之后的共享以用户中心为准。all_team 是旧调用方的「全员可见」= 公有
-_PRESETS = ("only_me", "all_team", "partial_members")
+type SharingPresetName = Literal["only_me", "all_team", "partial_members"]
 
 
 #: 元数据字段名
@@ -54,7 +54,7 @@ class SharingPreset:
     _LEVEL: ClassVar[dict[str, str]] = {"read": "READ", "write": "WRITE"}
 
     @classmethod
-    def grants(cls, owner: str, preset: str, members: Any) -> list[Grant]:
+    def grants(cls, owner: str, preset: SharingPresetName, members: Any) -> list[Grant]:
         """Owner 给建库的人；partial_members 再加上指定的成员。"""
         out = [Grant("OWNER", "user", owner)]
         if preset == "partial_members":
@@ -158,16 +158,10 @@ class DatasetService:
         name = str(body.get("name") or "").strip()
         if not name:
             raise Invalid("请填写知识库名称")
-        permission = body.get("permission") or "only_me"
-        if permission not in _PRESETS:
-            raise Invalid("可见范围只能是 only_me / all_team / partial_members")
+        permission: SharingPresetName = body.get("permission") or "only_me"
         # 公有 = 任何人可读（不再给根部门授只读）；旧调用方的「全员可见」就是公有
         vis = body.get("visibility") or ("public" if permission == "all_team" else "private")
-        if vis not in VISIBILITIES:
-            raise Invalid("可见性只能是 public（公有）或 private（私有）")
         doc_form = body.get("doc_form") or "text_model"
-        if doc_form not in ("text_model", "hierarchical_model"):
-            raise Invalid("分段结构只能是通用（text_model）或父子（hierarchical_model）")
         provider = body.get("embedding_provider") or "fastembed"
         model_name = body.get("embedding_model")
         if not model_name:
@@ -241,16 +235,12 @@ class DatasetService:
         if "enhancements" in body:
             # 只影响之后入库（或重新入库）的文档
             ds.enhancements = {**normalize_enhancements(body["enhancements"])}
-        if "doc_form" in body and body["doc_form"] != ds.doc_form:
+        if body.get("doc_form") not in (None, ds.doc_form):
             if await self._repo.stats([ds.uuid]):
                 raise Invalid("已有文档的知识库不能更改分段结构")
-            if body["doc_form"] not in ("text_model", "hierarchical_model"):
-                raise Invalid("分段结构只能是 text_model 或 hierarchical_model")
             ds.doc_form = body["doc_form"]
-        if "visibility" in body and body["visibility"] != ds.visibility:
+        if body.get("visibility") not in (None, ds.visibility):
             access.require_admin()
-            if body["visibility"] not in VISIBILITIES:
-                raise Invalid("可见性只能是 public（公有）或 private（私有）")
             ds.visibility = body["visibility"]
         if "set_id" in body and _uuid(body["set_id"], "知识集") != ds.set_uuid:
             # 移到别的知识集：库的 Owner，且是目标知识集的维护人
@@ -285,8 +275,6 @@ class DatasetService:
         if name in BUILTIN_FIELDS:
             raise Invalid(f"{name} 是内置字段")
         ftype = body.get("type") or "string"
-        if ftype not in METADATA_TYPES:
-            raise Invalid(f"字段类型只能是 {' / '.join(METADATA_TYPES)}")
         options = [str(x).strip() for x in body.get("options") or [] if str(x).strip()]
         if ftype == "enum" and not options:
             raise Invalid("枚举字段需要可选值")

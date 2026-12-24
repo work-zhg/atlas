@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -144,8 +145,8 @@ class ResultAssembler:
         versions: dict[str, DocumentVersion] = {
             str(r[0]): {
                 "is_current": r[2],
-                "valid_from": r[3].isoformat() if r[3] else None,
-                "valid_to": r[4].isoformat() if r[4] else None,
+                "valid_from": iso(r[3]),
+                "valid_to": iso(r[4]),
             }
             for r in rows
         }

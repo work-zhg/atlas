@@ -35,12 +35,22 @@ __all__ = [
 ]
 
 CredentialKindName = Literal["ssh", "token", "password", "env", "file"]
+#: 网站从哪来：平台内置的常见站点、代码仓库实例、自己填的主机
+type SiteSourceName = Literal["builtin", "coderepo", "custom"]
+#: SSH 密钥是粘贴进来的，还是平台生成的
+type KeyOrigin = Literal["import", "generate"]
+#: 令牌怎么带
+type TokenHow = Literal["bearer", "basic", "header"]
+#: 公钥登记：登记好了、没登记上、要删还没删掉（代码仓库连不上，维护任务会再删）
+type RegistrationState = Literal["registered", "failed", "delete_pending"]
+#: 代码仓库账号：能用；邀请已发、等他接受
+type RepoAccountState = Literal["linked", "invited"]
 
 
 class SiteRefIn(BaseModel):
     """凭据用于哪个网站：来源 + 来源里的编号（常见站点的名字 / coderepo 实例 id / 主机[:端口]）。"""
 
-    source: Literal["builtin", "coderepo", "custom"]
+    source: SiteSourceName
     ref: str = Field(min_length=1, max_length=300)
 
 
@@ -50,8 +60,7 @@ class CredentialSiteOut(BaseModel):
     (source, ref) 是它的标识，原样交回 sites 就是选它。
     """
 
-    #: builtin | coderepo | custom
-    source: str
+    source: SiteSourceName
     ref: str
     name: str
     ssh: str | None = None
@@ -84,8 +93,7 @@ class CredentialRegistrationOut(BaseModel):
     username: str
     #: 登记的是第几版（换了新的一对、旧版本还没删掉时会有两行）
     version: int
-    #: registered | failed | delete_pending
-    state: str
+    state: RegistrationState
     error: str | None = None
 
 
@@ -97,16 +105,15 @@ class CredentialOut(BaseModel):
     version: int
     sites: list[CredentialSiteOut] = []
     # ── 公开信息（按类型有不同的几项）──
-    #: ssh：ED25519 / RSA 4096 …、SHA256 指纹、公钥一行、来源 import | generate、是不是建代码仓库
-    #: 账号时一起生成的
+    #: ssh：ED25519 / RSA 4096 …、SHA256 指纹、公钥一行、来源、是不是建代码仓库账号时一起生成的
     key_type: str | None = None
     fingerprint: str | None = None
     public_key: str | None = None
-    source: str | None = None
+    source: KeyOrigin | None = None
     repo: bool = False
     #: token：末四位、带法（代码托管网站不用选，为空）、basic 的用户名、自定义请求头
     tail: str | None = None
-    how: str | None = None
+    how: TokenHow | None = None
     username: str | None = None
     header: str | None = None
     #: env：是不是机密、非机密的值
@@ -180,7 +187,7 @@ class CredentialIn(BaseModel):
     passphrase: str | None = Field(None, max_length=1024)
     generate: bool = False
     username: str | None = Field(None, max_length=128)
-    how: Literal["bearer", "basic", "header"] | None = None
+    how: TokenHow | None = None
     header: str | None = Field(None, max_length=64)
     secret_flag: bool | None = None
     note: str | None = Field(None, max_length=256)
@@ -198,7 +205,7 @@ class CredentialPatchIn(BaseModel):
     sites: list[SiteRefIn] | None = Field(None, max_length=16)
     secret: str | None = Field(None, max_length=70_000)
     username: str | None = Field(None, max_length=128)
-    how: Literal["bearer", "basic", "header"] | None = None
+    how: TokenHow | None = None
     header: str | None = Field(None, max_length=64)
     secret_flag: bool | None = None
     note: str | None = Field(None, max_length=256)
@@ -250,8 +257,7 @@ class RepoAccountOut(BaseModel):
     instance_id: str
     instance_name: str
     username: str
-    #: linked | invited
-    state: str
+    state: RepoAccountState
     created_by_platform: bool
     #: 是不是外部用户（现取实例；连不上时为空）
     external: bool | None = None

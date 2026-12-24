@@ -19,11 +19,21 @@ from typing import Any, TypedDict, cast
 
 from ..ragdoc import Document
 
-__all__ = ["Block", "DocIR", "ParseReport", "table_markdown", "table_row_texts"]
+__all__ = ["Block", "DocIR", "EnhanceStats", "ParseReport", "table_markdown", "table_row_texts"]
 
 BLOCK_TYPES = frozenset(
     {"heading", "paragraph", "list_item", "table", "code", "image", "caption", "text"}
 )
+
+
+class EnhanceStats(TypedDict):
+    """入库增强做了多少（segment/enhance.py）。"""
+
+    #: 补了上下文的分段数
+    contextual: int
+    table_summaries: int
+    #: 模型没答上来、按没增强处理的
+    failed: int
 
 
 class ParseReport(TypedDict, total=False):
@@ -44,6 +54,8 @@ class ParseReport(TypedDict, total=False):
     header_footer_removed: list[str]
     #: 缺文字（扫描件、没提到文本）、乱码多、没识别出标题
     warnings: list[str]
+    #: 库开了入库增强才有
+    enhance: EnhanceStats
 
 
 @dataclass

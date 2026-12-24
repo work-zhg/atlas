@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from atlas_ucclient import UserType
 from fastapi import APIRouter, Query, Request
 
 from ...auth.dependency import uc_client
@@ -19,8 +20,7 @@ class DirectoryUserOut(TypedDict):
     name: str
     account: str
     dept_id: str | None
-    #: human | digital
-    user_type: str
+    user_type: UserType
 
 
 class DirectoryDeptOut(TypedDict):

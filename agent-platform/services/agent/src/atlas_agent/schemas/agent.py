@@ -15,6 +15,7 @@ from uuid import UUID
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
 from atlas_engine.contracts.spec import (
     MAX_KNOWLEDGE_SETS,
+    AgentKind,
     AgentSpec,
     ApprovalSpec,
     CliModelSource,
@@ -31,6 +32,7 @@ from atlas_engine.contracts.spec import (
     SkillRefSpec,
     SubAgentSpec,
 )
+from atlas_ucclient import GrantLevel, LevelName, UserStatus
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -435,7 +437,7 @@ class DigitalEmployeeOut(BaseModel):
     id: UUID
     account: str | None = None
     name: str | None = None
-    status: str | None = None
+    status: UserStatus | None = None
     owner_id: UUID | None = None
 
 
@@ -465,13 +467,13 @@ class GrantSubject(BaseModel):
 
 
 class AgentGrantCreate(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"]
+    level: GrantLevel
     subjects: list[GrantSubject] = Field(min_length=1)
     include_sub: bool = True
 
 
 class AgentGrantPatch(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"] | None = None
+    level: GrantLevel | None = None
     include_sub: bool | None = None
 
 
@@ -544,6 +546,16 @@ class AgentPublishIn(BaseModel):
     rev: int | None = None
 
 
+class SubAgentBriefOut(BaseModel):
+    """委派给谁：卡片上显示「→ claude-code · Auto」。"""
+
+    name: str
+    kind: AgentKind
+    #: CLI 智能体才有
+    permission_mode: PermissionMode | None = None
+    placement: CliPlacement | None = None
+
+
 class AgentOut(BaseModel):
     id: UUID
     slug: str
@@ -556,24 +568,22 @@ class AgentOut(BaseModel):
     model: str
     tool_count: int
     subagent_count: int
-    #: native | acp
-    kind: str = "native"
+    kind: AgentKind = "native"
     #: CLI 智能体跑在哪：pod | device（本机 CLI）；native 为空
-    placement: str | None = None
+    placement: CliPlacement | None = None
     #: 内置工具数（不含 mcp:*）
     builtin_tool_count: int = 0
     skill_count: int = 0
     #: 引用的 MCP server（去重，按名排序）
     mcp_servers: list[str] = []
-    #: 委派关系：[{name, kind, permission_mode}] —— 卡片上显示「→ claude-code · Auto」
-    subagents: list[dict[str, Any]] = []
+    subagents: list[SubAgentBriefOut] = []
     #: 权限类型（数字员工设计 §7.1）
     auth_subject: AuthSubject = "user"
     digital_employee_uid: UUID | None = None
     created_at: datetime
     updated_at: datetime
-    #: 当前主体对它的有效级别（READ / WRITE / OWNER）：前端据此决定能不能编辑、共享
-    my_level: str | None = None
+    #: 当前主体对它的有效级别：前端据此决定能不能编辑、共享
+    my_level: LevelName | None = None
     #: 是不是我创建的（列表的「我创建的 / 共享给我的」）
     mine: bool = False
     #: 创建者姓名

@@ -14,9 +14,10 @@ import mimetypes
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
+from atlas_base import iso
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -26,9 +27,12 @@ from ..dataset.metadata import MetadataSchema
 from ..db.models import (
     UNFINISHED,
     Dataset,
+    DocForm,
     Document,
     IndexingStatus,
     ProcessRule,
+    ProcessRules,
+    RuleMode,
 )
 from ..errors import Conflict, Invalid, NotFound
 from ..index.loader import VectorIndex
@@ -104,6 +108,12 @@ class UploadFile:
     content_type: str | None = None
 
 
+#: 文档列表按什么筛：能不能查到、停用、归档，或入库状态
+type DocumentFilter = Literal["available", "disabled", "archived"] | IndexingStatus
+#: 一批文档的开关
+type StatusAction = Literal["enable", "disable", "archive", "un_archive"]
+
+
 class PreviewChunk(TypedDict):
     content: str
     word_count: int
@@ -136,7 +146,7 @@ class ChunkEstimate(TypedDict):
     total_segments: int
     total_words: int
     preview: list[PreviewChunk]
-    rules: dict[str, Any]
+    rules: ProcessRules
 
 
 class DocumentService:
@@ -161,7 +171,7 @@ class DocumentService:
         page: int = 1,
         limit: int = 20,
         keyword: str | None = None,
-        status: str | None = None,
+        status: DocumentFilter | None = None,
     ) -> tuple[list[Document], int]:
         conds: list[Any] = []
         if keyword:
@@ -217,8 +227,8 @@ class DocumentService:
 
     @staticmethod
     def _rule(
-        doc_form: str, process_rule: dict[str, Any] | None, limits: UploadLimits
-    ) -> tuple[str, dict[str, Any]]:
+        doc_form: DocForm, process_rule: dict[str, Any] | None, limits: UploadLimits
+    ) -> tuple[RuleMode, ProcessRules]:
         process_rule = process_rule or {}
         default_mode = "hierarchical" if doc_form == "hierarchical_model" else "automatic"
         return index_processor.Chunker.normalize_rule(
@@ -229,7 +239,7 @@ class DocumentService:
         )
 
     async def estimate(
-        self, f: UploadFile, *, doc_form: str, process_rule: dict[str, Any] | None
+        self, f: UploadFile, *, doc_form: DocForm, process_rule: dict[str, Any] | None
     ) -> ChunkEstimate:
         """分段预览（同 Dify indexing-estimate）：返回前 10 段与总数。"""
         limits = await UploadLimits.load(self._rt.config)
@@ -239,7 +249,7 @@ class DocumentService:
             ParserRouter.parse, f.filename, f.data, rules.get("parser") or "auto"
         )
         embed = None
-        if (rules.get("structure") or {}).get("semantic_split"):
+        if (s := rules.get("structure")) and s.get("semantic_split"):
             # 预览不属于某个知识库：语义分段用默认向量模型（与入库时可能略有差异）
             model = await asyncio.to_thread(
                 self._rt.registry.embedding, "fastembed", self._rt.settings.embedding_model
@@ -302,7 +312,7 @@ class DocumentService:
         files: builtins.list[UploadFile],
         *,
         process_rule: dict[str, Any] | None,
-        doc_form: str | None = None,
+        doc_form: DocForm | None = None,
         attrs: dict[str, Any] | None = None,
     ) -> tuple[str, builtins.list[Document]]:
         """attrs：文档属性（metadata / valid_from / valid_to / supersedes），
@@ -509,8 +519,8 @@ class DocumentService:
             process_rule=process_rule,
             attrs={
                 "supersedes": doc.uuid,
-                "valid_from": doc.valid_from.isoformat() if doc.valid_from else None,
-                "valid_to": doc.valid_to.isoformat() if doc.valid_to else None,
+                "valid_from": iso(doc.valid_from),
+                "valid_to": iso(doc.valid_to),
             },
         )
         docs[0].name = doc.name
@@ -553,7 +563,7 @@ class DocumentService:
         return docs
 
     async def set_status(
-        self, access: DatasetAccess, docs: builtins.list[Document], action: str
+        self, access: DatasetAccess, docs: builtins.list[Document], action: StatusAction
     ) -> None:
         access.require_write()
         for doc in docs:
@@ -563,10 +573,8 @@ class DocumentService:
                 doc.enabled = False
             elif action == "archive":
                 doc.archived = True
-            elif action == "un_archive":
-                doc.archived = False
             else:
-                raise Invalid(f"未知操作：{action}")
+                doc.archived = False
         await self._s.flush()
         await VectorIndex(self._s, self._rt).sync_documents(access.ds, docs)
 

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SkipValidation
 
 __all__ = [
     "DeviceChoiceOut",
@@ -16,6 +16,34 @@ __all__ = [
     "PairingCodeOut",
     "ThreadDeviceOut",
 ]
+
+
+#: 本机 CLI 会话的电脑现在怎样；unknown = 列表接口不查
+type DeviceState = Literal["online", "offline", "revoked", "unknown"]
+
+
+class DevicePolicy(TypedDict, total=False):
+    """电脑上定的策略（只能在电脑上改）。旧连接器报告的项少一些。"""
+
+    allowed_roots: list[str]
+    #: 权限模式最高到哪一档
+    max_mode: str
+    max_sessions: int
+    #: 让不让在网页上看电脑里的文件
+    remote_files: bool
+    #: 不许碰的路径
+    deny: list[str]
+
+
+class DeviceBrowser(TypedDict, total=False):
+    """电脑上的浏览器能力。"""
+
+    installed: bool
+    version: str | None
+    #: 没装好时缺哪几样
+    missing: list[str]
+    running: bool
+    remote_view: bool
 
 
 class PairingCodeOut(BaseModel):
@@ -28,18 +56,17 @@ class DeviceOut(BaseModel):
     id: UUID
     name: str
     is_default: bool
-    #: online | offline（已吊销的不列）
-    status: str
+    #: 已吊销的不列
+    status: Literal["online", "offline"]
     os: str | None = None
     connector_version: str | None = None
     paired_at: datetime
     last_seen_at: datetime | None = None
-    #: 在线时连接器报告的：装了哪些 CLI（名 → 版本）、本机策略摘要（允许的目录、权限模式上限……）
+    #: 在线时连接器报告的，不在线都是空。装了哪些 CLI（名 → 版本）、本机策略、本机浏览器（旧连接器
+    #: 不报告）。★ 不校验：连接器装在用户电脑上，版本有新有旧
     clis: dict[str, str] = Field(default_factory=dict)
-    policy: dict[str, Any] = Field(default_factory=dict)
-    #: 本机浏览器（在线时连接器报告的）：installed · version · missing · running · remote_view；
-    #: 旧连接器不报告 = 空
-    browser: dict[str, Any] = Field(default_factory=dict)
+    policy: Annotated[DevicePolicy, SkipValidation] = Field(default_factory=DevicePolicy)
+    browser: Annotated[DeviceBrowser, SkipValidation] = Field(default_factory=DeviceBrowser)
 
 
 class DeviceListOut(BaseModel):
@@ -69,5 +96,4 @@ class ThreadDeviceOut(BaseModel):
     id: UUID
     name: str
     project_dir: str
-    #: online | offline | revoked；列表接口不查（unknown）
-    status: str = "unknown"
+    status: DeviceState = "unknown"

@@ -21,7 +21,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, Visibility, can_see
-from ..auth.principal import LEVEL_RANK
 from ..browser.plan import check_browser
 from ..config import get_settings
 from ..credentials.repo import RepoAccounts, make_client
@@ -102,14 +101,14 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
         skill_count=len(spec.get("skills") or []),
         mcp_servers=sorted({p[0] for t in tools if (p := parse_tool_id(str(t))) is not None}),
         subagents=[
-            {
-                "name": sub.get("name", ""),
-                "kind": sub.get("kind") or "native",
-                "permission_mode": (sub.get("cli") or {}).get("permission_mode"),
-                "placement": (sub.get("cli") or {}).get("placement", "pod")
+            SubAgentBriefOut(
+                name=sub.get("name", ""),
+                kind=sub.get("kind") or "native",
+                permission_mode=(sub.get("cli") or {}).get("permission_mode"),
+                placement=(sub.get("cli") or {}).get("placement", "pod")
                 if sub.get("cli")
                 else None,
-            }
+            )
             for sub in spec.get("subagents") or []
             if isinstance(sub, dict)
         ],
@@ -123,14 +122,14 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
     )
 
 
-def _level_of(vis: Visibility | None, agent: Agent) -> str | None:
+def _level_of(vis: Visibility | None, agent: Agent) -> LevelName | None:
     """列表里每个智能体的有效级别：单条授权与编码级授权取大（与 AgentAccess.level 同一口径）。"""
     if vis is None:
         return None
     if vis.all_:
         return "OWNER"
     own = vis.levels.get(agent.agent_uuid, "NONE")
-    return max(own, vis.type_level, key=lambda lv: LEVEL_RANK.get(lv, 0))
+    return max(Level.of(own), Level.of(vis.type_level)).code
 
 
 class AgentService:
@@ -229,7 +228,7 @@ class AgentService:
             draft_updated_at=agent.draft_updated_at,
             draft_rev=agent.draft_rev,
         )
-        out.my_level = level
+        out.my_level = Level.of(level).code
         out.mine = principal is not None and agent.created_by_uuid == principal.uid
         return out
 
@@ -253,7 +252,7 @@ class AgentService:
                     if s.get("name") or s.get("slug")
                 ],
             )
-            item.my_level = levels[agent_id]
+            item.my_level = Level.of(levels[agent_id]).code
             item.mine = agent.created_by_uuid == principal.uid
             out.append(item)
         return out
