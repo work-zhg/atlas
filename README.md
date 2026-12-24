@@ -282,7 +282,7 @@ uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各�
 
 ## 部署到服务器
 
-目标是单节点 K8s。依赖服务（PostgreSQL、Redis、MinIO、Qdrant、OTel Collector、Jaeger、Langfuse）放在 `atlas-infra`，
+目标是单节点 K8s，服务器地址写在 `.env` 的 `ATLAS_SERVER_IP`。依赖服务（PostgreSQL、Redis、MinIO、Qdrant、OTel Collector、Jaeger、Langfuse）放在 `atlas-infra`，
 平台服务在 `atlas-system`，沙箱和会话 Pod 在 `atlas-sbx`、`atlas-cli`。对外入口是宿主机上的 API 网关（`deploy/server/gateway.sh`）。
 
 ```bash
@@ -300,6 +300,7 @@ deploy/server/deploy.sh plan      # 只看要更新哪些、为什么
 
 ## 文档
 
+- **开发指南**：[`docs/guides/`](docs/guides/)（新建服务、后端和前端规范、审查规则、写设计文档、提交和部署）；按「要做什么事」查，看 [`CLAUDE.md`](CLAUDE.md)。
 - **架构**：[`c4-model/`](c4-model/)，每个系统一个目录。里面有 `system-context.html`、`container.html`、`component-*.html`、`code-*.html`（按领域拆）、
   `dynamic/`（时序图）；跨组件的设计另有一张总入口 `design-*.html`，讲原理、列出相关的图。
   图上画的默认都已经实现；还没做的，类的 `source`、图的 `description` 写「还没有实现」，表写 `planned`。类名、文件、表结构和代码对不上时 CI 会报（`make c4`）。

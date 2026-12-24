@@ -1,0 +1,88 @@
+# 前端规范
+
+各产品的页面都是 Next.js + Ant Design + react-query，在同一个 pnpm workspace 里（[pnpm-workspace.yaml](../../pnpm-workspace.yaml)）。手机 App（[agent-platform/mobile/](../../agent-platform/mobile/README.md)）单独安装。标了「查」的由 `make conventions` 检查，进 CI。
+
+## 共享包
+
+写页面之前先看有没有现成的。
+
+| 包 | 有什么 |
+|---|---|
+| [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字。**所有页面都用** |
+| [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
+| [@atlas/shell-ui](../../packages/shell-ui/README.md) | 顶栏：切换应用、头像、个人中心地址 |
+| [@atlas/chat-ui](../../packages/chat-ui/README.md) | 对话界面 |
+| [@atlas/appconfig-ui](../../packages/appconfig-ui/README.md)、[@atlas/jobs-ui](../../packages/jobs-ui/README.md) | 系统参数面板、定时任务面板 |
+| [@atlas/model-params-ui](../../packages/model-params-ui/README.md)、[@atlas/mcp-forms-ui](../../packages/mcp-forms-ui/README.md) | 模型参数、MCP 服务的表单 |
+
+共享组件从参数接收数据，不写死某个应用的接口。共享包以源码形式被引用，用到哪个就写进 `next.config.ts` 的 `transpilePackages`。
+
+## 列表页
+
+```tsx
+const paging = usePaging(filterKey);          // 筛选一变就回到第一页
+const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
+<PageHead title="…" sub="这一页是做什么的" />
+<ListToolbar extra={<Button type="primary">新建</Button>}>…搜索、筛选…</ListToolbar>
+<DataTable rowKey="…" dataSource={q.data?.items} loading={q.isLoading} error={q.error}
+  onRetry={() => void q.refetch()} pagination={paging.pagination(q.data?.total)} empty="还没有…，点「新建」加一个" />
+```
+
+- 表格只用 `DataTable`，不直接用 antd 的 `Table`；搜索只用 `SearchInput`；应用里不放自己的主题。〔查〕
+- 放在卡片、抽屉、弹窗里的表格加 `inset`。
+- 会增长的列表用服务端分页。`LOCAL_PAGING` 只给本来就要一次取全的，写明为什么。
+- 工具栏左边先搜索、再筛选，右边放按钮；按状态筛选用 `CountFilter`。
+- 操作列用 `RowActions`：最多两个文字按钮，其余收进「…」，危险操作只放在「…」里。
+- 空状态说清楚为什么是空的、下一步做什么；取数失败显示原因和重试，不能显示成「没有数据」。
+
+## 报错和确认
+
+- 显示错误只用 `errorText(e)`，不直接显示 `error.message`。〔查〕服务端出错时它只说「系统忙不过来了」，并带上能复制的编号。
+- 页面自己抛错用 `@atlas/web-core` 的 `ApiError(status, code, message)`，抛普通 `Error` 会被当成服务出错。
+- 要按错误分情况处理，看 `code`，不匹配 `message` 的文字。
+- 用户能做点什么的才说具体：额度用完了提示换模型，没权限提示找谁申请。
+- 确认操作用 `modal.confirm`。`Popconfirm` 只用于编辑器里删掉还没保存的内容，上面写 `{/* 未保存：… */}`。〔查〕
+
+## 请求
+
+- 应用的 `src/lib/api.ts`（Agent 平台是 `src/lib/http.ts`）只说自己的接口在哪：`makeHttp(webClient("/report/v1"))`。登录过期、续期重发、CSRF 头、错误格式都在 `@atlas/web-core`，不自己再写，也不在页面里直接 `fetch`。
+- 上限、选项、状态名称由后端给，不在前端再写一份。
+- 不在循环里逐个请求；要一批数据就让后端给批量接口。
+
+## 地址
+
+线上页面在子路径下（如 `/report-ui`），本机开发默认没有，所以下面几种写法本机正常、线上会丢前缀：原生 `<a href>`、`window.open`、`window.history.replaceState`。能用 Next 的 `Link`、`router` 就用；改了这类代码，带上前缀验一次：
+
+```bash
+NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
+```
+
+`NEXT_PUBLIC_*` 在构建时写死，改了要重新构建。
+
+## 页面怎么组织
+
+- **先问用户来这里要做什么**，按用户的习惯组织，不按系统内部的模型组织。
+- **一个功能只放一个地方**，同一件事不分散在两个菜单里。
+- 一眼看不出为什么存在的页面不要做，包括只为展示内部结构的只读页。
+- 没有明确需求的选项不做成配置，用合理的默认值。
+- 不写解释设计的长文字；一句话说不清的，多半是页面要改。
+
+## 新建一个前端
+
+| 文件 | 写什么 |
+|---|---|
+| [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | `packages` 加 `<产品>/web` |
+| `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.ts`（`basePath`、`output: "standalone"`）、`src/lib/api.ts`、`src/lib/providers.tsx`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
+| [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径和构建时的地址 |
+| [deploy/services/](../../deploy/services/) | `<产品>-web.yaml`：端口和页面前缀 |
+| [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
+
+## 提交前
+
+```bash
+pnpm -r typecheck
+pnpm -r --if-present test
+make conventions
+```
+
+界面改动在浏览器里实际点一遍：正常、空、出错、没权限四种情况都看。

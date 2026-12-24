@@ -1,0 +1,113 @@
+# 后端代码规范
+
+标了「查」的由 CI 检查，其余靠写的人和审查的人。新建服务的步骤见 [new-service.md](new-service.md)。
+
+## 分层
+
+- **按领域分包**，一个领域里 `model.py`（表和值对象）、`repository.py`（查库）、`service.py`（规则）。`api/` 只做 HTTP，不写业务规则、不直接写 SQL。
+- **业务服务之间不互相 import**，公共库不认识任何业务服务。〔查：`make arch`〕
+- **langchain / langgraph 只在 `atlas_engine`**。Agent 服务要用框架的能力，就在 engine 的 `contracts`（类型）或 `runtime`（入口）里加，不直接 import。〔查：`make arch`〕
+- **外部依赖从 `wiring.py` 注入**，测试才能换成替身。
+- **先找现成的**：下面这些公共库里有的，不再自己写一份。
+
+| 要做的事 | 用 |
+|---|---|
+| 编号、当前时间、错误基类、游标分页 | [atlas_base](../../infra-platform/libs/base/) |
+| 连库、日志、指标、错误响应、调内部服务 | [atlas_servicekit](../../infra-platform/libs/servicekit/) |
+| 按企业隔离数据 | [atlas_tenancy](../../infra-platform/libs/tenancy/) |
+| 问用户中心：授权快照、人和部门、数据权限 | [atlas_ucclient](../../infra-platform/libs/ucclient/) |
+| 系统参数 | [atlas_appconfig](../../infra-platform/libs/appconfig/) |
+| 定时任务 | [atlas_jobs](../../infra-platform/libs/jobs/) |
+| Redis 客户端、共享名额 / 分布式锁 | [atlas_redis](../../infra-platform/libs/redis/) / [atlas_redislock](../../infra-platform/libs/redislock/) |
+| 一个副本改了数据，通知别的副本 | [atlas_notices](../../infra-platform/libs/notices/) |
+| 加密口令、令牌 | [atlas_kmsclient](../../infra-platform/libs/kmsclient/) |
+| 运营接口（开通、关闭企业） | [atlas_opsapi](../../infra-platform/libs/opsapi/) |
+| 连用户填的地址之前检查 | [atlas_netguard](../../infra-platform/libs/netguard/) |
+
+## 表
+
+- 主键是自增的 `id`，只在库内用；逻辑主键是 `xxx_uuid`（`uuid7()`）。**表之间的引用、接口、日志一律用 uuid**，不把自增 id 给出去。
+- 业务表继承 `TenantOwned`，查询自动按当前企业过滤。没进入企业就查会直接报错；后台任务处理哪个企业，就先 `TenantScope.enter(...)`。
+- 时间用 `UTCDateTime` 存 UTC，不猜本地时区。
+- **迁移先加后删**：发布时新旧两版同时在跑，这一版只加列、加表，下一版再删。改名、改类型都拆成两步。CI 从空库迁移一遍，建出来的表要和模型一样。〔查：`make migrations-check`〕
+- 表改了，C4 代码图里的那张表一起改；新表要画进去。〔查：`make c4`〕
+
+## 查库、调接口
+
+- **循环里不逐个查库、不逐个调接口**，`asyncio.gather` 也算。用批量；对方没有批量接口就先补一个。确实合不成一次的，在循环上面写明理由。〔查：`make conventions`〕
+
+  ```python
+  # 逐个：各台沙箱各自的 execd，合不成一次
+  for sandbox in serving:
+  ```
+
+- **会增长的列表在服务端分页**，默认 20 条、有上限，同时返回总数。列表只返回列表要用的列，不带大字段。
+- 请求的事务在响应发出之前提交：会话依赖写 `Depends(get_session, scope="function")`。漏了的话，前端拿到 200 时库里可能还没写进去。〔查：`make conventions`〕
+- 调平台内部的服务用 `internal_client`（带请求号、记指标）；调外部的用 `observed_transport`。
+
+## 接口
+
+- **按功能分，不按调用方分**：没有「给网关的」「给内部的」两套同样的接口，服务不判断请求从哪来。要给外部智能体用，就登记到 MCP 网关，不在服务里自己开 MCP 端点。
+- **身份只从请求头取**，由 API 网关写入，内网服务之间透传，不用服务账号和服务间令牌：
+
+  | 请求头 | 意思 |
+  |---|---|
+  | `X-Tenant-Id` | 哪个企业 |
+  | `X-Uid` | 谁在用 |
+  | `X-Auth-Uid` | 按谁的权限判；没有就按 `X-Uid` |
+  | `X-Caller-App` | 哪个应用在调 |
+
+- **请求头名字不带产品名**：用 `X-Run-Id`，不用 `X-Atlas-Run`。
+- **通用服务定位数据的键由参数传入**，不从请求头推断。例如记忆服务不假设「作用域就是当前用户」。
+- 每个接口都写明返回类型；流式、文件接口写 `response_class`。〔查：`make routes`，只许变少〕
+
+## 权限
+
+- 操作码回答「能不能做这类事」，数据权限回答「对哪些数据、什么级别」。要「管理全部 xx」，用数据编码的整类授权，不加操作码。
+- 人、角色、部门、授权都以用户中心为准，业务服务不按创建人、部门自己推断谁能看。
+- 企业停用、到期由用户中心返回无权限，业务系统不存企业状态，后台任务也不判断。
+
+## 配置
+
+| 是什么 | 放哪 | 谁改 |
+|---|---|---|
+| 连上库之前就要知道的、跟部署环境有关的 | `Settings` 的普通字段 → `<服务>.yaml` | 改代码仓库 |
+| 业务参数：地址、超时、上限、开关 | `param()` 字段或 `ConfigKey` → 系统参数 | 运营中心，几秒生效 |
+| 口令、签名密钥 | `SecretStr` 字段 → K8s Secret 挂成文件 | 运维 |
+| 上游厂商的 Key、企业填的口令 | 库里只存 KMS 密文 | 页面上 |
+
+- 不直接读环境变量。只能读的（别人规定的名字），上面写 `# 读环境变量：理由`。〔查：`make conventions`〕
+- 改了 `Settings` 就跑 `make config`。〔查：`make config-check`〕
+- 一份信息只有一个来源：前端要用的上限、选项由接口给，不在前端再写一遍。
+- 缺数据就如实说缺，不编一个默认值顶上。
+
+## 错误
+
+- 业务错误继承 `AppError`：`code` 大写给程序看，`message` 给人看，写清楚怎么改。
+- **先想用户能做什么**：能自己处理的（换模型、找管理员、改输入）说具体；处理不了的 5xx 一律只说「系统忙不过来了」，原文进日志。底座已经这么做，不要绕过。
+- 说的是用户该怎么办的 5xx，把 `public` 设成 `True`。
+- 依赖出错和「没有数据」要分开：对象存储连不上，不能当成文件不存在。
+
+## 日志
+
+- `ERROR` 要有人处理；`WARNING` 自己恢复了，多了就有问题；`INFO` 发生了一件业务上的事。用户填错了不算错误。
+- 不记口令、令牌、请求正文、用户和智能体说了什么。机密用 `SecretStr`。
+
+## 运行
+
+- **不设到点结束的超时**：智能体运行、等审批、等用户回答都可能很久。只有「一直没有进展」才判为卡死。
+- **进程随时会被停**：在跑的工作要能交给别的副本接着做，不靠进程内存记状态。
+- 无状态、能多开副本：缓存、锁、名额放 Redis；进程内的缓存要有过期时间或收通知失效。
+
+## 写法
+
+- **用属性判断，不靠字符串长相**：不用 `startswith`、子串匹配、特殊值来猜「这是什么」，加一个有意义的字段或枚举。测试断言也一样。
+- 命名说清楚它做什么，不用 `Gateway`、`Manager` 这类到处能用的词。
+- 注释写「为什么」，关键约束用 `★` 标出来。
+
+## 测试
+
+- **只写单元测试，不连外部服务**。数据库、Redis 由 [unit_env.py](../../infra-platform/testing/unit_env.py) 换成内存里的替身，连别的地址一律失败；用户中心、KMS 用各服务 `tests/fakes.py` 和 `LocalKms`。
+- 替身不执行 SQL：并发锁、排序规则、视图、已有数据时迁移对不对，单元测试看不出来（CI 只在空库上跑迁移），要在真的库上另外验证，并在提交说明里写明验过什么。
+- 能抽成纯函数的先抽出来测。
+- 类型错误、没写返回类型的接口只许变少，变少了跑一次 `scripts/ratchet.py write types routes` 记下来，不记也不过；覆盖率不许掉。〔查〕

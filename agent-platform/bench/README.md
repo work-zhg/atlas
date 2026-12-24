@@ -137,6 +137,14 @@ uv run python -m atlas_bench agent run agent-platform/bench/experiments/cli-chao
 - 新智能体只分配 deepseek-v4-pro：`cap-no-key` 配的是 deepseek-flash，就是要它「没有分配这个模型」。
 - L1：`agent-platform/tests/test_cli_known_defects.py`（CD3、CD4、CD6、CD10，xfail strict）。
 
+## 本包自己的测试
+
+```bash
+uv run pytest agent-platform/bench/tests
+```
+
+一定要带 `tests` 目录：不带的话会把 `agent-tasks/` 里各题自带的测试文件也收进来，在题目目录里留下 `__pycache__`，之后读题会报错。
+
 ## 已实现 / 待做
 
 已实现：统一数据格式、Atlas 适配器（入库复用、多种检索方式共用一个库）、断点续跑、出处匹配 + ranx 检索指标、
