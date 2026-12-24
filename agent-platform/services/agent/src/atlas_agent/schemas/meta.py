@@ -118,6 +118,16 @@ class ToolListResponse(BaseModel):
     mcp_subject: McpSubjectOut | None = None
 
 
+class SpecLimitsOut(BaseModel):
+    """保存智能体时服务端会核对的上限：编辑器照它提示，不自己写一份。"""
+
+    #: 所挂技能的描述加起来最多几个字（系统参数 skill.index_budget_chars，运营可以改）
+    skill_index_budget_chars: int
+    max_knowledge_sets: int
+    max_suggested_questions: int
+    suggested_question_chars: int
+
+
 class KnowledgeBaseBrief(BaseModel):
     id: str
     name: str
@@ -150,3 +160,26 @@ class KnowledgeListResponse(BaseModel):
 
     data: list[KnowledgeSetInfo]
     subject: KnowledgeSubjectOut
+
+
+class CatalogPreviewSet(BaseModel):
+    id: str = Field(max_length=64)
+    name: str = Field(max_length=255)
+    #: 正在编辑、还没保存的也能预览
+    description: str = Field(default="", max_length=2_000)
+    #: 里面能读的库的名称
+    datasets: list[str] = Field(default_factory=list, max_length=2_000)
+
+
+class CatalogPreviewIn(BaseModel):
+    sets: list[CatalogPreviewSet] = Field(min_length=1, max_length=500)
+    #: CLI 智能体看到的工具名和原生的不一样
+    kind: Literal["native", "cli"] = "native"
+
+
+class CatalogPreviewOut(BaseModel):
+    """「可查的知识」这一节的原文：和对话时追加进提示词的是同一段代码生成的。"""
+
+    text: str
+    #: 每个知识集在里面的那一行，顺序同请求
+    lines: list[str]

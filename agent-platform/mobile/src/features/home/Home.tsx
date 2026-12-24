@@ -37,9 +37,6 @@ function greeting(): string {
   return h < 6 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
 }
 
-/** 快捷问题：点一下填进输入框，不直接发 */
-const QUICK = ["整理本周的工作周报", "分析一份表格数据", "帮我写一个脚本", "查一下公司的报销制度"];
-
 export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -161,13 +158,16 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
           <Text style={s.h1}>{`${greeting()}，${meQ.data?.name ?? ""}`}</Text>
           {agent?.description ? <Text style={s.desc}>{`我是${agent.name}，${agent.description}`}</Text> : null}
         </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.quick} keyboardShouldPersistTaps="handled">
-          {QUICK.map((q) => (
-            <Pressable key={q} style={s.quickItem} onPress={() => setFill({ text: q, seq: Date.now() })}>
-              <Text style={s.quickText}>{q}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        {/* 智能体配的推荐问题：点一下填进输入框，不直接发 */}
+        {!!spec?.suggested_questions?.length && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.quick} keyboardShouldPersistTaps="handled">
+            {spec.suggested_questions.map((q) => (
+              <Pressable key={q} style={s.quickItem} onPress={() => setFill({ text: q, seq: Date.now() })}>
+                <Text style={s.quickText}>{q}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
         <View style={[s.foot, { paddingBottom: insets.bottom + 8 }]}>
           <Composer
             placeholder={dir ? "想让智能体用这个目录里的文件做什么？" : `给${agent?.name ?? "智能体"}发消息`}

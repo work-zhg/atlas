@@ -3,14 +3,20 @@ from __future__ import annotations
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_engine.contracts.spec import MAX_KNOWLEDGE_SETS
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from fastapi import APIRouter
 
 from ...auth.authz import PrincipalDep
-from ...deps import AgentServiceDep, EditorOptionsDep
+from ...deps import AgentServiceDep, EditorOptionsDep, SettingsDep
+from ...providers.knowledge import KnowledgeService
+from ...schemas.agent import MAX_SUGGESTED_QUESTIONS, SUGGESTED_QUESTION_CHARS
 from ...schemas.meta import (
+    CatalogPreviewIn,
+    CatalogPreviewOut,
     KnowledgeListResponse,
     ModelListResponse,
+    SpecLimitsOut,
     ToolListResponse,
     ToolStepOut,
     ToolStepsResponse,
@@ -72,6 +78,17 @@ async def list_tools(
     return await service.list_tools(mcp_agent=McpAgent(agent.id, agent.name, principal.auth_uid))
 
 
+@router.get("/spec-limits", response_model=SpecLimitsOut)
+async def spec_limits(_: PrincipalDep, settings: SettingsDep) -> SpecLimitsOut:
+    """编辑器里要提前提示的上限。"""
+    return SpecLimitsOut(
+        skill_index_budget_chars=settings.skill_index_budget_chars,
+        max_knowledge_sets=MAX_KNOWLEDGE_SETS,
+        max_suggested_questions=MAX_SUGGESTED_QUESTIONS,
+        suggested_question_chars=SUGGESTED_QUESTION_CHARS,
+    )
+
+
 @router.get("/tools/steps", response_model=ToolStepsResponse)
 async def tool_steps(_: PrincipalDep) -> ToolStepsResponse:
     """对话里把平台工具的调用说成人话（阅读 report.md、运行命令 pnpm test）。只有一份，在 engine 的
@@ -97,3 +114,14 @@ async def list_knowledge_sets(
     运行时知识库按同一个主体（X-Auth-Uid）判，用不了的知识集跳过。
     """
     return await service.list_knowledge(await _subject(principal, agents, agent_id, auth_subject))
+
+
+@router.post("/knowledge-sets/catalog-preview", response_model=CatalogPreviewOut)
+async def preview_catalog(
+    body: CatalogPreviewIn, _: PrincipalDep, settings: SettingsDep
+) -> CatalogPreviewOut:
+    """这些知识集在智能体的提示词里是什么样：只渲染，不读知识库。"""
+    preview = KnowledgeService(settings).preview(
+        [s.model_dump() for s in body.sets], cli=body.kind == "cli"
+    )
+    return CatalogPreviewOut(text=preview.text, lines=preview.lines)

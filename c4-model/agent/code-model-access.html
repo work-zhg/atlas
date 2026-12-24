@@ -180,7 +180,7 @@
       "kind": "class",
       "name": "ServiceModel",
       "stereotype": "实体",
-      "responsibility": "租户内单项系统功能的模型绑定实体：指向本租户在模型平台上预建好的客户端 Key（如 Service:title）及其中的一个模型。",
+      "responsibility": "租户内单项系统功能的模型绑定实体：指向本租户在模型平台上预建好的客户端 Key（如 Service:session-title）及其中的一个模型。",
       "attributes": [
         [
           "+",
@@ -317,7 +317,7 @@
       "name": "ServiceModelService",
       "stereotype": "应用服务",
       "source": "services/service_models.py",
-      "responsibility": "管理本租户的系统功能（会话标题、记忆补记、自动模式判断器）用哪把 Key 的哪个模型：列出（带现在能不能用、为什么）、设置、清除。设置时要求平台上已有这把 Key 并分配了这个模型，配错当场报；提交后通知各副本。",
+      "responsibility": "管理本租户的系统功能（会话标题、记忆补记、自动模式判断器）用哪把 Key 的哪个模型：列出（带现在能不能用、为什么）、设置、清除。设置时要求平台上已有这把 Key 并分配了这个模型，配错当场报；提交后通知各副本。每种用途叫什么、用哪把 Key、没配时怎么降级，只在这里的用途表里登记一份，列出时一起给页面。",
       "methods": [
         [
           "+",

@@ -35,6 +35,11 @@ export interface KbCapacity {
 export interface ServiceModel {
   purpose: string;
   name: string;
+  /** 没配的时候这个功能怎么降级 */
+  without: string;
+  /** 选模型时用模型平台上的哪把 Key（没有就按它建） */
+  default_client_type: string;
+  default_client_code: string;
   client_type: string | null;
   client_code: string | null;
   model: string | null;

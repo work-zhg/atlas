@@ -119,6 +119,7 @@ interface Template {
   browser: boolean;
   knowledge_all_readable: boolean;
   approval_mode: "plan" | "manual" | "auto";
+  suggested_questions: string[];
   model_preference: string[];
 }
 
@@ -244,6 +245,13 @@ function GeneralAgentCard({ system }: { system: string }) {
             <Select options={APPROVAL} />
           </Form.Item>
         </div>
+        <Form.Item
+          name="suggested_questions"
+          label="推荐问题"
+          extra="首页输入框下面的快捷问题，点一下填进输入框；写不依赖企业资料、装好就能做的事。每写完一条按回车"
+        >
+          <Select mode="tags" open={false} suffixIcon={null} placeholder="如 整理本周的工作周报" />
+        </Form.Item>
         <Form.Item
           name="model_preference"
           label="模型偏好"

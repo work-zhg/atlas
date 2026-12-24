@@ -36,12 +36,12 @@
 | [02](02-usercenter-client-copies.md) | P1 | `agent-platform/services/agent/src/atlas_agent/auth/uc.py:58` | 用户中心客户端有 9 份实现，错误处理已经不一致（已修）|
 | [03](03-cli-mode-labels.md) | P1 | `packages/chat-ui/src/chat/MessageStream.tsx:260` | CLI 权限模式的名称在不同页面不一样（已修）|
 | [04](04-audit-label-missing.md) | P1 | `opscenter/services/opscenter/src/atlas_opscenter/signup.py:529` | 运营审计缺少「自助注册设置」的名称和分类（已修）|
-| [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数 |
+| [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数（已修）|
 | [06](06-cli-type-hardcoded.md) | P2 | `agent-platform/services/agent/src/atlas_agent/cli/capabilities.py:260` | CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型 |
-| [07](07-service-model-codes.md) | P2 | `agent-platform/web/src/features/settings/ServiceModelsCard.tsx:20` | 平台服务用途与客户端 Key 编码的对应关系写在前端 |
+| [07](07-service-model-codes.md) | P2 | `agent-platform/web/src/features/settings/ServiceModelsCard.tsx:20` | 平台服务用途与客户端 Key 编码的对应关系写在前端（已修）|
 | [08](08-web-foundation-copies.md) | P2 | `coderepo/web/src/lib/api.ts:44` | 各前端应用各有一份请求与登录刷新、图标、级别和配色 |
-| [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入 |
-| [10](10-home-quick-prompts.md) | P2 | `agent-platform/web/src/features/home/HomePage.tsx:43` | 首页快捷问题写死在代码里，网页和手机各一份 |
+| [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入（已修）|
+| [10](10-home-quick-prompts.md) | P2 | `agent-platform/web/src/features/home/HomePage.tsx:43` | 首页快捷问题写死在代码里，网页和手机各一份（已修）|
 | [11](11-mobile-table-copies.md) | P2 | `agent-platform/mobile/src/features/chat/cards.tsx:668` | 手机端复制了 chat-ui 的文案表（已修）|
 | [12](12-unpaged-lists.md) | P2 | `agent-platform/services/agent/src/atlas_agent/repositories/agent.py:99` | 几个会增长的列表一次返回全部，也没有注明理由 |
 | [13](13-metering-tasks-untracked.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/invocation.py:636` | 模型网关的扣费和释放并发格任务没有保存引用（已修）|

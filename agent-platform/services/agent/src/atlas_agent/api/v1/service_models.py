@@ -27,6 +27,11 @@ Manager = Annotated[Principal, Depends(require("settings:manage"))]
 class ServiceModelOut(BaseModel):
     purpose: str
     name: str
+    #: 没配的时候这个功能怎么降级
+    without: str
+    #: 在页面上选模型时用模型管理平台上的哪把 Key（没有就按它建）
+    default_client_type: str
+    default_client_code: str
     client_type: str | None = None
     client_code: str | None = None
     model: str | None = None

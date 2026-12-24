@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
@@ -31,7 +31,14 @@ from atlas_engine.contracts.spec import (
     SkillRefSpec,
     SubAgentSpec,
 )
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 AgentStatus = Literal["draft", "enabled", "archived"]
@@ -294,6 +301,23 @@ class KnowledgeSpecIn(BaseModel):
         return KnowledgeSpec(scope=self.scope, set_ids=tuple(self.selected_set_ids()))
 
 
+#: 推荐问题最多几条、每条最多几个字：首页一行放得下
+MAX_SUGGESTED_QUESTIONS = 6
+SUGGESTED_QUESTION_CHARS = 60
+
+
+def _tidy_questions(value: list[str]) -> list[str]:
+    """去掉空的和重复的：编辑器里刚加、还没填的那一条也会随草稿一起存。"""
+    return list(dict.fromkeys(q for v in value if (q := v.strip())))
+
+
+SuggestedQuestions = Annotated[
+    list[Annotated[str, Field(max_length=SUGGESTED_QUESTION_CHARS)]],
+    Field(max_length=MAX_SUGGESTED_QUESTIONS),
+    AfterValidator(_tidy_questions),
+]
+
+
 class AgentSpecIn(BaseModel):
     """agent_version.spec 的请求形态。slug / name 由 agent 行提供，不在这里重复。
 
@@ -332,6 +356,9 @@ class AgentSpecIn(BaseModel):
     browser: bool = False
     #: 看图工具 inspect_screenshot（默认开 —— 历史快照没有这个字段）：主模型能看图时才装
     inspect_screenshot: bool = True
+    #: 推荐问题：首页选中它时显示，点一下填进输入框（默认没有 —— 历史快照没有这个字段）。
+    #: 只给界面用，不进 to_engine
+    suggested_questions: SuggestedQuestions = Field(default_factory=list)
 
     @property
     def uses_device(self) -> bool:

@@ -11,10 +11,9 @@ import { Alert, Button, Checkbox, Input, Progress, Select, Space, Tag } from "an
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import type { McpSubjectInfo } from "@/api/meta";
+import { type McpSubjectInfo, useSpecLimits } from "@/api/meta";
 import type { McpServerSummary, SkillListOut, SkillRefIn, ToolInfo } from "@/api/types";
 import styles from "./editor.module.css";
-import { SKILL_INDEX_BUDGET } from "./spec-defaults";
 
 function Section({
   id,
@@ -77,7 +76,10 @@ export function SkillsSection({
   }
 
   // 预算只能估：目录里只有各技能**最新版**的描述。引用旧版本时按最新版的长度算
-  const budget = skills.reduce((n, s) => n + (bySlug.get(s.slug)?.description?.length ?? 0), 0);
+  const used = skills.reduce((n, s) => n + (bySlug.get(s.slug)?.description?.length ?? 0), 0);
+  // 描述常驻每一轮上下文，加起来有上限；超了保存会被拒，这里提前让人看见
+  const budget = useSpecLimits().data?.skill_index_budget_chars;
+  const over = budget != null && used > budget;
 
   return (
     <Section id="e-skills" title="技能" desc="让它按固定的方法完成某类工作" bare={bare}>
@@ -178,18 +180,18 @@ export function SkillsSection({
           </Space.Compact>
         ))}
 
-      {configured && skills.length > 0 && (
+      {configured && skills.length > 0 && budget != null && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, fontSize: 12 }}>
           <span style={{ color: "var(--fg-2)", flex: "none" }}>描述预算</span>
           <Progress
             style={{ flex: 1, margin: 0 }}
-            percent={Math.min(100, Math.round((budget / SKILL_INDEX_BUDGET) * 100))}
-            status={budget > SKILL_INDEX_BUDGET ? "exception" : "normal"}
+            percent={Math.min(100, Math.round((used / budget) * 100))}
+            status={over ? "exception" : "normal"}
             showInfo={false}
             size="small"
           />
-          <span style={{ fontFamily: "var(--mono)", color: budget > SKILL_INDEX_BUDGET ? "var(--danger)" : "var(--fg-2)" }}>
-            {budget} / {SKILL_INDEX_BUDGET}
+          <span style={{ fontFamily: "var(--mono)", color: over ? "var(--danger)" : "var(--fg-2)" }}>
+            {used} / {budget}
           </span>
         </div>
       )}

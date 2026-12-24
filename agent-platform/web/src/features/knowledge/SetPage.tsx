@@ -6,7 +6,7 @@
  * ★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的公有 / 私有；这里只列我能读的库。
  * ★ 检索设置分两半：每次带回几段归知识集（维护人定），检索方式和门槛归各个库（库的所有者定）。
  */
-import { DataTable, errorText, PageHead } from "@atlas/ui";
+import { DataTable, errorText, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -30,6 +30,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useCatalogPreview } from "@/api/meta";
 import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
@@ -244,13 +245,6 @@ function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
 
 // ═══════════════════════════════════════════════ 设置
 
-/** 智能体在提示词里看到的那一行（与服务端 providers/knowledge.py::catalog 一致） */
-export function catalogLine(name: string, description: string, datasetNames: string[]): string {
-  const desc = description.replace(/\s+/g, " ").trim();
-  const more = datasetNames.length > 5 ? ` 等 ${datasetNames.length} 个` : "";
-  return `· ${name}：${desc || `包含知识库：${datasetNames.slice(0, 5).join("、")}${more}`}`;
-}
-
 function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
   const { message, modal } = App.useApp();
   const router = useRouter();
@@ -261,6 +255,14 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
   const del = useKbMutation(() => kbApi.deleteSet(set.id));
   const name = Form.useWatch("name", form) ?? set.name;
   const description = Form.useWatch("description", form) ?? set.description;
+  const preview = useCatalogPreview([
+    {
+      id: set.id,
+      name: useDebounced<string>(name, 400),
+      description: useDebounced<string>(description ?? "", 400),
+      datasets: rows.map((d) => d.name),
+    },
+  ]);
   const known = new Map([...set.maintainers, ...(users.data ?? [])].map((u) => [u.id, u.name]));
 
   async function submit() {
@@ -329,7 +331,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
         </div>
         <Card size="small" style={{ background: "var(--bg-2, #fafafa)", marginBottom: 4 }}>
           <code style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>
-            {catalogLine(name, description ?? "", rows.map((d) => d.name))}
+            {preview.data?.lines[0] ?? (preview.error ? "暂时生成不了预览" : "…")}
           </code>
         </Card>
         <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 16 }}>

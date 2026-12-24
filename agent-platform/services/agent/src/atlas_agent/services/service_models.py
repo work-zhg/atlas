@@ -42,18 +42,34 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "PURPOSES",
+    "SERVICE_CLIENT_TYPE",
+    "Purpose",
     "ServiceModelService",
     "binding_problem",
     "follow_changes",
     "reset_service_model_cache",
 ]
 
-#: 用途 → 名称
-PURPOSES: dict[str, str] = {
-    "title": "会话标题",
-    "memory_backfill": "记忆补记",
-    "approval_judge": "自动模式判断器",
+
+@dataclass(frozen=True)
+class Purpose:
+    name: str
+    #: 在页面上给它选模型时，用模型管理平台上哪把「平台服务」客户端 Key（没有就按这个编码建）
+    client_code: str
+    #: 没配的时候这个功能怎么降级（给管理员看）
+    without: str
+
+
+#: 用途 → 名称、Key 编码、没配会怎样。加一种用途只改这里，页面按接口返回的显示
+PURPOSES: dict[str, Purpose] = {
+    "title": Purpose("会话标题", "session-title", "标题用第一句话截断"),
+    "memory_backfill": Purpose("记忆补记", "memory-backfill", "对话里没记下的偏好不会补记"),
+    "approval_judge": Purpose(
+        "自动模式判断器", "approval-judge", "自动模式下要判断的操作一律转人工确认"
+    ),
 }
+#: 平台服务的客户端 Key 在模型管理平台上的类型
+SERVICE_CLIENT_TYPE = "Service"
 
 
 def binding_problem(key: ClientKey | None, binding: ServiceModel) -> str | None:
@@ -72,6 +88,10 @@ def binding_problem(key: ClientKey | None, binding: ServiceModel) -> str | None:
 class ServiceModelView:
     purpose: str
     name: str
+    #: 没配会怎样；在页面上配的时候用哪把 Key
+    without: str
+    default_client_type: str
+    default_client_code: str
     client_type: str | None
     client_code: str | None
     model: str | None
@@ -85,9 +105,10 @@ def _view(
     row: ServiceModel | None,
     keys: Mapping[tuple[str, str], ClientKey | ModelPlatformUnavailable | None],
 ) -> ServiceModelView:
-    name = PURPOSES[purpose]
+    p = PURPOSES[purpose]
+    fixed = (purpose, p.name, p.without, SERVICE_CLIENT_TYPE, p.client_code)
     if row is None:
-        return ServiceModelView(purpose, name, None, None, None, False, "还没有配置")
+        return ServiceModelView(*fixed, None, None, None, False, "还没有配置")
     key = keys[row.client_type, row.client_code]
     problem = (
         f"模型管理平台暂时不可用：{key}"
@@ -95,7 +116,7 @@ def _view(
         else binding_problem(key, row)
     )
     return ServiceModelView(
-        purpose, name, row.client_type, row.client_code, row.model, problem is None, problem
+        *fixed, row.client_type, row.client_code, row.model, problem is None, problem
     )
 
 

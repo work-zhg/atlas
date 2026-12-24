@@ -119,6 +119,7 @@ export interface AgentSpecView {
   model?: { model: string };
   cli?: { cli_type: string; placement?: string; default_project_dir?: string; model_source?: string };
   approval?: { default_mode: "plan" | "manual" | "auto"; allowed_modes: ("plan" | "manual" | "auto")[] };
+  suggested_questions?: string[];
 }
 
 // ── 会话

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { http } from "@/lib/http";
 import { qk } from "./keys";
@@ -110,5 +110,41 @@ export function useKnowledgeSets(ctx: { agentId?: string; authSubject?: "user" |
         ctx.agentId ? { agent_id: ctx.agentId } : { auth_subject: ctx.authSubject },
       ),
     staleTime: 60_000,
+  });
+}
+
+/** 保存智能体时服务端会核对的上限（有的是运营能改的系统参数）：编辑器照它提前提示 */
+export interface SpecLimits {
+  skill_index_budget_chars: number;
+  max_knowledge_sets: number;
+  max_suggested_questions: number;
+  suggested_question_chars: number;
+}
+
+export function useSpecLimits() {
+  return useQuery({
+    queryKey: ["spec-limits"],
+    queryFn: () => http.get<SpecLimits>("/v1/spec-limits"),
+    staleTime: 60_000,
+  });
+}
+
+export interface CatalogPreviewSet {
+  id: string;
+  name: string;
+  description: string;
+  /** 里面能读的库的名称 */
+  datasets: string[];
+}
+
+/** 这些知识集在智能体的提示词里是什么样：服务端用对话时的同一段代码生成 */
+export function useCatalogPreview(sets: CatalogPreviewSet[], kind: "native" | "cli" = "native", enabled = true) {
+  return useQuery({
+    queryKey: ["knowledge-catalog-preview", kind, sets],
+    queryFn: () => http.post<{ text: string; lines: string[] }>("/v1/knowledge-sets/catalog-preview", { kind, sets }),
+    enabled: enabled && sets.length > 0,
+    staleTime: 60_000,
+    // 边打字边预览：新的没回来之前先显示上一份
+    placeholderData: keepPreviousData,
   });
 }

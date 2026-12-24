@@ -82,20 +82,19 @@ class ModelResolver:
 
     async def for_purpose(self, purpose: str) -> ResolvedModel | None:
         """→ None：没配置、Key 不可用、模型不在 Key 里，或平台不可用（调用方降级）。"""
+        name = PURPOSES[purpose].name
         binding = await cached_binding(purpose)
         if binding is None:
-            logger.info(
-                "平台服务「%s」还没有配置模型（service_model）", PURPOSES.get(purpose, purpose)
-            )
+            logger.info("平台服务「%s」还没有配置模型（service_model）", name)
             return None
         try:
             key = await self._platform.current_key(binding.client_type, binding.client_code)
         except ModelPlatformUnavailable as exc:
-            logger.warning("平台服务「%s」取不到 Key：%s", PURPOSES.get(purpose, purpose), exc)
+            logger.warning("平台服务「%s」取不到 Key：%s", name, exc)
             return None
         problem = binding_problem(key, binding)
         if problem is not None:
-            logger.warning("平台服务「%s」用不了模型：%s", PURPOSES.get(purpose, purpose), problem)
+            logger.warning("平台服务「%s」用不了模型：%s", name, problem)
             return None
         assert key is not None and key.key is not None
         return ResolvedModel(binding.model, ModelEndpoint.of_key(self._settings, key.key))

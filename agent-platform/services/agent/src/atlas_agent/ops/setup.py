@@ -64,9 +64,10 @@ from ..schemas.agent import (
     KnowledgeSpecIn,
     ModelSpecIn,
     SkillRefIn,
+    SuggestedQuestions,
 )
 from ..services.agent import AgentService
-from ..services.service_models import PURPOSES, ServiceModelService
+from ..services.service_models import PURPOSES, SERVICE_CLIENT_TYPE, ServiceModelService
 from ..skills import skill_directory
 from ..skills.client import SkillClient
 
@@ -98,7 +99,6 @@ logger = logging.getLogger(__name__)
 #: 通用助手的固定标识：重做时按它找已建的
 GENERAL_SLUG = "general"
 #: 系统功能（会话标题、记忆补记、判断器）共用的平台服务 Key
-SERVICE_CLIENT_TYPE = "Service"
 SERVICE_CLIENT_CODE = "atlas-system"
 SERVICE_CLIENT_NAME = "Atlas 系统功能（会话标题、记忆补记、判断器）"
 
@@ -149,6 +149,10 @@ class GeneralAgentTemplate(BaseModel):
     #: 知识库「使用者能读的全部」；关了就是不查知识库
     knowledge_all_readable: bool = True
     approval_mode: ApprovalMode = "auto"
+    #: 首页上的推荐问题：不依赖企业资料、装好就能做的事
+    suggested_questions: SuggestedQuestions = Field(
+        default_factory=lambda: ["整理本周的工作周报", "分析一份表格数据", "帮我写一个脚本"]
+    )
     #: 模型偏好：按顺序取本企业第一个可用的公有对话模型
     model_preference: list[str] = Field(default_factory=lambda: ["qwen4-35b-a3b"], max_length=20)
 
@@ -166,6 +170,7 @@ class GeneralAgentTemplate(BaseModel):
             approval=ApprovalSpecIn(default_mode=self.approval_mode),
             # 压缩用智能体自己的模型：新企业未必有别的模型
             compaction=CompactionSpecIn(summarizer_model=""),
+            suggested_questions=self.suggested_questions,
         )
         return AgentCreate(
             slug=slug,
@@ -729,7 +734,9 @@ class ServiceModelItem(SetupItem):
                     actor=ctx.admin_uuid,
                 )
                 await session.commit()
-        return SetupOutcome.done(self.code, f"{model}（{'、'.join(PURPOSES[p] for p in missing)}）")
+        return SetupOutcome.done(
+            self.code, f"{model}（{'、'.join(PURPOSES[p].name for p in missing)}）"
+        )
 
 
 async def install_skills(settings: Settings, refs: list[str]) -> dict[str, Any]:

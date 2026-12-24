@@ -4,8 +4,8 @@
  * 系统功能用的模型（模型管理方案设计第 9 章）：会话标题、记忆补记、自动模式判断器这类不属于某个
  * 智能体的调用，每个租户各配各的。
  *
- * ★ 每种用途一把「平台服务」客户端 Key（类型 Service、编码见 SERVICE_CODES）：这里选好模型，
- *   没有 Key 就在模型平台上建、有了就把模型加进去，再把用途指过去 —— 和部署脚本建的是同一把。
+ * ★ 每种用途一把「平台服务」客户端 Key（类型、编码由后端的用途表给）：这里选好模型，
+ *   没有 Key 就在模型平台上建、有了就把模型加进去，再把用途指过去。
  *   建 Key、分配模型要模型管理员的权限；没有的话只能看。
  * ★ 没配的功能会降级（标题用问题截断、补记下次再做、判断器转人工），不影响对话。
  */
@@ -16,20 +16,6 @@ import { useState } from "react";
 import { useMgKeyAdminActions, useMgKeys, useMgMe, useMgModels } from "@/api/model-gateway";
 import { type ServiceModel, useServiceModelActions, useServiceModels } from "@/api/tenant-settings";
 
-/** 用途 → 平台服务客户端 Key 的编码（与 deploy/server/model-cutover.sh 建的一致） */
-const SERVICE_CODES: Record<string, string> = {
-  title: "session-title",
-  memory_backfill: "memory-backfill",
-  approval_judge: "approval-judge",
-};
-const SERVICE_TYPE = "Service";
-
-const HINTS: Record<string, string> = {
-  title: "没配：标题用第一句话截断",
-  memory_backfill: "没配：对话里没记下的偏好不会补记",
-  approval_judge: "没配：自动模式下要判断的操作一律转人工确认",
-};
-
 function Status({ row }: { row: ServiceModel }) {
   if (!row.ready) return <Tag color="orange">{row.model ? "用不了" : "未配置"}</Tag>;
   return row.model ? <Tag color="green">可用</Tag> : <Tag>用部署配置里的模型</Tag>;
@@ -38,8 +24,8 @@ function Status({ row }: { row: ServiceModel }) {
 function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const modelsQ = useMgModels();
-  const code = SERVICE_CODES[row.purpose] ?? row.purpose;
-  const keysQ = useMgKeys({ key_type: "client", client_type: SERVICE_TYPE, q: code, limit: 20, offset: 0 });
+  const { default_client_type: type, default_client_code: code } = row;
+  const keysQ = useMgKeys({ key_type: "client", client_type: type, q: code, limit: 20, offset: 0 });
   const keyActions = useMgKeyAdminActions();
   const { set } = useServiceModelActions();
   const [model, setModel] = useState<string | undefined>(row.model ?? undefined);
@@ -53,7 +39,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
       const key = (keysQ.data?.data ?? []).find((k) => k.client_code === code);
       if (!key) {
         await keyActions.createClient.mutateAsync({
-          client_type: SERVICE_TYPE,
+          client_type: type,
           client_code: code,
           name: row.name,
           label: "",
@@ -65,7 +51,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
       } else if (!key.models.some((m) => m.name === model)) {
         await keyActions.update.mutateAsync({ id: key.id, body: { models: [...key.models.map((m) => m.name), model] } });
       }
-      await set.mutateAsync({ purpose: row.purpose, client_type: SERVICE_TYPE, client_code: code, model });
+      await set.mutateAsync({ purpose: row.purpose, client_type: type, client_code: code, model });
       message.success(`「${row.name}」改用 ${model}`);
       onClose();
     } catch (e) {
@@ -87,7 +73,7 @@ function EditModal({ row, onClose }: { row: ServiceModel; onClose: () => void })
       onOk={() => void save()}
     >
       <p style={{ color: "var(--fg-2)", marginTop: 0 }}>
-        用模型平台上的客户端 Key「{SERVICE_TYPE}:{code}」调用：没有会自动建好，并把选的模型分配给它。
+        用模型平台上的客户端 Key「{type}:{code}」调用：没有会自动建好，并把选的模型分配给它。
       </p>
       <Select
         style={{ width: "100%" }}
@@ -113,7 +99,7 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
   const confirmClear = (row: ServiceModel) =>
     modal.confirm({
       title: `清除「${row.name}」用的模型？`,
-      content: `清除后这个功能会降级。${HINTS[row.purpose] ?? ""}`,
+      content: `清除后这个功能会降级：${row.without}`,
       okText: "清除",
       okButtonProps: { danger: true },
       onOk: () =>
@@ -150,7 +136,7 @@ export function ServiceModelsCard({ canManage }: { canManage: boolean }) {
                     </span>
                   </>
                 ) : (
-                  HINTS[row.purpose]
+                  `没配：${row.without}`
                 )}
               </div>
               {row.problem && row.model && <div style={{ fontSize: 12.5, color: "var(--warning)", marginTop: 2 }}>{row.problem}</div>}

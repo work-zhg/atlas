@@ -29,6 +29,9 @@ export type ResolvedSpec = AgentSpecIn & {
   limits: NonNullable<AgentSpecIn["limits"]>;
   compaction: NonNullable<AgentSpecIn["compaction"]>;
   approval: NonNullable<AgentSpecIn["approval"]>;
+  knowledge: NonNullable<AgentSpecIn["knowledge"]>;
+  /** 首页上的推荐问题 */
+  suggested_questions: string[];
 };
 
 /**
@@ -51,10 +54,3 @@ export function reconcileModelSpec(
   }
   return next;
 }
-
-/**
- * 一个 agent 所挂技能描述的总长上限 —— 与后端 Settings.skill_index_budget_chars 的
- * 默认值一致（描述常驻每一轮上下文，doc/skill-mcp-backend-design.html §7.2）。
- * 超了保存会被拒；这里只是提前让人看见。
- */
-export const SKILL_INDEX_BUDGET = 2000;

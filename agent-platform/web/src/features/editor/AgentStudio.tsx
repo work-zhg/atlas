@@ -22,6 +22,7 @@ import {
   Segmented,
   Select,
   Skeleton,
+  Space,
   Switch,
   Tag,
   Tooltip,
@@ -43,7 +44,7 @@ import {
 } from "@/api/agents";
 import { useMcpServers, useSkillCatalog } from "@/api/catalog";
 import { qk } from "@/api/keys";
-import { useModels, useTools } from "@/api/meta";
+import { useModels, useSpecLimits, useTools } from "@/api/meta";
 import type { AgentDetail, AuthSubject, ModelInfo } from "@/api/types";
 import { Icon, type IconName } from "@/components/Icon";
 import { AVATAR_KEYS, avatarBackground, avatarLetter } from "@/features/agents/avatar";
@@ -61,7 +62,7 @@ import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 
 import { SharingPanel } from "./AccessSections";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
-import { DEFAULT_KNOWLEDGE, KnowledgeSection, knowledgeSummary, normalizeKnowledge } from "./KnowledgeSection";
+import { KnowledgeSection, knowledgeSummary } from "./KnowledgeSection";
 import { ModelParamsForm } from "./ModelParamsForm";
 import { CHART_TOOL, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
 import styles from "./studio.module.css";
@@ -165,17 +166,6 @@ function ChartCap({
       <Switch checked={on} disabled={disabled} onChange={onChange} />
     </div>
   );
-}
-
-/** 后端给的 spec → 编辑器的 spec。旧快照缺的字段后端已经按它的默认值补齐（schemas/agent.py 的
- *  filled_spec），这里不再各写一份默认值 */
-function normalizeSpec(raw: unknown): ResolvedSpec {
-  const spec = raw as ResolvedSpec;
-  return {
-    ...spec,
-    // 历史版本可能还是知识集之前的格式：推导成知识集（知识集方案 §9）
-    knowledge: normalizeKnowledge(spec.knowledge),
-  };
 }
 
 /** 委派要靠 task 工具：有协作智能体就带上，没有就去掉（作者不用知道这个工具） */
@@ -535,6 +525,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     skills: false,
     tools: false,
     collab: false,
+    questions: false,
     advanced: false,
   });
   const [showParams, setShowParams] = useState(false);
@@ -543,7 +534,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   // 编辑版本：载入时看到的，每次保存后换成新的；保存、发布、放弃修改都带上（别人改过 → 409）
   const revRef = useRef(0);
   const load = useCallback((d: AgentDetail) => {
-    const s = normalizeSpec(d.draft_spec ?? d.spec);
+    // 旧快照缺的字段、旧格式的知识配置，后端给出来之前已经补齐、换成新格式（schemas/agent.py 的 filled_spec）
+    const s = (d.draft_spec ?? d.spec) as unknown as ResolvedSpec;
     specRef.current = s;
     setSpecState(s);
     setHasDraft(d.has_draft ?? false);
@@ -754,8 +746,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const visionOn = spec.inspect_screenshot && modelInfo?.supports_vision !== false;
   const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0);
 
-  const k = spec.knowledge ?? DEFAULT_KNOWLEDGE;
-  const knowSummary = knowledgeSummary(k);
+  const questions = spec.suggested_questions.filter((s) => s.trim());
   const mcpPicked = spec.tool_names.filter((n) => n.startsWith("mcp:"));
   const status =
     detail.status === "draft" ? (
@@ -1124,12 +1115,13 @@ export function AgentStudio({ agentId }: { agentId: string }) {
               </Group>
             )}
 
-            <Group title="知识" summary={knowSummary} open={open.knowledge!} onToggle={() => toggle("knowledge")}>
+            <Group title="知识" summary={knowledgeSummary(spec.knowledge)} open={open.knowledge!} onToggle={() => toggle("knowledge")}>
               <KnowledgeSection
-                value={k}
+                value={spec.knowledge}
                 readOnly={readOnly}
                 agentId={agentId}
                 authSubject={detail.auth_subject}
+                kind={spec.kind ?? "native"}
                 onChange={(knowledge) => patch({ knowledge })}
               />
             </Group>
@@ -1196,6 +1188,20 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 />
               </Group>
             )}
+
+            <Group
+              title="推荐问题"
+              summary={questions.length ? `${questions.length} 条` : "未添加"}
+              open={open.questions!}
+              onToggle={() => toggle("questions")}
+            >
+              <p className={styles.hint}>首页选中它时显示在输入框下面，点一下填进输入框，不会直接发送</p>
+              <SuggestedQuestions
+                value={spec.suggested_questions}
+                readOnly={readOnly}
+                onChange={(suggested_questions) => patch({ suggested_questions })}
+              />
+            </Group>
 
             <Group title="高级设置" open={open.advanced!} onToggle={() => toggle("advanced")}>
               {!cli && (
@@ -1328,7 +1334,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           hasDraft={hasDraft}
           onClose={() => setDialog(null)}
           onRestore={(raw, v) => {
-            setSpec(normalizeSpec(raw));
+            setSpec(raw as ResolvedSpec);
             setDialog(null);
             message.success(`已恢复 v${v} 的配置为草稿，发布后生效`);
           }}
@@ -1342,6 +1348,46 @@ export function AgentStudio({ agentId }: { agentId: string }) {
           onPublish={(note) => void publish(note)}
         />
       )}
+    </div>
+  );
+}
+
+// ───────────────────────────────────────────── 推荐问题
+
+function SuggestedQuestions({
+  value,
+  readOnly,
+  onChange,
+}: {
+  value: string[];
+  readOnly: boolean;
+  onChange: (v: string[]) => void;
+}) {
+  const limits = useSpecLimits().data;
+  const full = limits != null && value.length >= limits.max_suggested_questions;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {value.map((q, i) => (
+        <Space.Compact key={i} block>
+          <Input
+            value={q}
+            disabled={readOnly}
+            maxLength={limits?.suggested_question_chars}
+            placeholder="例如：整理本周的工作周报"
+            onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
+          />
+          {!readOnly && <Button onClick={() => onChange(value.filter((_, j) => j !== i))}>移除</Button>}
+        </Space.Compact>
+      ))}
+      {!readOnly && (
+        <div>
+          <Button size="small" disabled={full} onClick={() => onChange([...value, ""])}>
+            + 添加
+          </Button>
+          {limits != null && <span className={styles.hint} style={{ marginLeft: 8 }}>最多 {limits.max_suggested_questions} 条，空的不保存</span>}
+        </div>
+      )}
+      {readOnly && value.length === 0 && <span className={styles.hint}>没有添加</span>}
     </div>
   );
 }

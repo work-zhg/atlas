@@ -40,9 +40,6 @@ function greeting(): string {
   return h < 6 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
 }
 
-/** 默认智能体的快捷问题：点一下填进输入框，不直接发 */
-const QUICK = ["整理本周的工作周报", "分析一份表格数据", "帮我写一个脚本", "查一下公司的报销制度"];
-
 export function HomePage() {
   const router = useRouter();
   const params = useSearchParams();
@@ -83,6 +80,7 @@ export function HomePage() {
         model?: { model: string };
         cli?: { cli_type: string; placement?: string; default_project_dir?: string; model_source?: string };
         approval?: { default_mode: ApprovalMode; allowed_modes: ApprovalMode[] };
+        suggested_questions?: string[];
       }
     | undefined;
   const isCli = spec?.kind === "cli";
@@ -224,9 +222,10 @@ export function HomePage() {
           </div>
         )}
       </div>
-      {agentId === defaultId && (
+      {/* 智能体配的推荐问题：点一下填进输入框，不直接发 */}
+      {!!spec?.suggested_questions?.length && (
         <div className={styles.quick}>
-          {QUICK.map((q) => (
+          {spec.suggested_questions.map((q) => (
             <button
               key={q}
               type="button"
