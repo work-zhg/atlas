@@ -7,7 +7,7 @@
  * ★ 从模型市场添加的模型也在这里（来源「模型市场」）：没有线路，能力、价格改不了；
  *   管理员能改谁能选、授权、在本企业停用、移除。
  */
-import { CountFilter, DataTable, errorText, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
+import { CountFilter, DataTable, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Drawer, Segmented, Skeleton, Tabs, Tag } from "antd";
 import { THINKING_LABEL } from "@atlas/model-params-ui";
 import Link from "next/link";
@@ -26,7 +26,6 @@ import {
   useMgModelActions,
   useMgModels,
 } from "@/api/model-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/catalog/catalog.module.css";
 import { GrantsModal, ModelFormModal } from "./ModelForms";

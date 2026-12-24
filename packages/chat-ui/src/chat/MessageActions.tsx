@@ -6,12 +6,11 @@
  * ★ 只挂在**已落库**的助手消息上：反馈要指向一条消息 id，实时区的回答还没有 id。
  * ★ 重新生成只在最后一条回答上、这一轮结束后出现：用同一个问题再问一次（新的一轮）。
  */
-import { copyText, errorText } from "@atlas/ui";
+import { copyText, errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Input, Popover, Tooltip } from "antd";
 import { useState } from "react";
 
 import { useSetFeedback, useThreadFeedback, type Rating } from "../api/feedback";
-import { Icon } from "../components/Icon";
 import { FEEDBACK_REASONS, type FeedbackReason } from "../lib/labels";
 import styles from "./chat.module.css";
 

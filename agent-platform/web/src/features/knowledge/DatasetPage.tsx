@@ -7,6 +7,7 @@
 import {
   DataTable,
   errorText,
+  Icon,
   ListToolbar,
   PageHead,
   RowActions,
@@ -39,7 +40,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { useMe } from "@/lib/session";

@@ -142,7 +142,7 @@ def _kb(readable: list[str] | None, seen: list[str]) -> kb.KnowledgeClient:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
         if readable is None:
-            return httpx.Response(503, json={"detail": "down"})
+            return httpx.Response(503, json={"code": "DEPENDENCY_UNAVAILABLE", "message": "down"})
         body = json.loads(request.content)
         assert body == {"set_ids": None}  # 不带知识集 id = 全部能用的
         return httpx.Response(
@@ -261,7 +261,7 @@ async def test_list_pages_with_cursor(client: httpx.AsyncClient, clean_db: None)
             break
     assert len(seen) == len(set(seen)) == 5 and set(seen) == made
     r = await client.get("/v1/agents", params={"cursor": "坏的"})
-    assert r.status_code == 400 and r.json()["error"]["kind"] == "invalid_cursor"
+    assert r.status_code == 400 and r.json()["code"] == "INVALID_CURSOR"
 
 
 async def test_draft_then_publish(client: httpx.AsyncClient, clean_db: None) -> None:
@@ -327,8 +327,8 @@ async def test_two_editors_do_not_overwrite_each_other(
     assert rev > seen
     r = await other.put(f"{url}/draft", json={"spec": theirs, "rev": seen})
     assert r.status_code == 409, r.text
-    err = r.json()["error"]
-    assert err["kind"] == "draft_conflict" and err["details"]["rev"] == str(rev)
+    err = r.json()
+    assert err["code"] == "DRAFT_CONFLICT" and err["details"]["rev"] == rev
     assert err["details"]["by"] in err["message"]
     assert (await other.post(f"{url}/publish", json={"rev": seen})).status_code == 409
     assert (await other.delete(f"{url}/draft", params={"rev": seen})).status_code == 409
@@ -441,4 +441,4 @@ async def test_a_dependency_that_is_down_answers_503_not_500() -> None:
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get("/v1/_down")
     assert r.status_code == 503 and r.headers["Retry-After"] == "5"
-    assert r.json()["error"]["message"] == SYSTEM_BUSY
+    assert r.json()["message"] == SYSTEM_BUSY

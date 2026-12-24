@@ -7,6 +7,7 @@
  * - 须改密（首次登录、管理员重置后）：同一张卡片进入第二步设置新密码；刚输过的临时密码在内存里带过去。
  * - 运营中心打开了自助注册时，底部多一行「还没有企业？注册新企业」（c4-model/opscenter/design-tenant-signup.html）。
  */
+import { Icon } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Form, Input, Popover } from "antd";
 import Link from "next/link";
@@ -16,8 +17,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AuthCard, AuthError, SetPasswordForm } from "@/components/auth/AuthCard";
 import styles from "@/components/auth/auth.module.css";
 import { SquareIcon } from "@/components/common";
-import { Icon } from "@/components/Icon";
-import { api } from "@/lib/api";
+import { api, authApi } from "@/lib/api";
 import { goNext, nextTarget, rememberTenant, rememberedTenant, useMe, withNext, type RememberedTenant } from "@/lib/session";
 import { signupApi } from "@/lib/signup";
 import type { Me } from "@/lib/types";
@@ -60,7 +60,7 @@ export default function LoginPage() {
     setErr(undefined);
     const code = needTenant.data?.required ? (tenant?.code ?? values.tenant?.trim().toLowerCase()) : undefined;
     try {
-      const r = await api.post<{ must_change_password: boolean }>("/auth/login", { account: values.account, password: values.password, tenant: code });
+      const r = await authApi.post<{ must_change_password: boolean }>("/auth/login", { account: values.account, password: values.password, tenant: code });
       qc.removeQueries({ queryKey: ["me"] });
       const who = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/auth/me") });
       if (code) rememberTenant(code, who.tenant.name);
@@ -75,7 +75,7 @@ export default function LoginPage() {
   }
 
   async function switchAccount() {
-    await api.post("/auth/logout").catch(() => undefined);
+    await authApi.post("/auth/logout").catch(() => undefined);
     qc.clear();
     setStep(null);
   }

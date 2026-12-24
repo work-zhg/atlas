@@ -1,9 +1,9 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Button, Result } from "antd";
 
-import { ApiError } from "@/lib/api";
 
 /** 会触发跳转的认证类错误（交给调用方跳登录 / 改密），其余错误要显示出来，而不是一直转圈。 */
 export function isAuthRedirect(e: unknown): boolean {

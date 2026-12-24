@@ -7,8 +7,8 @@ import zhCN from "antd/locale/zh_CN";
 import { useState, type ReactNode } from "react";
 
 import { atlasTheme } from "@atlas/ui";
+import { retryServerError } from "@atlas/web-core";
 
-import { ApiError } from "./api";
 
 export function Providers({ children }: { children: ReactNode }) {
   // useState 而非模块级单例：模块级会在 SSR 时被多个请求共享
@@ -18,7 +18,7 @@ export function Providers({ children }: { children: ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 10_000,
-            retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
+            retry: retryServerError,
             refetchOnWindowFocus: false,
           },
           mutations: { retry: false },

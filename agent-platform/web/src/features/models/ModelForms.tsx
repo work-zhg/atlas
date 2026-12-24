@@ -12,7 +12,7 @@
  *
  * ★ 授权只给人和部门（可含下级）：智能体用客户端 Key，由管理员直接分配模型，不看授权。
  */
-import { DataTable, errorText } from "@atlas/ui";
+import { DataTable, errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -42,7 +42,6 @@ import {
   useMgModelActions,
   useMgParamCatalog,
 } from "@/api/model-gateway";
-import { Icon } from "@/components/Icon";
 import styles from "@/features/catalog/catalog.module.css";
 import { type DirDept, directory } from "@/features/knowledge/api";
 import { grantLabel } from "./shared";

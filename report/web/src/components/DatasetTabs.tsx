@@ -4,7 +4,7 @@
  * 数据集详情的五个页签：字段、指标、数据预览、谁能看、使用情况。
  * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
  */
-import { DataTable, errorText, ListToolbar, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, Icon, ListToolbar, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
@@ -16,7 +16,6 @@ import { useUsage } from "@/lib/hooks";
 import type { Dataset, DatasetField, DatasetMetric, FieldKind, Impact, Failure } from "@/lib/types";
 
 import { FailureView, FieldType } from "./common";
-import { Icon } from "./Icon";
 import { MetricEditor } from "./MetricEditor";
 
 type OnChange = (d: Dataset) => void;
@@ -263,7 +262,7 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
   const drop = async () => {
     setBusy(true);
     try {
-      onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
+      onChange(await api.del<Dataset>(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
       message.success("已删除");
       onClose();
     } catch (e) {
@@ -325,7 +324,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          onChange(await api.delete<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
+          onChange(await api.del<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
           message.success("已删除");
         } catch (e) {
           message.error(errorText(e));

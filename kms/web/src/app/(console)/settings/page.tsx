@@ -9,13 +9,14 @@
  */
 import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
+import { atLeast } from "@atlas/web-core";
 
-import { API_BASE, refreshSession, writeHeaders } from "@/lib/api";
-import { atLeast, useMe } from "@/lib/session";
+import { API_BASE } from "@/lib/api";
+import { useMe } from "@/lib/session";
 
 export default function SettingsPage() {
   const { data: me } = useMe();
-  const owner = atLeast(me?.key_all ?? "NONE", "OWNER");
+  const owner = atLeast(me?.key_all, "OWNER");
   return (
     <>
       <PageHead
@@ -24,8 +25,6 @@ export default function SettingsPage() {
       />
       <AppConfigPanel
         endpoint={`${API_BASE}/v1/configs`}
-        headers={writeHeaders}
-        refresh={refreshSession}
         readOnly={!owner}
       />
     </>

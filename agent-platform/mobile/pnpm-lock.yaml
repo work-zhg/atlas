@@ -11,6 +11,9 @@ importers:
       '@atlas/chat-ui':
         specifier: link:../../packages/chat-ui
         version: link:../../packages/chat-ui
+      '@atlas/web-core':
+        specifier: link:../../packages/web-core
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.107.1
         version: 5.107.1(@types/react@19.3.0)(react@19.3.0)

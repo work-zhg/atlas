@@ -7,6 +7,7 @@
  * ★ 分配后后端以接入人的身份给这些人授数字员工的使用权（Agent 平台只认数据权限），失败只给警告。
  */
 import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { atLeast } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select } from "antd";
 import Link from "next/link";
@@ -15,7 +16,7 @@ import { useState } from "react";
 
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
-import { atLeast, LEVEL } from "@/lib/format";
+import { LEVEL } from "@/lib/format";
 import { useProject, useTeamAgents, useTeamMembers, useTemplates } from "@/lib/queries";
 import { roleDuties } from "@/lib/structure";
 import { useCan, useFollowTeam } from "@/lib/team";

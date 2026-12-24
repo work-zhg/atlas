@@ -9,8 +9,10 @@ import { Spin } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { ApiError } from "@atlas/web-core";
+
 import { AuthCard, SetPasswordForm } from "@/components/auth/AuthCard";
-import { ApiError, api } from "@/lib/api";
+import { authApi } from "@/lib/api";
 import { goNext, useMe } from "@/lib/session";
 
 export default function ChangePasswordPage() {
@@ -31,7 +33,7 @@ export default function ChangePasswordPage() {
           if (!goNext()) router.replace("/");
         }}
         onSwitchAccount={async () => {
-          await api.post("/auth/logout").catch(() => undefined);
+          await authApi.post("/auth/logout").catch(() => undefined);
           qc.clear();
           router.replace("/login");
         }}

@@ -4,13 +4,12 @@
  * 数据平台 · 补数据：把过去一段日期重新搬、重新算。一天一天往前补，不和每天的批次抢；
  * 每一天都是算完、检查通过才换上去。
  */
-import { DataTable, errorText, PageHead, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, DatePicker, Form, Input, Modal, Select, Tag } from "antd";
 import type { Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 
-import { Icon } from "@/components/Icon";
 import { dateTime } from "@/lib/format";
 import { LAYER, useBackfills, useOverview, usePipeline, useTables, type Backfill } from "@/lib/pipeline";
 

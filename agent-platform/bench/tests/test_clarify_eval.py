@@ -132,7 +132,7 @@ class _FakeAtlas:
             # 等问题答完才结束，免得监听还没处理完事件 run 就收尾了
             status = "succeeded" if self.decisions else "running"
             return httpx.Response(200, json={"status": status})
-        return httpx.Response(404, json={"detail": f"unexpected {m} {p}"})
+        return httpx.Response(404, json={"message": f"unexpected {m} {p}"})
 
 
 async def _trial(task: Task, answerer: Any, monkeypatch: pytest.MonkeyPatch):

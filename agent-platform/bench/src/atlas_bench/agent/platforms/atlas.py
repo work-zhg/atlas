@@ -194,7 +194,7 @@ class AtlasAgentPlatform:
                 await asyncio.sleep(_GET_RETRY_S)
         if r.status_code >= 400:
             try:
-                detail = r.json().get("detail") or r.json().get("message") or r.text[:300]
+                detail = r.json().get("message") or r.text[:300]
             except ValueError:
                 detail = r.text[:300]
             raise AtlasError(f"{method} {path} → {r.status_code}：{detail}", status=r.status_code)
@@ -743,10 +743,10 @@ class AtlasAgentPlatform:
             raise AtlasError(f"POST sandbox/exec → 连接失败：{exc!r}") from exc
         if r.status_code >= 400:
             try:
-                error = r.json().get("error") or {}
+                error = r.json()
             except ValueError:
                 error = {}
-            if error.get("kind") == "sandbox_not_running":
+            if error.get("code") == "SANDBOX_NOT_RUNNING":
                 return None
             detail = error.get("message") or r.text[:300]
             raise AtlasError(f"POST sandbox/exec → {r.status_code}：{detail}")

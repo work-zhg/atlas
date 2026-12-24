@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
 from ...errors import CapabilityUnavailable
@@ -154,13 +154,10 @@ class McpGatewayClient:
         if r.status_code == 404 and missing_ok:
             return None
         if r.status_code >= 400:
-            try:
-                detail = r.json().get("detail")
-            except ValueError:
-                detail = r.text[:200]
+            said = ErrorBody.read(r).message
             if rejected and r.status_code < 500:
-                raise GatewayRejected(str(detail))
-            raise GatewayUnavailable(f"MCP 网关返回 HTTP {r.status_code}：{detail}")
+                raise GatewayRejected(said)
+            raise GatewayUnavailable(f"MCP 网关返回 HTTP {r.status_code}：{said}")
         return r.json()
 
     async def metadata(self) -> list[dict[str, Any]]:

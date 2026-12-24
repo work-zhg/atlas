@@ -7,7 +7,7 @@
  * 继承和共享来的要到对应的群组上改。能管成员的：实例读写的人，或在项目上是维护者（管理员）以上的人，
  * 授出的角色不高于自己。对不上平台成员的账号单列。
  */
-import { DataTable, errorText, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
+import { DataTable, errorText, Icon, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
@@ -15,7 +15,6 @@ import { useState } from "react";
 
 import { AddMembersModal } from "@/components/AddMembersModal";
 import { Who } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
 import { fmtDate, projectUrl, roleOf, roleText, sourceText } from "@/lib/format";
@@ -50,7 +49,7 @@ export default function ProjectMembersView() {
     onError: (e) => message.error(errorText(e)),
   });
   const remove = useMutation({
-    mutationFn: (m: MemberRow) => api.delete<void>(`${base}/${m.remote_user_id}`),
+    mutationFn: (m: MemberRow) => api.del<void>(`${base}/${m.remote_user_id}`),
     onSuccess: async () => {
       await reload();
       message.success("已移除");
@@ -110,7 +109,7 @@ export default function ProjectMembersView() {
     <>
       <PageHead
         back={`/i/${instance.instance_uuid}/projects`}
-        icon={<Icon name={kind === "groups" ? "folder" : "repo"} size={20} style={{ color: "var(--fg-3)", marginTop: 4 }} />}
+        icon={<Icon name={kind === "groups" ? "folder" : "book"} size={20} style={{ color: "var(--fg-3)", marginTop: 4 }} />}
         title={p?.path ?? "…"}
         tags={kind === "groups" && <Tag bordered={false}>群组</Tag>}
         sub={

@@ -10,19 +10,19 @@
  * ★ 接入实例要「全部实例」读写；实例设置的修改要这个实例的 Owner（弹窗里再置灰）。
  */
 import { useQueryClient } from "@tanstack/react-query";
+import { Icon } from "@atlas/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
+import { atLeast, logout as ucLogout } from "@atlas/web-core";
 import { Dropdown, Tag } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
-import { logout as ucLogout } from "@/lib/api";
-import { LEVEL_TEXT, atLeast, useCurrentInstance, useInstances } from "@/lib/session";
+import { LEVEL_TEXT, useCurrentInstance, useInstances } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
 import { KindLogo } from "./common";
 import { ConnectModal } from "./ConnectModal";
-import { Icon } from "./Icon";
 import { SettingsModal } from "./SettingsModal";
 import styles from "./shell.module.css";
 
@@ -37,7 +37,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
 
   const nav = instance
     ? [
-        { href: `/i/${instance.instance_uuid}/projects`, label: "项目", icon: "repo" as const },
+        { href: `/i/${instance.instance_uuid}/projects`, label: "项目", icon: "book" as const },
         ...(atLeast(instance.level, "READ")
           ? [{ href: `/i/${instance.instance_uuid}/members`, label: "成员", icon: "users" as const }]
           : []),

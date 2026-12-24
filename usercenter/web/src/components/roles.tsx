@@ -4,14 +4,13 @@
  * 角色（「权限 › 角色」）：角色属于应用，只能包含该应用的操作与菜单。
  * 原来在「应用 › 应用详情 › 角色」页签里，挪到权限下集中管理（应用详情的「操作」页签有入口跳过来）。
  */
-import { DataTable, errorText, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
+import { DataTable, errorText, Icon, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppIcon, PersonCell, StatusTag } from "@/components/common";
 import { GrantToModal, useGrantMutations } from "@/components/grantActions";
-import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import type { AppInfo, GrantRow, MenuItem, Operation, Page, Role } from "@/lib/types";

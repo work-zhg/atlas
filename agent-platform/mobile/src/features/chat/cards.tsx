@@ -22,7 +22,7 @@ import type {
   Todo,
 } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
-import { ApiError } from "@atlas/chat-ui/src/lib/http";
+import { ApiError } from "@atlas/web-core";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
 import type { CompactionMark, Notice, PendingApproval, RunState, SubagentRun } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";

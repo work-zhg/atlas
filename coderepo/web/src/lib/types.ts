@@ -1,6 +1,8 @@
 /** 管理接口的返回（对着 coderepo/services/coderepo/src/atlas_coderepo/api/schemas.py）。 */
 
-export type Level = "NONE" | "READ" | "WRITE" | "OWNER";
+import type { Level } from "@atlas/web-core";
+
+export type { Level };
 export type HostKind = "gitlab" | "github" | "gitea";
 export type Health = "ok" | "unauthorized" | "unreachable";
 export type CapabilityKey = "create_user" | "manage_keys" | "grant" | "expire" | "block_user" | "filter_by_user";

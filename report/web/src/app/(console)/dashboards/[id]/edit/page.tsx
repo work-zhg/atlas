@@ -8,7 +8,8 @@
  * ★ 整份一起存（带版本号）：两人同时改，后保存的收到冲突，不会悄悄覆盖。
  * ★ 加图、改图去图表编辑器；没保存的排版先存一下再去。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   App,
@@ -31,9 +32,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { preloadCharts } from "@/components/ChartBody";
 import { ChartCard } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
-import { Icon } from "@/components/Icon";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useDashboard, useDashboardSummary, useTimePresets } from "@/lib/hooks";
 import type { BoardFilter, BoardStyle, CardStyle, Chart, Dashboard } from "@/lib/types";
 

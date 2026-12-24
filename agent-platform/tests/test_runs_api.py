@@ -157,7 +157,7 @@ async def test_second_run_on_same_thread_conflicts(clean_db: None) -> None:
             f"/v1/threads/{tid}/runs", json={"content": [{"type": "text", "text": "2"}]}
         )
         assert second.status_code == 409
-        assert second.json()["error"]["kind"] == "thread_locked"
+        assert second.json()["code"] == "THREAD_LOCKED"
 
         await wait_for_status(client, first.json()["run_id"])
 

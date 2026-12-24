@@ -206,7 +206,7 @@ function Votes({ review, nameOf, title }: { review: Review; nameOf: Props["nameO
         const v = review.votes.find((x) => x.reviewer === u);
         return (
           <div key={u} className="vote">
-            <Who id={u} name={nameOf(u)} size={20} />
+            <Who name={nameOf(u)} size={20} />
             <div className="grow">
               {v ? <Decision v={v} /> : <span className="rtag" style={{ background: "var(--warning-soft)", color: "var(--warning)" }}>还没评</span>}
               {v?.comment && <div className="sm" style={{ marginTop: 3 }}>{v.comment}</div>}
@@ -524,7 +524,7 @@ export function History({ process, detail, nameOf }: Props) {
           {r.votes.map((v, i) => (
             <div key={i} style={{ marginTop: 8 }}>
               <div className="row">
-                <Who id={v.reviewer} name={nameOf(v.reviewer)} size={18} />
+                <Who name={nameOf(v.reviewer)} size={18} />
                 <Decision v={v} />
                 <span className="xs faint">{dt(v.at)}</span>
               </div>

@@ -233,15 +233,6 @@ body {
 }
 
 /* 人：圆形头像 */
-.ops-avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: 650;
-}
-
 /* 只显示一次的凭据 */
 .ops-once {
   background: var(--bg-side);

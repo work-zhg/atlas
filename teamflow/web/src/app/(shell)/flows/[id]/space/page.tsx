@@ -45,7 +45,7 @@ export default function FilesPage() {
   const byName = Object.fromEntries(p.nodes.map((n) => [n.name, n]));
 
   const author = (e: SpaceEntry) => {
-    if (e.uploaded_by) return <Who id={e.uploaded_by} name={nameOf(e.uploaded_by)} size={16} />;
+    if (e.uploaded_by) return <Who name={nameOf(e.uploaded_by)} size={16} />;
     const n = byName[e.path.split("/")[0] ?? ""];
     const agent = n ? agentOf(n) : null;
     return agent ? <AgentChip name={agent} size={16} /> : null;

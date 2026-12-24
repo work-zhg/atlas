@@ -9,7 +9,7 @@ import { App } from "antd";
 
 import { useNameOf } from "@/components/ui";
 
-import { putFile } from "./api";
+import { api } from "./api";
 import { useEvents, useProcess, useProject, useTeamAgents } from "./queries";
 import { useProcessStream } from "./stream";
 import { useFollowTeam } from "./team";
@@ -54,7 +54,7 @@ export function useUpload(processId: string) {
   return async (file: File, dir: string) => {
     const path = dir ? `${dir}/${file.name}` : file.name;
     try {
-      await putFile(`/processes/${processId}/space`, file, { path });
+      await api.putFile(`/processes/${processId}/space`, file, { path });
       message.success(`已上传 ${path}`);
       await qc.invalidateQueries({ queryKey: ["process", processId, "space"] });
       return true;

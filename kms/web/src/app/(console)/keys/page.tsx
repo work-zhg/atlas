@@ -4,7 +4,7 @@
  * 密钥列表：指标（密钥数、调用方、近 24 小时解密、被拒 / 失败）、待销毁横幅、搜索、表格、新建抽屉。
  * 只列看得到的密钥（这把 ≥ 只读）；新建要「全部密钥」读写。
  */
-import { DataTable, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { DataTable, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Tag } from "antd";
 import Link from "next/link";
@@ -12,7 +12,6 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { CallerChip, Sq, TipButton } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { NewKeyDrawer } from "@/components/NewKeyDrawer";
 import { api } from "@/lib/api";
 import { date, daysUntil, fmtN } from "@/lib/format";

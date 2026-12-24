@@ -1,6 +1,7 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Checkbox, Input, Radio, Tag } from "antd";
 import { useState } from "react";
 
@@ -11,7 +12,6 @@ import type {
   QuestionAnsweredData,
   QuestionSpec,
 } from "../lib/events";
-import { ApiError } from "../lib/http";
 import type { PendingApproval } from "../lib/run-reducer";
 import styles from "./chat.module.css";
 import { useConversationReadOnly } from "./readOnly";

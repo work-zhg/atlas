@@ -1,10 +1,9 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { Alert, Tag } from "antd";
 import type { ReactNode } from "react";
 
-import { Icon } from "../components/Icon";
 import { durationMs } from "../lib/format";
 import type { RunState, SubagentRun } from "../lib/run-reducer";
 import { avatarBackground, avatarLetter } from "../lib/avatar";

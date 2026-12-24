@@ -10,12 +10,11 @@
  *   （产品走查 2026-12-17 #6）。选了才显示目录名。
  * ★ 建对话时定下，之后不能换（它是沙箱里的 cwd）。不能选根目录、隐藏目录（后端也校验）。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { Alert, Dropdown, Modal, Spin } from "antd";
 import { useState } from "react";
 
 import { useWorkspaceDir } from "@/api/workspace";
-import { Icon } from "@/components/Icon";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
 import styles from "./workspace.module.css";

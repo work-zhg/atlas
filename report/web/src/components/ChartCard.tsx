@@ -6,17 +6,17 @@
  * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟。
  * ★ 指标卡要迷你趋势时再发一个 spark 请求（第一个指标按时间）。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { BoardStyle, Chart, QueryOut, QueryResult } from "@/lib/types";
 
 import { ChartBody } from "./ChartBody";
 import { FailureView } from "./common";
-import { Icon } from "./Icon";
 
 export function cardStyle(board: BoardStyle, chart: Chart): CSSProperties {
   const own = chart.card_style ?? {};

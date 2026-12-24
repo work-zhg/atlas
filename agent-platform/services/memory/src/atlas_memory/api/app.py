@@ -8,7 +8,7 @@ from uuid import UUID
 import httpx
 from atlas_lifecycle import Drain
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
-from atlas_servicekit import ServiceParams, install, legacy_detail
+from atlas_servicekit import ServiceParams, install
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 
@@ -68,7 +68,7 @@ def create_app(
     app.include_router(instances.router)
     _mount_ops(app)
     # 请求号、访问日志、指标、错误翻译
-    install(app, legacy=legacy_detail)
+    install(app)
     # 每个请求从「没有租户」开始，由 authz.verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

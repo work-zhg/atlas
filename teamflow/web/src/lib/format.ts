@@ -15,9 +15,6 @@ export const levelOptions = (levels: Level[]) =>
     desc: LEVEL[l].hint,
   }));
 
-const RANK: Record<Level, number> = { NONE: 0, READ: 1, WRITE: 2, OWNER: 3 };
-export const atLeast = (lv: Level | null | undefined, min: Level) => RANK[lv ?? "NONE"] >= RANK[min];
-
 /**
  * 步骤（后端叫节点）的七种状态：文字 + 颜色（流程图、标签、进度条共用）。
  * hint 是悬停说明：状态名说不全的那半句。

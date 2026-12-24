@@ -1,7 +1,7 @@
 /**
  * 五种凭据的展示用常量（类型参照 Jenkins 凭据）。
  */
-import type { IconName } from "@/components/Icon";
+import { type IconName } from "@atlas/ui";
 import type { CredentialKind } from "@/api/credentials";
 
 export const KIND_ORDER: CredentialKind[] = ["ssh", "token", "password", "env", "file"];

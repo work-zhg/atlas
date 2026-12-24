@@ -1,4 +1,4 @@
-/** 共享组件自己要用的几个图标。各应用的图标在各自的 Icon.tsx。 */
+/** 共享组件里几处要比 Icon 粗一点、小一点的图标 */
 import type { ReactNode } from "react";
 
 function svg(size: number, children: ReactNode) {

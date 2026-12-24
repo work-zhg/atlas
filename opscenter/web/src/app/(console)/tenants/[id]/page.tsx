@@ -6,7 +6,7 @@
  * 停用先挡用户中心的入口再停用各系统；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
  * 补做初始化：对已有的企业再做选中的初始化项（做过的回「以前做过」，上次跳过的再试一次）。
  */
-import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Modal, Space, Switch, Tabs, Tag, Tooltip, Typography } from "antd";
 import { useParams } from "next/navigation";
@@ -24,7 +24,6 @@ import {
   UsageBar,
   AppIcon,
 } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { TenantMarket } from "@/components/market";
 import { QuotaModal } from "@/components/quota";
 import { type SetupItem, type SetupSelection, SetupReport, SetupSwitches, useSetupItems } from "@/components/setup";

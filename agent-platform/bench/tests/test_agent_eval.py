@@ -243,7 +243,7 @@ class _FakeAtlas:
             return httpx.Response(200, json={"data": listing})
         if (m, p) == ("GET", "/v1/threads/th-1/files/download"):
             return httpx.Response(200, content=b"hi")
-        return httpx.Response(404, json={"detail": f"unexpected {m} {p}"})
+        return httpx.Response(404, json={"message": f"unexpected {m} {p}"})
 
 
 async def test_atlas_adapter_flow(monkeypatch: pytest.MonkeyPatch) -> None:

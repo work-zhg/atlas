@@ -5,7 +5,7 @@
  * 「权限」按应用分组列出有效角色，每个角色写清来源（直接授权、部门继承、岗位带来的）——
  * 直接回答「他为什么能 / 不能用」。
  */
-import { CardGrid, DataTable, ItemCard, PAGE_SIZE, PageHead, usePaging } from "@atlas/ui";
+import { CardGrid, DataTable, Icon, ItemCard, PAGE_SIZE, PageHead, PersonAvatar, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button, Card, Descriptions, Dropdown, Empty, Pagination, Space, Tabs, Tag } from "antd";
 import type { MenuProps } from "antd";
@@ -13,8 +13,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { AppIcon, LevelTag, PersonAvatar, SquareIcon, StatusTag } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { AppIcon, LevelTag, StatusTag } from "@/components/common";
 import { UserForm } from "@/components/UserForm";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
@@ -201,7 +200,7 @@ export default function UserDetailPage() {
     <>
       <PageHead
         back={digital ? "/digital" : "/users"}
-        icon={digital ? <SquareIcon icon="bot" size={44} color="#0ea5e9" /> : <PersonAvatar name={u.name} size={44} />}
+        icon={<PersonAvatar name={u.name} size={44} digital={digital} />}
         title={u.name}
         tags={
           <>

@@ -11,7 +11,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { apiUrl, refreshSession } from "./api";
+import { ApiError, send } from "@atlas/web-core";
+
+import { client } from "./api";
 import type { ProcessEvent } from "./types";
 
 const BACKOFF = [1000, 2000, 5000, 10000];
@@ -47,16 +49,12 @@ export function useProcessStream(processId: string | undefined, after: number | 
     const connect = async (): Promise<void> => {
       while (!ctl.signal.aborted) {
         try {
-          const res = await fetch(apiUrl(`/processes/${processId}/stream`, { after: cursor }), {
-            credentials: "same-origin",
+          const res = await send(client, `/processes/${processId}/stream`, {
+            query: { after: cursor },
             headers: { Accept: "text/event-stream" },
             signal: ctl.signal,
           });
-          if (res.status === 401 && (await refreshSession())) continue;
-          if (!res.ok || !res.body) {
-            if (res.status >= 400 && res.status < 500) return; // 看不到了 / 不存在：重试也没用
-            throw new Error(`stream ${res.status}`);
-          }
+          if (!res.body) throw new Error("没有事件流");
           tries = 0;
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
           let buf = "";
@@ -76,8 +74,9 @@ export function useProcessStream(processId: string | undefined, after: number | 
               if (data) onEvent(JSON.parse(data) as ProcessEvent);
             }
           }
-        } catch {
+        } catch (e) {
           if (ctl.signal.aborted) return;
+          if (e instanceof ApiError && e.status < 500) return; // 看不到了 / 不存在：重试也没用
         }
         await new Promise((r) => setTimeout(r, BACKOFF[Math.min(tries++, BACKOFF.length - 1)]));
       }

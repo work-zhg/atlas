@@ -1,7 +1,7 @@
 "use client";
 
+import { Icon } from "@atlas/ui";
 import type { Todo } from "../lib/events";
-import { Icon } from "../components/Icon";
 import styles from "./chat.module.css";
 
 /**

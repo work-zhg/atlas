@@ -89,7 +89,7 @@ class FakePlatform:
             return httpx.Response(200, json={**key, "key": None})
         assert rest == ["credential"]
         if slot not in self.keys:
-            return httpx.Response(404, json={"detail": "not found"})
+            return httpx.Response(404, json={"code": "NOT_FOUND", "message": "not found"})
         return httpx.Response(200, json=self.keys[slot])
 
 

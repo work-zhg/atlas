@@ -5,7 +5,7 @@
  *   这里不再写一份。MCP 工具按 tool.started 里的来源显示「调用 服务 · 工具」；其余（CLI 子智能体
  *   的工具名本来就是 CLI 给的标题，如「Write hello.py」）原样显示，不去猜它们是什么动作。
  */
-import type { IconName } from "../components/Icon";
+import { type IconName } from "@atlas/ui";
 import type { ToolCall } from "./run-reducer";
 
 export interface StepView {

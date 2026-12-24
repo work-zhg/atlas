@@ -126,6 +126,6 @@ async def test_cli_agent_cannot_switch_model_in_chat(
 
     r = await _send(client, thread_id, model=PICKED)
     assert r.status_code == 400, r.text
-    assert r.json()["error"]["kind"] == "invalid_model_choice"
+    assert r.json()["code"] == "INVALID_MODEL_CHOICE"
     # 被拒的请求不留下用户消息
     assert (await client.get(f"/v1/threads/{thread_id}/messages")).json()["data"] == []

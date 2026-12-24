@@ -17,7 +17,7 @@
  *   · 4xx 不重试。run 不存在或无权访问，重试一万次还是 404。
  */
 import { isTerminalEvent, parseTraceEvent, type AnyTraceEvent } from "./events";
-import { ApiError, apiUrl, type AtlasClientConfig } from "./http";
+import { ApiError, apiUrl, type ClientConfig } from "@atlas/web-core";
 
 const SSE_MIME = "text/event-stream";
 
@@ -26,7 +26,7 @@ const BACKOFF_MS = [500, 1000, 2000, 4000, 8000];
 
 export interface ThreadStreamOptions {
   /** 向哪个 Atlas 端点订阅（Atlas 自身或嵌入方的代理） */
-  client: AtlasClientConfig;
+  client: ClientConfig;
   threadId: string;
   /**
    * 从哪个 thread_seq 之后开始收。
@@ -185,7 +185,7 @@ export async function streamThreadEvents(opts: ThreadStreamOptions): Promise<voi
     } catch (err) {
       if (signal.aborted) return; // 调用方主动取消，不是错误
       if (err instanceof FatalError) {
-        onError?.(new ApiError(err.status, "sse_rejected", err.message));
+        onError?.(new ApiError(err.status, "SSE_REJECTED", err.message));
         return;
       }
       // 其余当作可恢复，落到下面的退避逻辑

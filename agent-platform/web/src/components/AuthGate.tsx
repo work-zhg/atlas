@@ -5,12 +5,12 @@
  * 后端不可达时给出明确的错误和重试，而不是一直转圈。
  */
 import { errorText } from "@atlas/ui";
+import { ApiError, loginUrl } from "@atlas/web-core";
 import { Button, Result, Spin } from "antd";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
-import { ApiError } from "@/lib/http";
-import { ucLoginUrl, useMe } from "@/lib/session";
+import { useMe } from "@/lib/session";
 
 /** 不需要登录的页面：旧登录页（只做跳转） */
 const PUBLIC = ["/login"];
@@ -22,7 +22,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const unauth = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
-    if (!open && unauth) window.location.assign(ucLoginUrl());
+    if (!open && unauth) window.location.assign(loginUrl());
   }, [open, unauth, pathname]);
 
   if (open) return <>{children}</>;

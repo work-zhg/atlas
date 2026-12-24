@@ -28,11 +28,10 @@ from typing import Any
 
 import httpx
 from atlas_appconfig import ConfigRoutes, ConfigScope
-from atlas_base import current_context
 from atlas_lifecycle import Drain
 from atlas_opsapi.guard import OpsGuard
 from atlas_redis import RedisConfig, RedisRuntime
-from atlas_servicekit import Failure, ServiceParams, install, internal_client, legacy_http
+from atlas_servicekit import ErrorBody, ServiceParams, install, internal_client
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -91,14 +90,6 @@ class BrowserIn(BaseModel):
     takeover: str = ""
     url: str = ""
     text: str | None = None
-
-
-def _legacy(failure: Failure) -> dict[str, Any]:
-    """过渡期的旧字段：连接器读 error.kind、error.message；直接抛的 HTTPException 另带 detail。"""
-    return {
-        **legacy_http(failure),
-        "error": {"kind": failure.code.lower(), "message": failure.message},
-    }
 
 
 def create_app(
@@ -181,9 +172,10 @@ def create_app(
         try:
             issued = await request.app.state.links.pair(body.code.strip().upper(), body.report)
         except AuthUnavailable:
-            return _error(503, "unavailable", "平台暂时不可用，稍后再试")
+            return ErrorBody.new("UNAVAILABLE", "平台暂时不可用，稍后再试").response(503)
         if issued is None:
-            return _error(400, "invalid_code", "配对码无效或已过期，请在网页上重新获取")
+            refused = "配对码无效或已过期，请在网页上重新获取"
+            return ErrorBody.new("INVALID_CODE", refused).response(400)
         return JSONResponse(issued)
 
     @app.websocket("/connect")
@@ -223,7 +215,7 @@ def create_app(
         """上一版 Agent 服务还在用（滚动发布时新旧同时在跑）：下一版删。"""
         found = await request.app.state.links.presence([device])
         if device not in found:
-            return _error(404, "offline", "设备不在线")
+            return ErrorBody.new("OFFLINE", "设备不在线").response(404)
         return JSONResponse(found[device].to_json())
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)
@@ -277,20 +269,5 @@ def create_app(
     )
 
     # 请求号、访问日志、指标、错误翻译
-    install(app, legacy=_legacy)
+    install(app)
     return app
-
-
-def _error(status: int, kind: str, message: str) -> JSONResponse:
-    here = current_context()
-    return JSONResponse(
-        {
-            "code": kind.upper(),
-            "message": message,
-            "details": {},
-            "request_id": here.request_id if here else "",
-            # 过渡期的旧字段：连接器在读
-            "error": {"kind": kind, "message": message},
-        },
-        status_code=status,
-    )

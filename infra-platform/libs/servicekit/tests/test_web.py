@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_base import SYSTEM_BUSY, AppError, current_context
-from atlas_servicekit import ErrorKind, Failure, install, internal_client, legacy_detail
+from atlas_servicekit import ErrorBody, install, internal_client
 from atlas_servicekit.http import observed_transport
 from fastapi import APIRouter, FastAPI, HTTPException, WebSocket
 from fastapi.responses import StreamingResponse
@@ -157,26 +157,34 @@ def test_validation_does_not_echo_the_input() -> None:
     assert "hunter2" not in r.text
 
 
-def test_plain_http_exceptions_keep_detail_too() -> None:
+def test_plain_http_exceptions_use_the_same_format() -> None:
     client = build()
     body = client.get("/raise/http").json()
-    assert (body["code"], body["message"], body["detail"]) == ("NOT_FOUND", *["没有这个连接"] * 2)
-    body = client.get("/raise/http-dict").json()
-    assert body["detail"] == {"reason": "locked"} and body["details"] == {"reason": "locked"}
-    unknown = client.get("/nowhere").json()
-    assert unknown["message"] == "没有这个地址" and unknown["detail"] == "Not Found"
+    assert (body["code"], body["message"]) == ("NOT_FOUND", "没有这个连接")
+    assert client.get("/raise/http-dict").json()["details"] == {"reason": "locked"}
+    unknown = client.get("/nowhere")
+    assert unknown.json()["message"] == "没有这个地址"
+    for r in (client.get("/raise/taken"), client.get("/raise/upstream"), unknown):
+        assert set(r.json()) == {"code", "message", "details", "request_id"}
 
 
-def test_legacy_fields_come_along_during_the_transition() -> None:
-    client = build(legacy=legacy_detail)
-    body = client.get("/raise/taken").json()
-    assert body["detail"] == body["message"] and body["context"] == body["details"]
-    assert client.post("/v1/boards", json={}).json()["detail"][0]["loc"] == ["body", "count"]
+def test_an_app_speaking_another_protocol_writes_errors_its_own_way() -> None:
+    client = build(protocol=lambda body: {"error": {"message": body.message}})
+    assert client.get("/raise/bug").json() == {"error": {"message": SYSTEM_BUSY}}
+    assert client.get("/nowhere").json() == {"error": {"message": "没有这个地址"}}
 
-    def kinds(failure: Failure) -> dict[str, Any]:
-        return {"error": {"kind": failure.code.lower()}} if failure.kind is ErrorKind.APP else {}
 
-    assert build(legacy=kinds).get("/raise/taken").json()["error"] == {"kind": "name_taken"}
+def test_callers_read_back_what_the_other_service_said() -> None:
+    client = build()
+    taken = ErrorBody.read(client.get("/raise/taken"))
+    assert (taken.code, taken.message) == ("NAME_TAKEN", "已经有同名的，换个名字")
+    assert taken.details == {"name": "周报"} and taken.request_id
+
+
+@pytest.mark.parametrize("answer", ["<html>bad gateway</html>", '["x"]', '{"detail": "x"}'])
+def test_answers_from_something_in_between_only_keep_the_status(answer: str) -> None:
+    body = ErrorBody.read(httpx.Response(502, text=answer))
+    assert (body.code, body.message, dict(body.details)) == ("HTTP_502", answer, {})
 
 
 def test_metrics_use_the_route_template_not_the_path() -> None:

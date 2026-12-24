@@ -5,8 +5,9 @@ import { Spin } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { ApiError, loginUrl } from "@atlas/web-core";
+
 import { homeOf } from "@/components/shell/nav";
-import { ApiError, loginUrl } from "@/lib/api";
 import { access, useMe, useSystems } from "@/lib/session";
 
 export default function Home() {

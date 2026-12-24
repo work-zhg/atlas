@@ -144,15 +144,6 @@ a {
   background: var(--bg-2);
 }
 
-.rp-avatar {
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: 600;
-  flex: none;
-}
-
 .rp-body {
   flex: 1;
   min-height: 0;

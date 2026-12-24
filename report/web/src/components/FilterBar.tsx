@@ -6,6 +6,7 @@
  *
  * ★ 看的人改了只在这次浏览里生效；编辑看板时设的是默认值。
  */
+import { Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, DatePicker, Input, Popover, Radio, Spin } from "antd";
 import dayjs from "dayjs";
@@ -15,7 +16,6 @@ import { api } from "@/lib/api";
 import { useTimePresets } from "@/lib/hooks";
 import type { BoardFilter, Dashboard } from "@/lib/types";
 
-import { Icon } from "./Icon";
 
 export type FilterValues = Record<string, unknown>;
 

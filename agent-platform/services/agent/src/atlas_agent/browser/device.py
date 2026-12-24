@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from ..device.gateway import DeviceGateway, DeviceStatus, GatewayUnavailable
+from ..device.gateway import DeviceGateway, DeviceStatus, GatewayUnavailable, message_of
 from ..repositories.device import DeviceRepository
 from .host import BrowserUnavailable, screen_of
 
@@ -180,13 +180,5 @@ class DeviceBrowserHost:
         if status == 503:
             raise DeviceBrowserUnavailable(DeviceUnavailable.OFFLINE, browser.name)
         if status != 200:
-            raise BrowserUnavailable(_message_of(answer) or f"电脑上的浏览器出错了（{status}）")
+            raise BrowserUnavailable(message_of(answer))
         return answer if isinstance(answer, dict) else {}
-
-
-def _message_of(body: Any) -> str:
-    if isinstance(body, dict):
-        error = body.get("error")
-        if isinstance(error, dict) and error.get("message"):
-            return str(error["message"])
-    return ""

@@ -9,8 +9,8 @@ import { Dropdown } from "antd";
 import { useRouter } from "next/navigation";
 
 import type { Agent } from "@/api/types";
-import { Icon } from "@/components/Icon";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
+import { Icon } from "@atlas/ui";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
 function Avatar({ agent, size = 18 }: { agent: Pick<Agent, "id" | "name" | "avatar_key">; size?: number }) {

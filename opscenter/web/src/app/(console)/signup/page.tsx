@@ -10,6 +10,7 @@
  * ★ 注册出来的企业和运营开通的一样：停用、延期、关闭都在租户页做；自助注册的不补发临时密码。
  */
 import { DataTable, ListToolbar, PageHead, SearchInput, useDebounced } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Switch, Tabs, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ import { useEffect, useState } from "react";
 import { ErrorBox, OBSERVER_TIP } from "@/components/common";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
-import { ApiError, UC, api, sys } from "@/lib/api";
+import { UC, api, sys } from "@/lib/api";
 import { GB, dateTime } from "@/lib/format";
 import { TENANT_MODULE, useAccess, useSystems, withCapability } from "@/lib/session";
 import type { AppInfo, Quotas, SignupRecord, SignupSettings, SignupStatus } from "@/lib/types";

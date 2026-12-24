@@ -2,13 +2,14 @@
 
 app = FastAPI(...)
 ... 各服务自己的中间件、路由 ...
-install(app, legacy=legacy_detail)      # ★ 放在 create_app 的最后：它要在最外层
+install(app)      # ★ 放在 create_app 的最后：它要在最外层
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from atlas_base import (
@@ -21,7 +22,7 @@ from atlas_base import (
 from atlas_lifecycle import PROBE_PATHS
 from fastapi import FastAPI
 
-from .errors import ErrorTranslator, Legacy, legacy_http
+from .errors import ErrorBody, ErrorTranslator
 from .metrics import IN_PROGRESS, REQUEST_SECONDS, REQUESTS
 
 __all__ = ["RequestTelemetry", "install"]
@@ -37,11 +38,11 @@ _CLIENT_GONE = 499
 def install(
     app: FastAPI,
     *,
-    legacy: Legacy = legacy_http,
     unavailable: tuple[type[Exception], ...] = (),
+    protocol: Callable[[ErrorBody], dict[str, Any]] = ErrorBody.json,
 ) -> ErrorTranslator:
-    """legacy：过渡期还要一起给的旧错误字段。unavailable：依赖连不上时抛的异常，算 503。"""
-    errors = ErrorTranslator(legacy=legacy, unavailable=unavailable)
+    """参数见 ErrorTranslator。"""
+    errors = ErrorTranslator(unavailable=unavailable, protocol=protocol)
     errors.install(app)
     app.add_middleware(RequestTelemetry, errors=errors)
     return errors

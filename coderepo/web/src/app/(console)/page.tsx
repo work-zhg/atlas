@@ -1,13 +1,13 @@
 "use client";
 
 /** 首页：有实例就进第一个的项目页；一个都没有时说明怎么接入。 */
+import { Icon } from "@atlas/ui";
 import { Button, Spin } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ErrorBox } from "@/components/common";
 import { ConnectModal } from "@/components/ConnectModal";
-import { Icon } from "@/components/Icon";
 import { useInstances, useMe } from "@/lib/session";
 
 export default function Home() {

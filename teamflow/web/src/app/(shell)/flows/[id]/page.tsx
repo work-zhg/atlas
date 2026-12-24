@@ -69,7 +69,7 @@ export default function FlowOverview() {
               <span key={rk} className="row sm" style={{ gap: 6 }}>
                 <span className="muted">{rn}</span>
                 {(p.roles[rk] ?? []).map((u) => (
-                  <Who key={u} id={u} name={nameOf(u)} size={18} />
+                  <Who key={u} name={nameOf(u)} size={18} />
                 ))}
                 {!(p.roles[rk] ?? []).length && <span className="faint">没配人</span>}
                 {agent && <AgentChip name={agent} size={18} />}

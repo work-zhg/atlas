@@ -13,11 +13,13 @@ import {
   DataTable,
   EmptyState,
   errorText,
+  Icon,
   ItemCard,
   ListToolbar,
   PageHead,
   SearchInput,
 } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Select, Skeleton, Tag, Upload } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -34,10 +36,8 @@ import {
   useUploadSkill,
 } from "@/api/skill-app";
 import type { ManagedSkill, SkillSummary } from "@/api/skill-types";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
-import { ApiError } from "@/lib/http";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "./catalog.module.css";
 
@@ -626,7 +626,7 @@ function UploadModal({
           type="error"
           showIcon
           style={{ marginTop: 12 }}
-          message={err.kind === "scan_blocked" ? "包没有通过检查" : "上传失败"}
+          message={err.code === "SCAN_BLOCKED" ? "包没有通过检查" : "上传失败"}
           description={
             hits.length ? (
               <ul className={styles.hits}>

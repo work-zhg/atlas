@@ -9,6 +9,7 @@ import {
   DataTable,
   EmptyState,
   errorText,
+  Icon,
   ListToolbar,
   LOCAL_PAGING,
   PageHead,
@@ -22,7 +23,6 @@ import { Suspense, useEffect, useState } from "react";
 
 import { ConnectionModal, KindBadge } from "@/components/ConnectionModal";
 import { ErrorBox } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { api } from "@/lib/api";
 import { useConnections, useMe, useTables } from "@/lib/hooks";
@@ -122,7 +122,7 @@ function ConnectionsPage() {
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          await api.delete(`/connections/${c.conn_uuid}`);
+          await api.del(`/connections/${c.conn_uuid}`);
           await qc.invalidateQueries({ queryKey: ["connections"] });
           message.success("已删除");
         } catch (e) {

@@ -94,7 +94,7 @@ async def test_upstream_addresses_cannot_point_inside(client: httpx.AsyncClient)
         body["connection"]["spec_url"] = ""
         r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
         assert r.status_code == 400, (base, r.text)
-        assert "内部网络" in r.json()["detail"]
+        assert "内部网络" in r.json()["message"]
 
 
 async def test_address_guard_rules() -> None:

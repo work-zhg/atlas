@@ -15,7 +15,7 @@ import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { relativeTime } from "@atlas/chat-ui/src/lib/format";
-import { apiUrl, toApiError } from "@atlas/chat-ui/src/lib/http";
+import { send } from "@atlas/web-core";
 import { previewFileUrl, usePreviewSession, useWorkspaceDir, useWorkspaceOverview } from "@/api/queries";
 import { Empty, Header, Icon, IconButton, Loading, Sheet, SheetRow, useToast } from "@/components/ui";
 import { openWithOtherApp, saveToDevice, shareFile } from "@/features/files/actions";
@@ -79,8 +79,7 @@ export function Workspace({ dir }: { dir: string }) {
   const fileUrl = (path: string) => (previewQ.data ? previewFileUrl(previewQ.data.base_url, path) : undefined);
   /** 文件夹打包下载：走接口（要登录），下到缓存再交给分享面板 */
   const shareZip = async (path: string) => {
-    const res = await fetch(apiUrl("/v1/workspace/zip", { path }, client.apiBase), { headers: client.headers?.() ?? {} });
-    if (!res.ok) throw new Error((await toApiError(res)).message);
+    const res = await send(client, "/v1/workspace/zip", { query: { path } });
     const cache = new Directory(Paths.cache, "files");
     if (!cache.exists) cache.create({ intermediates: true });
     const target = new File(cache, `${baseName(path) || "工作空间"}.zip`);

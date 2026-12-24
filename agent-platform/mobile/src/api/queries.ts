@@ -10,7 +10,7 @@ import { qk } from "@atlas/chat-ui/src/api/keys";
 import type { components } from "@atlas/chat-ui/src/api/schema";
 import type { Agent, AgentDetail, Page, Thread, ThreadCreate } from "@atlas/chat-ui/src/api/types";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { ApiError, apiUrl, toApiError, type AtlasClientConfig } from "@atlas/chat-ui/src/lib/http";
+import { ApiError, makeHttp, type ClientConfig } from "@atlas/web-core";
 
 type S = components["schemas"];
 export type WorkspaceOverview = S["WorkspaceOut"];
@@ -202,17 +202,16 @@ export function previewFileUrl(baseUrl: string, path: string): string {
 
 /** 发消息前添加的文件：放进会话工作目录的 uploads/ 下，返回它在工作目录里的路径 */
 export async function uploadThreadFile(
-  client: AtlasClientConfig,
+  client: ClientConfig,
   threadId: string,
   file: { name: string; body: Blob },
 ): Promise<string> {
-  const res = await fetch(apiUrl(`/v1/threads/${threadId}/files`, { path: `uploads/${file.name}` }, client.apiBase), {
-    method: "PUT",
-    headers: client.headers?.() ?? {},
-    body: file.body,
-  });
-  if (!res.ok) throw new Error(`「${file.name}」上传失败：${(await toApiError(res)).message}`);
-  return ((await res.json()) as { path: string }).path;
+  try {
+    const query = { path: `uploads/${file.name}` };
+    return (await makeHttp(client).putFile<{ path: string }>(`/v1/threads/${threadId}/files`, file.body, query)).path;
+  } catch (e) {
+    throw new Error(`「${file.name}」上传失败：${(e as Error).message}`);
+  }
 }
 
 /** 附件路径并进消息正文：智能体按路径去工作目录里读（同网页） */

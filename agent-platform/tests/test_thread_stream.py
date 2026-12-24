@@ -248,7 +248,7 @@ async def test_404_is_json_not_an_empty_stream(client) -> None:
     missing = "11111111-2222-3333-4444-555555555555"
     r = await client.get(f"/v1/threads/{missing}/events")
     assert r.status_code == 404
-    assert r.json()["error"]["kind"] == "not_found"
+    assert r.json()["code"] == "NOT_FOUND"
 
 
 # ──────────────────────────────────────────────── 顺序保证
@@ -433,7 +433,7 @@ async def test_a_full_gate_answers_503_before_the_stream_starts() -> None:
         resp = await c.get(f"/v1/threads/{thread_id}/events")
     assert resp.status_code == 503
     assert resp.headers["Retry-After"] == "5"
-    assert resp.json()["error"]["kind"] == "streams_busy"
+    assert resp.json()["code"] == "STREAMS_BUSY"
 
 
 def test_admit_only_asks() -> None:

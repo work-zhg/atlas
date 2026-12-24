@@ -11,7 +11,7 @@
  * 数据类型按试算结果推荐（没手动选过才跟着推荐）；只决定图表里默认怎么显示。
  * ★ 规则以服务端为准：浏览器里的核对只是让人少等一次保存。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -23,7 +23,6 @@ import { TYPE_TEXT, formatValue, typeFormat } from "@/lib/format";
 import type { DataType, Dataset, DatasetMetric, Failure } from "@/lib/types";
 
 import { FieldType } from "./common";
-import { Icon } from "./Icon";
 import { Seg } from "./StyleControls";
 
 interface Trial {

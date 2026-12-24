@@ -67,7 +67,7 @@ class AtlasPlatform:
         r = await self._c.request(method, path, **kw)
         if r.status_code >= 400:
             try:
-                detail = r.json().get("detail")
+                detail = r.json().get("message")
             except ValueError:
                 detail = r.text[:300]
             raise AtlasError(f"{method} {path} → {r.status_code}：{detail}")

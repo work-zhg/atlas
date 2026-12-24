@@ -13,8 +13,9 @@ import { Spin } from "antd";
 import { useEffect, useState } from "react";
 
 import { Markdown } from "@atlas/chat-ui";
+import { ApiError, apiUrl, loginUrl, send } from "@atlas/web-core";
 
-import { apiUrl, refreshSession, ucLoginUrl } from "@/lib/api";
+import { API_ROOT, client } from "@/lib/api";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 const TEXT = /\.(txt|json|ya?ml|csv|tsv|py|ts|tsx|js|jsx|java|go|rs|sql|sh|patch|diff|html?|css|xml|toml|ini|log|env|conf|properties|kt|swift|c|h|cpp|hpp|rb|php)$/i;
@@ -32,22 +33,20 @@ export function kindOf(path: string): FileKind {
   return "other";
 }
 
+const downloadPath = (processId: string) => `/processes/${processId}/space/download`;
+
 export function downloadUrl(processId: string, path: string): string {
-  return apiUrl(`/processes/${processId}/space/download`, { path });
+  return apiUrl(downloadPath(processId), { path }, API_ROOT);
 }
 
 async function fetchFile(processId: string, path: string): Promise<ArrayBuffer> {
-  const get = () => fetch(downloadUrl(processId, path), { credentials: "same-origin" });
-  let res = await get();
-  if (res.status === 401 && (await refreshSession())) res = await get();
-  if (res.status === 401) {
-    window.location.assign(ucLoginUrl());
-    throw new Error("登录过期了");
+  try {
+    return await (await send(client, downloadPath(processId), { query: { path } })).arrayBuffer();
+  } catch (e) {
+    // 预览页不在应用外壳里，登录过期要自己跳
+    if (e instanceof ApiError && e.status === 401) window.location.assign(loginUrl());
+    throw e;
   }
-  if (res.status === 404) throw new Error("文件不存在（可能被删了或改了名）");
-  if (res.status === 403) throw new Error("你看不到这条流程的文件");
-  if (!res.ok) throw new Error(`读不出来（${res.status}）`);
-  return res.arrayBuffer();
 }
 
 export function FileViewer({ processId, path }: { processId: string; path: string }) {

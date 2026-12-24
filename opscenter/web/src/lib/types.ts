@@ -1,9 +1,11 @@
+import type { Level } from "@atlas/web-core";
+
 import type { GenericKey, ModelInterface, ParamSpec } from "@atlas/model-params-ui";
 
 /** 运营服务和各系统运营接口的返回形状（只有元数据和数字，没有任何租户的业务内容）。 */
 
 /** 模块级别（用户中心数据编码的「全部」级别）：只读看，读写改，Owner 还能做不可恢复的操作 */
-export type Level = "NONE" | "READ" | "WRITE" | "OWNER";
+export type { Level };
 
 export interface ModuleAccess {
   /** 数据编码，如 OpsTenant、OpsMcp */

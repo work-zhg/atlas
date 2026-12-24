@@ -102,7 +102,7 @@ async def test_create_refuses_unsupported_operation(
     body = _rest(upstream_base, name="crm", selected=["POST /attachments"])
     r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
     assert r.status_code == 400
-    assert "不支持转换" in r.json()["detail"]
+    assert "不支持转换" in r.json()["message"]
 
 
 async def test_private_service_needs_grant_and_tool_level_grant_filters(
@@ -219,7 +219,7 @@ async def test_manual_tool_with_fixed_params(
     bad = {**tool, "name": "bad", "mapping": {"method": "GET", "path": "/customers/{id}"}}
     r = await client.post("/api/v1/services/crm2/tools", json=bad, headers=as_user(ADMIN))
     assert r.status_code == 400
-    assert "{id}" in r.json()["detail"]
+    assert "{id}" in r.json()["message"]
 
     key = await apply_user_key(client, BOB)  # 公开服务：不用授权
     async with mcp_client(app, "crm2", key["secret"]) as c:

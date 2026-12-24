@@ -171,4 +171,4 @@ async def test_libraries_on_a_down_embedding_model_are_skipped(client: Any, rt: 
         "/v1/retrieve", json={"dataset_ids": [bad["id"]], "query": "请假"}, headers=ALICE
     )
     assert r.status_code == 503
-    assert "flaky-embedding" in r.json()["detail"]
+    assert "flaky-embedding" in r.json()["message"]

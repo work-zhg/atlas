@@ -39,7 +39,7 @@
 | [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数（已修）|
 | [06](06-cli-type-hardcoded.md) | P2 | `agent-platform/services/agent/src/atlas_agent/cli/capabilities.py:260` | CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型（已修）|
 | [07](07-service-model-codes.md) | P2 | `agent-platform/web/src/features/settings/ServiceModelsCard.tsx:20` | 平台服务用途与客户端 Key 编码的对应关系写在前端（已修）|
-| [08](08-web-foundation-copies.md) | P2 | `coderepo/web/src/lib/api.ts:44` | 各前端应用各有一份请求与登录刷新、图标、级别和配色 |
+| [08](08-web-foundation-copies.md) | P2 | `coderepo/web/src/lib/api.ts:44` | 各前端应用各有一份请求与登录刷新、图标、级别和配色（已修）|
 | [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入（已修）|
 | [10](10-home-quick-prompts.md) | P2 | `agent-platform/web/src/features/home/HomePage.tsx:43` | 首页快捷问题写死在代码里，网页和手机各一份（已修）|
 | [11](11-mobile-table-copies.md) | P2 | `agent-platform/mobile/src/features/chat/cards.tsx:668` | 手机端复制了 chat-ui 的文案表（已修）|

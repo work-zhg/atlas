@@ -134,7 +134,7 @@ async def test_answers_that_do_not_fit_are_refused(client: httpx.AsyncClient) ->
     body = {"decision": "approved", "answers": [{"selected": ["BPMN"]}]}
     bad = await client.post(url, json=body)
     assert bad.status_code == 400, bad.text
-    assert bad.json()["error"]["kind"] == "invalid_answers"
+    assert bad.json()["code"] == "INVALID_ANSWERS"
     assert (await client.get(f"/v1/runs/{run_id}/approvals")).json()["data"]
 
 

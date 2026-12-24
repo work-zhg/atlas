@@ -5,7 +5,7 @@
  * 继承来的授权写明来自哪个部门，点击跳过去；只能在来源处撤销。
  * ?subject=dept:<id> | user:<id> 直接定位（组织架构、人员详情的「授权」按钮带）。
  */
-import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Tree } from "antd";
 import Link from "next/link";
@@ -14,7 +14,6 @@ import { Suspense, useMemo, useState } from "react";
 
 import {
   buildDeptTree,
-  PersonAvatar,
   SquareIcon,
   StatusTag,
   useDirectoryDepts,
@@ -22,7 +21,6 @@ import {
 } from "@/components/common";
 import { useGrantMutations } from "@/components/grantActions";
 import { CheckOption, RoleChecks, usePositions } from "@/components/grantPickers";
-import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
@@ -229,7 +227,7 @@ function SubjectPanel({ subject, onJump }: { subject: Subject; onJump: (s: Subje
             </>
           ) : (
             <>
-              {digital ? <SquareIcon icon="bot" size={40} color="#0ea5e9" /> : <PersonAvatar name={user.data?.name ?? "?"} size={40} />}
+              <PersonAvatar name={user.data?.name ?? "?"} size={40} digital={digital} />
               <div className="uc-grow">
                 <div className="uc-row">
                   <h2 style={{ margin: 0, fontSize: 18 }}>{user.data?.name ?? "用户"}</h2>

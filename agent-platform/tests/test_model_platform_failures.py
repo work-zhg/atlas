@@ -173,7 +173,7 @@ def platform() -> Iterator[dict[str, Any]]:
             )
             return httpx.Response(200, json=key)
         if code not in state["keys"]:
-            return httpx.Response(404, json={"detail": "not found"})
+            return httpx.Response(404, json={"code": "NOT_FOUND", "message": "not found"})
         return httpx.Response(200, json=state["keys"][code])
 
     reset_model_platform_cache()

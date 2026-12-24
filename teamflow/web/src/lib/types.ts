@@ -1,6 +1,8 @@
 /** 后端接口的形状（atlas_teamflow/api/views.py）。uuid 都是字符串，时间是 ISO 8601。 */
 
-export type Level = "OWNER" | "WRITE" | "READ" | "NONE";
+import type { Level } from "@atlas/web-core";
+
+export type { Level };
 export type MarketLevel = "maintain" | "view";
 
 export interface Me {

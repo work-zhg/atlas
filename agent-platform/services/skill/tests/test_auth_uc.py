@@ -104,7 +104,7 @@ async def test_tenant_header_is_checked_against_user_center(client: httpx.AsyncC
     bare = httpx.AsyncClient(transport=client._transport, base_url="http://skill")
     async with bare:
         r = await bare.get("/api/v1/skills", headers={"X-Uid": "u-member"})
-        assert r.status_code == 401 and "X-Tenant-Id" in r.json()["detail"]
+        assert r.status_code == 401 and "X-Tenant-Id" in r.json()["message"]
     elsewhere = {"X-Uid": "u-member", "X-Tenant-Id": OTHER_TENANT}
     r = await client.get("/api/v1/skills", headers=elsewhere)
-    assert r.status_code == 401 and "不一致" in r.json()["detail"]
+    assert r.status_code == 401 and "不一致" in r.json()["message"]

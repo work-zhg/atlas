@@ -1,26 +1,18 @@
 "use client";
 
 /** 各页共用的小件：页面外框、状态、人和数字员工、文件、加载与出错。 */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon, type IconName, PersonAvatar } from "@atlas/ui";
 import { Button, Result, Spin } from "antd";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
-import { Icon, type IconName } from "@atlas/chat-ui/src/components/Icon";
+import { ApiError } from "@atlas/web-core";
 
-import { ApiError } from "@/lib/api";
 import { base, NODE_STATUS, PROCESS_STATUS } from "@/lib/format";
 import { useNames } from "@/lib/queries";
 import type { NodeStatus, ProcessStatus } from "@/lib/types";
 
 export { Icon, type IconName };
-
-const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
-export function colorOf(key: string): string {
-  let h = 0;
-  for (const c of key) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return COLORS[Math.abs(h) % COLORS.length]!;
-}
 
 /** 普通页面：内容区自己滚动、居中、留白 */
 export function Page({ children, narrow, style }: { children: ReactNode; narrow?: boolean; style?: CSSProperties }) {
@@ -81,28 +73,16 @@ export function ProgressBar({ nodes }: { nodes: { id: string; name: string; stat
   );
 }
 
-export function Avatar({ name, id, size = 20, bot }: { name: string; id?: string; size?: number; bot?: boolean }) {
-  return (
-    <span
-      className={`av ${bot ? "bot" : ""}`}
-      style={{ width: size, height: size, fontSize: size * 0.45, background: colorOf(id ?? name) }}
-      aria-hidden
-    >
-      {bot ? <Icon name="bot" size={Math.round(size * 0.62)} /> : (name || "?").slice(0, 1)}
-    </span>
-  );
-}
-
 /** 一批人名：给 id 拿名字。用户中心查不到的显示 id 前几位 */
 export function useNameOf(ids: (string | null | undefined)[]): (id: string | null | undefined) => string {
   const { data } = useNames(ids);
   return (id) => (id ? (data?.[id]?.name ?? `${id.slice(0, 6)}…`) : "—");
 }
 
-export function Who({ id, name, size = 18 }: { id: string; name: string; size?: number }) {
+export function Who({ name, size = 18 }: { name: string; size?: number }) {
   return (
     <span className="who">
-      <Avatar id={id} name={name} size={size} />
+      <PersonAvatar name={name} size={size} />
       <span>{name}</span>
     </span>
   );
@@ -111,7 +91,7 @@ export function Who({ id, name, size = 18 }: { id: string; name: string; size?: 
 export function AgentChip({ name, size = 18 }: { name: string; size?: number }) {
   return (
     <span className="who">
-      <Avatar name={name} size={size} bot />
+      <PersonAvatar name={name} size={size} digital />
       <span>{name}</span>
     </span>
   );

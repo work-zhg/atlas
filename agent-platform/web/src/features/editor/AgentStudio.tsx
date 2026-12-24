@@ -7,7 +7,7 @@
  * ★ 名称、描述、头像点头像改，立即生效（不是配置，不走版本）；共享、历史版本、发布在右上角。
  * ★ 页面只讲能做什么，不讲实现：工具英文名、执行形态这类概念不出现在这里。
  */
-import { errorText, LoadMore } from "@atlas/ui";
+import { errorText, Icon, type IconName, LoadMore } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -47,11 +47,10 @@ import { useMcpServers, useSkillCatalog } from "@/api/catalog";
 import { qk } from "@/api/keys";
 import { useModels, useSpecLimits, useTools } from "@/api/meta";
 import type { AgentDetail, AuthSubject, ModelInfo } from "@/api/types";
-import { Icon, type IconName } from "@/components/Icon";
 import { AVATAR_KEYS, avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { newSlug } from "@/features/agents/templates";
 import { relativeTime } from "@/lib/format";
-import { ApiError, http } from "@/lib/http";
+import { http } from "@/lib/http";
 import { CredentialSummaryLine } from "@/features/credentials/CredentialSummaryLine";
 import { can, useMe } from "@/lib/session";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
@@ -60,6 +59,7 @@ import { APPROVAL_MODES, CLI_MODES } from "@atlas/chat-ui/src/lib/labels";
 import { ThreadConversation } from "@atlas/chat-ui/src/chat/ThreadConversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
+import { ApiError } from "@atlas/web-core";
 
 import { SharingPanel } from "./AccessSections";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
@@ -573,7 +573,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const refetchDetail = detailQ.refetch;
   const onConflict = useCallback(
     (e: unknown): boolean => {
-      if (!(e instanceof ApiError) || e.kind !== "draft_conflict") return false;
+      if (!(e instanceof ApiError) || e.code !== "DRAFT_CONFLICT") return false;
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       pending.current = null;
@@ -872,9 +872,9 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 closable
                 onClose={() => setPublishError(null)}
                 message={
-                  publishError.kind === "invalid_spec"
+                  publishError.code === "INVALID_SPEC"
                     ? "配置有问题，没有发布"
-                    : publishError.kind === "invalid_reference"
+                    : publishError.code === "INVALID_REFERENCE"
                       ? "用到的技能或工具有问题，没有发布"
                       : "没有发布成功"
                 }

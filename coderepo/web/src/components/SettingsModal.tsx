@@ -77,7 +77,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
     },
   });
   const disconnect = useMutation({
-    mutationFn: () => api.delete<void>(base),
+    mutationFn: () => api.del<void>(base),
     onSuccess: async () => {
       await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["me"] })]);
       message.success(`已断开 ${instance.name}`);

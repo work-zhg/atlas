@@ -594,9 +594,9 @@ async def test_retrieve_by_knowledge_set_names(client: Any, rt: Any) -> None:
     assert (await search()).json()["records"]
     # 填错了：说清楚可选的是什么（网关把这句话交给模型）
     r = await search(knowledge_set="人事")
-    assert r.status_code == 400 and f"可选：{set_name}" in r.json()["detail"]
+    assert r.status_code == 400 and f"可选：{set_name}" in r.json()["message"]
     r = await search(knowledge_set=set_name, knowledge_bases=["不存在"])
-    assert r.status_code == 400 and "没有这些知识库：不存在" in r.json()["detail"]
+    assert r.status_code == 400 and "没有这些知识库：不存在" in r.json()["message"]
     # 按库和按名称只能二选一
     r = await search(dataset_ids=[ds["id"]], knowledge_set=set_name)
     assert r.status_code == 400
@@ -606,7 +606,7 @@ async def test_retrieve_by_knowledge_set_names(client: Any, rt: Any) -> None:
         json={"query": "退款", "knowledge_set": set_name},
         headers={**gateway, "X-Uid": "bob", "X-Auth-Uid": "bob"},
     )
-    assert r.status_code == 400 and "没有能检索的知识集" in r.json()["detail"]
+    assert r.status_code == 400 and "没有能检索的知识集" in r.json()["message"]
     # 缺 X-Uid 一律 401：没有请求体里的发起人这类兜底
     r = await client.post(
         "/v1/retrieve",
@@ -828,7 +828,7 @@ async def test_vector_store_unavailable_is_503(
         f"/v1/datasets/{ds['id']}/hit-testing", json={"query": "退款"}, headers=ALICE
     )
     assert r.status_code == 503 and r.headers["Retry-After"] == "2"
-    assert r.json()["detail"] == "系统忙不过来了，请稍后再试"
+    assert r.json()["message"] == "系统忙不过来了，请稍后再试"
 
 
 async def test_markdown_title_goes_into_the_vector_prefix(client: Any, rt: Any) -> None:

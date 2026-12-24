@@ -18,7 +18,9 @@ from uuid import UUID
 
 import httpx
 import pytest
+from atlas_base import AppError
 from atlas_opsapi import OpsGuard
+from atlas_servicekit import install
 from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -105,6 +107,14 @@ async def _clean() -> AsyncIterator[None]:
 # ───────────────────────────── 假的业务系统
 
 
+class Down(AppError):
+    status_code = 503
+    public = True
+
+    def __init__(self, system: str) -> None:
+        super().__init__("DOWN", f"{system} 暂时不可用")
+
+
 @dataclass
 class FakeSystem:
     """一个声明了租户生命周期的业务系统（运营接口库的契约：创建、删除）：验签名，记下被调了什么。"""
@@ -136,7 +146,7 @@ class FakeSystem:
                 raise HTTPException(409, f"{self.code} 不同意 {action}")
             if self.fail.get(action, 0) > 0:
                 self.fail[action] -= 1
-                raise HTTPException(503, f"{self.code} 暂时不可用")
+                raise Down(self.code)
 
         async def _called(action: str, tenant: UUID, request: Request) -> None:
             stamp = await guard.verify(request)
@@ -189,6 +199,7 @@ class FakeSystem:
             await guard.verify(request)
             return {"rest": rest, "query": dict(request.query_params)}
 
+        install(app)
         return app
 
 

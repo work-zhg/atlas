@@ -83,19 +83,6 @@ body {
   margin-bottom: 6px;
 }
 
-.cr-avatar {
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: 600;
-  flex: none;
-}
-
-.cr-avatar[data-sq="1"] {
-  border-radius: 8px;
-}
-
 /* 实例标志：GL / GH / GT */
 .cr-ilogo {
   display: inline-grid;

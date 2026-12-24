@@ -29,6 +29,3 @@ export function useMe() {
 export function can(me: Me | undefined, ...ops: string[]): boolean {
   return !!me && ops.some((op) => me.operations.includes(op));
 }
-
-/** 统一登录页（用户中心前端，与 Atlas 同源）。next = 登录后回到的页面（含 basePath）。 */
-export { loginUrl as ucLoginUrl } from "@atlas/chat-ui/src/lib/session";

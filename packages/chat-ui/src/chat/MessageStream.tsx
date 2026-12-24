@@ -1,12 +1,11 @@
 "use client";
 
-import { copyText, errorText } from "@atlas/ui";
+import { copyText, errorText, Icon } from "@atlas/ui";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
-import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
 import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";

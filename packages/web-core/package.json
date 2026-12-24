@@ -1,0 +1,18 @@
+{
+  "name": "@atlas/web-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "前端和手机 App 共用的底子：请求、错误、统一登录、数据级别（不依赖 React；以源码形式被消费方转译）",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.7"
+  }
+}

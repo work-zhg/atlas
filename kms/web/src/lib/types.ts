@@ -1,6 +1,8 @@
 /** 管理接口的返回形状（对着 kms/services/kms/src/atlas_kms/api/views.py）。时间都是 ISO 字符串。 */
 
-export type Level = "NONE" | "READ" | "WRITE" | "OWNER";
+import type { Level } from "@atlas/web-core";
+
+export type { Level };
 export type Op = "encrypt" | "decrypt" | "rewrap" | "data_key";
 export type VersionState = "primary" | "enabled" | "disabled" | "pending_destroy" | "destroyed";
 

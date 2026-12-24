@@ -35,7 +35,14 @@ from ..db.models import Device, Thread
 from ..errors import AppError, NotFound
 from ..repositories.device import DeviceRepository
 from .files import DeviceFileError, ProjectList
-from .gateway import DeviceGateway, DeviceStatus, GatewayUnavailable, SessionGrant, Upstream
+from .gateway import (
+    DeviceGateway,
+    DeviceStatus,
+    GatewayUnavailable,
+    SessionGrant,
+    Upstream,
+    message_of,
+)
 
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import CliSpec
@@ -394,7 +401,7 @@ class DeviceSessions:
             raise DeviceFileError(str(DeviceOffline(device.name)), kind="device_offline")
         resp = await self.gateway.files(status, "roots")
         if resp.status != 200 or not isinstance(resp.body, dict):
-            raise DeviceFileError(_message_of(resp.body), status=502, kind="device_error")
+            raise DeviceFileError(message_of(resp.body), status=502, kind="device_error")
         return ProjectList.model_validate(resp.body)
 
     # ------------------------------------------------------------------ 释放、吊销
@@ -420,16 +427,6 @@ class DeviceSessions:
             await self.gateway.disconnect(str(event.device_uuid), "设备已在网页上吊销")
         except GatewayUnavailable as exc:
             logger.warning("吊销设备 %s 时设备网关不可用：%s", event.device_uuid, exc)
-
-
-def _message_of(body: Any) -> str:
-    if isinstance(body, dict):
-        error = body.get("error")
-        if isinstance(error, dict) and error.get("message"):
-            return str(error["message"])
-        if body.get("message"):
-            return str(body["message"])
-    return str(body or "电脑没有回答")
 
 
 def session_env_of(thread: Thread) -> dict[str, str]:

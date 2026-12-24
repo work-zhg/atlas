@@ -5,11 +5,11 @@
  * 没开通报表平台（403 APP_FORBIDDEN）→ 说明怎么开通。
  */
 import { errorText } from "@atlas/ui";
+import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
 import { Shell } from "@/components/Shell";
-import { ApiError, loginUrl, logout } from "@/lib/api";
 import { useMe } from "@/lib/hooks";
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {

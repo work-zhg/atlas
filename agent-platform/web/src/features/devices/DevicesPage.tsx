@@ -10,7 +10,7 @@
  *   第一台配对的自动成为默认设备：被委派、调试预览、新建对话时预选它。
  * ★ 吊销立即生效：电脑断开、令牌作废，在这台电脑上进行中的对话中断。
  */
-import { CardGrid, EmptyState, errorText, ItemCard, PageHead, RowActions } from "@atlas/ui";
+import { CardGrid, EmptyState, errorText, Icon, ItemCard, PageHead, RowActions } from "@atlas/ui";
 import { cliModeLabel } from "@atlas/chat-ui/src/lib/labels";
 import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
@@ -23,7 +23,6 @@ import {
   useDevices,
   useStartPairing,
 } from "@/api/devices";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";

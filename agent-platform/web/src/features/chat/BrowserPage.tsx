@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { useThread } from "@/api/threads";
-import { Icon } from "@/components/Icon";
+import { Icon } from "@atlas/ui";
 import { BrowserView } from "@atlas/chat-ui/src/chat/BrowserView";
 
 import styles from "./browser.module.css";

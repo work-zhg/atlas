@@ -4,6 +4,7 @@
 import {
   EmptyState,
   errorText,
+  Icon,
   ListToolbar,
   PageHead,
   RowActions,
@@ -26,11 +27,9 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 

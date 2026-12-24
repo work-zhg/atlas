@@ -1,8 +1,9 @@
+import { atLeast, type Level } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 
 import { api } from "./api";
-import type { CapabilityKey, Instance, Level, Me } from "./types";
+import type { CapabilityKey, Instance, Me } from "./types";
 
 /** 当前的人（网关写的身份 + 用户中心里的授权）。401 = 没登录；403 APP_FORBIDDEN = 没开通代码仓库。 */
 export function useMe() {
@@ -22,12 +23,7 @@ export function useCurrentInstance(): { id: string | undefined; instance: Instan
   return { id, instance: data?.find((i) => i.instance_uuid === id), loading: isLoading };
 }
 
-export const RANK: Record<Level, number> = { NONE: 0, READ: 1, WRITE: 2, OWNER: 3 };
 export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", WRITE: "读写", OWNER: "Owner" };
-
-export function atLeast(level: Level | undefined, need: Level): boolean {
-  return RANK[level ?? "NONE"] >= RANK[need];
-}
 
 /** 级别不够：按钮照样显示但置灰，悬停说明要什么（不直接藏掉，免得以为没有这个功能）。 */
 export function guard(level: Level | undefined, need: Level) {

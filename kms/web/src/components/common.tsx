@@ -2,14 +2,13 @@
 
 /** kms-ui 各页共用的小件：错误、方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
  *  样子对着原型 agent-platform/doc/prototype/kms.html。 */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon, type IconName } from "@atlas/ui";
 import { Alert, Input, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
 import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
 
-import { Icon, type IconName } from "./Icon";
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
@@ -24,22 +23,6 @@ export function Sq({ icon, color = "#0f766e", size = 36 }: { icon: IconName; col
       style={{ width: size, height: size, background: `${color}1a`, color, borderRadius: Math.round(size * 0.28) }}
     >
       <Icon name={icon} size={Math.round(size * 0.5)} />
-    </span>
-  );
-}
-
-const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
-const colorOf = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]!;
-
-/** 人：圆形头像，中文名取最后一个字 */
-export function Avatar({ name, size = 22 }: { name: string; size?: number }) {
-  return (
-    <span
-      className="kms-avatar"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.46), background: colorOf(name) }}
-      aria-hidden
-    >
-      {/^[\x00-\x7f]+$/.test(name) ? name.slice(0, 1).toUpperCase() : name.slice(-1)}
     </span>
   );
 }

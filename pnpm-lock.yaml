@@ -40,6 +40,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -101,6 +104,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -144,6 +150,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -199,6 +208,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -236,10 +248,16 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
     devDependencies:
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.5
       '@types/react':
         specifier: ^19.0.0
         version: 19.3.0
@@ -261,6 +279,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
       '@novnc/novnc':
         specifier: ^1.7.0
         version: 1.7.0
@@ -301,10 +322,16 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
     devDependencies:
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.5
       '@types/react':
         specifier: ^19.0.0
         version: 19.3.0
@@ -357,6 +384,13 @@ importers:
         version: 5.7.2
 
   packages/shell-ui:
+    dependencies:
+      '@atlas/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../web-core
     devDependencies:
       '@tanstack/react-query':
         specifier: ^5.62.0
@@ -395,6 +429,18 @@ importers:
         specifier: ^5.7.0
         version: 5.7.2
 
+  packages/web-core:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.0
+        version: 5.7.2
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
+
   report/web:
     dependencies:
       '@ant-design/nextjs-registry':
@@ -412,6 +458,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -470,6 +519,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)
@@ -516,6 +568,9 @@ importers:
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@atlas/web-core':
+        specifier: workspace:*
+        version: link:../../packages/web-core
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.104.1(react@19.3.0)

@@ -4,7 +4,7 @@
  * 审计记录表 + 点行看抽屉。审计页、密钥详情的「审计」页签都用它。
  * 不在任何密钥调用方里的编码标红；被拒、失败的行下面写原因。不记明文，也不记密文。
  */
-import { DataTable, type DataTableProps } from "@atlas/ui";
+import { DataTable, type DataTableProps, Icon, PersonAvatar } from "@atlas/ui";
 import { Alert, Drawer, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
@@ -12,8 +12,7 @@ import { useState } from "react";
 import { ACTION_TEXT, OUTCOME, REASON_TEXT, dateTime } from "@/lib/format";
 import type { AuditEvent } from "@/lib/types";
 
-import { Avatar, Mono } from "./common";
-import { Icon } from "./Icon";
+import { Mono } from "./common";
 
 export function AuditTable({
   rows,
@@ -84,7 +83,7 @@ export function AuditTable({
                 )}
                 {e.actor_name && (
                   <>
-                    <Avatar name={e.actor_name} size={20} />
+                    <PersonAvatar name={e.actor_name} size={20} />
                     <span className="kms-sm">{e.actor_name}</span>
                   </>
                 )}

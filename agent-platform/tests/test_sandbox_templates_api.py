@@ -87,7 +87,7 @@ async def test_create_revise_publish(app: FastAPI, client: httpx.AsyncClient, co
     body = {"code": code, "description": "测试", "server": f"srv-{code}", "yaml": GOOD}
     bad = body | {"yaml": GOOD + "      hostNetwork: true\n"}
     r = await ops_call(client, "POST", base, bad)
-    assert r.status_code == 422 and "宿主命名空间" in r.json()["error"]["message"]
+    assert r.status_code == 422 and "宿主命名空间" in r.json()["message"]
 
     r = await ops_call(client, "POST", base, body)
     assert r.status_code == 201, r.text

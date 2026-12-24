@@ -2,31 +2,17 @@
 
 /** 运营中心各页共用的小件：方形图标、头像、状态标签、用量条、只显示一次的凭据。
  *  样子与 Atlas、用户中心同一套（agent-platform/doc/prototype/opscenter.html）。 */
-import { errorText } from "@atlas/ui";
+import { colorOf, errorText, Icon, type IconName } from "@atlas/ui";
 import { Alert, Button, Tag, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { KIND_LABEL, bytes, limit } from "@/lib/format";
 import type { Tenant } from "@/lib/types";
 
-import { Icon, type IconName } from "./Icon";
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
-}
-
-const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
-export const colorOf = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]!;
-
-/** 头像字：中文名取最后一个字，英文账号取首字母 */
-export function PersonAvatar({ name, size = 30 }: { name: string; size?: number }) {
-  const latin = /^[\x00-\x7f]+$/.test(name);
-  return (
-    <span className="ops-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.42), background: colorOf(name) }} aria-hidden>
-      {latin ? name.charAt(0).toUpperCase() : name.slice(-1)}
-    </span>
-  );
 }
 
 /** 方形图标：租户、系统、技能等 */

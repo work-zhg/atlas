@@ -341,7 +341,7 @@ async def test_device_offline_is_said_plainly(env: Any) -> None:
     device.offline = True
     res = await env.client.post(f"/v1/runs/{run}/takeovers/{takeover}/open")
     assert res.status_code == 409
-    assert "不在线" in res.json()["error"]["message"]
+    assert "不在线" in res.json()["message"]
     status = await env.client.get(f"/v1/threads/{thread}/browser")
     assert status.json() == {"running": False}
     clip = await env.client.get(f"/v1/threads/{thread}/browser/clipboard")

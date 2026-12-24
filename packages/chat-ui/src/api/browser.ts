@@ -8,11 +8,11 @@
  *   剪贴板    PUT / GET /v1/threads/{会话}/browser/clipboard：人在画面里粘贴、复制（中文也行）
  *   我的登录  存了哪些站点（没有内容，只有站点和时间）；删除只影响以后
  */
+import { apiUrl } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { useAtlasClient, useAtlasHttp } from "../client";
-import { apiUrl } from "../lib/http";
 import { qk } from "./keys";
 
 export interface TakeoverLogin {

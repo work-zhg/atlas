@@ -90,7 +90,7 @@ def _client(
         body = json.loads(request.content)
         seen.append({"path": request.url.path, "body": body, "headers": dict(request.headers)})
         if status != 200:
-            return httpx.Response(status, json={"detail": "boom"})
+            return httpx.Response(status, json={"code": "BOOM", "message": "boom"})
         if request.url.path.endswith("/knowledge-sets/readable"):
             wanted = body.get("set_ids")
             data = [r for r in rows if wanted is None or r["id"] in wanted]

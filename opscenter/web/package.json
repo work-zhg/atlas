@@ -17,6 +17,7 @@
     "@atlas/mcp-forms-ui": "workspace:*",
     "@atlas/model-params-ui": "workspace:*",
     "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*",
     "@tanstack/react-query": "^5.62.0",
     "antd": "^5.22.0",
     "dayjs": "^1.11.13",

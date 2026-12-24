@@ -1,7 +1,7 @@
 "use client";
 
 /** 选平台成员：按名字、账号、邮箱搜本租户的人和数字员工（/v1/directory）。 */
-import { errorText, useDebounced } from "@atlas/ui";
+import { errorText, PersonAvatar, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Modal, Select } from "antd";
 import { useEffect, useState } from "react";
@@ -9,7 +9,6 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Subject } from "@/lib/types";
 
-import { Avatar } from "./common";
 
 function useDirectory(q: string) {
   return useQuery({
@@ -56,7 +55,7 @@ export function SubjectSelect({
         const s = (o.data as { render: Subject }).render;
         return (
           <div className="cr-row">
-            <Avatar name={s.name} digital={s.kind === "digital"} size={22} />
+            <PersonAvatar name={s.name} digital={s.kind === "digital"} size={22} />
             <span>{s.name}</span>
             <span className="cr-xs cr-muted">
               {s.kind === "digital" ? `数字员工 · 所有者 ${s.owner_name ?? "—"}` : (s.email ?? s.account)}

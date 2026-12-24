@@ -167,7 +167,7 @@ async def test_model_names_are_unique_across_the_platform(platform: httpx.AsyncC
     c = platform
     await seed(UUID(TENANT), model="m-own")
     r = await ops(c, "POST", "/ops/v1/market/models", _model("m-own"))
-    assert r.status_code == 409 and "全平台唯一" in r.json()["detail"]
+    assert r.status_code == 409 and "全平台唯一" in r.json()["message"]
     assert (await ops(c, "POST", "/ops/v1/market/models", _model("m-market"))).status_code == 201
     # 企业不能登记和市场模型同名的模型
     r = await c.post(
@@ -179,7 +179,7 @@ async def test_model_names_are_unique_across_the_platform(platform: httpx.AsyncC
         },
         headers=as_user(ADMIN),
     )
-    assert r.status_code == 409 and "模型市场" in r.json()["detail"]
+    assert r.status_code == 409 and "模型市场" in r.json()["message"]
 
 
 async def test_default_models_setup_item(platform: httpx.AsyncClient) -> None:
@@ -276,7 +276,7 @@ async def test_calls_go_to_the_market_upstream_and_follow_its_status(
             json={"market_model_id": m["id"]},
             headers=as_user(ADMIN, OTHER_TENANT),
         )
-        assert r.status_code == 409 and "已下架" in r.json()["detail"]
+        assert r.status_code == 409 and "已下架" in r.json()["message"]
         # 还有企业添加着：不能删除
         assert (await ops(c, "DELETE", f"/ops/v1/market/models/{m['id']}")).status_code == 409
 
@@ -478,13 +478,13 @@ async def test_param_styles_are_maintained_by_ops(platform: httpx.AsyncClient) -
     # 模板不对：不认识的参数、不认识的取值
     bad = {**style, "code": "bad", "templates": {"openai": {"thinking": {"never": {}}}}}
     r = await ops(c, "POST", "/ops/v1/param-styles", bad)
-    assert r.status_code == 400 and "never" in r.json()["detail"]
+    assert r.status_code == 400 and "never" in r.json()["message"]
     r = await ops(c, "PUT", "/ops/v1/param-styles/kimi", {**style, "base": "missing"})
-    assert r.status_code == 400 and "missing" in r.json()["detail"]
+    assert r.status_code == 400 and "missing" in r.json()["message"]
     # 市场模型用着它就不能删；内置的不能删
     r = await ops(c, "POST", "/ops/v1/market/models", _model("m-kimi", param_style="kimi"))
     assert r.status_code == 201 and r.json()["upstream"]["param_style"] == "kimi"
     assert (await ops(c, "DELETE", "/ops/v1/param-styles/kimi")).status_code == 409
     assert (await ops(c, "DELETE", "/ops/v1/param-styles/standard")).status_code == 409
     r = await ops(c, "POST", "/ops/v1/market/models", _model("m-x", param_style="nope"))
-    assert r.status_code == 400 and "nope" in r.json()["detail"]
+    assert r.status_code == 400 and "nope" in r.json()["message"]

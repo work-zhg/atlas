@@ -6,6 +6,7 @@
  * 导出的是全部原始事件。
  */
 import { Button, Checkbox, Select } from "antd";
+import { saveFile } from "@atlas/web-core";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -39,11 +40,7 @@ export default function RecordsPage() {
     const blob = new Blob([JSON.stringify({ process: { code: p.code, title: p.title }, events: events.data }, null, 2)], {
       type: "application/json",
     });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${p.code}-记录.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    saveFile(blob, `${p.code}-记录.json`);
   };
 
   return (

@@ -12,14 +12,14 @@ import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Tag } from "antd";
 
 import { type BrowserLogin, useBrowserLogins, useForgetLogin } from "@atlas/chat-ui/src/api/browser";
-import { ApiError } from "@atlas/chat-ui/src/lib/http";
+import { ApiError } from "@atlas/web-core";
 
 export function BrowserLogins() {
   const { modal, message } = AntdApp.useApp();
   const logins = useBrowserLogins();
   const forget = useForgetLogin();
 
-  if (logins.error instanceof ApiError && logins.error.kind === "browser_disabled") {
+  if (logins.error instanceof ApiError && logins.error.code === "BROWSER_DISABLED") {
     return <Alert type="info" showIcon message="这个部署没有开浏览器能力" />;
   }
 

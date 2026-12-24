@@ -1,6 +1,6 @@
 "use client";
 
-import { useDebounced } from "@atlas/ui";
+import { Icon, type IconName, PersonAvatar, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Modal, Select, type SelectProps, Space, Tag, TreeSelect, Typography } from "antd";
 import { useState, type ReactNode } from "react";
@@ -10,7 +10,6 @@ import { LEVEL, STATUS } from "@/lib/format";
 import { useMe } from "@/lib/session";
 import type { Level, UserStatus } from "@/lib/types";
 
-import { Icon, type IconName } from "./Icon";
 
 const STATUS_TAG: Record<UserStatus, string> = { active: "success", pending: "processing", locked: "warning", disabled: "default" };
 
@@ -22,18 +21,6 @@ export function StatusTag({ status }: { status: UserStatus | string }) {
 export function LevelTag({ level }: { level: Level }) {
   const l = LEVEL[level];
   return <Tag color={l.color}>{l.label}</Tag>;
-}
-
-const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
-const colorOf = (s: string) => AVATAR_COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
-
-/** 人：圆形头像，取姓名最后一个字（与 Atlas 顶栏一致） */
-export function PersonAvatar({ name, size = 30 }: { name: string; size?: number }) {
-  return (
-    <span className="uc-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.42), background: colorOf(name) }} aria-hidden>
-      {name.slice(-1)}
-    </span>
-  );
 }
 
 /** 方形图标：部门、数字员工、角色等 */
@@ -62,7 +49,7 @@ export function AppIcon({ app, size = 36 }: { app: { icon: string | null; name: 
 export function PersonCell({ name, account, digital, extra }: { name: string; account: string; digital?: boolean; extra?: ReactNode }) {
   return (
     <div className="uc-row" style={{ gap: 10 }}>
-      {digital ? <SquareIcon icon="bot" size={30} color="#0ea5e9" /> : <PersonAvatar name={name} />}
+      <PersonAvatar name={name} digital={digital} />
       <div style={{ minWidth: 0 }}>
         <div className="uc-row" style={{ gap: 6 }}>
           <b className="uc-nw">{name}</b>

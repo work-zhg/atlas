@@ -4,12 +4,12 @@
  * 密钥详情 · 接入：给开发者看的。哪些调用方能加密、解密，接入几步，密文的样子，按这把密钥的编码生成的
  * 代码示例（接口以客户端库 atlas_kmsclient 为准）。不带加密上下文：encrypt 只要编码和明文，decrypt 只要密文。
  */
+import { Icon } from "@atlas/ui";
 import { Alert, App, Button, Card } from "antd";
 
 import type { KeyDetail } from "@/lib/types";
 
 import { CallerChip } from "../common";
-import { Icon } from "../Icon";
 
 export function IntegrateTab({ k }: { k: KeyDetail }) {
   const { message } = App.useApp();

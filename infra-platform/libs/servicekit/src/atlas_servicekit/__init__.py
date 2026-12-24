@@ -24,7 +24,7 @@ from .db import (
     make_sessions,
     transaction,
 )
-from .errors import ErrorKind, Failure, Legacy, legacy_detail, legacy_http
+from .errors import ErrorBody
 from .http import internal_client, observed_transport
 from .logs import ServiceIdentity, build_version, setup_logging
 from .metrics import serve_metrics, watch_engine, watch_jobs
@@ -34,11 +34,9 @@ from .settings import Login, ServiceSettings, repo_root
 from .web import install
 
 __all__ = [
-    "ErrorKind",
-    "Failure",
+    "ErrorBody",
     "JSONType",
     "JSONTypeNullable",
-    "Legacy",
     "Login",
     "Service",
     "ServiceIdentity",
@@ -50,8 +48,6 @@ __all__ = [
     "build_version",
     "install",
     "internal_client",
-    "legacy_detail",
-    "legacy_http",
     "make_engine",
     "make_sessions",
     "observed_transport",

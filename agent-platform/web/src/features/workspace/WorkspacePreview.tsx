@@ -6,13 +6,12 @@
  * ★ 渲染沿用对话里的预览页（features/files/renderers）：内容经预览站点读取，令牌的根是整个
  *   工作空间（POST /v1/workspace/preview），所以 HTML 引用的同目录 CSS、JS、图片照样能加载。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { PreviewFetchError, previewFileUrl } from "@/api/threads";
 import { downloadWorkspaceFile, useWorkspacePreview, type WorkspaceFile } from "@/api/workspace";
-import { Icon } from "@/components/Icon";
 import { formatBytes } from "@/features/files/format";
 import { extOf, IMAGE_MAX_BYTES, previewKind } from "@/features/files/previewKind";
 import {

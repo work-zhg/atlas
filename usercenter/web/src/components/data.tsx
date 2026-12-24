@@ -6,13 +6,12 @@
  *   单条数据  每条数据的授权（Owner 在各应用里共享时写入）。
  * 两种授权取高。点一行在右侧抽屉里看授权、改授权，不离开列表。
  */
-import { DataTable, errorText, PAGE_SIZE, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { DataTable, errorText, Icon, PAGE_SIZE, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Drawer, Modal, Radio, Select, Space, Tag } from "antd";
 import { useState } from "react";
 
 import { LevelTag, PersonCell, SquareIcon, SubjectPicker, toSubjects, type SubjectValue } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { fmtTime, LEVEL } from "@/lib/format";
 import type { DataRow, DataTypeInfo, Level, Page } from "@/lib/types";

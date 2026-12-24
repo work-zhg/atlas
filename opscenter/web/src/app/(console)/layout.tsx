@@ -8,8 +8,9 @@
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
+import { ApiError, loginUrl, logout } from "@atlas/web-core";
+
 import { AppShell } from "@/components/shell/AppShell";
-import { ApiError, loginUrl, logout } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {

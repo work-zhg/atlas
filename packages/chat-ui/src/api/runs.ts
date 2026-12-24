@@ -39,7 +39,7 @@ export function useSendMessage(submitRun?: SubmitRun) {
           ...(approvalMode ? { approval_mode: approvalMode } : {}),
           ...(model ? { model } : {}),
         },
-        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+        idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined,
       );
     },
     onSuccess: (_data, vars) => {

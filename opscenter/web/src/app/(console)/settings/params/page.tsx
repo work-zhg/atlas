@@ -8,7 +8,7 @@ import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
 import { Tabs } from "antd";
 
-import { refreshSession, sys, writeHeaders } from "@/lib/api";
+import { sys } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 
 export default function ParamsPage() {
@@ -26,8 +26,6 @@ export default function ParamsPage() {
           children: (
             <AppConfigPanel
               endpoint={`${sys(s.code).endpoint}/configs`}
-              headers={writeHeaders}
-              refresh={refreshSession}
               readOnly={!acc.write(s.module)}
             />
           ),

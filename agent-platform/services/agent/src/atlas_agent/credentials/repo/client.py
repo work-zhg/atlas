@@ -21,7 +21,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 
 from ...errors import AppError, DependencyUnavailable
 from ...outbound import outbound_headers
@@ -118,14 +118,10 @@ class CodeRepoClient:
             logger.warning("代码仓库不可达：%s %s：%s", method, path, exc)
             raise CodeRepoUnavailable("代码仓库服务暂时连不上，请稍后再试") from exc
         if r.status_code >= 500:
-            raise CodeRepoUnavailable(_message(r) or "代码仓库服务暂时不可用，请稍后再试")
+            raise CodeRepoUnavailable("代码仓库服务暂时不可用，请稍后再试")
         if r.status_code >= 400:
-            body = _body(r)
-            raise CodeRepoRejected(
-                r.status_code,
-                str(body.get("code") or f"HTTP_{r.status_code}"),
-                _message(r) or f"代码仓库拒绝了（{r.status_code}）",
-            )
+            said = ErrorBody.read(r)
+            raise CodeRepoRejected(r.status_code, said.code, said.message)
         if r.status_code == 204 or not r.content:
             return None
         return r.json()
@@ -179,16 +175,3 @@ class CodeRepoClient:
             f"/subjects/{subject}/keys/{remote_key_id}",
             params={"instance_id": instance_id},
         )
-
-
-def _body(r: httpx.Response) -> dict[str, Any]:
-    try:
-        body = r.json()
-    except ValueError:
-        return {}
-    return body if isinstance(body, dict) else {}
-
-
-def _message(r: httpx.Response) -> str:
-    body = _body(r)
-    return str(body.get("message") or body.get("detail") or "")[:300]

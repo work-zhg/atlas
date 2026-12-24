@@ -12,7 +12,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, Flex, Input, Tag, Typography, theme } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
-import { type AppConfigApi, AppConfigError, type ConfigOut, qk } from "./api";
+import { type AppConfigApi, type ConfigOut, isConflict, qk } from "./api";
 import { ValueEditor, draftOf, readDraft } from "./ValueEditor";
 import { ChangePreview, StateTag, ValueView, useMono } from "./ValueView";
 import { type ConfigValue, KIND_LABEL, type ValueType, compactText, formatTime, sameValue } from "./value";
@@ -66,7 +66,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
       onClose();
     },
     onError: async (e) => {
-      if (!(e instanceof AppConfigError && e.conflict)) {
+      if (!isConflict(e)) {
         setError(errorText(e));
         return;
       }

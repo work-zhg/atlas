@@ -203,7 +203,7 @@ async def test_write_validation(client: httpx.AsyncClient, user_scope: None) -> 
     )
     assert r.status_code == 404
     assert r.json()["code"] == "TOPIC_NOT_FOUND"
-    assert [t["code"] for t in r.json()["context"]["catalog"]] == ["工具"]
+    assert [t["code"] for t in r.json()["details"]["catalog"]] == ["工具"]
 
 
 async def test_idempotent_write(client: httpx.AsyncClient, user_scope: None) -> None:
@@ -303,8 +303,8 @@ async def test_split_moves_entries_atomically(client: httpx.AsyncClient, user_sc
     assert r.status_code == 409
     body = r.json()
     assert body["code"] == "TOPIC_GONE"
-    assert body["context"]["split_into"] == ["编码-java", "编码-js"]
-    assert [t["code"] for t in body["context"]["catalog"]] == ["编码-java", "编码-js"]
+    assert body["details"]["split_into"] == ["编码-java", "编码-js"]
+    assert [t["code"] for t in body["details"]["catalog"]] == ["编码-java", "编码-js"]
     # 按编号删除照样有效
     gone = await write(client, remove=[2], occurred_at=at(10))
     assert gone["changed"][0]["topic"] == "编码-js"
@@ -340,7 +340,7 @@ async def test_split_must_cover_all_entries(client: httpx.AsyncClient, user_scop
     )
     assert r.status_code == 400
     assert r.json()["code"] == "SPLIT_COVERAGE"
-    assert r.json()["context"]["missing"] == [3]
+    assert r.json()["details"]["missing"] == [3]
 
 
 async def test_split_may_reuse_original_code(client: httpx.AsyncClient, user_scope: None) -> None:

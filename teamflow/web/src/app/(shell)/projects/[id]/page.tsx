@@ -128,7 +128,7 @@ export default function ProjectFlows() {
         return (
           <span className="row sm" style={{ flexWrap: "wrap", gap: 6 }}>
             {people.map((u) => (
-              <Who key={u} id={u} name={nameOf(u)} size={18} />
+              <Who key={u} name={nameOf(u)} size={18} />
             ))}
             {bots.map((b) => (
               <AgentChip key={b} name={b} size={18} />

@@ -10,6 +10,7 @@
  * ★ 文件三种加法：回形针、粘贴（截图）、拖进输入框（产品走查 2026-12-17 #4）。粘贴的内容里有文字
  *   时按文字粘（从表格复制会同时带文字和图片，用户要的是文字）。
  */
+import { Icon } from "@atlas/ui";
 import {
   useEffect,
   useRef,
@@ -20,7 +21,6 @@ import {
   type ReactNode,
 } from "react";
 
-import { Icon } from "../components/Icon";
 import styles from "./chat.module.css";
 
 interface Props {

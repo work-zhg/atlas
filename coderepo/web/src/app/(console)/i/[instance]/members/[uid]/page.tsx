@@ -7,17 +7,17 @@
  * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
  * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
  */
-import { DataTable, errorText, LoadMore, PageHead, RowActions, useDebounced } from "@atlas/ui";
+import { DataTable, errorText, Icon, LoadMore, PageHead, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
+import { atLeast } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { Avatar, ErrorBox, Tip } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { ErrorBox, Tip } from "@/components/common";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE, fmtTime } from "@/lib/format";
-import { atLeast, can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
+import { can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
 import type { Account, BlockResult, Key, MemberDetail } from "@/lib/types";
 import { useUnmatched } from "@/lib/unmatched";
 
@@ -71,7 +71,7 @@ export default function MemberDetailView() {
     mutationFn: () => api.post<Account>(`${base}/account/invite`, { username: text.trim() }),
     onSuccess: done("已发出邀请"),
   });
-  const unlink = useMutation({ mutationFn: () => api.delete<void>(`${base}/account`), onSuccess: done("已解除关联") });
+  const unlink = useMutation({ mutationFn: () => api.del<void>(`${base}/account`), onSuccess: done("已解除关联") });
   const block = useMutation({
     mutationFn: () => api.post<void>(`${base}/account/block`),
     onSuccess: done("已在实例上停用"),
@@ -82,7 +82,7 @@ export default function MemberDetailView() {
     onSuccess: done("已添加公钥"),
   });
   const removeKey = useMutation({
-    mutationFn: (k: Key) => api.delete<void>(`${base}/keys/${k.id}`),
+    mutationFn: (k: Key) => api.del<void>(`${base}/keys/${k.id}`),
     onSuccess: done("已从实例删除"),
     onError: (e) => message.error(errorText(e)),
   });
@@ -187,7 +187,7 @@ export default function MemberDetailView() {
     <>
       <PageHead
         back={`/i/${instance.instance_uuid}/members`}
-        icon={s && <Avatar name={s.name} digital={s.kind === "digital"} size={44} />}
+        icon={s && <PersonAvatar name={s.name} digital={s.kind === "digital"} size={44} />}
         title={s?.name ?? "…"}
         tags={
           <>

@@ -1,6 +1,7 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Tag } from "antd";
 import { useState } from "react";
 
@@ -8,7 +9,6 @@ import { useApprovalStillPending, useDecideApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
 import type { ApprovalMode } from "../lib/events";
 import { APPROVAL_MODE_LABEL } from "../lib/labels";
-import { ApiError } from "../lib/http";
 import { useToolSteps } from "../api/tools";
 import { toolLabel } from "../lib/steps";
 import type { PendingApproval } from "../lib/run-reducer";

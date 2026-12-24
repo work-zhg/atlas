@@ -288,8 +288,13 @@ def _json(resp: httpx.Response) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def message_of(body: Any) -> str:
+    """设备网关回的错误里给人看的那句（统一格式；连接器拒绝的原因它也写成这样）。"""
+    said = body.get("message") if isinstance(body, dict) else None
+    return str(said or "电脑没有回答")
+
+
 def _decode(raw: bytes) -> Any:
-    """列改动、列目录和各种错误是 JSON；取文件不成功时网关只给一段文字。"""
     if not raw:
         return None
     try:

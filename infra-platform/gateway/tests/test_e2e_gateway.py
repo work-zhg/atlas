@@ -29,9 +29,8 @@ def assert_error(r, status: int, code: str) -> dict:
     assert r.status == status, (r.status, r.body[:300])
     body = r.json()
     assert body["code"] == code, body
-    assert body["error"]["kind"] == code.lower()
     assert re.fullmatch(r"[0-9a-f]{32}", body["request_id"]), body
-    assert body["message"] and body["detail"] == body["message"]
+    assert body["message"] and set(body) == {"code", "message", "details", "request_id"}
     assert body["details"] == {}, "没有明细也要给空对象，不能是空数组或缺着"
     return body
 

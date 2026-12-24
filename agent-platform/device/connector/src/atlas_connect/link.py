@@ -125,7 +125,7 @@ def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
     except urllib.error.HTTPError as exc:
         detail = ""
         with contextlib.suppress(Exception):
-            detail = json.loads(exc.read())["error"]["message"]
+            detail = json.loads(exc.read())["message"]
         raise Fatal(detail or f"配对失败（{exc.code}）") from exc
     except OSError as exc:
         raise ConnectionError(f"连不上 {gw}：{exc}") from exc

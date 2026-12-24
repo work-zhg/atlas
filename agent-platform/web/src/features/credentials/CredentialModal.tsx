@@ -13,7 +13,8 @@
  * ★ 原文不回显：编辑时不填 = 不改。网站取自 /v1/credential-sites，「其他地址」现填（SSH 的第一次用时
  *   服务端连过去记住主机公钥，连不上当场报错）。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Modal, Segmented, Switch, Typography } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -30,8 +31,6 @@ import {
   useCredentialSites,
   useInspectSsh,
 } from "@/api/credentials";
-import { Icon } from "@/components/Icon";
-import { ApiError } from "@/lib/http";
 
 import styles from "./credentials.module.css";
 import { FILE_SUGGESTIONS, KINDS, SECRET_NAME } from "./kinds";
@@ -177,7 +176,7 @@ export function CredentialModal(props: CredentialModalProps) {
             if (!nameTouched) setName(info.comment);
           },
           onError: (e) => {
-            if (e instanceof ApiError && e.kind === "private_key_passphrase_required") setKeyState({ st: "locked" });
+            if (e instanceof ApiError && e.code === "PRIVATE_KEY_PASSPHRASE_REQUIRED") setKeyState({ st: "locked" });
             else setKeyState({ st: "bad", message: errorText(e) });
           },
         },

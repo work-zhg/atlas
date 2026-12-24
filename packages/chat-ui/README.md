@@ -9,18 +9,19 @@ Atlas 的对话组件 —— **Atlas 前端（`web/`）与 AI TeamFlow 前端（
 | --- | --- |
 | `chat/ThreadConversation.tsx` | 一条会话的完整对话区：头部、消息流（实时轨迹 / 审批 / 子智能体 / 待办 / 压缩）、输入框 |
 | `chat/*` | 消息流与各类卡片、会话事件流 hook、样式 |
-| `lib/` | 事件契约、事件归约、会话 SSE、请求核心（`ApiError` / 错误信封） |
+| `lib/` | 事件契约、事件归约、会话 SSE（发请求、错误、登录在 `@atlas/web-core`） |
 | `api/` | 会话 / 运行的读写 hooks、接口类型（`schema.d.ts` 由 Atlas 前端 `pnpm gen:api` 生成） |
 | `theme/` | 设计变量 `tokens.css` 与 antd 主题 —— 设计系统唯一来源 |
-| `client.tsx` | 注入点 `AtlasClientProvider`：接口根地址 + 请求头（组件不读环境变量） |
+| `client.tsx` | 注入点 `AtlasClientProvider`：接口在哪、带什么头（`@atlas/web-core` 的 `ClientConfig`；组件不读环境变量） |
 
 ## 用法
 
 ```tsx
 import { AtlasChatTheme, AtlasClientProvider, ThreadConversation } from "@atlas/chat-ui";
+import { webClient } from "@atlas/web-core";
 import "@atlas/chat-ui/src/theme/tokens.css";
 
-<AtlasClientProvider config={{ apiBase, headers }}>
+<AtlasClientProvider config={webClient(apiBase)}>
   <AtlasChatTheme style={{ height: 640 }}>   {/* 嵌入方用；Atlas 全站已是该主题 */}
     <ThreadConversation threadId={id} readOnly={!canSend} />
   </AtlasChatTheme>

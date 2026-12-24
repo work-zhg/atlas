@@ -9,7 +9,7 @@
  * ★ 地址栏记当前目录和预览的文件（?dir=…&file=…）：刷新、分享链接都回到同一个位置。
  * ★ 点开头的是对话的内部记录（.atlas）：默认隐藏，打开后只读。
  */
-import { copyText, DataTable, EmptyState, errorText, PageHead, SearchInput } from "@atlas/ui";
+import { copyText, DataTable, EmptyState, errorText, Icon, type IconName, PageHead, SearchInput } from "@atlas/ui";
 import {
   App as AntdApp,
   Alert,
@@ -39,7 +39,6 @@ import {
   useWorkspaceSearch,
   type WorkspaceFile,
 } from "@/api/workspace";
-import { Icon, type IconName } from "@/components/Icon";
 import { formatBytes } from "@/features/files/format";
 import { extOf } from "@/features/files/previewKind";
 import { relativeTime } from "@/lib/format";

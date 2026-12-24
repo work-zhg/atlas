@@ -9,7 +9,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
@@ -19,6 +18,7 @@ import {
   DataTable,
   EmptyState,
   errorText,
+  Icon,
   ItemCard,
   ListToolbar,
   PageHead,

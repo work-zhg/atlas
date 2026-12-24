@@ -2,48 +2,24 @@
 
 /** coderepo-ui 各页共用的小件：错误、头像、成员单元格、实例标志、提示。样子对着原型
  *  agent-platform/doc/prototype/coderepo.html。 */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon, type IconName, PersonAvatar } from "@atlas/ui";
 import { Alert, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
 import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
 
-import { Icon, type IconName } from "./Icon";
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
 }
 
-const COLORS = ["#6366f1", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"];
-const colorOf = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]!;
-
-/** 人：圆形头像（中文名取第一个字）；数字员工：方形机器人 */
-export function Avatar({ name, digital, size = 28 }: { name: string; digital?: boolean; size?: number }) {
-  if (digital) {
-    return (
-      <span className="cr-avatar" data-sq="1" style={{ width: size, height: size, background: "#0ea5e9" }} aria-hidden>
-        <Icon name="bot" size={Math.round(size * 0.55)} />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="cr-avatar"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.44), background: colorOf(name) }}
-      aria-hidden
-    >
-      {/^[\x00-\x7f]+$/.test(name) ? name.slice(0, 1).toUpperCase() : name.slice(0, 1)}
-    </span>
-  );
-}
-
 /** 成员单元格：头像、名字、数字员工 / 已离职标签，下面一行写所有者或邮箱 */
 export function Who({ s, size = 28, sub }: { s: Subject; size?: number; sub?: ReactNode }) {
   return (
     <div className="cr-who">
-      <Avatar name={s.name} digital={s.kind === "digital"} size={size} />
+      <PersonAvatar name={s.name} digital={s.kind === "digital"} size={size} />
       <div style={{ minWidth: 0 }}>
         <div className="n">
           {s.name}

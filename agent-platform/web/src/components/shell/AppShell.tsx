@@ -12,12 +12,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { logout as ucLogout } from "@atlas/chat-ui/src/lib/session";
+import { Icon } from "@atlas/ui";
+import { logout as ucLogout } from "@atlas/web-core";
 
 import { useGwMe } from "@/api/mcp-gateway";
 import { useMgMe } from "@/api/model-gateway";
 import { useSkMe } from "@/api/skill-app";
-import { Icon } from "@/components/Icon";
 import { openThreadSearch, ThreadHistory } from "@/features/chat/ThreadHistory";
 import { CredentialNav } from "@/features/credentials/CredentialNav";
 import { useMe } from "@/lib/session";

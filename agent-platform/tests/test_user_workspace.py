@@ -424,7 +424,7 @@ async def test_workspace_api_roundtrip(client: httpx.AsyncClient, oss: Any) -> N
         await client.post("/v1/workspace/delete", json={"paths": ["Q3", "没有"]})
     ).status_code == 204
     gone = await client.post("/v1/workspace/delete", json={"paths": ["Q3"]})
-    assert gone.status_code == 404 and "Q3" in gone.json()["error"]["message"]
+    assert gone.status_code == 404 and "Q3" in gone.json()["message"]
     assert (await client.get("/v1/workspace/entries")).json()["dirs"] == []
     # 写进的是这个人的 files/ 前缀
     await client.put("/v1/workspace/files", params={"path": "x.md"}, content=b"x")
@@ -452,7 +452,7 @@ async def test_dirs_used_by_threads_cannot_be_renamed(client: httpx.AsyncClient)
     for src in ("项目/Q3", "项目"):
         resp = await client.post("/v1/workspace/move", json={"src": src, "dst": "改名了"})
         assert resp.status_code == 409, resp.text
-        assert "Q3 分析" in resp.json()["error"]["message"]
+        assert "Q3 分析" in resp.json()["message"]
     # 工作目录里面的文件照常能改名
     ok = await client.post(
         "/v1/workspace/move", json={"src": "项目/Q3/a.md", "dst": "项目/Q3/b.md"}
@@ -502,7 +502,7 @@ async def test_upload_limits_come_from_runtime_config(
         await client.put("/v1/workspace/files", params={"path": "a.bin"}, content=b"1234")
     ).status_code == 201
     over = await client.put("/v1/workspace/files", params={"path": "b.bin"}, content=b"123")
-    assert over.status_code == 413 and "配额" in over.json()["error"]["message"]
+    assert over.status_code == 413 and "配额" in over.json()["message"]
 
     # 对话里添加文件也按同一套
     agent = await _agent(client)

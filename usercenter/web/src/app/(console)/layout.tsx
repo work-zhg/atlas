@@ -4,10 +4,11 @@ import { Spin } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
+import { ApiError } from "@atlas/web-core";
+
 import { BackendDown, isAuthRedirect } from "@/components/BackendDown";
 import { AppShell } from "@/components/shell/AppShell";
 import { accessOf, allowed, landingPath } from "@/components/shell/nav";
-import { ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
 /** 管理台外壳：导航见 components/shell/nav.ts（由登录人的菜单编码与操作码决定显示哪些）。 */

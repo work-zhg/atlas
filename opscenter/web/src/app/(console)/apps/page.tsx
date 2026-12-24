@@ -1,13 +1,12 @@
 "use client";
 
 /** 应用目录：接入用户中心的应用。为企业开通后，企业里的人才能用（产品自带的应用所有企业都能用）。 */
-import { CardGrid, ItemCard, PageHead } from "@atlas/ui";
+import { CardGrid, Icon, ItemCard, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Form, Input, Modal, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
 import { AppIcon, ErrorBox, OBSERVER_TIP, OnceBox } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { UC, sys } from "@/lib/api";
 import { useAccess } from "@/lib/session";
 import type { AppInfo } from "@/lib/types";

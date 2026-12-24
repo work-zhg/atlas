@@ -5,11 +5,11 @@
  * 不是系统租户里有「密钥」权限的人（403 NOT_KMS_ADMIN）→ 说明怎么开通。
  */
 import { errorText } from "@atlas/ui";
+import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { Result, Spin } from "antd";
 import { useEffect, type ReactNode } from "react";
 
 import { Shell } from "@/components/Shell";
-import { ApiError, loginUrl, logout } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {

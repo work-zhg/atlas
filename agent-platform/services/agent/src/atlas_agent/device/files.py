@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from ..db.models import Device, Thread
 from ..errors import AppError, NotFound
 from ..repositories.device import DeviceRepository
-from .gateway import DeviceGateway, DeviceStatus, FileResponse
+from .gateway import DeviceGateway, DeviceStatus, FileResponse, message_of
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -278,21 +278,13 @@ class DeviceFiles:
 
 
 def _error_of(resp: FileResponse, status: DeviceStatus) -> DeviceFileError:
-    body = resp.body
-    message = ""
-    if isinstance(body, dict):
-        error = body.get("error")
-        message = str(error.get("message") or "") if isinstance(error, dict) else ""
-        message = message or str(body.get("message") or "")
-    elif isinstance(body, str):
-        message = body
     if resp.status == 503:
         return DeviceFileError(
             f"你的电脑「{status.name}」不在线，文件暂时看不到；启动连接器后自动恢复",
             kind="device_offline",
         )
     return DeviceFileError(
-        message or f"电脑没有给出文件（{resp.status}）",
+        message_of(resp.body),
         status=resp.status if 400 <= resp.status < 500 else 502,
         kind="device_files_error",
     )

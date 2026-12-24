@@ -7,11 +7,10 @@
  *   反向执行（删除新条目，恢复被它取代的旧条目）。撤销状态只在本页记着；刷新后再点一次，
  *   后端会说「已经撤销过了」。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { useState, type ReactNode } from "react";
 
 import { useAtlasHttp } from "../client";
-import { Icon } from "../components/Icon";
 import type { MemoryArtifact } from "../lib/events";
 import styles from "./chat.module.css";
 

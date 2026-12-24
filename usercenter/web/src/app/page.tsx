@@ -4,8 +4,9 @@ import { Spin } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { ApiError } from "@atlas/web-core";
+
 import { BackendDown, isAuthRedirect } from "@/components/BackendDown";
-import { ApiError } from "@/lib/api";
 import { landingPath } from "@/components/shell/nav";
 import { useMe, withNext } from "@/lib/session";
 

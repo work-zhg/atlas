@@ -5,7 +5,7 @@
  *   有没有只读以上的级别；没有就不显示。能看但不能改的，按钮置灰、不隐藏（各页面按级别判）。
  * ★ 二级菜单可以分组（系统 › 运行资源 / 配置）：group 是分组名，不是链接；组里没有能看的菜单就不显示组名。
  */
-import type { IconName } from "@/components/Icon";
+import { type IconName } from "@atlas/ui";
 import { TENANT_MODULE, withCapability, type Access } from "@/lib/session";
 import type { SystemInfo } from "@/lib/types";
 

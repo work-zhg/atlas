@@ -26,7 +26,7 @@
 ```tsx
 import { JobsPanel } from "@atlas/jobs-ui";
 
-<JobsPanel endpoint={`${API_BASE}/v1/jobs`} headers={authHeaders} />
+<JobsPanel endpoint={`${API_BASE}/v1/jobs`} />
 ```
 
 - 宿主要有 antd 5 与 @tanstack/react-query 5（`QueryClientProvider`）；样式只用 antd 主题变量，页面标题、导航由宿主画。

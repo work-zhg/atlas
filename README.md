@@ -49,6 +49,8 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | `atlas_jsonrpc` | `agent-platform/libs/jsonrpc` | JSON-RPC 2.0 |
 | `atlas_redislock` | `infra-platform/libs/redislock` | Redis 分布式锁，跨产品共用 |
 | `@atlas/chat-ui` | `packages/chat-ui` | 控制台和 TeamFlow 共用的对话组件 |
+| `@atlas/web-core` | `packages/web-core` | 前端发请求、读错误、登录续期、数据级别，所有前端和手机 App 共用；纯 TS |
+| `@atlas/ui` | `packages/ui` | 页面骨架、表格、报错、图标、头像 |
 
 ### 其他产品
 
@@ -153,7 +155,7 @@ agent-platform/            Agent 平台（Atlas）
 usercenter/                用户中心：services/usercenter（atlas_usercenter）、web/
 teamflow/                  AI TeamFlow：services/teamflow（atlas_teamflow）、web/
 infra-platform/libs/       跨产品共用的基础库（redislock）
-packages/chat-ui/          跨产品共用的前端对话组件
+packages/                  跨产品共用的前端包：web-core（请求、登录）、ui（页面组件）、chat-ui（对话）等
 deploy/local/              本机 K8s（Docker Desktop）的清单和脚本；服务器部署也复用这些清单
 deploy/server/             部署到服务器的脚本（单节点 K8s）
 docker/                    镜像：app（所有 Python 服务共用）、frontends、bridge、sandbox、csi-s3

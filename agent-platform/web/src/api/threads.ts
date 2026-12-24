@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiError, saveFile } from "@atlas/web-core";
 import {
   useInfiniteQuery,
   useMutation,
@@ -7,10 +8,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { ApiError, apiUrl, authHeaders, http, toApiError } from "@/lib/http";
+import { http } from "@/lib/http";
 import { qk } from "./keys";
 import type {
-  Message,
   Page,
   PreviewSessionOut,
   Thread,
@@ -145,37 +145,21 @@ export async function fetchPreviewText(url: string, maxBytes: number): Promise<P
   return { text, truncated, total: Number.isFinite(total) ? total : bytes.length, binary };
 }
 
-/** 下载工作区文件。★ 走 fetch 而不是 <a href>：要带请求头（authHeaders）。 */
+/** 下载工作区文件。★ 不用 <a href>：令牌过期时要先刷新再取。 */
 export async function downloadThreadFile(threadId: string, path: string): Promise<void> {
-  const res = await fetch(apiUrl(`/v1/threads/${threadId}/files/download`, { path }), {
-    headers: authHeaders(),
-  });
-  if (!res.ok) throw new Error(`下载失败（${res.status}）`);
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = path.split("/").pop() || "file";
-  a.click();
-  URL.revokeObjectURL(url);
+  const { blob } = await http.file(`/v1/threads/${threadId}/files/download`, { query: { path } });
+  saveFile(blob, path.split("/").pop() || "file");
 }
 
-/**
- * 发消息前添加的文件：放进会话工作区的 uploads/ 下，返回在工作区里的路径（消息里附上它）。
- * ★ 走 fetch：请求体是文件原文，不是 JSON。
- */
+/** 发消息前添加的文件：放进会话工作区的 uploads/ 下，返回在工作区里的路径（消息里附上它）。 */
 export async function uploadThreadFile(threadId: string, file: File): Promise<string> {
-  const path = `uploads/${file.name}`;
-  const res = await fetch(apiUrl(`/v1/threads/${threadId}/files`, { path }), {
-    method: "PUT",
-    headers: authHeaders(),
-    body: file,
-  });
-  if (!res.ok) {
-    // 错误信封的解包（含 5xx 一律「系统忙」）与其余接口同一套
-    const e = await toApiError(res);
-    throw new ApiError(e.status, e.kind, `「${file.name}」上传失败：${e.message}`, e.details, e.requestId);
+  try {
+    const query = { path: `uploads/${file.name}` };
+    return (await http.putFile<{ path: string }>(`/v1/threads/${threadId}/files`, file, query)).path;
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    throw new ApiError(e.status, e.code, `「${file.name}」上传失败：${e.message}`, e.details, e.requestId);
   }
-  return ((await res.json()) as { path: string }).path;
 }
 
 /** 附件路径并进消息正文：智能体按路径去工作区里读（与对话页同一种写法） */

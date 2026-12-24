@@ -16,8 +16,8 @@
 
 界面组件是 App 自己的（`src/`），网页的 antd 组件在手机上用不了。
 
-接法：`package.json` 里 `"@atlas/chat-ui": "link:../../packages/chat-ui"`，`metro.config.js` 把 chat-ui 加进 watchFolders，
-并让 chat-ui 里的第三方 import 一律从 App 自己的 `node_modules` 取（否则会有两个 React）。
+接法：`package.json` 里用 `link:` 接上 `@atlas/chat-ui` 和 `@atlas/web-core`，`metro.config.js` 把它们加进 watchFolders，
+并让包里的第三方 import 一律从 App 自己的 `node_modules` 取（否则会有两个 React）。
 
 ## 登录
 

@@ -12,7 +12,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
-import { type AppConfigApi, AppConfigError, type ConfigOut, type RevisionOut, qk, useRevisions } from "./api";
+import { type AppConfigApi, type ConfigOut, type RevisionOut, isConflict, qk, useRevisions } from "./api";
 import { ChangePreview, ValueView, useMono } from "./ValueView";
 import { type ValueType, formatTime } from "./value";
 
@@ -84,7 +84,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       api.rollback(entry.key, { to_version: to, expected_version: expected }),
     onSuccess: (out, { to }) => notify(`已回滚到第 ${to} 版，记为第 ${out.version} 版；下一次读取就生效`),
     onError: (e) =>
-      notifyError(e instanceof AppConfigError && e.conflict ? "别人刚改过这个配置，历史已刷新，请再确认一次" : errorText(e)),
+      notifyError(isConflict(e) ? "别人刚改过这个配置，历史已刷新，请再确认一次" : errorText(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.all(api.endpoint) }),
   });
 

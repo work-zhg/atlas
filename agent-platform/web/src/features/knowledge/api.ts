@@ -5,8 +5,8 @@
 import { PAGE_SIZE } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiUrl, authHeaders, http, KNOWLEDGE_API_BASE, knowledgeHttp } from "@/lib/http";
-import { refreshSession } from "@atlas/chat-ui/src/lib/session";
+import { http, knowledgeHttp } from "@/lib/http";
+import { saveFile } from "@atlas/web-core";
 
 /** 库级权限 = 用户中心数据权限（AtlasKnowledgeBase） */
 export type KbLevel = "NONE" | "READ" | "WRITE" | "OWNER";
@@ -452,16 +452,7 @@ export type SetBody = Partial<Pick<KnowledgeSet, "name" | "description" | "icon"
 
 /** 上传的原文件下载到本地（文档详情「下载原文件」） */
 export async function downloadOriginal(ds: string, doc: string, filename: string): Promise<void> {
-  const send = () => fetch(apiUrl(`/v1/datasets/${ds}/documents/${doc}/file`, undefined, KNOWLEDGE_API_BASE), { headers: authHeaders() });
-  let res = await send();
-  if (res.status === 401 && (await refreshSession())) res = await send();
-  if (!res.ok) throw new Error(res.status === 404 ? "这份文档没有原文件" : `下载失败（${res.status}）`);
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile((await knowledgeHttp.file(`/v1/datasets/${ds}/documents/${doc}/file`)).blob, filename);
 }
 
 export const kbApi = {

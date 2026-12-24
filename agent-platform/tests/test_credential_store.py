@@ -146,7 +146,7 @@ async def test_my_credentials_lifecycle(
         assert "PRIVATE KEY" not in r.text and "kms:" not in r.text, "接口里没有原文、密文"
         # 同一个网站再加一把：占槽冲突，说出被谁占了
         dup = await _add(c, kind="ssh", generate=True, sites=[B("github")])
-        assert dup.status_code == 409 and "ED25519 密钥" in dup.json()["error"]["message"]
+        assert dup.status_code == 409 and "ED25519 密钥" in dup.json()["message"]
         # 平台生成：公钥备注「Atlas · 名字」，可以更换
         gen = (await _add(c, kind="ssh", generate=True, sites=[B("gitlab")], name="专用")).json()
         assert gen["public_key"].endswith("Atlas · LI") and gen["source"] == "generate"
@@ -221,7 +221,7 @@ async def test_inspect_ssh_recognizes_the_paste(app: Any, fake_user_center: Fake
             "/v1/credentials/inspect-ssh",
             json={"private_key": ok.json()["public_key"]},
         )
-        assert pub.status_code == 400 and "公钥" in pub.json()["error"]["message"]
+        assert pub.status_code == 400 and "公钥" in pub.json()["message"]
 
 
 # ══════════════════════════════════════════ 共享凭据
@@ -369,7 +369,7 @@ async def test_ssh_hosts_are_remembered_rechecked_and_confirmed(
     async with _client(app, li) as c:
         # 连不上：拒绝添加，告诉用户检查地址
         r = await _add(c, kind="ssh", generate=True, sites=[H("nowhere.example")])
-        assert r.status_code == 400 and r.json()["error"]["kind"] == "ssh_host_unreachable"
+        assert r.status_code == 400 and r.json()["code"] == "SSH_HOST_UNREACHABLE"
         # 同一台主机的另一个端口是另一台：各记各的
         scanner.hosts[f"[{HOST}]:2222"] = [_host_line(f"[{HOST}]:2222")]
         r = await _add(c, kind="ssh", generate=True, sites=[H(f"{HOST}:2222")], name="a")

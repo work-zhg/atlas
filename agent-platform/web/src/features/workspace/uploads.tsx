@@ -6,12 +6,11 @@
  * ★ 一个一个传：上传经 server 中转，并发多了只会互相抢带宽、占 server 内存。
  * ★ 同名按目标目录现有的文件判断：涉及的目录一次问完（文件夹上传会涉及好几层）。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Modal } from "antd";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import { fetchFilesIn, uploadWorkspaceFile } from "@/api/workspace";
-import { Icon } from "@/components/Icon";
 import { formatBytes } from "@/features/files/format";
 
 import styles from "./workspace.module.css";

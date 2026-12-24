@@ -7,8 +7,8 @@ import zhCN from "antd/locale/zh_CN";
 import { useState, type ReactNode } from "react";
 
 import { atlasTheme } from "@atlas/ui";
+import { retryServerError } from "@atlas/web-core";
 
-import { ApiError } from "./api";
 
 export function Providers({ children }: { children: ReactNode }) {
   // useState 而非模块级单例：模块级会在 SSR 时被多个请求共享
@@ -19,7 +19,7 @@ export function Providers({ children }: { children: ReactNode }) {
           queries: {
             // ★ 项目、成员、公钥都是从实例现取的：不在前端多缓存，切回来就重新取
             staleTime: 0,
-            retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 1,
+            retry: retryServerError,
             refetchOnWindowFocus: false,
           },
           mutations: { retry: false },

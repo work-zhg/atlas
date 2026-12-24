@@ -8,7 +8,7 @@
  *   授权        见 McpGrants
  *   连接与凭据  只有 MCP 管理员能改；上游凭据不回显
  */
-import { DataTable, errorText, ListToolbar, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, Icon, ListToolbar, PageHead, RowActions } from "@atlas/ui";
 import {
   Alert,
   App as AntdApp,
@@ -47,7 +47,6 @@ import {
   useGwServiceActions,
   useGwToolActions,
 } from "@/api/mcp-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";

@@ -13,12 +13,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { logout as ucLogout } from "@/lib/api";
+import { Icon, type IconName, PersonAvatar } from "@atlas/ui";
+import { logout as ucLogout } from "@atlas/web-core";
+
 import { LEVEL_TEXT } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
-import { Avatar } from "./common";
-import { Icon, type IconName } from "./Icon";
 import styles from "./shell.module.css";
 
 const MENUS: { href: string; label: string; icon: IconName }[] = [
@@ -99,7 +99,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             }}
           >
             <button type="button" className={styles.meChip} aria-label="我的账号">
-              <Avatar name={me.name || me.account} size={26} />
+              <PersonAvatar name={me.name || me.account} size={26} />
               {me.name || me.account}
               <Tag color={me.key_all === "OWNER" ? "purple" : me.key_all === "WRITE" ? "blue" : undefined} style={{ margin: 0 }}>
                 {me.key_all === "NONE" ? (me.can_audit ? "审计" : "单独授权") : LEVEL_TEXT[me.key_all]}

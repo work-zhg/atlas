@@ -17,8 +17,9 @@ import logging
 from typing import Any
 
 import httpx
+from atlas_servicekit import ErrorBody
 from fastapi import Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from .binding import SessionBinding, SessionGrant, SessionToken, Upstream
@@ -157,18 +158,18 @@ class CapabilityProxy:
     async def handle(self, request: Request, upstream_id: str, path: str) -> Response:
         token = _bearer(request)
         if token is None:
-            return _error(401, "unauthorized", "缺少会话令牌")
+            return _error(401, "UNAUTHORIZED", "缺少会话令牌")
         binding = await self._store.by_token(SessionToken(token).hash)
         if binding is None:
-            return _error(401, "unauthorized", "会话令牌无效或已作废")
+            return _error(401, "UNAUTHORIZED", "会话令牌无效或已作废")
         upstream = binding.upstream(upstream_id)
         if upstream is None:
-            return _error(404, "not_found", f"这个会话没有上游 {upstream_id}")
+            return _error(404, "NOT_FOUND", f"这个会话没有上游 {upstream_id}")
         if path and not _sent_as_is(path):
             # ★ httpx 会改写路径：上游地址是 …/mcp/serpapi 时，../../internal（或 ..%3f、..%23
             #   解码后的 ..? ..#）就出了这个上游的范围，带着换上的真实凭据和身份去调同一台主机上的
             #   别的接口
-            return _error(400, "bad_path", "路径里不能有点段、? 或 #")
+            return _error(400, "BAD_PATH", "路径里不能有点段、? 或 #")
         await self._store.touch(binding)
         target = upstream.url if not path else upstream.url.rstrip("/") + "/" + path
         if request.url.query:
@@ -178,7 +179,7 @@ class CapabilityProxy:
             return await self._forwarder.forward(request, target, headers)
         except httpx.HTTPError as exc:
             logger.warning("能力代理连不上上游 %s：%s", upstream_id, exc)
-            return _error(502, "upstream_unreachable", "上游服务暂时不可用")
+            return _error(502, "UPSTREAM_UNREACHABLE", "上游服务暂时不可用")
 
 
 def _sent_as_is(path: str) -> bool:
@@ -194,5 +195,5 @@ def _sent_as_is(path: str) -> bool:
     return url.path == f"/{path}" and not url.query and not url.fragment
 
 
-def _error(status: int, kind: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"kind": kind, "message": message}}, status_code=status)
+def _error(status: int, code: str, message: str) -> Response:
+    return ErrorBody.new(code, message).response(status)

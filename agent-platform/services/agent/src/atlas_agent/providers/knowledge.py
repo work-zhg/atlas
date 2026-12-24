@@ -36,7 +36,7 @@ import httpx
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import KnowledgeSpec
 from atlas_engine.contracts.tools import ToolSpec
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 from opentelemetry import propagate
 from opentelemetry.trace import SpanKind
 
@@ -124,12 +124,8 @@ class KnowledgeClient:
         except httpx.HTTPError as exc:
             raise KnowledgeUnavailable(f"知识库服务不可达：{exc}") from exc
         if r.status_code >= 400:
-            detail = ""
-            try:
-                detail = str(r.json().get("detail") or "")
-            except ValueError:
-                detail = r.text[:200]
-            raise KnowledgeUnavailable(f"知识库服务返回 {r.status_code}：{detail}")
+            said = ErrorBody.read(r).message
+            raise KnowledgeUnavailable(f"知识库服务返回 {r.status_code}：{said}")
         return r.json()  # type: ignore[no-any-return]
 
     async def retrieve(

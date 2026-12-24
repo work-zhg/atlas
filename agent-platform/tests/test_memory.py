@@ -778,4 +778,4 @@ async def test_manage_api_without_memory_service() -> None:
     ) as client:
         r = await client.get("/v1/memories/topics")
     assert r.status_code == 503
-    assert r.json()["error"]["kind"] == "memory_not_enabled"
+    assert r.json()["code"] == "MEMORY_NOT_ENABLED"

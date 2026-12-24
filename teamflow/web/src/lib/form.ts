@@ -7,7 +7,7 @@
  * ★ 接口按字段名称传、值用给人看的写法（成员写账号、是否写「是 / 否」）：读表单的 input 就是这种写法。
  * ★ 改结构的函数都返回新对象（不改入参）。
  */
-import { ApiError } from "./api";
+import { ApiError } from "@atlas/web-core";
 import type { FieldType, FormDef, FormField, FormRule, FormStage, FormViolation, Structure } from "./types";
 
 export const FIELD_TYPES: Record<FieldType, { name: string; icon: string; fit: string }> = {

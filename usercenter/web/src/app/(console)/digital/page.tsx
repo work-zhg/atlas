@@ -10,6 +10,7 @@ import {
   ListToolbar,
   PAGE_SIZE,
   PageHead,
+  PersonAvatar,
   RowActions,
   SearchInput,
   useDebounced,
@@ -20,7 +21,7 @@ import { Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { PersonAvatar, PersonCell, StatusTag } from "@/components/common";
+import { PersonCell, StatusTag } from "@/components/common";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";

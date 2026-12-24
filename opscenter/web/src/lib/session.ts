@@ -1,3 +1,4 @@
+import { atLeast } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
@@ -24,8 +25,6 @@ export function systemName(systems: SystemInfo[] | undefined, code: string): str
 /** 租户模块的数据编码 */
 export const TENANT_MODULE = "OpsTenant";
 
-const RANK: Record<Level, number> = { NONE: 0, READ: 1, WRITE: 2, OWNER: 3 };
-
 /**
  * 按模块判能做什么（c4-model/opscenter/design-opscenter.html 原理 2）：看要只读，改要读写，
  * 不可恢复的要 Owner。只管显隐和置灰，接口会再判一次。
@@ -43,7 +42,7 @@ export interface Access {
 export function access(me: Me | undefined, systems: SystemInfo[] | undefined): Access {
   const levels = new Map((me?.modules ?? []).map((m) => [m.code, m.level]));
   const level = (module: string): Level => levels.get(module) ?? "NONE";
-  const at = (module: string, need: Level) => RANK[level(module)] >= RANK[need];
+  const at = (module: string, need: Level) => atLeast(level(module), need);
   const bySystem = new Map((me?.modules ?? []).filter((m) => m.system).map((m) => [m.system!, m.code]));
   return {
     level,

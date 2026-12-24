@@ -134,7 +134,7 @@ async def test_create_thread_with_unknown_agent_404(
 ) -> None:
     r = await client.post("/v1/threads", json={"agent_id": "00000000-0000-0000-0000-0000000000ff"})
     assert r.status_code == 404
-    assert r.json()["error"]["kind"] == "not_found"
+    assert r.json()["code"] == "NOT_FOUND"
 
 
 async def test_get_and_list_threads(client: httpx.AsyncClient, clean_db: None) -> None:
@@ -277,7 +277,7 @@ async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient, clean_db: No
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     r = await client.get(f"/v1/threads/{tid}/messages", params={"cursor": "!!!not-base64"})
     assert r.status_code == 400
-    assert r.json()["error"]["kind"] == "invalid_cursor"
+    assert r.json()["code"] == "INVALID_CURSOR"
 
 
 async def test_messages_of_missing_thread_404(client: httpx.AsyncClient, clean_db: None) -> None:

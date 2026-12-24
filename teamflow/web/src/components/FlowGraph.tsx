@@ -8,6 +8,7 @@
  * ★ 流程页的卡片按状态着色（边框 + 浅底色），卡片下半截写这一步现在怎样（谁在做、等谁、还要填什么）；
  *   要我处理的（轮到我做、等我评审）再加一圈高亮。
  */
+import { PersonAvatar } from "@atlas/ui";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -15,7 +16,7 @@ import { NODE_STATUS, RULE } from "@/lib/format";
 import { roleNames, stepNos } from "@/lib/structure";
 import type { NodeStatus, Structure } from "@/lib/types";
 
-import { Avatar, Icon, NodeStatusTag, StepNo } from "./ui";
+import { Icon, NodeStatusTag, StepNo } from "./ui";
 
 export interface NodeState {
   status: NodeStatus;
@@ -71,13 +72,13 @@ export function FlowGraph(p: Props) {
             <div className="whoexec">
               {st.agent && (
                 <span className="who ellipsis" title={`数字员工：${st.agent}`}>
-                  <Avatar name={st.agent} size={16} bot />
+                  <PersonAvatar name={st.agent} size={16} digital />
                   <span className="ellipsis">{st.agent}</span>
                 </span>
               )}
               {(st.people ?? []).map((u) => (
                 <span key={u.id} title={u.name}>
-                  <Avatar id={u.id} name={u.name} size={16} />
+                  <PersonAvatar name={u.name} size={16} />
                 </span>
               ))}
               {!st.agent && !st.people?.length && <span className="faint">还没配人</span>}

@@ -7,6 +7,7 @@
  * ★ 实例任务每个进程各跑一份：回应请求的那个实例现读，其余实例是它们最近一次上报的（约 10 秒一次）。
  * ★ 类型手写、跟着 routes.py 的 JobsOut / InstanceJobOut 改。
  */
+import { makeHttp, webClient } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
 export interface InstanceJobOut {
@@ -73,73 +74,15 @@ export function byJob(data: JobsOut): JobRow[] {
   return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type));
 }
 
-/** 接口在哪、每次请求带什么头。身份由宿主的会话 Cookie / 网关负责，组件不读环境变量。 */
-export interface JobsClient {
-  endpoint: string;
-  headers?: () => Record<string, string>;
-  /** 回 401 时换一个新的访问令牌（宿主的统一登录），返回 true 就重发一次 */
-  refresh?: () => Promise<boolean>;
-}
-
-export class JobsError extends Error {
-  readonly status: number;
-  /** 这次请求的编号：服务端出错时显示给用户报修（@atlas/ui 的 errorText） */
-  readonly requestId: string;
-
-  constructor(status: number, message: string, requestId = "") {
-    super(message);
-    this.name = "JobsError";
-    this.status = status;
-    this.requestId = requestId;
-  }
-}
-
-async function toError(res: Response): Promise<JobsError> {
-  let message = `${res.status} ${res.statusText}`;
-  let requestId = "";
-  try {
-    const body = (await res.json()) as {
-      detail?: unknown;
-      message?: unknown;
-      error?: { message?: unknown };
-      request_id?: string;
-    };
-    requestId = body.request_id ?? "";
-    // 各宿主的错误体：FastAPI / 知识库 / 网关 {detail}；TeamFlow {code, message}；Atlas {error: {message}}
-    if (typeof body.detail === "string") message = body.detail;
-    else if (typeof body.message === "string") message = body.message;
-    else if (typeof body.error?.message === "string") message = body.error.message;
-  } catch {
-    // 响应不是 JSON（如 502 网关页），保留状态码即可
-  }
-  // 5xx：服务端的故障用户处理不了，不给原文
-  if (res.status >= 500) message = "系统忙不过来了，请稍后再试";
-  return new JobsError(res.status, message, requestId);
-}
-
-export async function listJobs(client: JobsClient): Promise<JobsOut> {
-  const send = () =>
-    fetch(client.endpoint.replace(/\/+$/, ""), {
-      credentials: "same-origin",
-      headers: client.headers?.() ?? {},
-    });
-  let res = await send();
-  if (res.status === 401 && client.refresh && (await client.refresh())) res = await send();
-  if (!res.ok) throw await toError(res);
-  return (await res.json()) as JobsOut;
-}
-
 /** 自动刷新的间隔；页面不在前台时 react-query 自己停 */
 export const REFRESH_MS = 5000;
 
-export function useJobs(client: JobsClient) {
+export function useJobs(endpoint: string) {
   return useQuery({
     // 查询键带上 endpoint：同一页面嵌两个应用的任务也不会串缓存
-    queryKey: ["atlas-jobs", client.endpoint],
-    queryFn: () => listJobs(client),
+    queryKey: ["atlas-jobs", endpoint],
+    queryFn: () => makeHttp(webClient(endpoint)).get<JobsOut>(""),
     refetchInterval: REFRESH_MS,
     staleTime: 0,
-    // 4xx 是业务结论（没权限），重试只会让人多等；不依赖宿主 QueryClient 的重试策略
-    retry: (failureCount, error) => !(error instanceof JobsError && error.status < 500) && failureCount < 2,
   });
 }

@@ -6,11 +6,11 @@
  * 以智能体自己的身份运行：几项凭据、用不用共享凭据，所有者能跳到凭据管理里这个数字员工；
  * 以使用者的身份运行：一句话说明用每个使用者自己的凭据。
  */
+import { Icon } from "@atlas/ui";
 import { Button } from "antd";
 import Link from "next/link";
 
 import { ownerHref, useCredentialSummary } from "@/api/credentials";
-import { Icon } from "@/components/Icon";
 
 export function CredentialSummaryLine({ agentId, actsAsItself }: { agentId: string; actsAsItself: boolean }) {
   const { data } = useCredentialSummary(agentId, actsAsItself);

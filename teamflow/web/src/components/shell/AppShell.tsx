@@ -17,7 +17,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 import { errorText, LoadMore, PAGE_SIZE, useDebounced } from "@atlas/ui";
-import { api, ApiError, logoutToUC, ucLoginUrl } from "@/lib/api";
+import { ApiError, loginUrl, logout } from "@atlas/web-core";
+import { api } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
@@ -65,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: me, error } = useMe();
 
   useEffect(() => {
-    if (error instanceof ApiError && error.status === 401) window.location.assign(ucLoginUrl());
+    if (error instanceof ApiError && error.status === 401) window.location.assign(loginUrl());
   }, [error]);
   // 系统租户的人只用流程市场（个人设置、定时任务除外）
   const opsOnly = !!me?.system_tenant;
@@ -414,7 +415,7 @@ function MeMenu({ systemTenant }: { systemTenant: boolean }) {
           if (key === "jobs") router.push("/jobs");
           if (key === "logout") {
             qc.clear();
-            void logoutToUC();
+            void logout();
           }
         },
       }}

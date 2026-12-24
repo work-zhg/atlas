@@ -11,7 +11,7 @@
  * ★ 浏览器（c4-model/agent/browser/design-browser.html）：会话的浏览器在跑时头部多一个「浏览器」，
  *   在新标签打开只看的实时画面（边看对话边看它操作，不打乱智能体）；要操作走接管卡片。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal } from "antd";
 import { useRouter } from "next/navigation";
@@ -21,7 +21,6 @@ import { type ThreadDevice, deviceStatusText, useDeviceChanges } from "@/api/dev
 import { qk } from "@/api/keys";
 import { uploadThreadFile, useDeleteThread, useRenameThread, useThread } from "@/api/threads";
 import type { Thread } from "@/api/types";
-import { Icon } from "@/components/Icon";
 import { BASE_PATH, http } from "@/lib/http";
 import { BackfillNotice } from "@/features/memory/BackfillNotice";
 import { useBrowserStatus } from "@atlas/chat-ui/src/api/browser";

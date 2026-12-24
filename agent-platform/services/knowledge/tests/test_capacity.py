@@ -66,7 +66,7 @@ async def test_upload_is_refused_when_the_tenant_quota_is_full(client: Any) -> N
 
     assert (await _upload(client, ds, 60)).status_code == 201
     r = await _upload(client, ds, 50)
-    assert r.status_code == 409 and "租户份额" in r.json()["detail"], r.text
+    assert r.status_code == 409 and "租户份额" in r.json()["message"], r.text
     # 租户管理员看得到本租户的份额和用量；别的租户不受影响
     mine = (await client.get("/v1/capacity", headers=ALICE)).json()
     assert mine == {"quota_bytes": 100, "used_bytes": 60, "is_default": False}

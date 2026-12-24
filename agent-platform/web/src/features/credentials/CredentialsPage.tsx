@@ -12,7 +12,7 @@
  *
  * ★ 修改下一轮对话起生效；原文不回显。
  */
-import { copyText, CountFilter, EmptyState, errorText, ListToolbar, PageHead } from "@atlas/ui";
+import { copyText, CountFilter, EmptyState, errorText, Icon, ListToolbar, PageHead } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Skeleton, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -30,7 +30,6 @@ import {
   useRepoAccounts,
 } from "@/api/credentials";
 
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 

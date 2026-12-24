@@ -19,7 +19,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
 from ..errors import CapabilityUnavailable
@@ -201,18 +201,10 @@ class MemoryClient:
             return None
         if r.status_code >= 500:
             raise MemoryUnavailable(f"记忆服务返回 {r.status_code}：{r.text[:200]}")
-        try:
-            data = r.json()
-        except ValueError:
-            data = {}
         if r.status_code >= 400:
-            raise MemoryRejected(
-                r.status_code,
-                str(data.get("code") or ""),
-                str(data.get("detail") or r.text[:200]),
-                dict(data.get("context") or {}),
-            )
-        return data
+            said = ErrorBody.read(r)
+            raise MemoryRejected(r.status_code, said.code, said.message, dict(said.details))
+        return r.json()
 
     @staticmethod
     def _topic_path(scope: ScopeRef, code: str) -> str:

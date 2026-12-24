@@ -10,7 +10,7 @@
  *
  * ★ 密钥加密保存，只显示末四位；修改时留空 = 不改。
  */
-import { DataTable, EmptyState, errorText, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, EmptyState, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
 import { useState, type ReactNode } from "react";
 
@@ -24,7 +24,6 @@ import {
   useMgAccounts,
   useMgProviders,
 } from "@/api/model-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/catalog/catalog.module.css";
 import { MgGate } from "./ModelsPage";

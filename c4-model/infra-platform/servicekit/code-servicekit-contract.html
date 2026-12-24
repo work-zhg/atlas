@@ -33,7 +33,7 @@
   "description": "目标领域模型。出错时回什么，接口怎么声明，怎么交给前端。领域总览见 code-servicekit.html，整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
   "component": "接口契约",
   "package": "atlas_servicekit.errors · atlas_base.errors",
-  "overview": "接口契约管两件事：错误只有一种样子；接口返回什么，写代码时就声明清楚。\n\n错误体固定四项：错误码（给程序判断，全大写，不改名）、说明（给人看，能直接显示）、细节（比如哪个字段不对）、请求号。4xx 的说明要写清用户能做什么；5xx 用户什么都做不了，说明一律是「系统忙不过来了」，真正的原因只进日志，靠请求号去找。\n\n各服务继承同一个错误基类，业务代码只管抛。每个服务原来都有自己的错误字段，前端在读；换格式时把旧字段一起给，由各服务交一个「旧字段怎么写」的函数，前端切完就拿掉。\n\n有几条接口不能用这个格式：模型网关的数据面要和 Anthropic、OpenAI 的格式一致，MCP 是 JSON-RPC，外面的工具只认它们。它们走同一个入口，只是写法由服务自己定，请求号放在响应头里。",
+  "overview": "接口契约管两件事：错误只有一种样子；接口返回什么，写代码时就声明清楚。\n\n错误体固定四项：错误码（给程序判断，全大写，不改名）、说明（给人看，能直接显示）、细节（比如哪个字段不对）、请求号。4xx 的说明要写清用户能做什么；5xx 用户什么都做不了，说明一律是「系统忙不过来了」，真正的原因只进日志，靠请求号去找。\n\n写的一方和读的一方用同一个类 ErrorBody：报错的服务用它写，调别的服务的客户端用它读。中间某一层自己回的错误（不是这四项）也能读，错误码是 HTTP_ 加状态码。\n\n有的接口不能用这个格式：模型网关的数据面要和 Anthropic、OpenAI 的格式一致，外面的工具只认它们。这种应用装的时候说明自己的写法，翻译、日志、请求号照旧。连接器装在用户的电脑上，版本不跟着平台走，它的错误由设备网关翻译成这四项。",
   "elements": [
     {
       "id": "biz",
@@ -139,31 +139,45 @@
         ],
         [
           "+",
-          "kind: ErrorKind"
+          "headers"
         ]
       ],
-      "responsibility": "一次失败的全部信息，写成响应时加上请求号。API 网关自己产生的错误也是这四项，前端只写一份解包。"
+      "responsibility": "翻译的结果：状态码、错误体的内容、要带的响应头（多久后重试）。"
     },
     {
-      "id": "kind",
-      "kind": "enum",
-      "name": "ErrorKind",
+      "id": "body",
+      "kind": "class",
+      "name": "ErrorBody",
       "at": [
         -1.6,
-        2.3
+        2.6
       ],
       "stereotype": "值对象",
       "attributes": [
         [
-          "",
-          "app · http"
+          "+",
+          "code · message"
         ],
         [
-          "",
-          "validation · system"
+          "+",
+          "details · request_id"
         ]
       ],
-      "responsibility": "这个错误是怎么来的：业务抛的、框架抛的、参数不对、系统出错。"
+      "methods": [
+        [
+          "+",
+          "new(code, message) -> ErrorBody"
+        ],
+        [
+          "+",
+          "read(响应) -> ErrorBody"
+        ],
+        [
+          "+",
+          "response(status) -> 响应"
+        ]
+      ],
+      "responsibility": "错误体的四项，写和读都用它。API 网关自己产生的错误也是这四项，前端只写一份解包。"
     },
     {
       "id": "err",
@@ -195,21 +209,21 @@
       "responsibility": "错误的基类，在 atlas_base 里。5xx 默认不给用户看原文；说的是用户该怎么办的（比如「额度用完了，换个模型」），标上 public。"
     },
     {
-      "id": "legacy",
+      "id": "proto",
       "kind": "interface",
-      "name": "Legacy",
+      "name": "Protocol",
       "at": [
         -0.5,
-        4.2
+        4.6
       ],
       "stereotype": "扩展点",
       "methods": [
         [
           "+",
-          "__call__(Failure) -> 旧字段"
+          "__call__(ErrorBody) -> 响应内容"
         ]
       ],
-      "responsibility": "换格式时，旧字段怎么写；协议规定了格式的接口，也由它写。各服务交进来，底座不按路径判断。"
+      "responsibility": "照着别人的协议说话的应用，错误怎么写。应用装的时候交进来，底座不按路径判断；不交就是平台的四项。"
     },
     {
       "id": "cat",
@@ -265,14 +279,14 @@
     },
     {
       "from": "fail",
-      "to": "kind",
-      "description": "是哪一类"
+      "to": "body",
+      "description": "加上请求号"
     },
     {
-      "from": "trans",
-      "to": "legacy",
-      "description": "再加上旧字段",
-      "labelAt": 0.75
+      "from": "body",
+      "to": "proto",
+      "description": "按协议写出去",
+      "labelAt": 0.6
     },
     {
       "from": "err",
@@ -316,10 +330,16 @@
       "description": "向量库、Redis 连不上时抛的异常交进来"
     },
     {
-      "name": "旧字段、固定协议",
-      "entry": "install(legacy=…)",
-      "callers": "各服务",
-      "description": "旧字段怎么写由服务定"
+      "name": "读别的服务的错误",
+      "entry": "ErrorBody.read(响应)",
+      "callers": "调内部服务的客户端",
+      "description": "不是统一格式的也能读，不抛异常"
+    },
+    {
+      "name": "固定协议",
+      "entry": "install(protocol=…)",
+      "callers": "模型网关的数据面",
+      "description": "错误按模型协议写"
     },
     {
       "name": "导出接口说明",
@@ -346,8 +366,8 @@
       "reason": "报表调 KMS 得到 403，是报表自己没配好，不是用户没权限；原样传出去，用户会去找管理员要一个不存在的权限。"
     },
     {
-      "decision": "新旧字段一起给",
-      "reason": "14 个服务、7 个前端没法同一刻切换。先一起给，前端一个个切，最后删旧的，每一步都能单独上线。"
+      "decision": "连接器的错误由设备网关翻译",
+      "reason": "连接器装在用户的电脑上，平台升级时它还是旧的。在进平台的地方翻译一次，里面的服务只认一种格式。"
     }
   ]
 }

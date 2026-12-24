@@ -7,9 +7,8 @@
     message     给人看。5xx 用户处理不了，一律只说「系统忙不过来了」，原文进日志
     request_id  用户能复制给运维的编号，一搜就是这次请求在所有服务里的日志
 
-★ 换格式的过渡期：各服务原来的字段（detail、error.kind……）一起给，前端全部切到新的再删 ——
-  见 Legacy。
-★ 照着别人的协议说话的接口（模型接口、MCP）自己处理，不走这里。
+写的一方（ErrorTranslator）和读的一方（调内部服务的客户端）都用 ErrorBody。
+★ 照着别人的协议说话的应用（模型接口）用 protocol 说明自己的写法，不用平台的格式。
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
 from http import HTTPStatus
 from typing import Any
 
@@ -30,18 +28,56 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import exc as sa_exc
 from starlette.exceptions import HTTPException
 
-__all__ = ["ErrorKind", "ErrorTranslator", "Failure", "Legacy", "legacy_detail", "legacy_http"]
+__all__ = ["ErrorBody", "ErrorTranslator", "Failure"]
 
 logger = logging.getLogger(__name__)
 
+#: 对方回的不是统一格式时，最多带这么多字的原文（进日志、进错误说明）
+_RAW_CHARS = 200
 
-class ErrorKind(StrEnum):
-    """这个错误是怎么来的（过渡期的旧字段按它决定写成什么样）。"""
 
-    APP = "app"  # 业务里抛的「有名字的错误」
-    HTTP = "http"  # 框架抛的：没有这个地址、方法不对、依赖里直接 raise HTTPException
-    VALIDATION = "validation"  # 请求参数不对
-    SYSTEM = "system"  # 没料到的，或者下游、数据库连不上
+@dataclass(frozen=True)
+class ErrorBody:
+    """错误响应的内容。"""
+
+    code: str
+    message: str
+    details: Mapping[str, Any] = field(default_factory=dict)
+    request_id: str = ""
+
+    @classmethod
+    def new(cls, code: str, message: str, details: Mapping[str, Any] | None = None) -> ErrorBody:
+        """自己要回的错误：编号就是当前请求的。"""
+        here = current_context()
+        return cls(code, message, details or {}, here.request_id if here else "")
+
+    @classmethod
+    def read(cls, response: httpx.Response) -> ErrorBody:
+        """平台内部的服务回的错误。中间某一层自己回的（不是统一格式）：code 写 HTTP_<状态码>。"""
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("code"), str):
+            return cls(f"HTTP_{response.status_code}", response.text[:_RAW_CHARS])
+        details = body.get("details")
+        return cls(
+            body["code"],
+            str(body.get("message") or ""),
+            details if isinstance(details, dict) else {},
+            str(body.get("request_id") or ""),
+        )
+
+    def json(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "details": dict(self.details),
+            "request_id": self.request_id,
+        }
+
+    def response(self, status: int, headers: Mapping[str, str] | None = None) -> JSONResponse:
+        return JSONResponse(jsonable_encoder(self.json()), status_code=status, headers=headers)
 
 
 @dataclass(frozen=True)
@@ -50,31 +86,7 @@ class Failure:
     code: str
     message: str
     details: Mapping[str, Any] = field(default_factory=dict)
-    kind: ErrorKind = ErrorKind.APP
-    #: HTTPException 原来的 detail（字符串，或者调用方给的结构）
-    raw: Any = None
     headers: Mapping[str, str] = field(default_factory=dict)
-
-
-#: 过渡期：把 Failure 写成这个服务原来的字段，和新格式合在一个响应里
-Legacy = Callable[[Failure], Mapping[str, Any]]
-
-
-def legacy_http(failure: Failure) -> dict[str, Any]:
-    """默认：只有直接抛的 HTTPException 还带着 FastAPI 的 detail（运营中心、公共前端组件在读）。"""
-    return {"detail": failure.raw} if failure.kind is ErrorKind.HTTP else {}
-
-
-def legacy_detail(failure: Failure) -> dict[str, Any]:
-    """FastAPI 风格的旧格式：detail 放说明（参数不对时放错误列表），context 放细节。"""
-    if failure.kind is ErrorKind.VALIDATION:
-        return {"detail": failure.details.get("errors", [])}
-    if failure.kind is ErrorKind.HTTP:
-        return {"detail": failure.raw}
-    return {
-        "detail": failure.message,
-        **({"context": dict(failure.details)} if failure.details else {}),
-    }
 
 
 #: 框架自己抛的、没写说明的
@@ -97,10 +109,14 @@ class ErrorTranslator:
     """异常 → 响应。每个应用一个，web.install 建。"""
 
     def __init__(
-        self, *, legacy: Legacy = legacy_http, unavailable: tuple[type[Exception], ...] = ()
+        self,
+        *,
+        unavailable: tuple[type[Exception], ...] = (),
+        protocol: Callable[[ErrorBody], dict[str, Any]] = ErrorBody.json,
     ) -> None:
-        """unavailable：这个服务的依赖连不上时抛的异常（向量库、Redis……），算 503。"""
-        self._legacy = legacy
+        """unavailable：这个服务的依赖连不上时抛的异常（向量库、Redis……），算 503。
+        protocol：响应体怎么写；只有照着别人的协议说话的应用要给。"""
+        self._protocol = protocol
         self._unavailable = (
             httpx.TransportError,
             sa_exc.OperationalError,
@@ -125,17 +141,9 @@ class ErrorTranslator:
 
     def respond(self, exc: Exception, where: str) -> JSONResponse:
         failure = self.translate(exc, where)
-        here = current_context()
-        body = {
-            **self._legacy(failure),
-            "code": failure.code,
-            "message": failure.message,
-            "details": dict(failure.details),
-            "request_id": here.request_id if here else "",
-        }
-        return JSONResponse(
-            jsonable_encoder(body), status_code=failure.status, headers=dict(failure.headers)
-        )
+        body = ErrorBody.new(failure.code, failure.message, failure.details)
+        content = jsonable_encoder(self._protocol(body))
+        return JSONResponse(content, status_code=failure.status, headers=failure.headers)
 
     def translate(self, exc: Exception, where: str = "") -> Failure:
         if isinstance(exc, AppError):
@@ -146,13 +154,7 @@ class ErrorTranslator:
                 {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
                 for e in exc.errors()
             ]
-            return Failure(
-                422,
-                "VALIDATION_FAILED",
-                "请求参数不正确",
-                {"errors": errors},
-                kind=ErrorKind.VALIDATION,
-            )
+            return Failure(422, "VALIDATION_FAILED", "请求参数不正确", {"errors": errors})
         if isinstance(exc, HTTPException):
             return self._http(exc, where)
         if isinstance(exc, sa_exc.TimeoutError):
@@ -167,7 +169,7 @@ class ErrorTranslator:
     @staticmethod
     def _busy(status: int, code: str, *, retry_after_s: int = 0) -> Failure:
         headers = {"Retry-After": str(retry_after_s)} if retry_after_s else {}
-        return Failure(status, code, SYSTEM_BUSY, kind=ErrorKind.SYSTEM, headers=headers)
+        return Failure(status, code, SYSTEM_BUSY, headers=headers)
 
     @staticmethod
     def _app_error(exc: AppError, where: str) -> Failure:
@@ -193,13 +195,5 @@ class ErrorTranslator:
             message = raw
         if exc.status_code >= 500:
             logger.warning("%s：%s", where, raw)
-            message, details, raw = SYSTEM_BUSY, {}, SYSTEM_BUSY
-        return Failure(
-            exc.status_code,
-            code,
-            message,
-            details,
-            kind=ErrorKind.HTTP,
-            raw=raw,
-            headers=dict(exc.headers or {}),
-        )
+            message, details = SYSTEM_BUSY, {}
+        return Failure(exc.status_code, code, message, details, dict(exc.headers or {}))

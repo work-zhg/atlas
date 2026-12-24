@@ -46,7 +46,6 @@ import {
   useMgMyKeyActions,
   useMgMyKeys,
 } from "@/api/model-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import styles from "@/features/catalog/catalog.module.css";
 import {
@@ -54,6 +53,7 @@ import {
   DataTable,
   EmptyState,
   errorText,
+  Icon,
   ListToolbar,
   PAGE_SIZE,
   PageHead,

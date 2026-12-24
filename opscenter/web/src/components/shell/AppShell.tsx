@@ -14,9 +14,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { Icon } from "@atlas/ui";
+import { logout as ucLogout } from "@atlas/web-core";
+
 import { AppIcon, TenantIcon } from "@/components/common";
-import { Icon } from "@/components/Icon";
-import { UC, logout as ucLogout, sys } from "@/lib/api";
+import { UC, sys } from "@/lib/api";
 import { TENANT_MODULE, access, useSystems } from "@/lib/session";
 import { useTenantsInProgress } from "@/lib/tenants";
 import type { AppInfo, Me } from "@/lib/types";

@@ -73,7 +73,7 @@ async def test_account_crud_and_validation(client: httpx.AsyncClient) -> None:
             "secret": "k",
         },
     )
-    assert r.status_code == 400 and "不提供" in r.json()["detail"]
+    assert r.status_code == 400 and "不提供" in r.json()["message"]
     # 普通用户不能看账号
     assert (await client.get("/api/v1/accounts", headers=as_user(ALICE))).status_code == 403
     # 改名、改地址、不改密钥
@@ -176,21 +176,21 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
     # 登记的参数不对、写法不存在、定制参数选了线路上没有的账号 → 400
     bad = {**caps, "params": [{"key": "thinking", "choices": ["always"]}]}
     r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": bad})
-    assert r.status_code == 400 and "思考" in r.json()["detail"]
+    assert r.status_code == 400 and "思考" in r.json()["message"]
     r = await client.put(
         f"/api/v1/models/{m['id']}",
         headers=A,
         json={**upd, "routes": [{**upd["routes"][0], "param_style": "nope"}, upd["routes"][1]]},
     )
-    assert r.status_code == 400 and "nope" in r.json()["detail"]
+    assert r.status_code == 400 and "nope" in r.json()["message"]
     r = await client.put(
         f"/api/v1/models/{m['id']}", headers=A, json={**upd, "routes": upd["routes"][:1]}
     )
-    assert r.status_code == 400 and "enable_search" in r.json()["detail"]
+    assert r.status_code == 400 and "enable_search" in r.json()["message"]
     # 同一账号同一上游模型出现两次
     upd["routes"] = [{"account_id": b["id"], "upstream_model": "claude-opus-5"}] * 2
     r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": m["caps"]})
-    assert r.status_code == 400 and "两次" in r.json()["detail"]
+    assert r.status_code == 400 and "两次" in r.json()["message"]
     # 加线路时可选的：通用参数、内置写法
     r = await client.get("/api/v1/param-catalog", headers=A)
     catalog = r.json()
@@ -441,7 +441,7 @@ async def test_tenants_are_isolated(client: httpx.AsyncClient) -> None:
         headers=A,
         json={"name": "m2", "routes": [{"account_id": r.json()["routes"][0]["account_id"]}]},
     )
-    assert r.status_code == 400 and "账号不存在" in r.json()["detail"]
+    assert r.status_code == 400 and "账号不存在" in r.json()["message"]
     # 缺租户
     assert (await client.get("/api/v1/models", headers={"X-Uid": ADMIN})).status_code == 401
 

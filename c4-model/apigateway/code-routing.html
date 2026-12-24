@@ -221,7 +221,7 @@
         1.75
       ],
       "source": "lua/atlas_gw/errors.lua + errors.conf（render.py 生成）",
-      "responsibility": "网关自己产生的拒绝统一成 JSON {code, message, request_id}（另带 error.kind、detail，现有前端的错误解包都认得）：Lua 里调 exit(status, code)；边界的 400 INVALID_PATH、禁区段和默认拒绝的 404 在 server / location 里直接回 JSON；进了 location 之后 Nginx 自己的 413 / 5xx 经 error_page 交给它。Nginx 在解析请求行时就拒绝的请求（如 %00）没有 URI，回 Nginx 默认的 400 页。上游返回的 4xx / 5xx 原样透传（不开 proxy_intercept_errors）。",
+      "responsibility": "网关自己产生的拒绝统一成 JSON {code, message, details, request_id}（和各服务的一样）：Lua 里调 exit(status, code)；边界的 400 INVALID_PATH、禁区段和默认拒绝的 404 在 server / location 里直接回 JSON；进了 location 之后 Nginx 自己的 413 / 5xx 经 error_page 交给它。Nginx 在解析请求行时就拒绝的请求（如 %00）没有 URI，回 Nginx 默认的 400 页。上游返回的 4xx / 5xx 原样透传（不开 proxy_intercept_errors）。",
       "methods": [
         [
           "+",

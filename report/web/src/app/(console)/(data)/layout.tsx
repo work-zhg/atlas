@@ -1,11 +1,11 @@
 "use client";
 
 /** 数据集这一区的左侧：数据集、分析库（分析库只有报表管理员看得到）。 */
+import { Icon } from "@atlas/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { Icon } from "@/components/Icon";
 import { useMe } from "@/lib/hooks";
 
 export default function DataLayout({ children }: { children: ReactNode }) {

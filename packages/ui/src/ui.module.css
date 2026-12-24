@@ -288,3 +288,14 @@
   background: var(--bg-3);
   color: var(--fg);
 }
+
+/* ---------- 头像 ---------- */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: #fff;
+  font-weight: 650;
+  line-height: 1;
+  user-select: none;
+}

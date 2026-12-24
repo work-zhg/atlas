@@ -36,6 +36,7 @@ from atlas_devicelink import (
     Channel,
     ChannelClosed,
 )
+from atlas_servicekit import ErrorBody
 from fastapi import WebSocket
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -210,9 +211,8 @@ class FileHead:
 
     status: int
     headers: dict[str, str]
-    #: 列改动、列目录的结果
+    #: 列改动、列目录的结果；不成功时是原因
     body: Any = None
-    message: str = ""
 
     @classmethod
     def parse(cls, first: str | bytes) -> FileHead:
@@ -221,7 +221,6 @@ class FileHead:
             status=int(raw.get("status", 500)),
             headers={k: str(v) for k, v in (raw.get("headers") or {}).items()},
             body=raw.get("body"),
-            message=raw.get("message", ""),
         )
 
 
@@ -243,22 +242,16 @@ class FileRelay:
         if first is None:
             if channel.close_code == GOING_AWAY:
                 return _offline()
-            return JSONResponse(
-                {
-                    "error": {
-                        "kind": "device_error",
-                        "message": channel.close_reason or "电脑没有回答",
-                    }
-                },
-                status_code=502,
-            )
+            return _silent(channel)
         head = FileHead.parse(first)
+        if body.op != "fetch" or head.status not in (200, 206):
+            await channel.close()
+        if head.status >= 400:
+            return _refused(head.status, head.body)
         if body.op != "fetch":
-            await channel.close()
             return JSONResponse(head.body, status_code=head.status)
-        if head.status not in (200, 206):
-            await channel.close()
-            return Response(content=head.message, status_code=head.status, headers=head.headers)
+        if head.status not in (200, 206):  # 304：没变
+            return Response(status_code=head.status, headers=head.headers)
         return StreamingResponse(_chunks(channel), status_code=head.status, headers=head.headers)
 
 
@@ -289,20 +282,16 @@ class BrowserRelay:
             first = await asyncio.wait_for(channel.receive(), BROWSER_TIMEOUT_S)
         except TimeoutError:
             message = f"电脑上的浏览器 {int(BROWSER_TIMEOUT_S)} 秒内没有回答"
-            return JSONResponse(
-                {"error": {"kind": "device_timeout", "message": message}}, status_code=504
-            )
+            return ErrorBody.new("DEVICE_TIMEOUT", message).response(504)
         finally:
             await channel.close()
         if first is None:
             if channel.close_code == GOING_AWAY:
                 return _offline()
-            message = channel.close_reason or "电脑没有回答"
-            return JSONResponse(
-                {"error": {"kind": "device_error", "message": message}}, status_code=502
-            )
+            return _silent(channel)
         head = json.loads(first)
-        return JSONResponse(head.get("body"), status_code=int(head.get("status", 500)))
+        status, answer = int(head.get("status", 500)), head.get("body")
+        return _refused(status, answer) if status >= 400 else JSONResponse(answer, status)
 
 
 class ViewRelay:
@@ -343,10 +332,25 @@ def _view_close(code: int | None, reason: str) -> tuple[int, str]:
     return GOING_AWAY, reason or "画面断了"
 
 
-def _offline() -> JSONResponse:
-    return JSONResponse(
-        {"error": {"kind": "device_offline", "message": "电脑不在线"}}, status_code=503
-    )
+def _offline() -> Response:
+    return ErrorBody.new("DEVICE_OFFLINE", "电脑不在线").response(503)
+
+
+def _silent(channel: Channel) -> Response:
+    """没有答复，通道就关了。"""
+    return ErrorBody.new("DEVICE_ERROR", channel.close_reason or "电脑没有回答").response(502)
+
+
+def _refused(status: int, answer: Any) -> Response:
+    """连接器回的错误，写成平台的统一格式。
+
+    ★ 连接器自己的写法是 {"error": {"kind", "message"}}：它装在用户的电脑上，版本不跟着平台走，
+      所以在这里翻译，Agent 服务只认一种格式。
+    """
+    error = answer.get("error") if isinstance(answer, dict) else None
+    said = error if isinstance(error, dict) else {}
+    code = str(said.get("kind") or "device_error").upper()
+    return ErrorBody.new(code, str(said.get("message") or "电脑没有说明原因")).response(status)
 
 
 def _bearer(ws: WebSocket) -> str | None:

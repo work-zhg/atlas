@@ -5,13 +5,12 @@
  *
  * ★ 不显示标识、版本号、工具个数这类实现信息 —— 用户挑智能体看的是它能帮自己做什么。
  */
-import { errorText, ItemCard, RowActions } from "@atlas/ui";
+import { errorText, Icon, ItemCard, RowActions } from "@atlas/ui";
 import { App as AntdApp, Button, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 
 import { useCreateAgent, useSetAgentStatus, useSetDefaultAgent } from "@/api/agents";
 import type { Agent } from "@/api/types";
-import { Icon } from "@/components/Icon";
 import { http } from "@/lib/http";
 import { relativeTime } from "@/lib/format";
 import type { AgentDetail } from "@/api/types";

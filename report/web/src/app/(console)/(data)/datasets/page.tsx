@@ -1,12 +1,11 @@
 "use client";
 
 /** 数据集列表：能搜，按分析库、权限筛；新建只有报表管理员能做。 */
-import { DataTable, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { DataTable, Icon, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Select, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Icon } from "@/components/Icon";
 import { NewDatasetWizard } from "@/components/NewDatasetWizard";
 import { relTime } from "@/lib/format";
 import { useDatasets, useDatasetSummary, useMe } from "@/lib/hooks";

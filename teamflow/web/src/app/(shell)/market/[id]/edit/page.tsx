@@ -2,6 +2,7 @@
 
 /** 流程市场模板的编排（运营管理员）：草稿存在模板行上，发布出新版本（第一次发布即上架） */
 import { errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
@@ -10,7 +11,7 @@ import { useState } from "react";
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
 import { TemplateEditor } from "@/components/TemplateEditor";
 import { Icon, LoadError, Loading } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useMarketTemplate } from "@/lib/queries";
 import type { Issue, MarketCategory, MarketTemplate, Structure } from "@/lib/types";
 
@@ -29,7 +30,7 @@ export default function MarketEditor() {
   if (m.error) return <LoadError error={m.error} />;
   if (!m.data) return <Loading />;
   const t = m.data;
-  if (t.draft === undefined) return <LoadError error={new ApiError(403, "forbidden", "只有运营管理员能编辑流程市场的模板")} />;
+  if (t.draft === undefined) return <LoadError error={new ApiError(403, "FORBIDDEN", "只有运营管理员能编辑流程市场的模板")} />;
 
   const save = async (structure: Structure) => {
     const r = await api.put<MarketTemplate & { errors: Issue[]; warnings: Issue[] }>(`/market/${id}/draft`, { structure });

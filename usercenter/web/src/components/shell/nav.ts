@@ -6,7 +6,7 @@
  *   - 操作码（/auth/me 的 permissions）：「权限」下的角色、岗位、数据、授权各看各的查看权限。
  * ★ 个人中心人人可见（个人资料，含修改密码）。
  */
-import type { IconName } from "@/components/Icon";
+import { type IconName } from "@atlas/ui";
 import type { Me, MenuNode } from "@/lib/types";
 
 export type PlatformId = "org" | "perm" | "apps" | "me";

@@ -25,7 +25,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
 from ...caching import MISS, STALE_FOR_S, ExpiringCache
@@ -230,11 +230,8 @@ class ModelPlatformClient:
         if r.status_code == 404:
             return None
         if r.status_code >= 400:
-            try:
-                detail = r.json().get("detail")
-            except ValueError:
-                detail = r.text[:200]
-            raise ModelPlatformUnavailable(f"模型管理平台返回 HTTP {r.status_code}：{detail}")
+            said = ErrorBody.read(r).message
+            raise ModelPlatformUnavailable(f"模型管理平台返回 HTTP {r.status_code}：{said}")
         return r.json()
 
     async def ensure(self, client_type: str, client_code: str, name: str) -> ClientKey:

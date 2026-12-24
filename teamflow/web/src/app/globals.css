@@ -86,8 +86,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .who { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .stepno { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11px; font-weight: 650; flex: none; background: var(--tf-line-soft); color: var(--fg-3); }
 .inchip:hover { border-color: var(--primary-hover); color: var(--primary); }
-.av { display: inline-grid; place-items: center; color: #fff; font-weight: 650; border-radius: 50%; flex: none; }
-.av.bot { border-radius: 6px; }
 
 /* ---------- 流程图：步骤从左到右，并行组内轨道上下排列 ---------- */
 .flow { display: flex; align-items: center; overflow-x: auto; padding: 22px 18px 18px; }

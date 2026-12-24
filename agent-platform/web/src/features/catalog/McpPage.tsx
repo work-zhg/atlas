@@ -5,7 +5,17 @@
  *
  * ★ 公开服务谁都能用；私有服务要有人给你的 Key 授权（可以细到工具）。管理员能接入新服务。
  */
-import { CardGrid, CountFilter, EmptyState, errorText, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import {
+  CardGrid,
+  CountFilter,
+  EmptyState,
+  errorText,
+  Icon,
+  ItemCard,
+  ListToolbar,
+  PageHead,
+  SearchInput,
+} from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
@@ -23,7 +33,6 @@ import {
   useGwMe,
   useGwServices,
 } from "@/api/mcp-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import styles from "./catalog.module.css";

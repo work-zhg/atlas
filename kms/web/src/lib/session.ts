@@ -1,3 +1,4 @@
+import { atLeast, higher } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
@@ -8,7 +9,6 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), retry: false, staleTime: 30_000 });
 }
 
-export const RANK: Record<Level, number> = { NONE: 0, READ: 1, WRITE: 2, OWNER: 3 };
 export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", WRITE: "读写", OWNER: "Owner" };
 
 /**
@@ -18,11 +18,7 @@ export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", 
 export function levelOf(me: Me | undefined, keyId?: string): Level {
   if (!me) return "NONE";
   const own = keyId ? (me.key_levels[keyId] ?? "NONE") : "NONE";
-  return RANK[own] > RANK[me.key_all] ? own : me.key_all;
-}
-
-export function atLeast(level: Level, need: Level): boolean {
-  return RANK[level] >= RANK[need];
+  return higher(own, me.key_all);
 }
 
 /** 级别不够：按钮照样显示但置灰，悬停说明要什么级别（不直接藏掉，免得以为没有这个功能） */

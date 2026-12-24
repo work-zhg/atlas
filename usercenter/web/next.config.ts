@@ -18,10 +18,11 @@ const config: NextConfig = {
   output: "standalone",
   // 产物追踪根 = 前端 workspace 根（仓库根）
   outputFileTracingRoot: path.join(__dirname, "../.."),
-  transpilePackages: ["@atlas/ui", "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
+  transpilePackages: ["@atlas/ui", "@atlas/web-core", "antd", "@ant-design/icons", "rc-util", "rc-picker", "rc-tree", "rc-table"],
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` },
+      { source: "/uc/:path*", destination: `${API_ORIGIN}/:path*`, basePath: false },
       { source: "/opscenter/:path*", destination: `${OPS_API_ORIGIN}/:path*`, basePath: false },
     ];
   },

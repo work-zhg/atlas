@@ -63,7 +63,7 @@ async def test_pair_redeems_code_and_rejects_bad_ones(gateway: Gateway) -> None:
         ok = await client.post("/pair", json={"code": "k7m2-q9xd", "report": {}})
         bad = await client.post("/pair", json={"code": "XXXX-YYYY", "report": {}})
     assert ok.status_code == 200 and ok.json()["token"] == "dev_good"
-    assert bad.status_code == 400 and bad.json()["error"]["kind"] == "invalid_code"
+    assert bad.status_code == 400 and bad.json()["code"] == "INVALID_CODE"
 
 
 async def test_connect_writes_presence_and_disconnect_drops_it(gateway: Gateway) -> None:
@@ -309,7 +309,7 @@ async def test_file_relay_streams_fetch_and_answers_list(gateway: Gateway) -> No
         offline = await client.post(
             f"/internal/files/{DEVICE}", json={"op": "list", "project_dir": "~/x"}
         )
-        assert offline.status_code == 503 and offline.json()["error"]["kind"] == "device_offline"
+        assert offline.status_code == 503 and offline.json()["code"] == "DEVICE_OFFLINE"
         async with fake_connector(gateway, files):
             got = await client.post(
                 f"/internal/files/{DEVICE}",
@@ -345,7 +345,7 @@ async def test_browser_relay_asks_the_connector_and_passes_rejections(gateway: G
         base_url=gateway.url, trust_env=False, headers=INTERNAL_AUTH
     ) as client:
         offline = await client.post(f"/internal/browser/{DEVICE}", json={"op": "status"})
-        assert offline.status_code == 503 and offline.json()["error"]["kind"] == "device_offline"
+        assert offline.status_code == 503 and offline.json()["code"] == "DEVICE_OFFLINE"
         async with fake_connector(gateway, browser):
             status = await client.post(
                 f"/internal/browser/{DEVICE}", json={"op": "status", "screen": "root-1"}
@@ -361,7 +361,9 @@ async def test_browser_relay_asks_the_connector_and_passes_rejections(gateway: G
                 },
             )
             assert refused.status_code == 403
-            assert refused.json()["error"]["message"] == "电脑主人关闭了远程查看画面"
+            # 连接器有自己的错误写法（已经装在别人电脑上的改不了），网关翻成平台统一的
+            assert refused.json()["code"] == "REMOTE_VIEW_OFF"
+            assert refused.json()["message"] == "电脑主人关闭了远程查看画面"
             bad = await client.post(f"/internal/browser/{DEVICE}", json={"op": "exec"})
             assert bad.status_code == 422
     assert seen[0] == {"op": "status", "thread": "", "screen": "root-1", "takeover": "", "url": ""}

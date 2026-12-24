@@ -1,6 +1,7 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Tag } from "antd";
 import { useState } from "react";
 
@@ -12,7 +13,6 @@ import {
 } from "../api/browser";
 import { useApprovalStillPending } from "../api/runs";
 import type { TakeoverArgs, TakeoverSettledData } from "../lib/events";
-import { ApiError } from "../lib/http";
 import type { PendingApproval } from "../lib/run-reducer";
 import { BrowserView } from "./BrowserView";
 import styles from "./chat.module.css";

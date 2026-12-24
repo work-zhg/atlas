@@ -39,7 +39,7 @@ import httpx
 from atlas_lifecycle import Background, Drain
 from atlas_notices import Notices
 from atlas_redis import RedisConfig, RedisRuntime
-from atlas_servicekit import Failure, ServiceParams, install
+from atlas_servicekit import ErrorBody, ServiceParams, install
 from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -259,9 +259,13 @@ class LazyStream(Response):
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
-def _protocol_error(failure: Failure) -> dict[str, Any]:
-    """没料到的错误（库连不上、代码出错）：也带上 error，照着模型协议解析的客户端读得到。"""
-    return {"type": "error", "error": {"type": "api_error", "message": failure.message}}
+def _protocol_error(body: ErrorBody) -> dict[str, Any]:
+    """没料到的错误（库连不上、代码出错）按模型协议写：两种官方 SDK 都从 error.message 取说明。"""
+    return {
+        "type": "error",
+        "error": {"type": "api_error", "message": body.message},
+        "request_id": body.request_id,
+    }
 
 
 def create_gateway_app(
@@ -426,7 +430,7 @@ def create_gateway_app(
     drain.mount(app)
 
     # 请求号、访问日志、指标、错误翻译
-    install(app, legacy=_protocol_error)
+    install(app, protocol=_protocol_error)
     # 每个请求从「没有租户」开始
     app.add_middleware(TenantIsolation)
     return app

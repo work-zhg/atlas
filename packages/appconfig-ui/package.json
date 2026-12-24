@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@atlas/ui": "workspace:*"
+    "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.62.0",
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@tanstack/react-query": "^5.62.0",
+    "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "antd": "^5.22.0",
     "react": "^19.0.0",

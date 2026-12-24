@@ -247,7 +247,7 @@ class _CliAtlas:
             return httpx.Response(200, text=body)
         if m == "POST" and "/approvals/" in p:
             self.decided.append(p)
-            return httpx.Response(409, json={"detail": "该确认已被处理过或已超时"})
+            return httpx.Response(409, json={"message": "该确认已被处理过或已超时"})
         if (m, p) == ("GET", "/v1/runs/run-1"):
             return httpx.Response(
                 200,
@@ -256,7 +256,7 @@ class _CliAtlas:
             )  # fmt: skip
         if (m, p) == ("GET", "/v1/runs/run-2"):
             return httpx.Response(200, json={"status": "succeeded"})
-        return httpx.Response(404, json={"detail": f"unexpected {m} {p}"})
+        return httpx.Response(404, json={"message": f"unexpected {m} {p}"})
 
 
 async def test_expected_failures_are_not_errors_and_the_stream_is_kept(

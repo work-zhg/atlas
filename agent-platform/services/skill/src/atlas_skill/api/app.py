@@ -5,26 +5,19 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from atlas_lifecycle import Drain
-from atlas_servicekit import Failure, ServiceParams, install, legacy_detail
+from atlas_servicekit import ServiceParams, install
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ..access.control import AccessControl
 from ..access.usercenter import UserCenterGateway
-from ..check.package import ScanBlocked
 from ..params import skill_config
 from ..settings import get_settings
 from . import admin, internal
 from .ops import mount_ops
 
 __all__ = ["create_app"]
-
-
-def _legacy(failure: Failure) -> dict[str, Any]:
-    """过渡期的旧字段：包检查没过的，layer、hits 原来在最外层。"""
-    blocked = failure.details if failure.code == ScanBlocked.default_code else {}
-    return {**legacy_detail(failure), **blocked}
 
 
 def create_app(
@@ -78,7 +71,7 @@ def create_app(
     # 运营接口：技能市场，租户的停用、恢复、删除
     mount_ops(app)
     # 请求号、访问日志、指标、错误翻译
-    install(app, legacy=_legacy)
+    install(app)
     # 每个请求从「没有租户」开始，由 deps.verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

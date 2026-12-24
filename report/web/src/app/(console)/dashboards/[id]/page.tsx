@@ -6,7 +6,8 @@
  * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
  * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
  */
-import { errorText, PageHead, RowActions } from "@atlas/ui";
+import { errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
+import { saveFile } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
 import Link from "next/link";
@@ -15,9 +16,8 @@ import { useEffect, useState } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
 import { ChartCard, useChartData } from "@/components/ChartCard";
-import { Avatar, ErrorBox, FailureView, download } from "@/components/common";
+import { ErrorBox, FailureView } from "@/components/common";
 import { FilterBar, defaultValues, type FilterValues } from "@/components/FilterBar";
-import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
 import { useDashboard } from "@/lib/hooks";
@@ -130,8 +130,11 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
   const exportData = async () => {
     setBusy(true);
     try {
-      const { blob, name } = await api.download(`/dashboards/${board.dashboard_uuid}/export`, { filters: values });
-      download(blob, name);
+      const { blob, name } = await api.file(`/dashboards/${board.dashboard_uuid}/export`, {
+        method: "POST",
+        body: { filters: values },
+      });
+      saveFile(blob, name || "导出.xlsx");
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -154,7 +157,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
       okText: "删除",
       okButtonProps: { danger: true },
       onOk: async () => {
-        await api.delete(`/dashboards/${board.dashboard_uuid}`);
+        await api.del(`/dashboards/${board.dashboard_uuid}`);
         await qc.invalidateQueries({ queryKey: ["dashboards"] });
         router.replace("/dashboards");
       },
@@ -188,7 +191,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
         }
         sub={
           <span className="rp-row" style={{ gap: 6 }}>
-            <Avatar name={board.owner_name} size={18} />
+            <PersonAvatar name={board.owner_name} size={18} />
             {board.owner_name}
             <span>·</span>
             <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>

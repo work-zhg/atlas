@@ -302,7 +302,7 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         assert (await tf_li.delete(f"/v1/app-workspaces/{space}")).status_code == 204
         assert "Contents" not in oss.list_objects_v2(Bucket=BUCKET, Prefix=f"teamflow/{space}/")
         r = await tf_zhou.post(f"/v1/threads/{tid}/runs", json=TEXT)
-        assert r.status_code == 410 and r.json()["error"]["kind"] == "space_released"
+        assert r.status_code == 410 and r.json()["code"] == "SPACE_RELEASED"
         assert (await tf_li.get(f"/v1/app-workspaces/{space}/files")).status_code == 410
         r = await tf_li.post("/v1/app-workspaces", json={"space_uuid": space})
         assert r.status_code == 410

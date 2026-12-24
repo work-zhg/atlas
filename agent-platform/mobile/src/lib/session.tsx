@@ -14,7 +14,7 @@
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { AtlasClientConfig } from "@atlas/chat-ui/src/lib/http";
+import { toApiError, type ClientConfig } from "@atlas/web-core";
 
 const KEY_SERVER = "atlas.server";
 /** 升级前存的 CSRF 值（Cookie 会话时代）：读到就删 */
@@ -46,7 +46,7 @@ export interface Session {
   tenant: string;
   signedIn: boolean;
   /** Atlas 接口（chat-ui 的 hooks 用它） */
-  client: AtlasClientConfig;
+  client: ClientConfig;
   /** tenant：企业代码，只有一家企业时不传 */
   login: (server: string, account: string, password: string, tenant?: string) => Promise<{ mustChangePassword: boolean }>;
   logout: () => Promise<void>;
@@ -103,16 +103,6 @@ export function signupPage(rawServer: string): string {
   return `${normalizeServer(rawServer)}/uc-ui/signup`;
 }
 
-async function errorMessage(res: Response): Promise<string> {
-  try {
-    // 用户中心 {code, message}；网关 {code, message, error: {message}}（如 IP_BLOCKED）
-    const body = (await res.json()) as { message?: string; error?: { message?: string }; detail?: string };
-    return body.message ?? body.error?.message ?? body.detail ?? `登录失败（${res.status}）`;
-  } catch {
-    return res.status >= 500 ? "系统忙不过来了，请稍后再试" : `登录失败（${res.status}）`;
-  }
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [server, setServer] = useState(DEFAULT_SERVER);
@@ -157,7 +147,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account: acct.trim(), password, tenant: code }),
       });
-      if (!res.ok) throw new Error(await errorMessage(res));
+      if (!res.ok) throw await toApiError(res);
       const tokens = (await res.json()) as Tokens;
       await Promise.all([
         SecureStore.setItemAsync(KEY_SERVER, base),
@@ -224,7 +214,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     expire();
   }, [server, refreshToken, expire]);
 
-  const client = useMemo<AtlasClientConfig>(
+  const client = useMemo<ClientConfig>(
     () => ({
       // 经 API 网关：/atlas/… 是 Atlas 的接口
       apiBase: `${server}/atlas`,

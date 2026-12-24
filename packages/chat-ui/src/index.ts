@@ -7,7 +7,7 @@
  *     TeamFlow（submitRun），能不能操作由它按流程状态给 readOnly。
  *
  * 用法：
- *   <AtlasClientProvider config={{ apiBase, headers }}>
+ *   <AtlasClientProvider config={webClient("/atlas")}>
  *     <ThreadConversation threadId={id} />
  *   </AtlasClientProvider>
  *
@@ -16,7 +16,6 @@
 export { AtlasClientProvider, useAtlasClient, useAtlasHttp } from "./client";
 export { ThreadConversation, type ConversationStreamState, type ThreadConversationProps } from "./chat/ThreadConversation";
 export { AtlasChatTheme } from "./chat/AtlasChatTheme";
-export { ApiError, type AtlasClientConfig } from "./lib/http";
 export type { SendMessageInput, SubmitRun } from "./api/runs";
 export type { Message, RunAccepted } from "./api/types";
 export { Markdown } from "./components/Markdown";

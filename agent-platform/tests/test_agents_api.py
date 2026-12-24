@@ -94,7 +94,7 @@ async def test_duplicate_slug_conflicts(client: httpx.AsyncClient, clean_db: Non
     await client.post("/v1/agents", json=payload())
     r = await client.post("/v1/agents", json=payload(name="另一个"))
     assert r.status_code == 409
-    assert r.json()["error"]["kind"] == "slug_taken"
+    assert r.json()["code"] == "SLUG_TAKEN"
 
 
 async def test_invalid_slug_rejected(client: httpx.AsyncClient, clean_db: None) -> None:
@@ -137,7 +137,7 @@ async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient, clea
     bad = spec(subagents=[sub, dict(sub)])
     r = await client.post("/v1/agents", json=payload(spec=bad))
     assert r.status_code == 400
-    assert r.json()["error"]["kind"] == "invalid_spec"
+    assert r.json()["code"] == "INVALID_SPEC"
 
 
 # ---------------------------------------------------------------------------
@@ -252,4 +252,4 @@ async def test_delete_archives_agent_and_its_threads(
 async def test_get_missing_agent_404(client: httpx.AsyncClient, clean_db: None) -> None:
     r = await client.get("/v1/agents/00000000-0000-0000-0000-0000000000ff")
     assert r.status_code == 404
-    assert r.json()["error"]["kind"] == "not_found"
+    assert r.json()["code"] == "NOT_FOUND"

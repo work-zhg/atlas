@@ -14,11 +14,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useDeleteThread, useRenameThread, useThreads } from "@/api/threads";
 import type { Thread } from "@/api/types";
-import { Icon } from "@/components/Icon";
 import styles from "@/components/shell/shell.module.css";
 import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { relativeTime } from "@/lib/format";
-import { errorText, useDebounced } from "@atlas/ui";
+import { errorText, Icon, useDebounced } from "@atlas/ui";
 import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;

@@ -22,7 +22,6 @@ import { AppConfigPanel } from "@atlas/appconfig-ui";
 
 <AppConfigPanel
   endpoint={`${API_BASE}/v1/configs`}  // 宿主挂 ConfigRoutes 的位置
-  headers={authHeaders}                 // 可选：每次请求附带的头（如 CSRF）
   readOnly={!canEdit}                   // 可选：只能看（对应 ConfigGuard.edit 不通过）
   renderUser={(by) => nameOf(by)}       // 可选：修订历史里的操作人标识 → 姓名
 />

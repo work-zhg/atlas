@@ -27,12 +27,12 @@ import {
   useGwMyKeyActions,
   useGwServices,
 } from "@/api/mcp-gateway";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import {
   DataTable,
   EmptyState,
   errorText,
+  Icon,
   ListToolbar,
   PAGE_SIZE,
   PageHead,

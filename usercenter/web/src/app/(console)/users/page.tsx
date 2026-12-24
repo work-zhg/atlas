@@ -7,6 +7,7 @@
 import {
   CountFilter,
   DataTable,
+  Icon,
   ListToolbar,
   PAGE_SIZE,
   PageHead,
@@ -18,12 +19,10 @@ import {
 } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Tag } from "antd";
-import type { MenuProps } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { DeptSelect, PersonCell, StatusTag } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { UserForm } from "@/components/UserForm";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";

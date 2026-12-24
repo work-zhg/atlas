@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from atlas_jobs import JobScheduler
 from atlas_lifecycle import Drain
-from atlas_servicekit import ServiceParams, install, legacy_detail, watch_jobs
+from atlas_servicekit import ServiceParams, install, watch_jobs
 from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -101,9 +101,7 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
     # 运营接口：租户的创建、删除，存储份额，系统参数，系统任务
     mount_ops(app, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(
-        app, legacy=legacy_detail, unavailable=(ResponseHandlingException, StorageNotConfigured)
-    )
+    install(app, unavailable=(ResponseHandlingException, StorageNotConfigured))
     # 每个请求从「没有租户」开始：由 verified_tenant 核对后进入
     app.add_middleware(TenantIsolation)
     return app

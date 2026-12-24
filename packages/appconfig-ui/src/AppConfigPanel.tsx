@@ -11,13 +11,15 @@ import { CountFilter, DataTable, errorText, ListToolbar, RowActions, SearchInput
 import { Alert, Button, Modal, type TableColumnType, Tag, Typography, message, theme } from "antd";
 import { type ReactNode, type TdHTMLAttributes, useMemo, useState } from "react";
 
-import { type AppConfigClient, type ConfigOut, SYSTEM, appConfigApi, useConfigs } from "./api";
+import { type ConfigOut, SYSTEM, appConfigApi, useConfigs } from "./api";
 import { EditDrawer } from "./EditDrawer";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { StateTag, ValueView, useMono } from "./ValueView";
 import { type ValueType, compactText, parseType } from "./value";
 
-export interface AppConfigPanelProps extends AppConfigClient {
+export interface AppConfigPanelProps {
+  /** 宿主挂 ConfigRoutes 的地方，同源路径 */
+  endpoint: string;
   /** 只能看、不能改（对应宿主 ConfigGuard.edit 不通过的人） */
   readOnly?: boolean;
   /** 修订历史里记的是宿主 ConfigGuard 返回的操作人标识（如用户 id），宿主可以换成姓名 */
@@ -38,8 +40,8 @@ function groupLabel(key: string): string {
   return dot > 0 ? `${key.slice(0, dot)}.*` : "其他";
 }
 
-export function AppConfigPanel({ endpoint, headers, refresh, readOnly = false, renderUser = defaultUser }: AppConfigPanelProps) {
-  const api = useMemo(() => appConfigApi({ endpoint, headers, refresh }), [endpoint, headers, refresh]);
+export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaultUser }: AppConfigPanelProps) {
+  const api = useMemo(() => appConfigApi(endpoint), [endpoint]);
   const q = useConfigs(api);
   const { token } = theme.useToken();
   const mono = useMono();

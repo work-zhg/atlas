@@ -10,7 +10,7 @@
  * 两个入口：服务详情的「授权」（一个服务、多把 Key）；API Key 的「分配权限」（一把 Key、多个服务）。
  * 网关判权按 Key 缓存 30 秒：新授、收回最长 30 秒生效。
  */
-import { DataTable, errorText, RowActions } from "@atlas/ui";
+import { DataTable, errorText, Icon, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Checkbox, Empty, Modal, Radio, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
@@ -31,7 +31,6 @@ import {
   useGwServices,
   useGwUsers,
 } from "@/api/mcp-gateway";
-import { Icon } from "@/components/Icon";
 import styles from "./catalog.module.css";
 import { KeySelect } from "./KeySelect";
 import { EffectTag, FormField, KindTag } from "./McpForms";

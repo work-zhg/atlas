@@ -15,10 +15,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { Icon } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
+
 import { AuthCard, AuthError, ruleList } from "@/components/auth/AuthCard";
 import styles from "@/components/auth/auth.module.css";
-import { Icon } from "@/components/Icon";
-import { ApiError, api } from "@/lib/api";
+import { api, authApi } from "@/lib/api";
 import { goNext, nextTarget, rememberTenant, withNext } from "@/lib/session";
 import { signupApi, type SignupForm } from "@/lib/signup";
 import type { AppInfo, PasswordRules } from "@/lib/types";
@@ -82,7 +84,7 @@ export default function SignupPage() {
     let loggedIn = false;
     let atlas: string | null = null;
     try {
-      await api.post("/auth/login", { account: v.account.trim(), password: v.password, tenant: tenantCode });
+      await authApi.post("/auth/login", { account: v.account.trim(), password: v.password, tenant: tenantCode });
       rememberTenant(tenantCode, v.company_name.trim());
       qc.removeQueries({ queryKey: ["me"] });
       loggedIn = true;

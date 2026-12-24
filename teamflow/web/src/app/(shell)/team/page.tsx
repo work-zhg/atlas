@@ -14,6 +14,7 @@ import {
   ItemCard,
   LOCAL_PAGING,
   PageHead,
+  PersonAvatar,
   RowActions,
   SearchInput,
   useDebounced,
@@ -22,7 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Modal, Select, Spin, Tag } from "antd";
 import { useState } from "react";
 
-import { AgentChip, Avatar, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
+import { AgentChip, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
 import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
@@ -135,7 +136,7 @@ function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: T
     });
   return (
     <ItemCard
-      icon={<Avatar name={a.name} size={36} bot />}
+      icon={<PersonAvatar name={a.name} size={36} digital />}
       title={a.name}
       tags={
         !a.available ? (
@@ -214,7 +215,7 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
         dataSource={people}
         pagination={LOCAL_PAGING}
         columns={[
-          { title: "成员", render: (_, m) => <span className="who"><Avatar id={m.id} name={m.name} size={22} />{m.name}</span> },
+          { title: "成员", render: (_, m) => <span className="who"><PersonAvatar name={m.name} size={22} />{m.name}</span> },
           { title: "账号", dataIndex: "account", render: (v: string) => <span className="sm muted">{v}</span> },
           { title: "团队权限", width: 160, render: (_, m) => <Tag color={LEVEL[m.level].color}>{LEVEL[m.level].label}</Tag> },
         ]}
@@ -230,7 +231,7 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
           title: "成员",
           render: (_, g) => (
             <span className="who">
-              {g.subject.type === "DEPT" ? <Icon name="users" size={16} /> : <Avatar id={g.subject.id} name={g.subject.name ?? "?"} size={22} />}
+              {g.subject.type === "DEPT" ? <Icon name="users" size={16} /> : <PersonAvatar name={g.subject.name ?? "?"} size={22} />}
               {g.subject.name ?? g.subject.id}
               {g.subject.type === "DEPT" && <span className="xs faint">（部门{g.include_sub ? "，含下级" : ""}）</span>}
             </span>

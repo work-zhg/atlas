@@ -13,7 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { AtlasClientProvider } from "@atlas/chat-ui/src/client";
-import { ApiError } from "@atlas/chat-ui/src/lib/http";
+import { ApiError, retryServerError } from "@atlas/web-core";
 import { Loading, ToastProvider } from "@/components/ui";
 import { SessionProvider, useSession } from "@/lib/session";
 
@@ -28,7 +28,7 @@ function Api({ children }: { children: ReactNode }) {
     return new QueryClient({
       queryCache: new QueryCache({ onError }),
       mutationCache: new MutationCache({ onError }),
-      defaultOptions: { queries: { retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 } },
+      defaultOptions: { queries: { retry: retryServerError } },
     });
   });
   useEffect(() => {

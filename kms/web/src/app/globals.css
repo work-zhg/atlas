@@ -89,15 +89,6 @@ body {
   flex: none;
 }
 
-.kms-avatar {
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  font-weight: 600;
-  flex: none;
-}
-
 .kms-dead td {
   color: var(--fg-4) !important;
 }

@@ -5,8 +5,10 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  Icon,
   ListToolbar,
   PageHead,
+  PersonAvatar,
   SearchInput,
   useDebounced,
   usePaging,
@@ -16,9 +18,7 @@ import { Button, Select } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Avatar } from "@/components/common";
 import { NewDashboardModal } from "@/components/DashboardSidebar";
-import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
 import { useDashboards, useDashboardSummary } from "@/lib/hooks";
@@ -130,7 +130,7 @@ export default function DashboardsList() {
                 width: 160,
                 render: (_, d) => (
                   <span className="rp-row" style={{ gap: 6 }}>
-                    <Avatar name={d.owner_name} size={20} />
+                    <PersonAvatar name={d.owner_name} size={20} />
                     {d.owner_name}
                   </span>
                 ),

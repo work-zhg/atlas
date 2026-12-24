@@ -6,13 +6,13 @@
  * 有哪些动作、叫什么、归哪一类、算成功还是还在做，都由后端给；下面小字是原始编码，方便对日志。
  * ★ 登录、改密、开账号这些在用户中心（运营人员是系统租户里的人），那边有自己的审计。
  */
-import { DataTable, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { DataTable, ListToolbar, PageHead, PersonAvatar, SearchInput } from "@atlas/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button, Drawer, Segmented, Select } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { PersonAvatar, ResultTag } from "@/components/common";
+import { ResultTag } from "@/components/common";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useMe } from "@/lib/session";

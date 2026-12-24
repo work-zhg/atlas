@@ -10,7 +10,7 @@
  * ★ 本机 CLI 会话（thread.device）：文件在使用者的电脑上，元信息取所在目录那一层（经设备网关现读），
  *   版本按大小和修改时间算；页面标出设备和「只读」。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -23,9 +23,7 @@ import {
   useThread,
   useThreadFiles,
 } from "@/api/threads";
-import { Icon } from "@/components/Icon";
 import { relativeTime } from "@/lib/format";
-import { ApiError } from "@/lib/http";
 import { formatBytes } from "./format";
 import { extOf, IMAGE_MAX_BYTES, previewKind } from "./previewKind";
 import {
@@ -134,19 +132,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
   const body = (() => {
     if (!path) return <Message text="缺少文件路径" />;
     if (session.error) {
-      // ★ 路由级 404（FastAPI 默认的 {"detail":"Not Found"}，kind=http_404）= 后端没有
-      //   这个接口，通常是 server 版本旧了。会话不存在、没配对象存储走的是平台错误信封，
-      //   带具体的中文原因，原样显示。
-      const noRoute = session.error instanceof ApiError && session.error.kind === "http_404";
-      return (
-        <Message
-          text={
-            noRoute
-              ? "后端不支持文件预览（接口 404），请确认 server 已更新到包含预览功能的版本"
-              : errorText(session.error, "无法打开预览：")
-          }
-        />
-      );
+      return <Message text={errorText(session.error, "无法打开预览：")} />;
     }
     if (threadQ.isPending) return <Loading />;
     if (device && dirQ.error) return <Message text={errorText(dirQ.error)} />;

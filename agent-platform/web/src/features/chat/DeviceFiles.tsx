@@ -10,13 +10,12 @@
  *
  * ★ 电脑不在线时显示原因（不说「系统忙」）；电脑重新连上后自动恢复。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Drawer, Empty, Segmented, Skeleton, Tag } from "antd";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { type ThreadDevice, useDeviceChanges, useDeviceDir } from "@/api/devices";
 import { downloadThreadFile } from "@/api/threads";
-import { Icon } from "@/components/Icon";
 import { compactNumber, relativeTime } from "@/lib/format";
 import { BASE_PATH } from "@/lib/http";
 import styles from "@atlas/chat-ui/src/chat/chat.module.css";

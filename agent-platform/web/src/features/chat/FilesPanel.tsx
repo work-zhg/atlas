@@ -13,7 +13,7 @@
  * ★ 工作目录常是几个对话共用的：默认只列「这次对话」开始之后新建或改过的，整个目录放第二个页签；
  *   缓存目录、隐藏文件默认不列（产品走查 2026-12-17 #3）。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Drawer, Empty, Segmented, Skeleton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -22,7 +22,6 @@ import Link from "next/link";
 import { downloadThreadFile, uploadThreadFile, useThreadFiles } from "@/api/threads";
 import type { WorkspaceFilesOut } from "@/api/types";
 import { workspaceHref } from "@/features/workspace/DirPicker";
-import { Icon } from "@/components/Icon";
 import { compactNumber, relativeTime } from "@/lib/format";
 import { BASE_PATH } from "@/lib/http";
 import styles from "@atlas/chat-ui/src/chat/chat.module.css";

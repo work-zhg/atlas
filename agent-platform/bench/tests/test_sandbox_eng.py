@@ -404,7 +404,7 @@ class _MultiTurnAtlas:
             return httpx.Response(200, json={"status": self.status[p.split("/")[3]]})
         if m == "GET" and p.endswith("/trace"):
             return httpx.Response(200, json={"data": [{"run_id": p.split("/")[3], "type": "x"}]})
-        return httpx.Response(404, json={"detail": f"unexpected {m} {p}"})
+        return httpx.Response(404, json={"message": f"unexpected {m} {p}"})
 
 
 async def test_turns_follow_the_previous_run_and_a_cancel_action(

@@ -8,9 +8,9 @@
  * ★ 没有思考正文的（加密 / 省略，只有用时）只是一行字，不能展开。
  * ★ 用时：结束后以后端给的为准；进行中的按本机时间跳秒，起点见 lib/elapsed.ts。
  */
+import { Icon } from "@atlas/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { Icon } from "../components/Icon";
 import { useElapsed } from "../lib/elapsed";
 import { thinkingDuration } from "../lib/format";
 import type { ThinkingBlock as Block } from "../lib/run-reducer";

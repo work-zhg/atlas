@@ -97,9 +97,9 @@ async def test_versions_batch(client: httpx.AsyncClient) -> None:
 async def test_blocked_upload_returns_hits(client: httpx.AsyncClient) -> None:
     resp = await _upload(client, {"README.md": b"no skill"})
     assert resp.status_code == 400
-    body = resp.json()
-    assert body["layer"] == "structure"
-    assert any("SKILL.md" in h for h in body["hits"])
+    found = resp.json()["details"]
+    assert found["layer"] == "structure"
+    assert any("SKILL.md" in h for h in found["hits"])
 
 
 async def test_review_flow_over_http(client: httpx.AsyncClient) -> None:

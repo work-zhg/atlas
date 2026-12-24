@@ -92,7 +92,7 @@ async def test_tenant_header_is_required_and_checked(client: Any, rt: Any) -> No
     bare = httpx.AsyncClient(transport=client._transport, base_url="http://kb")
     async with bare:
         r = await bare.get("/v1/datasets", headers=ALICE)
-        assert r.status_code == 401 and "X-Tenant-Id" in r.json()["detail"]
+        assert r.status_code == 401 and "X-Tenant-Id" in r.json()["message"]
         r = await bare.post("/v1/retrieve", json={"dataset_ids": [str(UUID(int=1))]})
         assert r.status_code == 401
 
@@ -103,7 +103,7 @@ async def test_tenant_header_is_required_and_checked(client: Any, rt: Any) -> No
 
     rt.user_center_gateway = fake_user_center(elsewhere)
     r = await client.get("/v1/datasets", headers=ALICE)
-    assert r.status_code == 401 and "不一致" in r.json()["detail"]
+    assert r.status_code == 401 and "不一致" in r.json()["message"]
 
 
 async def test_files_live_under_the_tenant(client: Any, rt: Any) -> None:

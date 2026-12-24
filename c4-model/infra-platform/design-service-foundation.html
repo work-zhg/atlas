@@ -319,7 +319,7 @@
   <tr><td>日志没有时间、没有请求号</td><td>JSON 一行一条，请求号就是追踪号</td><td><a href="servicekit/code-servicekit-telemetry.html" target="_blank" rel="noopener">观测</a></td></tr>
   <tr><td>网关发了请求号，后面没人接</td><td>网关同时写追踪头，底座接住、往下带</td><td><a href="../apigateway/code-proxy.html" target="_blank" rel="noopener">API 网关 · 转发</a></td></tr>
   <tr><td>追踪只覆盖三个服务</td><td>底座统一开，所有服务都有</td><td><a href="dynamic/dynamic-request.html" target="_blank" rel="noopener">请求时序</a></td></tr>
-  <tr><td>4 种错误格式</td><td>一种：错误码、说明、细节、请求号；换的时候新旧字段一起给</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
+  <tr><td>4 种错误格式</td><td>一种：错误码、说明、细节、请求号</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
   <tr><td>接口没写明返回类型，前端手抄</td><td>必须写明；导出接口说明，生成前端类型</td><td><a href="servicekit/code-servicekit-contract.html" target="_blank" rel="noopener">接口契约</a></td></tr>
   <tr><td>没有类型检查、覆盖率、密钥扫描</td><td>基线，只许变好</td><td><a href="delivery/container.html" target="_blank" rel="noopener">交付流水线</a></td></tr>
   <tr><td>在生产机器上构建，14 个服务一个镜像</td><td>云上构建，一个服务一个镜像，按指纹发布</td><td><a href="dynamic/dynamic-release.html" target="_blank" rel="noopener">发布时序</a></td></tr>

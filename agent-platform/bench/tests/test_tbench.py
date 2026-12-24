@@ -86,8 +86,8 @@ class _FakeExec:
         body = json.loads(request.content)
         self.bodies.append(body)
         if self.status != 200:
-            kind = "sandbox_not_running" if self.status == 409 else "dependency_unavailable"
-            return httpx.Response(self.status, json={"error": {"kind": kind, "message": "x"}})
+            code = "SANDBOX_NOT_RUNNING" if self.status == 409 else "DEPENDENCY_UNAVAILABLE"
+            return httpx.Response(self.status, json={"code": code, "message": "x"})
         if len(self.bodies) == 1:
             return httpx.Response(
                 200, json={"exit_code": 0, "output": "2 passed", "truncated": False}

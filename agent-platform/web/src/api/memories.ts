@@ -8,9 +8,10 @@
  *   逐个算哪些缓存过期得不偿失。
  */
 import { PAGE_SIZE } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, http } from "@/lib/http";
+import { http } from "@/lib/http";
 import { qk } from "./keys";
 import type {
   MemoryBackfill,
@@ -57,7 +58,7 @@ function retry(n: number, err: Error): boolean {
 }
 
 export function isMemoryDisabled(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 503 && err.kind === "memory_not_enabled";
+  return err instanceof ApiError && err.code === "MEMORY_NOT_ENABLED";
 }
 
 export function useMemoryTopics() {

@@ -1,8 +1,9 @@
 "use client";
 
+import { ApiError } from "@atlas/web-core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, http } from "@/lib/http";
+import { http } from "@/lib/http";
 import { qk } from "./keys";
 import type {
   Agent,

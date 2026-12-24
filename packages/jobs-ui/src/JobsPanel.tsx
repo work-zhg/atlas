@@ -13,16 +13,18 @@ import { DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atl
 import { Alert, Button, type TableColumnType, Typography } from "antd";
 import { useMemo, useState } from "react";
 
-import { byJob, type JobRow, type JobsClient, REFRESH_MS, useJobs } from "./api";
+import { byJob, type JobRow, REFRESH_MS, useJobs } from "./api";
 import { JobDetailDrawer } from "./JobDetailDrawer";
 import { JobName, JobSummary, useMono } from "./JobStatus";
 import { schedule, upcoming, useNow } from "./format";
 
-export type JobsPanelProps = JobsClient;
+export interface JobsPanelProps {
+  /** 宿主挂 JobRoutes 的地方，同源路径 */
+  endpoint: string;
+}
 
-export function JobsPanel({ endpoint, headers, refresh }: JobsPanelProps) {
-  const client = useMemo(() => ({ endpoint, headers, refresh }), [endpoint, headers, refresh]);
-  const q = useJobs(client);
+export function JobsPanel({ endpoint }: JobsPanelProps) {
+  const q = useJobs(endpoint);
   const now = useNow();
   const mono = useMono();
   const [keyword, setKeyword] = useState("");

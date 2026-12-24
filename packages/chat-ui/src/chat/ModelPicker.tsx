@@ -7,10 +7,10 @@
  * ★ 只换主智能体的模型：SubAgent 用自己配置的。CLI 智能体的模型在拉起 CLI 时就定了，
  *   只显示、不能选（locked 给出原因）。
  */
+import { Icon } from "@atlas/ui";
 import { Dropdown } from "antd";
 
 import type { ModelInfo } from "../api/types";
-import { Icon } from "../components/Icon";
 import styles from "./chat.module.css";
 
 export function ModelPicker({

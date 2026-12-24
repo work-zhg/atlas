@@ -665,7 +665,7 @@ async def test_a_suspended_run_still_holds_the_thread(client_factory) -> None:
         json={"content": [{"type": "text", "text": "再来一句"}]},
     )
     assert second.status_code == 409, second.text
-    assert second.json()["error"]["kind"] == "thread_locked"
+    assert second.json()["code"] == "THREAD_LOCKED"
 
 
 # ──────────────────────────────────────────────── 续跑的竞态（改造计划 A2 的验收）

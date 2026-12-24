@@ -21,7 +21,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_servicekit import internal_client
+from atlas_servicekit import ErrorBody, internal_client
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, TFError, Upstream
 from .outbound import outbound_headers
@@ -48,12 +48,7 @@ class RunBusy(Conflict):
 
 
 def _error(r: httpx.Response) -> TFError:
-    try:
-        body = r.json()
-    except ValueError:
-        body = {}
-    err = body.get("error") if isinstance(body.get("error"), dict) else body
-    message = str((err or {}).get("message") or f"Agent 平台返回 {r.status_code}")
+    message = ErrorBody.read(r).message
     if r.status_code == 404:
         return NotFound("ATLAS_NOT_FOUND", message)
     if r.status_code == 403:

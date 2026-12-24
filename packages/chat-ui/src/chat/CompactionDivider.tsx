@@ -1,9 +1,9 @@
 "use client";
 
+import { Icon } from "@atlas/ui";
 import { Alert } from "antd";
 import { useState } from "react";
 
-import { Icon } from "../components/Icon";
 import { compactNumber } from "../lib/format";
 import type { CompactionMark } from "../lib/run-reducer";
 import styles from "./chat.module.css";

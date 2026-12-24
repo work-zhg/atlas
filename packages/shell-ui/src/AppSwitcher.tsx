@@ -7,11 +7,12 @@
  * ★ 数据来自用户中心（GET /api/v1/me/apps，同一个登录态的 Cookie）；点开才取。
  * ★ 入口地址是网关上的其他前端（或外部地址）：整页跳转，不走各应用自己的路由。
  */
+import { UC_API_BASE, makeHttp, webClient } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 import { Popover } from "antd";
 import { useState, type CSSProperties } from "react";
 
-import { UC_API_BASE, UC_UI_BASE } from "./uc";
+import { UC_UI_BASE } from "./uc";
 
 export interface SwitcherApp {
   id: string;
@@ -22,11 +23,10 @@ export interface SwitcherApp {
   home_url: string | null;
 }
 
-async function myApps(): Promise<SwitcherApp[]> {
-  const r = await fetch(`${UC_API_BASE}/api/v1/me/apps`, { credentials: "same-origin" });
-  if (!r.ok) return [];
-  return (await r.json()) as SwitcherApp[];
-}
+const uc = makeHttp(webClient(`${UC_API_BASE}/api/v1`));
+
+/** 取不到就只显示「没有可访问的应用」：切换应用不该弹错误 */
+const myApps = () => uc.get<SwitcherApp[]>("/me/apps").catch(() => [] as SwitcherApp[]);
 
 const tile: CSSProperties = {
   display: "flex",

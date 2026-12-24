@@ -265,23 +265,14 @@ class OpsClient:
 
 
 def _error(reply: OpsReply) -> tuple[str | None, str | None, dict[str, Any]]:
-    """→ (错误码, 原话, 细节)。各系统的错误形状不一：{code, message, details}、{detail}、
-    {error: {message}}。"""
+    """→ (错误码, 原话, 细节)。中间某一层自己回的（不是统一格式）三项都没有。"""
     try:
         data = reply.json()
     except ValueError:
         return None, None, {}
     if not isinstance(data, dict):
         return None, None, {}
-    code = data["code"] if isinstance(data.get("code"), str) else None
-    details = data["details"] if isinstance(data.get("details"), dict) else {}
-    for k in ("message", "detail"):
-        if isinstance(data.get(k), str):
-            return code, data[k], details
-    err = data.get("error")
-    if isinstance(err, dict) and isinstance(err.get("message"), str):
-        return code, err["message"], details
-    return code, None, details
+    return data.get("code"), data.get("message"), data.get("details") or {}
 
 
 def stamp_of(

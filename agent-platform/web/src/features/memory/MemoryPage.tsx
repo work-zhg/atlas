@@ -14,6 +14,7 @@ import {
   CountFilter,
   DataTable,
   errorText,
+  Icon,
   ListToolbar,
   PAGE_SIZE,
   RowActions,
@@ -37,7 +38,6 @@ import {
   useSourceThreads,
 } from "@/api/memories";
 import type { MemoryEntry, MemoryTopic } from "@/api/types";
-import { Icon } from "@/components/Icon";
 
 import { BackfillNotice } from "./BackfillNotice";
 import { AddEntryModal, CorrectEntryModal, MoveEntriesModal, TopicEditModal } from "./dialogs";

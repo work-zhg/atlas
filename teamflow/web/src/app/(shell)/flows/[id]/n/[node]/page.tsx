@@ -19,10 +19,11 @@ import { useParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type Message, type SubmitRun } from "@atlas/chat-ui";
+import { ApiError } from "@atlas/web-core";
 
 import { Decide, Delivered, History, Submit, Workspace, type PanelProps } from "@/components/NodePanel";
 import { AgentChip, Empty, Icon, type IconName, LoadError, Loading, NodeStatusTag, StepNo, Who } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { MATERIALS_DIR, STAGE } from "@/lib/format";
 import { useFlow } from "@/lib/flow";
 import { useNode } from "@/lib/queries";
@@ -49,7 +50,7 @@ export default function StepPage() {
   if (!proc.data) return <Loading />;
   const p = proc.data;
   const node = p.nodes.find((n) => n.id === nid);
-  if (!node) return <LoadError error={new ApiError(404, "not_found", "没有这一步")} />;
+  if (!node) return <LoadError error={new ApiError(404, "NOT_FOUND", "没有这一步")} />;
   const s = p.structure;
   const no = stepNos(s);
   const agent = agentOf(node);
@@ -96,7 +97,7 @@ export default function StepPage() {
           <span className="sm muted row" style={{ gap: 6, marginLeft: 6 }}>
             负责：
             {node.executors.map((u) => (
-              <Who key={u} id={u} name={nameOf(u)} size={18} />
+              <Who key={u} name={nameOf(u)} size={18} />
             ))}
             {!node.executors.length && <span className="faint">没配人</span>}
             {agent && (

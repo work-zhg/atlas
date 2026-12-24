@@ -4,7 +4,7 @@
  * ★ 显不显示只是体验，权限在服务端。各平台的可见条件沿用原来的规则：
  *   技能 / MCP / 模型是用户中心里的独立应用，连得上（在它的可访问范围内）才显示。
  */
-import type { IconName } from "@/components/Icon";
+import { type IconName } from "@atlas/ui";
 import type { GwMe } from "@/api/mcp-gateway";
 import type { MgMe } from "@/api/model-gateway";
 import type { SkMe } from "@/api/skill-types";

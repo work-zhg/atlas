@@ -5,13 +5,13 @@
  * 直属上级按组织架构计算，直接显示。
  * 修改密码：弹窗，规则逐条打勾；改完其他设备上的登录会退出。
  */
-import { errorText, PageHead } from "@atlas/ui";
+import { errorText, PageHead, PersonAvatar } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Descriptions, Divider, Form, Input, Modal } from "antd";
 import { useState } from "react";
 
 import { SetPasswordForm } from "@/components/auth/AuthCard";
-import { PersonAvatar, SquareIcon } from "@/components/common";
+import { SquareIcon } from "@/components/common";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 

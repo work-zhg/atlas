@@ -296,13 +296,13 @@ async def test_register_rules(
         r = await c.post(
             f"/v1/credentials/{other['id']}/registrations", json={"instance_id": INSTANCE}
         )
-        assert r.status_code == 409 and "没有用于" in r.json()["error"]["message"]
+        assert r.status_code == 409 and "没有用于" in r.json()["message"]
         key = (await _key(c)).json()
         # 没有账号：先关联或创建
         r = await c.post(
             f"/v1/credentials/{key['id']}/registrations", json={"instance_id": INSTANCE}
         )
-        assert r.status_code == 409 and "还没有" in r.json()["error"]["message"]
+        assert r.status_code == 409 and "还没有" in r.json()["message"]
         # 实例拒绝：只记在登记上，能重试
         coderepo.accounts[li] = {INSTANCE: "li.gong"}
         coderepo.reject_add = "KEY_TAKEN"
@@ -350,7 +350,7 @@ async def test_several_instances_are_checked_together_before_registering(
     coderepo.accounts[li] = {INSTANCE: "li.gong"}
     async with _client(app, li) as c:
         r = await _key(c, **both)
-        assert r.status_code == 409 and "外部 Gitea" in r.json()["error"]["message"]
+        assert r.status_code == 409 and "外部 Gitea" in r.json()["message"]
         assert coderepo.keys == {} and await _registrations() == []
         assert (await c.get("/v1/credentials?owner=me")).json()["data"] == []
 
@@ -447,7 +447,7 @@ async def test_owner_creates_account_for_digital_employee(
         r = await c.post(
             f"/v1/credentials/repo-accounts?owner={owner}", json={"instance_id": INSTANCE}
         )
-        assert r.status_code == 409 and "已经有账号" in r.json()["error"]["message"]
+        assert r.status_code == 409 and "已经有账号" in r.json()["message"]
         # 能改不够：数字员工的凭据归智能体的所有者
         r = await user.post(
             f"/v1/credentials/repo-accounts?owner={owner}", json={"instance_id": INSTANCE}

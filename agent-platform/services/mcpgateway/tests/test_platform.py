@@ -115,13 +115,13 @@ async def test_a_platform_service_is_visible_to_every_tenant_and_read_only(
     assert detail["platform"] is True and detail["can_manage"] is False
     # 租户的管理员改不了，也不能建同名的服务
     r = await client.patch("/api/v1/services/kb", json={"description": "x"}, headers=as_user(ADMIN))
-    assert r.status_code == 403 and "平台服务" in r.json()["detail"]
+    assert r.status_code == 403 and "平台服务" in r.json()["message"]
     r = await client.post("/api/v1/services/kb/disable", headers=as_user(ADMIN))
     assert r.status_code == 403
     body = {**_platform_spec(upstream_base), "visibility": "public", "selected": []}
     body.pop("tools")
     r = await client.post("/api/v1/services", json=body, headers=as_user(ADMIN))
-    assert r.status_code == 409 and "平台服务" in r.json()["detail"]
+    assert r.status_code == 409 and "平台服务" in r.json()["message"]
     # 再登记一次同名的平台服务：已存在就跳过（部署脚本可以重复跑）
     assert await _register_platform(_platform_spec(upstream_base)) is None
 

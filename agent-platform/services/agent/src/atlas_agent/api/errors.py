@@ -1,7 +1,4 @@
-"""接口的错误翻译：底座的统一格式，加上 Atlas 自己的几种异常。
-
-过渡期还带着原来的 {"error": {"kind", "message", "details"}}：chat-ui（网页、手机）按它分支。
-"""
+"""接口的错误翻译：底座的统一格式，加上 Atlas 自己的几种异常。"""
 
 from __future__ import annotations
 
@@ -10,7 +7,7 @@ from typing import Any
 
 from atlas_base import AppError
 from atlas_engine.contracts import EngineError
-from atlas_servicekit import ErrorKind, Failure, install, legacy_detail
+from atlas_servicekit import install
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -20,13 +17,6 @@ from ..providers.filesystem import STORAGE_ERRORS
 from ..stream.gate import StreamsBusy
 
 __all__ = ["install_errors"]
-
-
-def _legacy(failure: Failure) -> dict[str, Any]:
-    if failure.kind in (ErrorKind.HTTP, ErrorKind.VALIDATION):  # FastAPI 自带的写法：detail
-        return legacy_detail(failure)
-    details = {k: str(v) for k, v in failure.details.items()}
-    return {"error": {"kind": failure.code.lower(), "message": failure.message, "details": details}}
 
 
 class _Translated(AppError):
@@ -67,7 +57,7 @@ def _device(exc: GatewayUnavailable) -> AppError:
 
 def install_errors(app: FastAPI) -> None:
     """放在 create_app 的最后：请求号、访问日志、指标、错误翻译。"""
-    errors = install(app, legacy=_legacy, unavailable=STORAGE_ERRORS)
+    errors = install(app, unavailable=STORAGE_ERRORS)
 
     def handler(
         translate: Callable[[Any], AppError | None],

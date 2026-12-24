@@ -39,7 +39,7 @@ async def test_sandbox_config_round_trips_and_exec_never_creates_a_sandbox(
         f"/v1/threads/{thread.json()['id']}/sandbox/exec", json={"command": "true"}
     )
     assert res.status_code == 409, res.text
-    assert res.json()["error"]["kind"] == "sandbox_not_running"
+    assert res.json()["code"] == "SANDBOX_NOT_RUNNING"
 
 
 @pytest.mark.usefixtures("clean_db")
@@ -58,4 +58,4 @@ async def test_acp_agent_rejects_a_sandbox_config(client: httpx.AsyncClient) -> 
         },
     )
     assert res.status_code == 400, res.text
-    assert res.json()["error"]["kind"] == "invalid_spec"
+    assert res.json()["code"] == "INVALID_SPEC"

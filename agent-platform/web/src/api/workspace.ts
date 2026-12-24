@@ -6,10 +6,11 @@
  * ★ 和会话无关：会话只在建的时候选一个目录当工作目录（ThreadCreate.workspace_dir）。
  * ★ 上传、下载走 fetch：请求体 / 响应是文件原文，不是 JSON。
  */
+import { apiUrl, csrfHeaders, saveFile, toApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { components } from "@atlas/chat-ui/src/api/schema";
-import { apiUrl, authHeaders, http, toApiError } from "@/lib/http";
+import { API_BASE, http } from "@/lib/http";
 
 type S = components["schemas"];
 export type WorkspaceOverview = S["WorkspaceOut"];
@@ -121,8 +122,8 @@ export function useDeleteEntries() {
 export function uploadWorkspaceFile(path: string, file: File, onProgress?: (p: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", apiUrl("/v1/workspace/files", { path }));
-    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v);
+    xhr.open("PUT", apiUrl("/v1/workspace/files", { path }, API_BASE));
+    for (const [k, v] of Object.entries(csrfHeaders())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
     };
@@ -136,22 +137,15 @@ export function uploadWorkspaceFile(path: string, file: File, onProgress?: (p: n
   });
 }
 
-async function saveAs(url: string, name: string): Promise<void> {
-  const res = await fetch(url, { headers: authHeaders() });
-  if (!res.ok) throw await toApiError(res);
-  const href = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(href);
+async function saveAs(route: string, path: string, name: string): Promise<void> {
+  saveFile((await http.file(route, { query: { path } })).blob, name);
 }
 
 export function downloadWorkspaceFile(path: string): Promise<void> {
-  return saveAs(apiUrl("/v1/workspace/files/download", { path }), path.split("/").pop() || "file");
+  return saveAs("/v1/workspace/files/download", path, path.split("/").pop() || "file");
 }
 
 /** 把一个文件夹打包成 zip 下载（不含隐藏文件）。path 为空 = 整个工作空间。 */
 export function downloadWorkspaceZip(path: string): Promise<void> {
-  return saveAs(apiUrl("/v1/workspace/zip", { path }), `${path.split("/").pop() || "工作空间"}.zip`);
+  return saveAs("/v1/workspace/zip", path, `${path.split("/").pop() || "工作空间"}.zip`);
 }

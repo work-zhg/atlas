@@ -8,6 +8,7 @@ import {
   CountFilter,
   DataTable,
   errorText,
+  Icon,
   ListToolbar,
   LoadMore,
   PAGE_SIZE,
@@ -17,6 +18,7 @@ import {
   useDebounced,
   usePaging,
 } from "@atlas/ui";
+import { atLeast } from "@atlas/web-core";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Result, Tag } from "antd";
 import { useRouter } from "next/navigation";
@@ -24,11 +26,10 @@ import { useState } from "react";
 
 import { CandidatesModal } from "@/components/CandidatesModal";
 import { Who } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE } from "@/lib/format";
-import { atLeast, can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
+import { can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
 import type { DirectoryPage, DirectoryRow, RemoteUser } from "@/lib/types";
 import { useUnmatched } from "@/lib/unmatched";
 

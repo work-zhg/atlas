@@ -6,9 +6,9 @@
  * ★ 用人话描述动作（lib/steps.ts），不直接露工具名和 JSON；点开一步才看参数与结果。
  * ★ 进行中默认展开、结束自动收起 —— 用户手动点过就按用户的来，不再自动开合。
  */
+import { Icon } from "@atlas/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { Icon } from "../components/Icon";
 import type { ToolCall } from "../lib/run-reducer";
 import { useToolSteps } from "../api/tools";
 import { stepDuration, stepsTitle, stepView } from "../lib/steps";

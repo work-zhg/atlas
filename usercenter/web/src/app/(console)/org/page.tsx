@@ -1,13 +1,22 @@
 "use client";
 
-import { DataTable, errorText, PAGE_SIZE, PageHead, RowActions, useDebounced, usePaging } from "@atlas/ui";
+import {
+  DataTable,
+  errorText,
+  Icon,
+  PAGE_SIZE,
+  PageHead,
+  PersonAvatar,
+  RowActions,
+  useDebounced,
+  usePaging,
+} from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Select, Space, Switch, Tag, Tree, TreeSelect } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
-import { buildDeptTree, PersonAvatar, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/components/common";
-import { Icon } from "@/components/Icon";
+import { buildDeptTree, PersonCell, SquareIcon, StatusTag, UserSelect } from "@/components/common";
 import { UserForm } from "@/components/UserForm";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
@@ -334,7 +343,7 @@ function DeptForm({
         const pre = await api.post<{ dept_count: number; member_count: number; leaders_to_clear: string[]; path_after: string }>(
           `/depts/${dept.id}/move`,
           { parent_id: v.parent_id },
-          { dry_run: true },
+          { query: { dry_run: true } },
         );
         await new Promise<void>((resolve, reject) =>
           modal.confirm({

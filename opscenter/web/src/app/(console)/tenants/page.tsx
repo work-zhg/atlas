@@ -8,6 +8,7 @@
 import {
   CountFilter,
   DataTable,
+  Icon,
   ListToolbar,
   PageHead,
   RowActions,
@@ -21,7 +22,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { CopyAll, ErrorBox, Expiry, OBSERVER_TIP, OnceBox, Seats, TenantIcon, TenantTags } from "@/components/common";
-import { Icon } from "@/components/Icon";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
 import { QuotaEditor } from "@/components/quota";
 import { useTenantActions } from "@/components/tenantActions";

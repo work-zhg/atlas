@@ -17,7 +17,7 @@ from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from atlas_redis import RedisConfig, RedisRuntime
-from atlas_servicekit import ServiceParams, install, legacy_detail, watch_jobs
+from atlas_servicekit import ServiceParams, install, watch_jobs
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 
@@ -169,7 +169,7 @@ def create_app(
     app.include_router(market.MarketRouter)
     _mount_ops(app, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(app, legacy=legacy_detail)
+    install(app)
     # 每个请求从「没有租户」开始：管理接口、内部接口由 verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

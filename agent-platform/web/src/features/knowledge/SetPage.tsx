@@ -6,7 +6,7 @@
  * ★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的公有 / 私有；这里只列我能读的库。
  * ★ 检索设置分两半：每次带回几段归知识集（维护人定），检索方式和门槛归各个库（库的所有者定）。
  */
-import { DataTable, errorText, PageHead, useDebounced } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -26,12 +26,10 @@ import {
   Tag,
   Typography,
 } from "antd";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useCatalogPreview } from "@/api/meta";
-import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
 import { can, useMe } from "@/lib/session";
